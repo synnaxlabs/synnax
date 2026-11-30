@@ -1070,6 +1070,52 @@ describe("Kafka Write form", () => {
       expect(dialog.queryByText(/^Adds to /)).toBeNull();
     });
 
+    it("should keep the add on for a held message that fits, and turn it off for New message, when the user cannot update its ICD", async () => {
+      const { ic, target } = await createTarget([createField("speed", "float")]);
+      const { dev } = await renderWrite([target], {
+        as: await createICDReaderClient(client),
+      });
+      await screen.findByRole("treeitem", { name: /Topic.*plant\.pumps/ });
+      const dialog = await openSampledTargets(dev, [
+        createShape(["pump-1"], 2, "/speed"),
+      ]);
+      fireEvent.click(dialog.getByRole("checkbox", { name: `Pick ${TOPIC}` }));
+      const add = () => dialog.getByRole("button", { name: "Add 1 target" });
+      expect(add().getAttribute("aria-disabled")).toBeNull();
+      fireEvent.click(getMessageSelect());
+      fireEvent.click(await screen.findByRole("option", { name: "New message" }));
+      await waitFor(() => expect(add().getAttribute("aria-disabled")).toBe("true"));
+      fireEvent.pointerOver(add(), { pointerType: "mouse" });
+      expect((await screen.findByRole("tooltip")).textContent).toBe(
+        `New messages go to ${ic.name}, which you cannot edit`,
+      );
+    });
+
+    it("should refuse to add a topic that needs a new message in an ICD the user cannot update", async () => {
+      const { ic, message, target } = await createTarget([
+        createField("speed", "float"),
+      ]);
+      const { dev, draft } = await renderWrite([target], {
+        as: await createICDReaderClient(client),
+      });
+      await screen.findByRole("treeitem", { name: /Topic.*plant\.pumps/ });
+      const dialog = await openSampledTargets(dev, [
+        createShape(["pump-1"], 2, "/speed", "/flow"),
+      ]);
+      fireEvent.click(dialog.getByRole("checkbox", { name: `Pick ${TOPIC}` }));
+      const add = dialog.getByRole("button", { name: "Add 1 target" });
+      expect(add.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.pointerOver(add, { pointerType: "mouse" });
+      expect((await screen.findByRole("tooltip")).textContent).toBe(
+        `New messages go to ${ic.name}, which you cannot edit`,
+      );
+      fireEvent.click(add);
+      expect(dialog.getByRole("button", { name: "Add 1 target" })).toBeTruthy();
+      expect(await retrieveTargets(draft.key)).toHaveLength(1);
+      const [saved] = await client.icds.retrieve([ic.key]);
+      expect(saved.messages.map(({ key }) => key)).toEqual([message.key]);
+    });
+
     it("should make a new message for a topic when the user picks New message", async () => {
       const { ic, message, target } = await createTarget([
         createField("speed", "float"),

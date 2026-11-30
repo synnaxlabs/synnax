@@ -1719,8 +1719,9 @@ describe("MQTT Write form", () => {
     const openOnPickedTopic = async (
       targets: MQTT.Task.WriteTarget[] = [],
       topic: typeof TOPIC = TOPIC,
+      options: RenderWriteOptions = {},
     ) => {
-      const { dev, draft } = await renderWrite(targets);
+      const { dev, draft } = await renderWrite(targets, options);
       const scanner = await openScanner(client, dev.rack);
       const dialog = await openAddTargets();
       await scanner.answer({ data: { topics: [topic], truncated: false } });
@@ -1752,6 +1753,48 @@ describe("MQTT Write form", () => {
         add.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
       expect(dialog.getByText("Command topics often do not show here.")).toBeTruthy();
+    });
+
+    it("should refuse to add a topic by name with no format when the user cannot update the ICD of the targets", async () => {
+      const { ic, message, target } = await createFormatTarget([
+        createField("value", "float"),
+      ]);
+      const { draft } = await renderWrite([target], {
+        as: await createICDReaderClient(client),
+      });
+      const dialog = await openAddTargets();
+      const add = await dialog.findByRole("button", { name: "Add a topic by name" });
+      expect(add.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.pointerOver(add, { pointerType: "mouse" });
+      expect((await screen.findByRole("tooltip")).textContent).toBe(
+        `New messages go to ${ic.name}, which you cannot edit`,
+      );
+      fireEvent.click(add);
+      expect(await retrieveTargets(draft.key)).toHaveLength(1);
+      const [saved] = await client.icds.retrieve([ic.key]);
+      expect(saved.messages.map(({ key }) => key)).toEqual([message.key]);
+    });
+
+    it("should refuse to add a tag by name with a picked topic of no format when the user cannot update the ICD of the targets", async () => {
+      const { ic, message, target } = await createFormatTarget([
+        createField("value", "float"),
+      ]);
+      const { dialog, draft } = await openOnPickedTopic(
+        [target],
+        { ...TOPIC, topic: "plant/pump/set" },
+        { as: await createICDReaderClient(client) },
+      );
+      fireEvent.click(dialog.getByRole("button", { name: "Sparkplug B" }));
+      const add = await dialog.findByRole("button", { name: "Add a tag by name" });
+      expect(add.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.pointerOver(add, { pointerType: "mouse" });
+      expect((await screen.findByRole("tooltip")).textContent).toBe(
+        `New messages go to ${ic.name}, which you cannot edit`,
+      );
+      fireEvent.click(add);
+      expect(await retrieveTargets(draft.key)).toHaveLength(1);
+      const [saved] = await client.icds.retrieve([ic.key]);
+      expect(saved.messages.map(({ key }) => key)).toEqual([message.key]);
     });
 
     it("should add a whole picked topic with a format from its messages, in an ICD named after the device", async () => {
@@ -1975,6 +2018,25 @@ describe("MQTT Write form", () => {
       });
       expect(target.message.bindings.map(({ field }) => field)).toEqual(
         fields.slice(0, -1).map(({ key }) => key),
+      );
+    });
+
+    it("should turn off the add of a picked topic with no format when the user cannot update the ICD of the targets, and on once a format is picked", async () => {
+      const { ic, message, target } = await createFormatTarget([
+        createField("value", "float"),
+      ]);
+      const { dialog, draft } = await openOnPickedTopic(
+        [target],
+        { ...TOPIC, topic: "plant/pump/set" },
+        { as: await createICDReaderClient(client) },
+      );
+      const add = () => dialog.getByRole("button", { name: "Add 1 target" });
+      expect(add().getAttribute("aria-disabled")).toBe("true");
+      await pickMessageFormat("Select message format", message.name, ic.name);
+      await waitFor(() => expect(add().getAttribute("aria-disabled")).toBeNull());
+      fireEvent.click(add());
+      await waitFor(async () =>
+        expect(await retrieveTargets(draft.key)).toHaveLength(2),
       );
     });
 

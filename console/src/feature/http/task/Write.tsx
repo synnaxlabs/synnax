@@ -301,6 +301,7 @@ const Endpoints = ({
   const list = PForm.useFieldListUtils(root.config.endpoints);
   const endpoints = PForm.useFieldValue(root.config.endpoints);
   const sending = endpoints.filter(sendsICD);
+  const addDisabledReason = ICD.useAddDisabledReason(sending);
   const commandChannelsOf = ICD.Write.useCommandChannels();
   const specs = sending
     .filter(({ disabled }) => !disabled)
@@ -379,6 +380,7 @@ const Endpoints = ({
           emptyMessage="No endpoints"
           addLabel="Add endpoint"
           onAdd={handleAdd}
+          addDisabledReason={addDisabledReason}
         >
           {renderItem}
         </Task.Views.TreeList>

@@ -88,6 +88,8 @@ export interface Params {
   formats?: ICD.Formats;
   /** The ICD that the most records or targets of the task use. */
   home?: icd.Key;
+  /** Set, turns off the add while a pick needs a new message, and says why. */
+  addDisabledReason?: string;
   /**
    * @returns what an add of the picks of topics puts in the ICDs and the task, as the
    * add plans it. Absent, the panes say what the ICDs fit.
@@ -992,6 +994,7 @@ const Content = ({
   label,
   formats = NO_FORMATS,
   home,
+  addDisabledReason,
   plan,
   close,
   kind,
@@ -999,7 +1002,7 @@ const Content = ({
   const { whole = false } = kind;
   const icds = ICD.useValues(formats);
   const client = Synnax.use();
-  const editable = (key: icd.Key) => ICD.Write.editable({ client, formats, icd: key });
+  const editable = (key: icd.Key) => ICD.editable({ client, formats, icd: key });
   const [term, setTerm] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [entered, setEntered] = useState<string[]>([]);
@@ -1419,6 +1422,24 @@ const Content = ({
   const waitsFor = (record: string | null): boolean =>
     added.some(({ topic }) => searchingIn(topic)) ||
     (record != null && searchingIn(record));
+  const wholeOf = (): WholePick[] =>
+    [...wholePicks]
+      .map(([topic, shape]): WholePick => {
+        const sample = reads.get(topic);
+        if (shape == null || sample?.variant !== "success") return { topic, shape };
+        const fits = findWhole(sample.data, shape, icds, editable, home);
+        const option = chosenOf(fits, wholeChoices.get(topic));
+        if (option == null) return { topic, shape };
+        return { topic, shape, fit: { icd: option.icd, ...option.fit } };
+      })
+      .sort(compare.by(({ topic }) => topic));
+  const disabledReason =
+    addDisabledReason != null &&
+    whole &&
+    format == null &&
+    wholeOf().some(({ fit }) => fit == null)
+      ? addDisabledReason
+      : undefined;
   const finish = (record: string | null) => {
     if (waitsFor(record)) {
       setQueued({ record });
@@ -1440,16 +1461,7 @@ const Content = ({
     close({
       topics: added,
       record,
-      whole: [...wholePicks]
-        .map(([topic, shape]): WholePick => {
-          const sample = reads.get(topic);
-          if (shape == null || sample?.variant !== "success") return { topic, shape };
-          const fits = findWhole(sample.data, shape, icds, editable, home);
-          const option = chosenOf(fits, wholeChoices.get(topic));
-          if (option == null) return { topic, shape };
-          return { topic, shape, fit: { icd: option.icd, ...option.fit } };
-        })
-        .sort(compare.by(({ topic }) => topic)),
+      whole: wholeOf(),
       format,
       holders: holders.icds,
     });
@@ -1522,6 +1534,7 @@ const Content = ({
         counts={[[kind.noun, count]]}
         idle={kind.noun}
         loading={queued != null}
+        disabledReason={disabledReason}
         onAdd={() => finish(null)}
         onCancel={() => close()}
       >

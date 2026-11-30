@@ -27,7 +27,7 @@ import type { z } from "zod";
 import { HTTP } from "@/feature/http";
 import { createHTTPDevice } from "@/feature/http/testutil";
 import { ICD } from "@/platform/icd";
-import { pickMessageFormat } from "@/platform/icd/testutil";
+import { createICDReaderClient, pickMessageFormat } from "@/platform/icd/testutil";
 import {
   deployAndAwaitTask,
   findDetailsButton,
@@ -200,6 +200,29 @@ describe("Write", () => {
     expect(within(details).queryByRole("button", { name: "Add endpoint" })).toBeNull();
   });
 
+  it("should refuse to add an endpoint when the user cannot update the ICD of the endpoints", async () => {
+    const field = createField("value", "float");
+    const { ic, message } = await createFormat([field]);
+    const { draft } = await renderWrite(
+      [createEndpoint("e1", "/valve", ic, message, [field])],
+      undefined,
+      await createICDReaderClient(client),
+    );
+    // The tree selects the endpoint, so the empty pane and its link do not show.
+    await screen.findByText("Request");
+    expect(screen.queryByText("No endpoint selected")).toBeNull();
+    const add = await findListButton("Add endpoint");
+    expect(add.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.pointerOver(add, { pointerType: "mouse" });
+    expect((await screen.findByRole("tooltip")).textContent).toBe(
+      `New messages go to ${ic.name}, which you cannot edit`,
+    );
+    fireEvent.click(add);
+    expect(await retrieveEndpoints(draft.key)).toHaveLength(1);
+    const [saved] = await client.icds.retrieve([ic.key]);
+    expect(saved.messages.map(({ key }) => key)).toEqual([message.key]);
+  });
+
   it("should rename the message of an endpoint after its new method and path", async () => {
     const { draft } = await renderWrite();
     await addEndpoint();
@@ -238,6 +261,26 @@ describe("Write", () => {
     });
     await screen.findByDisplayValue("/speed");
     expect(screen.getByText("PUT /setpoint")).toBeTruthy();
+  });
+
+  it("should select the next endpoint when a user who cannot update the ICD removes the selected one", async () => {
+    const field = createField("value", "float");
+    const { ic, message } = await createFormat([field]);
+    const { draft } = await renderWrite(
+      [
+        createEndpoint("e1", "/valve", ic, message, [field]),
+        createEndpoint("e2", "/pump", ic, message, [field]),
+      ],
+      undefined,
+      await createICDReaderClient(client),
+    );
+    fireEvent.contextMenu(await screen.findByRole("treeitem", { name: /\/valve/ }));
+    fireEvent.click(await screen.findByText("Remove"));
+    await waitFor(async () =>
+      expect(await retrieveEndpoints(draft.key)).toHaveLength(1),
+    );
+    await screen.findByDisplayValue("/pump");
+    expect(screen.queryByText("No endpoint selected")).toBeNull();
   });
 
   it("should keep the name of a message that two endpoints send", async () => {
