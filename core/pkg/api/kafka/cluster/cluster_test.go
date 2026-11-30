@@ -10,6 +10,8 @@
 package cluster_test
 
 import (
+	"bytes"
+	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -272,6 +274,117 @@ var _ = Describe("Service", func() {
 				},
 			))
 			Expect(res.Clusters).To(BeEmpty())
+		})
+
+		Describe("Order", func() {
+			var (
+				prefix string
+				byName []cluster.Key
+			)
+			BeforeEach(func(ctx SpecContext) {
+				prefix = uuid.New().String()
+				named := func(name string) cluster.Key {
+					GinkgoHelper()
+					return createCluster(
+						ctx,
+						func(c *cluster.Cluster) { c.Name = prefix + name },
+					).Key
+				}
+				beta := named("beta")
+				upper := named("Alpha")
+				gamma := named("Gamma")
+				lower := named("alpha")
+				tie := []cluster.Key{upper, lower}
+				// Gorp orders equal names by the trailing bytes of the key.
+				slices.SortFunc(tie, func(a, b cluster.Key) int {
+					slices.Reverse(a[:])
+					slices.Reverse(b[:])
+					return bytes.Compare(a[:], b[:])
+				})
+				byName = []cluster.Key{tie[0], tie[1], beta, gamma}
+				grantRetrieve(ctx)
+			})
+			page := func(ctx SpecContext, order apicluster.Order) []cluster.Key {
+				GinkgoHelper()
+				var (
+					keys  []cluster.Key
+					after *apicluster.Cursor
+				)
+				for {
+					res := MustSucceed(retrieve(
+						testutil.AuthedCtx(ctx, u),
+						apicluster.RetrieveRequest{
+							Where: &cluster.Where{Name: &filter.String{
+								In: []string{
+									prefix + "beta",
+									prefix + "Alpha",
+									prefix + "Gamma",
+									prefix + "alpha",
+								},
+							}},
+							Order: &order,
+							After: after,
+							Limit: new(uint32(1)),
+						},
+					))
+					if len(res.Clusters) == 0 {
+						return keys
+					}
+					last := res.Clusters[len(res.Clusters)-1]
+					keys = append(keys, last.Key)
+					after = &apicluster.Cursor{Key: last.Key, Name: &last.Name}
+				}
+			}
+
+			It("Should page by name, ignoring case", func(ctx SpecContext) {
+				order := apicluster.Order{Field: apicluster.OrderFieldName}
+				Expect(page(ctx, order)).To(Equal(byName))
+			})
+
+			It("Should page by name in descending order", func(ctx SpecContext) {
+				order := apicluster.Order{
+					Field:      apicluster.OrderFieldName,
+					Descending: true,
+				}
+				desc := slices.Clone(byName)
+				slices.Reverse(desc)
+				Expect(page(ctx, order)).To(Equal(desc))
+			})
+
+			DescribeTable("Should reject a request",
+				func(ctx SpecContext, req apicluster.RetrieveRequest, message string) {
+					Expect(
+						retrieve(testutil.AuthedCtx(ctx, u), req),
+					).Error().
+						To(SatisfyAll(
+							BeAssignableToTypeOf(validate.PathError{}),
+							MatchError(message),
+						))
+				},
+				Entry(
+					"that resumes an order without the order's value",
+					apicluster.RetrieveRequest{
+						Order: &apicluster.Order{Field: apicluster.OrderFieldName},
+						After: &apicluster.Cursor{Key: uuid.New()},
+					},
+					"after.name: is required to resume an order by name: validation error",
+				),
+				Entry(
+					"that sorts a search",
+					apicluster.RetrieveRequest{
+						SearchTerm: "Plant",
+						Order:      &apicluster.Order{Field: apicluster.OrderFieldName},
+					},
+					"order: a search sorts by relevance: validation error",
+				),
+				Entry(
+					"that sorts by an unknown field",
+					apicluster.RetrieveRequest{
+						Order: &apicluster.Order{Field: "color"},
+					},
+					`order.field: "color" is not a field to sort by: validation error`,
+				),
+			)
 		})
 	})
 
