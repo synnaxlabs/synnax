@@ -29,7 +29,7 @@ const LibraryInfo LIBRARY_INFO = {
     .lazy = true,
 };
 
-const auto LOAD_ERROR = errors::missing_lib(LIBRARY_INFO);
+inline const auto LOAD_ERROR = errors::missing_lib(LIBRARY_INFO);
 
 /// @brief API wrapped on top of LJM functions that the Synnax driver requires.
 class API {
