@@ -1941,7 +1941,9 @@ Node union on variant {
 					}
 				`, "test", loader)
 				Expect(diag.Ok()).To(BeTrue(), diag.String())
-				fields := table.MustGet("test.Entry").Form.(resolution.StructForm).Fields
+				form, ok := table.MustGet("test.Entry").Form.(resolution.StructForm)
+				Expect(ok).To(BeTrue())
+				fields := form.Fields
 				Expect(*validation.Parse(
 					findField(fields, "a").Domains["validate"],
 				).Pattern).To(Equal("^(?:[a-z]+)!$"))
@@ -1953,7 +1955,7 @@ Node union on variant {
 
 			It("Should keep repeats, escaped braces, and an escaped final $", func() {
 				table, diag := Analyze(`
-					Cost = string { @validate pattern "^[0-9]+\\$" }
+					Cost = string { @validate pattern "^[0-9]+\\$$" }
 					Entry = string { @validate pattern "^\\{x\\}{Cost}{1,2}$" }
 				`, "test", loader)
 				Expect(diag.Ok()).To(BeTrue(), diag.String())
@@ -1961,6 +1963,39 @@ Node union on variant {
 					Equal(`^\{x\}(?:[0-9]+\$){1,2}$`),
 				)
 			})
+
+			It("Should not expand escapes with braces or character classes", func() {
+				table, diag := Analyze(`
+					A = string { @validate pattern "^a$" }
+					Entry struct {
+						value string { @go validate pattern "^\\p{Greek}[{A}]{A}$" }
+					}
+				`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				form, ok := table.MustGet("test.Entry").Form.(resolution.StructForm)
+				Expect(ok).To(BeTrue())
+				Expect(validation.Matches(form.Fields[0].Domains, "go").Pattern).
+					To(Equal(`^\p{Greek}[{A}](?:a)$`))
+			})
+
+			DescribeTable(
+				"Should reject a reference to a pattern that is not one anchored match",
+				func(pattern string) {
+					_, diag := Analyze(`
+						A = string { @validate pattern "`+pattern+`" }
+						B = string { @validate pattern "^x{A}$" }
+					`, "test", loader)
+					Expect(diag.Ok()).To(BeFalse())
+					Expect(diag.String()).To(ContainSubstring(
+						"test.B has a pattern that references A, " +
+							"whose pattern is not one ^...$ match",
+					))
+				},
+				Entry("anchored at the start only", "^a"),
+				Entry("not anchored", "a"),
+				Entry("anchored per branch", "^$|^a$"),
+				Entry("a top-level alternation", "^a|b$"),
+			)
 
 			DescribeTable(
 				"Should reject a reference that does not name a pattern in the file",

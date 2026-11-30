@@ -96,37 +96,81 @@ func patternIndex(domain string, expr resolution.Expression) int {
 
 func (p patternRefs) expand(name, pattern string) string {
 	var b strings.Builder
-	for i := 0; i < len(pattern); i++ {
-		if pattern[i] == '\\' && i+1 < len(pattern) {
-			b.WriteString(pattern[i : i+2])
-			i++
+	for _, atom := range regexAtoms(pattern) {
+		if len(atom) > 2 && atom[0] == '{' && isIdentStart(atom[1]) {
+			b.WriteString(p.resolve(name, atom[1:len(atom)-1]))
 			continue
 		}
-		if ref, n := patternRef(pattern[i:]); n > 0 {
-			b.WriteString(p.resolve(name, ref))
-			i += n - 1
-			continue
-		}
-		b.WriteByte(pattern[i])
+		b.WriteString(atom)
 	}
 	return b.String()
 }
 
-// patternRef returns the type name and length of the `{Name}` reference that s starts
-// with, or a length of 0. A repeat such as `{2,4}` is not a reference.
-func patternRef(s string) (string, int) {
-	if len(s) < 3 || s[0] != '{' || !isIdentStart(s[1]) {
-		return "", 0
+// regexAtoms splits pattern into escapes (with a `\p{...}` style argument), character
+// classes, `{Name}` references, and single bytes. A repeat such as `{2,4}` is single
+// bytes.
+func regexAtoms(pattern string) []string {
+	var atoms []string
+	for i := 0; i < len(pattern); {
+		n := atomLen(pattern[i:])
+		atoms = append(atoms, pattern[i:i+n])
+		i += n
 	}
-	for i := 2; i < len(s); i++ {
-		if s[i] == '}' {
-			return s[1:i], i + 1
+	return atoms
+}
+
+func atomLen(s string) int {
+	switch s[0] {
+	case '\\':
+		if len(s) > 2 && isIdentStart(s[1]) && s[2] == '{' {
+			return closingIndex(s, 3, '}')
 		}
-		if !isIdentStart(s[i]) && (s[i] < '0' || s[i] > '9') {
-			return "", 0
+		return min(2, len(s))
+	case '[':
+		return classLen(s)
+	case '{':
+		for i := 1; i < len(s); i++ {
+			if s[i] == '}' && i > 1 {
+				return i + 1
+			}
+			if !isIdentStart(s[i]) && (i == 1 || s[i] < '0' || s[i] > '9') {
+				return 1
+			}
 		}
 	}
-	return "", 0
+	return 1
+}
+
+// classLen returns the length of the character class that s starts with.
+func classLen(s string) int {
+	i := 1
+	if i < len(s) && s[i] == '^' {
+		i++
+	}
+	if i < len(s) && s[i] == ']' {
+		i++
+	}
+	for i < len(s) {
+		switch {
+		case s[i] == '\\':
+			i += 2
+		case s[i] == '[' && i+1 < len(s) && strings.ContainsRune(":.=", rune(s[i+1])):
+			i = closingIndex(s, i+2, ']')
+		case s[i] == ']':
+			return i + 1
+		default:
+			i++
+		}
+	}
+	return len(s)
+}
+
+// closingIndex returns the index after the first c in s at or after from, or len(s).
+func closingIndex(s string, from int, c byte) int {
+	if j := strings.IndexByte(s[min(from, len(s)):], c); j >= 0 {
+		return from + j + 1
+	}
+	return len(s)
 }
 
 func isIdentStart(c byte) bool {
@@ -137,7 +181,7 @@ func isIdentStart(c byte) bool {
 // non-capturing group.
 func (p patternRefs) resolve(name, ref string) string {
 	typ, ok := p.c.table.Lookup(p.c.namespace, ref)
-	if !ok || typ.Namespace != p.c.namespace {
+	if !ok || !p.c.owns(typ) {
 		p.c.report(diagnostics.Errorf(
 			nil,
 			"%s has a pattern that references %s, which this file does not declare",
@@ -160,19 +204,42 @@ func (p patternRefs) resolve(name, ref string) string {
 		))
 		return ""
 	}
-	return "(?:" + unanchored(*pattern) + ")"
+	body, ok := anchoredBody(*pattern)
+	if !ok {
+		p.c.report(diagnostics.Errorf(
+			nil,
+			"%s has a pattern that references %s, whose pattern is not one ^...$ match",
+			name,
+			ref,
+		))
+		return ""
+	}
+	return "(?:" + body + ")"
 }
 
-// unanchored returns pattern without a leading ^ and an unescaped trailing $.
-func unanchored(pattern string) string {
-	pattern = strings.TrimPrefix(pattern, "^")
-	if !strings.HasSuffix(pattern, "$") {
-		return pattern
+// anchoredBody returns pattern without its outer ^ and $. It returns false unless
+// pattern starts with ^, ends with $, and has no other anchor and no top-level |, so
+// the body matches what pattern matches.
+func anchoredBody(pattern string) (string, bool) {
+	atoms := regexAtoms(pattern)
+	if len(atoms) < 2 || atoms[0] != "^" || atoms[len(atoms)-1] != "$" {
+		return "", false
 	}
-	body := pattern[:len(pattern)-1]
-	escapes := len(body) - len(strings.TrimRight(body, `\`))
-	if escapes%2 == 1 {
-		return pattern
+	body := atoms[1 : len(atoms)-1]
+	depth := 0
+	for _, a := range body {
+		switch a {
+		case "(":
+			depth++
+		case ")":
+			depth--
+		case "^", "$":
+			return "", false
+		case "|":
+			if depth == 0 {
+				return "", false
+			}
+		}
 	}
-	return body
+	return strings.Join(body, ""), true
 }
