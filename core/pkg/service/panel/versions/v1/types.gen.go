@@ -35,7 +35,7 @@ type TabBase = v0.TabBase
 // app-views and tools (docs, explorers, task forms, and the selector pickers).
 type View struct {
 	// Type is the type identifier used to select a renderer.
-	Type string `json:"type" msgpack:"type"`
+	Type string `json:"type"`
 }
 
 // TabType is the "variant" value that selects a variant of Tab.
@@ -61,7 +61,7 @@ type ResourceTab struct {
 	TabBase
 	// Resource is the visualization resource displayed by this tab, set via
 	// SetTabResource.
-	Resource resource.ID `json:"resource" msgpack:"resource"`
+	Resource resource.ID `json:"resource"`
 }
 
 func (ResourceTab) isTabVariant() {}
@@ -217,7 +217,7 @@ type NodeVariant interface {
 // LeafNode is a leaf node in the panel tree displaying a tab strip.
 type LeafNode struct {
 	// Tabs is the ordered list of tabs in this leaf.
-	Tabs []Tab `json:"tabs" msgpack:"tabs"`
+	Tabs []Tab `json:"tabs"`
 }
 
 func (LeafNode) isNodeVariant() {}
@@ -235,14 +235,14 @@ func (l LeafNode) Validate() error {
 // SplitNode is an interior split node dividing its area between two children.
 type SplitNode struct {
 	// Direction is the axis along which this node is split.
-	Direction spatial.Direction `json:"direction" msgpack:"direction"`
+	Direction spatial.Direction `json:"direction"`
 	// Size is the fraction in [0, 1] of the parent area allocated to first. The
 	// remainder is allocated to last.
-	Size spatial.Decimal `json:"size" msgpack:"size"`
+	Size spatial.Decimal `json:"size"`
 	// First is the first child (left for x, top for y).
-	First Node `json:"first" msgpack:"first"`
+	First Node `json:"first"`
 	// Last is the second child (right for x, bottom for y).
-	Last Node `json:"last" msgpack:"last"`
+	Last Node `json:"last"`
 }
 
 func (SplitNode) isNodeVariant() {}
@@ -354,14 +354,14 @@ type Key = v0.Key
 // Panel is a project-owned tree of visualization tabs.
 type Panel struct {
 	// Key is the unique identifier for this panel.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the panel.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Root is the root of the panel tree.
-	Root Node `json:"root" msgpack:"root"`
+	Root Node `json:"root"`
 	// Parent is the parent resource for the panel in the ontology. Required on create
 	// and absent on retrieve.
-	Parent *resource.ID `json:"parent,omitzero" msgpack:"parent,omitempty"`
+	Parent *resource.ID `json:"parent,omitzero"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

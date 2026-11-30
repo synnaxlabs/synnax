@@ -100,14 +100,14 @@ var _ = Describe("Go Types Plugin", func() {
 			ExpectContent(resp, "thing/types.gen.go").
 				ToBeValidGoSource().
 				ToContain(
-					"And []Where `json:\"and,omitzero\" msgpack:\"and,omitempty\"`",
-					"Or []Where `json:\"or,omitzero\" msgpack:\"or,omitempty\"`",
-					"Not *Where `json:\"not,omitzero\" msgpack:\"not,omitempty\"`",
+					"And []Where `json:\"and,omitzero\"`",
+					"Or []Where `json:\"or,omitzero\"`",
+					"Not *Where `json:\"not,omitzero\"`",
 				)
 		})
 
 		Context("field-level omit", func() {
-			It("Should keep a wire-omitted field out of JSON and msgpack", func() {
+			It("Should keep a wire-omitted field out of JSON", func() {
 				source := `
 					@go output "core/pkg/service/auth"
 
@@ -121,9 +121,9 @@ var _ = Describe("Go Types Plugin", func() {
 				ExpectContent(resp, "types.gen.go").
 					ToBeValidGoSource().
 					ToContain(
-						"Hash []byte `json:\"-\" msgpack:\"-\"`",
-						"`json:\"subject,omitzero\" msgpack:\"subject,omitempty\"`",
-						"`json:\"key\" msgpack:\"key\"`",
+						"Hash []byte `json:\"-\"`",
+						"`json:\"subject,omitzero\"`",
+						"`json:\"key\"`",
 					)
 			})
 		})
@@ -149,10 +149,10 @@ var _ = Describe("Go Types Plugin", func() {
 						"package user",
 						`"uuid"`,
 						"type User struct {",
-						"Key uuid.UUID `json:\"key\" msgpack:\"key\"`",
-						"Name string `json:\"name\" msgpack:\"name\"`",
-						"Age int32 `json:\"age\" msgpack:\"age\"`",
-						"Active bool `json:\"active\" msgpack:\"active\"`",
+						"Key uuid.UUID `json:\"key\"`",
+						"Name string `json:\"name\"`",
+						"Age int32 `json:\"age\"`",
+						"Active bool `json:\"active\"`",
 					)
 			})
 		})
@@ -180,10 +180,10 @@ var _ = Describe("Go Types Plugin", func() {
 				content := string(resp.Files[0].Content)
 				Expect(
 					content,
-				).To(ContainSubstring("Labels []uuid.UUID `json:\"labels\" msgpack:\"labels\"`"))
+				).To(ContainSubstring("Labels []uuid.UUID `json:\"labels\"`"))
 				Expect(
 					content,
-				).To(ContainSubstring("Tags []string `json:\"tags\" msgpack:\"tags\"`"))
+				).To(ContainSubstring("Tags []string `json:\"tags\"`"))
 			})
 		})
 
@@ -2060,17 +2060,17 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 					// Required fields carry no suffix
 					Expect(
 						content,
-					).To(ContainSubstring("Key uuid.UUID `json:\"key\" msgpack:\"key\"`"))
+					).To(ContainSubstring("Key uuid.UUID `json:\"key\"`"))
 					Expect(
 						content,
-					).To(ContainSubstring("Name string `json:\"name\" msgpack:\"name\"`"))
+					).To(ContainSubstring("Name string `json:\"name\"`"))
 					// Optional fields get a pointer and omitzero
 					Expect(
 						content,
-					).To(ContainSubstring("Nickname *string `json:\"nickname,omitzero\" msgpack:\"nickname,omitempty\"`"))
+					).To(ContainSubstring("Nickname *string `json:\"nickname,omitzero\"`"))
 					Expect(
 						content,
-					).To(ContainSubstring("Age *int32 `json:\"age,omitzero\" msgpack:\"age,omitempty\"`"))
+					).To(ContainSubstring("Age *int32 `json:\"age,omitzero\"`"))
 				},
 			)
 
@@ -2097,10 +2097,10 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 				// omitted while a present empty slice still serializes as [].
 				Expect(
 					content,
-				).To(ContainSubstring("Tags []string `json:\"tags,omitzero\" msgpack:\"tags,omitempty\"`"))
+				).To(ContainSubstring("Tags []string `json:\"tags,omitzero\"`"))
 				Expect(
 					content,
-				).To(ContainSubstring("Counts []int32 `json:\"counts,omitzero\" msgpack:\"counts,omitempty\"`"))
+				).To(ContainSubstring("Counts []int32 `json:\"counts,omitzero\"`"))
 			})
 
 			It("Should keep maps plain and tag them omitzero", func() {
@@ -2123,7 +2123,7 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 				content := string(resp.Files[0].Content)
 				Expect(
 					content,
-				).To(ContainSubstring("Settings map[string]string `json:\"settings,omitzero\" msgpack:\"settings,omitempty\"`"))
+				).To(ContainSubstring("Settings map[string]string `json:\"settings,omitzero\"`"))
 			})
 
 			It(
@@ -2150,13 +2150,13 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 					content := string(resp.Files[0].Content)
 					Expect(
 						content,
-					).To(ContainSubstring("Tags []string `json:\"tags\" msgpack:\"tags\"`"))
+					).To(ContainSubstring("Tags []string `json:\"tags\"`"))
 					Expect(
 						content,
-					).To(ContainSubstring("Settings map[string]string `json:\"settings\" msgpack:\"settings\"`"))
+					).To(ContainSubstring("Settings map[string]string `json:\"settings\"`"))
 					Expect(
 						content,
-					).To(ContainSubstring("Blob []byte `json:\"blob\" msgpack:\"blob\"`"))
+					).To(ContainSubstring("Blob []byte `json:\"blob\"`"))
 				},
 			)
 		})
@@ -3615,9 +3615,9 @@ func (u View) Type() ViewType {
 			content := MustContentOf(resp, "types.gen.go")
 			Expect(content).To(ContainSubstring(
 				"type AITempBuiltinChannel struct {\n" +
-					"\tEnabled bool `json:\"enabled\" msgpack:\"enabled\"`\n" +
-					"\tMinVal float64 `json:\"min_val\" msgpack:\"min_val\"`\n" +
-					"\tUnits string `json:\"units\" msgpack:\"units\"`\n",
+					"\tEnabled bool `json:\"enabled\"`\n" +
+					"\tMinVal float64 `json:\"min_val\"`\n" +
+					"\tUnits string `json:\"units\"`\n",
 			))
 			Expect(content).To(ContainSubstring(
 				"type AIVoltageChannel struct {\n\tBaseAIChan\n\tRange\n",
@@ -3881,7 +3881,7 @@ func (u View) Type() ViewType {
 		`
 			resp := MustGenerate(source, "ni", loader, goPlugin)
 			ExpectContent(resp, "types.gen.go").
-				ToContain(`CustomScale Scale ` + "`" + `json:"custom_scale" msgpack:"custom_scale"` + "`")
+				ToContain(`CustomScale Scale ` + "`" + `json:"custom_scale"` + "`")
 		},
 	)
 
@@ -3991,7 +3991,7 @@ var _ = Describe("Go Union Field & Variant Coverage", func() {
 		func() {
 			resp := MustGenerate(source, "ni", loader, goPlugin)
 			ExpectContent(resp, "types.gen.go").
-				ToContain("Scales []Scale `" + `json:"scales" msgpack:"scales"` + "`")
+				ToContain("Scales []Scale `" + `json:"scales"` + "`")
 		},
 	)
 })

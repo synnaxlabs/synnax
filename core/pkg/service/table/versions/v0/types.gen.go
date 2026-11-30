@@ -25,10 +25,10 @@ type Key = uuid.UUID
 // options.
 type Table struct {
 	// Key is the unique identifier for this table.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the table.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Data is the table configuration including column definitions, channel references,
 	// and formatting options.
-	Data msgpack.EncodedJSON `json:"data" msgpack:"data"`
+	Data msgpack.EncodedJSON `json:"data"`
 }

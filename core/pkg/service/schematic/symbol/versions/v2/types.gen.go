@@ -31,35 +31,35 @@ type Key = v0.Key
 // elements for dynamic coloring.
 type Region struct {
 	// Key is the region identifier.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Name is a human-readable name for the region.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Selectors contains CSS selectors targeting SVG elements within the symbol.
-	Selectors []string `json:"selectors" msgpack:"selectors"`
+	Selectors []string `json:"selectors"`
 	// StrokeColor is an optional stroke color override for the region.
-	StrokeColor *color.Color `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
+	StrokeColor *color.Color `json:"stroke_color,omitzero"`
 	// FillColor is an optional fill color override for the region.
-	FillColor *color.Color `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
+	FillColor *color.Color `json:"fill_color,omitzero"`
 }
 
 // State is a named visual state of a symbol with regional styling configurations.
 type State struct {
 	// Key is the state identifier.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Name is a human-readable name for this state.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Regions contains style regions defining visual appearance for this state.
-	Regions []Region `json:"regions" msgpack:"regions"`
+	Regions []Region `json:"regions"`
 }
 
 // Handle is a connection point on a symbol for linking to other diagram elements.
 type Handle struct {
 	// Key is the handle identifier.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Position is the (x, y) coordinate within the symbol's local space.
-	Position spatial.XY `json:"position" msgpack:"position"`
+	Position spatial.XY `json:"position"`
 	// Orientation is the direction the handle faces (top, right, bottom, left).
-	Orientation spatial.OuterLocation `json:"orientation" msgpack:"orientation"`
+	Orientation spatial.OuterLocation `json:"orientation"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -74,20 +74,20 @@ func (h Handle) Validate() error {
 // rendering properties.
 type Spec struct {
 	// SVG is the SVG markup defining the symbol's visual geometry.
-	SVG string `json:"svg" msgpack:"svg"`
+	SVG string `json:"svg"`
 	// States contains available visual states with regional styling configurations.
-	States []State `json:"states" msgpack:"states"`
+	States []State `json:"states"`
 	// Variant is the symbol variant: 'static' or 'actuator'.
-	Variant string `json:"variant" msgpack:"variant"`
+	Variant string `json:"variant"`
 	// Handles contains connection points for linking to other diagram elements.
-	Handles []Handle `json:"handles" msgpack:"handles"`
+	Handles []Handle `json:"handles"`
 	// Scale is the symbol scale factor.
-	Scale float64 `json:"scale" msgpack:"scale"`
+	Scale float64 `json:"scale"`
 	// StrokeScaled is true when stroke width scales with the symbol size.
-	StrokeScaled bool `json:"stroke_scaled" msgpack:"stroke_scaled"`
+	StrokeScaled bool `json:"stroke_scaled"`
 	// PreviewViewport is an optional viewport configuration for symbol preview
 	// rendering.
-	PreviewViewport *spatial.Viewport `json:"preview_viewport,omitzero" msgpack:"preview_viewport,omitempty"`
+	PreviewViewport *spatial.Viewport `json:"preview_viewport,omitzero"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -130,11 +130,11 @@ func (s Spec) Validate() error {
 // diagrams.
 type Symbol struct {
 	// Key is the unique identifier for this symbol.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the symbol.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Data is the complete symbol specification.
-	Data Spec `json:"data" msgpack:"data"`
+	Data Spec `json:"data"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

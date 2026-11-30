@@ -21,9 +21,9 @@ import (
 // Cursor is a position in an order of devices: the sort value and the key of a device.
 type Cursor struct {
 	// Key is the key of the device at the position.
-	Key nidevice.Key `json:"key" msgpack:"key"`
+	Key nidevice.Key `json:"key"`
 	// Name is the name of the device at the position, when the order sorts by it.
-	Name *string `json:"name,omitzero" msgpack:"name,omitempty"`
+	Name *string `json:"name,omitzero"`
 }
 
 // OrderField is a field that devices can be sorted by.
@@ -46,9 +46,9 @@ func (o OrderField) IsValid() bool {
 // Order is a sort of devices.
 type Order struct {
 	// Field is the field to sort by. Records with equal values sort by key.
-	Field OrderField `json:"field" msgpack:"field"`
+	Field OrderField `json:"field"`
 	// Descending sorts from the greatest value to the least.
-	Descending bool `json:"descending" msgpack:"descending"`
+	Descending bool `json:"descending"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -62,17 +62,17 @@ func (o Order) Validate() error {
 // RetrieveRequest is a request to retrieve devices.
 type RetrieveRequest struct {
 	// Where selects the devices to retrieve. An absent where selects all of them.
-	Where *nidevice.Where `json:"where,omitzero" msgpack:"where,omitempty"`
+	Where *nidevice.Where `json:"where,omitzero"`
 	// SearchTerm keeps the devices that match the term, closest match first.
-	SearchTerm string `json:"search_term" msgpack:"search_term"`
+	SearchTerm string `json:"search_term"`
 	// Order sorts the devices. An absent order sorts them by key.
-	Order *Order `json:"order,omitzero" msgpack:"order,omitempty"`
+	Order *Order `json:"order,omitzero"`
 	// After starts the devices strictly past this position in their order.
-	After *Cursor `json:"after,omitzero" msgpack:"after,omitempty"`
+	After *Cursor `json:"after,omitzero"`
 	// Limit is the most devices to return.
-	Limit *uint32 `json:"limit,omitzero" msgpack:"limit,omitempty"`
+	Limit *uint32 `json:"limit,omitzero"`
 	// IncludeStatus includes the status of each record.
-	IncludeStatus bool `json:"include_status" msgpack:"include_status"`
+	IncludeStatus bool `json:"include_status"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -88,7 +88,7 @@ func (r RetrieveRequest) Validate() error {
 // RetrieveResponse holds the devices a RetrieveRequest selects.
 type RetrieveResponse struct {
 	// Devices are the devices the request selects.
-	Devices []nidevice.Device `json:"devices" msgpack:"devices"`
+	Devices []nidevice.Device `json:"devices"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

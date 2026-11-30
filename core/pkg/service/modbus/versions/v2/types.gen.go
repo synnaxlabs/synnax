@@ -29,13 +29,13 @@ import (
 // RegisterValue interprets one or more 16-bit registers as a single typed value.
 type RegisterValue struct {
 	// DataType is the data type the register contents are interpreted as.
-	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
+	DataType telem.DataType `json:"data_type"`
 	// BytesSwapped is true when the byte order within each 16-bit word is swapped. When
 	// absent, the device's byte order applies.
-	BytesSwapped *bool `json:"bytes_swapped,omitzero" msgpack:"bytes_swapped,omitempty"`
+	BytesSwapped *bool `json:"bytes_swapped,omitzero"`
 	// WordsSwapped is true when the word order of multi-register values is swapped.
 	// When absent, the device's word order applies.
-	WordsSwapped *bool `json:"words_swapped,omitzero" msgpack:"words_swapped,omitempty"`
+	WordsSwapped *bool `json:"words_swapped,omitzero"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -86,7 +86,7 @@ type HoldingRegisterReadChannel struct {
 	BaseReadChannel
 	RegisterValue
 	// StringLength is the length, in characters, when data_type is a string.
-	StringLength int32 `json:"string_length" msgpack:"string_length"`
+	StringLength int32 `json:"string_length"`
 }
 
 func (HoldingRegisterReadChannel) isReadChannelVariant() {}
@@ -101,7 +101,7 @@ type InputRegisterReadChannel struct {
 	BaseReadChannel
 	RegisterValue
 	// StringLength is the length, in characters, when data_type is a string.
-	StringLength int32 `json:"string_length" msgpack:"string_length"`
+	StringLength int32 `json:"string_length"`
 }
 
 func (InputRegisterReadChannel) isReadChannelVariant() {}
@@ -435,9 +435,9 @@ func (u *WriteChannel) SetBase(base BaseWriteChannel) {
 type ReadConfig struct {
 	task.ReadConfig
 	// Device is the key of the device the task acquires from.
-	Device device.Key `json:"device" msgpack:"device"`
+	Device device.Key `json:"device"`
 	// Channels are the channels the task acquires.
-	Channels []ReadChannel `json:"channels" msgpack:"channels"`
+	Channels []ReadChannel `json:"channels"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -479,7 +479,7 @@ func (r ReadConfig) Validate() error {
 type WriteConfig struct {
 	task.WriteConfig
 	// Channels are the channels the task drives.
-	Channels []WriteChannel `json:"channels" msgpack:"channels"`
+	Channels []WriteChannel `json:"channels"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

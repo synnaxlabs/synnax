@@ -27,17 +27,17 @@ import (
 // BaseChannel carries the fields every OPC UA channel shares.
 type BaseChannel struct {
 	// Key uniquely identifies the channel within the task.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Name is the human-readable channel name.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Disabled is true when the channel is excluded from the task.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
+	Disabled bool `json:"disabled"`
 	// NodeID is the OPC UA node ID the channel is bound to.
-	NodeID string `json:"node_id" msgpack:"node_id"`
+	NodeID string `json:"node_id"`
 	// NodeName is the browse name of the OPC UA node.
-	NodeName string `json:"node_name" msgpack:"node_name"`
+	NodeName string `json:"node_name"`
 	// DataType is the data type of the Synnax channel.
-	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
+	DataType telem.DataType `json:"data_type"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -49,9 +49,9 @@ func (b *BaseChannel) SetDefaults() {
 type ReadChannel struct {
 	BaseChannel
 	// Channel is the Synnax channel that samples are written to.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 	// IsIndex is true when the channel's Synnax channel is the task's index.
-	IsIndex bool `json:"is_index" msgpack:"is_index"`
+	IsIndex bool `json:"is_index"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -82,7 +82,7 @@ func (r *ReadChannel) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 type WriteChannel struct {
 	BaseChannel
 	// CmdChannel is the Synnax channel commands are read from.
-	CmdChannel channel.Key `json:"cmd_channel" msgpack:"cmd_channel"`
+	CmdChannel channel.Key `json:"cmd_channel"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -113,13 +113,13 @@ func (w *WriteChannel) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 type ReadConfig struct {
 	task.ReadConfig
 	// Device is the key of the device representing the OPC UA server.
-	Device device.Key `json:"device" msgpack:"device"`
+	Device device.Key `json:"device"`
 	// ArrayMode is true when each read returns an array of samples per node.
-	ArrayMode bool `json:"array_mode" msgpack:"array_mode"`
+	ArrayMode bool `json:"array_mode"`
 	// ArraySize is the number of samples in each array when array_mode is true.
-	ArraySize int32 `json:"array_size" msgpack:"array_size"`
+	ArraySize int32 `json:"array_size"`
 	// Channels are the OPC UA nodes the task acquires.
-	Channels []ReadChannel `json:"channels" msgpack:"channels"`
+	Channels []ReadChannel `json:"channels"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -162,7 +162,7 @@ func (r ReadConfig) Validate() error {
 type WriteConfig struct {
 	task.WriteConfig
 	// Channels are the OPC UA nodes the task drives.
-	Channels []WriteChannel `json:"channels" msgpack:"channels"`
+	Channels []WriteChannel `json:"channels"`
 }
 
 // ScanConfig configures an OPC UA scan task.

@@ -63,7 +63,7 @@ type SchemeVariant interface {
 type HTTPSScheme struct {
 	// CertificateValidationDisabled is true when the Driver accepts any server
 	// certificate.
-	CertificateValidationDisabled bool `json:"certificate_validation_disabled" msgpack:"certificate_validation_disabled"`
+	CertificateValidationDisabled bool `json:"certificate_validation_disabled"`
 }
 
 func (HTTPSScheme) isSchemeVariant() {}
@@ -196,7 +196,7 @@ func (NoneAuth) isAuthVariant() {}
 // BearerAuth sends a bearer token in the Authorization header.
 type BearerAuth struct {
 	// Token is the secret that holds the bearer token.
-	Token secret.Key `json:"token" msgpack:"token"`
+	Token secret.Key `json:"token"`
 }
 
 func (BearerAuth) isAuthVariant() {}
@@ -212,9 +212,9 @@ func (b BearerAuth) Validate() error {
 // BasicAuth sends a user name and password with HTTP basic authentication.
 type BasicAuth struct {
 	// Username is the user name to authenticate with.
-	Username string `json:"username" msgpack:"username"`
+	Username string `json:"username"`
 	// Password is the secret that holds the password.
-	Password secret.Key `json:"password" msgpack:"password"`
+	Password secret.Key `json:"password"`
 }
 
 func (BasicAuth) isAuthVariant() {}
@@ -232,9 +232,9 @@ func (b BasicAuth) Validate() error {
 // APIKeyHeaderAuth sends an API key in a request header.
 type APIKeyHeaderAuth struct {
 	// Key is the secret that holds the API key.
-	Key secret.Key `json:"key" msgpack:"key"`
+	Key secret.Key `json:"key"`
 	// Header is the name of the header that carries the key.
-	Header string `json:"header" msgpack:"header"`
+	Header string `json:"header"`
 }
 
 func (APIKeyHeaderAuth) isAuthVariant() {}
@@ -252,9 +252,9 @@ func (a APIKeyHeaderAuth) Validate() error {
 // APIKeyQueryParamAuth sends an API key in a URL query parameter.
 type APIKeyQueryParamAuth struct {
 	// Key is the secret that holds the API key.
-	Key secret.Key `json:"key" msgpack:"key"`
+	Key secret.Key `json:"key"`
 	// Parameter is the name of the URL query parameter that carries the key.
-	Parameter string `json:"parameter" msgpack:"parameter"`
+	Parameter string `json:"parameter"`
 }
 
 func (APIKeyQueryParamAuth) isAuthVariant() {}
@@ -421,7 +421,7 @@ func (u Auth) Validate() error {
 // BaseResponse carries the fields that every expected response shares.
 type BaseResponse struct {
 	// Pointer is the JSON Pointer to the value in the response body.
-	Pointer string `json:"pointer" msgpack:"pointer"`
+	Pointer string `json:"pointer"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -455,7 +455,7 @@ type ResponseVariant interface {
 type StringResponse struct {
 	BaseResponse
 	// ExpectedValue is the string that the value must equal.
-	ExpectedValue string `json:"expected_value" msgpack:"expected_value"`
+	ExpectedValue string `json:"expected_value"`
 }
 
 func (StringResponse) isResponseVariant() {}
@@ -472,7 +472,7 @@ func (s StringResponse) Validate() error {
 type NumberResponse struct {
 	BaseResponse
 	// ExpectedValue is the number that the value must equal.
-	ExpectedValue float64 `json:"expected_value" msgpack:"expected_value"`
+	ExpectedValue float64 `json:"expected_value"`
 }
 
 func (NumberResponse) isResponseVariant() {}
@@ -490,7 +490,7 @@ func (n NumberResponse) Validate() error {
 type BooleanResponse struct {
 	BaseResponse
 	// ExpectedValue is the boolean that the value must equal.
-	ExpectedValue bool `json:"expected_value" msgpack:"expected_value"`
+	ExpectedValue bool `json:"expected_value"`
 }
 
 func (BooleanResponse) isResponseVariant() {}
@@ -691,18 +691,18 @@ func (u *Response) SetBase(base BaseResponse) {
 // HealthCheck is the request that the Driver sends to check that a server answers.
 type HealthCheck struct {
 	// Method is the method of the health check request.
-	Method http.Method `json:"method" msgpack:"method"`
+	Method http.Method `json:"method"`
 	// Path is the path appended to the base URL. Empty requests the base URL.
-	Path string `json:"path" msgpack:"path"`
+	Path string `json:"path"`
 	// Headers are the headers sent with the request.
-	Headers []http.Header `json:"headers" msgpack:"headers"`
+	Headers []http.Header `json:"headers"`
 	// QueryParams are the query parameters sent with the request.
-	QueryParams []http.QueryParam `json:"query_params" msgpack:"query_params"`
+	QueryParams []http.QueryParam `json:"query_params"`
 	// Body is the body sent with the request. Empty sends no body.
-	Body string `json:"body" msgpack:"body"`
+	Body string `json:"body"`
 	// Response is the value that the response must hold. Absent accepts any successful
 	// response.
-	Response *Response `json:"response,omitzero" msgpack:"response,omitempty"`
+	Response *Response `json:"response,omitzero"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -752,11 +752,11 @@ func (h HealthCheck) Validate() error {
 // Request identifies the request that a write task sends.
 type Request struct {
 	// Method is the method of the request.
-	Method http.Method `json:"method" msgpack:"method"`
+	Method http.Method `json:"method"`
 	// Path is the path appended to the base URL. Empty requests the base URL.
-	Path string `json:"path" msgpack:"path"`
+	Path string `json:"path"`
 	// Query are the query parameters of the request, in sorted order.
-	Query []http.QueryParam `json:"query" msgpack:"query"`
+	Query []http.QueryParam `json:"query"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -798,11 +798,11 @@ func (r Request) Validate() error {
 // ReadRequest identifies the request that a read task polls.
 type ReadRequest struct {
 	// Method is the method of the request.
-	Method http.Method `json:"method" msgpack:"method"`
+	Method http.Method `json:"method"`
 	// Path is the path appended to the base URL. Empty requests the base URL.
-	Path string `json:"path" msgpack:"path"`
+	Path string `json:"path"`
 	// Query are the query parameters of the request, in sorted order.
-	Query []http.QueryParam `json:"query" msgpack:"query"`
+	Query []http.QueryParam `json:"query"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -844,13 +844,13 @@ func (r ReadRequest) Validate() error {
 // Read binds a value in the responses of a request to a channel.
 type Read struct {
 	// Request is the request whose responses hold the value.
-	Request ReadRequest `json:"request" msgpack:"request"`
+	Request ReadRequest `json:"request"`
 	// Pointer is the JSON Pointer to the value in the response body.
-	Pointer string `json:"pointer" msgpack:"pointer"`
+	Pointer string `json:"pointer"`
 	// Index is the index channel of the channel.
-	Index channel.Key `json:"index" msgpack:"index"`
+	Index channel.Key `json:"index"`
 	// Channel is the channel that holds the samples of the value.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -891,9 +891,9 @@ func (r Read) Validate() error {
 // Write binds a request to the channel whose commands send it.
 type Write struct {
 	// Request is the request that commands send.
-	Request Request `json:"request" msgpack:"request"`
+	Request Request `json:"request"`
 	// Channel is the channel whose commands send the request.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -932,11 +932,11 @@ func (w Write) Validate() error {
 // StatusDetails identifies the server and rack that a status pertains to.
 type StatusDetails struct {
 	// Rack is the key of the rack the server belongs to.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Server is the key of the server.
-	Server Key `json:"server" msgpack:"server"`
+	Server Key `json:"server"`
 	// Connected is true when the server passed the last health check.
-	Connected bool `json:"connected" msgpack:"connected"`
+	Connected bool `json:"connected"`
 }
 
 // Status is the connection status of a server.
@@ -945,32 +945,32 @@ type Status = status.Status[StatusDetails]
 // Server is an HTTP server that a rack's Driver connects to.
 type Server struct {
 	// Key uniquely identifies the server.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Rack is the key of the rack whose Driver connects to the server.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Name is a human-readable name for the server.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Scheme is the URL scheme that the Driver reaches the server with.
-	Scheme Scheme `json:"scheme" msgpack:"scheme"`
+	Scheme Scheme `json:"scheme"`
 	// Address is the address of the server. An absent port takes the default of the
 	// scheme.
-	Address net.Address `json:"address" msgpack:"address"`
+	Address net.Address `json:"address"`
 	// BasePath is the path that prefixes the path of every request.
-	BasePath string `json:"base_path" msgpack:"base_path"`
+	BasePath string `json:"base_path"`
 	// Timeout is the timeout of each request.
-	Timeout telem.TimeSpan `json:"timeout" msgpack:"timeout"`
+	Timeout telem.TimeSpan `json:"timeout"`
 	// MaxConcurrentRequests is the largest number of requests in flight to the server.
-	MaxConcurrentRequests uint32 `json:"max_concurrent_requests" msgpack:"max_concurrent_requests"`
+	MaxConcurrentRequests uint32 `json:"max_concurrent_requests"`
 	// Auth holds the credentials that the Driver sends with each request.
-	Auth Auth `json:"auth" msgpack:"auth"`
+	Auth Auth `json:"auth"`
 	// HealthCheck is the request that the Driver checks the server with.
-	HealthCheck HealthCheck `json:"health_check" msgpack:"health_check"`
+	HealthCheck HealthCheck `json:"health_check"`
 	// Reads bind the values that read tasks poll to channels.
-	Reads []Read `json:"reads" msgpack:"reads"`
+	Reads []Read `json:"reads"`
 	// Writes bind the requests that write tasks send to channels.
-	Writes []Write `json:"writes" msgpack:"writes"`
+	Writes []Write `json:"writes"`
 	// Status is the current connection status of the server.
-	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	Status *Status `json:"status,omitzero"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

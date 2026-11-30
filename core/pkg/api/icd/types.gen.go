@@ -21,25 +21,25 @@ import (
 // Cursor is a position in an order of icds: the sort value and the key of a icd.
 type Cursor struct {
 	// Key is the key of the icd at the position.
-	Key serviceicd.Key `json:"key" msgpack:"key"`
+	Key serviceicd.Key `json:"key"`
 }
 
 // RetrieveRequest is a request to retrieve icds.
 type RetrieveRequest struct {
 	// Where selects the icds to retrieve. An absent where selects all of them.
-	Where *serviceicd.Where `json:"where,omitzero" msgpack:"where,omitempty"`
+	Where *serviceicd.Where `json:"where,omitzero"`
 	// SearchTerm keeps the icds that match the term, closest match first.
-	SearchTerm string `json:"search_term" msgpack:"search_term"`
+	SearchTerm string `json:"search_term"`
 	// After starts the icds strictly past this position in their order.
-	After *Cursor `json:"after,omitzero" msgpack:"after,omitempty"`
+	After *Cursor `json:"after,omitzero"`
 	// Limit is the most icds to return.
-	Limit *uint32 `json:"limit,omitzero" msgpack:"limit,omitempty"`
+	Limit *uint32 `json:"limit,omitzero"`
 }
 
 // RetrieveResponse holds the icds a RetrieveRequest selects.
 type RetrieveResponse struct {
 	// ICDs are the icds the request selects.
-	ICDs []serviceicd.ICD `json:"icds" msgpack:"icds"`
+	ICDs []serviceicd.ICD `json:"icds"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

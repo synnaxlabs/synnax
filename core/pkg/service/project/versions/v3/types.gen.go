@@ -24,11 +24,11 @@ type Key = v2.Key
 // application.
 type Project struct {
 	// Key is the unique identifier for this project.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the project.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Group is the group the project sits in, if any.
-	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	Group *group.Key `json:"group,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

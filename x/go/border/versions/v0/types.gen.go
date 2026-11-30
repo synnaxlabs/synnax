@@ -19,11 +19,11 @@ import spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 // expands to this canonical shape.
 type Radius struct {
 	// TopLeft is the top-left corner radius.
-	TopLeft spatial.XY `json:"top_left" msgpack:"top_left"`
+	TopLeft spatial.XY `json:"top_left"`
 	// TopRight is the top-right corner radius.
-	TopRight spatial.XY `json:"top_right" msgpack:"top_right"`
+	TopRight spatial.XY `json:"top_right"`
 	// BottomLeft is the bottom-left corner radius.
-	BottomLeft spatial.XY `json:"bottom_left" msgpack:"bottom_left"`
+	BottomLeft spatial.XY `json:"bottom_left"`
 	// BottomRight is the bottom-right corner radius.
-	BottomRight spatial.XY `json:"bottom_right" msgpack:"bottom_right"`
+	BottomRight spatial.XY `json:"bottom_right"`
 }

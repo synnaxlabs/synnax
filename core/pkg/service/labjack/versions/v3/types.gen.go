@@ -67,12 +67,12 @@ type AnalogReadChannel struct {
 	BaseReadChannel
 	// Range is the largest voltage magnitude the channel reads, in Volts. The channel
 	// uses the smallest range of the device that covers it.
-	Range float64 `json:"range" msgpack:"range"`
+	Range float64 `json:"range"`
 	// NegChan is the AIN port of the negative input for a differential reading on T7
 	// devices. When absent, the channel reads against ground.
-	NegChan *uint16 `json:"neg_chan,omitzero" msgpack:"neg_chan,omitempty"`
+	NegChan *uint16 `json:"neg_chan,omitzero"`
 	// Scale is the scale applied to raw samples after acquisition.
-	Scale taskv2.Scale `json:"scale" msgpack:"scale"`
+	Scale taskv2.Scale `json:"scale"`
 }
 
 func (AnalogReadChannel) isReadChannelVariant() {}
@@ -113,23 +113,23 @@ func (d *DigitalReadChannel) SetDefaults() {
 type ThermocoupleReadChannel struct {
 	BaseReadChannel
 	// ThermocoupleType selects the thermocouple alloy type.
-	ThermocoupleType ThermocoupleType `json:"thermocouple_type" msgpack:"thermocouple_type"`
+	ThermocoupleType ThermocoupleType `json:"thermocouple_type"`
 	// NegChan is the AIN port of the thermocouple's negative lead on T7 devices. When
 	// absent, the channel reads against ground.
-	NegChan *uint16 `json:"neg_chan,omitzero" msgpack:"neg_chan,omitempty"`
+	NegChan *uint16 `json:"neg_chan,omitzero"`
 	// CJCSource selects the cold-junction-compensation source: the device sensor
 	// ('TEMPERATURE_DEVICE_K', which on a T8 is the sensor at the thermocouple's own
 	// terminal), ambient air ('TEMPERATURE_AIR_K', not on a T8), or an AIN port (e.g.
 	// 'AIN2').
-	CJCSource string `json:"cjc_source" msgpack:"cjc_source"`
+	CJCSource string `json:"cjc_source"`
 	// CJCSlope is the CJC voltage-to-temperature slope, in Kelvin per Volt.
-	CJCSlope float64 `json:"cjc_slope" msgpack:"cjc_slope"`
+	CJCSlope float64 `json:"cjc_slope"`
 	// CJCOffset is the CJC temperature offset, in Kelvins.
-	CJCOffset float64 `json:"cjc_offset" msgpack:"cjc_offset"`
+	CJCOffset float64 `json:"cjc_offset"`
 	// Units are the units of the temperature measurement.
-	Units TemperatureUnits `json:"units" msgpack:"units"`
+	Units TemperatureUnits `json:"units"`
 	// Scale is the scale applied to raw samples after acquisition.
-	Scale taskv2.Scale `json:"scale" msgpack:"scale"`
+	Scale taskv2.Scale `json:"scale"`
 }
 
 func (ThermocoupleReadChannel) isReadChannelVariant() {}
@@ -335,15 +335,15 @@ type DigitalWriteChannel = v2.DigitalWriteChannel
 type ReadConfig struct {
 	task.ReadConfig
 	// Device is the key of the device the task acquires from.
-	Device device.Key `json:"device" msgpack:"device"`
+	Device device.Key `json:"device"`
 	// Channels are the channels the task acquires.
-	Channels []ReadChannel `json:"channels" msgpack:"channels"`
+	Channels []ReadChannel `json:"channels"`
 	// DeviceScanBacklogWarnOnCount is the device-side scan backlog above which the task
 	// reports a skew warning. When absent, the Driver picks two seconds of scans.
-	DeviceScanBacklogWarnOnCount *uint32 `json:"device_scan_backlog_warn_on_count,omitzero" msgpack:"device_scan_backlog_warn_on_count,omitempty"`
+	DeviceScanBacklogWarnOnCount *uint32 `json:"device_scan_backlog_warn_on_count,omitzero"`
 	// LjmScanBacklogWarnOnCount is the LJM-side scan backlog above which the task
 	// reports a skew warning. When absent, the Driver picks one second of scans.
-	LjmScanBacklogWarnOnCount *uint32 `json:"ljm_scan_backlog_warn_on_count,omitzero" msgpack:"ljm_scan_backlog_warn_on_count,omitempty"`
+	LjmScanBacklogWarnOnCount *uint32 `json:"ljm_scan_backlog_warn_on_count,omitzero"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -395,7 +395,7 @@ type ScanConfig struct {
 	task.ScanConfig
 	// TCPScanMultiplier is the number of scan cycles between TCP device scans. USB
 	// devices scan every cycle; TCP scans are slower, so they run every Nth cycle.
-	TCPScanMultiplier uint32 `json:"tcp_scan_multiplier" msgpack:"tcp_scan_multiplier"`
+	TCPScanMultiplier uint32 `json:"tcp_scan_multiplier"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

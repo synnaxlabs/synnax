@@ -25,9 +25,9 @@ type Key = uuid.UUID
 // StatusDetails identifies the chassis and rack that a status pertains to.
 type StatusDetails struct {
 	// Rack is the key of the rack the chassis belongs to.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Chassis is the key of the chassis.
-	Chassis Key `json:"chassis" msgpack:"chassis"`
+	Chassis Key `json:"chassis"`
 }
 
 // Status is the operational status of a chassis.
@@ -36,20 +36,20 @@ type Status = status.Status[StatusDetails]
 // Chassis is an NI chassis that holds device modules.
 type Chassis struct {
 	// Key uniquely identifies the chassis.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Rack is the key of the rack the chassis is connected to.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Name is a human-readable name for the chassis.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Serial is the serial number of the chassis. Empty on simulated hardware.
-	Serial string `json:"serial" msgpack:"serial"`
+	Serial string `json:"serial"`
 	// ResourceName is the NI-MAX resource name of the chassis, a GUID that survives
 	// renames.
-	ResourceName string `json:"resource_name" msgpack:"resource_name"`
+	ResourceName string `json:"resource_name"`
 	// Model is the product name of the chassis.
-	Model string `json:"model" msgpack:"model"`
+	Model string `json:"model"`
 	// Status is the current operational status of the chassis.
-	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	Status *Status `json:"status,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

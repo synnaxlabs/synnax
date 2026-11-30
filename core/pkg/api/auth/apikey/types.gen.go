@@ -21,15 +21,15 @@ import (
 // APIKey is an API key as the API returns it: the stored record without its hash.
 type APIKey struct {
 	// Key is the unique identifier for this API key.
-	Key authapikey.Key `json:"key" msgpack:"key"`
+	Key authapikey.Key `json:"key"`
 	// Subject is the user or rack the key logs in as.
-	Subject resource.ID `json:"subject" msgpack:"subject"`
+	Subject resource.ID `json:"subject"`
 	// Name is a label that tells the subject's keys apart.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Created is when the key was created.
-	Created telem.TimeStamp `json:"created" msgpack:"created"`
+	Created telem.TimeStamp `json:"created"`
 	// Expires is when the key stops logging in. TimeStamp max means never.
-	Expires telem.TimeStamp `json:"expires" msgpack:"expires"`
+	Expires telem.TimeStamp `json:"expires"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

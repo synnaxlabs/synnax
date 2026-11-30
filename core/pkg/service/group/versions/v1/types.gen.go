@@ -24,14 +24,14 @@ type Key = v0.Key
 // sits in its parent, or at the top of its tree when it has none.
 type Group struct {
 	// Key is the unique identifier for this group.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the group.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Scope is the type of resource the group's tree holds. It stays the same down a
 	// chain of groups.
-	Scope resource.Type `json:"scope" msgpack:"scope"`
+	Scope resource.Type `json:"scope"`
 	// Parent is the group, project, or rack the group sits in, if any.
-	Parent *resource.ID `json:"parent,omitzero" msgpack:"parent,omitempty"`
+	Parent *resource.ID `json:"parent,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

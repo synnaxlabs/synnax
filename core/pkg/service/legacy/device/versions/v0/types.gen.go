@@ -26,9 +26,9 @@ type Key = string
 // associated rack.
 type StatusDetails struct {
 	// Rack is the key of the rack this device belongs to.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Device is the device identifier.
-	Device Key `json:"device" msgpack:"device"`
+	Device Key `json:"device"`
 }
 
 // Status is device-specific status information including operational state and device
@@ -40,28 +40,28 @@ type Status = status.Status[StatusDetails]
 // servers, or Modbus devices.
 type Device struct {
 	// Key is the unique identifier for this device.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Rack is the key of the rack that owns this device.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Location is the physical location or address of the device.
-	Location string `json:"location" msgpack:"location"`
+	Location string `json:"location"`
 	// Make is the manufacturer of the device (e.g., 'LabJack', 'National Instruments').
-	Make string `json:"make" msgpack:"make"`
+	Make string `json:"make"`
 	// Model is the device model identifier.
-	Model string `json:"model" msgpack:"model"`
+	Model string `json:"model"`
 	// Name is a human-readable name for the device.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Configured indicates whether the device has been successfully configured and is
 	// ready for use.
-	Configured bool `json:"configured" msgpack:"configured"`
+	Configured bool `json:"configured"`
 	// Properties contains device-specific configuration properties stored as JSON.
 	// Structure varies by device make and model.
-	Properties msgpack.EncodedJSON `json:"properties" msgpack:"properties"`
+	Properties msgpack.EncodedJSON `json:"properties"`
 	// Status is the current operational status of the device.
-	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	Status *Status `json:"status,omitzero"`
 	// Parent is an optional parent resource ID for hierarchical device organization
 	// (e.g., NI chassis containing modules).
-	Parent *resource.ID `json:"parent,omitzero" msgpack:"parent,omitempty"`
+	Parent *resource.ID `json:"parent,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

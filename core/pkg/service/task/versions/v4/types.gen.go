@@ -25,16 +25,16 @@ type Key = v3.Key
 // StatusDetails contains task-specific status details including execution state.
 type StatusDetails struct {
 	// Running is true if the task is currently executing.
-	Running bool `json:"running" msgpack:"running"`
+	Running bool `json:"running"`
 	// Cmd is the last command executed on this task.
-	Cmd string `json:"cmd" msgpack:"cmd"`
+	Cmd string `json:"cmd"`
 	// ConfigHash is the hash of the config the running task instance was built from.
 	// Empty when no instance exists.
-	ConfigHash string `json:"config_hash" msgpack:"config_hash"`
+	ConfigHash string `json:"config_hash"`
 	// Rack is the key of the rack running the task instance.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Data contains task-specific status data.
-	Data msgpack.EncodedJSON `json:"data,omitzero" msgpack:"data,omitempty"`
+	Data msgpack.EncodedJSON `json:"data,omitzero"`
 }
 
 // Status is task-specific status information including execution state and
@@ -46,26 +46,26 @@ type Status = status.Status[StatusDetails]
 // for devices.
 type Task struct {
 	// Key is the unique identifier for this task.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Rack is the key of the rack this task deploys to. Zero for a draft that has not
 	// been assigned a rack; required to start.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Name is a human-readable name for the task.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Type is the task type (e.g., 'modbus_read', 'labjack_write', 'opc_scan').
 	// Determines which hardware integration handles the task.
-	Type string `json:"type" msgpack:"type"`
+	Type string `json:"type"`
 	// Config is task-specific configuration stored as JSON. Structure varies by task
 	// type.
-	Config msgpack.EncodedJSON `json:"config" msgpack:"config"`
+	Config msgpack.EncodedJSON `json:"config"`
 	// ConfigHash is the Core-assigned hash of config, rewritten on every write and
 	// ignored on writes from clients. Compare against a status's config_hash to detect
 	// drift.
-	ConfigHash string `json:"config_hash" msgpack:"config_hash"`
+	ConfigHash string `json:"config_hash"`
 	// Internal is true if this is an internal system task.
-	Internal bool `json:"internal" msgpack:"internal"`
+	Internal bool `json:"internal"`
 	// Status is the current execution status of the task.
-	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	Status *Status `json:"status,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -79,20 +79,20 @@ func (t Task) Validate() error {
 // Command is a command to execute on a task in the Driver system.
 type Command struct {
 	// Task is the key of the target task.
-	Task Key `json:"task" msgpack:"task"`
+	Task Key `json:"task"`
 	// Type is the command type (e.g., 'start', 'stop', 'configure').
-	Type string `json:"type" msgpack:"type"`
+	Type string `json:"type"`
 	// Key is a unique identifier for this command instance.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// ConfigHash is the config hash the sender wants running. Empty when the sender
 	// does not know it. The Driver reuses its live instance when the hash matches and
 	// redeploys when it differs.
-	ConfigHash string `json:"config_hash" msgpack:"config_hash"`
+	ConfigHash string `json:"config_hash"`
 	// Args contains optional arguments for the command.
-	Args msgpack.EncodedJSON `json:"args" msgpack:"args"`
+	Args msgpack.EncodedJSON `json:"args"`
 	// Pinned is true when the Driver must refuse a start whose config_hash differs from
 	// the hash of the stored config.
-	Pinned bool `json:"pinned" msgpack:"pinned"`
+	Pinned bool `json:"pinned"`
 }
 
 // KeyedConfig is the base for every stored task configuration record.

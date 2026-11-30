@@ -62,13 +62,13 @@ type RefVariant interface {
 // KeyRef is a range saved in the Core.
 type KeyRef struct {
 	// Key is the key of a range saved in the Core.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// T0 is the zero of the range on a relative time axis. Null is the range start.
-	T0 *telem.TimeStamp `json:"t0,omitzero" msgpack:"t0,omitempty"`
+	T0 *telem.TimeStamp `json:"t0,omitzero"`
 	// Color is the color that a relative time axis draws the range in. A line plot
 	// write with no color gets the range's own color when it is clearly apart from the
 	// other colors of the plot, else a series color.
-	Color *color.Ref `json:"color,omitzero" msgpack:"color,omitempty"`
+	Color *color.Ref `json:"color,omitzero"`
 }
 
 func (KeyRef) isRefVariant() {}
@@ -86,10 +86,10 @@ func (k KeyRef) Validate() error {
 // WindowRef is a window carried inline: rolling or fixed.
 type WindowRef struct {
 	// Window is the window the reference resolves to.
-	Window telem.Window `json:"window" msgpack:"window"`
+	Window telem.Window `json:"window"`
 	// Color is the color that a relative time axis draws the window in. A line plot
 	// write with no color gets a series color.
-	Color *color.Ref `json:"color,omitzero" msgpack:"color,omitempty"`
+	Color *color.Ref `json:"color,omitzero"`
 }
 
 func (WindowRef) isRefVariant() {}

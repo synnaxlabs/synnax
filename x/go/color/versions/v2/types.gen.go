@@ -14,44 +14,44 @@ package v2
 // Color is an RGBA color with every component 0-255.
 type Color struct {
 	// R is the red component (0-255).
-	R uint8 `json:"r" msgpack:"r"`
+	R uint8 `json:"r"`
 	// G is the green component (0-255).
-	G uint8 `json:"g" msgpack:"g"`
+	G uint8 `json:"g"`
 	// B is the blue component (0-255).
-	B uint8 `json:"b" msgpack:"b"`
+	B uint8 `json:"b"`
 	// A is the alpha component (0-255).
-	A uint8 `json:"a" msgpack:"a"`
+	A uint8 `json:"a"`
 }
 
 // Stop is a single color stop in a gradient.
 type Stop struct {
 	// Key is the unique identifier for the stop.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Color is the color at this stop.
-	Color Color `json:"color" msgpack:"color"`
+	Color Color `json:"color"`
 	// Position is the normalized position of the stop along the gradient [0, 1].
-	Position float64 `json:"position" msgpack:"position"`
+	Position float64 `json:"position"`
 	// Switched indicates whether the stop's color has been switched by the user.
-	Switched *bool `json:"switched,omitzero" msgpack:"switched,omitempty"`
+	Switched *bool `json:"switched,omitzero"`
 }
 
 // Band is a colored range of values starting at a threshold.
 type Band struct {
 	// Key is the unique identifier for the band.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Threshold is the lowest value, in the value's units, that the band paints.
-	Threshold float64 `json:"threshold" msgpack:"threshold"`
+	Threshold float64 `json:"threshold"`
 	// Color is the fill painted while the value is in the band.
-	Color Color `json:"color" msgpack:"color"`
+	Color Color `json:"color"`
 	// Flashing is true when the fill blinks while the value is in the band.
-	Flashing bool `json:"flashing" msgpack:"flashing"`
+	Flashing bool `json:"flashing"`
 }
 
 // Scale maps a value to a color through threshold bands.
 type Scale struct {
 	// Bands is the list of threshold bands. A band paints values at or above its
 	// threshold and below the next higher threshold.
-	Bands []Band `json:"bands" msgpack:"bands"`
+	Bands []Band `json:"bands"`
 	// Smooth is true when the fill interpolates between band colors.
-	Smooth bool `json:"smooth" msgpack:"smooth"`
+	Smooth bool `json:"smooth"`
 }

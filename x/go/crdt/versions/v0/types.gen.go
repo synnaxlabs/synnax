@@ -22,24 +22,24 @@ import (
 type ID struct {
 	// Replica is the replica that created the character. A zero replica marks the
 	// document root sentinel.
-	Replica uint32 `json:"replica" msgpack:"replica"`
+	Replica uint32 `json:"replica"`
 	// Counter is the per-replica counter, incremented for every character the replica
 	// inserts.
-	Counter uint32 `json:"counter" msgpack:"counter"`
+	Counter uint32 `json:"counter"`
 }
 
 // Insert introduces a single character into a replicated text document.
 type Insert struct {
 	// ID is the identity of the inserted character.
-	ID ID `json:"id" msgpack:"id"`
+	ID ID `json:"id"`
 	// Origin is the existing character this one anchors to. Anchoring to the root
 	// sentinel places the character at the start of the document.
-	Origin ID `json:"origin" msgpack:"origin"`
+	Origin ID `json:"origin"`
 	// Side is the side of origin the character anchors to: left places it immediately
 	// before the origin, right immediately after.
-	Side spatial.XLocation `json:"side" msgpack:"side"`
+	Side spatial.XLocation `json:"side"`
 	// Char is the inserted Unicode code point.
-	Char int32 `json:"char" msgpack:"char"`
+	Char int32 `json:"char"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -55,5 +55,5 @@ func (i Insert) Validate() error {
 // so concurrently-inserted neighbors can still anchor to it.
 type Delete struct {
 	// ID is the identity of the character to tombstone.
-	ID ID `json:"id" msgpack:"id"`
+	ID ID `json:"id"`
 }

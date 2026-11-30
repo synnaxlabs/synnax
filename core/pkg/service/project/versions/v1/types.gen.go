@@ -24,10 +24,10 @@ type Key = v0.Key
 // of visualizations, tabs, and window configurations.
 type Project struct {
 	// Key is the unique identifier for this project.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the project.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Layout is the mosaic tree structure that defines how visualizations are arranged.
 	// Contains tab layout, split configurations, and window positions.
-	Layout msgpack.EncodedJSON `json:"layout" msgpack:"layout"`
+	Layout msgpack.EncodedJSON `json:"layout"`
 }

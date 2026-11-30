@@ -12,6 +12,7 @@ package server
 import (
 	"context"
 
+	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 	"github.com/vmihailenco/msgpack/v5"
@@ -54,20 +55,20 @@ func (u *Update) DecodeMsgpack(dec *msgpack.Decoder) error {
 	var disc struct {
 		Group UpdateType `msgpack:"group"`
 	}
-	if err = msgpack.Unmarshal(raw, &disc); err != nil {
+	if err = xmsgpack.Unmarshal(raw, &disc); err != nil {
 		return err
 	}
 	switch disc.Group {
 	case IdentityUpdateType:
 		var identity Identity
 		identity.SetDefaults()
-		if err = msgpack.Unmarshal(raw, &identity); err != nil {
+		if err = xmsgpack.Unmarshal(raw, &identity); err != nil {
 			return err
 		}
 		u.Variant = IdentityUpdate{Identity: identity}
 	case ConfigurationUpdateType:
 		var configuration Configuration
-		if err = msgpack.Unmarshal(raw, &configuration); err != nil {
+		if err = xmsgpack.Unmarshal(raw, &configuration); err != nil {
 			return err
 		}
 		u.Variant = ConfigurationUpdate{Configuration: configuration}

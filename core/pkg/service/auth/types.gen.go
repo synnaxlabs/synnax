@@ -49,9 +49,9 @@ func (m Method) IsValid() bool {
 // Credentials is a plaintext username and password pair presented at login.
 type Credentials struct {
 	// Username is the login name of the password being proven.
-	Username string `json:"username" msgpack:"username"`
+	Username string `json:"username"`
 	// Password is the plaintext password. It is never stored.
-	Password string `json:"password" msgpack:"password"`
+	Password string `json:"password"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -66,7 +66,7 @@ func (c Credentials) Validate() error {
 // APIKeyCredentials is an API key presented at login.
 type APIKeyCredentials struct {
 	// Key is the full API key, as it was shown at creation.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -81,13 +81,13 @@ func (a APIKeyCredentials) Validate() error {
 // exchanges it with the provider.
 type OIDCCredentials struct {
 	// Provider is the name of the provider in the Core's settings.
-	Provider string `json:"provider" msgpack:"provider"`
+	Provider string `json:"provider"`
 	// Code is the authorization code the provider returned.
-	Code string `json:"code" msgpack:"code"`
+	Code string `json:"code"`
 	// Verifier is the PKCE code verifier that matches the login request.
-	Verifier string `json:"verifier" msgpack:"verifier"`
+	Verifier string `json:"verifier"`
 	// RedirectURI is the redirect URI the login request used.
-	RedirectURI string `json:"redirect_uri" msgpack:"redirect_uri"`
+	RedirectURI string `json:"redirect_uri"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

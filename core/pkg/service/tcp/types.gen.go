@@ -27,9 +27,9 @@ type WriteConfig = versions.WriteConfig
 // Properties configures the server that a TCP device connects to.
 type Properties struct {
 	// Host is the host name or IP address of the server.
-	Host string `json:"host" msgpack:"host"`
+	Host string `json:"host"`
 	// Port is the TCP port of the server.
-	Port uint16 `json:"port" msgpack:"port"`
+	Port uint16 `json:"port"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

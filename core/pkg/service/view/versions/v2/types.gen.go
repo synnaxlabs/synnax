@@ -56,7 +56,7 @@ type ViewVariant interface {
 type RangeView struct {
 	Base
 	// Where selects the ranges the view shows. An absent where shows all.
-	Where *ranger.Where `json:"where,omitzero" msgpack:"where,omitempty"`
+	Where *ranger.Where `json:"where,omitzero"`
 }
 
 func (RangeView) isViewVariant() {}
@@ -73,7 +73,7 @@ func (r RangeView) Validate() error {
 type StatusView struct {
 	Base
 	// Where selects the statuses the view shows. An absent where shows all.
-	Where *status.Where `json:"where,omitzero" msgpack:"where,omitempty"`
+	Where *status.Where `json:"where,omitzero"`
 }
 
 func (StatusView) isViewVariant() {}

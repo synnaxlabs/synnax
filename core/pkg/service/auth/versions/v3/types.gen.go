@@ -27,18 +27,18 @@ type SessionKey = v2.SessionKey
 // used it for the idle timeout.
 type Session struct {
 	// Key is the unique identifier for this session.
-	Key SessionKey `json:"key" msgpack:"key"`
+	Key SessionKey `json:"key"`
 	// Hash is the SHA-256 hash of the secret in the session's token.
-	Hash []byte `json:"-" msgpack:"-"`
+	Hash []byte `json:"-"`
 	// Subject is the user or rack that logged in.
-	Subject resource.ID `json:"subject" msgpack:"subject"`
+	Subject resource.ID `json:"subject"`
 	// Credential is the key of the credential record the login matched.
-	Credential uuid.UUID `json:"credential" msgpack:"credential"`
+	Credential uuid.UUID `json:"credential"`
 	// CredentialVersion is when the credential's secret was set, as the login saw it.
-	CredentialVersion telem.TimeStamp `json:"-" msgpack:"-"`
+	CredentialVersion telem.TimeStamp `json:"-"`
 	// LastActive is the last time a request used the session, to the nearest quarter of
 	// the idle timeout.
-	LastActive telem.TimeStamp `json:"last_active" msgpack:"last_active"`
+	LastActive telem.TimeStamp `json:"last_active"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

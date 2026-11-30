@@ -25,9 +25,9 @@ import (
 // graph's inputs map, keyed by the node key.
 type Node struct {
 	// Key is the unique identifier for this node instance.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Position is the canvas position (x, y) for visual layout.
-	Position spatial.XY `json:"position" msgpack:"position"`
+	Position spatial.XY `json:"position"`
 }
 
 // Nodes is a collection of visual nodes in an Arc graph.
@@ -39,7 +39,7 @@ type Nodes []Node
 type Edge struct {
 	ir.Edge
 	// Key is the stable identifier for this edge within the graph.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -57,15 +57,15 @@ type Edges []Edge
 // layout for the Arc graph editor.
 type Graph struct {
 	// Functions contains function definitions available in this graph.
-	Functions ir.Functions `json:"functions" msgpack:"functions"`
+	Functions ir.Functions `json:"functions"`
 	// Edges contains dataflow connections between node parameters.
-	Edges Edges `json:"edges" msgpack:"edges"`
+	Edges Edges `json:"edges"`
 	// Nodes contains visual nodes with canvas positions.
-	Nodes Nodes `json:"nodes" msgpack:"nodes"`
+	Nodes Nodes `json:"nodes"`
 	// Inputs contains per-node inputs keyed by node key. Each value is a JSON object
 	// holding the node's function type under "type" plus its input parameter values.
 	// The wire format stores it as an opaque record; the client types it per function.
-	Inputs map[string]msgpack.EncodedJSON `json:"inputs" msgpack:"inputs"`
+	Inputs map[string]msgpack.EncodedJSON `json:"inputs"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

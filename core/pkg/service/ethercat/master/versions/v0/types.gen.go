@@ -28,9 +28,9 @@ type Key = uuid.UUID
 // StatusDetails identifies the master and rack that a status pertains to.
 type StatusDetails struct {
 	// Rack is the key of the rack the master belongs to.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Master is the key of the master.
-	Master Key `json:"master" msgpack:"master"`
+	Master Key `json:"master"`
 }
 
 // Status is the operational status of a master.
@@ -39,20 +39,20 @@ type Status = status.Status[StatusDetails]
 // Master is an EtherCAT master: one network interface and the bus behind it.
 type Master struct {
 	// Key uniquely identifies the master.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Rack is the key of the rack the master runs on.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Name is a human-readable name for the master.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Interface is the network interface the master drives, such as eth0 or igh:0.
-	Interface string `json:"interface" msgpack:"interface"`
+	Interface string `json:"interface"`
 	// NetworkName is the name of the network that the user knows, such as Ethernet 2.
-	NetworkName string `json:"network_name" msgpack:"network_name"`
+	NetworkName string `json:"network_name"`
 	// Slaves are the keys of the slaves on the bus, in bus order. A slave's position is
 	// its index.
-	Slaves []uuid.UUID `json:"slaves" msgpack:"slaves"`
+	Slaves []uuid.UUID `json:"slaves"`
 	// Status is the current operational status of the master.
-	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	Status *Status `json:"status,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

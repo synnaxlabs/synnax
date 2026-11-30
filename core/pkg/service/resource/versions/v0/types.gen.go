@@ -114,9 +114,9 @@ func (t Type) IsValid() bool {
 type ID struct {
 	// Type defines the type of resource the key refers to. For example, a channel is a
 	// resource of type "channel". A user is a resource of type "user".
-	Type Type `json:"type" msgpack:"type"`
+	Type Type `json:"type"`
 	// Key is the unique key identifying the resource within its type.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

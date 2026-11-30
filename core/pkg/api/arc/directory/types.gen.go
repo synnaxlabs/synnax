@@ -22,9 +22,9 @@ import (
 // directory.
 type Cursor struct {
 	// Key is the key of the directory at the position.
-	Key arcdirectory.Key `json:"key" msgpack:"key"`
+	Key arcdirectory.Key `json:"key"`
 	// Name is the name of the directory at the position, when the order sorts by it.
-	Name *string `json:"name,omitzero" msgpack:"name,omitempty"`
+	Name *string `json:"name,omitzero"`
 }
 
 // OrderField is a field that directories can be sorted by.
@@ -47,9 +47,9 @@ func (o OrderField) IsValid() bool {
 // Order is a sort of directories.
 type Order struct {
 	// Field is the field to sort by. Records with equal values sort by key.
-	Field OrderField `json:"field" msgpack:"field"`
+	Field OrderField `json:"field"`
 	// Descending sorts from the greatest value to the least.
-	Descending bool `json:"descending" msgpack:"descending"`
+	Descending bool `json:"descending"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -63,15 +63,15 @@ func (o Order) Validate() error {
 // RetrieveRequest is a request to retrieve directories.
 type RetrieveRequest struct {
 	// Where selects the directories to retrieve. An absent where selects all of them.
-	Where *arcdirectory.Where `json:"where,omitzero" msgpack:"where,omitempty"`
+	Where *arcdirectory.Where `json:"where,omitzero"`
 	// SearchTerm keeps the directories that match the term, closest match first.
-	SearchTerm string `json:"search_term" msgpack:"search_term"`
+	SearchTerm string `json:"search_term"`
 	// Order sorts the directories. An absent order sorts them by key.
-	Order *Order `json:"order,omitzero" msgpack:"order,omitempty"`
+	Order *Order `json:"order,omitzero"`
 	// After starts the directories strictly past this position in their order.
-	After *Cursor `json:"after,omitzero" msgpack:"after,omitempty"`
+	After *Cursor `json:"after,omitzero"`
 	// Limit is the most directories to return.
-	Limit *uint32 `json:"limit,omitzero" msgpack:"limit,omitempty"`
+	Limit *uint32 `json:"limit,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -87,7 +87,7 @@ func (r RetrieveRequest) Validate() error {
 // RetrieveResponse holds the directories a RetrieveRequest selects.
 type RetrieveResponse struct {
 	// Directories are the directories the request selects.
-	Directories []arcdirectory.Directory `json:"directories" msgpack:"directories"`
+	Directories []arcdirectory.Directory `json:"directories"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

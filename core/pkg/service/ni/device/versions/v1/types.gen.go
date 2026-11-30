@@ -33,53 +33,53 @@ type CommandStatePair = v0.CommandStatePair
 // AnalogInputPorts holds the channels that a device reads analog input into.
 type AnalogInputPorts struct {
 	// Index is the index channel of the analog input channels.
-	Index channel.Key `json:"index" msgpack:"index"`
+	Index channel.Key `json:"index"`
 	// Temperature is the channel that holds the built-in temperature of the device.
-	Temperature channel.Key `json:"temperature" msgpack:"temperature"`
+	Temperature channel.Key `json:"temperature"`
 	// Channels maps a port number to the channel that holds its samples.
-	Channels map[uint16]channel.Key `json:"channels" msgpack:"channels"`
+	Channels map[uint16]channel.Key `json:"channels"`
 }
 
 // AnalogOutputChannels holds the channels of one analog output port.
 type AnalogOutputChannels struct {
 	// StateIndex is the index channel of the state channel.
-	StateIndex channel.Key `json:"state_index" msgpack:"state_index"`
+	StateIndex channel.Key `json:"state_index"`
 	// Command is the channel that commands the port.
-	Command channel.Key `json:"command" msgpack:"command"`
+	Command channel.Key `json:"command"`
 	// State is the channel that holds the state of the port.
-	State channel.Key `json:"state" msgpack:"state"`
+	State channel.Key `json:"state"`
 }
 
 // CounterInputChannels holds the channels of one counter input.
 type CounterInputChannels struct {
 	// Index is the index channel of the counter.
-	Index channel.Key `json:"index" msgpack:"index"`
+	Index channel.Key `json:"index"`
 	// Channel is the channel that holds the samples of the counter.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 }
 
 // DigitalInputChannels holds the channels of one digital input port.
 type DigitalInputChannels struct {
 	// Index is the index channel of the port.
-	Index channel.Key `json:"index" msgpack:"index"`
+	Index channel.Key `json:"index"`
 	// Lines maps a line number to the channel that holds its samples.
-	Lines map[uint8]channel.Key `json:"lines" msgpack:"lines"`
+	Lines map[uint8]channel.Key `json:"lines"`
 }
 
 // DigitalOutputChannels holds the channels of one digital output port.
 type DigitalOutputChannels struct {
 	// StateIndex is the index channel of the state channels.
-	StateIndex channel.Key `json:"state_index" msgpack:"state_index"`
+	StateIndex channel.Key `json:"state_index"`
 	// Lines maps a line number to the channels that write to it.
-	Lines map[uint8]CommandStatePair `json:"lines" msgpack:"lines"`
+	Lines map[uint8]CommandStatePair `json:"lines"`
 }
 
 // StatusDetails identifies the device and rack that a status pertains to.
 type StatusDetails struct {
 	// Rack is the key of the rack the device belongs to.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Device is the key of the device.
-	Device Key `json:"device" msgpack:"device"`
+	Device Key `json:"device"`
 }
 
 // Status is the operational status of a device.
@@ -88,35 +88,35 @@ type Status = status.Status[StatusDetails]
 // Device is an NI module in a chassis, or a standalone USB or PCIe device.
 type Device struct {
 	// Key uniquely identifies the device.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Rack is the key of the rack the device is connected to.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Name is a human-readable name for the device.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Serial is the serial number of the device. Empty on simulated hardware.
-	Serial string `json:"serial" msgpack:"serial"`
+	Serial string `json:"serial"`
 	// ResourceName is the NI-MAX resource name of the device, a GUID that survives
 	// renames.
-	ResourceName string `json:"resource_name" msgpack:"resource_name"`
+	ResourceName string `json:"resource_name"`
 	// Model is the product name of the device.
-	Model string `json:"model" msgpack:"model"`
+	Model string `json:"model"`
 	// Chassis is the chassis that holds the device. Absent for a standalone device.
-	Chassis *chassis.Key `json:"chassis,omitzero" msgpack:"chassis,omitempty"`
+	Chassis *chassis.Key `json:"chassis,omitzero"`
 	// Identifier is the prefix of the device's channel names. The device is
 	// unconfigured while it is empty.
-	Identifier string `json:"identifier" msgpack:"identifier"`
+	Identifier string `json:"identifier"`
 	// AnalogInput are the channels of the analog input ports.
-	AnalogInput AnalogInputPorts `json:"analog_input" msgpack:"analog_input"`
+	AnalogInput AnalogInputPorts `json:"analog_input"`
 	// AnalogOutput maps an analog output port number to its channels.
-	AnalogOutput map[uint16]AnalogOutputChannels `json:"analog_output" msgpack:"analog_output"`
+	AnalogOutput map[uint16]AnalogOutputChannels `json:"analog_output"`
 	// CounterInput maps a counter number to its channels.
-	CounterInput map[uint16]CounterInputChannels `json:"counter_input" msgpack:"counter_input"`
+	CounterInput map[uint16]CounterInputChannels `json:"counter_input"`
 	// DigitalInput maps a digital port number to its input channels.
-	DigitalInput map[uint16]DigitalInputChannels `json:"digital_input" msgpack:"digital_input"`
+	DigitalInput map[uint16]DigitalInputChannels `json:"digital_input"`
 	// DigitalOutput maps a digital port number to its output channels.
-	DigitalOutput map[uint16]DigitalOutputChannels `json:"digital_output" msgpack:"digital_output"`
+	DigitalOutput map[uint16]DigitalOutputChannels `json:"digital_output"`
 	// Status is the current operational status of the device.
-	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	Status *Status `json:"status,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

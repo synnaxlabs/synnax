@@ -36,36 +36,36 @@ type Status = versions.Status
 // Where is a filter that selects NI chassis.
 type Where struct {
 	// And matches when every child matches.
-	And []Where `json:"and,omitzero" msgpack:"and,omitempty"`
+	And []Where `json:"and,omitzero"`
 	// Or matches when any child matches.
-	Or []Where `json:"or,omitzero" msgpack:"or,omitempty"`
+	Or []Where `json:"or,omitzero"`
 	// Not matches when the child does not match.
-	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
+	Not *Where `json:"not,omitzero"`
 	// Key selects by key.
-	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	Key *filter.Set[Key] `json:"key,omitzero"`
 	// Name selects by name.
-	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
+	Name *filter.String `json:"name,omitzero"`
 	// Serial selects by serial.
-	Serial *filter.String `json:"serial,omitzero" msgpack:"serial,omitempty"`
+	Serial *filter.String `json:"serial,omitzero"`
 	// ResourceName selects by resource_name.
-	ResourceName *filter.String `json:"resource_name,omitzero" msgpack:"resource_name,omitempty"`
+	ResourceName *filter.String `json:"resource_name,omitzero"`
 	// Model selects by model.
-	Model *filter.String `json:"model,omitzero" msgpack:"model,omitempty"`
+	Model *filter.String `json:"model,omitzero"`
 	// Rack selects by rack.
-	Rack *filter.Set[rack.Key] `json:"rack,omitzero" msgpack:"rack,omitempty"`
+	Rack *filter.Set[rack.Key] `json:"rack,omitzero"`
 }
 
 // Identity holds the chassis fields that the scanner owns.
 type Identity struct {
 	// Rack is the key of the rack the chassis is connected to.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Serial is the serial number of the chassis. Empty on simulated hardware.
-	Serial string `json:"serial" msgpack:"serial"`
+	Serial string `json:"serial"`
 	// ResourceName is the NI-MAX resource name of the chassis, a GUID that survives
 	// renames.
-	ResourceName string `json:"resource_name" msgpack:"resource_name"`
+	ResourceName string `json:"resource_name"`
 	// Model is the product name of the chassis.
-	Model string `json:"model" msgpack:"model"`
+	Model string `json:"model"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -81,7 +81,7 @@ func (i Identity) Validate() error {
 // Configuration holds the chassis fields that the user owns.
 type Configuration struct {
 	// Name is a human-readable name for the chassis.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

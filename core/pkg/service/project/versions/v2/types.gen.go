@@ -20,7 +20,7 @@ type Key = v1.Key
 // application.
 type Project struct {
 	// Key is the unique identifier for this project.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the project.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 }

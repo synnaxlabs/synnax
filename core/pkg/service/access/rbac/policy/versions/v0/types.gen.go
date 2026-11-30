@@ -26,10 +26,10 @@ type Key = uuid.UUID
 // Policy represents the old policy format with a subjects field that associated
 // policies directly with users. Used only for reading legacy data during migration.
 type Policy struct {
-	Subjects []resource.ID   `json:"subjects" msgpack:"subjects"`
-	Objects  []resource.ID   `json:"objects" msgpack:"objects"`
-	Actions  []access.Action `json:"actions" msgpack:"actions"`
-	Key      Key             `json:"key" msgpack:"key"`
+	Subjects []resource.ID   `json:"subjects"`
+	Objects  []resource.ID   `json:"objects"`
+	Actions  []access.Action `json:"actions"`
+	Key      Key             `json:"key"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

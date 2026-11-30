@@ -133,25 +133,25 @@ type Line struct {
 	// Key is the line's stable identity, a UUID string. It is a function of the plot's
 	// key and the line's y-axis, y-channel, and x-channel, so the Core and the Console
 	// derive the same key for the same line.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// YAxis is the y-axis the line is drawn against.
-	YAxis YAxisKey `json:"y_axis" msgpack:"y_axis"`
+	YAxis YAxisKey `json:"y_axis"`
 	// YChannel is the channel plotted on the y-axis.
-	YChannel channel.Key `json:"y_channel" msgpack:"y_channel"`
+	YChannel channel.Key `json:"y_channel"`
 	// XChannel is the channel plotted on the x-axis, or 0 to plot against time.
-	XChannel channel.Key `json:"x_channel" msgpack:"x_channel"`
+	XChannel channel.Key `json:"x_channel"`
 	// Label is the user-specified line label. Null means derive from the channel name
 	// at render time; non-null is an override.
-	Label *string `json:"label,omitzero" msgpack:"label,omitempty"`
+	Label *string `json:"label,omitzero"`
 	// Color is the line color. When null, the Console assigns one from the
 	// visualization palette at render time.
-	Color *color.Color `json:"color,omitzero" msgpack:"color,omitempty"`
+	Color *color.Color `json:"color,omitzero"`
 	// StrokeWidth is the line stroke width in pixels.
-	StrokeWidth float64 `json:"stroke_width" msgpack:"stroke_width"`
+	StrokeWidth float64 `json:"stroke_width"`
 	// Aggregation selects how the line reduces the samples of one pixel group.
-	Aggregation Aggregation `json:"aggregation" msgpack:"aggregation"`
+	Aggregation Aggregation `json:"aggregation"`
 	// Detail selects how many sample groups the line draws per pixel column.
-	Detail Detail `json:"detail" msgpack:"detail"`
+	Detail Detail `json:"detail"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -199,33 +199,33 @@ type Rule = v7.Rule
 // with zoom and pan capabilities.
 type LinePlot struct {
 	// Key is the unique identifier for this line plot.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the line plot.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Title is the plot title configuration.
-	Title Title `json:"title" msgpack:"title"`
+	Title Title `json:"title"`
 	// Legend is the plot legend configuration.
-	Legend Legend `json:"legend" msgpack:"legend"`
+	Legend Legend `json:"legend"`
 	// Channels binds channel keys to each axis.
-	Channels Channels `json:"channels" msgpack:"channels"`
+	Channels Channels `json:"channels"`
 	// Ranges are the ranges the plot shows: ranges saved in the Core, or inline
 	// windows.
-	Ranges []ranger.Ref `json:"ranges" msgpack:"ranges"`
+	Ranges []ranger.Ref `json:"ranges"`
 	// Axes bundles per-axis configuration.
-	Axes Axes `json:"axes" msgpack:"axes"`
+	Axes Axes `json:"axes"`
 	// Lines holds per-line styling and reduction configuration. Each entry styles one
 	// y-channel across every range the plot shows.
-	Lines []Line `json:"lines" msgpack:"lines"`
+	Lines []Line `json:"lines"`
 	// Rules holds annotation rules drawn over the plot.
-	Rules []Rule `json:"rules" msgpack:"rules"`
+	Rules []Rule `json:"rules"`
 	// Group is the group the line plot sits in, if any.
-	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	Group *group.Key `json:"group,omitzero"`
 	// Project is the project that owns the line plot, if any. Exactly one of project
 	// and range is set.
-	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	Project *project.Key `json:"project,omitzero"`
 	// Range is the range that owns the line plot, if any. Exactly one of project and
 	// range is set.
-	Range *ranger.Key `json:"range,omitzero" msgpack:"range,omitempty"`
+	Range *ranger.Key `json:"range,omitzero"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

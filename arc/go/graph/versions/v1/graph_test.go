@@ -16,7 +16,6 @@ import (
 	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/spatial"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/vmihailenco/msgpack/v5"
 )
 
 var _ = Describe("Graph", func() {
@@ -46,9 +45,9 @@ var _ = Describe("Graph", func() {
 						{Key: "n2", Type: "printer"},
 					},
 				}
-				data := MustSucceed(msgpack.Marshal(legacy))
+				data := MustSucceed(xmsgpack.Marshal(legacy))
 				var decoded v1.Graph
-				Expect(msgpack.Unmarshal(data, &decoded)).To(Succeed())
+				Expect(xmsgpack.Unmarshal(data, &decoded)).To(Succeed())
 				Expect(decoded.Nodes).To(HaveLen(2))
 				Expect(decoded.Inputs["n1"]).To(SatisfyAll(
 					HaveKeyWithValue("type", "on"),

@@ -32,12 +32,12 @@ type Details = v0.Details
 // Base carries the fields shared by every certificate.
 type Base struct {
 	// Key is the unique identifier for this certificate.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the certificate.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Uses are the resources that use the certificate and that the caller can read,
 	// filled only when a retrieve request asks for them.
-	Uses []resource.ID `json:"uses,omitzero" msgpack:"uses,omitempty"`
+	Uses []resource.ID `json:"uses,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -57,11 +57,11 @@ type CertificateVariant interface {
 type StoredCertificate struct {
 	Base
 	// Pem is the certificate chain as PEM, leaf first.
-	Pem string `json:"pem" msgpack:"pem"`
+	Pem string `json:"pem"`
 	// PrivateKey is the secret that holds the private key, when there is one.
-	PrivateKey *secret.Key `json:"private_key,omitzero" msgpack:"private_key,omitempty"`
+	PrivateKey *secret.Key `json:"private_key,omitzero"`
 	// Details describes the leaf, as the Core read it from the PEM.
-	Details Details `json:"details" msgpack:"details"`
+	Details Details `json:"details"`
 }
 
 func (StoredCertificate) isCertificateVariant() {}
@@ -78,14 +78,14 @@ func (s StoredCertificate) Validate() error {
 type FileCertificate struct {
 	Base
 	// CertificatePath is the path of the certificate on the computer that uses it.
-	CertificatePath string `json:"certificate_path" msgpack:"certificate_path"`
+	CertificatePath string `json:"certificate_path"`
 	// PrivateKeyFile is the name of the private key file in the secrets folder of the
 	// rack, when there is one.
-	PrivateKeyFile *string `json:"private_key_file,omitzero" msgpack:"private_key_file,omitempty"`
+	PrivateKeyFile *string `json:"private_key_file,omitzero"`
 	// Details describes the leaf, as the file browser read it.
-	Details *Details `json:"details,omitzero" msgpack:"details,omitempty"`
+	Details *Details `json:"details,omitzero"`
 	// Rack is the rack that reads the files.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 }
 
 func (FileCertificate) isCertificateVariant() {}

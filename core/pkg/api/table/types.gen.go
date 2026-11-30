@@ -21,9 +21,9 @@ import (
 // Cursor is a position in an order of tables: the sort value and the key of a table.
 type Cursor struct {
 	// Key is the key of the table at the position.
-	Key servicetable.Key `json:"key" msgpack:"key"`
+	Key servicetable.Key `json:"key"`
 	// Name is the name of the table at the position, when the order sorts by it.
-	Name *string `json:"name,omitzero" msgpack:"name,omitempty"`
+	Name *string `json:"name,omitzero"`
 }
 
 // OrderField is a field that tables can be sorted by.
@@ -46,9 +46,9 @@ func (o OrderField) IsValid() bool {
 // Order is a sort of tables.
 type Order struct {
 	// Field is the field to sort by. Records with equal values sort by key.
-	Field OrderField `json:"field" msgpack:"field"`
+	Field OrderField `json:"field"`
 	// Descending sorts from the greatest value to the least.
-	Descending bool `json:"descending" msgpack:"descending"`
+	Descending bool `json:"descending"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -62,15 +62,15 @@ func (o Order) Validate() error {
 // RetrieveRequest is a request to retrieve tables.
 type RetrieveRequest struct {
 	// Where selects the tables to retrieve. An absent where selects all of them.
-	Where *servicetable.Where `json:"where,omitzero" msgpack:"where,omitempty"`
+	Where *servicetable.Where `json:"where,omitzero"`
 	// SearchTerm keeps the tables that match the term, closest match first.
-	SearchTerm string `json:"search_term" msgpack:"search_term"`
+	SearchTerm string `json:"search_term"`
 	// Order sorts the tables. An absent order sorts them by key.
-	Order *Order `json:"order,omitzero" msgpack:"order,omitempty"`
+	Order *Order `json:"order,omitzero"`
 	// After starts the tables strictly past this position in their order.
-	After *Cursor `json:"after,omitzero" msgpack:"after,omitempty"`
+	After *Cursor `json:"after,omitzero"`
 	// Limit is the most tables to return.
-	Limit *uint32 `json:"limit,omitzero" msgpack:"limit,omitempty"`
+	Limit *uint32 `json:"limit,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -86,7 +86,7 @@ func (r RetrieveRequest) Validate() error {
 // RetrieveResponse holds the tables a RetrieveRequest selects.
 type RetrieveResponse struct {
 	// Tables are the tables the request selects.
-	Tables []servicetable.Table `json:"tables" msgpack:"tables"`
+	Tables []servicetable.Table `json:"tables"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

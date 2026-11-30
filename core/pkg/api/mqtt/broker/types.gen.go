@@ -21,27 +21,27 @@ import (
 // Cursor is a position in an order of brokers: the sort value and the key of a broker.
 type Cursor struct {
 	// Key is the key of the broker at the position.
-	Key mqttbroker.Key `json:"key" msgpack:"key"`
+	Key mqttbroker.Key `json:"key"`
 }
 
 // RetrieveRequest is a request to retrieve brokers.
 type RetrieveRequest struct {
 	// Where selects the brokers to retrieve. An absent where selects all of them.
-	Where *mqttbroker.Where `json:"where,omitzero" msgpack:"where,omitempty"`
+	Where *mqttbroker.Where `json:"where,omitzero"`
 	// SearchTerm keeps the brokers that match the term, closest match first.
-	SearchTerm string `json:"search_term" msgpack:"search_term"`
+	SearchTerm string `json:"search_term"`
 	// After starts the brokers strictly past this position in their order.
-	After *Cursor `json:"after,omitzero" msgpack:"after,omitempty"`
+	After *Cursor `json:"after,omitzero"`
 	// Limit is the most brokers to return.
-	Limit *uint32 `json:"limit,omitzero" msgpack:"limit,omitempty"`
+	Limit *uint32 `json:"limit,omitzero"`
 	// IncludeStatus includes the status of each record.
-	IncludeStatus bool `json:"include_status" msgpack:"include_status"`
+	IncludeStatus bool `json:"include_status"`
 }
 
 // RetrieveResponse holds the brokers a RetrieveRequest selects.
 type RetrieveResponse struct {
 	// Brokers are the brokers the request selects.
-	Brokers []mqttbroker.Broker `json:"brokers" msgpack:"brokers"`
+	Brokers []mqttbroker.Broker `json:"brokers"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

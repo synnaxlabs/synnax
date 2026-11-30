@@ -86,15 +86,15 @@ type ReadEndpoint = v2.ReadEndpoint
 type ReadConfig struct {
 	task.PersistConfig
 	// Device is the key of the HTTP server device to poll.
-	Device device.Key `json:"device" msgpack:"device"`
+	Device device.Key `json:"device"`
 	// Rate is the polling rate applied to all endpoints, in Hertz.
-	Rate telem.Rate `json:"rate" msgpack:"rate"`
+	Rate telem.Rate `json:"rate"`
 	// Endpoints contains the endpoints to poll.
-	Endpoints []ReadEndpoint `json:"endpoints" msgpack:"endpoints"`
+	Endpoints []ReadEndpoint `json:"endpoints"`
 	// NaNFillEnabled is true when a float field that is missing or fails to convert is
 	// written as NaN. When false, the task skips every field that shares the endpoint
 	// and index channel with it.
-	NaNFillEnabled bool `json:"nan_fill_enabled" msgpack:"nan_fill_enabled"`
+	NaNFillEnabled bool `json:"nan_fill_enabled"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

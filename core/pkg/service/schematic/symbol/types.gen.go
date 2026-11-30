@@ -274,11 +274,11 @@ type MissingRef = versions.MissingRef
 // Builtin is a symbol that the Core ships. Pluto holds its drawing.
 type Builtin struct {
 	// Name is the shipped name of the built-in, which never changes.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// States are what the built-in shows.
-	States []State `json:"states" msgpack:"states"`
+	States []State `json:"states"`
 	// Commands are the requests that the built-in sends.
-	Commands []Command `json:"commands" msgpack:"commands"`
+	Commands []Command `json:"commands"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -297,15 +297,15 @@ func (b Builtin) Validate() error {
 // Where is a filter that selects schematic symbols.
 type Where struct {
 	// And matches when every child matches.
-	And []Where `json:"and,omitzero" msgpack:"and,omitempty"`
+	And []Where `json:"and,omitzero"`
 	// Or matches when any child matches.
-	Or []Where `json:"or,omitzero" msgpack:"or,omitempty"`
+	Or []Where `json:"or,omitzero"`
 	// Not matches when the child does not match.
-	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
+	Not *Where `json:"not,omitzero"`
 	// Key selects by key.
-	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	Key *filter.Set[Key] `json:"key,omitzero"`
 	// Groups matches the symbols in any of the given groups.
-	Groups []group.Key `json:"groups,omitzero" msgpack:"groups,omitempty"`
+	Groups []group.Key `json:"groups,omitzero"`
 	// Grouped matches the symbols in a group, or in no group when false.
-	Grouped *bool `json:"grouped,omitzero" msgpack:"grouped,omitempty"`
+	Grouped *bool `json:"grouped,omitzero"`
 }

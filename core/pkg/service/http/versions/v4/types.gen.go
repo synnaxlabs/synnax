@@ -66,28 +66,28 @@ type QueryParam = v3.QueryParam
 // ReadField is a single value extracted from an endpoint's JSON response.
 type ReadField struct {
 	// Key uniquely identifies the field within the endpoint.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Name is the human-readable field name.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Disabled is true when the field is excluded from polling.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
+	Disabled bool `json:"disabled"`
 	// Optional is true when a missing value is normal for this field. The task writes
 	// fill_value, or NaN on a float channel, and sends no warning.
-	Optional bool `json:"optional" msgpack:"optional"`
+	Optional bool `json:"optional"`
 	// FillValue is the value written when an optional field is missing, typed by the
 	// channel. Unset writes NaN, which needs a float channel.
-	FillValue *any `json:"fill_value,omitzero" msgpack:"fill_value,omitempty"`
+	FillValue *any `json:"fill_value,omitzero"`
 	// Channel is the Synnax channel the extracted value is written to.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 	// Pointer is the JSON Pointer to the value within the response body.
-	Pointer string `json:"pointer" msgpack:"pointer"`
+	Pointer string `json:"pointer"`
 	// DataType is the data type of the extracted value.
-	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
+	DataType telem.DataType `json:"data_type"`
 	// TimeFormat is the encoding of the JSON value when the target channel holds
 	// timestamps. Required for timestamp channels.
-	TimeFormat *payload.TimeFormat `json:"time_format,omitzero" msgpack:"time_format,omitempty"`
+	TimeFormat *payload.TimeFormat `json:"time_format,omitzero"`
 	// EnumValues maps string labels in the response to numeric channel values.
-	EnumValues []payload.EnumEntry `json:"enum_values" msgpack:"enum_values"`
+	EnumValues []payload.EnumEntry `json:"enum_values"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -128,22 +128,22 @@ func (r ReadField) Validate() error {
 // ReadEndpoint is a single HTTP endpoint polled by a read task.
 type ReadEndpoint struct {
 	// Key uniquely identifies the endpoint within the task.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Method is the HTTP method used to poll the endpoint.
-	Method Method `json:"method" msgpack:"method"`
+	Method Method `json:"method"`
 	// Path is the URL path appended to the device's base URL.
-	Path string `json:"path" msgpack:"path"`
+	Path string `json:"path"`
 	// Headers contains additional headers merged into the request.
-	Headers []Header `json:"headers" msgpack:"headers"`
+	Headers []Header `json:"headers"`
 	// QueryParams contains query parameters appended to the request URL.
-	QueryParams []QueryParam `json:"query_params" msgpack:"query_params"`
+	QueryParams []QueryParam `json:"query_params"`
 	// Body is a static body sent with each request. Empty sends no body.
-	Body string `json:"body" msgpack:"body"`
+	Body string `json:"body"`
 	// Fields contains the values to extract from the response.
-	Fields []ReadField `json:"fields" msgpack:"fields"`
+	Fields []ReadField `json:"fields"`
 	// Index is the key of the field whose channel indexes the others. Empty when the
 	// task stamps samples on arrival.
-	Index string `json:"index" msgpack:"index"`
+	Index string `json:"index"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -194,15 +194,15 @@ func (r ReadEndpoint) Validate() error {
 type ReadConfig struct {
 	task.PersistConfig
 	// Device is the key of the HTTP server device to poll.
-	Device device.Key `json:"device" msgpack:"device"`
+	Device device.Key `json:"device"`
 	// Rate is the polling rate applied to all endpoints, in Hertz.
-	Rate telem.Rate `json:"rate" msgpack:"rate"`
+	Rate telem.Rate `json:"rate"`
 	// Endpoints contains the endpoints to poll.
-	Endpoints []ReadEndpoint `json:"endpoints" msgpack:"endpoints"`
+	Endpoints []ReadEndpoint `json:"endpoints"`
 	// NaNFillEnabled is true when a float field that is missing or fails to convert is
 	// written as NaN. When false, the task skips every field that shares the endpoint
 	// and index channel with it.
-	NaNFillEnabled bool `json:"nan_fill_enabled" msgpack:"nan_fill_enabled"`
+	NaNFillEnabled bool `json:"nan_fill_enabled"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -247,21 +247,21 @@ type ChannelField struct {
 	// Pointer is the JSON Pointer where the channel value is placed in the body. An
 	// empty pointer sends the bare value as the entire body, in which case the endpoint
 	// may not declare any additional fields.
-	Pointer string `json:"pointer" msgpack:"pointer"`
+	Pointer string `json:"pointer"`
 	// JSONType is the JSON type the channel value is serialized as.
-	JSONType payload.JSONType `json:"json_type" msgpack:"json_type"`
+	JSONType payload.JSONType `json:"json_type"`
 	// Channel is the Synnax command channel that triggers the request.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 	// Name is the human-readable name of the command channel.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// DataType is the data type of the command channel.
-	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
+	DataType telem.DataType `json:"data_type"`
 	// TimeFormat is the output encoding when the command channel holds timestamps. An
 	// unset format is ISO 8601.
-	TimeFormat *payload.TimeFormat `json:"time_format,omitzero" msgpack:"time_format,omitempty"`
+	TimeFormat *payload.TimeFormat `json:"time_format,omitzero"`
 	// EnumValues maps numeric channel values to string labels. Only valid when
 	// json_type is 'string'.
-	EnumValues []payload.EnumEntry `json:"enum_values" msgpack:"enum_values"`
+	EnumValues []payload.EnumEntry `json:"enum_values"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -323,9 +323,9 @@ type WriteFieldVariant interface {
 type StaticWriteField struct {
 	BaseWriteField
 	// JSONType is the JSON type the value is serialized as.
-	JSONType payload.JSONType `json:"json_type" msgpack:"json_type"`
+	JSONType payload.JSONType `json:"json_type"`
 	// Value is the fixed JSON value placed at the pointer.
-	Value any `json:"value" msgpack:"value"`
+	Value any `json:"value"`
 }
 
 func (StaticWriteField) isWriteFieldVariant() {}
@@ -348,9 +348,9 @@ func (s StaticWriteField) Validate() error {
 type GeneratedWriteField struct {
 	BaseWriteField
 	// Generator is the generator that produces a fresh value per request.
-	Generator payload.GeneratorType `json:"generator" msgpack:"generator"`
+	Generator payload.GeneratorType `json:"generator"`
 	// TimeFormat is the output encoding for timestamp generators. Defaults to iso8601.
-	TimeFormat *payload.TimeFormat `json:"time_format,omitzero" msgpack:"time_format,omitempty"`
+	TimeFormat *payload.TimeFormat `json:"time_format,omitzero"`
 }
 
 func (GeneratedWriteField) isWriteFieldVariant() {}
@@ -501,21 +501,21 @@ func (u *WriteField) SetBase(base BaseWriteField) {
 // WriteEndpoint is a single HTTP endpoint written to by a write task.
 type WriteEndpoint struct {
 	// Key uniquely identifies the endpoint within the task.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Disabled is true when the endpoint is excluded from the task.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
+	Disabled bool `json:"disabled"`
 	// Method is the HTTP method used to send the request.
-	Method Method `json:"method" msgpack:"method"`
+	Method Method `json:"method"`
 	// Path is the URL path appended to the device's base URL.
-	Path string `json:"path" msgpack:"path"`
+	Path string `json:"path"`
 	// Headers contains additional headers merged into the request.
-	Headers []Header `json:"headers" msgpack:"headers"`
+	Headers []Header `json:"headers"`
 	// QueryParams contains query parameters appended to the request URL.
-	QueryParams []QueryParam `json:"query_params" msgpack:"query_params"`
+	QueryParams []QueryParam `json:"query_params"`
 	// Channel is the command channel whose writes trigger this endpoint.
-	Channel ChannelField `json:"channel" msgpack:"channel"`
+	Channel ChannelField `json:"channel"`
 	// Fields contains additional static or generated body fields.
-	Fields []WriteField `json:"fields" msgpack:"fields"`
+	Fields []WriteField `json:"fields"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -569,9 +569,9 @@ func (w WriteEndpoint) Validate() error {
 type WriteConfig struct {
 	task.StartConfig
 	// Device is the key of the HTTP server device to write to.
-	Device device.Key `json:"device" msgpack:"device"`
+	Device device.Key `json:"device"`
 	// Endpoints contains the endpoints to write to.
-	Endpoints []WriteEndpoint `json:"endpoints" msgpack:"endpoints"`
+	Endpoints []WriteEndpoint `json:"endpoints"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

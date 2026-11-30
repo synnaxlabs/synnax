@@ -31,40 +31,40 @@ type Status = status.Status[struct{}]
 // in Synnax.
 type Channel struct {
 	// Key is the unique identifier for this channel, automatically assigned by Synnax.
-	Key servicechannel.Key `json:"key" msgpack:"key"`
+	Key servicechannel.Key `json:"key"`
 	// Name is the human-readable channel name.
-	Name servicechannel.Name `json:"name" msgpack:"name"`
+	Name servicechannel.Name `json:"name"`
 	// Leaseholder is the node that holds the lease for this channel. Mostly for
 	// internal use.
-	Leaseholder node.Key `json:"leaseholder" msgpack:"leaseholder"`
+	Leaseholder node.Key `json:"leaseholder"`
 	// DataType is the data type of samples stored in this channel (e.g., float64,
 	// int32, timestamp).
-	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
+	DataType telem.DataType `json:"data_type"`
 	// IsIndex is true if this is an index channel. Index channels must have int64
 	// values (TIMESTAMP data type) written in ascending order, and are most commonly
 	// Unix nanosecond timestamps.
-	IsIndex bool `json:"is_index" msgpack:"is_index"`
+	IsIndex bool `json:"is_index"`
 	// Index is the channel used to index this channel's values, associating each value
 	// with a timestamp.
-	Index servicechannel.Key `json:"index" msgpack:"index"`
+	Index servicechannel.Key `json:"index"`
 	// Virtual is true if this channel does not store data in the database but can still
 	// be used for streaming purposes.
-	Virtual bool `json:"virtual" msgpack:"virtual"`
+	Virtual bool `json:"virtual"`
 	// Internal is true if this is a system channel hidden from normal user queries.
-	Internal bool `json:"internal" msgpack:"internal"`
+	Internal bool `json:"internal"`
 	// Expression is an Arc expression for calculated channels. If set, the channel is
 	// automatically configured as virtual.
-	Expression string `json:"expression" msgpack:"expression"`
+	Expression string `json:"expression"`
 	// Operations contains optional aggregation operations (min, max, avg, derivative)
 	// applied to channel data over time or triggered by a reset channel.
-	Operations []servicechannel.Operation `json:"operations" msgpack:"operations"`
+	Operations []servicechannel.Operation `json:"operations"`
 	// Concurrency sets the policy for concurrent writes to the channel's data. Only
 	// virtual channels can have a policy of shared concurrency.
-	Concurrency control.Concurrency `json:"concurrency" msgpack:"concurrency"`
+	Concurrency control.Concurrency `json:"concurrency"`
 	// Status is the current operational status of the channel.
-	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	Status *Status `json:"status,omitzero"`
 	// Group is the group the channel sits in, if any.
-	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	Group *group.Key `json:"group,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -83,16 +83,16 @@ func (c Channel) Validate() error {
 // channel limit (not internal, not virtual).
 type CountLimitedResponse struct {
 	// Count is how many channels count against the license channel limit.
-	Count uint32 `json:"count" msgpack:"count"`
+	Count uint32 `json:"count"`
 }
 
 // Cursor is a position in an order of channels: the sort value and the key of a
 // channel.
 type Cursor struct {
 	// Key is the key of the channel at the position.
-	Key servicechannel.Key `json:"key" msgpack:"key"`
+	Key servicechannel.Key `json:"key"`
 	// Name is the name of the channel at the position, when the order sorts by it.
-	Name *servicechannel.Name `json:"name,omitzero" msgpack:"name,omitempty"`
+	Name *servicechannel.Name `json:"name,omitzero"`
 }
 
 // OrderField is a field that channels can be sorted by.
@@ -115,9 +115,9 @@ func (o OrderField) IsValid() bool {
 // Order is a sort of channels.
 type Order struct {
 	// Field is the field to sort by. Records with equal values sort by key.
-	Field OrderField `json:"field" msgpack:"field"`
+	Field OrderField `json:"field"`
 	// Descending sorts from the greatest value to the least.
-	Descending bool `json:"descending" msgpack:"descending"`
+	Descending bool `json:"descending"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -131,17 +131,17 @@ func (o Order) Validate() error {
 // RetrieveRequest is a request to retrieve channels.
 type RetrieveRequest struct {
 	// Where selects the channels to retrieve. An absent where selects all of them.
-	Where *servicechannel.Where `json:"where,omitzero" msgpack:"where,omitempty"`
+	Where *servicechannel.Where `json:"where,omitzero"`
 	// SearchTerm keeps the channels that match the term, closest match first.
-	SearchTerm string `json:"search_term" msgpack:"search_term"`
+	SearchTerm string `json:"search_term"`
 	// Order sorts the channels. An absent order sorts them by key.
-	Order *Order `json:"order,omitzero" msgpack:"order,omitempty"`
+	Order *Order `json:"order,omitzero"`
 	// After starts the channels strictly past this position in their order.
-	After *Cursor `json:"after,omitzero" msgpack:"after,omitempty"`
+	After *Cursor `json:"after,omitzero"`
 	// Limit is the most channels to return.
-	Limit *uint32 `json:"limit,omitzero" msgpack:"limit,omitempty"`
+	Limit *uint32 `json:"limit,omitzero"`
 	// IncludeStatus includes the status of each record.
-	IncludeStatus bool `json:"include_status" msgpack:"include_status"`
+	IncludeStatus bool `json:"include_status"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -157,7 +157,7 @@ func (r RetrieveRequest) Validate() error {
 // RetrieveResponse holds the channels a RetrieveRequest selects.
 type RetrieveResponse struct {
 	// Channels are the channels the request selects.
-	Channels []Channel `json:"channels" msgpack:"channels"`
+	Channels []Channel `json:"channels"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

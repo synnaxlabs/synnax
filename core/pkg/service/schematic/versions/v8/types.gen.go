@@ -23,13 +23,13 @@ type Key = v7.Key
 // Node is a diagram node representing a symbol in the schematic.
 type Node struct {
 	// Key is the unique node identifier within the schematic.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Position is the top-left position of the node.
-	Position spatial.XY `json:"position" msgpack:"position"`
+	Position spatial.XY `json:"position"`
 	// ZIndex is the stacking order of the node within the schematic. Higher values
 	// render above lower values. Set by the user via send-to-back / bring-to-front
 	// actions.
-	ZIndex int16 `json:"z_index" msgpack:"z_index"`
+	ZIndex int16 `json:"z_index"`
 }
 
 // Handle is a reference to a specific connection point on a specific node. For
@@ -44,17 +44,17 @@ type Edge = v7.Edge
 // handles, and dynamic state visualization.
 type Schematic struct {
 	// Key is the unique identifier for this schematic.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the schematic.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Snapshot is true if this schematic is an immutable snapshot copy.
-	Snapshot bool `json:"snapshot" msgpack:"snapshot"`
+	Snapshot bool `json:"snapshot"`
 	// Nodes contains all diagram nodes in the schematic.
-	Nodes []Node `json:"nodes" msgpack:"nodes"`
+	Nodes []Node `json:"nodes"`
 	// Edges contains all connections between nodes.
-	Edges []Edge `json:"edges" msgpack:"edges"`
+	Edges []Edge `json:"edges"`
 	// Configs contains per-element configuration keyed by node or edge key. The shape
 	// of each value is determined by the element's variant; the wire format
 	// intentionally stores it as an opaque record.
-	Configs map[string]msgpack.EncodedJSON `json:"configs" msgpack:"configs"`
+	Configs map[string]msgpack.EncodedJSON `json:"configs"`
 }

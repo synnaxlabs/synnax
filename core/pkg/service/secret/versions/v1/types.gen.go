@@ -44,7 +44,7 @@ type SecretVariant interface {
 type StoredSecret struct {
 	Base
 	// Value is the value, encrypted with AES-256-GCM under the data key.
-	Value []byte `json:"-" msgpack:"-"`
+	Value []byte `json:"-"`
 }
 
 func (StoredSecret) isSecretVariant() {}
@@ -62,9 +62,9 @@ func (s StoredSecret) Validate() error {
 type FileSecret struct {
 	Base
 	// FileName is the name of the file in the secrets folder of the rack.
-	FileName string `json:"file_name" msgpack:"file_name"`
+	FileName string `json:"file_name"`
 	// Rack is the rack that reads the file.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 }
 
 func (FileSecret) isSecretVariant() {}

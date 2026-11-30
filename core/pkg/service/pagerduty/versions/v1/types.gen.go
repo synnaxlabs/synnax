@@ -19,19 +19,19 @@ import (
 // Alert maps a Synnax status to a PagerDuty event routing rule.
 type Alert struct {
 	// Key uniquely identifies the alert within the task.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Status is the key of the Synnax status the alert watches.
-	Status status.Key `json:"status" msgpack:"status"`
+	Status status.Key `json:"status"`
 	// ErrorsCritical is true when the error variant maps to PagerDuty critical.
-	ErrorsCritical bool `json:"errors_critical" msgpack:"errors_critical"`
+	ErrorsCritical bool `json:"errors_critical"`
 	// Component is the PagerDuty component attached to triggered events.
-	Component string `json:"component" msgpack:"component"`
+	Component string `json:"component"`
 	// Group is the PagerDuty group attached to triggered events.
-	Group string `json:"group" msgpack:"group"`
+	Group string `json:"group"`
 	// Class is the PagerDuty class attached to triggered events.
-	Class string `json:"class" msgpack:"class"`
+	Class string `json:"class"`
 	// Disabled is true when the alert is excluded from the task.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
+	Disabled bool `json:"disabled"`
 }
 
 // TaskConfig configures a PagerDuty alert task, which forwards Synnax status changes to
@@ -39,7 +39,7 @@ type Alert struct {
 type TaskConfig struct {
 	task.StartConfig
 	// RoutingKey is the PagerDuty Events API v2 routing key.
-	RoutingKey string `json:"routing_key" msgpack:"routing_key"`
+	RoutingKey string `json:"routing_key"`
 	// Alerts are the alerts the task evaluates.
-	Alerts []Alert `json:"alerts" msgpack:"alerts"`
+	Alerts []Alert `json:"alerts"`
 }

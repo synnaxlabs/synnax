@@ -19,7 +19,6 @@ import (
 	servicerack "github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
-	"github.com/vmihailenco/msgpack/v5"
 )
 
 // ApplyRetrieve narrows q to the records that r selects. A key with no record is a
@@ -119,14 +118,4 @@ func (r RetrieveRequest) order() (servicerack.Order, error) {
 func (r *RetrieveRequest) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	type plain RetrieveRequest
 	return json.UnmarshalDecode(dec, (*plain)(r), json.RejectUnknownMembers(true))
-}
-
-// DecodeMsgpack decodes the request and rejects a member that it does not declare, at
-// any depth, as UnmarshalJSONFrom does.
-func (r *RetrieveRequest) DecodeMsgpack(dec *msgpack.Decoder) error {
-	type plain RetrieveRequest
-	dec.DisallowUnknownFields(true)
-	// The rest of an enclosing value decodes without the flag.
-	defer dec.DisallowUnknownFields(false)
-	return dec.Decode((*plain)(r))
 }

@@ -46,15 +46,15 @@ type Body = v0.Body
 // blueprint for node instantiation.
 type Function struct {
 	// Key is the function identifier (template name).
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Body is raw source code for user-defined functions.
-	Body Body `json:"body" msgpack:"body"`
+	Body Body `json:"body"`
 	// Inputs contains input parameter definitions.
-	Inputs types.Params `json:"inputs" msgpack:"inputs"`
+	Inputs types.Params `json:"inputs"`
 	// Outputs contains output parameter definitions.
-	Outputs types.Params `json:"outputs" msgpack:"outputs"`
+	Outputs types.Params `json:"outputs"`
 	// Channels contains channel read/write declarations.
-	Channels types.Channels `json:"channels" msgpack:"channels"`
+	Channels types.Channels `json:"channels"`
 	Symbol   *symbol.Symbol `json:"-"`
 }
 

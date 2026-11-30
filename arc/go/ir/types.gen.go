@@ -132,7 +132,7 @@ func (ExitTarget) isTargetVariant() {}
 // StepTarget activates a sibling step of the same scope.
 type StepTarget struct {
 	// Key is the key of the sibling step to activate.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 }
 
 func (StepTarget) isTargetVariant() {}
@@ -140,7 +140,7 @@ func (StepTarget) isTargetVariant() {}
 // ScopeTarget leaves the scope, then activates a top-level scope.
 type ScopeTarget struct {
 	// Key is the key of the top-level scope to activate.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 }
 
 func (ScopeTarget) isTargetVariant() {}
@@ -257,12 +257,12 @@ func (u Target) Validate() error {
 // from a parallel Scope.
 type Transition struct {
 	// On is the dataflow handle whose output fires this transition.
-	On Handle `json:"on" msgpack:"on"`
+	On Handle `json:"on"`
 	// Kind is conditional when only a truthy output fires the transition (`=>`), and
 	// continuous when every output fires it (`->`).
-	Kind EdgeKind `json:"kind" msgpack:"kind"`
+	Kind EdgeKind `json:"kind"`
 	// Target is where the transition goes when it fires.
-	Target Target `json:"target" msgpack:"target"`
+	Target Target `json:"target"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -277,10 +277,10 @@ func (t Transition) Validate() error {
 // Activation is a handle that activates a gated Scope without leaving any scope.
 type Activation struct {
 	// On is the dataflow handle whose output activates the scope.
-	On Handle `json:"on" msgpack:"on"`
+	On Handle `json:"on"`
 	// Kind is conditional when only a truthy output activates the scope (`=>`), and
 	// continuous when every output does (`->`).
-	Kind EdgeKind `json:"kind" msgpack:"kind"`
+	Kind EdgeKind `json:"kind"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -297,9 +297,9 @@ func (a Activation) Validate() error {
 type Member struct {
 	// NodeKey is the key of the referenced node in IR.nodes. Null when this member is a
 	// nested scope.
-	NodeKey *string `json:"node_key,omitzero" msgpack:"node_key,omitempty"`
+	NodeKey *string `json:"node_key,omitzero"`
 	// Scope is set when this member is a nested scope.
-	Scope *Scope `json:"scope,omitzero" msgpack:"scope,omitempty"`
+	Scope *Scope `json:"scope,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -320,23 +320,23 @@ type Members = []Member
 // into strata; sequential scopes run one step at a time and advance via transitions.
 type Scope struct {
 	// Key is the scope identifier.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Mode defines whether this scope runs steps in parallel or sequentially.
-	Mode ScopeMode `json:"mode" msgpack:"mode"`
+	Mode ScopeMode `json:"mode"`
 	// Liveness defines whether this scope is continuously active or must be activated.
-	Liveness Liveness `json:"liveness" msgpack:"liveness"`
+	Liveness Liveness `json:"liveness"`
 	// Activations contains the handles that activate a gated scope. Empty for
 	// always-live scopes.
-	Activations []Activation `json:"activations" msgpack:"activations"`
+	Activations []Activation `json:"activations"`
 	// Strata contains stratified execution layers for parallel scopes. On sequential
 	// scopes, strata hold variable nodes that run every pass alongside the active step.
 	// Stratum N depends only on strata 0 to N-1.
-	Strata []Members `json:"strata" msgpack:"strata"`
+	Strata []Members `json:"strata"`
 	// Steps contains ordered steps for sequential scopes. Empty for parallel scopes.
-	Steps Members `json:"steps" msgpack:"steps"`
+	Steps Members `json:"steps"`
 	// Transitions contains state-transition rules in source order. A parallel scope
 	// holds only exits.
-	Transitions []Transition `json:"transitions" msgpack:"transitions"`
+	Transitions []Transition `json:"transitions"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -367,15 +367,15 @@ func (s Scope) Validate() error {
 // Node is a concrete instantiation of a function with typed parameters and values.
 type Node struct {
 	// Key is the unique identifier for this node instance.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Type is the function type being instantiated.
-	Type string `json:"type" msgpack:"type"`
+	Type string `json:"type"`
 	// Inputs contains input parameter type signatures.
-	Inputs types.Params `json:"inputs" msgpack:"inputs"`
+	Inputs types.Params `json:"inputs"`
 	// Outputs contains output parameter type signatures.
-	Outputs types.Params `json:"outputs" msgpack:"outputs"`
+	Outputs types.Params `json:"outputs"`
 	// Channels contains channel read/write mappings.
-	Channels types.Channels `json:"channels" msgpack:"channels"`
+	Channels types.Channels `json:"channels"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -397,26 +397,26 @@ type Nodes []Node
 // Authorities holds the static authority declarations from an Arc program.
 type Authorities struct {
 	// Default is the default authority for all write channels not explicitly listed.
-	Default *uint8 `json:"default,omitzero" msgpack:"default,omitempty"`
+	Default *uint8 `json:"default,omitzero"`
 	// Channels maps channel keys to their specific authority values.
-	Channels map[uint32]uint8 `json:"channels" msgpack:"channels"`
+	Channels map[uint32]uint8 `json:"channels"`
 }
 
 // IR is the intermediate representation of an Arc program as a dataflow graph with
 // stratified execution, bridging semantic analysis and WebAssembly compilation.
 type IR struct {
 	// Functions contains function template definitions.
-	Functions Functions `json:"functions" msgpack:"functions"`
+	Functions Functions `json:"functions"`
 	// Nodes contains node instantiations.
-	Nodes Nodes `json:"nodes" msgpack:"nodes"`
+	Nodes Nodes `json:"nodes"`
 	// Edges contains dataflow connections.
-	Edges Edges `json:"edges" msgpack:"edges"`
+	Edges Edges `json:"edges"`
 	// Authorities contains the static authority declarations for this program.
-	Authorities Authorities `json:"authorities" msgpack:"authorities"`
+	Authorities Authorities `json:"authorities"`
 	// Root is the top-level execution context. The root is always a parallel,
 	// always-live Scope whose strata mix module-scope reactive flow with top-level
 	// gated scopes.
-	Root       Scope                                  `json:"root" msgpack:"root"`
+	Root       Scope                                  `json:"root"`
 	Symbols    *symbol.Symbol                         `json:"-"`
 	TypeMap    map[antlr.ParserRuleContext]types.Type `json:"-"`
 	FmtStrings parser.FmtStrings                      `json:"-"`

@@ -27,7 +27,7 @@ type Key = v2.Key
 // StatusDetails contains rack-specific status details.
 type StatusDetails struct {
 	// Running is true when the status comes from a running Driver.
-	Running bool `json:"running" msgpack:"running"`
+	Running bool `json:"running"`
 }
 
 // Status is rack-specific status information including operational state.
@@ -38,23 +38,23 @@ type Status = status.Status[StatusDetails]
 // the Driver.
 type Rack struct {
 	// Key is the composite identifier for this rack.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the rack.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Embedded is true if this rack is embedded within the Synnax server process.
-	Embedded bool `json:"embedded" msgpack:"embedded"`
+	Embedded bool `json:"embedded"`
 	// Status is the current operational status of the rack.
-	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	Status *Status `json:"status,omitzero"`
 	// Integrations is the list of hardware integrations this rack supports (e.g., "ni",
 	// "opc", "labjack"). An empty or nil list means the rack supports no integrations.
-	Integrations []string `json:"integrations" msgpack:"integrations"`
+	Integrations []string `json:"integrations"`
 	// Version is the version of the Driver that runs the rack, written at each connect.
 	// Absent until a Driver reports it.
-	Version *string `json:"version,omitzero" msgpack:"version,omitempty"`
+	Version *string `json:"version,omitzero"`
 	// Group is the group the rack sits in, if any.
-	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	Group *group.Key `json:"group,omitzero"`
 	// Role is the role that grants the rack its permissions.
-	Role role.Key `json:"role" msgpack:"role"`
+	Role role.Key `json:"role"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

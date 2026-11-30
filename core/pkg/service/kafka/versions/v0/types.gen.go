@@ -112,22 +112,22 @@ func (s ScanConfig) Validate() error {
 // ReadField is a single value extracted from a record's JSON value.
 type ReadField struct {
 	// Key uniquely identifies the field within the task.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Disabled is true when the field is excluded from the task.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
+	Disabled bool `json:"disabled"`
 	// Name is the name given to the channel when the task creates it.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Channel is the Synnax channel the extracted value is written to.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 	// Pointer is the JSON Pointer to the value within the record value.
-	Pointer string `json:"pointer" msgpack:"pointer"`
+	Pointer string `json:"pointer"`
 	// DataType is the data type of the extracted value.
-	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
+	DataType telem.DataType `json:"data_type"`
 	// TimeFormat is the encoding of the JSON value when the target channel holds
 	// timestamps. Required for timestamp channels.
-	TimeFormat *payload.TimeFormat `json:"time_format,omitzero" msgpack:"time_format,omitempty"`
+	TimeFormat *payload.TimeFormat `json:"time_format,omitzero"`
 	// EnumValues maps string labels in the record to numeric or boolean channel values.
-	EnumValues []payload.EnumEntry `json:"enum_values" msgpack:"enum_values"`
+	EnumValues []payload.EnumEntry `json:"enum_values"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -167,15 +167,15 @@ func (r ReadField) Validate() error {
 // ReadRecord is a set of fields read from the records with one Kafka key.
 type ReadRecord struct {
 	// Key uniquely identifies the record within the task.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// RecordKey is the Kafka key of the records read here. Empty reads every record
 	// that no other record of the task claims, keyless ones included.
-	RecordKey string `json:"record_key" msgpack:"record_key"`
+	RecordKey string `json:"record_key"`
 	// Index is the key of the field whose channel indexes the others. Empty when the
 	// task stamps samples on arrival.
-	Index string `json:"index" msgpack:"index"`
+	Index string `json:"index"`
 	// Fields contains the values to extract from the record.
-	Fields []ReadField `json:"fields" msgpack:"fields"`
+	Fields []ReadField `json:"fields"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -193,16 +193,16 @@ func (r ReadRecord) Validate() error {
 type ReadConfig struct {
 	task.PersistConfig
 	// Device is the key of the Kafka cluster device to consume from.
-	Device device.Key `json:"device" msgpack:"device"`
+	Device device.Key `json:"device"`
 	// Topic is the topic the task consumes.
-	Topic string `json:"topic" msgpack:"topic"`
+	Topic string `json:"topic"`
 	// Group is the consumer group the task joins. Empty derives the group from the task
 	// key.
-	Group string `json:"group" msgpack:"group"`
+	Group string `json:"group"`
 	// StartOffset is where the group starts when it has no committed offset.
-	StartOffset StartOffset `json:"start_offset" msgpack:"start_offset"`
+	StartOffset StartOffset `json:"start_offset"`
 	// Records contains the records the task reads, one per record key.
-	Records []ReadRecord `json:"records" msgpack:"records"`
+	Records []ReadRecord `json:"records"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -243,19 +243,19 @@ func (r ReadConfig) Validate() error {
 // WriteChannel is a channel whose samples a write task produces as records.
 type WriteChannel struct {
 	// Key uniquely identifies the channel within the task.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Disabled is true when the channel is excluded from the task.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
+	Disabled bool `json:"disabled"`
 	// Channel is the Synnax channel whose samples are produced.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 	// JSONType is the JSON type the sample value is serialized as.
-	JSONType payload.JSONType `json:"json_type" msgpack:"json_type"`
+	JSONType payload.JSONType `json:"json_type"`
 	// TimeFormat is the output encoding when the channel holds timestamps. Required for
 	// timestamp channels.
-	TimeFormat *payload.TimeFormat `json:"time_format,omitzero" msgpack:"time_format,omitempty"`
+	TimeFormat *payload.TimeFormat `json:"time_format,omitzero"`
 	// EnumValues maps numeric or boolean channel values to string labels. Only valid
 	// when json_type is 'string'.
-	EnumValues []payload.EnumEntry `json:"enum_values" msgpack:"enum_values"`
+	EnumValues []payload.EnumEntry `json:"enum_values"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -296,17 +296,17 @@ func (w WriteChannel) Validate() error {
 // Record is the shape of every record a write task produces.
 type Record struct {
 	// ValuePointer is the JSON Pointer where the sample value is placed.
-	ValuePointer string `json:"value_pointer" msgpack:"value_pointer"`
+	ValuePointer string `json:"value_pointer"`
 	// ChannelPointer is the JSON Pointer where the channel name is placed. Absent omits
 	// the name.
-	ChannelPointer *string `json:"channel_pointer,omitzero" msgpack:"channel_pointer,omitempty"`
+	ChannelPointer *string `json:"channel_pointer,omitzero"`
 	// TimestampPointer is the JSON Pointer where the sample timestamp is placed. Absent
 	// omits the timestamp.
-	TimestampPointer *string `json:"timestamp_pointer,omitzero" msgpack:"timestamp_pointer,omitempty"`
+	TimestampPointer *string `json:"timestamp_pointer,omitzero"`
 	// TimeFormat is the encoding of the sample timestamp.
-	TimeFormat payload.TimeFormat `json:"time_format" msgpack:"time_format"`
+	TimeFormat payload.TimeFormat `json:"time_format"`
 	// Fields contains additional static or generated record fields.
-	Fields []http.WriteField `json:"fields" msgpack:"fields"`
+	Fields []http.WriteField `json:"fields"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -350,15 +350,15 @@ func (r Record) Validate() error {
 type WriteConfig struct {
 	task.StartConfig
 	// Device is the key of the Kafka cluster device to produce to.
-	Device device.Key `json:"device" msgpack:"device"`
+	Device device.Key `json:"device"`
 	// Topic is the topic the task produces to.
-	Topic string `json:"topic" msgpack:"topic"`
+	Topic string `json:"topic"`
 	// RecordKey is the source of the key placed on every record.
-	RecordKey RecordKey `json:"record_key" msgpack:"record_key"`
+	RecordKey RecordKey `json:"record_key"`
 	// Record is the shape of every record.
-	Record Record `json:"record" msgpack:"record"`
+	Record Record `json:"record"`
 	// Channels contains the channels whose samples are produced.
-	Channels []WriteChannel `json:"channels" msgpack:"channels"`
+	Channels []WriteChannel `json:"channels"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

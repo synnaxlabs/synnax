@@ -27,13 +27,13 @@ type Key = uuid.UUID
 // before the device that uses them is saved.
 type Grant struct {
 	// Key is the unique identifier for this grant.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Subject is the subject that may read the secrets.
-	Subject resource.ID `json:"subject" msgpack:"subject"`
+	Subject resource.ID `json:"subject"`
 	// Secrets are the secrets the subject may read.
-	Secrets []secret.Key `json:"secrets" msgpack:"secrets"`
+	Secrets []secret.Key `json:"secrets"`
 	// ExpiresAt is when the grant stops working, if no read has used it.
-	ExpiresAt telem.TimeStamp `json:"expires_at" msgpack:"expires_at"`
+	ExpiresAt telem.TimeStamp `json:"expires_at"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

@@ -28,25 +28,25 @@ type Key = uuid.UUID
 // Details describes the leaf certificate of a chain.
 type Details struct {
 	// Subject is the distinguished name of the certificate's subject.
-	Subject string `json:"subject" msgpack:"subject"`
+	Subject string `json:"subject"`
 	// Issuer is the distinguished name of the certificate's issuer.
-	Issuer string `json:"issuer" msgpack:"issuer"`
+	Issuer string `json:"issuer"`
 	// NotBefore is when the certificate becomes valid.
-	NotBefore telem.TimeStamp `json:"not_before" msgpack:"not_before"`
+	NotBefore telem.TimeStamp `json:"not_before"`
 	// NotAfter is when the certificate expires.
-	NotAfter telem.TimeStamp `json:"not_after" msgpack:"not_after"`
+	NotAfter telem.TimeStamp `json:"not_after"`
 	// Sha1 is the SHA-1 hash of the DER bytes as hex, the OPC UA thumbprint.
-	Sha1 string `json:"sha1" msgpack:"sha1"`
+	Sha1 string `json:"sha1"`
 	// Sha256 is the SHA-256 hash of the DER bytes as hex.
-	Sha256 string `json:"sha256" msgpack:"sha256"`
+	Sha256 string `json:"sha256"`
 }
 
 // Base carries the fields shared by every certificate.
 type Base struct {
 	// Key is the unique identifier for this certificate.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the certificate.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -66,11 +66,11 @@ type CertificateVariant interface {
 type StoredCertificate struct {
 	Base
 	// Pem is the certificate chain as PEM, leaf first.
-	Pem string `json:"pem" msgpack:"pem"`
+	Pem string `json:"pem"`
 	// PrivateKey is the secret that holds the private key, when there is one.
-	PrivateKey *secret.Key `json:"private_key,omitzero" msgpack:"private_key,omitempty"`
+	PrivateKey *secret.Key `json:"private_key,omitzero"`
 	// Details describes the leaf, as the Core read it from the PEM.
-	Details Details `json:"details" msgpack:"details"`
+	Details Details `json:"details"`
 }
 
 func (StoredCertificate) isCertificateVariant() {}
@@ -87,12 +87,12 @@ func (s StoredCertificate) Validate() error {
 type FileCertificate struct {
 	Base
 	// CertificatePath is the path of the certificate on the computer that uses it.
-	CertificatePath string `json:"certificate_path" msgpack:"certificate_path"`
+	CertificatePath string `json:"certificate_path"`
 	// PrivateKeyFile is the name of the private key file in the secrets folder of the
 	// rack, when there is one.
-	PrivateKeyFile *string `json:"private_key_file,omitzero" msgpack:"private_key_file,omitempty"`
+	PrivateKeyFile *string `json:"private_key_file,omitzero"`
 	// Details describes the leaf, as the file browser read it.
-	Details *Details `json:"details,omitzero" msgpack:"details,omitempty"`
+	Details *Details `json:"details,omitzero"`
 }
 
 func (FileCertificate) isCertificateVariant() {}

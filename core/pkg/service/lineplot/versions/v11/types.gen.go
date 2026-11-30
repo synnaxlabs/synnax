@@ -146,26 +146,26 @@ func (t TimeMode) IsValid() bool {
 // Axis is the configuration for a single plot axis.
 type Axis struct {
 	// Key identifies which of the six axes this configuration applies to.
-	Key AxisKey `json:"key" msgpack:"key"`
+	Key AxisKey `json:"key"`
 	// Label is the human-readable label rendered along the axis.
-	Label string `json:"label" msgpack:"label"`
+	Label string `json:"label"`
 	// LabelDirection is the orientation in which the label text is laid out.
-	LabelDirection spatial.Direction `json:"label_direction" msgpack:"label_direction"`
+	LabelDirection spatial.Direction `json:"label_direction"`
 	// LabelLevel is the typography level of the label.
-	LabelLevel text.Level `json:"label_level" msgpack:"label_level"`
+	LabelLevel text.Level `json:"label_level"`
 	// Bounds is the value-space window of the axis. Absent while both edges are auto.
 	// An edge whose matching entry in manual_bounds is false is overwritten locally on
 	// every render; a manual edge is the user-set bound.
-	Bounds *spatial.ClosedBounds `json:"bounds,omitzero" msgpack:"bounds,omitempty"`
+	Bounds *spatial.ClosedBounds `json:"bounds,omitzero"`
 	// ManualBounds controls per-edge manual bound override.
-	ManualBounds ManualBounds `json:"manual_bounds" msgpack:"manual_bounds"`
+	ManualBounds ManualBounds `json:"manual_bounds"`
 	// TickSpacing is the target pixel distance between adjacent tick marks.
-	TickSpacing float64 `json:"tick_spacing" msgpack:"tick_spacing"`
+	TickSpacing float64 `json:"tick_spacing"`
 	// Type selects the tick label style. Null means default (linear). X-axes typically
 	// carry "time" when bound to a timestamp channel.
-	Type *TickType `json:"type,omitzero" msgpack:"type,omitempty"`
+	Type *TickType `json:"type,omitzero"`
 	// TimeMode selects where an x axis draws the ranges. Null is absolute.
-	TimeMode *TimeMode `json:"time_mode,omitzero" msgpack:"time_mode,omitempty"`
+	TimeMode *TimeMode `json:"time_mode,omitzero"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -216,17 +216,17 @@ func (a Axis) Validate() error {
 // Axes bundles configuration for all six fixed plot axes.
 type Axes struct {
 	// X1 is the x1 axis configuration.
-	X1 Axis `json:"x1" msgpack:"x1"`
+	X1 Axis `json:"x1"`
 	// X2 is the x2 axis configuration.
-	X2 Axis `json:"x2" msgpack:"x2"`
+	X2 Axis `json:"x2"`
 	// Y1 is the y1 axis configuration.
-	Y1 Axis `json:"y1" msgpack:"y1"`
+	Y1 Axis `json:"y1"`
 	// Y2 is the y2 axis configuration.
-	Y2 Axis `json:"y2" msgpack:"y2"`
+	Y2 Axis `json:"y2"`
 	// Y3 is the y3 axis configuration.
-	Y3 Axis `json:"y3" msgpack:"y3"`
+	Y3 Axis `json:"y3"`
 	// Y4 is the y4 axis configuration.
-	Y4 Axis `json:"y4" msgpack:"y4"`
+	Y4 Axis `json:"y4"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -292,29 +292,29 @@ type Rule = v10.Rule
 // with zoom and pan capabilities.
 type LinePlot struct {
 	// Key is the unique identifier for this line plot.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the line plot.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Title is the plot title configuration.
-	Title Title `json:"title" msgpack:"title"`
+	Title Title `json:"title"`
 	// Legend is the plot legend configuration.
-	Legend Legend `json:"legend" msgpack:"legend"`
+	Legend Legend `json:"legend"`
 	// Channels binds channel keys to each axis.
-	Channels Channels `json:"channels" msgpack:"channels"`
+	Channels Channels `json:"channels"`
 	// Ranges are the ranges the plot shows: ranges saved in the Core, or inline
 	// windows.
-	Ranges []ranger.Ref `json:"ranges" msgpack:"ranges"`
+	Ranges []ranger.Ref `json:"ranges"`
 	// Axes bundles per-axis configuration.
-	Axes Axes `json:"axes" msgpack:"axes"`
+	Axes Axes `json:"axes"`
 	// Lines holds per-line styling and reduction configuration. Each entry styles one
 	// y-channel across every range the plot shows.
-	Lines []Line `json:"lines" msgpack:"lines"`
+	Lines []Line `json:"lines"`
 	// Rules holds annotation rules drawn over the plot.
-	Rules []Rule `json:"rules" msgpack:"rules"`
+	Rules []Rule `json:"rules"`
 	// Group is the group the line plot sits in, if any.
-	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	Group *group.Key `json:"group,omitzero"`
 	// Project is the project that holds the line plot.
-	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	Project *project.Key `json:"project,omitzero"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

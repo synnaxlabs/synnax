@@ -36,24 +36,24 @@ type ReadField = v4.ReadField
 // ReadEndpoint is a single HTTP endpoint polled by a read task.
 type ReadEndpoint struct {
 	// Key uniquely identifies the endpoint within the task.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Disabled is true when the endpoint is excluded from the task.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
+	Disabled bool `json:"disabled"`
 	// Method is the HTTP method used to poll the endpoint.
-	Method http.Method `json:"method" msgpack:"method"`
+	Method http.Method `json:"method"`
 	// Path is the URL path appended to the device's base URL.
-	Path string `json:"path" msgpack:"path"`
+	Path string `json:"path"`
 	// Headers contains additional headers merged into the request.
-	Headers []http.Header `json:"headers" msgpack:"headers"`
+	Headers []http.Header `json:"headers"`
 	// QueryParams contains query parameters appended to the request URL.
-	QueryParams []http.QueryParam `json:"query_params" msgpack:"query_params"`
+	QueryParams []http.QueryParam `json:"query_params"`
 	// Body is a static body sent with each request. Empty sends no body.
-	Body string `json:"body" msgpack:"body"`
+	Body string `json:"body"`
 	// ICD is the key of the ICD that holds the messages of the endpoint. Absent when
 	// the endpoint reads no messages.
-	ICD *icd.Key `json:"icd,omitzero" msgpack:"icd,omitempty"`
+	ICD *icd.Key `json:"icd,omitzero"`
 	// Messages are the messages that the response body is read as.
-	Messages []icd.ReadMessage `json:"messages" msgpack:"messages"`
+	Messages []icd.ReadMessage `json:"messages"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -100,12 +100,12 @@ func (r ReadEndpoint) Validate() error {
 // InlineEndpoint is an endpoint from before ICDs, which held its fields inline.
 type InlineEndpoint struct {
 	// Key is the key of the endpoint that held the fields.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Index is the key of the field whose channel indexes the others. Empty when the
 	// task stamps samples on arrival.
-	Index string `json:"index" msgpack:"index"`
+	Index string `json:"index"`
 	// Fields are the fields of the endpoint.
-	Fields []ReadField `json:"fields" msgpack:"fields"`
+	Fields []ReadField `json:"fields"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -121,7 +121,7 @@ func (in InlineEndpoint) Validate() error {
 // InlineRead holds the fields of a read config from before ICDs.
 type InlineRead struct {
 	// Endpoints are the endpoints that held their fields inline.
-	Endpoints []InlineEndpoint `json:"endpoints" msgpack:"endpoints"`
+	Endpoints []InlineEndpoint `json:"endpoints"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -139,18 +139,18 @@ func (in InlineRead) Validate() error {
 type ReadConfig struct {
 	task.PersistConfig
 	// Device is the key of the HTTP server device to poll.
-	Device device.Key `json:"device" msgpack:"device"`
+	Device device.Key `json:"device"`
 	// Rate is the polling rate applied to all endpoints, in Hertz.
-	Rate telem.Rate `json:"rate" msgpack:"rate"`
+	Rate telem.Rate `json:"rate"`
 	// Endpoints contains the endpoints to poll.
-	Endpoints []ReadEndpoint `json:"endpoints" msgpack:"endpoints"`
+	Endpoints []ReadEndpoint `json:"endpoints"`
 	// NaNFillEnabled is true when a float field that is missing or fails to convert is
 	// written as NaN. When false, the task skips every field that shares the endpoint
 	// and index channel with it.
-	NaNFillEnabled bool `json:"nan_fill_enabled" msgpack:"nan_fill_enabled"`
+	NaNFillEnabled bool `json:"nan_fill_enabled"`
 	// Inline holds the fields of each endpoint of a config from before ICDs. A write
 	// moves them into a new ICD and clears it.
-	Inline *InlineRead `json:"inline,omitzero" msgpack:"inline,omitempty"`
+	Inline *InlineRead `json:"inline,omitzero"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -225,23 +225,23 @@ type GeneratedWriteField = v4.GeneratedWriteField
 // WriteEndpoint is a single HTTP endpoint written to by a write task.
 type WriteEndpoint struct {
 	// Key uniquely identifies the endpoint within the task.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Disabled is true when the endpoint is excluded from the task.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
+	Disabled bool `json:"disabled"`
 	// Method is the HTTP method used to send the request.
-	Method http.Method `json:"method" msgpack:"method"`
+	Method http.Method `json:"method"`
 	// Path is the URL path appended to the device's base URL.
-	Path string `json:"path" msgpack:"path"`
+	Path string `json:"path"`
 	// Headers contains additional headers merged into the request.
-	Headers []http.Header `json:"headers" msgpack:"headers"`
+	Headers []http.Header `json:"headers"`
 	// QueryParams contains query parameters appended to the request URL.
-	QueryParams []http.QueryParam `json:"query_params" msgpack:"query_params"`
+	QueryParams []http.QueryParam `json:"query_params"`
 	// ICD is the key of the ICD that holds the message of the endpoint. Absent when the
 	// endpoint sends no message.
-	ICD *icd.Key `json:"icd,omitzero" msgpack:"icd,omitempty"`
+	ICD *icd.Key `json:"icd,omitzero"`
 	// Message is the message whose document is the request body. A command on any bound
 	// channel sends one request.
-	Message *icd.WriteMessage `json:"message,omitzero" msgpack:"message,omitempty"`
+	Message *icd.WriteMessage `json:"message,omitzero"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -291,11 +291,11 @@ func (w WriteEndpoint) Validate() error {
 // InlineWriteEndpoint is a write endpoint from before ICDs, which held its body inline.
 type InlineWriteEndpoint struct {
 	// Key is the key of the endpoint that held the body.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Channel is the command channel of the endpoint.
-	Channel ChannelField `json:"channel" msgpack:"channel"`
+	Channel ChannelField `json:"channel"`
 	// Fields are the static and generated fields of the body.
-	Fields []WriteField `json:"fields" msgpack:"fields"`
+	Fields []WriteField `json:"fields"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -336,7 +336,7 @@ func (in InlineWriteEndpoint) Validate() error {
 // InlineWrite holds the bodies of a write config from before ICDs.
 type InlineWrite struct {
 	// Endpoints are the endpoints that held their bodies inline.
-	Endpoints []InlineWriteEndpoint `json:"endpoints" msgpack:"endpoints"`
+	Endpoints []InlineWriteEndpoint `json:"endpoints"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -354,12 +354,12 @@ func (in InlineWrite) Validate() error {
 type WriteConfig struct {
 	task.StartConfig
 	// Device is the key of the HTTP server device to write to.
-	Device device.Key `json:"device" msgpack:"device"`
+	Device device.Key `json:"device"`
 	// Endpoints contains the endpoints to write to.
-	Endpoints []WriteEndpoint `json:"endpoints" msgpack:"endpoints"`
+	Endpoints []WriteEndpoint `json:"endpoints"`
 	// Inline holds the body of each endpoint of a config from before ICDs. A write
 	// moves them into a new ICD and clears it.
-	Inline *InlineWrite `json:"inline,omitzero" msgpack:"inline,omitempty"`
+	Inline *InlineWrite `json:"inline,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

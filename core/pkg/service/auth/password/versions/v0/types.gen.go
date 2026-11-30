@@ -25,15 +25,15 @@ type Key = uuid.UUID
 // Password is a stored password. A subject holds at most one.
 type Password struct {
 	// Key is the unique identifier for this password.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Subject is the user the password belongs to.
-	Subject resource.ID `json:"subject" msgpack:"subject"`
+	Subject resource.ID `json:"subject"`
 	// Username is the unique login name presented with the password.
-	Username string `json:"username" msgpack:"username"`
+	Username string `json:"username"`
 	// Hash is the password hash, tagged with the algorithm that made it.
-	Hash []byte `json:"hash" msgpack:"hash"`
+	Hash []byte `json:"hash"`
 	// Created is when the password was set.
-	Created telem.TimeStamp `json:"created" msgpack:"created"`
+	Created telem.TimeStamp `json:"created"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

@@ -21,11 +21,11 @@ import (
 // its hash.
 type Password struct {
 	// Key is the unique identifier for this password.
-	Key authpassword.Key `json:"key" msgpack:"key"`
+	Key authpassword.Key `json:"key"`
 	// Subject is the user the password belongs to.
-	Subject resource.ID `json:"subject" msgpack:"subject"`
+	Subject resource.ID `json:"subject"`
 	// Username is the unique login name presented with the password.
-	Username string `json:"username" msgpack:"username"`
+	Username string `json:"username"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

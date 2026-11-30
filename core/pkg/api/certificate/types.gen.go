@@ -22,9 +22,9 @@ import (
 // certificate.
 type Cursor struct {
 	// Key is the key of the certificate at the position.
-	Key servicecertificate.Key `json:"key" msgpack:"key"`
+	Key servicecertificate.Key `json:"key"`
 	// Name is the name of the certificate at the position, when the order sorts by it.
-	Name *string `json:"name,omitzero" msgpack:"name,omitempty"`
+	Name *string `json:"name,omitzero"`
 }
 
 // OrderField is a field that certificates can be sorted by.
@@ -47,9 +47,9 @@ func (o OrderField) IsValid() bool {
 // Order is a sort of certificates.
 type Order struct {
 	// Field is the field to sort by. Records with equal values sort by key.
-	Field OrderField `json:"field" msgpack:"field"`
+	Field OrderField `json:"field"`
 	// Descending sorts from the greatest value to the least.
-	Descending bool `json:"descending" msgpack:"descending"`
+	Descending bool `json:"descending"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -63,17 +63,17 @@ func (o Order) Validate() error {
 // RetrieveRequest is a request to retrieve certificates.
 type RetrieveRequest struct {
 	// Where selects the certificates to retrieve. An absent where selects all of them.
-	Where *servicecertificate.Where `json:"where,omitzero" msgpack:"where,omitempty"`
+	Where *servicecertificate.Where `json:"where,omitzero"`
 	// SearchTerm keeps the certificates that match the term, closest match first.
-	SearchTerm string `json:"search_term" msgpack:"search_term"`
+	SearchTerm string `json:"search_term"`
 	// Order sorts the certificates. An absent order sorts them by key.
-	Order *Order `json:"order,omitzero" msgpack:"order,omitempty"`
+	Order *Order `json:"order,omitzero"`
 	// After starts the certificates strictly past this position in their order.
-	After *Cursor `json:"after,omitzero" msgpack:"after,omitempty"`
+	After *Cursor `json:"after,omitzero"`
 	// Limit is the most certificates to return.
-	Limit *uint32 `json:"limit,omitzero" msgpack:"limit,omitempty"`
+	Limit *uint32 `json:"limit,omitzero"`
 	// IncludeUses includes the uses of each record.
-	IncludeUses bool `json:"include_uses" msgpack:"include_uses"`
+	IncludeUses bool `json:"include_uses"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -89,7 +89,7 @@ func (r RetrieveRequest) Validate() error {
 // RetrieveResponse holds the certificates a RetrieveRequest selects.
 type RetrieveResponse struct {
 	// Certificates are the certificates the request selects.
-	Certificates []servicecertificate.Certificate `json:"certificates" msgpack:"certificates"`
+	Certificates []servicecertificate.Certificate `json:"certificates"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

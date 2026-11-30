@@ -29,19 +29,19 @@ type Key = uuid.UUID
 // color changes each user.
 type Named struct {
 	// Key is the key of the named color.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is the name of the color.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Light is the color in the light theme.
-	Light color.Color `json:"light" msgpack:"light"`
+	Light color.Color `json:"light"`
 	// Dark is the color in the dark theme. When absent, the theme derives it.
-	Dark *color.Color `json:"dark,omitzero" msgpack:"dark,omitempty"`
+	Dark *color.Color `json:"dark,omitzero"`
 	// Group is the palette that holds the color, if any.
-	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	Group *group.Key `json:"group,omitzero"`
 	// Position is where the color sits in its palette, as a fractional index. A palette
 	// sorts its colors by position, compared by code point, and a color with none comes
 	// last.
-	Position *string `json:"position,omitzero" msgpack:"position,omitempty"`
+	Position *string `json:"position,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -70,7 +70,7 @@ type RefVariant interface {
 // NamedRef is a reference to a named color.
 type NamedRef struct {
 	// Key is the key of the named color.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 }
 
 func (NamedRef) isRefVariant() {}
@@ -78,7 +78,7 @@ func (NamedRef) isRefVariant() {}
 // FixedRef is a color with no name.
 type FixedRef struct {
 	// Value is the color.
-	Value color.Color `json:"value" msgpack:"value"`
+	Value color.Color `json:"value"`
 }
 
 func (FixedRef) isRefVariant() {}

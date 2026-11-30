@@ -21,9 +21,9 @@ import (
 // Cursor is a position in an order of users: the sort value and the key of a user.
 type Cursor struct {
 	// Key is the key of the user at the position.
-	Key serviceuser.Key `json:"key" msgpack:"key"`
+	Key serviceuser.Key `json:"key"`
 	// Name is the name of the user at the position, when the order sorts by it.
-	Name *string `json:"name,omitzero" msgpack:"name,omitempty"`
+	Name *string `json:"name,omitzero"`
 }
 
 // OrderField is a field that users can be sorted by.
@@ -46,9 +46,9 @@ func (o OrderField) IsValid() bool {
 // Order is a sort of users.
 type Order struct {
 	// Field is the field to sort by. Records with equal values sort by key.
-	Field OrderField `json:"field" msgpack:"field"`
+	Field OrderField `json:"field"`
 	// Descending sorts from the greatest value to the least.
-	Descending bool `json:"descending" msgpack:"descending"`
+	Descending bool `json:"descending"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -62,15 +62,15 @@ func (o Order) Validate() error {
 // RetrieveRequest is a request to retrieve users.
 type RetrieveRequest struct {
 	// Where selects the users to retrieve. An absent where selects all of them.
-	Where *serviceuser.Where `json:"where,omitzero" msgpack:"where,omitempty"`
+	Where *serviceuser.Where `json:"where,omitzero"`
 	// SearchTerm keeps the users that match the term, closest match first.
-	SearchTerm string `json:"search_term" msgpack:"search_term"`
+	SearchTerm string `json:"search_term"`
 	// Order sorts the users. An absent order sorts them by key.
-	Order *Order `json:"order,omitzero" msgpack:"order,omitempty"`
+	Order *Order `json:"order,omitzero"`
 	// After starts the users strictly past this position in their order.
-	After *Cursor `json:"after,omitzero" msgpack:"after,omitempty"`
+	After *Cursor `json:"after,omitzero"`
 	// Limit is the most users to return.
-	Limit *uint32 `json:"limit,omitzero" msgpack:"limit,omitempty"`
+	Limit *uint32 `json:"limit,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -86,7 +86,7 @@ func (r RetrieveRequest) Validate() error {
 // RetrieveResponse holds the users a RetrieveRequest selects.
 type RetrieveResponse struct {
 	// Users are the users the request selects.
-	Users []serviceuser.User `json:"users" msgpack:"users"`
+	Users []serviceuser.User `json:"users"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

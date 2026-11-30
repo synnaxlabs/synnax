@@ -72,25 +72,25 @@ type Column = v3.Column
 // options.
 type Table struct {
 	// Key is the unique identifier for this table.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the table.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Rows are the table rows in display order, top to bottom.
-	Rows []Row `json:"rows" msgpack:"rows"`
+	Rows []Row `json:"rows"`
 	// Columns are the table columns in display order, left to right.
-	Columns []Column `json:"columns" msgpack:"columns"`
+	Columns []Column `json:"columns"`
 	// Cells contains all cells in the table, keyed by cell key. Cell positions are
 	// derived from rows[*].cells[*] references; cells not referenced by any row are
 	// orphaned and will be pruned on the next structural edit.
-	Cells map[string]CellConfig `json:"cells" msgpack:"cells"`
+	Cells map[string]CellConfig `json:"cells"`
 	// Group is the group the table sits in, if any.
-	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	Group *group.Key `json:"group,omitzero"`
 	// Project is the project that owns the table, if any. Exactly one of project and
 	// range is set.
-	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	Project *project.Key `json:"project,omitzero"`
 	// Range is the range that owns the table, if any. Exactly one of project and range
 	// is set.
-	Range *ranger.Key `json:"range,omitzero" msgpack:"range,omitempty"`
+	Range *ranger.Key `json:"range,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

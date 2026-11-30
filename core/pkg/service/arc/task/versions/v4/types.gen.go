@@ -52,12 +52,12 @@ func (p Performance) IsValid() bool {
 type Config struct {
 	task.PersistConfig
 	// ArcKey is the key of the Arc module the task executes.
-	ArcKey arc.Key `json:"arc_key" msgpack:"arc_key"`
+	ArcKey arc.Key `json:"arc_key"`
 	// Hash is the hash of the automation's compiled program, or of its source when it
 	// does not compile.
-	Hash string `json:"hash" msgpack:"hash"`
+	Hash string `json:"hash"`
 	// Performance sets how closely the runtime holds timer deadlines.
-	Performance Performance `json:"performance" msgpack:"performance"`
+	Performance Performance `json:"performance"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

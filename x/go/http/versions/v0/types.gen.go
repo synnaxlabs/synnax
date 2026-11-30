@@ -57,9 +57,9 @@ func (m Method) IsValid() bool {
 // Header is a single HTTP header sent with a request.
 type Header struct {
 	// Name is the header name.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Value is the header value.
-	Value string `json:"value" msgpack:"value"`
+	Value string `json:"value"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -75,9 +75,9 @@ func (h Header) Validate() error {
 // QueryParam is a single URL query parameter sent with a request.
 type QueryParam struct {
 	// Parameter is the parameter name.
-	Parameter string `json:"parameter" msgpack:"parameter"`
+	Parameter string `json:"parameter"`
 	// Value is the parameter value.
-	Value string `json:"value" msgpack:"value"`
+	Value string `json:"value"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
