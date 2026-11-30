@@ -64,6 +64,7 @@ func (u *Transport) DecodeMsgpack(dec *msgpack.Decoder) error {
 		u.Variant = PlaintextTransport{}
 	case TLSTransportType:
 		var v TLSTransport
+		v.SetDefaults()
 		if err = msgpack.Unmarshal(raw, &v); err != nil {
 			return err
 		}

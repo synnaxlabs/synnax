@@ -19,6 +19,8 @@ import (
 	. "github.com/onsi/gomega"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/kafka/cluster/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
+	"github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
@@ -31,7 +33,7 @@ var _ = Describe("Cluster", func() {
 			Key:       uuid.MustParse("22222222-2222-4222-8222-222222222222"),
 			Rack:      1,
 			Name:      "Plant Cluster",
-			Brokers:   []v0.Broker{{Host: "kafka.example.com"}},
+			Brokers:   []net.Address{{Host: "kafka.example.com"}},
 			Transport: v0.Transport{Variant: v0.PlaintextTransport{}},
 			Auth:      v0.Auth{Variant: v0.NoneAuth{}},
 		}
@@ -77,14 +79,16 @@ var _ = Describe("Cluster", func() {
 
 	It("Should round trip a cluster through JSON", func() {
 		c := cluster()
-		c.Brokers = append(c.Brokers, v0.Broker{
+		c.Brokers = append(c.Brokers, net.Address{
 			Host: "10.0.0.2",
 			Port: new(uint16(9093)),
 		})
-		c.Transport = v0.Transport{Variant: v0.TLSTransport{
-			CaCertificate:     new(uuid.New()),
+		c.Transport = v0.Transport{Variant: v0.TLSTransport{TLS: tls.TLS{
+			ServerTrust: tls.ServerTrust{
+				Variant: tls.CertificateAuthorityServerTrust{Certificate: uuid.New()},
+			},
 			ClientCertificate: new(uuid.New()),
-		}}
+		}}}
 		c.Auth = v0.Auth{Variant: v0.ScramSha512Auth{Credentials: credentials()}}
 		r := read()
 		r.RecordKey = new("pump")
@@ -95,6 +99,17 @@ var _ = Describe("Cluster", func() {
 		Expect(json.Unmarshal(MustSucceed(json.Marshal(c)), &decoded)).To(Succeed())
 		Expect(decoded).To(Equal(c))
 	})
+
+	It(
+		"Should trust the system roots for a TLS transport with no server trust",
+		func() {
+			var t v0.Transport
+			Expect(json.Unmarshal([]byte(`{"type":"tls"}`), &t)).To(Succeed())
+			Expect(t.Variant).To(Equal(v0.TLSTransport{
+				ServerTrust: tls.ServerTrust{Variant: tls.SystemRootsServerTrust{}},
+			}))
+		},
+	)
 
 	DescribeTable(
 		"Should reject an invalid cluster",
@@ -109,22 +124,25 @@ var _ = Describe("Cluster", func() {
 		Entry("no name", func(c *v0.Cluster) { c.Name = "" }, "name"),
 		Entry("no brokers", func(c *v0.Cluster) { c.Brokers = nil }, "brokers"),
 		Entry("an empty broker list", func(c *v0.Cluster) {
-			c.Brokers = []v0.Broker{}
+			c.Brokers = []net.Address{}
 		}, "brokers"),
 		Entry("a broker with no host", func(c *v0.Cluster) {
-			c.Brokers = []v0.Broker{{}}
+			c.Brokers = []net.Address{{}}
 		}, "host"),
 		Entry("a broker host with a port", func(c *v0.Cluster) {
-			c.Brokers = []v0.Broker{{Host: "kafka.example.com:9092"}}
+			c.Brokers = []net.Address{{Host: "kafka.example.com:9092"}}
 		}, "host"),
 		Entry("a broker on port 0", func(c *v0.Cluster) {
-			c.Brokers = []v0.Broker{{Host: "kafka.example.com", Port: new(uint16(0))}}
+			c.Brokers = []net.Address{{Host: "kafka.example.com", Port: new(uint16(0))}}
 		}, "port"),
 		Entry(
 			"no transport",
 			func(c *v0.Cluster) { c.Transport = v0.Transport{} },
 			"type",
 		),
+		Entry("a TLS transport with no server trust", func(c *v0.Cluster) {
+			c.Transport = v0.Transport{Variant: v0.TLSTransport{}}
+		}, "server_trust"),
 		Entry("no auth", func(c *v0.Cluster) { c.Auth = v0.Auth{} }, "mechanism"),
 		Entry("a PLAIN auth with no user name", func(c *v0.Cluster) {
 			cr := credentials()
@@ -195,18 +213,23 @@ var _ = Describe("Cluster", func() {
 			Expect(c.Validate()).To(Succeed())
 		},
 		Entry("an IPv4 broker", func(c *v0.Cluster) {
-			c.Brokers = []v0.Broker{{Host: "192.168.1.10"}}
+			c.Brokers = []net.Address{{Host: "192.168.1.10"}}
 		}),
 		Entry("an IPv6 broker", func(c *v0.Cluster) {
-			c.Brokers = []v0.Broker{{Host: "fe80::1"}}
+			c.Brokers = []net.Address{{Host: "fe80::1"}}
 		}),
-		Entry("TLS with no CA", func(c *v0.Cluster) {
-			c.Transport = v0.Transport{Variant: v0.TLSTransport{}}
+		Entry("TLS with the system roots", func(c *v0.Cluster) {
+			c.Transport = v0.Transport{Variant: v0.TLSTransport{TLS: tls.TLS{
+				ServerTrust: tls.ServerTrust{Variant: tls.SystemRootsServerTrust{}},
+			}}}
 		}),
 		Entry("TLS with only a client certificate", func(c *v0.Cluster) {
-			c.Transport = v0.Transport{Variant: v0.TLSTransport{
+			c.Transport = v0.Transport{Variant: v0.TLSTransport{TLS: tls.TLS{
+				ServerTrust: tls.ServerTrust{
+					Variant: tls.SystemRootsServerTrust{},
+				},
 				ClientCertificate: new(uuid.New()),
-			}}
+			}}}
 		}),
 		Entry("a PLAIN auth", func(c *v0.Cluster) {
 			c.Auth = v0.Auth{Variant: v0.PlainAuth{Credentials: credentials()}}
@@ -250,13 +273,28 @@ var _ = Describe("msgpack", func() {
 			Expect(decoded).To(Equal(t))
 		},
 		Entry("plaintext", v0.Transport{Variant: v0.PlaintextTransport{}}),
-		Entry("TLS", v0.Transport{Variant: v0.TLSTransport{
-			CaCertificate:     new(uuid.New()),
+		Entry("TLS", v0.Transport{Variant: v0.TLSTransport{TLS: tls.TLS{
+			ServerTrust: tls.ServerTrust{
+				Variant: tls.CertificateAuthorityServerTrust{Certificate: uuid.New()},
+			},
 			ClientCertificate: new(uuid.New()),
+		}}}),
+		Entry("TLS with the system roots", v0.Transport{Variant: v0.TLSTransport{
+			TLS: tls.TLS{
+				ServerTrust: tls.ServerTrust{Variant: tls.SystemRootsServerTrust{}},
+			},
 		}}),
-		Entry("TLS with no CA", v0.Transport{Variant: v0.TLSTransport{}}),
 		Entry("no variant", v0.Transport{}),
 	)
+
+	It("Should trust the system roots when msgpack omits the server trust", func() {
+		raw := MustSucceed(msgpack.Marshal(map[string]any{"type": "tls"}))
+		var decoded v0.Transport
+		Expect(msgpack.Unmarshal(raw, &decoded)).To(Succeed())
+		Expect(decoded.Variant).To(Equal(v0.TLSTransport{
+			ServerTrust: tls.ServerTrust{Variant: tls.SystemRootsServerTrust{}},
+		}))
+	})
 
 	credentials := v0.Credentials{Username: "admin", Password: uuid.New()}
 
@@ -304,8 +342,8 @@ var _ = Describe("msgpack", func() {
 				To(MatchError(ContainSubstring("msgpack: ")))
 		},
 		Entry("TLS", &v0.Transport{}, map[string]any{
-			"type":           "tls",
-			"ca_certificate": 1,
+			"type":               "tls",
+			"client_certificate": 1,
 		}),
 		Entry("PLAIN", &v0.Auth{}, map[string]any{
 			"mechanism": "plain",
@@ -336,7 +374,7 @@ var _ = Describe("msgpack", func() {
 			Key:  uuid.New(),
 			Rack: 1,
 			Name: "Plant Cluster",
-			Brokers: []v0.Broker{
+			Brokers: []net.Address{
 				{Host: "kafka.example.com", Port: new(uint16(9093))},
 			},
 			Transport: v0.Transport{Variant: v0.TLSTransport{}},

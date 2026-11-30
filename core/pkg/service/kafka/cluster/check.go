@@ -16,9 +16,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
@@ -110,38 +110,23 @@ func (w Writer) checkRack(ctx context.Context, c Cluster) error {
 	return nil
 }
 
-// checkClientCertificate refuses a client certificate that holds no private key.
+// checkClientCertificate refuses a client certificate that is missing or holds no
+// private key.
 func (w Writer) checkClientCertificate(ctx context.Context, c Cluster) error {
 	t, ok := c.Transport.Variant.(TLSTransport)
-	if !ok || t.ClientCertificate == nil {
+	if !ok {
 		return nil
 	}
-	var cert certificate.Certificate
-	if err := w.certs.NewRetrieve().
-		Where(certificate.MatchKeys(*t.ClientCertificate)).
-		Entry(&cert).
-		Exec(ctx, w.tx); errors.Is(err, query.ErrNotFound) {
+	err := tls.Validate(ctx, w.tx, w.certs, t.TLS)
+	if errors.Is(err, query.ErrNotFound) {
 		return errors.Wrapf(
 			validate.ErrValidation,
 			"transport.client_certificate: certificate %s does not exist",
 			*t.ClientCertificate,
 		)
-	} else if err != nil {
+	}
+	if !errors.Is(err, validate.ErrValidation) {
 		return err
 	}
-	var hasKey bool
-	switch v := cert.Variant.(type) {
-	case certificate.StoredCertificate:
-		hasKey = v.PrivateKey != nil
-	case certificate.FileCertificate:
-		hasKey = v.PrivateKeyFile != nil
-	}
-	if !hasKey {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"transport.client_certificate: certificate %q holds no private key",
-			cert.Base().Name,
-		)
-	}
-	return nil
+	return validate.PathedError(err, "transport")
 }
