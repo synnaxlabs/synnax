@@ -26,6 +26,24 @@ var _ = Describe("ICD", func() {
 		})
 	})
 
+	Describe("Message", func() {
+		ic := v1.ICD{Messages: []v1.Message{
+			{Key: uuid.New(), Name: "status"},
+			{Key: uuid.New(), Name: "fault"},
+		}}
+
+		It("Should return the message with a key", func() {
+			m, ok := ic.Message(ic.Messages[1].Key)
+			Expect(ok).To(BeTrue())
+			Expect(m.Name).To(Equal("fault"))
+		})
+
+		It("Should return false when no message has the key", func() {
+			_, ok := ic.Message(uuid.New())
+			Expect(ok).To(BeFalse())
+		})
+	})
+
 	Describe("ResourceID", func() {
 		It("Should return the ICD resource identifier", func() {
 			k := uuid.New()

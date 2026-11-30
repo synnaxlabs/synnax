@@ -40,6 +40,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/control"
 	"github.com/synnaxlabs/synnax/pkg/api/device"
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
+	ethercatmaster "github.com/synnaxlabs/synnax/pkg/api/ethercat/master"
+	ethercatslave "github.com/synnaxlabs/synnax/pkg/api/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/api/group"
 	httpserver "github.com/synnaxlabs/synnax/pkg/api/http/server"
@@ -283,6 +285,7 @@ type Transport struct {
 	OPCUAServerCreate   freighter.UnaryServer[server.CreateRequest, server.CreateResponse]
 	OPCUAServerRetrieve freighter.UnaryServer[server.RetrieveRequest, server.RetrieveResponse]
 	OPCUAServerUpdate   freighter.UnaryServer[server.UpdateRequest, server.UpdateResponse]
+	OPCUAServerDispatch freighter.UnaryServer[server.DispatchRequest, server.DispatchResponse]
 	OPCUAServerDelete   freighter.UnaryServer[server.DeleteRequest, struct{}]
 
 	// HTTP SERVER
@@ -302,6 +305,18 @@ type Transport struct {
 	LabJackDeviceRetrieve freighter.UnaryServer[labjackdevice.RetrieveRequest, labjackdevice.RetrieveResponse]
 	LabJackDeviceDispatch freighter.UnaryServer[labjackdevice.DispatchRequest, struct{}]
 	LabJackDeviceDelete   freighter.UnaryServer[labjackdevice.DeleteRequest, struct{}]
+
+	// ETHERCAT MASTER
+	EtherCATMasterCreate   freighter.UnaryServer[ethercatmaster.CreateRequest, ethercatmaster.CreateResponse]
+	EtherCATMasterRetrieve freighter.UnaryServer[ethercatmaster.RetrieveRequest, ethercatmaster.RetrieveResponse]
+	EtherCATMasterUpdate   freighter.UnaryServer[ethercatmaster.UpdateRequest, struct{}]
+	EtherCATMasterDelete   freighter.UnaryServer[ethercatmaster.DeleteRequest, struct{}]
+
+	// ETHERCAT SLAVE
+	EtherCATSlaveCreate   freighter.UnaryServer[ethercatslave.CreateRequest, ethercatslave.CreateResponse]
+	EtherCATSlaveRetrieve freighter.UnaryServer[ethercatslave.RetrieveRequest, ethercatslave.RetrieveResponse]
+	EtherCATSlaveUpdate   freighter.UnaryServer[ethercatslave.UpdateRequest, struct{}]
+	EtherCATSlaveDelete   freighter.UnaryServer[ethercatslave.DeleteRequest, struct{}]
 	// ACCESS
 	AccessCreatePolicy   freighter.UnaryServer[policy.CreateRequest, policy.CreateResponse]
 	AccessDeletePolicy   freighter.UnaryServer[policy.DeleteRequest, struct{}]
@@ -385,33 +400,35 @@ type Layer struct {
 	// Password creates, sets, renames, and lists passwords.
 	Password *password.Service
 	// OIDC links, lists, and unlinks OpenID Connect provider accounts.
-	OIDC          *oidc.Service
-	Schematic     *schematic.Service
-	Symbol        *symbol.Service
-	View          *view.Service
-	Secret        *secret.Service
-	Certificate   *certificate.Service
-	Table         *table.Service
-	Panel         *panel.Service
-	Label         *label.Service
-	Color         *color.Service
-	Enumeration   *enumeration.Service
-	Rack          *rack.Service
-	Task          *task.Service
-	Device        *device.Service
-	NIDevice      *nidevice.Service
-	NIChassis     *nichassis.Service
-	OPCUAServer   *server.Service
-	HTTPServer    *httpserver.Service
-	LabJackDevice *labjackdevice.Service
-	Policy        *policy.Service
-	Role          *role.Service
-	Arc           *arc.Service
-	Status        *status.Service
-	ImEx          *imex.Service
-	Batch         *batch.Service
-	binder        *bind.Service
-	config        config.LayerConfig
+	OIDC           *oidc.Service
+	Schematic      *schematic.Service
+	Symbol         *symbol.Service
+	View           *view.Service
+	Secret         *secret.Service
+	Certificate    *certificate.Service
+	Table          *table.Service
+	Panel          *panel.Service
+	Label          *label.Service
+	Color          *color.Service
+	Enumeration    *enumeration.Service
+	Rack           *rack.Service
+	Task           *task.Service
+	Device         *device.Service
+	NIDevice       *nidevice.Service
+	NIChassis      *nichassis.Service
+	OPCUAServer    *server.Service
+	HTTPServer     *httpserver.Service
+	LabJackDevice  *labjackdevice.Service
+	EtherCATMaster *ethercatmaster.Service
+	EtherCATSlave  *ethercatslave.Service
+	Policy         *policy.Service
+	Role           *role.Service
+	Arc            *arc.Service
+	Status         *status.Service
+	ImEx           *imex.Service
+	Batch          *batch.Service
+	binder         *bind.Service
+	config         config.LayerConfig
 }
 
 // Errors returns the codec that encodes the errors the API sends to clients.
@@ -640,6 +657,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.OPCUAServerCreate,
 		t.OPCUAServerRetrieve,
 		t.OPCUAServerUpdate,
+		t.OPCUAServerDispatch,
 		t.OPCUAServerDelete,
 
 		// HTTP SERVER
@@ -653,6 +671,17 @@ func (l *Layer) BindTo(t Transport) {
 		t.LabJackDeviceRetrieve,
 		t.LabJackDeviceDispatch,
 		t.LabJackDeviceDelete,
+
+		// ETHERCAT MASTER
+		t.EtherCATMasterCreate,
+		t.EtherCATMasterRetrieve,
+		t.EtherCATMasterUpdate,
+		t.EtherCATMasterDelete,
+		// ETHERCAT SLAVE
+		t.EtherCATSlaveCreate,
+		t.EtherCATSlaveRetrieve,
+		t.EtherCATSlaveUpdate,
+		t.EtherCATSlaveDelete,
 
 		// ACCESS
 		t.AccessCreatePolicy,
@@ -958,6 +987,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.OPCUAServerCreate.BindHandler(bind.Write(l.binder, l.OPCUAServer.Create))
 	t.OPCUAServerRetrieve.BindHandler(bind.Read(l.binder, l.OPCUAServer.Retrieve))
 	t.OPCUAServerUpdate.BindHandler(bind.Write(l.binder, l.OPCUAServer.Update))
+	t.OPCUAServerDispatch.BindHandler(bind.Write(l.binder, l.OPCUAServer.Dispatch))
 	t.OPCUAServerDelete.BindHandler(bind.Write(l.binder, l.OPCUAServer.Delete))
 
 	// HTTP SERVER
@@ -973,6 +1003,17 @@ func (l *Layer) BindTo(t Transport) {
 		bind.Write(l.binder, l.LabJackDevice.Dispatch),
 	)
 	t.LabJackDeviceDelete.BindHandler(bind.Write(l.binder, l.LabJackDevice.Delete))
+
+	// ETHERCAT MASTER
+	t.EtherCATMasterCreate.BindHandler(bind.Write(l.binder, l.EtherCATMaster.Create))
+	t.EtherCATMasterRetrieve.BindHandler(bind.Read(l.binder, l.EtherCATMaster.Retrieve))
+	t.EtherCATMasterUpdate.BindHandler(bind.Write(l.binder, l.EtherCATMaster.Update))
+	t.EtherCATMasterDelete.BindHandler(bind.Write(l.binder, l.EtherCATMaster.Delete))
+	// ETHERCAT SLAVE
+	t.EtherCATSlaveCreate.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Create))
+	t.EtherCATSlaveRetrieve.BindHandler(bind.Read(l.binder, l.EtherCATSlave.Retrieve))
+	t.EtherCATSlaveUpdate.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Update))
+	t.EtherCATSlaveDelete.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Delete))
 
 	// ACCESS
 	t.AccessCreatePolicy.BindHandler(bind.Write(l.binder, l.Policy.Create))
@@ -1240,6 +1281,18 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}
 	if l.LabJackDevice, err = labjackdevice.NewService(labjackdevice.ServiceConfig{
 		Device: cfg.Service.LabJack.Devices,
+		Status: cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
+	if l.EtherCATMaster, err = ethercatmaster.NewService(ethercatmaster.ServiceConfig{
+		Master: cfg.Service.EtherCAT.Masters,
+		Status: cfg.Service.Status,
+	}); err != nil {
+		return nil, err
+	}
+	if l.EtherCATSlave, err = ethercatslave.NewService(ethercatslave.ServiceConfig{
+		Slave:  cfg.Service.EtherCAT.Slaves,
 		Status: cfg.Service.Status,
 	}); err != nil {
 		return nil, err

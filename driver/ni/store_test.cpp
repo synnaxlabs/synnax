@@ -10,6 +10,7 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -164,6 +165,42 @@ TEST(DeviceStore, KeepsHardwareTheScanDidNotRead) {
     ASSERT_EQ(merged.hardware.value().terminals.at(0), "PFI0");
     ASSERT_EQ(merged.serial, "01A");
     ASSERT_EQ(merged.identifier, "tc");
+}
+
+/// @brief it should set only the identity fields that differ from the stored ones.
+TEST(DeviceStore, SetsOnlyChangedIdentityFields) {
+    const synnax::ni::device::Device stored{
+        .serial = "01A",
+        .resource_name = "Dev1",
+        .model = "NI 9205",
+        .identifier = "tc",
+    };
+    auto merged = stored;
+    merged.model = "NI 9205 (rev B)";
+    merged.identifier = "other";
+    const auto sets = identity_sets(stored, merged);
+    ASSERT_EQ(sets.size(), 1);
+    ASSERT_EQ(sets[0].path, std::vector<std::string>{"model"});
+    ASSERT_EQ(sets[0].value, "NI 9205 (rev B)");
+}
+
+/// @brief it should set nothing when the identity is unchanged.
+TEST(DeviceStore, SetsNothingForUnchangedIdentity) {
+    const synnax::ni::device::Device stored{.serial = "01A", .model = "NI 9205"};
+    ASSERT_TRUE(identity_sets(stored, stored).empty());
+}
+
+/// @brief it should set a null value for an identity field that the merged device
+/// lacks.
+TEST(DeviceStore, SetsNullForRemovedIdentityField) {
+    synnax::ni::device::Device stored{.serial = "01A"};
+    stored.chassis = x::uuid::create();
+    auto merged = stored;
+    merged.chassis = std::nullopt;
+    const auto sets = identity_sets(stored, merged);
+    ASSERT_EQ(sets.size(), 1);
+    ASSERT_EQ(sets[0].path, std::vector<std::string>{"chassis"});
+    ASSERT_TRUE(sets[0].value.is_null());
 }
 
 /// @brief it should create the chassis that a scan finds, with a present status.
