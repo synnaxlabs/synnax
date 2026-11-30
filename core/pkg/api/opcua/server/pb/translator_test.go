@@ -55,8 +55,9 @@ var _ = Describe("Translator", func() {
 				SecureChannelLifetime: 10 * telem.Minute,
 				SessionTimeout:        20 * telem.Minute,
 			},
-			Reads:  []server.Read{},
-			Writes: []server.Write{},
+			Reads:      []server.Read{},
+			Writes:     []server.Write{},
+			Unresolved: []server.Unresolved{},
 		}}}
 		translated := MustSucceed(pb.RetrieveResponseToPB(res))
 		Expect(pb.RetrieveResponseFromPB(translated)).To(Equal(res))
