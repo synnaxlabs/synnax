@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { ni } from "@synnaxlabs/client";
+import { ni } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
 import { verbs } from "@synnaxlabs/x";
 
@@ -37,7 +37,10 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
   verbs: verbs.RENAME,
   update: async ({ client, data }) => {
     const { key, name } = data;
-    await client.ni.chassis.update(key, { group: "configuration", name });
+    await client.ni.chassis.dispatch(
+      key,
+      ni.chassis.set({ path: ["name"], value: name }),
+    );
     return data;
   },
 });

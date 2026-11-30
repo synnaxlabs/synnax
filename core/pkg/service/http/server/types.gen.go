@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"regexp"
@@ -145,9 +146,7 @@ type Status = versions.Status
 // Server is an HTTP server that a rack's Driver connects to.
 type Server = versions.Server
 
-var validatePattern0 = regexp.MustCompile("^$|^([A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?([.][A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?)*|[0-9A-Fa-f:.]*::[0-9A-Fa-f:.]*|([0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|([0-9A-Fa-f]{1,4}:){6}[0-9.]+)$")
-
-var validatePattern1 = regexp.MustCompile("^$|^/[^?#[:space:]]*$")
+var validatePattern0 = regexp.MustCompile("^$|^/[^?#[:space:]]*$")
 
 // Where is a filter that selects HTTP servers.
 type Where struct {
@@ -173,10 +172,9 @@ type Identity struct {
 	Name string `json:"name" msgpack:"name"`
 	// Scheme is the URL scheme that the Driver reaches the server with.
 	Scheme Scheme `json:"scheme" msgpack:"scheme"`
-	// Host is the hostname or IP address of the server.
-	Host string `json:"host" msgpack:"host"`
-	// Port is the TCP port. Absent takes the default port of the scheme.
-	Port *uint16 `json:"port,omitzero" msgpack:"port,omitempty"`
+	// Address is the address of the server. An absent port takes the default of the
+	// scheme.
+	Address net.Address `json:"address" msgpack:"address"`
 	// BasePath is the path that prefixes the path of every request.
 	BasePath string `json:"base_path" msgpack:"base_path"`
 	// Timeout is the timeout of each request.
@@ -204,17 +202,13 @@ func (i Identity) Validate() error {
 	v := validate.New("Identity")
 	v.NonZero("rack", i.Rack)
 	v.NotEmptyString("name", i.Name)
-	v.NotEmptyString("host", i.Host)
-	v.Ternary("host", !validatePattern0.MatchString(string(i.Host)), "Host must be a hostname or an IP address, with no scheme, port, or path")
-	if i.Port != nil {
-		v.GreaterThanEq("port", *i.Port, 1)
-	}
-	v.Ternary("base_path", !validatePattern1.MatchString(string(i.BasePath)), "Base path must be empty or start with /, with no query, fragment, or whitespace")
+	v.Ternary("base_path", !validatePattern0.MatchString(string(i.BasePath)), "Base path must be empty or start with /, with no query, fragment, or whitespace")
 	v.GreaterThanEq("timeout", i.Timeout, 10000000)
 	v.LessThanEq("timeout", i.Timeout, 3600000000000)
 	v.GreaterThanEq("max_concurrent_requests", i.MaxConcurrentRequests, 1)
 	v.LessThanEq("max_concurrent_requests", i.MaxConcurrentRequests, 64)
 	v.Exec(func() error { return validate.PathedError(i.Scheme.Validate(), "scheme") })
+	v.Exec(func() error { return validate.PathedError(i.Address.Validate(), "address") })
 	v.Exec(func() error { return validate.PathedError(i.Auth.Validate(), "auth") })
 	v.Exec(func() error { return validate.PathedError(i.HealthCheck.Validate(), "health_check") })
 	return v.Error()

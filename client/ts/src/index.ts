@@ -33,6 +33,7 @@ export { device } from "@/device";
 export { enumeration } from "@/enumeration";
 export {
   AccessDeniedError,
+  AccountLinkedError,
   APIKeyUnavailableError,
   AuthError,
   ContiguityError,
@@ -54,6 +55,7 @@ export {
   NotFoundError,
   PathError,
   PlanChangedError,
+  ProviderLinkedError,
   QueryError,
   RouteError,
   SessionEndedError,
