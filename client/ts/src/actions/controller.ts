@@ -1049,7 +1049,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const dispatchKey = id.create();
     const held = this.hold(keys);
     const tracked = this.trackCreate(keys, dispatchKey);
-    const committed = this.docs.commit(keys);
+    const committed = this.docs.commit(tracked);
     let res: T;
     try {
       res = await send(dispatchKey);
@@ -1093,7 +1093,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         applied = true;
         held = this.hold(keys);
         tracked = this.trackCreate(keys, dispatchKey);
-        committed = this.docs.commit(keys);
+        committed = this.docs.commit(tracked);
         return () => {
           applied = false;
           committed();

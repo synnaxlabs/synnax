@@ -2096,6 +2096,30 @@ describe("actions.Controller", () => {
       expect(controller.hasPending("k")).toBe(true);
     });
 
+    it("lets a reconcile remove a doc after its create fails", async () => {
+      const { docs, controller } = setupStore({ fetch: async () => [] });
+      prime(docs, "k", { a: 0 });
+      await expect(
+        controller.create(["k"], async () => {
+          throw new Error("boom");
+        }),
+      ).rejects.toThrow("boom");
+      await docs.reconcile();
+      expect(docs.status("k")).toBe("tombstoned");
+    });
+
+    it("lets a fetch during the create cache a doc that was not cached", async () => {
+      const { docs, controller } = setupStore({
+        fetch: async () => [{ key: "k", values: { a: 1 } }],
+      });
+      const created = Promise.withResolvers<string>();
+      const done = controller.create(["k"], async () => await created.promise);
+      await docs.retrieve(["k"]);
+      expect(docs.get("k")).toEqual({ key: "k", values: { a: 1 } });
+      created.resolve("created");
+      await done;
+    });
+
     it("sends one dispatch at a time for a key passed twice", async () => {
       const sent: Array<PromiseWithResolvers<[]>> = [];
       const { docs, controller, send } = setupStore({
@@ -2171,6 +2195,15 @@ describe("actions.Controller", () => {
       await sent;
       expect(docs.get("k")?.values).toEqual({ a: 1 });
       expect(controller.hasPending("k")).toBe(true);
+    });
+
+    it("lets a reconcile remove a doc after the batch fails", async () => {
+      const { docs, controller } = setupStore({ fetch: async () => [] });
+      prime(docs, "k", { a: 0 });
+      const req = controller.createRequest("/c", ["k"], payload);
+      await expect(createBatch().send([req])).rejects.toThrow("boom");
+      await docs.reconcile();
+      expect(docs.status("k")).toBe("tombstoned");
     });
 
     it("sends a dispatch made during the batch after the batch", async () => {
