@@ -300,9 +300,11 @@ scanner writes only the identity group. The scanner and the user send patch acti
 the same `dispatch` route, and each action changes one field, so concurrent edits to
 different fields both survive. The route does not check field groups: each writer keeps
 to its group. A connected resource has no scanned identity, so its user writes both
-groups. Only three writes change `server_trust`: a `pin`, a write that secures an
-unsecured connection at first use, and a write that removes security. To trust a renewed
-certificate, the user removes security and secures the connection again at first use.
+groups. `server_trust` changes only through named actions: `pin` (to `pinned`),
+`disable_validation` (to `validation_disabled`), and `reset_trust` (to `first_use`).
+Turning security on starts it at `first_use`, and turning security off removes it.
+`Apply` refuses every `patch.Set` or `patch.Remove` that would change it. To trust a
+renewed certificate, the user sends `reset_trust`.
 
 The OPC UA scan task resolves the parked `unresolved` bindings of a server when it
 connects. Each entry of `reads`, `writes`, and `unresolved` has a string `key`, its
@@ -368,11 +370,11 @@ Each resource gets routes under its integration: `/ni/device/create`,
 `/ni/chassis`, `/ethercat/master`, `/opcua/server`, and the rest. `dispatch` serves the
 Driver and the Console. It takes `patch.Set`, `patch.Remove`, `patch.Insert`, and
 `patch.Move` actions, as the other dispatch resources do, and an OPC UA server also
-takes `pin` and `resolve`. No resource has an `update` route: `dispatch` is the one
-write path, and a batch accepts it. `create` refuses a key that exists. Access control
-stays per resource. Retrieve filters are the struct's `@filter` fields plus
-`search_term` and `include_status`. The generic `/device/*` routes are deleted. The pin
-and the resolve are actions, not routes.
+takes `pin`, `disable_validation`, `reset_trust`, and `resolve`. No resource has an
+`update` route: `dispatch` is the one write path, and a batch accepts it. `create`
+refuses a key that exists. Access control stays per resource. Retrieve filters are the
+struct's `@filter` fields plus `search_term` and `include_status`. The generic
+`/device/*` routes are deleted. The trust changes and the resolve are actions, not routes.
 
 Clients expose one namespace per resource: `client.ni.devices`, `client.ni.chassis`,
 `client.labjack.devices`, `client.ethercat.masters`, `client.ethercat.slaves`,
@@ -542,8 +544,9 @@ green at every step. The migration brings 0.59 data forward near the end.
   OPC UA, Modbus, HTTP: the Oracle structs, generated types in four languages, the
   writers, and routes. Each lands dark. NI, OPC UA, EtherCAT, and HTTP landed with an
   `Update` union and `/update` routes, which Phases 8e to 8j delete. OPC UA gains
-  `unresolved`, a `key` on each `Read` and `Write`, and the `pin` and `resolve` actions.
-  These shapes have not shipped, so no migration rewrites them.
+  `unresolved`, a `key` on each `Read` and `Write`, and the `pin`, `disable_validation`,
+  `reset_trust`, and `resolve` actions. These shapes have not shipped, so no migration
+  rewrites them.
 - **Phases 8a to 8c: Schemas and services.** MQTT, Kafka, Sift, with types and roles.
 - **Phase 8d: Create and rename.** For every make, LabJack included, `Create` refuses a
   key that exists, and each client gets `rename`. For every make with a `dispatch`
