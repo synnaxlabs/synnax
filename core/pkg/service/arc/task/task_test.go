@@ -5161,5 +5161,68 @@ START => main
 					To(Equal(telem.NewSeriesV[float32](7).Data))
 			},
 		)
+
+		It("Should drop a function body write that does not convert and run the rest",
+			func(ctx SpecContext) {
+				first := createVirtualCh(ctx, "body_partial_first", telem.Float32T)
+				bad := createVirtualCh(ctx, "body_partial_bad", telem.UUIDT)
+				later := createVirtualCh(ctx, "body_partial_later", telem.Float32T)
+				prog := arc.Text{Raw: fmt.Sprintf(`
+					func output() {
+						%s = 1.0
+						%s = "not-a-uuid"
+						%s = 2.0
+					}
+					interval(period=50ms) -> output()
+				`, first.Name, bad.Name, later.Name)}
+				svcTask := task.Task{
+					Key:    uuid.New(),
+					Name:   "test-body-partial",
+					Type:   arctask.Type,
+					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
+				}
+				createTask(ctx, svcTask)
+				keys := channel.Keys{first.Key(), bad.Key(), later.Key()}
+				responses, stop := openTestStreamer(ctx, keys, 10)
+				DeferCleanup(stop)
+				t := MustSucceed(
+					newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
+				)
+				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+				DeferCleanup(func() { Expect(t.Stop(false)).To(Succeed()) })
+				written := map[channel.Key]telem.Series{}
+				Eventually(func(g Gomega) {
+					var res framer.StreamerResponse
+					g.Expect(responses).To(Receive(&res))
+					for _, key := range keys {
+						if series := res.Frame.Get(key).Series; len(series) > 0 {
+							written[key] = series[0]
+						}
+					}
+					g.Expect(written).To(HaveKey(first.Key()))
+					g.Expect(written).To(HaveKey(later.Key()))
+				}).Should(Succeed())
+				Expect(written).ToNot(HaveKey(bad.Key()))
+				Expect(written[first.Key()].Data).
+					To(Equal(telem.NewSeriesV[float32](1).Data))
+				Expect(written[later.Key()].Data).
+					To(Equal(telem.NewSeriesV[float32](2).Data))
+				Eventually(func(g Gomega) {
+					var stat task.Status
+					g.Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+						Where(status.MatchOwners[task.StatusDetails](
+							svcTask.ResourceID(),
+						)).
+						Entry(&stat).Exec(ctx, db)).To(Succeed())
+					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
+					g.Expect(stat.Message).To(Equal("Node failed"))
+					g.Expect(stat.Description).To(SatisfyAll(
+						ContainSubstring(bad.Name),
+						ContainSubstring(`"not-a-uuid"`),
+					))
+					g.Expect(stat.Details.Running).To(BeTrue())
+				}).Should(Succeed())
+			},
+		)
 	})
 })
