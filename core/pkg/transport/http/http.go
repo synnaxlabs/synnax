@@ -272,10 +272,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/group/retrieve",
 		),
-		GroupRetrieveAncestors: unary[
-			group.RetrieveAncestorsRequest,
-			group.RetrieveAncestorsResponse,
-		](router, "/api/v1/group/retrieve-ancestors"),
 		Batch: unary[batch.ExecRequest, batch.ExecResponse](
 			router,
 			"/api/v1/batch",

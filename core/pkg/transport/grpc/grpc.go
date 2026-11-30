@@ -159,10 +159,6 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.GroupDelete = noop.UnaryServer[group.DeleteRequest, struct{}]{}
 	t.GroupDispatch = noop.UnaryServer[group.DispatchRequest, group.DispatchResponse]{}
 	t.GroupRetrieve = noop.UnaryServer[group.RetrieveRequest, group.RetrieveResponse]{}
-	t.GroupRetrieveAncestors = noop.UnaryServer[
-		group.RetrieveAncestorsRequest,
-		group.RetrieveAncestorsResponse,
-	]{}
 
 	// BATCH
 	t.Batch = noop.UnaryServer[batch.ExecRequest, batch.ExecResponse]{}

@@ -12,7 +12,6 @@ package group
 import (
 	"context"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
@@ -116,12 +115,15 @@ func (s *Service) Dispatch(
 var _ bind.Named = RetrieveRequest{}
 
 // Named implements bind.Named. It returns the groups that the top level of Where
-// selects by key.
+// selects by key or names in ancestors_of.
 func (r RetrieveRequest) Named() []resource.ID {
 	if r.Where == nil {
 		return nil
 	}
-	return bind.Keys(r.Where.Key, group.ResourceID)
+	return append(
+		bind.Keys(r.Where.Key, group.ResourceID),
+		group.ResourceIDs(r.Where.AncestorsOf)...,
+	)
 }
 
 // Retrieve returns the groups that req selects and that the subject can retrieve.
@@ -139,42 +141,6 @@ func (s *Service) Retrieve(
 		return RetrieveResponse{}, err
 	}
 	return res, nil
-}
-
-type (
-	RetrieveAncestorsRequest struct {
-		Keys []group.Key `json:"keys"`
-	}
-	RetrieveAncestorsResponse struct {
-		Groups []group.Group `json:"groups"`
-	}
-)
-
-var _ bind.Named = RetrieveAncestorsRequest{}
-
-// Named implements bind.Named.
-func (r RetrieveAncestorsRequest) Named() []resource.ID {
-	return group.ResourceIDs(r.Keys)
-}
-
-// RetrieveAncestors returns every group above the groups with the requested keys that
-// the subject can retrieve.
-func (s *Service) RetrieveAncestors(
-	ctx context.Context,
-	snap bind.Snapshot,
-	req RetrieveAncestorsRequest,
-) (RetrieveAncestorsResponse, error) {
-	if len(req.Keys) == 0 {
-		return RetrieveAncestorsResponse{}, nil
-	}
-	ancestors, err := s.internal.Ancestors(ctx, snap, req.Keys...)
-	if err != nil {
-		return RetrieveAncestorsResponse{}, err
-	}
-	return RetrieveAncestorsResponse{Groups: lo.Filter(
-		ancestors,
-		func(g group.Group, _ int) bool { return snap.Allowed(g.ResourceID()) },
-	)}, nil
 }
 
 type DeleteRequest struct {

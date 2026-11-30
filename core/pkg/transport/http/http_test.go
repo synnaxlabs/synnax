@@ -391,6 +391,7 @@ var _ = Describe("HTTP", func() {
 			Entry("range set end", "/range/set-end"),
 			Entry("group rename", "/group/rename"),
 			Entry("group set parent", "/group/set-parent"),
+			Entry("group retrieve ancestors", "/group/retrieve-ancestors"),
 			Entry("project rename", "/project/rename"),
 			Entry("project set group", "/project/set-group"),
 			Entry("schematic symbol rename", "/schematic/symbol/rename"),

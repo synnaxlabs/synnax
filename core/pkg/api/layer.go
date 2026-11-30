@@ -157,11 +157,10 @@ type Transport struct {
 	ResourceSearch   freighter.UnaryServer[apiresource.SearchRequest, apiresource.SearchResponse]
 	ResourceRetrieve freighter.UnaryServer[apiresource.RetrieveRequest, apiresource.RetrieveResponse]
 	// GROUP
-	GroupCreate            freighter.UnaryServer[group.CreateRequest, group.CreateResponse]
-	GroupDelete            freighter.UnaryServer[group.DeleteRequest, struct{}]
-	GroupDispatch          freighter.UnaryServer[group.DispatchRequest, group.DispatchResponse]
-	GroupRetrieve          freighter.UnaryServer[group.RetrieveRequest, group.RetrieveResponse]
-	GroupRetrieveAncestors freighter.UnaryServer[group.RetrieveAncestorsRequest, group.RetrieveAncestorsResponse]
+	GroupCreate   freighter.UnaryServer[group.CreateRequest, group.CreateResponse]
+	GroupDelete   freighter.UnaryServer[group.DeleteRequest, struct{}]
+	GroupDispatch freighter.UnaryServer[group.DispatchRequest, group.DispatchResponse]
+	GroupRetrieve freighter.UnaryServer[group.RetrieveRequest, group.RetrieveResponse]
 	// PROJECT
 	ProjectCreate   freighter.UnaryServer[project.CreateRequest, project.CreateResponse]
 	ProjectRetrieve freighter.UnaryServer[project.RetrieveRequest, project.RetrieveResponse]
@@ -559,7 +558,6 @@ func (l *Layer) BindTo(t Transport) {
 		t.GroupDelete,
 		t.GroupDispatch,
 		t.GroupRetrieve,
-		t.GroupRetrieveAncestors,
 
 		// RANGE
 		t.RangeCreate,
@@ -890,7 +888,6 @@ func (l *Layer) BindTo(t Transport) {
 	t.GroupDelete.BindHandler(bind.Write(l.binder, l.Group.Delete))
 	t.GroupDispatch.BindHandler(bind.Write(l.binder, l.Group.Dispatch))
 	t.GroupRetrieve.BindHandler(bind.Read(l.binder, l.Group.Retrieve))
-	t.GroupRetrieveAncestors.BindHandler(bind.Read(l.binder, l.Group.RetrieveAncestors))
 
 	// BATCH
 	t.Batch.BindHandler(bind.Write(l.binder, l.Batch.Exec))
