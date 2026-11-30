@@ -341,9 +341,9 @@ func (s *Set[R]) resize(r *region[R], grown telem.TimeRange) error {
 	return nil
 }
 
-// Release releases the claim. It returns the resource of its region, and true when the
-// claim was the last of its region. The caller then owns the resource and must close
-// it: a Set closes no resource.
+// Release releases the claim, which the caller must do once. It returns the resource of
+// its region, and true when the claim was the last of its region. The caller then owns
+// the resource and must close it: a Set closes no resource.
 func (c *Claim[R]) Release() (R, bool) {
 	r := c.region
 	r.set.mu.Lock()
