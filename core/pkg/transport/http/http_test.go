@@ -378,6 +378,8 @@ var _ = Describe("HTTP", func() {
 			Entry("view rename", "/view/rename"),
 			Entry("arc directory rename", "/arc/directory/rename"),
 			Entry("arc move", "/arc/move"),
+			Entry("task copy", "/task/copy"),
+			Entry("schematic copy", "/schematic/copy"),
 		)
 
 		It("Should not register a route for an unknown path", func() {

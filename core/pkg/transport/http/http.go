@@ -352,10 +352,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1"+api.PathSchematicDispatch,
 		),
-		SchematicCopy: unary[schematic.CopyRequest, schematic.CopyResponse](
-			router,
-			"/api/v1/schematic/copy",
-		),
 
 		// SCHEMATIC SYMBOL
 		SchematicSymbolCreate: unary[symbol.CreateRequest, symbol.CreateResponse](
@@ -586,10 +582,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 		TaskDelete: unary[task.DeleteRequest, struct{}](
 			router,
 			"/api/v1/task/delete",
-		),
-		TaskCopy: unary[task.CopyRequest, task.CopyResponse](
-			router,
-			"/api/v1/task/copy",
 		),
 		TaskDispatch: unary[task.DispatchRequest, task.DispatchResponse](
 			router,
