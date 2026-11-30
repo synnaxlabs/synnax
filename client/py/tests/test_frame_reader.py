@@ -11,6 +11,7 @@ import base64
 import json
 import pathlib
 import uuid
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -109,6 +110,44 @@ class TestReader:
             )
             w.commit()
         return idx_ch, data_ch
+
+    @pytest.fixture
+    def sent_untimed(
+        self, client: sy.Synnax, monkeypatch: pytest.MonkeyPatch
+    ) -> list[list[int]]:
+        """The untimed keys of each read request the client sends."""
+        sent: list[list[int]] = []
+        file = client._reader._file
+        stream = file.stream
+
+        def record(target: str, req: Any, *, accept: str) -> Any:
+            sent.append(list(req.untimed_keys))
+            return stream(target, req, accept=accept)
+
+        monkeypatch.setattr(file, "stream", record)
+        return sent
+
+    def test_read_single_channel_untimed(
+        self,
+        written_pair: tuple[sy.Channel, sy.Channel],
+        client: sy.Synnax,
+        sent_untimed: list[list[int]],
+    ) -> None:
+        """Should send the key of a single channel read as untimed"""
+        _, data_ch = written_pair
+        client.read(sy.TimeRange.MAX, data_ch.key)
+        assert sent_untimed == [[data_ch.key]]
+
+    def test_read_channels_timed(
+        self,
+        written_pair: tuple[sy.Channel, sy.Channel],
+        client: sy.Synnax,
+        sent_untimed: list[list[int]],
+    ) -> None:
+        """Should send no untimed keys for a read of several channels"""
+        idx_ch, data_ch = written_pair
+        client.read(sy.TimeRange.MAX, [idx_ch.key, data_ch.key])
+        assert sent_untimed == [[]]
 
     def test_read_by_key(
         self, written_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
