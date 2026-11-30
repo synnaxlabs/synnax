@@ -258,4 +258,40 @@ var _ = Describe("Reduced time", func() {
 		expected := read(ctx, dist, channel.Keys{index.Key()}, limit).SeriesAt(0)
 		Expect(timeOf(fr, index, reduced)).To(MatchSeriesData(expected))
 	})
+
+	It("Should read the time of a limited read from the bounds it moves to", func(
+		ctx SpecContext,
+	) {
+		dist := testutil.NewNode(ctx)
+		index, data := createIndexed(ctx, dist, telem.StringT, telem.Float32T)
+		write(ctx, dist, index, data, 100)
+		text, number := data[0], data[1]
+		moved := (51 * telem.SecondTS).Range(101 * telem.SecondTS)
+		iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
+			Keys:      channel.Keys{text.Key(), number.Key()},
+			Bounds:    telem.SecondTS.Range(51 * telem.SecondTS),
+			Reduction: limit,
+		}))
+		Expect(iter.SetBounds(moved)).To(BeTrue())
+		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
+		fr := iter.Value()
+		Expect(iter.Close()).To(Succeed())
+		raw := fr.Get(text.Key()).Series[0]
+		Expect(raw.Len()).To(Equal(int64(50)))
+		rawStamps := timeOf(fr, index, raw)
+		Expect(rawStamps.ValueAt[telem.TimeStamp](0)).To(Equal(51 * telem.SecondTS))
+		Expect(rawStamps.ValueAt[telem.TimeStamp](-1)).To(Equal(100 * telem.SecondTS))
+		indexIter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
+			Keys:      channel.Keys{index.Key()},
+			Bounds:    moved,
+			Reduction: limit,
+		}))
+		Expect(indexIter.SeekFirst()).To(BeTrue())
+		Expect(indexIter.Next(telem.TimeSpanMax)).To(BeTrue())
+		expected := indexIter.Value().SeriesAt(0)
+		Expect(indexIter.Close()).To(Succeed())
+		reduced := fr.Get(number.Key()).Series[0]
+		Expect(timeOf(fr, index, reduced)).To(MatchSeriesData(expected))
+	})
 })
