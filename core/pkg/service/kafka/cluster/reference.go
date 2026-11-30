@@ -14,6 +14,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 )
 
 func clusterRack(c *Cluster) rack.Key { return c.Rack }
@@ -53,14 +54,7 @@ func certificateReference(certs *certificate.Service) gorp.Reference[Key, Cluste
 			if !ok {
 				return nil
 			}
-			var keys []certificate.Key
-			if t.CaCertificate != nil {
-				keys = append(keys, *t.CaCertificate)
-			}
-			if t.ClientCertificate != nil {
-				keys = append(keys, *t.ClientCertificate)
-			}
-			return keys
+			return tls.Certificates(t.TLS)
 		},
 		Rack: clusterRack,
 	})
