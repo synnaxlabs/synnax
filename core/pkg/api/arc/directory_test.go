@@ -190,6 +190,29 @@ var _ = Describe("Directories", func() {
 				apiarc.CreateDirectoryRequest{},
 			)).Error().To(MatchError(validate.ErrRequired))
 		})
+		It(
+			"Should create no directory when a later one in the request fails",
+			func(ctx SpecContext) {
+				grantCreate(ctx, root)
+				first := directory.Directory{
+					Key:    uuid.New(),
+					Name:   uniqueName(),
+					Parent: &root,
+				}
+				Expect(createDirectory(
+					AuthedCtx(ctx, author),
+					apiarc.CreateDirectoryRequest{Directories: []directory.Directory{
+						first,
+						{Name: uniqueName()},
+					}},
+				)).Error().To(MatchError(validate.ErrRequired))
+				var res directory.Directory
+				Expect(arcSvc.NewDirectoryRetrieve().
+					Where(directory.MatchKeys(first.Key)).
+					Entry(&res).
+					Exec(ctx, db)).To(MatchError(query.ErrNotFound))
+			},
+		)
 		It("Should reject a directory without a parent", func(ctx SpecContext) {
 			grantCreate(ctx, root)
 			Expect(createDirectory(
