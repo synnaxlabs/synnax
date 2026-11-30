@@ -846,14 +846,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/access/role/retrieve",
 		),
-		AccessDispatchPolicy: unary[policy.DispatchRequest, policy.DispatchResponse](
-			router,
-			"/api/v1"+api.PathPolicyDispatch,
-		),
-		AccessDispatchRole: unary[role.DispatchRequest, role.DispatchResponse](
-			router,
-			"/api/v1"+api.PathRoleDispatch,
-		),
 
 		// ARC
 		ArcCreate: unary[arc.CreateRequest, arc.CreateResponse](
