@@ -163,8 +163,8 @@ export class Client extends query.Retriever<
 
   /**
    * Creates certificates.
-   * @throws {PathError} if a certificate has no name, a PEM does not parse, or a private
-   * key does not match its certificate.
+   * @throws {PathError} if a certificate has no name, a PEM does not parse, or a
+   * private key does not match its certificate.
    * @throws {ValidationError} if a certificate with one of the keys exists.
    * @throws {AccessDeniedError} if the caller may not create certificates, or create
    * secrets for private keys.
