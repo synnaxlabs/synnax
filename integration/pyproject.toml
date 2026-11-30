@@ -26,7 +26,7 @@ dependencies = [
     "confluent-kafka>=2.16.1,<3",
     "nidaqmx>=1.7.0,<2",
     "nisyscfg>=0.2.1,<1",
-    "pagerduty>=7.2.0,<8",
+    "truststore>=0.10.5,<1",
 ]
 classifiers = ["Private :: Do Not Upload"]
 

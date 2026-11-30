@@ -7,10 +7,15 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import json
 import os
+import ssl
+import urllib.parse
+import urllib.request
+from typing import Any
 
-import pagerduty
-from pydantic import BaseModel, TypeAdapter
+import truststore
+from pydantic import BaseModel
 
 import synnax as sy
 from framework.test_case import TestCase
@@ -30,7 +35,81 @@ class _Incident(BaseModel):
     status: str = ""
 
 
-_INCIDENTS: TypeAdapter[list[_Incident]] = TypeAdapter(list[_Incident])
+class _IncidentPage(BaseModel):
+    incidents: list[_Incident]
+    more: bool = False
+
+
+class _IncidentResponse(BaseModel):
+    incident: _Incident
+
+
+class _Event(BaseModel):
+    dedup_key: str
+
+
+_SSL = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+
+
+def _request(
+    url: str,
+    *,
+    body: dict[str, Any] | None = None,
+    headers: dict[str, str] | None = None,
+) -> Any:
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(url, data=data, headers=headers or {})
+    if data is not None:
+        req.add_header("Content-Type", "application/json")
+    with urllib.request.urlopen(req, timeout=10, context=_SSL) as res:
+        return json.load(res)
+
+
+class _PagerDuty:
+    """Calls the PagerDuty Events API v2 and the REST API v2."""
+
+    def __init__(self, routing_key: str, api_key: str) -> None:
+        self.routing_key = routing_key
+        self.headers = {
+            "Accept": "application/vnd.pagerduty+json;version=2",
+            "Authorization": f"Token token={api_key}",
+        }
+
+    def _event(self, action: str, **fields: Any) -> str:
+        body = {"routing_key": self.routing_key, "event_action": action, **fields}
+        res = _request("https://events.pagerduty.com/v2/enqueue", body=body)
+        return _Event.model_validate(res).dedup_key
+
+    def trigger(self, summary: str, source: str) -> str:
+        """Triggers a critical event and returns its dedup key."""
+        payload = {"summary": summary, "source": source, "severity": "critical"}
+        return self._event("trigger", payload=payload)
+
+    def resolve(self, dedup_key: str) -> None:
+        self._event("resolve", dedup_key=dedup_key)
+
+    def triggered_incidents(self) -> list[_Incident]:
+        incidents: list[_Incident] = []
+        more = True
+        while more:
+            query = urllib.parse.urlencode(
+                {"statuses[]": "triggered", "limit": 100, "offset": len(incidents)}
+            )
+            page = _IncidentPage.model_validate(
+                _request(
+                    f"https://api.pagerduty.com/incidents?{query}",
+                    headers=self.headers,
+                )
+            )
+            incidents += page.incidents
+            more = page.more and len(page.incidents) > 0
+        return incidents
+
+    def incident(self, id: str) -> _Incident:
+        res = _request(
+            f"https://api.pagerduty.com/incidents/{id}", headers=self.headers
+        )
+        return _IncidentResponse.model_validate(res).incident
 
 
 class PagerDutyAlert(TestCase):
@@ -38,8 +117,7 @@ class PagerDutyAlert(TestCase):
     via a Synnax status change, and verifies the incident was created in PagerDuty."""
 
     routing_key: str
-    events: pagerduty.EventsApiV2Client
-    rest: pagerduty.RestApiV2Client
+    pagerduty: _PagerDuty
 
     def setup(self) -> None:
         self.set_manual_timeout(60)
@@ -50,8 +128,7 @@ class PagerDutyAlert(TestCase):
         if API_KEY is None:
             raise RuntimeError("PAGERDUTY_API_KEY must be set")
         self.routing_key = ROUTING_KEY
-        self.events = pagerduty.EventsApiV2Client(self.routing_key)
-        self.rest = pagerduty.RestApiV2Client(API_KEY)
+        self.pagerduty = _PagerDuty(self.routing_key, API_KEY)
         self.open_alert_key: str | None = None
         self.task_key: sy.task.Key | None = None
         self.secret_key: secret.Key | None = None
@@ -62,11 +139,11 @@ class PagerDutyAlert(TestCase):
 
         # 1. Verify PagerDuty Events API connectivity
         self.log("Verifying PagerDuty Events API connectivity...")
-        connectivity_key = self.events.trigger(
+        connectivity_key = self.pagerduty.trigger(
             f"Connectivity check {self.suffix}",
             "integration-test",
         )
-        self.events.resolve(connectivity_key)
+        self.pagerduty.resolve(connectivity_key)
         self.log("PagerDuty Events API connectivity verified")
 
         # 2. Create a status in Synnax
@@ -159,9 +236,7 @@ class PagerDutyAlert(TestCase):
         self.log("Polling PagerDuty for triggered incident...")
 
         def find_triggered_incidents() -> list[_Incident] | None:
-            incidents = _INCIDENTS.validate_python(
-                self.rest.list_all("incidents", params={"statuses[]": "triggered"})
-            )
+            incidents = self.pagerduty.triggered_incidents()
             found = [
                 inc
                 for inc in incidents
@@ -197,9 +272,7 @@ class PagerDutyAlert(TestCase):
         incident_id = matching[0].id
 
         def check_resolved() -> bool | None:
-            incident = _Incident.model_validate(
-                self.rest.rget(f"/incidents/{incident_id}")
-            )
+            incident = self.pagerduty.incident(incident_id)
             return True if incident.status == "resolved" else None
 
         resolved = sy.poll(
@@ -216,7 +289,7 @@ class PagerDutyAlert(TestCase):
 
     def teardown(self) -> None:
         if self.open_alert_key is not None:
-            self.events.resolve(self.open_alert_key)
+            self.pagerduty.resolve(self.open_alert_key)
             self.log(f"Cleanup: resolved PagerDuty event {self.open_alert_key}")
         # The Core refuses to delete a secret that a task uses.
         if self.task_key is not None:
