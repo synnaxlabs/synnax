@@ -20,10 +20,11 @@ option go_package = "github.com/synnaxlabs/synnax/pkg/service/ethercat/slave/pb"
 
 // Samples is which samples of an input entry a channel holds.
 enum Samples {
-  SAMPLES_RAW = 0;
-  SAMPLES_CALIBRATED = 1;
-  SAMPLES_SCALED = 2;
-  SAMPLES_CALIBRATED_SCALED = 3;
+  SAMPLES_UNSPECIFIED = 0;
+  SAMPLES_RAW = 1;
+  SAMPLES_CALIBRATED = 2;
+  SAMPLES_SCALED = 3;
+  SAMPLES_CALIBRATED_SCALED = 4;
 }
 
 // StatusDetails identifies the slave and rack that a status pertains to.

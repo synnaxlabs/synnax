@@ -59,7 +59,7 @@ samples_from_pb(::service::ethercat_slave::pb::Samples pb) {
         case ::service::ethercat_slave::pb::SAMPLES_CALIBRATED_SCALED:
             return {SAMPLES_CALIBRATED_SCALED, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized Samples protobuf value")};
+            return {{}, x::errors::Error("unrecognized Samples protobuf value")};
     }
 }
 
