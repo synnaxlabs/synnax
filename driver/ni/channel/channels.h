@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -1965,9 +1966,9 @@ auto visit_leaf(const F &f, const U &u) {
 struct Input {
     /// @brief whether data acquisition is enabled for the channel.
     bool enabled = true;
-    /// @brief the key of the device the channel belongs to. Empty when the
-    /// channel names no device.
-    std::string dev_key;
+    /// @brief the device the channel belongs to. Absent when the channel names no
+    /// device.
+    std::optional<::synnax::ni::device::Key> dev_key;
     /// @brief the channel's path within the task config, used for error
     /// propagation and as the DAQmx channel name.
     std::string cfg_path;
@@ -2053,9 +2054,7 @@ parse_input(x::json::Parser &cfg, const std::string &task_type) {
         [&](const auto &v) {
             out->enabled = !v.disabled;
             out->synnax_key = v.channel;
-            if constexpr (requires { v.device; }) {
-                if (v.device) out->dev_key = v.device->to_string();
-            }
+            if constexpr (requires { v.device; }) out->dev_key = v.device;
         },
         out->channel
     );

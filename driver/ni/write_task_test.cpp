@@ -83,15 +83,14 @@ protected:
 
         const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
 
-        auto dev = synnax::device::Device{
-            .key = x::uuid::create().to_string(),
+        auto dev = synnax::ni::device::Device{
             .rack = rack.key,
-            .location = "dev1",
-            .make = "ni",
-            .model = "PXI-6255",
             .name = "my_device",
+            .resource_name = x::uuid::create().to_string(),
+            .alias = "dev1",
+            .model = "PXI-6255",
         };
-        ASSERT_NIL(client->devices.create(dev));
+        ASSERT_NIL(client->ni.devices.create(dev));
 
         task = synnax::task::Task{
             .rack = rack.key,
@@ -102,7 +101,7 @@ protected:
         const x::json::json j{
             {"data_saving_disabled", true},
             {"state_rate", 25},
-            {"device", dev.key},
+            {"device", dev.key.to_string()},
             {"channels",
              x::json::json::array({
                  {{"type", "ao_voltage"},
@@ -350,18 +349,17 @@ x::json::json func_gen_channel(const int port) {
 TEST(WriteTaskConfigTest, testOnlyFunctionGenerators) {
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    auto dev = synnax::device::Device{
-        .key = x::uuid::create().to_string(),
+    auto dev = synnax::ni::device::Device{
         .rack = rack.key,
-        .location = "dev1",
-        .make = "ni",
-        .model = "ELVIS II",
         .name = "my_device",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "dev1",
+        .model = "ELVIS II",
     };
-    ASSERT_NIL(client->devices.create(dev));
+    ASSERT_NIL(client->ni.devices.create(dev));
     const x::json::json j{
         {"state_rate", 25},
-        {"device", dev.key},
+        {"device", dev.key.to_string()},
         {"channels", x::json::json::array({func_gen_channel(0), func_gen_channel(1)})}
     };
     auto p = x::json::Parser(j);
@@ -402,18 +400,17 @@ TEST_F(SingleChannelAnalogWriteTest, testFunctionGeneratorIsNotCommanded) {
     ASSERT_NIL(client->channels.create(state_ch_1));
     ASSERT_NIL(client->channels.create(cmd_ch_1));
     const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    auto dev = synnax::device::Device{
-        .key = x::uuid::create().to_string(),
+    auto dev = synnax::ni::device::Device{
         .rack = rack.key,
-        .location = "dev1",
-        .make = "ni",
-        .model = "ELVIS II",
         .name = "my_device",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "dev1",
+        .model = "ELVIS II",
     };
-    ASSERT_NIL(client->devices.create(dev));
+    ASSERT_NIL(client->ni.devices.create(dev));
     const x::json::json j{
         {"state_rate", 25},
-        {"device", dev.key},
+        {"device", dev.key.to_string()},
         {"channels",
          x::json::json::array(
              {func_gen_channel(0),
@@ -465,15 +462,14 @@ TEST(WriteTaskConfigTest, testInvalidChannelType) {
     auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
 
     // Create a device
-    auto dev = synnax::device::Device{
-        .key = x::uuid::create().to_string(),
+    auto dev = synnax::ni::device::Device{
         .rack = rack.key,
-        .location = "dev1",
-        .make = "ni",
-        .model = "PXI-6255",
         .name = "test_device",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "dev1",
+        .model = "PXI-6255",
     };
-    ASSERT_NIL(client->devices.create(dev));
+    ASSERT_NIL(client->ni.devices.create(dev));
 
     // Create state and command channels
     auto state_idx_ch = ASSERT_NIL_P(client->channels.create(
@@ -498,7 +494,7 @@ TEST(WriteTaskConfigTest, testInvalidChannelType) {
     x::json::json j{
         {"data_saving_disabled", true},
         {"state_rate", 25},
-        {"device", dev.key},
+        {"device", dev.key.to_string()},
         {"channels",
          x::json::json::array(
              {{{"type", "INVALID_CHANNEL_TYPE"}, // Invalid channel type
@@ -532,7 +528,7 @@ protected:
 
     std::shared_ptr<synnax::Synnax> client;
     synnax::rack::Rack rack;
-    synnax::device::Device dev;
+    synnax::ni::device::Device dev;
     synnax::channel::Channel state_index;
 
     void SetUp() override {
@@ -544,15 +540,14 @@ protected:
             true
         ));
         this->rack = ASSERT_NIL_P(this->client->racks.create("cat"));
-        this->dev = synnax::device::Device{
-            .key = x::uuid::create().to_string(),
+        this->dev = synnax::ni::device::Device{
             .rack = this->rack.key,
-            .location = "dev1",
-            .make = "ni",
-            .model = "PXI-6255",
             .name = "my_device",
+            .resource_name = x::uuid::create().to_string(),
+            .alias = "dev1",
+            .model = "PXI-6255",
         };
-        ASSERT_NIL(this->client->devices.create(this->dev));
+        ASSERT_NIL(this->client->ni.devices.create(this->dev));
     }
 
     void create_task(const std::string &name, const int port, Run &run) {
@@ -572,7 +567,7 @@ protected:
         const x::json::json j{
             {"data_saving_disabled", false},
             {"state_rate", 25},
-            {"device", this->dev.key},
+            {"device", this->dev.key.to_string()},
             {"channels",
              x::json::json::array({
                  {{"type", "ao_voltage"},

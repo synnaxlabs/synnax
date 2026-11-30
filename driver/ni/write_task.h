@@ -78,13 +78,13 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
             cfg.field_err("device", "a write task must name a device");
             return;
         }
-        auto [dev, err] = client->devices.retrieve(this->device->to_string());
+        auto [dev, err] = client->ni.devices.retrieve(*this->device);
         if (err) {
             cfg.field_err("device", "failed to retrieve device " + err.data());
             return;
         }
         for (const auto &generator: this->generators)
-            generator->dev_loc = dev.location;
+            generator->dev_loc = dev.alias;
         if (channels.empty()) return;
 
         std::vector<synnax::channel::Key> state_keys;
@@ -106,7 +106,7 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
         }
         for (const auto &state_ch: state_channels) {
             auto &ch = this->channels[state_to_cmd[state_ch.key]];
-            ch->bind_remote_info(state_ch, dev.location);
+            ch->bind_remote_info(state_ch, dev.alias);
         }
     }
 

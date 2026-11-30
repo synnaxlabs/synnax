@@ -62,15 +62,14 @@ protected:
             ::driver::outbox::testutil::open(client->statuses)
         );
         const auto rack = ASSERT_NIL_P(client->racks.create("ni_factory"));
-        auto dev = synnax::device::Device{
-            .key = x::uuid::create().to_string(),
+        auto dev = synnax::ni::device::Device{
             .rack = rack.key,
-            .location = "dev1",
-            .make = "ni",
-            .model = "PXI-6255",
             .name = "my_device",
+            .resource_name = x::uuid::create().to_string(),
+            .alias = "dev1",
+            .model = "PXI-6255",
         };
-        ASSERT_NIL(client->devices.create(dev));
+        ASSERT_NIL(client->ni.devices.create(dev));
         const auto ch = ASSERT_NIL_P(client->channels.create(
             make_unique_channel_name("ni_factory"),
             x::telem::FLOAT64_T,
@@ -100,7 +99,7 @@ protected:
                      {"custom_scale", {{"type", "none"}}},
                      {"units", "g"},
                      {"sensitivity_units", "mVoltsPerG"},
-                     {"device", dev.key},
+                     {"device", dev.key.to_string()},
                  }})},
             },
         };

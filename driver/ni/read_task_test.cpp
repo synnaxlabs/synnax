@@ -64,15 +64,14 @@ x::json::json base_analog_config() {
 TEST(ReadTaskConfigTest, testBasicAnalogReadTaskConfigParse) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    auto dev = synnax::device::Device{
-        .key = x::uuid::create().to_string(),
+    auto dev = synnax::ni::device::Device{
         .rack = rack.key,
-        .location = "dev1",
-        .make = "ni",
-        .model = "PXI-6255",
         .name = "my_device",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "dev1",
+        .model = "PXI-6255",
     };
-    ASSERT_NIL(client->devices.create(dev));
+    ASSERT_NIL(client->ni.devices.create(dev));
     auto ch = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("virtual"),
         x::telem::FLOAT64_T,
@@ -80,7 +79,7 @@ TEST(ReadTaskConfigTest, testBasicAnalogReadTaskConfigParse) {
     ));
 
     auto j = base_analog_config();
-    j["channels"][0]["device"] = dev.key;
+    j["channels"][0]["device"] = dev.key.to_string();
     j["channels"][0]["channel"] = ch.key;
 
     auto p = x::json::Parser(j);
@@ -93,22 +92,21 @@ TEST(ReadTaskConfigTest, testBasicAnalogReadTaskConfigParse) {
 TEST(ReadTaskConfigTest, testApplyTurnsOffReadAutoStart) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    auto dev = synnax::device::Device{
-        .key = x::uuid::create().to_string(),
+    auto dev = synnax::ni::device::Device{
         .rack = rack.key,
-        .location = "dev1",
-        .make = "ni",
-        .model = "PXI-6255",
         .name = "my_device",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "dev1",
+        .model = "PXI-6255",
     };
-    ASSERT_NIL(client->devices.create(dev));
+    ASSERT_NIL(client->ni.devices.create(dev));
     auto ch = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("virtual"),
         x::telem::FLOAT64_T,
         true
     ));
     auto j = base_analog_config();
-    j["channels"][0]["device"] = dev.key;
+    j["channels"][0]["device"] = dev.key.to_string();
     j["channels"][0]["channel"] = ch.key;
     auto p = x::json::Parser(j);
     const ni::ReadTaskConfig cfg(client, p, "ni_analog_read");
@@ -144,18 +142,17 @@ TEST(ReadTaskConfigTest, testNonExistingAnalogReadDevice) {
 TEST(ReadTaskConfigTest, testNonExistentAnalogReadChannel) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    auto dev = synnax::device::Device{
-        .key = x::uuid::create().to_string(),
+    auto dev = synnax::ni::device::Device{
         .rack = rack.key,
-        .location = "dev1",
-        .make = "ni",
-        .model = "PXI-6255",
         .name = "my_device",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "dev1",
+        .model = "PXI-6255",
     };
-    ASSERT_NIL(client->devices.create(dev));
+    ASSERT_NIL(client->ni.devices.create(dev));
 
     auto j = base_analog_config();
-    j["channels"][0]["device"] = dev.key;
+    j["channels"][0]["device"] = dev.key.to_string();
     j["channels"][0]["channel"] = 12121212;
 
     auto p = x::json::Parser(j);
@@ -168,15 +165,14 @@ TEST(ReadTaskConfigTest, testNonExistentAnalogReadChannel) {
 TEST(ReadTaskConfigTest, testSampleRateLessThanStreamRate) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    auto dev = synnax::device::Device{
-        .key = x::uuid::create().to_string(),
+    auto dev = synnax::ni::device::Device{
         .rack = rack.key,
-        .location = "dev1",
-        .make = "ni",
-        .model = "PXI-6255",
         .name = "my_device",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "dev1",
+        .model = "PXI-6255",
     };
-    ASSERT_NIL(client->devices.create(dev));
+    ASSERT_NIL(client->ni.devices.create(dev));
 
     auto ch = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("virtual"),
@@ -185,7 +181,7 @@ TEST(ReadTaskConfigTest, testSampleRateLessThanStreamRate) {
     ));
 
     auto j = base_analog_config();
-    j["channels"][0]["device"] = dev.key;
+    j["channels"][0]["device"] = dev.key.to_string();
     j["channels"][0]["channel"] = ch.key;
     j["sample_rate"] = 10;
 
@@ -198,15 +194,14 @@ TEST(ReadTaskConfigTest, testSampleRateLessThanStreamRate) {
 TEST(ReadTaskConfigTest, testNoEnabledChannels) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    auto dev = synnax::device::Device{
-        .key = x::uuid::create().to_string(),
+    auto dev = synnax::ni::device::Device{
         .rack = rack.key,
-        .location = "dev1",
-        .make = "ni",
-        .model = "PXI-6255",
         .name = "my_device",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "dev1",
+        .model = "PXI-6255",
     };
-    ASSERT_NIL(client->devices.create(dev));
+    ASSERT_NIL(client->ni.devices.create(dev));
     auto ch = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("virtual"),
         x::telem::FLOAT64_T,
@@ -214,7 +209,7 @@ TEST(ReadTaskConfigTest, testNoEnabledChannels) {
     ));
 
     auto j = base_analog_config();
-    j["channels"][0]["device"] = dev.key;
+    j["channels"][0]["device"] = dev.key.to_string();
     j["channels"][0]["channel"] = ch.key;
     j["channels"][0]["disabled"] = true;
 
@@ -227,15 +222,14 @@ TEST(ReadTaskConfigTest, testNoEnabledChannels) {
 TEST(ReadTaskConfigTest, testUnknownChannelType) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-    auto dev = synnax::device::Device{
-        .key = x::uuid::create().to_string(),
+    auto dev = synnax::ni::device::Device{
         .rack = rack.key,
-        .location = "dev1",
-        .make = "ni",
-        .model = "PXI-6255",
         .name = "my_device",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "dev1",
+        .model = "PXI-6255",
     };
-    ASSERT_NIL(client->devices.create(dev));
+    ASSERT_NIL(client->ni.devices.create(dev));
     auto ch = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("virtual"),
         x::telem::FLOAT64_T,
@@ -243,7 +237,7 @@ TEST(ReadTaskConfigTest, testUnknownChannelType) {
     ));
 
     auto j = base_analog_config();
-    j["channels"][0]["device"] = dev.key;
+    j["channels"][0]["device"] = dev.key.to_string();
     j["channels"][0]["channel"] = ch.key;
     j["channels"][0]["type"] = "unknown_channel_type"; // Set an invalid channel type
 
@@ -286,16 +280,15 @@ protected:
 
         auto rack = ASSERT_NIL_P(client->racks.create("cat"));
 
-        auto dev = synnax::device::Device{
-            .key = x::uuid::create().to_string(),
+        auto dev = synnax::ni::device::Device{
             .rack = rack.key,
-            .location = "dev1",
-            .make = "ni",
-            .model = "PXI-6255",
             .name = "my_device",
+            .resource_name = x::uuid::create().to_string(),
+            .alias = "dev1",
+            .model = "PXI-6255",
         };
 
-        ASSERT_NIL(client->devices.create(dev));
+        ASSERT_NIL(client->ni.devices.create(dev));
 
         task = synnax::task::Task{
             .rack = rack.key,
@@ -323,7 +316,7 @@ protected:
                    {"custom_scale", {{"type", "none"}}},
                    {"units", "g"},
                    {"sensitivity_units", "mVoltsPerG"},
-                   {"device", dev.key}}}
+                   {"device", dev.key.to_string()}}}
              )}
         };
 
@@ -872,15 +865,14 @@ protected:
 
         auto rack = ASSERT_NIL_P(client->racks.create("digital_rack"));
 
-        auto dev = synnax::device::Device{
-            .key = x::uuid::create().to_string(),
+        auto dev = synnax::ni::device::Device{
             .rack = rack.key,
-            .location = "dev1",
-            .make = "ni",
-            .model = "PXI-6255",
             .name = "digital_device",
+            .resource_name = x::uuid::create().to_string(),
+            .alias = "dev1",
+            .model = "PXI-6255",
         };
-        ASSERT_NIL(client->devices.create(dev));
+        ASSERT_NIL(client->ni.devices.create(dev));
 
         task = synnax::task::Task{
             .rack = rack.key,
@@ -892,7 +884,7 @@ protected:
             {"data_saving_disabled", false},
             {"sample_rate", 25},
             {"stream_rate", 25},
-            {"device", dev.key},
+            {"device", dev.key.to_string()},
             {"channels",
              x::json::json::array({{
                  {"key", "output_key"},
@@ -1013,15 +1005,14 @@ TEST(ReadTaskConfigTest, testDeviceLocationsFromChannels) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
 
-    auto dev = synnax::device::Device{
-        .key = x::uuid::create().to_string(),
+    auto dev = synnax::ni::device::Device{
         .rack = rack.key,
-        .location = "cDAQ1Mod1",
-        .make = "ni",
-        .model = "NI 9229",
         .name = "test_device",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "cDAQ1Mod1",
+        .model = "NI 9229",
     };
-    ASSERT_NIL(client->devices.create(dev));
+    ASSERT_NIL(client->ni.devices.create(dev));
     auto ch = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("test_ch"),
         x::telem::FLOAT64_T,
@@ -1029,7 +1020,7 @@ TEST(ReadTaskConfigTest, testDeviceLocationsFromChannels) {
     ));
 
     auto j = base_analog_config();
-    j["channels"][0]["device"] = dev.key;
+    j["channels"][0]["device"] = dev.key.to_string();
     j["channels"][0]["channel"] = ch.key;
 
     auto p = x::json::Parser(j);
@@ -1074,15 +1065,14 @@ protected:
 
         auto rack = ASSERT_NIL_P(client->racks.create("counter_rack"));
 
-        auto dev = synnax::device::Device{
-            .key = x::uuid::create().to_string(),
+        auto dev = synnax::ni::device::Device{
             .rack = rack.key,
-            .location = "Dev1",
-            .make = "ni",
-            .model = "PCIe-6343",
             .name = "counter_device",
+            .resource_name = x::uuid::create().to_string(),
+            .alias = "Dev1",
+            .model = "PCIe-6343",
         };
-        ASSERT_NIL(client->devices.create(dev));
+        ASSERT_NIL(client->ni.devices.create(dev));
 
         task = synnax::task::Task{
             .rack = rack.key,
@@ -1094,7 +1084,7 @@ protected:
             {"data_saving_disabled", false},
             {"sample_rate", 25},
             {"stream_rate", 25},
-            {"device", dev.key},
+            {"device", dev.key.to_string()},
             {"channels",
              x::json::json::array({{
                  {"type", "ci_frequency"},
@@ -1341,15 +1331,14 @@ TEST(ReadTaskConfigTest, testCounterEdgeCountConfig) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
 
-    auto dev = synnax::device::Device{
-        .key = x::uuid::create().to_string(),
+    auto dev = synnax::ni::device::Device{
         .rack = rack.key,
-        .location = "Dev1",
-        .make = "ni",
-        .model = "USB-6343",
         .name = "test_counter_device",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "Dev1",
+        .model = "USB-6343",
     };
-    ASSERT_NIL(client->devices.create(dev));
+    ASSERT_NIL(client->ni.devices.create(dev));
     auto ch = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("edge_count"),
         x::telem::UINT32_T,
@@ -1360,7 +1349,7 @@ TEST(ReadTaskConfigTest, testCounterEdgeCountConfig) {
         {"data_saving_disabled", true},
         {"sample_rate", 25},
         {"stream_rate", 25},
-        {"device", dev.key},
+        {"device", dev.key.to_string()},
         {"channels",
          x::json::json::array({{
              {"type", "ci_edge_count"},
@@ -1389,15 +1378,14 @@ TEST(ReadTaskConfigTest, testCounterPeriodConfig) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
 
-    auto dev = synnax::device::Device{
-        .key = x::uuid::create().to_string(),
+    auto dev = synnax::ni::device::Device{
         .rack = rack.key,
-        .location = "Dev2",
-        .make = "ni",
-        .model = "PCIe-6343",
         .name = "test_period_device",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "Dev2",
+        .model = "PCIe-6343",
     };
-    ASSERT_NIL(client->devices.create(dev));
+    ASSERT_NIL(client->ni.devices.create(dev));
     auto ch = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("period"),
         x::telem::FLOAT64_T,
@@ -1408,7 +1396,7 @@ TEST(ReadTaskConfigTest, testCounterPeriodConfig) {
         {"data_saving_disabled", true},
         {"sample_rate", 25},
         {"stream_rate", 25},
-        {"device", dev.key},
+        {"device", dev.key.to_string()},
         {"channels",
          x::json::json::array({{
              {"type", "ci_period"},
@@ -1441,25 +1429,23 @@ TEST(ReadTaskConfigTest, testCrossDeviceChannelLocations) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
 
-    auto dev1 = synnax::device::Device{
-        .key = x::uuid::create().to_string(),
+    auto dev1 = synnax::ni::device::Device{
         .rack = rack.key,
-        .location = "cDAQ1Mod1",
-        .make = "ni",
-        .model = "NI 9229",
         .name = "dev1",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "cDAQ1Mod1",
+        .model = "NI 9229",
     };
-    ASSERT_NIL(client->devices.create(dev1));
+    ASSERT_NIL(client->ni.devices.create(dev1));
 
-    auto dev2 = synnax::device::Device{
-        .key = x::uuid::create().to_string(),
+    auto dev2 = synnax::ni::device::Device{
         .rack = rack.key,
-        .location = "cDAQ1Mod2",
-        .make = "ni",
-        .model = "NI 9205",
         .name = "dev2",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "cDAQ1Mod2",
+        .model = "NI 9205",
     };
-    ASSERT_NIL(client->devices.create(dev2));
+    ASSERT_NIL(client->ni.devices.create(dev2));
 
     auto ch1 = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("ch1"),
@@ -1481,7 +1467,6 @@ TEST(ReadTaskConfigTest, testCrossDeviceChannelLocations) {
         {"data_saving_disabled", true},
         {"sample_rate", 25},
         {"stream_rate", 25},
-        {"device", "cross-device"},
         {"channels",
          x::json::json::array(
              {{{"type", "ai_voltage"},
@@ -1492,7 +1477,7 @@ TEST(ReadTaskConfigTest, testCrossDeviceChannelLocations) {
                {"terminal_config", "Cfg_Default"},
                {"range", {{"lower", -10}, {"upper", 10}}},
                {"custom_scale", {{"type", "none"}}},
-               {"device", dev1.key}},
+               {"device", dev1.key.to_string()}},
               {{"type", "ai_voltage"},
                {"key", "key2"},
                {"port", 0},
@@ -1501,7 +1486,7 @@ TEST(ReadTaskConfigTest, testCrossDeviceChannelLocations) {
                {"terminal_config", "Cfg_Default"},
                {"range", {{"lower", -10}, {"upper", 10}}},
                {"custom_scale", {{"type", "none"}}},
-               {"device", dev2.key}}}
+               {"device", dev2.key.to_string()}}}
          )}
     };
 
@@ -1527,15 +1512,14 @@ TEST(ReadTaskConfigTest, testCrossDeviceChannelLocations) {
 TEST(ReadTaskConfigTest, testCrossDeviceMissingDevice) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
-    auto dev = synnax::device::Device{
-        .key = x::uuid::create().to_string(),
+    auto dev = synnax::ni::device::Device{
         .rack = rack.key,
-        .location = "cDAQ1Mod1",
-        .make = "ni",
-        .model = "NI 9229",
         .name = "dev1",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "cDAQ1Mod1",
+        .model = "NI 9229",
     };
-    ASSERT_NIL(client->devices.create(dev));
+    ASSERT_NIL(client->ni.devices.create(dev));
     auto ch1 = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("ch1"),
         x::telem::FLOAT64_T,
@@ -1564,11 +1548,10 @@ TEST(ReadTaskConfigTest, testCrossDeviceMissingDevice) {
         {"data_saving_disabled", true},
         {"sample_rate", 25},
         {"stream_rate", 25},
-        {"device", "cross-device"},
         {"channels",
          x::json::json::array(
-             {voltage_channel(ch1.key, dev.key),
-              voltage_channel(ch2.key, "missing_cross_none")}
+             {voltage_channel(ch1.key, dev.key.to_string()),
+              voltage_channel(ch2.key, x::uuid::create().to_string())}
          )}
     };
     auto p = x::json::Parser(j);
@@ -1582,25 +1565,23 @@ TEST(ReadTaskConfigTest, testCounterReadCrossDeviceChannelLocations) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
 
-    auto dev1 = synnax::device::Device{
-        .key = x::uuid::create().to_string(),
+    auto dev1 = synnax::ni::device::Device{
         .rack = rack.key,
-        .location = "cDAQ2Mod1",
-        .make = "ni",
-        .model = "NI 9361",
         .name = "ci_dev1",
-    };
-    ASSERT_NIL(client->devices.create(dev1));
-
-    auto dev2 = synnax::device::Device{
-        .key = x::uuid::create().to_string(),
-        .rack = rack.key,
-        .location = "cDAQ2Mod2",
-        .make = "ni",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "cDAQ2Mod1",
         .model = "NI 9361",
-        .name = "ci_dev2",
     };
-    ASSERT_NIL(client->devices.create(dev2));
+    ASSERT_NIL(client->ni.devices.create(dev1));
+
+    auto dev2 = synnax::ni::device::Device{
+        .rack = rack.key,
+        .name = "ci_dev2",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "cDAQ2Mod2",
+        .model = "NI 9361",
+    };
+    ASSERT_NIL(client->ni.devices.create(dev2));
 
     auto ch1 = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("ci_ch1"),
@@ -1632,7 +1613,7 @@ TEST(ReadTaskConfigTest, testCounterReadCrossDeviceChannelLocations) {
                {"divisor", 4},
                {"terminal", ""},
                {"custom_scale", {{"type", "none"}}},
-               {"device", dev1.key}},
+               {"device", dev1.key.to_string()}},
               {{"type", "ci_frequency"},
                {"key", "ci_key2"},
                {"port", 1},
@@ -1646,7 +1627,7 @@ TEST(ReadTaskConfigTest, testCounterReadCrossDeviceChannelLocations) {
                {"divisor", 4},
                {"terminal", ""},
                {"custom_scale", {{"type", "none"}}},
-               {"device", dev2.key}}}
+               {"device", dev2.key.to_string()}}}
          )}
     };
 
@@ -1750,15 +1731,14 @@ TEST_F(CounterReadTest, testSkewWarningSuppressedForCounterRead) {
 TEST(ReadTaskConfigTest, testNIDriverSetsAutoCommitTrue) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
-    auto dev = synnax::device::Device{
-        .key = x::uuid::create().to_string(),
+    auto dev = synnax::ni::device::Device{
         .rack = rack.key,
-        .location = "dev1",
-        .make = "ni",
-        .model = "PXI-6255",
         .name = "test_device",
+        .resource_name = x::uuid::create().to_string(),
+        .alias = "dev1",
+        .model = "PXI-6255",
     };
-    ASSERT_NIL(client->devices.create(dev));
+    ASSERT_NIL(client->ni.devices.create(dev));
     auto ch = ASSERT_NIL_P(client->channels.create(
         make_unique_channel_name("test_channel"),
         x::telem::FLOAT64_T,
@@ -1767,7 +1747,7 @@ TEST(ReadTaskConfigTest, testNIDriverSetsAutoCommitTrue) {
 
     auto j = base_analog_config();
     j["data_saving_disabled"] = false;
-    j["channels"][0]["device"] = dev.key;
+    j["channels"][0]["device"] = dev.key.to_string();
     j["channels"][0]["channel"] = ch.key;
 
     auto p = x::json::Parser(j);
@@ -1806,7 +1786,7 @@ protected:
 
     std::shared_ptr<synnax::Synnax> client;
     synnax::rack::Rack rack;
-    synnax::device::Device dev;
+    synnax::ni::device::Device dev;
     synnax::channel::Channel index;
 
     void SetUp() override {
@@ -1818,15 +1798,14 @@ protected:
             true
         ));
         this->rack = ASSERT_NIL_P(this->client->racks.create("cat"));
-        this->dev = synnax::device::Device{
-            .key = x::uuid::create().to_string(),
+        this->dev = synnax::ni::device::Device{
             .rack = this->rack.key,
-            .location = "dev1",
-            .make = "ni",
-            .model = "PXI-6255",
             .name = "my_device",
+            .resource_name = x::uuid::create().to_string(),
+            .alias = "dev1",
+            .model = "PXI-6255",
         };
-        ASSERT_NIL(this->client->devices.create(this->dev));
+        ASSERT_NIL(this->client->ni.devices.create(this->dev));
     }
 
     void create_task(
@@ -1846,7 +1825,7 @@ protected:
         auto j = base_analog_config();
         j["data_saving_disabled"] = data_saving_disabled;
         j["channels"][0]["port"] = port;
-        j["channels"][0]["device"] = this->dev.key;
+        j["channels"][0]["device"] = this->dev.key.to_string();
         j["channels"][0]["channel"] = data.key;
         auto p = x::json::Parser(j);
         ni::ReadTaskConfig cfg(this->client, p, "ni_analog_read");
