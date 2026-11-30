@@ -216,13 +216,16 @@ func Values[T any](dst *[]T, c Cursor) error {
 		panic(fmt.Sprintf("patch: invalid action kind %d", c.kind))
 	}
 	key := c.Segment()
+	i := slices.Index(keys, key)
 	if !c.Next().Done() {
+		if i < 0 {
+			return nil
+		}
 		return notContainer(c.path[:c.depth+1])
 	}
 	if c.kind == kindInsert || c.kind == kindMove {
 		return c.notList()
 	}
-	i := slices.Index(keys, key)
 	if i < 0 {
 		return nil
 	}
@@ -296,12 +299,14 @@ func moveValue[T any](dst *[]T, keys []string, c Cursor) error {
 }
 
 // decodeValue decodes the action's value and returns it with its key, the string that
-// its JSON form holds.
+// its JSON form holds. The value must be a non-empty string in the form that the entry
+// encodes to, as the JSON form compares the string itself.
 func decodeValue[T any](c Cursor) (keyedValue[T], error) {
-	if _, ok := c.value.(string); !ok {
+	raw, ok := c.value.(string)
+	if !ok || raw == "" {
 		return keyedValue[T]{}, errors.Wrapf(
 			validate.ErrValidation,
-			"%s: the entry must be a string",
+			"%s: the entry must be a string or an object with a string key",
 			format(c.path),
 		)
 	}
@@ -313,7 +318,15 @@ func decodeValue[T any](c Cursor) (keyedValue[T], error) {
 	if err != nil {
 		return keyedValue[T]{}, err
 	}
-	return keyedValue[T]{v: v, key: keys[0]}, nil
+	if keys[0] != raw {
+		return keyedValue[T]{}, errors.Wrapf(
+			validate.ErrValidation,
+			"%s: the entry must be written as %s",
+			format(c.path),
+			keys[0],
+		)
+	}
+	return keyedValue[T]{v: v, key: raw}, nil
 }
 
 // valueKeys returns the key of each entry: the string that its JSON form holds.

@@ -155,7 +155,7 @@ const applyInsert = (doc: record.Unknown, a: Insert): Action[] => {
   const [parentPath, last] = split(a.path);
   if (!guardsHold(doc, a.guards)) return [];
   const key = keyOf(a.value);
-  if (key == null)
+  if (key == null || key === "")
     throw new Error(
       `${format(a.path)}: the entry must be a string or an object with a string key`,
     );

@@ -516,6 +516,18 @@
       "doc": { "labels": ["a"] },
       "actions": [{ "type": "set", "path": ["labels", "a", "x"], "value": 1 }],
       "error": "the value is not an object or a list"
+    },
+    {
+      "name": "insert of an empty string fails",
+      "doc": { "labels": ["a"] },
+      "actions": [{ "type": "insert", "path": ["labels"], "value": "" }],
+      "error": "the entry must be a string or an object with a string key"
+    },
+    {
+      "name": "set into a missing string entry does nothing",
+      "doc": { "labels": ["a"] },
+      "actions": [{ "type": "set", "path": ["labels", "z", "x"], "value": 1 }],
+      "expected": { "labels": ["a"] }
     }
   ]
 }

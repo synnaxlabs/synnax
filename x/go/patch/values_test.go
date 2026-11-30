@@ -13,6 +13,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/x/patch"
+	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -57,6 +58,7 @@ var _ = Describe("Values", func() {
 		}),
 		Entry("an insert of a held value", insert("a")),
 		Entry("an insert of a number", insert(1.0)),
+		Entry("an insert of an empty string", insert("")),
 		Entry("an insert of an object", insert(map[string]any{"key": "c"})),
 		Entry("an insert at an entry", patch.Insert{
 			Path: []string{"tags", "a"}, Value: "c",
@@ -75,6 +77,9 @@ var _ = Describe("Values", func() {
 		}),
 		Entry("a set into an entry", patch.Set{
 			Path: []string{"tags", "a", "x"}, Value: "c",
+		}),
+		Entry("a set into a missing entry", patch.Set{
+			Path: []string{"tags", "z", "x"}, Value: "c",
 		}),
 		Entry("a move of a value", patch.Move{
 			Path: []string{"tags"}, Key: "a", After: after("b"),
@@ -112,6 +117,18 @@ var _ = Describe("Values", func() {
 		Expect(apply(&doc, remove("a"))).To(Succeed())
 		Expect(held).To(Equal([]tag{"a", "b"}))
 	})
+
+	It("Should reject a value that is not in the form its entry encodes to",
+		func() {
+			list := []hexByte{{V: 255}}
+			c := MustSucceed(patch.Begin(patch.Insert{
+				Path: []string{"list"}, Value: "FF",
+			}))
+			Expect(patch.Values(&list, c.Next())).To(MatchError(ContainSubstring(
+				"the entry must be written as ff",
+			)))
+			Expect(list).To(Equal([]hexByte{{V: 255}}))
+		})
 
 	It("Should reject an insert of a value that is not a string", func() {
 		doc := base
