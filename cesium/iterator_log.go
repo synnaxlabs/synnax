@@ -127,6 +127,11 @@ func (v *logView) load() {
 		}
 	}
 	v.failed, v.err = err != nil, errors.Join(v.err, err)
+	if v.loaded && count == v.cur {
+		// A load again after a failed one, with no publish between, registered the
+		// count that v holds already.
+		v.e.unregister(count)
+	}
 	v.use(count, v.live)
 	if v.loaded {
 		v.release(v.cur, v.live)
