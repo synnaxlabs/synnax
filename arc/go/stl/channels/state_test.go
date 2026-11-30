@@ -207,8 +207,8 @@ var _ = Describe("ProgramState", func() {
 	Describe("NewProgramState", func() {
 		It("Should initialize index mappings from digests", func() {
 			cs := channels.NewProgramState([]channels.Digest{
-				{Key: 10, Index: 11},
-				{Key: 20, Index: 21},
+				{Key: 10, DataType: telem.Float32T, Index: 11},
+				{Key: 20, DataType: telem.Float32T, Index: 21},
 			})
 			writeChannel(
 				cs,

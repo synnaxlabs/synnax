@@ -10,6 +10,7 @@
 package telem_test
 
 import (
+	"fmt"
 	"math"
 	"testing"
 	"uuid"
@@ -78,6 +79,45 @@ var _ = Describe("Convert", func() {
 		Expect(MustSucceed(telem.Convert(s, telem.StringT))).To(MatchSeries(expected))
 	})
 
+	It("Should parse the canonical text of each uuid of a string series", func() {
+		a, b := uuid.New(), uuid.New()
+		s := telem.NewSeriesV(a.String(), b.String())
+		s.Alignment, s.Clock = 10, 7
+		expected := telem.NewSeriesV(a, b)
+		expected.Alignment, expected.Clock = 10, 7
+		Expect(MustSucceed(telem.Convert(s, telem.UUIDT))).To(MatchSeries(expected))
+	})
+
+	DescribeTable("Should fail on a string that is not the canonical text of a uuid",
+		func(text string) {
+			s := telem.NewSeriesV(uuid.New().String(), text)
+			Expect(telem.Convert(s, telem.UUIDT)).Error().To(MatchError(
+				fmt.Sprintf("value %q of a string series is not a uuid", text),
+			))
+		},
+		Entry("text", "not-a-uuid"),
+		Entry("braces", "{f81d4fae-7dec-11d0-a765-00a0c91e6bf6}"),
+		Entry("a URN", "urn:uuid:f81d4fae-7dec-11d0-a765-00a0c91e6bf6"),
+		Entry("no hyphens", "f81d4fae7dec11d0a76500a0c91e6bf6"),
+		Entry("an empty string", ""),
+	)
+
+	DescribeTable("Should convert between string and JSON as they are",
+		func(from, to telem.DataType) {
+			s := telem.Series{
+				DataType:  from,
+				Data:      telem.NewSeriesV(`{"a":1}`).Data,
+				Alignment: 10,
+			}
+			converted := MustSucceed(telem.Convert(s, to))
+			Expect(converted.DataType).To(Equal(to))
+			Expect(converted.Alignment).To(Equal(telem.Alignment(10)))
+			Expect(&converted.Data[0]).To(BeIdenticalTo(&s.Data[0]))
+		},
+		Entry("string to JSON", telem.StringT, telem.JSONT),
+		Entry("JSON to string", telem.JSONT, telem.StringT),
+	)
+
 	It("Should keep every other field of the series", func() {
 		s := telem.NewSeriesV[int16](1, 2)
 		s.Alignment, s.AlignmentMultiple, s.Clock = 10, 2, 7
@@ -113,6 +153,11 @@ var _ = Describe("Convert", func() {
 			telem.Series{DataType: telem.UUIDT, Data: make([]byte, 16)},
 			telem.Int64T,
 			"cannot convert a uuid series to int64",
+		),
+		Entry("JSON to uuid",
+			telem.Series{DataType: telem.JSONT, Data: telem.NewSeriesV("a").Data},
+			telem.UUIDT,
+			"cannot convert a json series to uuid",
 		),
 	)
 

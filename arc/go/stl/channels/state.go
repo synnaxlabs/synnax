@@ -11,8 +11,10 @@ package channels
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/unsafe"
 )
@@ -39,6 +41,8 @@ type ProgramState struct {
 	indexes         map[uint32]uint32
 	// names holds the name of each channel that a digest names.
 	names map[uint32]string
+	// dataTypes holds the data type of each channel that a digest names.
+	dataTypes map[uint32]telem.DataType
 	// lastStamps holds the last timestamp flushed to each index.
 	lastStamps map[uint32]telem.TimeStamp
 	// writers counts the channels that wrote to each index this cycle. Flush reuses it.
@@ -54,11 +58,13 @@ func NewProgramState(digests []Digest) *ProgramState {
 		positions:  make(map[uint32][]position),
 		indexes:    make(map[uint32]uint32),
 		names:      make(map[uint32]string),
+		dataTypes:  make(map[uint32]telem.DataType),
 		lastStamps: make(map[uint32]telem.TimeStamp),
 		writers:    make(map[uint32]int),
 	}
 	for _, d := range digests {
 		ps.indexes[d.Key], ps.names[d.Key] = d.Index, d.Name
+		ps.dataTypes[d.Key] = d.DataType
 	}
 	return ps
 }
@@ -396,7 +402,15 @@ func (ps *ProgramState) readSeries(
 	return data, time, len(time.Series) > 0 && len(data.Series) > 0
 }
 
-func (ps *ProgramState) writeChannel(key uint32, data, time telem.Series) {
+// writeChannel buffers data and time for key, with data converted to the data type of
+// the channel. It fails, and buffers nothing, when data does not convert.
+func (ps *ProgramState) writeChannel(key uint32, data, time telem.Series) error {
+	if dt, ok := ps.dataTypes[key]; ok {
+		var err error
+		if data, err = telem.Convert(data, dt); err != nil {
+			return errors.Wrapf(err, "write to %s", ps.channelText(key))
+		}
+	}
 	idx := ps.indexes[key]
 	if idx != 0 {
 		ps.markPosition(key, idx)
@@ -405,6 +419,15 @@ func (ps *ProgramState) writeChannel(key uint32, data, time telem.Series) {
 	if idx != 0 {
 		ps.appendWriteSeries(ps.writes, idx, time)
 	}
+	return nil
+}
+
+// channelText returns the channel of key as errors name it.
+func (ps *ProgramState) channelText(key uint32) string {
+	if name := ps.names[key]; name != "" {
+		return fmt.Sprintf("channel %s (%d)", name, key)
+	}
+	return fmt.Sprintf("channel %d", key)
 }
 
 // markPosition records how many body writes to key came before a timestamped write.

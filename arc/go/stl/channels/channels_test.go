@@ -932,8 +932,8 @@ var _ = Describe("Channel", func() {
 					To(MatchSeriesData(telem.NewSeriesV(id.String())))
 			})
 
-			// D-116: a sample out of the output's range, or a NaN to an integer, fails
-			// loud. The node skips the series and reports it.
+			// A sample out of the output's range, or a NaN to an integer, fails loud.
+			// The node skips the series and reports it.
 			It("Should skip and report a series with a sample out of the output range",
 				func(ctx SpecContext) {
 					source := createSource(10, types.U8())

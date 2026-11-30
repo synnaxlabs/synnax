@@ -4964,4 +4964,107 @@ START => main
 			},
 		)
 	})
+
+	Describe("Flows into a channel of another data type", func() {
+		// startFlow starts a task that flows in to out, and returns the task and a
+		// stream of the responses of out.
+		startFlow := func(
+			ctx SpecContext,
+			in, out *channel.Channel,
+		) (task.Task, <-chan framer.StreamerResponse) {
+			GinkgoHelper()
+			svcTask := task.Task{
+				Key:    uuid.New(),
+				Name:   "test-convert-flow",
+				Type:   arctask.Type,
+				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
+			}
+			createTask(ctx, svcTask)
+			prog := arc.Text{Raw: in.Name + " -> " + out.Name}
+			t := MustSucceed(
+				newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
+			)
+			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+			DeferCleanup(func() { Expect(t.Stop(false)).To(Succeed()) })
+			responses, stop := openTestStreamer(ctx, channel.Keys{out.Key()}, 10)
+			DeferCleanup(stop)
+			time.Sleep(20 * time.Millisecond)
+			return svcTask, responses
+		}
+		write := func(ctx SpecContext, ch *channel.Channel, s telem.Series) {
+			GinkgoHelper()
+			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:  []channel.Key{ch.Key()},
+				Start: telem.Now(),
+			}))
+			Expect(w.Write(frame.NewUnary(ch.Key(), s))).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+		}
+		// received returns the first series of ch that responses sends.
+		received := func(
+			responses <-chan framer.StreamerResponse,
+			ch *channel.Channel,
+		) telem.Series {
+			GinkgoHelper()
+			var s telem.Series
+			Eventually(func(g Gomega) {
+				var res framer.StreamerResponse
+				g.Expect(responses).To(Receive(&res))
+				series := res.Frame.Get(ch.Key()).Series
+				g.Expect(series).ToNot(BeEmpty())
+				s = series[0]
+			}).Should(Succeed())
+			return s
+		}
+
+		It("Should write a uuid flow into a uuid channel as uuids", func(
+			ctx SpecContext,
+		) {
+			in := createVirtualCh(ctx, "uuid_flow_in", telem.UUIDT)
+			out := createVirtualCh(ctx, "uuid_flow_out", telem.UUIDT)
+			_, responses := startFlow(ctx, in, out)
+			id := uuid.New()
+			write(ctx, in, telem.NewSeriesV(id))
+			got := received(responses, out)
+			Expect(got.DataType).To(Equal(telem.UUIDT))
+			Expect(got.Data).To(Equal(telem.NewSeriesV(id).Data))
+		})
+
+		It("Should write a string flow into a JSON channel as JSON", func(
+			ctx SpecContext,
+		) {
+			in := createVirtualCh(ctx, "text_flow_in", telem.StringT)
+			out := createVirtualCh(ctx, "json_flow_out", telem.JSONT)
+			_, responses := startFlow(ctx, in, out)
+			write(ctx, in, telem.NewSeriesV(`{"a":1}`))
+			got := received(responses, out)
+			Expect(got.DataType).To(Equal(telem.JSONT))
+			Expect(got.Data).To(Equal(telem.NewSeriesV(`{"a":1}`).Data))
+		})
+
+		It("Should report a string that is not a uuid and keep running", func(
+			ctx SpecContext,
+		) {
+			in := createVirtualCh(ctx, "text_uuid_in", telem.StringT)
+			out := createVirtualCh(ctx, "text_uuid_out", telem.UUIDT)
+			svcTask, responses := startFlow(ctx, in, out)
+			write(ctx, in, telem.NewSeriesV("not-a-uuid"))
+			Eventually(func(g Gomega) {
+				var stat task.Status
+				g.Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+					Where(status.MatchOwners[task.StatusDetails](svcTask.ResourceID())).
+					Entry(&stat).Exec(ctx, db)).To(Succeed())
+				g.Expect(stat.Description).To(SatisfyAll(
+					ContainSubstring(out.Name),
+					ContainSubstring(`"not-a-uuid"`),
+				))
+				g.Expect(stat.Details.Running).To(BeTrue())
+			}).Should(Succeed())
+			id := uuid.New()
+			write(ctx, in, telem.NewSeriesV(id.String()))
+			got := received(responses, out)
+			Expect(got.DataType).To(Equal(telem.UUIDT))
+			Expect(got.Data).To(Equal(telem.NewSeriesV(id).Data))
+		})
+	})
 })

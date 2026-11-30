@@ -398,7 +398,10 @@ func (s *sink) Next(ctx node.Context) {
 		))
 		return
 	}
-	s.state.writeChannel(key, data, time)
+	if err := s.state.writeChannel(key, data, time); err != nil {
+		ctx.ReportError(err)
+		return
+	}
 	lastTS := time.ValueAt[telem.TimeStamp](-1)
 	out := s.Output(0)
 	*out = out.Resized(1)
