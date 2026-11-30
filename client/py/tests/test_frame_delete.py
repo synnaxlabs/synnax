@@ -118,7 +118,7 @@ class TestDeleter:
             },
         )
 
-        with pytest.raises(Exception, match="cannot delete index channel"):
+        with pytest.raises(Exception) as exc:
             client.delete(
                 [ch1.key],
                 sy.TimeRange(
@@ -127,3 +127,6 @@ class TestDeleter:
                     )
                 ),
             )
+        message = str(exc.value)
+        assert f'channel "{ch1.name}": cannot delete the index' in message
+        assert f'channel "{ch2.name}": depends on the index' in message
