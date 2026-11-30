@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/platform/device/Row.css";
+
 import { sift, status } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -14,10 +16,11 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
-import { Access, Status } from "@synnaxlabs/pluto";
+import { Access, Location, Status } from "@synnaxlabs/pluto";
 
 import { useDelete, useRename, useRetrieve } from "@/feature/sift/environment/queries";
 import { ContextMenu } from "@/platform/context-menu";
+import { CSS } from "@/platform/css";
 import { Tree } from "@/platform/tree";
 
 const useDeleteEnvironment = Tree.createUseDelete({
@@ -57,16 +60,28 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   );
 };
 
-const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
+const LOCATION_FORMAT: Location.Format = { shape: "address" };
+
+const Content = ({ resource, className, icon: _icon, ...rest }: Tree.ContentProps) => {
   const { itemKey } = rest;
   const { data: environment } = useRetrieve({ key: resource.id.key });
   const highlight = Tree.useHighlight();
+  const address = environment?.address;
+  const location =
+    address == null
+      ? ""
+      : address.port == null
+        ? address.host
+        : `${address.host}:${address.port}`;
   return (
-    <PTree.Item {...rest}>
-      <Flex.Box x grow align="center">
-        <Icon.Logo.Sift />
+    <PTree.Item className={CSS.cls(className, CSS.B("device-tree-item"))} {...rest}>
+      <Flex.Box x grow align="center" className={CSS.B("name-location")}>
+        <span className={CSS.B("device-icon")}>
+          <Icon.Logo.Sift />
+        </span>
         <Text.MaybeEditable
           id={List.itemNameID(itemKey)}
+          className={CSS.B("name")}
           allowDoubleClick={false}
           value={resource.name}
           onChange
@@ -75,6 +90,13 @@ const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
           highlight={highlight}
         />
         <Tree.MatchGroup id={resource.id} />
+        {location !== "" && (
+          <Location.Location
+            value={location}
+            format={LOCATION_FORMAT}
+            className={CSS.B("device-location")}
+          />
+        )}
       </Flex.Box>
       <Status.Indicator status={environment?.status} />
     </PTree.Item>

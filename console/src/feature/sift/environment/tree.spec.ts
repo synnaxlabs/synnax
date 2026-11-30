@@ -53,6 +53,12 @@ describe("Sift environment tree item", async () => {
     expect(await findTreeRow(env.name)).not.toBeNull();
   });
 
+  it("should show the host of the environment", async () => {
+    const env = await renderEnvironmentTree();
+    const row = await findTreeRow(env.name);
+    await waitFor(() => expect(row.textContent).toContain(env.address.host));
+  });
+
   it("should show a rename from another client", async () => {
     const env = await renderEnvironmentTree();
     await findTreeRow(env.name);
