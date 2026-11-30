@@ -44,10 +44,10 @@ using Device = bus::Device<synnax::udp::Properties>;
 /// @brief Devices shares the socket of each UDP device among the tasks on the device.
 using Devices = bus::Devices<synnax::udp::Properties>;
 
-/// @brief binds the socket of props. A remote host that does not resolve does not
-/// fail, since each turn on the socket opens it again.
-/// @returns transport::CONFIG_ERROR when props are invalid, or when another socket
-/// holds the local port.
+/// @brief binds the socket of props and resolves its remote host.
+/// @returns transport::UNREACHABLE_ERROR when the remote host does not resolve or no
+/// interface holds the local address, and transport::CONFIG_ERROR when props are
+/// invalid or another socket holds the local port.
 std::pair<std::unique_ptr<transport::Transport>, x::errors::Error>
 open(const synnax::udp::Properties &props);
 

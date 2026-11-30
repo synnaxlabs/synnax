@@ -76,10 +76,10 @@ func (r *recorder) last() ingest.Checkpoint {
 	return r.checkpoints[len(r.checkpoints)-1]
 }
 
-func (r *recorder) samples() int64 {
+func (r *recorder) samples() uint64 {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	var n int64
+	var n uint64
 	for _, cp := range r.checkpoints {
 		n += cp.Samples
 	}
@@ -388,7 +388,7 @@ var _ = Describe("Engine", func() {
 				point(at(3), 3.0),
 			}))
 			Expect(rec.last().Positions).To(Equal(ingest.Positions{idx.Key(): at(4)}))
-			Expect(rec.samples()).To(Equal(int64(2)))
+			Expect(rec.samples()).To(Equal(uint64(2)))
 		})
 
 		DescribeTable("Should convert each data type",

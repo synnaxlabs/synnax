@@ -155,6 +155,7 @@ protected:
                   .messages =
                       {{.message = ic.messages[0].key,
                         .bindings = {{.field = v.key, .channel = 2}}}}}},
+                {0},
                 {ic},
                 channels,
                 false
@@ -362,8 +363,8 @@ TEST(UDPFactory, NamesMissingFields) {
     for (const auto &[type, description]:
          std::vector<std::pair<std::string, std::string>>{
              {READ_TASK_TYPE,
-              "device: this field is required\nentries: at least one entry is "
-              "required"},
+              "device: this field is required\nentries: at least one entry must be "
+              "enabled"},
              {WRITE_TASK_TYPE,
               "device: this field is required\ntargets: at least one target is "
               "required"},

@@ -9,6 +9,7 @@
 
 from x.control import Authority, CrudeAuthority, Subject
 from x.telem.clock_skew import ClockSkewCalculator
+from x.telem.code import code_of, data_type_of
 from x.telem.quantity import (
     CrudeDensity,
     CrudeRate,
@@ -46,6 +47,7 @@ from x.telem.telem import (
 )
 from x.telem.types_gen import (
     Aggregation,
+    DataTypeCode,
     DataTypeName,
     DynamicWindow,
     FixedWidthDataType,
@@ -76,6 +78,7 @@ __all__ = [
     "CrudeTimeSpan",
     "CrudeTimeStamp",
     "DataType",
+    "DataTypeCode",
     "DataTypeName",
     "Density",
     "DynamicWindow",
@@ -99,7 +102,9 @@ __all__ = [
     "TimestampFormat",
     "TypedCrudeSeries",
     "Window",
+    "code_of",
     "convert_time_units",
+    "data_type_of",
     "elapsed_seconds",
     "is_crude_series",
     "seconds_linspace",

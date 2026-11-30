@@ -72,8 +72,9 @@ func resolveStatus(t *Task, provided *Status) *Status {
 // key in its type's config store; the task row itself carries only the config hash.
 // Create returns an error wrapping validate.ErrValidation when a task with the key
 // exists. A provided status is persisted as given. Without one, the task gets a "not
-// deployed" placeholder. After the transaction commits, Create broadcasts a create
-// action that carries the stored task.
+// deployed" placeholder. A config that cannot start replaces either with an error
+// status. After the transaction commits, Create broadcasts a create action that carries
+// the stored task.
 func (w Writer) Create(ctx context.Context, t *Task) error {
 	if t.Key == uuid.Nil() {
 		t.Key = uuid.New()
@@ -112,6 +113,13 @@ func (w Writer) Create(ctx context.Context, t *Task) error {
 	t.Status = resolveStatus(t, providedStatus)
 	if err = w.status.Set(ctx, t.Status); err != nil {
 		return err
+	}
+	reported, err := w.reportFit(ctx, *t, store)
+	if err != nil {
+		return err
+	}
+	if reported != nil {
+		t.Status = reported
 	}
 	w.dispatcher.Attach(
 		w.tx,
@@ -238,7 +246,7 @@ func (w Writer) editConfig(
 	if t.ConfigHash, err = store.Hash(ctx, w.tx, t.Key); err != nil {
 		return nil, err
 	}
-	if err = w.reportFit(ctx, *t, store); err != nil {
+	if _, err = w.reportFit(ctx, *t, store); err != nil {
 		return nil, err
 	}
 	var computed []Action
@@ -298,7 +306,8 @@ func (w Writer) syncConfig(ctx context.Context, key Key) error {
 		NewSetAction(SetPayload{Path: []string{"config"}, Value: stored}),
 		NewSetAction(SetPayload{Path: []string{"config_hash"}, Value: t.ConfigHash}),
 	)
-	return w.reportFit(ctx, t, store)
+	_, err = w.reportFit(ctx, t, store)
+	return err
 }
 
 // targetSet runs when a record that the config of the task with the given key
@@ -339,32 +348,43 @@ func (w Writer) targetSet(ctx context.Context, key Key) error {
 	if len(acts) > 0 {
 		w.dispatcher.Attach(w.tx, key, acts...)
 	}
-	return w.reportFit(ctx, t, store)
+	_, err = w.reportFit(ctx, t, store)
+	return err
 }
 
 // unfitMessage is the message of the status that reportFit sets on a task whose config
 // no longer fits a record that it references.
 const unfitMessage = "Task cannot start"
 
-// reportFit sets an error status on t when its config no longer fits a record that it
-// references, and replaces that status once the config fits again. Either status keeps
-// the details of the deployed instance.
-func (w Writer) reportFit(ctx context.Context, t Task, store config.Store) error {
-	unfit := store.Check(ctx, w.tx, t.Key)
-	if unfit != nil && !errors.Is(unfit, validate.ErrValidation) {
-		return unfit
-	}
+// storedStatus returns the status of t, or the zero status when t has none.
+func (w Writer) storedStatus(ctx context.Context, t Task) (Status, error) {
 	joined, err := w.statuses.Join[StatusDetails](
 		ctx,
 		w.tx,
 		[]resource.ID{t.ResourceID()},
 	)
-	if err != nil {
-		return err
+	if err != nil || joined[0] == nil {
+		return Status{}, err
 	}
-	var prev Status
-	if joined[0] != nil {
-		prev = *joined[0]
+	return *joined[0], nil
+}
+
+// reportFit sets an error status on t when its config no longer fits a record that it
+// references, and replaces that status once the config fits again. Either status keeps
+// the details of the deployed instance. reportFit returns the status it set, or nil
+// when it left the status of t as it was.
+func (w Writer) reportFit(
+	ctx context.Context,
+	t Task,
+	store config.Store,
+) (*Status, error) {
+	unfit := store.Check(ctx, w.tx, t.Key)
+	if unfit != nil && !errors.Is(unfit, validate.ErrValidation) {
+		return nil, unfit
+	}
+	prev, err := w.storedStatus(ctx, t)
+	if err != nil {
+		return nil, err
 	}
 	deployed := prev.Details.ConfigHash != ""
 	next := Status{
@@ -381,10 +401,10 @@ func (w Writer) reportFit(ctx context.Context, t Task, store config.Store) error
 		next.Description = unfitDescription(unfit, prev.Details.Running)
 		if prev.Variant == next.Variant && prev.Message == next.Message &&
 			prev.Description == next.Description {
-			return nil
+			return nil, nil
 		}
 	case prev.Message != unfitMessage:
-		return nil
+		return nil, nil
 	case !deployed:
 		next.Variant = status.VariantDisabled
 		next.Message = notDeployedMessage
@@ -403,7 +423,10 @@ func (w Writer) reportFit(ctx context.Context, t Task, store config.Store) error
 			next.Description += " Deploy the task to run it."
 		}
 	}
-	return w.status.Set(ctx, &next)
+	if err = w.status.Set(ctx, &next); err != nil {
+		return nil, err
+	}
+	return &next, nil
 }
 
 // unfitDescription returns the description of the error status of a task whose config
@@ -523,7 +546,7 @@ func (w Writer) Copy(ctx context.Context, key Key, name string) (Task, error) {
 			if res.Config, err = store.Read(ctx, w.tx, newKey); err != nil {
 				return Task{}, err
 			}
-			if err = w.reportFit(ctx, res, store); err != nil {
+			if _, err = w.reportFit(ctx, res, store); err != nil {
 				return Task{}, err
 			}
 		} else if !errors.Is(err, query.ErrNotFound) {

@@ -84,8 +84,6 @@ interface Format {
 }
 
 const TOPIC_INPUT_PROPS = { placeholder: "plant/line1/telemetry" } as const;
-// A topic added by name has no topic yet, so its details open on the topic.
-const EMPTY_TOPIC_INPUT_PROPS = { ...TOPIC_INPUT_PROPS, autoFocus: true } as const;
 
 /** @returns the messages of the entries' ICDs, reading the open one from its form. */
 const readMessages = async (
@@ -515,7 +513,7 @@ const TopicDetails: FC<TopicDetailsProps> = ({
             path={path.topic}
             label="Topic"
             padHelpText={false}
-            inputProps={topic === "" ? EMPTY_TOPIC_INPUT_PROPS : TOPIC_INPUT_PROPS}
+            inputProps={TOPIC_INPUT_PROPS}
           />
           {reads.length === 1 && (
             <ICD.MessageFormatField
@@ -540,7 +538,8 @@ const TopicDetails: FC<TopicDetailsProps> = ({
             key={device.key}
             payload={read}
             source={topic}
-            duration={Device.BROWSE_DURATION}
+            pendingMessage={Device.LISTENING}
+            emptyMessage={`No message on ${topic} in ${Device.BROWSE_DURATION.seconds} seconds.`}
             sample={(client) => Device.sampleTopic(client, device, topic)}
           />
         )}
