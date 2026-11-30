@@ -206,8 +206,8 @@ var _ = Describe("Unresolved", func() {
 			From: "ns=2;s=Temp",
 			Node: "nsu=urn:plc;s=Temp",
 		})
-		_, err := e.svc.NewWriter(tx).Apply(ctx, s.Key, resolve)
-		Expect(err).To(MatchError(ContainSubstring("duplicates the read")))
+		Expect(e.svc.NewWriter(tx).Apply(ctx, s.Key, resolve)).Error().
+			To(MatchError(ContainSubstring("duplicates the read")))
 	})
 
 	It("Should move a resolved binding by key and keep a concurrent edit", func(
