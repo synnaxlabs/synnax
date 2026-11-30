@@ -75,7 +75,7 @@ var _ = Describe("Handler", func() {
 			req device.CreateRequest,
 		) (device.CreateResponse, error) {
 			received = req
-			return device.CreateResponse(req), nil
+			return device.CreateResponse{Devices: req.Devices}, nil
 		})
 		pbDev := MustSucceed(devicepb.DeviceToPB(t7))
 		res := MustSucceed(grpcdevice.NewLabJackDeviceCreateServiceClient(conn).Exec(
