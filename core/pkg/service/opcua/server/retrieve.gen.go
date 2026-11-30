@@ -241,7 +241,12 @@ func newIndexes() indexes {
 					return false
 				})
 			},
-			Retarget: func(e *Server, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Server,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i5 := range e.Unresolved {
 					switch v6 := e.Unresolved[i5].Variant.(type) {
 					case ReadUnresolved:
@@ -251,6 +256,7 @@ func newIndexes() indexes {
 						e.Unresolved[i5].Variant = v6
 					}
 				}
+				return nil
 			},
 		}),
 		unresolvedChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Server, channel.Key]{
@@ -300,7 +306,12 @@ func newIndexes() indexes {
 					return false
 				})
 			},
-			Retarget: func(e *Server, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Server,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i5 := range e.Unresolved {
 					switch v6 := e.Unresolved[i5].Variant.(type) {
 					case ReadUnresolved:
@@ -315,6 +326,7 @@ func newIndexes() indexes {
 						e.Unresolved[i5].Variant = v6
 					}
 				}
+				return nil
 			},
 		}),
 		search: gorp.NewSearchIndex[Key, Server](
