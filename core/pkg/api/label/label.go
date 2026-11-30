@@ -212,7 +212,8 @@ func (s *Service) Add(
 		resource.TypeNIChassis, resource.TypeNIDevice, resource.TypeOPCUAServer,
 		resource.TypeArcDirectory, resource.TypeSecret, resource.TypeCertificate,
 		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
-		resource.TypeMqttBroker:
+		resource.TypeMqttBroker,
+		resource.TypeKafkaCluster:
 	}
 	return struct{}{}, unlabeled(req.ID)
 }
@@ -252,7 +253,8 @@ func (s *Service) Remove(
 		resource.TypeNIChassis, resource.TypeNIDevice, resource.TypeOPCUAServer,
 		resource.TypeArcDirectory, resource.TypeSecret, resource.TypeCertificate,
 		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
-		resource.TypeMqttBroker:
+		resource.TypeMqttBroker,
+		resource.TypeKafkaCluster:
 	}
 	return struct{}{}, unlabeled(req.ID)
 }

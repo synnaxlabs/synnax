@@ -590,7 +590,7 @@ synnax::task::Status wait_for_task_status(
     x::telem::TimeSpan timeout = 5 * x::telem::SECOND
 ) {
     synnax::task::Status result;
-    x::testutil::eventually(
+    const auto waited = x::testutil::eventually(
         [&]() {
             auto [frame, err] = streamer.read();
             if (err) return false;
@@ -605,10 +605,9 @@ synnax::task::Status wait_for_task_status(
             return false;
         },
         [&]() { return "Timed out waiting for task status"; },
-        file,
-        line,
         std::chrono::duration_cast<std::chrono::milliseconds>(timeout.chrono())
     );
+    if (!waited) ADD_FAILURE_AT(file, line) << waited.message();
     return result;
 }
 
@@ -622,11 +621,12 @@ synnax::task::Status wait_for_task_status(
     )
 
 #define EVENTUALLY(condition, failure_message, ...)                                    \
-    ::x::testutil::eventually(                                                         \
-        condition,                                                                     \
-        failure_message,                                                               \
-        __FILE__,                                                                      \
-        __LINE__ __VA_OPT__(, ) __VA_ARGS__                                            \
+    GTEST_ASSERT_(                                                                     \
+        ::x::testutil::eventually(                                                     \
+            condition,                                                                 \
+            failure_message __VA_OPT__(, ) __VA_ARGS__                                 \
+        ),                                                                             \
+        GTEST_NONFATAL_FAILURE_                                                        \
     )
 
 class TaskManagerTest : public testing::Test {
