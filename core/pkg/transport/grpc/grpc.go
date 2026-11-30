@@ -208,7 +208,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	// LABJACK DEVICE
 	t.LabJackDeviceCreate = noop.UnaryServer[apilabjackdevice.CreateRequest, apilabjackdevice.CreateResponse]{}
 	t.LabJackDeviceRetrieve = noop.UnaryServer[apilabjackdevice.RetrieveRequest, apilabjackdevice.RetrieveResponse]{}
-	t.LabJackDeviceDispatch = noop.UnaryServer[apilabjackdevice.DispatchRequest, struct{}]{}
+	t.LabJackDeviceDispatch = noop.UnaryServer[apilabjackdevice.DispatchRequest, apilabjackdevice.DispatchResponse]{}
 	t.LabJackDeviceDelete = noop.UnaryServer[apilabjackdevice.DeleteRequest, struct{}]{}
 	// MQTT BROKER
 	t.MQTTBrokerCreate = noop.UnaryServer[
@@ -233,7 +233,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.EtherCATSlaveUpdate = noop.UnaryServer[ethercatslave.UpdateRequest, struct{}]{}
 	t.EtherCATSlaveDispatch = noop.UnaryServer[
 		ethercatslave.DispatchRequest,
-		struct{},
+		ethercatslave.DispatchResponse,
 	]{}
 	t.EtherCATSlaveDelete = noop.UnaryServer[ethercatslave.DeleteRequest, struct{}]{}
 	t.EtherCATSlaveRetrieve = noop.UnaryServer[
@@ -360,18 +360,18 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	// SECRET
 	t.SecretSet = noop.UnaryServer[apisecret.SetRequest, apisecret.SetResponse]{}
 	t.SecretDelete = noop.UnaryServer[apisecret.DeleteRequest, struct{}]{}
-	t.SecretDispatch = noop.UnaryServer[apisecret.DispatchRequest, struct{}]{}
+	t.SecretDispatch = noop.UnaryServer[apisecret.DispatchRequest, apisecret.DispatchResponse]{}
 	t.SecretGrantCreate = noop.UnaryServer[apisecret.GrantCreateRequest, apisecret.GrantCreateResponse]{}
 
 	// CERTIFICATE
-	t.CertificateDispatch = noop.UnaryServer[apicertificate.DispatchRequest, struct{}]{}
+	t.CertificateDispatch = noop.UnaryServer[apicertificate.DispatchRequest, apicertificate.DispatchResponse]{}
 
 	// IMPORT/EXPORT
 	t.ImExImport = noop.UnaryServer[imex.ImportRequest, imex.ImportResponse]{}
 	t.ImExExport = noop.UnaryServer[imex.ExportRequest, imex.ExportResponse]{}
 
 	// ARC
-	t.ArcDispatch = noop.UnaryServer[apiarc.DispatchRequest, struct{}]{}
+	t.ArcDispatch = noop.UnaryServer[apiarc.DispatchRequest, apiarc.DispatchResponse]{}
 	t.ArcUpdateTask = noop.UnaryServer[apiarc.UpdateTaskRequest, apiarc.UpdateTaskResponse]{}
 	t.ArcRetrieveDirectory = noop.UnaryServer[
 		apiarcdirectory.RetrieveRequest,
@@ -381,7 +381,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		apiarc.CreateDirectoryRequest,
 		apiarc.CreateDirectoryResponse,
 	]{}
-	t.ArcDispatchDirectory = noop.UnaryServer[apiarc.DispatchDirectoryRequest, struct{}]{}
+	t.ArcDispatchDirectory = noop.UnaryServer[apiarc.DispatchDirectoryRequest, apiarc.DispatchDirectoryResponse]{}
 	t.ArcDeleteDirectory = noop.UnaryServer[apiarc.DeleteDirectoryRequest, struct{}]{}
 	t.ArcLSP = noop.StreamServer[apiarc.LSPMessage, apiarc.LSPMessage]{}
 
