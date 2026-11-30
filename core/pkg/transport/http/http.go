@@ -11,6 +11,7 @@ package http
 
 import (
 	"github.com/synnaxlabs/freighter/http"
+	"github.com/synnaxlabs/freighter/noop"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/access/policy"
 	"github.com/synnaxlabs/synnax/pkg/api/access/role"
@@ -81,10 +82,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 		AuthMethods: unary[struct{}, auth.MethodsResponse](
 			router,
 			"/api/v1/auth/methods",
-		),
-		AuthChangePassword: unary[password.ChangeRequest, struct{}](
-			router,
-			"/api/v1/auth/change-password",
 		),
 		AuthSessionCreate: unary[session.CreateRequest, session.CreateResponse](
 			router,
@@ -890,10 +887,11 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/status/delete",
 		),
-		StatusSetByKeyOrName: unary[status.SetByKeyOrNameRequest, status.SetByKeyOrNameResponse](
-			router,
-			"/api/v1/status/set-by-key-or-name",
-		),
+		// The Driver alone sets statuses by key or name, through gRPC.
+		StatusSetByKeyOrName: noop.UnaryServer[
+			status.SetByKeyOrNameRequest,
+			status.SetByKeyOrNameResponse,
+		]{},
 		StatusDispatch: unary[status.DispatchRequest, status.DispatchResponse](
 			router,
 			"/api/v1"+api.PathStatusDispatch,
@@ -942,10 +940,8 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/secret/grant/create",
 		),
-		SecretResolve: unary[secret.ResolveRequest, secret.ResolveResponse](
-			router,
-			"/api/v1/secret/resolve",
-		),
+		// Racks alone resolve secrets, through gRPC.
+		SecretResolve: noop.UnaryServer[secret.ResolveRequest, secret.ResolveResponse]{},
 
 		// CERTIFICATE
 		CertificateCreate: unary[certificate.CreateRequest, certificate.CreateResponse](
@@ -968,10 +964,8 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1"+api.PathCertificateDispatch,
 		),
-		CertificateRefresh: unary[certificate.RefreshRequest, struct{}](
-			router,
-			"/api/v1/certificate/refresh",
-		),
+		// Racks alone refresh certificates, through gRPC.
+		CertificateRefresh: noop.UnaryServer[certificate.RefreshRequest, struct{}]{},
 
 		// IMPORT/EXPORT
 		ImExImport: unary[imex.ImportRequest, imex.ImportResponse](

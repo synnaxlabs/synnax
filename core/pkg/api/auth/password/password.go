@@ -101,47 +101,6 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	}, nil
 }
 
-// ChangeRequest replaces the password that its credentials prove.
-type ChangeRequest struct {
-	auth.Credentials
-	// NewPassword is the password that replaces the proven one.
-	NewPassword string `json:"new_password"`
-}
-
-// PrepareChange checks the credentials of req and hashes its new password. It returns
-// [auth.ErrInvalidCredentials] when the credentials match no password, and a validation
-// error when the password method is off or the new password is empty.
-func (s *Service) PrepareChange(
-	ctx context.Context,
-	req ChangeRequest,
-) (password.Hash, error) {
-	if err := s.auth.Accepts(auth.MethodPassword); err != nil {
-		return password.Hash{}, err
-	}
-	return s.password.HashProven(
-		ctx,
-		auth.PasswordProof{Credentials: req.Credentials},
-		req.NewPassword,
-	)
-}
-
-// Change stores the password that PrepareChange hashed and ends every session the old
-// password opened, the caller's included. It returns [auth.ErrInvalidCredentials] when
-// the password changed after its proof.
-func (s *Service) Change(
-	ctx context.Context,
-	tx gorp.Tx,
-	_ ChangeRequest,
-	hash password.Hash,
-) (struct{}, error) {
-	identity, _ := hash.Proven()
-	if err := s.password.NewWriter(tx).
-		SetHash(ctx, identity.Subject, hash); err != nil {
-		return struct{}{}, err
-	}
-	return struct{}{}, s.auth.NewWriter(tx).RevokeCredential(ctx, identity.Credential)
-}
-
 // CreateRequest gives a user its first password.
 type CreateRequest struct {
 	// Subject is the user to give the password. Empty means the caller.
