@@ -744,10 +744,9 @@ var _ = Describe("Cutover", func() {
 		ctx SpecContext,
 	) {
 		dev := e.create(ctx, opcMake, map[string]any{"endpoint": "localhost:4840"})
-		moved := v2.WriteConfig{}
+		var moved, gone v2.WriteConfig
 		moved.Key = uuid.New()
 		moved.Device = dev.Key
-		gone := v2.WriteConfig{}
 		gone.Key = uuid.New()
 		gone.Device = "missing"
 		stored := MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[

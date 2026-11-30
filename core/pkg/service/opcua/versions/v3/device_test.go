@@ -66,8 +66,9 @@ var _ = Describe("Server keys", func() {
 	It("Should key stored configs by their legacy device", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		read := v2.ReadConfig{Device: legacyKey}
+		var read v2.ReadConfig
 		read.Key = uuid.New()
+		read.Device = legacyKey
 		write := writeConfig(legacyKey)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := gorp.NewCreate[uuid.UUID, v2.ReadConfig]().
