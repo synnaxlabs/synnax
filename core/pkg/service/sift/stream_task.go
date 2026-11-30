@@ -250,7 +250,7 @@ type progress struct {
 	// sent is the time before which Sift has every sample of the task.
 	sent telem.TimeStamp
 	// samples counts the values Sift confirmed since the task started.
-	samples int64
+	samples uint64
 }
 
 // from returns the saved positions of the task, and the channels that are behind them.

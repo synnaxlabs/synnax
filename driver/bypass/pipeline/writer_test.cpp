@@ -10,6 +10,7 @@
 #include "gtest/gtest.h"
 
 #include "freighter/cpp/freighter.h"
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/sync/list.h"
 #include "x/cpp/testutil/testutil.h"
 
@@ -57,6 +58,7 @@ TEST(WriterTest, RewrittenFrameReachesBusOnce) {
         x::breaker::Config{.base_interval = x::telem::MICROSECOND * 10}
     );
     ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_GE(server->writes->size(), 3);
     ASSERT_TRUE(pipeline.stop());
     std::vector<uint64_t> received;

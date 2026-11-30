@@ -23,7 +23,7 @@ import {
   compare,
   id,
   json,
-  type payload,
+  payload,
   search,
   TimeSpan,
   TimeStamp,
@@ -1546,6 +1546,7 @@ const Content = ({
                 message={format?.message.key}
                 onChange={(icdKey, message) => setFormat({ icd: icdKey, message })}
                 onClear={() => setFormat(null)}
+                formats={payload.FORMATS}
                 helpText={FORMAT_HELP}
                 padHelpText
               />

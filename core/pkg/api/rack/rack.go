@@ -97,6 +97,9 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 type (
 	CreateRequest struct {
 		Racks []rack.Rack `json:"racks"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key"`
 	}
 	CreateResponse struct {
 		Racks []rack.Rack `json:"racks"`
@@ -111,13 +114,15 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	if err := s.rack.NewWriter(tx).CreateMany(ctx, &req.Racks); err != nil {
+	if err := s.rack.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		CreateMany(ctx, &req.Racks); err != nil {
 		return CreateResponse{}, err
 	}
 	if err := s.attachReadableStatuses(ctx, tx, req.Racks); err != nil {
 		return CreateResponse{}, err
 	}
-	return CreateResponse(req), nil
+	return CreateResponse{Racks: req.Racks}, nil
 }
 
 func (s *Service) attachReadableStatuses(

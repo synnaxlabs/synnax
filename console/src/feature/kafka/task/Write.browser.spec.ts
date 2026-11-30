@@ -100,7 +100,7 @@ const createTarget = async (
     key: "t1",
     topic: "plant.pumps",
     icd: ic.key,
-    message: { message: message.key, bindings: ICD.Write.suit([], fields) },
+    message: { message: message.key, bindings: ICD.Write.suit([], message) },
     ...overrides,
   });
   return { ic, message, target };
@@ -653,6 +653,45 @@ describe("Kafka Write form", () => {
     expect(saved.messages).toHaveLength(1);
   });
 
+  it("should send a picked text message format from a new target", async () => {
+    const level = icd.textFieldZ.parse({
+      name: "level",
+      encoding: "delimited",
+      position: 1,
+    });
+    const message = icd.messageZ.parse({
+      name: uniqueName("line"),
+      payload: { format: "text", fields: [level] },
+    });
+    const ic = await client.icds.create({
+      name: uniqueName("line"),
+      messages: [message],
+    });
+    const { dev, draft } = await renderWrite();
+    const { answered } = await answerScan(dev, "sample", {
+      browse: { data: browseOf(listTopic(TOPIC)) },
+      sample: { data: sampleOfTopic(TOPIC, createShape(["pump-1"], 2, "/mode")) },
+    });
+    const dialog = await clickAddTargets();
+    await answered;
+    await dialog.findByText("/mode");
+    fireEvent.click(dialog.getByRole("checkbox", { name: `Pick ${TOPIC}` }));
+    await pickMessageFormat("Select message format", message.name, ic.name);
+    fireEvent.click(dialog.getByRole("button", { name: "Add 1 target" }));
+    await waitFor(async () =>
+      expect(await retrieveTargets(draft.key)).toMatchObject([
+        {
+          topic: TOPIC,
+          icd: ic.key,
+          message: {
+            message: message.key,
+            bindings: [{ type: "channel", field: level.key, channel: 0 }],
+          },
+        },
+      ]),
+    );
+  });
+
   it("should show the shapes of the records again after the message format is cleared", async () => {
     const { ic, message } = await createTarget([createField("speed", "float")]);
     const { dev } = await renderWrite();
@@ -672,6 +711,37 @@ describe("Kafka Write form", () => {
     fireEvent.click(await select.findByText("No message format"));
     await dialog.findByText("/mode");
     expect(dialog.queryByText(note)).toBeNull();
+  });
+
+  it("should send a text message picked in the pane of a target", async () => {
+    const { target, message } = await createTarget([createField("speed", "float")]);
+    const level = icd.textFieldZ.parse({
+      name: "level",
+      encoding: "delimited",
+      position: 1,
+    });
+    const text = icd.messageZ.parse({
+      name: uniqueName("line"),
+      payload: { format: "text", fields: [level] },
+    });
+    const textICD = await client.icds.create({
+      name: uniqueName("line"),
+      messages: [text],
+    });
+    const { draft } = await renderWrite([target]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /JSON.*No key/ }));
+    await pickMessageFormat(message.name, text.name, textICD.name);
+    await waitFor(async () =>
+      expect(await retrieveTargets(draft.key)).toMatchObject([
+        {
+          icd: textICD.key,
+          message: {
+            message: text.key,
+            bindings: [{ type: "channel", field: level.key, channel: 0 }],
+          },
+        },
+      ]),
+    );
   });
 
   it("should show the topic and record key of a target", async () => {

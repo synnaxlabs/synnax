@@ -14,6 +14,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
 
@@ -169,6 +170,7 @@ TEST_F(SingleChannelAnalogWriteTest, testStartClaimsFreshHardware) {
     auto wt = create_task(std::make_unique<hardware::mock::Writer<double>>());
 
     wt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
     EXPECT_EQ(make_hw_calls, 1);
     // The fixture and the running sink both hold the mock.
@@ -248,6 +250,7 @@ TEST_F(SingleChannelAnalogWriteTest, testBasicAnalogWrite) {
     );
 
     wt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
     const auto first_state = ctx->statuses[0];
     EXPECT_EQ(first_state.owner, synnax::task::resource_id(task.key));
@@ -307,6 +310,7 @@ TEST_F(SingleChannelAnalogWriteTest, testLastWriteWins) {
     );
 
     wt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(
         mock_streamer_factory->streamer_opens.load(std::memory_order_acquire),
         1
@@ -316,8 +320,6 @@ TEST_F(SingleChannelAnalogWriteTest, testLastWriteWins) {
     auto last_write = written_data->back();
     ASSERT_EQ(last_write.size(), 2);
     ASSERT_EQ(last_write.at(1), 3.0);
-
-    wt->stop("stop_cmd", true);
 }
 
 /// @brief creates a function generator channel with no Synnax channels.
@@ -424,6 +426,7 @@ TEST_F(SingleChannelAnalogWriteTest, testFunctionGeneratorIsNotCommanded) {
         std::make_unique<hardware::mock::Writer<double>>(written_data)
     );
     wt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(mock_writer_factory->writes->size(), 2);
     wt->stop("stop_cmd", true);
     ASSERT_EQ(written_data->size(), 1);
@@ -594,11 +597,13 @@ TEST_F(SharedIndexWriteTest, testSecondTaskFails) {
     this->create_task("first_task", 0, first);
     this->create_task("second_task", 1, second);
     first.write_task->start("start_first", this->cancel);
+    x::defer::defer stop([&] { first.write_task->stop("stop_first", true); });
     ASSERT_EVENTUALLY_EQ(
         first.writers->writers_open.load(std::memory_order_acquire),
         1
     );
     second.write_task->start("start_second", this->cancel);
+    x::defer::defer stop_second([&] { second.write_task->stop("stop_second", true); });
     ASSERT_EVENTUALLY_GE(second.ctx->snapshot().size(), 2);
     const auto failed = second.ctx->snapshot().back();
     EXPECT_EQ(failed.variant, synnax::status::VARIANT_ERROR);
@@ -609,7 +614,6 @@ TEST_F(SharedIndexWriteTest, testSecondTaskFails) {
     for (const auto &status: first.ctx->snapshot())
         EXPECT_NE(status.variant, synnax::status::VARIANT_ERROR);
     first.write_task->stop("stop_first", true);
-    second.write_task->stop("stop_second", true);
 }
 
 /// @brief a task should reopen its writer after a stop, and a stopped task should
@@ -620,13 +624,14 @@ TEST_F(SharedIndexWriteTest, testRestartIgnoresReleasedWriter) {
     this->create_task("second_task", 1, second);
     for (size_t i = 1; i <= 3; i++) {
         first.write_task->start("start_first", this->cancel);
+        x::defer::defer stop([&] { first.write_task->stop("stop_first", true); });
         ASSERT_EVENTUALLY_EQ(
             first.writers->writers_open.load(std::memory_order_acquire),
             i
         );
-        first.write_task->stop("stop_first", true);
     }
     second.write_task->start("start_second", this->cancel);
+    x::defer::defer stop_second([&] { second.write_task->stop("stop_second", true); });
     ASSERT_EVENTUALLY_EQ(
         second.writers->writers_open.load(std::memory_order_acquire),
         1
