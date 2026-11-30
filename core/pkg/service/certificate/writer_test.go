@@ -42,6 +42,25 @@ var _ = Describe("Writer", func() {
 	BeforeEach(func(ctx SpecContext) { e = newEnv(ctx, telem.Hour) })
 
 	Describe("Create", func() {
+		It("Should save a stored certificate and its private key",
+			func(ctx SpecContext) {
+				key := newKey()
+				c := stored("Plant", newCertificate(key, "plant", time.Hour))
+				Expect(e.write(ctx, func(w certificate.Writer) error {
+					return w.Create(ctx, &c, encodeKey(key))
+				})).To(Succeed())
+				got := e.retrieve(ctx, c.Base().Key)
+				Expect(storedOf(got).Details.Subject).To(Equal("CN=plant"))
+				Expect(e.resolveKey(ctx, got)).To(Equal(encodeKey(key)))
+			},
+		)
+		It("Should save a file certificate", func(ctx SpecContext) {
+			c := file("Plant", coreRack)
+			Expect(e.write(ctx, func(w certificate.Writer) error {
+				return w.Create(ctx, &c, nil)
+			})).To(Succeed())
+			Expect(fileOf(e.retrieve(ctx, c.Base().Key)).Rack).To(Equal(coreRack))
+		})
 		It("Should refuse a key that exists", func(ctx SpecContext) {
 			pemText := newCertificate(newKey(), "plant", 24*time.Hour)
 			c := e.create(ctx, stored("Plant", pemText), nil)

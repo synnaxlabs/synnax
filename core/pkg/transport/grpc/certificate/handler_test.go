@@ -67,6 +67,32 @@ var _ = Describe("Create", func() {
 	})
 })
 
+var _ = Describe("Set", func() {
+	It("Should decode a stored certificate input", func(ctx SpecContext) {
+		var received certificate.SetRequest
+		transport.CertificateSet.BindHandler(func(
+			_ context.Context,
+			req certificate.SetRequest,
+		) (certificate.SetResponse, error) {
+			received = req
+			return certificate.SetResponse{}, nil
+		})
+		client := grpccertificate.NewCertificateSetServiceClient(conn)
+		MustSucceed(client.Exec(ctx, &grpccertificate.SetRequest{
+			Certificates: []*grpccertificate.Input{{
+				Name:   "Plant",
+				Source: string(secret.SourceStored),
+				Pem:    "pem",
+			}},
+		}))
+		Expect(received.Certificates).To(Equal([]certificate.Input{{
+			Name:   "Plant",
+			Source: secret.SourceStored,
+			Pem:    "pem",
+		}}))
+	})
+})
+
 var _ = Describe("Refresh", func() {
 	It("Should decode the key and the details", func(ctx SpecContext) {
 		var received certificate.RefreshRequest

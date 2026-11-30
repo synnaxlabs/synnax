@@ -154,6 +154,23 @@ var _ = Describe("ServiceConfig", func() {
 
 var _ = Describe("Service", func() {
 	Describe("Create", func() {
+		It("Should create a stored certificate and return its key",
+			func(ctx SpecContext) {
+				u := createUser(ctx)
+				grant(ctx, u.ResourceID(), creates, certificateType, statusType)
+				certPEM, _ := certtestutil.NewPair()
+				res := MustSucceed(create(AuthedCtx(ctx, u),
+					apicertificate.CreateRequest{Certificates: []apicertificate.Input{{
+						Source: secret.SourceStored,
+						Name:   "Plant",
+						Pem:    certPEM,
+					}}},
+				))
+				Expect(res.Certificates).To(HaveLen(1))
+				c := retrieveCertificate(ctx, res.Certificates[0].Base().Key)
+				Expect(storedOf(c).Details.Subject).To(Equal("CN=plant"))
+			},
+		)
 		It("Should refuse a certificate whose key exists", func(ctx SpecContext) {
 			u := createUser(ctx)
 			grant(ctx, u.ResourceID(), creates, certificateType, statusType)
