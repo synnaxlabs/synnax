@@ -367,7 +367,7 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Creates the ranges. Change labels with the label client.
+   * Creates the ranges. Change labels with {@link Client.editLabels}.
    * @throws {ValidationError} if a range with a carried key exists.
    */
   async create(range: New): Promise<Range>;
