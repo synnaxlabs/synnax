@@ -23,6 +23,9 @@ func channelNamesMiddleware(namer *apichannel.Namer) freighter.Middleware {
 		next freighter.Next,
 	) (freighter.Context, error) {
 		oCtx, err := next(ctx)
+		if err == nil {
+			return oCtx, nil
+		}
 		return oCtx, namer.Name(ctx, auth.GetSubject(ctx), err)
 	})
 }
