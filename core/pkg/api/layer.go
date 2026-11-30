@@ -333,7 +333,6 @@ type Transport struct {
 		mqttbroker.RetrieveRequest,
 		mqttbroker.RetrieveResponse,
 	]
-	MQTTBrokerUpdate   freighter.UnaryServer[mqttbroker.UpdateRequest, struct{}]
 	MQTTBrokerDispatch freighter.UnaryServer[mqttbroker.DispatchRequest, struct{}]
 	MQTTBrokerDelete   freighter.UnaryServer[mqttbroker.DeleteRequest, struct{}]
 
@@ -710,7 +709,6 @@ func (l *Layer) BindTo(t Transport) {
 		// MQTT BROKER
 		t.MQTTBrokerCreate,
 		t.MQTTBrokerRetrieve,
-		t.MQTTBrokerUpdate,
 		t.MQTTBrokerDispatch,
 		t.MQTTBrokerDelete,
 
@@ -1057,7 +1055,6 @@ func (l *Layer) BindTo(t Transport) {
 	// MQTT BROKER
 	t.MQTTBrokerCreate.BindHandler(bind.Write(l.binder, l.MQTTBroker.Create))
 	t.MQTTBrokerRetrieve.BindHandler(bind.Read(l.binder, l.MQTTBroker.Retrieve))
-	t.MQTTBrokerUpdate.BindHandler(bind.Write(l.binder, l.MQTTBroker.Update))
 	t.MQTTBrokerDispatch.BindHandler(bind.Write(l.binder, l.MQTTBroker.Dispatch))
 	t.MQTTBrokerDelete.BindHandler(bind.Write(l.binder, l.MQTTBroker.Delete))
 

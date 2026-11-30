@@ -221,14 +221,5 @@ var _ = Describe("Signals", Ordered, func() {
 		Expect(dispatched.DispatchKey).To(Equal("dk"))
 		Expect(dispatched.Actions).To(HaveLen(1))
 		Expect(dispatched.Actions[0].Set.Path).To(Equal([]string{"name"}))
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).ApplyUpdate(ctx, b.Key, broker.Update{
-				Variant: broker.ConfigurationUpdate{},
-			})
-		})).To(Succeed())
-		updated := next()
-		Expect(updated.Actions).To(HaveLen(3))
-		Expect(updated.Actions[0].Set.Path).To(Equal([]string{"reads"}))
-		Expect(updated.Actions[2].Set.Path).To(Equal([]string{"edge_commands"}))
 	})
 })

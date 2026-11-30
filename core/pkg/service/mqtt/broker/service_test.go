@@ -212,20 +212,6 @@ var _ = Describe("Service", func() {
 			Exec(ctx, tx)).To(Succeed())
 		return s
 	}
-	identity := func(b broker.Broker) broker.Identity {
-		return broker.Identity{
-			Rack:      b.Rack,
-			Name:      b.Name,
-			Host:      b.Host,
-			Port:      b.Port,
-			Transport: b.Transport,
-			Auth:      b.Auth,
-			ClientID:  b.ClientID,
-			KeepAlive: b.KeepAlive,
-			Sparkplug: b.Sparkplug,
-		}
-	}
-
 	Describe("OpenService", func() {
 		DescribeTable("Should reject a config missing a required field",
 			func(ctx SpecContext, field string, unset func(*broker.ServiceConfig)) {
@@ -561,144 +547,6 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	Describe("ApplyUpdate", func() {
-		It("Should write the identity group and keep the bindings", func(
-			ctx SpecContext,
-		) {
-			b := newBroker()
-			b.Reads = []broker.Read{sparkplugRead("", "Pressure")}
-			Expect(svc.NewWriter(tx).Create(ctx, &b)).To(Succeed())
-			update := identity(b)
-			update.Name = "Renamed"
-			update.Port = new(uint16(8883))
-			update.ClientID = new("plant-core")
-			update.KeepAlive = 60 * telem.Second
-			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, b.Key, broker.Update{
-				Variant: broker.IdentityUpdate{Identity: update},
-			})).To(Succeed())
-			got := retrieve(ctx, b.Key)
-			Expect(got.Name).To(Equal("Renamed"))
-			Expect(*got.Port).To(Equal(uint16(8883)))
-			Expect(*got.ClientID).To(Equal("plant-core"))
-			Expect(got.KeepAlive).To(Equal(60 * telem.Second))
-			Expect(got.Reads).To(Equal(b.Reads))
-			Expect(retrieveStatus(ctx, b.Key).Name).To(Equal("Renamed"))
-		})
-
-		It("Should write the configuration group and keep the connection", func(
-			ctx SpecContext,
-		) {
-			b := create(ctx)
-			configuration := broker.Configuration{
-				Reads:        []broker.Read{sparkplugRead("", "Pressure")},
-				Writes:       []broker.Write{sparkplugWrite("Speed")},
-				EdgeCommands: []broker.EdgeCommand{edgeCommand("Setpoint")},
-			}
-			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, b.Key, broker.Update{
-				Variant: broker.ConfigurationUpdate{Configuration: configuration},
-			})).To(Succeed())
-			got := retrieve(ctx, b.Key)
-			Expect(identity(got)).To(Equal(identity(b)))
-			Expect(got.Reads).To(Equal(configuration.Reads))
-			Expect(got.Writes).To(Equal(configuration.Writes))
-			Expect(got.EdgeCommands).To(Equal(configuration.EdgeCommands))
-		})
-
-		It("Should move the status with the rack", func(ctx SpecContext) {
-			b := create(ctx)
-			update := identity(b)
-			update.Rack = createRack(ctx, broker.Integration)
-			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, b.Key, broker.Update{
-				Variant: broker.IdentityUpdate{Identity: update},
-			})).To(Succeed())
-			Expect(retrieveStatus(ctx, b.Key).Details.Rack).To(Equal(update.Rack))
-		})
-
-		It("Should reject a move to a rack of which a certificate is not a file", func(
-			ctx SpecContext,
-		) {
-			ca := createFileCertificate(ctx, rackSvc.EmbeddedKey, false)
-			b := newBroker()
-			b.Transport = tls(&ca, nil)
-			Expect(svc.NewWriter(tx).Create(ctx, &b)).To(Succeed())
-			update := identity(b)
-			update.Rack = createRack(ctx, broker.Integration)
-			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, b.Key, broker.Update{
-				Variant: broker.IdentityUpdate{Identity: update},
-			})).To(MatchError(validate.ErrValidation))
-			Expect(retrieve(ctx, b.Key).Rack).To(Equal(b.Rack))
-		})
-
-		It("Should reject a move to a rack of which the password is not a file", func(
-			ctx SpecContext,
-		) {
-			b := newBroker()
-			b.Auth = username(createFileSecret(ctx, rackSvc.EmbeddedKey))
-			Expect(svc.NewWriter(tx).Create(ctx, &b)).To(Succeed())
-			update := identity(b)
-			update.Rack = createRack(ctx, broker.Integration)
-			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, b.Key, broker.Update{
-				Variant: broker.IdentityUpdate{Identity: update},
-			})).To(MatchError(validate.ErrValidation))
-			Expect(retrieve(ctx, b.Key).Rack).To(Equal(b.Rack))
-		})
-
-		DescribeTable(
-			"Should reject an invalid update",
-			func(ctx SpecContext, update func(broker.Broker) broker.Update) {
-				b := create(ctx)
-				Expect(svc.NewWriter(tx).ApplyUpdate(ctx, b.Key, update(b))).
-					To(MatchError(validate.ErrValidation))
-				Expect(retrieve(ctx, b.Key)).To(Equal(b))
-			},
-			Entry("no group", func(broker.Broker) broker.Update {
-				return broker.Update{}
-			}),
-			Entry("an identity without a name", func(b broker.Broker) broker.Update {
-				i := identity(b)
-				i.Name = ""
-				return broker.Update{Variant: broker.IdentityUpdate{Identity: i}}
-			}),
-			Entry("an identity with a fractional keep alive", func(
-				b broker.Broker,
-			) broker.Update {
-				i := identity(b)
-				i.KeepAlive = 2500 * telem.Millisecond
-				return broker.Update{Variant: broker.IdentityUpdate{Identity: i}}
-			}),
-			Entry("a configuration with a duplicate edge command", func(
-				broker.Broker,
-			) broker.Update {
-				return broker.Update{Variant: broker.ConfigurationUpdate{
-					Configuration: broker.Configuration{
-						EdgeCommands: []broker.EdgeCommand{
-							edgeCommand("Setpoint"),
-							edgeCommand("Setpoint"),
-						},
-					},
-				}}
-			}),
-		)
-
-		It("Should reject a move to a rack that does not run MQTT", func(
-			ctx SpecContext,
-		) {
-			b := create(ctx)
-			update := identity(b)
-			update.Rack = createRack(ctx)
-			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, b.Key, broker.Update{
-				Variant: broker.IdentityUpdate{Identity: update},
-			})).To(MatchError(validate.ErrValidation))
-			Expect(retrieve(ctx, b.Key).Rack).To(Equal(b.Rack))
-		})
-
-		It("Should return not found for a missing broker", func(ctx SpecContext) {
-			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, uuid.New(), broker.Update{
-				Variant: broker.ConfigurationUpdate{},
-			})).To(MatchError(query.ErrNotFound))
-		})
-	})
-
 	Describe("Apply", func() {
 		set := func(path string, value any) broker.Action {
 			return broker.NewSetAction(broker.SetPayload{
@@ -722,17 +570,108 @@ var _ = Describe("Service", func() {
 			Expect(retrieveStatus(ctx, b.Key).Name).To(Equal("Mixer"))
 		})
 
-		It("Should clear the port when an update leaves it out", func(
-			ctx SpecContext,
-		) {
+		It("Should clear the port on a nil set", func(ctx SpecContext) {
 			b := newBroker()
 			b.Port = new(uint16(8883))
 			Expect(svc.NewWriter(tx).Create(ctx, &b)).To(Succeed())
-			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, b.Key, broker.Update{
-				Variant: broker.IdentityUpdate{Identity: identity(newBroker())},
-			})).To(Succeed())
+			Expect(svc.NewWriter(tx).Apply(ctx, b.Key, set("port", nil))).To(Succeed())
 			Expect(retrieve(ctx, b.Key).Port).To(BeNil())
 		})
+
+		It("Should write the connection and keep the bindings", func(
+			ctx SpecContext,
+		) {
+			b := newBroker()
+			b.Reads = []broker.Read{sparkplugRead("", "Pressure")}
+			Expect(svc.NewWriter(tx).Create(ctx, &b)).To(Succeed())
+			Expect(svc.NewWriter(tx).Apply(
+				ctx,
+				b.Key,
+				set("client_id", "plant-core"),
+				set("keep_alive", 60*telem.Second),
+			)).To(Succeed())
+			got := retrieve(ctx, b.Key)
+			Expect(got.ClientID).To(HaveValue(Equal("plant-core")))
+			Expect(got.KeepAlive).To(Equal(60 * telem.Second))
+			Expect(got.Reads).To(Equal(b.Reads))
+		})
+
+		It("Should write the bindings and keep the connection", func(
+			ctx SpecContext,
+		) {
+			b := create(ctx)
+			reads := []broker.Read{sparkplugRead("", "Pressure")}
+			writes := []broker.Write{sparkplugWrite("Speed")}
+			edgeCommands := []broker.EdgeCommand{edgeCommand("Setpoint")}
+			Expect(svc.NewWriter(tx).Apply(
+				ctx,
+				b.Key,
+				set("reads", reads),
+				set("writes", writes),
+				set("edge_commands", edgeCommands),
+			)).To(Succeed())
+			got := retrieve(ctx, b.Key)
+			Expect(got.Host).To(Equal(b.Host))
+			Expect(got.Reads).To(Equal(reads))
+			Expect(got.Writes).To(Equal(writes))
+			Expect(got.EdgeCommands).To(Equal(edgeCommands))
+		})
+
+		It("Should move the status with the rack", func(ctx SpecContext) {
+			b := create(ctx)
+			r := createRack(ctx, broker.Integration)
+			Expect(svc.NewWriter(tx).Apply(ctx, b.Key, set("rack", r))).To(Succeed())
+			Expect(retrieveStatus(ctx, b.Key).Details.Rack).To(Equal(r))
+		})
+
+		It("Should reject a move to a rack of which a certificate is not a file", func(
+			ctx SpecContext,
+		) {
+			ca := createFileCertificate(ctx, rackSvc.EmbeddedKey, false)
+			b := newBroker()
+			b.Transport = tls(&ca, nil)
+			Expect(svc.NewWriter(tx).Create(ctx, &b)).To(Succeed())
+			r := createRack(ctx, broker.Integration)
+			Expect(svc.NewWriter(tx).Apply(ctx, b.Key, set("rack", r))).
+				To(MatchError(validate.ErrValidation))
+			Expect(retrieve(ctx, b.Key).Rack).To(Equal(b.Rack))
+		})
+
+		It("Should reject a move to a rack of which the password is not a file", func(
+			ctx SpecContext,
+		) {
+			b := newBroker()
+			b.Auth = username(createFileSecret(ctx, rackSvc.EmbeddedKey))
+			Expect(svc.NewWriter(tx).Create(ctx, &b)).To(Succeed())
+			r := createRack(ctx, broker.Integration)
+			Expect(svc.NewWriter(tx).Apply(ctx, b.Key, set("rack", r))).
+				To(MatchError(validate.ErrValidation))
+			Expect(retrieve(ctx, b.Key).Rack).To(Equal(b.Rack))
+		})
+
+		It("Should reject a move to a rack that does not run MQTT", func(
+			ctx SpecContext,
+		) {
+			b := create(ctx)
+			Expect(svc.NewWriter(tx).Apply(ctx, b.Key, set("rack", createRack(ctx)))).
+				To(MatchError(validate.ErrValidation))
+			Expect(retrieve(ctx, b.Key).Rack).To(Equal(b.Rack))
+		})
+
+		DescribeTable("Should reject an invalid write",
+			func(ctx SpecContext, act broker.Action) {
+				b := create(ctx)
+				Expect(svc.NewWriter(tx).Apply(ctx, b.Key, act)).
+					To(MatchError(validate.ErrValidation))
+				Expect(retrieve(ctx, b.Key)).To(Equal(b))
+			},
+			Entry("an empty name", set("name", "")),
+			Entry("a fractional keep alive", set("keep_alive", 2500*telem.Millisecond)),
+			Entry("a duplicate edge command", set("edge_commands", []broker.EdgeCommand{
+				edgeCommand("Setpoint"),
+				edgeCommand("Setpoint"),
+			})),
+		)
 
 		It("Should apply none of the actions when one fails", func(ctx SpecContext) {
 			b := create(ctx)
