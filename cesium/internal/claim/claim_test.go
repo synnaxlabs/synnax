@@ -294,8 +294,7 @@ var _ = Describe("Claim", func() {
 
 		It("Should return false when no region reaches the range", func() {
 			MustSucceed(s.Open(live(10 * telem.SecondTS)))
-			_, ok := s.ResourceAt((5 * telem.SecondTS).SpanRange(1))
-			Expect(ok).To(BeFalse())
+			Expect(s.ResourceAt((5 * telem.SecondTS).SpanRange(1))).To(BeNil())
 		})
 
 		It("Should wait for a region that is opening", func() {
@@ -349,6 +348,42 @@ var _ = Describe("Claim", func() {
 				To(invalid("1970-01-01T00:00:20Z - :25 (5s)"))
 		})
 
+		It("Should not move the start of a bounded claim forward", func() {
+			c := MustSucceed(s.Open(claim.Config[*int]{
+				Open:      open,
+				TimeRange: (10 * telem.SecondTS).Range(20 * telem.SecondTS),
+				Bounded:   true,
+			}))
+			Expect(c.MoveStart(15 * telem.SecondTS)).To(Succeed())
+			Expect(MustBeOk(s.ResourceAt((10 * telem.SecondTS).SpanRange(1)))).
+				To(BeIdenticalTo(c.Resource()))
+		})
+
+		DescribeTable(
+			"Should not move the start to or past the end of the region",
+			func(start telem.TimeStamp) {
+				c := MustSucceed(s.Open(claim.Config[*int]{
+					Open:      open,
+					TimeRange: (10 * telem.SecondTS).Range(20 * telem.SecondTS),
+				}))
+				Expect(c.MoveStart(start)).To(Succeed())
+				Expect(MustBeOk(s.ResourceAt((15 * telem.SecondTS).SpanRange(1)))).
+					To(BeIdenticalTo(c.Resource()))
+			},
+			Entry("at the end", 20*telem.SecondTS),
+			Entry("past the end", 25*telem.SecondTS),
+		)
+
+		It("Should not move the end back when the region already reaches it", func() {
+			c := MustSucceed(s.Open(claim.Config[*int]{
+				Open:      open,
+				TimeRange: (10 * telem.SecondTS).Range(20 * telem.SecondTS),
+			}))
+			Expect(c.Reach(15 * telem.SecondTS)).To(Succeed())
+			Expect(MustBeOk(s.ResourceAt((18 * telem.SecondTS).SpanRange(1)))).
+				To(BeIdenticalTo(c.Resource()))
+		})
+
 		It("Should refuse a move back that reaches another region", func() {
 			MustSucceed(s.Open(claim.Config[*int]{
 				Open:      open,
@@ -376,17 +411,23 @@ var _ = Describe("Claim", func() {
 		It("Should report the last claim of a region", func() {
 			a := MustSucceed(s.Open(live(10 * telem.SecondTS)))
 			b := MustSucceed(s.Open(live(20 * telem.SecondTS)))
-			_, last := a.Release()
+			res, last := a.Release()
 			Expect(last).To(BeFalse())
-			res, last := b.Release()
+			Expect(res).To(BeIdenticalTo(b.Resource()))
+			res, last = b.Release()
 			Expect(last).To(BeTrue())
-			Expect(*res).To(Equal(1))
-			_, ok := s.ResourceAt((15 * telem.SecondTS).SpanRange(1))
-			Expect(ok).To(BeFalse())
+			Expect(res).To(HaveValue(Equal(1)))
+			Expect(s.ResourceAt((15 * telem.SecondTS).SpanRange(1))).To(BeNil())
 		})
 	})
 
 	Describe("Use", func() {
+		It("Should return the error of f", func() {
+			c := MustSucceed(s.Open(live(10 * telem.SecondTS)))
+			failure := errors.New("use failed")
+			Expect(c.Use(func(*int) error { return failure })).To(MatchError(failure))
+		})
+
 		It("Should hold back a holder while another uses the resource", func() {
 			a := MustSucceed(s.Open(live(10 * telem.SecondTS)))
 			b := MustSucceed(s.Open(live(20 * telem.SecondTS)))
