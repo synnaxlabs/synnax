@@ -374,7 +374,8 @@ takes `pin`, `disable_validation`, `reset_trust`, and `resolve`. No resource has
 `update` route: `dispatch` is the one write path, and a batch accepts it. `create`
 refuses a key that exists. Access control stays per resource. Retrieve filters are the
 struct's `@filter` fields plus `search_term` and `include_status`. The generic
-`/device/*` routes are deleted. The trust changes and the resolve are actions, not routes.
+`/device/*` routes are deleted. The trust changes and the resolve are actions, not
+routes.
 
 Clients expose one namespace per resource: `client.ni.devices`, `client.ni.chassis`,
 `client.labjack.devices`, `client.ethercat.masters`, `client.ethercat.slaves`,
