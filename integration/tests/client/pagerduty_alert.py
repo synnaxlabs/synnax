@@ -10,6 +10,7 @@
 import json
 import os
 import ssl
+import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Any
@@ -19,6 +20,7 @@ from pydantic import BaseModel
 
 import synnax as sy
 from framework.test_case import TestCase
+from framework.utils import hold
 from synnax import secret
 from x import random_name
 
@@ -49,6 +51,13 @@ class _Event(BaseModel):
 
 
 _SSL = truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+_RETRIES = 3
+_MAX_RETRY_AFTER = 10.0
+
+
+def _send(req: urllib.request.Request) -> Any:
+    with urllib.request.urlopen(req, timeout=10, context=_SSL) as res:
+        return json.load(res)
 
 
 def _request(
@@ -57,12 +66,25 @@ def _request(
     body: dict[str, Any] | None = None,
     headers: dict[str, str] | None = None,
 ) -> Any:
+    """Sends a request and retries on a 429, a 5xx, or a connection error."""
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(url, data=data, headers=headers or {})
     if data is not None:
         req.add_header("Content-Type", "application/json")
-    with urllib.request.urlopen(req, timeout=10, context=_SSL) as res:
-        return json.load(res)
+    for attempt in range(_RETRIES):
+        delay = 0.5 * 2**attempt
+        try:
+            return _send(req)
+        except urllib.error.HTTPError as e:
+            if e.code != 429 and e.code < 500:
+                raise
+            retry_after = e.headers.get("Retry-After", "")
+            if e.code == 429 and retry_after.isdigit():
+                delay = min(float(retry_after), _MAX_RETRY_AFTER)
+        except urllib.error.URLError:
+            pass
+        hold(delay, reason="PagerDuty asks clients to back off before a retry")
+    return _send(req)
 
 
 class _PagerDuty:
