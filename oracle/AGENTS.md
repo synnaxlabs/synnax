@@ -82,12 +82,13 @@ or generator logic and schemas disagree.
 - **Change workflow**: mint a new version only when the change makes the stored bytes on
   disk different from what a shipped release wrote. Every other change, including one to
   a shipped version, edits the current vN file in place: an unshipped version, an
-  `@go marshal omit` field, a doc, or a validation rule that does not tighten.
-  Tightening a rule that clients check in parse needs a new version whose migration
-  repairs or quarantines the rows that break it. To mint, `oracle migrate <resource>`
-  scaffolds v(N+1).oracle (alias lines to definers, omit-transient declarations
-  redeclared, imports carried), then convert the changed types to full declarations and
-  run `oracle sync`. A version is shipped when the shipped release holds its file: the
+  `@go marshal omit` field, a doc, or a validation rule. Clients check rules in parse,
+  so tightening a rule also needs a Core migration that repairs or quarantines the
+  stored rows that break it. Clients and the Core ship in one train, so a client never
+  runs ahead of the Core's migrations. To mint, `oracle migrate <resource>` scaffolds
+  v(N+1).oracle (alias lines to definers, omit-transient declarations redeclared,
+  imports carried), then convert the changed types to full declarations and run
+  `oracle sync`. A version is shipped when the shipped release holds its file: the
   newest stable Core tag (`core/vX.Y.Z`) on the X.Y train of the newest stable tag that
   HEAD descends from.
 - `oracle check`'s blocking `versions` gate enforces: live-file consistency (on-disk
