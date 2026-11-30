@@ -21,22 +21,22 @@ import (
 // InferredField is a scalar field that inference found in a set of JSON documents.
 type InferredField struct {
 	// Pointer is the JSON Pointer of the field, a scalar in each document.
-	Pointer string `json:"pointer" msgpack:"pointer"`
+	Pointer string `json:"pointer"`
 	// Kind is the kind of a payload field that holds the values of the field.
-	Kind payload.Kind `json:"kind" msgpack:"kind"`
+	Kind payload.Kind `json:"kind"`
 	// Type is the JSON type of most values of the field.
-	Type payload.JSONType `json:"type" msgpack:"type"`
+	Type payload.JSONType `json:"type"`
 	// TimeFormat is the format of a timestamp field. Absent for any other field.
-	TimeFormat *payload.TimeFormat `json:"time_format,omitzero" msgpack:"time_format,omitempty"`
+	TimeFormat *payload.TimeFormat `json:"time_format,omitzero"`
 	// EnumLabels holds the distinct values, sorted, of a field of only strings that
 	// repeats a few.
-	EnumLabels []string `json:"enum_labels" msgpack:"enum_labels"`
+	EnumLabels []string `json:"enum_labels"`
 	// Optional is true when some documents of the shape lack the field or hold null at
 	// it.
-	Optional bool `json:"optional" msgpack:"optional"`
+	Optional bool `json:"optional"`
 	// Sample is the start of the JSON text of the last value of the field: at most 64
 	// bytes, cut at a rune boundary.
-	Sample string `json:"sample" msgpack:"sample"`
+	Sample string `json:"sample"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -55,22 +55,22 @@ func (i InferredField) Validate() error {
 type Shape struct {
 	// Sources are the sources of the documents, such as record keys, in the order first
 	// seen.
-	Sources []string `json:"sources" msgpack:"sources"`
+	Sources []string `json:"sources"`
 	// Fields are the fields of the documents, in the order first seen.
-	Fields []InferredField `json:"fields" msgpack:"fields"`
+	Fields []InferredField `json:"fields"`
 	// Containers are the pointers of the arrays of the documents, and of the objects
 	// that hold no field or container, in the order first seen. Inference reads no
 	// field inside a container.
-	Containers []string `json:"containers" msgpack:"containers"`
+	Containers []string `json:"containers"`
 	// Index is the pointer of the timestamp field that indexes the documents. Absent
 	// when no field can.
-	Index *string `json:"index,omitzero" msgpack:"index,omitempty"`
+	Index *string `json:"index,omitzero"`
 	// Present is the pointer of the field, or else of the container, that only the
 	// documents of the shape hold, among the shapes of their sources. Absent when the
 	// shape has none.
-	Present *string `json:"present,omitzero" msgpack:"present,omitempty"`
+	Present *string `json:"present,omitzero"`
 	// Count is the number of documents of the shape.
-	Count uint32 `json:"count" msgpack:"count"`
+	Count uint32 `json:"count"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

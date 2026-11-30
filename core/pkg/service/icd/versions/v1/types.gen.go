@@ -62,7 +62,7 @@ type RawValueVariant interface {
 // IntegerRawValue is a signed integer.
 type IntegerRawValue struct {
 	// Value is the signed value.
-	Value payload.Integer `json:"value" msgpack:"value"`
+	Value payload.Integer `json:"value"`
 }
 
 func (IntegerRawValue) isRawValueVariant() {}
@@ -70,7 +70,7 @@ func (IntegerRawValue) isRawValueVariant() {}
 // UnsignedRawValue is an unsigned integer.
 type UnsignedRawValue struct {
 	// Value is the unsigned value.
-	Value payload.Unsigned `json:"value" msgpack:"value"`
+	Value payload.Unsigned `json:"value"`
 }
 
 func (UnsignedRawValue) isRawValueVariant() {}
@@ -186,16 +186,16 @@ type IdentifierVariant interface {
 // CANIdentifier matches a CAN frame by arbitration identifier.
 type CANIdentifier struct {
 	// ID is the CAN arbitration identifier.
-	ID uint32 `json:"id" msgpack:"id"`
+	ID uint32 `json:"id"`
 	// Extended is true when the identifier is a 29-bit extended identifier.
-	Extended bool `json:"extended" msgpack:"extended"`
+	Extended bool `json:"extended"`
 	// Fd is true when the message is sent as a CAN FD frame.
-	Fd bool `json:"fd" msgpack:"fd"`
+	Fd bool `json:"fd"`
 	// BitrateSwitched is true when a CAN FD frame switches to the data bitrate.
-	BitrateSwitched bool `json:"bitrate_switched" msgpack:"bitrate_switched"`
+	BitrateSwitched bool `json:"bitrate_switched"`
 	// Mask is the bit mask applied to both identifiers before matching. When absent the
 	// identifiers must match exactly.
-	Mask *uint32 `json:"mask,omitzero" msgpack:"mask,omitempty"`
+	Mask *uint32 `json:"mask,omitzero"`
 }
 
 func (CANIdentifier) isIdentifierVariant() {}
@@ -203,9 +203,9 @@ func (CANIdentifier) isIdentifierVariant() {}
 // FieldIdentifier matches a binary frame by the raw value of one of its fields.
 type FieldIdentifier struct {
 	// Field is the key of the message field that holds the identifier.
-	Field FieldKey `json:"field" msgpack:"field"`
+	Field FieldKey `json:"field"`
 	// Value is the raw value the field must hold.
-	Value RawValue `json:"value" msgpack:"value"`
+	Value RawValue `json:"value"`
 }
 
 func (FieldIdentifier) isIdentifierVariant() {}

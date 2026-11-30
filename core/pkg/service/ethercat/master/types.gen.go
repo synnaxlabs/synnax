@@ -37,32 +37,32 @@ type Master = versions.Master
 // Where is a filter that selects EtherCAT masters.
 type Where struct {
 	// And matches when every child matches.
-	And []Where `json:"and,omitzero" msgpack:"and,omitempty"`
+	And []Where `json:"and,omitzero"`
 	// Or matches when any child matches.
-	Or []Where `json:"or,omitzero" msgpack:"or,omitempty"`
+	Or []Where `json:"or,omitzero"`
 	// Not matches when the child does not match.
-	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
+	Not *Where `json:"not,omitzero"`
 	// Key selects by key.
-	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	Key *filter.Set[Key] `json:"key,omitzero"`
 	// Name selects by name.
-	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
+	Name *filter.String `json:"name,omitzero"`
 	// Interface selects by interface.
-	Interface *filter.String `json:"interface,omitzero" msgpack:"interface,omitempty"`
+	Interface *filter.String `json:"interface,omitzero"`
 	// Rack selects by rack.
-	Rack *filter.Set[rack.Key] `json:"rack,omitzero" msgpack:"rack,omitempty"`
+	Rack *filter.Set[rack.Key] `json:"rack,omitzero"`
 }
 
 // Identity holds the master fields that the scanner owns.
 type Identity struct {
 	// Rack is the key of the rack the master runs on.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Interface is the network interface the master drives, such as eth0 or igh:0.
-	Interface string `json:"interface" msgpack:"interface"`
+	Interface string `json:"interface"`
 	// NetworkName is the name of the network that the user knows, such as Ethernet 2.
-	NetworkName string `json:"network_name" msgpack:"network_name"`
+	NetworkName string `json:"network_name"`
 	// Slaves are the keys of the slaves on the bus, in bus order. A slave's position is
 	// its index.
-	Slaves []uuid.UUID `json:"slaves" msgpack:"slaves"`
+	Slaves []uuid.UUID `json:"slaves"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -77,7 +77,7 @@ func (i Identity) Validate() error {
 // Configuration holds the master fields that the user owns.
 type Configuration struct {
 	// Name is a human-readable name for the master.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
