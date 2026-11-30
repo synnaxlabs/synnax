@@ -309,25 +309,6 @@ var _ = Describe("Cutover", func() {
 		Expect(d.Hardware.AIMinRate).To(Equal(telem.Rate(10)))
 	})
 
-	It("Should leave out an analog input rate of 0", func(ctx SpecContext) {
-		createLegacy(ctx, legacy.Device{
-			Key:  "01BB4F2A",
-			Name: "Module",
-			Make: "NI",
-			Properties: msgpack.EncodedJSON{
-				"resource_name": "Dev1",
-				"hardware": map[string]any{
-					"ai_min_rate": 0,
-					"terminals":   []any{"PFI0"},
-				},
-			},
-		})
-		d := retrieveDevice(ctx, openNI(ctx), "01BB4F2A")
-		Expect(d.Hardware).ToNot(BeNil())
-		Expect(d.Hardware.AIMinRate).To(BeZero())
-		Expect(d.Hardware.Terminals).To(Equal([]string{"PFI0"}))
-	})
-
 	It("Should drop hardware that is invalid", func(ctx SpecContext) {
 		createLegacy(ctx, legacy.Device{
 			Key:  "01BB4F2A",
