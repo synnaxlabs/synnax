@@ -29,7 +29,6 @@ import (
 
 // clockCfg is the configuration of a version 2 clock segment.
 var clockCfg = segment.Config{
-	Key:      5,
 	DB:       7,
 	ID:       9,
 	DataType: 8,

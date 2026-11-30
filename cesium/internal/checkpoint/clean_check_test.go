@@ -110,3 +110,32 @@ var _ = Describe("Check: a crash in the first clean of a checkpointer", func() {
 		})
 	}
 })
+
+var _ = Describe("Check: the root syncs of the first clean of a checkpointer", func() {
+	DescribeTable("Should sync the root once, and again only after it removes a part",
+		func(parts, ops []string) {
+			mem := xfs.NewMem()
+			for _, name := range parts {
+				f := MustSucceed(mem.Open(name, os.O_CREATE|os.O_RDWR))
+				Expect(f.Close()).To(Succeed())
+			}
+			fs := newOpFS(mem)
+			c := MustSucceed(checkpoint.New(checkpoint.Config{
+				FS:       fs,
+				DB:       db,
+				LogSize:  logSize,
+				Prepared: func(uint64, error) {},
+				Executor: goExec,
+				Live:     10,
+			}))
+			Expect(running(c)()).To(Succeed())
+			Expect(fs.Ops()).To(Equal(ops))
+		},
+		Entry("with no part", []string{}, []string{`syncdir ""`}),
+		Entry(
+			"with a part that no head names",
+			[]string{"0000000000000001.part"},
+			[]string{`syncdir ""`, "remove 0000000000000001.part", `syncdir ""`},
+		),
+	)
+})

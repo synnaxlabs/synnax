@@ -22,11 +22,15 @@ import (
 )
 
 var (
-	// errFull is the error of an entry that does not fit in the log file. Only deletes,
-	// Restarts, and Seals use the last DeleteReserve bytes of the file.
+	// errFull is the error of an entry that does not fit in the log file. Only deletes
+	// and Restarts use the last DeleteReserve bytes of the file.
 	errFull = errors.New("log file is full")
 	// errClosed is the error of an entry appended after Close.
 	errClosed = errors.New("log is closed")
+	// ErrSyncFailed is the error of each entry after a failed sync of the log. Until
+	// the next start, it is unknown whether the log holds the entries of the failed
+	// frame.
+	ErrSyncFailed = errors.New("log sync failed")
 )
 
 // MinFileSize is the smallest log file, in which the switch at three quarters comes
@@ -165,9 +169,13 @@ type Log struct {
 	prevEnd  int64
 	lastEnd  int64
 	needMark bool
-	buf      []byte
-	wbuf     []byte
-	frame    Frame
+	// fencedFull is true once a fenced entry did not fit in the log. The log then
+	// refuses each later fenced entry until it switches, so the durable entries stay a
+	// prefix of the queue.
+	fencedFull bool
+	buf        []byte
+	wbuf       []byte
+	frame      Frame
 }
 
 // Start writes both header copies of the prepared log of cfg, syncs it, and returns the
@@ -292,9 +300,9 @@ func (a Ack) Wait() (uint64, error) {
 }
 
 // Append queues a copy of the bytes of e and its records, and returns at once. Entries
-// reach the log in the order of their Append calls. An entry of deletes, Restarts, and
-// Seals alone may use the last DeleteReserve bytes of the file. After a failed write or
-// sync, every entry fails with that error until a restart.
+// reach the log in the order of their Append calls. An entry of deletes and Restarts
+// alone may use the last DeleteReserve bytes of the file. After a failed sync, every
+// entry fails with that error until a restart.
 func (l *Log) Append(e *Entry) Ack {
 	a := Ack{done: make(chan result, 1)}
 	l.mu.Lock()
@@ -340,11 +348,11 @@ func (l *Log) signal() {
 }
 
 // Run asks for the file of the next log, then runs one step of the owner on the
-// executor of the log each time entries are queued, until Close, until ctx is done, or
-// until a step fails the log. At Close, it writes the queued entries and a clean mark,
-// and returns nil. When ctx is done first, it fails the log and the queued entries, and
-// returns the error of ctx. After a failed write or sync, it returns the failure of the
-// log, whose queued and later entries fail with it.
+// executor of the log each time entries are queued, until Close or until ctx is done.
+// At Close, it writes the queued entries and a clean mark, and returns nil. When ctx is
+// done first, it fails the log and the queued entries, and returns the error of ctx. A
+// failed sync fails the log, whose queued and later entries fail with it, and Run goes
+// on.
 func (l *Log) Run(ctx context.Context) error {
 	defer close(l.exit)
 	l.cfg.Prepare(l.gen + 1)
@@ -356,11 +364,7 @@ func (l *Log) Run(ctx context.Context) error {
 		case <-l.wake:
 		}
 		l.cfg.Executor(l.step)
-		closing := <-l.stepped
-		if err := l.failure(); err != nil {
-			return err
-		}
-		if closing {
+		if closing := <-l.stepped; closing {
 			return nil
 		}
 	}
@@ -443,7 +447,9 @@ func (l *Log) write(queue []pending) {
 			start, size = l.nextStart(), int64(FrameHeaderSize+len(p.entry))
 		}
 		if err := l.fits(p, start, size); err != nil {
-			l.refuse(p, err)
+			// Each entry ahead of a refusal gets its answer first.
+			flush()
+			l.refuseUnfit(p, err, failed)
 			continue
 		}
 		l.buf = append(l.buf, p.entry...)
@@ -452,10 +458,30 @@ func (l *Log) write(queue []pending) {
 	flush()
 }
 
+// refuseUnfit refuses p, which does not fit, with err, or with failed when the frame of
+// the entries ahead of p failed. A fenced p refused with err makes the log refuse each
+// later fenced entry until it switches.
+func (l *Log) refuseUnfit(p pending, err, failed error) {
+	if failed != nil {
+		l.refuse(p, failed)
+		return
+	}
+	l.fencedFull = l.fencedFull || p.fenced
+	l.refuse(p, err)
+}
+
 // fits returns an error that wraps errFull when a frame of size bytes at start, which
-// ends with entry p, passes its end limit. An idle mark and the clean mark of Close
-// must still fit after the frame.
+// ends with entry p, passes its end limit, or when p is fenced and a fenced entry did
+// not fit in the log before it. An idle mark and the clean mark of Close must still fit
+// after the frame.
 func (l *Log) fits(p pending, start, size int64) error {
+	if p.fenced && l.fencedFull {
+		return errors.Wrapf(
+			errFull,
+			"log %d refuses each fenced entry after one that did not fit",
+			l.gen,
+		)
+	}
 	limit := l.size - 2*BlockSize
 	if p.fenced {
 		limit = l.size - DeleteReserve
@@ -482,7 +508,9 @@ func (l *Log) nextStart() int64 {
 	return block + BlockSize
 }
 
-// writeFrame writes l.frame at start and syncs. A failure fails the log.
+// writeFrame writes l.frame at start and syncs. A failed write, such as one on a full
+// disk, refuses the frame, and the next frame writes at start again. A failed sync
+// fails the log until a restart.
 func (l *Log) writeFrame(start int64) error {
 	if err := l.failure(); err != nil {
 		return err
@@ -490,11 +518,10 @@ func (l *Log) writeFrame(start int64) error {
 	l.wbuf = l.frame.Append(l.wbuf[:0], l.cfg.DB, l.gen, uint64(start))
 	b := l.wbuf
 	if _, err := l.file.WriteAt(b, start); err != nil {
-		l.fail(err)
-		return l.failure()
+		return err
 	}
 	if err := l.file.Sync(); err != nil {
-		l.fail(err)
+		l.fail(errors.Join(ErrSyncFailed, err))
 		return l.failure()
 	}
 	covered := l.frame.Sequence

@@ -245,7 +245,7 @@ var _ = Describe("Check: a rewrite whose Replace frame fault 5d cuts", func() {
 			}
 			Expect(failures).To(BeEmpty())
 		},
+		Entry("in the progression encoding of the clock's segment", breakIdx),
 		Entry("in the rewrite of a data key's segment", breakData),
-		Entry("in the progression encoding of a clock's segment", breakIdx),
 	)
 })

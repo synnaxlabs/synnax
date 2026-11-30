@@ -21,6 +21,7 @@ import (
 
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/testutil"
 )
@@ -55,20 +56,58 @@ func clockBytes(b *testing.B, dir string, key cesium.ChannelKey) int64 {
 }
 
 // awaitEncoded returns once the largest segment file of each of keys in dir holds at
-// most limit bytes, which only an encoding gives the clocks of these benchmarks.
+// most limit bytes, which only an encoding gives the clocks of these benchmarks. It
+// fails b when that takes more than a minute.
 func awaitEncoded(b *testing.B, dir string, limit int64, keys ...cesium.ChannelKey) {
 	b.Helper()
+	deadline := time.Now().Add(time.Minute)
 	for _, key := range keys {
 		for clockBytes(b, dir, key) > limit {
+			if time.Now().After(deadline) {
+				b.Fatalf(
+					"clock %d holds %d bytes after a minute, want at most %d",
+					key,
+					clockBytes(b, dir, key),
+					limit,
+				)
+			}
 			time.Sleep(time.Millisecond)
 		}
 	}
 }
 
+// crashCopy copies the files of the database that runs in dir, as a crash leaves them,
+// and returns the directory of the copy. An open of the copy seals each open segment,
+// which no write does, since a later session appends to an open segment.
+func crashCopy(b *testing.B, dir string) string {
+	b.Helper()
+	crashed := b.TempDir()
+	src, err := xfs.Default.Sub(dir)
+	if err != nil {
+		b.Fatal(err)
+	}
+	dst, err := xfs.Default.Sub(crashed)
+	if err != nil {
+		b.Fatal(err)
+	}
+	if err = xfs.CopyDir(src, dst, ""); err != nil {
+		b.Fatal(err)
+	}
+	return crashed
+}
+
+// sealByCrash opens and runs a crash copy of the database that runs in dir, and
+// returns its directory and database.
+func sealByCrash(b *testing.B, dir string) (string, *cesium.DB) {
+	b.Helper()
+	crashed := crashCopy(b, dir)
+	return crashed, runCompactDB(b, crashed)
+}
+
 // writeFrames writes frames of per stamps step apart, with a gap before each, to the
 // index keys[0], and zeros to each data key of keys. Then it writes one stamp an hour
-// later, whose writer seals the segments of the others. It returns the stamps of the
-// frames.
+// later. It returns the stamps of the frames. The segments stay open, so a clock
+// encodes only after sealByCrash.
 func writeFrames(
 	b *testing.B,
 	db *cesium.DB,
@@ -130,6 +169,7 @@ func BenchmarkProgressionSize(b *testing.B) {
 	db := runCompactDB(b, dir)
 	keys := createIndexedChannels(b, db, 1, 0)
 	stamps := writeFrames(b, db, keys, 400, 125, 40_000)
+	dir, db = sealByCrash(b, dir)
 	before := int64(len(stamps))*8 + int64(len(stamps))*8/65_536*4
 	awaitEncoded(b, dir, encodedBytes, keys[0])
 	after := clockBytes(b, dir, keys[0])
@@ -155,6 +195,7 @@ func BenchmarkReadProgressions(b *testing.B) {
 			stamps = writeBenchData(b, db, keys, 1_000_000, 0, true)
 		} else {
 			stamps = writeFrames(b, db, keys, 1, 1_000_000, telem.MillisecondTS)
+			dir, db = sealByCrash(b, dir)
 			awaitEncoded(b, dir, encodedBytes, keys[0])
 		}
 		b.Run(fmt.Sprintf("version=%d/read=scan", version), func(b *testing.B) {
@@ -201,7 +242,9 @@ func BenchmarkProgressionBacklog(b *testing.B) {
 		for _, key := range keys {
 			writeFrames(b, db, []cesium.ChannelKey{key}, 1, 16_400, telem.MillisecondTS)
 		}
+		crashed := crashCopy(b, dir)
 		closeRun(b, db, stop)
+		dir = crashed
 		began := time.Now()
 		db, stop = openRun(b, dir, rate)
 		opened := time.Since(began)
@@ -248,15 +291,15 @@ func closeRun(b *testing.B, db *cesium.DB, stop func() error) {
 // BenchmarkEncodeCommit is BenchmarkCompactCommit with the compactor encoding six clock
 // segments of 256 MiB at the default rate, 48 s of work, or with none.
 func BenchmarkEncodeCommit(b *testing.B) {
-	encode := func(b *testing.B, db *cesium.DB, dir string) func() bool {
+	encode := func(b *testing.B, dir string) (*cesium.DB, func() bool) {
 		b.Helper()
-		return startEncode(b, db, dir, 6)
+		return startEncode(b, dir, 6)
 	}
 	for _, on := range []bool{false, true} {
 		b.Run(fmt.Sprintf("encode=%t", on), func(b *testing.B) {
 			start := encode
 			if !on {
-				start = nil
+				start = noBackground
 			}
 			benchmarkCompactCommit(b, start)
 		})
@@ -287,11 +330,13 @@ func newestHead(b *testing.B, dir string) int64 {
 	return info.Size()
 }
 
-// startEncode writes segments sealed clock segments of 32M stamps 1 ms apart, 256 MiB
-// each, and returns a function that reports whether one of them is still at version 1.
-// At the default rate of 64 MiB a second, the two passes of each take 8 s.
-func startEncode(b *testing.B, db *cesium.DB, dir string, segments int) func() bool {
+// startEncode writes segments clock segments of 32M stamps 1 ms apart, 256 MiB each,
+// to a database in dir, and seals them by a crash copy. It returns the database of the
+// copy and a function that reports whether one of them is still at version 1. At the
+// default rate of 64 MiB a second, the two passes of each take 8 s.
+func startEncode(b *testing.B, dir string, segments int) (*cesium.DB, func() bool) {
 	b.Helper()
+	db := runCompactDB(b, dir)
 	keys := make([]cesium.ChannelKey, segments)
 	for i := range keys {
 		keys[i] = cesium.ChannelKey(3_000 + i)
@@ -305,9 +350,10 @@ func startEncode(b *testing.B, db *cesium.DB, dir string, segments int) func() b
 		}
 		writeFrames(b, db, []cesium.ChannelKey{key}, 64, 1<<19, telem.MillisecondTS)
 	}
-	return func() bool {
+	crashed, db := sealByCrash(b, dir)
+	return db, func() bool {
 		for _, key := range keys {
-			if clockBytes(b, dir, key) > encodedBytes {
+			if clockBytes(b, crashed, key) > encodedBytes {
 				return true
 			}
 		}

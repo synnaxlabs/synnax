@@ -383,7 +383,7 @@ var _ = Describe("Compaction on the pointer log", func() {
 		Eventually(files(data)).Should(HaveLen(3))
 		Consistently(files(data)).Should(HaveKey(old))
 		Expect(iter.Close()).To(Succeed())
-		Expect(segments(data)).To(SatisfyAll(HaveLen(2), Not(HaveKey(old))))
+		Eventually(files(data)).Should(SatisfyAll(HaveLen(2), Not(HaveKey(old))))
 	})
 
 	Describe("Rate", func() {

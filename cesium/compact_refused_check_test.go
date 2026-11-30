@@ -151,10 +151,13 @@ var _ = Describe("Check: a rewrite whose Replace the log refuses", func() {
 			}).Should(BeTrue())
 			// The log fails at the sync of the entry of the Replace, after the write of
 			// its frame.
-			failure := "log 1 failed, and no entry is durable until a restart: " +
-				"disk failed"
-			Expect(stop()).To(MatchError(ContainSubstring(failure)))
-			Expect(db.Close()).To(MatchError(ContainSubstring(failure)))
+			failed := SatisfyAll(
+				MatchError(ContainSubstring("log 1 failed, and no entry is durable "+
+					"until a restart: log sync failed")),
+				MatchError(ContainSubstring("disk failed")),
+			)
+			Expect(stop()).To(failed)
+			Expect(db.Close()).To(failed)
 			// A restart reads the log as the failed sync left it.
 			re := open(mem)
 			stop = GoRun(ctx, re.Run)

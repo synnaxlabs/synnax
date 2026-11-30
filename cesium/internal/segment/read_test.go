@@ -111,6 +111,7 @@ var _ = Describe("Reader", func() {
 				length, tail := w.Commit()
 				return segment.Committed{
 					Config:  c,
+					Key:     6,
 					Length:  int64(length),
 					TailCRC: tail,
 				}
@@ -191,7 +192,7 @@ var _ = Describe("Reader", func() {
 			})
 
 			DescribeTable(
-				"Should read only the bytes of each range when unchecked, with one read "+
+				"Should read only the bytes of each range as stored, with one read "+
 					"for each block that the range crosses",
 				func(c segment.Config, stream []byte, ranges [][2]int) {
 					com := write(c, stream)
@@ -231,8 +232,8 @@ var _ = Describe("Reader", func() {
 					[][2]int{{segment.BlockSize - 3, 131_008}}),
 			)
 
-			It("Should return a changed byte with no error when unchecked, and refuse "+
-				"it when checked", func() {
+			It("Should return a changed byte with no error as stored, and refuse it "+
+				"when checked", func() {
 				stream := pattern(2 * segment.BlockSize)
 				com := write(cfg, stream)
 				bad := &flipReader{ReaderAt: h, at: 50, left: -1}
@@ -327,22 +328,26 @@ var _ = Describe("Reader", func() {
 			It("Should refuse a missing file as corrupt", func() {
 				missing := budget.Open(makeFS(), "9.seg")
 				DeferCleanup(func() { Expect(missing.Close()).To(Succeed()) })
-				com := segment.Committed{Config: cfg, Length: 10}
+				com := segment.Committed{Config: cfg, Key: 6, Length: 10}
 				Expect(rd.Read(missing, com, make([]byte, 10), 0)).
 					To(MatchError(place.ErrCorrupt))
 			})
 
 			It("Should return a read error that is not corruption as it is", func() {
 				fault := errors.New("device fault")
-				com := segment.Committed{Config: cfg, Length: 10}
+				com := segment.Committed{Config: cfg, Key: 6, Length: 10}
 				Expect(rd.Read(failReader{err: fault}, com, make([]byte, 10), 0)).
 					To(SatisfyAll(MatchError(fault), Not(MatchError(place.ErrCorrupt))))
 			})
 
-			It("Should refuse a read past the committed length", func() {
+			It("Should refuse a read past the committed length as corrupt", func() {
 				com := write(cfg, pattern(100))
-				Expect(rd.Read(h, com, make([]byte, 10), 95)).
-					To(MatchError(ContainSubstring("past the committed length 100")))
+				past := SatisfyAll(
+					MatchError(place.ErrCorrupt),
+					MatchError(ContainSubstring("past the committed length 100")),
+				)
+				Expect(rd.Read(h, com, make([]byte, 10), 95)).To(past)
+				Expect(com.ReadStored(h, make([]byte, 10), 95)).To(past)
 			})
 
 			It("Should read with no allocation", func() {
