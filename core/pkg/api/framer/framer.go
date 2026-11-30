@@ -872,7 +872,8 @@ func (s *Service) openWriter(
 		return nil, err
 	}
 	if req.Config.ControlSubject.Name == "" {
-		if req.Config.ControlSubject.Name, err = s.principalName(ctx, session); err != nil {
+		req.Config.ControlSubject.Name, err = s.principalName(ctx, session)
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -972,8 +973,7 @@ func (s *Service) ownerName(
 	snap gorp.Snapshot,
 	owner resource.ID,
 ) (string, error) {
-	switch owner.Type {
-	case resource.TypeUser:
+	if owner.Type == resource.TypeUser {
 		key, err := user.KeyFromResourceID(owner)
 		if err != nil {
 			return "", err
@@ -981,7 +981,8 @@ func (s *Service) ownerName(
 		var u user.User
 		err = s.user.NewRetrieve().Where(user.MatchKeys(key)).Entry(&u).Exec(ctx, snap)
 		return u.Name, err
-	case resource.TypeRack:
+	}
+	if owner.Type == resource.TypeRack {
 		key, err := rack.KeyFromResourceID(owner)
 		if err != nil {
 			return "", err
@@ -989,7 +990,6 @@ func (s *Service) ownerName(
 		var r rack.Rack
 		err = s.rack.NewRetrieve().Where(rack.MatchKeys(key)).Entry(&r).Exec(ctx, snap)
 		return r.Name, err
-	default:
-		panic(fmt.Sprintf("session owner %v is not a user or a rack", owner))
 	}
+	panic(fmt.Sprintf("session owner %v is not a user or a rack", owner))
 }

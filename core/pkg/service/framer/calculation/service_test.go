@@ -205,7 +205,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				calculations := []calctestutil.Calculation{{
 					Name:       UniqueChannelName(),
 					DataType:   telem.Int64T,
-					Expression: fmt.Sprintf("return %s", bases[0].Name),
+					Expression: "return " + bases[0].Name,
 				}}
 				_, _, calcs, cancel := open(
 					ctx,
