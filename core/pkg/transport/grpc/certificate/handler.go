@@ -77,7 +77,6 @@ type (
 	setResponseTranslator      struct{}
 	refreshRequestTranslator   struct{}
 	dispatchRequestTranslator  struct{}
-	dispatchResponseTranslator struct{}
 	deleteRequestTranslator    struct{}
 )
 
@@ -90,7 +89,6 @@ var (
 	_ grpc.ForwardTranslator[certificate.SetResponse, *SetResponse]              = setResponseTranslator{}
 	_ grpc.BackwardTranslator[certificate.RefreshRequest, *RefreshRequest]       = refreshRequestTranslator{}
 	_ grpc.BackwardTranslator[certificate.DispatchRequest, *DispatchRequest]     = dispatchRequestTranslator{}
-	_ grpc.ForwardTranslator[certificate.DispatchResponse, *emptypb.Empty]       = dispatchResponseTranslator{}
 	_ grpc.BackwardTranslator[certificate.DeleteRequest, *DeleteRequest]         = deleteRequestTranslator{}
 )
 
@@ -226,15 +224,6 @@ func (dispatchRequestTranslator) Backward(
 	}, nil
 }
 
-// Forward drops the actions that the Core added, as a gRPC client holds no cached
-// certificate to apply them to.
-func (dispatchResponseTranslator) Forward(
-	context.Context,
-	certificate.DispatchResponse,
-) (*emptypb.Empty, error) {
-	return &emptypb.Empty{}, nil
-}
-
 func (deleteRequestTranslator) Backward(
 	_ context.Context,
 	req *DeleteRequest,
@@ -281,7 +270,7 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	t.CertificateRefresh = refresh
 	dispatch := &dispatchServer{
 		RequestTranslator:  dispatchRequestTranslator{},
-		ResponseTranslator: dispatchResponseTranslator{},
+		ResponseTranslator: grpc.DropTranslator[certificate.DispatchResponse]{},
 		ServiceDesc:        &CertificateDispatchService_ServiceDesc,
 		Errors:             errs,
 	}
