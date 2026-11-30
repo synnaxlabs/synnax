@@ -264,15 +264,36 @@ var _ = Describe("Streamer", Ordered, func() {
 	})
 
 	Describe("Applied order under a throttle", func() {
-		// open opens a throttled streamer of a, with a writer of a and b. It takes
-		// the open response and one flush, so the next flush is one period away.
-		open := func(ctx SpecContext) (
-			channel.Key,
-			channel.Key,
-			*framer.Writer,
+		type throttled struct {
+			a, b   channel.Key
+			w      *framer.Writer
+			inlet  confluence.Inlet[streamer.Config]
+			outlet confluence.Outlet[streamer.Response]
+			probe  confluence.Outlet[streamer.Response]
+		}
+
+		// flow runs s on an isolated context and takes its open response.
+		flow := func(s streamer.Streamer) (
 			confluence.Inlet[streamer.Config],
 			confluence.Outlet[streamer.Response],
 		) {
+			GinkgoHelper()
+			sCtx, cancel := signal.Isolated()
+			DeferCleanup(cancel)
+			inlet, outlet := confluence.Attach(s)
+			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+			Eventually(outlet.Outlet()).Should(Receive())
+			DeferCleanup(func() {
+				inlet.Close()
+				Eventually(outlet.Outlet()).Should(BeClosed())
+			})
+			return inlet, outlet
+		}
+
+		// open opens a throttled streamer of a, a writer of a and b, and then a probe
+		// that streams a with no throttle. It takes one flush of the throttled
+		// streamer, so its next flush is one period away.
+		open := func(ctx SpecContext) throttled {
 			GinkgoHelper()
 			chs := []channel.Channel{
 				{Name: UniqueChannelName(), DataType: telem.Float32T, Virtual: true},
@@ -281,46 +302,52 @@ var _ = Describe("Streamer", Ordered, func() {
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &chs)
 			})).To(Succeed())
-			a, b := chs[0].Key(), chs[1].Key()
-			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+			t := throttled{a: chs[0].Key(), b: chs[1].Key()}
+			t.w = MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
 				Start: telem.Now(),
-				Keys:  []channel.Key{a, b},
+				Keys:  []channel.Key{t.a, t.b},
 			}))
-			DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
-			s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
-				Keys:         []channel.Key{a},
+			t.inlet, t.outlet = flow(MustSucceed(streamerSvc.New(ctx, streamer.Config{
+				Keys:         []channel.Key{t.a},
 				SendOpenAck:  true,
 				ThrottleRate: telem.Rate(1),
-			}))
-			sCtx, cancel := signal.Isolated()
-			DeferCleanup(cancel)
-			inlet, outlet := confluence.Attach(s)
-			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-			Eventually(outlet.Outlet()).Should(Receive())
-			Expect(w.Write(frame.NewUnary(a, telem.NewSeriesV[float32](1)))).
+			})))
+			Expect(t.w.Write(frame.NewUnary(t.a, telem.NewSeriesV[float32](1)))).
 				To(BeTrue())
-			Eventually(outlet.Outlet(), 3*time.Second).Should(Receive())
-			DeferCleanup(func() {
-				inlet.Close()
-				Eventually(outlet.Outlet()).Should(BeClosed())
-			})
-			return a, b, w, inlet, outlet
+			Eventually(t.outlet.Outlet(), 3*time.Second).Should(Receive())
+			_, t.probe = flow(MustSucceed(streamerSvc.New(ctx, streamer.Config{
+				Keys:        []channel.Key{t.a},
+				SendOpenAck: true,
+			})))
+			return t
 		}
 
-		// collect returns the responses that outlet sends in the next 2.5 seconds.
-		collect := func(
-			outlet confluence.Outlet[streamer.Response],
-		) []streamer.Response {
+		// writeA writes a frame of a and waits until the relay has handed it to the
+		// throttled streamer. The relay hands each frame to its streamers in the order
+		// they opened, so the probe gets it last.
+		writeA := func(t throttled) {
+			GinkgoHelper()
+			Expect(t.w.Write(frame.NewUnary(t.a, telem.NewSeriesV[float32](2)))).
+				To(BeTrue())
+			Eventually(t.probe.Outlet()).Should(Receive())
+		}
+
+		// collect runs poll and takes a response of the throttled streamer until one
+		// applies a key update, and returns the responses up to that one.
+		collect := func(t throttled, poll func(Gomega)) []streamer.Response {
+			GinkgoHelper()
 			var got []streamer.Response
-			deadline := time.After(2500 * time.Millisecond)
-			for {
-				select {
-				case res := <-outlet.Outlet():
-					got = append(got, res)
-				case <-deadline:
-					return got
-				}
-			}
+			Eventually(func(g Gomega) {
+				poll(g)
+				var res streamer.Response
+				g.Expect(t.outlet.Outlet()).To(Receive(&res))
+				got = append(got, res)
+				g.Expect(res.Applied).To(BeNumerically(">", 0))
+			}).
+				WithTimeout(3 * time.Second).
+				WithPolling(50 * time.Millisecond).
+				Should(Succeed())
+			return got
 		}
 
 		// expectBefore checks that the frame of key comes before the response that
@@ -331,28 +358,21 @@ var _ = Describe("Streamer", Ordered, func() {
 			holds := slices.IndexFunc(got, func(res streamer.Response) bool {
 				return slices.Contains(res.Frame.KeysSlice(), key)
 			})
-			applied := slices.IndexFunc(got, func(res streamer.Response) bool {
-				return res.Applied > 0
-			})
 			Expect(holds).ToNot(Equal(-1))
-			Expect(applied).ToNot(Equal(-1))
-			Expect(holds).To(BeNumerically("<", applied))
+			Expect(holds).To(BeNumerically("<", len(got)-1))
 		}
 
 		It(
 			"Should send a frame from before a key update before the ack that applies "+
 				"the update",
 			func(ctx SpecContext) {
-				a, b, w, inlet, outlet := open(ctx)
-				Expect(w.Write(frame.NewUnary(a, telem.NewSeriesV[float32](2)))).
-					To(BeTrue())
-				// The frame of a reaches the throttle's buffer.
-				time.Sleep(100 * time.Millisecond)
-				inlet.Inlet() <- streamer.Config{
-					Keys:         []channel.Key{b},
+				t := open(ctx)
+				writeA(t)
+				t.inlet.Inlet() <- streamer.Config{
+					Keys:         []channel.Key{t.b},
 					AckRequested: true,
 				}
-				expectBefore(collect(outlet), a)
+				expectBefore(collect(t, func(Gomega) {}), t.a)
 			},
 		)
 
@@ -360,18 +380,15 @@ var _ = Describe("Streamer", Ordered, func() {
 			"Should not merge a frame from before a key update into the response that "+
 				"applies the update",
 			func(ctx SpecContext) {
-				a, b, w, inlet, outlet := open(ctx)
-				Expect(w.Write(frame.NewUnary(a, telem.NewSeriesV[float32](2)))).
-					To(BeTrue())
-				// The frame of a reaches the throttle's buffer.
-				time.Sleep(100 * time.Millisecond)
-				inlet.Inlet() <- streamer.Config{Keys: []channel.Key{b}}
-				for range 4 {
-					time.Sleep(50 * time.Millisecond)
-					Expect(w.Write(frame.NewUnary(b, telem.NewSeriesV[float32](3)))).
-						To(BeTrue())
+				t := open(ctx)
+				writeA(t)
+				t.inlet.Inlet() <- streamer.Config{Keys: []channel.Key{t.b}}
+				// A frame of b counts the update once the streamer applies it.
+				writeB := func(g Gomega) {
+					fr := frame.NewUnary(t.b, telem.NewSeriesV[float32](3))
+					g.Expect(t.w.Write(fr)).To(BeTrue())
 				}
-				expectBefore(collect(outlet), a)
+				expectBefore(collect(t, writeB), t.a)
 			},
 		)
 	})
