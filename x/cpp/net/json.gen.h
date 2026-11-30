@@ -12,8 +12,16 @@
 #pragma once
 
 #include <cstdint>
-#include <regex>
 #include <string>
+// GCC 13 reports a false maybe-uninitialized warning in <regex>.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
+#include <regex>
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 #include "x/cpp/json/json.h"
 #include "x/cpp/net/types.gen.h"
