@@ -277,9 +277,9 @@ func memberPointer(text string) (xjson.Pointer, error) {
 	return pointer, nil
 }
 
-// CheckWrite returns an error wrapping validate.ErrValidation when samples of dt cannot
+// checkWrite returns an error wrapping validate.ErrValidation when samples of dt cannot
 // write a field of kind k, or when the field is scaled and dt is not a float.
-func CheckWrite(k payload.Kind, scaled bool, dt telem.DataType) error {
+func checkWrite(k payload.Kind, scaled bool, dt telem.DataType) error {
 	if !writes(k, dt) {
 		return errors.Wrapf(
 			validate.ErrValidation, "cannot write %s channels to %s fields", dt, k,
@@ -327,11 +327,9 @@ func newEncodeField(jf icd.JSONField, dt telem.DataType) (encodeField, error) {
 		narrow: dt == telem.Float32T,
 	}
 	kind := jf.Type()
-	sample, err := sampleField(jf, dt)
+	sample := sampleField(jf, dt)
+	err := checkWrite(kind, f.scaled, dt)
 	if err != nil {
-		return encodeField{}, err
-	}
-	if err = CheckWrite(kind, f.scaled, dt); err != nil {
 		return encodeField{}, err
 	}
 	bounded := b.Min != nil || b.Max != nil
@@ -348,21 +346,17 @@ func newEncodeField(jf icd.JSONField, dt telem.DataType) (encodeField, error) {
 }
 
 // sampleField returns the xjson field that writes a sample of dt as a value of jf.
-func sampleField(jf icd.JSONField, dt telem.DataType) (xjson.Field, error) {
+func sampleField(jf icd.JSONField, dt telem.DataType) xjson.Field {
 	f := xjson.Field{DataType: dt, Enums: enumsOf(jf), Type: xjson.Number}
 	switch v := jf.Variant.(type) {
-	case icd.StringJSONField, icd.UuidJSONField, icd.BytesJSONField:
+	case icd.StringJSONField, icd.UUIDJSONField, icd.BytesJSONField:
 		f.Type = xjson.String
 	case icd.BooleanJSONField:
 		f.Type = xjson.Boolean
 	case icd.TimestampJSONField:
-		format, err := xjson.ParseTimeFormat(string(v.TimeFormat))
-		if err != nil {
-			return xjson.Field{}, err
-		}
-		f.TimeFormat = format
+		f.TimeFormat = v.TimeFormat
 	}
-	return f, nil
+	return f
 }
 
 // converted reports whether a field of kind k changes or checks the number that an
@@ -456,7 +450,7 @@ func defaultOf(jf icd.JSONField) (fieldDefault, error) {
 		if v.Default != nil {
 			d.literal, d.generate, err = timestampDefault(v)
 		}
-	case icd.UuidJSONField:
+	case icd.UUIDJSONField:
 		if v.Default != nil {
 			d.literal, d.generate, err = uuidDefault(*v.Default)
 		}
@@ -504,16 +498,21 @@ func defaultText(jf icd.JSONField) ([]byte, error) {
 }
 
 func timestampDefault(f icd.TimestampJSONField) ([]byte, generator, error) {
-	format, err := xjson.ParseTimeFormat(string(f.TimeFormat))
+	enc, err := xjson.NewEncoder(
+		xjson.Field{DataType: telem.TimestampT, TimeFormat: f.TimeFormat},
+	)
 	if err != nil {
 		return nil, nil, err
 	}
 	switch d := f.Default.Variant.(type) {
 	case icd.ConstantTimestampDefault:
-		return xjson.AppendTimeStamp(nil, d.Value, format), nil, nil
+		literal, err := enc.Append(nil, telem.NewSeriesV(d.Value).Data)
+		return literal, nil, err
 	case icd.NowTimestampDefault:
 		return nil, func(dst []byte) ([]byte, error) {
-			return xjson.AppendTimeStamp(dst, telem.Now(), format), nil
+			var sample [8]byte
+			telem.ByteOrder.PutUint64(sample[:], uint64(telem.Now()))
+			return enc.Append(dst, sample[:])
 		}, nil
 	case nil:
 	}
@@ -567,10 +566,15 @@ func (e *JSONEncoder) Encode(dst []byte, samples [][]byte) ([]byte, error) {
 	return out, nil
 }
 
-// HasDefault reports whether the field of binding i has a default, which Encode writes
-// for a nil sample.
-func (e *JSONEncoder) HasDefault(i int) bool {
-	return e.slots.fields[i].fallback.defined()
+// Ready reports whether each field has a sample or a default, so Encode has a value for
+// it. samples is as in Encode.
+func (e *JSONEncoder) Ready(samples [][]byte) bool {
+	for i, s := range samples {
+		if s == nil && !e.slots.fields[i].fallback.defined() {
+			return false
+		}
+	}
+	return true
 }
 
 // Check returns the error that Encode returns when binding i holds sample, or nil when

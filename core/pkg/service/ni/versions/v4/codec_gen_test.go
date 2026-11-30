@@ -18,8 +18,10 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	device "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/versions/v4"
 	"github.com/synnaxlabs/x/encoding/orc"
+	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
 )
@@ -33,8 +35,8 @@ var (
 		Port:     6,
 		Device:   "test_6",
 	}
-	fullyPopulatedMinMaxVal   = v4.MinMaxVal{MinVal: 1.5, MaxVal: 2.5}
-	fullyPopulatedTerminal    = v4.Terminal{TerminalConfig: v4.TerminalConfig("Cfg_Default")}
+	fullyPopulatedMinMaxVal   = v4.MinMaxVal{Range: spatial.ClosedBounds{Lower: 2.5, Upper: 3.5}}
+	fullyPopulatedTerminal    = v4.Terminal{TerminalConfig: device.TerminalConfig("Cfg_Default")}
 	fullyPopulatedCustomScale = v4.CustomScale{
 		CustomScale: v4.Scale{Variant: v4.LinearScale{
 			Slope:          2.5,
@@ -216,7 +218,7 @@ var _ = Describe("Codec", func() {
 				Resistance:        fullyPopulatedResistance,
 				CurrentExcitation: fullyPopulatedCurrentExcitation,
 				Units:             v4.TemperatureUnits("DegC"),
-				RtdType:           v4.RTDType("Pt3750"),
+				RTDType:           v4.RTDType("Pt3750"),
 				R0:                3.5,
 			}}),
 			Entry("ai_strain_gauge variant", v4.AIChannel{Variant: v4.AIStrainGaugeChannel{
@@ -244,7 +246,7 @@ var _ = Describe("Codec", func() {
 				MinMaxVal:        fullyPopulatedMinMaxVal,
 				Units:            v4.TemperatureUnits("DegC"),
 				ThermocoupleType: v4.ThermocoupleType("J"),
-				Cjc:              v4.CJC{Variant: v4.BuiltInCJC{}},
+				CJC:              v4.CJC{Variant: v4.BuiltInCJC{}},
 			}}),
 			Entry("ai_torque_bridge_table variant", v4.AIChannel{Variant: v4.AITorqueBridgeTableChannel{
 				BaseAIChannel:     fullyPopulatedBaseAIChannel,
@@ -338,7 +340,7 @@ var _ = Describe("Codec", func() {
 				Units:             v4.PressureUnits("PoundsPerSquareInch"),
 				PhysicalUnits:     v4.PressureUnits("PoundsPerSquareInch"),
 			}}),
-			Entry("ai_thermistor_iex variant", v4.AIChannel{Variant: v4.AIThermistorIexChannel{
+			Entry("ai_thermistor_iex variant", v4.AIChannel{Variant: v4.AIThermistorIExChannel{
 				BaseAIChannel:     fullyPopulatedBaseAIChannel,
 				MinMaxVal:         fullyPopulatedMinMaxVal,
 				Resistance:        fullyPopulatedResistance,
@@ -348,7 +350,7 @@ var _ = Describe("Codec", func() {
 				B:                 3.5,
 				C:                 4.5,
 			}}),
-			Entry("ai_thermistor_vex variant", v4.AIChannel{Variant: v4.AIThermistorVexChannel{
+			Entry("ai_thermistor_vex variant", v4.AIChannel{Variant: v4.AIThermistorVExChannel{
 				BaseAIChannel:     fullyPopulatedBaseAIChannel,
 				MinMaxVal:         fullyPopulatedMinMaxVal,
 				Resistance:        fullyPopulatedResistance,
@@ -909,6 +911,36 @@ var _ = Describe("Codec", func() {
 			}),
 		)
 	})
+	Describe("MinMaxVal", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v4.MinMaxVal) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v4.MinMaxVal
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", fullyPopulatedMinMaxVal),
+			Entry("zero values", v4.MinMaxVal{Range: spatial.ClosedBounds{Lower: 0, Upper: 0}}),
+		)
+	})
+	Describe("Terminal", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v4.Terminal) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v4.Terminal
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", fullyPopulatedTerminal),
+			Entry("zero values", v4.Terminal{TerminalConfig: device.TerminalConfig("")}),
+		)
+	})
 })
 
 func BenchmarkEncodeDecodeAIChannel(b *testing.B) {
@@ -1267,6 +1299,40 @@ func BenchmarkEncodeDecodeDigitalWriteConfig(b *testing.B) {
 	}
 }
 
+func BenchmarkEncodeDecodeMinMaxVal(b *testing.B) {
+	seed := fullyPopulatedMinMaxVal
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v4.MinMaxVal
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeTerminal(b *testing.B) {
+	seed := fullyPopulatedTerminal
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v4.Terminal
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func FuzzDecodeAIChannel(f *testing.F) {
 	{
 		seed := v4.AIChannel{Variant: v4.AIVoltageChannel{
@@ -1449,7 +1515,7 @@ func FuzzDecodeAIChannel(f *testing.F) {
 			Resistance:        fullyPopulatedResistance,
 			CurrentExcitation: fullyPopulatedCurrentExcitation,
 			Units:             v4.TemperatureUnits("DegC"),
-			RtdType:           v4.RTDType("Pt3750"),
+			RTDType:           v4.RTDType("Pt3750"),
 			R0:                3.5,
 		}}
 		w := orc.NewWriter(0)
@@ -1498,7 +1564,7 @@ func FuzzDecodeAIChannel(f *testing.F) {
 			MinMaxVal:        fullyPopulatedMinMaxVal,
 			Units:            v4.TemperatureUnits("DegC"),
 			ThermocoupleType: v4.ThermocoupleType("J"),
-			Cjc:              v4.CJC{Variant: v4.BuiltInCJC{}},
+			CJC:              v4.CJC{Variant: v4.BuiltInCJC{}},
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1669,7 +1735,7 @@ func FuzzDecodeAIChannel(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v4.AIChannel{Variant: v4.AIThermistorIexChannel{
+		seed := v4.AIChannel{Variant: v4.AIThermistorIExChannel{
 			BaseAIChannel:     fullyPopulatedBaseAIChannel,
 			MinMaxVal:         fullyPopulatedMinMaxVal,
 			Resistance:        fullyPopulatedResistance,
@@ -1686,7 +1752,7 @@ func FuzzDecodeAIChannel(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v4.AIChannel{Variant: v4.AIThermistorVexChannel{
+		seed := v4.AIChannel{Variant: v4.AIThermistorVExChannel{
 			BaseAIChannel:     fullyPopulatedBaseAIChannel,
 			MinMaxVal:         fullyPopulatedMinMaxVal,
 			Resistance:        fullyPopulatedResistance,
@@ -2708,6 +2774,84 @@ func FuzzDecodeDigitalWriteConfig(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v4.DigitalWriteConfig
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeMinMaxVal(f *testing.F) {
+	{
+		seed := fullyPopulatedMinMaxVal
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v4.MinMaxVal{Range: spatial.ClosedBounds{Lower: 0, Upper: 0}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v4.MinMaxVal
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v4.MinMaxVal
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeTerminal(f *testing.F) {
+	{
+		seed := fullyPopulatedTerminal
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v4.Terminal{TerminalConfig: device.TerminalConfig("")}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v4.Terminal
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v4.Terminal
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)
