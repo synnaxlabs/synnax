@@ -221,6 +221,10 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		ethercatslave.CreateResponse,
 	]{}
 	t.EtherCATSlaveUpdate = noop.UnaryServer[ethercatslave.UpdateRequest, struct{}]{}
+	t.EtherCATSlaveDispatch = noop.UnaryServer[
+		ethercatslave.DispatchRequest,
+		struct{},
+	]{}
 	t.EtherCATSlaveDelete = noop.UnaryServer[ethercatslave.DeleteRequest, struct{}]{}
 	t.EtherCATSlaveRetrieve = noop.UnaryServer[
 		ethercatslave.RetrieveRequest,

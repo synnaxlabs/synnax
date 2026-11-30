@@ -755,6 +755,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/ethercat/slave/update",
 		),
+		EtherCATSlaveDispatch: unary[ethercatslave.DispatchRequest, struct{}](
+			router,
+			"/api/v1/ethercat/slave/dispatch",
+		),
 		EtherCATSlaveDelete: unary[ethercatslave.DeleteRequest, struct{}](
 			router,
 			"/api/v1/ethercat/slave/delete",

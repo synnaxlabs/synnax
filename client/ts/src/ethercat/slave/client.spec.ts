@@ -11,7 +11,7 @@ import { TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { ethercat } from "@/ethercat";
-import { NotFoundError } from "@/index";
+import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
 import { resource } from "@/resource";
 import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
@@ -77,12 +77,15 @@ describe("EtherCAT slave", async () => {
       expect(client.ethercat.slaves.watch(key).getCached()).toBeUndefined();
     });
 
-    it("should replace a slave whose key exists", async () => {
+    it("should refuse a slave whose key exists", async () => {
       const s = await create(13);
-      await client.ethercat.slaves.create({ ...s, name: "Replaced" });
-      expect((await client.ethercat.slaves.retrieve({ key: s.key })).name).toBe(
-        "Replaced",
+      await expect(
+        client.ethercat.slaves.create({ ...s, name: "Replaced" }),
+      ).rejects.toSatisfy(ValidationError.matches);
+      expect(expectLive(client.ethercat.slaves.watch(s.key).getCached()).name).toBe(
+        s.name,
       );
+      expect((await client.ethercat.slaves.retrieve({ key: s.key })).name).toBe(s.name);
     });
   });
 
@@ -113,7 +116,7 @@ describe("EtherCAT slave", async () => {
       expect(client.ethercat.slaves.watch(s.key).getCached()).toBeUndefined();
     });
 
-    it("should restore the previous slave when a replace fails", async () => {
+    it("should restore the previous slave when a create over its key fails", async () => {
       const s = await create(23);
       await expect(
         client.ethercat.slaves.create(

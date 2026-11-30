@@ -315,6 +315,11 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/ethercat/slave/update",
 			),
 			Entry(
+				"unary EtherCAT slave dispatch",
+				http.MethodPost,
+				"/api/v1/ethercat/slave/dispatch",
+			),
+			Entry(
 				"unary EtherCAT slave delete",
 				http.MethodPost,
 				"/api/v1/ethercat/slave/delete",

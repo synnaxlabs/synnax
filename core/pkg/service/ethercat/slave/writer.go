@@ -14,6 +14,7 @@ import (
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -25,10 +26,18 @@ import (
 // Writer creates, updates, and deletes EtherCAT slaves in the transaction given to
 // Service.NewWriter.
 type Writer struct {
-	tx       gorp.Tx
-	status   status.Writer
-	statuses *status.Service
-	table    *gorp.Table[Key, Slave]
+	tx         gorp.Tx
+	status     status.Writer
+	statuses   *status.Service
+	table      *gorp.Table[Key, Slave]
+	dispatcher actions.Dispatcher[Key, Action]
+}
+
+// WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the
+// broadcasts it emits, so the client that sent the write recognizes its own echo.
+func (w Writer) WithDispatchKey(dispatchKey string) Writer {
+	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
+	return w
 }
 
 func (w Writer) setStatus(ctx context.Context, sl Slave) error {
@@ -118,7 +127,8 @@ func validateSlave(s Slave) error {
 // Create stores s and writes an unknown status when it has none. An existing status
 // takes the name and rack of s. A slave with a nil key gets a new one. It returns a
 // validation error when s is invalid, a binding does not address one entry of its
-// PDOs, or its rack or master does not exist.
+// PDOs, its rack or master does not exist, or a slave with its key exists. After the
+// transaction commits, Create broadcasts a create action that carries the stored slave.
 func (w Writer) Create(ctx context.Context, s *Slave) error {
 	if s.Key == uuid.Nil() {
 		s.Key = uuid.New()
@@ -126,10 +136,30 @@ func (w Writer) Create(ctx context.Context, s *Slave) error {
 	if err := validateSlave(*s); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Entry(s).Exec(ctx, w.tx); err != nil {
+	if err := w.table.NewCreate().Exclusive().Entry(s).Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	return w.setStatus(ctx, *s)
+	if err := w.setStatus(ctx, *s); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, s.Key, NewCreateAction(CreatePayload{Slave: *s}))
+	return nil
+}
+
+// Apply applies the actions to the slave stored under key and attaches them to the
+// transaction of w, so its commit broadcasts them with the dispatch key of w. Each
+// action edits only its path, so concurrent edits to different fields both survive.
+// Apply returns an error wrapping validate.ErrValidation when an action is a create,
+// the result is invalid, or a binding does not address one entry of its PDOs, and an
+// error wrapping query.ErrNotFound when no slave is stored under key.
+func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
+	if err := w.update(ctx, key, func(s Slave) (Slave, error) {
+		return Reduce(s, acts...)
+	}); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, key, acts...)
+	return nil
 }
 
 // update applies change to the slave stored under key and writes the status on a
