@@ -665,6 +665,17 @@ var _ = Describe("Validation Rules", func() {
 			)
 		})
 
+		It("Should restate a field that becomes optional and adds a rule", func() {
+			resp := MustGenerate(base+`
+				Child struct extends Base {
+					rate float64? { @validate max 100 }
+				}
+			`, "item", loader, p)
+			ExpectContent(resp, "types.gen.ts").
+				ToContain(`.omit({ rate: true })`, `rate: z.number().gt(0).max(100)`).
+				ToNotContain(`.partial(`)
+		})
+
 		It(
 			"Should keep the base rules when a union variant changes the default",
 			func() {
