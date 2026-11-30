@@ -92,20 +92,25 @@ status shows the result.
 
 ```typescript
 import { kafka } from "@synnaxlabs/client";
+import { z } from "zod";
 
 const rack = await client.racks.retrieve({ name: "Node 1" });
-const cluster = await client.devices.create({
-  key: crypto.randomUUID(),
-  name: "Plant cluster",
-  rack: rack.key,
-  location: "broker-1:9092",
-  make: "kafka",
-  model: "cluster",
-  configured: true,
-  properties: kafka.propertiesZ.parse({ brokers: ["broker-1:9092"] }),
-});
+const cluster = await client.devices.create(
+  {
+    key: crypto.randomUUID(),
+    name: "Plant cluster",
+    rack: rack.key,
+    location: "broker-1:9092",
+    make: "kafka",
+    model: "cluster",
+    configured: true,
+    properties: kafka.propertiesZ.parse({ brokers: ["broker-1:9092"] }),
+  },
+  { properties: kafka.propertiesZ, make: z.string(), model: z.string() },
+);
 ```
 
+The schemas convert the keys of `properties` to the snake case that the Core stores.
 TypeScript does not test the connection. The Core checks it within 5 seconds, and the
 device status shows the result.
 
@@ -158,7 +163,8 @@ kafka.ScramSha512SASL(username="synnax", password="secret")
 | CA certificate <small>`ca_certificate`</small> | Empty   | PEM text. Shows when **TLS** is on. Empty uses system roots. |
 | Mechanism <small>`sasl`</small>                | None    | See [authentication](#authentication).                       |
 
-TypeScript uses the same fields in camel case, such as `caCertificate`.
+In TypeScript, `kafka.propertiesZ` has the same fields in camel case, such as
+`caCertificate`. Pass it as the properties schema of the create.
 
 <Divider.Divider x />
 

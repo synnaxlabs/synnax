@@ -70,7 +70,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
       location: "grpc-api.siftstack.com:443",
       rack: siftRack.key,
       configured: true,
-      properties: { uri: "grpc-api.siftstack.com:443", apiKey: sift.key },
+      properties: { uri: "grpc-api.siftstack.com:443", api_key: sift.key },
     });
     const panels = await client.panels.retrieve({});
     await client.panels.delete(

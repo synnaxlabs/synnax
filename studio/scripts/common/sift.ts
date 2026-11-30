@@ -81,7 +81,7 @@ const createConnection = async (): Promise<void> => {
       location: SIFT_URI,
       rack: rack.key,
       configured: true,
-      properties: { uri: SIFT_URI, apiKey: key.key },
+      properties: { uri: SIFT_URI, api_key: key.key },
     });
   } finally {
     await client.close();
