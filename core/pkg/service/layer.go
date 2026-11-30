@@ -89,6 +89,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/view"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/lifetime"
@@ -281,13 +282,16 @@ type Layer struct {
 	// OPCUA owns the OPC UA servers and the stored configuration records of the OPC UA
 	// task types.
 	OPCUA *opcua.Service
-	// LabJack owns the stored configuration records of the LabJack task types.
+	// LabJack owns the LabJack devices and the stored configuration records of the
+	// LabJack task types.
 	LabJack *labjack.Service
 	// Modbus owns the stored configuration records of the Modbus task types.
 	Modbus *modbus.Service
-	// EtherCAT owns the stored configuration records of the EtherCAT task types.
+	// EtherCAT owns the EtherCAT masters, slaves, and stored configuration records of
+	// the EtherCAT task types.
 	EtherCAT *ethercat.Service
-	// HTTP owns the stored configuration records of the HTTP task types.
+	// HTTP owns the HTTP servers and the stored configuration records of the HTTP task
+	// types.
 	HTTP *http.Service
 	// Kafka owns the stored configuration records of the Kafka task types.
 	Kafka *kafka.Service
@@ -367,6 +371,7 @@ func (l *Layer) Run(ctx context.Context) error {
 	g.Go(func() error { return l.License.Run(ctx) })
 	g.Go(func() error { return l.Certificate.Run(ctx) })
 	g.Go(func() error { return l.Rack.Run(ctx) })
+	g.Go(func() error { return l.Metrics.Run(ctx) })
 	return g.Wait()
 }
 
@@ -970,6 +975,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			opcua.PasswordReference(l.Secret),
 			opcua.CertificateReference(l.Certificate),
 		},
+		Properties: map[string]func(msgpack.EncodedJSON) error{
+			serial.Make: device.CheckProperties[serial.Properties](),
+			tcp.Make:    device.CheckProperties[tcp.Properties](),
+			udp.Make:    device.CheckProperties(udp.Properties.CheckLocal),
+		},
 	}); !ok(err, l.Device) {
 		return nil, err
 	}
@@ -994,6 +1004,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.LabJack, err = labjack.OpenService(ctx, labjack.ServiceConfig{
 		Instrumentation: cfg.Child("labjack"),
 		DB:              cfg.Distribution.DB,
+		Status:          l.Status,
+		Signals:         l.Signals,
+		Device:          l.Device,
 	}); !ok(err, l.LabJack) {
 		return nil, err
 	}
@@ -1007,6 +1020,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Instrumentation: cfg.Child("ethercat"),
 		DB:              cfg.Distribution.DB,
 		Device:          l.Device,
+		Status:          l.Status,
+		Signals:         l.Signals,
 	}); !ok(err, l.EtherCAT) {
 		return nil, err
 	}
@@ -1015,6 +1030,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
 		ICD:             l.ICD,
+		Status:          l.Status,
+		Secret:          l.Secret,
+		Signals:         l.Signals,
 	}); !ok(err, l.HTTP) {
 		return nil, err
 	}
@@ -1171,15 +1189,19 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeColor:           l.Color.Resources(),
 			resource.TypeDevice:          l.Device.Resources(),
 			resource.TypeEnumeration:     l.Enumeration.Resources(),
+			resource.TypeEtherCATMaster:  l.EtherCAT.Masters.Resources(),
+			resource.TypeEtherCATSlave:   l.EtherCAT.Slaves.Resources(),
 			resource.TypeGroup:           l.Group.Resources(),
+			resource.TypeHTTPServer:      l.HTTP.Servers.Resources(),
 			resource.TypeICD:             l.ICD.Resources(),
 			resource.TypeLabel:           l.Label.Resources(),
+			resource.TypeLabjackDevice:   l.LabJack.Devices.Resources(),
 			resource.TypeLineplot:        l.LinePlot.Resources(),
 			resource.TypeLog:             l.Log.Resources(),
-			resource.TypeNiChassis:       l.NI.Chassis.Resources(),
-			resource.TypeNiDevice:        l.NI.Devices.Resources(),
+			resource.TypeNIChassis:       l.NI.Chassis.Resources(),
+			resource.TypeNIDevice:        l.NI.Devices.Resources(),
 			resource.TypeNode:            l.Node.Resources(),
-			resource.TypeOpcuaServer:     l.OPCUA.Servers.Resources(),
+			resource.TypeOPCUAServer:     l.OPCUA.Servers.Resources(),
 			resource.TypePanel:           l.Panel.Resources(),
 			resource.TypePolicy:          l.RBAC.Policy.Resources(),
 			resource.TypeProject:         l.Project.Resources(),
@@ -1242,8 +1264,10 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			l.HTTP.ICDMigration(taskNames(l.Task)),
 			l.HTTP.WriteICDMigration(taskNames(l.Task)),
 			l.MQTT.ICDMigration(taskNames(l.Task)),
+			l.Channel.UntypedDeleteMigration(),
 			opcua.PasswordMigration(l.Secret),
 			opcua.CertificateMigration(l.Certificate, l.Status),
+			newRenameReport(l.Resource, l.Status, l.Channel),
 		),
 	}); !ok(err, nil) {
 		return nil, err

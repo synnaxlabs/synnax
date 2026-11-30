@@ -362,6 +362,8 @@ struct ServerConfig {
     /// @brief the usernames and passwords that the server accepts besides anonymous
     /// logins. The server accepts a password only on an encrypted channel.
     std::vector<std::pair<std::string, std::string>> users;
+    /// @brief whether the server refuses anonymous logins.
+    bool anonymous_disabled = false;
 
     // Create default test nodes for comprehensive testing
     static ServerConfig create_default() {
@@ -1017,7 +1019,7 @@ private:
             add_broken_node(server, structures.broken(), *cfg.broken);
         if (cfg.sensor.has_value())
             add_sensor_node(server, structures.sensor(), *cfg.sensor);
-        if (!cfg.users.empty()) {
+        if (!cfg.users.empty() || cfg.anonymous_disabled) {
             std::vector<UA_UsernamePasswordLogin> logins;
             logins.reserve(cfg.users.size());
             for (const auto &[username, password]: cfg.users)
@@ -1027,7 +1029,7 @@ private:
                 });
             UA_AccessControl_default(
                 server_config,
-                true,
+                !cfg.anonymous_disabled,
                 nullptr,
                 logins.size(),
                 logins.data()

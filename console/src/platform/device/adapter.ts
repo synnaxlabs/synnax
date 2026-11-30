@@ -16,7 +16,9 @@ export interface Configurable {
   key: string;
   name: string;
   identifier: string;
-  /** Where the device sits, such as a DAQmx alias. Empty when it has no location. */
+  /**
+   * Where the device sits, such as an NI-DAQmx alias. Empty when it has no location.
+   */
   location: string;
   /** Whether the user has named the device and set its identifier. */
   configured: boolean;
@@ -46,7 +48,7 @@ export interface Adapter {
   use: (key: string) => Configurable;
   /** Saves the name and identifier and marks the device configured. */
   useSave: Flux.UseUpdate<SaveParams>;
-  /** Writes only the identifier, so concurrent writes to other fields survive. */
+  /** Writes the identifier and keeps the other stored fields. */
   useChangeIdentifier: Flux.UseUpdate<ChangeIdentifierParams>;
 }
 

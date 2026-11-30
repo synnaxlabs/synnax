@@ -12,9 +12,13 @@ package server
 import (
 	"context"
 	"fmt"
+	"net"
+	"slices"
+	"strings"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -28,29 +32,61 @@ import (
 // Writer creates, updates, and deletes OPC UA servers in the transaction given to
 // Service.NewWriter.
 type Writer struct {
-	tx       gorp.Tx
-	status   status.Writer
-	statuses *status.Service
-	table    *gorp.Table[Key, Server]
-	certs    *certificate.Service
+	tx         gorp.Tx
+	status     status.Writer
+	statuses   *status.Service
+	table      *gorp.Table[Key, Server]
+	certs      *certificate.Service
+	dispatcher actions.Dispatcher[Key, Action]
 }
 
-// prepare validates s, normalizes the node ID of each binding, and refuses a read on
-// the same node, field, and index as another read, or a write to the same node as
-// another write.
+// WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the
+// broadcasts it emits, so the client that sent the write recognizes its own echo.
+func (w Writer) WithDispatchKey(dispatchKey string) Writer {
+	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
+	return w
+}
+
+// prepare validates s and normalizes the node ID of each binding. Beyond the schema
+// rules, it refuses a bracketed endpoint host that is not an IPv6 address, a malformed
+// field path, two reads on one node, field, and index, and two writes to one node.
 func prepare(s *Server) error {
 	if err := s.Validate(); err != nil {
 		return err
 	}
+	v := validate.New("Server")
+	v.Ternary(
+		"connection.endpoint",
+		!validIPv6Host(s.Connection.Endpoint),
+		"has an IPv6 host that is not an IPv6 address",
+	)
+	prepareReads(v, s.Reads)
+	prepareWrites(v, s.Writes)
+	return v.Error()
+}
+
+// validIPv6Host reports false when endpoint has a bracketed host that is not an IPv6
+// address.
+func validIPv6Host(endpoint string) bool {
+	rest, ok := strings.CutPrefix(endpoint, "opc.tcp://[")
+	if !ok {
+		return true
+	}
+	host, _, ok := strings.Cut(rest, "]")
+	ip := net.ParseIP(host)
+	return ok && ip != nil && strings.Contains(host, ":")
+}
+
+func prepareReads(v *validate.Validator, reads []Read) {
 	type readKey struct {
 		node, field string
 		index       channel.Key
 	}
-	v := validate.New("Server")
-	reads := make(set.Set[readKey], len(s.Reads))
-	for i := range s.Reads {
-		r := &s.Reads[i]
+	keys := make(set.Set[readKey], len(reads))
+	for i := range reads {
+		r := &reads[i]
 		path := fmt.Sprintf("reads.%d", i)
+		v.Ternary(path+".field", !validFieldPath(r.Field), "is not a valid field path")
 		node, err := normalizeNode(r.Node)
 		if err != nil {
 			v.Exec(func() error { return validate.PathedError(err, path+".node") })
@@ -58,12 +94,15 @@ func prepare(s *Server) error {
 		}
 		r.Node = node
 		k := readKey{node: node, field: r.Field, index: r.Index}
-		v.Ternaryf(path, reads.Contains(k), "duplicates the read of %s", node)
-		reads.Add(k)
+		v.Ternaryf(path, keys.Contains(k), "duplicates the read of %s", node)
+		keys.Add(k)
 	}
-	writes := make(set.Set[string], len(s.Writes))
-	for i := range s.Writes {
-		w := &s.Writes[i]
+}
+
+func prepareWrites(v *validate.Validator, writes []Write) {
+	nodes := make(set.Set[string], len(writes))
+	for i := range writes {
+		w := &writes[i]
 		path := fmt.Sprintf("writes.%d", i)
 		node, err := normalizeNode(w.Node)
 		if err != nil {
@@ -71,10 +110,36 @@ func prepare(s *Server) error {
 			continue
 		}
 		w.Node = node
-		v.Ternaryf(path, writes.Contains(node), "duplicates the write to %s", node)
-		writes.Add(node)
+		v.Ternaryf(path, nodes.Contains(node), "duplicates the write to %s", node)
+		nodes.Add(node)
 	}
-	return v.Error()
+}
+
+// validFieldPath reports whether field is empty or is names joined by '.', where each
+// name is not empty and '&' escapes the next character.
+func validFieldPath(field string) bool {
+	if field == "" {
+		return true
+	}
+	empty := true
+	for i := 0; i < len(field); i++ {
+		switch field[i] {
+		case '&':
+			if i == len(field)-1 {
+				return false
+			}
+			i++
+			empty = false
+		case '.':
+			if empty {
+				return false
+			}
+			empty = true
+		default:
+			empty = false
+		}
+	}
+	return !empty
 }
 
 // checkPrivateKeys refuses a login certificate or a client certificate that has no
@@ -142,7 +207,8 @@ func (w Writer) setStatus(ctx context.Context, s Server) error {
 // Create stores s and writes an unknown status when it has none. An existing status
 // takes the name and rack of s. A server with a nil key gets a new one. It returns a
 // validation error when s is invalid, or when its rack, password, or certificates do
-// not exist.
+// not exist. After the transaction commits, Create broadcasts a create action that
+// carries the stored server.
 func (w Writer) Create(ctx context.Context, s *Server) error {
 	if s.Key == uuid.Nil() {
 		s.Key = uuid.New()
@@ -156,7 +222,54 @@ func (w Writer) Create(ctx context.Context, s *Server) error {
 	if err := w.checkPrivateKeys(ctx, *s); err != nil {
 		return err
 	}
-	return w.setStatus(ctx, *s)
+	if err := w.setStatus(ctx, *s); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, s.Key, NewCreateAction(CreatePayload{Server: *s}))
+	return nil
+}
+
+// Apply applies the actions to the server stored under key and attaches them to the
+// transaction of w, so its commit broadcasts them with the dispatch key of w. Each
+// action edits only its path of the server that the transaction reads, so edits to
+// other paths that committed before it survive. The scanner writes only the identity
+// paths (rack, name, and connection), and the task forms write reads and writes. When
+// the Core stores a node ID in another form than an action set it, Apply adds a set of
+// the stored reads or writes after the actions and returns the sets it added. An empty
+// action list does nothing. Apply returns an error wrapping validate.ErrValidation when
+// an action is a create or the result is invalid, and an error wrapping
+// query.ErrNotFound when no server is stored under key.
+func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
+	if len(acts) == 0 {
+		return nil, nil
+	}
+	var reduced Server
+	stored, err := w.update(ctx, key, func(s Server) (Server, error) {
+		next, err := Reduce(s, acts...)
+		// prepare normalizes the bindings in place, so keep copies to compare.
+		reduced = next
+		reduced.Reads = slices.Clone(next.Reads)
+		reduced.Writes = slices.Clone(next.Writes)
+		return next, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	var added []Action
+	set := func(path string, value any) {
+		added = append(added, NewSetAction(SetPayload{
+			Path:  []string{path},
+			Value: value,
+		}))
+	}
+	if !slices.Equal(reduced.Reads, stored.Reads) {
+		set("reads", stored.Reads)
+	}
+	if !slices.Equal(reduced.Writes, stored.Writes) {
+		set("writes", stored.Writes)
+	}
+	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, added)...)
+	return added, nil
 }
 
 // update applies change to the server stored under key. A rename or rack move updates
@@ -165,7 +278,7 @@ func (w Writer) update(
 	ctx context.Context,
 	key Key,
 	change func(Server) (Server, error),
-) error {
+) (Server, error) {
 	var prev, next Server
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, Server](key)).
@@ -183,15 +296,17 @@ func (w Writer) update(
 			return updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		return Server{}, err
 	}
 	if err := w.checkPrivateKeys(ctx, next); err != nil {
-		return err
+		return Server{}, err
 	}
 	if next.Name != prev.Name || next.Rack != prev.Rack {
-		return w.setStatus(ctx, next)
+		if err := w.setStatus(ctx, next); err != nil {
+			return Server{}, err
+		}
 	}
-	return nil
+	return next, nil
 }
 
 // Delete removes the servers stored under keys with their statuses. Delete is

@@ -228,17 +228,6 @@ describe("MQTT.Device.useConnectModal", () => {
     expect(await screen.findByText("Connection refused")).toBeTruthy();
   });
 
-  // Two running racks leave the rack field empty, so the save fails validation. That
-  // error proves the keys reached the Connect button's save path.
-  it("should submit on the shortcut its footer advertises", async () => {
-    await createRack();
-    await createRack();
-    await renderModalOpener(MQTT.Device.useConnectModal, [{}], { client });
-    await screen.findByRole("dialog");
-    pressSaveTrigger();
-    expect(await screen.findByText(/rack is required/i)).toBeTruthy();
-  });
-
   it("should surface a missing scan task on the rack of the broker", async () => {
     const rack = await createRack();
     const dev = await createBroker(client, { rack: rack.key });

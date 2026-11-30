@@ -32,6 +32,7 @@ cpp: &cpp
   - .clang-format
   - .clang-format-ignore
   - .clang-tidy
+  - .github/scripts/apt_install.sh
   - .github/workflows/test.cpp.yaml
   - BUILD.bazel
   - scripts/check_clang_format.sh
@@ -216,6 +217,9 @@ console: &console
   - *ts
   - *x_ts
   - console/**
+  # The data type and route specs read the Core's shared tables.
+  - core/pkg/service/icd/testdata/data_types.json
+  - core/pkg/service/icd/testdata/routes.json
 
 site_common: &site_common
   - *lyra
@@ -507,6 +511,7 @@ integration:
   - *driver_build
   - *py
   - *x_py
+  - .github/scripts/apt_install.sh
   - .github/scripts/check_artifact_cache.sh
   - .github/workflows/build.synnax.yaml
   - .github/workflows/test.integration.worker.yaml

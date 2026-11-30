@@ -24,7 +24,7 @@ func (g *Graph) DecodeMsgpack(dec *msgpack.Decoder) error {
 	if err != nil {
 		return err
 	}
-	if err = msgpack.Unmarshal(raw, (*alias)(g)); err != nil {
+	if err = xmsgpack.Unmarshal(raw, (*alias)(g)); err != nil {
 		return err
 	}
 	if g.Inputs == nil {
@@ -35,7 +35,7 @@ func (g *Graph) DecodeMsgpack(dec *msgpack.Decoder) error {
 				Config xmsgpack.EncodedJSON `msgpack:"config"`
 			} `msgpack:"nodes"`
 		}
-		if err = msgpack.Unmarshal(raw, &legacy); err != nil {
+		if err = xmsgpack.Unmarshal(raw, &legacy); err != nil {
 			return err
 		}
 		if len(legacy.Nodes) > 0 {

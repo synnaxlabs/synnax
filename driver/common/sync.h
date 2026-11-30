@@ -59,9 +59,9 @@ struct Store {
     /// @brief creates the resources, and sets the key of each one.
     virtual x::errors::Error create(std::vector<D> &resources) = 0;
 
-    /// @brief writes the identity group of the resource, and keeps the configuration
-    /// group as stored.
-    virtual x::errors::Error update_identity(const D &resource) = 0;
+    /// @brief writes the identity fields of merged that differ from stored, and keeps
+    /// the configuration group as stored.
+    virtual x::errors::Error update_identity(const D &stored, const D &merged) = 0;
 
     /// @brief writes the status of each resource. It sets the owner and the details of
     /// each status from the resource and the status variant.
@@ -134,12 +134,10 @@ class Sync {
         present.status->time = x::telem::TimeStamp::now();
     }
 
-    /// @brief marks resource as disconnected, and keeps the time it was last seen.
+    /// @brief marks resource as disconnected, and keeps the time it was last seen. A
+    /// resource with no status gets the current time, as the Core refuses a zero time.
     static void set_missing(D &resource) {
-        if (!resource.status.has_value()) {
-            resource.status.emplace();
-            resource.status->time = x::telem::TimeStamp(0);
-        }
+        if (!resource.status.has_value()) resource.status.emplace();
         resource.status->name = resource.name;
         resource.status->variant = synnax::status::VARIANT_WARNING;
         resource.status->message = "Device disconnected";
@@ -252,7 +250,7 @@ public:
             if (!this->can_take_over(res.match, *stored)) continue;
             auto merged = this->store->merge_identity(*stored, res.resource);
             if (merged.to_json() != stored->to_json()) {
-                if (const auto err = this->store->update_identity(merged)) {
+                if (const auto err = this->store->update_identity(*stored, merged)) {
                     LOG(WARNING) << this->log_prefix << "failed to update "
                                  << merged.name << ": " << err;
                     keep(err);

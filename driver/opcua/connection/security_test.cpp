@@ -105,7 +105,8 @@ protected:
         const certificate::Identity &id,
         std::vector<x::x509::Certificate> trusted_clients = {},
         const std::uint16_t max_sessions = 0,
-        std::vector<std::pair<std::string, std::string>> users = {}
+        std::vector<std::pair<std::string, std::string>> users = {},
+        const bool anonymous_disabled = false
     ) {
         if (this->server) this->server->stop();
         auto cfg = testutil::ServerConfig::create_default();
@@ -114,6 +115,7 @@ protected:
         cfg.trusted_clients = std::move(trusted_clients);
         cfg.max_sessions = max_sessions;
         cfg.users = std::move(users);
+        cfg.anonymous_disabled = anonymous_disabled;
         this->server = std::make_unique<testutil::Server>(cfg);
         this->server->start();
         ASSERT_TRUE(this->server->wait_until_ready());
@@ -174,7 +176,10 @@ TEST_F(SecurityTest, CertificateMismatch) {
     cfg.server_certificate = other_id.certificate;
     const auto [client, err] = connect(cfg, security(), "test");
     ASSERT_MATCHES(err, errors::SERVER_CERTIFICATE_UNTRUSTED);
-    ASSERT_EQ(err.data, mismatch_message(server_id.certificate, other_id.certificate));
+    ASSERT_EQ(
+        err.data(),
+        mismatch_message(server_id.certificate, other_id.certificate)
+    );
     ASSERT_FALSE(activated(client.get()));
     ASSERT_EQ(server_certificate(client.get()), server_id.certificate);
 }
@@ -196,7 +201,7 @@ TEST_F(SecurityTest, CertificateHoldingTrustedPem) {
     cfg.server_certificate = other_id.certificate;
     const auto [client, err] = connect(cfg, security(), "test");
     ASSERT_MATCHES(err, errors::SERVER_CERTIFICATE_UNTRUSTED);
-    ASSERT_EQ(err.data, mismatch_message(forged.certificate, other_id.certificate));
+    ASSERT_EQ(err.data(), mismatch_message(forged.certificate, other_id.certificate));
     ASSERT_FALSE(activated(client.get()));
 }
 
@@ -207,7 +212,7 @@ TEST_F(SecurityTest, NoTrustedCertificate) {
     const auto [client, err] = connect(config(), security(), "test");
     ASSERT_MATCHES(err, errors::SERVER_CERTIFICATE_UNTRUSTED);
     ASSERT_EQ(
-        err.data,
+        err.data(),
         "The Driver does not trust the server certificate " +
             server_id.certificate.thumbprint() +
             " yet. Compare the thumbprint with the certificate on the server, then "
@@ -228,7 +233,10 @@ TEST_F(SecurityTest, FirstCertificateLocks) {
     this->start_server(other_id);
     const auto err = reconnect(client, ENDPOINT);
     ASSERT_MATCHES(err, errors::SERVER_CERTIFICATE_UNTRUSTED);
-    ASSERT_EQ(err.data, mismatch_message(other_id.certificate, server_id.certificate));
+    ASSERT_EQ(
+        err.data(),
+        mismatch_message(other_id.certificate, server_id.certificate)
+    );
     ASSERT_FALSE(activated(client.get()));
 }
 
@@ -277,7 +285,7 @@ TEST_F(SecurityTest, ExpiredCertificate) {
     const auto err = connect(cfg, sec, "test").second;
     ASSERT_MATCHES(err, errors::SERVER_CERTIFICATE_TIME_INVALID);
     ASSERT_EQ(
-        err.data,
+        err.data(),
         "The server certificate is valid from " + cert.not_before().iso8601() + " to " +
             cert.not_after().iso8601() + ", and the Driver's clock reads " +
             now.iso8601() +
@@ -294,7 +302,7 @@ TEST_F(SecurityTest, ServerRejectsClient) {
     const auto err = connect(cfg, security(), "test").second;
     ASSERT_MATCHES(err, errors::CLIENT_CERTIFICATE_REJECTED);
     ASSERT_EQ(
-        err.data,
+        err.data(),
         "The server rejected the connection's security checks "
         "(BadSecurityChecksFailed). Most often, the server does not trust the client "
         "certificate " +
@@ -399,6 +407,34 @@ TEST_F(SecurityTest, PoolSeparatesLogins) {
     ASSERT_EQ(pool.available_count(ENDPOINT), 1);
 }
 
+/// @brief it should log in with a user certificate to a server that refuses anonymous
+/// logins.
+TEST_F(SecurityTest, CertificateLogin) {
+    this->start_server(server_id, {}, 0, {{"op", "pw"}}, true);
+    auto cfg = config();
+    cfg.server_certificate = server_id.certificate;
+    ASSERT_OCCURRED_AS_P(connect(cfg, security(), "test"), errors::SESSION_REJECTED);
+    cfg.login_certificate_item = x::uuid::create();
+    cfg.login_identity = other_id;
+    const auto client = ASSERT_NIL_P(connect(cfg, security(), "test"));
+    ASSERT_TRUE(activated(client.get()));
+}
+
+/// @brief it should not share a connection between two user certificates.
+TEST_F(SecurityTest, PoolSeparatesCertificateLogins) {
+    this->start_server(server_id, {}, 0, {{"op", "pw"}});
+    Pool pool(this->store());
+    auto first = config();
+    first.certificate_validation_disabled = true;
+    first.login_certificate_item = x::uuid::create();
+    first.login_identity = other_id;
+    { const auto conn = ASSERT_NIL_P(pool.acquire(first, LOG_PREFIX)); }
+    auto second = first;
+    second.login_identity = client_id;
+    { const auto conn = ASSERT_NIL_P(pool.acquire(second, LOG_PREFIX)); }
+    ASSERT_EQ(pool.available_count(ENDPOINT), 2);
+}
+
 /// @brief it should stop connecting after repeated certificate rejections, and repeat
 /// the rejection while it waits.
 TEST_F(SecurityTest, PoolBreakerCountsCertificateRejections) {
@@ -410,12 +446,12 @@ TEST_F(SecurityTest, PoolBreakerCountsCertificateRejections) {
     for (int i = 0; i < 3; i++) {
         const auto err = pool.acquire(cfg, LOG_PREFIX).second;
         ASSERT_MATCHES(err, errors::SERVER_CERTIFICATE_UNTRUSTED);
-        ASSERT_EQ(err.data, expected);
+        ASSERT_EQ(err.data(), expected);
     }
     this->server->stop();
     const auto err = pool.acquire(cfg, LOG_PREFIX).second;
     ASSERT_MATCHES(err, errors::SERVER_CERTIFICATE_UNTRUSTED);
-    ASSERT_EQ(err.data, expected);
+    ASSERT_EQ(err.data(), expected);
 }
 
 /// @brief it should connect at once when the configuration trusts a new certificate
@@ -514,7 +550,7 @@ TEST_F(SecurityTest, PoolRefreshKeepsConnectionWhenRejected) {
     const auto err = pool.refresh(conn, cfg, LOG_PREFIX).second;
     ASSERT_MATCHES(err, errors::CLIENT_CERTIFICATE_REJECTED);
     ASSERT_EQ(
-        err.data,
+        err.data(),
         "The server rejected the connection's security checks "
         "(BadSecurityChecksFailed). Most often, the server does not trust the client "
         "certificate " +
@@ -538,7 +574,10 @@ TEST_F(SecurityTest, PoolRefreshKeepsTrustedServer) {
     this->start_server(other_id);
     const auto err = pool.refresh(conn, cfg, LOG_PREFIX).second;
     ASSERT_MATCHES(err, errors::SERVER_CERTIFICATE_UNTRUSTED);
-    ASSERT_EQ(err.data, mismatch_message(other_id.certificate, server_id.certificate));
+    ASSERT_EQ(
+        err.data(),
+        mismatch_message(other_id.certificate, server_id.certificate)
+    );
     ASSERT_EQ(conn.get(), first);
 }
 }

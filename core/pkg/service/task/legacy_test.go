@@ -175,7 +175,7 @@ var legacyReimportErrors = map[string]string{
 // legacyVariantDiscarded lists the keys a rewrite drops on purpose from one union
 // variant, keyed by the variant's type tag. It scopes a drop that legacyDiscarded
 // would apply to every variant of the task type. NI-DAQmx accepts one unit for each
-// of the units channels, so the schema carries no units field and the driver passes
+// of the units channels, so the schema carries no units field and the Driver passes
 // the constant.
 var legacyVariantDiscarded = map[string]set.Set[string]{
 	// The built-in temperature sensor is not wired to a port. The Driver reads it
@@ -233,6 +233,8 @@ var legacyCollapsed = map[string]string{
 	"cjc_port":   "cjc",
 	"array_mode": "sampling",
 	"array_size": "sampling",
+	"min_val":    "range",
+	"max_val":    "range",
 }
 
 // legacyLifted maps a legacy config-level key to the list whose elements carry it in
@@ -614,18 +616,25 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
 				DB:     db,
 				Device: deviceSvc,
+				Status: statusSvc,
 			})).Stores(),
 			MustOpen(http.OpenService(ctx, http.ServiceConfig{
 				DB:      db,
 				Channel: channelSvc,
 				ICD:     icdSvc,
+				Status:  statusSvc,
+				Secret:  secretSvc,
 			})).Stores(),
 			MustOpen(kafka.OpenService(ctx, kafka.ServiceConfig{
 				DB:      db,
 				Channel: channelSvc,
 				ICD:     icdSvc,
 			})).Stores(),
-			MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{DB: db})).Stores(),
+			MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
+				DB:     db,
+				Status: statusSvc,
+				Device: deviceSvc,
+			})).Stores(),
 			MustOpen(modbus.OpenService(ctx, modbus.ServiceConfig{DB: db})).Stores(),
 			MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
 				DB:     db,

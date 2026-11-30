@@ -46,40 +46,40 @@ type Channel struct {
 	// is never used to index or retrieve a channel.
 	//
 	// [REQUIRED]
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// DataType is the type of data stored in the channel.
 	//
 	// [REQUIRED]
-	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
+	DataType telem.DataType `json:"data_type"`
 	// Key is a unique identifier to the channel within Cesium.
 	//
 	// [REQUIRED]
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Index is the key of the channel used to index the channel's values. The Index is
 	// used to associate a value in a data channel with a corresponding timestamp.
 	//
 	// [OPTIONAL if IsIndex is true and REQUIRED if IsIndex is false or Virtual is true]
-	Index Key `json:"index" msgpack:"index"`
+	Index Key `json:"index"`
 	// IsIndex determines whether the channel acts as an index channel. If false, then
 	// the channel is a data channel, and the Index field must be set to the key of an
 	// existing, valid index channel.
 	//
 	// [OPTIONAL]
-	IsIndex bool `json:"is_index" msgpack:"is_index"`
+	IsIndex bool `json:"is_index"`
 	// Virtual specifies whether the channel is virtual. Virtual channels do not store
 	// any data and do not require an index.
 	//
 	// [OPTIONAL]
-	Virtual bool `json:"virtual" msgpack:"virtual"`
+	Virtual bool `json:"virtual"`
 	// Concurrency specifies the concurrency setting for the channel's controller
 	// (Exclusive or Shared).
 	//
 	// [OPTIONAL]
-	Concurrency control.Concurrency `json:"concurrency" msgpack:"concurrency"`
+	Concurrency control.Concurrency `json:"concurrency"`
 	// Version specifies the format of files stored in this channel.
 	//
 	// [OPTIONAL]
-	Version version `json:"version" msgpack:"version"`
+	Version version `json:"version"`
 }
 
 // String implements fmt.Stringer to return nicely formatted channel info.

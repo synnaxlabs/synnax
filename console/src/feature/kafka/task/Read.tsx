@@ -21,7 +21,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
-import { deep, unique, uuid } from "@synnaxlabs/x";
+import { deep, payload, unique } from "@synnaxlabs/x";
 import {
   type Dispatch,
   type FC,
@@ -36,17 +36,23 @@ import {
 import { Device } from "@/feature/kafka/device";
 import {
   type Addition,
-  createAdditions,
-  createExtensions,
   createRecords,
   type Extension,
   type KindMessage,
   type MessagesOf,
   readsOf,
+  sourceKey,
   uniqueName,
 } from "@/feature/kafka/task/additions";
 import { createDiscoverModal } from "@/feature/kafka/task/Discover";
 import { RecordLabel, TopicLabel } from "@/feature/kafka/task/Labels";
+import {
+  findProblem,
+  type Plan,
+  planAdd,
+  type TopicPick,
+  withFields,
+} from "@/feature/kafka/task/plan";
 import {
   deployReadConfigZ,
   READ_SCHEMAS,
@@ -58,6 +64,7 @@ import {
 } from "@/feature/kafka/task/types";
 import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
+import { Empty } from "@/platform/empty";
 import { ICD } from "@/platform/icd";
 import { Task } from "@/platform/task";
 
@@ -149,9 +156,6 @@ const recordPrefix = (deviceName: string, topic: string, recordKey: string): str
     : `${prefix}_${channel.escapeInvalidName(recordKey)}`;
 };
 
-/** @returns the key of a record of topic in the read properties of a device. */
-const sourceKey = (topic: string, recordKey: string): string => `${topic}#${recordKey}`;
-
 /** @returns where the device stores the channels of the messages of a record. */
 const storedSource = (
   topic: string,
@@ -171,12 +175,6 @@ const writtenChannels = (topics: ReadTopic[]): Set<channel.Key> => {
   written.delete(0);
   return written;
 };
-
-const createMessage = (name: string, match?: icd.JSONMatch): icd.Message => ({
-  key: uuid.create(),
-  name,
-  payload: { format: "json", fields: [], ...(match == null ? {} : { match }) },
-});
 
 /** @returns the prefix of the channel names of a record, current with its key. */
 const usePrefix = (
@@ -211,7 +209,14 @@ const RecordItem = (props: Tree.ItemRenderProps<string>) => {
   return (
     <Task.Views.TreeGroupItem
       {...props}
-      label={<RecordLabel recordKey={recordKey} emptyLabel={ANY_KEY} />}
+      label={
+        <RecordLabel
+          recordKey={recordKey}
+          emptyLabel={ANY_KEY}
+          icdKey={icdKey}
+          message={messages?.[0]?.message}
+        />
+      }
       off={disabled}
     >
       {messages != null && (
@@ -325,6 +330,8 @@ interface RecordDetailsProps {
   onAddMessage: () => void;
   /** Reads a message of an ICD instead of the one message that the record reads. */
   onFormatChange: (icdKey: icd.Key, message: icd.Message) => void;
+  /** Makes the record read a new message of the format with no fields. */
+  onFormatCreate: (format: payload.Format) => void;
   bindDisabled: boolean;
 }
 
@@ -340,6 +347,7 @@ const RecordDetails: FC<RecordDetailsProps> = ({
   onAddField,
   onAddMessage,
   onFormatChange,
+  onFormatCreate,
   bindDisabled,
 }) => {
   const isPreview = Task.useIsPreview();
@@ -357,7 +365,7 @@ const RecordDetails: FC<RecordDetailsProps> = ({
           actions={
             !isPreview && (
               <>
-                {encoding === "json" && (
+                {encoding != null && (
                   <ICD.AddField onClick={onAddField} disabled={bindDisabled} />
                 )}
                 <Button.Button variant="text" size="small" onClick={onAddMessage}>
@@ -379,6 +387,8 @@ const RecordDetails: FC<RecordDetailsProps> = ({
               icdKey={icdKey}
               message={reads[0].message}
               onChange={onFormatChange}
+              formats={payload.FORMATS}
+              onCreate={onFormatCreate}
               disabled={bindDisabled}
               preview={isPreview}
             />
@@ -396,6 +406,39 @@ const RecordDetails: FC<RecordDetailsProps> = ({
       </PForm.Sections>
     </Flex.Box>
   );
+};
+
+const NO_HOLDERS: icd.ICD[] = [];
+
+/** @returns the ICD of holders with the given key. */
+const holderOf = (holders: icd.ICD[], key: icd.Key): icd.ICD => {
+  const holder = holders.find((h) => h.key === key);
+  if (holder == null) throw new Error(`The form of ICD ${key} is not open`);
+  return holder;
+};
+
+/**
+ * Puts the new messages of added in an ICD that holds held, then the fields that each
+ * reused message gains.
+ */
+const writeAdditions = (
+  to: ICD.Inserter,
+  held: icd.Message[],
+  added: Addition[],
+): void => {
+  let after = held.at(-1)?.key;
+  for (const { message, reused } of added) {
+    if (reused === true) continue;
+    to.insert(PICD.formPath.messages, message, after);
+    after = message.key;
+  }
+  const messages = new Map(held.map((m) => [m.key, m]));
+  for (const { message, appended } of added) {
+    if (appended == null || appended.length === 0) continue;
+    const prior = messages.get(message.key);
+    if (prior == null) throw new Error(`No held message has the key ${message.key}`);
+    messages.set(message.key, withFields(prior, ICD.appendFields(to, prior, appended)));
+  }
 };
 
 interface RecordsProps {
@@ -438,6 +481,7 @@ const Records: FC<RecordsProps> = ({
     addField,
     addMessage,
     setMessage,
+    setNewMessage,
   } = ICD.Tree.use({
     groups: {
       path: root.config.topics,
@@ -504,41 +548,54 @@ const Records: FC<RecordsProps> = ({
   };
 
   /**
-   * Puts messages in the ICD that the most records read, or in a new ICD named after
-   * the device for a task with no record, then adds the records that read them to
-   * their topics.
-   * @param recordsOf - Returns the records to add to each topic, by topic name.
+   * Makes an ICD named after the device for the new messages of additions that read no
+   * ICD, when no record reads one.
+   * @returns the key of the new ICD, or undefined when the add needs none.
    */
-  const addRecords = async (
-    messages: icd.Message[],
-    recordsOf: (icdKey: icd.Key) => Map<string, ReadRecord[]>,
-  ) => {
+  const createIcd = async (
+    additions: Map<string, Addition[]>,
+  ): Promise<icd.Key | undefined> => {
     if (client == null) throw new DisconnectedError();
-    let icdKey = ICD.mostRead(records);
-    if (icdKey == null)
-      icdKey = (await client.icds.create({ name: device.name, messages })).key;
-    else {
-      const format = ICD.formatOf(formats, icdKey);
-      let after = format.value().messages.at(-1)?.key;
-      format.batch(() => {
-        for (const message of messages) {
-          format.insert(PICD.formPath.messages, message, after);
-          after = message.key;
-        }
-      });
-    }
-    for (const { key } of messages) made.current.add(key);
-    const added = recordsOf(icdKey);
-    const keys = [...added].map(([topic, recs]) => pushRecords(topic, recs));
-    const [{ key: shown }] = [...added.values()].flat();
-    onSelect([shown]);
-    onExpand((prev) => unique.unique([...prev, ...keys, shown]));
+    const homeless = [...additions.values()].flat().filter(({ icd: k }) => k == null);
+    if (homeless.length === 0 || ICD.mostRead(records) != null) return undefined;
+    const messages = homeless.map(({ message }) => message);
+    return (await client.icds.create({ name: device.name, messages })).key;
   };
 
-  /** @returns the messages of the ICD that the most records read. */
-  const heldMessages = (): icd.Message[] => {
+  /**
+   * Puts each new message in the ICD of its addition, else in the ICD that the most
+   * records read, else in created. Then it adds the records that read them to their
+   * topics.
+   * @param additions - The additions of each topic, by topic name.
+   * @param created - The ICD that createIcd made for the additions, if any.
+   */
+  const addRecords = (
+    additions: Map<string, Addition[]>,
+    holders: icd.ICD[],
+    created?: icd.Key,
+  ) => {
     const home = ICD.mostRead(records);
-    return home == null ? [] : ICD.formatOf(formats, home).value().messages;
+    const all = [...additions.values()].flat();
+    const addedIn = (target?: icd.Key): Addition[] =>
+      all.filter(({ icd: k }) => (k ?? home) === target);
+    const targets = unique.unique(all.map(({ icd: k }) => k ?? home));
+    const dispatched = new Set(holders.map(({ key }) => key));
+    for (const target of targets) {
+      if (target == null || dispatched.has(target)) continue;
+      const format = ICD.formatOf(formats, target);
+      format.batch(() =>
+        writeAdditions(format, format.value().messages, addedIn(target)),
+      );
+    }
+    for (const { message, reused } of all)
+      if (reused !== true) made.current.add(message.key);
+    const added = [...additions].map(
+      ([topic, a]) => [topic, createRecords(a, home ?? created)] as const,
+    );
+    const keys = added.map(([topic, recs]) => pushRecords(topic, recs));
+    const [{ key: shown }] = added.flatMap(([, recs]) => recs);
+    onSelect([shown]);
+    onExpand((prev) => unique.unique([...prev, ...keys, shown]));
   };
 
   /** @returns the name of the topic of the selected item, or of the only topic. */
@@ -553,8 +610,33 @@ const Records: FC<RecordsProps> = ({
   const topicRecords = (name: string): ReadRecord[] =>
     topics.find((t) => t.name === name)?.records ?? [];
 
-  const messagesOf: MessagesOf = (icdKey) =>
-    ICD.formatOf(formats, icdKey).value().messages;
+  /** @returns the messages of each ICD that a form opens, or that holders holds. */
+  const messagesIn =
+    (holders: icd.ICD[]): MessagesOf =>
+    (icdKey) =>
+      formats.get(icdKey)?.value().messages ?? holderOf(holders, icdKey).messages;
+
+  const messagesOf = messagesIn(NO_HOLDERS);
+
+  /**
+   * Puts the additions in each ICD of holders, through one dispatch per ICD.
+   * @param holders - ICDs that no form opens.
+   */
+  const dispatchAdditions = async (
+    additions: Map<string, Addition[]>,
+    holders: icd.ICD[],
+  ) => {
+    if (client == null) throw new DisconnectedError();
+    for (const holder of holders) {
+      const added = [...additions.values()]
+        .flat()
+        .filter(({ icd: k }) => k === holder.key);
+      if (added.length === 0) continue;
+      const actions: icd.Action[] = [];
+      writeAdditions(ICD.actionInserter(actions), holder.messages, added);
+      await client.icds.dispatch(holder.key, actions);
+    }
+  };
 
   /**
    * Puts new fields in messages that records read, and messages for new kinds in the
@@ -577,7 +659,9 @@ const Records: FC<RecordsProps> = ({
       }
       for (const { icd: icdKey, message, fields, bindings } of extensions) {
         const format = ICD.formatOf(formats, icdKey);
-        let after = ICD.fieldsOf(formats, icdKey, message).at(-1)?.key;
+        let after = ICD.jsonFields(ICD.heldMessage(formats, icdKey, message)).at(
+          -1,
+        )?.key;
         format.batch(() => {
           for (const field of fields) {
             format.insert(ICD.fieldsPath(message), field, after);
@@ -594,6 +678,24 @@ const Records: FC<RecordsProps> = ({
       }
     });
 
+  /**
+   * @returns what an add of the picks of topics, and of an empty record of record,
+   * puts in the ICDs and the task.
+   */
+  const plan = (
+    picked: TopicPick[],
+    holders: icd.ICD[] = NO_HOLDERS,
+    record: string | null = null,
+  ): Plan =>
+    planAdd({
+      topics: picked,
+      record,
+      recordsOf: topicRecords,
+      messagesOf: messagesIn(holders),
+      home: ICD.mostRead(records),
+      nameOf: topicMessageName,
+    });
+
   /** Adds the fields that the user picks from topics, and any empty record. */
   const add = async () => {
     const result = await addData({
@@ -602,48 +704,32 @@ const Records: FC<RecordsProps> = ({
       topics: topics.map(({ name }) => name),
       reads: (name) => readsOf(topicRecords(name), messagesOf),
       label,
+      formats,
+      home: ICD.mostRead(records),
+      plan,
     });
     if (result == null) return;
-    const additions = new Map<string, Addition[]>();
-    let held = heldMessages();
-    for (const { topic, shapes, picks } of result.topics) {
-      const records = topicRecords(topic);
-      const reads = readsOf(records, messagesOf);
-      const nameOf = (recordKey: string) => topicMessageName(topic, recordKey);
-      const { extensions, kinds } = createExtensions(
-        shapes,
-        picks,
-        records,
-        messagesOf,
-        nameOf,
+    const planned = plan(result.topics, result.holders, result.record);
+    // The dialog closes only when every Default input spells a default.
+    const problem = findProblem(planned);
+    if (problem != null)
+      throw new Error(
+        `The default of ${problem.pointer} in ${problem.topic} is invalid: ${problem.message}`,
       );
-      extend(extensions, kinds);
-      held = [...held, ...kinds.map(({ message }) => message)];
-      const added = createAdditions(shapes, picks, reads, held, nameOf);
-      if (added.length === 0) continue;
-      additions.set(topic, added);
-      held = [...held, ...added.map(({ message }) => message)];
-    }
-    if (result.record != null) {
-      const empty = {
-        message: createMessage(uniqueName(topicMessageName(result.record, ""), held)),
-        recordKeys: [""],
-      };
-      additions.set(result.record, [...(additions.get(result.record) ?? []), empty]);
-    }
+    const { extensions, kinds, additions } = planned;
+    // The dispatches are the last steps that can fail, so a failed add leaves each
+    // found ICD as it was.
+    const created = await createIcd(additions);
+    await dispatchAdditions(additions, result.holders);
+    extend(extensions, kinds);
     if (additions.size === 0) return;
-    await addRecords(
-      [...additions.values()].flat().map(({ message }) => message),
-      (icdKey) =>
-        new Map(
-          [...additions].map(([topic, added]) => [topic, createRecords(icdKey, added)]),
-        ),
-    );
+    addRecords(additions, result.holders, created);
   };
 
   // Adds run one at a time, so a second click cannot make a second ICD.
   const addExclusive = useExclusiveCallback(add);
   const handleAdd = () => handleError(addExclusive, "Failed to add data");
+  const isPreview = Task.useIsPreview();
 
   const rec =
     current == null ? undefined : records.find(({ key }) => key === current.source);
@@ -697,7 +783,14 @@ const Records: FC<RecordsProps> = ({
     );
   } else if (rec != null) {
     detailsPath = recordPath(topic, rec.key);
-    title = <RecordLabel recordKey={rec.recordKey} emptyLabel={ANY_KEY} />;
+    title = (
+      <RecordLabel
+        recordKey={rec.recordKey}
+        emptyLabel={ANY_KEY}
+        icdKey={rec.icd}
+        message={rec.messages[0]?.message}
+      />
+    );
     if (format != null)
       details = (
         <RecordDetails
@@ -709,6 +802,7 @@ const Records: FC<RecordsProps> = ({
           onAddField={() => addField(rec.key, 0)}
           onAddMessage={() => addMessage(rec.key)}
           onFormatChange={(icdKey, message) => setMessage(rec.key, icdKey, message)}
+          onFormatCreate={(format) => setNewMessage(rec.key, format)}
           bindDisabled={bindDisabled}
         />
       );
@@ -732,11 +826,12 @@ const Records: FC<RecordsProps> = ({
       title={title ?? undefined}
     >
       {details ?? (
-        <Flex.Box y grow align="center" justify="center">
-          <Text.Text status="disabled">
-            Add data to read the records of a topic
-          </Text.Text>
-        </Flex.Box>
+        <Empty.Action
+          grow
+          message="No entry selected"
+          action={isPreview ? undefined : "Add data"}
+          onClick={handleAdd}
+        />
       )}
     </Task.Views.Panes>
   );
@@ -803,7 +898,7 @@ const Plans = ({ device, children }: PlansProps): ReactElement => {
         source.messages.flatMap((read, r): BoundMessage[] => {
           const message = ICD.messageOf(messages, source, r);
           if (message == null) return [];
-          const fields = ICD.readFields(ICD.jsonFields(message), read);
+          const fields = ICD.readFields<ICD.Field>(message.payload.fields, read);
           return [{ topic, source, read: r, message, fields }];
         }),
       ),
