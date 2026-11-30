@@ -41,6 +41,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
 )
@@ -3269,6 +3270,26 @@ sequence main {
 				},
 			)
 		})
+
+		DescribeTable(
+			"Should refuse to create a node without a required state",
+			func(m *wasm.Module, msg string) {
+				Expect(m.Create(node.Config{})).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(msg),
+				))
+			},
+			Entry(
+				"strings",
+				&wasm.Module{Channels: channels.NewProgramState(nil)},
+				"strings: must be non-nil",
+			),
+			Entry(
+				"channels",
+				&wasm.Module{Strings: stlstrings.NewProgramState()},
+				"channels: must be non-nil",
+			),
+		)
 
 		Describe("Writes that do not convert", func() {
 			const badErr = `write to channel 950: value "not-a-uuid" of a string ` +
