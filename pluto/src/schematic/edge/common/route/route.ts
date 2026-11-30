@@ -1056,6 +1056,22 @@ export const route = ({
     paths.set(req.key, { signature: signatures.get(req.key)!, points, width, steps });
     placed.push({ points, width, owner: req.owner ?? req.key });
   }
+  // A line that moved with its ends in place leaves its old place only now, so a kept
+  // line beside that place might get better on the next pass.
+  const left: rect.Rect[] = [];
+  for (const req of routed) {
+    const prev = cache.paths.get(req.key);
+    const next = paths.get(req.key);
+    if (prev == null || next == null || prev.signature !== next.signature) continue;
+    if (changed(prev.points, next.points))
+      left.push(...runsOf(prev.points, reach(prev.width)));
+  }
+  if (left.length > 0) {
+    const moved = new Set(routed.map((r) => r.key));
+    for (const [key, kept] of paths)
+      if (!moved.has(key) && anyOverlap(left, [bounds(kept.points, opts.margin)]))
+        owed.add(key);
+  }
   cache.paths = paths;
   cache.rects = rects;
   cache.fixed = lines;
