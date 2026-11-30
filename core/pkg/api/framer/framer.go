@@ -262,11 +262,13 @@ type ReadResponse struct {
 // channels when req sets TimestampsIncluded, and returns the response an encoder
 // reads them through.
 func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, error) {
+	// The encoder opens the iterator after the middleware that names errors returns.
+	subject := auth.GetSubject(ctx)
 	ranges, err := validateRead(req)
 	if err != nil {
 		return ReadResponse{}, err
 	}
-	channels, indexes, err := s.retrieveReadChannels(ctx, req)
+	channels, indexes, err := s.retrieveReadChannels(ctx, subject, req)
 	if err != nil {
 		return ReadResponse{}, err
 	}
@@ -282,12 +284,13 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 			keys channel.Keys,
 			bounds telem.TimeRange,
 		) (*framer.Iterator, error) {
-			return s.internal.OpenIterator(ctx, framer.IteratorConfig{
+			iter, err := s.internal.OpenIterator(ctx, framer.IteratorConfig{
 				Keys:      keys,
 				Bounds:    bounds,
 				Reduction: req.Reduction,
 				ChunkSize: int64(max(req.Latest, req.Earliest)),
 			})
+			return iter, s.namer.Name(ctx, subject, err)
 		},
 	}, nil
 }
@@ -330,9 +333,9 @@ func validateRead(req ReadRequest) ([]telem.TimeRange, error) {
 // them, along with their missing index channels when req sets TimestampsIncluded.
 func (s *Service) retrieveReadChannels(
 	ctx context.Context,
+	subject resource.ID,
 	req ReadRequest,
 ) ([]channel.Channel, []channel.Channel, error) {
-	subject := auth.GetSubject(ctx)
 	var channels, indexes []channel.Channel
 	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
 		if err = s.enforceRetrieve(ctx, snap, subject, req.Keys); err != nil {
