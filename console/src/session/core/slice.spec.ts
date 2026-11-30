@@ -337,6 +337,7 @@ describe("coreZ", () => {
       "host",
       "key",
       "lastLogin",
+      "lastTokenSave",
       "name",
       "oidc",
       "password",
