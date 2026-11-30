@@ -7,7 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/feature/ethercat/slave/Select.css";
+
 import { ethercat } from "@synnaxlabs/client";
+import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
@@ -16,7 +19,11 @@ import { Device as PDevice, Flux, Status } from "@synnaxlabs/pluto";
 import { deep, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+import { formatLocation } from "@/feature/ethercat/device/location";
+import { useRetrieve as useMaster } from "@/feature/ethercat/master/queries";
+import { slotOf } from "@/feature/ethercat/slave/hardware";
 import { useRetrieve } from "@/feature/ethercat/slave/queries";
+import { CSS } from "@/platform/css";
 import type { Device } from "@/platform/device";
 
 const root = deep.path<{
@@ -25,16 +32,32 @@ const root = deep.path<{
 
 const ListItem = (props: List.ItemRenderProps<ethercat.slave.Key>) => {
   const item = List.useItem<ethercat.slave.Key, ethercat.slave.Slave>(props.itemKey);
+  const { data: master } = useMaster(item == null ? null : { key: item.master });
   if (item == null) return null;
+  const slot = master == null ? null : slotOf(master, item.key);
   return (
-    <Select.Item {...props} align="center" justify="between">
-      <Text.Text el="span" overflow="fade">
-        {item.name}
-      </Text.Text>
+    <Select.Item
+      {...props}
+      className={CSS.BE("ethercat-slave-select", "item")}
+      align="center"
+    >
+      <Flex.Box y grow className={CSS.BE("ethercat-slave-select", "item-text")}>
+        <Text.Text el="span" overflow="fade">
+          {item.name}
+        </Text.Text>
+        <Text.Text el="span" level="small" color={9} overflow="fade">
+          {slot == null ? "" : formatLocation("", slot)}
+        </Text.Text>
+      </Flex.Box>
       <Status.Indicator status={item.status} tooltipLocation="left" />
     </Select.Item>
   );
 };
+
+// Matches the item height in Select.css.
+const ITEM_HEIGHT = 48;
+
+const DIALOG_PROPS = { className: CSS.BE("ethercat-slave-select", "dialog") };
 
 const renderStatus = (entry: unknown): ReactElement | undefined => {
   const parsed = ethercat.slave.slaveZ.safeParse(entry);
@@ -81,6 +104,8 @@ const SelectList = ({
       onFetchMore={more}
       onSearch={search}
       status={status}
+      itemHeight={ITEM_HEIGHT}
+      dialogProps={DIALOG_PROPS}
       triggerProps={{ renderEndContent: renderStatus }}
     >
       {({ key, ...p }) => <ListItem key={key} {...p} />}

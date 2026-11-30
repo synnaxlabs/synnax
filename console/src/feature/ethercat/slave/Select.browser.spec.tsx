@@ -83,6 +83,21 @@ describe("EtherCAT.Slave.SELECT_SOURCE", async () => {
     });
   });
 
+  it("should show the bus slot of each slave", async () => {
+    const busMaster = await createMaster(client, rack.key);
+    const slave = await createSlave(client, busMaster);
+    await client.ethercat.masters.dispatch(
+      busMaster.key,
+      ethercat.master.set({ path: ["slaves"], value: [slave.key] }),
+    );
+    await renderSelect(vi.fn());
+    fireEvent.click(await findDialogTrigger());
+    fireEvent.change(await screen.findByPlaceholderText("Search EtherCAT slaves..."), {
+      target: { value: slave.name },
+    });
+    await screen.findByText(`${busMaster.interface}, slot 1`);
+  });
+
   it("should badge the selected slave from its connected flag", async () => {
     const slave = await createSlave(client, master);
     await renderSelect(vi.fn());
