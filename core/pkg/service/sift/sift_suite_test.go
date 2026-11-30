@@ -60,6 +60,7 @@ var (
 
 func TestSift(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service Sift Suite", SuiteConfig())
 }
 

@@ -75,6 +75,7 @@ var (
 
 func TestKafka(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service Kafka Suite", SuiteConfig())
 }
 
