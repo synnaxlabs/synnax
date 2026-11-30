@@ -201,15 +201,21 @@ Scanner::scan(const common::ScannerContext &ctx) {
                 this->session,
                 resources,
                 &curr_resource
-            ))
-            break;
+            )) {
+            if (next_err.matches(errors::END_OF_ENUM)) break;
+            this->syscfg->CloseHandle(resources);
+            return {{}, next_err};
+        }
         auto [dev, parse_err] = this->parse_device(curr_resource);
         this->syscfg->CloseHandle(curr_resource);
-        if (parse_err) continue;
+        if (parse_err.matches(SKIP_DEVICE_ERR)) continue;
+        if (parse_err) {
+            this->syscfg->CloseHandle(resources);
+            return {{}, parse_err};
+        }
         ni_devices.push_back(std::move(dev));
     }
     auto close_err = this->syscfg->CloseHandle(resources);
-    if (err.skip(SKIP_DEVICE_ERR)) return {{}, err};
 
     // Stage 2: Resolve parent links (O(N) total, O(1) per device).
     // Build map: provides_link_name -> device key (chassis only).

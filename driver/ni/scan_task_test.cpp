@@ -130,6 +130,8 @@ private:
 public:
     /// @brief the timeout of the last session opened, in milliseconds.
     unsigned int session_timeout_ms = 0;
+    /// @brief when set, NextResource fails once it has returned this many resources.
+    std::optional<std::size_t> fail_after;
 
     explicit FakeAPI(std::vector<Resource> resources):
         resources(std::move(resources)) {}
@@ -175,6 +177,8 @@ public:
         NISysCfgEnumResourceHandle,
         NISysCfgResourceHandle *handle
     ) override {
+        if (this->fail_after.has_value() && this->next == *this->fail_after)
+            return NISysCfg_NotImplemented;
         if (this->next == this->resources.size()) return NISysCfg_EndOfEnum;
         *handle = reinterpret_cast<NISysCfgResourceHandle>(++this->next);
         return NISysCfg_OK;
@@ -365,6 +369,26 @@ std::vector<synnax::device::Device> scan_once(
         synnax::task::Task{}
     );
     return ASSERT_NIL_P(scanner.scan(common::ScannerContext{}));
+}
+
+/// @brief a scan that fails while it lists the hardware should return the error, not
+/// the devices listed so far, which would mark the rest as disconnected.
+TEST(ScannerTest, testReturnsErrorWhenEnumerationFails) {
+    auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
+        {"01A2B3C4", "NI 9485"},
+        {"01A2B3C5", "NI 9485"},
+    });
+    api->fail_after = 1;
+    x::json::json j = {{"disabled", false}};
+    auto p = x::json::Parser(j);
+    Scanner scanner(
+        loaded(api),
+        loaded(std::make_shared<daqmx::MockAPI>()),
+        ScanTaskConfig(p),
+        synnax::task::Task{}
+    );
+    const auto [devices, err] = scanner.scan(common::ScannerContext{});
+    EXPECT_TRUE(err);
 }
 
 /// @brief the scanner should skip cRIO and unknown devices whether or not their product
