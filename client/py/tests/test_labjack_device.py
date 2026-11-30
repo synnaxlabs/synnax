@@ -103,6 +103,21 @@ class TestDeviceClient:
                 labjack.device.set(labjack.device.SetPayload(path=["name"], value="R")),
             )
 
+    def test_rename(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should rename a device and keep the other fields."""
+        created = client.labjack.devices.create(new_device(rack))
+        client.labjack.devices.rename(created.key, "Renamed")
+        retrieved = client.labjack.devices.retrieve(created.key)
+        assert retrieved.name == "Renamed"
+        assert retrieved.serial == created.serial
+
+    def test_rename_empty(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should refuse an empty name and keep the stored name."""
+        created = client.labjack.devices.create(new_device(rack))
+        with pytest.raises(sy.ValidationError):
+            client.labjack.devices.rename(created.key, "")
+        assert client.labjack.devices.retrieve(created.key).name == created.name
+
     def test_delete(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should delete a device."""
         created = client.labjack.devices.create(new_device(rack))

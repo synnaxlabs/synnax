@@ -715,10 +715,22 @@ func Bind(layer *api.Layer, router *http.Router) {
 			"/api/v1/labjack/device/delete",
 		),
 		// MQTT BROKER
+		MQTTBrokerCreate: unary[
+			mqttbroker.CreateRequest,
+			mqttbroker.CreateResponse,
+		](router, "/api/v1/mqtt/broker/create"),
 		MQTTBrokerRetrieve: unary[
 			mqttbroker.RetrieveRequest,
 			mqttbroker.RetrieveResponse,
 		](router, "/api/v1/mqtt/broker/retrieve"),
+		MQTTBrokerUpdate: unary[mqttbroker.UpdateRequest, struct{}](
+			router,
+			"/api/v1/mqtt/broker/update",
+		),
+		MQTTBrokerDelete: unary[mqttbroker.DeleteRequest, struct{}](
+			router,
+			"/api/v1/mqtt/broker/delete",
+		),
 
 		// ETHERCAT MASTER
 		EtherCATMasterCreate: unary[ethercatmaster.CreateRequest, ethercatmaster.CreateResponse](
@@ -732,6 +744,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 		EtherCATMasterUpdate: unary[ethercatmaster.UpdateRequest, struct{}](
 			router,
 			"/api/v1/ethercat/master/update",
+		),
+		EtherCATMasterDispatch: unary[ethercatmaster.DispatchRequest, struct{}](
+			router,
+			"/api/v1/ethercat/master/dispatch",
 		),
 		EtherCATMasterDelete: unary[ethercatmaster.DeleteRequest, struct{}](
 			router,
@@ -750,6 +766,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 		EtherCATSlaveUpdate: unary[ethercatslave.UpdateRequest, struct{}](
 			router,
 			"/api/v1/ethercat/slave/update",
+		),
+		EtherCATSlaveDispatch: unary[ethercatslave.DispatchRequest, struct{}](
+			router,
+			"/api/v1/ethercat/slave/dispatch",
 		),
 		EtherCATSlaveDelete: unary[ethercatslave.DeleteRequest, struct{}](
 			router,

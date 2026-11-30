@@ -25,7 +25,6 @@ import (
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -78,7 +77,7 @@ type env struct {
 }
 
 // openEnv opens a server service on db with the services it depends on.
-func openEnv(ctx SpecContext, db *gorp.DB, sigs *signals.Provider) env {
+func openEnv(ctx SpecContext, db *gorp.DB) env {
 	GinkgoHelper()
 	var e env
 	MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: db}))
@@ -109,7 +108,6 @@ func openEnv(ctx SpecContext, db *gorp.DB, sigs *signals.Provider) env {
 		Status:      e.status,
 		Secret:      e.secret,
 		Certificate: e.certs,
-		Signals:     sigs,
 	}))
 	return e
 }
