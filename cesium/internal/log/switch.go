@@ -13,12 +13,14 @@ import "github.com/synnaxlabs/x/errors"
 
 // Prepared reports that the file of the log of generation next is ready, or the error
 // that kept it from being made. The log switches to a ready file before a frame would
-// pass three quarters of the live log.
+// pass three quarters of the live log. After an error, it asks for the file again on
+// the first such frame at least PrepareRetry later.
 func (l *Log) Prepared(next uint64, err error) {
 	l.mu.Lock()
 	l.mu.asked = false
 	if err != nil {
 		l.mu.prepareErr = errors.Wrapf(err, "the file of log %d is not ready", next)
+		l.mu.failedAt = l.cfg.Clock.Now()
 	} else {
 		l.mu.prepared, l.mu.prepareErr = max(l.mu.prepared, next), nil
 	}
@@ -26,12 +28,13 @@ func (l *Log) Prepared(next uint64, err error) {
 }
 
 // nextReady reports whether the file of the next log is ready, and asks for it again
-// after a failed one. It returns the error of a failed log.
+// once PrepareRetry passed after a failed one. It returns the error of a failed log.
 func (l *Log) nextReady() (bool, error) {
 	next := l.gen + 1
 	l.mu.Lock()
 	failed, ready := l.mu.err, l.mu.prepared >= next
-	retry := !ready && l.mu.prepareErr != nil && !l.mu.asked
+	retry := !ready && l.mu.prepareErr != nil && !l.mu.asked &&
+		l.cfg.Clock.Now().Sub(l.mu.failedAt) >= l.cfg.PrepareRetry
 	if retry {
 		l.mu.asked = true
 	}
