@@ -703,6 +703,47 @@ var _ = Describe("Go Patch Plugin", func() {
 				)
 		})
 
+		It("Should instantiate the reset closure of a generic document", func() {
+			resp := MustGenerate(`
+				import "schemas/x/patch"
+
+				@go output "core/pkg/service/note"
+
+				Note struct<Details?> {
+					size    float64 = 1 {
+						@patch
+					}
+					details Details
+
+					action Set extends patch.Set {}
+				}
+			`, "note", loader, p)
+			ExpectContent(resp, "core/pkg/service/note/patch.gen.go").
+				ToBeValidGoSource().
+				ToContain(
+					"return patch.Defaulted(&n.Size, c.Next(), func(def *Note[Details]) {",
+					"n.Size = def.Size",
+				)
+		})
+
+		It("Should instantiate the hash receiver of a generic document", func() {
+			resp := MustGenerate(`
+				@go output "core/pkg/service/note"
+
+				Note struct<Details?> {
+					name string
+
+					@patch
+				}
+			`, "note", loader, p)
+			ExpectContent(resp, "core/pkg/service/note/patch.gen.go").
+				ToBeValidGoSource().
+				ToContain(
+					"func (n *Note[Details]) HashContent(h *content.Hash) {",
+					"h.String(n.Name)",
+				)
+		})
+
 		It("Should hash a struct whose type parameters have defaults", func() {
 			resp := MustGenerate(`
 				@go output "core/pkg/service/cfg"
