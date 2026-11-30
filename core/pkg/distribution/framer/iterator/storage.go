@@ -127,12 +127,12 @@ func (s *storage) exec(ctx context.Context, req Request, seqNum int) (bool, erro
 	switch req.Command {
 	case CommandNext:
 		if s.err != nil {
-			return false, nil
+			return false, s.err
 		}
 		return s.iter.NextChunks(ctx, req.Span, emit)
 	case CommandPrev:
 		if s.err != nil {
-			return false, nil
+			return false, s.err
 		}
 		return s.iter.PrevChunks(ctx, req.Span, emit)
 	case CommandSeekFirst:
