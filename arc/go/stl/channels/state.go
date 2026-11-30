@@ -338,7 +338,6 @@ func (ps *ProgramState) ReadValue(key uint32) (telem.Series, bool) {
 	return ms.Series[len(ms.Series)-1], ok
 }
 
-// writeValue writes a single value to a channel (for WASM runtime bindings).
 // writeValue buffers a value that a function body writes to key, converted to the data
 // type of the channel. It fails, and buffers nothing, when value does not convert.
 func (ps *ProgramState) writeValue(key uint32, value telem.Series) error {

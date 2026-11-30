@@ -5155,8 +5155,7 @@ START => main
 					g.Expect(stat.Details.Running).To(BeTrue())
 				}).Should(Succeed())
 				// out takes only what in carries, so a sample on out shows that the
-				// task
-				// still writes after the failed write.
+				// task still writes after the failed write.
 				write(ctx, in, telem.NewSeriesV[float32](7))
 				Expect(received(responses, out).Data).
 					To(Equal(telem.NewSeriesV[float32](7).Data))
