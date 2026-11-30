@@ -119,7 +119,7 @@ class ReadConfig(task.ReadConfig):
             index.
     """
 
-    sample_rate: telem.Rate = Field(default=telem.Rate(50), ge=0, allow_inf_nan=False)
+    sample_rate: telem.Rate = Field(default=telem.Rate(50), gt=0, allow_inf_nan=False)
     stream_rate: telem.Rate = Field(default=telem.Rate(25), ge=0, allow_inf_nan=False)
     device: device_.Key = ""
     sampling: Sampling = Field(default_factory=lambda: UnarySampling(type="unary"))
