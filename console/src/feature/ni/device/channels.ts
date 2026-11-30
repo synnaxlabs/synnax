@@ -319,7 +319,8 @@ export const retrieveTargets = FLAGS.typedNIDevices ? retrieveTyped : retrieveGe
 /**
  * Applies the changes from before to after to the channels of the kind on the device,
  * and keeps the keys that another write stored since before. Writes the typed device
- * table when `typedNIDevices` is on.
+ * table when `typedNIDevices` is on. On that table, a write of the same kind that lands
+ * between the retrieve and the set is lost, as the set replaces the whole kind.
  */
 export const writeChannels = FLAGS.typedNIDevices ? writeTyped : writeGeneric;
 
