@@ -414,4 +414,41 @@ describe("ICD.Entries", () => {
     fireEvent.click(await screen.findByRole("treeitem", { name: /^temperature/ }));
     await screen.findByDisplayValue(renamed);
   });
+
+  it("should preview the stored index of a message that is turned off and on again", async () => {
+    const device = uniqueName("port");
+    const time = icd.jsonFieldZ.parse({
+      key: uuid.create(),
+      name: "time",
+      pointer: "/time",
+      type: "timestamp",
+      timeFormat: "unix_ms",
+    });
+    const value = icd.jsonFieldZ.parse({
+      key: uuid.create(),
+      name: "value",
+      pointer: "/value",
+      type: "float",
+    });
+    const payload = icd.jsonPayloadZ.parse({ format: "json", fields: [time, value] });
+    const entry = await createEntry(client, payload);
+    entry.messages[0].index = time.key;
+    const stored: Task.StoredChannels["read"] = {};
+    await ICD.configureEntries(client, [entry], { name: device }, stored);
+    const index = entry.messages[0].bindings.find(({ field }) => field === time.key);
+    // A name the planner cannot derive, so only the stored channels find it.
+    const renamed = uniqueName("renamed");
+    await client.channels.rename(index?.channel ?? 0, renamed);
+    const cleared = {
+      ...entry,
+      messages: entry.messages.map((read) => ({
+        ...read,
+        bindings: read.bindings.map((b) => ({ ...b, channel: 0 })),
+      })),
+    };
+    await renderEntries({ device, entries: [cleared], stored });
+    const { name } = await client.icds.retrieve(entry.icd);
+    fireEvent.click(await screen.findByRole("treeitem", { name: new RegExp(name) }));
+    await screen.findByDisplayValue(renamed);
+  });
 });
