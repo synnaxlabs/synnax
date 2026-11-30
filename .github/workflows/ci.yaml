@@ -12,7 +12,8 @@
 # full, which runs every job whatever changed, on every OS the job supports. A pull
 # request and a merge group skip the macOS C++ tests, because the two macOS bots cannot
 # keep up with them. They also skip the WebKit and Firefox tests, which add six minutes
-# to the Console and client jobs.
+# to the Console and client jobs. A merge group also skips the Windows C++ tests, which
+# the pull request already ran, because the Windows bots cannot keep up with the queue.
 
 name: CI
 
@@ -306,7 +307,9 @@ jobs:
       macos: *full
       targets: //arc/cpp/...
       test_flags: --spawn_strategy=local --jobs=1
-      windows: ${{ inputs.full || needs.changes.outputs.arc_cpp == 'true' }}
+      windows:
+        ${{ github.event_name != 'merge_group' && (inputs.full ||
+        needs.changes.outputs.arc_cpp == 'true') }}
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -393,7 +396,9 @@ jobs:
       macos: *full
       targets: //client/cpp/... //client/clib/...
       test_flags: --nocache_test_results
-      windows: ${{ inputs.full || needs.changes.outputs.client_cpp == 'true' }}
+      windows:
+        ${{ github.event_name != 'merge_group' && (inputs.full ||
+        needs.changes.outputs.client_cpp == 'true') }}
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -762,7 +767,9 @@ jobs:
       targets: //driver/... //vendor/open62541:patch_test
       test_flags: --spawn_strategy=local --local_test_jobs=1
       test_tags: -hardware
-      windows: ${{ inputs.full || needs.changes.outputs.driver == 'true' }}
+      windows:
+        ${{ github.event_name != 'merge_group' && (inputs.full ||
+        needs.changes.outputs.driver == 'true') }}
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -992,7 +999,7 @@ jobs:
       directories: freighter/cpp
       macos: *full
       targets: //freighter/cpp/...
-      windows: true
+      windows: &windows ${{ github.event_name != 'merge_group' }}
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -1483,7 +1490,7 @@ jobs:
       directories: x/cpp
       macos: *full
       targets: //x/cpp/...
-      windows: true
+      windows: *windows
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
