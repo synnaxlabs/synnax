@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -117,3 +118,5 @@ func grant(
 		rbactestutil.Grant(ctx, node.DB, svc.RBAC, svc.User, key, actions, objects...),
 	)
 }
+
+var testSubject = control.Subject{Name: "test_writer"}

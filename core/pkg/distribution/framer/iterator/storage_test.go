@@ -86,9 +86,10 @@ var _ = Describe("Storage stream", func() {
 	writeStamps := func(ctx context.Context, dist testutil.Node, keys channel.Keys) {
 		GinkgoHelper()
 		w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
-			Keys:  keys,
-			Start: 10 * telem.SecondTS,
-			Sync:  new(true),
+			Keys:           keys,
+			Start:          10 * telem.SecondTS,
+			Sync:           new(true),
+			ControlSubject: testSubject,
 		}))
 		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 			telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15, 16, 17, 18, 19),
@@ -255,9 +256,10 @@ var _ = Describe("Storage stream read failures", func() {
 		good, bad = data[0].Key(), data[1].Key()
 		keys := channel.Keys{idx.Key(), good, bad}
 		w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
-			Keys:  keys,
-			Start: 10 * telem.SecondTS,
-			Sync:  new(true),
+			Keys:           keys,
+			Start:          10 * telem.SecondTS,
+			Sync:           new(true),
+			ControlSubject: testSubject,
 		}))
 		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 			telem.NewSeriesSecondsTSV(10, 11, 12),
