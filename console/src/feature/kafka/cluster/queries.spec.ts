@@ -9,6 +9,8 @@
 
 import { NotFoundError } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { uuid } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -76,5 +78,30 @@ describe("Kafka cluster queries", async () => {
     const got = await client.kafka.clusters.retrieve({ key: cluster.key });
     expect(got.name).toBe("Recovered");
     expect(got.brokers).toEqual(cluster.brokers);
+  });
+
+  it("should create a cluster under a key that an earlier failed create set", async () => {
+    const key = uuid.create();
+    const name = uniqueName("kafka_cluster");
+    const wrapper = await createAsyncSynnaxWrapper({ client });
+    const { result } = renderHook(
+      () =>
+        Kafka.Cluster.useForm({
+          query: null,
+          initialValues: {
+            ...Kafka.Cluster.ZERO_FORM_VALUES,
+            key,
+            rack: rack.key,
+            name,
+            brokers: [{ host: "kafka.example.com" }],
+          },
+        }),
+      { wrapper },
+    );
+    await act(async () => {
+      expect(await result.current.saveAsync()).toBe(true);
+    });
+    const got = await client.kafka.clusters.retrieve({ key });
+    expect(got.name).toBe(name);
   });
 });
