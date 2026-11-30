@@ -155,7 +155,7 @@ type Transport struct {
 	KVRetrieve freighter.UnaryServer[kv.RetrieveRequest, kv.RetrieveResponse]
 	KVDelete   freighter.UnaryServer[kv.DeleteRequest, struct{}]
 	// KVDispatch applies path actions to a range key-value pair.
-	KVDispatch freighter.UnaryServer[kv.DispatchRequest, struct{}]
+	KVDispatch freighter.UnaryServer[kv.DispatchRequest, kv.DispatchResponse]
 	// RESOURCE
 	ResourceSearch   freighter.UnaryServer[apiresource.SearchRequest, apiresource.SearchResponse]
 	ResourceRetrieve freighter.UnaryServer[apiresource.RetrieveRequest, apiresource.RetrieveResponse]

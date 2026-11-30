@@ -131,7 +131,7 @@ var _ = Describe("Dispatch", func() {
 			return svc.KV.NewWriter(tx).Create(ctx, pair)
 		})).To(Succeed())
 	})
-	dispatchAs := func(ctx SpecContext, value string) (struct{}, error) {
+	dispatchAs := func(ctx SpecContext, value string) (apikv.DispatchResponse, error) {
 		return dispatch(AuthedCtx(ctx, u), apikv.DispatchRequest{
 			Key: pair.GorpKey(),
 			Actions: []kv.Action{kv.NewSetAction(
@@ -141,7 +141,7 @@ var _ = Describe("Dispatch", func() {
 	}
 	It("Should change the value with update on the range", func(ctx SpecContext) {
 		grant(ctx, u, access.ActionUpdate, r.ResourceID())
-		MustSucceed(dispatchAs(ctx, "changed"))
+		Expect(MustSucceed(dispatchAs(ctx, "changed")).Actions).To(BeEmpty())
 		Expect(listPairs(ctx, r)).
 			To(Equal([]kv.Pair{{Range: r.Key, Key: "k", Value: "changed"}}))
 	})
