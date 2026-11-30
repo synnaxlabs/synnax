@@ -39,6 +39,7 @@ import (
 
 func TestFile(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service File Suite", SuiteConfig())
 }
 

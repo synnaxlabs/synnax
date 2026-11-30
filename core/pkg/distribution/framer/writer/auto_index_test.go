@@ -762,5 +762,37 @@ var _ = Describe("Writer AutoIndex", func() {
 				Expect(w.Close()).To(Succeed())
 			},
 		)
+
+		It(
+			"Should give the generated stamps their index's clock",
+			func(ctx SpecContext) {
+				idx := createIndex(ctx, "Hamilton")
+				data := createData(ctx, "Johnson", idx)
+				w := MustSucceed(openWriter(ctx, writer.Config{
+					Keys:      channel.Keys{data.Key()},
+					Start:     telem.Now(),
+					AutoIndex: new(true),
+				}))
+				streamer := MustSucceed(host.Framer.NewStreamer(framer.StreamerConfig{
+					Keys:        channel.Keys{idx.Key()},
+					SendOpenAck: new(true),
+				}))
+				_, out := confluence.Attach(streamer, 2)
+				sCtx, cancel := signal.WithCancel(ctx)
+				streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+				closer := signal.NewHardShutdown(sCtx, cancel)
+				var res framer.StreamerResponse
+				Eventually(out.Outlet()).Should(Receive(&res))
+				Expect(w.Write(frame.NewUnary(
+					data.Key(),
+					telem.NewSeriesV[float64](1, 2, 3),
+				))).To(BeTrue())
+				Eventually(out.Outlet()).Should(Receive(&res))
+				Expect(res.Frame.Get(idx.Key()).Series[0].Clock).
+					To(Equal(uint32(idx.Key())))
+				Expect(closer.Close()).To(Succeed())
+				Expect(w.Close()).To(Succeed())
+			},
+		)
 	})
 })

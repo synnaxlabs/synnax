@@ -60,7 +60,7 @@ export const boundMessage = <S extends ReadSource>(
   const index = fields.find(({ key }) => key === readMessage.index);
   if (index != null && !isIndexable(index))
     throw new ValidationError(
-      `In ${where}, the index field ${index.name} must be a timestamp field with no default`,
+      `In ${where}, the index field ${index.name} must be a timestamp field with no constant default`,
     );
   if (fields.length === 0)
     throw new ValidationError(`The task reads no fields of ${where}`);

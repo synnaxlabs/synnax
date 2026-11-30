@@ -1,0 +1,55 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+syntax = "proto3";
+
+package grpc.ethercat_master;
+
+import "core/pkg/api/ethercat/master/pb/ethercat_master.proto";
+import "core/pkg/service/ethercat/master/pb/ethercat_master.proto";
+import "google/protobuf/empty.proto";
+
+option go_package = "github.com/synnaxlabs/synnax/pkg/transport/grpc/ethercat/master";
+
+service EtherCATMasterCreateService {
+  rpc Exec(CreateRequest) returns (CreateResponse);
+}
+
+service EtherCATMasterRetrieveService {
+  rpc Exec(api.ethercat_master.pb.RetrieveRequest) returns (api.ethercat_master.pb.RetrieveResponse);
+}
+
+service EtherCATMasterDispatchService {
+  rpc Exec(DispatchRequest) returns (google.protobuf.Empty);
+}
+
+service EtherCATMasterDeleteService {
+  rpc Exec(DeleteRequest) returns (google.protobuf.Empty);
+}
+
+message CreateRequest {
+  repeated service.ethercat_master.pb.Master masters = 1;
+}
+
+message CreateResponse {
+  repeated service.ethercat_master.pb.Master masters = 1;
+}
+
+// DispatchRequest applies actions to one master.
+message DispatchRequest {
+  string key = 1;
+  string dispatch_key = 2;
+  // actions holds the JSON encoding of each action, in the shape the HTTP dispatch
+  // route takes, such as {"type": "set", "set": {...}}.
+  repeated bytes actions = 3;
+}
+
+message DeleteRequest {
+  repeated string keys = 1;
+}

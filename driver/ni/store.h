@@ -42,6 +42,7 @@ inline synnax::ni::device::Identity identity(const synnax::ni::device::Device &d
         .rack = d.rack,
         .serial = d.serial,
         .resource_name = d.resource_name,
+        .alias = d.alias,
         .model = d.model,
         .chassis = d.chassis,
         .hardware = d.hardware,
@@ -85,6 +86,7 @@ inline synnax::ni::device::Device merge_identity(
     stored.rack = found.rack;
     stored.serial = found.serial;
     stored.resource_name = found.resource_name;
+    stored.alias = found.alias;
     stored.model = found.model;
     stored.chassis = found.chassis;
     if (found.hardware.has_value()) stored.hardware = found.hardware;

@@ -542,6 +542,7 @@ func (d Device) EncodeOrc(w *orc.Writer) error {
 	w.String(d.Name)
 	w.String(d.Serial)
 	w.String(d.ResourceName)
+	w.String(d.Alias)
 	w.String(d.Model)
 	if d.Chassis != nil {
 		w.Bool(true)
@@ -624,6 +625,9 @@ func (d *Device) DecodeOrc(r *orc.Reader) error {
 		return err
 	}
 	if d.ResourceName, err = r.String(); err != nil {
+		return err
+	}
+	if d.Alias, err = r.String(); err != nil {
 		return err
 	}
 	if d.Model, err = r.String(); err != nil {

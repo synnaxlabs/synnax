@@ -2860,4 +2860,30 @@ TEST(TestSeriesOperators, FloatScalarOnIntegerSeries) {
     ASSERT_EQ((s + 1.5).values<int32_t>(), std::vector<int32_t>({5, 7}));
     ASSERT_EQ((s / 2.5).values<int32_t>(), std::vector<int32_t>({2, 3}));
 }
+
+/// @brief it should give a series no clock unless one is set.
+TEST(SeriesTest, ClockDefaultsToZero) {
+    const Series s(std::vector<float>{1, 2});
+    ASSERT_EQ(s.clock, 0);
+}
+
+/// @brief it should carry the clock through copies, moves, and the proto form.
+TEST(SeriesTest, ClockKeptByDerivedSeries) {
+    Series s(std::vector<float>{1, 2, 3});
+    s.clock = 5;
+    ASSERT_EQ(s.deep_copy().clock, 5);
+    ASSERT_EQ(s.shallow_copy().clock, 5);
+    ASSERT_EQ(s.last().clock, 5);
+    Series dst(FLOAT32_T, 3);
+    dst.copy_from(s);
+    ASSERT_EQ(dst.clock, 5);
+    const auto pb = s.to_proto();
+    ASSERT_EQ(pb.clock(), 5);
+    ASSERT_EQ(ASSERT_NIL_P(Series::from_proto(pb)).clock, 5);
+    Series moved = std::move(dst);
+    ASSERT_EQ(moved.clock, 5);
+    Series assigned(FLOAT32_T, 1);
+    assigned = std::move(moved);
+    ASSERT_EQ(assigned.clock, 5);
+}
 }
