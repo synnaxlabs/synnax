@@ -332,6 +332,27 @@ describe("Schematic editing", () => {
       expect((await s.stored()).edges).toEqual([]);
     });
 
+    it("should leave keys typed into a text field to the field", async () => {
+      await renderSchematic(NODES);
+      const from = port("a", "2");
+      await drag(from, xy.translate(from, { x: 150, y: 0 }));
+      const field = document.createElement("input");
+      document.body.appendChild(field);
+      field.focus();
+      const prevented = [" ", "Backspace", "Escape"].map((key) => {
+        const e = new KeyboardEvent("keydown", {
+          key,
+          bubbles: true,
+          cancelable: true,
+        });
+        field.dispatchEvent(e);
+        return e.defaultPrevented;
+      });
+      field.remove();
+      expect(prevented).toEqual([false, false, false]);
+      expect(document.querySelector(`.${CSS.BM("lines", "drawing")}`)).not.toBeNull();
+    });
+
     it("should flip which part of a bend comes first on Space", async () => {
       const draw = async (flip: boolean): Promise<xy.XY[]> => {
         const s = await renderSchematic(NODES);
