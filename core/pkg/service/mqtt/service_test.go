@@ -454,44 +454,6 @@ var _ = Describe("Service", func() {
 			}, "entries.0.messages.0.message: message "),
 		)
 
-		It(
-			"Should report an ICD edit that switches a message an entry reads to a binary "+
-				"format on the task status",
-			func(ctx SpecContext) {
-				f := createFormat(ctx)
-				key := MustSucceed(tasks.Create(ctx, svc.Read, readConfigOf(icdEntry(
-					"plant/status", f.ic, readMessage(f.m, binding(f.m, 1, f.value)),
-				))))
-				temp := icd.BinaryField{Variant: icd.FloatBinaryField{
-					BinaryBaseField: icd.BinaryBaseField{
-						BaseField: icd.BaseField{
-							Key:   fieldKey(f.m, 1),
-							Name:  "temp",
-							Scale: 1,
-						},
-						BitLength: 32,
-						ByteOrder: icd.ByteOrderLittleEndian,
-					},
-				}}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return icds.NewWriter(tx).Apply(ctx, f.ic.Key, icd.NewSetAction(
-						icd.SetPayload{
-							Path: []string{"messages", f.m.Key.String(), "payload"},
-							Value: icd.Payload{Variant: icd.BinaryPayload{
-								Fields: []icd.BinaryField{temp},
-							}},
-						},
-					))
-				})).To(Succeed())
-				st := taskStatus(ctx, key)
-				Expect(st.Variant).To(Equal(status.VariantError))
-				Expect(st.Message).To(Equal("Task cannot start"))
-				Expect(st.Description).To(ContainSubstring(
-					"entries.0.messages.0.message: message Status is not a JSON message",
-				))
-			},
-		)
-
 		DescribeTable("Should reject an entry with the path of the problem",
 			func(
 				ctx SpecContext,

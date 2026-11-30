@@ -179,7 +179,8 @@ type WriteChannel = v0.WriteChannel
 // Record is the shape of every record a write task produces.
 type Record = v0.Record
 
-// WriteTarget produces the JSON documents of one ICD message as records of a topic.
+// WriteTarget produces the JSON, text, or binary payloads of one ICD message as records
+// of a topic.
 type WriteTarget struct {
 	// Key uniquely identifies the target within the task.
 	Key string `json:"key" msgpack:"key"`

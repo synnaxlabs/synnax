@@ -15,6 +15,19 @@ import { Task } from "@/platform/task";
 
 export const PREFIX = "http";
 
+type Request = Pick<http.ReadEndpoint, "disabled" | "headers">;
+
+/**
+ * Refuses each header with an empty value, as the Driver does. With skipDisabled, a
+ * disabled endpoint passes, as the Driver skips a disabled read endpoint.
+ */
+const validateRequests =
+  (skipDisabled: boolean) => (payload: z.core.ParsePayload<Request[]>) =>
+    payload.value.forEach(({ disabled, headers }, i) => {
+      if (skipDisabled && disabled) return;
+      Device.validateHeaders(payload, headers, [i, "headers"]);
+    });
+
 export const READ_TYPE = `${PREFIX}_read`;
 
 export interface ReadEndpoint extends http.ReadEndpoint {}
@@ -32,7 +45,7 @@ const deployReadEndpointZ = http.readEndpointZ.extend({
 export const deployReadConfigZ = http.readConfigZ.extend({
   device: Task.deviceKeyZ,
   rate: z.number().positive("Rate must be positive"),
-  endpoints: deployReadEndpointZ.array(),
+  endpoints: deployReadEndpointZ.array().check(validateRequests(true)),
 });
 
 const readStatusDataZ = z
@@ -80,7 +93,10 @@ const validateMessages = ({
 
 export const deployWriteConfigZ = writeConfigZ.extend({
   device: Task.deviceKeyZ,
-  endpoints: deployWriteEndpointZ.array().check(validateMessages),
+  endpoints: deployWriteEndpointZ
+    .array()
+    .check(validateMessages)
+    .check(validateRequests(false)),
 });
 
 export const WRITE_SCHEMAS = {

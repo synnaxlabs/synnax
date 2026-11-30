@@ -16,10 +16,9 @@ import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { useExclusiveCallback } from "@synnaxlabs/lyra/hooks";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Text } from "@synnaxlabs/lyra/text";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
-import { deep, id, unique } from "@synnaxlabs/x";
+import { deep, type http as xhttp, id, unique } from "@synnaxlabs/x";
 import { type Dispatch, type SetStateAction, useState } from "react";
 
 import { Device } from "@/feature/http/device";
@@ -34,6 +33,7 @@ import {
 } from "@/feature/http/task/types";
 import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
+import { Empty } from "@/platform/empty";
 import { Form as PlatformForm } from "@/platform/form";
 import { ICD } from "@/platform/icd";
 import { Task } from "@/platform/task";
@@ -43,8 +43,8 @@ const root = deep.path<Task.Values<WriteSchemas>>();
 const Properties = () => <Device.Select />;
 
 interface MethodSelectProps {
-  path: deep.Target<http.Method>;
-  onChange: (method: http.Method) => void;
+  path: deep.Target<xhttp.Method>;
+  onChange: (method: xhttp.Method) => void;
 }
 
 const MethodSelect = ({ path, onChange }: MethodSelectProps) => (
@@ -53,11 +53,11 @@ const MethodSelect = ({ path, onChange }: MethodSelectProps) => (
   </PForm.Field>
 );
 
-const SelectMethod = (p: Select.ButtonsProps<http.Method>) => (
-  <Select.Buttons<http.Method> {...p}>
-    <Select.Item<http.Method> itemKey="POST">POST</Select.Item>
-    <Select.Item<http.Method> itemKey="PUT">PUT</Select.Item>
-    <Select.Item<http.Method> itemKey="PATCH">PATCH</Select.Item>
+const SelectMethod = (p: Select.ButtonsProps<xhttp.Method>) => (
+  <Select.Buttons<xhttp.Method> {...p}>
+    <Select.Item<xhttp.Method> itemKey="POST">POST</Select.Item>
+    <Select.Item<xhttp.Method> itemKey="PUT">PUT</Select.Item>
+    <Select.Item<xhttp.Method> itemKey="PATCH">PATCH</Select.Item>
   </Select.Buttons>
 );
 
@@ -148,6 +148,7 @@ const MessageMark = ({ itemKey }: { itemKey: string }) => {
       icdKey={icdKey}
       messages={[message]}
       missingDescription={() => ICD.Write.MISSING_DESCRIPTION}
+      jsonOnly
     />
   );
 };
@@ -197,6 +198,7 @@ const MessageDetails = ({ epKey, onAddField }: DetailsProps) => {
       <ICD.MessageWarning
         message={message}
         missingDescription={ICD.Write.MISSING_DESCRIPTION}
+        jsonOnly
       />
     </PForm.Section>
   );
@@ -362,6 +364,7 @@ const Endpoints = ({
   // Adds run one at a time, so a second click cannot make a second ICD.
   const addExclusive = useExclusiveCallback(add);
   const handleAdd = () => handleError(addExclusive, "Failed to add endpoint");
+  const isPreview = Task.useIsPreview();
 
   return (
     <Task.Views.Panes
@@ -382,9 +385,12 @@ const Endpoints = ({
       title={pane?.title}
     >
       {pane?.details ?? (
-        <Flex.Box y grow align="center" justify="center">
-          <Text.Text status="disabled">Add an endpoint to send requests to</Text.Text>
-        </Flex.Box>
+        <Empty.Action
+          grow
+          message="No endpoint selected"
+          action={isPreview ? undefined : "Add endpoint"}
+          onClick={handleAdd}
+        />
       )}
       {sending.map(({ key, icd: icdKey }) => (
         <ICD.Write.Suit key={key} icdKey={icdKey} path={icdPath(key).message} />

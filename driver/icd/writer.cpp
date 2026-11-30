@@ -45,7 +45,7 @@ std::optional<std::string> set_value(icd::TextField &f, const icd::WriteValue &v
     if (value == nullptr) return " of kind float needs a value of its kind";
     std::visit([&](auto &t) { t.default_ = value->value; }, f);
     if (const auto err = codec::check_raw_limits(icd::base(f), value->value.value))
-        return ": " + err.data;
+        return ": " + err.data();
     return std::nullopt;
 }
 
@@ -67,7 +67,7 @@ std::optional<std::string> set_value(icd::BinaryField &f, const icd::WriteValue 
                 field.default_ = value.value;
                 const auto raw = static_cast<double>(value.value.value);
                 if (const auto err = codec::check_raw_limits(field, raw))
-                    return ": " + err.data;
+                    return ": " + err.data();
                 return std::nullopt;
             } else
                 return " of kind " + field.kind + " needs a value of its kind";
@@ -87,8 +87,8 @@ bool set_default(Field &field, const Value &value) {
     )
         field.default_ = icd::ConstantTimestampDefault{.value = value.value};
     else if constexpr (
-        std::is_same_v<Field, icd::UuidJSONField> &&
-        std::is_same_v<Value, icd::UuidWriteValue>
+        std::is_same_v<Field, icd::UUIDJSONField> &&
+        std::is_same_v<Value, icd::UUIDWriteValue>
     )
         field.default_ = icd::ConstantUUIDDefault{.value = value.value};
     else if constexpr (requires { field.default_ = value.value; }) {
@@ -115,7 +115,7 @@ std::optional<std::string> set_value(icd::JSONField &f, const icd::WriteValue &v
             ) {
                 const auto raw = static_cast<double>(field.default_.value().value);
                 if (const auto err = codec::check_raw_limits(field, raw))
-                    return ": " + err.data;
+                    return ": " + err.data();
             }
             return std::nullopt;
         },
@@ -305,6 +305,11 @@ x::errors::Error Writer::keep(const x::telem::Frame &fr) {
     for (std::size_t row = 0; row < rows; row++)
         this->apply(row, refused);
     return refused;
+}
+
+void Writer::reset() {
+    for (auto &l: this->last)
+        l.clear();
 }
 
 x::errors::Error Writer::encode(const Send &send) {

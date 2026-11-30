@@ -272,6 +272,12 @@ var _ = Describe("Service", func() {
 				},
 				"entries.0.poll.rate: must be greater than 0",
 			),
+			Entry("a poll above 1 GHz",
+				func() map[string]any {
+					return entry(map[string]any{"query": "AQ==", "rate": 2e9})
+				},
+				"entries.0.poll.rate: must be less than or equal to 1e+09",
+			),
 			Entry("a binding to a field that the message lacks",
 				func() map[string]any {
 					e := entry(nil)
@@ -387,7 +393,7 @@ var _ = Describe("Service", func() {
 			Expect(st.Variant).To(Equal(status.VariantError))
 			Expect(st.Message).To(Equal("Task cannot start"))
 			Expect(st.Description).To(ContainSubstring(
-				"targets.0.message: field mode has no binding and no default",
+				"targets.0.message: message Command: field mode: needs a channel or a default",
 			))
 		})
 
@@ -414,8 +420,8 @@ var _ = Describe("Service", func() {
 						"channel": valve.Key(),
 					})
 				},
-				"targets.0.message.bindings.1.field: field valve has more than one "+
-					"binding",
+				"targets.0.message: message Command: field valve has more than one "+
+					"binding: validation error",
 			),
 		)
 	})

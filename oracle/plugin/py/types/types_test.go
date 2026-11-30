@@ -465,7 +465,7 @@ var _ = Describe("Python Types Plugin", func() {
 					`key: int = Field(ge=0, le=4294967295)`,
 					`name: str = Field(min_length=1)`,
 					`make: Make = Field(min_length=1)`,
-					"owner: UUID\n",
+					"owner: Annotated[UUID, AfterValidator(validate.non_nil_uuid)]\n",
 					`serial: Serial = Field(gt=0, le=4294967295)`,
 					`count: int = Field(gt=0, le=65535)`,
 					"alias: Name | None = None\n",
@@ -532,6 +532,84 @@ var _ = Describe("Python Types Plugin", func() {
 				Expect(string(resp.Files[0].Content)).To(ContainSubstring(
 					`data: Bytes = Field(min_length=1, max_length=64)`,
 				))
+			},
+		)
+
+		It(
+			"Should refuse the nil UUID for a required UUID",
+			func() {
+				source := `
+				@py output "out"
+
+				Item struct {
+					owner uuid @validate { required }
+					parent uuid?
+				}
+			`
+				table, diag := Analyze(source, "item", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				resp := MustSucceed(
+					typesPlugin.Generate(&plugin.Request{Resolutions: table}),
+				)
+				content := string(resp.Files[0].Content)
+				Expect(content).To(ContainSubstring(
+					`owner: Annotated[UUID, AfterValidator(validate.non_nil_uuid)]`,
+				))
+				Expect(content).To(ContainSubstring(`from x import validate`))
+				Expect(content).To(ContainSubstring(`parent: UUID | None`))
+			},
+		)
+
+		It(
+			"Should check a multiple_of step with the Field constraint",
+			func() {
+				source := `
+				@py output "out"
+
+				Item struct {
+					count int32 @validate { multiple_of 4 }
+				}
+			`
+				table, diag := Analyze(source, "item", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				resp := MustSucceed(
+					typesPlugin.Generate(&plugin.Request{Resolutions: table}),
+				)
+				content := string(resp.Files[0].Content)
+				Expect(content).To(ContainSubstring(`multiple_of=4`))
+			},
+		)
+
+		It(
+			"Should check a byte bound and a unique key with AfterValidator",
+			func() {
+				source := `
+				@py output "out"
+
+				Read struct {
+					node    string @validate { max_bytes 4096 }
+					channel uint32
+				}
+
+				Server struct {
+					reads Read[] @validate { unique channel }
+				}
+			`
+				table, diag := Analyze(source, "server", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				resp := MustSucceed(
+					typesPlugin.Generate(&plugin.Request{Resolutions: table}),
+				)
+				content := string(resp.Files[0].Content)
+				Expect(content).To(ContainSubstring(
+					`node: Annotated[str, AfterValidator(validate.max_bytes(4096))]`,
+				))
+				Expect(content).To(ContainSubstring(
+					`reads: Annotated[list[Read], AfterValidator(validate.unique("channel"))]`,
+				))
+				Expect(content).To(ContainSubstring(`from x import validate`))
+				Expect(content).To(ContainSubstring(`AfterValidator`))
+				Expect(content).To(ContainSubstring(`Annotated`))
 			},
 		)
 
@@ -4098,6 +4176,29 @@ var _ = Describe("Collection type aliases and maps", func() {
 			)
 		},
 	)
+
+	It("Should emit a model validator for an lt rule", func() {
+		loader := NewMockFileLoader()
+		typesPlugin := types.New(types.DefaultOptions())
+		source := `
+			@py output "out"
+
+			Range struct {
+				lower float64 { @py validate lt upper }
+				upper float64
+			}
+		`
+		resp := MustGenerate(source, "range", loader, typesPlugin)
+		ExpectContent(resp, "types_gen.py").ToContain(
+			"from typing import Self",
+			"from pydantic import BaseModel, model_validator",
+			`    @model_validator(mode="after")
+    def _check_lower_lt(self) -> Self:
+        if not self.lower < self.upper:
+            raise ValueError("lower: must be less than upper")
+        return self`,
+		)
+	})
 
 	It(
 		"Should not emit model_rebuild() for a struct with no forward reference",

@@ -29,6 +29,7 @@
 #include "driver/opcua/certificate/records.h"
 #include "driver/opcua/certificate/store.h"
 #include "driver/opcua/connection/connection.h"
+#include "driver/opcua/connection/server.h"
 #include "driver/opcua/opcua.h"
 #include "driver/opcua/structure/structure.h"
 #include "driver/opcua/types/types.h"
@@ -49,7 +50,8 @@ struct ScanCommandArgs {
     /// @brief the key of a saved device whose connection to use, or empty to use
     /// connection.
     std::string device;
-    /// @brief the connection to use when device is empty.
+    /// @brief the connection to use when device is empty, as connection::from_command
+    /// parses it.
     connection::Config connection;
     std::string node_id;
     types::NodeId node;
@@ -60,8 +62,7 @@ struct ScanCommandArgs {
     explicit ScanCommandArgs(x::json::Parser &parser):
         device(parser.field<std::string>("device", "")),
         node_id(parser.field<std::string>("node_id", "")) {
-        if (this->device.empty())
-            this->connection = connection::Config(parser.child("connection"));
+        if (this->device.empty()) this->connection = connection::from_command(parser);
         if (node_id.empty())
             node = types::NodeId(UA_NODEID_NUMERIC(0, UA_NS0ID_OBJECTSFOLDER));
         else
@@ -69,7 +70,7 @@ struct ScanCommandArgs {
         const auto field = parser.field<std::string>("field", "");
         if (field.empty()) return;
         auto [path, err] = structure::parse(field);
-        if (err) parser.field_err("field", err.data);
+        if (err) parser.field_err("field", err.data());
         this->field = std::move(path);
     }
 };
