@@ -19,7 +19,7 @@ func (s *Status[Details]) Patch(c patch.Cursor) error {
 	case "name":
 		return patch.Value(&s.Name, c.Next())
 	case "labels":
-		return patch.Value(&s.Labels, c.Next())
+		return patch.Values(&s.Labels, c.Next())
 	default:
 		return c.UnknownField()
 	}
