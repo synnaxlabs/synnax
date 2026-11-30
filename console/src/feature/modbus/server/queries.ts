@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { actions, modbus, resource } from "@synnaxlabs/client";
+import { actions, modbus, rack, resource } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
 import { deep, primitive, uuid, verbs } from "@synnaxlabs/x";
 import { z } from "zod";
@@ -42,8 +42,18 @@ export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
   },
 });
 
+const IDENTITY_FIELDS = ["rack", "name", "connection", "requestPolicy"] as const;
+
+const PICKED = {
+  rack: true,
+  name: true,
+  connection: true,
+  requestPolicy: true,
+} as const;
+
 /** The fields of a server that its connect form edits. An empty key is a new server. */
-export const formSchema = modbus.server.identityZ.extend({
+export const formSchema = modbus.server.serverZ.pick(PICKED).extend({
+  rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
   key: modbus.server.keyZ.or(z.literal("")),
   status: modbus.server.statusZ.optional(),
 });
@@ -51,13 +61,6 @@ export const formSchema = modbus.server.identityZ.extend({
 export type FormValues = z.infer<typeof formSchema>;
 
 export const formPath = deep.path<FormValues>();
-
-const IDENTITY_FIELDS: Array<keyof modbus.server.Identity> = [
-  "rack",
-  "name",
-  "connection",
-  "requestPolicy",
-];
 
 const BASE_CONNECTION = modbus.server.baseConnectionZ.parse({});
 
@@ -107,7 +110,7 @@ export const useForm = Flux.createForm<RetrieveQuery, typeof formSchema>({
   update: async ({ client, value, set, stored }) => {
     const { key: formKey, status: _, ...identity } = value();
     let key = formKey;
-    let base: Partial<modbus.server.Identity> | undefined = stored;
+    let base: Partial<modbus.server.Server> | undefined = stored;
     if (base == null)
       if (primitive.isZero(key)) {
         key = uuid.create();
@@ -119,12 +122,9 @@ export const useForm = Flux.createForm<RetrieveQuery, typeof formSchema>({
       await client.modbus.servers.create({ ...identity, key });
       return;
     }
-    const edits = actions.diffFields(
-      modbus.server.serverZ,
-      base,
-      identity,
-      IDENTITY_FIELDS,
-    );
+    const edits = actions.diffFields(modbus.server.serverZ, base, identity, [
+      ...IDENTITY_FIELDS,
+    ]);
     if (edits.length > 0) await client.modbus.servers.dispatch(key, edits);
   },
   mountListeners: ({ client, query: { key }, get, reset, set }) => [
