@@ -57,6 +57,7 @@ var _ = Describe("Placement", func() {
 		lj := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:     db,
 			Status: stat,
+			Device: devices,
 		}))
 		niSvc := MustOpen(ni.OpenService(ctx, ni.ServiceConfig{DB: db, Status: stat}))
 		svc = MustOpen(task.OpenService(ctx, task.ServiceConfig{
@@ -99,9 +100,12 @@ var _ = Describe("Placement", func() {
 			Name:   "LabJack Write",
 			Config: msgpack.EncodedJSON{"device": dev, "state_rate": 10},
 		}
-		return t, db.WithTx(ctx, func(tx gorp.Tx) error {
+		if err := db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &t)
-		})
+		}); err != nil {
+			return task.Task{}, err
+		}
+		return t, nil
 	}
 
 	channels := func(devs ...string) []any {
@@ -125,9 +129,12 @@ var _ = Describe("Placement", func() {
 				"channels":    channels(devs...),
 			},
 		}
-		return t, db.WithTx(ctx, func(tx gorp.Tx) error {
+		if err := db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &t)
-		})
+		}); err != nil {
+			return task.Task{}, err
+		}
+		return t, nil
 	}
 	apply := func(ctx SpecContext, key task.Key, path []string, value any) (
 		added []task.Action,
@@ -200,9 +207,11 @@ var _ = Describe("Placement", func() {
 			createDevice(ctx, "470010001", createRack(ctx, "First"))
 			createDevice(ctx, "470010002", createRack(ctx, "Second"))
 			other := createRack(ctx, "Other")
-			_, err := createAnalogRead(ctx, other, "470010001", "470010002")
-			Expect(err).To(MatchError(validate.ErrValidation))
-			Expect(err).To(MatchError(ContainSubstring("must be on one rack")))
+			Expect(createAnalogRead(ctx, other, "470010001", "470010002")).
+				Error().To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("must be on one rack")),
+			))
 		},
 	)
 
@@ -212,14 +221,15 @@ var _ = Describe("Placement", func() {
 			createDevice(ctx, "470010001", first)
 			createDevice(ctx, "470010002", createRack(ctx, "Second"))
 			t := MustSucceed(createAnalogRead(ctx, first, "470010001"))
-			_, err := apply(
+			Expect(apply(
 				ctx,
 				t.Key,
 				[]string{"config", "channels"},
 				channels("470010001", "470010002"),
-			)
-			Expect(err).To(MatchError(validate.ErrValidation))
-			Expect(err).To(MatchError(ContainSubstring("must be on one rack")))
+			)).Error().To(And(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("must be on one rack")),
+			))
 			Expect(retrieve(ctx, t.Key).Rack).To(Equal(first))
 		},
 	)
