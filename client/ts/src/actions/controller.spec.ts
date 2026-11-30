@@ -204,6 +204,24 @@ describe("actions.Controller", () => {
       expect(controller.hasPending("k")).toBe(false);
     });
 
+    it("rejects and rolls back a dispatch when the controller has no send", async () => {
+      const docs = new query.Table<string, Doc>({ onError: () => {} });
+      const controller = new actions.Controller<string, Doc, Action>({
+        store: docs,
+        onError: () => {},
+        onEpoch: () => () => {},
+        onStreamDown: () => () => {},
+        reduce: reducer,
+      });
+      prime(docs, "k", { a: 0 });
+      await expect(controller.dispatch("k", [set("a", 1)])).rejects.toThrow(
+        "these documents take no dispatches",
+      );
+      expect(docs.get("k")).toEqual({ values: { a: 0 } });
+      expect(controller.hasUndo("k")).toBe(false);
+      expect(controller.hasPending("k")).toBe(false);
+    });
+
     it("keeps a foreign change that lands before a failed send", async () => {
       const { send, calls } = createHeldSend();
       const { docs, controller } = setupStore({ send });
