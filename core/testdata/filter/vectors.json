@@ -2725,13 +2725,16 @@
         "key": "00000000-0000-4000-8000-00000000030a",
         "rack": 65538,
         "name": "Boiler PLC",
-        "connection": { "transport": "tcp", "host": "boiler", "port": 502 }
+        "connection": { "transport": "tcp", "address": { "host": "boiler" } }
       },
       "b": {
         "key": "00000000-0000-4000-8000-00000000030b",
         "rack": 65538,
         "name": "Pump PLC",
-        "connection": { "transport": "tcp", "host": "pump", "port": 502 }
+        "connection": {
+          "transport": "tcp",
+          "address": { "host": "pump", "port": 1502 }
+        }
       },
       "c": {
         "key": "00000000-0000-4000-8000-00000000030c",

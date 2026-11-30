@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -44,8 +45,7 @@ var _ = Describe("Service", func() {
 			Connection: server.Connection{Variant: server.TCPConnection{
 				Timeout: telem.Second,
 				Retries: 1,
-				Host:    "plc",
-				Port:    502,
+				Address: net.Address{Host: "plc"},
 				UnitID:  255,
 			}},
 		}

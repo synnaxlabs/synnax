@@ -320,8 +320,7 @@ var _ = Describe("Connection", func() {
 		Entry("TCP", v0.Connection{Variant: v0.TCPConnection{
 			BytesSwapped: true,
 			Timeout:      500 * telem.Millisecond,
-			Host:         "plc",
-			Port:         502,
+			Address:      net.Address{Host: "plc", Port: new(uint16(1502))},
 			UnitID:       3,
 		}}),
 		Entry("RTU", v0.Connection{Variant: v0.RtuConnection{
