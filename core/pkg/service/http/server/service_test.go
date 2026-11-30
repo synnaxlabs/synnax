@@ -499,7 +499,7 @@ var _ = Describe("Service", func() {
 			Expect(got.Auth).To(Equal(s.Auth))
 		})
 
-		It("Should return a set of each binding request that it normalizes", func(
+		It("Should return a set of each write request that it normalizes", func(
 			ctx SpecContext,
 		) {
 			s := create(ctx)
@@ -516,6 +516,34 @@ var _ = Describe("Service", func() {
 			Expect(stored.Path).To(Equal("/valve"))
 			Expect(added).To(Equal([]server.Action{
 				set(stored, "writes", writes[0].Key, "request"),
+			}))
+		})
+
+		It("Should return a set of each read request that it normalizes", func(
+			ctx SpecContext,
+		) {
+			s := create(ctx)
+			reads := []server.Read{
+				read(
+					"weather",
+					"/temp",
+					http.QueryParam{Parameter: "b"},
+					http.QueryParam{
+						Parameter: "a",
+					},
+				),
+			}
+			added := MustSucceed(
+				svc.NewWriter(tx).Apply(ctx, s.Key, set(reads, "reads")),
+			)
+			stored := retrieve(ctx, s.Key).Reads[0].Request
+			Expect(stored.Path).To(Equal("/weather"))
+			Expect(stored.Query).To(Equal([]http.QueryParam{
+				{Parameter: "a"},
+				{Parameter: "b"},
+			}))
+			Expect(added).To(Equal([]server.Action{
+				set(stored, "reads", reads[0].Key, "request"),
 			}))
 		})
 
