@@ -313,18 +313,9 @@ func (c cutover) moveDevice(
 	if err = next.Validate(); err != nil {
 		return legacy.Quarantine(ctx, c.tx, c.ins, d, err.Error())
 	}
-	// Simulated hardware matches by resource name only on its own rack.
-	match := device.MatchSerials(next.Serial)
-	if next.Serial == "" {
-		match = device.And(
-			device.MatchResourceNames(next.ResourceName),
-			device.MatchRacks(next.Rack),
-			device.MatchSerials(""),
-		)
-	}
 	var found []device.Device
 	if err = c.svc.Devices.NewRetrieve().
-		Where(match).
+		Where(sameHardware(next)).
 		Entries(&found).
 		Exec(ctx, c.tx); err != nil {
 		return err
@@ -347,6 +338,19 @@ func (c cutover) moveDevice(
 		d,
 		next.ResourceID(),
 		legacy.CarryStatus[device.StatusDetails],
+	)
+}
+
+// sameHardware matches typed devices with the serial of d. Simulated hardware has no
+// serial, so it matches by resource name on the rack of d.
+func sameHardware(d device.Device) device.Filter {
+	if d.Serial != "" {
+		return device.MatchSerials(d.Serial)
+	}
+	return device.And(
+		device.MatchResourceNames(d.ResourceName),
+		device.MatchRacks(d.Rack),
+		device.MatchSerials(""),
 	)
 }
 
