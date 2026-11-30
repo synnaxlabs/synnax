@@ -794,7 +794,11 @@ describe("MQTT Write form", () => {
       });
       const { draft } = await renderPayload({
         format: "binary",
-        identifier: { type: "field", field: id.key, value: 4 },
+        identifier: {
+          type: "field",
+          field: id.key,
+          value: { type: "unsigned", value: "4" },
+        },
         fields: [id, valve],
       });
       await fieldGroup(valve.name);
@@ -890,7 +894,11 @@ describe("MQTT Write form", () => {
       });
       await renderPayload({
         format: "binary",
-        identifier: { type: "field", field: id.key, value: 4 },
+        identifier: {
+          type: "field",
+          field: id.key,
+          value: { type: "unsigned", value: "4" },
+        },
         fields: [id],
       });
       const item = await screen.findByRole("treeitem", {

@@ -416,6 +416,29 @@ type WriteTarget = versions.WriteTarget
 // BinaryBaseField carries the parts every binary field shares.
 type BinaryBaseField = versions.BinaryBaseField
 
+// RawValue is a raw value of an integer binary field. It matches a decoded value that
+// is the same number, whatever its variant.
+type RawValue = versions.RawValue
+
+// RawValueVariant is implemented by every RawValue variant.
+type RawValueVariant = versions.RawValueVariant
+
+// RawValueType is the "type" value that selects a variant of RawValue.
+type RawValueType = versions.RawValueType
+
+const (
+	// IntegerRawValueType is a signed integer.
+	IntegerRawValueType RawValueType = versions.IntegerRawValueType
+	// UnsignedRawValueType is an unsigned integer.
+	UnsignedRawValueType RawValueType = versions.UnsignedRawValueType
+)
+
+// IntegerRawValue is a signed integer.
+type IntegerRawValue = versions.IntegerRawValue
+
+// UnsignedRawValue is an unsigned integer.
+type UnsignedRawValue = versions.UnsignedRawValue
+
 // ImportFormat is the file format of an ICD that an import reads.
 type ImportFormat string
 
