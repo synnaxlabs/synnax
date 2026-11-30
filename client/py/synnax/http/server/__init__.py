@@ -58,6 +58,7 @@ __all__ = [
     "DELETE_CHANNEL",
     "ORDER_FIELD_NAME",
     "SET_CHANNEL",
+    "ORDER_FIELD_NAME",
     "TYPE_RESOURCE_ID",
     "APIKeyHeaderAuth",
     "APIKeyQueryParamAuth",
