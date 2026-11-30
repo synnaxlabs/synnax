@@ -800,6 +800,10 @@ func sameLengthForAllSeriesError(
 	))
 }
 
+// maxListedDataChannels is the most data channels that the error for a missing index
+// lists.
+const maxListedDataChannels = 8
+
 // missingChannelError returns the error for a frame with no series for missing, a
 // channel of the group.
 func (w *idxWriter) missingChannelError(missing Channel) error {
@@ -812,12 +816,17 @@ func (w *idxWriter) missingChannelError(missing Channel) error {
 			}
 		}
 		slices.Sort(data)
-		written := make([]error, len(data))
-		for i, k := range data {
-			written[i] = channel.Wrap(k, validate.ErrValidation)
+		shown := min(len(data), maxListedDataChannels)
+		needs := make([]error, 0, shown+2)
+		needs = append(needs, validate.ErrValidation)
+		for _, k := range data[:shown] {
+			needs = append(needs, channel.Wrap(k, errors.New("needs the index")))
+		}
+		if hidden := len(data) - shown; hidden > 0 {
+			needs = append(needs, errors.Newf("and %d more", hidden))
 		}
 		return channel.Wrap(index.Key, errors.Wrap(
-			errors.Join(written...),
+			errors.Join(needs...),
 			"received no data for index channel, which must be provided when "+
 				"writing to its data channels",
 		))

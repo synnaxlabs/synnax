@@ -4455,53 +4455,63 @@ var _ = Describe("Writer Behavior", func() {
 								To(MatchError(validate.ErrValidation))
 							err := w.Close()
 							Expect(err).To(MatchError(validate.ErrValidation))
-							Expect(err).To(MatchError(
-								ContainSubstring(fmt.Sprintf(
-									"channel <%d>: received no data for index "+
-										"channel, which must be provided when writing "+
-										"to its data channels: channel <%d>: "+
-										"validation error",
-									idx,
-									data,
-								)),
-							))
+							Expect(err).To(MatchError(ContainSubstring(
+								"received no data for index channel",
+							)))
 						},
 					)
 
-					Specify(
-						"Frame With Data Channels but without Index",
-						func(ctx SpecContext) {
-							other := GenerateChannelKey()
-							Expect(db.CreateChannel(ctx, cesium.Channel{
-								Key:      other,
-								Name:     "Fuller",
-								DataType: telem.Float32T,
-								Index:    idx,
-							})).To(Succeed())
-							w := MustSucceed(db.OpenWriter(
-								ctx,
-								cesium.WriterConfig{
-									Channels: []cesium.ChannelKey{idx, data, other},
-									Start:    10 * telem.SecondTS,
-								},
-							))
-							Expect(w.Write(ctx, telem.MultiFrame(
-								[]cesium.ChannelKey{data, other},
-								[]telem.Series{
-									telem.NewSeriesV[float32](10, 11),
-									telem.NewSeriesV[float32](12, 13),
-								},
-							))).Error().To(MatchError(validate.ErrValidation))
-							Expect(w.Close()).To(MatchError(ContainSubstring(
+					DescribeTable(
+						"Should list the data channels that need a missing index",
+						func(ctx SpecContext, count int, tail string) {
+							index := GenerateChannelKey()
+							channels := make([]cesium.Channel, 0, count+1)
+							channels = append(channels, cesium.Channel{
+								Key:      index,
+								Name:     "listed index",
+								DataType: telem.TimestampT,
+								IsIndex:  true,
+							})
+							data := make([]cesium.ChannelKey, count)
+							series := make([]telem.Series, count)
+							for i := range count {
+								data[i] = GenerateChannelKey()
+								channels = append(channels, cesium.Channel{
+									Key:      data[i],
+									Name:     "listed " + strconv.Itoa(i),
+									DataType: telem.Float32T,
+									Index:    index,
+								})
+								series[i] = telem.NewSeriesV[float32](1, 2)
+							}
+							Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
+							w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+								Channels: append([]cesium.ChannelKey{index}, data...),
+								Start:    10 * telem.SecondTS,
+							}))
+							Expect(w.Write(ctx, telem.MultiFrame(data, series))).
+								Error().To(MatchError(validate.ErrValidation))
+							slices.Sort(data)
+							lines := make([]string, 0, 9)
+							lines = append(lines, fmt.Sprintf(
 								"channel <%d>: received no data for index channel, "+
 									"which must be provided when writing to its "+
-									"data channels: channel <%d>: validation "+
-									"error\nchannel <%d>: validation error",
-								idx,
-								min(data, other),
-								max(data, other),
+									"data channels: validation error",
+								index,
+							))
+							for _, k := range data[:min(count, 8)] {
+								lines = append(
+									lines,
+									fmt.Sprintf("channel <%d>: needs the index", k),
+								)
+							}
+							Expect(w.Close()).To(MatchError(ContainSubstring(
+								strings.Join(lines, "\n") + tail,
 							)))
 						},
+						Entry("one data channel", 1, ""),
+						Entry("two data channels", 2, ""),
+						Entry("nine data channels", 9, "\nand 1 more"),
 					)
 				})
 
