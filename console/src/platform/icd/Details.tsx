@@ -21,7 +21,7 @@ import { deep, type payload } from "@synnaxlabs/x";
 import type { FC, ReactElement, ReactNode } from "react";
 
 import { CSS } from "@/platform/css";
-import type { MessagePlan } from "@/platform/icd/configure";
+import { keptChannels, type MessagePlan } from "@/platform/icd/configure";
 import { defaultDataType } from "@/platform/icd/dataType";
 import { BinaryField, FieldsStatus, JSONField, TextField } from "@/platform/icd/Fields";
 import { type FormatForm, useFormats } from "@/platform/icd/Formats";
@@ -72,10 +72,10 @@ const previewOf = (
   ch: channel.Key,
   defaultName: string,
 ): { channel: channel.Key; defaultName: string } => {
-  const planned = plan == null ? undefined : Task.newChannelName(plan.channels, key);
-  return planned == null
-    ? { channel: plan?.channels.channels[key] ?? ch, defaultName }
-    : { channel: 0, defaultName: planned };
+  if (plan == null) return { channel: ch, defaultName };
+  const planned = Task.newChannelName(plan.channels, key);
+  if (planned != null) return { channel: 0, defaultName: planned };
+  return { channel: keptChannels(plan)[key] ?? ch, defaultName };
 };
 
 interface TimestampFieldsProps {
