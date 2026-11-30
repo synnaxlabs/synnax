@@ -75,7 +75,7 @@ export const createNextAI = (
   };
   if (device != null) next.device = device;
   const hardware = hardwareOf(devices, next.device);
-  const sameDevice = source?.device === next.device;
+  const sameDevice = source != null && source.device === next.device;
   if (next.type === "ai_voltage" && next.customScale.type === "none" && !sameDevice)
     next.range = defaultAIVoltageRange(hardware);
 
