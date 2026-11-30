@@ -719,6 +719,14 @@ var _ = Describe("Service", func() {
 				Variant: cluster.ConfigurationUpdate{},
 			})).To(MatchError(query.ErrNotFound))
 		})
+
+		It("Should return not found before it checks an identity", func(
+			ctx SpecContext,
+		) {
+			Expect(svc.NewWriter(tx).Apply(ctx, uuid.New(), cluster.Update{
+				Variant: cluster.IdentityUpdate{},
+			})).To(MatchError(query.ErrNotFound))
+		})
 	})
 
 	Describe("Delete", func() {
