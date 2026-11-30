@@ -76,9 +76,11 @@ var _ = Describe("Actions", func() {
 	It("Should set the host and keep the port", func() {
 		res := MustSucceed(server.Reduce(
 			base,
+			set([]string{"connection", "address", "port"}, 1502),
 			set([]string{"connection", "address", "host"}, "mixer"),
 		))
-		Expect(address(res)).To(Equal(net.Address{Host: "mixer"}))
+		Expect(address(res).Host).To(Equal("mixer"))
+		Expect(address(res).Port).To(HaveValue(BeEquivalentTo(1502)))
 	})
 
 	It("Should set and then remove the port", func() {
