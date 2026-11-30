@@ -13,17 +13,7 @@ import { describe, expect, it } from "vitest";
 
 import { Edge } from "@/schematic/edge";
 import { Node } from "@/schematic/node";
-import {
-  approach,
-  axisOf,
-  heal,
-  type Inline,
-  side,
-  splice,
-  type Tap,
-  tee,
-  touch,
-} from "@/schematic/tee";
+import { tee } from "@/schematic/tee";
 
 const at = (x: number, y: number): xy.XY => ({ x, y });
 
@@ -66,7 +56,7 @@ const sidesOf = (a: schematic.Action | undefined): boolean[] =>
 /** L is a pipe that runs right from (0, 0) to (100, 0), then down to (100, 100). */
 const L = [at(0, 0), at(100, 0), at(100, 100)];
 
-const tap = (on: Partial<Tap> = {}): Tap => ({
+const tap = (on: Partial<tee.Tap> = {}): tee.Tap => ({
   pipe: pipe(),
   points: L,
   part: 0,
@@ -78,41 +68,53 @@ describe("tee", () => {
   describe("touch", () => {
     it("should find the nearest point on a straight part within reach", () => {
       expect(
-        touch({ pipe: pipe(), points: L, cursor: at(40, 5), reach: 8, margin: 14 }),
+        tee.touch({ pipe: pipe(), points: L, cursor: at(40, 5), reach: 8, margin: 14 }),
       ).toMatchObject({ part: 0, at: at(40, 0) });
       expect(
-        touch({ pipe: pipe(), points: L, cursor: at(96, 60), reach: 8, margin: 14 }),
+        tee.touch({
+          pipe: pipe(),
+          points: L,
+          cursor: at(96, 60),
+          reach: 8,
+          margin: 14,
+        }),
       ).toMatchObject({ part: 1, at: at(100, 60) });
     });
 
     it("should keep a tap a margin away from each corner", () => {
       expect(
-        touch({ pipe: pipe(), points: L, cursor: at(90, 3), reach: 8, margin: 14 }),
+        tee.touch({ pipe: pipe(), points: L, cursor: at(90, 3), reach: 8, margin: 14 }),
       ).toMatchObject({ part: 0, at: at(86, 0) });
     });
 
     it("should find nothing out of reach", () => {
       expect(
-        touch({ pipe: pipe(), points: L, cursor: at(40, 20), reach: 8, margin: 14 }),
+        tee.touch({
+          pipe: pipe(),
+          points: L,
+          cursor: at(40, 20),
+          reach: 8,
+          margin: 14,
+        }),
       ).toBeNull();
     });
   });
 
   describe("side", () => {
     it("should name the side of the part that a point lies on", () => {
-      expect(side(tap(), at(10, -30))).toBe("top");
-      expect(side(tap(), at(10, 30))).toBe("bottom");
-      expect(side(tap({ part: 1, at: at(100, 50) }), at(130, 0))).toBe("right");
+      expect(tee.side(tap(), at(10, -30))).toBe("top");
+      expect(tee.side(tap(), at(10, 30))).toBe("bottom");
+      expect(tee.side(tap({ part: 1, at: at(100, 50) }), at(130, 0))).toBe("right");
     });
 
     it("should name no side for a point on the line of the part", () => {
-      expect(side(tap(), at(-20, 0))).toBeNull();
+      expect(tee.side(tap(), at(-20, 0))).toBeNull();
     });
   });
 
   describe("approach", () => {
     const join = (from: xy.XY, heading: xy.XY, leaving = false) =>
-      approach({ tap: tap(), from, heading, leaving, stub: 14, pull: 8 });
+      tee.approach({ tap: tap(), from, heading, leaving, stub: 14, pull: 8 });
 
     it("should turn once to meet the pipe square", () => {
       expect(join(at(0, -60), at(1, 0))?.path).toEqual([at(50, -60), at(50, 0)]);
@@ -149,7 +151,7 @@ describe("tee", () => {
 
   describe("tee", () => {
     it("should split a pipe through a junction centered on the tap", () => {
-      const { actions, end } = tee(tap(), "bottom");
+      const { actions, end } = tee.tee(tap(), "bottom");
       expect(end.param).toBe("3");
       expect(actions).toHaveLength(4);
       expect(actions[0]).toMatchObject({
@@ -176,7 +178,7 @@ describe("tee", () => {
     });
 
     it("should join each pipe to the port on the side it leaves toward", () => {
-      const { actions, end } = tee(tap({ part: 1, at: at(100, 50) }), "left");
+      const { actions, end } = tee.tee(tap({ part: 1, at: at(100, 50) }), "left");
       expect(end.param).toBe("1");
       expect(actions[2]).toMatchObject({
         addEdge: { edge: { target: { node: end.node, param: "4" } } },
@@ -187,13 +189,16 @@ describe("tee", () => {
     });
 
     it("should keep a routed pipe routed on both halves", () => {
-      const [, , head, rest] = tee(tap(), "bottom").actions;
+      const [, , head, rest] = tee.tee(tap(), "bottom").actions;
       expect(head).toMatchObject({ addEdge: { edge: { config: { bends: [] } } } });
       expect(rest).toMatchObject({ addEdge: { edge: { config: { bends: [] } } } });
     });
 
     it("should keep the corners of a drawn pipe on the half that holds them", () => {
-      const [, , head, rest] = tee(tap({ pipe: pipe([at(100, 0)]) }), "bottom").actions;
+      const [, , head, rest] = tee.tee(
+        tap({ pipe: pipe([at(100, 0)]) }),
+        "bottom",
+      ).actions;
       expect(head).toMatchObject({ addEdge: { edge: { config: { bends: [] } } } });
       expect(rest).toMatchObject({
         addEdge: { edge: { config: { bends: [at(100, 0)] } } },
@@ -201,7 +206,7 @@ describe("tee", () => {
     });
 
     it("should keep the label on both halves, each with the copies on it", () => {
-      const [, , head, rest] = tee(
+      const [, , head, rest] = tee.tee(
         tap({ pipe: labeled(pipe(), [0.1, 0.75]) }),
         "bottom",
       ).actions;
@@ -217,7 +222,7 @@ describe("tee", () => {
     });
 
     it("should keep each label copy on its side", () => {
-      const [, , head, rest] = tee(
+      const [, , head, rest] = tee.tee(
         tap({ pipe: labeled(pipe(), [0.1, 0.75], "N2", true) }),
         "bottom",
       ).actions;
@@ -265,7 +270,7 @@ describe("tee", () => {
     const remove = schematic.removeEdge({ key: "r" });
 
     it("should join the two pipes a junction holds alone into one", () => {
-      expect(heal(current([head, rest, branch]), [remove])).toEqual([
+      expect(tee.heal(current([head, rest, branch]), [remove])).toEqual([
         remove,
         schematic.removeEdge({ key: "p" }),
         schematic.removeEdge({ key: "q" }),
@@ -281,7 +286,7 @@ describe("tee", () => {
       const flipped = edge("p", { node: "j", param: "1" }, { node: "a", param: "2" }, [
         at(40, 60),
       ]);
-      const [, , , , added] = heal(current([flipped, drawn, branch]), [remove]);
+      const [, , , , added] = tee.heal(current([flipped, drawn, branch]), [remove]);
       expect(added).toMatchObject({
         addEdge: {
           edge: {
@@ -295,7 +300,7 @@ describe("tee", () => {
     });
 
     it("should join the label copies of both pipes", () => {
-      const [, , , , added] = heal(
+      const [, , , , added] = tee.heal(
         current([labeled(head, [0.5]), labeled(rest, [0.5]), branch]),
         [remove],
       );
@@ -303,7 +308,7 @@ describe("tee", () => {
     });
 
     it("should keep each joined label copy on its side", () => {
-      const [, , , , added] = heal(
+      const [, , , , added] = tee.heal(
         current([labeled(head, [0.5], "N2", true), labeled(rest, [0.5]), branch]),
         [remove],
       );
@@ -311,7 +316,7 @@ describe("tee", () => {
     });
 
     it("should drop the copies of a pipe whose label differs", () => {
-      const [, , , , added] = heal(
+      const [, , , , added] = tee.heal(
         current([labeled(head, [0.5]), labeled(rest, [0.5], "He"), branch]),
         [remove],
       );
@@ -324,17 +329,17 @@ describe("tee", () => {
     it("should leave a junction that still holds three pipes", () => {
       const other = edge("s", { node: "c", param: "1" }, { node: "j", param: "4" });
       const actions = [schematic.removeEdge({ key: "s" })];
-      expect(heal(current([head, rest, branch, other]), actions)).toEqual(actions);
+      expect(tee.heal(current([head, rest, branch, other]), actions)).toEqual(actions);
     });
 
     it("should keep a junction that holds two kinds of pipe", () => {
       const hose = { ...rest, config: Edge.REGISTRY.hose.defaultConfig() };
-      expect(heal(current([head, hose, branch]), [remove])).toEqual([remove]);
+      expect(tee.heal(current([head, hose, branch]), [remove])).toEqual([remove]);
     });
 
     it("should keep a junction whose two pipes lead to one symbol", () => {
       const back = edge("q", { node: "j", param: "2" }, { node: "a", param: "1" });
-      expect(heal(current([head, back, branch]), [remove])).toEqual([remove]);
+      expect(tee.heal(current([head, back, branch]), [remove])).toEqual([remove]);
     });
 
     it("should keep a junction when a pipe's far end moves", () => {
@@ -343,12 +348,12 @@ describe("tee", () => {
         schematic.removeEdge({ key: "q" }),
         schematic.addEdge({ edge: moved }),
       ];
-      expect(heal(current([head, rest]), actions)).toEqual(actions);
+      expect(tee.heal(current([head, rest]), actions)).toEqual(actions);
     });
 
     it("should remove a junction that holds no pipes", () => {
       const actions = [schematic.removeEdge({ key: "r" })];
-      expect(heal(current([branch]), actions)).toEqual([
+      expect(tee.heal(current([branch]), actions)).toEqual([
         ...actions,
         schematic.removeNode({ key: "j" }),
       ]);
@@ -356,7 +361,7 @@ describe("tee", () => {
 
     it("should leave a pipe redrawn in the same batch alone", () => {
       const actions = [remove, schematic.addEdge({ edge: branch })];
-      expect(heal(current([head, rest, branch]), actions)).toEqual(actions);
+      expect(tee.heal(current([head, rest, branch]), actions)).toEqual(actions);
     });
 
     describe("a removed symbol", () => {
@@ -374,13 +379,13 @@ describe("tee", () => {
       });
 
       it("should join the two pipes it holds into one", () => {
-        expect(heal(doc([into, out]), [removeV])).toEqual([removeV, joined]);
+        expect(tee.heal(doc([into, out]), [removeV])).toEqual([removeV, joined]);
       });
 
       it("should run a joined drawn pipe straight from corner to corner", () => {
         const drawnIn = { ...into, config: { ...into.config, bends: [at(20, -40)] } };
         const drawnOut = { ...out, config: { ...out.config, bends: [at(80, 40)] } };
-        const [, added] = heal(doc([drawnIn, drawnOut]), [removeV]);
+        const [, added] = tee.heal(doc([drawnIn, drawnOut]), [removeV]);
         expect(added).toMatchObject({
           addEdge: { edge: { key: "p", config: { bends: [at(20, -40), at(80, 40)] } } },
         });
@@ -388,30 +393,30 @@ describe("tee", () => {
 
       it("should take its pipes with it when it holds one or three", () => {
         const third = edge("r", { node: "c", param: "2" }, { node: "v", param: "3" });
-        expect(heal(doc([into, out, third]), [removeV])).toEqual([removeV]);
-        expect(heal(doc([into]), [removeV])).toEqual([removeV]);
+        expect(tee.heal(doc([into, out, third]), [removeV])).toEqual([removeV]);
+        expect(tee.heal(doc([into]), [removeV])).toEqual([removeV]);
       });
 
       it("should keep pipes of two kinds apart", () => {
         const wire = { ...out, config: Edge.REGISTRY.electric.defaultConfig() };
-        expect(heal(doc([into, wire]), [removeV])).toEqual([removeV]);
+        expect(tee.heal(doc([into, wire]), [removeV])).toEqual([removeV]);
       });
 
       it("should leave out of the join a pipe that the batch removes", () => {
         const actions = [removeV, schematic.removeEdge({ key: "q" })];
-        expect(heal(doc([into, out]), actions)).toEqual(actions);
+        expect(tee.heal(doc([into, out]), actions)).toEqual(actions);
       });
 
       it("should join through two removed symbols in a row", () => {
         const mid = edge("m", { node: "v", param: "2" }, { node: "w", param: "1" });
         const last = edge("q", { node: "w", param: "2" }, { node: "b", param: "1" });
         const actions = [removeV, schematic.removeNode({ key: "w" })];
-        expect(heal(doc([into, mid, last]), actions)).toEqual([...actions, joined]);
+        expect(tee.heal(doc([into, mid, last]), actions)).toEqual([...actions, joined]);
       });
 
       it("should heal a junction that its pipe ran to", () => {
         const toJ = edge("r", { node: "v", param: "2" }, { node: "j", param: "3" });
-        expect(heal(doc([head, rest, toJ]), [removeV])).toEqual([
+        expect(tee.heal(doc([head, rest, toJ]), [removeV])).toEqual([
           removeV,
           schematic.removeEdge({ key: "p" }),
           schematic.removeEdge({ key: "q" }),
@@ -424,7 +429,7 @@ describe("tee", () => {
 
   describe("splice", () => {
     /** VALVE is a 20 by 10 symbol at (40, -5), with ports on its left and right. */
-    const VALVE: Inline = {
+    const VALVE: tee.Inline = {
       key: "v",
       position: at(40, -5),
       ports: [
@@ -432,7 +437,7 @@ describe("tee", () => {
         { param: "2", position: at(60, 0), orientation: "right" },
       ],
     };
-    const turned: Inline = {
+    const turned: tee.Inline = {
       ...VALVE,
       ports: [
         { param: "1", position: at(50, -10), orientation: "top" },
@@ -441,13 +446,13 @@ describe("tee", () => {
     };
 
     it("should name the axis an inline symbol runs along", () => {
-      expect(axisOf(VALVE)).toBe("x");
-      expect(axisOf(turned)).toBe("y");
-      expect(axisOf({ ...VALVE, ports: VALVE.ports.slice(1) })).toBeNull();
+      expect(tee.axisOf(VALVE)).toBe("x");
+      expect(tee.axisOf(turned)).toBe("y");
+      expect(tee.axisOf({ ...VALVE, ports: VALVE.ports.slice(1) })).toBeNull();
     });
 
     it("should run a pipe through a symbol from its first port to its second", () => {
-      const actions = splice(tap(), VALVE, false);
+      const actions = tee.splice(tap(), VALVE, false);
       expect(actions).toHaveLength(4);
       expect(actions?.[0]).toEqual(
         schematic.setNodePosition({ key: "v", position: at(40, -5) }),
@@ -476,13 +481,13 @@ describe("tee", () => {
           position: xy.translate(p.position, at(0, 3)),
         })),
       };
-      expect(splice(tap({ at: at(30, 0) }), off, true)?.[0]).toEqual(
+      expect(tee.splice(tap({ at: at(30, 0) }), off, true)?.[0]).toEqual(
         schematic.setNodePosition({ key: "v", position: at(20, -8) }),
       );
     });
 
     it("should give each half the label copies nearer it", () => {
-      const actions = splice(
+      const actions = tee.splice(
         tap({ pipe: labeled(pipe(), [0.1, 0.26, 0.9]) }),
         VALVE,
         false,
@@ -495,11 +500,11 @@ describe("tee", () => {
     });
 
     it("should refuse a symbol that runs across the part", () => {
-      expect(splice(tap(), turned, false)).toBeNull();
+      expect(tee.splice(tap(), turned, false)).toBeNull();
     });
 
     it("should refuse a symbol that does not fit inside the part", () => {
-      expect(splice(tap({ at: at(95, 0) }), VALVE, true)).toBeNull();
+      expect(tee.splice(tap({ at: at(95, 0) }), VALVE, true)).toBeNull();
     });
   });
 });

@@ -9,14 +9,15 @@
 
 import "@/schematic/edge/common/lines/Lines.css";
 
+import { useMemoEach } from "@synnaxlabs/lyra/memo";
 import { color } from "@synnaxlabs/x";
 import { EdgeLabelRenderer, type EdgesStore, useEdgesStore } from "@xyflow/react";
-import { type ReactElement, useId, useState, useSyncExternalStore } from "react";
+import { type ReactElement, useId, useSyncExternalStore } from "react";
 
 import { Color } from "@/color";
 import { CSS } from "@/css";
 import { useStore } from "@/schematic/edge/common/lines/context";
-import { bridge, hubs, type Tube } from "@/schematic/edge/common/lines/joints";
+import { joints } from "@/schematic/edge/common/lines/joints";
 import {
   cornerRadius,
   type Line,
@@ -140,12 +141,16 @@ export interface DrawingProps extends LayerProps {
 
 const NONE = new Set<string>();
 
-/** Drawn is what one line adds to a drawing. */
-interface Drawn {
+/** Input is what a line draws from. */
+interface Input {
   line: Line;
   draw: Draw;
   look: Look;
   selected: boolean;
+}
+
+/** Drawn is what one line adds to a drawing. */
+interface Drawn extends Input {
   /** passes holds the line's part of each tube pass. */
   passes: Passes;
   highlight: ReactElement | null;
@@ -156,22 +161,17 @@ interface Drawn {
   bridge: ReactElement | null;
 }
 
-/** reusable is true when a line drawn before draws the same now. The store keeps a
- * line's identity while it stays the same. */
-const reusable = (
-  prev: Drawn | undefined,
-  line: Line,
-  draw: Draw,
-  look: Look,
-  selected: boolean,
-): prev is Drawn =>
-  prev != null &&
-  prev.line === line &&
-  prev.draw === draw &&
-  prev.selected === selected &&
-  prev.look.stroke === look.stroke &&
-  prev.look.label === look.label &&
-  (prev.look.fill == null) === (look.fill == null);
+const keyOf = ({ line }: Input): string => line.key;
+
+/** sameInput is true when a line draws the same as before. The store keeps a line's
+ * identity while it stays the same. */
+const sameInput = (a: Input, b: Input): boolean =>
+  a.line === b.line &&
+  a.draw === b.draw &&
+  a.selected === b.selected &&
+  a.look.stroke === b.look.stroke &&
+  a.look.label === b.look.label &&
+  (a.look.fill == null) === (b.look.fill == null);
 
 /**
  * Drawing draws lines into an SVG. It draws tubes in passes, so walls and tints never
@@ -186,7 +186,6 @@ export const Drawing = ({
 }: DrawingProps): ReactElement => {
   const id = useId().replaceAll(":", "");
   const resolve = Color.useResolve();
-  const [kept] = useState(() => new Map<string, Drawn>());
   const lookOf = (ln: Line): Look => {
     if (ln.key === DRAFT && draftInvalid) {
       const error = "var(--pluto-error-z)";
@@ -262,7 +261,7 @@ export const Drawing = ({
       <g>{p.paths}</g>
     </>
   );
-  const drawnOf = (ln: Line, draw: Draw, look: Look, isSelected: boolean): Drawn => {
+  const drawnOf = ({ line: ln, draw, look, selected: isSelected }: Input): Drawn => {
     // Signal lines turn on the corners of a tube of their stroke width.
     const radius = cornerRadius(tubular(draw) ? ln.width : tubeWidth(ln.strokeWidth));
     const d = Path.rounded(ln.points, radius);
@@ -307,7 +306,7 @@ export const Drawing = ({
     };
     if (ln.bridges.length === 0) return drawn;
     const over = { key: ln.key, points: ln.points, width: ln.width };
-    drawn.cuts = ln.bridges.map((b) => bridge(over, b));
+    drawn.cuts = ln.bridges.map((b) => joints.bridge(over, b));
     const clipID = `${id}-clip-${ln.key}`;
     drawn.clip = (
       <clipPath key={ln.key} id={clipID} clipPathUnits="userSpaceOnUse">
@@ -325,24 +324,25 @@ export const Drawing = ({
   };
   // Reusing the elements of an unchanged line lets React skip it, so a drag draws only
   // the lines that moved.
-  const all = lines.map((ln) => {
-    const draw = drawOf(ln.variant);
-    const look = lookOf(ln);
-    const isSelected = selected.has(ln.key);
-    const prev = kept.get(ln.key);
-    return reusable(prev, ln, draw, look, isSelected)
-      ? prev
-      : drawnOf(ln, draw, look, isSelected);
-  });
-  kept.clear();
-  for (const dr of all) kept.set(dr.line.key, dr);
+  const all = useMemoEach(
+    lines.map((ln) => ({
+      line: ln,
+      draw: drawOf(ln.variant),
+      look: lookOf(ln),
+      selected: selected.has(ln.key),
+    })),
+    keyOf,
+    sameInput,
+    drawnOf,
+  );
+  const byKey = new Map(all.map((dr) => [dr.line.key, dr]));
   const main = newPasses();
   const highlights: ReactElement[] = [];
   const cuts: string[] = [];
   const clips: ReactElement[] = [];
   const bridges: ReactElement[] = [];
   const labels: ReactElement[] = [];
-  const tubes: Tube[] = [];
+  const tubes: joints.Tube[] = [];
   for (const dr of all) {
     main.jackets.push(...dr.passes.jackets);
     main.linings.push(...dr.passes.linings);
@@ -360,8 +360,8 @@ export const Drawing = ({
     if (tubular(dr.draw))
       tubes.push({ key: ln.key, points: ln.points, width: ln.width });
   }
-  hubs(tubes).forEach(({ at, tube }) => {
-    const { line: ln, look, draw } = kept.get(tube.key)!;
+  joints.hubs(tubes).forEach(({ at, tube }) => {
+    const { line: ln, look, draw } = byKey.get(tube.key)!;
     const { fill, stroke } = look;
     const key = `hub:${at.x},${at.y}`;
     let r = tube.width / 2;

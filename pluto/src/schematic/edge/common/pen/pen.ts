@@ -235,13 +235,6 @@ export const follow = (
   return [c, m, ...bends.slice(2)];
 };
 
-/** normal returns the unit vector a quarter turn counterclockwise from a to b. */
-export const normal = (a: xy.XY, b: xy.XY): xy.XY => {
-  const d = xy.sub(b, a);
-  const len = Math.hypot(d.x, d.y);
-  return len === 0 ? { x: 0, y: 0 } : { x: -d.y / len, y: d.x / len };
-};
-
 /**
  * slide moves part i of a path, from points[i] to points[i + 1], sideways by `by` along
  * its normal. The parts beside it keep their directions and stretch to meet it. An end
@@ -255,7 +248,7 @@ export const slide = (
 ): xy.XY[] => {
   const a = points[i];
   const b = points[i + 1];
-  const n = normal(a, b);
+  const n = xy.normal(xy.sub(b, a));
   const u = xy.sub(b, a);
   const shifted = xy.translate(a, xy.scale(n, by));
   const ends = (end: xy.XY, inward: xy.XY): xy.XY[] => {
@@ -291,7 +284,7 @@ export const slide = (
  * @returns the slide to use.
  */
 export const close = (points: xy.XY[], i: number, by: number, pull: number): number => {
-  const n = normal(points[i], points[i + 1]);
+  const n = xy.normal(xy.sub(points[i + 1], points[i]));
   const closes: number[] = [];
   if (i >= 2) closes.push(dot(xy.sub(points[i - 1], points[i]), n));
   if (i + 2 <= points.length - 2)
@@ -319,7 +312,7 @@ export const corner = (
   stub: number,
 ): xy.XY[] => {
   const step = (p: xy.XY[], part: number): xy.XY[] => {
-    const by = dot(delta, normal(p[part], p[part + 1]));
+    const by = dot(delta, xy.normal(xy.sub(p[part + 1], p[part])));
     return Math.abs(by) < EPS ? p : slide(p, part, by, stub);
   };
   return step(step(points, i), i - 1);

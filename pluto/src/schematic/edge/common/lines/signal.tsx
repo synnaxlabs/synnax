@@ -11,7 +11,7 @@ import { xy } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
-import { GAP as BRIDGE_GAP } from "@/schematic/edge/common/lines/joints";
+import { joints } from "@/schematic/edge/common/lines/joints";
 import { GAP as LABEL_GAP, spanOf } from "@/schematic/edge/common/lines/labels";
 import type { Line } from "@/schematic/edge/common/lines/layout";
 import {
@@ -90,7 +90,7 @@ const restsOf = (line: Line, part: Part): Span[] => {
   // A line that crosses at a slant covers more of the part.
   const sin = (d: xy.XY): number => Math.abs(part.u.x * d.y - part.u.y * d.x);
   for (const g of line.gaps)
-    near(g.at, 1, (g.over / 2 + BRIDGE_GAP) / sin(g.direction) + CLEAR);
+    near(g.at, 1, (g.over / 2 + joints.GAP) / sin(g.direction) + CLEAR);
   for (const b of line.bridges) near(b.at, 1, b.under / 2 / sin(b.direction) + CLEAR);
   // A label's baseline sits at most its size past the gap beside the line.
   for (const label of line.labels)

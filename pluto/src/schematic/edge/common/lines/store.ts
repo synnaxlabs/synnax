@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { xy } from "@synnaxlabs/x";
+import { deep, xy } from "@synnaxlabs/x";
 
 import type { End, Line } from "@/schematic/edge/common/lines/layout";
 import type { Pen } from "@/schematic/edge/common/pen";
@@ -29,17 +29,6 @@ export interface Draft {
   replaces?: string;
   /** branches is the key of the pipe a branch leaves, whose look the draft takes. */
   branches?: string;
-}
-
-/** Connection is a line a person drags out of a handle before they let go. */
-export interface Connection {
-  source: End;
-  /** param is the key of the handle the line leaves. */
-  param: string;
-  /** cursor is where the pointer is, in schematic space. */
-  cursor: xy.XY;
-  /** target is the handle under the cursor, with its key. */
-  target: (End & { param: string }) | null;
 }
 
 /**
@@ -65,10 +54,6 @@ export interface Store {
   /** guides show what the cursor snapped to while a person draws or slides a line. */
   guides: () => Pen.Guide[];
   setGuides: (guides: Pen.Guide[]) => void;
-  /** subscribeConnection notifies when a dragged connection moves or ends. */
-  subscribeConnection: (onChange: () => void) => () => void;
-  connection: () => Connection | null;
-  setConnection: (connection: Connection | null) => void;
   /** dragged returns the corners a person is dragging a line onto. */
   dragged: (key: string) => xy.XY[] | undefined;
   drag: (key: string, bends: xy.XY[]) => void;
@@ -81,12 +66,10 @@ export interface Store {
 
 export const createStore = (): Store => {
   let lines: Line[] = [];
-  let byKey = new Map<string, { signature: string; line: Line }>();
+  let byKey = new Map<string, Line>();
   let meets = new Map<string, xy.XY>();
-  let meetsSignature = "[]";
   let draft: Draft | null = null;
   let draftSignature = "null";
-  let connection: Connection | null = null;
   let guides: Pen.Guide[] = [];
   let guidesSignature = "[]";
   const guideListeners = new Set<() => void>();
@@ -94,7 +77,6 @@ export const createStore = (): Store => {
   const slid = new Map<string, schematic.EdgeLabelPosition[]>();
   const outputs = new Set<() => void>();
   const inputs = new Set<() => void>();
-  const connections = new Set<() => void>();
   const listen = (set: Set<() => void>, f: () => void): (() => void) => {
     set.add(f);
     return () => set.delete(f);
@@ -103,35 +85,31 @@ export const createStore = (): Store => {
   return {
     subscribe: (f) => listen(outputs, f),
     get: () => lines,
-    line: (key) => byKey.get(key)?.line,
+    line: (key) => byKey.get(key),
     meet: (key) => meets.get(key),
     commit: (next, nextMeets = new Map()) => {
-      const moved = JSON.stringify([...nextMeets]);
-      let changed = next.length !== lines.length || moved !== meetsSignature;
-      if (moved !== meetsSignature) {
-        // A junction whose meet stays keeps the same point, so its grip draws again
-        // only when it moves.
-        const prevMeets = meets;
-        meets = new Map(
-          [...nextMeets].map(([key, at]) => {
-            const prev = prevMeets.get(key);
-            return [key, prev != null && xy.equals(prev, at) ? prev : at];
-          }),
-        );
-        meetsSignature = moved;
+      // A junction whose meet stays keeps the same point, so its grip draws again only
+      // when it moves.
+      let changed = next.length !== lines.length || nextMeets.size !== meets.size;
+      const keptMeets = new Map<string, xy.XY>();
+      for (const [key, at] of nextMeets) {
+        const prev = meets.get(key);
+        const kept = prev != null && xy.equals(prev, at) ? prev : at;
+        if (kept !== prev) changed = true;
+        keptMeets.set(key, kept);
       }
-      const nextByKey = new Map<string, { signature: string; line: Line }>();
+      const nextByKey = new Map<string, Line>();
       const nextLines = next.map((line, i) => {
-        const signature = JSON.stringify(line);
         const prev = byKey.get(line.key);
-        const kept = prev?.signature === signature ? prev.line : line;
+        const kept = prev != null && deep.equal(prev, line) ? prev : line;
         if (kept !== lines[i]) changed = true;
-        nextByKey.set(line.key, { signature, line: kept });
+        nextByKey.set(line.key, kept);
         return kept;
       });
       if (!changed) return;
       lines = nextLines;
       byKey = nextByKey;
+      meets = keptMeets;
       notify(outputs);
     },
     subscribeInput: (f) => listen(inputs, f),
@@ -151,12 +129,6 @@ export const createStore = (): Store => {
       guidesSignature = signature;
       guides = next;
       notify(guideListeners);
-    },
-    subscribeConnection: (f) => listen(connections, f),
-    connection: () => connection,
-    setConnection: (next) => {
-      connection = next;
-      notify(connections);
     },
     dragged: (key) => dragged.get(key),
     drag: (key, bends) => {

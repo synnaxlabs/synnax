@@ -38,7 +38,6 @@ export {
   tubeWidth,
 } from "@/schematic/edge/common/lines/layout";
 export {
-  type Connection,
   createStore,
   DRAFT,
   type Draft,

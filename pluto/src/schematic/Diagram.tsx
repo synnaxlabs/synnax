@@ -146,6 +146,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
     const config = configs.get(e.key) as Edge.Config | undefined;
     return config == null ? [] : [{ ...e, config }];
   });
+  const occupied = Node.Handle.occupiedOf(edges);
   const fullRef = useSyncedRef(full);
   const nodeConfigsRef = useSyncedRef(nodeConfigs);
   usePen(lines, fullRef);
@@ -314,17 +315,20 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
     };
   }, [nodesStore, keepouts, lines, recomputeRef, cache]);
   // A change to a line or a symbol lays lines out before paint. A move reaches the
-  // scheduler above, so a drag lays lines out once per frame.
+  // scheduler above, so a drag lays lines out once per frame. The list holds each value
+  // that recompute reads from render.
   useLayoutEffect(
     () => recomputeRef.current(),
-    [edges, configs, nodeConfigs, theme, recomputeRef],
+    [edges, nodes, configs, nodeConfigs, theme, recomputeRef],
   );
 
   return (
     <Keepout.Context value={keepouts}>
       <Edge.Lines.Context value={lines}>
-        <Edge.Lines.Layer drawOf={drawOf} />
-        {children}
+        <Node.Handle.OccupiedProvider value={occupied}>
+          <Edge.Lines.Layer drawOf={drawOf} />
+          {children}
+        </Node.Handle.OccupiedProvider>
       </Edge.Lines.Context>
     </Keepout.Context>
   );

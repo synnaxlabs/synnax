@@ -14,7 +14,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { compareDeps, useMemoCompare } from "@synnaxlabs/lyra/memo";
+import { useMemoEach } from "@synnaxlabs/lyra/memo";
 import { triggerReflow } from "@synnaxlabs/lyra/util";
 import { type dimensions, location } from "@synnaxlabs/x";
 import {
@@ -70,44 +70,25 @@ export const Item: FC<ItemProps> = tag(({ children }) => children);
 
 export const createItem = <P extends {}>(component: FC<P>): FC<P> => tag(component);
 
-/** Resolved holds the item each item element made, by the props of the element. */
-type Resolved = WeakMap<object, ItemProps | null>;
-
-const resolveItem = (child: ReactElement, resolved: Resolved): ItemProps | null => {
+// An item component is a pure function of its props, so the same props make the same
+// item.
+const resolveItem = (child: ReactElement): ItemProps | null => {
   if (child.type === Item) return child.props as ItemProps;
-  // An item component is a pure function of its props, so the same props make the same
-  // item.
-  const props = child.props as object;
-  const kept = resolved.get(props);
-  if (kept !== undefined) return kept;
-  const rendered = (child.type as (props: unknown) => ReactNode)(props);
-  const item =
-    isValidElement(rendered) && rendered.type === Item
-      ? (rendered.props as ItemProps)
-      : null;
-  resolved.set(props, item);
-  return item;
+  const rendered = (child.type as (props: unknown) => ReactNode)(child.props);
+  return isValidElement(rendered) && rendered.type === Item
+    ? (rendered.props as ItemProps)
+    : null;
 };
 
 const isItem = (child: ReactNode): child is ReactElement =>
   isValidElement(child) &&
   (child.type as unknown as Record<symbol, true>)?.[TAG] === true;
 
-const splitChildren = (
-  children: ReactNode,
-  resolved: Resolved,
-): { items: ItemProps[]; body: ReactNode[] } => {
-  const items: ItemProps[] = [];
-  const body: ReactNode[] = [];
-  // Position keys keep the body mounted while items come and go. A keyed copy keeps the
-  // props of its element.
-  for (const child of Children.toArray(children)) {
-    const item = isItem(child) ? resolveItem(child, resolved) : null;
-    if (item != null) items.push(item);
-    else body.push(child);
-  }
-  return { items, body };
-};
+const keyOf = (child: ReactElement): string => String(child.key);
+
+// A keyed copy keeps the props of its element.
+const sameProps = (a: ReactElement, b: ReactElement): boolean =>
+  a.type === b.type && a.props === b.props;
 
 export interface GridProps extends PropsWithChildren<{}> {
   editable: boolean;
@@ -299,15 +280,15 @@ export const Grid: FC<GridProps> = ({
   orientation = "left",
 }) => {
   const bodyRef = useRef<HTMLDivElement>(null);
-  const [resolved] = useState<Resolved>(() => new WeakMap());
-  const { items: next, body } = splitChildren(children, resolved);
+  // Position keys keep the body mounted while items come and go.
+  const all = Children.toArray(children);
+  const tagged = all.filter(isItem);
   // A symbol draws again on each live value, so the slots keep their items until one of
   // them changes.
-  const items = useMemoCompare(
-    () => next,
-    ([a], [b]) => compareDeps(a, b),
-    [next],
-  );
+  const resolved = useMemoEach(tagged, keyOf, sameProps, resolveItem);
+  const items = resolved.filter((item) => item != null);
+  const placed = new Set<ReactNode>(tagged.filter((_, i) => resolved[i] != null));
+  const body = all.filter((child) => !placed.has(child));
   const slots = items.map((i) => `${i.itemKey}@${i.location}`).join();
   const layout = `${orientation}|${slots}`;
   Keepout.useReport(nodeKey, bodyRef, layout);

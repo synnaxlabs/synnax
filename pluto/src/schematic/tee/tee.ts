@@ -79,6 +79,10 @@ export interface Tap {
   at: xy.XY;
 }
 
+/** axisAt returns the axis that the part of a tap runs along. */
+export const axisAt = ({ points, part }: Tap): "x" | "y" =>
+  Math.abs(points[part].y - points[part + 1].y) < EPS ? "x" : "y";
+
 export interface TouchParams {
   pipe: schematic.Edge;
   points: xy.XY[];
@@ -117,11 +121,38 @@ export const touch = ({
   return best;
 };
 
+export interface NearestParams extends Omit<TouchParams, "pipe" | "points"> {
+  /** lines are the drawn paths of pipes, by the keys of the pipes. */
+  lines: Iterable<{ key: string; points: xy.XY[] }>;
+  pipes: schematic.Edge[];
+}
+
+/** nearest returns the tap on any of the lines nearest the cursor, or null when none is
+ * within reach. */
+export const nearest = ({
+  lines,
+  pipes,
+  cursor,
+  reach,
+  margin,
+}: NearestParams): Tap | null => {
+  let best: Tap | null = null;
+  let near = reach;
+  for (const line of lines) {
+    const pipe = pipes.find((e) => e.key === line.key);
+    if (pipe == null) continue;
+    const t = touch({ pipe, points: line.points, cursor, reach: near, margin });
+    if (t == null) continue;
+    near = xy.distance(t.at, cursor);
+    best = t;
+  }
+  return best;
+};
+
 /** side returns the side of a tap's part that p lies on, or null when p lies on the
  * line of the part. */
 export const side = (tap: Tap, p: xy.XY): location.Outer | null => {
-  const a = tap.points[tap.part];
-  const horizontal = Math.abs(a.y - tap.points[tap.part + 1].y) < EPS;
+  const horizontal = axisAt(tap) === "x";
   const d = horizontal ? p.y - tap.at.y : p.x - tap.at.x;
   if (Math.abs(d) < EPS) return null;
   if (horizontal) return d < 0 ? "top" : "bottom";
@@ -160,7 +191,7 @@ export const approach = ({
   pull,
 }: ApproachParams): Approach | null => {
   const [a, b] = [tap.points[tap.part], tap.points[tap.part + 1]];
-  const along = Math.abs(a.y - b.y) < EPS ? "x" : "y";
+  const along = axisAt(tap);
   const across = along === "x" ? "y" : "x";
   const toward = Math.sign(tap.at[across] - from[across]);
   if (toward === 0 || Math.abs(tap.at[across] - from[across]) < EPS) return null;
@@ -189,6 +220,54 @@ export const approach = ({
   return { tap: { ...tap, at }, path };
 };
 
+/** Cut is where a symbol splits a pipe in two. */
+interface Cut {
+  /** into is where the first half ends, at head. */
+  into: xy.XY;
+  head: schematic.Handle;
+  /** out is where the second half starts, at tail. */
+  out: xy.XY;
+  tail: schematic.Handle;
+}
+
+/** halve returns the actions that split the pipe of a tap in two at a cut. The first
+ * half keeps the key of the pipe, and each half keeps its corners and label copies. */
+const halve = (
+  { pipe, points, part }: Tap,
+  { into, head, out, tail }: Cut,
+): schematic.Action[] => {
+  const { config } = pipe;
+  const drawn = config.bends.length > 0 || config.segments.length > 0;
+  const bendsOf = (path: xy.XY[]): xy.XY[] =>
+    drawn ? Edge.Pen.clean(path).slice(1, -1) : [];
+  const headPath = [...points.slice(0, part + 1), into];
+  const tailPath = [out, ...points.slice(part + 1)];
+  const [headLabel, tailLabel] = split(
+    config.label,
+    lengthOf(points),
+    lengthOf(headPath),
+    lengthOf(tailPath),
+  );
+  return [
+    schematic.removeEdge({ key: pipe.key }),
+    schematic.addEdge({
+      edge: {
+        ...pipe,
+        target: head,
+        config: { ...config, bends: bendsOf(headPath), segments: [], label: headLabel },
+      },
+    }),
+    schematic.addEdge({
+      edge: {
+        key: id.create(),
+        source: tail,
+        target: pipe.target,
+        config: { ...config, bends: bendsOf(tailPath), segments: [], label: tailLabel },
+      },
+    }),
+  ];
+};
+
 export interface Tee {
   /** actions put a junction at the tap and split the pipe in two through it. */
   actions: schematic.Action[];
@@ -203,23 +282,9 @@ export interface Tee {
  * routed pipe stays routed. Both halves keep the label, and each keeps the copies that
  * sit on it.
  */
-export const tee = ({ pipe, points, part, at }: Tap, branch: location.Outer): Tee => {
+export const tee = (tap: Tap, branch: location.Outer): Tee => {
+  const { points, part, at } = tap;
   const node = id.create();
-  const { config } = pipe;
-  const drawn = config.bends.length > 0 || config.segments.length > 0;
-  const cut = (path: xy.XY[]): xy.XY[] =>
-    drawn ? Edge.Pen.clean(path).slice(1, -1) : [];
-  const headPath = [...points.slice(0, part + 1), at];
-  const tailPath = [at, ...points.slice(part + 1)];
-  const head = cut(headPath);
-  const tail = cut(tailPath);
-  const total = lengthOf(points);
-  const [headLabel, tailLabel] = split(
-    config.label,
-    total,
-    lengthOf(headPath),
-    lengthOf(tailPath),
-  );
   return {
     actions: [
       schematic.setNode({
@@ -233,21 +298,11 @@ export const tee = ({ pipe, points, part, at }: Tap, branch: location.Outer): Te
           }),
         },
       }),
-      schematic.removeEdge({ key: pipe.key }),
-      schematic.addEdge({
-        edge: {
-          ...pipe,
-          target: { node, param: PORT[outward(at, points[part])] },
-          config: { ...config, bends: head, segments: [], label: headLabel },
-        },
-      }),
-      schematic.addEdge({
-        edge: {
-          key: id.create(),
-          source: { node, param: PORT[outward(at, points[part + 1])] },
-          target: pipe.target,
-          config: { ...config, bends: tail, segments: [], label: tailLabel },
-        },
+      ...halve(tap, {
+        into: at,
+        head: { node, param: PORT[outward(at, points[part])] },
+        out: at,
+        tail: { node, param: PORT[outward(at, points[part + 1])] },
       }),
     ],
     end: { node, param: PORT[branch] },
@@ -445,12 +500,13 @@ export const axisOf = ({ ports }: Inline): "x" | "y" | null => {
  * the copies that sit on it.
  */
 export const splice = (
-  { pipe, points, part, at }: Tap,
+  tap: Tap,
   node: Inline,
   centered: boolean,
 ): schematic.Action[] | null => {
+  const { points, part, at } = tap;
   const [a, b] = [points[part], points[part + 1]];
-  const along = Math.abs(a.y - b.y) < EPS ? "x" : "y";
+  const along = axisAt(tap);
   if (axisOf(node) !== along) return null;
   const across = along === "x" ? "y" : "x";
   const [lo, hi] = ACROSS[along].map((o) =>
@@ -465,38 +521,16 @@ export const splice = (
   const out = xy.translate(second.position, shift);
   const [min, max] = [Math.min(a[along], b[along]), Math.max(a[along], b[along])];
   if ([into, out].some((p) => p[along] <= min || p[along] >= max)) return null;
-  const { config } = pipe;
-  const drawn = config.bends.length > 0 || config.segments.length > 0;
-  const cut = (path: xy.XY[]): xy.XY[] =>
-    drawn ? Edge.Pen.clean(path).slice(1, -1) : [];
-  const headPath = [...points.slice(0, part + 1), into];
-  const tailPath = [out, ...points.slice(part + 1)];
-  const [headLabel, tailLabel] = split(
-    config.label,
-    lengthOf(points),
-    lengthOf(headPath),
-    lengthOf(tailPath),
-  );
   return [
     schematic.setNodePosition({
       key: node.key,
       position: xy.translate(node.position, shift),
     }),
-    schematic.removeEdge({ key: pipe.key }),
-    schematic.addEdge({
-      edge: {
-        ...pipe,
-        target: { node: node.key, param: first.param },
-        config: { ...config, bends: cut(headPath), segments: [], label: headLabel },
-      },
-    }),
-    schematic.addEdge({
-      edge: {
-        key: id.create(),
-        source: { node: node.key, param: second.param },
-        target: pipe.target,
-        config: { ...config, bends: cut(tailPath), segments: [], label: tailLabel },
-      },
+    ...halve(tap, {
+      into,
+      head: { node: node.key, param: first.param },
+      out,
+      tail: { node: node.key, param: second.param },
     }),
   ];
 };

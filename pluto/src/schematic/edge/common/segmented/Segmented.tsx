@@ -91,6 +91,9 @@ export const END_ATTRIBUTE = "data-end";
 /** PIPE_ATTRIBUTE holds the key of the pipe an end grip belongs to. */
 export const PIPE_ATTRIBUTE = "data-pipe";
 
+/** PART_ATTRIBUTE holds the index of the part a part handle slides. */
+export const PART_ATTRIBUTE = "data-part";
+
 /** LABEL_ATTRIBUTE holds which drawn copy of its line's label a label is. */
 export const LABEL_ATTRIBUTE = "data-label";
 
@@ -245,7 +248,7 @@ const Edge: Edge = ({
       const next = Pen.clean(Pen.corner(points, index, xy.sub(snapped.at, a), stub));
       return { bends: next.slice(1, -1), guides: snapped.guides };
     }
-    const n = Pen.normal(a, points[index + 1]);
+    const n = xy.normal(xy.sub(points[index + 1], a));
     let by = moved.x * n.x + moved.y * n.y;
     let guides: Pen.Guide[] = [];
     const across = Math.abs(n.x) < 1e-9 ? "y" : Math.abs(n.y) < 1e-9 ? "x" : null;
@@ -274,11 +277,11 @@ const Edge: Edge = ({
   const dragStart = Cursor.useDrag({
     onStart: (_: xy.XY, __: unknown, el: HTMLElement) => {
       if (line == null) return;
-      const [kind, index] = el.id.split("-");
+      const corner = el.getAttribute(CORNER_ATTRIBUTE);
       dragRef.current = {
-        index: Number(index),
+        index: Number(corner ?? el.getAttribute(PART_ATTRIBUTE)),
         points: line.points,
-        corner: kind === "corner",
+        corner: corner != null,
       };
     },
     onMove: (b: box.Box) => {
@@ -420,7 +423,7 @@ const Grips = ({
               height={handle}
             >
               <div
-                id={`handle-${i}`}
+                {...{ [PART_ATTRIBUTE]: i }}
                 className={CSS.cls(
                   CSS.BE("diagram-edge-handle", "dragger"),
                   CSS.BEM("diagram-edge-handle", "dragger", cursorOf(a, b)),
@@ -453,7 +456,6 @@ const Grips = ({
             height={handle}
           >
             <div
-              id={`corner-${i + 1}`}
               {...{ [CORNER_ATTRIBUTE]: i + 1 }}
               className={CSS.cls(
                 CSS.BE("diagram-edge-handle", "dragger"),

@@ -10,9 +10,9 @@
 import type { xy } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
-import { bridge, hubs, type Tube } from "@/schematic/edge/common/lines/joints";
+import { joints } from "@/schematic/edge/common/lines/joints";
 
-const tube = (key: string, width: number, ...points: xy.XY[]): Tube => ({
+const tube = (key: string, width: number, ...points: xy.XY[]): joints.Tube => ({
   key,
   width,
   points,
@@ -30,17 +30,17 @@ describe("hubs", () => {
     const a = tube("a", 10, { x: 0, y: 0 }, { x: 100, y: 0 });
     const b = tube("b", 14, { x: 100, y: 0 }, { x: 100, y: 100 });
     const c = tube("c", 10, { x: 200, y: 0 }, { x: 300, y: 0 });
-    expect(hubs([a, b, c])).toEqual([{ at: { x: 100, y: 0 }, tube: b }]);
+    expect(joints.hubs([a, b, c])).toEqual([{ at: { x: 100, y: 0 }, tube: b }]);
   });
 
   it("should join ends a fraction of a unit apart", () => {
     const a = tube("a", 10, { x: 0, y: 0 }, { x: 100, y: 0 });
     const b = tube("b", 10, { x: 100.1, y: 0 }, { x: 100.1, y: 100 });
-    expect(hubs([a, b])).toHaveLength(1);
+    expect(joints.hubs([a, b])).toHaveLength(1);
   });
 
   it("should find no hub where a tube ends alone", () => {
-    expect(hubs([tube("a", 10, { x: 0, y: 0 }, { x: 100, y: 0 })])).toEqual([]);
+    expect(joints.hubs([tube("a", 10, { x: 0, y: 0 }, { x: 100, y: 0 })])).toEqual([]);
   });
 });
 
@@ -48,7 +48,7 @@ describe("bridge", () => {
   const over = tube("o", 10, { x: 0, y: 50 }, { x: 100, y: 50 });
 
   it("should cut a box across the line passed over, clear of each side", () => {
-    const d = bridge(over, {
+    const d = joints.bridge(over, {
       at: { x: 50, y: 50 },
       under: 10,
       direction: { x: 0, y: 1 },
@@ -59,7 +59,7 @@ describe("bridge", () => {
   it("should run the sides of the cut along a line passed over at a slant", () => {
     const direction = { x: Math.SQRT1_2, y: Math.SQRT1_2 };
     const [a, b, c, d] = corners(
-      bridge(over, { at: { x: 50, y: 50 }, under: 10, direction }),
+      joints.bridge(over, { at: { x: 50, y: 50 }, under: 10, direction }),
     );
     expect([a.y, b.y, c.y, d.y]).toEqual([42, 42, 58, 58]);
     expect(c.x - b.x).toBeCloseTo(c.y - b.y);
@@ -80,9 +80,9 @@ describe("bridge", () => {
     const up = { x: 0, y: -1 };
     const down = { x: 0, y: 1 };
     const signs = [
-      bridge(over, { at, under: 10, direction: down }),
-      bridge(over, { at, under: 10, direction: up }),
-      bridge(back, { at, under: 10, direction: down }),
+      joints.bridge(over, { at, under: 10, direction: down }),
+      joints.bridge(over, { at, under: 10, direction: up }),
+      joints.bridge(back, { at, under: 10, direction: down }),
     ].map((d) => Math.sign(area(d)));
     expect(new Set(signs).size).toBe(1);
   });

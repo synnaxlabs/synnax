@@ -17,6 +17,8 @@ import { Lines } from "@/schematic/edge/common/lines";
 import { Segmented } from "@/schematic/edge/common/segmented";
 import { diagram } from "@/vis/diagram/aether";
 
+const { CORNER_ATTRIBUTE: CORNER, PART_ATTRIBUTE: PART } = Segmented;
+
 const SIZE = { width: 40, height: 40 };
 
 const NODES: Node[] = [
@@ -109,14 +111,14 @@ describe("Segmented", () => {
   it("should show a handle on each run when selected", () => {
     const { container, lines } = renderEdge(true);
     act(() => lines.commit([LINE]));
-    expect(container.querySelectorAll("[id^=handle-]")).toHaveLength(3);
+    expect(container.querySelectorAll(`[${PART}]`)).toHaveLength(3);
   });
 
   it("should show a handle on each corner when selected", () => {
     const { container, lines } = renderEdge(true);
     act(() => lines.commit([LINE]));
-    const corners = container.querySelectorAll("[id^=corner-]");
-    expect([...corners].map((c) => c.id)).toEqual(["corner-1", "corner-2"]);
+    const corners = container.querySelectorAll(`[${CORNER}]`);
+    expect([...corners].map((c) => c.getAttribute(CORNER))).toEqual(["1", "2"]);
   });
 
   it("should join a corner dropped on the corner beside it", async () => {
@@ -138,7 +140,7 @@ describe("Segmented", () => {
         },
       ]),
     );
-    const corner = container.querySelector("#corner-3");
+    const corner = container.querySelector(`[${CORNER}="3"]`);
     expect(corner).not.toBeNull();
     const pointer = { pointerId: 1, button: 0, isPrimary: true };
     fireEvent.pointerDown(corner as Element, { ...pointer, clientX: 0, clientY: 0 });
@@ -219,7 +221,7 @@ describe("Segmented", () => {
     const onChange = vi.fn();
     const { container, lines } = renderEdge(true, onChange);
     act(() => lines.commit([LINE]));
-    const corner = container.querySelector("#corner-1");
+    const corner = container.querySelector(`[${CORNER}="1"]`);
     expect(corner).not.toBeNull();
     fireEvent.doubleClick(corner as Element);
     expect(onChange).toHaveBeenCalledWith({

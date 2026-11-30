@@ -21,7 +21,7 @@ import { Edge } from "@/schematic/edge";
 import { type ElementConfig, elementConfigZ } from "@/schematic/element";
 import { Group } from "@/schematic/group";
 import { Scope } from "@/schematic/scope";
-import { heal } from "@/schematic/tee";
+import { tee } from "@/schematic/tee";
 import { Synnax } from "@/synnax";
 
 const RESOURCE_NAME = "schematic";
@@ -297,7 +297,7 @@ export const {
   // Group fan-out runs first so member moves also get edge path updates, and heal runs
   // last so it sees every pipe the batch removes.
   preprocess: (current, actions) =>
-    heal(
+    tee.heal(
       current,
       inheritEdgeColor(
         current,
