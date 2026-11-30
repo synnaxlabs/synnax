@@ -13,13 +13,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"slices"
 	"uuid"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -155,30 +152,6 @@ func (w Writer) Resolve[D any](ctx context.Context, s *Status[D]) error {
 // query.ErrNotFound if no status with the key exists. An empty name is valid.
 func (w Writer) Rename(ctx context.Context, key Key, name string) error {
 	return w.update(ctx, key, func(s *Status[storedDetails]) { s.Name = name })
-}
-
-// AddLabels adds labels to the status with the given key. It returns
-// query.ErrNotFound if no status has the key.
-func (w Writer) AddLabels(ctx context.Context, key Key, labels []label.Key) error {
-	return w.update(ctx, key, func(s *Status[storedDetails]) {
-		s.Labels = lo.Union(s.Labels, labels)
-	})
-}
-
-// ReplaceLabels makes labels the only labels of the status with the given key. It
-// returns query.ErrNotFound if no status has the key.
-func (w Writer) ReplaceLabels(ctx context.Context, key Key, labels []label.Key) error {
-	return w.update(ctx, key, func(s *Status[storedDetails]) {
-		s.Labels = slices.Clone(labels)
-	})
-}
-
-// RemoveLabels removes labels from the status with the given key. It returns
-// query.ErrNotFound if no status has the key.
-func (w Writer) RemoveLabels(ctx context.Context, key Key, labels []label.Key) error {
-	return w.update(ctx, key, func(s *Status[storedDetails]) {
-		s.Labels = lo.Without(s.Labels, labels...)
-	})
 }
 
 // update rewrites the status with the given key. Its details round-trip unchanged in

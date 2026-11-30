@@ -144,7 +144,7 @@ var _ = Describe("Upload", func() {
 			if err := labelSvc.NewWriter(tx).Create(ctx, &l); err != nil {
 				return err
 			}
-			return rangerSvc.NewWriter(tx).AddLabels(ctx, rng.Key, []label.Key{l.Key})
+			return rangerSvc.NewWriter(tx).Apply(ctx, rng.Key, insertRangeLabel(l.Key))
 		})).To(Succeed())
 		key := upload(ctx)
 		statusOf(ctx, key).Should(HaveField("Variant", status.VariantSuccess))

@@ -502,11 +502,13 @@ var _ = Describe("Layer", func() {
 					}]}
 				},
 				{
-					"endpoint": "/label/set",
+					"endpoint": "/status/dispatch",
 					"payload": {
-						"id": {"type": "status", "key": %[1]q},
-						"labels": [%[2]q],
-						"replace": true
+						"key": %[1]q,
+						"actions": [{
+							"type": "set",
+							"set": {"path": ["labels"], "value": [%[2]q]}
+						}]
 					}
 				}
 			]}`, key, l.Key)))

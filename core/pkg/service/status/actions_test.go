@@ -77,16 +77,23 @@ var _ = Describe("Actions", func() {
 		ctx SpecContext,
 	) {
 		l := label.Label{Name: "Critical", Color: labelColor}
+		labeled := status.Status[any]{
+			Name:    "Valve",
+			Variant: status.VariantSuccess,
+			Message: "Valve open",
+			Time:    telem.SecondTS,
+		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := labels.NewWriter(tx).Create(ctx, &l); err != nil {
 				return err
 			}
-			return svc.NewWriter(tx).AddLabels(ctx, stored.Key, []label.Key{l.Key})
+			labeled.Labels = []label.Key{l.Key}
+			return svc.NewWriter(tx).Set(ctx, &labeled)
 		})).To(Succeed())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return labels.NewWriter(tx).Delete(ctx, l.Key)
 		})).To(Succeed())
-		expected := stored
+		expected := labeled
 		expected.Labels = []label.Key{}
 		got := sets()
 		Expect(got[len(got)-1]).To(Equal(expected))
@@ -99,19 +106,6 @@ var _ = Describe("Actions", func() {
 		renamed := stored
 		renamed.Name = "Valve"
 		Expect(sets()).To(Equal([]status.Status[any]{stored, renamed}))
-	})
-
-	It("Should attach a create that holds the labeled status", func(ctx SpecContext) {
-		l := label.Label{Name: "Critical", Color: labelColor}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := labels.NewWriter(tx).Create(ctx, &l); err != nil {
-				return err
-			}
-			return svc.NewWriter(tx).AddLabels(ctx, stored.Key, []label.Key{l.Key})
-		})).To(Succeed())
-		labeled := stored
-		labeled.Labels = []label.Key{l.Key}
-		Expect(sets()).To(Equal([]status.Status[any]{stored, labeled}))
 	})
 
 	It("Should reject a create when reduced", func() {

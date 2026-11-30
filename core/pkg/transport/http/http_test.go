@@ -424,6 +424,8 @@ var _ = Describe("HTTP", func() {
 			Entry("arc directory rename", "/arc/directory/rename"),
 			Entry("arc move", "/arc/move"),
 			Entry("status rename", "/status/rename"),
+			Entry("label set", "/label/set"),
+			Entry("label remove", "/label/remove"),
 		)
 
 		It("Should not register a route for an unknown path", func() {

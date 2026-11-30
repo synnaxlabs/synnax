@@ -209,30 +209,6 @@ var _ = Describe("Writer", func() {
 					"labels.0: label " + missing.String() + " does not exist: validation error",
 				))
 			})
-			It("Should add and replace labels", func(ctx SpecContext) {
-				a, b := createLabel(ctx, "A"), createLabel(ctx, "B")
-				r := &ranger.Range{
-					Name:      "Range",
-					TimeRange: telem.SecondTS.SpanRange(telem.Second),
-					Labels:    []label.Key{a},
-				}
-				Expect(w.Create(ctx, r)).To(Succeed())
-				Expect(w.AddLabels(ctx, r.Key, []label.Key{b})).To(Succeed())
-				Expect(labelsOf(ctx, r.Key)).To(ConsistOf(a, b))
-				Expect(w.ReplaceLabels(ctx, r.Key, []label.Key{b})).To(Succeed())
-				Expect(labelsOf(ctx, r.Key)).To(Equal([]label.Key{b}))
-			})
-			It("Should remove labels", func(ctx SpecContext) {
-				a, b := createLabel(ctx, "A"), createLabel(ctx, "B")
-				r := &ranger.Range{
-					Name:      "Range",
-					TimeRange: telem.SecondTS.SpanRange(telem.Second),
-					Labels:    []label.Key{a, b},
-				}
-				Expect(w.Create(ctx, r)).To(Succeed())
-				Expect(w.RemoveLabels(ctx, r.Key, []label.Key{a})).To(Succeed())
-				Expect(labelsOf(ctx, r.Key)).To(Equal([]label.Key{b}))
-			})
 			It(
 				"Should remove a deleted label from the ranges that hold it",
 				func(ctx SpecContext) {
@@ -459,27 +435,6 @@ var _ = Describe("Writer broadcasts", func() {
 		}))
 	})
 
-	It("Should broadcast a label edit as a set of the labels", func(ctx SpecContext) {
-		openTx()
-		l := label.Label{Key: uuid.New(), Name: "Label", Color: labelColor}
-		Expect(labelSvc.NewWriter(tx).Create(ctx, &l)).To(Succeed())
-		r := newRange()
-		Expect(w.Create(ctx, r)).To(Succeed())
-		rec := &Recorder[ranger.Key, ranger.Action]{}
-		DeferCleanup(svc.OnAction(rec.Record))
-		Expect(w.AddLabels(ctx, r.Key, []label.Key{l.Key})).To(Succeed())
-		commit(ctx, r.Key)
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return labelSvc.NewWriter(tx).Delete(ctx, l.Key)
-			})).To(Succeed())
-		})
-		frames := framesOf(rec, r.Key)
-		Expect(frames).To(HaveLen(2))
-		Expect(frames[1].Actions).To(HaveLen(1))
-		Expect(frames[1].Actions[0].Set.Path).To(Equal([]string{"labels"}))
-	})
-
 	It(
 		"Should broadcast the range as written when a label delete detaches a label",
 		func(ctx SpecContext) {
@@ -613,11 +568,7 @@ var _ = Describe("Writer in concurrent transactions", func() {
 				defer GinkgoRecover()
 				for _, l := range labels {
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).AddLabels(
-							ctx,
-							r.Key,
-							[]label.Key{l},
-						)
+						return svc.NewWriter(tx).Apply(ctx, r.Key, insertLabel(l))
 					})).To(Succeed())
 				}
 			})
