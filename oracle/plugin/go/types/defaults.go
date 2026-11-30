@@ -773,9 +773,7 @@ func goConstraintChecks(
 		if required {
 			checks = append(checks, check("non_empty_slice", ""))
 		}
-		if chk, ok := uniqueCheck(field, rules, check, data.table); ok {
-			checks = append(checks, chk)
-		}
+		checks = append(checks, uniqueChecks(field, rules, check, data.table)...)
 	case base == "uuid":
 		if required {
 			checks = append(checks, check("non_zero", ""))
@@ -801,33 +799,36 @@ func goConstraintChecks(
 	return checks
 }
 
-// uniqueCheck returns the unique check of a list field. The analyzer ensures that the
-// key names a field of the item struct.
-func uniqueCheck(
+// uniqueChecks returns a check of a list field for each of its unique rules. The
+// analyzer ensures that each key names a field of the item struct.
+func uniqueChecks(
 	field resolution.Field,
 	rules *validation.Rules,
 	check constraintCheck,
 	table *resolution.Table,
-) (constraintCheckData, bool) {
-	if rules.Unique == nil || len(field.Type.TypeArgs) == 0 {
-		return constraintCheckData{}, false
+) []constraintCheckData {
+	if len(rules.Unique) == 0 || len(field.Type.TypeArgs) == 0 {
+		return nil
 	}
 	item, ok := field.Type.TypeArgs[0].Resolve(table)
 	if !ok {
-		return constraintCheckData{}, false
+		return nil
 	}
-	key, ok := lo.Find(
-		resolution.UnifiedFields(item, table),
-		func(f resolution.Field) bool {
-			return f.Name == *rules.Unique
-		},
-	)
-	if !ok {
-		return constraintCheckData{}, false
+	fields := resolution.UnifiedFields(item, table)
+	var checks []constraintCheckData
+	for _, name := range rules.Unique {
+		key, ok := lo.Find(
+			fields,
+			func(f resolution.Field) bool { return f.Name == name },
+		)
+		if !ok {
+			continue
+		}
+		chk := check("unique", casing.FieldSnake(key.Name))
+		chk.KeyGo = naming.GetFieldName(key)
+		checks = append(checks, chk)
 	}
-	chk := check("unique", casing.FieldSnake(key.Name))
-	chk.KeyGo = naming.GetFieldName(key)
-	return chk, true
+	return checks
 }
 
 // bytesChecks returns the min_length check of a bytes field, which counts bytes. The
@@ -876,6 +877,23 @@ func goLessThanCheck(
 	}, true
 }
 
+// goPattern returns the pattern rule that field sets for Go: its @go validate pattern,
+// or else the @validate pattern of the field and its type chain.
+func goPattern(field resolution.Field, table *resolution.Table) *validation.Match {
+	if m := validation.Matches(field.Domains, "go"); m != nil {
+		return m
+	}
+	rules := validation.FieldRules(field, table)
+	if rules.Pattern == nil {
+		return nil
+	}
+	m := &validation.Match{Pattern: *rules.Pattern}
+	if rules.PatternMessage != nil {
+		m.Message = *rules.PatternMessage
+	}
+	return m
+}
+
 // goPatternCheck returns the check of the pattern rule that field sets for Go, which an
 // optional field passes when absent. parent is the field that field restates a default
 // of, or nil. A restated field that keeps its parent's rule has no check, since the
@@ -885,12 +903,12 @@ func goPatternCheck(
 	parent *resolution.Field,
 	data *templateData,
 ) (constraintCheckData, bool) {
-	m := validation.Matches(field.Domains, "go")
+	m := goPattern(field, data.table)
 	if m == nil {
 		return constraintCheckData{}, false
 	}
 	if parent != nil {
-		if inherited := validation.Matches(parent.Domains, "go"); inherited != nil &&
+		if inherited := goPattern(*parent, data.table); inherited != nil &&
 			*inherited == *m {
 			return constraintCheckData{}, false
 		}
@@ -1049,7 +1067,7 @@ func validateHasOwn(f resolution.Field, data *templateData) bool {
 	}
 	return len(goConstraintChecks(f, false, probe)) > 0 ||
 		validation.LessThan(f.Domains, "go") != nil ||
-		validation.Matches(f.Domains, "go") != nil
+		goPattern(f, data.table) != nil
 }
 
 // methodRule selects the types that emit a recursive method.

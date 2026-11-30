@@ -20,7 +20,9 @@ import { MQTT } from "@/feature/mqtt";
 import { NI } from "@/feature/ni";
 import { OPCUA } from "@/feature/opcua";
 import { PagerDuty } from "@/feature/pagerduty";
+import { Serial } from "@/feature/serial";
 import { Sift } from "@/feature/sift";
+import { FLAGS } from "@/flags";
 import type { Task } from "@/platform/task";
 
 export const INTEGRATIONS: Task.Integration[] = [
@@ -34,6 +36,7 @@ export const INTEGRATIONS: Task.Integration[] = [
   OPCUA.Task.INTEGRATION,
   PagerDuty.Task.INTEGRATION,
   Sift.Task.INTEGRATION,
+  ...(FLAGS.bus ? [Serial.Task.INTEGRATION] : []),
 ];
 
 const PLOT_CHANNELS: Record<string, Task.PlotChannels> = Object.fromEntries(

@@ -56,6 +56,15 @@ Device struct {
         @patch
         @validate required
     }
+    alias          string = "" {
+        @doc value    """
+            is the NI-MAX alias of the device, such as cDAQ1Mod1. The scanner sets it on
+            every scan, so it follows a rename.
+        """
+        @filter
+        @index lookup
+        @patch
+    }
     model          string                             {
         @doc value         "is the product name of the device."
         @filter
@@ -146,6 +155,7 @@ Where filter Device {
     name
     serial
     resource_name
+    alias
     model
     rack
 
@@ -306,6 +316,9 @@ Identity struct {
             is the NI-MAX resource name of the device, a GUID that survives renames.
         """
         @validate required
+    }
+    alias         string = "" {
+        @doc value "is the NI-MAX alias of the device, such as cDAQ1Mod1."
     }
     model         string          {
         @doc value         "is the product name of the device."

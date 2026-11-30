@@ -13,7 +13,12 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { framer } from "@/framer";
-import { MissingCredentialsError } from "@/index";
+import {
+  ExpiredTokenError,
+  InvalidTokenError,
+  MissingCredentialsError,
+  SessionEndedError,
+} from "@/index";
 import { query } from "@/query";
 import { PushStreamer } from "@/testutil";
 
@@ -48,9 +53,32 @@ describe("Uses", () => {
     await cache.close();
   });
 
+  it("should hold no uses for a record that the table already holds", async () => {
+    const cache = new query.Cache({ openStreamer: null });
+    const table = cache.createTable<string, Rec>({ name: "recs" });
+    const uses = new query.Uses<string, Rec, Request>({
+      name: "recs",
+      cache,
+      table,
+      key: z.string(),
+      retrieve: async () => [],
+      request: (key) => ({ keys: "in" in key ? key.in : [key.eq], includeUses: true }),
+      channels: ["recs_changes"],
+    });
+    table.set([{ key: "a" }]);
+    uses.created(["a", "b"]);
+    const q = { keys: ["a", "b"], includeUses: true };
+    expect(uses.lacks({ key: "a" }, q)).toBe(true);
+    expect(uses.lacks({ key: "b" }, q)).toBe(false);
+    await cache.close();
+  });
+
   it.each([
     ["cannot reach the Core", () => new Unreachable()],
     ["runs after a logout", () => new MissingCredentialsError()],
+    ["runs with an invalid token", () => new InvalidTokenError()],
+    ["runs with an expired token", () => new ExpiredTokenError()],
+    ["runs after its session ended", () => new SessionEndedError()],
   ])("should not report a refetch that %s", async (_, offline) => {
     const onError = vi.fn();
     const stream = new PushStreamer();

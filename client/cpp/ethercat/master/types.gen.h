@@ -21,11 +21,15 @@
 #include "client/cpp/rack/key.h"
 #include "client/cpp/resource/id.h"
 #include "client/cpp/status/types.gen.h"
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/uuid/uuid.h"
+
+#include "core/pkg/api/ethercat/master/pb/ethercat_master.pb.h"
+#include "core/pkg/service/ethercat/master/pb/ethercat_master.pb.h"
 
 namespace synnax::ethercat::master {
 
@@ -47,12 +51,21 @@ struct Identity {
     /// @brief interface is the network interface the master drives, such as eth0 or
     /// igh:0.
     std::string interface;
+    /// @brief network_name is the name of the network that the user knows, such as
+    /// Ethernet 2.
+    std::string network_name = "";
     /// @brief slaves are the keys of the slaves on the bus, in bus order. A slave's
     /// position is its index.
     std::vector<x::uuid::UUID> slaves = {};
 
     static Identity parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_master::pb::Identity;
+    [[nodiscard]] std::pair<::service::ethercat_master::pb::Identity, x::errors::Error>
+    to_proto() const;
+    static std::pair<Identity, x::errors::Error>
+    from_proto(const ::service::ethercat_master::pb::Identity &pb);
 };
 
 /// @brief Configuration holds the master fields that the user owns.
@@ -62,6 +75,13 @@ struct Configuration {
 
     static Configuration parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_master::pb::Configuration;
+    [[nodiscard]] std::
+        pair<::service::ethercat_master::pb::Configuration, x::errors::Error>
+        to_proto() const;
+    static std::pair<Configuration, x::errors::Error>
+    from_proto(const ::service::ethercat_master::pb::Configuration &pb);
 };
 
 /// @brief StatusDetails identifies the master and rack that a status pertains to.
@@ -73,6 +93,13 @@ struct StatusDetails {
 
     static StatusDetails parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_master::pb::StatusDetails;
+    [[nodiscard]] std::
+        pair<::service::ethercat_master::pb::StatusDetails, x::errors::Error>
+        to_proto() const;
+    static std::pair<StatusDetails, x::errors::Error>
+    from_proto(const ::service::ethercat_master::pb::StatusDetails &pb);
 };
 
 /// @brief Where is a filter that selects EtherCAT masters.
@@ -119,6 +146,12 @@ struct Where {
 
     static Where parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_master::pb::Where;
+    [[nodiscard]] std::pair<::service::ethercat_master::pb::Where, x::errors::Error>
+    to_proto() const;
+    static std::pair<Where, x::errors::Error>
+    from_proto(const ::service::ethercat_master::pb::Where &pb);
 };
 
 /// @brief Cursor is a position in an order of masters: the sort value and the key of a
@@ -129,6 +162,12 @@ struct Cursor {
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::ethercat_master::pb::Cursor;
+    [[nodiscard]] std::pair<::api::ethercat_master::pb::Cursor, x::errors::Error>
+    to_proto() const;
+    static std::pair<Cursor, x::errors::Error>
+    from_proto(const ::api::ethercat_master::pb::Cursor &pb);
 };
 
 /// @brief IdentityUpdate writes the fields that the scanner owns.
@@ -137,6 +176,12 @@ struct IdentityUpdate : public Identity {
 
     static IdentityUpdate parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_master::pb::Identity;
+    [[nodiscard]] std::pair<::service::ethercat_master::pb::Identity, x::errors::Error>
+    to_proto() const;
+    static std::pair<IdentityUpdate, x::errors::Error>
+    from_proto(const ::service::ethercat_master::pb::Identity &pb);
 };
 
 /// @brief ConfigurationUpdate replaces the fields that the user owns. A client sends
@@ -146,6 +191,13 @@ struct ConfigurationUpdate : public Configuration {
 
     static ConfigurationUpdate parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_master::pb::Configuration;
+    [[nodiscard]] std::
+        pair<::service::ethercat_master::pb::Configuration, x::errors::Error>
+        to_proto() const;
+    static std::pair<ConfigurationUpdate, x::errors::Error>
+    from_proto(const ::service::ethercat_master::pb::Configuration &pb);
 };
 
 /// @brief Update is a write to one field group of a master.
@@ -153,6 +205,10 @@ using Update = std::variant<IdentityUpdate, ConfigurationUpdate>;
 
 Update parse_update(x::json::Parser parser);
 [[nodiscard]] x::json::json to_json(const Update &value);
+[[nodiscard]] std::pair<::service::ethercat_master::pb::Update, x::errors::Error>
+to_proto(const Update &value);
+std::pair<Update, x::errors::Error>
+update_from_proto(const ::service::ethercat_master::pb::Update &pb);
 
 using Status = ::synnax::status::Status<StatusDetails>;
 
@@ -195,6 +251,13 @@ struct RetrieveRequest {
 
     static RetrieveRequest parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::ethercat_master::pb::RetrieveRequest;
+    [[nodiscard]] std::
+        pair<::api::ethercat_master::pb::RetrieveRequest, x::errors::Error>
+        to_proto() const;
+    static std::pair<RetrieveRequest, x::errors::Error>
+    from_proto(const ::api::ethercat_master::pb::RetrieveRequest &pb);
 };
 
 /// @brief Master is an EtherCAT master: one network interface and the bus behind it.
@@ -208,6 +271,9 @@ struct Master {
     /// @brief interface is the network interface the master drives, such as eth0 or
     /// igh:0.
     std::string interface;
+    /// @brief network_name is the name of the network that the user knows, such as
+    /// Ethernet 2.
+    std::string network_name = "";
     /// @brief slaves are the keys of the slaves on the bus, in bus order. A slave's
     /// position is its index.
     std::vector<x::uuid::UUID> slaves = {};
@@ -216,6 +282,12 @@ struct Master {
 
     static Master parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::ethercat_master::pb::Master;
+    [[nodiscard]] std::pair<::service::ethercat_master::pb::Master, x::errors::Error>
+    to_proto() const;
+    static std::pair<Master, x::errors::Error>
+    from_proto(const ::service::ethercat_master::pb::Master &pb);
 };
 
 /// @brief RetrieveResponse holds the masters a RetrieveRequest selects.
@@ -225,6 +297,13 @@ struct RetrieveResponse {
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::ethercat_master::pb::RetrieveResponse;
+    [[nodiscard]] std::
+        pair<::api::ethercat_master::pb::RetrieveResponse, x::errors::Error>
+        to_proto() const;
+    static std::pair<RetrieveResponse, x::errors::Error>
+    from_proto(const ::api::ethercat_master::pb::RetrieveResponse &pb);
 };
 
 const synnax::resource::ID TYPE_RESOURCE_ID("ethercat_master", "");

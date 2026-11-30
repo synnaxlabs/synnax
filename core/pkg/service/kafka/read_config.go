@@ -75,6 +75,50 @@ func (r readResolver) hash(
 	return r.reads.Hash(ctx, snap, h, readsOf(cfg))
 }
 
+// checkReferences checks each enabled record of cfg against its ICD and its channels,
+// read through snap, as resolve does for a config that lifts nothing. It also checks
+// that each message of the record with fields binds one.
+func (r readResolver) checkReferences(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg *ReadConfig,
+) error {
+	if _, err := check(ctx, snap, r.reads, cfg, nil); err != nil {
+		return err
+	}
+	return r.reads.CheckBound(ctx, snap, readsOf(cfg))
+}
+
+// detachReferences removes from the records of cfg each binding of a field that its
+// ICD, read through snap, no longer holds.
+func (r readResolver) detachReferences(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg *ReadConfig,
+) (bool, error) {
+	changed := false
+	for _, topic := range cfg.Topics {
+		detached, err := read.DetachEach(
+			ctx,
+			snap,
+			r.reads,
+			topic.Records,
+			func(rec ReadRecord) (icd.Key, []icd.ReadMessage, bool) {
+				return rec.ICD, rec.Messages, true
+			},
+			func(rec ReadRecord, msgs []icd.ReadMessage) ReadRecord {
+				rec.Messages = msgs
+				return rec
+			},
+		)
+		if err != nil {
+			return false, err
+		}
+		changed = changed || detached
+	}
+	return changed, nil
+}
+
 // check checks each enabled record of cfg against its ICD, from icds or else read
 // through snap, and its channels. It returns the Checker that holds the claims of cfg.
 // A task save and a task configure both run it.
