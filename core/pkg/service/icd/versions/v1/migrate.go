@@ -35,15 +35,26 @@ func MigrateMessage(ctx context.Context, old v0.Message) (Message, error) {
 		return Message{}, err
 	}
 	oldBinary, ok := old.Payload.Variant.(v0.BinaryPayload)
-	if !ok {
+	binary, migrated := m.Payload.Variant.(BinaryPayload)
+	if !ok || !migrated {
 		return m, nil
 	}
-	m.Payload.Variant = BinaryPayload{
-		Length:     oldBinary.Length,
-		Identifier: oldBinary.Identifier,
-		Fields:     lo.Map(oldBinary.Fields, migrateBinaryField),
-	}
+	binary.Fields = lo.Map(oldBinary.Fields, migrateBinaryField)
+	m.Payload.Variant = binary
 	return m, nil
+}
+
+// MigrateIdentifier lifts a v0 identifier to v1. The value of a field identifier
+// becomes a signed integer.
+func MigrateIdentifier(ctx context.Context, old v0.Identifier) (Identifier, error) {
+	field, ok := old.Variant.(v0.FieldIdentifier)
+	if !ok {
+		return autoMigrateIdentifier(ctx, old)
+	}
+	return Identifier{Variant: FieldIdentifier{
+		Field: field.Field,
+		Value: RawValue{Variant: IntegerRawValue{Value: payload.Integer(field.Value)}},
+	}}, nil
 }
 
 func migrateBinaryField(old v0.BinaryField, _ int) BinaryField {

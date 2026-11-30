@@ -425,6 +425,36 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Dispatch", func() {
+		rename := func(key master.Key) apimaster.DispatchRequest {
+			return apimaster.DispatchRequest{
+				Key: key,
+				Actions: []master.Action{master.NewSetAction(master.SetPayload{
+					Path:  []string{"name"},
+					Value: "Renamed",
+				})},
+			}
+		}
+
+		It("Should apply the actions when update is granted", func(ctx SpecContext) {
+			m := createMaster(ctx)
+			grantWrites(ctx, m.Rack)
+			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), rename(m.Key)))
+			got := retrieveMaster(ctx, m.Key)
+			Expect(got.Name).To(Equal("Renamed"))
+			Expect(got.Interface).To(Equal(m.Interface))
+		})
+
+		It("Should reject the request when update is not granted", func(
+			ctx SpecContext,
+		) {
+			m := createMaster(ctx)
+			Expect(dispatch(testutil.AuthedCtx(ctx, u), rename(m.Key))).
+				Error().To(MatchError(access.ErrDenied))
+			Expect(retrieveMaster(ctx, m.Key).Name).To(Equal(m.Name))
+		})
+	})
+
 	Describe("Delete", func() {
 		It("Should remove the master when delete is granted", func(ctx SpecContext) {
 			m := newMaster()

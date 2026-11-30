@@ -39,6 +39,12 @@ const x::errors::Error CRITICAL_ERROR = driver::errors::CRITICAL_HARDWARE_ERROR.
     "transport"
 );
 
+/// @returns true when err is a failure of the transport, after which it must reopen.
+inline bool closes(const x::errors::Error &err) {
+    return err.matches(UNREACHABLE_ERROR) || err.matches(CONFIG_ERROR) ||
+           err.matches(CRITICAL_ERROR);
+}
+
 /// @brief HOST_DOWN is the native error of a host on the local network that stops
 /// answering, which no std::errc names.
 #ifdef _WIN32

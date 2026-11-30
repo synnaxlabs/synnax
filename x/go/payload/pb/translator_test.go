@@ -88,5 +88,9 @@ var _ = Describe("Translator", func() {
 			Expect(pb.KindFromPB(pb.Kind(99))).Error().
 				To(MatchError("unrecognized Kind value: 99"))
 		}),
+		Entry("from a protobuf kind that was never set", func() {
+			Expect(pb.KindFromPB(pb.Kind_KIND_UNSPECIFIED)).Error().
+				To(MatchError("unrecognized Kind value: KIND_UNSPECIFIED"))
+		}),
 	)
 })

@@ -19,9 +19,10 @@ option go_package = "github.com/synnaxlabs/synnax/pkg/api/ranger/pb";
 
 // OrderField is a field that ranges can be sorted by.
 enum OrderField {
-  ORDER_FIELD_NAME = 0;
-  ORDER_FIELD_TIME_RANGE_START = 1;
-  ORDER_FIELD_TIME_RANGE_END = 2;
+  ORDER_FIELD_UNSPECIFIED = 0;
+  ORDER_FIELD_NAME = 1;
+  ORDER_FIELD_TIME_RANGE_START = 2;
+  ORDER_FIELD_TIME_RANGE_END = 3;
 }
 
 // Cursor is a position in an order of ranges: the sort value and the key of a range.

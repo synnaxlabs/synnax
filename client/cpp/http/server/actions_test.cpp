@@ -38,4 +38,15 @@ TEST(Actions, SetRoundTrip) {
     ASSERT_EQ(payload.path, (std::vector<std::string>{"host"}));
     ASSERT_EQ(payload.value, "boiler");
 }
+
+/// @brief it should parse a move action from the JSON that it writes.
+TEST(Actions, MoveRoundTrip) {
+    const x::json::Parser parser(to_json(move({.path = {"reads"}, .key = "temp"})));
+    const auto action = parse_action(parser);
+    ASSERT_NIL(parser.error());
+    ASSERT_TRUE(std::holds_alternative<MovePayload>(action));
+    const auto &payload = std::get<MovePayload>(action);
+    ASSERT_EQ(payload.path, (std::vector<std::string>{"reads"}));
+    ASSERT_EQ(payload.key, "temp");
+}
 }

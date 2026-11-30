@@ -56,10 +56,10 @@ var _ = Describe("Interner", func() {
 			{Key: "off", Value: 0, Name: "Off"},
 			{Key: "on", Value: 1, Name: "On", Color: red},
 		}
-		key := MustSucceed(in.Intern(ctx, "Valve", entries))
-		e := retrieve(ctx, key)
-		Expect(e.Name).To(Equal("Valve"))
-		Expect(e.Entries).To(Equal(entries))
+		interned := MustSucceed(in.Intern(ctx, "Valve", entries))
+		Expect(retrieve(ctx, interned.Key)).To(Equal(interned))
+		Expect(interned.Name).To(Equal("Valve"))
+		Expect(interned.Entries).To(Equal(entries))
 	})
 
 	It("Should share one enumeration between lists in another order with other keys",
@@ -73,6 +73,10 @@ var _ = Describe("Interner", func() {
 				{Key: "a", Value: 0, Name: "Off"},
 			}))
 			Expect(second).To(Equal(first))
+			Expect(second.Entries).To(Equal([]enumeration.Entry{
+				{Key: "off", Value: 0, Name: "Off"},
+				{Key: "on", Value: 1, Name: "On", Color: red},
+			}))
 			Expect(added(ctx)).To(Equal(1))
 		},
 	)
@@ -84,7 +88,7 @@ var _ = Describe("Interner", func() {
 				{Key: "off", Value: 0, Name: "Off"},
 			}))
 			second := MustSucceed(in.Intern(ctx, "Valve", []enumeration.Entry{other}))
-			Expect(second).ToNot(Equal(first))
+			Expect(second.Key).ToNot(Equal(first.Key))
 			Expect(added(ctx)).To(Equal(2))
 		},
 		Entry("in value", enumeration.Entry{Key: "off", Value: 1, Name: "Off"}),
@@ -96,11 +100,11 @@ var _ = Describe("Interner", func() {
 	)
 
 	It("Should keep the first entry of a repeated value", func(ctx SpecContext) {
-		key := MustSucceed(in.Intern(ctx, "Valve", []enumeration.Entry{
+		interned := MustSucceed(in.Intern(ctx, "Valve", []enumeration.Entry{
 			{Key: "off", Value: 0, Name: "Off"},
 			{Key: "closed", Value: 0, Name: "Closed"},
 		}))
-		Expect(retrieve(ctx, key).Entries).
+		Expect(retrieve(ctx, interned.Key).Entries).
 			To(Equal([]enumeration.Entry{{Key: "off", Value: 0, Name: "Off"}}))
 	})
 })

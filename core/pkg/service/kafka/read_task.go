@@ -125,7 +125,7 @@ func (f *factory) configureRead(
 	if err := cfg.Validate(); err != nil {
 		return nil, false, err
 	}
-	if _, err := resolveProperties(
+	if _, err := resolveConnection(
 		ctx,
 		f.cfg.DB,
 		f.cfg.Device,
@@ -296,7 +296,7 @@ func (t *readTask) group() string {
 func (t *readTask) open(
 	ctx context.Context,
 ) (run func(context.Context) error, err error) {
-	props, err := resolveProperties(
+	conn, err := resolveConnection(
 		ctx,
 		t.factoryCfg.DB,
 		t.factoryCfg.Device,
@@ -305,7 +305,7 @@ func (t *readTask) open(
 	if err != nil {
 		return nil, err
 	}
-	cl, err := openClient(props, t.consumerOpts()...)
+	cl, err := conn.open(t.consumerOpts()...)
 	if err != nil {
 		return nil, err
 	}

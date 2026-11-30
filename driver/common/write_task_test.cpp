@@ -15,6 +15,7 @@
 
 #include "gtest/gtest.h"
 
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/sync/list.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
@@ -147,6 +148,7 @@ TEST(TestCommonWriteTask, testSetStateUsesLastSample) {
 
     std::string cmd_key = "cmd";
     ASSERT_TRUE(write_task.start(cmd_key, cancel));
+    x::defer::defer stop([&] { write_task.stop("", false); });
     ASSERT_EVENTUALLY_GE(mock_writer_factory->writes->size(), 1);
 
     auto check_state = [&]() -> uint8_t {
@@ -314,8 +316,9 @@ TEST(TestCommonWriteTask, testBasicOperation) {
 
     std::string cmd_key = "cmd";
     ASSERT_TRUE(write_task.start(cmd_key, cancel));
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 1);
-    auto start_state = ctx->statuses[0];
+    x::defer::defer stop([&] { write_task.stop("", false); });
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
+    auto start_state = ctx->snapshot()[0];
     EXPECT_EQ(start_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(start_state.details.cmd, cmd_key);
     EXPECT_EQ(start_state.variant, synnax::status::VARIANT_SUCCESS);
@@ -345,8 +348,8 @@ TEST(TestCommonWriteTask, testBasicOperation) {
 
     const std::string stop_cmd_key = "stop_cmd";
     ASSERT_TRUE(write_task.stop(stop_cmd_key, true));
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 2);
-    auto stop_state = ctx->statuses[1];
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
+    auto stop_state = ctx->snapshot()[1];
     EXPECT_EQ(stop_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(stop_state.details.cmd, stop_cmd_key);
     EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_SUCCESS);
@@ -407,14 +410,15 @@ TEST(TestCommonWriteTask, testStartWhileRunningAcks) {
         mock_streamer_factory
     );
     ASSERT_TRUE(write_task.start("cmd", cancel));
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 1);
+    x::defer::defer stop([&] { write_task.stop("", false); });
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
     ASSERT_EVENTUALLY_GE(
         mock_streamer_factory->streamer_opens.load(std::memory_order_acquire),
         1
     );
     ASSERT_FALSE(write_task.start("cmd_2", cancel));
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 2);
-    auto ack_state = ctx->statuses[1];
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
+    auto ack_state = ctx->snapshot()[1];
     EXPECT_EQ(ack_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(ack_state.details.cmd, "cmd_2");
     EXPECT_EQ(ack_state.variant, synnax::status::VARIANT_SUCCESS);
@@ -467,10 +471,20 @@ TEST(TestCommonWriteTask, StartAnsweredAfterStreamerOpens) {
     MockSink *sink = nullptr;
     auto write_task = create_write_task(ctx, streamer_factory, sink);
 
+    bool released = false;
+    const auto release = [&] {
+        if (released) return;
+        released = true;
+        open.set_value();
+    };
     ASSERT_TRUE(write_task->start("start_cmd", cancel));
+    x::defer::defer stop([&] {
+        release();
+        write_task->stop("", false);
+    });
     ASSERT_FALSE(write_task->start("start_cmd_2", cancel));
     EXPECT_TRUE(ctx->snapshot().empty());
-    open.set_value();
+    release();
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
     const auto statuses = ctx->snapshot();
     EXPECT_EQ(statuses[0].details.cmd, "start_cmd");
@@ -494,6 +508,7 @@ TEST(TestCommonWriteTask, MissedCommandsWarningHolds) {
     MockSink *sink = nullptr;
     auto write_task = create_write_task(ctx, streamer_factory, sink);
     ASSERT_TRUE(write_task->start("start_cmd", cancel));
+    x::defer::defer stop([&] { write_task->stop("", false); });
     // The start answer comes after the streamer opens, so a miss must follow it.
     ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
         [&] {
@@ -620,6 +635,7 @@ TEST(TestCommonWriteTask, WriteErrorAfterMissClearsOnACleanWrite) {
         streamer_factory
     );
     ASSERT_TRUE(write_task.start("start", cancel));
+    x::defer::defer stop([&] { write_task.stop("", false); });
     // The start answer comes after the streamer opens, so a miss must follow it.
     ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
         [&] {
@@ -677,6 +693,7 @@ TEST(TestCommonWriteTask, StreamerOpenErrorFailsStart) {
     auto write_task = create_write_task(ctx, streamer_factory, sink);
 
     write_task->start("start_cmd", cancel);
+    x::defer::defer stop([&] { write_task->stop("", false); });
     // The failed start sends its reply, then a stop status.
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
     const auto status = ctx->snapshot()[0];
@@ -703,6 +720,7 @@ TEST(TestCommonWriteTask, StartAfterFailureRestarts) {
     auto write_task = create_write_task(ctx, streamer_factory, sink);
 
     ASSERT_TRUE(write_task->start("start_cmd", cancel));
+    x::defer::defer stop([&] { write_task->stop("", false); });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     EXPECT_EQ(ctx->snapshot()[0].message, "Failed to start task");
     ASSERT_TRUE(write_task->start("start_cmd_2", cancel));
@@ -737,6 +755,7 @@ TEST(TestCommonWriteTask, StartAfterCleanExitStopsSink) {
     auto write_task = create_write_task(ctx, streamer_factory, sink);
 
     ASSERT_TRUE(write_task->start("start_cmd", cancel));
+    x::defer::defer stop([&] { write_task->stop("", false); });
     // A start while the command pipeline still runs is answered without a restart.
     ASSERT_EVENTUALLY_TRUE(write_task->start("start_cmd_2", cancel));
     EXPECT_EQ(sink->stop_count, 1);
@@ -801,16 +820,25 @@ TEST(TestCommonWriteTask, StateWriterOpenErrorFailsStart) {
         std::make_shared<std::vector<x::errors::Error>>()
     );
 
+    bool released = false;
+    const auto release = [&] {
+        if (released) return;
+        released = true;
+        open.set_value();
+    };
     ASSERT_TRUE(write_task->start("start_cmd", cancel));
+    x::defer::defer stop([&] {
+        release();
+        write_task->stop("stop_cmd", true);
+    });
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
     EXPECT_EQ(ctx->snapshot()[0].message, "Started task");
-    open.set_value();
+    release();
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     const auto status = ctx->snapshot()[1];
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Failed to start task");
     EXPECT_EQ(status.description, "no control authority");
-    write_task->stop("stop_cmd", true);
 }
 
 /// @brief it should report a failed command while the state writer is still opening.
@@ -833,16 +861,25 @@ TEST(TestCommonWriteTask, CommandErrorWhileStateWriterOpens) {
         )
     );
 
+    bool released = false;
+    const auto release = [&] {
+        if (released) return;
+        released = true;
+        open.set_value();
+    };
     ASSERT_TRUE(write_task->start("start_cmd", cancel));
+    x::defer::defer stop([&] {
+        release();
+        write_task->stop("stop_cmd", true);
+    });
     ASSERT_EVENTUALLY_GE(writes->size(), 1);
     // The failed command stops the task, which waits for the state writer to open.
-    open.set_value();
+    release();
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     const auto status = ctx->snapshot()[1];
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Failed to write commands");
     EXPECT_EQ(status.description, "write error");
-    write_task->stop("stop_cmd", true);
 }
 
 /// @brief it should report a failed write when the state writer fails to reopen
@@ -867,12 +904,12 @@ TEST(TestCommonWriteTask, StateWriterReopenErrorFailsWrite) {
     );
 
     ASSERT_TRUE(write_task->start("start_cmd", cancel));
+    x::defer::defer stop([&] { write_task->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     const auto status = ctx->snapshot()[1];
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Failed to write commands");
     EXPECT_EQ(status.description, "no control authority");
-    write_task->stop("stop_cmd", true);
 }
 
 /// @brief it should stop when both pipelines run out of retries while the Core is
@@ -913,6 +950,7 @@ TEST(TestCommonWriteTask, CoreOutageStopsBothPipelines) {
     );
 
     ASSERT_TRUE(write_task->start("start_cmd", cancel));
+    x::defer::defer stop([&] { write_task->stop("", false); });
     // The failed start sends its reply, then a stop status.
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     EXPECT_EQ(ctx->snapshot()[0].message, "Failed to start task");
@@ -954,7 +992,8 @@ TEST(TestCommonWriteTask, testStopReleasesSinkWithoutStateChannels) {
     );
 
     ASSERT_TRUE(write_task.start("start_cmd", cancel));
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 1);
+    x::defer::defer stop([&] { write_task.stop("", false); });
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
     EXPECT_EQ(raw_sink->start_count, 1);
     EXPECT_EQ(raw_sink->stop_count, 0);
 
@@ -1000,16 +1039,16 @@ TEST(TestCommonWriteTask, testRunsWithoutCommandChannels) {
     );
 
     ASSERT_TRUE(write_task.start("start_cmd", cancel));
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].message, "Started task");
-    EXPECT_TRUE(ctx->statuses[0].details.running);
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    EXPECT_EQ(ctx->snapshot()[0].message, "Started task");
+    EXPECT_TRUE(ctx->snapshot()[0].details.running);
     EXPECT_EQ(raw_sink->start_count, 1);
 
     ASSERT_FALSE(write_task.start("start_cmd_2", cancel));
     EXPECT_EQ(raw_sink->start_count, 1);
 
     ASSERT_TRUE(write_task.stop("stop_cmd", true));
-    EXPECT_EQ(ctx->statuses.back().message, "Stopped task");
+    EXPECT_EQ(ctx->snapshot().back().message, "Stopped task");
     EXPECT_EQ(raw_sink->stop_count, 1);
     ASSERT_FALSE(write_task.stop("stop_cmd_2", true));
     EXPECT_EQ(raw_sink->stop_count, 1);
@@ -1068,6 +1107,7 @@ TEST(TestCommonWriteTask, SkippedCommandWarnsWithoutBreaker) {
         pipeline::testutil::simple_streamer_factory({1}, reads)
     );
     ASSERT_TRUE(write_task.start("start", cancel));
+    x::defer::defer stop([&] { write_task.stop("", false); });
     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
         writes->size(),
         1,
@@ -1127,6 +1167,7 @@ TEST(TestCommonWriteTask, TemporaryErrorTakesPrecedenceOverWarning) {
     x::breaker::Breaker cancel;
     SkippingWrite w({2});
     ASSERT_TRUE(w.task->start("start", cancel));
+    x::defer::defer stop([&] { w.task->stop("", false); });
     ASSERT_EVENTUALLY_EQ_F(
         [&] {
             const auto statuses = w.ctx->snapshot();
@@ -1146,6 +1187,7 @@ TEST(TestCommonWriteTask, RepeatedWarningLogsOnce) {
     WarningSink log;
     SkippingWrite w({0, 0, 1, 0});
     ASSERT_TRUE(w.task->start("start", cancel));
+    x::defer::defer stop([&] { w.task->stop("", false); });
     ASSERT_EVENTUALLY_EQ(log.count("0 is not valid"), 2);
     EXPECT_EQ(w.writes->size(), 1);
     ASSERT_TRUE(w.task->stop("stop", true));
@@ -1259,6 +1301,7 @@ struct HoldingWrite {
 TEST(TestCommonWriteTask, HeldWarningShowsWithoutAWrite) {
     HoldingWrite w({});
     ASSERT_TRUE(w.task->start("start", w.cancel));
+    x::defer::defer stop([&] { w.task->stop("", false); });
     ASSERT_EVENTUALLY_EQ_F([&] { return w.message(); }, std::string("Started task"));
     w.sink->hold(
         {.message = "Lost device", .description = "Device 1 is not answering."}
@@ -1285,6 +1328,7 @@ TEST(TestCommonWriteTask, HeldWarningShowsWithoutAWrite) {
 TEST(TestCommonWriteTask, HeldWarningShowsWhenTheTaskStarts) {
     HoldingWrite w({}, {.message = "Lost device"});
     ASSERT_TRUE(w.task->start("start", w.cancel));
+    x::defer::defer stop([&] { w.task->stop("", false); });
     ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
         [&] { return w.message(); },
         std::string("Lost device"),
@@ -1299,6 +1343,7 @@ TEST(TestCommonWriteTask, HeldWarningShowsWhenTheTaskStarts) {
 TEST(TestCommonWriteTask, HeldWarningShowsWhenATaskWithNoCommandsStarts) {
     HoldingWrite w({}, {.message = "Lost device"}, false);
     ASSERT_TRUE(w.task->start("start", w.cancel));
+    x::defer::defer stop([&] { w.task->stop("", false); });
     ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
         [&] { return w.message(); },
         std::string("Lost device"),
@@ -1314,6 +1359,7 @@ TEST(TestCommonWriteTask, WriteShowsTheHeldWarningAfterItsOwn) {
     WarningSink log;
     HoldingWrite w({0, 1}, {.message = "Lost device"});
     ASSERT_TRUE(w.task->start("start", w.cancel));
+    x::defer::defer stop([&] { w.task->stop("", false); });
     ASSERT_EVENTUALLY_EQ(w.sink->writes->size(), 1);
     // Each change of the shown warning logs it: at the start, then after each write.
     ASSERT_EVENTUALLY_EQ(log.count("Lost device"), 2);
@@ -1326,6 +1372,7 @@ TEST(TestCommonWriteTask, EndedHeldWarningKeepsTheWarningOfAWrite) {
     WarningSink log;
     HoldingWrite w({0});
     ASSERT_TRUE(w.task->start("start", w.cancel));
+    x::defer::defer stop([&] { w.task->stop("", false); });
     ASSERT_EVENTUALLY_EQ(log.count("Skipped invalid command"), 1);
     const size_t reads = w.sink->reads;
     w.sink->hold({});
@@ -1340,6 +1387,7 @@ TEST(TestCommonWriteTask, EndedHeldWarningKeepsTheWarningOfAWrite) {
 TEST(TestCommonWriteTask, StoppedSinkGivesNoHeldWarning) {
     HoldingWrite w({});
     ASSERT_TRUE(w.task->start("start", w.cancel));
+    x::defer::defer stop([&] { w.task->stop("", false); });
     ASSERT_TRUE(w.task->stop("stop", true));
     w.sink->hold(
         {.message = "Lost device", .description = "Device 1 is not answering."}

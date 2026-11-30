@@ -19,6 +19,7 @@ import { deep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
+import { CONSTANT_ZERO_DEFAULTS, ZERO_DEFAULTS } from "@/platform/icd/default";
 import { EnumValues } from "@/platform/icd/EnumValues";
 import { ValueField } from "@/platform/icd/ValueField";
 
@@ -52,20 +53,6 @@ const LIMITED: Record<Limited["type"], true> = {
 };
 
 const isLimited = (field: icd.JSONField): field is Limited => field.type in LIMITED;
-
-const ZERO_DEFAULTS: {
-  [T in Type]: NonNullable<Extract<icd.JSONField, { type: T }>["default"]>;
-} = {
-  float: 0,
-  integer: "0",
-  unsigned: "0",
-  string: "",
-  boolean: false,
-  timestamp: { type: "now" },
-  uuid: { type: "random" },
-  json: "null",
-  bytes: "",
-};
 
 const TIMESTAMP_DEFAULTS: Record<icd.TimestampDefaultType, () => icd.TimestampDefault> =
   {
@@ -120,15 +107,28 @@ const OPTIONAL_INPUT_PROPS = {
 interface DefaultProps {
   path: deep.Path<icd.JSONField>;
   type: Type;
+  /** Whether the default must be constant, as for a field that a read fills. */
+  constant: boolean;
 }
 
-interface TimestampDefaultProps {
+interface TimestampDefaultProps extends Pick<DefaultProps, "constant"> {
   path: deep.Path<icd.TimestampDefault>;
 }
 
-/** Edits whether a timestamp default is now, and its time when it is constant. */
-const TimestampDefault = ({ path }: TimestampDefaultProps): ReactElement => {
+/**
+ * Edits whether a timestamp default is now, and its time when it is constant. A default
+ * that must be constant shows only its time, unless it is now.
+ */
+const TimestampDefault = ({ path, constant }: TimestampDefaultProps): ReactElement => {
   const { type } = Form.useFieldValue(path);
+  if (constant && type === "constant")
+    return (
+      <ValueField
+        type="timestamp"
+        path={deep.variant(path, "type", type).value}
+        label="Default"
+      />
+    );
   return (
     <>
       <Form.Field<icd.TimestampDefault> path={path} label="Default" padHelpText={false}>
@@ -154,13 +154,24 @@ const TimestampDefault = ({ path }: TimestampDefaultProps): ReactElement => {
   );
 };
 
-interface UUIDDefaultProps {
+interface UUIDDefaultProps extends Pick<DefaultProps, "constant"> {
   path: deep.Path<icd.UUIDDefault>;
 }
 
-/** Edits whether a UUID default is random, and its UUID when it is constant. */
-const UUIDDefault = ({ path }: UUIDDefaultProps): ReactElement => {
+/**
+ * Edits whether a UUID default is random, and its UUID when it is constant. A default
+ * that must be constant shows only its UUID, unless it is random.
+ */
+const UUIDDefault = ({ path, constant }: UUIDDefaultProps): ReactElement => {
   const { type } = Form.useFieldValue(path);
+  if (constant && type === "constant")
+    return (
+      <ValueField
+        type="uuid"
+        path={deep.variant(path, "type", type).value}
+        label="Default"
+      />
+    );
   return (
     <>
       <Form.Field<icd.UUIDDefault> path={path} label="Default" padHelpText={false}>
@@ -183,14 +194,20 @@ const UUIDDefault = ({ path }: UUIDDefaultProps): ReactElement => {
 };
 
 /** Edits the default of the field's kind. */
-const Default = ({ path, type }: DefaultProps): ReactElement => {
+const Default = ({ path, type, constant }: DefaultProps): ReactElement => {
   if (type === "timestamp")
     return (
-      <TimestampDefault path={deep.present(deep.variant(path, "type", type).default)} />
+      <TimestampDefault
+        path={deep.present(deep.variant(path, "type", type).default)}
+        constant={constant}
+      />
     );
   if (type === "uuid")
     return (
-      <UUIDDefault path={deep.present(deep.variant(path, "type", type).default)} />
+      <UUIDDefault
+        path={deep.present(deep.variant(path, "type", type).default)}
+        constant={constant}
+      />
     );
   return (
     <ValueField
@@ -204,14 +221,23 @@ const Default = ({ path, type }: DefaultProps): ReactElement => {
 export interface OptionalProps {
   path: deep.Path<icd.JSONField>;
   field: icd.JSONField;
+  /**
+   * The kind of task that uses the field. A read fills only from a constant default.
+   * Absent when tasks of both kinds can use it.
+   */
+  direction?: "read" | "write";
 }
 
-/** Edits whether a field is optional, and its default when it is. */
-export const Optional = ({ path, field }: OptionalProps): ReactElement => {
+/**
+ * Edits whether a field is optional, and its default when it is. An optional field
+ * starts with the zero of its type, which is constant unless only a write uses it.
+ */
+export const Optional = ({ path, field, direction }: OptionalProps): ReactElement => {
   const { set, remove, mode } = Form.useContext();
   const defaultPath = deep.variant(path, "type", field.type).default;
+  const zeros = direction === "write" ? ZERO_DEFAULTS : CONSTANT_ZERO_DEFAULTS;
   const handleOptional = (optional: boolean) => {
-    if (optional) set(defaultPath, ZERO_DEFAULTS[field.type]);
+    if (optional) set(defaultPath, zeros[field.type]);
     else remove(defaultPath);
   };
   return (
@@ -224,7 +250,9 @@ export const Optional = ({ path, field }: OptionalProps): ReactElement => {
           {...OPTIONAL_INPUT_PROPS}
         />
       </Input.Item>
-      {field.default != null && <Default path={path} type={field.type} />}
+      {field.default != null && (
+        <Default path={path} type={field.type} constant={direction === "read"} />
+      )}
     </>
   );
 };

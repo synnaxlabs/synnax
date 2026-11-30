@@ -73,6 +73,10 @@ var _ = Describe("Parse", func() {
 				Kind:       resolution.ValueKindIdent,
 				IdentValue: "channel",
 			}}},
+			{Name: "unique", Values: []resolution.ExpressionValue{{
+				Kind:       resolution.ValueKindIdent,
+				IdentValue: "key",
+			}}},
 			{Name: "multiple_of", Values: []resolution.ExpressionValue{{
 				Kind:     resolution.ValueKindInt,
 				IntValue: 1_000_000_000,
@@ -81,7 +85,7 @@ var _ = Describe("Parse", func() {
 		}}
 		rules := validation.Parse(domain)
 		Expect(*rules.MaxBytes).To(Equal(int64(4096)))
-		Expect(*rules.Unique).To(Equal("channel"))
+		Expect(rules.Unique).To(Equal([]string{"channel", "key"}))
 		Expect(rules.MultipleOf.Int).To(Equal(int64(1_000_000_000)))
 		Expect(rules.MultipleOf.IsInt).To(BeTrue())
 	})
@@ -516,15 +520,21 @@ var _ = Describe("Merge", func() {
 		Expect(*merged.MaxBytes).To(Equal(int64(4)))
 	})
 
-	It("should keep a unique key from either side", func() {
-		key := resolution.ExpressionValue{
-			Kind:       resolution.ValueKindIdent,
-			IdentValue: "channel",
+	It("should keep the unique keys of both sides once each", func() {
+		ident := func(name string) resolution.ExpressionValue {
+			return resolution.ExpressionValue{
+				Kind:       resolution.ValueKindIdent,
+				IdentValue: name,
+			}
 		}
-		Expect(*validation.Merge(parse("unique", key), &validation.Rules{}).Unique).
-			To(Equal("channel"))
-		Expect(*validation.Merge(&validation.Rules{}, parse("unique", key)).Unique).
-			To(Equal("channel"))
+		channel := parse("unique", ident("channel"))
+		key := parse("unique", ident("key"))
+		Expect(validation.Merge(channel, &validation.Rules{}).Unique).
+			To(Equal([]string{"channel"}))
+		Expect(validation.Merge(key, channel).Unique).
+			To(Equal([]string{"channel", "key"}))
+		Expect(validation.Merge(channel, channel).Unique).
+			To(Equal([]string{"channel"}))
 	})
 
 	It("should keep a multiple_of step from either side", func() {

@@ -53,6 +53,7 @@ import {
   type TopicPick,
   withFields,
 } from "@/feature/kafka/task/plan";
+import { lastRecord } from "@/feature/kafka/task/scan";
 import {
   deployReadConfigZ,
   READ_SCHEMAS,
@@ -335,6 +336,17 @@ interface RecordDetailsProps {
   bindDisabled: boolean;
 }
 
+/** @returns the note for a sample of topic name that holds no record of the record. */
+const emptyMessage = (
+  name: string,
+  recordKey: string,
+  claimed: readonly string[],
+): string => {
+  if (recordKey !== "") return `Read no record with key ${recordKey} from ${name}.`;
+  if (claimed.length === 0) return `Read no records from ${name}.`;
+  return `Read no records from ${name} that no other record reads.`;
+};
+
 /**
  * The record key of a record. A record that reads one message also shows its timestamp,
  * which each message of a record that reads several shows on its own.
@@ -351,12 +363,22 @@ const RecordDetails: FC<RecordDetailsProps> = ({
   bindDisabled,
 }) => {
   const isPreview = Task.useIsPreview();
+  const name = PForm.useFieldValue(topicPath(topic).name);
+  const recordKey = PForm.useFieldValue(path.recordKey);
+  const siblings = PForm.useFieldValue(topicPath(topic).records);
+  const claimed =
+    recordKey === ""
+      ? siblings
+          .filter((r) => !r.disabled && r.recordKey !== "")
+          .map((r) => r.recordKey)
+      : [];
   const reads = PForm.useFieldValue(path.messages);
   const icdKey = PForm.useFieldValue(path.icd);
-  const encoding = PForm.useFieldValue(
-    PICD.formPath.messages[reads.length === 1 ? reads[0].message : ""].payload.format,
+  const read = PForm.useFieldValue(
+    PICD.formPath.messages[reads.length === 1 ? reads[0].message : ""].payload,
     { optional: true, ctx: format },
   );
+  const encoding = read?.format;
   return (
     <Flex.Box y grow empty className={CSS.BE("details", "form")}>
       <PForm.Sections>
@@ -394,6 +416,17 @@ const RecordDetails: FC<RecordDetailsProps> = ({
             />
           )}
         </PForm.Section>
+        {name !== "" && read != null && read.format !== "json" && (
+          <ICD.LastPayload
+            // A sibling that claims or frees a key changes the records this one reads.
+            key={[device.key, ...claimed].join("/")}
+            payload={read}
+            source={recordKey === "" ? name : `${name}, key ${recordKey}`}
+            pendingMessage={`Reading ${name}`}
+            emptyMessage={emptyMessage(name, recordKey, claimed)}
+            sample={(client) => lastRecord(client, device, name, recordKey, claimed)}
+          />
+        )}
         {reads.length === 1 && (
           <MessageSections
             topic={topic}
@@ -639,8 +672,8 @@ const Records: FC<RecordsProps> = ({
   };
 
   /**
-   * Puts new fields in messages that records read, and messages for new kinds in the
-   * ICDs of records. Then it reads them on those records.
+   * Puts new fields in held messages, and messages for new kinds in the ICDs of
+   * records. Then it reads them on those records.
    */
   const extend = (extensions: Extension[], kinds: KindMessage[]) =>
     ctx.batch(() => {
@@ -657,7 +690,7 @@ const Records: FC<RecordsProps> = ({
           ctx.set(path, [...ctx.get(path).value, read]);
         }
       }
-      for (const { icd: icdKey, message, fields, bindings } of extensions) {
+      for (const { icd: icdKey, message, fields, bindings, reads } of extensions) {
         const format = ICD.formatOf(formats, icdKey);
         let after = ICD.jsonFields(ICD.heldMessage(formats, icdKey, message)).at(
           -1,
@@ -674,6 +707,10 @@ const Records: FC<RecordsProps> = ({
             ...ctx.get(path).value,
             ...keys.map((field) => icd.readBindingZ.parse({ field })),
           ]);
+        }
+        for (const { record, read } of reads) {
+          const path = pathOf(record).messages;
+          ctx.set(path, [...ctx.get(path).value, read]);
         }
       }
     });
