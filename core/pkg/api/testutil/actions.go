@@ -34,6 +34,7 @@ func StreamDispatchKeys(
 	svc *service.Layer,
 	name string,
 ) func() string {
+	GinkgoHelper()
 	var ch channel.Channel
 	Expect(svc.Channel.NewRetrieve().
 		Where(channel.MatchNames(name)).
@@ -54,6 +55,7 @@ func StreamDispatchKeys(
 	})
 	Eventually(responses.Outlet(), 5*time.Second).Should(Receive())
 	return func() string {
+		GinkgoHelper()
 		var res framer.StreamerResponse
 		Eventually(responses.Outlet(), 5*time.Second).Should(Receive(&res))
 		var scoped struct {
