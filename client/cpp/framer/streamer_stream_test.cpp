@@ -135,6 +135,7 @@ public:
         ch->set_name("one");
         ch->set_data_type("float32");
         ch->set_virtual_(true);
+        ch->set_concurrency(::x::control::pb::CONCURRENCY_SHARED);
         return {res, x::errors::NIL};
     }
 };
