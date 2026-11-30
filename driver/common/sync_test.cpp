@@ -499,7 +499,10 @@ TEST(Sync, ReportsResourceUnderNewMatchKeyOnce) {
     ASSERT_NIL(sync->sync({moved}));
     ASSERT_EQ(store->statuses.size(), 1);
     ASSERT_EQ(store->statuses[0].key, "k1");
-    ASSERT_EQ(store->statuses[0].status->variant, synnax::status::VARIANT_SUCCESS);
+    ASSERT_EQ(
+        store->statuses[0].status.value().variant,
+        synnax::status::VARIANT_SUCCESS
+    );
     ASSERT_FALSE(sync->get("A").has_value());
 }
 }
