@@ -59,8 +59,9 @@ var _ = Describe("Close", func() {
 				},
 			)).To(Succeed())
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Start:    10 * telem.SecondTS,
-				Channels: []cesium.ChannelKey{idx, data},
+				Start:          10 * telem.SecondTS,
+				Channels:       []cesium.ChannelKey{idx, data},
+				ControlSubject: testSubject,
 			}))
 			MustSucceed(w.Write(ctx, telem.MultiFrame(
 				[]cesium.ChannelKey{idx, data},
