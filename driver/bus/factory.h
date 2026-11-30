@@ -91,7 +91,7 @@ class Factory final : public task::Factory {
         if (!parser.ok()) return {common::ConfigureResult{}, parser.error()};
         auto [dev, err] = retrieve_device<Properties>(ctx->client->devices, cfg.device);
         if (err) return {common::ConfigureResult{}, err};
-        if (std::ranges::any_of(cfg.entries, [](const auto &e) {
+        if (std::ranges::any_of(entries, [](const auto &e) {
                 return e.poll.has_value();
             }))
             if (const auto check_err = this->cfg.check_send(dev))
