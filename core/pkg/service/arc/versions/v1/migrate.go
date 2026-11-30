@@ -14,7 +14,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // renameSetStatus rewrites every deprecated set_status flow node in a to status.set.
@@ -26,7 +26,7 @@ func renameSetStatus(_ context.Context, a Arc) (Arc, error) {
 		n.Type = "status.set"
 		// The TS client stores the key in snake case. Camel case is read as a fallback.
 		key := legacyStatusConfigString(n.Config, "statusKey", "")
-		n.Config = msgpack.EncodedJSON{
+		n.Config = xjson.Object{
 			"key_or_name": legacyStatusConfigString(n.Config, "status_key", key),
 			"variant":     legacyStatusConfigString(n.Config, "variant", "success"),
 			"message":     legacyStatusConfigString(n.Config, "message", ""),
@@ -38,7 +38,7 @@ func renameSetStatus(_ context.Context, a Arc) (Arc, error) {
 
 // legacyStatusConfigString returns the string value stored at key in config, falling
 // back to def when the key is absent or does not hold a string.
-func legacyStatusConfigString(config msgpack.EncodedJSON, key, def string) string {
+func legacyStatusConfigString(config xjson.Object, key, def string) string {
 	if v, ok := config[key].(string); ok {
 		return v
 	}

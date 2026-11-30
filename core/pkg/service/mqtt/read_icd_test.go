@@ -25,7 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -142,7 +142,7 @@ var _ = Describe("Read task ICD messages", func() {
 		factory = newFactory(64)
 	})
 
-	start := func(ctx context.Context, cfg msgpack.EncodedJSON) task.Task {
+	start := func(ctx context.Context, cfg xjson.Object) task.Task {
 		GinkgoHelper()
 		t := newTask(ctx, rackKey, mqtt.ReadTaskType, cfg)
 		configured := configure(ctx, factory, t)
@@ -290,7 +290,7 @@ var _ = Describe("Read task ICD messages", func() {
 	// twoIndexes returns a message whose index field ts stamps temp, and whose field
 	// level is on a second index channel, and the config that reads it on plant/status.
 	twoIndexes := func(ctx context.Context) (
-		cfg msgpack.EncodedJSON,
+		cfg xjson.Object,
 		stamped, temp, arrived, level channel.Channel,
 	) {
 		GinkgoHelper()
@@ -521,7 +521,7 @@ var _ = Describe("Read task ICD messages", func() {
 	})
 
 	Describe("Configure", func() {
-		configureErr := func(ctx context.Context, cfg msgpack.EncodedJSON) error {
+		configureErr := func(ctx context.Context, cfg xjson.Object) error {
 			t := newTask(ctx, rackKey, mqtt.ReadTaskType, cfg)
 			_, err := factory.ConfigureTask(ctx, t, "configure")
 			return err

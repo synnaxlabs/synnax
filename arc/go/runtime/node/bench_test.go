@@ -17,7 +17,7 @@ import (
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/runtime/node"
 	"github.com/synnaxlabs/arc/types"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -40,7 +40,7 @@ func BenchmarkRefreshInputsSingleInput(b *testing.B) {
 			{Key: "source"},
 			{Key: "target"},
 		},
-		Inputs: map[string]msgpack.EncodedJSON{
+		Inputs: map[string]xjson.Object{
 			"source": {"type": "source"},
 			"target": {"type": "target"},
 		},
@@ -84,7 +84,7 @@ func BenchmarkRefreshInputsSingleInput(b *testing.B) {
 func BenchmarkRefreshInputsStaleInput(b *testing.B) {
 	g := graph.Graph{
 		Nodes: graph.Nodes{{Key: "fresh"}, {Key: "stale"}, {Key: "target"}},
-		Inputs: map[string]msgpack.EncodedJSON{
+		Inputs: map[string]xjson.Object{
 			"fresh":  {"type": "fresh"},
 			"stale":  {"type": "stale"},
 			"target": {"type": "target"},

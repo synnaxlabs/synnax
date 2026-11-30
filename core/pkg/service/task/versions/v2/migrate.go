@@ -26,8 +26,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v1"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // LegacyKeyKVPrefix is the KV key prefix under which the re-key migration stages the
@@ -68,9 +68,9 @@ func resourceID(key Key) resource.ID {
 // hashConfig is a frozen copy of the config hash as of this version: xxhash64 of the
 // JSON encoding as 16 lowercase hex characters. encoding/json sorts map keys, so equal
 // configs hash equally.
-func hashConfig(config msgpack.EncodedJSON) (string, error) {
+func hashConfig(config xjson.Object) (string, error) {
 	if config == nil {
-		config = msgpack.EncodedJSON{}
+		config = xjson.Object{}
 	}
 	b, err := json.Marshal(map[string]any(config), json.Deterministic(true))
 	if err != nil {

@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	v1 "github.com/synnaxlabs/arc/graph/versions/v1"
 	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/spatial"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -25,22 +26,22 @@ var _ = Describe("Graph", func() {
 			func() {
 				legacy := struct {
 					Nodes []struct {
-						Key      string               `msgpack:"key"`
-						Type     string               `msgpack:"type"`
-						Config   xmsgpack.EncodedJSON `msgpack:"config"`
-						Position spatial.XY           `msgpack:"position"`
+						Key      string       `msgpack:"key"`
+						Type     string       `msgpack:"type"`
+						Config   xjson.Object `msgpack:"config"`
+						Position spatial.XY   `msgpack:"position"`
 					} `msgpack:"nodes"`
 				}{
 					Nodes: []struct {
-						Key      string               `msgpack:"key"`
-						Type     string               `msgpack:"type"`
-						Config   xmsgpack.EncodedJSON `msgpack:"config"`
-						Position spatial.XY           `msgpack:"position"`
+						Key      string       `msgpack:"key"`
+						Type     string       `msgpack:"type"`
+						Config   xjson.Object `msgpack:"config"`
+						Position spatial.XY   `msgpack:"position"`
 					}{
 						{
 							Key:    "n1",
 							Type:   "on",
-							Config: xmsgpack.EncodedJSON{"channel": int8(12)},
+							Config: xjson.Object{"channel": int8(12)},
 						},
 						{Key: "n2", Type: "printer"},
 					},

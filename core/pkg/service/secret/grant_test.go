@@ -22,7 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/secret/grant"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -57,7 +57,7 @@ var _ = Describe("Grants", func() {
 			Task: uuid.New(),
 			Type: "test_connection",
 			Key:  "cmd",
-			Args: msgpack.EncodedJSON{"host": "plc"},
+			Args: xjson.Object{"host": "plc"},
 		}
 	})
 

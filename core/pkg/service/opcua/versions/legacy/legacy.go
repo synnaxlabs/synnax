@@ -17,8 +17,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config/legacy"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // LastVersion is the newest legacy OPC UA shape. The typed shape sits directly
@@ -31,7 +31,7 @@ const LastVersion imex.Version = 0
 // sampling keeps its own array_mode and array_size. Validate rejects a sampling of an
 // unknown type.
 var Read = legacy.Rewrite{
-	Validate: func(config msgpack.EncodedJSON) error {
+	Validate: func(config xjson.Object) error {
 		raw, ok := config["sampling"]
 		if !ok {
 			return nil
@@ -44,8 +44,8 @@ var Read = legacy.Rewrite{
 		}
 		return errors.Newf("sampling: unknown type %q", t)
 	},
-	Post: func(config msgpack.EncodedJSON) {
-		legacy.EachChild(config, "channels", func(ch msgpack.EncodedJSON) {
+	Post: func(config xjson.Object) {
+		legacy.EachChild(config, "channels", func(ch xjson.Object) {
 			legacy.RenameKey(ch, "use_as_index", "is_index")
 		})
 		sampling, ok := config["sampling"].(map[string]any)

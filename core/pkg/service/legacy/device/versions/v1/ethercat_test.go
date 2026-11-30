@@ -16,7 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v1"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -66,9 +66,9 @@ var _ = Describe("EtherCATChannelMapMigration", func() {
 	// The properties a released Console stored for a slave with two "Input" entries
 	// at 0x6000:01 and 0x6010:01, a unique "Status Word" input at 0x6020:02, and an
 	// "Output" output at 0x7000:01.
-	properties := func(read, write string) msgpack.EncodedJSON {
+	properties := func(read, write string) xjson.Object {
 		GinkgoHelper()
-		var p msgpack.EncodedJSON
+		var p xjson.Object
 		Expect(json.Unmarshal([]byte(`{
 			"pdos": {
 				"inputs": [
@@ -201,7 +201,7 @@ var _ = Describe("EtherCATChannelMapMigration", func() {
 		got := migrateDevice(ctx, v1.Device{
 			Key:  "slave",
 			Make: "ethercat",
-			Properties: msgpack.EncodedJSON{
+			Properties: xjson.Object{
 				"read": map[string]any{"channels": map[string]any{"auto_Input": 7}},
 			},
 		})
@@ -216,7 +216,7 @@ var _ = Describe("EtherCATChannelMapMigration", func() {
 		d := v1.Device{
 			Key:        "slave",
 			Make:       "ethercat",
-			Properties: msgpack.EncodedJSON{"pdos": "garbage"},
+			Properties: xjson.Object{"pdos": "garbage"},
 		}
 		Expect(gorp.NewCreate[v1.Key, v1.Device]().Entry(&d).Exec(ctx, db)).
 			To(Succeed())

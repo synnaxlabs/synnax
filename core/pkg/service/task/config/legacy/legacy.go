@@ -19,7 +19,7 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // Rewrite converts one config type's legacy blobs to the current stored shape.
@@ -27,25 +27,25 @@ import (
 type Rewrite struct {
 	// Pre runs before the snake_case key pass, for shapes whose data lives in key
 	// position and would otherwise be corrupted by it.
-	Pre func(config msgpack.EncodedJSON)
+	Pre func(config xjson.Object)
 	// Post runs after era normalization and carries the integration's shape
 	// migrations. Keys it sees are already snake_case.
-	Post func(config msgpack.EncodedJSON)
+	Post func(config xjson.Object)
 	// Validate rejects a legacy blob the rewrite cannot convert. It runs before Apply.
-	Validate func(config msgpack.EncodedJSON) error
+	Validate func(config xjson.Object) error
 }
 
 // Apply returns config converted to the current stored shape. The top-level map is
 // copied; nested structures may be rewritten in place.
-func (r Rewrite) Apply(config msgpack.EncodedJSON) msgpack.EncodedJSON {
-	out := make(msgpack.EncodedJSON, len(config))
+func (r Rewrite) Apply(config xjson.Object) xjson.Object {
+	out := make(xjson.Object, len(config))
 	maps.Copy(out, config)
 	if r.Pre != nil {
 		r.Pre(out)
 	}
 	out = snakeKeys(out)
 	FlipBool(out, "data_saving", "data_saving_disabled")
-	EachChild(out, "channels", func(ch msgpack.EncodedJSON) {
+	EachChild(out, "channels", func(ch xjson.Object) {
 		FlipBool(ch, "enabled", "disabled")
 	})
 	if r.Post != nil {
@@ -79,7 +79,7 @@ func fillKeys(v any) {
 
 // Scan converts the stored driver form of every scan config: a scan_rate field and
 // per-channel enabled flags.
-var Scan = Rewrite{Post: func(config msgpack.EncodedJSON) {
+var Scan = Rewrite{Post: func(config xjson.Object) {
 	RenameKey(config, "scan_rate", "rate")
 	FlipBool(config, "enabled", "disabled")
 }}
@@ -170,7 +170,7 @@ func snakeKeysValue(v any) any {
 
 // RenameKey moves the value under from to under to. An existing value under to wins;
 // the legacy key is dropped either way.
-func RenameKey(m msgpack.EncodedJSON, from, to string) {
+func RenameKey(m xjson.Object, from, to string) {
 	v, ok := m[from]
 	if !ok {
 		return
@@ -183,7 +183,7 @@ func RenameKey(m msgpack.EncodedJSON, from, to string) {
 
 // FlipBool replaces the boolean under from with its negation under to. A non-bool
 // value under from is dropped.
-func FlipBool(m msgpack.EncodedJSON, from, to string) {
+func FlipBool(m xjson.Object, from, to string) {
 	v, ok := m[from]
 	if !ok {
 		return
@@ -200,7 +200,7 @@ func FlipBool(m msgpack.EncodedJSON, from, to string) {
 
 // RemapValue replaces the string stored under key through mapping. A missing key, a
 // non-string value, or a string outside the mapping is left unchanged.
-func RemapValue(m msgpack.EncodedJSON, key string, mapping map[string]string) {
+func RemapValue(m xjson.Object, key string, mapping map[string]string) {
 	s, ok := m[key].(string)
 	if !ok {
 		return
@@ -211,7 +211,7 @@ func RemapValue(m msgpack.EncodedJSON, key string, mapping map[string]string) {
 }
 
 // EachChild applies f to every object element of the list stored under key.
-func EachChild(m msgpack.EncodedJSON, key string, f func(msgpack.EncodedJSON)) {
+func EachChild(m xjson.Object, key string, f func(xjson.Object)) {
 	list, ok := m[key].([]any)
 	if !ok {
 		return
@@ -226,7 +226,7 @@ func EachChild(m msgpack.EncodedJSON, key string, f func(msgpack.EncodedJSON)) {
 // RecordToList converts the record stored under key into a list of objects, one per
 // record entry, with the record key under keyField and its value under valueField.
 // Entries are ordered by record key so the conversion is deterministic.
-func RecordToList(m msgpack.EncodedJSON, key, keyField, valueField string) {
+func RecordToList(m xjson.Object, key, keyField, valueField string) {
 	rec, ok := m[key].(map[string]any)
 	if !ok {
 		return

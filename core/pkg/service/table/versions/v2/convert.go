@@ -18,8 +18,8 @@ import (
 	"unicode"
 
 	color "github.com/synnaxlabs/x/color/versions/v0"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -32,7 +32,7 @@ var opaqueConfigFields = set.New("props")
 // Console wrote verbatim to the snake_case wire form of the cell config union. Already
 // snake_case input passes through unchanged, so the conversion is idempotent. Values
 // under opaque fields are left untouched.
-func normalizeConfigKeys(raw msgpack.EncodedJSON) msgpack.EncodedJSON {
+func normalizeConfigKeys(raw xjson.Object) xjson.Object {
 	if raw == nil {
 		return nil
 	}

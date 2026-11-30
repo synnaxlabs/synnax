@@ -22,7 +22,7 @@ import (
 	v0 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v0"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v1"
 	color "github.com/synnaxlabs/x/color/versions/v0"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -60,7 +60,7 @@ var _ = Describe("MigrateTask", func() {
 			Key:      v0.Key(0x0000_0001_0000_0007),
 			Name:     "Direct",
 			Type:     "modbus_read",
-			Config:   msgpack.EncodedJSON{"poll_rate": float64(50)},
+			Config:   xjson.Object{"poll_rate": float64(50)},
 			Internal: true,
 			Snapshot: true,
 			Status:   &v0.Status{Name: "running", Variant: "success"},
@@ -68,7 +68,7 @@ var _ = Describe("MigrateTask", func() {
 		Expect(migrated.Key).To(Equal(v1.Key(0x0000_0001_0000_0007)))
 		Expect(migrated.Name).To(Equal("Direct"))
 		Expect(migrated.Type).To(Equal("modbus_read"))
-		Expect(migrated.Config).To(Equal(msgpack.EncodedJSON{"poll_rate": float64(50)}))
+		Expect(migrated.Config).To(Equal(xjson.Object{"poll_rate": float64(50)}))
 		Expect(migrated.Internal).To(BeTrue())
 		Expect(migrated.Snapshot).To(BeTrue())
 		Expect(migrated.Status).To(BeNil())
@@ -79,7 +79,7 @@ var _ = Describe("MigrateTask", func() {
 			Key:      v0.Key(0x0000_0001_0000_0042),
 			Name:     "Seed Task",
 			Type:     "modbus_read",
-			Config:   msgpack.EncodedJSON{"poll_rate": float64(100)},
+			Config:   xjson.Object{"poll_rate": float64(100)},
 			Internal: true,
 			Snapshot: false,
 		}
@@ -101,7 +101,7 @@ var _ = Describe("MigrateTask", func() {
 				Key:    key,
 				Name:   "Loaded Task",
 				Type:   "opc_read",
-				Config: msgpack.EncodedJSON{"endpoint": "opc.tcp://localhost:4840"},
+				Config: xjson.Object{"endpoint": "opc.tcp://localhost:4840"},
 				Status: &v0.Status{
 					Key:         "task:" + uuid.New().String(),
 					Name:        "running",

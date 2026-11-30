@@ -23,7 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -52,8 +52,8 @@ func writeEndpoint(
 }
 
 // writeConfigOf returns a write config that holds endpoints.
-func writeConfigOf(endpoints ...map[string]any) msgpack.EncodedJSON {
-	return msgpack.EncodedJSON{"endpoints": lo.ToAnySlice(endpoints)}
+func writeConfigOf(endpoints ...map[string]any) xjson.Object {
+	return xjson.Object{"endpoints": lo.ToAnySlice(endpoints)}
 }
 
 var _ = Describe("Write config", func() {
@@ -207,7 +207,7 @@ var _ = Describe("Write config", func() {
 
 	It("Should import a staged config whose lifted message does not build, and "+
 		"refuse its next save", func(ctx SpecContext) {
-		data := MustSucceed(svc.Write.Normalize(ctx, db, 4, msgpack.EncodedJSON{
+		data := MustSucceed(svc.Write.Normalize(ctx, db, 4, xjson.Object{
 			"endpoints": []any{map[string]any{
 				"key":    "sp",
 				"method": "PUT",

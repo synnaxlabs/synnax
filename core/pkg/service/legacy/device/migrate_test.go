@@ -25,7 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -85,7 +85,7 @@ var _ = Describe("Migrations", func() {
 			Name:     "Weather station",
 			Make:     "http",
 			Model:    "HTTP server",
-			Properties: msgpack.EncodedJSON{"health_check": map[string]any{
+			Properties: xjson.Object{"health_check": map[string]any{
 				"method": "GET",
 				"path":   "/health",
 				"headers": []any{

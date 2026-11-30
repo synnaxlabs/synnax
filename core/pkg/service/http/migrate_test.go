@@ -30,8 +30,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v3"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	xhttp "github.com/synnaxlabs/x/http"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -102,7 +102,7 @@ var _ = Describe("Task migration", func() {
 				Key:  uuid.New(),
 				Name: "Telemetry",
 				Type: "http_read",
-				Config: msgpack.EncodedJSON{
+				Config: xjson.Object{
 					"rate":      2,
 					"endpoints": []any{endpoint("/telemetry")},
 				},
@@ -142,7 +142,7 @@ var _ = Describe("Task migration", func() {
 				Key:  uuid.New(),
 				Name: "Status",
 				Type: "http_read",
-				Config: msgpack.EncodedJSON{
+				Config: xjson.Object{
 					"rate":      1,
 					"endpoints": []any{ep},
 				},

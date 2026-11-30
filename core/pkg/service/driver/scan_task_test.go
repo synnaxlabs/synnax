@@ -25,8 +25,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -94,10 +94,10 @@ func (s *mapScanner) Check(ctx context.Context, dev device.Device) error {
 func (s *mapScanner) Exec(
 	ctx context.Context,
 	cmd task.Command,
-) (msgpack.EncodedJSON, error) {
+) (xjson.Object, error) {
 	switch cmd.Type {
 	case "test_connection":
-		return msgpack.EncodedJSON{"latency_ms": 4.0}, nil
+		return xjson.Object{"latency_ms": 4.0}, nil
 	case "browse":
 		return nil, errors.New("broker refused the subscription")
 	case "test":
@@ -106,7 +106,7 @@ func (s *mapScanner) Exec(
 			Description: "Check the username and the password.",
 		}
 	case "huge":
-		return msgpack.EncodedJSON{"payload": strings.Repeat("x", 2<<20)}, nil
+		return xjson.Object{"payload": strings.Repeat("x", 2<<20)}, nil
 	case "wait":
 		n := s.waiting.Add(1)
 		defer s.waiting.Add(-1)
@@ -117,7 +117,7 @@ func (s *mapScanner) Exec(
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-s.release:
-			return msgpack.EncodedJSON{"waited": true}, nil
+			return xjson.Object{"waited": true}, nil
 		}
 	}
 	return nil, driver.ErrUnsupportedCommand

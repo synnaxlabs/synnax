@@ -19,7 +19,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -49,7 +49,7 @@ var _ = Describe("Select", func() {
 					{Key: "source"},
 					{Key: "select"},
 				},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"source": {"type": "source"},
 					"select": {"type": "select"},
 				},
@@ -108,7 +108,7 @@ var _ = Describe("Select", func() {
 					{Key: "source"},
 					{Key: "select"},
 				},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"source": {"type": "source"},
 					"select": {"type": "select"},
 				},
@@ -403,7 +403,7 @@ var _ = Describe("Select", func() {
 						{Key: "source"},
 						{Key: "select"},
 					},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"source": {"type": "source"},
 						"select": {"type": "select"},
 					},
@@ -460,7 +460,7 @@ var _ = Describe("Select", func() {
 						{Key: "source"},
 						{Key: "select"},
 					},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"source": {"type": "source"},
 						"select": {"type": "select"},
 					},

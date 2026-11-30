@@ -23,7 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 var _ = Describe("Sparkplug B browse", func() {
@@ -47,12 +47,12 @@ var _ = Describe("Sparkplug B browse", func() {
 			ctx,
 			rackKey,
 			mqtt.ScanTaskType,
-			msgpack.EncodedJSON{"disabled": true},
+			xjson.Object{"disabled": true},
 		)
 		return configure(ctx, factory, t), t
 	}
 
-	browseCommand := func(dev device.Device, args msgpack.EncodedJSON) task.Command {
+	browseCommand := func(dev device.Device, args xjson.Object) task.Command {
 		// A table entry shares its arguments between runs.
 		args = maps.Clone(args)
 		args["device"] = dev.Key
@@ -63,8 +63,8 @@ var _ = Describe("Sparkplug B browse", func() {
 	browse := func(
 		ctx context.Context,
 		dev device.Device,
-		args msgpack.EncodedJSON,
-	) msgpack.EncodedJSON {
+		args xjson.Object,
+	) xjson.Object {
 		GinkgoHelper()
 		configured, t := scan(ctx)
 		stat := answer(ctx, configured, t, browseCommand(dev, args))
@@ -94,7 +94,7 @@ var _ = Describe("Sparkplug B browse", func() {
 					ctx,
 					rackKey,
 					broker.port,
-					msgpack.EncodedJSON{
+					xjson.Object{
 						"sparkplug": map[string]any{"groups": groups},
 					},
 				)
@@ -104,7 +104,7 @@ var _ = Describe("Sparkplug B browse", func() {
 				line1.setTags("pump", tagValue{name: "speed", alias: 1, value: 1.0})
 				line1.setTags("fan", tagValue{name: "speed", alias: 1, value: 2.0})
 				configured, t := scan(ctx)
-				cmd := browseCommand(dev, msgpack.EncodedJSON{
+				cmd := browseCommand(dev, xjson.Object{
 					"group": group, "duration": 300,
 				})
 				Expect(configured.Exec(ctx, cmd)).To(Succeed())
@@ -162,7 +162,7 @@ var _ = Describe("Sparkplug B browse", func() {
 
 		It("Should reject a group that cannot be a topic level", func(ctx SpecContext) {
 			dev := createBrokerDevice(ctx, rackKey, broker.port, nil)
-			args := msgpack.EncodedJSON{"group": "pl+nt", "duration": 100}
+			args := xjson.Object{"group": "pl+nt", "duration": 100}
 			expectFailed(
 				ctx,
 				browseCommand(dev, args),
@@ -173,7 +173,7 @@ var _ = Describe("Sparkplug B browse", func() {
 		It("Should list no edge node when none publishes", func(ctx SpecContext) {
 			dev := createBrokerDevice(ctx, rackKey, broker.port, nil)
 			startEdgeNode(broker, "plant", "line1")
-			data := browse(ctx, dev, msgpack.EncodedJSON{"duration": 100})
+			data := browse(ctx, dev, xjson.Object{"duration": 100})
 			Expect(data).To(HaveKeyWithValue("nodes", BeEmpty()))
 		})
 	})
@@ -203,7 +203,7 @@ var _ = Describe("Sparkplug B browse", func() {
 					tagValue{name: "speed", alias: 1, value: 1200.5},
 					tagValue{name: "running", alias: 2, value: true},
 				)
-				data := browse(ctx, dev, msgpack.EncodedJSON{
+				data := browse(ctx, dev, xjson.Object{
 					"group": "plant", "edge_node": "line1", "duration": 2000,
 				})
 				Expect(node.births()).To(Equal(1))
@@ -232,7 +232,7 @@ var _ = Describe("Sparkplug B browse", func() {
 			node.setSilent(true)
 			expectFailed(
 				ctx,
-				browseCommand(dev, msgpack.EncodedJSON{
+				browseCommand(dev, xjson.Object{
 					"group": "plant", "edge_node": "line1", "duration": 200,
 				}),
 				"edge node plant/line1 did not answer the rebirth request",
@@ -244,7 +244,7 @@ var _ = Describe("Sparkplug B browse", func() {
 			func(ctx SpecContext, group, edgeNode, message string) {
 				expectFailed(
 					ctx,
-					browseCommand(dev, msgpack.EncodedJSON{
+					browseCommand(dev, xjson.Object{
 						"group": group, "edge_node": edgeNode, "duration": 200,
 					}),
 					message,
@@ -267,7 +267,7 @@ var _ = Describe("Sparkplug B browse", func() {
 			configured, t := scan(ctx)
 			stat := answer(
 				ctx, configured, t,
-				browseCommand(dev, msgpack.EncodedJSON{"duration": "long"}),
+				browseCommand(dev, xjson.Object{"duration": "long"}),
 			)
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Description).To(SatisfyAll(
@@ -278,7 +278,7 @@ var _ = Describe("Sparkplug B browse", func() {
 		It("Should report a device that does not exist", func(ctx SpecContext) {
 			expectFailed(ctx, task.Command{
 				Type: "browse_sparkplug", Key: "browse",
-				Args: msgpack.EncodedJSON{"device": "missing"},
+				Args: xjson.Object{"device": "missing"},
 			}, "Devices with keys [missing] not found: not found: query")
 		})
 	})
@@ -288,7 +288,7 @@ var _ = Describe("Sparkplug B browse", func() {
 			func(
 				ctx SpecContext,
 				silent bool,
-				args msgpack.EncodedJSON,
+				args xjson.Object,
 				message string,
 			) {
 				dev := createBrokerDevice(ctx, rackKey, broker.port, nil)
@@ -301,19 +301,19 @@ var _ = Describe("Sparkplug B browse", func() {
 			},
 			Entry("a browse for edge nodes",
 				false,
-				msgpack.EncodedJSON{"duration": 50},
+				xjson.Object{"duration": 50},
 				"Command executed successfully",
 			),
 			Entry("a browse for tags",
 				false,
-				msgpack.EncodedJSON{
+				xjson.Object{
 					"group": "plant", "edge_node": "line1", "duration": 2000,
 				},
 				"Command executed successfully",
 			),
 			Entry("a browse for tags with no answer",
 				true,
-				msgpack.EncodedJSON{
+				xjson.Object{
 					"group": "plant", "edge_node": "line1", "duration": 50,
 				},
 				"Failed to execute command",

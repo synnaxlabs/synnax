@@ -20,8 +20,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/config"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/validate"
@@ -42,7 +42,7 @@ type CommanderConfig struct {
 	// one Exec at a time, and cancels ctx when it stops.
 	//
 	// [REQUIRED]
-	Exec func(ctx context.Context, cmd task.Command) (msgpack.EncodedJSON, error)
+	Exec func(ctx context.Context, cmd task.Command) (xjson.Object, error)
 	// Message is the message of an answer that succeeds.
 	//
 	// [REQUIRED]
@@ -167,7 +167,7 @@ func (c *Commander) answer(ctx context.Context, cmd task.Command) {
 }
 
 // checkSize returns a Failure when data holds more than replyLimit bytes of JSON.
-func checkSize(data msgpack.EncodedJSON) error {
+func checkSize(data xjson.Object) error {
 	encoded, err := json.Marshal(data)
 	if err != nil || len(encoded) <= replyLimit {
 		return err

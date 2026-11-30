@@ -14,14 +14,14 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 var _ = Describe("NIHardwareMigration", func() {
 	DescribeTable("Should migrate the properties",
-		func(ctx SpecContext, deviceMake string, stored, want msgpack.EncodedJSON) {
+		func(ctx SpecContext, deviceMake string, stored, want xjson.Object) {
 			db := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(db.Run)
 			d := v2.Device{Key: "dev", Make: deviceMake, Properties: stored}
@@ -41,23 +41,23 @@ var _ = Describe("NIHardwareMigration", func() {
 		Entry(
 			"of an NI device with hardware",
 			"NI",
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"identifier": "dev1",
 				"hardware":   map[string]any{"ai_min_rate": 0.0},
 			},
-			msgpack.EncodedJSON{"identifier": "dev1"},
+			xjson.Object{"identifier": "dev1"},
 		),
 		Entry(
 			"of an NI device without hardware unchanged",
 			"NI",
-			msgpack.EncodedJSON{"identifier": "dev1"},
-			msgpack.EncodedJSON{"identifier": "dev1"},
+			xjson.Object{"identifier": "dev1"},
+			xjson.Object{"identifier": "dev1"},
 		),
 		Entry(
 			"of another device unchanged",
 			"LabJack",
-			msgpack.EncodedJSON{"hardware": map[string]any{"rate": 0.0}},
-			msgpack.EncodedJSON{"hardware": map[string]any{"rate": 0.0}},
+			xjson.Object{"hardware": map[string]any{"rate": 0.0}},
+			xjson.Object{"hardware": map[string]any{"rate": 0.0}},
 		),
 	)
 })

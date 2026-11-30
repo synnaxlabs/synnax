@@ -16,7 +16,7 @@ import (
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/table/versions/legacy"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v0"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // MigrateTable transforms the previous Table snapshot (v0) into the v1 Table.
@@ -48,7 +48,7 @@ func MigrateTable(ctx context.Context, old v0.Table) (Table, error) {
 		return Cell{
 			Key:     c.Key,
 			Variant: c.Variant,
-			Props:   msgpack.EncodedJSON(c.Props),
+			Props:   xjson.Object(c.Props),
 		}
 	})
 	return out, nil

@@ -18,8 +18,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/table/versions/v1"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/testutil"
 )
 
@@ -38,12 +38,12 @@ var _ = Describe("Codec", func() {
 			Entry("fully populated", v1.Cell{
 				Key:     "test_1",
 				Variant: "test_2",
-				Props:   msgpack.EncodedJSON{"key_3": "value_3"},
+				Props:   xjson.Object{"key_3": "value_3"},
 			}),
 			Entry("zero values", v1.Cell{
 				Key:     "",
 				Variant: "",
-				Props:   msgpack.EncodedJSON{},
+				Props:   xjson.Object{},
 			}),
 		)
 	})
@@ -98,7 +98,7 @@ var _ = Describe("Codec", func() {
 					"test_8": {
 						Key:     "test_9",
 						Variant: "test_10",
-						Props:   msgpack.EncodedJSON{"key_11": "value_11"},
+						Props:   xjson.Object{"key_11": "value_11"},
 					},
 				},
 			}),
@@ -124,7 +124,7 @@ func BenchmarkEncodeDecodeCell(b *testing.B) {
 	seed := v1.Cell{
 		Key:     "test_1",
 		Variant: "test_2",
-		Props:   msgpack.EncodedJSON{"key_3": "value_3"},
+		Props:   xjson.Object{"key_3": "value_3"},
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -185,7 +185,7 @@ func BenchmarkEncodeDecodeTable(b *testing.B) {
 			"test_8": {
 				Key:     "test_9",
 				Variant: "test_10",
-				Props:   msgpack.EncodedJSON{"key_11": "value_11"},
+				Props:   xjson.Object{"key_11": "value_11"},
 			},
 		},
 	}
@@ -209,7 +209,7 @@ func FuzzDecodeCell(f *testing.F) {
 		seed := v1.Cell{
 			Key:     "test_1",
 			Variant: "test_2",
-			Props:   msgpack.EncodedJSON{"key_3": "value_3"},
+			Props:   xjson.Object{"key_3": "value_3"},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -221,7 +221,7 @@ func FuzzDecodeCell(f *testing.F) {
 		seed := v1.Cell{
 			Key:     "",
 			Variant: "",
-			Props:   msgpack.EncodedJSON{},
+			Props:   xjson.Object{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -348,7 +348,7 @@ func FuzzDecodeTable(f *testing.F) {
 				"test_8": {
 					Key:     "test_9",
 					Variant: "test_10",
-					Props:   msgpack.EncodedJSON{"key_11": "value_11"},
+					Props:   xjson.Object{"key_11": "value_11"},
 				},
 			},
 		}

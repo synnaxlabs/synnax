@@ -18,8 +18,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/project/versions/v1"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/testutil"
 )
 
@@ -38,12 +38,12 @@ var _ = Describe("Codec", func() {
 			Entry("fully populated", v1.Project{
 				Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				Name:   "test_2",
-				Layout: msgpack.EncodedJSON{"key_3": "value_3"},
+				Layout: xjson.Object{"key_3": "value_3"},
 			}),
 			Entry("zero values", v1.Project{
 				Key:    uuid.Nil(),
 				Name:   "",
-				Layout: msgpack.EncodedJSON{},
+				Layout: xjson.Object{},
 			}),
 		)
 	})
@@ -53,7 +53,7 @@ func BenchmarkEncodeDecodeProject(b *testing.B) {
 	seed := v1.Project{
 		Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 		Name:   "test_2",
-		Layout: msgpack.EncodedJSON{"key_3": "value_3"},
+		Layout: xjson.Object{"key_3": "value_3"},
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -75,7 +75,7 @@ func FuzzDecodeProject(f *testing.F) {
 		seed := v1.Project{
 			Key:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			Name:   "test_2",
-			Layout: msgpack.EncodedJSON{"key_3": "value_3"},
+			Layout: xjson.Object{"key_3": "value_3"},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -87,7 +87,7 @@ func FuzzDecodeProject(f *testing.F) {
 		seed := v1.Project{
 			Key:    uuid.Nil(),
 			Name:   "",
-			Layout: msgpack.EncodedJSON{},
+			Layout: xjson.Object{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

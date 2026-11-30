@@ -17,7 +17,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/project/versions/v1"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/project/versions/v2"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -47,7 +47,7 @@ var _ = Describe("MigrateProject", func() {
 		Expect(migrateSeed(ctx, v1.Project{
 			Key:    key,
 			Name:   "Ops",
-			Layout: msgpack.EncodedJSON{"mosaic": "tree"},
+			Layout: xjson.Object{"mosaic": "tree"},
 		})).To(Equal(v2.Project{Key: key, Name: "Ops"}))
 	})
 

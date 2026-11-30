@@ -27,7 +27,6 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/payload"
@@ -57,7 +56,7 @@ type testConnectionArgs struct {
 	// Location is the host of the broker.
 	Location string `json:"location"`
 	// Properties are the connection properties of the broker device.
-	Properties msgpack.EncodedJSON `json:"properties"`
+	Properties xjson.Object `json:"properties"`
 }
 
 // test tests a connection to the broker of args one stage at a time: dial, TLS, and

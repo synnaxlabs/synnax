@@ -19,8 +19,8 @@ import (
 	. "github.com/onsi/gomega"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/testutil"
 )
 
@@ -64,7 +64,7 @@ var _ = Describe("Codec", func() {
 				Rack:       rack.Key(3),
 				Name:       "test_3",
 				Type:       "test_4",
-				Config:     msgpack.EncodedJSON{"key_5": "value_5"},
+				Config:     xjson.Object{"key_5": "value_5"},
 				ConfigHash: "test_6",
 				Internal:   true,
 				Snapshot:   false,
@@ -74,7 +74,7 @@ var _ = Describe("Codec", func() {
 				Rack:       rack.Key(0),
 				Name:       "",
 				Type:       "",
-				Config:     msgpack.EncodedJSON{},
+				Config:     xjson.Object{},
 				ConfigHash: "",
 				Internal:   false,
 				Snapshot:   false,
@@ -106,7 +106,7 @@ func BenchmarkEncodeDecodeTask(b *testing.B) {
 		Rack:       rack.Key(3),
 		Name:       "test_3",
 		Type:       "test_4",
-		Config:     msgpack.EncodedJSON{"key_5": "value_5"},
+		Config:     xjson.Object{"key_5": "value_5"},
 		ConfigHash: "test_6",
 		Internal:   true,
 		Snapshot:   false,
@@ -201,7 +201,7 @@ func FuzzDecodeTask(f *testing.F) {
 			Rack:       rack.Key(3),
 			Name:       "test_3",
 			Type:       "test_4",
-			Config:     msgpack.EncodedJSON{"key_5": "value_5"},
+			Config:     xjson.Object{"key_5": "value_5"},
 			ConfigHash: "test_6",
 			Internal:   true,
 			Snapshot:   false,
@@ -218,7 +218,7 @@ func FuzzDecodeTask(f *testing.F) {
 			Rack:       rack.Key(0),
 			Name:       "",
 			Type:       "",
-			Config:     msgpack.EncodedJSON{},
+			Config:     xjson.Object{},
 			ConfigHash: "",
 			Internal:   false,
 			Snapshot:   false,

@@ -23,8 +23,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret/grant"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
@@ -108,7 +108,7 @@ func ping(ctx context.Context, conn *grpc.ClientConn) error {
 func (s scanner) Exec(
 	ctx context.Context,
 	cmd task.Command,
-) (msgpack.EncodedJSON, error) {
+) (xjson.Object, error) {
 	switch cmd.Type {
 	case testConnectionCommand:
 		return nil, s.testConnection(ctx, cmd)
@@ -122,7 +122,7 @@ func (s scanner) Exec(
 				Description: err.Error(),
 			}
 		}
-		return msgpack.NewEncodedJSON(uploadResult{Status: key})
+		return xjson.NewObject(uploadResult{Status: key})
 	case listUploadsCommand:
 		var args listUploadsArgs
 		if err := cmd.Args.Unmarshal(&args); err != nil {
@@ -135,7 +135,7 @@ func (s scanner) Exec(
 		if err != nil {
 			return nil, err
 		}
-		return msgpack.NewEncodedJSON(listUploadsResult{Uploads: keys})
+		return xjson.NewObject(listUploadsResult{Uploads: keys})
 	default:
 		return nil, driver.ErrUnsupportedCommand
 	}
@@ -182,7 +182,7 @@ func (s scanner) testConnection(ctx context.Context, cmd task.Command) error {
 func (s scanner) listAssets(
 	ctx context.Context,
 	cmd task.Command,
-) (msgpack.EncodedJSON, error) {
+) (xjson.Object, error) {
 	var args listAssetsArgs
 	if err := cmd.Args.Unmarshal(&args); err != nil {
 		return nil, errors.Wrap(err, "invalid arguments")
@@ -222,7 +222,7 @@ func (s scanner) listAssets(
 	if res.Last, err = lastAsset(ctx, s.cfg.DB, s.cfg.Status, dev.Key); err != nil {
 		return nil, err
 	}
-	return msgpack.NewEncodedJSON(res)
+	return xjson.NewObject(res)
 }
 
 // withDevice connects to the Sift API of dev and calls f with the connection. f must

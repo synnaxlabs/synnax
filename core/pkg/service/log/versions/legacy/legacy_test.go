@@ -13,26 +13,26 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/log/versions/legacy"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("MigrateData", func() {
 	It("Should error on an unknown declared version", func() {
-		Expect(legacy.MigrateData(msgpack.EncodedJSON{"version": "99.0.0"})).
+		Expect(legacy.MigrateData(xjson.Object{"version": "99.0.0"})).
 			Error().To(MatchError(ContainSubstring("unknown log data version")))
 	})
 
 	It("Should error on an explicit empty version string", func() {
-		Expect(legacy.MigrateData(msgpack.EncodedJSON{"version": ""})).
+		Expect(legacy.MigrateData(xjson.Object{"version": ""})).
 			Error().To(MatchError(ContainSubstring("invalid version")))
 	})
 
 	It(
 		"Should leave an enum outside the closed set unchanged for the lift to default",
 		func() {
-			blob := msgpack.EncodedJSON{
+			blob := xjson.Object{
 				"version":  "1.0.0",
 				"channels": []any{map[string]any{"channel": 1, "notation": "garbage"}},
 			}
@@ -42,7 +42,7 @@ var _ = Describe("MigrateData", func() {
 	)
 
 	It("Should not reject a zero channel key (the chain skips validation)", func() {
-		blob := msgpack.EncodedJSON{
+		blob := xjson.Object{
 			"version":  "1.0.0",
 			"channels": []any{map[string]any{"channel": 0}},
 		}
@@ -52,7 +52,7 @@ var _ = Describe("MigrateData", func() {
 	})
 
 	It("Should lift a v0 payload forward to the latest", func() {
-		blob := msgpack.EncodedJSON{
+		blob := xjson.Object{
 			"version":       "0.0.0",
 			"channels":      []any{1, 2, 3},
 			"remoteCreated": true,
@@ -63,7 +63,7 @@ var _ = Describe("MigrateData", func() {
 	})
 
 	It("Should fall back to v0 when the blob carries no version field", func() {
-		blob := msgpack.EncodedJSON{"channels": []any{1, 2}}
+		blob := xjson.Object{"channels": []any{1, 2}}
 		result := MustSucceed(legacy.MigrateData(blob))
 		Expect(result.Channels).To(HaveLen(2))
 		Expect(result.Channels[0].Channel).To(BeEquivalentTo(1))

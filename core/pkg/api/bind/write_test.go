@@ -41,9 +41,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -1309,7 +1309,7 @@ var _ = Describe("Vouched records", func() {
 			Make:       sift.Make,
 			Model:      sift.Make,
 			Location:   "grpc-api.siftstack.com:443",
-			Properties: msgpack.EncodedJSON{"api_key": key.String()},
+			Properties: xjson.Object{"api_key": key.String()},
 		}
 	}
 
@@ -1343,7 +1343,7 @@ var _ = Describe("Vouched records", func() {
 			Make:       "opc",
 			Model:      "OPC UA",
 			Location:   "opc.tcp://plc:4840",
-			Properties: msgpack.EncodedJSON{"connection": conn},
+			Properties: xjson.Object{"connection": conn},
 		}
 	}
 	// createCertificate creates a stored certificate, with its private key when keyPEM
@@ -1507,7 +1507,7 @@ var _ = Describe("Vouched records", func() {
 			ctx SpecContext,
 		) {
 			dev := siftDevice()
-			dev.Properties = msgpack.EncodedJSON{}
+			dev.Properties = xjson.Object{}
 			create(ctx, &dev)
 			Expect(writeAs(ctx, other.ResourceID(), setRack(dev.Key))).To(Succeed())
 		})

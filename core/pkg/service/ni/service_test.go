@@ -24,7 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/patch"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -87,7 +87,7 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	channel := func(data msgpack.EncodedJSON) map[string]any {
+	channel := func(data xjson.Object) map[string]any {
 		GinkgoHelper()
 		channels, ok := data["channels"].([]any)
 		Expect(ok).To(BeTrue())
@@ -101,7 +101,7 @@ var _ = Describe("Service", func() {
 		It("Should store a decoded analog read config under the given key", func(
 			ctx SpecContext,
 		) {
-			key := MustSucceed(tasks.Create(ctx, svc.AnalogRead, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.AnalogRead, xjson.Object{
 				"sample_rate": 25,
 				"stream_rate": 5,
 				"channels":    []any{},
@@ -115,7 +115,7 @@ var _ = Describe("Service", func() {
 		It("Should apply analog read schema defaults to absent fields", func(
 			ctx SpecContext,
 		) {
-			key := MustSucceed(tasks.Create(ctx, svc.AnalogRead, msgpack.EncodedJSON{}))
+			key := MustSucceed(tasks.Create(ctx, svc.AnalogRead, xjson.Object{}))
 			data := MustSucceed(svc.AnalogRead.Read(ctx, db, key))
 			Expect(data["sample_rate"]).To(BeNumerically("==", 10))
 			Expect(data["stream_rate"]).To(BeNumerically("==", 5))
@@ -125,7 +125,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			key := MustSucceed(
-				tasks.Create(ctx, svc.AnalogWrite, msgpack.EncodedJSON{}),
+				tasks.Create(ctx, svc.AnalogWrite, xjson.Object{}),
 			)
 			data := MustSucceed(svc.AnalogWrite.Read(ctx, db, key))
 			Expect(data["state_rate"]).To(BeNumerically("==", 10))
@@ -135,7 +135,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			key := MustSucceed(
-				tasks.Create(ctx, svc.CounterRead, msgpack.EncodedJSON{}),
+				tasks.Create(ctx, svc.CounterRead, xjson.Object{}),
 			)
 			data := MustSucceed(svc.CounterRead.Read(ctx, db, key))
 			Expect(data["sample_rate"]).To(BeNumerically("==", 10))
@@ -145,7 +145,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			key := MustSucceed(
-				tasks.Create(ctx, svc.DigitalRead, msgpack.EncodedJSON{}),
+				tasks.Create(ctx, svc.DigitalRead, xjson.Object{}),
 			)
 			data := MustSucceed(svc.DigitalRead.Read(ctx, db, key))
 			Expect(data["sample_rate"]).To(BeNumerically("==", 10))
@@ -155,7 +155,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			key := MustSucceed(
-				tasks.Create(ctx, svc.DigitalWrite, msgpack.EncodedJSON{}),
+				tasks.Create(ctx, svc.DigitalWrite, xjson.Object{}),
 			)
 			data := MustSucceed(svc.DigitalWrite.Read(ctx, db, key))
 			Expect(data["state_rate"]).To(BeNumerically("==", 10))
@@ -164,7 +164,7 @@ var _ = Describe("Service", func() {
 		It("Should apply scanner schema defaults to absent fields", func(
 			ctx SpecContext,
 		) {
-			key := MustSucceed(tasks.Create(ctx, svc.Scanner, msgpack.EncodedJSON{}))
+			key := MustSucceed(tasks.Create(ctx, svc.Scanner, xjson.Object{}))
 			data := MustSucceed(svc.Scanner.Read(ctx, db, key))
 			Expect(data["rate"]).To(BeNumerically("==", 0.2))
 		})
@@ -172,7 +172,7 @@ var _ = Describe("Service", func() {
 		It("Should keep a deliberate zero on a grouped default", func(
 			ctx SpecContext,
 		) {
-			key := MustSucceed(tasks.Create(ctx, svc.AnalogRead, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.AnalogRead, xjson.Object{
 				"channels": []any{map[string]any{
 					"type":  "ai_voltage",
 					"range": map[string]any{"lower": -10, "upper": 0},
@@ -200,7 +200,7 @@ var _ = Describe("Service", func() {
 		It("Should fill a grouped default when every member is zero", func(
 			ctx SpecContext,
 		) {
-			key := MustSucceed(tasks.Create(ctx, svc.AnalogRead, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.AnalogRead, xjson.Object{
 				"channels": []any{map[string]any{"type": "ai_voltage"}},
 			}))
 			data := MustSucceed(svc.AnalogRead.Read(ctx, db, key))
@@ -214,7 +214,7 @@ var _ = Describe("Service", func() {
 		It("Should keep a deliberate zero on a counter channel range", func(
 			ctx SpecContext,
 		) {
-			key := MustSucceed(tasks.Create(ctx, svc.CounterRead, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.CounterRead, xjson.Object{
 				"channels": []any{map[string]any{
 					"type":  "ci_velocity_linear",
 					"range": map[string]any{"lower": -10, "upper": 0},
@@ -231,7 +231,7 @@ var _ = Describe("Service", func() {
 		It("Should fill a counter channel range when both bounds are zero", func(
 			ctx SpecContext,
 		) {
-			key := MustSucceed(tasks.Create(ctx, svc.CounterRead, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.CounterRead, xjson.Object{
 				"channels": []any{map[string]any{"type": "ci_frequency"}},
 			}))
 			data := MustSucceed(svc.CounterRead.Read(ctx, db, key))
@@ -248,7 +248,7 @@ var _ = Describe("Service", func() {
 				ctx SpecContext,
 			) {
 				Expect(
-					svc.AnalogRead.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+					svc.AnalogRead.Prepare(ctx, db, uuid.New(), "", xjson.Object{
 						"channels": []any{map[string]any{
 							"type":            "ai_voltage",
 							"terminal_config": "BOGUS",
@@ -270,7 +270,7 @@ var _ = Describe("Service", func() {
 						db,
 						uuid.New(),
 						"",
-						msgpack.EncodedJSON{
+						xjson.Object{
 							"channels": []any{map[string]any{
 								"type": "ao_voltage",
 								"custom_scale": map[string]any{
@@ -289,7 +289,7 @@ var _ = Describe("Service", func() {
 			"Should reject a voltage-mode sensitivity unit on a charge accelerometer",
 			func(ctx SpecContext) {
 				Expect(
-					svc.AnalogRead.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+					svc.AnalogRead.Prepare(ctx, db, uuid.New(), "", xjson.Object{
 						"channels": []any{map[string]any{
 							"type":              "ai_accel_charge",
 							"sensitivity_units": "mVoltsPerG",
@@ -313,7 +313,7 @@ var _ = Describe("Service", func() {
 						db,
 						uuid.New(),
 						"",
-						msgpack.EncodedJSON{
+						xjson.Object{
 							"channels": []any{map[string]any{
 								"type":  "ci_frequency",
 								"units": "BOGUS",
@@ -327,7 +327,7 @@ var _ = Describe("Service", func() {
 
 		It("Should reject a digital read line above 31", func(ctx SpecContext) {
 			Expect(
-				svc.DigitalRead.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+				svc.DigitalRead.Prepare(ctx, db, uuid.New(), "", xjson.Object{
 					"channels": []any{map[string]any{"port": 0, "line": 32}},
 				}),
 			).Error().
@@ -342,7 +342,7 @@ var _ = Describe("Service", func() {
 						db,
 						uuid.New(),
 						"",
-						msgpack.EncodedJSON{
+						xjson.Object{
 							"channels": []any{map[string]any{
 								"type":      "ao_func_gen",
 								"frequency": frequency,
@@ -359,7 +359,7 @@ var _ = Describe("Service", func() {
 		It("Should reject an edit that sets a stored frequency to 0", func(
 			ctx SpecContext,
 		) {
-			key := MustSucceed(tasks.Create(ctx, svc.AnalogWrite, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.AnalogWrite, xjson.Object{
 				"channels": []any{map[string]any{
 					"type":      "ao_func_gen",
 					"key":       "gen",
@@ -378,7 +378,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			Expect(
-				svc.AnalogWrite.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+				svc.AnalogWrite.Prepare(ctx, db, uuid.New(), "", xjson.Object{
 					"channels": []any{map[string]any{
 						"type":      "ao_func_gen",
 						"frequency": 2.5,
@@ -389,7 +389,7 @@ var _ = Describe("Service", func() {
 
 		DescribeTable("Should reject a channel whose minimum is not below its maximum",
 			func(ctx SpecContext, store func() config.Store, ch map[string]any) {
-				Expect(store().Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+				Expect(store().Prepare(ctx, db, uuid.New(), "", xjson.Object{
 					"channels": []any{ch},
 				})).Error().To(MatchError(ContainSubstring(
 					"must be less than upper",
@@ -421,7 +421,7 @@ var _ = Describe("Service", func() {
 				wantMin, wantMax float64,
 			) {
 				out := MustSucceed(
-					store().Normalize(ctx, db, version, msgpack.EncodedJSON{
+					store().Normalize(ctx, db, version, xjson.Object{
 						"channels": []any{ch},
 					}),
 				)
@@ -467,7 +467,7 @@ var _ = Describe("Service", func() {
 
 		It("Should reject a digital write line above 31", func(ctx SpecContext) {
 			Expect(
-				svc.DigitalWrite.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+				svc.DigitalWrite.Prepare(ctx, db, uuid.New(), "", xjson.Object{
 					"channels": []any{map[string]any{"port": 0, "line": 32}},
 				}),
 			).Error().
@@ -476,7 +476,7 @@ var _ = Describe("Service", func() {
 	})
 	Describe("Explicit zeros", func() {
 		It("Should keep a linear custom scale slope of 0", func(ctx SpecContext) {
-			key := MustSucceed(tasks.Create(ctx, svc.AnalogRead, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.AnalogRead, xjson.Object{
 				"channels": []any{map[string]any{
 					"type": "ai_voltage",
 					"key":  "ai",
@@ -496,7 +496,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			out := MustSucceed(svc.CounterRead.Normalize(ctx, db, v2.Version,
-				msgpack.EncodedJSON{"channels": []any{map[string]any{
+				xjson.Object{"channels": []any{map[string]any{
 					"type":    "ci_frequency",
 					"key":     "ci",
 					"divisor": 0,
@@ -508,7 +508,7 @@ var _ = Describe("Service", func() {
 		It("Should fill the default range when an edit removes it", func(
 			ctx SpecContext,
 		) {
-			key := MustSucceed(tasks.Create(ctx, svc.AnalogRead, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.AnalogRead, xjson.Object{
 				"channels": []any{map[string]any{
 					"type":  "ai_voltage",
 					"key":   "ai",
@@ -533,7 +533,7 @@ var _ = Describe("Service", func() {
 
 	DescribeTable("Should reject a scan config whose rate is not positive",
 		func(ctx SpecContext, rate float64) {
-			Expect(svc.Scanner.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+			Expect(svc.Scanner.Prepare(ctx, db, uuid.New(), "", xjson.Object{
 				"rate": rate,
 			})).Error().To(MatchError(ContainSubstring("rate: must be greater than 0")))
 		},
@@ -549,7 +549,7 @@ var _ = Describe("Service", func() {
 				svc.CounterRead,
 				svc.DigitalRead,
 			} {
-				Expect(store.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+				Expect(store.Prepare(ctx, db, uuid.New(), "", xjson.Object{
 					"sample_rate": sampleRate,
 					"stream_rate": streamRate,
 				})).Error().To(MatchError(ContainSubstring(msg)), store.Type())
@@ -574,7 +574,7 @@ var _ = Describe("Service", func() {
 	DescribeTable("Should reject a write config whose state rate is not positive",
 		func(ctx SpecContext, rate float64) {
 			for _, store := range []config.Store{svc.AnalogWrite, svc.DigitalWrite} {
-				Expect(store.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+				Expect(store.Prepare(ctx, db, uuid.New(), "", xjson.Object{
 					"state_rate": rate,
 				})).Error().To(
 					MatchError(ContainSubstring("state_rate: must be greater than 0")),

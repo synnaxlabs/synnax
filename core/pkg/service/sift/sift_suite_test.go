@@ -43,6 +43,7 @@ import (
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -163,10 +164,10 @@ func factoryConfig() sift.FactoryConfig {
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 // toJSON converts v into the map a stored device or command holds.
-func toJSON(v any) msgpack.EncodedJSON {
+func toJSON(v any) xjson.Object {
 	GinkgoHelper()
 	b := MustSucceed(json.Marshal(v))
-	var m msgpack.EncodedJSON
+	var m xjson.Object
 	Expect(json.Unmarshal(b, &m)).To(Succeed())
 	return m
 }
@@ -245,7 +246,7 @@ func deleteAfterSpec(dev device.Device) {
 // newTask stores and returns a task of typ holding cfg. newTask skips task.Writer,
 // which writes a status of its own, so a spec sees only the statuses the factory
 // writes.
-func newTask(ctx context.Context, typ string, cfg msgpack.EncodedJSON) task.Task {
+func newTask(ctx context.Context, typ string, cfg xjson.Object) task.Task {
 	GinkgoHelper()
 	t := task.Task{
 		Key:    uuid.New(),

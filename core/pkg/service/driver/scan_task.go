@@ -24,9 +24,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/config"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/observe"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -42,7 +42,7 @@ type Scanner[R any] interface {
 	// error is not nil. It returns ErrUnsupportedCommand for a command it does not
 	// know. The task runs one Exec at a time, apart from the command loop of the
 	// driver, and cancels ctx when the task stops.
-	Exec(ctx context.Context, cmd task.Command) (msgpack.EncodedJSON, error)
+	Exec(ctx context.Context, cmd task.Command) (xjson.Object, error)
 }
 
 // replyLimit is the most bytes of JSON in the answer to a command. The task stores an

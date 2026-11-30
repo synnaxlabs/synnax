@@ -25,8 +25,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/filter"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -567,7 +567,7 @@ var _ = Describe("Service", func() {
 					Make:     "opc",
 					Model:    "OPC UA",
 					Name:     "PLC",
-					Properties: msgpack.EncodedJSON{"connection": map[string]any{
+					Properties: xjson.Object{"connection": map[string]any{
 						"server_certificate": c.Base().Key.String(),
 					}},
 				}

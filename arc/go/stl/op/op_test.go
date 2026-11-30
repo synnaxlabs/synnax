@@ -18,7 +18,7 @@ import (
 	"github.com/synnaxlabs/arc/stl/op"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -37,7 +37,7 @@ var _ = Describe("OP", func() {
 					{Key: "rhs"},
 					{Key: "op"},
 				},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"lhs": {"type": "lhs"},
 					"rhs": {"type": "rhs"},
 					"op":  {"type": t},
@@ -477,7 +477,7 @@ var _ = Describe("OP", func() {
 					{Key: "input"},
 					{Key: "op"},
 				},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"input": {"type": "input"},
 					"op":    {"type": t},
 				},
@@ -551,7 +551,7 @@ var _ = Describe("OP", func() {
 					{Key: "rhs"},
 					{Key: "op"},
 				},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"lhs": {"type": "lhs"},
 					"rhs": {"type": "rhs"},
 					"op":  {"type": "ge"},
@@ -611,7 +611,7 @@ var _ = Describe("OP", func() {
 					{Key: "rhs"},
 					{Key: "op"},
 				},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"lhs": {"type": "lhs"},
 					"rhs": {"type": "rhs"},
 					"op":  {"type": "eq"},
@@ -672,7 +672,7 @@ var _ = Describe("OP", func() {
 					{Key: "rhs"},
 					{Key: "op"},
 				},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"lhs": {"type": "lhs"},
 					"rhs": {"type": "rhs"},
 					"op":  {"type": "or"},
@@ -733,7 +733,7 @@ var _ = Describe("OP", func() {
 					{Key: "rhs"},
 					{Key: "op"},
 				},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"lhs": {"type": "lhs"},
 					"rhs": {"type": "rhs"},
 					"op":  {"type": "and"},
@@ -794,7 +794,7 @@ var _ = Describe("OP", func() {
 					{Key: "rhs"},
 					{Key: "op"},
 				},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"lhs": {"type": "lhs"},
 					"rhs": {"type": "rhs"},
 					"op":  {"type": "or"},
@@ -856,7 +856,7 @@ var _ = Describe("OP", func() {
 					{Key: "rhs"},
 					{Key: "op"},
 				},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"lhs": {"type": "lhs"},
 					"rhs": {"type": "rhs"},
 					"op":  {"type": "and"},
@@ -919,7 +919,7 @@ var _ = Describe("Literal inputs", func() {
 		func(ctx SpecContext) {
 			g := graph.Graph{
 				Nodes: []graph.Node{{Key: "rhs"}, {Key: "op"}},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"rhs": {"type": "rhs"},
 					"op":  {"type": "gt", "a": 5.0},
 				},

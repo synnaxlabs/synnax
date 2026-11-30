@@ -23,8 +23,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/set"
 	"go.uber.org/zap"
 )
@@ -61,9 +61,9 @@ var retiredTypes = set.New("sequence", "heartbeat", "opcScanner", "Rack State")
 
 // hashConfig is a frozen copy of the config hash as of this version: xxhash64 of the
 // JSON encoding as 16 lowercase hex characters.
-func hashConfig(config msgpack.EncodedJSON) (string, error) {
+func hashConfig(config xjson.Object) (string, error) {
 	if config == nil {
-		config = msgpack.EncodedJSON{}
+		config = xjson.Object{}
 	}
 	b, err := json.Marshal(map[string]any(config), json.Deterministic(true))
 	if err != nil {
@@ -74,8 +74,8 @@ func hashConfig(config msgpack.EncodedJSON) (string, error) {
 
 // configContent is a frozen copy of the hash input rule as of this version: the
 // canonical config without the record key.
-func configContent(config msgpack.EncodedJSON) msgpack.EncodedJSON {
-	content := make(msgpack.EncodedJSON, len(config))
+func configContent(config xjson.Object) xjson.Object {
+	content := make(xjson.Object, len(config))
 	for k, v := range config {
 		if k != "key" {
 			content[k] = v

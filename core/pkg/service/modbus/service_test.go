@@ -24,7 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -37,7 +37,7 @@ func register(fields map[string]any) map[string]any {
 }
 
 // channel returns the only channel of a normalized or stored config.
-func channel(cfg msgpack.EncodedJSON) map[string]any {
+func channel(cfg xjson.Object) map[string]any {
 	GinkgoHelper()
 	chs, ok := cfg["channels"].([]any)
 	Expect(ok).To(BeTrue())
@@ -107,7 +107,7 @@ var _ = Describe("Service", func() {
 		) {
 			Expect(tasks.CreateDevice(ctx, "dev-1")).To(Succeed())
 			ch := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 1))[0]
-			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.Read, xjson.Object{
 				"device":      "dev-1",
 				"sample_rate": 25,
 				"channels": []any{map[string]any{
@@ -126,7 +126,7 @@ var _ = Describe("Service", func() {
 		It("Should apply read config schema defaults to absent fields", func(
 			ctx SpecContext,
 		) {
-			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{}))
+			key := MustSucceed(tasks.Create(ctx, svc.Read, xjson.Object{}))
 			data := MustSucceed(svc.Read.Read(ctx, db, key))
 			Expect(data["sample_rate"]).To(BeNumerically("==", 10))
 			Expect(data["stream_rate"]).To(BeNumerically("==", 5))
@@ -135,7 +135,7 @@ var _ = Describe("Service", func() {
 		It("Should apply write channel schema defaults to absent fields", func(
 			ctx SpecContext,
 		) {
-			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.Write, xjson.Object{
 				"channels": []any{map[string]any{
 					"type": "holding_register",
 					"key":  "chan-1",
@@ -150,7 +150,7 @@ var _ = Describe("Service", func() {
 		It("Should apply scan config schema defaults to absent fields", func(
 			ctx SpecContext,
 		) {
-			key := MustSucceed(tasks.Create(ctx, svc.Scan, msgpack.EncodedJSON{}))
+			key := MustSucceed(tasks.Create(ctx, svc.Scan, xjson.Object{}))
 			data := MustSucceed(svc.Scan.Read(ctx, db, key))
 			Expect(data["rate"]).To(BeNumerically("==", 0.2))
 		})
@@ -164,7 +164,7 @@ var _ = Describe("Service", func() {
 			) {
 				key := uuid.New()
 				write := func(bit int) error {
-					_, err := store().Prepare(ctx, db, key, "", msgpack.EncodedJSON{
+					_, err := store().Prepare(ctx, db, key, "", xjson.Object{
 						"channels": []any{map[string]any{
 							"type":    channelType,
 							"key":     "chan-1",
@@ -204,7 +204,7 @@ var _ = Describe("Service", func() {
 				dataType string,
 				msg string,
 			) {
-				Expect(store().Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+				Expect(store().Prepare(ctx, db, uuid.New(), "", xjson.Object{
 					"channels": []any{map[string]any{
 						"type":          channelType,
 						"key":           "chan-1",
@@ -250,7 +250,7 @@ var _ = Describe("Service", func() {
 		DescribeTable("Should accept every numeric register value type",
 			func(ctx SpecContext, store func() config.Store, dataType string) {
 				MustSucceed(
-					store().Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+					store().Prepare(ctx, db, uuid.New(), "", xjson.Object{
 						"channels": []any{
 							register(map[string]any{"data_type": dataType}),
 						},
@@ -289,7 +289,7 @@ var _ = Describe("Service", func() {
 		It("Should store a channel with no override without swap fields", func(
 			ctx SpecContext,
 		) {
-			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.Read, xjson.Object{
 				"channels": []any{register(nil)},
 			}))
 			ch := channel(MustSucceed(svc.Read.Read(ctx, db, key)))
@@ -298,7 +298,7 @@ var _ = Describe("Service", func() {
 		})
 
 		It("Should keep an explicit override, false included", func(ctx SpecContext) {
-			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.Write, xjson.Object{
 				"channels": []any{register(map[string]any{
 					"bytes_swapped": false,
 					"words_swapped": true,
@@ -314,7 +314,7 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext, store func() config.Store) {
 				ch := channel(MustSucceed(store().Normalize(ctx, db,
 					v1.Version,
-					msgpack.EncodedJSON{"channels": []any{register(map[string]any{
+					xjson.Object{"channels": []any{register(map[string]any{
 						"bytes_swapped": false,
 						"words_swapped": true,
 					})}},
@@ -330,7 +330,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			ch := channel(
-				MustSucceed(svc.Read.Normalize(ctx, db, 0, msgpack.EncodedJSON{
+				MustSucceed(svc.Read.Normalize(ctx, db, 0, xjson.Object{
 					"channels": []any{map[string]any{
 						"type":       "holding_register_input",
 						"key":        "chan-1",
@@ -389,7 +389,7 @@ var _ = Describe("Service", func() {
 		It("Should refuse a config that names a channel that does not exist", func(
 			ctx SpecContext,
 		) {
-			Expect(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+			Expect(tasks.Create(ctx, svc.Read, xjson.Object{
 				"channels": []any{map[string]any{
 					"type":    "coil",
 					"key":     "chan-1",
@@ -403,7 +403,7 @@ var _ = Describe("Service", func() {
 		It("Should refuse a config that names a device that does not exist", func(
 			ctx SpecContext,
 		) {
-			Expect(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+			Expect(tasks.Create(ctx, svc.Write, xjson.Object{
 				"device": "missing",
 			})).Error().To(MatchError(
 				ContainSubstring("device: device missing does not exist"),
@@ -415,7 +415,7 @@ var _ = Describe("Service", func() {
 		) {
 			ch := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 1))[0]
 			out := MustSucceed(svc.Read.Normalize(ctx, db, svc.Read.Version(),
-				msgpack.EncodedJSON{
+				xjson.Object{
 					"device": "missing",
 					"channels": []any{
 						map[string]any{"type": "coil", "key": "a", "channel": ch},
@@ -510,7 +510,7 @@ var _ = Describe("Service", func() {
 
 	DescribeTable("Should reject a scan config whose rate is not positive",
 		func(ctx SpecContext, rate float64) {
-			Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+			Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", xjson.Object{
 				"rate": rate,
 			})).Error().To(MatchError(ContainSubstring("rate: must be greater than 0")))
 		},
@@ -521,7 +521,7 @@ var _ = Describe("Service", func() {
 	DescribeTable(
 		"Should reject a read config with an invalid rate",
 		func(ctx SpecContext, sampleRate, streamRate float64, msg string) {
-			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", xjson.Object{
 				"sample_rate": sampleRate,
 				"stream_rate": streamRate,
 			})).Error().To(MatchError(ContainSubstring(msg)))
@@ -546,7 +546,7 @@ var _ = Describe("Service", func() {
 	// sample rate. The Driver refuses it on start.
 	It("Should store a read config whose stream rate is above its sample rate",
 		func(ctx SpecContext) {
-			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", xjson.Object{
 				"sample_rate": 10.0,
 				"stream_rate": 20.0,
 			})).Error().ToNot(HaveOccurred())

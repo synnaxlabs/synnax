@@ -15,7 +15,7 @@ package legacy
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config/legacy"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // LastVersion is the newest legacy EtherCAT shape. The typed shape sits directly
@@ -31,8 +31,8 @@ var Write = legacy.Rewrite{Post: subIndex}
 // Scan converts the stored driver scan form.
 var Scan = legacy.Scan
 
-func subIndex(config msgpack.EncodedJSON) {
-	legacy.EachChild(config, "channels", func(ch msgpack.EncodedJSON) {
+func subIndex(config xjson.Object) {
+	legacy.EachChild(config, "channels", func(ch xjson.Object) {
 		legacy.RenameKey(ch, "subindex", "sub_index")
 	})
 }

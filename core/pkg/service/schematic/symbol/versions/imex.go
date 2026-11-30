@@ -17,7 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/legacy"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v2"
 	"github.com/synnaxlabs/x/defaults"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // DecodeImExEnvelope materializes env's body as a current-version Symbol, keyless and
@@ -57,7 +57,7 @@ func DecodeImExEnvelope(ctx context.Context, env imex.Envelope) (Symbol, error) 
 // decodeConsoleEnvelope lifts a Console-written symbol envelope to a current-version
 // Symbol.
 func decodeConsoleEnvelope(ctx context.Context, env imex.Envelope) (Symbol, error) {
-	body, err := env.Decode[msgpack.EncodedJSON]()
+	body, err := env.Decode[xjson.Object]()
 	if err != nil {
 		return Symbol{}, err
 	}

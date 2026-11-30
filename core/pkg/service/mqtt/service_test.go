@@ -33,7 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -153,11 +153,11 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext, store func(*mqtt.Service) config.Store) {
 				s := store(svc)
 				Expect(s.Version()).To(BeEquivalentTo(3))
-				MustSucceed(s.Normalize(ctx, db, 1, msgpack.EncodedJSON{}))
-				MustSucceed(s.Normalize(ctx, db, 2, msgpack.EncodedJSON{}))
-				MustSucceed(s.Normalize(ctx, db, 3, msgpack.EncodedJSON{}))
+				MustSucceed(s.Normalize(ctx, db, 1, xjson.Object{}))
+				MustSucceed(s.Normalize(ctx, db, 2, xjson.Object{}))
+				MustSucceed(s.Normalize(ctx, db, 3, xjson.Object{}))
 				newer := " version 4 is newer than this Core supports (latest: 3)"
-				Expect(s.Normalize(ctx, db, 4, msgpack.EncodedJSON{})).Error().
+				Expect(s.Normalize(ctx, db, 4, xjson.Object{})).Error().
 					To(MatchError(ContainSubstring(s.Type() + newer)))
 			},
 			Entry("read", func(s *mqtt.Service) config.Store { return s.Read }),
@@ -182,7 +182,7 @@ var _ = Describe("Service", func() {
 			}))
 			plain["qos"] = "exactly_once"
 			plain["retained_ignored"] = true
-			cfg := msgpack.EncodedJSON{"device": "broker-1", "entries": []any{
+			cfg := xjson.Object{"device": "broker-1", "entries": []any{
 				plain,
 				map[string]any{
 					"key":       "tag",
@@ -209,7 +209,7 @@ var _ = Describe("Service", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return icds.NewWriter(tx).Create(ctx, &ic)
 			})).To(Succeed())
-			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.Read, xjson.Object{
 				"device": "broker-1",
 				"entries": []any{map[string]any{
 					"key":   "entry-1",
@@ -230,7 +230,7 @@ var _ = Describe("Service", func() {
 		})
 
 		It("Should reject a null read entry", func(ctx SpecContext) {
-			Expect(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+			Expect(tasks.Create(ctx, svc.Read, xjson.Object{
 				"entries": []any{nil},
 			})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
@@ -239,7 +239,7 @@ var _ = Describe("Service", func() {
 		})
 
 		It("Should store a Sparkplug read entry", func(ctx SpecContext) {
-			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.Read, xjson.Object{
 				"entries": []any{map[string]any{
 					"key":       "entry-1",
 					"type":      "sparkplug",
@@ -258,7 +258,7 @@ var _ = Describe("Service", func() {
 		It("Should apply scan config schema defaults to absent fields", func(
 			ctx SpecContext,
 		) {
-			key := MustSucceed(tasks.Create(ctx, svc.Scan, msgpack.EncodedJSON{}))
+			key := MustSucceed(tasks.Create(ctx, svc.Scan, xjson.Object{}))
 			data := MustSucceed(svc.Scan.Read(ctx, db, key))
 			Expect(data["rate"]).To(BeNumerically("==", 0.2))
 		})
@@ -266,7 +266,7 @@ var _ = Describe("Service", func() {
 		It("Should default an edge node tag to the double type", func(
 			ctx SpecContext,
 		) {
-			key := MustSucceed(tasks.Create(ctx, svc.Edge, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.Edge, xjson.Object{
 				"group":     "plant",
 				"edge_node": "synnax",
 				"tags":      []any{map[string]any{"key": "tag-1", "name": "pressure"}},
@@ -280,7 +280,7 @@ var _ = Describe("Service", func() {
 		It("Should return the validation error for an invalid QoS", func(
 			ctx SpecContext,
 		) {
-			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", xjson.Object{
 				"entries": []any{map[string]any{"type": "plain", "qos": "twice"}},
 			})).Error().
 				To(MatchError(ContainSubstring("twice")))
@@ -289,7 +289,7 @@ var _ = Describe("Service", func() {
 		It("Should return the validation error for an unknown entry type", func(
 			ctx SpecContext,
 		) {
-			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", xjson.Object{
 				"entries": []any{map[string]any{"type": "amqp"}},
 			})).Error().
 				To(MatchError(ContainSubstring("amqp")))
@@ -381,15 +381,15 @@ var _ = Describe("Service", func() {
 			}
 		}
 
-		readConfigOf := func(entries ...map[string]any) msgpack.EncodedJSON {
+		readConfigOf := func(entries ...map[string]any) xjson.Object {
 			list := make([]any, len(entries))
 			for i, e := range entries {
 				list[i] = e
 			}
-			return msgpack.EncodedJSON{"entries": list}
+			return xjson.Object{"entries": list}
 		}
 
-		prepare := func(ctx context.Context, cfg msgpack.EncodedJSON) error {
+		prepare := func(ctx context.Context, cfg xjson.Object) error {
 			_, err := svc.Read.Prepare(ctx, db, uuid.New(), "Pump", cfg)
 			return err
 		}
@@ -666,8 +666,8 @@ var _ = Describe("Service", func() {
 		Describe("Import", func() {
 			// v1 is a v1 read config with one plain entry that reads an index field
 			// and a field into channels, and holds a disabled field.
-			v1 := func(idx, value channel.Channel) msgpack.EncodedJSON {
-				return msgpack.EncodedJSON{"entries": []any{map[string]any{
+			v1 := func(idx, value channel.Channel) xjson.Object {
+				return xjson.Object{"entries": []any{map[string]any{
 					"key":   "entry-1",
 					"type":  "plain",
 					"topic": "plant/level",
@@ -750,7 +750,7 @@ var _ = Describe("Service", func() {
 			It("Should leave a v1 config with no plain entry without an ICD",
 				func(ctx SpecContext) {
 					data := MustSucceed(
-						svc.Read.Normalize(ctx, db, 1, msgpack.EncodedJSON{
+						svc.Read.Normalize(ctx, db, 1, xjson.Object{
 							"entries": []any{map[string]any{
 								"key":       "tag",
 								"type":      "sparkplug",
@@ -907,8 +907,8 @@ var _ = Describe("Service", func() {
 		Describe("Import", func() {
 			// v2 is a v2 write config with one plain target that sends a command
 			// channel and a static unit.
-			v2 := func(command map[string]any) msgpack.EncodedJSON {
-				return msgpack.EncodedJSON{"targets": []any{map[string]any{
+			v2 := func(command map[string]any) xjson.Object {
+				return xjson.Object{"targets": []any{map[string]any{
 					"key":      "target-1",
 					"type":     "plain",
 					"topic":    "plant/valve",
@@ -988,7 +988,7 @@ var _ = Describe("Service", func() {
 			It("Should leave a v2 config with no plain target without an ICD",
 				func(ctx SpecContext) {
 					data := MustSucceed(
-						svc.Write.Normalize(ctx, db, 2, msgpack.EncodedJSON{
+						svc.Write.Normalize(ctx, db, 2, xjson.Object{
 							"targets": []any{map[string]any{
 								"key":       "tag",
 								"type":      "sparkplug",
@@ -1011,7 +1011,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			_, _, target := createSetpoint(ctx)
-			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.Write, xjson.Object{
 				"targets": []any{target},
 			}))
 			data := MustSucceed(svc.Write.Read(ctx, db, key))
@@ -1026,7 +1026,7 @@ var _ = Describe("Service", func() {
 				_, _, target := createSetpoint(
 					ctx, jsonField("unit", "/unit", icd.StringJSONField{}),
 				)
-				Expect(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+				Expect(tasks.Create(ctx, svc.Write, xjson.Object{
 					"targets": []any{target},
 				})).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
@@ -1045,7 +1045,7 @@ var _ = Describe("Service", func() {
 			bindings, ok := message["bindings"].([]any)
 			Expect(ok).To(BeTrue())
 			message["bindings"] = append(bindings, nil)
-			Expect(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+			Expect(tasks.Create(ctx, svc.Write, xjson.Object{
 				"targets": []any{target},
 			})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
@@ -1074,7 +1074,7 @@ var _ = Describe("Service", func() {
 
 			It("Should store a fixed value for a field that has no default",
 				func(ctx SpecContext) {
-					key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+					key := MustSucceed(tasks.Create(ctx, svc.Write, xjson.Object{
 						"targets": []any{
 							fixedTarget(ctx, degC),
 						},
@@ -1095,7 +1095,7 @@ var _ = Describe("Service", func() {
 		It("Should change the config hash when the format of a message that a target "+
 			"sends changes", func(ctx SpecContext) {
 			ic, m, target := createSetpoint(ctx)
-			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.Write, xjson.Object{
 				"targets": []any{target},
 			}))
 			before := MustSucceed(svc.Write.Hash(ctx, db, key))
@@ -1116,7 +1116,7 @@ var _ = Describe("Service", func() {
 				"a target on the task status",
 			func(ctx SpecContext) {
 				ic, m, target := createSetpoint(ctx)
-				key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+				key := MustSucceed(tasks.Create(ctx, svc.Write, xjson.Object{
 					"targets": []any{target},
 				}))
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -1147,7 +1147,7 @@ var _ = Describe("Service", func() {
 			ic, m, _ := createSetpoint(
 				ctx, jsonField("unit", "/unit", icd.StringJSONField{}),
 			)
-			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.Write, xjson.Object{
 				"targets": []any{
 					messageTarget(
 						"plant/x",
@@ -1183,7 +1183,7 @@ var _ = Describe("Service", func() {
 		It("Should keep a target whose message an ICD edit removes and report it on "+
 			"the task status", func(ctx SpecContext) {
 			ic, m, target := createSetpoint(ctx)
-			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.Write, xjson.Object{
 				"targets": []any{target},
 			}))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -1202,7 +1202,7 @@ var _ = Describe("Service", func() {
 
 	DescribeTable("Should reject a scan config whose rate is not positive",
 		func(ctx SpecContext, rate float64) {
-			Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+			Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", xjson.Object{
 				"rate": rate,
 			})).Error().To(MatchError(ContainSubstring("rate: must be greater than 0")))
 		},

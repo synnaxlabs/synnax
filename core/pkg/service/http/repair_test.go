@@ -17,7 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -46,7 +46,7 @@ var _ = Describe("Upgrade repair", func() {
 	})
 
 	// shipped returns a write config in the shape that a released Core stored.
-	shipped := func(endpoint map[string]any) msgpack.EncodedJSON {
+	shipped := func(endpoint map[string]any) xjson.Object {
 		ep := map[string]any{
 			"key":          "ep",
 			"method":       "POST",
@@ -57,11 +57,11 @@ var _ = Describe("Upgrade repair", func() {
 			"fields":       []any{},
 		}
 		maps.Copy(ep, endpoint)
-		return msgpack.EncodedJSON{"device": dev, "endpoints": []any{ep}}
+		return xjson.Object{"device": dev, "endpoints": []any{ep}}
 	}
 	// upgrade runs a shipped config through the import repair and the save checks, as
 	// the task upgrade does.
-	upgrade := func(ctx SpecContext, data msgpack.EncodedJSON) error {
+	upgrade := func(ctx SpecContext, data xjson.Object) error {
 		normalized, err := svc.Write.Normalize(ctx, db, 2, data)
 		if err != nil {
 			return err
@@ -69,7 +69,7 @@ var _ = Describe("Upgrade repair", func() {
 		_, err = svc.Write.Prepare(ctx, db, uuid.New(), "Valve", normalized)
 		return err
 	}
-	first := func(normalized msgpack.EncodedJSON) map[string]any {
+	first := func(normalized xjson.Object) map[string]any {
 		GinkgoHelper()
 		eps, ok := normalized["endpoints"].([]any)
 		Expect(ok).To(BeTrue())
@@ -77,7 +77,7 @@ var _ = Describe("Upgrade repair", func() {
 		Expect(ok).To(BeTrue())
 		return ep
 	}
-	endpoint := func(ctx SpecContext, data msgpack.EncodedJSON) map[string]any {
+	endpoint := func(ctx SpecContext, data xjson.Object) map[string]any {
 		GinkgoHelper()
 		return first(MustSucceed(svc.Write.Normalize(ctx, db, 2, data)))
 	}
@@ -172,7 +172,7 @@ var _ = Describe("Upgrade repair", func() {
 	)
 
 	It("Should repair a shipped read config", func(ctx SpecContext) {
-		data := msgpack.EncodedJSON{
+		data := xjson.Object{
 			"device": dev,
 			"rate":   1,
 			"endpoints": []any{map[string]any{

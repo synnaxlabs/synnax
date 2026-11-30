@@ -49,9 +49,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/filter"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -127,7 +127,7 @@ func alertsNaming(routingKey secret.Key) task.Task {
 		Type:   pagerduty.AlertTaskType,
 		Rack:   svc.Rack.EmbeddedKey,
 		Name:   "Alerts",
-		Config: msgpack.EncodedJSON{"routing_key": routingKey.String()},
+		Config: xjson.Object{"routing_key": routingKey.String()},
 	}
 }
 
@@ -519,7 +519,7 @@ var _ = Describe("Retrieve", func() {
 				Type: kafka.WriteTaskType,
 				Rack: r,
 				Name: "Setpoints",
-				Config: msgpack.EncodedJSON{"targets": []any{map[string]any{
+				Config: xjson.Object{"targets": []any{map[string]any{
 					"key":     "plant",
 					"topic":   "plant",
 					"icd":     ic.Key.String(),

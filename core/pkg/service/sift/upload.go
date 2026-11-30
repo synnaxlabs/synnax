@@ -26,8 +26,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/ingest"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/signal"
@@ -78,7 +78,7 @@ func queueUpload(
 	ctx context.Context,
 	cfg FactoryConfig,
 	rk rack.Key,
-	raw msgpack.EncodedJSON,
+	raw xjson.Object,
 ) (status.Key, error) {
 	var args uploadArgs
 	if err := raw.Unmarshal(&args); err != nil {

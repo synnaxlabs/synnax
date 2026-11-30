@@ -51,7 +51,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/json"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -743,7 +743,7 @@ var _ = Describe("BindTo", func() {
 			Type:   sift.ScanTaskType,
 			Rack:   rk,
 			Name:   "Scanner",
-			Config: msgpack.EncodedJSON{"rate": 1},
+			Config: xjson.Object{"rate": 1},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Task.NewWriter(tx).Create(ctx, &t)
@@ -752,7 +752,7 @@ var _ = Describe("BindTo", func() {
 			Task: t.Key,
 			Type: "test_connection",
 			Key:  "cmd",
-			Args: msgpack.EncodedJSON{"host": "plc"},
+			Args: xjson.Object{"host": "plc"},
 		}
 		var res apisecret.GrantCreateResponse
 		Expect(

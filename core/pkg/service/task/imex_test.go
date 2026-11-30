@@ -36,7 +36,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -146,7 +146,7 @@ var _ = Describe("ImEx", Ordered, func() {
 					Rack: testRack.Key,
 					Name: "Exported Task",
 					Type: pagerduty.AlertTaskType,
-					Config: msgpack.EncodedJSON{
+					Config: xjson.Object{
 						"routing_key": routingKey1,
 						"auto_start":  true,
 					},
@@ -206,7 +206,7 @@ var _ = Describe("ImEx", Ordered, func() {
 					Rack: testRack.Key,
 					Name: "Round Trip Task",
 					Type: pagerduty.AlertTaskType,
-					Config: msgpack.EncodedJSON{
+					Config: xjson.Object{
 						"routing_key": routingKey1,
 						"auto_start":  true,
 						"alerts": []any{map[string]any{
@@ -370,7 +370,7 @@ var _ = Describe("ImEx", Ordered, func() {
 					Rack:   testRack.Key,
 					Name:   "Refused Rate",
 					Type:   "labjack_read",
-					Config: msgpack.EncodedJSON{"sample_rate": 50},
+					Config: xjson.Object{"sample_rate": 50},
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).Create(ctx, t)
@@ -467,7 +467,7 @@ var _ = Describe("ImEx", Ordered, func() {
 				Rack:   excluded.rack.Key,
 				Name:   "Excluded Task",
 				Type:   pagerduty.AlertTaskType,
-				Config: msgpack.EncodedJSON{"routing_key": routingKey1},
+				Config: xjson.Object{"routing_key": routingKey1},
 			}
 			Expect(excluded.db.WithTx(ctx, func(tx gorp.Tx) error {
 				return excluded.task.NewWriter(tx).Create(ctx, t)

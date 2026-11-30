@@ -19,8 +19,8 @@ import (
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/drift"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // semanticContent is the hash input: the fields that change an Arc's compiled behavior.
@@ -28,12 +28,12 @@ import (
 // rebuilt-but-identical connection hash equally. Every field serializes, so the hash is
 // a function of all of them and the inactive mode's fields contribute their zero.
 type semanticContent struct {
-	Mode      Mode                           `json:"mode"`
-	Text      string                         `json:"text"`
-	Functions ir.Functions                   `json:"functions"`
-	Nodes     []string                       `json:"nodes"`
-	Edges     []ir.Edge                      `json:"edges"`
-	Inputs    map[string]msgpack.EncodedJSON `json:"inputs"`
+	Mode      Mode                    `json:"mode"`
+	Text      string                  `json:"text"`
+	Functions ir.Functions            `json:"functions"`
+	Nodes     []string                `json:"nodes"`
+	Edges     []ir.Edge               `json:"edges"`
+	Inputs    map[string]xjson.Object `json:"inputs"`
 }
 
 // Hash returns the xxhash64 of the Arc's semantic content as 16 lowercase hex

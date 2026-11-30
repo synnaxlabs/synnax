@@ -18,7 +18,7 @@ import (
 	v0 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v0"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v5"
 	"github.com/synnaxlabs/x/defaults"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // DecodeImExEnvelope materializes env's body as a current-version LinePlot, keyless and
@@ -57,7 +57,7 @@ func DecodeImExEnvelope(ctx context.Context, env imex.Envelope) (LinePlot, error
 // entry, which embeds the body inline under a stamped version. It rides the storage
 // lift, which dispatches on that version.
 func decodeConsoleEnvelope(ctx context.Context, env imex.Envelope) (LinePlot, error) {
-	body, err := env.Decode[msgpack.EncodedJSON]()
+	body, err := env.Decode[xjson.Object]()
 	if err != nil {
 		return LinePlot{}, err
 	}

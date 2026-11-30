@@ -20,8 +20,8 @@ package legacy
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/table/versions/legacy/v0"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // LastVersion is the highest version a Console-written file carries. Envelopes stamped
@@ -47,7 +47,7 @@ type (
 // MigrateData decodes the opaque table data blob, dispatches on its declared version,
 // and walks the per-step Migrate functions forward to Data. A nil blob and a blob
 // without a version field both fall through to v0.
-func MigrateData(blob msgpack.EncodedJSON) (Data, error) {
+func MigrateData(blob xjson.Object) (Data, error) {
 	version, err := imex.PeekVersion(blob, "table data")
 	if err != nil {
 		return Data{}, err

@@ -14,8 +14,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // Warning is the text and data of a task warning.
@@ -25,7 +25,7 @@ type Warning struct {
 	// Description says why it happened and what to do now.
 	Description string
 	// Data goes in the details of the status.
-	Data msgpack.EncodedJSON
+	Data xjson.Object
 }
 
 // Degraded returns an error that matches ErrDegraded and makes Runner.Report write w.
@@ -102,7 +102,7 @@ func (s *Skips) Warning(now time.Time) *Warning {
 			"Skipped %s of %s %s", groupDigits(s.skipped), groupDigits(s.read), noun,
 		),
 		Description: s.description,
-		Data: msgpack.EncodedJSON{
+		Data: xjson.Object{
 			"stats": map[string]any{"read": s.read, "skipped": s.skipped},
 		},
 	}

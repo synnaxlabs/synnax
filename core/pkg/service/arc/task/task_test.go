@@ -56,8 +56,8 @@ import (
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/defaults"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -79,12 +79,12 @@ type graphNodeSpec struct {
 // storing each node's function type under the "type" key in its config entry.
 func buildGraphNodes(
 	specs ...graphNodeSpec,
-) (graph.Nodes, map[string]msgpack.EncodedJSON) {
+) (graph.Nodes, map[string]xjson.Object) {
 	nodes := make(graph.Nodes, len(specs))
-	configs := make(map[string]msgpack.EncodedJSON, len(specs))
+	configs := make(map[string]xjson.Object, len(specs))
 	for i, s := range specs {
 		nodes[i] = graph.Node{Key: s.key}
-		cfg := msgpack.EncodedJSON{"type": s.typ}
+		cfg := xjson.Object{"type": s.typ}
 		maps.Copy(cfg, s.cfg)
 		configs[s.key] = cfg
 	}

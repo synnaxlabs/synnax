@@ -29,8 +29,8 @@ import (
 	v1 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/legacy/v1"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/legacy/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // LastVersion is the highest version a Console-written file carries. Envelopes stamped
@@ -65,7 +65,7 @@ type Document struct {
 // walks the per-step Migrate functions forward to v2.Data, and lifts the result into a
 // Document. A nil blob and a blob without a version field both fall through to v0 and
 // walk the full chain.
-func MigrateData(blob msgpack.EncodedJSON) (Document, error) {
+func MigrateData(blob xjson.Object) (Document, error) {
 	version, err := imex.PeekVersion(blob, "arc state")
 	if err != nil {
 		return Document{}, err
@@ -133,17 +133,17 @@ func lift(d v2.Data) Document {
 
 // liftInputs converts per-node props (function type under "key") into the typed graph
 // inputs map (function type under "type"), keyed by node key.
-func liftInputs(props map[string]map[string]any) map[string]msgpack.EncodedJSON {
+func liftInputs(props map[string]map[string]any) map[string]xjson.Object {
 	if len(props) == 0 {
 		return nil
 	}
-	out := make(map[string]msgpack.EncodedJSON, len(props))
+	out := make(map[string]xjson.Object, len(props))
 	for k, p := range props {
 		entry := make(map[string]any, len(p))
 		maps.Copy(entry, p)
 		entry["type"] = entry["key"]
 		delete(entry, "key")
-		out[k] = msgpack.EncodedJSON(entry)
+		out[k] = xjson.Object(entry)
 	}
 	return out
 }

@@ -19,8 +19,8 @@ import (
 	"github.com/synnaxlabs/arc/graph/versions/v1"
 	ir "github.com/synnaxlabs/arc/ir/versions/v1"
 	types "github.com/synnaxlabs/arc/types/versions/v1"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
+	xjson "github.com/synnaxlabs/x/json"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
 )
@@ -114,19 +114,19 @@ var _ = Describe("Codec", func() {
 					},
 				},
 				Nodes:  []v1.Node{{Key: "test_42", Position: spatial.XY{X: 44.5, Y: 45.5}}},
-				Inputs: map[string]msgpack.EncodedJSON{"test_46": {"key_46": "value_46"}},
+				Inputs: map[string]xjson.Object{"test_46": {"key_46": "value_46"}},
 			}),
 			Entry("zero values", v1.Graph{
 				Functions: []ir.Function{},
 				Edges:     []v1.Edge{},
 				Nodes:     []v1.Node{},
-				Inputs:    map[string]msgpack.EncodedJSON{},
+				Inputs:    map[string]xjson.Object{},
 			}),
 			Entry("empty collections", v1.Graph{
 				Functions: []ir.Function{},
 				Edges:     []v1.Edge{},
 				Nodes:     []v1.Node{},
-				Inputs:    map[string]msgpack.EncodedJSON{},
+				Inputs:    map[string]xjson.Object{},
 			}),
 		)
 	})
@@ -222,7 +222,7 @@ func BenchmarkEncodeDecodeGraph(b *testing.B) {
 			},
 		},
 		Nodes:  []v1.Node{{Key: "test_42", Position: spatial.XY{X: 44.5, Y: 45.5}}},
-		Inputs: map[string]msgpack.EncodedJSON{"test_46": {"key_46": "value_46"}},
+		Inputs: map[string]xjson.Object{"test_46": {"key_46": "value_46"}},
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -359,7 +359,7 @@ func FuzzDecodeGraph(f *testing.F) {
 				},
 			},
 			Nodes:  []v1.Node{{Key: "test_42", Position: spatial.XY{X: 44.5, Y: 45.5}}},
-			Inputs: map[string]msgpack.EncodedJSON{"test_46": {"key_46": "value_46"}},
+			Inputs: map[string]xjson.Object{"test_46": {"key_46": "value_46"}},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -372,7 +372,7 @@ func FuzzDecodeGraph(f *testing.F) {
 			Functions: []ir.Function{},
 			Edges:     []v1.Edge{},
 			Nodes:     []v1.Node{},
-			Inputs:    map[string]msgpack.EncodedJSON{},
+			Inputs:    map[string]xjson.Object{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -385,7 +385,7 @@ func FuzzDecodeGraph(f *testing.F) {
 			Functions: []ir.Function{},
 			Edges:     []v1.Edge{},
 			Nodes:     []v1.Node{},
-			Inputs:    map[string]msgpack.EncodedJSON{},
+			Inputs:    map[string]xjson.Object{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

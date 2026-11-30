@@ -13,30 +13,30 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("RequireFields", func() {
 	It("Should accept a body carrying every named field", func() {
-		body := msgpack.EncodedJSON{"nodes": []any{}, "props": map[string]any{}}
+		body := xjson.Object{"nodes": []any{}, "props": map[string]any{}}
 		Expect(imex.RequireFields(body, "a schematic", "nodes", "props")).To(Succeed())
 	})
 
 	It("Should accept fields present but empty", func() {
-		body := msgpack.EncodedJSON{"channels": []any{}}
+		body := xjson.Object{"channels": []any{}}
 		Expect(imex.RequireFields(body, "a log", "channels")).To(Succeed())
 	})
 
 	It("Should accept a field explicitly set to null", func() {
-		body := msgpack.EncodedJSON{"channels": nil}
+		body := xjson.Object{"channels": nil}
 		Expect(imex.RequireFields(body, "a log", "channels")).To(Succeed())
 	})
 
 	It("Should reject a body missing a named field", func() {
-		body := msgpack.EncodedJSON{"nodes": []any{}, "configs": map[string]any{}}
+		body := xjson.Object{"nodes": []any{}, "configs": map[string]any{}}
 		Expect(imex.RequireFields(body, "a schematic", "nodes", "props")).To(SatisfyAll(
 			MatchError(ContainSubstring("validation error")),
 			MatchError(ContainSubstring(`file is not a schematic: no "props" field`)),
@@ -44,22 +44,22 @@ var _ = Describe("RequireFields", func() {
 	})
 
 	It("Should reject an empty body", func() {
-		Expect(imex.RequireFields(msgpack.EncodedJSON{}, "a table", "layout")).
+		Expect(imex.RequireFields(xjson.Object{}, "a table", "layout")).
 			To(MatchError(ContainSubstring(`file is not a table: no "layout" field`)))
 	})
 
 	It("Should scope the error to the first missing field", func() {
-		err := imex.RequireFields(msgpack.EncodedJSON{}, "a table", "layout", "cells")
+		err := imex.RequireFields(xjson.Object{}, "a table", "layout", "cells")
 		pathed := MustBeOk(errors.AsType[validate.PathError](err))
 		Expect(pathed.Path).To(Equal([]string{"layout"}))
 	})
 
 	It("Should accept any body when no fields are named", func() {
-		Expect(imex.RequireFields(msgpack.EncodedJSON{}, "a table")).To(Succeed())
+		Expect(imex.RequireFields(xjson.Object{}, "a table")).To(Succeed())
 	})
 
 	DescribeTable("Should resolve a dotted path through nested objects",
-		func(body msgpack.EncodedJSON, ok bool) {
+		func(body xjson.Object, ok bool) {
 			err := imex.RequireFields(body, "a symbol", "data.svg")
 			if ok {
 				Expect(err).To(Succeed())
@@ -71,17 +71,17 @@ var _ = Describe("RequireFields", func() {
 		},
 		Entry(
 			"nested field present",
-			msgpack.EncodedJSON{"data": map[string]any{"svg": "<svg/>"}},
+			xjson.Object{"data": map[string]any{"svg": "<svg/>"}},
 			true,
 		),
 		Entry(
 			"nested field missing",
-			msgpack.EncodedJSON{"data": map[string]any{"states": []any{}}},
+			xjson.Object{"data": map[string]any{"states": []any{}}},
 			false,
 		),
-		Entry("parent missing", msgpack.EncodedJSON{"svg": "<svg/>"}, false),
-		Entry("parent is not an object", msgpack.EncodedJSON{"data": "<svg/>"}, false),
-		Entry("parent is null", msgpack.EncodedJSON{"data": nil}, false),
+		Entry("parent missing", xjson.Object{"svg": "<svg/>"}, false),
+		Entry("parent is not an object", xjson.Object{"data": "<svg/>"}, false),
+		Entry("parent is null", xjson.Object{"data": nil}, false),
 	)
 })
 
@@ -91,13 +91,13 @@ var _ = Describe("PeekVersion", func() {
 	})
 
 	It("Should report version 0 for a blob without a version field", func() {
-		blob := msgpack.EncodedJSON{"name": "n"}
+		blob := xjson.Object{"name": "n"}
 		Expect(imex.PeekVersion(blob, "test data")).To(Equal(imex.Version(0)))
 	})
 
 	DescribeTable("Should peek the stamped version",
 		func(v any, expected imex.Version) {
-			blob := msgpack.EncodedJSON{"version": v}
+			blob := xjson.Object{"version": v}
 			Expect(imex.PeekVersion(blob, "test data")).To(Equal(expected))
 		},
 		Entry("numeric", 3, imex.Version(3)),
@@ -105,7 +105,7 @@ var _ = Describe("PeekVersion", func() {
 	)
 
 	It("Should error on a malformed version, naming the resource", func() {
-		blob := msgpack.EncodedJSON{"version": "not-semver"}
+		blob := xjson.Object{"version": "not-semver"}
 		Expect(imex.PeekVersion(blob, "test data")).Error().To(SatisfyAll(
 			MatchError(ContainSubstring("peek test data version")),
 			MatchError(ContainSubstring("invalid version")),
@@ -123,13 +123,13 @@ var _ = Describe("DecodeBlob", func() {
 	})
 
 	It("Should decode the blob as the target type", func() {
-		blob := msgpack.EncodedJSON{"name": "n"}
+		blob := xjson.Object{"name": "n"}
 		Expect(imex.DecodeBlob[payload](blob, "test data", 1)).
 			To(Equal(payload{Name: "n"}))
 	})
 
 	It("Should error on a shape mismatch, naming the version and resource", func() {
-		blob := msgpack.EncodedJSON{"name": 42}
+		blob := xjson.Object{"name": 42}
 		Expect(imex.DecodeBlob[payload](blob, "test data", 2)).Error().
 			To(MatchError(ContainSubstring("decode v2 test data")))
 	})

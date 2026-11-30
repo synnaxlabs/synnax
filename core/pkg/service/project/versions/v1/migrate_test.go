@@ -22,7 +22,7 @@ import (
 	v0 "github.com/synnaxlabs/synnax/pkg/service/project/versions/v0"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/project/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -73,7 +73,7 @@ var _ = Describe("Workspace to project migration", func() {
 			seedA := v0.Workspace{
 				Key:    wsA,
 				Name:   "Ops",
-				Layout: msgpack.EncodedJSON{"mosaic": "tree"},
+				Layout: xjson.Object{"mosaic": "tree"},
 			}
 			Expect(wsTable.NewCreate().Entry(&seedA).Exec(ctx, db)).To(Succeed())
 			seedB := v0.Workspace{Key: wsB, Name: "Analysis"}
@@ -141,7 +141,7 @@ var _ = Describe("Workspace to project migration", func() {
 			Expect(pA).To(Equal(v1.Project{
 				Key:    wsA,
 				Name:   "Ops",
-				Layout: msgpack.EncodedJSON{"mosaic": "tree"},
+				Layout: xjson.Object{"mosaic": "tree"},
 			}))
 			Expect(
 				projectTable.NewRetrieve().
@@ -283,7 +283,7 @@ var _ = Describe("Project layout staging migration", func() {
 				ctx, gorp.TableConfig[v1.Key, v1.Project]{DB: db},
 			))
 			withLayout := uuid.New()
-			layout := msgpack.EncodedJSON{"active": "plot-1", "pinned": true}
+			layout := xjson.Object{"active": "plot-1", "pinned": true}
 			Expect(table.NewCreate().Entry(&v1.Project{
 				Key: withLayout, Name: "Ops", Layout: layout,
 			}).Exec(ctx, db)).To(Succeed())
@@ -298,7 +298,7 @@ var _ = Describe("Project layout staging migration", func() {
 			blob, closer := MustSucceed2(
 				db.Get([]byte(v1.LegacyLayoutKVPrefix + withLayout.String())),
 			)
-			var got msgpack.EncodedJSON
+			var got xjson.Object
 			Expect(json.Unmarshal(blob, &got)).To(Succeed())
 			Expect(closer.Close()).To(Succeed())
 			Expect(got).To(Equal(layout))

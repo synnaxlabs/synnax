@@ -17,8 +17,8 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -116,7 +116,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 	delete(body, "version")
 	delete(body, "type")
 	delete(body, "name")
-	decoded, err := store.Decode(ctx, env.Version, msgpack.EncodedJSON(body))
+	decoded, err := store.Decode(ctx, env.Version, xjson.Object(body))
 	if err != nil {
 		return nil, err
 	}

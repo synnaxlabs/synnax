@@ -17,7 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/table/versions/legacy"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v0"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v1"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // DecodeImExEnvelope materializes env's body as a current-version Table, keyless and
@@ -53,7 +53,7 @@ func DecodeImExEnvelope(ctx context.Context, env imex.Envelope) (Table, error) {
 // Table. Console states embed the structural model inline, so it rides the storage
 // lift, which decodes the body through the legacy chain.
 func decodeConsoleEnvelope(ctx context.Context, env imex.Envelope) (Table, error) {
-	body, err := env.Decode[msgpack.EncodedJSON]()
+	body, err := env.Decode[xjson.Object]()
 	if err != nil {
 		return Table{}, err
 	}

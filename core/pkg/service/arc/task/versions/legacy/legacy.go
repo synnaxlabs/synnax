@@ -17,7 +17,7 @@ import (
 	v4 "github.com/synnaxlabs/synnax/pkg/service/arc/task/versions/v4"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config/legacy"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // LastVersion is the newest legacy Arc task shape. The typed shape sits directly
@@ -25,7 +25,7 @@ import (
 const LastVersion imex.Version = 1
 
 // Config converts the released config shapes.
-var Config = legacy.Rewrite{Post: func(config msgpack.EncodedJSON) {
+var Config = legacy.Rewrite{Post: func(config xjson.Object) {
 	mode, ok := config["execution_mode"].(string)
 	if !ok {
 		return
