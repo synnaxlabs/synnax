@@ -25,12 +25,6 @@
     {
       "module": "cesium",
       "package": "github.com/synnaxlabs/cesium",
-      "name": "Iterator",
-      "caller": "sy-6397-move-cesium-sessions-to-the-framer-and-fix-channel"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium",
       "receiver": "Writer",
       "name": "Sync",
       "caller": "sy-6397-16-2b-framer-sessions"
@@ -161,6 +155,12 @@
       "package": "github.com/synnaxlabs/synnax/pkg/service/tls",
       "name": "Certificates",
       "caller": "https://github.com/synnaxlabs/synnax/pull/8098"
+    },
+    {
+      "module": "x/go",
+      "package": "github.com/synnaxlabs/x/confluence",
+      "name": "Attach",
+      "caller": "sy-6397-confluence-attach-testutil"
     },
     {
       "module": "cesium",

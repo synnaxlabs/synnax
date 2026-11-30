@@ -10,6 +10,8 @@
 package device_test
 
 import (
+	"encoding/json/v2"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -19,12 +21,16 @@ import (
 	apidevice "github.com/synnaxlabs/synnax/pkg/api/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/signal"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -140,6 +146,48 @@ var _ = Describe("Service", func() {
 			))
 			Expect(res.Devices[0].Key).ToNot(Equal(uuid.Nil()))
 			deleteDevice(ctx, res.Devices[0].Key)
+		})
+
+		It("Should stamp the dispatch key onto the create broadcast", func(
+			ctx SpecContext,
+		) {
+			grantWrites(ctx, svc.Rack.EmbeddedKey)
+			var ch channel.Channel
+			Expect(svc.Channel.NewRetrieve().
+				Where(channel.MatchNames("sy_labjack_device_action_set")).
+				Entry(&ch).
+				Exec(ctx, db)).To(Succeed())
+			streamer := MustSucceed(svc.Framer.NewStreamer(ctx, framer.StreamerConfig{
+				Keys:        channel.Keys{ch.Key()},
+				SendOpenAck: true,
+			}))
+			requests, responses := confluence.Attach(streamer, 2)
+			sCtx, cancel := signal.Isolated()
+			shutdown := signal.NewHardShutdown(sCtx, cancel)
+			streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+			DeferCleanup(func() {
+				requests.Close()
+				confluence.Drain(responses)
+				Expect(shutdown.Close()).To(Succeed())
+			})
+			Eventually(responses.Outlet(), 5*time.Second).Should(Receive())
+			res := MustSucceed(create(
+				testutil.AuthedCtx(ctx, u),
+				apidevice.CreateRequest{
+					Devices:     []device.Device{newDevice()},
+					DispatchKey: "dk-create",
+				},
+			))
+			deleteDevice(ctx, res.Devices[0].Key)
+			var frame framer.StreamerResponse
+			Eventually(responses.Outlet(), 5*time.Second).Should(Receive(&frame))
+			var scoped struct {
+				DispatchKey string `json:"dispatch_key"`
+			}
+			for sample := range frame.Frame.SeriesAt(0).Samples() {
+				Expect(json.Unmarshal(sample, &scoped)).To(Succeed())
+			}
+			Expect(scoped.DispatchKey).To(Equal("dk-create"))
 		})
 
 		It("Should not echo a status the client sent", func(ctx SpecContext) {

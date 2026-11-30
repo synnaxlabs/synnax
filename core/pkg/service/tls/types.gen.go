@@ -46,3 +46,25 @@ type ValidationDisabledServerTrust = versions.ValidationDisabledServerTrust
 
 // TLS configures a TLS connection to a server.
 type TLS = versions.TLS
+
+// Transport is how a client connects to a server: in plain text or over TLS.
+type Transport = versions.Transport
+
+// TransportVariant is implemented by every Transport variant.
+type TransportVariant = versions.TransportVariant
+
+// TransportType is the "type" value that selects a variant of Transport.
+type TransportType = versions.TransportType
+
+const (
+	// PlaintextTransportType connects over plain TCP, with no encryption.
+	PlaintextTransportType TransportType = versions.PlaintextTransportType
+	// TLSTransportType connects over TLS.
+	TLSTransportType TransportType = versions.TLSTransportType
+)
+
+// PlaintextTransport connects over plain TCP, with no encryption.
+type PlaintextTransport = versions.PlaintextTransport
+
+// TLSTransport connects over TLS.
+type TLSTransport = versions.TLSTransport

@@ -129,7 +129,7 @@ func newModuleRuntimeHarness(
 ) *runtimeHarness {
 	GinkgoHelper()
 	prog := compileWithModules(ctx, source, modules, channelSyms)
-	nodeState := node.New(prog.IR)
+	nodeState := MustSucceed(node.New(prog.IR))
 	channelState := channels.NewProgramState(channelDigests)
 	seriesState := series.NewProgramState()
 	stringsState := stlstrings.NewProgramState()
