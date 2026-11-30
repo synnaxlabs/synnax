@@ -26,6 +26,7 @@ cc_library(
         "//client/cpp/ni/device",
         "//driver/common",
         "//x/cpp/errors",
+        "//x/cpp/patch",
         "//x/cpp/telem",
     ],
 )

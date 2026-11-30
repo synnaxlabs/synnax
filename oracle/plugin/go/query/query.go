@@ -219,15 +219,34 @@ type indexInfo struct {
 	GoType      string // Go type of the indexed value (e.g. "telem.TimeStamp")
 	ValueGoType string // Go type of the field's value, which GoType keys for Text
 	StructField string // camelCase field on the indexes struct (e.g. "createdAt")
-	Kind        string // "lookup" or "sorted"
+	Kind        string // "lookup", "sorted", or "unique"
 	// Textual is true for a sorted index on a string, which holds compare.TextKey of
 	// the value.
 	Textual bool
+	// Space is the space of a unique index, in which no two entries hold one value.
+	Space string
+	// Optional is true when a unique index holds an optional field, whose entries
+	// without a value it skips.
+	Optional bool
 }
 
 // IsSorted reports whether the index is a sorted index. Used by the template
 // to decide whether to emit an OrderBy helper.
 func (i indexInfo) IsSorted() bool { return i.Kind == "sorted" }
+
+// IsUnique reports whether the index refuses a value that another entry holds.
+func (i indexInfo) IsUnique() bool { return i.Kind == "unique" }
+
+// Type returns the name of the Gorp type of the index.
+func (i indexInfo) Type() string {
+	switch i.Kind {
+	case "sorted":
+		return "SortedIndex"
+	case "unique":
+		return "UniqueIndex"
+	}
+	return "LookupIndex"
+}
 
 // searchInfo holds extracted data about a @search-annotated field.
 type searchInfo struct {
@@ -825,7 +844,15 @@ func (c *fieldCollector) addIndexes(
 	}
 	fieldIndexes := []indexInfo{base}
 	sorted := plugindomain.HasExprFromField(field, "index", "sorted")
-	if field.Optional && !sorted {
+	unique := plugindomain.HasExprFromField(field, "index", "unique")
+	if unique {
+		if err := c.checkUnique(field, sorted); err != nil {
+			return "", false, err
+		}
+		fieldIndexes[0].Kind = "unique"
+		fieldIndexes[0].Space = c.typ.QualifiedName + "." + field.Name
+		fieldIndexes[0].Optional = field.Optional
+	} else if field.Optional && !sorted {
 		return "", false, errors.Newf(
 			"%s: a lookup index cannot hold the optional field %s",
 			c.typ.QualifiedName,
@@ -846,6 +873,44 @@ func (c *fieldCollector) addIndexes(
 		c.indexes = append(c.indexes, idx)
 	}
 	return indexField, textual, nil
+}
+
+// checkUnique returns an error when a unique index cannot hold field.
+func (c *fieldCollector) checkUnique(field resolution.Field, sorted bool) error {
+	fail := func(reason string) error {
+		return errors.Newf(
+			"%s: a unique index cannot hold the field %s, %s",
+			c.typ.QualifiedName,
+			field.Name,
+			reason,
+		)
+	}
+	if sorted || plugindomain.HasExprFromField(field, "index", "lookup") {
+		return fail("which takes another index")
+	}
+	if !isScalar(field.Type, c.table) {
+		return fail("which is not a string, number, bool, UUID, or enum")
+	}
+	return nil
+}
+
+// isScalar reports whether ref, through aliases and distinct types, is a string,
+// number, bool, UUID, or enum, which Go compares by value.
+func isScalar(ref resolution.TypeRef, table *resolution.Table) bool {
+	if ref.IsTypeParam() {
+		return false
+	}
+	if resolved, _, ok := resolution.Dealias(ref, table); ok {
+		if _, isEnum := resolved.Form.(resolution.EnumForm); isEnum {
+			return true
+		}
+	}
+	switch base := resolution.PrimitiveBase(ref, table); base {
+	case "string", "bool", "uuid":
+		return true
+	default:
+		return resolution.IsNumberPrimitive(base)
+	}
 }
 
 func (c *fieldCollector) sortedIndexes(
@@ -1045,7 +1110,7 @@ type Retrieve struct {
 // instead of relying on package-level state.
 type indexes struct {
 {{- range $idx := $ret.Indexes}}
-	{{$idx.StructField}} *gorp.{{if $idx.IsSorted}}SortedIndex{{else}}LookupIndex{{end}}[{{$ret.KeyType}}, {{$ret.GoName}}, {{$idx.GoType}}]
+	{{$idx.StructField}} *gorp.{{$idx.Type}}[{{$ret.KeyType}}, {{$ret.GoName}}, {{$idx.GoType}}]
 {{- end}}
 {{- range $ref := $ret.Refs}}
 	{{$ref.StructField}} *{{$ref.GorpType $ret.KeyType $ret.GoName}}
@@ -1064,9 +1129,22 @@ type indexes struct {
 func newIndexes() indexes {
 	return indexes{
 {{- range $idx := $ret.Indexes}}
-		{{$idx.StructField}}: gorp.{{if $idx.IsSorted}}NewSortedIndex{{else}}NewLookupIndex{{end}}[{{$ret.KeyType}}, {{$ret.GoName}}, {{$idx.GoType}}](
+		{{$idx.StructField}}: gorp.New{{$idx.Type}}[{{$ret.KeyType}}, {{$ret.GoName}}, {{$idx.GoType}}](
 			"{{$idx.FieldName}}",
-{{- if $idx.Textual}}
+{{- if $idx.IsUnique}}
+			"{{$idx.Space}}",
+{{- if $idx.Optional}}
+			func(e *{{$ret.GoName}}) ({{$idx.GoType}}, bool) {
+				if e.{{$idx.Access}} == nil {
+					var none {{$idx.GoType}}
+					return none, false
+				}
+				return *e.{{$idx.Access}}, true
+			},
+{{- else}}
+			func(e *{{$ret.GoName}}) ({{$idx.GoType}}, bool) { return e.{{$idx.Access}}, true },
+{{- end}}
+{{- else if $idx.Textual}}
 			func(e *{{$ret.GoName}}) string { return compare.TextKey(string(e.{{$idx.Access}})) },
 {{- else}}
 			func(e *{{$ret.GoName}}) {{$idx.GoType}} { return e.{{$idx.Access}} },

@@ -9,6 +9,8 @@
 
 import type { icd } from "@synnaxlabs/client";
 
+import { within } from "@/platform/icd/pointer";
+
 /** A shape of documents. */
 interface Shape {
   fields: { pointer: string }[];
@@ -50,7 +52,7 @@ export const route = <M extends { match?: icd.JSONMatch }>(
   const pointers = fields.map(({ pointer }) => pointer);
   const present = [...pointers, ...containers];
   const holds = (held: string[], at: string): boolean =>
-    held.some((pointer) => pointer === at || pointer.startsWith(`${at}/`));
+    held.some((pointer) => within(pointer, at));
   const met = messages.filter(
     ({ match }) => match?.type === "present" && holds(present, match.pointer),
   );
