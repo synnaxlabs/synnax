@@ -198,7 +198,7 @@ class Writer:
         client: StreamClient,
         registry: Registry,
         adapter: WriteFrameAdapter,
-        name: str = "Python client",
+        name: str = "",
         authorities: CrudeAuthority | list[CrudeAuthority] = Authority.ABSOLUTE,
         mode: CrudeWriterMode = WriterMode.PERSIST_STREAM,
         err_on_unauthorized: bool = False,

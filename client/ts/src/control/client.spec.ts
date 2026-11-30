@@ -49,12 +49,13 @@ describe("control client", () => {
       }
     });
 
-    it("should name a writer opened without a subject TypeScript client", async () => {
+    it("should name a writer opened without a subject after the user", async () => {
       const ch = await createVirtual();
       const w = await client.openWriter({ start: TimeStamp.now(), channels: [ch.key] });
       try {
         const state = await client.control.retrieve(ch.key);
-        expect(state.subject.name).toEqual("TypeScript client");
+        const u = await client.users.current.retrieve();
+        expect(state.subject.name).toEqual(u.name);
       } finally {
         await w.close();
       }

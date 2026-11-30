@@ -15,7 +15,6 @@ import {
   errors,
   TimeSpan,
   TimeStamp,
-  uuid,
   zod,
 } from "@synnaxlabs/x";
 import { z } from "zod";
@@ -66,7 +65,10 @@ const baseWriterConfigZ = z.object({
    * needs a start, and it must be a sample of that index.
    */
   start: TimeStamp.z.optional(),
-  /** controlSubject sets the control subject of the writer. */
+  /**
+   * controlSubject sets the control subject of the writer. Without a name, the Core
+   * names it after the user or API key that the client logged in with.
+   */
   controlSubject: control.subjectZ.optional(),
   /** authorities set the control authority to set for each channel on the writer.
    * Defaults to absolute authority. If not working with concurrent control, it's best
@@ -113,15 +115,6 @@ export type NetWriterConfig = z.input<typeof netWriterConfigZ>;
 // Intermediate utility type to allow for the use of paramsZ in the writer config.
 const intermediateWriterConfigZ = baseWriterConfigZ.extend({
   channels: channel.paramsZ,
-  /**
-   * controlSubject sets the control subject of the writer. It defaults to a new key
-   * and the name "TypeScript client".
-   */
-  controlSubject: control.subjectZ.default(() => ({
-    key: uuid.create(),
-    name: "TypeScript client",
-    group: 0,
-  })),
 });
 
 /** Zod schema for {@link WriterConfig}. A bare channel list parses as a config. */

@@ -21,19 +21,13 @@
 namespace synnax::framer {
 namespace {
 /// @brief a writer stream that answers the open, and then ends with the given status.
-/// It stores the subject name of the open request in subject_name.
 class EndedStream final : public WriterStream {
     x::errors::Error status;
-    std::shared_ptr<std::string> subject_name;
     mutable bool opened = false;
     bool answered = false;
 
 public:
-    EndedStream(
-        const x::errors::Error &status,
-        std::shared_ptr<std::string> subject_name
-    ):
-        status(status), subject_name(std::move(subject_name)) {}
+    explicit EndedStream(const x::errors::Error &status): status(status) {}
 
     std::pair<grpc::framer::WriterResponse, x::errors::Error> receive() override {
         if (this->answered) return {grpc::framer::WriterResponse(), this->status};
@@ -41,10 +35,9 @@ public:
         return {grpc::framer::WriterResponse(), x::errors::NIL};
     }
 
-    x::errors::Error send(grpc::framer::WriterRequest &req) const override {
+    x::errors::Error send(grpc::framer::WriterRequest &) const override {
         if (this->opened) return freighter::STREAM_CLOSED;
         this->opened = true;
-        *this->subject_name = req.config().control_subject().name();
         return x::errors::NIL;
     }
 
@@ -54,37 +47,21 @@ public:
 /// @brief a writer transport that opens streams that end with the given status.
 class EndedStreamClient final : public WriterClient {
     x::errors::Error status;
-    std::shared_ptr<std::string> subject_name;
 
 public:
-    EndedStreamClient(
-        const x::errors::Error &status,
-        std::shared_ptr<std::string> subject_name
-    ):
-        status(status), subject_name(std::move(subject_name)) {}
+    explicit EndedStreamClient(const x::errors::Error &status): status(status) {}
 
     void use(std::shared_ptr<freighter::Middleware>) override {}
 
     std::pair<std::unique_ptr<WriterStream>, x::errors::Error>
     stream(const std::string &) override {
-        return {
-            std::make_unique<EndedStream>(this->status, this->subject_name),
-            x::errors::NIL
-        };
+        return {std::make_unique<EndedStream>(this->status), x::errors::NIL};
     }
 };
 
-/// @brief a client whose writers end with the given status after they open. It
-/// stores the subject name of each open request in subject_name.
-Client ended_client(
-    const x::errors::Error &status,
-    std::shared_ptr<std::string> subject_name = std::make_shared<std::string>()
-) {
-    return {
-        nullptr,
-        std::make_unique<EndedStreamClient>(status, std::move(subject_name)),
-        channel::Client()
-    };
+/// @brief a client whose writers end with the given status after they open.
+Client ended_client(const x::errors::Error &status) {
+    return {nullptr, std::make_unique<EndedStreamClient>(status), channel::Client()};
 }
 }
 
@@ -112,25 +89,5 @@ TEST(WriterStream, ReturnsPermanentErrorOfEndedStream) {
     auto writer = ASSERT_NIL_P(client.open_writer(WriterConfig{}));
     ASSERT_OCCURRED_AS_P(writer.commit(), x::errors::VALIDATION);
     ASSERT_OCCURRED_AS(writer.close(), x::errors::VALIDATION);
-}
-
-/// @brief it should name a writer opened without a subject name "C++ client".
-TEST(WriterStream, NamesUnnamedSubject) {
-    const auto name = std::make_shared<std::string>();
-    const auto client = ended_client(freighter::ERR_EOF, name);
-    auto writer = ASSERT_NIL_P(client.open_writer(WriterConfig{}));
-    ASSERT_EQ(*name, "C++ client");
-    ASSERT_OCCURRED_AS(writer.close(), freighter::STREAM_CLOSED);
-}
-
-/// @brief it should keep the subject name that the caller gives.
-TEST(WriterStream, KeepsGivenSubjectName) {
-    const auto name = std::make_shared<std::string>();
-    const auto client = ended_client(freighter::ERR_EOF, name);
-    auto writer = ASSERT_NIL_P(
-        client.open_writer(WriterConfig{.subject = {.name = "press"}})
-    );
-    ASSERT_EQ(*name, "press");
-    ASSERT_OCCURRED_AS(writer.close(), freighter::STREAM_CLOSED);
 }
 }

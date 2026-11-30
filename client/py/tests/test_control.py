@@ -1011,7 +1011,7 @@ class TestRetrieve:
             assert state.subject.name == "philadelphia"
 
     def test_retrieve_default_subject_name(self, client: sy.Synnax) -> None:
-        """Should name a writer opened without a name Python client."""
+        """Should name a writer opened without a name after the user."""
         ch = client.channels.create(
             name="control_retrieve_default_name",
             data_type=sy.DataType.FLOAT64,
@@ -1021,7 +1021,8 @@ class TestRetrieve:
         with client.open_writer(start=sy.TimeStamp.now(), channels=[ch.key]):
             state = client.control.retrieve(key=ch.key)
             assert state is not None
-            assert state.subject.name == "Python client"
+            assert client.auth.user is not None
+            assert state.subject.name == client.auth.user.name
 
     def test_retrieve_uncontrolled_channel(self, client: sy.Synnax) -> None:
         """Should return None for a channel no subject controls."""

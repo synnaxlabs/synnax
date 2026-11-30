@@ -137,6 +137,8 @@ func BenchmarkStreamKeyChange(b *testing.B) {
 		Channel: layer.Channel,
 		RBAC:    layer.RBAC,
 		Errors:  errors.NewCodec(),
+		User:    layer.User,
+		APIKey:  layer.APIKey,
 	}))
 	for _, calculated := range []int{0, 1, 10, 100} {
 		b.Run(fmt.Sprintf("calculated=%d", calculated), func(b *testing.B) {

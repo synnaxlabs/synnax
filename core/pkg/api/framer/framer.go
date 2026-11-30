@@ -15,6 +15,7 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"slices"
+	"uuid"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/freighter"
@@ -23,10 +24,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
@@ -34,6 +37,7 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -82,6 +86,14 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Errors *errors.Codec
+	// User retrieves the user that names a writer opened without a subject name.
+	//
+	// [REQUIRED]
+	User *user.Service
+	// APIKey retrieves the API key that names a writer opened without a subject name.
+	//
+	// [REQUIRED]
+	APIKey *apikey.Service
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -95,6 +107,8 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.RBAC = override.Nil(c.RBAC, other.RBAC)
 	c.Records = override.Nil(c.Records, other.Records)
 	c.Errors = override.Nil(c.Errors, other.Errors)
+	c.User = override.Nil(c.User, other.User)
+	c.APIKey = override.Nil(c.APIKey, other.APIKey)
 	return c
 }
 
@@ -106,6 +120,8 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("channel", c.Channel)
 	v.NotNil("rbac", c.RBAC)
 	v.NotNil("errors", c.Errors)
+	v.NotNil("user", c.User)
+	v.NotNil("api_key", c.APIKey)
 	return v.Error()
 }
 
@@ -116,6 +132,8 @@ type Service struct {
 	internal *framer.Service
 	records  map[channel.Key]signals.Record
 	errs     *errors.Codec
+	user     *user.Service
+	apiKey   *apikey.Service
 	alamos.Instrumentation
 }
 
@@ -132,6 +150,8 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		access:          cfg.RBAC,
 		records:         cfg.Records,
 		errs:            cfg.Errors,
+		user:            cfg.User,
+		apiKey:          cfg.APIKey,
 	}, nil
 }
 
@@ -830,6 +850,11 @@ func (s *Service) openWriter(
 	}); err != nil {
 		return nil, err
 	}
+	if req.Config.ControlSubject.Name == "" {
+		if req.Config.ControlSubject.Name, err = s.principalName(ctx); err != nil {
+			return nil, err
+		}
+	}
 
 	authorities := make([]control.Authority, len(req.Config.Authorities))
 	for i, a := range req.Config.Authorities {
@@ -870,4 +895,43 @@ func release[I, O confluence.Value](seg confluence.Segment[I, O]) error {
 	cancel()
 	seg.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 	return errors.Skip(sCtx.Wait(), context.Canceled)
+}
+
+// principalName returns the name of the API key that opened the request's session, or
+// else the name of its user. It returns an empty name for any other subject.
+func (s *Service) principalName(ctx context.Context) (string, error) {
+	session := auth.GetSession(ctx)
+	var name string
+	err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		var key apikey.APIKey
+		err := s.apiKey.NewRetrieve().
+			Where(apikey.MatchKeys(session.Credential)).
+			Entry(&key).
+			Exec(ctx, snap)
+		if err == nil {
+			name = key.Name
+			return nil
+		}
+		// A session that a password or OpenID Connect opened has no API key.
+		if !errors.Is(err, query.ErrNotFound) {
+			return err
+		}
+		if session.Subject.Type != resource.TypeUser {
+			return nil
+		}
+		userKey, err := uuid.Parse(session.Subject.Key)
+		if err != nil {
+			return err
+		}
+		var u user.User
+		if err := s.user.NewRetrieve().
+			Where(user.MatchKeys(userKey)).
+			Entry(&u).
+			Exec(ctx, snap); err != nil {
+			return err
+		}
+		name = u.Name
+		return nil
+	})
+	return name, err
 }

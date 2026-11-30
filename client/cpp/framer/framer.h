@@ -315,8 +315,7 @@ struct WriterConfig {
     std::vector<x::control::Authority> authorities;
 
     /// @brief sets identifying information for the writer. The subject's key and
-    /// name will be used to identify the writer in control transfer scenarios. An
-    /// empty name is sent as "C++ client".
+    /// name will be used to identify the writer in control transfer scenarios.
     x::control::Subject subject;
 
     /// @brief sets whether the writer is configured to persist data, stream it, or

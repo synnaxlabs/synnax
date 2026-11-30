@@ -16,8 +16,10 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/errors"
 )
 
@@ -30,6 +32,8 @@ var _ = Describe("ServiceConfig", func() {
 			Channel:         &channel.Service{},
 			RBAC:            &rbac.Service{},
 			Errors:          errors.NewCodec(),
+			User:            &user.Service{},
+			APIKey:          &apikey.Service{},
 		}
 	}
 
@@ -70,6 +74,16 @@ var _ = Describe("ServiceConfig", func() {
 				func(c *apiframer.ServiceConfig) { c.Errors = nil },
 				"errors: must be non-nil",
 			),
+			Entry(
+				"user",
+				func(c *apiframer.ServiceConfig) { c.User = nil },
+				"user: must be non-nil",
+			),
+			Entry(
+				"api key",
+				func(c *apiframer.ServiceConfig) { c.APIKey = nil },
+				"api_key: must be non-nil",
+			),
 		)
 	})
 
@@ -82,6 +96,8 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Channel).To(BeIdenticalTo(cfg.Channel))
 			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))
 			Expect(merged.Errors).To(BeIdenticalTo(cfg.Errors))
+			Expect(merged.User).To(BeIdenticalTo(cfg.User))
+			Expect(merged.APIKey).To(BeIdenticalTo(cfg.APIKey))
 			Expect(merged.Meta).To(Equal(cfg.Meta))
 		})
 
@@ -93,6 +109,8 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Channel).To(BeIdenticalTo(cfg.Channel))
 			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))
 			Expect(merged.Errors).To(BeIdenticalTo(cfg.Errors))
+			Expect(merged.User).To(BeIdenticalTo(cfg.User))
+			Expect(merged.APIKey).To(BeIdenticalTo(cfg.APIKey))
 			Expect(merged.Meta).To(Equal(cfg.Meta))
 		})
 	})

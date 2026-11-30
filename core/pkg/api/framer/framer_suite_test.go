@@ -60,6 +60,7 @@ var (
 	svc        *service.Layer
 	db         *gorp.DB
 	root       user.User
+	storageTS  *cesium.DB
 	// faultyFS holds the Core's time-series data and fails the operations a spec sets.
 	faultyFS *FaultyFS
 )
@@ -74,6 +75,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		TS:   DeferClose(MustSucceed(cesium.Open(ctx, "", cesium.WithFS(faultyFS)))),
 	}
 	StartRun(store.Run)
+	storageTS = store.TS
 	node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
 	sec := MustSucceed(security.NewProvider(security.ProviderConfig{
 		Insecure: new(true),
@@ -101,6 +103,8 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		RBAC:    svc.RBAC,
 		Records: svc.Signals.Records(),
 		Errors:  errors.NewCodec(),
+		User:    svc.User,
+		APIKey:  svc.APIKey,
 	}))
 	Expect(svc.User.NewRetrieve().
 		Where(user.MatchRootUser(true)).
@@ -117,8 +121,14 @@ func rootCtx(ctx SpecContext) freighter.Context {
 // subjectCtx returns a context with the given subject installed, so auth.GetSubject
 // resolves it.
 func subjectCtx(ctx SpecContext, subject resource.ID) freighter.Context {
+	return sessionCtx(ctx, auth.Session{Subject: subject, Credential: uuid.New()})
+}
+
+// sessionCtx returns a context with the given session and its subject installed.
+func sessionCtx(ctx SpecContext, session auth.Session) freighter.Context {
 	fCtx := freighter.Context{Context: ctx, Params: freighter.Params{}}
-	fCtx.Set("Subject", subject)
+	fCtx.Set("Subject", session.Subject)
+	fCtx.Set("Session", session)
 	return fCtx
 }
 

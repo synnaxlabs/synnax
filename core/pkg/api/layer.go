@@ -1223,6 +1223,8 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		RBAC:            cfg.Service.RBAC,
 		Records:         cfg.Service.Signals.Records(),
 		Errors:          cfg.Errors,
+		User:            cfg.Service.User,
+		APIKey:          cfg.Service.APIKey,
 	}); err != nil {
 		return nil, err
 	}

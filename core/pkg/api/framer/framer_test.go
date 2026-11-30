@@ -13,9 +13,11 @@ import (
 	"fmt"
 	"strconv"
 	"time"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/freighter"
 	freightertestutil "github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/gorp"
@@ -23,6 +25,8 @@ import (
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -667,6 +671,57 @@ var _ = Describe("Framer", func() {
 			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
 		})
 
+		// holderName opens a writer with no subject name under session, and returns the
+		// name of the subject that holds control of its channel.
+		holderName := func(ctx SpecContext, session auth.Session) string {
+			GinkgoHelper()
+			c := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Float32T,
+				Virtual:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Channel.NewWriter(tx).Create(ctx, &c)
+			})).To(Succeed())
+			client, server := newStreams(ctx)
+			done := make(chan error, 1)
+			go func() { done <- apiSvc.Write(sessionCtx(ctx, session), server) }()
+			Expect(client.Send(apiframer.WriterRequest{
+				Config: apiframer.WriterConfig{Keys: channel.Keys{c.Key()}},
+			})).To(Succeed())
+			Expect(client.Receive()).
+				To(HaveField("Command", svcframer.WriterCommandOpen))
+			var name string
+			for _, t := range storageTS.ControlStates().Transfers {
+				if t.To.Resource == cesium.ChannelKey(c.Key()) {
+					name = t.To.Subject.Name
+				}
+			}
+			Expect(client.CloseSend()).To(Succeed())
+			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
+			return name
+		}
+
+		It("Should name an unnamed subject after the user of the session", func(
+			ctx SpecContext,
+		) {
+			session := auth.Session{Subject: root.ResourceID(), Credential: uuid.New()}
+			Expect(holderName(ctx, session)).To(Equal(root.Name))
+		})
+
+		It("Should name an unnamed subject after the API key of the session", func(
+			ctx SpecContext,
+		) {
+			var key apikey.APIKey
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				key, _, err = svc.APIKey.NewWriter(tx).
+					Create(ctx, root.ResourceID(), "Test stand", 0)
+				return err
+			})).To(Succeed())
+			session := auth.Session{Subject: root.ResourceID(), Credential: key.Key}
+			Expect(holderName(ctx, session)).To(Equal("Test stand"))
+		})
+
 		It("Should acknowledge a commit", func(ctx SpecContext) {
 			index := createIndex(ctx)
 			client, server := newStreams(ctx)
@@ -856,6 +911,8 @@ var _ = Describe("Framer", func() {
 				Channel: channelSvc,
 				RBAC:    rbacSvc,
 				Errors:  errors.NewCodec(),
+				User:    userSvc,
+				APIKey:  svc.APIKey,
 				Records: map[channel.Key]signals.Record{
 					records.Key(): {Of: func(sample []byte) (resource.ID, error) {
 						id, err := strconv.Unquote(string(sample))
