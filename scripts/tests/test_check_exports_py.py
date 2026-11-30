@@ -30,7 +30,7 @@ def write(root: Path, files: dict[str, str]) -> None:
 
 
 def names(root: Path) -> list[str]:
-    return [f.name for f in check(root, packages=PACKAGES)]
+    return [f.name for f in check(root, packages=PACKAGES) if isinstance(f, Finding)]
 
 
 class TestCheck:
