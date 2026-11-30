@@ -796,6 +796,88 @@ func validateRuleRanges(table *resolution.Table, diag *diagnostics.Files) {
 	}
 }
 
+// validateRestatedRules errors on a field that restates a parent field and loosens one
+// of its rules. Where Go embeds the parent it checks both rules, and elsewhere every
+// language checks the merged rules, so only a tighter rule means the same in both.
+func validateRestatedRules(table *resolution.Table, diag *diagnostics.Files) {
+	check := func(t resolution.Type, extends []resolution.TypeRef, fields []resolution.Field) {
+		parents := resolution.InheritedFields(extends, table)
+		for _, f := range fields {
+			pf, ok := parents[f.Name]
+			if !ok {
+				continue
+			}
+			if rule := loosenedRule(
+				validation.Parse(pf.Domains["validate"]),
+				validation.Parse(f.Domains["validate"]),
+			); rule != "" {
+				diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil,
+					"%s.%s restates the %s rule of its parent with a looser or "+
+						"other value. A restated rule can only tighten.",
+					t.QualifiedName, f.Name, rule,
+				))
+			}
+		}
+	}
+	for _, t := range table.Types {
+		switch form := t.Form.(type) {
+		case resolution.StructForm:
+			check(t, form.Extends, form.Fields)
+		case resolution.UnionForm:
+			for _, v := range form.Variants {
+				payload, ok := v.Type.Resolve(table)
+				if !v.Inline || !ok {
+					continue
+				}
+				pform := resolution.MustForm[resolution.StructForm](payload)
+				check(t, slices.Concat(form.Extends, pform.Extends), pform.Fields)
+			}
+		}
+	}
+}
+
+// loosenedRule returns the name of the first rule that own states with a value that
+// does not tighten parent's value of the same rule, or "" when there is none.
+func loosenedRule(parent, own *validation.Rules) string {
+	lower := func(p, o *validation.Number) bool {
+		return p != nil && o != nil && o.Compare(*p) < 0
+	}
+	upper := func(p, o *validation.Number) bool {
+		return p != nil && o != nil && o.Compare(*p) > 0
+	}
+	longer := func(p, o *int64) bool { return p != nil && o != nil && *o > *p }
+	shorter := func(p, o *int64) bool { return p != nil && o != nil && *o < *p }
+	switch {
+	case lower(parent.Min, own.Min):
+		return "min"
+	case lower(parent.GT, own.GT):
+		return "gt"
+	case upper(parent.Max, own.Max):
+		return "max"
+	case shorter(parent.MinLength, own.MinLength):
+		return "min_length"
+	case longer(parent.MaxLength, own.MaxLength):
+		return "max_length"
+	case longer(parent.MaxBytes, own.MaxBytes):
+		return "max_bytes"
+	case parent.MultipleOf != nil && own.MultipleOf != nil &&
+		!multipleOf(*own.MultipleOf, *parent.MultipleOf):
+		return "multiple_of"
+	case parent.Pattern != nil && own.Pattern != nil && *parent.Pattern != *own.Pattern:
+		return "pattern"
+	}
+	return ""
+}
+
+// multipleOf reports whether step is a whole multiple of base, so that a value on step
+// is also on base.
+func multipleOf(step, base validation.Number) bool {
+	if step.IsInt && base.IsInt {
+		return base.Int != 0 && step.Int%base.Int == 0
+	}
+	return step.Compare(base) == 0
+}
+
 // emptiesRange reports whether own rules empty the range that inherited rules leave.
 func emptiesRange(own, inherited *validation.Rules) bool {
 	return !validation.IsEmpty(own) && !isEmptyRange(inherited) &&
