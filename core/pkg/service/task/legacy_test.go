@@ -651,7 +651,10 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 				Status: statusSvc,
 				Device: deviceSvc,
 			})).Stores(),
-			MustOpen(modbus.OpenService(ctx, modbus.ServiceConfig{DB: db})).Stores(),
+			MustOpen(modbus.OpenService(ctx, modbus.ServiceConfig{
+				DB:     db,
+				Status: statusSvc,
+			})).Stores(),
 			MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
 				DB:     db,
 				Status: statusSvc,

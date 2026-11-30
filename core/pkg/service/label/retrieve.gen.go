@@ -56,7 +56,12 @@ func newIndexes() indexes {
 				}
 				return targets
 			},
-			Retarget: func(e *Label, to map[color.Key]color.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Label,
+				to map[color.Key]color.Key,
+			) error {
 				switch v3 := e.Color.Variant.(type) {
 				case color.NamedRef:
 					if t, ok := to[v3.Key]; ok {
@@ -64,6 +69,7 @@ func newIndexes() indexes {
 					}
 					e.Color.Variant = v3
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,

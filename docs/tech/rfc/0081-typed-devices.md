@@ -235,8 +235,11 @@ Field groups per make:
   nested `server_trust` unions); configuration `reads`, `writes`, and `unresolved`, the
   parked `ns=` bindings (§4.8). Each `unresolved` entry is a union: a `read` with its
   `index` and `field`, or a `write`. Node IDs name their namespace by URI.
-- **Modbus server**: `connection` and `requests` (RFC 0091 §2.0), `read_index`, register
-  channel maps. Its `StatusDetails` hold the request counts as `stats` (RFC 0091 §2.7).
+- **Modbus server**: `connection` and `request_policy` from the connect form; `reads`
+  (location, index, and channel) and `writes` (location and channel), each unique by
+  channel, from the task forms. A location is a table and an address; a holding or input
+  register holds a whole, bit, or string value. Durations are `TimeSpan`; `baud_rate`
+  and `stop_bits` are enums.
 - **HTTP server**: identity is the connect form's fields; configuration is `reads` and
   `writes`. `address` (a shared `net.Address`) and `base_path` replace `location`.
   `scheme` is a union of `https` (with `certificate_validation_disabled`) and `http`,
@@ -478,6 +481,22 @@ Release 0.59 shipped the single table. One ordered startup migration cuts over:
    - LabJack `location` `WIFI` types map to `LJM_ctWIFI`; `TCP`, `ETHERNET`, `NETWORK`
      types to `LJM_ctETHERNET`; anything else to `LJM_ctUSB`.
    - LabJack T7s mapping `AIN48`-`AIN127` get `mux80_attached`; bad identifiers clear.
+
+   Modbus rows change as follows:
+   - No `transport` is TCP; `*_ms` become spans; `swap_*` become `*_swapped`.
+   - TCP `host` and `port` become `address`; port 502 becomes absent. An empty host or
+     port 0 quarantines the row.
+   - `requests` becomes `request_policy`. `max_registers` becomes `max_read_registers`
+     and `write_codes` becomes `write_function`. A `max_gap` above 125 clamps to 125.
+   - A channel key parses (type prefix, address, data type or bit) to a location; a read
+     takes its channel's index, or drops with a warning. A whole-value register key with
+     no data type takes its channel's. When two keys give one location, the key with a
+     data type wins. A key that does not parse drops with a warning.
+   - A value takes its task channel's swap overrides, and a string its `length`. A
+     string with no task channel drops with a warning. When task channels of one binding
+     disagree on overrides or `length`, the binding drops with a warning.
+   - A binding to a missing channel drops with a warning, and so does a second binding
+     to one channel.
 
    HTTP rows change as follows:
 

@@ -1897,7 +1897,20 @@ func (p *Plugin) wrapArray(
 ) {
 	var b strings.Builder
 	b.WriteString(".array()")
-	for _, key := range validation.Parse(field.Domains["validate"]).Unique {
+	rules := validation.Parse(field.Domains["validate"])
+	switch {
+	case rules.MinLength == nil:
+	case *rules.MinLength == 1:
+		b.WriteString(`.min(1, "must be non-empty")`)
+	default:
+		fmt.Fprintf(
+			&b,
+			`.min(%d, "must hold at least %d items")`,
+			*rules.MinLength,
+			*rules.MinLength,
+		)
+	}
+	for _, key := range rules.Unique {
 		addXImport(data, xImport{name: "zod", submodule: "zod"})
 		fmt.Fprintf(
 			&b,
@@ -1906,6 +1919,20 @@ func (p *Plugin) wrapArray(
 			FieldName(key),
 			FieldName(key),
 		)
+	}
+	if rules.Increasing != nil {
+		addXImport(data, xImport{name: "zod", submodule: "zod"})
+		if key := *rules.Increasing; key == "" {
+			fmt.Fprintf(&b, `.check(zod.increasing((item: %s) => item))`, fd.TSType)
+		} else {
+			fmt.Fprintf(
+				&b,
+				`.check(zod.increasing((item: %s) => item.%s, "%s"))`,
+				fd.TSType,
+				FieldName(key),
+				FieldName(key),
+			)
+		}
 	}
 	array := b.String()
 	switch {
@@ -1918,12 +1945,10 @@ func (p *Plugin) wrapArray(
 		)
 	case validation.NonEmpty(field):
 		// The analyzer refuses a default here, so a missing list fails too.
-		fd.ZodType = fmt.Sprintf(
-			"%s%s.min(1, \"%s is required\")",
-			fd.ZodType,
-			array,
-			field.Name,
-		)
+		fd.ZodType += array
+		if rules.MinLength == nil {
+			fd.ZodType += fmt.Sprintf(".min(1, \"%s is required\")", field.Name)
+		}
 		fd.ZodSchemaType = fmt.Sprintf("z.ZodArray<%s>", fd.ZodSchemaType)
 	default:
 		// The server omits a nil ("not loaded") array, so a missing array defaults to

@@ -658,6 +658,39 @@ var _ = Describe("Python Types Plugin", func() {
 			},
 		)
 
+		It("Should check a list length and increasing items", func() {
+			source := `
+				@py output "out"
+
+				Point struct {
+					x float64
+				}
+
+				Server struct {
+					points Point[] {
+						@validate min_length 2
+						@validate increasing x
+					}
+					coeffs float64[] {
+						@validate increasing
+					}
+				}
+			`
+			table, diag := Analyze(source, "server", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			resp := MustSucceed(
+				typesPlugin.Generate(&plugin.Request{Resolutions: table}),
+			)
+			content := string(resp.Files[0].Content)
+			Expect(content).To(ContainSubstring(
+				`points: Annotated[list[Point], ` +
+					`AfterValidator(validate.increasing("x"))] = Field(min_length=2)`,
+			))
+			Expect(content).To(ContainSubstring(
+				`coeffs: Annotated[list[float], AfterValidator(validate.increasing())]`,
+			))
+		})
+
 		It("Should check each unique rule of a list", func() {
 			source := `
 				@py output "out"

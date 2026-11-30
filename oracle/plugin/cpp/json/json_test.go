@@ -908,6 +908,21 @@ var _ = Describe("C++ JSON Plugin", func() {
 						)
 				},
 			)
+			It("Should require a list with a positive min_length", func() {
+				source := `
+					@cpp output "client/cpp/task"
+
+					Table struct {
+						points float64[] @validate min_length 2
+						extra  float64[]
+					}
+				`
+				resp := MustGenerate(source, "task", loader, jsonPlugin)
+				ExpectContent(resp, "json.gen.h").ToContain(
+					`.points = parser.required_field<std::vector<double>>("points"),`,
+					`.extra = parser.field<std::vector<double>>("extra", std::vector<double>{}),`,
+				)
+			})
 			It(
 				"Should refuse the zero value of a required string or number",
 				func() {
