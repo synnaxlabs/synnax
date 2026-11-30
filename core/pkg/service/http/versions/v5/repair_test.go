@@ -116,7 +116,7 @@ var _ = Describe("Repair", func() {
 			To(Equal([]http.QueryParam{{Parameter: "id", Value: "7"}}))
 	})
 
-	It("Should clamp a stored read rate above the maximum", func(ctx SpecContext) {
+	It("Should lower a stored read rate above the maximum", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		fast := v5.ReadConfig{
 			KeyedConfig: task.KeyedConfig{Key: uuid.New()},
@@ -128,7 +128,7 @@ var _ = Describe("Repair", func() {
 		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 			DB:         db,
 			Namespace:  "http_read_config",
-			Migrations: []gorp.Migration{v5.ReadRateMigration},
+			Migrations: []gorp.Migration{v5.ReadRepairMigration},
 		})).To(Succeed())
 		var got []v5.ReadConfig
 		Expect(gorp.NewRetrieve[uuid.UUID, v5.ReadConfig]().
