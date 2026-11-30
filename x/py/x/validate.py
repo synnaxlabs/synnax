@@ -45,6 +45,27 @@ def unique[T: Sequence[Any]](key: str) -> Callable[[T], T]:
     return check
 
 
+def increasing[T: Sequence[Any]](key: str = "") -> Callable[[T], T]:
+    """Returns a check that refuses a list in which an item is not greater than the
+    item before it. With a key, the check compares that attribute of each item. The
+    error names each item that does not increase."""
+
+    def check(items: T) -> T:
+        values = [getattr(item, key) if key else item for item in items]
+        failures = [
+            f"{i}.{key}" if key else str(i)
+            for i in range(1, len(values))
+            if not values[i - 1] < values[i]
+        ]
+        if failures:
+            raise ValueError(
+                f"{', '.join(failures)}: must be greater than the item before it"
+            )
+        return items
+
+    return check
+
+
 def multiple_of[T: int](step: int) -> Callable[[T], T]:
     """Returns a check that refuses an integer, such as a telem.TimeSpan, that is not a
     whole multiple of step."""

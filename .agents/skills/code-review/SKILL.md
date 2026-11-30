@@ -1,7 +1,7 @@
 ---
 name: code-review
 description: >-
-  Process and hard rules for conducting code reviews in this repo: PRs, branches, commit
+  Process and rules for conducting code reviews in this repo: PRs, branches, commit
   ranges, and working diffs. Use whenever reviewing any diff-shaped artifact, walking
   the user through a change, or assessing mergeability. Extends and overrides the
   built-in code-review skill. Enforces true-base attribution, a chunked reading guide,
@@ -107,8 +107,10 @@ together.
 
 ## Rule 4: Criteria come from written law — load, don't restate
 
-Assemble the criteria in force for the touched areas and treat every 🚨 / "never" /
-"always" rule in them as a review criterion:
+Assemble the criteria in force for the touched areas and treat every rule in them as a
+review criterion. A rule is a default unless root `AGENTS.md` lists it as hard: a break
+with a deviation record in the plan or PR description is not a finding, and a break with
+no record is:
 
 - Root `AGENTS.md` (naming, namespace-context, comments, architectural principles, git
   rules) and the component `AGENTS.md`s for every touched directory.
@@ -165,10 +167,10 @@ yet recorded, record it.
 
 Every finding carries exactly one tier, stated up front:
 
-1. **Blocking** — must fix before merge. Correctness bugs; violations of the hard-rule
-   ledger (deleted or trimmed tests, backwards-compat re-export aliases, visibility
-   loosening, type erasure, wire-format or generator-wide changes without sign-off,
-   customer names / NDA leaks); missing tests for new behavior.
+1. **Blocking** — must fix before merge. Correctness bugs; a broken hard rule (root
+   `AGENTS.md`); deleted or trimmed tests, backwards-compat re-export aliases,
+   visibility loosening, or type erasure with no deviation record; missing tests for new
+   behavior.
 2. **Should-fix** — a real defect that can defer. Say explicitly that it is deferrable
    and suggest a Linear follow-up over expanding the PR, matching house practice.
 3. **Nit** — prefixed `Nit:`, and the author is genuinely free to ignore it.
@@ -194,8 +196,8 @@ makes it real, and a fix sized by the proportionality rule:
 - **Mechanical and unambiguous** → the fix rides inline, one clause or a short snippet.
 - **Structural** → lead with the long-term structural direction; a tactical mitigation
   is a footnote at most, never the recommendation.
-- **The fix is a decision the user owns** (wire change, contract widening, API rename
-  with churn) → present options with one recommendation and stop for sign-off.
+- **The fix is a decision the user owns** (contract widening, API rename with churn) →
+  present options with one recommendation and stop for sign-off.
 - **Needs discussion** — a first-class mode, not a failure. Name the defect, say why the
   fix isn't obvious, and resolve it together during the walkthrough.
 

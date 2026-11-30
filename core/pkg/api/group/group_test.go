@@ -87,6 +87,10 @@ func keys(gs []group.Group) []group.Key {
 	return out
 }
 
+func ancestorsOf(keys ...group.Key) apigroup.RetrieveRequest {
+	return apigroup.RetrieveRequest{Where: &group.Where{AncestorsOf: keys}}
+}
+
 var _ = Describe("Group", func() {
 	Describe("Create", func() {
 		It("Should need create access on the group", func(ctx SpecContext) {
@@ -494,15 +498,15 @@ var _ = Describe("Group", func() {
 		)
 	})
 
-	Describe("RetrieveAncestors", func() {
+	Describe("Retrieve ancestors_of", func() {
 		It("Should return the groups above the given groups", func(ctx SpecContext) {
 			top := newGroup(ctx, resource.TypeChannel, nil)
 			mid := newGroup(ctx, resource.TypeChannel, &top)
 			leaf := newGroup(ctx, resource.TypeChannel, &mid)
 			u := newUser(ctx, grant([]access.Action{access.ActionRetrieve}, groups))
-			res := MustSucceed(retrieveAncestors(
+			res := MustSucceed(retrieveGroups(
 				AuthedCtx(ctx, u),
-				apigroup.RetrieveAncestorsRequest{Keys: []group.Key{leaf.Key}},
+				ancestorsOf(leaf.Key),
 			))
 			Expect(keys(res.Groups)).To(ConsistOf(top.Key, mid.Key))
 		})
@@ -512,11 +516,38 @@ var _ = Describe("Group", func() {
 			func(ctx SpecContext) {
 				top := newGroup(ctx, resource.TypeChannel, nil)
 				leaf := newGroup(ctx, resource.TypeChannel, &top)
-				Expect(retrieveAncestors(
+				Expect(retrieveGroups(
 					AuthedCtx(ctx, newUser(ctx)),
-					apigroup.RetrieveAncestorsRequest{Keys: []group.Key{leaf.Key}},
+					ancestorsOf(leaf.Key),
 				)).Error().To(MatchError(access.ErrDenied))
 			},
+		)
+
+		DescribeTable(
+			"Should reject ancestors_of below the top level of Where when retrieve "+
+				"is not granted on the named group",
+			func(ctx SpecContext, wrap func(group.Where) group.Where) {
+				top := newGroup(ctx, resource.TypeChannel, nil)
+				leaf := newGroup(ctx, resource.TypeChannel, &top)
+				u := newUser(ctx, grant(
+					[]access.Action{access.ActionRetrieve},
+					top.ResourceID(),
+				))
+				where := wrap(group.Where{AncestorsOf: []group.Key{leaf.Key}})
+				Expect(retrieveGroups(
+					AuthedCtx(ctx, u),
+					apigroup.RetrieveRequest{Where: &where},
+				)).Error().To(MatchError(access.ErrDenied))
+			},
+			Entry("and", func(w group.Where) group.Where {
+				return group.Where{And: []group.Where{w}}
+			}),
+			Entry("or", func(w group.Where) group.Where {
+				return group.Where{Or: []group.Where{w}}
+			}),
+			Entry("not", func(w group.Where) group.Where {
+				return group.Where{Not: &w}
+			}),
 		)
 
 		It(
@@ -530,9 +561,9 @@ var _ = Describe("Group", func() {
 					leaf.ResourceID(),
 					mid.ResourceID(),
 				))
-				res := MustSucceed(retrieveAncestors(
+				res := MustSucceed(retrieveGroups(
 					AuthedCtx(ctx, u),
-					apigroup.RetrieveAncestorsRequest{Keys: []group.Key{leaf.Key}},
+					ancestorsOf(leaf.Key),
 				))
 				Expect(keys(res.Groups)).To(Equal([]group.Key{mid.Key}))
 			},

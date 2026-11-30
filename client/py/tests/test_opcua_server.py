@@ -10,6 +10,7 @@
 from uuid import uuid4
 
 import pytest
+from pydantic import JsonValue
 
 import synnax as sy
 from synnax import opcua
@@ -20,6 +21,12 @@ def new_server(rack: sy.Rack, name: str = "PLC") -> opcua.server.Server:
         rack=rack.key,
         name=name,
         connection=opcua.server.Connection(endpoint="opc.tcp://localhost:4840"),
+    )
+
+
+def new_command_channel(client: sy.Synnax) -> sy.Channel:
+    return client.channels.create(
+        name=f"opcua_valve_{uuid4().hex}", data_type=sy.DataType.FLOAT64, virtual=True
     )
 
 
@@ -108,12 +115,68 @@ class TestServerClient:
             data_type=sy.DataType.FLOAT64,
             index=index.key,
         )
-        read = opcua.server.Read(node="i=2258", index=index.key, channel=data.key)
+        read = opcua.server.Read(
+            key=str(data.key), node="i=2258", index=index.key, channel=data.key
+        )
         stored = client.opcua.servers.update(
             created.key, opcua.server.ConfigurationUpdate(reads=[read])
         )
         assert stored.reads == [read]
         assert stored.name == created.name
+
+    def test_dispatch(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should apply each action of a dispatch to the server."""
+        created = client.opcua.servers.create(new_server(rack))
+        ch = new_command_channel(client)
+        unresolved = opcua.server.WriteUnresolved(
+            key=str(ch.key), node="ns=2;s=Valve", channel=ch.key
+        )
+        client.opcua.servers.dispatch(
+            created.key,
+            [
+                opcua.server.set(opcua.server.SetPayload(path=["name"], value="Moved")),
+                opcua.server.set(
+                    opcua.server.SetPayload(
+                        path=["unresolved"], value=[unresolved.model_dump(mode="json")]
+                    )
+                ),
+            ],
+        )
+        retrieved = client.opcua.servers.retrieve(created.key)
+        assert retrieved.name == "Moved"
+        assert retrieved.unresolved == [unresolved]
+
+    def test_dispatch_invalid(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should reject an unresolved binding that names its namespace by URI."""
+        created = client.opcua.servers.create(new_server(rack))
+        ch = new_command_channel(client)
+        value: JsonValue = [
+            {
+                "kind": "write",
+                "key": str(ch.key),
+                "node": "nsu=urn:a;s=Valve",
+                "channel": ch.key,
+            }
+        ]
+        with pytest.raises(sy.ValidationError):
+            client.opcua.servers.dispatch(
+                created.key,
+                opcua.server.set(
+                    opcua.server.SetPayload(path=["unresolved"], value=value)
+                ),
+            )
+
+    def test_dispatch_missing(self, client: sy.Synnax) -> None:
+        """Should raise NotFoundError for a key that no server has."""
+        with pytest.raises(sy.NotFoundError):
+            client.opcua.servers.dispatch(
+                uuid4(),
+                opcua.server.set(opcua.server.SetPayload(path=["name"], value="X")),
+            )
+
+    def test_dispatch_empty(self, client: sy.Synnax) -> None:
+        """Should do nothing and not check the key for an empty dispatch."""
+        client.opcua.servers.dispatch(uuid4(), [])
 
     def test_delete(self, client: sy.Synnax, rack: sy.Rack) -> None:
         created = client.opcua.servers.create(new_server(rack))

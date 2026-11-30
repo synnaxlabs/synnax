@@ -14,8 +14,8 @@ description:
 These rules govern every Vitest spec under `console/src`. They exist because a handful
 of failure modes keep recurring: importing internals instead of the public API, reaching
 for mocks when the real thing would do, stubbing browser primitives, and copy-pasting
-scaffolding across files. The rules below are hard rules in the same register as
-`docs/agents/toolchains/typescript.md` — follow them exactly.
+scaffolding across files. The rules below are defaults, as root `AGENTS.md` "How rules
+work" defines them: follow them, or break one with a deviation record.
 
 The guiding principle behind all five: **a console test should exercise production code
 as close to production as possible, through the same public surface a real caller uses,
