@@ -77,7 +77,7 @@ func (c ServiceConfig) Validate() error {
 	return v.Error()
 }
 
-// Service creates, sets, changes, lists, and applies actions to passwords.
+// Service creates, sets, lists, and applies actions to passwords.
 type Service struct {
 	db       *gorp.DB
 	auth     *auth.Service
