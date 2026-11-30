@@ -15,27 +15,38 @@ import (
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("ParseKey", func() {
+// parse returns the key of the channel resource ID with key s.
+func parse(s string) (channel.Key, error) {
+	keys, err := channel.KeysFromResourceIDs(
+		[]resource.ID{{Type: resource.TypeChannel, Key: s}},
+	)
+	if err != nil {
+		return 0, err
+	}
+	return keys[0], nil
+}
+
+var _ = Describe("KeysFromResourceIDs", func() {
 	It("Should correctly parse a key from its string representation", func() {
-		Expect(MustSucceed(channel.ParseKey("123456"))).To(Equal(channel.Key(123456)))
+		Expect(MustSucceed(parse("123456"))).To(Equal(channel.Key(123456)))
 	})
 	It("Should return an error when the key is not a valid integer", func() {
-		Expect(channel.ParseKey("123456a")).Error().To(SatisfyAll(
+		Expect(parse("123456a")).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("123456a is not a valid channel key")),
 		))
 	})
 	It("Should parse the largest key", func() {
-		Expect(MustSucceed(channel.ParseKey("4294967295"))).
-			To(Equal(channel.Key(4294967295)))
+		Expect(MustSucceed(parse("4294967295"))).To(Equal(channel.Key(4294967295)))
 	})
 	DescribeTable("Should return an error when the key is out of range",
 		func(s string) {
-			Expect(channel.ParseKey(s)).Error().To(MatchError(validate.ErrValidation))
+			Expect(parse(s)).Error().To(MatchError(validate.ErrValidation))
 		},
 		Entry("negative", "-1"),
 		Entry("overflow", "4294967296"),

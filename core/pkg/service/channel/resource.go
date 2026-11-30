@@ -21,7 +21,7 @@ func (s *Service) Resources() *resource.TableProvider[Key, Channel] {
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,
-		Key:    func(id resource.ID) (Key, error) { return ParseKey(id.Key) },
+		Key:    func(id resource.ID) (Key, error) { return parseKey(id.Key) },
 		Name:   func(c *Channel) string { return c.Name },
 		Hidden: func(c *Channel) bool { return c.Internal },
 	})
@@ -40,7 +40,7 @@ func ResourceIDsFromKeys(keys Keys) []resource.ID {
 // KeysFromResourceIDs returns a slice of Keys from a slice of resource.IDs.
 func KeysFromResourceIDs(ids []resource.ID) (Keys, error) {
 	return lo.MapErr(ids, func(id resource.ID, _ int) (Key, error) {
-		return ParseKey(id.Key)
+		return parseKey(id.Key)
 	})
 }
 
