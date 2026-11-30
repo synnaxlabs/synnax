@@ -308,8 +308,11 @@ const createTyped = async (
   });
   created.forEach((c, i) => {
     const { name, index = 0, dataType, isIndex = false } = channels[i];
+    // An index channel is its own index.
     const fits =
-      c.index === index && c.isIndex === isIndex && c.dataType.equals(dataType);
+      c.isIndex === isIndex &&
+      (isIndex || c.index === index) &&
+      c.dataType.equals(dataType);
     if (!fits)
       throw new Error(
         `Channel ${name} already exists with another data type or index. Rename it.`,
