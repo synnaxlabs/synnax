@@ -1962,18 +1962,19 @@ var _ = Describe("@ref", func() {
 			`, `
 				ports Port[]
 			`), "modbus", loader, p), "retrieve.gen.go")
-					input := strings.Index(content, `Name:     "ports.input.channel",`)
-					output := strings.Index(content, `Name:     "ports.output.channel",`)
-					Expect(input).To(BeNumerically(">=", 0))
-					Expect(output).To(BeNumerically(">", input))
-					Expect(content).ToNot(ContainSubstring(`Name:     "ports.channel",`))
-					inputRef, outputRef := content[input:output], content[output:]
-					Expect(inputRef).To(ContainSubstring("Tag:      1, // direction read"))
-					Expect(inputRef).To(ContainSubstring("case InputPort:"))
-					Expect(inputRef).ToNot(ContainSubstring("case OutputPort:"))
-					Expect(outputRef).To(ContainSubstring("Tag:      2, // direction write"))
-					Expect(outputRef).To(ContainSubstring("case OutputPort:"))
-					Expect(outputRef).ToNot(ContainSubstring("case InputPort:"))
+					in := strings.Index(content, `Name:     "ports.input.channel",`)
+					out := strings.Index(content, `Name:     "ports.output.channel",`)
+					Expect(in).To(BeNumerically(">=", 0))
+					Expect(out).To(BeNumerically(">", in))
+					Expect(content).ToNot(ContainSubstring(`"ports.channel"`))
+					read, write := content[in:out], content[out:]
+					Expect(read).To(ContainSubstring("Tag:      1, // direction read"))
+					Expect(read).To(ContainSubstring("case InputPort:"))
+					Expect(read).ToNot(ContainSubstring("case OutputPort:"))
+					Expect(write).
+						To(ContainSubstring("Tag:      2, // direction write"))
+					Expect(write).To(ContainSubstring("case OutputPort:"))
+					Expect(write).ToNot(ContainSubstring("case InputPort:"))
 				},
 			)
 
