@@ -386,7 +386,7 @@ inline x::json::json CANIdentifier::to_json() const {
 inline FieldIdentifier FieldIdentifier::parse(x::json::Parser parser) {
     FieldIdentifier result;
     result.field = parser.field<FieldKey>("field");
-    result.value = parser.field<std::int32_t>("value", 0);
+    result.value = parse_raw_value(parser.child("value"));
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -394,7 +394,7 @@ inline FieldIdentifier FieldIdentifier::parse(x::json::Parser parser) {
 inline x::json::json FieldIdentifier::to_json() const {
     x::json::json j = x::json::json::object();
     j["field"] = this->field.to_json();
-    j["value"] = this->value;
+    j["value"] = ::synnax::icd::to_json(this->value);
     j["type"] = this->type;
     return j;
 }
@@ -1165,6 +1165,34 @@ inline x::json::json ValueWriteBinding::to_json() const {
     return j;
 }
 
+inline IntegerRawValue IntegerRawValue::parse(x::json::Parser parser) {
+    IntegerRawValue result;
+    result.value = parser.field<::x::payload::Integer>("value");
+    result.type = parser.field<std::string>("type");
+    return result;
+}
+
+inline x::json::json IntegerRawValue::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["value"] = this->value;
+    j["type"] = this->type;
+    return j;
+}
+
+inline UnsignedRawValue UnsignedRawValue::parse(x::json::Parser parser) {
+    UnsignedRawValue result;
+    result.value = parser.field<::x::payload::Unsigned>("value");
+    result.type = parser.field<std::string>("type");
+    return result;
+}
+
+inline x::json::json UnsignedRawValue::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["value"] = this->value;
+    j["type"] = this->type;
+    return j;
+}
+
 inline Identifier parse_identifier(x::json::Parser parser) {
     const auto discriminator = parser.field<std::string>("type");
     if (discriminator == "can") return CANIdentifier::parse(parser);
@@ -1317,6 +1345,18 @@ inline WriteBinding parse_write_binding(x::json::Parser parser) {
 }
 
 inline x::json::json to_json(const WriteBinding &value) {
+    return std::visit([](const auto &v) { return v.to_json(); }, value);
+}
+
+inline RawValue parse_raw_value(x::json::Parser parser) {
+    const auto discriminator = parser.field<std::string>("type");
+    if (discriminator == "integer") return IntegerRawValue::parse(parser);
+    if (discriminator == "unsigned") return UnsignedRawValue::parse(parser);
+    parser.field_err("type", "unknown RawValue type: " + discriminator);
+    return {};
+}
+
+inline x::json::json to_json(const RawValue &value) {
     return std::visit([](const auto &v) { return v.to_json(); }, value);
 }
 

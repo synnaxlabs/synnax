@@ -412,3 +412,26 @@ type WriteTarget = v1.WriteTarget
 
 // BinaryBaseField carries the parts every binary field shares.
 type BinaryBaseField = v1.BinaryBaseField
+
+// RawValue is a raw value of an integer binary field. It matches a decoded value that
+// is the same number, whatever its variant.
+type RawValue = v1.RawValue
+
+// RawValueVariant is implemented by every RawValue variant.
+type RawValueVariant = v1.RawValueVariant
+
+// RawValueType is the "type" value that selects a variant of RawValue.
+type RawValueType = v1.RawValueType
+
+const (
+	// IntegerRawValueType is a signed integer.
+	IntegerRawValueType RawValueType = v1.IntegerRawValueType
+	// UnsignedRawValueType is an unsigned integer.
+	UnsignedRawValueType RawValueType = v1.UnsignedRawValueType
+)
+
+// IntegerRawValue is a signed integer.
+type IntegerRawValue = v1.IntegerRawValue
+
+// UnsignedRawValue is an unsigned integer.
+type UnsignedRawValue = v1.UnsignedRawValue

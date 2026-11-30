@@ -70,7 +70,7 @@ export const unselected = (
   const byKey = new Map(fields.map((f) => [f.key, f]));
   const fixedOf = ({ key, default: fallback }: icd.BinaryField): number | undefined => {
     if (identifier?.type === "field" && identifier.field === key)
-      return identifier.value;
+      return Number(identifier.value.value);
     const b = bindings.find(({ field }) => field === key);
     if (b?.type === "channel") return undefined;
     const value = b == null ? fallback : b.value.value;
