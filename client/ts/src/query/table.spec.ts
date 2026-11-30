@@ -1972,6 +1972,23 @@ describe("delete rollback", () => {
       );
   });
 
+  it("should report a fetch that the Core denies", async () => {
+    const onError = vi.fn();
+    const table = newTable(async () => {
+      throw new AccessDeniedError("denied");
+    }, onError);
+    table.set("k1", doc("a"));
+    table.delete("k1")();
+    await expect
+      .poll(() => onError.mock.calls[0]?.[0])
+      .toEqual(
+        expect.objectContaining({
+          message: "failed to refetch entries",
+          cause: expect.objectContaining({ message: "denied" }),
+        }),
+      );
+  });
+
   it.each([
     ["cannot reach the Core", () => new Unreachable()],
     ["runs after a logout", () => new MissingCredentialsError()],
