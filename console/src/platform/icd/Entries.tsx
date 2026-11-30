@@ -54,6 +54,7 @@ import { createSiblingPayload, FORMAT_KINDS } from "@/platform/icd/payload";
 import { type PlannedRead, Plans } from "@/platform/icd/Plans";
 import { PollFields } from "@/platform/icd/Poll";
 import { type Field, type Messages, mostRead, readFields } from "@/platform/icd/read";
+import { Stored } from "@/platform/icd/stored";
 import { initialExpanded } from "@/platform/icd/tree/nodes";
 import { use as useTree } from "@/platform/icd/tree/use";
 import { Task } from "@/platform/task";
@@ -266,7 +267,9 @@ interface PanesProps extends EntriesProps {
 }
 
 export interface EntriesProps {
-  device: Pick<device.Device, "name">;
+  device: Pick<device.Device, "name"> & {
+    properties: { read: Task.StoredChannels["read"] };
+  };
 }
 
 /** The entries as a tree, beside the details of the selected item. */
@@ -436,13 +439,15 @@ const Panes = ({
 
 interface EntryPlansProps extends PropsWithChildren {
   prefix: string;
+  /** The channels that the device stores for each message. */
+  stored: Task.StoredChannels["read"];
 }
 
 /**
  * Plans the channels of every message that an enabled entry reads, together and as
  * deploying plans them, for the tree and the panes.
  */
-const EntryPlans = ({ prefix, children }: EntryPlansProps): ReactElement => {
+const EntryPlans = ({ prefix, stored, children }: EntryPlansProps): ReactElement => {
   const entries = PForm.useFieldValue(ENTRIES);
   const messages = useMessages();
   const bound = entries
@@ -461,9 +466,10 @@ const EntryPlans = ({ prefix, children }: EntryPlansProps): ReactElement => {
     read: source.messages[read],
     message,
     prefix: entryPrefix(prefix, entries, source.key),
+    props: stored[Stored.key(source.key, source.messages[read].message)],
   }));
   const plans = Task.useChannelPlans(sources, (planner) =>
-    planEntries(planner, prefix, entries, bound),
+    planEntries(planner, prefix, entries, bound, stored),
   );
   const reads = bound.map(({ source, read }, i): PlannedRead => ({
     path: entryPath(source.key),
@@ -489,7 +495,7 @@ export const Entries = ({ device }: EntriesProps): ReactElement => {
   const prefix = channel.escapeInvalidName(device.name);
   return (
     <WithFormats icdKeys={entries.map((e) => e.icd)}>
-      <EntryPlans prefix={prefix}>
+      <EntryPlans prefix={prefix} stored={device.properties.read}>
         <Panes
           device={device}
           prefix={prefix}
