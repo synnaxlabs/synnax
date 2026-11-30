@@ -322,6 +322,7 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
           index: dev.properties.writeStateIndex,
           dataType: c.type === "analog" ? "float32" : "uint8",
         })),
+        dev.properties,
       );
       stateChannels.forEach((c, i) => {
         const statesToCreateC = stateChannelsToCreate[i];
@@ -354,6 +355,7 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
           dataType: "timestamp",
           isIndex: true,
         })),
+        dev.properties,
       );
       const commandChannels = await Device.createChannels(
         client,
@@ -362,6 +364,7 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
           index: commandIndexes[i].key,
           dataType: c.type === "analog" ? "float32" : "uint8",
         })),
+        dev.properties,
       );
       commandChannels.forEach((c, i) => {
         const cmdToCreate = commandChannelsToCreate[i];

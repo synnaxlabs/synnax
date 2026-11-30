@@ -295,17 +295,29 @@ export const useProperties = FLAGS.typedLabJackDevices
 const createGeneric = async (
   client: Synnax,
   channels: channel.New[],
+  _: Properties,
 ): Promise<channel.Channel[]> => await client.channels.create(channels);
+
+const portKeys = ({ AI, AO, DI, DO }: Properties): Set<channel.Key> =>
+  new Set([
+    ...Object.values(AI.channels),
+    ...Object.values(DI.channels),
+    ...[...Object.values(AO.channels), ...Object.values(DO.channels)].flatMap(
+      ({ command, state }) => [command, state],
+    ),
+  ]);
 
 // A port that loses its pin or its command on the typed table keeps its channels, so a
 // later configure of the port takes them back by name.
 const createTyped = async (
   client: Synnax,
   channels: channel.New[],
+  properties: Properties,
 ): Promise<channel.Channel[]> => {
   const created = await client.channels.create(channels, {
     retrieveIfNameExists: true,
   });
+  const taken = portKeys(properties);
   created.forEach((c, i) => {
     const { name, index = 0, dataType, isIndex = false } = channels[i];
     // An index channel is its own index.
@@ -317,6 +329,9 @@ const createTyped = async (
       throw new Error(
         `Channel ${name} already exists with another data type or index. Rename it.`,
       );
+    if (taken.has(c.key))
+      throw new Error(`Channel ${name} already belongs to another port. Rename it.`);
+    taken.add(c.key);
   });
   return created;
 };
@@ -324,7 +339,8 @@ const createTyped = async (
 /**
  * Creates the port channels of a task in order. On the typed table, when
  * `typedLabJackDevices` is on, a channel whose name exists with the same data type and
- * index is taken back.
- * @throws {Error} if a name exists with another data type or index on the typed table.
+ * index is taken back, unless a port of properties or an earlier channel holds it.
+ * @throws {Error} if a name exists with another data type or index, or belongs to
+ * another port, on the typed table.
  */
 export const createChannels = FLAGS.typedLabJackDevices ? createTyped : createGeneric;
