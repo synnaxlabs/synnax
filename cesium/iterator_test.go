@@ -1920,6 +1920,40 @@ var _ = Describe("Iterator Behavior", func() {
 					},
 				)
 
+				It(
+					"Should let the index of a data channel close after a failed open",
+					func(ctx SpecContext) {
+						sub := MustSucceed(fs.Sub("failed-open"))
+						closing := openDBOnFS(ctx, sub)
+						var (
+							indexKey   = GenerateChannelKey()
+							dataKey    = GenerateChannelKey()
+							virtualKey = GenerateChannelKey()
+						)
+						Expect(closing.CreateChannel(
+							ctx,
+							cesium.Channel{
+								Key:      indexKey,
+								Name:     "Nansen",
+								DataType: telem.TimestampT,
+								IsIndex:  true,
+							},
+							cesium.Channel{
+								Key:      dataKey,
+								Name:     "Fram",
+								DataType: telem.Int64T,
+								Index:    indexKey,
+							},
+							virtualChannel(virtualKey, "Polar"),
+						)).To(Succeed())
+						Expect(closing.OpenIterator(cesium.IteratorConfig{
+							Bounds:   telem.TimeRangeMax,
+							Channels: []cesium.ChannelKey{dataKey, virtualKey},
+						})).Error().To(MatchError(query.ErrUnsupported))
+						Expect(closing.Close()).To(Succeed())
+					},
+				)
+
 				// openFaulty writes five samples to an index and a data channel through
 				// a fault-injecting file system and returns the keys of both.
 				openFaulty := func(
