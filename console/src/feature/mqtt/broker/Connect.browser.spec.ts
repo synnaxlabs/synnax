@@ -122,13 +122,30 @@ describe("MQTT.Broker.useConnectModal", () => {
     fireEvent.change(await screen.findByPlaceholderText("username"), {
       target: { value: "operator" },
     });
-    fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(await findDialogTriggerByText("Select a secret"));
     fireEvent.click(await findOption("secret", password.name));
     pressSaveTrigger();
     await waitFor(async () =>
       expect(await client.mqtt.brokers.retrieve({ key: broker.key })).toMatchObject({
         auth: { type: "username", username: "operator", password: password.key },
+      }),
+    );
+  });
+
+  it("should save a user name with no password", async () => {
+    const rack = await createRack();
+    const broker = await createTypedBroker(client, rack.key);
+    await openEdit(broker.key);
+    await screen.findByDisplayValue(broker.name);
+    await selectFromDropdown("None", "Username");
+    fireEvent.change(await screen.findByPlaceholderText("username"), {
+      target: { value: "operator" },
+    });
+    pressSaveTrigger();
+    await waitFor(async () =>
+      expect((await client.mqtt.brokers.retrieve({ key: broker.key })).auth).toEqual({
+        type: "username",
+        username: "operator",
       }),
     );
   });

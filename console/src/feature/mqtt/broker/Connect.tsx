@@ -98,39 +98,13 @@ const AUTH_ITEMS = (
   </>
 );
 
-const PasswordFields = (): ReactElement => {
-  const { set, remove } = Form.useContext();
-  const password = Form.useFieldValue(credentials.password, { optional: true });
-  const name = Form.useFieldValue(path.name);
-  const rack = Form.useFieldValue(path.rack);
-  const handlePresent = (present: boolean) =>
-    present ? set(credentials.password, "") : remove(credentials.password);
-  return (
-    <>
-      <Input.Item label="Password" padHelpText={false}>
-        <Input.Checkbox value={password != null} onChange={handlePresent} />
-      </Input.Item>
-      {password != null && (
-        <Flex.Box grow>
-          <Secret.Field
-            path={deep.present(credentials.password)}
-            label="Password secret"
-            defaultName={`${name || DEFAULT_NAME} password`}
-            rack={rack}
-            padHelpText={false}
-            required
-          />
-        </Flex.Box>
-      )}
-    </>
-  );
-};
-
 const AuthFields = (): ReactElement => {
   const { set } = Form.useContext();
   const auth = Form.useFieldValue(path.auth);
+  const name = Form.useFieldValue(path.name);
+  const rack = Form.useFieldValue(path.rack);
   const handleType = (type: mqtt.broker.AuthType) =>
-    set(path.auth, type === "none" ? { type } : { type, username: "" });
+    set(path.auth, type === "none" ? { type } : { type, username: "", password: "" });
   return (
     <>
       <Input.Item label="Authentication" padHelpText={false}>
@@ -151,7 +125,16 @@ const AuthFields = (): ReactElement => {
             grow
             inputProps={USERNAME_INPUT_PROPS}
           />
-          <PasswordFields />
+          <Flex.Box grow>
+            <Secret.Field
+              path={credentials.password}
+              label="Password"
+              defaultName={`${name || DEFAULT_NAME} password`}
+              rack={rack}
+              padHelpText={false}
+              allowNone
+            />
+          </Flex.Box>
         </Flex.Box>
       )}
     </>

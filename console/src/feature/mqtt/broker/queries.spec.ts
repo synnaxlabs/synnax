@@ -63,7 +63,7 @@ describe("MQTT broker queries", async () => {
       () =>
         MQTT.Broker.useForm({
           query: null,
-          initialValues: { ...broker, name: "Recovered" },
+          initialValues: { ...broker, auth: { type: "none" }, name: "Recovered" },
         }),
       { wrapper },
     );
