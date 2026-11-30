@@ -255,15 +255,15 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
-		It("Should mint a key, store the cluster, and write an unknown status", func(
+		It("Should mint a key, store the cluster, and write a pending status", func(
 			ctx SpecContext,
 		) {
 			c := create(ctx)
 			Expect(c.Key).ToNot(Equal(uuid.Nil()))
 			Expect(retrieve(ctx, c.Key)).To(Equal(c))
 			st := retrieveStatus(ctx, c.Key)
-			Expect(st.Variant).To(Equal(status.VariantWarning))
-			Expect(st.Message).To(Equal("Status unknown"))
+			Expect(st.Variant).To(Equal(status.VariantInfo))
+			Expect(st.Message).To(Equal("Waiting for the Driver"))
 			Expect(st.Name).To(Equal(c.Name))
 			Expect(st.Details.Cluster).To(Equal(c.Key))
 			Expect(st.Details.Rack).To(Equal(c.Rack))

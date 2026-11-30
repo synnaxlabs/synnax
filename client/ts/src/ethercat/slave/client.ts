@@ -194,7 +194,7 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Creates the slaves. The Core gives each new slave an unknown status.
+   * Creates the slaves. The Core gives each new slave a pending status.
    * @throws {ValidationError} if a slave is invalid, its rack or master does not
    * exist, or a slave with its key exists.
    */

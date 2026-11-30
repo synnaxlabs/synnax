@@ -163,10 +163,10 @@ var _ = Describe("Service", func() {
 			Expect(got.Serial).To(BeEmpty())
 		})
 
-		It("Should write an unknown status", func(ctx SpecContext) {
+		It("Should write a pending status", func(ctx SpecContext) {
 			c := create(ctx)
 			s := retrieveStatus(ctx, c.Key)
-			Expect(s.Message).To(Equal("Status unknown"))
+			Expect(s.Message).To(Equal("Waiting for the Driver"))
 			Expect(s.Details).To(Equal(chassis.StatusDetails{
 				Rack:    rackKey,
 				Chassis: c.Key,
@@ -271,7 +271,7 @@ var _ = Describe("Service", func() {
 			Expect(got.Message).To(Equal("Connected"))
 		})
 
-		It("Should write an unknown status when the status is missing", func(
+		It("Should write a pending status when the status is missing", func(
 			ctx SpecContext,
 		) {
 			c := create(ctx)
@@ -289,8 +289,8 @@ var _ = Describe("Service", func() {
 			)).To(Succeed())
 			s := retrieveStatus(ctx, c.Key)
 			Expect(s.Name).To(Equal("Renamed"))
-			Expect(s.Variant).To(Equal(status.VariantWarning))
-			Expect(s.Message).To(Equal("Status unknown"))
+			Expect(s.Variant).To(Equal(status.VariantInfo))
+			Expect(s.Message).To(Equal("Waiting for the Driver"))
 			Expect(
 				s.Details,
 			).To(Equal(chassis.StatusDetails{Rack: rackKey, Chassis: c.Key}))

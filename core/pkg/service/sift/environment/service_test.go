@@ -195,7 +195,7 @@ var _ = Describe("Service", func() {
 
 	Describe("Create", func() {
 		It(
-			"Should mint a key, store the environment, and write an unknown status",
+			"Should mint a key, store the environment, and write a pending status",
 			func(
 				ctx SpecContext,
 			) {
@@ -203,8 +203,8 @@ var _ = Describe("Service", func() {
 				Expect(e.Key).ToNot(Equal(uuid.Nil()))
 				Expect(retrieve(ctx, e.Key)).To(Equal(e))
 				st := MustSucceed(retrieveStatus(ctx, e.Key))
-				Expect(st.Variant).To(Equal(status.VariantWarning))
-				Expect(st.Message).To(Equal("Status unknown"))
+				Expect(st.Variant).To(Equal(status.VariantInfo))
+				Expect(st.Message).To(Equal("Waiting for the Driver"))
 				Expect(st.Name).To(Equal(e.Name))
 				Expect(st.Details.Environment).To(Equal(e.Key))
 				Expect(st.Details.Rack).To(Equal(e.Rack))
@@ -519,7 +519,7 @@ var _ = Describe("Service", func() {
 				To(Succeed())
 			st := MustSucceed(retrieveStatus(ctx, e.Key))
 			Expect(st.Name).To(Equal("Sift Staging"))
-			Expect(st.Message).To(Equal("Status unknown"))
+			Expect(st.Message).To(Equal("Waiting for the Driver"))
 		})
 
 		It("Should move the status with the rack", func(ctx SpecContext) {
