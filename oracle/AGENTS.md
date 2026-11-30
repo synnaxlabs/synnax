@@ -290,6 +290,13 @@ whitespace sets. Use it for a format that every client must refuse, such as a ho
 value that breaks it. The analyzer rejects a field with both, and a regex Go cannot
 compile.
 
+`{Name}` in a pattern stands for the pattern of the type `Name` in the same file,
+without its outer `^` and `$`, as a `(?:...)` group. Write a regex once on a type, such
+as `net.IP`, and reference it from others. The analyzer expands it, so every generator
+emits the full regex. It rejects a name that the file does not declare, a type with no
+pattern or with one that is not a single `^...$` match, and a cycle. Escapes such as
+`\p{Greek}` and character classes are not references.
+
 ## List rules
 
 `@validate min_length <n>` on a `T[]` field requires at least `n` items, so an absent
