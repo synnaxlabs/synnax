@@ -573,6 +573,18 @@
     {
       "module": "cesium",
       "package": "github.com/synnaxlabs/cesium/internal/state",
+      "name": "ErrExhausted",
+      "caller": "sy-6398-17c-pointer-log-engine"
+    },
+    {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/state",
+      "name": "ErrRefused",
+      "caller": "sy-6398-17c-pointer-log-engine"
+    },
+    {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/state",
       "name": "Limits",
       "caller": "sy-6398-17b-pointer-log-state"
     },
