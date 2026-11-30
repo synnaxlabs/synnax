@@ -32,6 +32,9 @@ type storage struct {
 	iter *cesium.Iterator
 	// stamper is nil when no key of the read has a clock to read.
 	stamper *stamper
+	// err is the error of the stamper's last failed read. The storage reads nothing
+	// more while it holds one, and a seek or SetBounds clears it.
+	err error
 	// seqNum is the sequence number of the next request.
 	seqNum int
 }
@@ -96,7 +99,7 @@ func (s *storage) Flow(sCtx signal.Context, opts ...confluence.Option) {
 }
 
 func (s *storage) close() error {
-	err := s.iter.Close()
+	err := errors.Combine(s.err, s.iter.Close())
 	if s.stamper != nil {
 		err = errors.Combine(err, s.stamper.close())
 	}
@@ -108,7 +111,8 @@ func (s *storage) exec(ctx context.Context, req Request, seqNum int) (bool, erro
 		out := frame.NewFromStorage(fr)
 		if s.stamper != nil {
 			var err error
-			if out, err = s.stamper.time(out); err != nil {
+			if out, err = s.stamper.time(ctx, out); err != nil {
+				s.err = err
 				return err
 			}
 		}
@@ -122,22 +126,33 @@ func (s *storage) exec(ctx context.Context, req Request, seqNum int) (bool, erro
 	}
 	switch req.Command {
 	case CommandNext:
+		if s.err != nil {
+			return false, nil
+		}
 		return s.iter.NextChunks(ctx, req.Span, emit)
 	case CommandPrev:
+		if s.err != nil {
+			return false, nil
+		}
 		return s.iter.PrevChunks(ctx, req.Span, emit)
 	case CommandSeekFirst:
+		s.err = nil
 		return s.iter.SeekFirst(), nil
 	case CommandSeekLast:
+		s.err = nil
 		return s.iter.SeekLast(), nil
 	case CommandSeekLE:
+		s.err = nil
 		return s.iter.SeekLE(req.Stamp), nil
 	case CommandSeekGE:
+		s.err = nil
 		return s.iter.SeekGE(req.Stamp), nil
 	case CommandValid:
 		return s.iter.Valid(), nil
 	case CommandError:
-		return false, s.iter.Error()
+		return false, errors.Combine(s.err, s.iter.Error())
 	case CommandSetBounds:
+		s.err = nil
 		s.iter.SetBounds(req.Bounds)
 		if s.stamper != nil {
 			s.stamper.setBounds(req.Bounds)

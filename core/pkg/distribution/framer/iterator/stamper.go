@@ -10,6 +10,9 @@
 package iterator
 
 import (
+	"context"
+	"slices"
+
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -24,16 +27,26 @@ import (
 // through its own samples, so the read leaves the clocks out of its storage keys
 // instead of reading them beside their data.
 type stamper struct {
-	// reader reads the clocks with the read's bounds and reduction, so its stamps fall
-	// on the alignments of the samples that the read reduces.
-	reader *cesium.Iterator
-	// raw reads the clocks of the keys in unreduced with no reduction. It is nil when
-	// the read times no such key.
-	raw *cesium.Iterator
+	// clocks holds the readers of each clock that a timed key names.
+	clocks []clockReader
 	// unreduced holds the timed keys whose samples the read's limit leaves unreduced.
 	unreduced set.Set[channel.Key]
 	untimed   set.Set[channel.Key]
-	clocks    set.Set[channel.Key]
+	// held collects the series of one clock that a stampsOf reads.
+	held    []telem.Series
+	collect func(cesium.Frame) error
+}
+
+// clockReader reads one clock on iterators of its own, so the chunks of one clock
+// never share a chunk budget with another.
+type clockReader struct {
+	key channel.Key
+	// reduced reads the clock with the read's bounds and reduction, so its stamps fall
+	// on the alignments of the samples that the read reduces.
+	reduced *cesium.Iterator
+	// raw reads the clock with no reduction. It is nil when no key that the clock times
+	// is in unreduced.
+	raw *cesium.Iterator
 }
 
 // newStamper opens a stamper over clocks. unreduced maps each timed key whose samples
@@ -44,59 +57,91 @@ func newStamper(
 	clocks channel.Keys,
 	unreduced map[channel.Key]channel.Key,
 ) (*stamper, error) {
-	reader, err := ts.OpenIterator(cesium.IteratorConfig{
-		Bounds:    cfg.Bounds,
-		Channels:  clocks.Uint32(),
-		Reduction: cfg.Reduction,
-	})
-	if err != nil {
-		return nil, err
-	}
 	st := &stamper{
-		reader:    reader,
+		clocks:    make([]clockReader, 0, len(clocks)),
 		unreduced: set.New(lo.Keys(unreduced)...),
 		untimed:   set.New(cfg.UntimedKeys...),
-		clocks:    set.New(clocks...),
 	}
-	if len(unreduced) == 0 {
-		return st, nil
+	st.collect = func(fr cesium.Frame) error {
+		st.held = slices.AppendSeq(st.held, fr.Series())
+		return nil
 	}
-	if st.raw, err = ts.OpenIterator(cesium.IteratorConfig{
-		Bounds:   cfg.Bounds,
-		Channels: channel.Keys(lo.Uniq(lo.Values(unreduced))).Uint32(),
-	}); err != nil {
-		return nil, errors.Combine(err, reader.Close())
+	rawClocks := set.New(lo.Values(unreduced)...)
+	for _, clock := range clocks {
+		r := clockReader{key: clock}
+		var err error
+		if r.reduced, err = openClock(
+			ts,
+			cfg.Bounds,
+			clock,
+			cfg.Reduction,
+		); err != nil {
+			return nil, errors.Combine(err, st.close())
+		}
+		st.clocks = append(st.clocks, r)
+		if !rawClocks.Contains(clock) {
+			continue
+		}
+		if st.clocks[len(st.clocks)-1].raw, err = openClock(
+			ts,
+			cfg.Bounds,
+			clock,
+			telem.Reduction{},
+		); err != nil {
+			return nil, errors.Combine(err, st.close())
+		}
 	}
 	return st, nil
 }
 
+func openClock(
+	ts *cesium.DB,
+	bounds telem.TimeRange,
+	clock channel.Key,
+	reduction telem.Reduction,
+) (*cesium.Iterator, error) {
+	return ts.OpenIterator(cesium.IteratorConfig{
+		Bounds:    bounds,
+		Channels:  []cesium.ChannelKey{uint32(clock)},
+		Reduction: reduction,
+	})
+}
+
 // setBounds moves the stamper's readers to bounds, as the read moves.
 func (st *stamper) setBounds(bounds telem.TimeRange) {
-	st.reader.SetBounds(bounds)
-	if st.raw != nil {
-		st.raw.SetBounds(bounds)
+	for _, r := range st.clocks {
+		r.reduced.SetBounds(bounds)
+		if r.raw != nil {
+			r.raw.SetBounds(bounds)
+		}
 	}
 }
 
 func (st *stamper) close() error {
-	err := st.reader.Close()
-	if st.raw != nil {
-		err = errors.Combine(err, st.raw.Close())
+	var err error
+	for _, r := range st.clocks {
+		err = errors.Combine(err, r.reduced.Close())
+		if r.raw != nil {
+			err = errors.Combine(err, r.raw.Close())
+		}
 	}
 	return err
 }
 
 // time returns fr with the time of each of its timed series that fr does not already
 // hold under the series' clock.
-func (st *stamper) time(fr frame.Frame) (frame.Frame, error) {
+func (st *stamper) time(ctx context.Context, fr frame.Frame) (frame.Frame, error) {
 	out := fr
 	for key, s := range fr.Entries() {
 		clock := channel.Key(s.Clock)
-		if st.untimed.Contains(key) || !st.clocks.Contains(clock) ||
-			holdsTime(out, clock, s) {
+		if st.untimed.Contains(key) || holdsTime(out, clock, s) {
 			continue
 		}
-		stamps, err := st.stampsOf(key, clock, s)
+		r, ok := st.readerOf(clock)
+		if !ok {
+			continue
+		}
+		stamps, err := st.stampsOf(ctx, key, r, s)
 		if err != nil {
 			return fr, err
 		}
@@ -105,41 +150,96 @@ func (st *stamper) time(fr frame.Frame) (frame.Frame, error) {
 	return out, nil
 }
 
-// stampsOf returns the stamps of clock at the alignments of s, a series of key, reduced
-// as the read reduces s. It fails when the clock holds no stamps there, since stored
-// data always takes its time from its clock.
+func (st *stamper) readerOf(clock channel.Key) (clockReader, bool) {
+	for _, r := range st.clocks {
+		if r.key == clock {
+			return r, true
+		}
+	}
+	return clockReader{}, false
+}
+
+// stampsOf returns the stamps of r's clock at the alignments of s, a series of key,
+// reduced as the read reduces s. It reads the clock over the time range of s in as many
+// chunks as the range takes. It fails when the clock holds no stamps there, since
+// stored data always takes its time from its clock.
 func (st *stamper) stampsOf(
-	key, clock channel.Key,
+	ctx context.Context,
+	key channel.Key,
+	r clockReader,
 	s telem.Series,
 ) (telem.Series, error) {
-	reader := st.reader
+	reader := r.reduced
 	if st.unreduced.Contains(key) {
-		reader = st.raw
+		reader = r.raw
 	}
-	if reader.SeekGE(s.TimeRange.Start) && reader.Next(s.TimeRange.Span()) {
-		bounds := s.AlignmentBounds()
-		held := frame.NewFromStorage(reader.Value()).Get(clock)
-		for _, stamps := range held.Series {
-			if !covers(stamps, s) {
-				continue
-			}
-			density := int(stamps.DataType.Density())
-			offset := uint32(bounds.Lower-stamps.Alignment) / stamps.Multiple()
-			start := int(offset) * density
-			stamps.Data = stamps.Data[start : start+int(s.Len())*density]
-			stamps.Alignment, stamps.TimeRange = s.Alignment, s.TimeRange
-			return stamps, nil
+	st.held = st.held[:0]
+	if reader.SeekGE(s.TimeRange.Start) {
+		if _, err := reader.NextChunks(
+			ctx,
+			s.TimeRange.Span(),
+			st.collect,
+		); err != nil {
+			return telem.Series{}, err
 		}
 	}
 	if err := reader.Error(); err != nil {
 		return telem.Series{}, err
 	}
+	if stamps, ok := cut(st.held, s); ok {
+		return stamps, nil
+	}
 	return telem.Series{}, errors.Newf(
 		"channel %d holds samples in %s that its clock %d has no stamps for",
 		key,
 		s.TimeRange,
-		clock,
+		r.key,
 	)
+}
+
+// cut returns the stamps of held at the alignments of s. held holds the series of one
+// clock in alignment order. A series of held that covers s gives a slice of its own
+// data, and a run of contiguous series gives a copy.
+func cut(held []telem.Series, s telem.Series) (telem.Series, bool) {
+	bounds := s.AlignmentBounds()
+	for _, stamps := range held {
+		if !covers(stamps, s) {
+			continue
+		}
+		density := int(stamps.DataType.Density())
+		offset := uint32(bounds.Lower-stamps.Alignment) / stamps.Multiple()
+		start := int(offset) * density
+		stamps.Data = stamps.Data[start : start+int(s.Len())*density]
+		stamps.Alignment, stamps.TimeRange = s.Alignment, s.TimeRange
+		return stamps, true
+	}
+	var (
+		out    telem.Series
+		filled int64
+		next   = bounds.Lower
+	)
+	for _, stamps := range held {
+		at := stamps.AlignmentBounds()
+		if stamps.Multiple() != s.Multiple() || at.Lower > next || at.Upper <= next ||
+			uint32(next-at.Lower)%s.Multiple() != 0 {
+			continue
+		}
+		density := int64(stamps.DataType.Density())
+		if out.Data == nil {
+			out = stamps
+			out.Data = make([]byte, s.Len()*density)
+		}
+		offset := int64(uint32(next-at.Lower) / s.Multiple())
+		n := min(stamps.Len()-offset, s.Len()-filled)
+		copy(out.Data[filled*density:], stamps.Data[offset*density:(offset+n)*density])
+		filled += n
+		next = next.AddSamples(uint32(n) * s.Multiple())
+		if filled == s.Len() {
+			out.Alignment, out.TimeRange = s.Alignment, s.TimeRange
+			return out, true
+		}
+	}
+	return telem.Series{}, false
 }
 
 // holdsTime reports whether fr holds a series of clock at every alignment of s.
