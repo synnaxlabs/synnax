@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <variant>
@@ -473,6 +474,9 @@ inline NumberResponse NumberResponse::parse(x::json::Parser parser) {
     static_cast<BaseResponse &>(result) = BaseResponse::parse(parser);
     result.expected_value = parser.field<double>("expected_value");
     result.expected_value_type = parser.field<std::string>("expected_value_type");
+    if (!parser.field_has_err("expected_value") &&
+        !std::isfinite(result.expected_value))
+        parser.field_err("expected_value", "must be finite");
     return result;
 }
 

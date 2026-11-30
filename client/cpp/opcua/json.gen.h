@@ -183,6 +183,8 @@ inline ArraySampling ArraySampling::parse(x::json::Parser parser) {
     ArraySampling result;
     result.size = parser.field<std::uint32_t>("size", 1);
     result.type = parser.field<std::string>("type");
+    if (!parser.field_has_err("size") && result.size < 1)
+        parser.field_err("size", "must be greater than or equal to 1");
     return result;
 }
 

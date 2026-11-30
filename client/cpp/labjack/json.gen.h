@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <variant>
@@ -201,6 +202,13 @@ inline AnalogReadChannel AnalogReadChannel::parse(x::json::Parser parser) {
                      ? ::synnax::task::parse_scale(parser.child("scale"))
                      : ::synnax::task::Scale{::synnax::task::NoneScale{}};
     result.type = parser.field<std::string>("type");
+    if (!parser.field_has_err("range") && result.range <= 0)
+        parser.field_err("range", "must be greater than 0");
+    if (!parser.field_has_err("range") && !std::isfinite(result.range))
+        parser.field_err("range", "must be finite");
+    if (result.neg_chan.has_value() && !parser.field_has_err("neg_chan") &&
+        *result.neg_chan > 127)
+        parser.field_err("neg_chan", "must be less than or equal to 127");
     return result;
 }
 
@@ -247,6 +255,9 @@ inline ThermocoupleReadChannel ThermocoupleReadChannel::parse(x::json::Parser pa
                      ? ::synnax::task::parse_scale(parser.child("scale"))
                      : ::synnax::task::Scale{::synnax::task::NoneScale{}};
     result.type = parser.field<std::string>("type");
+    if (result.neg_chan.has_value() && !parser.field_has_err("neg_chan") &&
+        *result.neg_chan > 127)
+        parser.field_err("neg_chan", "must be less than or equal to 127");
     return result;
 }
 

@@ -983,6 +983,10 @@ inline FixedFraming FixedFraming::parse(x::json::Parser parser) {
     FixedFraming result;
     result.length = parser.field<std::uint32_t>("length", 1);
     result.type = parser.field<std::string>("type");
+    if (!parser.field_has_err("length") && result.length < 1)
+        parser.field_err("length", "must be greater than or equal to 1");
+    if (!parser.field_has_err("length") && result.length > 65536)
+        parser.field_err("length", "must be less than or equal to 65536");
     return result;
 }
 
@@ -1003,6 +1007,10 @@ inline SyncFraming SyncFraming::parse(x::json::Parser parser) {
     result.checksum = parser.field<std::optional<Checksum>>("checksum");
     result.max_length = parser.field<std::uint32_t>("max_length", 65536);
     result.type = parser.field<std::string>("type");
+    if (!parser.field_has_err("max_length") && result.max_length < 1)
+        parser.field_err("max_length", "must be greater than or equal to 1");
+    if (!parser.field_has_err("max_length") && result.max_length > 65536)
+        parser.field_err("max_length", "must be less than or equal to 65536");
     return result;
 }
 

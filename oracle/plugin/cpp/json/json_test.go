@@ -197,6 +197,23 @@ var _ = Describe("C++ JSON Plugin", func() {
 			)
 		})
 
+		It("Should check a number rule on a field of an inline union variant", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Conn union on type {
+					tcp {
+						port uint16 { @validate min 1 }
+					}
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			ExpectContent(resp, "json.gen.h").ToContain(
+				`if (!parser.field_has_err("port") && result.port < 1)
+        parser.field_err("port", "must be greater than or equal to 1");`,
+			)
+		})
+
 		It("Should check an inherited generic field in the child", func() {
 			source := `
 				@cpp output "x/cpp/thing"

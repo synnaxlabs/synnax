@@ -380,6 +380,10 @@ inline RtuConnection RtuConnection::parse(x::json::Parser parser) {
     result.stop_bits = parser.field<StopBits>("stop_bits", StopBits::One);
     result.unit_id = parser.field<std::uint8_t>("unit_id", 1);
     result.transport = parser.field<std::string>("transport");
+    if (!parser.field_has_err("unit_id") && result.unit_id < 1)
+        parser.field_err("unit_id", "must be greater than or equal to 1");
+    if (!parser.field_has_err("unit_id") && result.unit_id > 247)
+        parser.field_err("unit_id", "must be less than or equal to 247");
     return result;
 }
 
@@ -430,6 +434,10 @@ inline StringValue StringValue::parse(x::json::Parser parser) {
     result.length = parser.field<std::uint16_t>("length");
     result.bytes_swapped = parser.field<std::optional<bool>>("bytes_swapped");
     result.type = parser.field<std::string>("type");
+    if (!parser.field_has_err("length") && result.length < 1)
+        parser.field_err("length", "must be greater than or equal to 1");
+    if (!parser.field_has_err("length") && result.length > 250)
+        parser.field_err("length", "must be less than or equal to 250");
     return result;
 }
 

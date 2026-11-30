@@ -344,12 +344,13 @@ func (p *Plugin) processStruct(
 	for _, field := range fields {
 		serializer.Fields = append(serializer.Fields, p.processField(field, s, data))
 	}
-	serializer.Checks = append(
-		lessThans(s, data.table),
-		patternChecks(checked, data)...,
-	)
-	serializer.Checks = append(serializer.Checks, numberChecks(checked, data)...)
+	serializer.Checks = append(lessThans(s, data.table), ruleChecks(checked, data)...)
 	return serializer, nil
+}
+
+// ruleChecks returns the checks of the @validate rules on fields.
+func ruleChecks(fields []resolution.Field, data *templateData) []checkData {
+	return append(patternChecks(fields, data), numberChecks(fields, data)...)
 }
 
 // lessThans returns the checks of the `@cpp validate lt` rules on the fields of s,
