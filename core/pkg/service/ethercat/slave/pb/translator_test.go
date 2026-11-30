@@ -49,7 +49,7 @@ var _ = Describe("Translator", func() {
 			Variant: &pb.StartupParameter_Int8{
 				Int8: &pb.StartupParameterInt8Payload{Value: 200},
 			},
-		})).Error().To(HaveOccurred())
+		})).Error().To(MatchError(ContainSubstring("200 is out of range")))
 	})
 
 	It("Should round trip a read binding", func() {
