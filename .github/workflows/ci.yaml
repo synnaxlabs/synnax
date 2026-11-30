@@ -1655,7 +1655,7 @@ jobs:
       - x-py
       - x-py-lowest
       - x-ts
-    runs-on: ubuntu-build-bot
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Fail on a failed or cancelled job
