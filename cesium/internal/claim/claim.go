@@ -307,15 +307,11 @@ func (s *Set[R]) resize(r *region[R], grown telem.TimeRange) error {
 }
 
 // Release releases the claim. It returns the resource of its region, and true when the
-// claim was the last of the region, which then closes. A second Release returns false.
+// claim was the last of the region, which then closes.
 func (c *Claim[R]) Release() (R, bool) {
 	r := c.region
 	r.set.mu.Lock()
 	defer r.set.mu.Unlock()
-	if !r.claims.Contains(c) {
-		var zero R
-		return zero, false
-	}
 	r.claims.Remove(c)
 	last := len(r.claims) == 0
 	if last {

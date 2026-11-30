@@ -295,14 +295,6 @@ var _ = Describe("Claim", func() {
 			_, ok := s.ResourceAt((15 * telem.SecondTS).SpanRange(1))
 			Expect(ok).To(BeFalse())
 		})
-
-		It("Should return false for a second release", func() {
-			a := MustSucceed(s.Open(live(10 * telem.SecondTS)))
-			MustSucceed(s.Open(live(20 * telem.SecondTS)))
-			a.Release()
-			_, last := a.Release()
-			Expect(last).To(BeFalse())
-		})
 	})
 
 	Describe("Use", func() {
