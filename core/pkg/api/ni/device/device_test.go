@@ -479,7 +479,7 @@ var _ = Describe("Service", func() {
 				Update: device.Update{Variant: device.ConfigurationUpdate{
 					Configuration: device.Configuration{
 						Name:       "Renamed",
-						Identifier: "dev1",
+						Identifier: new("dev1"),
 					},
 				}},
 			}
