@@ -1014,9 +1014,9 @@ TEST_F(EtherCATReadTest, ReadTaskRetriesFailedCyclesWithoutALimit) {
     read_task->exec(stop, this->cancel);
     const auto warning = find_warning();
     ASSERT_TRUE(warning.has_value());
-    EXPECT_EQ(warning->message, "Failed to read data");
+    EXPECT_EQ(warning.value().message, "Failed to read data");
     EXPECT_EQ(
-        warning->description,
+        warning.value().description,
         "Every bus cycle failed: expected 3, got 1. Next retry 1/∞ in 1.0 s."
     );
 }
