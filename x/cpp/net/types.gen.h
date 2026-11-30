@@ -19,32 +19,11 @@
 
 namespace x::net {
 
+struct BindAddress;
 struct Address;
 struct Endpoint;
-struct BindAddress;
 
-/// @brief Address is a host and an optional TCP port that a client connects to.
-struct Address {
-    /// @brief host is the hostname or IP address.
-    std::string host;
-    /// @brief port is the TCP port. Absent takes the default port of the owner.
-    std::optional<std::uint16_t> port;
-
-    static Address parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief Endpoint is a host and a port that a client connects to, for a protocol with
-/// no default port.
-struct Endpoint {
-    /// @brief host is the hostname or IP address. An IPv6 address has no brackets.
-    std::string host;
-    /// @brief port is the TCP or UDP port.
-    std::uint16_t port = 0;
-
-    static Endpoint parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
+using Host = std::string;
 
 /// @brief BindAddress is the local IP address and port that a socket binds.
 struct BindAddress {
@@ -56,6 +35,29 @@ struct BindAddress {
     std::optional<std::uint16_t> port;
 
     static BindAddress parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief Address is a host and an optional TCP port that a client connects to.
+struct Address {
+    /// @brief host is the hostname or IP address.
+    Host host;
+    /// @brief port is the TCP port. Absent takes the default port of the owner.
+    std::optional<std::uint16_t> port;
+
+    static Address parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief Endpoint is a host and a port that a client connects to, for a protocol with
+/// no default port.
+struct Endpoint {
+    /// @brief host is the hostname or IP address.
+    Host host;
+    /// @brief port is the TCP or UDP port.
+    std::uint16_t port = 0;
+
+    static Endpoint parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 }

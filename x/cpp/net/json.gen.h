@@ -12,7 +12,6 @@
 #pragma once
 
 #include <cstdint>
-#include <string>
 // GCC 13 reports a false maybe-uninitialized warning in <regex>.
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic push
@@ -22,6 +21,7 @@
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic pop
 #endif
+#include <string>
 
 #include "x/cpp/json/json.h"
 #include "x/cpp/net/types.gen.h"
@@ -30,7 +30,7 @@ namespace x::net {
 
 inline Address Address::parse(x::json::Parser parser) {
     Address result{
-        .host = parser.required_field<std::string>("host"),
+        .host = parser.required_field<Host>("host"),
         .port = parser.field<std::optional<std::uint16_t>>("port"),
     };
     static const std::regex host_pattern(
@@ -55,7 +55,7 @@ inline x::json::json Address::to_json() const {
 
 inline Endpoint Endpoint::parse(x::json::Parser parser) {
     Endpoint result{
-        .host = parser.required_field<std::string>("host"),
+        .host = parser.required_field<Host>("host"),
         .port = parser.field<std::uint16_t>("port"),
     };
     static const std::regex host_pattern(

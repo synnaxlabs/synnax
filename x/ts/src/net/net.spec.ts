@@ -11,6 +11,15 @@ import { describe, expect, it } from "vitest";
 
 import { net } from "@/net";
 
+describe("hostZ", () => {
+  it("should hold the host rule of both an address and an endpoint", () => {
+    expect(net.hostZ.safeParse("plc:502").success).toBe(false);
+    expect(net.addressZ.safeParse({ host: "plc:502" }).success).toBe(false);
+    expect(net.endpointZ.safeParse({ host: "plc:502", port: 502 }).success).toBe(false);
+    expect(net.hostZ.parse("fe80::1%eth0")).toBe("fe80::1%eth0");
+  });
+});
+
 describe("addressZ", () => {
   it("should parse an address with no port", () => {
     expect(net.addressZ.parse({ host: "kafka.example.com" })).toEqual({
