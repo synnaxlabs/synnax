@@ -101,6 +101,19 @@ var _ = Describe("Service", func() {
 			),
 		)
 
+		It("Should reject a legacy service without a channel service", func(
+			ctx SpecContext,
+		) {
+			cfg := labjack.ServiceConfig{
+				DB:     db,
+				Status: statusSvc,
+				Device: devices,
+				Legacy: devices,
+			}
+			Expect(labjack.OpenService(ctx, cfg)).Error().
+				To(MatchError(ContainSubstring("channel: must be set with legacy")))
+		})
+
 		It("Should open the device service", func() {
 			Expect(svc.Devices).ToNot(BeNil())
 		})
