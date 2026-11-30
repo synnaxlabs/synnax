@@ -165,10 +165,7 @@ TypeScript does not create channels. Create them first.
 ```typescript
 import { ethercat } from "@synnaxlabs/client";
 
-const module = await client.ethercat.slaves.retrieve({
-  name: "<module name>",
-  one: true,
-});
+const module = await client.ethercat.slaves.retrieve({ key: "<module key>" });
 const time = await client.channels.create({
   name: "ai1_time",
   isIndex: true,
