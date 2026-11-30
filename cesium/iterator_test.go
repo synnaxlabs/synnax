@@ -1939,7 +1939,6 @@ var _ = Describe("Iterator Behavior", func() {
 					key := GenerateChannelKey()
 					Expect(countedDB.CreateChannel(ctx, cesium.Channel{
 						Key:      key,
-						Name:     "Scott",
 						DataType: telem.TimestampT,
 						IsIndex:  true,
 					})).To(Succeed())
@@ -2154,10 +2153,10 @@ var _ = Describe("Iterator read failures", func() {
 		Expect(db.CreateChannel(
 			ctx,
 			cesium.Channel{
-				Key: idx, Name: "time", IsIndex: true, DataType: telem.TimestampT,
+				Key: idx, IsIndex: true, DataType: telem.TimestampT,
 			},
-			cesium.Channel{Key: good, Name: "good", Index: idx, DataType: telem.Int64T},
-			cesium.Channel{Key: bad, Name: "bad", Index: idx, DataType: telem.Int64T},
+			cesium.Channel{Key: good, Index: idx, DataType: telem.Int64T},
+			cesium.Channel{Key: bad, Index: idx, DataType: telem.Int64T},
 		)).To(Succeed())
 		Expect(db.Write(ctx, 10*telem.SecondTS, telem.MultiFrame(
 			[]cesium.ChannelKey{idx, good, bad},
