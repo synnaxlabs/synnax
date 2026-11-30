@@ -26,6 +26,7 @@ import {
   uniqueName,
 } from "@/feature/kafka/task/additions";
 import type { ReadRecord } from "@/feature/kafka/task/types";
+import type { ICD } from "@/platform/icd";
 
 /** The fields picked from the shapes of a sample of one topic. */
 export interface TopicPick {
@@ -70,6 +71,28 @@ export interface Problem {
   /** Says why the text spells no default. */
   message: string;
 }
+
+/**
+ * @returns each edit that plan makes to an ICD. A new message with no ICD goes to home,
+ * else to a new ICD, which takes no edit.
+ */
+export const editsOf = (
+  { additions, extensions, kinds }: Plan,
+  home?: icd.Key,
+): ICD.Edit[] => {
+  const edits: ICD.Edit[] = [];
+  for (const { icd: key = home, message, reused, appended = [] } of [
+    ...additions.values(),
+  ].flat()) {
+    if (key == null) continue;
+    if (reused !== true) edits.push({ icd: key });
+    else if (appended.length > 0) edits.push({ icd: key, appendsTo: message.key });
+  }
+  for (const { icd: key, message, fields } of extensions)
+    if (fields.length > 0) edits.push({ icd: key, appendsTo: message });
+  for (const { icd: key } of kinds) edits.push({ icd: key });
+  return edits;
+};
 
 /** @returns the first Default input of plan whose text spells no default, if any. */
 export const findProblem = ({ inputs }: Plan): Problem | undefined => {

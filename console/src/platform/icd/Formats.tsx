@@ -98,10 +98,46 @@ export const editable = ({ client, formats, icd: key }: EditParams): boolean => 
   return Access.updateGranted({ client, id: icd.resourceID(key) });
 };
 
+/** An edit that an add makes to an ICD. */
+export interface Edit {
+  icd: icd.Key;
+  /** The message that gains fields. Absent, the edit adds a message. */
+  appendsTo?: icd.MessageKey;
+}
+
+export interface AddDisabledReasonParams extends Omit<EditParams, "icd"> {
+  edits: Edit[];
+  /** The ICDs of edits that no form opens. */
+  holders?: icd.ICD[];
+}
+
 /**
- * @returns why an add cannot make a message in the ICD of the most entries: the user
- * cannot edit it. Undefined when the user can, or when no entry has an ICD, so the add
- * makes a new one.
+ * @returns why an add cannot make edits: the first edit to an ICD that the user cannot
+ * edit. Undefined when the user can edit every ICD of edits.
+ */
+export const addDisabledReason = ({
+  client,
+  formats,
+  edits,
+  holders = [],
+}: AddDisabledReasonParams): string | undefined => {
+  const edit = edits.find(({ icd: key }) => !editable({ client, formats, icd: key }));
+  if (edit == null) return undefined;
+  const held =
+    formats.get(edit.icd)?.value() ?? holders.find(({ key }) => key === edit.icd);
+  if (held == null) throw new Error(`No ICD has the key ${edit.icd}`);
+  if (edit.appendsTo == null)
+    return `New messages go to ${held.name}, which you cannot edit`;
+  const message = held.messages.find(({ key }) => key === edit.appendsTo);
+  if (message == null)
+    throw new Error(`${held.name} has no message with the key ${edit.appendsTo}`);
+  return `Adds to ${message.name} of ${held.name}, which you cannot edit`;
+};
+
+/**
+ * @returns why an add cannot make a message in the ICD of the most entries, as
+ * addDisabledReason says. Undefined when no entry has an ICD, so the add makes a new
+ * one.
  */
 export const useAddDisabledReason = (
   entries: { icd: icd.Key }[],
@@ -109,9 +145,8 @@ export const useAddDisabledReason = (
   const client = PSynnax.use();
   const formats = useFormats();
   const home = mostRead(entries);
-  if (home == null || editable({ client, formats, icd: home })) return undefined;
-  const name = formats.get(home)?.value().name ?? "the ICD";
-  return `New messages go to ${name}, which you cannot edit`;
+  const edits = home == null ? [] : [{ icd: home }];
+  return addDisabledReason({ client, formats, edits });
 };
 
 /** @returns a message of an open ICD, or undefined when the ICD has none. */
