@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/domain/key"
@@ -524,7 +525,7 @@ func validateFiniteRules(table *resolution.Table, diag *diagnostics.Files) {
 				report(t, t.QualifiedName, resolution.TypeRef{Name: t.QualifiedName})
 			}
 		case resolution.StructForm:
-			for _, f := range ownedFields(t, form, table) {
+			for _, f := range resolution.OwnedFields(t, form, table) {
 				if validation.Parse(f.Domains["validate"]).Finite {
 					report(t, t.QualifiedName+"."+f.Name, f.Type)
 				}
@@ -705,7 +706,7 @@ func validatePatternRules(table *resolution.Table, diag *diagnostics.Files) {
 				)
 			}
 		case resolution.StructForm:
-			for _, f := range ownedFields(t, form, table) {
+			for _, f := range resolution.OwnedFields(t, form, table) {
 				name := t.QualifiedName + "." + f.Name
 				typePattern := validation.TypeRules(
 					validation.TypeChain(f.Type, table),
@@ -728,33 +729,6 @@ func validatePatternRules(table *resolution.Table, diag *diagnostics.Files) {
 			}
 		}
 	}
-}
-
-// ownedFields returns the unified fields of t that t checks: the fields it declares,
-// and the inherited fields its parents type with a type parameter that t substitutes.
-// A parent checks the rest.
-func ownedFields(
-	t resolution.Type,
-	form resolution.StructForm,
-	table *resolution.Table,
-) []resolution.Field {
-	generic := set.New[string]()
-	for _, ext := range form.Extends {
-		if parent, _, ok := resolution.Dealias(ext, table); ok {
-			for _, f := range resolution.UnifiedFields(parent, table) {
-				if f.Type.IsTypeParam() {
-					generic.Add(f.Name)
-				}
-			}
-		}
-	}
-	return lo.Filter(
-		resolution.UnifiedFields(t, table),
-		func(f resolution.Field, _ int) bool {
-			_, declared := form.Field(f.Name)
-			return declared || generic.Contains(f.Name)
-		},
-	)
 }
 
 // validateRuleRanges errors on a field or a type whose merged rules no value can
@@ -786,7 +760,7 @@ func validateRuleRanges(table *resolution.Table, diag *diagnostics.Files) {
 				))
 			}
 		case resolution.StructForm:
-			for _, f := range ownedFields(t, form, table) {
+			for _, f := range resolution.OwnedFields(t, form, table) {
 				own := validation.Parse(f.Domains["validate"])
 				inherited := validation.TypeRules(validation.TypeChain(f.Type, table))
 				if emptiesRange(own, inherited) {
@@ -863,35 +837,56 @@ func portablePatternProblems(
 	)}
 }
 
-// nonPortableEscapes are the escaped letters that one of RE2, JavaScript, the Rust
-// regex crate, and C++ ECMAScript refuses or reads differently.
-const nonPortableEscapes = "AzZQEpPCdDwWsSbB"
+// nonPortableEscapes are the escaped characters that one of RE2, JavaScript, the Rust
+// regex crate, and C++ ECMAScript refuses or reads differently. C++ reads a hex or
+// octal escape as a byte, not a character.
+const nonPortableEscapes = "AzZQEpPCdDwWsSbBax0123456789<>"
+
+// repeatPrefix matches a counted repeat at the start of a string. Go and JavaScript
+// read any other brace as a literal, which C++ refuses.
+var repeatPrefix = regexp.MustCompile(`^\{[0-9]+(,[0-9]*)?\}`)
 
 // nonPortableSyntax returns the first syntax in pattern that one of the engines refuses
-// or reads differently, or "" if there is none. Escaped characters are skipped.
+// or reads differently, or "" if there is none. Escaped characters are skipped. It
+// refuses `.`, a negated class, and non-ASCII text, since C++ matches bytes, Go runes,
+// and JavaScript UTF-16 units.
 func nonPortableSyntax(pattern string) string {
 	inClass := false
 	for i := 0; i < len(pattern); i++ {
 		rest := pattern[i:]
 		switch {
+		case rest[0] >= utf8.RuneSelf:
+			_, size := utf8.DecodeRuneInString(rest)
+			return rest[:size]
 		case rest[0] == '\\':
 			if len(rest) > 1 && strings.IndexByte(nonPortableEscapes, rest[1]) >= 0 {
 				return rest[:2]
 			}
 			i++
 		case inClass:
-			if strings.HasPrefix(rest, "[:") {
-				return "[:"
+			if strings.HasPrefix(rest, "[:") || strings.HasPrefix(rest, "[.") ||
+				strings.HasPrefix(rest, "[=") {
+				return rest[:2]
 			}
 			inClass = rest[0] != ']'
 		case rest[0] == '[':
-			if strings.HasPrefix(rest, "[]") || strings.HasPrefix(rest, "[^]") {
-				return rest[:strings.IndexByte(rest, ']')+1]
+			if strings.HasPrefix(rest, "[]") {
+				return "[]"
+			}
+			if strings.HasPrefix(rest, "[^") {
+				return "[^"
 			}
 			inClass = true
-			if strings.HasPrefix(rest, "[^") {
-				i++
+		case rest[0] == '.':
+			return "."
+		case rest[0] == '{':
+			repeat := repeatPrefix.FindString(rest)
+			if repeat == "" {
+				return "{"
 			}
+			i += len(repeat) - 1
+		case rest[0] == '}':
+			return "}"
 		case strings.HasPrefix(rest, "(?") && !strings.HasPrefix(rest, "(?:"):
 			return rest[:min(3, len(rest))]
 		}
@@ -916,7 +911,7 @@ func validateByteRules(table *resolution.Table, diag *diagnostics.Files) {
 				report(t, t.QualifiedName, resolution.TypeRef{Name: t.QualifiedName})
 			}
 		case resolution.StructForm:
-			for _, f := range ownedFields(t, form, table) {
+			for _, f := range resolution.OwnedFields(t, form, table) {
 				if validation.Parse(f.Domains["validate"]).MaxBytes != nil {
 					report(t, t.QualifiedName+"."+f.Name, f.Type)
 				}
@@ -931,26 +926,24 @@ func validateUniqueRules(table *resolution.Table, diag *diagnostics.Files) {
 	for _, t := range table.Types {
 		switch form := t.Form.(type) {
 		case resolution.AliasForm, resolution.DistinctForm:
-			if validation.Parse(t.Domains["validate"]).Unique != nil {
+			if len(validation.Parse(t.Domains["validate"]).Unique) > 0 {
 				diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil,
 					"%s has a unique rule, but only a T[] field can have one",
 					t.QualifiedName,
 				))
 			}
 		case resolution.StructForm:
-			for _, f := range ownedFields(t, form, table) {
-				key := validation.Parse(f.Domains["validate"]).Unique
-				if key == nil {
-					continue
-				}
-				if problem := uniqueProblem(f, *key, table); problem != "" {
-					diag.Report(t.Namespace+".oracle", diagnostics.Errorf(
-						nil,
-						"%s.%s has a unique rule, but %s",
-						t.QualifiedName,
-						f.Name,
-						problem,
-					))
+			for _, f := range resolution.OwnedFields(t, form, table) {
+				for _, key := range validation.Parse(f.Domains["validate"]).Unique {
+					if problem := uniqueProblem(f, key, table); problem != "" {
+						diag.Report(t.Namespace+".oracle", diagnostics.Errorf(
+							nil,
+							"%s.%s has a unique rule, but %s",
+							t.QualifiedName,
+							f.Name,
+							problem,
+						))
+					}
 				}
 			}
 		}
@@ -1033,7 +1026,7 @@ func validateMultipleOfRules(table *resolution.Table, diag *diagnostics.Files) {
 				report(t, t.QualifiedName, ref, chain, step)
 			}
 		case resolution.StructForm:
-			for _, f := range ownedFields(t, form, table) {
+			for _, f := range resolution.OwnedFields(t, form, table) {
 				step := validation.Parse(f.Domains["validate"]).MultipleOf
 				if step != nil {
 					chain := validation.TypeChain(f.Type, table)
@@ -1113,7 +1106,7 @@ func validateDurationRules(table *resolution.Table, diag *diagnostics.Files) {
 				t.Domains["validate"],
 			)
 		case resolution.StructForm:
-			for _, f := range ownedFields(t, form, table) {
+			for _, f := range resolution.OwnedFields(t, form, table) {
 				report(t, t.QualifiedName+"."+f.Name, f.Type, f.Domains["validate"])
 			}
 		}

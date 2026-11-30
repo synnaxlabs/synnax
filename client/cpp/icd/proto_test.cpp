@@ -290,7 +290,7 @@ TEST(Identifier, RoundTripsFieldVariantProto) {
     j["messages"][0]["payload"]["identifier"] = {
         {"type", "field"},
         {"field", "7f1b3a52-8c1d-4f0e-9d5a-1a2b3c4d5e02"},
-        {"value", -2},
+        {"value", {{"type", "integer"}, {"value", "-2"}}},
     };
     expect_round_trips(j);
 }

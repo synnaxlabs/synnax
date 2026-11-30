@@ -48,6 +48,26 @@ describe("Uses", () => {
     await cache.close();
   });
 
+  it("should hold no uses for a record that the table already holds", async () => {
+    const cache = new query.Cache({ openStreamer: null });
+    const table = cache.createTable<string, Rec>({ name: "recs" });
+    const uses = new query.Uses<string, Rec, Request>({
+      name: "recs",
+      cache,
+      table,
+      key: z.string(),
+      retrieve: async () => [],
+      request: (key) => ({ keys: "in" in key ? key.in : [key.eq], includeUses: true }),
+      channels: ["recs_changes"],
+    });
+    table.set([{ key: "a" }]);
+    uses.created(["a", "b"]);
+    const q = { keys: ["a", "b"], includeUses: true };
+    expect(uses.lacks({ key: "a" }, q)).toBe(true);
+    expect(uses.lacks({ key: "b" }, q)).toBe(false);
+    await cache.close();
+  });
+
   it.each([
     ["cannot reach the Core", () => new Unreachable()],
     ["runs after a logout", () => new MissingCredentialsError()],

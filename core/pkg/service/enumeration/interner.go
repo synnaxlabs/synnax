@@ -24,22 +24,23 @@ import (
 // Interner is not safe for concurrent use.
 type Interner struct {
 	w    Writer
-	made map[string]Key
+	made map[string]Enumeration
 }
 
 // NewInterner opens an Interner that creates enumerations through w.
 func (w Writer) NewInterner() *Interner {
-	return &Interner{w: w, made: map[string]Key{}}
+	return &Interner{w: w, made: map[string]Enumeration{}}
 }
 
-// Intern returns the key of an enumeration named name with entries. It returns the
-// enumeration that an earlier call made when the entries are equal, and otherwise
-// creates one. When entries repeat a value, the first entry stays.
+// Intern returns an enumeration named name with entries. It returns the enumeration
+// that an earlier call made when the entries are equal, and otherwise creates one. When
+// entries repeat a value, the first entry stays. The entries of a returned enumeration
+// can carry other keys than entries, so find an entry by its value.
 func (in *Interner) Intern(
 	ctx context.Context,
 	name string,
 	entries []Entry,
-) (Key, error) {
+) (Enumeration, error) {
 	values := set.Set[float64]{}
 	kept := make([]Entry, 0, len(entries))
 	for _, e := range entries {
@@ -50,17 +51,17 @@ func (in *Interner) Intern(
 	}
 	id, err := contentID(kept)
 	if err != nil {
-		return Key{}, err
+		return Enumeration{}, err
 	}
-	if key, ok := in.made[id]; ok {
-		return key, nil
+	if e, ok := in.made[id]; ok {
+		return e, nil
 	}
 	e := Enumeration{Name: name, Entries: kept}
 	if err = in.w.create(ctx, &e); err != nil {
-		return Key{}, err
+		return Enumeration{}, err
 	}
-	in.made[id] = e.Key
-	return e.Key, nil
+	in.made[id] = e
+	return e, nil
 }
 
 // contentID returns a string that is equal for two lists with the same values, names,

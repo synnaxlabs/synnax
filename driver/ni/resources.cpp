@@ -62,6 +62,7 @@ found_devices(const std::vector<Device> &scanned, const ChassisKey &chassis_key)
                 .name = dev.name,
                 .serial = serial(dev).value_or(""),
                 .resource_name = dev.resource_name,
+                .alias = dev.location,
                 .model = dev.model,
                 .hardware = dev.hardware,
             }

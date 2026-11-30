@@ -42,11 +42,16 @@ export interface Shape {
   /** The sorted pointers of the shape, which stay the same across browses. */
   key: string;
   leaves: Leaf[];
+  /**
+   * The pointers of the containers of the messages: arrays, and objects that hold no
+   * field or container.
+   */
+  containers: string[];
   /** The last value heard at each pointer. */
   samples: Map<string, string>;
   /** The pointer of the timestamp that indexes the messages. */
   index?: string;
-  /** The pointer of the field that only the messages of the shape hold. */
+  /** The pointer of the field or container that only the messages of the shape hold. */
   present?: string;
   /** The number of messages heard. Absent for a payload that is not JSON. */
   count?: number;
@@ -60,10 +65,18 @@ export const shapesOf = ({ payload, shapes }: Device.BrowsedTopic): Shape[] => {
   if (shapes.length === 0)
     return payload === ""
       ? []
-      : [{ key: "", leaves: [createRawLeaf()], samples: new Map([["", payload]]) }];
-  return shapes.map(({ fields, index, present, count }) => ({
-    key: json.shapeKey({ fields }),
+      : [
+          {
+            key: "",
+            leaves: [createRawLeaf()],
+            containers: [],
+            samples: new Map([["", payload]]),
+          },
+        ];
+  return shapes.map(({ fields, containers, index, present, count }) => ({
+    key: json.shapeKey({ fields, containers }),
     leaves: createLeaves(fields),
+    containers,
     samples: new Map(fields.map(({ pointer, sample }) => [pointer, sample])),
     index,
     present,
