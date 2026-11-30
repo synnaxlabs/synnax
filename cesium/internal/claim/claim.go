@@ -100,10 +100,17 @@ type hold struct {
 
 // Open opens a claim on cfg.TimeRange. It joins the region the time range reaches, or
 // opens a new region with cfg.Open when there is none. It waits for a hold or a region
-// that is opening on the time range. It returns an error that wraps ErrHeld when a
-// bounded open reaches a claim or an open reaches two claims, and the error of cfg.Open
-// when that fails.
+// that is opening on the time range. It returns an error that wraps
+// validate.ErrValidation when cfg.Open is nil or cfg.TimeRange is zero, an error that
+// wraps ErrHeld when a bounded open reaches a claim or an open reaches two claims, and
+// the error of cfg.Open when that fails.
 func (s *Set[R]) Open(cfg Config[R]) (*Claim[R], error) {
+	v := validate.New("claim.config")
+	v.NotNil("open", cfg.Open)
+	v.NonZeroable("time_range", cfg.TimeRange)
+	if err := v.Error(); err != nil {
+		return nil, err
+	}
 	for {
 		c, created, wait, err := s.joinOrCreate(cfg)
 		if wait != nil {
@@ -256,7 +263,8 @@ func (s *Set[R]) holdAt(tr telem.TimeRange) *hold {
 // ResourceAt returns the resource of a region that tr reaches, preferring a bounded
 // region, and false when there is none. Unless a bounded region reaches tr, it first
 // waits for each hold and each region that is opening on tr, so a caller must not hold
-// a lock that the holder or the opener needs.
+// a lock that the holder or the opener needs. The caller holds no claim on the
+// resource, so it may read only state that is safe to read without one.
 func (s *Set[R]) ResourceAt(tr telem.TimeRange) (R, bool) {
 	for {
 		res, ok, wait := s.resourceAt(tr)
