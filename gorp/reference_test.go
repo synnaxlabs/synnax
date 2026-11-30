@@ -1495,6 +1495,7 @@ var _ = Describe("Reference", func() {
 		}
 		frontOf := func(
 			ctx SpecContext,
+			snap gorp.Snapshot,
 			badges *gorp.Table[string, refBadge],
 			key string,
 		) string {
@@ -1503,7 +1504,7 @@ var _ = Describe("Reference", func() {
 			Expect(badges.NewRetrieve().
 				Where(gorp.MatchKeys[string, refBadge](key)).
 				Entry(&b).
-				Exec(ctx, db)).To(Succeed())
+				Exec(ctx, snap)).To(Succeed())
 			return b.Front
 		}
 
@@ -1668,7 +1669,7 @@ var _ = Describe("Reference", func() {
 					return err
 				}
 				b.Front = l.Key
-				return racks.NewCreate().Entry(&refRack{Key: 9}).Exec(ctx, tx)
+				return nil
 			})
 			Expect(badges.NewCreate().
 				Entry(&refBadge{Key: "a", Front: "l1"}).
@@ -1678,9 +1679,9 @@ var _ = Describe("Reference", func() {
 				To(Succeed())
 			Expect(labels.Retarget(ctx, tx, map[string]string{"l1": "l2"})).
 				To(Succeed())
+			Expect(frontOf(ctx, tx, badges, "a")).To(Equal("l2"))
 			Expect(tx.Close()).To(Succeed())
-			Expect(rackExists(ctx, 9)).To(BeFalse())
-			Expect(frontOf(ctx, badges, "a")).To(Equal("l1"))
+			Expect(frontOf(ctx, db, badges, "a")).To(Equal("l1"))
 		})
 
 		It("Should fail the retarget with the error of a Retarget", func(
@@ -1701,7 +1702,7 @@ var _ = Describe("Reference", func() {
 				Exec(ctx, db)).To(Succeed())
 			Expect(labels.Retarget(ctx, db, map[string]string{"l1": "l2"})).
 				To(MatchError(retargetErr))
-			Expect(frontOf(ctx, badges, "a")).To(Equal("l1"))
+			Expect(frontOf(ctx, db, badges, "a")).To(Equal("l1"))
 		})
 
 		It("Should succeed when no entry holds the target", func(

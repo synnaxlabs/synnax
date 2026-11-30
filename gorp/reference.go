@@ -263,8 +263,8 @@ type KeyReferenceConfig[K Key, E Entry[K], T Key] struct {
 	// [REQUIRED] when OnDelete is Detach.
 	Detach func(e *E, target T)
 	// Retarget moves e from each target whose key to holds to the target with the key
-	// that to maps it to, all at once. It can read other entries in tx, and its error
-	// fails the retarget. Without it, Table.Retarget fails when e holds a moved target.
+	// that to maps it to, all at once. It can read other entries in tx. Its error fails
+	// the retarget. Without it, Table.Retarget fails when e holds a moved target.
 	Retarget func(ctx context.Context, tx Tx, e *E, to map[T]T) error
 	// Inline replaces the target with key target in e with a value it reads from the
 	// target in tx. Gorp calls it before it deletes the target.
@@ -355,7 +355,7 @@ type TargetReferenceConfig[K Key, E Entry[K]] struct {
 	// [REQUIRED] when OnDelete is Detach.
 	Detach func(e *E, target Target)
 	// Retarget moves e from each target that to holds to the target that to maps it to,
-	// all at once. It can read other entries in tx, and its error fails the retarget.
+	// all at once. It can read other entries in tx. Its error fails the retarget.
 	// Without it, Table.Retarget fails when e holds a moved target.
 	Retarget func(ctx context.Context, tx Tx, e *E, to map[Target]Target) error
 	// Kind is the kind of the link from e to each of its targets.
