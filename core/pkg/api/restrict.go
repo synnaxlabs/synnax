@@ -24,9 +24,9 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// restrictMiddleware rewrites the error of a delete or change that a restrict reference
-// refuses, so it names the records involved instead of their tables and keys. It never
-// names a holder that the caller cannot retrieve.
+// restrictMiddleware rewrites the error of a delete that a restrict reference refuses,
+// so it names the records involved instead of their tables and keys. It never names a
+// holder that the caller cannot retrieve.
 func restrictMiddleware(
 	db *gorp.DB,
 	res *resource.Service,
