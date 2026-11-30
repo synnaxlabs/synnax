@@ -221,9 +221,8 @@ func (s *Service) fillUses(
 // so the sender recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[certificate.Key, certificate.Action]
 
-// DispatchResponse is the response to a dispatch. Its actions are the PEM changes the
-// Core
-// broadcasts in place of each replace.
+// DispatchResponse is the response to a dispatch. Its actions are the PEM changes that
+// the Core broadcasts in place of each replace.
 type DispatchResponse = actions.DispatchResponse[certificate.Action]
 
 // Dispatch applies the action sequence to the target certificate atomically.

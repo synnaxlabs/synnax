@@ -250,9 +250,8 @@ func (s *Service) fillUses(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[secret.Key, secret.Action]
 
-// DispatchResponse is the response to a dispatch. Its actions are the value changes the
-// Core
-// broadcasts in place of each replace.
+// DispatchResponse is the response to a dispatch. Its actions are the value changes
+// that the Core broadcasts in place of each replace.
 type DispatchResponse = actions.DispatchResponse[secret.Action]
 
 // Dispatch applies the action sequence to the target secret atomically. Subscribers to

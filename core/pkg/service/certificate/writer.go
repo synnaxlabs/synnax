@@ -295,7 +295,10 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		}
 	}
 	w.dispatcher.Attach(w.tx, key, broadcast...)
-	return added, w.writeStatus(ctx, prev, next)
+	if err := w.writeStatus(ctx, prev, next); err != nil {
+		return nil, err
+	}
+	return added, nil
 }
 
 // Rename renames the certificate with the given key, its key secret, and its expiry
