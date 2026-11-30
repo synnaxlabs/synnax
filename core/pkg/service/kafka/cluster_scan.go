@@ -131,21 +131,43 @@ func granted(values map[secret.Key][]byte) passwords {
 	}
 }
 
-// checkClientCertificate returns access.ErrDenied when c has a client certificate that
-// is not in granted.
-func checkClientCertificate(c cluster.Cluster, granted []certificate.Key) error {
+// checkClientCertificate returns access.ErrDenied when g does not grant the client
+// certificate of c: the private key secret of a stored certificate, or the key file of
+// a file certificate.
+func checkClientCertificate(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	certs *certificate.Service,
+	c cluster.Cluster,
+	g grant.Grant,
+) error {
 	t, ok := c.Transport.Variant.(cluster.TLSTransport)
 	if !ok || t.TLS.ClientCertificate == nil {
 		return nil
 	}
-	if key := *t.TLS.ClientCertificate; !slices.Contains(granted, key) {
-		return errors.Wrapf(
-			access.ErrDenied,
-			"grant does not hold client certificate %s",
-			key,
-		)
+	key := *t.TLS.ClientCertificate
+	var cert certificate.Certificate
+	if err := certs.NewRetrieve().
+		Where(certificate.MatchKeys(key)).
+		Entry(&cert).
+		Exec(ctx, snap); err != nil {
+		return err
 	}
-	return nil
+	switch v := cert.Variant.(type) {
+	case certificate.StoredCertificate:
+		if v.PrivateKey == nil || slices.Contains(g.Secrets, *v.PrivateKey) {
+			return nil
+		}
+	case certificate.FileCertificate:
+		if slices.Contains(g.Certificates, key) {
+			return nil
+		}
+	}
+	return errors.Wrapf(
+		access.ErrDenied,
+		"grant does not hold client certificate %s",
+		key,
+	)
 }
 
 // validateClusterConnection validates the fields of c that a connection uses.
@@ -324,7 +346,9 @@ func (s clusterScanner) testConnection(ctx context.Context, cmd task.Command) er
 	if err := validateClusterConnection(args.Cluster); err != nil {
 		return settingsFailure(err)
 	}
-	if err := checkClientCertificate(args.Cluster, g.Certificates); err != nil {
+	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		return checkClientCertificate(ctx, snap, s.cfg.Certificate, args.Cluster, g)
+	}); err != nil {
 		return err
 	}
 	conn, err := s.connection(

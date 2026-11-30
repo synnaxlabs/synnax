@@ -339,14 +339,12 @@ var _ = Describe("Typed cluster scan", func() {
 		return fake
 	}
 
-	// grantTest lets the scan task test c once with the passwords with keys and the
-	// certificates certs. It returns the arguments of a test_connection command that
-	// carries the grant.
+	// grantTest lets the scan task test c once with the secrets with keys. It returns
+	// the arguments of a test_connection command that carries the grant.
 	grantTest := func(
 		ctx SpecContext,
 		c kcluster.Cluster,
-		keys []secret.Key,
-		certs ...certificate.Key,
+		keys ...secret.Key,
 	) map[string]any {
 		GinkgoHelper()
 		cmd := task.Command{
@@ -358,10 +356,9 @@ var _ = Describe("Typed cluster scan", func() {
 		var g grant.Key
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 			g, err = secretSvc.Grant(ctx, tx, grant.Grant{
-				Subject:      rackKey.ResourceID(),
-				Secrets:      keys,
-				Certificates: certs,
-				Command:      cmd,
+				Subject: rackKey.ResourceID(),
+				Secrets: keys,
+				Command: cmd,
 			})
 			return err
 		})).To(Succeed())
@@ -414,7 +411,7 @@ var _ = Describe("Typed cluster scan", func() {
 			ctx SpecContext,
 		) {
 			c, password := saslCluster(ctx)
-			args := grantTest(ctx, c, []secret.Key{password})
+			args := grantTest(ctx, c, password)
 			expectAnswered(command(ctx, start(ctx), "test_connection", args, nil))
 		})
 
@@ -429,9 +426,9 @@ var _ = Describe("Typed cluster scan", func() {
 		})
 
 		Describe("Client certificates", func() {
-			// clientCluster returns a cluster on a TLS broker that presents a client
-			// certificate, and the key of the certificate.
-			clientCluster := func(ctx SpecContext) (kcluster.Cluster, certificate.Key) {
+			// clientCluster returns a cluster on a TLS broker that presents a stored
+			// client certificate, and the secret that holds the private key.
+			clientCluster := func(ctx SpecContext) (kcluster.Cluster, secret.Key) {
 				GinkgoHelper()
 				pemText, keyText := certtestutil.NewPair()
 				cert := certificate.Certificate{Variant: certificate.StoredCertificate{
@@ -457,14 +454,17 @@ var _ = Describe("Typed cluster scan", func() {
 						ClientCertificate: &key,
 					},
 				}}
-				return c, key
+				stored, ok := cert.Variant.(certificate.StoredCertificate)
+				Expect(ok).To(BeTrue())
+				Expect(stored.PrivateKey).ToNot(BeNil())
+				return c, *stored.PrivateKey
 			}
 
-			It("Should present a client certificate that the grant holds", func(
+			It("Should present a client certificate whose key the grant holds", func(
 				ctx SpecContext,
 			) {
-				c, key := clientCluster(ctx)
-				args := grantTest(ctx, c, nil, key)
+				c, privateKey := clientCluster(ctx)
+				args := grantTest(ctx, c, privateKey)
 				expectAnswered(command(ctx, start(ctx), "test_connection", args, nil))
 			})
 
