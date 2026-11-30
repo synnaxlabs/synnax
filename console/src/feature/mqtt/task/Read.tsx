@@ -302,12 +302,12 @@ const createICD = async (
   return { added, held: [] };
 };
 
-/** Where a draft goes: the held message that it extends, or the ICD of its new message. */
+/** Where a draft goes: a held message it extends, or an ICD for its new message. */
 interface Destination {
   /** The entry that reads the topic of the draft, if any. */
   entry?: PlainReadEntry;
   icd: icd.Key;
-  /** The held message that the draft appends its fields to. Absent for a new message. */
+  /** The held message that the draft appends fields to. Absent for a new message. */
   extended?: icd.Message;
 }
 
