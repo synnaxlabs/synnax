@@ -17,8 +17,11 @@ const BASE_QUERY = { includeStatus: true } as const;
 
 export type RetrieveQuery = opcua.server.RetrieveSingleParams;
 
-/** The OPC UA server with the key, with its status, from the typed server table. */
-export const { useResult: useRetrieve } = Flux.createRetrieve<
+/**
+ * The OPC UA server with the key, with its status, from the typed server table. `use`
+ * suspends until it resolves.
+ */
+export const { use, useResult: useRetrieve } = Flux.createRetrieve<
   RetrieveQuery,
   opcua.server.Server
 >({

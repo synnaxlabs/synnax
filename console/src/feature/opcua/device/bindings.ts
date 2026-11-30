@@ -7,10 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, opcua, rack, Synnax } from "@synnaxlabs/client";
+import type { channel, opcua, Synnax } from "@synnaxlabs/client";
 import { caseconv } from "@synnaxlabs/x";
 
-import { type Properties, SCHEMAS } from "@/feature/opcua/device/types";
+import { commandTimeout, readNodeTimeout } from "@/feature/opcua/device/commandTimeout";
+import { use } from "@/feature/opcua/device/queries";
+import type { ScanTarget } from "@/feature/opcua/device/scanCommand";
+import { type Device, type Properties, SCHEMAS } from "@/feature/opcua/device/types";
+import {
+  commandTimeout as serverCommandTimeout,
+  readNodeTimeout as serverReadNodeTimeout,
+} from "@/feature/opcua/server/command";
+import { use as useServer } from "@/feature/opcua/server/queries";
 import { FLAGS } from "@/flags";
 import { Device as PlatformDevice } from "@/platform/device";
 
@@ -37,15 +45,12 @@ export interface Bindings {
 }
 
 /** An OPC UA server that a task configures, with the channels bound to its nodes. */
-export interface Target {
-  key: string;
-  name: string;
-  rack: rack.Key;
+export interface Target extends ScanTarget {
+  configured: boolean;
   bindings: Bindings;
 }
 
-/** @returns the bindings that the properties of a generic device hold. */
-export const fromProperties = ({ read, write }: Properties): Bindings => ({
+const fromProperties = ({ read, write }: Properties): Bindings => ({
   indexes: read.indexes,
   reads: [
     ...Object.entries(read.channels).map(([node, channel]) => ({
@@ -79,13 +84,18 @@ const toProperties = ({
   write: { channels: Object.fromEntries(writes.map((b) => [b.node, b.channel])) },
 });
 
-const retrieveGeneric = async (client: Synnax, key: string): Promise<Target> => {
-  const { name, rack, properties } = await client.devices.retrieve({
-    key,
-    schemas: SCHEMAS,
-  });
-  return { key, name, rack, bindings: fromProperties(properties) };
-};
+const fromDevice = ({ key, name, rack, configured, properties }: Device): Target => ({
+  key,
+  name,
+  rack,
+  configured: configured ?? false,
+  bindings: fromProperties(properties),
+  commandTimeout: commandTimeout(properties.connection),
+  readNodeTimeout: readNodeTimeout(properties.connection),
+});
+
+const retrieveGeneric = async (client: Synnax, key: string): Promise<Target> =>
+  fromDevice(await client.devices.retrieve({ key, schemas: SCHEMAS }));
 
 const writeGeneric = async (
   client: Synnax,
@@ -117,10 +127,19 @@ const toBindings = ({ reads, writes, unresolved }: opcua.server.Server): Binding
   };
 };
 
-const retrieveTyped = async (client: Synnax, key: string): Promise<Target> => {
-  const server = await client.opcua.servers.retrieve({ key });
-  return { key, name: server.name, rack: server.rack, bindings: toBindings(server) };
-};
+const fromServer = (server: opcua.server.Server): Target => ({
+  key: server.key,
+  name: server.name,
+  rack: server.rack,
+  configured: true,
+  bindings: toBindings(server),
+  connection: server.connection,
+  commandTimeout: serverCommandTimeout(server.connection),
+  readNodeTimeout: serverReadNodeTimeout(server.connection),
+});
+
+const retrieveTyped = async (client: Synnax, key: string): Promise<Target> =>
+  fromServer(await client.opcua.servers.retrieve({ key }));
 
 interface Changes<B extends WriteBinding> {
   /** The bindings of the channels that after binds and before does not. */
@@ -319,3 +338,13 @@ export const retrieveTarget = FLAGS.typedOPCUAServers ? retrieveTyped : retrieve
  * @throws {NotFoundError} if the server does not exist.
  */
 export const writeBindings = FLAGS.typedOPCUAServers ? writeTyped : writeGeneric;
+
+const useGeneric = ({ key }: { key: string }): Target => fromDevice(use({ key }));
+
+const useTyped = ({ key }: { key: string }): Target => fromServer(useServer({ key }));
+
+/**
+ * The server with the key. Suspends until it resolves. Reads the typed server table
+ * when `typedOPCUAServers` is on.
+ */
+export const useTarget = FLAGS.typedOPCUAServers ? useTyped : useGeneric;
