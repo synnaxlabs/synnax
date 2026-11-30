@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -108,6 +109,28 @@ func (f *gateFS) arm() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.armed, f.waiting, f.release = true, make(chan struct{}, 1), make(chan struct{})
+}
+
+var errPartOpen = errors.New("open of a part file refused")
+
+// partOpenFS refuses each open of a part file with errPartOpen while refusing is true.
+type partOpenFS struct {
+	xfs.FS
+	refusing atomic.Bool
+}
+
+func (f *partOpenFS) Sub(name string) (xfs.FS, error) {
+	if name != "" {
+		return f.FS.Sub(name)
+	}
+	return f, nil
+}
+
+func (f *partOpenFS) Open(name string, flag int) (xfs.File, error) {
+	if f.refusing.Load() && strings.HasSuffix(name, ".part") {
+		return nil, errPartOpen
+	}
+	return f.FS.Open(name, flag)
 }
 
 // partedDB opens a database of the pointer log layout on fs whose switch writes every
@@ -603,6 +626,26 @@ var _ = Describe("Drop of parted records", func() {
 			passOrphans(ctx, db, idx)
 			Expect(segments(crashed, data)).To(BeZero())
 		})
+	})
+
+	It("Should remove the files of a dropped key after a read that loaded twice at "+
+		"one publish count and failed to read a part", func(ctx SpecContext) {
+		fs := &partOpenFS{FS: xfs.NewMem()}
+		db, _, data := parted(ctx, fs)
+		DeferCleanup(StartRun(db.Run))
+		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+			Bounds:   telem.TimeRangeMax,
+			Channels: []cesium.ChannelKey{data},
+		}))
+		fs.refusing.Store(true)
+		Expect(iter.SeekFirst()).To(BeFalse())
+		// With no publish since the first seek, the second loads at the same count.
+		Expect(iter.SeekFirst()).To(BeFalse())
+		fs.refusing.Store(false)
+		Expect(iter.Close()).To(MatchError(errPartOpen))
+		Expect(db.Drop(ctx, []cesium.ChannelKey{data})).To(Succeed())
+		dir := strconv.FormatUint(uint64(data), 10)
+		Eventually(func() (bool, error) { return fs.Exists(dir) }).Should(BeFalse())
 	})
 })
 
