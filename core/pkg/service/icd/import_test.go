@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/x/errors"
@@ -125,9 +126,18 @@ func fuzzImport(f *testing.F, format icd.ImportFormat) func(*testing.T, []byte) 
 			f.Error(err)
 		}
 	})
+	enums, err := enumeration.OpenService(
+		f.Context(),
+		enumeration.ServiceConfig{DB: db},
+	)
+	if err != nil {
+		f.Fatal(err)
+	}
+	closeOnCleanup(enums)
 	s, err := icd.OpenService(f.Context(), icd.ServiceConfig{
-		DB:   db,
-		ImEx: imex.NewService(),
+		DB:          db,
+		ImEx:        imex.NewService(),
+		Enumeration: enums,
 	})
 	if err != nil {
 		f.Fatal(err)

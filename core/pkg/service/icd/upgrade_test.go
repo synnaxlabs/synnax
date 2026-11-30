@@ -56,7 +56,7 @@ var _ = Describe("Upgrade", func() {
 		}
 		Expect(gorp.NewCreate[v0.Key, v0.ICD]().Entry(&old).Exec(ctx, upgradeDB)).
 			To(Succeed())
-		upgradeSvc := openService(ctx, upgradeDB, imex.NewService())
+		upgradeSvc, _ := openService(ctx, upgradeDB, imex.NewService())
 		Expect(retrieveICD(ctx, upgradeSvc, upgradeDB, old.Key)).To(Equal(icd.ICD{
 			Key:  old.Key,
 			Name: "engine",

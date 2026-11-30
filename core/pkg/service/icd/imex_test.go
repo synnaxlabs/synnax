@@ -40,7 +40,7 @@ var _ = Describe("ImEx", func() {
 		// write lock of its DB, so the spec commits to a DB of its own.
 		exportDB := openDB()
 		registry := imex.NewService()
-		exportSvc := openService(ctx, exportDB, registry)
+		exportSvc, _ := openService(ctx, exportDB, registry)
 		Expect(exportDB.WithTx(ctx, func(tx gorp.Tx) error {
 			return exportSvc.NewWriter(tx).Create(ctx, &ic)
 		})).To(Succeed())

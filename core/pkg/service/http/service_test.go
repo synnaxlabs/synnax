@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/http/versions/legacy"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v4"
@@ -114,6 +115,10 @@ var _ = Describe("Service", func() {
 					ICD: MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
 						DB:   db,
 						ImEx: imex.NewService(),
+						Enumeration: MustOpen(enumeration.OpenService(
+							ctx,
+							enumeration.ServiceConfig{DB: db},
+						)),
 					})),
 					Status: statusSvc,
 					Secret: secretSvc,
@@ -138,6 +143,10 @@ var _ = Describe("Service", func() {
 					ICD: MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
 						DB:   db,
 						ImEx: imex.NewService(),
+						Enumeration: MustOpen(enumeration.OpenService(
+							ctx,
+							enumeration.ServiceConfig{DB: db},
+						)),
 					})),
 					Status: statuses,
 					Secret: secretSvc,
