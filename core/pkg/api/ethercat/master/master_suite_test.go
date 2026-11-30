@@ -44,6 +44,7 @@ var (
 	// These handlers run their routes as the API layer binds them.
 	create   freighter.UnaryHandler[apimaster.CreateRequest, apimaster.CreateResponse]
 	update   freighter.UnaryHandler[apimaster.UpdateRequest, struct{}]
+	dispatch freighter.UnaryHandler[apimaster.DispatchRequest, struct{}]
 	del      freighter.UnaryHandler[apimaster.DeleteRequest, struct{}]
 	retrieve freighter.UnaryHandler[
 		apimaster.RetrieveRequest,
@@ -67,6 +68,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	create = bind.Write(binder, apiSvc.Create)
 	update = bind.Write(binder, apiSvc.Update)
+	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	del = bind.Write(binder, apiSvc.Delete)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 })

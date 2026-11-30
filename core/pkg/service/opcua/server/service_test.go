@@ -38,7 +38,7 @@ var _ = Describe("Service", func() {
 		tx gorp.Tx
 	)
 	BeforeEach(func(ctx SpecContext) {
-		e = openEnv(ctx, db, nil)
+		e = openEnv(ctx, db)
 		tx = DeferClose(db.OpenTx())
 	})
 

@@ -311,19 +311,27 @@ type Transport struct {
 	EtherCATMasterCreate   freighter.UnaryServer[ethercatmaster.CreateRequest, ethercatmaster.CreateResponse]
 	EtherCATMasterRetrieve freighter.UnaryServer[ethercatmaster.RetrieveRequest, ethercatmaster.RetrieveResponse]
 	EtherCATMasterUpdate   freighter.UnaryServer[ethercatmaster.UpdateRequest, struct{}]
+	EtherCATMasterDispatch freighter.UnaryServer[ethercatmaster.DispatchRequest, struct{}]
 	EtherCATMasterDelete   freighter.UnaryServer[ethercatmaster.DeleteRequest, struct{}]
 
 	// ETHERCAT SLAVE
 	EtherCATSlaveCreate   freighter.UnaryServer[ethercatslave.CreateRequest, ethercatslave.CreateResponse]
 	EtherCATSlaveRetrieve freighter.UnaryServer[ethercatslave.RetrieveRequest, ethercatslave.RetrieveResponse]
 	EtherCATSlaveUpdate   freighter.UnaryServer[ethercatslave.UpdateRequest, struct{}]
+	EtherCATSlaveDispatch freighter.UnaryServer[ethercatslave.DispatchRequest, struct{}]
 	EtherCATSlaveDelete   freighter.UnaryServer[ethercatslave.DeleteRequest, struct{}]
 
 	// MQTT BROKER
+	MQTTBrokerCreate freighter.UnaryServer[
+		mqttbroker.CreateRequest,
+		mqttbroker.CreateResponse,
+	]
 	MQTTBrokerRetrieve freighter.UnaryServer[
 		mqttbroker.RetrieveRequest,
 		mqttbroker.RetrieveResponse,
 	]
+	MQTTBrokerUpdate freighter.UnaryServer[mqttbroker.UpdateRequest, struct{}]
+	MQTTBrokerDelete freighter.UnaryServer[mqttbroker.DeleteRequest, struct{}]
 
 	// ACCESS
 	AccessCreatePolicy   freighter.UnaryServer[policy.CreateRequest, policy.CreateResponse]
@@ -681,17 +689,22 @@ func (l *Layer) BindTo(t Transport) {
 		t.LabJackDeviceDispatch,
 		t.LabJackDeviceDelete,
 		// MQTT BROKER
+		t.MQTTBrokerCreate,
 		t.MQTTBrokerRetrieve,
+		t.MQTTBrokerUpdate,
+		t.MQTTBrokerDelete,
 
 		// ETHERCAT MASTER
 		t.EtherCATMasterCreate,
 		t.EtherCATMasterRetrieve,
 		t.EtherCATMasterUpdate,
+		t.EtherCATMasterDispatch,
 		t.EtherCATMasterDelete,
 		// ETHERCAT SLAVE
 		t.EtherCATSlaveCreate,
 		t.EtherCATSlaveRetrieve,
 		t.EtherCATSlaveUpdate,
+		t.EtherCATSlaveDispatch,
 		t.EtherCATSlaveDelete,
 
 		// ACCESS
@@ -1015,17 +1028,24 @@ func (l *Layer) BindTo(t Transport) {
 	)
 	t.LabJackDeviceDelete.BindHandler(bind.Write(l.binder, l.LabJackDevice.Delete))
 	// MQTT BROKER
+	t.MQTTBrokerCreate.BindHandler(bind.Write(l.binder, l.MQTTBroker.Create))
 	t.MQTTBrokerRetrieve.BindHandler(bind.Read(l.binder, l.MQTTBroker.Retrieve))
+	t.MQTTBrokerUpdate.BindHandler(bind.Write(l.binder, l.MQTTBroker.Update))
+	t.MQTTBrokerDelete.BindHandler(bind.Write(l.binder, l.MQTTBroker.Delete))
 
 	// ETHERCAT MASTER
 	t.EtherCATMasterCreate.BindHandler(bind.Write(l.binder, l.EtherCATMaster.Create))
 	t.EtherCATMasterRetrieve.BindHandler(bind.Read(l.binder, l.EtherCATMaster.Retrieve))
 	t.EtherCATMasterUpdate.BindHandler(bind.Write(l.binder, l.EtherCATMaster.Update))
+	t.EtherCATMasterDispatch.BindHandler(
+		bind.Write(l.binder, l.EtherCATMaster.Dispatch),
+	)
 	t.EtherCATMasterDelete.BindHandler(bind.Write(l.binder, l.EtherCATMaster.Delete))
 	// ETHERCAT SLAVE
 	t.EtherCATSlaveCreate.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Create))
 	t.EtherCATSlaveRetrieve.BindHandler(bind.Read(l.binder, l.EtherCATSlave.Retrieve))
 	t.EtherCATSlaveUpdate.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Update))
+	t.EtherCATSlaveDispatch.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Dispatch))
 	t.EtherCATSlaveDelete.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Delete))
 
 	// ACCESS

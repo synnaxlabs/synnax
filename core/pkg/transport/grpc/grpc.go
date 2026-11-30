@@ -59,6 +59,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/control"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/device"
 	grpcenumeration "github.com/synnaxlabs/synnax/pkg/transport/grpc/enumeration"
+	"github.com/synnaxlabs/synnax/pkg/transport/grpc/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/framer"
 	grpcicd "github.com/synnaxlabs/synnax/pkg/transport/grpc/icd"
 	nichassis "github.com/synnaxlabs/synnax/pkg/transport/grpc/ni/chassis"
@@ -98,6 +99,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		control.New(&t, errs),
 		nidevice.New(&t, errs),
 		nichassis.New(&t, errs),
+		master.New(&t, errs),
 		secret.New(&t, errs),
 		certificate.New(&t, errs),
 		grpcicd.New(&t, errs),
@@ -196,22 +198,19 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.LabJackDeviceDispatch = noop.UnaryServer[apilabjackdevice.DispatchRequest, struct{}]{}
 	t.LabJackDeviceDelete = noop.UnaryServer[apilabjackdevice.DeleteRequest, struct{}]{}
 	// MQTT BROKER
+	t.MQTTBrokerCreate = noop.UnaryServer[
+		mqttbroker.CreateRequest,
+		mqttbroker.CreateResponse,
+	]{}
 	t.MQTTBrokerRetrieve = noop.UnaryServer[
 		mqttbroker.RetrieveRequest,
 		mqttbroker.RetrieveResponse,
 	]{}
+	t.MQTTBrokerUpdate = noop.UnaryServer[mqttbroker.UpdateRequest, struct{}]{}
+	t.MQTTBrokerDelete = noop.UnaryServer[mqttbroker.DeleteRequest, struct{}]{}
 
 	// ETHERCAT MASTER
-	t.EtherCATMasterCreate = noop.UnaryServer[
-		ethercatmaster.CreateRequest,
-		ethercatmaster.CreateResponse,
-	]{}
 	t.EtherCATMasterUpdate = noop.UnaryServer[ethercatmaster.UpdateRequest, struct{}]{}
-	t.EtherCATMasterDelete = noop.UnaryServer[ethercatmaster.DeleteRequest, struct{}]{}
-	t.EtherCATMasterRetrieve = noop.UnaryServer[
-		ethercatmaster.RetrieveRequest,
-		ethercatmaster.RetrieveResponse,
-	]{}
 
 	// ETHERCAT SLAVE
 	t.EtherCATSlaveCreate = noop.UnaryServer[
@@ -219,6 +218,10 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		ethercatslave.CreateResponse,
 	]{}
 	t.EtherCATSlaveUpdate = noop.UnaryServer[ethercatslave.UpdateRequest, struct{}]{}
+	t.EtherCATSlaveDispatch = noop.UnaryServer[
+		ethercatslave.DispatchRequest,
+		struct{},
+	]{}
 	t.EtherCATSlaveDelete = noop.UnaryServer[ethercatslave.DeleteRequest, struct{}]{}
 	t.EtherCATSlaveRetrieve = noop.UnaryServer[
 		ethercatslave.RetrieveRequest,
