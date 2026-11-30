@@ -13,6 +13,9 @@ package versions
 
 import "github.com/synnaxlabs/x/net/versions/v0"
 
+// IP is an IPv4 or IPv6 address. An IPv6 address has no brackets.
+type IP = v0.IP
+
 // Host is a hostname or an IP address. An IPv6 address has no brackets.
 type Host = v0.Host
 

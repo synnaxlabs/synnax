@@ -48,7 +48,7 @@ var _ = Describe("Codec", func() {
 				Expect(decoded.DecodeOrc(r)).To(Succeed())
 				Expect(decoded).To(Equal(original))
 			},
-			Entry("fully populated", v0.BindAddress{Host: new(string("test_1")), Port: new(uint16(3))}),
+			Entry("fully populated", v0.BindAddress{Host: new(v0.IP("test_1")), Port: new(uint16(3))}),
 			Entry("zero values", v0.BindAddress{Host: nil, Port: nil}),
 		)
 	})
@@ -87,7 +87,7 @@ func BenchmarkEncodeDecodeAddress(b *testing.B) {
 }
 
 func BenchmarkEncodeDecodeBindAddress(b *testing.B) {
-	seed := v0.BindAddress{Host: new(string("test_1")), Port: new(uint16(3))}
+	seed := v0.BindAddress{Host: new(v0.IP("test_1")), Port: new(uint16(3))}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
 	for b.Loop() {
@@ -161,7 +161,7 @@ func FuzzDecodeAddress(f *testing.F) {
 
 func FuzzDecodeBindAddress(f *testing.F) {
 	{
-		seed := v0.BindAddress{Host: new(string("test_1")), Port: new(uint16(3))}
+		seed := v0.BindAddress{Host: new(v0.IP("test_1")), Port: new(uint16(3))}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)

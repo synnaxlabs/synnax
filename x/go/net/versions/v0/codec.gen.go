@@ -72,7 +72,7 @@ func (ba *BindAddress) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		if present {
-			var hv string
+			var hv IP
 			if hv, err = r.String(); err != nil {
 				return err
 			}

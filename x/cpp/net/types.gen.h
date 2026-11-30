@@ -23,13 +23,15 @@ struct BindAddress;
 struct Address;
 struct Endpoint;
 
+using IP = std::string;
+
 using Host = std::string;
 
 /// @brief BindAddress is the local IP address and port that a socket binds.
 struct BindAddress {
-    /// @brief host is the IP address of the local interface to bind. An IPv6 address
-    /// has no brackets. Absent binds every interface.
-    std::optional<std::string> host;
+    /// @brief host is the IP address of the local interface to bind. Absent binds every
+    /// interface.
+    std::optional<IP> host;
     /// @brief port is the local port to bind. Absent lets the operating system pick
     /// one.
     std::optional<std::uint16_t> port;
