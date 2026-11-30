@@ -15,7 +15,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/x/control"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -100,46 +99,45 @@ var _ = Describe("Check: the errors of a writer", func() {
 		},
 		calls,
 	)
-	It("Should commit the index groups that DB.Write controls when another writer "+
-		"controls a channel of a later group", func(ctx SpecContext) {
-		laterIndex, other := cesium.ChannelKey(3), cesium.ChannelKey(4)
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key:      laterIndex,
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			},
-			cesium.Channel{
-				Key:      other,
-				Index:    laterIndex,
-				DataType: telem.Int64T,
-			},
-		)).To(Succeed())
-		holder := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels: []cesium.ChannelKey{other},
-			Start:    10 * telem.SecondTS,
-		}))
-		Expect(db.Write(
-			ctx,
-			10*telem.SecondTS,
-			telem.MultiFrame(
-				[]cesium.ChannelKey{indexKey, dataKey, laterIndex, other},
-				[]telem.Series{
-					telem.NewSeriesSecondsTSV(10, 11),
-					telem.NewSeriesV[int64](1, 2),
-					telem.NewSeriesSecondsTSV(10, 11),
-					telem.NewSeriesV[int64](3, 4),
+	It("Should commit the index groups of DB.Write before a later group that fails",
+		func(ctx SpecContext) {
+			laterIndex, other := cesium.ChannelKey(3), cesium.ChannelKey(4)
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{
+					Key:      laterIndex,
+					IsIndex:  true,
+					DataType: telem.TimestampT,
 				},
-			),
-		)).To(SatisfyAll(
-			MatchError(control.ErrUnauthorized),
-			MatchError(ContainSubstring("another writer controls the frame")),
-		))
-		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, indexKey, dataKey, other))
-		Expect(fr.Get(indexKey).Len()).To(Equal(int64(2)))
-		Expect(fr.Get(dataKey).Len()).To(Equal(int64(2)))
-		Expect(fr.Get(other).Len()).To(BeZero())
-		Expect(holder.Close()).To(Succeed())
-	})
+				cesium.Channel{
+					Key:      other,
+					Index:    laterIndex,
+					DataType: telem.Int64T,
+				},
+			)).To(Succeed())
+			Expect(db.Write(
+				ctx,
+				10*telem.SecondTS,
+				telem.MultiFrame(
+					[]cesium.ChannelKey{indexKey, dataKey, laterIndex, other},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(10, 11),
+						telem.NewSeriesV[int64](1, 2),
+						telem.NewSeriesSecondsTSV(10, 11),
+						telem.NewSeriesV[int64](3),
+					},
+				),
+			)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(
+					ContainSubstring("channel <4>: frame must have the same length"),
+				),
+			))
+			fr := MustSucceed(
+				db.Read(ctx, telem.TimeRangeMax, indexKey, dataKey, other),
+			)
+			Expect(fr.Get(indexKey).Len()).To(Equal(int64(2)))
+			Expect(fr.Get(dataKey).Len()).To(Equal(int64(2)))
+			Expect(fr.Get(other).Len()).To(BeZero())
+		})
 })
