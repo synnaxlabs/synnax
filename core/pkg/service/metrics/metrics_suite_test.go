@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -33,6 +34,7 @@ var (
 
 func TestMetrics(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service Metrics Suite", SuiteConfig())
 }
 

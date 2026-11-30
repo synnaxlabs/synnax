@@ -22,6 +22,7 @@ import (
 	"github.com/onsi/gomega/gbytes"
 	"github.com/onsi/gomega/gexec"
 	"github.com/synnaxlabs/synnax/cmd"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -73,5 +74,6 @@ func startCore(flags ...string) (*gexec.Session, io.WriteCloser, string) {
 
 func TestStart(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Start Suite", SuiteConfig())
 }

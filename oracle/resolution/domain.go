@@ -11,6 +11,7 @@ package resolution
 
 import (
 	"reflect"
+	"slices"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/samber/lo"
@@ -25,25 +26,21 @@ type Domain struct {
 	Expressions Expressions
 }
 
+// Merge returns d over parent. An expression in d replaces the parent expression with
+// the same identity.
 func (d Domain) Merge(parent Domain) Domain {
 	merged := Domain{AST: d.AST, Name: d.Name}
 	exprMap := make(map[string]Expression)
 	for _, expr := range parent.Expressions {
-		exprMap[expr.Name] = expr
+		exprMap[expr.Identity()] = expr
 	}
 	for _, expr := range d.Expressions {
-		exprMap[expr.Name] = expr
+		exprMap[expr.Identity()] = expr
 	}
-	for _, expr := range parent.Expressions {
-		if e, ok := exprMap[expr.Name]; ok {
+	for _, expr := range slices.Concat(parent.Expressions, d.Expressions) {
+		if e, ok := exprMap[expr.Identity()]; ok {
 			merged.Expressions = append(merged.Expressions, e)
-			delete(exprMap, expr.Name)
-		}
-	}
-	for _, expr := range d.Expressions {
-		if e, ok := exprMap[expr.Name]; ok {
-			merged.Expressions = append(merged.Expressions, e)
-			delete(exprMap, expr.Name)
+			delete(exprMap, expr.Identity())
 		}
 	}
 	return merged
@@ -54,6 +51,15 @@ type Expression struct {
 	AST    parser.IExpressionContext
 	Name   string
 	Values []ExpressionValue
+}
+
+// Identity returns what Merge keys e by: its name, or, for a unique rule, its name and
+// key, since a field may state one unique rule per key.
+func (e Expression) Identity() string {
+	if e.Name == "unique" && len(e.Values) > 0 {
+		return e.Name + " " + e.Values[0].IdentValue
+	}
+	return e.Name
 }
 
 type Expressions []Expression

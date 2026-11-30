@@ -88,6 +88,8 @@ const (
 	TypeMqttBroker Type = v0.TypeMqttBroker
 	// TypeKafkaCluster identifies a Kafka cluster.
 	TypeKafkaCluster Type = v0.TypeKafkaCluster
+	// TypeSiftEnvironment identifies a Sift environment.
+	TypeSiftEnvironment Type = v0.TypeSiftEnvironment
 )
 
 // ID is a unique identifier for a Resource. An example:

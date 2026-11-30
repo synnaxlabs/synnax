@@ -11,7 +11,7 @@ import { TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { ethercat } from "@/ethercat";
-import { NotFoundError } from "@/index";
+import { NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
 import { resource } from "@/resource";
 import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
@@ -45,11 +45,16 @@ describe("EtherCAT master", async () => {
       expect(masters.map(({ name }) => name)).toEqual(["A", "B"]);
     });
 
-    it("should replace a master whose key exists", async () => {
+    it("should refuse a master whose key exists", async () => {
       const m = await create();
-      await client.ethercat.masters.create({ ...m, name: "Replaced" });
+      await expect(
+        client.ethercat.masters.create({ ...m, name: "Replaced" }),
+      ).rejects.toSatisfy(ValidationError.matches);
+      expect(expectLive(client.ethercat.masters.watch(m.key).getCached()).name).toBe(
+        m.name,
+      );
       expect((await client.ethercat.masters.retrieve({ key: m.key })).name).toBe(
-        "Replaced",
+        m.name,
       );
     });
 
@@ -96,7 +101,7 @@ describe("EtherCAT master", async () => {
       expect(client.ethercat.masters.watch(m.key ?? "").getCached()).toBeUndefined();
     });
 
-    it("should restore the previous master when a replace fails", async () => {
+    it("should restore the previous master when a create over its key fails", async () => {
       const m = await create();
       await expect(
         client.ethercat.masters.create(
@@ -161,6 +166,71 @@ describe("EtherCAT master", async () => {
       const m = await create();
       const masters = await client.ethercat.masters.retrieve({ rack: rack.key });
       expect(masters.map(({ key }) => key)).toContain(m.key);
+    });
+  });
+
+  describe("dispatch", () => {
+    it("should keep edits to different fields from separate dispatches", async () => {
+      const m = await create();
+      await client.ethercat.masters.dispatch(
+        m.key,
+        ethercat.master.set({ path: ["name"], value: "Renamed" }),
+      );
+      await client.ethercat.masters.dispatch(
+        m.key,
+        ethercat.master.set({ path: ["network_name"], value: "Ethernet 2" }),
+      );
+      const retrieved = await client.ethercat.masters.retrieve({ key: m.key });
+      expect(retrieved.name).toBe("Renamed");
+      expect(retrieved.networkName).toBe("Ethernet 2");
+      expect(retrieved.interface).toBe(m.interface);
+    });
+
+    it("should write the bus order of the slaves", async () => {
+      const m = await create();
+      const order = [uuid.create(), uuid.create()];
+      await client.ethercat.masters.dispatch(
+        m.key,
+        ethercat.master.set({ path: ["slaves"], value: order }),
+      );
+      expect((await client.ethercat.masters.retrieve({ key: m.key })).slaves).toEqual(
+        order,
+      );
+    });
+
+    it("should deliver a dispatch to another client's cache", async () => {
+      const created = await create();
+      await other.ethercat.masters.retrieve({ key: created.key });
+      await waitForStreamLive(other.connection);
+      await client.ethercat.masters.dispatch(
+        created.key,
+        ethercat.master.set({ path: ["name"], value: "Remote" }),
+      );
+      await expect
+        .poll(
+          async () =>
+            (await other.ethercat.masters.retrieve({ key: created.key })).name,
+        )
+        .toBe("Remote");
+    });
+
+    it("should throw a ValidationError for an invalid result", async () => {
+      const created = await create();
+      await expect(
+        client.ethercat.masters.dispatch(
+          created.key,
+          ethercat.master.set({ path: ["name"], value: "" }),
+        ),
+      ).rejects.toSatisfy(ValidationError.matches);
+    });
+
+    it("should throw a NotFoundError for a missing master", async () => {
+      await expect(
+        client.ethercat.masters.dispatch(
+          uuid.create(),
+          ethercat.master.set({ path: ["name"], value: "Missing" }),
+        ),
+      ).rejects.toThrow(NotFoundError);
     });
   });
 

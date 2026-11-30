@@ -31,15 +31,14 @@ export const ADAPTER = Device.createLegacyAdapter({
 });
 
 const useConfigurable = (key: ni.device.Key): Device.Configurable => {
-  const { name, identifier } = use({ key });
+  const { name, identifier, alias } = use({ key });
   return {
     key,
     name,
     identifier,
-    // A typed device holds no DAQmx alias. The Driver finds it when a task starts.
-    location: "",
+    location: alias,
     configured: identifier !== "",
-    suggestIdentifiers: (name) => suggestIdentifiers({ location: "", name }),
+    suggestIdentifiers: (name) => suggestIdentifiers({ location: alias, name }),
   };
 };
 
@@ -76,8 +75,7 @@ const useTypedFound = (): Device.Found[] | undefined =>
     name: d.name,
     model: d.model,
     rack: d.rack,
-    // A typed device holds no DAQmx alias.
-    location: "",
+    location: d.alias,
     configured: d.identifier !== "",
     connected: d.status?.details.connected === true,
     status: d.status,
