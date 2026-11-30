@@ -561,6 +561,34 @@ describe("OPCUA.Server.useConnectModal", () => {
     });
   });
 
+  it("should accept any certificate on a stored pinned server", async () => {
+    const old = await createServerCertificate();
+    const { scan, result } = await openStored(async () => pinned(old.key));
+    fireEvent.click(await screen.findByText("Any certificate"));
+    const accepted = await answerNextCommand(client, scan, TEST_CONNECTION);
+    pressSaveTrigger();
+    await accepted.answered;
+    const key = await result();
+    if (key == null) throw new Error("the modal closed without a server");
+    const { connection } = await client.opcua.servers.retrieve({ key });
+    expect(connection.security).toMatchObject({
+      serverTrust: { type: "validation_disabled" },
+    });
+  });
+
+  it("should trust the first certificate again on a stored pinned server", async () => {
+    const old = await createServerCertificate();
+    const { scan, result } = await openStored(async () => pinned(old.key));
+    fireEvent.click(await screen.findByText("First certificate"));
+    const accepted = await answerNextCommand(client, scan, TEST_CONNECTION);
+    pressSaveTrigger();
+    await accepted.answered;
+    const key = await result();
+    if (key == null) throw new Error("the modal closed without a server");
+    const { connection } = await client.opcua.servers.retrieve({ key });
+    expect(connection.security).toMatchObject({ serverTrust: { type: "first_use" } });
+  });
+
   it("should keep the policy when the mode changes to sign and encrypt", async () => {
     const { scan, result } = await openOnRunningRack();
     fireEvent.click(screen.getByText("Sign"));
