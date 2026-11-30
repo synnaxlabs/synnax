@@ -882,6 +882,67 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 	})
 
 	Describe("@validate constraints", func() {
+		It("Should guard the item loop of an absent optional fixed array", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Pos = int32 { @validate min 1 }
+
+				Item struct {
+					fixed Pos[2]?
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"if it.Fixed != nil {\n\tfor i, item := range it.Fixed {",
+			).ToBeValidGoSource()
+		})
+
+		It("Should check the item rules of a union variant field", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Pos = int32 { @validate min 1 }
+
+				Choice union on type {
+					first {
+						positions Pos[]
+					}
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				`v.GreaterThanEq("positions."+strconv.Itoa(i), item, 1)`,
+			).ToBeValidGoSource()
+		})
+
+		It(
+			"Should keep an item pattern out of a file that only references the type",
+			func() {
+				loader.Add("schemas/other", `
+				@go output "core/pkg/service/other"
+
+				Slug = string { @validate pattern "^[a-z]+$" }
+
+				Holder struct {
+					slugs Slug[]
+				}
+			`)
+				resp := MustGenerate(`
+				import "schemas/other"
+
+				@go output "core/pkg/service/x"
+
+				Item struct {
+					holder other.Holder
+				}
+			`, "x", loader, goPlugin)
+				ExpectContent(resp, "x/types.gen.go").
+					ToContain("type Item struct").
+					ToNotContain("validatePattern")
+			},
+		)
+
 		It("Should check the type rules of each item of a collection", func() {
 			source := `
 				@go output "core/pkg/service/x"

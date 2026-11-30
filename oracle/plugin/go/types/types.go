@@ -983,6 +983,9 @@ func addFieldMethods(
 	if chk, ok := goPatternCheck(field, parent, data); ok {
 		sd.ConstraintChecks = append(sd.ConstraintChecks, chk)
 	}
+	if !defaultOnly {
+		sd.ConstraintChecks = append(sd.ConstraintChecks, itemChecks(field, data)...)
+	}
 	// The embedded parent already reaches a field that only restates its default.
 	if step, ok := goRecurseStep(field, fd, validateRule); ok && !defaultOnly {
 		sd.ValidateRecurse = append(sd.ValidateRecurse, step)
@@ -1693,6 +1696,9 @@ func ({{$s.Receiver}} {{$s.Name}}) Validate() error {
 {{- $name = printf "\"%s.\"+%s" .FieldName .Key}}
 {{- end}}
 {{- if .Opens}}
+{{- if and .Each .Deref}}
+	if {{$s.Receiver}}.{{.GoName}} != nil {
+{{- end}}
 {{- if eq .Each "slice"}}
 	for i, item := range {{$s.Receiver}}.{{.GoName}} {
 {{- else if eq .Each "map"}}
@@ -1738,6 +1744,9 @@ func ({{$s.Receiver}} {{$s.Name}}) Validate() error {
 {{- end}}
 {{- if .Closes}}
 	}
+{{- if and .Each .Deref}}
+	}
+{{- end}}
 {{- end}}
 {{- end}}
 {{- range $s.ValidateRecurse}}
@@ -1861,6 +1870,9 @@ func ({{$vt.Receiver}} {{$vt.TypeName}}) Validate() error {
 {{- $name = printf "\"%s.\"+%s" .FieldName .Key}}
 {{- end}}
 {{- if .Opens}}
+{{- if and .Each .Deref}}
+	if {{$vt.Receiver}}.{{.GoName}} != nil {
+{{- end}}
 {{- if eq .Each "slice"}}
 	for i, item := range {{$vt.Receiver}}.{{.GoName}} {
 {{- else if eq .Each "map"}}
@@ -1906,6 +1918,9 @@ func ({{$vt.Receiver}} {{$vt.TypeName}}) Validate() error {
 {{- end}}
 {{- if .Closes}}
 	}
+{{- if and .Each .Deref}}
+	}
+{{- end}}
 {{- end}}
 {{- end}}
 {{- range $vt.ValidateRecurse}}

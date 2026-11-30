@@ -757,10 +757,7 @@ func goConstraintChecks(
 	if inherited {
 		return fieldChecks(field, validation.Parse(field.Domains["validate"]), data)
 	}
-	return append(
-		fieldChecks(field, validation.FieldRules(field, data.table), data),
-		itemChecks(field, data)...,
-	)
+	return fieldChecks(field, validation.FieldRules(field, data.table), data)
 }
 
 // fieldChecks returns the checks of rules on field.
@@ -798,21 +795,43 @@ func fieldChecks(
 	return checks
 }
 
-// itemChecks returns the checks of the type rules of each item of a list, fixed-size
-// array, or map field.
-func itemChecks(field resolution.Field, data *templateData) []constraintCheckData {
-	collection, ok := resolution.Collection(field.Type, data.table)
+// itemType returns the item type of a list, fixed-size array, or map field, and
+// whether field is a map.
+func itemType(
+	field resolution.Field, table *resolution.Table,
+) (resolution.TypeRef, bool, bool) {
+	collection, ok := resolution.Collection(field.Type, table)
 	if !ok || len(collection.TypeArgs) == 0 {
-		return nil
+		return resolution.TypeRef{}, false, false
 	}
-	each, item, key := "slice", collection.TypeArgs[0], ""
 	if collection.Name == "Map" {
-		each, item = "map", collection.TypeArgs[1]
-		key = mapKeySegment(collection.TypeArgs[0], data)
+		return collection.TypeArgs[1], true, true
 	}
-	rules := validation.TypeRules(validation.TypeChain(item, data.table))
-	if validation.IsEmpty(rules) {
+	return collection.TypeArgs[0], false, true
+}
+
+// itemRules returns the type rules of the items of field, or nil when field is not a
+// collection.
+func itemRules(field resolution.Field, table *resolution.Table) *validation.Rules {
+	item, _, ok := itemType(field, table)
+	if !ok {
 		return nil
+	}
+	return validation.TypeRules(validation.TypeChain(item, table))
+}
+
+// itemChecks returns the checks of the type rules of each item of a list, fixed-size
+// array, or map field. An optional field is checked only when present.
+func itemChecks(field resolution.Field, data *templateData) []constraintCheckData {
+	rules := itemRules(field, data.table)
+	if rules == nil || validation.IsEmpty(rules) {
+		return nil
+	}
+	collection, _ := resolution.Collection(field.Type, data.table)
+	item, isMap, _ := itemType(field, data.table)
+	each, key := "slice", ""
+	if isMap {
+		each, key = "map", mapKeySegment(collection.TypeArgs[0], data)
 	}
 	check := func(kind, arg string) constraintCheckData {
 		return constraintCheckData{
@@ -822,6 +841,7 @@ func itemChecks(field resolution.Field, data *templateData) []constraintCheckDat
 			Arg:       arg,
 			Each:      each,
 			Key:       key,
+			Deref:     field.Optional && !typemap.Nilable(field.Type, data.table),
 		}
 	}
 	base := resolution.PrimitiveBase(item, data.table)
@@ -1183,9 +1203,11 @@ func validateHasOwn(f resolution.Field, data *templateData) bool {
 	if _, ok := goEnumCheck(f, probe); ok {
 		return true
 	}
+	rules := itemRules(f, data.table)
 	return len(goConstraintChecks(f, false, probe)) > 0 ||
 		validation.LessThan(f.Domains, "go") != nil ||
-		goPattern(f, data.table) != nil
+		goPattern(f, data.table) != nil ||
+		(rules != nil && !validation.IsEmpty(rules))
 }
 
 // methodRule selects the types that emit a recursive method.

@@ -375,6 +375,9 @@ func processInlineVariant(
 		if chk, ok := goPatternCheck(f, parent, data); ok {
 			vd.ConstraintChecks = append(vd.ConstraintChecks, chk)
 		}
+		if !defaultOnly.Contains(f.Name) {
+			vd.ConstraintChecks = append(vd.ConstraintChecks, itemChecks(f, data)...)
+		}
 	}
 	vd.DefaultGroups = goDefaultGroups(inlineFields, data)
 	return embeds, inlineFields, nil
