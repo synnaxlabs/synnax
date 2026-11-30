@@ -17,6 +17,7 @@ import { OPCUA } from "@/feature/opcua";
 import { SERVER_CERTIFICATE } from "@/feature/opcua/testutil";
 import type { Device } from "@/platform/device";
 import { createRunningRack } from "@/platform/device/testutil";
+import { findOption } from "@/platform/picker/testutil";
 import {
   findButton,
   pressSaveTrigger,
@@ -461,6 +462,46 @@ describe("OPCUA.Server.useConnectModal", () => {
         screen.queryByText("The server does not trust the Driver certificate."),
       ).toBeNull(),
     );
+  });
+
+  it("should pin a saved certificate that the user picks", async () => {
+    const pinned = await client.certificates.set({
+      name: uniqueName("opcua_server_certificate"),
+      source: "stored",
+      pem: SERVER_CERTIFICATE.pem,
+    });
+    const { scan, result } = await openOnRunningRack();
+    fireEvent.click(screen.getByText("Sign"));
+    fireEvent.click(await screen.findByText("Pinned certificate"));
+    fireEvent.click(await findDialogTriggerByText("Select a certificate"));
+    fireEvent.click(await findOption("certificate", pinned.name));
+    await findDialogTriggerByText(pinned.name);
+    const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
+    pressSaveTrigger();
+    await answered;
+    const key = await result();
+    if (key == null) throw new Error("the modal closed without a server");
+    const { connection } = await client.opcua.servers.retrieve({ key });
+    expect(connection.security).toMatchObject({
+      serverTrust: { type: "pinned", certificate: pinned.key },
+    });
+  });
+
+  it("should accept any certificate once the user picks it", async () => {
+    const { scan, result } = await openOnRunningRack();
+    fireEvent.click(screen.getByText("Sign"));
+    fireEvent.click(await screen.findByText("Any certificate"));
+    const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
+    pressSaveTrigger();
+    expect((await answered).args).toMatchObject({
+      serverConnection: { security: { serverTrust: { type: "validation_disabled" } } },
+    });
+    const key = await result();
+    if (key == null) throw new Error("the modal closed without a server");
+    const { connection } = await client.opcua.servers.retrieve({ key });
+    expect(connection.security).toMatchObject({
+      serverTrust: { type: "validation_disabled" },
+    });
   });
 
   it("should keep the policy when the mode changes to sign and encrypt", async () => {
