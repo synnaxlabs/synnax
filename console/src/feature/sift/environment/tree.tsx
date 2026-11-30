@@ -14,7 +14,7 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
-import { Access, Device } from "@synnaxlabs/pluto";
+import { Access, Status } from "@synnaxlabs/pluto";
 
 import { useDelete, useRename, useRetrieve } from "@/feature/sift/environment/queries";
 import { ContextMenu } from "@/platform/context-menu";
@@ -76,7 +76,7 @@ const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
         />
         <Tree.MatchGroup id={resource.id} />
       </Flex.Box>
-      <Device.StatusIndicator status={environment?.status} />
+      <Status.Indicator status={environment?.status} />
     </PTree.Item>
   );
 };
