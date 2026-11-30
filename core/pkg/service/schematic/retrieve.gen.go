@@ -2690,6 +2690,9 @@ func newIndexes() indexes {
 						if v2.StrokeColor != nil {
 							switch v10 := v2.StrokeColor.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Edges))
+								}
 								targets = append(targets, v10.Key)
 							}
 						}
@@ -2697,6 +2700,9 @@ func newIndexes() indexes {
 						if v2.StrokeColor != nil {
 							switch v11 := v2.StrokeColor.Variant.(type) {
 							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Edges))
+								}
 								targets = append(targets, v11.Key)
 							}
 						}
