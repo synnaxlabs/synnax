@@ -107,8 +107,8 @@ These properties are the same for each message format.
 
 ## JSON messages
 
-A JSON message reads one JSON document. An
-[MQTT read task](/reference/hardware/mqtt/read-task) reads JSON messages.
+A JSON message reads one JSON document. MQTT, Kafka, and HTTP read and write tasks use
+JSON messages.
 
 ### JSON message properties
 
@@ -187,7 +187,7 @@ and **Enum mapping** settings.
 | Boolean                                        | `BooleanJSONField`   | `uint8`     | `true` or `false`, as 1 or 0. Not a number.                         |
 | String                                         | `StringJSONField`    | `string`    | A string. A number, Boolean, object, or array writes its JSON text. |
 | JSON                                           | `JSONJSONField`      | `json`      | Any JSON value.                                                     |
-| UUID                                           | `UuidJSONField`      | `uuid`      | A UUID in a string.                                                 |
+| UUID                                           | `UUIDJSONField`      | `uuid`      | A UUID in a string.                                                 |
 | Bytes (base64)                                 | `BytesJSONField`     | `bytes`     | Base64 text in a string. Needs a pointer.                           |
 | Timestamp (ISO 8601), (s), (ms), (µs), or (ns) | `TimestampJSONField` | `timestamp` | ISO 8601 text, or Unix time in s, ms, µs, or ns.                    |
 
@@ -274,7 +274,8 @@ click **Add mapping**.
 
 ## Text messages
 
-A text message reads one line of text.
+A text message reads one line of text. MQTT, Kafka, and HTTP read tasks use text
+messages.
 
 ### Text message properties
 
@@ -331,7 +332,8 @@ TypeScript, `encoding` is `"delimited"` or `"tagged"`.
 
 ## Binary messages
 
-A binary message reads the bytes of one frame, such as a CAN frame.
+A binary message reads the bytes of one frame, such as a CAN frame. MQTT, Kafka, and
+HTTP read tasks use binary messages.
 
 ### Binary message properties
 
@@ -359,7 +361,7 @@ A binary message reads the bytes of one frame, such as a CAN frame.
 
 </Field.List>
 
-A **CAN** identifier has these properties. In Python, the class is `CanIdentifier`.
+A **CAN** identifier has these properties. In Python, the class is `CANIdentifier`.
 
 <Field.List>
 

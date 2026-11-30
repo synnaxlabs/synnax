@@ -47,6 +47,8 @@ const (
 	PathViewDispatch            = "/view/dispatch"
 	PathSecretDispatch          = "/secret/dispatch"
 	PathCertificateDispatch     = "/certificate/dispatch"
+	PathICDCreate               = "/icd/create"
+	PathICDDispatch             = "/icd/dispatch"
 )
 
 // batchRoutes returns the handler of each endpoint a batch accepts. Every handler does
@@ -88,5 +90,7 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathViewDispatch:            batch.Route(l.View.Dispatch),
 		PathSecretDispatch:          batch.Route(l.Secret.Dispatch),
 		PathCertificateDispatch:     batch.Route(l.Certificate.Dispatch),
+		PathICDCreate:               batch.Route(l.ICD.Create),
+		PathICDDispatch:             batch.Route(l.ICD.Dispatch),
 	}
 }

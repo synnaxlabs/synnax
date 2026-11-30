@@ -29,8 +29,8 @@ import (
 
 // note is a record that sits in a group and is not a resource.
 type note struct {
-	Key   string    `json:"key"   msgpack:"key"`
-	Group group.Key `json:"group" msgpack:"group"`
+	Key   string    `json:"key"`
+	Group group.Key `json:"group"`
 }
 
 func (n note) GorpKey() string { return n.Key }

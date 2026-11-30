@@ -83,10 +83,10 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 
 type (
 	CreateRequest struct {
-		Users []user.User `json:"users" msgpack:"users"`
+		Users []user.User `json:"users"`
 	}
 	CreateResponse struct {
-		Users []user.User `json:"users" msgpack:"users"`
+		Users []user.User `json:"users"`
 	}
 )
 
@@ -164,7 +164,7 @@ func (s *Service) Retrieve(
 }
 
 type DeleteRequest struct {
-	Keys []user.Key `json:"keys" msgpack:"keys"`
+	Keys []user.Key `json:"keys"`
 }
 
 // Delete deletes the users with the provided keys, with their passwords, API keys, and
