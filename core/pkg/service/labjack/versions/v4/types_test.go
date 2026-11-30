@@ -21,9 +21,10 @@ import (
 var _ = Describe("AnalogReadChannel", func() {
 	analog := func(rng float64) v4.AnalogReadChannel {
 		return v4.AnalogReadChannel{
-			BaseReadChannel: v4.BaseReadChannel{Key: "ai", Port: "AIN0"},
-			Range:           rng,
-			Scale:           task.Scale{Variant: task.NoneScale{}},
+			Key:   "ai",
+			Port:  "AIN0",
+			Range: rng,
+			Scale: task.Scale{Variant: task.NoneScale{}},
 		}
 	}
 
