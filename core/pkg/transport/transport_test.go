@@ -56,7 +56,7 @@ var _ = Describe("Transport", func() {
 				Router: router,
 			}))
 
-			Expect(tl.GRPC).To(HaveLen(20))
+			Expect(tl.GRPC).To(HaveLen(21))
 
 			app := fiber.New()
 			defer func() { Expect(app.Shutdown()).To(Succeed()) }()
