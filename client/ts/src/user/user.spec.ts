@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type Middleware, Unreachable } from "@synnaxlabs/freighter";
-import { id, uuid } from "@synnaxlabs/x";
+import { id, sleep, TimeSpan, uuid } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, test, vi } from "vitest";
 import { z } from "zod";
 
@@ -202,6 +202,32 @@ describe("User", () => {
     });
   });
   describe("Change Name", () => {
+    test("rename made during the create goes after the create", async () => {
+      const key = uuid.create();
+      const fetch = globalThis.fetch;
+      const sending = Promise.withResolvers<void>();
+      // Holds the create back so the rename would reach the Core first.
+      const spy = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async (input, init) => {
+          if (typeof input === "string" && input.endsWith("/user/create")) {
+            sending.resolve();
+            await sleep.sleep(TimeSpan.milliseconds(200));
+          }
+          return await fetch(input, init);
+        });
+      try {
+        const created = client.users.create({ key, name: "test", role: empty.key });
+        await sending.promise;
+        const renamed = client.users.rename(key, "renamed-during-create");
+        await created;
+        await renamed;
+      } finally {
+        spy.mockRestore();
+      }
+      const stored = await client.users.retrieve(key);
+      expect(stored.name).toBe("renamed-during-create");
+    });
     test("Successful", async () => {
       await expect(
         client.users.rename(userOne.key as string, "Thomas Jefferson"),

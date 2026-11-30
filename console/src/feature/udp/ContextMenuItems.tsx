@@ -7,9 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-/** @returns the item with the largest count, the first of a tie, or null for none. */
-export const mostCommon = <T>(items: T[], countOf: (item: T) => number): T | null =>
-  items.reduce<T | null>(
-    (top, item) => (top == null || countOf(item) > countOf(top) ? item : top),
-    null,
-  );
+import { Device } from "@/platform/device";
+
+export const ContextMenuItems = (props: Device.ContextMenuItemsProps) => (
+  <Device.EditConnectionMenuItem {...props} />
+);

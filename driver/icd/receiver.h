@@ -75,8 +75,8 @@ class Receiver {
     std::unique_ptr<codec::framing::Framer> framer;
     bool datagram = false;
     Reader reader;
-    /// @brief owners holds the position in task order of the entry that reads each
-    /// message of reader.
+    /// @brief owners holds the index in the entries of create of the entry that reads
+    /// each message of reader.
     std::vector<std::size_t> owners;
     std::vector<Poll> polls;
     /// @brief reply holds back the next poll query, and is empty when no reply is due.
@@ -120,6 +120,7 @@ class Receiver {
 public:
     /// @brief creates a Receiver.
     /// @param entries the entries to read, in task order.
+    /// @param positions the position of each of entries in its task, which errors name.
     /// @param icds the ICDs of entries, which must share one framing.
     /// @param channels the channels of the bindings of entries.
     /// @param datagram true when each transport read gives one datagram. A datagram
@@ -130,6 +131,7 @@ public:
     /// hold a poll query, or a Reader of the messages of all entries fails to create.
     static std::pair<Receiver, x::errors::Error> create(
         const std::vector<synnax::icd::ReadEntry> &entries,
+        const std::vector<std::size_t> &positions,
         const std::vector<synnax::icd::ICD> &icds,
         const std::map<synnax::channel::Key, synnax::channel::Channel> &channels,
         bool datagram,
