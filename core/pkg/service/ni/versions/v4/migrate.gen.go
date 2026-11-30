@@ -39,7 +39,7 @@ func autoMigrateAnalogWriteConfig(ctx context.Context, old v3.AnalogWriteConfig)
 		return AnalogWriteConfig{}, err
 	}
 	channels, err := lo.MapErr(old.Channels, func(v v3.AOChannel, _ int) (AOChannel, error) {
-		return autoMigrateAOChannel(ctx, v)
+		return MigrateAOChannel(ctx, v)
 	})
 	if err != nil {
 		return AnalogWriteConfig{}, err
@@ -706,10 +706,9 @@ func autoMigrateAOChannel(ctx context.Context, old v3.AOChannel) (AOChannel, err
 			return AOChannel{}, err
 		}
 		return AOChannel{Variant: AOCurrentChannel{
-			BaseAOChannel:      baseAOChannel,
-			MinMaxVal:          minMaxVal,
-			CustomScale:        variant.CustomScale,
-			CommandedAOChannel: variant.CommandedAOChannel,
+			BaseAOChannel: baseAOChannel,
+			MinMaxVal:     minMaxVal,
+			CustomScale:   variant.CustomScale,
 		}}, nil
 	case v3.AOFuncGenChannel:
 		baseAOChannel, err := MigrateBaseAOChannel(ctx, variant.BaseAOChannel)
@@ -733,10 +732,9 @@ func autoMigrateAOChannel(ctx context.Context, old v3.AOChannel) (AOChannel, err
 			return AOChannel{}, err
 		}
 		return AOChannel{Variant: AOVoltageChannel{
-			BaseAOChannel:      baseAOChannel,
-			MinMaxVal:          minMaxVal,
-			CustomScale:        variant.CustomScale,
-			CommandedAOChannel: variant.CommandedAOChannel,
+			BaseAOChannel: baseAOChannel,
+			MinMaxVal:     minMaxVal,
+			CustomScale:   variant.CustomScale,
 		}}, nil
 	default:
 		return AOChannel{}, errors.Newf("unknown AOChannel variant %T", variant)
@@ -952,13 +950,9 @@ func autoMigrateDIChannel(_ context.Context, old v3.DIChannel) (DIChannel, error
 
 func autoMigrateDOChannel(_ context.Context, old v3.DOChannel) (DOChannel, error) {
 	return DOChannel{
-		Key:              old.Key,
-		Disabled:         old.Disabled,
-		CmdChannel:       old.CmdChannel,
-		StateChannel:     old.StateChannel,
-		CmdChannelName:   old.CmdChannelName,
-		StateChannelName: old.StateChannelName,
-		Line:             old.Line,
+		Key:      old.Key,
+		Disabled: old.Disabled,
+		Line:     old.Line,
 	}, nil
 }
 

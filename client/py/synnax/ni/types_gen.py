@@ -661,34 +661,6 @@ class DIChannel(BaseModel):
         return hash(self.key)
 
 
-class DOChannel(BaseModel):
-    """Is a digital output channel the task drives.
-
-    Attributes:
-        key: Uniquely identifies the channel within the task.
-        disabled: Is true when the channel is excluded from the task.
-        cmd_channel: Is the Synnax channel commands are read from.
-        state_channel: Is the Synnax channel the output state is written to.
-        cmd_channel_name: Is the human-readable name of the command channel.
-        state_channel_name: Is the human-readable name of the state channel.
-        port: Is the physical port the channel writes to.
-        line: Is the digital line within the port the channel writes to.
-    """
-
-    key: str = Field(default_factory=lambda: str(uuid4()))
-    disabled: bool = False
-    cmd_channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    state_channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    cmd_channel_name: str = ""
-    state_channel_name: str = ""
-    port: int = Field(default=0, ge=0, le=65535)
-    line: int = Field(default=0, ge=0, le=31)
-
-    @_override
-    def __hash__(self) -> int:
-        return hash(self.key)
-
-
 class WriteConfig(task.PersistConfig):
     """Carries the configuration fields shared by NI write tasks.
 
@@ -713,18 +685,19 @@ class ScanConfig(task.ScanConfig):
         return hash(self.key)
 
 
-class CommandedAOChannel(BaseModel):
-    """Carries the command and state channels of a commanded analog output.
+class CommandedChannel(BaseModel):
+    """Carries the command and state channels of an output channel.
 
     Attributes:
-        cmd_channel: Is the Synnax channel commands are read from.
-        state_channel: Is the Synnax channel the output state is written to.
+        command: Is the channel that commands the output, absent until the task is
+            configured.
+        state: Is the channel that holds the state of the port.
         cmd_channel_name: Is the human-readable name of the command channel.
         state_channel_name: Is the human-readable name of the state channel.
     """
 
-    cmd_channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    state_channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
+    command: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
+    state: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
     cmd_channel_name: str = ""
     state_channel_name: str = ""
 
@@ -828,14 +801,20 @@ class DigitalReadConfig(task.ReadConfig):
         return hash(self.key)
 
 
-class DigitalWriteConfig(WriteConfig):
-    """Configures an NI digital write task.
+class DOChannel(CommandedChannel):
+    """Is a digital output channel the task drives.
 
     Attributes:
-        channels: Are the digital output channels the task drives.
+        key: Uniquely identifies the channel within the task.
+        disabled: Is true when the channel is excluded from the task.
+        port: Is the physical port the channel writes to.
+        line: Is the digital line within the port the channel writes to.
     """
 
-    channels: list[DOChannel] = Field(default_factory=list)
+    key: str = Field(default_factory=lambda: str(uuid4()))
+    disabled: bool = False
+    port: int = Field(default=0, ge=0, le=65535)
+    line: int = Field(default=0, ge=0, le=31)
 
     @_override
     def __hash__(self) -> int:
@@ -850,6 +829,20 @@ class CustomScale(BaseModel):
     """
 
     custom_scale: Scale = Field(default_factory=lambda: NoneScale(type="none"))
+
+
+class DigitalWriteConfig(WriteConfig):
+    """Configures an NI digital write task.
+
+    Attributes:
+        channels: Are the digital output channels the task drives.
+    """
+
+    channels: list[DOChannel] = Field(default_factory=list)
+
+    @_override
+    def __hash__(self) -> int:
+        return hash(self.key)
 
 
 class AIVoltageChannel(BaseAIChannel, MinMaxVal, Terminal, CustomScale):
@@ -1333,7 +1326,7 @@ CIChannel = Annotated[
 ]
 
 
-class AOCurrentChannel(BaseAOChannel, MinMaxVal, CustomScale, CommandedAOChannel):
+class AOCurrentChannel(BaseAOChannel, MinMaxVal, CustomScale, CommandedChannel):
     """Drives a current output."""
 
     type: Literal["ao_current"] = "ao_current"
@@ -1349,7 +1342,7 @@ class AOFuncGenChannel(BaseAOChannel):
     offset: float = 0
 
 
-class AOVoltageChannel(BaseAOChannel, MinMaxVal, CustomScale, CommandedAOChannel):
+class AOVoltageChannel(BaseAOChannel, MinMaxVal, CustomScale, CommandedChannel):
     """Drives a voltage output."""
 
     type: Literal["ao_voltage"] = "ao_voltage"

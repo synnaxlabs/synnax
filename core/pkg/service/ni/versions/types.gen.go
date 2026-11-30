@@ -773,6 +773,5 @@ const (
 	AccelChargeSensitivityUnitsPicoCoulombsPerInchesPerSecondSquared AccelChargeSensitivityUnits = v4.AccelChargeSensitivityUnitsPicoCoulombsPerInchesPerSecondSquared
 )
 
-// CommandedAOChannel carries the command and state channels of a commanded analog
-// output.
-type CommandedAOChannel = v4.CommandedAOChannel
+// CommandedChannel carries the command and state channels of an output channel.
+type CommandedChannel = v4.CommandedChannel

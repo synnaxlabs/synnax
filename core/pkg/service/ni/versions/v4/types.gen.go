@@ -17,7 +17,7 @@ import (
 	"reflect"
 	"strconv"
 
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	device "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v3"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
@@ -3388,9 +3388,18 @@ type BaseAOChannel struct {
 	Port uint16 `json:"port" msgpack:"port"`
 }
 
-// CommandedAOChannel carries the command and state channels of a commanded analog
-// output.
-type CommandedAOChannel = v3.CommandedAOChannel
+// CommandedChannel carries the command and state channels of an output channel.
+type CommandedChannel struct {
+	// State is the channel that holds the state of the port.
+	State *channel.Key `json:"state,omitzero" msgpack:"state,omitempty"`
+	// Command is the channel that commands the output, absent until the task is
+	// configured.
+	Command *channel.Key `json:"command,omitzero" msgpack:"command,omitempty"`
+	// CmdChannelName is the human-readable name of the command channel.
+	CmdChannelName string `json:"cmd_channel_name" msgpack:"cmd_channel_name"`
+	// StateChannelName is the human-readable name of the state channel.
+	StateChannelName string `json:"state_channel_name" msgpack:"state_channel_name"`
+}
 
 // AOChannelVariant is implemented by every AOChannel variant.
 type AOChannelVariant interface {
@@ -3402,7 +3411,7 @@ type AOCurrentChannel struct {
 	BaseAOChannel
 	MinMaxVal
 	CustomScale
-	CommandedAOChannel
+	CommandedChannel
 }
 
 func (AOCurrentChannel) isAOChannelVariant() {}
@@ -3456,7 +3465,7 @@ type AOVoltageChannel struct {
 	BaseAOChannel
 	MinMaxVal
 	CustomScale
-	CommandedAOChannel
+	CommandedChannel
 }
 
 func (AOVoltageChannel) isAOChannelVariant() {}
@@ -3652,18 +3661,11 @@ func (d DIChannel) Validate() error {
 
 // DOChannel is a digital output channel the task drives.
 type DOChannel struct {
+	CommandedChannel
 	// Key uniquely identifies the channel within the task.
 	Key string `json:"key" msgpack:"key"`
 	// Disabled is true when the channel is excluded from the task.
 	Disabled bool `json:"disabled" msgpack:"disabled"`
-	// CmdChannel is the Synnax channel commands are read from.
-	CmdChannel channel.Key `json:"cmd_channel" msgpack:"cmd_channel"`
-	// StateChannel is the Synnax channel the output state is written to.
-	StateChannel channel.Key `json:"state_channel" msgpack:"state_channel"`
-	// CmdChannelName is the human-readable name of the command channel.
-	CmdChannelName string `json:"cmd_channel_name" msgpack:"cmd_channel_name"`
-	// StateChannelName is the human-readable name of the state channel.
-	StateChannelName string `json:"state_channel_name" msgpack:"state_channel_name"`
 	// Port is the physical port the channel writes to.
 	Port uint16 `json:"port" msgpack:"port"`
 	// Line is the digital line within the port the channel writes to.

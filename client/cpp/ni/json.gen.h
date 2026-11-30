@@ -324,32 +324,21 @@ inline x::json::json DIChannel::to_json() const {
 }
 
 inline DOChannel DOChannel::parse(x::json::Parser parser) {
-    return DOChannel{
-        .key = parser.field<std::string>("key", x::uuid::create().to_string()),
-        .disabled = parser.field<bool>("disabled", false),
-        .cmd_channel = parser.field<::synnax::channel::Key>(
-            "cmd_channel",
-            ::synnax::channel::Key(0)
-        ),
-        .state_channel = parser.field<::synnax::channel::Key>(
-            "state_channel",
-            ::synnax::channel::Key(0)
-        ),
-        .cmd_channel_name = parser.field<std::string>("cmd_channel_name", ""),
-        .state_channel_name = parser.field<std::string>("state_channel_name", ""),
-        .port = parser.field<std::uint16_t>("port", 0),
-        .line = parser.field<std::uint8_t>("line", 0),
-    };
+    DOChannel result;
+    static_cast<CommandedChannel &>(result) = CommandedChannel::parse(parser);
+    result.key = parser.field<std::string>("key", x::uuid::create().to_string());
+    result.disabled = parser.field<bool>("disabled", false);
+    result.port = parser.field<std::uint16_t>("port", 0);
+    result.line = parser.field<std::uint8_t>("line", 0);
+    return result;
 }
 
 inline x::json::json DOChannel::to_json() const {
     x::json::json j = x::json::json::object();
+    if (const auto parent = CommandedChannel::to_json(); parent.is_object())
+        j.update(parent);
     j["key"] = this->key;
     j["disabled"] = this->disabled;
-    j["cmd_channel"] = this->cmd_channel;
-    j["state_channel"] = this->state_channel;
-    j["cmd_channel_name"] = this->cmd_channel_name;
-    j["state_channel_name"] = this->state_channel_name;
     j["port"] = this->port;
     j["line"] = this->line;
     return j;
@@ -518,25 +507,19 @@ inline x::json::json ScanConfig::to_json() const {
     return j;
 }
 
-inline CommandedAOChannel CommandedAOChannel::parse(x::json::Parser parser) {
-    return CommandedAOChannel{
-        .cmd_channel = parser.field<::synnax::channel::Key>(
-            "cmd_channel",
-            ::synnax::channel::Key(0)
-        ),
-        .state_channel = parser.field<::synnax::channel::Key>(
-            "state_channel",
-            ::synnax::channel::Key(0)
-        ),
+inline CommandedChannel CommandedChannel::parse(x::json::Parser parser) {
+    return CommandedChannel{
+        .state = parser.field<std::optional<::synnax::channel::Key>>("state"),
+        .command = parser.field<std::optional<::synnax::channel::Key>>("command"),
         .cmd_channel_name = parser.field<std::string>("cmd_channel_name", ""),
         .state_channel_name = parser.field<std::string>("state_channel_name", ""),
     };
 }
 
-inline x::json::json CommandedAOChannel::to_json() const {
+inline x::json::json CommandedChannel::to_json() const {
     x::json::json j = x::json::json::object();
-    j["cmd_channel"] = this->cmd_channel;
-    j["state_channel"] = this->state_channel;
+    if (this->state.has_value()) j["state"] = *this->state;
+    if (this->command.has_value()) j["command"] = *this->command;
     j["cmd_channel_name"] = this->cmd_channel_name;
     j["state_channel_name"] = this->state_channel_name;
     return j;
@@ -1970,7 +1953,7 @@ inline AOCurrentChannel AOCurrentChannel::parse(x::json::Parser parser) {
     static_cast<BaseAOChannel &>(result) = BaseAOChannel::parse(parser);
     static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
     static_cast<CustomScale &>(result) = CustomScale::parse(parser);
-    static_cast<CommandedAOChannel &>(result) = CommandedAOChannel::parse(parser);
+    static_cast<CommandedChannel &>(result) = CommandedChannel::parse(parser);
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -1982,7 +1965,7 @@ inline x::json::json AOCurrentChannel::to_json() const {
     if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
     if (const auto parent = CustomScale::to_json(); parent.is_object())
         j.update(parent);
-    if (const auto parent = CommandedAOChannel::to_json(); parent.is_object())
+    if (const auto parent = CommandedChannel::to_json(); parent.is_object())
         j.update(parent);
     j["type"] = this->type;
     return j;
@@ -2016,7 +1999,7 @@ inline AOVoltageChannel AOVoltageChannel::parse(x::json::Parser parser) {
     static_cast<BaseAOChannel &>(result) = BaseAOChannel::parse(parser);
     static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
     static_cast<CustomScale &>(result) = CustomScale::parse(parser);
-    static_cast<CommandedAOChannel &>(result) = CommandedAOChannel::parse(parser);
+    static_cast<CommandedChannel &>(result) = CommandedChannel::parse(parser);
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -2028,7 +2011,7 @@ inline x::json::json AOVoltageChannel::to_json() const {
     if (const auto parent = MinMaxVal::to_json(); parent.is_object()) j.update(parent);
     if (const auto parent = CustomScale::to_json(); parent.is_object())
         j.update(parent);
-    if (const auto parent = CommandedAOChannel::to_json(); parent.is_object())
+    if (const auto parent = CommandedChannel::to_json(); parent.is_object())
         j.update(parent);
     j["type"] = this->type;
     return j;

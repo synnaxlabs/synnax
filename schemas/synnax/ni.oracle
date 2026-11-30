@@ -1461,7 +1461,7 @@ BaseAOChannel struct {
 }
 
 AOChannel union on type ni_device.AOChannelType extends BaseAOChannel {
-    ao_current extends MinMaxVal, CustomScale, CommandedAOChannel {
+    ao_current extends MinMaxVal, CustomScale, CommandedChannel {
         @doc value "drives a current output."
     }
     ao_func_gen {
@@ -1483,7 +1483,7 @@ AOChannel union on type ni_device.AOChannelType extends BaseAOChannel {
             generates a waveform from task start to task stop, with no commands.
         """
     }
-    ao_voltage extends MinMaxVal, CustomScale, CommandedAOChannel {
+    ao_voltage extends MinMaxVal, CustomScale, CommandedChannel {
         @doc value "drives a voltage output."
     }
 
@@ -1522,34 +1522,18 @@ DIChannel struct {
     @go marshal
 }
 
-DOChannel struct {
-    key                string = create {
+DOChannel struct extends CommandedChannel {
+    key      string = create {
         @doc value "uniquely identifies the channel within the task."
         @key
     }
-    disabled           bool = false {
+    disabled bool = false {
         @doc value "is true when the channel is excluded from the task."
     }
-    cmd_channel        channel.Key = 0 {
-        @doc value     "is the Synnax channel commands are read from."
-        @ref kind      use
-        @ref on_delete restrict
-    }
-    state_channel      channel.Key = 0 {
-        @doc value     "is the Synnax channel the output state is written to."
-        @ref kind      use
-        @ref on_delete restrict
-    }
-    cmd_channel_name   string = "" {
-        @doc value "is the human-readable name of the command channel."
-    }
-    state_channel_name string = "" {
-        @doc value "is the human-readable name of the state channel."
-    }
-    port               uint16 = 0 {
+    port     uint16 = 0 {
         @doc value "is the physical port the channel writes to."
     }
-    line               uint8 = 0 {
+    line     uint8 = 0 {
         @doc value    "is the digital line within the port the channel writes to."
         @validate max 31
     }
@@ -1678,16 +1662,12 @@ AccelChargeSensitivityUnits enum {
     @doc value "are the units of a charge-mode accelerometer's sensitivity rating."
 }
 
-CommandedAOChannel struct {
-    cmd_channel        channel.Key = 0 {
-        @doc value     "is the Synnax channel commands are read from."
-        @ref kind      use
-        @ref on_delete restrict
-    }
-    state_channel      channel.Key = 0 {
-        @doc value     "is the Synnax channel the output state is written to."
-        @ref kind      use
-        @ref on_delete restrict
+CommandedChannel struct extends channel.CommandStatePair {
+    command            channel.Key? {
+        @doc value """
+            is the channel that commands the output, absent until the task is
+            configured.
+        """
     }
     cmd_channel_name   string = "" {
         @doc value "is the human-readable name of the command channel."
@@ -1696,6 +1676,6 @@ CommandedAOChannel struct {
         @doc value "is the human-readable name of the state channel."
     }
 
-    @doc value  "carries the command and state channels of a commanded analog output."
+    @doc value  "carries the command and state channels of an output channel."
     @go marshal
 }

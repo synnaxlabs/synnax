@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "schemas/synnax/versions/channel/v0"
+import "schemas/synnax/versions/channel/v1"
 import "schemas/synnax/versions/device/v0"
 import "schemas/synnax/versions/ni_device/v2"
 import "schemas/synnax/versions/task/v2"
@@ -221,10 +221,23 @@ BaseAOChannel struct extends v3.BaseAOChannel {
     }
 }
 
-CommandedAOChannel = v3.CommandedAOChannel
+CommandedChannel struct extends channel.CommandStatePair {
+    command?           {
+        @doc value "is the channel that commands the output, absent until the task is configured."
+    }
+    cmd_channel_name   string = "" {
+        @doc value "is the human-readable name of the command channel."
+    }
+    state_channel_name string = "" {
+        @doc value "is the human-readable name of the state channel."
+    }
+
+    @doc value  "carries the command and state channels of an output channel."
+    @go marshal
+}
 
 AOChannel union on type ni_device.AOChannelType extends BaseAOChannel {
-    ao_current extends MinMaxVal, CustomScale, CommandedAOChannel {
+    ao_current extends MinMaxVal, CustomScale, CommandedChannel {
         @doc value "drives a current output."
     }
     ao_func_gen {
@@ -246,7 +259,7 @@ AOChannel union on type ni_device.AOChannelType extends BaseAOChannel {
             generates a waveform from task start to task stop, with no commands.
         """
     }
-    ao_voltage extends MinMaxVal, CustomScale, CommandedAOChannel {
+    ao_voltage extends MinMaxVal, CustomScale, CommandedChannel {
         @doc value "drives a voltage output."
     }
 
@@ -263,10 +276,24 @@ DIChannel struct extends v3.DIChannel {
     }
 }
 
-DOChannel struct extends v3.DOChannel {
-    port uint16 = 0 {
+DOChannel struct extends CommandedChannel {
+    key      string = create {
+        @doc value "uniquely identifies the channel within the task."
+        @key
+    }
+    disabled bool = false {
+        @doc value "is true when the channel is excluded from the task."
+    }
+    port     uint16 = 0 {
         @doc value "is the physical port the channel writes to."
     }
+    line     uint8 = 0 {
+        @doc value    "is the digital line within the port the channel writes to."
+        @validate max 31
+    }
+
+    @doc value  "is a digital output channel the task drives."
+    @go marshal
 }
 
 AnalogReadConfig struct extends v3.AnalogReadConfig {}

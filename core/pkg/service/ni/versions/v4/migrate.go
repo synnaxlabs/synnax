@@ -16,6 +16,7 @@ import (
 	"reflect"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -114,7 +115,7 @@ func MigrateDIChannel(ctx context.Context, old v3.DIChannel) (DIChannel, error) 
 }
 
 // MigrateDOChannel lifts a v3 digital output channel to v4. A port above 65535 clamps
-// and disables the channel.
+// and disables the channel. A zero command or state channel becomes absent.
 func MigrateDOChannel(ctx context.Context, old v3.DOChannel) (DOChannel, error) {
 	ch, err := autoMigrateDOChannel(ctx, old)
 	if err != nil {
@@ -123,7 +124,42 @@ func MigrateDOChannel(ctx context.Context, old v3.DOChannel) (DOChannel, error) 
 	var clamped bool
 	ch.Port, clamped = narrowPort(old.Port)
 	ch.Disabled = ch.Disabled || clamped
+	ch.CommandedChannel = migrateCommanded(v3.CommandedAOChannel{
+		CmdChannel:       old.CmdChannel,
+		StateChannel:     old.StateChannel,
+		CmdChannelName:   old.CmdChannelName,
+		StateChannelName: old.StateChannelName,
+	})
 	return ch, nil
+}
+
+// MigrateAOChannel lifts a v3 analog output channel to v4. A zero command or state
+// channel becomes absent.
+func MigrateAOChannel(ctx context.Context, old v3.AOChannel) (AOChannel, error) {
+	ch, err := autoMigrateAOChannel(ctx, old)
+	if err != nil {
+		return AOChannel{}, err
+	}
+	switch o := old.Variant.(type) {
+	case v3.AOCurrentChannel:
+		n := as[AOCurrentChannel](ch.Variant)
+		n.CommandedChannel = migrateCommanded(o.CommandedAOChannel)
+		ch.Variant = n
+	case v3.AOVoltageChannel:
+		n := as[AOVoltageChannel](ch.Variant)
+		n.CommandedChannel = migrateCommanded(o.CommandedAOChannel)
+		ch.Variant = n
+	}
+	return ch, nil
+}
+
+func migrateCommanded(old v3.CommandedAOChannel) CommandedChannel {
+	return CommandedChannel{
+		Command:          lo.EmptyableToPtr(old.CmdChannel),
+		State:            lo.EmptyableToPtr(old.StateChannel),
+		CmdChannelName:   old.CmdChannelName,
+		StateChannelName: old.StateChannelName,
+	}
 }
 
 // MigrateMinMaxVal lifts a v3 minimum and maximum into a v4 range, swapping a reversed

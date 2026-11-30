@@ -17,7 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	device "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/versions/v4"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -81,9 +81,9 @@ var (
 		Disabled: false,
 		Port:     4,
 	}
-	fullyPopulatedCommandedAOChannel = v4.CommandedAOChannel{
-		CmdChannel:       channel.Key(2),
-		StateChannel:     channel.Key(3),
+	fullyPopulatedCommandedChannel = v4.CommandedChannel{
+		State:            new(channel.Key(2)),
+		Command:          new(channel.Key(3)),
 		CmdChannelName:   "test_3",
 		StateChannelName: "test_4",
 	}
@@ -400,10 +400,10 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("ao_current variant", v4.AOChannel{Variant: v4.AOCurrentChannel{
-				BaseAOChannel:      fullyPopulatedBaseAOChannel,
-				MinMaxVal:          fullyPopulatedMinMaxVal,
-				CustomScale:        fullyPopulatedCustomScale,
-				CommandedAOChannel: fullyPopulatedCommandedAOChannel,
+				BaseAOChannel:    fullyPopulatedBaseAOChannel,
+				MinMaxVal:        fullyPopulatedMinMaxVal,
+				CustomScale:      fullyPopulatedCustomScale,
+				CommandedChannel: fullyPopulatedCommandedChannel,
 			}}),
 			Entry("ao_func_gen variant", v4.AOChannel{Variant: v4.AOFuncGenChannel{
 				BaseAOChannel: fullyPopulatedBaseAOChannel,
@@ -413,10 +413,10 @@ var _ = Describe("Codec", func() {
 				Offset:        4.5,
 			}}),
 			Entry("ao_voltage variant", v4.AOChannel{Variant: v4.AOVoltageChannel{
-				BaseAOChannel:      fullyPopulatedBaseAOChannel,
-				MinMaxVal:          fullyPopulatedMinMaxVal,
-				CustomScale:        fullyPopulatedCustomScale,
-				CommandedAOChannel: fullyPopulatedCommandedAOChannel,
+				BaseAOChannel:    fullyPopulatedBaseAOChannel,
+				MinMaxVal:        fullyPopulatedMinMaxVal,
+				CustomScale:      fullyPopulatedCustomScale,
+				CommandedChannel: fullyPopulatedCommandedChannel,
 			}}),
 		)
 	})
@@ -483,10 +483,10 @@ var _ = Describe("Codec", func() {
 				StateRate:          telem.Rate(5.5),
 				Channels: []v4.AOChannel{
 					{Variant: v4.AOCurrentChannel{
-						BaseAOChannel:      fullyPopulatedBaseAOChannel,
-						MinMaxVal:          fullyPopulatedMinMaxVal,
-						CustomScale:        fullyPopulatedCustomScale,
-						CommandedAOChannel: fullyPopulatedCommandedAOChannel,
+						BaseAOChannel:    fullyPopulatedBaseAOChannel,
+						MinMaxVal:        fullyPopulatedMinMaxVal,
+						CustomScale:      fullyPopulatedCustomScale,
+						CommandedChannel: fullyPopulatedCommandedChannel,
 					}},
 				},
 			}),
@@ -703,6 +703,26 @@ var _ = Describe("Codec", func() {
 			Entry("chan variant", v4.CJC{Variant: v4.ChanCJC{Port: 2}}),
 		)
 	})
+	Describe("CommandedChannel", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v4.CommandedChannel) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v4.CommandedChannel
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", fullyPopulatedCommandedChannel),
+			Entry("zero values", v4.CommandedChannel{
+				State:            nil,
+				Command:          nil,
+				CmdChannelName:   "",
+				StateChannelName: "",
+			}),
+		)
+	})
 	Describe("CounterReadConfig", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v4.CounterReadConfig) {
@@ -793,22 +813,22 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v4.DOChannel{
-				Key:              "test_1",
+				State:            new(channel.Key(2)),
+				Command:          new(channel.Key(3)),
+				CmdChannelName:   "test_3",
+				StateChannelName: "test_4",
+				Key:              "test_5",
 				Disabled:         false,
-				CmdChannel:       channel.Key(4),
-				StateChannel:     channel.Key(5),
-				CmdChannelName:   "test_5",
-				StateChannelName: "test_6",
 				Port:             8,
 				Line:             9,
 			}),
 			Entry("zero values", v4.DOChannel{
-				Key:              "",
-				Disabled:         false,
-				CmdChannel:       channel.Key(0),
-				StateChannel:     channel.Key(0),
+				State:            nil,
+				Command:          nil,
 				CmdChannelName:   "",
 				StateChannelName: "",
+				Key:              "",
+				Disabled:         false,
 				Port:             0,
 				Line:             0,
 			}),
@@ -882,12 +902,12 @@ var _ = Describe("Codec", func() {
 				StateRate:          telem.Rate(5.5),
 				Channels: []v4.DOChannel{
 					{
-						Key:              "test_7",
+						State:            new(channel.Key(8)),
+						Command:          new(channel.Key(9)),
+						CmdChannelName:   "test_9",
+						StateChannelName: "test_10",
+						Key:              "test_11",
 						Disabled:         false,
-						CmdChannel:       channel.Key(10),
-						StateChannel:     channel.Key(11),
-						CmdChannelName:   "test_11",
-						StateChannelName: "test_12",
 						Port:             14,
 						Line:             15,
 					},
@@ -994,10 +1014,10 @@ func BenchmarkEncodeDecodeAIChannel(b *testing.B) {
 
 func BenchmarkEncodeDecodeAOChannel(b *testing.B) {
 	seed := v4.AOChannel{Variant: v4.AOCurrentChannel{
-		BaseAOChannel:      fullyPopulatedBaseAOChannel,
-		MinMaxVal:          fullyPopulatedMinMaxVal,
-		CustomScale:        fullyPopulatedCustomScale,
-		CommandedAOChannel: fullyPopulatedCommandedAOChannel,
+		BaseAOChannel:    fullyPopulatedBaseAOChannel,
+		MinMaxVal:        fullyPopulatedMinMaxVal,
+		CustomScale:      fullyPopulatedCustomScale,
+		CommandedChannel: fullyPopulatedCommandedChannel,
 	}}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -1054,10 +1074,10 @@ func BenchmarkEncodeDecodeAnalogWriteConfig(b *testing.B) {
 		StateRate:          telem.Rate(5.5),
 		Channels: []v4.AOChannel{
 			{Variant: v4.AOCurrentChannel{
-				BaseAOChannel:      fullyPopulatedBaseAOChannel,
-				MinMaxVal:          fullyPopulatedMinMaxVal,
-				CustomScale:        fullyPopulatedCustomScale,
-				CommandedAOChannel: fullyPopulatedCommandedAOChannel,
+				BaseAOChannel:    fullyPopulatedBaseAOChannel,
+				MinMaxVal:        fullyPopulatedMinMaxVal,
+				CustomScale:      fullyPopulatedCustomScale,
+				CommandedChannel: fullyPopulatedCommandedChannel,
 			}},
 		},
 	}
@@ -1171,6 +1191,23 @@ func BenchmarkEncodeDecodeCJC(b *testing.B) {
 	}
 }
 
+func BenchmarkEncodeDecodeCommandedChannel(b *testing.B) {
+	seed := fullyPopulatedCommandedChannel
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v4.CommandedChannel
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkEncodeDecodeCounterReadConfig(b *testing.B) {
 	seed := v4.CounterReadConfig{
 		Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -1233,12 +1270,12 @@ func BenchmarkEncodeDecodeDIChannel(b *testing.B) {
 
 func BenchmarkEncodeDecodeDOChannel(b *testing.B) {
 	seed := v4.DOChannel{
-		Key:              "test_1",
+		State:            new(channel.Key(2)),
+		Command:          new(channel.Key(3)),
+		CmdChannelName:   "test_3",
+		StateChannelName: "test_4",
+		Key:              "test_5",
 		Disabled:         false,
-		CmdChannel:       channel.Key(4),
-		StateChannel:     channel.Key(5),
-		CmdChannelName:   "test_5",
-		StateChannelName: "test_6",
 		Port:             8,
 		Line:             9,
 	}
@@ -1300,12 +1337,12 @@ func BenchmarkEncodeDecodeDigitalWriteConfig(b *testing.B) {
 		StateRate:          telem.Rate(5.5),
 		Channels: []v4.DOChannel{
 			{
-				Key:              "test_7",
+				State:            new(channel.Key(8)),
+				Command:          new(channel.Key(9)),
+				CmdChannelName:   "test_9",
+				StateChannelName: "test_10",
+				Key:              "test_11",
 				Disabled:         false,
-				CmdChannel:       channel.Key(10),
-				StateChannel:     channel.Key(11),
-				CmdChannelName:   "test_11",
-				StateChannelName: "test_12",
 				Port:             14,
 				Line:             15,
 			},
@@ -1890,10 +1927,10 @@ func FuzzDecodeAIChannel(f *testing.F) {
 func FuzzDecodeAOChannel(f *testing.F) {
 	{
 		seed := v4.AOChannel{Variant: v4.AOCurrentChannel{
-			BaseAOChannel:      fullyPopulatedBaseAOChannel,
-			MinMaxVal:          fullyPopulatedMinMaxVal,
-			CustomScale:        fullyPopulatedCustomScale,
-			CommandedAOChannel: fullyPopulatedCommandedAOChannel,
+			BaseAOChannel:    fullyPopulatedBaseAOChannel,
+			MinMaxVal:        fullyPopulatedMinMaxVal,
+			CustomScale:      fullyPopulatedCustomScale,
+			CommandedChannel: fullyPopulatedCommandedChannel,
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1917,10 +1954,10 @@ func FuzzDecodeAOChannel(f *testing.F) {
 	}
 	{
 		seed := v4.AOChannel{Variant: v4.AOVoltageChannel{
-			BaseAOChannel:      fullyPopulatedBaseAOChannel,
-			MinMaxVal:          fullyPopulatedMinMaxVal,
-			CustomScale:        fullyPopulatedCustomScale,
-			CommandedAOChannel: fullyPopulatedCommandedAOChannel,
+			BaseAOChannel:    fullyPopulatedBaseAOChannel,
+			MinMaxVal:        fullyPopulatedMinMaxVal,
+			CustomScale:      fullyPopulatedCustomScale,
+			CommandedChannel: fullyPopulatedCommandedChannel,
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2035,10 +2072,10 @@ func FuzzDecodeAnalogWriteConfig(f *testing.F) {
 			StateRate:          telem.Rate(5.5),
 			Channels: []v4.AOChannel{
 				{Variant: v4.AOCurrentChannel{
-					BaseAOChannel:      fullyPopulatedBaseAOChannel,
-					MinMaxVal:          fullyPopulatedMinMaxVal,
-					CustomScale:        fullyPopulatedCustomScale,
-					CommandedAOChannel: fullyPopulatedCommandedAOChannel,
+					BaseAOChannel:    fullyPopulatedBaseAOChannel,
+					MinMaxVal:        fullyPopulatedMinMaxVal,
+					CustomScale:      fullyPopulatedCustomScale,
+					CommandedChannel: fullyPopulatedCommandedChannel,
 				}},
 			},
 		}
@@ -2485,6 +2522,50 @@ func FuzzDecodeCJC(f *testing.F) {
 	})
 }
 
+func FuzzDecodeCommandedChannel(f *testing.F) {
+	{
+		seed := fullyPopulatedCommandedChannel
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v4.CommandedChannel{
+			State:            nil,
+			Command:          nil,
+			CmdChannelName:   "",
+			StateChannelName: "",
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v4.CommandedChannel
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v4.CommandedChannel
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
 func FuzzDecodeCounterReadConfig(f *testing.F) {
 	{
 		seed := v4.CounterReadConfig{
@@ -2621,12 +2702,12 @@ func FuzzDecodeDIChannel(f *testing.F) {
 func FuzzDecodeDOChannel(f *testing.F) {
 	{
 		seed := v4.DOChannel{
-			Key:              "test_1",
+			State:            new(channel.Key(2)),
+			Command:          new(channel.Key(3)),
+			CmdChannelName:   "test_3",
+			StateChannelName: "test_4",
+			Key:              "test_5",
 			Disabled:         false,
-			CmdChannel:       channel.Key(4),
-			StateChannel:     channel.Key(5),
-			CmdChannelName:   "test_5",
-			StateChannelName: "test_6",
 			Port:             8,
 			Line:             9,
 		}
@@ -2638,12 +2719,12 @@ func FuzzDecodeDOChannel(f *testing.F) {
 	}
 	{
 		seed := v4.DOChannel{
-			Key:              "",
-			Disabled:         false,
-			CmdChannel:       channel.Key(0),
-			StateChannel:     channel.Key(0),
+			State:            nil,
+			Command:          nil,
 			CmdChannelName:   "",
 			StateChannelName: "",
+			Key:              "",
+			Disabled:         false,
 			Port:             0,
 			Line:             0,
 		}
@@ -2765,12 +2846,12 @@ func FuzzDecodeDigitalWriteConfig(f *testing.F) {
 			StateRate:          telem.Rate(5.5),
 			Channels: []v4.DOChannel{
 				{
-					Key:              "test_7",
+					State:            new(channel.Key(8)),
+					Command:          new(channel.Key(9)),
+					CmdChannelName:   "test_9",
+					StateChannelName: "test_10",
+					Key:              "test_11",
 					Disabled:         false,
-					CmdChannel:       channel.Key(10),
-					StateChannel:     channel.Key(11),
-					CmdChannelName:   "test_11",
-					StateChannelName: "test_12",
 					Port:             14,
 					Line:             15,
 				},

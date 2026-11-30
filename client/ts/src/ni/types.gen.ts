@@ -400,27 +400,6 @@ export const diChannelZ = z.object({
 });
 export interface DIChannel extends z.infer<typeof diChannelZ> {}
 
-/** DOChannel is a digital output channel the task drives. */
-export const doChannelZ = z.object({
-  /** key uniquely identifies the channel within the task. */
-  key: z.string().default(id.create),
-  /** disabled is true when the channel is excluded from the task. */
-  disabled: z.boolean().default(false),
-  /** cmdChannel is the Synnax channel commands are read from. */
-  cmdChannel: channel.keyZ.default(0),
-  /** stateChannel is the Synnax channel the output state is written to. */
-  stateChannel: channel.keyZ.default(0),
-  /** cmdChannelName is the human-readable name of the command channel. */
-  cmdChannelName: z.string().default(""),
-  /** stateChannelName is the human-readable name of the state channel. */
-  stateChannelName: z.string().default(""),
-  /** port is the physical port the channel writes to. */
-  port: zod.uint16.default(0),
-  /** line is the digital line within the port the channel writes to. */
-  line: zod.uint8.max(31).default(0),
-});
-export interface DOChannel extends z.infer<typeof doChannelZ> {}
-
 export const writeConfigZ = task.persistConfigZ.extend({
   device: niDevice.keyZ.optional(),
   stateRate: z.number().gt(0).default(10),
@@ -430,21 +409,13 @@ export interface WriteConfig extends z.infer<typeof writeConfigZ> {}
 export const scanConfigZ = task.scanConfigZ;
 export interface ScanConfig extends z.infer<typeof scanConfigZ> {}
 
-/**
- * CommandedAOChannel carries the command and state channels of a commanded analog
- * output.
- */
-export const commandedAOChannelZ = z.object({
-  /** cmdChannel is the Synnax channel commands are read from. */
-  cmdChannel: channel.keyZ.default(0),
-  /** stateChannel is the Synnax channel the output state is written to. */
-  stateChannel: channel.keyZ.default(0),
-  /** cmdChannelName is the human-readable name of the command channel. */
-  cmdChannelName: z.string().default(""),
-  /** stateChannelName is the human-readable name of the state channel. */
-  stateChannelName: z.string().default(""),
-});
-export interface CommandedAOChannel extends z.infer<typeof commandedAOChannelZ> {}
+export const commandedChannelZ = channel.commandStatePairZ
+  .partial({ command: true })
+  .extend({
+    cmdChannelName: z.string().default(""),
+    stateChannelName: z.string().default(""),
+  });
+export interface CommandedChannel extends z.infer<typeof commandedChannelZ> {}
 
 /** BuiltInCJC reads the reference temperature from the device's own sensor. */
 export const builtInCJCZ = z.object({
@@ -599,10 +570,13 @@ export const digitalReadConfigZ = task.readConfigZ.extend({
 });
 export interface DigitalReadConfig extends z.infer<typeof digitalReadConfigZ> {}
 
-export const digitalWriteConfigZ = writeConfigZ.extend({
-  channels: doChannelZ.array().default(() => []),
+export const doChannelZ = commandedChannelZ.extend({
+  key: z.string().default(id.create),
+  disabled: z.boolean().default(false),
+  port: zod.uint16.default(0),
+  line: zod.uint8.max(31).default(0),
 });
-export interface DigitalWriteConfig extends z.infer<typeof digitalWriteConfigZ> {}
+export interface DOChannel extends z.infer<typeof doChannelZ> {}
 
 /** CustomScale applies a user-defined scale to the raw measurement. */
 export const customScaleZ = z.object({
@@ -610,6 +584,11 @@ export const customScaleZ = z.object({
   customScale: scaleZ.prefault({ type: "none" }),
 });
 export interface CustomScale extends z.infer<typeof customScaleZ> {}
+
+export const digitalWriteConfigZ = writeConfigZ.extend({
+  channels: doChannelZ.array().default(() => []),
+});
+export interface DigitalWriteConfig extends z.infer<typeof digitalWriteConfigZ> {}
 
 /** AIVoltageChannel reads a voltage. */
 export const aiVoltageChannelZ = baseAIChannelZ
@@ -1491,7 +1470,7 @@ export const CI_CHANNEL_SCHEMAS: {
 export const aoCurrentChannelZ = baseAOChannelZ
   .extend(minMaxValZ.shape)
   .extend(customScaleZ.shape)
-  .extend(commandedAOChannelZ.shape)
+  .extend(commandedChannelZ.shape)
   .extend({
     type: z.literal("ao_current"),
   });
@@ -1517,7 +1496,7 @@ export interface AOFuncGenChannel extends z.infer<typeof aoFuncGenChannelZ> {}
 export const aoVoltageChannelZ = baseAOChannelZ
   .extend(minMaxValZ.shape)
   .extend(customScaleZ.shape)
-  .extend(commandedAOChannelZ.shape)
+  .extend(commandedChannelZ.shape)
   .extend({
     type: z.literal("ao_voltage"),
   });

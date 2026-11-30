@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v4"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
@@ -64,6 +65,40 @@ var _ = Describe("MigrateAnalogWriteConfig", func() {
 		want.Key, want.Port = "ao", 2
 		want.Range = spatial.ClosedBounds{Lower: 0, Upper: 1}
 		Expect(got.Channels[0].Variant).To(Equal(v4.AOChannelVariant(want)))
+	})
+
+	It("Should keep the command and state channels of an output", func(ctx SpecContext) {
+		got := MustSucceed(v4.MigrateAnalogWriteConfig(ctx, v3.AnalogWriteConfig{
+			Channels: []v3.AOChannel{{Variant: v3.AOCurrentChannel{
+				BaseAOChannel: v3.BaseAOChannel{Key: "ao"},
+				CommandedAOChannel: v3.CommandedAOChannel{
+					CmdChannel:       12,
+					StateChannel:     13,
+					CmdChannelName:   "ao_cmd",
+					StateChannelName: "ao_state",
+				},
+			}}},
+		}))
+		ch, ok := got.Channels[0].Variant.(v4.AOCurrentChannel)
+		Expect(ok).To(BeTrue())
+		Expect(ch.CommandedChannel).To(Equal(v4.CommandedChannel{
+			Command:          new(channel.Key(12)),
+			State:            new(channel.Key(13)),
+			CmdChannelName:   "ao_cmd",
+			StateChannelName: "ao_state",
+		}))
+	})
+
+	It("Should leave out a zero command or state channel", func(ctx SpecContext) {
+		got := MustSucceed(v4.MigrateAnalogWriteConfig(ctx, v3.AnalogWriteConfig{
+			Channels: []v3.AOChannel{{Variant: v3.AOVoltageChannel{
+				BaseAOChannel: v3.BaseAOChannel{Key: "ao"},
+			}}},
+		}))
+		ch, ok := got.Channels[0].Variant.(v4.AOVoltageChannel)
+		Expect(ok).To(BeTrue())
+		Expect(ch.Command).To(BeNil())
+		Expect(ch.State).To(BeNil())
 	})
 })
 
@@ -237,6 +272,20 @@ var _ = Describe("MigrateDOChannel", func() {
 			Expect(got.Port).To(Equal(uint16(math.MaxUint16)))
 			Expect(got.Line).To(Equal(uint8(2)))
 			Expect(got.Disabled).To(BeTrue())
+		},
+	)
+
+	It("Should keep the command channel and leave out a zero state channel",
+		func(ctx SpecContext) {
+			got := MustSucceed(v4.MigrateDOChannel(ctx, v3.DOChannel{
+				Key:            "a",
+				CmdChannel:     7,
+				CmdChannelName: "do_cmd",
+			}))
+			Expect(got.CommandedChannel).To(Equal(v4.CommandedChannel{
+				Command:        new(channel.Key(7)),
+				CmdChannelName: "do_cmd",
+			}))
 		},
 	)
 })

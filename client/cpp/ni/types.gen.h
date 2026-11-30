@@ -33,12 +33,11 @@ struct BaseAIChannel;
 struct BaseCIChannel;
 struct BaseAOChannel;
 struct DIChannel;
-struct DOChannel;
 struct WriteConfig;
 struct ScanConfig;
-struct CommandedAOChannel;
+struct CommandedChannel;
 struct DigitalReadConfig;
-struct DigitalWriteConfig;
+struct DOChannel;
 struct BridgePolynomial;
 struct Table;
 struct TwoPointLin;
@@ -47,6 +46,7 @@ struct VoltageExcitation;
 struct Bridge;
 struct Resistance;
 struct ZIndex;
+struct DigitalWriteConfig;
 struct CustomScale;
 struct AnalogReadConfig;
 struct CounterReadConfig;
@@ -318,29 +318,6 @@ struct DIChannel {
     [[nodiscard]] x::json::json to_json() const;
 };
 
-/// @brief DOChannel is a digital output channel the task drives.
-struct DOChannel {
-    /// @brief key uniquely identifies the channel within the task.
-    std::string key;
-    /// @brief disabled is true when the channel is excluded from the task.
-    bool disabled = false;
-    /// @brief cmd_channel is the Synnax channel commands are read from.
-    ::synnax::channel::Key cmd_channel = ::synnax::channel::Key(0);
-    /// @brief state_channel is the Synnax channel the output state is written to.
-    ::synnax::channel::Key state_channel = ::synnax::channel::Key(0);
-    /// @brief cmd_channel_name is the human-readable name of the command channel.
-    std::string cmd_channel_name = "";
-    /// @brief state_channel_name is the human-readable name of the state channel.
-    std::string state_channel_name = "";
-    /// @brief port is the physical port the channel writes to.
-    std::uint16_t port = 0;
-    /// @brief line is the digital line within the port the channel writes to.
-    std::uint8_t line = 0;
-
-    static DOChannel parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
 /// @brief WriteConfig carries the configuration fields shared by NI write tasks.
 struct WriteConfig : public ::synnax::task::PersistConfig {
     /// @brief device is the key of the device the task writes to, if any.
@@ -360,19 +337,19 @@ struct ScanConfig : public ::synnax::task::ScanConfig {
     [[nodiscard]] x::json::json to_json() const;
 };
 
-/// @brief CommandedAOChannel carries the command and state channels of a commanded
-/// analog output.
-struct CommandedAOChannel {
-    /// @brief cmd_channel is the Synnax channel commands are read from.
-    ::synnax::channel::Key cmd_channel = ::synnax::channel::Key(0);
-    /// @brief state_channel is the Synnax channel the output state is written to.
-    ::synnax::channel::Key state_channel = ::synnax::channel::Key(0);
+/// @brief CommandedChannel carries the command and state channels of an output channel.
+struct CommandedChannel {
+    /// @brief state is the channel that holds the state of the port.
+    std::optional<::synnax::channel::Key> state;
+    /// @brief command is the channel that commands the output, absent until the task is
+    /// configured.
+    std::optional<::synnax::channel::Key> command;
     /// @brief cmd_channel_name is the human-readable name of the command channel.
     std::string cmd_channel_name = "";
     /// @brief state_channel_name is the human-readable name of the state channel.
     std::string state_channel_name = "";
 
-    static CommandedAOChannel parse(x::json::Parser parser);
+    static CommandedChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 
@@ -422,12 +399,18 @@ struct DigitalReadConfig : public ::synnax::task::ReadConfig {
     [[nodiscard]] x::json::json to_json() const;
 };
 
-/// @brief DigitalWriteConfig configures an NI digital write task.
-struct DigitalWriteConfig : public WriteConfig {
-    /// @brief channels are the digital output channels the task drives.
-    std::vector<DOChannel> channels;
+/// @brief DOChannel is a digital output channel the task drives.
+struct DOChannel : public CommandedChannel {
+    /// @brief key uniquely identifies the channel within the task.
+    std::string key;
+    /// @brief disabled is true when the channel is excluded from the task.
+    bool disabled = false;
+    /// @brief port is the physical port the channel writes to.
+    std::uint16_t port = 0;
+    /// @brief line is the digital line within the port the channel writes to.
+    std::uint8_t line = 0;
 
-    static DigitalWriteConfig parse(x::json::Parser parser);
+    static DOChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 
@@ -619,6 +602,15 @@ struct ZIndex {
     std::string terminal_z = "";
 
     static ZIndex parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief DigitalWriteConfig configures an NI digital write task.
+struct DigitalWriteConfig : public WriteConfig {
+    /// @brief channels are the digital output channels the task drives.
+    std::vector<DOChannel> channels;
+
+    static DigitalWriteConfig parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 
@@ -1420,7 +1412,7 @@ CIChannel parse_ci_channel(x::json::Parser parser);
 struct AOCurrentChannel : public BaseAOChannel,
                           public MinMaxVal,
                           public CustomScale,
-                          public CommandedAOChannel {
+                          public CommandedChannel {
     std::string type = ::synnax::ni::device::AO_CHANNEL_TYPE_AO_CURRENT;
 
     static AOCurrentChannel parse(x::json::Parser parser);
@@ -1448,7 +1440,7 @@ struct AOFuncGenChannel : public BaseAOChannel {
 struct AOVoltageChannel : public BaseAOChannel,
                           public MinMaxVal,
                           public CustomScale,
-                          public CommandedAOChannel {
+                          public CommandedChannel {
     std::string type = ::synnax::ni::device::AO_CHANNEL_TYPE_AO_VOLTAGE;
 
     static AOVoltageChannel parse(x::json::Parser parser);

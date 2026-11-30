@@ -162,18 +162,18 @@ func (dic *DIChannel) HashContent(h *content.Hash) {
 // Patch applies the path action at c, which is not done, to the value.
 func (doc *DOChannel) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "state":
+		return patch.OptionalValue(&doc.CommandedChannel.State, c.Next())
+	case "command":
+		return patch.OptionalValue(&doc.CommandedChannel.Command, c.Next())
+	case "cmd_channel_name":
+		return patch.Value(&doc.CommandedChannel.CmdChannelName, c.Next())
+	case "state_channel_name":
+		return patch.Value(&doc.CommandedChannel.StateChannelName, c.Next())
 	case "key":
 		return patch.Value(&doc.Key, c.Next())
 	case "disabled":
 		return patch.Value(&doc.Disabled, c.Next())
-	case "cmd_channel":
-		return patch.Value(&doc.CmdChannel, c.Next())
-	case "state_channel":
-		return patch.Value(&doc.StateChannel, c.Next())
-	case "cmd_channel_name":
-		return patch.Value(&doc.CmdChannelName, c.Next())
-	case "state_channel_name":
-		return patch.Value(&doc.StateChannelName, c.Next())
 	case "port":
 		return patch.Value(&doc.Port, c.Next())
 	case "line":
@@ -188,11 +188,21 @@ func (doc *DOChannel) PatchKey() string { return doc.Key }
 
 // HashContent writes the content of the value to h, without its keys.
 func (doc *DOChannel) HashContent(h *content.Hash) {
+	if doc.CommandedChannel.State == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Uint(uint64(*doc.CommandedChannel.State))
+	}
+	if doc.CommandedChannel.Command == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Uint(uint64(*doc.CommandedChannel.Command))
+	}
+	h.String(doc.CommandedChannel.CmdChannelName)
+	h.String(doc.CommandedChannel.StateChannelName)
 	h.Bool(doc.Disabled)
-	h.Uint(uint64(doc.CmdChannel))
-	h.Uint(uint64(doc.StateChannel))
-	h.String(doc.CmdChannelName)
-	h.String(doc.StateChannelName)
 	h.Uint(uint64(doc.Port))
 	h.Uint(uint64(doc.Line))
 }
@@ -3105,14 +3115,14 @@ func (aocc *AOCurrentChannel) Patch(c patch.Cursor) error {
 			})
 		}
 		return aocc.CustomScale.CustomScale.Patch(c)
-	case "cmd_channel":
-		return patch.Value(&aocc.CommandedAOChannel.CmdChannel, c.Next())
-	case "state_channel":
-		return patch.Value(&aocc.CommandedAOChannel.StateChannel, c.Next())
+	case "state":
+		return patch.OptionalValue(&aocc.CommandedChannel.State, c.Next())
+	case "command":
+		return patch.OptionalValue(&aocc.CommandedChannel.Command, c.Next())
 	case "cmd_channel_name":
-		return patch.Value(&aocc.CommandedAOChannel.CmdChannelName, c.Next())
+		return patch.Value(&aocc.CommandedChannel.CmdChannelName, c.Next())
 	case "state_channel_name":
-		return patch.Value(&aocc.CommandedAOChannel.StateChannelName, c.Next())
+		return patch.Value(&aocc.CommandedChannel.StateChannelName, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -3124,10 +3134,20 @@ func (aocc *AOCurrentChannel) HashContent(h *content.Hash) {
 	h.Uint(uint64(aocc.BaseAOChannel.Port))
 	aocc.MinMaxVal.Range.HashContent(h)
 	aocc.CustomScale.CustomScale.HashContent(h)
-	h.Uint(uint64(aocc.CommandedAOChannel.CmdChannel))
-	h.Uint(uint64(aocc.CommandedAOChannel.StateChannel))
-	h.String(aocc.CommandedAOChannel.CmdChannelName)
-	h.String(aocc.CommandedAOChannel.StateChannelName)
+	if aocc.CommandedChannel.State == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Uint(uint64(*aocc.CommandedChannel.State))
+	}
+	if aocc.CommandedChannel.Command == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Uint(uint64(*aocc.CommandedChannel.Command))
+	}
+	h.String(aocc.CommandedChannel.CmdChannelName)
+	h.String(aocc.CommandedChannel.StateChannelName)
 }
 
 // Patch applies the path action at c, which is not done, to the value.
@@ -3184,14 +3204,14 @@ func (aovc *AOVoltageChannel) Patch(c patch.Cursor) error {
 			})
 		}
 		return aovc.CustomScale.CustomScale.Patch(c)
-	case "cmd_channel":
-		return patch.Value(&aovc.CommandedAOChannel.CmdChannel, c.Next())
-	case "state_channel":
-		return patch.Value(&aovc.CommandedAOChannel.StateChannel, c.Next())
+	case "state":
+		return patch.OptionalValue(&aovc.CommandedChannel.State, c.Next())
+	case "command":
+		return patch.OptionalValue(&aovc.CommandedChannel.Command, c.Next())
 	case "cmd_channel_name":
-		return patch.Value(&aovc.CommandedAOChannel.CmdChannelName, c.Next())
+		return patch.Value(&aovc.CommandedChannel.CmdChannelName, c.Next())
 	case "state_channel_name":
-		return patch.Value(&aovc.CommandedAOChannel.StateChannelName, c.Next())
+		return patch.Value(&aovc.CommandedChannel.StateChannelName, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -3203,10 +3223,20 @@ func (aovc *AOVoltageChannel) HashContent(h *content.Hash) {
 	h.Uint(uint64(aovc.BaseAOChannel.Port))
 	aovc.MinMaxVal.Range.HashContent(h)
 	aovc.CustomScale.CustomScale.HashContent(h)
-	h.Uint(uint64(aovc.CommandedAOChannel.CmdChannel))
-	h.Uint(uint64(aovc.CommandedAOChannel.StateChannel))
-	h.String(aovc.CommandedAOChannel.CmdChannelName)
-	h.String(aovc.CommandedAOChannel.StateChannelName)
+	if aovc.CommandedChannel.State == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Uint(uint64(*aovc.CommandedChannel.State))
+	}
+	if aovc.CommandedChannel.Command == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Uint(uint64(*aovc.CommandedChannel.Command))
+	}
+	h.String(aovc.CommandedChannel.CmdChannelName)
+	h.String(aovc.CommandedChannel.StateChannelName)
 }
 
 // Patch applies the path action at c, which is not done, to the value.

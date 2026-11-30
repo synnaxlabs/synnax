@@ -12,7 +12,7 @@
 package v4
 
 import (
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	device "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v2"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
@@ -1520,7 +1520,7 @@ func (aoc AOChannel) EncodeOrc(w *orc.Writer) error {
 		if err := v.CustomScale.EncodeOrc(w); err != nil {
 			return err
 		}
-		if err := v.CommandedAOChannel.EncodeOrc(w); err != nil {
+		if err := v.CommandedChannel.EncodeOrc(w); err != nil {
 			return err
 		}
 	case AOFuncGenChannel:
@@ -1543,7 +1543,7 @@ func (aoc AOChannel) EncodeOrc(w *orc.Writer) error {
 		if err := v.CustomScale.EncodeOrc(w); err != nil {
 			return err
 		}
-		if err := v.CommandedAOChannel.EncodeOrc(w); err != nil {
+		if err := v.CommandedChannel.EncodeOrc(w); err != nil {
 			return err
 		}
 	default:
@@ -1570,7 +1570,7 @@ func (aoc *AOChannel) DecodeOrc(r *orc.Reader) error {
 		if err := v.CustomScale.DecodeOrc(r); err != nil {
 			return err
 		}
-		if err := v.CommandedAOChannel.DecodeOrc(r); err != nil {
+		if err := v.CommandedChannel.DecodeOrc(r); err != nil {
 			return err
 		}
 		aoc.Variant = v
@@ -1607,7 +1607,7 @@ func (aoc *AOChannel) DecodeOrc(r *orc.Reader) error {
 		if err := v.CustomScale.DecodeOrc(r); err != nil {
 			return err
 		}
-		if err := v.CommandedAOChannel.DecodeOrc(r); err != nil {
+		if err := v.CommandedChannel.DecodeOrc(r); err != nil {
 			return err
 		}
 		aoc.Variant = v
@@ -2500,6 +2500,71 @@ func (cjc *CJC) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (cc CommandedChannel) EncodeOrc(w *orc.Writer) error {
+	if cc.State != nil {
+		w.Bool(true)
+		w.Uint32(uint32(*cc.State))
+	} else {
+		w.Bool(false)
+	}
+	if cc.Command != nil {
+		w.Bool(true)
+		w.Uint32(uint32(*cc.Command))
+	} else {
+		w.Bool(false)
+	}
+	w.String(cc.CmdChannelName)
+	w.String(cc.StateChannelName)
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (cc *CommandedChannel) DecodeOrc(r *orc.Reader) error {
+	var err error
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv channel.Key
+			{
+				rawV, err := r.Uint32()
+				if err != nil {
+					return err
+				}
+				hv = channel.Key(rawV)
+			}
+			cc.State = &hv
+		}
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv channel.Key
+			{
+				rawV, err := r.Uint32()
+				if err != nil {
+					return err
+				}
+				hv = channel.Key(rawV)
+			}
+			cc.Command = &hv
+		}
+	}
+	if cc.CmdChannelName, err = r.String(); err != nil {
+		return err
+	}
+	if cc.StateChannelName, err = r.String(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (crc CounterReadConfig) EncodeOrc(w *orc.Writer) error {
 	w.Write(crc.Key[:])
 	w.Bool(crc.AutoStart)
@@ -2606,12 +2671,22 @@ func (dic *DIChannel) DecodeOrc(r *orc.Reader) error {
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (doc DOChannel) EncodeOrc(w *orc.Writer) error {
-	w.String(doc.Key)
-	w.Bool(doc.Disabled)
-	w.Uint32(uint32(doc.CmdChannel))
-	w.Uint32(uint32(doc.StateChannel))
+	if doc.State != nil {
+		w.Bool(true)
+		w.Uint32(uint32(*doc.State))
+	} else {
+		w.Bool(false)
+	}
+	if doc.Command != nil {
+		w.Bool(true)
+		w.Uint32(uint32(*doc.Command))
+	} else {
+		w.Bool(false)
+	}
 	w.String(doc.CmdChannelName)
 	w.String(doc.StateChannelName)
+	w.String(doc.Key)
+	w.Bool(doc.Disabled)
 	w.Uint16(uint16(doc.Port))
 	w.Uint8(uint8(doc.Line))
 	return nil
@@ -2620,30 +2695,50 @@ func (doc DOChannel) EncodeOrc(w *orc.Writer) error {
 // DecodeOrc reads the value from r in the Orc binary format.
 func (doc *DOChannel) DecodeOrc(r *orc.Reader) error {
 	var err error
-	if doc.Key, err = r.String(); err != nil {
-		return err
-	}
-	if doc.Disabled, err = r.Bool(); err != nil {
-		return err
-	}
 	{
-		rawV, err := r.Uint32()
+		present, err := r.Bool()
 		if err != nil {
 			return err
 		}
-		doc.CmdChannel = channel.Key(rawV)
+		if present {
+			var hv channel.Key
+			{
+				rawV, err := r.Uint32()
+				if err != nil {
+					return err
+				}
+				hv = channel.Key(rawV)
+			}
+			doc.State = &hv
+		}
 	}
 	{
-		rawV, err := r.Uint32()
+		present, err := r.Bool()
 		if err != nil {
 			return err
 		}
-		doc.StateChannel = channel.Key(rawV)
+		if present {
+			var hv channel.Key
+			{
+				rawV, err := r.Uint32()
+				if err != nil {
+					return err
+				}
+				hv = channel.Key(rawV)
+			}
+			doc.Command = &hv
+		}
 	}
 	if doc.CmdChannelName, err = r.String(); err != nil {
 		return err
 	}
 	if doc.StateChannelName, err = r.String(); err != nil {
+		return err
+	}
+	if doc.Key, err = r.String(); err != nil {
+		return err
+	}
+	if doc.Disabled, err = r.Bool(); err != nil {
 		return err
 	}
 	if doc.Port, err = r.Uint16(); err != nil {
