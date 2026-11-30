@@ -32,6 +32,7 @@ import (
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -404,6 +405,70 @@ var _ = Describe("Layer", func() {
 			Expect(stored.Labels).To(Equal([]label.Key{l.Key}))
 		},
 	)
+
+	Describe("ICD entries", func() {
+		var held icd.ICD
+		BeforeEach(func(ctx SpecContext) {
+			held = icd.ICD{Name: "Held"}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.ICD.NewWriter(tx).Create(ctx, &held)
+			})).To(Succeed())
+		})
+		// retrieveICD returns the ICD with key, or the error of its retrieve.
+		retrieveICD := func(ctx context.Context, key icd.Key) (icd.ICD, error) {
+			var ic icd.ICD
+			err := svc.ICD.NewRetrieve().
+				Where(icd.MatchKeys(key)).
+				Entry(&ic).
+				Exec(ctx, db)
+			return ic, err
+		}
+
+		It("Should create an ICD and change another in one batch", func(
+			ctx SpecContext,
+		) {
+			u := newUser(ctx, resource.TypeICD)
+			key := uuid.New()
+			MustSucceed(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
+				{
+					"endpoint": "/icd/create",
+					"payload": {"icds": [{"key": %[1]q, "name": "Added"}]}
+				},
+				{"endpoint": "/icd/dispatch", "payload": {"key": %[2]q, "actions": [
+					{"type": "set", "set": {"path": ["name"], "value": "Renamed"}}
+				]}}
+			]}`, key, held.Key)))
+			Expect(MustSucceed(retrieveICD(ctx, key)).Name).To(Equal("Added"))
+			Expect(MustSucceed(retrieveICD(ctx, held.Key)).Name).To(Equal("Renamed"))
+		})
+
+		It("Should commit no ICD change when a later dispatch fails", func(
+			ctx SpecContext,
+		) {
+			u := newUser(ctx, resource.TypeICD)
+			key, missing := uuid.New(), uuid.New()
+			Expect(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
+				{
+					"endpoint": "/icd/create",
+					"payload": {"icds": [{"key": %[1]q, "name": "Discarded"}]}
+				},
+				{"endpoint": "/icd/dispatch", "payload": {"key": %[2]q, "actions": [
+					{"type": "set", "set": {"path": ["name"], "value": "Renamed"}}
+				]}},
+				{"endpoint": "/icd/dispatch", "payload": {"key": %[3]q, "actions": [
+					{"type": "set", "set": {"path": ["name"], "value": "Missing"}}
+				]}}
+			]}`, key, held.Key, missing))).Error().To(SatisfyAll(
+				MatchError(query.ErrNotFound),
+				MatchError(fmt.Sprintf(
+					"requests.2: ICDS with keys [%s] not found: not found: query",
+					missing,
+				)),
+			))
+			Expect(retrieveICD(ctx, key)).Error().To(MatchError(query.ErrNotFound))
+			Expect(MustSucceed(retrieveICD(ctx, held.Key)).Name).To(Equal("Held"))
+		})
+	})
 })
 
 var _ = Describe("NewLayer", func() {

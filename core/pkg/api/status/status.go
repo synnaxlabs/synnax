@@ -109,7 +109,8 @@ func resolveDetails(s *status.Status[any]) error {
 		resource.TypeNIChassis, resource.TypeNIDevice, resource.TypeOPCUAServer,
 		resource.TypeArcDirectory, resource.TypeSecret, resource.TypeCertificate,
 		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
-		resource.TypeMqttBroker:
+		resource.TypeMqttBroker,
+		resource.TypeKafkaCluster:
 	}
 	return err
 }
