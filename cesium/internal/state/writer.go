@@ -136,10 +136,8 @@ func (s *State) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, erro
 func (s *State) openWriter(w *Writer) error {
 	start := w.cfg.Start
 	keys := append(slices.Collect(maps.Keys(w.types)), w.cfg.Clock)
-	for _, key := range keys {
-		if s.core.intents.Contains(key) {
-			return errors.Wrapf(query.ErrNotFound, "key %d has a delete intent", key)
-		}
+	if err := s.core.liveIntent(keys); err != nil {
+		return err
 	}
 	for key := range w.types {
 		ch := s.core.channels[key]
@@ -194,6 +192,17 @@ func (s *State) openWriter(w *Writer) error {
 	}
 	s.takeOver(w)
 	s.storeKeysIfChanged()
+	return nil
+}
+
+// liveIntent returns an error that wraps query.ErrNotFound for the first of keys with a
+// live delete intent.
+func (c *core) liveIntent(keys []uint32) error {
+	for _, key := range keys {
+		if c.intents.Contains(key) {
+			return errors.Wrapf(query.ErrNotFound, "key %d has a delete intent", key)
+		}
+	}
 	return nil
 }
 
