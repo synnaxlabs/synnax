@@ -70,10 +70,13 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 }
 
 type (
-	// CreateRequest carries the devices to create or replace.
+	// CreateRequest carries the devices to create.
 	CreateRequest struct {
 		// Devices are the devices to store. A nil key mints a new one.
 		Devices []device.Device `json:"devices"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key"`
 	}
 	// CreateResponse carries the created devices with their keys.
 	CreateResponse struct {
@@ -88,14 +91,14 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.cfg.Device.NewWriter(tx)
+	w := s.cfg.Device.NewWriter(tx).WithDispatchKey(req.DispatchKey)
 	for i := range req.Devices {
 		req.Devices[i] = withoutStatus(req.Devices[i])
 		if err := w.Create(ctx, &req.Devices[i]); err != nil {
 			return CreateResponse{}, err
 		}
 	}
-	return CreateResponse(req), nil
+	return CreateResponse{Devices: req.Devices}, nil
 }
 
 var _ bind.Named = RetrieveRequest{}

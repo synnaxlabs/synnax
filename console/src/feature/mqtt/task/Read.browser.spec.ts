@@ -215,8 +215,6 @@ const removeMessage = async ({ icd: key, messages }: MQTT.Task.PlainReadEntry) =
     icd.remove({ path: ["messages"], key: messages[0].message }),
   );
 
-const NOT_JSON_NOTE = "Message is not JSON";
-
 /** @returns the ICD and key of the first message that the entry reads. */
 const messageOf = ({ icd: key, messages }: MQTT.Task.PlainReadEntry) => ({
   icd: key,
@@ -237,7 +235,14 @@ const addField = async (rackKey: rack.Key, topic: string, name: string) => {
     shapes: [
       {
         fields: [
-          { pointer: `/${name}`, type: "number", kind: "float", sample: "1", enum: [] },
+          {
+            pointer: `/${name}`,
+            type: "number",
+            kind: "float",
+            sample: "1",
+            enumLabels: [],
+            optional: false,
+          },
         ],
         count: 1,
       },
@@ -359,15 +364,24 @@ const TIMED_TOPIC = {
           sample: "1763900000000000000",
           kind: "timestamp",
           timeFormat: "unix_ns",
-          enum: [],
+          enumLabels: [],
+          optional: false,
         },
-        { pointer: "/count", type: "number", sample: "3", kind: "integer", enum: [] },
+        {
+          pointer: "/count",
+          type: "number",
+          sample: "3",
+          kind: "integer",
+          enumLabels: [],
+          optional: false,
+        },
         {
           pointer: "/temperature",
           type: "number",
           sample: "21.5",
           kind: "float",
-          enum: [],
+          enumLabels: [],
+          optional: false,
         },
         {
           pointer: "/updated",
@@ -375,7 +389,8 @@ const TIMED_TOPIC = {
           sample: '"2026-11-23T10:00:00Z"',
           kind: "timestamp",
           timeFormat: "iso8601",
-          enum: [],
+          enumLabels: [],
+          optional: false,
         },
       ],
       index: "/time",
@@ -405,7 +420,8 @@ const STATE_TOPIC = {
           type: "string",
           kind: "string",
           sample: '"ON"',
-          enum: ["OFF", "ON"],
+          enumLabels: ["OFF", "ON"],
+          optional: false,
         },
       ],
       count: 3,
@@ -426,7 +442,7 @@ const openStateTopic = async (rackKey: rack.Key) => {
 const createShape = (pointer: string, kind: string, count: number) => ({
   fields: [
     TIMED_TOPIC.shapes[0].fields[0],
-    { pointer, type: "number", sample: "1", kind, enum: [] },
+    { pointer, type: "number", sample: "1", kind, enumLabels: [], optional: false },
   ],
   index: "/time",
   present: pointer,
@@ -489,14 +505,16 @@ describe("MQTT read form", () => {
                 type: "number",
                 kind: "float",
                 sample: "21.5",
-                enum: [],
+                enumLabels: [],
+                optional: false,
               },
               {
                 pointer: "/label",
                 type: "string",
                 kind: "string",
                 sample: '"ok"',
-                enum: [],
+                enumLabels: [],
+                optional: false,
               },
             ],
             count: 1,
@@ -570,14 +588,16 @@ describe("MQTT read form", () => {
                     type: "number",
                     kind: "float",
                     sample: "21.5",
-                    enum: [],
+                    enumLabels: [],
+                    optional: false,
                   },
                   {
                     pointer: "/label",
                     type: "string",
                     kind: "string",
                     sample: '"ok"',
-                    enum: [],
+                    enumLabels: [],
+                    optional: false,
                   },
                 ],
                 count: 1,
@@ -792,7 +812,8 @@ describe("MQTT read form", () => {
                     type: "boolean",
                     kind: "boolean",
                     sample: "true",
-                    enum: [],
+                    enumLabels: [],
+                    optional: false,
                   },
                 ],
                 count: 1,
@@ -893,7 +914,8 @@ describe("MQTT read form", () => {
       type: "string",
       sample: '"ok"',
       kind: "string",
-      enum: [],
+      enumLabels: [],
+      optional: false,
     };
 
     // Opens Add data on the shapes of TOPIC, each named by the pointer that it holds.
@@ -994,7 +1016,7 @@ describe("MQTT read form", () => {
       const { dev } = await renderRead({ entries: [entry] });
       const withState = (shape: ReturnType<typeof createShape>, labels: string[]) => ({
         ...shape,
-        fields: [...shape.fields, { ...STATUS, enum: labels }],
+        fields: [...shape.fields, { ...STATUS, enumLabels: labels }],
       });
       const dialog = await openKinds(
         dev.rack,
@@ -1025,7 +1047,8 @@ describe("MQTT read form", () => {
         type: "string",
         sample: '"status"',
         kind: "string",
-        enum: [],
+        enumLabels: [],
+        optional: false,
       };
 
       // Holds a message of each value at /kind: status with /code and reading with
@@ -1058,7 +1081,8 @@ describe("MQTT read form", () => {
               type: "number",
               sample: "1",
               kind: "float",
-              enum: [],
+              enumLabels: [],
+              optional: false,
             })),
           ],
           index: "/time",
@@ -1193,11 +1217,11 @@ describe("MQTT read form", () => {
     dialog.getByText(`Found no task where rack = ${dev.rack} and type = "mqtt_scan"`);
   });
 
-  it("should focus the topic of a topic added by name", async () => {
+  it("should focus the topic of the prompt that adds a topic by name", async () => {
     await renderRead();
     const dialog = await openAddData();
     fireEvent.click(dialog.getByRole("button", { name: "Add a topic by name" }));
-    const topic = await screen.findByPlaceholderText("plant/line1/telemetry");
+    const topic = await screen.findByPlaceholderText("Topic");
     await waitFor(() => expect(document.activeElement).toBe(topic));
   });
 
@@ -1205,14 +1229,10 @@ describe("MQTT read form", () => {
     const { draft } = await renderRead();
     const dialog = await openAddData();
     fireEvent.click(dialog.getByRole("button", { name: "Add a topic by name" }));
-    const topic = await screen.findByPlaceholderText("plant/line1/telemetry");
-    await waitFor(async () =>
-      expect(await retrieveEntries(draft.key)).toMatchObject([
-        { type: "plain", topic: "" },
-      ]),
-    );
-    fireEvent.change(topic, { target: { value: "plant/kiln" } });
-    fireEvent.blur(topic);
+    fireEvent.change(await screen.findByPlaceholderText("Topic"), {
+      target: { value: "plant/kiln" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
     await waitFor(async () =>
       expect(await retrieveEntries(draft.key)).toMatchObject([
         { type: "plain", topic: "plant/kiln" },
@@ -1237,7 +1257,8 @@ describe("MQTT read form", () => {
               type: "number",
               kind: "float",
               sample: "1",
-              enum: [],
+              enumLabels: [],
+              optional: false,
             },
           ],
           count: 1,
@@ -2233,7 +2254,6 @@ describe("MQTT read form", () => {
       await selectField("pressure");
       await edit("Tag", "PR");
       expect(screen.getByText("Units")).toBeTruthy();
-      expect(screen.queryByText(NOT_JSON_NOTE)).toBeNull();
       await waitFor(async () =>
         expect(await retrievePayload()).toMatchObject({
           fields: [{ position: 2 }, { tag: "PR" }],
@@ -2598,16 +2618,10 @@ describe("MQTT read form", () => {
     const addTopic = async (taskKey: string, topic: string) => {
       const dialog = await openAddData();
       fireEvent.click(dialog.getByRole("button", { name: "Add a topic by name" }));
-      // The new topic has no name until the input sets one.
-      const input = await waitFor(() => {
-        const [empty] = screen
-          .getAllByPlaceholderText<HTMLInputElement>("plant/line1/telemetry")
-          .filter(({ value }) => value === "");
-        if (empty == null) throw new Error("no new topic");
-        return empty;
+      fireEvent.change(await screen.findByPlaceholderText("Topic"), {
+        target: { value: topic },
       });
-      fireEvent.change(input, { target: { value: topic } });
-      fireEvent.blur(input);
+      fireEvent.click(screen.getByRole("button", { name: "Add" }));
       return await waitFor(async () => {
         const entry = (await retrieveEntries(taskKey)).find(
           (e) => e.type === "plain" && e.topic === topic,
@@ -2671,7 +2685,7 @@ describe("MQTT read form", () => {
       ]);
       const { draft } = await renderRead();
       const entry = await addTopic(draft.key, TOPIC);
-      await pickMessageFormat("Untitled", message.name, shared.name);
+      await pickMessageFormat(TOPIC, message.name, shared.name);
       await waitFor(async () => expect(await messageKeys(entry.icd)).toEqual([]));
     });
 
@@ -2688,7 +2702,7 @@ describe("MQTT read form", () => {
         ).toMatchObject({ fields: [{ name: "Field 1" }] }),
       );
       await openTopic();
-      await pickMessageFormat("Untitled", message.name, shared.name);
+      await pickMessageFormat(TOPIC, message.name, shared.name);
       await waitFor(async () =>
         expect(plainOf((await retrieveEntries(draft.key))[0]).icd).toBe(shared.key),
       );
@@ -2708,14 +2722,14 @@ describe("MQTT read form", () => {
       const oven = await addTopic(draft.key, TOPIC);
       const made = oven.messages[0].message;
       await openTopic("plant/stove");
-      await pickMessageFormat("plant/stove", "Untitled", home);
+      await pickMessageFormat("plant/stove", TOPIC, home);
       await waitFor(async () =>
         expect(plainOf((await retrieveEntries(draft.key))[0]).messages).toMatchObject([
           { message: made },
         ]),
       );
       await openTopic();
-      await pickMessageFormat("Untitled", message.name, shared.name);
+      await pickMessageFormat(TOPIC, message.name, shared.name);
       await waitFor(async () =>
         expect(plainOf((await retrieveEntries(draft.key))[1]).icd).toBe(shared.key),
       );
@@ -2887,7 +2901,7 @@ describe("MQTT read form", () => {
     it("should delete a message with no fields that the task made when a new message replaces it", async () => {
       const { draft } = await renderRead();
       const entry = await addTopic(draft.key, TOPIC);
-      await pickNewMessage("Untitled", "New JSON message");
+      await pickNewMessage(TOPIC, "New JSON message");
       await waitFor(async () => {
         const keys = await messageKeys(entry.icd);
         expect(keys).toHaveLength(1);
@@ -3086,6 +3100,10 @@ describe("MQTT read form", () => {
       const { draft } = await renderRead({ entries: [lone, pump, twin] });
       const dialog = await openAddData();
       fireEvent.click(dialog.getByRole("button", { name: "Add a topic by name" }));
+      fireEvent.change(await screen.findByPlaceholderText("Topic"), {
+        target: { value: "plant/pump/3" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Add" }));
       await waitFor(async () => {
         const entries = (await retrieveEntries(draft.key)).map(plainOf);
         expect(entries).toHaveLength(4);
@@ -3861,7 +3879,8 @@ describe("MQTT read form", () => {
                 type: "number",
                 kind: "float",
                 sample: "1",
-                enum: [],
+                enumLabels: [],
+                optional: false,
               },
             ],
             count: 1,

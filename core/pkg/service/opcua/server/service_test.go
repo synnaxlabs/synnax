@@ -165,6 +165,16 @@ var _ = Describe("Service", func() {
 			Expect(retrieve(ctx, s.Key).Key).To(Equal(s.Key))
 		})
 
+		It("Should refuse a server whose key exists", func(ctx SpecContext) {
+			s := create(ctx)
+			s.Name = "Replaced"
+			Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("already exists")),
+			))
+			Expect(retrieve(ctx, s.Key).Name).ToNot(Equal("Replaced"))
+		})
+
 		DescribeTable(
 			"Should reject an invalid server",
 			func(ctx SpecContext, change func(*server.Server)) {

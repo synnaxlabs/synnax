@@ -9,7 +9,7 @@
 
 import type { channel, icd, Synnax } from "@synnaxlabs/client";
 import { ICD as PICD } from "@synnaxlabs/pluto";
-import { DataType, type deep, unique } from "@synnaxlabs/x";
+import { array, DataType, type deep, unique } from "@synnaxlabs/x";
 
 import { converts } from "@/platform/icd/dataType";
 
@@ -27,14 +27,7 @@ export interface ReadSource {
 export const mostRead = (sources: Pick<ReadSource, "icd">[]): icd.Key | undefined => {
   const counts = new Map<icd.Key, number>();
   for (const { icd: key } of sources) counts.set(key, (counts.get(key) ?? 0) + 1);
-  let most: icd.Key | undefined;
-  let count = 0;
-  for (const [key, n] of counts)
-    if (n > count) {
-      most = key;
-      count = n;
-    }
-  return most;
+  return array.maxBy([...counts], ([, n]) => n)?.[0];
 };
 
 /** The messages of each ICD, by ICD key. */
@@ -49,6 +42,19 @@ export const fieldsPath = (key: icd.MessageKey): deep.Path<Field[]> =>
 
 export const jsonFields = (message?: icd.Message | null): icd.JSONField[] =>
   message?.payload.format === "json" ? message.payload.fields : [];
+
+/**
+ * @returns the fields of message that a write binds. The identifier field of a binary
+ * message takes no binding.
+ */
+export const writeFields = (message?: icd.Message | null): Field[] => {
+  if (message == null) return [];
+  const { payload } = message;
+  if (payload.format !== "binary" || payload.identifier?.type !== "field")
+    return payload.fields;
+  const { field } = payload.identifier;
+  return payload.fields.filter(({ key }) => key !== field);
+};
 
 export const retrieveMessages = async (
   client: Synnax,
