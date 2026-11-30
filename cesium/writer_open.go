@@ -250,11 +250,11 @@ func (db *DB) openWriters(
 		Sync:                     new(false),
 	}, cfgs...)
 	if err != nil {
-		return cfg, opened, err
+		return WriterConfig{}, openedWriters{}, err
 	}
 	cfg, dbs, err := db.channelDBsFor(cfg)
 	if err != nil {
-		return cfg, opened, err
+		return WriterConfig{}, openedWriters{}, err
 	}
 	var (
 		domainWriters  = make(map[ChannelKey]*idxWriter)
@@ -282,7 +282,7 @@ func (db *DB) openWriters(
 		domainWriters,
 		keyToIdx,
 	); err != nil {
-		return cfg, opened, err
+		return WriterConfig{}, openedWriters{}, err
 	}
 	if controlUpdate.Transfers, err = openDataWriters(
 		ctx,
@@ -292,7 +292,7 @@ func (db *DB) openWriters(
 		keyToIdx,
 		controlUpdate.Transfers,
 	); err != nil {
-		return cfg, opened, err
+		return WriterConfig{}, openedWriters{}, err
 	}
 
 	if len(controlUpdate.Transfers) > 0 {
