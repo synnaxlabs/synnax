@@ -339,13 +339,14 @@ var _ = Describe("Typed cluster scan", func() {
 		return fake
 	}
 
-	// grantTest lets the scan task test c once with the passwords with keys, and
-	// returns
-	// the arguments of the test_connection command that carries the grant.
+	// grantTest lets the scan task test c once with the passwords with keys and the
+	// certificates certs. It returns the arguments of a test_connection command that
+	// carries the grant.
 	grantTest := func(
 		ctx SpecContext,
 		c kcluster.Cluster,
-		keys ...secret.Key,
+		keys []secret.Key,
+		certs ...certificate.Key,
 	) map[string]any {
 		GinkgoHelper()
 		cmd := task.Command{
@@ -357,9 +358,10 @@ var _ = Describe("Typed cluster scan", func() {
 		var g grant.Key
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 			g, err = secretSvc.Grant(ctx, tx, grant.Grant{
-				Subject: rackKey.ResourceID(),
-				Secrets: keys,
-				Command: cmd,
+				Subject:      rackKey.ResourceID(),
+				Secrets:      keys,
+				Certificates: certs,
+				Command:      cmd,
 			})
 			return err
 		})).To(Succeed())
@@ -412,7 +414,7 @@ var _ = Describe("Typed cluster scan", func() {
 			ctx SpecContext,
 		) {
 			c, password := saslCluster(ctx)
-			args := grantTest(ctx, c, password)
+			args := grantTest(ctx, c, []secret.Key{password})
 			expectAnswered(command(ctx, start(ctx), "test_connection", args, nil))
 		})
 
@@ -426,10 +428,63 @@ var _ = Describe("Typed cluster scan", func() {
 			Expect(stat.Description).To(ContainSubstring("grant does not hold"))
 		})
 
+		Describe("Client certificates", func() {
+			// clientCluster returns a cluster on a TLS broker that presents a client
+			// certificate, and the key of the certificate.
+			clientCluster := func(ctx SpecContext) (kcluster.Cluster, certificate.Key) {
+				GinkgoHelper()
+				pemText, keyText := certtestutil.NewPair()
+				cert := certificate.Certificate{Variant: certificate.StoredCertificate{
+					Base: certificate.Base{Name: "Cluster client"},
+					Pem:  pemText,
+				}}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return certSvc.NewWriter(tx).Set(ctx, &cert, []byte(keyText))
+				})).To(Succeed())
+				pair := MustSucceed(xtls.X509KeyPair([]byte(pemText), []byte(keyText)))
+				fake := MustSucceed(kfake.NewCluster(
+					kfake.NumBrokers(1),
+					kfake.TLS(&xtls.Config{Certificates: []xtls.Certificate{pair}}),
+				))
+				DeferCleanup(fake.Close)
+				key := cert.Base().Key
+				c := newCluster(brokers(fake))
+				c.Transport = kcluster.Transport{Variant: kcluster.TLSTransport{
+					TLS: tls.TLS{
+						ServerTrust: tls.ServerTrust{
+							Variant: tls.ValidationDisabledServerTrust{},
+						},
+						ClientCertificate: &key,
+					},
+				}}
+				return c, key
+			}
+
+			It("Should present a client certificate that the grant holds", func(
+				ctx SpecContext,
+			) {
+				c, key := clientCluster(ctx)
+				args := grantTest(ctx, c, nil, key)
+				expectAnswered(command(ctx, start(ctx), "test_connection", args, nil))
+			})
+
+			It("Should refuse a client certificate with no grant", func(
+				ctx SpecContext,
+			) {
+				c, _ := clientCluster(ctx)
+				args := map[string]any{"cluster": c}
+				stat := command(ctx, start(ctx), "test_connection", args, nil)
+				Expect(stat.Variant).To(Equal(status.VariantError))
+				Expect(stat.Description).
+					To(ContainSubstring("grant does not hold client certificate"))
+			})
+		})
+
 		It("Should refuse a grant that does not exist", func(ctx SpecContext) {
 			args := map[string]any{"grant": uuid.New()}
 			stat := command(ctx, start(ctx), "test_connection", args, nil)
 			Expect(stat.Variant).To(Equal(status.VariantError))
+			Expect(stat.Description).To(ContainSubstring("has ended or does not exist"))
 		})
 
 		It("Should refuse to test a cluster with no brokers", func(ctx SpecContext) {
@@ -522,10 +577,14 @@ var _ = Describe("Typed cluster scan", func() {
 		args := map[string]any{"cluster": uuid.New()}
 		stat := command(ctx, start(ctx), "browse", args, nil)
 		Expect(stat.Variant).To(Equal(status.VariantError))
+		Expect(stat.Description).To(ContainSubstring("not found"))
 	})
 
 	It("Should refuse a command that it does not know", func(ctx SpecContext) {
 		stat := command(ctx, start(ctx), "list_assets", map[string]any{}, nil)
 		Expect(stat.Variant).To(Equal(status.VariantError))
+		Expect(
+			stat.Description,
+		).To(Equal("The task does not accept the 'list_assets' command."))
 	})
 })

@@ -12,6 +12,7 @@ package kafka
 import (
 	"context"
 	"net"
+	"slices"
 	"strconv"
 
 	"github.com/synnaxlabs/gorp"
@@ -130,6 +131,23 @@ func granted(values map[secret.Key][]byte) passwords {
 	}
 }
 
+// checkClientCertificate returns access.ErrDenied when c has a client certificate that
+// is not in granted.
+func checkClientCertificate(c cluster.Cluster, granted []certificate.Key) error {
+	t, ok := c.Transport.Variant.(cluster.TLSTransport)
+	if !ok || t.TLS.ClientCertificate == nil {
+		return nil
+	}
+	if key := *t.TLS.ClientCertificate; !slices.Contains(granted, key) {
+		return errors.Wrapf(
+			access.ErrDenied,
+			"grant does not hold client certificate %s",
+			key,
+		)
+	}
+	return nil
+}
+
 // validateClusterConnection validates the fields of c that a connection uses.
 func validateClusterConnection(c cluster.Cluster) error {
 	v := validate.New("cluster")
@@ -186,8 +204,8 @@ func clusterResources(
 // clusterTestConnectionArgs are the arguments of a test_connection command for a typed
 // cluster.
 type clusterTestConnectionArgs struct {
-	// Grant is the grant that holds the command to run and the password of its
-	// cluster. A cluster with a password needs one.
+	// Grant is the grant that holds the command to run, and the password and client
+	// certificate of its cluster. A cluster with either needs one.
 	Grant *grant.Key `json:"grant,omitempty"`
 	// Cluster is the cluster to test when there is no grant. It need not be stored
 	// yet, but its certificates must be.
@@ -277,18 +295,18 @@ func (s clusterScanner) Exec(
 }
 
 // testConnection tests the cluster of cmd, or the cluster of the command that the grant
-// of cmd holds, with the passwords that the grant holds.
+// of cmd holds, with the password and client certificate that the grant holds.
 func (s clusterScanner) testConnection(ctx context.Context, cmd task.Command) error {
 	var args clusterTestConnectionArgs
 	if err := unmarshalArgs(cmd, &args); err != nil {
 		return err
 	}
-	var values map[secret.Key][]byte
+	var (
+		values map[secret.Key][]byte
+		g      grant.Grant
+	)
 	if args.Grant != nil {
-		var (
-			g   grant.Grant
-			err error
-		)
+		var err error
 		g, values, err = s.cfg.Secret.Resolve(
 			ctx,
 			s.rack.ResourceID(),
@@ -305,6 +323,9 @@ func (s clusterScanner) testConnection(ctx context.Context, cmd task.Command) er
 	}
 	if err := validateClusterConnection(args.Cluster); err != nil {
 		return settingsFailure(err)
+	}
+	if err := checkClientCertificate(args.Cluster, g.Certificates); err != nil {
+		return err
 	}
 	conn, err := s.connection(
 		ctx,
