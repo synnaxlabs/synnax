@@ -17,7 +17,6 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
-	"github.com/synnaxlabs/x/set"
 )
 
 // linkedField is a JSON field that links an enumeration.
@@ -120,8 +119,32 @@ func newEnumerationReference(
 	})
 }
 
+// newEnumerationReader returns a function that reads the enumeration with a key in tx,
+// once for each key.
+func newEnumerationReader(
+	ctx context.Context,
+	tx gorp.Tx,
+	enumerations *enumeration.Service,
+) func(enumeration.Key) (enumeration.Enumeration, error) {
+	read := make(map[enumeration.Key]enumeration.Enumeration)
+	return func(key enumeration.Key) (enumeration.Enumeration, error) {
+		if en, ok := read[key]; ok {
+			return en, nil
+		}
+		var en enumeration.Enumeration
+		if err := enumerations.NewRetrieve().
+			Where(enumeration.MatchKeys(key)).
+			Entry(&en).
+			Exec(ctx, tx); err != nil {
+			return en, err
+		}
+		read[key] = en
+		return en, nil
+	}
+}
+
 // retargetFields returns a function that moves each field of an ICD from an enumeration
-// that to holds to the one that to maps it to, and remaps its words with remapWords.
+// that to holds to the one that to maps it to, and remaps its words by entry value.
 func retargetFields(
 	enumerations *enumeration.Service,
 ) func(context.Context, gorp.Tx, *ICD, map[enumeration.Key]enumeration.Key) error {
@@ -131,23 +154,17 @@ func retargetFields(
 		ic *ICD,
 		to map[enumeration.Key]enumeration.Key,
 	) error {
-		retrieve := func(key enumeration.Key) (en enumeration.Enumeration, err error) {
-			err = enumerations.NewRetrieve().
-				Where(enumeration.MatchKeys(key)).
-				Entry(&en).
-				Exec(ctx, tx)
-			return en, err
-		}
+		read := newEnumerationReader(ctx, tx, enumerations)
 		for _, f := range linkedFields(*ic) {
 			target, ok := to[f.states.Enumeration]
 			if !ok {
 				continue
 			}
-			from, err := retrieve(f.states.Enumeration)
+			from, err := read(f.states.Enumeration)
 			if err != nil {
 				return err
 			}
-			next, err := retrieve(target)
+			next, err := read(target)
 			if err != nil {
 				return err
 			}
@@ -186,21 +203,14 @@ func (s *Service) dropRemovedWords(
 	enumerations *enumeration.Service,
 ) func(context.Context, gorp.Tx, ICD) error {
 	return func(ctx context.Context, tx gorp.Tx, ic ICD) error {
-		entries := make(map[enumeration.Key]set.Set[string])
+		read := newEnumerationReader(ctx, tx, enumerations)
 		var acts []Action
 		for _, f := range linkedFields(ic) {
-			keys, ok := entries[f.states.Enumeration]
-			if !ok {
-				var en enumeration.Enumeration
-				if err := enumerations.NewRetrieve().
-					Where(enumeration.MatchKeys(f.states.Enumeration)).
-					Entry(&en).
-					Exec(ctx, tx); err != nil {
-					return err
-				}
-				keys = enumeration.EntryKeys(en)
-				entries[f.states.Enumeration] = keys
+			en, err := read(f.states.Enumeration)
+			if err != nil {
+				return err
 			}
+			keys := enumeration.EntryKeys(en)
 			kept := lo.Filter(f.states.Words, func(w Word, _ int) bool {
 				return keys.Contains(w.Entry)
 			})

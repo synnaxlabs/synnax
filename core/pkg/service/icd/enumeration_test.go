@@ -44,14 +44,19 @@ var _ = Describe("Enumeration", func() {
 			Variant: icd.FloatJSONField{JSONBaseField: base, States: st},
 		}
 	}
-	// wordsOf returns the words of float field i of the first message of ic.
-	wordsOf := func(ic icd.ICD, i int) []icd.Word {
+	// statesOf returns the states of float field i of the first message of ic.
+	statesOf := func(ic icd.ICD, i int) *icd.States {
 		GinkgoHelper()
 		jp, ok := ic.Messages[0].Payload.Variant.(icd.JSONPayload)
 		Expect(ok).To(BeTrue())
 		f, ok := jp.Fields[i].Variant.(icd.FloatJSONField)
 		Expect(ok).To(BeTrue())
-		return f.States.Words
+		return f.States
+	}
+	// wordsOf returns the words of float field i of the first message of ic.
+	wordsOf := func(ic icd.ICD, i int) []icd.Word {
+		GinkgoHelper()
+		return statesOf(ic, i).Words
 	}
 	// plant returns an ICD with one JSON message that holds fields.
 	plant := func(fields ...icd.JSONField) icd.ICD {
@@ -213,16 +218,22 @@ var _ = Describe("Enumeration", func() {
 			Name:    "Shut",
 			Entries: []enumeration.Entry{{Key: "shut", Value: 0, Name: "Shut"}},
 		})
-		ic := linked(valve.Key, "closed", "open")
+		pump := create(ctx, enumeration.Enumeration{
+			Name:    "Pump",
+			Entries: []enumeration.Entry{{Key: "on", Value: 1, Name: "On"}},
+		})
+		ic := plant(
+			float(states(valve.Key, "closed", "open")),
+			float(states(pump.Key, "on")),
+		)
 		Expect(svc.NewWriter(tx).Create(ctx, &ic)).To(Succeed())
 		Expect(enums.NewWriter(tx).Replace(ctx, valve.Key, shut.Key)).To(Succeed())
 		stored := retrieveICD(ctx, svc, tx, ic.Key)
-		jp, ok := stored.Messages[0].Payload.Variant.(icd.JSONPayload)
-		Expect(ok).To(BeTrue())
-		f, ok := jp.Fields[0].Variant.(icd.FloatJSONField)
-		Expect(ok).To(BeTrue())
-		Expect(f.States.Enumeration).To(Equal(shut.Key))
-		Expect(f.States.Words).To(Equal([]icd.Word{{Text: "Wclosed", Entry: "shut"}}))
+		Expect(*statesOf(stored, 0)).To(Equal(icd.States{
+			Enumeration: shut.Key,
+			Words:       []icd.Word{{Text: "Wclosed", Entry: "shut"}},
+		}))
+		Expect(*statesOf(stored, 1)).To(Equal(*states(pump.Key, "on")))
 	})
 
 	It("Should keep the words of an enumeration that keeps its entries", func(
