@@ -85,12 +85,12 @@ const APIKeyField = (): ReactElement => {
       defaultName={`${name || DEFAULT_NAME} API key`}
       rack={rack}
       padHelpText={false}
+      required
     />
   );
 };
 
-/** Creates a Sift environment, or edits the one whose key it opens with. */
-export const Connect = ({
+const Connect = ({
   deviceKey,
   rack: defaultRack,
   close,

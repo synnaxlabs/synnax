@@ -16,6 +16,7 @@ import { Sift } from "@/feature/sift";
 import { createAPIKey, createEnvironment, createRack } from "@/feature/sift/testutil";
 import { pressSaveTrigger, renderModalOpener } from "@/platform/modals/testutil";
 import { findOption } from "@/platform/picker/testutil";
+import { selectFromDropdown } from "@/platform/task/testutil";
 import { findDialogTriggerByText } from "@/testutil";
 
 const client = createTestClient();
@@ -93,6 +94,48 @@ describe("Sift.Environment.useConnectModal", async () => {
         name: renamed,
         address: env.address,
         apiKey: env.apiKey,
+      }),
+    );
+  });
+
+  it("should switch an edit to plaintext and keep the other fields", async () => {
+    const env = await createEnvironment(client, rack.key);
+    await renderModalOpener(
+      Sift.Environment.useConnectModal,
+      [{ deviceKey: env.key }],
+      {
+        client,
+      },
+    );
+    await screen.findByDisplayValue(env.name);
+    await selectFromDropdown("TLS", "Plaintext");
+    pressSaveTrigger();
+    await waitFor(async () =>
+      expect(await client.sift.environments.retrieve({ key: env.key })).toMatchObject({
+        name: env.name,
+        address: env.address,
+        apiKey: env.apiKey,
+        transport: { type: "plaintext" },
+      }),
+    );
+  });
+
+  it("should save a change to the TLS server trust", async () => {
+    const env = await createEnvironment(client, rack.key);
+    await renderModalOpener(
+      Sift.Environment.useConnectModal,
+      [{ deviceKey: env.key }],
+      {
+        client,
+      },
+    );
+    await screen.findByDisplayValue(env.name);
+    await selectFromDropdown("System roots", "No validation");
+    pressSaveTrigger();
+    await waitFor(async () =>
+      expect(await client.sift.environments.retrieve({ key: env.key })).toMatchObject({
+        name: env.name,
+        transport: { type: "tls", serverTrust: { type: "validation_disabled" } },
       }),
     );
   });

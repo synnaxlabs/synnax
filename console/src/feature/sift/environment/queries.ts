@@ -9,7 +9,7 @@
 
 import { actions, query as clientQuery, sift } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
-import { deep, primitive, verbs } from "@synnaxlabs/x";
+import { deep, primitive, uuid, verbs } from "@synnaxlabs/x";
 import { z } from "zod";
 
 const RESOURCE_NAME = "Sift environment";
@@ -102,8 +102,9 @@ export const useForm = Flux.createForm<RetrieveQuery, typeof formSchema>({
   update: async ({ value, client, set, stored }) => {
     const { key, status: _, ...data } = value();
     if (stored == null || primitive.isZero(key)) {
-      const created = await client.sift.environments.create(data);
-      set(formPath.key, created.key);
+      const created = uuid.create();
+      set(formPath.key, created);
+      await client.sift.environments.create({ ...data, key: created });
       return;
     }
     const edits = actions.diffFields(formSchema, stored, data, EDITABLE_FIELDS);
