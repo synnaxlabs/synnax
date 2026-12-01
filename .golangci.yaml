@@ -24,6 +24,7 @@ linters:
     - errmatch
     - teardown
     - wrapverb
+    - errvar
   disable:
     # Deprecated: replaced by exhaustruct_v5, gomodguard_v2, and wsl_v5.
     - exhaustruct
@@ -237,6 +238,11 @@ linters:
         description: >
           Forbids formatting an error argument of errors.Newf with a verb other than %w.
           Only %w makes the argument a cause that errors.Is and errors.As find.
+      errvar:
+        type: "module"
+        description: >
+          Requires an Err prefix on each exported package-level variable of type error
+          and an err prefix on each unexported one.
   exclusions:
     rules:
       # golangci-lint loads a module plugin only through register.Plugin in init().
