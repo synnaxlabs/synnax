@@ -324,9 +324,15 @@ TEST(Sync, KeepsBoundPDOsOnRescan) {
         },
         0x1A00,
     };
+    synnax::channel::Channel ch{
+        .name = make_unique_channel_name("ethercat_store_bound"),
+        .data_type = x::telem::TIMESTAMP_T,
+        .is_index = true,
+    };
+    ASSERT_NIL(env.client->channels.create(ch));
     auto created = found_slave(m, env.serial);
     created.pdos.inputs = {bound};
-    created.read_bindings = {{.index = 0x6000, .sub_index = 1, .channel = 7}};
+    created.read_bindings = {{.index = 0x6000, .sub_index = 1, .channel = ch.key}};
     ASSERT_NIL(env.client->ethercat.slaves.create(created));
     const auto stored = ASSERT_NIL_P(env.client->ethercat.slaves.retrieve(
         synnax::ethercat::slave::Where{.master = m.key}
