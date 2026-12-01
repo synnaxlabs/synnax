@@ -32,6 +32,9 @@
     position: absolute;
     pointer-events: none;
     border-bottom: 1px solid;
+
+    /* A line on the bottom edge of a row touches the row below. */
+    translate: 0 -1px;
 }
 
 /* Waits, so a pointer that only crosses a link shows nothing. */

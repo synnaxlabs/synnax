@@ -17,7 +17,10 @@ import { Session } from "@/session";
 // To open a path can start a program, so the file manager only shows it.
 const revealPath = async (path: string): Promise<void> => {
   if (Session.Runtime.ENGINE !== "tauri")
-    throw new Error("A browser cannot show a file. Open the log in the Console app.");
+    throw new Error(
+      "A browser cannot show a file in the file manager. " +
+        "Use the Console desktop app to open this link.",
+    );
   const home = path.startsWith("~/");
   await revealItemInDir(home ? await join(await homeDir(), path.slice(2)) : path);
 };
