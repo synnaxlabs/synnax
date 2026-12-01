@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type http, TimeSpan } from "@synnaxlabs/client";
+import { TimeSpan, type tls } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -27,8 +27,10 @@ import {
 import { Analytics } from "@/platform/analytics";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Rack } from "@/platform/rack";
+import { TLS } from "@/platform/tls";
 
-const https = deep.variant(formPath.scheme, "type", "https");
+const tlsPath = deep.variant(formPath.transport, "type", "tls");
+
 /** The connect form of a typed HTTP server. Closes with the key of the server. */
 const Connect = ({
   deviceKey,
@@ -57,7 +59,8 @@ const Connect = ({
     name: "HTTP",
     rack,
   });
-  const schemeType = Form.useFieldValue(formPath.scheme.type, { ctx: form });
+  const transportType = Form.useFieldValue(formPath.transport.type, { ctx: form });
+  const name = Form.useFieldValue(formPath.name, { ctx: form });
   return (
     <PlatformDevice.ConnectFrame>
       <Modal.Header icon={<Icon.Logo.HTTP />}>{HEADER}</Modal.Header>
@@ -87,30 +90,26 @@ const Connect = ({
                 inputProps={BASE_PATH_INPUT_PROPS}
               />
               <Form.Field
-                path={formPath.scheme.type}
-                label="Scheme"
+                path={formPath.transport.type}
+                label="Transport"
                 padHelpText={false}
               >
                 {({ value }) => (
-                  <SelectScheme
+                  <SelectTransport
                     value={value}
-                    onChange={(type: http.server.SchemeType) =>
+                    onChange={(type: tls.TransportType) =>
                       form.set(
-                        formPath.scheme,
-                        type === "https"
-                          ? { type, certificateValidationDisabled: false }
+                        formPath.transport,
+                        type === "tls"
+                          ? { type, serverTrust: { type: "system_roots" } }
                           : { type },
                       )
                     }
                   />
                 )}
               </Form.Field>
-              {schemeType === "https" && (
-                <Form.CheckboxField
-                  path={https.certificateValidationDisabled}
-                  label="Skip certificate validation"
-                  padHelpText={false}
-                />
+              {transportType === "tls" && (
+                <TLS.Field path={tlsPath} rack={rack} name={name} />
               )}
               <PlatformDevice.RackField integration={Device.INTEGRATION_KEY} />
             </Form.Section>
@@ -192,14 +191,14 @@ const checkTimeout = (span: TimeSpan): string | null => {
   return null;
 };
 
-const SelectScheme = (props: Select.ButtonsProps<http.server.SchemeType>) => (
-  <Select.Buttons<http.server.SchemeType> {...props}>
-    <Select.Item<http.server.SchemeType> itemKey="https">HTTPS</Select.Item>
-    <Select.Item<http.server.SchemeType> itemKey="http">HTTP</Select.Item>
+const SelectTransport = (props: Select.ButtonsProps<tls.TransportType>) => (
+  <Select.Buttons<tls.TransportType> {...props}>
+    <Select.Item<tls.TransportType> itemKey="tls">TLS</Select.Item>
+    <Select.Item<tls.TransportType> itemKey="plaintext">Plain text</Select.Item>
   </Select.Buttons>
 );
 
-/** An empty port, held as NaN in the input, takes the default of the scheme. */
+/** An empty port, held as NaN in the input, takes the default of the transport. */
 const PortField = (): ReactElement => (
   <Form.Field<number | undefined>
     path={formPath.address.port}

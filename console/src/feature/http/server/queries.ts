@@ -45,7 +45,7 @@ export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
 const IDENTITY_FIELDS = [
   "rack",
   "name",
-  "scheme",
+  "transport",
   "address",
   "basePath",
   "timeout",
@@ -57,7 +57,7 @@ const IDENTITY_FIELDS = [
 const PICKED = {
   rack: true,
   name: true,
-  scheme: true,
+  transport: true,
   address: true,
   basePath: true,
   timeout: true,
@@ -91,7 +91,7 @@ export const INITIAL_VALUES: FormValues = {
   key: "",
   rack: 0,
   name: "HTTP server",
-  scheme: { type: "https", certificateValidationDisabled: false },
+  transport: { type: "tls", serverTrust: { type: "system_roots" } },
   address: { host: "" },
   auth: { type: "none" },
 };

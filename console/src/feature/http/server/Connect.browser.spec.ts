@@ -66,7 +66,7 @@ describe("HTTP.Server.useConnectModal", () => {
     const server = await client.http.servers.retrieve({ key });
     expect(server.rack).toBe(rack.key);
     expect(server.address.host).toBe("weather.example.com");
-    expect(server.scheme.type).toBe("https");
+    expect(server.transport.type).toBe("tls");
     expect(server.auth.type).toBe("none");
   });
 
@@ -88,13 +88,11 @@ describe("HTTP.Server.useConnectModal", () => {
     expect(stored.address).toEqual(server.address);
   });
 
-  it("should hide certificate validation for plain HTTP", async () => {
+  it("should hide the TLS fields over plain text", async () => {
     await renderModalOpener(HTTP.Server.useConnectModal, [{}], { client });
-    expect(await screen.findByText("Skip certificate validation")).toBeTruthy();
-    fireEvent.click(screen.getByText("HTTP"));
-    await waitFor(() =>
-      expect(screen.queryByText("Skip certificate validation")).toBeNull(),
-    );
+    expect(await screen.findByText("Server trust")).toBeTruthy();
+    fireEvent.click(screen.getByText("Plain text"));
+    await waitFor(() => expect(screen.queryByText("Server trust")).toBeNull());
   });
 
   it("should read a timeout typed alone as seconds", async () => {
@@ -135,7 +133,7 @@ describe("HTTP.Server.useConnectModal", () => {
     expect(stored.address.host).toBe("gateway.example.com");
   });
 
-  it("should clear the port back to the scheme default", async () => {
+  it("should clear the port back to the transport default", async () => {
     const server = await createServer();
     const { result } = await renderModalOpener(
       HTTP.Server.useConnectModal,
