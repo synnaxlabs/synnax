@@ -345,13 +345,12 @@ func (r channelResolver) Resolve(
 	ctx context.Context,
 	keys Keys,
 ) (map[Key]channel.Channel, error) {
+	// The read takes no lock of the DB, since a caller can hold a transaction.
 	var channels []Channel
-	if err := r.svc.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		return r.svc.NewRetrieve().
-			Where(MatchKeys(keys...)).
-			Entries(&channels).
-			Exec(ctx, snap)
-	}); err != nil {
+	if err := r.svc.NewRetrieve().
+		Where(MatchKeys(keys...)).
+		Entries(&channels).
+		Exec(ctx, r.svc.db); err != nil {
 		return nil, err
 	}
 	records := make(map[Key]channel.Channel, len(channels))

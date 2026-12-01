@@ -155,6 +155,25 @@ var _ = Describe("Deleter", Ordered, func() {
 					Expect(i.Value().Get(s.keys[0]).Len()).To(BeZero())
 					Expect(i.Value().Get(s.keys[1]).Len()).To(Equal(int64(3)))
 				})
+				It("Should skip virtual channels", func(ctx SpecContext) {
+					virtual := channel.Channel{
+						Name:        "virtual",
+						DataType:    telem.Float32T,
+						Leaseholder: s.dist.Host.Key,
+						Virtual:     true,
+					}
+					created := MustSucceed(
+						s.dist.CreateChannels(ctx, []channel.Channel{virtual}),
+					)
+					keys := channel.Keys{s.keys[0], created[0].Key()}
+					Expect(
+						s.dist.Framer.DeleteTimeRange(ctx, keys, telem.TimeRangeMax),
+					).To(Succeed())
+					Expect(i.SeekFirst()).To(BeTrue())
+					Expect(i.Next(telem.TimeSpanMax)).To(BeTrue())
+					Expect(i.Value().Get(s.keys[0]).Len()).To(BeZero())
+					Expect(i.Value().Get(s.keys[1]).Len()).To(Equal(int64(3)))
+				})
 				It(
 					"Should be a no-op when no keys are provided",
 					func(ctx SpecContext) {

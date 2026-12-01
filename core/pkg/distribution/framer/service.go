@@ -174,12 +174,13 @@ func (s *Service) NewStreamer(cfg StreamerConfig) (Streamer, error) {
 	return s.relay.NewStreamer(cfg)
 }
 
-// SetChannelResolver injects the resolver the writer service uses to look up the
-// records of free and virtual channels at open time. It must be called before opening
-// writers on such channels; the service layer registers its channel service here at
-// startup.
+// SetChannelResolver injects the resolver that the writer and deleter services use to
+// look up the records of channels that Cesium does not store. It must be called before
+// opening writers on such channels or deleting time ranges of channels that are not
+// free; the service layer registers its channel service here at startup.
 func (s *Service) SetChannelResolver(resolver writer.ChannelResolver) {
 	s.writer.SetChannelResolver(resolver)
+	s.deleter.SetChannelResolver(resolver)
 }
 
 // ClaimDelete claims keys, which are leased virtual channels, for a delete and returns
