@@ -25,7 +25,6 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -267,13 +266,7 @@ func (w Writer) setStatus(ctx context.Context, s Server) error {
 		Entry(&st).
 		Exec(ctx, w.tx)
 	if errors.Is(err, query.ErrNotFound) {
-		st = Status{
-			Owner:   new(s.ResourceID()),
-			Time:    telem.Now(),
-			Variant: status.VariantWarning,
-			Message: "Status unknown",
-			Details: StatusDetails{Server: s.Key},
-		}
+		st = status.Pending(s.ResourceID(), StatusDetails{Server: s.Key})
 	} else if err != nil {
 		return err
 	}
@@ -282,7 +275,7 @@ func (w Writer) setStatus(ctx context.Context, s Server) error {
 	return w.status.Set(ctx, &st)
 }
 
-// Create stores s and writes an unknown status when it has none. An existing status
+// Create stores s and writes a pending status when it has none. An existing status
 // takes the name and rack of s. A server with a nil key gets a new one. It returns a
 // validation error when s is invalid or its key exists, or when its rack, password, or
 // certificates do not exist. After the transaction commits, Create broadcasts a create

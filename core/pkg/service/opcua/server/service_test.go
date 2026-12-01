@@ -145,15 +145,15 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
-		It("Should mint a key, store the server, and write an unknown status", func(
+		It("Should mint a key, store the server, and write a pending status", func(
 			ctx SpecContext,
 		) {
 			s := create(ctx)
 			Expect(s.Key).ToNot(Equal(uuid.Nil()))
 			Expect(retrieve(ctx, s.Key).Name).To(Equal("Boiler PLC"))
 			st := retrieveStatus(ctx, s.Key)
-			Expect(st.Variant).To(Equal(status.VariantWarning))
-			Expect(st.Message).To(Equal("Status unknown"))
+			Expect(st.Variant).To(Equal(status.VariantInfo))
+			Expect(st.Message).To(Equal("Waiting for the Driver"))
 			Expect(st.Details.Server).To(Equal(s.Key))
 			Expect(st.Details.Rack).To(Equal(s.Rack))
 		})

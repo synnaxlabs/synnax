@@ -122,7 +122,7 @@ var _ = Describe("Typed environment scan", func() {
 				Where(status.MatchOwners[environment.StatusDetails](e.ResourceID())).
 				Entry(&stat).
 				Exec(ctx, db)).To(Succeed())
-			g.Expect(stat.Message).ToNot(Equal("Status unknown"))
+			g.Expect(stat.Message).ToNot(Equal("Waiting for the Driver"))
 			g.Expect(stat.Variant).To(Equal(variant))
 		}).WithTimeout(10 * time.Second).Should(Succeed())
 		return stat
@@ -207,7 +207,7 @@ var _ = Describe("Typed environment scan", func() {
 			Where(status.MatchOwners[environment.StatusDetails](other.ResourceID())).
 			Entry(&stat).
 			Exec(ctx, db)).To(Succeed())
-		Expect(stat.Message).To(Equal("Status unknown"))
+		Expect(stat.Message).To(Equal("Waiting for the Driver"))
 	})
 
 	It("Should check an environment again when it changes", func(ctx SpecContext) {

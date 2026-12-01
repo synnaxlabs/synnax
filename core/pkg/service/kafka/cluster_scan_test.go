@@ -112,7 +112,7 @@ var _ = Describe("Typed cluster scan", func() {
 				Where(status.MatchOwners[kcluster.StatusDetails](c.ResourceID())).
 				Entry(&stat).
 				Exec(ctx, db)).To(Succeed())
-			g.Expect(stat.Message).ToNot(Equal("Status unknown"))
+			g.Expect(stat.Message).ToNot(Equal("Waiting for the Driver"))
 			g.Expect(stat.Variant).To(Equal(variant))
 			g.Expect(stat.Details.Connected).To(Equal(connected))
 		}).WithTimeout(10 * time.Second).Should(Succeed())

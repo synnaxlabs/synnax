@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -48,13 +47,7 @@ func (w Writer) setStatus(ctx context.Context, m Master) error {
 		Entry(&s).
 		Exec(ctx, w.tx)
 	if errors.Is(err, query.ErrNotFound) {
-		s = Status{
-			Owner:   new(m.ResourceID()),
-			Time:    telem.Now(),
-			Variant: status.VariantWarning,
-			Message: "Status unknown",
-			Details: StatusDetails{Master: m.Key},
-		}
+		s = status.Pending(m.ResourceID(), StatusDetails{Master: m.Key})
 	} else if err != nil {
 		return err
 	}
@@ -73,7 +66,7 @@ func validateMaster(m Master) error {
 	return nil
 }
 
-// Create stores m and writes an unknown status when it has none. An existing status
+// Create stores m and writes a pending status when it has none. An existing status
 // takes the name and rack of m. A master with a nil key gets a new one. It returns a
 // validation error when m is invalid, repeats a slave key, its rack does not exist, or
 // a master with its key exists.
