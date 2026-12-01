@@ -23,7 +23,7 @@ import { Fragment, type ReactElement, type Ref, useRef, useState } from "react";
 
 import { CSS } from "@/platform/css";
 import { Enumeration } from "@/platform/enumeration";
-import { EnumValues } from "@/platform/icd/EnumValues";
+import { Form as PlatformForm } from "@/platform/form";
 import {
   hasWords,
   isLinkable,
@@ -319,7 +319,15 @@ export const Mapping = ({ path }: MappingProps): ReactElement | null => {
   const field = Form.useFieldValue(path);
   if (field.type === "string")
     return (
-      <EnumValues path={deep.variant(path, "type", field.type)} label="Enum mapping" />
+      <PlatformForm.KeyValueEditor
+        path={deep.variant(path, "type", field.type).enumValues}
+        label="Enum mapping"
+        resourceName="mapping"
+        keyField="label"
+        keyPlaceholder="String (e.g. ON)"
+        valuePlaceholder="String (e.g. running)"
+        valueType="string"
+      />
     );
   if (!isLinkable(field)) return null;
   return <States path={path} field={field} />;
