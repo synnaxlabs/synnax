@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
+	v1 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
@@ -367,7 +368,11 @@ var _ = Describe("Cutover", func() {
 			})).To(Succeed())
 		})
 
-		bind := func(ctx SpecContext, read, write map[string]any) server.Server {
+		bind := func(
+			ctx SpecContext,
+			read, write map[string]any,
+			cfgs ...any,
+		) server.Server {
 			GinkgoHelper()
 			dev := device.Device{
 				Key:      uuid.New().String(),
@@ -385,7 +390,26 @@ var _ = Describe("Cutover", func() {
 				},
 			}
 			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
-				return e.devices.NewWriter(tx).Create(ctx, &dev)
+				if err := e.devices.NewWriter(tx).Create(ctx, &dev); err != nil {
+					return err
+				}
+				for _, c := range cfgs {
+					var err error
+					switch c := c.(type) {
+					case v1.ReadConfig:
+						c.Key, c.Device = uuid.New(), dev.Key
+						err = gorp.NewCreate[uuid.UUID, v1.ReadConfig]().
+							Entry(&c).Exec(ctx, tx)
+					case opcua.WriteConfig:
+						c.Key, c.Device = uuid.New(), dev.Key
+						err = gorp.NewCreate[uuid.UUID, opcua.WriteConfig]().
+							Entry(&c).Exec(ctx, tx)
+					}
+					if err != nil {
+						return err
+					}
+				}
+				return nil
 			})).To(Succeed())
 			var s server.Server
 			Expect(open(ctx).Servers.NewRetrieve().
@@ -492,6 +516,68 @@ var _ = Describe("Cutover", func() {
 				"channels": map[string]any{"ns=2;s=Set": temp.Key()},
 			})
 			Expect(s.Unresolved).To(HaveLen(1))
+		})
+
+		readCfg := func(node string, ch channel.Key) v1.ReadConfig {
+			return v1.ReadConfig{Channels: []v1.ReadChannel{{
+				BaseChannel: v1.BaseChannel{Key: uuid.NewString(), NodeID: node},
+				Channel:     ch,
+			}}}
+		}
+
+		writeCfg := func(node string, ch channel.Key) opcua.WriteConfig {
+			return opcua.WriteConfig{Channels: []opcua.WriteChannel{{
+				BaseChannel: v1.BaseChannel{Key: uuid.NewString(), NodeID: node},
+				CmdChannel:  ch,
+			}}}
+		}
+
+		It("Should take the node of a read from the read task of its channel", func(
+			ctx SpecContext,
+		) {
+			s := bind(ctx, map[string]any{
+				"channels": map[string]any{"nsu=urn:plc;s=tank_level": temp.Key()},
+			}, nil, readCfg("nsu=urn:plc;s=tank_level", temp.Key()))
+			Expect(s.Reads).To(ConsistOf(
+				HaveField("Node", "nsu=urn:plc;s=tank_level"),
+			))
+		})
+
+		It("Should take the node of a write from the write task of its channel", func(
+			ctx SpecContext,
+		) {
+			s := bind(ctx, nil, map[string]any{
+				"channels": map[string]any{"nsu=urn:plc;s=set_point": valve.Key()},
+			}, writeCfg("nsu=urn:plc;s=set_point", valve.Key()))
+			Expect(s.Writes).To(ConsistOf(
+				HaveField("Node", "nsu=urn:plc;s=set_point"),
+			))
+		})
+
+		It("Should camel case the node of a channel that no task names", func(
+			ctx SpecContext,
+		) {
+			s := bind(ctx, map[string]any{
+				"channels": map[string]any{"nsu=urn:plc;s=tank_level": temp.Key()},
+			}, nil, writeCfg("nsu=urn:plc;s=tank_level", temp.Key()))
+			Expect(s.Reads).To(ConsistOf(
+				HaveField("Node", "nsu=urn:plc;s=tankLevel"),
+			))
+		})
+
+		It("Should prefer the task node that matches the key, then the smallest", func(
+			ctx SpecContext,
+		) {
+			s := bind(ctx, map[string]any{
+				"channels": map[string]any{"nsu=urn:plc;s=tank_level": temp.Key()},
+			}, nil,
+				readCfg("nsu=urn:plc;s=a", temp.Key()),
+				readCfg("nsu=urn:plc;s=tankLevel", temp.Key()),
+				readCfg("nsu=urn:plc;s=tank_level", temp.Key()),
+			)
+			Expect(s.Reads).To(ConsistOf(
+				HaveField("Node", "nsu=urn:plc;s=tankLevel"),
+			))
 		})
 
 		It("Should drop a binding that the server refuses", func(ctx SpecContext) {

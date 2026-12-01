@@ -20,9 +20,11 @@ import (
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
+	v2 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
@@ -57,6 +59,28 @@ const (
 	minSessionTimeout        = telem.Second
 )
 
+var readMigrations = []gorp.Migration{v2.ReadMigration}
+
+// cutover moves the legacy devices into the server table. It first brings the stored
+// read configs to their current shape, since the move reads them before their table
+// opens. The table then skips those migrations.
+func (s *Service) cutover(ctx context.Context, cfg ServiceConfig) error {
+	if err := gorp.Migrate(ctx, gorp.MigrateConfig{
+		Instrumentation: cfg.Instrumentation,
+		DB:              cfg.DB,
+		Namespace:       types.Name[ReadConfig](),
+		Migrations:      readMigrations,
+	}); err != nil {
+		return err
+	}
+	return gorp.Migrate(ctx, gorp.MigrateConfig{
+		Instrumentation: cfg.Instrumentation,
+		DB:              cfg.DB,
+		Namespace:       "opcua_cutover",
+		Migrations:      []gorp.Migration{s.legacyMigration(cfg)},
+	})
+}
+
 // legacyMigration moves each OPC UA device of the legacy device table into the server
 // table, under device.TypedKey of its key. Its password becomes a secret, its
 // certificates become certificates, and its channels become bindings. Each moved
@@ -79,13 +103,17 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 				Exec(ctx, tx); err != nil {
 				return err
 			}
-			m := move{cfg: cfg, svc: s, tx: tx, ins: ins}
+			nodes, err := taskNodes(ctx, tx)
+			if err != nil {
+				return err
+			}
+			m := move{cfg: cfg, svc: s, tx: tx, ins: ins, nodes: nodes}
 			w := cfg.Legacy.NewWriter(tx)
 			for _, d := range rows {
-				if err := m.run(ctx, d); err != nil {
+				if err = m.run(ctx, d); err != nil {
 					return err
 				}
-				if err := w.Delete(ctx, d.Key); err != nil {
+				if err = w.Delete(ctx, d.Key); err != nil {
 					return err
 				}
 			}
@@ -95,10 +123,11 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 }
 
 type move struct {
-	cfg ServiceConfig
-	svc *Service
-	tx  gorp.Tx
-	ins alamos.Instrumentation
+	cfg   ServiceConfig
+	svc   *Service
+	tx    gorp.Tx
+	ins   alamos.Instrumentation
+	nodes map[device.Key]map[slot][]string
 }
 
 func (m move) run(ctx context.Context, d device.Device) error {

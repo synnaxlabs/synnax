@@ -14,7 +14,9 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"uuid"
 
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
@@ -32,7 +34,7 @@ type legacyField struct {
 }
 
 // legacyRead holds the read bindings of a legacy OPC UA device. The Console wrote each
-// key of Channels, a node ID, in snake case.
+// key of Channels, a node ID, in snake case, so a key alone loses the case of its node.
 type legacyRead struct {
 	Channels map[string]channel.Key `json:"channels"`
 	Fields   []legacyField          `json:"fields"`
@@ -50,26 +52,100 @@ type binding struct {
 	write       bool
 }
 
-func legacyBindings(p legacyProperties) []binding {
+func legacyBindings(p legacyProperties, nodes map[slot][]string) []binding {
 	out := make(
 		[]binding,
 		0,
 		len(p.Read.Channels)+len(p.Read.Fields)+len(p.Write.Channels),
 	)
-	for _, node := range slices.Sorted(maps.Keys(p.Read.Channels)) {
-		out = append(out, binding{node: camel(node), channel: p.Read.Channels[node]})
+	for _, key := range slices.Sorted(maps.Keys(p.Read.Channels)) {
+		ch := p.Read.Channels[key]
+		out = append(
+			out,
+			binding{node: nodeOf(key, nodes[slot{channel: ch}]), channel: ch},
+		)
 	}
 	for _, f := range p.Read.Fields {
 		out = append(out, binding{node: f.NodeID, field: f.Field, channel: f.Channel})
 	}
-	for _, node := range slices.Sorted(maps.Keys(p.Write.Channels)) {
+	for _, key := range slices.Sorted(maps.Keys(p.Write.Channels)) {
+		ch := p.Write.Channels[key]
 		out = append(out, binding{
-			node:    camel(node),
-			channel: p.Write.Channels[node],
+			node:    nodeOf(key, nodes[slot{write: true, channel: ch}]),
+			channel: ch,
 			write:   true,
 		})
 	}
 	return out
+}
+
+// slot is a channel that the reads or the writes of a device bind.
+type slot struct {
+	write   bool
+	channel channel.Key
+}
+
+// taskNodes returns the node IDs that the channels of the OPC UA read and write tasks
+// bind, by device and slot. It leaves out reads of a structure field.
+func taskNodes(
+	ctx context.Context,
+	tx gorp.Tx,
+) (map[device.Key]map[slot][]string, error) {
+	var reads []ReadConfig
+	if err := gorp.NewRetrieve[uuid.UUID, ReadConfig]().
+		Entries(&reads).
+		Exec(ctx, tx); err != nil {
+		return nil, err
+	}
+	var writes []WriteConfig
+	if err := gorp.NewRetrieve[uuid.UUID, WriteConfig]().
+		Entries(&writes).
+		Exec(ctx, tx); err != nil {
+		return nil, err
+	}
+	out := make(map[device.Key]map[slot][]string)
+	add := func(dev device.Key, s slot, node string) {
+		if node == "" {
+			return
+		}
+		if out[dev] == nil {
+			out[dev] = make(map[slot][]string)
+		}
+		if !slices.Contains(out[dev][s], node) {
+			out[dev][s] = append(out[dev][s], node)
+		}
+	}
+	for _, cfg := range reads {
+		for _, ch := range cfg.Channels {
+			if ch.Field == "" {
+				add(cfg.Device, slot{channel: ch.Channel}, ch.NodeID)
+			}
+		}
+	}
+	for _, cfg := range writes {
+		for _, ch := range cfg.Channels {
+			add(cfg.Device, slot{write: true, channel: ch.CmdChannel}, ch.NodeID)
+		}
+	}
+	return out, nil
+}
+
+// nodeOf returns the node ID of the channel map key, given the nodes that tasks bind to
+// its channel. When tasks name more than one node, it prefers those whose camel case
+// matches camel(key), then the smallest. With no task node it returns camel(key).
+func nodeOf(key string, nodes []string) string {
+	want := camel(key)
+	best, bestMatch := "", false
+	for _, n := range nodes {
+		match := camel(n) == want
+		if best == "" || (match && !bestMatch) || (match == bestMatch && n < best) {
+			best, bestMatch = n, match
+		}
+	}
+	if best == "" {
+		return want
+	}
+	return best
 }
 
 // camel returns the node ID that the Console read back from the snake case key s.
@@ -103,7 +179,7 @@ func (m move) bind(
 	p legacyProperties,
 	key server.Key,
 ) error {
-	bindings := legacyBindings(p)
+	bindings := legacyBindings(p, m.nodes[d.Key])
 	indexes, err := m.indexes(ctx, bindings)
 	if err != nil {
 		return err
