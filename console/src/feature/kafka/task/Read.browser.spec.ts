@@ -2278,6 +2278,49 @@ describe("Kafka read form", () => {
         ]);
       });
 
+      it("should index a new key by the time field that the reused message gains", async () => {
+        const temperature = createField("temperature", "float");
+        const { draft, dev } = await renderRead({
+          fields: [temperature],
+          recordKey: "oven-1",
+        });
+        await screen.findByRole("treeitem", { name: /^temperature/ });
+        const [oven] = await retrieveRecords(draft.key);
+        const { held, release } = holdBatches(client);
+        const state = createInferredField("/state", "string", "string");
+        const shape = {
+          ...OVEN_SHAPE,
+          sources: ["oven-2"],
+          fields: [
+            ...OVEN_SHAPE.fields.slice(0, 2),
+            { ...state, enumLabels: ["OFF", "ON"] },
+          ],
+        };
+        const dialog = await openAddData(dev, { data: sampleOf(shape) });
+        await dialog.findByText(/^oven-1 of format/);
+        fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
+        fireEvent.click(dialog.getByRole("button", { name: /^Add \d+ fields?$/ }));
+        await waitFor(() => expect(held).toHaveBeenCalled());
+        const time = createTimeField();
+        await client.icds.dispatch(
+          oven.icd,
+          icd.insert({
+            path: ["messages", oven.messages[0].message, "payload", "fields"],
+            value: time,
+          }),
+        );
+        await screen.findByRole("treeitem", { name: /^time/ });
+        release();
+        const records = await waitFor(async () => {
+          const next = await retrieveRecords(draft.key);
+          expect(next).toHaveLength(2);
+          return next;
+        });
+        const [read] = records[1].messages;
+        expect(read.index).toBe(time.key);
+        expect(read.bindings.map(({ field }) => field)).toContain(time.key);
+      });
+
       it("should add no record for a new key whose reused message is removed", async () => {
         const { oven, held, release, statuses } = await startReuse();
         await removeMessage(oven);
