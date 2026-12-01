@@ -27,6 +27,7 @@
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/codec/errors.h"
+#include "driver/codec/json.h"
 #include "driver/errors/errors.h"
 #include "driver/icd/reader.h"
 
@@ -95,11 +96,12 @@ synnax::icd::UnsignedBinaryField byte_field(
 }
 
 /// @brief Config holds what Reader::create takes: the reads, the ICD that holds their
-/// messages, and their channels.
+/// messages, their channels, and the enumerations of their fields.
 struct Config {
     std::vector<synnax::icd::ReadMessage> reads;
     synnax::icd::ICD ic;
     std::map<synnax::channel::Key, synnax::channel::Channel> channels;
+    codec::Enumerations enumerations;
 
     /// @brief adds f to the first message, whose payload is a Payload, and binds it to
     /// ch.
@@ -121,10 +123,15 @@ struct Config {
             other.ic.messages.end()
         );
         this->channels.insert(other.channels.begin(), other.channels.end());
+        this->enumerations.insert(other.enumerations.begin(), other.enumerations.end());
     }
 
     [[nodiscard]] std::pair<Reader, x::errors::Error> create() const {
-        return Reader::create({{.ic = this->ic, .reads = this->reads}}, this->channels);
+        return Reader::create(
+            {{.ic = this->ic, .reads = this->reads}},
+            this->channels,
+            this->enumerations
+        );
     }
 };
 

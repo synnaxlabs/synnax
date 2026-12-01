@@ -178,6 +178,7 @@ std::pair<Receiver, x::errors::Error> receiver(
         positions,
         icds,
         channels,
+        {},
         datagram,
         std::move(now)
     );
@@ -683,6 +684,7 @@ TEST(Receiver, NamesEntryByPositionInTask) {
                   {3},
                   {cfg.ic},
                   cfg.channels,
+                  {},
                   false
         )
                   .second;
