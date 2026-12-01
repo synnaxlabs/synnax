@@ -275,14 +275,18 @@ Transport::Transport(
         ::api::certificate::pb::RetrieveRequest,
         ::api::certificate::pb::RetrieveResponse,
         grpc::certificate::CertificateRetrieveService>>(pool, base_target);
-    this->certificate_set = std::make_shared<freighter::grpc::UnaryClient<
-        grpc::certificate::SetRequest,
-        grpc::certificate::SetResponse,
-        grpc::certificate::CertificateSetService>>(pool, base_target);
+    this->certificate_create = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::certificate::CreateRequest,
+        grpc::certificate::CreateResponse,
+        grpc::certificate::CertificateCreateService>>(pool, base_target);
     this->certificate_refresh = std::make_shared<freighter::grpc::UnaryClient<
         grpc::certificate::RefreshRequest,
         google::protobuf::Empty,
         grpc::certificate::CertificateRefreshService>>(pool, base_target);
+    this->certificate_dispatch = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::certificate::DispatchRequest,
+        google::protobuf::Empty,
+        grpc::certificate::CertificateDispatchService>>(pool, base_target);
     this->certificate_delete = std::make_shared<freighter::grpc::UnaryClient<
         grpc::certificate::DeleteRequest,
         google::protobuf::Empty,
@@ -366,8 +370,9 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     secret_retrieve->use(mw);
     secret_resolve->use(mw);
     certificate_retrieve->use(mw);
-    certificate_set->use(mw);
+    certificate_create->use(mw);
     certificate_refresh->use(mw);
+    certificate_dispatch->use(mw);
     certificate_delete->use(mw);
     arc_create->use(mw);
     arc_retrieve->use(mw);
