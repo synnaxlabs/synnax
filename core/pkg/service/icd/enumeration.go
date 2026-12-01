@@ -62,6 +62,17 @@ func linkedFields(ic ICD) []linkedField {
 	return out
 }
 
+// linkedEnumerations returns the key of each enumeration that a field of ic links,
+// once, in field order.
+func linkedEnumerations(ic ICD) []enumeration.Key {
+	fields := linkedFields(ic)
+	keys := make([]enumeration.Key, 0, len(fields))
+	for _, f := range fields {
+		keys = append(keys, f.states.Enumeration)
+	}
+	return lo.Uniq(keys)
+}
+
 // statesOf returns the states of f, or nil when f links no enumeration.
 func statesOf(f JSONField) *States {
 	switch v := f.Variant.(type) {
@@ -119,15 +130,8 @@ func newEnumerationReference(
 	enumerations *enumeration.Service,
 ) *gorp.KeyReference[Key, ICD, enumeration.Key] {
 	return enumeration.NewReference(enumerations, enumeration.ReferenceConfig[Key, ICD]{
-		Name: "enumeration",
-		Targets: func(ic *ICD) []enumeration.Key {
-			fields := linkedFields(*ic)
-			keys := make([]enumeration.Key, 0, len(fields))
-			for _, f := range fields {
-				keys = append(keys, f.states.Enumeration)
-			}
-			return lo.Uniq(keys)
-		},
+		Name:    "enumeration",
+		Targets: func(ic *ICD) []enumeration.Key { return linkedEnumerations(*ic) },
 		Entries: func(ic *ICD, target enumeration.Key) []enumeration.EntryRef {
 			var refs []enumeration.EntryRef
 			for _, f := range linkedFields(*ic) {

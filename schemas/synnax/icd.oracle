@@ -658,7 +658,7 @@ ICD struct {
         how to parse each one.
     """
     @go entry
-    @go imex
+    @go imex       hand
     @go marshal
     @go migrate
     @resource type "icd"
