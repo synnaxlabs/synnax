@@ -94,13 +94,13 @@ var _ = Describe("Writer", func() {
 	}
 
 	Describe("Create", func() {
-		It("Should mint a key and write an unknown status", func(ctx SpecContext) {
+		It("Should mint a key and write a pending status", func(ctx SpecContext) {
 			m := create(ctx)
 			Expect(m.Key).ToNot(Equal(uuid.Nil()))
 			Expect(retrieve(ctx, m.Key).Interface).To(Equal("eth0"))
 			s := statusOf(ctx, m)
-			Expect(s.Variant).To(Equal(status.VariantWarning))
-			Expect(s.Message).To(Equal("Status unknown"))
+			Expect(s.Variant).To(Equal(status.VariantInfo))
+			Expect(s.Message).To(Equal("Waiting for the Driver"))
 			Expect(s.Details).
 				To(Equal(master.StatusDetails{Rack: m.Rack, Master: m.Key}))
 		})
@@ -171,14 +171,14 @@ var _ = Describe("Writer", func() {
 			Expect(statusOf(ctx, m).Details.Rack).To(Equal(other.Key))
 		})
 
-		It("Should write an unknown status when the status is missing", func(
+		It("Should write a pending status when the status is missing", func(
 			ctx SpecContext,
 		) {
 			m := create(ctx)
 			Expect(stat.NewWriter(tx).DeleteOwned(ctx, m.ResourceID())).To(Succeed())
 			Expect(rename(ctx, m.Key, "Renamed")).To(Succeed())
 			s := statusOf(ctx, m)
-			Expect(s.Message).To(Equal("Status unknown"))
+			Expect(s.Message).To(Equal("Waiting for the Driver"))
 			Expect(s.Name).To(Equal("Renamed"))
 		})
 	})

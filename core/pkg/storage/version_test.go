@@ -24,7 +24,7 @@ import (
 // openAt opens a Layer on dir as a Core of the given version, then closes it.
 func openAt(ctx context.Context, dir, version string) {
 	GinkgoHelper()
-	Expect(openLayer(ctx, dir, version).Close()).To(Succeed())
+	Expect(openLayer(ctx, dir, version).Close(ctx)).To(Succeed())
 }
 
 func recordedVersion(dir string) string {

@@ -54,7 +54,7 @@ var _ = Describe("Commander", func() {
 			Exec:    exec,
 			Message: "Listed files",
 		}))
-		DeferCleanup(func() { Expect(c.Stop(false)).To(Succeed()) })
+		DeferCleanup(func() { Expect(c.Stop()).To(Succeed()) })
 		return c
 	}
 
@@ -248,7 +248,7 @@ var _ = Describe("Commander", func() {
 				})
 				run(ctx, c, "list")
 				Eventually(started).Should(BeClosed())
-				Expect(c.Stop(false)).To(Succeed())
+				Expect(c.Stop()).To(Succeed())
 				stat := retrieveStatus[task.StatusDetails](ctx, t.ResourceID())
 				Expect(stat.Details.Cmd).To(Equal(driver.NoCommand))
 			})
@@ -257,7 +257,7 @@ var _ = Describe("Commander", func() {
 			c := open(func(context.Context, task.Command) (msgpack.EncodedJSON, error) {
 				return nil, nil
 			})
-			Expect(c.Stop(false)).To(Succeed())
+			Expect(c.Stop()).To(Succeed())
 			Expect(answer(ctx, run(ctx, c, "list")).Variant).
 				To(Equal(status.VariantSuccess))
 		})

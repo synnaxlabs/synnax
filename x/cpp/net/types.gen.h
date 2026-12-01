@@ -19,16 +19,47 @@
 
 namespace x::net {
 
+struct BindAddress;
 struct Address;
+struct Endpoint;
+
+using IP = std::string;
+
+using Host = std::string;
+
+/// @brief BindAddress is the local IP address and port that a socket binds.
+struct BindAddress {
+    /// @brief host is the IP address of the local interface to bind. Absent binds every
+    /// interface.
+    std::optional<IP> host;
+    /// @brief port is the local port to bind. Absent lets the operating system pick
+    /// one.
+    std::optional<std::uint16_t> port;
+
+    static BindAddress parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
 
 /// @brief Address is a host and an optional TCP port that a client connects to.
 struct Address {
     /// @brief host is the hostname or IP address.
-    std::string host;
+    Host host;
     /// @brief port is the TCP port. Absent takes the default port of the owner.
     std::optional<std::uint16_t> port;
 
     static Address parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief Endpoint is a host and a port that a client connects to, for a protocol with
+/// no default port.
+struct Endpoint {
+    /// @brief host is the hostname or IP address.
+    Host host;
+    /// @brief port is the TCP or UDP port.
+    std::uint16_t port = 0;
+
+    static Endpoint parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 }

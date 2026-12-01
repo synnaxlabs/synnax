@@ -194,7 +194,7 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Creates the environments. The Core gives each new environment an unknown status.
+   * Creates the environments. The Core gives each new environment a pending status.
    * @throws {ValidationError} if an environment is invalid or its key exists, or if it
    * names a rack that does not run Sift, a client certificate with no private key, or
    * a file certificate or secret of another rack.

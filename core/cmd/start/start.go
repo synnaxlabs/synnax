@@ -379,7 +379,7 @@ func BootupCore(
 			root,
 			"storage",
 			storageLayer.Run,
-			func(context.Context) error { return storageLayer.Close() },
+			storageLayer.Close,
 		)
 	}
 	if !ok(err, nil) {
@@ -397,7 +397,7 @@ func BootupCore(
 			storageLife,
 			"distribution",
 			distributionLayer.Run,
-			func(context.Context) error { return distributionLayer.Close() },
+			distributionLayer.Close,
 		)
 	}
 	if !ok(err, nil) {
@@ -496,6 +496,14 @@ func BootupCore(
 		return err
 	}
 
+	// The framer drops a command sent before the Driver takes commands.
+	select {
+	case <-serviceLayer.Driver.Ready():
+	case <-stop.Done():
+		return nil
+	case <-lifetimes.Failed():
+		return nil
+	}
 	rootServer, err := server.Serve(
 		server.Config{
 			Branches: []server.Branch{

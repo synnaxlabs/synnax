@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
+	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -86,9 +87,10 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	Start telem.TimeStamp
-	// AutoIndexPersistInterval is the interval at which commits to the index will be
-	// persisted. To persist every commit to guarantee minimal loss of data, set
-	// AutoIndexPersistInterval to AlwaysAutoPersist.
+	// AutoIndexPersistInterval is the least time between two syncs of auto commits. To
+	// sync every auto commit, so that no committed sample is lost, set it to
+	// AlwaysIndexPersistOnAutoCommit. A writer that does not auto commit syncs every
+	// commit.
 	//
 	// [OPTIONAL] - Defaults to 1s.
 	AutoIndexPersistInterval telem.TimeSpan
@@ -152,15 +154,13 @@ func (c Config) splitFree() (stored Config, free channel.Keys) {
 
 func (c Config) toStorage() cesium.WriterConfig {
 	return cesium.WriterConfig{
-		ControlSubject:           c.ControlSubject,
-		Channels:                 c.Keys.Uint32(),
-		Start:                    c.Start,
-		Authorities:              c.Authorities,
-		ErrOnUnauthorized:        c.ErrOnUnauthorized,
-		Mode:                     c.Mode,
-		EnableAutoCommit:         c.EnableAutoCommit,
-		AutoIndexPersistInterval: c.AutoIndexPersistInterval,
-		Sync:                     c.Sync,
+		ControlSubject:    c.ControlSubject,
+		Channels:          c.Keys.Uint32(),
+		Start:             c.Start,
+		Authorities:       c.Authorities,
+		ErrOnUnauthorized: c.ErrOnUnauthorized,
+		Mode:              c.Mode,
+		EnableAutoCommit:  c.EnableAutoCommit,
 	}
 }
 
@@ -214,15 +214,22 @@ func (c Config) Override(other Config) Config {
 
 // ServiceConfig is the configuration for opening a Writer Service.
 type ServiceConfig struct {
-	// FreeWrites is the write pipeline where samples from free channels should be
-	// written.
+	// Writes is where writers send every frame they write, for the relay to stream.
 	//
 	// [REQUIRED]
-	FreeWrites confluence.Inlet[relay.Response]
+	Writes confluence.Inlet[relay.Response]
+	// RelayStopped closes when the relay stops. Writes then skip the relay.
+	//
+	// [REQUIRED]
+	RelayStopped <-chan struct{}
 	// TS is the local time series store to write to.
 	//
 	// [REQUIRED]
 	TS *cesium.DB
+	// Clock times the AutoIndexPersistInterval of each writer. It must be monotonic.
+	//
+	// [OPTIONAL] - Defaults to xtime.Real.
+	Clock xtime.Clock
 	// Instrumentation is for logging, tracing, and metrics.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
@@ -234,15 +241,19 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 // Validate implements config.Config.
 func (cfg ServiceConfig) Validate() error {
 	v := validate.New("distribution.framer.writer")
-	v.NotNil("free_writes", cfg.FreeWrites)
+	v.NotNil("writes", cfg.Writes)
+	v.NotNil("relay_stopped", cfg.RelayStopped)
 	v.NotNil("ts", cfg.TS)
+	v.NotNil("clock", cfg.Clock)
 	return v.Error()
 }
 
 // Override implements config.Config.
 func (cfg ServiceConfig) Override(other ServiceConfig) ServiceConfig {
-	cfg.FreeWrites = override.Nil(cfg.FreeWrites, other.FreeWrites)
+	cfg.Writes = override.Nil(cfg.Writes, other.Writes)
+	cfg.RelayStopped = override.Nil(cfg.RelayStopped, other.RelayStopped)
 	cfg.TS = override.Nil(cfg.TS, other.TS)
+	cfg.Clock = override.Nil(cfg.Clock, other.Clock)
 	cfg.Instrumentation = override.Zero(cfg.Instrumentation, other.Instrumentation)
 	return cfg
 }
@@ -280,7 +291,7 @@ func (s *Service) SetFreeIndexResolver(r FreeIndexResolver) { s.resolver.Store(&
 
 // NewService opens the writer service using the given configuration.
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(ServiceConfig{}, cfgs...)
+	cfg, err := config.New(ServiceConfig{Clock: xtime.Real}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -455,4 +466,22 @@ func newSegment(
 	lo.Must0(seg.RouteInletTo(sequencerAddr))
 	lo.Must0(seg.RouteOutletFrom(synchronizerAddr))
 	return seg
+}
+
+// sendWrite sends res to writes, and skips it once relayStopped closes, so a write
+// never waits on a relay that stopped.
+func sendWrite(
+	ctx context.Context,
+	writes confluence.Inlet[relay.Response],
+	relayStopped <-chan struct{},
+	res relay.Response,
+) error {
+	select {
+	case writes.Inlet() <- res:
+		return nil
+	case <-relayStopped:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }

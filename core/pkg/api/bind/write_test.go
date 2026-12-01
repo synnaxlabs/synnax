@@ -470,7 +470,7 @@ var _ = Describe("Write", func() {
 				return rule{
 					write: func(ctx context.Context, tx gorp.Tx) error {
 						return svc.Ranger.NewWriter(tx).
-							AddLabels(ctx, r.Key, []label.Key{l.Key})
+							Apply(ctx, r.Key, insertRangeLabel(l.Key))
 					},
 					granted: []need{{access.ActionUpdate, r.ResourceID()}},
 					needed:  need{access.ActionRetrieve, l.ResourceID()},
@@ -693,7 +693,7 @@ var _ = Describe("Write", func() {
 			grant(ctx, u, access.ActionUpdate, r.ResourceID())
 			Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
 				return svc.Ranger.NewWriter(tx).
-					RemoveLabels(ctx, r.Key, []label.Key{l.Key})
+					Apply(ctx, r.Key, removeRangeLabel(l.Key))
 			})).To(Succeed())
 		},
 	)
@@ -1157,7 +1157,7 @@ var _ = Describe("Records placed in owned records", func() {
 				CertificatePath: "/var/lib/synnax/driver.der",
 				Rack:            rck.Key,
 			}}
-			return svc.Certificate.NewWriter(tx).Set(ctx, &cert, nil)
+			return svc.Certificate.NewWriter(tx).Create(ctx, &cert, nil)
 		})).To(Succeed())
 	})
 	newStatus := func() status.Status[any] {
@@ -1292,7 +1292,7 @@ var _ = Describe("Vouched records", func() {
 			if err := svc.Rack.NewWriter(tx).Create(ctx, &rck); err != nil {
 				return err
 			}
-			return svc.Secret.NewWriter(tx).Set(ctx, &s, []byte("sift-api-key"))
+			return svc.Secret.NewWriter(tx).Create(ctx, &s, []byte("sift-api-key"))
 		})).To(Succeed())
 		key = s.Base().Key
 	})
@@ -1355,7 +1355,7 @@ var _ = Describe("Vouched records", func() {
 			Pem:  certPEM,
 		}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Certificate.NewWriter(tx).Set(ctx, &c, []byte(keyPEM))
+			return svc.Certificate.NewWriter(tx).Create(ctx, &c, []byte(keyPEM))
 		})).To(Succeed())
 		return c.Base().Key
 	}
@@ -1630,3 +1630,19 @@ var _ = Describe("WriteUnchecked", func() {
 		Expect(labelExists(ctx, created.Key)).To(BeFalse())
 	})
 })
+
+// insertRangeLabel returns the action that adds the label to a range.
+func insertRangeLabel(l label.Key) ranger.Action {
+	return ranger.NewInsertAction(ranger.InsertPayload{
+		Path:  []string{"labels"},
+		Value: l.String(),
+	})
+}
+
+// removeRangeLabel returns the action that removes the label from a range.
+func removeRangeLabel(l label.Key) ranger.Action {
+	return ranger.NewRemoveAction(ranger.RemovePayload{
+		Path: []string{"labels"},
+		Key:  l.String(),
+	})
+}

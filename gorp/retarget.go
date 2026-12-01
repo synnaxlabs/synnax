@@ -226,7 +226,7 @@ func (r *registry) retargetHolders(
 			if o.only != nil && !o.only(referenceID(ref)) {
 				continue
 			}
-			deps, err := ref.dependents(ctx, tx, from)
+			deps, err := ref.dependentsOf(ctx, tx, from)
 			if err != nil {
 				return nil, err
 			}

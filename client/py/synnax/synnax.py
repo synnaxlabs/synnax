@@ -37,6 +37,7 @@ from synnax import (
     exceptions,
     framer,
     group,
+    http as http_,
     icd,
     imex as imex_,
     label,
@@ -342,6 +343,11 @@ class Synnax(framer.Client):
     def ethercat(self) -> ethercat_.Client:
         """The clients of the EtherCAT resources in the Core."""
         return ethercat_.Client(client=self._transport.unary)
+
+    @_Lazy
+    def http(self) -> http_.Client:
+        """The clients of the HTTP resources in the Core."""
+        return http_.Client(client=self._transport.unary)
 
     @_Lazy
     def ni(self) -> ni_.Client:

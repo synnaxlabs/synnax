@@ -100,6 +100,7 @@ type Service struct {
 	resolver readResolver
 	writes   writeResolver
 	closer   xio.MultiCloser
+	cfg      ServiceConfig
 }
 
 // OpenService opens the HTTP service with the provided configuration.
@@ -111,7 +112,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	channels := icd.ReadChannels(cfg.Channel)
-	s = &Service{resolver: readResolver{
+	s = &Service{cfg: cfg, resolver: readResolver{
 		icds:     cfg.ICD,
 		channels: channels,
 		reads:    read.NewResolver(cfg.ICD, channels),
