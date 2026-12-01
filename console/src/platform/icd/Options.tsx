@@ -26,6 +26,8 @@ import {
   hasWords,
   isLinkable,
   Mapping,
+  RAW_VALUES,
+  useStartValue,
   type Worded,
   WordValue,
 } from "@/platform/icd/States";
@@ -273,15 +275,22 @@ export interface OptionalProps {
 
 /**
  * Edits whether a field is optional, and its default when it is. An optional field
- * starts with the zero of its type, which is constant unless only a write uses it.
+ * starts with the zero of its type, which is constant unless only a write uses it. A
+ * field with words starts at the value of its first entry that has a word.
  */
 export const Optional = ({ path, field, direction }: OptionalProps): ReactElement => {
   const { set, remove, mode } = Form.useContext();
   const defaultPath = deep.variant(path, "type", field.type).default;
   const zeros = direction === "write" ? ZERO_DEFAULTS : CONSTANT_ZERO_DEFAULTS;
+  const start = useStartValue(field);
   const handleOptional = (optional: boolean) => {
-    if (optional) set(defaultPath, zeros[field.type]);
-    else remove(defaultPath);
+    if (!optional) return remove(defaultPath);
+    set(
+      defaultPath,
+      hasWords(field) && start != null
+        ? RAW_VALUES[field.type](start)
+        : zeros[field.type],
+    );
   };
   return (
     <>

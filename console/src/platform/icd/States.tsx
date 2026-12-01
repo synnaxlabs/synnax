@@ -52,10 +52,24 @@ export const hasWords = (field: icd.JSONField): field is Worded =>
   isLinkable(field) && field.states != null && field.states.words.length > 0;
 
 /** The raw value of a field of each type that holds an entry value. */
-const RAW_VALUES: Record<
+export const RAW_VALUES: Record<
   Linkable["type"],
   (value: number) => number | string | boolean
 > = { float: (v) => v, integer: String, unsigned: String, boolean: (v) => v !== 0 };
+
+/**
+ * @returns the value of the first entry of the field's enumeration that has a word,
+ * where a new default or fixed value starts. Undefined when the field has no words, or
+ * while its enumeration loads.
+ */
+export const useStartValue = (field: icd.JSONField | null): number | undefined => {
+  const states = field != null && hasWords(field) ? field.states : null;
+  const { data } = PEnumeration.useResult(
+    states == null ? null : { key: states.enumeration },
+  );
+  if (states == null) return undefined;
+  return data?.entries.find((e) => states.words.some((w) => w.entry === e.key))?.value;
+};
 
 export interface WordValueProps {
   /** The form path of the value, such as the default of the field. */
@@ -144,43 +158,59 @@ interface WordsProps {
 }
 
 /**
- * Edits the words of one entry, one input each. An entry with no word shows one empty
- * input: typing in it adds a word, and clearing an entry's only word removes it.
+ * Edits the words of one entry, one input each. An empty input holds no word: typing in
+ * it adds one, and clearing a word removes it but keeps its input.
  */
 const Words = ({ path, words, entry }: WordsProps): ReactElement => {
   const { set, mode } = Form.useContext();
-  const [added, setAdded] = useState<number>();
+  // The positions of the empty inputs among the inputs of the entry, in order.
+  const [holes, setHoles] = useState<number[]>([]);
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
   const own = words.flatMap((w, i) => (w.entry === entry.key ? [i] : []));
+  const empty = own.length === 0 && holes.length === 0 ? [0] : holes;
+  // The index of the word in each input, or undefined for an empty input.
+  const slots = empty.reduce<(number | undefined)[]>(
+    (all, n) => all.toSpliced(n, 0, undefined),
+    own,
+  );
   const editable = mode !== "preview";
   const setWords = (next: icd.Word[]): void => set(path.words, next);
   const without = (i: number): icd.Word[] => words.filter((_, j) => j !== i);
-  const handleChange = (i: number, text: string): void => {
-    if (i === words.length) return setWords([...words, { text, entry: entry.key }]);
-    if (text === "" && own.length === 1) return setWords(without(i));
-    set(path.words[i].text, text);
+  const handleChange = (n: number, text: string): void => {
+    const i = slots[n];
+    if (i != null && text !== "") return set(path.words[i].text, text);
+    if (i != null) {
+      setHoles([...holes, n].sort((a, b) => a - b));
+      return setWords(without(i));
+    }
+    if (text === "") return;
+    setHoles(holes.filter((h) => h !== n));
+    const next = slots.slice(n + 1).find((j) => j != null) ?? words.length;
+    setWords(words.toSpliced(next, 0, { text, entry: entry.key }));
   };
   const handleAdd = (): void => {
-    setAdded(words.length);
-    setWords([...words, { text: "", entry: entry.key }]);
+    const last = slots.length - 1;
+    // An empty last input takes the focus. A new one takes it as it mounts.
+    if (slots[last] == null) return inputs.current[last]?.focus();
+    setHoles([...holes, slots.length]);
   };
   const handleRemove = (n: number): void => {
-    setWords(without(own[n]));
-    // The next word moves into the input of a removed word. The last word has none.
-    inputs.current[Math.min(n, own.length - 2)]?.focus();
+    const i = slots[n];
+    setHoles(holes.flatMap((h) => (h === n ? [] : [h > n ? h - 1 : h])));
+    if (i != null) setWords(without(i));
+    // The next input moves into the place of a removed one. The last input has none.
+    inputs.current[Math.min(n, slots.length - 2)]?.focus();
   };
-  // The empty input of an entry with no word stands for the word a typed text adds.
-  const slots = own.length === 0 ? [words.length] : own;
   const label = `${entry.name} word`;
   return (
     <div className={CSS.BE("icd-states", "words")}>
       {slots.map((i, n) => (
         <Fragment key={n}>
           <Word
-            path={path.words[i].text}
+            path={path.words[i ?? words.length].text}
             label={label}
-            onChange={(text) => handleChange(i, text)}
-            autoFocus={i === added}
+            onChange={(text) => handleChange(n, text)}
+            autoFocus={holes.includes(n)}
             ref={(input) => {
               inputs.current[n] = input;
             }}
@@ -198,7 +228,7 @@ const Words = ({ path, words, entry }: WordsProps): ReactElement => {
             )}
           </span>
           <span>
-            {editable && own.length > 1 && (
+            {editable && slots.length > 1 && (
               <Button.Button
                 variant="text"
                 size="small"

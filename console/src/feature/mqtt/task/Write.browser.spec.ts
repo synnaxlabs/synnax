@@ -896,6 +896,41 @@ describe("MQTT Write form", () => {
       );
     });
 
+    it("should start the fixed value of a field with words at the first entry with a word", async () => {
+      const e = await client.enumerations.create({
+        name: uniqueName("Level"),
+        entries: [
+          { key: "low", value: 1, name: "Low" },
+          { key: "high", value: 2, name: "High" },
+        ],
+      });
+      const level = createField("level", "integer", {
+        states: { enumeration: e.key, words: [{ text: "HIGH", entry: "high" }] },
+      });
+      const setpoint = createField("setpoint", "float");
+      const { draft } = await renderPayload({
+        format: "json",
+        fields: [setpoint, level],
+      });
+      const group = await fieldGroup(level.name);
+      await screen.findByText("High");
+      fireEvent.click(group.getByRole("button", { name: "Value" }));
+      expect(await screen.findByRole("button", { name: /^Value.*HIGH/ })).toBeTruthy();
+      await waitFor(async () =>
+        expect((await retrieveTargets(draft.key))[0]).toMatchObject({
+          message: {
+            bindings: expect.arrayContaining([
+              {
+                type: "value",
+                field: level.key,
+                value: { type: "integer", value: "2" },
+              },
+            ]),
+          },
+        }),
+      );
+    });
+
     it("should add a binary field after the last bit from the menu of a target, with the focus on its name", async () => {
       const count = icd.binaryFieldZ.parse({
         key: uuid.create(),

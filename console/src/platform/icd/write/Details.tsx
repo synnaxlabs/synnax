@@ -38,7 +38,7 @@ import { OpenInEditor } from "@/platform/icd/OpenInEditor";
 import { DefaultText } from "@/platform/icd/Options";
 import { rawBounds } from "@/platform/icd/range";
 import { type Field, fieldsPath, jsonFields } from "@/platform/icd/read";
-import { hasWords, WordValue } from "@/platform/icd/States";
+import { hasWords, useStartValue, WordValue } from "@/platform/icd/States";
 import { ValueField } from "@/platform/icd/ValueField";
 import { unselected } from "@/platform/icd/write/write";
 import { Task } from "@/platform/task";
@@ -56,18 +56,27 @@ const whole = ({ lower, upper }: bounds.Bounds, floor = -Infinity): bounds.Bound
   upper: Math.floor(upper),
 });
 
-/** The fixed value that a field starts with, one the Core accepts when one fits. */
+/**
+ * The fixed value that a field starts with: start, the value of the first entry of a
+ * field with words, or else one the Core accepts when one fits.
+ */
 const INITIAL_VALUES: {
-  [K in payload.Kind]: (field: Field) => Extract<icd.WriteValue, { type: K }>;
+  [K in payload.Kind]: (
+    field: Field,
+    start?: number,
+  ) => Extract<icd.WriteValue, { type: K }>;
 } = {
-  float: (f) => ({ type: "float", value: nearZero(rawBounds(f)) }),
-  integer: (f) => ({ type: "integer", value: String(nearZero(whole(rawBounds(f)))) }),
-  unsigned: (f) => ({
+  float: (f, start) => ({ type: "float", value: start ?? nearZero(rawBounds(f)) }),
+  integer: (f, start) => ({
+    type: "integer",
+    value: String(start ?? nearZero(whole(rawBounds(f)))),
+  }),
+  unsigned: (f, start) => ({
     type: "unsigned",
-    value: String(nearZero(whole(rawBounds(f), 0))),
+    value: String(start ?? nearZero(whole(rawBounds(f), 0))),
   }),
   string: () => ({ type: "string", value: "" }),
-  boolean: () => ({ type: "boolean", value: false }),
+  boolean: (_, start) => ({ type: "boolean", value: start != null && start !== 0 }),
   timestamp: () => ({
     type: "timestamp",
     value: TimeStamp.now().truncate(TimeSpan.SECOND),
@@ -168,6 +177,7 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
   const payloadPath = PICD.formPath.messages[message].payload;
   const field = PForm.useFieldValue(fieldsPath(message)[key], { ctx: format });
   const json = "pointer" in field ? field : null;
+  const start = useStartValue(json);
   const bindings = PForm.useFieldValue(path);
   const i = bindings.findIndex((b) => b.field === key);
   const binding = i >= 0 ? bindings[i] : undefined;
@@ -190,7 +200,11 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
     const next: icd.WriteBinding =
       mode === "channel"
         ? { type: "channel", field: key, channel: 0 }
-        : { type: "value", field: key, value: INITIAL_VALUES[valueKind(field)](field) };
+        : {
+            type: "value",
+            field: key,
+            value: INITIAL_VALUES[valueKind(field)](field, start),
+          };
     set(path, bound ? bindings.with(i, next) : [...bindings, next]);
   };
   const rename = (renamed: icd.JSONField, name: string) => {

@@ -1537,6 +1537,91 @@ describe("ICD editor", () => {
       expect(document.activeElement).toBe(left);
     });
 
+    it("should store no word until the user types in an added input", async () => {
+      const e = await createValve();
+      const ic = await createLinkedICD({
+        enumeration: e.key,
+        words: [{ text: "OPEN", entry: "open" }],
+      });
+      await renderEditor(ic);
+      await openOptions(1);
+      fireEvent.click(await screen.findByRole("button", { name: "Add Open word" }));
+      fireEvent.click(screen.getByRole("button", { name: "Add Open word" }));
+      const inputs = screen.getAllByRole("textbox", { name: "Open word" });
+      expect(inputs).toHaveLength(2);
+      expect(document.activeElement).toBe(inputs[1]);
+      fireEvent.change(inputs[1], { target: { value: "OPENED" } });
+      await waitFor(async () =>
+        expect(await retrieveJSONField(ic.key)).toMatchObject({
+          states: {
+            words: [
+              { text: "OPEN", entry: "open" },
+              { text: "OPENED", entry: "open" },
+            ],
+          },
+        }),
+      );
+    });
+
+    it("should remove a cleared word and keep its input for a new word", async () => {
+      const e = await createValve();
+      const ic = await createLinkedICD({
+        enumeration: e.key,
+        words: [
+          { text: "OPEN", entry: "open" },
+          { text: "OPENED", entry: "open" },
+        ],
+      });
+      await renderEditor(ic);
+      await openOptions(1);
+      const [first] = await screen.findAllByRole("textbox", { name: "Open word" });
+      fireEvent.change(first, { target: { value: "" } });
+      await waitFor(async () =>
+        expect(await retrieveJSONField(ic.key)).toMatchObject({
+          states: { words: [{ text: "OPENED", entry: "open" }] },
+        }),
+      );
+      const [kept, second] = screen.getAllByRole("textbox", { name: "Open word" });
+      expect(kept).toBe(first);
+      expect(kept).toHaveProperty("value", "");
+      expect(second).toHaveProperty("value", "OPENED");
+      fireEvent.change(kept, { target: { value: "SHUT" } });
+      await waitFor(async () =>
+        expect(await retrieveJSONField(ic.key)).toMatchObject({
+          states: {
+            words: [
+              { text: "SHUT", entry: "open" },
+              { text: "OPENED", entry: "open" },
+            ],
+          },
+        }),
+      );
+    });
+
+    it("should start the default of a field with words at the first entry with a word", async () => {
+      const e = await client.enumerations.create({
+        name: uniqueName("Level"),
+        entries: [
+          { key: "low", value: 1, name: "Low" },
+          { key: "high", value: 2, name: "High" },
+        ],
+      });
+      const ic = await createLinkedICD({
+        enumeration: e.key,
+        words: [{ text: "HIGH", entry: "high" }],
+      });
+      await renderEditor(ic);
+      await openOptions(1);
+      await screen.findByRole("list", { name: "Entries" });
+      fireEvent.click(screen.getByRole("checkbox", { name: "Optional" }));
+      await waitFor(async () =>
+        expect(await retrieveJSONField(ic.key)).toMatchObject({ default: "2" }),
+      );
+      expect(
+        await screen.findByRole("button", { name: /^Default.*HIGH/ }),
+      ).toBeTruthy();
+    });
+
     it("should take the value of the entry whose word the user picks as the default", async () => {
       const e = await client.enumerations.create({
         name: uniqueName("Level"),
