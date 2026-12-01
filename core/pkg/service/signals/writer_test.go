@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -127,11 +128,16 @@ var _ = Describe("Run", func() {
 		}).Should(BeTrue())
 		createWithAction(ctx, "last")
 		Expect(sigs.Close()).To(Succeed())
-		Expect(errs).To(Receive(BeNil()))
-		Expect(receiveSamples(responses)).To(ContainElement(
-			WithTransform(func(b []byte) string { return string(b) },
-				ContainSubstring(`"name":"last"`)),
-		))
+		Eventually(errs).Should(Receive(BeNil()))
+		Eventually(func(g Gomega) {
+			var res framer.StreamerResponse
+			g.Expect(responses.Outlet()).To(Receive(&res))
+			var samples []string
+			for s := range res.Frame.SeriesAt(0).Samples() {
+				samples = append(samples, string(s))
+			}
+			g.Expect(samples).To(ContainElement(ContainSubstring(`"name":"last"`)))
+		}, 5*time.Second).Should(Succeed())
 	})
 
 	It("Should return an error when called after Close", func(ctx SpecContext) {
@@ -153,8 +159,8 @@ var _ = Describe("Run", func() {
 			Channel: channelSvc,
 			Framer:  nodeFramer,
 		}))
-		runCtx, cancel := context.WithCancel(ctx)
-		cancel()
+		runCtx, cancel := context.WithCancelCause(ctx)
+		cancel(errors.New("stopped by spec"))
 		Expect(empty.Run(runCtx)).To(Succeed())
 	})
 })
