@@ -335,6 +335,7 @@ var _ = Describe("Metrics", func() {
 					HostKey:            dist.Identity.HostKey,
 					DB:                 dist.DB,
 					Storage:            dist.Storage,
+					Status:             statusSvc,
 					CollectionInterval: 10 * time.Millisecond,
 					NewTicker: func(time.Duration) (<-chan time.Time, func()) {
 						return ticks, func() {}
