@@ -49,7 +49,7 @@ var _ = Describe("Delete", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		layer = MustOpen(svctestutil.OpenLayer(ctx, node))
+		layer = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 		proj = project.Project{Name: "Impact"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Project.NewWriter(tx).Create(ctx, &proj)
