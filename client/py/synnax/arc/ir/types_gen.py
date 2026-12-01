@@ -210,6 +210,8 @@ class Scope(BaseModel):
 
     Attributes:
         key: Is the scope identifier.
+        label: Is the text that a status shows for the scope. A scope with no label is
+            not shown.
         mode: Defines whether this scope runs steps in parallel or sequentially.
         liveness: Defines whether this scope is continuously active or must be
             activated.
@@ -224,6 +226,7 @@ class Scope(BaseModel):
     """
 
     key: str
+    label: str
     mode: ScopeMode
     liveness: Liveness
     activations: list[Activation] = Field(default_factory=list)

@@ -475,6 +475,9 @@ struct Member {
 struct Scope {
     /// @brief key is the scope identifier.
     std::string key;
+    /// @brief label is the text that a status shows for the scope. A scope with no
+    /// label is not shown.
+    std::string label;
     /// @brief mode defines whether this scope runs steps in parallel or sequentially.
     ScopeMode mode = {};
     /// @brief liveness defines whether this scope is continuously active or must be

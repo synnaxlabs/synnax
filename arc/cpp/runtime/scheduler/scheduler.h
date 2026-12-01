@@ -51,8 +51,9 @@ using ErrorHandler = std::function<void(const ir::Node &, const x::errors::Error
 inline const ErrorHandler noop_handler = [](const ir::Node &,
                                             const x::errors::Error &) {};
 
-/// @brief the path of an active top-level scope: its key, then the key of each active
-/// step below it, down to a step that is not a sequence.
+/// @brief the path of an active top-level scope: its label, then the label of each
+/// active step below it, down to a step that is not a sequence. A scope with no label
+/// adds nothing.
 using Path = std::vector<std::string>;
 
 /// @brief receives the active paths of a program, as active_paths returns them.
@@ -336,16 +337,16 @@ public:
         std::vector<Path> out;
         for (const auto &m: this->scopes[0].members) {
             if (m.scope == NO_INDEX || !this->scopes[m.scope].active) continue;
-            const ScopeState *sc = &this->scopes[m.scope];
-            Path path{sc->ir.key};
-            while (sc->ir.mode == ir::ScopeMode::Sequential &&
-                   sc->active_step != NO_INDEX) {
-                const auto &step = sc->members[sc->active_step];
-                if (step.scope == NO_INDEX) break;
-                path.push_back(step.key);
-                sc = &this->scopes[step.scope];
+            Path path;
+            for (auto index = m.scope; index != NO_INDEX;) {
+                const ScopeState &sc = this->scopes[index];
+                if (!sc.ir.label.empty()) path.push_back(sc.ir.label);
+                if (sc.ir.mode != ir::ScopeMode::Sequential ||
+                    sc.active_step == NO_INDEX)
+                    break;
+                index = sc.members[sc.active_step].scope;
             }
-            out.push_back(std::move(path));
+            if (!path.empty()) out.push_back(std::move(path));
         }
         return out;
     }

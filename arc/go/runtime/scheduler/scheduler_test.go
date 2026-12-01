@@ -4113,6 +4113,7 @@ var _ = Describe("Scheduler", func() {
 					Target: exitTarget(),
 				},
 			)
+			firstScope.Label, secondScope.Label, main.Label = "first", "second", "main"
 			main.Activations = []ir.Activation{{
 				On:   ir.Handle{Node: "trigger", Param: "output"},
 				Kind: ir.EdgeKindConditional,

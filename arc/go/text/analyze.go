@@ -122,6 +122,10 @@ type shellBuilder struct {
 	outer *[]ir.Transition
 	// run holds the copies that the line at the top level starts.
 	run *run
+	// lines maps the key of each top-level scope to the source line that starts it.
+	lines map[string]int
+	// runs holds the key of each scope that holds the copies of one top-level line.
+	runs set.Set[string]
 	// synthByAST maps each anonymous-body declaration to its synth scope, keyed by
 	// the declaration's parser node.
 	synthByAST map[antlr.ParserRuleContext]*symbol.Symbol
@@ -177,6 +181,8 @@ func newShellBuilder(
 		activations: map[string][]ir.Activation{},
 		synthByAST:  synthByAST,
 		varNodes:    map[*symbol.Symbol]varEntry{},
+		lines:       map[string]int{},
+		runs:        set.Set[string]{},
 	}
 }
 
@@ -349,6 +355,7 @@ type copyID struct {
 // topLevel lowers the body that a top-level line starts, with each body it exits to.
 func (s *shellBuilder) topLevel(
 	kg *keyGenerator,
+	line int,
 	lower func() (ir.Scope, bool),
 ) (ir.Scope, bool) {
 	if s.run != nil {
@@ -360,11 +367,84 @@ func (s *shellBuilder) topLevel(
 	}
 	defer func() { s.run = nil }()
 	first, ok := lower()
-	if !ok || len(s.run.exited) == 0 {
-		return first, ok
+	if !ok {
+		return first, false
+	}
+	if len(s.run.exited) == 0 {
+		s.lines[first.Key] = line
+		return first, true
 	}
 	// A declared name has no "$", so the key cannot match one.
-	return s.run.scope(kg.generate("$run", ""), first), true
+	scope := s.run.scope(kg.generate("$run", ""), first)
+	s.lines[scope.Key] = line
+	s.runs.Add(scope.Key)
+	return scope, true
+}
+
+// labelScopes gives each scope in members the label that a status shows for it.
+func labelScopes(members ir.Members, shell *shellBuilder) {
+	// started returns the copy that the line of a top-level scope starts.
+	started := func(top *ir.Scope) *ir.Scope {
+		if shell.runs.Contains(top.Key) {
+			return top.Steps[0].Scope
+		}
+		return top
+	}
+	starts := map[string]int{}
+	for _, m := range members {
+		if m.Scope != nil {
+			starts[started(m.Scope).Label]++
+		}
+	}
+	hidden := set.Set[*ir.Scope]{}
+	for _, m := range members {
+		if m.Scope == nil {
+			continue
+		}
+		name := started(m.Scope).Label
+		if name == "" {
+			// An anonymous body shows its own key, so the scope of its line shows none.
+			if shell.runs.Contains(m.Scope.Key) {
+				hidden.Add(m.Scope)
+			}
+			continue
+		}
+		// A step that is a copy of the started body shows only the name of its line.
+		for _, step := range m.Scope.Steps {
+			if shell.runs.Contains(m.Scope.Key) && step.Scope.Label == name {
+				step.Scope.Label = ""
+				hidden.Add(step.Scope)
+			}
+		}
+		m.Scope.Label = name
+		if starts[name] > 1 {
+			m.Scope.Label = fmt.Sprintf("%s[%d]", name, shell.lines[m.Scope.Key])
+		}
+	}
+	for _, m := range members {
+		if m.Scope != nil {
+			labelWithKey(m.Scope, hidden)
+		}
+	}
+}
+
+// labelWithKey gives scope and each scope in it its key as a label, if it has none.
+func labelWithKey(scope *ir.Scope, hidden set.Set[*ir.Scope]) {
+	if scope.Label == "" && !hidden.Contains(scope) {
+		scope.Label = scope.Key
+	}
+	for _, stratum := range scope.Strata {
+		for _, m := range stratum {
+			if m.Scope != nil {
+				labelWithKey(m.Scope, hidden)
+			}
+		}
+	}
+	for _, m := range scope.Steps {
+		if m.Scope != nil {
+			labelWithKey(m.Scope, hidden)
+		}
+	}
 }
 
 // scope returns the sequential scope that holds first and each copy a line exits to.
@@ -585,7 +665,8 @@ func startBody[T antlr.ParserRuleContext](
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (flowNodeResult, bool) {
-	scope, ok := shell.topLevel(kg, func() (ir.Scope, bool) {
+	line := ctx.AST.GetStart().GetLine()
+	scope, ok := shell.topLevel(kg, line, func() (ir.Scope, bool) {
 		return lowerUse(ctx, body, kg, shell)
 	})
 	if !ok {
@@ -928,7 +1009,7 @@ func instantiate[T antlr.ParserRuleContext](
 	if !ok {
 		return ir.Scope{}, false
 	}
-	scope.Key = key
+	scope.Key, scope.Label = key, body.QualifiedName()
 	finishDispatchers(ctx.WithScope(body), bodyDispatchers(body, shell), kg, shell)
 	shell.bodyNodes = append(shell.bodyNodes, nodes...)
 	shell.edges = append(shell.edges, edges...)
@@ -954,7 +1035,7 @@ func checkDeclaration[T identifierAST](
 	scratch := newShellBuilder(shell.synthByAST)
 	scratch.varNodes = detachDispatchers(shell.varNodes)
 	kg := newKeyGenerator(new(ir.Functions), "")
-	_, ok = scratch.topLevel(kg, func() (ir.Scope, bool) {
+	_, ok = scratch.topLevel(kg, 0, func() (ir.Scope, bool) {
 		return instantiate(ctx, body, args, body.QualifiedName(), false, kg, scratch)
 	})
 	return ok
@@ -2116,6 +2197,7 @@ func analyzeUnit(
 	if !ok {
 		return unit{ir: i}, aCtx.Diagnostics
 	}
+	labelScopes(rootMembers, shell)
 
 	// Anonymous bodies live as members of their enclosing scope; their flat IR
 	// still registers in the program's global node and edge lists.
@@ -2257,7 +2339,8 @@ func lowerTopLevelItem(
 		return append(members, bodyMembers...), nodes, edges, true
 	}
 	if use := parser.InlineUse(item); use != nil {
-		scope, ok := shell.topLevel(kg, func() (ir.Scope, bool) {
+		line := use.GetStart().GetLine()
+		scope, ok := shell.topLevel(kg, line, func() (ir.Scope, bool) {
 			return lowerInline(aCtx, use, kg, shell)
 		})
 		// A body with no trigger at the top level runs from the start.
@@ -2276,7 +2359,8 @@ func lowerTopLevelItem(
 		nodes []ir.Node
 		edges []ir.Edge
 	)
-	scope, ok := shell.topLevel(kg, func() (scope ir.Scope, ok bool) {
+	line := decl.GetStart().GetLine()
+	scope, ok := shell.topLevel(kg, line, func() (scope ir.Scope, ok bool) {
 		scope, nodes, edges, ok = lowerDeclaration(aCtx.Child(decl), kg, shell)
 		return scope, ok
 	})

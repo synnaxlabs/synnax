@@ -202,8 +202,9 @@ func (f ErrorHandlerFunc) HandleError(ctx context.Context, nodeKey string, err e
 }
 
 // ScopeHandler receives the path of each active top-level scope of a program, in
-// program order. A path is the key of the top-level scope, then the key of each active
-// step below it, down to a step that is not a sequence.
+// program order. A path is the label of the top-level scope, then the label of each
+// active step below it, down to a step that is not a sequence. A scope with no label
+// adds nothing.
 type ScopeHandler func(ctx context.Context, paths [][]string)
 
 // SetScopeHandler configures the handler that receives the active paths at the end of
@@ -222,16 +223,19 @@ func (s *Scheduler) activePaths() [][]string {
 		if top == nil || !top.active {
 			continue
 		}
-		path := []string{top.ir.Key}
-		for sc := top; sc.ir.Mode == ir.ScopeModeSequential && sc.activeStep >= 0; {
-			step := &sc.members[sc.activeStep]
-			if step.scope == nil {
+		var path []string
+		for sc := top; sc != nil; {
+			if sc.ir.Label != "" {
+				path = append(path, sc.ir.Label)
+			}
+			if sc.ir.Mode != ir.ScopeModeSequential || sc.activeStep < 0 {
 				break
 			}
-			path = append(path, step.key)
-			sc = step.scope
+			sc = sc.members[sc.activeStep].scope
 		}
-		paths = append(paths, path)
+		if len(path) > 0 {
+			paths = append(paths, path)
+		}
 	}
 	return paths
 }

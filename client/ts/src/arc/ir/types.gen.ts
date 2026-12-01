@@ -215,6 +215,7 @@ export const memberZ: z.ZodType<Member> = z.object({
  */
 export type Scope = {
   key: string;
+  label: string;
   mode: ScopeMode;
   liveness: Liveness;
   activations: Activation[];
@@ -225,6 +226,11 @@ export type Scope = {
 export const scopeZ: z.ZodType<Scope> = z.object({
   /** key is the scope identifier. */
   key: z.string(),
+  /**
+   * label is the text that a status shows for the scope. A scope with no label is not
+   * shown.
+   */
+  label: z.string(),
   /** mode defines whether this scope runs steps in parallel or sequentially. */
   mode: scopeModeZ,
   /**
