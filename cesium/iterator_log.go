@@ -181,7 +181,7 @@ func (v *logView) load() {
 		v.freeze()
 	}
 	if v.live == 0 {
-		v.release(v.cur, 1)
+		v.release(v.cur)
 		v.e.unregister(count)
 		return
 	}
@@ -196,9 +196,9 @@ func (v *logView) load() {
 		// count that v holds already.
 		v.e.unregister(count)
 	}
-	v.use(count, 1)
+	v.use(count)
 	if v.loaded {
-		v.release(v.cur, 1)
+		v.release(v.cur)
 	}
 	v.cur, v.loaded = count, true
 }
@@ -351,25 +351,25 @@ func (v *logView) files(i int) []string {
 	return names
 }
 
-// use adds n uses of the load of count.
-func (v *logView) use(count uint64, n int) {
+// use adds a use of the load of count.
+func (v *logView) use(count uint64) {
 	for i := range v.loads {
 		if v.loads[i].count == count {
-			v.loads[i].uses += n
+			v.loads[i].uses++
 			return
 		}
 	}
-	v.loads = append(v.loads, viewLoad{count: count, uses: n})
+	v.loads = append(v.loads, viewLoad{count: count, uses: 1})
 }
 
-// release drops n uses of the load of count, and unregisters the count after its last
+// release drops a use of the load of count, and unregisters the count after its last
 // use. It panics when v holds no use of count.
-func (v *logView) release(count uint64, n int) {
+func (v *logView) release(count uint64) {
 	for i := range v.loads {
 		if v.loads[i].count != count {
 			continue
 		}
-		if v.loads[i].uses -= n; v.loads[i].uses == 0 {
+		if v.loads[i].uses--; v.loads[i].uses == 0 {
 			v.loads = slices.Delete(v.loads, i, i+1)
 			v.e.unregister(count)
 		}
@@ -389,7 +389,7 @@ func (v *logView) close() error {
 		return nil
 	}
 	if v.loaded && v.live > 0 {
-		v.release(v.cur, 1)
+		v.release(v.cur)
 	}
 	for _, names := range v.held {
 		v.e.unhold(names)
@@ -499,10 +499,10 @@ func (c *logCursor) load() {
 	ch, parts, from, counted := c.view.channel(c.slot)
 	if c.view.data(c.slot) && (counted != c.counted || from != c.from) {
 		if counted {
-			c.view.use(from, 1)
+			c.view.use(from)
 		}
 		if c.counted {
-			c.view.release(c.from, 1)
+			c.view.release(c.from)
 		}
 		c.from, c.counted = from, counted
 	}
@@ -702,7 +702,7 @@ func (c *logCursor) Close() error {
 		return err
 	}
 	if c.counted {
-		c.view.release(c.from, 1)
+		c.view.release(c.from)
 		c.counted = false
 	}
 	return errors.Join(err, c.view.close())
