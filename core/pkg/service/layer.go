@@ -1456,6 +1456,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 var typedDevices = []resource.Type{
 	resource.TypeNIDevice,
 	resource.TypeOPCUAServer,
+	resource.TypeModbusServer,
 	resource.TypeLabjackDevice,
 	resource.TypeHTTPServer,
 	resource.TypeEtherCATSlave,
