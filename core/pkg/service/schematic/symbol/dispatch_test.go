@@ -17,9 +17,9 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	namedcolor "github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	grouptestutil "github.com/synnaxlabs/synnax/pkg/service/group/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
@@ -57,7 +57,7 @@ var _ = Describe("Dispatch", func() {
 		groupSvc = MustOpen(
 			group.OpenService(
 				ctx,
-				group.ServiceConfig{DB: db, NameRules: grouptestutil.NameRules()},
+				group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
 			),
 		)
 		svc = MustOpen(symbol.OpenService(ctx, symbol.ServiceConfig{

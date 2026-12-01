@@ -17,8 +17,8 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	grouptestutil "github.com/synnaxlabs/synnax/pkg/service/group/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -42,7 +42,7 @@ var _ = Describe("Retrieve", func() {
 				ctx,
 				group.ServiceConfig{
 					DB:        retrieveDB,
-					NameRules: grouptestutil.NameRules(),
+					NameRules: channeltestutil.NameRules(),
 				},
 			),
 		)

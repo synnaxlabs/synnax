@@ -25,8 +25,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	grouptestutil "github.com/synnaxlabs/synnax/pkg/service/group/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -73,7 +73,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	groupSvc = MustOpen(
 		group.OpenService(
 			ctx,
-			group.ServiceConfig{DB: db, NameRules: grouptestutil.NameRules()},
+			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
 		),
 	)
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{

@@ -134,7 +134,7 @@ WhereInput = TypedDict(
         "is_index": filter.BoolInput,
         "internal": filter.BoolInput,
         "virtual": bool,
-        "path": filter.Set[str],
+        "path": filter.SetInput[str],
         "groups": group_.Key | list[group_.Key],
         "grouped": bool,
     },

@@ -25,10 +25,10 @@ import (
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	grouptestutil "github.com/synnaxlabs/synnax/pkg/service/group/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
@@ -76,7 +76,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	groupSvc := MustOpen(
 		group.OpenService(
 			ctx,
-			group.ServiceConfig{DB: db, NameRules: grouptestutil.NameRules()},
+			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
 		),
 	)
 	labelSvc = MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))

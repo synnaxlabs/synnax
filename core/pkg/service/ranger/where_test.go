@@ -18,8 +18,8 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	grouptestutil "github.com/synnaxlabs/synnax/pkg/service/group/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/testutil/vectors"
@@ -275,7 +275,7 @@ var _ = Describe("Where", func() {
 							ctx,
 							group.ServiceConfig{
 								DB:        db,
-								NameRules: grouptestutil.NameRules(),
+								NameRules: channeltestutil.NameRules(),
 							},
 						),
 					),
