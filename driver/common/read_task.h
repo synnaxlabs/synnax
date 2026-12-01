@@ -38,11 +38,12 @@ struct BaseReadTaskConfig : ::synnax::task::ReadConfig {
     ):
         ::synnax::task::ReadConfig(::synnax::task::ReadConfig::parse(cfg)),
         timing(timing_cfg) {
-        if (this->sample_rate <= x::telem::Rate(0))
-            cfg.field_err("sample_rate", "must be greater than 0");
-        if (stream_rate_required && this->stream_rate <= x::telem::Rate(0))
+        if (!stream_rate_required || cfg.field_has_err("sample_rate") ||
+            cfg.field_has_err("stream_rate"))
+            return;
+        if (this->stream_rate <= x::telem::Rate(0))
             cfg.field_err("stream_rate", "must be greater than 0");
-        if (stream_rate_required && this->sample_rate < this->stream_rate)
+        else if (this->sample_rate < this->stream_rate)
             cfg.field_err(
                 "sample_rate",
                 "must be greater than or equal to stream rate"

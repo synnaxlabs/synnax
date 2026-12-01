@@ -56,7 +56,7 @@ describe("MQTT broker tree item", async () => {
   it("should show the host of the broker", async () => {
     const broker = await renderBrokerTree();
     const row = await findTreeRow(broker.name);
-    await waitFor(() => expect(row.textContent).toContain(broker.host));
+    await waitFor(() => expect(row.textContent).toContain(broker.address.host));
   });
 
   it("should show a rename from another client", async () => {

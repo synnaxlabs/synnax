@@ -13,10 +13,6 @@
     "unused variable 'grouped'",
     "unused variable 'grouped'"
   ],
-  "client/py/synnax/control/controller.py": [
-    "unused variable 'exc_type'",
-    "unused variable 'exc_value'"
-  ],
   "client/py/synnax/device/client.py": [
     "unused variable 'grouped'",
     "unused variable 'grouped'",
@@ -25,22 +21,6 @@
     "unused variable 'grouped'",
     "unused variable 'grouped'",
     "unused variable 'grouped'"
-  ],
-  "client/py/synnax/framer/iterator.py": [
-    "unused variable 'exc_type'",
-    "unused variable 'exc_value'"
-  ],
-  "client/py/synnax/framer/streamer.py": [
-    "unused variable 'exc_tb'",
-    "unused variable 'exc_tb'",
-    "unused variable 'exc_type'",
-    "unused variable 'exc_type'",
-    "unused variable 'exc_val'",
-    "unused variable 'exc_val'"
-  ],
-  "client/py/synnax/framer/writer.py": [
-    "unused variable 'exc_type'",
-    "unused variable 'exc_value'"
   ],
   "client/py/synnax/lineplot/client.py": [
     "unused variable 'grouped'",
@@ -121,10 +101,5 @@
     "unused variable 'TimePeriod'",
     "unused variable 'TimePeriod'"
   ],
-  "scripts/runners/tests/test_gh_runner.py": ["unused variable 'attrs'"],
-  "x/py/x/timing/timing.py": [
-    "unused variable 'exc_tb'",
-    "unused variable 'exc_type'",
-    "unused variable 'exc_val'"
-  ]
+  "scripts/runners/tests/test_gh_runner.py": ["unused variable 'attrs'"]
 }

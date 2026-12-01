@@ -35,6 +35,8 @@ dev = [
     "ruff>=0.17.6,<1",
     "hypothesis>=6.170.15,<7",
 ]
+# Only the CI dependency check installs it: it has no free-threaded wheel.
+deptry = ["deptry>=0.25.1,<1"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["x"]
@@ -49,6 +51,11 @@ extend-select = ["PLW1514"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["x"]
+
+[tool.deptry]
+# pydantic pins the exact pydantic-core release, so a range of our own could only
+# conflict with it.
+per_rule_ignores = { DEP003 = ["pydantic_core"] }
 
 [tool.mypy]
 python_version = "3.13"

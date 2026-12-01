@@ -654,6 +654,34 @@ var _ = Describe("Service", func() {
 			Expect(retrieveCertificate(ctx, c.Base().Key).Base().Name).
 				To(Equal("After"))
 		})
+		It("Should return the PEM change of a replace", func(ctx SpecContext) {
+			u := createUser(ctx)
+			c := createCertificate(ctx, "Replaced")
+			grant(
+				ctx,
+				u.ResourceID(),
+				[]access.Action{access.ActionUpdate},
+				c.ResourceID(),
+				statusType,
+			)
+			pem, _ := certtestutil.NewPair()
+			req := apicertificate.DispatchRequest{
+				Key: c.Base().Key,
+				Actions: []certificate.Action{certificate.NewReplacePemAction(
+					certificate.ReplacePemPayload{Pem: pem},
+				)},
+			}
+			res := MustSucceed(dispatch(AuthedCtx(ctx, u), req))
+			got, ok := retrieveCertificate(ctx, c.Base().Key).
+				Variant.(certificate.StoredCertificate)
+			Expect(ok).To(BeTrue())
+			Expect(res.Actions).To(Equal([]certificate.Action{
+				certificate.NewPemChangedAction(certificate.PemChangedPayload{
+					Pem:     got.Pem,
+					Details: got.Details,
+				}),
+			}))
+		})
 		It("Should let a rack apply the actions to a file certificate on it",
 			func(ctx SpecContext) {
 				r := createRack(ctx)
