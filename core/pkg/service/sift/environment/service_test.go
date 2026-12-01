@@ -373,6 +373,24 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Observe", func() {
+		It("Should report a committed environment", func(ctx SpecContext) {
+			changed := make(chan environment.Environment, 1)
+			DeferCleanup(svc.Observe().OnChange(func(
+				_ context.Context,
+				r gorp.TxReader[environment.Key, environment.Environment],
+			) {
+				for ch := range r {
+					changed <- ch.Value
+				}
+			}))
+			e := create(ctx)
+			Consistently(changed).ShouldNot(Receive())
+			Expect(tx.Commit(ctx)).To(Succeed())
+			Eventually(changed).Should(Receive(Equal(e)))
+		})
+	})
+
 	Describe("Apply", func() {
 		setPath := func(path []string, value any) environment.Action {
 			return environment.NewSetAction(environment.SetPayload{

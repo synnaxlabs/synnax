@@ -60,15 +60,12 @@ const oidcLoginZ = z.object({
 /** OIDCLogin is where to send a person to log in through a provider. */
 export interface OIDCLogin extends z.infer<typeof oidcLoginZ> {}
 
-// the login route a Core without sessions serves; kept for one release
 const METHODS_ENDPOINT = "/auth/methods";
-const LEGACY_LOGIN_ENDPOINT = "/auth/login";
 const SESSION_CREATE_ENDPOINT = "/auth/session/create";
 const SESSION_RENEW_ENDPOINT = "/auth/session/renew";
 
 /** The routes the client sends to as it opens, keeps, and ends a session. */
 export const SESSION_ENDPOINTS = [
-  LEGACY_LOGIN_ENDPOINT,
   SESSION_CREATE_ENDPOINT,
   SESSION_RENEW_ENDPOINT,
   session.RETRIEVE_ENDPOINT,
@@ -76,11 +73,7 @@ export const SESSION_ENDPOINTS = [
 ] as const;
 
 // routes the Core serves without a token, so a request to one never logs in
-const TOKENLESS_ENDPOINTS = [
-  METHODS_ENDPOINT,
-  SESSION_CREATE_ENDPOINT,
-  LEGACY_LOGIN_ENDPOINT,
-];
+const TOKENLESS_ENDPOINTS = [METHODS_ENDPOINT, SESSION_CREATE_ENDPOINT];
 
 // a newer Core may accept methods this client does not know, so they are dropped, and
 // a Core older than OpenID Connect sends no providers

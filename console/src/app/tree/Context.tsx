@@ -24,6 +24,7 @@ import { Project } from "@/feature/project";
 import { Rack } from "@/feature/rack";
 import { Schematic } from "@/feature/schematic";
 import { Secret } from "@/feature/secret";
+import { Sift } from "@/feature/sift";
 import { Table } from "@/feature/table";
 import { Task } from "@/feature/task";
 import { FLAGS } from "@/flags";
@@ -53,6 +54,7 @@ const TREE_ITEMS: Tree.Items = {
   ...(FLAGS.typedOPCUAServers ? OPCUA.Server.TREE_ITEMS : {}),
   ...(FLAGS.typedMQTTBrokers ? MQTT.Broker.TREE_ITEMS : {}),
   ...(FLAGS.typedKafkaClusters ? Kafka.Cluster.TREE_ITEMS : {}),
+  ...(FLAGS.typedSiftEnvironments ? Sift.Environment.TREE_ITEMS : {}),
   ...Group.createTreeItems(GROUP_MEMBERS),
   ...LinePlot.TREE_ITEMS,
   ...Log.TREE_ITEMS,

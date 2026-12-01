@@ -31,8 +31,6 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-type Key = channel.Key
-
 // ServiceConfig is the configuration for the channel API service.
 type ServiceConfig struct {
 	// DB opens the snapshots that codec lookups read.

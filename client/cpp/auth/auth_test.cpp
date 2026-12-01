@@ -34,21 +34,10 @@ grpc::auth::SessionCreateResponse session_response(const std::string &token) {
 
 std::shared_ptr<Middleware> middleware_with(
     std::unique_ptr<SessionCreateClient> create,
-    std::unique_ptr<SessionDeleteClient> del = nullptr,
-    std::unique_ptr<SessionRenewClient> renew = nullptr,
-    std::unique_ptr<SessionRetrieveClient> retrieve = nullptr
+    std::unique_ptr<SessionDeleteClient> del = nullptr
 ) {
-    if (renew == nullptr)
-        renew = std::make_unique<freighter::testutil::UnaryClient<
-            google::protobuf::Empty,
-            grpc::auth::SessionRenewResponse>>(
-            grpc::auth::SessionRenewResponse(),
-            x::errors::NIL
-        );
     return std::make_shared<Middleware>(
         std::move(create),
-        std::move(renew),
-        std::move(retrieve),
         std::move(del),
         password_proof("synnax", "seldon")
     );
@@ -91,8 +80,6 @@ TEST(TestAuth, LoginSendsAPIKeyProof) {
     auto *create = mock_create_client.get();
     const auto mw = std::make_shared<Middleware>(
         std::move(mock_create_client),
-        nullptr,
-        nullptr,
         nullptr,
         api_key_proof("syk_key")
     );
@@ -256,37 +243,6 @@ TEST(TestAuth, LogoutCarriesDeadline) {
     ASSERT_EQ(probe->deadlines, std::vector{true});
 }
 
-/// @brief it should forget a session the Core no longer accepts on renew, so the next
-/// request logs in again instead of resending the dead token.
-TEST(TestAuth, RenewForgetsEndedSession) {
-    auto mock_create_client = std::make_unique<freighter::testutil::UnaryClient<
-        grpc::auth::SessionCreateRequest,
-        grpc::auth::SessionCreateResponse>>(
-        std::vector{session_response("abc"), session_response("def")},
-        std::vector<x::errors::Error>{x::errors::NIL, x::errors::NIL}
-    );
-    auto *create = mock_create_client.get();
-    auto mock_renew_client = std::make_unique<freighter::testutil::UnaryClient<
-        google::protobuf::Empty,
-        grpc::auth::SessionRenewResponse>>(
-        grpc::auth::SessionRenewResponse(),
-        x::errors::Error(ERR_SESSION_ENDED, "")
-    );
-    const auto mw = middleware_with(
-        std::move(mock_create_client),
-        nullptr,
-        std::move(mock_renew_client)
-    );
-    ASSERT_NIL(mw->authenticate());
-    ASSERT_OCCURRED_AS(mw->renew(), ERR_SESSION_ENDED);
-    ASSERT_TRUE(mw->current_session().key.is_nil());
-    auto mock_client = freighter::testutil::UnaryClient<int, int>{1, x::errors::NIL};
-    mock_client.use(mw);
-    auto v = 1;
-    ASSERT_NIL_P(mock_client.send("", v));
-    ASSERT_EQ(create->requests.size(), 2);
-}
-
 /// @brief it should treat a session the Core already ended as logged out.
 TEST(TestAuth, LogoutAfterSessionEnded) {
     auto mock_create_client = std::make_unique<freighter::testutil::UnaryClient<
@@ -305,33 +261,6 @@ TEST(TestAuth, LogoutAfterSessionEnded) {
     ASSERT_NIL(mw->authenticate());
     ASSERT_NIL(mw->logout());
     ASSERT_TRUE(mw->current_session().key.is_nil());
-}
-
-/// @brief it should list sessions for the requested subjects.
-TEST(TestAuth, RetrieveSessions) {
-    auto mock_create_client = std::make_unique<freighter::testutil::UnaryClient<
-        grpc::auth::SessionCreateRequest,
-        grpc::auth::SessionCreateResponse>>(session_response("abc"), x::errors::NIL);
-    grpc::auth::SessionRetrieveResponse res;
-    *res.add_sessions() = session_response("abc").session();
-    auto mock_retrieve_client = std::make_unique<freighter::testutil::UnaryClient<
-        grpc::auth::SessionRetrieveRequest,
-        grpc::auth::SessionRetrieveResponse>>(res, x::errors::NIL);
-    auto *retrieve = mock_retrieve_client.get();
-    const auto mw = middleware_with(
-        std::move(mock_create_client),
-        nullptr,
-        nullptr,
-        std::move(mock_retrieve_client)
-    );
-    const auto sessions = ASSERT_NIL_P(mw->retrieve_sessions({{"user", "u"}}));
-    ASSERT_EQ(sessions.size(), 1);
-    ASSERT_EQ(sessions[0].key, mw->current_session().key);
-    ASSERT_EQ(sessions[0].subject.key, "u");
-    ASSERT_EQ(sessions[0].credential.to_string(), CREDENTIAL);
-    ASSERT_EQ(retrieve->requests.size(), 1);
-    ASSERT_EQ(retrieve->requests[0].subjects_size(), 1);
-    ASSERT_EQ(retrieve->requests[0].subjects(0).type(), "user");
 }
 
 /// @brief it should keep its own session when ending another one.
@@ -408,33 +337,11 @@ TEST(TestAuth, AuthenticateRejectsNonUUIDCredential) {
     const auto mw = std::make_shared<Middleware>(
         std::move(mock_create_client),
         nullptr,
-        nullptr,
-        nullptr,
         api_key_proof("syk_key")
     );
     ASSERT_OCCURRED_AS(mw->authenticate(), x::uuid::INVALID);
     ASSERT_TRUE(mw->current_session().key.is_nil());
     ASSERT_NIL(mw->authenticate());
     ASSERT_EQ(create->requests.size(), 2);
-}
-
-/// @brief it should fail to list sessions when one has a key that is not a UUID.
-TEST(TestAuth, RetrieveSessionsRejectsNonUUIDKey) {
-    auto mock_create_client = std::make_unique<freighter::testutil::UnaryClient<
-        grpc::auth::SessionCreateRequest,
-        grpc::auth::SessionCreateResponse>>(session_response("abc"), x::errors::NIL);
-    grpc::auth::SessionRetrieveResponse res;
-    *res.add_sessions() = session_response("abc").session();
-    res.add_sessions()->set_key("not-a-uuid");
-    auto mock_retrieve_client = std::make_unique<freighter::testutil::UnaryClient<
-        grpc::auth::SessionRetrieveRequest,
-        grpc::auth::SessionRetrieveResponse>>(res, x::errors::NIL);
-    const auto mw = middleware_with(
-        std::move(mock_create_client),
-        nullptr,
-        nullptr,
-        std::move(mock_retrieve_client)
-    );
-    ASSERT_OCCURRED_AS_P(mw->retrieve_sessions(), x::uuid::INVALID);
 }
 }

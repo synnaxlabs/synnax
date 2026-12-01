@@ -121,11 +121,8 @@ ReadConfig struct extends task.PersistConfig {
         @ref on_delete restrict
     }
     rate             telem.Rate = 1 {
-        @doc value       "is the polling rate applied to all endpoints, in Hertz."
-        @ts type         "number"
-        @validate finite
-        @validate gt     0
-        @validate max    10000
+        @doc value "is the polling rate applied to all endpoints, in Hertz."
+        @ts type   "number"
     }
     endpoints        ReadEndpoint[] {
         @doc value "contains the endpoints to poll."

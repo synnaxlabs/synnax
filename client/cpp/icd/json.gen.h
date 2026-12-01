@@ -11,12 +11,14 @@
 
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <variant>
 #include <vector>
 
 #include "client/cpp/channel/json.gen.h"
+#include "client/cpp/enumeration/json.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
@@ -28,7 +30,7 @@
 namespace synnax::icd {
 
 inline BaseField BaseField::parse(x::json::Parser parser) {
-    return BaseField{
+    BaseField result{
         .key = parser.field<FieldKey>("key", x::uuid::create()),
         .name = parser.field<std::string>("name"),
         .scale = parser.field<double>("scale", 1),
@@ -37,6 +39,17 @@ inline BaseField BaseField::parse(x::json::Parser parser) {
         .min = parser.field<std::optional<double>>("min"),
         .max = parser.field<std::optional<double>>("max"),
     };
+    if (!parser.field_has_err("scale") && !std::isfinite(result.scale))
+        parser.field_err("scale", "must be finite");
+    if (!parser.field_has_err("offset") && !std::isfinite(result.offset))
+        parser.field_err("offset", "must be finite");
+    if (result.min.has_value() && !parser.field_has_err("min") &&
+        !std::isfinite(*result.min))
+        parser.field_err("min", "must be finite");
+    if (result.max.has_value() && !parser.field_has_err("max") &&
+        !std::isfinite(*result.max))
+        parser.field_err("max", "must be finite");
+    return result;
 }
 
 inline x::json::json BaseField::to_json() const {
@@ -242,10 +255,15 @@ inline x::json::json WriteMessage::to_json() const {
 }
 
 inline Poll Poll::parse(x::json::Parser parser) {
-    return Poll{
+    Poll result{
         .query = parser.field<std::vector<std::uint8_t>>("query"),
         .rate = parser.field<::x::telem::Rate>("rate", ::x::telem::Rate(1)),
     };
+    if (!parser.field_has_err("rate") && result.rate.hz() <= 0)
+        parser.field_err("rate", "must be greater than 0");
+    if (!parser.field_has_err("rate") && result.rate.hz() > 1000000000)
+        parser.field_err("rate", "must be less than or equal to 1e+09");
+    return result;
 }
 
 inline x::json::json Poll::to_json() const {
@@ -279,11 +297,15 @@ inline x::json::json ReadEntry::to_json() const {
 }
 
 inline WriteTarget WriteTarget::parse(x::json::Parser parser) {
-    return WriteTarget{
+    WriteTarget result{
         .icd = parser.field<Key>("icd"),
         .message = parser.field<WriteMessage>("message"),
         .period = parser.field<std::optional<::x::telem::TimeSpan>>("period"),
     };
+    if (result.period.has_value() && !parser.field_has_err("period") &&
+        result.period->nanoseconds() <= 0)
+        parser.field_err("period", "must be greater than 0s");
+    return result;
 }
 
 inline x::json::json WriteTarget::to_json() const {
@@ -305,6 +327,10 @@ inline BinaryBaseField BinaryBaseField::parse(x::json::Parser parser) {
         "multiplex_values",
         std::vector<std::int32_t>{}
     );
+    if (!parser.field_has_err("bit_length") && result.bit_length < 1)
+        parser.field_err("bit_length", "must be greater than or equal to 1");
+    if (!parser.field_has_err("bit_length") && result.bit_length > 64)
+        parser.field_err("bit_length", "must be less than or equal to 64");
     return result;
 }
 
@@ -316,6 +342,34 @@ inline x::json::json BinaryBaseField::to_json() const {
     j["byte_order"] = this->byte_order;
     if (this->multiplexor.has_value()) j["multiplexor"] = this->multiplexor->to_json();
     j["multiplex_values"] = this->multiplex_values;
+    return j;
+}
+
+inline Word Word::parse(x::json::Parser parser) {
+    return Word{
+        .text = parser.field<std::string>("text"),
+        .entry = parser.field<std::string>("entry"),
+    };
+}
+
+inline x::json::json Word::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["text"] = this->text;
+    j["entry"] = this->entry;
+    return j;
+}
+
+inline States States::parse(x::json::Parser parser) {
+    return States{
+        .enumeration = parser.field<::synnax::enumeration::Key>("enumeration"),
+        .words = parser.field<std::vector<Word>>("words", std::vector<Word>{}),
+    };
+}
+
+inline x::json::json States::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["enumeration"] = this->enumeration.to_json();
+    j["words"] = x::json::to_array(this->words);
     return j;
 }
 
@@ -562,6 +616,7 @@ inline FloatJSONField FloatJSONField::parse(x::json::Parser parser) {
         "enum_values",
         std::vector<::x::payload::FloatEntry>{}
     );
+    result.states = parser.field<std::optional<States>>("states");
     result.default_ = parser.field<std::optional<::x::payload::Float>>("default");
     result.type = parser.field<std::string>("type");
     return result;
@@ -572,6 +627,7 @@ inline x::json::json FloatJSONField::to_json() const {
     if (const auto parent = JSONBaseField::to_json(); parent.is_object())
         j.update(parent);
     j["enum_values"] = x::json::to_array(this->enum_values);
+    if (this->states.has_value()) j["states"] = this->states->to_json();
     if (this->default_.has_value()) j["default"] = *this->default_;
     j["type"] = this->type;
     return j;
@@ -584,6 +640,7 @@ inline IntegerJSONField IntegerJSONField::parse(x::json::Parser parser) {
         "enum_values",
         std::vector<::x::payload::IntegerEntry>{}
     );
+    result.states = parser.field<std::optional<States>>("states");
     result.default_ = parser.field<std::optional<::x::payload::Integer>>("default");
     result.type = parser.field<std::string>("type");
     return result;
@@ -594,6 +651,7 @@ inline x::json::json IntegerJSONField::to_json() const {
     if (const auto parent = JSONBaseField::to_json(); parent.is_object())
         j.update(parent);
     j["enum_values"] = x::json::to_array(this->enum_values);
+    if (this->states.has_value()) j["states"] = this->states->to_json();
     if (this->default_.has_value()) j["default"] = *this->default_;
     j["type"] = this->type;
     return j;
@@ -606,6 +664,7 @@ inline UnsignedJSONField UnsignedJSONField::parse(x::json::Parser parser) {
         "enum_values",
         std::vector<::x::payload::UnsignedEntry>{}
     );
+    result.states = parser.field<std::optional<States>>("states");
     result.default_ = parser.field<std::optional<::x::payload::Unsigned>>("default");
     result.type = parser.field<std::string>("type");
     return result;
@@ -616,6 +675,7 @@ inline x::json::json UnsignedJSONField::to_json() const {
     if (const auto parent = JSONBaseField::to_json(); parent.is_object())
         j.update(parent);
     j["enum_values"] = x::json::to_array(this->enum_values);
+    if (this->states.has_value()) j["states"] = this->states->to_json();
     if (this->default_.has_value()) j["default"] = *this->default_;
     j["type"] = this->type;
     return j;
@@ -650,6 +710,7 @@ inline BooleanJSONField BooleanJSONField::parse(x::json::Parser parser) {
         "enum_values",
         std::vector<::x::payload::BooleanEntry>{}
     );
+    result.states = parser.field<std::optional<States>>("states");
     result.default_ = parser.field<std::optional<bool>>("default");
     result.type = parser.field<std::string>("type");
     return result;
@@ -660,6 +721,7 @@ inline x::json::json BooleanJSONField::to_json() const {
     if (const auto parent = JSONBaseField::to_json(); parent.is_object())
         j.update(parent);
     j["enum_values"] = x::json::to_array(this->enum_values);
+    if (this->states.has_value()) j["states"] = this->states->to_json();
     if (this->default_.has_value()) j["default"] = *this->default_;
     j["type"] = this->type;
     return j;
@@ -958,6 +1020,10 @@ inline FixedFraming FixedFraming::parse(x::json::Parser parser) {
     FixedFraming result;
     result.length = parser.field<std::uint32_t>("length", 1);
     result.type = parser.field<std::string>("type");
+    if (!parser.field_has_err("length") && result.length < 1)
+        parser.field_err("length", "must be greater than or equal to 1");
+    if (!parser.field_has_err("length") && result.length > 65536)
+        parser.field_err("length", "must be less than or equal to 65536");
     return result;
 }
 
@@ -978,6 +1044,10 @@ inline SyncFraming SyncFraming::parse(x::json::Parser parser) {
     result.checksum = parser.field<std::optional<Checksum>>("checksum");
     result.max_length = parser.field<std::uint32_t>("max_length", 65536);
     result.type = parser.field<std::string>("type");
+    if (!parser.field_has_err("max_length") && result.max_length < 1)
+        parser.field_err("max_length", "must be greater than or equal to 1");
+    if (!parser.field_has_err("max_length") && result.max_length > 65536)
+        parser.field_err("max_length", "must be less than or equal to 65536");
     return result;
 }
 

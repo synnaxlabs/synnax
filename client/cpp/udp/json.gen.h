@@ -24,10 +24,13 @@
 namespace synnax::udp {
 
 inline Remote Remote::parse(x::json::Parser parser) {
-    return Remote{
+    Remote result{
         .host = parser.field<std::string>("host"),
         .port = parser.field<std::uint16_t>("port"),
     };
+    if (!parser.field_has_err("port") && result.port < 1)
+        parser.field_err("port", "must be greater than or equal to 1");
+    return result;
 }
 
 inline x::json::json Remote::to_json() const {

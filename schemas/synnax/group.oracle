@@ -25,11 +25,10 @@ Group struct {
         @key
     }
     name   string        {
-        @doc value         "is a human-readable name for the group."
+        @doc value    "is a human-readable name for the group."
         @filter
         @index sorted
         @search
-        @validate required
     }
     scope  resource.Type {
         @doc value """

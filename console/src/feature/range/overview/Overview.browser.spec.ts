@@ -98,7 +98,7 @@ describe("range/overview", () => {
           color: { type: "fixed", value: "#00FF00" },
         }),
       ]);
-      await client.labels.label(rng.resourceID, [removed.key, kept.key]);
+      await client.ranges.editLabels(rng.key, { added: [removed.key, kept.key] });
       await renderOverview(rng.key);
       await screen.findByText(removed.name);
       fireEvent.click(findTagCloseButton(removed.name));

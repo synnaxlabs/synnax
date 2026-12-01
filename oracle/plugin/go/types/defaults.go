@@ -735,6 +735,9 @@ type constraintCheckData struct {
 	// Opens and Closes mark the first and last checks of an optional field, which the
 	// template wraps in one nil guard.
 	Opens, Closes bool
+	// Guards marks a required check whose failure skips the later checks of its field.
+	// Closes then marks the last of those checks.
+	Guards bool
 	// Deref is true for an optional field, whose pointer the checks dereference.
 	Deref bool
 	// Each is "slice" or "map" for a check of each item of a collection field, which
@@ -742,6 +745,33 @@ type constraintCheckData struct {
 	Each string
 	// Key is the Go expression of a map item's path segment.
 	Key string
+}
+
+// fieldConstraintChecks returns every constraint check of field: its @validate rules,
+// then its lt and pattern rules. inherited and parent are as for goConstraintChecks and
+// goLessThanCheck. A failed required check skips the field's later checks.
+func fieldConstraintChecks(
+	field resolution.Field,
+	inherited bool,
+	siblings []resolution.Field,
+	parent *resolution.Field,
+	data *templateData,
+) []constraintCheckData {
+	fd := data.forField(field)
+	checks := goConstraintChecks(field, inherited, fd)
+	if chk, ok := goLessThanCheck(field, siblings, parent); ok {
+		checks = append(checks, chk)
+	}
+	if chk, ok := goPatternCheck(field, parent, data); ok {
+		checks = append(checks, chk)
+	}
+	// The nil guard of an optional field already wraps its checks.
+	if !field.Optional && len(checks) > 1 && (checks[0].Kind == "non_empty_string" ||
+		checks[0].Kind == "non_empty_slice") {
+		checks[0].Guards = true
+		checks[len(checks)-1].Closes = true
+	}
+	return checks
 }
 
 // goConstraintChecks returns the @validate constraint assertions for a field and its

@@ -108,6 +108,8 @@ export const SelectSingle = ({
       icon={<Icon.Enumeration />}
       menu={optionMenuRenderProp}
       hasMenu={hasMenu}
+      // The search, two actions, and the edit view take most of the default height.
+      maxHeight={480}
       {...rest}
       className={CSS.cls(CLASS, rest.className)}
       triggerProps={{ renderEndContent: renderColors, ...rest.triggerProps }}

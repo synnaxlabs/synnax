@@ -79,6 +79,11 @@ description = "How the Console, Lyra, Pluto, and the docs site look and behave"
 paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
 
 [[context]]
+path = "docs/agents/ux-components.md"
+description = "UI rules for each foundation, component, and docs page"
+paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
+
+[[context]]
 path = "docs/agents/client.md"
 description = "Client library principles"
 paths = ["client/**"]

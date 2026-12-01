@@ -13,12 +13,17 @@ package secret
 
 import (
 	"github.com/synnaxlabs/x/patch"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/union"
 )
 
 const (
 	// ActionTypeCreate is the Type of an Action that carries CreatePayload.
 	ActionTypeCreate = "create"
+	// ActionTypeReplaceValue is the Type of an Action that carries ReplaceValuePayload.
+	ActionTypeReplaceValue = "replace_value"
+	// ActionTypeValueChanged is the Type of an Action that carries ValueChangedPayload.
+	ActionTypeValueChanged = "value_changed"
 	// ActionTypeSet is the Type of an Action that carries SetPayload.
 	ActionTypeSet = "set"
 	// ActionTypeRemove is the Type of an Action that carries RemovePayload.
@@ -33,6 +38,18 @@ const (
 // Emitted by the Core when a secret is created or replaced; clients never dispatch it.
 type CreatePayload struct {
 	Secret Secret `json:"secret" msgpack:"secret"`
+}
+
+// ReplaceValuePayload replaces the value of a stored secret. The Core encrypts the
+// value and broadcasts value_changed in place of this action, so no client receives it.
+type ReplaceValuePayload struct {
+	Value string `json:"value" msgpack:"value"`
+}
+
+// ValueChangedPayload reports that the value of a secret changed. Emitted by the Core
+// in place of replace_value; clients never dispatch it.
+type ValueChangedPayload struct {
+	Updated telem.TimeStamp `json:"updated" msgpack:"updated"`
 }
 
 // SetPayload replaces the value at a path. It creates the absent objects on the path,
@@ -52,12 +69,14 @@ type MovePayload patch.Move
 // Action is a discriminated union for all Secret mutations. Type names
 // the variant; the matching pointer field carries the payload and others are nil.
 type Action struct {
-	Type   string         `json:"type" msgpack:"type"`
-	Create *CreatePayload `json:"create,omitzero" msgpack:"create,omitempty"`
-	Set    *SetPayload    `json:"set,omitzero" msgpack:"set,omitempty"`
-	Remove *RemovePayload `json:"remove,omitzero" msgpack:"remove,omitempty"`
-	Insert *InsertPayload `json:"insert,omitzero" msgpack:"insert,omitempty"`
-	Move   *MovePayload   `json:"move,omitzero" msgpack:"move,omitempty"`
+	Type         string               `json:"type" msgpack:"type"`
+	Create       *CreatePayload       `json:"create,omitzero" msgpack:"create,omitempty"`
+	ReplaceValue *ReplaceValuePayload `json:"replace_value,omitzero" msgpack:"replace_value,omitempty"`
+	ValueChanged *ValueChangedPayload `json:"value_changed,omitzero" msgpack:"value_changed,omitempty"`
+	Set          *SetPayload          `json:"set,omitzero" msgpack:"set,omitempty"`
+	Remove       *RemovePayload       `json:"remove,omitzero" msgpack:"remove,omitempty"`
+	Insert       *InsertPayload       `json:"insert,omitzero" msgpack:"insert,omitempty"`
+	Move         *MovePayload         `json:"move,omitzero" msgpack:"move,omitempty"`
 }
 
 // Reduce applies the given actions sequentially to state by dispatching on each
@@ -73,6 +92,16 @@ func Reduce(state Secret, actions ...Action) (Secret, error) {
 				return Secret{}, union.MissingPayload(a.Type)
 			}
 			state, err = a.Create.Handle(state)
+		case ActionTypeReplaceValue:
+			if a.ReplaceValue == nil {
+				return Secret{}, union.MissingPayload(a.Type)
+			}
+			state, err = a.ReplaceValue.Handle(state)
+		case ActionTypeValueChanged:
+			if a.ValueChanged == nil {
+				return Secret{}, union.MissingPayload(a.Type)
+			}
+			state, err = a.ValueChanged.Handle(state)
 		case ActionTypeSet:
 			if a.Set == nil {
 				return Secret{}, union.MissingPayload(a.Type)
@@ -106,6 +135,16 @@ func Reduce(state Secret, actions ...Action) (Secret, error) {
 // NewCreateAction wraps a CreatePayload in an Action envelope.
 func NewCreateAction(p CreatePayload) Action {
 	return Action{Type: ActionTypeCreate, Create: &p}
+}
+
+// NewReplaceValueAction wraps a ReplaceValuePayload in an Action envelope.
+func NewReplaceValueAction(p ReplaceValuePayload) Action {
+	return Action{Type: ActionTypeReplaceValue, ReplaceValue: &p}
+}
+
+// NewValueChangedAction wraps a ValueChangedPayload in an Action envelope.
+func NewValueChangedAction(p ValueChangedPayload) Action {
+	return Action{Type: ActionTypeValueChanged, ValueChanged: &p}
 }
 
 // NewSetAction wraps a SetPayload in an Action envelope.

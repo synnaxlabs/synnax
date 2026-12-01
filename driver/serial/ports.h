@@ -37,8 +37,8 @@ public:
     /// closes. A missing or busy port does not fail, since each turn on the connection
     /// opens it again.
     /// @returns transport::CONFIG_ERROR naming the device that has the port open, or
-    /// when another task holds dev with other properties or the port cannot apply them,
-    /// and transport::CRITICAL_ERROR when reopening cannot fix the failure.
+    /// when another task holds dev with other port settings or the port cannot apply
+    /// them, and transport::CRITICAL_ERROR when reopening cannot fix the failure.
     std::pair<std::shared_ptr<transport::Connection>, x::errors::Error>
     acquire(const Device &dev);
 };
