@@ -283,8 +283,7 @@ var _ = Describe("Time", func() {
 		index, data channel.Channel
 	)
 	BeforeEach(func(ctx SpecContext) {
-		dist = testutil.OpenNode(ctx)
-		DeferCleanup(func() { Expect(dist.Close()).To(Succeed()) })
+		dist = testutil.NewNode(ctx)
 		index = MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
 			Name:     "clock",
 			IsIndex:  true,
