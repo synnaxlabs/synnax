@@ -304,7 +304,8 @@ var _ = Describe("Write config", func() {
 				key := MustSucceed(tasks.Create(
 					ctx, svc.Write, writeConfigOf(writeEndpoint(ic, m, cmd)),
 				))
-				p, _ := m.Payload.Variant.(icd.JSONPayload)
+				p, ok := m.Payload.Variant.(icd.JSONPayload)
+				Expect(ok).To(BeTrue())
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return icdSvc.NewWriter(tx).
 						Apply(ctx, ic.Key, icd.NewSetAction(icd.SetPayload{
@@ -331,7 +332,8 @@ var _ = Describe("Write config", func() {
 
 		It("Should drop the binding of a field that an ICD edit removes from the "+
 			"message of an endpoint", func(ctx SpecContext) {
-			p, _ := m.Payload.Variant.(icd.JSONPayload)
+			p, ok := m.Payload.Variant.(icd.JSONPayload)
+			Expect(ok).To(BeTrue())
 			unit := jsonField("unit", "/unit", icd.StringJSONField{})
 			set(
 				ctx,
