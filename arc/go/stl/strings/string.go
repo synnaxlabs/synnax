@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package strings defines the host functions that make and operate on strings in Arc
+// programs. It keeps the strings of one program behind handles.
 package strings
 
 import (

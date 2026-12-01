@@ -17,6 +17,8 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -40,7 +42,7 @@ func linkedFields(ic ICD) []linkedField {
 			continue
 		}
 		for j, f := range jp.Fields {
-			if st := statesOf(f); st != nil {
+			if st := StatesOf(f); st != nil {
 				out = append(out, linkedField{
 					indexPath: []string{
 						"messages",
@@ -73,8 +75,8 @@ func linkedEnumerations(ic ICD) []enumeration.Key {
 	return lo.Uniq(keys)
 }
 
-// statesOf returns the states of f, or nil when f links no enumeration.
-func statesOf(f JSONField) *States {
+// StatesOf returns the states of f, or nil when f links no enumeration.
+func StatesOf(f JSONField) *States {
 	switch v := f.Variant.(type) {
 	case FloatJSONField:
 		return v.States
@@ -86,6 +88,98 @@ func statesOf(f JSONField) *States {
 		return v.States
 	}
 	return nil
+}
+
+// Worded reports whether f has words. The default of such a field is an entry value,
+// which takes no scale or offset.
+func Worded(f JSONField) bool {
+	st := StatesOf(f)
+	return st != nil && len(st.Words) > 0
+}
+
+// NumberDefault returns the default of f, a number or boolean field, as a number: 1 for
+// true and 0 for false. ok is false when f has no default or is of another type.
+func NumberDefault(f JSONField) (float64, bool) {
+	switch v := f.Variant.(type) {
+	case FloatJSONField:
+		return numberOf(v.Default)
+	case IntegerJSONField:
+		return numberOf(v.Default)
+	case UnsignedJSONField:
+		return numberOf(v.Default)
+	case BooleanJSONField:
+		if v.Default != nil {
+			return lo.Ternary(*v.Default, 1.0, 0.0), true
+		}
+	}
+	return 0, false
+}
+
+func numberOf[N types.Numeric](d *N) (float64, bool) {
+	if d == nil {
+		return 0, false
+	}
+	return float64(*d), true
+}
+
+// WordValues returns the value of the entry of each word of st, in word order. It
+// returns a validation error when enumerations lacks the enumeration of st, or the
+// enumeration lacks the entry of a word.
+func WordValues(
+	st States,
+	enumerations map[enumeration.Key]enumeration.Enumeration,
+) ([]float64, error) {
+	en, ok := enumerations[st.Enumeration]
+	if !ok {
+		return nil, errors.Wrapf(
+			validate.ErrValidation, "enumeration %s does not exist", st.Enumeration,
+		)
+	}
+	values := make(map[string]float64, len(en.Entries))
+	for _, e := range en.Entries {
+		values[e.Key] = e.Value
+	}
+	out := make([]float64, len(st.Words))
+	for i, w := range st.Words {
+		if out[i], ok = values[w.Entry]; !ok {
+			return nil, errors.Wrapf(
+				validate.ErrValidation,
+				"enumeration %q has no entry %q",
+				en.Name,
+				w.Entry,
+			)
+		}
+	}
+	return out, nil
+}
+
+// Enumerations returns the enumerations that the JSON fields of ics link, by key, read
+// through snap. An enumeration that does not exist is absent.
+func (s *Service) Enumerations(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	ics ...ICD,
+) (map[enumeration.Key]enumeration.Enumeration, error) {
+	var keys []enumeration.Key
+	for _, ic := range ics {
+		for _, f := range linkedFields(ic) {
+			keys = append(keys, f.states.Enumeration)
+		}
+	}
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	var found []enumeration.Enumeration
+	if err := s.enumerations.NewRetrieve().
+		Where(enumeration.MatchKeys(lo.Uniq(keys)...)).
+		SkipMissingKeys().
+		Entries(&found).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	return lo.KeyBy(found, func(en enumeration.Enumeration) enumeration.Key {
+		return en.Key
+	}), nil
 }
 
 // hasEnumValues returns true when f maps text to values through enum_values.
@@ -116,7 +210,7 @@ func validateStates(ic ICD) error {
 		for j, f := range jp.Fields {
 			v.Ternary(
 				fields+strconv.Itoa(j)+".states",
-				statesOf(f) != nil && hasEnumValues(f),
+				StatesOf(f) != nil && hasEnumValues(f),
 				"must not be set with enum_values",
 			)
 		}
