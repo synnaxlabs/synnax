@@ -343,17 +343,6 @@ var _ = Describe("ImEx", func() {
 				nil,
 			),
 			Entry(
-				"when the stored enumeration is deleted",
-				retrievable,
-				func(ctx SpecContext, tx gorp.Tx) error {
-					if err := exportSvc.NewWriter(tx).
-						Delete(ctx, plant.Key); err != nil {
-						return err
-					}
-					return exportEnums.NewWriter(tx).Delete(ctx, breaker.Key)
-				},
-			),
-			Entry(
 				"when a used entry has another value",
 				retrievable,
 				apply(set(5, "entries", "open", "value")),
@@ -364,6 +353,28 @@ var _ = Describe("ImEx", func() {
 				apply(remove("closed")),
 			),
 		)
+
+		It("Should copy an enumeration that no record holds under its key", func(
+			ctx SpecContext,
+		) {
+			env := export(ctx, plant)
+			commit(ctx, func(tx gorp.Tx) error {
+				if err := exportSvc.NewWriter(tx).Delete(ctx, plant.Key); err != nil {
+					return err
+				}
+				return exportEnums.NewWriter(tx).Delete(ctx, breaker.Key)
+			})
+			before := count(ctx)
+			opts := imex.ImportOptions{Retrievable: retrievable}
+			first := statesOf(importFile(ctx, env, opts), 0)
+			Expect(first.Enumeration).To(Equal(breaker.Key))
+			Expect(retrieveEnumeration(ctx, breaker.Key).Entries).To(
+				Equal(breaker.Entries),
+			)
+			second := statesOf(importFile(ctx, env, opts), 0)
+			Expect(second.Enumeration).To(Equal(breaker.Key))
+			Expect(count(ctx)).To(Equal(before + 1))
+		})
 
 		It("Should give each field the copy or stored record of its enumeration", func(
 			ctx SpecContext,
@@ -431,12 +442,31 @@ var _ = Describe("ImEx", func() {
 			Expect(svc.Decode(ctx, env)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(fmt.Sprintf(
-					"enumerations.0.version: enumeration.Enumeration version %d is "+
-						"newer than this Core supports (latest: %d): validation error",
+					"enumeration_version: enumeration version %d is newer than this "+
+						"Core supports (latest: %d): validation error",
 					newer,
 					enumerationversions.Latest,
 				)),
 			))
+		})
+
+		It("Should import a file that carries no enumeration at any version", func(
+			ctx SpecContext,
+		) {
+			bare := icd.ICD{Name: "Bare", Messages: []icd.Message{jsonMessage(
+				icd.JSONField{Variant: icd.FloatJSONField{
+					JSONBaseField: icd.JSONBaseField{
+						Name:    "flow",
+						Scale:   1,
+						Pointer: "/flow",
+					},
+				}},
+			)}}
+			create(ctx, nil, &bare)
+			env := rewrite(export(ctx, bare), func(c *carried) {
+				c.EnumerationVersion = enumerationversions.Latest + 1
+			})
+			Expect(importFile(ctx, env, imex.ImportOptions{}).Name).To(Equal("Bare"))
 		})
 
 		It("Should refuse a word whose entry the carried enumeration lacks", func(
@@ -516,7 +546,7 @@ var _ = Describe("ImEx", func() {
 			Expect(ic.Name).To(Equal("Plant"))
 			states := statesOf(ic, 0)
 			carried := uuid.MustParse("00000000-0000-4000-8000-0000000000e1")
-			Expect(states.Enumeration).ToNot(Equal(carried))
+			Expect(states.Enumeration).To(Equal(carried))
 			Expect(states.Words).To(Equal([]icd.Word{
 				{Text: "OPEN", Entry: "open"},
 				{Text: "SHUT", Entry: "closed"},

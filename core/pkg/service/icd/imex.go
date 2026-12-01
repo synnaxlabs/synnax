@@ -132,9 +132,18 @@ func decodeEnumerations(
 	if err != nil {
 		return nil, err
 	}
+	ladder := enumerationversions.EnumerationLadder
+	if len(c.Enumerations) > 0 && c.EnumerationVersion > ladder.Latest {
+		return nil, validate.PathedError(errors.Wrapf(
+			validate.ErrValidation,
+			"enumeration version %d is newer than this Core supports (latest: %d)",
+			c.EnumerationVersion,
+			ladder.Latest,
+		), "enumeration_version")
+	}
 	out := make([]enumeration.Enumeration, len(c.Enumerations))
 	for i, data := range c.Enumerations {
-		if out[i], err = enumerationversions.EnumerationLadder.Decode(
+		if out[i], err = ladder.Decode(
 			ctx, c.EnumerationVersion, data,
 		); err != nil {
 			return nil, validate.PathedError(err, "enumerations", strconv.Itoa(i))
@@ -170,9 +179,11 @@ func checkCarried(ic ICD, enumerations []enumeration.Enumeration) error {
 }
 
 // linkEnumerations moves each field of ic from the carried enumeration that it links to
-// a stored one: the enumeration with the same key when reusable, and otherwise a new
-// copy of the carried one without the named colors that tx lacks. Fields that link one
-// enumeration share one copy. Errors from a copy are rooted at its carried index.
+// a stored one: the enumeration with the same key when reusable, and otherwise a copy
+// of the carried one without the named colors that tx lacks. A copy keeps the carried
+// key when no record holds it, so a later import of the file reuses the copy. Fields
+// that link one enumeration share one copy. Errors from a copy are rooted at its
+// carried index.
 func (s *Service) linkEnumerations(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -192,15 +203,18 @@ func (s *Service) linkEnumerations(
 			return en.Key == k
 		})
 		en := enumerations[i]
-		reuse, err := reusable(read, en, usedEntries(fields, k), retrievable)
-		if err != nil {
+		stored, err := read(k)
+		held := err == nil
+		if !held && !errors.Is(err, query.ErrNotFound) {
 			return err
 		}
-		if reuse {
+		if held && reusable(en, stored, usedEntries(fields, k), retrievable) {
 			to[k] = k
 			continue
 		}
-		en.Key = uuid.Nil()
+		if held {
+			en.Key = uuid.Nil()
+		}
 		if err = s.enumerations.DropDangling(ctx, tx, &en); err != nil {
 			return err
 		}
@@ -216,33 +230,26 @@ func (s *Service) linkEnumerations(
 	return nil
 }
 
-// reusable reports whether retrievable allows the stored enumeration with the key of
-// en, and that enumeration holds each entry in used with the key and value that en
-// gives it. A nil retrievable allows none.
+// reusable reports whether retrievable allows stored, the enumeration with the key of
+// en, and stored holds each entry in used with the key and value that en gives it. A
+// nil retrievable allows none.
 func reusable(
-	read func(enumeration.Key) (enumeration.Enumeration, error),
 	en enumeration.Enumeration,
+	stored enumeration.Enumeration,
 	used set.Set[string],
 	retrievable func(resource.ID) bool,
-) (bool, error) {
+) bool {
 	if retrievable == nil || !retrievable(enumeration.ResourceID(en.Key)) {
-		return false, nil
-	}
-	stored, err := read(en.Key)
-	if errors.Is(err, query.ErrNotFound) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
+		return false
 	}
 	inFile, inStore := entryValues(en), entryValues(stored)
 	for k := range used {
 		want, ok := inFile[k]
 		if got, held := inStore[k]; !ok || !held || got != want {
-			return false, nil
+			return false
 		}
 	}
-	return true, nil
+	return true
 }
 
 // usedEntries returns the key of each entry that a word of a field in fields names in
