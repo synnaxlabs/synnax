@@ -149,7 +149,10 @@ func startupParameter(raw jsontext.Value) (slave.StartupParameter, error) {
 	default:
 		err = errors.Newf("unknown data type %q", p.DataType)
 	}
-	return slave.StartupParameter{Variant: v}, err
+	if err != nil {
+		return slave.StartupParameter{}, err
+	}
+	return slave.StartupParameter{Variant: v}, nil
 }
 
 // legacyChannels holds the bindings of a slave as a list, or as a map keyed by entry
@@ -336,6 +339,7 @@ func (b binder) reads(ctx context.Context) error {
 	reads, err := b.r.props.Read.reads()
 	if err != nil {
 		b.dropped(b.r, "dropped the read bindings of an EtherCAT slave", err)
+		return nil
 	}
 	var bindings []slave.ReadBinding
 	for _, rb := range reads {
@@ -360,6 +364,7 @@ func (b binder) writes(ctx context.Context) error {
 	writes, err := b.r.props.Write.writes()
 	if err != nil {
 		b.dropped(b.r, "dropped the write bindings of an EtherCAT slave", err)
+		return nil
 	}
 	var bindings []slave.WriteBinding
 	for _, wb := range writes {
