@@ -28,7 +28,6 @@ const other = createTestClient();
 const configuration = (name: string): ni.device.ConfigurationUpdate => ({
   group: "configuration",
   name,
-  identifier: "",
   analogInput: { channels: {} },
   analogOutput: {},
   counterInput: {},
@@ -51,7 +50,7 @@ describe("NI device", async () => {
     it("should mint a key and store the device", async () => {
       const d = await create();
       expect(d.key).not.toBe("");
-      expect(d.identifier).toBe("");
+      expect(d.identifier).toBeUndefined();
       const retrieved = await client.ni.devices.retrieve({ key: d.key });
       expect(retrieved).toEqual(d);
     });
@@ -424,9 +423,10 @@ describe("NI device", async () => {
       await other.ni.devices.retrieve({ key: d.key });
       await waitForStreamLive(other.connection);
       const seen: Array<[query.SetOrigin, boolean]> = [];
-      const stop = other.ni.devices.onSet((_, origin, added) =>
-        seen.push([origin, added]),
-      );
+      // Other spec files create devices on the same Core at the same time.
+      const stop = other.ni.devices.onSet((device, origin, added) => {
+        if (device.key === d.key) seen.push([origin, added]);
+      });
       await client.ni.devices.update(d.key, configuration("Added"));
       await expect.poll(() => seen).toContainEqual(["stream", false]);
       expect(seen.some(([, added]) => added)).toBe(false);
@@ -446,10 +446,12 @@ describe("NI device", async () => {
     });
 
     it("should report a device this client creates with the local origin", async () => {
-      const seen: query.SetOrigin[] = [];
-      const stop = client.ni.devices.onSet((_, origin) => seen.push(origin));
-      await create();
-      expect(seen[0]).toBe("local");
+      const seen: Array<[string, query.SetOrigin]> = [];
+      const stop = client.ni.devices.onSet((device, origin) =>
+        seen.push([device.key, origin]),
+      );
+      const d = await create();
+      expect(seen.find(([key]) => key === d.key)?.[1]).toBe("local");
       stop();
     });
 

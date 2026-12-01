@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -117,14 +118,15 @@ var _ = Describe("Streamer", Ordered, func() {
 			})).To(Succeed())
 			keys := []channel.Key{ch.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start: telem.Now(),
-				Keys:  keys,
+				Start:          telem.Now(),
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 			s := MustSucceed(
 				streamerSvc.New(ctx, streamer.Config{Keys: keys, SendOpenAck: true}),
 			)
 			sCtx, cancel := signal.Isolated()
-			inlet, outlet := confluence.Attach(s)
+			inlet, outlet := confluencetestutil.Attach(s)
 			defer cancel()
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			Eventually(outlet.Outlet()).Should(Receive())
@@ -153,7 +155,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				cfg.SendOpenAck = true
 				s := MustSucceed(streamerSvc.New(ctx, cfg))
 				sCtx, cancel := signal.Isolated()
-				inlet, outlet := confluence.Attach(s)
+				inlet, outlet := confluencetestutil.Attach(s)
 				defer cancel()
 				s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				var res streamer.Response
@@ -166,8 +168,9 @@ var _ = Describe("Streamer", Ordered, func() {
 				Expect(res.Frame.Empty()).To(BeTrue())
 
 				w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-					Start: telem.Now(),
-					Keys:  keys,
+					Start:          telem.Now(),
+					Keys:           keys,
+					ControlSubject: testSubject,
 				}))
 				writtenFr := frame.NewUnary(
 					ch.Key(),
@@ -227,8 +230,9 @@ var _ = Describe("Streamer", Ordered, func() {
 			}))
 			keys := []channel.Key{indexCh.Key(), dataCh1.Key(), dataCh2.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start: telem.SecondTS,
-				Keys:  keys,
+				Start:          telem.SecondTS,
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 
 			s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
@@ -236,7 +240,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				SendOpenAck: true,
 			}))
 			sCtx, cancel := signal.Isolated()
-			inlet, outlet := confluence.Attach(s)
+			inlet, outlet := confluencetestutil.Attach(s)
 			defer cancel()
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			Eventually(outlet.Outlet()).Should(Receive())
@@ -272,8 +276,9 @@ var _ = Describe("Streamer", Ordered, func() {
 				}))
 				keys := []channel.Key{indexCh.Key(), dataCh1.Key(), dataCh2.Key()}
 				w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-					Start: telem.SecondTS,
-					Keys:  keys,
+					Start:          telem.SecondTS,
+					Keys:           keys,
+					ControlSubject: testSubject,
 				}))
 
 				s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
@@ -281,7 +286,7 @@ var _ = Describe("Streamer", Ordered, func() {
 					SendOpenAck: true,
 				}))
 				sCtx, cancel := signal.Isolated()
-				inlet, outlet := confluence.Attach(s)
+				inlet, outlet := confluencetestutil.Attach(s)
 				defer cancel()
 				s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				Eventually(outlet.Outlet()).Should(Receive())
@@ -350,13 +355,15 @@ var _ = Describe("Streamer", Ordered, func() {
 
 				keysA := []channel.Key{idxA.Key(), dataA.Key()}
 				wA := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-					Start: telem.SecondTS,
-					Keys:  keysA,
+					Start:          telem.SecondTS,
+					Keys:           keysA,
+					ControlSubject: testSubject,
 				}))
 				keysB := []channel.Key{idxB.Key(), dataB.Key()}
 				wB := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-					Start: telem.SecondTS,
-					Keys:  keysB,
+					Start:          telem.SecondTS,
+					Keys:           keysB,
+					ControlSubject: testSubject,
 				}))
 
 				s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
@@ -364,7 +371,7 @@ var _ = Describe("Streamer", Ordered, func() {
 					SendOpenAck: true,
 				}))
 				sCtx, cancel := signal.Isolated()
-				inlet, outlet := confluence.Attach(s)
+				inlet, outlet := confluencetestutil.Attach(s)
 				defer cancel()
 				s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				Eventually(outlet.Outlet()).Should(Receive())
@@ -411,8 +418,9 @@ var _ = Describe("Streamer", Ordered, func() {
 			})).To(Succeed())
 			keys := []channel.Key{ch.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start: telem.Now(),
-				Keys:  keys,
+				Start:          telem.Now(),
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 			s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
 				Keys:             keys,
@@ -420,7 +428,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				DownsampleFactor: 2,
 			}))
 			sCtx, cancel := signal.Isolated()
-			inlet, outlet := confluence.Attach(s)
+			inlet, outlet := confluencetestutil.Attach(s)
 			defer cancel()
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			Eventually(outlet.Outlet()).Should(Receive())
@@ -448,8 +456,9 @@ var _ = Describe("Streamer", Ordered, func() {
 				})).To(Succeed())
 				keys := []channel.Key{ch.Key()}
 				w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-					Start: telem.Now(),
-					Keys:  keys,
+					Start:          telem.Now(),
+					Keys:           keys,
+					ControlSubject: testSubject,
 				}))
 				s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
 					Keys:             keys,
@@ -457,7 +466,7 @@ var _ = Describe("Streamer", Ordered, func() {
 					DownsampleFactor: 2,
 				}))
 				sCtx, cancel := signal.Isolated()
-				inlet, outlet := confluence.Attach(s)
+				inlet, outlet := confluencetestutil.Attach(s)
 				defer cancel()
 				s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				Eventually(outlet.Outlet()).Should(Receive())
@@ -522,8 +531,9 @@ var _ = Describe("Streamer", Ordered, func() {
 
 				keys := []channel.Key{indexCh.Key(), dataCh1.Key(), dataCh2.Key()}
 				w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-					Start: telem.SecondTS,
-					Keys:  keys,
+					Start:          telem.SecondTS,
+					Keys:           keys,
+					ControlSubject: testSubject,
 				}))
 
 				s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
@@ -533,7 +543,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				}))
 
 				sCtx, cancel := signal.Isolated()
-				inlet, outlet := confluence.Attach(s)
+				inlet, outlet := confluencetestutil.Attach(s)
 				defer cancel()
 				s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				Eventually(outlet.Outlet()).Should(Receive())
@@ -601,8 +611,9 @@ var _ = Describe("Streamer", Ordered, func() {
 			}))
 			keys := []channel.Key{indexCh.Key(), dataCh.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start: telem.SecondTS,
-				Keys:  keys,
+				Start:          telem.SecondTS,
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 			s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
 				Keys:             []channel.Key{total.Key()},
@@ -611,7 +622,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			}))
 			sCtx, cancel := signal.Isolated()
 			DeferCleanup(cancel)
-			inlet, outlet := confluence.Attach(s)
+			inlet, outlet := confluencetestutil.Attach(s)
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			Eventually(outlet.Outlet()).Should(Receive())
 			return statefulStream{
@@ -686,15 +697,16 @@ var _ = Describe("Streamer", Ordered, func() {
 			})).To(Succeed())
 			keys := []channel.Key{ch.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start: telem.Now(),
-				Keys:  keys,
+				Start:          telem.Now(),
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 			cfg.Keys = keys
 			cfg.SendOpenAck = true
 			s := MustSucceed(streamerSvc.New(ctx, cfg))
 			sCtx, cancel := signal.Isolated()
 			defer cancel()
-			inlet, outlet := confluence.Attach(s)
+			inlet, outlet := confluencetestutil.Attach(s)
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			Eventually(outlet.Outlet()).Should(Receive())
 			// Nobody reads the streamer, so its buffers fill and the relay drops
@@ -758,8 +770,9 @@ var _ = Describe("Streamer", Ordered, func() {
 			})).To(Succeed())
 			keys := []channel.Key{ch.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start: telem.Now(),
-				Keys:  keys,
+				Start:          telem.Now(),
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 
 			throttleRate := telem.Rate(5)
@@ -770,7 +783,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			}))
 
 			sCtx, cancel := signal.Isolated()
-			inlet, outlet := confluence.Attach(s)
+			inlet, outlet := confluencetestutil.Attach(s)
 			defer cancel()
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 
@@ -798,8 +811,9 @@ var _ = Describe("Streamer", Ordered, func() {
 			})).To(Succeed())
 			keys := []channel.Key{ch.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start: telem.Now(),
-				Keys:  keys,
+				Start:          telem.Now(),
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 
 			s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
@@ -809,7 +823,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			}))
 
 			sCtx, cancel := signal.Isolated()
-			inlet, outlet := confluence.Attach(s)
+			inlet, outlet := confluencetestutil.Attach(s)
 			defer cancel()
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 
@@ -837,8 +851,9 @@ var _ = Describe("Streamer", Ordered, func() {
 			})).To(Succeed())
 			keys := []channel.Key{ch.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start: telem.Now(),
-				Keys:  keys,
+				Start:          telem.Now(),
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 
 			s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
@@ -849,7 +864,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			}))
 
 			sCtx, cancel := signal.Isolated()
-			inlet, outlet := confluence.Attach(s)
+			inlet, outlet := confluencetestutil.Attach(s)
 			defer cancel()
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 
@@ -882,8 +897,9 @@ var _ = Describe("Streamer", Ordered, func() {
 			})).To(Succeed())
 			keys := []channel.Key{ch.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start: telem.Now(),
-				Keys:  keys,
+				Start:          telem.Now(),
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 
 			throttleRate := telem.Rate(5)
@@ -894,7 +910,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			}))
 
 			sCtx, cancel := signal.Isolated()
-			inlet, outlet := confluence.Attach(s)
+			inlet, outlet := confluencetestutil.Attach(s)
 			defer cancel()
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 
@@ -922,8 +938,9 @@ var _ = Describe("Streamer", Ordered, func() {
 			})).To(Succeed())
 			keys := []channel.Key{ch.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start: telem.Now(),
-				Keys:  keys,
+				Start:          telem.Now(),
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 
 			s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
@@ -933,7 +950,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			}))
 
 			sCtx, cancel := signal.Isolated()
-			inlet, outlet := confluence.Attach(s)
+			inlet, outlet := confluencetestutil.Attach(s)
 			defer cancel()
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 
@@ -961,8 +978,9 @@ var _ = Describe("Streamer", Ordered, func() {
 			})).To(Succeed())
 			keys := []channel.Key{ch.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start: telem.Now(),
-				Keys:  keys,
+				Start:          telem.Now(),
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 
 			s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
@@ -973,7 +991,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			}))
 
 			sCtx, cancel := signal.Isolated()
-			inlet, outlet := confluence.Attach(s)
+			inlet, outlet := confluencetestutil.Attach(s)
 			defer cancel()
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 

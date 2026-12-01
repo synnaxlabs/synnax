@@ -138,12 +138,16 @@ func BenchmarkStreamKeyChange(b *testing.B) {
 		RBAC:    layer.RBAC,
 	}))
 	api := xtestutil.MustSucceed(apiframer.NewService(apiframer.ServiceConfig{
-		Namer:   namer,
-		DB:      db,
-		Framer:  layer.Framer,
-		Channel: layer.Channel,
-		RBAC:    layer.RBAC,
-		Errors:  errors.NewCodec(),
+		Namer:    namer,
+		DB:       db,
+		Framer:   layer.Framer,
+		Channel:  layer.Channel,
+		RBAC:     layer.RBAC,
+		Errors:   errors.NewCodec(),
+		User:     layer.User,
+		APIKey:   layer.APIKey,
+		Password: layer.Password,
+		Rack:     layer.Rack,
 	}))
 	for _, calculated := range []int{0, 1, 10, 100} {
 		b.Run(fmt.Sprintf("calculated=%d", calculated), func(b *testing.B) {

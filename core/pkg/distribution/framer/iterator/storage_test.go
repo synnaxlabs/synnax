@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -86,9 +87,10 @@ var _ = Describe("Storage stream", func() {
 	writeStamps := func(ctx context.Context, dist testutil.Node, keys channel.Keys) {
 		GinkgoHelper()
 		w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
-			Keys:  keys,
-			Start: 10 * telem.SecondTS,
-			Sync:  new(true),
+			Keys:           keys,
+			Start:          10 * telem.SecondTS,
+			Sync:           new(true),
+			ControlSubject: testSubject,
 		}))
 		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 			telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15, 16, 17, 18, 19),
@@ -117,7 +119,7 @@ var _ = Describe("Storage stream", func() {
 		stream := openStream(ctx, s.dist, s.keys, 3)
 		sCtx, cancel := signal.Isolated()
 		defer cancel()
-		requests, responses := confluence.Attach(stream, 1)
+		requests, responses := confluencetestutil.Attach(stream, 1)
 		stream.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 		requests.Inlet() <- iterator.Request{Command: iterator.CommandSeekFirst}
 		Eventually(responses.Outlet()).Should(Receive(HaveField("Ack", true)))
@@ -255,9 +257,10 @@ var _ = Describe("Storage stream read failures", func() {
 		good, bad = data[0].Key(), data[1].Key()
 		keys := channel.Keys{idx.Key(), good, bad}
 		w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
-			Keys:  keys,
-			Start: 10 * telem.SecondTS,
-			Sync:  new(true),
+			Keys:           keys,
+			Start:          10 * telem.SecondTS,
+			Sync:           new(true),
+			ControlSubject: testSubject,
 		}))
 		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 			telem.NewSeriesSecondsTSV(10, 11, 12),
@@ -279,7 +282,7 @@ var _ = Describe("Storage stream read failures", func() {
 			}))
 			sCtx, cancel := signal.Isolated()
 			defer cancel()
-			requests, responses := confluence.Attach(stream, 1)
+			requests, responses := confluencetestutil.Attach(stream, 1)
 			stream.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			requests.Inlet() <- iterator.Request{Command: iterator.CommandSeekFirst}
 			Eventually(responses.Outlet()).Should(Receive(HaveField("Ack", true)))

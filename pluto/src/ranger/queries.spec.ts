@@ -93,7 +93,7 @@ describe("queries", () => {
         { wrapper },
       );
       await waitFor(() => expect(result.current.data).toEqual([]));
-      await client.ranges.getKV(rng.key).set("key", "value");
+      await client.ranges.getKV(rng.key).create("key", "value");
       await waitFor(() =>
         expect(result.current.data).toEqual([
           { key: "key", value: "value", range: rng.key },
@@ -352,11 +352,12 @@ describe("queries", () => {
   });
 
   describe("useUpdateKV", () => {
-    it("should set a pair on the range", async () => {
+    it("should set the value of a pair on the range", async () => {
       const rng = await client.ranges.create({
         name: "set_kv_hook",
         timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
       });
+      await rng.kv.create("foo", "old");
       const { result } = renderHook(() => Ranger.useUpdateKV(), { wrapper });
       await act(async () => {
         await result.current.updateAsync({
@@ -374,6 +375,7 @@ describe("queries", () => {
         name: "set_kv_hook_optimistic",
         timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
       });
+      await rng.kv.create("foo", "old");
       const order: string[] = [];
       const { result } = renderHook(
         () =>
@@ -405,7 +407,7 @@ describe("queries", () => {
         name: "delete_kv_hook",
         timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
       });
-      await rng.kv.set("foo", "bar");
+      await rng.kv.create("foo", "bar");
       const { result } = renderHook(() => Ranger.useDeleteKV(), { wrapper });
       await act(async () => {
         await result.current.updateAsync({ rangeKey: rng.key, key: "foo" });
@@ -418,7 +420,7 @@ describe("queries", () => {
         name: "delete_kv_hook_optimistic",
         timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
       });
-      await rng.kv.set("foo", "bar");
+      await rng.kv.create("foo", "bar");
       const order: string[] = [];
       const { result } = renderHook(
         () =>
@@ -663,6 +665,28 @@ describe("queries", () => {
         result.current.form.set(pair.value, "Ada");
       });
       await act(async () => expect(await result.current.saveAsync()).toBe(true));
+      expect(await rng.kv.get("operator")).toBe("Ada");
+    });
+
+    it("should fail and keep the stored value for an existing key", async () => {
+      const rng = await client.ranges.create({
+        name: "kv_existing",
+        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+      });
+      await rng.kv.create("operator", "Ada");
+      const { result } = renderHook(
+        () =>
+          Ranger.useCreateKVPairForm({
+            query: null,
+            initialValues: { key: "", value: "", range: rng.key },
+          }),
+        { wrapper },
+      );
+      act(() => {
+        result.current.form.set(pair.key, "operator");
+        result.current.form.set(pair.value, "Grace");
+      });
+      await act(async () => expect(await result.current.saveAsync()).toBe(false));
       expect(await rng.kv.get("operator")).toBe("Ada");
     });
 

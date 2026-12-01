@@ -769,7 +769,7 @@ func (f *Factory) configureScan(t task.Task) (autoStarter, bool, error) {
 	if err := t.Config.Unmarshal(&cfg); err != nil {
 		return nil, true, err
 	}
-	scanCfg := driver.ScanTaskConfig{
+	scanCfg := driver.DeviceScanTaskConfig{
 		Instrumentation: f.cfg.Child("scan"),
 		Scanner: &scanner{
 			ins:    f.cfg.Instrumentation,
@@ -780,8 +780,7 @@ func (f *Factory) configureScan(t task.Task) (autoStarter, bool, error) {
 		DB:                 f.cfg.DB,
 		Status:             f.cfg.Status,
 		Channel:            f.cfg.Channel,
-		Device:             f.cfg.Device,
-		Make:               Make,
+		Resources:          driver.DeviceResources(f.cfg.Device, Make, t.Rack),
 		ReachableMessage:   "Broker connected",
 		UnreachableMessage: "Failed to reach broker",
 		Task:               t,

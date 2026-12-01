@@ -168,15 +168,14 @@ func (db *DB) Run(ctx context.Context) error {
 // returns an error wrapping resource.ErrOpen and closes nothing. Close is not safe to
 // call with any other DB methods concurrently.
 //
-// If there is an error in closing the cesium database, the database will be marked as
-// closed regardless of whether an error occurred.
+// Close marks the database closed, so that it refuses new operations, and closes each
+// channel with no open writer, iterator, or delete. While a channel refuses, Close
+// returns an error wrapping resource.ErrOpen. Call it again after closing what holds
+// the channel: it closes the channels still open, and returns nil once all are closed.
 func (db *DB) Close() error {
 	first, err := db.run.Close()
 	if err != nil {
 		return errors.Wrap(resource.ErrOpen, err.Error())
-	}
-	if !first {
-		return nil
 	}
 	db.closed.Store(true)
 	db.mu.Lock()
@@ -184,6 +183,8 @@ func (db *DB) Close() error {
 	for _, u := range db.mu.dbs.unary {
 		err = errors.Join(err, u.Close())
 	}
-	db.removals.Wait()
+	if first {
+		db.removals.Wait()
+	}
 	return err
 }

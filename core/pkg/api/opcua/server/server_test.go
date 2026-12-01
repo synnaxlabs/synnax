@@ -401,6 +401,30 @@ var _ = Describe("Service", func() {
 			})).To(Succeed())
 		})
 
+		It("Should stamp the dispatch key onto the create broadcast", func(
+			ctx SpecContext,
+		) {
+			grantWrites(ctx, svc.Rack.EmbeddedKey)
+			next := testutil.StreamDispatchKeys(
+				ctx,
+				db,
+				svc,
+				"sy_opcua_server_action_set",
+			)
+			res := MustSucceed(create(
+				testutil.AuthedCtx(ctx, u),
+				apiserver.CreateRequest{
+					Servers:     []server.Server{newServer()},
+					DispatchKey: "dk-create",
+				},
+			))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.OPCUA.Servers.NewWriter(tx).
+					Delete(ctx, res.Servers[0].Key)
+			})).To(Succeed())
+			Expect(next()).To(Equal("dk-create"))
+		})
+
 		It("Should not echo a status the client sent", func(ctx SpecContext) {
 			grantWrites(ctx, svc.Rack.EmbeddedKey)
 			s := newServer()
@@ -446,93 +470,6 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	Describe("Update", func() {
-		rename := func(s server.Server) apiserver.UpdateRequest {
-			return apiserver.UpdateRequest{
-				Key: s.Key,
-				Update: server.Update{Variant: server.IdentityUpdate{
-					Identity: server.Identity{
-						Rack:       s.Rack,
-						Name:       "Renamed",
-						Connection: s.Connection,
-					},
-				}},
-			}
-		}
-
-		It("Should write only the identity group", func(ctx SpecContext) {
-			keys := MustSucceed(channeltestutil.CreateVirtual(ctx, db, svc.Channel, 2))
-			s := createServer(ctx, func(s *server.Server) {
-				s.Reads = []server.Read{
-					{Node: "nsu=urn:plc;s=Temp", Index: keys[0], Channel: keys[1]},
-				}
-			})
-			grantWrites(ctx, s.Rack)
-			res := MustSucceed(update(testutil.AuthedCtx(ctx, u), rename(s)))
-			got := retrieveServer(ctx, s.Key)
-			Expect(got.Name).To(Equal("Renamed"))
-			Expect(got.Reads).To(Equal(s.Reads))
-			Expect(res.Server).To(Equal(got))
-		})
-
-		// bindValve returns an update that binds the node Valve to the channel ch.
-		bindValve := func(s server.Server, ch channel.Key) apiserver.UpdateRequest {
-			return apiserver.UpdateRequest{
-				Key: s.Key,
-				Update: server.Update{Variant: server.ConfigurationUpdate{
-					Configuration: server.Configuration{
-						Writes: []server.Write{
-							{Node: "nsu=urn:plc;s=Valve", Channel: ch},
-						},
-					},
-				}},
-			}
-		}
-
-		It("Should write only the configuration group", func(ctx SpecContext) {
-			ch := MustSucceed(channeltestutil.CreateVirtual(ctx, db, svc.Channel, 1))[0]
-			s := createServer(ctx)
-			grantWrites(ctx, s.Rack)
-			grant(ctx, u, []access.Action{access.ActionRetrieve}, channelType)
-			res := MustSucceed(update(testutil.AuthedCtx(ctx, u), bindValve(s, ch)))
-			got := retrieveServer(ctx, s.Key)
-			Expect(res.Server).To(Equal(got))
-			Expect(
-				got.Writes,
-			).To(Equal([]server.Write{{Node: "nsu=urn:plc;s=Valve", Channel: ch}}))
-			Expect(got.Name).To(Equal(s.Name))
-		})
-
-		It("Should reject a binding to a channel the user cannot retrieve", func(
-			ctx SpecContext,
-		) {
-			ch := MustSucceed(channeltestutil.CreateVirtual(ctx, db, svc.Channel, 1))[0]
-			s := createServer(ctx)
-			grantWrites(ctx, s.Rack)
-			Expect(update(testutil.AuthedCtx(ctx, u), bindValve(s, ch))).
-				Error().To(MatchError(access.ErrDenied))
-			Expect(retrieveServer(ctx, s.Key).Writes).To(BeEmpty())
-		})
-
-		It("Should reject a request with no group", func(ctx SpecContext) {
-			s := createServer(ctx)
-			grantWrites(ctx, s.Rack)
-			Expect(update(
-				testutil.AuthedCtx(ctx, u),
-				apiserver.UpdateRequest{Key: s.Key},
-			)).Error().To(MatchError(validate.ErrValidation))
-		})
-
-		It("Should reject the request when update is not granted", func(
-			ctx SpecContext,
-		) {
-			s := createServer(ctx)
-			Expect(update(testutil.AuthedCtx(ctx, u), rename(s))).
-				Error().To(MatchError(access.ErrDenied))
-			Expect(retrieveServer(ctx, s.Key).Name).To(Equal(s.Name))
-		})
-	})
-
 	Describe("Dispatch", func() {
 		rename := func(s server.Server, name string) apiserver.DispatchRequest {
 			return apiserver.DispatchRequest{
@@ -545,6 +482,22 @@ var _ = Describe("Service", func() {
 			}
 		}
 
+		// bindValve returns a dispatch that inserts a write of the node Valve from the
+		// channel ch.
+		bindValve := func(s server.Server, ch channel.Key) apiserver.DispatchRequest {
+			return apiserver.DispatchRequest{
+				Key: s.Key,
+				Actions: []server.Action{server.NewInsertAction(server.InsertPayload{
+					Path: []string{"writes"},
+					Value: map[string]any{
+						"key":     ch.String(),
+						"node":    "nsu=urn:plc;s=Valve",
+						"channel": ch,
+					},
+				})},
+			}
+		}
+
 		It("Should rename the server and keep its connection", func(ctx SpecContext) {
 			s := createServer(ctx)
 			grantWrites(ctx, s.Rack)
@@ -552,6 +505,30 @@ var _ = Describe("Service", func() {
 			got := retrieveServer(ctx, s.Key)
 			Expect(got.Name).To(Equal("Renamed"))
 			Expect(got.Connection).To(Equal(s.Connection))
+		})
+
+		It("Should bind a write to a channel the user can retrieve", func(
+			ctx SpecContext,
+		) {
+			ch := MustSucceed(channeltestutil.CreateVirtual(ctx, db, svc.Channel, 1))[0]
+			s := createServer(ctx)
+			grantWrites(ctx, s.Rack)
+			grant(ctx, u, []access.Action{access.ActionRetrieve}, channelType)
+			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), bindValve(s, ch)))
+			Expect(retrieveServer(ctx, s.Key).Writes).To(Equal([]server.Write{
+				{Key: ch.String(), Node: "nsu=urn:plc;s=Valve", Channel: ch},
+			}))
+		})
+
+		It("Should reject a write to a channel the user cannot retrieve", func(
+			ctx SpecContext,
+		) {
+			ch := MustSucceed(channeltestutil.CreateVirtual(ctx, db, svc.Channel, 1))[0]
+			s := createServer(ctx)
+			grantWrites(ctx, s.Rack)
+			Expect(dispatch(testutil.AuthedCtx(ctx, u), bindValve(s, ch))).
+				Error().To(MatchError(access.ErrDenied))
+			Expect(retrieveServer(ctx, s.Key).Writes).To(BeEmpty())
 		})
 
 		It("Should reject the request when update is not granted", func(

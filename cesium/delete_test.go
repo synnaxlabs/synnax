@@ -673,6 +673,40 @@ var _ = Describe("Delete", func() {
 						},
 					)
 					It(
+						"Should delete no index that an open writer of its data uses",
+						func(ctx SpecContext) {
+							idx := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+								Start:    20 * telem.SecondTS,
+								Channels: []cesium.ChannelKey{index2},
+							}))
+							mustWrite(ctx, idx, telem.UnaryFrame(
+								index2,
+								telem.NewSeriesSecondsTSV(20, 21),
+							))
+							mustCommit(ctx, idx)
+							Expect(idx.Close()).To(Succeed())
+							w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+								Start:    20 * telem.SecondTS,
+								Channels: []cesium.ChannelKey{data3},
+							}))
+							mustWrite(ctx, w, telem.UnaryFrame(
+								data3,
+								telem.NewSeriesV[int64](7, 8),
+							))
+							mustCommit(ctx, w)
+							Expect(db.DeleteChannels(
+								[]cesium.ChannelKey{index2, data2, data3},
+							)).To(MatchError(resource.ErrOpen))
+							Expect(w.Close()).To(Succeed())
+							expectKept(ctx, data2)
+							fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data3))
+							Expect(fr.Get(data3).Series).To(HaveLen(2))
+							Expect(
+								fr.Get(data3).Series[1],
+							).To(MatchSeriesDataV[int64](7, 8))
+						},
+					)
+					It(
 						"Should delete no channel when an index has outside data",
 						func(ctx SpecContext) {
 							Expect(

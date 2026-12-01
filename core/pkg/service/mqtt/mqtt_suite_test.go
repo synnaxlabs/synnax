@@ -48,6 +48,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -602,3 +603,5 @@ func (b *testBroker) clientCount() int {
 func (b *testBroker) subscriptions() int {
 	return int(atomic.LoadInt64(&b.server.Info.Subscriptions))
 }
+
+var testSubject = control.Subject{Name: "test_writer"}

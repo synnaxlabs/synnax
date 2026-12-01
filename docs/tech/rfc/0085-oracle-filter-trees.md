@@ -474,7 +474,7 @@ and its flat fields go away together, since a client must match the Core's versi
    from a lookup inside a matcher, which is a real fault. The retrieve drops missing
    keys instead (§2.3).
 9. **Requests in the service package, rejected**: Only the API uses them, and the API
-   owns envelopes (`core/CLAUDE.md`).
+   owns envelopes (`core/AGENTS.md`).
 10. **A lenient key matcher, rejected**: A flag on one matcher spreads through `and` and
     `or`, so a strict sibling drops its missing keys too. One retrieve option states the
     rule once.
