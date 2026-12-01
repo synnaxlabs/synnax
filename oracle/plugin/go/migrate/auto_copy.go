@@ -395,7 +395,10 @@ func (c *collector) ensureFunc(typ resolution.Type) {
 
 func (c *collector) structFunc(typ resolution.Type, sf resolution.StructForm) funcData {
 	newType, _ := c.newCounterpart(typ)
-	newSF, _ := newType.Form.(resolution.StructForm)
+	var newSF resolution.StructForm
+	if form, ok := newType.Form.(resolution.StructForm); ok {
+		newSF = form
+	}
 	// Substitute defaulted type params (e.g., V extends Variant = Variant) so
 	// fields referencing them resolve to concrete types. The types plugin
 	// performs the same substitution for the struct definition; matching it
@@ -430,7 +433,10 @@ func (c *collector) aliasFunc(typ resolution.Type, form resolution.AliasForm) fu
 	}
 	if sf, isStruct := targetResolved.Form.(resolution.StructForm); isStruct {
 		newTarget, _ := c.newCounterpart(targetResolved)
-		newSF, _ := newTarget.Form.(resolution.StructForm)
+		var newSF resolution.StructForm
+		if form, ok := newTarget.Form.(resolution.StructForm); ok {
+			newSF = form
+		}
 		oldSF := substituteTypeParams(sf, targetRef.TypeArgs)
 		return decorateWithTypeParams(
 			c.structFuncFromForms(
@@ -594,7 +600,10 @@ func (c *collector) unionFunc(
 	}
 	c.imports[errorsImportPath] = importEntry{Path: errorsImportPath}
 	newType, _ := c.newCounterpart(typ)
-	newUF, _ := newType.Form.(resolution.UnionForm)
+	var newUF resolution.UnionForm
+	if form, ok := newType.Form.(resolution.UnionForm); ok {
+		newUF = form
+	}
 	oldPrefix := strings.TrimSuffix(oldName, goName)
 	newPrefix := strings.TrimSuffix(newName, goName)
 	for _, ov := range oldUF.Variants {
@@ -635,7 +644,10 @@ func variantForm(
 	if !ok {
 		return resolution.StructForm{}
 	}
-	pform, _ := payload.Form.(resolution.StructForm)
+	var pform resolution.StructForm
+	if form, ok := payload.Form.(resolution.StructForm); ok {
+		pform = form
+	}
 	inherited, declared := resolver.VariantBases(uf, v, "go", table)
 	defaultOnly := resolver.DefaultOnlyOverrides(inherited, pform.Fields, table)
 	fields := slices.Clone(declared)
@@ -923,8 +935,13 @@ func (c *collector) requireMovedFunc(oldT, newT resolution.Type) string {
 		return name
 	}
 	c.generated.Add(key)
-	oldSF, _ := oldT.Form.(resolution.StructForm)
-	newSF, _ := newT.Form.(resolution.StructForm)
+	var oldSF, newSF resolution.StructForm
+	if form, ok := oldT.Form.(resolution.StructForm); ok {
+		oldSF = form
+	}
+	if form, ok := newT.Form.(resolution.StructForm); ok {
+		newSF = form
+	}
 	c.funcs = append(c.funcs, c.structFuncFromForms(
 		goName,
 		oldName,

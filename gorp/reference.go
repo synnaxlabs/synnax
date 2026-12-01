@@ -211,19 +211,12 @@ type RestrictError struct {
 	Holder Target
 	// Reference is the name of the reference through which Holder holds Target.
 	Reference string
-	// Field is the field of Target that a write would change. It is empty for a delete.
-	Field string
 }
 
 // Error implements error.
 func (e RestrictError) Error() string {
-	change := "delete"
-	if e.Field != "" {
-		change = "change the " + e.Field + " of"
-	}
 	return fmt.Sprintf(
-		"cannot %s %s %s because %s %s references it through %s: %s",
-		change,
+		"cannot delete %s %s because %s %s references it through %s: %s",
 		e.Target.Table,
 		e.Target.Key,
 		e.Holder.Table,
@@ -714,7 +707,10 @@ func (r *reference[K, E, T]) dependentsOf(
 	if !ok {
 		return nil, nil
 	}
-	keys, err := probeEach(ctx, r.store, snap, []T{t})
+	if err := r.store.Wait(ctx); err != nil {
+		return nil, err
+	}
+	keys, err := r.store.GetEach(scopeOf(snap), []T{t})
 	if err != nil || keys == nil {
 		return nil, err
 	}

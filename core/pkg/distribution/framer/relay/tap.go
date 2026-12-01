@@ -167,7 +167,8 @@ func (t *tapper) startTap(
 }
 
 // writeTap filters the frames that the writers of this node write into the relay's
-// delta, keeping only the channels currently demanded by streamers.
+// delta, keeping only the channels currently demanded by streamers and the clocks that
+// their series name.
 type writeTap struct {
 	confluence.AbstractUnarySink[Request]
 	confluence.AbstractUnarySource[Response]
@@ -206,7 +207,7 @@ func (f *writeTap) Flow(sCtx signal.Context, opts ...confluence.Option) {
 				if keys == nil {
 					continue
 				}
-				req.Frame = req.Frame.KeepKeys(*keys)
+				req.Frame = req.Frame.KeepTimed(*keys, nil)
 				if req.Frame.Empty() {
 					continue
 				}

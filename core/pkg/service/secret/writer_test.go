@@ -63,9 +63,6 @@ var _ = Describe("Writer", func() {
 			})).To(Succeed())
 			Expect(reveal(ctx, s.Base().Key)).To(Equal("abc"))
 		})
-	})
-
-	Describe("Set", func() {
 		It(
 			"Should give a stored secret a key and encrypt its value",
 			func(ctx SpecContext) {
@@ -81,7 +78,7 @@ var _ = Describe("Writer", func() {
 				Base: secret.Base{Key: key, Name: "Password"},
 			}}
 			Expect(e.write(ctx, func(w secret.Writer) error {
-				return w.Set(ctx, &s, []byte("a"))
+				return w.Create(ctx, &s, []byte("a"))
 			})).To(Succeed())
 			Expect(e.retrieve(ctx, key).Base().Name).To(Equal("Password"))
 		})
@@ -104,94 +101,13 @@ var _ = Describe("Writer", func() {
 				Rack:     9,
 			}}
 			Expect(e.write(ctx, func(w secret.Writer) error {
-				return w.Set(ctx, &s, nil)
+				return w.Create(ctx, &s, nil)
 			})).To(MatchError(ContainSubstring("rack: rack 9 does not exist")))
 		})
-		It("Should move a file secret that nothing uses to another rack", func(
-			ctx SpecContext,
-		) {
-			s := e.createFile(ctx, "Client key", "key.pem", coreRack)
-			moved := e.fileOn(s, otherRack)
-			Expect(e.write(ctx, func(w secret.Writer) error {
-				return w.Set(ctx, &moved, nil)
-			})).To(Succeed())
-			file, ok := e.retrieve(ctx, s.Base().Key).Variant.(secret.FileSecret)
-			Expect(ok).To(BeTrue())
-			Expect(file.Rack).To(Equal(otherRack))
-		})
-		It("Should refuse to move a file secret that a record uses to another rack",
-			func(ctx SpecContext) {
-				s := e.createFile(ctx, "Client key", "key.pem", coreRack)
-				e.openDevices(ctx)
-				Expect(gorp.NewCreate[string, device]().
-					Entry(&device{Key: "d1", Password: s.Base().Key}).
-					Exec(ctx, e.db)).To(Succeed())
-				moved := e.fileOn(s, otherRack)
-				Expect(e.write(ctx, func(w secret.Writer) error {
-					return w.Set(ctx, &moved, nil)
-				})).To(MatchError(
-					"cannot change the rack of secret " + s.Base().Key.String() +
-						" because device d1 references it through password: " +
-						"validation error",
-				))
-				file, ok := e.retrieve(ctx, s.Base().Key).Variant.(secret.FileSecret)
-				Expect(ok).To(BeTrue())
-				Expect(file.Rack).To(Equal(coreRack))
-			},
-		)
-		It(
-			"Should replace the value of the secret with the same key",
-			func(ctx SpecContext) {
-				s := e.createStored(ctx, "Password", "old")
-				e.now += 10
-				Expect(e.write(ctx, func(w secret.Writer) error {
-					return w.Set(ctx, &s, []byte("new"))
-				})).To(Succeed())
-				Expect(e.retrieve(ctx, s.Base().Key).Base().Updated).To(Equal(e.now))
-				Expect(reveal(ctx, s.Base().Key)).To(Equal("new"))
-			},
-		)
-		DescribeTable("Should refuse a replace that changes the source",
-			func(ctx SpecContext, prev, next secret.Secret, value, msg string) {
-				prevValue := []byte("hunter2")
-				if prev.Source() == secret.SourceFile {
-					prevValue = nil
-				}
-				Expect(e.write(ctx, func(w secret.Writer) error {
-					return w.Set(ctx, &prev, prevValue)
-				})).To(Succeed())
-				base := next.Base()
-				base.Key = prev.Base().Key
-				next.SetBase(base)
-				Expect(e.write(ctx, func(w secret.Writer) error {
-					return w.Set(ctx, &next, []byte(value))
-				})).To(MatchError(msg))
-				Expect(e.retrieve(ctx, prev.Base().Key).Source()).
-					To(Equal(prev.Source()))
-			},
-			Entry(
-				"stored to file",
-				secret.Secret{
-					Variant: secret.StoredSecret{Base: secret.Base{Name: "A"}},
-				},
-				fileSecret("key.pem"),
-				"",
-				"source: cannot change from stored to file",
-			),
-			Entry(
-				"file to stored",
-				fileSecret("key.pem"),
-				secret.Secret{
-					Variant: secret.StoredSecret{Base: secret.Base{Name: "A"}},
-				},
-				"hunter2",
-				"source: cannot change from file to stored",
-			),
-		)
 		DescribeTable("Should reject an invalid secret",
 			func(ctx SpecContext, s secret.Secret, value, msg string) {
 				Expect(e.write(ctx, func(w secret.Writer) error {
-					return w.Set(ctx, &s, []byte(value))
+					return w.Create(ctx, &s, []byte(value))
 				})).
 					To(MatchError(ContainSubstring(msg)))
 			},
