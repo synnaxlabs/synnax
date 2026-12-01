@@ -112,7 +112,8 @@ func (s *streamClient[RQ, RS]) Stream(
 			if err != nil {
 				return freighter.Context{Target: target}, err
 			}
-			if err = res.Body.Close(); err != nil {
+			_, err = io.Copy(io.Discard, res.Body)
+			if err = errors.Combine(err, res.Body.Close()); err != nil {
 				err = errors.Combine(err, conn.Close())
 				return freighter.Context{Target: target}, err
 			}

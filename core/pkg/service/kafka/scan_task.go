@@ -164,7 +164,7 @@ func validateScanConfig(cfg *ScanConfig) error {
 	}
 	if cfg.Rate.Period() <= 0 {
 		return errors.Wrapf(
-			validate.ErrValidation, "rate: %s is too high", cfg.Rate,
+			validate.ErrValidation, "rate: %v is too high", cfg.Rate,
 		)
 	}
 	return nil

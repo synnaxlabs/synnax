@@ -1157,7 +1157,7 @@ var _ = Describe("Records placed in owned records", func() {
 				CertificatePath: "/var/lib/synnax/driver.der",
 				Rack:            rck.Key,
 			}}
-			return svc.Certificate.NewWriter(tx).Set(ctx, &cert, nil)
+			return svc.Certificate.NewWriter(tx).Create(ctx, &cert, nil)
 		})).To(Succeed())
 	})
 	newStatus := func() status.Status[any] {
@@ -1292,7 +1292,7 @@ var _ = Describe("Vouched records", func() {
 			if err := svc.Rack.NewWriter(tx).Create(ctx, &rck); err != nil {
 				return err
 			}
-			return svc.Secret.NewWriter(tx).Set(ctx, &s, []byte("sift-api-key"))
+			return svc.Secret.NewWriter(tx).Create(ctx, &s, []byte("sift-api-key"))
 		})).To(Succeed())
 		key = s.Base().Key
 	})
@@ -1355,7 +1355,7 @@ var _ = Describe("Vouched records", func() {
 			Pem:  certPEM,
 		}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Certificate.NewWriter(tx).Set(ctx, &c, []byte(keyPEM))
+			return svc.Certificate.NewWriter(tx).Create(ctx, &c, []byte(keyPEM))
 		})).To(Succeed())
 		return c.Base().Key
 	}

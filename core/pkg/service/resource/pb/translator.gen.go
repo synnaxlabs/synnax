@@ -155,6 +155,12 @@ func TypeToPB(v resource.Type) (Type, error) {
 		return Type_TYPE_KAFKA_CLUSTER, nil
 	case resource.TypeSiftEnvironment:
 		return Type_TYPE_SIFT_ENVIRONMENT, nil
+	case resource.TypeTCPServer:
+		return Type_TYPE_TCP_SERVER, nil
+	case resource.TypeUDPSocket:
+		return Type_TYPE_UDP_SOCKET, nil
+	case resource.TypeSerialPort:
+		return Type_TYPE_SERIAL_PORT, nil
 	default:
 		return 0, errors.Newf("unrecognized resource.Type value: %v", v)
 	}
@@ -245,6 +251,12 @@ func TypeFromPB(v Type) (resource.Type, error) {
 		return resource.TypeKafkaCluster, nil
 	case Type_TYPE_SIFT_ENVIRONMENT:
 		return resource.TypeSiftEnvironment, nil
+	case Type_TYPE_TCP_SERVER:
+		return resource.TypeTCPServer, nil
+	case Type_TYPE_UDP_SOCKET:
+		return resource.TypeUDPSocket, nil
+	case Type_TYPE_SERIAL_PORT:
+		return resource.TypeSerialPort, nil
 	default:
 		return resource.Type(""), errors.Newf("unrecognized Type value: %v", v)
 	}
