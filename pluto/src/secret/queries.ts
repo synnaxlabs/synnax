@@ -64,6 +64,20 @@ export const { useUpdate: useCreate } = Flux.createUpdate<secret.New, secret.Sec
   update: async ({ client, data }) => await client.secrets.set(data),
 });
 
+export interface ReplaceValueParams extends Pick<secret.Secret, "key"> {
+  value: string;
+}
+
+/** Replaces the value of a stored secret. */
+export const { useUpdate: useReplaceValue } = Flux.createUpdate<ReplaceValueParams>({
+  name: RESOURCE_NAME,
+  verbs: verbs.REPLACE,
+  update: async ({ client, data }) => {
+    await client.secrets.replaceValue(data.key, data.value);
+    return data;
+  },
+});
+
 export interface RenameParams extends Pick<secret.Secret, "key" | "name"> {}
 
 export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({

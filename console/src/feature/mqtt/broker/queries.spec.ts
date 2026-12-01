@@ -40,7 +40,7 @@ describe("MQTT broker queries", async () => {
     });
     const got = await client.mqtt.brokers.retrieve({ key: broker.key });
     expect(got.name).toBe("Plant");
-    expect(got.host).toBe(broker.host);
+    expect(got.address).toEqual(broker.address);
     expect(got.transport).toEqual(broker.transport);
   });
 

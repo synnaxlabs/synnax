@@ -219,7 +219,7 @@ describe("Secret", () => {
         make: "sift",
         model: "sift",
         name: "Moved key device",
-        properties: { uri: "localhost:1", apiKey: s.key },
+        properties: { uri: "localhost:1", api_key: s.key },
       });
       const set = client.secrets.set({
         key: s.key,
@@ -850,6 +850,31 @@ describe("Secret", () => {
       const res = createTestClient().secrets.retrieve(key);
       await expect(res).rejects.toThrow(NotFoundError);
       await expect(res).rejects.toThrow(`secret with key ${key} not found`);
+    });
+  });
+
+  describe("replaceValue", () => {
+    it("should move updated forward and keep the name", async () => {
+      const client = createTestClient();
+      const s = await client.secrets.set({
+        name: "Token",
+        source: "stored",
+        value: "a",
+      });
+      await client.secrets.replaceValue(s.key, "b");
+      const got = await createTestClient().secrets.retrieve({ key: s.key });
+      expect(got.name).toBe("Token");
+      expect(got.updated.after(s.updated)).toBe(true);
+    });
+
+    it("should refuse an empty value", async () => {
+      const client = createTestClient();
+      const s = await client.secrets.set({
+        name: "Token",
+        source: "stored",
+        value: "a",
+      });
+      await expect(client.secrets.replaceValue(s.key, "")).rejects.toThrow(PathError);
     });
   });
 

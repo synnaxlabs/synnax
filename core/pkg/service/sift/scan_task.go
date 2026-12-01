@@ -172,8 +172,9 @@ func (s scanner) testConnection(ctx context.Context, cmd task.Command) error {
 			args.Connection.APIKey,
 		)
 	}
-	return s.withConnection(
+	return withConnection(
 		ctx,
+		s.cfg,
 		uriConnection(args.Connection.URI, string(apiKey)),
 		ping,
 	)
@@ -240,17 +241,18 @@ func (s scanner) withDevice(
 	if err != nil {
 		return err
 	}
-	return s.withConnection(ctx, c, f)
+	return withConnection(ctx, s.cfg, c, f)
 }
 
 // withConnection opens c and calls f with the connection. f must return within the
-// factory timeout.
-func (s scanner) withConnection(
+// timeout of cfg.
+func withConnection(
 	ctx context.Context,
+	cfg FactoryConfig,
 	c connection,
 	f func(context.Context, *grpc.ClientConn) error,
 ) error {
-	ctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout.Duration())
+	ctx, cancel := context.WithTimeout(ctx, cfg.Timeout.Duration())
 	defer cancel()
 	conn, err := c.open()
 	if err != nil {
@@ -258,7 +260,7 @@ func (s scanner) withConnection(
 	}
 	defer func() {
 		if err := conn.Close(); err != nil {
-			s.cfg.L.Warn("failed to close connection", zap.Error(err))
+			cfg.L.Warn("failed to close connection", zap.Error(err))
 		}
 	}()
 	return failure(c.addr, f(ctx, conn))

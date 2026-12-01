@@ -21,12 +21,12 @@ dependencies = [
     "playwright>=1.65.2,<2",
     "protobuf>=7.36.2,<8",
     "psutil>=7.2.2,<8",
+    "pydantic>=2.14.4,<3",
     "pymodbus[serial]>=3.16.2,<4",
     "asyncua>=2.1.0,<3",
     "confluent-kafka>=2.16.1,<3",
-    "nidaqmx>=1.7.0,<2",
     "nisyscfg>=0.2.1,<1",
-    "pagerduty>=7.2.0,<8",
+    "truststore>=0.10.5,<1",
 ]
 classifiers = ["Private :: Do Not Upload"]
 
@@ -41,6 +41,7 @@ dev = [
     "pytest-cov>=7.1.0,<8",
     "ruff>=0.17.6,<1",
     "types-psutil>=7.2.2.20261111,<8",
+    "websockets>=17.4,<18",
 ]
 
 [tool.hatch.build.targets.wheel]
@@ -89,10 +90,6 @@ enable_error_code = [
     "deprecated",
     "unused-awaitable",
 ]
-
-[[tool.mypy.overrides]]
-module = "nidaqmx.*"
-ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 module = "nisyscfg.*"

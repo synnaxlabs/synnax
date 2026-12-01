@@ -48,9 +48,7 @@ func (t *calculationUpdaterTransform) Flow(
 	opts ...confluence.Option,
 ) {
 	t.LinearTransform.Flow(ctx, append(opts, confluence.Defer(func() {
-		// Explicitly use a context.TODO() here as the parent context may have
-		// been cancelled.
-		if err := t.calcManager.Close(context.TODO()); err != nil {
+		if err := t.calcManager.Close(); err != nil {
 			t.L.Error("failed to close calculation", zap.Error(err))
 		}
 	}))...)

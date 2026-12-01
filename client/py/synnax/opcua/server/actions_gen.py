@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from synnax import certificate as certificate_
 from synnax.opcua.server.types_gen import SecurityPolicy, Server
@@ -49,6 +49,21 @@ class ResetTrustPayload(BaseModel):
     """Makes a secured connection trust the first certificate it receives again. It
     fails when the connection is not secured.
     """
+
+
+class ResolvePayload(BaseModel):
+    """Moves the unresolved binding with the key into the reads or writes, with node as
+    its node ID. It does nothing when no unresolved binding has the key, or when the
+    node ID of that binding is no longer from, so an edit that a user made after the
+    scan task read the binding survives. The dispatch fails when the moved binding
+    duplicates a read or write of the same node.
+    """
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    key: str
+    from_: str = Field(alias="from")
+    node: str
 
 
 # Replaces the value at a path. It creates the absent objects on the path, and
@@ -88,6 +103,11 @@ class ResetTrustAction(BaseModel):
     reset_trust: ResetTrustPayload
 
 
+class ResolveAction(BaseModel):
+    type: Literal["resolve"] = "resolve"
+    resolve: ResolvePayload
+
+
 class SetAction(BaseModel):
     type: Literal["set"] = "set"
     set: SetPayload
@@ -114,6 +134,7 @@ Action = Annotated[
     | PinAction
     | DisableValidationAction
     | ResetTrustAction
+    | ResolveAction
     | SetAction
     | RemoveAction
     | InsertAction
@@ -136,6 +157,10 @@ def disable_validation(payload: DisableValidationPayload) -> DisableValidationAc
 
 def reset_trust(payload: ResetTrustPayload) -> ResetTrustAction:
     return ResetTrustAction(reset_trust=payload)
+
+
+def resolve(payload: ResolvePayload) -> ResolveAction:
+    return ResolveAction(resolve=payload)
 
 
 def set(payload: SetPayload) -> SetAction:

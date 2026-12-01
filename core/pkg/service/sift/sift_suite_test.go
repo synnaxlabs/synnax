@@ -60,6 +60,7 @@ var (
 	labelSvc   *label.Service
 	siftSvc    *sift.Service
 	siftConfig sift.ServiceConfig
+	certSvc    *certificate.Service
 )
 
 func TestSift(t *testing.T) {
@@ -119,18 +120,19 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:    db,
 		Group: groupSvc,
 	}))
+	certSvc = MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
+		DB:      db,
+		Secret:  secretSvc,
+		Status:  statusSvc,
+		Rack:    rackSvc.EmbeddedKey,
+		HostKey: 1,
+	}))
 	siftConfig = sift.ServiceConfig{
-		DB:     db,
-		Status: statusSvc,
-		Secret: secretSvc,
-		Certificate: MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
-			DB:      db,
-			Secret:  secretSvc,
-			Status:  statusSvc,
-			Rack:    rackSvc.EmbeddedKey,
-			HostKey: 1,
-		})),
-		Rack: rackSvc,
+		DB:          db,
+		Status:      statusSvc,
+		Secret:      secretSvc,
+		Certificate: certSvc,
+		Rack:        rackSvc,
 	}
 	siftSvc = MustOpen(sift.OpenService(ctx, siftConfig))
 	taskSvc = MustOpen(task.OpenService(ctx, task.ServiceConfig{
@@ -150,6 +152,8 @@ func factoryConfig() sift.FactoryConfig {
 		Device:             deviceSvc,
 		Status:             statusSvc,
 		Secret:             secretSvc,
+		Environments:       siftSvc.Environments,
+		Certificate:        certSvc,
 		Ranger:             rangerSvc,
 		Channel:            channelSvc,
 		Framer:             framerSvc,
