@@ -851,7 +851,8 @@ void check_items(
 }
 
 /// @brief binds message at path.key to each item of the map items that invalid holds
-/// for, skipping an item that already holds an error.
+/// for. It skips the map when any of its keys or values failed to parse, since parse
+/// binds those errors at the raw JSON key.
 template<typename K, typename V, typename Invalid>
 void check_items(
     const Parser &parser,
@@ -860,16 +861,20 @@ void check_items(
     Invalid invalid,
     const std::string &message
 ) {
+    const auto prefix = parser.path_prefix + path + ".";
+    if (parser.errors != nullptr &&
+        std::ranges::any_of(*parser.errors, [&](const json &err) {
+            return err["path"].get<std::string>().starts_with(prefix);
+        }))
+        return;
     for (const auto &[key, item]: items) {
-        std::string item_path = path + ".";
+        if (!invalid(item)) continue;
         if constexpr (std::is_same_v<K, std::string>)
-            item_path += key;
-        else if constexpr (std::is_arithmetic_v<K>)
-            item_path += std::to_string(key);
+            parser.field_err(path + "." + key, message);
+        else if constexpr (std::is_integral_v<K>)
+            parser.field_err(path + "." + std::to_string(key), message);
         else
-            item_path += key.to_string();
-        if (!parser.field_has_err(item_path) && invalid(item))
-            parser.field_err(item_path, message);
+            parser.field_err(path + "." + key.to_string(), message);
     }
 }
 }

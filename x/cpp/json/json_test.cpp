@@ -2113,4 +2113,13 @@ TEST(CheckItems, BindEachInvalidMapValue) {
     EXPECT_EQ((*parser.errors)[0]["path"], "named.a");
     EXPECT_EQ((*parser.errors)[1]["path"], "numbered.7");
 }
+
+/// @brief it should skip a map when one of its values failed to parse.
+TEST(CheckItems, SkipMapWithParseError) {
+    const Parser parser(json::object());
+    parser.field_err("numbered.07", "expected a number");
+    const std::unordered_map<int, int> numbered{{7, 0}, {8, 0}};
+    check_items(parser, "numbered", numbered, [](const int v) { return v < 1; }, "bad");
+    ASSERT_EQ(parser.errors->size(), 1);
+}
 }

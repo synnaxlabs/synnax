@@ -695,9 +695,14 @@ func itemChecks(fields []resolution.Field, data *templateData) []checkData {
 			})
 		}
 		switch base := resolution.PrimitiveBase(item, data.table); {
-		case base == "uuid" && rules.Required:
+		case !rules.Required:
+		case base == "uuid":
 			add("item.is_nil()", "must be non-zero")
-		case resolution.IsStringPrimitive(base) && rules.Required:
+		case resolution.IsNumberPrimitive(base):
+			value, _ := numberValue(item, base, "item", "item.", data)
+			add(value+" == 0", "must be non-zero")
+		case resolution.IsStringPrimitive(base) &&
+			(rules.MinLength == nil || *rules.MinLength <= 1):
 			add("item.empty()", "This field is required")
 		}
 		numberRules(item, rules, "item", "item.", add, data)

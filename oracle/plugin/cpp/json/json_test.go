@@ -221,6 +221,11 @@ var _ = Describe("C++ JSON Plugin", func() {
 				Port = int32 { @validate min 1 }
 				Tag = string { @validate pattern "^[a-z]+$" }
 				Ref = uuid { @validate required }
+				Code = uint32 { @validate required }
+				Word = string {
+					@validate required
+					@validate min_length 3
+				}
 
 				Thing struct {
 					ports Port[]
@@ -228,6 +233,8 @@ var _ = Describe("C++ JSON Plugin", func() {
 					named map<string, Port>
 					tags Tag[]?
 					refs Ref[]
+					codes Code[]
+					words Word[]
 				}
 			`
 			resp := MustGenerate(source, "thing", loader, jsonPlugin)
@@ -240,7 +247,18 @@ var _ = Describe("C++ JSON Plugin", func() {
     if (result.tags.has_value() && !parser.field_has_err("tags"))
         x::json::check_items(parser, "tags", *result.tags, [](const auto &item) { return !std::regex_search(item, tags_item_pattern); }, "must match ^[a-z]+$");`,
 				`[](const auto &item) { return item.is_nil(); }, "must be non-zero");`,
+				`[](const auto &item) { return item == 0; }, "must be non-zero");`,
+				`x::json::check_items(parser, "words", result.words, [](const auto &item) { return x::json::code_points(item) < 3; }`,
 			)
+			var content string
+			for _, f := range resp.Files {
+				if strings.HasSuffix(f.Path, "json.gen.h") {
+					content = string(f.Content)
+				}
+			}
+			Expect(content).ToNot(ContainSubstring(
+				`"words", result.words, [](const auto &item) { return item.empty(); }`,
+			))
 		})
 
 		It("Should keep base rules on a restated flattened variant field", func() {
