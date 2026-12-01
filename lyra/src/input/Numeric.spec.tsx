@@ -327,6 +327,12 @@ describe("Input.Numeric", () => {
       expect(commit("20", "Hz").onChange).toHaveBeenCalledWith(20);
     });
 
+    it("should trim float error from an expression without a unit", async () => {
+      const { onChange } = commit("3 * 0.1");
+      await settle();
+      expect(onChange).toHaveBeenCalledWith(0.3);
+    });
+
     it("should revert a value in a unit that does not convert", async () => {
       const { onChange, input } = commit("5 ms", "Hz");
       await settle();
