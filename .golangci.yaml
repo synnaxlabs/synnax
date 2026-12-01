@@ -69,6 +69,8 @@ linters:
   settings:
     asasalint:
       use-builtin-exclusions: false
+    bodyclose:
+      check-consumption: true
     depguard:
       rules:
         errors:
