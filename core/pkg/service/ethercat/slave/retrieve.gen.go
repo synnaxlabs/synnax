@@ -110,6 +110,7 @@ func newIndexes() indexes {
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
+			Tag:      2, // direction write
 			Targets: func(e *Slave) []channel.Key {
 				if e.ReadIndex == nil {
 					return nil
@@ -135,6 +136,7 @@ func newIndexes() indexes {
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
+			Tag:      2, // direction write
 			Targets: func(e *Slave) []channel.Key {
 				if e.WriteStateIndex == nil {
 					return nil
@@ -160,9 +162,13 @@ func newIndexes() indexes {
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
+			Tag:      2, // direction write
 			Targets: func(e *Slave) []channel.Key {
 				var targets []channel.Key
 				for _, v1 := range e.ReadBindings {
+					if targets == nil {
+						targets = make([]channel.Key, 0, len(e.ReadBindings))
+					}
 					targets = append(targets, v1.Channel)
 				}
 				return targets
@@ -202,9 +208,13 @@ func newIndexes() indexes {
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
+			Tag:      1, // direction read
 			Targets: func(e *Slave) []channel.Key {
 				var targets []channel.Key
 				for _, v1 := range e.WriteBindings {
+					if targets == nil {
+						targets = make([]channel.Key, 0, len(e.WriteBindings))
+					}
 					targets = append(targets, v1.Command)
 				}
 				return targets
@@ -244,10 +254,14 @@ func newIndexes() indexes {
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
+			Tag:      2, // direction write
 			Targets: func(e *Slave) []channel.Key {
 				var targets []channel.Key
 				for _, v1 := range e.WriteBindings {
 					if v1.State != nil {
+						if targets == nil {
+							targets = make([]channel.Key, 0, len(e.WriteBindings))
+						}
 						targets = append(targets, *v1.State)
 					}
 				}

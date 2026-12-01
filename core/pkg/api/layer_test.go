@@ -10,15 +10,11 @@
 package api_test
 
 import (
-	"bytes"
 	"context"
 	"fmt"
-	"io"
 	"net/http"
-	"net/http/httptest"
 	"uuid"
 
-	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
@@ -43,6 +39,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	labjackdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
+	modbusserver "github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	nichassis "github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	nidevice "github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	opcuaserver "github.com/synnaxlabs/synnax/pkg/service/opcua/server"
@@ -58,7 +55,8 @@ import (
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/encoding/msgpack"
-	"github.com/synnaxlabs/x/errors"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -349,6 +347,42 @@ var _ = Describe("Layer", func() {
 		Expect(stored.Name).To(Equal("Batched"))
 	})
 
+	It("Should rename a Modbus server in a batch", func(ctx SpecContext) {
+		u := newUser(ctx, resource.TypeModbusServer, resource.TypeStatus)
+		s := modbusserver.Server{
+			Rack: svc.Rack.EmbeddedKey,
+			Name: "Pump PLC",
+			Connection: modbusserver.Connection{Variant: modbusserver.TCPConnection{
+				Timeout: telem.Second,
+				Retries: 1,
+				Address: net.Address{Host: "pump"},
+				UnitID:  255,
+			}},
+			RequestPolicy: modbusserver.RequestPolicy{
+				MaxReadRegisters:  125,
+				MaxWriteRegisters: 123,
+				MaxReadBits:       2000,
+				MaxWriteBits:      1968,
+				MaxGap:            125,
+				WriteFunction:     modbusserver.WriteFunctionMultiple,
+			},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Modbus.Servers.NewWriter(tx).Create(ctx, &s)
+		})).To(Succeed())
+		MustSucceed(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
+			{"endpoint": "/modbus/server/dispatch", "payload": {"key": %q, "actions": [
+				{"type": "set", "set": {"path": ["name"], "value": "Batched"}}
+			]}}
+		]}`, s.Key)))
+		var stored modbusserver.Server
+		Expect(svc.Modbus.Servers.NewRetrieve().
+			Where(modbusserver.MatchKeys(s.Key)).
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		Expect(stored.Name).To(Equal("Batched"))
+	})
+
 	It("Should rename an NI device in a batch", func(ctx SpecContext) {
 		u := newUser(ctx, resource.TypeNIDevice, resource.TypeStatus)
 		d := nidevice.Device{
@@ -510,11 +544,13 @@ var _ = Describe("Layer", func() {
 					}]}
 				},
 				{
-					"endpoint": "/label/set",
+					"endpoint": "/status/dispatch",
 					"payload": {
-						"id": {"type": "status", "key": %[1]q},
-						"labels": [%[2]q],
-						"replace": true
+						"key": %[1]q,
+						"actions": [{
+							"type": "set",
+							"set": {"path": ["labels"], "value": [%[2]q]}
+						}]
 					}
 				}
 			]}`, key, l.Key)))
@@ -629,6 +665,47 @@ var _ = Describe("Layer", func() {
 				To(Equal("Valve states"))
 			Expect(MustSucceed(svc.ICD.NewRetrieve().
 				Where(icd.MatchKeys(icdKey)).
+				Count(ctx, db))).To(Equal(1))
+		})
+
+		It("Should create an enumeration and an ICD that links its entries in one "+
+			"batch", func(ctx SpecContext) {
+			u := newUser(ctx, resource.TypeEnumeration, resource.TypeICD)
+			key := uuid.New()
+			field := icd.JSONField{Variant: icd.FloatJSONField{
+				JSONBaseField: icd.JSONBaseField{
+					Key:     uuid.New(),
+					Name:    "valve",
+					Scale:   1,
+					Pointer: "/valve",
+				},
+				States: &icd.States{
+					Enumeration: key,
+					Words:       []icd.Word{{Text: "OPEN", Entry: "open"}},
+				},
+			}}
+			ic := icd.ICD{
+				Key:  uuid.New(),
+				Name: "Valves",
+				Messages: []icd.Message{{
+					Key:  uuid.New(),
+					Name: "Status",
+					Payload: icd.Payload{
+						Variant: icd.JSONPayload{Fields: []icd.JSONField{field}},
+					},
+				}},
+			}
+			icdJSON := string(MustSucceed(json.Codec.Encode(ic)))
+			MustSucceed(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
+				{"endpoint": "/enumeration/create", "payload": {"enumerations": [{
+					"key": %q,
+					"name": "Valve states",
+					"entries": [{"key": "open", "value": 1, "name": "Open"}]
+				}]}},
+				{"endpoint": "/icd/create", "payload": {"icds": [%s]}}
+			]}`, key, icdJSON)))
+			Expect(MustSucceed(svc.ICD.NewRetrieve().
+				Where(icd.MatchKeys(ic.Key)).
 				Count(ctx, db))).To(Equal(1))
 		})
 
@@ -835,26 +912,45 @@ var _ = Describe("BindTo", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Channel.NewWriter(tx).Create(ctx, &calc)
 		})).To(Succeed())
-		req := httptest.NewRequest(
-			http.MethodPost,
-			"/api/v1/frame/read",
-			bytes.NewReader(MustSucceed(json.Codec.Encode(apiframer.ReadRequest{
-				Keys:       channel.Keys{calc.Key()},
-				TimeRanges: []telem.TimeRange{telem.TimeRangeMax},
-			}))),
-		)
-		req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
-		req.Header.Set(fiber.HeaderAccept, "application/vnd.synnax.frame")
-		req.Header.Set(fiber.HeaderAuthorization, "Bearer "+rootToken)
-		res := send(req)
-		body := MustSucceed(io.ReadAll(res.Body))
-		Expect(res.Body.Close()).To(Succeed())
-		Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
-		var pld errors.Payload
-		Expect(json.Codec.Decode(body, &pld)).To(Succeed())
-		Expect(api.NewErrorCodec().Decode(pld)).To(MatchError(fmt.Sprintf(
+		status, body := readFrames(calc.Key())
+		Expect(status).To(Equal(http.StatusBadRequest))
+		Expect(decodeError(body)).To(MatchError(fmt.Sprintf(
 			"channel %q: cannot open an iterator on a virtual channel: unsupported: query",
 			source.Name,
+		)))
+	})
+
+	It("Should name the channel of a storage error that stops a frame read", func(
+		ctx SpecContext,
+	) {
+		index := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.TimestampT,
+			IsIndex:  true,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Channel.NewWriter(tx).Create(ctx, &index)
+		})).To(Succeed())
+		w := MustSucceed(svc.Framer.OpenWriter(ctx, framer.WriterConfig{
+			Start:          telem.SecondTS,
+			Keys:           channel.Keys{index.Key()},
+			ControlSubject: testSubject,
+		}))
+		Expect(w.Write(frame.NewUnary(
+			index.Key(),
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+		))).To(BeTrue())
+		Expect(w.Close()).To(Succeed())
+		faultyFS.SetOptions(fstestutil.WithFailReadAt())
+		DeferCleanup(func() { faultyFS.SetOptions() })
+		status, body := readFrames(index.Key())
+		Expect(status).To(Equal(http.StatusOK))
+		// The read fails before its first frame, so the body is only the terminator: a
+		// kind byte and a length, then the error payload.
+		Expect(len(body)).To(BeNumerically(">", 5))
+		Expect(decodeError(body[5:])).To(MatchError(SatisfyAll(
+			ContainSubstring(fmt.Sprintf("channel %q", index.Name)),
+			ContainSubstring(fstestutil.ErrFault.Error()),
 		)))
 	})
 

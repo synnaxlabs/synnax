@@ -168,7 +168,7 @@ var _ = Describe("Factory", func() {
 		It("Should start a scan task at boot", func(ctx SpecContext) {
 			t := newTask(ctx, kafka.ScanTaskType, map[string]any{"rate": 2})
 			dt := MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
-			DeferCleanup(func() { Expect(dt.Stop(false)).To(Succeed()) })
+			DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
 			Expect(taskStatus(ctx, t).Details.Running).To(BeTrue())
 		})
 
@@ -176,7 +176,7 @@ var _ = Describe("Factory", func() {
 			func(ctx SpecContext) {
 				t := newTask(ctx, kafka.ScanTaskType, map[string]any{"rate": 2})
 				dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
-				DeferCleanup(func() { Expect(dt.Stop(false)).To(Succeed()) })
+				DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
 				Expect(statusSvc.NewRetrieve[task.StatusDetails]().
 					Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
 					Entry(&task.Status{}).
@@ -259,7 +259,7 @@ var _ = Describe("Factory", func() {
 			dev := createDevice(ctx, kafka.Properties{Brokers: []string{"127.0.0.1:1"}})
 			t := newTask(ctx, typ, build(ctx, dev.Key, true))
 			dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
-			Expect(dt.Stop(false)).To(Succeed())
+			Expect(dt.Stop()).To(Succeed())
 			Expect(statusSvc.NewRetrieve[task.StatusDetails]().
 				Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
 				Entry(&task.Status{}).
@@ -274,7 +274,7 @@ var _ = Describe("Factory", func() {
 			dev := createDevice(ctx, clusterProperties())
 			t := newTask(ctx, typ, build(ctx, dev.Key, false))
 			dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
-			DeferCleanup(func() { Expect(dt.Stop(false)).To(Succeed()) })
+			DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
 			exec := func(cmd, key string) task.Status {
 				GinkgoHelper()
 				Expect(dt.Exec(ctx, task.Command{Task: t.Key, Type: cmd, Key: key})).
@@ -299,7 +299,7 @@ var _ = Describe("Factory", func() {
 			dev := createDevice(ctx, clusterProperties())
 			t := newTask(ctx, typ, build(ctx, dev.Key, false))
 			dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
-			DeferCleanup(func() { Expect(dt.Stop(false)).To(Succeed()) })
+			DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
 			Expect(dt.Exec(ctx, task.Command{Task: t.Key, Type: "bogus"})).
 				To(MatchError(driver.ErrUnsupportedCommand))
 		},
@@ -373,7 +373,7 @@ var _ = Describe("Factory", func() {
 		BeforeEach(func(ctx SpecContext) {
 			t = newTask(ctx, kafka.ScanTaskType, map[string]any{"rate": 2})
 			dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
-			DeferCleanup(func() { Expect(dt.Stop(false)).To(Succeed()) })
+			DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
 		})
 
 		// testConnection runs test_connection against props and returns the status

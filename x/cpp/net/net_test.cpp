@@ -60,4 +60,53 @@ TEST(Address, RefusesMalformedHost) {
         ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
     }
 }
+
+/// @brief it should parse an endpoint with a host and a port.
+TEST(Endpoint, ParsesHostAndPort) {
+    x::json::Parser parser(x::json::json{{"host", "fe80::1%eth0"}, {"port", 502}});
+    const auto endpoint = Endpoint::parse(parser);
+    ASSERT_NIL(parser.error());
+    EXPECT_EQ(endpoint.host, "fe80::1%eth0");
+    EXPECT_EQ(endpoint.port, 502);
+    EXPECT_EQ(endpoint.to_json(), parser.get_json());
+}
+
+/// @brief it should refuse an endpoint with no port or a malformed host.
+TEST(Endpoint, RefusesInvalid) {
+    for (const auto &j: {
+             x::json::json{{"host", "plc"}},
+             x::json::json{{"host", "plc:502"}, {"port", 502}},
+             x::json::json{{"host", "[::1]"}, {"port", 502}},
+         }) {
+        SCOPED_TRACE(j.dump());
+        x::json::Parser parser(j);
+        Endpoint::parse(parser);
+        ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
+    }
+}
+
+/// @brief it should accept an absent host and an IP literal host.
+TEST(BindAddress, AcceptsAbsentOrIPHost) {
+    for (const auto &j: {
+             x::json::json::object(),
+             x::json::json{{"host", "::"}},
+             x::json::json{{"host", "10.0.0.1"}, {"port", 5000}},
+         }) {
+        SCOPED_TRACE(j.dump());
+        x::json::Parser parser(j);
+        const auto bind = BindAddress::parse(parser);
+        ASSERT_NIL(parser.error());
+        EXPECT_EQ(bind.to_json(), j);
+    }
+}
+
+/// @brief it should refuse a bind host that is a hostname or has brackets.
+TEST(BindAddress, RefusesHostname) {
+    for (const std::string host: {"localhost", "[::1]", "10.0.0.256"}) {
+        SCOPED_TRACE(host);
+        x::json::Parser parser(x::json::json{{"host", host}});
+        BindAddress::parse(parser);
+        ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
+    }
+}
 }

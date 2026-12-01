@@ -58,7 +58,7 @@ var _ = Describe("Writer", func() {
 		Expect(a.durable(records)).To(Succeed())
 		seq := a.last()
 		Expect(MustSucceed(s.Snapshot()).Sequence).To(BeNumerically(">=", seq))
-		Expect(s.Err()).ToNot(HaveOccurred())
+		Expect(s.Err()).To(Succeed())
 	}
 
 	open := func(cfg state.WriterConfig) *state.Writer {
@@ -221,7 +221,7 @@ var _ = Describe("Writer", func() {
 			log.Reserve{Segments: 21, Alignments: 19},
 			log.Reserve{Segments: 21, Alignments: 19},
 		), "two refused, then one durable")
-		Expect(s.Err()).ToNot(HaveOccurred())
+		Expect(s.Err()).To(Succeed())
 	})
 
 	Describe("Commit", func() {

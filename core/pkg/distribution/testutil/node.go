@@ -32,13 +32,13 @@ type Node struct {
 	Storage *storage.Layer
 	// ownedStorage is Storage when the Node opened it, and nil otherwise.
 	ownedStorage io.Closer
-	stop         func() error
+	close        func() error
 }
 
 // Close stops the run of the distribution layer and closes it, then closes the storage
 // layer if the Node opened it. It shadows the embedded Layer.Close.
 func (n Node) Close() error {
-	err := errors.Join(n.stop(), n.Layer.Close())
+	err := n.close()
 	if n.ownedStorage != nil {
 		err = errors.Join(err, n.ownedStorage.Close())
 	}
@@ -100,6 +100,7 @@ func openNode(
 	cfgs := append([]distribution.LayerConfig{cfg}, overrides...)
 	n.Layer = testutil.MustSucceed(distribution.OpenLayer(ctx, cfgs...))
 	n.Framer.SetFreeIndexResolver(nopFreeIndexResolver{})
-	n.stop = testutil.GoRun(life, n.Run)
+	stop := testutil.GoRun(life, n.Run)
+	n.close = func() error { return errors.Join(stop(), n.Layer.Close(life)) }
 	return n
 }

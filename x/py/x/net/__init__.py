@@ -8,6 +8,6 @@
 #  included in the file licenses/APL.txt.
 
 from x.net.net import host_port
-from x.net.types_gen import Address
+from x.net.types_gen import Address, BindAddress, Endpoint
 
-__all__ = ["Address", "host_port"]
+__all__ = ["Address", "BindAddress", "Endpoint", "host_port"]

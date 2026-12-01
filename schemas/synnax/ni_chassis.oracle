@@ -30,12 +30,11 @@ Chassis struct {
         @ref on_delete restrict
     }
     name          string   {
-        @doc value         "is a human-readable name for the chassis."
+        @doc value    "is a human-readable name for the chassis."
         @filter
         @index sorted
         @patch
         @search
-        @validate required
     }
     serial        string = "" {
         @doc value    """
@@ -46,19 +45,17 @@ Chassis struct {
         @patch
     }
     resource_name string   {
-        @doc value         """
+        @doc value    """
             is the NI-MAX resource name of the chassis, a GUID that survives renames.
         """
         @filter
         @index lookup
         @patch
-        @validate required
     }
     model         string   {
-        @doc value         "is the product name of the chassis."
+        @doc value "is the product name of the chassis."
         @filter
         @patch
-        @validate required
     }
     status        Status?  {
         @doc value  "is the current operational status of the chassis."
