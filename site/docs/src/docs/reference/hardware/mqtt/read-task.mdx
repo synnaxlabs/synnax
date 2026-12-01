@@ -172,8 +172,9 @@ The options of a field read values that its type alone cannot:
   value, and so is `""` on a channel that is not a string or bytes channel. With no
   default, or a now or random default, the task skips the fields of the payload on the
   field's index channel, or the field alone when its channel is virtual.
-- **Enum mapping** -> maps a text label in the payload, such as `ON`, to a value of the
-  field's type, such as `1`.
+- **Enum mapping** -> maps a text label in the payload, such as `ON`, to the value of a
+  string field, such as `on`. A number or Boolean field links an enumeration instead,
+  and gives the word in the payload for each entry.
 
 Number, string, and boolean fields have options.
 
@@ -182,8 +183,8 @@ Number, string, and boolean fields have options.
 
 1. Select the field.
 2. To set a default, turn on **Optional**, then enter the **Default**.
-3. To map a label, click **Add mapping** next to **Enum mapping**, then enter the
-   **Label** and the **Value**.
+3. To map a label of a string field, click **Add mapping** next to **Enum mapping**,
+   then enter the **Label** and the **Value**.
 
   </Fragment>
   <Fragment slot="python">
@@ -192,13 +193,23 @@ Number, string, and boolean fields have options.
 from x import payload
 
 # The payload is {"state": "running", "level": 0.8}
+run_state = client.enumerations.create(
+    name="Run State",
+    entries=[
+        sy.enumeration.Entry(key="idle", value=0, name="Idle"),
+        sy.enumeration.Entry(key="running", value=1, name="Running"),
+    ],
+)
 state = sy.icd.UnsignedJSONField(
     name="state",
     pointer="/state",
-    enum_values=[
-        payload.UnsignedEntry(label="idle", value=payload.Unsigned(0)),
-        payload.UnsignedEntry(label="running", value=payload.Unsigned(1)),
-    ],
+    states=sy.icd.States(
+        enumeration=run_state.key,
+        words=[
+            sy.icd.Word(text="idle", entry="idle"),
+            sy.icd.Word(text="running", entry="running"),
+        ],
+    ),
 )
 level = sy.icd.FloatJSONField(
     name="level", pointer="/level", default=payload.Float(0)

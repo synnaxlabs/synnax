@@ -172,7 +172,8 @@ and **Enum mapping** settings.
   type="list of entries"
   default="[]"
 >
-  Maps text labels in the document to values. See [enum values](#enum-values).
+  Maps text labels in the document to the values of a string field. See [enum
+  values](#enum-values).
 </Field.Item>
 
 </Field.List>
@@ -265,10 +266,9 @@ only a constant default, because a read ignores a now or random default.
 
 ### Enum values
 
-Enum values map text labels in the document to values of the field's type, such as `ON`
-to 1 and `OFF` to 0. A field of type Float, Signed integer, Unsigned integer, String, or
-Boolean can have enum values. When the document holds a label, the task writes its
-value. The scale and offset do not apply to the value.
+Enum values map text labels in the document to the values of a string field, such as
+`ON` to `on`. Only a string field can have enum values. When the document holds a label,
+the task writes its value.
 
 Each entry has a `label` and a `value`. Each label must be unique in its field, and it
 cannot be empty. To add an entry in the Console, open the **Options** of the field and
@@ -620,14 +620,10 @@ code, `client.icds.check` returns the problems of an ICD.
     "default <n> is above the max <m>",
     "default <n> decodes to <v>, which is below the min <m>",
     "default <n> decodes to <v>, which is above the max <m>",
-    "enum value <n> is below the min <m>",
-    "enum value <n> is above the max <m>",
   ]}
 >
   <Problem.Cause>
-    A default, after the scale and offset, is outside the min and max of its field. An
-    enum value of a JSON field can also be outside them. The scale and offset do not
-    apply to an enum value.
+    A default, after the scale and offset, is outside the min and max of its field.
   </Problem.Cause>
   <Problem.Fix>Change the value, the min, or the max.</Problem.Fix>
 </Problem.Item>
@@ -666,7 +662,8 @@ code, `client.icds.check` returns the problems of an ICD.
 
 <Problem.Item message={["enum label is required", 'duplicate enum label "<label>"']}>
   <Problem.Cause>
-    An enum entry has no label, or two entries of a field have the same label.
+    An enum entry of a string field has no label, or two entries of the field have the
+    same label.
   </Problem.Cause>
   <Problem.Fix>
     Give each entry a label that no other entry of the field uses.
