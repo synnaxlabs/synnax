@@ -377,8 +377,11 @@ func (m *monitor) handleTaskStatus(key status.Key, stat status.Status[any]) {
 	if seen && prev == stat.Time {
 		return
 	}
-	fields, _ := stat.Details.(map[string]any)
-	if running, _ := fields["running"].(bool); !running {
+	fields, ok := stat.Details.(map[string]any)
+	if !ok {
+		return
+	}
+	if running, ok := fields["running"].(bool); !ok || !running {
 		return
 	}
 	// Details are stored as JSON, so every number decodes as a float64.
