@@ -214,6 +214,29 @@ var _ = Describe("C++ JSON Plugin", func() {
 			)
 		})
 
+		It("Should keep the base rules on a field that a variant restates", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Base struct {
+					rate float64 = 10 { @validate gt 0 }
+				}
+
+				Conn union on type extends Base {
+					fast {
+						rate float64 = 50 { @validate max 100 }
+					}
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			ExpectContent(resp, "json.gen.h").ToContain(
+				`if (!parser.field_has_err("rate") && result.rate <= 0)
+        parser.field_err("rate", "must be greater than 0");`,
+				`if (!parser.field_has_err("rate") && result.rate > 100)
+        parser.field_err("rate", "must be less than or equal to 100");`,
+			)
+		})
+
 		It("Should check an inherited generic field in the child", func() {
 			source := `
 				@cpp output "x/cpp/thing"
