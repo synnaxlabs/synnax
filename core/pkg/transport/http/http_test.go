@@ -141,7 +141,11 @@ var _ = Describe("HTTP", func() {
 				res := MustSucceed(app.Test(httptest.NewRequest(method, path, nil)))
 				Expect(res.StatusCode).ToNot(Equal(http.StatusNotFound))
 			},
-			Entry("unary auth login", http.MethodPost, "/api/v1/auth/login"),
+			Entry(
+				"unary auth session create",
+				http.MethodPost,
+				"/api/v1/auth/session/create",
+			),
 			Entry("unary channel create", http.MethodPost, "/api/v1/channel/create"),
 			Entry(
 				"unary channel count limited",
@@ -509,9 +513,15 @@ var _ = Describe("HTTP", func() {
 		}
 		login := func() string {
 			GinkgoHelper()
-			status, body := post("/api/v1/auth/login", "", creds)
+			status, body := post(
+				"/api/v1/auth/session/create",
+				"",
+				session.CreateRequest{
+					Proof: auth.Proof{Variant: auth.PasswordProof{Credentials: creds}},
+				},
+			)
 			Expect(status).To(Equal(http.StatusOK), string(body))
-			var res session.LoginResponse
+			var res session.CreateResponse
 			Expect(json.Unmarshal(body, &res)).To(Succeed())
 			return res.Token
 		}
@@ -561,9 +571,15 @@ var _ = Describe("HTTP", func() {
 				func() any { return struct{}{} },
 			),
 			Entry(
-				"login",
-				"/api/v1/auth/login",
-				func() any { return creds },
+				"session create",
+				"/api/v1/auth/session/create",
+				func() any {
+					return session.CreateRequest{
+						Proof: auth.Proof{
+							Variant: auth.PasswordProof{Credentials: creds},
+						},
+					}
+				},
 			),
 			Entry(
 				"license retrieve",

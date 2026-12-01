@@ -35,7 +35,6 @@ import (
 type (
 	Frame                   = framer.Frame
 	Iterator                = iterator.Iterator
-	IteratorCommand         = iterator.Command
 	IteratorResponseVariant = iterator.ResponseVariant
 	IteratorRequest         = iterator.Request
 	IteratorResponse        = iterator.Response
@@ -135,11 +134,12 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 // deleting telemetry. It composes the writer, iterator, streamer, and calculation
 // services behind a single handle.
 type Service struct {
-	closer   io.MultiCloser
-	streamer *streamer.Service
-	iterator *iterator.Service
-	writer   *writer.Service
-	cfg      ServiceConfig
+	closer      io.MultiCloser
+	calculation *calculation.Service
+	streamer    *streamer.Service
+	iterator    *iterator.Service
+	writer      *writer.Service
+	cfg         ServiceConfig
 }
 
 // OpenService opens a framer Service from the provided configuration. All fields are
@@ -161,22 +161,21 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, nil) {
 		return nil, err
 	}
-	var calcSvc *calculation.Service
-	if calcSvc, err = calculation.OpenService(ctx, calculation.ServiceConfig{
+	if s.calculation, err = calculation.OpenService(ctx, calculation.ServiceConfig{
 		Instrumentation: cfg.Child("calculation"),
 		DB:              cfg.DB,
 		Channel:         cfg.Channel,
 		Framer:          cfg.Framer,
 		Writer:          s.writer,
 		ChannelGraph:    cfg.ChannelGraph,
-	}); !ok(err, calcSvc) {
+	}); !ok(err, s.calculation) {
 		return nil, err
 	}
 	if s.streamer, err = streamer.NewService(streamer.ServiceConfig{
 		Instrumentation: cfg.Child("streamer"),
 		Framer:          cfg.Framer,
 		Channel:         cfg.Channel,
-		Calculation:     calcSvc,
+		Calculation:     s.calculation,
 	}); !ok(err, nil) {
 		return nil, err
 	}
@@ -248,6 +247,12 @@ func (s *Service) DeleteTimeRange(
 	return s.cfg.Framer.DeleteTimeRange(ctx, keys, tr)
 }
 
+// Run runs the calculations that streamers request until ctx ends. A calculation
+// requested before Run starts runs when Run starts. A second Run, or a Run after Close,
+// returns an error.
+func (s *Service) Run(ctx context.Context) error { return s.calculation.Run(ctx) }
+
 // Close releases the resources held by the Service and its underlying streaming,
-// iteration, and calculation sub-services.
+// iteration, and calculation sub-services. Call it after Run returns: while Run runs,
+// Close returns an error.
 func (s *Service) Close() error { return s.closer.Close() }

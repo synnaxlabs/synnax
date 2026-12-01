@@ -12,6 +12,7 @@ package secret
 import (
 	"context"
 	"crypto/cipher"
+	"slices"
 	"strings"
 	"uuid"
 
@@ -105,38 +106,72 @@ func (w Writer) checkReplace(ctx context.Context, s Secret) error {
 }
 
 // Apply applies the actions to the secret with the given key and attaches them to the
-// transaction of w, so its commit broadcasts them with the dispatch key of w. Apply
-// returns an error wrapping validate.ErrValidation when an action is a create or the
-// result fails to validate, and an error wrapping query.ErrNotFound when no secret has
-// the key.
-func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
+// transaction of w, so its commit broadcasts them with the dispatch key of w. A value
+// replace encrypts the value and sets Updated, and its broadcast is a value change that
+// holds no value. Apply returns an error wrapping validate.ErrValidation when an action
+// is a create or a value change, a value replace is empty or targets a file secret, or
+// the result fails to validate, and an error wrapping query.ErrNotFound when no secret
+// has the key. Apply returns the value changes it broadcasts, which the caller did not
+// send.
+func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
+	broadcast := slices.Clone(acts)
+	var added []Action
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, Secret](key)).
 		ChangeErr(func(_ gorp.Context, s Secret) (Secret, error) {
-			next, err := Reduce(s, acts...)
-			if err != nil {
+			var err error
+			added = nil
+			for i, a := range acts {
+				if a.Type == ActionTypeReplaceValue && a.ReplaceValue != nil {
+					if s, err = w.replaceValue(s, *a.ReplaceValue); err != nil {
+						return Secret{}, err
+					}
+					broadcast[i] = NewValueChangedAction(
+						ValueChangedPayload{Updated: s.Base().Updated},
+					)
+					added = append(added, broadcast[i])
+					continue
+				}
+				if s, err = Reduce(s, a); err != nil {
+					return Secret{}, err
+				}
+			}
+			if err = s.Validate(); err != nil {
 				return Secret{}, err
 			}
-			if err = next.Validate(); err != nil {
-				return Secret{}, err
-			}
-			return next, nil
+			return s, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		return nil, err
 	}
-	w.dispatcher.Attach(w.tx, key, acts...)
-	return nil
+	w.dispatcher.Attach(w.tx, key, broadcast...)
+	return added, nil
+}
+
+// replaceValue encrypts the value into the stored secret s and sets Updated.
+func (w Writer) replaceValue(s Secret, p ReplaceValuePayload) (Secret, error) {
+	stored, ok := s.Variant.(StoredSecret)
+	v := validate.New("secret")
+	v.Ternary("source", !ok, "must be stored to replace the value")
+	v.Ternary("value", p.Value == "", "required")
+	if err := v.Error(); err != nil {
+		return Secret{}, err
+	}
+	stored.Updated = w.now()
+	stored.Value = w.aead.Seal(nil, nil, []byte(p.Value), stored.Key[:])
+	s.Variant = stored
+	return s, nil
 }
 
 // Rename renames the secret with the given key by applying a set of the name. It keeps
 // the value.
 func (w Writer) Rename(ctx context.Context, key Key, name string) error {
-	return w.Apply(
+	_, err := w.Apply(
 		ctx,
 		key,
 		NewSetAction(SetPayload{Path: []string{"name"}, Value: name}),
 	)
+	return err
 }
 
 // Delete deletes the secrets with the given keys. It returns a gorp.RestrictError when

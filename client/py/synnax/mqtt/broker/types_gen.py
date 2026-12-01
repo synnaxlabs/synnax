@@ -17,15 +17,15 @@ from uuid import UUID, uuid4
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from synnax import (
-    certificate,
     channel as channel_,
     icd,
     rack as rack_,
     secret,
     status as status_,
+    tls,
 )
 from synnax.resource import ID
-from x import filter, telem, validate
+from x import filter, net, telem, validate
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
@@ -61,28 +61,6 @@ class Order(BaseModel):
 
     field: OrderField
     descending: bool = False
-
-
-class TCPTransport(BaseModel):
-    """Connects over plain TCP."""
-
-    type: Literal["tcp"] = "tcp"
-
-
-class TLSTransport(BaseModel):
-    """Connects over TLS."""
-
-    type: Literal["tls"] = "tls"
-    ca_certificate: certificate.Key | None = None
-    client_certificate: certificate.Key | None = None
-    certificate_validation_disabled: bool = False
-
-
-# Is the transport that the Core connects to a broker over.
-Transport = Annotated[
-    TCPTransport | TLSTransport,
-    Field(discriminator="type"),
-]
 
 
 class NoneAuth(BaseModel):
@@ -293,8 +271,8 @@ class Broker(BaseModel):
         key: Uniquely identifies the broker.
         rack: Is the key of the rack that connects to the broker.
         name: Is a human-readable name for the broker.
-        host: Is the hostname or IP address of the broker.
-        port: Is the TCP port. Absent takes 1883, or 8883 when the transport is TLS.
+        address: Is the address of the broker. An address with no port takes 1883, or
+            8883 when the transport is TLS.
         transport: Is the transport that the Core connects to the broker over.
         auth: Holds the credentials that the Core connects to the broker with.
         client_id: Is the MQTT client ID. Absent derives one from the key of the broker.
@@ -311,9 +289,10 @@ class Broker(BaseModel):
     key: Key = Field(default_factory=uuid4)
     rack: rack_.Key = Field(ge=0, le=4294967295)
     name: str = Field(min_length=1)
-    host: str = Field(min_length=1)
-    port: int | None = Field(default=None, ge=1, le=65535)
-    transport: Transport = Field(default_factory=lambda: TCPTransport(type="tcp"))
+    address: net.Address
+    transport: tls.Transport = Field(
+        default_factory=lambda: tls.PlaintextTransport(type="plaintext")
+    )
     auth: Auth = Field(default_factory=lambda: NoneAuth(type="none"))
     client_id: str | None = Field(default=None, min_length=1)
     keep_alive: telem.TimeSpan = Field(

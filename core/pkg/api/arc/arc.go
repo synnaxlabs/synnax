@@ -44,7 +44,6 @@ import (
 
 type (
 	Arc = arc.Arc
-	Key = arc.Key
 )
 
 // ServiceConfig is the configuration for the Arc API service.
@@ -424,7 +423,10 @@ func (s *Service) LSP(
 					Allowed(ctx, subject, access.ActionRetrieve)
 				return err
 			})
-			return allowed, err
+			if err != nil {
+				return nil, err
+			}
+			return allowed, nil
 		},
 		Rename: func(ctx context.Context, key channel.Key, name string) error {
 			// The LSP renames with a context of its own, which holds no request

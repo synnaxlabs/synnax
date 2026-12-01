@@ -288,7 +288,9 @@ type KeyReferenceConfig[K Key, E Entry[K], T Key] struct {
 	Tag uint8
 	// Check returns an error when e may not hold target. A write of e calls it for each
 	// target that e holds after the write, and fails with its error at the path that
-	// Locate returns, or under Name when Locate is nil.
+	// Locate returns, or under Name when Locate is nil. An error that carries a
+	// validate.PathError keeps its path, read from the root of e, so Check must not
+	// pass on a pathed error from reading target.
 	Check func(ctx context.Context, tx Tx, e *E, target T) error
 }
 
@@ -835,6 +837,9 @@ func (r *reference[K, E, T]) check(
 	if r.checkTarget != nil {
 		for _, v := range held {
 			if err := r.checkTarget(ctx, tx, e, v); err != nil {
+				if _, pathed := errors.AsType[validate.PathError](err); pathed {
+					return false, err
+				}
 				return false, r.atTarget(e, v, err)
 			}
 		}

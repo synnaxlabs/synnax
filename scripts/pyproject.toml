@@ -28,9 +28,18 @@ dev = [
     "synnax",
     "synnax-scripts-common",
 ]
+# Only the CI dependency check installs it: it has no free-threaded wheel.
+deptry = ["deptry>=0.25.1,<1"]
 
 [tool.ruff]
 extend = "../pyproject.toml"
+
+[tool.deptry]
+# runners and common are their own workspace members. reliability.py lists its
+# dependencies in its inline script metadata.
+extend_exclude = ["runners", "common", "reliability\\.py"]
+# The package holds repository tooling only, so every dependency is a dev one.
+ignore = ["DEP004"]
 
 [tool.mypy]
 python_version = "3.13"
