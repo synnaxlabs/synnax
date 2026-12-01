@@ -12,14 +12,14 @@ import {
   createTestClient,
   createTestClientWithRole,
 } from "@synnaxlabs/client/testutil";
-import { DataType } from "@synnaxlabs/x";
+import { DataType, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { ICD } from "@/platform/icd";
-import { createEntry } from "@/platform/icd/testutil";
+import { createEntry, pickNewMessage } from "@/platform/icd/testutil";
 import { Task } from "@/platform/task";
 import {
   awaitEditableForm,
@@ -27,6 +27,7 @@ import {
   findListButton,
   renderTaskFormTab,
 } from "@/platform/task/testutil";
+import { findDialogTriggerByText } from "@/testutil";
 
 // The Core keeps the config of a known task type only, so the entries are serial ones.
 const schemas = {
@@ -155,6 +156,93 @@ describe("ICD.Entries", () => {
     );
   });
 
+  it("should add a message to an entry from its details", async () => {
+    const { key, device } = await renderEntries();
+    await addEntry(device);
+    fireEvent.click(await screen.findByRole("button", { name: "Add message" }));
+    await waitFor(async () => {
+      const [entry] = await retrieveEntries(key);
+      const { messages } = await client.icds.retrieve(entry.icd);
+      expect(messages.map(({ name, payload }) => [name, payload.format])).toEqual([
+        ["Message 1", "binary"],
+        ["Message 2", "binary"],
+      ]);
+      expect(entry.messages.map(({ message }) => message)).toEqual(
+        messages.map(({ key }) => key),
+      );
+    });
+  });
+
+  it("should add a field to the message of an entry from its details", async () => {
+    const json = icd.jsonPayloadZ.parse({ format: "json" });
+    const entry = await createEntry(client, json);
+    const { key } = await renderEntries({ entries: [entry] });
+    const { name } = await client.icds.retrieve(entry.icd);
+    fireEvent.click(await screen.findByRole("treeitem", { name: new RegExp(name) }));
+    const details = await findDetailsPane();
+    fireEvent.click(await within(details).findByRole("button", { name: "Add field" }));
+    await waitFor(async () => {
+      const [saved] = await retrieveEntries(key);
+      const { messages } = await client.icds.retrieve(saved.icd);
+      expect(messages[0].payload.fields).toHaveLength(1);
+      expect(saved.messages[0].bindings.map(({ field }) => field)).toEqual([
+        messages[0].payload.fields[0].key,
+      ]);
+    });
+  });
+
+  it("should show and edit a message of an entry that reads several", async () => {
+    const message = (name: string, value: string): icd.Message => ({
+      key: uuid.create(),
+      name,
+      payload: icd.jsonPayloadZ.parse({
+        format: "json",
+        match: { type: "string", pointer: "/kind", value },
+      }),
+    });
+    const reads = [message("Reading", "reading"), message("Alarm", "alarm")];
+    const format = await client.icds.create({
+      name: uniqueName("icd"),
+      messages: reads,
+    });
+    const { key } = await renderEntries({
+      entries: [
+        icd.readEntryZ.parse({
+          icd: format.key,
+          messages: reads.map((m) => icd.readMessageZ.parse({ message: m.key })),
+        }),
+      ],
+    });
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^Alarm/ }));
+    const details = await findDetailsPane();
+    await within(details).findByDisplayValue("Alarm");
+    await within(details).findByText("Values");
+    await within(details).findByDisplayValue("alarm");
+    await within(details).findByText("Arrival time");
+    fireEvent.click(within(details).getByRole("button", { name: "Add field" }));
+    await waitFor(async () => {
+      const [saved] = await retrieveEntries(key);
+      const { messages } = await client.icds.retrieve(format.key);
+      const alarm = messages.find(({ name }) => name === "Alarm");
+      expect(alarm?.payload.fields).toHaveLength(1);
+      expect(saved.messages.map(({ bindings }) => bindings.length)).toEqual([0, 1]);
+    });
+  });
+
+  it("should make an entry read a new message of another format", async () => {
+    const { key, device } = await renderEntries();
+    const item = await addEntry(device);
+    await pickNewMessage("Message 1", "New text message");
+    await within(item).findByText("TEXT");
+    await waitFor(async () => {
+      const [entry] = await retrieveEntries(key);
+      // The form made the binary message and it has no fields, so it leaves the ICD.
+      const { messages } = await client.icds.retrieve(entry.icd);
+      expect(messages.map(({ payload }) => payload.format)).toEqual(["text"]);
+      expect(entry.messages).toMatchObject([{ message: messages[0].key }]);
+    });
+  });
+
   it("should add an entry that reads a message of the format the other entries read", async () => {
     const text = icd.textPayloadZ.parse({ format: "text" });
     const { key } = await renderEntries({ entries: [await createEntry(client, text)] });
@@ -219,6 +307,36 @@ describe("ICD.Entries", () => {
       const { messages } = await client.icds.retrieve(entry.icd);
       const added = messages.find(({ key }) => key === entry.messages[0].message);
       expect(added?.payload.format).toBe("binary");
+    });
+  });
+
+  it("should offer an entry only the format of the other enabled entries", async () => {
+    const binary = icd.binaryPayloadZ.parse({ format: "binary" });
+    await renderEntries({
+      entries: [await createEntry(client, binary), await createEntry(client, binary)],
+    });
+    fireEvent.click((await screen.findAllByRole("treeitem", { name: /BINARY/ }))[0]);
+    fireEvent.click(await findDialogTriggerByText("Message 1"));
+    const dialogs = await screen.findAllByRole("dialog");
+    const dialog = within(dialogs[dialogs.length - 1]);
+    await dialog.findByRole("option", { name: "New binary message" });
+    expect(dialog.queryByRole("option", { name: "New text message" })).toBeNull();
+    expect(dialog.queryByRole("option", { name: "New JSON message" })).toBeNull();
+  });
+
+  it("should offer every format to an entry when the other entries are off", async () => {
+    const binary = icd.binaryPayloadZ.parse({ format: "binary" });
+    await renderEntries({
+      entries: [
+        await createEntry(client, binary),
+        await createEntry(client, binary, { disabled: true }),
+      ],
+    });
+    fireEvent.click((await screen.findAllByRole("treeitem", { name: /BINARY/ }))[0]);
+    fireEvent.click(await findDialogTriggerByText("Message 1"));
+    const dialogs = await screen.findAllByRole("dialog");
+    await within(dialogs[dialogs.length - 1]).findByRole("option", {
+      name: "New text message",
     });
   });
 
@@ -305,5 +423,79 @@ describe("ICD.Entries", () => {
     const details = await findDetailsPane();
     await within(details).findByText("No entry selected");
     expect(within(details).queryByRole("button", { name: "Add entry" })).toBeNull();
+  });
+
+  it("should preview a channel name with the device and the position of each entry", async () => {
+    const pressure = icd.textPayloadZ.parse({
+      format: "text",
+      fields: [
+        icd.delimitedTextFieldZ.parse({ name: "pressure", encoding: "delimited" }),
+      ],
+    });
+    const { device } = await renderEntries({
+      entries: [
+        await createEntry(client, TEMPERATURE),
+        await createEntry(client, pressure),
+      ],
+    });
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^temperature/ }));
+    await screen.findByDisplayValue(`${device}_1_temperature`);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^pressure/ }));
+    await screen.findByDisplayValue(`${device}_2_pressure`);
+  });
+
+  it("should preview a numbered name for the new channel of a field whose name is taken", async () => {
+    const device = uniqueName("port");
+    await client.channels.create({
+      name: `${device}_1_temperature`,
+      dataType: DataType.FLOAT64,
+      virtual: true,
+    });
+    await renderEntries({ device, entries: [await createEntry(client, TEMPERATURE)] });
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^temperature/ }));
+    await screen.findByDisplayValue(`${device}_1_temperature_2`);
+  });
+
+  it("should preview the stored channel of a field that is turned off and on again", async () => {
+    const device = uniqueName("port");
+    const entry = await createEntry(client, TEMPERATURE);
+    const stored: Task.StoredChannels["read"] = {};
+    await ICD.configureEntries(client, [entry], { name: device }, stored);
+    // A name the planner cannot derive, so only the stored channels find it.
+    const renamed = uniqueName("renamed");
+    await client.channels.rename(entry.messages[0].bindings[0].channel, renamed);
+    await renderEntries({ device, entries: [clearBindings(entry)], stored });
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^temperature/ }));
+    await screen.findByDisplayValue(renamed);
+  });
+
+  it("should preview the stored index of a message that is turned off and on again", async () => {
+    const device = uniqueName("port");
+    const time = icd.jsonFieldZ.parse({
+      key: uuid.create(),
+      name: "time",
+      pointer: "/time",
+      type: "timestamp",
+      timeFormat: "unix_ms",
+    });
+    const value = icd.jsonFieldZ.parse({
+      key: uuid.create(),
+      name: "value",
+      pointer: "/value",
+      type: "float",
+    });
+    const payload = icd.jsonPayloadZ.parse({ format: "json", fields: [time, value] });
+    const entry = await createEntry(client, payload);
+    entry.messages[0].index = time.key;
+    const stored: Task.StoredChannels["read"] = {};
+    await ICD.configureEntries(client, [entry], { name: device }, stored);
+    const index = entry.messages[0].bindings.find(({ field }) => field === time.key);
+    // A name the planner cannot derive, so only the stored channels find it.
+    const renamed = uniqueName("renamed");
+    await client.channels.rename(index?.channel ?? 0, renamed);
+    await renderEntries({ device, entries: [clearBindings(entry)], stored });
+    const { name } = await client.icds.retrieve(entry.icd);
+    fireEvent.click(await screen.findByRole("treeitem", { name: new RegExp(name) }));
+    await screen.findByDisplayValue(renamed);
   });
 });
