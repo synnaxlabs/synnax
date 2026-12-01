@@ -191,7 +191,7 @@ var _ = Describe("Layer", func() {
 			sectestutil.GenerateCerts(certFS)
 			certsDir := MustSucceed(certFS.Sub(cert.DefaultLoaderConfig.CertsDir))
 			n := testutil.NewNode(ctx)
-			layer := MustOpen(svctestutil.OpenLayer(ctx, n, service.LayerConfig{
+			layer := MustOpenContext(svctestutil.OpenLayer(ctx, n, service.LayerConfig{
 				CA: MustSucceed(cert.NewLoader(cert.LoaderConfig{FS: certFS})),
 				Listeners: []certificate.Listener{{
 					Address: "localhost:9090",
@@ -222,7 +222,7 @@ var _ = Describe("Layer", func() {
 		lic := svctestutil.NewLicense()
 		lic.Channels = 50
 		node := testutil.NewNode(ctx)
-		layer := MustOpen(
+		layer := MustOpenContext(
 			svctestutil.OpenLayer(ctx, node, service.LayerConfig{
 				License: license.ServiceConfig{
 					Key:     signer.Sign(lic),
@@ -267,7 +267,7 @@ var _ = Describe("Layer", func() {
 			remove func(context.Context, gorp.Tx, *service.Layer, uuid.UUID) error,
 		) {
 			node := testutil.NewNode(ctx)
-			layer := MustOpen(svctestutil.OpenLayer(ctx, node))
+			layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
 			StartRun(layer.Run)
 			openStreamer := func(
 				name string,
@@ -472,25 +472,25 @@ var _ = Describe("Layer", func() {
 
 	Describe("Run", func() {
 		It("Should run until its context ends", func(ctx SpecContext) {
-			layer := MustOpen(svctestutil.OpenLayer(ctx, testutil.NewNode(ctx)))
+			layer := MustOpenContext(svctestutil.OpenLayer(ctx, testutil.NewNode(ctx)))
 			StartRun(layer.Run)
 		})
 		It("Should return an error when called twice", func(ctx SpecContext) {
-			layer := MustOpen(svctestutil.OpenLayer(ctx, testutil.NewNode(ctx)))
+			layer := MustOpenContext(svctestutil.OpenLayer(ctx, testutil.NewNode(ctx)))
 			StartRun(layer.Run)
 			Expect(layer.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
 		})
 		It("Should not close while Run runs", func(ctx SpecContext) {
-			layer := MustOpen(svctestutil.OpenLayer(ctx, testutil.NewNode(ctx)))
+			layer := MustOpenContext(svctestutil.OpenLayer(ctx, testutil.NewNode(ctx)))
 			stop := StartRun(layer.Run)
-			Expect(layer.Close()).
+			Expect(layer.Close(ctx)).
 				To(MatchError(ContainSubstring("close called while Run runs")))
 			stop()
-			Expect(layer.Close()).To(Succeed())
+			Expect(layer.Close(ctx)).To(Succeed())
 		})
 		It("Should return an error when called after Close", func(ctx SpecContext) {
 			layer := MustSucceed(svctestutil.OpenLayer(ctx, testutil.NewNode(ctx)))
-			Expect(layer.Close()).To(Succeed())
+			Expect(layer.Close(ctx)).To(Succeed())
 			Expect(layer.Run(ctx)).
 				To(MatchError(ContainSubstring("run called after close")))
 		})
@@ -498,7 +498,7 @@ var _ = Describe("Layer", func() {
 
 	It("Should refuse a framer writer on a change channel", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
-		layer := MustOpen(svctestutil.OpenLayer(ctx, node))
+		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
 		var ch channel.Channel
 		Expect(layer.Channel.NewRetrieve().
 			Where(channel.MatchNames("sy_range_set")).
@@ -536,7 +536,7 @@ var _ = Describe("Layer", func() {
 			Expect(gorp.WrapWriter[taskv0.Key, taskv0.Task](legacyDB).Set(ctx, t)).
 				To(Succeed())
 		}
-		layer := MustOpen(svctestutil.OpenLayer(ctx, node))
+		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
 		Expect(layer.Task.NewRetrieve().
 			Where(task.MatchNames("Snapshot")).
 			Exists(ctx, node.DB)).To(BeFalse())
@@ -569,7 +569,7 @@ var _ = Describe("Layer", func() {
 			}
 			live := store("Live", false)
 			snapshot := store("Snapshot", true)
-			layer := MustOpen(svctestutil.OpenLayer(ctx, node))
+			layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
 			var secrets []secret.Secret
 			Expect(layer.Secret.NewRetrieve().Entries(&secrets).Exec(ctx, db)).
 				To(Succeed())
@@ -677,7 +677,7 @@ var _ = Describe("Layer", func() {
 			if snapshotStored {
 				snapshot = store("Snapshot", true)
 			}
-			layer := MustOpen(svctestutil.OpenLayer(ctx, node))
+			layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
 			var icds []icd.ICD
 			Expect(layer.ICD.NewRetrieve().Entries(&icds).Exec(ctx, db)).To(Succeed())
 			Expect(icds).To(HaveLen(1))
@@ -765,7 +765,7 @@ var _ = Describe("Layer", func() {
 			markTaskChain(ctx, db, lastApplied)
 			key := uuid.New()
 			Expect(store(ctx, db, key, config)).To(Succeed())
-			layer := MustOpen(svctestutil.OpenLayer(ctx, node))
+			layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
 			Expect(db.Get(taskv3.QuarantineKVKey(key))).Error().
 				To(MatchError(query.ErrNotFound))
 			Expect(db.Get(httpv5.StagedFieldsKVKey(key))).Error().
@@ -908,7 +908,7 @@ var _ = Describe("Layer", func() {
 				Type:   "http_read",
 				Config: config,
 			})).To(Succeed())
-			layer := MustOpen(svctestutil.OpenLayer(ctx, node))
+			layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
 			_, closer := MustSucceed2(db.Get(taskv3.QuarantineKVKey(key)))
 			Expect(closer.Close()).To(Succeed())
 			By("Refusing an import of the config")
@@ -948,7 +948,7 @@ var _ = Describe("Layer", func() {
 				taskv4.Task{Key: key, Name: "Tank farm", Type: "http_read"},
 			)).To(Succeed())
 			Expect(storeReadConfigV4(ctx, db, key, config)).To(Succeed())
-			MustOpen(svctestutil.OpenLayer(ctx, node))
+			MustOpenContext(svctestutil.OpenLayer(ctx, node))
 			var cfg http.ReadConfig
 			Expect(gorp.NewRetrieve[uuid.UUID, http.ReadConfig]().
 				Where(gorp.MatchKeys[uuid.UUID, http.ReadConfig](key)).
@@ -980,7 +980,7 @@ var _ = Describe("Layer", func() {
 			markTaskChain(ctx, db, lastApplied)
 			key := uuid.New()
 			Expect(store(ctx, db, key)).To(Succeed())
-			layer := MustOpen(svctestutil.OpenLayer(ctx, node))
+			layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
 			Expect(db.Get(httpv5.StagedWriteFieldsKVKey(key))).Error().
 				To(MatchError(query.ErrNotFound))
 			var cfg http.WriteConfig
@@ -1166,14 +1166,14 @@ var _ = Describe("Layer", func() {
 					Credentials: auth.Credentials{Username: "root", Password: "p1"},
 				},
 			}))
-			Expect(first.Close()).To(Succeed())
+			Expect(first.Close(ctx)).To(Succeed())
 			second := open("p1")
 			MustSucceed(second.Auth.Authenticate(ctx, token))
-			Expect(second.Close()).To(Succeed())
+			Expect(second.Close(ctx)).To(Succeed())
 			third := open("p2")
 			Expect(third.Auth.Authenticate(ctx, token)).Error().
 				To(MatchError(auth.ErrInvalidToken))
-			Expect(third.Close()).To(Succeed())
+			Expect(third.Close(ctx)).To(Succeed())
 		},
 	)
 
@@ -1194,7 +1194,7 @@ var _ = Describe("Layer", func() {
 				ctx,
 				authv0.SecureCredentials{Username: "alice", Password: hash},
 			)).To(Succeed())
-			layer := MustOpen(svctestutil.OpenLayer(ctx, node))
+			layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
 			session, _ := MustSucceed2(layer.Auth.Login(ctx, auth.Proof{
 				Variant: auth.PasswordProof{
 					Credentials: auth.Credentials{Username: "alice", Password: "p"},
@@ -1262,7 +1262,7 @@ var _ = Describe("Layer", func() {
 			Expect(gorp.WrapWriter[string, ontology.Resource](db).
 				Set(ctx, ontology.Resource{ID: wsID})).To(Succeed())
 
-			MustOpen(svctestutil.OpenLayer(ctx, node))
+			MustOpenContext(svctestutil.OpenLayer(ctx, node))
 
 			seq, closer := MustSucceed2(gorp.
 				WrapReader[panelversions.Key, panelversions.Panel](db).
@@ -1328,7 +1328,7 @@ var _ = Describe("Layer", func() {
 					}},
 				},
 			)).To(Succeed())
-			layer := MustOpen(svctestutil.OpenLayer(ctx, node))
+			layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
 			g := group.Group{Name: "Valves", Scope: resource.TypeChannel}
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Group.NewWriter(tx).Create(ctx, &g)
@@ -1403,7 +1403,7 @@ var _ = Describe("Workspace-era upgrade", func() {
 			Expect(gorp.WrapWriter[string, ontology.Relationship](node.DB).
 				Set(ctx, edges...)).To(Succeed())
 
-			layer := MustOpen(svctestutil.OpenLayer(ctx, node))
+			layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
 
 			var schematics []schematic.Schematic
 			Expect(layer.Schematic.NewRetrieve().
@@ -1445,7 +1445,7 @@ var _ = Describe("Resource search", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		layer = MustOpen(svctestutil.OpenLayer(ctx, node))
+		layer = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 	})
 
 	DescribeTable(
@@ -1714,7 +1714,7 @@ var _ = Describe("Group moves", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		l = MustOpen(svctestutil.OpenLayer(ctx, node))
+		l = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 		src = project.Project{Name: "Source"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return l.Project.NewWriter(tx).Create(ctx, &src)
@@ -1811,7 +1811,7 @@ var _ = Describe("LayerConfig", func() {
 		Expect(os.WriteFile(filepath.Join(dir, "token"), []byte("t"), 0o600)).
 			To(Succeed())
 		node := testutil.NewNode(ctx)
-		layer := MustOpen(svctestutil.OpenLayer(
+		layer := MustOpenContext(svctestutil.OpenLayer(
 			ctx,
 			node,
 			service.LayerConfig{SecretsDir: dir},
@@ -1837,7 +1837,7 @@ var _ = Describe("LayerConfig", func() {
 
 	It("Should give the Core's rack a file browser task", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
-		layer := MustOpen(svctestutil.OpenLayer(ctx, node))
+		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
 		var coreRack rack.Rack
 		Expect(layer.Rack.NewRetrieve().
 			Where(rack.MatchIntegration("file")).
@@ -1905,9 +1905,11 @@ var _ = Describe("Auth methods", func() {
 		"Should accept only the listed methods",
 		func(ctx SpecContext, listed, accepted []auth.Method) {
 			node := testutil.NewNode(ctx)
-			layer := MustOpen(svctestutil.OpenLayer(ctx, node, service.LayerConfig{
-				AuthMethods: listed,
-			}))
+			layer := MustOpenContext(
+				svctestutil.OpenLayer(ctx, node, service.LayerConfig{
+					AuthMethods: listed,
+				}),
+			)
 			Expect(layer.Auth.Methods()).To(Equal(accepted))
 		},
 		Entry(
@@ -1933,7 +1935,7 @@ var _ = Describe("Auth methods", func() {
 	)
 	It("Should accept OIDC with a provider", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
-		layer := MustOpen(svctestutil.OpenLayer(ctx, node, service.LayerConfig{
+		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node, service.LayerConfig{
 			OIDCProviders: []oidc.Provider{{
 				Name:     "idp",
 				Issuer:   "https://idp.example.com",

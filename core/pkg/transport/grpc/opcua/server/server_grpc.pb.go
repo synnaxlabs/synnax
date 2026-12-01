@@ -127,3 +127,103 @@ var OPCUAServerRetrieveService_ServiceDesc = grpc.ServiceDesc{
 	Streams:  []grpc.StreamDesc{},
 	Metadata: "core/pkg/transport/grpc/opcua/server/server.proto",
 }
+
+const (
+	OPCUAServerDispatchService_Exec_FullMethodName = "/grpc.opcua_server.OPCUAServerDispatchService/Exec"
+)
+
+// OPCUAServerDispatchServiceClient is the client API for OPCUAServerDispatchService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+type OPCUAServerDispatchServiceClient interface {
+	Exec(ctx context.Context, in *DispatchRequest, opts ...grpc.CallOption) (*DispatchResponse, error)
+}
+
+type oPCUAServerDispatchServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewOPCUAServerDispatchServiceClient(cc grpc.ClientConnInterface) OPCUAServerDispatchServiceClient {
+	return &oPCUAServerDispatchServiceClient{cc}
+}
+
+func (c *oPCUAServerDispatchServiceClient) Exec(ctx context.Context, in *DispatchRequest, opts ...grpc.CallOption) (*DispatchResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DispatchResponse)
+	err := c.cc.Invoke(ctx, OPCUAServerDispatchService_Exec_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// OPCUAServerDispatchServiceServer is the server API for OPCUAServerDispatchService service.
+// All implementations should embed UnimplementedOPCUAServerDispatchServiceServer
+// for forward compatibility.
+type OPCUAServerDispatchServiceServer interface {
+	Exec(context.Context, *DispatchRequest) (*DispatchResponse, error)
+}
+
+// UnimplementedOPCUAServerDispatchServiceServer should be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedOPCUAServerDispatchServiceServer struct{}
+
+func (UnimplementedOPCUAServerDispatchServiceServer) Exec(context.Context, *DispatchRequest) (*DispatchResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Exec not implemented")
+}
+func (UnimplementedOPCUAServerDispatchServiceServer) testEmbeddedByValue() {}
+
+// UnsafeOPCUAServerDispatchServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to OPCUAServerDispatchServiceServer will
+// result in compilation errors.
+type UnsafeOPCUAServerDispatchServiceServer interface {
+	mustEmbedUnimplementedOPCUAServerDispatchServiceServer()
+}
+
+func RegisterOPCUAServerDispatchServiceServer(s grpc.ServiceRegistrar, srv OPCUAServerDispatchServiceServer) {
+	// If the following call panics, it indicates UnimplementedOPCUAServerDispatchServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&OPCUAServerDispatchService_ServiceDesc, srv)
+}
+
+func _OPCUAServerDispatchService_Exec_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DispatchRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OPCUAServerDispatchServiceServer).Exec(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OPCUAServerDispatchService_Exec_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OPCUAServerDispatchServiceServer).Exec(ctx, req.(*DispatchRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// OPCUAServerDispatchService_ServiceDesc is the grpc.ServiceDesc for OPCUAServerDispatchService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var OPCUAServerDispatchService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "grpc.opcua_server.OPCUAServerDispatchService",
+	HandlerType: (*OPCUAServerDispatchServiceServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "Exec",
+			Handler:    _OPCUAServerDispatchService_Exec_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "core/pkg/transport/grpc/opcua/server/server.proto",
+}

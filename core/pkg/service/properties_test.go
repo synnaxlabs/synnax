@@ -35,7 +35,7 @@ var _ = Describe("Device properties", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		layer = MustOpen(svctestutil.OpenLayer(ctx, node))
+		layer = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 	})
 
 	newDevice := func(deviceMake string, props msgpack.EncodedJSON) device.Device {
