@@ -432,9 +432,10 @@ func generateRetrieveFile(
 		return nil, nil
 	}
 
+	// Every reference has a Retarget, which takes a context.
 	if lo.SomeBy(infos, func(i retrieveInfo) bool {
-		return !i.IndexesOnly || inlines(i.NestedRefs)
-	}) || lo.SomeBy(refRoots, func(r referencesInfo) bool { return inlines(r.Refs) }) {
+		return !i.IndexesOnly || i.HasRefs()
+	}) || lo.SomeBy(refRoots, func(r referencesInfo) bool { return len(r.Refs) > 0 }) {
 		imps.AddExternal("context")
 	}
 	imps.AddInternal(
@@ -1218,8 +1219,14 @@ func newIndexes() indexes {
 			Detach: func(e *{{$ret.GoName}}, _ {{$ref.TargetType}}) { e.{{$ref.GoName}} = nil },
 {{- end}}
 {{- end}}
-			Retarget: func(e *{{$ret.GoName}}, to map[{{$ref.TargetType}}]{{$ref.TargetType}}) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *{{$ret.GoName}},
+				to map[{{$ref.TargetType}}]{{$ref.TargetType}},
+			) error {
 				{{$ref.RetargetBody -}}
+				return nil
 			},
 		}),
 {{- end}}
@@ -1602,8 +1609,14 @@ func {{$root.FuncName}}() []gorp.Reference[{{$root.KeyType}}, {{$root.GoName}}] 
 				{{.DetachBody -}}
 			},
 {{- end}}
-			Retarget: func(e *{{.EntryType}}, to map[{{.TargetType}}]{{.TargetType}}) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *{{.EntryType}},
+				to map[{{.TargetType}}]{{.TargetType}},
+			) error {
 				{{.RetargetBody -}}
+				return nil
 			},
 {{- if .InlineBody}}
 			Inline: func(

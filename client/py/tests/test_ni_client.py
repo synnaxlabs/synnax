@@ -110,16 +110,17 @@ class TestNIDeviceClient:
         """Should write the identity group and keep the configuration group."""
         rack = client.racks.create(name="ni_device_rack")
         dev = _create_device(client, rack)
+        serial = str(uuid4())
         got = client.ni.devices.update(
             dev.key,
             ni.device.IdentityUpdate(
                 rack=rack.key,
-                serial="01A",
+                serial=serial,
                 resource_name=dev.resource_name,
                 model="9205",
             ),
         )
-        assert got.serial == "01A"
+        assert got.serial == serial
         assert got.name == "NI 9205"
 
     def test_retrieve_one_by_name(self, client: sy.Synnax) -> None:

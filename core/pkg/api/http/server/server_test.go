@@ -416,7 +416,7 @@ var _ = Describe("Service", func() {
 					Identity: server.Identity{
 						Rack:                  s.Rack,
 						Name:                  "Renamed",
-						Scheme:                s.Scheme,
+						Transport:             s.Transport,
 						Address:               s.Address,
 						BasePath:              s.BasePath,
 						Timeout:               s.Timeout,
@@ -504,7 +504,7 @@ var _ = Describe("Service", func() {
 					Identity: server.Identity{
 						Rack:                  other.Key,
 						Name:                  s.Name,
-						Scheme:                s.Scheme,
+						Transport:             s.Transport,
 						Address:               s.Address,
 						BasePath:              s.BasePath,
 						Timeout:               s.Timeout,

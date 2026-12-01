@@ -15,5 +15,7 @@
 
 namespace driver::codec {
 /// @brief a message layout the codec cannot compile.
-const x::errors::Error CONFIG_ERROR = driver::errors::CONFIGURATION_ERROR.sub("codec");
+inline const x::errors::Error CONFIG_ERROR = driver::errors::CONFIGURATION_ERROR.sub(
+    "codec"
+);
 }

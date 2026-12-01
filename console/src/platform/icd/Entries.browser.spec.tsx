@@ -111,6 +111,29 @@ const addEntry = async (icdName: string): Promise<HTMLElement> => {
   });
 };
 
+/** @returns the new channel mark of the tree item of the field with name, or null. */
+const newMark = (name: string): HTMLElement | null =>
+  within(screen.getByRole("treeitem", { name: new RegExp(`^${name}`) })).queryByRole(
+    "img",
+    { name: "New channel" },
+  );
+
+/** @returns entry with no channel bound, as after its fields are turned off and on. */
+const clearBindings = (entry: icd.ReadEntry): icd.ReadEntry => ({
+  ...entry,
+  messages: entry.messages.map((read) => ({
+    ...read,
+    bindings: read.bindings.map((b) => ({ ...b, channel: 0 })),
+  })),
+});
+
+const TEMPERATURE = icd.textPayloadZ.parse({
+  format: "text",
+  fields: [
+    icd.delimitedTextFieldZ.parse({ name: "temperature", encoding: "delimited" }),
+  ],
+});
+
 const QUERY_ERROR = "Query must be pairs of hex digits, such as 01 03";
 const RATE_ERROR = "Rate must be greater than 0";
 
@@ -372,6 +395,37 @@ describe("ICD.Entries", () => {
     );
   });
 
+  it("should mark a field whose channel deploying replaces as a new channel", async () => {
+    const streamed = await client.channels.create({
+      name: uniqueName("temperature"),
+      dataType: DataType.FLOAT64,
+      virtual: true,
+    });
+    const payload = icd.textPayloadZ.parse({
+      format: "text",
+      fields: [
+        icd.delimitedTextFieldZ.parse({ name: "temperature", encoding: "delimited" }),
+        icd.delimitedTextFieldZ.parse({ name: "pressure", encoding: "delimited" }),
+      ],
+    });
+    const entry = await createEntry(client, payload);
+    // The new channel of pressure stores the message on an index, which a virtual
+    // channel cannot join.
+    entry.messages[0].bindings[0].channel = streamed.key;
+    await renderEntries({ entries: [entry] });
+    await waitFor(() => expect(newMark("temperature")).not.toBeNull());
+  });
+
+  it("should keep the stored channel of a field that is turned off and on again", async () => {
+    const device = uniqueName("port");
+    const entry = await createEntry(client, TEMPERATURE);
+    const stored: Task.StoredChannels["read"] = {};
+    await ICD.configureEntries(client, [entry], { name: device }, stored);
+    await renderEntries({ device, entries: [clearBindings(entry)], stored });
+    // The mark shows until the plan finds the stored channel.
+    await waitFor(() => expect(newMark("temperature")).toBeNull());
+  });
+
   it("should offer no add in a preview", async () => {
     await renderEntries({ as: await createTestClientWithRole(client, "Viewer") });
     const details = await findDetailsPane();
@@ -386,39 +440,20 @@ describe("ICD.Entries", () => {
       dataType: DataType.FLOAT64,
       virtual: true,
     });
-    const payload = icd.textPayloadZ.parse({
-      format: "text",
-      fields: [
-        icd.delimitedTextFieldZ.parse({ name: "temperature", encoding: "delimited" }),
-      ],
-    });
-    await renderEntries({ device, entries: [await createEntry(client, payload)] });
+    await renderEntries({ device, entries: [await createEntry(client, TEMPERATURE)] });
     fireEvent.click(await screen.findByRole("treeitem", { name: /^temperature/ }));
     await screen.findByDisplayValue(`${device}_1_temperature_2`);
   });
 
   it("should preview the stored channel of a field that is turned off and on again", async () => {
     const device = uniqueName("port");
-    const payload = icd.textPayloadZ.parse({
-      format: "text",
-      fields: [
-        icd.delimitedTextFieldZ.parse({ name: "temperature", encoding: "delimited" }),
-      ],
-    });
-    const entry = await createEntry(client, payload);
+    const entry = await createEntry(client, TEMPERATURE);
     const stored: Task.StoredChannels["read"] = {};
     await ICD.configureEntries(client, [entry], { name: device }, stored);
     // A name the planner cannot derive, so only the stored channels find it.
     const renamed = uniqueName("renamed");
     await client.channels.rename(entry.messages[0].bindings[0].channel, renamed);
-    const cleared = {
-      ...entry,
-      messages: entry.messages.map((read) => ({
-        ...read,
-        bindings: read.bindings.map((b) => ({ ...b, channel: 0 })),
-      })),
-    };
-    await renderEntries({ device, entries: [cleared], stored });
+    await renderEntries({ device, entries: [clearBindings(entry)], stored });
     fireEvent.click(await screen.findByRole("treeitem", { name: /^temperature/ }));
     await screen.findByDisplayValue(renamed);
   });
@@ -447,14 +482,7 @@ describe("ICD.Entries", () => {
     // A name the planner cannot derive, so only the stored channels find it.
     const renamed = uniqueName("renamed");
     await client.channels.rename(index?.channel ?? 0, renamed);
-    const cleared = {
-      ...entry,
-      messages: entry.messages.map((read) => ({
-        ...read,
-        bindings: read.bindings.map((b) => ({ ...b, channel: 0 })),
-      })),
-    };
-    await renderEntries({ device, entries: [cleared], stored });
+    await renderEntries({ device, entries: [clearBindings(entry)], stored });
     const { name } = await client.icds.retrieve(entry.icd);
     fireEvent.click(await screen.findByRole("treeitem", { name: new RegExp(name) }));
     await screen.findByDisplayValue(renamed);
