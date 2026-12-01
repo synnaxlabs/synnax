@@ -367,7 +367,7 @@ var _ = Describe("Delete", Ordered, func() {
 		dev := nidevice.Device{
 			Rack:         layer.Rack.EmbeddedKey,
 			Name:         "PXI-6255",
-			Serial:       uuid.New().String(),
+			Serial:       new(uuid.New().String()),
 			ResourceName: uuid.New().String(),
 			Model:        "PXI-6255",
 			AnalogInput:  nidevice.AnalogInputPorts{Index: new(index.Key())},
