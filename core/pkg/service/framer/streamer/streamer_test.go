@@ -259,7 +259,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			s := MustSucceed(streamerSvc.New(ctx, cfg))
 			sCtx, cancel := signal.Isolated()
 			DeferCleanup(cancel)
-			inlet, outlet := confluence.Attach(s)
+			inlet, outlet := confluencetestutil.Attach(s)
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			Eventually(outlet.Outlet()).Should(Receive())
 			DeferCleanup(func() {
@@ -323,7 +323,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			GinkgoHelper()
 			sCtx, cancel := signal.Isolated()
 			DeferCleanup(cancel)
-			inlet, outlet := confluence.Attach(s)
+			inlet, outlet := confluencetestutil.Attach(s)
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			Eventually(outlet.Outlet()).Should(Receive())
 			DeferCleanup(func() {
