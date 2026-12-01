@@ -354,7 +354,8 @@ func (p *Plugin) processStruct(
 func ruleChecks(fields []resolution.Field, data *templateData) []checkData {
 	checks := append(patternChecks(fields, data), numberChecks(fields, data)...)
 	checks = append(checks, lengthChecks(fields, data)...)
-	return append(checks, listChecks(fields, data)...)
+	checks = append(checks, listChecks(fields, data)...)
+	return append(checks, itemChecks(fields, data)...)
 }
 
 // lessThans returns the checks of the `@cpp validate lt` rules on the fields of s,
@@ -429,77 +430,94 @@ func checkTarget(f resolution.Field) (value, guard string) {
 	return value, guard
 }
 
+// fieldCheck returns the function that adds the check of a rule on f to checks, which
+// skips f when it failed to parse or, if optional, is absent.
+func fieldCheck(f resolution.Field, checks *[]checkData) func(invalid, message string) {
+	_, guard := checkTarget(f)
+	return func(invalid, message string) {
+		*checks = append(*checks, checkData{
+			Invalid: guard + invalid,
+			Key:     casing.FieldSnake(f.Name),
+			Message: strconv.Quote(message),
+		})
+	}
+}
+
 // numberChecks returns the checks of the min, gt, max, finite, and multiple_of rules on
-// the number fields of fields. A TimeSpan compares its nanoseconds and a Rate its
-// hertz.
+// the number fields of fields.
 func numberChecks(fields []resolution.Field, data *templateData) []checkData {
 	var checks []checkData
 	for _, f := range fields {
-		base := resolution.PrimitiveBase(f.Type, data.table)
-		if !resolution.IsNumberPrimitive(base) {
-			continue
-		}
+		value, _ := checkTarget(f)
 		rules := validation.FieldRules(f, data.table)
-		value, guard := checkTarget(f)
-		value, literal := numberValue(f, base, value, data)
-		add := func(invalid, message string) {
-			checks = append(checks, checkData{
-				Invalid: guard + invalid,
-				Key:     casing.FieldSnake(f.Name),
-				Message: strconv.Quote(message),
-			})
-		}
-		if rules.Min != nil {
-			add(
-				fmt.Sprintf("%s < %s", value, numberLiteral(rules.Min)),
-				"must be greater than or equal to "+literal(rules.Min),
-			)
-		}
-		if rules.GT != nil {
-			add(
-				fmt.Sprintf("%s <= %s", value, numberLiteral(rules.GT)),
-				"must be greater than "+literal(rules.GT),
-			)
-		}
-		if rules.Max != nil {
-			add(
-				fmt.Sprintf("%s > %s", value, numberLiteral(rules.Max)),
-				"must be less than or equal to "+literal(rules.Max),
-			)
-		}
-		if rules.Finite {
-			data.AddSystem("cmath")
-			add(fmt.Sprintf("!std::isfinite(%s)", value), "must be finite")
-		}
-		if rules.MultipleOf != nil {
-			step := numberLiteral(rules.MultipleOf)
-			invalid := fmt.Sprintf("%s %% %s != 0", value, step)
-			if base == "float32" || base == "float64" {
-				data.AddSystem("cmath")
-				invalid = fmt.Sprintf("std::fmod(%s, %s) != 0", value, step)
-			}
-			add(invalid, "must be a multiple of "+literal(rules.MultipleOf))
-		}
+		numberRules(f.Type, rules, value, memberAccess(f), fieldCheck(f, &checks), data)
 	}
 	return checks
 }
 
-// numberValue returns the expression that a number rule on f compares, given its parsed
-// value, and the function that renders a rule bound in a message.
+// numberRules adds the checks of the number rules on a value of type ref to add, given
+// the value and the prefix that accesses its members. A TimeSpan compares its
+// nanoseconds and a Rate its hertz.
+func numberRules(
+	ref resolution.TypeRef,
+	rules *validation.Rules,
+	value, access string,
+	add func(invalid, message string),
+	data *templateData,
+) {
+	base := resolution.PrimitiveBase(ref, data.table)
+	if !resolution.IsNumberPrimitive(base) {
+		return
+	}
+	value, literal := numberValue(ref, base, value, access, data)
+	if rules.Min != nil {
+		add(
+			fmt.Sprintf("%s < %s", value, numberLiteral(rules.Min)),
+			"must be greater than or equal to "+literal(rules.Min),
+		)
+	}
+	if rules.GT != nil {
+		add(
+			fmt.Sprintf("%s <= %s", value, numberLiteral(rules.GT)),
+			"must be greater than "+literal(rules.GT),
+		)
+	}
+	if rules.Max != nil {
+		add(
+			fmt.Sprintf("%s > %s", value, numberLiteral(rules.Max)),
+			"must be less than or equal to "+literal(rules.Max),
+		)
+	}
+	if rules.Finite {
+		data.AddSystem("cmath")
+		add(fmt.Sprintf("!std::isfinite(%s)", value), "must be finite")
+	}
+	if rules.MultipleOf != nil {
+		step := numberLiteral(rules.MultipleOf)
+		invalid := fmt.Sprintf("%s %% %s != 0", value, step)
+		if base == "float32" || base == "float64" {
+			data.AddSystem("cmath")
+			invalid = fmt.Sprintf("std::fmod(%s, %s) != 0", value, step)
+		}
+		add(invalid, "must be a multiple of "+literal(rules.MultipleOf))
+	}
+}
+
+// numberValue returns the expression that a number rule on a value of type ref
+// compares, and the function that renders a rule bound in a message.
 func numberValue(
-	f resolution.Field,
-	base, value string,
+	ref resolution.TypeRef,
+	base, value, access string,
 	data *templateData,
 ) (string, func(*validation.Number) string) {
 	literal := numberLiteral
 	if base == "float32" || base == "float64" {
 		literal = floatLiteral
 	}
-	access := memberAccess(f)
 	switch {
-	case telem.IsTimeSpan(f.Type, data.table, "cpp"):
+	case telem.IsTimeSpan(ref, data.table, "cpp"):
 		return access + "nanoseconds()", spanLiteral
-	case telem.IsRate(f.Type, data.table, "cpp"):
+	case telem.IsRate(ref, data.table, "cpp"):
 		return access + "hz()", literal
 	}
 	return value, literal
@@ -510,36 +528,40 @@ func numberValue(
 func lengthChecks(fields []resolution.Field, data *templateData) []checkData {
 	var checks []checkData
 	for _, f := range fields {
-		base := resolution.PrimitiveBase(f.Type, data.table)
-		if !resolution.IsStringPrimitive(base) && base != "bytes" {
-			continue
-		}
+		value, _ := checkTarget(f)
 		rules := validation.FieldRules(f, data.table)
-		value, guard := checkTarget(f)
-		access := memberAccess(f)
-		if telem.IsDataType(f.Type, data.table, "cpp") {
-			value = access + "name()"
-			access = value + "."
-		}
-		add := func(invalid, message string) {
-			checks = append(checks, checkData{
-				Invalid: guard + invalid,
-				Key:     casing.FieldSnake(f.Name),
-				Message: strconv.Quote(message),
-			})
-		}
-		if base == "bytes" {
-			if rules.MinLength != nil {
-				add(
-					fmt.Sprintf("%ssize() < %d", access, *rules.MinLength),
-					fmt.Sprintf("must be at least %d bytes long", *rules.MinLength),
-				)
-			}
-			continue
-		}
-		stringChecks(rules, value, access, add)
+		lengthRules(f.Type, rules, value, memberAccess(f), fieldCheck(f, &checks), data)
 	}
 	return checks
+}
+
+// lengthRules adds the checks of the length rules on a string or bytes value of type
+// ref to add, given the value and the prefix that accesses its members.
+func lengthRules(
+	ref resolution.TypeRef,
+	rules *validation.Rules,
+	value, access string,
+	add func(invalid, message string),
+	data *templateData,
+) {
+	base := resolution.PrimitiveBase(ref, data.table)
+	if !resolution.IsStringPrimitive(base) && base != "bytes" {
+		return
+	}
+	if telem.IsDataType(ref, data.table, "cpp") {
+		value = access + "name()"
+		access = value + "."
+	}
+	if base != "bytes" {
+		stringChecks(rules, value, access, add)
+		return
+	}
+	if rules.MinLength != nil {
+		add(
+			fmt.Sprintf("%ssize() < %d", access, *rules.MinLength),
+			fmt.Sprintf("must be at least %d bytes long", *rules.MinLength),
+		)
+	}
 }
 
 // stringChecks adds the length checks of rules on a string value to add, given the
@@ -645,6 +667,55 @@ func listItemFields(
 		resolution.UnifiedFields(item, table),
 		func(f resolution.Field) string { return f.Name },
 	)
+}
+
+// itemChecks returns the checks of the type rules on each item of the list, fixed-size
+// array, and map fields of fields. An item error binds at key.i, or key.<map key>.
+func itemChecks(fields []resolution.Field, data *templateData) []checkData {
+	var checks []checkData
+	for _, f := range fields {
+		collection, ok := resolution.Collection(f.Type, data.table)
+		if !ok || len(collection.TypeArgs) == 0 {
+			continue
+		}
+		item := collection.TypeArgs[len(collection.TypeArgs)-1]
+		rules := validation.TypeRules(validation.TypeChain(item, data.table))
+		if validation.IsEmpty(rules) {
+			continue
+		}
+		value, guard := checkTarget(f)
+		add := func(invalid, message string) {
+			checks = append(checks, checkData{
+				Invalid: strings.TrimSuffix(guard, " && "),
+				Call: fmt.Sprintf(
+					`x::json::check_items(parser, "%s", %s, `+
+						`[](const auto &item) { return %s; }, %s)`,
+					casing.FieldSnake(f.Name), value, invalid, strconv.Quote(message),
+				),
+			})
+		}
+		switch base := resolution.PrimitiveBase(item, data.table); {
+		case base == "uuid" && rules.Required:
+			add("item.is_nil()", "must be non-zero")
+		case resolution.IsStringPrimitive(base) && rules.Required:
+			add("item.empty()", "This field is required")
+		}
+		numberRules(item, rules, "item", "item.", add, data)
+		lengthRules(item, rules, "item", "item.", add, data)
+		if rules.Pattern == nil {
+			continue
+		}
+		data.AddSystem("regex")
+		message := "must match " + *rules.Pattern
+		if rules.PatternMessage != nil {
+			message = *rules.PatternMessage
+		}
+		patternVar := memberName(f) + "_item_pattern"
+		add(fmt.Sprintf("!std::regex_search(item, %s)", patternVar), message)
+		checks[len(checks)-1].Pattern = `R"re(` + *rules.Pattern + `)re"`
+		checks[len(checks)-1].PatternVar = patternVar
+	}
+	return checks
 }
 
 // numberLiteral renders n as a C++ literal.

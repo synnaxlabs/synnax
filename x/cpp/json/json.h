@@ -827,4 +827,49 @@ void check_increasing(
     }
 }
 
+/// @brief binds message at path.i to each item i of items that invalid holds for,
+/// skipping an item that already holds an error.
+/// @param parser the parser to bind the errors to.
+/// @param path the path of the list or array.
+/// @param items the items to check.
+/// @param invalid returns true if an item is invalid.
+/// @param message the error message.
+template<typename Items, typename Invalid>
+void check_items(
+    const Parser &parser,
+    const std::string &path,
+    const Items &items,
+    Invalid invalid,
+    const std::string &message
+) {
+    std::size_t i = 0;
+    for (const auto &item: items) {
+        const auto item_path = path + "." + std::to_string(i++);
+        if (!parser.field_has_err(item_path) && invalid(item))
+            parser.field_err(item_path, message);
+    }
+}
+
+/// @brief binds message at path.key to each item of the map items that invalid holds
+/// for, skipping an item that already holds an error.
+template<typename K, typename V, typename Invalid>
+void check_items(
+    const Parser &parser,
+    const std::string &path,
+    const std::unordered_map<K, V> &items,
+    Invalid invalid,
+    const std::string &message
+) {
+    for (const auto &[key, item]: items) {
+        std::string item_path = path + ".";
+        if constexpr (std::is_same_v<K, std::string>)
+            item_path += key;
+        else if constexpr (std::is_arithmetic_v<K>)
+            item_path += std::to_string(key);
+        else
+            item_path += key.to_string();
+        if (!parser.field_has_err(item_path) && invalid(item))
+            parser.field_err(item_path, message);
+    }
+}
 }

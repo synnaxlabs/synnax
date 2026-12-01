@@ -214,6 +214,35 @@ var _ = Describe("C++ JSON Plugin", func() {
 			)
 		})
 
+		It("Should check the alias rules on each item of a collection", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Port = int32 { @validate min 1 }
+				Tag = string { @validate pattern "^[a-z]+$" }
+				Ref = uuid { @validate required }
+
+				Thing struct {
+					ports Port[]
+					pair Port[2]
+					named map<string, Port>
+					tags Tag[]?
+					refs Ref[]
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			ExpectContent(resp, "json.gen.h").ToContain(
+				`if (!parser.field_has_err("ports"))
+        x::json::check_items(parser, "ports", result.ports, [](const auto &item) { return item < 1; }, "must be greater than or equal to 1");`,
+				`x::json::check_items(parser, "pair", result.pair,`,
+				`x::json::check_items(parser, "named", result.named,`,
+				`static const std::regex tags_item_pattern(R"re(^[a-z]+$)re");
+    if (result.tags.has_value() && !parser.field_has_err("tags"))
+        x::json::check_items(parser, "tags", *result.tags, [](const auto &item) { return !std::regex_search(item, tags_item_pattern); }, "must match ^[a-z]+$");`,
+				`[](const auto &item) { return item.is_nil(); }, "must be non-zero");`,
+			)
+		})
+
 		It("Should keep base rules on a restated flattened variant field", func() {
 			source := `
 				@cpp output "x/cpp/thing"
