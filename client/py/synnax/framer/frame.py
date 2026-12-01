@@ -208,8 +208,6 @@ class Frame:
     ) -> MultiSeries | DataFrame:
         if not isinstance(key, (channel.Key, str)):
             return self.to_df()[key]
-        if key == "time" and key not in self:
-            raise ValidationError(_TIME_IS_NOT_A_CHANNEL)
         cols = self._columns(key)
         return MultiSeries(
             [self.series[i] for i, k in enumerate(self.channels) if k in cols]
@@ -248,8 +246,6 @@ class Frame:
             for the channel.
         """
         if key not in self:
-            if key == "time":
-                raise ValidationError(_TIME_IS_NOT_A_CHANNEL)
             return default
         return self[key]
 
@@ -381,11 +377,6 @@ class Frame:
 
     def __contains__(self, key: channel.Key | str) -> bool:
         return not self._columns(key).isdisjoint(self.channels)
-
-
-_TIME_IS_NOT_A_CHANNEL = (
-    '"time" is not a channel. frame.time(channel) gives the time of a channel'
-)
 
 
 def _column_values(series: MultiSeries) -> npt.NDArray[np.generic] | list[object]:

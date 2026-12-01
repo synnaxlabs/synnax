@@ -1476,17 +1476,12 @@ class TestFrameTime:
         assert list(fr[1]) == [5]
         assert list(fr.time(4)) == [5]
 
-    def test_time_is_not_a_channel(self) -> None:
-        """Should fail on "time" when no channel of the frame takes that name."""
+    def test_time_with_no_series(self) -> None:
+        """Should give "time" no samples when the frame holds no series for it, as for
+        any channel."""
         fr = _read([3], sy.Frame([3, 1], [_values([1.0], 0, 1), _stamps([5], 0, 1)]))
-        message = (
-            r'^"time" is not a channel\. frame\.time\(channel\) gives the time of a '
-            r"channel$"
-        )
-        with pytest.raises(sy.ValidationError, match=message):
-            fr["time"]
-        with pytest.raises(sy.ValidationError, match=message):
-            fr.get("time")
+        assert len(fr["time"]) == 0
+        assert fr.get("time") is None
 
     def test_channel_named_time(self) -> None:
         """Should read a channel that takes the name time."""

@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 
 import { channel } from "@/channel";
 import { type ChannelRetriever, ReadAdapter } from "@/framer/adapter";
-import { Frame, NotFoundError, ValidationError } from "@/index";
+import { Frame, NotFoundError } from "@/index";
 
 const INDEX = new channel.Channel({
   key: 1,
@@ -232,15 +232,12 @@ describe("Frame.time", () => {
     expect(Array.from(fr.time("d"))).toEqual([5n]);
   });
 
-  it("should fail on time when no channel of the frame takes that name", async () => {
+  it("should give time no samples when the frame holds no series for it", async () => {
     const fr = await read(
       ["d"],
       new Frame([3, 1], [values([1], 0n, 1), stamps([5n], 0n, 1)]),
     );
-    expect(() => fr.get("time")).toThrow(ValidationError);
-    expect(() => fr.get("time")).toThrow(
-      '"time" is not a channel. frame.time(channel) gives the time of a channel',
-    );
+    expect(fr.get("time").length).toBe(0);
   });
 
   it("should read a channel that takes the name time", () => {

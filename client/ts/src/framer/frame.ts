@@ -61,9 +61,6 @@ export type CrudeFrame =
   | Map<channel.Key | channel.Name, Series[] | Series>
   | Record<channel.Key | channel.Name, Series[] | Series>;
 
-const TIME_IS_NOT_A_CHANNEL =
-  '"time" is not a channel. frame.time(channel) gives the time of a channel';
-
 /**
  * Adds series to the time of its clock in frame. A read adds the time of the channels
  * it reads, and a time series is never a channel of the frame. The framer does not
@@ -307,8 +304,6 @@ export class Frame {
   get(key: channel.PrimitiveParams): MultiSeries | Frame {
     if (Array.isArray(key))
       return this.filter((k) => (key as channel.Key[]).includes(k as channel.Key));
-    if (key === "time" && !this.has(key))
-      throw new ValidationError(TIME_IS_NOT_A_CHANNEL);
     return new MultiSeries(this.series.filter((_, i) => this.columns[i] === key));
   }
 
