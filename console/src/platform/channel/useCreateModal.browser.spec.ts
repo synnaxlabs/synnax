@@ -7,7 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, group, NotFoundError, type Synnax } from "@synnaxlabs/client";
+import {
+  channel,
+  DataType,
+  group,
+  NotFoundError,
+  type Synnax,
+} from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -22,11 +28,12 @@ import { Channel } from "@/platform/channel";
 import { createTestIndexChannel } from "@/platform/channel/testutil";
 import {
   findButton,
+  findLastButton,
   getSwitch,
   type ModalOpenerHandle,
   renderModalOpener,
 } from "@/platform/modals/testutil";
-import { CaptureStatuses, pickOption } from "@/testutil";
+import { CaptureStatuses, createTestClientWithGrants, pickOption } from "@/testutil";
 
 const client = createTestClient();
 
@@ -340,6 +347,66 @@ describe("useCreateModal", () => {
         where: { name: { eq: taken.name } },
       });
       expect(named.map(({ key }) => key)).toEqual([taken.key]);
+    });
+
+    const findFolder = async (name: string): Promise<group.Group> =>
+      await waitFor(async () => {
+        const [found] = await client.groups.retrieve({ where: { name: { eq: name } } });
+        expect(found).toBeDefined();
+        return found;
+      });
+
+    it("should create a folder at the top from the search text and create the channel in it", async () => {
+      await openModal();
+      fireEvent.click(screen.getByText("Select folder"));
+      const name = uniqueName("folder");
+      fireEvent.change(await screen.findByPlaceholderText("Search folders..."), {
+        target: { value: name },
+      });
+      fireEvent.click(await screen.findByText(`Create folder "${name}"`));
+      expect(await screen.findByText(name)).toBeTruthy();
+      const folder = await findFolder(name);
+      expect(folder.scope).toBe("channel");
+      expect(folder.parent).toBeUndefined();
+      const ch = uniqueName("virt");
+      createVirtual(ch);
+      await clickCreate();
+      await waitFor(async () =>
+        expect((await client.channels.retrieve(ch)).group).toEqual(folder.key),
+      );
+    });
+
+    it("should open New folder and create the channel in the folder it names", async () => {
+      await openModal();
+      fireEvent.click(screen.getByText("Select folder"));
+      fireEvent.click(await screen.findByText("New folder"));
+      const name = uniqueName("folder");
+      fireEvent.change(await screen.findByPlaceholderText("Name"), {
+        target: { value: name },
+      });
+      await act(async () => {
+        fireEvent.click(findLastButton("Create"));
+      });
+      expect(await screen.findByText(name)).toBeTruthy();
+      const folder = await findFolder(name);
+      expect(folder.parent).toBeUndefined();
+      const ch = uniqueName("virt");
+      createVirtual(ch);
+      await clickCreate();
+      await waitFor(async () =>
+        expect((await client.channels.retrieve(ch)).group).toEqual(folder.key),
+      );
+    });
+
+    it("should withhold New folder from a subject who cannot create folders", async () => {
+      const as = await createTestClientWithGrants(client, {
+        retrieve: [group.TYPE_RESOURCE_ID, channel.TYPE_RESOURCE_ID],
+        create: [channel.TYPE_RESOURCE_ID],
+      });
+      await openModal({ client: as });
+      fireEvent.click(screen.getByText("Select folder"));
+      await screen.findByPlaceholderText("Search folders...");
+      expect(screen.queryByText("New folder")).toBeNull();
     });
 
     it("should refuse a name that a folder beside the channel holds", async () => {
