@@ -450,7 +450,7 @@ var _ = Describe("ReadTask", func() {
 	})
 
 	Describe("Stop", func() {
-		It("Should write no status when told not to", func(ctx SpecContext) {
+		It("Should write no status when stopped", func(ctx SpecContext) {
 			rt := open(breaker.InfiniteRetries)
 			Expect(rt.Start(ctx, "cmd-6")).To(Succeed())
 			Expect(rt.Stop()).To(Succeed())
