@@ -18,6 +18,7 @@ cc_library(
         "//driver/icd:__pkg__",
     ],
     deps = [
+        "//client/cpp/enumeration",
         "//client/cpp/icd",
         "//driver/codec",
         "//x/cpp/json",
