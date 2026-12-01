@@ -223,10 +223,7 @@ func remapWords(words []Word, from, to enumeration.Enumeration) []Word {
 	for _, e := range to.Entries {
 		byValue[e.Value] = e.Key
 	}
-	values := make(map[string]float64, len(from.Entries))
-	for _, e := range from.Entries {
-		values[e.Key] = e.Value
-	}
+	values := entryValues(from)
 	return lo.FilterMap(words, func(w Word, _ int) (Word, bool) {
 		value, ok := values[w.Entry]
 		if !ok {
@@ -235,6 +232,15 @@ func remapWords(words []Word, from, to enumeration.Enumeration) []Word {
 		key, ok := byValue[value]
 		return Word{Text: w.Text, Entry: key}, ok
 	})
+}
+
+// entryValues returns the value of each entry of en by key.
+func entryValues(en enumeration.Enumeration) map[string]float64 {
+	values := make(map[string]float64, len(en.Entries))
+	for _, e := range en.Entries {
+		values[e.Key] = e.Value
+	}
+	return values
 }
 
 // dropRemovedWords returns a hook that removes each word of ic whose entry its

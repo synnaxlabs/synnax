@@ -11,6 +11,7 @@ package icd_test
 
 import (
 	"encoding/json/v2"
+	"fmt"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -80,6 +81,11 @@ var _ = Describe("ImEx", func() {
 	)
 
 	Describe("Enumerations", func() {
+		// carried is the part of an ICD file that holds its enumerations.
+		type carried struct {
+			EnumerationVersion imex.Version              `json:"enumeration_version"`
+			Enumerations       []enumeration.Enumeration `json:"enumerations"`
+		}
 		var (
 			exportDB    *gorp.DB
 			registry    *imex.Service
@@ -186,22 +192,35 @@ var _ = Describe("ImEx", func() {
 			GinkgoHelper()
 			return MustSucceed(exportEnums.NewRetrieve().Count(ctx, exportDB))
 		}
-		// rewrite returns env with the enumerations that it carries changed by edit.
-		rewrite := func(
-			env imex.Envelope,
-			edit func([]enumeration.Enumeration) []enumeration.Enumeration,
-		) imex.Envelope {
+		// rewrite returns env with the carried part of its body changed by edit.
+		rewrite := func(env imex.Envelope, edit func(*carried)) imex.Envelope {
 			GinkgoHelper()
 			var body map[string]any
 			Expect(json.Unmarshal(MustSucceed(json.Marshal(env)), &body)).To(Succeed())
-			var carried []enumeration.Enumeration
-			Expect(json.Unmarshal(
-				MustSucceed(json.Marshal(body["enumerations"])), &carried,
-			)).To(Succeed())
-			body["enumerations"] = edit(carried)
+			c := MustSucceed(env.Decode[carried]())
+			edit(&c)
+			body["enumeration_version"] = c.EnumerationVersion
+			body["enumerations"] = c.Enumerations
 			var out imex.Envelope
 			Expect(json.Unmarshal(MustSucceed(json.Marshal(body)), &out)).To(Succeed())
 			return out
+		}
+		// createLine commits Pump and an ICD whose fields a and c link Pump and whose
+		// field b links breaker.
+		createLine := func(ctx SpecContext) (enumeration.Enumeration, icd.ICD) {
+			GinkgoHelper()
+			pump := enumeration.Enumeration{
+				Name:    "Pump",
+				Entries: []enumeration.Entry{{Key: "off", Value: 0, Name: "Off"}},
+			}
+			create(ctx, []*enumeration.Enumeration{&pump})
+			line := icd.ICD{Name: "Line", Messages: []icd.Message{jsonMessage(
+				field("a", pump.Key, "off"),
+				field("b", breaker.Key, "open"),
+				field("c", pump.Key),
+			)}}
+			create(ctx, nil, &line)
+			return pump, line
 		}
 		// retrievable allows only the enumeration that plant links.
 		retrievable := func(id resource.ID) bool {
@@ -251,26 +270,12 @@ var _ = Describe("ImEx", func() {
 		It(
 			"Should export each linked enumeration once, in field order",
 			func(ctx SpecContext) {
-				pump := enumeration.Enumeration{
-					Name:    "Pump",
-					Entries: []enumeration.Entry{{Key: "off", Value: 0, Name: "Off"}},
-				}
-				create(ctx, []*enumeration.Enumeration{&pump})
-				line := icd.ICD{Name: "Line", Messages: []icd.Message{jsonMessage(
-					field("a", pump.Key, "off"),
-					field("b", breaker.Key, "open"),
-					field("c", pump.Key),
-				)}}
-				create(ctx, nil, &line)
+				pump, line := createLine(ctx)
 				env := export(ctx, line)
-				type body struct {
-					EnumerationVersion imex.Version              `json:"enumeration_version"`
-					Enumerations       []enumeration.Enumeration `json:"enumerations"`
-				}
-				b := MustSucceed(env.Decode[body]())
-				Expect(b.EnumerationVersion).To(Equal(enumerationversions.Latest))
+				c := MustSucceed(env.Decode[carried]())
+				Expect(c.EnumerationVersion).To(Equal(enumerationversions.Latest))
 				Expect(
-					b.Enumerations,
+					c.Enumerations,
 				).To(Equal([]enumeration.Enumeration{pump, breaker}))
 			},
 		)
@@ -360,28 +365,29 @@ var _ = Describe("ImEx", func() {
 			),
 		)
 
-		It("Should give fields that link one enumeration one copy", func(
+		It("Should give each field the copy or stored record of its enumeration", func(
 			ctx SpecContext,
 		) {
-			twin := icd.ICD{Name: "Twin", Messages: []icd.Message{jsonMessage(
-				field("a", breaker.Key, "open"),
-				field("b", breaker.Key, "closed"),
-			)}}
-			create(ctx, nil, &twin)
+			pump, line := createLine(ctx)
 			before := count(ctx)
-			ic := importFile(ctx, export(ctx, twin), imex.ImportOptions{})
-			Expect(statesOf(ic, 0).Enumeration).ToNot(Equal(breaker.Key))
-			Expect(statesOf(ic, 1).Enumeration).To(Equal(statesOf(ic, 0).Enumeration))
+			ic := importFile(
+				ctx,
+				export(ctx, line),
+				imex.ImportOptions{Retrievable: retrievable},
+			)
+			copied := statesOf(ic, 0).Enumeration
+			Expect(copied).ToNot(Equal(pump.Key))
+			Expect(retrieveEnumeration(ctx, copied).Name).To(Equal("Pump"))
+			Expect(statesOf(ic, 1).Enumeration).To(Equal(breaker.Key))
+			Expect(statesOf(ic, 2).Enumeration).To(Equal(copied))
 			Expect(count(ctx)).To(Equal(before + 1))
 		})
 
 		It("Should refuse a field whose enumeration the file does not carry", func(
 			ctx SpecContext,
 		) {
-			env := rewrite(export(ctx, plant), func(
-				[]enumeration.Enumeration,
-			) []enumeration.Enumeration {
-				return nil
+			env := rewrite(export(ctx, plant), func(c *carried) {
+				c.Enumerations = nil
 			})
 			Expect(svc.Decode(ctx, env)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
@@ -393,10 +399,8 @@ var _ = Describe("ImEx", func() {
 		It("Should refuse two carried enumerations with one key", func(
 			ctx SpecContext,
 		) {
-			env := rewrite(export(ctx, plant), func(
-				carried []enumeration.Enumeration,
-			) []enumeration.Enumeration {
-				return append(carried, carried[0])
+			env := rewrite(export(ctx, plant), func(c *carried) {
+				c.Enumerations = append(c.Enumerations, c.Enumerations[0])
 			})
 			Expect(svc.Decode(ctx, env)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
@@ -406,17 +410,51 @@ var _ = Describe("ImEx", func() {
 		})
 
 		It("Should refuse a copy whose entries share a value", func(ctx SpecContext) {
-			env := rewrite(export(ctx, plant), func(
-				carried []enumeration.Enumeration,
-			) []enumeration.Enumeration {
-				carried[0].Entries[1].Value = 0
-				return carried
+			env := rewrite(export(ctx, plant), func(c *carried) {
+				c.Enumerations[0].Entries[1].Value = 0
 			})
 			write := MustSucceed(svc.Decode(ctx, env))
 			Expect(write(ctx, tx, imex.ImportOptions{})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(`enumerations.0.entries.1.value: another entry has the `+
 					`value 0: validation error`),
+			))
+		})
+
+		It("Should refuse a carried enumeration newer than the Core supports", func(
+			ctx SpecContext,
+		) {
+			newer := enumerationversions.Latest + 1
+			env := rewrite(export(ctx, plant), func(c *carried) {
+				c.EnumerationVersion = newer
+			})
+			Expect(svc.Decode(ctx, env)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(fmt.Sprintf(
+					"enumerations.0.version: enumeration.Enumeration version %d is "+
+						"newer than this Core supports (latest: %d): validation error",
+					newer,
+					enumerationversions.Latest,
+				)),
+			))
+		})
+
+		It("Should refuse a word whose entry the carried enumeration lacks", func(
+			ctx SpecContext,
+		) {
+			env := rewrite(export(ctx, plant), func(c *carried) {
+				c.Enumerations[0].Entries = c.Enumerations[0].Entries[:1]
+			})
+			write := MustSucceed(exportSvc.Decode(ctx, env))
+			importTx := DeferClose(exportDB.OpenTx())
+			Expect(write(
+				ctx,
+				importTx,
+				imex.ImportOptions{Retrievable: retrievable},
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(`messages.0.payload.fields.0.states.words.1.entry: `+
+					`enumeration "Breaker" has no entry "closed": validation error`),
 			))
 		})
 

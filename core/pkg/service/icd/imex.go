@@ -259,12 +259,3 @@ func usedEntries(fields []linkedField, k enumeration.Key) set.Set[string] {
 	}
 	return used
 }
-
-// entryValues returns the value of each entry of en by key.
-func entryValues(en enumeration.Enumeration) map[string]float64 {
-	values := make(map[string]float64, len(en.Entries))
-	for _, e := range en.Entries {
-		values[e.Key] = e.Value
-	}
-	return values
-}
