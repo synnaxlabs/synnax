@@ -392,7 +392,7 @@ var _ = Describe("References", Ordered, func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Schematic.NewWriter(tx).Create(ctx, &s)
 			})).To(MatchError(ContainSubstring(
-				"channel " + key.String() + " was never issued",
+				"nodes.0.config.channel: channel " + key.String() + " was never issued",
 			)))
 		})
 

@@ -800,7 +800,9 @@ func (r *reference[K, E, T]) check(
 				return false, err
 			}
 			if !issued {
-				return false, r.fieldErr(
+				return false, r.targetErr(
+					e,
+					v,
 					"%s %s was never issued",
 					target.Table,
 					target.Key,

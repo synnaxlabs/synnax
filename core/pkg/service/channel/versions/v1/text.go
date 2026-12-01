@@ -37,7 +37,7 @@ func NewCalculationTextMigration(cfg parser.Config) gorp.Migration {
 				Exec(ctx, tx); err != nil {
 				return err
 			}
-			renames, err := TextRename(tx, TextChannels(channels))
+			renames, err := TextRename(tx, textChannels(channels))
 			if err != nil || renames == nil {
 				return err
 			}
@@ -111,8 +111,8 @@ func TextRename(r kv.Reader, channels map[Key]TextChannel) (*Renames, error) {
 	return t, nil
 }
 
-// TextChannels returns each of channels as the text passes read it, by key.
-func TextChannels(channels []Channel) map[Key]TextChannel {
+// textChannels returns each of channels as the text passes read it, by key.
+func textChannels(channels []Channel) map[Key]TextChannel {
 	out := make(map[Key]TextChannel, len(channels))
 	for _, c := range channels {
 		out[c.Key()] = TextChannel{Name: c.Name, DataType: c.DataType}
