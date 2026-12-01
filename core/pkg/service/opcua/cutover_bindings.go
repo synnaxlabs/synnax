@@ -104,21 +104,9 @@ func (m move) bind(
 	key server.Key,
 ) error {
 	bindings := legacyBindings(p)
-	keys := make([]channel.Key, len(bindings))
-	for i, b := range bindings {
-		keys[i] = b.channel
-	}
-	var chs []channel.Channel
-	if err := m.cfg.Channel.NewRetrieve().
-		Where(channel.MatchKeys(keys...)).
-		SkipMissingKeys().
-		Entries(&chs).
-		Exec(ctx, m.tx); err != nil {
+	indexes, err := m.indexes(ctx, bindings)
+	if err != nil {
 		return err
-	}
-	indexes := make(map[channel.Key]channel.Key, len(chs))
-	for _, ch := range chs {
-		indexes[ch.Key()] = ch.Index()
 	}
 	reads, writes, unresolved := set.Set[channel.Key]{}, set.Set[channel.Key]{},
 		set.Set[channel.Key]{}
@@ -145,7 +133,7 @@ func (m move) bind(
 			reason = "another binding has the channel"
 		}
 		if reason == "" {
-			_, err := w.Apply(ctx, key, b.action(index))
+			_, err = w.Apply(ctx, key, b.action(index))
 			if err == nil {
 				for _, s := range bound {
 					s.Add(b.channel)
@@ -167,6 +155,31 @@ func (m move) bind(
 		)
 	}
 	return nil
+}
+
+// indexes returns the index of the channel of each binding, keyed by channel. A
+// missing channel has no entry.
+func (m move) indexes(
+	ctx context.Context,
+	bindings []binding,
+) (map[channel.Key]channel.Key, error) {
+	keys := make([]channel.Key, len(bindings))
+	for i, b := range bindings {
+		keys[i] = b.channel
+	}
+	var chs []channel.Channel
+	if err := m.cfg.Channel.NewRetrieve().
+		Where(channel.MatchKeys(keys...)).
+		SkipMissingKeys().
+		Entries(&chs).
+		Exec(ctx, m.tx); err != nil {
+		return nil, err
+	}
+	indexes := make(map[channel.Key]channel.Key, len(chs))
+	for _, ch := range chs {
+		indexes[ch.Key()] = ch.Index()
+	}
+	return indexes, nil
 }
 
 // action returns the insert of b into the reads, writes, or unresolved list of a
