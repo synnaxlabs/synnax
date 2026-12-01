@@ -18,6 +18,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/channel/types.gen.h"
+#include "client/cpp/enumeration/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/payload/number.h"
@@ -27,6 +28,7 @@
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/codec/errors.h"
+#include "driver/codec/json.h"
 #include "driver/errors/errors.h"
 #include "driver/icd/reader.h"
 
@@ -95,11 +97,12 @@ synnax::icd::UnsignedBinaryField byte_field(
 }
 
 /// @brief Config holds what Reader::create takes: the reads, the ICD that holds their
-/// messages, and their channels.
+/// messages, their channels, and the enumerations of their fields.
 struct Config {
     std::vector<synnax::icd::ReadMessage> reads;
     synnax::icd::ICD ic;
     std::map<synnax::channel::Key, synnax::channel::Channel> channels;
+    codec::Enumerations enumerations;
 
     /// @brief adds f to the first message, whose payload is a Payload, and binds it to
     /// ch.
@@ -121,10 +124,15 @@ struct Config {
             other.ic.messages.end()
         );
         this->channels.insert(other.channels.begin(), other.channels.end());
+        this->enumerations.insert(other.enumerations.begin(), other.enumerations.end());
     }
 
     [[nodiscard]] std::pair<Reader, x::errors::Error> create() const {
-        return Reader::create({{.ic = this->ic, .reads = this->reads}}, this->channels);
+        return Reader::create(
+            {{.ic = this->ic, .reads = this->reads}},
+            this->channels,
+            this->enumerations
+        );
     }
 };
 
@@ -361,6 +369,27 @@ TEST(Reader, ReadsStringField) {
         fr.series->at(1).strings(),
         (std::vector<std::string>{"outlet valve open"})
     );
+}
+
+/// @brief it should read the word of a field as the value of its entry.
+TEST(Reader, ReadsWordAsValueOfEntry) {
+    const synnax::enumeration::Enumeration valve{
+        .key = x::uuid::create(),
+        .name = "Valve",
+        .entries = {{.key = "open", .value = 1, .name = "Open"}},
+    };
+    auto e = message("reading", synnax::icd::JSONPayload{});
+    auto f = float_field("pos");
+    f.states = synnax::icd::States{
+        .enumeration = valve.key,
+        .words = {{.text = "OPEN", .entry = "open"}},
+    };
+    e.bind(f, channel(2, x::telem::FLOAT64_T));
+    e.enumerations = {{valve.key, valve}};
+    auto r = ASSERT_NIL_P(e.create());
+    x::telem::Frame fr(2);
+    ASSERT_NIL_P(r.read(bytes(R"({"pos": "OPEN"})"), RECEIVED, fr));
+    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{1.0}));
 }
 
 /// @brief it should add the samples of a read to the series that the frame holds.

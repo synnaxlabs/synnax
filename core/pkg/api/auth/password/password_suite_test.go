@@ -53,8 +53,7 @@ var (
 	userSvc     *user.Service
 	apiSvc      *apipassword.Service
 	// These handlers run their routes as the API layer binds them.
-	changePassword freighter.UnaryHandler[apipassword.ChangeRequest, struct{}]
-	setPassword    freighter.UnaryHandler[
+	setPassword freighter.UnaryHandler[
 		apipassword.SetRequest,
 		apipassword.SetResponse,
 	]
@@ -106,7 +105,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		RBAC: rbacSvc,
 		Held: apiauth.HeldTables(),
 	}))
-	changePassword = bind.WritePrepared(binder, apiSvc.PrepareChange, apiSvc.Change)
 	setPassword = bind.WritePrepared(binder, apiSvc.PrepareSet, apiSvc.Set)
 	createPassword = bind.WritePrepared(binder, apiSvc.PrepareCreate, apiSvc.Create)
 	dispatchPassword = bind.Write(binder, apiSvc.Dispatch)
