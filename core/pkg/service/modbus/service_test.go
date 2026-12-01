@@ -17,15 +17,21 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
+	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -48,11 +54,50 @@ func channel(cfg msgpack.EncodedJSON) map[string]any {
 	return ch
 }
 
+// openRack opens a rack service on db.
+func openRack(ctx SpecContext, db *gorp.DB, statusSvc *status.Service) *rack.Service {
+	GinkgoHelper()
+	roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
+	return MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+		DB:         db,
+		HostKey:    node.Identity.HostKey,
+		Status:     statusSvc,
+		DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roles)),
+		// No Driver reports for the rack, so a check would overwrite statuses.
+		HealthCheckInterval: telem.Hour,
+	}))
+}
+
+// createServer creates a Modbus server on rack rk and returns its key.
+func createServer(
+	ctx SpecContext,
+	db *gorp.DB,
+	servers *server.Service,
+	rk rack.Key,
+) server.Key {
+	GinkgoHelper()
+	srv := server.Server{
+		Rack: rk,
+		Name: "Pump PLC",
+		Connection: server.Connection{Variant: server.TCPConnection{
+			Timeout: telem.Second,
+			Address: net.Address{Host: "localhost"},
+			UnitID:  1,
+		}},
+	}
+	srv.RequestPolicy.SetDefaults()
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return servers.NewWriter(tx).Create(ctx, &srv)
+	})).To(Succeed())
+	return srv.Key
+}
+
 var _ = Describe("Service", func() {
 	var (
 		svc        *modbus.Service
 		channelSvc *svcchannel.Service
 		tasks      *tasktestutil.Tasks
+		racks      *rack.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
 		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
@@ -62,6 +107,7 @@ var _ = Describe("Service", func() {
 			DB:        db,
 			NameRules: channeltestutil.NameRules(),
 		}))
+		racks = openRack(ctx, db, statusSvc)
 		channelSvc = MustOpen(svcchannel.OpenService(ctx, svcchannel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
@@ -78,6 +124,7 @@ var _ = Describe("Service", func() {
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
 			DB:     db,
 			Status: statusSvc,
+			Rack:   racks,
 			Stores: svc.Stores(),
 		}))
 	})
@@ -112,10 +159,10 @@ var _ = Describe("Service", func() {
 		It("Should store a decoded read config under the given key", func(
 			ctx SpecContext,
 		) {
-			Expect(tasks.CreateDevice(ctx, "dev-1")).To(Succeed())
+			srv := createServer(ctx, db, svc.Servers, racks.EmbeddedKey)
 			ch := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 1))[0]
 			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
-				"device":      "dev-1",
+				"device":      srv.String(),
 				"sample_rate": 25,
 				"channels": []any{map[string]any{
 					"type":    "coil",
@@ -126,7 +173,7 @@ var _ = Describe("Service", func() {
 			}))
 			data := MustSucceed(svc.Read.Read(ctx, db, key))
 			Expect(data["key"]).To(Equal(key.String()))
-			Expect(data["device"]).To(Equal("dev-1"))
+			Expect(data["device"]).To(Equal(srv.String()))
 			Expect(data["sample_rate"]).To(BeNumerically("==", 25))
 		})
 
@@ -407,30 +454,32 @@ var _ = Describe("Service", func() {
 			))
 		})
 
-		It("Should refuse a config that names a device that does not exist", func(
+		It("Should refuse a config that names a server that does not exist", func(
 			ctx SpecContext,
 		) {
+			missing := uuid.New()
 			Expect(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
-				"device": "missing",
-			})).Error().To(MatchError(
-				ContainSubstring("device: device missing does not exist"),
-			))
+				"device": missing.String(),
+			})).Error().To(MatchError(SatisfyAll(
+				ContainSubstring("device:"),
+				ContainSubstring(missing.String()+" does not exist"),
+			)))
 		})
 
-		It("Should drop the channels and devices that do not exist on normalize", func(
+		It("Should drop the channels and servers that do not exist on normalize", func(
 			ctx SpecContext,
 		) {
 			ch := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 1))[0]
 			out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, svc.Read.Version(),
 				msgpack.EncodedJSON{
-					"device": "missing",
+					"device": uuid.New().String(),
 					"channels": []any{
 						map[string]any{"type": "coil", "key": "a", "channel": ch},
 						map[string]any{"type": "coil", "key": "b", "channel": 4244},
 					},
 				},
 			)).Normalize(ctx, db))
-			Expect(out).To(HaveKeyWithValue("device", ""))
+			Expect(out).NotTo(HaveKey("device"))
 			Expect(out["channels"]).To(HaveExactElements(
 				SatisfyAll(
 					HaveKeyWithValue("key", "a"),
@@ -444,7 +493,7 @@ var _ = Describe("Service", func() {
 		})
 
 		It(
-			"Should reset the stored channels and devices that do not exist on open",
+			"Should reset the stored channels and servers that do not exist on open",
 			func(
 				ctx SpecContext,
 			) {
@@ -468,19 +517,24 @@ var _ = Describe("Service", func() {
 						Group:   groupSvc,
 					},
 				))
-				targets := MustOpen(
-					tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
-						DB:     stored.DB,
-						Status: statusSvc,
-					}),
-				)
 				ch := MustSucceed(
 					channeltestutil.CreateVirtual(ctx, stored.DB, channelSvc, 1),
 				)[0]
-				Expect(targets.CreateDevice(ctx, "kept")).To(Succeed())
+				servers := MustSucceed(server.OpenService(ctx, server.ServiceConfig{
+					DB:     stored.DB,
+					Status: statusSvc,
+				}))
+				kept := createServer(
+					ctx,
+					stored.DB,
+					servers,
+					openRack(ctx, stored.DB, statusSvc).EmbeddedKey,
+				)
+				Expect(servers.Close()).To(Succeed())
+				gone := uuid.New()
 				key := uuid.New()
 				read := modbus.ReadConfig{
-					Device: "gone",
+					Device: &gone,
 					Channels: []modbus.ReadChannel{
 						{Variant: modbus.CoilReadChannel{
 							BaseReadChannel: modbus.BaseReadChannel{
@@ -497,7 +551,7 @@ var _ = Describe("Service", func() {
 					},
 				}
 				read.SetKey(key)
-				write := modbus.WriteConfig{Device: "kept"}
+				write := modbus.WriteConfig{Device: &kept}
 				write.SetKey(key)
 				Expect(gorp.NewCreate[uuid.UUID, modbus.ReadConfig]().
 					Entry(&read).Exec(ctx, stored.DB)).To(Succeed())
@@ -510,13 +564,13 @@ var _ = Describe("Service", func() {
 					}),
 				)
 				data := MustSucceed(opened.Read.Read(ctx, stored.DB, key))
-				Expect(data).To(HaveKeyWithValue("device", ""))
+				Expect(data).NotTo(HaveKey("device"))
 				Expect(data["channels"]).To(HaveExactElements(
 					HaveKeyWithValue("channel", BeEquivalentTo(0)),
 					HaveKeyWithValue("channel", BeEquivalentTo(ch)),
 				))
 				Expect(MustSucceed(opened.Write.Read(ctx, stored.DB, key))).
-					To(HaveKeyWithValue("device", "kept"))
+					To(HaveKeyWithValue("device", kept.String()))
 			},
 		)
 	})
