@@ -24,6 +24,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/codec"
 	xjson "github.com/synnaxlabs/x/json"
@@ -36,12 +37,13 @@ import (
 
 // decodeFixture is the messages of one source from testdata/decode and the documents
 // they decode. A fixture with an error names the error that creating the decoder must
-// return, and has no cases.
+// return, and has no cases. Enumerations are the enumerations that each message holds.
 type decodeFixture struct {
-	Description string           `json:"description"`
-	Messages    []fixtureMessage `json:"messages"`
-	Error       string           `json:"error"`
-	Cases       []decodeCase     `json:"cases"`
+	Description  string                    `json:"description"`
+	Enumerations []enumeration.Enumeration `json:"enumerations"`
+	Messages     []fixtureMessage          `json:"messages"`
+	Error        string                    `json:"error"`
+	Cases        []decodeCase              `json:"cases"`
 }
 
 type fixtureMessage struct {
@@ -231,7 +233,18 @@ func (m fixtureMessage) jsonMessage() codec.JSONMessage {
 func (f decodeFixture) messages() []codec.JSONMessage {
 	GinkgoHelper()
 	return lo.Map(f.Messages, func(m fixtureMessage, _ int) codec.JSONMessage {
-		return m.jsonMessage()
+		jm := m.jsonMessage()
+		jm.Enumerations = byKey(f.Enumerations)
+		return jm
+	})
+}
+
+// byKey returns enumerations by key.
+func byKey(
+	enumerations []enumeration.Enumeration,
+) map[enumeration.Key]enumeration.Enumeration {
+	return lo.KeyBy(enumerations, func(e enumeration.Enumeration) enumeration.Key {
+		return e.Key
 	})
 }
 

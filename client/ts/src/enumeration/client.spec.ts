@@ -54,6 +54,30 @@ const createSchematicUsing = async (
   });
 };
 
+const createICDUsing = async (
+  c: typeof client,
+  key: enumeration.Key,
+): Promise<icd.ICD> =>
+  await c.icds.create({
+    name: id.create(),
+    messages: [
+      {
+        name: "Status",
+        payload: {
+          format: "json",
+          fields: [
+            {
+              type: "integer",
+              name: "valve",
+              pointer: "/valve",
+              states: { enumeration: key, words: [] },
+            },
+          ],
+        },
+      },
+    ],
+  });
+
 describe("enumeration.Client", () => {
   describe("create", () => {
     it("should create an enumeration with its entries", async () => {
@@ -323,6 +347,27 @@ describe("enumeration.Client", () => {
           .poll(() => expectLive(c.enumerations.watch(q).getCached()).uses)
           .toEqual([schematic.resourceID(s.key)]);
         await c.schematics.delete(s.key);
+        await expect
+          .poll(() => expectLive(c.enumerations.watch(q).getCached()).uses)
+          .toEqual([]);
+      } finally {
+        off();
+      }
+    });
+
+    it("should update the uses of an enumeration as an ICD links it", async () => {
+      const c = createTestClient();
+      await waitForStreamLive(c.connection);
+      const created = await createEnumeration(c);
+      const q = { key: created.key, includeUses: true };
+      const off = c.enumerations.watch(q).onChange(() => {});
+      try {
+        expect((await c.enumerations.retrieve(q)).uses).toEqual([]);
+        const ic = await createICDUsing(c, created.key);
+        await expect
+          .poll(() => expectLive(c.enumerations.watch(q).getCached()).uses)
+          .toEqual([icd.resourceID(ic.key)]);
+        await c.icds.delete(ic.key);
         await expect
           .poll(() => expectLive(c.enumerations.watch(q).getCached()).uses)
           .toEqual([]);

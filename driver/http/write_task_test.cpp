@@ -114,7 +114,9 @@ std::pair<std::unique_ptr<WriteTaskSink>, std::shared_ptr<Processor>> make_sink(
         std::map<synnax::channel::Key, synnax::channel::Channel> channels{
             {ch, synnax::channel::Channel{.key = ch, .data_type = x::telem::FLOAT64_T}},
         };
-        writers.push_back(ASSERT_NIL_P(driver::icd::Writer::create(wm, ic, channels)));
+        writers.push_back(
+            ASSERT_NIL_P(driver::icd::Writer::create(wm, ic, channels, {}))
+        );
     }
     auto requests = build_requests(conn, cfg.endpoints, writers);
 

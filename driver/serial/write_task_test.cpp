@@ -97,7 +97,7 @@ protected:
         std::vector<x::telem::Frame> commands = {}
     ) {
         auto sender = ASSERT_NIL_P(
-            icd::Sender::create({cmd.target}, {cmd.ic}, cmd.channels, false)
+            icd::Sender::create({cmd.target}, {cmd.ic}, cmd.channels, {}, false)
         );
         synnax::task::Task t;
         t.key = x::uuid::create();
@@ -235,6 +235,7 @@ TEST_F(SerialWriteTask, SharesPortWithReadTask) {
             {0},
             {ic},
             {{3, ch}},
+            {},
             false
         )
     );
@@ -295,7 +296,9 @@ TEST_F(SerialWriteTask, KeepsCommandOfPeriodicTargetWhilePortIsMissing) {
     const Command cmd(100 * x::telem::MILLISECOND);
     bus::Sink sink(
         this->acquire(props),
-        ASSERT_NIL_P(icd::Sender::create({cmd.target}, {cmd.ic}, cmd.channels, false)),
+        ASSERT_NIL_P(
+            icd::Sender::create({cmd.target}, {cmd.ic}, cmd.channels, {}, false)
+        ),
         {2}
     );
     ASSERT_NIL(sink.start("start", this->cancel));
@@ -312,7 +315,9 @@ TEST_F(SerialWriteTask, SendsDefaultAfterRestart) {
     const Command cmd(50 * x::telem::MILLISECOND);
     bus::Sink sink(
         this->acquire(this->props()),
-        ASSERT_NIL_P(icd::Sender::create({cmd.target}, {cmd.ic}, cmd.channels, false)),
+        ASSERT_NIL_P(
+            icd::Sender::create({cmd.target}, {cmd.ic}, cmd.channels, {}, false)
+        ),
         {2}
     );
     ASSERT_NIL(sink.start("start", this->cancel));
