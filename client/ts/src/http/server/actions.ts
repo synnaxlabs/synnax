@@ -22,17 +22,17 @@ import {
   authZ,
   healthCheckZ,
   readZ,
-  schemeZ,
   type Server,
   writeZ,
 } from "@/http/server/types.gen";
 import { rack } from "@/rack";
+import { tls } from "@/tls";
 
 // The fields that path actions edit, checked for shape only. The Core validates them.
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
-  scheme: schemeZ,
+  transport: tls.transportZ,
   address: net.addressZ,
   basePath: z.string(),
   timeout: numericTimeSpanZ,

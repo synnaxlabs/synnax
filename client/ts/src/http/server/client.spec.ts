@@ -36,7 +36,10 @@ describe("HTTP server", async () => {
     it("should mint a key and store the server with its defaults", async () => {
       const s = await create();
       expect(s.key).not.toHaveLength(0);
-      expect(s.scheme).toEqual({ type: "https", certificateValidationDisabled: false });
+      expect(s.transport).toEqual({
+        type: "tls",
+        serverTrust: { type: "system_roots" },
+      });
       expect(s.auth).toEqual({ type: "none" });
       const retrieved = await client.http.servers.retrieve({ key: s.key });
       expect(retrieved).toEqual(s);
