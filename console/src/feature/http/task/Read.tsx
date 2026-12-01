@@ -53,6 +53,7 @@ const root = deep.path<Task.Values<ReadSchemas>>();
 
 const RATE_INPUT_PROPS = {
   endContent: "Hz",
+  unit: "Hz",
   className: CSS.B("rate-input"),
 } as const;
 

@@ -31,11 +31,27 @@ const NOTIFICATIONS: Notifications.Notification[] = [
   ...Version.NOTIFICATIONS,
 ];
 
+// The status of a hardware resource is the state that the Driver reports.
+const HARDWARE_RULE: Notifications.Rule = {
+  kind: () => "state",
+  warningsDelayed: true,
+};
+
 const RULES: Notifications.Rules = {
+  ethercat_master: HARDWARE_RULE,
+  ethercat_slave: HARDWARE_RULE,
+  http_server: HARDWARE_RULE,
+  kafka_cluster: HARDWARE_RULE,
+  labjack_device: HARDWARE_RULE,
+  modbus_server: HARDWARE_RULE,
+  mqtt_broker: HARDWARE_RULE,
+  ni_chassis: HARDWARE_RULE,
+  opcua_server: HARDWARE_RULE,
+  sift_environment: HARDWARE_RULE,
   arc: Arc.NOTIFICATION_RULE,
   channel: Channel.NOTIFICATION_RULE,
   device: Device.NOTIFICATION_RULE,
-  ...(FLAGS.typedNIDevices ? { ni_device: NI.Device.NOTIFICATION_RULE } : {}),
+  ni_device: FLAGS.typedNIDevices ? NI.Device.NOTIFICATION_RULE : HARDWARE_RULE,
   rack: Rack.NOTIFICATION_RULE,
   task: Task.createNotificationRule(Device.INTEGRATIONS, [
     FileBrowser.TASK_TYPE,

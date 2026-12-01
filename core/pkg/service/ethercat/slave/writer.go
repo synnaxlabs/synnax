@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -47,13 +46,7 @@ func (w Writer) setStatus(ctx context.Context, sl Slave) error {
 		Entry(&s).
 		Exec(ctx, w.tx)
 	if errors.Is(err, query.ErrNotFound) {
-		s = Status{
-			Owner:   new(sl.ResourceID()),
-			Time:    telem.Now(),
-			Variant: status.VariantWarning,
-			Message: "Status unknown",
-			Details: StatusDetails{Slave: sl.Key},
-		}
+		s = status.Pending(sl.ResourceID(), StatusDetails{Slave: sl.Key})
 	} else if err != nil {
 		return err
 	}
@@ -124,7 +117,7 @@ func validateSlave(s Slave) error {
 	return nil
 }
 
-// Create stores s and writes an unknown status when it has none. An existing status
+// Create stores s and writes a pending status when it has none. An existing status
 // takes the name and rack of s. A slave with a nil key gets a new one. It returns a
 // validation error when s is invalid, a binding does not address one entry of its
 // PDOs, its rack or master does not exist, or a slave with its key exists. After the

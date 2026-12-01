@@ -123,7 +123,7 @@ func migrateServerCertificate(
 		Base: certificate.Base{Name: dev.Name + " server certificate"},
 		Pem:  pem,
 	}}
-	err := w.Set(ctx, &c, nil)
+	err := w.Create(ctx, &c, nil)
 	if errors.Is(err, validate.ErrValidation) {
 		ins.L.Warn(
 			"cleared the pinned server certificate of an OPC UA device, since it does "+
@@ -165,7 +165,7 @@ func migrateClientCertificate(
 		file.PrivateKeyFile = new(key.String() + ".pem")
 	}
 	c := certificate.Certificate{Variant: file}
-	if err := w.Set(ctx, &c, nil); err != nil {
+	if err := w.Create(ctx, &c, nil); err != nil {
 		return "", errors.Wrapf(err, "client certificate of device %s", dev.Key)
 	}
 	if keyPath == "" {
