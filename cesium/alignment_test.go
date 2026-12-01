@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -474,6 +475,65 @@ var _ = Describe("Alignment", func() {
 			}
 		})
 	}
+})
+
+var _ = Describe("Alignment on the pointer log", func() {
+	DescribeTable(
+		"Should give an index and its data the same alignments after a write of an "+
+			"earlier domain between the seek and the read",
+		func(ctx SpecContext, indexFirst bool) {
+			db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+			idx, data := GenerateChannelKey(), GenerateChannelKey()
+			keys := []cesium.ChannelKey{idx, data}
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{
+					Key: idx, Name: "time", IsIndex: true, DataType: telem.TimestampT,
+				},
+				cesium.Channel{
+					Key: data, Name: "data", Index: idx, DataType: telem.Float32T,
+				},
+			)).To(Succeed())
+			write := func(stamps, values telem.Series) {
+				GinkgoHelper()
+				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: keys,
+					Clock:    idx,
+					Start:    stamps.ValueAt[telem.TimeStamp](0),
+				}))
+				mustWrite(
+					ctx,
+					w,
+					telem.MultiFrame(keys, []telem.Series{stamps, values}),
+				)
+				mustCommit(ctx, w)
+				Expect(w.Close()).To(Succeed())
+			}
+			write(
+				telem.NewSeriesSecondsTSV(10, 11, 12),
+				telem.NewSeriesV[float32](1, 2, 3),
+			)
+			read := []cesium.ChannelKey{data, idx}
+			if indexFirst {
+				read = keys
+			}
+			i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+				Bounds:   (10 * telem.SecondTS).Range(20 * telem.SecondTS),
+				Channels: read,
+			}))
+			Expect(i.SeekFirst()).To(BeTrue())
+			write(telem.NewSeriesSecondsTSV(5, 6), telem.NewSeriesV[float32](4, 5))
+			Expect(i.Next(cesium.AutoSpan)).To(BeTrue())
+			fr := i.Value()
+			Expect(i.Close()).To(Succeed())
+			Expect(fr.Get(idx).Series).To(HaveLen(1))
+			Expect(fr.Get(data).Series).To(HaveLen(1))
+			Expect(fr.Get(data).Series[0].AlignmentBounds()).
+				To(Equal(fr.Get(idx).Series[0].AlignmentBounds()))
+		},
+		Entry("with the index first in the read", true),
+		Entry("with the data first in the read", false),
+	)
 })
 
 var _ = Describe("NewAlignmentCounter", func() {
