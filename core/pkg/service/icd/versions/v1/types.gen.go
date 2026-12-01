@@ -19,6 +19,7 @@ import (
 	"uuid"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v0"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	"github.com/synnaxlabs/x/errors"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
@@ -1042,6 +1043,31 @@ func (u UUIDDefault) Validate() error {
 // JSONBaseField carries the parts every JSON field shares.
 type JSONBaseField = v0.JSONBaseField
 
+// Word maps one device word to one entry of an enumeration.
+type Word struct {
+	// Text is the word that the device sends or receives.
+	Text string `json:"text" msgpack:"text"`
+	// Entry is the key of the entry of the enumeration that the word stands for.
+	Entry string `json:"entry" msgpack:"entry"`
+}
+
+// States links a field to an enumeration and spells its entries for a device.
+type States struct {
+	// Enumeration is the enumeration whose entries the field holds.
+	Enumeration enumeration.Key `json:"enumeration" msgpack:"enumeration"`
+	// Words are the words of the device. A read takes each word as the value of its
+	// entry. A write sends the first word of the entry whose value it writes.
+	Words []Word `json:"words" msgpack:"words"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (s States) Validate() error {
+	v := validate.New("States")
+	v.Unique("words", "text", len(s.Words), func(i int) any { return s.Words[i].Text })
+	return v.Error()
+}
+
 // JSONFieldVariant is implemented by every JSONField variant.
 type JSONFieldVariant interface {
 	isJSONFieldVariant()
@@ -1052,8 +1078,11 @@ type FloatJSONField struct {
 	JSONBaseField
 	// EnumValues maps text labels in the document to values.
 	EnumValues []payload.FloatEntry `json:"enum_values" msgpack:"enum_values"`
+	// States links the field to an enumeration, in place of enum_values.
+	States *States `json:"states,omitzero" msgpack:"states,omitempty"`
 	// Default is the raw value, before scale and offset, when a read finds none or no
-	// channel is bound.
+	// channel is bound. On a field with words, it is an entry value, which takes no
+	// scale or offset.
 	Default *payload.Float `json:"default,omitzero" msgpack:"default,omitempty"`
 }
 
@@ -1069,6 +1098,9 @@ func (f *FloatJSONField) SetDefaults() {
 func (f FloatJSONField) Validate() error {
 	v := validate.New("FloatJSONField")
 	v.Exec(f.JSONBaseField.Validate)
+	if f.States != nil {
+		v.Exec(func() error { return validate.PathedError(f.States.Validate(), "states") })
+	}
 	return v.Error()
 }
 
@@ -1077,8 +1109,11 @@ type IntegerJSONField struct {
 	JSONBaseField
 	// EnumValues maps text labels in the document to values.
 	EnumValues []payload.IntegerEntry `json:"enum_values" msgpack:"enum_values"`
+	// States links the field to an enumeration, in place of enum_values.
+	States *States `json:"states,omitzero" msgpack:"states,omitempty"`
 	// Default is the raw value, before scale and offset, when a read finds none or no
-	// channel is bound.
+	// channel is bound. On a field with words, it is an entry value, which takes no
+	// scale or offset.
 	Default *payload.Integer `json:"default,omitzero" msgpack:"default,omitempty"`
 }
 
@@ -1094,6 +1129,9 @@ func (i *IntegerJSONField) SetDefaults() {
 func (i IntegerJSONField) Validate() error {
 	v := validate.New("IntegerJSONField")
 	v.Exec(i.JSONBaseField.Validate)
+	if i.States != nil {
+		v.Exec(func() error { return validate.PathedError(i.States.Validate(), "states") })
+	}
 	return v.Error()
 }
 
@@ -1102,8 +1140,11 @@ type UnsignedJSONField struct {
 	JSONBaseField
 	// EnumValues maps text labels in the document to values.
 	EnumValues []payload.UnsignedEntry `json:"enum_values" msgpack:"enum_values"`
+	// States links the field to an enumeration, in place of enum_values.
+	States *States `json:"states,omitzero" msgpack:"states,omitempty"`
 	// Default is the raw value, before scale and offset, when a read finds none or no
-	// channel is bound.
+	// channel is bound. On a field with words, it is an entry value, which takes no
+	// scale or offset.
 	Default *payload.Unsigned `json:"default,omitzero" msgpack:"default,omitempty"`
 }
 
@@ -1119,6 +1160,9 @@ func (u *UnsignedJSONField) SetDefaults() {
 func (u UnsignedJSONField) Validate() error {
 	v := validate.New("UnsignedJSONField")
 	v.Exec(u.JSONBaseField.Validate)
+	if u.States != nil {
+		v.Exec(func() error { return validate.PathedError(u.States.Validate(), "states") })
+	}
 	return v.Error()
 }
 
@@ -1151,6 +1195,8 @@ type BooleanJSONField struct {
 	JSONBaseField
 	// EnumValues maps text labels in the document to values.
 	EnumValues []payload.BooleanEntry `json:"enum_values" msgpack:"enum_values"`
+	// States links the field to an enumeration, in place of enum_values.
+	States *States `json:"states,omitzero" msgpack:"states,omitempty"`
 	// Default is the value when a read finds none or no channel is bound.
 	Default *bool `json:"default,omitzero" msgpack:"default,omitempty"`
 }
@@ -1167,6 +1213,9 @@ func (b *BooleanJSONField) SetDefaults() {
 func (b BooleanJSONField) Validate() error {
 	v := validate.New("BooleanJSONField")
 	v.Exec(b.JSONBaseField.Validate)
+	if b.States != nil {
+		v.Exec(func() error { return validate.PathedError(b.States.Validate(), "states") })
+	}
 	return v.Error()
 }
 

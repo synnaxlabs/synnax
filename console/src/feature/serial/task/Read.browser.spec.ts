@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 
 import { Serial } from "@/feature/serial";
 import { createSerialDevice } from "@/feature/serial/testutil";
+import { ICD } from "@/platform/icd";
 import { createEntry } from "@/platform/icd/testutil";
 import {
   awaitEditableForm,
@@ -80,10 +81,26 @@ describe("Serial.Task.Read", () => {
     expect((await client.icds.retrieve(config.entries[0].icd)).name).toBe(dev.name);
   });
 
-  it("should deploy to the rack of the device", async () => {
+  it("should deploy to the rack of the device with channels named after it", async () => {
     const { container, dev, key } = await renderRead([await createEntry(client, TEXT)]);
     await screen.findByRole("treeitem", { name: /^temperature/ });
     const deployed = await deployAndAwaitTask(client, container, key, READ_SCHEMAS);
     expect(deployed.rack).toBe(dev.rack);
+    const [binding] = deployed.config.entries[0].messages[0].bindings;
+    expect((await client.channels.retrieve(binding.channel)).name).toBe(
+      `${dev.name}_1_temperature`,
+    );
+    const { properties } = await client.devices.retrieve({
+      key: dev.key,
+      schemas: Serial.Device.SCHEMAS,
+    });
+    const stored =
+      properties.read[
+        ICD.Stored.key(
+          deployed.config.entries[0].key,
+          deployed.config.entries[0].messages[0].message,
+        )
+      ];
+    expect(Object.values(stored.channels)).toContain(binding.channel);
   });
 });

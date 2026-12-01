@@ -36,6 +36,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -120,7 +121,7 @@ var _ = Describe("Calculation", Ordered, func() {
 		streamer.Flow(sCtx)
 		Eventually(sOutlet.Outlet()).Should(Receive())
 		return w, sOutlet, calcs, func() {
-			Expect(rm.Close(ctx)).To(Succeed())
+			Expect(rm.Close()).To(Succeed())
 			Expect(w.Close()).To(Succeed())
 		}
 	}
@@ -159,6 +160,193 @@ var _ = Describe("Calculation", Ordered, func() {
 			Channel:      channelSvc,
 			ChannelGraph: channelGraph,
 		}))
+		StartRun(c.Run)
+	})
+
+	Describe("Run", func() {
+		var svc *calculation.Service
+		BeforeEach(func(ctx SpecContext) {
+			svc = MustSucceed(calculation.OpenService(ctx, calculation.ServiceConfig{
+				DB:           dist.DB,
+				Framer:       dist.Framer,
+				Writer:       writerSvc,
+				Channel:      channelSvc,
+				ChannelGraph: channelGraph,
+			}))
+		})
+		It("Should start a calculation requested before Run", func(ctx SpecContext) {
+			DeferClose(svc)
+			previous := c
+			c = svc
+			DeferCleanup(func() { c = previous })
+			bases := []channel.Channel{{
+				Name:     UniqueChannelName(),
+				DataType: telem.Int64T,
+				Virtual:  true,
+			}}
+			w, sOutlet, calcs, cancel := open(
+				ctx,
+				nil,
+				&bases,
+				[]calctestutil.Calculation{{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: fmt.Sprintf("return %s * 2", bases[0].Name),
+				}},
+				channel.KeysFromChannels,
+			)
+			defer cancel()
+			StartRun(svc.Run)
+			Eventually(func(g Gomega) {
+				g.Expect(w.Write(frame.NewUnary(
+					bases[0].Key(),
+					telem.NewSeriesV[int64](1, 2),
+				))).To(BeTrue())
+				var res framer.StreamerResponse
+				g.Expect(sOutlet.Outlet()).To(Receive(&res))
+				g.Expect(
+					res.Frame.Get(calcs[0].Key()).Series[0],
+				).To(MatchSeriesDataV[int64](2, 4))
+			}).Should(Succeed())
+		})
+		It("Should fail a request after Run returns", func(ctx SpecContext) {
+			DeferClose(svc)
+			base := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Int64T,
+				Virtual:  true,
+			}
+			Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, &base)
+			})).To(Succeed())
+			calcs := MustSucceed(creator.CreateMany(ctx, []calctestutil.Calculation{{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Int64T,
+				Expression: "return " + base.Name,
+			}}))
+			stop := StartRun(svc.Run)
+			stop()
+			rm := svc.OpenRequestManager()
+			Expect(rm.Set(ctx, channel.KeysFromChannels(calcs))).
+				To(MatchError(ContainSubstring("calculation service stopped")))
+			Expect(rm.Close()).To(Succeed())
+		})
+		It("Should stop running calculations when Run returns", func(ctx SpecContext) {
+			DeferClose(svc)
+			previous := c
+			c = svc
+			DeferCleanup(func() { c = previous })
+			stop := StartRun(svc.Run)
+			bases := []channel.Channel{{
+				Name:     UniqueChannelName(),
+				DataType: telem.Int64T,
+				Virtual:  true,
+			}}
+			w, sOutlet, calcs, cancel := open(
+				ctx,
+				nil,
+				&bases,
+				[]calctestutil.Calculation{{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: fmt.Sprintf("return %s * 2", bases[0].Name),
+				}},
+				channel.KeysFromChannels,
+			)
+			defer cancel()
+			Expect(
+				w.Write(frame.NewUnary(bases[0].Key(), telem.NewSeriesV[int64](1, 2))),
+			).To(BeTrue())
+			var res framer.StreamerResponse
+			Eventually(sOutlet.Outlet()).Should(Receive(&res))
+			Expect(
+				res.Frame.Get(calcs[0].Key()).Series[0],
+			).To(MatchSeriesDataV[int64](2, 4))
+			stop()
+			Expect(
+				w.Write(frame.NewUnary(bases[0].Key(), telem.NewSeriesV[int64](3, 4))),
+			).To(BeTrue())
+			Consistently(sOutlet.Outlet(), 50*time.Millisecond).ShouldNot(Receive())
+		})
+		It(
+			"Should return the cause when a request ends before Run takes it",
+			func(ctx SpecContext) {
+				DeferClose(svc)
+				base := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Int64T,
+					Virtual:  true,
+				}
+				Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &base)
+				})).To(Succeed())
+				calcs := MustSucceed(creator.CreateMany(
+					ctx,
+					[]calctestutil.Calculation{{
+						Name:       UniqueChannelName(),
+						DataType:   telem.Int64T,
+						Expression: fmt.Sprintf("return %s * 2", base.Name),
+					}},
+				))
+				keys := channel.KeysFromChannels(calcs)
+				compiling := make(chan struct{})
+				release := make(chan struct{})
+				blockOnce := sync.OnceFunc(func() { close(compiling); <-release })
+				blocked := MustSucceed(calculation.OpenService(
+					ctx,
+					calculation.ServiceConfig{
+						DB:           dist.DB,
+						Framer:       dist.Framer,
+						Writer:       writerSvc,
+						Channel:      channelSvc,
+						ChannelGraph: channelGraph,
+						Compile: func(
+							compileCtx context.Context,
+							db *gorp.DB,
+							cfgs ...compiler.Config,
+						) (compiler.Module, error) {
+							blockOnce()
+							return compiler.Compile(compileCtx, db, cfgs...)
+						},
+					},
+				))
+				DeferClose(blocked)
+				StartRun(blocked.Run)
+				unblock := sync.OnceFunc(func() { close(release) })
+				DeferCleanup(unblock)
+				held := blocked.OpenRequestManager()
+				DeferCleanup(func() { Expect(held.Close()).To(Succeed()) })
+				heldErrs := make(chan error, 1)
+				go func() { heldErrs <- held.Set(ctx, keys) }()
+				Eventually(compiling).Should(BeClosed())
+				ended := errors.New("request ended")
+				reqCtx, cancelReq := context.WithCancelCause(ctx)
+				canceled := blocked.OpenRequestManager()
+				canceledErrs := make(chan error, 1)
+				go func() { canceledErrs <- canceled.Set(reqCtx, keys) }()
+				cancelReq(ended)
+				Eventually(canceledErrs).Should(Receive(MatchError(ended)))
+				unblock()
+				Eventually(heldErrs).Should(Receive(BeNil()))
+				Expect(canceled.Close()).To(Succeed())
+			},
+		)
+		It("Should return an error when called twice", func(ctx SpecContext) {
+			DeferClose(svc)
+			StartRun(svc.Run)
+			Expect(svc.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
+		})
+		It("Should not close while Run runs", func() {
+			DeferClose(svc)
+			StartRun(svc.Run)
+			Expect(svc.Close()).
+				To(MatchError(ContainSubstring("close called while Run runs")))
+		})
+		It("Should return an error when called after Close", func(ctx SpecContext) {
+			Expect(svc.Close()).To(Succeed())
+			Expect(svc.Run(ctx)).
+				To(MatchError(ContainSubstring("run called after close")))
+		})
 	})
 
 	Describe("Calculation Patterns", func() {
@@ -188,7 +376,7 @@ var _ = Describe("Calculation", Ordered, func() {
 			).To(BeTrue())
 			var res framer.StreamerResponse
 			Eventually(sOutlet.Outlet(), 1*time.Second).Should(Receive(&res))
-			Expect(res.Frame.KeysSlice()).To(Equal([]channel.Key{calcCh.Key()}))
+			Expect(res.Frame.KeysSlice()).To(ConsistOf(calcCh.Key(), calcCh.Index()))
 			Expect(
 				res.Frame.Get(calcCh.Key()).Series[0],
 			).To(MatchSeriesDataV[int64](2, 4))
@@ -246,7 +434,9 @@ var _ = Describe("Calculation", Ordered, func() {
 				))).To(BeTrue())
 				var res framer.StreamerResponse
 				Eventually(sOutlet.Outlet(), 1*time.Second).Should(Receive(&res))
-				Expect(res.Frame.KeysSlice()).To(Equal([]channel.Key{calcCh.Key()}))
+				Expect(
+					res.Frame.KeysSlice(),
+				).To(ConsistOf(calcCh.Key(), calcCh.Index()))
 				Expect(
 					res.Frame.Get(calcCh.Key()).Series[0],
 				).To(MatchSeriesDataV[int64](2, 8))
@@ -285,7 +475,9 @@ var _ = Describe("Calculation", Ordered, func() {
 					).To(BeTrue())
 					var res framer.StreamerResponse
 					Eventually(sOutlet.Outlet()).Should(Receive(&res))
-					Expect(res.Frame.KeysSlice()).To(Equal([]channel.Key{calcCh.Key()}))
+					Expect(
+						res.Frame.KeysSlice(),
+					).To(ConsistOf(calcCh.Key(), calcCh.Index()))
 					Expect(
 						res.Frame.Get(calcCh.Key()).Series[0],
 					).To(MatchSeriesDataV[int64](2, 8))
@@ -334,7 +526,7 @@ var _ = Describe("Calculation", Ordered, func() {
 			))).To(BeTrue())
 			var res framer.StreamerResponse
 			Eventually(sOutlet.Outlet(), 1*time.Second).Should(Receive(&res))
-			Expect(res.Frame.KeysSlice()).To(Equal([]channel.Key{calcCh.Key()}))
+			Expect(res.Frame.KeysSlice()).To(ConsistOf(calcCh.Key(), calcCh.Index()))
 			Expect(
 				res.Frame.Get(calcCh.Key()).Series[0],
 			).To(MatchSeriesDataV[int64](2, 4))
@@ -585,9 +777,12 @@ var _ = Describe("Calculation", Ordered, func() {
 
 				var res framer.StreamerResponse
 				Eventually(sOutlet.Outlet(), 1*time.Second).Should(Receive(&res))
-				Expect(
-					res.Frame.KeysSlice(),
-				).To(Equal([]channel.Key{calcCh.Key(), calc2Ch.Key()}))
+				Expect(res.Frame.KeysSlice()).To(ConsistOf(
+					calcCh.Key(),
+					calcCh.Index(),
+					calc2Ch.Key(),
+					calc2Ch.Index(),
+				))
 				Expect(
 					res.Frame.Get(calcCh.Key()).Series[0],
 				).To(MatchSeriesDataV[int64](2, 4))
@@ -619,9 +814,8 @@ var _ = Describe("Calculation", Ordered, func() {
 
 					var res framer.StreamerResponse
 					Eventually(sOutlet.Outlet(), 1*time.Second).Should(Receive(&res))
-					Expect(
-						res.Frame.KeysSlice(),
-					).To(Equal([]channel.Key{calc2Ch.Key()}))
+					Expect(res.Frame.KeysSlice()).
+						To(ConsistOf(calc2Ch.Key(), calc2Ch.Index()))
 					Expect(
 						res.Frame.Get(calc2Ch.Key()).Series[0],
 					).To(MatchSeriesDataV[int64](4, 8))
@@ -717,7 +911,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					ControlSubject: testSubject,
 				}))
 				defer func() {
-					Expect(rm.Close(ctx)).To(Succeed())
+					Expect(rm.Close()).To(Succeed())
 					Expect(w.Close()).To(Succeed())
 				}()
 				strm := MustSucceed(dist.Framer.NewStreamer(framer.StreamerConfig{
@@ -854,7 +1048,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				Eventually(outlet.Outlet()).Should(Receive())
 				rm := c.OpenRequestManager()
 				Expect(rm.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
-				defer func() { Expect(rm.Close(ctx)).To(Succeed()) }()
+				defer func() { Expect(rm.Close()).To(Succeed()) }()
 				Expect(
 					w.Write(frame.NewUnary(base.Key(), telem.NewSeriesV[int64](1, 2))),
 				).To(BeTrue())
@@ -903,8 +1097,8 @@ var _ = Describe("Calculation", Ordered, func() {
 					To(Succeed())
 				held := c.OpenRequestManager()
 				Expect(held.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
-				defer func() { Expect(held.Close(ctx)).To(Succeed()) }()
-				Expect(repeated.Close(ctx)).To(Succeed())
+				defer func() { Expect(held.Close()).To(Succeed()) }()
+				Expect(repeated.Close()).To(Succeed())
 				Expect(
 					w.Write(frame.NewUnary(base.Key(), telem.NewSeriesV[int64](1, 2))),
 				).To(BeTrue())
@@ -961,14 +1155,15 @@ var _ = Describe("Calculation", Ordered, func() {
 							if cfgs[0].Channel.Key() != joined.Key() {
 								return compiler.Compile(compileCtx, db, cfgs...)
 							}
-							bg := context.Background()
-							mod, err := compiler.Compile(bg, db, cfgs...)
+							mod, err := compiler.Compile(ctx, db, cfgs...)
 							cancelReq()
 							return mod, err
 						},
 					},
 				))
 				defer func() { Expect(svc.Close()).To(Succeed()) }()
+				stop := StartRun(svc.Run)
+				defer stop()
 				w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
 					Start:          telem.Now(),
 					Keys:           channel.Keys{base.Key()},
@@ -986,10 +1181,10 @@ var _ = Describe("Calculation", Ordered, func() {
 				Eventually(outlet.Outlet()).Should(Receive())
 				heldRM := svc.OpenRequestManager()
 				Expect(heldRM.Set(ctx, channel.Keys{held.Key()})).To(Succeed())
-				defer func() { Expect(heldRM.Close(ctx)).To(Succeed()) }()
+				defer func() { Expect(heldRM.Close()).To(Succeed()) }()
 				joinedRM := svc.OpenRequestManager()
 				Expect(joinedRM.Set(reqCtx, channel.Keys{joined.Key()})).To(Succeed())
-				defer func() { Expect(joinedRM.Close(ctx)).To(Succeed()) }()
+				defer func() { Expect(joinedRM.Close()).To(Succeed()) }()
 				Expect(
 					w.Write(frame.NewUnary(base.Key(), telem.NewSeriesV[int64](1, 2))),
 				).To(BeTrue())
@@ -1049,6 +1244,8 @@ var _ = Describe("Calculation", Ordered, func() {
 					},
 				))
 				defer func() { Expect(svc.Close()).To(Succeed()) }()
+				stop := StartRun(svc.Run)
+				defer stop()
 				w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
 					Start:          telem.Now(),
 					Keys:           channel.Keys{base.Key()},
@@ -1066,13 +1263,13 @@ var _ = Describe("Calculation", Ordered, func() {
 				Eventually(outlet.Outlet()).Should(Receive())
 				heldRM := svc.OpenRequestManager()
 				Expect(heldRM.Set(ctx, channel.Keys{held.Key()})).To(Succeed())
-				defer func() { Expect(heldRM.Close(ctx)).To(Succeed()) }()
+				defer func() { Expect(heldRM.Close()).To(Succeed()) }()
 				joinedRM := svc.OpenRequestManager()
 				Expect(
 					joinedRM.Set(ctx, channel.Keys{joined.Key()}),
 				).Error().
 					To(MatchError(ContainSubstring("failed to open calculator")))
-				defer func() { Expect(joinedRM.Close(ctx)).To(Succeed()) }()
+				defer func() { Expect(joinedRM.Close()).To(Succeed()) }()
 				Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).Rename(
 						ctx, joined.Key(), UniqueChannelName(), false,
@@ -1161,7 +1358,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				Expect(st.Name).To(Equal(calc.Name))
 				Expect(st.Message).To(Equal("Failed to request calculation"))
 				Expect(st.Description).To(ContainSubstring(base.Name))
-				Expect(rm.Close(ctx)).To(Succeed())
+				Expect(rm.Close()).To(Succeed())
 			},
 		)
 		Specify(
@@ -1207,7 +1404,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					g.Expect(st.Message).To(Equal("Failed to compile calculation"))
 					g.Expect(st.Description).To(ContainSubstring(base.Name))
 				}).Should(Succeed())
-				Expect(rm.Close(ctx)).To(Succeed())
+				Expect(rm.Close()).To(Succeed())
 			},
 		)
 		Specify(
@@ -1244,7 +1441,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					Should(HaveField("Message", "Failed to compile calculation"))
 				depRM := c.OpenRequestManager()
 				DeferCleanup(func(ctx SpecContext) {
-					Expect(depRM.Close(ctx)).To(Succeed())
+					Expect(depRM.Close()).To(Succeed())
 				})
 				Expect(depRM.Set(ctx, channel.Keys{dep.Key()})).To(Succeed())
 				Expect(stored()).
@@ -1264,7 +1461,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				}))
 				readerRM := c.OpenRequestManager()
 				DeferCleanup(func(ctx SpecContext) {
-					Expect(readerRM.Close(ctx)).To(Succeed())
+					Expect(readerRM.Close()).To(Succeed())
 				})
 				Expect(readerRM.Set(ctx, channel.Keys{reader.Key()})).To(Succeed())
 				w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
@@ -1430,7 +1627,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					rm := c.OpenRequestManager()
 					Expect(rm.Set(ctx, channel.Keys{sibling.Key()})).To(Succeed())
 					DeferCleanup(func(ctx SpecContext) {
-						Expect(rm.Close(ctx)).To(Succeed())
+						Expect(rm.Close()).To(Succeed())
 					})
 					writeGood()
 					Eventually(written).
@@ -1465,7 +1662,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					rm := c.OpenRequestManager()
 					Expect(rm.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
 					DeferCleanup(func(ctx SpecContext) {
-						Expect(rm.Close(ctx)).To(Succeed())
+						Expect(rm.Close()).To(Succeed())
 					})
 					writeGood()
 					Eventually(written).
@@ -1486,7 +1683,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				rm := c.OpenRequestManager()
 				Expect(rm.Set(ctx, channel.Keys{sibling.Key()})).To(Succeed())
 				DeferCleanup(func(ctx SpecContext) {
-					Expect(rm.Close(ctx)).To(Succeed())
+					Expect(rm.Close()).To(Succeed())
 				})
 				writeGood()
 			}
@@ -1599,7 +1796,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				}))
 				rm := c.OpenRequestManager()
 				Expect(rm.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
-				Expect(rm.Close(ctx)).To(Succeed())
+				Expect(rm.Close()).To(Succeed())
 				Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).Rename(
 						ctx, calc.Key(), UniqueChannelName(), false,
@@ -1642,7 +1839,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					Entry(&st).
 					Exec(ctx, dist.DB)).To(Succeed())
 				Expect(st.Owner).To(HaveValue(Equal(owner)))
-				Expect(rm.Close(ctx)).To(Succeed())
+				Expect(rm.Close()).To(Succeed())
 			},
 		)
 	})
@@ -1678,6 +1875,7 @@ var _ = Describe("Calculation", Ordered, func() {
 					return compiler.Compile(ctx, db, cfgs...)
 				},
 			}))
+			StartRun(svc.Run)
 			previous := c
 			c = svc
 			DeferCleanup(func() { c = previous })
@@ -1739,14 +1937,14 @@ var _ = Describe("Calculation", Ordered, func() {
 			closed := changing.OpenRequestManager()
 			Expect(closed.Set(ctx, keys[2:])).To(Succeed())
 			Expect(changed).To(Receive())
-			Expect(closed.Close(ctx)).To(Succeed())
+			Expect(closed.Close()).To(Succeed())
 
 			target.Store(uint32(keys[1]))
 			changes.Store(1)
 			rm := changing.OpenRequestManager()
 			Expect(rm.Set(ctx, keys[:2])).To(Succeed())
 			DeferCleanup(func(ctx SpecContext) {
-				Expect(rm.Close(ctx)).To(Succeed())
+				Expect(rm.Close()).To(Succeed())
 			})
 			Expect(changed).To(Receive())
 			var res framer.StreamerResponse
@@ -1799,7 +1997,7 @@ var _ = Describe("Calculation", Ordered, func() {
 			})).To(Succeed())
 			// The retry finds no channel, so it compiles nothing.
 			Consistently(changed, 3*retryDelay.Duration()).ShouldNot(Receive())
-			Expect(rm.Close(ctx)).To(Succeed())
+			Expect(rm.Close()).To(Succeed())
 		})
 
 		Specify(
@@ -1847,13 +2045,13 @@ var _ = Describe("Calculation", Ordered, func() {
 				Expect(pending.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
 				Expect(changed).To(Receive())
 				DeferCleanup(func(ctx SpecContext) {
-					Expect(pending.Close(ctx)).To(Succeed())
+					Expect(pending.Close()).To(Succeed())
 				})
 				// A second request adds the channel while the first is pending.
 				added := changing.OpenRequestManager()
 				Expect(added.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
 				DeferCleanup(func(ctx SpecContext) {
-					Expect(added.Close(ctx)).To(Succeed())
+					Expect(added.Close()).To(Succeed())
 				})
 				changes.Store(1)
 				Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -1908,7 +2106,7 @@ var _ = Describe("Calculation", Ordered, func() {
 			).To(BeTrue())
 			var res framer.StreamerResponse
 			Eventually(sOutlet.Outlet(), 1*time.Second).Should(Receive(&res))
-			Expect(res.Frame.KeysSlice()).To(Equal([]channel.Key{calcCh.Key()}))
+			Expect(res.Frame.KeysSlice()).To(ConsistOf(calcCh.Key(), calcCh.Index()))
 			Expect(
 				res.Frame.Get(calcCh.Key()).Series[0],
 			).To(MatchSeriesDataV[int64](2, 4))
@@ -1934,7 +2132,8 @@ var _ = Describe("Calculation", Ordered, func() {
 				).To(BeTrue())
 				g.Eventually(sOutlet.Outlet(), 200*time.Millisecond).
 					Should(Receive(&res))
-				g.Expect(res.Frame.KeysSlice()).To(Equal([]channel.Key{calcCh.Key()}))
+				g.Expect(res.Frame.KeysSlice()).
+					To(ConsistOf(calcCh.Key(), calcCh.Index()))
 				g.Expect(res.Frame.Get(calcCh.Key()).Series[0]).
 					To(MatchSeriesDataV[int64](3, 6))
 			}, 5*time.Second).Should(Succeed())
@@ -1992,11 +2191,11 @@ var _ = Describe("Calculation", Ordered, func() {
 				return err
 			})).To(Succeed())
 			Eventually(changed).Should(Receive())
-			// A request takes the lock of the service, so it returns well before the
-			// retry when the wait holds no lock.
+			// A request runs on the goroutine of Run, so it returns well before the
+			// retry when Run does not block on the retry wait.
 			rm := retrying.OpenRequestManager()
 			DeferCleanup(func(ctx SpecContext) {
-				Expect(rm.Close(ctx)).To(Succeed())
+				Expect(rm.Close()).To(Succeed())
 			})
 			start := time.Now()
 			Expect(rm.Set(ctx, channel.Keys{baseCh.Key()})).To(Succeed())
@@ -2047,7 +2246,7 @@ var _ = Describe("Calculation", Ordered, func() {
 			).To(BeTrue())
 			var res framer.StreamerResponse
 			Eventually(sOutlet.Outlet(), 1*time.Second).Should(Receive(&res))
-			Expect(res.Frame.KeysSlice()).To(Equal([]channel.Key{calcCh.Key()}))
+			Expect(res.Frame.KeysSlice()).To(ConsistOf(calcCh.Key(), calcCh.Index()))
 			Expect(
 				res.Frame.Get(calcCh.Key()).Series[0],
 			).To(MatchSeriesDataV[int64](2, 4))
@@ -2073,7 +2272,8 @@ var _ = Describe("Calculation", Ordered, func() {
 				).To(BeTrue())
 				g.Eventually(sOutlet.Outlet(), 200*time.Millisecond).
 					Should(Receive(&res))
-				g.Expect(res.Frame.KeysSlice()).To(Equal([]channel.Key{calcCh.Key()}))
+				g.Expect(res.Frame.KeysSlice()).
+					To(ConsistOf(calcCh.Key(), calcCh.Index()))
 				g.Expect(res.Frame.Get(calcCh.Key()).Series[0]).
 					To(MatchSeriesDataV[int64](3, 6))
 			}, 5*time.Second).Should(Succeed())

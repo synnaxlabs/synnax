@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package device stores the NI devices, such as chassis modules and standalone USB or
+// PCIe devices, with their statuses and port channels. The Driver reads them to run
+// NI-DAQmx tasks.
 package device
 
 import (
@@ -17,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/config"
@@ -90,7 +94,12 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	defer func() { err = cleanup(err) }()
 	migrations := append(
 		slices.Clone(versions.Migrations),
+		newSerialMigration(cfg.Status),
 		gorp.DanglingMigration("v63_ni_device_dangling_channels"),
+		cfg.Status.NewPendingMigration(
+			"v63_ni_device_pending_status",
+			resource.TypeNIDevice,
+		),
 	)
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Device]{
 		DB:              cfg.DB,

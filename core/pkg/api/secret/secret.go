@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package secret exposes secrets to clients of the Core API. Devices and tasks use
+// these secrets to connect.
 package secret
 
 import (
@@ -121,7 +123,7 @@ type (
 	Secret = secret.Secret
 )
 
-// Input is a secret to create or replace.
+// Input is a secret to create.
 type Input struct {
 	// Source is where the value lives: stored or file.
 	Source secret.Source `json:"source"`
@@ -133,7 +135,8 @@ type Input struct {
 	FileName string `json:"file_name"`
 	// Rack is the rack that reads the file of a file secret.
 	Rack rack.Key `json:"rack"`
-	// Key selects the secret to replace. A zero key creates a new secret.
+	// Key is the key of the new secret, and create fails when it exists. A zero key
+	// gives the secret a new one.
 	Key Key `json:"key"`
 }
 
@@ -159,31 +162,32 @@ func (in Input) secret() (Secret, error) {
 	return Secret{}, v.Error()
 }
 
-// SetRequest holds the secrets to create or replace.
-type SetRequest struct {
+// CreateRequest holds the secrets to create.
+type CreateRequest struct {
 	Secrets []Input `json:"secrets"`
 }
 
-// SetResponse holds the set secrets, without their values.
-type SetResponse struct {
+// CreateResponse holds the created secrets, without their values.
+type CreateResponse struct {
 	Secrets []Secret `json:"secrets"`
 }
 
-// Set creates the secrets, or replaces those whose key exists.
-func (s *Service) Set(
+// Create creates the secrets. It returns a validation error when a secret with one of
+// the keys exists.
+func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
-	req SetRequest,
-) (SetResponse, error) {
+	req CreateRequest,
+) (CreateResponse, error) {
 	w := s.internal.NewWriter(tx)
-	res := SetResponse{Secrets: make([]Secret, len(req.Secrets))}
+	res := CreateResponse{Secrets: make([]Secret, len(req.Secrets))}
 	for i, in := range req.Secrets {
 		sec, err := in.secret()
 		if err != nil {
-			return SetResponse{}, err
+			return CreateResponse{}, err
 		}
-		if err = w.Set(ctx, &sec, []byte(in.Value)); err != nil {
-			return SetResponse{}, err
+		if err = w.Create(ctx, &sec, []byte(in.Value)); err != nil {
+			return CreateResponse{}, err
 		}
 		res.Secrets[i] = sec
 	}
@@ -250,8 +254,8 @@ func (s *Service) fillUses(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[secret.Key, secret.Action]
 
-// DispatchResponse is the response to a dispatch. Its actions are always empty, as
-// the Core adds none.
+// DispatchResponse is the response to a dispatch. Its actions are the value changes
+// that the Core broadcasts in place of each replace.
 type DispatchResponse = actions.DispatchResponse[secret.Action]
 
 // Dispatch applies the action sequence to the target secret atomically. Subscribers to
@@ -261,11 +265,13 @@ func (s *Service) Dispatch(
 	tx gorp.Tx,
 	req DispatchRequest,
 ) (DispatchResponse, error) {
-	return actions.NoneAdded[secret.Action](
-		s.internal.NewWriter(tx).
-			WithDispatchKey(req.DispatchKey).
-			Apply(ctx, req.Key, req.Actions...),
-	)
+	added, err := s.internal.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		Apply(ctx, req.Key, req.Actions...)
+	if err != nil {
+		return DispatchResponse{}, err
+	}
+	return DispatchResponse{Actions: added}, nil
 }
 
 // DeleteRequest selects the secrets to delete.
@@ -566,7 +572,10 @@ func (s *Service) resolveUsed(
 		values, err = s.internal.RevealTo(ctx, snap, reader, keys...)
 		return err
 	})
-	return values, err
+	if err != nil {
+		return nil, err
+	}
+	return values, nil
 }
 
 // usedOn returns true when a record in on uses the secret with key, directly or through

@@ -31,6 +31,7 @@ import (
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
@@ -617,6 +618,10 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 		icdSvc = MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
 			DB:   db,
 			ImEx: imex.NewService(),
+			Enumeration: MustOpen(enumeration.OpenService(
+				ctx,
+				enumeration.ServiceConfig{DB: db},
+			)),
 		}))
 		stores := slices.Concat(
 			MustOpen(arctask.OpenService(ctx, arctask.ServiceConfig{DB: db})).Stores(),
@@ -886,7 +891,9 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			Expect(json.Unmarshal(raw, &legacy)).To(Succeed())
 			deleteEnvelope(legacy)
 			store := MustBeOk(configs.Store(env.Type))
-			expected := MustSucceed(store.Normalize(ctx, db, 0, legacy))
+			expected := MustSucceed(
+				MustSucceed(store.Decode(ctx, 0, legacy)).Normalize(ctx, db),
+			)
 			// The store assigns the key on write.
 			delete(expected, "key")
 			l, icds := legacyICDs[env.Type]
@@ -901,15 +908,23 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			// stages again the fields that the import moved into an ICD.
 			reimportErr, unreadable := legacyReimportErrors[fixture]
 			if unreadable {
-				Expect(store.Normalize(ctx, db, 0, imported.Config)).Error().
+				Expect(store.Decode(ctx, 0, imported.Config)).Error().
 					To(MatchError(ContainSubstring(reimportErr)))
 			}
 			_, moved := legacySecrets[env.Type]
 			if unreadable || moved || icds {
-				Expect(store.Normalize(ctx, db, store.Version(), imported.Config)).
+				Expect(
+					MustSucceed(
+						store.Decode(ctx, store.Version(), imported.Config),
+					).Normalize(ctx, db),
+				).
 					To(Equal(imported.Config))
 			} else {
-				Expect(store.Normalize(ctx, db, 0, imported.Config)).
+				Expect(
+					MustSucceed(
+						store.Decode(ctx, 0, imported.Config),
+					).Normalize(ctx, db),
+				).
 					To(Equal(imported.Config))
 			}
 

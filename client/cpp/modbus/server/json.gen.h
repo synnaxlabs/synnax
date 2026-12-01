@@ -28,7 +28,7 @@
 namespace synnax::modbus::server {
 
 inline BaseConnection BaseConnection::parse(x::json::Parser parser) {
-    return BaseConnection{
+    BaseConnection result{
         .bytes_swapped = parser.field<bool>("bytes_swapped", false),
         .words_swapped = parser.field<bool>("words_swapped", false),
         .timeout = parser.field<::x::telem::TimeSpan>(
@@ -37,6 +37,13 @@ inline BaseConnection BaseConnection::parse(x::json::Parser parser) {
         ),
         .retries = parser.field<std::uint8_t>("retries", 1),
     };
+    if (!parser.field_has_err("timeout") && result.timeout.nanoseconds() < 1000000)
+        parser.field_err("timeout", "must be greater than or equal to 1ms");
+    if (!parser.field_has_err("timeout") && result.timeout.nanoseconds() > 60000000000)
+        parser.field_err("timeout", "must be less than or equal to 1m");
+    if (!parser.field_has_err("retries") && result.retries > 10)
+        parser.field_err("retries", "must be less than or equal to 10");
+    return result;
 }
 
 inline x::json::json BaseConnection::to_json() const {
@@ -49,7 +56,7 @@ inline x::json::json BaseConnection::to_json() const {
 }
 
 inline RequestPolicy RequestPolicy::parse(x::json::Parser parser) {
-    return RequestPolicy{
+    RequestPolicy result{
         .max_read_registers = parser.field<std::uint16_t>("max_read_registers", 125),
         .max_write_registers = parser.field<std::uint16_t>("max_write_registers", 123),
         .max_read_bits = parser.field<std::uint16_t>("max_read_bits", 2000),
@@ -59,6 +66,30 @@ inline RequestPolicy RequestPolicy::parse(x::json::Parser parser) {
         .mask_write_supported = parser.field<bool>("mask_write_supported", false),
         .delay = parser.field<::x::telem::TimeSpan>("delay", ::x::telem::TimeSpan(0)),
     };
+    if (!parser.field_has_err("max_read_registers") && result.max_read_registers < 1)
+        parser.field_err("max_read_registers", "must be greater than or equal to 1");
+    if (!parser.field_has_err("max_read_registers") && result.max_read_registers > 125)
+        parser.field_err("max_read_registers", "must be less than or equal to 125");
+    if (!parser.field_has_err("max_write_registers") && result.max_write_registers < 1)
+        parser.field_err("max_write_registers", "must be greater than or equal to 1");
+    if (!parser.field_has_err("max_write_registers") &&
+        result.max_write_registers > 123)
+        parser.field_err("max_write_registers", "must be less than or equal to 123");
+    if (!parser.field_has_err("max_read_bits") && result.max_read_bits < 1)
+        parser.field_err("max_read_bits", "must be greater than or equal to 1");
+    if (!parser.field_has_err("max_read_bits") && result.max_read_bits > 2000)
+        parser.field_err("max_read_bits", "must be less than or equal to 2000");
+    if (!parser.field_has_err("max_write_bits") && result.max_write_bits < 1)
+        parser.field_err("max_write_bits", "must be greater than or equal to 1");
+    if (!parser.field_has_err("max_write_bits") && result.max_write_bits > 1968)
+        parser.field_err("max_write_bits", "must be less than or equal to 1968");
+    if (!parser.field_has_err("max_gap") && result.max_gap > 125)
+        parser.field_err("max_gap", "must be less than or equal to 125");
+    if (!parser.field_has_err("delay") && result.delay.nanoseconds() < 0)
+        parser.field_err("delay", "must be greater than or equal to 0s");
+    if (!parser.field_has_err("delay") && result.delay.nanoseconds() > 5000000000)
+        parser.field_err("delay", "must be less than or equal to 5s");
+    return result;
 }
 
 inline x::json::json RequestPolicy::to_json() const {
@@ -91,9 +122,12 @@ inline x::json::json Number::to_json() const {
 }
 
 inline RegisterBit RegisterBit::parse(x::json::Parser parser) {
-    return RegisterBit{
+    RegisterBit result{
         .bit = parser.field<std::uint8_t>("bit", 0),
     };
+    if (!parser.field_has_err("bit") && result.bit > 15)
+        parser.field_err("bit", "must be less than or equal to 15");
+    return result;
 }
 
 inline x::json::json RegisterBit::to_json() const {
@@ -191,7 +225,7 @@ inline x::json::json StatusDetails::to_json() const {
 }
 
 inline Server Server::parse(x::json::Parser parser) {
-    return Server{
+    Server result{
         .key = parser.field<Key>("key", x::uuid::create()),
         .rack = parser.field<::synnax::rack::Key>("rack"),
         .name = parser.required_field<std::string>("name"),
@@ -202,6 +236,23 @@ inline Server Server::parse(x::json::Parser parser) {
         .writes = parser.field<std::vector<Write>>("writes", std::vector<Write>{}),
         .status = parser.field<std::optional<Status>>("status"),
     };
+    if (!parser.field_has_err("reads"))
+        x::json::check_unique(
+            parser,
+            "reads",
+            "channel",
+            result.reads,
+            [](const auto &item) { return item.channel; }
+        );
+    if (!parser.field_has_err("writes"))
+        x::json::check_unique(
+            parser,
+            "writes",
+            "channel",
+            result.writes,
+            [](const auto &item) { return item.channel; }
+        );
+    return result;
 }
 
 inline x::json::json Server::to_json() const {
@@ -238,39 +289,6 @@ inline x::json::json Where::to_json() const {
     if (this->key.has_value()) j["key"] = this->key->to_json();
     if (this->name.has_value()) j["name"] = this->name->to_json();
     if (this->rack.has_value()) j["rack"] = this->rack->to_json();
-    return j;
-}
-
-inline Identity Identity::parse(x::json::Parser parser) {
-    return Identity{
-        .rack = parser.required_field<::synnax::rack::Key>("rack"),
-        .name = parser.required_field<std::string>("name"),
-        .connection = parse_connection(parser.child("connection")),
-        .request_policy = parser
-                              .field<RequestPolicy>("request_policy", RequestPolicy{}),
-    };
-}
-
-inline x::json::json Identity::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["rack"] = this->rack;
-    j["name"] = this->name;
-    j["connection"] = ::synnax::modbus::server::to_json(this->connection);
-    j["request_policy"] = this->request_policy.to_json();
-    return j;
-}
-
-inline Configuration Configuration::parse(x::json::Parser parser) {
-    return Configuration{
-        .reads = parser.field<std::vector<Read>>("reads", std::vector<Read>{}),
-        .writes = parser.field<std::vector<Write>>("writes", std::vector<Write>{}),
-    };
-}
-
-inline x::json::json Configuration::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["reads"] = x::json::to_array(this->reads);
-    j["writes"] = x::json::to_array(this->writes);
     return j;
 }
 
@@ -346,6 +364,10 @@ inline RtuConnection RtuConnection::parse(x::json::Parser parser) {
     result.stop_bits = parser.field<StopBits>("stop_bits", StopBits::One);
     result.unit_id = parser.field<std::uint8_t>("unit_id", 1);
     result.transport = parser.field<std::string>("transport");
+    if (!parser.field_has_err("unit_id") && result.unit_id < 1)
+        parser.field_err("unit_id", "must be greater than or equal to 1");
+    if (!parser.field_has_err("unit_id") && result.unit_id > 247)
+        parser.field_err("unit_id", "must be less than or equal to 247");
     return result;
 }
 
@@ -396,6 +418,10 @@ inline StringValue StringValue::parse(x::json::Parser parser) {
     result.length = parser.field<std::uint16_t>("length");
     result.bytes_swapped = parser.field<std::optional<bool>>("bytes_swapped");
     result.type = parser.field<std::string>("type");
+    if (!parser.field_has_err("length") && result.length < 1)
+        parser.field_err("length", "must be greater than or equal to 1");
+    if (!parser.field_has_err("length") && result.length > 250)
+        parser.field_err("length", "must be less than or equal to 250");
     return result;
 }
 
@@ -533,35 +559,6 @@ inline x::json::json HoldingRegisterWriteLocation::to_json() const {
     return j;
 }
 
-inline IdentityUpdate IdentityUpdate::parse(x::json::Parser parser) {
-    IdentityUpdate result;
-    static_cast<Identity &>(result) = Identity::parse(parser);
-    result.group = parser.field<std::string>("group");
-    return result;
-}
-
-inline x::json::json IdentityUpdate::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (const auto parent = Identity::to_json(); parent.is_object()) j.update(parent);
-    j["group"] = this->group;
-    return j;
-}
-
-inline ConfigurationUpdate ConfigurationUpdate::parse(x::json::Parser parser) {
-    ConfigurationUpdate result;
-    static_cast<Configuration &>(result) = Configuration::parse(parser);
-    result.group = parser.field<std::string>("group");
-    return result;
-}
-
-inline x::json::json ConfigurationUpdate::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (const auto parent = Configuration::to_json(); parent.is_object())
-        j.update(parent);
-    j["group"] = this->group;
-    return j;
-}
-
 inline Connection parse_connection(x::json::Parser parser) {
     const auto discriminator = parser.field<std::string>("transport");
     if (discriminator == "tcp") return TCPConnection::parse(parser);
@@ -624,18 +621,6 @@ inline WriteLocation parse_write_location(x::json::Parser parser) {
 }
 
 inline x::json::json to_json(const WriteLocation &value) {
-    return std::visit([](const auto &v) { return v.to_json(); }, value);
-}
-
-inline Update parse_update(x::json::Parser parser) {
-    const auto discriminator = parser.field<std::string>("group");
-    if (discriminator == "identity") return IdentityUpdate::parse(parser);
-    if (discriminator == "configuration") return ConfigurationUpdate::parse(parser);
-    parser.field_err("group", "unknown Update group: " + discriminator);
-    return {};
-}
-
-inline x::json::json to_json(const Update &value) {
     return std::visit([](const auto &v) { return v.to_json(); }, value);
 }
 

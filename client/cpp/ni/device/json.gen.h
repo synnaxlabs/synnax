@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
@@ -30,11 +31,11 @@
 namespace synnax::ni::device {
 
 inline Device Device::parse(x::json::Parser parser) {
-    return Device{
+    Device result{
         .key = parser.field<Key>("key", x::uuid::create()),
         .rack = parser.field<::synnax::rack::Key>("rack"),
         .name = parser.required_field<std::string>("name"),
-        .serial = parser.field<std::string>("serial", ""),
+        .serial = parser.field<std::optional<std::string>>("serial"),
         .resource_name = parser.required_field<std::string>("resource_name"),
         .alias = parser.field<std::string>("alias", ""),
         .model = parser.required_field<std::string>("model"),
@@ -67,6 +68,10 @@ inline Device Device::parse(x::json::Parser parser) {
         ),
         .status = parser.field<std::optional<Status>>("status"),
     };
+    if (result.serial.has_value() && !parser.field_has_err("serial") &&
+        result.serial->empty())
+        parser.field_err("serial", "This field is required");
+    return result;
 }
 
 inline x::json::json Device::to_json() const {
@@ -74,7 +79,7 @@ inline x::json::json Device::to_json() const {
     j["key"] = this->key.to_json();
     j["rack"] = this->rack;
     j["name"] = this->name;
-    j["serial"] = this->serial;
+    if (this->serial.has_value()) j["serial"] = *this->serial;
     j["resource_name"] = this->resource_name;
     j["alias"] = this->alias;
     j["model"] = this->model;
@@ -281,21 +286,25 @@ inline x::json::json StatusDetails::to_json() const {
 }
 
 inline Identity Identity::parse(x::json::Parser parser) {
-    return Identity{
+    Identity result{
         .rack = parser.required_field<::synnax::rack::Key>("rack"),
-        .serial = parser.field<std::string>("serial", ""),
+        .serial = parser.field<std::optional<std::string>>("serial"),
         .resource_name = parser.required_field<std::string>("resource_name"),
         .alias = parser.field<std::string>("alias", ""),
         .model = parser.required_field<std::string>("model"),
         .chassis = parser.field<std::optional<::synnax::ni::chassis::Key>>("chassis"),
         .hardware = parser.field<std::optional<Hardware>>("hardware"),
     };
+    if (result.serial.has_value() && !parser.field_has_err("serial") &&
+        result.serial->empty())
+        parser.field_err("serial", "This field is required");
+    return result;
 }
 
 inline x::json::json Identity::to_json() const {
     x::json::json j = x::json::json::object();
     j["rack"] = this->rack;
-    j["serial"] = this->serial;
+    if (this->serial.has_value()) j["serial"] = *this->serial;
     j["resource_name"] = this->resource_name;
     j["alias"] = this->alias;
     j["model"] = this->model;
@@ -436,12 +445,15 @@ inline x::json::json CounterPort::to_json() const {
 }
 
 inline DigitalPort DigitalPort::parse(x::json::Parser parser) {
-    return DigitalPort{
+    DigitalPort result{
         .port = parser.field<std::uint16_t>("port"),
         .lines = parser.field<std::uint8_t>("lines"),
         .input = parser.field<bool>("input", false),
         .output = parser.field<bool>("output", false),
     };
+    if (!parser.field_has_err("lines") && result.lines > 32)
+        parser.field_err("lines", "must be less than or equal to 32");
+    return result;
 }
 
 inline x::json::json DigitalPort::to_json() const {
@@ -454,7 +466,7 @@ inline x::json::json DigitalPort::to_json() const {
 }
 
 inline Hardware Hardware::parse(x::json::Parser parser) {
-    return Hardware{
+    Hardware result{
         .analog_inputs = parser.field<std::vector<AnalogInputPort>>(
             "analog_inputs",
             std::vector<AnalogInputPort>{}
@@ -504,6 +516,35 @@ inline Hardware Hardware::parse(x::json::Parser parser) {
             std::vector<::x::spatial::ClosedBounds>{}
         ),
     };
+    if (result.ai_min_rate.has_value() && !parser.field_has_err("ai_min_rate") &&
+        result.ai_min_rate->hz() <= 0)
+        parser.field_err("ai_min_rate", "must be greater than 0");
+    if (result.ai_min_rate.has_value() && !parser.field_has_err("ai_min_rate") &&
+        !std::isfinite(result.ai_min_rate->hz()))
+        parser.field_err("ai_min_rate", "must be finite");
+    if (result.ai_max_single_channel_rate.has_value() &&
+        !parser.field_has_err("ai_max_single_channel_rate") &&
+        result.ai_max_single_channel_rate->hz() <= 0)
+        parser.field_err("ai_max_single_channel_rate", "must be greater than 0");
+    if (result.ai_max_single_channel_rate.has_value() &&
+        !parser.field_has_err("ai_max_single_channel_rate") &&
+        !std::isfinite(result.ai_max_single_channel_rate->hz()))
+        parser.field_err("ai_max_single_channel_rate", "must be finite");
+    if (result.ai_max_multi_channel_rate.has_value() &&
+        !parser.field_has_err("ai_max_multi_channel_rate") &&
+        result.ai_max_multi_channel_rate->hz() <= 0)
+        parser.field_err("ai_max_multi_channel_rate", "must be greater than 0");
+    if (result.ai_max_multi_channel_rate.has_value() &&
+        !parser.field_has_err("ai_max_multi_channel_rate") &&
+        !std::isfinite(result.ai_max_multi_channel_rate->hz()))
+        parser.field_err("ai_max_multi_channel_rate", "must be finite");
+    if (result.ao_max_rate.has_value() && !parser.field_has_err("ao_max_rate") &&
+        result.ao_max_rate->hz() <= 0)
+        parser.field_err("ao_max_rate", "must be greater than 0");
+    if (result.ao_max_rate.has_value() && !parser.field_has_err("ao_max_rate") &&
+        !std::isfinite(result.ao_max_rate->hz()))
+        parser.field_err("ao_max_rate", "must be finite");
+    return result;
 }
 
 inline x::json::json Hardware::to_json() const {

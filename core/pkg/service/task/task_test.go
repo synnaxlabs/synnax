@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
@@ -105,7 +106,7 @@ func createRoutingKeys(
 			Base: secret.Base{Key: uuid.MustParse(key), Name: key},
 		}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return secrets.NewWriter(tx).Set(ctx, &s, []byte(key))
+			return secrets.NewWriter(tx).Create(ctx, &s, []byte(key))
 		})).To(Succeed())
 	}
 }
@@ -2554,6 +2555,10 @@ var _ = Describe("MatchICDs", func() {
 		icds := MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
 			DB:   db,
 			ImEx: imex.NewService(),
+			Enumeration: MustOpen(enumeration.OpenService(
+				ctx,
+				enumeration.ServiceConfig{DB: db},
+			)),
 		}))
 		writes := MustOpen(
 			config.OpenService(ctx, config.ServiceConfig[kafka.WriteConfig]{

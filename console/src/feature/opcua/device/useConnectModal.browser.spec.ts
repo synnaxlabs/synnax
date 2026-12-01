@@ -99,21 +99,21 @@ const ENDPOINTS: OPCUA.Device.Endpoint[] = [
 const GET_ENDPOINTS = { type: OPCUA.Device.GET_ENDPOINTS_COMMAND_TYPE };
 
 const createPassword = async () =>
-  await client.secrets.set({
+  await client.secrets.create({
     name: uniqueName("opc_password"),
     source: "stored",
     value: "hunter2",
   });
 
 const createServerCertificate = async () =>
-  await client.certificates.set({
+  await client.certificates.create({
     name: uniqueName("opc_server_certificate"),
     source: "stored",
     pem: SERVER_CERTIFICATE.pem,
   });
 
 const createClientCertificate = async (privateKeyPem?: string) =>
-  await client.certificates.set({
+  await client.certificates.create({
     name: uniqueName("opc_client_certificate"),
     source: "stored",
     pem: CERTIFICATE.pem,
@@ -726,13 +726,13 @@ describe("OPCUA.Device.useConnectModal", () => {
 
   it("should offer only certificates with a private key as the client certificate", async () => {
     const prefix = uniqueName("opc_keyed");
-    const keyed = await client.certificates.set({
+    const keyed = await client.certificates.create({
       name: `${prefix} keyed`,
       source: "stored",
       pem: CERTIFICATE.pem,
       privateKeyPem: CERTIFICATE.privateKeyPem,
     });
-    const bare = await client.certificates.set({
+    const bare = await client.certificates.create({
       name: `${prefix} bare`,
       source: "stored",
       pem: CERTIFICATE.pem,
@@ -802,7 +802,7 @@ describe("OPCUA.Device.useConnectModal", () => {
   it("should test a file client certificate through a grant", async () => {
     const rack = await createRunningRack(client, "opc");
     const scan = await createScanTask(rack);
-    const own = await client.certificates.set({
+    const own = await client.certificates.create({
       name: uniqueName("opc_client_file"),
       source: "file",
       certificatePath: "/etc/opcua/client.der",

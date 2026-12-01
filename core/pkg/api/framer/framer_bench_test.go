@@ -60,7 +60,13 @@ func openServiceLayer(b *testing.B) (*service.Layer, *gorp.DB) {
 		SecretsKey:      secret.NewEncryptionKey(),
 	}))
 	b.Cleanup(func() {
-		if err := layer.Close(); err != nil {
+		if err := layer.Close(b.Context()); err != nil {
+			b.Error(err)
+		}
+	})
+	stop := xtestutil.GoRun(b.Context(), layer.Framer.Run)
+	b.Cleanup(func() {
+		if err := stop(); err != nil {
 			b.Error(err)
 		}
 	})

@@ -37,6 +37,7 @@ from synnax import (
     exceptions,
     framer,
     group,
+    http as http_,
     icd,
     imex as imex_,
     label,
@@ -53,6 +54,7 @@ from synnax import (
     resource,
     schematic,
     secret,
+    sift as sift_,
     signals as signals_,
     status,
     table,
@@ -343,6 +345,11 @@ class Synnax(framer.Client):
         return ethercat_.Client(client=self._transport.unary)
 
     @_Lazy
+    def http(self) -> http_.Client:
+        """The clients of the HTTP resources in the Core."""
+        return http_.Client(client=self._transport.unary)
+
+    @_Lazy
     def ni(self) -> ni_.Client:
         """The clients of the NI resources in the Core."""
         return ni_.Client(client=self._transport.unary)
@@ -408,6 +415,11 @@ class Synnax(framer.Client):
     def opcua(self) -> opcua_.Client:
         """The clients of the OPC UA resources in the Core."""
         return opcua_.Client(client=self._transport.unary)
+
+    @_Lazy
+    def sift(self) -> sift_.Client:
+        """The clients of the Sift resources in the Core."""
+        return sift_.Client(client=self._transport.unary)
 
     @_Lazy
     def icds(self) -> icd.Client:

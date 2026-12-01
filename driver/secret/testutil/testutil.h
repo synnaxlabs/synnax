@@ -36,7 +36,7 @@ namespace driver::secret::testutil {
     auto &stored = std::get<synnax::certificate::StoredCertificate>(c);
     stored.name = "certificate " + x::uuid::create().to_string();
     stored.pem = pem;
-    EXPECT_NIL(client.certificates.set(c, private_key));
+    EXPECT_NIL(client.certificates.create(c, private_key));
     return std::get<synnax::certificate::StoredCertificate>(c);
 }
 

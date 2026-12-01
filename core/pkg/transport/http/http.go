@@ -78,10 +78,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 	csvEncoder := framer.NewCSVEncoder(ctx)
 	layer.BindTo(api.Transport{
 		// AUTH
-		AuthLogin: unary[session.LoginRequest, session.LoginResponse](
-			router,
-			"/api/v1/auth/login",
-		),
 		AuthMethods: unary[struct{}, auth.MethodsResponse](
 			router,
 			"/api/v1/auth/methods",
@@ -499,11 +495,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/label/delete",
 		),
-		LabelAdd: unary[label.AddRequest, struct{}](router, "/api/v1"+api.PathLabelSet),
-		LabelRemove: unary[label.RemoveRequest, struct{}](
-			router,
-			"/api/v1"+api.PathLabelRemove,
-		),
 		LabelDispatch: unary[label.DispatchRequest, label.DispatchResponse](
 			router,
 			"/api/v1"+api.PathLabelDispatch,
@@ -681,10 +672,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			httpserver.RetrieveRequest,
 			httpserver.RetrieveResponse,
 		](router, "/api/v1/http/server/retrieve"),
-		HTTPServerUpdate: unary[httpserver.UpdateRequest, struct{}](
-			router,
-			"/api/v1/http/server/update",
-		),
+		HTTPServerDispatch: unary[
+			httpserver.DispatchRequest,
+			httpserver.DispatchResponse,
+		](router, "/api/v1/http/server/dispatch"),
 		HTTPServerDelete: unary[httpserver.DeleteRequest, struct{}](
 			router,
 			"/api/v1/http/server/delete",
@@ -716,9 +707,9 @@ func Bind(layer *api.Layer, router *http.Router) {
 			modbusserver.RetrieveRequest,
 			modbusserver.RetrieveResponse,
 		](router, "/api/v1/modbus/server/retrieve"),
-		ModbusServerUpdate: unary[modbusserver.UpdateRequest, struct{}](
+		ModbusServerDispatch: unary[modbusserver.DispatchRequest, struct{}](
 			router,
-			"/api/v1/modbus/server/update",
+			"/api/v1/modbus/server/dispatch",
 		),
 		ModbusServerDelete: unary[modbusserver.DeleteRequest, struct{}](
 			router,
@@ -846,14 +837,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/access/role/retrieve",
 		),
-		AccessDispatchPolicy: unary[policy.DispatchRequest, policy.DispatchResponse](
-			router,
-			"/api/v1"+api.PathPolicyDispatch,
-		),
-		AccessDispatchRole: unary[role.DispatchRequest, role.DispatchResponse](
-			router,
-			"/api/v1"+api.PathRoleDispatch,
-		),
 
 		// ARC
 		ArcCreate: unary[arc.CreateRequest, arc.CreateResponse](
@@ -911,9 +894,9 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/status/set-by-key-or-name",
 		),
-		StatusRename: unary[status.RenameRequest, struct{}](
+		StatusDispatch: unary[status.DispatchRequest, status.DispatchResponse](
 			router,
-			"/api/v1/status/rename",
+			"/api/v1"+api.PathStatusDispatch,
 		),
 
 		// VIEW
@@ -935,9 +918,9 @@ func Bind(layer *api.Layer, router *http.Router) {
 		),
 
 		// SECRET
-		SecretSet: unary[secret.SetRequest, secret.SetResponse](
+		SecretCreate: unary[secret.CreateRequest, secret.CreateResponse](
 			router,
-			"/api/v1/secret/set",
+			"/api/v1/secret/create",
 		),
 		SecretRetrieve: unary[secret.RetrieveRequest, secret.RetrieveResponse](
 			router,
@@ -961,9 +944,9 @@ func Bind(layer *api.Layer, router *http.Router) {
 		),
 
 		// CERTIFICATE
-		CertificateSet: unary[certificate.SetRequest, certificate.SetResponse](
+		CertificateCreate: unary[certificate.CreateRequest, certificate.CreateResponse](
 			router,
-			"/api/v1/certificate/set",
+			"/api/v1/certificate/create",
 		),
 		CertificateRetrieve: unary[certificate.RetrieveRequest, certificate.RetrieveResponse](
 			router,

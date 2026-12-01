@@ -65,7 +65,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	node = testutil.NewNode(ctx)
 	db = node.DB
 	rootCreds := auth.Credentials{Username: "root", Password: "root"}
-	svc = MustOpen(svctestutil.OpenLayer(
+	svc = MustOpenContext(svctestutil.OpenLayer(
 		ctx,
 		node,
 		service.LayerConfig{RootCredentials: rootCreds},
@@ -89,8 +89,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	app = fiber.New()
 	router.BindTo(app)
 	DeferCleanup(func() { Expect(app.Shutdown()).To(Succeed()) })
-	var login session.LoginResponse
-	Expect(post("", "/api/v1/auth/login", rootCreds, &login)).To(Succeed())
+	var login session.CreateResponse
+	Expect(post("", "/api/v1/auth/session/create", session.CreateRequest{
+		Proof: auth.Proof{Variant: auth.PasswordProof{Credentials: rootCreds}},
+	}, &login)).To(Succeed())
 	rootToken = login.Token
 })
 

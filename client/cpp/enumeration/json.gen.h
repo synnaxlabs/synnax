@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -24,7 +25,7 @@
 namespace synnax::enumeration {
 
 inline Entry Entry::parse(x::json::Parser parser) {
-    return Entry{
+    Entry result{
         .key = parser.field<std::string>("key"),
         .value = parser.field<double>("value"),
         .name = parser.field<std::string>("name"),
@@ -35,6 +36,11 @@ inline Entry Entry::parse(x::json::Parser parser) {
                      )
                    : std::nullopt,
     };
+    if (!parser.field_has_err("value") && !std::isfinite(result.value))
+        parser.field_err("value", "must be finite");
+    if (!parser.field_has_err("key") && result.key.empty())
+        parser.field_err("key", "This field is required");
+    return result;
 }
 
 inline x::json::json Entry::to_json() const {
@@ -48,7 +54,7 @@ inline x::json::json Entry::to_json() const {
 }
 
 inline Enumeration Enumeration::parse(x::json::Parser parser) {
-    return Enumeration{
+    Enumeration result{
         .key = parser.field<Key>("key", x::uuid::create()),
         .name = parser.field<std::string>("name"),
         .entries = parser.field<std::vector<Entry>>("entries", std::vector<Entry>{}),
@@ -56,6 +62,9 @@ inline Enumeration Enumeration::parse(x::json::Parser parser) {
             "uses"
         ),
     };
+    if (!parser.field_has_err("name") && result.name.empty())
+        parser.field_err("name", "This field is required");
+    return result;
 }
 
 inline x::json::json Enumeration::to_json() const {

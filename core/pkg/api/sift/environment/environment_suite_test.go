@@ -65,12 +65,12 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	svc = MustOpen(svctestutil.OpenLayer(ctx, node))
+	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		s := secret.Secret{Variant: secret.StoredSecret{
 			Base: secret.Base{Name: "Sift API key"},
 		}}
-		if err := svc.Secret.NewWriter(tx).Set(ctx, &s, []byte("key")); err != nil {
+		if err := svc.Secret.NewWriter(tx).Create(ctx, &s, []byte("key")); err != nil {
 			return err
 		}
 		apiKey = s.Base().Key

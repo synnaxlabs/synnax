@@ -16,10 +16,13 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/x/errors"
 	xjson "github.com/synnaxlabs/x/json"
 	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/set"
+	xstrconv "github.com/synnaxlabs/x/strconv"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -33,12 +36,16 @@ const (
 
 // Check returns every problem in the ICD as an error at the path of the bad value: the
 // rules its schema declares and the rules that span messages and fields, such as unique
-// names, references between fields, and the limits of each bus. Each error wraps
-// validate.ErrValidation. Problems do not stop a save. Messages and fields with no key
-// do not count as duplicates, as a save assigns their keys.
-func Check(ic ICD) []validate.PathError {
-	c := checker{problems: []validate.PathError{}}
-	c.addSchema(ic.Validate())
+// names, references between fields, the limits of each bus, and the entry values that a
+// field cannot hold. enumerations holds the enumerations that the fields link. Each
+// error wraps validate.ErrValidation. Problems do not stop a save. Messages and fields
+// with no key do not count as duplicates, as a save assigns their keys.
+func Check(
+	ic ICD,
+	enumerations map[enumeration.Key]enumeration.Enumeration,
+) []validate.PathError {
+	c := checker{problems: []validate.PathError{}, enumerations: enumerations}
+	c.addSchema(validateWrite(ic))
 	messages := newUniques("message", len(ic.Messages))
 	for i, m := range ic.Messages {
 		path := []string{"messages", strconv.Itoa(i)}
@@ -51,7 +58,10 @@ func Check(ic ICD) []validate.PathError {
 	return c.problems
 }
 
-type checker struct{ problems []validate.PathError }
+type checker struct {
+	problems     []validate.PathError
+	enumerations map[enumeration.Key]enumeration.Enumeration
+}
 
 func (c *checker) add(path []string, err error) {
 	c.problems = append(
@@ -352,6 +362,7 @@ func (c *checker) checkJSONFields(path []string, p JSONPayload) {
 		}
 		fieldPath := pathOf(path, strconv.Itoa(i))
 		c.checkEnums(fieldPath, f)
+		c.checkStates(fieldPath, f)
 		if message, bad := defaultProblem(f); bad {
 			c.addf(pathOf(fieldPath, "default"), "default %s", message)
 		}
@@ -431,6 +442,81 @@ func (c *checker) checkEnums(path []string, f JSONField) {
 			)
 		}
 	}
+}
+
+// checkStates finds each empty word of f, a default of f that no word has, and each
+// entry of a word whose value f cannot hold: a fraction for an integer, a fraction or a
+// negative value for an unsigned, a value other than 0 or 1 for a boolean, or a value
+// outside the min and max of a number. It skips a missing enumeration or entry, which a
+// save refuses.
+func (c *checker) checkStates(path []string, f JSONField) {
+	st := StatesOf(f)
+	if st == nil {
+		return
+	}
+	words := pathOf(path, "states", "words")
+	for i, w := range st.Words {
+		if w.Text == "" {
+			c.addf(pathOf(words, strconv.Itoa(i), "text"), "word is required")
+		}
+	}
+	en, ok := c.enumerations[st.Enumeration]
+	if !ok {
+		return
+	}
+	entries := lo.KeyBy(en.Entries, func(e enumeration.Entry) string { return e.Key })
+	checked := make(set.Set[string], len(st.Words))
+	for i, w := range st.Words {
+		e, ok := entries[w.Entry]
+		if !ok || checked.Contains(e.Key) {
+			continue
+		}
+		checked.Add(e.Key)
+		if message, bad := entryProblem(f, e.Value); bad {
+			c.addf(
+				pathOf(words, strconv.Itoa(i), "entry"),
+				"entry %q value %s",
+				e.Name,
+				message,
+			)
+		}
+	}
+	if v, ok := NumberDefault(f); ok && len(st.Words) > 0 &&
+		!slices.ContainsFunc(st.Words, func(w Word) bool {
+			e, ok := entries[w.Entry]
+			return ok && e.Value == v
+		}) {
+		c.addf(
+			pathOf(path, "default"),
+			"default %s has no word",
+			xstrconv.FormatFloat(v, 64),
+		)
+	}
+}
+
+// entryProblem describes why f cannot hold the entry value v. bad is false when it can.
+func entryProblem(f JSONField, v float64) (message string, bad bool) {
+	text := xstrconv.FormatFloat(v, 64)
+	b := f.Base().BaseField
+	switch f.Variant.(type) {
+	case BooleanJSONField:
+		if v != 0 && v != 1 {
+			return text + " is not 0 or 1", true
+		}
+		return "", false
+	case IntegerJSONField, UnsignedJSONField:
+		// A scaled field binds a float channel, which holds any entry value.
+		if b.Scale != 1 || b.Offset != 0 {
+			break
+		}
+		if v != math.Trunc(v) {
+			return text + " is not a whole number", true
+		}
+		if _, unsigned := f.Variant.(UnsignedJSONField); unsigned && v < 0 {
+			return text + " is negative", true
+		}
+	}
+	return outOfRange(b, v, v, 0)
 }
 
 func (c *checker) checkMatch(path []string, m JSONMatch) {

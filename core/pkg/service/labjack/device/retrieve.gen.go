@@ -74,10 +74,16 @@ func newIndexes() indexes {
 			Targets: func(e *Device) []rack.Key {
 				return []rack.Key{e.Rack}
 			},
-			Retarget: func(e *Device, to map[rack.Key]rack.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Device,
+				to map[rack.Key]rack.Key,
+			) error {
 				if t, ok := to[e.Rack]; ok {
 					e.Rack = t
 				}
+				return nil
 			},
 		}),
 		readIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, channel.Key]{
@@ -85,18 +91,25 @@ func newIndexes() indexes {
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
+			Tag:      2, // direction write
 			Targets: func(e *Device) []channel.Key {
 				if e.ReadIndex == nil {
 					return nil
 				}
 				return []channel.Key{*e.ReadIndex}
 			},
-			Retarget: func(e *Device, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Device,
+				to map[channel.Key]channel.Key,
+			) error {
 				if e.ReadIndex != nil {
 					if t, ok := to[*e.ReadIndex]; ok {
 						*e.ReadIndex = t
 					}
 				}
+				return nil
 			},
 		}),
 		writeStateIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, channel.Key]{
@@ -104,18 +117,25 @@ func newIndexes() indexes {
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
+			Tag:      2, // direction write
 			Targets: func(e *Device) []channel.Key {
 				if e.WriteStateIndex == nil {
 					return nil
 				}
 				return []channel.Key{*e.WriteStateIndex}
 			},
-			Retarget: func(e *Device, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Device,
+				to map[channel.Key]channel.Key,
+			) error {
 				if e.WriteStateIndex != nil {
 					if t, ok := to[*e.WriteStateIndex]; ok {
 						*e.WriteStateIndex = t
 					}
 				}
+				return nil
 			},
 		}),
 		portsAnalogInput: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, channel.Key]{
@@ -123,6 +143,7 @@ func newIndexes() indexes {
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
+			Tag:      2, // direction write
 			Targets: func(e *Device) []channel.Key {
 				var targets []channel.Key
 				switch v1 := e.Ports.Variant.(type) {
@@ -189,7 +210,12 @@ func newIndexes() indexes {
 					e.Ports.Variant = v5
 				}
 			},
-			Retarget: func(e *Device, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Device,
+				to map[channel.Key]channel.Key,
+			) error {
 				switch v12 := e.Ports.Variant.(type) {
 				case T4Ports:
 					for k13, v14 := range v12.AnalogInput {
@@ -216,6 +242,7 @@ func newIndexes() indexes {
 					}
 					e.Ports.Variant = v12
 				}
+				return nil
 			},
 		}),
 		portsAnalogOutputCommand: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, channel.Key]{
@@ -223,6 +250,7 @@ func newIndexes() indexes {
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
+			Tag:      1, // direction read
 			Targets: func(e *Device) []channel.Key {
 				var targets []channel.Key
 				switch v1 := e.Ports.Variant.(type) {
@@ -296,7 +324,12 @@ func newIndexes() indexes {
 					e.Ports.Variant = v9
 				}
 			},
-			Retarget: func(e *Device, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Device,
+				to map[channel.Key]channel.Key,
+			) error {
 				switch v11 := e.Ports.Variant.(type) {
 				case T4Ports:
 					for k13, v12 := range v11.AnalogOutput {
@@ -323,6 +356,7 @@ func newIndexes() indexes {
 					}
 					e.Ports.Variant = v11
 				}
+				return nil
 			},
 		}),
 		portsAnalogOutputState: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, channel.Key]{
@@ -330,6 +364,7 @@ func newIndexes() indexes {
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
+			Tag:      2, // direction write
 			Targets: func(e *Device) []channel.Key {
 				var targets []channel.Key
 				switch v1 := e.Ports.Variant.(type) {
@@ -405,7 +440,12 @@ func newIndexes() indexes {
 					e.Ports.Variant = v5
 				}
 			},
-			Retarget: func(e *Device, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Device,
+				to map[channel.Key]channel.Key,
+			) error {
 				switch v12 := e.Ports.Variant.(type) {
 				case T4Ports:
 					for k14, v13 := range v12.AnalogOutput {
@@ -438,6 +478,7 @@ func newIndexes() indexes {
 					}
 					e.Ports.Variant = v12
 				}
+				return nil
 			},
 		}),
 		portsDigitalInput: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, channel.Key]{
@@ -445,6 +486,7 @@ func newIndexes() indexes {
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
+			Tag:      2, // direction write
 			Targets: func(e *Device) []channel.Key {
 				var targets []channel.Key
 				switch v1 := e.Ports.Variant.(type) {
@@ -511,7 +553,12 @@ func newIndexes() indexes {
 					e.Ports.Variant = v5
 				}
 			},
-			Retarget: func(e *Device, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Device,
+				to map[channel.Key]channel.Key,
+			) error {
 				switch v12 := e.Ports.Variant.(type) {
 				case T4Ports:
 					for k13, v14 := range v12.DigitalInput {
@@ -538,6 +585,7 @@ func newIndexes() indexes {
 					}
 					e.Ports.Variant = v12
 				}
+				return nil
 			},
 		}),
 		portsDigitalOutputCommand: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, channel.Key]{
@@ -545,6 +593,7 @@ func newIndexes() indexes {
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
+			Tag:      1, // direction read
 			Targets: func(e *Device) []channel.Key {
 				var targets []channel.Key
 				switch v1 := e.Ports.Variant.(type) {
@@ -618,7 +667,12 @@ func newIndexes() indexes {
 					e.Ports.Variant = v9
 				}
 			},
-			Retarget: func(e *Device, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Device,
+				to map[channel.Key]channel.Key,
+			) error {
 				switch v11 := e.Ports.Variant.(type) {
 				case T4Ports:
 					for k13, v12 := range v11.DigitalOutput {
@@ -645,6 +699,7 @@ func newIndexes() indexes {
 					}
 					e.Ports.Variant = v11
 				}
+				return nil
 			},
 		}),
 		portsDigitalOutputState: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, channel.Key]{
@@ -652,6 +707,7 @@ func newIndexes() indexes {
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
+			Tag:      2, // direction write
 			Targets: func(e *Device) []channel.Key {
 				var targets []channel.Key
 				switch v1 := e.Ports.Variant.(type) {
@@ -727,7 +783,12 @@ func newIndexes() indexes {
 					e.Ports.Variant = v5
 				}
 			},
-			Retarget: func(e *Device, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Device,
+				to map[channel.Key]channel.Key,
+			) error {
 				switch v12 := e.Ports.Variant.(type) {
 				case T4Ports:
 					for k14, v13 := range v12.DigitalOutput {
@@ -760,6 +821,7 @@ func newIndexes() indexes {
 					}
 					e.Ports.Variant = v12
 				}
+				return nil
 			},
 		}),
 		search: gorp.NewSearchIndex[Key, Device](

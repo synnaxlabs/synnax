@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package group stores groups, the named folders that organize other records in a tree.
+// The scope of a group sets which types of record it can hold.
 package group
 
 import (
@@ -336,7 +338,10 @@ func (w Writer) parentScope(
 		resource.TypeSiftEnvironment,
 		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
 		resource.TypeMqttBroker,
-		resource.TypeKafkaCluster:
+		resource.TypeKafkaCluster,
+		resource.TypeTCPServer,
+		resource.TypeUDPSocket,
+		resource.TypeSerialPort:
 	}
 	return "", validate.PathedError(errors.Wrapf(
 		validate.ErrValidation,
@@ -371,7 +376,8 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 				return err
 			}
 			for _, d := range deps {
-				if d.Table == string(resource.TypeGroup) && named.Contains(d.Key) {
+				if d.Holder.Table == string(resource.TypeGroup) &&
+					named.Contains(d.Holder.Key) {
 					continue
 				}
 				return errors.Wrapf(

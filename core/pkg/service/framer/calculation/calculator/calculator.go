@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package calculator runs the compiled expression of a calculated channel on incoming
+// frames.
 package calculator
 
 import (
@@ -264,14 +266,7 @@ func openGuest(
 	}
 	stringsMod.SetMemory(guest.Memory())
 	errorsMod.SetMemory(guest.Memory())
-	*closers = append(*closers,
-		io.CloserFunc(func() error {
-			// Pass context.TODO() to the closer here, instead of the ctx passed into
-			// open for safety reasons. WASM says that the context is only used for
-			// tracing purposes.
-			return guest.Close(context.TODO())
-		}),
-	)
+	*closers = append(*closers, io.CloserFunc(func() error { return guest.Close(ctx) }))
 	budget, err := runtime.NewBudget(guest, runtime.DefaultLoopBudget)
 	if err != nil {
 		return nil, runtime.Budget{}, err
@@ -280,6 +275,7 @@ func openGuest(
 		Module:        guest,
 		Memory:        guest.Memory(),
 		Strings:       cs.strings,
+		Channels:      cs.channel,
 		NodeKeySetter: statefulMod,
 	}, budget, nil
 }

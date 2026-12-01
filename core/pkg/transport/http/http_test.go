@@ -61,7 +61,7 @@ func openLicensed(ctx SpecContext, creds auth.Credentials) *fiber.App {
 	sec := MustSucceed(security.NewProvider(security.ProviderConfig{
 		Insecure: new(true),
 	}))
-	svc := MustOpen(service.OpenLayer(ctx, service.LayerConfig{
+	svc := MustOpenContext(service.OpenLayer(ctx, service.LayerConfig{
 		Distribution:    node.Layer,
 		Security:        sec,
 		Storage:         node.Storage,
@@ -141,7 +141,11 @@ var _ = Describe("HTTP", func() {
 				res := MustSucceed(app.Test(httptest.NewRequest(method, path, nil)))
 				Expect(res.StatusCode).ToNot(Equal(http.StatusNotFound))
 			},
-			Entry("unary auth login", http.MethodPost, "/api/v1/auth/login"),
+			Entry(
+				"unary auth session create",
+				http.MethodPost,
+				"/api/v1/auth/session/create",
+			),
 			Entry("unary channel create", http.MethodPost, "/api/v1/channel/create"),
 			Entry(
 				"unary channel count limited",
@@ -285,9 +289,9 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/mqtt/broker/delete",
 			),
 			Entry(
-				"unary HTTP server update",
+				"unary HTTP server dispatch",
 				http.MethodPost,
-				"/api/v1/http/server/update",
+				"/api/v1/http/server/dispatch",
 			),
 			Entry(
 				"unary HTTP server delete",
@@ -385,16 +389,16 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/kafka/cluster/delete",
 			),
 			Entry(
-				"unary Modbus server update",
+				"unary Modbus server dispatch",
 				http.MethodPost,
-				"/api/v1/modbus/server/update",
+				"/api/v1/modbus/server/dispatch",
 			),
 			Entry(
 				"unary Modbus server delete",
 				http.MethodPost,
 				"/api/v1/modbus/server/delete",
 			),
-			Entry("unary status rename", http.MethodPost, "/api/v1/status/rename"),
+			Entry("unary status dispatch", http.MethodPost, "/api/v1/status/dispatch"),
 			Entry(
 				"unary range KV create",
 				http.MethodPost,
@@ -412,7 +416,12 @@ var _ = Describe("HTTP", func() {
 				http.MethodPost,
 				"/api/v1/secret/grant/create",
 			),
-			Entry("unary certificate set", http.MethodPost, "/api/v1/certificate/set"),
+			Entry("unary secret create", http.MethodPost, "/api/v1/secret/create"),
+			Entry(
+				"unary certificate create",
+				http.MethodPost,
+				"/api/v1/certificate/create",
+			),
 		)
 
 		DescribeTable("Should not register a route for a deleted edit endpoint",
@@ -423,6 +432,8 @@ var _ = Describe("HTTP", func() {
 				Expect(res.StatusCode).To(Equal(http.StatusNotFound))
 			},
 			Entry("user rename", "/user/rename"),
+			Entry("secret set", "/secret/set"),
+			Entry("certificate set", "/certificate/set"),
 			Entry("user change username", "/user/change-username"),
 			Entry("user set role", "/user/set-role"),
 			Entry("channel rename", "/channel/rename"),
@@ -446,6 +457,9 @@ var _ = Describe("HTTP", func() {
 			Entry("arc move", "/arc/move"),
 			Entry("range KV get", "/range/kv/get"),
 			Entry("range KV set", "/range/kv/set"),
+			Entry("status rename", "/status/rename"),
+			Entry("label set", "/label/set"),
+			Entry("label remove", "/label/remove"),
 		)
 
 		It("Should not register a route for an unknown path", func() {
@@ -468,7 +482,7 @@ var _ = Describe("HTTP", func() {
 			sec := MustSucceed(security.NewProvider(security.ProviderConfig{
 				Insecure: new(true),
 			}))
-			svc := MustOpen(service.OpenLayer(ctx, service.LayerConfig{
+			svc := MustOpenContext(service.OpenLayer(ctx, service.LayerConfig{
 				Distribution:    node.Layer,
 				Security:        sec,
 				Storage:         node.Storage,
@@ -508,9 +522,15 @@ var _ = Describe("HTTP", func() {
 		}
 		login := func() string {
 			GinkgoHelper()
-			status, body := post("/api/v1/auth/login", "", creds)
+			status, body := post(
+				"/api/v1/auth/session/create",
+				"",
+				session.CreateRequest{
+					Proof: auth.Proof{Variant: auth.PasswordProof{Credentials: creds}},
+				},
+			)
 			Expect(status).To(Equal(http.StatusOK), string(body))
-			var res session.LoginResponse
+			var res session.CreateResponse
 			Expect(json.Unmarshal(body, &res)).To(Succeed())
 			return res.Token
 		}
@@ -560,9 +580,15 @@ var _ = Describe("HTTP", func() {
 				func() any { return struct{}{} },
 			),
 			Entry(
-				"login",
-				"/api/v1/auth/login",
-				func() any { return creds },
+				"session create",
+				"/api/v1/auth/session/create",
+				func() any {
+					return session.CreateRequest{
+						Proof: auth.Proof{
+							Variant: auth.PasswordProof{Credentials: creds},
+						},
+					}
+				},
 			),
 			Entry(
 				"license retrieve",

@@ -18,7 +18,6 @@ import (
 	"testing/fstest"
 	"uuid"
 
-	"github.com/PagerDuty/go-pagerduty"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
@@ -107,7 +106,7 @@ func createRoutingKey(ctx context.Context, value string) secret.Key {
 		Base: secret.Base{Name: "Routing key"},
 	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return secretSvc.NewWriter(tx).Set(ctx, &s, []byte(value))
+		return secretSvc.NewWriter(tx).Create(ctx, &s, []byte(value))
 	})).To(Succeed())
 	return s.Base().Key
 }
@@ -122,7 +121,7 @@ func createFileRoutingKey(ctx context.Context, r rack.Key) secret.Key {
 		Rack:     r,
 	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return secretSvc.NewWriter(tx).Set(ctx, &s, nil)
+		return secretSvc.NewWriter(tx).Create(ctx, &s, nil)
 	})).To(Succeed())
 	return s.Base().Key
 }
@@ -130,11 +129,13 @@ func createFileRoutingKey(ctx context.Context, r rack.Key) secret.Key {
 // replaceRoutingKey replaces the value of the secret with the given key.
 func replaceRoutingKey(ctx context.Context, key secret.Key, value string) {
 	GinkgoHelper()
-	s := secret.Secret{Variant: secret.StoredSecret{
-		Base: secret.Base{Key: key, Name: "Routing key"},
-	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return secretSvc.NewWriter(tx).Set(ctx, &s, []byte(value))
+		_, err := secretSvc.NewWriter(tx).Apply(
+			ctx,
+			key,
+			secret.NewReplaceValueAction(secret.ReplaceValuePayload{Value: value}),
+		)
+		return err
 	})).To(Succeed())
 }
 
@@ -184,7 +185,7 @@ func encodeConfig(cfg pd.TaskConfig) msgpack.EncodedJSON {
 // mockEventSender records events sent through it for test assertions.
 type mockEventSender struct {
 	mu     sync.Mutex
-	events []pagerduty.V2Event
+	events []pd.Event
 	err    error
 	// held makes each send wait until it closes.
 	held chan struct{}
@@ -198,8 +199,8 @@ func newMockSender() *mockEventSender { return &mockEventSender{} }
 
 func (m *mockEventSender) SendEvent(
 	ctx context.Context,
-	event pagerduty.V2Event,
-) (*pagerduty.V2EventResponse, error) {
+	event pd.Event,
+) (*pd.Response, error) {
 	m.mu.Lock()
 	held := m.held
 	m.mu.Unlock()
@@ -219,17 +220,17 @@ func (m *mockEventSender) SendEvent(
 		return nil, m.err
 	}
 	m.events = append(m.events, event)
-	return &pagerduty.V2EventResponse{
+	return &pd.Response{
 		Status:   "success",
 		DedupKey: event.DedupKey,
 		Message:  "Event processed",
 	}, nil
 }
 
-func (m *mockEventSender) getEvents() []pagerduty.V2Event {
+func (m *mockEventSender) getEvents() []pd.Event {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	cp := make([]pagerduty.V2Event, len(m.events))
+	cp := make([]pd.Event, len(m.events))
 	copy(cp, m.events)
 	return cp
 }

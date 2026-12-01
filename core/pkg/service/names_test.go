@@ -241,7 +241,8 @@ func renameStatuses(
 ) map[string]status.Status[any] {
 	GinkgoHelper()
 	isRename := func(_ gorp.Context, s *status.Status[any]) (bool, error) {
-		return s.Message == "Renamed channel" || s.Message == "Renamed folder", nil
+		return s.Message == "Renamed channel" || s.Message == "Renamed folder" ||
+			s.Message == "Kept an old channel name in text", nil
 	}
 	var statuses []status.Status[any]
 	Expect(gorp.NewRetrieve[status.Key, status.Status[any]]().
@@ -273,7 +274,7 @@ var _ = Describe("Name upgrade", func() {
 				cs[5].Group = &rigs.Key
 			}, rigs, rigs2, xy)
 
-			MustOpen(svctestutil.OpenLayer(ctx, n))
+			MustOpenContext(svctestutil.OpenLayer(ctx, n))
 
 			Expect(namesOf(ctx, n, stored)).To(Equal(map[channel.Key]string{
 				stored[0].Key(): "pt-01",
@@ -342,7 +343,7 @@ var _ = Describe("Name upgrade", func() {
 			// A v0.62 Core binds a repeated name to its last channel in key order.
 			bound, other := stored[1].Key(), stored[0].Key()
 			Expect(bound).To(BeNumerically(">", other))
-			l := MustOpen(svctestutil.OpenLayer(ctx, n))
+			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
 			names := namesOf(ctx, n, stored)
 			Expect(names[bound]).To(Equal("pt"))
 			Expect(names[other]).To(Equal("pt_2"))
@@ -374,7 +375,7 @@ var _ = Describe("Name upgrade", func() {
 				func([]channelv1.Channel) {},
 				rigs,
 			)
-			MustOpen(svctestutil.OpenLayer(ctx, n))
+			MustOpenContext(svctestutil.OpenLayer(ctx, n))
 			Expect(namesOf(ctx, n, stored)[stored[0].Key()]).To(Equal("Rigs"))
 			Expect(folderName(ctx, n, rigs.Key)).To(Equal("Rigs_2"))
 			Expect(renameStatuses(ctx, n)["Rigs_2"].Description).To(Equal(
@@ -414,15 +415,15 @@ var _ = Describe("Name upgrade", func() {
 		}
 		first := MustSucceed(svctestutil.OpenLayer(ctx, n))
 		firstOpen := true
-		DeferCleanup(func() {
+		DeferCleanup(func(ctx SpecContext) {
 			if firstOpen {
-				Expect(first.Close()).To(Succeed())
+				Expect(first.Close(ctx)).To(Succeed())
 			}
 		})
 		check()
 		firstOpen = false
-		Expect(first.Close()).To(Succeed())
-		MustOpen(svctestutil.OpenLayer(ctx, n))
+		Expect(first.Close(ctx)).To(Succeed())
+		MustOpenContext(svctestutil.OpenLayer(ctx, n))
 		check()
 	})
 
@@ -495,7 +496,7 @@ var _ = Describe("Name upgrade", func() {
 				DataType:    telem.TimestampT,
 			},
 		)).To(Succeed())
-		MustOpen(svctestutil.OpenLayer(ctx, n))
+		MustOpenContext(svctestutil.OpenLayer(ctx, n))
 		stored := MustSucceed(
 			n.Storage.TS.RetrieveChannel(ctx, cesium.ChannelKey(idx.Key())),
 		)

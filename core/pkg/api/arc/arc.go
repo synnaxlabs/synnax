@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package arc exposes Arc programs and their directories to clients of the Core API.
+// Clients also compile programs and connect to the Arc language server through it.
 package arc
 
 import (
@@ -44,7 +46,6 @@ import (
 
 type (
 	Arc = arc.Arc
-	Key = arc.Key
 )
 
 // ServiceConfig is the configuration for the Arc API service.
@@ -424,7 +425,10 @@ func (s *Service) LSP(
 					Allowed(ctx, subject, access.ActionRetrieve)
 				return err
 			})
-			return allowed, err
+			if err != nil {
+				return nil, err
+			}
+			return allowed, nil
 		},
 		Rename: func(ctx context.Context, key channel.Key, name string) error {
 			// The LSP renames with a context of its own, which holds no request

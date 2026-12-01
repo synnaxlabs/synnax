@@ -38,6 +38,9 @@ type mapScanner struct {
 	checks      map[device.Key]int
 	// delay is the time that each check takes. A spec sets it before the task starts.
 	delay time.Duration
+	// started, when not nil, receives a value as each check starts, if it has room. A
+	// spec sets it before the task starts.
+	started chan struct{}
 	// release ends one wait command.
 	release chan struct{}
 	// waiting and peak count the wait commands that run now and at most.
@@ -69,6 +72,12 @@ func (s *mapScanner) checkCount(key device.Key) int {
 }
 
 func (s *mapScanner) Check(ctx context.Context, dev device.Device) error {
+	if s.started != nil {
+		select {
+		case s.started <- struct{}{}:
+		default:
+		}
+	}
 	if s.delay > 0 {
 		select {
 		case <-ctx.Done():
@@ -191,7 +200,7 @@ var _ = Describe("ScanTask", func() {
 			Interval:           interval,
 			CheckTimeout:       checkTimeout,
 		}))
-		DeferCleanup(func() { Expect(st.Stop(false)).To(Succeed()) })
+		DeferCleanup(func() { Expect(st.Stop()).To(Succeed()) })
 		return st
 	}
 
@@ -375,6 +384,49 @@ var _ = Describe("ScanTask", func() {
 					g.Expect(stat.Variant).To(Equal(status.VariantSuccess))
 					g.Expect(stat.Message).To(Equal("Broker connected"))
 				}).Should(Succeed())
+			},
+		)
+
+		It("Should keep a name that changes during a check", func(ctx SpecContext) {
+			scanner.delay = 200 * time.Millisecond
+			scanner.started = make(chan struct{}, 1)
+			dev := createDevice(ctx, deviceMake)
+			st := open(time.Hour)
+			Expect(st.Start(ctx, driver.NoCommand)).To(Succeed())
+			Eventually(scanner.started).Should(Receive())
+			writeDevices(ctx, func(w device.Writer) error {
+				return w.Rename(ctx, dev.Key, "Renamed broker")
+			})
+			Eventually(func(g Gomega) {
+				g.Expect(deviceStatus(ctx, dev).Message).To(Equal("Broker connected"))
+			}).Should(Succeed())
+			Expect(deviceStatus(ctx, dev).Name).To(Equal("Renamed broker"))
+		})
+
+		It("Should write no status of a device that leaves the rack during a check",
+			func(ctx SpecContext) {
+				scanner.delay = 200 * time.Millisecond
+				scanner.started = make(chan struct{}, 1)
+				dev := createDevice(ctx, deviceMake)
+				other := rack.Rack{Name: "other-rack"}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return rackService.NewWriter(tx).Create(ctx, &other)
+				})).To(Succeed())
+				st := open(time.Hour)
+				Expect(st.Start(ctx, driver.NoCommand)).To(Succeed())
+				Eventually(scanner.started).Should(Receive())
+				writeDevices(ctx, func(w device.Writer) error {
+					return w.Apply(ctx, dev.Key, device.NewSetRackAction(
+						device.SetRackPayload{Rack: other.Key},
+					))
+				})
+				Eventually(func() int { return scanner.checkCount(dev.Key) }).
+					Should(BeNumerically(">", 0))
+				Consistently(func(g Gomega) {
+					stat := deviceStatus(ctx, dev)
+					g.Expect(stat.Message).To(Equal("Device status unknown"))
+					g.Expect(stat.Details.Rack).To(Equal(other.Key))
+				}, 100*time.Millisecond).Should(Succeed())
 			},
 		)
 
@@ -590,7 +642,7 @@ var _ = Describe("ScanTask", func() {
 				Expect(st.Exec(ctx, task.Command{Type: "wait", Key: "cmd-11"})).
 					To(Succeed())
 				Eventually(scanner.waiting.Load).Should(BeEquivalentTo(1))
-				Expect(st.Stop(false)).To(Succeed())
+				Expect(st.Stop()).To(Succeed())
 				Expect(scanner.waiting.Load()).To(BeZero())
 				Expect(taskStatus(ctx).Details.Cmd).To(BeEmpty())
 			},
@@ -601,7 +653,7 @@ var _ = Describe("ScanTask", func() {
 			Expect(st.Exec(ctx, task.Command{Type: "wait", Key: "cmd-12"})).
 				To(Succeed())
 			Eventually(scanner.waiting.Load).Should(BeEquivalentTo(1))
-			Expect(st.Stop(false)).To(Succeed())
+			Expect(st.Stop()).To(Succeed())
 			Expect(st.Exec(ctx, task.Command{Type: "test_connection", Key: "cmd-13"})).
 				To(Succeed())
 			Eventually(func() string { return taskStatus(ctx).Details.Cmd }).

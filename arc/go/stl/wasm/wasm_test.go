@@ -41,6 +41,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
 )
@@ -128,6 +129,7 @@ func newHarness(
 			Module:        guest,
 			Memory:        guest.Memory(),
 			Strings:       stringsState,
+			Channels:      channelState,
 			NodeKeySetter: statefulMod,
 		},
 		channelMod,
@@ -258,6 +260,7 @@ func newTextHarness(
 			Module:        guest,
 			Memory:        guest.Memory(),
 			Strings:       stringsState,
+			Channels:      channelState,
 			NodeKeySetter: statefulMod,
 		},
 		channelMod,
@@ -3269,6 +3272,136 @@ inline stage {
 					Expect(fr.Get(0).Series).To(BeEmpty())
 				},
 			)
+		})
+
+		DescribeTable(
+			"Should refuse to create a node without a required state",
+			func(m *wasm.Module, msg string) {
+				Expect(m.Create(node.Config{})).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(msg),
+				))
+			},
+			Entry(
+				"strings",
+				&wasm.Module{Channels: channels.NewProgramState(nil)},
+				"strings: must be non-nil",
+			),
+			Entry(
+				"channels",
+				&wasm.Module{Strings: stlstrings.NewProgramState()},
+				"channels: must be non-nil",
+			),
+		)
+
+		Describe("Writes that do not convert", func() {
+			const badErr = `write to channel 950: value "not-a-uuid" of a string ` +
+				`series is not a uuid`
+			chans := []symbol.Symbol{
+				{
+					Name: "bad_ch",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.String()),
+					ID:   950,
+				},
+				{
+					Name: "later_ch",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.F32()),
+					ID:   951,
+				},
+			}
+			digests := []channels.Digest{
+				{Key: 950, DataType: telem.UUIDT},
+				{Key: 951, DataType: telem.Float32T},
+			}
+			f32Out := types.Params{{Name: ir.DefaultOutputParam, Type: types.F32()}}
+
+			DescribeTable(
+				"Should drop the write, report it, and run the rest of the call",
+				func(ctx SpecContext, in telem.Series) {
+					g := arc.Graph{
+						Functions: []ir.Function{
+							{
+								Key:     "write",
+								Inputs:  types.Params{{Name: "x", Type: types.F32()}},
+								Outputs: f32Out,
+								Body: ir.Body{Raw: `{
+									bad_ch = "not-a-uuid"
+									later_ch = x
+									return x
+								}`},
+							},
+							{
+								Key:     "src",
+								Outputs: f32Out,
+								Body:    ir.Body{Raw: `{ return 1.0 }`},
+							},
+						},
+						Nodes: []graph.Node{{Key: "src"}, {Key: "write"}},
+						Inputs: map[string]msgpack.EncodedJSON{
+							"src":   {"type": "src"},
+							"write": {"type": "write"},
+						},
+						Edges: graph.Edges{{
+							Source: ir.Handle{
+								Node:  "src",
+								Param: ir.DefaultOutputParam,
+							},
+							Target: ir.Handle{Node: "write", Param: "x"},
+						}},
+					}
+					h := newHarness(ctx, g, chans, digests...)
+					DeferCleanup(h.Close)
+					h.SetInput("src", 0, in, stamps(in.Len()))
+					h.Execute(ctx, "write")
+					Expect(h.Errors()).To(HaveExactElements(MatchError(badErr)))
+					Expect(h.Done()).To(BeTrue())
+					Expect(h.Output("write", 0).Data).To(Equal(in.Data))
+					fr, _, _ := h.ChannelState().Flush(telem.Frame[uint32]{}, flushNow)
+					Expect(fr.Get(950).Series).To(BeEmpty())
+					var later []byte
+					for _, s := range fr.Get(951).Series {
+						later = append(later, s.Data...)
+					}
+					Expect(later).To(Equal(in.Data))
+				},
+				Entry("per-sample", telem.NewSeriesV[float32](7)),
+				Entry("batched", telem.NewSeriesV[float32](7, 8, 9)),
+			)
+
+			It("Should report the write only to the node that made it", func(
+				ctx SpecContext,
+			) {
+				g := arc.Graph{
+					Functions: []ir.Function{
+						{
+							Key:     "bad",
+							Outputs: f32Out,
+							Body: ir.Body{Raw: `{
+								bad_ch = "not-a-uuid"
+								return 1.0
+							}`},
+						},
+						{
+							Key:     "good",
+							Outputs: f32Out,
+							Body:    ir.Body{Raw: `{ return 2.0 }`},
+						},
+					},
+					Nodes: []graph.Node{{Key: "bad"}, {Key: "good"}},
+					Inputs: map[string]msgpack.EncodedJSON{
+						"bad":  {"type": "bad"},
+						"good": {"type": "good"},
+					},
+				}
+				h := newHarness(ctx, g, chans, digests...)
+				DeferCleanup(h.Close)
+				h.Execute(ctx, "bad")
+				Expect(h.Errors()).To(HaveExactElements(MatchError(badErr)))
+				h.Execute(ctx, "good")
+				Expect(h.Errors()).To(BeEmpty())
+			})
 		})
 
 		Describe("Comparison with Declarative Writes", func() {

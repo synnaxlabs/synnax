@@ -58,7 +58,8 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	svc = MustOpen(svctestutil.OpenLayer(ctx, node))
+	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
+	StartRun(svc.Run)
 	apiSvc = MustSucceed(apimaster.NewService(apimaster.ServiceConfig{
 		Master: svc.EtherCAT.Masters,
 		Status: svc.Status,

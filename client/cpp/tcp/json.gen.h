@@ -24,10 +24,15 @@
 namespace synnax::tcp {
 
 inline Properties Properties::parse(x::json::Parser parser) {
-    return Properties{
+    Properties result{
         .host = parser.field<std::string>("host"),
         .port = parser.field<std::uint16_t>("port"),
     };
+    if (!parser.field_has_err("port") && result.port < 1)
+        parser.field_err("port", "must be greater than or equal to 1");
+    if (!parser.field_has_err("host") && result.host.empty())
+        parser.field_err("host", "This field is required");
+    return result;
 }
 
 inline x::json::json Properties::to_json() const {

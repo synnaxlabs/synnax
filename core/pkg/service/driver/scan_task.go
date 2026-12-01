@@ -314,9 +314,8 @@ func (t *ScanTask) Exec(ctx context.Context, cmd task.Command) error {
 
 // Stop implements Task. It also cancels the commands of the Scanner and waits for them
 // to return.
-func (t *ScanTask) Stop(sendStatus bool) error {
-	err := t.Runner.Stop(sendStatus)
-	return errors.Combine(err, t.commands.Stop(sendStatus))
+func (t *ScanTask) Stop() error {
+	return errors.Combine(t.Runner.Stop(), t.commands.Stop())
 }
 
 // health is the part of a resource status that a check decides.
@@ -435,37 +434,49 @@ func (t *resourceScan[K, R, D]) check(ctx context.Context, resources []R) []heal
 }
 
 // updateStatuses writes the status of each resource whose stored health differs from
-// its result in results. It returns the number of statuses it wrote.
+// its result in results. It takes the name and details of each resource from storage,
+// so a resource changed during the checks keeps its new fields. It returns the number
+// of statuses it wrote.
 func (t *resourceScan[K, R, D]) updateStatuses(
 	ctx context.Context,
-	resources []R,
+	checked []R,
 	results []health,
 ) (int, error) {
 	var count int
 	if err := t.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		stored, err := t.storedHealth(ctx, tx, resources)
+		current, err := t.cfg.Resources.Retrieve(ctx, tx)
 		if err != nil {
 			return err
 		}
+		stored, err := t.storedHealth(ctx, tx, current)
+		if err != nil {
+			return err
+		}
+		byKey := make(map[K]health, len(checked))
+		for i, r := range checked {
+			byKey[r.GorpKey()] = results[i]
+		}
 		var (
-			statuses = make([]status.Status[D], 0, len(resources))
+			statuses = make([]status.Status[D], 0, len(current))
 			now      = telem.Now()
 		)
-		for i, r := range resources {
-			// A resource with no status was deleted after the retrieve, or lost its
-			// status, which its next Create restores.
+		for _, r := range current {
+			// A resource with no result was created during the checks, and the next
+			// scan checks it. A resource with no status lost it, and its next Create
+			// restores it.
+			result, wasChecked := byKey[r.GorpKey()]
 			h, ok := stored[r.ResourceID()]
-			if !ok || h == results[i] {
+			if !wasChecked || !ok || h == result {
 				continue
 			}
 			statuses = append(statuses, status.Status[D]{
 				Owner:       new(r.ResourceID()),
 				Name:        t.cfg.Resources.Name(r),
 				Time:        now,
-				Variant:     results[i].variant,
-				Message:     results[i].message,
-				Description: results[i].description,
-				Details:     t.cfg.Resources.Details(r, results[i].connected),
+				Variant:     result.variant,
+				Message:     result.message,
+				Description: result.description,
+				Details:     t.cfg.Resources.Details(r, result.connected),
 			})
 		}
 		count = len(statuses)

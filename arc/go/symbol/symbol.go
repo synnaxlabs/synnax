@@ -687,8 +687,11 @@ func (s *Symbol) ResolveMember(
 	options ...ResolveOption,
 ) (*Symbol, error) {
 	sym, err := s.Resolve(ctx, head, options...)
-	if err != nil || tail == "" {
-		return sym, err
+	if err != nil {
+		return nil, err
+	}
+	if tail == "" {
+		return sym, nil
 	}
 	if sym.Kind != KindModule && sym.Kind != KindModuleAlias {
 		return nil, codes.SymbolUndefined.Mark(

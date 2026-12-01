@@ -52,7 +52,7 @@ export const DELETE_CHANNEL_NAME = "sy_ni_chassis_delete";
 
 type Stored = Omit<Chassis, "status">;
 
-const createReqZ = z.object({ chassis: chassisZ.array() });
+const createReqZ = z.object({ chassis: chassisZ.array(), dispatchKey: z.string() });
 const createResZ = z.object({ chassis: chassisZ.array() });
 const updateReqZ = z.object({ key: keyZ, update: updateZ });
 const deleteReqZ = z.object({ keys: keyZ.array() });
@@ -202,7 +202,7 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Creates the chassis. The Core gives each one an unknown status.
+   * Creates the chassis. The Core gives each one a pending status.
    * @throws {ValidationError} if a chassis is invalid, its key exists, or its rack
    * does not exist.
    */
@@ -214,18 +214,22 @@ export class Client extends query.Retriever<
   ): Promise<Chassis | Chassis[]> {
     const isSingle = !Array.isArray(chassis);
     const normalized = array.toArray(chassis).map((c) => chassisZ.parse(c));
-    const apply = () => [this.store.set(normalized.map(stripStatus))];
-    const res = await query.optimistic({
-      rollbacks: apply(),
-      onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/ni/chassis/create",
-          { chassis: normalized },
-          createReqZ,
-          createResZ,
-        ),
-    });
+    const rollbacks = [this.store.set(normalized.map(stripStatus))];
+    const res = await this.dispatcher.create(
+      normalized.map(({ key }) => key),
+      async (dispatchKey) =>
+        await query.optimistic({
+          rollbacks,
+          onOptimistic: opts.onOptimistic,
+          commit: async () =>
+            await this.cfg.unary.send(
+              "/ni/chassis/create",
+              { chassis: normalized, dispatchKey },
+              createReqZ,
+              createResZ,
+            ),
+        }),
+    );
     this.store.set(res.chassis.map(stripStatus));
     return isSingle ? res.chassis[0] : res.chassis;
   }

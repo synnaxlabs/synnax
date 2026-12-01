@@ -72,7 +72,7 @@ var _ = Describe("Budget check", func() {
 					})
 				}
 				wg.Wait()
-				Expect(errors.Join(errs...)).ToNot(HaveOccurred(), "run key %d", runKey)
+				Expect(errors.Join(errs...)).To(Succeed(), "run key %d", runKey)
 				Expect(b.Sync(hs)).To(Succeed())
 				for _, h := range hs {
 					Expect(h.Close()).To(Succeed())

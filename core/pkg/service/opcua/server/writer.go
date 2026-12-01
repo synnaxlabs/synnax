@@ -25,7 +25,6 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -267,13 +266,7 @@ func (w Writer) setStatus(ctx context.Context, s Server) error {
 		Entry(&st).
 		Exec(ctx, w.tx)
 	if errors.Is(err, query.ErrNotFound) {
-		st = Status{
-			Owner:   new(s.ResourceID()),
-			Time:    telem.Now(),
-			Variant: status.VariantWarning,
-			Message: "Status unknown",
-			Details: StatusDetails{Server: s.Key},
-		}
+		st = status.Pending(s.ResourceID(), StatusDetails{Server: s.Key})
 	} else if err != nil {
 		return err
 	}
@@ -282,7 +275,7 @@ func (w Writer) setStatus(ctx context.Context, s Server) error {
 	return w.status.Set(ctx, &st)
 }
 
-// Create stores s and writes an unknown status when it has none. An existing status
+// Create stores s and writes a pending status when it has none. An existing status
 // takes the name and rack of s. A server with a nil key gets a new one. It returns a
 // validation error when s is invalid or its key exists, or when its rack, password, or
 // certificates do not exist. After the transaction commits, Create broadcasts a create
@@ -312,13 +305,13 @@ func (w Writer) Create(ctx context.Context, s *Server) error {
 // action edits only its path of the server that the transaction reads, so edits to
 // other paths that committed before it survive. A set of a whole list replaces edits to
 // that list that committed before it. An insert or remove by key does not check the
-// content of the entry, so a resolve can bring back a binding that a user removed or
-// edited after the scan read it. When the Core stores a read or write node ID in
-// another form than an action set it, Apply adds a set of the stored reads or writes
-// after the actions and returns the sets it added. Unresolved node IDs are stored as
-// sent. An empty action list does nothing. Apply returns an error wrapping
-// validate.ErrValidation when an action is a create or the result is invalid, and an
-// error wrapping query.ErrNotFound when no server is stored under key.
+// content of the entry. A resolve does nothing to a binding that a user removed, or
+// whose node ID a user edited, after the scan read it. When the Core stores a read or
+// write node ID in another form than an action set it, Apply adds a set of the stored
+// reads or writes after the actions and returns the sets it added. Unresolved node IDs
+// are stored as sent. An empty action list does nothing. Apply returns an error
+// wrapping validate.ErrValidation when an action is a create or the result is invalid,
+// and an error wrapping query.ErrNotFound when no server is stored under key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	if len(acts) == 0 {
 		return nil, nil

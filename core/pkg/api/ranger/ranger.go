@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package ranger exposes ranges to clients of the Core API. Clients create, change,
+// retrieve, and delete ranges through it.
 package ranger
 
 import (
@@ -24,8 +26,6 @@ import (
 )
 
 type (
-	// Key is a unique identifier for a range.
-	Key = ranger.Key
 	// Range is a user-defined region of time.
 	Range = ranger.Range
 )

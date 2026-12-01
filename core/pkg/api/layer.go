@@ -82,7 +82,6 @@ type LayerConfig = config.LayerConfig
 
 type Transport struct {
 	// AUTH
-	AuthLogin           freighter.UnaryServer[session.LoginRequest, session.LoginResponse]
 	AuthMethods         freighter.UnaryServer[struct{}, auth.MethodsResponse]
 	AuthChangePassword  freighter.UnaryServer[password.ChangeRequest, struct{}]
 	AuthSessionCreate   freighter.UnaryServer[session.CreateRequest, session.CreateResponse]
@@ -217,8 +216,6 @@ type Transport struct {
 	LabelCreate   freighter.UnaryServer[label.CreateRequest, label.CreateResponse]
 	LabelRetrieve freighter.UnaryServer[label.RetrieveRequest, label.RetrieveResponse]
 	LabelDelete   freighter.UnaryServer[label.DeleteRequest, struct{}]
-	LabelAdd      freighter.UnaryServer[label.AddRequest, struct{}]
-	LabelRemove   freighter.UnaryServer[label.RemoveRequest, struct{}]
 	// LabelDispatch applies path actions to a label.
 	LabelDispatch freighter.UnaryServer[label.DispatchRequest, label.DispatchResponse]
 	// COLOR
@@ -297,7 +294,10 @@ type Transport struct {
 		httpserver.RetrieveRequest,
 		httpserver.RetrieveResponse,
 	]
-	HTTPServerUpdate freighter.UnaryServer[httpserver.UpdateRequest, struct{}]
+	HTTPServerDispatch freighter.UnaryServer[
+		httpserver.DispatchRequest,
+		httpserver.DispatchResponse,
+	]
 	HTTPServerDelete freighter.UnaryServer[httpserver.DeleteRequest, struct{}]
 
 	// LABJACK DEVICE
@@ -365,8 +365,8 @@ type Transport struct {
 		modbusserver.RetrieveRequest,
 		modbusserver.RetrieveResponse,
 	]
-	ModbusServerUpdate freighter.UnaryServer[modbusserver.UpdateRequest, struct{}]
-	ModbusServerDelete freighter.UnaryServer[modbusserver.DeleteRequest, struct{}]
+	ModbusServerDispatch freighter.UnaryServer[modbusserver.DispatchRequest, struct{}]
+	ModbusServerDelete   freighter.UnaryServer[modbusserver.DeleteRequest, struct{}]
 
 	// ACCESS
 	AccessCreatePolicy   freighter.UnaryServer[policy.CreateRequest, policy.CreateResponse]
@@ -375,16 +375,12 @@ type Transport struct {
 	AccessCreateRole     freighter.UnaryServer[role.CreateRequest, role.CreateResponse]
 	AccessDeleteRole     freighter.UnaryServer[role.DeleteRequest, struct{}]
 	AccessRetrieveRole   freighter.UnaryServer[role.RetrieveRequest, role.RetrieveResponse]
-	// AccessDispatchPolicy applies path actions to a policy.
-	AccessDispatchPolicy freighter.UnaryServer[policy.DispatchRequest, policy.DispatchResponse]
-	// AccessDispatchRole applies path actions to a role.
-	AccessDispatchRole freighter.UnaryServer[role.DispatchRequest, role.DispatchResponse]
 	// STATUS
 	StatusSet      freighter.UnaryServer[status.SetRequest, status.SetResponse]
 	StatusRetrieve freighter.UnaryServer[status.RetrieveRequest, status.RetrieveResponse]
 	StatusDelete   freighter.UnaryServer[status.DeleteRequest, struct{}]
-	// StatusRename renames a status.
-	StatusRename         freighter.UnaryServer[status.RenameRequest, struct{}]
+	// StatusDispatch applies path actions to a status.
+	StatusDispatch       freighter.UnaryServer[status.DispatchRequest, status.DispatchResponse]
 	StatusSetByKeyOrName freighter.UnaryServer[status.SetByKeyOrNameRequest, status.SetByKeyOrNameResponse]
 	// ARC
 	ArcCreate            freighter.UnaryServer[arc.CreateRequest, arc.CreateResponse]
@@ -402,7 +398,7 @@ type Transport struct {
 	ViewRetrieve freighter.UnaryServer[view.RetrieveRequest, view.RetrieveResponse]
 	ViewDelete   freighter.UnaryServer[view.DeleteRequest, struct{}]
 	// SECRET
-	SecretSet      freighter.UnaryServer[secret.SetRequest, secret.SetResponse]
+	SecretCreate   freighter.UnaryServer[secret.CreateRequest, secret.CreateResponse]
 	SecretRetrieve freighter.UnaryServer[secret.RetrieveRequest, secret.RetrieveResponse]
 	SecretDelete   freighter.UnaryServer[secret.DeleteRequest, struct{}]
 	// SecretDispatch applies path actions to a secret.
@@ -410,7 +406,7 @@ type Transport struct {
 	SecretGrantCreate freighter.UnaryServer[secret.GrantCreateRequest, secret.GrantCreateResponse]
 	SecretResolve     freighter.UnaryServer[secret.ResolveRequest, secret.ResolveResponse]
 	// CERTIFICATE
-	CertificateSet      freighter.UnaryServer[certificate.SetRequest, certificate.SetResponse]
+	CertificateCreate   freighter.UnaryServer[certificate.CreateRequest, certificate.CreateResponse]
 	CertificateRetrieve freighter.UnaryServer[certificate.RetrieveRequest, certificate.RetrieveResponse]
 	CertificateDelete   freighter.UnaryServer[certificate.DeleteRequest, struct{}]
 	// CertificateDispatch applies path actions to a certificate.
@@ -511,7 +507,6 @@ func (l *Layer) BindTo(t Transport) {
 
 	freighter.UseOnAll(
 		insecureMiddleware,
-		t.AuthLogin,
 		t.AuthMethods,
 		t.AuthSessionCreate,
 		t.ConnectivityCheck,
@@ -655,8 +650,6 @@ func (l *Layer) BindTo(t Transport) {
 		t.LabelCreate,
 		t.LabelRetrieve,
 		t.LabelDelete,
-		t.LabelAdd,
-		t.LabelRemove,
 		t.LabelDispatch,
 
 		// COLOR
@@ -720,13 +713,13 @@ func (l *Layer) BindTo(t Transport) {
 		// MODBUS SERVER
 		t.ModbusServerCreate,
 		t.ModbusServerRetrieve,
-		t.ModbusServerUpdate,
+		t.ModbusServerDispatch,
 		t.ModbusServerDelete,
 
 		// HTTP SERVER
 		t.HTTPServerCreate,
 		t.HTTPServerRetrieve,
-		t.HTTPServerUpdate,
+		t.HTTPServerDispatch,
 		t.HTTPServerDelete,
 
 		// LABJACK DEVICE
@@ -766,14 +759,12 @@ func (l *Layer) BindTo(t Transport) {
 		t.AccessCreateRole,
 		t.AccessDeleteRole,
 		t.AccessRetrieveRole,
-		t.AccessDispatchPolicy,
-		t.AccessDispatchRole,
 
 		// STATUS
 		t.StatusSet,
 		t.StatusRetrieve,
 		t.StatusDelete,
-		t.StatusRename,
+		t.StatusDispatch,
 		t.StatusSetByKeyOrName,
 
 		// VIEW
@@ -783,7 +774,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.ViewDispatch,
 
 		// SECRET
-		t.SecretSet,
+		t.SecretCreate,
 		t.SecretRetrieve,
 		t.SecretDelete,
 		t.SecretDispatch,
@@ -791,7 +782,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.SecretResolve,
 
 		// CERTIFICATE
-		t.CertificateSet,
+		t.CertificateCreate,
 		t.CertificateRetrieve,
 		t.CertificateDelete,
 		t.CertificateDispatch,
@@ -820,7 +811,6 @@ func (l *Layer) BindTo(t Transport) {
 	db := l.config.Distribution.DB
 
 	// AUTH
-	t.AuthLogin.BindHandler(l.Session.Login)
 	t.AuthMethods.BindHandler(l.Auth.Methods)
 	t.AuthChangePassword.BindHandler(bind.WritePrepared(
 		l.binder,
@@ -1003,8 +993,6 @@ func (l *Layer) BindTo(t Transport) {
 	t.LabelCreate.BindHandler(bind.Write(l.binder, l.Label.Create))
 	t.LabelRetrieve.BindHandler(bind.Read(l.binder, l.Label.Retrieve))
 	t.LabelDelete.BindHandler(bind.Write(l.binder, l.Label.Delete))
-	t.LabelAdd.BindHandler(bind.Write(l.binder, l.Label.Add))
-	t.LabelRemove.BindHandler(bind.Write(l.binder, l.Label.Remove))
 	t.LabelDispatch.BindHandler(bind.Write(l.binder, l.Label.Dispatch))
 
 	// COLOR
@@ -1070,13 +1058,13 @@ func (l *Layer) BindTo(t Transport) {
 	// MODBUS SERVER
 	t.ModbusServerCreate.BindHandler(bind.Write(l.binder, l.ModbusServer.Create))
 	t.ModbusServerRetrieve.BindHandler(bind.Read(l.binder, l.ModbusServer.Retrieve))
-	t.ModbusServerUpdate.BindHandler(bind.Write(l.binder, l.ModbusServer.Update))
+	t.ModbusServerDispatch.BindHandler(bind.Write(l.binder, l.ModbusServer.Dispatch))
 	t.ModbusServerDelete.BindHandler(bind.Write(l.binder, l.ModbusServer.Delete))
 
 	// HTTP SERVER
 	t.HTTPServerCreate.BindHandler(bind.Write(l.binder, l.HTTPServer.Create))
 	t.HTTPServerRetrieve.BindHandler(bind.Read(l.binder, l.HTTPServer.Retrieve))
-	t.HTTPServerUpdate.BindHandler(bind.Write(l.binder, l.HTTPServer.Update))
+	t.HTTPServerDispatch.BindHandler(bind.Write(l.binder, l.HTTPServer.Dispatch))
 	t.HTTPServerDelete.BindHandler(bind.Write(l.binder, l.HTTPServer.Delete))
 
 	// LABJACK DEVICE
@@ -1128,14 +1116,12 @@ func (l *Layer) BindTo(t Transport) {
 	t.AccessCreateRole.BindHandler(bind.Write(l.binder, l.Role.Create))
 	t.AccessDeleteRole.BindHandler(bind.Write(l.binder, l.Role.Delete))
 	t.AccessRetrieveRole.BindHandler(bind.Read(l.binder, l.Role.Retrieve))
-	t.AccessDispatchPolicy.BindHandler(bind.Write(l.binder, l.Policy.Dispatch))
-	t.AccessDispatchRole.BindHandler(bind.Write(l.binder, l.Role.Dispatch))
 
 	// STATUS
 	t.StatusSet.BindHandler(bind.Write(l.binder, l.Status.Set))
 	t.StatusRetrieve.BindHandler(bind.Read(l.binder, l.Status.Retrieve))
 	t.StatusDelete.BindHandler(bind.Write(l.binder, l.Status.Delete))
-	t.StatusRename.BindHandler(bind.Write(l.binder, l.Status.Rename))
+	t.StatusDispatch.BindHandler(bind.Write(l.binder, l.Status.Dispatch))
 	t.StatusSetByKeyOrName.BindHandler(bind.Write(l.binder, l.Status.SetByKeyOrName))
 
 	// VIEW
@@ -1145,7 +1131,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.ViewDispatch.BindHandler(bind.Write(l.binder, l.View.Dispatch))
 
 	// SECRET
-	t.SecretSet.BindHandler(bind.Write(l.binder, l.Secret.Set))
+	t.SecretCreate.BindHandler(bind.Write(l.binder, l.Secret.Create))
 	t.SecretRetrieve.BindHandler(bind.Read(l.binder, l.Secret.Retrieve))
 	t.SecretDelete.BindHandler(bind.Write(l.binder, l.Secret.Delete))
 	t.SecretDispatch.BindHandler(bind.Write(l.binder, l.Secret.Dispatch))
@@ -1155,7 +1141,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.SecretResolve.BindHandler(l.Secret.Resolve)
 
 	// CERTIFICATE
-	t.CertificateSet.BindHandler(bind.Write(l.binder, l.Certificate.Set))
+	t.CertificateCreate.BindHandler(bind.Write(l.binder, l.Certificate.Create))
 	t.CertificateRetrieve.BindHandler(bind.Read(l.binder, l.Certificate.Retrieve))
 	t.CertificateDelete.BindHandler(bind.Write(l.binder, l.Certificate.Delete))
 	t.CertificateDispatch.BindHandler(bind.Write(l.binder, l.Certificate.Dispatch))
@@ -1213,7 +1199,6 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Auth:     cfg.Service.Auth,
 		Password: cfg.Service.Password,
 		User:     cfg.Service.User,
-		Identity: cfg.Distribution.Identity,
 	}); err != nil {
 		return nil, err
 	}
@@ -1349,9 +1334,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.Label, err = label.NewService(label.ServiceConfig{
-		Label:  cfg.Service.Label,
-		Ranger: cfg.Service.Ranger,
-		Status: cfg.Service.Status,
+		Label: cfg.Service.Label,
 	}); err != nil {
 		return nil, err
 	}

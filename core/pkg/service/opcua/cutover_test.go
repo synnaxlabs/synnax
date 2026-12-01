@@ -10,15 +10,27 @@
 package opcua_test
 
 import (
+	"context"
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
+	v1 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
+	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
+	taskv3 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v3"
+	taskv4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -36,6 +48,7 @@ var _ = Describe("Cutover", func() {
 			Secret:      e.secrets,
 			Certificate: e.certs,
 			Legacy:      e.devices,
+			Channel:     e.channels,
 		}))
 	}
 
@@ -319,5 +332,407 @@ var _ = Describe("Cutover", func() {
 		Expect(statuses).ToNot(ContainElement(
 			HaveField("Message", "Private key file renamed"),
 		))
+	})
+	It("Should require a channel service when it moves legacy devices", func(
+		ctx SpecContext,
+	) {
+		Expect(opcua.OpenService(ctx, opcua.ServiceConfig{
+			DB:          e.db,
+			Status:      e.statuses,
+			Secret:      e.secrets,
+			Certificate: e.certs,
+			Legacy:      e.devices,
+		})).Error().To(MatchError(ContainSubstring("channel")))
+	})
+
+	Describe("Bindings", func() {
+		var index, temp, valve channel.Channel
+		BeforeEach(func(ctx SpecContext) {
+			index = channel.Channel{
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+			}
+			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
+				return e.channels.NewWriter(tx).Create(ctx, &index)
+			})).To(Succeed())
+			temp = channel.Channel{
+				Name:       channeltestutil.UniqueChannelName(),
+				DataType:   telem.Float64T,
+				LocalIndex: index.LocalKey,
+			}
+			valve = channel.Channel{
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Uint8T,
+				Virtual:  true,
+			}
+			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
+				w := e.channels.NewWriter(tx)
+				if err := w.Create(ctx, &temp); err != nil {
+					return err
+				}
+				return w.Create(ctx, &valve)
+			})).To(Succeed())
+		})
+
+		bind := func(
+			ctx SpecContext,
+			read, write map[string]any,
+			cfgs ...any,
+		) server.Server {
+			GinkgoHelper()
+			dev := device.Device{
+				Key:      uuid.New().String(),
+				Rack:     e.racks.EmbeddedKey,
+				Location: "opc.tcp://localhost:4840",
+				Make:     opcMake,
+				Model:    "OPC UA",
+				Name:     "Pump PLC",
+				Properties: msgpack.EncodedJSON{
+					"connection": map[string]any{
+						"endpoint": "opc.tcp://localhost:4840",
+					},
+					"read":  read,
+					"write": write,
+				},
+			}
+			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := e.devices.NewWriter(tx).Create(ctx, &dev); err != nil {
+					return err
+				}
+				for _, c := range cfgs {
+					var err error
+					switch c := c.(type) {
+					case v1.ReadConfig:
+						if c.Key == (uuid.UUID{}) {
+							c.Key = uuid.New()
+						}
+						c.Device = dev.Key
+						err = gorp.NewCreate[uuid.UUID, v1.ReadConfig]().
+							Entry(&c).Exec(ctx, tx)
+					case opcua.WriteConfig:
+						c.Key, c.Device = uuid.New(), dev.Key
+						err = gorp.NewCreate[uuid.UUID, opcua.WriteConfig]().
+							Entry(&c).Exec(ctx, tx)
+					case taskv2.Task:
+						if c.Key == (uuid.UUID{}) {
+							c.Key = uuid.New()
+						}
+						if c.Config != nil {
+							c.Config["device"] = dev.Key
+						}
+						err = gorp.NewCreate[taskv2.Key, taskv2.Task]().
+							Entry(&c).Exec(ctx, tx)
+					case taskv3.Task:
+						err = gorp.NewCreate[taskv3.Key, taskv3.Task]().
+							Entry(&c).Exec(ctx, tx)
+					}
+					if err != nil {
+						return err
+					}
+				}
+				return nil
+			})).To(Succeed())
+			var s server.Server
+			Expect(open(ctx).Servers.NewRetrieve().
+				Where(server.MatchKeys(device.TypedKey(dev.Key))).
+				Entry(&s).
+				Exec(ctx, e.db)).To(Succeed())
+			return s
+		}
+
+		It("Should bind reads with the index of their channel and writes", func(
+			ctx SpecContext,
+		) {
+			s := bind(ctx, map[string]any{
+				"channels": map[string]any{"nsu=urn:plc;s=Pump_temp": temp.Key()},
+				"fields": []any{map[string]any{
+					"node_id": "nsu=urn:plc;s=Clock",
+					"field":   "Time",
+					"channel": index.Key(),
+				}},
+			}, map[string]any{
+				"channels": map[string]any{"i=2258": valve.Key()},
+			})
+			Expect(s.Reads).To(ConsistOf(
+				server.Read{
+					Key:     temp.Key().String(),
+					Node:    "nsu=urn:plc;s=PumpTemp",
+					Index:   index.Key(),
+					Channel: temp.Key(),
+				},
+				server.Read{
+					Key:     index.Key().String(),
+					Node:    "nsu=urn:plc;s=Clock",
+					Field:   "Time",
+					Index:   index.Key(),
+					Channel: index.Key(),
+				},
+			))
+			Expect(s.Writes).To(ConsistOf(server.Write{
+				Key:     valve.Key().String(),
+				Node:    "i=2258",
+				Channel: valve.Key(),
+			}))
+		})
+
+		It("Should park a binding that names its namespace by index", func(
+			ctx SpecContext,
+		) {
+			s := bind(ctx, map[string]any{
+				"channels": map[string]any{"ns=2;s=Temp": temp.Key()},
+			}, map[string]any{
+				"channels": map[string]any{"ns=3;s=Valve": valve.Key()},
+			})
+			Expect(s.Reads).To(BeEmpty())
+			Expect(s.Writes).To(BeEmpty())
+			Expect(s.Unresolved).To(ConsistOf(
+				server.Unresolved{Variant: server.ReadUnresolved{Read: server.Read{
+					Key:     temp.Key().String(),
+					Node:    "ns=2;s=Temp",
+					Index:   index.Key(),
+					Channel: temp.Key(),
+				}}},
+				server.Unresolved{Variant: server.WriteUnresolved{Write: server.Write{
+					Key:     valve.Key().String(),
+					Node:    "ns=3;s=Valve",
+					Channel: valve.Key(),
+				}}},
+			))
+		})
+
+		It("Should drop bindings to missing, unindexed, and bound channels", func(
+			ctx SpecContext,
+		) {
+			s := bind(ctx, map[string]any{
+				"channels": map[string]any{
+					"i=1": 999999,
+					"i=2": valve.Key(),
+					"i=3": temp.Key(),
+					"i=4": temp.Key(),
+				},
+			}, nil)
+			Expect(s.Reads).To(ConsistOf(server.Read{
+				Key:     temp.Key().String(),
+				Node:    "i=3",
+				Index:   index.Key(),
+				Channel: temp.Key(),
+			}))
+		})
+
+		It("Should let a channel that a refused binding named bind again", func(
+			ctx SpecContext,
+		) {
+			s := bind(ctx, nil, map[string]any{
+				"channels": map[string]any{"a=1": valve.Key(), "i=5": valve.Key()},
+			})
+			Expect(s.Writes).To(ConsistOf(HaveField("Node", "i=5")))
+		})
+
+		It("Should park one binding of a channel that a read and a write name", func(
+			ctx SpecContext,
+		) {
+			s := bind(ctx, map[string]any{
+				"channels": map[string]any{"ns=2;s=Temp": temp.Key()},
+			}, map[string]any{
+				"channels": map[string]any{"ns=2;s=Set": temp.Key()},
+			})
+			Expect(s.Unresolved).To(HaveLen(1))
+		})
+
+		readCfg := func(node string, ch channel.Key) v1.ReadConfig {
+			return v1.ReadConfig{Channels: []v1.ReadChannel{{
+				Key:     uuid.New().String(),
+				NodeID:  node,
+				Channel: ch,
+			}}}
+		}
+
+		writeCfg := func(node string, ch channel.Key) opcua.WriteConfig {
+			return opcua.WriteConfig{Channels: []opcua.WriteChannel{{
+				Key:        uuid.New().String(),
+				NodeID:     node,
+				CmdChannel: ch,
+			}}}
+		}
+
+		It("Should take the node of a read from the read task of its channel", func(
+			ctx SpecContext,
+		) {
+			s := bind(ctx, map[string]any{
+				"channels": map[string]any{"nsu=urn:plc;s=tank_level": temp.Key()},
+			}, nil, readCfg("nsu=urn:plc;s=tank_level", temp.Key()))
+			Expect(s.Reads).To(ConsistOf(
+				HaveField("Node", "nsu=urn:plc;s=tank_level"),
+			))
+		})
+
+		It("Should take the node of a write from the write task of its channel", func(
+			ctx SpecContext,
+		) {
+			s := bind(ctx, nil, map[string]any{
+				"channels": map[string]any{"nsu=urn:plc;s=set_point": valve.Key()},
+			}, writeCfg("nsu=urn:plc;s=set_point", valve.Key()))
+			Expect(s.Writes).To(ConsistOf(
+				HaveField("Node", "nsu=urn:plc;s=set_point"),
+			))
+		})
+
+		Describe("Inline task configs", func() {
+			migrateTasks := func(ctx SpecContext, more ...gorp.Migration) {
+				GinkgoHelper()
+				Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+					DB:        e.db,
+					Namespace: "Task",
+					Migrations: append(taskversions.NewInlineMigrations(
+						taskversions.MigrationsConfig{Status: e.statuses},
+					), more...),
+				})).To(Succeed())
+			}
+
+			inline := func(typ string, ch map[string]any) taskv2.Task {
+				ch["key"], ch["enabled"] = "a", true
+				ch["nodeId"] = "nsu=urn:plc;s=tank_level"
+				return taskv2.Task{
+					Name: "Tank",
+					Type: typ,
+					Config: msgpack.EncodedJSON{
+						"sampleRate": 10,
+						"streamRate": 5,
+						"channels":   []any{ch},
+					},
+				}
+			}
+
+			It("Should take the node of a read from a config that a task holds", func(
+				ctx SpecContext,
+			) {
+				migrateTasks(ctx)
+				s := bind(ctx, map[string]any{
+					"channels": map[string]any{"nsu=urn:plc;s=tank_level": temp.Key()},
+				}, nil, inline("opc_read", map[string]any{"channel": temp.Key()}))
+				Expect(s.Reads).To(ConsistOf(
+					HaveField("Node", "nsu=urn:plc;s=tank_level"),
+				))
+			})
+
+			It("Should take the node of a write from a config that a task holds", func(
+				ctx SpecContext,
+			) {
+				migrateTasks(ctx)
+				s := bind(ctx, nil, map[string]any{
+					"channels": map[string]any{"nsu=urn:plc;s=tank_level": valve.Key()},
+				}, inline("opc_write", map[string]any{"cmdChannel": valve.Key()}))
+				Expect(s.Writes).To(ConsistOf(
+					HaveField("Node", "nsu=urn:plc;s=tank_level"),
+				))
+			})
+
+			It("Should read no task once the snapshots are deleted", func(
+				ctx SpecContext,
+			) {
+				migrateTasks(ctx, migrate.New(
+					taskv4.SnapshotMigrationKey,
+					func(context.Context, gorp.Tx, alamos.Instrumentation) error {
+						return nil
+					},
+				))
+				s := bind(ctx, map[string]any{
+					"channels": map[string]any{"nsu=urn:plc;s=tank_level": temp.Key()},
+				}, nil, inline("opc_read", map[string]any{"channel": temp.Key()}))
+				Expect(s.Reads).To(ConsistOf(
+					HaveField("Node", "nsu=urn:plc;s=tankLevel"),
+				))
+			})
+
+			It("Should skip the inline config of a snapshot", func(ctx SpecContext) {
+				migrateTasks(ctx)
+				snap := inline("opc_read", map[string]any{"channel": temp.Key()})
+				snap.Snapshot = true
+				s := bind(ctx, map[string]any{
+					"channels": map[string]any{"nsu=urn:plc;s=tank_level": temp.Key()},
+				}, nil, snap)
+				Expect(s.Reads).To(ConsistOf(
+					HaveField("Node", "nsu=urn:plc;s=tankLevel"),
+				))
+			})
+
+			It("Should skip the config record of a snapshot with a range", func(
+				ctx SpecContext,
+			) {
+				migrateTasks(ctx, migrate.New(
+					taskv3.Migration.Key(),
+					func(context.Context, gorp.Tx, alamos.Instrumentation) error {
+						return nil
+					},
+				))
+				key := uuid.New()
+				cfg := readCfg("nsu=urn:plc;s=tank_level", temp.Key())
+				cfg.Key = key
+				s := bind(ctx, map[string]any{
+					"channels": map[string]any{"nsu=urn:plc;s=tank_level": temp.Key()},
+				}, nil, cfg, taskv3.Task{
+					Key:      key,
+					Name:     "Tank",
+					Type:     "opc_read",
+					Snapshot: true,
+				})
+				Expect(s.Reads).To(ConsistOf(
+					HaveField("Node", "nsu=urn:plc;s=tankLevel"),
+				))
+			})
+
+			It("Should skip the config record of a snapshot", func(ctx SpecContext) {
+				migrateTasks(ctx)
+				key := uuid.New()
+				cfg := readCfg("nsu=urn:plc;s=tank_level", temp.Key())
+				cfg.Key = key
+				s := bind(ctx, map[string]any{
+					"channels": map[string]any{"nsu=urn:plc;s=tank_level": temp.Key()},
+				}, nil, cfg, taskv2.Task{
+					Key:      key,
+					Name:     "Tank",
+					Type:     "opc_read",
+					Snapshot: true,
+				})
+				Expect(s.Reads).To(ConsistOf(
+					HaveField("Node", "nsu=urn:plc;s=tankLevel"),
+				))
+			})
+		})
+
+		It("Should camel case the node of a channel that no task names", func(
+			ctx SpecContext,
+		) {
+			s := bind(ctx, map[string]any{
+				"channels": map[string]any{"nsu=urn:plc;s=tank_level": temp.Key()},
+			}, nil, writeCfg("nsu=urn:plc;s=tank_level", temp.Key()))
+			Expect(s.Reads).To(ConsistOf(
+				HaveField("Node", "nsu=urn:plc;s=tankLevel"),
+			))
+		})
+
+		It("Should prefer the task node that matches the key, then the smallest", func(
+			ctx SpecContext,
+		) {
+			s := bind(ctx, map[string]any{
+				"channels": map[string]any{"nsu=urn:plc;s=tank_level": temp.Key()},
+			}, nil,
+				readCfg("nsu=urn:plc;s=a", temp.Key()),
+				readCfg("nsu=urn:plc;s=tankLevel", temp.Key()),
+				readCfg("nsu=urn:plc;s=tank_level", temp.Key()),
+			)
+			Expect(s.Reads).To(ConsistOf(
+				HaveField("Node", "nsu=urn:plc;s=tankLevel"),
+			))
+		})
+
+		It("Should drop a binding that the server refuses", func(ctx SpecContext) {
+			s := bind(ctx, nil, map[string]any{
+				"channels": map[string]any{"x=1": valve.Key()},
+			})
+			Expect(s.Writes).To(BeEmpty())
+			Expect(e.devices.NewRetrieve().Count(ctx, e.db)).To(BeZero())
+		})
 	})
 })

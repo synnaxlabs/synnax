@@ -84,7 +84,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Insecure: new(true),
 	}))
 	db = node.DB
-	svc = MustOpen(service.OpenLayer(ctx, service.LayerConfig{
+	svc = MustOpenContext(service.OpenLayer(ctx, service.LayerConfig{
 		Distribution: node.Layer,
 		Security:     sec,
 		Storage:      store,
@@ -94,6 +94,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		},
 		SecretsKey: secret.NewEncryptionKey(),
 	}))
+	StartRun(svc.Run)
 	framerSvc = svc.Framer
 	channelSvc = svc.Channel
 	creator = calctestutil.Creator{DB: db, Channel: channelSvc}

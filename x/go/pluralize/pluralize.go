@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package pluralize gives the English plural form of a word, with irregular and
+// uncountable words, and keeps the case of the word.
 package pluralize
 
 import (

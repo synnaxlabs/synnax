@@ -882,6 +882,112 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 	})
 
 	Describe("@validate constraints", func() {
+		It("Should guard the item loop of an absent optional fixed array", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Pos = int32 { @validate min 1 }
+
+				Item struct {
+					fixed Pos[2]?
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"if it.Fixed != nil {\n\tfor i, item := range it.Fixed {",
+			).ToBeValidGoSource()
+		})
+
+		It("Should check the item rules of a union variant field", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Pos = int32 { @validate min 1 }
+
+				Choice union on type {
+					first {
+						positions Pos[]
+					}
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				`v.GreaterThanEq("positions."+strconv.Itoa(i), item, 1)`,
+			).ToBeValidGoSource()
+		})
+
+		It(
+			"Should keep an item pattern out of a file that only references the type",
+			func() {
+				loader.Add("schemas/other", `
+				@go output "core/pkg/service/other"
+
+				Slug = string { @validate pattern "^[a-z]+$" }
+
+				Holder struct {
+					slugs Slug[]
+				}
+			`)
+				resp := MustGenerate(`
+				import "schemas/other"
+
+				@go output "core/pkg/service/x"
+
+				Item struct {
+					holder other.Holder
+				}
+			`, "x", loader, goPlugin)
+				ExpectContent(resp, "x/types.gen.go").
+					ToContain("type Item struct").
+					ToNotContain("validatePattern")
+			},
+		)
+
+		It("Should check the type rules of each item of a collection", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Pos = int32 { @validate min 1 }
+				Slug = string { @validate pattern "^[a-z]+$" }
+
+				Item struct {
+					positions Pos[]
+					fixed     Pos[2]
+					slugs     map<string, Slug>
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"func (it Item) Validate() error {",
+				"for i, item := range it.Positions {",
+				`v.GreaterThanEq("positions."+strconv.Itoa(i), item, 1)`,
+				"for i, item := range it.Fixed {",
+				"for key, item := range it.Slugs {",
+				`v.Ternary("slugs."+key, !validatePattern0.MatchString(string(item)), `+
+					`"must match ^[a-z]+$")`,
+			).ToBeValidGoSource()
+		})
+
+		It("Should not call Validate for an item rule that has no item check", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Key = uuid { @validate min 1 }
+
+				Item struct {
+					keys Key[]
+				}
+
+				Holder struct {
+					item Item
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").
+				ToNotContain("func (it Item) Validate() error {").
+				ToNotContain("h.Item.Validate()")
+		})
+
 		It("Should emit NotEmptyString for a required string", func() {
 			source := `
 				@go output "core/pkg/service/x"
@@ -896,6 +1002,102 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			ExpectContent(resp, "types.gen.go").ToContain(
 				"func (c Cfg) Validate() error {",
 				`v.NotEmptyString("name", c.Name)`,
+			)
+		})
+
+		It("Should skip the later checks of an empty required string", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Cfg struct {
+					host string {
+						@validate {
+							required
+							max_length 253
+							pattern "^[a-z]+$" "lowercase only"
+						}
+					}
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"\tv.NotEmptyString(\"host\", c.Host)\n" +
+					"\tif c.Host != \"\" {\n" +
+					"\tv.MaxLength(\"host\", c.Host, 253)\n" +
+					"\tv.Ternary(\"host\", " +
+					"!validatePattern0.MatchString(string(c.Host)), " +
+					"\"lowercase only\")\n" +
+					"\t}\n",
+			)
+		})
+
+		It("Should skip the later checks of an empty required list", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Read struct {
+					channel uint32
+				}
+
+				Cfg struct {
+					reads Read[] {
+						@validate required
+						@validate unique channel
+					}
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"\tv.NotEmptySlice(\"reads\", c.Reads)\n" +
+					"\tif len(c.Reads) > 0 {\n" +
+					"\tv.Unique(\"reads\", \"channel\", len(c.Reads), " +
+					"func(i int) any { return c.Reads[i].Channel })\n" +
+					"\t}\n",
+			)
+		})
+
+		It("Should keep one nil guard on an optional string with min_length 1", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Cfg struct {
+					host string? {
+						@validate {
+							min_length 1
+							max_length 8
+						}
+					}
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").
+				ToContain(
+					"\tif c.Host != nil {\n" +
+						"\tv.NotEmptyString(\"host\", *c.Host)\n" +
+						"\tv.MaxLength(\"host\", *c.Host, 8)\n" +
+						"\t}\n",
+				).
+				ToNotContain(`*c.Host != ""`)
+		})
+
+		It("Should skip the later checks of an empty required variant string", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Shape union on kind {
+					named {
+						name string {
+							@validate {
+								required
+								max_length 8
+							}
+						}
+					}
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"\tif n.Name != \"\" {\n\tv.MaxLength(\"name\", n.Name, 8)\n\t}\n",
 			)
 		})
 

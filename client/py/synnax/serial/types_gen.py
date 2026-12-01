@@ -11,62 +11,26 @@
 
 from __future__ import annotations
 
-from typing import Literal, override as _override
+from typing import Annotated, override as _override
 
 from pydantic import BaseModel, Field
 
-from synnax import device as device_, icd, task
-
-PARITY_NONE: Literal["none"] = "none"
-
-PARITY_EVEN: Literal["even"] = "even"
-
-PARITY_ODD: Literal["odd"] = "odd"
-
-PARITY_MARK: Literal["mark"] = "mark"
-
-PARITY_SPACE: Literal["space"] = "space"
+from synnax import channel, device as device_, icd, task
+from synnax.serial import port as port_
 
 
-Parity = Literal["none", "even", "odd", "mark", "space"]
-
-STOP_BITS_ONE: Literal["1"] = "1"
-
-STOP_BITS_ONE_AND_HALF: Literal["1.5"] = "1.5"
-
-STOP_BITS_TWO: Literal["2"] = "2"
-
-
-StopBits = Literal["1", "1.5", "2"]
-
-FLOW_CONTROL_NONE: Literal["none"] = "none"
-
-FLOW_CONTROL_HARDWARE: Literal["hardware"] = "hardware"
-
-FLOW_CONTROL_SOFTWARE: Literal["software"] = "software"
-
-
-FlowControl = Literal["none", "hardware", "software"]
-
-
-class Properties(BaseModel):
-    """Configures the serial port of a serial device.
+class ReadChannels(BaseModel):
+    """Holds the channels that a deploy made for one message.
 
     Attributes:
-        port: Is the path of the port, such as /dev/ttyUSB0 or COM3.
-        baud_rate: Is the speed of the port, in bits per second.
-        data_bits: Is the number of data bits in each character, from 5 to 8.
-        parity: Is the parity bit of each character.
-        stop_bits: Is the number of stop bits that end each character.
-        flow_control: Is how the port stops a sender that is too fast.
+        index: Is the index channel of the message's fields.
+        channels: Maps the JSON Pointer of each field to the channel that holds it.
     """
 
-    port: str = Field(min_length=1)
-    baud_rate: int = Field(default=9600, gt=0, le=4294967295)
-    data_bits: int = Field(default=8, ge=5, le=8)
-    parity: Parity = "none"
-    stop_bits: StopBits = "1"
-    flow_control: FlowControl = "none"
+    index: channel.Key = Field(default=channel.Key(0), ge=0, le=4294967295)
+    channels: dict[str, Annotated[channel.Key, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=dict
+    )
 
 
 class ReadConfig(task.PersistConfig):
@@ -101,3 +65,17 @@ class WriteConfig(task.StartConfig):
     @_override
     def __hash__(self) -> int:
         return hash(self.key)
+
+
+class Properties(port_.Line):
+    """Configures the serial port of a serial device.
+
+    Attributes:
+        port: Is the path of the port, such as /dev/ttyUSB0 or COM3.
+        read: Holds the channels that deploying read tasks made for each message, keyed
+            by the key of the read entry and the key of the message joined as
+            <entry>#<message>. A retried deploy reuses them.
+    """
+
+    port: str = Field(min_length=1)
+    read: dict[str, ReadChannels] = Field(default_factory=dict)

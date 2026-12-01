@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package config stores the configuration record of each task, with one store for each
+// task type. Integration services open a store for each task type they own.
 package config
 
 import (
@@ -91,14 +93,6 @@ type Store interface {
 		version imex.Version,
 		data msgpack.EncodedJSON,
 	) (Decoded, error)
-	// Normalize decodes data as Decode does, then normalizes the result on tx as
-	// Decoded.Normalize does.
-	Normalize(
-		ctx context.Context,
-		tx gorp.Tx,
-		version imex.Version,
-		data msgpack.EncodedJSON,
-	) (msgpack.EncodedJSON, error)
 	// Version returns the current version of the store's config type, stamped on
 	// exported envelopes.
 	Version() imex.Version
@@ -361,6 +355,15 @@ func TaskOf(target gorp.Target) (resource.ID, bool) {
 		return resource.ID{}, false
 	}
 	return resource.ID{Type: resource.TypeTask, Key: target.Key}, true
+}
+
+// RecordOf returns the record that holder, the holder of a reference, stands for: the
+// task of a config record, or holder itself.
+func RecordOf(holder gorp.Target) resource.ID {
+	if id, ok := TaskOf(holder); ok {
+		return id
+	}
+	return resource.ID{Type: resource.Type(holder.Table), Key: holder.Key}
 }
 
 // newTaskReference returns the reference from a record to the task that shares its key.
@@ -651,20 +654,6 @@ func (s *Service[E]) Decode(
 		}
 		return encode(e)
 	}}, nil
-}
-
-// Normalize implements Store.
-func (s *Service[E]) Normalize(
-	ctx context.Context,
-	tx gorp.Tx,
-	version imex.Version,
-	data msgpack.EncodedJSON,
-) (msgpack.EncodedJSON, error) {
-	d, err := s.Decode(ctx, version, data)
-	if err != nil {
-		return nil, err
-	}
-	return d.Normalize(ctx, tx)
 }
 
 // Version implements Store.

@@ -11,6 +11,7 @@ package broker_test
 
 import (
 	"context"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -28,6 +29,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
 	"github.com/synnaxlabs/x/telem"
@@ -96,7 +99,7 @@ var _ = Describe("Service", func() {
 		b.SetDefaults()
 		b.Rack = rackSvc.EmbeddedKey
 		b.Name = "Plant Broker"
-		b.Host = "mqtt.example.com"
+		b.Address = net.Address{Host: "mqtt.example.com"}
 		return b
 	}
 	plainRead := func(topic, pointer string, message uuid.UUID) broker.Read {
@@ -146,7 +149,7 @@ var _ = Describe("Service", func() {
 		s := secret.Secret{Variant: secret.StoredSecret{
 			Base: secret.Base{Name: "Broker password"},
 		}}
-		Expect(secrets.NewWriter(tx).Set(ctx, &s, []byte("hunter2"))).To(Succeed())
+		Expect(secrets.NewWriter(tx).Create(ctx, &s, []byte("hunter2"))).To(Succeed())
 		return s.Base().Key
 	}
 	createFileSecret := func(ctx context.Context, r rack.Key) secret.Key {
@@ -156,7 +159,7 @@ var _ = Describe("Service", func() {
 			FileName: "password.txt",
 			Rack:     r,
 		}}
-		Expect(secrets.NewWriter(tx).Set(ctx, &s, nil)).To(Succeed())
+		Expect(secrets.NewWriter(tx).Create(ctx, &s, nil)).To(Succeed())
 		return s.Base().Key
 	}
 	username := func(password secret.Key) broker.Auth {
@@ -180,14 +183,20 @@ var _ = Describe("Service", func() {
 			f.PrivateKeyFile = new("client.pem")
 		}
 		c := certificate.Certificate{Variant: f}
-		Expect(certs.NewWriter(tx).Set(ctx, &c, nil)).To(Succeed())
+		Expect(certs.NewWriter(tx).Create(ctx, &c, nil)).To(Succeed())
 		return c.Base().Key
 	}
-	tls := func(ca, client *certificate.Key) broker.Transport {
-		return broker.Transport{Variant: broker.TLSTransport{
-			CaCertificate:     ca,
+	transport := func(ca, client *certificate.Key) tls.Transport {
+		t := tls.TLS{
+			ServerTrust:       tls.ServerTrust{Variant: tls.SystemRootsServerTrust{}},
 			ClientCertificate: client,
-		}}
+		}
+		if ca != nil {
+			t.ServerTrust.Variant = tls.CertificateAuthorityServerTrust{
+				Certificate: *ca,
+			}
+		}
+		return tls.Transport{Variant: tls.TLSTransport{TLS: t}}
 	}
 	create := func(ctx context.Context) broker.Broker {
 		GinkgoHelper()
@@ -250,15 +259,15 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
-		It("Should mint a key, store the broker, and write an unknown status", func(
+		It("Should mint a key, store the broker, and write a pending status", func(
 			ctx SpecContext,
 		) {
 			b := create(ctx)
 			Expect(b.Key).ToNot(Equal(uuid.Nil()))
 			Expect(retrieve(ctx, b.Key)).To(Equal(b))
 			st := retrieveStatus(ctx, b.Key)
-			Expect(st.Variant).To(Equal(status.VariantWarning))
-			Expect(st.Message).To(Equal("Status unknown"))
+			Expect(st.Variant).To(Equal(status.VariantInfo))
+			Expect(st.Message).To(Equal("Waiting for the Driver"))
 			Expect(st.Name).To(Equal(b.Name))
 			Expect(st.Details.Broker).To(Equal(b.Key))
 			Expect(st.Details.Rack).To(Equal(b.Rack))
@@ -345,7 +354,7 @@ var _ = Describe("Service", func() {
 					Exists(ctx, tx)).To(BeFalse())
 			},
 			Entry("no name", func(b *broker.Broker) { b.Name = "" }, "name"),
-			Entry("no host", func(b *broker.Broker) { b.Host = "" }, "host"),
+			Entry("no host", func(b *broker.Broker) { b.Address.Host = "" }, "host"),
 			Entry("a keep alive of a fraction of a second", func(b *broker.Broker) {
 				b.KeepAlive = 1500 * telem.Millisecond
 			}, "keep_alive"),
@@ -411,7 +420,7 @@ var _ = Describe("Service", func() {
 	Describe("Certificates", func() {
 		It("Should store TLS with no certificates", func(ctx SpecContext) {
 			b := newBroker()
-			b.Transport = tls(nil, nil)
+			b.Transport = transport(nil, nil)
 			Expect(svc.NewWriter(tx).Create(ctx, &b)).To(Succeed())
 			Expect(retrieve(ctx, b.Key).Transport).To(Equal(b.Transport))
 		})
@@ -422,7 +431,7 @@ var _ = Describe("Service", func() {
 			ca := createFileCertificate(ctx, rackSvc.EmbeddedKey, false)
 			client := createFileCertificate(ctx, rackSvc.EmbeddedKey, true)
 			b := newBroker()
-			b.Transport = tls(&ca, &client)
+			b.Transport = transport(&ca, &client)
 			Expect(svc.NewWriter(tx).Create(ctx, &b)).To(Succeed())
 			Expect(retrieve(ctx, b.Key).Transport).To(Equal(b.Transport))
 		})
@@ -431,7 +440,7 @@ var _ = Describe("Service", func() {
 			other := createRack(ctx, broker.Integration)
 			ca := createFileCertificate(ctx, other, false)
 			b := newBroker()
-			b.Transport = tls(&ca, nil)
+			b.Transport = transport(&ca, nil)
 			Expect(svc.NewWriter(tx).Create(ctx, &b)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
@@ -447,16 +456,18 @@ var _ = Describe("Service", func() {
 		) {
 			client := createFileCertificate(ctx, rackSvc.EmbeddedKey, false)
 			b := newBroker()
-			b.Transport = tls(nil, &client)
+			b.Transport = transport(nil, &client)
 			Expect(svc.NewWriter(tx).Create(ctx, &b)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("holds no private key")),
+				MatchError(ContainSubstring(
+					"transport.client_certificate: certificate has no private key",
+				)),
 			))
 		})
 
 		It("Should reject a missing client certificate", func(ctx SpecContext) {
 			b := newBroker()
-			b.Transport = tls(nil, new(uuid.New()))
+			b.Transport = transport(nil, new(uuid.New()))
 			Expect(svc.NewWriter(tx).Create(ctx, &b)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("transport.client_certificate")),
@@ -465,7 +476,7 @@ var _ = Describe("Service", func() {
 
 		It("Should reject a missing CA certificate", func(ctx SpecContext) {
 			b := newBroker()
-			b.Transport = tls(new(uuid.New()), nil)
+			b.Transport = transport(new(uuid.New()), nil)
 			Expect(svc.NewWriter(tx).Create(ctx, &b)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("transport.certificates")),
@@ -477,7 +488,7 @@ var _ = Describe("Service", func() {
 		) {
 			ca := createFileCertificate(ctx, rackSvc.EmbeddedKey, false)
 			b := newBroker()
-			b.Transport = tls(&ca, nil)
+			b.Transport = transport(&ca, nil)
 			Expect(svc.NewWriter(tx).Create(ctx, &b)).To(Succeed())
 			Expect(certs.NewWriter(tx).Delete(ctx, ca)).To(MatchError(
 				ContainSubstring("because mqtt_broker %s references it", b.Key),
@@ -551,7 +562,7 @@ var _ = Describe("Service", func() {
 	Describe("Apply", func() {
 		set := func(path string, value any) broker.Action {
 			return broker.NewSetAction(broker.SetPayload{
-				Path:  []string{path},
+				Path:  strings.Split(path, "."),
 				Value: value,
 			})
 		}
@@ -562,21 +573,22 @@ var _ = Describe("Service", func() {
 			b := create(ctx)
 			Expect(svc.NewWriter(tx).Apply(ctx, b.Key, set("name", "Mixer"))).
 				To(Succeed())
-			Expect(svc.NewWriter(tx).Apply(ctx, b.Key, set("port", 8883))).
+			Expect(svc.NewWriter(tx).Apply(ctx, b.Key, set("address.port", 8883))).
 				To(Succeed())
 			got := retrieve(ctx, b.Key)
 			Expect(got.Name).To(Equal("Mixer"))
-			Expect(got.Port).To(HaveValue(Equal(uint16(8883))))
-			Expect(got.Host).To(Equal(b.Host))
+			Expect(got.Address.Port).To(HaveValue(Equal(uint16(8883))))
+			Expect(got.Address.Host).To(Equal(b.Address.Host))
 			Expect(retrieveStatus(ctx, b.Key).Name).To(Equal("Mixer"))
 		})
 
 		It("Should clear the port on a nil set", func(ctx SpecContext) {
 			b := newBroker()
-			b.Port = new(uint16(8883))
+			b.Address.Port = new(uint16(8883))
 			Expect(svc.NewWriter(tx).Create(ctx, &b)).To(Succeed())
-			Expect(svc.NewWriter(tx).Apply(ctx, b.Key, set("port", nil))).To(Succeed())
-			Expect(retrieve(ctx, b.Key).Port).To(BeNil())
+			Expect(svc.NewWriter(tx).Apply(ctx, b.Key, set("address.port", nil))).
+				To(Succeed())
+			Expect(retrieve(ctx, b.Key).Address.Port).To(BeNil())
 		})
 
 		It("Should write the connection and keep the bindings", func(
@@ -612,7 +624,7 @@ var _ = Describe("Service", func() {
 				set("edge_commands", edgeCommands),
 			)).To(Succeed())
 			got := retrieve(ctx, b.Key)
-			Expect(got.Host).To(Equal(b.Host))
+			Expect(got.Address).To(Equal(b.Address))
 			Expect(got.Reads).To(Equal(reads))
 			Expect(got.Writes).To(Equal(writes))
 			Expect(got.EdgeCommands).To(Equal(edgeCommands))
@@ -630,7 +642,7 @@ var _ = Describe("Service", func() {
 		) {
 			ca := createFileCertificate(ctx, rackSvc.EmbeddedKey, false)
 			b := newBroker()
-			b.Transport = tls(&ca, nil)
+			b.Transport = transport(&ca, nil)
 			Expect(svc.NewWriter(tx).Create(ctx, &b)).To(Succeed())
 			r := createRack(ctx, broker.Integration)
 			Expect(svc.NewWriter(tx).Apply(ctx, b.Key, set("rack", r))).
@@ -680,7 +692,7 @@ var _ = Describe("Service", func() {
 				ctx,
 				b.Key,
 				set("name", "Mixer"),
-				set("host", "tcp://bad host"),
+				set("address.host", "tcp://bad host"),
 			)).To(MatchError(validate.ErrValidation))
 			Expect(retrieve(ctx, b.Key).Name).To(Equal(b.Name))
 		})

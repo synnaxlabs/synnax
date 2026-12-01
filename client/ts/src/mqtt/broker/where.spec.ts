@@ -48,7 +48,12 @@ describe("whereZ", () => {
 describe("compareCursors", () => {
   const [low, high] = [uuid.create(), uuid.create()].sort(compare.uuids);
   const record = (key: string, name: string): mqtt.broker.Broker =>
-    mqtt.broker.brokerZ.parse({ key, rack: 1, name, host: "mqtt.example.com" });
+    mqtt.broker.brokerZ.parse({
+      key,
+      rack: 1,
+      name,
+      address: { host: "mqtt.example.com" },
+    });
 
   it("should order names by lower case, then by key", () => {
     const order: mqtt.broker.Order = { field: "name", descending: false };

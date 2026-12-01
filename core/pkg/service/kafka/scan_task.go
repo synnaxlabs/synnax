@@ -14,6 +14,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
+	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -98,17 +99,7 @@ func (s scanner) Exec(
 		if err != nil {
 			return nil, err
 		}
-		topics, err := browseTopics(ctx, conn)
-		if err != nil {
-			return nil, err
-		}
-		kept, truncated, err := driver.Fit(browseResult{}, [][]browsedTopic{topics})
-		if err != nil {
-			return nil, err
-		}
-		return msgpack.NewEncodedJSON(
-			browseResult{Topics: kept[0], Truncated: truncated},
-		)
+		return browse(ctx, conn)
 	case sampleCommand:
 		var args sampleArgs
 		if err := unmarshalArgs(cmd, &args); err != nil {
@@ -118,13 +109,35 @@ func (s scanner) Exec(
 		if err != nil {
 			return nil, err
 		}
-		res, err := sampleTopics(ctx, conn, args)
-		if err != nil {
-			return nil, err
-		}
-		return msgpack.NewEncodedJSON(res)
+		return sample(ctx, conn, args.sampleOptions)
 	}
 	return nil, driver.ErrUnsupportedCommand
+}
+
+// browse answers a browse command for the cluster of conn.
+func browse(ctx context.Context, conn connection) (msgpack.EncodedJSON, error) {
+	topics, err := browseTopics(ctx, conn)
+	if err != nil {
+		return nil, err
+	}
+	kept, truncated, err := driver.Fit(browseResult{}, [][]browsedTopic{topics})
+	if err != nil {
+		return nil, err
+	}
+	return msgpack.NewEncodedJSON(browseResult{Topics: kept[0], Truncated: truncated})
+}
+
+// sample answers a sample command for the cluster of conn.
+func sample(
+	ctx context.Context,
+	conn connection,
+	opts sampleOptions,
+) (msgpack.EncodedJSON, error) {
+	res, err := sampleTopics(ctx, conn, opts)
+	if err != nil {
+		return nil, err
+	}
+	return msgpack.NewEncodedJSON(res)
 }
 
 // unmarshalArgs decodes the arguments of cmd into args.
@@ -151,7 +164,7 @@ func validateScanConfig(cfg *ScanConfig) error {
 	}
 	if cfg.Rate.Period() <= 0 {
 		return errors.Wrapf(
-			validate.ErrValidation, "rate: %s is too high", cfg.Rate,
+			validate.ErrValidation, "rate: %v is too high", cfg.Rate,
 		)
 	}
 	return nil
@@ -165,6 +178,27 @@ func (f *factory) configureScan(t task.Task) (*driver.ScanTask, bool, error) {
 	}
 	if err := validateScanConfig(&cfg); err != nil {
 		return nil, false, err
+	}
+	if f.cfg.Typed {
+		st, err := driver.NewScanTask(driver.ScanTaskConfig[
+			cluster.Key,
+			cluster.Cluster,
+			cluster.StatusDetails,
+		]{
+			Instrumentation:    f.cfg.Child("scan"),
+			Scanner:            clusterScanner{cfg: f.cfg, rack: t.Rack},
+			DB:                 f.cfg.DB,
+			Status:             f.cfg.Status,
+			Resources:          clusterResources(f.cfg.Clusters, t.Rack),
+			ReachableMessage:   "Cluster connected",
+			UnreachableMessage: "Failed to connect",
+			Task:               t,
+			Interval:           cfg.Rate.Period().Duration(),
+		})
+		if err != nil {
+			return nil, false, err
+		}
+		return st, !cfg.Disabled, nil
 	}
 	st, err := driver.NewScanTask(driver.DeviceScanTaskConfig{
 		Instrumentation: f.cfg.Child("scan"),

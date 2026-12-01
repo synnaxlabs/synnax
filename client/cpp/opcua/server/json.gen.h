@@ -50,7 +50,7 @@ inline x::json::json SecuredChannel::to_json() const {
 }
 
 inline Connection Connection::parse(x::json::Parser parser) {
-    return Connection{
+    Connection result{
         .endpoint = parser.required_field<std::string>("endpoint"),
         .auth = parser.has("auth") ? parse_auth(parser.child("auth"))
                                    : Auth{AnonymousAuth{}},
@@ -72,6 +72,26 @@ inline Connection Connection::parse(x::json::Parser parser) {
             "read_node_timeout"
         ),
     };
+    if (!parser.field_has_err("client_timeout") &&
+        result.client_timeout.nanoseconds() < 100000000)
+        parser.field_err("client_timeout", "must be greater than or equal to 100ms");
+    if (!parser.field_has_err("secure_channel_lifetime") &&
+        result.secure_channel_lifetime.nanoseconds() < 1000000000)
+        parser.field_err(
+            "secure_channel_lifetime",
+            "must be greater than or equal to 1s"
+        );
+    if (!parser.field_has_err("secure_channel_lifetime") &&
+        result.secure_channel_lifetime.nanoseconds() % 1000000 != 0)
+        parser.field_err("secure_channel_lifetime", "must be a multiple of 1ms");
+    if (!parser.field_has_err("session_timeout") &&
+        result.session_timeout.nanoseconds() < 1000000000)
+        parser.field_err("session_timeout", "must be greater than or equal to 1s");
+    if (result.read_node_timeout.has_value() &&
+        !parser.field_has_err("read_node_timeout") &&
+        result.read_node_timeout->nanoseconds() <= 0)
+        parser.field_err("read_node_timeout", "must be greater than 0s");
+    return result;
 }
 
 inline x::json::json Connection::to_json() const {
@@ -88,13 +108,16 @@ inline x::json::json Connection::to_json() const {
 }
 
 inline Read Read::parse(x::json::Parser parser) {
-    return Read{
+    Read result{
         .key = parser.field<std::string>("key"),
         .node = parser.required_field<std::string>("node"),
         .field = parser.field<std::string>("field", ""),
         .index = parser.required_field<::synnax::channel::Key>("index"),
         .channel = parser.required_field<::synnax::channel::Key>("channel"),
     };
+    if (!parser.field_has_err("node") && result.node.size() > 4096)
+        parser.field_err("node", "must be at most 4096 bytes long");
+    return result;
 }
 
 inline x::json::json Read::to_json() const {
@@ -108,11 +131,14 @@ inline x::json::json Read::to_json() const {
 }
 
 inline Write Write::parse(x::json::Parser parser) {
-    return Write{
+    Write result{
         .key = parser.field<std::string>("key"),
         .node = parser.required_field<std::string>("node"),
         .channel = parser.required_field<::synnax::channel::Key>("channel"),
     };
+    if (!parser.field_has_err("node") && result.node.size() > 4096)
+        parser.field_err("node", "must be at most 4096 bytes long");
+    return result;
 }
 
 inline x::json::json Write::to_json() const {
@@ -140,7 +166,7 @@ inline x::json::json StatusDetails::to_json() const {
 }
 
 inline Server Server::parse(x::json::Parser parser) {
-    return Server{
+    Server result{
         .key = parser.field<Key>("key", x::uuid::create()),
         .rack = parser.required_field<::synnax::rack::Key>("rack"),
         .name = parser.required_field<std::string>("name"),
@@ -158,6 +184,23 @@ inline Server Server::parse(x::json::Parser parser) {
             }(),
         .status = parser.field<std::optional<Status>>("status"),
     };
+    if (!parser.field_has_err("reads"))
+        x::json::check_unique(
+            parser,
+            "reads",
+            "channel",
+            result.reads,
+            [](const auto &item) { return item.channel; }
+        );
+    if (!parser.field_has_err("writes"))
+        x::json::check_unique(
+            parser,
+            "writes",
+            "channel",
+            result.writes,
+            [](const auto &item) { return item.channel; }
+        );
+    return result;
 }
 
 inline x::json::json Server::to_json() const {

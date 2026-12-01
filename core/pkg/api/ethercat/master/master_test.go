@@ -10,6 +10,7 @@
 package master_test
 
 import (
+	"slices"
 	"strconv"
 	"uuid"
 
@@ -255,7 +256,82 @@ var _ = Describe("Service", func() {
 				},
 				"order: a search sorts by relevance: validation error",
 			),
+			Entry(
+				"that sorts by an unknown field",
+				apimaster.RetrieveRequest{
+					Order: &apimaster.Order{Field: "color"},
+				},
+				`order.field: "color" is not a field to sort by: validation error`,
+			),
 		)
+
+		Describe("Order", func() {
+			var (
+				prefix string
+				byName []master.Key
+			)
+			BeforeEach(func(ctx SpecContext) {
+				prefix = uuid.New().String()
+				named := func(name string) master.Key {
+					GinkgoHelper()
+					return createMaster(ctx, func(r *master.Master) {
+						r.Name = prefix + name
+					}).Key
+				}
+				beta := named("beta")
+				alpha := named("Alpha")
+				gamma := named("Gamma")
+				byName = []master.Key{alpha, beta, gamma}
+				grantRetrieve(ctx)
+			})
+			page := func(ctx SpecContext, order apimaster.Order) []master.Key {
+				GinkgoHelper()
+				var (
+					keys  []master.Key
+					after *apimaster.Cursor
+				)
+				for {
+					res := MustSucceed(retrieve(
+						testutil.AuthedCtx(ctx, u),
+						apimaster.RetrieveRequest{
+							Where: &master.Where{Name: &filter.String{
+								In: []string{
+									prefix + "beta",
+									prefix + "Alpha",
+									prefix + "Gamma",
+								},
+							}},
+							Order: &order,
+							After: after,
+							Limit: new(uint32(1)),
+						},
+					))
+					if len(res.Masters) == 0 {
+						return keys
+					}
+					last := res.Masters[len(res.Masters)-1]
+					keys = append(keys, last.Key)
+					Expect(len(keys)).To(BeNumerically("<=", len(byName)))
+					after = &apimaster.Cursor{Key: last.Key, Name: &last.Name}
+				}
+			}
+
+			DescribeTable("Should page by name, ignoring case",
+				func(ctx SpecContext, descending bool) {
+					order := apimaster.Order{
+						Field:      apimaster.OrderFieldName,
+						Descending: descending,
+					}
+					want := slices.Clone(byName)
+					if descending {
+						slices.Reverse(want)
+					}
+					Expect(page(ctx, order)).To(Equal(want))
+				},
+				Entry("in ascending order", false),
+				Entry("in descending order", true),
+			)
+		})
 
 		It("Should reject a named master when retrieve is not granted", func(
 			ctx SpecContext,

@@ -43,9 +43,8 @@ Method enum {
 
 Header struct {
     name  string {
-        @doc value         "is the header name."
-        @go validate       pattern "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$" "Header name must be a token, with no spaces or separators"
-        @validate required
+        @doc value   "is the header name."
+        @go validate pattern "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$" "Header name must be a token, with no spaces or separators"
     }
     value string = "" {
         @doc value   "is the header value."
@@ -58,8 +57,7 @@ Header struct {
 
 QueryParam struct {
     parameter string {
-        @doc value         "is the parameter name."
-        @validate required
+        @doc value "is the parameter name."
     }
     value     string = "" {
         @doc value "is the parameter value."

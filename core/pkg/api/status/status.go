@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package status exposes statuses to clients of the Core API. Clients set, retrieve,
+// and delete statuses through it.
 package status
 
 import (
@@ -16,6 +18,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -111,7 +114,10 @@ func resolveDetails(s *status.Status[any]) error {
 		resource.TypeSiftEnvironment,
 		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
 		resource.TypeMqttBroker,
-		resource.TypeKafkaCluster:
+		resource.TypeKafkaCluster,
+		resource.TypeTCPServer,
+		resource.TypeUDPSocket,
+		resource.TypeSerialPort:
 	}
 	return err
 }
@@ -245,21 +251,27 @@ func (s *Service) Retrieve(
 	return res, nil
 }
 
-// RenameRequest names the status to rename and the name to give it.
-type RenameRequest struct {
-	// Name is the new name. It must not be empty.
-	Name string `json:"name"`
-	// Key selects the status to rename.
-	Key status.Key `json:"key"`
-}
+// DispatchRequest carries an action sequence to apply to a single status. DispatchKey
+// is a client-generated identifier for the batch, echoed on the broadcast so the sender
+// recognizes its own echo.
+type DispatchRequest = actions.DispatchRequest[status.Key, status.Action]
 
-// Rename renames the status.
-func (s *Service) Rename(
+// DispatchResponse carries the actions that the Core added to a dispatch.
+type DispatchResponse = actions.DispatchResponse[status.Action]
+
+// Dispatch applies the action sequence to the target status atomically. Subscribers to
+// the status action signals receive the sequence after the transaction commits.
+func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
-	req RenameRequest,
-) (struct{}, error) {
-	return struct{}{}, s.internal.NewWriter(tx).Rename(ctx, req.Key, req.Name)
+	req DispatchRequest,
+) (DispatchResponse, error) {
+	if err := s.internal.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		Apply(ctx, req.Key, req.Actions...); err != nil {
+		return DispatchResponse{}, err
+	}
+	return DispatchResponse{Actions: []status.Action{}}, nil
 }
 
 type DeleteRequest struct {

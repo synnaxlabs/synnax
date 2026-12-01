@@ -45,7 +45,10 @@ var (
 	apiSvc *apiserver.Service
 	// These handlers run their routes as the API layer binds them.
 	create   freighter.UnaryHandler[apiserver.CreateRequest, apiserver.CreateResponse]
-	update   freighter.UnaryHandler[apiserver.UpdateRequest, struct{}]
+	dispatch freighter.UnaryHandler[
+		apiserver.DispatchRequest,
+		apiserver.DispatchResponse,
+	]
 	del      freighter.UnaryHandler[apiserver.DeleteRequest, struct{}]
 	retrieve freighter.UnaryHandler[
 		apiserver.RetrieveRequest,
@@ -57,7 +60,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	svc = MustOpen(svctestutil.OpenLayer(ctx, node))
+	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 	apiSvc = MustSucceed(apiserver.NewService(apiserver.ServiceConfig{
 		Server: svc.HTTP.Servers,
 		Status: svc.Status,
@@ -68,7 +71,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Held: apiauth.HeldTables(),
 	}))
 	create = bind.Write(binder, apiSvc.Create)
-	update = bind.Write(binder, apiSvc.Update)
+	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	del = bind.Write(binder, apiSvc.Delete)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 })

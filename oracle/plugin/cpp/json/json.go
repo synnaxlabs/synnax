@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package json is the Oracle plugin that generates JSON parse and serialize functions
+// for the generated C++ types.
 package json
 
 import (
@@ -35,6 +37,7 @@ import (
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
+	xtelem "github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -343,11 +346,15 @@ func (p *Plugin) processStruct(
 	for _, field := range fields {
 		serializer.Fields = append(serializer.Fields, p.processField(field, s, data))
 	}
-	serializer.Checks = append(
-		lessThans(s, data.table),
-		patternChecks(checked, data)...,
-	)
+	serializer.Checks = append(lessThans(s, data.table), ruleChecks(checked, data)...)
 	return serializer, nil
+}
+
+// ruleChecks returns the checks of the @validate rules on fields.
+func ruleChecks(fields []resolution.Field, data *templateData) []checkData {
+	checks := append(patternChecks(fields, data), numberChecks(fields, data)...)
+	checks = append(checks, lengthChecks(fields, data)...)
+	return append(checks, listChecks(fields, data)...)
 }
 
 // lessThans returns the checks of the `@cpp validate lt` rules on the fields of s,
@@ -389,14 +396,8 @@ func patternChecks(fields []resolution.Field, data *templateData) []checkData {
 		}
 		data.AddSystem("regex")
 		key := casing.FieldSnake(f.Name)
-		member := "result." + memberName(f)
+		value, guard := checkTarget(f)
 		patternVar := memberName(f) + "_pattern"
-		value := member
-		guard := fmt.Sprintf(`!parser.field_has_err("%s") && `, key)
-		if f.Optional {
-			value = "*" + member
-			guard = member + ".has_value() && " + guard
-		}
 		invalid := fmt.Sprintf(
 			"%s!std::regex_search(%s, %s)", guard, value, patternVar,
 		)
@@ -413,6 +414,258 @@ func patternChecks(fields []resolution.Field, data *templateData) []checkData {
 		})
 	}
 	return checks
+}
+
+// checkTarget returns the parsed value of f and the guard that skips its checks when f
+// failed to parse or, if optional, is absent.
+func checkTarget(f resolution.Field) (value, guard string) {
+	member := "result." + memberName(f)
+	value = member
+	guard = fmt.Sprintf(`!parser.field_has_err("%s") && `, casing.FieldSnake(f.Name))
+	if f.Optional {
+		value = "*" + member
+		guard = member + ".has_value() && " + guard
+	}
+	return value, guard
+}
+
+// numberChecks returns the checks of the min, gt, max, finite, and multiple_of rules on
+// the number fields of fields. A TimeSpan compares its nanoseconds and a Rate its
+// hertz.
+func numberChecks(fields []resolution.Field, data *templateData) []checkData {
+	var checks []checkData
+	for _, f := range fields {
+		base := resolution.PrimitiveBase(f.Type, data.table)
+		if !resolution.IsNumberPrimitive(base) {
+			continue
+		}
+		rules := validation.FieldRules(f, data.table)
+		value, guard := checkTarget(f)
+		value, literal := numberValue(f, base, value, data)
+		add := func(invalid, message string) {
+			checks = append(checks, checkData{
+				Invalid: guard + invalid,
+				Key:     casing.FieldSnake(f.Name),
+				Message: strconv.Quote(message),
+			})
+		}
+		if rules.Min != nil {
+			add(
+				fmt.Sprintf("%s < %s", value, numberLiteral(rules.Min)),
+				"must be greater than or equal to "+literal(rules.Min),
+			)
+		}
+		if rules.GT != nil {
+			add(
+				fmt.Sprintf("%s <= %s", value, numberLiteral(rules.GT)),
+				"must be greater than "+literal(rules.GT),
+			)
+		}
+		if rules.Max != nil {
+			add(
+				fmt.Sprintf("%s > %s", value, numberLiteral(rules.Max)),
+				"must be less than or equal to "+literal(rules.Max),
+			)
+		}
+		if rules.Finite {
+			data.AddSystem("cmath")
+			add(fmt.Sprintf("!std::isfinite(%s)", value), "must be finite")
+		}
+		if rules.MultipleOf != nil {
+			step := numberLiteral(rules.MultipleOf)
+			invalid := fmt.Sprintf("%s %% %s != 0", value, step)
+			if base == "float32" || base == "float64" {
+				data.AddSystem("cmath")
+				invalid = fmt.Sprintf("std::fmod(%s, %s) != 0", value, step)
+			}
+			add(invalid, "must be a multiple of "+literal(rules.MultipleOf))
+		}
+	}
+	return checks
+}
+
+// numberValue returns the expression that a number rule on f compares, given its parsed
+// value, and the function that renders a rule bound in a message.
+func numberValue(
+	f resolution.Field,
+	base, value string,
+	data *templateData,
+) (string, func(*validation.Number) string) {
+	literal := numberLiteral
+	if base == "float32" || base == "float64" {
+		literal = floatLiteral
+	}
+	access := memberAccess(f)
+	switch {
+	case telem.IsTimeSpan(f.Type, data.table, "cpp"):
+		return access + "nanoseconds()", spanLiteral
+	case telem.IsRate(f.Type, data.table, "cpp"):
+		return access + "hz()", literal
+	}
+	return value, literal
+}
+
+// lengthChecks returns the checks of the min_length, max_length, and max_bytes rules on
+// the string and bytes fields of fields.
+func lengthChecks(fields []resolution.Field, data *templateData) []checkData {
+	var checks []checkData
+	for _, f := range fields {
+		base := resolution.PrimitiveBase(f.Type, data.table)
+		if !resolution.IsStringPrimitive(base) && base != "bytes" {
+			continue
+		}
+		rules := validation.FieldRules(f, data.table)
+		value, guard := checkTarget(f)
+		access := memberAccess(f)
+		if telem.IsDataType(f.Type, data.table, "cpp") {
+			value = access + "name()"
+			access = value + "."
+		}
+		add := func(invalid, message string) {
+			checks = append(checks, checkData{
+				Invalid: guard + invalid,
+				Key:     casing.FieldSnake(f.Name),
+				Message: strconv.Quote(message),
+			})
+		}
+		if base == "bytes" {
+			if rules.MinLength != nil {
+				add(
+					fmt.Sprintf("%ssize() < %d", access, *rules.MinLength),
+					fmt.Sprintf("must be at least %d bytes long", *rules.MinLength),
+				)
+			}
+			continue
+		}
+		stringChecks(rules, value, access, add)
+	}
+	return checks
+}
+
+// stringChecks adds the length checks of rules on a string value to add, given the
+// prefix that accesses its members. A length counts UTF-8 code points. As in Go, a
+// min_length of 1 refuses an empty string unless required parse refuses it already.
+func stringChecks(
+	rules *validation.Rules,
+	value, access string,
+	add func(invalid, message string),
+) {
+	chars := fmt.Sprintf("x::json::code_points(%s)", value)
+	switch {
+	case rules.MinLength != nil && *rules.MinLength > 1:
+		add(
+			fmt.Sprintf("%s < %d", chars, *rules.MinLength),
+			fmt.Sprintf("must be at least %d characters long", *rules.MinLength),
+		)
+	case rules.MinLength != nil && *rules.MinLength == 1 && !rules.Required:
+		add(access+"empty()", "This field is required")
+	}
+	if rules.MaxLength != nil {
+		add(
+			fmt.Sprintf("%s > %d", chars, *rules.MaxLength),
+			fmt.Sprintf("must be at most %d characters long", *rules.MaxLength),
+		)
+	}
+	if rules.MaxBytes != nil {
+		add(
+			fmt.Sprintf("%ssize() > %d", access, *rules.MaxBytes),
+			fmt.Sprintf("must be at most %d bytes long", *rules.MaxBytes),
+		)
+	}
+}
+
+// memberAccess returns the prefix that accesses the members of f's parsed value.
+func memberAccess(f resolution.Field) string {
+	if f.Optional {
+		return "result." + memberName(f) + "->"
+	}
+	return "result." + memberName(f) + "."
+}
+
+// listChecks returns the checks of the min_length, unique, and increasing rules on the
+// list fields of fields. A min_length of 1 is left to required parse.
+func listChecks(fields []resolution.Field, data *templateData) []checkData {
+	var checks []checkData
+	for _, f := range fields {
+		if !validation.IsList(f.Type) {
+			continue
+		}
+		rules := validation.FieldRules(f, data.table)
+		value, guard := checkTarget(f)
+		key := casing.FieldSnake(f.Name)
+		if rules.MinLength != nil && *rules.MinLength > 1 {
+			checks = append(checks, checkData{
+				Invalid: fmt.Sprintf(
+					"%s%ssize() < %d", guard, memberAccess(f), *rules.MinLength,
+				),
+				Key: key,
+				Message: strconv.Quote(
+					fmt.Sprintf("must hold at least %d items", *rules.MinLength),
+				),
+			})
+		}
+		call := func(check, itemKey, member string) {
+			checks = append(checks, checkData{
+				Invalid: strings.TrimSuffix(guard, " && "),
+				Call: fmt.Sprintf(
+					`x::json::%s(parser, "%s", "%s", %s, `+
+						`[](const auto &item) { return item%s; })`,
+					check, key, itemKey, value, member,
+				),
+			})
+		}
+		itemFields := listItemFields(f, data.table)
+		for _, name := range rules.Unique {
+			if k, ok := itemFields[name]; ok {
+				call("check_unique", casing.FieldSnake(name), "."+memberName(k))
+			}
+		}
+		if rules.Increasing == nil {
+			continue
+		}
+		if name := *rules.Increasing; name == "" {
+			call("check_increasing", "", "")
+		} else if k, ok := itemFields[name]; ok {
+			call("check_increasing", casing.FieldSnake(name), "."+memberName(k))
+		}
+	}
+	return checks
+}
+
+// listItemFields returns the fields of the struct items of the list field f by name.
+func listItemFields(
+	f resolution.Field,
+	table *resolution.Table,
+) map[string]resolution.Field {
+	item, ok := f.Type.TypeArgs[0].Resolve(table)
+	if !ok {
+		return nil
+	}
+	return lo.KeyBy(
+		resolution.UnifiedFields(item, table),
+		func(f resolution.Field) string { return f.Name },
+	)
+}
+
+// numberLiteral renders n as a C++ literal.
+func numberLiteral(n *validation.Number) string {
+	if n.IsInt {
+		return strconv.FormatInt(n.Int, 10)
+	}
+	return strconv.FormatFloat(n.Float, 'g', -1, 64)
+}
+
+// floatLiteral renders n as Go formats a float in a validation message, such as 1e+09.
+func floatLiteral(n *validation.Number) string {
+	if n.IsInt {
+		return strconv.FormatFloat(float64(n.Int), 'g', -1, 64)
+	}
+	return strconv.FormatFloat(n.Float, 'g', -1, 64)
+}
+
+// spanLiteral renders n nanoseconds as Go renders a TimeSpan, such as 4s 294ms.
+func spanLiteral(n *validation.Number) string {
+	return xtelem.TimeSpan(n.Int).String()
 }
 
 // serializerTypeParams returns the type parameters of form that have no default.
@@ -1425,6 +1678,9 @@ type serializerData struct {
 // expression Invalid holds. A pattern check also declares the regex PatternVar from
 // the C++ literal Pattern.
 type checkData struct {
+	// Call, when set, is the statement that runs when Invalid holds, in place of a
+	// field error.
+	Call       string
 	Invalid    string
 	Key        string
 	Message    string

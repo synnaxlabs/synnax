@@ -12,7 +12,15 @@ import { type record, sleep, TimeSpan } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import { AccessDeniedError, MissingCredentialsError, NotFoundError } from "@/index";
+import {
+  AccessDeniedError,
+  ExpiredTokenError,
+  InvalidCredentialsError,
+  InvalidTokenError,
+  MissingCredentialsError,
+  NotFoundError,
+  SessionEndedError,
+} from "@/index";
 import { query } from "@/query";
 
 const noopError = (_: Error) => {};
@@ -1965,9 +1973,30 @@ describe("delete rollback", () => {
       );
   });
 
+  it("should report a fetch that the Core denies", async () => {
+    const onError = vi.fn();
+    const table = newTable(async () => {
+      throw new AccessDeniedError("denied");
+    }, onError);
+    table.set("k1", doc("a"));
+    table.delete("k1")();
+    await expect
+      .poll(() => onError.mock.calls[0]?.[0])
+      .toEqual(
+        expect.objectContaining({
+          message: "failed to refetch entries",
+          cause: expect.objectContaining({ message: "denied" }),
+        }),
+      );
+  });
+
   it.each([
     ["cannot reach the Core", () => new Unreachable()],
     ["runs after a logout", () => new MissingCredentialsError()],
+    ["runs with an invalid token", () => new InvalidTokenError()],
+    ["runs with an expired token", () => new ExpiredTokenError()],
+    ["runs after its session ended", () => new SessionEndedError()],
+    ["runs with rejected credentials", () => new InvalidCredentialsError()],
   ])("should not report a fetch that %s", async (_, offline) => {
     const onError = vi.fn();
     const fetch = vi.fn(async (): Promise<Doc[]> => {

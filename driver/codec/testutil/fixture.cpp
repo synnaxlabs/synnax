@@ -95,7 +95,16 @@ Message parse_message(const nlohmann::json &m) {
         .name = m["name"].get<std::string>(),
         .payload = decltype(Message::payload)::parse(parser),
     };
-    EXPECT_TRUE(parser.ok()) << parser.error_json().dump();
+    // A fixture may hold a bit length, name, or delimiter that the schema refuses, to
+    // test the codec's own check of it.
+    for (const auto &err:
+         parser.error_json().value("errors", nlohmann::json::array())) {
+        const auto path = err["path"].get<std::string>();
+        EXPECT_TRUE(
+            path.ends_with("bit_length") || path.ends_with("name") ||
+            path == "delimiter"
+        ) << err.dump();
+    }
     for (const auto &b: m["bindings"])
         msg.bindings.push_back({
             .field = ASSERT_NIL_P(x::uuid::UUID::parse(b["field"].get<std::string>())),

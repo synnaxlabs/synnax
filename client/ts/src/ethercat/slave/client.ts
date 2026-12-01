@@ -49,7 +49,7 @@ export const DELETE_CHANNEL_NAME = "sy_ethercat_slave_delete";
 
 type Stored = Omit<Slave, "status">;
 
-const createReqZ = z.object({ slaves: slaveZ.array() });
+const createReqZ = z.object({ slaves: slaveZ.array(), dispatchKey: z.string() });
 const createResZ = z.object({ slaves: slaveZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
@@ -194,7 +194,7 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Creates the slaves. The Core gives each new slave an unknown status.
+   * Creates the slaves. The Core gives each new slave a pending status.
    * @throws {ValidationError} if a slave is invalid, its rack or master does not
    * exist, or a slave with its key exists.
    */
@@ -206,26 +206,30 @@ export class Client extends query.Retriever<
   ): Promise<Slave | Slave[]> {
     const isSingle = !Array.isArray(slaves);
     const normalized = array.toArray(slaves).map((m) => slaveZ.parse(m));
-    const apply = () => [this.store.set(normalized.map(stripStatus))];
+    const rollbacks = [this.store.set(normalized.map(stripStatus))];
     const { store: statuses } = this.cfg.statuses;
     // A status streamed during the request is newer than the reply.
-    const res = await statuses.track(async (since) => {
-      const res = await query.optimistic({
-        rollbacks: apply(),
-        onOptimistic: opts.onOptimistic,
-        commit: async () =>
-          await this.cfg.unary.send(
-            "/ethercat/slave/create",
-            { slaves: normalized },
-            createReqZ,
-            createResZ,
-          ),
-      });
-      res.slaves.forEach(({ status: st }) => {
-        if (st != null) statuses.ingest(st, { since });
-      });
-      return res;
-    });
+    const res = await this.dispatcher.create(
+      normalized.map(({ key }) => key),
+      async (dispatchKey) =>
+        await statuses.track(async (since) => {
+          const res = await query.optimistic({
+            rollbacks,
+            onOptimistic: opts.onOptimistic,
+            commit: async () =>
+              await this.cfg.unary.send(
+                "/ethercat/slave/create",
+                { slaves: normalized, dispatchKey },
+                createReqZ,
+                createResZ,
+              ),
+          });
+          res.slaves.forEach(({ status: st }) => {
+            if (st != null) statuses.ingest(st, { since });
+          });
+          return res;
+        }),
+    );
     this.store.set(res.slaves.map(stripStatus));
     return isSingle ? res.slaves[0] : res.slaves;
   }

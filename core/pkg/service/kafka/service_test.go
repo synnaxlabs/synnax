@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
@@ -76,13 +77,14 @@ func icdRecord(
 
 var _ = Describe("Service", func() {
 	var (
-		db       *gorp.DB
-		node     testutil.Node
-		channels *channel.Service
-		icds     *icd.Service
-		svc      *kafka.Service
-		tasks    *tasktestutil.Tasks
-		statuses *status.Service
+		db           *gorp.DB
+		node         testutil.Node
+		channels     *channel.Service
+		enumerations *enumeration.Service
+		icds         *icd.Service
+		svc          *kafka.Service
+		tasks        *tasktestutil.Tasks
+		statuses     *status.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
 		// The suite's Core holds a kafka service and a task service of its own.
@@ -97,9 +99,14 @@ var _ = Describe("Service", func() {
 			HostKey: node.Identity.HostKey,
 			Status:  statuses,
 		}))
+		enumerations = MustOpen(enumeration.OpenService(
+			ctx,
+			enumeration.ServiceConfig{DB: db},
+		))
 		icds = MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
-			DB:   db,
-			ImEx: imex.NewService(),
+			DB:          db,
+			ImEx:        imex.NewService(),
+			Enumeration: enumerations,
 		}))
 		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
 		racks := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
@@ -186,10 +193,18 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext, store func(*kafka.Service) config.Store) {
 				s := store(svc)
 				Expect(s.Version()).To(BeEquivalentTo(1))
-				MustSucceed(s.Normalize(ctx, db, 0, msgpack.EncodedJSON{}))
-				MustSucceed(s.Normalize(ctx, db, 1, msgpack.EncodedJSON{}))
+				MustSucceed(
+					MustSucceed(
+						s.Decode(ctx, 0, msgpack.EncodedJSON{}),
+					).Normalize(ctx, db),
+				)
+				MustSucceed(
+					MustSucceed(
+						s.Decode(ctx, 1, msgpack.EncodedJSON{}),
+					).Normalize(ctx, db),
+				)
 				newer := " version 2 is newer than this Core supports (latest: 1)"
-				Expect(s.Normalize(ctx, db, 2, msgpack.EncodedJSON{})).Error().
+				Expect(s.Decode(ctx, 2, msgpack.EncodedJSON{})).Error().
 					To(MatchError(ContainSubstring(s.Type() + newer)))
 			},
 			Entry("read", func(s *kafka.Service) config.Store { return s.Read }),
@@ -516,6 +531,73 @@ var _ = Describe("Service", func() {
 				},
 			)
 
+			Describe("Enumeration", func() {
+				var (
+					valve  enumeration.Enumeration
+					linked string
+				)
+				// setEntries sets the entries of valve.
+				setEntries := func(ctx context.Context, entries ...enumeration.Entry) {
+					GinkgoHelper()
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return enumerations.NewWriter(tx).Apply(
+							ctx,
+							valve.Key,
+							enumeration.NewSetAction(enumeration.SetPayload{
+								Path:  []string{"entries"},
+								Value: entries,
+							}),
+						)
+					})).To(Succeed())
+				}
+				BeforeEach(func(ctx SpecContext) {
+					created := []enumeration.Enumeration{{
+						Name: "Valve",
+						Entries: []enumeration.Entry{
+							{Key: "closed", Value: 0, Name: "Closed"},
+							{Key: "open", Value: 1, Name: "Open"},
+						},
+					}}
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return enumerations.NewWriter(tx).CreateMany(ctx, created)
+					})).To(Succeed())
+					valve = created[0]
+					statesPath := pointerPath(f.m, 1)
+					statesPath[len(statesPath)-1] = "states"
+					set(ctx, statesPath, icd.States{
+						Enumeration: valve.Key,
+						Words:       []icd.Word{{Text: "OPEN", Entry: "open"}},
+					})
+					linked = hash(ctx)
+				})
+
+				It("Should change when the value of an entry that a read field names "+
+					"changes, and not when its name changes", func(ctx SpecContext) {
+					setEntries(
+						ctx,
+						enumeration.Entry{Key: "closed", Value: 0, Name: "Shut"},
+						enumeration.Entry{Key: "open", Value: 1, Name: "Opened"},
+					)
+					Expect(hash(ctx)).To(Equal(linked))
+					setEntries(
+						ctx,
+						enumeration.Entry{Key: "closed", Value: 0, Name: "Shut"},
+						enumeration.Entry{Key: "open", Value: 2, Name: "Opened"},
+					)
+					Expect(hash(ctx)).ToNot(Equal(linked))
+				})
+
+				It("Should change when an entry that a read field names is removed",
+					func(ctx SpecContext) {
+						setEntries(
+							ctx,
+							enumeration.Entry{Key: "closed", Value: 0, Name: "Closed"},
+						)
+						Expect(hash(ctx)).ToNot(Equal(linked))
+					},
+				)
+			})
+
 			It("Should drop the binding of a removed field from the records of each "+
 				"topic", func(ctx SpecContext) {
 				// topic returns a topic whose one record binds temp and state.
@@ -646,7 +728,11 @@ var _ = Describe("Service", func() {
 				func(ctx SpecContext) {
 					idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
 					value := createChannel(ctx, telem.Float32T, idx)
-					data := MustSucceed(svc.Read.Normalize(ctx, db, 0, v0(idx, value)))
+					data := MustSucceed(
+						MustSucceed(
+							svc.Read.Decode(ctx, 0, v0(idx, value)),
+						).Normalize(ctx, db),
+					)
 					key := MustSucceed(tasks.Create(ctx, svc.Read, data))
 					stored := MustSucceed(svc.Read.Read(ctx, db, key))
 					Expect(stored).ToNot(HaveKey("inline"))
@@ -691,11 +777,36 @@ var _ = Describe("Service", func() {
 				},
 			)
 
+			It("Should refuse deleting the channel of a moved field and list the task "+
+				"as its write use", func(ctx SpecContext) {
+				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
+				value := createChannel(ctx, telem.Float32T, idx)
+				data := MustSucceed(
+					MustSucceed(
+						svc.Read.Decode(ctx, 0, v0(idx, value)),
+					).Normalize(ctx, db),
+				)
+				key := MustSucceed(tasks.Create(ctx, svc.Read, data))
+				holder := gorp.NewTarget("kafka_read_config", key)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channels.NewWriter(tx).Delete(ctx, value.Key(), false)
+				})).To(MatchError(gorp.RestrictError{
+					Target:    gorp.NewTarget("channel", value.Key()),
+					Holder:    holder,
+					Reference: "topics.records.messages.bindings.channel",
+				}))
+				Expect(channels.Uses(ctx, db, []channel.Key{value.Key()})).
+					To(HaveExactElements(HaveExactElements(channel.Use{
+						Holder:    holder,
+						Direction: channel.DirectionWrite,
+					})))
+			})
+
 			It("Should leave a v0 config with no record without an ICD",
 				func(ctx SpecContext) {
-					data := MustSucceed(svc.Read.Normalize(
-						ctx, db, 0, msgpack.EncodedJSON{"topic": "plant"},
-					))
+					data := MustSucceed(MustSucceed(svc.Read.Decode(
+						ctx, 0, msgpack.EncodedJSON{"topic": "plant"},
+					)).Normalize(ctx, db))
 					MustSucceed(tasks.Create(ctx, svc.Read, data))
 					var found []icd.ICD
 					Expect(icds.NewRetrieve().Entries(&found).Exec(ctx, db)).
@@ -819,7 +930,7 @@ var _ = Describe("Service", func() {
 				"Should move the channels of a v0 config into an ICD named after its task",
 				func(ctx SpecContext) {
 					data := MustSucceed(
-						svc.Write.Normalize(ctx, db, 0, msgpack.EncodedJSON{
+						MustSucceed(svc.Write.Decode(ctx, 0, msgpack.EncodedJSON{
 							"topic":      "plant",
 							"record_key": "channel_name",
 							"record": map[string]any{
@@ -833,7 +944,7 @@ var _ = Describe("Service", func() {
 								"channel":   value.Key(),
 								"json_type": "number",
 							}},
-						}),
+						})).Normalize(ctx, db),
 					)
 					key := MustSucceed(tasks.Create(ctx, svc.Write, data))
 					stored := MustSucceed(svc.Write.Read(ctx, db, key))

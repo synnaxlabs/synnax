@@ -41,10 +41,12 @@ Device struct {
         @search
         @validate required
     }
-    serial         string = "" {
-        @doc value    "is the serial number of the device. Empty on simulated hardware."
+    serial         string?                            {
+        @doc value    """
+            is the serial number of the device. Absent on simulated hardware.
+        """
         @filter
-        @index lookup
+        @index unique
         @patch
     }
     resource_name  string                             {
@@ -166,11 +168,13 @@ Where filter Device {
 CommandStatePair struct {
     command channel.Key? {
         @doc value     "is the channel that commands the port."
+        @ref direction read
         @ref kind      use
         @ref on_delete restrict
     }
     state   channel.Key? {
         @doc value     "is the channel that holds the state of the port."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
@@ -182,6 +186,7 @@ CommandStatePair struct {
 AnalogInputPorts struct {
     index       channel.Key?             {
         @doc value     "is the index channel of the analog input channels."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
@@ -189,11 +194,13 @@ AnalogInputPorts struct {
         @doc value     """
             is the channel that holds the built-in temperature of the device.
         """
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
     channels    map<uint16, channel.Key> = {} {
         @doc value     "maps a port number to the channel that holds its samples."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
@@ -205,16 +212,19 @@ AnalogInputPorts struct {
 AnalogOutputChannels struct {
     state_index channel.Key? {
         @doc value     "is the index channel of the state channel."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
     command     channel.Key? {
         @doc value     "is the channel that commands the port."
+        @ref direction read
         @ref kind      use
         @ref on_delete restrict
     }
     state       channel.Key? {
         @doc value     "is the channel that holds the state of the port."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
@@ -226,11 +236,13 @@ AnalogOutputChannels struct {
 CounterInputChannels struct {
     index   channel.Key? {
         @doc value     "is the index channel of the counter."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
     channel channel.Key? {
         @doc value     "is the channel that holds the samples of the counter."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
@@ -242,11 +254,13 @@ CounterInputChannels struct {
 DigitalInputChannels struct {
     index channel.Key?            {
         @doc value     "is the index channel of the port."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
     lines map<uint8, channel.Key> = {} {
         @doc value     "maps a line number to the channel that holds its samples."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
@@ -258,6 +272,7 @@ DigitalInputChannels struct {
 DigitalOutputChannels struct {
     state_index channel.Key?                 {
         @doc value     "is the index channel of the state channels."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
@@ -292,8 +307,11 @@ Identity struct {
         @doc value         "is the key of the rack the device is connected to."
         @validate required
     }
-    serial        string = "" {
-        @doc value "is the serial number of the device. Empty on simulated hardware."
+    serial        string?         {
+        @doc value           """
+            is the serial number of the device. Absent on simulated hardware.
+        """
+        @validate min_length 1
     }
     resource_name string          {
         @doc value         """
@@ -553,32 +571,26 @@ Hardware struct {
         @validate gt     0
     }
     ai_max_single_channel_rate telem.Rate?            {
-        @doc value       """
+        @doc value """
             is the highest analog input sample rate of one channel. Absent when the
             device does not support the attribute.
         """
-        @ts type         "number"
-        @validate finite
-        @validate gt     0
+        @ts type   "number"
     }
     ai_max_multi_channel_rate  telem.Rate?            {
-        @doc value       """
+        @doc value """
             is the highest analog input sample rate of the device. A task with several
             channels divides it by the channel count. Absent when the device does not
             support the attribute.
         """
-        @ts type         "number"
-        @validate finite
-        @validate gt     0
+        @ts type   "number"
     }
     ao_max_rate                telem.Rate?            {
-        @doc value       """
+        @doc value """
             is the highest analog output sample rate. Absent when the device does not
             support the attribute.
         """
-        @ts type         "number"
-        @validate finite
-        @validate gt     0
+        @ts type   "number"
     }
     ai_voltage_ranges          spatial.ClosedBounds[] = [] {
         @doc value "are the analog input voltage ranges of the device."

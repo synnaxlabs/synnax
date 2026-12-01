@@ -28,6 +28,10 @@ type registeredTable interface {
 	canonical(k string) bool
 	// exists reports whether the entry with the text key k exists in snap.
 	exists(ctx context.Context, snap Snapshot, k string) (bool, error)
+	// issues reports whether the table has a TableConfig.Issued.
+	issues() bool
+	// issued reports whether the table issued the text key k.
+	issued(k string) (bool, error)
 	// deleteKeys deletes the entries with the text keys keys as a cascade.
 	deleteKeys(ctx context.Context, tx Tx, keys []string) error
 	// release stages, in tx, the removal of the unique values of the entries with the
@@ -68,9 +72,22 @@ type registeredReference interface {
 	onDeletePolicy() OnDelete
 	canRetarget() bool
 	linkKind() LinkKind
+	referenceTag() uint8
 	targetTables() []string
-	// dependents returns the text keys of the entries that hold target.
-	dependents(ctx context.Context, snap Snapshot, target Target) ([]string, error)
+	// dependents returns, at each position of targets, the text keys of the entries
+	// that hold that target, or nil when no entry holds any of targets. keys is nil or
+	// a slice of the keys of targets, which a reference whose values have that type
+	// reads instead of parsing targets.
+	dependents(
+		ctx context.Context,
+		snap Snapshot,
+		targets []Target,
+		keys any,
+	) ([][]string, error)
+	// dependentsOf returns the text keys of the entries that hold target, from the
+	// committed index and the changes of snap. A transaction holds the DB lock, so it
+	// sees no commit in flight.
+	dependentsOf(ctx context.Context, snap Snapshot, target Target) ([]string, error)
 }
 
 // detachOp removes or inlines target in the reference at index ref of an entry.
@@ -140,7 +157,8 @@ func (r *registry) indexedTables(prefix []byte) []any {
 }
 
 // register adds table, named name, which stores under prefix. Two registered tables
-// cannot share a name or a prefix.
+// cannot share a name or a prefix, and a table that a Weak reference points at must
+// have a TableConfig.Issued.
 func (r *registry) register(name string, prefix []byte, table registeredTable) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -153,6 +171,11 @@ func (r *registry) register(name string, prefix []byte, table registeredTable) e
 			name,
 			other,
 		)
+	}
+	for _, ref := range r.referencing[name] {
+		if err := checkIssues(ref, name, table); err != nil {
+			return err
+		}
 	}
 	r.tables[name] = table
 	r.names[string(prefix)] = name
@@ -169,16 +192,41 @@ func (r *registry) tableName(prefix []byte) (string, bool) {
 }
 
 // addReferences adds refs to the references that deletes of their target tables
-// follow.
-func (r *registry) addReferences(refs []registeredReference) {
+// follow. It fails, adding none, when a Weak reference points at an open table with no
+// TableConfig.Issued.
+func (r *registry) addReferences(refs []registeredReference) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	for _, ref := range refs {
+		for _, target := range ref.targetTables() {
+			if t, ok := r.tables[target]; ok {
+				if err := checkIssues(ref, target, t); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	for _, ref := range refs {
 		for _, target := range ref.targetTables() {
 			r.referencing[target] = append(r.referencing[target], ref)
 		}
 	}
 	clear(r.watches)
+	return nil
+}
+
+// checkIssues fails when ref is Weak and its target table, named name, has no
+// TableConfig.Issued.
+func checkIssues(ref registeredReference, name string, table registeredTable) error {
+	if ref.onDeletePolicy() != Weak || table.issues() {
+		return nil
+	}
+	return errors.Newf(
+		"[gorp] - weak reference %s of table %q points at table %q, which has no Issued",
+		ref.referenceName(),
+		ref.ownerTable(),
+		name,
+	)
 }
 
 // unregister removes the table named name and its references from r, and calls leave
@@ -222,25 +270,53 @@ func (r *registry) referencesTo(table string) []registeredReference {
 	return slices.Clone(r.referencing[table])
 }
 
-// dependents returns the entries that hold target through a registered reference that
-// keep accepts.
+// dependents returns, at each position of targets, the entries that hold that target
+// through any registered reference. Every target is an entry of the table named table,
+// and keys is a slice of their keys, in order.
 func (r *registry) dependents(
 	ctx context.Context,
 	snap Snapshot,
-	target Target,
-	keep func(registeredReference) bool,
-) ([]Target, error) {
-	var out []Target
-	for _, ref := range r.referencesTo(target.Table) {
-		if !keep(ref) {
-			continue
-		}
-		keys, err := ref.dependents(ctx, snap, target)
+	table string,
+	targets []Target,
+	keys any,
+) ([][]Dependent, error) {
+	type found struct {
+		ref     registeredReference
+		holders [][]string
+	}
+	var (
+		all    []found
+		counts = make([]int, len(targets))
+	)
+	for _, ref := range r.referencesTo(table) {
+		holders, err := ref.dependents(ctx, snap, targets, keys)
 		if err != nil {
 			return nil, err
 		}
-		for _, k := range keys {
-			out = append(out, Target{Table: ref.ownerTable(), Key: k})
+		if holders == nil {
+			continue
+		}
+		all = append(all, found{ref: ref, holders: holders})
+		for i, held := range holders {
+			counts[i] += len(held)
+		}
+	}
+	out := make([][]Dependent, len(targets))
+	for i, n := range counts {
+		if n > 0 {
+			out[i] = make([]Dependent, 0, n)
+		}
+	}
+	for _, f := range all {
+		for i, held := range f.holders {
+			for _, k := range held {
+				out[i] = append(out[i], Dependent{
+					Holder:    Target{Table: f.ref.ownerTable(), Key: k},
+					Reference: f.ref.referenceName(),
+					Kind:      f.ref.linkKind(),
+					Tag:       f.ref.referenceTag(),
+				})
+			}
 		}
 	}
 	return out, nil
@@ -342,7 +418,7 @@ func (r *registry) targetSet(
 		var holders []Target
 		for _, t := range frontier {
 			for _, ref := range p.refs[t.Table] {
-				keys, err := ref.dependents(ctx, tx, t)
+				keys, err := ref.dependentsOf(ctx, tx, t)
 				if err != nil {
 					return err
 				}
@@ -387,8 +463,13 @@ type deletePlan struct {
 // changes returns the number of entries the plan deletes or rewrites.
 func (p *deletePlan) changes() int { return p.size + len(p.detaches) }
 
+// isRequested reports whether the caller asked to delete t.
+func (p *deletePlan) isRequested(t Target) bool {
+	return t.Table == p.table && p.requested.Contains(t.Key)
+}
+
 func (p *deletePlan) contains(t Target) bool {
-	if t.Table == p.table && p.requested.Contains(t.Key) {
+	if p.isRequested(t) {
 		return true
 	}
 	keys, ok := p.cascades[t.Table]
@@ -437,29 +518,38 @@ func (r *registry) plan(
 	limit int,
 ) (*deletePlan, error) {
 	w := newPlanWalk(table, keys, limit)
-	if w.plan.changes() > limit {
-		return nil, w.tooLarge()
-	}
-	for len(w.queue) > 0 {
-		target := w.queue[0]
-		w.queue = w.queue[1:]
-		for _, ref := range r.referencesTo(target.Table) {
-			deps, err := ref.dependents(ctx, tx, target)
-			if err != nil {
-				return nil, err
-			}
-			for _, k := range deps {
-				dep := Target{Table: ref.ownerTable(), Key: k}
-				if err := w.visit(ref, dep, target); err != nil {
-					return nil, err
-				}
-			}
-		}
+	if err := r.walk(ctx, tx, w); err != nil {
+		return nil, err
 	}
 	if err := w.checkRestrictions(); err != nil {
 		return nil, err
 	}
 	return w.plan, nil
+}
+
+// walk visits, breadth-first, each entry that holds an entry the delete of w removes,
+// as seen by snap.
+func (r *registry) walk(ctx context.Context, snap Snapshot, w *planWalk) error {
+	if w.plan.changes() > w.limit {
+		return w.tooLarge()
+	}
+	for len(w.queue) > 0 {
+		target := w.queue[0]
+		w.queue = w.queue[1:]
+		for _, ref := range r.referencesTo(target.Table) {
+			deps, err := ref.dependentsOf(ctx, snap, target)
+			if err != nil {
+				return err
+			}
+			for _, k := range deps {
+				dep := Target{Table: ref.ownerTable(), Key: k}
+				if err := w.visit(ref, dep, target); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // restriction is a Restrict reference through which dependent holds target.
@@ -485,6 +575,18 @@ type planWalk struct {
 	queue        []Target
 	restrictions []restriction
 	restricted   set.Set[Target]
+	// effects holds, by OnDelete, the effect of the walk on each entry it meets, for
+	// PlanDelete. It is nil for a delete.
+	effects map[OnDelete][]DeleteEffect
+}
+
+// record adds the effect of the delete of target on dep, which holds it through ref,
+// when the walk is for PlanDelete.
+func (w *planWalk) record(ref registeredReference, dep, target Target) {
+	if w.effects != nil {
+		p := ref.onDeletePolicy()
+		w.effects[p] = append(w.effects[p], newDeleteEffect(ref, dep, target))
+	}
 }
 
 func newPlanWalk(table string, keys []string, limit int) *planWalk {
@@ -507,16 +609,29 @@ func newPlanWalk(table string, keys []string, limit int) *planWalk {
 	return w
 }
 
-func (w *planWalk) tooLarge() error {
-	named := w.plan.table + " " + w.keys[0]
+// named returns the entries that the caller asked to delete, in words.
+func (w *planWalk) named() string {
 	if len(w.keys) > 1 {
-		named = strconv.Itoa(len(w.keys)) + " entries of " + w.plan.table
+		return strconv.Itoa(len(w.keys)) + " entries of " + w.plan.table
 	}
+	return w.plan.table + " " + w.keys[0]
+}
+
+func (w *planWalk) tooLarge() error {
 	return errors.Wrapf(
 		validate.ErrValidation,
 		"deleting %s would change more than %d entries",
-		named,
+		w.named(),
 		w.limit,
+	)
+}
+
+func (w *planWalk) tooManyRestricts() error {
+	return errors.Wrapf(
+		validate.ErrValidation,
+		"more than %d entries refuse deleting %s",
+		w.limit,
+		w.named(),
 	)
 }
 
@@ -525,12 +640,19 @@ func (w *planWalk) tooLarge() error {
 func (w *planWalk) visit(ref registeredReference, dep, target Target) error {
 	switch ref.onDeletePolicy() {
 	case Cascade:
+		if !w.plan.isRequested(dep) {
+			w.record(ref, dep, target)
+		}
 		if !w.plan.cascade(dep) {
 			return nil
 		}
 		w.queue = append(w.queue, dep)
 	case Restrict:
-		if w.plan.contains(dep) || w.restricted.Contains(dep) {
+		if w.plan.contains(dep) {
+			return nil
+		}
+		w.record(ref, dep, target)
+		if w.restricted.Contains(dep) {
 			return nil
 		}
 		w.restricted.Add(dep)
@@ -542,9 +664,15 @@ func (w *planWalk) visit(ref registeredReference, dep, target Target) error {
 		// dependent stays outside it.
 		if len(w.restrictions) > w.limit {
 			if err := w.checkRestrictions(); err != nil {
+				if w.effects != nil {
+					return w.tooManyRestricts()
+				}
 				return err
 			}
 		}
+	case Weak:
+		w.record(ref, dep, target)
+		return nil
 	case Detach, Inline:
 		if w.plan.contains(dep) {
 			return nil
@@ -553,6 +681,7 @@ func (w *planWalk) visit(ref registeredReference, dep, target Target) error {
 			w.plan.detaches[dep],
 			detachOp{ref: ref.index(), target: target},
 		)
+		w.record(ref, dep, target)
 	}
 	if w.plan.changes() > w.limit {
 		return w.tooLarge()

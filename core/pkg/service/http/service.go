@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package http stores HTTP servers and the configs of HTTP read, write, and scan tasks.
+// It also migrates stored configs and moves their inline fields into ICDs.
 package http
 
 import (
@@ -100,6 +102,7 @@ type Service struct {
 	resolver readResolver
 	writes   writeResolver
 	closer   xio.MultiCloser
+	cfg      ServiceConfig
 }
 
 // OpenService opens the HTTP service with the provided configuration.
@@ -111,7 +114,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	channels := icd.ReadChannels(cfg.Channel)
-	s = &Service{resolver: readResolver{
+	s = &Service{cfg: cfg, resolver: readResolver{
 		icds:     cfg.ICD,
 		channels: channels,
 		reads:    read.NewResolver(cfg.ICD, channels),
@@ -149,7 +152,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			HashReferences:   s.resolver.hash,
 			CheckReferences:  s.resolver.checkReferences,
 			DetachReferences: s.resolver.detachReferences,
-			HashedTables:     []string{"icd"},
+			HashedTables:     icd.HashedTables(),
 			ResolveEntry:     s.resolver.resolve,
 			ValidateEntry:    (*ReadConfig).Validate,
 			ReconcileEntry:   reconcileRead,
@@ -173,7 +176,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			HashReferences:   s.writes.hash,
 			CheckReferences:  s.writes.checkReferences,
 			DetachReferences: s.writes.detachReferences,
-			HashedTables:     []string{"icd"},
+			HashedTables:     icd.HashedTables(),
 			ResolveEntry:     s.writes.resolve,
 			ReconcileEntry:   reconcileWrite,
 			ValidateEntry:    (*WriteConfig).Validate,

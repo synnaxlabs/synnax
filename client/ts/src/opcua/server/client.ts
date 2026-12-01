@@ -49,7 +49,7 @@ export const ACTION_CHANNEL_NAME = "sy_opcua_server_action_set";
 
 type Stored = Omit<Server, "status">;
 
-const createReqZ = z.object({ servers: serverZ.array() });
+const createReqZ = z.object({ servers: serverZ.array(), dispatchKey: z.string() });
 const createResZ = z.object({ servers: serverZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
@@ -194,7 +194,7 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Creates the servers. The Core gives each one an unknown status.
+   * Creates the servers. The Core gives each one a pending status.
    * @throws {ValidationError} if a server is invalid or its key exists, or if its rack,
    * password, or certificates do not exist.
    */
@@ -206,18 +206,22 @@ export class Client extends query.Retriever<
   ): Promise<Server | Server[]> {
     const isSingle = !Array.isArray(servers);
     const normalized = array.toArray(servers).map((s) => serverZ.parse(s));
-    const apply = () => [this.store.set(normalized.map(stripStatus))];
-    const res = await query.optimistic({
-      rollbacks: apply(),
-      onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/opcua/server/create",
-          { servers: normalized },
-          createReqZ,
-          createResZ,
-        ),
-    });
+    const rollbacks = [this.store.set(normalized.map(stripStatus))];
+    const res = await this.dispatcher.create(
+      normalized.map(({ key }) => key),
+      async (dispatchKey) =>
+        await query.optimistic({
+          rollbacks,
+          onOptimistic: opts.onOptimistic,
+          commit: async () =>
+            await this.cfg.unary.send(
+              "/opcua/server/create",
+              { servers: normalized, dispatchKey },
+              createReqZ,
+              createResZ,
+            ),
+        }),
+    );
     this.store.set(res.servers.map(stripStatus));
     return isSingle ? res.servers[0] : res.servers;
   }

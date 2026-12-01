@@ -63,10 +63,16 @@ func newIndexes() indexes {
 			Targets: func(e *Cluster) []rack.Key {
 				return []rack.Key{e.Rack}
 			},
-			Retarget: func(e *Cluster, to map[rack.Key]rack.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Cluster,
+				to map[rack.Key]rack.Key,
+			) error {
 				if t, ok := to[e.Rack]; ok {
 					e.Rack = t
 				}
+				return nil
 			},
 		}),
 		readsIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Cluster, channel.Key]{
@@ -74,9 +80,13 @@ func newIndexes() indexes {
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
+			Tag:      2, // direction write
 			Targets: func(e *Cluster) []channel.Key {
 				var targets []channel.Key
 				for _, v1 := range e.Reads {
+					if targets == nil {
+						targets = make([]channel.Key, 0, len(e.Reads))
+					}
 					targets = append(targets, v1.Index)
 				}
 				return targets
@@ -97,12 +107,18 @@ func newIndexes() indexes {
 					return false
 				})
 			},
-			Retarget: func(e *Cluster, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Cluster,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i3 := range e.Reads {
 					if t, ok := to[e.Reads[i3].Index]; ok {
 						e.Reads[i3].Index = t
 					}
 				}
+				return nil
 			},
 		}),
 		readsChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Cluster, channel.Key]{
@@ -110,9 +126,13 @@ func newIndexes() indexes {
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
+			Tag:      2, // direction write
 			Targets: func(e *Cluster) []channel.Key {
 				var targets []channel.Key
 				for _, v1 := range e.Reads {
+					if targets == nil {
+						targets = make([]channel.Key, 0, len(e.Reads))
+					}
 					targets = append(targets, v1.Channel)
 				}
 				return targets
@@ -133,12 +153,18 @@ func newIndexes() indexes {
 					return false
 				})
 			},
-			Retarget: func(e *Cluster, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Cluster,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i3 := range e.Reads {
 					if t, ok := to[e.Reads[i3].Channel]; ok {
 						e.Reads[i3].Channel = t
 					}
 				}
+				return nil
 			},
 		}),
 		search: gorp.NewSearchIndex[Key, Cluster](

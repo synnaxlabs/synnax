@@ -20,6 +20,7 @@ import { CustomScaleSection } from "@/feature/ni/task/CustomScaleForm";
 import { MinMaxValueFields } from "@/feature/ni/task/MinMaxValueFields";
 import { PortField } from "@/feature/ni/task/PortField";
 import { ANALOG_OUTPUT } from "@/feature/ni/task/ports";
+import { aoRangeUnits } from "@/feature/ni/task/rangeUnits";
 import {
   channelTypeItems,
   SelectAOChannelTypeField,
@@ -64,8 +65,16 @@ interface FormProps<K extends AOChannelType = AOChannelType> {
   path: deep.Path<Variant<K>>;
 }
 
+const CurrentRangeFields: FC<FormProps<typeof AO_CURRENT_CHAN_TYPE>> = ({ path }) => (
+  <MinMaxValueFields path={path} {...aoRangeUnits(Form.useFieldValue(path))} />
+);
+
+const VoltageRangeFields: FC<FormProps<typeof AO_VOLTAGE_CHAN_TYPE>> = ({ path }) => (
+  <MinMaxValueFields path={path} {...aoRangeUnits(Form.useFieldValue(path))} />
+);
+
 const CHANNEL_FORMS: { [K in AOChannelType]: FC<FormProps<K>> } = {
-  [AO_CURRENT_CHAN_TYPE]: ({ path }) => <MinMaxValueFields path={path} />,
+  [AO_CURRENT_CHAN_TYPE]: CurrentRangeFields,
   [AO_FUNC_GEN_CHAN_TYPE]: ({ path }) => (
     <>
       <Form.Field path={path.waveType} label="Wave">
@@ -88,12 +97,12 @@ const CHANNEL_FORMS: { [K in AOChannelType]: FC<FormProps<K>> } = {
       />
     </>
   ),
-  [AO_VOLTAGE_CHAN_TYPE]: ({ path }) => <MinMaxValueFields path={path} />,
+  [AO_VOLTAGE_CHAN_TYPE]: VoltageRangeFields,
 };
 
-const HZ_END_CONTENT_INPUT_PROPS = { endContent: "Hz" } as const;
+const HZ_END_CONTENT_INPUT_PROPS = { endContent: "Hz", unit: "Hz" } as const;
 
-const V_END_CONTENT_INPUT_PROPS = { endContent: "V" } as const;
+const V_END_CONTENT_INPUT_PROPS = { endContent: "V", unit: "V" } as const;
 
 const selectWaveType = Component.renderProp(SelectWaveType);
 

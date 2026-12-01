@@ -454,36 +454,22 @@ var _ = Describe("Writer open", func() {
 })
 
 var _ = Describe("Writer config", func() {
-	DescribeTable(
-		"Should refuse an option that only a stream writer takes",
-		func(ctx SpecContext, cfg cesium.WriterConfig) {
-			db := mustOpenDBOnFS(ctx, fs.NewMem())
-			key := GenerateChannelKey()
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key:      key,
-				Name:     "Hillary",
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			})).To(Succeed())
-			cfg.Channels = []cesium.ChannelKey{key}
-			cfg.Start = 10 * telem.SecondTS
-			Expect(db.OpenWriter(ctx, cfg)).Error().To(And(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(
-					"Sync and AutoIndexPersistInterval configure NewStreamWriter only",
-				)),
-			))
-		},
-		Entry(
-			"Sync",
-			cesium.WriterConfig{Sync: new(true), ControlSubject: testSubject},
-		),
-		Entry(
-			"AutoIndexPersistInterval",
-			cesium.WriterConfig{
-				AutoIndexPersistInterval: telem.Second,
-				ControlSubject:           testSubject,
-			},
-		),
-	)
+	It("Should refuse a subject with no name", func(ctx SpecContext) {
+		db := mustOpenDBOnFS(ctx, fs.NewMem())
+		key := GenerateChannelKey()
+		Expect(db.CreateChannel(ctx, cesium.Channel{
+			Key:      key,
+			Name:     "Hillary",
+			IsIndex:  true,
+			DataType: telem.TimestampT,
+		})).To(Succeed())
+		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+			ControlSubject: control.Subject{Key: "unnamed"},
+			Channels:       []cesium.ChannelKey{key},
+			Start:          10 * telem.SecondTS,
+		})).Error().To(And(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("control_subject.name: required")),
+		))
+	})
 })

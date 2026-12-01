@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package ni stores the NI chassis, devices, and task configs that the Driver uses to
+// run NI-DAQmx tasks. It also moves legacy NI devices into its own tables.
 package ni
 
 import (

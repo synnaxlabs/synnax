@@ -53,10 +53,15 @@ or generator logic and schemas disagree.
   `@validate`, `@index`, `@pb`, wire-only types like `APIChannel`, and `action`
   declarations — actions are wire mutations, not persisted content, so the analyzer
   rejects them in version files). Edit shapes in version files; edit live-only concerns
-  in the live file. A hand edit to version-owned live content is overwritten by the next
-  sync, and the `versions` gate errors on the drift naming the version files as
-  authority. A `@doc` or `@resource type` on a kept declaration that the chain lacks
-  fails sync and check, and the error names the version file to move it to.
+  in the live file. A `@validate` that a version file states on a declaration, a field,
+  or an inline union variant field is that member's rule in every language, and so is
+  one a patch (`X struct extends vK.X`) carries from vK. A rule copied from another type
+  through `extends` is not. Oracle applies these rules when it loads the schemas, so
+  write each once, in the version file. A live `@validate` on that member is an error. A
+  hand edit to version-owned live content is overwritten by the next sync, and the
+  `versions` gate errors on the drift naming the version files as authority. A `@doc` or
+  `@resource type` on a kept declaration that the chain lacks fails sync and check, and
+  the error names the version file to move it to.
 - **A resource is versioned iff its data is Gorp-persisted.** Never version derived
   artifacts. A resource that stops being persisted ENDS its chain with a tombstone: an
   empty v(N+1).oracle (header and a comment only) records that everything was removed at
@@ -82,12 +87,15 @@ or generator logic and schemas disagree.
 - **Change workflow**: mint a new version only when the change makes the stored bytes on
   disk different from what a shipped release wrote. Every other change, including one to
   a shipped version, edits the current vN file in place: an unshipped version, an
-  `@go marshal omit` field, a doc, or a validation rule. To mint,
-  `oracle migrate <resource>` scaffolds v(N+1).oracle (alias lines to definers,
-  omit-transient declarations redeclared, imports carried), then convert the changed
-  types to full declarations and run `oracle sync`. A version is shipped when the
-  shipped release holds its file: the newest stable Core tag (`core/vX.Y.Z`) on the X.Y
-  train of the newest stable tag that HEAD descends from.
+  `@go marshal omit` field, a doc, or a validation rule. Clients check rules in parse,
+  so tightening a rule also needs a Core migration that repairs or quarantines the
+  stored rows that break it. Tighten a rule only on `main`, never in a patch release:
+  clients and the Core then ship it in one minor, and a client on another minor than its
+  Core is unsupported. To mint, `oracle migrate <resource>` scaffolds v(N+1).oracle
+  (alias lines to definers, omit-transient declarations redeclared, imports carried),
+  then convert the changed types to full declarations and run `oracle sync`. A version
+  is shipped when the shipped release holds its file: the newest stable Core tag
+  (`core/vX.Y.Z`) on the X.Y train of the newest stable tag that HEAD descends from.
 - `oracle check`'s blocking `versions` gate enforces: live-file consistency (on-disk
   live file == merged projection), import placement, stored-pin currency, and delta
   minimality (a redeclaration structurally identical to its resolved predecessor must be
@@ -111,21 +119,21 @@ or generator logic and schemas disagree.
   generated import. A frozen package takes its `@validate` rules, `@default` groups,
   `@go validate`, `@go fields`, `@go imports`, and `@go to_any` from its version files
   only, never from the live file. The current package's alias of a frozen type is that
-  frozen type, so Go reads an aliased type's rules from its definer while the other
-  languages read the live file. Restate each live rule in the definer's version file;
-  the rule parity gate fails until you do. Current and frozen packages keep the version
-  file's declaration order, declare every member it records even when the live file
-  marks it `@go omit`, and resolve every dependency reference at the version it pins,
-  never at the root. A version package therefore reaches only declarations its version
-  files fix, so it compiles and stands still until a version file changes. A mint
-  demotes the current package, so it loses every live-only rule unless a version file
-  restates it. A frozen package also reads a pinned dependency type's rules from its
-  version file only, so a live-only rule on that type (label's `name`) drops the frozen
-  package's `Validate` call into it. Restate such a rule in the dependency's version
-  file too; the rule parity gate fails until you do. Hand-written frozen definer files
-  are marked `@go hand` in their version file; hand-ness is version-local — an aliased
-  member whose definer is an older version still generates in the current package as a
-  backward alias. `migrate.gen.go` is a pure function of the two adjacent version files;
+  frozen type, so Go reads an aliased type's rules from its definer, and Oracle gives
+  the other languages the same rules. A live-only rule on such a type fails the rule
+  parity gate: move it to the definer's version file. Current and frozen packages keep
+  the version file's declaration order, declare every member it records even when the
+  live file marks it `@go omit`, and resolve every dependency reference at the version
+  it pins, never at the root. A version package therefore reaches only declarations its
+  version files fix, so it compiles and stands still until a version file changes. A
+  mint demotes the current package, so it loses every live-only rule unless a version
+  file restates it. A frozen package also reads a pinned dependency type's rules from
+  its version file only, so a live-only rule on that type drops the frozen package's
+  `Validate` call into it. Move such a rule to the dependency's version file; the rule
+  parity gate fails until you do. Hand-written frozen definer files are marked
+  `@go hand` in their version file; hand-ness is version-local — an aliased member whose
+  definer is an older version still generates in the current package as a backward
+  alias. `migrate.gen.go` is a pure function of the two adjacent version files;
   hand-written transforms live in `migrate.go` (renames and cross-resource moves have no
   generated counterpart).
 - Omit-transient members — types reachable from a file's `@go marshal` declarations only
@@ -290,13 +298,20 @@ whitespace sets. Use it for a format that every client must refuse, such as a ho
 value that breaks it. The analyzer rejects a field with both, and a regex Go cannot
 compile.
 
+`{Name}` in a pattern stands for the pattern of the type `Name` in the same file,
+without its outer `^` and `$`, as a `(?:...)` group. Write a regex once on a type, such
+as `net.IP`, and reference it from others. The analyzer expands it, so every generator
+emits the full regex. It rejects a name that the file does not declare, a type with no
+pattern or with one that is not a single `^...$` match, and a cycle. Escapes such as
+`\p{Greek}` and character classes are not references.
+
 ## List rules
 
 `@validate min_length <n>` on a `T[]` field requires at least `n` items, so an absent
 list fails and the analyzer refuses a default. `@validate increasing` on a number list,
 or `@validate increasing <field>` on a struct list with a required number field,
-requires each item to be greater than the item before it. Go, Zod, and Pydantic check
-both. C++ checks only that a list with a positive `min_length` is present.
+requires each item to be greater than the item before it. Go, Zod, Pydantic, and C++
+check both.
 
 ## Contextual validation
 
@@ -305,7 +320,8 @@ channel, belongs in the Core service, on the write path only.
 
 - The Core is the one layer every client passes through, so Python and TypeScript
   inherit the rule without writing any validation of their own.
-- Never validate on read. Stored records predate the rule and must stay readable.
+- Never check a contextual rule on read. Its facts, such as a channel's data type, drift
+  after the write.
 - The Driver keeps its own check as a second line, because channels drift between config
   time and deploy.
 - The Console duplicates a rule only for better messages, never as the guarantee.
@@ -353,12 +369,11 @@ minor-version boundary: the Driver's version-mismatch status carries the status
 ## Path actions
 
 `@patch` marks a field of a document (a struct with `action Set = patch.Set`) that path
-actions may edit. A path to any other field fails, so a Core-owned field such as
-`labels` gets no tag. Go generates a `Patch` method for the document and for every
-struct that a `@patch` field reaches, in the version package that declares the struct. A
-struct with a hand-written Go JSON decoder, such as `color.Color`, declares
-`@go json hand` and gets no `Patch` method. Only a whole set changes it, and that set
-runs the decoder.
+actions may edit. A path to any other field fails, so a Core-owned field such as `key`
+gets no tag. Go generates a `Patch` method for the document and for every struct that a
+`@patch` field reaches, in the version package that declares the struct. A struct with a
+hand-written Go JSON decoder, such as `color.Color`, declares `@go json hand` and gets
+no `Patch` method. Only a whole set changes it, and that set runs the decoder.
 
 A path names an entry of a list of strings, UUIDs, or string enums by its value, so an
 insert or remove of one value keeps a concurrent edit of another value.
@@ -371,9 +386,10 @@ fields that a document reaches outside a list fails generation.
 ## Filters and sorted indexes
 
 A typed line of a `filter` calls `Match<Line>` in the Go package of its target, with the
-line's value. `@go match <Func>` on the line calls an existing matcher instead, such as
-`nested bool { @go match MatchHasParent }`. A line that takes an operator cannot carry
-it.
+line's value. A typed line of an operator type (`internal filter.Bool`) reads as a bare
+line in every client, and Go calls `Match<Line>` once per value of the operator.
+`@go match <Func>` on a typed line calls an existing matcher instead, such as
+`nested bool { @go match MatchHasParent }`. A bare line cannot carry it.
 
 `@index sorted` with several values on a struct field declares one sorted index per
 sub-field: `@index sorted start end` on `time_range` gives `OrderByTimeRangeStart` and

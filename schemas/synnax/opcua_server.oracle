@@ -18,6 +18,7 @@ import "schemas/x/telem"
 
 @cpp output "client/cpp/opcua/server"
 @go output  "core/pkg/service/opcua/server"
+@pb
 @py output  "client/py/synnax/opcua/server"
 @ts output  "client/ts/src/opcua/server"
 
@@ -195,12 +196,14 @@ Read struct {
     }
     index   channel.Key {
         @doc value         "is the index channel of the channel."
+        @ref direction     write
         @ref kind          use
         @ref on_delete     restrict
         @validate required
     }
     channel channel.Key {
         @doc value         "is the channel that holds the samples of the node."
+        @ref direction     write
         @ref kind          use
         @ref on_delete     restrict
         @validate required
@@ -224,6 +227,7 @@ Write struct {
     }
     channel channel.Key {
         @doc value         "is the channel that commands the node."
+        @ref direction     read
         @ref kind          use
         @ref on_delete     restrict
         @validate required
@@ -344,6 +348,20 @@ Server struct {
         @doc value """
             makes a secured connection trust the first certificate it receives again. It
             fails when the connection is not secured.
+        """
+    }
+
+    action Resolve {
+        key  string
+        from string
+        node string
+
+        @doc value """
+            moves the unresolved binding with the key into the reads or writes, with
+            node as its node ID. It does nothing when no unresolved binding has the key,
+            or when the node ID of that binding is no longer from, so an edit that a
+            user made after the scan task read the binding survives. The dispatch fails
+            when the moved binding duplicates a read or write of the same node.
         """
     }
 

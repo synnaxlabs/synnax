@@ -106,7 +106,6 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 		LocalKey:    uint32(r.LocalKey),
 		LocalIndex:  uint32(r.LocalIndex),
 		Virtual:     r.Virtual,
-		Internal:    r.Internal,
 		Expression:  r.Expression,
 		Concurrency: concurrencyVal,
 		Operations:  operationsVal,
@@ -140,7 +139,6 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 	r.LocalKey = channel.LocalKey(pb.LocalKey)
 	r.LocalIndex = channel.LocalKey(pb.LocalIndex)
 	r.Virtual = pb.Virtual
-	r.Internal = pb.Internal
 	r.Expression = pb.Expression
 	if pb.Group != nil {
 		v, err := uuid.Parse(*pb.Group)
@@ -402,9 +400,9 @@ func WhereToPB(r channel.Where) (*Where, error) {
 			return nil, err
 		}
 	}
-	if r.Internal != nil {
+	if r.BuiltIn != nil {
 		var err error
-		pb.Internal, err = filterpb.BoolToPB(*r.Internal)
+		pb.BuiltIn, err = filterpb.BoolToPB(*r.BuiltIn)
 		if err != nil {
 			return nil, err
 		}
@@ -483,12 +481,12 @@ func WhereFromPB(pb *Where) (channel.Where, error) {
 		}
 		r.IsIndex = &val
 	}
-	if pb.Internal != nil {
-		val, err := filterpb.BoolFromPB(pb.Internal)
+	if pb.BuiltIn != nil {
+		val, err := filterpb.BoolFromPB(pb.BuiltIn)
 		if err != nil {
 			return channel.Where{}, err
 		}
-		r.Internal = &val
+		r.BuiltIn = &val
 	}
 	if pb.Virtual != nil {
 		r.Virtual = pb.Virtual

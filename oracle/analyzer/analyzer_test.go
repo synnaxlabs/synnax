@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/oracle/resolution"
 	. "github.com/synnaxlabs/oracle/testutil"
 	"github.com/synnaxlabs/x/diagnostics"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -1973,6 +1974,147 @@ Node union on variant {
 				}
 			`),
 		)
+
+		Describe("References", func() {
+			typePattern := func(table *resolution.Table, name string) string {
+				return *validation.TypeRules(
+					[]resolution.Type{table.MustGet(name)},
+				).Pattern
+			}
+
+			It(
+				"Should expand a reference into the unanchored pattern as a group",
+				func() {
+					table, diag := Analyze(`
+					Digit = string { @validate pattern "^[0-9]$" }
+					Code = string { @validate pattern "^{Digit}{2,3}$" }
+				`, "test", loader)
+					Expect(diag.Ok()).To(BeTrue(), diag.String())
+					Expect(
+						typePattern(table, "test.Code"),
+					).To(Equal("^(?:[0-9]){2,3}$"))
+				},
+			)
+
+			It("Should expand a reference declared later in the file", func() {
+				table, diag := Analyze(`
+					Host = string { @validate pattern "^([a-z]+|{IP})$" }
+					IP = string { @validate pattern "^[0-9.]+$" }
+				`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(typePattern(table, "test.Host")).To(
+					Equal("^([a-z]+|(?:[0-9.]+))$"),
+				)
+			})
+
+			It("Should expand references through other references", func() {
+				table, diag := Analyze(`
+					A = string { @validate pattern "^a$" }
+					B = string { @validate pattern "^{A}b$" }
+					C = string { @validate pattern "^{B}c$" }
+				`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(typePattern(table, "test.C")).To(Equal("^(?:(?:a)b)c$"))
+			})
+
+			It("Should take the pattern of an alias target", func() {
+				table, diag := Analyze(`
+					Lower = string { @validate pattern "^[a-z]+$" }
+					Name = Lower { @validate max_length 8 }
+					Pair = string { @validate pattern "^{Name}={Name}$" }
+				`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(typePattern(table, "test.Pair")).To(
+					Equal("^(?:[a-z]+)=(?:[a-z]+)$"),
+				)
+			})
+
+			It("Should expand references in field and @go pattern rules", func() {
+				table, diag := Analyze(`
+					Lower = string { @validate pattern "^[a-z]+$" }
+					Entry struct {
+						a string { @validate pattern "^{Lower}!$" }
+						b string { @go validate pattern "^{Lower}?$" }
+					}
+				`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				form, ok := table.MustGet("test.Entry").Form.(resolution.StructForm)
+				Expect(ok).To(BeTrue())
+				fields := form.Fields
+				Expect(*validation.Parse(
+					findField(fields, "a").Domains["validate"],
+				).Pattern).To(Equal("^(?:[a-z]+)!$"))
+				Expect(
+					validation.Matches(findField(fields, "b").Domains, "go").Pattern,
+				).
+					To(Equal("^(?:[a-z]+)?$"))
+			})
+
+			It("Should keep repeats, escaped braces, and an escaped final $", func() {
+				table, diag := Analyze(`
+					Cost = string { @validate pattern "^[0-9]+\\$$" }
+					Entry = string { @validate pattern "^\\{x\\}{Cost}{1,2}$" }
+				`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(typePattern(table, "test.Entry")).To(
+					Equal(`^\{x\}(?:[0-9]+\$){1,2}$`),
+				)
+			})
+
+			It("Should not expand escapes with braces or character classes", func() {
+				table, diag := Analyze(`
+					A = string { @validate pattern "^a$" }
+					Entry struct {
+						value string { @go validate pattern "^\\p{Greek}[{A}]\\d{A}$" }
+					}
+				`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				form, ok := table.MustGet("test.Entry").Form.(resolution.StructForm)
+				Expect(ok).To(BeTrue())
+				Expect(validation.Matches(form.Fields[0].Domains, "go").Pattern).
+					To(Equal(`^\p{Greek}[{A}]\d(?:a)$`))
+			})
+
+			DescribeTable(
+				"Should reject a reference to a pattern that is not one anchored match",
+				func(pattern string) {
+					_, diag := Analyze(`
+						A = string { @validate pattern "`+pattern+`" }
+						B = string { @validate pattern "^x{A}$" }
+					`, "test", loader)
+					Expect(diag.Ok()).To(BeFalse())
+					Expect(diag.String()).To(ContainSubstring(
+						"test.B has a pattern that references A, " +
+							"whose pattern is not one ^...$ match",
+					))
+				},
+				Entry("anchored at the start only", "^a"),
+				Entry("not anchored", "a"),
+				Entry("anchored per branch", "^$|^a$"),
+				Entry("a top-level alternation", "^a|b$"),
+			)
+
+			DescribeTable(
+				"Should reject a reference that does not name a pattern in the file",
+				func(source, want string) {
+					_, diag := Analyze(source, "test", loader)
+					Expect(diag.Ok()).To(BeFalse())
+					Expect(diag.String()).To(ContainSubstring(want))
+				},
+				Entry("an undeclared name", `
+					Code = string { @validate pattern "^{Digit}$" }
+				`, "test.Code has a pattern that references Digit, "+
+					"which this file does not declare"),
+				Entry("a type with no pattern", `
+					Digit = string { @validate max_length 1 }
+					Code = string { @validate pattern "^{Digit}$" }
+				`, "test.Code has a pattern that references Digit, which has no pattern"),
+				Entry("a cycle", `
+					A = string { @validate pattern "^{B}$" }
+					B = string { @validate pattern "^{A}$" }
+				`, "has a pattern that references itself"),
+			)
+		})
 	})
 
 	Describe("Length rules", func() {
@@ -2002,7 +2144,7 @@ Node union on variant {
 			`, "test", loader)
 			Expect(diag.Ok()).To(BeTrue(), diag.String())
 			entry := MustBeOk(table.Get("test.Entry"))
-			form, _ := entry.Form.(resolution.StructForm)
+			form := resolution.MustForm[resolution.StructForm](entry)
 			field := MustBeOk(form.Field("value"))
 			Expect(validation.NonEmpty(field)).To(BeTrue())
 		})
@@ -3262,14 +3404,14 @@ Node union on variant {
 
 				// User should have overridden output
 				userType := table.MustGet("user.User")
-				userTsDomain := userType.Domains["ts"]
-				userOutput, _ := userTsDomain.Expressions.Find("output")
+				userTSDomain := userType.Domains["ts"]
+				userOutput, _ := userTSDomain.Expressions.Find("output")
 				Expect(userOutput.Values[0].StringValue).To(Equal("client/ts/src/user"))
 
 				// Admin should have file-level output
 				adminType := table.MustGet("user.Admin")
-				adminTsDomain := adminType.Domains["ts"]
-				adminOutput, _ := adminTsDomain.Expressions.Find("output")
+				adminTSDomain := adminType.Domains["ts"]
+				adminOutput, _ := adminTSDomain.Expressions.Find("output")
 				Expect(
 					adminOutput.Values[0].StringValue,
 				).To(Equal("client/ts/src/default"))
@@ -6937,10 +7079,75 @@ var _ = Describe("Analyze", func() {
 				name string
 			}
 		`)
-		table, diag := analyzer.Analyze([]string{"label", "ranger"}, loader)
+		table, diag := analyzer.Analyze([]string{"label", "ranger"}, loader, nil)
 		Expect(diag.Ok()).To(BeTrue())
 		Expect(table.MustGet("label.Label").Name).To(Equal("Label"))
 		Expect(table.MustGet("ranger.Range").Name).To(Equal("Range"))
+	})
+
+	Describe("Rules", func() {
+		BeforeEach(func() {
+			loader.Add("label", `
+				Source = string {
+					@validate pattern "^[a-z]+$"
+				}
+
+				Name = string
+
+				Label struct {
+					key uuid @key
+					tag string {
+						@validate pattern "^{Name}-x$"
+					}
+				}
+			`).Add("ranger", `
+				import "label"
+
+				Range struct {
+					key   uuid @key
+					label label.Name
+				}
+			`)
+		})
+
+		It("Should apply rules to each file before its patterns expand", func() {
+			var files []string
+			table, diag := analyzer.Analyze(
+				[]string{"ranger"},
+				loader,
+				func(t *resolution.Table, file string, _ *diagnostics.Files) error {
+					files = append(files, file)
+					if file != "label.oracle" {
+						return nil
+					}
+					for i := range t.Types {
+						if t.Types[i].QualifiedName == "label.Name" {
+							t.Types[i].Domains = t.MustGet("label.Source").Domains
+						}
+					}
+					return nil
+				},
+			)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(files).To(Equal([]string{"label.oracle", "ranger.oracle"}))
+			form, ok := table.MustGet("label.Label").Form.(resolution.StructForm)
+			Expect(ok).To(BeTrue())
+			tag := findField(form.Fields, "tag")
+			Expect(*validation.Parse(tag.Domains["validate"]).Pattern).
+				To(Equal("^(?:[a-z]+)-x$"))
+		})
+
+		It("Should report an error from the rules under the file", func() {
+			_, diag := analyzer.Analyze(
+				[]string{"ranger"},
+				loader,
+				func(*resolution.Table, string, *diagnostics.Files) error {
+					return errors.New("rules failed")
+				},
+			)
+			Expect(diag.Ok()).To(BeFalse())
+			Expect(diag.String()).To(ContainSubstring("rules failed"))
+		})
 	})
 
 	It("Should analyze a file only once when listed twice", func() {
@@ -6949,7 +7156,7 @@ var _ = Describe("Analyze", func() {
 				key uuid @key
 			}
 		`)
-		table, diag := analyzer.Analyze([]string{"label", "label.oracle"}, loader)
+		table, diag := analyzer.Analyze([]string{"label", "label.oracle"}, loader, nil)
 		Expect(diag.Ok()).To(BeTrue())
 		Expect(table.MustGet("label.Label").Name).To(Equal("Label"))
 	})
@@ -6975,20 +7182,20 @@ var _ = Describe("Analyze", func() {
 				key
 			}
 		`)
-		table, diag := analyzer.Analyze([]string{"schemas/synnax/color"}, loader)
+		table, diag := analyzer.Analyze([]string{"schemas/synnax/color"}, loader, nil)
 		Expect(diag.Ok()).To(BeTrue(), diag.String())
 		Expect(table.MustGet("color.RetrieveRequest").FilePath).
 			To(Equal("schemas/synnax/color.oracle"))
 	})
 
 	It("Should report a load failure under the requested file", func() {
-		Expect(analyzer.Analyze([]string{"missing"}, loader)).Error().
+		Expect(analyzer.Analyze([]string{"missing"}, loader, nil)).Error().
 			To(MatchError(ContainSubstring("failed to load file")))
 	})
 
 	It("Should report parse errors under the loaded file path", func() {
 		loader.Add("broken", "Label struct {{{{")
-		table, diag := analyzer.Analyze([]string{"broken"}, loader)
+		table, diag := analyzer.Analyze([]string{"broken"}, loader, nil)
 		Expect(table).To(BeNil())
 		Expect(diag.Ok()).To(BeFalse())
 		var files []string
