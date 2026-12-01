@@ -106,12 +106,18 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Channel, to map[Key]Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Channel,
+				to map[Key]Key,
+			) error {
 				for i3 := range e.Rewires {
 					if t, ok := to[e.Rewires[i3].From]; ok {
 						e.Rewires[i3].From = t
 					}
 				}
+				return nil
 			},
 		}),
 		search: gorp.NewSearchIndex[Key, Channel](
