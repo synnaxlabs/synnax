@@ -98,7 +98,7 @@ func (s *Service) Create(
 			return CreateResponse{}, err
 		}
 	}
-	return CreateResponse(req), nil
+	return CreateResponse{Servers: req.Servers}, nil
 }
 
 // DispatchRequest carries an action sequence to apply to one server. DispatchKey is a
