@@ -16,7 +16,7 @@ import (
 	"io"
 	"strings"
 
-	"charm.land/lipgloss/v2"
+	"github.com/synnaxlabs/oracle/internal/ansi"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -53,13 +53,13 @@ func renderJSON(w io.Writer, r *Report) error {
 }
 
 var (
-	checkPass    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#39FF14"))
-	checkFail    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#FF4757"))
-	checkSkip    = lipgloss.NewStyle().Foreground(lipgloss.Color("#6B7280"))
-	checkPath    = lipgloss.NewStyle().Foreground(lipgloss.Color("#FF9F1C"))
-	checkHint    = lipgloss.NewStyle().Foreground(lipgloss.Color("#00D9FF"))
-	checkDim     = lipgloss.NewStyle().Foreground(lipgloss.Color("#6B7280"))
-	checkSummary = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#9D4EDD"))
+	checkPass    = ansi.Green.Bold()
+	checkFail    = ansi.Red.Bold()
+	checkSkip    = ansi.DimGray
+	checkPath    = ansi.Orange
+	checkHint    = ansi.Cyan
+	checkDim     = ansi.DimGray
+	checkSummary = ansi.Purple.Bold()
 )
 
 const (
@@ -118,9 +118,7 @@ func renderFinding(w io.Writer, f Finding) error {
 	case SeverityError:
 		severity = checkFail.Render(severity)
 	case SeverityWarning:
-		severity = lipgloss.NewStyle().
-			Foreground(lipgloss.Color("#FFE66D")).
-			Render(severity)
+		severity = ansi.Yellow.Render(severity)
 	case SeverityInfo:
 		severity = checkDim.Render(severity)
 	}

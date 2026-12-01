@@ -67,7 +67,7 @@ var _ = Describe("Retrieve", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			orderDB = openDB()
-			orderSvc = openService(ctx, orderDB, imex.NewService())
+			orderSvc, _ = openService(ctx, orderDB, imex.NewService())
 			created := lo.Map([]string{"Valve", "amber", "Breaker"}, func(
 				name string,
 				_ int,

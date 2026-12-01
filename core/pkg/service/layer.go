@@ -916,6 +916,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Signals:         l.Signals,
 		ImEx:            l.ImEx,
+		Enumeration:     l.Enumeration,
 	}); !ok(err, l.ICD) {
 		return nil, err
 	}
@@ -1298,6 +1299,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			l.Channel.UntypedDeleteMigration(),
 			opcua.PasswordMigration(l.Secret),
 			opcua.CertificateMigration(l.Certificate, l.Status),
+			clearUnissuedChannelLinks(
+				l.Schematic,
+				l.Table,
+				cfg.Distribution.Channel.IssuedAtFirstOpen,
+			),
 			newArcTextMigration(parser.Config{
 				AllowDashedNames: !l.Channel.ShouldValidateNames(),
 			}),

@@ -10,8 +10,6 @@
 package server_test
 
 import (
-	"uuid"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -69,43 +67,54 @@ var _ = Describe("Retrieve", func() {
 		) server.Server {
 			var s server.Server
 			s.SetDefaults()
-			s.Key = uuid.New()
 			s.Rack = racks.EmbeddedKey
 			s.Name = name
 			s.Address.Host = "weather.example.com"
 			return s
 		})
 		Expect(retrieveDB.WithTx(ctx, func(tx gorp.Tx) error {
-			return gorp.NewCreate[server.Key, server.Server]().
-				Entries(&created).
-				Exec(ctx, tx)
+			for i := range created {
+				if err := svc.NewWriter(tx).Create(ctx, &created[i]); err != nil {
+					return err
+				}
+			}
+			return nil
 		})).To(Succeed())
 		breaker = created[2]
 	})
-	names := func(ctx SpecContext, q server.Retrieve) []string {
+	names := func(ctx SpecContext, o server.Order) []string {
 		GinkgoHelper()
 		var res []server.Server
-		Expect(q.Entries(&res).Exec(ctx, retrieveDB)).To(Succeed())
+		Expect(svc.NewRetrieve().OrderBy(o).Entries(&res).Exec(ctx, retrieveDB)).
+			To(Succeed())
 		return lo.Map(res, func(s server.Server, _ int) string { return s.Name })
 	}
 
-	DescribeTable(
-		"Should walk the servers by name, ignoring case",
-		func(ctx SpecContext, dir gorp.Direction, expected []string) {
-			q := svc.NewRetrieve().OrderBy(server.OrderByName(dir))
-			Expect(names(ctx, q)).To(Equal(expected))
-		},
-		Entry("ascending", gorp.DirectionAsc, []string{"amber", "Breaker", "Valve"}),
-		Entry("descending", gorp.DirectionDesc, []string{"Valve", "Breaker", "amber"}),
-	)
-
-	DescribeTable(
-		"Should start strictly past the name and key",
-		func(ctx SpecContext, dir gorp.Direction, expected []string) {
-			o := server.OrderByNameAfter(dir, breaker.Name, breaker.Key)
-			Expect(names(ctx, svc.NewRetrieve().OrderBy(o))).To(Equal(expected))
-		},
-		Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
-		Entry("descending", gorp.DirectionDesc, []string{"amber"}),
-	)
+	Describe("OrderBy", func() {
+		DescribeTable(
+			"Should walk the servers by name, ignoring case",
+			func(ctx SpecContext, dir gorp.Direction, expected []string) {
+				Expect(names(ctx, server.OrderByName(dir))).To(Equal(expected))
+			},
+			Entry(
+				"ascending",
+				gorp.DirectionAsc,
+				[]string{"amber", "Breaker", "Valve"},
+			),
+			Entry(
+				"descending",
+				gorp.DirectionDesc,
+				[]string{"Valve", "Breaker", "amber"},
+			),
+		)
+		DescribeTable(
+			"Should start strictly past the name and key",
+			func(ctx SpecContext, dir gorp.Direction, expected []string) {
+				o := server.OrderByNameAfter(dir, breaker.Name, breaker.Key)
+				Expect(names(ctx, o)).To(Equal(expected))
+			},
+			Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
+			Entry("descending", gorp.DirectionDesc, []string{"amber"}),
+		)
+	})
 })

@@ -74,7 +74,7 @@ var _ = Describe("Discover", func() {
 	BeforeEach(func(ctx SpecContext) {
 		t = newTask(ctx, kafka.ScanTaskType, map[string]any{"disabled": true})
 		dt = MustSucceed(newFactory().ConfigureTask(ctx, t, driver.NoCommand))
-		DeferCleanup(func() { Expect(dt.Stop(false)).To(Succeed()) })
+		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
 	})
 
 	// command runs a command of typ with args, decodes the data that answers it into

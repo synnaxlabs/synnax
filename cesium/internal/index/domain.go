@@ -84,7 +84,11 @@ func (i *Domain) Distance(
 	if err != nil {
 		return approx, err
 	}
-	defer func() { err = errors.Combine(err, r.Close()) }()
+	defer func() {
+		if r != nil {
+			err = errors.Combine(err, r.Close())
+		}
+	}()
 
 	startApprox, err := i.search(tr.Start, r)
 	if err != nil {
@@ -212,15 +216,15 @@ func seekEnd(
 	}
 }
 
-// reopenReader closes r and opens a reader on the domain at iter. It returns r when
-// closing it fails.
+// reopenReader closes r and opens a reader on the domain at iter. It returns a nil
+// reader on failure, as r is closed either way.
 func reopenReader(
 	ctx context.Context,
 	iter *domain.Iterator,
 	r *domain.Reader,
 ) (*domain.Reader, error) {
 	if err := r.Close(); err != nil {
-		return r, err
+		return nil, err
 	}
 	return iter.OpenReader(ctx)
 }
@@ -476,7 +480,11 @@ func (i *Domain) forwardStamp(
 	if err != nil {
 		return approx, err
 	}
-	defer func() { err = errors.Combine(err, r.Close()) }()
+	defer func() {
+		if r != nil {
+			err = errors.Combine(err, r.Close())
+		}
+	}()
 
 	startApprox, err := i.search(ref, r)
 	if err != nil {
@@ -640,7 +648,11 @@ func (i *Domain) backwardStamp(
 	if err != nil {
 		return approx, err
 	}
-	defer func() { err = errors.Combine(err, r.Close()) }()
+	defer func() {
+		if r != nil {
+			err = errors.Combine(err, r.Close())
+		}
+	}()
 
 	startApprox, err := i.search(ref, r)
 	if err != nil {
