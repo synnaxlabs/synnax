@@ -70,7 +70,7 @@ describe("Browser with typed servers", () => {
   });
 
   it("should send a connection with a password through a grant", async () => {
-    const password = await client.secrets.set({
+    const password = await client.secrets.create({
       name: uniqueName("opcua_password"),
       source: "stored",
       value: "hunter2",
