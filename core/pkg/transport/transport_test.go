@@ -19,6 +19,7 @@ import (
 	fhttp "github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/transport"
+	"github.com/synnaxlabs/synnax/pkg/transport/grpc"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -56,7 +57,7 @@ var _ = Describe("Transport", func() {
 				Router: router,
 			}))
 
-			Expect(tl.GRPC).To(HaveLen(22))
+			Expect(tl.GRPC).To(HaveLen(len(grpc.Bind(apiLayer))))
 
 			app := fiber.New()
 			defer func() { Expect(app.Shutdown()).To(Succeed()) }()
