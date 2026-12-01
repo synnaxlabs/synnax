@@ -299,7 +299,7 @@ var _ = Describe("Cutover", func() {
 			Key:        "01BB4F2B",
 			Name:       "Module",
 			Make:       "NI",
-			Properties: msgpack.EncodedJSON{"resource_name": "1F3E5A2B"},
+			Properties: json.Object{"resource_name": "1F3E5A2B"},
 		})
 		Expect(retrieveDevice(ctx, openNI(ctx), "01BB4F2B").Alias).To(Equal("Dev1"))
 	})

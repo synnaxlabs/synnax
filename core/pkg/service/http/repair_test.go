@@ -194,7 +194,7 @@ var _ = Describe("Upgrade repair", func() {
 
 	DescribeTable("Should lower a shipped read rate above the maximum",
 		func(ctx SpecContext, rate, want float64) {
-			data := msgpack.EncodedJSON{
+			data := xjson.Object{
 				"device":    dev,
 				"rate":      rate,
 				"endpoints": []any{},
