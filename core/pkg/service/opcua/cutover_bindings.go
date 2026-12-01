@@ -122,6 +122,7 @@ func (m move) bind(
 	}
 	reads, writes, unresolved := set.Set[channel.Key]{}, set.Set[channel.Key]{},
 		set.Set[channel.Key]{}
+	w := m.svc.Servers.NewWriter(m.tx)
 	for _, b := range bindings {
 		index, ok := indexes[b.channel]
 		// The unresolved list keys reads and writes alike, by channel.
