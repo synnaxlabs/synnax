@@ -1009,10 +1009,11 @@ States struct {
         @doc value "is the enumeration whose entries the field holds."
     }
     words       Word[] = [] {
-        @doc value """
+        @doc value       """
             are the words of the device. A read takes each word as the value of its
             entry. A write sends the first word of the entry whose value it writes.
         """
+        @validate unique text
     }
 
     @doc value  "links a field to an enumeration and spells its entries for a device."

@@ -1060,6 +1060,14 @@ type States struct {
 	Words []Word `json:"words" msgpack:"words"`
 }
 
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (s States) Validate() error {
+	v := validate.New("States")
+	v.Unique("words", "text", len(s.Words), func(i int) any { return s.Words[i].Text })
+	return v.Error()
+}
+
 // JSONFieldVariant is implemented by every JSONField variant.
 type JSONFieldVariant interface {
 	isJSONFieldVariant()
@@ -1089,6 +1097,9 @@ func (f *FloatJSONField) SetDefaults() {
 func (f FloatJSONField) Validate() error {
 	v := validate.New("FloatJSONField")
 	v.Exec(f.JSONBaseField.Validate)
+	if f.States != nil {
+		v.Exec(func() error { return validate.PathedError(f.States.Validate(), "states") })
+	}
 	return v.Error()
 }
 
@@ -1116,6 +1127,9 @@ func (i *IntegerJSONField) SetDefaults() {
 func (i IntegerJSONField) Validate() error {
 	v := validate.New("IntegerJSONField")
 	v.Exec(i.JSONBaseField.Validate)
+	if i.States != nil {
+		v.Exec(func() error { return validate.PathedError(i.States.Validate(), "states") })
+	}
 	return v.Error()
 }
 
@@ -1143,6 +1157,9 @@ func (u *UnsignedJSONField) SetDefaults() {
 func (u UnsignedJSONField) Validate() error {
 	v := validate.New("UnsignedJSONField")
 	v.Exec(u.JSONBaseField.Validate)
+	if u.States != nil {
+		v.Exec(func() error { return validate.PathedError(u.States.Validate(), "states") })
+	}
 	return v.Error()
 }
 
@@ -1193,6 +1210,9 @@ func (b *BooleanJSONField) SetDefaults() {
 func (b BooleanJSONField) Validate() error {
 	v := validate.New("BooleanJSONField")
 	v.Exec(b.JSONBaseField.Validate)
+	if b.States != nil {
+		v.Exec(func() error { return validate.PathedError(b.States.Validate(), "states") })
+	}
 	return v.Error()
 }
 

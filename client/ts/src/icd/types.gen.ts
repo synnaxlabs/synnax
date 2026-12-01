@@ -495,7 +495,10 @@ export const statesZ = z.object({
    * words are the words of the device. A read takes each word as the value of its
    * entry. A write sends the first word of the entry whose value it writes.
    */
-  words: wordZ.array().default(() => []),
+  words: wordZ
+    .array()
+    .check(zod.uniqueBy<Word, "text">("text", () => "must be unique"))
+    .default(() => []),
 });
 export interface States extends z.infer<typeof statesZ> {}
 

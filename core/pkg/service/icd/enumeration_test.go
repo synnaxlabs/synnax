@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -83,7 +84,11 @@ var _ = Describe("Enumeration", func() {
 	It("Should store a field whose words name entries of its enumeration", func(
 		ctx SpecContext,
 	) {
-		ic := linked(valve.Key, "closed", "open", "open")
+		ic := plant(float(&icd.States{Enumeration: valve.Key, Words: []icd.Word{
+			{Text: "SHUT", Entry: "closed"},
+			{Text: "OPEN", Entry: "open"},
+			{Text: "OPENED", Entry: "open"},
+		}}))
 		Expect(svc.NewWriter(tx).Create(ctx, &ic)).To(Succeed())
 		Expect(retrieveICD(ctx, svc, tx, ic.Key)).To(Equal(ic))
 	})
@@ -124,6 +129,46 @@ var _ = Describe("Enumeration", func() {
 			}
 		}),
 	)
+
+	It("Should refuse a field that sets both enum_values and states", func(
+		ctx SpecContext,
+	) {
+		ic := plant(icd.JSONField{Variant: icd.FloatJSONField{
+			JSONBaseField: base,
+			EnumValues:    []payload.FloatEntry{{Label: "OPEN", Value: 1}},
+			States:        states(valve.Key, "open"),
+		}})
+		Expect(svc.NewWriter(tx).Create(ctx, &ic)).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(
+				"messages.0.payload.fields.0.states: must not be set with enum_values",
+			),
+		))
+	})
+
+	It("Should refuse a dispatch that gives two words of a field one text", func(
+		ctx SpecContext,
+	) {
+		ic := linked(valve.Key, "closed")
+		Expect(svc.NewWriter(tx).Create(ctx, &ic)).To(Succeed())
+		m := ic.Messages[0]
+		path := []string{
+			"messages", m.Key.String(), "payload", "fields",
+			m.Payload.FieldBases()[0].Key.String(), "states", "words",
+		}
+		Expect(svc.NewWriter(tx).Apply(ctx, ic.Key, icd.NewSetAction(icd.SetPayload{
+			Path: path,
+			Value: []icd.Word{
+				{Text: "SHUT", Entry: "closed"},
+				{Text: "SHUT", Entry: "open"},
+			},
+		}))).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(
+				"messages.0.payload.fields.0.states.words.1.text: must be unique",
+			),
+		))
+	})
 
 	It("Should check the words of every field that links one enumeration", func(
 		ctx SpecContext,

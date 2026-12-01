@@ -17,6 +17,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // linkedField is a JSON field that links an enumeration.
@@ -74,6 +75,42 @@ func statesOf(f JSONField) *States {
 		return v.States
 	}
 	return nil
+}
+
+// hasEnumValues returns true when f maps text to values through enum_values.
+func hasEnumValues(f JSONField) bool {
+	switch v := f.Variant.(type) {
+	case FloatJSONField:
+		return len(v.EnumValues) > 0
+	case IntegerJSONField:
+		return len(v.EnumValues) > 0
+	case UnsignedJSONField:
+		return len(v.EnumValues) > 0
+	case BooleanJSONField:
+		return len(v.EnumValues) > 0
+	}
+	return false
+}
+
+// validateStates returns a path-scoped validation error for each JSON field of ic that
+// sets both enum_values and states, as a read could not tell which one maps its text.
+func validateStates(ic ICD) error {
+	v := validate.New("icd")
+	for i, m := range ic.Messages {
+		jp, ok := m.Payload.Variant.(JSONPayload)
+		if !ok {
+			continue
+		}
+		fields := "messages." + strconv.Itoa(i) + ".payload.fields."
+		for j, f := range jp.Fields {
+			v.Ternary(
+				fields+strconv.Itoa(j)+".states",
+				statesOf(f) != nil && hasEnumValues(f),
+				"must not be set with enum_values",
+			)
+		}
+	}
+	return v.Error()
 }
 
 // newEnumerationReference returns the reference from each ICD to the enumerations that

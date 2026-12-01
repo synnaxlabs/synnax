@@ -14,11 +14,11 @@ from __future__ import annotations
 from typing import Annotated, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from synnax import channel as channel_, enumeration as enumeration_
 from synnax.resource import ID
-from x import filter, payload as payload_, telem
+from x import filter, payload as payload_, telem, validate
 from x.codec import Bytes
 
 CHECKSUM_ALGORITHM_CRC16_CCITT_FALSE: Literal["crc16_ccitt_false"] = "crc16_ccitt_false"
@@ -479,7 +479,9 @@ class States(BaseModel):
     """
 
     enumeration: enumeration_.Key
-    words: list[Word] = Field(default_factory=list)
+    words: Annotated[list[Word], AfterValidator(validate.unique("text"))] = Field(
+        default_factory=list
+    )
 
 
 class CANIdentifier(BaseModel):
