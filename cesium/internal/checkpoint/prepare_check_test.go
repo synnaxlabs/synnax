@@ -40,7 +40,7 @@ var _ = Describe("Check: prepare after a failed sync", func() {
 			GinkgoHelper()
 			n := p.count()
 			c.Prepare(4)
-			Eventually(p.count).Should(Equal(n + 1))
+			Eventually(p.count).WithTimeout(fileTimeout).Should(Equal(n + 1))
 			p.mu.Lock()
 			defer p.mu.Unlock()
 			return p.errs[n]
