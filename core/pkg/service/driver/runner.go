@@ -91,13 +91,17 @@ type Runner struct {
 	lifecycle sync.Mutex
 	// started wakes Run when a start hands it a run.
 	started chan struct{}
-	// mu guards active, pending, and the fields of each run that a stop sets. The end
-	// of a run and the answer to a repeat start each hold mu until their status is
-	// written, so their writes land in the order of the transitions. Take mu before the
-	// lock of status.
+	// mu guards active. The end of a run and the answer to a repeat start each hold
+	// mu until their status is written, so their writes land in the order of the
+	// transitions. Take mu before the lock of status.
 	mu struct {
 		// active is the current run. It is nil when the task is stopped.
 		active *activeRun
+		sync.Mutex
+	}
+	// handoff guards pending and the stop fields of each run. It never waits on a
+	// status write, so Run can claim a run while mu is held.
+	handoff struct {
 		// pending is the run that a start handed to Run and Run did not claim yet.
 		pending *activeRun
 		sync.Mutex
@@ -187,13 +191,13 @@ func (r *Runner) Run(ctx context.Context) error {
 // claim takes the pending run with a child of ctx that a stop cancels. It returns nil
 // when no run is pending.
 func (r *Runner) claim(ctx context.Context) (*activeRun, context.Context) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	a := r.mu.pending
+	r.handoff.Lock()
+	defer r.handoff.Unlock()
+	a := r.handoff.pending
 	if a == nil {
 		return nil, nil
 	}
-	r.mu.pending = nil
+	r.handoff.pending = nil
 	runCtx, cancel := context.WithCancelCause(ctx)
 	a.cancel = cancel
 	if a.stopped {
@@ -227,12 +231,12 @@ func (r *Runner) Stop() error {
 // halt ends a, which the caller released, waits for Run to return it, and returns its
 // error.
 func (r *Runner) halt(a *activeRun) error {
-	r.mu.Lock()
+	r.handoff.Lock()
 	a.stopped = true
 	if a.cancel != nil {
 		a.cancel(errRunStopped)
 	}
-	r.mu.Unlock()
+	r.handoff.Unlock()
 	<-a.done
 	return a.err
 }
@@ -322,8 +326,11 @@ func (r *Runner) start(ctx context.Context, cmdKey string) (err, answerErr error
 	}
 	a := &activeRun{run: run, done: make(chan struct{})}
 	r.mu.Lock()
-	r.mu.active, r.mu.pending = a, a
+	r.mu.active = a
 	r.mu.Unlock()
+	r.handoff.Lock()
+	r.handoff.pending = a
+	r.handoff.Unlock()
 	select {
 	case r.started <- struct{}{}:
 	default:
