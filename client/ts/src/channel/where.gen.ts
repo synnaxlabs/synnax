@@ -114,7 +114,7 @@ const inputs = {
    * path matches the channels at full paths: the names of the folders from the top,
    * then the channel's name, joined by '.'.
    */
-  path: filter.setZ(z.string()).exactOptional(),
+  path: filter.setInputZ(z.string()).exactOptional(),
   /** groups matches the channels in any of the given groups. */
   groups: filter.listInputZ(group.keyZ).exactOptional(),
   /** grouped matches the channels in a group, or in no group when false. */
