@@ -765,7 +765,8 @@ func fieldConstraintChecks(
 	if chk, ok := goPatternCheck(field, parent, data); ok {
 		checks = append(checks, chk)
 	}
-	if len(checks) > 1 && (checks[0].Kind == "non_empty_string" ||
+	// The nil guard of an optional field already wraps its checks.
+	if !field.Optional && len(checks) > 1 && (checks[0].Kind == "non_empty_string" ||
 		checks[0].Kind == "non_empty_slice") {
 		checks[0].Guards = true
 		checks[len(checks)-1].Closes = true

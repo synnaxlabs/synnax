@@ -1056,6 +1056,30 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			)
 		})
 
+		It("Should keep one nil guard on an optional string with min_length 1", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Cfg struct {
+					host string? {
+						@validate {
+							min_length 1
+							max_length 8
+						}
+					}
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").
+				ToContain(
+					"\tif c.Host != nil {\n" +
+						"\tv.NotEmptyString(\"host\", *c.Host)\n" +
+						"\tv.MaxLength(\"host\", *c.Host, 8)\n" +
+						"\t}\n",
+				).
+				ToNotContain(`*c.Host != ""`)
+		})
+
 		It("Should skip the later checks of an empty required variant string", func() {
 			source := `
 				@go output "core/pkg/service/x"
