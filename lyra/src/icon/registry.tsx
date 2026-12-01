@@ -244,6 +244,7 @@ import {
   SiYarn,
 } from "react-icons/si";
 import {
+  TbAngle,
   TbArrowAutofitWidth,
   TbArrowDown,
   TbArrowLeft,
@@ -538,6 +539,7 @@ export const Sync = wrapSVGIcon(AiOutlineSync, "sync");
 export const Search = wrapSVGIcon(PiMagnifyingGlassBold, "search");
 export const TreeView = wrapSVGIcon(PiTreeViewBold, "tree-view");
 export const Auto = wrapSVGIcon(MdAutoAwesome, "auto");
+export const Angle = wrapSVGIcon(TbAngle, "angle");
 export const Table = wrapSVGIcon(FiTable, "table");
 export const Insert = {
   Row: {

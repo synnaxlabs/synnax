@@ -910,7 +910,7 @@ func inlineParentFields(
 	for _, pf := range parentFields {
 		field := pf
 		if childField, ok := childFieldsByName[pf.Name]; ok {
-			field = childField
+			field = resolution.MergeOverrideField(pf, childField)
 		}
 		sd.addField(field, table, data, form.OmittedFields)
 		addedFields.Add(pf.Name)
@@ -938,6 +938,12 @@ func inheritParentFields(
 	redefinedFields := make(set.Set[string])
 	for _, field := range form.Fields {
 		redefinedFields.Add(field.Name)
+		// The subclass field replaces the parent's, so it restates the parent's rules.
+		if pf, ok := lo.Find(parentFields, func(pf resolution.Field) bool {
+			return pf.Name == field.Name
+		}); ok {
+			field = resolution.MergeOverrideField(pf, field)
+		}
 		sd.addField(field, table, data, form.OmittedFields)
 	}
 	for _, pf := range parentFields {
@@ -1049,47 +1055,18 @@ func processField(
 	// field is never required.
 	_, isKey := field.Domains["key"]
 	rules := validation.FieldRules(field, table)
-	timeSpan := telem.IsTimeSpan(field.Type, table, "py")
 	nonNilUUID := rules.Required && !isKey && !field.Optional &&
 		resolution.PrimitiveBase(field.Type, table) == "uuid"
-	fd.PyType = annotateChecks(
-		typeToPython(field.Type, table, data),
-		rules,
-		timeSpan,
-		nonNilUUID,
-		data,
-	)
-	// Pydantic's multiple_of divides a TimeSpan by a plain int, which TimeSpan refuses,
-	// so annotateChecks checks a TimeSpan step instead.
-	if timeSpan && rules.MultipleOf != nil {
-		withoutStep := *rules
-		withoutStep.MultipleOf = nil
-		rules = &withoutStep
-	}
-	fieldConstraints := collectValidation(
+	var fieldConstraints []string
+	fd.PyType, fieldConstraints = checkedType(
+		field.Type,
 		rules,
 		field.Default,
-		field.Type,
 		!isKey && !field.Optional,
+		nonNilUUID,
 		table,
 		data,
 	)
-
-	if bounds, ok := sizedIntBounds(field.Type, table); ok {
-		hasLower := lo.ContainsBy(fieldConstraints, func(c string) bool {
-			return strings.HasPrefix(c, "ge=") || strings.HasPrefix(c, "gt=")
-		})
-		hasLe := lo.ContainsBy(fieldConstraints, func(c string) bool {
-			return strings.HasPrefix(c, "le=")
-		})
-		if !hasLower {
-			fieldConstraints = append(fieldConstraints, "ge="+bounds.min)
-		}
-		if !hasLe {
-			fieldConstraints = append(fieldConstraints, "le="+bounds.max)
-		}
-	}
-	orderBounds(fieldConstraints)
 
 	// Check if this field should be excluded from serialization (Pydantic v2)
 	isExcluded := lo.Contains(excludedFields, field.Name)
@@ -1121,6 +1098,58 @@ func processField(
 	return fd
 }
 
+// checkedType returns the Python type of typeRef and the Field constraints that check
+// rules, including the range of a sized integer.
+func checkedType(
+	typeRef resolution.TypeRef,
+	rules *validation.Rules,
+	defaultVal *resolution.ExpressionValue,
+	refusesZero bool,
+	nonNilUUID bool,
+	table *resolution.Table,
+	data *templateData,
+) (string, []string) {
+	timeSpan := telem.IsTimeSpan(typeRef, table, "py")
+	pyType := annotateChecks(
+		typeToPython(typeRef, table, data),
+		rules,
+		timeSpan,
+		nonNilUUID,
+		data,
+	)
+	// Pydantic's multiple_of divides a TimeSpan by a plain int, which TimeSpan refuses,
+	// so annotateChecks checks a TimeSpan step instead.
+	if timeSpan && rules.MultipleOf != nil {
+		withoutStep := *rules
+		withoutStep.MultipleOf = nil
+		rules = &withoutStep
+	}
+	constraints := collectValidation(
+		rules,
+		defaultVal,
+		typeRef,
+		refusesZero,
+		table,
+		data,
+	)
+	if bounds, ok := sizedIntBounds(typeRef, table); ok {
+		hasLower := lo.ContainsBy(constraints, func(c string) bool {
+			return strings.HasPrefix(c, "ge=") || strings.HasPrefix(c, "gt=")
+		})
+		hasLe := lo.ContainsBy(constraints, func(c string) bool {
+			return strings.HasPrefix(c, "le=")
+		})
+		if !hasLower {
+			constraints = append(constraints, "ge="+bounds.min)
+		}
+		if !hasLe {
+			constraints = append(constraints, "le="+bounds.max)
+		}
+	}
+	orderBounds(constraints)
+	return pyType, constraints
+}
+
 // annotateChecks wraps pyType in Annotated with an AfterValidator for each rule that
 // pydantic's own Field constraints cannot state. timeSpan reports whether the field is
 // a telem.TimeSpan, whose step pydantic cannot check. nonNilUUID refuses the nil UUID.
@@ -1143,6 +1172,16 @@ func annotateChecks(
 	}
 	for _, key := range rules.Unique {
 		checks = append(checks, fmt.Sprintf("unique(%q)", fieldName(key)))
+	}
+	switch {
+	case rules.Increasing == nil:
+	case *rules.Increasing == "":
+		checks = append(checks, "increasing()")
+	default:
+		checks = append(
+			checks,
+			fmt.Sprintf("increasing(%q)", fieldName(*rules.Increasing)),
+		)
 	}
 	if len(checks) == 0 {
 		return pyType
@@ -1287,7 +1326,7 @@ func collectValidation(
 	}
 	required := rules.Required && refusesZero
 	var constraints []string
-	primitive := key.ResolvePrimitive(typeRef, table)
+	primitive := resolution.PrimitiveBase(typeRef, table)
 	isString := resolution.IsStringPrimitive(primitive)
 	// A required string, aliased or not, is nonempty. A UUID has no length.
 	requiredString := required && resolution.PrimitiveBase(typeRef, table) == "string"
@@ -1304,8 +1343,16 @@ func collectValidation(
 	if resolution.IsNumberPrimitive(primitive) {
 		constraints = appendNumberConstraints(constraints, rules, primitive, required)
 	}
-	if required && validation.IsList(typeRef) {
-		constraints = append(constraints, "min_length=1")
+	if validation.IsList(typeRef) {
+		switch {
+		case rules.MinLength != nil:
+			constraints = append(
+				constraints,
+				fmt.Sprintf("min_length=%d", *rules.MinLength),
+			)
+		case required:
+			constraints = append(constraints, "min_length=1")
+		}
 	}
 	if defaultVal != nil {
 		constraints = appendDefault(
@@ -1840,25 +1887,27 @@ func sizedIntBounds(
 }
 
 // boundedArgToPython returns the Python type of a map key, map value, or list element.
-// A sized integer carries its range in its type, since field bounds do not reach into a
-// collection.
+// It carries the rules of its type chain and the range of a sized integer, since field
+// bounds do not reach into a collection.
 func boundedArgToPython(
 	typeRef resolution.TypeRef,
 	table *resolution.Table,
 	data *templateData,
 ) string {
-	pyType := typeToPython(typeRef, table, data)
-	bounds, ok := sizedIntBounds(typeRef, table)
-	if !ok {
+	rules := validation.TypeRules(validation.TypeChain(typeRef, table))
+	nonNilUUID := rules.Required && resolution.PrimitiveBase(typeRef, table) == "uuid"
+	pyType, constraints := checkedType(
+		typeRef, rules, nil, true, nonNilUUID, table, data,
+	)
+	if len(constraints) == 0 {
 		return pyType
 	}
 	data.imports.addTyping("Annotated")
 	data.imports.addPydantic("Field")
 	return fmt.Sprintf(
-		"Annotated[%s, Field(ge=%s, le=%s)]",
+		"Annotated[%s, Field(%s)]",
 		pyType,
-		bounds.min,
-		bounds.max,
+		strings.Join(constraints, ", "),
 	)
 }
 

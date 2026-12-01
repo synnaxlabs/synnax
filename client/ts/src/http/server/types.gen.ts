@@ -17,6 +17,7 @@ import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { secret } from "@/secret";
 import { status } from "@/status";
+import { tls } from "@/tls";
 
 export const ORDER_FIELDS = ["name"] as const;
 export const orderFieldZ = z.enum(ORDER_FIELDS);
@@ -62,38 +63,6 @@ export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
-
-/** HTTPSScheme sends requests over TLS. */
-export const httpsSchemeZ = z.object({
-  type: z.literal("https"),
-  /**
-   * certificateValidationDisabled is true when the Driver accepts any server
-   * certificate.
-   */
-  certificateValidationDisabled: z.boolean().default(false),
-});
-export interface HTTPSScheme extends z.infer<typeof httpsSchemeZ> {}
-
-/** HTTPScheme sends requests in plain text. */
-export const httpSchemeZ = z.object({
-  type: z.literal("http"),
-});
-export interface HTTPScheme extends z.infer<typeof httpSchemeZ> {}
-
-export const SCHEME_TYPES = ["https", "http"] as const;
-export const schemeTypeZ = z.enum(SCHEME_TYPES);
-export type SchemeType = z.infer<typeof schemeTypeZ>;
-
-/** Scheme is the URL scheme that the Driver reaches a server with. */
-export const schemeZ = z.discriminatedUnion("type", [httpsSchemeZ, httpSchemeZ]);
-export type Scheme = HTTPSScheme | HTTPScheme;
-
-export const SCHEME_SCHEMAS: {
-  [K in SchemeType]: z.ZodType<Extract<Scheme, { type: K }>>;
-} = {
-  https: httpsSchemeZ,
-  http: httpSchemeZ,
-};
 
 /** NoneAuth sends no credentials. */
 export const noneAuthZ = z.object({
@@ -366,11 +335,11 @@ export const identityZ = z.object({
   rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
   /** name is a human-readable name for the server. */
   name: z.string().min(1, "Name is required"),
-  /** scheme is the URL scheme that the Driver reaches the server with. */
-  scheme: schemeZ.prefault({ type: "https" }),
+  /** transport is how the Driver connects to the server: in plain text or over TLS. */
+  transport: tls.transportZ.prefault({ type: "tls" }),
   /**
-   * address is the address of the server. An absent port takes the default of the
-   * scheme.
+   * address is the address of the server. An absent port takes 443 over TLS and 80 in
+   * plain text.
    */
   address: net.addressZ,
   /** basePath is the path that prefixes the path of every request. */
@@ -398,11 +367,11 @@ export const serverZ = z.object({
   rack: rack.keyZ,
   /** name is a human-readable name for the server. */
   name: z.string().min(1, "Name is required"),
-  /** scheme is the URL scheme that the Driver reaches the server with. */
-  scheme: schemeZ.prefault({ type: "https" }),
+  /** transport is how the Driver connects to the server: in plain text or over TLS. */
+  transport: tls.transportZ.prefault({ type: "tls" }),
   /**
-   * address is the address of the server. An absent port takes the default of the
-   * scheme.
+   * address is the address of the server. An absent port takes 443 over TLS and 80 in
+   * plain text.
    */
   address: net.addressZ,
   /** basePath is the path that prefixes the path of every request. */

@@ -1,5 +1,7 @@
 Go development rules for this module: @../docs/agents/toolchains/go.md
 
+Stored data and link principles: @../docs/agents/stored-data.md
+
 # Core server
 
 The Synnax server: composes Cesium (time-series) and Gorp (typed KV) into a telemetry

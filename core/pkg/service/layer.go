@@ -287,7 +287,8 @@ type Layer struct {
 	// LabJack owns the LabJack devices and the stored configuration records of the
 	// LabJack task types.
 	LabJack *labjack.Service
-	// Modbus owns the stored configuration records of the Modbus task types.
+	// Modbus owns the Modbus servers and the stored configuration records of the
+	// Modbus task types.
 	Modbus *modbus.Service
 	// EtherCAT owns the EtherCAT masters, slaves, and stored configuration records of
 	// the EtherCAT task types.
@@ -1039,6 +1040,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.Modbus, err = modbus.OpenService(ctx, modbus.ServiceConfig{
 		Instrumentation: cfg.Child("modbus"),
 		DB:              cfg.Distribution.DB,
+		Status:          l.Status,
+		Signals:         l.Signals,
 	}); !ok(err, l.Modbus) {
 		return nil, err
 	}
@@ -1242,6 +1245,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeLineplot:        l.LinePlot.Resources(),
 			resource.TypeLog:             l.Log.Resources(),
 			resource.TypeMqttBroker:      l.MQTT.Brokers.Resources(),
+			resource.TypeModbusServer:    l.Modbus.Servers.Resources(),
 			resource.TypeNIChassis:       l.NI.Chassis.Resources(),
 			resource.TypeNIDevice:        l.NI.Devices.Resources(),
 			resource.TypeNode:            l.Node.Resources(),

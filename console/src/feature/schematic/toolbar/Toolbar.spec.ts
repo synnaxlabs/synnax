@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { schematic } from "@synnaxlabs/client";
 import { Schematic } from "@synnaxlabs/pluto";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -128,6 +129,47 @@ describe("Toolbar", () => {
       // The Core serializes the schematic into the flat imex envelope: numeric version,
       // and the resource key is dropped.
       expect(contents).toMatchObject({ name, type: "schematic", version: 14 });
+    });
+  });
+
+  describe("naming the selection", () => {
+    const renderLine = async (text: string) =>
+      await renderSchematic(TabToolbar, {
+        schematic: {
+          nodes: ["n1", "n2"].map((key) => ({
+            key,
+            position: { x: 0, y: 0 },
+            config: createValveNode(),
+          })),
+          edges: [
+            {
+              key: "e1",
+              source: { node: "n1", param: "out" },
+              target: { node: "n2", param: "in" },
+              config: schematic.edgeConfigZ.parse({ variant: "pipe", label: { text } }),
+            },
+          ],
+        },
+        sessionState: {
+          editable: true,
+          selected: ["e1"],
+          toolbar: {
+            selectedTab: "properties",
+            selectedSymbolGroup: "general",
+            changing: false,
+          },
+        },
+      });
+
+    it("should name a selected line by its label", async () => {
+      await renderLine("N2 supply");
+      expect(await screen.findByText("N2 supply")).toBeDefined();
+    });
+
+    it("should give a selected line with no label no name", async () => {
+      const { schematic: created } = await renderLine("");
+      await screen.findByText(created.name);
+      expect(document.querySelectorAll(".lyra-breadcrumb__segment")).toHaveLength(1);
     });
   });
 

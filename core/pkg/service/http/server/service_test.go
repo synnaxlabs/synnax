@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
@@ -163,7 +164,7 @@ var _ = Describe("Service", func() {
 		return server.Identity{
 			Rack:                  s.Rack,
 			Name:                  s.Name,
-			Scheme:                s.Scheme,
+			Transport:             s.Transport,
 			Address:               s.Address,
 			BasePath:              s.BasePath,
 			Timeout:               s.Timeout,
@@ -248,6 +249,28 @@ var _ = Describe("Service", func() {
 			s.Key = uuid.New()
 			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 			Expect(retrieve(ctx, s.Key).Key).To(Equal(s.Key))
+		})
+
+		It("Should store a certificate authority and a client certificate", func(
+			ctx SpecContext,
+		) {
+			s := newServer()
+			ca, cert := uuid.New(), uuid.New()
+			s.Transport = tls.Transport{Variant: tls.TLSTransport{TLS: tls.TLS{
+				ServerTrust: tls.ServerTrust{
+					Variant: tls.CertificateAuthorityServerTrust{Certificate: ca},
+				},
+				ClientCertificate: new(cert),
+			}}}
+			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
+			Expect(retrieve(ctx, s.Key).Transport).To(Equal(s.Transport))
+		})
+
+		It("Should store a plain text transport", func(ctx SpecContext) {
+			s := newServer()
+			s.Transport = tls.Transport{Variant: tls.PlaintextTransport{}}
+			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
+			Expect(retrieve(ctx, s.Key).Transport).To(Equal(s.Transport))
 		})
 
 		It("Should refuse a server whose key exists", func(ctx SpecContext) {

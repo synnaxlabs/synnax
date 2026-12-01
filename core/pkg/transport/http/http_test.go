@@ -220,14 +220,19 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/mqtt/broker/retrieve",
 			),
 			Entry(
+				"unary Modbus server create",
+				http.MethodPost,
+				"/api/v1/modbus/server/create",
+			),
+			Entry(
+				"unary Modbus server retrieve",
+				http.MethodPost,
+				"/api/v1/modbus/server/retrieve",
+			),
+			Entry(
 				"unary OPC UA server create",
 				http.MethodPost,
 				"/api/v1/opcua/server/create",
-			),
-			Entry(
-				"unary OPC UA server update",
-				http.MethodPost,
-				"/api/v1/opcua/server/update",
 			),
 			Entry(
 				"unary OPC UA server dispatch",
@@ -350,6 +355,11 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/sift/environment/retrieve",
 			),
 			Entry(
+				"unary Sift environment dispatch",
+				http.MethodPost,
+				"/api/v1/sift/environment/dispatch",
+			),
+			Entry(
 				"unary Sift environment delete",
 				http.MethodPost,
 				"/api/v1/sift/environment/delete",
@@ -365,14 +375,24 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/kafka/cluster/retrieve",
 			),
 			Entry(
-				"unary Kafka cluster update",
+				"unary Kafka cluster dispatch",
 				http.MethodPost,
-				"/api/v1/kafka/cluster/update",
+				"/api/v1/kafka/cluster/dispatch",
 			),
 			Entry(
 				"unary Kafka cluster delete",
 				http.MethodPost,
 				"/api/v1/kafka/cluster/delete",
+			),
+			Entry(
+				"unary Modbus server update",
+				http.MethodPost,
+				"/api/v1/modbus/server/update",
+			),
+			Entry(
+				"unary Modbus server delete",
+				http.MethodPost,
+				"/api/v1/modbus/server/delete",
 			),
 			Entry("unary status rename", http.MethodPost, "/api/v1/status/rename"),
 			Entry(
@@ -424,6 +444,8 @@ var _ = Describe("HTTP", func() {
 			Entry("view rename", "/view/rename"),
 			Entry("arc directory rename", "/arc/directory/rename"),
 			Entry("arc move", "/arc/move"),
+			Entry("range KV get", "/range/kv/get"),
+			Entry("range KV set", "/range/kv/set"),
 		)
 
 		It("Should not register a route for an unknown path", func() {

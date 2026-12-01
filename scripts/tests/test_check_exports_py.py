@@ -9,7 +9,7 @@
 
 from pathlib import Path
 
-from check_exports_py import Finding, Package, check
+from check_exports_py import Finding, Package, Pending, StalePending, check
 
 PACKAGES = (
     Package(root="lib", checked=("widget",)),
@@ -30,7 +30,7 @@ def write(root: Path, files: dict[str, str]) -> None:
 
 
 def names(root: Path) -> list[str]:
-    return [f.name for f in check(root, packages=PACKAGES)]
+    return [f.name for f in check(root, packages=PACKAGES) if isinstance(f, Finding)]
 
 
 class TestCheck:
@@ -345,3 +345,41 @@ class TestCheck:
             },
         )
         assert names(tmp_path) == []
+
+
+class TestPending:
+    """Tests the names that the pending list excuses."""
+
+    def test_should_excuse_a_pending_name(self, tmp_path: Path) -> None:
+        write(
+            tmp_path,
+            {"lib/widget/__init__.py": "", "lib/widget/parts.py": "LIMIT = 1\n"},
+        )
+        entry = Pending(module="widget.parts", name="LIMIT", caller="#1")
+        assert check(tmp_path, packages=PACKAGES, waiting_on=(entry,)) == []
+
+    def test_should_report_a_pending_name_a_module_imports(
+        self, tmp_path: Path
+    ) -> None:
+        write(
+            tmp_path,
+            {
+                "lib/widget/__init__.py": "",
+                "lib/widget/parts.py": "LIMIT = 1\n",
+                "app/tool/__init__.py": "",
+                "app/tool/main.py": "from widget.parts import LIMIT\n\nprint(LIMIT)\n",
+            },
+        )
+        entry = Pending(module="widget.parts", name="LIMIT", caller="#1")
+        assert check(tmp_path, packages=PACKAGES, waiting_on=(entry,)) == [
+            StalePending(entry=entry)
+        ]
+
+    def test_should_report_a_pending_name_with_no_definition(
+        self, tmp_path: Path
+    ) -> None:
+        write(tmp_path, {"lib/widget/__init__.py": ""})
+        entry = Pending(module="widget.parts", name="GONE", caller="#1")
+        assert check(tmp_path, packages=PACKAGES, waiting_on=(entry,)) == [
+            StalePending(entry=entry)
+        ]
