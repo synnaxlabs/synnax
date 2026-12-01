@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <variant>
@@ -166,7 +167,7 @@ inline x::json::json StatusDetails::to_json() const {
 }
 
 inline Server Server::parse(x::json::Parser parser) {
-    return Server{
+    Server result{
         .key = parser.field<Key>("key", x::uuid::create()),
         .rack = parser.field<::synnax::rack::Key>("rack"),
         .name = parser.required_field<std::string>("name"),
@@ -190,6 +191,21 @@ inline Server Server::parse(x::json::Parser parser) {
         .writes = parser.field<std::vector<Write>>("writes", std::vector<Write>{}),
         .status = parser.field<std::optional<Status>>("status"),
     };
+    if (!parser.field_has_err("timeout") && result.timeout.nanoseconds() < 10000000)
+        parser.field_err("timeout", "must be greater than or equal to 10ms");
+    if (!parser.field_has_err("timeout") &&
+        result.timeout.nanoseconds() > 3600000000000)
+        parser.field_err("timeout", "must be less than or equal to 1h");
+    if (!parser.field_has_err("max_concurrent_requests") &&
+        result.max_concurrent_requests < 1)
+        parser.field_err(
+            "max_concurrent_requests",
+            "must be greater than or equal to 1"
+        );
+    if (!parser.field_has_err("max_concurrent_requests") &&
+        result.max_concurrent_requests > 64)
+        parser.field_err("max_concurrent_requests", "must be less than or equal to 64");
+    return result;
 }
 
 inline x::json::json Server::to_json() const {
@@ -235,7 +251,7 @@ inline x::json::json Where::to_json() const {
 }
 
 inline Identity Identity::parse(x::json::Parser parser) {
-    return Identity{
+    Identity result{
         .rack = parser.required_field<::synnax::rack::Key>("rack"),
         .name = parser.required_field<std::string>("name"),
         .transport = parser.has("transport")
@@ -255,6 +271,21 @@ inline Identity Identity::parse(x::json::Parser parser) {
                                    : Auth{NoneAuth{}},
         .health_check = parser.field<HealthCheck>("health_check", HealthCheck{}),
     };
+    if (!parser.field_has_err("timeout") && result.timeout.nanoseconds() < 10000000)
+        parser.field_err("timeout", "must be greater than or equal to 10ms");
+    if (!parser.field_has_err("timeout") &&
+        result.timeout.nanoseconds() > 3600000000000)
+        parser.field_err("timeout", "must be less than or equal to 1h");
+    if (!parser.field_has_err("max_concurrent_requests") &&
+        result.max_concurrent_requests < 1)
+        parser.field_err(
+            "max_concurrent_requests",
+            "must be greater than or equal to 1"
+        );
+    if (!parser.field_has_err("max_concurrent_requests") &&
+        result.max_concurrent_requests > 64)
+        parser.field_err("max_concurrent_requests", "must be less than or equal to 64");
+    return result;
 }
 
 inline x::json::json Identity::to_json() const {
@@ -443,6 +474,9 @@ inline NumberResponse NumberResponse::parse(x::json::Parser parser) {
     static_cast<BaseResponse &>(result) = BaseResponse::parse(parser);
     result.expected_value = parser.field<double>("expected_value");
     result.expected_value_type = parser.field<std::string>("expected_value_type");
+    if (!parser.field_has_err("expected_value") &&
+        !std::isfinite(result.expected_value))
+        parser.field_err("expected_value", "must be finite");
     return result;
 }
 

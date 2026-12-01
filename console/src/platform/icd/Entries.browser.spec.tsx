@@ -12,6 +12,7 @@ import {
   createTestClient,
   createTestClientWithRole,
 } from "@synnaxlabs/client/testutil";
+import { DataType } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -47,6 +48,8 @@ interface RenderEntriesOptions {
   as?: Synnax;
   entries?: icd.ReadEntry[];
   device?: string;
+  /** The channels that the device stores for each message. */
+  stored?: Task.StoredChannels["read"];
 }
 
 /** Renders the entries of a new draft task. */
@@ -54,8 +57,11 @@ const renderEntries = async ({
   as,
   entries = [],
   device = uniqueName("port"),
+  stored = {},
 }: RenderEntriesOptions = {}): Promise<Rendered> => {
-  const Form = () => <ICD.Entries device={{ name: device }} />;
+  const Form = () => (
+    <ICD.Entries device={{ name: device, properties: { read: stored } }} />
+  );
   const Renderer = Task.wrapForm<typeof schemas>({
     Form,
     schemas,
@@ -98,6 +104,29 @@ const addEntry = async (icdName: string): Promise<HTMLElement> => {
     return items[count];
   });
 };
+
+/** @returns the new channel mark of the tree item of the field with name, or null. */
+const newMark = (name: string): HTMLElement | null =>
+  within(screen.getByRole("treeitem", { name: new RegExp(`^${name}`) })).queryByRole(
+    "img",
+    { name: "New channel" },
+  );
+
+/** @returns entry with no channel bound, as after its fields are turned off and on. */
+const clearBindings = (entry: icd.ReadEntry): icd.ReadEntry => ({
+  ...entry,
+  messages: entry.messages.map((read) => ({
+    ...read,
+    bindings: read.bindings.map((b) => ({ ...b, channel: 0 })),
+  })),
+});
+
+const TEMPERATURE = icd.textPayloadZ.parse({
+  format: "text",
+  fields: [
+    icd.delimitedTextFieldZ.parse({ name: "temperature", encoding: "delimited" }),
+  ],
+});
 
 describe("ICD.Entries", () => {
   it("should add an entry that reads a new binary message of an ICD named after the device", async () => {
@@ -238,6 +267,37 @@ describe("ICD.Entries", () => {
     await waitFor(async () =>
       expect((await retrieveEntries(key))[0].disabled).toBe(true),
     );
+  });
+
+  it("should mark a field whose channel deploying replaces as a new channel", async () => {
+    const streamed = await client.channels.create({
+      name: uniqueName("temperature"),
+      dataType: DataType.FLOAT64,
+      virtual: true,
+    });
+    const payload = icd.textPayloadZ.parse({
+      format: "text",
+      fields: [
+        icd.delimitedTextFieldZ.parse({ name: "temperature", encoding: "delimited" }),
+        icd.delimitedTextFieldZ.parse({ name: "pressure", encoding: "delimited" }),
+      ],
+    });
+    const entry = await createEntry(client, payload);
+    // The new channel of pressure stores the message on an index, which a virtual
+    // channel cannot join.
+    entry.messages[0].bindings[0].channel = streamed.key;
+    await renderEntries({ entries: [entry] });
+    await waitFor(() => expect(newMark("temperature")).not.toBeNull());
+  });
+
+  it("should keep the stored channel of a field that is turned off and on again", async () => {
+    const device = uniqueName("port");
+    const entry = await createEntry(client, TEMPERATURE);
+    const stored: Task.StoredChannels["read"] = {};
+    await ICD.configureEntries(client, [entry], { name: device }, stored);
+    await renderEntries({ device, entries: [clearBindings(entry)], stored });
+    // The mark shows until the plan finds the stored channel.
+    await waitFor(() => expect(newMark("temperature")).toBeNull());
   });
 
   it("should offer no add in a preview", async () => {

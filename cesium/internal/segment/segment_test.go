@@ -437,7 +437,10 @@ type nullFS struct{ xfs.FS }
 
 func (f nullFS) Open(name string, flag int) (xfs.File, error) {
 	file, err := f.FS.Open(name, flag)
-	return nullFile{File: file}, err
+	if err != nil {
+		return nil, err
+	}
+	return nullFile{File: file}, nil
 }
 
 type nullFile struct{ xfs.File }

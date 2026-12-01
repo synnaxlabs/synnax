@@ -35,7 +35,6 @@ import (
 type (
 	Frame                   = framer.Frame
 	Iterator                = iterator.Iterator
-	IteratorCommand         = iterator.Command
 	IteratorResponseVariant = iterator.ResponseVariant
 	IteratorRequest         = iterator.Request
 	IteratorResponse        = iterator.Response
