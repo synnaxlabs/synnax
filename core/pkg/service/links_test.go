@@ -60,13 +60,13 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 		store = storagetestutil.OpenLayer(GinkgoT().Context())
 		DeferCleanup(func() { Expect(store.Close()).To(Succeed()) })
 	}
-	stop := func(c core) {
+	stop := func(ctx SpecContext, c core) {
 		GinkgoHelper()
 		if *c.stopped {
 			return
 		}
 		*c.stopped = true
-		Expect(c.layer.Close()).To(Succeed())
+		Expect(c.layer.Close(ctx)).To(Succeed())
 		Expect(c.node.Close()).To(Succeed())
 	}
 	start := func(ctx SpecContext) core {
@@ -81,7 +81,7 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 			db:      n.DB,
 			stopped: new(bool),
 		}
-		DeferCleanup(func() { stop(c) })
+		DeferCleanup(func(ctx SpecContext) { stop(ctx, c) })
 		return c
 	}
 	applied := func() []string {
@@ -108,7 +108,7 @@ var _ = Describe("ClearUnissuedChannelLinks", func() {
 	// The step then runs as a Core that opened after every channel so far.
 	clearLinks := func(ctx SpecContext, old core) core {
 		GinkgoHelper()
-		stop(old)
+		stop(ctx, old)
 		keys := slices.DeleteFunc(applied(), func(k string) bool { return k == step })
 		Expect(store.KV.Set(ctx, appliedKey, MustSucceed(json.Marshal(keys)))).
 			To(Succeed())

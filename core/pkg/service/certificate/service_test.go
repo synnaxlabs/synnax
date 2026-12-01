@@ -41,7 +41,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret/grant"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	xaddress "github.com/synnaxlabs/x/address"
-	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/filter"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -258,64 +257,6 @@ func fileOf(c certificate.Certificate) certificate.FileCertificate {
 	return f
 }
 
-// listener stands in for a record that uses a certificate.
-type listener struct {
-	Key         string          `json:"key"`
-	Certificate certificate.Key `json:"certificate"`
-}
-
-func (l listener) GorpKey() string { return l.Key }
-
-func (l listener) EncodeOrc(w *orc.Writer) error {
-	w.String(l.Key)
-	w.Write(l.Certificate[:])
-	return nil
-}
-
-func (l *listener) DecodeOrc(r *orc.Reader) (err error) {
-	if l.Key, err = r.String(); err != nil {
-		return err
-	}
-	_, err = r.Read(l.Certificate[:])
-	return err
-}
-
-// use opens a listener table on the DB of e and creates the listener with key k, which
-// uses the certificate with key cert.
-func (e *env) use(ctx SpecContext, k string, cert certificate.Key) {
-	GinkgoHelper()
-	listeners := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, listener]{
-		DB:   e.db,
-		Name: "listener",
-		References: []gorp.Reference[string, listener]{
-			gorp.NewKeyReference(
-				gorp.KeyReferenceConfig[string, listener, certificate.Key]{
-					Name:     "certificate",
-					Table:    "certificate",
-					OnDelete: gorp.Restrict,
-					Kind:     gorp.Use,
-					Targets: func(l *listener) []certificate.Key {
-						return []certificate.Key{l.Certificate}
-					},
-				},
-			),
-		},
-	}))
-	Expect(listeners.NewCreate().
-		Entry(&listener{Key: k, Certificate: cert}).
-		Exec(ctx, e.db)).To(Succeed())
-}
-
-// keyedFile returns a file certificate named "Plant" on coreRack with a private key
-// file.
-func keyedFile() certificate.Certificate {
-	c := file("Plant", coreRack)
-	variant := fileOf(c)
-	variant.PrivateKeyFile = new("client.pem")
-	c.Variant = variant
-	return c
-}
-
 // storedOf returns the stored variant of c.
 func storedOf(c certificate.Certificate) certificate.StoredCertificate {
 	GinkgoHelper()
@@ -331,7 +272,7 @@ func (e *env) create(
 ) certificate.Certificate {
 	GinkgoHelper()
 	Expect(e.write(ctx, func(w certificate.Writer) error {
-		return w.Set(ctx, &c, privateKey)
+		return w.Create(ctx, &c, privateKey)
 	})).To(Succeed())
 	return c
 }

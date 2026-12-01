@@ -904,7 +904,7 @@ func zeroDefault(
 		if !ok {
 			return true
 		}
-		form, _ := ev.Type.Form.(resolution.EnumForm)
+		form := resolution.MustForm[resolution.EnumForm](ev.Type)
 		return form.IsIntEnum && ev.Variant.IntValue() == 0
 	case resolution.ValueKindString:
 		return v.StringValue == ""
