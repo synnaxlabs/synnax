@@ -2034,12 +2034,6 @@ describe("log/aether/Log", () => {
         LINE_HEIGHT,
       );
 
-    // The underline fills the bottom pixel row of the box.
-    const underline = (region: box.Box): number[] => {
-      const y = Math.round(box.bottom(region)) - 0.5;
-      return [box.left(region), y, box.right(region), y];
-    };
-
     // Returns the two ends of each line that the log drew.
     const lines = (recorder: ReturnType<typeof canvasTest.record>): unknown[][] => {
       const { calls } = recorder.lower2d;
@@ -2047,11 +2041,6 @@ describe("log/aether/Log", () => {
         op === "lineTo" ? [[...calls[i - 1].args, ...args]] : [],
       );
     };
-
-    const texts = (recorder: ReturnType<typeof canvasTest.record>): string[] =>
-      recorder.lower2d.calls
-        .filter(({ op }) => op === "fillText")
-        .map(({ args }) => String(args[0]));
 
     // Mounts a log that measures its font as the given ink.
     const setupLinks = (
@@ -2173,40 +2162,10 @@ describe("log/aether/Log", () => {
       });
     });
 
-    describe("Markdown links", () => {
-      const DOCS = "see [the docs](https://docs.synnaxlabs.com) now";
-
-      it("should show a Markdown link as its label, with a box on the label", () => {
-        const { log, recorder } = setupLinks([DOCS]);
-        expect(texts(recorder)).toContain("see the docs now");
-        expect(log.state.links).toMatchObject([
-          {
-            kind: "url",
-            target: "https://docs.synnaxlabs.com",
-            regions: [cell(4, 0, 8)],
-          },
-        ]);
-      });
-
-      it("should underline a Markdown link", () => {
-        const { recorder } = setupLinks([DOCS]);
-        expect(lines(recorder)).toEqual([underline(cell(4, 0, 8))]);
-      });
-
-      it("should underline each row of a wrapped Markdown link", () => {
-        const value = `[${"x".repeat(30)}](https://example.com)`;
-        const { recorder } = setupLinks([value], NO_PREFIX, NARROW);
-        expect(lines(recorder)).toEqual([
-          underline(cell(0, 0, 20)),
-          underline(cell(0, 1, 10)),
-        ]);
-      });
-
-      it("should draw no line below a link with no label", () => {
-        const { log, recorder } = setupLinks(["see https://example.com now"]);
-        expect(log.state.links).toHaveLength(1);
-        expect(lines(recorder)).toEqual([]);
-      });
+    it("should draw no line below a link", () => {
+      const { log, recorder } = setupLinks(["see https://example.com now"]);
+      expect(log.state.links).toHaveLength(1);
+      expect(lines(recorder)).toEqual([]);
     });
 
     describe("color", () => {
@@ -2231,14 +2190,6 @@ describe("log/aether/Log", () => {
           color: "#00ff00",
         });
         expect(log.state.links[0].color).toBe("#00ff00");
-      });
-
-      it("should underline a Markdown link in the color of its channel", () => {
-        const { recorder } = setupLinks(["[docs](https://example.com)"], RED);
-        const strokes = recorder.lower2d.calls
-          .filter(({ op }) => op === "set:strokeStyle")
-          .map(({ args }) => args[0]);
-        expect(strokes).toEqual(["#ff0000"]);
       });
     });
 

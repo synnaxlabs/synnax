@@ -22,11 +22,11 @@ const urlRegex = new RegExp(
 
 export const is = (string: string): boolean => urlRegex.test(string);
 
-// End punctuation and an unmatched parenthesis belong to the sentence around a link.
-const groupPattern = /\([^\s"'<>()]*\)/.source;
-// A link stops before "](", where the label of a Markdown link ends.
-const charPattern = `(?:(?!\\]\\()[^\\s"'<>()]|${groupPattern})`;
-const tailPattern = `${charPattern}*(?:[^\\s"'<>().,;:!?\\]}]|${groupPattern})`;
+// End punctuation and an unmatched ) or ] belong to the sentence around a link.
+const plainPattern = /[^\s"'<>()[\]]/.source;
+const groupPattern = `\\(${plainPattern}*\\)|\\[${plainPattern}*\\]`;
+const charPattern = `(?:${plainPattern}|${groupPattern})`;
+const tailPattern = `${charPattern}*(?:[^\\s"'<>()[\\].,;:!?}]|${groupPattern})`;
 const urlPattern = `(?:(?:https?|synnax):\\/\\/|\\bwww\\.)${tailPattern}`;
 const octetPattern = /(?:25[0-5]|2[0-4]\d|1?\d?\d)/.source;
 // An address stands alone, so v1.2.3.4, tcp://1.2.3.4, and 1.2.3.0/24 hold none.
@@ -53,14 +53,16 @@ export type Kind = Link["kind"];
 export interface Span extends Link {
   start: number;
   end: number;
-  /** True for a Markdown link, which shows its label and not its target. */
-  labeled: boolean;
 }
 
 // A stack trace adds a line and a column to a path, and the file name has neither.
 const positionRegex = /(?::\d+){1,2}$/;
 
-const find = (text: string): Omit<Span, "labeled">[] =>
+/**
+ * @returns each link in the text, in order. An address or a www name gets a scheme. A
+ * closing parenthesis or bracket stays in a link only when the link opens it.
+ */
+export const find = (text: string): Span[] =>
   Array.from(text.matchAll(embeddedRegex), (match) => {
     const { 1: url, 2: addressLead, 3: address, 4: pathLead, 5: path, index } = match;
     const start = index + (addressLead ?? pathLead ?? "").length;
@@ -72,34 +74,3 @@ const find = (text: string): Omit<Span, "labeled">[] =>
     const kind: Kind = path == null ? "url" : "path";
     return { start, end: start + raw.length, kind, target };
   });
-
-const labelRegex = /\[([^[\]]+)\]\($/;
-
-/** A text as it shows, and the links in it. */
-export interface Parsed {
-  text: string;
-  spans: Span[];
-}
-
-/** @returns the text with each Markdown link as its label, and the links in it. */
-export const parse = (raw: string): Parsed => {
-  const spans: Span[] = [];
-  let text = "";
-  let last = 0;
-  for (const { start, end, kind, target } of find(raw)) {
-    let [from, to, shown] = [start, end, raw.slice(start, end)];
-    const label = raw[end] === ")" ? labelRegex.exec(raw.slice(last, start)) : null;
-    if (label != null) [from, to, shown] = [last + label.index, end + 1, label[1]];
-    text += raw.slice(last, from) + shown;
-    const labeled = label != null;
-    spans.push({
-      start: text.length - shown.length,
-      end: text.length,
-      kind,
-      target,
-      labeled,
-    });
-    last = to;
-  }
-  return { text: text + raw.slice(last), spans };
-};

@@ -9,7 +9,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { is, parse } from "@/link/link";
+import { find, is } from "@/link/link";
 
 describe("is", () => {
   it("should return true for a simple HTTP URL", () => {
@@ -65,41 +65,39 @@ describe("is", () => {
   });
 });
 
-describe("parse", () => {
-  // Returns each link as its text on screen and its target.
-  const links = (raw: string): [string, string][] => {
-    const { text, spans } = parse(raw);
-    return spans.map(({ start, end, target }) => [text.slice(start, end), target]);
-  };
+describe("find", () => {
+  // Returns each link as its text and its target.
+  const links = (text: string): [string, string][] =>
+    find(text).map(({ start, end, target }) => [text.slice(start, end), target]);
 
-  it("should return a text with no links as it is", () => {
-    expect(parse("valve opened at 14 psi")).toEqual({
-      text: "valve opened at 14 psi",
-      spans: [],
-    });
+  it("should find no links in a text that holds none", () => {
+    expect(find("valve opened at 14 psi")).toEqual([]);
   });
 
   it("should give the place of a link in the text", () => {
-    expect(parse("see https://example.com now")).toEqual({
-      text: "see https://example.com now",
-      spans: [
-        {
-          start: 4,
-          end: 23,
-          kind: "url",
-          target: "https://example.com",
-          labeled: false,
-        },
-      ],
-    });
+    expect(find("see https://example.com now")).toEqual([
+      { start: 4, end: 23, kind: "url", target: "https://example.com" },
+    ]);
   });
 
   it("should find each kind of link in one text", () => {
     const raw = "10.0.0.1 wrote /var/log/run.log, see https://example.com/run";
-    expect(parse(raw).spans.map(({ kind, target }) => [kind, target])).toEqual([
+    expect(find(raw).map(({ kind, target }) => [kind, target])).toEqual([
       ["url", "http://10.0.0.1"],
       ["path", "/var/log/run.log"],
       ["url", "https://example.com/run"],
+    ]);
+  });
+
+  it.each([
+    ["a URL", "https://a.example.com", "https://a.example.com"],
+    ["a www address", "www.a.example.com", "https://www.a.example.com"],
+    ["an IP address with a path", "10.0.0.1/login", "http://10.0.0.1/login"],
+    ["a path", "/var/log/run.log", "/var/log/run.log"],
+  ])("should end %s at a bracket that it does not open", (_, text, target) => {
+    expect(links(`[${text}](https://b.example.com)`)).toEqual([
+      [text, target],
+      ["https://b.example.com", "https://b.example.com"],
     ]);
   });
 
@@ -140,11 +138,16 @@ describe("parse", () => {
       expect(links(`(see ${url}).`)).toEqual([[url, url]]);
     });
 
+    it("should keep brackets that close inside a URL", () => {
+      const url = "http://[::1]:9090/api?ids[]=1";
+      expect(links(`[see ${url}].`)).toEqual([[url, url]]);
+    });
+
     it.each([
       ["a URL of another scheme", "ftp://example.com/file"],
       ["a domain with no scheme", "example.com"],
     ])("should not link %s", (_, text) => {
-      expect(parse(`get ${text} now`).spans).toEqual([]);
+      expect(find(`get ${text} now`)).toEqual([]);
     });
   });
 
@@ -161,7 +164,7 @@ describe("parse", () => {
     });
 
     it("should link an address that starts the text", () => {
-      expect(parse("10.0.0.1 is up").spans).toMatchObject([{ start: 0, end: 8 }]);
+      expect(find("10.0.0.1 is up")).toMatchObject([{ start: 0, end: 8 }]);
     });
 
     it("should leave the period of a sentence out of the link", () => {
@@ -176,7 +179,7 @@ describe("parse", () => {
       ["a subnet", "10.0.0.0/24"],
       ["an address of another scheme", "tcp://10.0.0.1:502"],
     ])("should not link %s", (_, text) => {
-      expect(parse(`found ${text} here`).spans).toEqual([]);
+      expect(find(`found ${text} here`)).toEqual([]);
     });
   });
 
@@ -187,13 +190,13 @@ describe("parse", () => {
       ["a Windows path", "C:\\Users\\synnax\\run-1.log"],
       ["a Windows path with forward slashes", "C:/Users/synnax/run-1.log"],
     ])("should link %s", (_, path) => {
-      expect(parse(`wrote ${path} to disk`).spans).toEqual([
-        { start: 6, end: 6 + path.length, kind: "path", target: path, labeled: false },
+      expect(find(`wrote ${path} to disk`)).toEqual([
+        { start: 6, end: 6 + path.length, kind: "path", target: path },
       ]);
     });
 
     it("should link a path that starts the text", () => {
-      expect(parse("/var/log/run.log is full").spans).toMatchObject([
+      expect(find("/var/log/run.log is full")).toMatchObject([
         { start: 0, end: 16, kind: "path" },
       ]);
     });
@@ -234,7 +237,7 @@ describe("parse", () => {
       ["a lone slash", "a / b"],
       ["a relative path", "logs/run.log"],
     ])("should not link %s", (_, text) => {
-      expect(parse(`with ${text} here`).spans).toEqual([]);
+      expect(find(`with ${text} here`)).toEqual([]);
     });
 
     // To open a UNC path sends the login of the user to its host.
@@ -242,106 +245,7 @@ describe("parse", () => {
       ["with backslashes", "\\\\server\\share\\run.log"],
       ["with forward slashes", "//server/share/run.log"],
     ])("should not link a UNC path %s", (_, path) => {
-      expect(parse(`open ${path} now`).spans).toEqual([]);
-    });
-  });
-
-  describe("Markdown links", () => {
-    it("should show a Markdown link as its label", () => {
-      expect(parse("see [the docs](https://docs.synnaxlabs.com) for more")).toEqual({
-        text: "see the docs for more",
-        spans: [
-          {
-            start: 4,
-            end: 12,
-            kind: "url",
-            target: "https://docs.synnaxlabs.com",
-            labeled: true,
-          },
-        ],
-      });
-    });
-
-    it.each([
-      ["a path", "[the log](/var/log/run.log)", "the log", "path", "/var/log/run.log"],
-      [
-        "an IP address",
-        "[rack 1](10.0.0.1:9090)",
-        "rack 1",
-        "url",
-        "http://10.0.0.1:9090",
-      ],
-      [
-        "a www address",
-        "[site](www.example.com)",
-        "site",
-        "url",
-        "https://www.example.com",
-      ],
-      [
-        "a Synnax link",
-        "[range](synnax://range/a1b2)",
-        "range",
-        "url",
-        "synnax://range/a1b2",
-      ],
-    ])("should label a Markdown link to %s", (_, raw, text, kind, target) => {
-      expect(parse(raw)).toEqual({
-        text,
-        spans: [{ start: 0, end: text.length, kind, target, labeled: true }],
-      });
-    });
-
-    it("should place each link in the text as it shows", () => {
-      const { text, spans } = parse(
-        "[a](https://a.example.com) then [b](https://b.example.com) or https://c.example.com",
-      );
-      expect(text).toBe("a then b or https://c.example.com");
-      expect(
-        spans.map(({ start, end, labeled }) => [text.slice(start, end), labeled]),
-      ).toEqual([
-        ["a", true],
-        ["b", true],
-        ["https://c.example.com", false],
-      ]);
-    });
-
-    it("should keep parentheses that close inside the target", () => {
-      const target = "https://en.wikipedia.org/wiki/Rocket_(disambiguation)";
-      expect(parse(`[rocket](${target})`)).toEqual({
-        text: "rocket",
-        spans: [{ start: 0, end: 6, kind: "url", target, labeled: true }],
-      });
-    });
-
-    it("should keep bracket text that is not the label", () => {
-      expect(parse("[warn] [docs](https://example.com)").text).toBe("[warn] docs");
-    });
-
-    it.each([
-      ["a link in parentheses", "(https://example.com)"],
-      ["a link after bracket text", "[warn] https://example.com"],
-      ["a space between the label and the link", "[docs] (https://example.com)"],
-      ["an empty label", "[](https://example.com)"],
-    ])("should show %s as it arrives", (_, raw) => {
-      expect(parse(raw)).toMatchObject({
-        text: raw,
-        spans: [{ target: "https://example.com", labeled: false }],
-      });
-    });
-
-    it.each([
-      ["a URL", "https://bank.example.com", "https://bank.example.com"],
-      ["a www address", "www.bank.example.com", "https://www.bank.example.com"],
-      ["an IP address with a path", "10.0.0.1/login", "http://10.0.0.1/login"],
-      ["a path", "/var/log/run.log", "/var/log/run.log"],
-    ])("should not hide a target behind a label that is %s", (_, label, target) => {
-      const raw = `[${label}](https://evil.example.com)`;
-      expect(parse(raw).text).toBe(raw);
-      expect(links(raw)).toEqual([
-        [label, target],
-        ["https://evil.example.com", "https://evil.example.com"],
-      ]);
+      expect(find(`open ${path} now`)).toEqual([]);
     });
   });
 });

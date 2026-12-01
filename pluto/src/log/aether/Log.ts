@@ -42,13 +42,6 @@ const linkZ = link.linkZ.extend({ color: z.string(), regions: z.array(box.box) }
 
 interface Link extends z.infer<typeof linkZ> {}
 
-// A link on screen, and how the worker draws it.
-interface LinkLayout {
-  link: Link;
-  labeled: boolean;
-  stroke: color.Color;
-}
-
 export const logStateZ = log.logZ
   .pick({
     channels: true,
@@ -559,8 +552,8 @@ export class Log
   }
 
   private layoutEntry(entry: number): EntryLayout {
-    const { prefix, value: raw, channelKey } = this.formatEntry(this.entries[entry]);
-    const { text: value, spans } = link.parse(raw);
+    const { prefix, value, channelKey } = this.formatEntry(this.entries[entry]);
+    const spans = link.find(value);
     const width = box.width(this.state.region) - CONTENT_PADDING * 2 - SCROLLBAR_WIDTH;
     const fullColumns = Math.floor(width / this.internal.charWidth);
     const columns = fullColumns - prefix.length;
@@ -648,11 +641,11 @@ export class Log
   }
 
   // Returns the links on screen. The rows of an entry share its spans.
-  private layoutLinks(rows: Row[], lh: number): LinkLayout[] {
+  private layoutLinks(rows: Row[], lh: number): Link[] {
     const { charWidth, selectionOffsetY, valueColors, textColor } = this.internal;
     const left = box.left(this.state.region) + CONTENT_PADDING;
     const top = box.top(this.state.region) + CONTENT_PADDING + selectionOffsetY;
-    const layouts = new Map<link.Span, LinkLayout>();
+    const links = new Map<link.Span, Link>();
     rows.forEach((row, i) => {
       const hang = hasHangingMinus(row) ? 1 : 0;
       const rowEnd = row.start + row.value.length;
@@ -663,39 +656,17 @@ export class Log
         const column = row.prefix.length + columnsOf(row.value.slice(0, from)) - hang;
         const x = left + column * charWidth;
         const width = columnsOf(row.value.slice(from, to)) * charWidth;
-        let layout = layouts.get(span);
-        if (layout == null) {
-          const { kind, target, labeled } = span;
-          const stroke = valueColors[row.channelKey] ?? textColor;
-          layout = {
-            link: { kind, target, color: color.hex(stroke), regions: [] },
-            labeled,
-            stroke,
-          };
-          layouts.set(span, layout);
+        let shown = links.get(span);
+        if (shown == null) {
+          const { kind, target } = span;
+          const lineColor = color.hex(valueColors[row.channelKey] ?? textColor);
+          shown = { kind, target, color: lineColor, regions: [] };
+          links.set(span, shown);
         }
-        layout.link.regions.push(box.construct(x, top + i * lh, width, lh));
+        shown.regions.push(box.construct(x, top + i * lh, width, lh));
       });
     });
-    return [...layouts.values()];
-  }
-
-  // A label does not look like a link, so a Markdown link keeps an underline.
-  private renderLinks(draw2d: Draw2D, layouts: LinkLayout[]): void {
-    layouts.forEach(({ link: { regions }, labeled, stroke }) => {
-      if (!labeled) return;
-      regions.forEach((region) =>
-        draw2d.rule({
-          stroke,
-          lineWidth: 1,
-          lineDash: 0,
-          direction: "x",
-          region,
-          // A line on a half pixel stays one pixel wide.
-          position: Math.round(box.bottom(region)) - 0.5,
-        }),
-      );
-    });
+    return [...links.values()];
   }
 
   // Lays out the rows that fit above the entry at end, less its bottom tail rows, and
@@ -736,8 +707,7 @@ export class Log
     const rows = this.layoutRows(end, tail, lh);
     const sliceStart = rows.length > 0 ? rows[0].entry : end;
     const rowEntries = rows.map((row) => row.entry);
-    const layouts = this.layoutLinks(rows, lh);
-    const links = layouts.map(({ link }) => link);
+    const links = this.layoutLinks(rows, lh);
     const shown = this.seeking ?? this.entries[end - 1]?.timestamp.valueOf() ?? "";
     const position = this.state.scrolling ? shown.toString() : "";
 
@@ -761,7 +731,6 @@ export class Log
     const clearScissor = renderCtx.scissor(reg, xy.ZERO, [CANVAS]);
     this.renderSelection(draw2d, rowEntries, lh);
     this.renderElements(draw2d, rows, lh);
-    this.renderLinks(draw2d, layouts);
     this.renderScrollbar(draw2d, rows);
     clearScissor();
     const eraseRegion = box.copy(this.state.region);

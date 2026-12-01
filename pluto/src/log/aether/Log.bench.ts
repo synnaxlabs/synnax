@@ -44,8 +44,6 @@ const PLAIN: Value = (i) =>
 const LINK: Value = (i) => `job ${i} finished, see ${RUN_URL}/${i} for the full log`;
 const THREE_LINKS: Value = (i) =>
   `job ${i} ${RUN_URL}/${i} on 10.0.0.${i % 250}:9090 wrote /var/log/synnax/run-${i}.log`;
-const MARKDOWN_LINK: Value = (i) =>
-  `job ${i} finished, see [run ${i}](${RUN_URL}/${i}) for the full log`;
 const WRAPPED_LINK: Value = (i) => `job ${i} ${RUN_URL}/${i}/${"a".repeat(400)}`;
 
 let mounted = 0;
@@ -105,10 +103,6 @@ test("one link in each row", async ({ bench }) => {
 
 test("three links in each row", async ({ bench }) => {
   await compareRowCounts(bench, THREE_LINKS);
-});
-
-test("one Markdown link in each row", async ({ bench }) => {
-  await compareRowCounts(bench, MARKDOWN_LINK);
 });
 
 test("one link that wraps in each entry", async ({ bench }) => {
