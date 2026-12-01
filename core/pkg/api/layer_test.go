@@ -25,6 +25,7 @@ import (
 	apiopcuaserver "github.com/synnaxlabs/synnax/pkg/api/opcua/server"
 	apisecret "github.com/synnaxlabs/synnax/pkg/api/secret"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
@@ -889,6 +890,20 @@ var _ = Describe("BindTo", func() {
 		}, nil)).To(MatchError(fmt.Sprintf(
 			"index: channel %q: not an index",
 			data.Name,
+		)))
+	})
+
+	It("Should name the key of a create whose index does not exist", func() {
+		missing := distchannel.NewKey(node.Identity.HostKey, 1<<19)
+		Expect(post(rootToken, "/api/v1/channel/create", apichannel.CreateRequest{
+			Channels: []apichannel.Channel{{
+				Name:     UniqueChannelName(),
+				DataType: telem.Float32T,
+				Index:    missing,
+			}},
+		}, nil)).To(MatchError(fmt.Sprintf(
+			"index: channel %d does not exist",
+			missing,
 		)))
 	})
 
