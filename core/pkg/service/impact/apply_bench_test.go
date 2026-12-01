@@ -98,7 +98,7 @@ func openApplyBench(b *testing.B) (*service.Layer, *gorp.DB) {
 		b.Fatalf("failed to open the layer: %v", err)
 	}
 	b.Cleanup(func() {
-		if err := errors.Join(layer.Close(), node.Close()); err != nil {
+		if err := errors.Join(layer.Close(b.Context()), node.Close()); err != nil {
 			b.Errorf("failed to close: %v", err)
 		}
 	})

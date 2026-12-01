@@ -31,7 +31,7 @@ func BenchmarkDelete(b *testing.B) {
 		b.Fatalf("failed to open the layer: %v", err)
 	}
 	defer func() {
-		if err := errors.Join(layer.Close(), node.Close()); err != nil {
+		if err := errors.Join(layer.Close(ctx), node.Close()); err != nil {
 			b.Errorf("failed to close: %v", err)
 		}
 	}()
