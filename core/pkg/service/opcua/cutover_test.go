@@ -365,9 +365,11 @@ var _ = Describe("Cutover", func() {
 				Model:    "OPC UA",
 				Name:     "Pump PLC",
 				Properties: msgpack.EncodedJSON{
-					"connection": map[string]any{"endpoint": "opc.tcp://localhost:4840"},
-					"read":       read,
-					"write":      write,
+					"connection": map[string]any{
+						"endpoint": "opc.tcp://localhost:4840",
+					},
+					"read":  read,
+					"write": write,
 				},
 			}
 			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {

@@ -59,9 +59,9 @@ const (
 
 // legacyMigration moves each OPC UA device of the legacy device table into the server
 // table, under device.TypedKey of its key. Its password becomes a secret, its
-// certificates become certificates, and its channels become bindings. Each moved device keeps its status. A device whose
-// properties do not decode or whose server is invalid is quarantined. Every OPC UA
-// device leaves the legacy table.
+// certificates become certificates, and its channels become bindings. Each moved
+// device keeps its status. A device whose properties do not decode or whose server is
+// invalid is quarantined. Every OPC UA device leaves the legacy table.
 func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 	return migrate.New(
 		"v63_opcua_typed_servers",

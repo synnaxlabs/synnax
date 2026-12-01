@@ -51,7 +51,11 @@ type binding struct {
 }
 
 func legacyBindings(p legacyProperties) []binding {
-	var out []binding
+	out := make(
+		[]binding,
+		0,
+		len(p.Read.Channels)+len(p.Read.Fields)+len(p.Write.Channels),
+	)
 	for _, node := range slices.Sorted(maps.Keys(p.Read.Channels)) {
 		out = append(out, binding{node: camel(node), channel: p.Read.Channels[node]})
 	}
