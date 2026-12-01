@@ -476,13 +476,14 @@ const addTopics = async ({
     bind,
     inserterOf: (key) => ICD.actionInserter(map.getOrInsert(actions, key, () => [])),
   });
-  // A plan on the form as it is now names the enumerations of its new fields.
+  // A plan on the form as it is now names the enumerations of its new fields. It binds
+  // nothing, as bind reserves stored channels.
   const planned = placeDrafts({
     drafts: own,
     entries,
     messages: new Map(messages),
     home: format.key,
-    bind,
+    bind: () => [],
     inserterOf: () => ICD.actionInserter([]),
   });
   const unnamed = enumerationsOf(drafts);
