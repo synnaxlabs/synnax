@@ -37,9 +37,9 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	Secret *secret.Service
-	// Sender is an optional EventSender for testability.
+	// Sender sends events to PagerDuty, such as an HTTPSender.
 	//
-	// [OPTIONAL] - Defaults to the real PagerDuty API.
+	// [REQUIRED]
 	Sender EventSender
 	alamos.Instrumentation
 }
@@ -75,7 +75,7 @@ var _ driver.Factory = (*factory)(nil)
 
 // NewFactory creates a new PagerDuty factory.
 func NewFactory(cfgs ...FactoryConfig) (driver.Factory, error) {
-	cfg, err := config.New(FactoryConfig{Sender: defaultEventSender}, cfgs...)
+	cfg, err := config.New(FactoryConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}

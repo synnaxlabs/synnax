@@ -221,7 +221,7 @@ var _ = Describe("Write config", func() {
 
 	It("Should import a staged config whose lifted message does not build, and "+
 		"refuse its next save", func(ctx SpecContext) {
-		data := MustSucceed(svc.Write.Normalize(ctx, db, 4, msgpack.EncodedJSON{
+		data := MustSucceed(MustSucceed(svc.Write.Decode(ctx, 4, msgpack.EncodedJSON{
 			"endpoints": []any{map[string]any{
 				"key":    "sp",
 				"method": "PUT",
@@ -237,7 +237,7 @@ var _ = Describe("Write config", func() {
 					"value":     "psi",
 				}},
 			}},
-		}))
+		})).Normalize(ctx, db))
 		key := MustSucceed(tasks.Create(ctx, svc.Write, data))
 		stored := MustSucceed(svc.Write.Read(ctx, db, key))
 		Expect(svc.Write.Prepare(ctx, db, key, "Valves", stored)).
@@ -253,9 +253,9 @@ var _ = Describe("Write config", func() {
 	) {
 		missing := ic
 		missing.Key = uuid.New()
-		data := MustSucceed(svc.Write.Normalize(
-			ctx, db, svc.Write.Version(), writeConfigOf(writeEndpoint(missing, m, cmd)),
-		))
+		data := MustSucceed(MustSucceed(svc.Write.Decode(
+			ctx, svc.Write.Version(), writeConfigOf(writeEndpoint(missing, m, cmd)),
+		)).Normalize(ctx, db))
 		key := MustSucceed(tasks.Create(ctx, svc.Write, data))
 		var cfg http.WriteConfig
 		Expect(MustSucceed(svc.Write.Read(ctx, db, key)).Unmarshal(&cfg)).

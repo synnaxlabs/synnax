@@ -1777,7 +1777,8 @@ type JSONFieldFloatPayload struct {
 	// states links the field to an enumeration, in place of enum_values.
 	States *States `protobuf:"bytes,2,opt,name=states,proto3,oneof" json:"states,omitempty"`
 	// default is the raw value, before scale and offset, when a read finds none or no
-	// channel is bound.
+	// channel is bound. On a field with words, it is an entry value, which takes no scale
+	// or offset.
 	Default       *float64 `protobuf:"fixed64,3,opt,name=default,proto3,oneof" json:"default,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1841,7 +1842,8 @@ type JSONFieldIntegerPayload struct {
 	// states links the field to an enumeration, in place of enum_values.
 	States *States `protobuf:"bytes,2,opt,name=states,proto3,oneof" json:"states,omitempty"`
 	// default is the raw value, before scale and offset, when a read finds none or no
-	// channel is bound.
+	// channel is bound. On a field with words, it is an entry value, which takes no scale
+	// or offset.
 	Default       *int64 `protobuf:"varint,3,opt,name=default,proto3,oneof" json:"default,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1905,7 +1907,8 @@ type JSONFieldUnsignedPayload struct {
 	// states links the field to an enumeration, in place of enum_values.
 	States *States `protobuf:"bytes,2,opt,name=states,proto3,oneof" json:"states,omitempty"`
 	// default is the raw value, before scale and offset, when a read finds none or no
-	// channel is bound.
+	// channel is bound. On a field with words, it is an entry value, which takes no scale
+	// or offset.
 	Default       *uint64 `protobuf:"varint,3,opt,name=default,proto3,oneof" json:"default,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

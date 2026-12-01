@@ -100,4 +100,19 @@ TEST(ICDClient, RetrieveMissingKeyNotFound) {
     ASSERT_OCCURRED_AS(err, x::errors::NOT_FOUND);
     ASSERT_EQ(err.data(), "Found no ICD where key = \"" + key.to_string() + "\"");
 }
+
+/// @brief it should reject two words with the same text.
+TEST(States, RejectsDuplicateWordText) {
+    x::json::Parser parser(
+        x::json::json{
+            {"enumeration", x::uuid::create().to_string()},
+            {"words",
+             {{{"text", "OPEN"}, {"entry", "a"}}, {{"text", "OPEN"}, {"entry", "b"}}}},
+        }
+    );
+    States::parse(parser);
+    ASSERT_EQ(parser.errors->size(), 1);
+    ASSERT_EQ(parser.errors->at(0)["path"], "words.1.text");
+    ASSERT_EQ(parser.errors->at(0)["message"], "must be unique");
+}
 }

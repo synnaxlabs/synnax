@@ -310,8 +310,8 @@ pattern or with one that is not a single `^...$` match, and a cycle. Escapes suc
 `@validate min_length <n>` on a `T[]` field requires at least `n` items, so an absent
 list fails and the analyzer refuses a default. `@validate increasing` on a number list,
 or `@validate increasing <field>` on a struct list with a required number field,
-requires each item to be greater than the item before it. Go, Zod, and Pydantic check
-both. C++ checks only that a list with a positive `min_length` is present.
+requires each item to be greater than the item before it. Go, Zod, Pydantic, and C++
+check both.
 
 ## Contextual validation
 

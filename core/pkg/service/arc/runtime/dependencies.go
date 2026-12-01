@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package runtime holds what Arc tasks and calculated channels need to run a compiled
+// Arc program: the channels it reads and writes, and its loop budget.
 package runtime
 
 import (

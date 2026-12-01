@@ -31,7 +31,7 @@
 namespace synnax::ni::device {
 
 inline Device Device::parse(x::json::Parser parser) {
-    return Device{
+    Device result{
         .key = parser.field<Key>("key", x::uuid::create()),
         .rack = parser.field<::synnax::rack::Key>("rack"),
         .name = parser.required_field<std::string>("name"),
@@ -68,6 +68,10 @@ inline Device Device::parse(x::json::Parser parser) {
         ),
         .status = parser.field<std::optional<Status>>("status"),
     };
+    if (result.serial.has_value() && !parser.field_has_err("serial") &&
+        result.serial->empty())
+        parser.field_err("serial", "This field is required");
+    return result;
 }
 
 inline x::json::json Device::to_json() const {
@@ -282,7 +286,7 @@ inline x::json::json StatusDetails::to_json() const {
 }
 
 inline Identity Identity::parse(x::json::Parser parser) {
-    return Identity{
+    Identity result{
         .rack = parser.required_field<::synnax::rack::Key>("rack"),
         .serial = parser.field<std::optional<std::string>>("serial"),
         .resource_name = parser.required_field<std::string>("resource_name"),
@@ -291,6 +295,10 @@ inline Identity Identity::parse(x::json::Parser parser) {
         .chassis = parser.field<std::optional<::synnax::ni::chassis::Key>>("chassis"),
         .hardware = parser.field<std::optional<Hardware>>("hardware"),
     };
+    if (result.serial.has_value() && !parser.field_has_err("serial") &&
+        result.serial->empty())
+        parser.field_err("serial", "This field is required");
+    return result;
 }
 
 inline x::json::json Identity::to_json() const {

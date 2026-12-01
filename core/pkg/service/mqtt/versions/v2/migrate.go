@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v2 holds the frozen version 2 format of MQTT task configs. Its read migration
+// lifts v1 read configs and moves their inline entries into ICDs, and the v3 migrations
+// read it.
 package v2
 
 import (

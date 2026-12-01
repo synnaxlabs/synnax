@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package modbus stores the Modbus servers and task configs that the Driver uses to run
+// Modbus tasks. It also moves legacy Modbus devices into its server table.
 package modbus
 
 import (
@@ -14,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	legacydevice "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/versions"
@@ -23,10 +26,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
+	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	xconfig "github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
+	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -49,6 +55,11 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Legacy *legacydevice.Service
+	// Channel gives the index and data type of each binding that open moves from
+	// Legacy.
+	//
+	// [REQUIRED] when Legacy is set.
+	Channel *channel.Service
 	alamos.Instrumentation
 }
 
@@ -60,6 +71,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.Legacy = override.Nil(c.Legacy, other.Legacy)
+	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
@@ -69,6 +81,9 @@ func (c ServiceConfig) Validate() error {
 	v := validate.New("modbus.service")
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
+	if c.Legacy != nil {
+		v.NotNil("channel", c.Channel)
+	}
 	return v.Error()
 }
 
@@ -84,6 +99,40 @@ type Service struct {
 	// Scan stores modbus_scan task configuration records.
 	Scan   *config.Service[ScanConfig]
 	closer xio.MultiCloser
+}
+
+var (
+	readMigrations  = []gorp.Migration{v2.ReadMigration, v3.ReadMigration}
+	writeMigrations = []gorp.Migration{v2.WriteMigration, v3.WriteMigration}
+)
+
+// cutover moves the legacy devices into the server table. It first brings the stored
+// read and write configs to their current shape, and the stored tasks to the shape
+// that holds configs inline, since the move reads them before their tables open. The
+// tables then skip those migrations.
+func (s *Service) cutover(ctx context.Context, cfg ServiceConfig) error {
+	for ns, migrations := range map[string][]gorp.Migration{
+		types.Name[ReadConfig]():  readMigrations,
+		types.Name[WriteConfig](): writeMigrations,
+		types.Name[taskv2.Task](): taskversions.NewInlineMigrations(
+			taskversions.MigrationsConfig{Status: cfg.Status},
+		),
+	} {
+		if err := gorp.Migrate(ctx, gorp.MigrateConfig{
+			Instrumentation: cfg.Instrumentation,
+			DB:              cfg.DB,
+			Namespace:       ns,
+			Migrations:      migrations,
+		}); err != nil {
+			return err
+		}
+	}
+	return gorp.Migrate(ctx, gorp.MigrateConfig{
+		Instrumentation: cfg.Instrumentation,
+		DB:              cfg.DB,
+		Namespace:       "modbus_cutover",
+		Migrations:      []gorp.Migration{s.legacyMigration(cfg)},
+	})
 }
 
 // OpenService opens the Modbus service with the provided configuration.
@@ -106,12 +155,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	if cfg.Legacy != nil {
-		if err = gorp.Migrate(ctx, gorp.MigrateConfig{
-			Instrumentation: cfg.Instrumentation,
-			DB:              cfg.DB,
-			Namespace:       "modbus_cutover",
-			Migrations:      []gorp.Migration{s.legacyMigration(cfg)},
-		}); !ok(err, nil) {
+		if err = s.cutover(ctx, cfg); !ok(err, nil) {
 			return nil, err
 		}
 	}
@@ -124,7 +168,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.ReadConfigLadder,
 			Legacy:          &legacy.Read,
-			Migrations:      []gorp.Migration{v2.ReadMigration, v3.ReadMigration},
+			Migrations:      readMigrations,
 			SetEntryKey:     (*ReadConfig).SetKey,
 			PatchEntry:      (*ReadConfig).Patch,
 			HashEntry:       (*ReadConfig).HashContent,
@@ -142,7 +186,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			LegacyVersion:   legacy.LastVersion,
 			Ladder:          versions.WriteConfigLadder,
 			Legacy:          &legacy.Write,
-			Migrations:      []gorp.Migration{v2.WriteMigration, v3.WriteMigration},
+			Migrations:      writeMigrations,
 			SetEntryKey:     (*WriteConfig).SetKey,
 			PatchEntry:      (*WriteConfig).Patch,
 			HashEntry:       (*WriteConfig).HashContent,
