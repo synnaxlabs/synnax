@@ -72,10 +72,10 @@ type legacyStartupParameter struct {
 	Name     string  `json:"name"`
 }
 
-// integer returns v as a T when v is a whole number in the range of T.
-func integer[T int8 | int16 | int32 | int64 | uint8 | uint16 | uint32 | uint64](
+// fitsInteger returns an error unless v is a whole number in the range of T.
+func fitsInteger[T int8 | int16 | int32 | int64 | uint8 | uint16 | uint32 | uint64](
 	v float64,
-) (T, error) {
+) error {
 	n := 0
 	for x := ^T(0); x != 0; x <<= 1 {
 		n++
@@ -86,73 +86,78 @@ func integer[T int8 | int16 | int32 | int64 | uint8 | uint16 | uint32 | uint64](
 		low = -limit
 	}
 	if v != math.Trunc(v) || v < low || v >= limit {
-		return 0, errors.Newf("value %v does not fit in %d bits", v, n)
+		return errors.Newf("value %v does not fit in %d bits", v, n)
 	}
-	return T(v), nil
+	return nil
+}
+
+// fits returns an error unless t is a known data type that holds v.
+func fits(t slave.StartupParameterType, v float64) error {
+	switch t {
+	case slave.Int8StartupParameterType:
+		return fitsInteger[int8](v)
+	case slave.Int16StartupParameterType:
+		return fitsInteger[int16](v)
+	case slave.Int32StartupParameterType:
+		return fitsInteger[int32](v)
+	case slave.Int64StartupParameterType:
+		return fitsInteger[int64](v)
+	case slave.Uint8StartupParameterType:
+		return fitsInteger[uint8](v)
+	case slave.Uint16StartupParameterType:
+		return fitsInteger[uint16](v)
+	case slave.Uint32StartupParameterType:
+		return fitsInteger[uint32](v)
+	case slave.Uint64StartupParameterType:
+		return fitsInteger[uint64](v)
+	case slave.Float32StartupParameterType:
+		if math.Abs(v) > math.MaxFloat32 {
+			return errors.Newf("value %v does not fit in float32", v)
+		}
+		return nil
+	case slave.Float64StartupParameterType:
+		return nil
+	}
+	return errors.Newf("unknown data type %q", t)
 }
 
 // startupParameter decodes raw and converts it to the variant of its data type. It
 // fails when the data type is unknown or the value does not fit in it.
 func startupParameter(raw jsontext.Value) (slave.StartupParameter, error) {
-	var (
-		p   legacyStartupParameter
-		v   slave.StartupParameterVariant
-		err error
-	)
-	if err = json.Unmarshal(raw, &p); err != nil {
+	var p legacyStartupParameter
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return slave.StartupParameter{}, err
+	}
+	t := slave.StartupParameterType(p.DataType)
+	if err := fits(t, p.Value); err != nil {
 		return slave.StartupParameter{}, err
 	}
 	b := slave.StartupParameterBase{Index: p.Index, SubIndex: p.SubIndex, Name: p.Name}
-	switch slave.StartupParameterType(p.DataType) {
+	v := p.Value
+	var out slave.StartupParameterVariant
+	switch t {
 	case slave.Int8StartupParameterType:
-		var x int8
-		x, err = integer[int8](p.Value)
-		v = slave.Int8StartupParameter{StartupParameterBase: b, Value: x}
+		out = slave.Int8StartupParameter{StartupParameterBase: b, Value: int8(v)}
 	case slave.Int16StartupParameterType:
-		var x int16
-		x, err = integer[int16](p.Value)
-		v = slave.Int16StartupParameter{StartupParameterBase: b, Value: x}
+		out = slave.Int16StartupParameter{StartupParameterBase: b, Value: int16(v)}
 	case slave.Int32StartupParameterType:
-		var x int32
-		x, err = integer[int32](p.Value)
-		v = slave.Int32StartupParameter{StartupParameterBase: b, Value: x}
+		out = slave.Int32StartupParameter{StartupParameterBase: b, Value: int32(v)}
 	case slave.Int64StartupParameterType:
-		var x int64
-		x, err = integer[int64](p.Value)
-		v = slave.Int64StartupParameter{StartupParameterBase: b, Value: x}
+		out = slave.Int64StartupParameter{StartupParameterBase: b, Value: int64(v)}
 	case slave.Uint8StartupParameterType:
-		var x uint8
-		x, err = integer[uint8](p.Value)
-		v = slave.Uint8StartupParameter{StartupParameterBase: b, Value: x}
+		out = slave.Uint8StartupParameter{StartupParameterBase: b, Value: uint8(v)}
 	case slave.Uint16StartupParameterType:
-		var x uint16
-		x, err = integer[uint16](p.Value)
-		v = slave.Uint16StartupParameter{StartupParameterBase: b, Value: x}
+		out = slave.Uint16StartupParameter{StartupParameterBase: b, Value: uint16(v)}
 	case slave.Uint32StartupParameterType:
-		var x uint32
-		x, err = integer[uint32](p.Value)
-		v = slave.Uint32StartupParameter{StartupParameterBase: b, Value: x}
+		out = slave.Uint32StartupParameter{StartupParameterBase: b, Value: uint32(v)}
 	case slave.Uint64StartupParameterType:
-		var x uint64
-		x, err = integer[uint64](p.Value)
-		v = slave.Uint64StartupParameter{StartupParameterBase: b, Value: x}
+		out = slave.Uint64StartupParameter{StartupParameterBase: b, Value: uint64(v)}
 	case slave.Float32StartupParameterType:
-		if math.Abs(p.Value) > math.MaxFloat32 {
-			err = errors.Newf("value %v does not fit in float32", p.Value)
-		}
-		v = slave.Float32StartupParameter{
-			StartupParameterBase: b,
-			Value:                float32(p.Value),
-		}
+		out = slave.Float32StartupParameter{StartupParameterBase: b, Value: float32(v)}
 	case slave.Float64StartupParameterType:
-		v = slave.Float64StartupParameter{StartupParameterBase: b, Value: p.Value}
-	default:
-		err = errors.Newf("unknown data type %q", p.DataType)
+		out = slave.Float64StartupParameter{StartupParameterBase: b, Value: v}
 	}
-	if err != nil {
-		return slave.StartupParameter{}, err
-	}
-	return slave.StartupParameter{Variant: v}, nil
+	return slave.StartupParameter{Variant: out}, nil
 }
 
 // legacyChannels holds the bindings of a slave as a list, or as a map keyed by entry

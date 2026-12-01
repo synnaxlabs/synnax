@@ -249,26 +249,7 @@ func (m move) slave(ctx context.Context, mst master.Key, r legacyRow) (bool, err
 		next.Identifier = ""
 		m.warn(r.Device, "cleared the identifier of an EtherCAT slave")
 	}
-	for _, e := range p.PDOs.Inputs {
-		if e.PDOIndex < minInputPDO || e.PDOIndex > maxInputPDO {
-			m.warn(r.Device, "dropped an input entry of an EtherCAT slave", e)
-			continue
-		}
-		next.PDOs.Inputs = append(next.PDOs.Inputs, slave.InputEntry{
-			PDOEntry: e.entry(),
-			PDOIndex: e.PDOIndex,
-		})
-	}
-	for _, e := range p.PDOs.Outputs {
-		if e.PDOIndex < minOutputPDO || e.PDOIndex > maxOutputPDO {
-			m.warn(r.Device, "dropped an output entry of an EtherCAT slave", e)
-			continue
-		}
-		next.PDOs.Outputs = append(next.PDOs.Outputs, slave.OutputEntry{
-			PDOEntry: e.entry(),
-			PDOIndex: e.PDOIndex,
-		})
-	}
+	m.entries(r, &next)
 	m.configure(r, &next)
 	if err := m.svc.Slaves.NewWriter(m.tx).Create(ctx, &next); err != nil {
 		if !errors.Is(err, validate.ErrValidation) {
@@ -289,6 +270,32 @@ func (m move) slave(ctx context.Context, mst master.Key, r legacyRow) (bool, err
 		return false, err
 	}
 	return true, m.cfg.Legacy.NewWriter(m.tx).Delete(ctx, r.Key)
+}
+
+// entries sets the PDO entries of next from r. It drops, with a warning, an entry
+// whose PDO index is not in the range of its direction.
+func (m move) entries(r legacyRow, next *slave.Slave) {
+	p := r.props
+	for _, e := range p.PDOs.Inputs {
+		if e.PDOIndex < minInputPDO || e.PDOIndex > maxInputPDO {
+			m.warn(r.Device, "dropped an input entry of an EtherCAT slave", e)
+			continue
+		}
+		next.PDOs.Inputs = append(next.PDOs.Inputs, slave.InputEntry{
+			PDOEntry: e.entry(),
+			PDOIndex: e.PDOIndex,
+		})
+	}
+	for _, e := range p.PDOs.Outputs {
+		if e.PDOIndex < minOutputPDO || e.PDOIndex > maxOutputPDO {
+			m.warn(r.Device, "dropped an output entry of an EtherCAT slave", e)
+			continue
+		}
+		next.PDOs.Outputs = append(next.PDOs.Outputs, slave.OutputEntry{
+			PDOEntry: e.entry(),
+			PDOIndex: e.PDOIndex,
+		})
+	}
 }
 
 func (e legacyEntry) entry() slave.PDOEntry {
