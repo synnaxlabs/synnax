@@ -579,6 +579,14 @@ func (jsonf JSONField) EncodeOrc(w *orc.Writer) error {
 				}
 			}
 		}
+		if v.States != nil {
+			w.Bool(true)
+			if err := v.States.EncodeOrc(w); err != nil {
+				return err
+			}
+		} else {
+			w.Bool(false)
+		}
 		if v.Default != nil {
 			w.Bool(true)
 			w.Float64(float64(*v.Default))
@@ -599,6 +607,14 @@ func (jsonf JSONField) EncodeOrc(w *orc.Writer) error {
 				}
 			}
 		}
+		if v.States != nil {
+			w.Bool(true)
+			if err := v.States.EncodeOrc(w); err != nil {
+				return err
+			}
+		} else {
+			w.Bool(false)
+		}
 		if v.Default != nil {
 			w.Bool(true)
 			w.Int64(int64(*v.Default))
@@ -618,6 +634,14 @@ func (jsonf JSONField) EncodeOrc(w *orc.Writer) error {
 					return err
 				}
 			}
+		}
+		if v.States != nil {
+			w.Bool(true)
+			if err := v.States.EncodeOrc(w); err != nil {
+				return err
+			}
+		} else {
+			w.Bool(false)
 		}
 		if v.Default != nil {
 			w.Bool(true)
@@ -658,6 +682,14 @@ func (jsonf JSONField) EncodeOrc(w *orc.Writer) error {
 					return err
 				}
 			}
+		}
+		if v.States != nil {
+			w.Bool(true)
+			if err := v.States.EncodeOrc(w); err != nil {
+				return err
+			}
+		} else {
+			w.Bool(false)
 		}
 		if v.Default != nil {
 			w.Bool(true)
@@ -756,6 +788,19 @@ func (jsonf *JSONField) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			if present {
+				var hv States
+				if err = hv.DecodeOrc(r); err != nil {
+					return err
+				}
+				v.States = &hv
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
 				var hv payload.Float
 				{
 					rawV, err := r.Float64()
@@ -797,6 +842,19 @@ func (jsonf *JSONField) DecodeOrc(r *orc.Reader) error {
 				return err
 			}
 			if present {
+				var hv States
+				if err = hv.DecodeOrc(r); err != nil {
+					return err
+				}
+				v.States = &hv
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
 				var hv payload.Integer
 				{
 					rawV, err := r.Int64()
@@ -830,6 +888,19 @@ func (jsonf *JSONField) DecodeOrc(r *orc.Reader) error {
 						return err
 					}
 				}
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv States
+				if err = hv.DecodeOrc(r); err != nil {
+					return err
+				}
+				v.States = &hv
 			}
 		}
 		{
@@ -908,6 +979,19 @@ func (jsonf *JSONField) DecodeOrc(r *orc.Reader) error {
 						return err
 					}
 				}
+			}
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv States
+				if err = hv.DecodeOrc(r); err != nil {
+					return err
+				}
+				v.States = &hv
 			}
 		}
 		{
@@ -1627,6 +1711,47 @@ func (rm *ReadMessage) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (s States) EncodeOrc(w *orc.Writer) error {
+	w.Write(s.Enumeration[:])
+	w.Bool(s.Words != nil)
+	if s.Words != nil {
+		w.Uint32(uint32(len(s.Words)))
+		for i := range s.Words {
+			if err := s.Words[i].EncodeOrc(w); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (s *States) DecodeOrc(r *orc.Reader) error {
+	if _, err := r.Read(s.Enumeration[:]); err != nil {
+		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			s.Words = make([]Word, n)
+			for i := range s.Words {
+				if err = s.Words[i].DecodeOrc(r); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (tbf TextBaseField) EncodeOrc(w *orc.Writer) error {
 	w.Write(tbf.Key[:])
 	w.String(tbf.Name)
@@ -1842,6 +1967,25 @@ func (uuidd *UUIDDefault) DecodeOrc(r *orc.Reader) error {
 		uuidd.Variant = v
 	default:
 		return errors.Newf("UUIDDefault: unknown variant %q", tag)
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (wv Word) EncodeOrc(w *orc.Writer) error {
+	w.String(wv.Text)
+	w.String(wv.Entry)
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (wv *Word) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if wv.Text, err = r.String(); err != nil {
+		return err
+	}
+	if wv.Entry, err = r.String(); err != nil {
+		return err
 	}
 	return nil
 }

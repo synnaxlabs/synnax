@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
@@ -101,6 +102,10 @@ var _ = Describe("Service", func() {
 		icds = MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
 			DB:   db,
 			ImEx: imex.NewService(),
+			Enumeration: MustOpen(enumeration.OpenService(
+				ctx,
+				enumeration.ServiceConfig{DB: db},
+			)),
 		}))
 		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
 		racks := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
@@ -691,6 +696,27 @@ var _ = Describe("Service", func() {
 					}}))
 				},
 			)
+
+			It("Should refuse deleting the channel of a moved field and list the task "+
+				"as its write use", func(ctx SpecContext) {
+				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
+				value := createChannel(ctx, telem.Float32T, idx)
+				data := MustSucceed(svc.Read.Normalize(ctx, db, 0, v0(idx, value)))
+				key := MustSucceed(tasks.Create(ctx, svc.Read, data))
+				holder := gorp.NewTarget("kafka_read_config", key)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channels.NewWriter(tx).Delete(ctx, value.Key(), false)
+				})).To(MatchError(gorp.RestrictError{
+					Target:    gorp.NewTarget("channel", value.Key()),
+					Holder:    holder,
+					Reference: "topics.records.messages.bindings.channel",
+				}))
+				Expect(channels.Uses(ctx, db, []channel.Key{value.Key()})).
+					To(HaveExactElements(HaveExactElements(channel.Use{
+						Holder:    holder,
+						Direction: channel.DirectionWrite,
+					})))
+			})
 
 			It("Should leave a v0 config with no record without an ICD",
 				func(ctx SpecContext) {

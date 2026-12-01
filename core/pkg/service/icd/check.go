@@ -38,7 +38,7 @@ const (
 // do not count as duplicates, as a save assigns their keys.
 func Check(ic ICD) []validate.PathError {
 	c := checker{problems: []validate.PathError{}}
-	c.addSchema(ic.Validate())
+	c.addSchema(validateWrite(ic))
 	messages := newUniques("message", len(ic.Messages))
 	for i, m := range ic.Messages {
 		path := []string{"messages", strconv.Itoa(i)}

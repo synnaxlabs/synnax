@@ -7,5 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+export * from "@/modbus/server/actions.gen";
 export * from "@/modbus/server/types.gen";
 export type { WhereInput } from "@/modbus/server/where.gen";

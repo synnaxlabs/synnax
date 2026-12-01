@@ -163,10 +163,13 @@ type provider struct {
 func (p *provider) state() (*gooidc.Provider, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.mu.err != nil && time.Since(p.mu.failed) >= retryAfter {
+	if p.mu.err == nil {
+		return p.mu.discovered, nil
+	}
+	if time.Since(p.mu.failed) >= retryAfter {
 		return nil, nil
 	}
-	return p.mu.discovered, p.mu.err
+	return nil, p.mu.err
 }
 
 // read starts a read of the discovery document, or joins the one in flight. The
@@ -205,8 +208,12 @@ func (p *provider) read() <-chan struct{} {
 // discover returns the discovered provider, waiting for a read when it has none. It
 // returns the error of a read that failed less than retryAfter ago without a new read.
 func (p *provider) discover(ctx context.Context) (*gooidc.Provider, error) {
-	if d, err := p.state(); d != nil || err != nil {
-		return d, err
+	d, err := p.state()
+	if err != nil {
+		return nil, err
+	}
+	if d != nil {
+		return d, nil
 	}
 	select {
 	case <-ctx.Done():
@@ -214,7 +221,10 @@ func (p *provider) discover(ctx context.Context) (*gooidc.Provider, error) {
 	case <-p.read():
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		return p.mu.discovered, p.mu.err
+		if p.mu.err != nil {
+			return nil, p.mu.err
+		}
+		return p.mu.discovered, nil
 	}
 }
 
@@ -408,7 +418,10 @@ func exchange(
 	if errors.As(err, &rejected) {
 		return nil, auth.ErrInvalidCredentials
 	}
-	return tok, err
+	if err != nil {
+		return nil, err
+	}
+	return tok, nil
 }
 
 // Authenticate implements [auth.Authenticator]. The first login of an unlinked account
