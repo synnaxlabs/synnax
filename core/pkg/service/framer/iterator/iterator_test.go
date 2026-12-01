@@ -12,6 +12,7 @@ package iterator_test
 import (
 	"context"
 	"encoding/json/v2"
+	"fmt"
 	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -1866,9 +1867,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				virtualErr := SatisfyAll(
 					MatchError(query.ErrUnsupported),
 					MatchError(
-						ContainSubstring(
-							"cannot open an iterator on a virtual channel",
-						),
+						ContainSubstring("cannot open iterator on virtual channel"),
 					),
 				)
 				create := func(ctx SpecContext, chs ...*channel.Channel) {
@@ -1879,6 +1878,25 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						})).To(Succeed())
 					}
 				}
+
+				It("Should reject a read of a virtual channel", func(ctx SpecContext) {
+					virtual := &channel.Channel{
+						Name:     "virt_read",
+						DataType: telem.Float32T,
+						Virtual:  true,
+					}
+					create(ctx, virtual)
+					Expect(iteratorSvc.Open(ctx, iterator.Config{
+						Keys:   []channel.Key{virtual.Key()},
+						Bounds: telem.TimeRangeMax,
+					})).Error().To(SatisfyAll(
+						MatchError(query.ErrUnsupported),
+						MatchError(ContainSubstring(fmt.Sprintf(
+							"channel <%d>: cannot open iterator on virtual channel",
+							virtual.Key(),
+						))),
+					))
+				})
 
 				It("Should reject a calculation over a virtual channel alone", func(
 					ctx SpecContext,

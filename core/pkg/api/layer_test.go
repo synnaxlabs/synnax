@@ -852,7 +852,7 @@ var _ = Describe("BindTo", func() {
 		var pld errors.Payload
 		Expect(json.Codec.Decode(body, &pld)).To(Succeed())
 		Expect(api.NewErrorCodec().Decode(pld)).To(MatchError(fmt.Sprintf(
-			"channel %q: cannot open an iterator on a virtual channel: unsupported: query",
+			"channel %q: cannot open iterator on virtual channel: unsupported: query",
 			source.Name,
 		)))
 	})

@@ -16,6 +16,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -27,6 +28,7 @@ import (
 	"github.com/synnaxlabs/x/confluence/plumber"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -269,6 +271,9 @@ func (s *Service) newCalculationTransform(
 	if err != nil {
 		return nil, nil, err
 	}
+	if err = refuseVirtual(channels); err != nil {
+		return nil, nil, err
+	}
 	// A free index has no expression, so add the calculated channel that writes it.
 	owners, err := s.retrieveFreeIndexOwners(ctx, channels)
 	if err != nil {
@@ -293,6 +298,9 @@ func (s *Service) newCalculationTransform(
 			ctx,
 			concreteBaseKeys.Slice(),
 		); err != nil {
+			return nil, nil, err
+		}
+		if err = refuseVirtual(concreteBaseChannels); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -337,6 +345,20 @@ func (s *Service) retrieveChannels(
 		return nil, err
 	}
 	return channels, nil
+}
+
+// refuseVirtual returns an error for the first leased virtual channel of channels that
+// no calculation writes. Such a channel has no storage to read.
+func refuseVirtual(channels []channel.Channel) error {
+	for _, ch := range channels {
+		if ch.Virtual && !ch.IsCalculated() && !ch.Key().Free() {
+			return distchannel.Error{Key: ch.Key(), Err: errors.Wrap(
+				query.ErrUnsupported,
+				"cannot open iterator on virtual channel",
+			)}
+		}
+	}
+	return nil
 }
 
 // retrieveFreeIndexOwners returns the calculated channels that write the free indexes
