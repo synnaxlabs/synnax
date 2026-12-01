@@ -11,7 +11,6 @@ package symbol_test
 
 import (
 	"encoding/json/v2"
-	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -27,7 +26,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/x/defaults"
-	"github.com/synnaxlabs/x/encoding"
 	xjson "github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/errors"
@@ -36,35 +34,15 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// errEncode is the failure failEncoder reports.
+// errEncode is the failure that refusing reports.
 var errEncode = errors.New("the encoder refused the value")
 
-// failEncoder encodes as JSON but refuses half of a bundle: the manifest when
-// onManifest is true, every symbol envelope otherwise.
-type failEncoder struct{ onManifest bool }
-
-var _ encoding.FileEncoder = failEncoder{}
-
-func (e failEncoder) refuses(value any) bool {
-	_, isManifest := value.(imex.Manifest)
-	return isManifest == e.onManifest
+// refusing returns a JSON codec that fails to encode values of type T.
+func refusing[T any]() *xjson.Coder {
+	return xjson.NewCodec(json.WithMarshalers(
+		json.MarshalFunc(func(T) ([]byte, error) { return nil, errEncode }),
+	))
 }
-
-func (e failEncoder) Encode(value any) ([]byte, error) {
-	if e.refuses(value) {
-		return nil, errEncode
-	}
-	return xjson.Codec.Encode(value)
-}
-
-func (e failEncoder) EncodeStream(w io.Writer, value any) error {
-	if e.refuses(value) {
-		return errEncode
-	}
-	return xjson.Codec.EncodeStream(w, value)
-}
-
-func (failEncoder) Extension() string { return xjson.Codec.Extension() }
 
 // ExportGroup reads committed data, so every fixture below is deleted afterwards to
 // keep the shared DB's counts intact.
@@ -227,7 +205,7 @@ var _ = Describe("ExportGroup", func() {
 	) {
 		g := createRoot(ctx, "Valves")
 		createSymbol(ctx, g, "Inlet")
-		Expect(svc.ExportGroup(ctx, db, g.Key, failEncoder{})).Error().
+		Expect(svc.ExportGroup(ctx, db, g.Key, refusing[imex.Envelope]())).Error().
 			To(MatchError(errEncode))
 	})
 	It("Should return the encoder's error when the manifest fails to encode", func(
@@ -235,7 +213,7 @@ var _ = Describe("ExportGroup", func() {
 	) {
 		g := createRoot(ctx, "Valves")
 		createSymbol(ctx, g, "Inlet")
-		Expect(svc.ExportGroup(ctx, db, g.Key, failEncoder{onManifest: true})).Error().
+		Expect(svc.ExportGroup(ctx, db, g.Key, refusing[imex.Manifest]())).Error().
 			To(MatchError(errEncode))
 	})
 })

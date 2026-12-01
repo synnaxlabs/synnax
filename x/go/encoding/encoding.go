@@ -34,15 +34,6 @@ type Encoder interface {
 	EncodeStream(w io.Writer, value any) error
 }
 
-// FileEncoder is an Encoder that names the files its output belongs in, so a caller
-// writing a directory can name each file without knowing which codec it holds.
-type FileEncoder interface {
-	Encoder
-	// Extension returns the file extension the encoder's output is written under,
-	// leading dot included.
-	Extension() string
-}
-
 // Codec is an interface that encodes and decodes values.
 type Codec interface {
 	Decoder

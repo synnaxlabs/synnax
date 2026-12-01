@@ -26,7 +26,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project/versions/legacy"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
-	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/errors"
@@ -127,7 +126,7 @@ func (s *Service) Export(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key project.Key,
-	encoder encoding.FileEncoder,
+	encoder *json.Coder,
 ) (zip.Files, []resource.ID, error) {
 	var proj project.Project
 	if err := s.cfg.Project.NewRetrieve().
@@ -444,7 +443,7 @@ func (w *bundleWalk) panelRefs(
 	return nil
 }
 
-func (w *bundleWalk) encodePanels(files zip.Files, encoder encoding.FileEncoder) error {
+func (w *bundleWalk) encodePanels(files zip.Files, encoder *json.Coder) error {
 	for _, bp := range w.panels {
 		env, err := panel.EncodeBundle(bp.panel, w.refs)
 		if err != nil {

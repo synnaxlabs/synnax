@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/errors"
@@ -43,7 +42,7 @@ func (s *Service) ExportGroup(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key group.Key,
-	encoder encoding.FileEncoder,
+	encoder *json.Coder,
 ) (zip.Files, []resource.ID, error) {
 	var (
 		g       group.Group

@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
-	"github.com/synnaxlabs/x/encoding"
 	xjson "github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
@@ -46,7 +45,7 @@ var ImportCodec = imex.Codec
 // ResolveEncoding returns the file encoder for the named export serialization. It
 // returns a validation error scoped to the "encoding" field when name is not a
 // supported serialization.
-func ResolveEncoding(name string) (encoding.FileEncoder, error) {
+func ResolveEncoding(name string) (*xjson.Coder, error) {
 	switch name {
 	case EncodingJSON:
 		return JSONCodec, nil
