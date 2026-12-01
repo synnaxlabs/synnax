@@ -55,7 +55,7 @@ var _ = Describe("ExpectStates", func() {
 	// mode returns a field named mode whose states link key with words, or that has no
 	// states when key is nil.
 	mode := func(key uuid.UUID, words ...icd.Word) icd.JSONField {
-		f := icd.FloatJSONField{JSONBaseField: icd.JSONBaseField{Name: "mode"}}
+		f := icd.FloatJSONField{Name: "mode"}
 		if key != uuid.Nil() {
 			f.States = &icd.States{Enumeration: key, Words: words}
 		}

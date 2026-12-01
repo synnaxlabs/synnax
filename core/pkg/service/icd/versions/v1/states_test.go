@@ -47,8 +47,8 @@ type change struct{ path, change string }
 
 func jsonBaseOf(name string) v0.JSONBaseField {
 	return v0.JSONBaseField{
-		BaseField: v0.BaseField{Key: uuid.New(), Name: name, Scale: 1},
-		Pointer:   "/" + name,
+		Key: uuid.New(), Name: name, Scale: 1,
+		Pointer: "/" + name,
 	}
 }
 
