@@ -321,11 +321,14 @@ func (m move) bind(
 	return nil
 }
 
-// rank orders the keys that name one slot. A key whose value a task channel names wins,
-// enabled or not, then a key with a data type.
+// rank orders the keys that name one slot. A key whose value an enabled task channel
+// names wins, then one that a disabled task channel names, then a key with a data type.
 func (m move) rank(dev device.Key, b binding) int {
 	r := 0
-	if len(m.overrides[dev][b.loc].used()) > 0 {
+	switch s := m.overrides[dev][b.loc]; {
+	case len(s.enabled) > 0:
+		r += 4
+	case len(s.disabled) > 0:
 		r += 2
 	}
 	if b.typed {

@@ -462,6 +462,41 @@ var _ = Describe("Cutover", func() {
 			Expect(s.Writes[0].Channel).To(Equal(other.Key()))
 		})
 
+		It("Should keep the write key of an enabled task channel over a disabled one",
+			func(ctx SpecContext) {
+				other := svcchannel.Channel{
+					Name:     channeltestutil.UniqueChannelName(),
+					DataType: telem.Float32T,
+					Virtual:  true,
+				}
+				Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
+					return channels.NewWriter(tx).Create(ctx, &other)
+				})).To(Succeed())
+				wc := func(dt telem.DataType, disabled bool) modbus.WriteChannel {
+					return modbus.WriteChannel{
+						Variant: modbus.HoldingRegisterWriteChannel{
+							BaseWriteChannel: modbus.BaseWriteChannel{
+								Key:      "a",
+								Address:  2,
+								Disabled: disabled,
+							},
+							RegisterValue: modbus.RegisterValue{DataType: dt},
+						},
+					}
+				}
+				write := modbus.WriteConfig{Channels: []modbus.WriteChannel{
+					wc(telem.Uint16T, false),
+					wc(telem.Float32T, true),
+				}}
+				s := bind(ctx, nil, map[string]any{
+					"holding-register-output-2-float32": other.Key(),
+					"holding-register-output-2-uint16":  valve.Key(),
+				}, write)
+				Expect(s.Writes).To(HaveLen(1))
+				Expect(s.Writes[0].Channel).To(Equal(valve.Key()))
+			},
+		)
+
 		It("Should require a channel service when it moves legacy devices", func(
 			ctx SpecContext,
 		) {
