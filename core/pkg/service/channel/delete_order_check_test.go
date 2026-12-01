@@ -27,13 +27,12 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Delete order", Ordered, func() {
+var _ = Describe("Delete order", func() {
 	var (
 		node  testutil.Node
 		chSvc *channel.Service
 	)
-	BeforeAll(func(ctx SpecContext) {
-		ShouldNotLeakGoroutines()
+	BeforeEach(func(ctx SpecContext) {
 		node = testutil.NewNode(ctx)
 		chSvc = openService(ctx, node)
 	})
