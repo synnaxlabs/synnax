@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { device, Synnax, task } from "@synnaxlabs/client";
+import type { device, kafka, rack, Synnax, task } from "@synnaxlabs/client";
 import type { json, payload } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { onTestFinished } from "vitest";
@@ -94,3 +94,21 @@ export const createInferredField = (
   optional: false,
   sample: "",
 });
+
+/** Creates a rack that runs the Kafka integration on the live Core. */
+export const createRack = async (client: Synnax): Promise<rack.Rack> =>
+  await client.racks.create({
+    name: uniqueName("kafka_rack"),
+    integrations: ["kafka"],
+  });
+
+/** Creates a typed Kafka cluster on the live Core. */
+export const createTypedCluster = async (
+  client: Synnax,
+  rack: rack.Key,
+): Promise<kafka.cluster.Cluster> =>
+  await client.kafka.clusters.create({
+    rack,
+    name: uniqueName("kafka_cluster"),
+    brokers: [{ host: "kafka.example.com" }],
+  });

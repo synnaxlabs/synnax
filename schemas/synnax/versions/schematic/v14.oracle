@@ -32,12 +32,87 @@ Edge struct extends v13.Edge {}
 Segment = v9.Segment
 
 SegmentedEdgeConfig struct extends v13.SegmentedEdgeConfig {
-    stroke_color color.Ref? {
+    stroke_color color.Ref?   {
         @doc value "is the stroke color of the edge, a named color or a fixed color."
+    }
+    segments     Segment[]    {
+        @doc value """
+            is a path dragged before bends existed, as orthogonal runs from the source
+            handle to the target handle. It draws only when bends is empty.
+        """
+    }
+    stroke_width
+    bends        spatial.XY[] {
+        @doc value """
+            are the corners of a path a person drew, in order, in schematic space. The
+            legs from each handle to its nearest corner are routed. Empty means the edge
+            follows segments, or the router draws the whole edge when segments is empty
+            too.
+        """
+    }
+    label        EdgeLabel = {} {
+        @doc value "is the text written along the edge."
     }
 }
 
-EdgeConfig union on variant extends v13.EdgeConfig {}
+EdgeLabel struct {
+    text      string = "" {
+        @doc value "is the text of the label. Empty shows no label."
+    }
+    level     text.Level = text.LevelSmall {
+        @doc value "is the typography level, and so the size, of the label text."
+    }
+    positions EdgeLabelPosition[] = [] {
+        @doc value """
+            are the copies of the label that a person placed. Empty places one copy
+            automatically.
+        """
+    }
+
+    @doc value  "is the text written along an edge."
+    @go marshal
+}
+
+EdgeLabelPosition struct {
+    along float64 {
+        @doc value    """
+            is where the copy sits along the edge, from 0 at the source to 1 at the
+            target.
+        """
+        @validate max 1
+        @validate min 0
+    }
+    below bool = false {
+        @doc value """
+            is true when the copy sits below the edge as its text reads, which is the
+            right side of a vertical edge.
+        """
+    }
+
+    @doc value  "is where one copy of an edge's label sits."
+    @go marshal
+}
+
+EdgeConfig union on variant extends v13.EdgeConfig {
+    -secondary
+    connection SegmentedEdgeConfig {
+        @doc value """
+            is the configuration for connection edges, the thin plain lines that join an
+            instrument to the process it measures.
+        """
+    }
+    hose       SegmentedEdgeConfig {
+        @doc value """
+            is the configuration for hose edges, flexible lines that carry fluid.
+        """
+    }
+    capillary  SegmentedEdgeConfig {
+        @doc value """
+            is the configuration for capillary edges, the filled tubes that join a
+            remote seal or thermal bulb to its instrument.
+        """
+    }
+}
 
 FlexAlignment = v9.FlexAlignment
 

@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/telem"
@@ -26,10 +27,12 @@ var _ = Describe("Actions", func() {
 	var base server.Server
 	BeforeEach(func() {
 		base = server.Server{
-			Key:                   uuid.New(),
-			Rack:                  1,
-			Name:                  "Weather API",
-			Scheme:                server.Scheme{Variant: server.HTTPSScheme{}},
+			Key:  uuid.New(),
+			Rack: 1,
+			Name: "Weather API",
+			Transport: tls.Transport{Variant: tls.TLSTransport{TLS: tls.TLS{
+				ServerTrust: tls.ServerTrust{Variant: tls.SystemRootsServerTrust{}},
+			}}},
 			Address:               net.Address{Host: "api.example.com"},
 			Timeout:               telem.Second,
 			MaxConcurrentRequests: 6,
@@ -58,7 +61,7 @@ var _ = Describe("Actions", func() {
 		)
 		Expect(res.Address.Host).To(Equal("b.example.com"))
 		Expect(res.Name).To(Equal(base.Name))
-		Expect(res.Scheme).To(Equal(base.Scheme))
+		Expect(res.Transport).To(Equal(base.Transport))
 	})
 
 	It("Should set the port and then remove it", func() {
@@ -79,15 +82,33 @@ var _ = Describe("Actions", func() {
 		Expect(res.Auth.Variant).To(Equal(server.BearerAuth{Token: token}))
 	})
 
-	It("Should ignore a set guarded for another scheme", func() {
+	It("Should ignore a set guarded for another transport", func() {
 		res := MustSucceed(server.Reduce(base, server.NewSetAction(server.SetPayload{
-			Path:  []string{"scheme", "certificate_validation_disabled"},
-			Value: true,
+			Path:  []string{"transport", "client_certificate"},
+			Value: uuid.New().String(),
 			Guards: []patch.Guard{
-				{Path: []string{"scheme", "type"}, Value: "http"},
+				{Path: []string{"transport", "type"}, Value: "plaintext"},
 			},
 		})))
 		Expect(res).To(Equal(base))
+	})
+
+	It("Should set a certificate authority and a client certificate", func() {
+		ca, cert := uuid.New(), uuid.New()
+		res := MustSucceed(server.Reduce(base, set(
+			[]string{"transport", "server_trust"},
+			map[string]any{"type": "certificate_authority", "certificate": ca.String()},
+		)))
+		res = MustSucceed(server.Reduce(
+			res,
+			set([]string{"transport", "client_certificate"}, cert.String()),
+		))
+		Expect(res.Transport.Variant).To(Equal(tls.TLSTransport{
+			ServerTrust: tls.ServerTrust{
+				Variant: tls.CertificateAuthorityServerTrust{Certificate: ca},
+			},
+			ClientCertificate: new(cert),
+		}))
 	})
 
 	It("Should reject a remove of the required name", func() {

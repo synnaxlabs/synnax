@@ -34,7 +34,7 @@ inline Device Device::parse(x::json::Parser parser) {
         .key = parser.field<Key>("key", x::uuid::create()),
         .rack = parser.field<::synnax::rack::Key>("rack"),
         .name = parser.required_field<std::string>("name"),
-        .serial = parser.field<std::string>("serial", ""),
+        .serial = parser.field<std::optional<std::string>>("serial"),
         .resource_name = parser.required_field<std::string>("resource_name"),
         .alias = parser.field<std::string>("alias", ""),
         .model = parser.required_field<std::string>("model"),
@@ -74,7 +74,7 @@ inline x::json::json Device::to_json() const {
     j["key"] = this->key.to_json();
     j["rack"] = this->rack;
     j["name"] = this->name;
-    j["serial"] = this->serial;
+    if (this->serial.has_value()) j["serial"] = *this->serial;
     j["resource_name"] = this->resource_name;
     j["alias"] = this->alias;
     j["model"] = this->model;
@@ -283,7 +283,7 @@ inline x::json::json StatusDetails::to_json() const {
 inline Identity Identity::parse(x::json::Parser parser) {
     return Identity{
         .rack = parser.required_field<::synnax::rack::Key>("rack"),
-        .serial = parser.field<std::string>("serial", ""),
+        .serial = parser.field<std::optional<std::string>>("serial"),
         .resource_name = parser.required_field<std::string>("resource_name"),
         .alias = parser.field<std::string>("alias", ""),
         .model = parser.required_field<std::string>("model"),
@@ -295,7 +295,7 @@ inline Identity Identity::parse(x::json::Parser parser) {
 inline x::json::json Identity::to_json() const {
     x::json::json j = x::json::json::object();
     j["rack"] = this->rack;
-    j["serial"] = this->serial;
+    if (this->serial.has_value()) j["serial"] = *this->serial;
     j["resource_name"] = this->resource_name;
     j["alias"] = this->alias;
     j["model"] = this->model;

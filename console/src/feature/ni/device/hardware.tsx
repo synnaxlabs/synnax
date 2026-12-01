@@ -41,7 +41,7 @@ const useConfigurable = (key: ni.device.Key): Device.Configurable => {
   return {
     key,
     name,
-    identifier,
+    identifier: identifier ?? "",
     location: alias,
     configured: identifier != null,
     suggestIdentifiers: (name) => suggestIdentifiers({ location: alias, name }),

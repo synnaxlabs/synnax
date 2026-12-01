@@ -33,7 +33,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/imex"
 	kafkacluster "github.com/synnaxlabs/synnax/pkg/api/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/api/label"
-	apilabjackdevice "github.com/synnaxlabs/synnax/pkg/api/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/api/license"
 	"github.com/synnaxlabs/synnax/pkg/api/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
@@ -65,6 +64,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/framer"
 	grpcicd "github.com/synnaxlabs/synnax/pkg/transport/grpc/icd"
+	labjackdevice "github.com/synnaxlabs/synnax/pkg/transport/grpc/labjack/device"
 	nichassis "github.com/synnaxlabs/synnax/pkg/transport/grpc/ni/chassis"
 	nidevice "github.com/synnaxlabs/synnax/pkg/transport/grpc/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/rack"
@@ -101,6 +101,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		arc.New(&t, errs),
 		control.New(&t, errs),
 		nidevice.New(&t, errs),
+		labjackdevice.New(&t, errs),
 		nichassis.New(&t, errs),
 		master.New(&t, errs),
 		secret.New(&t, errs),
@@ -179,7 +180,6 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	// OPC UA SERVER
 	t.OPCUAServerCreate = noop.UnaryServer[server.CreateRequest, server.CreateResponse]{}
 	t.OPCUAServerRetrieve = noop.UnaryServer[server.RetrieveRequest, server.RetrieveResponse]{}
-	t.OPCUAServerUpdate = noop.UnaryServer[server.UpdateRequest, server.UpdateResponse]{}
 	t.OPCUAServerDispatch = noop.UnaryServer[server.DispatchRequest, server.DispatchResponse]{}
 	t.OPCUAServerDelete = noop.UnaryServer[server.DeleteRequest, struct{}]{}
 	// HTTP SERVER
@@ -202,7 +202,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		kafkacluster.RetrieveRequest,
 		kafkacluster.RetrieveResponse,
 	]{}
-	t.KafkaClusterUpdate = noop.UnaryServer[kafkacluster.UpdateRequest, struct{}]{}
+	t.KafkaClusterDispatch = noop.UnaryServer[kafkacluster.DispatchRequest, struct{}]{}
 	t.KafkaClusterDelete = noop.UnaryServer[kafkacluster.DeleteRequest, struct{}]{}
 
 	// MODBUS SERVER
@@ -217,11 +217,6 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.ModbusServerUpdate = noop.UnaryServer[modbusserver.UpdateRequest, struct{}]{}
 	t.ModbusServerDelete = noop.UnaryServer[modbusserver.DeleteRequest, struct{}]{}
 
-	// LABJACK DEVICE
-	t.LabJackDeviceCreate = noop.UnaryServer[apilabjackdevice.CreateRequest, apilabjackdevice.CreateResponse]{}
-	t.LabJackDeviceRetrieve = noop.UnaryServer[apilabjackdevice.RetrieveRequest, apilabjackdevice.RetrieveResponse]{}
-	t.LabJackDeviceDispatch = noop.UnaryServer[apilabjackdevice.DispatchRequest, apilabjackdevice.DispatchResponse]{}
-	t.LabJackDeviceDelete = noop.UnaryServer[apilabjackdevice.DeleteRequest, struct{}]{}
 	// MQTT BROKER
 	t.MQTTBrokerCreate = noop.UnaryServer[
 		mqttbroker.CreateRequest,
@@ -254,7 +249,10 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	]{}
 
 	// STATUS
-	t.StatusRename = noop.UnaryServer[apistatus.RenameRequest, struct{}]{}
+	t.StatusDispatch = noop.UnaryServer[
+		apistatus.DispatchRequest,
+		apistatus.DispatchResponse,
+	]{}
 
 	// SIFT ENVIRONMENT
 	t.SiftEnvironmentCreate = noop.UnaryServer[
@@ -364,8 +362,6 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.AccessCreateRole = noop.UnaryServer[role.CreateRequest, role.CreateResponse]{}
 	t.AccessDeleteRole = noop.UnaryServer[role.DeleteRequest, struct{}]{}
 	t.AccessRetrieveRole = noop.UnaryServer[role.RetrieveRequest, role.RetrieveResponse]{}
-	t.AccessDispatchPolicy = noop.UnaryServer[policy.DispatchRequest, policy.DispatchResponse]{}
-	t.AccessDispatchRole = noop.UnaryServer[role.DispatchRequest, role.DispatchResponse]{}
 
 	// SECRET
 	t.SecretSet = noop.UnaryServer[apisecret.SetRequest, apisecret.SetResponse]{}
