@@ -11,6 +11,7 @@ package http
 
 import (
 	"context"
+	"encoding/json/v2"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
@@ -119,7 +120,7 @@ type fieldOf struct {
 }
 
 // pointers returns the JSON pointer of each field of the ICDs that the enabled
-// endpoints of reads name.
+// endpoints of reads name. An ICD that no longer exists has no fields.
 func (s *Service) pointers(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -140,6 +141,7 @@ func (s *Service) pointers(
 	var ics []icd.ICD
 	if err := s.cfg.ICD.NewRetrieve().
 		Where(icd.MatchKeys(keys.Slice()...)).
+		SkipMissingKeys().
 		Entries(&ics).
 		Exec(ctx, tx); err != nil {
 		return nil, err
@@ -187,7 +189,11 @@ func (m *move) bind(ctx context.Context, key server.Key) error {
 			reason = "another binding has the channel"
 		}
 		if reason == "" {
-			if _, err = w.Apply(ctx, key, b.action(index)); err == nil {
+			var act server.Action
+			if act, err = b.action(index); err != nil {
+				return err
+			}
+			if _, err = w.Apply(ctx, key, act); err == nil {
 				bound.Add(b.channel)
 				continue
 			}
@@ -233,9 +239,9 @@ func (m *move) indexes(
 	return indexes, nil
 }
 
-// action returns the insert of b into the reads or writes of a server, with index as
-// the index of a read.
-func (b binding) action(index channel.Key) server.Action {
+// action returns the insert of b at the end of the reads or writes of a server, with
+// index as the index of a read.
+func (b binding) action(index channel.Key) (server.Action, error) {
 	var value any = server.Write{
 		Key:     b.channel.String(),
 		Request: server.Request{Method: b.method, Path: b.path, Query: b.query},
@@ -256,8 +262,19 @@ func (b binding) action(index channel.Key) server.Action {
 			Channel: b.channel,
 		}
 	}
+	// A list insert reads the key of its value only from a JSON object.
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return server.Action{}, err
+	}
+	var obj map[string]any
+	if err = json.Unmarshal(encoded, &obj); err != nil {
+		return server.Action{}, err
+	}
 	return server.NewInsertAction(server.InsertPayload{
 		Path:  []string{list},
-		Value: value,
-	})
+		Value: obj,
+		// No entry has an empty key, so the entry goes last.
+		After: new(""),
+	}), nil
 }

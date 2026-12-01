@@ -242,13 +242,21 @@ var _ = Describe("DeviceMigration bindings", func() {
 		Expect(move(ctx).Reads).To(BeEmpty())
 	})
 
+	It("Should skip a read from an ICD that no longer exists", func(ctx SpecContext) {
+		r := read("/status", bind(1, value.Key()))
+		r.ICD = new(uuid.New())
+		store(ctx, []http.ReadEndpoint{r}, nil)
+		Expect(move(ctx).Reads).To(BeEmpty())
+	})
+
 	DescribeTable("Should drop a binding",
 		func(
 			ctx SpecContext,
 			bindings func() ([]http.ReadEndpoint, []http.WriteEndpoint),
 			reads, writes int,
 		) {
-			store(ctx, bindings())
+			r, w := bindings()
+			store(ctx, r, w)
 			s := move(ctx)
 			Expect(s.Reads).To(HaveLen(reads))
 			Expect(s.Writes).To(HaveLen(writes))
