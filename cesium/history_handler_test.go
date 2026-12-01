@@ -92,8 +92,9 @@ var _ = Describe("History handlers that call the DB", func() {
 		},
 		"a backfill commit that persists the index": func(ctx context.Context) error {
 			w, err := db.OpenWriter(ctx, cesium.WriterConfig{
-				Start:    2 * telem.SecondTS,
-				Channels: []cesium.ChannelKey{key},
+				Start:          2 * telem.SecondTS,
+				Channels:       []cesium.ChannelKey{key},
+				ControlSubject: testSubject,
 			})
 			if err != nil {
 				return err

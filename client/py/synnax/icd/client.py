@@ -23,6 +23,7 @@ from synnax.icd.types_gen import (
     ImportFormat,
     Key,
     Message,
+    Order,
     RetrieveRequest,
     RetrieveResponse,
     Where,
@@ -247,6 +248,7 @@ class Client:
         where: Where | None = ...,
         keys: list[Key] | None = ...,
         search_term: str = ...,
+        order: Order | None = ...,
         limit: int | None = ...,
         after: Cursor | None = ...,
         one: Literal[False] = ...,
@@ -258,6 +260,7 @@ class Client:
         where: Where | None = None,
         keys: list[Key] | None = None,
         search_term: str = "",
+        order: Order | None = None,
         limit: int | None = None,
         after: Cursor | None = None,
         one: bool = False,
@@ -275,9 +278,9 @@ class Client:
         :param where: A filter tree that the ICDs must also match.
         :param keys: Keeps ICDs with one of these keys.
         :param search_term: A fuzzy search term matched against ICD names.
+        :param order: Sorts the ICDs. With no order, they sort by key.
         :param limit: The maximum number of ICDs to retrieve.
-        :param after: Retrieves the ICDs past this position in key order: the key of
-            the last ICD of the page before.
+        :param after: Retrieves the ICDs strictly past this position in their order.
         :param one: Returns one ICD for any filter.
         :returns: One ICD for a plain ``key`` or when ``one`` is set, otherwise a list
             of ICDs. The list leaves out keys that do not exist.
@@ -291,6 +294,7 @@ class Client:
         req = RetrieveRequest(
             where=request_where(Where, filter.merge(where, flat), fields),
             search_term=search_term,
+            order=order,
             limit=limit,
             after=after,
         )

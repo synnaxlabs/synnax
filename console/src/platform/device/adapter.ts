@@ -15,7 +15,8 @@ import { deep, type record, verbs } from "@synnaxlabs/x";
 export interface Configurable {
   key: string;
   name: string;
-  identifier: string;
+  /** The prefix of the device's channel names. Absent until the user sets it. */
+  identifier?: string;
   /**
    * Where the device sits, such as an NI-DAQmx alias. Empty when it has no location.
    */

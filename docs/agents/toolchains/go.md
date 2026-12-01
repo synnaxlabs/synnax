@@ -191,7 +191,8 @@ structure: `Describe`/`Context`/`It`/`Specify`; `Ordered` for sequential executi
 `ShouldNotLeakGoroutines()`. Utilities from `github.com/synnaxlabs/x/testutil`:
 `MustSucceed`, `MustSucceed2`, `MustBeOk`, `MustOpen`, `DeferClose`.
 
-Hard rules — no exceptions:
+These rules are defaults (root `AGENTS.md`, "How rules work"). Break one only with a
+deviation record.
 
 ### Rule 1: Unwrap `(T, error)` with `MustSucceed` / `MustSucceed2`
 
@@ -277,7 +278,7 @@ package, move its logic into a package that `main` imports.
 ### Rule 10: Every suite wires goroutine leak detection
 
 Every `*_suite_test.go` must call one of the two leak checkers from
-`github.com/synnaxlabs/x/testutil`, no exceptions:
+`github.com/synnaxlabs/x/testutil`:
 
 - `var _ = ShouldNotLeakGoroutinesPerSpec()` at file scope (bottom of the file, after
   `RunSpecs`) — the default. Snapshots goroutines before each spec and asserts none leak

@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/signal"
@@ -161,7 +162,7 @@ var _ = Describe("Service", func() {
 				Keys:        channel.Keys{ch.Key()},
 				SendOpenAck: true,
 			}))
-			requests, responses := confluence.Attach(streamer, 2)
+			requests, responses := confluencetestutil.Attach(streamer, 2)
 			sCtx, cancel := signal.Isolated()
 			shutdown := signal.NewHardShutdown(sCtx, cancel)
 			streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -236,6 +237,65 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Retrieve", func() {
+		It("Should order by name and resume past a cursor", func(ctx SpecContext) {
+			b := createDevice(ctx, func(d *device.Device) { d.Name = "b" })
+			a := createDevice(ctx, func(d *device.Device) { d.Name = "a" })
+			grantRetrieve(ctx)
+			byName := func(descending bool, after *apidevice.Cursor) []device.Key {
+				GinkgoHelper()
+				res := MustSucceed(retrieve(
+					testutil.AuthedCtx(ctx, u),
+					apidevice.RetrieveRequest{
+						Where: &device.Where{
+							Key: &filter.Set[device.Key]{
+								In: []device.Key{a.Key, b.Key},
+							},
+						},
+						After: after,
+						Order: &apidevice.Order{
+							Field:      apidevice.OrderFieldName,
+							Descending: descending,
+						},
+					},
+				))
+				return lo.Map(
+					res.Devices,
+					func(e device.Device, _ int) device.Key { return e.Key },
+				)
+			}
+			Expect(byName(false, nil)).To(Equal([]device.Key{a.Key, b.Key}))
+			Expect(byName(true, nil)).To(Equal([]device.Key{b.Key, a.Key}))
+			pastA := &apidevice.Cursor{Key: a.Key, Name: &a.Name}
+			Expect(byName(false, pastA)).To(Equal([]device.Key{b.Key}))
+			pastB := &apidevice.Cursor{Key: b.Key, Name: &b.Name}
+			Expect(byName(true, pastB)).To(Equal([]device.Key{a.Key}))
+		})
+
+		DescribeTable("Should reject an ordered request",
+			func(ctx SpecContext, req apidevice.RetrieveRequest, message string) {
+				Expect(retrieve(testutil.AuthedCtx(ctx, u), req)).Error().To(SatisfyAll(
+					BeAssignableToTypeOf(validate.PathError{}),
+					MatchError(message),
+				))
+			},
+			Entry(
+				"that resumes an order by name without a name",
+				apidevice.RetrieveRequest{
+					Order: &apidevice.Order{Field: apidevice.OrderFieldName},
+					After: &apidevice.Cursor{Key: uuid.New()},
+				},
+				"after.name: is required to resume an order by name: validation error",
+			),
+			Entry(
+				"that sorts a search",
+				apidevice.RetrieveRequest{
+					SearchTerm: "a",
+					Order:      &apidevice.Order{Field: apidevice.OrderFieldName},
+				},
+				"order: a search sorts by relevance: validation error",
+			),
+		)
+
 		It("Should reject a named device when retrieve is not granted", func(
 			ctx SpecContext,
 		) {

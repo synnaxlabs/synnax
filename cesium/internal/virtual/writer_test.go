@@ -47,14 +47,14 @@ var _ = Describe("Write", func() {
 					w1, t := MustSucceed2(db.OpenWriter(ctx, virtual.WriterConfig{
 						Start:                 10 * telem.SecondTS,
 						Authority:             control.AuthorityAbsolute,
-						Subject:               control.Subject{Key: "foo"},
+						Subject:               control.Subject{Key: "foo", Name: "foo"},
 						ErrOnUnauthorizedOpen: new(true),
 					}))
 					Expect(t.Occurred()).To(BeTrue())
 					w2, t, err := db.OpenWriter(ctx, virtual.WriterConfig{
 						Start:                 10 * telem.SecondTS,
 						Authority:             control.AuthorityAbsolute - 1,
-						Subject:               control.Subject{Key: "bar"},
+						Subject:               control.Subject{Key: "bar", Name: "bar"},
 						ErrOnUnauthorizedOpen: new(true),
 					})
 					Expect(err).To(MatchError(control.ErrUnauthorized))
@@ -74,14 +74,14 @@ var _ = Describe("Write", func() {
 					w1, t := MustSucceed2(db.OpenWriter(ctx, virtual.WriterConfig{
 						Start:                 10 * telem.SecondTS,
 						Authority:             control.AuthorityAbsolute,
-						Subject:               control.Subject{Key: "foo"},
+						Subject:               control.Subject{Key: "foo", Name: "foo"},
 						ErrOnUnauthorizedOpen: new(true),
 					}))
 					Expect(t.Occurred()).To(BeTrue())
 					w2, t := MustSucceed2(db.OpenWriter(ctx, virtual.WriterConfig{
 						Start:     10 * telem.SecondTS,
 						Authority: control.AuthorityAbsolute - 1,
-						Subject:   control.Subject{Key: "bar"},
+						Subject:   control.Subject{Key: "bar", Name: "bar"},
 					}))
 					Expect(t.Occurred()).To(BeFalse())
 					Expect(w2.Write(telem.NewSeriesSecondsTSV(10, 11, 12))).
@@ -104,7 +104,10 @@ var _ = Describe("Write", func() {
 							db.OpenWriter(ctx, virtual.WriterConfig{
 								Start:     10 * telem.SecondTS,
 								Authority: control.AuthorityAbsolute,
-								Subject:   control.Subject{Key: key},
+								Subject: control.Subject{
+									Key:  key,
+									Name: "test_writer",
+								},
 							}),
 						)
 					}
@@ -136,7 +139,7 @@ var _ = Describe("Write", func() {
 					w, t := MustSucceed2(db.OpenWriter(ctx, virtual.WriterConfig{
 						Start:     10 * telem.SecondTS,
 						Authority: control.AuthorityAbsolute,
-						Subject:   control.Subject{Key: "foo"},
+						Subject:   control.Subject{Key: "foo", Name: "foo"},
 					}))
 					Expect(t.Occurred()).To(BeTrue())
 					Expect(w.Write(telem.NewSeriesV[uint8](1, 2, 3))).
@@ -154,7 +157,7 @@ var _ = Describe("Write", func() {
 					w, t := MustSucceed2(db.OpenWriter(ctx, virtual.WriterConfig{
 						Start:     10 * telem.SecondTS,
 						Authority: control.AuthorityAbsolute,
-						Subject:   control.Subject{Key: "foo"},
+						Subject:   control.Subject{Key: "foo", Name: "foo"},
 					}))
 					Expect(t.Occurred()).To(BeTrue())
 					t = MustSucceed(w.Close())
@@ -170,7 +173,7 @@ var _ = Describe("Write", func() {
 					w, t := MustSucceed2(db.OpenWriter(ctx, virtual.WriterConfig{
 						Start:     10 * telem.SecondTS,
 						Authority: control.AuthorityAbsolute,
-						Subject:   control.Subject{Key: "foo"},
+						Subject:   control.Subject{Key: "foo", Name: "foo"},
 					}))
 					Expect(t.Occurred()).To(BeTrue())
 					t = MustSucceed(w.Close())
@@ -205,7 +208,7 @@ var _ = Describe("Write", func() {
 					w, _ := MustSucceed2(virtualDB.OpenWriter(ctx, virtual.WriterConfig{
 						Start:     10 * telem.SecondTS,
 						Authority: control.AuthorityAbsolute,
-						Subject:   control.Subject{Key: "fs-check"},
+						Subject:   control.Subject{Key: "fs-check", Name: "fs-check"},
 					}))
 					MustSucceed(w.Write(telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14)))
 					MustSucceed(w.Close())
@@ -223,7 +226,7 @@ var _ = Describe("Write", func() {
 					w1, t := MustSucceed2(db.OpenWriter(ctx, virtual.WriterConfig{
 						Start:                 10 * telem.SecondTS,
 						Authority:             control.AuthorityAbsolute - 2,
-						Subject:               control.Subject{Key: "foo"},
+						Subject:               control.Subject{Key: "foo", Name: "foo"},
 						ErrOnUnauthorizedOpen: new(true),
 					}))
 					Expect(t.Occurred()).To(BeTrue())
@@ -231,7 +234,7 @@ var _ = Describe("Write", func() {
 					w2, t := MustSucceed2(db.OpenWriter(ctx, virtual.WriterConfig{
 						Start:     10 * telem.SecondTS,
 						Authority: control.AuthorityAbsolute - 3,
-						Subject:   control.Subject{Key: "bar"},
+						Subject:   control.Subject{Key: "bar", Name: "bar"},
 					}))
 					Expect(t.Occurred()).To(BeFalse())
 

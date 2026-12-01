@@ -307,7 +307,7 @@ var _ = Describe("Control", func() {
 				) *cesium.Writer {
 					GinkgoHelper()
 					return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-						ControlSubject: xcontrol.Subject{Key: key},
+						ControlSubject: xcontrol.Subject{Key: key, Name: "test_writer"},
 						Start:          10 * telem.SecondTS,
 						Channels:       keys,
 						Authorities:    []xcontrol.Authority{authority},
@@ -373,7 +373,7 @@ var _ = Describe("Control", func() {
 					"Should report a refused write once and keep the end of a commit with control",
 					func(ctx SpecContext) {
 						low := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-							ControlSubject: xcontrol.Subject{Key: "low"},
+							ControlSubject: xcontrol.Subject{Key: "low", Name: "low"},
 							Start:          10 * telem.SecondTS,
 							Channels:       []cesium.ChannelKey{idx},
 							Authorities:    []xcontrol.Authority{1},
@@ -383,7 +383,8 @@ var _ = Describe("Control", func() {
 						high := open(ctx, "high", 2, idx)
 						expectUnauthorized(low.Write(ctx, frame(11)))
 						Expect(low.SetAuthority(cesium.WriterConfig{
-							Authorities: []xcontrol.Authority{1},
+							Authorities:    []xcontrol.Authority{1},
+							ControlSubject: testSubject,
 						})).To(Succeed())
 						Expect(high.Close()).To(Succeed())
 						MustSucceed(low.Write(ctx, frame(12)))
@@ -560,6 +561,7 @@ var _ = Describe("Control", func() {
 								Authorities: []xcontrol.Authority{
 									xcontrol.AuthorityAbsolute - 1,
 								},
+								ControlSubject: testSubject,
 							})).To(Succeed())
 
 							By("Propagating the control transfer")
@@ -673,7 +675,10 @@ var _ = Describe("Control", func() {
 								},
 								Start:             10 * telem.SecondTS,
 								ErrOnUnauthorized: new(false),
-								ControlSubject:    xcontrol.Subject{Key: "seq_1"},
+								ControlSubject: xcontrol.Subject{
+									Key:  "seq_1",
+									Name: "seq_1",
+								},
 							}))
 							operator := MustOpen(db.OpenWriter(
 								ctx,
@@ -685,7 +690,8 @@ var _ = Describe("Control", func() {
 									Start:             10 * telem.SecondTS,
 									ErrOnUnauthorized: new(false),
 									ControlSubject: xcontrol.Subject{
-										Key: "operator_1",
+										Key:  "operator_1",
+										Name: "operator_1",
 									},
 								},
 							))
@@ -704,6 +710,7 @@ var _ = Describe("Control", func() {
 								Authorities: []xcontrol.Authority{
 									xcontrol.Authority(210),
 								},
+								ControlSubject: testSubject,
 							})).To(Succeed())
 
 							MustSucceed(seq.Write(ctx, seqFrame))
@@ -751,7 +758,10 @@ var _ = Describe("Control", func() {
 								},
 								Start:             10 * telem.SecondTS,
 								ErrOnUnauthorized: new(false),
-								ControlSubject:    xcontrol.Subject{Key: "seq_2"},
+								ControlSubject: xcontrol.Subject{
+									Key:  "seq_2",
+									Name: "seq_2",
+								},
 							}))
 							operator := MustOpen(db.OpenWriter(
 								ctx,
@@ -763,7 +773,8 @@ var _ = Describe("Control", func() {
 									Start:             10 * telem.SecondTS,
 									ErrOnUnauthorized: new(false),
 									ControlSubject: xcontrol.Subject{
-										Key: "operator_2",
+										Key:  "operator_2",
+										Name: "operator_2",
 									},
 								},
 							))
@@ -777,6 +788,7 @@ var _ = Describe("Control", func() {
 								Authorities: []xcontrol.Authority{
 									xcontrol.Authority(210),
 								},
+								ControlSubject: testSubject,
 							})).To(Succeed())
 							expectUnauthorized(operator.Write(ctx, telem.UnaryFrame(
 								idx, telem.NewSeriesSecondsTSV(11),
@@ -787,6 +799,7 @@ var _ = Describe("Control", func() {
 								Authorities: []xcontrol.Authority{
 									xcontrol.Authority(0),
 								},
+								ControlSubject: testSubject,
 							})).To(Succeed())
 							MustSucceed(operator.Write(ctx, telem.UnaryFrame(
 								idx, telem.NewSeriesSecondsTSV(12),
@@ -842,7 +855,10 @@ var _ = Describe("Control", func() {
 								},
 								Start:             10 * telem.SecondTS,
 								ErrOnUnauthorized: new(false),
-								ControlSubject:    xcontrol.Subject{Key: "seq_4"},
+								ControlSubject: xcontrol.Subject{
+									Key:  "seq_4",
+									Name: "seq_4",
+								},
 							}))
 							operator := MustOpen(db.OpenWriter(
 								ctx,
@@ -854,7 +870,8 @@ var _ = Describe("Control", func() {
 									Start:             10 * telem.SecondTS,
 									ErrOnUnauthorized: new(false),
 									ControlSubject: xcontrol.Subject{
-										Key: "operator_4",
+										Key:  "operator_4",
+										Name: "operator_4",
 									},
 								},
 							))
@@ -872,6 +889,7 @@ var _ = Describe("Control", func() {
 									xcontrol.Authority(210),
 									xcontrol.Authority(150),
 								},
+								ControlSubject: testSubject,
 							})).To(Succeed())
 							expectUnauthorized(operator.Write(ctx, telem.UnaryFrame(
 								sharedIdx, telem.NewSeriesSecondsTSV(11),
@@ -885,6 +903,7 @@ var _ = Describe("Control", func() {
 								Authorities: []xcontrol.Authority{
 									xcontrol.Authority(0),
 								},
+								ControlSubject: testSubject,
 							})).To(Succeed())
 							MustSucceed(operator.Write(ctx, telem.UnaryFrame(
 								sharedIdx, telem.NewSeriesSecondsTSV(12),
@@ -898,6 +917,7 @@ var _ = Describe("Control", func() {
 								Authorities: []xcontrol.Authority{
 									xcontrol.Authority(0),
 								},
+								ControlSubject: testSubject,
 							})).To(Succeed())
 							MustSucceed(operator.Write(ctx, telem.UnaryFrame(
 								ownIdx, telem.NewSeriesSecondsTSV(13),
@@ -933,7 +953,10 @@ var _ = Describe("Control", func() {
 								},
 								Start:             10 * telem.SecondTS,
 								ErrOnUnauthorized: new(false),
-								ControlSubject:    xcontrol.Subject{Key: "seq_3"},
+								ControlSubject: xcontrol.Subject{
+									Key:  "seq_3",
+									Name: "seq_3",
+								},
 							}))
 							MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
 								Channels: []cesium.ChannelKey{idx, cmd},
@@ -943,7 +966,8 @@ var _ = Describe("Control", func() {
 								Start:             10 * telem.SecondTS,
 								ErrOnUnauthorized: new(false),
 								ControlSubject: xcontrol.Subject{
-									Key: "operator_3",
+									Key:  "operator_3",
+									Name: "operator_3",
 								},
 							}))
 
@@ -953,6 +977,7 @@ var _ = Describe("Control", func() {
 									xcontrol.Authority(210),
 									xcontrol.Authority(5),
 								},
+								ControlSubject: testSubject,
 							})).To(Succeed())
 
 							expectUnauthorized(seq.Write(ctx, telem.MultiFrame(
@@ -1054,7 +1079,8 @@ var _ = Describe("Control", func() {
 							Expect(fr.Count()).To(Equal(3))
 
 							Expect(w2.SetAuthority(cesium.WriterConfig{
-								Authorities: []xcontrol.Authority{200},
+								Authorities:    []xcontrol.Authority{200},
+								ControlSubject: testSubject,
 							})).To(Succeed())
 
 							By("By propagating the control transfer")
@@ -1073,7 +1099,8 @@ var _ = Describe("Control", func() {
 						"Should stream partially successful writes",
 						func(ctx SpecContext) {
 							Expect(w2.SetAuthority(cesium.WriterConfig{
-								Authorities: []xcontrol.Authority{200},
+								Authorities:    []xcontrol.Authority{200},
+								ControlSubject: testSubject,
 							})).To(Succeed())
 							r, err := w1.Write(ctx, telem.MultiFrame(
 								[]cesium.ChannelKey{
@@ -1202,6 +1229,29 @@ var _ = Describe("Control", func() {
 						}))
 						Expect(w2.Close()).To(Succeed())
 						Consistently(updates).ShouldNot(Receive())
+					})
+
+					It("Should name the subject of a one-shot write", func(
+						ctx SpecContext,
+					) {
+						k := GenerateChannelKey()
+						Expect(db.CreateChannel(ctx, cesium.Channel{
+							Key:      k,
+							Virtual:  true,
+							DataType: telem.Float64T,
+						})).To(Succeed())
+						updates, disconnect := observeControl(db)
+						defer disconnect()
+						Expect(db.WriteSeries(
+							ctx,
+							k,
+							0,
+							telem.NewSeriesV(1.0),
+						)).To(Succeed())
+						var acquire cesium.ControlUpdate
+						Eventually(updates).Should(Receive(&acquire))
+						Expect(acquire.Transfers).To(HaveLen(1))
+						Expect(acquire.Transfers[0].To.Subject.Name).To(Equal("write"))
 					})
 				})
 			})

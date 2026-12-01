@@ -338,8 +338,9 @@ var _ = Describe("ReadTask", func() {
 					return channelSvc.NewWriter(tx).Create(ctx, &behindData)
 				})).To(Succeed())
 				stored := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:  channel.Keys{idxCh.Key(), dataCh.Key()},
-					Start: telem.SecondTS,
+					Keys:           channel.Keys{idxCh.Key(), dataCh.Key()},
+					Start:          telem.SecondTS,
+					ControlSubject: testSubject,
 				}))
 				Expect(stored.Write(samples(1, 10).frame)).To(BeTrue())
 				Expect(stored.Close()).To(Succeed())
@@ -388,6 +389,7 @@ var _ = Describe("ReadTask", func() {
 					Start:             5 * telem.SecondTS,
 					Mode:              framer.WriterModePersistOnly,
 					ErrOnUnauthorized: new(true),
+					ControlSubject:    testSubject,
 				}))
 				Expect(w.Write(samples(5).frame)).To(BeTrue())
 				Expect(w.Close()).To(Succeed())

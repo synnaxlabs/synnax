@@ -104,7 +104,7 @@ var _ = Describe("ReadUnary", func() {
 		w, _ := MustSucceed2(db.OpenWriter(ctx, unary.WriterConfig{
 			Start:     10 * telem.SecondTS,
 			Authority: control.AuthorityAbsolute,
-			Subject:   control.Subject{Key: "writer"},
+			Subject:   control.Subject{Key: "writer", Name: "writer"},
 		}))
 		MustSucceed(w.Write(telem.NewSeriesSecondsTSV(10, 11, 12)))
 		MustSucceed(w.Commit(ctx))

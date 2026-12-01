@@ -38,13 +38,11 @@ struct Write;
 struct StatusDetails;
 struct Where;
 struct Cursor;
-struct Configuration;
 struct SecuredChannel;
 struct Order;
 struct RetrieveRequest;
 struct Connection;
 struct Server;
-struct Identity;
 struct RetrieveResponse;
 
 constexpr const char *SECURITY_POLICY_BASIC_128_RSA_15 = "Basic128Rsa15";
@@ -60,6 +58,8 @@ using Key = x::uuid::UUID;
 
 /// @brief Read binds a node, or a member of its structure value, to a channel.
 struct Read {
+    /// @brief key is the channel key as a string, which keys the binding in the list.
+    std::string key;
     /// @brief node is the ID of the node, as nsu=<namespace
     /// URI>;<i|s|g|b>=<identifier>, or the identifier alone in namespace 0.
     std::string node;
@@ -77,6 +77,8 @@ struct Read {
 
 /// @brief Write binds a node to the channel that commands it.
 struct Write {
+    /// @brief key is the channel key as a string, which keys the binding in the list.
+    std::string key;
     /// @brief node is the ID of the node, as nsu=<namespace
     /// URI>;<i|s|g|b>=<identifier>, or the identifier alone in namespace 0.
     std::string node;
@@ -228,16 +230,29 @@ struct Cursor {
     [[nodiscard]] x::json::json to_json() const;
 };
 
-/// @brief Configuration holds the server fields that the task forms own.
-struct Configuration {
-    /// @brief reads bind the nodes that read tasks sample to channels.
-    std::vector<Read> reads = {};
-    /// @brief writes bind the nodes that write tasks command to channels.
-    std::vector<Write> writes = {};
+/// @brief ReadUnresolved is a read binding.
+struct ReadUnresolved : public Read {
+    std::string kind = "read";
 
-    static Configuration parse(x::json::Parser parser);
+    static ReadUnresolved parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
+
+/// @brief WriteUnresolved is a write binding.
+struct WriteUnresolved : public Write {
+    std::string kind = "write";
+
+    static WriteUnresolved parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief Unresolved is a binding whose node ID names its namespace by index, as
+/// ns=<index>;<i|s|g|b>=<identifier>. The scan task names the namespace by its URI when
+/// it connects to the server.
+using Unresolved = std::variant<ReadUnresolved, WriteUnresolved>;
+
+Unresolved parse_unresolved(x::json::Parser parser);
+[[nodiscard]] x::json::json to_json(const Unresolved &value);
 
 /// @brief SecuredChannel holds the settings of a signed or encrypted connection.
 struct SecuredChannel {
@@ -378,24 +393,12 @@ struct Server {
     std::vector<Read> reads = {};
     /// @brief writes bind the nodes that write tasks command to channels.
     std::vector<Write> writes = {};
+    /// @brief unresolved hold the bindings that wait for the scan task to resolve them.
+    std::vector<Unresolved> unresolved = {};
     /// @brief status is the current connection status of the server.
     std::optional<Status> status;
 
     static Server parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief Identity holds the server fields that the connect form and the scanner's
-/// certificate pin own.
-struct Identity {
-    /// @brief rack is the key of the rack whose Driver connects to the server.
-    ::synnax::rack::Key rack = 0;
-    /// @brief name is a human-readable name for the server.
-    std::string name;
-    /// @brief connection holds the settings that the Driver connects with.
-    Connection connection;
-
-    static Identity parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 
@@ -407,29 +410,6 @@ struct RetrieveResponse {
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
-
-/// @brief IdentityUpdate writes the rack, name, and connection of the server.
-struct IdentityUpdate : public Identity {
-    std::string group = "identity";
-
-    static IdentityUpdate parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief ConfigurationUpdate replaces the bindings of the server. A client sends the
-/// whole group, because a field it leaves out is cleared.
-struct ConfigurationUpdate : public Configuration {
-    std::string group = "configuration";
-
-    static ConfigurationUpdate parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief Update is a write to one field group of a server.
-using Update = std::variant<IdentityUpdate, ConfigurationUpdate>;
-
-Update parse_update(x::json::Parser parser);
-[[nodiscard]] x::json::json to_json(const Update &value);
 
 const synnax::resource::ID TYPE_RESOURCE_ID("opcua_server", "");
 

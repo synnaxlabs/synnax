@@ -16,29 +16,34 @@ import "google/protobuf/empty.proto";
 
 option go_package = "github.com/synnaxlabs/synnax/pkg/transport/grpc/kv";
 
-service KVGetService {
-  rpc Exec(GetRequest) returns (GetResponse) {}
+service KVRetrieveService {
+  rpc Exec(RetrieveRequest) returns (RetrieveResponse) {}
 }
 
-service KVSetService {
-  rpc Exec(SetRequest) returns (google.protobuf.Empty) {}
+service KVCreateService {
+  rpc Exec(CreateRequest) returns (CreateResponse) {}
 }
 
 service KVDeleteService {
   rpc Exec(DeleteRequest) returns (google.protobuf.Empty) {}
 }
 
-message GetRequest {
+message RetrieveRequest {
   string range = 1;
   repeated string keys = 2;
 }
 
-message GetResponse {
+message RetrieveResponse {
   repeated service.kv.pb.Pair pairs = 1;
 }
 
-message SetRequest {
-  repeated service.kv.pb.Pair pairs = 2;
+message CreateRequest {
+  repeated service.kv.pb.Pair pairs = 1;
+  string dispatch_key = 2;
+}
+
+message CreateResponse {
+  repeated service.kv.pb.Pair pairs = 1;
 }
 
 message DeleteRequest {

@@ -297,9 +297,12 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							db.OpenWriter(
 								ctx,
 								unary.WriterConfig{
-									Start:   10 * telem.SecondTS,
-									End:     17 * telem.SecondTS,
-									Subject: control.Subject{Key: "test_writer"},
+									Start: 10 * telem.SecondTS,
+									End:   17 * telem.SecondTS,
+									Subject: control.Subject{
+										Key:  "test_writer",
+										Name: "test_writer",
+									},
 								},
 							),
 						)
@@ -323,8 +326,11 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							db.OpenWriter(
 								ctx,
 								unary.WriterConfig{
-									Start:   17 * telem.SecondTS,
-									Subject: control.Subject{Key: "test_writer"},
+									Start: 17 * telem.SecondTS,
+									Subject: control.Subject{
+										Key:  "test_writer",
+										Name: "test_writer",
+									},
 								},
 							),
 						)
@@ -1751,8 +1757,11 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								iw, _ := MustSucceed2(indexDB.OpenWriter(
 									ctx,
 									unary.WriterConfig{
-										Start:   telem.SecondTS,
-										Subject: control.Subject{Key: "index"},
+										Start: telem.SecondTS,
+										Subject: control.Subject{
+											Key:  "index",
+											Name: "index",
+										},
 									},
 								))
 								align := MustSucceed(iw.Write(
@@ -1763,8 +1772,11 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								dw, _ := MustSucceed2(db.OpenWriter(
 									ctx,
 									unary.WriterConfig{
-										Start:   telem.SecondTS,
-										Subject: control.Subject{Key: "data"},
+										Start: telem.SecondTS,
+										Subject: control.Subject{
+											Key:  "data",
+											Name: "data",
+										},
 									},
 								))
 								MustSucceed(dw.WriteAt(
@@ -2358,8 +2370,11 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								indexDB2.OpenWriter(
 									ctx,
 									unary.WriterConfig{
-										Start:   10 * telem.SecondTS,
-										Subject: control.Subject{Key: "test"},
+										Start: 10 * telem.SecondTS,
+										Subject: control.Subject{
+											Key:  "test",
+											Name: "test",
+										},
 									},
 								),
 							)
@@ -2453,8 +2468,11 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								indexDB2.OpenWriter(
 									ctx,
 									unary.WriterConfig{
-										Start:   10 * telem.SecondTS,
-										Subject: control.Subject{Key: "test"},
+										Start: 10 * telem.SecondTS,
+										Subject: control.Subject{
+											Key:  "test",
+											Name: "test",
+										},
 									},
 								),
 							)
@@ -2703,7 +2721,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						ctx,
 						unary.WriterConfig{
 							Start:   1 * telem.SecondTS,
-							Subject: control.Subject{Key: "test"},
+							Subject: control.Subject{Key: "test", Name: "test"},
 						},
 					))
 					MustSucceed(indexW.Write(telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5)))
@@ -2719,7 +2737,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						ctx,
 						unary.WriterConfig{
 							Start:   1 * telem.SecondTS,
-							Subject: control.Subject{Key: "test"},
+							Subject: control.Subject{Key: "test", Name: "test"},
 						},
 					))
 					MustSucceed(unaryW.Write(telem.NewSeriesV[float32](1, 2, 3, 4, 5)))
@@ -2807,7 +2825,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						ctx,
 						unary.WriterConfig{
 							Start:   1 * telem.SecondTS,
-							Subject: control.Subject{Key: "test"},
+							Subject: control.Subject{Key: "test", Name: "test"},
 						},
 					),
 					)
@@ -2831,7 +2849,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						ctx,
 						unary.WriterConfig{
 							Start:   1 * telem.SecondTS,
-							Subject: control.Subject{Key: "test"},
+							Subject: control.Subject{Key: "test", Name: "test"},
 						},
 					),
 					)
@@ -2861,7 +2879,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						ctx,
 						unary.WriterConfig{
 							Start:   1 * telem.SecondTS,
-							Subject: control.Subject{Key: "test"},
+							Subject: control.Subject{Key: "test", Name: "test"},
 						},
 					),
 					)

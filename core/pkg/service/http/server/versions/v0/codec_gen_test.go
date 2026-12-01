@@ -20,6 +20,7 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server/versions/v0"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
+	tls "github.com/synnaxlabs/synnax/pkg/service/tls/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	http "github.com/synnaxlabs/x/http/versions/v0"
 	net "github.com/synnaxlabs/x/net/versions/v0"
@@ -231,21 +232,6 @@ var _ = Describe("Codec", func() {
 			Entry("null variant", v0.Response{Variant: v0.NullResponse{BaseResponse: fullyPopulatedBaseResponse}}),
 		)
 	})
-	Describe("Scheme", func() {
-		DescribeTable("should round-trip encode and decode",
-			func(original v0.Scheme) {
-				w := orc.NewWriter(0)
-				Expect(original.EncodeOrc(w)).To(Succeed())
-				var decoded v0.Scheme
-				r := orc.NewReader(nil)
-				r.ResetBytes(w.Bytes())
-				Expect(decoded.DecodeOrc(r)).To(Succeed())
-				Expect(decoded).To(Equal(original))
-			},
-			Entry("https variant", v0.Scheme{Variant: v0.HTTPSScheme{CertificateValidationDisabled: true}}),
-			Entry("http variant", v0.Scheme{Variant: v0.HTTPScheme{}}),
-		)
-	})
 	Describe("Server", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v0.Server) {
@@ -261,45 +247,45 @@ var _ = Describe("Codec", func() {
 				Key:                   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				Rack:                  rack.Key(3),
 				Name:                  "test_3",
-				Scheme:                v0.Scheme{Variant: v0.HTTPSScheme{CertificateValidationDisabled: true}},
-				Address:               net.Address{Host: "test_7", Port: new(uint16(9))},
-				BasePath:              "test_9",
-				Timeout:               telem.TimeSpan(11),
-				MaxConcurrentRequests: 12,
+				Transport:             tls.Transport{Variant: tls.PlaintextTransport{}},
+				Address:               net.Address{Host: "test_6", Port: new(uint16(8))},
+				BasePath:              "test_8",
+				Timeout:               telem.TimeSpan(10),
+				MaxConcurrentRequests: 11,
 				Auth:                  v0.Auth{Variant: v0.NoneAuth{}},
 				HealthCheck: v0.HealthCheck{
 					Method:      http.Method("GET"),
-					Path:        "test_15",
-					Headers:     []http.Header{{Name: "test_17", Value: "test_18"}},
-					QueryParams: []http.QueryParam{{Parameter: "test_20", Value: "test_21"}},
-					Body:        "test_22",
+					Path:        "test_14",
+					Headers:     []http.Header{{Name: "test_16", Value: "test_17"}},
+					QueryParams: []http.QueryParam{{Parameter: "test_19", Value: "test_20"}},
+					Body:        "test_21",
 					Response: new(v0.Response{Variant: v0.StringResponse{
 						BaseResponse:  fullyPopulatedBaseResponse,
-						ExpectedValue: "test_24",
+						ExpectedValue: "test_23",
 					}}),
 				},
 				Reads: []v0.Read{
 					{
-						Key: "test_26",
+						Key: "test_25",
 						Request: v0.ReadRequest{
 							Method: http.Method("GET"),
-							Path:   "test_29",
-							Query:  []http.QueryParam{{Parameter: "test_31", Value: "test_32"}},
+							Path:   "test_28",
+							Query:  []http.QueryParam{{Parameter: "test_30", Value: "test_31"}},
 						},
-						Pointer: "test_33",
-						Index:   channel.Key(35),
-						Channel: channel.Key(36),
+						Pointer: "test_32",
+						Index:   channel.Key(34),
+						Channel: channel.Key(35),
 					},
 				},
 				Writes: []v0.Write{
 					{
-						Key: "test_37",
+						Key: "test_36",
 						Request: v0.Request{
 							Method: http.Method("GET"),
-							Path:   "test_40",
-							Query:  []http.QueryParam{{Parameter: "test_42", Value: "test_43"}},
+							Path:   "test_39",
+							Query:  []http.QueryParam{{Parameter: "test_41", Value: "test_42"}},
 						},
-						Channel: channel.Key(45),
+						Channel: channel.Key(44),
 					},
 				},
 			}),
@@ -307,7 +293,7 @@ var _ = Describe("Codec", func() {
 				Key:                   uuid.Nil(),
 				Rack:                  rack.Key(0),
 				Name:                  "",
-				Scheme:                v0.Scheme{Variant: v0.HTTPSScheme{CertificateValidationDisabled: false}},
+				Transport:             tls.Transport{Variant: tls.PlaintextTransport{}},
 				Address:               net.Address{Host: "", Port: nil},
 				BasePath:              "",
 				Timeout:               telem.TimeSpan(0),
@@ -328,21 +314,21 @@ var _ = Describe("Codec", func() {
 				Key:                   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				Rack:                  rack.Key(3),
 				Name:                  "test_3",
-				Scheme:                v0.Scheme{Variant: v0.HTTPSScheme{CertificateValidationDisabled: true}},
-				Address:               net.Address{Host: "test_7", Port: new(uint16(9))},
-				BasePath:              "test_9",
-				Timeout:               telem.TimeSpan(11),
-				MaxConcurrentRequests: 12,
+				Transport:             tls.Transport{Variant: tls.PlaintextTransport{}},
+				Address:               net.Address{Host: "test_6", Port: new(uint16(8))},
+				BasePath:              "test_8",
+				Timeout:               telem.TimeSpan(10),
+				MaxConcurrentRequests: 11,
 				Auth:                  v0.Auth{Variant: v0.NoneAuth{}},
 				HealthCheck: v0.HealthCheck{
 					Method:      http.Method("GET"),
-					Path:        "test_15",
+					Path:        "test_14",
 					Headers:     []http.Header{},
 					QueryParams: []http.QueryParam{},
-					Body:        "test_18",
+					Body:        "test_17",
 					Response: new(v0.Response{Variant: v0.StringResponse{
-						BaseResponse:  v0.BaseResponse{Pointer: "test_20"},
-						ExpectedValue: "test_21",
+						BaseResponse:  v0.BaseResponse{Pointer: "test_19"},
+						ExpectedValue: "test_20",
 					}}),
 				},
 				Reads:  []v0.Read{},
@@ -533,67 +519,50 @@ func BenchmarkEncodeDecodeResponse(b *testing.B) {
 	}
 }
 
-func BenchmarkEncodeDecodeScheme(b *testing.B) {
-	seed := v0.Scheme{Variant: v0.HTTPSScheme{CertificateValidationDisabled: true}}
-	w := orc.NewWriter(0)
-	r := orc.NewReader(nil)
-	for b.Loop() {
-		w.Reset()
-		if err := seed.EncodeOrc(w); err != nil {
-			b.Fatal(err)
-		}
-		var decoded v0.Scheme
-		r.ResetBytes(w.Bytes())
-		if err := decoded.DecodeOrc(r); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
 func BenchmarkEncodeDecodeServer(b *testing.B) {
 	seed := v0.Server{
 		Key:                   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 		Rack:                  rack.Key(3),
 		Name:                  "test_3",
-		Scheme:                v0.Scheme{Variant: v0.HTTPSScheme{CertificateValidationDisabled: true}},
-		Address:               net.Address{Host: "test_7", Port: new(uint16(9))},
-		BasePath:              "test_9",
-		Timeout:               telem.TimeSpan(11),
-		MaxConcurrentRequests: 12,
+		Transport:             tls.Transport{Variant: tls.PlaintextTransport{}},
+		Address:               net.Address{Host: "test_6", Port: new(uint16(8))},
+		BasePath:              "test_8",
+		Timeout:               telem.TimeSpan(10),
+		MaxConcurrentRequests: 11,
 		Auth:                  v0.Auth{Variant: v0.NoneAuth{}},
 		HealthCheck: v0.HealthCheck{
 			Method:      http.Method("GET"),
-			Path:        "test_15",
-			Headers:     []http.Header{{Name: "test_17", Value: "test_18"}},
-			QueryParams: []http.QueryParam{{Parameter: "test_20", Value: "test_21"}},
-			Body:        "test_22",
+			Path:        "test_14",
+			Headers:     []http.Header{{Name: "test_16", Value: "test_17"}},
+			QueryParams: []http.QueryParam{{Parameter: "test_19", Value: "test_20"}},
+			Body:        "test_21",
 			Response: new(v0.Response{Variant: v0.StringResponse{
 				BaseResponse:  fullyPopulatedBaseResponse,
-				ExpectedValue: "test_24",
+				ExpectedValue: "test_23",
 			}}),
 		},
 		Reads: []v0.Read{
 			{
-				Key: "test_26",
+				Key: "test_25",
 				Request: v0.ReadRequest{
 					Method: http.Method("GET"),
-					Path:   "test_29",
-					Query:  []http.QueryParam{{Parameter: "test_31", Value: "test_32"}},
+					Path:   "test_28",
+					Query:  []http.QueryParam{{Parameter: "test_30", Value: "test_31"}},
 				},
-				Pointer: "test_33",
-				Index:   channel.Key(35),
-				Channel: channel.Key(36),
+				Pointer: "test_32",
+				Index:   channel.Key(34),
+				Channel: channel.Key(35),
 			},
 		},
 		Writes: []v0.Write{
 			{
-				Key: "test_37",
+				Key: "test_36",
 				Request: v0.Request{
 					Method: http.Method("GET"),
-					Path:   "test_40",
-					Query:  []http.QueryParam{{Parameter: "test_42", Value: "test_43"}},
+					Path:   "test_39",
+					Query:  []http.QueryParam{{Parameter: "test_41", Value: "test_42"}},
 				},
-				Channel: channel.Key(45),
+				Channel: channel.Key(44),
 			},
 		},
 	}
@@ -1060,90 +1029,51 @@ func FuzzDecodeResponse(f *testing.F) {
 	})
 }
 
-func FuzzDecodeScheme(f *testing.F) {
-	{
-		seed := v0.Scheme{Variant: v0.HTTPSScheme{CertificateValidationDisabled: true}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v0.Scheme{Variant: v0.HTTPScheme{}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	f.Fuzz(func(t *testing.T, data []byte) {
-		var decoded v0.Scheme
-		r := orc.NewReader(nil)
-		r.ResetBytes(data)
-		if err := decoded.DecodeOrc(r); err != nil {
-			return
-		}
-		w1 := orc.NewWriter(len(data))
-		if err := decoded.EncodeOrc(w1); err != nil {
-			t.Fatalf("encode after successful decode failed: %v", err)
-		}
-		var redecoded v0.Scheme
-		r.ResetBytes(w1.Bytes())
-		if err := redecoded.DecodeOrc(r); err != nil {
-			t.Fatalf("re-decode failed: %v", err)
-		}
-		if !testutil.DeepEqual(decoded, redecoded) {
-			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
-		}
-	})
-}
-
 func FuzzDecodeServer(f *testing.F) {
 	{
 		seed := v0.Server{
 			Key:                   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			Rack:                  rack.Key(3),
 			Name:                  "test_3",
-			Scheme:                v0.Scheme{Variant: v0.HTTPSScheme{CertificateValidationDisabled: true}},
-			Address:               net.Address{Host: "test_7", Port: new(uint16(9))},
-			BasePath:              "test_9",
-			Timeout:               telem.TimeSpan(11),
-			MaxConcurrentRequests: 12,
+			Transport:             tls.Transport{Variant: tls.PlaintextTransport{}},
+			Address:               net.Address{Host: "test_6", Port: new(uint16(8))},
+			BasePath:              "test_8",
+			Timeout:               telem.TimeSpan(10),
+			MaxConcurrentRequests: 11,
 			Auth:                  v0.Auth{Variant: v0.NoneAuth{}},
 			HealthCheck: v0.HealthCheck{
 				Method:      http.Method("GET"),
-				Path:        "test_15",
-				Headers:     []http.Header{{Name: "test_17", Value: "test_18"}},
-				QueryParams: []http.QueryParam{{Parameter: "test_20", Value: "test_21"}},
-				Body:        "test_22",
+				Path:        "test_14",
+				Headers:     []http.Header{{Name: "test_16", Value: "test_17"}},
+				QueryParams: []http.QueryParam{{Parameter: "test_19", Value: "test_20"}},
+				Body:        "test_21",
 				Response: new(v0.Response{Variant: v0.StringResponse{
 					BaseResponse:  fullyPopulatedBaseResponse,
-					ExpectedValue: "test_24",
+					ExpectedValue: "test_23",
 				}}),
 			},
 			Reads: []v0.Read{
 				{
-					Key: "test_26",
+					Key: "test_25",
 					Request: v0.ReadRequest{
 						Method: http.Method("GET"),
-						Path:   "test_29",
-						Query:  []http.QueryParam{{Parameter: "test_31", Value: "test_32"}},
+						Path:   "test_28",
+						Query:  []http.QueryParam{{Parameter: "test_30", Value: "test_31"}},
 					},
-					Pointer: "test_33",
-					Index:   channel.Key(35),
-					Channel: channel.Key(36),
+					Pointer: "test_32",
+					Index:   channel.Key(34),
+					Channel: channel.Key(35),
 				},
 			},
 			Writes: []v0.Write{
 				{
-					Key: "test_37",
+					Key: "test_36",
 					Request: v0.Request{
 						Method: http.Method("GET"),
-						Path:   "test_40",
-						Query:  []http.QueryParam{{Parameter: "test_42", Value: "test_43"}},
+						Path:   "test_39",
+						Query:  []http.QueryParam{{Parameter: "test_41", Value: "test_42"}},
 					},
-					Channel: channel.Key(45),
+					Channel: channel.Key(44),
 				},
 			},
 		}
@@ -1158,7 +1088,7 @@ func FuzzDecodeServer(f *testing.F) {
 			Key:                   uuid.Nil(),
 			Rack:                  rack.Key(0),
 			Name:                  "",
-			Scheme:                v0.Scheme{Variant: v0.HTTPSScheme{CertificateValidationDisabled: false}},
+			Transport:             tls.Transport{Variant: tls.PlaintextTransport{}},
 			Address:               net.Address{Host: "", Port: nil},
 			BasePath:              "",
 			Timeout:               telem.TimeSpan(0),
@@ -1186,21 +1116,21 @@ func FuzzDecodeServer(f *testing.F) {
 			Key:                   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			Rack:                  rack.Key(3),
 			Name:                  "test_3",
-			Scheme:                v0.Scheme{Variant: v0.HTTPSScheme{CertificateValidationDisabled: true}},
-			Address:               net.Address{Host: "test_7", Port: new(uint16(9))},
-			BasePath:              "test_9",
-			Timeout:               telem.TimeSpan(11),
-			MaxConcurrentRequests: 12,
+			Transport:             tls.Transport{Variant: tls.PlaintextTransport{}},
+			Address:               net.Address{Host: "test_6", Port: new(uint16(8))},
+			BasePath:              "test_8",
+			Timeout:               telem.TimeSpan(10),
+			MaxConcurrentRequests: 11,
 			Auth:                  v0.Auth{Variant: v0.NoneAuth{}},
 			HealthCheck: v0.HealthCheck{
 				Method:      http.Method("GET"),
-				Path:        "test_15",
+				Path:        "test_14",
 				Headers:     []http.Header{},
 				QueryParams: []http.QueryParam{},
-				Body:        "test_18",
+				Body:        "test_17",
 				Response: new(v0.Response{Variant: v0.StringResponse{
-					BaseResponse:  v0.BaseResponse{Pointer: "test_20"},
-					ExpectedValue: "test_21",
+					BaseResponse:  v0.BaseResponse{Pointer: "test_19"},
+					ExpectedValue: "test_20",
 				}}),
 			},
 			Reads:  []v0.Read{},
