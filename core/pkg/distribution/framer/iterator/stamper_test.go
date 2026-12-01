@@ -137,9 +137,10 @@ var _ = Describe("Reduced time", func() {
 			series = append(series, telem.MakeSeries(ch.DataType, count))
 		}
 		w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
-			Keys:  keys,
-			Start: telem.SecondTS,
-			Sync:  new(true),
+			Keys:           keys,
+			Start:          telem.SecondTS,
+			Sync:           new(true),
+			ControlSubject: testSubject,
 		}))
 		Expect(w.Write(frame.NewMulti(keys, series))).To(BeTrue())
 		MustCommit(w)
@@ -279,9 +280,10 @@ var _ = Describe("Reduced time", func() {
 			stamps[i] = telem.TimeStamp(101+i) * telem.SecondTS
 		}
 		w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
-			Keys:  keys,
-			Start: 101 * telem.SecondTS,
-			Sync:  new(true),
+			Keys:           keys,
+			Start:          101 * telem.SecondTS,
+			Sync:           new(true),
+			ControlSubject: testSubject,
 		}))
 		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 			telem.NewSeries(stamps),
@@ -364,9 +366,10 @@ var _ = Describe("Time of clocks at different rates", func() {
 		}
 		keys := channel.Keys{index.Key(), data.Key()}
 		w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
-			Keys:  keys,
-			Start: telem.SecondTS,
-			Sync:  new(true),
+			Keys:           keys,
+			Start:          telem.SecondTS,
+			Sync:           new(true),
+			ControlSubject: testSubject,
 		}))
 		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 			telem.NewSeries(stamps),

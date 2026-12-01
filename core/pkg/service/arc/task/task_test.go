@@ -4297,8 +4297,9 @@ var _ = Describe("Task", Ordered, func() {
 					return err
 				})).To(Succeed())
 				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:  []channel.Key{input.Key()},
-					Start: telem.Now(),
+					Keys:           []channel.Key{input.Key()},
+					Start:          telem.Now(),
+					ControlSubject: testSubject,
 				}))
 				defer func() { Expect(w.Close()).To(Succeed()) }()
 				Eventually(func(g Gomega) {
@@ -5050,8 +5051,9 @@ START => main
 		write := func(ctx SpecContext, ch *channel.Channel, s telem.Series) {
 			GinkgoHelper()
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Keys:  []channel.Key{ch.Key()},
-				Start: telem.Now(),
+				Keys:           []channel.Key{ch.Key()},
+				Start:          telem.Now(),
+				ControlSubject: testSubject,
 			}))
 			Expect(w.Write(frame.NewUnary(ch.Key(), s))).To(BeTrue())
 			Expect(w.Close()).To(Succeed())

@@ -91,8 +91,9 @@ var _ = Describe("Time", func() {
 	) {
 		_, res := stream(relay.StreamerConfig{Keys: channel.Keys{data.Key()}})
 		w := MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
-			Keys:  both,
-			Start: 10 * telem.SecondTS,
+			Keys:           both,
+			Start:          10 * telem.SecondTS,
+			ControlSubject: testSubject,
 		}))
 		write(w, telem.NewSeriesSecondsTSV(10, 11, 12))
 		fr := receive(res)
@@ -111,8 +112,9 @@ var _ = Describe("Time", func() {
 			UntimedKeys: channel.Keys{data.Key()},
 		})
 		w := MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
-			Keys:  both,
-			Start: 10 * telem.SecondTS,
+			Keys:           both,
+			Start:          10 * telem.SecondTS,
+			ControlSubject: testSubject,
 		}))
 		write(w, telem.NewSeriesSecondsTSV(10, 11))
 		Expect(receive(res).KeysSlice()).To(Equal([]channel.Key{data.Key()}))
@@ -123,8 +125,9 @@ var _ = Describe("Time", func() {
 	) {
 		_, res := stream(relay.StreamerConfig{Keys: both})
 		w := MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
-			Keys:  both,
-			Start: 10 * telem.SecondTS,
+			Keys:           both,
+			Start:          10 * telem.SecondTS,
+			ControlSubject: testSubject,
 		}))
 		write(w, telem.NewSeriesSecondsTSV(10, 11))
 		Expect(receive(res).KeysSlice()).To(ConsistOf(index.Key(), data.Key()))
@@ -142,8 +145,9 @@ var _ = Describe("Time", func() {
 		Eventually(res.Outlet()).Should(Receive(&ack))
 		Expect(ack.Ack).To(BeTrue())
 		w := MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
-			Keys:  both,
-			Start: 10 * telem.SecondTS,
+			Keys:           both,
+			Start:          10 * telem.SecondTS,
+			ControlSubject: testSubject,
 		}))
 		write(w, telem.NewSeriesSecondsTSV(10, 11))
 		Expect(receive(res).KeysSlice()).To(ConsistOf(index.Key(), data.Key()))
@@ -162,8 +166,9 @@ var _ = Describe("Time", func() {
 		Eventually(res.Outlet()).Should(Receive(&ack))
 		Expect(ack.Ack).To(BeTrue())
 		w := MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
-			Keys:  both,
-			Start: 10 * telem.SecondTS,
+			Keys:           both,
+			Start:          10 * telem.SecondTS,
+			ControlSubject: testSubject,
 		}))
 		write(w, telem.NewSeriesSecondsTSV(10, 11))
 		Expect(receive(res).KeysSlice()).To(Equal([]channel.Key{data.Key()}))
@@ -172,16 +177,18 @@ var _ = Describe("Time", func() {
 	It("Should never send time with no data beside it", func(ctx SpecContext) {
 		_, res := stream(relay.StreamerConfig{Keys: channel.Keys{data.Key()}})
 		indexOnly := MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
-			Keys:  channel.Keys{index.Key()},
-			Start: 10 * telem.SecondTS,
+			Keys:           channel.Keys{index.Key()},
+			Start:          10 * telem.SecondTS,
+			ControlSubject: testSubject,
 		}))
 		stamps := telem.NewSeriesSecondsTSV(10, 11)
 		stamps.Clock = uint32(index.Key())
 		Expect(indexOnly.Write(frame.NewUnary(index.Key(), stamps))).To(BeTrue())
 		Expect(indexOnly.Close()).To(Succeed())
 		w := MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
-			Keys:  both,
-			Start: 20 * telem.SecondTS,
+			Keys:           both,
+			Start:          20 * telem.SecondTS,
+			ControlSubject: testSubject,
 		}))
 		write(w, telem.NewSeriesSecondsTSV(20, 21))
 		fr := receive(res)
@@ -222,8 +229,9 @@ var _ = Describe("Time", func() {
 				Keys: channel.Keys{unknown, data.Key()},
 			})
 			w := MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
-				Keys:  both,
-				Start: 10 * telem.SecondTS,
+				Keys:           both,
+				Start:          10 * telem.SecondTS,
+				ControlSubject: testSubject,
 			}))
 			write(w, telem.NewSeriesSecondsTSV(10, 11))
 			Expect(receive(res).KeysSlice()).To(ConsistOf(index.Key(), data.Key()))

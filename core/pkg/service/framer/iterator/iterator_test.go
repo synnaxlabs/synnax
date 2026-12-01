@@ -159,8 +159,9 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				})).To(Succeed())
 				keys := channel.Keys{idx.Key(), data.Key()}
 				w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-					Start: telem.SecondTS,
-					Keys:  keys,
+					Start:          telem.SecondTS,
+					Keys:           keys,
+					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 					telem.NewSeriesSecondsTSV(1, 2, 3),
