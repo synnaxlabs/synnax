@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package testutil helps specs of language servers. It gives a fake LSP client that
+// records diagnostics and helpers that send document, hover, and definition requests.
 package testutil
 
 import (

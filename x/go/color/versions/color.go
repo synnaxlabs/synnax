@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package versions holds the versioned color formats and aliases the current one.
+// Package color builds on it.
 package versions
 
 import v2 "github.com/synnaxlabs/x/color/versions/v2"
