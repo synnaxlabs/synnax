@@ -10,6 +10,7 @@
 package json_test
 
 import (
+	"fmt"
 	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -238,26 +239,44 @@ var _ = Describe("C++ JSON Plugin", func() {
 				}
 			`
 			resp := MustGenerate(source, "thing", loader, jsonPlugin)
-			ExpectContent(resp, "json.gen.h").ToContain(
-				`if (!parser.field_has_err("ports"))
-        x::json::check_items(parser, "ports", result.ports, [](const auto &item) { return item < 1; }, "must be greater than or equal to 1");`,
-				`x::json::check_items(parser, "pair", result.pair,`,
-				`x::json::check_items(parser, "named", result.named,`,
-				`static const std::regex tags_item_pattern(R"re(^[a-z]+$)re");
-    if (result.tags.has_value() && !parser.field_has_err("tags"))
-        x::json::check_items(parser, "tags", *result.tags, [](const auto &item) { return !std::regex_search(item, tags_item_pattern); }, "must match ^[a-z]+$");`,
-				`[](const auto &item) { return item.is_nil(); }, "must be non-zero");`,
-				`[](const auto &item) { return item == 0; }, "must be non-zero");`,
-				`x::json::check_items(parser, "words", result.words, [](const auto &item) { return x::json::code_points(item) < 3; }`,
-			)
 			var content string
 			for _, f := range resp.Files {
 				if strings.HasSuffix(f.Path, "json.gen.h") {
 					content = string(f.Content)
 				}
 			}
-			Expect(content).ToNot(ContainSubstring(
-				`"words", result.words, [](const auto &item) { return item.empty(); }`,
+			call := func(field, value string) string {
+				return fmt.Sprintf(
+					`x::json::check_items(parser, "%s", %s, `+
+						`[](const auto &item) -> const char * { `,
+					field, value,
+				)
+			}
+			Expect(content).To(ContainSubstring(
+				`if (!parser.field_has_err("ports"))
+        ` + call("ports", "result.ports") +
+					`if (item < 1) return "must be greater than or equal to 1"; ` +
+					`return nullptr; });`,
+			))
+			Expect(content).To(ContainSubstring(call("pair", "result.pair")))
+			Expect(content).To(ContainSubstring(call("named", "result.named")))
+			Expect(content).To(ContainSubstring(
+				`static const std::regex tags_item_pattern(R"re(^[a-z]+$)re");
+    if (result.tags.has_value() && !parser.field_has_err("tags"))
+        ` + call("tags", "*result.tags") +
+					`if (!std::regex_search(item, tags_item_pattern)) ` +
+					`return "must match ^[a-z]+$"; return nullptr; });`,
+			))
+			Expect(content).To(ContainSubstring(
+				`if (item.is_nil()) return "must be non-zero";`,
+			))
+			Expect(content).To(ContainSubstring(
+				`if (item == 0) return "must be non-zero";`,
+			))
+			Expect(content).To(ContainSubstring(
+				call("words", "result.words") +
+					`if (x::json::code_points(item) < 3) ` +
+					`return "must be at least 3 characters long"; return nullptr; });`,
 			))
 		})
 

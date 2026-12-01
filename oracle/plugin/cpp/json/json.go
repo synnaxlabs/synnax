@@ -670,7 +670,8 @@ func listItemFields(
 }
 
 // itemChecks returns the checks of the type rules on each item of the list, fixed-size
-// array, and map fields of fields. An item error binds at key.i, or key.<map key>.
+// array, and map fields of fields. An item error binds at key.i, or key.<map key>, with
+// the message of the first rule the item breaks.
 func itemChecks(fields []resolution.Field, data *templateData) []checkData {
 	var checks []checkData
 	for _, f := range fields {
@@ -683,16 +684,9 @@ func itemChecks(fields []resolution.Field, data *templateData) []checkData {
 		if validation.IsEmpty(rules) {
 			continue
 		}
-		value, guard := checkTarget(f)
+		var body strings.Builder
 		add := func(invalid, message string) {
-			checks = append(checks, checkData{
-				Invalid: strings.TrimSuffix(guard, " && "),
-				Call: fmt.Sprintf(
-					`x::json::check_items(parser, "%s", %s, `+
-						`[](const auto &item) { return %s; }, %s)`,
-					casing.FieldSnake(f.Name), value, invalid, strconv.Quote(message),
-				),
-			})
+			fmt.Fprintf(&body, "if (%s) return %s; ", invalid, strconv.Quote(message))
 		}
 		switch base := resolution.PrimitiveBase(item, data.table); {
 		case !rules.Required:
@@ -707,18 +701,28 @@ func itemChecks(fields []resolution.Field, data *templateData) []checkData {
 		}
 		numberRules(item, rules, "item", "item.", add, data)
 		lengthRules(item, rules, "item", "item.", add, data)
-		if rules.Pattern == nil {
+		var check checkData
+		if rules.Pattern != nil {
+			data.AddSystem("regex")
+			message := "must match " + *rules.Pattern
+			if rules.PatternMessage != nil {
+				message = *rules.PatternMessage
+			}
+			check.PatternVar = memberName(f) + "_item_pattern"
+			check.Pattern = `R"re(` + *rules.Pattern + `)re"`
+			add(fmt.Sprintf("!std::regex_search(item, %s)", check.PatternVar), message)
+		}
+		if body.Len() == 0 {
 			continue
 		}
-		data.AddSystem("regex")
-		message := "must match " + *rules.Pattern
-		if rules.PatternMessage != nil {
-			message = *rules.PatternMessage
-		}
-		patternVar := memberName(f) + "_item_pattern"
-		add(fmt.Sprintf("!std::regex_search(item, %s)", patternVar), message)
-		checks[len(checks)-1].Pattern = `R"re(` + *rules.Pattern + `)re"`
-		checks[len(checks)-1].PatternVar = patternVar
+		value, guard := checkTarget(f)
+		check.Invalid = strings.TrimSuffix(guard, " && ")
+		check.Call = fmt.Sprintf(
+			`x::json::check_items(parser, "%s", %s, `+
+				`[](const auto &item) -> const char * { %sreturn nullptr; })`,
+			casing.FieldSnake(f.Name), value, body.String(),
+		)
+		checks = append(checks, check)
 	}
 	return checks
 }

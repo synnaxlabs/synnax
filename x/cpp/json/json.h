@@ -827,39 +827,37 @@ void check_increasing(
     }
 }
 
-/// @brief binds message at path.i to each item i of items that invalid holds for,
+/// @brief binds the error that error_of returns for each item i of items at path.i,
 /// skipping an item that already holds an error.
 /// @param parser the parser to bind the errors to.
 /// @param path the path of the list or array.
 /// @param items the items to check.
-/// @param invalid returns true if an item is invalid.
-/// @param message the error message.
-template<typename Items, typename Invalid>
+/// @param error_of returns the error message of an item, or nullptr if it is valid.
+template<typename Items, typename ErrorOf>
 void check_items(
     const Parser &parser,
     const std::string &path,
     const Items &items,
-    Invalid invalid,
-    const std::string &message
+    ErrorOf error_of
 ) {
     std::size_t i = 0;
     for (const auto &item: items) {
         const auto item_path = path + "." + std::to_string(i++);
-        if (!parser.field_has_err(item_path) && invalid(item))
+        if (parser.field_has_err(item_path)) continue;
+        if (const char *message = error_of(item); message != nullptr)
             parser.field_err(item_path, message);
     }
 }
 
-/// @brief binds message at path.key to each item of the map items that invalid holds
-/// for. It skips the map when any of its keys or values failed to parse, since parse
-/// binds those errors at the raw JSON key.
-template<typename K, typename V, typename Invalid>
+/// @brief binds the error that error_of returns for each item of the map items at
+/// path.key. It skips the map when any of its keys or values failed to parse, since
+/// parse binds those errors at the raw JSON key.
+template<typename K, typename V, typename ErrorOf>
 void check_items(
     const Parser &parser,
     const std::string &path,
     const std::unordered_map<K, V> &items,
-    Invalid invalid,
-    const std::string &message
+    ErrorOf error_of
 ) {
     const auto prefix = parser.path_prefix + path + ".";
     if (parser.errors != nullptr &&
@@ -868,7 +866,8 @@ void check_items(
         }))
         return;
     for (const auto &[key, item]: items) {
-        if (!invalid(item)) continue;
+        const char *message = error_of(item);
+        if (message == nullptr) continue;
         if constexpr (std::is_same_v<K, std::string>)
             parser.field_err(path + "." + key, message);
         else if constexpr (std::is_integral_v<K>)
@@ -877,4 +876,5 @@ void check_items(
             parser.field_err(path + "." + key.to_string(), message);
     }
 }
+
 }
