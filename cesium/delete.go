@@ -140,9 +140,8 @@ func (db *DB) free(u *unary.DB, releaseIndex func()) error {
 const deletedDirInfix = "-DELETE-"
 
 // startRemoval renames the directory of key for removal and removes it in the
-// background. A failed removal logs the error, and the next Open retries it. The
-// random suffix lets a channel be created and deleted again while an earlier removal
-// runs.
+// background. The random suffix lets a channel be created and deleted again while an
+// earlier removal runs.
 func (db *DB) startRemoval(key ChannelKey) error {
 	name := keyToDirName(key)
 	detached := name + deletedDirInfix + strconv.Itoa(rand.Int())

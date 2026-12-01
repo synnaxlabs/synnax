@@ -254,4 +254,52 @@ var _ = Describe("DB Metadata Operations", func() {
 			Expect(db.Retain()).Error().To(MatchError(unary.ErrDBClosed))
 		})
 	})
+
+	Describe("Holds and Drop", func() {
+		var db *unary.DB
+		BeforeEach(func(ctx SpecContext) {
+			db = MustSucceed(unary.Open(ctx, unary.Config{
+				FS:        xfs.NewMem(),
+				MetaCodec: json.Codec,
+				Channel: channel.Channel{
+					Key:      GenerateChannelKey(),
+					DataType: telem.TimestampT,
+					IsIndex:  true,
+				},
+			}))
+		})
+
+		It("Should count writers and iterators, not retains", func(ctx SpecContext) {
+			release := MustSucceed(db.Retain())
+			Expect(db.Holds()).To(BeZero())
+			w := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{}))
+			i := MustSucceed(db.OpenIterator(unary.IteratorConfig{}))
+			Expect(db.Holds()).To(BeEquivalentTo(2))
+			Expect(w.Close()).To(Succeed())
+			Expect(i.Close()).To(Succeed())
+			release()
+			Expect(db.Holds()).To(BeZero())
+			Expect(db.Close()).To(Succeed())
+		})
+
+		It(
+			"Should refuse new writers and iterators after Drop, and free at the last "+
+				"close",
+			func(ctx SpecContext) {
+				i := MustSucceed(db.OpenIterator(unary.IteratorConfig{}))
+				freed := false
+				Expect(db.Drop(func() error {
+					freed = true
+					return nil
+				})).To(Succeed())
+				Expect(db.OpenWriter(ctx, unary.WriterConfig{})).Error().
+					To(MatchError(unary.ErrDBClosed))
+				Expect(db.OpenIterator(unary.IteratorConfig{})).Error().
+					To(MatchError(unary.ErrDBClosed))
+				Expect(freed).To(BeFalse())
+				Expect(i.Close()).To(Succeed())
+				Expect(freed).To(BeTrue())
+			},
+		)
+	})
 })

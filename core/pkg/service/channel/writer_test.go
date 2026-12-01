@@ -12,6 +12,7 @@ package channel_test
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -26,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/control"
@@ -1471,7 +1473,7 @@ var _ = Describe("Writer", func() {
 						})
 					}()
 					Eventually(removing).Should(BeClosed())
-					// The removal can start before the delete commits.
+					// The removal runs in the background once the delete commits.
 					Eventually(deleted).Should(Receive(BeNil()))
 					read := make(chan bool, 1)
 					go func() {
@@ -1481,6 +1483,56 @@ var _ = Describe("Writer", func() {
 							Exists(ctx, slow.DB))
 					}()
 					Eventually(read).Should(Receive(BeFalse()))
+				},
+			)
+		})
+		Context("Failed storage delete", func() {
+			It(
+				"Should set an error status when the storage of a deleted channel "+
+					"fails to delete",
+				func(ctx SpecContext) {
+					base := DeferClose(storagetestutil.OpenLayer(ctx))
+					fsys := xfstestutil.WrapFaultyFS(xfs.NewMem())
+					tsDB := DeferClose(
+						MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fsys))),
+					)
+					StartRun(tsDB.Run)
+					faulty := testutil.NewNode(ctx, distribution.LayerConfig{
+						Storage: &storage.Layer{KV: base.KV, TS: tsDB, Gorp: base.Gorp},
+					})
+					cfg, _ := serviceConfig(ctx, faulty, faulty.DB)
+					faultySvc := MustOpen(channel.OpenService(ctx, cfg))
+					ch := channel.Channel{
+						Name:        UniqueChannelName(),
+						DataType:    telem.TimestampT,
+						IsIndex:     true,
+						Leaseholder: 1,
+					}
+					Expect(faulty.DB.WithTx(ctx, func(tx gorp.Tx) error {
+						return faultySvc.NewWriter(tx).Create(ctx, &ch)
+					})).To(Succeed())
+					fsys.SetOptions(xfstestutil.WithFailRename(
+						strconv.FormatUint(uint64(ch.Key()), 10),
+					))
+					Expect(faulty.DB.WithTx(ctx, func(tx gorp.Tx) error {
+						return faultySvc.NewWriter(tx).Delete(ctx, ch.Key(), false)
+					})).To(Succeed())
+					fsys.SetOptions()
+					var errs []status.Status[any]
+					Expect(cfg.Status.NewRetrieve[any]().
+						Where(status.MatchVariants[any](status.VariantError)).
+						Entries(&errs).
+						Exec(ctx, faulty.DB)).To(Succeed())
+					Expect(errs).To(ContainElement(SatisfyAll(
+						HaveField(
+							"Message",
+							"Failed to delete the data of deleted channels",
+						),
+						HaveField(
+							"Description",
+							ContainSubstring(xfstestutil.ErrFault.Error()),
+						),
+					)))
 				},
 			)
 		})
@@ -2288,6 +2340,28 @@ var _ = Describe("Writer", func() {
 					Exists(ctx, db)).To(BeTrue())
 			},
 		)
+		It("Should keep the storage of a delete that rolls back", func(
+			ctx SpecContext,
+		) {
+			ch := create(ctx)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				Expect(svc.NewWriter(tx).Delete(ctx, ch.Key(), false)).To(Succeed())
+				return rollback
+			})).To(MatchError(rollback))
+			stored(ctx, ch)
+		})
+		It("Should delete the storage of a channel once its delete commits", func(
+			ctx SpecContext,
+		) {
+			ch := create(ctx)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				Expect(svc.NewWriter(tx).Delete(ctx, ch.Key(), false)).To(Succeed())
+				stored(ctx, ch)
+				return nil
+			})).To(Succeed())
+			Expect(dist.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key()))).Error().
+				To(MatchError(cesium.ErrChannelNotFound))
+		})
 		Describe("Leased virtual channels", func() {
 			var (
 				createVirtual = func(ctx SpecContext) channel.Channel {
