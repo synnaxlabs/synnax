@@ -14,6 +14,7 @@ import (
 
 	"github.com/synnaxlabs/arc/runtime/node"
 	stlchannels "github.com/synnaxlabs/arc/stl/channels"
+	"github.com/synnaxlabs/arc/stl/stateful"
 	stlstrings "github.com/synnaxlabs/arc/stl/strings"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
@@ -29,18 +30,21 @@ type Module struct {
 	Memory  api.Memory
 	Strings *stlstrings.ProgramState
 	// Channels is the channel state that the host functions write to.
-	Channels      *stlchannels.ProgramState
-	NodeKeySetter NodeKeySetter
-	arena         *arena
+	Channels *stlchannels.ProgramState
+	// Stateful scopes stateful variables to the node that runs.
+	Stateful *stateful.Host
+	arena    *arena
 }
 
 // Create returns a node that calls the function cfg names. It returns a validation
-// error when Strings or Channels is nil, and query.ErrNotFound when the module does
+// error when Strings, Channels, or Stateful is nil, and query.ErrNotFound when the
+// module does
 // not export the function.
 func (w *Module) Create(cfg node.Config) (node.Node, error) {
 	v := validate.New("arc.wasm")
 	v.NotNil("strings", w.Strings)
 	v.NotNil("channels", w.Channels)
+	v.NotNil("stateful", w.Stateful)
 	if err := v.Error(); err != nil {
 		return nil, err
 	}
@@ -91,7 +95,7 @@ func (w *Module) Create(cfg node.Config) (node.Node, error) {
 		stack:         stack,
 		offsets:       make([]int, len(irFn.Outputs)),
 		selIdx:        selIdx,
-		nodeKeySetter: w.NodeKeySetter,
+		stateful:      w.Stateful,
 		stringInputs:  kindFlags(irFn.Inputs, types.KindString),
 		chanInputs:    kindFlags(irFn.Inputs, types.KindChan),
 		varInputs:     varInputs,

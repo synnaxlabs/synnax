@@ -168,11 +168,11 @@ func newModuleRuntimeHarness(
 	if len(prog.WASM) > 0 {
 		guest := h.instantiate(ctx, prog.WASM, stringsMod, errorsMod)
 		factory = append(factory, &wasm.Module{
-			Module:        guest,
-			Memory:        guest.Memory(),
-			Strings:       stringsState,
-			Channels:      channelState,
-			NodeKeySetter: statefulMod,
+			Module:   guest,
+			Memory:   guest.Memory(),
+			Strings:  stringsState,
+			Channels: channelState,
+			Stateful: statefulMod,
 		})
 	}
 

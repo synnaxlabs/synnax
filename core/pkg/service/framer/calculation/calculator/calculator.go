@@ -270,11 +270,11 @@ func openGuest(
 		return nil, runtime.Budget{}, err
 	}
 	return &wasm.Module{
-		Module:        guest,
-		Memory:        guest.Memory(),
-		Strings:       cs.strings,
-		Channels:      cs.channel,
-		NodeKeySetter: statefulMod,
+		Module:   guest,
+		Memory:   guest.Memory(),
+		Strings:  cs.strings,
+		Channels: cs.channel,
+		Stateful: statefulMod,
 	}, budget, nil
 }
 

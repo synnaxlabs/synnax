@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/runtime/node"
 	stlchannels "github.com/synnaxlabs/arc/stl/channels"
+	"github.com/synnaxlabs/arc/stl/stateful"
 	stlstrings "github.com/synnaxlabs/arc/stl/strings"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
@@ -25,15 +26,6 @@ import (
 )
 
 var _ node.Node = (*nodeImpl)(nil)
-
-// NodeKeySetter is implemented by modules that need to know which node is
-// currently executing (e.g., stateful variable scoping). The runtime calls
-// SetNodeKey before each WASM invocation. This follows the same optional
-// interface pattern as MemorySetter.
-type NodeKeySetter interface {
-	SetNodeKey(key string)
-	ClearNode(key string)
-}
 
 type result struct {
 	Value   uint64
@@ -53,7 +45,7 @@ type nodeImpl struct {
 	stack         []uint64
 	offsets       []int
 	selIdx        int
-	nodeKeySetter NodeKeySetter
+	stateful      *stateful.Host
 	stringInputs  []bool
 	chanInputs    []bool
 	varInputs     []bool
@@ -154,9 +146,7 @@ func (n *nodeImpl) Next(ctx node.Context) {
 	if stamps.clock {
 		stamps.clockStart = ctx.ReserveStamps(int(maxLength))
 	}
-	if n.nodeKeySetter != nil {
-		n.nodeKeySetter.SetNodeKey(n.ir.Key)
-	}
+	n.stateful.SetNodeKey(n.ir.Key)
 	batched := n.batch != nil && maxLength > 1 && n.runBatch(ctx, maxLength, stamps)
 	trapped := !batched && n.runSamples(ctx, maxLength, stamps, stringResults)
 	n.emitOutputs(ctx, stringResults)
@@ -394,9 +384,7 @@ func (n *nodeImpl) emitOutputs(ctx node.Context, stringResults [][]string) {
 
 func (n *nodeImpl) Reset(ctx node.Context) {
 	n.State.Reset(ctx)
-	if n.nodeKeySetter != nil {
-		n.nodeKeySetter.ClearNode(n.ir.Key)
-	}
+	n.stateful.ClearNode(n.ir.Key)
 }
 
 func setValueAt(s telem.Series, i int, v uint64) {

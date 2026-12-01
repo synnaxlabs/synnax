@@ -169,11 +169,11 @@ func newBenchModule(ctx context.Context, b *testing.B, guestWASM []byte) *wasm.M
 		}
 	})
 	return &wasm.Module{
-		Module:        guest,
-		Memory:        guest.Memory(),
-		Strings:       stringsState,
-		Channels:      channels.NewProgramState(nil),
-		NodeKeySetter: statefulMod,
+		Module:   guest,
+		Memory:   guest.Memory(),
+		Strings:  stringsState,
+		Channels: channels.NewProgramState(nil),
+		Stateful: statefulMod,
 	}
 }
 

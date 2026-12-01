@@ -437,11 +437,11 @@ func (t *impl) instantiate(
 		return nil, err
 	}
 	return &wasm.Module{
-		Module:        guest,
-		Memory:        guest.Memory(),
-		Strings:       drt.state.strings,
-		Channels:      drt.state.channel,
-		NodeKeySetter: h.stateful,
+		Module:   guest,
+		Memory:   guest.Memory(),
+		Strings:  drt.state.strings,
+		Channels: drt.state.channel,
+		Stateful: h.stateful,
 	}, nil
 }
 

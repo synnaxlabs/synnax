@@ -126,11 +126,11 @@ func newHarness(
 
 	factory := node.CompoundFactory{
 		&wasm.Module{
-			Module:        guest,
-			Memory:        guest.Memory(),
-			Strings:       stringsState,
-			Channels:      channelState,
-			NodeKeySetter: statefulMod,
+			Module:   guest,
+			Memory:   guest.Memory(),
+			Strings:  stringsState,
+			Channels: channelState,
+			Stateful: statefulMod,
 		},
 		channelMod,
 		mathMod,
@@ -257,11 +257,11 @@ func newTextHarness(
 
 	factory := node.CompoundFactory{
 		&wasm.Module{
-			Module:        guest,
-			Memory:        guest.Memory(),
-			Strings:       stringsState,
-			Channels:      channelState,
-			NodeKeySetter: statefulMod,
+			Module:   guest,
+			Memory:   guest.Memory(),
+			Strings:  stringsState,
+			Channels: channelState,
+			Stateful: statefulMod,
 		},
 		channelMod,
 		mathMod,
@@ -3281,13 +3281,27 @@ sequence main {
 			},
 			Entry(
 				"strings",
-				&wasm.Module{Channels: channels.NewProgramState(nil)},
+				&wasm.Module{
+					Channels: channels.NewProgramState(nil),
+					Stateful: &stateful.Host{},
+				},
 				"strings: must be non-nil",
 			),
 			Entry(
 				"channels",
-				&wasm.Module{Strings: stlstrings.NewProgramState()},
+				&wasm.Module{
+					Strings:  stlstrings.NewProgramState(),
+					Stateful: &stateful.Host{},
+				},
 				"channels: must be non-nil",
+			),
+			Entry(
+				"stateful",
+				&wasm.Module{
+					Strings:  stlstrings.NewProgramState(),
+					Channels: channels.NewProgramState(nil),
+				},
+				"stateful: must be non-nil",
 			),
 		)
 
