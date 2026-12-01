@@ -29,7 +29,7 @@
     height: var(--pluto-height-medium);
 }
 
-/* Each word: its input, then the add and remove buttons, each in a column of its own. */
+/* Each word: its input, then its add and remove buttons, each in its own column. */
 .console-icd-states__words {
     display: grid;
     grid-template-columns: 24rem auto auto;

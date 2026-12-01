@@ -361,9 +361,9 @@ bound, a log precision, or the line plot X channel.
 - A linked enumeration shows one line per entry: its color, name, value, and device
   words, one input each. An entry with no word shows one empty input that reads "None".
   Clearing an entry's only word removes it. A "+" adds a word to an entry, and each word
-  of an entry with two or more has a remove button. The default of a field with words
-  picks from the first word of each entry, so a word that spells a number never reads as
-  that number.
+  of an entry with two or more has a remove button. The default and the fixed write
+  value of a field with words pick from the first word of each entry, so a word that
+  spells a number never reads as that number.
 - A task form is at most 1000 px wide. A task whose channel table needs more room sets
   `--console-task-form-max-width`. Modbus uses 1200 px.
 - Port banks sit side by side in columns eight ports wide, each under its title. They

@@ -26,8 +26,8 @@ import {
   hasWords,
   isLinkable,
   Mapping,
-  WordValue,
   type Worded,
+  WordValue,
 } from "@/platform/icd/States";
 import { ValueField } from "@/platform/icd/ValueField";
 import { wordOf } from "@/platform/icd/words";
@@ -81,7 +81,7 @@ const UUID_DEFAULTS: Record<icd.UUIDDefaultType, () => icd.UUIDDefault> = {
  * @returns the default of the field as text, or null when it has none. Given the
  * entries of its enumeration, a field with words shows the word of its default.
  */
-export const formatDefault = (
+const formatDefault = (
   field: icd.JSONField,
   entries?: enumeration.Entry[],
 ): string | null => {
@@ -112,11 +112,10 @@ interface WordDefaultProps {
   field: Worded;
 }
 
-const WordDefault = ({ field }: WordDefaultProps): ReactNode =>
-  formatDefault(
-    field,
-    Enumeration.useResult({ key: field.states.enumeration }).data?.entries,
-  );
+const WordDefault = ({ field }: WordDefaultProps): ReactNode => {
+  const { data } = Enumeration.useResult({ key: field.states.enumeration });
+  return formatDefault(field, data?.entries);
+};
 
 export interface DefaultTextProps {
   field: icd.JSONField;

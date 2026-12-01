@@ -36,9 +36,9 @@ import {
 import { formatOf, heldMessage, useFormats } from "@/platform/icd/Formats";
 import { OpenInEditor } from "@/platform/icd/OpenInEditor";
 import { DefaultText } from "@/platform/icd/Options";
-import { hasWords, WordValue } from "@/platform/icd/States";
 import { rawBounds } from "@/platform/icd/range";
 import { type Field, fieldsPath, jsonFields } from "@/platform/icd/read";
+import { hasWords, WordValue } from "@/platform/icd/States";
 import { ValueField } from "@/platform/icd/ValueField";
 import { unselected } from "@/platform/icd/write/write";
 import { Task } from "@/platform/task";
@@ -172,6 +172,7 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
   const i = bindings.findIndex((b) => b.field === key);
   const binding = i >= 0 ? bindings[i] : undefined;
   const bound = binding != null;
+  const valuePath = deep.variant(path[i], "type", "value").value;
   const shown =
     binding?.type === "channel" && primitive.isNonZero(binding.channel)
       ? binding.channel
@@ -270,23 +271,14 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
           {!unsent &&
             bound &&
             binding.type === "value" &&
-            ("pointer" in field && hasWords(field) ? (
+            (json != null && hasWords(json) ? (
               <WordValue
-                path={
-                  deep.variant(
-                    deep.variant(path[i], "type", "value").value,
-                    "type",
-                    field.type,
-                  ).value
-                }
-                field={field}
+                path={deep.variant(valuePath, "type", json.type).value}
+                field={json}
                 label="Value"
               />
             ) : (
-              <ValueField
-                type={valueKind(field)}
-                path={deep.variant(path[i], "type", "value").value.value}
-              />
+              <ValueField type={valueKind(field)} path={valuePath.value} />
             ))}
           {!unsent && !bound && (
             <Text.Text color={9}>

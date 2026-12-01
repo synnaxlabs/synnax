@@ -840,7 +840,7 @@ describe("MQTT Write form", () => {
       );
     });
 
-    /** Creates a JSON integer field valve whose words CLOSED and OPEN stand for 0 and 1. */
+    /** Creates the integer field valve, with the words CLOSED for 0 and OPEN for 1. */
     const createWordField = async (rest: Partial<icd.JSONField> = {}) => {
       const e = await client.enumerations.create({
         name: uniqueName("Valve"),

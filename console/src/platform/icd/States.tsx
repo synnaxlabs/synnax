@@ -19,7 +19,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Enumeration as PEnumeration, Synnax as PSynnax } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
-import { Fragment, type ReactElement, useRef, useState } from "react";
+import { Fragment, type ReactElement, type Ref, useRef, useState } from "react";
 
 import { CSS } from "@/platform/css";
 import { Enumeration } from "@/platform/enumeration";
@@ -110,10 +110,11 @@ interface WordProps {
   label: string;
   onChange: (text: string) => void;
   autoFocus: boolean;
+  ref: Ref<HTMLInputElement>;
 }
 
 /** Edits the text of one word. The Core's problems with it show on hover. */
-const Word = ({ path, label, onChange, autoFocus }: WordProps): ReactElement => {
+const Word = ({ path, label, onChange, autoFocus, ref }: WordProps): ReactElement => {
   const { mode } = Form.useContext();
   const state = Form.useFieldState(path, { optional: true });
   return (
@@ -130,6 +131,7 @@ const Word = ({ path, label, onChange, autoFocus }: WordProps): ReactElement => 
         aria-label={label}
         autoFocus={autoFocus}
         preview={mode === "preview"}
+        ref={ref}
       />
     </Input.Item>
   );
@@ -148,6 +150,7 @@ interface WordsProps {
 const Words = ({ path, words, entry }: WordsProps): ReactElement => {
   const { set, mode } = Form.useContext();
   const [added, setAdded] = useState<number>();
+  const inputs = useRef<(HTMLInputElement | null)[]>([]);
   const own = words.flatMap((w, i) => (w.entry === entry.key ? [i] : []));
   const editable = mode !== "preview";
   const setWords = (next: icd.Word[]): void => set(path.words, next);
@@ -161,6 +164,11 @@ const Words = ({ path, words, entry }: WordsProps): ReactElement => {
     setAdded(words.length);
     setWords([...words, { text: "", entry: entry.key }]);
   };
+  const handleRemove = (n: number): void => {
+    setWords(without(own[n]));
+    // The next word moves into the input of a removed word. The last word has none.
+    inputs.current[Math.min(n, own.length - 2)]?.focus();
+  };
   // The empty input of an entry with no word stands for the word a typed text adds.
   const slots = own.length === 0 ? [words.length] : own;
   const label = `${entry.name} word`;
@@ -173,6 +181,9 @@ const Words = ({ path, words, entry }: WordsProps): ReactElement => {
             label={label}
             onChange={(text) => handleChange(i, text)}
             autoFocus={i === added}
+            ref={(input) => {
+              inputs.current[n] = input;
+            }}
           />
           <span>
             {editable && own.length > 0 && n === slots.length - 1 && (
@@ -192,7 +203,7 @@ const Words = ({ path, words, entry }: WordsProps): ReactElement => {
                 variant="text"
                 size="small"
                 tooltip={`Remove ${entry.name} word`}
-                onClick={() => setWords(without(i))}
+                onClick={() => handleRemove(n)}
               >
                 <Icon.Close />
               </Button.Button>
@@ -220,7 +231,7 @@ const Entries = ({ path, states }: EntriesProps): ReactElement | null => {
     <div className={CSS.BE("icd-states", "entries")} role="list" aria-label="Entries">
       {data.entries.map((e) => (
         <div key={e.key} className={CSS.BE("icd-states", "entry")} role="listitem">
-          <span className={CSS.BE("icd-states", "color")}>
+          <span>
             <PEnumeration.Colors entries={[e]} />
           </span>
           <Text.Text overflow="fade">{e.name}</Text.Text>

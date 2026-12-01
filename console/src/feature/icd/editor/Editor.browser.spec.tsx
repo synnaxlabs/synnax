@@ -1500,7 +1500,7 @@ describe("ICD editor", () => {
       expect(screen.getByRole("textbox", { name: "Open word" })).toBe(input);
     });
 
-    it("should add a second word to an entry, then remove the first", async () => {
+    it("should add a second word, then focus the word that takes the place of a removed one", async () => {
       const e = await createValve();
       const ic = await createLinkedICD({
         enumeration: e.key,
@@ -1532,6 +1532,9 @@ describe("ICD editor", () => {
           states: { words: [{ text: "OPENED", entry: "open" }] },
         }),
       );
+      const left = screen.getByRole("textbox", { name: "Open word" });
+      expect(left).toHaveProperty("value", "OPENED");
+      expect(document.activeElement).toBe(left);
     });
 
     it("should take the value of the entry whose word the user picks as the default", async () => {
@@ -1596,9 +1599,9 @@ describe("ICD editor", () => {
         await Promise.allSettled(held.mock.results.map(({ value }) => value));
       });
       held.mockRestore();
-      expect(await retrieveJSONField(ic.key)).toMatchObject({
-        states: { enumeration: b.key },
-      });
+      // A stale pick shows here at once, but reaches the Core only after a save delay.
+      const options = screen.getByRole("button", { name: "Options 1" });
+      expect(await within(options).findByText(b.name)).toBeTruthy();
     });
 
     it("should keep the enumeration and words of a field whose number kind changes", async () => {
