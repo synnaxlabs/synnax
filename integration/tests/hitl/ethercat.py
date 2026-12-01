@@ -7,8 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-"""EtherCAT task tests on the Dewesoft IOLITE bus of the HITL station, on the first
-port of its Intel I350 card (`Ethernet 3`).
+"""EtherCAT task tests on the Dewesoft IOLITE bus of the HITL station, on the first port
+of its Intel I350 card (`Ethernet 3`).
 
 Position | Slave
 ---------|-----------------------------------------------------------------
