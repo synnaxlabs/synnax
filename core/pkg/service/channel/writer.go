@@ -267,7 +267,8 @@ func (w Writer) Delete(ctx context.Context, key Key, allowInternal bool) error {
 // DeleteMany deletes the channels with the given keys, along with their storage. It
 // also deletes the index of each deleted calculated channel that no other channel uses.
 // Unless allowInternal is true, deleting any internal channel returns an error and no
-// channels are deleted.
+// channels are deleted. When a writer holds one of the channels, the commit of the
+// transaction fails with an error that wraps cesium.ErrOpen.
 func (w Writer) DeleteMany(ctx context.Context, keys []Key, allowInternal bool) error {
 	keys, err := w.withCalculatedIndexes(ctx, keys)
 	if err != nil {
@@ -1056,11 +1057,8 @@ func nameExists(name string, i int) error {
 }
 
 func (w Writer) delete(ctx context.Context, keys Keys, allowInternal bool) error {
-	held, release, err := w.claim(ctx, keys)
-	if err != nil {
-		return err
-	}
-	if err = w.svc.table.NewDelete().
+	var held Keys
+	if err := w.svc.table.NewDelete().
 		Where(gorp.MatchKeys[Key, Channel](keys...)).
 		Guard(func(_ gorp.Context, c Channel) error {
 			if !allowInternal && w.svc.IsBuiltIn(c.Key()) {
@@ -1070,60 +1068,41 @@ func (w Writer) delete(ctx context.Context, keys Keys, allowInternal bool) error
 					c.Name,
 				)
 			}
+			if !c.Key().Free() {
+				held = append(held, c.Key())
+			}
 			return nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		if release != nil {
-			gorp.AfterEnd(w.tx, func(bool) { release() })
-		}
 		return err
 	}
-	if release != nil {
-		// A hook must not commit, so the storage delete runs on the drops worker.
-		gorp.AfterEnd(w.tx, func(committed bool) {
-			if !committed {
-				release()
-				return
-			}
-			w.svc.drops.push(ctx, held, release)
-		})
-	}
+	// The commit claims the stored and leased virtual channels, so a refused delete
+	// holds nothing.
+	var release func()
 	gorp.BeforeCommit(w.tx, func(context.Context) error {
+		if len(held) > 0 {
+			var err error
+			if release, err = w.svc.cfg.Framer.ClaimDelete(held); err != nil {
+				return err
+			}
+		}
 		w.svc.mu.Lock()
 		w.svc.mu.externalNonVirtualSet.Remove(keys...)
 		w.svc.mu.Unlock()
 		return nil
 	})
-	return nil
-}
-
-// claim claims the stored and leased virtual channels of keys for a delete, and returns
-// them with the release of the claim. A free channel has no storage and no hold, so
-// release is nil when keys hold none.
-func (w Writer) claim(
-	ctx context.Context,
-	keys Keys,
-) (held Keys, release func(), err error) {
-	var existing []Channel
-	if err = w.svc.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Channel](keys...)).
-		SkipMissingKeys().
-		Entries(&existing).
-		Exec(ctx, w.tx); err != nil {
-		return nil, nil, err
-	}
-	for _, c := range existing {
-		if !c.Key().Free() {
-			held = append(held, c.Key())
+	// A hook must not commit, so the storage delete runs on the drops worker.
+	gorp.AfterEnd(w.tx, func(committed bool) {
+		if release == nil {
+			return
 		}
-	}
-	if len(held) == 0 {
-		return nil, nil, nil
-	}
-	if release, err = w.svc.cfg.Framer.ClaimDelete(held); err != nil {
-		return nil, nil, err
-	}
-	return held, release, nil
+		if !committed {
+			release()
+			return
+		}
+		w.svc.drops.push(ctx, held, release)
+	})
+	return nil
 }
 
 // rename renames the channels with keys to names, which must be in NFC.
