@@ -454,7 +454,6 @@ var _ = Describe("Writer config", func() {
 		key := GenerateChannelKey()
 		Expect(db.CreateChannel(ctx, cesium.Channel{
 			Key:      key,
-			Name:     "Hillary",
 			IsIndex:  true,
 			DataType: telem.TimestampT,
 		})).To(Succeed())
