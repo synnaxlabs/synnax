@@ -43,13 +43,12 @@ LocalKey uint20 {
 }
 
 Name = string {
-    @doc value         """
+    @doc value """
         is a human-readable name for a channel. Must start with a letter or underscore
         and contain only letters, digits, and underscores. Names are not guaranteed to
         be unique across channels.
     """
-    @go output         "core/pkg/service/channel"
-    @validate required
+    @go output "core/pkg/service/channel"
 }
 
 OperationType enum {

@@ -16,28 +16,17 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/lipgloss/v2"
+	"github.com/synnaxlabs/oracle/internal/ansi"
 )
 
 var (
-	// Colors.
-	purple  = lipgloss.Color("#9D4EDD")
-	pink    = lipgloss.Color("#FF6B9D")
-	cyan    = lipgloss.Color("#00D9FF")
-	green   = lipgloss.Color("#39FF14")
-	yellow  = lipgloss.Color("#FFE66D")
-	orange  = lipgloss.Color("#FF9F1C")
-	red     = lipgloss.Color("#FF4757")
-	dimGray = lipgloss.Color("#6B7280")
-
-	// Styles.
-	successStyle = lipgloss.NewStyle().Bold(true).Foreground(green)
-	errorStyle   = lipgloss.NewStyle().Bold(true).Foreground(red)
-	infoStyle    = lipgloss.NewStyle().Foreground(cyan)
-	dimStyle     = lipgloss.NewStyle().Foreground(dimGray)
-	pluginStyle  = lipgloss.NewStyle().Foreground(pink)
-	fileStyle    = lipgloss.NewStyle().Foreground(orange)
-	countStyle   = lipgloss.NewStyle().Bold(true).Foreground(purple)
+	successStyle = ansi.Green.Bold()
+	errorStyle   = ansi.Red.Bold()
+	infoStyle    = ansi.Cyan
+	dimStyle     = ansi.DimGray
+	pluginStyle  = ansi.Pink
+	fileStyle    = ansi.Orange
+	countStyle   = ansi.Purple.Bold()
 )
 
 // Symbols for output.
@@ -52,8 +41,8 @@ const (
 )
 
 func printBanner() {
-	banner := lipgloss.NewStyle().Bold(true).Foreground(purple).Render("oracle")
-	spark := lipgloss.NewStyle().Foreground(yellow).Render(symbolSpark)
+	banner := ansi.Purple.Bold().Render("oracle")
+	spark := ansi.Yellow.Render(symbolSpark)
 	fmt.Printf("%s %s\n\n", spark, banner)
 }
 
