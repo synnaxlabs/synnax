@@ -229,7 +229,6 @@ const messageOf = ({ icd: key, messages }: MQTT.Task.PlainReadEntry) => ({
 const jsonFieldsOf = ({ messages: [first] }: icd.ICD): icd.JSONField[] =>
   first.payload.format === "json" ? first.payload.fields : [];
 
-/** Adds the number at /name in the topic through the Add data dialog. */
 /** A field to pick in Add data: a number, or a string with labels. */
 type PickedField = string | { name: string; labels: string[] };
 
@@ -250,9 +249,12 @@ const addFields = async (rackKey: rack.Key, topic: string, ...picks: PickedField
       optional: false,
     };
   });
+  const members = fields.map(
+    ({ pointer, sample }) => `"${pointer.slice(1)}": ${sample}`,
+  );
   const scanned = {
     topic,
-    payload: `{${fields.map(({ pointer, sample }) => `"${pointer.slice(1)}": ${sample}`).join(", ")}}`,
+    payload: `{${members.join(", ")}}`,
     shapes: [{ fields, count: 1 }],
     retained: true,
   };

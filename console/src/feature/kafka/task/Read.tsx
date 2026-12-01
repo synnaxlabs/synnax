@@ -667,7 +667,7 @@ const Records: FC<RecordsProps> = ({
   /**
    * Puts new fields in held messages, and messages for new kinds in the ICDs of
    * records. Then it reads them on those records. A field whose pointer its message
-   * holds now is not put or bound, and a message that is gone gains nothing.
+   * holds now is not put or bound, and a message that is gone gains no field or read.
    */
   const extend = (extensions: Extension[], kinds: KindMessage[]) =>
     ctx.batch(() => {
@@ -686,7 +686,7 @@ const Records: FC<RecordsProps> = ({
       }
       for (const { icd: icdKey, message, fields, bindings, reads } of extensions) {
         const format = ICD.formatOf(formats, icdKey);
-        // The form can change during the batch, so the add reads the message again.
+        // The form can change while the add saves, so the add reads the message again.
         const held = ICD.heldMessage(formats, icdKey, message);
         if (held == null) continue;
         const appended = new Set<icd.FieldKey>();
