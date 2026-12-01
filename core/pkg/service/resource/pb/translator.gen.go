@@ -157,6 +157,8 @@ func TypeToPB(v resource.Type) (Type, error) {
 		return Type_TYPE_SIFT_ENVIRONMENT, nil
 	case resource.TypeTCPServer:
 		return Type_TYPE_TCP_SERVER, nil
+	case resource.TypeUDPSocket:
+		return Type_TYPE_UDP_SOCKET, nil
 	default:
 		return 0, errors.Newf("unrecognized resource.Type value: %v", v)
 	}
@@ -249,6 +251,8 @@ func TypeFromPB(v Type) (resource.Type, error) {
 		return resource.TypeSiftEnvironment, nil
 	case Type_TYPE_TCP_SERVER:
 		return resource.TypeTCPServer, nil
+	case Type_TYPE_UDP_SOCKET:
+		return resource.TypeUDPSocket, nil
 	default:
 		return resource.Type(""), errors.Newf("unrecognized Type value: %v", v)
 	}

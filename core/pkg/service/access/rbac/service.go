@@ -256,7 +256,8 @@ func (s *Service) roleOf(
 		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
 		resource.TypeMqttBroker,
 		resource.TypeKafkaCluster,
-		resource.TypeTCPServer:
+		resource.TypeTCPServer,
+		resource.TypeUDPSocket:
 	}
 	return uuid.Nil(), errors.Wrapf(
 		validate.ErrValidation,

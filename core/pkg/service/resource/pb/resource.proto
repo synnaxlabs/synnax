@@ -59,6 +59,7 @@ enum Type {
   TYPE_KAFKA_CLUSTER = 39;
   TYPE_SIFT_ENVIRONMENT = 40;
   TYPE_TCP_SERVER = 41;
+  TYPE_UDP_SOCKET = 42;
 }
 
 // ID is a unique identifier for a Resource. An example:

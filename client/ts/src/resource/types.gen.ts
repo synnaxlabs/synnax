@@ -54,6 +54,7 @@ export const TYPES = [
   "kafka_cluster",
   "sift_environment",
   "tcp_server",
+  "udp_socket",
 ] as const;
 export const typeZ = z.enum(TYPES);
 export type Type = z.infer<typeof typeZ>;

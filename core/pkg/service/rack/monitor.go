@@ -345,7 +345,8 @@ func (m *monitor) handleChange(
 			resource.TypeEnumeration,
 			resource.TypeMqttBroker,
 			resource.TypeKafkaCluster,
-			resource.TypeTCPServer:
+			resource.TypeTCPServer,
+			resource.TypeUDPSocket:
 		}
 	}
 }

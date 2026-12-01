@@ -92,6 +92,8 @@ const (
 	TypeSiftEnvironment Type = v0.TypeSiftEnvironment
 	// TypeTCPServer identifies a TCP server.
 	TypeTCPServer Type = v0.TypeTCPServer
+	// TypeUDPSocket identifies a UDP socket.
+	TypeUDPSocket Type = v0.TypeUDPSocket
 )
 
 // ID is a unique identifier for a Resource. An example:
