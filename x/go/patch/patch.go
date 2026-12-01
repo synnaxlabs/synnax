@@ -316,11 +316,11 @@ func keyOf(entry any) string {
 	case string:
 		return e
 	case map[string]any:
-		key, _ := e[keyField].(string)
-		return key
-	default:
-		return ""
+		if key, ok := e[keyField].(string); ok {
+			return key
+		}
 	}
+	return ""
 }
 
 func format(path []string) string { return "[" + strings.Join(path, ", ") + "]" }

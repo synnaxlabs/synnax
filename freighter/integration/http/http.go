@@ -196,7 +196,9 @@ func unaryParamEcho(ctx context.Context, req message) (message, error) {
 	values := make([]string, len(keys))
 	for i, k := range keys {
 		if v, ok := freighter.MDFromContext(ctx).Get(k); ok {
-			values[i], _ = v.(string)
+			if s, ok := v.(string); ok {
+				values[i] = s
+			}
 		}
 	}
 	slices.Sort(values)
