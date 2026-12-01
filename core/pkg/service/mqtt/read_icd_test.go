@@ -12,6 +12,7 @@ package mqtt_test
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -77,7 +78,7 @@ func createStates(ctx context.Context, words ...word) icd.States {
 	en := []enumeration.Enumeration{{Name: "States"}}
 	st := icd.States{Words: make([]icd.Word, len(words))}
 	for i, w := range words {
-		key := fmt.Sprint(i)
+		key := strconv.Itoa(i)
 		en[0].Entries = append(
 			en[0].Entries,
 			enumeration.Entry{Key: key, Value: w.value, Name: w.text},
