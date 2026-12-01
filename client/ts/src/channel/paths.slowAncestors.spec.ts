@@ -64,4 +64,57 @@ describe("channel paths when the folders above a folder come back late", () => {
     );
     expect(reads).toHaveLength(1);
   });
+
+  it("should read the folders above a folder once when a read of it and another folder is in flight", async () => {
+    const createInner = async () => {
+      const outer = await remote.groups.create({ name: id.create(), scope: "channel" });
+      const inner = await remote.groups.create({
+        name: id.create(),
+        parent: group.resourceID(outer.key),
+      });
+      return { outer, inner };
+    };
+    const [cached, other] = await Promise.all([createInner(), createInner()]);
+    const [a, b] = await Promise.all(
+      [0, 1].map(
+        async () =>
+          await remote.channels.create({
+            name: `path_${id.create()}`,
+            dataType: DataType.FLOAT32,
+            virtual: true,
+          }),
+      ),
+    );
+    const client = createTestClient();
+    await client.connect();
+    const send = delayResponses(
+      client,
+      (_, req) => readsAncestors(req),
+      TimeSpan.milliseconds(300),
+    );
+    // The client holds one folder and not the folder above it.
+    await client.groups.retrieve({ key: cached.inner.key });
+    const live = client.channels.watch({
+      where: { key: { in: [a.key, b.key] } },
+      includePath: true,
+    });
+    let latest: channel.Channel[] = [];
+    onTestFinished(live.onChange((w) => (latest = w?.records ?? [])));
+    await live.retrieve();
+    send.mockClear();
+    await remote.batch.send([
+      ...remote.channels.setGroupRequest(a.key, cached.inner.key),
+      ...remote.channels.setGroupRequest(b.key, other.inner.key),
+    ]);
+    const pathOf = ({ outer, inner }: typeof cached, ch: channel.Channel) =>
+      `${outer.name}.${inner.name}.${ch.name}`;
+    await expect
+      .poll(() => latest.map(({ path }) => path).sort())
+      .toEqual([pathOf(cached, a), pathOf(other, b)].sort());
+    await sleep(SETTLE);
+    const reads = requestsTo(send, "/group/retrieve").filter(
+      (req) => readsAncestors(req) && JSON.stringify(req).includes(other.inner.key),
+    );
+    expect(reads).toHaveLength(1);
+  });
 });
