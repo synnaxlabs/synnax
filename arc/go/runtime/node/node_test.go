@@ -47,7 +47,10 @@ func (m *mockFactory) Create(cfg node.Config) (node.Node, error) {
 	if cfg.Node.Type != m.nodeType {
 		return nil, query.ErrNotFound
 	}
-	return m.returnNode, m.returnError
+	if m.returnError != nil {
+		return nil, m.returnError
+	}
+	return m.returnNode, nil
 }
 
 func (m *mockFactory) ModuleName() string { return m.moduleName }

@@ -463,7 +463,7 @@ func acquireLock(dirname string, fs vfs.FS) (io.Closer, error) {
 	if heldByOtherProcess(err) {
 		err = errors.Mark(err, ErrLocked)
 	}
-	return release, errors.Wrapf(err, failedToAcquireLockMsg, dirname)
+	return nil, errors.Wrapf(err, failedToAcquireLockMsg, dirname)
 }
 
 func openPebbleCache(cfg LayerConfig) (*pebble.Cache, io.Closer, error) {

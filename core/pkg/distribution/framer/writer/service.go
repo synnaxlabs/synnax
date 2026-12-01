@@ -62,7 +62,9 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	Sync *bool
-	// ControlSubject is an identifier for the writer.
+	// ControlSubject identifies the writer in control transfers.
+	//
+	// [REQUIRED] - The name is required. The key defaults to a new UUID.
 	ControlSubject control.Subject
 	// Keys are the channel keys to write to. At least one key must be provided. All
 	// Frames written to the Writer must have a array specified for each key, and all
@@ -166,7 +168,9 @@ func (c Config) toStorage() cesium.WriterConfig {
 func (c Config) Validate() error {
 	v := validate.New("distribution.framer.writer")
 	v.NotEmptySlice("keys", c.Keys)
-	v.NotEmptyString("control_subject.key", c.ControlSubject.Key)
+	v.Exec(func() error {
+		return validate.PathedError(c.ControlSubject.Validate(), "control_subject")
+	})
 	v.NotNil("enable_auto_commit", c.EnableAutoCommit)
 	v.NotNil("sync", c.Sync)
 	v.NotNil("err_on_unauthorized", c.ErrOnUnauthorized)

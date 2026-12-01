@@ -108,7 +108,9 @@ type Header struct {
 func (h Header) Validate() error {
 	v := validate.New("Header")
 	v.NotEmptyString("name", h.Name)
-	v.Ternary("name", !validatePattern0.MatchString(string(h.Name)), "Header name must be a token: letters, digits, and !#$%&'*+-.^_`|~")
+	if h.Name != "" {
+		v.Ternary("name", !validatePattern0.MatchString(string(h.Name)), "Header name must be a token: letters, digits, and !#$%&'*+-.^_`|~")
+	}
 	v.Ternary("value", !validatePattern1.MatchString(string(h.Value)), "Header value must not hold a line break or other control character")
 	return v.Error()
 }

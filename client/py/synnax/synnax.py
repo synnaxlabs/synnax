@@ -54,6 +54,7 @@ from synnax import (
     resource,
     schematic,
     secret,
+    sift as sift_,
     signals as signals_,
     status,
     table,
@@ -413,6 +414,11 @@ class Synnax(framer.Client):
     def opcua(self) -> opcua_.Client:
         """The clients of the OPC UA resources in the Core."""
         return opcua_.Client(client=self._transport.unary)
+
+    @_Lazy
+    def sift(self) -> sift_.Client:
+        """The clients of the Sift resources in the Core."""
+        return sift_.Client(client=self._transport.unary)
 
     @_Lazy
     def icds(self) -> icd.Client:

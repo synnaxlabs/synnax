@@ -81,18 +81,28 @@ import {
   LuBadgeCheck,
   LuChartColumn,
   LuChartNoAxesGantt,
+  LuCircle,
+  LuCopy,
   LuFile,
   LuFileBadge,
   LuFolder,
   LuGlobe,
+  LuGroup,
+  LuImage,
   LuInfo,
   LuKeyRound,
   LuLock,
   LuLockOpen,
+  LuPentagon,
   LuPipette,
+  LuSlash,
+  LuSpline,
+  LuSquare,
   LuSquareAsterisk,
   LuSquareFunction,
+  LuType,
   LuUngroup,
+  LuWaypoints,
 } from "react-icons/lu";
 import {
   MdAccessTime,
@@ -624,6 +634,19 @@ export const RotateAroundCenter = {
   CCW: wrapSVGIcon(MdRotate90DegreesCcw, "rotate-around-center-ccw"),
 };
 export const Text = wrapSVGIcon(MdTextFields, "text");
+/** The kinds of shape in a drawing, in one outline style. */
+export const Shape = {
+  Path: wrapSVGIcon(LuSpline, "shape-path"),
+  Rectangle: wrapSVGIcon(LuSquare, "shape-rectangle"),
+  Circle: wrapSVGIcon(LuCircle, "shape-circle"),
+  Polygon: wrapSVGIcon(LuPentagon, "shape-polygon"),
+  Polyline: wrapSVGIcon(LuWaypoints, "shape-polyline"),
+  Line: wrapSVGIcon(LuSlash, "shape-line"),
+  Text: wrapSVGIcon(LuType, "shape-text"),
+  Image: wrapSVGIcon(LuImage, "shape-image"),
+  Copy: wrapSVGIcon(LuCopy, "shape-copy"),
+  Group: wrapSVGIcon(LuGroup, "shape-group"),
+};
 export const Value = wrapSVGIcon(GoNumber, "value");
 export const Calendar = wrapSVGIcon(MdCalendarToday, "calendar");
 export const Timeline = wrapSVGIcon(LuChartNoAxesGantt, "timeline");
