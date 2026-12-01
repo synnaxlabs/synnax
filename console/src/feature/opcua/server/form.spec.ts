@@ -57,7 +57,7 @@ describe("OPCUA.Server.useForm", async () => {
       () => OPCUA.Server.useForm({ query: { key: server.key } }),
       { wrapper },
     );
-    const cert = await client.certificates.set({
+    const cert = await client.certificates.create({
       name: uniqueName("opcua_server_certificate"),
       source: "stored",
       pem: CERTIFICATE.pem,
@@ -101,7 +101,7 @@ describe("OPCUA.Server.useForm", async () => {
   });
 
   it("should remove the password of a login", async () => {
-    const password = await client.secrets.set({
+    const password = await client.secrets.create({
       name: uniqueName("opcua_password"),
       source: "stored",
       value: "secret",
