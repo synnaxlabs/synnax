@@ -201,7 +201,10 @@ describe("Symbol queries", () => {
       const symbol = await client.schematics.symbols.create({
         name: "unnamed-shapes",
         data: {
-          drawing: { type: "svg", markup: "<svg><g><rect/></g></svg>" },
+          drawing: {
+            type: "svg",
+            markup: '<svg xmlns="http://www.w3.org/2000/svg"><g><rect/></g></svg>',
+          },
           states: [],
           handles: [],
         },

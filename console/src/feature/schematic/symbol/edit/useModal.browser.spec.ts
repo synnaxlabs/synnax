@@ -1782,7 +1782,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await userEvent.keyboard("{ArrowDown}");
       expect(await expectHeading("Stop")).toBeDefined();
       showTab("Drawing");
-      await userEvent.click(getTreeItem("Body"));
+      await userEvent.click(await waitFor(() => getTreeItem("Body")));
       await expectPart("Body");
       await userEvent.keyboard("{ArrowUp}");
       await expectWhole();
@@ -2667,7 +2667,15 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       const symbol = await openDrawing(TWO_RECTS);
       await openShapeMenu("#b");
       expect(await expectHeading("B")).toBeDefined();
-      fireEvent.click(await screen.findByRole("menuitem", { name: /^Make part/ }));
+      // A shape of no part also shows its actions in the inspector.
+      const make = await waitFor(() => {
+        const item = screen
+          .getAllByRole("menuitem", { name: /^Make part/ })
+          .find((el) => !getInspector().contains(el));
+        assertDefined(item, "the canvas menu has no Make part");
+        return item;
+      });
+      fireEvent.click(make);
       await expectPart("B");
       fireEvent.click(findButton("Save"));
       await waitFor(async () =>
