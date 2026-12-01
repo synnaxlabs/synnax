@@ -15,9 +15,13 @@ import { createTestDevice } from "@/platform/device/testutil";
 
 /** Creates a configured serial device on the live Core. */
 export const createSerialDevice = async (client: Synnax): Promise<device.Device> =>
-  await createTestDevice(client, {
-    name: uniqueName("serial"),
-    make: Device.MAKE,
-    model: Device.MAKE,
-    properties: { ...Device.ZERO_PROPERTIES, port: "/dev/ttyUSB0" },
-  });
+  await createTestDevice(
+    client,
+    {
+      name: uniqueName("serial"),
+      make: Device.MAKE,
+      model: Device.MAKE,
+      properties: { ...Device.ZERO_PROPERTIES, port: "/dev/ttyUSB0" },
+    },
+    Device.SCHEMAS,
+  );

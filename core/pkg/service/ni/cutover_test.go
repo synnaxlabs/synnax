@@ -209,7 +209,7 @@ var _ = Describe("Cutover", func() {
 		Expect(c.Rack).To(Equal(rackKey))
 		d := retrieveDevice(ctx, svc, "01BB4F2A")
 		Expect(d.Chassis).To(HaveValue(Equal(c.Key)))
-		Expect(d.Serial).To(Equal("01BB4F2A"))
+		Expect(d.Serial).To(HaveValue(Equal("01BB4F2A")))
 		Expect(d.ResourceName).To(Equal("cDAQ1Mod1"))
 		Expect(d.Identifier).To(HaveValue(Equal("mod1")))
 		Expect(d.AnalogInput.Index).To(HaveValue(Equal(keys[0])))
@@ -360,7 +360,7 @@ var _ = Describe("Cutover", func() {
 			},
 		})
 		d := retrieveDevice(ctx, openNI(ctx), "SimDev1")
-		Expect(d.Serial).To(BeEmpty())
+		Expect(d.Serial).To(BeNil())
 		Expect(d.ResourceName).To(Equal("SimDev1"))
 	})
 
@@ -405,7 +405,7 @@ var _ = Describe("Cutover", func() {
 		existing := device.Device{
 			Rack:         rackKey,
 			Name:         "NI 9205",
-			Serial:       "01BB4F2A",
+			Serial:       new("01BB4F2A"),
 			ResourceName: "Dev1",
 			Alias:        "cDAQ1Mod3",
 			Model:        "NI 9205",
@@ -601,7 +601,7 @@ var _ = Describe("Cutover", func() {
 			Rack:         rackKey,
 			Chassis:      &existing.Key,
 			Name:         "NI 9205",
-			Serial:       "01BB4F2A",
+			Serial:       new("01BB4F2A"),
 			ResourceName: "cDAQ1Mod1",
 			Model:        "NI 9205",
 			Hardware:     &device.Hardware{AIMinRate: new(telem.Rate(10))},
@@ -610,7 +610,7 @@ var _ = Describe("Cutover", func() {
 			Rack:         rackKey,
 			Chassis:      &existing.Key,
 			Name:         "NI 9263",
-			Serial:       "01BB4F2B",
+			Serial:       new("01BB4F2B"),
 			ResourceName: "cDAQ1Mod2",
 			Model:        "NI 9263",
 		}

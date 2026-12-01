@@ -73,10 +73,16 @@ func newIndexes() indexes {
 			Targets: func(e *Slave) []rack.Key {
 				return []rack.Key{e.Rack}
 			},
-			Retarget: func(e *Slave, to map[rack.Key]rack.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Slave,
+				to map[rack.Key]rack.Key,
+			) error {
 				if t, ok := to[e.Rack]; ok {
 					e.Rack = t
 				}
+				return nil
 			},
 		}),
 		master: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Slave, master.Key]{
@@ -87,10 +93,16 @@ func newIndexes() indexes {
 			Targets: func(e *Slave) []master.Key {
 				return []master.Key{e.Master}
 			},
-			Retarget: func(e *Slave, to map[master.Key]master.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Slave,
+				to map[master.Key]master.Key,
+			) error {
 				if t, ok := to[e.Master]; ok {
 					e.Master = t
 				}
+				return nil
 			},
 		}),
 		readIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Slave, channel.Key]{
@@ -104,12 +116,18 @@ func newIndexes() indexes {
 				}
 				return []channel.Key{*e.ReadIndex}
 			},
-			Retarget: func(e *Slave, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Slave,
+				to map[channel.Key]channel.Key,
+			) error {
 				if e.ReadIndex != nil {
 					if t, ok := to[*e.ReadIndex]; ok {
 						*e.ReadIndex = t
 					}
 				}
+				return nil
 			},
 		}),
 		writeStateIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Slave, channel.Key]{
@@ -123,12 +141,18 @@ func newIndexes() indexes {
 				}
 				return []channel.Key{*e.WriteStateIndex}
 			},
-			Retarget: func(e *Slave, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Slave,
+				to map[channel.Key]channel.Key,
+			) error {
 				if e.WriteStateIndex != nil {
 					if t, ok := to[*e.WriteStateIndex]; ok {
 						*e.WriteStateIndex = t
 					}
 				}
+				return nil
 			},
 		}),
 		readBindingsChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Slave, channel.Key]{
@@ -162,12 +186,18 @@ func newIndexes() indexes {
 					return false
 				})
 			},
-			Retarget: func(e *Slave, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Slave,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i3 := range e.ReadBindings {
 					if t, ok := to[e.ReadBindings[i3].Channel]; ok {
 						e.ReadBindings[i3].Channel = t
 					}
 				}
+				return nil
 			},
 		}),
 		writeBindingsCommand: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Slave, channel.Key]{
@@ -201,12 +231,18 @@ func newIndexes() indexes {
 					return false
 				})
 			},
-			Retarget: func(e *Slave, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Slave,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i3 := range e.WriteBindings {
 					if t, ok := to[e.WriteBindings[i3].Command]; ok {
 						e.WriteBindings[i3].Command = t
 					}
 				}
+				return nil
 			},
 		}),
 		writeBindingsState: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Slave, channel.Key]{
@@ -241,7 +277,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Slave, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Slave,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i3 := range e.WriteBindings {
 					if e.WriteBindings[i3].State != nil {
 						if t, ok := to[*e.WriteBindings[i3].State]; ok {
@@ -249,6 +290,7 @@ func newIndexes() indexes {
 						}
 					}
 				}
+				return nil
 			},
 		}),
 		search: gorp.NewSearchIndex[Key, Slave](

@@ -58,7 +58,7 @@ var _ = Describe("Service", func() {
 		d := device.Device{
 			Rack:         svc.Rack.EmbeddedKey,
 			Name:         "PXI-6255",
-			Serial:       uuid.New().String(),
+			Serial:       new(uuid.New().String()),
 			ResourceName: uuid.New().String(),
 			Model:        "PXI-6255",
 		}
@@ -126,7 +126,7 @@ var _ = Describe("Service", func() {
 				apidevice.CreateRequest{Devices: []device.Device{{
 					Rack:         svc.Rack.EmbeddedKey,
 					Name:         "Module",
-					Serial:       uuid.New().String(),
+					Serial:       new(uuid.New().String()),
 					ResourceName: uuid.New().String(),
 					Model:        "PXI-6255",
 				}}},
@@ -151,7 +151,7 @@ var _ = Describe("Service", func() {
 					Devices: []device.Device{{
 						Rack:         svc.Rack.EmbeddedKey,
 						Name:         "Module",
-						Serial:       uuid.New().String(),
+						Serial:       new(uuid.New().String()),
 						ResourceName: uuid.New().String(),
 						Model:        "PXI-6255",
 					}},
@@ -169,7 +169,7 @@ var _ = Describe("Service", func() {
 				apidevice.CreateRequest{Devices: []device.Device{{
 					Rack:         svc.Rack.EmbeddedKey,
 					Name:         "Module",
-					Serial:       uuid.New().String(),
+					Serial:       new(uuid.New().String()),
 					ResourceName: uuid.New().String(),
 					Model:        "PXI-6255",
 					Status:       &device.Status{Message: "Connected"},
@@ -228,7 +228,7 @@ var _ = Describe("Service", func() {
 			res := MustSucceed(retrieve(
 				testutil.AuthedCtx(ctx, u),
 				apidevice.RetrieveRequest{
-					Where: &device.Where{Serial: &filter.String{Eq: &d.Serial}},
+					Where: &device.Where{Serial: &filter.String{Eq: d.Serial}},
 				},
 			))
 			Expect(res.Devices).To(BeEmpty())
@@ -241,7 +241,7 @@ var _ = Describe("Service", func() {
 			res := MustSucceed(retrieve(
 				testutil.AuthedCtx(ctx, u),
 				apidevice.RetrieveRequest{
-					Where:         &device.Where{Serial: &filter.String{Eq: &d.Serial}},
+					Where:         &device.Where{Serial: &filter.String{Eq: d.Serial}},
 					IncludeStatus: true,
 				},
 			))
@@ -505,7 +505,7 @@ var _ = Describe("Service", func() {
 					Update: device.Update{Variant: device.IdentityUpdate{
 						Identity: device.Identity{
 							Rack:         d.Rack,
-							Serial:       "02B",
+							Serial:       new("02B"),
 							ResourceName: d.ResourceName,
 							Model:        d.Model,
 						},
@@ -513,7 +513,7 @@ var _ = Describe("Service", func() {
 				},
 			))
 			got := retrieveDevice(ctx, d.Key)
-			Expect(got.Serial).To(Equal("02B"))
+			Expect(got.Serial).To(Equal(new("02B")))
 			Expect(got.Name).To(Equal(d.Name))
 			Expect(res.Device).To(Equal(got))
 		})

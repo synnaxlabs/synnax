@@ -64,37 +64,18 @@ START_TIMEOUT = sy.TimeSpan.MINUTE
 
 
 def prepare_bus(case: TestCase) -> dict[int, sy.Device]:
-    """Returns the slaves of the bus by position, once the Driver reports each slave in
-    SLAVES present at its position. Sets each 6xSTG to DC, as every task brings each
-    slave of the bus to OP. Skips the case if FAULT is set.
+    """Returns the slaves of the bus by position, once the embedded Driver reports each
+    slave in SLAVES present at its position. Sets each 6xSTG to DC, as every task brings
+    each slave of the bus to OP. Skips the case if FAULT is set.
 
     :raises TimeoutError: If the Driver does not report the slaves within 30 seconds.
     """
     if FAULT is not None:
         case.skip(FAULT)
     client = case.client
-    found: dict[int, sy.Device] = {}
-
-    def complete() -> dict[int, sy.Device] | None:
-        nonlocal found
-        devices = client.devices.retrieve(
-            makes=[sy.ethercat.MAKE], models=[sy.ethercat.MODEL], include_status=True
-        )
-        found = {}
-        for d in devices:
-            position = d.properties["position"]
-            assert isinstance(position, int)
-            if d.status is not None and d.status.variant == "success":
-                found[position] = d
-        names = [
-            found[p].name if p in found else None for p in range(1, len(SLAVES) + 1)
-        ]
-        return found if names == SLAVES else None
-
-    slaves = sy.poll(complete, timeout=_SCAN_TIMEOUT, interval=0.5)
-    if slaves is None:
-        names = {p: d.name for p, d in sorted(found.items())}
-        raise TimeoutError(f"Expected the slaves {SLAVES} present, but found {names}")
+    slaves = wait_for_slaves(
+        client, client.racks.retrieve_embedded_rack().key, dict(enumerate(SLAVES, 1))
+    )
     for pos in STGS:
         client.devices.dispatch(
             slaves[pos].key,
@@ -103,6 +84,40 @@ def prepare_bus(case: TestCase) -> dict[int, sy.Device]:
             ),
         )
         slaves[pos].properties["op_mode"] = STG_DC
+    return slaves
+
+
+def wait_for_slaves(
+    client: sy.Synnax, rack: int, names: dict[int, str]
+) -> dict[int, sy.Device]:
+    """Returns the slaves of a rack by position, once its Driver reports the slave of
+    each name in names present at its position.
+
+    :raises TimeoutError: If the Driver does not report the slaves within 30 seconds.
+    """
+    found: dict[int, sy.Device] = {}
+
+    def complete() -> dict[int, sy.Device] | None:
+        nonlocal found
+        devices = client.devices.retrieve(
+            makes=[sy.ethercat.MAKE],
+            models=[sy.ethercat.MODEL],
+            rack=rack,
+            include_status=True,
+        )
+        found = {}
+        for d in devices:
+            position = d.properties["position"]
+            assert isinstance(position, int)
+            if d.status is not None and d.status.variant == "success":
+                found[position] = d
+        present = {p: found[p].name for p in names if p in found}
+        return found if present == names else None
+
+    slaves = sy.poll(complete, timeout=_SCAN_TIMEOUT, interval=0.5)
+    if slaves is None:
+        got = {p: d.name for p, d in sorted(found.items())}
+        raise TimeoutError(f"Expected the slaves {names} present, but found {got}")
     return slaves
 
 
