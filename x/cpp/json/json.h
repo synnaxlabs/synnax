@@ -18,6 +18,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
@@ -33,6 +34,15 @@
 namespace x::json {
 
 using nlohmann::json;
+
+/// @brief counts the UTF-8 code points in a string, as a length rule does.
+/// @param s the UTF-8 string to count.
+/// @returns the number of code points in s.
+[[nodiscard]] inline std::size_t code_points(const std::string_view s) noexcept {
+    return std::ranges::count_if(s, [](const char c) {
+        return (static_cast<unsigned char>(c) & 0xC0) != 0x80;
+    });
+}
 
 /// @brief Type trait to detect std::vector types
 template<typename T>

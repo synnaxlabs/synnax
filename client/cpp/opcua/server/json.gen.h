@@ -108,13 +108,16 @@ inline x::json::json Connection::to_json() const {
 }
 
 inline Read Read::parse(x::json::Parser parser) {
-    return Read{
+    Read result{
         .key = parser.field<std::string>("key"),
         .node = parser.required_field<std::string>("node"),
         .field = parser.field<std::string>("field", ""),
         .index = parser.required_field<::synnax::channel::Key>("index"),
         .channel = parser.required_field<::synnax::channel::Key>("channel"),
     };
+    if (!parser.field_has_err("node") && result.node.size() > 4096)
+        parser.field_err("node", "must be at most 4096 bytes long");
+    return result;
 }
 
 inline x::json::json Read::to_json() const {
@@ -128,11 +131,14 @@ inline x::json::json Read::to_json() const {
 }
 
 inline Write Write::parse(x::json::Parser parser) {
-    return Write{
+    Write result{
         .key = parser.field<std::string>("key"),
         .node = parser.required_field<std::string>("node"),
         .channel = parser.required_field<::synnax::channel::Key>("channel"),
     };
+    if (!parser.field_has_err("node") && result.node.size() > 4096)
+        parser.field_err("node", "must be at most 4096 bytes long");
+    return result;
 }
 
 inline x::json::json Write::to_json() const {

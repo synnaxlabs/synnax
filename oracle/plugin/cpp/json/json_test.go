@@ -1566,6 +1566,54 @@ var _ = Describe("C++ JSON Plugin", func() {
 				)
 			})
 
+			It("Should check the length rules of each field", func() {
+				loader.Add("schemas/telem", `
+					@cpp output "x/cpp/telem"
+
+					DataType string {
+						@cpp hand
+					}
+				`)
+				source := `
+					import "schemas/telem"
+
+					@cpp output "out"
+
+					Config struct {
+						name string {
+							@validate min_length 3
+							@validate max_length 8
+							@validate max_bytes 16
+						}
+						label string? @validate min_length 1
+						host string {
+							@validate required
+							@validate min_length 1
+						}
+						data_type telem.DataType @validate max_length 12
+						fallback telem.DataType? @validate min_length 1
+						key bytes @validate min_length 32
+					}
+				`
+				resp := MustGenerate(source, "config", loader, jsonPlugin)
+				content := ExpectContent(resp, "out/json.gen.h")
+				content.ToContain(
+					`if (!parser.field_has_err("name") && x::json::code_points(result.name) < 3)
+        parser.field_err("name", "must be at least 3 characters long");`,
+					`if (!parser.field_has_err("name") && x::json::code_points(result.name) > 8)
+        parser.field_err("name", "must be at most 8 characters long");`,
+					`if (!parser.field_has_err("name") && result.name.size() > 16)
+        parser.field_err("name", "must be at most 16 bytes long");`,
+					`if (result.label.has_value() && !parser.field_has_err("label") && result.label->empty())
+        parser.field_err("label", "This field is required");`,
+					`x::json::code_points(result.data_type.name()) > 12`,
+					`if (result.fallback.has_value() && !parser.field_has_err("fallback") && result.fallback->name().empty())`,
+					`if (!parser.field_has_err("key") && result.key.size() < 32)
+        parser.field_err("key", "must be at least 32 bytes long");`,
+				)
+				content.ToNotContain("result.host.empty()")
+			})
+
 			It(
 				"Should wrap distinct string defaults in their constructors",
 				func() {

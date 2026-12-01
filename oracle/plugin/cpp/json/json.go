@@ -350,7 +350,8 @@ func (p *Plugin) processStruct(
 
 // ruleChecks returns the checks of the @validate rules on fields.
 func ruleChecks(fields []resolution.Field, data *templateData) []checkData {
-	return append(patternChecks(fields, data), numberChecks(fields, data)...)
+	checks := append(patternChecks(fields, data), numberChecks(fields, data)...)
+	return append(checks, lengthChecks(fields, data)...)
 }
 
 // lessThans returns the checks of the `@cpp validate lt` rules on the fields of s,
@@ -502,6 +503,78 @@ func numberValue(
 		return access + "hz()", literal
 	}
 	return value, literal
+}
+
+// lengthChecks returns the checks of the min_length, max_length, and max_bytes rules on
+// the string and bytes fields of fields.
+func lengthChecks(fields []resolution.Field, data *templateData) []checkData {
+	var checks []checkData
+	for _, f := range fields {
+		base := resolution.PrimitiveBase(f.Type, data.table)
+		if !resolution.IsStringPrimitive(base) && base != "bytes" {
+			continue
+		}
+		rules := validation.FieldRules(f, data.table)
+		value, guard := checkTarget(f)
+		access := "result." + memberName(f) + "."
+		if f.Optional {
+			access = "result." + memberName(f) + "->"
+		}
+		if telem.IsDataType(f.Type, data.table, "cpp") {
+			value = access + "name()"
+			access = value + "."
+		}
+		add := func(invalid, message string) {
+			checks = append(checks, checkData{
+				Invalid: guard + invalid,
+				Key:     casing.FieldSnake(f.Name),
+				Message: strconv.Quote(message),
+			})
+		}
+		if base == "bytes" {
+			if rules.MinLength != nil {
+				add(
+					fmt.Sprintf("%ssize() < %d", access, *rules.MinLength),
+					fmt.Sprintf("must be at least %d bytes long", *rules.MinLength),
+				)
+			}
+			continue
+		}
+		stringChecks(rules, value, access, add)
+	}
+	return checks
+}
+
+// stringChecks adds the length checks of rules on a string value to add, given the
+// prefix that accesses its members. A length counts UTF-8 code points. As in Go, a
+// min_length of 1 refuses an empty string unless required parse refuses it already.
+func stringChecks(
+	rules *validation.Rules,
+	value, access string,
+	add func(invalid, message string),
+) {
+	chars := fmt.Sprintf("x::json::code_points(%s)", value)
+	switch {
+	case rules.MinLength != nil && *rules.MinLength > 1:
+		add(
+			fmt.Sprintf("%s < %d", chars, *rules.MinLength),
+			fmt.Sprintf("must be at least %d characters long", *rules.MinLength),
+		)
+	case rules.MinLength != nil && *rules.MinLength == 1 && !rules.Required:
+		add(access+"empty()", "This field is required")
+	}
+	if rules.MaxLength != nil {
+		add(
+			fmt.Sprintf("%s > %d", chars, *rules.MaxLength),
+			fmt.Sprintf("must be at most %d characters long", *rules.MaxLength),
+		)
+	}
+	if rules.MaxBytes != nil {
+		add(
+			fmt.Sprintf("%ssize() > %d", access, *rules.MaxBytes),
+			fmt.Sprintf("must be at most %d bytes long", *rules.MaxBytes),
+		)
+	}
 }
 
 // numberLiteral renders n as a C++ literal.
