@@ -1465,8 +1465,11 @@ type failReadFS struct {
 
 func (fs *failReadFS) Open(name string, flag int) (xfs.File, error) {
 	f, err := fs.FS.Open(name, flag)
-	if err != nil || name == "index.domain" {
-		return f, err
+	if err != nil {
+		return nil, err
+	}
+	if name == "index.domain" {
+		return f, nil
 	}
 	return &failReadFile{File: f, fs: fs}, nil
 }
@@ -1527,4 +1530,51 @@ var _ = Describe("Domain lookup errors", func() {
 				Error().To(MatchError(ErrFault))
 		},
 	)
+})
+
+// failOpenFS fails every Open of the file named failName once armed.
+type failOpenFS struct {
+	xfs.FS
+	armed    atomic.Bool
+	failName string
+}
+
+func (fs *failOpenFS) Open(name string, flag int) (xfs.File, error) {
+	if fs.armed.Load() && name == fs.failName {
+		return nil, ErrFault
+	}
+	return fs.FS.Open(name, flag)
+}
+
+var _ = Describe("Domain reader reopen errors", func() {
+	It("Should return the error of a failed reopen", func(ctx SpecContext) {
+		fs := &failOpenFS{
+			FS:       MustSucceed(xfs.NewMem().Sub("index")),
+			failName: "2.domain",
+		}
+		db := MustOpen(domain.Open(domain.Config{
+			FS:              fs,
+			FileSize:        1 * telem.Byte,
+			Instrumentation: PanicLogger(),
+		}))
+		Expect(testutil.WriteDomain(
+			ctx,
+			db,
+			(1 * telem.SecondTS).Range(2*telem.SecondTS+1),
+			telem.NewSeriesSecondsTSV(1, 2).Data,
+		)).To(Succeed())
+		Expect(testutil.WriteDomain(
+			ctx,
+			db,
+			(3 * telem.SecondTS).Range(4*telem.SecondTS+1),
+			telem.NewSeriesSecondsTSV(3, 4).Data,
+		)).To(Succeed())
+		fs.armed.Store(true)
+		idx := &index.Domain{DB: db}
+		Expect(idx.Distance(
+			ctx,
+			(1 * telem.SecondTS).Range(4*telem.SecondTS),
+			!index.MustBeContinuous,
+		)).Error().To(MatchError(ErrFault))
+	})
 })
