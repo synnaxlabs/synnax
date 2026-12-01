@@ -185,6 +185,13 @@ linters:
     usetesting:
       os-setenv: true
       os-temp-dir: true
+    staticcheck:
+      # ST1000 (package comments) waits for its findings to be fixed.
+      checks: ["all", "-ST1000"]
+      dot-import-whitelist:
+        - github.com/onsi/ginkgo/v2
+        - github.com/onsi/gomega
+        - github.com/synnaxlabs/x/testutil
     testpackage:
       # Exempt no file and no package. "^$" matches no file name. An empty list would
       # fall back to the default of main, so the list holds a name no package has.

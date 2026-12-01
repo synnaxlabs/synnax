@@ -3404,14 +3404,14 @@ Node union on variant {
 
 				// User should have overridden output
 				userType := table.MustGet("user.User")
-				userTsDomain := userType.Domains["ts"]
-				userOutput, _ := userTsDomain.Expressions.Find("output")
+				userTSDomain := userType.Domains["ts"]
+				userOutput, _ := userTSDomain.Expressions.Find("output")
 				Expect(userOutput.Values[0].StringValue).To(Equal("client/ts/src/user"))
 
 				// Admin should have file-level output
 				adminType := table.MustGet("user.Admin")
-				adminTsDomain := adminType.Domains["ts"]
-				adminOutput, _ := adminTsDomain.Expressions.Find("output")
+				adminTSDomain := adminType.Domains["ts"]
+				adminOutput, _ := adminTSDomain.Expressions.Find("output")
 				Expect(
 					adminOutput.Values[0].StringValue,
 				).To(Equal("client/ts/src/default"))
