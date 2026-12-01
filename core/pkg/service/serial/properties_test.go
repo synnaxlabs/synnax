@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/serial"
 	"github.com/synnaxlabs/synnax/pkg/service/serial/port"
 	. "github.com/synnaxlabs/x/testutil"
@@ -29,6 +30,9 @@ var _ = Describe("Properties", func() {
 		Parity:      port.ParityEven,
 		StopBits:    port.StopBitsTwo,
 		FlowControl: port.FlowControlHardware,
+		Read: map[string]serial.ReadChannels{
+			"entry#message": {Index: 1, Channels: map[string]channel.Key{"/temp": 2}},
+		},
 	}
 	defaults := port.Line{
 		BaudRate:    9600,
@@ -48,6 +52,12 @@ var _ = Describe("Properties", func() {
 			"parity":       "even",
 			"stop_bits":    "2",
 			"flow_control": "hardware",
+			"read": map[string]any{
+				"entry#message": map[string]any{
+					"index":    float64(1),
+					"channels": map[string]any{"/temp": float64(2)},
+				},
+			},
 		}))
 	})
 

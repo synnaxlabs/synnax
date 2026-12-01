@@ -12,8 +12,10 @@
 #pragma once
 
 #include <string>
+#include <unordered_map>
 #include <vector>
 
+#include "client/cpp/channel/types.gen.h"
 #include "client/cpp/device/key.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/serial/port/types.gen.h"
@@ -22,16 +24,20 @@
 
 namespace synnax::serial {
 
-struct Properties;
+struct ReadChannels;
 struct ReadConfig;
 struct WriteConfig;
+struct Properties;
 
-/// @brief Properties configures the serial port of a serial device.
-struct Properties : public ::synnax::serial::port::Line {
-    /// @brief port is the path of the port, such as /dev/ttyUSB0 or COM3.
-    std::string port;
+/// @brief ReadChannels holds the channels that a deploy made for one message.
+struct ReadChannels {
+    /// @brief index is the index channel of the message's fields.
+    ::synnax::channel::Key index = ::synnax::channel::Key(0);
+    /// @brief channels maps the JSON Pointer of each field to the channel that holds
+    /// it.
+    std::unordered_map<std::string, ::synnax::channel::Key> channels = {};
 
-    static Properties parse(x::json::Parser parser);
+    static ReadChannels parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 
@@ -56,6 +62,19 @@ struct WriteConfig : public ::synnax::task::StartConfig {
     std::vector<::synnax::icd::WriteTarget> targets;
 
     static WriteConfig parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief Properties configures the serial port of a serial device.
+struct Properties : public ::synnax::serial::port::Line {
+    /// @brief port is the path of the port, such as /dev/ttyUSB0 or COM3.
+    std::string port;
+    /// @brief read holds the channels that deploying read tasks made for each message,
+    /// keyed by the key of the read entry and the key of the message joined as
+    /// <entry>#<message>. A retried deploy reuses them.
+    std::unordered_map<std::string, ReadChannels> read = {};
+
+    static Properties parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 }

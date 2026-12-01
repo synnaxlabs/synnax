@@ -20,6 +20,7 @@ describe("propertiesZ", () => {
       parity: "even",
       stopBits: "2",
       flowControl: "hardware",
+      read: { "entry#message": { index: 1, channels: { "/temp": 2 } } },
     };
     expect(serial.propertiesZ.parse(properties)).toEqual(properties);
   });
@@ -32,6 +33,7 @@ describe("propertiesZ", () => {
       parity: "odd",
       stopBits: "1",
       flowControl: "none",
+      read: {},
     });
   });
 

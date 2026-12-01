@@ -19,7 +19,7 @@ import "schemas/synnax/task"
 @ts output  "client/ts/src/serial"
 
 Properties struct extends serial_port.Line {
-    port string {
+    port string                    {
         @doc value           "is the path of the port, such as /dev/ttyUSB0 or COM3."
         @validate min_length 1
     }

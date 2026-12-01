@@ -52,10 +52,16 @@ func newIndexes() indexes {
 			Targets: func(e *Port) []rack.Key {
 				return []rack.Key{e.Rack}
 			},
-			Retarget: func(e *Port, to map[rack.Key]rack.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Port,
+				to map[rack.Key]rack.Key,
+			) error {
 				if t, ok := to[e.Rack]; ok {
 					e.Rack = t
 				}
+				return nil
 			},
 		}),
 		search: gorp.NewSearchIndex[Key, Port](
