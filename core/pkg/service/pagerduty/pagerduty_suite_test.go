@@ -116,7 +116,7 @@ func createRoutingKey(ctx context.Context, value string) secret.Key {
 		Base: secret.Base{Name: "Routing key"},
 	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return secretSvc.NewWriter(tx).Set(ctx, &s, []byte(value))
+		return secretSvc.NewWriter(tx).Create(ctx, &s, []byte(value))
 	})).To(Succeed())
 	return s.Base().Key
 }
@@ -131,7 +131,7 @@ func createFileRoutingKey(ctx context.Context, r rack.Key) secret.Key {
 		Rack:     r,
 	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return secretSvc.NewWriter(tx).Set(ctx, &s, nil)
+		return secretSvc.NewWriter(tx).Create(ctx, &s, nil)
 	})).To(Succeed())
 	return s.Base().Key
 }
@@ -139,11 +139,13 @@ func createFileRoutingKey(ctx context.Context, r rack.Key) secret.Key {
 // replaceRoutingKey replaces the value of the secret with the given key.
 func replaceRoutingKey(ctx context.Context, key secret.Key, value string) {
 	GinkgoHelper()
-	s := secret.Secret{Variant: secret.StoredSecret{
-		Base: secret.Base{Key: key, Name: "Routing key"},
-	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return secretSvc.NewWriter(tx).Set(ctx, &s, []byte(value))
+		_, err := secretSvc.NewWriter(tx).Apply(
+			ctx,
+			key,
+			secret.NewReplaceValueAction(secret.ReplaceValuePayload{Value: value}),
+		)
+		return err
 	})).To(Succeed())
 }
 

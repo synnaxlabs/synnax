@@ -69,8 +69,11 @@ func openServices(
 
 // merged concatenates every series into one.
 func merged(series []telem.Series) telem.Series {
-	ms := telem.MultiSeries{Series: series}
-	return telem.Series{DataType: series[0].DataType, Data: ms.Data()}
+	var dt telem.DataType
+	if len(series) > 0 {
+		dt = series[0].DataType
+	}
+	return telem.Series{DataType: dt, Data: telem.MultiSeries{Series: series}.Data()}
 }
 
 var _ = Describe("StreamIterator", Ordered, func() {

@@ -194,7 +194,7 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Creates the masters. The Core gives each new master an unknown status.
+   * Creates the masters. The Core gives each new master a pending status.
    * @throws {ValidationError} if a master is invalid, its rack does not exist, or a
    * master with its key exists.
    */

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { http, TimeSpan } from "@synnaxlabs/client";
+import { http, type secret, TimeSpan } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -16,13 +16,18 @@ import { afterAll, describe, expect, it } from "vitest";
 import { HTTP } from "@/feature/http";
 import { createRunningRack } from "@/platform/device/testutil";
 import { pressSaveTrigger, renderModalOpener } from "@/platform/modals/testutil";
+import { createSecret } from "@/platform/secret/testutil";
 import { commitFieldInput } from "@/platform/task/testutil";
 
 const client = createTestClient();
 
 describe("HTTP.Server.useConnectModal", () => {
   const created: http.server.Key[] = [];
-  afterAll(async () => await client.http.servers.delete(created));
+  const secrets: secret.Key[] = [];
+  afterAll(async () => {
+    await client.http.servers.delete(created);
+    await client.secrets.delete(secrets);
+  });
   // A running rack lets the form connect. Call it inside a test.
   const createServer = async (
     fields: Partial<http.server.New> = {},
@@ -155,5 +160,78 @@ describe("HTTP.Server.useConnectModal", () => {
     expect(await result()).toBe(server.key);
     const stored = await client.http.servers.retrieve({ key: server.key });
     expect(stored.address.port).toBeUndefined();
+  });
+
+  it("should keep the API key when it moves to a query parameter", async () => {
+    const key = await createSecret(client, secrets);
+    const server = await createServer({
+      auth: { type: "api_key_header", key: key.key, header: "X-API-Key" },
+    });
+    const { result } = await renderModalOpener(
+      HTTP.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    await screen.findByDisplayValue("X-API-Key");
+    fireEvent.click(screen.getByText("Query parameter"));
+    fireEvent.change(await screen.findByPlaceholderText("key"), {
+      target: { value: "api_key" },
+    });
+    pressSaveTrigger();
+    expect(await result()).toBe(server.key);
+    const stored = await client.http.servers.retrieve({ key: server.key });
+    expect(stored.auth).toEqual({
+      type: "api_key_query_param",
+      key: key.key,
+      parameter: "api_key",
+    });
+  });
+
+  it("should show and keep the bearer token secret of a server", async () => {
+    const token = await createSecret(client, secrets);
+    const server = await createServer({ auth: { type: "bearer", token: token.key } });
+    const { result } = await renderModalOpener(
+      HTTP.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    expect(await screen.findByText(token.name)).toBeTruthy();
+    const name = uniqueName("renamed");
+    fireEvent.change(screen.getByDisplayValue(server.name), {
+      target: { value: name },
+    });
+    pressSaveTrigger();
+    expect(await result()).toBe(server.key);
+    const stored = await client.http.servers.retrieve({ key: server.key });
+    expect(stored.auth).toEqual({ type: "bearer", token: token.key });
+  });
+
+  it("should save a basic auth user name with its password secret", async () => {
+    const password = await createSecret(client, secrets);
+    const server = await createServer({
+      auth: { type: "basic", username: "ops", password: password.key },
+    });
+    const { result } = await renderModalOpener(
+      HTTP.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    expect(await screen.findByText(password.name)).toBeTruthy();
+    fireEvent.change(screen.getByDisplayValue("ops"), { target: { value: "admin" } });
+    pressSaveTrigger();
+    expect(await result()).toBe(server.key);
+    const stored = await client.http.servers.retrieve({ key: server.key });
+    expect(stored.auth).toEqual({
+      type: "basic",
+      username: "admin",
+      password: password.key,
+    });
+  });
+
+  it("should ask for a username and password secret for basic auth", async () => {
+    await renderModalOpener(HTTP.Server.useConnectModal, [{}], { client });
+    fireEvent.click(await screen.findByText("Basic"));
+    expect(await screen.findByPlaceholderText("user@example.com")).toBeTruthy();
+    expect(screen.getByText("Password")).toBeTruthy();
   });
 });
