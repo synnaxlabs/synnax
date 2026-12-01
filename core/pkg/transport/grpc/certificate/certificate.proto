@@ -21,6 +21,10 @@ service CertificateRetrieveService {
   rpc Exec(api.certificate.pb.RetrieveRequest) returns (api.certificate.pb.RetrieveResponse);
 }
 
+service CertificateCreateService {
+  rpc Exec(CreateRequest) returns (CreateResponse);
+}
+
 service CertificateSetService {
   rpc Exec(SetRequest) returns (SetResponse);
 }
@@ -43,6 +47,14 @@ message Input {
   optional string private_key_file = 7;
   optional service.certificate.pb.Details details = 8;
   uint32 rack = 9;
+}
+
+message CreateRequest {
+  repeated Input certificates = 1;
+}
+
+message CreateResponse {
+  repeated service.certificate.pb.Certificate certificates = 1;
 }
 
 message SetRequest {

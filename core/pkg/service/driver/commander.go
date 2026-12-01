@@ -184,7 +184,7 @@ func checkSize(data msgpack.EncodedJSON) error {
 
 // Stop implements Task. It cancels the commands and waits for them to return. It writes
 // no status.
-func (c *Commander) Stop(bool) error {
+func (c *Commander) Stop() error {
 	c.commands.Lock()
 	sCtx, cancel := c.commands.sCtx, c.commands.cancel
 	c.commands.sCtx, c.commands.cancel = nil, nil

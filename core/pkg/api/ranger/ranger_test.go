@@ -781,13 +781,11 @@ var _ = Describe("Retrieve", func() {
 		withA, withB := createRange(ctx), createRange(ctx)
 		createRange(ctx)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Ranger.NewWriter(tx).
-				AddLabels(ctx, withA.Key, []label.Key{a.Key})
+			return svc.Ranger.NewWriter(tx).Apply(ctx, withA.Key, insertLabel(a.Key))
 		})).
 			To(Succeed())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Ranger.NewWriter(tx).
-				AddLabels(ctx, withB.Key, []label.Key{b.Key})
+			return svc.Ranger.NewWriter(tx).Apply(ctx, withB.Key, insertLabel(b.Key))
 		})).
 			To(Succeed())
 		res := MustSucceed(retrieve(authed(ctx), apiranger.RetrieveRequest{
@@ -959,3 +957,11 @@ var _ = Describe("Retrieve", func() {
 
 // labelColor is the color of the labels that the specs create.
 var labelColor = servicecolor.Ref{Variant: servicecolor.FixedRef{}}
+
+// insertLabel returns the action that adds the label to a range.
+func insertLabel(l label.Key) ranger.Action {
+	return ranger.NewInsertAction(ranger.InsertPayload{
+		Path:  []string{"labels"},
+		Value: l.String(),
+	})
+}
