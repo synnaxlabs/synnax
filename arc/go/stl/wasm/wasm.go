@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package wasm runs compiled Arc functions as runtime nodes. Each node calls a
+// WebAssembly function with its inputs and emits the outputs.
 package wasm
 
 import (

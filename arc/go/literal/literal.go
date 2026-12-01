@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package literal parses Arc literals into typed Go values. It converts numbers between
+// units and checks that each value fits its target type.
 package literal
 
 import (
