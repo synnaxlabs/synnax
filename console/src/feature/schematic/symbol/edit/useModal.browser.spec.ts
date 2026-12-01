@@ -14,7 +14,7 @@ import { Theming } from "@synnaxlabs/lyra/theming";
 import { theming } from "@synnaxlabs/pluto/ether";
 import { color, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { createElement, type ReactElement } from "react";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { page, server, userEvent } from "vitest/browser";
@@ -35,6 +35,7 @@ import {
   getPreviewTransformWrapper,
   getStateStrip,
   getTreeItem,
+  isShapeHovered,
   isShapeMarked,
   SYMBOL_FILE_DROP_PROMPT,
   symbolNames,
@@ -3078,26 +3079,22 @@ describe("Schematic.Symbol.Edit.useModal", () => {
     });
 
     it("drops the hover of a shape item that leaves the tree under the pointer", async () => {
-      await openPainted({
-        drawing: { type: "svg", markup: TWO_RECTS },
-        parts: [{ ...BODY, selectors: ["#a", "#b"] }],
+      await openPainted({ drawing: { type: "svg", markup: TWO_RECTS } });
+      const item = await waitFor(() => getTreeItem("A", 2));
+      await act(async () => {
+        fireEvent.mouseEnter(item);
       });
-      const remove = await waitFor(
-        () =>
-          screen.getAllByRole("button", {
-            name: /^Remove .* from Body$/,
-            hidden: true,
-          })[0],
-      );
-      const item = remove.closest<HTMLElement>("[role=treeitem]");
-      assertDefined(item, "the remove button is in no tree item");
-      const hovered = () =>
-        document.querySelectorAll(".console-schematic__svg-region--hovered").length;
-      fireEvent.mouseEnter(item);
-      await waitFor(() => expect(hovered()).toBeGreaterThan(0));
+      await waitFor(() => expect(isShapeHovered(getPreviewShape("#a"))).toBe(true));
       // A click sends no mouse leave, the same as a drag that moves the item away.
-      fireEvent.click(remove);
-      await waitFor(() => expect(hovered()).toBe(0));
+      await act(async () => {
+        fireEvent.click(
+          within(item).getByRole("button", {
+            name: "Remove A from Body",
+            hidden: true,
+          }),
+        );
+      });
+      await waitFor(() => expect(isShapeHovered(getPreviewShape("#a"))).toBe(false));
     });
   });
 });

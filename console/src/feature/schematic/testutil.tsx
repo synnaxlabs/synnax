@@ -295,6 +295,10 @@ export const getPaintHex = (label: string): string | undefined => {
 export const isShapeMarked = (shape: Element): boolean =>
   shape.classList.contains("console-schematic__svg-region--selected");
 
+/** Reports whether the preview of the symbol editor marks shape as hovered. */
+export const isShapeHovered = (shape: Element): boolean =>
+  shape.classList.contains("console-schematic__svg-region--hovered");
+
 /** Returns the symbol-edit preview overlay handles with the given orientation. */
 export const getOverlayHandles = (
   container: ParentNode,
