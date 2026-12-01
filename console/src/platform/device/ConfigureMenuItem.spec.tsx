@@ -9,6 +9,7 @@
 
 import type { device, Synnax } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
+import { record } from "@synnaxlabs/x";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, type Mock, vi } from "vitest";
 
@@ -23,6 +24,7 @@ import { createSelection } from "@/platform/tree/testutil";
 const ADAPTER = Device.createLegacyAdapter({
   make: "acme",
   zeroProperties: {},
+  schemas: { properties: record.unknownZ() },
   suggestIdentifiers: () => [],
 });
 const ConfigureMenuItem = Device.createConfigureMenuItem(ADAPTER);

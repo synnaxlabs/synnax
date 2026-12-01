@@ -181,7 +181,7 @@ describe("range", () => {
         timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
       });
       await responded;
-      await client.labels.label(ranger.resourceID(key), [lbl.key]);
+      await client.ranges.editLabels(key, { added: [lbl.key] });
       await expect
         .poll(() => expectLive(local.ranges.watch(key).getCached()).labels)
         .toContain(lbl.key);
@@ -964,7 +964,7 @@ describe("cached reads", () => {
       const off = client.ranges.watch(rng.key).onChange(vi.fn());
       try {
         await client.ranges.retrieve(rng.key);
-        await remote.labels.label(rng.resourceID, [lbl.key]);
+        await remote.ranges.editLabels(rng.key, { added: [lbl.key] });
         await expect
           .poll(() => {
             const cached = client.ranges.watch(rng.key).getCached();
@@ -1128,7 +1128,7 @@ describe("cached reads", () => {
         color: { type: "fixed", value: "#FF0000" },
       });
       const labeled = await createRange();
-      await client.labels.label(ranger.resourceID(labeled.key), [lbl.key]);
+      await client.ranges.editLabels(labeled.key, { added: [lbl.key] });
       const handler = vi.fn();
       const list = client.ranges.watch({ where: { labels: [lbl.key] } });
       const off = list.onChange(handler);
@@ -1136,11 +1136,11 @@ describe("cached reads", () => {
         const initial = await list.retrieve();
         expect(initial.records.map((r) => r.key)).toEqual([labeled.key]);
         const late = await createRange();
-        await client.labels.label(ranger.resourceID(late.key), [lbl.key]);
+        await client.ranges.editLabels(late.key, { added: [lbl.key] });
         await expect
           .poll(() => list.getCached()?.records.some((r) => r.key === late.key))
           .toBe(true);
-        await client.labels.remove(ranger.resourceID(labeled.key), [lbl.key]);
+        await client.ranges.editLabels(labeled.key, { removed: [lbl.key] });
         await expect
           .poll(() => list.getCached()?.records.every((r) => r.key !== labeled.key))
           .toBe(true);

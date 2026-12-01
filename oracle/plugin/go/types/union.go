@@ -311,7 +311,9 @@ func processVariant(
 		data,
 		validateRule,
 	)
-	vd.Receiver = receiverName(vd.TypeName, hasSliceRecurse(vd.ValidateRecurse))
+	vd.Receiver = receiverName(
+		vd.TypeName, hasLoops(vd.ValidateRecurse, vd.ConstraintChecks),
+	)
 	vd.NeedsValidate = len(vd.ValidateRecurse) > 0 ||
 		len(vd.EnumChecks) > 0 || len(vd.ConstraintChecks) > 0
 	addRecurseImports(vd.ValidateRecurse, data)
@@ -372,6 +374,9 @@ func processInlineVariant(
 		}
 		if chk, ok := goPatternCheck(f, parent, data); ok {
 			vd.ConstraintChecks = append(vd.ConstraintChecks, chk)
+		}
+		if !defaultOnly.Contains(f.Name) {
+			vd.ConstraintChecks = append(vd.ConstraintChecks, itemChecks(f, data)...)
 		}
 	}
 	vd.DefaultGroups = goDefaultGroups(inlineFields, data)

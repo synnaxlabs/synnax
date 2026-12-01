@@ -217,6 +217,11 @@ class TestOPCReadTask:
         )
         assert task.config.model_dump()["sampling"] == {"type": "array", "size": 5}
 
+    def test_read_config_rejects_zero_sample_rate(self) -> None:
+        """Should reject a sample rate of 0, which the task read config forbids."""
+        with pytest.raises(ValidationError, match="sample_rate"):
+            sy.opcua.ReadConfig(device="some-device-key", sample_rate=sy.Rate(0))
+
     def test_array_sampling_rejects_zero_size(self) -> None:
         """Should reject an array size of 0."""
         with pytest.raises(ValidationError):

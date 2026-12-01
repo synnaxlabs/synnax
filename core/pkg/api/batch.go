@@ -17,6 +17,7 @@ const (
 	PathGroupCreate             = "/group/create"
 	PathGroupDelete             = "/group/delete"
 	PathStatusSet               = "/status/set"
+	PathStatusDispatch          = "/status/dispatch"
 	PathLabelSet                = "/label/set"
 	PathLabelRemove             = "/label/remove"
 	PathArcDirectoryCreate      = "/arc/directory/create"
@@ -42,8 +43,6 @@ const (
 	PathRackDispatch            = "/rack/dispatch"
 	PathTaskDispatch            = "/task/dispatch"
 	PathDeviceDispatch          = "/device/dispatch"
-	PathPolicyDispatch          = "/access/policy/dispatch"
-	PathRoleDispatch            = "/access/role/dispatch"
 	PathArcDispatch             = "/arc/dispatch"
 	PathArcDirectoryDispatch    = "/arc/directory/dispatch"
 	PathViewDispatch            = "/view/dispatch"
@@ -66,6 +65,7 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathGroupCreate:             batch.Route(l.Group.Create),
 		PathGroupDelete:             batch.Route(l.Group.Delete),
 		PathStatusSet:               batch.Route(l.Status.Set),
+		PathStatusDispatch:          batch.Route(l.Status.Dispatch),
 		PathLabelSet:                batch.Route(l.Label.Add),
 		PathLabelRemove:             batch.Route(l.Label.Remove),
 		PathArcDirectoryCreate:      batch.Route(l.Arc.CreateDirectory),
@@ -91,8 +91,6 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathRackDispatch:            batch.Route(l.Rack.Dispatch),
 		PathTaskDispatch:            batch.Route(l.Task.Dispatch),
 		PathDeviceDispatch:          batch.Route(l.Device.Dispatch),
-		PathPolicyDispatch:          batch.Route(l.Policy.Dispatch),
-		PathRoleDispatch:            batch.Route(l.Role.Dispatch),
 		PathArcDispatch:             batch.Route(l.Arc.Dispatch),
 		PathArcDirectoryDispatch:    batch.Route(l.Arc.DispatchDirectory),
 		PathViewDispatch:            batch.Route(l.View.Dispatch),

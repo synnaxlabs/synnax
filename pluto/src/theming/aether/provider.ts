@@ -28,6 +28,8 @@ export const fontSpecZ = z.object({
   url: z.string(),
   /** If true, the face draws digits at one width. */
   tabular: z.boolean().default(false),
+  /** Pins a variable font to one weight, as if it were that static weight. */
+  weight: z.number().optional(),
 });
 export interface FontSpec extends z.input<typeof fontSpecZ> {}
 
@@ -57,8 +59,9 @@ export class Provider extends aether.Composite<typeof providerStateZ> {
     if (typeof FontFace === "undefined" || this.state.fontURLs.length === 0) return;
     const fonts = fontSet();
     await Promise.all(
-      this.state.fontURLs.map(async ({ name, url, tabular }) => {
-        const descriptors = tabular ? TABULAR_DESCRIPTORS : DESCRIPTORS;
+      this.state.fontURLs.map(async ({ name, url, tabular, weight }) => {
+        let descriptors = tabular ? TABULAR_DESCRIPTORS : DESCRIPTORS;
+        if (weight != null) descriptors = { ...descriptors, weight: weight.toString() };
         const face = new FontFace(name, `url(${url})`, descriptors);
         try {
           await face.load();
