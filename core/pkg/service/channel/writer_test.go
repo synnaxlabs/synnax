@@ -1512,12 +1512,11 @@ var _ = Describe("Writer", func() {
 						10*telem.SecondTS,
 						telem.NewSeriesSecondsTSV(10, 11, 12),
 					)).To(Succeed())
-					w := MustSucceed(
-						dist.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
-							Start:    20 * telem.SecondTS,
-							Channels: []cesium.ChannelKey{uint32(open)},
-						}),
-					)
+					w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
+						Keys:           channel.Keys{open},
+						Start:          20 * telem.SecondTS,
+						ControlSubject: testSubject,
+					}))
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return svc.NewWriter(tx).DeleteMany(
 							ctx,
@@ -1543,6 +1542,41 @@ var _ = Describe("Writer", func() {
 						11*telem.SecondTS,
 						12*telem.SecondTS,
 					))
+				},
+			)
+			It(
+				"Should delete a channel that an iterator reads, while the iterator "+
+					"is open",
+				func(ctx SpecContext) {
+					ch := channel.Channel{
+						Name:        UniqueChannelName(),
+						DataType:    telem.TimestampT,
+						IsIndex:     true,
+						Leaseholder: 1,
+					}
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.NewWriter(tx).Create(ctx, &ch)
+					})).To(Succeed())
+					Expect(dist.Storage.TS.WriteSeries(
+						ctx,
+						uint32(ch.Key()),
+						10*telem.SecondTS,
+						telem.NewSeriesSecondsTSV(10, 11, 12),
+					)).To(Succeed())
+					i := MustSucceed(dist.Storage.TS.OpenIterator(cesium.IteratorConfig{
+						Bounds:   telem.TimeRangeMax,
+						Channels: []cesium.ChannelKey{uint32(ch.Key())},
+					}))
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.NewWriter(tx).Delete(ctx, ch.Key(), false)
+					})).To(Succeed())
+					Expect(svc.NewRetrieve().
+						Where(channel.MatchKeys(ch.Key())).
+						Exists(ctx, db)).To(BeFalse())
+					Expect(i.SeekFirst()).To(BeTrue())
+					Expect(i.Next(cesium.AutoSpan)).To(BeTrue())
+					Expect(i.Value().Get(uint32(ch.Key())).Len()).To(BeEquivalentTo(3))
+					Expect(i.Close()).To(Succeed())
 				},
 			)
 		})

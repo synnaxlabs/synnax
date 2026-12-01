@@ -1059,7 +1059,7 @@ func nameExists(name string, i int) error {
 }
 
 func (w Writer) delete(ctx context.Context, keys Keys, allowInternal bool) error {
-	if err := w.claimLeasedVirtual(ctx, keys); err != nil {
+	if err := w.claim(ctx, keys); err != nil {
 		return err
 	}
 	if err := w.svc.table.NewDelete().
@@ -1077,10 +1077,7 @@ func (w Writer) delete(ctx context.Context, keys Keys, allowInternal bool) error
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	gorp.BeforeCommit(w.tx, func(ctx context.Context) error {
-		if err := w.svc.deleteStorage(keys); err != nil {
-			return err
-		}
+	gorp.BeforeCommit(w.tx, func(context.Context) error {
 		w.svc.mu.Lock()
 		w.svc.mu.externalNonVirtualSet.Remove(keys...)
 		w.svc.mu.Unlock()
@@ -1089,10 +1086,11 @@ func (w Writer) delete(ctx context.Context, keys Keys, allowInternal bool) error
 	return nil
 }
 
-// claimLeasedVirtual claims the leased virtual channels of keys for the delete of the
-// transaction, until the transaction ends. Cesium refuses the delete of a stored
-// channel that a writer holds, and a free channel has no hold.
-func (w Writer) claimLeasedVirtual(ctx context.Context, keys Keys) error {
+// claim claims the stored and leased virtual channels of keys for the delete of the
+// transaction, until the transaction ends. Once the transaction commits, it deletes
+// their storage before it releases the claim. A free channel has no storage and no
+// hold.
+func (w Writer) claim(ctx context.Context, keys Keys) error {
 	var existing []Channel
 	if err := w.svc.table.NewRetrieve().
 		Where(gorp.MatchKeys[Key, Channel](keys...)).
@@ -1101,20 +1099,25 @@ func (w Writer) claimLeasedVirtual(ctx context.Context, keys Keys) error {
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	var leased Keys
+	var held Keys
 	for _, c := range existing {
-		if c.Virtual && !c.Key().Free() {
-			leased = append(leased, c.Key())
+		if !c.Key().Free() {
+			held = append(held, c.Key())
 		}
 	}
-	if len(leased) == 0 {
+	if len(held) == 0 {
 		return nil
 	}
-	release, err := w.svc.cfg.Framer.ClaimDelete(leased)
+	release, err := w.svc.cfg.Framer.ClaimDelete(held)
 	if err != nil {
 		return err
 	}
-	gorp.AfterEnd(w.tx, func(bool) { release() })
+	gorp.AfterEnd(w.tx, func(committed bool) {
+		if committed {
+			w.svc.deleteStorage(ctx, held)
+		}
+		release()
+	})
 	return nil
 }
 

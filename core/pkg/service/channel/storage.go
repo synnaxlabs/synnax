@@ -9,11 +9,35 @@
 
 package channel
 
-import "github.com/samber/lo"
+import (
+	"context"
 
-// deleteStorage deletes the storage channels for the provided keys. Free channels have
-// no storage registration and are skipped. It does not touch channel metadata.
-func (s *Service) deleteStorage(keys Keys) error {
-	stored := lo.Reject(keys, func(key Key, _ int) bool { return key.Free() })
-	return s.cfg.TS.Delete(stored.Uint32())
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/telem"
+	"go.uber.org/zap"
+)
+
+// deleteStorage deletes the storage of keys, whose records a delete removed. A failed
+// delete logs its error and sets an error status, since the records are gone.
+func (s *Service) deleteStorage(ctx context.Context, keys Keys) {
+	err := s.cfg.TS.Delete(keys.Uint32())
+	if err == nil {
+		return
+	}
+	s.cfg.L.Error("failed to delete the storage of deleted channels", zap.Error(err))
+	stat := status.Status[any]{
+		Variant:     status.VariantError,
+		Message:     "Failed to delete the data of deleted channels",
+		Description: err.Error(),
+		Time:        telem.Now(),
+	}
+	if err = s.db.WithTx(ctx, func(tx gorp.Tx) error {
+		return s.cfg.Status.NewWriter(tx).Set(ctx, &stat)
+	}); err != nil {
+		s.cfg.L.Error(
+			"failed to set the status of a failed storage delete",
+			zap.Error(err),
+		)
+	}
 }
