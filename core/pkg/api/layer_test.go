@@ -762,8 +762,9 @@ var _ = Describe("BindTo", func() {
 		})).To(Succeed())
 		keys := channel.Keys{index.Key(), data.Key()}
 		w := MustSucceed(svc.Framer.OpenWriter(ctx, framer.WriterConfig{
-			Start: telem.SecondTS,
-			Keys:  keys,
+			ControlSubject: testSubject,
+			Start:          telem.SecondTS,
+			Keys:           keys,
 		}))
 		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 			telem.NewSeriesSecondsTSV(1, 2, 3),
