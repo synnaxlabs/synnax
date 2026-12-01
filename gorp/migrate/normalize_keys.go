@@ -34,10 +34,7 @@ func NormalizeKeys[K gorp.Key, E gorp.Entry[K]](legacyTypeName string) gorp.Migr
 		normalizeKeysKey,
 		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) (err error) {
 			codec := key.NewCodec[K](key.Prefix[E]())
-			oldPrefix, err := key.LegacyPrefix(legacyTypeName)
-			if err != nil {
-				return err
-			}
+			oldPrefix := key.LegacyPrefix(legacyTypeName)
 			if string(oldPrefix) == string(codec.Prefix()) {
 				return nil
 			}

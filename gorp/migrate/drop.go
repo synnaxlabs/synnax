@@ -41,16 +41,13 @@ func Drop[K gorp.Key](migrationKey, typeName string) gorp.Migration {
 			if err != nil {
 				return err
 			}
-			legacy, err := key.LegacyPrefix(typeName)
-			if err != nil {
-				return err
-			}
+			legacy := key.LegacyPrefix(typeName)
 			legacyKeys, err := deletePrefix(
 				ctx,
 				tx,
 				legacy,
 				func(b []byte) (k K, err error) {
-					err = msgpack.Codec.Decode(b[len(legacy):], &k)
+					err = msgpack.Decoder.Decode(b[len(legacy):], &k)
 					return k, err
 				},
 			)

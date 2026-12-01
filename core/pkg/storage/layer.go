@@ -291,7 +291,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	l.Gorp = gorp.Wrap(
 		l.KV,
-		gorp.WithCodec(encoding.NewDecodeFallbackCodec(orc.Codec, msgpack.Codec)),
+		gorp.WithCodec(encoding.NewDecodeFallbackCodec(orc.Codec, msgpack.Decoder)),
 		gorp.WithInstrumentation(cfg.Child("gorp")),
 	)
 

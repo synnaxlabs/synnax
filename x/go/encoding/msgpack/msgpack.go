@@ -11,85 +11,64 @@ package msgpack
 
 import (
 	"bytes"
+	"encoding/binary"
 	"io"
 	"math"
 	"strconv"
 
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/http"
 	"github.com/vmihailenco/msgpack/v5"
 )
 
-// Codec is a MessagePack implementation of http.Codec. It names struct fields as
-// Marshal and Unmarshal do.
-var Codec http.Codec = &codec{}
-
-// structTag names a struct field that has no msgpack tag. Stored MessagePack used the
-// same names as JSON.
-const structTag = "json"
-
-// Marshal encodes v as MessagePack. A struct field without a msgpack tag takes its name
-// from its json tag.
-func Marshal(v any) ([]byte, error) {
-	var buf bytes.Buffer
-	if err := encode(&buf, v); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
+// Decoder decodes MessagePack that earlier releases stored. A struct field without a
+// msgpack tag takes its name from its json tag.
+var Decoder encoding.Decoder = decoder{}
 
 // Unmarshal decodes MessagePack data into v. A struct field without a msgpack tag
 // takes its name from its json tag.
 func Unmarshal(data []byte, v any) error { return decode(bytes.NewReader(data), v) }
 
-func encode(w io.Writer, v any) error {
-	enc := msgpack.GetEncoder()
-	defer msgpack.PutEncoder(enc)
-	enc.Reset(w)
-	enc.SetCustomStructTag(structTag)
-	return enc.Encode(v)
-}
-
 func decode(r io.Reader, v any) error {
 	dec := msgpack.GetDecoder()
 	defer msgpack.PutDecoder(dec)
 	dec.Reset(r)
-	dec.SetCustomStructTag(structTag)
+	dec.SetCustomStructTag("json")
 	return dec.Decode(v)
 }
 
-type codec struct{}
+type decoder struct{}
 
-func (*codec) ContentType() string { return "application/msgpack" }
-
-func (*codec) Decode(data []byte, value any) error {
+func (decoder) Decode(data []byte, value any) error {
 	if err := Unmarshal(data, value); err != nil {
 		return encoding.SugarDecodingError(value, err)
 	}
 	return nil
 }
 
-func (*codec) DecodeStream(r io.Reader, value any) error {
+func (decoder) DecodeStream(r io.Reader, value any) error {
 	if err := decode(r, value); err != nil {
 		return encoding.SugarDecodingError(value, err)
 	}
 	return nil
 }
 
-func (*codec) Encode(value any) ([]byte, error) {
-	b, err := Marshal(value)
-	if err != nil {
-		return nil, encoding.SugarEncodingError(value, err)
+// EncodeString returns s encoded as a MessagePack string, the form in which earlier
+// releases wrote key prefixes.
+func EncodeString(s string) []byte {
+	n := len(s)
+	b := make([]byte, 0, n+5)
+	switch {
+	case n < 32:
+		b = append(b, 0xa0|byte(n))
+	case n <= math.MaxUint8:
+		b = append(b, 0xd9, byte(n))
+	case n <= math.MaxUint16:
+		b = binary.BigEndian.AppendUint16(append(b, 0xda), uint16(n))
+	default:
+		b = binary.BigEndian.AppendUint32(append(b, 0xdb), uint32(n))
 	}
-	return b, nil
-}
-
-func (*codec) EncodeStream(w io.Writer, value any) error {
-	if err := encode(w, value); err != nil {
-		return encoding.SugarEncodingError(value, err)
-	}
-	return nil
+	return append(b, s...)
 }
 
 // UnmarshalUint32 decodes a MessagePack value into a uint32, handling type coercion

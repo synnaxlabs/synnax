@@ -101,6 +101,24 @@ var _ = Describe("Migration", func() {
 		},
 	)
 
+	It("Should give a non-hex v0 color no color", func(ctx SpecContext) {
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		seed := seedV0(ctx, db, v0.Symbol{
+			Key:  uuid.New(),
+			Name: "named",
+			Data: map[string]any{
+				"svg": "<svg/>",
+				"states": []any{map[string]any{"key": "on", "regions": []any{
+					map[string]any{"key": "body", "stroke_color": "red"},
+				}}},
+			},
+		})
+
+		region := retrieveMigrated(ctx, db, seed.Key).Data.States[0].Regions[0]
+		Expect(region.StrokeColor).To(BeNil())
+	})
+
 	It("Should default the scale when unset in v0 data", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)

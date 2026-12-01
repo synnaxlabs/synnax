@@ -16,25 +16,31 @@ import (
 	"github.com/synnaxlabs/x/errors"
 )
 
-type decodeFallbackCodec struct{ codecs []Codec }
+type decodeFallbackCodec struct {
+	base     Codec
+	decoders []Decoder
+}
 
-// NewDecodeFallbackCodec creates a new Codec that wraps the given Codec and falls back
-// to the next Codec in the chain if the first Codec fails to decode a value.
-func NewDecodeFallbackCodec(base Codec, codecs ...Codec) Codec {
-	return &decodeFallbackCodec{codecs: append([]Codec{base}, codecs...)}
+// NewDecodeFallbackCodec returns a Codec that encodes with base. It decodes with base,
+// then with each fallback in order, until one succeeds.
+func NewDecodeFallbackCodec(base Codec, fallbacks ...Decoder) Codec {
+	return &decodeFallbackCodec{
+		base:     base,
+		decoders: append([]Decoder{base}, fallbacks...),
+	}
 }
 
 func (f *decodeFallbackCodec) Encode(value any) ([]byte, error) {
-	return f.codecs[0].Encode(value)
+	return f.base.Encode(value)
 }
 
 func (f *decodeFallbackCodec) EncodeStream(w io.Writer, value any) error {
-	return f.codecs[0].EncodeStream(w, value)
+	return f.base.EncodeStream(w, value)
 }
 
 func (f *decodeFallbackCodec) Decode(data []byte, value any) error {
 	var errs []error
-	for _, c := range f.codecs {
+	for _, c := range f.decoders {
 		if err := c.Decode(data, value); err != nil {
 			errs = append(errs, err)
 		} else {
@@ -52,7 +58,7 @@ func (f *decodeFallbackCodec) DecodeStream(r io.Reader, value any) error {
 		return err
 	}
 	var errs []error
-	for _, c := range f.codecs {
+	for _, c := range f.decoders {
 		if err = c.DecodeStream(bytes.NewReader(data), value); err != nil {
 			errs = append(errs, err)
 		} else {

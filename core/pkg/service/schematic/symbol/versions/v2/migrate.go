@@ -16,8 +16,8 @@ import (
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/legacy"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v0"
+	color "github.com/synnaxlabs/x/color/versions/v0"
 	"github.com/synnaxlabs/x/defaults"
-	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 )
 
@@ -35,16 +35,34 @@ func migrateSymbol(ctx context.Context, old v0.Symbol) (Symbol, error) {
 			delete(old.Data, "scale_stroke")
 			old.Data["stroke_scaled"] = v
 		}
-		b, err := xmsgpack.Marshal(old.Data)
-		if err != nil {
-			return Symbol{}, errors.Wrap(err, "encode v0 symbol data")
-		}
-		if err = xmsgpack.Unmarshal(b, &out.Data); err != nil {
+		dropInvalidColors(map[string]any(old.Data))
+		if err = old.Data.Unmarshal(&out.Data); err != nil {
 			return Symbol{}, errors.Wrap(err, "decode v0 symbol data")
 		}
 	}
 	// A v0 blob cannot tell an absent field from a zero one.
 	return defaults.Fill(out), nil
+}
+
+// dropInvalidColors deletes each color string that is not hex. Before v0.52 a color was
+// a free string, and such a string meant no color.
+func dropInvalidColors(v any) {
+	switch t := v.(type) {
+	case map[string]any:
+		for k, val := range t {
+			if s, ok := val.(string); ok && (k == "stroke_color" || k == "fill_color") {
+				if _, err := color.FromHex(s); err != nil {
+					delete(t, k)
+				}
+				continue
+			}
+			dropInvalidColors(val)
+		}
+	case []any:
+		for _, val := range t {
+			dropInvalidColors(val)
+		}
+	}
 }
 
 // SpecFromConsole lifts the frozen Console export's specification into the current

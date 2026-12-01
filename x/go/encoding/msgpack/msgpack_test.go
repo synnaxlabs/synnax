@@ -11,10 +11,12 @@ package msgpack_test
 
 import (
 	"bytes"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -32,9 +34,9 @@ func (*rejected) DecodeMsgpack(*msgpack.Decoder) error {
 	return errors.Wrap(validate.ErrValidation, "rejected")
 }
 
-var _ = Describe("Codec", func() {
+var _ = Describe("Decoder", func() {
 	It("Should keep a validation error in the error chain", func() {
-		err := xmsgpack.Codec.Decode([]byte{0x80}, &rejected{})
+		err := xmsgpack.Decoder.Decode([]byte{0x80}, &rejected{})
 		Expect(err).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("failed to decode")),
@@ -44,52 +46,46 @@ var _ = Describe("Codec", func() {
 	})
 
 	It("Should name the decoded type when a stream does not decode", func() {
-		Expect(xmsgpack.Codec.DecodeStream(bytes.NewReader([]byte{0xc1}), &toEncode{})).
-			To(MatchError(ContainSubstring("failed to decode msgpack_test.toEncode")))
+		Expect(xmsgpack.Decoder.DecodeStream(
+			bytes.NewReader([]byte{0xc1}),
+			&toEncode{},
+		)).To(MatchError(ContainSubstring("failed to decode msgpack_test.toEncode")))
 	})
 
-	Describe("ContentType", func() {
-		It("Should report the MessagePack content type", func() {
-			Expect(xmsgpack.Codec.ContentType()).To(Equal("application/msgpack"))
-		})
-	})
-	It("Should encode and decode", func() {
-		b := MustSucceed(xmsgpack.Codec.Encode(toEncode{1}))
+	It("Should decode a value and a stream", func() {
+		b := MustSucceed(msgpack.Marshal(toEncode{1}))
 		var d toEncode
-		Expect(xmsgpack.Codec.Decode(b, &d)).To(Succeed())
+		Expect(xmsgpack.Decoder.Decode(b, &d)).To(Succeed())
 		Expect(d).To(Equal(toEncode{1}))
 		var d2 toEncode
-		Expect(xmsgpack.Codec.DecodeStream(bytes.NewReader(b), &d2)).To(Succeed())
+		Expect(xmsgpack.Decoder.DecodeStream(bytes.NewReader(b), &d2)).To(Succeed())
 		Expect(d2).To(Equal(toEncode{1}))
 	})
-	It("Should add error info with custom type", func() {
-		type custom struct {
-			Chan  chan int
-			Value int
-		}
-		Expect(xmsgpack.Codec.Encode(custom{Chan: make(chan int)})).Error().
-			To(MatchError(
-				SatisfyAll(
-					ContainSubstring("failed to encode value"),
-					ContainSubstring("kind=struct, type=msgpack_test.custom"),
-				),
-			))
-	})
-	It("Should include a stack trace on encoding errors", func() {
-		_, err := xmsgpack.Codec.Encode(make(chan int))
-		Expect(err).To(MatchError(ContainSubstring("failed to encode value")))
-		stack := errors.GetStackTrace(err)
-		Expect(stack.String()).ToNot(BeEmpty())
-		Expect(stack.String()).To(ContainSubstring(".go"))
-	})
+
 	It("Should include a stack trace on decoding errors", func() {
 		var d toEncode
-		err := xmsgpack.Codec.Decode([]byte("invalid"), &d)
+		err := xmsgpack.Decoder.Decode([]byte("invalid"), &d)
 		Expect(err).To(MatchError(ContainSubstring("failed to decode")))
 		stack := errors.GetStackTrace(err)
 		Expect(stack.String()).ToNot(BeEmpty())
 		Expect(stack.String()).To(ContainSubstring(".go"))
 	})
+})
+
+var _ = Describe("EncodeString", func() {
+	DescribeTable("Should encode a string as the MessagePack library does",
+		func(n int) {
+			s := strings.Repeat("a", n)
+			Expect(xmsgpack.EncodeString(s)).To(Equal(MustSucceed(msgpack.Marshal(s))))
+		},
+		Entry("empty", 0),
+		Entry("longest fixstr", 31),
+		Entry("shortest str8", 32),
+		Entry("longest str8", 255),
+		Entry("shortest str16", 256),
+		Entry("longest str16", 65535),
+		Entry("shortest str32", 65536),
+	)
 })
 
 var _ = Describe("Struct tags", func() {
@@ -108,14 +104,14 @@ var _ = Describe("Struct tags", func() {
 	It("Should decode a pre-Orc row by the json tags", func() {
 		row := preOrcRow(map[string]any{"name": "valve", "count": 3, "Skipped": "x"})
 		var got jsonTagged
-		Expect(xmsgpack.Codec.Decode(row, &got)).To(Succeed())
+		Expect(xmsgpack.Decoder.Decode(row, &got)).To(Succeed())
 		Expect(got).To(Equal(jsonTagged{Name: "valve", Count: 3}))
 	})
 
 	It("Should decode a stream by the json tags", func() {
 		row := preOrcRow(map[string]any{"name": "valve"})
 		var got jsonTagged
-		Expect(xmsgpack.Codec.DecodeStream(bytes.NewReader(row), &got)).
+		Expect(xmsgpack.Decoder.DecodeStream(bytes.NewReader(row), &got)).
 			To(Succeed())
 		Expect(got.Name).To(Equal("valve"))
 	})
@@ -139,7 +135,9 @@ var _ = Describe("Struct tags", func() {
 	})
 
 	It("Should encode by the json tags", func() {
-		b := MustSucceed(xmsgpack.Marshal(jsonTagged{Name: "valve", Skipped: "x"}))
+		b := MustSucceed(
+			msgpacktestutil.Marshal(jsonTagged{Name: "valve", Skipped: "x"}),
+		)
 		var got map[string]any
 		Expect(msgpack.Unmarshal(b, &got)).To(Succeed())
 		Expect(got).To(Equal(map[string]any{"name": "valve", "count": int8(0)}))

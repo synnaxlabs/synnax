@@ -51,7 +51,7 @@ type options struct {
 
 func defaultOptions() options {
 	return options{
-		Codec:         encoding.NewDecodeFallbackCodec(orc.Codec, msgpack.Codec),
+		Codec:         encoding.NewDecodeFallbackCodec(orc.Codec, msgpack.Decoder),
 		MaxDeleteSize: 1 << 20,
 	}
 }
