@@ -96,8 +96,9 @@ func writeExportSamples(
 		stamps[i] = telem.TimeStamp(i+1) * telem.SecondTS
 	}
 	w, err := fs.OpenWriter(b.Context(), svcframer.WriterConfig{
-		Start: stamps[0],
-		Keys:  keys,
+		Start:          stamps[0],
+		Keys:           keys,
+		ControlSubject: testSubject,
 	})
 	if err != nil {
 		b.Fatal(err)
