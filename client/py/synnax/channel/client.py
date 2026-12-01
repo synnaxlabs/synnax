@@ -76,6 +76,7 @@ class Channel(Payload):
         status: Status | None = None,
         group: group_.Key | None = None,
         uses: list[Use] | None = None,
+        path: str | None = None,
         _frame_client: framer.Client | None = None,
         _client: Client | None = None,
     ) -> None:
@@ -102,6 +103,8 @@ class Channel(Payload):
         :param group: The group the channel sits in, if any.
         :param uses: The records that read or write the channel, set only when a
             retrieve asks for them.
+        :param path: The names of the channel's folders from the top, then its name,
+            joined by '.', set only when a retrieve asks for it.
         :returns: The created channel.
         :param _frame_client: The backing client for reading and writing data to and
         from the channel. This is provided by the Synnax py during calls to
@@ -125,6 +128,7 @@ class Channel(Payload):
             status=status,
             group=group,
             uses=uses,
+            path=path,
         )
         self._cached_frame_client = _frame_client
         self._client = _client
@@ -374,6 +378,7 @@ class Client:
         is_index: filter.BoolInput = ...,
         built_in: filter.BoolInput = ...,
         virtual: bool = ...,
+        path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         and_: list[WhereInput] = ...,
@@ -386,6 +391,7 @@ class Client:
         search_term: str = ...,
         include_status: bool = ...,
         include_uses: bool = ...,
+        include_path: bool = ...,
         one: bool = ...,
     ) -> Channel: ...
 
@@ -400,6 +406,7 @@ class Client:
         is_index: filter.BoolInput = ...,
         built_in: filter.BoolInput = ...,
         virtual: bool = ...,
+        path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         and_: list[WhereInput] = ...,
@@ -409,6 +416,7 @@ class Client:
         search_term: str = ...,
         include_status: bool = ...,
         include_uses: bool = ...,
+        include_path: bool = ...,
         one: bool = ...,
     ) -> Channel: ...
 
@@ -423,6 +431,7 @@ class Client:
         is_index: filter.BoolInput = ...,
         built_in: filter.BoolInput = ...,
         virtual: bool = ...,
+        path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         and_: list[WhereInput] = ...,
@@ -432,6 +441,7 @@ class Client:
         search_term: str = ...,
         include_status: bool = ...,
         include_uses: bool = ...,
+        include_path: bool = ...,
         one: bool = ...,
     ) -> Channel: ...
 
@@ -447,6 +457,7 @@ class Client:
         is_index: filter.BoolInput = ...,
         built_in: filter.BoolInput = ...,
         virtual: bool = ...,
+        path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         and_: list[WhereInput] = ...,
@@ -459,6 +470,7 @@ class Client:
         search_term: str = ...,
         include_status: bool = ...,
         include_uses: bool = ...,
+        include_path: bool = ...,
         one: Literal[True],
     ) -> Channel: ...
 
@@ -474,6 +486,7 @@ class Client:
         is_index: filter.BoolInput = ...,
         built_in: filter.BoolInput = ...,
         virtual: bool = ...,
+        path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         and_: list[WhereInput] = ...,
@@ -489,6 +502,7 @@ class Client:
         after: Cursor | None = ...,
         include_status: bool = ...,
         include_uses: bool = ...,
+        include_path: bool = ...,
         one: Literal[False] = ...,
     ) -> list[Channel]: ...
 
@@ -506,6 +520,7 @@ class Client:
         after: Cursor | None = None,
         include_status: bool = False,
         include_uses: bool = False,
+        include_path: bool = False,
         one: bool = False,
         **fields: Any,
     ) -> Channel | list[Channel]:
@@ -528,6 +543,9 @@ class Client:
         :param built_in: Keeps only built-in or only other channels.
         :param virtual: Keeps only virtual channels that are not calculated, or only
             the other channels.
+        :param path: Keeps channels at this full path: the names of the channel's
+            folders from the top, then its name, joined by '.', such as
+            ``"stand.pt_01"``. Takes a path, a list of paths, or an operator.
         :param groups: Keeps channels in any of these groups.
         :param grouped: Keeps only channels in a group when True, and only channels in
             no group when False.
@@ -547,6 +565,8 @@ class Client:
             status gets None.
         :param include_uses: Attaches the records that read or write each channel
             and that the caller can retrieve. A task config shows as its task.
+        :param include_path: Attaches each channel's path. A channel gets None when the
+            subject cannot retrieve every folder on its path.
         :param one: Returns one channel for any filter.
         :returns: One channel when one is wanted, otherwise a list of channels. The
             list leaves out keys that do not exist.
@@ -589,6 +609,7 @@ class Client:
             after=after,
             include_status=include_status,
             include_uses=include_uses,
+            include_path=include_path,
         )
         res = self._retriever.filter(req)
         sug = self._sugar(res)
