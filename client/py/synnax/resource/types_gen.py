@@ -99,6 +99,8 @@ TYPE_TCP_SERVER: Literal["tcp_server"] = "tcp_server"
 
 TYPE_UDP_SOCKET: Literal["udp_socket"] = "udp_socket"
 
+TYPE_SERIAL_PORT: Literal["serial_port"] = "serial_port"
+
 
 Type = Literal[
     "arc",
@@ -144,4 +146,5 @@ Type = Literal[
     "sift_environment",
     "tcp_server",
     "udp_socket",
+    "serial_port",
 ]

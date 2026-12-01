@@ -94,6 +94,8 @@ const (
 	TypeTCPServer Type = v0.TypeTCPServer
 	// TypeUDPSocket identifies a UDP socket.
 	TypeUDPSocket Type = v0.TypeUDPSocket
+	// TypeSerialPort identifies a serial port.
+	TypeSerialPort Type = v0.TypeSerialPort
 )
 
 // ID is a unique identifier for a Resource. An example:

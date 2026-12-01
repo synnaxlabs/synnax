@@ -346,7 +346,8 @@ func (m *monitor) handleChange(
 			resource.TypeMqttBroker,
 			resource.TypeKafkaCluster,
 			resource.TypeTCPServer,
-			resource.TypeUDPSocket:
+			resource.TypeUDPSocket,
+			resource.TypeSerialPort:
 		}
 	}
 }

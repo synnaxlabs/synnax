@@ -124,6 +124,9 @@ Type enum {
     udp_socket       = "udp_socket" {
         @doc value "identifies a UDP socket."
     }
+    serial_port      = "serial_port" {
+        @doc value "identifies a serial port."
+    }
 
     @doc value         "is the type of the resource."
     @pb legacy_numbers

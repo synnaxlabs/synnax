@@ -281,6 +281,7 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
     sift.environment.SET_CHANNEL_NAME,
     sift.environment.DELETE_CHANNEL_NAME,
   ),
+  serial_port: null,
   status: changes(status.SET_CHANNEL_NAME, status.DELETE_CHANNEL_NAME),
   table: changes(table.SET_CHANNEL_NAME, table.DELETE_CHANNEL_NAME),
   task: changes(task.ACTION_CHANNEL_NAME, task.DELETE_CHANNEL_NAME),
