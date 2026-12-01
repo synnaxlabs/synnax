@@ -257,19 +257,11 @@ func (c Context[AST]) withReplacement(
 	repl *symbol.Symbol,
 ) diagnostics.Diagnostic {
 	var (
-		root  = c.Scope.Root()
 		name  = repl.QualifiedName()
 		edits []protocol.TextEdit
 	)
 	if module := repl.Parent; module != nil && module.Kind == symbol.KindModule {
-		for _, child := range root.Children() {
-			if child.Kind == symbol.KindModuleAlias && child.Target != nil &&
-				child.Target.Name == module.Name {
-				name = child.Name + "." + repl.Name
-				break
-			}
-		}
-		edits = formatter.AddImport(root, module.Name)
+		name, edits = c.ModuleMember(module.Name, repl.Name)
 	}
 	line, column := uint32(token.GetLine()-1), uint32(token.GetColumn())
 	edits = append(edits, protocol.TextEdit{
@@ -286,6 +278,23 @@ func (c Context[AST]) withReplacement(
 		fmt.Sprintf("Replace '%s' with '%s'", token.GetText(), name),
 		edits...,
 	)
+}
+
+// ModuleMember returns the name that the file gives member of module, and the edits
+// that import module when the file does not.
+func (c Context[AST]) ModuleMember(
+	module, member string,
+) (string, []protocol.TextEdit) {
+	root := c.Scope.Root()
+	name := module + "." + member
+	for _, child := range root.Children() {
+		if child.Kind == symbol.KindModuleAlias && child.Target != nil &&
+			child.Target.Name == module {
+			name = child.Name + "." + member
+			break
+		}
+	}
+	return name, formatter.AddImport(root, module)
 }
 
 // bareIdentifier returns the first identifier in node that is name and not qualified.

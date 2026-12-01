@@ -13,6 +13,7 @@ package expression
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -776,18 +777,18 @@ func analyzePrimary(ctx context.Context[parser.IPrimaryExpressionContext]) {
 						"boolean conversions are not supported; define the "+
 							"comparison explicitly")
 					if sourceType.IsNumeric() {
-						fixes := []string{sourceText(expr) + " != 0"}
-						if sourceType.IsFloat() {
-							fixes = append(
-								fixes,
-								"math.abs("+sourceText(expr)+" - 1) < 0.01",
-							)
-						}
-						for _, fix := range fixes {
+						fix := func(text string) diagnostics.Diagnostic {
 							if !wholeExpression(ctx.AST) {
-								fix = "(" + fix + ")"
+								text = "(" + text + ")"
 							}
-							d = d.WithFix(ctx.AST, fix)
+							return d.WithFix(ctx.AST, text)
+						}
+						d = fix(sourceText(expr) + " != 0")
+						if sourceType.IsFloat() {
+							abs, imports := ctx.ModuleMember("math", "abs")
+							d = fix(abs + "(" + sourceText(expr) + " - 1) < 0.01")
+							last := &d.Fixes[len(d.Fixes)-1]
+							last.Edits = slices.Concat(imports, last.Edits)
 						}
 					}
 					ctx.Diagnostics.Add(d)

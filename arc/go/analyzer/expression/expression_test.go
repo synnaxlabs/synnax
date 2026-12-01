@@ -1875,10 +1875,10 @@ var _ = Describe("Expressions", func() {
 			),
 		)
 
-		It(
-			"Should give the math.abs fix with no import of math",
-			func(ctx SpecContext) {
-				source := "func f(y f64) {\n    z := bool(y)\n}\n"
+		DescribeTable(
+			"Should give a math.abs fix that fits the import of math",
+			func(ctx SpecContext, imports, title, fixed string) {
+				source := imports + "func f(y f64) {\n    z := bool(y)\n}\n"
 				aCtx := context.NewRoot(
 					ctx,
 					MustSucceed(parser.Parse(source)),
@@ -1888,10 +1888,29 @@ var _ = Describe("Expressions", func() {
 				errs := aCtx.Diagnostics.Errors()
 				Expect(errs).To(HaveLen(1))
 				Expect(errs[0].Fixes).To(HaveLen(2))
-				Expect(
-					errs[0].Fixes[1].Title,
-				).To(Equal("Change to `math.abs(y - 1) < 0.01`"))
+				Expect(errs[0].Fixes[1].Title).To(Equal("Change to `" + title + "`"))
+				result := testutil.ApplyFix(source, errs[0].Fixes[1])
+				Expect(result).To(Equal(fixed))
+				expectSuccess(ctx, result, nil)
 			},
+			Entry(
+				"no import",
+				"",
+				"math.abs(y - 1) < 0.01",
+				"import math\n\nfunc f(y f64) {\n    z := math.abs(y - 1) < 0.01\n}\n",
+			),
+			Entry(
+				"an alias",
+				"import math as m\n",
+				"m.abs(y - 1) < 0.01",
+				"import math as m\nfunc f(y f64) {\n    z := m.abs(y - 1) < 0.01\n}\n",
+			),
+			Entry(
+				"an import of another module",
+				"import time\n",
+				"math.abs(y - 1) < 0.01",
+				"import (\n    time\n    math\n)\n\nfunc f(y f64) {\n    z := math.abs(y - 1) < 0.01\n}\n",
+			),
 		)
 
 		It("Should give no math.abs fix for an integer", func(ctx SpecContext) {
