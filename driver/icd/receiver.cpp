@@ -70,6 +70,7 @@ std::pair<Receiver, x::errors::Error> Receiver::create(
     const std::vector<std::size_t> &positions,
     const std::vector<synnax::icd::ICD> &icds,
     const std::map<synnax::channel::Key, synnax::channel::Channel> &channels,
+    const codec::Enumerations &enumerations,
     const bool datagram,
     transport::Clock now
 ) {
@@ -104,7 +105,7 @@ std::pair<Receiver, x::errors::Error> Receiver::create(
         sources.push_back({.ic = *ic, .reads = entries[i].messages});
         r.owners.insert(r.owners.end(), entries[i].messages.size(), i);
     }
-    auto [reader, reader_err] = Reader::create(sources, channels);
+    auto [reader, reader_err] = Reader::create(sources, channels, enumerations);
     if (reader_err) return {Receiver{}, reader_err};
     r.reader = std::move(reader);
     if (!sources.empty())
