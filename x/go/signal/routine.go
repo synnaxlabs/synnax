@@ -326,9 +326,9 @@ func (r *routine) maybeRecover(panicReason any) error {
 		r.state.state = RoutineStateExited
 		return nil
 	default:
-		msg := fmt.Sprintf("unknown panic policy %v", r.panicPolicy)
-		r.ctx.L.DPanic(msg)
-		return errors.Newf(msg)
+		err := errors.Newf("unknown panic policy %v", r.panicPolicy)
+		r.ctx.L.DPanic(err.Error())
+		return err
 	}
 }
 
