@@ -28,10 +28,10 @@ import (
 // ResolveWriteConfig moves the staged channel and fields of each endpoint of cfg into
 // a new ICD named name, with one JSON message per endpoint, named after its method and
 // path. It sets the ICD and message of each endpoint and clears cfg.Inline. A channel
-// that snap does not hold binds no channel, but the data type of a new one.
-// A channel field with enum values gets states through intern, as icd.LiftWrite gives
-// them. ResolveWriteConfig returns false and no ICD when cfg stages nothing. note
-// receives the path of a field in cfg and each change to what the field sends.
+// that snap does not hold binds no channel, but the data type of a new one. A channel
+// field with enum values gets states through intern, as icd.LiftWrite gives them.
+// ResolveWriteConfig returns false and no ICD when cfg stages nothing. note receives
+// the path of a field in cfg and each change to what the field sends.
 func ResolveWriteConfig(
 	ctx context.Context,
 	snap gorp.Snapshot,
