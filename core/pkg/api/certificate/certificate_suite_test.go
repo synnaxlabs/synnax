@@ -60,7 +60,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	svc = MustOpen(svctestutil.OpenLayer(ctx, node))
+	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 	apiSvc := MustSucceed(apicertificate.NewService(apicertificate.ServiceConfig{
 		Certificate: svc.Certificate,
 	}))
