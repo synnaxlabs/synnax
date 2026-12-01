@@ -8,10 +8,11 @@
 // included in the file licenses/APL.txt.
 
 // Command exports prints the exported Go identifiers that no other package uses and
-// exits with status 1 when it finds any. With -base, it prints only the findings that
-// the same module directories under the base checkout lack, and every finding of the
-// modules and usages that the -gates file lists. -workspace adds modules that the
-// checked modules depend on, without checking them.
+// exits with status 1 when it finds any, 2 on an error, and 3 when it cannot print the
+// error. With -base, it prints only the findings that the same module directories under
+// the base checkout lack, and every finding of the modules and usages that the -gates
+// file lists. -workspace adds modules that the checked modules depend on, without
+// checking them.
 //
 //	go run ./cmd/exports [-goos linux] [-base dir] [-gates file] [-workspace a,b] \
 //	  <module dir>...
@@ -38,6 +39,18 @@ import (
 )
 
 func main() {
+	code, err := run()
+	if err != nil {
+		code = 2
+		if _, printErr := fmt.Fprintln(os.Stderr, err); printErr != nil {
+			code = 3
+		}
+	}
+	os.Exit(code)
+}
+
+// run checks the modules that the flags select and returns the exit status.
+func run() (int, error) {
 	goos := flag.String(
 		"goos", "darwin,linux,windows", "comma-separated GOOS values to load",
 	)
@@ -60,23 +73,20 @@ func main() {
 	if *gates != "" {
 		data, err := os.ReadFile(*gates)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(2)
+			return 0, err
 		}
 		var file struct {
 			Gated   []exports.Gate
 			Pending []exports.Pending
 		}
 		if err := json.Unmarshal(data, &file); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(2)
+			return 0, err
 		}
 		cfg.Gated, cfg.Pending = file.Gated, file.Pending
 	}
 	findings, err := exports.Check(context.Background(), cfg)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
+		return 0, err
 	}
 	summary := "%d exported identifiers no other package uses\n"
 	if *base != "" {
@@ -84,8 +94,7 @@ func main() {
 	}
 	wd, err := os.Getwd()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
+		return 0, err
 	}
 	for _, f := range findings {
 		if rel, err := filepath.Rel(wd, f.Position.Filename); err == nil {
@@ -93,8 +102,11 @@ func main() {
 		}
 		fmt.Println(f)
 	}
-	if len(findings) > 0 {
-		fmt.Fprintf(os.Stderr, summary, len(findings))
-		os.Exit(1)
+	if len(findings) == 0 {
+		return 0, nil
 	}
+	if _, err := fmt.Fprintf(os.Stderr, summary, len(findings)); err != nil {
+		return 0, err
+	}
+	return 1, nil
 }

@@ -65,7 +65,10 @@ func runFmt(cmd *cobra.Command, args []string) error {
 	}
 
 	printSchemaCount(len(files))
-	formatted, unchanged, failed := formatFiles(files, repoRoot)
+	formatted, unchanged, failed, err := formatFiles(files, repoRoot)
+	if err != nil {
+		return err
+	}
 	if failed > 0 {
 		return errors.Newf("%d file(s) failed to format", failed)
 	}
@@ -105,13 +108,19 @@ func fmtFiles(args []string, repoRoot string) ([]string, error) {
 }
 
 // formatFiles formats each file and counts the outcomes. It prints each failure and
-// continues.
-func formatFiles(files []string, repoRoot string) (formatted, unchanged, failed int) {
+// continues. It returns an error only when it cannot print a failure.
+func formatFiles(
+	files []string,
+	repoRoot string,
+) (formatted, unchanged, failed int, err error) {
 	for _, file := range files {
-		result, err := formatFile(file, repoRoot)
-		if err != nil {
-			printError(fmt.Sprintf("failed to format %s: %v", file, err))
+		result, formatErr := formatFile(file, repoRoot)
+		if formatErr != nil {
 			failed++
+			msg := fmt.Sprintf("failed to format %s: %v", file, formatErr)
+			if err = printError(msg); err != nil {
+				return formatted, unchanged, failed, err
+			}
 			continue
 		}
 		switch result {
@@ -121,7 +130,7 @@ func formatFiles(files []string, repoRoot string) (formatted, unchanged, failed 
 			unchanged++
 		}
 	}
-	return formatted, unchanged, failed
+	return formatted, unchanged, failed, nil
 }
 
 type formatResult int

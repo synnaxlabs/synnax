@@ -50,7 +50,8 @@ func newRootCmd() *cobra.Command {
 
 // Execute runs the root command with args and returns the process exit code. A command
 // that fails with a gate failure returns that gate's code (e.g. 12 for generated drift
-// in `oracle check`). Every other failure prints its error to stderr and returns 1.
+// in `oracle check`). Every other failure prints its error to stderr and returns 1,
+// or 2 when it cannot print the error.
 func Execute(args []string) int {
 	root := newRootCmd()
 	root.SetArgs(args)
@@ -62,7 +63,9 @@ func Execute(args []string) int {
 	if ec, ok := errors.AsType[*exitCodeError](err); ok {
 		return ec.code
 	}
-	printError(err.Error())
+	if printErr := printError(err.Error()); printErr != nil {
+		return 2
+	}
 	return 1
 }
 
