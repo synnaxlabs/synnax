@@ -195,6 +195,33 @@ func internField(
 	if f.Type() != old.Type() {
 		return errors.Newf("field is %s, but its v0 shape is %s", f.Type(), old.Type())
 	}
+	entries, kept := entriesOf(labels, note)
+	if len(entries) == 0 {
+		return nil
+	}
+	en, err := intern(ctx, icdName+": "+f.Base().Name, entries)
+	if err != nil {
+		return err
+	}
+	keys := make(map[float64]string, len(en.Entries))
+	for _, e := range en.Entries {
+		keys[e.Value] = e.Key
+	}
+	f.Variant = withStates(f.Variant, &States{
+		Enumeration: en.Key,
+		Words: lo.Map(kept, func(l label, _ int) Word {
+			return Word{Text: l.text, Entry: keys[l.value]}
+		}),
+	}, note)
+	return nil
+}
+
+// entriesOf returns one entry for each distinct value of labels, in order of first
+// use, and the labels that stay as words. note receives each dropped label.
+func entriesOf(
+	labels []label,
+	note func(change string),
+) ([]enumeration.Entry, []label) {
 	var (
 		entries []enumeration.Entry
 		kept    []label
@@ -224,24 +251,7 @@ func internField(
 			})
 		}
 	}
-	if len(entries) == 0 {
-		return nil
-	}
-	en, err := intern(ctx, icdName+": "+f.Base().Name, entries)
-	if err != nil {
-		return err
-	}
-	keys := make(map[float64]string, len(en.Entries))
-	for _, e := range en.Entries {
-		keys[e.Value] = e.Key
-	}
-	f.Variant = withStates(f.Variant, &States{
-		Enumeration: en.Key,
-		Words: lo.Map(kept, func(l label, _ int) Word {
-			return Word{Text: l.text, Entry: keys[l.value]}
-		}),
-	}, note)
-	return nil
+	return entries, kept
 }
 
 // withStates returns v, a number or boolean field, with st. When v scales, its default
