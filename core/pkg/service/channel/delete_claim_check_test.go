@@ -162,7 +162,7 @@ var _ = Describe("Delete claims", func() {
 				opens <- opened{w: w, err: err}
 			}()
 			Eventually(opens).Should(Receive(&o))
-			Expect(o.err).To(Succeed())
+			Expect(o.err).ToNot(HaveOccurred())
 			return nil
 		})).To(refusedOpen(virtual.Key()))
 		exists(ctx, virtual.Key())
