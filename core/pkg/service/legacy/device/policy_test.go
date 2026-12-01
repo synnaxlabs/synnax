@@ -83,7 +83,7 @@ var _ = Describe("PolicyMigration", func() {
 				Migrations: []gorp.Migration{device.PolicyMigration(
 					policies,
 					resources,
-					[]resource.Type{resource.TypeLabjackDevice, resource.TypeNIDevice},
+					[]resource.Type{resource.TypeLabjackDevice},
 				)},
 			})).To(Succeed())
 		}
@@ -133,8 +133,8 @@ var _ = Describe("PolicyMigration", func() {
 		run(ctx)
 		Expect(objects(ctx, p)).To(Equal([]resource.ID{
 			all,
-			ni,
 			{Type: resource.TypeLabjackDevice},
+			ni,
 		}))
 	})
 
