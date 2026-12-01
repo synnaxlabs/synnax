@@ -19,7 +19,7 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Panel as PlutoPanel, Schematic as PSchematic } from "@synnaxlabs/pluto";
 import type { aether } from "@synnaxlabs/pluto/ether";
-import { id } from "@synnaxlabs/x";
+import { color, id } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -222,40 +222,82 @@ export const renderSchematicTree = async (overrides: Partial<schematic.New> = {}
   return { schematic: created, rootID, result, store };
 };
 
-/**
- * Finds the action button inside the symbol-edit sidebar section header with the
- * given title (e.g. the add button of the "Parts" or "Handles" section).
- */
-export const getEditSectionHeaderButton = (title: string): HTMLButtonElement => {
-  const header = screen.getByText(title).closest("header");
-  const button = header?.querySelector("button");
-  assertDefined(button, `no button in section header ${title}`);
-  return button;
+const getEditorPart = (className: string, what: string): HTMLElement => {
+  const el = document.querySelector<HTMLElement>(`.${className}`);
+  assertDefined(el, `no symbol editor ${what}`);
+  return el;
 };
 
 /** Returns the inspector of the symbol editor. */
-export const getInspector = (): HTMLElement => {
-  const inspector = document.querySelector<HTMLElement>(".console-schematic-inspector");
-  assertDefined(inspector, "no symbol-edit inspector");
-  return inspector;
-};
+export const getInspector = (): HTMLElement =>
+  getEditorPart("console-symbol-editor__inspector", "inspector");
 
-/** Returns the preview bar of the symbol editor. */
-export const getValueBar = (): HTMLElement => {
-  const bar = document.querySelector<HTMLElement>(".console-schematic__value-bar");
-  assertDefined(bar, "no symbol-edit preview bar");
-  return bar;
-};
+/** Returns the state strip above the drawing of the symbol editor. */
+export const getStateStrip = (): HTMLElement =>
+  getEditorPart("console-symbol-editor__strip", "state strip");
 
-/** Returns the item in the symbol-edit part list that shows name. */
-export const getPartListItem = (name: string): HTMLElement => {
+/** Returns the open paint dialog of the symbol editor. */
+export const getPaintDialog = (): HTMLElement =>
+  getEditorPart("console-symbol-editor__paint-dialog", "paint dialog");
+
+const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// The name of a list or tree item of the symbol editor also holds the labels of its
+// buttons and its detail, so a query matches the start of the name.
+const nameStart = (name: string): RegExp => new RegExp(`^${escapeRegExp(name)}( |$)`);
+
+/**
+ * Returns the item of the symbol editor's part tree that shows name, at depth 1 for a
+ * part or the whole drawing and at depth 2 for a shape of a part.
+ */
+export const getTreeItem = (name: string, depth = 1): HTMLElement => {
   const item = screen
-    .getAllByText(name)
-    .map((el) => el.closest<HTMLElement>(".console-schematic-part-list-item"))
-    .find((el) => el != null);
-  assertDefined(item, `no part list item ${name}`);
+    .getAllByRole("treeitem", { name: nameStart(name) })
+    .find((el) => el.getAttribute("aria-level") === String(depth));
+  assertDefined(item, `no tree item ${name} at depth ${depth}`);
   return item;
 };
+
+/** Returns the item that shows name in a list of the open tab of the symbol editor. */
+export const getListItem = (name: string): HTMLElement =>
+  within(screen.getByRole("tabpanel")).getByRole("option", { name: nameStart(name) });
+
+/** Returns the list of the symbol editor that holds item. */
+export const getListOf = (item: HTMLElement): HTMLElement => {
+  const list = item.closest<HTMLElement>(".console-schematic__list");
+  assertDefined(list, "the item is in no symbol editor list");
+  return list;
+};
+
+/** Returns the header of the inspector section with the given title. */
+export const getInspectorSection = (title: string): HTMLElement => {
+  const header = within(getInspector()).getByRole("heading", {
+    name: title,
+  }).parentElement;
+  assertDefined(header, `no inspector section ${title}`);
+  return header;
+};
+
+/**
+ * Returns the hex of the color that a paint button of the inspector shows, or undefined
+ * when it shows an icon.
+ */
+export const getPaintHex = (label: string): string | undefined => {
+  const swatch = within(getInspector())
+    .getByRole("button", { name: label })
+    .querySelector<HTMLElement>(".console-symbol-editor__swatch");
+  return swatch == null
+    ? undefined
+    : color.hex(getComputedStyle(swatch).backgroundColor);
+};
+
+/** Reports whether the preview of the symbol editor marks shape as selected. */
+export const isShapeMarked = (shape: Element): boolean =>
+  shape.classList.contains("console-schematic__svg-region--selected");
+
+/** Reports whether the preview of the symbol editor marks shape as hovered. */
+export const isShapeHovered = (shape: Element): boolean =>
+  shape.classList.contains("console-schematic__svg-region--hovered");
 
 /** Returns the symbol-edit preview overlay handles with the given orientation. */
 export const getOverlayHandles = (
@@ -266,19 +308,29 @@ export const getOverlayHandles = (
     container.querySelectorAll<HTMLElement>(`[data-orientation='${orientation}']`),
   );
 
-/**
- * Returns the symbol-edit preview wrapper element carrying the inline pan/zoom
- * transform style.
- */
+/** Returns the symbol-edit preview wrapper that carries the pan and zoom transform. */
 export const getPreviewTransformWrapper = (container: ParentNode): HTMLElement => {
-  const el = container.querySelector<HTMLElement>("[style*='transform']");
+  const el = container.querySelector<HTMLElement>(
+    ".console-schematic-preview-svg-wrapper",
+  );
   assertDefined(el, "preview transform wrapper not found");
   return el;
 };
 
+/** Returns the shape that selector picks in the drawing of the symbol-edit preview. */
+export const getPreviewShape = <E extends Element = Element>(selector: string): E => {
+  const shape = getPreviewTransformWrapper(document.body).querySelector<E>(selector);
+  assertDefined(shape, `no shape ${selector} in the preview`);
+  return shape;
+};
+
+/** Returns the boxes that pick the small shapes of the symbol-edit preview. */
+export const getPreviewHitBoxes = (): HTMLElement[] =>
+  Array.from(document.querySelectorAll<HTMLElement>(".console-symbol-editor__hit-box"));
+
 /** The prompt text of the symbol-edit modal's initial SVG file-drop stage. */
 export const SYMBOL_FILE_DROP_PROMPT =
-  "Click to select an SVG file or drag and drop it here";
+  "Drop an SVG file here, or choose one from your computer.";
 
 /** A minimal SVG whose single rect can act as a region selector target. */
 const SYMBOL_SVG =

@@ -160,6 +160,19 @@ class Client:
         req = _DispatchRequest(key=key, actions=[action])
         self._client.send("/secret/dispatch", req, Empty)
 
+    def replace_value(self, key: Key, value: str) -> None:
+        """Replaces the value of a stored secret. No client receives the value.
+
+        :param key: The key of the secret.
+        :param value: The new plain text value.
+        :raises ValidationError: If the value is empty or the secret is a file secret.
+        :raises NotFoundError: If no secret has the given key.
+        :raises AccessDenied: If the caller cannot update the secret.
+        """
+        action = actions_gen.replace_value(actions_gen.ReplaceValuePayload(value=value))
+        req = _DispatchRequest(key=key, actions=[action])
+        self._client.send("/secret/dispatch", req, Empty)
+
     def grant(
         self,
         subject: CrudeID,

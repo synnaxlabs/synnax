@@ -39,16 +39,12 @@ cc_library(
     }),
     hdrs = ["daemon.h"],
     linkopts = select({
-        ":nilinuxrt": [],
-        "@platforms//os:linux": [
-            "-lsystemd",
-        ],
-        "@platforms//os:macos": [],
         "@platforms//os:windows": [
             "/DEFAULTLIB:advapi32.lib",
             "/DEFAULTLIB:ole32.lib",
             "/DEFAULTLIB:shell32.lib",
         ],
+        "//conditions:default": [],
     }),
     visibility = ["//visibility:public"],
     deps = [

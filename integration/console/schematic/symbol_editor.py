@@ -27,13 +27,13 @@ class SymbolEditor:
     @property
     def modal(self) -> Locator:
         """Get the symbol editor modal locator."""
-        return self.page.locator(".console-schematic__symbol-create-layout")
+        return self.page.locator(".console-symbol-editor")
 
     @property
     def drop_zone(self) -> Locator:
         """Get the SVG drop zone locator."""
         return self.page.get_by_text(
-            "Click to select an SVG file or drag and drop it here"
+            "Drop an SVG file here, or choose one from your computer."
         )
 
     def wait_for_open(self) -> None:
@@ -108,9 +108,16 @@ class SymbolEditor:
         )
         self.wait_for_form_visible()
 
+    def _show_tab(self, name: str) -> None:
+        """Show the tab of the lists with the name, "Drawing" or "Data"."""
+        self.modal.get_by_role("tab", name=name, exact=True).click()
+
     def _part_rows(self) -> Locator:
-        """Locate the items of the part list, without the item of the whole drawing."""
-        return self.modal.locator(".console-schematic-part-list-item").filter(
+        """Locate the parts in the part tree, without the whole drawing and without the
+        shapes under an open part.
+        """
+        self._show_tab("Drawing")
+        return self.modal.get_by_role("treeitem", level=1).filter(
             has_not_text="Whole drawing"
         )
 
@@ -131,15 +138,17 @@ class SymbolEditor:
         "Stroke".
         """
         self._part_rows().nth(part_index).click()
-        inspector = self.modal.locator(".console-schematic-inspector")
-        return inspector.get_by_label(label, exact=True)
+        self._inspector.get_by_placeholder("Part name").wait_for(
+            state="visible", timeout=5000
+        )
+        return self._inspector.get_by_role("button", name=label, exact=True)
 
     def _pick_paint_kind(self, paint: Locator, kind: str) -> Locator:
         """Open the dialog of a paint button, pick a kind, and return the dialog."""
         paint.click()
-        dialog = self.page.locator(".console-schematic-paint-dialog")
+        dialog = self.page.locator(".console-symbol-editor__paint-dialog")
         dialog.wait_for(state="visible", timeout=2000)
-        dialog.get_by_role("button", name=kind, exact=True).click()
+        dialog.get_by_role("menuitem", name=kind, exact=True).click()
         return dialog
 
     def _close_paint(self, dialog: Locator) -> None:
@@ -179,12 +188,25 @@ class SymbolEditor:
         )
 
     def get_part_fill_button_color(self, *, part_index: int = 0) -> str:
-        """Return the color a part's fill button shows, e.g. "#ff0000".
+        """Return the color the swatch of a part's fill button shows, e.g. "#ff0000",
+        or an empty string when the button shows an icon.
 
         :param part_index: Index of the part (0-based).
         """
-        paint = self._paint("Fill", part_index)
-        return str(paint.evaluate("(el) => el.style.getPropertyValue('--pluto-bg')"))
+        swatch = self._paint("Fill", part_index).locator(
+            ".console-symbol-editor__swatch"
+        )
+        if swatch.count() == 0:
+            return ""
+        return str(
+            swatch.evaluate(
+                """(el) => '#' + getComputedStyle(el).backgroundColor
+                    .match(/\\d+/g)
+                    .slice(0, 3)
+                    .map((v) => Number(v).toString(16).padStart(2, '0'))
+                    .join('')"""
+            )
+        )
 
     def get_preview_fill(self, selector: str) -> str:
         """Return the computed fill (e.g. "rgb(255, 0, 0)") of a rendered preview shape.
@@ -226,9 +248,7 @@ class SymbolEditor:
 
     def add_handle(self) -> None:
         """Add a new connection handle."""
-        handles_header = self.page.locator(".lyra-header").filter(has_text="Handles")
-        add_handle_btn = handles_header.locator("button").first
-        add_handle_btn.click()
+        self._add_item("handle")
 
     def set_default_scale(self, scale_percent: int) -> None:
         """Set the default scale percentage for the symbol.
@@ -237,9 +257,7 @@ class SymbolEditor:
             range is 5 to 1001.
         """
         # The inspector shows the scale only while the whole drawing is selected.
-        self.modal.locator(".console-schematic-part-list-item").filter(
-            has_text="Whole drawing"
-        ).click()
+        self._select_whole_drawing()
         scale_input = self._inspector.get_by_label("Scale", exact=True)
         scale_input.click(click_count=3)
         scale_input.fill(str(scale_percent))
@@ -247,14 +265,24 @@ class SymbolEditor:
 
     @property
     def _inspector(self) -> Locator:
-        return self.modal.locator(".console-schematic-inspector")
+        return self.modal.locator(".console-symbol-editor__inspector")
 
-    def _add_item(self, title: str, name: str | None = None) -> None:
-        """Click the add button of the list with the title, such as "States", and name
-        the new item when the list names its items.
+    def _select_whole_drawing(self) -> None:
+        """Select the whole drawing in the part tree, so the inspector edits it."""
+        self._show_tab("Drawing")
+        self.modal.get_by_role("treeitem", name="Whole drawing", exact=True).click()
+        self._inspector.get_by_placeholder("Symbol name").wait_for(
+            state="visible", timeout=5000
+        )
+
+    def _add_item(self, noun: str, name: str | None = None) -> None:
+        """Click the add button of the list of the noun, such as "state", and name the
+        new item when the list names its items.
         """
-        header = self.modal.locator(".lyra-header").filter(has_text=title)
-        header.locator("button").first.click()
+        self._show_tab("Drawing" if noun in ("part", "handle") else "Data")
+        self.modal.get_by_role("tabpanel").get_by_role(
+            "button", name=f"Add {noun}", exact=True
+        ).click()
         if name is None:
             return
         editable = self.modal.locator(self.layout.EDITABLE_SELECTOR)
@@ -272,8 +300,8 @@ class SymbolEditor:
         :param value: Name of the value that the command sends, such as "Active". A
             state with no enumeration names 0 "Base" and 1 "Active".
         """
-        self._add_item("Commands", name)
-        self.modal.get_by_role("option").filter(
+        self._add_item("command", name)
+        self.modal.get_by_role("tabpanel").get_by_role("option").filter(
             has=self.page.get_by_text(name, exact=True)
         ).click()
         self._inspector.get_by_role("heading", name=name, exact=True).wait_for(
@@ -285,11 +313,10 @@ class SymbolEditor:
         self.layout.select_from_dropdown(value, exact=True)
 
     def add_toggle_click(self) -> None:
-        """Add a click that toggles between the first command and the other command on
-        its state. The click goes on the first free target: the whole drawing, when no
-        click holds it.
+        """Make a click on the whole drawing toggle between the first command and the
+        other command on its state.
         """
-        self._add_item("Clicks")
+        self._select_whole_drawing()
         self._inspector.get_by_role("button", name="Toggle", exact=True).click()
 
     def save(self) -> None:

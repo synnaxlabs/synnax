@@ -68,6 +68,16 @@ var _ = Describe("Factory", func() {
 			Entry("device", "device", func(c *sift.FactoryConfig) { c.Device = nil }),
 			Entry("status", "status", func(c *sift.FactoryConfig) { c.Status = nil }),
 			Entry("secret", "secret", func(c *sift.FactoryConfig) { c.Secret = nil }),
+			Entry(
+				"environments",
+				"environments",
+				func(c *sift.FactoryConfig) { c.Environments = nil },
+			),
+			Entry(
+				"certificate",
+				"certificate",
+				func(c *sift.FactoryConfig) { c.Certificate = nil },
+			),
 			Entry("ranger", "ranger", func(c *sift.FactoryConfig) { c.Ranger = nil }),
 			Entry(
 				"channel",

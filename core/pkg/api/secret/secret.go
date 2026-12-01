@@ -568,7 +568,10 @@ func (s *Service) resolveUsed(
 		values, err = s.internal.RevealTo(ctx, snap, reader, keys...)
 		return err
 	})
-	return values, err
+	if err != nil {
+		return nil, err
+	}
+	return values, nil
 }
 
 // usedOn returns true when a record in on uses the secret with key, directly or through

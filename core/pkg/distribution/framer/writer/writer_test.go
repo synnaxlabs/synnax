@@ -227,6 +227,14 @@ var _ = Describe("Writer", func() {
 				ControlSubject: testSubject,
 			})).Error().To(MatchError(ContainSubstring("keys: must be non-empty")))
 		})
+		It("Should return an error if the subject has no name", func(ctx SpecContext) {
+			Expect(s.dist.Framer.OpenWriter(ctx, writer.Config{
+				ControlSubject: control.Subject{Key: "unnamed"},
+				Keys:           s.keys,
+				Start:          10 * telem.SecondTS,
+				Sync:           new(true),
+			})).Error().To(MatchError(ContainSubstring("control_subject.name: required")))
+		})
 		It(
 			"Should return an error if a provided key has no storage channel",
 			func(ctx SpecContext) {

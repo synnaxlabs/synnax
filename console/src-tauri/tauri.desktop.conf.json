@@ -15,12 +15,7 @@
     "externalBin": ["binaries/synnax-core"],
     "linux": {
       "deb": {
-        "depends": [
-          "desktop-file-utils",
-          "libc6 (>= 2.39)",
-          "libstdc++6 (>= 13)",
-          "libsystemd0"
-        ]
+        "depends": ["desktop-file-utils", "libc6 (>= 2.39)", "libstdc++6 (>= 13)"]
       }
     }
   },

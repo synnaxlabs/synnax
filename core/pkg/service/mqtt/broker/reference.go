@@ -14,6 +14,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 )
 
 func brokerRack(b *Broker) rack.Key { return b.Rack }
@@ -36,18 +37,11 @@ func certificateReference(certs *certificate.Service) gorp.Reference[Key, Broker
 	return certificate.NewReference(certs, certificate.ReferenceConfig[Key, Broker]{
 		Name: "transport.certificates",
 		Targets: func(b *Broker) []certificate.Key {
-			t, ok := b.Transport.Variant.(TLSTransport)
+			t, ok := b.Transport.Variant.(tls.TLSTransport)
 			if !ok {
 				return nil
 			}
-			var keys []certificate.Key
-			if t.CaCertificate != nil {
-				keys = append(keys, *t.CaCertificate)
-			}
-			if t.ClientCertificate != nil {
-				keys = append(keys, *t.ClientCertificate)
-			}
-			return keys
+			return tls.Certificates(t.TLS)
 		},
 		Rack: brokerRack,
 	})

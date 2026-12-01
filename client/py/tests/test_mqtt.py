@@ -526,15 +526,15 @@ class TestMQTTBrokerResource:
     BROKER: ClassVar[dict[str, Any]] = {
         "rack": 1,
         "name": "Plant Broker",
-        "host": "mqtt.example.com",
+        "address": {"host": "mqtt.example.com"},
     }
 
     def test_applies_the_defaults(self) -> None:
         """Should parse a broker and fill in its defaults."""
         broker = sy.mqtt.broker.Broker.model_validate(self.BROKER)
-        assert isinstance(broker.transport, sy.mqtt.broker.TCPTransport)
+        assert isinstance(broker.transport, sy.tls.PlaintextTransport)
         assert isinstance(broker.auth, sy.mqtt.broker.NoneAuth)
-        assert broker.port is None
+        assert broker.address.port is None
         assert broker.client_id is None
         assert broker.keep_alive == 30 * sy.TimeSpan.SECOND
         assert isinstance(broker.sparkplug.mode, sy.mqtt.broker.PassiveSparkplugMode)
@@ -596,9 +596,9 @@ class TestMQTTBrokerResource:
                 "auth": {"type": "username", "username": "admin", "password": password},
             }
         )
-        assert isinstance(broker.transport, sy.mqtt.broker.TLSTransport)
-        assert broker.transport.ca_certificate is None
-        assert broker.transport.certificate_validation_disabled is False
+        assert isinstance(broker.transport, sy.tls.TLSTransport)
+        assert isinstance(broker.transport.server_trust, sy.tls.SystemRootsServerTrust)
+        assert broker.transport.client_certificate is None
         assert isinstance(broker.auth, sy.mqtt.broker.UsernameAuth)
         assert broker.auth.password == password
 
@@ -606,7 +606,7 @@ class TestMQTTBrokerResource:
         "change",
         [
             {"transport": {"type": "websocket"}},
-            {"port": 0},
+            {"address": {"host": "mqtt.example.com", "port": 0}},
             {"client_id": ""},
             {"keep_alive": 999 * sy.TimeSpan.MILLISECOND},
             {"keep_alive": 65536 * sy.TimeSpan.SECOND},

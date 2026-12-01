@@ -40,6 +40,19 @@ Zj5oeHcm37uA23Gal/ivbSzbF2ShRANCAAQoi1G7u+dFDR3/oMHvF2swFlLtpA9e
 SUHP7pVz5CuFmHrTXcGKjGaN0e54b+eQR3sHOokr9B46aGQon8U6WZ1E
 -----END PRIVATE KEY-----
 """
+# A certificate with its own key, unlike PEM.
+OTHER_PEM = """-----BEGIN CERTIFICATE-----
+MIIBpzCCAUygAwIBAgIUR/BnefwCZmu8RbvQc42Xg+KMpSIwCgYIKoZIzj0EAwIw
+ODEgMB4GA1UEAwwXU3lubmF4IFRlc3QgUmVwbGFjZW1lbnQxFDASBgNVBAoMC1N5
+bm5heCBMYWJzMCAXDTI2MTEzMDE2MzA1N1oYDzIxMjYxMTA2MTYzMDU3WjA4MSAw
+HgYDVQQDDBdTeW5uYXggVGVzdCBSZXBsYWNlbWVudDEUMBIGA1UECgwLU3lubmF4
+IExhYnMwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAATCOi/2r/bks43EkzJJmGD3
+T5iZamh1UJ6YnsQSHw/8NH3qJLODUlB0cChpJvioxOXUKRRqPb/UJ35Yj/Uzu27n
+ozIwMDAdBgNVHQ4EFgQU49K8Rq2e+KsuvJMRbuGqV5Anz2owDwYDVR0TAQH/BAUw
+AwEB/zAKBggqhkjOPQQDAgNJADBGAiEAo1RXtamP/r1O+AnyOboQELFnKRhTpREy
+drkggjCtXOUCIQCzv8TpOUanXsDCw1Ls4+vHLnMOaAy55FI4Wxv0ukA/Lw==
+-----END CERTIFICATE-----
+"""
 SHA1 = "c67f3f9384d557875ab3dc59bea3d9e11239ea73"
 SHA256 = "20637df2df608327ed9cd031811c822513256444225a7bf655559f0baee4a970"
 
@@ -178,6 +191,23 @@ class TestCertificate:
         c = client.certificates.set(certificate.NewStored(name="Before", pem=PEM))
         client.certificates.rename(c.key, "After")
         assert client.certificates.retrieve(key=c.key).name == "After"
+
+    def test_replace_pem(self, client: sy.Synnax) -> None:
+        """Should replace the PEM and the details of a stored certificate."""
+        c = client.certificates.set(certificate.NewStored(name="Server", pem=PEM))
+        client.certificates.replace_pem(c.key, OTHER_PEM)
+        got = client.certificates.retrieve(key=c.key)
+        assert isinstance(got, certificate.StoredCertificate)
+        assert got.pem == OTHER_PEM
+        assert got.details.subject == "CN=Synnax Test Replacement,O=Synnax Labs"
+
+    def test_replace_pem_key_mismatch(self, client: sy.Synnax) -> None:
+        """Should reject a PEM that does not match the saved private key."""
+        c = client.certificates.set(
+            certificate.NewStored(name="Client", pem=PEM, private_key_pem=PRIVATE_KEY)
+        )
+        with pytest.raises(sy.ValidationError, match="saved private key"):
+            client.certificates.replace_pem(c.key, OTHER_PEM)
 
     def test_delete(self, client: sy.Synnax) -> None:
         """Should delete a certificate."""
