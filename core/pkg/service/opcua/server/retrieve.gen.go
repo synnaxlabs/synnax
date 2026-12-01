@@ -332,6 +332,7 @@ func newIndexes() indexes {
 						e.Unresolved[i5].Variant = v6
 					}
 				}
+				return nil
 			},
 		}),
 		unresolvedWriteChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Server, channel.Key]{
@@ -375,7 +376,12 @@ func newIndexes() indexes {
 					return false
 				})
 			},
-			Retarget: func(e *Server, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Server,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i5 := range e.Unresolved {
 					switch v6 := e.Unresolved[i5].Variant.(type) {
 					case WriteUnresolved:

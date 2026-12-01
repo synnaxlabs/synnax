@@ -470,7 +470,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Table, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Table,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i7 := range e.Rows {
 					for i8 := range e.Rows[i7].Cells {
 						switch v9 := e.Rows[i7].Cells[i8].Config.Variant.(type) {
@@ -482,6 +487,7 @@ func newIndexes() indexes {
 						}
 					}
 				}
+				return nil
 			},
 		}),
 		rowsCellsConfigStalenessColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Table, color.Key]{
