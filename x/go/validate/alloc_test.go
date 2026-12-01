@@ -32,7 +32,7 @@ var _ = Describe("Allocation", func() {
 			Expect(testing.AllocsPerRun(100, func() {
 				check(v)
 			})).To(BeZero())
-			Expect(v.Error()).ToNot(HaveOccurred())
+			Expect(v.Error()).To(Succeed())
 		},
 		Entry("Ternary", func(v *validate.Validator) bool {
 			return v.Ternary("field", name == "", "message")
@@ -65,6 +65,6 @@ var _ = Describe("Allocation", func() {
 		Expect(testing.AllocsPerRun(100, func() {
 			v.Ternaryf("field", name == "", "invalid: %v", name)
 		})).To(BeNumerically("<=", 1))
-		Expect(v.Error()).ToNot(HaveOccurred())
+		Expect(v.Error()).To(Succeed())
 	})
 })

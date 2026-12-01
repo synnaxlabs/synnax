@@ -99,6 +99,7 @@ linters:
       force-expect-to: true
       validate-async-intervals: true
       force-tonot: true
+      force-succeed: true
     gocritic:
       disabled-checks:
         - unlambda # Entries build before BeforeEach, so method values bind too early.

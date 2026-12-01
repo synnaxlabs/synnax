@@ -20,9 +20,9 @@ var _ = Describe("Bounds", func() {
 		Context("Integer bounds", func() {
 			It("Should accept values within bounds", func() {
 				checker := validate.NewInclusiveBoundsChecker(1, 10)
-				Expect(checker(5)).ToNot(HaveOccurred())
-				Expect(checker(1)).ToNot(HaveOccurred())  // lower bound
-				Expect(checker(10)).ToNot(HaveOccurred()) // upper bound
+				Expect(checker(5)).To(Succeed())
+				Expect(checker(1)).To(Succeed())  // lower bound
+				Expect(checker(10)).To(Succeed()) // upper bound
 			})
 
 			It("Should reject values outside bounds", func() {
@@ -35,9 +35,9 @@ var _ = Describe("Bounds", func() {
 		Context("Float bounds", func() {
 			It("Should accept values within bounds", func() {
 				checker := validate.NewInclusiveBoundsChecker(1.0, 10.0)
-				Expect(checker(5.5)).ToNot(HaveOccurred())
-				Expect(checker(1.0)).ToNot(HaveOccurred())  // lower bound
-				Expect(checker(10.0)).ToNot(HaveOccurred()) // upper bound
+				Expect(checker(5.5)).To(Succeed())
+				Expect(checker(1.0)).To(Succeed())  // lower bound
+				Expect(checker(10.0)).To(Succeed()) // upper bound
 			})
 
 			It("Should reject values outside bounds", func() {
