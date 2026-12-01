@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	v0 "github.com/synnaxlabs/x/net/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -36,7 +37,12 @@ var _ = Describe("Address", func() {
 			Expect(json.Unmarshal(MustSucceed(json.Marshal(a)), &fromJSON)).
 				To(Succeed())
 			Expect(fromJSON).To(Equal(a))
-			Expect(msgpack.Unmarshal(MustSucceed(msgpack.Marshal(a)), &fromMsgpack)).
+			Expect(
+				msgpack.Unmarshal(
+					MustSucceed(msgpacktestutil.Marshal(a)),
+					&fromMsgpack,
+				),
+			).
 				To(Succeed())
 			Expect(fromMsgpack).To(Equal(a))
 		},
