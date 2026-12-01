@@ -342,7 +342,8 @@ export class Frame {
     for (const time of this.#times?.get(series.clock) ?? []) {
       const step = time.alignmentMultiple;
       const start = series.alignment - time.alignment;
-      if (step !== series.alignmentMultiple || start < 0n) continue;
+      if (step !== series.alignmentMultiple || start < 0n || start % step !== 0n)
+        continue;
       const offset = Number(start / step);
       if (offset + series.length <= time.length)
         return time.sub(offset, offset + series.length);
