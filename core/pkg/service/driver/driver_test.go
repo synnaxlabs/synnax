@@ -3348,12 +3348,19 @@ var _ = Describe("Driver", func() {
 				return logs
 			}
 
-			It("should not log a command that a stop cancels", func(ctx SpecContext) {
+			// stopDuring runs a Driver with factory, sends a start command for t, and
+			// stops Run once started closes. It returns the error logs of the Driver.
+			stopDuring := func(
+				ctx context.Context,
+				t task.Task,
+				factory driver.Factory,
+				started <-chan struct{},
+			) *observer.ObservedLogs {
+				GinkgoHelper()
 				core, logs := observer.New(zap.ErrorLevel)
 				logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
 					ZapLogger: zap.New(core),
 				}))
-				started := make(chan struct{})
 				r := run(ctx, MustSucceed(driver.Open(ctx, driver.Config{
 					Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
 					DB:              node.DB,
@@ -3363,28 +3370,9 @@ var _ = Describe("Driver", func() {
 					Framer:          framerSvc,
 					Channel:         channelSvc,
 					Status:          statusSvc,
-					Factories: []driver.Factory{&mockFactory{
-						name: "test",
-						configureFunc: func(
-							_ context.Context,
-							t task.Task,
-						) (driver.Task, error) {
-							return &mockTask{
-								key: t.Key,
-								execFunc: func(
-									ctx context.Context,
-									_ task.Command,
-								) error {
-									close(started)
-									<-ctx.Done()
-									return ctx.Err()
-								},
-							}, nil
-						},
-					}},
-					HostKey: 1,
+					Factories:       []driver.Factory{factory},
+					HostKey:         1,
 				})))
-				t := newTask(embeddedRackKey(ctx))
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return taskService.NewWriter(tx).Create(ctx, &t)
 				})).To(Succeed())
@@ -3394,6 +3382,49 @@ var _ = Describe("Driver", func() {
 				)
 				Eventually(started).Should(BeClosed())
 				Expect(r.Close()).To(Succeed())
+				return logs
+			}
+
+			It("should not log a command that a stop cancels", func(ctx SpecContext) {
+				started := make(chan struct{})
+				logs := stopDuring(ctx, newTask(embeddedRackKey(ctx)), &mockFactory{
+					name: "test",
+					configureFunc: func(
+						_ context.Context,
+						t task.Task,
+					) (driver.Task, error) {
+						return &mockTask{
+							key: t.Key,
+							execFunc: func(ctx context.Context, _ task.Command) error {
+								close(started)
+								<-ctx.Done()
+								return ctx.Err()
+							},
+						}, nil
+					},
+				}, started)
+				Expect(logs.All()).To(BeEmpty())
+			})
+
+			It("should not log a configure that a stop cancels", func(ctx SpecContext) {
+				var (
+					started = make(chan struct{})
+					t       = newTask(embeddedRackKey(ctx))
+				)
+				logs := stopDuring(ctx, t, &mockFactory{
+					name: "test",
+					configureFunc: func(
+						ctx context.Context,
+						cfg task.Task,
+					) (driver.Task, error) {
+						if cfg.Key != t.Key {
+							return &mockTask{key: cfg.Key}, nil
+						}
+						close(started)
+						<-ctx.Done()
+						return nil, ctx.Err()
+					},
+				}, started)
 				Expect(logs.All()).To(BeEmpty())
 			})
 
