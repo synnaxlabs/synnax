@@ -48,6 +48,22 @@ var _ = Describe("Folder names", func() {
 		Entry("an invisible character", "a\u200Bb"),
 	)
 
+	It("Should refuse a rename of a channel folder to a name that holds a '.'",
+		func(ctx SpecContext) {
+			n := testutil.NewNode(ctx)
+			l := MustOpen(svctestutil.OpenLayer(ctx, n))
+			g := group.Group{Name: "Stand", Scope: resource.TypeChannel}
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return l.Group.NewWriter(tx).Create(ctx, &g)
+			})).To(Succeed())
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return l.Group.NewWriter(tx).Rename(ctx, g.Key, "Stand.A")
+			})).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("no '.'")),
+			))
+		})
+
 	It("Should accept a device folder whose name holds a '.'", func(ctx SpecContext) {
 		Expect(create(ctx, resource.TypeDevice, "Stand.A")).To(Succeed())
 	})
