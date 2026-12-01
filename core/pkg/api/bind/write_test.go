@@ -11,6 +11,7 @@ package bind_test
 
 import (
 	"context"
+	"fmt"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -1696,6 +1697,43 @@ var _ = Describe("RehearseRetrievable", func() {
 		Expect(svc.Label.NewRetrieve().
 			Where(label.MatchKeys(l.Key)).
 			Exists(ctx, db)).To(BeFalse())
+	})
+})
+
+var _ = Describe("Redact", func() {
+	var (
+		subject = user.ResourceID(uuid.New())
+		shown   = label.ResourceID(uuid.New())
+		hidden  = label.ResourceID(uuid.New())
+	)
+	visible := func(id resource.ID) bool { return id == shown }
+
+	It("Should return an error that is not a denial", func() {
+		err := errors.New("failed")
+		Expect(bind.Redact(err, visible)).To(BeIdenticalTo(err))
+	})
+
+	It("Should return a denial when nothing is hidden", func() {
+		err := access.Denied(subject, access.ActionUpdate, hidden)
+		Expect(bind.Redact(err, nil)).To(Equal(err))
+	})
+
+	It("Should return a denial on a record that visible shows", func() {
+		err := access.Denied(subject, access.ActionUpdate, shown)
+		Expect(bind.Redact(err, visible)).To(Equal(err))
+	})
+
+	It("Should name no record in a denial on a record that visible hides", func() {
+		denied := access.Denied(subject, access.ActionUpdate, hidden)
+		redacted := bind.Redact(denied, visible)
+		Expect(redacted).To(MatchError(fmt.Sprintf(
+			"%s cannot update a record that it cannot retrieve: %s",
+			subject,
+			access.ErrDenied,
+		)))
+		Expect(redacted).To(MatchError(access.ErrDenied))
+		_, named := errors.AsType[access.DeniedError](redacted)
+		Expect(named).To(BeFalse())
 	})
 })
 
