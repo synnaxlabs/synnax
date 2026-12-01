@@ -118,9 +118,9 @@ export const parseDefault = (
     return icd.jsonFieldZ.parse({ ...field, default: value });
   }
   const mapped =
-    "enumValues" in field
+    field.type === "string"
       ? field.enumValues.find(({ label }) => label === text)?.value
       : undefined;
-  const value: unknown = PARSERS[field.type](mapped == null ? text : String(mapped));
+  const value: unknown = PARSERS[field.type](mapped ?? text);
   return icd.jsonFieldZ.parse({ ...field, default: value });
 };

@@ -387,8 +387,8 @@ func (c *checker) checkJSONFields(path []string, p JSONPayload) {
 	}
 }
 
-// checkEnums finds each enum label of f, a string field, that is empty or that an
-// earlier entry of the field uses.
+// checkEnums finds each enum label of a string field f that is empty or that an earlier
+// entry of f uses.
 func (c *checker) checkEnums(path []string, f JSONField) {
 	v, ok := f.Variant.(StringJSONField)
 	if !ok {
