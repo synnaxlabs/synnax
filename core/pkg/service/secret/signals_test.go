@@ -41,6 +41,7 @@ var _ = Describe("Signals", Ordered, func() {
 		node := testutil.NewNode(ctx)
 		db = node.DB
 		layer = MustOpen(svctestutil.OpenLayer(ctx, node))
+		StartRun(layer.Run)
 	})
 	// receive streams the channel with the given name, runs each write and waits for
 	// the frame it makes, and returns the samples of the last frame.
@@ -56,7 +57,7 @@ var _ = Describe("Signals", Ordered, func() {
 			SendOpenAck: true,
 		}))
 		requests, responses := confluencetestutil.Attach(streamer, 2)
-		sCtx, cancel := signal.Isolated()
+		sCtx, cancel := signal.WithCancel(ctx)
 		shutdown := signal.NewHardShutdown(sCtx, cancel)
 		streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 		defer func() {

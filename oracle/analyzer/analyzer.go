@@ -29,6 +29,7 @@ import (
 )
 
 type analysisCtx struct {
+	rules       ApplyRules
 	fileDomains map[string]resolution.Domain
 	diag        *diagnostics.Files
 	table       *resolution.Table
@@ -66,9 +67,18 @@ type parsedRule interface {
 // report records a diagnostic against the file currently being analyzed.
 func (c *analysisCtx) report(d diagnostics.Diagnostic) { c.diag.Report(c.filePath, d) }
 
+// ApplyRules gives the types that filePath declares the validation rules stated outside
+// the file, such as in its version files.
+type ApplyRules func(
+	table *resolution.Table, filePath string, diag *diagnostics.Files,
+) error
+
+// Analyze resolves files and their imports into one table. rules, when not nil, runs on
+// each file after its types resolve, so every rule check sees the rules it applies.
 func Analyze(
 	files []string,
 	loader FileLoader,
+	rules ApplyRules,
 ) (*resolution.Table, *diagnostics.Files) {
 	diag := diagnostics.NewFiles()
 	table := resolution.NewTable()
@@ -91,6 +101,7 @@ func Analyze(
 			continue
 		}
 		c := &analysisCtx{
+			rules:       rules,
 			diag:        diag,
 			table:       table,
 			loader:      loader,
@@ -334,6 +345,11 @@ func analyze(c *analysisCtx) {
 	if !resolveOwnTypes(c) {
 		return
 	}
+	if c.rules != nil {
+		if err := c.rules(c.table, c.filePath, c.diag); err != nil {
+			c.report(diagnostics.Errorf(nil, "%v", err))
+		}
+	}
 	finalizeOwnTypes(c)
 }
 
@@ -397,6 +413,7 @@ func analyzeImport(c *analysisCtx, imp parser.IImportStmtContext) importUse {
 		return iu
 	}
 	analyze(&analysisCtx{
+		rules:       c.rules,
 		diag:        c.diag,
 		table:       c.table,
 		loader:      c.loader,

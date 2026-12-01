@@ -118,15 +118,14 @@ Window union on variant {
 
 Rate float64 {
     @cpp hand
-    @cpp include  "x/cpp/telem/telem.h"
-    @doc value    """
+    @cpp include "x/cpp/telem/telem.h"
+    @doc value   """
         is a data sampling rate expressed in Hertz (Hz). Used to specify acquisition
         frequencies and calculate sample counts over time intervals. A rate is never
         negative.
     """
     @py hand
     @ts hand
-    @validate min 0
 }
 
 Size int64 {

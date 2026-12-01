@@ -135,7 +135,7 @@ func (e *env) createStored(ctx SpecContext, name, value string) secret.Secret {
 	GinkgoHelper()
 	s := secret.Secret{Variant: secret.StoredSecret{Base: secret.Base{Name: name}}}
 	Expect(e.write(ctx, func(w secret.Writer) error {
-		return w.Set(ctx, &s, []byte(value))
+		return w.Create(ctx, &s, []byte(value))
 	})).To(Succeed())
 	return s
 }
@@ -153,7 +153,7 @@ func (e *env) createFile(
 		Rack:     r,
 	}}
 	Expect(e.write(ctx, func(w secret.Writer) error {
-		return w.Set(ctx, &s, nil)
+		return w.Create(ctx, &s, nil)
 	})).To(Succeed())
 	return s
 }

@@ -159,7 +159,7 @@ func (l *Layer) Run(ctx context.Context) error {
 // Close closes the Layer. Call it only after Run returns: while Run runs, Close returns
 // an error and closes nothing. It is the caller's responsibility to ensure that all
 // routines interacting with the Layer have finished before calling Close.
-func (l *Layer) Close() error {
+func (l *Layer) Close(context.Context) error {
 	if first, err := l.guard.Close(); !first || err != nil {
 		return err
 	}

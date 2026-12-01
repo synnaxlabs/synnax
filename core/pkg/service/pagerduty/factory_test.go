@@ -248,7 +248,7 @@ var _ = Describe("Factory", func() {
 					Expect(statusSvc.NewRetrieve[task.StatusDetails]().
 						Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
 						Entry(&stat).Exec(ctx, db)).To(MatchError(query.ErrNotFound))
-					Expect(tsk.Stop(true)).To(Succeed())
+					Expect(tsk.Stop()).To(Succeed())
 				},
 				Entry("driven by a start command", "cmd-1"),
 				Entry("at boot", driver.NoCommand),
@@ -269,7 +269,7 @@ var _ = Describe("Factory", func() {
 				Expect(stat.Variant).To(BeEquivalentTo("success"))
 				Expect(stat.Message).To(Equal("Started task"))
 				Expect(stat.Details.Running).To(BeTrue())
-				Expect(tsk.Stop(true)).To(Succeed())
+				Expect(tsk.Stop()).To(Succeed())
 			})
 
 			It("Should leave the start to the start command of a deploy",
@@ -284,7 +284,7 @@ var _ = Describe("Factory", func() {
 						Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
 						Entry(&task.Status{}).
 						Exec(ctx, db)).To(MatchError(query.ErrNotFound))
-					Expect(tsk.Stop(false)).To(Succeed())
+					Expect(tsk.Stop()).To(Succeed())
 				},
 			)
 
@@ -368,7 +368,7 @@ var _ = Describe("Factory", func() {
 					Expect(stat.Variant).To(BeEquivalentTo("success"))
 					Expect(stat.Message).To(Equal("Started task"))
 					Expect(stat.Details.Running).To(BeTrue())
-					Expect(tsk.Stop(true)).To(Succeed())
+					Expect(tsk.Stop()).To(Succeed())
 				},
 			)
 		})

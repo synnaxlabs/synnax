@@ -42,7 +42,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   const client = fixtures.connect();
   try {
     const { page } = session;
-    const [onCall, sift, facilities] = await client.secrets.set(
+    const [onCall, sift, facilities] = await client.secrets.create(
       [
         ON_CALL,
         "Sift API key",

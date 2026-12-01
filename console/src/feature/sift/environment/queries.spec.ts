@@ -7,14 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { NotFoundError } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { NotFoundError, sift } from "@synnaxlabs/client";
+import { createTestClient, waitForStreamLive } from "@synnaxlabs/client/testutil";
+import { deep } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Sift } from "@/feature/sift";
-import { createEnvironment, createRack } from "@/feature/sift/testutil";
+import { createAPIKey, createEnvironment, createRack } from "@/feature/sift/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
+
+const path = deep.path<Sift.Environment.FormValues>();
 
 const client = createTestClient();
 
@@ -55,5 +59,69 @@ describe("Sift environment queries", async () => {
     await expect(client.sift.environments.retrieve({ key: env.key })).rejects.toThrow(
       NotFoundError,
     );
+  });
+
+  it("should reset the form when another client changes the environment", async () => {
+    const env = await createEnvironment(client, rack.key);
+    const wrapper = await createAsyncSynnaxWrapper({ client });
+    await waitForStreamLive(client.connection);
+    const { result } = renderHook(
+      () => Sift.Environment.useForm({ query: { key: env.key } }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.form.value().name).toBe(env.name));
+    const renamed = uniqueName("renamed");
+    await createTestClient().sift.environments.dispatch(
+      env.key,
+      sift.environment.set({ path: ["name"], value: renamed }),
+    );
+    await waitFor(() => expect(result.current.form.value().name).toBe(renamed));
+  });
+
+  it("should edit an environment that a lost create response stored", async () => {
+    const env = await createEnvironment(client, rack.key);
+    const wrapper = await createAsyncSynnaxWrapper({ client });
+    const { result } = renderHook(
+      () =>
+        Sift.Environment.useForm({
+          query: null,
+          initialValues: { ...env, name: "Recovered" },
+        }),
+      { wrapper },
+    );
+    await act(async () => expect(await result.current.saveAsync()).toBe(true));
+    const got = await client.sift.environments.retrieve({ key: env.key });
+    expect(got.name).toBe("Recovered");
+    expect(got.address).toEqual(env.address);
+  });
+
+  it("should send the same key on a retry after the Core refuses a create", async () => {
+    const other = await client.racks.create({ name: uniqueName("rack") });
+    const apiKey = await createAPIKey(client);
+    const wrapper = await createAsyncSynnaxWrapper({ client });
+    const { result } = renderHook(
+      () =>
+        Sift.Environment.useForm({
+          query: null,
+          initialValues: {
+            ...Sift.Environment.ZERO_FORM_VALUES,
+            name: uniqueName("sift_env"),
+            rack: other.key,
+            address: { host: "api.siftstack.com" },
+            apiKey: apiKey.key,
+          },
+        }),
+      { wrapper },
+    );
+    await act(async () => expect(await result.current.saveAsync()).toBe(false));
+    const key = result.current.form.value().key;
+    expect(key).not.toBe("");
+    act(() => {
+      result.current.form.set(path.rack, rack.key);
+    });
+    await act(async () => expect(await result.current.saveAsync()).toBe(true));
+    expect(result.current.form.value().key).toBe(key);
+    const got = await client.sift.environments.retrieve({ key });
+    expect(got.rack).toBe(rack.key);
   });
 });
