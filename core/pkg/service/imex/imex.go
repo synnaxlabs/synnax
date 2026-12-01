@@ -242,7 +242,7 @@ type BodyExporter interface {
 // A BodyExporter is reduced through ExportBody instead of directly. references names
 // the top-level fields that hold Gorp references. Encode leaves them out, since they
 // hold keys local to this Core.
-func (env *Envelope) Encode[T any](data T, references ...string) error {
+func (e *Envelope) Encode[T any](data T, references ...string) error {
 	value := any(data)
 	if b, ok := value.(BodyExporter); ok {
 		value = b.ExportBody()
@@ -263,7 +263,7 @@ func (env *Envelope) Encode[T any](data T, references ...string) error {
 	// Importers mint a fresh key, so a key on the wire is noise at best and a collision
 	// hazard at worst.
 	delete(body, "key")
-	typ := env.Type
+	typ := e.Type
 	if v, ok := body["type"]; ok {
 		s, ok := v.(string)
 		if !ok {
@@ -274,7 +274,7 @@ func (env *Envelope) Encode[T any](data T, references ...string) error {
 	if typ == "" {
 		return newFieldError("type", "type must be a non-empty string")
 	}
-	name := env.Name
+	name := e.Name
 	if v, ok := body["name"]; ok {
 		s, ok := v.(string)
 		if !ok {
@@ -285,12 +285,12 @@ func (env *Envelope) Encode[T any](data T, references ...string) error {
 	if name == "" {
 		return newFieldError("name", "name must be a non-empty string")
 	}
-	body["version"] = env.Version
+	body["version"] = e.Version
 	body["type"] = typ
 	body["name"] = name
-	env.Type = typ
-	env.Name = name
-	env.body = body
+	e.Type = typ
+	e.Name = name
+	e.body = body
 	return nil
 }
 

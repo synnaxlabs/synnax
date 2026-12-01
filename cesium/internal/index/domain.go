@@ -811,19 +811,19 @@ func (i *Domain) search(
 		start int64
 		end   = sampleCount(r.Size()) - 1
 		read  = newStampReader()
-		midTs telem.TimeStamp
+		midTS telem.TimeStamp
 		found = false
 		err   error
 	)
 	for start <= end {
 		mid := (start + end) / 2
-		if midTs, err = read(r, byteSize(mid)); err != nil {
+		if midTS, err = read(r, byteSize(mid)); err != nil {
 			return Exactly[int64](0), err
 		}
-		if midTs < ts {
+		if midTS < ts {
 			start = mid + 1
 		} else {
-			found = found || midTs == ts
+			found = found || midTS == ts
 			end = mid - 1
 		}
 	}
