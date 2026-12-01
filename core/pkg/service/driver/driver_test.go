@@ -554,6 +554,54 @@ var _ = Describe("Driver", func() {
 				Eventually(execs.Load).Should(Equal(int32(2)))
 			},
 		)
+
+		It(
+			"should hold a command for a stored task until it configures",
+			func(ctx SpecContext) {
+				t := newTask(embeddedRackKey(ctx))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return taskService.NewWriter(tx).Create(ctx, &t)
+				})).To(Succeed())
+				DeferCleanup(func(ctx SpecContext) {
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return taskService.NewWriter(tx).Delete(ctx, t.Key, false)
+					})).To(Succeed())
+				})
+				var (
+					configs     atomic.Int32
+					execs       atomic.Int32
+					configuring = make(chan struct{})
+					release     = make(chan struct{})
+				)
+				factory := &mockFactory{
+					name: "test",
+					configureFunc: func(ctx context.Context, cfg task.Task) (driver.Task, error) {
+						if cfg.Key == t.Key && configs.Add(1) == 1 {
+							close(configuring)
+							select {
+							case <-release:
+							case <-ctx.Done():
+								return nil, ctx.Err()
+							}
+						}
+						return &mockTask{
+							key: cfg.Key,
+							execFunc: func(context.Context, task.Command) error {
+								execs.Add(1)
+								return nil
+							},
+						}, nil
+					},
+				}
+				openDriver(ctx, factory)
+				Eventually(configuring).Should(BeClosed())
+				writeCommand(ctx, task.Command{Task: t.Key, Type: "start", Key: "cmd"})
+				Consistently(execs.Load, 50*time.Millisecond).Should(BeZero())
+				close(release)
+				Eventually(execs.Load).Should(Equal(int32(1)))
+				Expect(configs.Load()).To(Equal(int32(1)))
+			},
+		)
 	})
 
 	Describe("Initial tasks", func() {

@@ -59,6 +59,10 @@ type Driver struct {
 		// stopping holds a channel for each task whose deleted instance is stopping.
 		// The channel closes when the stop returns. A deploy of the task waits for it.
 		stopping map[task.Key]chan struct{}
+		// booting holds a channel for each stored task that Run configures at boot. The
+		// channel closes when that configure returns. A command for the task waits for
+		// it.
+		booting map[task.Key]chan struct{}
 		sync.RWMutex
 	}
 }
@@ -111,6 +115,7 @@ func Open(ctx context.Context, cfgs ...Config) (d *Driver, err error) {
 	d.mu.instances = make(map[task.Key]instance)
 	d.mu.failures = make(map[task.Key]error)
 	d.mu.stopping = make(map[task.Key]chan struct{})
+	d.mu.booting = make(map[task.Key]chan struct{})
 	cleanup, ok := service.NewOpener(ctx, &d.closer)
 	defer func() { err = cleanup(err) }()
 
@@ -354,6 +359,16 @@ func (d *Driver) processCommand(ctx context.Context, frame framer.Frame) {
 			if err := json.Unmarshal(s, &cmd); err != nil {
 				d.cfg.L.Error("failed to unmarshal command", zap.Error(err))
 				continue
+			}
+			d.mu.RLock()
+			booting := d.mu.booting[cmd.Task]
+			d.mu.RUnlock()
+			if booting != nil {
+				select {
+				case <-booting:
+				case <-ctx.Done():
+					return
+				}
 			}
 			if cmd.Type == startCommandType {
 				d.handleStart(ctx, cmd)
@@ -686,8 +701,8 @@ func unsupportedDescription(cmdType string) string {
 	return fmt.Sprintf("The task does not accept the '%s' command.", cmdType)
 }
 
-// existingTasks returns the stored tasks of the rack and replaces the statuses that
-// show them running since before the Core restarted.
+// existingTasks returns the stored tasks of the rack, marks them booting, and replaces
+// the statuses that show them running since before the Core restarted.
 func (d *Driver) existingTasks(ctx context.Context) []task.Task {
 	var tasks []task.Task
 	if err := d.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
@@ -702,6 +717,11 @@ func (d *Driver) existingTasks(ctx context.Context) []task.Task {
 	if err := d.replaceInterrupted(ctx, tasks); err != nil {
 		d.cfg.L.Error("failed to replace interrupted task statuses", zap.Error(err))
 	}
+	d.mu.Lock()
+	for _, t := range tasks {
+		d.mu.booting[t.Key] = make(chan struct{})
+	}
+	d.mu.Unlock()
 	return tasks
 }
 
@@ -717,6 +737,10 @@ func (d *Driver) configureExistingTasks(ctx context.Context, tasks []task.Task) 
 		sCtx.Go(
 			func(context.Context) error {
 				err := d.configure(ctx, t, NoCommand)
+				d.mu.Lock()
+				close(d.mu.booting[t.Key])
+				delete(d.mu.booting, t.Key)
+				d.mu.Unlock()
 				canceled := ctx.Err() != nil && errors.Is(err, context.Canceled)
 				if err != nil && !canceled {
 					d.cfg.L.Error("failed to configure task",
