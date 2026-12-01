@@ -96,6 +96,17 @@ var _ = Describe("Delete claim", func() {
 		Eventually(opened).Should(Receive(BeNil()))
 	})
 
+	It("Should keep a writer waiting while an earlier claim holds after a later one "+
+		"releases", func(ctx SpecContext) {
+		earlier := MustSucceed(db.svc.ClaimDelete(keys))
+		later := MustSucceed(db.svc.ClaimDelete(keys))
+		opened := openAsync(ctx)
+		later()
+		Consistently(opened).ShouldNot(Receive())
+		earlier()
+		Eventually(opened).Should(Receive(BeNil()))
+	})
+
 	It(
 		"Should fail as not found a writer that waits out a claim whose delete "+
 			"removed the channel",

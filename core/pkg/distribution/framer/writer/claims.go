@@ -21,17 +21,22 @@ import (
 // claims counts the writers that hold each leased virtual channel and holds the delete
 // claims on them. It is safe for concurrent use.
 type claims struct {
-	writers map[channel.Key]int
-	// deleting holds, for each claimed channel, a channel that closes when the claim
-	// releases.
-	deleting map[channel.Key]chan struct{}
+	writers  map[channel.Key]int
+	deleting map[channel.Key]*deleteClaims
 	mu       sync.Mutex
+}
+
+// deleteClaims are the delete claims on one channel.
+type deleteClaims struct {
+	// released closes when the last claim releases.
+	released chan struct{}
+	count    int
 }
 
 func newClaims() *claims {
 	return &claims{
 		writers:  make(map[channel.Key]int),
-		deleting: make(map[channel.Key]chan struct{}),
+		deleting: make(map[channel.Key]*deleteClaims),
 	}
 }
 
@@ -57,8 +62,8 @@ func (c *claims) tryHold(keys channel.Keys) <-chan struct{} {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, k := range keys {
-		if released, ok := c.deleting[k]; ok {
-			return released
+		if d, ok := c.deleting[k]; ok {
+			return d.released
 		}
 	}
 	for _, k := range keys {
@@ -94,18 +99,23 @@ func (c *claims) claim(keys channel.Keys) (func(), error) {
 			)}
 		}
 	}
-	released := make(chan struct{})
 	for _, k := range keys {
-		c.deleting[k] = released
+		d, ok := c.deleting[k]
+		if !ok {
+			d = &deleteClaims{released: make(chan struct{})}
+			c.deleting[k] = d
+		}
+		d.count++
 	}
 	return sync.OnceFunc(func() {
 		c.mu.Lock()
+		defer c.mu.Unlock()
 		for _, k := range keys {
-			if c.deleting[k] == released {
+			d := c.deleting[k]
+			if d.count--; d.count == 0 {
 				delete(c.deleting, k)
+				close(d.released)
 			}
 		}
-		c.mu.Unlock()
-		close(released)
 	}), nil
 }
