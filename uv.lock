@@ -41,7 +41,6 @@ version = "0.0.0"
 source = { editable = "alamos/py" }
 dependencies = [
     { name = "opentelemetry-api" },
-    { name = "opentelemetry-sdk" },
     { name = "pydantic" },
 ]
 
@@ -53,6 +52,7 @@ uptrace = [
 [package.dev-dependencies]
 dev = [
     { name = "mypy" },
+    { name = "opentelemetry-sdk" },
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "pytest-timeout" },
@@ -62,7 +62,6 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "opentelemetry-api", specifier = ">=1.45.2,<2" },
-    { name = "opentelemetry-sdk", specifier = ">=1.45.2,<2" },
     { name = "pydantic", specifier = ">=2.14.4,<3" },
     { name = "uptrace", marker = "extra == 'uptrace'", specifier = ">=1.45.0,<2" },
 ]
@@ -71,6 +70,7 @@ provides-extras = ["uptrace"]
 [package.metadata.requires-dev]
 dev = [
     { name = "mypy", specifier = ">=2.4.1,<3" },
+    { name = "opentelemetry-sdk", specifier = ">=1.45.2,<2" },
     { name = "pytest", specifier = ">=9.2.0,<10" },
     { name = "pytest-cov", specifier = ">=7.1.0,<8" },
     { name = "pytest-timeout", specifier = ">=2.4.0,<3" },
@@ -2593,6 +2593,7 @@ dev = [
     { name = "pandas-stubs" },
     { name = "protobuf" },
     { name = "pymodbus", extra = ["serial"] },
+    { name = "pyserial" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "pytest-cov" },
@@ -2628,6 +2629,7 @@ dev = [
     { name = "pandas-stubs", specifier = ">=3.1.0.261029,<4" },
     { name = "protobuf", specifier = ">=7.36.2,<8" },
     { name = "pymodbus", extras = ["serial"], specifier = ">=3.16.2,<4" },
+    { name = "pyserial", specifier = ">=3.5,<4" },
     { name = "pytest", specifier = ">=9.2.0,<10" },
     { name = "pytest-asyncio", specifier = ">=1.5.0,<2" },
     { name = "pytest-cov", specifier = ">=7.1.0,<8" },
@@ -2692,6 +2694,7 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "mypy" },
+    { name = "opentelemetry-sdk" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "pytest-cov" },
@@ -2712,6 +2715,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "mypy", specifier = ">=2.4.1,<3" },
+    { name = "opentelemetry-sdk", specifier = ">=1.45.2,<2" },
     { name = "pytest", specifier = ">=9.2.0,<10" },
     { name = "pytest-asyncio", specifier = ">=1.5.0,<2" },
     { name = "pytest-cov", specifier = ">=7.1.0,<8" },
@@ -2730,6 +2734,7 @@ dev = [
     { name = "boto3-stubs", extra = ["s3"] },
     { name = "fonttools" },
     { name = "griffe" },
+    { name = "keyring" },
     { name = "mypy" },
     { name = "pytest" },
     { name = "pytest-cov" },
@@ -2746,6 +2751,7 @@ dev = [
     { name = "boto3-stubs", extras = ["s3"], specifier = ">=1.44.6,<2" },
     { name = "fonttools", specifier = ">=4.60.1,<5" },
     { name = "griffe", specifier = ">=2.4.1,<3" },
+    { name = "keyring", specifier = ">=25.7.0,<26" },
     { name = "mypy", specifier = ">=2.4.1,<3" },
     { name = "pytest", specifier = ">=9.2.0,<10" },
     { name = "pytest-cov", specifier = ">=7.1.0,<8" },
@@ -2776,6 +2782,7 @@ dependencies = [
     { name = "playwright" },
     { name = "protobuf" },
     { name = "psutil" },
+    { name = "pydantic" },
     { name = "pymodbus", extra = ["serial"] },
     { name = "synnax" },
     { name = "synnax-freighter" },
@@ -2789,6 +2796,7 @@ dev = [
     { name = "pytest-cov" },
     { name = "ruff" },
     { name = "types-psutil" },
+    { name = "websockets" },
 ]
 
 [package.metadata]
@@ -2804,6 +2812,7 @@ requires-dist = [
     { name = "playwright", specifier = ">=1.65.2,<2" },
     { name = "protobuf", specifier = ">=7.36.2,<8" },
     { name = "psutil", specifier = ">=7.2.2,<8" },
+    { name = "pydantic", specifier = ">=2.14.4,<3" },
     { name = "pymodbus", extras = ["serial"], specifier = ">=3.16.2,<4" },
     { name = "synnax", editable = "client/py" },
     { name = "synnax-freighter", editable = "freighter/py" },
@@ -2817,22 +2826,13 @@ dev = [
     { name = "pytest-cov", specifier = ">=7.1.0,<8" },
     { name = "ruff", specifier = ">=0.17.6,<1" },
     { name = "types-psutil", specifier = ">=7.2.2.20261111,<8" },
+    { name = "websockets", specifier = ">=17.4,<18" },
 ]
 
 [[package]]
 name = "synnax-workspace"
 version = "0.0.0"
 source = { virtual = "." }
-
-[package.dev-dependencies]
-dev = [
-    { name = "vermin" },
-]
-
-[package.metadata]
-
-[package.metadata.requires-dev]
-dev = [{ name = "vermin", specifier = ">=1.9.2,<2" }]
 
 [[package]]
 name = "synnax-x"
@@ -3005,15 +3005,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/e3/05/b17359e1cefb4f909b5e40b1b90a496d987258916dbbf88e842c729f510e/urllib3-2.8.0.tar.gz", hash = "sha256:63bf2ead4c879426ebf22ef2a781eeb4aa3b4ae798a0435506f8687fd5bb9b63", size = 458972, upload-time = "2026-09-15T19:29:36.253Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/92/9d/c4e665119135114480843e7ab388fa94d8480650450e6f8e26b70d323a4c/urllib3-2.8.0-py3-none-any.whl", hash = "sha256:0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3", size = 135717, upload-time = "2026-09-15T19:29:34.577Z" },
-]
-
-[[package]]
-name = "vermin"
-version = "1.9.2"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/3f/e2/ec751ab6385d29be7a8d7a54379fa7d3267440c55dde0f265a0730417027/vermin-1.9.2.tar.gz", hash = "sha256:ba4e01ab817c6baadf5f057bd6ea691e1147bcaf00c1ac8db54df0e25c6d2c6d", size = 223209, upload-time = "2026-10-19T18:59:36.454Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/11/c5/def1f1b124f67d085e219b99c6da4274b569d750558535ef373979fafa26/vermin-1.9.2-py3-none-any.whl", hash = "sha256:3e3e95d937f7d165eb928e0c268dfec466ccc40e9e1ce825e5d6e5aa027b6f30", size = 107769, upload-time = "2026-10-19T18:59:34.861Z" },
 ]
 
 [[package]]

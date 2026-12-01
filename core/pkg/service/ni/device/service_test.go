@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -83,7 +84,7 @@ var _ = Describe("Service", func() {
 		return device.Device{
 			Rack:         rackKey,
 			Name:         "PXI-6255",
-			Serial:       uuid.New().String(),
+			Serial:       new(uuid.New().String()),
 			ResourceName: uuid.New().String(),
 			Model:        "PXI-6255",
 		}
@@ -190,7 +191,7 @@ var _ = Describe("Service", func() {
 
 		It("Should store a simulated device without a serial", func(ctx SpecContext) {
 			d := newDevice()
-			d.Serial = ""
+			d.Serial = nil
 			Expect(svc.NewWriter(tx).Create(ctx, &d)).To(Succeed())
 			var got device.Device
 			Expect(svc.NewRetrieve().
@@ -198,7 +199,7 @@ var _ = Describe("Service", func() {
 				Entry(&got).
 				Exec(ctx, tx)).To(Succeed())
 			Expect(got.Key).To(Equal(d.Key))
-			Expect(got.Serial).To(BeEmpty())
+			Expect(got.Serial).To(BeNil())
 		})
 
 		It("Should refuse a device in a chassis that does not exist", func(
@@ -403,7 +404,7 @@ var _ = Describe("Service", func() {
 			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, d.Key, device.Update{
 				Variant: device.IdentityUpdate{Identity: device.Identity{
 					Rack:         rackKey,
-					Serial:       "02B",
+					Serial:       new("02B"),
 					ResourceName: "Mod2",
 					Alias:        "cDAQ1Mod2",
 					Model:        "PXI-6259",
@@ -411,7 +412,7 @@ var _ = Describe("Service", func() {
 				}},
 			})).To(Succeed())
 			got := retrieve(ctx, d.Key)
-			Expect(got.Serial).To(Equal("02B"))
+			Expect(got.Serial).To(Equal(new("02B")))
 			Expect(got.ResourceName).To(Equal("Mod2"))
 			Expect(got.Alias).To(Equal("cDAQ1Mod2"))
 			Expect(got.Model).To(Equal("PXI-6259"))
@@ -576,7 +577,7 @@ var _ = Describe("Service", func() {
 		newIdentity := func() device.Identity {
 			return device.Identity{
 				Rack:         rackKey,
-				Serial:       "02B",
+				Serial:       new("02B"),
 				ResourceName: "Mod2",
 				Model:        "PXI-6259",
 			}
@@ -597,15 +598,38 @@ var _ = Describe("Service", func() {
 			Entry("model", "model", func(i *device.Identity) { i.Model = "" }),
 		)
 
+		It("Should reject an empty serial", func(ctx SpecContext) {
+			d := create(ctx)
+			identity := newIdentity()
+			identity.Serial = new("")
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, d.Key, device.Update{
+				Variant: device.IdentityUpdate{Identity: identity},
+			})).To(MatchError(ContainSubstring("serial")))
+			empty := newDevice()
+			empty.Serial = new("")
+			Expect(svc.NewWriter(tx).Create(ctx, &empty)).
+				To(MatchError(ContainSubstring("serial")))
+		})
+
+		It("Should refuse a serial that another device holds", func(ctx SpecContext) {
+			taken := create(ctx)
+			d := create(ctx)
+			identity := newIdentity()
+			identity.Serial = taken.Serial
+			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, d.Key, device.Update{
+				Variant: device.IdentityUpdate{Identity: identity},
+			})).To(MatchError(query.ErrUniqueViolation))
+		})
+
 		It("Should accept an identity without a serial", func(ctx SpecContext) {
 			d := create(ctx)
 			identity := newIdentity()
-			identity.Serial = ""
+			identity.Serial = nil
 			Expect(svc.NewWriter(tx).ApplyUpdate(ctx, d.Key, device.Update{
 				Variant: device.IdentityUpdate{Identity: identity},
 			})).To(Succeed())
 			got := retrieve(ctx, d.Key)
-			Expect(got.Serial).To(BeEmpty())
+			Expect(got.Serial).To(BeNil())
 			Expect(got.ResourceName).To(Equal("Mod2"))
 		})
 
@@ -765,12 +789,123 @@ var _ = Describe("Service", func() {
 			Expect(apply(device.Update{Variant: device.IdentityUpdate{
 				Identity: device.Identity{
 					Rack:         old.Rack,
-					Serial:       old.Serial,
+					Serial:       new(old.Serial),
 					ResourceName: "Mod1",
 					Model:        old.Model,
 				},
 			}})).To(Succeed())
 			Expect(apply(configure)).To(Succeed())
+		})
+
+		It("Should keep the configured, then most recently reported, device of a "+
+			"duplicate serial", func(
+			ctx SpecContext,
+		) {
+			mDB := DeferClose(gorp.Wrap(memkv.New()))
+			StartRun(mDB.Run)
+			mStat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: mDB}))
+			MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: mDB}))
+			MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: mDB}))
+			mRole := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: mDB}))
+			mRack := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+				DB:         mDB,
+				HostKey:    1,
+				Status:     mStat,
+				DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, mDB, mRole)),
+			}))
+			MustOpen(chassis.OpenService(ctx, chassis.ServiceConfig{
+				DB:     mDB,
+				Status: mStat,
+			}))
+			// Statuses name their owner through the table, so a stand-in v0 table takes
+			// its name until the service opens.
+			oldTable := MustSucceed(gorp.OpenTable(
+				ctx,
+				gorp.TableConfig[v0.Key, v0.Device]{DB: mDB, Name: "ni_device"},
+			))
+			newOld := func(serial string) v0.Device {
+				return v0.Device{
+					Key:    uuid.New(),
+					Rack:   mRack.EmbeddedKey,
+					Name:   "PXI-6255",
+					Serial: serial,
+					Model:  "PXI-6255",
+				}
+			}
+			stale, fresh, silent := newOld("01A"), newOld("01A"), newOld("01A")
+			other, simulatedA, simulatedB := newOld("02B"), newOld(""), newOld("")
+			configured, unconfigured := newOld("03C"), newOld("03C")
+			configured.Identifier = "dev1"
+			olds := []v0.Device{
+				stale,
+				fresh,
+				silent,
+				other,
+				simulatedA,
+				simulatedB,
+				configured,
+				unconfigured,
+			}
+			Expect(gorp.NewCreate[v0.Key, v0.Device]().Entries(&olds).Exec(ctx, mDB)).
+				To(Succeed())
+			for d, t := range map[v0.Key]telem.TimeStamp{
+				stale.Key:        1,
+				fresh.Key:        2,
+				configured.Key:   1,
+				unconfigured.Key: 2,
+			} {
+				Expect(mDB.WithTx(ctx, func(tx gorp.Tx) error {
+					return mStat.NewWriter(tx).Set(ctx, &device.Status{
+						Key:     uuid.New().String(),
+						Owner:   new(device.ResourceID(d)),
+						Time:    t,
+						Variant: status.VariantSuccess,
+						Details: device.StatusDetails{Device: d},
+					})
+				})).To(Succeed())
+			}
+			Expect(oldTable.Close()).To(Succeed())
+			mSvc := MustOpen(device.OpenService(ctx, device.ServiceConfig{
+				DB:     mDB,
+				Status: mStat,
+			}))
+			var kept []device.Device
+			Expect(mSvc.NewRetrieve().Entries(&kept).Exec(ctx, mDB)).To(Succeed())
+			Expect(lo.Map(kept, func(d device.Device, _ int) device.Key {
+				return d.Key
+			})).To(ConsistOf(
+				fresh.Key,
+				other.Key,
+				simulatedA.Key,
+				simulatedB.Key,
+				configured.Key,
+			))
+			for _, d := range []v0.Device{stale, silent, unconfigured} {
+				staged, closer := MustSucceed2(mDB.Get(
+					[]byte("sy_ni_device_quarantine/" + d.Key.String()),
+				))
+				Expect(string(staged)).To(ContainSubstring(d.Key.String()))
+				Expect(closer.Close()).To(Succeed())
+			}
+			var left []device.Status
+			Expect(mStat.NewRetrieve[device.StatusDetails]().
+				Where(status.MatchOwners[device.StatusDetails](
+					device.ResourceID(stale.Key),
+				)).
+				Entries(&left).
+				Exec(ctx, mDB)).To(Succeed())
+			Expect(left).To(BeEmpty())
+			Expect(mDB.WithTx(ctx, func(tx gorp.Tx) error {
+				d := newOld("01A")
+				return mSvc.NewWriter(tx).Create(ctx, &device.Device{
+					Key:          d.Key,
+					Rack:         d.Rack,
+					Name:         d.Name,
+					Serial:       new("01A"),
+					ResourceName: "Mod9",
+					Model:        d.Model,
+				})
+			})).To(MatchError(query.ErrUniqueViolation))
 		})
 
 		It("Should drop the bindings to channels deleted before the upgrade", func(
@@ -879,7 +1014,7 @@ var _ = Describe("Service", func() {
 			create(ctx)
 			var got []device.Device
 			Expect(svc.NewRetrieve().
-				Where(device.MatchSerials(d.Serial)).
+				Where(device.MatchSerials(*d.Serial)).
 				Entries(&got).
 				Exec(ctx, tx)).To(Succeed())
 			Expect(got).To(HaveLen(1))
