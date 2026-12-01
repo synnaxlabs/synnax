@@ -433,6 +433,25 @@ describe("ICD.Entries", () => {
     expect(within(details).queryByRole("button", { name: "Add entry" })).toBeNull();
   });
 
+  it("should preview a channel name with the device and the position of each entry", async () => {
+    const pressure = icd.textPayloadZ.parse({
+      format: "text",
+      fields: [
+        icd.delimitedTextFieldZ.parse({ name: "pressure", encoding: "delimited" }),
+      ],
+    });
+    const { device } = await renderEntries({
+      entries: [
+        await createEntry(client, TEMPERATURE),
+        await createEntry(client, pressure),
+      ],
+    });
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^temperature/ }));
+    await screen.findByDisplayValue(`${device}_1_temperature`);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^pressure/ }));
+    await screen.findByDisplayValue(`${device}_2_pressure`);
+  });
+
   it("should preview a numbered name for the new channel of a field whose name is taken", async () => {
     const device = uniqueName("port");
     await client.channels.create({
