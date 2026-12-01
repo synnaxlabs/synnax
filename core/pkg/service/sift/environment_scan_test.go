@@ -62,7 +62,7 @@ var _ = Describe("Typed environment scan", func() {
 	start := func(ctx SpecContext) driver.Task {
 		GinkgoHelper()
 		dt := MustSucceed(f.ConfigureTask(ctx, scanTask, driver.NoCommand))
-		DeferCleanup(func() { Expect(dt.Stop(false)).To(Succeed()) })
+		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
 		return dt
 	}
 	// addressOf returns the address that hostPort names.
@@ -122,7 +122,7 @@ var _ = Describe("Typed environment scan", func() {
 				Where(status.MatchOwners[environment.StatusDetails](e.ResourceID())).
 				Entry(&stat).
 				Exec(ctx, db)).To(Succeed())
-			g.Expect(stat.Message).ToNot(Equal("Status unknown"))
+			g.Expect(stat.Message).ToNot(Equal("Waiting for the Driver"))
 			g.Expect(stat.Variant).To(Equal(variant))
 		}).WithTimeout(10 * time.Second).Should(Succeed())
 		return stat
@@ -171,7 +171,7 @@ var _ = Describe("Typed environment scan", func() {
 			Pem:  pemText,
 		}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return certSvc.NewWriter(tx).Set(ctx, &ca, []byte(keyText))
+			return certSvc.NewWriter(tx).Create(ctx, &ca, []byte(keyText))
 		})).To(Succeed())
 		e := newEnvironment(ctx, addressOf(server.Address()), fakeKey)
 		e.Transport = environment.Transport{Variant: environment.TLSTransport{
@@ -207,7 +207,7 @@ var _ = Describe("Typed environment scan", func() {
 			Where(status.MatchOwners[environment.StatusDetails](other.ResourceID())).
 			Entry(&stat).
 			Exec(ctx, db)).To(Succeed())
-		Expect(stat.Message).To(Equal("Status unknown"))
+		Expect(stat.Message).To(Equal("Waiting for the Driver"))
 	})
 
 	It("Should check an environment again when it changes", func(ctx SpecContext) {

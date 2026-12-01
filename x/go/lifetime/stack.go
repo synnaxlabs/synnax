@@ -38,7 +38,7 @@ type layer struct {
 	cancel context.CancelCauseFunc
 	done   chan struct{}
 	err    error
-	closer func() error
+	closer func(ctx context.Context) error
 	// closeErr is written by the goroutine of closer, and read only after it returns.
 	closeErr error
 	closed   bool
@@ -50,8 +50,8 @@ func NewStack() *Stack { return &Stack{failed: make(chan struct{})} }
 // Go starts run in a goroutine with a child of ctx, and returns that child for the
 // next Go. It labels the goroutine with name for profiles and tracebacks. The child
 // ends when Stop reaches run, with a cause that names the lifetime, or when ctx ends.
-// Stop calls closer after run returns and before it ends the next older lifetime.
-// closer may be nil.
+// Stop calls closer with its own ctx after run returns and before it ends the next
+// older lifetime. closer may be nil.
 //
 // A run that returns before Stop does not end its context, so the runs inside it keep
 // running. When it returns an error, Failed closes. Go must not be called after Stop.
@@ -59,7 +59,7 @@ func (s *Stack) Go(
 	ctx context.Context,
 	name string,
 	run func(ctx context.Context) error,
-	closer func() error,
+	closer func(ctx context.Context) error,
 ) context.Context {
 	ctx, cancel := context.WithCancelCause(ctx)
 	l := &layer{name: name, cancel: cancel, done: make(chan struct{}), closer: closer}
@@ -148,7 +148,7 @@ func (l *layer) close(ctx context.Context) bool {
 				panic(msg)
 			}
 		}()
-		l.closeErr = l.closer()
+		l.closeErr = l.closer(ctx)
 	}()
 	select {
 	case <-closed:

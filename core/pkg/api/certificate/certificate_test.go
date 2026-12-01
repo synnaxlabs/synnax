@@ -62,7 +62,7 @@ func createCertificate(ctx SpecContext, name string) certificate.Certificate {
 		Pem:  certPEM,
 	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return svc.Certificate.NewWriter(tx).Set(ctx, &c, nil)
+		return svc.Certificate.NewWriter(tx).Create(ctx, &c, nil)
 	})).To(Succeed())
 	return c
 }
@@ -75,7 +75,7 @@ func createCertificateWithKey(ctx SpecContext, name string) certificate.Certific
 		Pem:  certPEM,
 	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return svc.Certificate.NewWriter(tx).Set(ctx, &c, []byte(keyPEM))
+		return svc.Certificate.NewWriter(tx).Create(ctx, &c, []byte(keyPEM))
 	})).To(Succeed())
 	return c
 }
@@ -107,7 +107,7 @@ func createFileCertificate(ctx SpecContext, rk rack.Key) certificate.Certificate
 		Rack: rk,
 	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return svc.Certificate.NewWriter(tx).Set(ctx, &c, nil)
+		return svc.Certificate.NewWriter(tx).Create(ctx, &c, nil)
 	})).To(Succeed())
 	return c
 }
@@ -153,6 +153,42 @@ var _ = Describe("ServiceConfig", func() {
 })
 
 var _ = Describe("Service", func() {
+	Describe("Create", func() {
+		It("Should create a stored certificate and return its key",
+			func(ctx SpecContext) {
+				u := createUser(ctx)
+				grant(ctx, u.ResourceID(), creates, certificateType, statusType)
+				certPEM, _ := certtestutil.NewPair()
+				res := MustSucceed(create(AuthedCtx(ctx, u),
+					apicertificate.CreateRequest{Certificates: []apicertificate.Input{{
+						Source: secret.SourceStored,
+						Name:   "Plant",
+						Pem:    certPEM,
+					}}},
+				))
+				Expect(res.Certificates).To(HaveLen(1))
+				c := retrieveCertificate(ctx, res.Certificates[0].Base().Key)
+				Expect(storedOf(c).Details.Subject).To(Equal("CN=plant"))
+			},
+		)
+		It("Should refuse a certificate whose key exists", func(ctx SpecContext) {
+			u := createUser(ctx)
+			grant(ctx, u.ResourceID(), creates, certificateType, statusType)
+			c := createCertificate(ctx, "Before")
+			certPEM, _ := certtestutil.NewPair()
+			Expect(create(AuthedCtx(ctx, u),
+				apicertificate.CreateRequest{Certificates: []apicertificate.Input{{
+					Key:    c.Base().Key,
+					Source: secret.SourceStored,
+					Name:   "After",
+					Pem:    certPEM,
+				}}},
+			)).Error().To(MatchError(validate.ErrValidation))
+			Expect(retrieveCertificate(ctx, c.Base().Key).Base().Name).
+				To(Equal("Before"))
+		})
+	})
+
 	Describe("Set", func() {
 		It(
 			"Should create a stored certificate with its private key",
@@ -443,7 +479,7 @@ var _ = Describe("Service", func() {
 					Rack:            r.Key,
 				}}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.Certificate.NewWriter(tx).Set(ctx, &c, nil)
+					return svc.Certificate.NewWriter(tx).Create(ctx, &c, nil)
 				})).To(Succeed())
 				details := certificate.Details{
 					Subject:  "CN=driver",
@@ -883,7 +919,7 @@ var _ = Describe("Service", func() {
 				Rack:            rk,
 			}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Certificate.NewWriter(tx).Set(ctx, &file, nil)
+				return svc.Certificate.NewWriter(tx).Create(ctx, &file, nil)
 			})).To(Succeed())
 		})
 		details := certificate.Details{
@@ -978,7 +1014,7 @@ var _ = Describe("OwnedTables", func() {
 			CertificatePath: "/var/lib/synnax/driver.der",
 			Rack:            r.Key,
 		}}
-		Expect(svc.Certificate.NewWriter(tx).Set(ctx, &c, nil)).To(Succeed())
+		Expect(svc.Certificate.NewWriter(tx).Create(ctx, &c, nil)).To(Succeed())
 		changes := gorp.ChangesOf(tx)
 		tables := make([]string, 0, len(changes))
 		var uses []string

@@ -96,7 +96,7 @@ var _ = Describe("Signals", Ordered, func() {
 				}),
 			)
 		})).To(Succeed())
-		MustOpen(sigs.Start(ctx))
+		StartRun(sigs.Run)
 	})
 
 	openStreamer := func(
@@ -114,7 +114,7 @@ var _ = Describe("Signals", Ordered, func() {
 			SendOpenAck: true,
 		}))
 		requests, responses := confluencetestutil.Attach(streamer, 2)
-		sCtx, cancel := signal.Isolated()
+		sCtx, cancel := signal.WithCancel(ctx)
 		shutdown := signal.NewHardShutdown(sCtx, cancel)
 		streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 		DeferCleanup(func() {
@@ -133,7 +133,7 @@ var _ = Describe("Signals", Ordered, func() {
 			Base: secret.Base{Name: "Sift API key"},
 		}}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return secrets.NewWriter(tx).Set(ctx, &apiKey, []byte("key"))
+			return secrets.NewWriter(tx).Create(ctx, &apiKey, []byte("key"))
 		})).To(Succeed())
 		s := environment.Environment{
 			Key:       uuid.New(),
@@ -176,7 +176,7 @@ var _ = Describe("Signals", Ordered, func() {
 			Base: secret.Base{Name: "Sift API key"},
 		}}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return secrets.NewWriter(tx).Set(ctx, &apiKey, []byte("key"))
+			return secrets.NewWriter(tx).Create(ctx, &apiKey, []byte("key"))
 		})).To(Succeed())
 		e := environment.Environment{
 			Rack:      rackSvc.EmbeddedKey,

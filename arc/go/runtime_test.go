@@ -171,6 +171,7 @@ func newModuleRuntimeHarness(
 			Module:        guest,
 			Memory:        guest.Memory(),
 			Strings:       stringsState,
+			Channels:      channelState,
 			NodeKeySetter: statefulMod,
 		})
 	}
@@ -278,3 +279,29 @@ func channelSymbols(channels map[string]channelDef) []symbol.Symbol {
 	}
 	return r
 }
+
+var _ = Describe("Runtime harness", func() {
+	It("Should run a WASM node with no error", func(ctx SpecContext) {
+		h := newRuntimeHarness(ctx, `
+		func double() {v f32} f32 {
+			return v * 2
+		}
+		x -> double() -> out`, channelSymbols(map[string]channelDef{
+			"x":   {types.F32(), 100},
+			"out": {types.F32(), 200},
+		}),
+			channels.Digest{Key: 100, DataType: telem.Float32T},
+			channels.Digest{Key: 200, DataType: telem.Float32T},
+		)
+		defer h.Close(ctx)
+		var errs []error
+		h.scheduler.SetErrorHandler(scheduler.ErrorHandlerFunc(
+			func(_ context.Context, _ string, err error) { errs = append(errs, err) },
+		))
+		h.Ingest(100, telem.NewSeriesV[float32](3))
+		h.Tick(ctx, telem.Millisecond)
+		Expect(errs).To(BeEmpty())
+		out, _ := h.Flush()
+		Expect(out.Get(200).Series).To(HaveLen(1))
+	})
+})

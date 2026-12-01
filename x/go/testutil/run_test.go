@@ -84,7 +84,7 @@ var _ = Describe("StartRun", func() {
 		})
 
 		It("keeps the run going after the setup node ends", func() {
-			Expect(runCtx.Err()).ToNot(HaveOccurred())
+			Expect(runCtx.Err()).To(Succeed())
 		})
 	})
 })

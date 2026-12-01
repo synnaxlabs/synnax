@@ -473,9 +473,9 @@ type scanTask struct {
 }
 
 // Stop implements driver.Task.
-func (t scanTask) Stop(sendStatus bool) error {
+func (t scanTask) Stop() error {
 	t.releasing()
-	return errors.Combine(t.ScanTask.Stop(sendStatus), t.release())
+	return errors.Combine(t.ScanTask.Stop(), t.release())
 }
 
 func validateScanConfig(cfg *ScanConfig) error {
@@ -483,7 +483,7 @@ func validateScanConfig(cfg *ScanConfig) error {
 		return err
 	}
 	v := validate.New("sift.scan")
-	v.Ternaryf("rate", cfg.Rate.Period() <= 0, "%s is too high", cfg.Rate)
+	v.Ternaryf("rate", cfg.Rate.Period() <= 0, "%v is too high", cfg.Rate)
 	return v.Error()
 }
 

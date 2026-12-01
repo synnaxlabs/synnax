@@ -85,7 +85,7 @@ var _ = Describe("Path breaker 3", func() {
 				Entries(&chs).
 				Exec(ctx, p.db)).To(Succeed())
 		}()
-		Expect(<-done).To(Succeed())
+		Expect(<-done).ToNot(HaveOccurred())
 		return channel.KeysFromChannels(chs)
 	}
 	at := func(ctx SpecContext, p paused, path string) []channel.Key {

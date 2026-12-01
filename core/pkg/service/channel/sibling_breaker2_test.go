@@ -20,6 +20,7 @@ import (
 	dtestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
@@ -296,7 +297,7 @@ var _ = Describe("Sibling breaker 2 over stored names", func() {
 		// The sibling rules hold whatever the name rule; free text needs it off.
 		cfg.ValidateNames = new(false)
 		// A v0.62 Core stored a name as sent, and the upgrade stores it in NFC.
-		stored := channel.Channel{
+		stored := v1.Channel{
 			Name:        "Stand A\u030A brk2",
 			Leaseholder: node.KeyFree,
 			LocalKey:    7,

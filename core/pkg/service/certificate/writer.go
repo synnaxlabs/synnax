@@ -42,19 +42,37 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
+// Create creates the certificate and writes its expiry status. It returns a validation
+// error for an invalid certificate or key, or when a certificate with the key exists.
+//
+// For a stored certificate, Create reads the details from the PEM and keeps only its
+// certificate blocks. An optional PEM privateKey must match the leaf, and Create saves
+// it in a new secret that the certificate uses. A file certificate takes no privateKey.
+// The commit carries a create action that holds the certificate.
+func (w Writer) Create(ctx context.Context, c *Certificate, privateKey []byte) error {
+	return w.write(ctx, c, privateKey, true)
+}
+
 // Set creates the certificate, or replaces the one with the same key, and writes its
-// expiry status. It returns a validation error for an invalid certificate or key, or
+// expiry status. It takes the same arguments as Create. It returns a validation error
 // for a replace of a certificate of another source. It returns a gorp.RestrictError
 // for a replace that moves a file certificate that anything uses to another rack, or
 // that removes its private key file.
 //
-// For a stored certificate, Set reads the details from the PEM and keeps only its
-// certificate blocks. An optional PEM privateKey must match the leaf, and replaces the
-// value of the certificate's key secret. A replace cannot add a key to a certificate
-// saved without one. Without privateKey, a replacement keeps the old key only when the
-// public key is unchanged, and renames its secret after a new name. A file certificate
-// takes no privateKey. The commit carries a create action that holds the certificate.
+// A PEM privateKey replaces the value of the certificate's key secret. A replace cannot
+// add a key to a certificate saved without one. Without privateKey, a replacement keeps
+// the old key only when the public key is unchanged, and renames its secret after a new
+// name.
 func (w Writer) Set(ctx context.Context, c *Certificate, privateKey []byte) error {
+	return w.write(ctx, c, privateKey, false)
+}
+
+func (w Writer) write(
+	ctx context.Context,
+	c *Certificate,
+	privateKey []byte,
+	exclusive bool,
+) error {
 	if c.Variant == nil {
 		v := validate.New("certificate")
 		v.Ternary("source", true, "required")
@@ -68,30 +86,20 @@ func (w Writer) Set(ctx context.Context, c *Certificate, privateKey []byte) erro
 	if err := c.Validate(); err != nil {
 		return err
 	}
-	var prev Certificate
-	err := w.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Certificate](base.Key)).
-		Entry(&prev).
-		Exec(ctx, w.tx)
-	if errors.Skip(err, query.ErrNotFound) != nil {
-		return err
+	var (
+		prev Certificate
+		err  error
+	)
+	if !exclusive {
+		if prev, err = w.retrieveReplaced(ctx, *c); err != nil {
+			return err
+		}
 	}
-	if err = checkSource(prev, *c); err != nil {
-		return err
-	}
-	// A rack may use a certificate that has no key, so a key added later would reach
-	// the rack through a use that no user vouched for.
 	switch variant := c.Variant.(type) {
 	case StoredCertificate:
-		prevStored, replaced := prev.Variant.(StoredCertificate)
-		if replaced && prevStored.PrivateKey == nil && len(privateKey) != 0 {
-			v := validate.New("certificate")
-			v.Ternary(
-				"private_key_pem",
-				true,
-				"must be empty for a certificate saved without a private key",
-			)
-			return v.Error()
+		prevStored, _ := prev.Variant.(StoredCertificate)
+		if err = checkKeyAdded(prev, privateKey); err != nil {
+			return err
 		}
 		if variant, err = w.prepareStored(
 			ctx,
@@ -107,11 +115,52 @@ func (w Writer) Set(ctx context.Context, c *Certificate, privateKey []byte) erro
 			return err
 		}
 	}
-	if err = w.table.NewCreate().Entry(c).Exec(ctx, w.tx); err != nil {
+	q := w.table.NewCreate().Entry(c)
+	if exclusive {
+		q = q.Exclusive()
+	}
+	if err = q.Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, base.Key, NewCreateAction(CreatePayload{Certificate: *c}))
 	return w.writeStatus(ctx, prev, *c)
+}
+
+// retrieveReplaced returns the certificate that c replaces, or a zero certificate when
+// none has its key. It returns a validation error when the source changes.
+func (w Writer) retrieveReplaced(
+	ctx context.Context,
+	c Certificate,
+) (Certificate, error) {
+	var prev Certificate
+	err := w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, Certificate](c.Base().Key)).
+		Entry(&prev).
+		Exec(ctx, w.tx)
+	if errors.Skip(err, query.ErrNotFound) != nil {
+		return Certificate{}, err
+	}
+	if err = checkSource(prev, c); err != nil {
+		return Certificate{}, err
+	}
+	return prev, nil
+}
+
+// checkKeyAdded returns a validation error when privateKey adds a key to a stored
+// certificate saved without one. A rack may use a certificate that has no key, so a
+// key added later would reach the rack through a use that no user vouched for.
+func checkKeyAdded(prev Certificate, privateKey []byte) error {
+	prevStored, replaced := prev.Variant.(StoredCertificate)
+	if !replaced || prevStored.PrivateKey != nil || len(privateKey) == 0 {
+		return nil
+	}
+	v := validate.New("certificate")
+	v.Ternary(
+		"private_key_pem",
+		true,
+		"must be empty for a certificate saved without a private key",
+	)
+	return v.Error()
 }
 
 // checkSource returns a validation error when c replaces a certificate of another

@@ -27,6 +27,7 @@ const ROTATION_INPUT_PROPS: Partial<Input.NumericProps> = {
   dragScale: { x: 0.5, y: 2 },
   bounds: { lower: 0, upper: 360 },
   endContent: "°",
+  unit: "deg",
 };
 
 const NUM_SIDES_INPUT_PROPS: Partial<Input.NumericProps> = {

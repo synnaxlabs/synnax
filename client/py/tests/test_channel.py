@@ -15,7 +15,8 @@ import pydantic
 import pytest
 
 import synnax as sy
-from x import control, filter
+from synnax import schematic
+from x import control, filter, spatial
 from x.strings import random_name
 from x.telem import seconds_linspace
 from x.testutil import assert_eventually, untyped
@@ -626,7 +627,6 @@ class TestChannel:
                 name=f"sensor_{i + 1}_{channel_name()}",
                 virtual=True,
                 data_type=sy.DataType.FLOAT64,
-                internal=True,
             )
             for i in range(100)
         ]
@@ -898,15 +898,15 @@ class TestChannelRetrieveFilters:
             create_channels[2].key,
         }
 
-    def test_internal(
+    def test_built_in(
         self,
         client: sy.Synnax,
         create_channels: tuple[sy.Channel, sy.Channel, sy.Channel],
     ) -> None:
-        """Should keep only internal or only non-internal channels"""
+        """Should keep only built-in or only other channels"""
         names = self.names(create_channels)
-        assert client.channels.retrieve(names, internal=True) == []
-        assert len(client.channels.retrieve(names, internal=False)) == 3
+        assert client.channels.retrieve(names, built_in=True) == []
+        assert len(client.channels.retrieve(names, built_in=False)) == 3
 
     def test_node_key(
         self,
@@ -1136,6 +1136,66 @@ class TestChannelGroup:
             client.channels.retrieve(and_=[{"path": path}]),
         ):
             assert [c.key for c in got] == [ch.key]
+
+
+@pytest.mark.channel
+class TestChannelUses:
+    def test_include_uses(self, client: sy.Synnax) -> None:
+        """Should list a schematic that reads the channel."""
+        ch = client.channels.create(
+            name=channel_name(), virtual=True, data_type=sy.DataType.FLOAT32
+        )
+        project = client.projects.create(name=f"uses-{channel_name()}")
+        diagram = client.schematics.create(
+            sy.Schematic(
+                project=project.key,
+                name="Uses",
+                nodes=[
+                    schematic.Node(
+                        key="value",
+                        position=spatial.XY(x=0, y=0),
+                        config=schematic.ValueNodeConfig(channel=ch.key),
+                    )
+                ],
+            )
+        )
+        res = client.channels.retrieve(ch.key, include_uses=True)
+        assert res.uses is not None
+        assert [(u.id.type, u.id.key, u.direction) for u in res.uses] == [
+            ("schematic", str(diagram.key), "read")
+        ]
+
+    def test_uses_empty(self, client: sy.Synnax) -> None:
+        """Should return empty uses for a channel that nothing uses."""
+        ch = client.channels.create(
+            name=channel_name(), virtual=True, data_type=sy.DataType.FLOAT32
+        )
+        assert client.channels.retrieve(ch.key, include_uses=True).uses == []
+
+    def test_uses_not_asked(self, client: sy.Synnax) -> None:
+        """Should leave uses out when the retrieve does not ask for them."""
+        ch = client.channels.create(
+            name=channel_name(), virtual=True, data_type=sy.DataType.FLOAT32
+        )
+        assert client.channels.retrieve(ch.key).uses is None
+
+    def test_retrieved_channel_reads_built_in(self, client: sy.Synnax) -> None:
+        """Should read the built-in flag on each channel that a retrieve returns."""
+        assert client.channels.retrieve("sy_task_cmd").built_in is True
+        made = client.channels.create(
+            name=channel_name(), virtual=True, data_type=sy.DataType.FLOAT32
+        )
+        assert client.channels.retrieve(made.key).built_in is False
+
+    def test_retrieve_built_in(self, client: sy.Synnax) -> None:
+        """Should retrieve the built-in channels through the built-in filter."""
+        cmd = client.channels.retrieve("sy_task_cmd")
+        plain = client.channels.create(
+            name=channel_name(), virtual=True, data_type=sy.DataType.FLOAT32
+        )
+        keys = [ch.key for ch in client.channels.retrieve(built_in=True)]
+        assert cmd.key in keys
+        assert plain.key not in keys
 
 
 class TestChannelPayload:

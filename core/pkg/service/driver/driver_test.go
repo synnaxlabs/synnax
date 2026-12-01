@@ -53,6 +53,34 @@ const (
 // its device field names.
 const watchedType = "watched"
 
+// running is a Driver whose Run runs. Close stops Run, then closes the Driver.
+type running struct {
+	*driver.Driver
+	stop func()
+}
+
+func (r running) Close() error {
+	r.stop()
+	return r.Driver.Close()
+}
+
+// run runs d on the embedded rack, and returns once d takes commands.
+func run(ctx context.Context, d *driver.Driver) running {
+	GinkgoHelper()
+	start := telem.Now()
+	r := running{Driver: d, stop: StartRun(d.Run)}
+	Eventually(func(g Gomega) {
+		var stat rack.Status
+		g.Expect(statusSvc.NewRetrieve[rack.StatusDetails]().
+			Where(status.MatchOwners[rack.StatusDetails](coreRack.ResourceID())).
+			Entry(&stat).
+			Exec(ctx, db)).To(Succeed())
+		g.Expect(stat.Details.Running).To(BeTrue())
+		g.Expect(stat.Time).To(BeNumerically(">=", start))
+	}).Should(Succeed())
+	return r
+}
+
 var _ = Describe("Driver", func() {
 	embeddedRackKey := func(ctx context.Context) rack.Key {
 		GinkgoHelper()
@@ -64,9 +92,9 @@ var _ = Describe("Driver", func() {
 		return r.Key
 	}
 
-	openDriver := func(ctx context.Context, factory driver.Factory) *driver.Driver {
+	openDriver := func(ctx context.Context, factory driver.Factory) running {
 		GinkgoHelper()
-		return MustOpen(driver.Open(ctx, driver.Config{
+		return DeferClose(run(ctx, MustSucceed(driver.Open(ctx, driver.Config{
 			DB:        node.DB,
 			Rack:      rackService,
 			RackKey:   coreRack,
@@ -76,15 +104,15 @@ var _ = Describe("Driver", func() {
 			Status:    statusSvc,
 			Factories: []driver.Factory{factory},
 			HostKey:   1,
-		}))
+		}))))
 	}
 
 	openDriverWithInterval := func(
 		ctx context.Context,
 		interval time.Duration,
-	) *driver.Driver {
+	) running {
 		GinkgoHelper()
-		return MustOpen(driver.Open(ctx, driver.Config{
+		return DeferClose(run(ctx, MustSucceed(driver.Open(ctx, driver.Config{
 			DB:                node.DB,
 			Rack:              rackService,
 			RackKey:           coreRack,
@@ -95,7 +123,7 @@ var _ = Describe("Driver", func() {
 			Factories:         []driver.Factory{&mockFactory{name: "test"}},
 			HostKey:           1,
 			HeartbeatInterval: interval,
-		}))
+		}))))
 	}
 
 	renameRack := func(ctx context.Context, key rack.Key, name string) {
@@ -205,7 +233,7 @@ var _ = Describe("Driver", func() {
 		It(
 			"should update integrations on existing rack when reopened with different factories",
 			func(ctx SpecContext) {
-				d1 := DeferClose(MustSucceed(driver.Open(ctx, driver.Config{
+				d1 := DeferClose(run(ctx, MustSucceed(driver.Open(ctx, driver.Config{
 					DB:        node.DB,
 					Rack:      rackService,
 					RackKey:   coreRack,
@@ -215,7 +243,7 @@ var _ = Describe("Driver", func() {
 					Status:    statusSvc,
 					Factories: []driver.Factory{&mockFactory{name: "arc"}},
 					HostKey:   1,
-				})))
+				}))))
 				Expect(d1.Close()).To(Succeed())
 
 				MustOpen(driver.Open(ctx, driver.Config{
@@ -348,6 +376,48 @@ var _ = Describe("Driver", func() {
 			},
 			NodeTimeout(10*time.Second),
 		)
+	})
+
+	Describe("Run", func() {
+		It("Should return an error when called twice", func(ctx SpecContext) {
+			d := openDriver(ctx, &mockFactory{name: "test"})
+			Expect(d.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
+		})
+
+		It("Should not close while Run runs", func(ctx SpecContext) {
+			d := openDriver(ctx, &mockFactory{name: "test"})
+			Expect(d.Driver.Close()).
+				To(MatchError(ContainSubstring("close called while Run runs")))
+		})
+
+		It("Should return nil when ctx ended before Run", func(ctx SpecContext) {
+			d := DeferClose(MustSucceed(driver.Open(ctx, driver.Config{
+				DB:        node.DB,
+				Rack:      rackService,
+				RackKey:   coreRack,
+				Task:      taskService,
+				Framer:    framerSvc,
+				Channel:   channelSvc,
+				Status:    statusSvc,
+				Factories: []driver.Factory{&mockFactory{name: "test"}},
+				HostKey:   1,
+			})))
+			runCtx, cancel := context.WithCancelCause(ctx)
+			cancel(errors.New("stopped"))
+			Expect(d.Run(runCtx)).To(Succeed())
+		})
+
+		It("Should close Ready once Run takes commands", func(ctx SpecContext) {
+			d := openDriver(ctx, &mockFactory{name: "test"})
+			Expect(d.Ready()).To(BeClosed())
+		})
+
+		It("Should return an error when called after Close", func(ctx SpecContext) {
+			d := openDriver(ctx, &mockFactory{name: "test"})
+			Expect(d.Close()).To(Succeed())
+			Expect(d.Run(ctx)).
+				To(MatchError(ContainSubstring("run called after close")))
+		})
 	})
 
 	Describe("Initial tasks", func() {
@@ -521,7 +591,7 @@ var _ = Describe("Driver", func() {
 						}
 						return &mockTask{
 							key: t.Key,
-							stopFunc: func(bool) error {
+							stopFunc: func() error {
 								if t.Key == taskKey.Load() {
 									stopCount.Add(1)
 								}
@@ -784,10 +854,9 @@ var _ = Describe("Driver", func() {
 			"should stop the live instance when a started task moves to another rack",
 			func(ctx SpecContext) {
 				var (
-					stopped         atomic.Bool
-					stoppedSilently atomic.Bool
-					execCount       atomic.Int32
-					taskKey         atomic.Value
+					stopped   atomic.Bool
+					execCount atomic.Int32
+					taskKey   atomic.Value
 				)
 				factory := &mockFactory{
 					name: "test",
@@ -801,9 +870,8 @@ var _ = Describe("Driver", func() {
 								execCount.Add(1)
 								return nil
 							},
-							stopFunc: func(sendStatus bool) error {
+							stopFunc: func() error {
 								if t.Key == taskKey.Load() {
-									stoppedSilently.Store(!sendStatus)
 									stopped.Store(true)
 								}
 								return nil
@@ -840,7 +908,6 @@ var _ = Describe("Driver", func() {
 					task.Command{Task: t.Key, Type: "start", Key: "cmd-2"},
 				)
 				Eventually(func() bool { return stopped.Load() }).Should(BeTrue())
-				Expect(stoppedSilently.Load()).To(BeTrue())
 			},
 		)
 
@@ -1003,7 +1070,7 @@ var _ = Describe("Driver", func() {
 					}
 					return &mockTask{
 						key: t.Key,
-						stopFunc: func(bool) error {
+						stopFunc: func() error {
 							if t.Key == taskKey.Load() {
 								stopped.Store(true)
 							}
@@ -1051,7 +1118,7 @@ var _ = Describe("Driver", func() {
 						}
 						return &mockTask{
 							key: t.Key,
-							stopFunc: func(bool) error {
+							stopFunc: func() error {
 								if t.Key == taskKey.Load() {
 									stopped.Store(true)
 								}
@@ -1100,7 +1167,7 @@ var _ = Describe("Driver", func() {
 						mu.Unlock()
 						return &mockTask{
 							key: t.Key,
-							stopFunc: func(bool) error {
+							stopFunc: func() error {
 								if t.Key == blocked.Load() {
 									<-released
 								}
@@ -1174,7 +1241,7 @@ var _ = Describe("Driver", func() {
 						mu.Unlock()
 						return &mockTask{
 							key: t.Key,
-							stopFunc: func(bool) error {
+							stopFunc: func() error {
 								if t.Key == blocked.Load() {
 									close(blocking)
 									<-released
@@ -1253,7 +1320,7 @@ var _ = Describe("Driver", func() {
 						mu.Unlock()
 						return &mockTask{
 							key: t.Key,
-							stopFunc: func(bool) error {
+							stopFunc: func() error {
 								if t.Key == blocked.Load() {
 									close(blocking)
 									<-released
@@ -1346,7 +1413,7 @@ var _ = Describe("Driver", func() {
 						mu.Unlock()
 						return &mockTask{
 							key: t.Key,
-							stopFunc: func(bool) error {
+							stopFunc: func() error {
 								if armed.CompareAndSwap(true, false) {
 									close(blocking)
 									<-released
@@ -1413,27 +1480,11 @@ var _ = Describe("Driver", func() {
 						}
 						return &mockTask{
 							key: t.Key,
-							// A real task reports a terminal status when asked to,
-							// so the mock does too.
-							stopFunc: func(sendStatus bool) error {
-								if t.Key != taskKey.Load() {
-									return nil
+							stopFunc: func() error {
+								if t.Key == taskKey.Load() {
+									stopped.Store(true)
 								}
-								defer stopped.Store(true)
-								if !sendStatus {
-									return nil
-								}
-								stat := task.Status{
-									Owner:   new(t.ResourceID()),
-									Name:    t.Name,
-									Variant: status.VariantSuccess,
-									Message: "Stopped task",
-									Time:    telem.Now(),
-									Details: task.NewStatusDetails(t, false),
-								}
-								return db.WithTx(ctx, func(tx gorp.Tx) error {
-									return statusSvc.NewWriter(tx).Set(ctx, &stat)
-								})
+								return nil
 							},
 						}, nil
 					},
@@ -1486,7 +1537,7 @@ var _ = Describe("Driver", func() {
 						}
 						return &mockTask{
 							key: t.Key,
-							stopFunc: func(bool) error {
+							stopFunc: func() error {
 								if t.Key == taskKey.Load() {
 									stopCalled.Store(true)
 								}
@@ -1824,7 +1875,7 @@ var _ = Describe("Driver", func() {
 						configCount.Add(1)
 						return &mockTask{
 							key: t.Key,
-							stopFunc: func(bool) error {
+							stopFunc: func() error {
 								if t.Key == taskKey.Load() {
 									stopCalled.Store(true)
 								}
@@ -1886,8 +1937,8 @@ var _ = Describe("Driver", func() {
 						return &mockTask{key: t.Key}, nil
 					}
 					record("build " + t.ConfigHash)
-					return &mockTask{key: t.Key, stopFunc: func(sendStatus bool) error {
-						record(fmt.Sprintf("stop %s %t", t.ConfigHash, sendStatus))
+					return &mockTask{key: t.Key, stopFunc: func() error {
+						record("stop " + t.ConfigHash)
 						return nil
 					}}, nil
 				},
@@ -1904,7 +1955,7 @@ var _ = Describe("Driver", func() {
 				To(Succeed())
 			writeCommand(ctx, task.Command{Task: t.Key, Type: "start", Key: "cmd-2"})
 			Eventually(recorded).
-				Should(Equal([]string{"build a", "build b", "stop a false"}))
+				Should(Equal([]string{"build a", "build b", "stop a"}))
 		})
 
 		DescribeTable("should keep the deployed instance when a redeploy fails",
@@ -1935,7 +1986,7 @@ var _ = Describe("Driver", func() {
 									"",
 								)
 							},
-							stopFunc: func(bool) error {
+							stopFunc: func() error {
 								if t.Key == taskKey.Load() {
 									stopped.Store(true)
 								}
@@ -2010,7 +2061,7 @@ var _ = Describe("Driver", func() {
 				},
 			}
 
-			d1 := DeferClose(MustSucceed(driver.Open(ctx, driver.Config{
+			d1 := DeferClose(run(ctx, MustSucceed(driver.Open(ctx, driver.Config{
 				DB:        node.DB,
 				Rack:      rackService,
 				RackKey:   coreRack,
@@ -2020,7 +2071,7 @@ var _ = Describe("Driver", func() {
 				Status:    statusSvc,
 				Factories: []driver.Factory{factory},
 				HostKey:   1,
-			})))
+			}))))
 			rackKey := embeddedRackKey(ctx)
 
 			t1 := task.Task{
@@ -2049,7 +2100,7 @@ var _ = Describe("Driver", func() {
 
 			Expect(d1.Close()).To(Succeed())
 
-			MustOpen(driver.Open(ctx, driver.Config{
+			DeferClose(run(ctx, MustSucceed(driver.Open(ctx, driver.Config{
 				DB:        node.DB,
 				Rack:      rackService,
 				RackKey:   coreRack,
@@ -2059,7 +2110,7 @@ var _ = Describe("Driver", func() {
 				Status:    statusSvc,
 				Factories: []driver.Factory{factory},
 				HostKey:   1,
-			}))
+			}))))
 
 			Expect(embeddedRackKey(ctx)).To(Equal(rackKey))
 			Eventually(func() bool {
@@ -2108,7 +2159,7 @@ var _ = Describe("Driver", func() {
 					return &mockTask{key: t.Key}, nil
 				},
 			}
-			d1 := MustSucceed(driver.Open(ctx, driver.Config{
+			d1 := run(ctx, MustSucceed(driver.Open(ctx, driver.Config{
 				DB:        node.DB,
 				Rack:      rackService,
 				RackKey:   coreRack,
@@ -2118,7 +2169,7 @@ var _ = Describe("Driver", func() {
 				Status:    statusSvc,
 				Factories: []driver.Factory{factory},
 				HostKey:   1,
-			}))
+			})))
 			rackKey := embeddedRackKey(ctx)
 			t := newTask(rackKey)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -2126,7 +2177,7 @@ var _ = Describe("Driver", func() {
 			})).To(Succeed())
 			Expect(d1.Close()).To(Succeed())
 
-			MustOpen(driver.Open(ctx, driver.Config{
+			DeferClose(run(ctx, MustSucceed(driver.Open(ctx, driver.Config{
 				DB:        node.DB,
 				Rack:      rackService,
 				RackKey:   coreRack,
@@ -2136,7 +2187,7 @@ var _ = Describe("Driver", func() {
 				Status:    statusSvc,
 				Factories: []driver.Factory{factory},
 				HostKey:   1,
-			}))
+			}))))
 			Eventually(func() bool {
 				key, ok := factory.cmdKey.Load(t.Key)
 				return ok && key == driver.NoCommand
@@ -2195,7 +2246,6 @@ var _ = Describe("Driver", func() {
 		It("should stop all tasks without a status", func(ctx SpecContext) {
 			var (
 				stopCount     atomic.Int32
-				statusSent    atomic.Bool
 				configCount   atomic.Int32
 				testTaskKeys  sync.Map
 				allConfigured = make(chan struct{})
@@ -2216,12 +2266,9 @@ var _ = Describe("Driver", func() {
 					}
 					return &mockTask{
 						key: t.Key,
-						stopFunc: func(sendStatus bool) error {
+						stopFunc: func() error {
 							if _, isTestTask := testTaskKeys.Load(t.Key); isTestTask {
 								stopCount.Add(1)
-								if sendStatus {
-									statusSent.Store(true)
-								}
 							}
 							return nil
 						},
@@ -2229,7 +2276,7 @@ var _ = Describe("Driver", func() {
 				},
 			}
 
-			driver := DeferClose(MustSucceed(driver.Open(ctx, driver.Config{
+			driver := DeferClose(run(ctx, MustSucceed(driver.Open(ctx, driver.Config{
 				DB:        node.DB,
 				Rack:      rackService,
 				RackKey:   coreRack,
@@ -2239,7 +2286,7 @@ var _ = Describe("Driver", func() {
 				Status:    statusSvc,
 				Factories: []driver.Factory{factory},
 				HostKey:   1,
-			})))
+			}))))
 
 			time.Sleep(50 * time.Millisecond)
 			for i := range expectedTasks {
@@ -2260,7 +2307,6 @@ var _ = Describe("Driver", func() {
 
 			Expect(driver.Close()).To(Succeed())
 			Expect(stopCount.Load()).To(Equal(expectedTasks))
-			Expect(statusSent.Load()).To(BeFalse())
 		})
 
 		It("should handle stop errors during close gracefully", func(ctx SpecContext) {
@@ -2280,7 +2326,7 @@ var _ = Describe("Driver", func() {
 					}
 					return &mockTask{
 						key: t.Key,
-						stopFunc: func(bool) error {
+						stopFunc: func() error {
 							if t.Key == taskKey.Load() {
 								stopCalled.Store(true)
 							}
@@ -2290,7 +2336,7 @@ var _ = Describe("Driver", func() {
 				},
 			}
 
-			driver := DeferClose(MustSucceed(driver.Open(ctx, driver.Config{
+			driver := DeferClose(run(ctx, MustSucceed(driver.Open(ctx, driver.Config{
 				DB:        node.DB,
 				Rack:      rackService,
 				RackKey:   coreRack,
@@ -2300,7 +2346,7 @@ var _ = Describe("Driver", func() {
 				Status:    statusSvc,
 				Factories: []driver.Factory{factory},
 				HostKey:   1,
-			})))
+			}))))
 			time.Sleep(50 * time.Millisecond)
 
 			t := newTask(embeddedRackKey(ctx))
@@ -2331,7 +2377,7 @@ var _ = Describe("Driver", func() {
 					otherStopped  = make(chan struct{})
 					deploying     = make(chan struct{})
 					released      = make(chan struct{})
-					deployedStop  = make(chan bool, 1)
+					deployedStop  = make(chan struct{}, 1)
 				)
 				factory := &mockFactory{
 					name: "test",
@@ -2350,10 +2396,10 @@ var _ = Describe("Driver", func() {
 								started <- t.Key
 								return nil
 							},
-							stopFunc: func(sendStatus bool) error {
+							stopFunc: func() error {
 								switch {
 								case inFlight:
-									deployedStop <- sendStatus
+									deployedStop <- struct{}{}
 								case t.Key == other:
 									close(otherStopped)
 								}
@@ -2401,7 +2447,7 @@ var _ = Describe("Driver", func() {
 				Consistently(otherStopped).ShouldNot(BeClosed())
 				release()
 				Eventually(closed).Should(Receive(BeNil()))
-				Expect(deployedStop).To(Receive(BeFalse()))
+				Expect(deployedStop).To(Receive())
 			},
 			Entry("new task", false),
 			Entry("task whose config changed", true),
@@ -2449,7 +2495,7 @@ var _ = Describe("Driver", func() {
 		)
 
 		It("should send periodic status updates", func(ctx SpecContext) {
-			MustOpen(driver.Open(ctx, driver.Config{
+			DeferClose(run(ctx, MustSucceed(driver.Open(ctx, driver.Config{
 				DB:                node.DB,
 				Rack:              rackService,
 				RackKey:           coreRack,
@@ -2460,7 +2506,7 @@ var _ = Describe("Driver", func() {
 				Factories:         []driver.Factory{&mockFactory{name: "test"}},
 				HostKey:           1,
 				HeartbeatInterval: 50 * time.Millisecond,
-			}))
+			}))))
 
 			owner := embeddedRackKey(ctx).ResourceID()
 			Eventually(func(g Gomega) {
@@ -2476,7 +2522,7 @@ var _ = Describe("Driver", func() {
 		})
 
 		It("should use the configured heartbeat interval", func(ctx SpecContext) {
-			MustOpen(driver.Open(ctx, driver.Config{
+			DeferClose(run(ctx, MustSucceed(driver.Open(ctx, driver.Config{
 				DB:                node.DB,
 				Rack:              rackService,
 				RackKey:           coreRack,
@@ -2487,7 +2533,7 @@ var _ = Describe("Driver", func() {
 				Factories:         []driver.Factory{&mockFactory{name: "test"}},
 				HostKey:           1,
 				HeartbeatInterval: 25 * time.Millisecond,
-			}))
+			}))))
 
 			owner := embeddedRackKey(ctx).ResourceID()
 			var firstTime telem.TimeStamp
@@ -2513,7 +2559,7 @@ var _ = Describe("Driver", func() {
 		})
 
 		It("should stop heartbeat when driver is closed", func(ctx SpecContext) {
-			driver := DeferClose(MustSucceed(driver.Open(ctx, driver.Config{
+			driver := DeferClose(run(ctx, MustSucceed(driver.Open(ctx, driver.Config{
 				DB:                node.DB,
 				Rack:              rackService,
 				RackKey:           coreRack,
@@ -2524,7 +2570,7 @@ var _ = Describe("Driver", func() {
 				Factories:         []driver.Factory{&mockFactory{name: "test"}},
 				HostKey:           1,
 				HeartbeatInterval: 25 * time.Millisecond,
-			})))
+			}))))
 
 			owner := embeddedRackKey(ctx).ResourceID()
 			Eventually(func(g Gomega) {
@@ -2884,7 +2930,7 @@ var _ = Describe("Driver", func() {
 		It(
 			"should answer a command with the error of a failed configure at boot",
 			func(ctx SpecContext) {
-				d1 := MustSucceed(driver.Open(ctx, driver.Config{
+				d1 := run(ctx, MustSucceed(driver.Open(ctx, driver.Config{
 					DB:        node.DB,
 					Rack:      rackService,
 					RackKey:   coreRack,
@@ -2894,7 +2940,7 @@ var _ = Describe("Driver", func() {
 					Status:    statusSvc,
 					Factories: []driver.Factory{&mockFactory{name: "test"}},
 					HostKey:   1,
-				}))
+				})))
 				t := newTask(embeddedRackKey(ctx))
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return taskService.NewWriter(tx).Create(ctx, &t)
@@ -3287,7 +3333,7 @@ var _ = Describe("Driver", func() {
 				logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
 					ZapLogger: zap.New(core),
 				}))
-				MustOpen(driver.Open(ctx, driver.Config{
+				DeferClose(run(ctx, MustSucceed(driver.Open(ctx, driver.Config{
 					Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
 					DB:              node.DB,
 					Rack:            rackService,
@@ -3298,9 +3344,89 @@ var _ = Describe("Driver", func() {
 					Status:          statusSvc,
 					Factories:       []driver.Factory{factory},
 					HostKey:         1,
-				}))
+				}))))
 				return logs
 			}
+
+			// stopDuring runs a Driver with factory, sends a start command for t, and
+			// stops Run once started closes. It returns the error logs of the Driver.
+			stopDuring := func(
+				ctx context.Context,
+				t task.Task,
+				factory driver.Factory,
+				started <-chan struct{},
+			) *observer.ObservedLogs {
+				GinkgoHelper()
+				core, logs := observer.New(zap.ErrorLevel)
+				logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+					ZapLogger: zap.New(core),
+				}))
+				r := run(ctx, MustSucceed(driver.Open(ctx, driver.Config{
+					Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
+					DB:              node.DB,
+					Rack:            rackService,
+					RackKey:         coreRack,
+					Task:            taskService,
+					Framer:          framerSvc,
+					Channel:         channelSvc,
+					Status:          statusSvc,
+					Factories:       []driver.Factory{factory},
+					HostKey:         1,
+				})))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return taskService.NewWriter(tx).Create(ctx, &t)
+				})).To(Succeed())
+				writeCommand(
+					ctx,
+					task.Command{Task: t.Key, Type: "start", Key: "cmd"},
+				)
+				Eventually(started).Should(BeClosed())
+				Expect(r.Close()).To(Succeed())
+				return logs
+			}
+
+			It("should not log a command that a stop cancels", func(ctx SpecContext) {
+				started := make(chan struct{})
+				logs := stopDuring(ctx, newTask(embeddedRackKey(ctx)), &mockFactory{
+					name: "test",
+					configureFunc: func(
+						_ context.Context,
+						t task.Task,
+					) (driver.Task, error) {
+						return &mockTask{
+							key: t.Key,
+							execFunc: func(ctx context.Context, _ task.Command) error {
+								close(started)
+								<-ctx.Done()
+								return ctx.Err()
+							},
+						}, nil
+					},
+				}, started)
+				Expect(logs.All()).To(BeEmpty())
+			})
+
+			It("should not log a configure that a stop cancels", func(ctx SpecContext) {
+				var (
+					started = make(chan struct{})
+					t       = newTask(embeddedRackKey(ctx))
+				)
+				logs := stopDuring(ctx, t, &mockFactory{
+					name: "test",
+					configureFunc: func(
+						ctx context.Context,
+						cfg task.Task,
+					) (driver.Task, error) {
+						if cfg.Key != t.Key {
+							return &mockTask{key: cfg.Key}, nil
+						}
+						close(started)
+						<-ctx.Done()
+						return nil, ctx.Err()
+					},
+				}, started)
+				Expect(logs.All()).To(BeEmpty())
+			})
 
 			It("should log a cancel that a task returns", func(ctx SpecContext) {
 				logs := openLogged(ctx, &mockFactory{
@@ -3485,7 +3611,7 @@ var _ = Describe("Driver", func() {
 					return nil, cfgCtx.Err()
 				},
 			}
-			MustOpen(driver.Open(ctx, driver.Config{
+			DeferClose(run(ctx, MustSucceed(driver.Open(ctx, driver.Config{
 				DB:          node.DB,
 				Rack:        rackService,
 				RackKey:     coreRack,
@@ -3496,7 +3622,7 @@ var _ = Describe("Driver", func() {
 				Factories:   []driver.Factory{factory},
 				HostKey:     1,
 				TaskTimeout: 50 * time.Millisecond,
-			}))
+			}))))
 			time.Sleep(50 * time.Millisecond)
 
 			t := newTask(embeddedRackKey(ctx))
@@ -3552,7 +3678,7 @@ var _ = Describe("Driver", func() {
 					}, nil
 				},
 			}
-			MustOpen(driver.Open(ctx, driver.Config{
+			DeferClose(run(ctx, MustSucceed(driver.Open(ctx, driver.Config{
 				DB:          node.DB,
 				Rack:        rackService,
 				RackKey:     coreRack,
@@ -3563,7 +3689,7 @@ var _ = Describe("Driver", func() {
 				Factories:   []driver.Factory{factory},
 				HostKey:     1,
 				TaskTimeout: 50 * time.Millisecond,
-			}))
+			}))))
 			time.Sleep(50 * time.Millisecond)
 
 			t := newTask(embeddedRackKey(ctx))
@@ -3598,7 +3724,7 @@ var _ = Describe("Driver", func() {
 				const numTasks = 3
 
 				// Pre-create tasks before opening the Driver.
-				d1 := DeferClose(MustSucceed(driver.Open(ctx, driver.Config{
+				d1 := DeferClose(run(ctx, MustSucceed(driver.Open(ctx, driver.Config{
 					DB:        node.DB,
 					Rack:      rackService,
 					RackKey:   coreRack,
@@ -3608,7 +3734,7 @@ var _ = Describe("Driver", func() {
 					Status:    statusSvc,
 					Factories: []driver.Factory{&mockFactory{name: "noop"}},
 					HostKey:   1,
-				})))
+				}))))
 				rackKey := embeddedRackKey(ctx)
 				for range numTasks {
 					t := task.Task{

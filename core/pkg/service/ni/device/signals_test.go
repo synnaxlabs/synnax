@@ -88,7 +88,7 @@ var _ = Describe("Signals", Ordered, func() {
 			Status:  stat,
 			Signals: sigs,
 		}))
-		MustOpen(sigs.Start(ctx))
+		StartRun(sigs.Run)
 	})
 
 	openStreamer := func(
@@ -106,7 +106,7 @@ var _ = Describe("Signals", Ordered, func() {
 			SendOpenAck: true,
 		}))
 		requests, responses := confluencetestutil.Attach(streamer, 2)
-		sCtx, cancel := signal.Isolated()
+		sCtx, cancel := signal.WithCancel(ctx)
 		shutdown := signal.NewHardShutdown(sCtx, cancel)
 		streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 		DeferCleanup(func() {

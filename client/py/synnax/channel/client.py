@@ -30,6 +30,7 @@ from synnax.channel.types_gen import (
     Payload,
     RetrieveRequest,
     Status,
+    Use,
     Where,
     WhereInput,
     resource_id,
@@ -69,12 +70,12 @@ class Channel(Payload):
         leaseholder: node.Key = 0,
         key: Key = 0,
         virtual: bool | None = None,
-        internal: bool = False,
         expression: str = "",
         operations: list[Operation] | None = None,
         concurrency: control.Concurrency = control.Concurrency.exclusive,
         status: Status | None = None,
         group: group_.Key | None = None,
+        uses: list[Use] | None = None,
         path: str | None = None,
         _frame_client: framer.Client | None = None,
         _client: Client | None = None,
@@ -96,12 +97,12 @@ class Channel(Payload):
         :param expression: An optional Lua expression that defines the channel as a
         calculation of another channel. If this is set, the channel will be
         automatically configured as virtual.
-        :param internal: Boolean indicating whether the channel is internal. Internal
-        channels are not visible to the user and are used for internal purposes only.
         :param operations: A list of operations to apply to the channel. Operations
         include aggregations like min, max, avg over a time duration or triggered by
         a reset channel.
         :param group: The group the channel sits in, if any.
+        :param uses: The records that read or write the channel, set only when a
+            retrieve asks for them.
         :param path: The names of the channel's folders from the top, then its name,
             joined by '.', set only when a retrieve asks for it.
         :returns: The created channel.
@@ -120,13 +121,13 @@ class Channel(Payload):
             key=key,
             is_index=is_index,
             index=index,
-            internal=internal,
             virtual=virtual,
             expression=expression,
             operations=operations,
             concurrency=concurrency,
             status=status,
             group=group,
+            uses=uses,
             path=path,
         )
         self._cached_frame_client = _frame_client
@@ -213,7 +214,7 @@ class Channel(Payload):
             index=self.index,
             is_index=self.is_index,
             virtual=self.virtual,
-            internal=self.internal,
+            built_in=self.built_in,
             expression=self.expression,
             operations=self.operations,
             concurrency=self.concurrency,
@@ -251,7 +252,7 @@ class Client:
 
     def count_limited(self) -> int:
         """Retrieves how many channels count against the license channel limit (not
-        internal, not virtual).
+        built-in, not virtual).
 
         :returns: The number of channels.
         :raises AccessDenied: If the caller cannot retrieve every channel.
@@ -375,7 +376,7 @@ class Client:
         leaseholder: filter.SetInput[node.Key] = ...,
         data_type: filter.SetInput[DataType] = ...,
         is_index: filter.BoolInput = ...,
-        internal: filter.BoolInput = ...,
+        built_in: filter.BoolInput = ...,
         virtual: bool = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
@@ -389,6 +390,7 @@ class Client:
         node_key: node.Key | None = ...,
         search_term: str = ...,
         include_status: bool = ...,
+        include_uses: bool = ...,
         include_path: bool = ...,
         one: bool = ...,
     ) -> Channel: ...
@@ -402,7 +404,7 @@ class Client:
         leaseholder: filter.SetInput[node.Key] = ...,
         data_type: filter.SetInput[DataType] = ...,
         is_index: filter.BoolInput = ...,
-        internal: filter.BoolInput = ...,
+        built_in: filter.BoolInput = ...,
         virtual: bool = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
@@ -413,6 +415,7 @@ class Client:
         where: Where | None = ...,
         search_term: str = ...,
         include_status: bool = ...,
+        include_uses: bool = ...,
         include_path: bool = ...,
         one: bool = ...,
     ) -> Channel: ...
@@ -426,7 +429,7 @@ class Client:
         leaseholder: filter.SetInput[node.Key] = ...,
         data_type: filter.SetInput[DataType] = ...,
         is_index: filter.BoolInput = ...,
-        internal: filter.BoolInput = ...,
+        built_in: filter.BoolInput = ...,
         virtual: bool = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
@@ -437,6 +440,7 @@ class Client:
         where: Where | None = ...,
         search_term: str = ...,
         include_status: bool = ...,
+        include_uses: bool = ...,
         include_path: bool = ...,
         one: bool = ...,
     ) -> Channel: ...
@@ -451,7 +455,7 @@ class Client:
         leaseholder: filter.SetInput[node.Key] = ...,
         data_type: filter.SetInput[DataType] = ...,
         is_index: filter.BoolInput = ...,
-        internal: filter.BoolInput = ...,
+        built_in: filter.BoolInput = ...,
         virtual: bool = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
@@ -465,6 +469,7 @@ class Client:
         node_key: node.Key | None = ...,
         search_term: str = ...,
         include_status: bool = ...,
+        include_uses: bool = ...,
         include_path: bool = ...,
         one: Literal[True],
     ) -> Channel: ...
@@ -479,7 +484,7 @@ class Client:
         leaseholder: filter.SetInput[node.Key] = ...,
         data_type: filter.SetInput[DataType] = ...,
         is_index: filter.BoolInput = ...,
-        internal: filter.BoolInput = ...,
+        built_in: filter.BoolInput = ...,
         virtual: bool = ...,
         path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
@@ -496,6 +501,7 @@ class Client:
         order: Order | None = ...,
         after: Cursor | None = ...,
         include_status: bool = ...,
+        include_uses: bool = ...,
         include_path: bool = ...,
         one: Literal[False] = ...,
     ) -> list[Channel]: ...
@@ -513,6 +519,7 @@ class Client:
         order: Order | None = None,
         after: Cursor | None = None,
         include_status: bool = False,
+        include_uses: bool = False,
         include_path: bool = False,
         one: bool = False,
         **fields: Any,
@@ -533,7 +540,7 @@ class Client:
         :param leaseholder: Keeps channels whose leaseholder is this node.
         :param data_type: Keeps channels with this data type.
         :param is_index: Keeps only index or only non-index channels.
-        :param internal: Keeps only internal or only non-internal channels.
+        :param built_in: Keeps only built-in or only other channels.
         :param virtual: Keeps only virtual channels that are not calculated, or only
             the other channels.
         :param path: Keeps channels at this full path: the names of the channel's
@@ -556,6 +563,8 @@ class Client:
             the last channel of the page before, and its value of the order field.
         :param include_status: Attaches each channel's status. A channel with no
             status gets None.
+        :param include_uses: Attaches the records that read or write each channel
+            and that the caller can retrieve. A task config shows as its task.
         :param include_path: Attaches each channel's path. A channel gets None when the
             subject cannot retrieve every folder on its path.
         :param one: Returns one channel for any filter.
@@ -599,6 +608,7 @@ class Client:
             order=order,
             after=after,
             include_status=include_status,
+            include_uses=include_uses,
             include_path=include_path,
         )
         res = self._retriever.filter(req)
@@ -662,10 +672,15 @@ class Client:
         self._creator.set_expression(key, expression)
 
     def _sugar(self, channels: list[Payload]) -> list[Channel]:
-        return [
-            Channel(**c.model_dump(), _frame_client=self._frame_client)
-            for c in channels
-        ]
+        sugared: list[Channel] = []
+        for c in channels:
+            ch = Channel(
+                **c.model_dump(exclude={"built_in"}), _frame_client=self._frame_client
+            )
+            # Only the Core sets built_in, so the Channel constructor leaves it out.
+            ch.built_in = c.built_in
+            sugared.append(ch)
+        return sugared
 
 
 def _data_types(data_types: list[CrudeDataType]) -> list[DataType]:

@@ -249,10 +249,7 @@ LabelConfig struct {
         @doc value "is the axis along which the label text flows."
     }
     max_inline_size uint16 = 150 {
-        @doc value    """
-            is the maximum inline size of the label in pixels before wrapping.
-        """
-        @validate min 1
+        @doc value "is the maximum inline size of the label in pixels before wrapping."
     }
     align           FlexAlignment = FlexAlignmentCenter {
         @doc value "is the alignment of the label text within its box."
@@ -319,8 +316,7 @@ NodeConfig union on variant {
             """
         }
         stroke_width  uint8?             {
-            @doc value    "is the border stroke width in pixels. Absent draws 2."
-            @validate max 20
+            @doc value "is the border stroke width in pixels. Absent draws 2."
         }
 
         @doc value "is the configuration for box annotation symbols."
@@ -330,16 +326,17 @@ NodeConfig union on variant {
             @doc value "is the rendered size preset of the button."
         }
         on_click_delay  telem.TimeSpan = 0 {
-            @doc value    "is the debounce delay applied to clicks."
-            @ts type      telem.NumericTimeSpan
-            @validate max 2147483647000000
-            @validate min 0
+            @doc value "is the debounce delay applied to clicks."
+            @ts type   telem.NumericTimeSpan
         }
         command_channel channel.Key = 0 {
-            @doc value """
+            @doc value     """
                 is the channel button presses are written to, or 0 when the symbol
                 writes to none.
             """
+            @ref direction write
+            @ref kind      use
+            @ref on_delete weak
         }
         mode            ButtonMode = ButtonModeFire {
             @doc value "is the actuation behavior of the button."
@@ -358,8 +355,7 @@ NodeConfig union on variant {
     }
     circle extends LabeledConfig {
         radius       uint16 = 20 {
-            @doc value    "is the radius of the circle in pixels."
-            @validate min 1
+            @doc value "is the radius of the circle in pixels."
         }
         stroke_color color.Ref? {
             @doc value """
@@ -372,8 +368,7 @@ NodeConfig union on variant {
             """
         }
         stroke_width uint8?     {
-            @doc value    "is the border stroke width in pixels. Absent draws 2."
-            @validate max 20
+            @doc value "is the border stroke width in pixels. Absent draws 2."
         }
 
         @doc value "is the configuration for circle annotation symbols."
@@ -389,8 +384,7 @@ NodeConfig union on variant {
             @doc value "is the numeric range displayed by the gauge."
         }
         bar_width    uint16 = 10 {
-            @doc value    "is the thickness of the gauge arc in pixels."
-            @validate min 1
+            @doc value "is the thickness of the gauge arc in pixels."
         }
         location     spatial.LocationXY = {
             x = spatial.XCenterLocationLeft,
@@ -412,16 +406,22 @@ NodeConfig union on variant {
             @doc value "is the rendered size preset of the input."
         }
         command_channel channel.Key = 0 {
-            @doc value """
+            @doc value     """
                 is the channel submitted values are written to, or 0 when the symbol
                 writes to none.
             """
+            @ref direction write
+            @ref kind      use
+            @ref on_delete weak
         }
         state_channel   channel.Key = 0 {
-            @doc value """
+            @doc value     """
                 is the channel that reports the value the device holds, or 0 when none
                 does.
             """
+            @ref direction read
+            @ref kind      use
+            @ref on_delete weak
         }
         dimensions      spatial.Dimensions = { width = 0, height = 0 } {
             @doc value """
@@ -439,16 +439,13 @@ NodeConfig union on variant {
             @doc value "indicates whether the input rejects interaction."
         }
         inline_size     uint16 = 150 {
-            @doc value    """
+            @doc value """
                 is the width of the field in pixels, not counting the Set button.
             """
-            @validate min 1
         }
         on_click_delay  telem.TimeSpan = 0 {
-            @doc value    "is the debounce delay applied to clicks."
-            @ts type      telem.NumericTimeSpan
-            @validate max 2147483647000000
-            @validate min 0
+            @doc value "is the debounce delay applied to clicks."
+            @ts type   telem.NumericTimeSpan
         }
         control         ControlStateConfig = {} {
             @doc value "is the control state display configuration."
@@ -469,9 +466,7 @@ NodeConfig union on variant {
             @doc value "is the second endpoint, offset from the node position."
         }
         stroke_width uint8 = 2 {
-            @doc value    "is the stroke width of the line in pixels."
-            @validate max 20
-            @validate min 1
+            @doc value "is the stroke width of the line in pixels."
         }
 
         @doc value "is the configuration for straight line symbols."
@@ -499,12 +494,10 @@ NodeConfig union on variant {
     }
     polygon extends LabeledConfig {
         num_sides     uint8 = 6 {
-            @doc value    "is the number of sides of the polygon."
-            @validate min 3
+            @doc value "is the number of sides of the polygon."
         }
         side_length   uint16 = 20 {
-            @doc value    "is the length of each side in pixels."
-            @validate min 1
+            @doc value "is the length of each side in pixels."
         }
         rotation      float64 = 0 {
             @doc value "is the rotation of the polygon in degrees."
@@ -523,8 +516,7 @@ NodeConfig union on variant {
             """
         }
         stroke_width  uint8?     {
-            @doc value    "is the border stroke width in pixels. Absent draws 2."
-            @validate max 20
+            @doc value "is the border stroke width in pixels. Absent draws 2."
         }
 
         @doc value "is the configuration for polygon annotation symbols."
@@ -534,16 +526,22 @@ NodeConfig union on variant {
             @doc value "is the rendered size preset of the select."
         }
         command_channel channel.Key = 0 {
-            @doc value """
+            @doc value     """
                 is the channel the selected value is written to, or 0 when the symbol
                 writes to none.
             """
+            @ref direction write
+            @ref kind      use
+            @ref on_delete weak
         }
         state_channel   channel.Key = 0 {
-            @doc value """
+            @doc value     """
                 is the channel that reports the state the device holds, or 0 when none
                 does.
             """
+            @ref direction read
+            @ref kind      use
+            @ref on_delete weak
         }
         fill_color      color.Ref?         {
             @doc value """
@@ -557,19 +555,16 @@ NodeConfig union on variant {
             @ref on_delete restrict
         }
         inline_size     uint16 = 100 {
-            @doc value    """
+            @doc value """
                 is the width of the field in pixels, not counting the Set button.
             """
-            @validate min 1
         }
         disabled        bool = false {
             @doc value "indicates whether the select rejects interaction."
         }
         on_click_delay  telem.TimeSpan = 0 {
-            @doc value    "is the debounce delay applied to clicks."
-            @ts type      telem.NumericTimeSpan
-            @validate max 2147483647000000
-            @validate min 0
+            @doc value "is the debounce delay applied to clicks."
+            @ts type   telem.NumericTimeSpan
         }
         control         ControlStateConfig = {} {
             @doc value "is the control state display configuration."
@@ -601,16 +596,22 @@ NodeConfig union on variant {
             @doc value "is the rendered size preset of the setpoint."
         }
         command_channel channel.Key = 0 {
-            @doc value """
+            @doc value     """
                 is the channel submitted setpoints are written to, or 0 when the symbol
                 writes to none.
             """
+            @ref direction write
+            @ref kind      use
+            @ref on_delete weak
         }
         state_channel   channel.Key = 0 {
-            @doc value """
+            @doc value     """
                 is the channel that reports the value the device holds, or 0 when none
                 does.
             """
+            @ref direction read
+            @ref kind      use
+            @ref on_delete weak
         }
         dimensions      spatial.Dimensions = { width = 0, height = 0 } {
             @doc value """
@@ -631,16 +632,13 @@ NodeConfig union on variant {
             @doc value "indicates whether the setpoint rejects interaction."
         }
         inline_size     uint16 = 100 {
-            @doc value    """
+            @doc value """
                 is the width of the field in pixels, not counting the Set button.
             """
-            @validate min 1
         }
         on_click_delay  telem.TimeSpan = 0 {
-            @doc value    "is the debounce delay applied to clicks."
-            @ts type      telem.NumericTimeSpan
-            @validate max 2147483647000000
-            @validate min 0
+            @doc value "is the debounce delay applied to clicks."
+            @ts type   telem.NumericTimeSpan
         }
         control         ControlStateConfig = {} {
             @doc value "is the control state display configuration."
@@ -650,10 +648,13 @@ NodeConfig union on variant {
     }
     state_indicator extends LabeledConfig, StalenessConfig {
         channel      channel.Key = 0 {
-            @doc value """
+            @doc value     """
                 is the channel whose value selects the displayed state, or 0 when none
                 does.
             """
+            @ref direction read
+            @ref kind      use
+            @ref on_delete weak
         }
         stroke_color color.Ref?       {
             @doc value """
@@ -666,8 +667,7 @@ NodeConfig union on variant {
             @ref on_delete restrict
         }
         inline_size  uint16 = 100 {
-            @doc value    "is the inline size of the indicator in pixels."
-            @validate min 1
+            @doc value "is the inline size of the indicator in pixels."
         }
         size         ComponentSize = ComponentSizeMedium {
             @doc value "is the rendered size preset of the indicator."
@@ -690,14 +690,16 @@ NodeConfig union on variant {
             @doc value "is the list of tooltip lines shown on hover."
         }
         inline_size  uint16 = 100 {
-            @doc value    "is the inline size of the display in pixels."
-            @validate min 1
+            @doc value "is the inline size of the display in pixels."
         }
         channel      channel.Key = 0 {
-            @doc value """
+            @doc value     """
                 is the channel whose string value the symbol displays, or 0 when it
                 displays none.
             """
+            @ref direction read
+            @ref kind      use
+            @ref on_delete weak
         }
         level        text.Level = text.LevelH4 {
             @doc value "is the typography level of the displayed text."
@@ -710,8 +712,7 @@ NodeConfig union on variant {
             @doc value "is the text color, a named color or a fixed color."
         }
         inline_size       uint16 = 75 {
-            @doc value    "is the rendered inline size of the text box in pixels."
-            @validate min 1
+            @doc value "is the rendered inline size of the text box in pixels."
         }
         align             FlexAlignment = FlexAlignmentCenter {
             @doc value "is the alignment of the text within the box."
@@ -759,8 +760,7 @@ NodeConfig union on variant {
             @doc value "is the unit suffix displayed after the value."
         }
         inline_size  uint16 = 70 {
-            @doc value    "is the inline size of the value in pixels."
-            @validate min 1
+            @doc value "is the inline size of the value in pixels."
         }
         level        text.Level = text.LevelH4 {
             @doc value "is the typography level of the displayed value."
@@ -854,10 +854,8 @@ NodeConfig union on variant {
             @doc value "is true when the node draws no motion."
         }
         on_click_delay  telem.TimeSpan = 0 {
-            @doc value    "is the debounce delay applied to clicks."
-            @ts type      telem.NumericTimeSpan
-            @validate max 2147483647000000
-            @validate min 0
+            @doc value "is the debounce delay applied to clicks."
+            @ts type   telem.NumericTimeSpan
         }
         states          StateBinding[] = [] {
             @doc value "are how the node reads the states of its symbol."
@@ -1100,10 +1098,8 @@ Page struct {
 
 StalenessConfig struct {
     staleness_timeout telem.TimeSpan = 5s {
-        @doc value    "is the span after which the value is considered stale."
-        @ts type      telem.NumericTimeSpan
-        @validate max 9007199254740991
-        @validate min 1000000000
+        @doc value "is the span after which the value is considered stale."
+        @ts type   telem.NumericTimeSpan
     }
 
     @doc value  """
@@ -1114,19 +1110,20 @@ StalenessConfig struct {
 
 NumericTelemConfig struct {
     channel         channel.Key = 0 {
-        @doc value """
+        @doc value     """
             is the channel whose value the symbol displays, or 0 when it displays none.
         """
+        @ref direction read
+        @ref kind      use
+        @ref on_delete weak
     }
     rolling_average uint16 = 1 {
-        @doc value    "is the number of samples in the rolling average."
-        @validate min 1
+        @doc value "is the number of samples in the rolling average."
     }
     precision       uint8?            {
-        @doc value    """
+        @doc value """
             is the number of decimal places shown, from 0 to 17. Absent shows 2.
         """
-        @validate max 17
     }
     notation        notation.Notation = "standard" {
         @doc value "is the numeric notation used to format the value."
@@ -1141,8 +1138,7 @@ NumericTelemConfig struct {
 
 ScaledConfig struct {
     scale float64 = 1 {
-        @doc value   "is the rendered scale multiplier of the symbol."
-        @validate gt 0
+        @doc value "is the rendered scale multiplier of the symbol."
     }
 
     @doc value  "is the base configuration for any symbol drawn at a scale multiplier."
@@ -1154,10 +1150,9 @@ FormatConfig struct {
         @doc value "is the unit suffix shown after the value. Absent shows none."
     }
     precision uint8?             {
-        @doc value    """
+        @doc value """
             is the number of decimal places shown, from 0 to 17. Absent shows 2.
         """
-        @validate max 17
     }
     notation  notation.Notation? {
         @doc value "is the notation of the value. Absent shows standard notation."
@@ -1196,10 +1191,16 @@ StateBinding struct extends FormatConfig {
 Source union on type {
     channel {
         key     channel.Key? {
-            @doc value "is the channel that the state reads."
+            @doc value     "is the channel that the state reads."
+            @ref direction read
+            @ref kind      use
+            @ref on_delete weak
         }
         command channel.Key? {
-            @doc value "is the channel that the commands of the state write to."
+            @doc value     "is the channel that the commands of the state write to."
+            @ref direction write
+            @ref kind      use
+            @ref on_delete weak
         }
 
         @doc value "reads a channel."
@@ -1221,7 +1222,10 @@ CommandBinding struct {
         @doc value "is the key of the command of the symbol."
     }
     channel channel.Key {
-        @doc value "is the channel that the command writes to."
+        @doc value     "is the channel that the command writes to."
+        @ref direction write
+        @ref kind      use
+        @ref on_delete weak
     }
 
     @doc value  "is the channel of a command that has no state."
@@ -1248,12 +1252,10 @@ EdgeLabel struct {
 
 EdgeLabelPosition struct {
     along float64 {
-        @doc value    """
+        @doc value """
             is where the copy sits along the edge, from 0 at the source to 1 at the
             target.
         """
-        @validate max 1
-        @validate min 0
     }
     below bool = false {
         @doc value """

@@ -59,7 +59,7 @@ var _ = Describe("Runner", func() {
 				return run, nil
 			},
 		}))
-		DeferCleanup(func() { Expect(r.Stop(false)).To(Succeed()) })
+		DeferCleanup(func() { Expect(r.Stop()).To(Succeed()) })
 		return r
 	}
 
@@ -314,7 +314,7 @@ var _ = Describe("Runner", func() {
 					func(ctx SpecContext) {
 						r, started, release := failDuringAnswer(ctx)
 						stopped := make(chan error, 1)
-						go func() { stopped <- r.Stop(false) }()
+						go func() { stopped <- r.Stop() }()
 						Consistently(stopped).ShouldNot(Receive())
 						release()
 						Eventually(started).Should(Receive(BeNil()))

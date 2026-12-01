@@ -255,16 +255,6 @@ func MatchIsIndex(v bool) Filter {
 	}
 }
 
-// MatchInternal returns a filter for channels by their
-// Internal field.
-func MatchInternal(v bool) Filter {
-	return func(Retrieve) gorp.Filter[Key, Channel] {
-		return gorp.Match(func(_ gorp.Context, e *Channel) (bool, error) {
-			return e.Internal == v, nil
-		})
-	}
-}
-
 // MatchGroups returns a filter for channels
 // whose Group matches any of the provided
 // values.

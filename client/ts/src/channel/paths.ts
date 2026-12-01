@@ -94,7 +94,8 @@ export class Paths {
         return;
       }
       if (event.value.scope !== "channel") return;
-      if (query.isChange(event)) {
+      // A write makes a read old. A fetch does not, and the read's own results are one.
+      if (event.origin !== "fetch") {
         const changed = new Set([event.key]);
         for (const r of this.reads)
           if (r.keys.some((key) => this.passes(key, changed))) r.old = true;
