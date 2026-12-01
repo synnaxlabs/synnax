@@ -370,10 +370,19 @@ inline x::json::json Word::to_json() const {
 }
 
 inline States States::parse(x::json::Parser parser) {
-    return States{
+    States result{
         .enumeration = parser.field<::synnax::enumeration::Key>("enumeration"),
         .words = parser.field<std::vector<Word>>("words", std::vector<Word>{}),
     };
+    if (!parser.field_has_err("words"))
+        x::json::check_unique(
+            parser,
+            "words",
+            "text",
+            result.words,
+            [](const auto &item) { return item.text; }
+        );
+    return result;
 }
 
 inline x::json::json States::to_json() const {

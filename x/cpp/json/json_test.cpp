@@ -2041,4 +2041,41 @@ TEST(CodePoints, CountEachCodePointOnce) {
     EXPECT_EQ(code_points("\xe6\x97\xa5\xe6\x9c\xac"), 2u);
     EXPECT_EQ(code_points("\xf0\x9f\x98\x80"), 1u);
 }
+/// @brief it should bind an error to each item whose key an earlier item holds.
+TEST(CheckUnique, BindEachRepeatedKey) {
+    const Parser parser(json::object());
+    const std::vector<std::pair<int, int>> items{{1, 0}, {2, 0}, {1, 0}, {1, 0}};
+    check_unique(parser, "reads", "channel", items, [](const auto &item) {
+        return item.first;
+    });
+    ASSERT_EQ(parser.errors->size(), 2);
+    EXPECT_EQ((*parser.errors)[0]["path"], "reads.2.channel");
+    EXPECT_EQ((*parser.errors)[1]["path"], "reads.3.channel");
+    EXPECT_EQ((*parser.errors)[0]["message"], "must be unique");
+}
+
+/// @brief it should bind an error to each item that does not increase.
+TEST(CheckIncreasing, BindEachItemThatDoesNotIncrease) {
+    const Parser parser(json::object());
+    const std::vector<int> items{1, 3, 3, 2, 5};
+    check_increasing(parser, "points", "", items, [](const int item) { return item; });
+    ASSERT_EQ(parser.errors->size(), 2);
+    EXPECT_EQ((*parser.errors)[0]["path"], "points.2");
+    EXPECT_EQ((*parser.errors)[1]["path"], "points.3");
+    EXPECT_EQ(
+        (*parser.errors)[0]["message"],
+        "must be greater than the item before it"
+    );
+}
+/// @brief it should bind an error to the compared field of each item that does not
+/// increase.
+TEST(CheckIncreasing, BindTheComparedField) {
+    const Parser parser(json::object());
+    const std::vector<std::pair<int, int>> items{{1, 0}, {1, 0}, {2, 0}};
+    check_increasing(parser, "steps", "at", items, [](const auto &item) {
+        return item.first;
+    });
+    ASSERT_EQ(parser.errors->size(), 1);
+    EXPECT_EQ((*parser.errors)[0]["path"], "steps.1.at");
+}
 }

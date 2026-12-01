@@ -255,4 +255,18 @@ TEST(RetrieveResponse, RoundTripsProto) {
     const auto parsed = ASSERT_NIL_P(RetrieveResponse::from_proto(pb));
     ASSERT_EQ(parsed.to_json(), res.to_json());
 }
+
+/// @brief it should reject two writes that bind the same channel.
+TEST(Server, RejectsDuplicateWriteChannel) {
+    x::json::Parser parser(valid_server());
+    auto server = Server::parse(parser);
+    ASSERT_NIL(parser.error());
+    server.writes.push_back(Write{.key = "5", .node = "i=2258", .channel = 5});
+    server.writes.push_back(Write{.key = "6", .node = "i=2259", .channel = 5});
+    x::json::Parser round(server.to_json());
+    Server::parse(round);
+    ASSERT_EQ(round.errors->size(), 1);
+    ASSERT_EQ(round.errors->at(0)["path"], "writes.1.channel");
+    ASSERT_EQ(round.errors->at(0)["message"], "must be unique");
+}
 }

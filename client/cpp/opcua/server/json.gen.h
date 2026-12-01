@@ -166,7 +166,7 @@ inline x::json::json StatusDetails::to_json() const {
 }
 
 inline Server Server::parse(x::json::Parser parser) {
-    return Server{
+    Server result{
         .key = parser.field<Key>("key", x::uuid::create()),
         .rack = parser.required_field<::synnax::rack::Key>("rack"),
         .name = parser.required_field<std::string>("name"),
@@ -184,6 +184,23 @@ inline Server Server::parse(x::json::Parser parser) {
             }(),
         .status = parser.field<std::optional<Status>>("status"),
     };
+    if (!parser.field_has_err("reads"))
+        x::json::check_unique(
+            parser,
+            "reads",
+            "channel",
+            result.reads,
+            [](const auto &item) { return item.channel; }
+        );
+    if (!parser.field_has_err("writes"))
+        x::json::check_unique(
+            parser,
+            "writes",
+            "channel",
+            result.writes,
+            [](const auto &item) { return item.channel; }
+        );
+    return result;
 }
 
 inline x::json::json Server::to_json() const {

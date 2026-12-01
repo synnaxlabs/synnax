@@ -351,7 +351,8 @@ func (p *Plugin) processStruct(
 // ruleChecks returns the checks of the @validate rules on fields.
 func ruleChecks(fields []resolution.Field, data *templateData) []checkData {
 	checks := append(patternChecks(fields, data), numberChecks(fields, data)...)
-	return append(checks, lengthChecks(fields, data)...)
+	checks = append(checks, lengthChecks(fields, data)...)
+	return append(checks, listChecks(fields, data)...)
 }
 
 // lessThans returns the checks of the `@cpp validate lt` rules on the fields of s,
@@ -492,10 +493,7 @@ func numberValue(
 	if base == "float32" || base == "float64" {
 		literal = floatLiteral
 	}
-	access := "result." + memberName(f) + "."
-	if f.Optional {
-		access = "result." + memberName(f) + "->"
-	}
+	access := memberAccess(f)
 	switch {
 	case telem.IsTimeSpan(f.Type, data.table, "cpp"):
 		return access + "nanoseconds()", spanLiteral
@@ -516,10 +514,7 @@ func lengthChecks(fields []resolution.Field, data *templateData) []checkData {
 		}
 		rules := validation.FieldRules(f, data.table)
 		value, guard := checkTarget(f)
-		access := "result." + memberName(f) + "."
-		if f.Optional {
-			access = "result." + memberName(f) + "->"
-		}
+		access := memberAccess(f)
 		if telem.IsDataType(f.Type, data.table, "cpp") {
 			value = access + "name()"
 			access = value + "."
@@ -575,6 +570,79 @@ func stringChecks(
 			fmt.Sprintf("must be at most %d bytes long", *rules.MaxBytes),
 		)
 	}
+}
+
+// memberAccess returns the prefix that accesses the members of f's parsed value.
+func memberAccess(f resolution.Field) string {
+	if f.Optional {
+		return "result." + memberName(f) + "->"
+	}
+	return "result." + memberName(f) + "."
+}
+
+// listChecks returns the checks of the min_length, unique, and increasing rules on the
+// list fields of fields. A min_length of 1 is left to required parse.
+func listChecks(fields []resolution.Field, data *templateData) []checkData {
+	var checks []checkData
+	for _, f := range fields {
+		if !validation.IsList(f.Type) {
+			continue
+		}
+		rules := validation.FieldRules(f, data.table)
+		value, guard := checkTarget(f)
+		key := casing.FieldSnake(f.Name)
+		if rules.MinLength != nil && *rules.MinLength > 1 {
+			checks = append(checks, checkData{
+				Invalid: fmt.Sprintf(
+					"%s%ssize() < %d", guard, memberAccess(f), *rules.MinLength,
+				),
+				Key: key,
+				Message: strconv.Quote(
+					fmt.Sprintf("must hold at least %d items", *rules.MinLength),
+				),
+			})
+		}
+		call := func(check, itemKey, member string) {
+			checks = append(checks, checkData{
+				Invalid: strings.TrimSuffix(guard, " && "),
+				Call: fmt.Sprintf(
+					`x::json::%s(parser, "%s", "%s", %s, `+
+						`[](const auto &item) { return item%s; })`,
+					check, key, itemKey, value, member,
+				),
+			})
+		}
+		itemFields := listItemFields(f, data.table)
+		for _, name := range rules.Unique {
+			if k, ok := itemFields[name]; ok {
+				call("check_unique", casing.FieldSnake(name), "."+memberName(k))
+			}
+		}
+		if rules.Increasing == nil {
+			continue
+		}
+		if name := *rules.Increasing; name == "" {
+			call("check_increasing", "", "")
+		} else if k, ok := itemFields[name]; ok {
+			call("check_increasing", casing.FieldSnake(name), "."+memberName(k))
+		}
+	}
+	return checks
+}
+
+// listItemFields returns the fields of the struct items of the list field f by name.
+func listItemFields(
+	f resolution.Field,
+	table *resolution.Table,
+) map[string]resolution.Field {
+	item, ok := f.Type.TypeArgs[0].Resolve(table)
+	if !ok {
+		return nil
+	}
+	return lo.KeyBy(
+		resolution.UnifiedFields(item, table),
+		func(f resolution.Field) string { return f.Name },
+	)
 }
 
 // numberLiteral renders n as a C++ literal.
@@ -1608,6 +1676,9 @@ type serializerData struct {
 // expression Invalid holds. A pattern check also declares the regex PatternVar from
 // the C++ literal Pattern.
 type checkData struct {
+	// Call, when set, is the statement that runs when Invalid holds, in place of a
+	// field error.
+	Call       string
 	Invalid    string
 	Key        string
 	Message    string

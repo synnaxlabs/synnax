@@ -777,4 +777,54 @@ json to_array(const Container &items) {
     return arr;
 }
 
+/// @brief binds "must be unique" at path.i.key to each item i whose key an earlier
+/// item holds.
+/// @param parser the parser to bind the errors to.
+/// @param path the path of the list.
+/// @param key the name of the key field of an item.
+/// @param items the items to check.
+/// @param key_of returns the key of an item.
+template<typename T, typename KeyOf>
+void check_unique(
+    const Parser &parser,
+    const std::string &path,
+    const std::string &key,
+    const std::vector<T> &items,
+    KeyOf key_of
+) {
+    for (std::size_t i = 1; i < items.size(); i++)
+        for (std::size_t j = 0; j < i; j++)
+            if (key_of(items[j]) == key_of(items[i])) {
+                parser.field_err(
+                    path + "." + std::to_string(i) + "." + key,
+                    "must be unique"
+                );
+                break;
+            }
+}
+
+/// @brief binds "must be greater than the item before it" at path.i.key, or at path.i
+/// when key is empty, to each item i after the first whose key is not greater than
+/// the key of item i-1.
+/// @param parser the parser to bind the errors to.
+/// @param path the path of the list.
+/// @param key the name of the compared field of an item, or empty for the item itself.
+/// @param items the items to check.
+/// @param key_of returns the compared value of an item.
+template<typename T, typename KeyOf>
+void check_increasing(
+    const Parser &parser,
+    const std::string &path,
+    const std::string &key,
+    const std::vector<T> &items,
+    KeyOf key_of
+) {
+    for (std::size_t i = 1; i < items.size(); i++) {
+        if (key_of(items[i - 1]) < key_of(items[i])) continue;
+        auto item_path = path + "." + std::to_string(i);
+        if (!key.empty()) item_path += "." + key;
+        parser.field_err(item_path, "must be greater than the item before it");
+    }
+}
+
 }
