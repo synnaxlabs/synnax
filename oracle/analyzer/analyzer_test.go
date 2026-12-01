@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/oracle/resolution"
 	. "github.com/synnaxlabs/oracle/testutil"
 	"github.com/synnaxlabs/x/diagnostics"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -7082,6 +7083,71 @@ var _ = Describe("Analyze", func() {
 		Expect(diag.Ok()).To(BeTrue())
 		Expect(table.MustGet("label.Label").Name).To(Equal("Label"))
 		Expect(table.MustGet("ranger.Range").Name).To(Equal("Range"))
+	})
+
+	Describe("Rules", func() {
+		BeforeEach(func() {
+			loader.Add("label", `
+				Source = string {
+					@validate pattern "^[a-z]+$"
+				}
+
+				Name = string
+
+				Label struct {
+					key uuid @key
+					tag string {
+						@validate pattern "^{Name}-x$"
+					}
+				}
+			`).Add("ranger", `
+				import "label"
+
+				Range struct {
+					key   uuid @key
+					label label.Name
+				}
+			`)
+		})
+
+		It("Should apply rules to each file before its patterns expand", func() {
+			var files []string
+			table, diag := analyzer.Analyze(
+				[]string{"ranger"},
+				loader,
+				func(t *resolution.Table, file string, _ *diagnostics.Files) error {
+					files = append(files, file)
+					if file != "label.oracle" {
+						return nil
+					}
+					for i := range t.Types {
+						if t.Types[i].QualifiedName == "label.Name" {
+							t.Types[i].Domains = t.MustGet("label.Source").Domains
+						}
+					}
+					return nil
+				},
+			)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			Expect(files).To(Equal([]string{"label.oracle", "ranger.oracle"}))
+			form, ok := table.MustGet("label.Label").Form.(resolution.StructForm)
+			Expect(ok).To(BeTrue())
+			tag := findField(form.Fields, "tag")
+			Expect(*validation.Parse(tag.Domains["validate"]).Pattern).
+				To(Equal("^(?:[a-z]+)-x$"))
+		})
+
+		It("Should report an error from the rules under the file", func() {
+			_, diag := analyzer.Analyze(
+				[]string{"ranger"},
+				loader,
+				func(*resolution.Table, string, *diagnostics.Files) error {
+					return errors.New("rules failed")
+				},
+			)
+			Expect(diag.Ok()).To(BeFalse())
+			Expect(diag.String()).To(ContainSubstring("rules failed"))
+		})
 	})
 
 	It("Should analyze a file only once when listed twice", func() {
