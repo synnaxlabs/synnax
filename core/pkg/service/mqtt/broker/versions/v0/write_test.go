@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	broker "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker/versions/v0"
+	net "github.com/synnaxlabs/x/net/versions/v0"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -25,7 +26,7 @@ var _ = Describe("ValidateWrite", func() {
 		b.SetDefaults()
 		b.Rack = 1
 		b.Name = "Plant Broker"
-		b.Host = "mqtt.example.com"
+		b.Address = net.Address{Host: "mqtt.example.com"}
 		return b
 	}
 	plainRead := func(topic, pointer string, message uuid.UUID) broker.Read {

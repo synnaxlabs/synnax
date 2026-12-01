@@ -64,6 +64,12 @@ func openServiceLayer(b *testing.B) (*service.Layer, *gorp.DB) {
 			b.Error(err)
 		}
 	})
+	stop := xtestutil.GoRun(b.Context(), layer.Framer.Run)
+	b.Cleanup(func() {
+		if err := stop(); err != nil {
+			b.Error(err)
+		}
+	})
 	return layer, node.DB
 }
 
@@ -132,11 +138,15 @@ func subjectContext(
 func BenchmarkStreamKeyChange(b *testing.B) {
 	layer, db := openServiceLayer(b)
 	api := xtestutil.MustSucceed(apiframer.NewService(apiframer.ServiceConfig{
-		DB:      db,
-		Framer:  layer.Framer,
-		Channel: layer.Channel,
-		RBAC:    layer.RBAC,
-		Errors:  errors.NewCodec(),
+		DB:       db,
+		Framer:   layer.Framer,
+		Channel:  layer.Channel,
+		RBAC:     layer.RBAC,
+		Errors:   errors.NewCodec(),
+		User:     layer.User,
+		APIKey:   layer.APIKey,
+		Password: layer.Password,
+		Rack:     layer.Rack,
 	}))
 	for _, calculated := range []int{0, 1, 10, 100} {
 		b.Run(fmt.Sprintf("calculated=%d", calculated), func(b *testing.B) {

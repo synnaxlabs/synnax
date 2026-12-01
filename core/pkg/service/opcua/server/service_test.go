@@ -436,127 +436,150 @@ var _ = Describe("Service", func() {
 		)
 	})
 
-	Describe("ApplyUpdate", func() {
-		It("Should write the identity group and keep the bindings", func(
-			ctx SpecContext,
-		) {
-			s := newServer()
-			s.Reads = []server.Read{
-				{Key: "5", Node: "nsu=urn:plc;s=Temp", Index: 1, Channel: 5},
-			}
-			Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-			Expect(e.svc.NewWriter(tx).ApplyUpdate(ctx, s.Key, server.Update{
-				Variant: server.IdentityUpdate{Identity: server.Identity{
-					Rack:       s.Rack,
-					Name:       "Renamed",
-					Connection: newConnection("opc.tcp://other:4840"),
-				}},
-			})).To(Succeed())
-			got := retrieve(ctx, s.Key)
-			Expect(got.Name).To(Equal("Renamed"))
-			Expect(got.Connection.Endpoint).To(Equal("opc.tcp://other:4840"))
-			Expect(got.Reads).To(Equal(s.Reads))
-			Expect(retrieveStatus(ctx, s.Key).Name).To(Equal("Renamed"))
-		})
+	Describe("Apply", func() {
+		set := func(path string, value any) server.Action {
+			return server.NewSetAction(
+				server.SetPayload{Path: []string{path}, Value: value},
+			)
+		}
 
-		It("Should write the configuration group and keep the connection", func(
+		It("Should refuse a connection whose certificate has no private key", func(
 			ctx SpecContext,
 		) {
 			s := create(ctx)
-			Expect(e.svc.NewWriter(tx).ApplyUpdate(ctx, s.Key, server.Update{
-				Variant: server.ConfigurationUpdate{Configuration: server.Configuration{
-					Reads: []server.Read{
-						{
-							Key:     "2",
-							Node:    "NSU=urn:plc;s=Temp",
-							Field:   "a",
-							Index:   1,
-							Channel: 2,
-						},
-					},
-					Writes: []server.Write{
-						{Key: "4", Node: "nsu=urn:plc;s=Valve", Channel: 4},
-					},
-				}},
-			})).To(Succeed())
-			got := retrieve(ctx, s.Key)
-			Expect(got.Name).To(Equal(s.Name))
-			Expect(got.Connection).To(Equal(s.Connection))
-			Expect(got.Reads[0].Node).To(Equal("nsu=urn:plc;s=Temp"))
-			Expect(got.Writes).To(HaveLen(1))
+			key := createCertificate(ctx, false)
+			var channel server.SecuredChannel
+			channel.SetDefaults()
+			channel.Policy = server.SecurityPolicyBasic256Sha256
+			channel.ClientCertificate = &key
+			conn := s.Connection
+			conn.Security = server.Security{
+				Variant: server.SignSecurity{SecuredChannel: channel},
+			}
+			Expect(e.svc.NewWriter(tx).Apply(ctx, s.Key, set("connection", conn))).
+				Error().To(MatchError(ContainSubstring("has no private key")))
 		})
-
-		It(
-			"Should refuse an identity whose client certificate has no private key",
-			func(
-				ctx SpecContext,
-			) {
-				s := create(ctx)
-				key := createCertificate(ctx, false)
-				var channel server.SecuredChannel
-				channel.SetDefaults()
-				channel.Policy = server.SecurityPolicyBasic256Sha256
-				channel.ClientCertificate = &key
-				conn := s.Connection
-				conn.Security = server.Security{
-					Variant: server.SignSecurity{SecuredChannel: channel},
-				}
-				Expect(e.svc.NewWriter(tx).ApplyUpdate(ctx, s.Key, server.Update{
-					Variant: server.IdentityUpdate{Identity: server.Identity{
-						Rack:       s.Rack,
-						Name:       s.Name,
-						Connection: conn,
-					}},
-				})).To(MatchError(ContainSubstring("has no private key")))
-			},
-		)
 
 		It("Should move the status with the rack", func(ctx SpecContext) {
 			s := create(ctx)
 			other := rack.Rack{Name: "Other"}
 			Expect(e.racks.NewWriter(tx).Create(ctx, &other)).To(Succeed())
-			Expect(e.svc.NewWriter(tx).ApplyUpdate(ctx, s.Key, server.Update{
-				Variant: server.IdentityUpdate{Identity: server.Identity{
-					Rack:       other.Key,
-					Name:       s.Name,
-					Connection: s.Connection,
-				}},
-			})).To(Succeed())
+			MustSucceed(e.svc.NewWriter(tx).Apply(ctx, s.Key, set("rack", other.Key)))
 			Expect(retrieveStatus(ctx, s.Key).Details.Rack).To(Equal(other.Key))
 		})
+	})
 
-		DescribeTable("Should reject an invalid update",
-			func(ctx SpecContext, update server.Update) {
-				s := create(ctx)
-				Expect(e.svc.NewWriter(tx).ApplyUpdate(ctx, s.Key, update)).
-					To(MatchError(validate.ErrValidation))
-				Expect(retrieve(ctx, s.Key)).To(Equal(s))
+	Describe("Pin", func() {
+		firstUse := server.ServerTrust{Variant: server.FirstUseServerTrust{}}
+		// createSecured creates a server whose connection has the given security.
+		createSecured := func(ctx context.Context, sec server.Security) server.Server {
+			GinkgoHelper()
+			s := newServer()
+			s.Connection.Security = sec
+			s.Reads = []server.Read{
+				{Key: "5", Node: "nsu=urn:plc;s=Temp", Index: 1, Channel: 5},
+			}
+			Expect(e.svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
+			return s
+		}
+		pinOf := func(s server.Server, cert certificate.Key) server.PinPayload {
+			return server.PinPayload{
+				Endpoint:    s.Connection.Endpoint,
+				Policy:      server.SecurityPolicyBasic256Sha256,
+				Certificate: cert,
+			}
+		}
+		pin := func(
+			ctx context.Context,
+			key server.Key,
+			p server.PinPayload,
+		) ([]server.Action, error) {
+			return e.svc.NewWriter(tx).Apply(ctx, key, server.NewPinAction(p))
+		}
+
+		DescribeTable("Should pin the certificate and keep every other field",
+			func(ctx SpecContext, secure func(server.ServerTrust) server.Security) {
+				s := createSecured(ctx, secure(firstUse))
+				cert := createCertificate(ctx, false)
+				Expect(MustSucceed(pin(ctx, s.Key, pinOf(s, cert)))).To(BeEmpty())
+				want := s
+				want.Connection.Security = secure(pinned(cert))
+				Expect(retrieve(ctx, s.Key)).To(Equal(want))
 			},
-			Entry("no group", server.Update{}),
-			Entry("an identity without a name", server.Update{
-				Variant: server.IdentityUpdate{Identity: server.Identity{
-					Rack:       1,
-					Connection: newConnection("opc.tcp://plc:4840"),
-				}},
-			}),
-			Entry("an identity with a name of only spaces", server.Update{
-				Variant: server.IdentityUpdate{Identity: server.Identity{
-					Rack:       1,
-					Name:       "  ",
-					Connection: newConnection("opc.tcp://plc:4840"),
-				}},
-			}),
-			Entry("a write to a node named by its namespace index", server.Update{
-				Variant: server.ConfigurationUpdate{Configuration: server.Configuration{
-					Writes: []server.Write{{Key: "1", Node: "ns=3;i=7", Channel: 1}},
-				}},
-			}),
+			Entry("signed", signed),
+			Entry("signed and encrypted", encrypted),
 		)
 
+		It("Should succeed again for the certificate it already pins", func(
+			ctx SpecContext,
+		) {
+			s := createSecured(ctx, encrypted(firstUse))
+			cert := createCertificate(ctx, false)
+			Expect(MustSucceed(pin(ctx, s.Key, pinOf(s, cert)))).To(BeEmpty())
+			Expect(MustSucceed(pin(ctx, s.Key, pinOf(s, cert)))).To(BeEmpty())
+			Expect(retrieve(ctx, s.Key).Connection.Security).
+				To(Equal(encrypted(pinned(cert))))
+		})
+
+		DescribeTable("Should refuse a pin that does not match the stored server",
+			func(
+				ctx SpecContext,
+				trust func(certificate.Key) server.ServerTrust,
+				change func(*server.PinPayload),
+				msg string,
+			) {
+				s := createSecured(ctx, encrypted(trust(createCertificate(ctx, false))))
+				p := pinOf(s, createCertificate(ctx, false))
+				change(&p)
+				Expect(pin(ctx, s.Key, p)).Error().To(And(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(msg)),
+				))
+				Expect(retrieve(ctx, s.Key)).To(Equal(s))
+			},
+			Entry("another pinned certificate", pinned, func(*server.PinPayload) {},
+				"pins another certificate"),
+			Entry(
+				"validation disabled",
+				func(certificate.Key) server.ServerTrust {
+					return server.ServerTrust{
+						Variant: server.ValidationDisabledServerTrust{},
+					}
+				},
+				func(*server.PinPayload) {},
+				"does not trust the first certificate",
+			),
+			Entry(
+				"another endpoint",
+				func(certificate.Key) server.ServerTrust { return firstUse },
+				func(p *server.PinPayload) { p.Endpoint = "opc.tcp://other:4840" },
+				"differs from the endpoint",
+			),
+			Entry(
+				"another policy",
+				func(certificate.Key) server.ServerTrust { return firstUse },
+				func(p *server.PinPayload) {
+					p.Policy = server.SecurityPolicyAes256Sha256RsaPss
+				},
+				"differs from the policy",
+			),
+		)
+
+		It("Should refuse a connection without security", func(ctx SpecContext) {
+			s := create(ctx)
+			Expect(pin(ctx, s.Key, pinOf(s, uuid.New()))).Error().
+				To(MatchError(ContainSubstring("is not secured")))
+		})
+
+		It("Should refuse a certificate that does not exist", func(ctx SpecContext) {
+			s := createSecured(ctx, signed(firstUse))
+			Expect(pin(ctx, s.Key, pinOf(s, uuid.New()))).Error().
+				To(MatchError(validate.ErrValidation))
+		})
+
 		It("Should return not found for a missing server", func(ctx SpecContext) {
-			Expect(e.svc.NewWriter(tx).ApplyUpdate(ctx, uuid.New(), server.Update{
-				Variant: server.ConfigurationUpdate{},
-			})).To(MatchError(query.ErrNotFound))
+			Expect(pin(ctx, uuid.New(), server.PinPayload{})).Error().
+				To(MatchError(query.ErrNotFound))
 		})
 	})
 

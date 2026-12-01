@@ -15,6 +15,8 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -28,8 +30,8 @@ var _ = Describe("Actions", func() {
 			Key:       uuid.New(),
 			Rack:      1,
 			Name:      "Plant Broker",
-			Host:      "mqtt.example.com",
-			Transport: broker.Transport{Variant: broker.TCPTransport{}},
+			Address:   net.Address{Host: "mqtt.example.com"},
+			Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
 			Auth:      broker.Auth{Variant: broker.NoneAuth{}},
 			KeepAlive: 30 * telem.Second,
 			Writes: []broker.Write{{Variant: broker.PlainWrite{
@@ -58,17 +60,20 @@ var _ = Describe("Actions", func() {
 	It("Should set the name and keep the other fields", func() {
 		res := MustSucceed(broker.Reduce(base, set([]string{"name"}, "Mixer Broker")))
 		Expect(res.Name).To(Equal("Mixer Broker"))
-		Expect(res.Host).To(Equal(base.Host))
+		Expect(res.Address).To(Equal(base.Address))
 		Expect(res.Writes).To(Equal(base.Writes))
 	})
 
 	It("Should set the port and remove it again", func() {
-		res := MustSucceed(broker.Reduce(base, set([]string{"port"}, 8883)))
-		Expect(res.Port).To(HaveValue(Equal(uint16(8883))))
+		res := MustSucceed(broker.Reduce(
+			base,
+			set([]string{"address", "port"}, 8883),
+		))
+		Expect(res.Address.Port).To(HaveValue(Equal(uint16(8883))))
 		res = MustSucceed(broker.Reduce(res, broker.NewRemoveAction(
-			broker.RemovePayload{Key: "port"},
+			broker.RemovePayload{Path: []string{"address"}, Key: "port"},
 		)))
-		Expect(res.Port).To(BeNil())
+		Expect(res.Address.Port).To(BeNil())
 	})
 
 	It("Should set the keep alive interval", func() {
@@ -82,10 +87,13 @@ var _ = Describe("Actions", func() {
 	It("Should change the transport by its type", func() {
 		res := MustSucceed(broker.Reduce(base, set(
 			[]string{"transport"},
-			map[string]any{"type": "tls", "certificate_validation_disabled": true},
+			map[string]any{
+				"type":         "tls",
+				"server_trust": map[string]any{"type": "validation_disabled"},
+			},
 		)))
-		Expect(res.Transport.Variant).To(Equal(broker.TLSTransport{
-			CertificateValidationDisabled: true,
+		Expect(res.Transport.Variant).To(Equal(tls.TLSTransport{
+			ServerTrust: tls.ServerTrust{Variant: tls.ValidationDisabledServerTrust{}},
 		}))
 	})
 

@@ -213,6 +213,13 @@ jobs:
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.15' && !inputs.lowest
         run: uv run ruff check .
 
+      # Fails on an import that pyproject.toml does not list, a listed dependency that
+      # nothing imports, and a dev dependency that shipped code imports. deptry is in
+      # its own group, because it has no free-threaded wheel to install on 3.14t.
+      - name: Check dependencies
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.15' && !inputs.lowest
+        run: uv run --group deptry deptry .
+
       - name: Check docstrings
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.15' && !inputs.lowest
         run: uv run python "$GITHUB_WORKSPACE/scripts/check_docstrings_py.py"

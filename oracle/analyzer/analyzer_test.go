@@ -1283,6 +1283,97 @@ Node union on variant {
 			Expect(diag.Ok()).To(BeTrue(), diag.String())
 		})
 
+		It(
+			"Should accept a finite rule on a type parameter with a float default",
+			func() {
+				_, diag := Analyze(`
+				Range struct<T extends numeric = float64> {
+					lower T { @validate finite }
+				}
+			`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+			},
+		)
+
+		DescribeTable(
+			"Should reject a restated field that loosens a parent rule",
+			func(typ, rule, own string) {
+				_, diag := Analyze(`
+					Base struct {
+						value `+typ+` { `+rule+` }
+					}
+					Child struct extends Base {
+						value `+typ+` { `+own+` }
+					}
+				`, "test", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.String()).To(ContainSubstring(
+					"test.Child.value restates the",
+				))
+			},
+			Entry("min", "int32", "@validate min 5", "@validate min 1"),
+			Entry("gt", "int32", "@validate gt 5", "@validate gt 1"),
+			Entry("max", "int32", "@validate max 5", "@validate max 9"),
+			Entry(
+				"multiple_of",
+				"int32",
+				"@validate multiple_of 4",
+				"@validate multiple_of 6",
+			),
+			Entry(
+				"min_length",
+				"string",
+				"@validate min_length 4",
+				"@validate min_length 2",
+			),
+			Entry(
+				"max_bytes",
+				"string",
+				"@validate max_bytes 4",
+				"@validate max_bytes 8",
+			),
+			Entry(
+				"pattern",
+				"string",
+				`@validate pattern "^a$"`,
+				`@validate pattern "^b$"`,
+			),
+		)
+
+		It("Should reject a union variant that loosens a base rule", func() {
+			_, diag := Analyze(`
+				Base struct {
+					name string { @validate max_length 4 }
+				}
+				Choice union on type extends Base {
+					first {
+						name string { @validate max_length 8 }
+					}
+				}
+			`, "test", loader)
+			Expect(diag.Ok()).To(BeFalse())
+			Expect(diag.String()).To(ContainSubstring("max_length rule of its parent"))
+		})
+
+		It(
+			"Should accept a restated field that tightens or keeps a parent rule",
+			func() {
+				_, diag := Analyze(`
+				Base struct {
+					value int32 { @validate min 1 }
+					step  int32 { @validate multiple_of 2 }
+					name  string { @validate required }
+				}
+				Child struct extends Base {
+					value int32 { @validate min 5 }
+					step  int32 { @validate multiple_of 4 }
+					name  string { @validate required }
+				}
+			`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+			},
+		)
+
 		DescribeTable(
 			"Should reject a finite rule on a type that is not a float",
 			func(source, want string) {
@@ -1303,6 +1394,11 @@ Node union on variant {
 			Entry("a distinct integer", `
 				Count int32 { @validate finite }
 			`, "test.Count has a finite rule, but its type is not a float"),
+			Entry("a type parameter with an integer default", `
+				Range struct<T extends numeric = int32> {
+					lower T { @validate finite }
+				}
+			`, "test.Range.lower has a finite rule, but its type is not a float"),
 		)
 
 		DescribeTable(
@@ -1877,6 +1973,147 @@ Node union on variant {
 				}
 			`),
 		)
+
+		Describe("References", func() {
+			typePattern := func(table *resolution.Table, name string) string {
+				return *validation.TypeRules(
+					[]resolution.Type{table.MustGet(name)},
+				).Pattern
+			}
+
+			It(
+				"Should expand a reference into the unanchored pattern as a group",
+				func() {
+					table, diag := Analyze(`
+					Digit = string { @validate pattern "^[0-9]$" }
+					Code = string { @validate pattern "^{Digit}{2,3}$" }
+				`, "test", loader)
+					Expect(diag.Ok()).To(BeTrue(), diag.String())
+					Expect(
+						typePattern(table, "test.Code"),
+					).To(Equal("^(?:[0-9]){2,3}$"))
+				},
+			)
+
+			It("Should expand a reference declared later in the file", func() {
+				table, diag := Analyze(`
+					Host = string { @validate pattern "^([a-z]+|{IP})$" }
+					IP = string { @validate pattern "^[0-9.]+$" }
+				`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(typePattern(table, "test.Host")).To(
+					Equal("^([a-z]+|(?:[0-9.]+))$"),
+				)
+			})
+
+			It("Should expand references through other references", func() {
+				table, diag := Analyze(`
+					A = string { @validate pattern "^a$" }
+					B = string { @validate pattern "^{A}b$" }
+					C = string { @validate pattern "^{B}c$" }
+				`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(typePattern(table, "test.C")).To(Equal("^(?:(?:a)b)c$"))
+			})
+
+			It("Should take the pattern of an alias target", func() {
+				table, diag := Analyze(`
+					Lower = string { @validate pattern "^[a-z]+$" }
+					Name = Lower { @validate max_length 8 }
+					Pair = string { @validate pattern "^{Name}={Name}$" }
+				`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(typePattern(table, "test.Pair")).To(
+					Equal("^(?:[a-z]+)=(?:[a-z]+)$"),
+				)
+			})
+
+			It("Should expand references in field and @go pattern rules", func() {
+				table, diag := Analyze(`
+					Lower = string { @validate pattern "^[a-z]+$" }
+					Entry struct {
+						a string { @validate pattern "^{Lower}!$" }
+						b string { @go validate pattern "^{Lower}?$" }
+					}
+				`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				form, ok := table.MustGet("test.Entry").Form.(resolution.StructForm)
+				Expect(ok).To(BeTrue())
+				fields := form.Fields
+				Expect(*validation.Parse(
+					findField(fields, "a").Domains["validate"],
+				).Pattern).To(Equal("^(?:[a-z]+)!$"))
+				Expect(
+					validation.Matches(findField(fields, "b").Domains, "go").Pattern,
+				).
+					To(Equal("^(?:[a-z]+)?$"))
+			})
+
+			It("Should keep repeats, escaped braces, and an escaped final $", func() {
+				table, diag := Analyze(`
+					Cost = string { @validate pattern "^[0-9]+\\$$" }
+					Entry = string { @validate pattern "^\\{x\\}{Cost}{1,2}$" }
+				`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(typePattern(table, "test.Entry")).To(
+					Equal(`^\{x\}(?:[0-9]+\$){1,2}$`),
+				)
+			})
+
+			It("Should not expand escapes with braces or character classes", func() {
+				table, diag := Analyze(`
+					A = string { @validate pattern "^a$" }
+					Entry struct {
+						value string { @go validate pattern "^\\p{Greek}[{A}]\\d{A}$" }
+					}
+				`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				form, ok := table.MustGet("test.Entry").Form.(resolution.StructForm)
+				Expect(ok).To(BeTrue())
+				Expect(validation.Matches(form.Fields[0].Domains, "go").Pattern).
+					To(Equal(`^\p{Greek}[{A}]\d(?:a)$`))
+			})
+
+			DescribeTable(
+				"Should reject a reference to a pattern that is not one anchored match",
+				func(pattern string) {
+					_, diag := Analyze(`
+						A = string { @validate pattern "`+pattern+`" }
+						B = string { @validate pattern "^x{A}$" }
+					`, "test", loader)
+					Expect(diag.Ok()).To(BeFalse())
+					Expect(diag.String()).To(ContainSubstring(
+						"test.B has a pattern that references A, " +
+							"whose pattern is not one ^...$ match",
+					))
+				},
+				Entry("anchored at the start only", "^a"),
+				Entry("not anchored", "a"),
+				Entry("anchored per branch", "^$|^a$"),
+				Entry("a top-level alternation", "^a|b$"),
+			)
+
+			DescribeTable(
+				"Should reject a reference that does not name a pattern in the file",
+				func(source, want string) {
+					_, diag := Analyze(source, "test", loader)
+					Expect(diag.Ok()).To(BeFalse())
+					Expect(diag.String()).To(ContainSubstring(want))
+				},
+				Entry("an undeclared name", `
+					Code = string { @validate pattern "^{Digit}$" }
+				`, "test.Code has a pattern that references Digit, "+
+					"which this file does not declare"),
+				Entry("a type with no pattern", `
+					Digit = string { @validate max_length 1 }
+					Code = string { @validate pattern "^{Digit}$" }
+				`, "test.Code has a pattern that references Digit, which has no pattern"),
+				Entry("a cycle", `
+					A = string { @validate pattern "^{B}$" }
+					B = string { @validate pattern "^{A}$" }
+				`, "has a pattern that references itself"),
+			)
+		})
 	})
 
 	Describe("Length rules", func() {

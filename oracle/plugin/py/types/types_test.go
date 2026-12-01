@@ -835,6 +835,26 @@ var _ = Describe("Python Types Plugin", func() {
 			))
 		})
 
+		It("Should bound a field typed by a defaulted type parameter", func() {
+			source := `
+				@py output "out"
+
+				Range struct<T extends numeric = float64> {
+					lower T {
+						@validate min 0
+					}
+				}
+			`
+			table, diag := Analyze(source, "range", loader)
+			Expect(diag.Ok()).To(BeTrue())
+			resp := MustSucceed(typesPlugin.Generate(
+				&plugin.Request{Resolutions: table},
+			))
+			Expect(string(resp.Files[0].Content)).To(ContainSubstring(
+				`lower: float = Field(ge=0, allow_inf_nan=False)`,
+			))
+		})
+
 		It(
 			"Should merge a field's rules with the rules of its type chain",
 			func() {
@@ -4337,6 +4357,87 @@ var _ = Describe("Collection type aliases and maps", func() {
 			ExpectContent(resp, "types_gen.py").ToNotContain("model_rebuild()")
 		},
 	)
+})
+
+var _ = Describe("Python rule parity", func() {
+	var (
+		loader *MockFileLoader
+		p      *types.Plugin
+	)
+
+	BeforeEach(func() {
+		loader = NewMockFileLoader()
+		p = types.New(types.DefaultOptions())
+	})
+
+	Describe("Restated fields", func() {
+		const base = `
+			@py output "out"
+
+			Base struct {
+				rate float64 = 10 { @validate gt 0 }
+			}
+		`
+
+		It("Should keep the parent rules when a subclass changes the default", func() {
+			resp := MustGenerate(base+`
+				Child struct extends Base {
+					rate float64 = 50 { @validate max 100 }
+				}
+			`, "item", loader, p)
+			ExpectContent(resp, "types_gen.py").ToContain(
+				`rate: float = Field(default=50, gt=0, le=100, allow_inf_nan=False)`,
+			)
+		})
+
+		It("Should keep the parent rules when an inlined parent is restated", func() {
+			resp := MustGenerate(base+`
+				Child struct extends Base {
+					rate float64?
+				}
+			`, "item", loader, p)
+			ExpectContent(resp, "types_gen.py").ToContain(
+				`rate: float | None = Field(default=None, gt=0, allow_inf_nan=False)`,
+			)
+		})
+
+		It(
+			"Should keep the base rules when a union variant changes the default",
+			func() {
+				resp := MustGenerate(base+`
+				Choice union on type extends Base {
+					first {
+						rate float64 = 7
+					}
+				}
+			`, "item", loader, p)
+				ExpectContent(resp, "types_gen.py").ToContain(
+					`rate: float = Field(default=7, gt=0, allow_inf_nan=False)`,
+				)
+			},
+		)
+	})
+
+	It("Should check the rules of an aliased item type", func() {
+		resp := MustGenerate(`
+			@py output "out"
+
+			Pos = int32 { @validate min 1 }
+			Slug = string { @validate max_length 4 }
+			Ref = uuid { @validate required }
+
+			Item struct {
+				positions Pos[]
+				slugs     map<string, Slug>
+				refs      Ref[]
+			}
+		`, "item", loader, p)
+		ExpectContent(resp, "types_gen.py").ToContain(
+			`positions: list[Annotated[Pos, Field(ge=1, le=2147483647)]]`,
+			`slugs: dict[str, Annotated[Slug, Field(max_length=4)]]`,
+			`refs: list[Annotated[Ref, AfterValidator(validate.non_nil_uuid)]]`,
+		)
+	})
 })
 
 var _ = ShouldNotLeakGoroutinesPerSpec()

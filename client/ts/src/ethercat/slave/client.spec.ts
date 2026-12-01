@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id, TimeStamp, uuid } from "@synnaxlabs/x";
+import { DataType, id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { ethercat } from "@/ethercat";
@@ -53,6 +53,21 @@ describe("EtherCAT slave", async () => {
     });
 
   describe("create", () => {
+    it("should apply a dispatch sent right after the create", async () => {
+      const key = uuid.create();
+      const created = client.ethercat.slaves.create(
+        { ...base, key, serial: 31 },
+        { onOptimistic: async () => await sleep.sleep(TimeSpan.milliseconds(50)) },
+      );
+      const renamed = client.ethercat.slaves.dispatch(
+        key,
+        ethercat.slave.set({ path: ["name"], value: "Right after" }),
+      );
+      await created;
+      await renamed;
+      expect((await client.ethercat.slaves.retrieve({ key })).name).toBe("Right after");
+    });
+
     it("should mint a key and store the slave", async () => {
       const s = await create();
       const retrieved = await client.ethercat.slaves.retrieve({ key: s.key });

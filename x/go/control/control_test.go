@@ -28,13 +28,17 @@ var _ = Describe("State", func() {
 			})
 		})
 		Describe("Validate", func() {
-			It("Should return no error when key is set", func() {
+			It("Should return no error when key and name are set", func() {
 				s := control.Subject{Key: "mykey", Name: "myname"}
 				Expect(s.Validate()).To(Succeed())
 			})
 			It("Should return an error when key is empty", func() {
 				s := control.Subject{Name: "myname"}
 				Expect(s.Validate()).To(MatchError(ContainSubstring("key: required")))
+			})
+			It("Should return an error when name is empty", func() {
+				s := control.Subject{Key: "mykey"}
+				Expect(s.Validate()).To(MatchError(ContainSubstring("name: required")))
 			})
 		})
 		Describe("Override", func() {

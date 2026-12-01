@@ -16,28 +16,6 @@ import "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker/versions/v0"
 // Key uniquely identifies an MQTT broker.
 type Key = v0.Key
 
-// Transport is the transport that the Core connects to a broker over.
-type Transport = v0.Transport
-
-// TransportVariant is implemented by every Transport variant.
-type TransportVariant = v0.TransportVariant
-
-// TransportType is the "type" value that selects a variant of Transport.
-type TransportType = v0.TransportType
-
-const (
-	// TCPTransportType connects over plain TCP.
-	TCPTransportType TransportType = v0.TCPTransportType
-	// TLSTransportType connects over TLS.
-	TLSTransportType TransportType = v0.TLSTransportType
-)
-
-// TCPTransport connects over plain TCP.
-type TCPTransport = v0.TCPTransport
-
-// TLSTransport connects over TLS.
-type TLSTransport = v0.TLSTransport
-
 // Auth holds the credentials that the Core connects to a broker with.
 type Auth = v0.Auth
 

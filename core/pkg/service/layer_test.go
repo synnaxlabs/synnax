@@ -94,8 +94,10 @@ import (
 	taskv3 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v3"
 	taskv4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	userv0 "github.com/synnaxlabs/synnax/pkg/service/user/versions/v0"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -284,7 +286,7 @@ var _ = Describe("Layer", func() {
 						SendOpenAck: true,
 					},
 				))
-				requests, responses := confluence.Attach(streamer, 2)
+				requests, responses := confluencetestutil.Attach(streamer, 2)
 				sCtx, cancel := signal.Isolated()
 				shutdown := signal.NewHardShutdown(sCtx, cancel)
 				streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -1568,10 +1570,12 @@ var _ = Describe("Resource search", Ordered, func() {
 
 	It("Should find HTTP servers by name", func(ctx SpecContext) {
 		s := httpserver.Server{
-			Key:     uuid.New(),
-			Rack:    layer.Rack.EmbeddedKey,
-			Name:    "Pump Gateway",
-			Scheme:  httpserver.Scheme{Variant: httpserver.HTTPSScheme{}},
+			Key:  uuid.New(),
+			Rack: layer.Rack.EmbeddedKey,
+			Name: "Pump Gateway",
+			Transport: tls.Transport{Variant: tls.TLSTransport{TLS: tls.TLS{
+				ServerTrust: tls.ServerTrust{Variant: tls.SystemRootsServerTrust{}},
+			}}},
 			Address: net.Address{Host: "pump.example.com"},
 			Auth:    httpserver.Auth{Variant: httpserver.NoneAuth{}},
 		}
@@ -1594,8 +1598,8 @@ var _ = Describe("Resource search", Ordered, func() {
 			Key:       uuid.New(),
 			Rack:      layer.Rack.EmbeddedKey,
 			Name:      "Pump Broker",
-			Host:      "pump.example.com",
-			Transport: broker.Transport{Variant: broker.TCPTransport{}},
+			Address:   net.Address{Host: "pump.example.com"},
+			Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
 			Auth:      broker.Auth{Variant: broker.NoneAuth{}},
 			Sparkplug: broker.Sparkplug{
 				Mode: broker.SparkplugMode{Variant: broker.PassiveSparkplugMode{}},

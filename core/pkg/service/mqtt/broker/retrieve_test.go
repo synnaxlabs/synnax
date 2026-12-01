@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -84,7 +85,7 @@ var _ = Describe("Retrieve", func() {
 			b.Key = uuid.New()
 			b.Rack = racks.EmbeddedKey
 			b.Name = name
-			b.Host = "mqtt.example.com"
+			b.Address = net.Address{Host: "mqtt.example.com"}
 			return b
 		})
 		Expect(retrieveDB.WithTx(ctx, func(tx gorp.Tx) error {

@@ -141,7 +141,11 @@ var _ = Describe("HTTP", func() {
 				res := MustSucceed(app.Test(httptest.NewRequest(method, path, nil)))
 				Expect(res.StatusCode).ToNot(Equal(http.StatusNotFound))
 			},
-			Entry("unary auth login", http.MethodPost, "/api/v1/auth/login"),
+			Entry(
+				"unary auth session create",
+				http.MethodPost,
+				"/api/v1/auth/session/create",
+			),
 			Entry("unary channel create", http.MethodPost, "/api/v1/channel/create"),
 			Entry(
 				"unary channel count limited",
@@ -233,11 +237,6 @@ var _ = Describe("HTTP", func() {
 				"unary OPC UA server create",
 				http.MethodPost,
 				"/api/v1/opcua/server/create",
-			),
-			Entry(
-				"unary OPC UA server update",
-				http.MethodPost,
-				"/api/v1/opcua/server/update",
 			),
 			Entry(
 				"unary OPC UA server dispatch",
@@ -360,6 +359,11 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/sift/environment/retrieve",
 			),
 			Entry(
+				"unary Sift environment dispatch",
+				http.MethodPost,
+				"/api/v1/sift/environment/dispatch",
+			),
+			Entry(
 				"unary Sift environment delete",
 				http.MethodPost,
 				"/api/v1/sift/environment/delete",
@@ -375,9 +379,9 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/kafka/cluster/retrieve",
 			),
 			Entry(
-				"unary Kafka cluster update",
+				"unary Kafka cluster dispatch",
 				http.MethodPost,
-				"/api/v1/kafka/cluster/update",
+				"/api/v1/kafka/cluster/dispatch",
 			),
 			Entry(
 				"unary Kafka cluster delete",
@@ -394,7 +398,7 @@ var _ = Describe("HTTP", func() {
 				http.MethodPost,
 				"/api/v1/modbus/server/delete",
 			),
-			Entry("unary status rename", http.MethodPost, "/api/v1/status/rename"),
+			Entry("unary status dispatch", http.MethodPost, "/api/v1/status/dispatch"),
 			Entry(
 				"unary range KV create",
 				http.MethodPost,
@@ -446,6 +450,7 @@ var _ = Describe("HTTP", func() {
 			Entry("arc move", "/arc/move"),
 			Entry("range KV get", "/range/kv/get"),
 			Entry("range KV set", "/range/kv/set"),
+			Entry("status rename", "/status/rename"),
 		)
 
 		It("Should not register a route for an unknown path", func() {
@@ -508,9 +513,15 @@ var _ = Describe("HTTP", func() {
 		}
 		login := func() string {
 			GinkgoHelper()
-			status, body := post("/api/v1/auth/login", "", creds)
+			status, body := post(
+				"/api/v1/auth/session/create",
+				"",
+				session.CreateRequest{
+					Proof: auth.Proof{Variant: auth.PasswordProof{Credentials: creds}},
+				},
+			)
 			Expect(status).To(Equal(http.StatusOK), string(body))
-			var res session.LoginResponse
+			var res session.CreateResponse
 			Expect(json.Unmarshal(body, &res)).To(Succeed())
 			return res.Token
 		}
@@ -560,9 +571,15 @@ var _ = Describe("HTTP", func() {
 				func() any { return struct{}{} },
 			),
 			Entry(
-				"login",
-				"/api/v1/auth/login",
-				func() any { return creds },
+				"session create",
+				"/api/v1/auth/session/create",
+				func() any {
+					return session.CreateRequest{
+						Proof: auth.Proof{
+							Variant: auth.PasswordProof{Credentials: creds},
+						},
+					}
+				},
 			),
 			Entry(
 				"license retrieve",

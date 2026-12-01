@@ -250,8 +250,8 @@ func (s *Service) fillUses(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[secret.Key, secret.Action]
 
-// DispatchResponse is the response to a dispatch. Its actions are always empty, as
-// the Core adds none.
+// DispatchResponse is the response to a dispatch. Its actions are the value changes
+// that the Core broadcasts in place of each replace.
 type DispatchResponse = actions.DispatchResponse[secret.Action]
 
 // Dispatch applies the action sequence to the target secret atomically. Subscribers to
@@ -261,11 +261,13 @@ func (s *Service) Dispatch(
 	tx gorp.Tx,
 	req DispatchRequest,
 ) (DispatchResponse, error) {
-	return actions.NoneAdded[secret.Action](
-		s.internal.NewWriter(tx).
-			WithDispatchKey(req.DispatchKey).
-			Apply(ctx, req.Key, req.Actions...),
-	)
+	added, err := s.internal.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		Apply(ctx, req.Key, req.Actions...)
+	if err != nil {
+		return DispatchResponse{}, err
+	}
+	return DispatchResponse{Actions: added}, nil
 }
 
 // DeleteRequest selects the secrets to delete.
@@ -566,7 +568,10 @@ func (s *Service) resolveUsed(
 		values, err = s.internal.RevealTo(ctx, snap, reader, keys...)
 		return err
 	})
-	return values, err
+	if err != nil {
+		return nil, err
+	}
+	return values, nil
 }
 
 // usedOn returns true when a record in on uses the secret with key, directly or through

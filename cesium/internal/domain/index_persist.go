@@ -34,9 +34,10 @@ type indexPersist struct {
 
 func openIndexPersist(idx *index, fs fs.FS) (*indexPersist, error) {
 	p, err := openPointerPersist(fs)
-
-	ip := &indexPersist{p: p, idx: idx}
-	return ip, err
+	if err != nil {
+		return nil, err
+	}
+	return &indexPersist{p: p, idx: idx}, nil
 }
 
 func (ip *indexPersist) load() ([]pointer, error) {
@@ -143,9 +144,12 @@ func (p *pointerPersist) uncovered(rewritten uint64) bool {
 
 func openPointerPersist(fs fs.FS) (*pointerPersist, error) {
 	f, err := fs.Open(indexFile, os.O_CREATE|os.O_RDWR)
+	if err != nil {
+		return nil, err
+	}
 	p := &pointerPersist{File: f}
 	p.ticketDone.L = &p.Mutex
-	return p, err
+	return p, nil
 }
 
 func (p *pointerPersist) load() ([]pointer, error) {

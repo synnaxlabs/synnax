@@ -24,11 +24,11 @@
 
 namespace synnax::errors {
 /// @brief the base of every license error the Core returns.
-const x::errors::Error LICENSE = x::errors::SY.sub("license");
+inline const x::errors::Error LICENSE = x::errors::SY.sub("license");
 /// @brief the Core refuses requests because no license is activated on it.
-const x::errors::Error LICENSE_MISSING = LICENSE.sub("missing");
+inline const x::errors::Error LICENSE_MISSING = LICENSE.sub("missing");
 /// @brief the Core refuses requests because its license has expired.
-const x::errors::Error LICENSE_EXPIRED = LICENSE.sub("expired");
+inline const x::errors::Error LICENSE_EXPIRED = LICENSE.sub("expired");
 
 /// @brief whether the Core is unreachable or did not answer in time.
 /// @param err the error a request to the Core returned.
@@ -63,7 +63,7 @@ enum class Kind {
 
 /// @brief the Core stopped while it handled the request.
 // TODO(SY-6843): use freighter::INTERRUPTED once it is on main.
-const x::errors::Error INTERRUPTED("freighter.interrupted", "Interrupted");
+inline const x::errors::Error INTERRUPTED("freighter.interrupted", "Interrupted");
 
 /// @brief the kind of each error type. The first match wins, so a sub-type comes
 /// before its parent. A type that matches no row is a BUG.

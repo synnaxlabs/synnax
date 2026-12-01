@@ -64,11 +64,10 @@ describe("OPC UA server tree item", async () => {
       where: { name: { eq: name } },
     });
     const renamed = uniqueName("renamed");
-    await createTestClient().opcua.servers.update(server.key, {
-      ...opcua.server.identityZ.parse(server),
-      group: "identity",
-      name: renamed,
-    });
+    await createTestClient().opcua.servers.dispatch(
+      server.key,
+      opcua.server.set({ path: ["name"], value: renamed }),
+    );
     await waitFor(async () => expect(await findTreeRow(renamed)).not.toBeNull());
   });
 

@@ -9,7 +9,9 @@
 
 import { actions, device, type resource } from "@synnaxlabs/client";
 import { Device, Flux } from "@synnaxlabs/pluto";
-import { deep, type record, verbs } from "@synnaxlabs/x";
+import { type record, verbs } from "@synnaxlabs/x";
+
+import { configuredProperties } from "@/platform/device/types";
 
 /** The fields of a found device that the configure form and menu items read. */
 export interface Configurable {
@@ -57,6 +59,8 @@ export interface CreateLegacyAdapterArgs {
   make: string;
   /** The properties a device starts with when the user configures it. */
   zeroProperties: record.Unknown;
+  /** The schemas of the device, of which only the properties are read. */
+  schemas: Pick<device.DeviceSchemas, "properties">;
   /**
    * @returns the identifiers that the form suggests for the device, which holds the
    * name that the user entered.
@@ -68,6 +72,7 @@ export interface CreateLegacyAdapterArgs {
 export const createLegacyAdapter = ({
   make,
   zeroProperties,
+  schemas,
   suggestIdentifiers,
 }: CreateLegacyAdapterArgs): Adapter => {
   const useConfigurable = (key: string): Configurable => {
@@ -96,7 +101,12 @@ export const createLegacyAdapter = ({
           ...prev,
           configured: true,
           name,
-          properties: { ...deep.copy(zeroProperties), ...prev.properties, identifier },
+          properties: configuredProperties(
+            prev.properties,
+            zeroProperties,
+            schemas,
+            identifier,
+          ),
         };
         const edits = actions.diffFields(device.deviceZ(), prev, next, [
           "name",

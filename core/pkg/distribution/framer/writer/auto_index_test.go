@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -771,7 +772,7 @@ var _ = Describe("Writer AutoIndex", func() {
 					Keys:        keys,
 					SendOpenAck: new(true),
 				}))
-				_, out := confluence.Attach(streamer, 2)
+				_, out := confluencetestutil.Attach(streamer, 2)
 				sCtx, cancel := signal.WithCancel(ctx)
 				streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				closer := signal.NewHardShutdown(sCtx, cancel)
@@ -812,7 +813,7 @@ var _ = Describe("Writer AutoIndex", func() {
 					Keys:        channel.Keys{idx.Key()},
 					SendOpenAck: new(true),
 				}))
-				_, out := confluence.Attach(streamer, 2)
+				_, out := confluencetestutil.Attach(streamer, 2)
 				sCtx, cancel := signal.WithCancel(ctx)
 				streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				closer := signal.NewHardShutdown(sCtx, cancel)
