@@ -115,19 +115,6 @@
     },
     {
       "module": "x/go",
-      "package": "github.com/synnaxlabs/x/telem",
-      "receiver": "DataTypeCode",
-      "name": "DataType",
-      "caller": "https://github.com/synnaxlabs/synnax/pull/7949"
-    },
-    {
-      "module": "x/go",
-      "package": "github.com/synnaxlabs/x/telem",
-      "name": "CodeOf",
-      "caller": "https://github.com/synnaxlabs/synnax/pull/7949"
-    },
-    {
-      "module": "x/go",
       "package": "github.com/synnaxlabs/x/pb",
       "name": "Enum",
       "caller": "sy-5127-labjack-device-pb"
@@ -137,12 +124,6 @@
       "package": "github.com/synnaxlabs/synnax/pkg/service/tls",
       "name": "ClientConfig",
       "caller": "sy-5127-kafka-typed-scan"
-    },
-    {
-      "module": "x/go",
-      "package": "github.com/synnaxlabs/x/confluence",
-      "name": "Attach",
-      "caller": "sy-6397-confluence-attach-testutil"
     },
     {
       "module": "cesium",
