@@ -43,7 +43,7 @@ inline Socket Socket::parse(x::json::Parser parser) {
         .key = parser.field<Key>("key", x::uuid::create()),
         .rack = parser.required_field<::synnax::rack::Key>("rack"),
         .name = parser.required_field<std::string>("name"),
-        .local = parser.field<::x::net::BindAddress>("local"),
+        .local = parser.field<::x::net::BindAddress>("local", ::x::net::BindAddress{}),
         .remote = parser.field<std::optional<::x::net::Endpoint>>("remote"),
         .status = parser.field<std::optional<Status>>("status"),
     };

@@ -26,6 +26,11 @@ describe("socketZ", () => {
     expect(socket.remote).toEqual(SOCKET.remote);
   });
 
+  it("should parse a send-only socket with no local bind address", () => {
+    const { local: _, ...sendOnly } = SOCKET;
+    expect(udp.socket.socketZ.parse(sendOnly).local).toEqual({});
+  });
+
   const INVALID: [string, Record<string, unknown>][] = [
     ["an empty name", { name: "" }],
     ["an empty local host", { local: { host: "", port: 5020 } }],

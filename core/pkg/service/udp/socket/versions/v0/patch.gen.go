@@ -22,7 +22,9 @@ func (s *Socket) Patch(c patch.Cursor) error {
 		return patch.Value(&s.Name, c.Next())
 	case "local":
 		if c = c.Next(); c.Done() {
-			return patch.Value(&s.Local, c)
+			return patch.Defaulted(&s.Local, c, func(def *Socket) {
+				s.Local = def.Local
+			})
 		}
 		return s.Local.Patch(c)
 	case "remote":

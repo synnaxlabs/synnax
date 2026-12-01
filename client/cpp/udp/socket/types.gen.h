@@ -156,7 +156,7 @@ struct Socket {
     std::string name;
     /// @brief local is the local address and port to bind. An absent port is valid only
     /// on a socket with a remote.
-    ::x::net::BindAddress local;
+    ::x::net::BindAddress local = {};
     /// @brief remote is where the socket sends datagrams, and the only host it receives
     /// from. Absent when the socket only receives.
     std::optional<::x::net::Endpoint> remote;

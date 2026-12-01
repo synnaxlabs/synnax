@@ -97,7 +97,7 @@ export const socketZ = z.object({
    * local is the local address and port to bind. An absent port is valid only on a
    * socket with a remote.
    */
-  local: net.bindAddressZ,
+  local: net.bindAddressZ.prefault({}),
   /**
    * remote is where the socket sends datagrams, and the only host it receives from.
    * Absent when the socket only receives.

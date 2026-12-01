@@ -41,7 +41,7 @@ Socket struct {
     name   string          {
         @doc value "is a human-readable name for the socket."
     }
-    local  net.BindAddress {
+    local  net.BindAddress = {} {
         @doc value """
             is the local address and port to bind. An absent port is valid only on a
             socket with a remote.

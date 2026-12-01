@@ -123,7 +123,7 @@ class Socket(BaseModel):
     key: Key = Field(default_factory=uuid4)
     rack: rack_.Key = Field(gt=0, le=4294967295)
     name: str = Field(min_length=1)
-    local: net.BindAddress
+    local: net.BindAddress = Field(default_factory=lambda: net.BindAddress())
     remote: net.Endpoint | None = None
     status: Status | None = None
 
