@@ -45,7 +45,10 @@ var _ = Describe("Payloads", func() {
 		x, y := jsonField("x", icd.FloatJSONField{}), jsonField("y", yField)
 		m := jsonMessage("Point", x, y)
 		ic := icd.ICD{Name: "Plant", Messages: []icd.Message{m}}
-		return MustSucceed(write.NewPayloads(
+		return MustSucceed(payloadsOf(
+			GinkgoT().Context(),
+			icdSvc,
+			db,
 			writeOf(
 				m,
 				channelOf(x.Base().Key, xKey, nil),
@@ -116,7 +119,10 @@ var _ = Describe("Payloads", func() {
 		)
 		m := jsonMessage("Mode", x, mode)
 		const modeKey channel.Key = 12
-		d := MustSucceed(write.NewPayloads(
+		d := MustSucceed(payloadsOf(
+			GinkgoT().Context(),
+			icdSvc,
+			db,
 			writeOf(
 				m,
 				channelOf(x.Base().Key, xKey, nil),
@@ -170,7 +176,10 @@ var _ = Describe("Payloads", func() {
 				}},
 			}}},
 		}
-		d := MustSucceed(write.NewPayloads(
+		d := MustSucceed(payloadsOf(
+			GinkgoT().Context(),
+			icdSvc,
+			db,
 			writeOf(m, channelOf(mode.Key, xKey, nil), channelOf(a.Key, yKey, nil)),
 			icd.ICD{Name: "Plant", Messages: []icd.Message{m}},
 			channels,
@@ -251,8 +260,17 @@ var _ = Describe("Payloads", func() {
 			x := jsonField("x", icd.FloatJSONField{})
 			m := jsonMessage("Point", x)
 			ic := icd.ICD{Name: "Plant", Messages: []icd.Message{m}}
-			Expect(write.NewPayloads(
-				writeOf(m, channelOf(x.Base().Key, 99, nil)), ic, channels, "target",
+			Expect(payloadsOf(
+				GinkgoT().Context(),
+				icdSvc,
+				db,
+				writeOf(
+					m,
+					channelOf(x.Base().Key, 99, nil),
+				),
+				ic,
+				channels,
+				"target",
 			)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("channel 99 does not exist")),

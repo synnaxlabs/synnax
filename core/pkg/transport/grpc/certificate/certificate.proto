@@ -25,10 +25,6 @@ service CertificateCreateService {
   rpc Exec(CreateRequest) returns (CreateResponse);
 }
 
-service CertificateSetService {
-  rpc Exec(SetRequest) returns (SetResponse);
-}
-
 service CertificateRefreshService {
   rpc Exec(RefreshRequest) returns (google.protobuf.Empty);
 }
@@ -58,14 +54,6 @@ message CreateRequest {
 }
 
 message CreateResponse {
-  repeated service.certificate.pb.Certificate certificates = 1;
-}
-
-message SetRequest {
-  repeated Input certificates = 1;
-}
-
-message SetResponse {
   repeated service.certificate.pb.Certificate certificates = 1;
 }
 

@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package types is the Oracle plugin that generates Protocol Buffers message
+// definitions from schemas. Other plugins convert between these messages and the native
+// types of each language.
 package types
 
 import (

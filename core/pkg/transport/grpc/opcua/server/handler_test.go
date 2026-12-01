@@ -69,3 +69,56 @@ var _ = Describe("Retrieve", func() {
 		Expect(serverpb.ServerFromPB(res.Servers[0])).To(Equal(stored))
 	})
 })
+
+var _ = Describe("Dispatch", func() {
+	It("Should decode the actions and encode the added actions", func(ctx SpecContext) {
+		key := uuid.New()
+		var received server.DispatchRequest
+		transport.OPCUAServerDispatch.BindHandler(func(
+			_ context.Context,
+			req server.DispatchRequest,
+		) (server.DispatchResponse, error) {
+			received = req
+			return server.DispatchResponse{Actions: req.Actions}, nil
+		})
+		client := grpcserver.NewOPCUAServerDispatchServiceClient(conn)
+		res := MustSucceed(client.Exec(ctx, &grpcserver.DispatchRequest{
+			Key:         key.String(),
+			DispatchKey: "dk",
+			Actions: [][]byte{
+				[]byte(`{"type":"set","set":{"path":["name"],"value":"Renamed"}}`),
+			},
+		}))
+		Expect(received.Key).To(Equal(key))
+		Expect(received.DispatchKey).To(Equal("dk"))
+		Expect(received.Actions).To(HaveLen(1))
+		Expect(received.Actions[0].Set.Path).To(Equal([]string{"name"}))
+		Expect(res.Actions).To(HaveLen(1))
+		Expect(string(res.Actions[0])).To(ContainSubstring(`"Renamed"`))
+	})
+
+	bindNoop := func() {
+		transport.OPCUAServerDispatch.BindHandler(func(
+			context.Context,
+			server.DispatchRequest,
+		) (server.DispatchResponse, error) {
+			return server.DispatchResponse{}, nil
+		})
+	}
+
+	It("Should refuse a key that is not a UUID", func(ctx SpecContext) {
+		bindNoop()
+		client := grpcserver.NewOPCUAServerDispatchServiceClient(conn)
+		Expect(client.Exec(ctx, &grpcserver.DispatchRequest{Key: "bad"})).
+			Error().To(MatchError(ContainSubstring(`"path":["key"]`)))
+	})
+
+	It("Should refuse an action that does not decode", func(ctx SpecContext) {
+		bindNoop()
+		client := grpcserver.NewOPCUAServerDispatchServiceClient(conn)
+		Expect(client.Exec(ctx, &grpcserver.DispatchRequest{
+			Key:     uuid.New().String(),
+			Actions: [][]byte{[]byte("{")},
+		})).Error().To(MatchError(ContainSubstring(`"path":["actions","0"]`)))
+	})
+})

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package group stores groups, the named folders that organize other records in a tree.
+// The scope of a group sets which types of record it can hold.
 package group
 
 import (

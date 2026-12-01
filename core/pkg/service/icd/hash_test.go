@@ -14,8 +14,11 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/x/content"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("HashMessage", func() {
@@ -29,10 +32,16 @@ var _ = Describe("HashMessage", func() {
 		m.Key = key
 		return m
 	}
-	sum := func(ic icd.ICD) string {
+	sum := func(ic icd.ICD, enumerations ...enumeration.Enumeration) string {
 		GinkgoHelper()
 		h := content.NewHash()
-		Expect(icd.HashMessage(&h, ic, key)).To(Succeed())
+		held := lo.KeyBy(
+			enumerations,
+			func(en enumeration.Enumeration) enumeration.Key {
+				return en.Key
+			},
+		)
+		Expect(icd.HashMessage(&h, ic, key, held)).To(Succeed())
 		return h.Sum()
 	}
 
@@ -60,6 +69,68 @@ var _ = Describe("HashMessage", func() {
 	It("Should mark a message that the ICD lacks", func() {
 		unwritten := content.NewHash()
 		Expect(sum(icd.ICD{})).ToNot(Equal(unwritten.Sum()))
+	})
+
+	Describe("Words", func() {
+		var (
+			valve  enumeration.Enumeration
+			linked icd.ICD
+		)
+		BeforeEach(func() {
+			valve = enumeration.Enumeration{
+				Key:  uuid.New(),
+				Name: "Valve",
+				Entries: []enumeration.Entry{
+					{Key: "closed", Value: 0, Name: "Closed"},
+					{Key: "open", Value: 1, Name: "Open"},
+				},
+			}
+			m := jsonMessage(icd.JSONField{Variant: icd.FloatJSONField{
+				Name: "v", Scale: 1, Pointer: "/v", States: &icd.States{
+					Enumeration: valve.Key,
+					Words:       []icd.Word{{Text: "OPEN", Entry: "open"}},
+				},
+			}})
+			m.Key = key
+			linked = icd.ICD{Messages: []icd.Message{m}}
+		})
+
+		It("Should change when the value of an entry that a word names changes",
+			func() {
+				before := sum(linked, valve)
+				valve.Entries[1].Value = 2
+				Expect(sum(linked, valve)).ToNot(Equal(before))
+			},
+		)
+
+		It("Should not change when an entry changes in a way that decode ignores",
+			func() {
+				before := sum(linked, valve)
+				valve.Name = "Main valve"
+				valve.Entries[1].Name = "Opened"
+				valve.Entries[1].Abnormal = true
+				valve.Entries[0].Value = 5
+				Expect(sum(linked, valve)).To(Equal(before))
+			},
+		)
+
+		It("Should return a validation error when the field's enumeration is absent",
+			func() {
+				h := content.NewHash()
+				Expect(icd.HashMessage(&h, linked, key, nil)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(
+						ContainSubstring("enumeration %s does not exist", valve.Key),
+					),
+				))
+			},
+		)
+	})
+})
+
+var _ = Describe("HashedTables", func() {
+	It("Should name the ICD and enumeration tables", func() {
+		Expect(icd.HashedTables()).To(ConsistOf("icd", "enumeration"))
 	})
 })
 

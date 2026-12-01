@@ -54,7 +54,7 @@ var _ = Describe("ClearUnissuedChannelLinks after a start that did not finish", 
 		}
 		stop := func(c core) {
 			GinkgoHelper()
-			Expect(c.layer.Close()).To(Succeed())
+			Expect(c.layer.Close(ctx)).To(Succeed())
 			Expect(c.node.Close()).To(Succeed())
 		}
 		unapply := func() {

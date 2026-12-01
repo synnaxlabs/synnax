@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package certificate exposes certificates to clients of the Core API. Devices use
+// these certificates to secure their connections.
 package certificate
 
 import (
@@ -76,7 +78,7 @@ type (
 	Certificate = certificate.Certificate
 )
 
-// Input is a certificate to create or replace.
+// Input is a certificate to create.
 type Input struct {
 	// PrivateKeyFile is the name of the private key file of a file certificate, in the
 	// secrets folder of the rack.
@@ -94,9 +96,8 @@ type Input struct {
 	PrivateKeyPem string `json:"private_key_pem"`
 	// CertificatePath is the path of a file certificate on the computer that uses it.
 	CertificatePath string `json:"certificate_path"`
-	// Key is the key of the certificate. On set, it selects the certificate to replace.
-	// On create, it is the key of the new certificate, and create fails when it exists.
-	// A zero key creates a certificate with a new key.
+	// Key is the key of the new certificate, and create fails when it exists. A zero
+	// key gives the certificate a new one.
 	Key Key `json:"key"`
 	// Rack is the rack that reads the files of a file certificate.
 	Rack rack.Key `json:"rack"`
@@ -151,50 +152,19 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	certs, err := write(ctx, req.Certificates, s.internal.NewWriter(tx).Create)
-	return CreateResponse{Certificates: certs}, err
-}
-
-// SetRequest holds the certificates to create or replace.
-type SetRequest struct {
-	// Certificates are the certificates to create or replace.
-	Certificates []Input `json:"certificates"`
-}
-
-// SetResponse holds the saved certificates.
-type SetResponse struct {
-	// Certificates are the saved certificates, with their keys.
-	Certificates []Certificate `json:"certificates"`
-}
-
-// Set creates the certificates, or replaces those whose key exists. A private key is
-// saved as a secret that the certificate uses.
-func (s *Service) Set(
-	ctx context.Context,
-	tx gorp.Tx,
-	req SetRequest,
-) (SetResponse, error) {
-	certs, err := write(ctx, req.Certificates, s.internal.NewWriter(tx).Set)
-	return SetResponse{Certificates: certs}, err
-}
-
-func write(
-	ctx context.Context,
-	inputs []Input,
-	write func(context.Context, *Certificate, []byte) error,
-) ([]Certificate, error) {
-	certs := make([]Certificate, len(inputs))
-	for i, in := range inputs {
+	w := s.internal.NewWriter(tx)
+	res := CreateResponse{Certificates: make([]Certificate, len(req.Certificates))}
+	for i, in := range req.Certificates {
 		c, err := in.certificate()
 		if err != nil {
-			return nil, err
+			return CreateResponse{}, err
 		}
-		if err = write(ctx, &c, []byte(in.PrivateKeyPem)); err != nil {
-			return nil, err
+		if err = w.Create(ctx, &c, []byte(in.PrivateKeyPem)); err != nil {
+			return CreateResponse{}, err
 		}
-		certs[i] = c
+		res.Certificates[i] = c
 	}
-	return certs, nil
+	return res, nil
 }
 
 var _ bind.Named = RetrieveRequest{}
@@ -327,18 +297,8 @@ func (s *Service) Refresh(
 		Exec(ctx, tx); err != nil {
 		return struct{}{}, err
 	}
-	file, ok := c.Variant.(certificate.FileCertificate)
-	if !ok {
-		v := validate.New("refresh")
-		v.Ternaryf(
-			"key",
-			true,
-			"certificate %q is stored, so the Core reads its details",
-			c.Base().Name,
-		)
-		return struct{}{}, v.Error()
-	}
-	if file.Rack.ResourceID() != subject {
+	if file, ok := c.Variant.(certificate.FileCertificate); ok &&
+		file.Rack.ResourceID() != subject {
 		return struct{}{}, errors.Wrapf(
 			access.ErrDenied,
 			"certificate %q is read by %s, not %s",
@@ -347,7 +307,5 @@ func (s *Service) Refresh(
 			subject,
 		)
 	}
-	file.Details = &req.Details
-	c.Variant = file
-	return struct{}{}, s.internal.NewWriter(tx).Set(ctx, &c, nil)
+	return struct{}{}, s.internal.NewWriter(tx).Refresh(ctx, req.Key, req.Details)
 }
