@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -217,12 +218,18 @@ func (e *crashEngine) openServices(ctx context.Context, store kv.DB) (err error)
 		return err
 	}
 	e.closers = append(e.closers, statuses.Close)
+	frames, err := framer.OpenService(framer.ServiceConfig{TS: e.cesium})
+	if err != nil {
+		return err
+	}
+	e.closers = append(e.closers, frames.Close)
 	if e.svc, err = channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: dist,
 		TS:      e.cesium,
 		DB:      e.db,
 		HostKey: 1,
 		Status:  statuses,
+		Framer:  frames,
 	}); err != nil {
 		return err
 	}
