@@ -2,6 +2,8 @@ TypeScript development rules for this package: @../docs/agents/toolchains/typesc
 
 CSS rules: @../docs/agents/toolchains/css.md
 
+UI and UX rules: @../docs/agents/ux.md
+
 ## Namespace casing encodes thread safety
 
 - **lowercase** namespaces (`aether`, `flux`, `lineplot` from `@/lineplot/aether`) are
