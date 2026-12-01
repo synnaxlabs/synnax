@@ -1889,7 +1889,10 @@ func (p *flowChainProcessor) edgeKind() ir.EdgeKind {
 	if p.lastOpIndex < 0 || p.lastOpIndex >= len(children) {
 		return ir.EdgeKindContinuous
 	}
-	op, _ := children[p.lastOpIndex].(parser.IFlowOperatorContext)
+	op, ok := children[p.lastOpIndex].(parser.IFlowOperatorContext)
+	if !ok {
+		return ir.EdgeKindContinuous
+	}
 	return flowOperatorEdgeKind(op)
 }
 

@@ -192,15 +192,19 @@ func ItemInsertText(item protocol.CompletionItem) string {
 // ItemTextEdit returns the completion item's text edit, or nil when unset or not a
 // plain TextEdit.
 func ItemTextEdit(item protocol.CompletionItem) *protocol.TextEdit {
-	edit, _ := item.TextEdit.(*protocol.TextEdit)
-	return edit
+	if edit, ok := item.TextEdit.(*protocol.TextEdit); ok {
+		return edit
+	}
+	return nil
 }
 
 // DiagnosticCode returns the string code of a diagnostic, or the empty string when
 // unset or numeric.
 func DiagnosticCode(d protocol.Diagnostic) string {
-	code, _ := d.Code.(protocol.String)
-	return string(code)
+	if code, ok := d.Code.(protocol.String); ok {
+		return string(code)
+	}
+	return ""
 }
 
 // DiagnosticMessage returns the message text of a diagnostic, handling the union
