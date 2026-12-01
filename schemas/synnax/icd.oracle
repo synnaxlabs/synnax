@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/channel"
+import "schemas/synnax/enumeration"
 import "schemas/x/filter"
 import "schemas/x/patch"
 import "schemas/x/payload"
@@ -262,6 +263,9 @@ JSONField union on type payload.Kind extends JSONBaseField {
         enum_values payload.FloatEntry[] {
             @doc value "maps text labels in the document to values."
         }
+        states      States?              {
+            @doc value "links the field to an enumeration, in place of enum_values."
+        }
         default     payload.Float?       {
             @doc value """
                 is the raw value, before scale and offset, when a read finds none or no
@@ -275,6 +279,9 @@ JSONField union on type payload.Kind extends JSONBaseField {
         enum_values payload.IntegerEntry[] {
             @doc value "maps text labels in the document to values."
         }
+        states      States?                {
+            @doc value "links the field to an enumeration, in place of enum_values."
+        }
         default     payload.Integer?       {
             @doc value """
                 is the raw value, before scale and offset, when a read finds none or no
@@ -287,6 +294,9 @@ JSONField union on type payload.Kind extends JSONBaseField {
     unsigned {
         enum_values payload.UnsignedEntry[] {
             @doc value "maps text labels in the document to values."
+        }
+        states      States?                 {
+            @doc value "links the field to an enumeration, in place of enum_values."
         }
         default     payload.Unsigned?       {
             @doc value """
@@ -310,6 +320,9 @@ JSONField union on type payload.Kind extends JSONBaseField {
     boolean {
         enum_values payload.BooleanEntry[] {
             @doc value "maps text labels in the document to values."
+        }
+        states      States?                {
+            @doc value "links the field to an enumeration, in place of enum_values."
         }
         default     bool?                  {
             @doc value "is the value when a read finds none or no channel is bound."
@@ -974,5 +987,35 @@ RawValue union on type {
         is a raw value of an integer binary field. It matches a decoded value that is
         the same number, whatever its variant.
     """
+    @go marshal
+}
+
+Word struct {
+    text  string {
+        @doc value "is the word that the device sends or receives."
+    }
+    entry string {
+        @doc value """
+            is the key of the entry of the enumeration that the word stands for.
+        """
+    }
+
+    @doc value  "maps one device word to one entry of an enumeration."
+    @go marshal
+}
+
+States struct {
+    enumeration enumeration.Key {
+        @doc value "is the enumeration whose entries the field holds."
+    }
+    words       Word[] = [] {
+        @doc value       """
+            are the words of the device. A read takes each word as the value of its
+            entry. A write sends the first word of the entry whose value it writes.
+        """
+        @validate unique text
+    }
+
+    @doc value  "links a field to an enumeration and spells its entries for a device."
     @go marshal
 }

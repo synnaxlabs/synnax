@@ -439,6 +439,12 @@ type IntegerRawValue = versions.IntegerRawValue
 // UnsignedRawValue is an unsigned integer.
 type UnsignedRawValue = versions.UnsignedRawValue
 
+// Word maps one device word to one entry of an enumeration.
+type Word = versions.Word
+
+// States links a field to an enumeration and spells its entries for a device.
+type States = versions.States
+
 // ImportFormat is the file format of an ICD that an import reads.
 type ImportFormat string
 
