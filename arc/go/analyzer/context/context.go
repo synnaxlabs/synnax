@@ -43,6 +43,7 @@ package context
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/analyzer/codes"
@@ -257,14 +258,14 @@ func (c Context[AST]) withReplacement(
 	repl *symbol.Symbol,
 ) diagnostics.Diagnostic {
 	var (
-		name  = repl.QualifiedName()
-		edits []protocol.TextEdit
+		name    = repl.QualifiedName()
+		imports []protocol.TextEdit
 	)
 	if module := repl.Parent; module != nil && module.Kind == symbol.KindModule {
-		name, edits = c.ModuleMember(module.Name, repl.Name)
+		name, imports = c.ModuleMember(module.Name, repl.Name)
 	}
 	line, column := uint32(token.GetLine()-1), uint32(token.GetColumn())
-	edits = append(edits, protocol.TextEdit{
+	replacement := protocol.TextEdit{
 		Range: protocol.Range{
 			Start: protocol.Position{Line: line, Character: column},
 			End: protocol.Position{
@@ -273,10 +274,10 @@ func (c Context[AST]) withReplacement(
 			},
 		},
 		NewText: name,
-	})
+	}
 	return d.WithEdits(
 		fmt.Sprintf("Replace '%s' with '%s'", token.GetText(), name),
-		edits...,
+		slices.Concat(imports, []protocol.TextEdit{replacement})...,
 	)
 }
 
