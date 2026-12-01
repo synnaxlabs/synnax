@@ -405,6 +405,21 @@ var _ = Describe("Enumeration", func() {
 		)
 	})
 
+	Describe("Worded", func() {
+		It("Should report a field with words", func() {
+			Expect(icd.Worded(float(states(valve.Key, "open")))).To(BeTrue())
+		})
+
+		DescribeTable("Should report a field with no words",
+			func(f icd.JSONField) { Expect(icd.Worded(f)).To(BeFalse()) },
+			Entry("states with no words", float(&icd.States{})),
+			Entry("no states", float(nil)),
+			Entry("a field kind that has no states", icd.JSONField{
+				Variant: icd.StringJSONField{JSONBaseField: base},
+			}),
+		)
+	})
+
 	Describe("WordValues", func() {
 		held := func() map[enumeration.Key]enumeration.Enumeration {
 			return map[enumeration.Key]enumeration.Enumeration{valve.Key: valve}
