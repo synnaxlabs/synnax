@@ -141,6 +141,10 @@ class TestStatusClient:
         client.statuses.edit_labels(created.key, added=[b.key], removed=[a.key])
         assert client.statuses.retrieve(key=created.key).labels == [b.key]
 
+    def test_edit_labels_empty(self, client: sy.Synnax) -> None:
+        """Should send nothing for an empty edit."""
+        client.statuses.edit_labels(str(uuid4()))
+
     def test_dispatch_unpatched_path(self, client: sy.Synnax) -> None:
         """Should reject a set on a field that a dispatch cannot change."""
         created = client.statuses.set(

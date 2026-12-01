@@ -290,7 +290,8 @@ class Client:
             actions_gen.remove(actions_gen.RemovePayload(path=["labels"], key=str(k)))
             for k in removed or []
         ]
-        self.dispatch(key, actions)
+        if actions:
+            self.dispatch(key, actions)
 
     def delete(self, keys: Key | list[Key]) -> None:
         """Delete statuses by their keys.
