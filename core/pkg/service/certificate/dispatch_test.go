@@ -202,7 +202,7 @@ var _ = Describe("Dispatch", func() {
 			Rack:            coreRack,
 		}}
 		Expect(write(ctx, func(w certificate.Writer) error {
-			return w.Set(ctx, &created, nil)
+			return w.Create(ctx, &created, nil)
 		})).To(Succeed())
 		frames := rec.Snapshot()
 		Expect(frames).To(HaveLen(1))

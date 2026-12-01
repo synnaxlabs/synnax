@@ -100,7 +100,7 @@ var _ = Describe("Check: a Reserve on a full log", func() {
 			Expect(st.Close()).To(Succeed())
 			cancel()
 			wg.Wait()
-			Expect(errs.err()).ToNot(HaveOccurred())
+			Expect(errs.err()).To(Succeed())
 		})
 
 		// Fill log 1 until not even an entry of one record fits.
@@ -143,6 +143,6 @@ var _ = Describe("Check: a Reserve on a full log", func() {
 		}).Should(Succeed())
 		Expect(made.Load()).To(BeNumerically(">=", 1))
 		MustSucceed(st.Snapshot())
-		Expect(st.Err()).ToNot(HaveOccurred())
+		Expect(st.Err()).To(Succeed())
 	})
 })

@@ -942,7 +942,7 @@ var _ = Describe("Codec", func() {
 				DeferCleanup(func() {
 					close(stop)
 					Eventually(stopped).Should(BeClosed())
-					Expect(encodeErr).To(Succeed())
+					Expect(encodeErr).ToNot(HaveOccurred())
 				})
 				// Encodes in a loop beside Update, as a stream's sending routine does,
 				// so an update can land in the middle of an encode. An assertion per

@@ -219,12 +219,12 @@ var _ = Describe("Service", func() {
 			)))
 		})
 
-		It("Should write an unknown status", func(ctx SpecContext) {
+		It("Should write a pending status", func(ctx SpecContext) {
 			d := create(ctx)
 			s := retrieveStatus(ctx, d.Key)
 			Expect(s.Name).To(Equal(d.Name))
-			Expect(s.Variant).To(Equal(status.VariantWarning))
-			Expect(s.Message).To(Equal("Status unknown"))
+			Expect(s.Variant).To(Equal(status.VariantInfo))
+			Expect(s.Message).To(Equal("Waiting for the Driver"))
 			Expect(
 				s.Details,
 			).To(Equal(device.StatusDetails{Rack: rackKey, Device: d.Key}))
@@ -317,7 +317,7 @@ var _ = Describe("Service", func() {
 			Expect(got.Message).To(Equal("Connected"))
 		})
 
-		It("Should write an unknown status when the status is missing", func(
+		It("Should write a pending status when the status is missing", func(
 			ctx SpecContext,
 		) {
 			d := create(ctx)
@@ -335,8 +335,8 @@ var _ = Describe("Service", func() {
 			)).To(Succeed())
 			s := retrieveStatus(ctx, d.Key)
 			Expect(s.Name).To(Equal("Renamed"))
-			Expect(s.Variant).To(Equal(status.VariantWarning))
-			Expect(s.Message).To(Equal("Status unknown"))
+			Expect(s.Variant).To(Equal(status.VariantInfo))
+			Expect(s.Message).To(Equal("Waiting for the Driver"))
 			Expect(
 				s.Details,
 			).To(Equal(device.StatusDetails{Rack: rackKey, Device: d.Key}))
@@ -749,6 +749,39 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Migration", func() {
+		It("Should turn a stored unknown status into a pending status", func(
+			ctx SpecContext,
+		) {
+			mDB := DeferClose(gorp.Wrap(memkv.New()))
+			StartRun(mDB.Run)
+			MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: mDB}))
+			mStat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: mDB}))
+			stored := status.Status[any]{
+				Key: uuid.New().String(),
+				Owner: &resource.ID{
+					Type: resource.TypeNIDevice,
+					Key:  uuid.New().String(),
+				},
+				Time:    telem.Now(),
+				Variant: status.VariantWarning,
+				Message: "Status unknown",
+			}
+			Expect(mDB.WithTx(ctx, func(tx gorp.Tx) error {
+				return mStat.NewMigrationWriter(tx).Set(ctx, stored)
+			})).To(Succeed())
+			MustOpen(device.OpenService(ctx, device.ServiceConfig{
+				DB:     mDB,
+				Status: mStat,
+			}))
+			var got status.Status[any]
+			Expect(mStat.NewRetrieve[any]().
+				Where(status.MatchKeys[any](stored.Key)).
+				Entry(&got).
+				Exec(ctx, mDB)).To(Succeed())
+			Expect(got.Variant).To(Equal(status.VariantInfo))
+			Expect(got.Message).To(Equal("Waiting for the Driver"))
+		})
+
 		It("Should require an identity update before a migrated physical device is "+
 			"configured", func(ctx SpecContext) {
 			mDB := DeferClose(gorp.Wrap(memkv.New()))

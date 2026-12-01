@@ -69,7 +69,7 @@ var _ = Describe("Retrieve", func() {
 				Base: secret.Base{Name: "Sift API key"},
 			}}
 			if err := secrets.NewWriter(tx).
-				Set(ctx, &apiKey, []byte("key")); err != nil {
+				Create(ctx, &apiKey, []byte("key")); err != nil {
 				return err
 			}
 			for _, name := range []string{"Valve", "amber", "Breaker"} {

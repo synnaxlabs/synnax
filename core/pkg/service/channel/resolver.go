@@ -98,7 +98,7 @@ func (r *symbolResolver) Resolve(
 	})), nil
 }
 
-// Search fuzzy-searches non-internal cluster channels by name.
+// Search fuzzy-searches the cluster channels that are not built-in by name.
 func (r *symbolResolver) Search(
 	ctx context.Context,
 	name string,
@@ -109,7 +109,7 @@ func (r *symbolResolver) Search(
 	}
 	var results []Channel
 	if err = q.
-		Where(MatchInternal(false)).
+		Where(MatchBuiltIn(false)).
 		Search(name).
 		Entries(&results).Exec(ctx, r.snap); err != nil {
 		return nil, err

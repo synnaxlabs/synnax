@@ -153,7 +153,7 @@ var _ = Describe("Service", func() {
 		s := secret.Secret{Variant: secret.StoredSecret{
 			Base: secret.Base{Name: "Broker password"},
 		}}
-		Expect(secrets.NewWriter(tx).Set(ctx, &s, []byte("hunter2"))).To(Succeed())
+		Expect(secrets.NewWriter(tx).Create(ctx, &s, []byte("hunter2"))).To(Succeed())
 		return s.Base().Key
 	}
 	createFileSecret := func(ctx context.Context, r rack.Key) secret.Key {
@@ -163,7 +163,7 @@ var _ = Describe("Service", func() {
 			FileName: "password.txt",
 			Rack:     r,
 		}}
-		Expect(secrets.NewWriter(tx).Set(ctx, &s, nil)).To(Succeed())
+		Expect(secrets.NewWriter(tx).Create(ctx, &s, nil)).To(Succeed())
 		return s.Base().Key
 	}
 	username := func(password secret.Key) broker.Auth {
@@ -187,7 +187,7 @@ var _ = Describe("Service", func() {
 			f.PrivateKeyFile = new("client.pem")
 		}
 		c := certificate.Certificate{Variant: f}
-		Expect(certs.NewWriter(tx).Set(ctx, &c, nil)).To(Succeed())
+		Expect(certs.NewWriter(tx).Create(ctx, &c, nil)).To(Succeed())
 		return c.Base().Key
 	}
 	transport := func(ca, client *certificate.Key) tls.Transport {
@@ -263,15 +263,15 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
-		It("Should mint a key, store the broker, and write an unknown status", func(
+		It("Should mint a key, store the broker, and write a pending status", func(
 			ctx SpecContext,
 		) {
 			b := create(ctx)
 			Expect(b.Key).ToNot(Equal(uuid.Nil()))
 			Expect(retrieve(ctx, b.Key)).To(Equal(b))
 			st := retrieveStatus(ctx, b.Key)
-			Expect(st.Variant).To(Equal(status.VariantWarning))
-			Expect(st.Message).To(Equal("Status unknown"))
+			Expect(st.Variant).To(Equal(status.VariantInfo))
+			Expect(st.Message).To(Equal("Waiting for the Driver"))
 			Expect(st.Name).To(Equal(b.Name))
 			Expect(st.Details.Broker).To(Equal(b.Key))
 			Expect(st.Details.Rack).To(Equal(b.Rack))

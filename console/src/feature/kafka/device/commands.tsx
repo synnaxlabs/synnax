@@ -11,7 +11,9 @@ import { device } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access } from "@synnaxlabs/pluto";
 
+import { Cluster } from "@/feature/kafka/cluster";
 import { useConnectModal } from "@/feature/kafka/device/useConnectModal";
+import { FLAGS } from "@/flags";
 import { Command } from "@/platform/command";
 
 const useVisible = () => Access.useCreateGranted(device.TYPE_RESOURCE_ID);
@@ -24,4 +26,6 @@ const ConnectClusterCommand = Command.create({
   useVisible,
 });
 
-export const COMMANDS = [ConnectClusterCommand];
+export const COMMANDS = [
+  FLAGS.typedKafkaClusters ? Cluster.CONNECT_COMMAND : ConnectClusterCommand,
+];

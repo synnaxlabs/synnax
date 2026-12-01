@@ -7,9 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { id } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { ethercat } from "@/ethercat";
+import { createTestClient, waitForStreamLive } from "@/testutil";
 import { vectors } from "@/testutil/vectors";
 
 describe("whereZ", () => {
@@ -40,8 +42,57 @@ describe("retrieveRequestZ", () => {
   });
 
   it("should reject a field the request does not have", () => {
-    expect(ethercat.slave.retrieveRequestZ.safeParse({ order: "name" }).success).toBe(
+    expect(ethercat.slave.retrieveRequestZ.safeParse({ sortBy: "name" }).success).toBe(
       false,
     );
+  });
+});
+
+describe("live list order", () => {
+  const namesInOrder = async (descending: boolean): Promise<string[]> => {
+    const client = createTestClient();
+    await client.connect();
+    await waitForStreamLive(client.connection);
+    const rack = await client.racks.create({ name: `where-order-${id.create()}` });
+    const prefix = id.create();
+    const names = ["beta", "Alpha", "Gamma"].map((n) => `${prefix}${n}`);
+    const list = client.ethercat.slaves.watch({
+      where: { name: { in: names } },
+      order: { field: "name", descending },
+    });
+    const close = list.onChange(() => {});
+    try {
+      await list.retrieve();
+      const master = await client.ethercat.masters.create({
+        name: "Bus",
+        rack: rack.key,
+        interface: `e${id.create()}`,
+      });
+      await client.ethercat.slaves.create(
+        names.map((name, i) => ({
+          name,
+          rack: rack.key,
+          master: master.key,
+          serial: i + 1,
+          vendorId: 2,
+          productCode: 203304018,
+          revision: 1,
+        })),
+      );
+      const held = () =>
+        list.getCached()?.records.map(({ name }) => name.slice(prefix.length)) ?? [];
+      await expect.poll(() => held().length).toBe(names.length);
+      return held();
+    } finally {
+      close();
+    }
+  };
+
+  it("should order names by lower case", async () => {
+    expect(await namesInOrder(false)).toEqual(["Alpha", "beta", "Gamma"]);
+  });
+
+  it("should reverse the order when descending", async () => {
+    expect(await namesInOrder(true)).toEqual(["Gamma", "beta", "Alpha"]);
   });
 });
