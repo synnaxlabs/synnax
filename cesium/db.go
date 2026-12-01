@@ -43,6 +43,9 @@ var (
 	// ErrHeld is wrapped by the refusal of a writer open or a delete that reaches the
 	// time range of another writer. It names the time range, never the writer.
 	ErrHeld = claim.ErrHeld
+	// ErrOpen is wrapped by the refusal to close or delete a channel that a writer or
+	// iterator holds.
+	ErrOpen = resource.ErrOpen
 )
 
 // Metrics contains statistics about the Cesium database.

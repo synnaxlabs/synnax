@@ -182,6 +182,14 @@ func (s *Service) SetChannelResolver(resolver writer.ChannelResolver) {
 	s.writer.SetChannelResolver(resolver)
 }
 
+// ClaimDelete claims keys, which are leased virtual channels, for a delete and returns
+// the function that releases the claim. While the claim holds, a writer open on one of
+// keys waits. ClaimDelete fails with an error that wraps cesium.ErrOpen when a writer
+// holds one of keys.
+func (s *Service) ClaimDelete(keys channel.Keys) (release func(), err error) {
+	return s.writer.ClaimDelete(keys)
+}
+
 // ControlStates returns the state of control over each channel that a writer controls.
 func (s *Service) ControlStates() []writer.ControlState {
 	return s.writer.ControlStates()

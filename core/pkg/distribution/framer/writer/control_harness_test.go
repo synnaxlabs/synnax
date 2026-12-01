@@ -117,6 +117,14 @@ func (db *testDB) CreateChannel(ctx context.Context, chs ...cesium.Channel) erro
 	return db.DB.CreateChannel(ctx, stored...)
 }
 
+// dropRecord removes the record of the virtual channel key, as a committed delete
+// does.
+func (db *testDB) dropRecord(key cesium.ChannelKey) {
+	db.mu.Lock()
+	defer db.mu.Unlock()
+	delete(db.virtual, channel.Key(key))
+}
+
 // Resolve implements writer.ChannelResolver.
 func (db *testDB) Resolve(
 	_ context.Context,

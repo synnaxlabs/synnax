@@ -285,6 +285,7 @@ type Service struct {
 	// once at startup via SetChannelResolver; opening a writer on such channels fails
 	// until it is set.
 	resolver atomic.Pointer[ChannelResolver]
+	claims   *claims
 	controls *controls
 	cfg      ServiceConfig
 }
@@ -297,6 +298,14 @@ func (s *Service) OnControlUpdate(
 	handler func(context.Context, ControlUpdate),
 ) observe.Disconnect {
 	return s.controls.updates.OnChange(handler)
+}
+
+// ClaimDelete claims keys, which are leased virtual channels, for a delete and returns
+// the function that releases the claim. While the claim holds, a writer open on one of
+// keys waits. ClaimDelete fails with an error that wraps cesium.ErrOpen when a writer
+// holds one of keys.
+func (s *Service) ClaimDelete(keys channel.Keys) (release func(), err error) {
+	return s.claims.claim(keys)
 }
 
 // NameHolder returns err with a refusal of the time range tr that a writer holds
@@ -319,6 +328,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	}
 	return &Service{
 		cfg:      cfg,
+		claims:   newClaims(),
 		controls: newControls(),
 		freeWriteAlignments: &freeWriteAlignments{
 			counters: make(map[channel.Key]*telem.AlignmentCounter),
@@ -398,6 +408,7 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 		freeIndexes                 map[channel.Key]channel.Key
 		freeAlignments              map[channel.Key]telem.Alignment
 		leasedGates                 *gates
+		releaseLeased               func()
 		transfers                   []transfer
 	)
 
@@ -417,7 +428,8 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 		}
 	}
 	if len(leased.Keys) > 0 {
-		if leasedGates, transfers, err = s.controls.openGates(
+		if releaseLeased, leasedGates, transfers, err = s.holdLeased(
+			ctx,
 			leased,
 			virtual,
 		); err != nil {
@@ -438,8 +450,9 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 		if err != nil {
 			// The transfers of the leased gates were never notified, so neither is
 			// their release.
-			if leasedGates != nil {
+			if releaseLeased != nil {
 				leasedGates.release()
+				releaseLeased()
 			}
 			return nil, err
 		}
@@ -458,6 +471,7 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 			freeAlignments,
 			cfg.ControlSubject.Group,
 			leasedGates,
+			releaseLeased,
 		)
 		pipe.SetSegment(freeWriterAddr, w)
 		receiverAddresses = append(receiverAddresses, freeWriterAddr)
@@ -469,6 +483,29 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 		sw = newSwitch(set.New(storedCfg.Keys...))
 	}
 	return newSegment(pipe, receiverAddresses, routeSequencerTo, sw), nil
+}
+
+// holdLeased holds the leased virtual channels of leased, which are virtual, against a
+// delete and opens their gates. The hold waits out a delete claim, so it reads the
+// records of the channels again after it holds them: a channel that a delete removed
+// fails as not found. It returns the function that releases the hold.
+func (s *Service) holdLeased(
+	ctx context.Context,
+	leased Config,
+	virtual []cesium.Channel,
+) (release func(), g *gates, transfers []transfer, err error) {
+	if release, err = s.claims.hold(ctx, leased.Keys); err != nil {
+		return nil, nil, nil, err
+	}
+	if _, _, _, err = s.resolve(ctx, leased.Keys); err != nil {
+		release()
+		return nil, nil, nil, err
+	}
+	if g, transfers, err = s.controls.openGates(leased, virtual); err != nil {
+		release()
+		return nil, nil, nil, err
+	}
+	return release, g, transfers, nil
 }
 
 // resolve returns the Cesium channels of the keys that Cesium stores, the channels of

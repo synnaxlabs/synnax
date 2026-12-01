@@ -69,6 +69,7 @@ func (s *Service) newFree(
 	alignments map[channel.Key]telem.Alignment,
 	group uint32,
 	g *gates,
+	release func(),
 ) StreamWriter {
 	if freeIndexes == nil {
 		freeIndexes = make(map[channel.Key]channel.Key)
@@ -88,6 +89,7 @@ func (s *Service) newFree(
 		stamper:      newUnindexedStamper(unindexed),
 		gates:        g,
 		controls:     s.controls,
+		release:      release,
 	}
 	w.Transform = w.transform
 	return w
@@ -116,6 +118,9 @@ type freeWriter struct {
 	// leased virtual channel.
 	gates    *gates
 	controls *controls
+	// release releases the writer's hold on its leased virtual channels. It is nil for
+	// a writer that holds none.
+	release func()
 	// group is the writer group identifier, used for server-side deduplication.
 	group uint32
 	// writeRefused is true when a write was refused for no control since the last
@@ -124,11 +129,12 @@ type freeWriter struct {
 }
 
 // Flow implements confluence.Flow. A writer that holds leased virtual channels releases
-// its gates when it exits.
+// its gates and its hold when it exits.
 func (w *freeWriter) Flow(ctx signal.Context, opts ...confluence.Option) {
-	if w.gates != nil {
+	if w.release != nil {
 		opts = append(opts, confluence.Defer(func() {
 			w.controls.notify(w.gates.release())
+			w.release()
 		}))
 	}
 	w.LinearTransform.Flow(ctx, opts...)

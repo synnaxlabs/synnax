@@ -1,0 +1,126 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package writer_test
+
+import (
+	"context"
+	"fmt"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
+	"github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("Delete claim", func() {
+	var (
+		db   *testDB
+		key  cesium.ChannelKey
+		keys channel.Keys
+		cfg  writer.Config
+	)
+	BeforeEach(func(ctx SpecContext) {
+		db = mustOpenDBOnFS(ctx, fs.NewMem())
+		key = GenerateChannelKey()
+		Expect(db.CreateChannel(ctx, virtualChannel(key))).To(Succeed())
+		keys = channel.Keys{channel.Key(key)}
+		cfg = writer.Config{
+			ControlSubject: testSubject,
+			Keys:           keys,
+			Start:          10 * telem.SecondTS,
+			Sync:           new(true),
+		}
+	})
+
+	// openAsync opens a writer of cfg in the background and returns the channel that
+	// receives the error of the open, closing the writer when the open succeeds.
+	openAsync := func(ctx context.Context) <-chan error {
+		opened := make(chan error, 1)
+		go func() {
+			w, err := db.svc.Open(context.WithoutCancel(ctx), cfg)
+			if err == nil {
+				err = w.Close()
+			}
+			opened <- err
+		}()
+		return opened
+	}
+
+	It("Should refuse a claim on a leased virtual channel that a writer holds", func(
+		ctx SpecContext,
+	) {
+		w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), cfg))
+		Expect(db.svc.ClaimDelete(keys)).Error().To(SatisfyAll(
+			MatchError(cesium.ErrOpen),
+			MatchError(fmt.Sprintf(
+				"channel <%d>: cannot close channel because there are 1 unclosed "+
+					"writers accessing it: %v",
+				key,
+				cesium.ErrOpen,
+			)),
+		))
+		Expect(w.Close()).To(Succeed())
+		release := MustSucceed(db.svc.ClaimDelete(keys))
+		release()
+	})
+
+	It("Should release the hold of a persist only writer when it closes", func(
+		ctx SpecContext,
+	) {
+		cfg.Mode = writer.ModePersistOnly
+		w := MustSucceed(db.svc.Open(context.WithoutCancel(ctx), cfg))
+		Expect(db.svc.ClaimDelete(keys)).Error().To(MatchError(cesium.ErrOpen))
+		Expect(w.Close()).To(Succeed())
+		release := MustSucceed(db.svc.ClaimDelete(keys))
+		release()
+	})
+
+	It("Should open a writer once the claim it waits on releases", func(
+		ctx SpecContext,
+	) {
+		release := MustSucceed(db.svc.ClaimDelete(keys))
+		opened := openAsync(ctx)
+		Consistently(opened).ShouldNot(Receive())
+		release()
+		Eventually(opened).Should(Receive(BeNil()))
+	})
+
+	It(
+		"Should fail as not found a writer that waits out a claim whose delete "+
+			"removed the channel",
+		func(ctx SpecContext) {
+			release := MustSucceed(db.svc.ClaimDelete(keys))
+			opened := openAsync(ctx)
+			Consistently(opened).ShouldNot(Receive())
+			db.dropRecord(key)
+			release()
+			var err error
+			Eventually(opened).Should(Receive(&err))
+			Expect(err).To(SatisfyAll(
+				MatchError(cesium.ErrChannelNotFound),
+				MatchError(ContainSubstring(fmt.Sprintf("channel <%d>", key))),
+			))
+		},
+	)
+
+	It("Should stop waiting on a claim when the open's context ends", func(
+		ctx SpecContext,
+	) {
+		release := MustSucceed(db.svc.ClaimDelete(keys))
+		defer release()
+		openCtx, cancel := context.WithCancel(ctx)
+		cancel()
+		Expect(db.svc.Open(openCtx, cfg)).Error().To(MatchError(context.Canceled))
+	})
+})
