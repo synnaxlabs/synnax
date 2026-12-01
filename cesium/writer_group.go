@@ -654,16 +654,12 @@ func (w virtualWriter) write(
 	return fr, accumulatedErr
 }
 
-func (w virtualWriter) Close() (ControlUpdate, error) {
-	var err error
+func (w virtualWriter) Close() ControlUpdate {
 	update := ControlUpdate{Transfers: make([]control.Transfer, 0, len(w.internal))}
 	for _, chW := range w.internal {
-		transfer, closeErr := chW.Close()
-		if closeErr != nil {
-			err = errors.Join(err, closeErr)
-		} else if transfer.Occurred() {
+		if transfer := chW.Close(); transfer.Occurred() {
 			update.Transfers = append(update.Transfers, transfer)
 		}
 	}
-	return update, err
+	return update
 }

@@ -90,7 +90,7 @@ var _ = Describe("DB Metadata Operations", func() {
 							db.LeadingControlState().Authority,
 						).To(Equal(control.AuthorityAbsolute))
 						Expect(db.LeadingControlState().Subject.Key).To(Equal("foo"))
-						t := MustSucceed(w.Close())
+						t := w.Close()
 						Expect(t.Occurred()).To(BeTrue())
 					},
 				)
@@ -140,7 +140,7 @@ var _ = Describe("DB Metadata Operations", func() {
 					Subject: control.Subject{Key: "string", Name: "string"},
 				}))
 				Expect(db.Close()).To(MatchError(resource.ErrOpen))
-				_ = MustSucceed(writer.Close())
+				writer.Close()
 				Expect(db.Close()).To(Succeed())
 			},
 		)
@@ -169,15 +169,15 @@ var _ = Describe("DB Metadata Operations", func() {
 			Expect(db.OpenWriter(ctx, cfg)).Error().To(MatchError(virtual.ErrDBClosed))
 			db.UnmarkClosed()
 			w, _ := MustSucceed2(db.OpenWriter(ctx, cfg))
-			MustSucceed(w.Close())
+			w.Close()
 		})
 
 		It("Should leave the DB open if a writer is open", func(ctx SpecContext) {
 			w, _ := MustSucceed2(db.OpenWriter(ctx, cfg))
 			Expect(db.MarkClosed()).To(MatchError(resource.ErrOpen))
-			MustSucceed(w.Close())
+			w.Close()
 			w, _ = MustSucceed2(db.OpenWriter(ctx, cfg))
-			MustSucceed(w.Close())
+			w.Close()
 		})
 
 		It("Should return ErrDBClosed if the DB is closed", func() {

@@ -129,12 +129,7 @@ func (w *Writer) release() error {
 		}
 	}
 	if w.virtual.internal != nil {
-		u, errClose := w.virtual.Close()
-		if errClose != nil {
-			err = errors.Join(err, errClose)
-		} else {
-			update.Transfers = append(update.Transfers, u.Transfers...)
-		}
+		update.Transfers = append(update.Transfers, w.virtual.Close().Transfers...)
 	}
 	if len(update.Transfers) > 0 {
 		w.updateDBControl(update)

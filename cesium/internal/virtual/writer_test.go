@@ -61,7 +61,7 @@ var _ = Describe("Write", func() {
 					Expect(err).To(MatchError(control.ErrUnauthorized))
 					Expect(t.Occurred()).To(BeFalse())
 					Expect(w2).To(BeNil())
-					t = MustSucceed(w1.Close())
+					t = w1.Close()
 					Expect(t.Occurred()).To(BeTrue())
 					Expect(t.IsRelease()).To(BeTrue())
 				},
@@ -88,9 +88,9 @@ var _ = Describe("Write", func() {
 					Expect(w2.Write(telem.NewSeriesSecondsTSV(10, 11, 12))).
 						Error().To(MatchError(control.ErrUnauthorized))
 					MustSucceed(w1.Write(telem.NewSeriesSecondsTSV(10, 11, 12)))
-					t = MustSucceed(w1.Close())
+					t = w1.Close()
 					Expect(t.Occurred()).To(BeTrue())
-					t = MustSucceed(w2.Close())
+					t = w2.Close()
 					Expect(t.Occurred()).To(BeTrue())
 				},
 			)
@@ -129,7 +129,7 @@ var _ = Describe("Write", func() {
 					all := lo.Flatten(alignments)
 					Expect(lo.Uniq(all)).To(HaveLen(len(all)))
 					for _, w := range writers {
-						MustSucceed(w.Close())
+						w.Close()
 					}
 				},
 			)
@@ -145,7 +145,7 @@ var _ = Describe("Write", func() {
 					Expect(t.Occurred()).To(BeTrue())
 					Expect(w.Write(telem.NewSeriesV[uint8](1, 2, 3))).
 						Error().To(MatchError(validate.ErrValidation))
-					t = MustSucceed(w.Close())
+					t = w.Close()
 					Expect(t.Occurred()).To(BeTrue())
 				},
 			)
@@ -161,9 +161,9 @@ var _ = Describe("Write", func() {
 						Subject:   control.Subject{Key: "foo", Name: "foo"},
 					}))
 					Expect(t.Occurred()).To(BeTrue())
-					t = MustSucceed(w.Close())
+					t = w.Close()
 					Expect(t.Occurred()).To(BeTrue())
-					t = MustSucceed(w.Close())
+					t = w.Close()
 					Expect(t.Occurred()).To(BeFalse())
 				},
 			)
@@ -177,7 +177,7 @@ var _ = Describe("Write", func() {
 						Subject:   control.Subject{Key: "foo", Name: "foo"},
 					}))
 					Expect(t.Occurred()).To(BeTrue())
-					t = MustSucceed(w.Close())
+					t = w.Close()
 					Expect(t.Occurred()).To(BeTrue())
 					Expect(w.Write(telem.NewSeriesSecondsTSV(10, 11, 12))).
 						Error().To(MatchError(virtual.ErrWriterClosed))
@@ -213,7 +213,7 @@ var _ = Describe("Write", func() {
 						Subject:   control.Subject{Key: "fs-check", Name: "fs-check"},
 					}))
 					MustSucceed(w.Write(telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14)))
-					MustSucceed(w.Close())
+					w.Close()
 					Expect(virtualDB.Close()).To(Succeed())
 
 					Expect(rec.Count(MatchOp(OpWrite, OpWriteAt))).To(BeZero())
@@ -246,10 +246,10 @@ var _ = Describe("Write", func() {
 					Expect(t.Occurred()).To(BeTrue())
 
 					MustSucceed(w2.Write(telem.NewSeriesSecondsTSV(10, 11, 12)))
-					t = MustSucceed(w1.Close())
+					t = w1.Close()
 					Expect(t.Occurred()).To(BeFalse())
 
-					t = MustSucceed(w2.Close())
+					t = w2.Close()
 					Expect(t.Occurred()).To(BeTrue())
 				},
 			)
