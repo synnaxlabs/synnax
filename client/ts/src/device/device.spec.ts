@@ -59,9 +59,10 @@ describe("Device", async () => {
       await fresh.devices.retrieve({ key: d.key });
       await waitForStreamLive(fresh.connection);
       const seen: Array<[query.SetOrigin, boolean]> = [];
-      const stop = fresh.devices.onSet((_, origin, added) =>
-        seen.push([origin, added]),
-      );
+      // Other spec files create devices on the same Core at the same time.
+      const stop = fresh.devices.onSet((device, origin, added) => {
+        if (device.key === d.key) seen.push([origin, added]);
+      });
       await client.devices.rename(d.key, "renamed");
       await expect.poll(() => seen).toContainEqual(["stream", false]);
       expect(seen.some(([, added]) => added)).toBe(false);
@@ -81,7 +82,9 @@ describe("Device", async () => {
     it("should report a rename by this client with the local origin", async () => {
       const d = await create();
       const seen: query.SetOrigin[] = [];
-      const stop = client.devices.onSet((_, origin) => seen.push(origin));
+      const stop = client.devices.onSet((device, origin) => {
+        if (device.key === d.key) seen.push(origin);
+      });
       await client.devices.rename(d.key, "renamed");
       expect(seen[0]).toBe("local");
       stop();

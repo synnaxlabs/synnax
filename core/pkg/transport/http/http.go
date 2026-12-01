@@ -41,6 +41,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/license"
 	"github.com/synnaxlabs/synnax/pkg/api/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
+	modbusserver "github.com/synnaxlabs/synnax/pkg/api/modbus/server"
 	mqttbroker "github.com/synnaxlabs/synnax/pkg/api/mqtt/broker"
 	nichassis "github.com/synnaxlabs/synnax/pkg/api/ni/chassis"
 	nidevice "github.com/synnaxlabs/synnax/pkg/api/ni/device"
@@ -297,8 +298,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 		),
 
 		// KV
-		KVGet: unary[kv.GetRequest, kv.GetResponse](router, "/api/v1/range/kv/get"),
-		KVSet: unary[kv.SetRequest, struct{}](router, "/api/v1/range/kv/set"),
 		KVCreate: unary[kv.CreateRequest, kv.CreateResponse](
 			router,
 			"/api/v1"+api.PathRangeKVCreate,
@@ -665,10 +664,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/opcua/server/retrieve",
 		),
-		OPCUAServerUpdate: unary[server.UpdateRequest, server.UpdateResponse](
-			router,
-			"/api/v1/opcua/server/update",
-		),
 		OPCUAServerDispatch: unary[server.DispatchRequest, server.DispatchResponse](
 			router,
 			"/api/v1"+api.PathOPCUAServerDispatch,
@@ -703,13 +698,31 @@ func Bind(layer *api.Layer, router *http.Router) {
 			kafkacluster.RetrieveRequest,
 			kafkacluster.RetrieveResponse,
 		](router, "/api/v1/kafka/cluster/retrieve"),
-		KafkaClusterUpdate: unary[kafkacluster.UpdateRequest, struct{}](
+		KafkaClusterDispatch: unary[kafkacluster.DispatchRequest, struct{}](
 			router,
-			"/api/v1/kafka/cluster/update",
+			"/api/v1/kafka/cluster/dispatch",
 		),
 		KafkaClusterDelete: unary[kafkacluster.DeleteRequest, struct{}](
 			router,
 			"/api/v1/kafka/cluster/delete",
+		),
+
+		// MODBUS SERVER
+		ModbusServerCreate: unary[
+			modbusserver.CreateRequest,
+			modbusserver.CreateResponse,
+		](router, "/api/v1/modbus/server/create"),
+		ModbusServerRetrieve: unary[
+			modbusserver.RetrieveRequest,
+			modbusserver.RetrieveResponse,
+		](router, "/api/v1/modbus/server/retrieve"),
+		ModbusServerUpdate: unary[modbusserver.UpdateRequest, struct{}](
+			router,
+			"/api/v1/modbus/server/update",
+		),
+		ModbusServerDelete: unary[modbusserver.DeleteRequest, struct{}](
+			router,
+			"/api/v1/modbus/server/delete",
 		),
 
 		// LABJACK DEVICE
@@ -799,6 +812,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			environment.RetrieveRequest,
 			environment.RetrieveResponse,
 		](router, "/api/v1/sift/environment/retrieve"),
+		SiftEnvironmentDispatch: unary[environment.DispatchRequest, struct{}](
+			router,
+			"/api/v1/sift/environment/dispatch",
+		),
 		SiftEnvironmentDelete: unary[environment.DeleteRequest, struct{}](
 			router,
 			"/api/v1/sift/environment/delete",

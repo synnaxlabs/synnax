@@ -8,5 +8,6 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/kafka/cluster/actions.gen";
+export * from "@/kafka/cluster/client";
 export * from "@/kafka/cluster/types.gen";
 export * from "@/kafka/cluster/where.gen";

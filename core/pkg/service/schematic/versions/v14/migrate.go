@@ -23,7 +23,8 @@ import (
 // MigrateSchematic lifts a v13 schematic to v14, which stores each stroke, fill, text,
 // level, and axis color of an edge, shape, or readout as a color reference. Each such
 // color becomes a fixed color, and an absent color stays absent. It drops the staleness
-// color. It turns a switch upright; see uprightSwitches.
+// color. It turns a switch upright; see uprightSwitches. A secondary edge becomes a
+// pipe; see MigrateEdgeConfig.
 func MigrateSchematic(ctx context.Context, old v13.Schematic) (Schematic, error) {
 	s, err := autoMigrateSchematic(ctx, old)
 	if err != nil {
@@ -87,8 +88,25 @@ func MigrateEdge(ctx context.Context, old v13.Edge) (Edge, error) {
 	return autoMigrateEdge(ctx, old)
 }
 
-// MigrateSegmentedEdgeConfig lifts a v13 segmented edge config to v14. See
-// MigrateSchematic for colors.
+// MigrateEdgeConfig lifts a v13 edge config to v14. A secondary edge becomes a pipe one
+// stroke width thinner, down to a width of 1.
+func MigrateEdgeConfig(ctx context.Context, old v13.EdgeConfig) (EdgeConfig, error) {
+	secondary, ok := old.Variant.(v13.SecondaryEdgeConfig)
+	if !ok {
+		return autoMigrateEdgeConfig(ctx, old)
+	}
+	cfg, err := MigrateSegmentedEdgeConfig(ctx, secondary.SegmentedEdgeConfig)
+	if err != nil {
+		return EdgeConfig{}, err
+	}
+	if cfg.StrokeWidth > 1 {
+		cfg.StrokeWidth--
+	}
+	return EdgeConfig{Variant: PipeEdgeConfig{SegmentedEdgeConfig: cfg}}, nil
+}
+
+// MigrateSegmentedEdgeConfig lifts a v13 segmented edge config to v14. The edge gains
+// an empty label at the default size. See MigrateSchematic for colors.
 func MigrateSegmentedEdgeConfig(
 	ctx context.Context,
 	old v13.SegmentedEdgeConfig,
@@ -98,6 +116,7 @@ func MigrateSegmentedEdgeConfig(
 		return SegmentedEdgeConfig{}, err
 	}
 	cfg.StrokeColor = fixed(old.StrokeColor)
+	cfg.Label.SetDefaults()
 	return cfg, nil
 }
 

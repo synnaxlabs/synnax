@@ -111,11 +111,13 @@ func Analyze(
 	validateFiniteRules(table, diag)
 	validateByteRules(table, diag)
 	validateUniqueRules(table, diag)
+	validateIncreasingRules(table, diag)
 	validateMultipleOfRules(table, diag)
 	validateDurationRules(table, diag)
 	validatePatternRules(table, diag)
 	validateComparisonRules(table, diag)
 	validateRuleRanges(table, diag)
+	validateRestatedRules(table, diag)
 	return table, diag
 }
 
@@ -154,11 +156,13 @@ func AnalyzeSeeded(
 	validateFiniteRules(table, diag)
 	validateByteRules(table, diag)
 	validateUniqueRules(table, diag)
+	validateIncreasingRules(table, diag)
 	validateMultipleOfRules(table, diag)
 	validateDurationRules(table, diag)
 	validatePatternRules(table, diag)
 	validateComparisonRules(table, diag)
 	validateRuleRanges(table, diag)
+	validateRestatedRules(table, diag)
 	return diag
 }
 
