@@ -247,7 +247,6 @@ var _ = Describe("DB Metadata Operations", func() {
 				MetaCodec: json.Codec,
 				Channel: channel.Channel{
 					Key:      GenerateChannelKey(),
-					Name:     "test",
 					DataType: telem.TimestampT,
 					IsIndex:  true,
 				},

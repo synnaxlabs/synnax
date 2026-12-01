@@ -1236,7 +1236,6 @@ var _ = Describe("Control", func() {
 					) {
 						k := GenerateChannelKey()
 						Expect(db.CreateChannel(ctx, cesium.Channel{
-							Name:     "Golden",
 							Key:      k,
 							Virtual:  true,
 							DataType: telem.Float64T,

@@ -47,13 +47,11 @@ var _ = Describe("Close", func() {
 				ctx,
 				cesium.Channel{
 					Key:      idx,
-					Name:     "time",
 					IsIndex:  true,
 					DataType: telem.TimestampT,
 				},
 				cesium.Channel{
 					Key:      data,
-					Name:     "value",
 					Index:    idx,
 					DataType: telem.Int64T,
 				},
