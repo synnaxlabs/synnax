@@ -1,5 +1,5 @@
 {
-  "description": "A field writes the word of a value that an entry has, and the value of any other.",
+  "description": "A scaled field writes the word whose entry has the value of its sample, with no scale, and refuses a value that no word has.",
   "enumerations": [
     {
       "key": "00000000-0000-4000-8000-000000000101",
@@ -63,9 +63,7 @@
     },
     {
       "samples": [8],
-      "document": {
-        "state": 4
-      }
+      "error": "message command: field state: no word has the value 8: validation error"
     }
   ]
 }

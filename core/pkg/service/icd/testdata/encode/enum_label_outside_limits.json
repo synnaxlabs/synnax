@@ -1,5 +1,5 @@
 {
-  "description": "A field writes the word of a value that an entry has, even outside its min and max, and refuses any other value outside them.",
+  "description": "A field writes the word whose entry has the value of its sample, even outside its min and max.",
   "enumerations": [
     {
       "key": "00000000-0000-4000-8000-000000000101",
@@ -52,10 +52,6 @@
       "document": {
         "state": "run"
       }
-    },
-    {
-      "samples": [2],
-      "error": "message command: field state: 2 is above the max 0: validation error"
     }
   ]
 }
