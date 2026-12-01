@@ -239,8 +239,11 @@ func (s *Service) paths(
 			Exec(ctx, snap); err != nil {
 			return nil, nil, err
 		}
-		above, err := s.cfg.Group.Ancestors(ctx, snap, holding...)
-		if err != nil {
+		var above []group.Group
+		if err = s.cfg.Group.NewRetrieve().
+			Where(group.MatchAncestorsOf(holding...)).
+			Entries(&above).
+			Exec(ctx, snap); err != nil {
 			return nil, nil, err
 		}
 		for _, f := range append(folders, above...) {
