@@ -142,11 +142,12 @@ var _ = Describe("ReadMigration", func() {
 				Where(icd.MatchKeys(plain.ICD)).
 				Entry(&ic).
 				Exec(ctx, db)).To(Succeed())
+			p, ok := ic.Messages[0].Payload.Variant.(icd.JSONPayload)
 			icdtestutil.ExpectStates(
 				ctx,
 				db,
 				enumerations,
-				ic.Messages[0].Payload.Variant.(icd.JSONPayload).Fields[0],
+				MustBeOk(p, ok).Fields[0],
 				"Tank: level",
 				enumeration.Entry{Value: 1, Name: "LOW"},
 				enumeration.Entry{Value: 2, Name: "HIGH"},
@@ -264,11 +265,12 @@ var _ = Describe("ICDMigration", func() {
 			Where(icd.MatchKeys(plain.ICD)).
 			Entry(&ic).
 			Exec(ctx, db)).To(Succeed())
+		p, ok := ic.Messages[0].Payload.Variant.(icd.JSONPayload)
 		icdtestutil.ExpectStates(
 			ctx,
 			db,
 			enumerationSvc,
-			ic.Messages[0].Payload.Variant.(icd.JSONPayload).Fields[0],
+			MustBeOk(p, ok).Fields[0],
 			"Valves: value",
 			enumeration.Entry{Value: 1, Name: "OPEN"},
 			enumeration.Entry{Value: 0, Name: "SHUT"},

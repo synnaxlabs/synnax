@@ -136,7 +136,8 @@ var _ = Describe("ICDMigration", func() {
 			Where(icd.MatchKeys(read(ctx, key).Topics[0].Records[0].ICD)).
 			Entry(&ic).
 			Exec(ctx, db)).To(Succeed())
-		level := ic.Messages[0].Payload.Variant.(icd.JSONPayload).Fields[0]
+		p, ok := ic.Messages[0].Payload.Variant.(icd.JSONPayload)
+		level := MustBeOk(p, ok).Fields[0]
 		icdtestutil.ExpectStates(
 			ctx,
 			db,
@@ -271,7 +272,8 @@ var _ = Describe("WriteICDMigration", func() {
 			Where(icd.MatchKeys(read(ctx, key).Targets[0].ICD)).
 			Entry(&ic).
 			Exec(ctx, db)).To(Succeed())
-		value := ic.Messages[0].Payload.Variant.(icd.JSONPayload).Fields[0]
+		p, ok := ic.Messages[0].Payload.Variant.(icd.JSONPayload)
+		value := MustBeOk(p, ok).Fields[0]
 		icdtestutil.ExpectStates(
 			ctx,
 			db,
