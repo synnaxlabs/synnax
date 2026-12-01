@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
-	icdv1 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v1"
 	"github.com/synnaxlabs/x/content"
 )
@@ -43,23 +42,15 @@ func (r readResolver) resolve(
 	name string,
 	cfg *ReadConfig,
 ) (func(context.Context, gorp.Tx) error, error) {
-	note := v1.NoteLift(r.ins, cfg.Key)
-	staged, ok, err := v1.ResolveReadConfig(ctx, snap, r.channels, name, cfg, note)
+	in := enumeration.NewPendingInterner()
+	ic, ok, err := v1.ResolveReadConfig(
+		ctx, snap, r.channels, name, cfg, in.Intern, v1.NoteLift(r.ins, cfg.Key),
+	)
 	if err != nil {
 		return nil, err
 	}
-	var (
-		icds = make(map[icd.Key]icd.ICD)
-		ic   icd.ICD
-		in   = enumeration.NewPendingInterner()
-	)
+	icds := make(map[icd.Key]icd.ICD)
 	if ok {
-		if ic, err = icdv1.MigrateICD(ctx, staged); err != nil {
-			return nil, err
-		}
-		if err = icdv1.InternStates(ctx, &ic, staged, in.Intern, note); err != nil {
-			return nil, err
-		}
 		icds[ic.Key] = ic
 	}
 	_, err = check(ctx, snap, r.reads, cfg, icds, in.Pending())

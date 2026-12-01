@@ -355,6 +355,38 @@ var _ = Describe("ResolveReadConfig", func() {
 		}))
 	})
 
+	It("Should note a change to the states of a field at its path in the config",
+		func(ctx SpecContext) {
+			cfg := staged(ctx, v4.ReadEndpoint{
+				Key: "ep",
+				Fields: []v4.ReadField{{
+					Key:      "mode",
+					Pointer:  "/mode",
+					DataType: telem.Float64T,
+					EnumValues: []payload.EnumEntry{
+						{Label: "on", Value: 1},
+						{Label: "bad", Value: math.NaN()},
+					},
+				}},
+			})
+			cfg.Endpoints = append([]v5.ReadEndpoint{{Key: "other"}}, cfg.Endpoints...)
+			var changes []string
+			MustSucceed2(v5.ResolveReadConfig(
+				ctx,
+				nil,
+				channelsOf(nil),
+				"Plant",
+				&cfg,
+				enumeration.NewPendingInterner().Intern,
+				func(path, change string) { changes = append(changes, path+": "+change) },
+			))
+			Expect(changes).To(Equal([]string{
+				`endpoints.1.fields.0: enum label "bad" was dropped: its value NaN is ` +
+					"not finite",
+			}))
+		},
+	)
+
 	It("Should drop a fill value that does not convert", func(ctx SpecContext) {
 		ic, _, notes := resolve(ctx, staged(ctx, v4.ReadEndpoint{
 			Key: "ep",

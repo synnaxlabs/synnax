@@ -38,13 +38,21 @@ func createICD(
 		return func(
 			ctx context.Context,
 			old icdv0.ICD,
+			paths []string,
 			note func(path, change string),
 		) error {
 			ic, err := icdv1.MigrateICD(ctx, old)
 			if err != nil {
 				return err
 			}
-			if err = icdv1.InternStates(ctx, &ic, old, intern, note); err != nil {
+			if err = icdv1.InternStates(
+				ctx,
+				&ic,
+				old,
+				paths,
+				intern,
+				note,
+			); err != nil {
 				return err
 			}
 			return icds.NewWriter(tx).Create(ctx, &ic)
@@ -71,23 +79,15 @@ func (r readResolver) resolve(
 	name string,
 	cfg *ReadConfig,
 ) (func(context.Context, gorp.Tx) error, error) {
-	note := v2.NoteLift(r.ins, cfg.Key)
-	staged, ok, err := v3.ResolveReadConfig(ctx, snap, r.channels, name, cfg, note)
+	in := enumeration.NewPendingInterner()
+	ic, ok, err := v3.ResolveReadConfig(
+		ctx, snap, r.channels, name, cfg, in.Intern, v2.NoteLift(r.ins, cfg.Key),
+	)
 	if err != nil {
 		return nil, err
 	}
-	var (
-		icds = make(map[icd.Key]icd.ICD)
-		ic   icd.ICD
-		in   = enumeration.NewPendingInterner()
-	)
+	icds := make(map[icd.Key]icd.ICD)
 	if ok {
-		if ic, err = icdv1.MigrateICD(ctx, staged); err != nil {
-			return nil, err
-		}
-		if err = icdv1.InternStates(ctx, &ic, staged, in.Intern, note); err != nil {
-			return nil, err
-		}
 		icds[ic.Key] = ic
 	}
 	_, err = check(ctx, snap, r.reads, cfg, icds, in.Pending())

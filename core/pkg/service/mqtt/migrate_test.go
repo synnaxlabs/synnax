@@ -12,6 +12,7 @@ package mqtt_test
 import (
 	"context"
 	"encoding/json/v2"
+	"math"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -24,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
@@ -40,10 +42,15 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("ReadMigration", func() {
-	It("Should give a read field with enum values states of an enumeration it creates",
+	It(
+		"Should give a read field with enum values states of an enumeration it creates, "+
+			"and log each change at the path of the field in its config",
 		func(ctx SpecContext) {
 			node := testutil.NewNode(ctx)
 			db := node.DB
@@ -60,6 +67,7 @@ var _ = Describe("ReadMigration", func() {
 						EnumValues: []payload.EnumEntry{
 							{Label: "LOW", Value: 1},
 							{Label: "HIGH", Value: 2},
+							{Label: "BAD", Value: math.NaN()},
 						},
 					}},
 				}}},
@@ -94,7 +102,11 @@ var _ = Describe("ReadMigration", func() {
 				db,
 				secret.ServiceConfig{EncryptionKey: secret.NewEncryptionKey()},
 			)
+			core, logs := observer.New(zapcore.WarnLevel)
 			MustOpen(mqtt.OpenService(ctx, mqtt.ServiceConfig{
+				Instrumentation: alamos.New("test", alamos.WithLogger(MustSucceed(
+					alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(core)}),
+				))),
 				DB: db,
 				Channel: MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 					Channel: node.Channel,
@@ -130,23 +142,24 @@ var _ = Describe("ReadMigration", func() {
 				Where(icd.MatchKeys(plain.ICD)).
 				Entry(&ic).
 				Exec(ctx, db)).To(Succeed())
-			level := ic.Messages[0].Payload.Variant.(icd.JSONPayload).Fields[0]
-			st := icd.StatesOf(level)
-			Expect(st).ToNot(BeNil())
-			var made enumeration.Enumeration
-			Expect(enumerations.NewRetrieve().
-				Where(enumeration.MatchKeys(st.Enumeration)).
-				Entry(&made).
-				Exec(ctx, db)).To(Succeed())
-			Expect(made.Name).To(Equal("Tank: level"))
-			Expect(made.Entries).To(HaveExactElements(
-				SatisfyAll(HaveField("Value", 1.0), HaveField("Name", "LOW")),
-				SatisfyAll(HaveField("Value", 2.0), HaveField("Name", "HIGH")),
+			icdtestutil.ExpectStates(
+				ctx,
+				db,
+				enumerations,
+				ic.Messages[0].Payload.Variant.(icd.JSONPayload).Fields[0],
+				"Tank: level",
+				enumeration.Entry{Value: 1, Name: "LOW"},
+				enumeration.Entry{Value: 2, Name: "HIGH"},
+			)
+			logged := logs.FilterField(zap.String(
+				"change",
+				`enum label "BAD" was dropped: its value NaN is not finite`,
+			)).All()
+			Expect(logged).To(HaveLen(1))
+			Expect(logged[0].ContextMap()).To(HaveKeyWithValue(
+				"field",
+				"entries.0.fields.0",
 			))
-			Expect(st.Words).To(Equal([]icd.Word{
-				{Text: "LOW", Entry: made.Entries[0].Key},
-				{Text: "HIGH", Entry: made.Entries[1].Key},
-			}))
 		},
 	)
 })
@@ -251,17 +264,14 @@ var _ = Describe("ICDMigration", func() {
 			Where(icd.MatchKeys(plain.ICD)).
 			Entry(&ic).
 			Exec(ctx, db)).To(Succeed())
-		st := icd.StatesOf(ic.Messages[0].Payload.Variant.(icd.JSONPayload).Fields[0])
-		Expect(st).ToNot(BeNil())
-		var made enumeration.Enumeration
-		Expect(enumerationSvc.NewRetrieve().
-			Where(enumeration.MatchKeys(st.Enumeration)).
-			Entry(&made).
-			Exec(ctx, db)).To(Succeed())
-		Expect(made.Name).To(Equal("Valves: value"))
-		Expect(st.Words).To(Equal([]icd.Word{
-			{Text: "OPEN", Entry: made.Entries[0].Key},
-			{Text: "SHUT", Entry: made.Entries[1].Key},
-		}))
+		icdtestutil.ExpectStates(
+			ctx,
+			db,
+			enumerationSvc,
+			ic.Messages[0].Payload.Variant.(icd.JSONPayload).Fields[0],
+			"Valves: value",
+			enumeration.Entry{Value: 1, Name: "OPEN"},
+			enumeration.Entry{Value: 0, Name: "SHUT"},
+		)
 	})
 })

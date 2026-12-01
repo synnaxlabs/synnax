@@ -70,7 +70,7 @@ func NewMigration(cfg MigrationConfig) gorp.Migration {
 							zap.String("change", change),
 						)
 					}
-					return ic, InternStates(ctx, &ic, old, intern, note)
+					return ic, InternStates(ctx, &ic, old, nil, intern, note)
 				},
 			).Run(ctx, tx, ins)
 		},
@@ -86,11 +86,13 @@ func NewMigration(cfg MigrationConfig) gorp.Migration {
 // drops: a NaN or infinite float, or an integer past 2^53. A repeated label drops. A
 // field with no entries gets no states. On a field with words and a scale or offset,
 // the default becomes its scaled value, and drops when its type cannot hold that value.
-// note receives the path of a field in ic and each change.
+// note receives the path of a field and each change. Field j of message i is at
+// paths[i].fields.j, or at its path in ic when paths is nil.
 func InternStates(
 	ctx context.Context,
 	ic *ICD,
 	old v0.ICD,
+	paths []string,
 	intern Intern,
 	note func(path, change string),
 ) error {
@@ -110,8 +112,12 @@ func InternStates(
 		if !ok || len(p.Fields) != len(oldPayload.Fields) {
 			return errors.Newf("message %s differs from its v0 shape", m.Key)
 		}
+		at := "messages." + strconv.Itoa(i) + ".payload"
+		if paths != nil {
+			at = paths[i]
+		}
 		for j, f := range oldPayload.Fields {
-			path := "messages." + strconv.Itoa(i) + ".payload.fields." + strconv.Itoa(j)
+			path := at + ".fields." + strconv.Itoa(j)
 			if err := internField(
 				ctx,
 				&p.Fields[j],

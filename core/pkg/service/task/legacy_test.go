@@ -35,6 +35,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -1128,32 +1129,26 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 				Where(icd.MatchKeys(uuid.MustParse(as[string](stored["icd"])))).
 				Entry(&ic).
 				Exec(ctx, db)).To(Succeed())
-			// The fixture channels are float64, so the field lifts as a float.
-			var mode icd.FloatJSONField
+			var mode icd.JSONField
 			for _, m := range ic.Messages {
 				for _, f := range as[icd.JSONPayload](m.Payload.Variant).Fields {
 					if f.Base().Name == "fixture_http_mode" {
-						mode = as[icd.FloatJSONField](f.Variant)
+						mode = f
 					}
 				}
 			}
-			Expect(mode.States).ToNot(BeNil())
-			var made enumeration.Enumeration
-			Expect(enumerationSvc.NewRetrieve().
-				Where(enumeration.MatchKeys(mode.States.Enumeration)).
-				Entry(&made).
-				Exec(ctx, db)).To(Succeed())
-			Expect(made.Name).To(Equal(ic.Name + ": fixture_http_mode"))
-			Expect(made.Entries).To(HaveExactElements(
-				SatisfyAll(HaveField("Value", 3.0), HaveField("Name", "faulted")),
-				SatisfyAll(HaveField("Value", 1.0), HaveField("Name", "idle")),
-				SatisfyAll(HaveField("Value", 2.0), HaveField("Name", "running")),
-			))
-			Expect(mode.States.Words).To(Equal([]icd.Word{
-				{Text: "faulted", Entry: made.Entries[0].Key},
-				{Text: "idle", Entry: made.Entries[1].Key},
-				{Text: "running", Entry: made.Entries[2].Key},
-			}))
+			// The fixture channels are float64, so the field lifts as a float.
+			Expect(mode.Variant).To(BeAssignableToTypeOf(icd.FloatJSONField{}))
+			icdtestutil.ExpectStates(
+				ctx,
+				db,
+				enumerationSvc,
+				mode,
+				ic.Name+": fixture_http_mode",
+				enumeration.Entry{Value: 3, Name: "faulted"},
+				enumeration.Entry{Value: 1, Name: "idle"},
+				enumeration.Entry{Value: 2, Name: "running"},
+			)
 		},
 	)
 })

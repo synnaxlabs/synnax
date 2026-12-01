@@ -47,8 +47,8 @@ type change struct{ path, change string }
 
 func jsonBaseOf(name string) v0.JSONBaseField {
 	return v0.JSONBaseField{
-		BaseField: v0.BaseField{Key: uuid.New(), Name: name, Scale: 1},
-		Pointer:   "/" + name,
+		Key: uuid.New(), Name: name, Scale: 1,
+		Pointer: "/" + name,
 	}
 }
 
@@ -129,7 +129,7 @@ var _ = Describe("InternStates", func() {
 	lift := func(ctx SpecContext, old v0.ICD) (v1.ICD, error) {
 		GinkgoHelper()
 		ic := MustSucceed(v1.MigrateICD(ctx, old))
-		err := v1.InternStates(ctx, &ic, old, intern, func(path, c string) {
+		err := v1.InternStates(ctx, &ic, old, nil, intern, func(path, c string) {
 			notes = append(notes, change{path, c})
 		})
 		return ic, err
@@ -257,6 +257,35 @@ var _ = Describe("InternStates", func() {
 			`enum label "OFF" was dropped: it repeats an earlier label`,
 		}}))
 	})
+
+	It(
+		"Should note a field at the path of its message in paths",
+		func(ctx SpecContext) {
+			old := plantOf(
+				v0.FloatJSONField{JSONBaseField: jsonBaseOf("temp")},
+				v0.FloatJSONField{
+					JSONBaseField: jsonBaseOf("mode"),
+					EnumValues: []payload.FloatEntry{
+						{Label: "ON", Value: 1},
+						{Label: "BAD", Value: payload.Float(math.NaN())},
+					},
+				},
+			)
+			ic := MustSucceed(v1.MigrateICD(ctx, old))
+			Expect(v1.InternStates(
+				ctx,
+				&ic,
+				old,
+				[]string{"endpoints.3"},
+				intern,
+				func(path, c string) { notes = append(notes, change{path, c}) },
+			)).To(Succeed())
+			Expect(notes).To(Equal([]change{{
+				"endpoints.3.fields.1",
+				`enum label "BAD" was dropped: its value NaN is not finite`,
+			}}))
+		},
+	)
 
 	DescribeTable("Should give no states to a field with no entries",
 		func(ctx SpecContext, values []payload.FloatEntry) {
@@ -418,7 +447,7 @@ var _ = Describe("InternStates", func() {
 			})
 			field := old.Messages[0].Payload.Variant.(v0.JSONPayload).Fields[0]
 			ic := MustSucceed(v1.MigrateICD(ctx, old))
-			Expect(v1.InternStates(ctx, &ic, old, intern, nil)).To(SatisfyAll(
+			Expect(v1.InternStates(ctx, &ic, old, nil, intern, nil)).To(SatisfyAll(
 				MatchError(refusal),
 				MatchError(
 					"ICD "+old.Key.String()+" field "+field.Base().Key.String()+
@@ -430,16 +459,15 @@ var _ = Describe("InternStates", func() {
 	It("Should fail when the ICD and its v0 shape differ in messages",
 		func(ctx SpecContext) {
 			ic := v1.ICD{Messages: []v1.Message{{Key: uuid.New()}}}
-			Expect(v1.InternStates(ctx, &ic, v0.ICD{}, intern, nil)).To(MatchError(
-				"ICD has 1 messages, but its v0 shape has 0",
-			))
+			Expect(v1.InternStates(ctx, &ic, v0.ICD{}, nil, intern, nil)).
+				To(MatchError("ICD has 1 messages, but its v0 shape has 0"))
 		})
 
 	It("Should fail when a message and its v0 shape differ in fields",
 		func(ctx SpecContext) {
 			old := plantOf(v0.FloatJSONField{JSONBaseField: jsonBaseOf("temp")})
 			ic := MustSucceed(v1.MigrateICD(ctx, plantOf()))
-			Expect(v1.InternStates(ctx, &ic, old, intern, nil)).To(MatchError(
+			Expect(v1.InternStates(ctx, &ic, old, nil, intern, nil)).To(MatchError(
 				"message " + old.Messages[0].Key.String() + " differs from its v0 shape",
 			))
 		})
@@ -455,7 +483,7 @@ var _ = Describe("InternStates", func() {
 				JSONBaseField: jsonBaseOf("temp"),
 			})))
 			field := old.Messages[0].Payload.Variant.(v0.JSONPayload).Fields[0]
-			Expect(v1.InternStates(ctx, &ic, old, intern, nil)).To(MatchError(
+			Expect(v1.InternStates(ctx, &ic, old, nil, intern, nil)).To(MatchError(
 				"ICD " + ic.Key.String() + " field " + field.Base().Key.String() +
 					": field is string, but its v0 shape is float",
 			))

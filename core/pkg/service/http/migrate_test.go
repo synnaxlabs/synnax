@@ -16,7 +16,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -24,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
@@ -169,31 +169,6 @@ var _ = Describe("Task migration", func() {
 		},
 	)
 })
-
-// expectStates checks that f has a word for each of labels, in order, and that the
-// enumeration of its words, named name, holds an entry for each of values.
-func expectStates(
-	ctx context.Context,
-	f icd.JSONField,
-	name string,
-	labels []string,
-	values []float64,
-) {
-	GinkgoHelper()
-	st := icd.StatesOf(f)
-	Expect(st).ToNot(BeNil())
-	var made enumeration.Enumeration
-	Expect(enumerationSvc.NewRetrieve().
-		Where(enumeration.MatchKeys(st.Enumeration)).
-		Entry(&made).
-		Exec(ctx, db)).To(Succeed())
-	Expect(made.Name).To(Equal(name))
-	Expect(lo.Map(made.Entries, func(e enumeration.Entry, _ int) float64 {
-		return e.Value
-	})).To(Equal(values))
-	Expect(lo.Map(st.Words, func(w icd.Word, _ int) string { return w.Text })).
-		To(Equal(labels))
-}
 
 // retrieveICD returns the ICD with key.
 func retrieveICD(ctx context.Context, key icd.Key) icd.ICD {
@@ -357,12 +332,14 @@ var _ = Describe("ICDMigration", func() {
 		Expect(run(ctx)).To(Succeed())
 		ic := retrieveICD(ctx, *read(ctx, key).Endpoints[0].ICD)
 		mode := ic.Messages[0].Payload.Variant.(icd.JSONPayload).Fields[0]
-		expectStates(
+		icdtestutil.ExpectStates(
 			ctx,
+			db,
+			enumerationSvc,
 			mode,
 			"Tank farm: mode",
-			[]string{"idle", "running"},
-			[]float64{1, 2},
+			enumeration.Entry{Value: 1, Name: "idle"},
+			enumeration.Entry{Value: 2, Name: "running"},
 		)
 		Expect(mode.Variant.(icd.FloatJSONField).Default).
 			To(HaveValue(BeEquivalentTo(2)))
@@ -541,12 +518,14 @@ var _ = Describe("WriteICDMigration", func() {
 		Expect(run(ctx)).To(Succeed())
 		ic := retrieveICD(ctx, *read(ctx, key).Endpoints[0].ICD)
 		value := ic.Messages[0].Payload.Variant.(icd.JSONPayload).Fields[0]
-		expectStates(
+		icdtestutil.ExpectStates(
 			ctx,
+			db,
+			enumerationSvc,
 			value,
 			"Valves: value",
-			[]string{"OPEN", "SHUT"},
-			[]float64{1, 0},
+			enumeration.Entry{Value: 1, Name: "OPEN"},
+			enumeration.Entry{Value: 0, Name: "SHUT"},
 		)
 	})
 })
