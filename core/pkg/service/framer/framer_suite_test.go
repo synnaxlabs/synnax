@@ -56,6 +56,7 @@ func newFramerConfig(ctx context.Context, n testutil.Node) framer.ServiceConfig 
 	channelSvc := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: n.Channel,
 		TS:      n.Storage.TS,
+		Framer:  n.Framer,
 		DB:      n.DB,
 		HostKey: n.Identity.HostKey,
 		Status:  statusSvc,
