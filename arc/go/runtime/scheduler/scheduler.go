@@ -189,17 +189,7 @@ type Scheduler struct {
 }
 
 // ErrorHandler receives errors raised by node execution.
-type ErrorHandler interface {
-	HandleError(ctx context.Context, nodeKey string, err error)
-}
-
-// ErrorHandlerFunc adapts an ordinary function to the ErrorHandler interface.
-type ErrorHandlerFunc func(ctx context.Context, nodeKey string, err error)
-
-// HandleError implements ErrorHandler.
-func (f ErrorHandlerFunc) HandleError(ctx context.Context, nodeKey string, err error) {
-	f(ctx, nodeKey, err)
-}
+type ErrorHandler func(ctx context.Context, nodeKey string, err error)
 
 // ScopeHandler receives the path of each active top-level scope of a program, in
 // program order. A path is the key of the top-level scope, then the key of each active
@@ -582,7 +572,7 @@ func (s *Scheduler) reserveStamps(n int) telem.TimeStamp {
 
 func (s *Scheduler) reportError(err error) {
 	if s.errorHandler != nil {
-		s.errorHandler.HandleError(s.nodeCtx.Context, s.currNode.key, err)
+		s.errorHandler(s.nodeCtx.Context, s.currNode.key, err)
 	}
 }
 

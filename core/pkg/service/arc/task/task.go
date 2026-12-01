@@ -469,23 +469,19 @@ func (t *impl) newScheduler(
 		return err
 	}
 	logs := drt.errorLogs
-	sched.SetErrorHandler(
-		scheduler.ErrorHandlerFunc(
-			func(ctx context.Context, nodeKey string, err error) {
-				text := err.Error()
-				skipped, ok := logs.nodes[nodeKey].take(text, logs.now)
-				if ok {
-					t.factoryCfg.L.Warn("runtime error in arc node",
-						zap.String("node", nodeKey),
-						zap.Stringer("task", t.task.Key),
-						zap.Int("skipped", skipped),
-						zap.Error(err),
-					)
-				}
-				t.setRuntimeError(ctx, nodeKey, err)
-			},
-		),
-	)
+	sched.SetErrorHandler(func(ctx context.Context, nodeKey string, err error) {
+		text := err.Error()
+		skipped, ok := logs.nodes[nodeKey].take(text, logs.now)
+		if ok {
+			t.factoryCfg.L.Warn("runtime error in arc node",
+				zap.String("node", nodeKey),
+				zap.Stringer("task", t.task.Key),
+				zap.Int("skipped", skipped),
+				zap.Error(err),
+			)
+		}
+		t.setRuntimeError(ctx, nodeKey, err)
+	})
 	sched.SetScopeHandler(scopes.put)
 	drt.scheduler = sched
 	return nil

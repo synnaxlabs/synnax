@@ -295,9 +295,9 @@ var _ = Describe("Runtime harness", func() {
 		)
 		defer h.Close(ctx)
 		var errs []error
-		h.scheduler.SetErrorHandler(scheduler.ErrorHandlerFunc(
+		h.scheduler.SetErrorHandler(
 			func(_ context.Context, _ string, err error) { errs = append(errs, err) },
-		))
+		)
 		h.Ingest(100, telem.NewSeriesV[float32](3))
 		h.Tick(ctx, telem.Millisecond)
 		Expect(errs).To(BeEmpty())

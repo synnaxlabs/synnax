@@ -174,13 +174,11 @@ func newCalculator(
 		failed:    cfg.Failed,
 		budget:    budget,
 	}
-	sched.SetErrorHandler(scheduler.ErrorHandlerFunc(
-		func(_ context.Context, _ string, err error) {
-			if c.err == nil {
-				c.err = err
-			}
-		},
-	))
+	sched.SetErrorHandler(func(_ context.Context, _ string, err error) {
+		if c.err == nil {
+			c.err = err
+		}
+	})
 	return c
 }
 

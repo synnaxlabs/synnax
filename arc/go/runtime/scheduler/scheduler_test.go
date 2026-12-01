@@ -89,15 +89,15 @@ func (m *MockNode) IsOutputTruthy(idx int) bool {
 // runs.
 func markOnNext(ctx node.Context) { ctx.MarkChanged(0) }
 
-// MockErrorHandler collects scheduler-reported errors for assertion.
-type MockErrorHandler struct {
+// errorRecorder collects scheduler-reported errors for assertion.
+type errorRecorder struct {
 	Errors []struct {
 		Err     error
 		NodeKey string
 	}
 }
 
-func (h *MockErrorHandler) HandleError(_ context.Context, nodeKey string, err error) {
+func (h *errorRecorder) record(_ context.Context, nodeKey string, err error) {
 	h.Errors = append(h.Errors, struct {
 		Err     error
 		NodeKey string
@@ -579,8 +579,8 @@ var _ = Describe("Scheduler", func() {
 				rootScope(ir.Member{NodeKey: new("A")}),
 			)
 			s := build(prog)
-			h := &MockErrorHandler{}
-			s.SetErrorHandler(h)
+			h := &errorRecorder{}
+			s.SetErrorHandler(h.record)
 			s.Next(
 				ctx,
 				node.Cycle{Elapsed: telem.Microsecond, Reason: node.ReasonTimerTick},
@@ -1988,8 +1988,8 @@ var _ = Describe("Scheduler", func() {
 					),
 				)
 				s := build(prog)
-				h := &MockErrorHandler{}
-				s.SetErrorHandler(h)
+				h := &errorRecorder{}
+				s.SetErrorHandler(h.record)
 				s.Next(
 					ctx,
 					node.Cycle{
@@ -2015,8 +2015,8 @@ var _ = Describe("Scheduler", func() {
 				rootScope(ir.Member{NodeKey: new("A")}, ir.Member{NodeKey: new("B")}),
 			)
 			s := build(prog)
-			h := &MockErrorHandler{}
-			s.SetErrorHandler(h)
+			h := &errorRecorder{}
+			s.SetErrorHandler(h.record)
 			s.Next(
 				ctx,
 				node.Cycle{Elapsed: telem.Microsecond, Reason: node.ReasonTimerTick},
