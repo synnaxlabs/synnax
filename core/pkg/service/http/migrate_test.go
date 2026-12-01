@@ -331,7 +331,8 @@ var _ = Describe("ICDMigration", func() {
 		})
 		Expect(run(ctx)).To(Succeed())
 		ic := retrieveICD(ctx, *read(ctx, key).Endpoints[0].ICD)
-		mode := ic.Messages[0].Payload.Variant.(icd.JSONPayload).Fields[0]
+		p, ok := ic.Messages[0].Payload.Variant.(icd.JSONPayload)
+		mode := MustBeOk(p, ok).Fields[0]
 		icdtestutil.ExpectStates(
 			ctx,
 			db,
@@ -341,8 +342,8 @@ var _ = Describe("ICDMigration", func() {
 			enumeration.Entry{Value: 1, Name: "idle"},
 			enumeration.Entry{Value: 2, Name: "running"},
 		)
-		Expect(mode.Variant.(icd.FloatJSONField).Default).
-			To(HaveValue(BeEquivalentTo(2)))
+		f, ok := mode.Variant.(icd.FloatJSONField)
+		Expect(MustBeOk(f, ok).Default).To(HaveValue(BeEquivalentTo(2)))
 	})
 
 	It("Should lift two index fields, note them, and refuse a later save", func(
@@ -517,7 +518,8 @@ var _ = Describe("WriteICDMigration", func() {
 		)
 		Expect(run(ctx)).To(Succeed())
 		ic := retrieveICD(ctx, *read(ctx, key).Endpoints[0].ICD)
-		value := ic.Messages[0].Payload.Variant.(icd.JSONPayload).Fields[0]
+		p, ok := ic.Messages[0].Payload.Variant.(icd.JSONPayload)
+		value := MustBeOk(p, ok).Fields[0]
 		icdtestutil.ExpectStates(
 			ctx,
 			db,

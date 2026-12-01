@@ -12,6 +12,7 @@ package v1_test
 import (
 	"context"
 	"encoding/hex"
+	"io/fs"
 	"math"
 	"os"
 	"strconv"
@@ -496,7 +497,7 @@ var _ = Describe("InternStates", func() {
 // loadReleased returns the ICD that a core/v0.62.0 Core stored in the named file.
 func loadReleased(name string) v0.ICD {
 	GinkgoHelper()
-	raw := MustSucceed(os.ReadFile("../../testdata/released/v0.62.0/" + name))
+	raw := MustSucceed(fs.ReadFile(os.DirFS("../../testdata/released/v0.62.0"), name))
 	b := MustSucceed(hex.DecodeString(strings.ReplaceAll(string(raw), "\n", "")))
 	var ic v0.ICD
 	Expect(orc.Codec.Decode(b, &ic)).To(Succeed())
