@@ -254,16 +254,17 @@ describe("NI device", async () => {
 
     it("should write the identity group and keep the configuration", async () => {
       const d = await create();
+      const serial = id.create();
       const stored = await client.ni.devices.update(d.key, {
         group: "identity",
         rack: rack.key,
-        serial: "01ABCDEF",
+        serial,
         resourceName: d.resourceName,
         model: "PXIe-4302",
         alias: "PXI1Slot2",
       });
       const retrieved = await client.ni.devices.retrieve({ key: d.key });
-      expect(retrieved.serial).toBe("01ABCDEF");
+      expect(retrieved.serial).toBe(serial);
       expect(retrieved.alias).toBe("PXI1Slot2");
       expect(retrieved.model).toBe("PXIe-4302");
       expect(retrieved.name).toBe(d.name);
@@ -359,17 +360,18 @@ describe("NI device", async () => {
         chassis.key,
       );
       const send = spyOnSend(other);
+      const serial = id.create();
       await client.ni.devices.update(d.key, {
         group: "identity",
         rack: rack.key,
-        serial: "NULLCHASSIS",
+        serial,
         resourceName: d.resourceName,
         model: d.model,
         alias: d.alias,
       });
       await expect
         .poll(() => expectLive(other.ni.devices.watch(d.key).getCached()).serial)
-        .toBe("NULLCHASSIS");
+        .toBe(serial);
       send.mockRestore();
       expect(
         expectLive(other.ni.devices.watch(d.key).getCached()).chassis,
@@ -423,9 +425,10 @@ describe("NI device", async () => {
       await other.ni.devices.retrieve({ key: d.key });
       await waitForStreamLive(other.connection);
       const seen: Array<[query.SetOrigin, boolean]> = [];
-      const stop = other.ni.devices.onSet((_, origin, added) =>
-        seen.push([origin, added]),
-      );
+      // Other spec files create devices on the same Core at the same time.
+      const stop = other.ni.devices.onSet((device, origin, added) => {
+        if (device.key === d.key) seen.push([origin, added]);
+      });
       await client.ni.devices.update(d.key, configuration("Added"));
       await expect.poll(() => seen).toContainEqual(["stream", false]);
       expect(seen.some(([, added]) => added)).toBe(false);
@@ -445,10 +448,12 @@ describe("NI device", async () => {
     });
 
     it("should report a device this client creates with the local origin", async () => {
-      const seen: query.SetOrigin[] = [];
-      const stop = client.ni.devices.onSet((_, origin) => seen.push(origin));
-      await create();
-      expect(seen[0]).toBe("local");
+      const seen: Array<[string, query.SetOrigin]> = [];
+      const stop = client.ni.devices.onSet((device, origin) =>
+        seen.push([device.key, origin]),
+      );
+      const d = await create();
+      expect(seen.find(([key]) => key === d.key)?.[1]).toBe("local");
       stop();
     });
 

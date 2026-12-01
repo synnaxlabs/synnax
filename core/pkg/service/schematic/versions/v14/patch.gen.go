@@ -45,6 +45,22 @@ func (e *Edge) Patch(c patch.Cursor) error {
 func (e *Edge) PatchKey() string { return e.Key }
 
 // Patch applies the path action at c, which is not done, to the value.
+func (el *EdgeLabel) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "text":
+		return patch.Value(&el.Text, c.Next())
+	case "level":
+		return patch.Defaulted(&el.Level, c.Next(), func(def *EdgeLabel) {
+			el.Level = def.Level
+		})
+	case "positions":
+		return patch.Value(&el.Positions, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
 func (n *Node) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "config":
@@ -154,19 +170,6 @@ func (ec *EdgeConfig) Patch(c patch.Cursor) error {
 		}
 		ec.Variant = v
 		return nil
-	case SecondaryEdgeConfig:
-		c, ok := c.Guard("variant", "secondary")
-		if !ok {
-			return nil
-		}
-		if c.Segment() == "variant" {
-			return patch.Discriminator(ec, c)
-		}
-		if err := v.Patch(c); err != nil {
-			return err
-		}
-		ec.Variant = v
-		return nil
 	case JacketedEdgeConfig:
 		c, ok := c.Guard("variant", "jacketed")
 		if !ok {
@@ -219,6 +222,45 @@ func (ec *EdgeConfig) Patch(c patch.Cursor) error {
 		}
 		ec.Variant = v
 		return nil
+	case ConnectionEdgeConfig:
+		c, ok := c.Guard("variant", "connection")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "variant" {
+			return patch.Discriminator(ec, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		ec.Variant = v
+		return nil
+	case HoseEdgeConfig:
+		c, ok := c.Guard("variant", "hose")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "variant" {
+			return patch.Discriminator(ec, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		ec.Variant = v
+		return nil
+	case CapillaryEdgeConfig:
+		c, ok := c.Guard("variant", "capillary")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "variant" {
+			return patch.Discriminator(ec, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		ec.Variant = v
+		return nil
 	default:
 		return patch.Absent(ec, c, "variant")
 	}
@@ -243,6 +285,15 @@ func (pec *PipeEdgeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&pec.SegmentedEdgeConfig.StrokeWidth, c.Next(), func(def *PipeEdgeConfig) {
 			pec.SegmentedEdgeConfig.StrokeWidth = def.SegmentedEdgeConfig.StrokeWidth
 		})
+	case "bends":
+		return patch.Value(&pec.SegmentedEdgeConfig.Bends, c.Next())
+	case "label":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&pec.SegmentedEdgeConfig.Label, c, func(def *PipeEdgeConfig) {
+				pec.SegmentedEdgeConfig.Label = def.SegmentedEdgeConfig.Label
+			})
+		}
+		return pec.SegmentedEdgeConfig.Label.Patch(c)
 	default:
 		return c.UnknownField()
 	}
@@ -267,30 +318,15 @@ func (eec *ElectricEdgeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&eec.SegmentedEdgeConfig.StrokeWidth, c.Next(), func(def *ElectricEdgeConfig) {
 			eec.SegmentedEdgeConfig.StrokeWidth = def.SegmentedEdgeConfig.StrokeWidth
 		})
-	default:
-		return c.UnknownField()
-	}
-}
-
-// Patch applies the path action at c, which is not done, to the value.
-func (sec *SecondaryEdgeConfig) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "stroke_color":
-		if c = c.Next(); c.Done() || sec.SegmentedEdgeConfig.StrokeColor == nil {
-			return patch.OptionalValue(&sec.SegmentedEdgeConfig.StrokeColor, c)
+	case "bends":
+		return patch.Value(&eec.SegmentedEdgeConfig.Bends, c.Next())
+	case "label":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&eec.SegmentedEdgeConfig.Label, c, func(def *ElectricEdgeConfig) {
+				eec.SegmentedEdgeConfig.Label = def.SegmentedEdgeConfig.Label
+			})
 		}
-		next := *sec.SegmentedEdgeConfig.StrokeColor
-		if err := next.Patch(c); err != nil {
-			return err
-		}
-		sec.SegmentedEdgeConfig.StrokeColor = &next
-		return nil
-	case "segments":
-		return patch.Value(&sec.SegmentedEdgeConfig.Segments, c.Next())
-	case "stroke_width":
-		return patch.Defaulted(&sec.SegmentedEdgeConfig.StrokeWidth, c.Next(), func(def *SecondaryEdgeConfig) {
-			sec.SegmentedEdgeConfig.StrokeWidth = def.SegmentedEdgeConfig.StrokeWidth
-		})
+		return eec.SegmentedEdgeConfig.Label.Patch(c)
 	default:
 		return c.UnknownField()
 	}
@@ -315,6 +351,15 @@ func (jec *JacketedEdgeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&jec.SegmentedEdgeConfig.StrokeWidth, c.Next(), func(def *JacketedEdgeConfig) {
 			jec.SegmentedEdgeConfig.StrokeWidth = def.SegmentedEdgeConfig.StrokeWidth
 		})
+	case "bends":
+		return patch.Value(&jec.SegmentedEdgeConfig.Bends, c.Next())
+	case "label":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&jec.SegmentedEdgeConfig.Label, c, func(def *JacketedEdgeConfig) {
+				jec.SegmentedEdgeConfig.Label = def.SegmentedEdgeConfig.Label
+			})
+		}
+		return jec.SegmentedEdgeConfig.Label.Patch(c)
 	default:
 		return c.UnknownField()
 	}
@@ -339,6 +384,15 @@ func (hec *HydraulicEdgeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&hec.SegmentedEdgeConfig.StrokeWidth, c.Next(), func(def *HydraulicEdgeConfig) {
 			hec.SegmentedEdgeConfig.StrokeWidth = def.SegmentedEdgeConfig.StrokeWidth
 		})
+	case "bends":
+		return patch.Value(&hec.SegmentedEdgeConfig.Bends, c.Next())
+	case "label":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&hec.SegmentedEdgeConfig.Label, c, func(def *HydraulicEdgeConfig) {
+				hec.SegmentedEdgeConfig.Label = def.SegmentedEdgeConfig.Label
+			})
+		}
+		return hec.SegmentedEdgeConfig.Label.Patch(c)
 	default:
 		return c.UnknownField()
 	}
@@ -363,6 +417,15 @@ func (pec *PneumaticEdgeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&pec.SegmentedEdgeConfig.StrokeWidth, c.Next(), func(def *PneumaticEdgeConfig) {
 			pec.SegmentedEdgeConfig.StrokeWidth = def.SegmentedEdgeConfig.StrokeWidth
 		})
+	case "bends":
+		return patch.Value(&pec.SegmentedEdgeConfig.Bends, c.Next())
+	case "label":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&pec.SegmentedEdgeConfig.Label, c, func(def *PneumaticEdgeConfig) {
+				pec.SegmentedEdgeConfig.Label = def.SegmentedEdgeConfig.Label
+			})
+		}
+		return pec.SegmentedEdgeConfig.Label.Patch(c)
 	default:
 		return c.UnknownField()
 	}
@@ -387,6 +450,114 @@ func (dec *DataEdgeConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&dec.SegmentedEdgeConfig.StrokeWidth, c.Next(), func(def *DataEdgeConfig) {
 			dec.SegmentedEdgeConfig.StrokeWidth = def.SegmentedEdgeConfig.StrokeWidth
 		})
+	case "bends":
+		return patch.Value(&dec.SegmentedEdgeConfig.Bends, c.Next())
+	case "label":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&dec.SegmentedEdgeConfig.Label, c, func(def *DataEdgeConfig) {
+				dec.SegmentedEdgeConfig.Label = def.SegmentedEdgeConfig.Label
+			})
+		}
+		return dec.SegmentedEdgeConfig.Label.Patch(c)
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (cec *ConnectionEdgeConfig) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "stroke_color":
+		if c = c.Next(); c.Done() || cec.SegmentedEdgeConfig.StrokeColor == nil {
+			return patch.OptionalValue(&cec.SegmentedEdgeConfig.StrokeColor, c)
+		}
+		next := *cec.SegmentedEdgeConfig.StrokeColor
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		cec.SegmentedEdgeConfig.StrokeColor = &next
+		return nil
+	case "segments":
+		return patch.Value(&cec.SegmentedEdgeConfig.Segments, c.Next())
+	case "stroke_width":
+		return patch.Defaulted(&cec.SegmentedEdgeConfig.StrokeWidth, c.Next(), func(def *ConnectionEdgeConfig) {
+			cec.SegmentedEdgeConfig.StrokeWidth = def.SegmentedEdgeConfig.StrokeWidth
+		})
+	case "bends":
+		return patch.Value(&cec.SegmentedEdgeConfig.Bends, c.Next())
+	case "label":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&cec.SegmentedEdgeConfig.Label, c, func(def *ConnectionEdgeConfig) {
+				cec.SegmentedEdgeConfig.Label = def.SegmentedEdgeConfig.Label
+			})
+		}
+		return cec.SegmentedEdgeConfig.Label.Patch(c)
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (hec *HoseEdgeConfig) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "stroke_color":
+		if c = c.Next(); c.Done() || hec.SegmentedEdgeConfig.StrokeColor == nil {
+			return patch.OptionalValue(&hec.SegmentedEdgeConfig.StrokeColor, c)
+		}
+		next := *hec.SegmentedEdgeConfig.StrokeColor
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		hec.SegmentedEdgeConfig.StrokeColor = &next
+		return nil
+	case "segments":
+		return patch.Value(&hec.SegmentedEdgeConfig.Segments, c.Next())
+	case "stroke_width":
+		return patch.Defaulted(&hec.SegmentedEdgeConfig.StrokeWidth, c.Next(), func(def *HoseEdgeConfig) {
+			hec.SegmentedEdgeConfig.StrokeWidth = def.SegmentedEdgeConfig.StrokeWidth
+		})
+	case "bends":
+		return patch.Value(&hec.SegmentedEdgeConfig.Bends, c.Next())
+	case "label":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&hec.SegmentedEdgeConfig.Label, c, func(def *HoseEdgeConfig) {
+				hec.SegmentedEdgeConfig.Label = def.SegmentedEdgeConfig.Label
+			})
+		}
+		return hec.SegmentedEdgeConfig.Label.Patch(c)
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (cec *CapillaryEdgeConfig) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "stroke_color":
+		if c = c.Next(); c.Done() || cec.SegmentedEdgeConfig.StrokeColor == nil {
+			return patch.OptionalValue(&cec.SegmentedEdgeConfig.StrokeColor, c)
+		}
+		next := *cec.SegmentedEdgeConfig.StrokeColor
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		cec.SegmentedEdgeConfig.StrokeColor = &next
+		return nil
+	case "segments":
+		return patch.Value(&cec.SegmentedEdgeConfig.Segments, c.Next())
+	case "stroke_width":
+		return patch.Defaulted(&cec.SegmentedEdgeConfig.StrokeWidth, c.Next(), func(def *CapillaryEdgeConfig) {
+			cec.SegmentedEdgeConfig.StrokeWidth = def.SegmentedEdgeConfig.StrokeWidth
+		})
+	case "bends":
+		return patch.Value(&cec.SegmentedEdgeConfig.Bends, c.Next())
+	case "label":
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&cec.SegmentedEdgeConfig.Label, c, func(def *CapillaryEdgeConfig) {
+				cec.SegmentedEdgeConfig.Label = def.SegmentedEdgeConfig.Label
+			})
+		}
+		return cec.SegmentedEdgeConfig.Label.Patch(c)
 	default:
 		return c.UnknownField()
 	}

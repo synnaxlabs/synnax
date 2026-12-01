@@ -16,6 +16,7 @@ import (
 	"encoding/json/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/net"
@@ -27,28 +28,6 @@ import (
 
 // Key uniquely identifies an HTTP server.
 type Key = versions.Key
-
-// Scheme is the URL scheme that the Driver reaches a server with.
-type Scheme = versions.Scheme
-
-// SchemeVariant is implemented by every Scheme variant.
-type SchemeVariant = versions.SchemeVariant
-
-// SchemeType is the "type" value that selects a variant of Scheme.
-type SchemeType = versions.SchemeType
-
-const (
-	// HTTPSSchemeType sends requests over TLS.
-	HTTPSSchemeType SchemeType = versions.HTTPSSchemeType
-	// HTTPSchemeType sends requests in plain text.
-	HTTPSchemeType SchemeType = versions.HTTPSchemeType
-)
-
-// HTTPSScheme sends requests over TLS.
-type HTTPSScheme = versions.HTTPSScheme
-
-// HTTPScheme sends requests in plain text.
-type HTTPScheme = versions.HTTPScheme
 
 // Auth holds the credentials that the Driver sends with each request.
 type Auth = versions.Auth
@@ -170,10 +149,10 @@ type Identity struct {
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the server.
 	Name string `json:"name" msgpack:"name"`
-	// Scheme is the URL scheme that the Driver reaches the server with.
-	Scheme Scheme `json:"scheme" msgpack:"scheme"`
-	// Address is the address of the server. An absent port takes the default of the
-	// scheme.
+	// Transport is how the Driver connects to the server: in plain text or over TLS.
+	Transport tls.Transport `json:"transport" msgpack:"transport"`
+	// Address is the address of the server. An absent port takes 443 over TLS and 80 in
+	// plain text.
 	Address net.Address `json:"address" msgpack:"address"`
 	// BasePath is the path that prefixes the path of every request.
 	BasePath string `json:"base_path" msgpack:"base_path"`
@@ -190,7 +169,11 @@ type Identity struct {
 // SetDefaults sets every field that has a schema default to that default.
 func (i *Identity) SetDefaults() {
 	i.HealthCheck.SetDefaults()
-	i.Scheme.Variant = HTTPSScheme{}
+	{
+		v0 := tls.TLSTransport{}
+		v0.SetDefaults()
+		i.Transport.Variant = v0
+	}
 	i.Timeout = 1000000000
 	i.MaxConcurrentRequests = 6
 	i.Auth.Variant = NoneAuth{}
@@ -207,7 +190,7 @@ func (i Identity) Validate() error {
 	v.LessThanEq("timeout", i.Timeout, 3600000000000)
 	v.GreaterThanEq("max_concurrent_requests", i.MaxConcurrentRequests, 1)
 	v.LessThanEq("max_concurrent_requests", i.MaxConcurrentRequests, 64)
-	v.Exec(func() error { return validate.PathedError(i.Scheme.Validate(), "scheme") })
+	v.Exec(func() error { return validate.PathedError(i.Transport.Validate(), "transport") })
 	v.Exec(func() error { return validate.PathedError(i.Address.Validate(), "address") })
 	v.Exec(func() error { return validate.PathedError(i.Auth.Validate(), "auth") })
 	v.Exec(func() error { return validate.PathedError(i.HealthCheck.Validate(), "health_check") })

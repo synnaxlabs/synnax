@@ -40,7 +40,7 @@ const lockedNode = (key: string): Node => ({
 
 // Wraps Grid in a ReactFlowProvider (the lock gate reads the node store) and a
 // Haul.Provider so drag-and-drop has a context, inside `data-id={nodeKey}` so
-// reflowPane's selectNode lookup can resolve.
+// the node lookup that lays a node out again can resolve.
 const GridHost = ({ children, initialNodes, ...rest }: GridHostProps): ReactElement => (
   <ReactFlowProvider initialNodes={initialNodes}>
     <Haul.Provider>
@@ -345,34 +345,25 @@ describe("Grid editable transitions", () => {
     expect(getByTestId("x").getAttribute("draggable")).toBeNull();
   });
 
-  it("should not throw when the parent pane is missing from the ancestry", () => {
-    // selectNode must succeed (so we wrap in data-id), but .react-flow__pane
-    // is intentionally absent: reflowPane should silently skip in that case.
-    const { getByTestId, rerender } = render(
-      <ReactFlowProvider>
-        <Haul.Provider>
-          <div data-id={NODE_KEY}>
-            <Grid.Grid editable={false} nodeKey={NODE_KEY}>
-              <span data-testid="body">body</span>
-            </Grid.Grid>
-          </div>
-        </Haul.Provider>
-      </ReactFlowProvider>,
+  it("should lay out only its own node again when it becomes editable", () => {
+    const { getByTestId, container } = render(
+      <Toggle>
+        <span data-testid="body">body</span>
+      </Toggle>,
     );
-    expect(getByTestId("body")).toBeTruthy();
-    expect(() =>
-      rerender(
-        <ReactFlowProvider>
-          <Haul.Provider>
-            <div data-id={NODE_KEY}>
-              <Grid.Grid editable nodeKey={NODE_KEY}>
-                <span data-testid="body">body</span>
-              </Grid.Grid>
-            </div>
-          </Haul.Provider>
-        </ReactFlowProvider>,
-      ),
-    ).not.toThrow();
+    const pane = container.querySelector(".react-flow__pane") as HTMLElement;
+    const node = container.querySelector(`[data-id="${NODE_KEY}"]`) as HTMLElement;
+    const observer = new MutationObserver(() => {});
+    observer.observe(pane, {
+      attributes: true,
+      subtree: true,
+      attributeFilter: ["style"],
+    });
+    fireEvent.click(getByTestId("toggle"));
+    const changed = observer.takeRecords().map((r) => r.target);
+    observer.disconnect();
+    expect(changed).toContain(node);
+    expect(changed).not.toContain(pane);
   });
 });
 

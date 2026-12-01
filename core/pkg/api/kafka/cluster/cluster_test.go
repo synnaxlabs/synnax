@@ -10,6 +10,8 @@
 package cluster_test
 
 import (
+	"bytes"
+	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -19,7 +21,6 @@ import (
 	apicluster "github.com/synnaxlabs/synnax/pkg/api/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -36,7 +37,6 @@ import (
 var (
 	clusterType = resource.ID{Type: resource.TypeKafkaCluster}
 	statusType  = resource.ID{Type: resource.TypeStatus}
-	channelType = resource.ID{Type: resource.TypeChannel}
 	allWrites   = []access.Action{
 		access.ActionCreate,
 		access.ActionUpdate,
@@ -275,6 +275,117 @@ var _ = Describe("Service", func() {
 			))
 			Expect(res.Clusters).To(BeEmpty())
 		})
+
+		Describe("Order", func() {
+			var (
+				prefix string
+				byName []cluster.Key
+			)
+			BeforeEach(func(ctx SpecContext) {
+				prefix = uuid.New().String()
+				named := func(name string) cluster.Key {
+					GinkgoHelper()
+					return createCluster(
+						ctx,
+						func(c *cluster.Cluster) { c.Name = prefix + name },
+					).Key
+				}
+				beta := named("beta")
+				upper := named("Alpha")
+				gamma := named("Gamma")
+				lower := named("alpha")
+				tie := []cluster.Key{upper, lower}
+				// Gorp orders equal names by the trailing bytes of the key.
+				slices.SortFunc(tie, func(a, b cluster.Key) int {
+					slices.Reverse(a[:])
+					slices.Reverse(b[:])
+					return bytes.Compare(a[:], b[:])
+				})
+				byName = []cluster.Key{tie[0], tie[1], beta, gamma}
+				grantRetrieve(ctx)
+			})
+			page := func(ctx SpecContext, order apicluster.Order) []cluster.Key {
+				GinkgoHelper()
+				var (
+					keys  []cluster.Key
+					after *apicluster.Cursor
+				)
+				for {
+					res := MustSucceed(retrieve(
+						testutil.AuthedCtx(ctx, u),
+						apicluster.RetrieveRequest{
+							Where: &cluster.Where{Name: &filter.String{
+								In: []string{
+									prefix + "beta",
+									prefix + "Alpha",
+									prefix + "Gamma",
+									prefix + "alpha",
+								},
+							}},
+							Order: &order,
+							After: after,
+							Limit: new(uint32(1)),
+						},
+					))
+					if len(res.Clusters) == 0 {
+						return keys
+					}
+					last := res.Clusters[len(res.Clusters)-1]
+					keys = append(keys, last.Key)
+					after = &apicluster.Cursor{Key: last.Key, Name: &last.Name}
+				}
+			}
+
+			It("Should page by name, ignoring case", func(ctx SpecContext) {
+				order := apicluster.Order{Field: apicluster.OrderFieldName}
+				Expect(page(ctx, order)).To(Equal(byName))
+			})
+
+			It("Should page by name in descending order", func(ctx SpecContext) {
+				order := apicluster.Order{
+					Field:      apicluster.OrderFieldName,
+					Descending: true,
+				}
+				desc := slices.Clone(byName)
+				slices.Reverse(desc)
+				Expect(page(ctx, order)).To(Equal(desc))
+			})
+
+			DescribeTable("Should reject a request",
+				func(ctx SpecContext, req apicluster.RetrieveRequest, message string) {
+					Expect(
+						retrieve(testutil.AuthedCtx(ctx, u), req),
+					).Error().
+						To(SatisfyAll(
+							BeAssignableToTypeOf(validate.PathError{}),
+							MatchError(message),
+						))
+				},
+				Entry(
+					"that resumes an order without the order's value",
+					apicluster.RetrieveRequest{
+						Order: &apicluster.Order{Field: apicluster.OrderFieldName},
+						After: &apicluster.Cursor{Key: uuid.New()},
+					},
+					"after.name: is required to resume an order by name: validation error",
+				),
+				Entry(
+					"that sorts a search",
+					apicluster.RetrieveRequest{
+						SearchTerm: "Plant",
+						Order:      &apicluster.Order{Field: apicluster.OrderFieldName},
+					},
+					"order: a search sorts by relevance: validation error",
+				),
+				Entry(
+					"that sorts by an unknown field",
+					apicluster.RetrieveRequest{
+						Order: &apicluster.Order{Field: "color"},
+					},
+					`order.field: "color" is not a field to sort by: validation error`,
+				),
+			)
+		})
 	})
 
 	Describe("Create", func() {
@@ -341,70 +452,35 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	Describe("Update", func() {
-		rename := func(s cluster.Cluster) apicluster.UpdateRequest {
-			return apicluster.UpdateRequest{
-				Key: s.Key,
-				Update: cluster.Update{Variant: cluster.IdentityUpdate{
-					Identity: cluster.Identity{
-						Rack:      s.Rack,
-						Name:      "Renamed",
-						Brokers:   s.Brokers,
-						Transport: s.Transport,
-						Auth:      s.Auth,
-					},
-				}},
-			}
+	Describe("Dispatch", func() {
+		set := func(path []string, value any) cluster.Action {
+			return cluster.NewSetAction(cluster.SetPayload{Path: path, Value: value})
+		}
+		request := func(
+			key cluster.Key,
+			acts ...cluster.Action,
+		) apicluster.DispatchRequest {
+			return apicluster.DispatchRequest{Key: key, Actions: acts}
 		}
 
-		It("Should write only the identity group", func(ctx SpecContext) {
-			chs := MustSucceed(channeltestutil.CreateVirtual(ctx, db, svc.Channel, 2))
-			s := createCluster(ctx, func(s *cluster.Cluster) {
-				s.Reads = []cluster.Read{{
-					Topic:   "plant",
-					Message: uuid.New(),
-					Index:   chs[0],
-					Channel: chs[1],
-				}}
-			})
-			grantWrites(ctx, s.Rack)
-			grant(ctx, u, []access.Action{access.ActionRetrieve}, channelType)
-			MustSucceed(update(testutil.AuthedCtx(ctx, u), rename(s)))
-			got := retrieveCluster(ctx, s.Key)
-			Expect(got.Name).To(Equal("Renamed"))
-			Expect(got.Reads).To(Equal(s.Reads))
-		})
-
-		// readsOf returns one read of the channels chs.
-		readsOf := func(chs []channel.Key) []cluster.Read {
-			return []cluster.Read{{
-				Topic:     "plant",
-				RecordKey: new("pump"),
-				Message:   uuid.UUID{1},
-				Index:     chs[0],
-				Channel:   chs[1],
-			}}
-		}
-		// bindReads returns an update that replaces the reads of s with reads.
-		bindReads := func(s cluster.Cluster, reads []cluster.Read) apicluster.UpdateRequest {
-			return apicluster.UpdateRequest{
-				Key: s.Key,
-				Update: cluster.Update{Variant: cluster.ConfigurationUpdate{
-					Configuration: cluster.Configuration{Reads: reads},
-				}},
-			}
-		}
-
-		It("Should write only the configuration group", func(ctx SpecContext) {
-			chs := MustSucceed(channeltestutil.CreateVirtual(ctx, db, svc.Channel, 2))
+		It("Should apply the actions and keep the other fields", func(
+			ctx SpecContext,
+		) {
 			s := createCluster(ctx)
 			grantWrites(ctx, s.Rack)
-			grant(ctx, u, []access.Action{access.ActionRetrieve}, channelType)
-			reads := readsOf(chs)
-			MustSucceed(update(testutil.AuthedCtx(ctx, u), bindReads(s, reads)))
+			brokers := []net.Address{{Host: "kafka-2.example.com"}}
+			MustSucceed(dispatch(
+				testutil.AuthedCtx(ctx, u),
+				request(
+					s.Key,
+					set([]string{"name"}, "Renamed"),
+					set([]string{"brokers"}, brokers),
+				),
+			))
 			got := retrieveCluster(ctx, s.Key)
-			Expect(got.Reads).To(Equal(reads))
-			Expect(got.Name).To(Equal(s.Name))
+			Expect(got.Name).To(Equal("Renamed"))
+			Expect(got.Brokers).To(Equal(brokers))
+			Expect(got.Auth).To(Equal(s.Auth))
 		})
 
 		It("Should reject a read of a channel the user cannot retrieve", func(
@@ -413,8 +489,16 @@ var _ = Describe("Service", func() {
 			chs := MustSucceed(channeltestutil.CreateVirtual(ctx, db, svc.Channel, 2))
 			s := createCluster(ctx)
 			grantWrites(ctx, s.Rack)
-			Expect(update(testutil.AuthedCtx(ctx, u), bindReads(s, readsOf(chs)))).
-				Error().To(MatchError(access.ErrDenied))
+			reads := []cluster.Read{{
+				Topic:   "plant",
+				Message: uuid.New(),
+				Index:   chs[0],
+				Channel: chs[1],
+			}}
+			Expect(dispatch(
+				testutil.AuthedCtx(ctx, u),
+				request(s.Key, set([]string{"reads"}, reads)),
+			)).Error().To(MatchError(access.ErrDenied))
 			Expect(retrieveCluster(ctx, s.Key).Reads).To(BeEmpty())
 		})
 
@@ -434,41 +518,23 @@ var _ = Describe("Service", func() {
 				})).To(Succeed())
 			})
 			s := createCluster(ctx)
-			move := apicluster.UpdateRequest{
-				Key: s.Key,
-				Update: cluster.Update{Variant: cluster.IdentityUpdate{
-					Identity: cluster.Identity{
-						Rack:      other.Key,
-						Name:      s.Name,
-						Brokers:   s.Brokers,
-						Transport: s.Transport,
-						Auth:      s.Auth,
-					},
-				}},
-			}
+			move := request(s.Key, set([]string{"rack"}, other.Key))
 			grantWrites(ctx, s.Rack)
-			Expect(update(testutil.AuthedCtx(ctx, u), move)).
+			Expect(dispatch(testutil.AuthedCtx(ctx, u), move)).
 				Error().To(MatchError(access.ErrDenied))
 			grant(ctx, u, []access.Action{access.ActionUpdate}, other.ResourceID())
-			MustSucceed(update(testutil.AuthedCtx(ctx, u), move))
+			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), move))
 			Expect(retrieveCluster(ctx, s.Key).Rack).To(Equal(other.Key))
-		})
-
-		It("Should reject a request with no group", func(ctx SpecContext) {
-			s := createCluster(ctx)
-			grantWrites(ctx, s.Rack)
-			Expect(update(
-				testutil.AuthedCtx(ctx, u),
-				apicluster.UpdateRequest{Key: s.Key},
-			)).Error().To(MatchError(validate.ErrValidation))
 		})
 
 		It("Should reject the request when update is not granted", func(
 			ctx SpecContext,
 		) {
 			s := createCluster(ctx)
-			Expect(update(testutil.AuthedCtx(ctx, u), rename(s))).
-				Error().To(MatchError(access.ErrDenied))
+			Expect(dispatch(
+				testutil.AuthedCtx(ctx, u),
+				request(s.Key, set([]string{"name"}, "Renamed")),
+			)).Error().To(MatchError(access.ErrDenied))
 			Expect(retrieveCluster(ctx, s.Key).Name).To(Equal(s.Name))
 		})
 	})

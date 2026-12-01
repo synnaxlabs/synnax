@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/text"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -86,6 +87,7 @@ var _ = Describe("DecodeImExEnvelope", func() {
 				SegmentedEdgeConfig: versions.SegmentedEdgeConfig{
 					Segments:    []versions.Segment{},
 					StrokeWidth: 2,
+					Label:       versions.EdgeLabel{Level: text.LevelSmall},
 				},
 			},
 		}))

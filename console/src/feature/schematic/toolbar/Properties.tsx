@@ -37,6 +37,7 @@ import {
 import type { ReactElement } from "react";
 
 import { COLOR_FIELDS } from "@/feature/schematic/toolbar/colorFields";
+import { LineSections } from "@/feature/schematic/toolbar/LineSections";
 import { CSS } from "@/platform/css";
 import { Enumeration } from "@/platform/enumeration";
 import { MultiEdit } from "@/platform/multiedit";
@@ -127,23 +128,36 @@ const MultiConfig = ({ configByKey }: MultiElementPropertiesProps): ReactElement
   const parentOf = Schematic.useParentOf();
   const theme = Theming.use();
   const seriesColors = Color.useSeriesValues();
+  const nodesByKey = new Map(selectedNodes.map((n) => [n.key, n]));
   // Grouped symbols never move alone: boxes align, the dispatch fans out to members.
-  const movable = selected.filter((k) => !parentOf.has(k));
+  const movable = selected.filter((k) => nodesByKey.has(k) && !parentOf.has(k));
   // The selection closure includes group configs, so shielding sees locked flags.
   const editableByKey = removeShielded(configByKey, parentOf);
-  const nodesByKey = new Map(selectedNodes.map((n) => [n.key, n]));
+  const symbolsByKey = new Map<string, Schematic.Node.Config>();
+  const linesByKey = new Map<string, Schematic.Edge.Config>();
+  editableByKey.forEach((cfg, key) => {
+    if (Schematic.Node.isConfig(cfg)) symbolsByKey.set(key, cfg);
+    else if (Schematic.Edge.isConfig(cfg)) linesByKey.set(key, cfg);
+  });
+  // Grouped members turn in place, so they rotate when they cannot move alone.
+  const rotatable = [...symbolsByKey.values()].some(
+    (cfg) => "orientation" in cfg && cfg.orientation != null,
+  );
 
   let firstNodeLabel: Schematic.Node.Label.Config | undefined;
-  for (const cfg of editableByKey.values()) {
+  for (const cfg of symbolsByKey.values()) {
     if (!("label" in cfg)) continue;
     firstNodeLabel = cfg.label;
     if (firstNodeLabel != null) break;
   }
 
+  const handleChange = (updates: schematic.SetChangedArgs[]): void =>
+    dispatch(updates.flatMap(schematic.setChanged));
+
   const selection = MultiEdit.selection({
     configs: editableByKey,
     fields: FIELDS,
-    onChange: (updates) => dispatch(updates.flatMap(schematic.setChanged)),
+    onChange: handleChange,
   });
 
   const selectionRefs = Array.from(editableByKey).flatMap(([key, cfg]) =>
@@ -314,7 +328,7 @@ const MultiConfig = ({ configByKey }: MultiElementPropertiesProps): ReactElement
     value: Schematic.Node.Label.Config[K],
   ): void => {
     const updates: schematic.SetChangedArgs[] = [];
-    editableByKey.forEach((base, elKey) => {
+    symbolsByKey.forEach((base, elKey) => {
       if (!("label" in base) || base.label == null) return;
       const label = { ...base.label, [key]: value };
       updates.push({ key: elKey, base, next: { ...base, label } });
@@ -330,101 +344,121 @@ const MultiConfig = ({ configByKey }: MultiElementPropertiesProps): ReactElement
   const hasColors =
     hasStroke || hasFill || hasText || hasColor || selectionRefs.length > 0;
 
+  // Group boxes have no properties, so a locked group with its members has nothing to
+  // edit until it unlocks.
+  const groupsOnly = [...editableByKey.values()].every(
+    (cfg) => cfg.variant === Schematic.Node.GroupBox.VARIANT,
+  );
+  if (groupsOnly && movable.length < 2)
+    return (
+      <Text.Text status="disabled" center>
+        Unlock the group to edit its members.
+      </Text.Text>
+    );
+
   return (
     <Form.Sections x>
-      <Form.Section title="Arrange">
-        <Input.Item label="Align">
-          <Flex.Box x>
-            <Button.Button
-              tooltip="Align symbols vertically"
-              onClick={() => handleAlignAlongDirection("x")}
-            >
-              <Icon.Align.YCenter />
-            </Button.Button>
-            <Button.Button
-              tooltip="Align symbols horizontally"
-              onClick={() => handleAlignAlongDirection("y")}
-            >
-              <Icon.Align.XCenter />
-            </Button.Button>
-            <Divider.Divider direction="y" />
-            <Button.Button
-              tooltip="Align symbols left"
-              onClick={() => handleAlignToLocation("left")}
-            >
-              <Icon.Align.Left />
-            </Button.Button>
-            <Button.Button
-              tooltip="Align symbols top"
-              onClick={() => handleAlignToLocation("top")}
-            >
-              <Icon.Align.Top />
-            </Button.Button>
-            <Button.Button
-              tooltip="Align symbols bottom"
-              onClick={() => handleAlignToLocation("bottom")}
-            >
-              <Icon.Align.Bottom />
-            </Button.Button>
-            <Button.Button
-              tooltip="Align symbols right"
-              onClick={() => handleAlignToLocation("right")}
-            >
-              <Icon.Align.Right />
-            </Button.Button>
-          </Flex.Box>
-        </Input.Item>
-        {selected.length >= 3 && (
-          <Input.Item label="Spacing">
-            <Flex.Box x>
-              <Button.Button
-                tooltip="Distribute symbol spacing horizontally"
-                onClick={() => handleDistribute("x")}
-              >
-                <Icon.Distribute.X />
-              </Button.Button>
-              <Button.Button
-                tooltip="Distribute symbol spacing vertically"
-                onClick={() => handleDistribute("y")}
-              >
-                <Icon.Distribute.Y />
-              </Button.Button>
-            </Flex.Box>
-          </Input.Item>
-        )}
-        <Input.Item label="Rotate">
-          <Flex.Box x>
-            <Button.Button
-              tooltip="Rotate symbols clockwise"
-              onClick={() => handleRotateIndividual("clockwise")}
-            >
-              <Icon.RotateGroup.CW />
-            </Button.Button>
-            <Button.Button
-              tooltip="Rotate symbols counterclockwise"
-              onClick={() => handleRotateIndividual("counterclockwise")}
-            >
-              <Icon.RotateGroup.CCW />
-            </Button.Button>
-          </Flex.Box>
-        </Input.Item>
-        <Input.Item label="Rotate selection">
-          <Flex.Box x>
-            <Button.Button
-              tooltip="Rotate selection clockwise"
-              onClick={() => handleRotateGroup("clockwise")}
-            >
-              <Icon.RotateAroundCenter.CW />
-            </Button.Button>
-            <Button.Button
-              tooltip="Rotate selection counterclockwise"
-              onClick={() => handleRotateGroup("counterclockwise")}
-            >
-              <Icon.RotateAroundCenter.CCW />
-            </Button.Button>
-          </Flex.Box>
-        </Input.Item>
-      </Form.Section>
+      {(movable.length >= 2 || rotatable) && (
+        <Form.Section title="Arrange">
+          {movable.length >= 2 && (
+            <Input.Item label="Align">
+              <Flex.Box x>
+                <Button.Button
+                  tooltip="Align symbols vertically"
+                  onClick={() => handleAlignAlongDirection("x")}
+                >
+                  <Icon.Align.YCenter />
+                </Button.Button>
+                <Button.Button
+                  tooltip="Align symbols horizontally"
+                  onClick={() => handleAlignAlongDirection("y")}
+                >
+                  <Icon.Align.XCenter />
+                </Button.Button>
+                <Divider.Divider direction="y" />
+                <Button.Button
+                  tooltip="Align symbols left"
+                  onClick={() => handleAlignToLocation("left")}
+                >
+                  <Icon.Align.Left />
+                </Button.Button>
+                <Button.Button
+                  tooltip="Align symbols top"
+                  onClick={() => handleAlignToLocation("top")}
+                >
+                  <Icon.Align.Top />
+                </Button.Button>
+                <Button.Button
+                  tooltip="Align symbols bottom"
+                  onClick={() => handleAlignToLocation("bottom")}
+                >
+                  <Icon.Align.Bottom />
+                </Button.Button>
+                <Button.Button
+                  tooltip="Align symbols right"
+                  onClick={() => handleAlignToLocation("right")}
+                >
+                  <Icon.Align.Right />
+                </Button.Button>
+              </Flex.Box>
+            </Input.Item>
+          )}
+          {movable.length >= 3 && (
+            <Input.Item label="Spacing">
+              <Flex.Box x>
+                <Button.Button
+                  tooltip="Distribute symbol spacing horizontally"
+                  onClick={() => handleDistribute("x")}
+                >
+                  <Icon.Distribute.X />
+                </Button.Button>
+                <Button.Button
+                  tooltip="Distribute symbol spacing vertically"
+                  onClick={() => handleDistribute("y")}
+                >
+                  <Icon.Distribute.Y />
+                </Button.Button>
+              </Flex.Box>
+            </Input.Item>
+          )}
+          {rotatable && (
+            <Input.Item label="Rotate">
+              <Flex.Box x>
+                <Button.Button
+                  tooltip="Rotate symbols clockwise"
+                  onClick={() => handleRotateIndividual("clockwise")}
+                >
+                  <Icon.RotateGroup.CW />
+                </Button.Button>
+                <Button.Button
+                  tooltip="Rotate symbols counterclockwise"
+                  onClick={() => handleRotateIndividual("counterclockwise")}
+                >
+                  <Icon.RotateGroup.CCW />
+                </Button.Button>
+              </Flex.Box>
+            </Input.Item>
+          )}
+          {movable.length >= 2 && (
+            <Input.Item label="Rotate selection">
+              <Flex.Box x>
+                <Button.Button
+                  tooltip="Rotate selection clockwise"
+                  onClick={() => handleRotateGroup("clockwise")}
+                >
+                  <Icon.RotateAroundCenter.CW />
+                </Button.Button>
+                <Button.Button
+                  tooltip="Rotate selection counterclockwise"
+                  onClick={() => handleRotateGroup("counterclockwise")}
+                >
+                  <Icon.RotateAroundCenter.CCW />
+                </Button.Button>
+              </Flex.Box>
+            </Input.Item>
+          )}
+        </Form.Section>
+      )}
       {hasColors && (
         <MultiEdit.ColorsSection>
           {hasStroke && (
@@ -550,6 +584,9 @@ const MultiConfig = ({ configByKey }: MultiElementPropertiesProps): ReactElement
             />
           </Input.Item>
         </Form.Section>
+      )}
+      {linesByKey.size > 0 && (
+        <LineSections configs={linesByKey} onChange={handleChange} />
       )}
     </Form.Sections>
   );
