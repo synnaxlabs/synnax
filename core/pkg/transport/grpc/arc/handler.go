@@ -11,9 +11,7 @@ package arc
 
 import (
 	"context"
-	"uuid"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/arc"
@@ -21,7 +19,6 @@ import (
 	arcpb "github.com/synnaxlabs/synnax/pkg/service/arc/pb"
 	"github.com/synnaxlabs/x/errors"
 	xpb "github.com/synnaxlabs/x/pb"
-	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 type (
@@ -29,7 +26,6 @@ type (
 	createResponseTranslator   struct{}
 	retrieveRequestTranslator  struct{}
 	retrieveResponseTranslator struct{}
-	deleteRequestTranslator    struct{}
 	createServer               = grpc.UnaryServer[
 		arc.CreateRequest,
 		*CreateRequest,
@@ -41,12 +37,6 @@ type (
 		*RetrieveRequest,
 		arc.RetrieveResponse,
 		*pb.RetrieveResponse,
-	]
-	deleteServer = grpc.UnaryServer[
-		arc.DeleteRequest,
-		*DeleteRequest,
-		struct{},
-		*emptypb.Empty,
 	]
 )
 
@@ -61,9 +51,6 @@ var (
 		nil,
 	)
 	_ grpc.Translator[arc.RetrieveResponse, *pb.RetrieveResponse] = (*retrieveResponseTranslator)(
-		nil,
-	)
-	_ grpc.Translator[arc.DeleteRequest, *DeleteRequest] = (*deleteRequestTranslator)(
 		nil,
 	)
 )
@@ -149,27 +136,6 @@ func (retrieveResponseTranslator) Backward(
 	return pb.RetrieveResponseFromPB(res)
 }
 
-func (deleteRequestTranslator) Forward(
-	_ context.Context,
-	msg arc.DeleteRequest,
-) (*DeleteRequest, error) {
-	keys := lo.Map(msg.Keys, func(k arc.Key, _ int) string { return k.String() })
-	return &DeleteRequest{Keys: keys}, nil
-}
-
-func (deleteRequestTranslator) Backward(
-	_ context.Context,
-	msg *DeleteRequest,
-) (arc.DeleteRequest, error) {
-	keys, err := lo.MapErr(msg.Keys, func(keyStr string, _ int) (arc.Key, error) {
-		return uuid.Parse(keyStr)
-	})
-	if err != nil {
-		return arc.DeleteRequest{}, err
-	}
-	return arc.DeleteRequest{Keys: keys}, nil
-}
-
 func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	c := &createServer{
 		RequestTranslator:  createRequestTranslator{},
@@ -183,14 +149,7 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 		ServiceDesc:        &ArcRetrieveService_ServiceDesc,
 		Errors:             errs,
 	}
-	d := &deleteServer{
-		RequestTranslator:  deleteRequestTranslator{},
-		ResponseTranslator: grpc.EmptyTranslator{},
-		ServiceDesc:        &ArcDeleteService_ServiceDesc,
-		Errors:             errs,
-	}
 	t.ArcCreate = c
 	t.ArcRetrieve = r
-	t.ArcDelete = d
-	return grpc.CompoundBindableTransport{c, r, d}
+	return grpc.CompoundBindableTransport{c, r}
 }
