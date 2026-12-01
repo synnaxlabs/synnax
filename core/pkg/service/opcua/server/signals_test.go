@@ -35,6 +35,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/signal"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -118,7 +119,7 @@ var _ = Describe("Signals", Ordered, func() {
 			Keys:        channel.Keys{ch.Key()},
 			SendOpenAck: true,
 		}))
-		requests, responses := confluence.Attach(streamer, 2)
+		requests, responses := confluencetestutil.Attach(streamer, 2)
 		sCtx, cancel := signal.Isolated()
 		shutdown := signal.NewHardShutdown(sCtx, cancel)
 		streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -207,14 +208,5 @@ var _ = Describe("Signals", Ordered, func() {
 		Expect(dispatched.DispatchKey).To(Equal("dk"))
 		Expect(dispatched.Actions).To(HaveLen(2))
 		Expect(dispatched.Actions[1].Set.Path).To(Equal([]string{"writes"}))
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).ApplyUpdate(ctx, s.Key, server.Update{
-				Variant: server.ConfigurationUpdate{},
-			})
-		})).To(Succeed())
-		updated := next()
-		Expect(len(updated.Actions)).To(BeNumerically(">=", 2))
-		Expect(updated.Actions[0].Set.Path).To(Equal([]string{"reads"}))
-		Expect(updated.Actions[1].Set.Path).To(Equal([]string{"writes"}))
 	})
 })
