@@ -516,8 +516,11 @@ var _ = Describe("Change channels", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Label.NewWriter(tx).Delete(ctx, readable.Key)
 		})).To(Succeed())
-		res := MustSucceed(client.Receive())
-		Expect(res.Frame.Get(deletes.Key()).Series).ToNot(BeEmpty())
+		// The create of readable can reach the stream after the key update, so a frame
+		// of ch can come before the delete.
+		Eventually(func() []telem.Series {
+			return MustSucceed(client.Receive()).Frame.Get(deletes.Key()).Series
+		}).ShouldNot(BeEmpty())
 	}, SpecTimeout(10*time.Second))
 
 	It("Should stop sending a record once a policy no longer allows it", func(
