@@ -19,6 +19,7 @@ import {
   type Action,
   dispatchReqZ,
   dispatchResZ,
+  replaceValue,
   scopedActionZ,
   set,
 } from "@/secret/actions.gen";
@@ -218,6 +219,17 @@ export class Client extends query.Retriever<
 
   async rename(key: Key, name: string): Promise<void> {
     await this.dispatch(key, set({ path: ["name"], value: name }));
+  }
+
+  /**
+   * Replaces the value of a stored secret. No client receives the value: the Core
+   * broadcasts that it changed.
+   * @throws {ValidationError} if the value is empty or the secret is a file secret.
+   * @throws {NotFoundError} if the secret does not exist.
+   * @throws {AccessDeniedError} if the caller cannot update the secret.
+   */
+  async replaceValue(key: Key, value: string): Promise<void> {
+    await this.dispatch(key, replaceValue({ value }));
   }
 
   /**

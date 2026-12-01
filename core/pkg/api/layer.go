@@ -375,16 +375,12 @@ type Transport struct {
 	AccessCreateRole     freighter.UnaryServer[role.CreateRequest, role.CreateResponse]
 	AccessDeleteRole     freighter.UnaryServer[role.DeleteRequest, struct{}]
 	AccessRetrieveRole   freighter.UnaryServer[role.RetrieveRequest, role.RetrieveResponse]
-	// AccessDispatchPolicy applies path actions to a policy.
-	AccessDispatchPolicy freighter.UnaryServer[policy.DispatchRequest, policy.DispatchResponse]
-	// AccessDispatchRole applies path actions to a role.
-	AccessDispatchRole freighter.UnaryServer[role.DispatchRequest, role.DispatchResponse]
 	// STATUS
 	StatusSet      freighter.UnaryServer[status.SetRequest, status.SetResponse]
 	StatusRetrieve freighter.UnaryServer[status.RetrieveRequest, status.RetrieveResponse]
 	StatusDelete   freighter.UnaryServer[status.DeleteRequest, struct{}]
-	// StatusRename renames a status.
-	StatusRename         freighter.UnaryServer[status.RenameRequest, struct{}]
+	// StatusDispatch applies path actions to a status.
+	StatusDispatch       freighter.UnaryServer[status.DispatchRequest, status.DispatchResponse]
 	StatusSetByKeyOrName freighter.UnaryServer[status.SetByKeyOrNameRequest, status.SetByKeyOrNameResponse]
 	// ARC
 	ArcCreate            freighter.UnaryServer[arc.CreateRequest, arc.CreateResponse]
@@ -773,14 +769,12 @@ func (l *Layer) BindTo(t Transport) {
 		t.AccessCreateRole,
 		t.AccessDeleteRole,
 		t.AccessRetrieveRole,
-		t.AccessDispatchPolicy,
-		t.AccessDispatchRole,
 
 		// STATUS
 		t.StatusSet,
 		t.StatusRetrieve,
 		t.StatusDelete,
-		t.StatusRename,
+		t.StatusDispatch,
 		t.StatusSetByKeyOrName,
 
 		// VIEW
@@ -1135,14 +1129,12 @@ func (l *Layer) BindTo(t Transport) {
 	t.AccessCreateRole.BindHandler(bind.Write(l.binder, l.Role.Create))
 	t.AccessDeleteRole.BindHandler(bind.Write(l.binder, l.Role.Delete))
 	t.AccessRetrieveRole.BindHandler(bind.Read(l.binder, l.Role.Retrieve))
-	t.AccessDispatchPolicy.BindHandler(bind.Write(l.binder, l.Policy.Dispatch))
-	t.AccessDispatchRole.BindHandler(bind.Write(l.binder, l.Role.Dispatch))
 
 	// STATUS
 	t.StatusSet.BindHandler(bind.Write(l.binder, l.Status.Set))
 	t.StatusRetrieve.BindHandler(bind.Read(l.binder, l.Status.Retrieve))
 	t.StatusDelete.BindHandler(bind.Write(l.binder, l.Status.Delete))
-	t.StatusRename.BindHandler(bind.Write(l.binder, l.Status.Rename))
+	t.StatusDispatch.BindHandler(bind.Write(l.binder, l.Status.Dispatch))
 	t.StatusSetByKeyOrName.BindHandler(bind.Write(l.binder, l.Status.SetByKeyOrName))
 
 	// VIEW

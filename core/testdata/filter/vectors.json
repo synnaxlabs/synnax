@@ -1699,7 +1699,6 @@
         "key": "00000000-0000-4000-8000-00000000000c",
         "rack": 131073,
         "name": "USB DAQ",
-        "serial": "",
         "resource_name": "Dev1",
         "alias": "",
         "model": "USB-6001"
@@ -1837,13 +1836,13 @@
         "expected": ["b"]
       },
       {
-        "name": "serial eq empty",
+        "name": "serial contains empty matches only devices with a serial",
         "where": {
           "serial": {
-            "eq": ""
+            "contains": ""
           }
         },
-        "expected": ["c"]
+        "expected": ["a", "b"]
       },
       {
         "name": "serial starts_with",
@@ -3399,19 +3398,19 @@
         "key": "00000000-0000-4000-8000-00000000050a",
         "rack": 65538,
         "name": "Boiler Broker",
-        "host": "boiler.example.com"
+        "address": { "host": "boiler.example.com" }
       },
       "b": {
         "key": "00000000-0000-4000-8000-00000000050b",
         "rack": 65538,
         "name": "Pump Broker",
-        "host": "pump.example.com"
+        "address": { "host": "pump.example.com" }
       },
       "c": {
         "key": "00000000-0000-4000-8000-00000000050c",
         "rack": 131073,
         "name": "Gateway",
-        "host": "gateway.example.com"
+        "address": { "host": "gateway.example.com" }
       }
     },
     "cases": [

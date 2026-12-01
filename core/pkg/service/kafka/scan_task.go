@@ -14,6 +14,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
+	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -165,6 +166,27 @@ func (f *factory) configureScan(t task.Task) (*driver.ScanTask, bool, error) {
 	}
 	if err := validateScanConfig(&cfg); err != nil {
 		return nil, false, err
+	}
+	if f.cfg.Typed {
+		st, err := driver.NewScanTask(driver.ScanTaskConfig[
+			cluster.Key,
+			cluster.Cluster,
+			cluster.StatusDetails,
+		]{
+			Instrumentation:    f.cfg.Child("scan"),
+			Scanner:            clusterScanner{cfg: f.cfg},
+			DB:                 f.cfg.DB,
+			Status:             f.cfg.Status,
+			Resources:          clusterResources(f.cfg.Clusters, t.Rack),
+			ReachableMessage:   "Cluster connected",
+			UnreachableMessage: "Failed to connect",
+			Task:               t,
+			Interval:           cfg.Rate.Period().Duration(),
+		})
+		if err != nil {
+			return nil, false, err
+		}
+		return st, !cfg.Disabled, nil
 	}
 	st, err := driver.NewScanTask(driver.DeviceScanTaskConfig{
 		Instrumentation: f.cfg.Child("scan"),

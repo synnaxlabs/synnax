@@ -74,6 +74,8 @@ var (
 	taskSvc    *task.Service
 	icdSvc     *icd.Service
 	kafkaSvc   *kafka.Service
+	secretSvc  *secret.Service
+	certSvc    *certificate.Service
 	cluster    *kfake.Cluster
 )
 
@@ -140,25 +142,26 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:   db,
 		ImEx: imex.NewService(),
 	}))
-	secrets := secrettestutil.OpenService(
+	secretSvc = secrettestutil.OpenService(
 		ctx,
 		db,
 		secret.ServiceConfig{EncryptionKey: secret.NewEncryptionKey()},
 	)
-	kafkaSvc = MustOpen(kafka.OpenService(ctx, kafka.ServiceConfig{
+	certSvc = MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
 		DB:      db,
-		Channel: channelSvc,
-		ICD:     icdSvc,
+		Secret:  secretSvc,
 		Status:  statusSvc,
-		Secret:  secrets,
-		Certificate: MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
-			DB:      db,
-			Secret:  secrets,
-			Status:  statusSvc,
-			Rack:    rackSvc.EmbeddedKey,
-			HostKey: 1,
-		})),
-		Rack: rackSvc,
+		Rack:    rackSvc.EmbeddedKey,
+		HostKey: 1,
+	}))
+	kafkaSvc = MustOpen(kafka.OpenService(ctx, kafka.ServiceConfig{
+		DB:          db,
+		Channel:     channelSvc,
+		ICD:         icdSvc,
+		Status:      statusSvc,
+		Secret:      secretSvc,
+		Certificate: certSvc,
+		Rack:        rackSvc,
 	}))
 	taskSvc = MustOpen(task.OpenService(ctx, task.ServiceConfig{
 		DB:      db,
@@ -187,6 +190,9 @@ func newFactory(cfgs ...kafka.FactoryConfig) driver.Factory {
 	return MustSucceed(kafka.NewFactory(append([]kafka.FactoryConfig{{
 		DB:           db,
 		Device:       deviceSvc,
+		Clusters:     kafkaSvc.Clusters,
+		Secret:       secretSvc,
+		Certificate:  certSvc,
 		Channel:      channelSvc,
 		Framer:       framerSvc,
 		Status:       statusSvc,

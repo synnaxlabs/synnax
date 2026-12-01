@@ -7,44 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "schemas/synnax/versions/certificate/v1"
 import "schemas/synnax/versions/channel/v1"
 import "schemas/synnax/versions/icd/v1"
 import "schemas/synnax/versions/rack/v3"
 import "schemas/synnax/versions/secret/v1"
 import "schemas/synnax/versions/status/v2"
+import "schemas/synnax/versions/tls/v0"
+import "schemas/x/versions/net/v0"
 import "schemas/x/versions/telem/v0"
 
 Key = uuid {
     @doc value "uniquely identifies an MQTT broker."
-}
-
-Transport union on type {
-    tcp {
-        @doc value "connects over plain TCP."
-    }
-    tls {
-        ca_certificate                  certificate.Key? {
-            @doc value """
-                is the certificate authority that signs the certificate of the broker.
-                Absent trusts the system roots.
-            """
-        }
-        client_certificate              certificate.Key? {
-            @doc value """
-                is the certificate and private key that the Core presents to the broker.
-                Absent presents no certificate.
-            """
-        }
-        certificate_validation_disabled bool = false {
-            @doc value "is true when the Core accepts any broker certificate."
-        }
-
-        @doc value "connects over TLS."
-    }
-
-    @doc value  "is the transport that the Core connects to a broker over."
-    @go marshal
 }
 
 Auth union on type {
@@ -234,15 +207,13 @@ Broker struct {
     name          string         {
         @doc value "is a human-readable name for the broker."
     }
-    host          string         {
-        @doc value "is the hostname or IP address of the broker."
-    }
-    port          uint16?        {
+    address       net.Address    {
         @doc value """
-            is the TCP port. Absent takes 1883, or 8883 when the transport is TLS.
+            is the address of the broker. An address with no port takes 1883, or 8883
+            when the transport is TLS.
         """
     }
-    transport     Transport = tcp {
+    transport     tls.Transport = plaintext {
         @doc value "is the transport that the Core connects to the broker over."
     }
     auth          Auth = none {

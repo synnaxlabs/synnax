@@ -1598,8 +1598,8 @@ var _ = Describe("Resource search", Ordered, func() {
 			Key:       uuid.New(),
 			Rack:      layer.Rack.EmbeddedKey,
 			Name:      "Pump Broker",
-			Host:      "pump.example.com",
-			Transport: broker.Transport{Variant: broker.TCPTransport{}},
+			Address:   net.Address{Host: "pump.example.com"},
+			Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
 			Auth:      broker.Auth{Variant: broker.NoneAuth{}},
 			Sparkplug: broker.Sparkplug{
 				Mode: broker.SparkplugMode{Variant: broker.PassiveSparkplugMode{}},

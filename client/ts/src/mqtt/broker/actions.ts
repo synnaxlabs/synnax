@@ -24,18 +24,17 @@ import {
   edgeCommandZ,
   readZ,
   sparkplugZ,
-  transportZ,
   writeZ,
 } from "@/mqtt/broker/types.gen";
 import { rack } from "@/rack";
+import { tls } from "@/tls";
 
 // The fields that path actions edit, checked for shape only. The Core validates them.
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
-  host: z.string(),
-  port: z.number().optional(),
-  transport: transportZ,
+  address: z.object({ host: z.string(), port: z.number().optional() }),
+  transport: tls.transportZ,
   auth: authZ,
   clientId: z.string().optional(),
   keepAlive: z.number(),

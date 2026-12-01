@@ -84,4 +84,11 @@ describe("addressZ", () => {
   it.each(INVALID)("should reject %s", (_, address) => {
     expect(net.addressZ.safeParse(address).success).toBe(false);
   });
+
+  it("should report only that an empty host is required", () => {
+    const result = net.addressZ.safeParse({ host: "" });
+    expect(result.error?.issues.map(({ message }) => message)).toEqual([
+      "Host is required",
+    ]);
+  });
 });
