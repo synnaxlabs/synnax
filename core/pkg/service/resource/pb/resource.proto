@@ -58,6 +58,7 @@ enum Type {
   TYPE_MQTT_BROKER = 38;
   TYPE_KAFKA_CLUSTER = 39;
   TYPE_SIFT_ENVIRONMENT = 40;
+  TYPE_TCP_SERVER = 41;
 }
 
 // ID is a unique identifier for a Resource. An example:

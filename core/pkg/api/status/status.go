@@ -112,7 +112,8 @@ func resolveDetails(s *status.Status[any]) error {
 		resource.TypeSiftEnvironment,
 		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
 		resource.TypeMqttBroker,
-		resource.TypeKafkaCluster:
+		resource.TypeKafkaCluster,
+		resource.TypeTCPServer:
 	}
 	return err
 }

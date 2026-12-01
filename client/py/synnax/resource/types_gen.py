@@ -95,6 +95,8 @@ TYPE_KAFKA_CLUSTER: Literal["kafka_cluster"] = "kafka_cluster"
 
 TYPE_SIFT_ENVIRONMENT: Literal["sift_environment"] = "sift_environment"
 
+TYPE_TCP_SERVER: Literal["tcp_server"] = "tcp_server"
+
 
 Type = Literal[
     "arc",
@@ -138,4 +140,5 @@ Type = Literal[
     "mqtt_broker",
     "kafka_cluster",
     "sift_environment",
+    "tcp_server",
 ]
