@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package project stores projects, the named containers that group the panels of the
+// Console.
 package project
 
 import (

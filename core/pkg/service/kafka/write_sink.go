@@ -23,8 +23,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
-	"github.com/synnaxlabs/synnax/pkg/service/icd"
-	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -46,15 +44,11 @@ type target struct {
 	indexes channel.Keys
 }
 
-// newTarget returns the target of wt, whose message is in ic. channels holds the
-// command channels of wt.
-func newTarget(
-	wt WriteTarget,
-	ic icd.ICD,
-	channels map[channel.Key]icdv0.Channel,
-) (*target, error) {
+// newTarget returns the target of wt, built from the ICD and the command channels that
+// c holds.
+func newTarget(wt WriteTarget, c write.Checker) (*target, error) {
 	name := "target " + wt.Topic
-	payloads, err := write.NewPayloads(wt.Message, ic, channels, name)
+	payloads, err := c.Payloads(wt.Message, wt.ICD, name)
 	if err != nil {
 		return nil, errors.Wrap(err, name)
 	}
@@ -62,6 +56,7 @@ func newTarget(
 	if wt.RecordKey != "" {
 		t.key = []byte(wt.RecordKey)
 	}
+	channels := c.Channels()
 	for _, key := range payloads.Channels() {
 		t.indexes = append(t.indexes, channels[key].IndexKey)
 	}
@@ -341,11 +336,7 @@ func (f *factory) buildWriteTargets(
 			return err
 		}
 		for _, wt := range enabled {
-			ic, err := c.ICD(wt.ICD)
-			if err != nil {
-				return err
-			}
-			built, err := newTarget(wt, ic, c.Channels())
+			built, err := newTarget(wt, c)
 			if err != nil {
 				return err
 			}

@@ -692,7 +692,7 @@ var fixedKey = uuid.MustParse("00000000-0000-4000-8000-0000000000aa")
 var _ = Describe("CheckDefault", func() {
 	DescribeTable("Should accept a default that its field can send",
 		func(v icd.JSONFieldVariant) {
-			Expect(codec.CheckDefault(icd.JSONField{Variant: v})).To(Succeed())
+			Expect(codec.CheckDefault(icd.JSONField{Variant: v}, nil)).To(Succeed())
 		},
 		Entry("no default", icd.JSONJSONField{}),
 		Entry("JSON text", icd.JSONJSONField{Default: new(`{"max":10}`)}),
@@ -702,7 +702,7 @@ var _ = Describe("CheckDefault", func() {
 
 	DescribeTable("Should refuse a default without naming it",
 		func(v icd.JSONFieldVariant, expected string) {
-			Expect(codec.CheckDefault(icd.JSONField{Variant: v})).
+			Expect(codec.CheckDefault(icd.JSONField{Variant: v}, nil)).
 				To(MatchError(expected))
 		},
 		Entry("a default that icd.CheckDefault refuses",

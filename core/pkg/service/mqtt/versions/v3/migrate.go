@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v3 holds version 3 of the MQTT task config format, the current one. Its
+// migrations lift v2 configs and stage the plain targets of each write config.
 package v3
 
 import (

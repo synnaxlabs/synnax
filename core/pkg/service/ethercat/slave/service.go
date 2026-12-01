@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package slave stores the EtherCAT slaves on each master, with their statuses,
+// synchronization modes, and PDO entries. EtherCAT tasks read and write the PDO entries
+// of these slaves.
 package slave
 
 import (

@@ -130,13 +130,13 @@ var _ = Describe("Factory", func() {
 			})).Error().To(MatchError(ContainSubstring("status")))
 		})
 
-		It("Should use the default event sender when Sender is nil", func() {
+		It("Should fail when Sender is nil", func() {
 			Expect(pd.NewFactory(pd.FactoryConfig{
 				Channel: channelSvc,
 				DB:      db,
 				Status:  statusSvc,
 				Secret:  secretSvc,
-			})).ToNot(BeNil())
+			})).Error().To(MatchError(ContainSubstring("sender")))
 		})
 	})
 

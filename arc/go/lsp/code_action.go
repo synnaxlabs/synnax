@@ -60,7 +60,10 @@ func (s *Server) CodeAction(
 		hoist   *protocol.CodeAction
 	)
 	for _, diag := range params.Context.Diagnostics {
-		code, _ := diag.Code.(protocol.String)
+		var code protocol.String
+		if c, ok := diag.Code.(protocol.String); ok {
+			code = c
+		}
 		if string(code) == string(codes.DeclarationAfterStep.Code) {
 			// One hoist covers the document, so every such warning shares it.
 			if hoist == nil {

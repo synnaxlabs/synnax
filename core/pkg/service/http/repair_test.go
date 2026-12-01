@@ -62,7 +62,11 @@ var _ = Describe("Upgrade repair", func() {
 	// upgrade runs a shipped config through the import repair and the save checks, as
 	// the task upgrade does.
 	upgrade := func(ctx SpecContext, data msgpack.EncodedJSON) error {
-		normalized, err := svc.Write.Normalize(ctx, db, 2, data)
+		decoded, err := svc.Write.Decode(ctx, 2, data)
+		if err != nil {
+			return err
+		}
+		normalized, err := decoded.Normalize(ctx, db)
 		if err != nil {
 			return err
 		}
@@ -79,7 +83,9 @@ var _ = Describe("Upgrade repair", func() {
 	}
 	endpoint := func(ctx SpecContext, data msgpack.EncodedJSON) map[string]any {
 		GinkgoHelper()
-		return first(MustSucceed(svc.Write.Normalize(ctx, db, 2, data)))
+		return first(
+			MustSucceed(MustSucceed(svc.Write.Decode(ctx, 2, data)).Normalize(ctx, db)),
+		)
 	}
 
 	DescribeTable("Should repair a row that the Driver skipped or sent as is",
@@ -184,7 +190,9 @@ var _ = Describe("Upgrade repair", func() {
 				"fields":       []any{},
 			}},
 		}
-		ep := first(MustSucceed(svc.Read.Normalize(ctx, db, 2, data)))
+		ep := first(
+			MustSucceed(MustSucceed(svc.Read.Decode(ctx, 2, data)).Normalize(ctx, db)),
+		)
 		Expect(ep["path"]).To(Equal("/now"))
 		Expect(ep["headers"]).To(Equal([]any{}))
 		Expect(ep["query_params"]).To(Equal([]any{
@@ -199,7 +207,9 @@ var _ = Describe("Upgrade repair", func() {
 				"rate":      rate,
 				"endpoints": []any{},
 			}
-			normalized := MustSucceed(svc.Read.Normalize(ctx, db, 2, data))
+			normalized := MustSucceed(
+				MustSucceed(svc.Read.Decode(ctx, 2, data)).Normalize(ctx, db),
+			)
 			Expect(normalized["rate"]).To(BeNumerically("==", want))
 		},
 		Entry("below the maximum", 20.0, 20.0),

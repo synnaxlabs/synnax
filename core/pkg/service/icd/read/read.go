@@ -22,6 +22,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/codec"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
@@ -78,8 +79,9 @@ func NewResolver(icds *icd.Service, channels icdv0.Channels) Resolver {
 
 // NewChecker returns the Checker of reads and of tags, the channels that Tag takes
 // beyond the bindings of reads. It holds each ICD from icds or else retrieved through
-// snap, and the channels of the bindings and the tags. Read and Tag skip an ICD or a
-// channel that does not exist, which the reference check of the write reports.
+// snap, the enumerations that their fields link, and the channels of the bindings and
+// the tags. Read and Tag skip an ICD or a channel that does not exist, which the
+// reference check of the write reports.
 func (r Resolver) NewChecker(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -118,11 +120,15 @@ func (r Resolver) NewChecker(
 		}
 		maps.Copy(c.icds, found)
 	}
+	var err error
 	if len(channelKeys) > 0 {
-		var err error
 		if c.channels, err = r.channels(ctx, snap, lo.Uniq(channelKeys)); err != nil {
 			return Checker{}, err
 		}
+	}
+	held := slices.Collect(maps.Values(c.icds))
+	if c.enumerations, err = r.icds.Enumerations(ctx, snap, held...); err != nil {
+		return Checker{}, err
 	}
 	return c, nil
 }
@@ -145,6 +151,12 @@ func (r Resolver) Hash(
 	if err != nil {
 		return err
 	}
+	enumerations, err := r.icds.Enumerations(
+		ctx, snap, slices.Collect(maps.Values(icds))...,
+	)
+	if err != nil {
+		return err
+	}
 	for _, rd := range reads {
 		if rd.Framed {
 			if err = icd.HashFraming(h, icds[rd.ICD]); err != nil {
@@ -152,7 +164,8 @@ func (r Resolver) Hash(
 			}
 		}
 		for _, rm := range rd.Messages {
-			if err = icd.HashMessage(h, icds[rd.ICD], rm.Message); err != nil {
+			err = icd.HashMessage(h, icds[rd.ICD], rm.Message, enumerations)
+			if err != nil {
 				return err
 			}
 		}
@@ -261,6 +274,8 @@ func (c Checker) checkStream(reads []Read) error {
 type Checker struct {
 	icds     map[icd.Key]icd.ICD
 	channels map[channel.Key]icdv0.Channel
+	// enumerations holds the enumerations that the fields of icds link.
+	enumerations map[enumeration.Key]enumeration.Enumeration
 	// written holds the path of the binding or tag that writes to each channel.
 	written map[channel.Key]string
 }
@@ -354,7 +369,7 @@ func (c Checker) Bind(rd Read) (*Source, error) {
 	if err := c.claimIndexes(rd); err != nil {
 		return nil, err
 	}
-	return newSource(rd, ic, c.channels)
+	return newSource(rd, ic, c.channels, c.enumerations)
 }
 
 // claimIndexes claims, for each message of rd, each index channel of its bound channels

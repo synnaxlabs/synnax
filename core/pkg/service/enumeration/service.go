@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package enumeration stores enumerations, which map exact values to named, colored
+// states. A record that shows states refers to an enumeration by key.
 package enumeration
 
 import (

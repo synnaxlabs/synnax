@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package channels gives Arc programs access to Synnax channels. It defines the on and
+// write flow nodes and the host functions that read and write channel values.
 package channels
 
 import (
