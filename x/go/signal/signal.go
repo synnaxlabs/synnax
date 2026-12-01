@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package signal starts, tracks, and stops goroutines under a shared context. A
+// goroutine that fails cancels the context, and the caller waits for all goroutines to
+// exit.
 package signal
 
 import (

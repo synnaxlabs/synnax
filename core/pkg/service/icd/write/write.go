@@ -17,6 +17,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/codec"
 	"github.com/synnaxlabs/x/errors"
@@ -51,13 +52,14 @@ type encoder interface {
 // value binding sends its value as its field. dataTypes holds the data type of each
 // channel that exists. A binding to another channel takes its own data type, or else
 // float64 for a scaled field and the default of its field's kind for any other.
-// newEncoder returns a validation error when wm is not valid, ic lacks the message, wm
-// binds no channels, a binding does not suit its field, or the encoder refuses the
-// bindings.
+// enumerations holds the enumerations that the fields of ic link. newEncoder returns a
+// validation error when wm is not valid, ic lacks the message, wm binds no channels, a
+// binding does not suit its field, or the encoder refuses the bindings.
 func newEncoder(
 	wm icd.WriteMessage,
 	ic icd.ICD,
 	dataTypes map[channel.Key]telem.DataType,
+	enumerations map[enumeration.Key]enumeration.Enumeration,
 ) (encoder, error) {
 	if err := wm.Validate(); err != nil {
 		return nil, err
@@ -76,15 +78,18 @@ func newEncoder(
 	}) {
 		return nil, validate.Errorf("message %s binds no channels", msg.Name)
 	}
-	p, bindings, err := bind(wm, msg.Payload, dataTypes)
+	p, bindings, err := bind(wm, msg.Payload, dataTypes, enumerations)
 	if err != nil {
 		return nil, err
 	}
 	switch v := p.Variant.(type) {
 	case icd.JSONPayload:
-		return built(codec.NewJSONEncoder(
-			codec.JSONMessage{Name: msg.Name, Payload: v, Bindings: bindings},
-		))
+		return built(codec.NewJSONEncoder(codec.JSONMessage{
+			Name:         msg.Name,
+			Payload:      v,
+			Bindings:     bindings,
+			Enumerations: enumerations,
+		}))
 	case icd.BinaryPayload:
 		return built(codec.NewBinaryEncoder(
 			codec.BinaryMessage{Name: msg.Name, Payload: v, Bindings: bindings},
@@ -107,14 +112,16 @@ func built[E encoder](e E, err error) (encoder, error) {
 }
 
 // bind returns p with the value of each value binding of wm as the default of its
-// field, and the codec binding of each channel binding, in binding order. dataTypes is
-// as in newEncoder. bind returns a validation error at the path of a value binding that
-// names no field of p, a field that another binding names, or the identifier field, or
-// that holds a value its field cannot send. The encoder checks the channel bindings.
+// field, and the codec binding of each channel binding, in binding order. dataTypes and
+// enumerations are as in newEncoder. bind returns a validation error at the path of a
+// value binding that names no field of p, a field that another binding names, or the
+// identifier field, or that holds a value its field cannot send. The encoder checks the
+// channel bindings.
 func bind(
 	wm icd.WriteMessage,
 	p icd.Payload,
 	dataTypes map[channel.Key]telem.DataType,
+	enumerations map[enumeration.Key]enumeration.Enumeration,
 ) (icd.Payload, []codec.Binding, error) {
 	fields := fieldsOf(p)
 	at := make(map[icd.FieldKey]int, len(fields))
@@ -157,7 +164,7 @@ func bind(
 				), "field")
 			}
 			var err error
-			if p, err = withFieldValue(p, i, v.Value); err != nil {
+			if p, err = withFieldValue(p, i, v.Value, enumerations); err != nil {
 				return icd.Payload{}, nil, pathed(err, "value")
 			}
 		default:
@@ -224,9 +231,15 @@ func fieldsOf(p icd.Payload) []field {
 	}
 }
 
-// withFieldValue returns p with v as the default of field i. It returns a validation
-// error when v is not of the kind of the field, or when the field cannot send v.
-func withFieldValue(p icd.Payload, i int, v icd.WriteValue) (icd.Payload, error) {
+// withFieldValue returns p with v as the default of field i. enumerations holds the
+// enumeration that the field links. It returns a validation error when v is not of the
+// kind of the field, or when the field cannot send v.
+func withFieldValue(
+	p icd.Payload,
+	i int,
+	v icd.WriteValue,
+	enumerations map[enumeration.Key]enumeration.Enumeration,
+) (icd.Payload, error) {
 	var (
 		name, kind string
 		ok         bool
@@ -238,7 +251,7 @@ func withFieldValue(p icd.Payload, i int, v icd.WriteValue) (icd.Payload, error)
 		f := &pv.Fields[i]
 		name, kind = f.Base().Name, string(f.Type())
 		if *f, ok = jsonWithValue(*f, v); ok {
-			err = codec.CheckDefault(*f)
+			err = codec.CheckDefault(*f, enumerations)
 		}
 		p.Variant = pv
 	case icd.BinaryPayload:

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v3 holds the frozen version 3 format of HTTP task configs. Its migration
+// lifts v2 read configs, and the v4 migration reads it.
 package v3
 
 import "github.com/synnaxlabs/gorp/migrate"

@@ -87,7 +87,9 @@ var _ = Describe("Service", func() {
 	Describe("Normalize", func() {
 		DescribeTable("Should lift an unversioned read config to array sampling",
 			func(ctx SpecContext, in msgpack.EncodedJSON, size int) {
-				out := MustSucceed(svc.Read.Normalize(ctx, db, 0, in))
+				out := MustSucceed(
+					MustSucceed(svc.Read.Decode(ctx, 0, in)).Normalize(ctx, db),
+				)
 				Expect(out["sampling"]).To(And(
 					HaveKeyWithValue("type", "array"),
 					HaveKeyWithValue("size", BeNumerically("==", size)),
@@ -125,7 +127,7 @@ var _ = Describe("Service", func() {
 		It("Should reject an unversioned read config with an unknown sampling", func(
 			ctx SpecContext,
 		) {
-			Expect(svc.Read.Normalize(ctx, db, 0, msgpack.EncodedJSON{
+			Expect(svc.Read.Decode(ctx, 0, msgpack.EncodedJSON{
 				"sampling": map[string]any{"type": "burst"},
 			})).Error().To(MatchError(validate.ErrValidation))
 		})

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package middleware chains handlers that act on a request before it executes and on
+// the response after. Freighter transports use it.
 package middleware
 
 // Middleware is a function that can act on a request of type I, pass it on to the next

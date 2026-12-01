@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package label stores labels, which tag resources such as ranges with a name and a
+// color for organization and filtering.
 package label
 
 import (

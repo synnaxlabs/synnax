@@ -49,7 +49,15 @@ func benchPayloads(b *testing.B, n, samples int) (*write.Payloads, frame.Frame) 
 	}
 	m := jsonMessage("bench", fields...)
 	ic := icd.ICD{Name: "bench", Messages: []icd.Message{m}}
-	d, err := write.NewPayloads(writeOf(m, bindings...), ic, channels, "target")
+	d, err := payloadsOf(
+		b.Context(),
+		nil,
+		nil,
+		writeOf(m, bindings...),
+		ic,
+		channels,
+		"target",
+	)
 	if err != nil {
 		b.Fatal(err)
 	}

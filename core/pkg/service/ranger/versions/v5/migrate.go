@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v5 holds the version 5 format of a stored range, which is the current format.
+// Its migration stores each range color as a color reference.
 package v5
 
 import (
