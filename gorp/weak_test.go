@@ -11,6 +11,7 @@ package gorp_test
 
 import (
 	"slices"
+	"strconv"
 	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -50,6 +51,12 @@ func newWeakChannelsRef() *gorp.KeyReference[string, weakSymbol, uint32] {
 		Kind:     gorp.Use,
 		Tag:      weakTag,
 		Targets:  func(s *weakSymbol) []uint32 { return s.Channels },
+		Locate: func(s *weakSymbol, k uint32) []string {
+			if i := slices.Index(s.Channels, k); i >= 0 {
+				return []string{"channels", strconv.Itoa(i)}
+			}
+			return nil
+		},
 		Detach: func(s *weakSymbol, k uint32) {
 			s.Channels = slices.DeleteFunc(
 				slices.Clone(s.Channels),
@@ -153,13 +160,15 @@ var _ = Describe("Weak reference", func() {
 			Expect(retrieveSymbol(ctx, "a").Channels).To(Equal([]uint32{1}))
 		})
 
-		It("Should reject a key that was never issued", func(ctx SpecContext) {
+		It("Should reject a key that was never issued at its position", func(
+			ctx SpecContext,
+		) {
 			createChannel(ctx, 1)
 			Expect(symbols.NewCreate().
-				Entry(&weakSymbol{Key: "a", Channels: []uint32{2}}).
+				Entry(&weakSymbol{Key: "a", Channels: []uint32{1, 2}}).
 				Exec(ctx, db)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError("channels: channel 2 was never issued: validation error"),
+				MatchError("channels.1: channel 2 was never issued: validation error"),
 			))
 		})
 
