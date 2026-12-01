@@ -8,8 +8,9 @@ see `docs/agents/testing.md`.
 
 - Cases are Python files under `integration/tests/<area>/`, registered in
   `integration/tests/<area>_tests.json` as `"<area>/<file_stem>"`.
-- The conductor maps case name → file by stem and auto-discovers the single concrete
-  `TestCase` subclass (class name need not match the file).
+- The conductor maps case name → file by stem and runs every concrete `TestCase`
+  subclass that the file defines (class names need not match the file). A class whose
+  name starts with `_` does not run.
 
 ## Structure conventions
 

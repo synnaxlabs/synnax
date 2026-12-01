@@ -90,10 +90,9 @@ TEST(ConfigTest, testReadNodeTimeoutNotPositive) {
 
 /// @brief it should establish basic connection and read node value.
 TEST(ConnectionTest, testBasicConn) {
-    UA_Variant float_val;
-    UA_Variant_init(&float_val);
+    types::Variant float_val;
     UA_Float float_data = 5.0f;
-    UA_Variant_setScalarCopy(&float_val, &float_data, &UA_TYPES[UA_TYPES_FLOAT]);
+    UA_Variant_setScalarCopy(float_val.ptr(), &float_data, &UA_TYPES[UA_TYPES_FLOAT]);
 
     testutil::TestNode
         node(1, "test", &UA_TYPES[UA_TYPES_FLOAT], float_val, "Test Float Node");
@@ -119,8 +118,6 @@ TEST(ConnectionTest, testBasicConn) {
     ASSERT_EQ(ser.at<float>(0), 5.0f);
 
     server.stop();
-
-    UA_Variant_clear(&float_val);
 }
 
 /// @brief it should log open62541 messages with their UA_String arguments formatted.
