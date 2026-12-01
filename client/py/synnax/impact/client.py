@@ -45,7 +45,7 @@ def _response_type(
 
 
 class Client:
-    """Lists every record that a change to channels touches, and carries it out."""
+    """Lists every record that a delete of records touches, and carries it out."""
 
     _client: UnaryClient
 

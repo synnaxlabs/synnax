@@ -351,7 +351,7 @@ type Layer struct {
 	Certificate *certificate.Service
 	// ImEx is the central import/export registry.
 	ImEx *imex.Service
-	// Impact plans each change to channels and applies it with the caller's picks.
+	// Impact plans each delete of records and applies it with the caller's picks.
 	Impact *impact.Service
 	// Node serves the host node of the Core as a resource.
 	Node *node.Service

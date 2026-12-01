@@ -121,9 +121,9 @@ type Transport struct {
 	ChannelCreate   freighter.UnaryServer[channel.CreateRequest, channel.CreateResponse]
 	ChannelRetrieve freighter.UnaryServer[channel.RetrieveRequest, channel.RetrieveResponse]
 	ChannelDelete   freighter.UnaryServer[channel.DeleteRequest, struct{}]
-	// ImpactPlan returns what a change to channels would do.
+	// ImpactPlan returns what a delete of records would do.
 	ImpactPlan freighter.UnaryServer[apiimpact.PlanRequest, apiimpact.Response]
-	// ImpactApply carries out a change to channels with the caller's picks.
+	// ImpactApply carries out a delete of records with the caller's picks.
 	ImpactApply freighter.UnaryServer[apiimpact.ApplyRequest, apiimpact.Response]
 	// ChannelCountLimited returns how many channels count against the license channel
 	// limit.
