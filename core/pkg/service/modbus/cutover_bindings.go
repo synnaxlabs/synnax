@@ -420,7 +420,7 @@ func (b binding) location(o taskOverride) server.Location {
 	var value server.Value
 	switch b.loc.value {
 	case server.BitValueType:
-		value.Variant = server.BitValue{RegisterBit: server.RegisterBit{Bit: b.loc.bit}}
+		value.Variant = server.BitValue{Bit: b.loc.bit}
 	case server.StringValueType:
 		value.Variant = server.StringValue{
 			Length:       o.length,
@@ -459,7 +459,7 @@ func (b binding) write(o taskOverride) server.Write {
 	var value server.WriteValue
 	if b.loc.value == server.BitValueType {
 		value.Variant = server.BitWriteValue{
-			RegisterBit: server.RegisterBit{Bit: b.loc.bit},
+			Bit: b.loc.bit,
 		}
 	} else {
 		value.Variant = server.WholeWriteValue{Number: b.number(o)}

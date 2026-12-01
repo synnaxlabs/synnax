@@ -513,10 +513,8 @@ var _ = Describe("Cutover", func() {
 				nil,
 				readCfg(modbus.InputRegisterReadChannel{
 					BaseReadChannel: base(4),
-					RegisterValue: modbus.RegisterValue{
-						DataType:     telem.Float32T,
-						WordsSwapped: new(true),
-					},
+					DataType:        telem.Float32T,
+					WordsSwapped:    new(true),
 				}),
 			)
 			r := variant[server.InputRegisterLocation](s.Reads[0].Location.Variant)
@@ -554,7 +552,7 @@ var _ = Describe("Cutover", func() {
 		) {
 			ch := modbus.HoldingRegisterStringReadChannel{
 				BaseReadChannel: base(6),
-				RegisterString:  modbus.RegisterString{Length: 8},
+				Length:          8,
 			}
 			ch.Disabled = disabled
 			s := bind(ctx,
@@ -603,10 +601,8 @@ var _ = Describe("Cutover", func() {
 			value := func(swapped bool) modbus.HoldingRegisterReadChannel {
 				return modbus.HoldingRegisterReadChannel{
 					BaseReadChannel: base(4),
-					RegisterValue: modbus.RegisterValue{
-						DataType:     telem.Float32T,
-						BytesSwapped: new(swapped),
-					},
+					DataType:        telem.Float32T,
+					BytesSwapped:    new(swapped),
 				}
 			}
 			s := bind(ctx,
@@ -623,10 +619,8 @@ var _ = Describe("Cutover", func() {
 		) {
 			stale := modbus.HoldingRegisterReadChannel{
 				BaseReadChannel: base(4),
-				RegisterValue: modbus.RegisterValue{
-					DataType:     telem.Float32T,
-					BytesSwapped: new(false),
-				},
+				DataType:        telem.Float32T,
+				BytesSwapped:    new(false),
 			}
 			stale.Disabled = true
 			live := stale
@@ -646,10 +640,8 @@ var _ = Describe("Cutover", func() {
 		It("Should take the swaps of a disabled task channel", func(ctx SpecContext) {
 			ch := modbus.InputRegisterReadChannel{
 				BaseReadChannel: base(4),
-				RegisterValue: modbus.RegisterValue{
-					DataType:     telem.Float32T,
-					WordsSwapped: new(true),
-				},
+				DataType:        telem.Float32T,
+				WordsSwapped:    new(true),
 			}
 			ch.Disabled = true
 			s := bind(ctx,
@@ -684,8 +676,9 @@ var _ = Describe("Cutover", func() {
 						},
 						StringLength: 8,
 					}}},
+
+					Key: uuid.New(),
 				}
-				old.Key = uuid.New()
 				Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
 					return gorp.NewCreate[uuid.UUID, v1.ReadConfig]().
 						Entry(&old).Exec(ctx, tx)
