@@ -378,9 +378,6 @@ catalogs:
     '@types/react-dom':
       specifier: ^19.3.0
       version: 19.3.0
-    '@types/use-sync-external-store':
-      specifier: ^1.7.0
-      version: 1.7.0
     '@types/ws':
       specifier: ^8.18.2
       version: 8.18.2
@@ -582,9 +579,6 @@ catalogs:
     typescript-eslint:
       specifier: ^8.73.0
       version: 8.73.0
-    use-sync-external-store:
-      specifier: ^1.7.0
-      version: 1.7.0
     uuid:
       specifier: ^14.0.3
       version: 14.0.3
@@ -1446,9 +1440,6 @@ importers:
       '@types/react-dom':
         specifier: 'catalog:'
         version: 19.3.0(@types/react@19.3.0)
-      '@types/use-sync-external-store':
-        specifier: 'catalog:'
-        version: 1.7.0
       '@types/ws':
         specifier: 'catalog:'
         version: 8.18.2
@@ -1500,9 +1491,6 @@ importers:
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
-      use-sync-external-store:
-        specifier: 'catalog:'
-        version: 1.7.0(react@19.3.1)
       vite:
         specifier: 'catalog:'
         version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)
@@ -5393,9 +5381,6 @@ packages:
 
   '@types/use-sync-external-store@0.0.6':
     resolution: {integrity: sha512-zFDAD+tlpf2r4asuHEj0XH6pY6i0g5NeAHPn+15wk3BV6JA69eERFXC1gyGThDkVa1zCyKr5jox1+2LbV/AMLg==}
-
-  '@types/use-sync-external-store@1.7.0':
-    resolution: {integrity: sha512-v8435kzWm3FuxyUa4r8o4sG6b0D+r+uOrzF5MXHxZKW4Haoo6txu/lq56Vio45e2i1nkmFPA+R7myWcmV7Z7Bg==}
 
   '@types/vscode@1.138.0':
     resolution: {integrity: sha512-DhlvrucJa8n6EHst7qQcXOcjLKs/VRTQy55plLO+RN74jonYsr/t9dd66zBnAyz1tpDig0okQAxuoPHpVNje2g==}
@@ -12722,8 +12707,6 @@ snapshots:
   '@types/unist@3.0.3': {}
 
   '@types/use-sync-external-store@0.0.6': {}
-
-  '@types/use-sync-external-store@1.7.0': {}
 
   '@types/vscode@1.138.0': {}
 
