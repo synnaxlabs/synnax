@@ -44,7 +44,7 @@ var _ = Describe("Check: a commit whose index another writer holds", func() {
 			) *writer.Writer {
 				GinkgoHelper()
 				return MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
-					ControlSubject:   control.Subject{Key: key},
+					ControlSubject:   control.Subject{Key: key, Name: key},
 					Keys:             keys,
 					Start:            10 * telem.SecondTS,
 					Authorities:      []control.Authority{authority},
