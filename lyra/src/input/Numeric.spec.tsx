@@ -317,6 +317,8 @@ describe("Input.Numeric", () => {
       { typed: "4 mA", unit: "A", expected: 0.004 },
       { typed: "350 Ω", unit: "Ω", expected: 350 },
       { typed: "2 kΩ", unit: "Ω", expected: 2000 },
+      { typed: "2 kΩ", unit: "Ω", expected: 2000 },
+      { typed: "350 Ω", unit: "Ω", expected: 350 },
       { typed: "2 kohm", unit: "Ω", expected: 2000 },
       { typed: "1 MΩ", unit: "Ω", expected: 1e6 },
       { typed: "0.5 rad", unit: "deg", expected: 28.6478897565 },

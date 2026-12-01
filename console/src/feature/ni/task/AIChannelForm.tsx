@@ -20,6 +20,7 @@ import { CustomScaleSection } from "@/feature/ni/task/CustomScaleForm";
 import { MinMaxValueFields } from "@/feature/ni/task/MinMaxValueFields";
 import { PortField } from "@/feature/ni/task/PortField";
 import { accepts, ANALOG_INPUT } from "@/feature/ni/task/ports";
+import { aiRangeUnits } from "@/feature/ni/task/rangeUnits";
 import {
   channelTypeItems,
   SelectAIChannelTypeField,
@@ -307,13 +308,6 @@ const TEMPERATURE_UNITS_NAMES = {
   DegR: "Rankine",
 } as const satisfies Record<TemperatureUnits, string>;
 
-const TEMPERATURE_UNIT_SYMBOLS = {
-  DegC: "°C",
-  DegF: "°F",
-  Kelvins: "K",
-  DegR: "°R",
-} as const satisfies Record<TemperatureUnits, string>;
-
 const TemperatureUnitsField = Form.buildSelectField<TemperatureUnits>({
   fieldProps: { label: "Temperature units" },
   inputProps: {
@@ -323,62 +317,6 @@ const TemperatureUnitsField = Form.buildSelectField<TemperatureUnits>({
   },
 });
 
-type MeasureUnits = Extract<AIChannel, { units: unknown }>["units"];
-
-const MEASURE_UNIT_SYMBOLS = {
-  ...TEMPERATURE_UNIT_SYMBOLS,
-  g: "g",
-  MetersPerSecondSquared: "m/s²",
-  InchesPerSecondSquared: "in/s²",
-  Coulombs: "C",
-  PicoCoulombs: "pC",
-  mVoltsPerVolt: "mV/V",
-  VoltsPerVolt: "V/V",
-  Newtons: "N",
-  Pounds: "lb",
-  KilogramForce: "kgf",
-  PoundsPerSquareInch: "psi",
-  Pascals: "Pa",
-  Bar: "bar",
-  NewtonMeters: "N·m",
-  InchOunces: "in·oz",
-  InchPounds: "in·lb",
-  FootPounds: "ft·lb",
-  MetersPerSecond: "m/s",
-  InchesPerSecond: "in/s",
-} as const satisfies Record<MeasureUnits, string>;
-
-// The units of the range of each type that has no units field.
-const FIXED_UNIT_SYMBOLS: Partial<Record<AIChannelType, string>> = {
-  ai_current: "A",
-  ai_current_rms: "A",
-  ai_freq_voltage: "Hz",
-  ai_resistance: "Ω",
-  ai_strain_gauge: "strain",
-  ai_voltage: "V",
-  ai_voltage_rms: "V",
-  ai_voltage_with_excit: "V",
-};
-
-interface RangeUnits {
-  /** The symbol the range shows. */
-  units?: string;
-  /** The mathjs unit a typed range converts to. */
-  unit?: string;
-}
-
-const rangeUnits = (channel: AIChannel): RangeUnits => {
-  if ("customScale" in channel && channel.customScale.type !== "none")
-    return { units: channel.customScale.scaledUnits };
-  if ("units" in channel) return { units: MEASURE_UNIT_SYMBOLS[channel.units] };
-  // DAQmx divides the reading by the excitation, so the range is a ratio.
-  if (channel.type === "ai_voltage_with_excit" && channel.scaledByExcitation)
-    return { units: "V/V" };
-  const units = FIXED_UNIT_SYMBOLS[channel.type];
-  // Every fixed symbol but strain is a mathjs unit.
-  return { units, unit: units === "strain" ? undefined : units };
-};
-
 /** The Range section, or nothing for a channel type without a range. */
 const RangeSection = ({ path }: { path: deep.Path<AIChannel> }) => {
   const channel = Form.useFieldValue(path);
@@ -387,7 +325,7 @@ const RangeSection = ({ path }: { path: deep.Path<AIChannel> }) => {
     <Form.Section title="Range">
       <MinMaxValueFields
         path={deep.variant(path, "type", channel.type)}
-        {...rangeUnits(channel)}
+        {...aiRangeUnits(channel)}
       />
     </Form.Section>
   );
