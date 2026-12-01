@@ -282,7 +282,7 @@ class Frame:
         for time in self._times.get(series.clock, []):
             step = time.alignment_multiple
             start = int(series.alignment) - int(time.alignment)
-            if step != series.alignment_multiple or start < 0 or start % step != 0:
+            if step != series.alignment_multiple or start < 0:
                 continue
             offset = start // step
             if offset + len(series) <= len(time):
