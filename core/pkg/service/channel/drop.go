@@ -46,7 +46,7 @@ func openDrops(ins alamos.Instrumentation, run func(context.Context, Keys)) *dro
 	d.sCtx.Go(func(context.Context) error {
 		d.loop()
 		return nil
-	}, signal.RecoverWithErrOnPanic())
+	})
 	return d
 }
 
