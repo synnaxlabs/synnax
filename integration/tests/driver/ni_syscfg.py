@@ -11,7 +11,6 @@
 
 import ctypes
 import platform
-from types import TracebackType
 from typing import Self
 
 # Values from nisyscfg.h.
@@ -44,12 +43,7 @@ class Session:
     def __enter__(self) -> Self:
         return self
 
-    def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
-        tb: TracebackType | None,
-    ) -> None:
+    def __exit__(self, *_: object) -> None:
         self._lib.NISysCfgCloseHandle(self._handle)
 
     def _check(self, call: str, status: int) -> None:
