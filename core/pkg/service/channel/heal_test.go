@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -152,32 +153,37 @@ var _ = Describe("Heal", func() {
 		return keys
 	}
 
-	It("Should heal a built-in channel at a tombstone path when Heal runs", func(
-		ctx SpecContext,
-	) {
-		dead := channel.Channel{
-			Name:     UniqueChannelName(),
-			DataType: telem.Float32T,
-			Virtual:  true,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &dead)
-		})).To(Succeed())
-		display := hold(ctx, dead.Key())
-		del(ctx, dead.Key())
-		builtIn := channel.Channel{
-			Name:     dead.Name,
-			DataType: telem.Float32T,
-			Virtual:  true,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Declare(ctx, &builtIn)
-		})).To(Succeed())
-		Expect(held(ctx, display)).To(Equal(dead.Key()))
-		Expect(svc.Heal(ctx)).To(Succeed())
-		Expect(held(ctx, display)).To(Equal(builtIn.Key()))
-		Expect(tombstoneKeys(ctx)).ToNot(ContainElement(dead.Key()))
-	})
+	DescribeTable(
+		"Should heal a built-in channel at a tombstone path when Heal runs",
+		func(ctx SpecContext, leaseholder node.Key) {
+			dead := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Float32T,
+				Virtual:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &dead)
+			})).To(Succeed())
+			display := hold(ctx, dead.Key())
+			del(ctx, dead.Key())
+			builtIn := channel.Channel{
+				Name:        dead.Name,
+				DataType:    telem.Float32T,
+				Virtual:     true,
+				Leaseholder: leaseholder,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Declare(ctx, &builtIn)
+			})).To(Succeed())
+			Expect(builtIn.Key().Free()).To(Equal(leaseholder == node.KeyFree))
+			Expect(held(ctx, display)).To(Equal(dead.Key()))
+			Expect(svc.Heal(ctx)).To(Succeed())
+			Expect(held(ctx, display)).To(Equal(builtIn.Key()))
+			Expect(tombstoneKeys(ctx)).ToNot(ContainElement(dead.Key()))
+		},
+		Entry("leased to the host", node.Key(0)),
+		Entry("free, as the signal channels are", node.KeyFree),
+	)
 
 	Describe("Once Heal runs", func() {
 		BeforeEach(func(ctx SpecContext) { Expect(svc.Heal(ctx)).To(Succeed()) })
