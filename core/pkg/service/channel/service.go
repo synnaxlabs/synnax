@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
@@ -336,11 +335,11 @@ func calculationReads(
 	return reads, nil
 }
 
-// channelResolver adapts the Service to the distribution framer writer's
-// ChannelResolver interface without exposing resolution on the Service itself.
+// channelResolver adapts the Service to the distribution channel.Resolver interface
+// without exposing resolution on the Service itself.
 type channelResolver struct{ svc *Service }
 
-// Resolve implements writer.ChannelResolver.
+// Resolve implements channel.Resolver.
 func (r channelResolver) Resolve(
 	ctx context.Context,
 	keys Keys,
@@ -362,7 +361,7 @@ func (r channelResolver) Resolve(
 
 // ChannelResolver returns the resolver the distribution framer writer uses for the
 // records of free and virtual channels.
-func (s *Service) ChannelResolver() writer.ChannelResolver {
+func (s *Service) ChannelResolver() channel.Resolver {
 	return channelResolver{svc: s}
 }
 

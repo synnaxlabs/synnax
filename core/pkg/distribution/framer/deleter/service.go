@@ -17,7 +17,6 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
@@ -31,13 +30,13 @@ type Service struct {
 	// resolver looks up the records of the channels of a delete. Set once at startup
 	// via SetChannelResolver; a delete of a channel that is not free fails until it is
 	// set.
-	resolver atomic.Pointer[writer.ChannelResolver]
+	resolver atomic.Pointer[channel.Resolver]
 	cfg      ServiceConfig
 }
 
 // SetChannelResolver injects the resolver that tells which channels of a delete are
 // virtual.
-func (s *Service) SetChannelResolver(r writer.ChannelResolver) { s.resolver.Store(&r) }
+func (s *Service) SetChannelResolver(r channel.Resolver) { s.resolver.Store(&r) }
 
 // ServiceConfig is the configuration for the Service.
 type ServiceConfig struct {

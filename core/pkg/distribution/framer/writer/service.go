@@ -263,17 +263,6 @@ func (cfg ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	return cfg
 }
 
-// ChannelResolver resolves the records of channels, which live above the distribution
-// layer. The service-layer channel service implements it, and
-// Service.SetChannelResolver registers it.
-type ChannelResolver interface {
-	// Resolve returns the record of each channel in keys that has one.
-	Resolve(
-		ctx context.Context,
-		keys channel.Keys,
-	) (map[channel.Key]channel.Channel, error)
-}
-
 // Service is the central service for the writer package, allowing the caller to open
 // Writers and StreamWriters for writing data to channels.
 type Service struct {
@@ -284,7 +273,7 @@ type Service struct {
 	// resolver looks up the records of free and virtual channels at open time. Set
 	// once at startup via SetChannelResolver; opening a writer on such channels fails
 	// until it is set.
-	resolver atomic.Pointer[ChannelResolver]
+	resolver atomic.Pointer[channel.Resolver]
 	claims   *claims
 	controls *controls
 	cfg      ServiceConfig
@@ -318,7 +307,7 @@ func (s *Service) NameHolder(err error, tr telem.TimeRange) error {
 // SetChannelResolver injects the resolver used to look up the records of free and
 // virtual channels when a writer is opened. It must be called before opening writers on
 // such channels; the service layer registers its channel service here at startup.
-func (s *Service) SetChannelResolver(r ChannelResolver) { s.resolver.Store(&r) }
+func (s *Service) SetChannelResolver(r channel.Resolver) { s.resolver.Store(&r) }
 
 // NewService opens the writer service using the given configuration.
 func NewService(cfgs ...ServiceConfig) (*Service, error) {

@@ -125,7 +125,7 @@ func (db *testDB) dropRecord(key cesium.ChannelKey) {
 	delete(db.virtual, channel.Key(key))
 }
 
-// Resolve implements writer.ChannelResolver.
+// Resolve implements channel.Resolver.
 func (db *testDB) Resolve(
 	_ context.Context,
 	keys channel.Keys,
