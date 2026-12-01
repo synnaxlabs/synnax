@@ -380,8 +380,8 @@ type Device struct {
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the device.
 	Name string `json:"name" msgpack:"name"`
-	// Serial is the serial number of the device. Empty on simulated hardware.
-	Serial string `json:"serial" msgpack:"serial"`
+	// Serial is the serial number of the device. Absent on simulated hardware.
+	Serial *string `json:"serial,omitzero" msgpack:"serial,omitempty"`
 	// ResourceName is the NI-MAX resource name of the device, a GUID that survives
 	// renames.
 	ResourceName string `json:"resource_name" msgpack:"resource_name"`
@@ -417,6 +417,9 @@ type Device struct {
 func (d Device) Validate() error {
 	v := validate.New("Device")
 	v.NotEmptyString("name", d.Name)
+	if d.Serial != nil {
+		v.NotEmptyString("serial", *d.Serial)
+	}
 	v.NotEmptyString("resource_name", d.ResourceName)
 	v.NotEmptyString("model", d.Model)
 	if d.Identifier != nil {

@@ -22,7 +22,6 @@
     "@fontsource/geist-mono": "catalog:",
     "@synnaxlabs/x": "catalog:",
     "@tanstack/react-virtual": "catalog:",
-    "clsx": "catalog:",
     "compromise": "catalog:",
     "compromise-dates": "catalog:",
     "mathjs": "catalog:",

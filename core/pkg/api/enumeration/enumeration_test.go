@@ -10,6 +10,7 @@
 package enumeration_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -301,10 +302,16 @@ func createHolders(ctx SpecContext, e enumeration.Key, keys ...string) {
 				Targets: func(h *holder) []enumeration.Key {
 					return []enumeration.Key{h.Enumeration}
 				},
-				Retarget: func(h *holder, to map[enumeration.Key]enumeration.Key) {
+				Retarget: func(
+					_ context.Context,
+					_ gorp.Tx,
+					h *holder,
+					to map[enumeration.Key]enumeration.Key,
+				) error {
 					if t, ok := to[h.Enumeration]; ok {
 						h.Enumeration = t
 					}
+					return nil
 				},
 			},
 		)},

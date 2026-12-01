@@ -34,7 +34,7 @@ import { rack } from "@/rack";
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
-  serial: z.string(),
+  serial: zod.nullToUndefined(z.string()),
   resourceName: z.string(),
   alias: z.string(),
   model: z.string(),

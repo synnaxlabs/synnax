@@ -417,15 +417,9 @@ catalogs:
     astro-seo:
       specifier: ^1.2.0
       version: 1.2.0
-    async-mutex:
-      specifier: ^0.5.0
-      version: 0.5.0
     babel-plugin-react-compiler:
       specifier: 1.0.0
       version: 1.0.0
-    clsx:
-      specifier: ^2.1.1
-      version: 2.1.1
     compromise:
       specifier: ^14.20.0
       version: 14.20.0
@@ -507,9 +501,6 @@ catalogs:
     mdast-util-to-markdown:
       specifier: ^2.2.3
       version: 2.2.3
-    nanoid:
-      specifier: ^6.0.2
-      version: 6.0.2
     playwright:
       specifier: ^1.65.1
       version: 1.65.1
@@ -1041,9 +1032,6 @@ importers:
       '@tauri-apps/plugin-updater':
         specifier: 'catalog:'
         version: 2.14.1
-      fflate:
-        specifier: 'catalog:'
-        version: 0.8.3
       fractional-indexing:
         specifier: 'catalog:'
         version: 4.0.0
@@ -1120,6 +1108,9 @@ importers:
       fake-indexeddb:
         specifier: 'catalog:'
         version: 6.2.8
+      fflate:
+        specifier: 'catalog:'
+        version: 0.8.3
       jsdom:
         specifier: 'catalog:'
         version: 31.0.1(@noble/hashes@2.4.0)
@@ -1263,9 +1254,6 @@ importers:
       '@tanstack/react-virtual':
         specifier: 'catalog:'
         version: 3.14.26(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      clsx:
-        specifier: 'catalog:'
-        version: 2.1.1
       compromise:
         specifier: 'catalog:'
         version: 14.20.0
@@ -2106,15 +2094,9 @@ importers:
 
   x/ts:
     dependencies:
-      async-mutex:
-        specifier: 'catalog:'
-        version: 0.5.0
       fflate:
         specifier: 'catalog:'
         version: 0.8.3
-      nanoid:
-        specifier: 'catalog:'
-        version: 6.0.2
       uuid:
         specifier: 'catalog:'
         version: 14.0.3
@@ -6114,9 +6096,6 @@ packages:
       '@astrojs/markdown-remark':
         optional: true
 
-  async-mutex@0.5.0:
-    resolution: {integrity: sha512-1A94B18jkJ3DYq284ohPxoXbfTA5HsQ7/Mf4DEhcyLx3Bz27Rh59iScbB6EPiP+B+joue6YCxcMXSbFC1tZKwA==}
-
   async-sema@3.1.1:
     resolution: {integrity: sha512-tLRNUXati5MFePdAk8dw7Qt7DpxPB60ofAgn8WRhW6a2rcimZnYBP9oxHiv0OHy+Wz7kPMG+t4LGdt31+4EmGg==}
 
@@ -7956,11 +7935,6 @@ packages:
   nanoid@5.1.16:
     resolution: {integrity: sha512-kVrnsrJqMR8+oLJnGEmSWw9BivK5mt7H3FZatVRjrc5wGqFYuBxX1yG7+A7Gi5AefkX6t/oCkizcQgpu0cY1dQ==}
     engines: {node: ^18 || >=20}
-    hasBin: true
-
-  nanoid@6.0.2:
-    resolution: {integrity: sha512-hIvVOb9Qr1p/9CNNLOe0OlWvgx/ziTsVwKN/GDSsuArN2K0wDiafP3s0SWmsm7o2BdnyS8Z9Z64NFBUbn6ziBg==}
-    engines: {node: ^22 || ^24 || >=26}
     hasBin: true
 
   nanostores@1.5.1:
@@ -13688,10 +13662,6 @@ snapshots:
       - uploadthing
       - yaml
 
-  async-mutex@0.5.0:
-    dependencies:
-      tslib: 2.8.1
-
   async-sema@3.1.1: {}
 
   axobject-query@4.1.0: {}
@@ -15887,8 +15857,6 @@ snapshots:
   nanoid@3.3.20: {}
 
   nanoid@5.1.16: {}
-
-  nanoid@6.0.2: {}
 
   nanostores@1.5.1: {}
 

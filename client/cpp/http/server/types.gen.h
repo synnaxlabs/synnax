@@ -23,6 +23,7 @@
 #include "client/cpp/resource/id.h"
 #include "client/cpp/secret/types.gen.h"
 #include "client/cpp/status/types.gen.h"
+#include "client/cpp/tls/types.gen.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/http/types.gen.h"
@@ -88,31 +89,6 @@ struct ReadRequest {
     static ReadRequest parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
-
-/// @brief HTTPSScheme sends requests over TLS.
-struct HTTPSScheme {
-    std::string type = "https";
-    /// @brief certificate_validation_disabled is true when the Driver accepts any
-    /// server certificate.
-    bool certificate_validation_disabled = false;
-
-    static HTTPSScheme parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief HTTPScheme sends requests in plain text.
-struct HTTPScheme {
-    std::string type = "http";
-
-    static HTTPScheme parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-};
-
-/// @brief Scheme is the URL scheme that the Driver reaches a server with.
-using Scheme = std::variant<HTTPSScheme, HTTPScheme>;
-
-Scheme parse_scheme(x::json::Parser parser);
-[[nodiscard]] x::json::json to_json(const Scheme &value);
 
 /// @brief NoneAuth sends no credentials.
 struct NoneAuth {
@@ -424,10 +400,11 @@ struct Server {
     ::synnax::rack::Key rack = 0;
     /// @brief name is a human-readable name for the server.
     std::string name;
-    /// @brief scheme is the URL scheme that the Driver reaches the server with.
-    Scheme scheme = HTTPSScheme{};
-    /// @brief address is the address of the server. An absent port takes the default of
-    /// the scheme.
+    /// @brief transport is how the Driver connects to the server: in plain text or over
+    /// TLS.
+    ::synnax::tls::Transport transport = ::synnax::tls::TLSTransport{};
+    /// @brief address is the address of the server. An absent port takes 443 over TLS
+    /// and 80 in plain text.
     ::x::net::Address address;
     /// @brief base_path is the path that prefixes the path of every request.
     std::string base_path = "";
@@ -457,10 +434,11 @@ struct Identity {
     ::synnax::rack::Key rack = 0;
     /// @brief name is a human-readable name for the server.
     std::string name;
-    /// @brief scheme is the URL scheme that the Driver reaches the server with.
-    Scheme scheme = HTTPSScheme{};
-    /// @brief address is the address of the server. An absent port takes the default of
-    /// the scheme.
+    /// @brief transport is how the Driver connects to the server: in plain text or over
+    /// TLS.
+    ::synnax::tls::Transport transport = ::synnax::tls::TLSTransport{};
+    /// @brief address is the address of the server. An absent port takes 443 over TLS
+    /// and 80 in plain text.
     ::x::net::Address address;
     /// @brief base_path is the path that prefixes the path of every request.
     std::string base_path = "";

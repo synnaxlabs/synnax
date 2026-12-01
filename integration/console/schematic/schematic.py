@@ -321,7 +321,7 @@ class Schematic(ConsolePage):
 
         An edge must be selected first (see select_edge).
         """
-        return self.layout.get_dropdown_value("Variant")
+        return self.layout.get_dropdown_value("Type")
 
     def set_edge_variant(self, variant: str) -> None:
         """Set the variant of the currently selected edge via the properties panel.
@@ -332,7 +332,7 @@ class Schematic(ConsolePage):
         """
         self.layout.show_visualization_toolbar()
         self.page.get_by_text("Properties", exact=True).first.click()
-        self.layout.click_btn("Variant")
+        self.layout.click_btn("Type")
         self.layout.select_from_dropdown(variant, exact=True)
 
     def get_edge_count(self) -> int:
