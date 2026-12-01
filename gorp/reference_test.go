@@ -153,10 +153,16 @@ func newDeviceRefs() deviceRefs {
 					}
 					return []string{d.Parent}
 				},
-				Retarget: func(d *refDevice, to map[string]string) {
+				Retarget: func(
+					_ context.Context,
+					_ gorp.Tx,
+					d *refDevice,
+					to map[string]string,
+				) error {
 					if t, ok := to[d.Parent]; ok {
 						d.Parent = t
 					}
+					return nil
 				},
 			},
 		),
@@ -186,13 +192,19 @@ func newDeviceRefs() deviceRefs {
 						},
 					)
 				},
-				Retarget: func(d *refDevice, to map[string]string) {
+				Retarget: func(
+					_ context.Context,
+					_ gorp.Tx,
+					d *refDevice,
+					to map[string]string,
+				) error {
 					d.Labels = gorp.RetargetEach(
 						slices.Clone(d.Labels),
 						to,
 						func(v string) string { return v },
 						func(v *string, t string) { *v = t },
 					)
+					return nil
 				},
 			},
 		),
@@ -216,13 +228,19 @@ func newOwnerRef() *gorp.TargetReference[string, refStatus] {
 			}
 			return []gorp.Target{{Table: s.Owner.Table, Key: s.Owner.Key}}
 		},
-		Retarget: func(s *refStatus, to map[gorp.Target]gorp.Target) {
+		Retarget: func(
+			_ context.Context,
+			_ gorp.Tx,
+			s *refStatus,
+			to map[gorp.Target]gorp.Target,
+		) error {
 			if s.Owner == nil {
-				return
+				return nil
 			}
 			if t, ok := to[gorp.Target{Table: s.Owner.Table, Key: s.Owner.Key}]; ok {
 				s.Owner = &refOwner{Table: t.Table, Key: t.Key}
 			}
+			return nil
 		},
 	})
 }
@@ -1515,6 +1533,44 @@ var _ = Describe("Reference", func() {
 			Expect(createDevice(ctx, refDevice{Key: key, Rack: 1, Labels: held})).
 				To(Succeed())
 		}
+		openBadges := func(
+			ctx SpecContext,
+			retarget func(context.Context, gorp.Tx, *refBadge, map[string]string) error,
+		) *gorp.Table[string, refBadge] {
+			GinkgoHelper()
+			return MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, refBadge]{
+				DB:   db,
+				Name: "badge",
+				References: []gorp.Reference[string, refBadge]{
+					gorp.NewKeyReference(
+						gorp.KeyReferenceConfig[string, refBadge, string]{
+							Name:     "front",
+							Table:    "label",
+							OnDelete: gorp.Restrict,
+							Kind:     gorp.Use,
+							Targets: func(b *refBadge) []string {
+								return []string{b.Front}
+							},
+							Retarget: retarget,
+						},
+					),
+				},
+			}))
+		}
+		frontOf := func(
+			ctx SpecContext,
+			snap gorp.Snapshot,
+			badges *gorp.Table[string, refBadge],
+			key string,
+		) string {
+			GinkgoHelper()
+			var b refBadge
+			Expect(badges.NewRetrieve().
+				Where(gorp.MatchKeys[string, refBadge](key)).
+				Entry(&b).
+				Exec(ctx, snap)).To(Succeed())
+			return b.Front
+		}
 
 		It(
 			"Should move every holder from one target to another",
@@ -1652,6 +1708,65 @@ var _ = Describe("Reference", func() {
 				labels.Retarget(ctx, db, map[string]string{"l1": "l2"}),
 			).To(MatchError(hookErr))
 			Expect(retrieveDevice(ctx, "a").Labels).To(Equal([]string{"l1"}))
+		})
+
+		It("Should run each Retarget in the transaction of the retarget", func(
+			ctx SpecContext,
+		) {
+			createLabels(ctx, "l1")
+			badges := openBadges(ctx, func(
+				ctx context.Context,
+				tx gorp.Tx,
+				b *refBadge,
+				to map[string]string,
+			) error {
+				t, ok := to[b.Front]
+				if !ok {
+					return nil
+				}
+				// Only the transaction of the retarget holds the target.
+				var l refLabel
+				if err := labels.NewRetrieve().
+					Where(gorp.MatchKeys[string, refLabel](t)).
+					Entry(&l).
+					Exec(ctx, tx); err != nil {
+					return err
+				}
+				b.Front = l.Key
+				return nil
+			})
+			Expect(badges.NewCreate().
+				Entry(&refBadge{Key: "a", Front: "l1"}).
+				Exec(ctx, db)).To(Succeed())
+			tx := db.OpenTx()
+			Expect(labels.NewCreate().Entry(&refLabel{Key: "l2"}).Exec(ctx, tx)).
+				To(Succeed())
+			Expect(labels.Retarget(ctx, tx, map[string]string{"l1": "l2"})).
+				To(Succeed())
+			Expect(frontOf(ctx, tx, badges, "a")).To(Equal("l2"))
+			Expect(tx.Close()).To(Succeed())
+			Expect(frontOf(ctx, db, badges, "a")).To(Equal("l1"))
+		})
+
+		It("Should fail the retarget with the error of a Retarget", func(
+			ctx SpecContext,
+		) {
+			createLabels(ctx, "l1", "l2")
+			retargetErr := errors.New("retarget failed")
+			badges := openBadges(ctx, func(
+				context.Context,
+				gorp.Tx,
+				*refBadge,
+				map[string]string,
+			) error {
+				return retargetErr
+			})
+			Expect(badges.NewCreate().
+				Entry(&refBadge{Key: "a", Front: "l1"}).
+				Exec(ctx, db)).To(Succeed())
+			Expect(labels.Retarget(ctx, db, map[string]string{"l1": "l2"})).
+				To(MatchError(retargetErr))
+			Expect(frontOf(ctx, db, badges, "a")).To(Equal("l1"))
 		})
 
 		It("Should succeed when no entry holds the target", func(
@@ -1793,10 +1908,16 @@ var _ = Describe("Reference", func() {
 							Targets: func(p *refPair) []uint32 {
 								return []uint32{p.Rack}
 							},
-							Retarget: func(p *refPair, to map[uint32]uint32) {
+							Retarget: func(
+								_ context.Context,
+								_ gorp.Tx,
+								p *refPair,
+								to map[uint32]uint32,
+							) error {
 								if t, ok := to[p.Rack]; ok {
 									p.Rack = t
 								}
+								return nil
 							},
 						},
 					),
@@ -1831,10 +1952,16 @@ var _ = Describe("Reference", func() {
 							Targets: func(b *refBadge) []string {
 								return []string{b.Front}
 							},
-							Retarget: func(b *refBadge, to map[string]string) {
+							Retarget: func(
+								_ context.Context,
+								_ gorp.Tx,
+								b *refBadge,
+								to map[string]string,
+							) error {
 								if t, ok := to[b.Front]; ok {
 									b.Front = t
 								}
+								return nil
 							},
 						},
 					),
@@ -1847,10 +1974,16 @@ var _ = Describe("Reference", func() {
 							Targets: func(b *refBadge) []string {
 								return []string{b.Back}
 							},
-							Retarget: func(b *refBadge, to map[string]string) {
+							Retarget: func(
+								_ context.Context,
+								_ gorp.Tx,
+								b *refBadge,
+								to map[string]string,
+							) error {
 								if t, ok := to[b.Back]; ok {
 									b.Back = t
 								}
+								return nil
 							},
 						},
 					),

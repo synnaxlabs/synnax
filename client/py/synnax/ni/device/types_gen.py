@@ -550,7 +550,7 @@ class Identity(BaseModel):
 
     Attributes:
         rack: Is the key of the rack the device is connected to.
-        serial: Is the serial number of the device. Empty on simulated hardware.
+        serial: Is the serial number of the device. Absent on simulated hardware.
         resource_name: Is the NI-MAX resource name of the device, a GUID that survives
             renames.
         alias: Is the NI-MAX alias of the device, such as cDAQ1Mod1.
@@ -561,7 +561,7 @@ class Identity(BaseModel):
     """
 
     rack: rack_.Key = Field(gt=0, le=4294967295)
-    serial: str = ""
+    serial: str | None = Field(default=None, min_length=1)
     resource_name: str = Field(min_length=1)
     alias: str = ""
     model: str = Field(min_length=1)
@@ -576,7 +576,7 @@ class Device(BaseModel):
         key: Uniquely identifies the device.
         rack: Is the key of the rack the device is connected to.
         name: Is a human-readable name for the device.
-        serial: Is the serial number of the device. Empty on simulated hardware.
+        serial: Is the serial number of the device. Absent on simulated hardware.
         resource_name: Is the NI-MAX resource name of the device, a GUID that survives
             renames.
         alias: Is the NI-MAX alias of the device, such as cDAQ1Mod1. The scanner sets it
@@ -598,7 +598,7 @@ class Device(BaseModel):
     key: Key = Field(default_factory=uuid4)
     rack: rack_.Key = Field(ge=0, le=4294967295)
     name: str = Field(min_length=1)
-    serial: str = ""
+    serial: str | None = Field(default=None, min_length=1)
     resource_name: str = Field(min_length=1)
     alias: str = ""
     model: str = Field(min_length=1)
