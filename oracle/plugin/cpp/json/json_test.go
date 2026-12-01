@@ -1566,6 +1566,38 @@ var _ = Describe("C++ JSON Plugin", func() {
 				)
 			})
 
+			It("Should check the list rules of each field", func() {
+				source := `
+					@cpp output "out"
+
+					Read struct {
+						key string
+						channel uint32
+					}
+
+					Config struct {
+						reads Read[] {
+							@validate min_length 2
+							@validate unique channel
+							@validate unique key
+						}
+						points float64[]? @validate increasing
+						steps Read[] @validate increasing channel
+					}
+				`
+				resp := MustGenerate(source, "config", loader, jsonPlugin)
+				ExpectContent(resp, "out/json.gen.h").ToContain(
+					`if (!parser.field_has_err("reads") && result.reads.size() < 2)
+        parser.field_err("reads", "must hold at least 2 items");`,
+					`if (!parser.field_has_err("reads"))
+        x::json::check_unique(parser, "reads", "channel", result.reads, [](const auto &item) { return item.channel; });`,
+					`x::json::check_unique(parser, "reads", "key", result.reads, [](const auto &item) { return item.key; });`,
+					`if (result.points.has_value() && !parser.field_has_err("points"))
+        x::json::check_increasing(parser, "points", "", *result.points, [](const auto &item) { return item; });`,
+					`x::json::check_increasing(parser, "steps", "channel", result.steps, [](const auto &item) { return item.channel; });`,
+				)
+			})
+
 			It("Should check the length rules of each field", func() {
 				loader.Add("schemas/telem", `
 					@cpp output "x/cpp/telem"
