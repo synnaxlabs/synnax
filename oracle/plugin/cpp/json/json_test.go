@@ -1591,6 +1591,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 							@validate min_length 1
 						}
 						data_type telem.DataType @validate max_length 12
+						fallback telem.DataType? @validate min_length 1
 						key bytes @validate min_length 32
 					}
 				`
@@ -1606,6 +1607,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 					`if (result.label.has_value() && !parser.field_has_err("label") && result.label->empty())
         parser.field_err("label", "This field is required");`,
 					`x::json::code_points(result.data_type.name()) > 12`,
+					`if (result.fallback.has_value() && !parser.field_has_err("fallback") && result.fallback->name().empty())`,
 					`if (!parser.field_has_err("key") && result.key.size() < 32)
         parser.field_err("key", "must be at least 32 bytes long");`,
 				)

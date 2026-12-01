@@ -35,8 +35,9 @@ namespace x::json {
 
 using nlohmann::json;
 
-/// @returns the number of UTF-8 code points in s, which a generated parse compares
-/// against a length rule.
+/// @brief counts the UTF-8 code points in a string, as a length rule does.
+/// @param s the UTF-8 string to count.
+/// @returns the number of code points in s.
 [[nodiscard]] inline std::size_t code_points(const std::string_view s) noexcept {
     return std::ranges::count_if(s, [](const char c) {
         return (static_cast<unsigned char>(c) & 0xC0) != 0x80;
