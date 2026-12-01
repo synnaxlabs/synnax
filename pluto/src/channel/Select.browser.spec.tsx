@@ -151,6 +151,25 @@ describe("Channel select", () => {
       await expect.poll(triggerText).toContain(folder.name);
     });
 
+    it("should show the folders of a selected channel that the list leaves out", async () => {
+      const folder = await createFolder();
+      const [ch, other] = await Promise.all([createChannel(folder), createChannel()]);
+      const c = await render(
+        <Channel.SelectSingle
+          value={ch.key}
+          onChange={vi.fn()}
+          query={{ where: { key: { in: [other.key] } } }}
+        />,
+        { wrapper: Wrapper },
+      );
+      const trigger = c.container.querySelector<HTMLElement>(`.${TRIGGER_CLASS}`);
+      if (trigger == null) throw new Error("the select has no trigger");
+      await userEvent.click(trigger);
+      await expect.element(page.getByText(other.name, { exact: true })).toBeVisible();
+      const row = page.getByRole("option", { name: new RegExp(ch.name) });
+      await expect.element(row.getByText(folder.name, { exact: true })).toBeVisible();
+    });
+
     it("should fade the folders before the name in a narrow trigger", async () => {
       let folder = await client.groups.create({
         name: `Instrumentation and sensors ${id.create()}`,

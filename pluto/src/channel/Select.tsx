@@ -47,6 +47,23 @@ const Folder = ({ channel: ch }: { channel: channel.Channel }): ReactElement | n
   );
 };
 
+/** Shows the folders of a channel that came without its path, once its path arrives. */
+const ReadFolder = ({ channel: ch }: { channel: channel.Channel }): ReactElement => {
+  const { data } = useResult({ key: ch.key, includePath: true });
+  return <Folder channel={data ?? ch} />;
+};
+
+/**
+ * Shows the folders of a channel. A channel that came without its path, such as a
+ * cached one outside the list's window, shows at once and reads its path on its own.
+ */
+const Folders = ({ channel: ch }: { channel: channel.Channel }): ReactElement =>
+  ch.group != null && ch.path === undefined ? (
+    <ReadFolder channel={ch} />
+  ) : (
+    <Folder channel={ch} />
+  );
+
 const ListItem = ({
   itemKey,
   ...rest
@@ -59,7 +76,7 @@ const ListItem = ({
       <Text.Text el="span" overflow="fade" className={CSS.BE("channel", "name")}>
         {item?.name}
       </Text.Text>
-      {item != null && <Folder channel={item} />}
+      {item != null && <Folders channel={item} />}
     </Select.Item>
   );
 };
@@ -84,17 +101,8 @@ const renderTriggerIcon = (entry: unknown): Icon.ReactElement | undefined => {
   return <Resolved />;
 };
 
-/**
- * Shows the folders of the selected channel. The trigger shows a cached channel at
- * once, and its folders once its path arrives.
- */
-const TriggerFolder = ({ channel: ch }: { channel: channel.Channel }): ReactElement => {
-  const { data } = useResult({ key: ch.key, includePath: true });
-  return <Folder channel={data ?? ch} />;
-};
-
 const renderTriggerFolder = (entry: unknown): ReactNode =>
-  isChannel(entry) ? <TriggerFolder channel={entry} /> : undefined;
+  isChannel(entry) ? <Folders channel={entry} /> : undefined;
 
 /** Lists the channels with their paths. */
 const withPaths = (query: ListQuery | null | undefined): ListQuery | null =>
