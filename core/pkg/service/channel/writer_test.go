@@ -2151,6 +2151,7 @@ var _ = Describe("Writer", func() {
 			dist = testutil.NewNode(ctx)
 			db = dist.DB
 			svc = openService(ctx, dist)
+			dist.Framer.SetChannelResolver(svc.ChannelResolver())
 		})
 		It(
 			"Should create the storage channel when the transaction commits",
@@ -2292,7 +2293,6 @@ var _ = Describe("Writer", func() {
 					return opened
 				}
 			)
-			BeforeAll(func() { dist.Framer.SetChannelResolver(svc.ChannelResolver()) })
 			It(
 				"Should refuse to delete a virtual channel that a writer holds",
 				func(ctx SpecContext) {
