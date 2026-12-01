@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
@@ -141,23 +142,15 @@ var _ = Describe("ReadMigration", func() {
 				Where(icd.MatchKeys(plain.ICD)).
 				Entry(&ic).
 				Exec(ctx, db)).To(Succeed())
-			level := ic.Messages[0].Payload.Variant.(icd.JSONPayload).Fields[0]
-			st := icd.StatesOf(level)
-			Expect(st).ToNot(BeNil())
-			var made enumeration.Enumeration
-			Expect(enumerations.NewRetrieve().
-				Where(enumeration.MatchKeys(st.Enumeration)).
-				Entry(&made).
-				Exec(ctx, db)).To(Succeed())
-			Expect(made.Name).To(Equal("Tank: level"))
-			Expect(made.Entries).To(HaveExactElements(
-				SatisfyAll(HaveField("Value", 1.0), HaveField("Name", "LOW")),
-				SatisfyAll(HaveField("Value", 2.0), HaveField("Name", "HIGH")),
-			))
-			Expect(st.Words).To(Equal([]icd.Word{
-				{Text: "LOW", Entry: made.Entries[0].Key},
-				{Text: "HIGH", Entry: made.Entries[1].Key},
-			}))
+			icdtestutil.ExpectStates(
+				ctx,
+				db,
+				enumerations,
+				ic.Messages[0].Payload.Variant.(icd.JSONPayload).Fields[0],
+				"Tank: level",
+				enumeration.Entry{Value: 1, Name: "LOW"},
+				enumeration.Entry{Value: 2, Name: "HIGH"},
+			)
 			logged := logs.FilterField(zap.String(
 				"change",
 				`enum label "BAD" was dropped: its value NaN is not finite`,
@@ -271,17 +264,14 @@ var _ = Describe("ICDMigration", func() {
 			Where(icd.MatchKeys(plain.ICD)).
 			Entry(&ic).
 			Exec(ctx, db)).To(Succeed())
-		st := icd.StatesOf(ic.Messages[0].Payload.Variant.(icd.JSONPayload).Fields[0])
-		Expect(st).ToNot(BeNil())
-		var made enumeration.Enumeration
-		Expect(enumerationSvc.NewRetrieve().
-			Where(enumeration.MatchKeys(st.Enumeration)).
-			Entry(&made).
-			Exec(ctx, db)).To(Succeed())
-		Expect(made.Name).To(Equal("Valves: value"))
-		Expect(st.Words).To(Equal([]icd.Word{
-			{Text: "OPEN", Entry: made.Entries[0].Key},
-			{Text: "SHUT", Entry: made.Entries[1].Key},
-		}))
+		icdtestutil.ExpectStates(
+			ctx,
+			db,
+			enumerationSvc,
+			ic.Messages[0].Payload.Variant.(icd.JSONPayload).Fields[0],
+			"Valves: value",
+			enumeration.Entry{Value: 1, Name: "OPEN"},
+			enumeration.Entry{Value: 0, Name: "SHUT"},
+		)
 	})
 })

@@ -16,11 +16,11 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -32,31 +32,6 @@ import (
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
-
-// expectStates checks that f has a word for each of labels, in order, and that the
-// enumeration of its words, named name, holds an entry for each of values.
-func expectStates(
-	ctx context.Context,
-	f icd.JSONField,
-	name string,
-	labels []string,
-	values []float64,
-) {
-	GinkgoHelper()
-	st := icd.StatesOf(f)
-	Expect(st).ToNot(BeNil())
-	var made enumeration.Enumeration
-	Expect(enumerationSvc.NewRetrieve().
-		Where(enumeration.MatchKeys(st.Enumeration)).
-		Entry(&made).
-		Exec(ctx, db)).To(Succeed())
-	Expect(made.Name).To(Equal(name))
-	Expect(lo.Map(made.Entries, func(e enumeration.Entry, _ int) float64 {
-		return e.Value
-	})).To(Equal(values))
-	Expect(lo.Map(st.Words, func(w icd.Word, _ int) string { return w.Text })).
-		To(Equal(labels))
-}
 
 var _ = Describe("ICDMigration", func() {
 	var (
@@ -162,12 +137,14 @@ var _ = Describe("ICDMigration", func() {
 			Entry(&ic).
 			Exec(ctx, db)).To(Succeed())
 		level := ic.Messages[0].Payload.Variant.(icd.JSONPayload).Fields[0]
-		expectStates(
+		icdtestutil.ExpectStates(
 			ctx,
+			db,
+			enumerationSvc,
 			level,
 			"Tank: level",
-			[]string{"LOW", "HIGH"},
-			[]float64{1, 2},
+			enumeration.Entry{Value: 1, Name: "LOW"},
+			enumeration.Entry{Value: 2, Name: "HIGH"},
 		)
 	})
 })
@@ -295,12 +272,14 @@ var _ = Describe("WriteICDMigration", func() {
 			Entry(&ic).
 			Exec(ctx, db)).To(Succeed())
 		value := ic.Messages[0].Payload.Variant.(icd.JSONPayload).Fields[0]
-		expectStates(
+		icdtestutil.ExpectStates(
 			ctx,
+			db,
+			enumerationSvc,
 			value,
 			"Valves: value",
-			[]string{"OPEN", "SHUT"},
-			[]float64{1, 0},
+			enumeration.Entry{Value: 1, Name: "OPEN"},
+			enumeration.Entry{Value: 0, Name: "SHUT"},
 		)
 	})
 })

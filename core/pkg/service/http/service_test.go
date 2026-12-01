@@ -22,6 +22,7 @@ import (
 	v4 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v4"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
@@ -411,6 +412,47 @@ var _ = Describe("Service", func() {
 						Channel: cmd.Key(),
 					}}},
 				}))
+			},
+		)
+
+		It(
+			"Should give the channel of a v4 write config with enum values states of an "+
+				"enumeration it creates",
+			func(ctx SpecContext) {
+				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
+				cmd := createChannel(ctx, telem.Float64T, idx)
+				data := MustSucceed(
+					MustSucceed(svc.Write.Decode(ctx, 4, msgpack.EncodedJSON{
+						"endpoints": []any{map[string]any{
+							"key":    "sp",
+							"method": "PUT",
+							"path":   "/valve",
+							"channel": map[string]any{
+								"pointer":   "/value",
+								"channel":   cmd.Key(),
+								"data_type": "float64",
+								"enum_values": []any{
+									map[string]any{"label": "OPEN", "value": 1},
+									map[string]any{"label": "SHUT", "value": 0},
+								},
+							},
+						}},
+					})).Normalize(ctx, db),
+				)
+				key := MustSucceed(tasks.Create(ctx, svc.Write, data))
+				var cfg http.WriteConfig
+				Expect(MustSucceed(svc.Write.Read(ctx, db, key)).Unmarshal(&cfg)).
+					To(Succeed())
+				m := retrieveICD(ctx, *cfg.Endpoints[0].ICD).Messages[0]
+				icdtestutil.ExpectStates(
+					ctx,
+					db,
+					enumerationSvc,
+					as[icd.JSONPayload](m.Payload.Variant).Fields[0],
+					"http_write: value",
+					enumeration.Entry{Value: 1, Name: "OPEN"},
+					enumeration.Entry{Value: 0, Name: "SHUT"},
+				)
 			},
 		)
 

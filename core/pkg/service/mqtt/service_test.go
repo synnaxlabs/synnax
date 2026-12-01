@@ -23,6 +23,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
@@ -43,13 +44,14 @@ import (
 
 var _ = Describe("Service", func() {
 	var (
-		db       *gorp.DB
-		node     testutil.Node
-		channels *channel.Service
-		icds     *icd.Service
-		svc      *mqtt.Service
-		tasks    *tasktestutil.Tasks
-		statuses *status.Service
+		db           *gorp.DB
+		node         testutil.Node
+		channels     *channel.Service
+		enumerations *enumeration.Service
+		icds         *icd.Service
+		svc          *mqtt.Service
+		tasks        *tasktestutil.Tasks
+		statuses     *status.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
 		// The suite's Core holds a mqtt service and a task service of its own.
@@ -64,7 +66,7 @@ var _ = Describe("Service", func() {
 			HostKey: node.Identity.HostKey,
 			Status:  statuses,
 		}))
-		enumerations := MustOpen(enumeration.OpenService(
+		enumerations = MustOpen(enumeration.OpenService(
 			ctx,
 			enumeration.ServiceConfig{DB: db},
 		))
@@ -689,8 +691,12 @@ var _ = Describe("Service", func() {
 
 		Describe("Import", func() {
 			// v1 is a v1 read config with one plain entry that reads an index field
-			// and a field into channels, and holds a disabled field.
-			v1 := func(idx, value channel.Channel) msgpack.EncodedJSON {
+			// and a field into channels, and holds a disabled field. The field has
+			// enums as its enum values.
+			v1 := func(
+				idx, value channel.Channel,
+				enums ...payload.EnumEntry,
+			) msgpack.EncodedJSON {
 				return msgpack.EncodedJSON{"entries": []any{map[string]any{
 					"key":   "entry-1",
 					"type":  "plain",
@@ -707,10 +713,11 @@ var _ = Describe("Service", func() {
 							"time_format": "unix_sec",
 						},
 						map[string]any{
-							"key":       "level",
-							"channel":   value.Key(),
-							"pointer":   "/level",
-							"data_type": "float64",
+							"key":         "level",
+							"channel":     value.Key(),
+							"pointer":     "/level",
+							"data_type":   "float64",
+							"enum_values": enums,
 						},
 						map[string]any{
 							"key":       "spare",
@@ -774,6 +781,38 @@ var _ = Describe("Service", func() {
 					}}))
 				},
 			)
+
+			It("Should give a field of a v1 config with enum values states of an "+
+				"enumeration it creates", func(ctx SpecContext) {
+				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
+				value := createChannel(ctx, telem.Float32T, idx)
+				data := MustSucceed(MustSucceed(svc.Read.Decode(ctx, 1, v1(
+					idx,
+					value,
+					payload.EnumEntry{Label: "LOW", Value: 1},
+					payload.EnumEntry{Label: "HIGH", Value: 2},
+				))).Normalize(ctx, db))
+				key := MustSucceed(tasks.Create(ctx, svc.Read, data))
+				var cfg mqtt.ReadConfig
+				Expect(MustSucceed(svc.Read.Read(ctx, db, key)).Unmarshal(&cfg)).
+					To(Succeed())
+				entry, ok := cfg.Entries[0].Variant.(mqtt.PlainReadEntry)
+				Expect(ok).To(BeTrue())
+				var ic icd.ICD
+				Expect(icds.NewRetrieve().
+					Where(icd.MatchKeys(entry.ICD)).
+					Entry(&ic).
+					Exec(ctx, db)).To(Succeed())
+				icdtestutil.ExpectStates(
+					ctx,
+					db,
+					enumerations,
+					jsonFields(ic.Messages[0])[1],
+					mqtt.ReadTaskType+": level",
+					enumeration.Entry{Value: 1, Name: "LOW"},
+					enumeration.Entry{Value: 2, Name: "HIGH"},
+				)
+			})
 
 			It("Should leave a v1 config with no plain entry without an ICD",
 				func(ctx SpecContext) {
@@ -1015,6 +1054,29 @@ var _ = Describe("Service", func() {
 						DataType: new(telem.Float32T),
 					},
 				}}))
+			})
+
+			It("Should give the channel of a v2 config with enum values states of an "+
+				"enumeration it creates", func(ctx SpecContext) {
+				cmd := createCommand(ctx, telem.Uint8T)
+				t := plainTarget(importV2(ctx, map[string]any{
+					"channel":   cmd.Key(),
+					"pointer":   "/mode",
+					"json_type": "string",
+					"enum_values": []payload.EnumEntry{
+						{Label: "AUTO", Value: 1},
+						{Label: "MANUAL", Value: 2},
+					},
+				}))
+				icdtestutil.ExpectStates(
+					ctx,
+					db,
+					enumerations,
+					jsonFields(retrieveICD(ctx, t.ICD).Messages[0])[0],
+					mqtt.WriteTaskType+": mode",
+					enumeration.Entry{Value: 1, Name: "AUTO"},
+					enumeration.Entry{Value: 2, Name: "MANUAL"},
+				)
 			})
 
 			It("Should leave a v2 config with no plain target without an ICD",
