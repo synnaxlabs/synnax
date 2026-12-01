@@ -483,14 +483,14 @@ var _ = Describe("Layer", func() {
 		It("Should not close while Run runs", func(ctx SpecContext) {
 			layer := MustOpenContext(svctestutil.OpenLayer(ctx, testutil.NewNode(ctx)))
 			stop := StartRun(layer.Run)
-			Expect(layer.Close()).
+			Expect(layer.Close(ctx)).
 				To(MatchError(ContainSubstring("close called while Run runs")))
 			stop()
-			Expect(layer.Close()).To(Succeed())
+			Expect(layer.Close(ctx)).To(Succeed())
 		})
 		It("Should return an error when called after Close", func(ctx SpecContext) {
 			layer := MustSucceed(svctestutil.OpenLayer(ctx, testutil.NewNode(ctx)))
-			Expect(layer.Close()).To(Succeed())
+			Expect(layer.Close(ctx)).To(Succeed())
 			Expect(layer.Run(ctx)).
 				To(MatchError(ContainSubstring("run called after close")))
 		})
@@ -1166,14 +1166,14 @@ var _ = Describe("Layer", func() {
 					Credentials: auth.Credentials{Username: "root", Password: "p1"},
 				},
 			}))
-			Expect(first.Close()).To(Succeed())
+			Expect(first.Close(ctx)).To(Succeed())
 			second := open("p1")
 			MustSucceed(second.Auth.Authenticate(ctx, token))
-			Expect(second.Close()).To(Succeed())
+			Expect(second.Close(ctx)).To(Succeed())
 			third := open("p2")
 			Expect(third.Auth.Authenticate(ctx, token)).Error().
 				To(MatchError(auth.ErrInvalidToken))
-			Expect(third.Close()).To(Succeed())
+			Expect(third.Close(ctx)).To(Succeed())
 		},
 	)
 
@@ -1905,9 +1905,11 @@ var _ = Describe("Auth methods", func() {
 		"Should accept only the listed methods",
 		func(ctx SpecContext, listed, accepted []auth.Method) {
 			node := testutil.NewNode(ctx)
-			layer := MustOpenContext(svctestutil.OpenLayer(ctx, node, service.LayerConfig{
-				AuthMethods: listed,
-			}))
+			layer := MustOpenContext(
+				svctestutil.OpenLayer(ctx, node, service.LayerConfig{
+					AuthMethods: listed,
+				}),
+			)
 			Expect(layer.Auth.Methods()).To(Equal(accepted))
 		},
 		Entry(

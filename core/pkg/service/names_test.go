@@ -415,14 +415,14 @@ var _ = Describe("Name upgrade", func() {
 		}
 		first := MustSucceed(svctestutil.OpenLayer(ctx, n))
 		firstOpen := true
-		DeferCleanup(func() {
+		DeferCleanup(func(ctx SpecContext) {
 			if firstOpen {
-				Expect(first.Close()).To(Succeed())
+				Expect(first.Close(ctx)).To(Succeed())
 			}
 		})
 		check()
 		firstOpen = false
-		Expect(first.Close()).To(Succeed())
+		Expect(first.Close(ctx)).To(Succeed())
 		MustOpenContext(svctestutil.OpenLayer(ctx, n))
 		check()
 	})

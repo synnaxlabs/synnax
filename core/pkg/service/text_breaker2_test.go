@@ -112,7 +112,7 @@ var _ = Describe("Folder text upgrade breaker", func() {
 		go func() {
 			l, err := svctestutil.OpenLayer(ctx, n)
 			if err == nil {
-				err = l.Close()
+				err = l.Close(ctx)
 			}
 			done <- err
 		}()

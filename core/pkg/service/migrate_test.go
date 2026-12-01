@@ -171,7 +171,7 @@ var _ = Describe("Ontology drop", func() {
 
 	It("Should not run again on a later open", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
-		Expect(MustSucceed(svctestutil.OpenLayer(ctx, node)).Close()).To(Succeed())
+		Expect(MustSucceed(svctestutil.OpenLayer(ctx, node)).Close(ctx)).To(Succeed())
 		builtin := group.Group{Name: "Builtin", Scope: resource.TypeBuiltin}
 		builtin.Key = uuid.New()
 		rel := parentOf(
@@ -235,10 +235,10 @@ var _ = Describe("Retired channels", func() {
 				return first.Channel.NewWriter(tx).CreateMany(ctx, &chs)
 			})).To(Succeed())
 			Expect(retrieve(ctx, n.DB, first)).To(HaveLen(len(names)))
-			Expect(first.Close()).To(Succeed())
+			Expect(first.Close(ctx)).To(Succeed())
 			second := MustSucceed(svctestutil.OpenLayer(ctx, n))
 			Expect(retrieve(ctx, n.DB, second)).To(BeEmpty())
-			Expect(second.Close()).To(Succeed())
+			Expect(second.Close(ctx)).To(Succeed())
 			By("Opening again with no channels to delete")
 			Expect(retrieve(ctx, n.DB, MustOpenContext(svctestutil.OpenLayer(ctx, n)))).
 				To(BeEmpty())
