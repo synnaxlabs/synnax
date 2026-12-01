@@ -619,6 +619,24 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Observe", func() {
+		It("Should report a committed cluster", func(ctx SpecContext) {
+			changed := make(chan cluster.Cluster, 1)
+			DeferCleanup(svc.Observe().OnChange(func(
+				_ context.Context,
+				r gorp.TxReader[cluster.Key, cluster.Cluster],
+			) {
+				for ch := range r {
+					changed <- ch.Value
+				}
+			}))
+			c := create(ctx)
+			Consistently(changed).ShouldNot(Receive())
+			Expect(tx.Commit(ctx)).To(Succeed())
+			Eventually(changed).Should(Receive(Equal(c)))
+		})
+	})
+
 	Describe("Apply", func() {
 		set := func(path string, value any) cluster.Action {
 			return cluster.NewSetAction(cluster.SetPayload{

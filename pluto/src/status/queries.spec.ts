@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { NotFoundError, status } from "@synnaxlabs/client";
+import { NotFoundError, type status } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { expectAlways } from "@synnaxlabs/x/testutil";
@@ -51,7 +51,7 @@ describe("Status queries", () => {
           time: TimeStamp.now(),
         },
       ]);
-      await client.labels.label(status.resourceID(labeled.key), [lbl.key]);
+      await client.statuses.editLabels(labeled.key, { added: [lbl.key] });
       const { result } = renderHook(
         () =>
           Flux.useList((c) => c.statuses, {
@@ -549,7 +549,7 @@ describe("Status queries", () => {
         message: "Testing labels",
         time: TimeStamp.now(),
       });
-      await client.labels.label(status.resourceID(key), [label1.key]);
+      await client.statuses.editLabels(key, { added: [label1.key] });
       const { result } = await renderHookSuspended(
         () => Status.useForm({ query: { key } }),
         { wrapper },
@@ -594,13 +594,13 @@ describe("Status queries", () => {
       await waitFor(() => expect(result.current.variant).toEqual("success"));
       expect(result.current.form.value().labels).toEqual([]);
       await act(async () => {
-        await client.labels.label(status.resourceID(key), [label1.key]);
+        await client.statuses.editLabels(key, { added: [label1.key] });
       });
       await waitFor(() =>
         expect(result.current.form.value().labels).toContain(label1.key),
       );
       await act(async () => {
-        await client.labels.label(status.resourceID(key), [label2.key]);
+        await client.statuses.editLabels(key, { added: [label2.key] });
       });
       await waitFor(() => {
         const labels = result.current.form.value().labels;
@@ -608,7 +608,7 @@ describe("Status queries", () => {
         expect(labels).toContain(label2.key);
       });
       await act(async () => {
-        await client.labels.remove(status.resourceID(key), [label1.key]);
+        await client.statuses.editLabels(key, { removed: [label1.key] });
       });
       await waitFor(() => {
         const labels = result.current.form.value().labels;

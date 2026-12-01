@@ -246,10 +246,11 @@ Field groups per make:
   and an optional client certificate), replacing `secure` and `verify_ssl`. Credentials
   are `secret.Key` references. A write is keyed by its method, path, and query; a read
   also by its pointer.
-- **MQTT broker**: `host`, `port?`, `transport` (`tcp`, or `tls` with an optional CA,
-  client certificate, and `certificate_validation_disabled`), `auth`, `client_id?`,
-  `keep_alive` (whole seconds), `mode` (`passive`, or `primary` with `host_id`),
-  `groups`; unique `reads`, `writes` (`plain` or `sparkplug`), and `edge_commands`.
+- **MQTT broker**: `address` (a shared `net.Address`), `transport` (a shared
+  `tls.Transport`: `plaintext`, or `tls` with a `server_trust` union and an optional
+  client certificate), `auth`, `client_id?`, `keep_alive` (whole seconds), `mode`
+  (`passive`, or `primary` with `host_id`), `groups`; unique `reads`, `writes` (`plain`
+  or `sparkplug`), and `edge_commands`.
 - **Kafka cluster**: unique `brokers` (`host`, `port?`), `transport` (`plaintext`, or
   `tls` with an optional CA), `auth`; `reads` by topic, record key, message, pointer.
 - **Sift environment**: `host`, `port?`, `transport`, `api_key`.
@@ -539,9 +540,11 @@ They are ordered by version, so a 0.59 Core runs all of them on its first start.
 
 Step 2 moves every plaintext credential into a secret, and fixes MQTT, Kafka, and Sift:
 
-- **MQTT**: `location` is `host`; `secure` and `verification_skipped` set the transport;
-  `ca_file` becomes a `file` certificate, and `cert_file` with `key_file` a stored one
-  with a secret key, or the row is quarantined if they are unreadable.
+- **MQTT**: `location` is `address.host`; `secure` sets the transport. Its
+  `server_trust` is `validation_disabled` when `verification_skipped` is true, and the
+  `ca_file` is dropped; else a `certificate_authority` with `ca_file` as a `file`
+  certificate; else `system_roots`. `cert_file` with `key_file` becomes a stored
+  certificate with a secret key. A row whose files are unreadable is quarantined.
 - **MQTT fields**: an empty `client_id` stores the ID derived from the legacy key; a
   password with no user name gives `none` and a warning; `keep_alive` seconds become a
   span, absent 30 s; an empty `host_id` is `passive`; `groups` carry over.

@@ -70,7 +70,7 @@ const baseWriterConfigZ = z.object({
    * names it "<owner> (<qualifier>)": the user or rack that logged in, and its API key
    * name or username.
    */
-  controlSubject: control.subjectZ.optional(),
+  controlSubject: control.subjectZ.partial({ name: true }).optional(),
   /** authorities set the control authority to set for each channel on the writer.
    * Defaults to absolute authority. If not working with concurrent control, it's best
    * to leave this as the default.

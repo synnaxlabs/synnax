@@ -41,4 +41,32 @@ describe("Head", () => {
       "/favicon.svg",
     ]);
   });
+
+  it("should describe the page to search engines and Open Graph", async () => {
+    const doc = await render({ description: "Cats & dogs" });
+    expect(doc.querySelector('meta[name="description"]')?.getAttribute("content")).toBe(
+      "Cats & dogs",
+    );
+    expect(property(doc, "og:description")).toBe("Cats & dogs");
+  });
+
+  it("should mark an article for Open Graph", async () => {
+    const doc = await render({
+      article: { publishedTime: "2026-01-02", authors: ["Emiliano", "Patrick"] },
+    });
+    expect(property(doc, "og:type")).toBe("article");
+    expect(property(doc, "article:published_time")).toBe("2026-01-02");
+    const authors = [...doc.querySelectorAll('meta[property="article:author"]')];
+    expect(authors.map((a) => a.getAttribute("content"))).toEqual([
+      "Emiliano",
+      "Patrick",
+    ]);
+  });
+
+  it("should ask search engines to leave an unindexed page out", async () => {
+    const doc = await render({ unindexed: true });
+    expect(doc.querySelector('meta[name="robots"]')?.getAttribute("content")).toBe(
+      "noindex, follow",
+    );
+  });
 });

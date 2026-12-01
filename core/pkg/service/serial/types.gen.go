@@ -14,6 +14,7 @@ package serial
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/serial/versions"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
@@ -115,6 +116,10 @@ type Properties struct {
 	StopBits StopBits `json:"stop_bits" msgpack:"stop_bits"`
 	// FlowControl is how the port stops a sender that is too fast.
 	FlowControl FlowControl `json:"flow_control" msgpack:"flow_control"`
+	// Read holds the channels that deploying read tasks made for each message, keyed by
+	// the key of the read entry and the key of the message joined as <entry>#<message>.
+	// A retried deploy reuses them.
+	Read map[string]ReadChannels `json:"read" msgpack:"read"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -157,4 +162,12 @@ func (p Properties) Validate() error {
 	v.GreaterThanEq("data_bits", p.DataBits, 5)
 	v.LessThanEq("data_bits", p.DataBits, 8)
 	return v.Error()
+}
+
+// ReadChannels holds the channels that a deploy made for one message.
+type ReadChannels struct {
+	// Index is the index channel of the message's fields.
+	Index channel.Key `json:"index" msgpack:"index"`
+	// Channels maps the JSON Pointer of each field to the channel that holds it.
+	Channels map[string]channel.Key `json:"channels" msgpack:"channels"`
 }

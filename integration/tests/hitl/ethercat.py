@@ -7,8 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-"""EtherCAT task tests on the Dewesoft IOLITE bus of the HITL station, on its
-`Ethernet 2` adapter.
+"""EtherCAT task tests on the Dewesoft IOLITE bus of the HITL station, on the first port
+of its Intel I350 card (`Ethernet 3`).
 
 Position | Slave
 ---------|-----------------------------------------------------------------
@@ -52,10 +52,7 @@ STG_DC: dict[str, JsonValue] = {
 }
 """The DC timing that Dewesoft gives a 6xSTG: SYNC0 every 1 µs and SYNC1 every 1 s."""
 
-FAULT: str | None = (
-    "The rig is miswired: the IOLITE bus is on the Intel I350 port, not the Realtek "
-    "USB adapter, and on bus 2 of the GATE, not bus 1"
-)
+FAULT: str | None = None
 """Why every EtherCAT test skips, or None when the rig is wired right."""
 
 _SCAN_TIMEOUT = 30 * sy.TimeSpan.SECOND

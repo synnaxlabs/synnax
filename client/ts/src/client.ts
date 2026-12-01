@@ -494,16 +494,7 @@ export default class Synnax extends framer.Client {
     this.batch = new batch.Client(unary);
     this.resources = new resource.Client({ unary, cache, channels: RESOURCE_CHANNELS });
     this.license = new license.Client({ unary, connection: this.conn, cache });
-    this.labels = new label.Client({
-      unary,
-      cache,
-      relabel: {
-        [ranger.TYPE_RESOURCE_ID.type]: (key, update) =>
-          this.ranges.relabel(key, update),
-        [status.TYPE_RESOURCE_ID.type]: (key, update) =>
-          this.statuses.relabel(key, update),
-      },
-    });
+    this.labels = new label.Client({ unary, cache });
     this.colors = new color.Client({ unary, cache });
     this.enumerations = new enumeration.Client({
       unary,

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type device, DisconnectedError, icd } from "@synnaxlabs/client";
+import { channel, type device, DisconnectedError, icd } from "@synnaxlabs/client";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { useExclusiveCallback } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
@@ -16,6 +16,7 @@ import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
 import { deep, uuid } from "@synnaxlabs/x";
 import {
   type Dispatch,
+  type PropsWithChildren,
   type ReactElement,
   type RefObject,
   type SetStateAction,
@@ -25,12 +26,20 @@ import {
 
 import { Empty } from "@/platform/empty";
 import { SuitRead } from "@/platform/icd/Bindings";
-import { messageOf } from "@/platform/icd/configure";
+import { type BoundMessage, messageOf } from "@/platform/icd/configure";
 import { MessageMark } from "@/platform/icd/Details";
-import { formatOf, messagesOf, useFormats, WithFormats } from "@/platform/icd/Formats";
+import { entryPrefix, planEntries } from "@/platform/icd/entryChannels";
+import {
+  formatOf,
+  messagesOf,
+  useFormats,
+  useMessages,
+  WithFormats,
+} from "@/platform/icd/Formats";
 import { createSiblingPayload, FORMAT_KINDS } from "@/platform/icd/payload";
-import { Plans } from "@/platform/icd/Plans";
-import { type Messages, mostRead } from "@/platform/icd/read";
+import { type PlannedRead, Plans } from "@/platform/icd/Plans";
+import { type Field, type Messages, mostRead, readFields } from "@/platform/icd/read";
+import { Stored } from "@/platform/icd/stored";
 import { initialExpanded } from "@/platform/icd/tree/nodes";
 import { use as useTree } from "@/platform/icd/tree/use";
 import { Task } from "@/platform/task";
@@ -129,7 +138,9 @@ interface PanesProps extends EntriesProps {
 }
 
 export interface EntriesProps {
-  device: Pick<device.Device, "name">;
+  device: Pick<device.Device, "name"> & {
+    properties: { read: Task.StoredChannels["read"] };
+  };
 }
 
 /** The entries as a tree. */
@@ -224,10 +235,54 @@ const Panes = ({
   );
 };
 
+interface EntryPlansProps extends PropsWithChildren {
+  prefix: string;
+  /** The channels that the device stores for each message. */
+  stored: Task.StoredChannels["read"];
+}
+
+/**
+ * Plans the channels of every message that an enabled entry reads, together and as
+ * deploying plans them, for the tree and the panes.
+ */
+const EntryPlans = ({ prefix, stored, children }: EntryPlansProps): ReactElement => {
+  const entries = PForm.useFieldValue(ENTRIES);
+  const messages = useMessages();
+  const bound = entries
+    .filter(({ disabled }) => !disabled)
+    .flatMap((source) =>
+      source.messages.flatMap((read, r): BoundMessage<icd.ReadEntry>[] => {
+        const message = messageOf(messages, source, r);
+        if (message == null) return [];
+        const fields = readFields<Field>(message.payload.fields, read);
+        return [{ source, read: r, message, fields }];
+      }),
+    );
+  const sources = bound.map(({ source, read, message }) => ({
+    key: source.key,
+    position: read,
+    read: source.messages[read],
+    message,
+    prefix: entryPrefix(prefix, entries, source.key),
+    props: stored[Stored.key(source.key, source.messages[read].message)],
+  }));
+  const plans = Task.useChannelPlans(sources, (planner) =>
+    planEntries(planner, prefix, entries, bound, stored),
+  );
+  const reads = bound.map(({ source, read }, i): PlannedRead => ({
+    path: entryPath(source.key),
+    read,
+    plan: plans[i],
+  }));
+  return <Plans plans={reads}>{children}</Plans>;
+};
+
 /**
  * The entries of a task that reads ICD messages from a port or a socket, at
  * `config.entries` of its form. Each entry reads messages of one ICD. A new entry with
- * no ICD to join reads a new ICD named after the device.
+ * no ICD to join reads a new ICD named after the device. The channels that deploying
+ * creates start with the name of the device and the position of the entry, such as
+ * `port_2_pressure`.
  */
 export const Entries = ({ device }: EntriesProps): ReactElement => {
   const entries = PForm.useFieldValue(ENTRIES);
@@ -237,7 +292,10 @@ export const Entries = ({ device }: EntriesProps): ReactElement => {
   const made = useRef(new Set<string>());
   return (
     <WithFormats icdKeys={entries.map((e) => e.icd)}>
-      <Plans plans={[]}>
+      <EntryPlans
+        prefix={channel.escapeInvalidName(device.name)}
+        stored={device.properties.read}
+      >
         <Panes
           device={device}
           selected={selected}
@@ -251,7 +309,7 @@ export const Entries = ({ device }: EntriesProps): ReactElement => {
             <SuitRead key={`${key}/${message}`} path={entryPath(key)} read={read} />
           )),
         )}
-      </Plans>
+      </EntryPlans>
     </WithFormats>
   );
 };

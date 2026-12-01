@@ -1403,7 +1403,7 @@ TEST(DeviceTest, ProbeStopsWaitingForBusyConnection) {
         uint16_t r = 0;
         ASSERT_NIL(busy->read_registers(HoldingRegister, 0, 1, &r));
     });
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    ASSERT_TRUE(slave.wait_for_stall(std::chrono::seconds(5)));
     const auto start = std::chrono::steady_clock::now();
     const auto err = probed->probe(x::telem::MILLISECOND * 100);
     const auto waited = std::chrono::steady_clock::now() - start;
@@ -1435,7 +1435,7 @@ TEST(DeviceTest, InterruptEndsWaitForBusyConnection) {
         uint16_t r = 0;
         ASSERT_NIL(busy->read_registers(HoldingRegister, 0, 1, &r));
     });
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    ASSERT_TRUE(slave.wait_for_stall(std::chrono::seconds(5)));
     x::errors::Error err;
     std::thread blocked([&] {
         uint16_t r = 0;

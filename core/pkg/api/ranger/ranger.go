@@ -24,8 +24,6 @@ import (
 )
 
 type (
-	// Key is a unique identifier for a range.
-	Key = ranger.Key
 	// Range is a user-defined region of time.
 	Range = ranger.Range
 )
