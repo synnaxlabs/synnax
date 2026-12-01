@@ -32,7 +32,7 @@ func (r *records) add(channels []channel.Channel) {
 	}
 }
 
-// Resolve implements writer.ChannelResolver.
+// Resolve implements channel.Resolver.
 func (r *records) Resolve(
 	_ context.Context,
 	keys channel.Keys,

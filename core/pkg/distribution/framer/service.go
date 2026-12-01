@@ -178,7 +178,7 @@ func (s *Service) NewStreamer(cfg StreamerConfig) (Streamer, error) {
 // look up the records of channels that Cesium does not store. It must be called before
 // opening writers on such channels or deleting time ranges of channels that are not
 // free; the service layer registers its channel service here at startup.
-func (s *Service) SetChannelResolver(resolver writer.ChannelResolver) {
+func (s *Service) SetChannelResolver(resolver channel.Resolver) {
 	s.writer.SetChannelResolver(resolver)
 	s.deleter.SetChannelResolver(resolver)
 }
