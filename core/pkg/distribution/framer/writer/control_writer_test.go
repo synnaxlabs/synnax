@@ -69,14 +69,14 @@ var _ = Describe("Writer control moved from Cesium", func() {
 						})
 					}
 					a := MustSucceed(db.OpenWriter(ctx, storageConfig{
-						ControlSubject: control.Subject{Key: "a"},
+						ControlSubject: control.Subject{Key: "a", Name: "a"},
 						Channels:       keys,
 						Start:          10 * telem.SecondTS,
 						Authorities:    []control.Authority{100},
 					}))
 					MustSucceed(a.Write(ctx, fr(10, 11)))
 					b := MustSucceed(db.OpenWriter(ctx, storageConfig{
-						ControlSubject: control.Subject{Key: "b"},
+						ControlSubject: control.Subject{Key: "b", Name: "b"},
 						Channels:       keys,
 						Start:          10 * telem.SecondTS,
 						Authorities:    []control.Authority{50, 50, 200, 200},
@@ -124,16 +124,19 @@ var _ = Describe("Writer control moved from Cesium", func() {
 					)).To(Succeed())
 					keys := []cesium.ChannelKey{idx, data}
 					holder := MustSucceed(db.OpenWriter(ctx, storageConfig{
-						ControlSubject: control.Subject{Key: "holder"},
+						ControlSubject: control.Subject{Key: "holder", Name: "holder"},
 						Channels:       keys,
 						Start:          10 * telem.SecondTS,
 						Authorities:    []control.Authority{100},
 					}))
 					w := MustSucceed(db.OpenWriter(ctx, storageConfig{
-						ControlSubject: control.Subject{Key: "data_only"},
-						Channels:       keys,
-						Start:          10 * telem.SecondTS,
-						Authorities:    []control.Authority{50, 200},
+						ControlSubject: control.Subject{
+							Key:  "data_only",
+							Name: "data_only",
+						},
+						Channels:    keys,
+						Start:       10 * telem.SecondTS,
+						Authorities: []control.Authority{50, 200},
 					}))
 					expectUnauthorized(
 						w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
@@ -194,8 +197,9 @@ var _ = Describe("Writer control moved from Cesium", func() {
 							},
 						)).To(Succeed())
 						w := MustSucceed(db.OpenWriter(ctx, storageConfig{
-							Channels: []cesium.ChannelKey{idx, d1, d2},
-							Start:    10 * telem.SecondTS,
+							ControlSubject: testSubject,
+							Channels:       []cesium.ChannelKey{idx, d1, d2},
+							Start:          10 * telem.SecondTS,
 						}))
 						Expect(w.SetAuthority(storageConfig{
 							Channels:    channels(idx, d1, d2),
@@ -246,8 +250,9 @@ var _ = Describe("Writer control moved from Cesium", func() {
 						},
 					)).To(Succeed())
 					w1 := MustSucceed(db.OpenWriter(ctx, storageConfig{
-						Channels: []cesium.ChannelKey{key, key2},
-						Start:    10 * telem.SecondTS,
+						ControlSubject: testSubject,
+						Channels:       []cesium.ChannelKey{key, key2},
+						Start:          10 * telem.SecondTS,
 						Authorities: []control.Authority{
 							control.Authority(100),
 							control.Authority(110),
@@ -255,8 +260,9 @@ var _ = Describe("Writer control moved from Cesium", func() {
 					}))
 
 					w2 := MustSucceed(db.OpenWriter(ctx, storageConfig{
-						Channels: []cesium.ChannelKey{key, key2},
-						Start:    10 * telem.SecondTS,
+						ControlSubject: testSubject,
+						Channels:       []cesium.ChannelKey{key, key2},
+						Start:          10 * telem.SecondTS,
 						Authorities: []control.Authority{
 							control.Authority(110),
 							control.Authority(100),
@@ -312,9 +318,10 @@ var _ = Describe("Writer control moved from Cesium", func() {
 							DataType: telem.TimestampT,
 						})).To(Succeed())
 						w1 := MustSucceed(db.OpenWriter(ctx, storageConfig{
-							Channels:    []cesium.ChannelKey{key},
-							Start:       10 * telem.SecondTS,
-							Authorities: []control.Authority{100},
+							ControlSubject: testSubject,
+							Channels:       []cesium.ChannelKey{key},
+							Start:          10 * telem.SecondTS,
+							Authorities:    []control.Authority{100},
 						}))
 						started := make(chan struct{})
 						stopped := make(chan struct{})
@@ -347,9 +354,10 @@ var _ = Describe("Writer control moved from Cesium", func() {
 						}()
 						Eventually(started).Should(BeClosed())
 						w2 := MustSucceed(db.OpenWriter(ctx, storageConfig{
-							Channels:    []cesium.ChannelKey{key},
-							Start:       20 * telem.SecondTS,
-							Authorities: []control.Authority{200},
+							ControlSubject: testSubject,
+							Channels:       []cesium.ChannelKey{key},
+							Start:          20 * telem.SecondTS,
+							Authorities:    []control.Authority{200},
 						}))
 						for i := range telem.TimeStamp(10) {
 							MustSucceed(w2.Write(ctx, telem.UnaryFrame(
@@ -374,8 +382,9 @@ var _ = Describe("Writer control moved from Cesium", func() {
 							DataType: telem.TimestampT,
 						})).To(Succeed())
 						w1 := MustSucceed(db.OpenWriter(ctx, storageConfig{
-							Channels: []cesium.ChannelKey{key},
-							Start:    10 * telem.SecondTS,
+							ControlSubject: testSubject,
+							Channels:       []cesium.ChannelKey{key},
+							Start:          10 * telem.SecondTS,
 							Authorities: []control.Authority{
 								control.AuthorityAbsolute - 1,
 							},
@@ -385,9 +394,12 @@ var _ = Describe("Writer control moved from Cesium", func() {
 							telem.NewSeriesSecondsTSV(10, 11),
 						)))
 						w2 := MustSucceed(db.OpenWriter(ctx, storageConfig{
-							Channels:    []cesium.ChannelKey{key},
-							Start:       20 * telem.SecondTS,
-							Authorities: []control.Authority{control.AuthorityAbsolute},
+							ControlSubject: testSubject,
+							Channels:       []cesium.ChannelKey{key},
+							Start:          20 * telem.SecondTS,
+							Authorities: []control.Authority{
+								control.AuthorityAbsolute,
+							},
 						}))
 						MustSucceed(w2.Write(ctx, telem.UnaryFrame(
 							key,
@@ -422,14 +434,16 @@ var _ = Describe("Writer control moved from Cesium", func() {
 						DataType: telem.TimestampT,
 					})).To(Succeed())
 					low := MustSucceed(db.OpenWriter(ctx, storageConfig{
-						Channels:    []cesium.ChannelKey{key},
-						Start:       10 * telem.SecondTS,
-						Authorities: []control.Authority{100},
+						ControlSubject: testSubject,
+						Channels:       []cesium.ChannelKey{key},
+						Start:          10 * telem.SecondTS,
+						Authorities:    []control.Authority{100},
 					}))
 					high := MustSucceed(db.OpenWriter(ctx, storageConfig{
-						Channels:    []cesium.ChannelKey{key},
-						Start:       10 * telem.SecondTS,
-						Authorities: []control.Authority{50},
+						ControlSubject: testSubject,
+						Channels:       []cesium.ChannelKey{key},
+						Start:          10 * telem.SecondTS,
+						Authorities:    []control.Authority{50},
 					}))
 					done := make(chan struct{})
 					go func() {
@@ -480,8 +494,9 @@ var _ = Describe("Writer control moved from Cesium", func() {
 						db.OpenWriter(
 							ctx,
 							storageConfig{
-								Channels: []cesium.ChannelKey{key},
-								Start:    1 * telem.SecondTS,
+								ControlSubject: testSubject,
+								Channels:       []cesium.ChannelKey{key},
+								Start:          1 * telem.SecondTS,
 							},
 						),
 					)
@@ -494,8 +509,9 @@ var _ = Describe("Writer control moved from Cesium", func() {
 								db.OpenWriter(
 									ctx,
 									storageConfig{
-										Channels: []cesium.ChannelKey{key},
-										Start:    1 * telem.SecondTS,
+										ControlSubject: testSubject,
+										Channels:       []cesium.ChannelKey{key},
+										Start:          1 * telem.SecondTS,
 									},
 								),
 							)
@@ -519,6 +535,7 @@ var _ = Describe("Writer control moved from Cesium", func() {
 							w2, err := db.OpenWriter(
 								ctx,
 								storageConfig{
+									ControlSubject:    testSubject,
 									Channels:          []cesium.ChannelKey{key},
 									Start:             1 * telem.SecondTS,
 									ErrOnUnauthorized: new(true),
