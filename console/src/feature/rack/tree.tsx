@@ -239,6 +239,24 @@ const TreeItem = Tree.createItem({
           ),
         ]
       : []),
+    ...(FLAGS.typedKafkaClusters
+      ? [
+          Tree.createSource(
+            client.kafka.clusters,
+            { where: { rack: { eq: Number(id.key) } } },
+            Tree.toResource("kafka_cluster"),
+          ),
+        ]
+      : []),
+    ...(FLAGS.typedSiftEnvironments
+      ? [
+          Tree.createSource(
+            client.sift.environments,
+            { where: { rack: { eq: Number(id.key) } } },
+            Tree.toResource("sift_environment"),
+          ),
+        ]
+      : []),
   ],
   canDrop: (props) =>
     props.moved.every(({ id }) => DROPPABLE_TYPES.has(id.type)) &&

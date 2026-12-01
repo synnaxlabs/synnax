@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -24,7 +25,7 @@
 namespace synnax::enumeration {
 
 inline Entry Entry::parse(x::json::Parser parser) {
-    return Entry{
+    Entry result{
         .key = parser.field<std::string>("key"),
         .value = parser.field<double>("value"),
         .name = parser.field<std::string>("name"),
@@ -35,6 +36,9 @@ inline Entry Entry::parse(x::json::Parser parser) {
                      )
                    : std::nullopt,
     };
+    if (!parser.field_has_err("value") && !std::isfinite(result.value))
+        parser.field_err("value", "must be finite");
+    return result;
 }
 
 inline x::json::json Entry::to_json() const {

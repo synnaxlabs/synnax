@@ -67,10 +67,9 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	Sync *bool
-	// Name sets the human-readable name for the writer, which is useful for identifying
-	// it in control transfer scenarios.
+	// ControlSubject identifies the writer in control transfers.
 	//
-	// [OPTIONAL] - Defaults to an empty string.
+	// [REQUIRED] - The name is required. The key defaults to a new UUID.
 	ControlSubject xcontrol.Subject
 	// Channels sets the channels that the writer will write to. If a channel does not
 	// exist, the writer fill fail to open.
@@ -118,7 +117,9 @@ func (c WriterConfig) Validate() error {
 	v.NotEmptySlice("channels", c.Channels)
 	v.NotNil("err_on_unauthorized_open", c.ErrOnUnauthorized)
 	v.NotNil("sync", c.Sync)
-	v.Exec(c.ControlSubject.Validate)
+	v.Exec(func() error {
+		return validate.PathedError(c.ControlSubject.Validate(), "control_subject")
+	})
 	v.Ternary(
 		"authorities",
 		len(c.Authorities) != len(c.Channels) && len(c.Authorities) != 1,
@@ -508,7 +509,8 @@ func openDataWriters(
 }
 
 // openDataOnlyIdxWriter opens an idxWriter for the index of the data channel ch when
-// the writer does not write that index.
+// the writer does not write that index. The index's DB stays open until the idxWriter
+// closes.
 func openDataOnlyIdxWriter(
 	cfg WriterConfig,
 	idx unary.DB,
@@ -524,6 +526,10 @@ func openDataOnlyIdxWriter(
 		)
 	}
 	idxW.writingToIdx = false
+	var err error
+	if idxW.idx.release, err = idx.Retain(); err != nil {
+		return nil, err
+	}
 	return idxW, nil
 }
 

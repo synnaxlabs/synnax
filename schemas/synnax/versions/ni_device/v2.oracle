@@ -348,8 +348,11 @@ Device struct {
     name           string                             {
         @doc value "is a human-readable name for the device."
     }
-    serial         string = "" {
-        @doc value "is the serial number of the device. Empty on simulated hardware."
+    serial         string?                            {
+        @doc value           """
+            is the serial number of the device. Absent on simulated hardware.
+        """
+        @validate min_length 1
     }
     resource_name  string                             {
         @doc value """

@@ -79,6 +79,7 @@ func (db *DB) Write(ctx context.Context, start telem.TimeStamp, frame Frame) err
 	_, span := db.T.Bench(ctx, "write")
 	defer span.End()
 	w, err := db.OpenWriter(ctx, WriterConfig{
+		ControlSubject:   xcontrol.Subject{Name: "write"},
 		Start:            start,
 		Channels:         frame.KeysSlice(),
 		EnableAutoCommit: new(true),
@@ -173,15 +174,14 @@ func (db *DB) Run(ctx context.Context) error {
 //
 // Writers still open after Run returns stop sending to streamers.
 //
-// If there is an error in closing the cesium database, the database will be marked as
-// closed regardless of whether an error occurred.
+// Close marks the database closed, so that it refuses new operations, and closes each
+// channel with no open writer, iterator, or delete. While a channel refuses, Close
+// returns an error wrapping resource.ErrOpen. Call it again after closing what holds
+// the channel: it closes the channels still open, and returns nil once all are closed.
 func (db *DB) Close() error {
 	first, err := db.run.Close()
 	if err != nil {
 		return errors.Wrap(resource.ErrOpen, err.Error())
-	}
-	if !first {
-		return nil
 	}
 	db.closed.Store(true)
 	db.mu.Lock()
@@ -189,6 +189,8 @@ func (db *DB) Close() error {
 	for _, u := range db.mu.dbs.unary {
 		err = errors.Join(err, u.Close())
 	}
-	db.removals.Wait()
+	if first {
+		db.removals.Wait()
+	}
 	return err
 }

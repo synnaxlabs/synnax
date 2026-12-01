@@ -172,7 +172,7 @@ TEST(TestReadChannelParse, testAIChanZeroRange) {
     ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
     ASSERT_EQ(p.errors->size(), 1);
     EXPECT_EQ(p.errors->at(0)["path"], "range");
-    EXPECT_EQ(p.errors->at(0)["message"], "Max voltage must be greater than 0");
+    EXPECT_EQ(p.errors->at(0)["message"], "must be greater than 0");
 }
 
 /// @brief it should reject an analog channel with an invalid scale.

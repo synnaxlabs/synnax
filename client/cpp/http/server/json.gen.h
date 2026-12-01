@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <variant>
@@ -21,6 +22,7 @@
 #include "client/cpp/rack/key.h"
 #include "client/cpp/secret/json.gen.h"
 #include "client/cpp/status/json.gen.h"
+#include "client/cpp/tls/json.gen.h"
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/http/json.gen.h"
 #include "x/cpp/json/json.h"
@@ -165,12 +167,13 @@ inline x::json::json StatusDetails::to_json() const {
 }
 
 inline Server Server::parse(x::json::Parser parser) {
-    return Server{
+    Server result{
         .key = parser.field<Key>("key", x::uuid::create()),
         .rack = parser.field<::synnax::rack::Key>("rack"),
         .name = parser.required_field<std::string>("name"),
-        .scheme = parser.has("scheme") ? parse_scheme(parser.child("scheme"))
-                                       : Scheme{HTTPSScheme{}},
+        .transport = parser.has("transport")
+                       ? ::synnax::tls::parse_transport(parser.child("transport"))
+                       : ::synnax::tls::Transport{::synnax::tls::TLSTransport{}},
         .address = parser.field<::x::net::Address>("address"),
         .base_path = parser.field<std::string>("base_path", ""),
         .timeout = parser.field<::x::telem::TimeSpan>(
@@ -188,6 +191,21 @@ inline Server Server::parse(x::json::Parser parser) {
         .writes = parser.field<std::vector<Write>>("writes", std::vector<Write>{}),
         .status = parser.field<std::optional<Status>>("status"),
     };
+    if (!parser.field_has_err("timeout") && result.timeout.nanoseconds() < 10000000)
+        parser.field_err("timeout", "must be greater than or equal to 10ms");
+    if (!parser.field_has_err("timeout") &&
+        result.timeout.nanoseconds() > 3600000000000)
+        parser.field_err("timeout", "must be less than or equal to 1h");
+    if (!parser.field_has_err("max_concurrent_requests") &&
+        result.max_concurrent_requests < 1)
+        parser.field_err(
+            "max_concurrent_requests",
+            "must be greater than or equal to 1"
+        );
+    if (!parser.field_has_err("max_concurrent_requests") &&
+        result.max_concurrent_requests > 64)
+        parser.field_err("max_concurrent_requests", "must be less than or equal to 64");
+    return result;
 }
 
 inline x::json::json Server::to_json() const {
@@ -195,7 +213,7 @@ inline x::json::json Server::to_json() const {
     j["key"] = this->key.to_json();
     j["rack"] = this->rack;
     j["name"] = this->name;
-    j["scheme"] = ::synnax::http::server::to_json(this->scheme);
+    j["transport"] = ::synnax::tls::to_json(this->transport);
     j["address"] = this->address.to_json();
     j["base_path"] = this->base_path;
     j["timeout"] = this->timeout.nanoseconds();
@@ -233,11 +251,12 @@ inline x::json::json Where::to_json() const {
 }
 
 inline Identity Identity::parse(x::json::Parser parser) {
-    return Identity{
+    Identity result{
         .rack = parser.required_field<::synnax::rack::Key>("rack"),
         .name = parser.required_field<std::string>("name"),
-        .scheme = parser.has("scheme") ? parse_scheme(parser.child("scheme"))
-                                       : Scheme{HTTPSScheme{}},
+        .transport = parser.has("transport")
+                       ? ::synnax::tls::parse_transport(parser.child("transport"))
+                       : ::synnax::tls::Transport{::synnax::tls::TLSTransport{}},
         .address = parser.field<::x::net::Address>("address"),
         .base_path = parser.field<std::string>("base_path", ""),
         .timeout = parser.field<::x::telem::TimeSpan>(
@@ -252,13 +271,28 @@ inline Identity Identity::parse(x::json::Parser parser) {
                                    : Auth{NoneAuth{}},
         .health_check = parser.field<HealthCheck>("health_check", HealthCheck{}),
     };
+    if (!parser.field_has_err("timeout") && result.timeout.nanoseconds() < 10000000)
+        parser.field_err("timeout", "must be greater than or equal to 10ms");
+    if (!parser.field_has_err("timeout") &&
+        result.timeout.nanoseconds() > 3600000000000)
+        parser.field_err("timeout", "must be less than or equal to 1h");
+    if (!parser.field_has_err("max_concurrent_requests") &&
+        result.max_concurrent_requests < 1)
+        parser.field_err(
+            "max_concurrent_requests",
+            "must be greater than or equal to 1"
+        );
+    if (!parser.field_has_err("max_concurrent_requests") &&
+        result.max_concurrent_requests > 64)
+        parser.field_err("max_concurrent_requests", "must be less than or equal to 64");
+    return result;
 }
 
 inline x::json::json Identity::to_json() const {
     x::json::json j = x::json::json::object();
     j["rack"] = this->rack;
     j["name"] = this->name;
-    j["scheme"] = ::synnax::http::server::to_json(this->scheme);
+    j["transport"] = ::synnax::tls::to_json(this->transport);
     j["address"] = this->address.to_json();
     j["base_path"] = this->base_path;
     j["timeout"] = this->timeout.nanoseconds();
@@ -341,35 +375,6 @@ inline RetrieveResponse RetrieveResponse::parse(x::json::Parser parser) {
 inline x::json::json RetrieveResponse::to_json() const {
     x::json::json j = x::json::json::object();
     j["servers"] = x::json::to_array(this->servers);
-    return j;
-}
-
-inline HTTPSScheme HTTPSScheme::parse(x::json::Parser parser) {
-    HTTPSScheme result;
-    result.certificate_validation_disabled = parser.field<bool>(
-        "certificate_validation_disabled",
-        false
-    );
-    result.type = parser.field<std::string>("type");
-    return result;
-}
-
-inline x::json::json HTTPSScheme::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["certificate_validation_disabled"] = this->certificate_validation_disabled;
-    j["type"] = this->type;
-    return j;
-}
-
-inline HTTPScheme HTTPScheme::parse(x::json::Parser parser) {
-    HTTPScheme result;
-    result.type = parser.field<std::string>("type");
-    return result;
-}
-
-inline x::json::json HTTPScheme::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["type"] = this->type;
     return j;
 }
 
@@ -469,6 +474,9 @@ inline NumberResponse NumberResponse::parse(x::json::Parser parser) {
     static_cast<BaseResponse &>(result) = BaseResponse::parse(parser);
     result.expected_value = parser.field<double>("expected_value");
     result.expected_value_type = parser.field<std::string>("expected_value_type");
+    if (!parser.field_has_err("expected_value") &&
+        !std::isfinite(result.expected_value))
+        parser.field_err("expected_value", "must be finite");
     return result;
 }
 
@@ -540,18 +548,6 @@ inline x::json::json ConfigurationUpdate::to_json() const {
         j.update(parent);
     j["group"] = this->group;
     return j;
-}
-
-inline Scheme parse_scheme(x::json::Parser parser) {
-    const auto discriminator = parser.field<std::string>("type");
-    if (discriminator == "https") return HTTPSScheme::parse(parser);
-    if (discriminator == "http") return HTTPScheme::parse(parser);
-    parser.field_err("type", "unknown Scheme type: " + discriminator);
-    return {};
-}
-
-inline x::json::json to_json(const Scheme &value) {
-    return std::visit([](const auto &v) { return v.to_json(); }, value);
 }
 
 inline Auth parse_auth(x::json::Parser parser) {

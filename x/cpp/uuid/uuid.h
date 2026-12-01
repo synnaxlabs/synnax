@@ -24,7 +24,7 @@
 namespace x::uuid {
 
 /// @brief Error type for invalid UUID parsing.
-const errors::Error INVALID = errors::SY.sub("uuid.invalid");
+inline const errors::Error INVALID = errors::SY.sub("uuid.invalid");
 
 /// @brief A wrapper class around boost::uuid::uuid providing value semantics
 /// and integration with Synnax's serialization infrastructure.

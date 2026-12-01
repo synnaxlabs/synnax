@@ -65,6 +65,7 @@ export type ThermocoupleType = z.infer<typeof thermocoupleTypeZ>;
 /** AnalogWriteChannel drives an analog output on a DAC port. */
 export const analogWriteChannelZ = baseWriteChannelZ.extend({
   type: z.literal("analog"),
+  /** port is the physical port the channel writes to (e.g. 'DAC0', 'DIO4'). */
   port: z.string().default("DAC0"),
 });
 export interface AnalogWriteChannel extends z.infer<typeof analogWriteChannelZ> {}
@@ -72,6 +73,7 @@ export interface AnalogWriteChannel extends z.infer<typeof analogWriteChannelZ> 
 /** DigitalWriteChannel drives a digital output line on a DIO port. */
 export const digitalWriteChannelZ = baseWriteChannelZ.extend({
   type: z.literal("digital"),
+  /** port is the physical port the channel writes to (e.g. 'DAC0', 'DIO4'). */
   port: z.string().default("DIO4"),
 });
 export interface DigitalWriteChannel extends z.infer<typeof digitalWriteChannelZ> {}
@@ -100,6 +102,7 @@ export const WRITE_CHANNEL_SCHEMAS: {
 /** AnalogReadChannel reads a voltage from an analog input port. */
 export const analogReadChannelZ = baseReadChannelZ.extend({
   type: z.literal("analog"),
+  /** port is the physical port the channel reads from (e.g. 'AIN0', 'DIO4'). */
   port: z.string().default("AIN0"),
   /**
    * range is the largest voltage magnitude the channel reads, in Volts. The channel
@@ -119,6 +122,7 @@ export interface AnalogReadChannel extends z.infer<typeof analogReadChannelZ> {}
 /** DigitalReadChannel reads a digital input line. */
 export const digitalReadChannelZ = baseReadChannelZ.extend({
   type: z.literal("digital"),
+  /** port is the physical port the channel reads from (e.g. 'AIN0', 'DIO4'). */
   port: z.string().default("DIO4"),
 });
 export interface DigitalReadChannel extends z.infer<typeof digitalReadChannelZ> {}

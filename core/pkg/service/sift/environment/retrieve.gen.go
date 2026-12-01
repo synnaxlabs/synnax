@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -35,6 +36,7 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
+	name   *gorp.SortedIndex[Key, Environment, string]
 	rack   *gorp.KeyReference[Key, Environment, rack.Key]
 	search *gorp.SearchIndex[Key, Environment]
 }
@@ -44,6 +46,10 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
+		name: gorp.NewSortedIndex[Key, Environment, string](
+			"name",
+			func(e *Environment) string { return compare.TextKey(string(e.Name)) },
+		),
 		rack: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Environment, rack.Key]{
 			Name:     "rack",
 			Table:    "rack",
@@ -52,10 +58,16 @@ func newIndexes() indexes {
 			Targets: func(e *Environment) []rack.Key {
 				return []rack.Key{e.Rack}
 			},
-			Retarget: func(e *Environment, to map[rack.Key]rack.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Environment,
+				to map[rack.Key]rack.Key,
+			) error {
 				if t, ok := to[e.Rack]; ok {
 					e.Rack = t
 				}
+				return nil
 			},
 		}),
 		search: gorp.NewSearchIndex[Key, Environment](
@@ -71,6 +83,7 @@ func newIndexes() indexes {
 // via gorp.TableConfig.Indexes when opening the underlying table.
 func (i indexes) all() []gorp.Index[Key, Environment] {
 	return []gorp.Index[Key, Environment]{
+		i.name,
 		i.search,
 	}
 }
@@ -88,6 +101,37 @@ func (i indexes) references() []gorp.Reference[Key, Environment] {
 func MatchSearch(term string) Filter {
 	return func(r Retrieve) gorp.Filter[Key, Environment] {
 		return r.indexes.search.Filter(term)
+	}
+}
+
+// Order is a sort that OrderBy applies. An OrderBy function builds one.
+type Order func(r Retrieve) gorp.OrderQuery[Key, Environment]
+
+// OrderBy walks the environments in the order o defines.
+func (r Retrieve) OrderBy(o Order) Retrieve {
+	r.gorp = r.gorp.OrderBy(o(r))
+	return r
+}
+
+// OrderByName returns an Order by name in lower case, then by key.
+func OrderByName(dir gorp.Direction) Order {
+	return func(r Retrieve) gorp.OrderQuery[Key, Environment] {
+		return r.indexes.name.Ordered(dir)
+	}
+}
+
+// OrderByNameAfter returns an Order like OrderByName that starts strictly past the
+// position of value and key.
+func OrderByNameAfter(
+	dir gorp.Direction,
+	value string,
+	key Key,
+) Order {
+	return func(r Retrieve) gorp.OrderQuery[Key, Environment] {
+		return r.indexes.name.Ordered(dir).After(
+			compare.TextKey(string(value)),
+			key,
+		)
 	}
 }
 
@@ -156,11 +200,18 @@ func MatchRacks(vals ...rack.Key) Filter {
 // environments whose Name matches any of the
 // provided values.
 func MatchNames(vals ...string) Filter {
-	return func(Retrieve) gorp.Filter[Key, Environment] {
+	return func(r Retrieve) gorp.Filter[Key, Environment] {
+		keys := make([]string, len(vals))
+		for i, v := range vals {
+			keys[i] = compare.TextKey(string(v))
+		}
 		want := set.New(vals...)
-		return gorp.Match(func(_ gorp.Context, e *Environment) (bool, error) {
-			return want.Contains(e.Name), nil
-		})
+		return gorp.And(
+			r.indexes.name.Filter(keys...),
+			gorp.Match(func(_ gorp.Context, e *Environment) (bool, error) {
+				return want.Contains(e.Name), nil
+			}),
+		)
 	}
 }
 

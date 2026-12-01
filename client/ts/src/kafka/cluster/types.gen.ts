@@ -20,6 +20,10 @@ import { secret } from "@/secret";
 import { status } from "@/status";
 import { tls } from "@/tls";
 
+export const ORDER_FIELDS = ["name"] as const;
+export const orderFieldZ = z.enum(ORDER_FIELDS);
+export type OrderField = z.infer<typeof orderFieldZ>;
+
 /** Credentials carries the user name and password of a SASL mechanism. */
 export const credentialsZ = z.object({
   /** username is the user name to authenticate with. */
@@ -56,6 +60,15 @@ export const readZ = z.object({
   channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
 });
 export interface Read extends z.infer<typeof readZ> {}
+
+/** Order is a sort of clusters. */
+export const orderZ = z.object({
+  /** field is the field to sort by. Records with equal values sort by key. */
+  field: orderFieldZ,
+  /** descending sorts from the greatest value to the least. */
+  descending: z.boolean().default(false),
+});
+export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
@@ -138,13 +151,6 @@ export const AUTH_SCHEMAS: {
   scram_sha_512: scramSha512AuthZ,
 };
 
-/** Configuration holds the cluster fields that the task forms own. */
-export const configurationZ = z.object({
-  /** reads bind the values that read tasks consume to channels. */
-  reads: readZ.array().default(() => []),
-});
-export interface Configuration extends z.infer<typeof configurationZ> {}
-
 /** StatusDetails identifies the cluster and rack that a status pertains to. */
 export const statusDetailsZ = z.object({
   /** rack is the key of the rack the cluster belongs to. */
@@ -193,26 +199,10 @@ export const whereZ: z.ZodType<Where> = z.strictObject({
 export const cursorZ = z.object({
   /** key is the key of the cluster at the position. */
   key: keyZ,
+  /** name is the name of the cluster at the position, when the order sorts by it. */
+  name: z.string().optional(),
 });
 export interface Cursor extends z.infer<typeof cursorZ> {}
-
-/** Identity holds the cluster fields that the connect form owns. */
-export const identityZ = z.object({
-  /** rack is the key of the rack that connects to the cluster. */
-  rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
-  /** name is a human-readable name for the cluster. */
-  name: z.string().min(1, "Name is required"),
-  /**
-   * brokers are the bootstrap brokers of the cluster. A cluster has at least one, and a
-   * broker with no port takes 9092.
-   */
-  brokers: net.addressZ.array().min(1, "brokers is required"),
-  /** transport is the transport that the Core connects to the brokers over. */
-  transport: transportZ.prefault({ type: "plaintext" }),
-  /** auth is the authentication that the brokers require. */
-  auth: authZ.prefault({ mechanism: "none" }),
-});
-export interface Identity extends z.infer<typeof identityZ> {}
 
 export const statusZ = status.statusZ({ details: statusDetailsZ });
 export type Status = z.infer<typeof statusZ>;
@@ -223,6 +213,8 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the clusters that match the term, closest match first. */
   searchTerm: z.string().optional(),
+  /** order sorts the clusters. An absent order sorts them by key. */
+  order: orderZ.optional(),
   /** after starts the clusters strictly past this position in their order. */
   after: cursorZ.optional(),
   /** limit is the most clusters to return. */
@@ -231,39 +223,6 @@ export const retrieveRequestZ = z.strictObject({
   includeStatus: z.boolean().optional(),
 });
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
-
-/** IdentityUpdate writes the fields of the cluster that the connect form owns. */
-export const identityUpdateZ = identityZ.extend({
-  group: z.literal("identity"),
-});
-export interface IdentityUpdate extends z.infer<typeof identityUpdateZ> {}
-
-/**
- * ConfigurationUpdate replaces the reads of the cluster. A client sends the whole
- * group, because a field it leaves out is cleared.
- */
-export const configurationUpdateZ = configurationZ.extend({
-  group: z.literal("configuration"),
-});
-export interface ConfigurationUpdate extends z.infer<typeof configurationUpdateZ> {}
-
-export const UPDATE_TYPES = ["identity", "configuration"] as const;
-export const updateTypeZ = z.enum(UPDATE_TYPES);
-export type UpdateType = z.infer<typeof updateTypeZ>;
-
-/** Update is a write to one field group of a cluster. */
-export const updateZ = z.discriminatedUnion("group", [
-  identityUpdateZ,
-  configurationUpdateZ,
-]);
-export type Update = IdentityUpdate | ConfigurationUpdate;
-
-export const UPDATE_SCHEMAS: {
-  [K in UpdateType]: z.ZodType<Extract<Update, { group: K }>>;
-} = {
-  identity: identityUpdateZ,
-  configuration: configurationUpdateZ,
-};
 
 /** Cluster is a Kafka cluster that a rack connects to. */
 export const clusterZ = z.object({

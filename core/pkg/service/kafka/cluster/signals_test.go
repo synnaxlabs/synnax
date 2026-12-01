@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -35,6 +36,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/signal"
 	. "github.com/synnaxlabs/x/testutil"
@@ -46,6 +48,7 @@ var _ = Describe("Signals", Ordered, func() {
 		channelSvc *channel.Service
 		framerSvc  *framer.Service
 		rackSvc    *rack.Service
+		svc        *cluster.Service
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -93,7 +96,7 @@ var _ = Describe("Signals", Ordered, func() {
 			node.DB,
 			secret.ServiceConfig{EncryptionKey: secretsKey},
 		)
-		MustOpen(cluster.OpenService(ctx, cluster.ServiceConfig{
+		svc = MustOpen(cluster.OpenService(ctx, cluster.ServiceConfig{
 			DB:     node.DB,
 			Status: stat,
 			Secret: secrets,
@@ -126,7 +129,7 @@ var _ = Describe("Signals", Ordered, func() {
 			Keys:        channel.Keys{ch.Key()},
 			SendOpenAck: true,
 		}))
-		requests, responses := confluence.Attach(streamer, 2)
+		requests, responses := confluencetestutil.Attach(streamer, 2)
 		sCtx, cancel := signal.Isolated()
 		shutdown := signal.NewHardShutdown(sCtx, cancel)
 		streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -174,5 +177,53 @@ var _ = Describe("Signals", Ordered, func() {
 			removed = append(removed, uuid.UUID(sample))
 		}
 		Expect(removed).To(ContainElement(s.Key))
+	})
+
+	It("Should broadcast the create action and each dispatch", func(ctx SpecContext) {
+		acts := openStreamer(ctx, "sy_kafka_cluster_action_set")
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return rackSvc.NewWriter(tx).Apply(
+				ctx,
+				rackSvc.EmbeddedKey,
+				rack.NewSetAction(rack.SetPayload{
+					Path:  []string{"integrations"},
+					Value: []string{cluster.Integration},
+				}),
+			)
+		})).To(Succeed())
+		var c cluster.Cluster
+		c.SetDefaults()
+		c.Rack = rackSvc.EmbeddedKey
+		c.Name = "Plant Cluster"
+		c.Brokers = []net.Address{{Host: "kafka.example.com"}}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &c)
+		})).To(Succeed())
+		next := func() actions.Scoped[cluster.Key, cluster.Action] {
+			GinkgoHelper()
+			var res framer.StreamerResponse
+			Eventually(acts.Outlet(), 5*time.Second).Should(Receive(&res))
+			var scoped actions.Scoped[cluster.Key, cluster.Action]
+			for sample := range res.Frame.SeriesAt(0).Samples() {
+				Expect(json.Unmarshal(sample, &scoped)).To(Succeed())
+			}
+			return scoped
+		}
+		created := next()
+		Expect(created.Key).To(Equal(c.Key))
+		Expect(created.Actions).To(HaveLen(1))
+		Expect(created.Actions[0].Create.Cluster.Name).To(Equal("Plant Cluster"))
+		rename := cluster.NewSetAction(cluster.SetPayload{
+			Path:  []string{"name"},
+			Value: "Mixer Cluster",
+		})
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).WithDispatchKey("dk").Apply(ctx, c.Key, rename)
+		})).To(Succeed())
+		dispatched := next()
+		Expect(dispatched.Key).To(Equal(c.Key))
+		Expect(dispatched.DispatchKey).To(Equal("dk"))
+		Expect(dispatched.Actions).To(HaveLen(1))
+		Expect(dispatched.Actions[0].Set.Path).To(Equal([]string{"name"}))
 	})
 })

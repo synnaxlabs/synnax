@@ -571,6 +571,27 @@ var _ = Describe("Service", func() {
 			MustSucceed(dispatch(AuthedCtx(ctx, u), setName(s.Base().Key)))
 			Expect(retrieveSecret(ctx, s.Base().Key).Base().Name).To(Equal("After"))
 		})
+		It("Should return the value change of a replace", func(ctx SpecContext) {
+			u := createUser(ctx)
+			s := createSecret(ctx, "Replaced", "a")
+			allow(
+				ctx,
+				u.ResourceID(),
+				[]access.Action{access.ActionUpdate},
+				s.ResourceID(),
+			)
+			res := MustSucceed(dispatch(AuthedCtx(ctx, u), apisecret.DispatchRequest{
+				Key: s.Base().Key,
+				Actions: []secret.Action{secret.NewReplaceValueAction(
+					secret.ReplaceValuePayload{Value: "b"},
+				)},
+			}))
+			Expect(res.Actions).To(Equal([]secret.Action{
+				secret.NewValueChangedAction(secret.ValueChangedPayload{
+					Updated: retrieveSecret(ctx, s.Base().Key).Base().Updated,
+				}),
+			}))
+		})
 		It("Should deny a user without update access", func(ctx SpecContext) {
 			u := createUser(ctx)
 			s := createSecret(ctx, "Before", "a")

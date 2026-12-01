@@ -53,8 +53,11 @@ func (f CompoundFactory) Create(cfg Config) (Node, error) {
 	// A program function is keyed by its qualified name, so the full type is tried
 	// first. Only then is the module prefix split off for the host factories.
 	n, err := f.create(cfg, "")
+	if err == nil {
+		return n, nil
+	}
 	if !errors.Is(err, query.ErrNotFound) {
-		return n, err
+		return nil, err
 	}
 	modulePrefix, bare, ok := strings.CutLast(cfg.Node.Type, ".")
 	if !ok {
