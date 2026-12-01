@@ -54,7 +54,7 @@ type ServiceConfig struct {
 	// [REQUIRED]
 	TS *cesium.DB
 	// Framer claims the leased virtual channels of a delete, so that no writer holds
-	// them while they go.
+	// them while they go. OpenService registers the Service as its channel resolver.
 	//
 	// [REQUIRED]
 	Framer *framer.Service
@@ -133,7 +133,9 @@ type Service struct {
 	}
 }
 
-// OpenService opens a channel service using the provided configuration(s).
+// OpenService opens a channel service using the provided configuration(s). It registers
+// the service as the channel resolver of cfg.Framer, which uses it for the records of
+// free and virtual channels.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := config.New(ServiceConfig{
 		ValidateNames: new(true),
@@ -182,6 +184,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	s.mu.externalNonVirtualSet.Insert(KeysFromChannels(externalNonVirtualChannels)...)
+	cfg.Framer.SetChannelResolver(s.Resolver())
 	return s, nil
 }
 

@@ -2197,7 +2197,6 @@ var _ = Describe("Writer", func() {
 			dist = testutil.NewNode(ctx)
 			db = dist.DB
 			svc = openService(ctx, dist)
-			dist.Framer.SetChannelResolver(svc.Resolver())
 		})
 		It(
 			"Should create the storage channel when the transaction commits",
