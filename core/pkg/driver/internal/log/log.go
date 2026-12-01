@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package log parses the log lines and crash dumps of the embedded Driver. It writes
+// them to the logger of the Core.
 package log
 
 import (

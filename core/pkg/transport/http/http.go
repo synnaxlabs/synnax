@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package http binds the API layer of the Core to HTTP and WebSocket endpoints. The
+// Console and the TypeScript and Python clients reach the Core through it.
 package http
 
 import (
