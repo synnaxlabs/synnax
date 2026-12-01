@@ -133,6 +133,16 @@ describe("HTTP.Server.useConnectModal", () => {
     expect(stored.address.host).toBe("gateway.example.com");
   });
 
+  it("should show the default port of the transport", async () => {
+    const rack = await createRunningRack(client, "http");
+    await renderModalOpener(HTTP.Server.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    await screen.findByPlaceholderText("443");
+    fireEvent.click(screen.getByText("Plain text"));
+    expect(await screen.findByPlaceholderText("80")).toBeTruthy();
+  });
+
   it("should clear the port back to the transport default", async () => {
     const server = await createServer();
     const { result } = await renderModalOpener(

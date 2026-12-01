@@ -24,6 +24,7 @@ import {
   INITIAL_VALUES,
   useForm,
 } from "@/feature/http/server/queries";
+import { Address } from "@/platform/address";
 import { Analytics } from "@/platform/analytics";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Rack } from "@/platform/rack";
@@ -74,15 +75,12 @@ const Connect = ({
           />
           <Form.Sections>
             <Form.Section title="Connection">
-              <Flex.Box x>
-                <Form.TextField
-                  path={formPath.address.host}
-                  label="Host"
-                  padHelpText={false}
-                  inputProps={HOST_INPUT_PROPS}
-                />
-                <PortField />
-              </Flex.Box>
+              <Address.Field
+                path={formPath.address}
+                defaultPort={transportType === "tls" ? TLS_PORT : PLAINTEXT_PORT}
+                hostPlaceholder="www.example.com"
+                autoFocus
+              />
               <Form.TextField
                 path={formPath.basePath}
                 label="Base path"
@@ -169,14 +167,9 @@ const NAME_INPUT_PROPS = {
   "aria-label": "Name",
 } as const;
 
-const HOST_INPUT_PROPS = { autoFocus: true, placeholder: "www.example.com" } as const;
+const PLAINTEXT_PORT = 80;
 
-const PORT_INPUT_PROPS = {
-  bounds: { lower: 1, upper: 65535 },
-  integer: true,
-  showDragHandle: false,
-  placeholder: "Default",
-} as const;
+const TLS_PORT = 443;
 
 const BASE_PATH_INPUT_PROPS = { placeholder: "/api/v1" } as const;
 
@@ -196,24 +189,4 @@ const SelectTransport = (props: Select.ButtonsProps<tls.TransportType>) => (
     <Select.Item<tls.TransportType> itemKey="tls">TLS</Select.Item>
     <Select.Item<tls.TransportType> itemKey="plaintext">Plain text</Select.Item>
   </Select.Buttons>
-);
-
-/** An empty port, held as NaN in the input, takes the default of the transport. */
-const PortField = (): ReactElement => (
-  <Form.Field<number | undefined>
-    path={formPath.address.port}
-    label="Port"
-    padHelpText={false}
-    emptiable
-  >
-    {({ value, onChange, ...p }) => (
-      <Input.Numeric
-        {...p}
-        {...PORT_INPUT_PROPS}
-        value={value ?? NaN}
-        emptyValue={NaN}
-        onChange={(port) => onChange(Number.isNaN(port) ? undefined : port)}
-      />
-    )}
-  </Form.Field>
 );
