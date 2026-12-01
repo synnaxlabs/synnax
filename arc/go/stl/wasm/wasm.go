@@ -13,24 +13,37 @@ import (
 	"math"
 
 	"github.com/synnaxlabs/arc/runtime/node"
+	stlchannels "github.com/synnaxlabs/arc/stl/channels"
 	stlstrings "github.com/synnaxlabs/arc/stl/strings"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
 	"github.com/tetratelabs/wazero/api"
 	"go.uber.org/zap"
 )
 
 type Module struct {
-	Module        api.Module
-	Memory        api.Memory
-	Strings       *stlstrings.ProgramState
+	Module  api.Module
+	Memory  api.Memory
+	Strings *stlstrings.ProgramState
+	// Channels is the channel state that the host functions write to.
+	Channels      *stlchannels.ProgramState
 	NodeKeySetter NodeKeySetter
 	arena         *arena
 }
 
+// Create returns a node that calls the function cfg names. It returns a validation
+// error when Strings or Channels is nil, and query.ErrNotFound when the module does
+// not export the function.
 func (w *Module) Create(cfg node.Config) (node.Node, error) {
+	v := validate.New("arc.wasm")
+	v.NotNil("strings", w.Strings)
+	v.NotNil("channels", w.Channels)
+	if err := v.Error(); err != nil {
+		return nil, err
+	}
 	irFn, ok := cfg.Program.Functions.Find(cfg.Node.Type)
 	if !ok {
 		return nil, query.ErrNotFound
@@ -84,6 +97,7 @@ func (w *Module) Create(cfg node.Config) (node.Node, error) {
 		varInputs:     varInputs,
 		stringOutputs: kindFlags(irFn.Outputs, types.KindString),
 		strings:       w.Strings,
+		channels:      w.Channels,
 		batch:         w.newBatchCall(cfg, irFn, base),
 	}
 	return n, nil
