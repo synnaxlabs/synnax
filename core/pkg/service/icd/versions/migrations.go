@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package versions selects the current ICD format. It holds the migrations that lift
+// stored ICDs to that format, and decodes imported ICDs of any exported version.
 package versions
 
 import (

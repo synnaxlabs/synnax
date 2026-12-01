@@ -129,8 +129,10 @@ func (l *Loader) loaded() []*unit {
 
 // loaderOf returns the Loader installed on root, nil when root resolves no modules.
 func loaderOf(root *symbol.Symbol) *Loader {
-	l, _ := root.ModuleResolver().(*Loader)
-	return l
+	if l, ok := root.ModuleResolver().(*Loader); ok {
+		return l
+	}
+	return nil
 }
 
 // LoadedPaths returns the import path of every module loaded through root, at any

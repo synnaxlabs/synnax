@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package alamos gives Freighter middleware that adds Alamos traces and logs to
+// requests and carries trace context between client and server.
 package alamos
 
 import (
