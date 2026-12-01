@@ -3777,12 +3777,8 @@ var _ = Describe("Writer Behavior", func() {
 							}
 							Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
 							w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-								ControlSubject: testSubject,
-								Channels: append(
-									[]cesium.ChannelKey{index},
-									data...,
-								),
-								Start: 10 * telem.SecondTS,
+								Channels: append([]cesium.ChannelKey{index}, data...),
+								Start:    10 * telem.SecondTS,
 							}))
 							Expect(w.Write(ctx, telem.MultiFrame(data, series), nil)).
 								Error().To(MatchError(validate.ErrValidation))
