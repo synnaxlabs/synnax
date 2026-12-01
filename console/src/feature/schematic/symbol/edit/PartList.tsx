@@ -27,6 +27,8 @@ import {
   type DragEvent,
   type PropsWithChildren,
   type ReactElement,
+  useEffect,
+  useRef,
   useState,
 } from "react";
 
@@ -235,6 +237,14 @@ const ShapeItem = ({
   const { part, entry } = shape;
   // A drop on a shape moves the dropped shapes into its part.
   const dropProps = useShapeDrop((items) => onMove(part.key, items));
+  // An item that a move or a removal takes away under the pointer gets no mouse leave.
+  const hovered = useRef(false);
+  useEffect(
+    () => () => {
+      if (hovered.current) onHover(undefined);
+    },
+    [onHover],
+  );
   return (
     <Tree.Item
       {...rest}
@@ -244,8 +254,14 @@ const ShapeItem = ({
       onDragEnd={onDragEnd}
       level="small"
       hovered={lit}
-      onMouseEnter={() => onHover(entry.selector)}
-      onMouseLeave={() => onHover(undefined)}
+      onMouseEnter={() => {
+        hovered.current = true;
+        onHover(entry.selector);
+      }}
+      onMouseLeave={() => {
+        hovered.current = false;
+        onHover(undefined);
+      }}
     >
       {kindIcon(entry.kind)}
       <Text.MaybeEditable
@@ -395,10 +411,7 @@ export const PartList = ({
     actions.moveInto(into, target);
     return items;
   };
-  const releaseShape = ({ entry }: PartShape) => {
-    onShapeHover(undefined);
-    actions.release([entry.selector]);
-  };
+  const releaseShape = ({ entry }: PartShape) => actions.release([entry.selector]);
   const renameShape = ({ entry }: PartShape, name: string) =>
     set(path.data.drawing.markup, Spec.renameShape(markup, entry.selector, name));
 

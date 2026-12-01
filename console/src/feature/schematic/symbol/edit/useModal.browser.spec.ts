@@ -3076,5 +3076,28 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       expect(within(getInspector()).getByText("3 shapes")).toBeDefined();
       expect(within(getTreeItem("Group 1", 2)).getByText("3 shapes")).toBeDefined();
     });
+
+    it("drops the hover of a shape item that leaves the tree under the pointer", async () => {
+      await openPainted({
+        drawing: { type: "svg", markup: TWO_RECTS },
+        parts: [{ ...BODY, selectors: ["#a", "#b"] }],
+      });
+      const remove = await waitFor(
+        () =>
+          screen.getAllByRole("button", {
+            name: /^Remove .* from Body$/,
+            hidden: true,
+          })[0],
+      );
+      const item = remove.closest<HTMLElement>("[role=treeitem]");
+      assertDefined(item, "the remove button is in no tree item");
+      const hovered = () =>
+        document.querySelectorAll(".console-schematic__svg-region--hovered").length;
+      fireEvent.mouseEnter(item);
+      await waitFor(() => expect(hovered()).toBeGreaterThan(0));
+      // A click sends no mouse leave, the same as a drag that moves the item away.
+      fireEvent.click(remove);
+      await waitFor(() => expect(hovered()).toBe(0));
+    });
   });
 });
