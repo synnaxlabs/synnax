@@ -117,9 +117,10 @@ describe("EtherCAT.Slave.SELECT_SOURCE", async () => {
         details: { rack: rack.key, slave: slave.key, connected: true },
       }),
     );
-    await waitFor(async () =>
-      expect((await findDialogTrigger()).textContent).toContain("Connected"),
-    );
-    expect((await findDialogTrigger()).textContent).not.toContain("Disconnected");
+    await waitFor(async () => {
+      const text = (await findDialogTrigger()).textContent;
+      expect(text).toContain("Connected");
+      expect(text).not.toContain("Disconnected");
+    });
   });
 });
