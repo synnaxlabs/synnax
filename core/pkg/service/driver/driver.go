@@ -128,12 +128,11 @@ func Open(ctx context.Context, cfgs ...Config) (d *Driver, err error) {
 	return d, nil
 }
 
-// Run configures the stored tasks of the rack, then takes task commands, runs the live
-// tasks, and stops the instances of deleted tasks until ctx ends. It returns nil once
-// the Run of each task returns. Once it
-// takes commands, it reports the Driver as running on each HeartbeatInterval. It
-// returns the error of a failed command stream. A second Run, or a Run after Close,
-// returns an error.
+// Run configures the stored tasks of the rack, takes task commands, runs the live
+// tasks, and stops the instances of deleted tasks until ctx ends. It returns once the
+// Run of each task returns. Once it takes commands, it reports the Driver as running on
+// each HeartbeatInterval. It returns the error of a failed command stream, else nil. A
+// second Run, or a Run after Close, returns an error.
 func (d *Driver) Run(ctx context.Context) (err error) {
 	if err = d.guard.Begin(); err != nil {
 		return err
@@ -151,7 +150,14 @@ func (d *Driver) Ready() <-chan struct{} { return d.ready }
 
 func (d *Driver) run(ctx context.Context) error {
 	g, gCtx := errgroup.WithContext(ctx)
-	d.configureExistingTasks(gCtx)
+	// The stored tasks configure while the Driver beats, so a slow factory does not
+	// make the rack look down. A start that writes a status must come after the
+	// replace.
+	tasks := d.existingTasks(gCtx)
+	g.Go(func() error {
+		d.configureExistingTasks(gCtx, tasks)
+		return nil
+	})
 	g.Go(func() error { return d.streamCommands(gCtx) })
 	g.Go(func() error {
 		d.beat(gCtx)
@@ -680,7 +686,9 @@ func unsupportedDescription(cmdType string) string {
 	return fmt.Sprintf("The task does not accept the '%s' command.", cmdType)
 }
 
-func (d *Driver) configureExistingTasks(ctx context.Context) {
+// existingTasks returns the stored tasks of the rack and replaces the statuses that
+// show them running since before the Core restarted.
+func (d *Driver) existingTasks(ctx context.Context) []task.Task {
 	var tasks []task.Task
 	if err := d.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		return d.cfg.Task.NewRetrieve().
@@ -689,11 +697,15 @@ func (d *Driver) configureExistingTasks(ctx context.Context) {
 			Exec(ctx, snap)
 	}); err != nil {
 		d.cfg.L.Error("failed to retrieve existing tasks", zap.Error(err))
-		return
+		return nil
 	}
 	if err := d.replaceInterrupted(ctx, tasks); err != nil {
 		d.cfg.L.Error("failed to replace interrupted task statuses", zap.Error(err))
 	}
+	return tasks
+}
+
+func (d *Driver) configureExistingTasks(ctx context.Context, tasks []task.Task) {
 	d.cfg.L.Info("configuring existing tasks", zap.Int("count", len(tasks)))
 	sCtx, cancel := signal.WithCancel(
 		ctx,
@@ -795,7 +807,7 @@ func (d *Driver) deploy(
 	t task.Task,
 	cmdKey string,
 ) error {
-	// A factory can start the task, and a canceled Open stops no task.
+	// A factory can start the task, and a canceled Run stops no task.
 	if err := ctx.Err(); err != nil {
 		return err
 	}

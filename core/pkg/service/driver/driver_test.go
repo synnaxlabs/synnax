@@ -500,6 +500,60 @@ var _ = Describe("Driver", func() {
 			Expect(d.Close()).To(Succeed())
 			Expect(stopped).To(BeClosed())
 		})
+
+		It(
+			"should log a task Run that fails and keep taking commands",
+			func(ctx SpecContext) {
+				core, logs := observer.New(zap.ErrorLevel)
+				logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+					ZapLogger: zap.New(core),
+				}))
+				var (
+					t     = newTask(embeddedRackKey(ctx))
+					execs atomic.Int32
+				)
+				factory := &mockFactory{
+					name: "test",
+					configureFunc: func(_ context.Context, cfg task.Task) (driver.Task, error) {
+						if cfg.Key != t.Key {
+							return &mockTask{key: cfg.Key}, nil
+						}
+						return &mockTask{
+							key:     cfg.Key,
+							runFunc: func(context.Context) error { return errors.New("run failed") },
+							execFunc: func(context.Context, task.Command) error {
+								execs.Add(1)
+								return nil
+							},
+						}, nil
+					},
+				}
+				DeferClose(run(ctx, MustSucceed(driver.Open(ctx, driver.Config{
+					Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
+					DB:              node.DB,
+					Rack:            rackService,
+					RackKey:         coreRack,
+					Task:            taskService,
+					Framer:          framerSvc,
+					Channel:         channelSvc,
+					Status:          statusSvc,
+					Factories:       []driver.Factory{factory},
+					HostKey:         1,
+				}))))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return taskService.NewWriter(tx).Create(ctx, &t)
+				})).To(Succeed())
+				writeCommand(
+					ctx,
+					task.Command{Task: t.Key, Type: "start", Key: "cmd-1"},
+				)
+				Eventually(func() int {
+					return logs.FilterMessage("task run failed").Len()
+				}).Should(Equal(1))
+				writeCommand(ctx, task.Command{Task: t.Key, Type: "scan", Key: "cmd-2"})
+				Eventually(execs.Load).Should(Equal(int32(2)))
+			},
+		)
 	})
 
 	Describe("Initial tasks", func() {
