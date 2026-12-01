@@ -18,10 +18,18 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
+	"github.com/synnaxlabs/synnax/pkg/service/opcua/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/opcua/versions/legacy"
+	configlegacy "github.com/synnaxlabs/synnax/pkg/service/task/config/legacy"
+	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
+	taskv3 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v3"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
@@ -103,6 +111,11 @@ func taskNodes(
 		Exec(ctx, tx); err != nil {
 		return nil, err
 	}
+	inlineReads, inlineWrites, err := inlineConfigs(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	reads, writes = append(reads, inlineReads...), append(writes, inlineWrites...)
 	out := make(map[device.Key]map[slot][]string)
 	add := func(dev device.Key, s slot, node string) {
 		if node == "" {
@@ -128,6 +141,65 @@ func taskNodes(
 		}
 	}
 	return out, nil
+}
+
+// inlineConfigs returns the OPC UA read and write configs that stored tasks hold inline
+// before the task migration moves them into their tables. It decodes each one as its
+// table decodes a legacy config, and skips one that does not decode: the task
+// migration quarantines it.
+func inlineConfigs(
+	ctx context.Context,
+	tx gorp.Tx,
+) ([]ReadConfig, []WriteConfig, error) {
+	moved, err := gorp.Applied(
+		tx,
+		types.Name[taskv2.Task](),
+		taskv3.RecordsMigrationKey,
+	)
+	if err != nil || moved {
+		return nil, nil, err
+	}
+	var tasks []taskv2.Task
+	if err = gorp.NewRetrieve[taskv2.Key, taskv2.Task]().
+		Entries(&tasks).
+		Exec(ctx, tx); err != nil {
+		return nil, nil, err
+	}
+	var (
+		reads  []ReadConfig
+		writes []WriteConfig
+	)
+	for _, t := range tasks {
+		switch t.Type {
+		case "opc_read":
+			c, ok := decodeLegacy(ctx, legacy.Read, versions.ReadConfigLadder, t.Config)
+			if ok {
+				reads = append(reads, c)
+			}
+		case "opc_write":
+			c, ok := decodeLegacy(
+				ctx, configlegacy.Rewrite{}, versions.WriteConfigLadder, t.Config,
+			)
+			if ok {
+				writes = append(writes, c)
+			}
+		}
+	}
+	return reads, writes, nil
+}
+
+func decodeLegacy[E any](
+	ctx context.Context,
+	rewrite configlegacy.Rewrite,
+	ladder imex.Ladder[E],
+	data msgpack.EncodedJSON,
+) (E, bool) {
+	if rewrite.Validate != nil && rewrite.Validate(data) != nil {
+		var zero E
+		return zero, false
+	}
+	e, err := ladder.Decode(ctx, ladder.First, rewrite.Apply(data))
+	return e, err == nil
 }
 
 // nodeOf returns the node ID of the channel map key, given the nodes that tasks bind to

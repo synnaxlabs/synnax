@@ -22,6 +22,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
+	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/types"
@@ -62,14 +64,25 @@ const (
 var readMigrations = []gorp.Migration{v2.ReadMigration}
 
 // cutover moves the legacy devices into the server table. It first brings the stored
-// read configs to their current shape, since the move reads them before their table
-// opens. The table then skips those migrations.
+// read configs to their current shape, and the stored tasks to the shape that holds
+// configs inline, since the move reads both before their tables open. The tables then
+// skip those migrations.
 func (s *Service) cutover(ctx context.Context, cfg ServiceConfig) error {
 	if err := gorp.Migrate(ctx, gorp.MigrateConfig{
 		Instrumentation: cfg.Instrumentation,
 		DB:              cfg.DB,
 		Namespace:       types.Name[ReadConfig](),
 		Migrations:      readMigrations,
+	}); err != nil {
+		return err
+	}
+	if err := gorp.Migrate(ctx, gorp.MigrateConfig{
+		Instrumentation: cfg.Instrumentation,
+		DB:              cfg.DB,
+		Namespace:       types.Name[taskv2.Task](),
+		Migrations: taskversions.NewInlineMigrations(
+			taskversions.MigrationsConfig{Status: cfg.Status},
+		),
 	}); err != nil {
 		return err
 	}

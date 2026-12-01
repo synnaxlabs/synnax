@@ -24,6 +24,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
+	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -404,6 +406,10 @@ var _ = Describe("Cutover", func() {
 						c.Key, c.Device = uuid.New(), dev.Key
 						err = gorp.NewCreate[uuid.UUID, opcua.WriteConfig]().
 							Entry(&c).Exec(ctx, tx)
+					case taskv2.Task:
+						c.Key, c.Config["device"] = uuid.New(), dev.Key
+						err = gorp.NewCreate[taskv2.Key, taskv2.Task]().
+							Entry(&c).Exec(ctx, tx)
 					}
 					if err != nil {
 						return err
@@ -520,15 +526,17 @@ var _ = Describe("Cutover", func() {
 
 		readCfg := func(node string, ch channel.Key) v1.ReadConfig {
 			return v1.ReadConfig{Channels: []v1.ReadChannel{{
-				BaseChannel: v1.BaseChannel{Key: uuid.New().String(), NodeID: node},
-				Channel:     ch,
+				Key:     uuid.New().String(),
+				NodeID:  node,
+				Channel: ch,
 			}}}
 		}
 
 		writeCfg := func(node string, ch channel.Key) opcua.WriteConfig {
 			return opcua.WriteConfig{Channels: []opcua.WriteChannel{{
-				BaseChannel: v1.BaseChannel{Key: uuid.New().String(), NodeID: node},
-				CmdChannel:  ch,
+				Key:        uuid.New().String(),
+				NodeID:     node,
+				CmdChannel: ch,
 			}}}
 		}
 
@@ -553,6 +561,40 @@ var _ = Describe("Cutover", func() {
 				HaveField("Node", "nsu=urn:plc;s=set_point"),
 			))
 		})
+
+		It(
+			"Should take the node of a read from a config that a task holds inline",
+			func(
+				ctx SpecContext,
+			) {
+				Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+					DB:        e.db,
+					Namespace: "Task",
+					Migrations: taskversions.NewInlineMigrations(
+						taskversions.MigrationsConfig{Status: e.statuses},
+					),
+				})).To(Succeed())
+				s := bind(ctx, map[string]any{
+					"channels": map[string]any{"nsu=urn:plc;s=tank_level": temp.Key()},
+				}, nil, taskv2.Task{
+					Name: "Tank read",
+					Type: "opc_read",
+					Config: msgpack.EncodedJSON{
+						"sampleRate": 10,
+						"streamRate": 5,
+						"channels": []any{map[string]any{
+							"key":     "a",
+							"nodeId":  "nsu=urn:plc;s=tank_level",
+							"channel": temp.Key(),
+							"enabled": true,
+						}},
+					},
+				})
+				Expect(s.Reads).To(ConsistOf(
+					HaveField("Node", "nsu=urn:plc;s=tank_level"),
+				))
+			},
+		)
 
 		It("Should camel case the node of a channel that no task names", func(
 			ctx SpecContext,
