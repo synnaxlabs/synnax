@@ -392,9 +392,10 @@ var _ = Describe("Codec", func() {
 				s1 := telem.NewSeriesV[int32](1, 2, 3)
 				s1.TimeRange = telem.NewRangeSeconds(1, 12)
 				s1.Alignment = 7
+				rng := rand.New(rand.NewPCG(1, 2))
 				float32Data := make([]float32, 5000)
 				for i := range float32Data {
-					float32Data[i] = 1.234 + float32(i)*rand.Float32()
+					float32Data[i] = 1.234 + float32(i)*rng.Float32()
 				}
 				s2 := telem.NewSeries(float32Data)
 				s2.TimeRange = telem.NewRangeSeconds(3, 5)

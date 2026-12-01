@@ -83,7 +83,6 @@ type LayerConfig = config.LayerConfig
 type Transport struct {
 	// AUTH
 	AuthMethods         freighter.UnaryServer[struct{}, auth.MethodsResponse]
-	AuthChangePassword  freighter.UnaryServer[password.ChangeRequest, struct{}]
 	AuthSessionCreate   freighter.UnaryServer[session.CreateRequest, session.CreateResponse]
 	AuthSessionRenew    freighter.UnaryServer[struct{}, session.RenewResponse]
 	AuthSessionRetrieve freighter.UnaryServer[session.RetrieveRequest, session.RetrieveResponse]
@@ -533,7 +532,6 @@ func (l *Layer) BindTo(t Transport) {
 		gatedMiddleware,
 
 		// AUTH
-		t.AuthChangePassword,
 		t.AuthAPIKeyCreate,
 		t.AuthAPIKeyRetrieve,
 		t.AuthAPIKeyDelete,
@@ -812,11 +810,6 @@ func (l *Layer) BindTo(t Transport) {
 
 	// AUTH
 	t.AuthMethods.BindHandler(l.Auth.Methods)
-	t.AuthChangePassword.BindHandler(bind.WritePrepared(
-		l.binder,
-		l.Password.PrepareChange,
-		l.Password.Change,
-	))
 	t.AuthSessionCreate.BindHandler(l.Session.Create)
 	t.AuthSessionRenew.BindHandler(l.Session.Renew)
 	t.AuthSessionRetrieve.BindHandler(bind.Read(l.binder, func(
