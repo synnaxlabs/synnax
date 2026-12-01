@@ -112,4 +112,11 @@ var _ = Describe("Address", func() {
 		),
 		Entry("port 0", v0.Address{Host: "plc", Port: new(uint16(0))}, "port"),
 	)
+
+	It("Should report only that an empty host is required", func() {
+		Expect(v0.Address{}.Validate()).To(SatisfyAll(
+			MatchError(ContainSubstring("required")),
+			Not(MatchError(ContainSubstring("Host must be"))),
+		))
+	})
 })

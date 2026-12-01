@@ -133,12 +133,6 @@
       "caller": "https://linear.app/synnax/issue/SY-6526"
     },
     {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/tls",
-      "name": "ClientConfig",
-      "caller": "sy-5127-kafka-typed-scan"
-    },
-    {
       "module": "cesium",
       "package": "github.com/synnaxlabs/cesium/internal/log",
       "name": "Ack",
@@ -342,12 +336,6 @@
     {
       "module": "cesium",
       "package": "github.com/synnaxlabs/cesium/internal/place",
-      "name": "Head",
-      "caller": "sy-6398-17b-pointer-log-state"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/place",
       "name": "Part",
       "caller": "sy-6569-18c-parts"
     },
@@ -478,12 +466,6 @@
     {
       "module": "cesium",
       "package": "github.com/synnaxlabs/cesium/internal/state",
-      "name": "Channel",
-      "caller": "sy-6398-17b-pointer-log-state"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/state",
       "name": "Config",
       "caller": "sy-6398-17c-pointer-log-engine"
     },
@@ -502,38 +484,8 @@
     {
       "module": "cesium",
       "package": "github.com/synnaxlabs/cesium/internal/state",
-      "name": "Limits",
-      "caller": "sy-6398-17b-pointer-log-state"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/state",
-      "name": "NewChannel",
-      "caller": "sy-6398-17c-pointer-log-engine"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/state",
       "name": "Open",
       "caller": "sy-6398-17c-pointer-log-engine"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/state",
-      "name": "Pointer",
-      "caller": "sy-6398-17b-pointer-log-state"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/state",
-      "name": "Segment",
-      "caller": "sy-6398-17b-pointer-log-state"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/state",
-      "name": "Snapshot",
-      "caller": "sy-6398-17b-pointer-log-state"
     },
     {
       "module": "cesium",
@@ -557,20 +509,6 @@
       "module": "cesium",
       "package": "github.com/synnaxlabs/cesium/internal/state",
       "name": "WriterKey",
-      "caller": "sy-6398-17c-pointer-log-engine"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/state",
-      "receiver": "Channel",
-      "name": "All",
-      "caller": "sy-6398-17c-pointer-log-engine"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/state",
-      "receiver": "Channel",
-      "name": "Len",
       "caller": "sy-6398-17c-pointer-log-engine"
     },
     {
@@ -683,6 +621,99 @@
       "package": "github.com/synnaxlabs/cesium/internal/state",
       "receiver": "Writer",
       "name": "TakeBack",
+      "caller": "sy-6398-17c-pointer-log-engine"
+    },
+    {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/checkpoint",
+      "name": "Clean",
+      "caller": "sy-6398-17c-pointer-log-engine"
+    },
+    {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/checkpoint",
+      "name": "Config",
+      "caller": "sy-6398-17c-pointer-log-engine"
+    },
+    {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/checkpoint",
+      "name": "ErrDiskFull",
+      "caller": "sy-6398-17c-pointer-log-engine"
+    },
+    {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/checkpoint",
+      "name": "ErrIncomplete",
+      "caller": "sy-6398-17c-pointer-log-engine"
+    },
+    {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/checkpoint",
+      "name": "Header",
+      "caller": "sy-6398-17c-pointer-log-engine"
+    },
+    {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/checkpoint",
+      "name": "Name",
+      "caller": "sy-6398-17c-pointer-log-engine"
+    },
+    {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/checkpoint",
+      "name": "New",
+      "caller": "sy-6398-17c-pointer-log-engine"
+    },
+    {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/checkpoint",
+      "name": "Owner",
+      "caller": "sy-6398-17c-pointer-log-engine"
+    },
+    {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/checkpoint",
+      "name": "Read",
+      "caller": "sy-6398-17c-pointer-log-engine"
+    },
+    {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/checkpoint",
+      "name": "RewriteSector",
+      "caller": "sy-6398-17c-pointer-log-engine"
+    },
+    {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/checkpoint",
+      "name": "Write",
+      "caller": "sy-6398-17c-pointer-log-engine"
+    },
+    {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/checkpoint",
+      "receiver": "Owner",
+      "name": "Head",
+      "caller": "sy-6398-17c-pointer-log-engine"
+    },
+    {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/checkpoint",
+      "receiver": "Owner",
+      "name": "Prepare",
+      "caller": "sy-6398-17c-pointer-log-engine"
+    },
+    {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/checkpoint",
+      "receiver": "Owner",
+      "name": "Run",
+      "caller": "sy-6398-17c-pointer-log-engine"
+    },
+    {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium/internal/checkpoint",
+      "name": "ErrUnknown",
       "caller": "sy-6398-17c-pointer-log-engine"
     }
   ]

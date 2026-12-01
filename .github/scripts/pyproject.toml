@@ -28,9 +28,15 @@ dev = [
     "types-psutil>=7.2.2.20261111,<8",
     "types-pyyaml>=6.0.12.20261113,<7",
 ]
+# Only the CI dependency check installs it: it has no free-threaded wheel.
+deptry = ["deptry>=0.25.1,<1"]
 
 [tool.ruff]
 extend = "../../pyproject.toml"
+
+[tool.deptry]
+# pytest puts the repository scripts directory on the path.
+known_first_party = ["agent"]
 
 [tool.mypy]
 python_version = "3.13"
