@@ -436,7 +436,7 @@ describe("OPCUA.Server.useConnectModal", () => {
     });
   });
 
-  it("should keep the old pin once a trusted save passes", async () => {
+  it("should keep the old certificate once a trusted save passes", async () => {
     const old = await createServerCertificate();
     const { scan, result } = await openStored(async () => pinned(old.key));
     await offerCertificate(scan);
