@@ -24,6 +24,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -154,6 +155,17 @@ var _ = Describe("NewArcSymbolResolver", func() {
 					ContainElement(HaveField("ID", int(visible.Key()))),
 					Not(ContainElement(HaveField("ID", int(hidden.Key())))),
 				))
+		})
+
+		It("Should return the error of the access check", func(ctx SpecContext) {
+			errAccess := errors.New("access check failed")
+			r := svc.NewSubjectResolver(db, func(
+				context.Context,
+			) (func(resource.ID) bool, error) {
+				return nil, errAccess
+			})
+			Expect(r.Resolve(ctx, visible.Name)).Error().To(MatchError(errAccess))
+			Expect(r.Search(ctx, "resolver_filter")).Error().To(MatchError(errAccess))
 		})
 	})
 
