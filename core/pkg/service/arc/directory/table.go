@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package directory stores the directories that organize Arcs below the Arcs root.
 package directory
 
 import (

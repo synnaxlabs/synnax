@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package service opens a sequence of services in order and closes the open ones when a
+// later service fails to open.
 package service
 
 import (

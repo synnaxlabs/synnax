@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package must is a golangci-lint plugin that finds tests that store an error in a
+// variable before they assert on it. It suggests a fix that asserts on the call
+// directly, through MustSucceed or Expect.
 package must
 
 import (

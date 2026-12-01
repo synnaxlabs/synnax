@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package freightfluence connects Freighter streams to confluence pipelines. Its
+// senders and receivers act as confluence segments that write to and read from a
+// stream.
 package freightfluence
 
 import (

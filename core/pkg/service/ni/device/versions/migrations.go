@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package versions connects the format versions of a stored NI device. It gives the
+// Gorp migration chain that brings stored devices to the current format.
 package versions
 
 import (
