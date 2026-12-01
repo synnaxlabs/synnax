@@ -18,18 +18,19 @@ import (
 	"github.com/synnaxlabs/x/set"
 )
 
-// newSwitch returns the switch that sends the series of the stored channels of a
-// request to the storage writer and every other series to the free writer.
+// newSwitch returns the switch that sends the series of free channels and of the
+// leased virtual channels in leased to the free writer, and every other series to the
+// storage writer.
 func newSwitch(
-	stored set.Set[channel.Key],
+	leased set.Set[channel.Key],
 ) func(context.Context, Request, map[address.Address]Request) error {
 	return func(_ context.Context, r Request, oReqs map[address.Address]Request) error {
 		var s, f frame.Frame
 		for key, series := range r.Frame.Entries() {
-			if stored.Contains(key) {
-				s = s.Append(key, series)
-			} else {
+			if key.Free() || leased.Contains(key) {
 				f = f.Append(key, series)
+			} else {
+				s = s.Append(key, series)
 			}
 		}
 		sr, fr := r, r
