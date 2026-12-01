@@ -410,20 +410,22 @@ var _ = Describe("Service", func() {
 				}
 			}
 
-			It("Should page by name, ignoring case", func(ctx SpecContext) {
-				order := apiserver.Order{Field: apiserver.OrderFieldName}
-				Expect(page(ctx, order)).To(Equal(byName))
-			})
-
-			It("Should page by name in descending order", func(ctx SpecContext) {
-				order := apiserver.Order{
-					Field:      apiserver.OrderFieldName,
-					Descending: true,
-				}
-				desc := slices.Clone(byName)
-				slices.Reverse(desc)
-				Expect(page(ctx, order)).To(Equal(desc))
-			})
+			DescribeTable(
+				"Should page by name, ignoring case",
+				func(ctx SpecContext, descending bool) {
+					order := apiserver.Order{
+						Field:      apiserver.OrderFieldName,
+						Descending: descending,
+					}
+					expected := slices.Clone(byName)
+					if descending {
+						slices.Reverse(expected)
+					}
+					Expect(page(ctx, order)).To(Equal(expected))
+				},
+				Entry("ascending", false),
+				Entry("descending", true),
+			)
 		})
 	})
 
