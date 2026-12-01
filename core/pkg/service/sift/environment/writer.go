@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -48,7 +47,7 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
-// Create stores e and writes its unknown status. An environment with a nil key gets a
+// Create stores e and writes its pending status. An environment with a nil key gets a
 // new one. Create returns a validation error when an environment is stored under the
 // key of e, when e fails Validate, or when e names a rack that does not run Sift, a
 // client certificate with no private key, or a file certificate or secret of another
@@ -116,7 +115,7 @@ func (w Writer) prepare(ctx context.Context, e Environment) error {
 	return w.checkTLS(ctx, e)
 }
 
-// setStatus writes the status of e with the name and rack of e, or an unknown status
+// setStatus writes the status of e with the name and rack of e, or a pending status
 // when e has none.
 func (w Writer) setStatus(ctx context.Context, e Environment) error {
 	var st Status
@@ -125,13 +124,7 @@ func (w Writer) setStatus(ctx context.Context, e Environment) error {
 		Entry(&st).
 		Exec(ctx, w.tx)
 	if errors.Is(err, query.ErrNotFound) {
-		st = Status{
-			Owner:   new(e.ResourceID()),
-			Time:    telem.Now(),
-			Variant: status.VariantWarning,
-			Message: "Status unknown",
-			Details: StatusDetails{Environment: e.Key},
-		}
+		st = status.Pending(e.ResourceID(), StatusDetails{Environment: e.Key})
 	} else if err != nil {
 		return err
 	}

@@ -231,7 +231,7 @@ var _ = Describe("Delete breaker", Ordered, ContinueOnFailure, func() {
 			func(ctx SpecContext) {
 				var internal []channel.Channel
 				Expect(layer.Channel.NewRetrieve().
-					Where(channel.MatchInternal(true)).
+					Where(channel.MatchBuiltIn(true)).
 					Entries(&internal).
 					Exec(ctx, db)).To(Succeed())
 				builtIns := channel.KeysFromChannels(internal)
@@ -252,7 +252,7 @@ var _ = Describe("Delete breaker", Ordered, ContinueOnFailure, func() {
 			"fails on a built-in channel", func(ctx SpecContext) {
 			var internal []channel.Channel
 			Expect(layer.Channel.NewRetrieve().
-				Where(channel.MatchInternal(true)).
+				Where(channel.MatchBuiltIn(true)).
 				Entries(&internal).
 				Exec(ctx, db)).To(Succeed())
 			builtIn := channel.KeysFromChannels(internal)[0]

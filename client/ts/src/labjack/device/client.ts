@@ -195,7 +195,7 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Creates the devices. The Core gives each one an unknown status.
+   * Creates the devices. The Core gives each one a pending status.
    * @throws {ValidationError} if a device is invalid, its key exists, or its rack does
    * not exist.
    */

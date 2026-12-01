@@ -1,0 +1,314 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { type rack, task, TimeSpan } from "@synnaxlabs/client";
+import { CERTIFICATE, createTestClient } from "@synnaxlabs/client/testutil";
+import { uniqueName } from "@synnaxlabs/x/testutil";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+
+import { OPCUA } from "@/feature/opcua";
+import type { Device } from "@/platform/device";
+import { createRunningRack } from "@/platform/device/testutil";
+import { pressSaveTrigger, renderModalOpener } from "@/platform/modals/testutil";
+import {
+  answerCommand,
+  answerNextCommand,
+  awaitCommand,
+} from "@/platform/task/testutil";
+import { findDialogTriggerByText } from "@/testutil";
+
+const client = createTestClient();
+
+const TEST_CONNECTION = { type: OPCUA.Device.TEST_CONNECTION_COMMAND_TYPE };
+
+const ENDPOINT_PLACEHOLDER = "opc.tcp://localhost:4840";
+
+const openOnRunningRack = async (
+  createParams: (key: rack.Key) => Promise<Device.ConnectParams> = async (key) => ({
+    rack: key,
+  }),
+) => {
+  const running = await createRunningRack(client, "opc");
+  const scan = await running.createTask({
+    name: uniqueName("opcua_scan"),
+    type: OPCUA.Device.SCAN_TYPE,
+    config: {},
+  });
+  const { result } = await renderModalOpener(
+    OPCUA.Server.useConnectModal,
+    [await createParams(running.key)],
+    { client },
+  );
+  const endpoint = await screen.findByPlaceholderText(ENDPOINT_PLACEHOLDER);
+  fireEvent.change(endpoint, { target: { value: "opc.tcp://plc:4840" } });
+  return { scan, result };
+};
+
+/** Opens the connect form of a server stored on a running rack with the connection. */
+const openStored = async (
+  connection: (rack: rack.Key) => Promise<OPCUA.Server.FormValues["connection"]>,
+) => {
+  const name = uniqueName("opcua_server");
+  const { scan, result } = await openOnRunningRack(async (key) => {
+    const server = await client.opcua.servers.create({
+      rack: key,
+      name,
+      connection: await connection(key),
+    });
+    return { rack: key, deviceKey: server.key };
+  });
+  await screen.findByDisplayValue(name);
+  return { scan, result };
+};
+
+const STORED = {
+  ...OPCUA.Server.ZERO_FORM_VALUES.connection,
+  endpoint: "opc.tcp://plc:4840",
+};
+
+const createPrivateCertificate = async () =>
+  await client.certificates.create({
+    name: uniqueName("opcua_certificate"),
+    source: "stored",
+    pem: CERTIFICATE.pem,
+    privateKeyPem: CERTIFICATE.privateKeyPem,
+  });
+
+const testThroughGrant = async (scan: task.Task): Promise<void> => {
+  const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
+  pressSaveTrigger();
+  expect((await answered).args).toEqual({ grant: expect.any(String) });
+};
+
+describe("OPCUA.Server.useConnectModal", () => {
+  it("should create the server once the Driver connects to it", async () => {
+    const { scan, result } = await openOnRunningRack();
+    const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
+    pressSaveTrigger();
+    const cmd = await answered;
+    // The command goes out in snake case, and the reader turns it back to camel case.
+    expect(cmd.args).toMatchObject({
+      serverConnection: {
+        endpoint: "opc.tcp://plc:4840",
+        auth: { type: "anonymous" },
+        clientTimeout: 5_000_000_000,
+      },
+    });
+    const key = await result();
+    if (key == null) throw new Error("the modal closed without a server");
+    const server = await client.opcua.servers.retrieve({ key });
+    expect(server.connection.endpoint).toBe("opc.tcp://plc:4840");
+  });
+
+  it("should log in with a user name", async () => {
+    const { scan, result } = await openOnRunningRack();
+    fireEvent.click(screen.getByText("User name"));
+    fireEvent.change(await screen.findByPlaceholderText("User name"), {
+      target: { value: "operator" },
+    });
+    const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
+    pressSaveTrigger();
+    await answered;
+    const key = await result();
+    if (key == null) throw new Error("the modal closed without a server");
+    const server = await client.opcua.servers.retrieve({ key });
+    expect(server.connection.auth).toEqual({ type: "username", username: "operator" });
+  });
+
+  it("should not create the server when the Driver fails to connect", async () => {
+    const { scan } = await openOnRunningRack();
+    const name = uniqueName("opcua_server");
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: name } });
+    const { answered } = await answerNextCommand(client, scan, {
+      ...TEST_CONNECTION,
+      variant: "error",
+      message: "Failed to connect to server",
+    });
+    pressSaveTrigger();
+    await answered;
+    await screen.findByText("Failed to connect to server");
+    expect(
+      await client.opcua.servers.retrieve({ where: { name: { eq: name } } }),
+    ).toEqual([]);
+  });
+
+  it("should send the password of a stored server through a grant", async () => {
+    const rack = await createRunningRack(client, "opc");
+    const scan = await rack.createTask({
+      name: uniqueName("opcua_scan"),
+      type: OPCUA.Device.SCAN_TYPE,
+      config: {},
+    });
+    const password = await client.secrets.create({
+      name: uniqueName("opcua_password"),
+      source: "stored",
+      value: "hunter2",
+    });
+    const server = await client.opcua.servers.create({
+      rack: rack.key,
+      name: uniqueName("opcua_server"),
+      connection: {
+        endpoint: "opc.tcp://plc:4840",
+        auth: { type: "username", username: "op", password: password.key },
+      },
+    });
+    await renderModalOpener(OPCUA.Server.useConnectModal, [{ deviceKey: server.key }], {
+      client,
+    });
+    const endpoint = await screen.findByDisplayValue("opc.tcp://plc:4840");
+    fireEvent.change(endpoint, { target: { value: "opc.tcp://other:4840" } });
+    const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
+    pressSaveTrigger();
+    const cmd = await answered;
+    expect(cmd.args).toHaveProperty("grant");
+    await waitFor(async () => {
+      const { connection } = await client.opcua.servers.retrieve({ key: server.key });
+      expect(connection).toMatchObject({
+        endpoint: "opc.tcp://other:4840",
+        auth: { type: "username", username: "op", password: password.key },
+      });
+    });
+  });
+
+  it("should read a request timeout typed alone as seconds", async () => {
+    const { scan, result } = await openOnRunningRack();
+    const field = screen.getByDisplayValue("5s");
+    fireEvent.focus(field);
+    fireEvent.change(field, { target: { value: "10" } });
+    fireEvent.blur(field);
+    await screen.findByDisplayValue("10s");
+    const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
+    pressSaveTrigger();
+    await answered;
+    const key = await result();
+    if (key == null) throw new Error("the modal closed without a server");
+    const server = await client.opcua.servers.retrieve({ key });
+    expect(server.connection.clientTimeout).toEqual(
+      Number(TimeSpan.seconds(10).valueOf()),
+    );
+  });
+
+  it("should dispatch an edit of a stored server once the Driver connects", async () => {
+    const name = uniqueName("opcua_server");
+    const { scan, result } = await openOnRunningRack(async (key) => {
+      const stored = await client.opcua.servers.create({
+        ...OPCUA.Server.ZERO_FORM_VALUES,
+        rack: key,
+        name,
+        connection: {
+          ...OPCUA.Server.ZERO_FORM_VALUES.connection,
+          endpoint: "opc.tcp://old:4840",
+        },
+      });
+      return { rack: key, deviceKey: stored.key };
+    });
+    await screen.findByDisplayValue(name);
+    fireEvent.change(screen.getByPlaceholderText(ENDPOINT_PLACEHOLDER), {
+      target: { value: "opc.tcp://new:4840" },
+    });
+    const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
+    pressSaveTrigger();
+    await answered;
+    const key = await result();
+    if (key == null) throw new Error("the modal closed without a server");
+    const server = await client.opcua.servers.retrieve({ key });
+    expect(server.name).toBe(name);
+    expect(server.connection.endpoint).toBe("opc.tcp://new:4840");
+  });
+
+  it("should not create the server when the endpoint changes during the test", async () => {
+    const { scan } = await openOnRunningRack();
+    const name = uniqueName("opcua_server");
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: name } });
+    const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+    try {
+      pressSaveTrigger();
+      const cmd = await awaitCommand(
+        streamer,
+        scan.key,
+        OPCUA.Device.TEST_CONNECTION_COMMAND_TYPE,
+      );
+      fireEvent.change(screen.getByPlaceholderText(ENDPOINT_PLACEHOLDER), {
+        target: { value: "opc.tcp://other:4840" },
+      });
+      await answerCommand(client, scan, cmd);
+    } finally {
+      streamer.close();
+    }
+    await screen.findByText(
+      "The connection changed during the test. Connect again to test it.",
+    );
+    expect(
+      await client.opcua.servers.retrieve({ where: { name: { eq: name } } }),
+    ).toEqual([]);
+  });
+  it("should send a stored login certificate through a grant", async () => {
+    const cert = await createPrivateCertificate();
+    const { scan } = await openStored(async () => ({
+      ...STORED,
+      auth: { type: "certificate", certificate: cert.key },
+    }));
+    await findDialogTriggerByText(cert.name);
+    await testThroughGrant(scan);
+  });
+
+  it("should send a file login certificate through a grant", async () => {
+    let name = "";
+    const { scan } = await openStored(async (rack) => {
+      const cert = await client.certificates.create({
+        name: uniqueName("opcua_file_certificate"),
+        source: "file",
+        certificatePath: "/etc/opcua/user.der",
+        privateKeyFile: "user.pem",
+        rack,
+      });
+      name = cert.name;
+      return { ...STORED, auth: { type: "certificate", certificate: cert.key } };
+    });
+    await findDialogTriggerByText(name);
+    await testThroughGrant(scan);
+  });
+
+  it("should send the client certificate of a secured server through a grant", async () => {
+    const cert = await createPrivateCertificate();
+    const { scan } = await openStored(async () => ({
+      ...STORED,
+      security: {
+        mode: "sign",
+        policy: "Basic256Sha256",
+        clientCertificate: cert.key,
+        serverTrust: { type: "first_use" },
+      },
+    }));
+    await testThroughGrant(scan);
+  });
+
+  it("should save no password once the user clears it", async () => {
+    const password = await client.secrets.create({
+      name: uniqueName("opcua_password"),
+      source: "stored",
+      value: "hunter2",
+    });
+    const { scan, result } = await openStored(async () => ({
+      ...STORED,
+      auth: { type: "username", username: "op", password: password.key },
+    }));
+    fireEvent.keyDown(await findDialogTriggerByText(password.name), { key: "Delete" });
+    await findDialogTriggerByText("No secret");
+    expect(screen.queryByText("Invalid UUID")).toBeNull();
+    const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
+    pressSaveTrigger();
+    expect((await answered).args).not.toHaveProperty("grant");
+    const key = await result();
+    if (key == null) throw new Error("the modal closed without a server");
+    const server = await client.opcua.servers.retrieve({ key });
+    expect(server.connection.auth).toEqual({ type: "username", username: "op" });
+  });
+});

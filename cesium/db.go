@@ -47,7 +47,6 @@ type DB struct {
 	// removals tracks the background removals of deleted channel data.
 	removals sync.WaitGroup
 	*options
-	relay *relay
 	// controlUpdates notifies subscribers of every control transfer the DB arbitrates.
 	controlUpdates controlObserver
 	historyChanges observe.Observer[HistoryChange]
@@ -70,8 +69,7 @@ type channelDBs struct {
 
 // Write writes the frame to database at the specified start time. It returns
 // control.ErrUnauthorized if another writer controls a channel in the frame, and then
-// it may have committed only some of the channels. It does not relay the frame to the
-// streamers of the DB.
+// it may have committed only some of the channels.
 func (db *DB) Write(ctx context.Context, start telem.TimeStamp, frame Frame) error {
 	if db.closed.Load() {
 		return ErrDBClosed
@@ -145,11 +143,9 @@ func (db *DB) Metrics() Metrics {
 	return Metrics{DiskSize: size}
 }
 
-// Run runs the relay that feeds writes to streamers, and the garbage collector, until
-// ctx ends. It then waits for them to stop and returns the first error that either
-// returned. Writes block once the relay buffer fills while Run is not running, and
-// streamers do not start. Call Run once, after Open and before Close. A second Run
-// returns an error, and a Run after Close returns ErrDBClosed.
+// Run runs the garbage collector until ctx ends. It then waits for it to stop and
+// returns its error. Call Run once, after Open and before Close. A second Run returns
+// an error, and a Run after Close returns ErrDBClosed.
 func (db *DB) Run(ctx context.Context) error {
 	if db.closed.Load() {
 		return ErrDBClosed
@@ -163,7 +159,6 @@ func (db *DB) Run(ctx context.Context) error {
 		signal.WithInstrumentation(db.Instrumentation),
 	)
 	defer cancel()
-	db.relay.flow(sCtx)
 	db.startGC(sCtx, db.options)
 	return errors.Skip(sCtx.Wait(), context.Canceled)
 }
@@ -171,8 +166,6 @@ func (db *DB) Run(ctx context.Context) error {
 // Close closes the database. Call it only after Run returns: while Run runs, Close
 // returns an error wrapping resource.ErrOpen and closes nothing. Close is not safe to
 // call with any other DB methods concurrently.
-//
-// Writers still open after Run returns stop sending to streamers.
 //
 // Close marks the database closed, so that it refuses new operations, and closes each
 // channel with no open writer, iterator, or delete. While a channel refuses, Close
