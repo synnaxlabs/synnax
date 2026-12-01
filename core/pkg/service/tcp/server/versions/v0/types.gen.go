@@ -57,7 +57,9 @@ func (s Server) Validate() error {
 	v := validate.New("Server")
 	v.NonZero("rack", s.Rack)
 	v.NotEmptyString("name", s.Name)
-	v.Ternary("name", !validatePattern0.MatchString(string(s.Name)), "Name must contain a character that is not a space")
+	if s.Name != "" {
+		v.Ternary("name", !validatePattern0.MatchString(string(s.Name)), "Name must contain a character that is not a space")
+	}
 	v.Exec(func() error { return validate.PathedError(s.Address.Validate(), "address") })
 	return v.Error()
 }
