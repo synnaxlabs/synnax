@@ -15,7 +15,6 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"math"
-	"os"
 	"strconv"
 	"strings"
 	"uuid"
@@ -39,6 +38,9 @@ import (
 
 //go:embed testdata/released/v0.62.0/*.hex
 var released embed.FS
+
+//go:embed testdata/decode/*.json
+var decodeFixtures embed.FS
 
 // decodeReleased returns the ICD that a core/v0.62.0 Core stored in the named file.
 func decodeReleased(name string) v0.ICD {
@@ -201,7 +203,7 @@ var _ = Describe("Upgrade of the ICDs that 0.62.0 stored", func() {
 			upgradeDB, upgradeSvc, _, ic := open(ctx, stored)
 			var f decodeFixture
 			Expect(json.Unmarshal(
-				MustSucceed(os.ReadFile("testdata/decode/"+fixture)),
+				MustSucceed(decodeFixtures.ReadFile("testdata/decode/"+fixture)),
 				&f,
 			)).To(Succeed())
 			enumerations := MustSucceed(upgradeSvc.Enumerations(ctx, upgradeDB, ic))

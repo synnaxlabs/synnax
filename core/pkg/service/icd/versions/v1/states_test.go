@@ -446,7 +446,8 @@ var _ = Describe("InternStates", func() {
 				JSONBaseField: jsonBaseOf("temp"),
 				EnumValues:    []payload.FloatEntry{{Label: "LOW", Value: 1}},
 			})
-			field := old.Messages[0].Payload.Variant.(v0.JSONPayload).Fields[0]
+			p, ok := old.Messages[0].Payload.Variant.(v0.JSONPayload)
+			field := MustBeOk(p, ok).Fields[0]
 			ic := MustSucceed(v1.MigrateICD(ctx, old))
 			Expect(v1.InternStates(ctx, &ic, old, nil, intern, nil)).To(SatisfyAll(
 				MatchError(refusal),
@@ -483,7 +484,8 @@ var _ = Describe("InternStates", func() {
 			ic := MustSucceed(v1.MigrateICD(ctx, plantOf(v0.StringJSONField{
 				JSONBaseField: jsonBaseOf("temp"),
 			})))
-			field := old.Messages[0].Payload.Variant.(v0.JSONPayload).Fields[0]
+			p, ok := old.Messages[0].Payload.Variant.(v0.JSONPayload)
+			field := MustBeOk(p, ok).Fields[0]
 			Expect(v1.InternStates(ctx, &ic, old, nil, intern, nil)).To(MatchError(
 				"ICD " + ic.Key.String() + " field " + field.Base().Key.String() +
 					": field is string, but its v0 shape is float",
@@ -575,7 +577,7 @@ var _ = Describe("Migrated states", func() {
 			enums := migrate(ctx, db, alamos.New("test", alamos.WithLogger(logger)))
 			ic := retrieve(ctx, stored.Key)
 
-			temp := field(ic, "temp").Variant.(v1.FloatJSONField)
+			temp := variantOf[v1.FloatJSONField](field(ic, "temp"))
 			e := enumerationOf(ctx, enums, temp.States)
 			Expect(e.Name).To(Equal("Plant A: temp"))
 			Expect(names(e)).To(Equal([]string{"LOW", "HIGH"}))
@@ -583,20 +585,20 @@ var _ = Describe("Migrated states", func() {
 				"LOW": 1.5, "HIGH": 2.5, "LO": 1.5,
 			}))
 
-			mode := field(ic, "mode").Variant.(v1.IntegerJSONField)
+			mode := variantOf[v1.IntegerJSONField](field(ic, "mode"))
 			e = enumerationOf(ctx, enums, mode.States)
 			Expect(
 				words(mode.States, e),
 			).To(Equal(map[string]float64{"OFF": 0, "ON": 1}))
 			Expect(mode.Default).To(Equal(new(payload.Integer(1))))
 
-			level := field(ic, "level").Variant.(v1.UnsignedJSONField)
+			level := variantOf[v1.UnsignedJSONField](field(ic, "level"))
 			e = enumerationOf(ctx, enums, level.States)
 			Expect(words(level.States, e)).To(Equal(map[string]float64{
 				"EMPTY": 0, "FULL": 100,
 			}))
 
-			on := field(ic, "on").Variant.(v1.BooleanJSONField)
+			on := variantOf[v1.BooleanJSONField](field(ic, "on"))
 			e = enumerationOf(ctx, enums, on.States)
 			Expect(names(e)).To(Equal([]string{"YES", "NO"}))
 			Expect(words(on.States, e)).To(Equal(map[string]float64{
@@ -604,17 +606,17 @@ var _ = Describe("Migrated states", func() {
 			}))
 			Expect(on.Default).To(Equal(new(true)))
 
-			count := field(ic, "count").Variant.(v1.IntegerJSONField)
+			count := variantOf[v1.IntegerJSONField](field(ic, "count"))
 			Expect(count.Default).To(Equal(new(payload.Integer(7))))
-			ratio := field(ic, "ratio").Variant.(v1.IntegerJSONField)
+			ratio := variantOf[v1.IntegerJSONField](field(ic, "ratio"))
 			Expect(ratio.Default).To(BeNil())
-			pressure := field(ic, "pressure").Variant.(v1.FloatJSONField)
+			pressure := variantOf[v1.FloatJSONField](field(ic, "pressure"))
 			Expect(pressure.Default).To(Equal(new(payload.Float(-8))))
-			valve := field(ic, "valve").Variant.(v1.BooleanJSONField)
+			valve := variantOf[v1.BooleanJSONField](field(ic, "valve"))
 			Expect(valve.States).ToNot(BeNil())
 			Expect(valve.Default).To(BeNil())
 
-			state := field(ic, "state").Variant.(v1.StringJSONField)
+			state := variantOf[v1.StringJSONField](field(ic, "state"))
 			Expect(state.EnumValues).To(Equal([]payload.StringEntry{
 				{Label: "OPEN", Value: "open"},
 				{Label: "SHUT", Value: "closed"},
@@ -626,7 +628,8 @@ var _ = Describe("Migrated states", func() {
 					Expect(
 						e.ContextMap(),
 					).To(HaveKeyWithValue("icd", stored.Key.String()))
-					return e.ContextMap()["change"].(string)
+					change, ok := e.ContextMap()["change"].(string)
+					return MustBeOk(change, ok)
 				},
 			)
 			Expect(changed).To(ConsistOf(
@@ -644,8 +647,8 @@ var _ = Describe("Migrated states", func() {
 			create(ctx, a)
 			create(ctx, b)
 			enums := migrate(ctx, db, alamos.Instrumentation{})
-			tempA := field(retrieve(ctx, a.Key), "temp").Variant.(v1.FloatJSONField)
-			tempB := field(retrieve(ctx, b.Key), "temp").Variant.(v1.FloatJSONField)
+			tempA := variantOf[v1.FloatJSONField](field(retrieve(ctx, a.Key), "temp"))
+			tempB := variantOf[v1.FloatJSONField](field(retrieve(ctx, b.Key), "temp"))
 			Expect(tempB.States.Enumeration).To(Equal(tempA.States.Enumeration))
 			Expect(tempB.States.Words).To(Equal(tempA.States.Words))
 			Expect(enumerationOf(ctx, enums, tempA.States).Name).
