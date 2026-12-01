@@ -46,22 +46,22 @@ func FromPrivateKey(key crypto.PrivateKey) (*pem.Block, error) {
 		}, nil
 	case *ecdsa.PrivateKey:
 		b, err := x509.MarshalECPrivateKey(key)
-		return &pem.Block{
-			Type:  blockTypeECPrivateKey,
-			Bytes: b,
-		}, errors.Wrap(err, "failed to marshal ECDSA private key")
+		if err != nil {
+			return nil, errors.Wrap(err, "failed to marshal ECDSA private key")
+		}
+		return &pem.Block{Type: blockTypeECPrivateKey, Bytes: b}, nil
 	case ed25519.PrivateKey:
 		b, err := x509.MarshalPKCS8PrivateKey(key)
-		return &pem.Block{
-			Type:  blockTypePKCS8PrivateKey,
-			Bytes: b,
-		}, errors.Wrap(err, "failed to marshal ed25519 private key")
+		if err != nil {
+			return nil, errors.Wrap(err, "failed to marshal ed25519 private key")
+		}
+		return &pem.Block{Type: blockTypePKCS8PrivateKey, Bytes: b}, nil
 	case *mldsa.PrivateKey:
 		b, err := x509.MarshalPKCS8PrivateKey(key)
-		return &pem.Block{
-			Type:  blockTypePKCS8PrivateKey,
-			Bytes: b,
-		}, errors.Wrap(err, "failed to marshal ML-DSA private key")
+		if err != nil {
+			return nil, errors.Wrap(err, "failed to marshal ML-DSA private key")
+		}
+		return &pem.Block{Type: blockTypePKCS8PrivateKey, Bytes: b}, nil
 	}
 	return nil, errors.Wrap(errUnsupportedKey, "cannot encode private key")
 }

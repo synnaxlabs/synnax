@@ -135,6 +135,74 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Retrieve", func() {
+		It("Should page by name in both directions, ignoring case", func(
+			ctx SpecContext,
+		) {
+			prefix := uuid.New().String()
+			named := func(name string) environment.Key {
+				GinkgoHelper()
+				return createEnvironment(
+					ctx,
+					func(e *environment.Environment) { e.Name = prefix + name },
+				).Key
+			}
+			beta := named("beta")
+			alpha := named("Alpha")
+			gamma := named("gamma")
+			grantRetrieve(ctx)
+			page := func(order apienvironment.Order) []environment.Key {
+				GinkgoHelper()
+				var (
+					keys  []environment.Key
+					after *apienvironment.Cursor
+				)
+				for {
+					res := MustSucceed(retrieve(
+						testutil.AuthedCtx(ctx, u),
+						apienvironment.RetrieveRequest{
+							Where: &environment.Where{Name: &filter.String{
+								In: []string{
+									prefix + "beta",
+									prefix + "Alpha",
+									prefix + "gamma",
+								},
+							}},
+							Order: &order,
+							After: after,
+							Limit: new(uint32(1)),
+						},
+					))
+					if len(res.Environments) == 0 {
+						return keys
+					}
+					last := res.Environments[len(res.Environments)-1]
+					keys = append(keys, last.Key)
+					after = &apienvironment.Cursor{Key: last.Key, Name: &last.Name}
+				}
+			}
+			Expect(page(apienvironment.Order{Field: apienvironment.OrderFieldName})).
+				To(Equal([]environment.Key{alpha, beta, gamma}))
+			Expect(page(apienvironment.Order{
+				Field:      apienvironment.OrderFieldName,
+				Descending: true,
+			})).To(Equal([]environment.Key{gamma, beta, alpha}))
+		})
+
+		It("Should reject a request that resumes an order by name without a name",
+			func(ctx SpecContext) {
+				grantRetrieve(ctx)
+				Expect(retrieve(
+					testutil.AuthedCtx(ctx, u),
+					apienvironment.RetrieveRequest{
+						Order: &apienvironment.Order{
+							Field: apienvironment.OrderFieldName,
+						},
+						After: &apienvironment.Cursor{Key: uuid.New()},
+					},
+				)).Error().To(MatchError(validate.ErrValidation))
+			},
+		)
+
 		It("Should reject a named environment when retrieve is not granted", func(
 			ctx SpecContext,
 		) {

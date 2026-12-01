@@ -366,15 +366,14 @@ func processInlineVariant(
 		}
 		vd.ConstraintChecks = append(
 			vd.ConstraintChecks,
-			goConstraintChecks(f, defaultOnly.Contains(f.Name), fd)...,
+			fieldConstraintChecks(
+				f,
+				defaultOnly.Contains(f.Name),
+				siblings,
+				restated(f, defaultOnly, parents),
+				data,
+			)...,
 		)
-		parent := restated(f, defaultOnly, parents)
-		if chk, ok := goLessThanCheck(f, siblings, parent); ok {
-			vd.ConstraintChecks = append(vd.ConstraintChecks, chk)
-		}
-		if chk, ok := goPatternCheck(f, parent, data); ok {
-			vd.ConstraintChecks = append(vd.ConstraintChecks, chk)
-		}
 		if !defaultOnly.Contains(f.Name) {
 			vd.ConstraintChecks = append(vd.ConstraintChecks, itemChecks(f, data)...)
 		}

@@ -67,6 +67,7 @@ Environment struct {
     name      string      {
         @doc value         "is a human-readable name for the environment."
         @filter
+        @index sorted
         @patch
         @search
         @validate required
