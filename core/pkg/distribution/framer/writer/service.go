@@ -485,10 +485,10 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 	return newSegment(pipe, receiverAddresses, routeSequencerTo, sw), nil
 }
 
-// holdLeased holds the leased virtual channels of leased, which are virtual, against a
-// delete and opens their gates. The hold waits out a delete claim, so it reads the
-// records of the channels again after it holds them: a channel that a delete removed
-// fails as not found. It returns the function that releases the hold.
+// holdLeased holds the channels of leased against a delete and opens their gates, with
+// the facts in virtual. The hold waits out a delete claim, so it reads the records of
+// the channels again once it holds them: a channel that a delete removed fails as not
+// found. It returns the function that releases the hold.
 func (s *Service) holdLeased(
 	ctx context.Context,
 	leased Config,
