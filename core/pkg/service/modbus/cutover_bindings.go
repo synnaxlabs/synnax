@@ -25,12 +25,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/versions/legacy"
 	configlegacy "github.com/synnaxlabs/synnax/pkg/service/task/config/legacy"
-	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
-	taskv3 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v3"
+	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
@@ -152,23 +151,10 @@ func taskOverrides(
 	ctx context.Context,
 	tx gorp.Tx,
 ) (map[device.Key]map[location]overrideSet, error) {
-	var reads []ReadConfig
-	if err := gorp.NewRetrieve[uuid.UUID, ReadConfig]().
-		Entries(&reads).
-		Exec(ctx, tx); err != nil {
-		return nil, err
-	}
-	var writes []WriteConfig
-	if err := gorp.NewRetrieve[uuid.UUID, WriteConfig]().
-		Entries(&writes).
-		Exec(ctx, tx); err != nil {
-		return nil, err
-	}
-	inlineReads, inlineWrites, err := inlineConfigs(ctx, tx)
+	reads, writes, err := taskConfigs(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
-	reads, writes = append(reads, inlineReads...), append(writes, inlineWrites...)
 	out := make(map[device.Key]map[location]overrideSet)
 	add := func(dev device.Key, loc location, o taskOverride, disabled bool) {
 		if out[dev] == nil {
@@ -208,33 +194,26 @@ func taskOverrides(
 	return out, nil
 }
 
-// inlineConfigs returns the Modbus read and write configs that stored tasks hold inline
-// before the task migration moves them into their tables. It decodes each one as its
-// table decodes a legacy config, and skips one that does not decode: the task
-// migration quarantines it.
-func inlineConfigs(
+// taskConfigs returns the configs of the Modbus read and write tasks that are not
+// snapshots. Before the task migration moves the configs into their tables, it decodes
+// each inline config as its table decodes a legacy config, and skips one that does not
+// decode: the task migration quarantines it.
+func taskConfigs(
 	ctx context.Context,
 	tx gorp.Tx,
 ) ([]ReadConfig, []WriteConfig, error) {
-	moved, err := gorp.Applied(
-		tx,
-		types.Name[taskv2.Task](),
-		taskv3.RecordsMigrationKey,
-	)
-	if err != nil || moved {
+	tasks, err := taskversions.Unmigrated(ctx, tx)
+	if err != nil {
 		return nil, nil, err
 	}
-	var tasks []taskv2.Task
-	if err = gorp.NewRetrieve[taskv2.Key, taskv2.Task]().
-		Entries(&tasks).
-		Exec(ctx, tx); err != nil {
-		return nil, nil, err
-	}
-	var (
-		reads  []ReadConfig
-		writes []WriteConfig
-	)
+	snapshots := make(set.Set[uuid.UUID])
+	reads := make([]ReadConfig, 0, len(tasks))
+	writes := make([]WriteConfig, 0, len(tasks))
 	for _, t := range tasks {
+		if t.Snapshot {
+			snapshots.Add(t.Key)
+			continue
+		}
 		switch t.Type {
 		case "modbus_read":
 			c, ok := decodeLegacy(ctx, legacy.Read, versions.ReadConfigLadder, t.Config)
@@ -243,17 +222,34 @@ func inlineConfigs(
 			}
 		case "modbus_write":
 			c, ok := decodeLegacy(
-				ctx,
-				legacy.Write,
-				versions.WriteConfigLadder,
-				t.Config,
+				ctx, legacy.Write, versions.WriteConfigLadder, t.Config,
 			)
 			if ok {
 				writes = append(writes, c)
 			}
 		}
 	}
-	return reads, writes, nil
+	var (
+		storedReads  []ReadConfig
+		storedWrites []WriteConfig
+	)
+	if err = gorp.NewRetrieve[uuid.UUID, ReadConfig]().
+		Where(gorp.Match(func(_ gorp.Context, c *ReadConfig) (bool, error) {
+			return !snapshots.Contains(c.Key), nil
+		})).
+		Entries(&storedReads).
+		Exec(ctx, tx); err != nil {
+		return nil, nil, err
+	}
+	if err = gorp.NewRetrieve[uuid.UUID, WriteConfig]().
+		Where(gorp.Match(func(_ gorp.Context, c *WriteConfig) (bool, error) {
+			return !snapshots.Contains(c.Key), nil
+		})).
+		Entries(&storedWrites).
+		Exec(ctx, tx); err != nil {
+		return nil, nil, err
+	}
+	return append(reads, storedReads...), append(writes, storedWrites...), nil
 }
 
 func decodeLegacy[E any](

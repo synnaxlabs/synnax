@@ -10,11 +10,14 @@
 package modbus_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -27,6 +30,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
 	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
+	taskv3 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v3"
+	taskv4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
@@ -339,12 +344,23 @@ var _ = Describe("Cutover", func() {
 						err = gorp.NewCreate[uuid.UUID, modbus.ReadConfig]().
 							Entry(&c).Exec(ctx, tx)
 					case modbus.WriteConfig:
-						c.Key, c.Device = uuid.New(), dev.Key
+						if c.Key == (uuid.UUID{}) {
+							c.Key = uuid.New()
+						}
+						c.Device = dev.Key
 						err = gorp.NewCreate[uuid.UUID, modbus.WriteConfig]().
 							Entry(&c).Exec(ctx, tx)
 					case taskv2.Task:
-						c.Key, c.Config["device"] = uuid.New(), dev.Key
+						if c.Key == (uuid.UUID{}) {
+							c.Key = uuid.New()
+						}
+						if c.Config != nil {
+							c.Config["device"] = dev.Key
+						}
 						err = gorp.NewCreate[taskv2.Key, taskv2.Task]().
+							Entry(&c).Exec(ctx, tx)
+					case taskv3.Task:
+						err = gorp.NewCreate[taskv3.Key, taskv3.Task]().
 							Entry(&c).Exec(ctx, tx)
 					}
 					if err != nil {
@@ -529,38 +545,158 @@ var _ = Describe("Cutover", func() {
 			Expect(s.Writes[0].Channel).To(Equal(other.Key()))
 		})
 
-		It("Should take the swaps of a config that a task holds inline", func(
-			ctx SpecContext,
-		) {
-			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
-				DB:        cdb,
-				Namespace: "Task",
-				Migrations: taskversions.NewInlineMigrations(
-					taskversions.MigrationsConfig{Status: statuses},
-				),
-			})).To(Succeed())
-			s := bind(ctx,
-				nil,
-				map[string]any{"holding-register-output-2-uint16": valve.Key()},
-				taskv2.Task{
-					Name: "Valve write",
-					Type: "modbus_write",
-					Config: msgpack.EncodedJSON{"channels": []any{map[string]any{
-						"type":      "holding_register_output",
-						"key":       "a",
-						"address":   2,
-						"dataType":  "uint16",
-						"swapBytes": true,
-						"channel":   valve.Key(),
-						"enabled":   true,
-					}}},
-				},
-			)
-			w := variant[server.HoldingRegisterWriteLocation](
-				s.Writes[0].Location.Variant,
-			)
-			v := variant[server.WholeWriteValue](w.Value.Variant)
-			Expect(v.BytesSwapped).To(Equal(new(true)))
+		Describe("Inline task configs", func() {
+			migrateTasks := func(ctx SpecContext, more ...gorp.Migration) {
+				GinkgoHelper()
+				Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+					DB:        cdb,
+					Namespace: "Task",
+					Migrations: append(taskversions.NewInlineMigrations(
+						taskversions.MigrationsConfig{Status: statuses},
+					), more...),
+				})).To(Succeed())
+			}
+
+			inline := func(typ string, ch map[string]any) taskv2.Task {
+				ch["key"], ch["enabled"] = "a", true
+				return taskv2.Task{
+					Name:   "Pump",
+					Type:   typ,
+					Config: msgpack.EncodedJSON{"channels": []any{ch}},
+				}
+			}
+
+			valveWrite := func() taskv2.Task {
+				return inline("modbus_write", map[string]any{
+					"type":      "holding_register_output",
+					"address":   2,
+					"dataType":  "uint16",
+					"swapBytes": true,
+					"channel":   valve.Key(),
+				})
+			}
+
+			bytesSwapped := func(s server.Server) *bool {
+				GinkgoHelper()
+				w := variant[server.HoldingRegisterWriteLocation](
+					s.Writes[0].Location.Variant,
+				)
+				return variant[server.WholeWriteValue](w.Value.Variant).BytesSwapped
+			}
+
+			It("Should take the swaps of a read config that a task holds", func(
+				ctx SpecContext,
+			) {
+				migrateTasks(ctx)
+				s := bind(ctx,
+					map[string]any{"register-input-4-float32": temp.Key()},
+					nil,
+					inline("modbus_read", map[string]any{
+						"type":      "register_input",
+						"address":   4,
+						"dataType":  "float32",
+						"swapWords": true,
+						"channel":   temp.Key(),
+					}),
+				)
+				r := variant[server.InputRegisterLocation](s.Reads[0].Location.Variant)
+				v := variant[server.WholeValue](r.Value.Variant)
+				Expect(v.WordsSwapped).To(Equal(new(true)))
+			})
+
+			It("Should take the swaps of a write config that a task holds", func(
+				ctx SpecContext,
+			) {
+				migrateTasks(ctx)
+				s := bind(ctx,
+					nil,
+					map[string]any{"holding-register-output-2-uint16": valve.Key()},
+					valveWrite(),
+				)
+				Expect(bytesSwapped(s)).To(Equal(new(true)))
+			})
+
+			It("Should read no task once the snapshots are deleted", func(
+				ctx SpecContext,
+			) {
+				migrateTasks(ctx, migrate.New(
+					taskv4.SnapshotMigrationKey,
+					func(context.Context, gorp.Tx, alamos.Instrumentation) error {
+						return nil
+					},
+				))
+				s := bind(ctx,
+					nil,
+					map[string]any{"holding-register-output-2-uint16": valve.Key()},
+					valveWrite(),
+				)
+				Expect(bytesSwapped(s)).To(BeNil())
+			})
+
+			It("Should skip the inline config of a snapshot", func(ctx SpecContext) {
+				migrateTasks(ctx)
+				snap := valveWrite()
+				snap.Snapshot = true
+				s := bind(ctx,
+					nil,
+					map[string]any{"holding-register-output-2-uint16": valve.Key()},
+					snap,
+				)
+				Expect(bytesSwapped(s)).To(BeNil())
+			})
+
+			swappedWrite := func(key uuid.UUID) modbus.WriteConfig {
+				return modbus.WriteConfig{Channels: []modbus.WriteChannel{{
+					Variant: modbus.HoldingRegisterWriteChannel{
+						BaseWriteChannel: modbus.BaseWriteChannel{Key: "a", Address: 2},
+						RegisterValue: modbus.RegisterValue{
+							DataType:     telem.Uint16T,
+							BytesSwapped: new(true),
+						},
+					},
+				}}, Key: key}
+			}
+
+			It("Should skip the config record of a snapshot", func(ctx SpecContext) {
+				migrateTasks(ctx)
+				key := uuid.New()
+				s := bind(ctx,
+					nil,
+					map[string]any{"holding-register-output-2-uint16": valve.Key()},
+					swappedWrite(key),
+					taskv2.Task{
+						Key:      key,
+						Name:     "Valve",
+						Type:     "modbus_write",
+						Snapshot: true,
+					},
+				)
+				Expect(bytesSwapped(s)).To(BeNil())
+			})
+
+			It("Should skip the config record of a snapshot with a range", func(
+				ctx SpecContext,
+			) {
+				migrateTasks(ctx, migrate.New(
+					taskv3.Migration.Key(),
+					func(context.Context, gorp.Tx, alamos.Instrumentation) error {
+						return nil
+					},
+				))
+				key := uuid.New()
+				s := bind(ctx,
+					nil,
+					map[string]any{"holding-register-output-2-uint16": valve.Key()},
+					swappedWrite(key),
+					taskv3.Task{
+						Key:      key,
+						Name:     "Valve",
+						Type:     "modbus_write",
+						Snapshot: true,
+					},
+				)
+				Expect(bytesSwapped(s)).To(BeNil())
+			})
 		})
 
 		It("Should require a channel service when it moves legacy devices", func(
