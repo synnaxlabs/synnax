@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	grouptestutil "github.com/synnaxlabs/synnax/pkg/service/group/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/ni"
@@ -52,7 +51,7 @@ var _ = Describe("Cutover", func() {
 		node = testutil.NewNode(ctx)
 		groups = MustOpen(group.OpenService(
 			ctx,
-			group.ServiceConfig{DB: node.DB, NameRules: grouptestutil.NameRules()},
+			group.ServiceConfig{DB: node.DB, NameRules: channeltestutil.NameRules()},
 		))
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: node.DB}))
 		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))

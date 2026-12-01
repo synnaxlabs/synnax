@@ -17,10 +17,10 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	grouptestutil "github.com/synnaxlabs/synnax/pkg/service/group/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
@@ -52,7 +52,7 @@ var _ = Describe("Where", Ordered, func() {
 		StartRun(whereDB.Run)
 		MustOpen(group.OpenService(
 			ctx,
-			group.ServiceConfig{DB: whereDB, NameRules: grouptestutil.NameRules()},
+			group.ServiceConfig{DB: whereDB, NameRules: channeltestutil.NameRules()},
 		))
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: whereDB}))
 		stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: whereDB}))

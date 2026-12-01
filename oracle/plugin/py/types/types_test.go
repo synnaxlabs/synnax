@@ -207,6 +207,22 @@ var _ = Describe("Python Types Plugin", func() {
 					"\"overlaps\": Span, \"spans\": Span | list[Span]},",
 				)
 			})
+
+			It(
+				"Should read a typed line of an operator type as a bare line reads",
+				func() {
+					resp := MustGenerate(thing+`
+					Where filter Thing {
+						key
+						builtIn filter.Bool
+						owners  filter.Set<uuid>
+					}
+				`, "thing", loader, typesPlugin)
+					ExpectContent(resp, "thing/types_gen.py").ToContain(
+						"\"built_in\": filter.BoolInput, \"owners\": filter.SetInput[UUID]},",
+					)
+				},
+			)
 		})
 
 		Context("field-level omit", func() {

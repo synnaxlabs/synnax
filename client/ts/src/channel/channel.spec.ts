@@ -317,6 +317,23 @@ describe("Channel", () => {
       expect(retrieved.length).toBe(1);
       expect(retrieved[0].name).toEqual(name);
     });
+    test("retrieve by a path as a value or a list", async () => {
+      const folder = await client.groups.create({
+        name: id.create(),
+        scope: "channel",
+      });
+      const ch = await client.channels.create({
+        name: id.create(),
+        virtual: true,
+        dataType: DataType.FLOAT32,
+      });
+      await client.batch.send(client.channels.setGroupRequest(ch.key, folder.key));
+      const path = `${folder.name}.${ch.name}`;
+      for (const where of [{ path }, { path: [path] }])
+        expect((await client.channels.retrieve(where)).map((c) => c.key)).toEqual([
+          ch.key,
+        ]);
+    });
     test("retrieve by key - not found", async () => {
       await expect(
         async () => await client.channels.retrieve("1-1000"),

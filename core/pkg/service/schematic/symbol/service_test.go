@@ -15,9 +15,9 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	grouptestutil "github.com/synnaxlabs/synnax/pkg/service/group/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/x/defaults"
@@ -31,7 +31,7 @@ var _ = Describe("Service", func() {
 			testDB := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(testDB.Run)
 			testGroup := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-				NameRules: grouptestutil.NameRules(),
+				NameRules: channeltestutil.NameRules(),
 				DB:        testDB,
 			}))
 
@@ -69,7 +69,7 @@ var _ = Describe("Service", func() {
 			testDB := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(testDB.Run)
 			testGroup := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-				NameRules: grouptestutil.NameRules(),
+				NameRules: channeltestutil.NameRules(),
 				DB:        testDB,
 			}))
 			// cfg1 omits the DB; cfg2 supplies it. OpenService merges later configs
@@ -105,7 +105,7 @@ var _ = Describe("Service", func() {
 			testDB := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(testDB.Run)
 			testGroup := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-				NameRules: grouptestutil.NameRules(),
+				NameRules: channeltestutil.NameRules(),
 				DB:        testDB,
 			}))
 

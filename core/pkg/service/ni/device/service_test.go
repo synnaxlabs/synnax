@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	grouptestutil "github.com/synnaxlabs/synnax/pkg/service/group/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
@@ -54,7 +53,7 @@ var _ = Describe("Service", func() {
 		MustOpen(
 			group.OpenService(
 				ctx,
-				group.ServiceConfig{DB: db, NameRules: grouptestutil.NameRules()},
+				group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
 			),
 		)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
@@ -707,10 +706,10 @@ var _ = Describe("Service", func() {
 			StartRun(mDB.Run)
 			mStat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: mDB}))
 			MustOpen(
-				group.OpenService(
-					ctx,
-					group.ServiceConfig{DB: mDB, NameRules: grouptestutil.NameRules()},
-				),
+				group.OpenService(ctx, group.ServiceConfig{
+					DB:        mDB,
+					NameRules: channeltestutil.NameRules(),
+				}),
 			)
 			MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: mDB}))
 			mRole := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: mDB}))
@@ -766,10 +765,10 @@ var _ = Describe("Service", func() {
 			mDB := mNode.DB
 			mStat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: mDB}))
 			MustOpen(
-				group.OpenService(
-					ctx,
-					group.ServiceConfig{DB: mDB, NameRules: grouptestutil.NameRules()},
-				),
+				group.OpenService(ctx, group.ServiceConfig{
+					DB:        mDB,
+					NameRules: channeltestutil.NameRules(),
+				}),
 			)
 			MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: mDB}))
 			mRole := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: mDB}))
