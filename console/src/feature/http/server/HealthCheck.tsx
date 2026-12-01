@@ -43,15 +43,15 @@ export const HealthCheckSection = (): ReactElement => {
   const valueType = Form.useFieldValue(path.response, {
     optional: true,
   })?.expectedValueType;
-  const handleValidate = (validated: boolean) =>
+  const handleAcceptChange = (accept: Accept) =>
     ctx.set(
       deep.widen<http.server.Response | undefined>(path.response),
-      validated ? ZERO_RESPONSES.string : undefined,
+      accept === "expected" ? ZERO_RESPONSES.string : undefined,
     );
   const handleMethodChange = (next: xhttp.Method) => {
     if (BODILESS_METHODS.has(next)) ctx.set(path.body, "");
     // A HEAD response has no body, so a check for a value in it never passes.
-    if (next === "HEAD") handleValidate(false);
+    if (next === "HEAD") handleAcceptChange("any");
   };
   return (
     <Form.Section title="Health check">
@@ -90,7 +90,7 @@ export const HealthCheckSection = (): ReactElement => {
         <Input.Item label="Response" padHelpText={false}>
           <Select.Buttons<Accept>
             value={valueType == null ? "any" : "expected"}
-            onChange={(accept: Accept) => handleValidate(accept === "expected")}
+            onChange={handleAcceptChange}
           >
             <Select.Item<Accept> itemKey="any">Any success</Select.Item>
             <Select.Item<Accept> itemKey="expected">Expected value</Select.Item>
