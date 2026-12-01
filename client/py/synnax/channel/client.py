@@ -536,6 +536,9 @@ class Client:
         :param internal: Keeps only internal or only non-internal channels.
         :param virtual: Keeps only virtual channels that are not calculated, or only
             the other channels.
+        :param path: Keeps channels at this full path: the names of the channel's
+            folders from the top, then its name, joined by '.', such as
+            ``"stand.pt_01"``. Takes a path, a list of paths, or an operator.
         :param groups: Keeps channels in any of these groups.
         :param grouped: Keeps only channels in a group when True, and only channels in
             no group when False.
