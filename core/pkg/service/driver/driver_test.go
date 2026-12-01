@@ -390,6 +390,28 @@ var _ = Describe("Driver", func() {
 				To(MatchError(ContainSubstring("close called while Run runs")))
 		})
 
+		It("Should return nil when ctx ended before Run", func(ctx SpecContext) {
+			d := DeferClose(MustSucceed(driver.Open(ctx, driver.Config{
+				DB:        node.DB,
+				Rack:      rackService,
+				RackKey:   coreRack,
+				Task:      taskService,
+				Framer:    framerSvc,
+				Channel:   channelSvc,
+				Status:    statusSvc,
+				Factories: []driver.Factory{&mockFactory{name: "test"}},
+				HostKey:   1,
+			})))
+			runCtx, cancel := context.WithCancelCause(ctx)
+			cancel(errors.New("stopped"))
+			Expect(d.Run(runCtx)).To(Succeed())
+		})
+
+		It("Should close Ready once Run takes commands", func(ctx SpecContext) {
+			d := openDriver(ctx, &mockFactory{name: "test"})
+			Expect(d.Ready()).To(BeClosed())
+		})
+
 		It("Should return an error when called after Close", func(ctx SpecContext) {
 			d := openDriver(ctx, &mockFactory{name: "test"})
 			Expect(d.Close()).To(Succeed())

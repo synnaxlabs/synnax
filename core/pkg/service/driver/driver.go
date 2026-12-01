@@ -46,6 +46,8 @@ type Driver struct {
 	rack   rack.Rack
 	// deleted wakes Run to stop the instances of deleted tasks.
 	deleted chan struct{}
+	// ready closes once Run takes commands.
+	ready chan struct{}
 	// guard orders Run against Close.
 	guard lifetime.Guard
 	mu    struct {
@@ -85,7 +87,7 @@ func Open(ctx context.Context, cfgs ...Config) (d *Driver, err error) {
 	if err != nil {
 		return nil, err
 	}
-	d = &Driver{cfg: cfg, deleted: make(chan struct{}, 1)}
+	d = &Driver{cfg: cfg, deleted: make(chan struct{}, 1), ready: make(chan struct{})}
 	d.mu.instances = make(map[task.Key]instance)
 	d.mu.failures = make(map[task.Key]error)
 	d.mu.stopping = make(map[task.Key]chan struct{})
@@ -122,12 +124,15 @@ func (d *Driver) Run(ctx context.Context) (err error) {
 	return err
 }
 
+// Ready returns a channel that closes once Run takes commands. The framer drops a
+// command sent before then.
+func (d *Driver) Ready() <-chan struct{} { return d.ready }
+
 func (d *Driver) run(ctx context.Context) error {
-	g, ctx := errgroup.WithContext(ctx)
-	streaming := make(chan struct{})
-	g.Go(func() error { return d.streamCommands(ctx, streaming) })
+	g, gCtx := errgroup.WithContext(ctx)
+	g.Go(func() error { return d.streamCommands(gCtx) })
 	g.Go(func() error {
-		d.beat(ctx, streaming)
+		d.beat(gCtx)
 		return nil
 	})
 	g.Go(func() error {
@@ -135,14 +140,18 @@ func (d *Driver) run(ctx context.Context) error {
 		// marks the instances of deleted tasks, and this loop stops them.
 		for {
 			select {
-			case <-ctx.Done():
+			case <-gCtx.Done():
 				return nil
 			case <-d.deleted:
 			}
 			d.stopDeleted()
 		}
 	})
-	return g.Wait()
+	err := g.Wait()
+	if ctx.Err() == nil {
+		return err
+	}
+	return nil
 }
 
 // registerRack writes the Driver's integrations and version to its rack and reads the
@@ -215,13 +224,13 @@ func (d *Driver) createInitialTasks(ctx context.Context) error {
 	})
 }
 
-// beat reports the Driver as running once streaming closes, and then on each
+// beat reports the Driver as running once it is ready, and then on each
 // HeartbeatInterval, until ctx ends.
-func (d *Driver) beat(ctx context.Context, streaming <-chan struct{}) {
+func (d *Driver) beat(ctx context.Context) {
 	select {
 	case <-ctx.Done():
 		return
-	case <-streaming:
+	case <-d.ready:
 	}
 	ticker := time.NewTicker(d.cfg.HeartbeatInterval)
 	defer ticker.Stop()
@@ -261,8 +270,8 @@ func (d *Driver) reportRunning(ctx context.Context) error {
 }
 
 // streamCommands runs each command on the command channel of the tasks until ctx ends.
-// It closes streaming once the stream takes commands.
-func (d *Driver) streamCommands(ctx context.Context, streaming chan<- struct{}) error {
+// It closes ready once the stream takes commands.
+func (d *Driver) streamCommands(ctx context.Context) error {
 	sCtx, cancel := signal.WithCancel(
 		ctx,
 		signal.WithInstrumentation(d.cfg.Instrumentation),
@@ -277,7 +286,7 @@ func (d *Driver) streamCommands(ctx context.Context, streaming chan<- struct{}) 
 	}
 	p := plumber.New()
 	p.SetSegment[framer.StreamerRequest, framer.StreamerResponse]("streamer", streamer)
-	sink := &commandSink{driver: d, open: streaming}
+	sink := &commandSink{driver: d, open: d.ready}
 	sink.Sink = sink.process
 	p.SetSink[framer.StreamerResponse]("driver", sink)
 	p.MustConnect[framer.StreamerResponse]("streamer", "driver", 10)
@@ -289,11 +298,7 @@ func (d *Driver) streamCommands(ctx context.Context, streaming chan<- struct{}) 
 	case <-sCtx.Stopped():
 	}
 	requests.Close()
-	err = sCtx.Wait()
-	if ctx.Err() != nil {
-		return nil
-	}
-	if err == nil {
+	if err = sCtx.Wait(); err == nil {
 		err = errors.New("command stream closed unexpectedly")
 	}
 	return err
