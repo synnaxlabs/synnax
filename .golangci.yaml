@@ -69,6 +69,8 @@ linters:
   settings:
     asasalint:
       use-builtin-exclusions: false
+    bodyclose:
+      check-consumption: true
     depguard:
       rules:
         errors:
@@ -151,6 +153,23 @@ linters:
       disable:
         - shadow
         - fieldalignment
+      settings:
+        # vet infers printf wrappers that forward to a known printf function. These
+        # functions forward through code vet cannot follow.
+        printf:
+          funcs:
+            - github.com/synnaxlabs/x/errors.Newf
+            - github.com/synnaxlabs/x/errors.Wrapf
+            - (*github.com/synnaxlabs/alamos.Logger).Debugf
+            - (*github.com/synnaxlabs/alamos.Logger).Infof
+            - github.com/synnaxlabs/synnax/pkg/service/icd.rowErrorf
+            - github.com/synnaxlabs/oracle/plugin/go/filter.failf
+        unusedresult:
+          funcs:
+            - github.com/synnaxlabs/x/errors.New
+            - github.com/synnaxlabs/x/errors.Newf
+            - github.com/synnaxlabs/x/errors.Wrap
+            - github.com/synnaxlabs/x/errors.Wrapf
     revive:
       rules:
         - name: error-naming

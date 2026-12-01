@@ -496,6 +496,14 @@ func BootupCore(
 		return err
 	}
 
+	// The framer drops a command sent before the Driver takes commands.
+	select {
+	case <-serviceLayer.Driver.Ready():
+	case <-stop.Done():
+		return nil
+	case <-lifetimes.Failed():
+		return nil
+	}
 	rootServer, err := server.Serve(
 		server.Config{
 			Branches: []server.Branch{

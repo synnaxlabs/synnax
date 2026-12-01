@@ -62,7 +62,7 @@ const Properties = () => (
   </Flex.Box>
 );
 
-const EXECUTION_RATE_INPUT_PROPS = { endContent: "Hz" } as const;
+const EXECUTION_RATE_INPUT_PROPS = { endContent: "Hz", unit: "Hz" } as const;
 
 const ChannelListItem = (props: Task.ChannelListItemProps) => {
   const { itemKey } = props;

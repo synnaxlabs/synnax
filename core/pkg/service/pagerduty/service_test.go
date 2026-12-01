@@ -96,7 +96,7 @@ var _ = Describe("Service", func() {
 			Base: secret.Base{Name: "Routing key"},
 		}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return secrets.NewWriter(tx).Set(ctx, &s, []byte(plainKey))
+			return secrets.NewWriter(tx).Create(ctx, &s, []byte(plainKey))
 		})).To(Succeed())
 		return s.Base().Key
 	}
@@ -157,7 +157,7 @@ var _ = Describe("Service", func() {
 				Base: secret.Base{Name: "Pump alerts routing key"},
 			}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return secrets.NewWriter(tx).Set(ctx, &s, []byte(plainKey))
+				return secrets.NewWriter(tx).Create(ctx, &s, []byte(plainKey))
 			})).To(Succeed())
 			var cfg v2.TaskConfig
 			cfg.Key, cfg.RoutingKey = uuid.New(), new(s.Base().Key)

@@ -62,7 +62,7 @@ func createCertificate(ctx SpecContext, name string) certificate.Certificate {
 		Pem:  certPEM,
 	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return svc.Certificate.NewWriter(tx).Set(ctx, &c, nil)
+		return svc.Certificate.NewWriter(tx).Create(ctx, &c, nil)
 	})).To(Succeed())
 	return c
 }
@@ -75,7 +75,7 @@ func createCertificateWithKey(ctx SpecContext, name string) certificate.Certific
 		Pem:  certPEM,
 	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return svc.Certificate.NewWriter(tx).Set(ctx, &c, []byte(keyPEM))
+		return svc.Certificate.NewWriter(tx).Create(ctx, &c, []byte(keyPEM))
 	})).To(Succeed())
 	return c
 }
@@ -107,7 +107,7 @@ func createFileCertificate(ctx SpecContext, rk rack.Key) certificate.Certificate
 		Rack: rk,
 	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return svc.Certificate.NewWriter(tx).Set(ctx, &c, nil)
+		return svc.Certificate.NewWriter(tx).Create(ctx, &c, nil)
 	})).To(Succeed())
 	return c
 }
@@ -479,7 +479,7 @@ var _ = Describe("Service", func() {
 					Rack:            r.Key,
 				}}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.Certificate.NewWriter(tx).Set(ctx, &c, nil)
+					return svc.Certificate.NewWriter(tx).Create(ctx, &c, nil)
 				})).To(Succeed())
 				details := certificate.Details{
 					Subject:  "CN=driver",
@@ -919,7 +919,7 @@ var _ = Describe("Service", func() {
 				Rack:            rk,
 			}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Certificate.NewWriter(tx).Set(ctx, &file, nil)
+				return svc.Certificate.NewWriter(tx).Create(ctx, &file, nil)
 			})).To(Succeed())
 		})
 		details := certificate.Details{
@@ -1014,7 +1014,7 @@ var _ = Describe("OwnedTables", func() {
 			CertificatePath: "/var/lib/synnax/driver.der",
 			Rack:            r.Key,
 		}}
-		Expect(svc.Certificate.NewWriter(tx).Set(ctx, &c, nil)).To(Succeed())
+		Expect(svc.Certificate.NewWriter(tx).Create(ctx, &c, nil)).To(Succeed())
 		changes := gorp.ChangesOf(tx)
 		tables := make([]string, 0, len(changes))
 		var uses []string

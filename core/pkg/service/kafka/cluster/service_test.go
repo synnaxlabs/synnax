@@ -116,7 +116,7 @@ var _ = Describe("Service", func() {
 		s := secret.Secret{Variant: secret.StoredSecret{
 			Base: secret.Base{Name: "Cluster password"},
 		}}
-		Expect(secrets.NewWriter(tx).Set(ctx, &s, []byte("hunter2"))).To(Succeed())
+		Expect(secrets.NewWriter(tx).Create(ctx, &s, []byte("hunter2"))).To(Succeed())
 		return s.Base().Key
 	}
 	createFileSecret := func(ctx context.Context, r rack.Key) secret.Key {
@@ -126,7 +126,7 @@ var _ = Describe("Service", func() {
 			FileName: "password.txt",
 			Rack:     r,
 		}}
-		Expect(secrets.NewWriter(tx).Set(ctx, &s, nil)).To(Succeed())
+		Expect(secrets.NewWriter(tx).Create(ctx, &s, nil)).To(Succeed())
 		return s.Base().Key
 	}
 	plain := func(password secret.Key) cluster.Auth {
@@ -149,7 +149,7 @@ var _ = Describe("Service", func() {
 			f.PrivateKeyFile = new("client.pem")
 		}
 		c := certificate.Certificate{Variant: f}
-		Expect(certs.NewWriter(tx).Set(ctx, &c, nil)).To(Succeed())
+		Expect(certs.NewWriter(tx).Create(ctx, &c, nil)).To(Succeed())
 		return c.Base().Key
 	}
 	createStoredCertificate := func(ctx context.Context, privateKey bool) certificate.Key {
@@ -163,7 +163,7 @@ var _ = Describe("Service", func() {
 		if privateKey {
 			key = []byte(keyText)
 		}
-		Expect(certs.NewWriter(tx).Set(ctx, &c, key)).To(Succeed())
+		Expect(certs.NewWriter(tx).Create(ctx, &c, key)).To(Succeed())
 		return c.Base().Key
 	}
 	tls := func(ca, client *certificate.Key) cluster.Transport {
@@ -255,15 +255,15 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
-		It("Should mint a key, store the cluster, and write an unknown status", func(
+		It("Should mint a key, store the cluster, and write a pending status", func(
 			ctx SpecContext,
 		) {
 			c := create(ctx)
 			Expect(c.Key).ToNot(Equal(uuid.Nil()))
 			Expect(retrieve(ctx, c.Key)).To(Equal(c))
 			st := retrieveStatus(ctx, c.Key)
-			Expect(st.Variant).To(Equal(status.VariantWarning))
-			Expect(st.Message).To(Equal("Status unknown"))
+			Expect(st.Variant).To(Equal(status.VariantInfo))
+			Expect(st.Message).To(Equal("Waiting for the Driver"))
 			Expect(st.Name).To(Equal(c.Name))
 			Expect(st.Details.Cluster).To(Equal(c.Key))
 			Expect(st.Details.Rack).To(Equal(c.Rack))

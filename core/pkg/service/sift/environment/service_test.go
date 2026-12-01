@@ -77,7 +77,7 @@ var _ = Describe("Service", func() {
 		s := secret.Secret{Variant: secret.StoredSecret{
 			Base: secret.Base{Name: "Sift API key"},
 		}}
-		Expect(secrets.NewWriter(tx).Set(ctx, &s, []byte("key"))).To(Succeed())
+		Expect(secrets.NewWriter(tx).Create(ctx, &s, []byte("key"))).To(Succeed())
 		return s.Base().Key
 	}
 	createFileCertificate := func(
@@ -95,7 +95,7 @@ var _ = Describe("Service", func() {
 			f.PrivateKeyFile = new("client.pem")
 		}
 		c := certificate.Certificate{Variant: f}
-		Expect(certs.NewWriter(tx).Set(ctx, &c, nil)).To(Succeed())
+		Expect(certs.NewWriter(tx).Create(ctx, &c, nil)).To(Succeed())
 		return c.Base().Key
 	}
 	tlsTransport := func(ca, client *certificate.Key) environment.Transport {
@@ -195,7 +195,7 @@ var _ = Describe("Service", func() {
 
 	Describe("Create", func() {
 		It(
-			"Should mint a key, store the environment, and write an unknown status",
+			"Should mint a key, store the environment, and write a pending status",
 			func(
 				ctx SpecContext,
 			) {
@@ -203,8 +203,8 @@ var _ = Describe("Service", func() {
 				Expect(e.Key).ToNot(Equal(uuid.Nil()))
 				Expect(retrieve(ctx, e.Key)).To(Equal(e))
 				st := MustSucceed(retrieveStatus(ctx, e.Key))
-				Expect(st.Variant).To(Equal(status.VariantWarning))
-				Expect(st.Message).To(Equal("Status unknown"))
+				Expect(st.Variant).To(Equal(status.VariantInfo))
+				Expect(st.Message).To(Equal("Waiting for the Driver"))
 				Expect(st.Name).To(Equal(e.Name))
 				Expect(st.Details.Environment).To(Equal(e.Key))
 				Expect(st.Details.Rack).To(Equal(e.Rack))
@@ -352,7 +352,7 @@ var _ = Describe("Service", func() {
 				FileName: "sift",
 				Rack:     other,
 			}}
-			Expect(secrets.NewWriter(tx).Set(ctx, &file, nil)).To(Succeed())
+			Expect(secrets.NewWriter(tx).Create(ctx, &file, nil)).To(Succeed())
 			e := newEnvironment(ctx)
 			e.APIKey = file.Base().Key
 			Expect(svc.NewWriter(tx).Create(ctx, &e)).To(SatisfyAll(
@@ -408,7 +408,7 @@ var _ = Describe("Service", func() {
 				FileName: "sift",
 				Rack:     r,
 			}}
-			Expect(secrets.NewWriter(tx).Set(ctx, &file, nil)).To(Succeed())
+			Expect(secrets.NewWriter(tx).Create(ctx, &file, nil)).To(Succeed())
 			return file.Base().Key
 		}
 
@@ -519,7 +519,7 @@ var _ = Describe("Service", func() {
 				To(Succeed())
 			st := MustSucceed(retrieveStatus(ctx, e.Key))
 			Expect(st.Name).To(Equal("Sift Staging"))
-			Expect(st.Message).To(Equal("Status unknown"))
+			Expect(st.Message).To(Equal("Waiting for the Driver"))
 		})
 
 		It("Should move the status with the rack", func(ctx SpecContext) {

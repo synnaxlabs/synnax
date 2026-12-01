@@ -957,7 +957,7 @@ var _ = Describe("BindTo", func() {
 	It("Should create a grant through the secret grant route", func(ctx SpecContext) {
 		s := secret.Secret{Variant: secret.StoredSecret{Base: secret.Base{Name: "A"}}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Secret.NewWriter(tx).Set(ctx, &s, []byte("value"))
+			return svc.Secret.NewWriter(tx).Create(ctx, &s, []byte("value"))
 		})).To(Succeed())
 		rk := svc.Rack.EmbeddedKey
 		t := task.Task{
