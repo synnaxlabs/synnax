@@ -174,12 +174,14 @@ var _ = Describe("Delete breaker", func() {
 			limitedDB = node.DB
 			signer := svctestutil.NewSigner()
 			lic := svctestutil.NewLicense()
-			limited = MustOpen(svctestutil.OpenLayer(ctx, node, service.LayerConfig{
-				License: license.ServiceConfig{
-					Key:     signer.Sign(lic),
-					Anchors: signer.Anchors,
-				},
-			}))
+			limited = MustOpenContext(
+				svctestutil.OpenLayer(ctx, node, service.LayerConfig{
+					License: license.ServiceConfig{
+						Key:     signer.Sign(lic),
+						Anchors: signer.Anchors,
+					},
+				}),
+			)
 			svc = MustSucceed(apichannel.NewService(apichannel.ServiceConfig{
 				DB:      limitedDB,
 				RBAC:    limited.RBAC,
