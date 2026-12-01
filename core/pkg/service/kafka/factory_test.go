@@ -169,6 +169,7 @@ var _ = Describe("Factory", func() {
 			t := newTask(ctx, kafka.ScanTaskType, map[string]any{"rate": 2})
 			dt := MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
 			DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+			StartRun(dt.Run)
 			Expect(taskStatus(ctx, t).Details.Running).To(BeTrue())
 		})
 
@@ -177,6 +178,7 @@ var _ = Describe("Factory", func() {
 				t := newTask(ctx, kafka.ScanTaskType, map[string]any{"rate": 2})
 				dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
 				DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+				StartRun(dt.Run)
 				Expect(statusSvc.NewRetrieve[task.StatusDetails]().
 					Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
 					Entry(&task.Status{}).
@@ -259,6 +261,7 @@ var _ = Describe("Factory", func() {
 			dev := createDevice(ctx, kafka.Properties{Brokers: []string{"127.0.0.1:1"}})
 			t := newTask(ctx, typ, build(ctx, dev.Key, true))
 			dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
+			StartRun(dt.Run)
 			Expect(dt.Stop()).To(Succeed())
 			Expect(statusSvc.NewRetrieve[task.StatusDetails]().
 				Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
@@ -275,6 +278,7 @@ var _ = Describe("Factory", func() {
 			t := newTask(ctx, typ, build(ctx, dev.Key, false))
 			dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
 			DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+			StartRun(dt.Run)
 			exec := func(cmd, key string) task.Status {
 				GinkgoHelper()
 				Expect(dt.Exec(ctx, task.Command{Task: t.Key, Type: cmd, Key: key})).
@@ -300,6 +304,7 @@ var _ = Describe("Factory", func() {
 			t := newTask(ctx, typ, build(ctx, dev.Key, false))
 			dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
 			DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+			StartRun(dt.Run)
 			Expect(dt.Exec(ctx, task.Command{Task: t.Key, Type: "bogus"})).
 				To(MatchError(driver.ErrUnsupportedCommand))
 		},
@@ -374,6 +379,7 @@ var _ = Describe("Factory", func() {
 			t = newTask(ctx, kafka.ScanTaskType, map[string]any{"rate": 2})
 			dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
 			DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+			StartRun(dt.Run)
 		})
 
 		// testConnection runs test_connection against props and returns the status
