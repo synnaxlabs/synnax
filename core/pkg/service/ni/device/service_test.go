@@ -744,6 +744,39 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Migration", func() {
+		It("Should turn a stored unknown status into a pending status", func(
+			ctx SpecContext,
+		) {
+			mDB := DeferClose(gorp.Wrap(memkv.New()))
+			StartRun(mDB.Run)
+			MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: mDB}))
+			mStat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: mDB}))
+			stored := status.Status[any]{
+				Key: uuid.New().String(),
+				Owner: &resource.ID{
+					Type: resource.TypeNIDevice,
+					Key:  uuid.New().String(),
+				},
+				Time:    telem.Now(),
+				Variant: status.VariantWarning,
+				Message: "Status unknown",
+			}
+			Expect(mDB.WithTx(ctx, func(tx gorp.Tx) error {
+				return mStat.NewMigrationWriter(tx).Set(ctx, stored)
+			})).To(Succeed())
+			MustOpen(device.OpenService(ctx, device.ServiceConfig{
+				DB:     mDB,
+				Status: mStat,
+			}))
+			var got status.Status[any]
+			Expect(mStat.NewRetrieve[any]().
+				Where(status.MatchKeys[any](stored.Key)).
+				Entry(&got).
+				Exec(ctx, mDB)).To(Succeed())
+			Expect(got.Variant).To(Equal(status.VariantInfo))
+			Expect(got.Message).To(Equal("Waiting for the Driver"))
+		})
+
 		It("Should require an identity update before a migrated physical device is "+
 			"configured", func(ctx SpecContext) {
 			mDB := DeferClose(gorp.Wrap(memkv.New()))

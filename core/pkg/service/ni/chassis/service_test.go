@@ -29,7 +29,9 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -469,6 +471,41 @@ var _ = Describe("Service", func() {
 				search.Query[resource.ID]{Term: c.Name, Limit: 10},
 			))
 			Expect(res.Keys).To(ContainElement(c.ResourceID()))
+		})
+	})
+
+	Describe("Migration", func() {
+		It("Should turn a stored unknown status into a pending status", func(
+			ctx SpecContext,
+		) {
+			mDB := DeferClose(gorp.Wrap(memkv.New()))
+			StartRun(mDB.Run)
+			MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: mDB}))
+			mStat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: mDB}))
+			stored := status.Status[any]{
+				Key: uuid.New().String(),
+				Owner: &resource.ID{
+					Type: resource.TypeNIChassis,
+					Key:  uuid.New().String(),
+				},
+				Time:    telem.Now(),
+				Variant: status.VariantWarning,
+				Message: "Status unknown",
+			}
+			Expect(mDB.WithTx(ctx, func(tx gorp.Tx) error {
+				return mStat.NewMigrationWriter(tx).Set(ctx, stored)
+			})).To(Succeed())
+			MustOpen(chassis.OpenService(ctx, chassis.ServiceConfig{
+				DB:     mDB,
+				Status: mStat,
+			}))
+			var got status.Status[any]
+			Expect(mStat.NewRetrieve[any]().
+				Where(status.MatchKeys[any](stored.Key)).
+				Entry(&got).
+				Exec(ctx, mDB)).To(Succeed())
+			Expect(got.Variant).To(Equal(status.VariantInfo))
+			Expect(got.Message).To(Equal("Waiting for the Driver"))
 		})
 	})
 })
