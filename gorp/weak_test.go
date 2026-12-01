@@ -58,13 +58,19 @@ func newWeakChannelsRef() *gorp.KeyReference[string, weakSymbol, uint32] {
 				func(v uint32) bool { return v == k },
 			)
 		},
-		Retarget: func(s *weakSymbol, to map[uint32]uint32) {
+		Retarget: func(
+			_ context.Context,
+			_ gorp.Tx,
+			s *weakSymbol,
+			to map[uint32]uint32,
+		) error {
 			s.Channels = gorp.RetargetEach(
 				slices.Clone(s.Channels),
 				to,
 				func(v uint32) uint32 { return v },
 				func(v *uint32, t uint32) { *v = t },
 			)
+			return nil
 		},
 	})
 }

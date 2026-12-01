@@ -10,6 +10,7 @@
 package channel_test
 
 import (
+	"context"
 	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -53,10 +54,16 @@ func holderRef[E gorp.Entry[string]](
 		OnDelete: gorp.Weak,
 		Kind:     gorp.Use,
 		Targets:  func(h *E) []channel.Key { return []channel.Key{*ch(h)} },
-		Retarget: func(h *E, to map[channel.Key]channel.Key) {
+		Retarget: func(
+			_ context.Context,
+			_ gorp.Tx,
+			h *E,
+			to map[channel.Key]channel.Key,
+		) error {
 			if t, ok := to[*ch(h)]; ok {
 				*ch(h) = t
 			}
+			return nil
 		},
 	})
 }
