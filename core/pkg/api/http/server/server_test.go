@@ -10,6 +10,8 @@
 package server_test
 
 import (
+	"bytes"
+	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -192,6 +194,11 @@ var _ = Describe("Service", func() {
 				},
 				"order: a search sorts by relevance: validation error",
 			),
+			Entry(
+				"that sorts by an unknown field",
+				apiserver.RetrieveRequest{Order: &apiserver.Order{Field: "color"}},
+				`order.field: "color" is not a field to sort by: validation error`,
+			),
 		)
 
 		It("Should reject a named server when retrieve is not granted", func(
@@ -342,6 +349,84 @@ var _ = Describe("Service", func() {
 			))
 			Expect(res.Servers).To(BeEmpty())
 		})
+
+		Describe("Order", func() {
+			var (
+				prefix string
+				byName []server.Key
+			)
+			BeforeEach(func(ctx SpecContext) {
+				prefix = uuid.New().String()
+				named := func(name string) server.Key {
+					GinkgoHelper()
+					return createServer(
+						ctx,
+						func(s *server.Server) { s.Name = prefix + name },
+					).Key
+				}
+				beta := named("beta")
+				upper := named("Alpha")
+				gamma := named("Gamma")
+				lower := named("alpha")
+				tie := []server.Key{upper, lower}
+				// Gorp orders equal names by the trailing bytes of the key.
+				slices.SortFunc(tie, func(a, b server.Key) int {
+					slices.Reverse(a[:])
+					slices.Reverse(b[:])
+					return bytes.Compare(a[:], b[:])
+				})
+				byName = []server.Key{tie[0], tie[1], beta, gamma}
+				grantRetrieve(ctx)
+			})
+			page := func(ctx SpecContext, order apiserver.Order) []server.Key {
+				GinkgoHelper()
+				var (
+					keys  []server.Key
+					after *apiserver.Cursor
+				)
+				for {
+					res := MustSucceed(retrieve(
+						testutil.AuthedCtx(ctx, u),
+						apiserver.RetrieveRequest{
+							Where: &server.Where{Name: &filter.String{
+								In: []string{
+									prefix + "beta",
+									prefix + "Alpha",
+									prefix + "Gamma",
+									prefix + "alpha",
+								},
+							}},
+							Order: &order,
+							After: after,
+							Limit: new(uint32(1)),
+						},
+					))
+					if len(res.Servers) == 0 {
+						return keys
+					}
+					last := res.Servers[len(res.Servers)-1]
+					keys = append(keys, last.Key)
+					after = &apiserver.Cursor{Key: last.Key, Name: &last.Name}
+				}
+			}
+
+			DescribeTable(
+				"Should page by name, ignoring case",
+				func(ctx SpecContext, descending bool) {
+					order := apiserver.Order{
+						Field:      apiserver.OrderFieldName,
+						Descending: descending,
+					}
+					expected := slices.Clone(byName)
+					if descending {
+						slices.Reverse(expected)
+					}
+					Expect(page(ctx, order)).To(Equal(expected))
+				},
+				Entry("ascending", false),
+				Entry("descending", true),
+			)
+		})
 	})
 
 	Describe("Create", func() {
@@ -408,27 +493,23 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	Describe("Update", func() {
-		rename := func(s server.Server) apiserver.UpdateRequest {
-			return apiserver.UpdateRequest{
-				Key: s.Key,
-				Update: server.Update{Variant: server.IdentityUpdate{
-					Identity: server.Identity{
-						Rack:                  s.Rack,
-						Name:                  "Renamed",
-						Transport:             s.Transport,
-						Address:               s.Address,
-						BasePath:              s.BasePath,
-						Timeout:               s.Timeout,
-						MaxConcurrentRequests: s.MaxConcurrentRequests,
-						Auth:                  s.Auth,
-						HealthCheck:           s.HealthCheck,
-					},
-				}},
+	Describe("Dispatch", func() {
+		set := func(
+			s server.Server,
+			value any,
+			path ...string,
+		) apiserver.DispatchRequest {
+			return apiserver.DispatchRequest{
+				Key:         s.Key,
+				DispatchKey: "dk",
+				Actions: []server.Action{server.NewSetAction(server.SetPayload{
+					Path:  path,
+					Value: value,
+				})},
 			}
 		}
 
-		It("Should write only the identity group", func(ctx SpecContext) {
+		It("Should rename the server and keep its reads", func(ctx SpecContext) {
 			chs := createChannels(ctx, 2)
 			s := createServer(ctx, func(s *server.Server) {
 				s.Reads = []server.Read{
@@ -445,45 +526,42 @@ var _ = Describe("Service", func() {
 				}
 			})
 			grantWrites(ctx, s.Rack)
-			MustSucceed(update(testutil.AuthedCtx(ctx, u), rename(s)))
+			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), set(s, "Renamed", "name")))
 			got := retrieveServer(ctx, s.Key)
 			Expect(got.Name).To(Equal("Renamed"))
 			Expect(got.Reads).To(Equal(s.Reads))
 		})
 
-		It("Should write only the configuration group", func(ctx SpecContext) {
-			ch := createChannels(ctx, 1)[0]
-			s := createServer(ctx)
-			grantWrites(ctx, s.Rack)
-			grant(
-				ctx,
-				u,
-				[]access.Action{access.ActionRetrieve},
-				channel.ResourceID(ch),
-			)
-			MustSucceed(update(
-				testutil.AuthedCtx(ctx, u),
-				apiserver.UpdateRequest{
-					Key: s.Key,
-					Update: server.Update{Variant: server.ConfigurationUpdate{
-						Configuration: server.Configuration{
-							Writes: []server.Write{{
-								Key: "valve",
-								Request: server.Request{
-									Method: http.MethodPost,
-									Path:   "/valve",
-								},
-								Channel: ch,
-							}},
-						},
-					}},
-				},
-			))
-			got := retrieveServer(ctx, s.Key)
-			Expect(got.Writes).To(HaveLen(1))
-			Expect(got.Writes[0].Channel).To(Equal(ch))
-			Expect(got.Name).To(Equal(s.Name))
-		})
+		It(
+			"Should set the writes and return the normalized requests",
+			func(ctx SpecContext) {
+				ch := createChannels(ctx, 1)[0]
+				s := createServer(ctx)
+				grantWrites(ctx, s.Rack)
+				grant(
+					ctx,
+					u,
+					[]access.Action{access.ActionRetrieve},
+					channel.ResourceID(ch),
+				)
+				writes := []server.Write{{
+					Key:     "valve",
+					Request: server.Request{Method: http.MethodPost, Path: "valve"},
+					Channel: ch,
+				}}
+				res := MustSucceed(
+					dispatch(testutil.AuthedCtx(ctx, u), set(s, writes, "writes")),
+				)
+				got := retrieveServer(ctx, s.Key)
+				Expect(got.Writes).To(HaveLen(1))
+				Expect(got.Writes[0].Channel).To(Equal(ch))
+				Expect(got.Writes[0].Request.Path).To(Equal("/valve"))
+				Expect(got.Name).To(Equal(s.Name))
+				Expect(res.Actions).To(HaveLen(1))
+				Expect(res.Actions[0].Set.Path).
+					To(Equal([]string{"writes", "valve", "request"}))
+			},
+		)
 
 		It("Should move a server only with update access on the new rack", func(
 			ctx SpecContext,
@@ -498,44 +576,27 @@ var _ = Describe("Service", func() {
 				})).To(Succeed())
 			})
 			s := createServer(ctx)
-			move := apiserver.UpdateRequest{
-				Key: s.Key,
-				Update: server.Update{Variant: server.IdentityUpdate{
-					Identity: server.Identity{
-						Rack:                  other.Key,
-						Name:                  s.Name,
-						Transport:             s.Transport,
-						Address:               s.Address,
-						BasePath:              s.BasePath,
-						Timeout:               s.Timeout,
-						MaxConcurrentRequests: s.MaxConcurrentRequests,
-						Auth:                  s.Auth,
-						HealthCheck:           s.HealthCheck,
-					},
-				}},
-			}
+			move := set(s, other.Key, "rack")
 			grantWrites(ctx, s.Rack)
-			Expect(update(testutil.AuthedCtx(ctx, u), move)).
+			Expect(dispatch(testutil.AuthedCtx(ctx, u), move)).
 				Error().To(MatchError(access.ErrDenied))
 			grant(ctx, u, []access.Action{access.ActionUpdate}, other.ResourceID())
-			MustSucceed(update(testutil.AuthedCtx(ctx, u), move))
+			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), move))
 			Expect(retrieveServer(ctx, s.Key).Rack).To(Equal(other.Key))
 		})
 
-		It("Should reject a request with no group", func(ctx SpecContext) {
+		It("Should reject an invalid result", func(ctx SpecContext) {
 			s := createServer(ctx)
 			grantWrites(ctx, s.Rack)
-			Expect(update(
-				testutil.AuthedCtx(ctx, u),
-				apiserver.UpdateRequest{Key: s.Key},
-			)).Error().To(MatchError(validate.ErrValidation))
+			Expect(dispatch(testutil.AuthedCtx(ctx, u), set(s, "", "name"))).
+				Error().To(MatchError(validate.ErrValidation))
 		})
 
 		It("Should reject the request when update is not granted", func(
 			ctx SpecContext,
 		) {
 			s := createServer(ctx)
-			Expect(update(testutil.AuthedCtx(ctx, u), rename(s))).
+			Expect(dispatch(testutil.AuthedCtx(ctx, u), set(s, "Renamed", "name"))).
 				Error().To(MatchError(access.ErrDenied))
 			Expect(retrieveServer(ctx, s.Key).Name).To(Equal(s.Name))
 		})

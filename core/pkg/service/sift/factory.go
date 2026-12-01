@@ -473,9 +473,9 @@ type scanTask struct {
 }
 
 // Stop implements driver.Task.
-func (t scanTask) Stop(sendStatus bool) error {
+func (t scanTask) Stop() error {
 	t.releasing()
-	return errors.Combine(t.ScanTask.Stop(sendStatus), t.release())
+	return errors.Combine(t.ScanTask.Stop(), t.release())
 }
 
 func validateScanConfig(cfg *ScanConfig) error {

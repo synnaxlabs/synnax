@@ -45,6 +45,7 @@ ReadField struct {
     }
     channel     channel.Key = 0 {
         @doc value     "is the Synnax channel the extracted value is written to."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
@@ -120,11 +121,8 @@ ReadConfig struct extends task.PersistConfig {
         @ref on_delete restrict
     }
     rate             telem.Rate = 1 {
-        @doc value       "is the polling rate applied to all endpoints, in Hertz."
-        @ts type         "number"
-        @validate finite
-        @validate gt     0
-        @validate max    10000
+        @doc value "is the polling rate applied to all endpoints, in Hertz."
+        @ts type   "number"
     }
     endpoints        ReadEndpoint[] {
         @doc value "contains the endpoints to poll."
@@ -173,6 +171,7 @@ ChannelField struct {
     }
     channel     channel.Key = 0 {
         @doc value     "is the Synnax command channel that triggers the request."
+        @ref direction read
         @ref kind      use
         @ref on_delete restrict
     }

@@ -52,7 +52,7 @@ import synnax as sy
 
 client = sy.Synnax()
 
-api_key = client.secrets.set(name="Sift API key", value="<your-sift-api-key>")
+api_key = client.secrets.create(name="Sift API key", value="<your-sift-api-key>")
 rack = client.racks.retrieve(embedded=True, integrations=sy.sift.INTEGRATION)[0]
 sift = client.devices.create(
     sy.sift.Device(

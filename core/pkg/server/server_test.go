@@ -64,7 +64,7 @@ var _ = Describe("Server", func() {
 		}
 		Expect(s.Close()).To(Succeed())
 		for _, b := range branches {
-			Expect(b.closeErr).To(Succeed())
+			Expect(b.closeErr).ToNot(HaveOccurred())
 		}
 	})
 })

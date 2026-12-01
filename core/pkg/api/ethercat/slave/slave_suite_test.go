@@ -59,6 +59,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	node := testutil.NewNode(ctx)
 	db = node.DB
 	svc = MustOpen(svctestutil.OpenLayer(ctx, node))
+	StartRun(svc.Run)
 	apiSvc = MustSucceed(apislave.NewService(apislave.ServiceConfig{
 		Slave:  svc.EtherCAT.Slaves,
 		Status: svc.Status,
