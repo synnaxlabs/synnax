@@ -53,7 +53,6 @@
       "ignoreIssues": {
         "src/app/nav/{bar,drawer}/{Bottom,Left,Top}.tsx": ["exports"],
         "src/feature/*/{explorer,overview}/external.tsx": ["exports"],
-        "src/feature/kafka/cluster/Connect.tsx": ["exports"],
         "src/feature/sift/environment/Connect.tsx": ["exports"],
         "src/feature/sift/range/{UploadMenuItem,Uploads}.tsx": ["exports"],
         "src/platform/view/filter/{Chip,Chips,Menu}.tsx": ["exports"],
