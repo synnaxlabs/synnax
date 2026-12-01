@@ -115,6 +115,28 @@ var _ = Describe("Service", func() {
 			inst, _ := MustSucceed2(service.Lookup())
 			Expect(inst.Data).To(Equal("/mnt/ssd2"))
 		})
+
+		It("Should read a config file in the format that WriteConfig writes", func() {
+			config := filepath.Join(GinkgoT().TempDir(), "config.yaml")
+			written := `auth-methods:
+    - password
+    - api_key
+data: /mnt/ssd3
+debug: false
+listen: localhost:9090
+log-file-max-size: 50
+`
+			Expect(os.WriteFile(config, []byte(written), 0o600)).To(Succeed())
+			systemctl.Install(
+				"/var/lib/synnax",
+				"/usr/local/bin/synnax",
+				"start",
+				"--config",
+				config,
+			)
+			inst, _ := MustSucceed2(service.Lookup())
+			Expect(inst.Data).To(Equal("/mnt/ssd3"))
+		})
 	})
 
 	It("Should start and stop the service", func() {
