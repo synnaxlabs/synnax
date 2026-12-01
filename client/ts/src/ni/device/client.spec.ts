@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, TimeStamp, uuid } from "@synnaxlabs/x";
+import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
@@ -47,6 +47,27 @@ describe("NI device", async () => {
     });
 
   describe("create", () => {
+    it("should apply a dispatch sent right after the create", async () => {
+      const key = uuid.create();
+      const created = client.ni.devices.create(
+        {
+          key,
+          rack: rack.key,
+          name: "Dev1",
+          resourceName: id.create(),
+          model: "PXIe-4300",
+        },
+        { onOptimistic: async () => await sleep.sleep(TimeSpan.milliseconds(50)) },
+      );
+      const renamed = client.ni.devices.dispatch(
+        key,
+        ni.device.set({ path: ["name"], value: "Right after" }),
+      );
+      await created;
+      await renamed;
+      expect((await client.ni.devices.retrieve({ key })).name).toBe("Right after");
+    });
+
     it("should mint a key and store the device", async () => {
       const d = await create();
       expect(d.key).not.toBe("");
@@ -254,16 +275,17 @@ describe("NI device", async () => {
 
     it("should write the identity group and keep the configuration", async () => {
       const d = await create();
+      const serial = id.create();
       const stored = await client.ni.devices.update(d.key, {
         group: "identity",
         rack: rack.key,
-        serial: "01ABCDEF",
+        serial,
         resourceName: d.resourceName,
         model: "PXIe-4302",
         alias: "PXI1Slot2",
       });
       const retrieved = await client.ni.devices.retrieve({ key: d.key });
-      expect(retrieved.serial).toBe("01ABCDEF");
+      expect(retrieved.serial).toBe(serial);
       expect(retrieved.alias).toBe("PXI1Slot2");
       expect(retrieved.model).toBe("PXIe-4302");
       expect(retrieved.name).toBe(d.name);
@@ -359,17 +381,18 @@ describe("NI device", async () => {
         chassis.key,
       );
       const send = spyOnSend(other);
+      const serial = id.create();
       await client.ni.devices.update(d.key, {
         group: "identity",
         rack: rack.key,
-        serial: "NULLCHASSIS",
+        serial,
         resourceName: d.resourceName,
         model: d.model,
         alias: d.alias,
       });
       await expect
         .poll(() => expectLive(other.ni.devices.watch(d.key).getCached()).serial)
-        .toBe("NULLCHASSIS");
+        .toBe(serial);
       send.mockRestore();
       expect(
         expectLive(other.ni.devices.watch(d.key).getCached()).chassis,

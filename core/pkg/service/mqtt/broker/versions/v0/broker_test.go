@@ -18,6 +18,8 @@ import (
 	. "github.com/onsi/gomega"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	tls "github.com/synnaxlabs/synnax/pkg/service/tls/versions/v0"
+	net "github.com/synnaxlabs/x/net/versions/v0"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
@@ -31,8 +33,8 @@ var _ = Describe("Broker", func() {
 			Key:       uuid.MustParse("22222222-2222-4222-8222-222222222222"),
 			Rack:      1,
 			Name:      "Plant Broker",
-			Host:      "mqtt.example.com",
-			Transport: v0.Transport{Variant: v0.TCPTransport{}},
+			Address:   net.Address{Host: "mqtt.example.com"},
+			Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
 			Auth:      v0.Auth{Variant: v0.NoneAuth{}},
 			KeepAlive: 30 * telem.Second,
 			Sparkplug: v0.Sparkplug{
@@ -79,7 +81,7 @@ var _ = Describe("Broker", func() {
 			"key": "22222222-2222-4222-8222-222222222222",
 			"rack": 1,
 			"name": "Plant Broker",
-			"host": "mqtt.example.com"
+			"address": {"host": "mqtt.example.com"}
 		}`), &b)).To(Succeed())
 		Expect(b).To(Equal(broker()))
 		Expect(b.Validate()).To(Succeed())
@@ -87,12 +89,13 @@ var _ = Describe("Broker", func() {
 
 	It("Should round trip a broker through JSON", func() {
 		b := broker()
-		b.Port = new(uint16(8883))
+		b.Address.Port = new(uint16(8883))
 		b.ClientID = new("plant-core")
-		b.Transport = v0.Transport{Variant: v0.TLSTransport{
-			CaCertificate:                 new(uuid.New()),
-			ClientCertificate:             new(uuid.New()),
-			CertificateValidationDisabled: true,
+		b.Transport = tls.Transport{Variant: tls.TLSTransport{
+			ServerTrust: tls.ServerTrust{
+				Variant: tls.CertificateAuthorityServerTrust{Certificate: uuid.New()},
+			},
+			ClientCertificate: new(uuid.New()),
 		}}
 		b.Auth = v0.Auth{Variant: v0.UsernameAuth{
 			Username: "admin",
@@ -140,14 +143,16 @@ var _ = Describe("Broker", func() {
 			))
 		},
 		Entry("no name", func(b *v0.Broker) { b.Name = "" }, "name"),
-		Entry("no host", func(b *v0.Broker) { b.Host = "" }, "host"),
+		Entry("no host", func(b *v0.Broker) { b.Address.Host = "" }, "address.host"),
 		Entry("a host with a scheme", func(b *v0.Broker) {
-			b.Host = "mqtt://mqtt.example.com"
-		}, "host"),
+			b.Address.Host = "mqtt://mqtt.example.com"
+		}, "address.host"),
 		Entry("a host with a port", func(b *v0.Broker) {
-			b.Host = "mqtt.example.com:1883"
-		}, "host"),
-		Entry("port 0", func(b *v0.Broker) { b.Port = new(uint16(0)) }, "port"),
+			b.Address.Host = "mqtt.example.com:1883"
+		}, "address.host"),
+		Entry("port 0", func(b *v0.Broker) {
+			b.Address.Port = new(uint16(0))
+		}, "address.port"),
 		Entry("an empty client ID", func(b *v0.Broker) {
 			b.ClientID = new("")
 		}, "client_id"),
@@ -159,7 +164,7 @@ var _ = Describe("Broker", func() {
 		}, "keep_alive"),
 		Entry(
 			"no transport",
-			func(b *v0.Broker) { b.Transport = v0.Transport{} },
+			func(b *v0.Broker) { b.Transport = tls.Transport{} },
 			"type",
 		),
 		Entry("no auth", func(b *v0.Broker) { b.Auth = v0.Auth{} }, "type"),
@@ -264,11 +269,15 @@ var _ = Describe("Broker", func() {
 			change(&b)
 			Expect(b.Validate()).To(Succeed())
 		},
-		Entry("an IPv4 host", func(b *v0.Broker) { b.Host = "192.168.1.10" }),
-		Entry("an IPv6 host", func(b *v0.Broker) { b.Host = "fe80::1" }),
-		Entry("a single label host", func(b *v0.Broker) { b.Host = "localhost" }),
+		Entry("an IPv4 host", func(b *v0.Broker) { b.Address.Host = "192.168.1.10" }),
+		Entry("an IPv6 host", func(b *v0.Broker) { b.Address.Host = "fe80::1" }),
+		Entry("a single label host", func(b *v0.Broker) {
+			b.Address.Host = "localhost"
+		}),
 		Entry("TLS with no certificates", func(b *v0.Broker) {
-			b.Transport = v0.Transport{Variant: v0.TLSTransport{}}
+			b.Transport = tls.Transport{Variant: tls.TLSTransport{
+				ServerTrust: tls.ServerTrust{Variant: tls.SystemRootsServerTrust{}},
+			}}
 		}),
 		Entry("a user name with no password", func(b *v0.Broker) {
 			b.Auth = v0.Auth{Variant: v0.UsernameAuth{Username: "admin"}}
@@ -289,21 +298,6 @@ var _ = Describe("msgpack", func() {
 		GinkgoHelper()
 		Expect(msgpack.Unmarshal(MustSucceed(msgpack.Marshal(in)), out)).To(Succeed())
 	}
-
-	DescribeTable("Should round trip a transport",
-		func(t v0.Transport) {
-			var decoded v0.Transport
-			roundTrip(t, &decoded)
-			Expect(decoded).To(Equal(t))
-		},
-		Entry("TCP", v0.Transport{Variant: v0.TCPTransport{}}),
-		Entry("TLS", v0.Transport{Variant: v0.TLSTransport{
-			CaCertificate:                 new(uuid.New()),
-			ClientCertificate:             new(uuid.New()),
-			CertificateValidationDisabled: true,
-		}}),
-		Entry("no variant", v0.Transport{}),
-	)
 
 	DescribeTable("Should round trip an auth",
 		func(a v0.Auth) {
@@ -382,7 +376,6 @@ var _ = Describe("msgpack", func() {
 			Expect(msgpack.Unmarshal(raw, target)).
 				To(MatchError(validate.ErrValidation))
 		},
-		Entry("transport", &v0.Transport{}),
 		Entry("auth", &v0.Auth{}),
 		Entry("Sparkplug mode", &v0.SparkplugMode{}),
 		Entry("read", &v0.Read{}),
@@ -396,10 +389,6 @@ var _ = Describe("msgpack", func() {
 			Expect(msgpack.Unmarshal(raw, target)).
 				To(MatchError(ContainSubstring("msgpack: ")))
 		},
-		Entry("TLS", &v0.Transport{}, map[string]any{
-			"type":                            "tls",
-			"certificate_validation_disabled": "yes",
-		}),
 		Entry(
 			"user name",
 			&v0.Auth{},
@@ -419,7 +408,6 @@ var _ = Describe("msgpack", func() {
 			"group": 1,
 		}),
 		Entry("plain write", &v0.Write{}, map[string]any{"type": "plain", "topic": 1}),
-		Entry("transport type", &v0.Transport{}, map[string]any{"type": []int{1}}),
 		Entry("auth type", &v0.Auth{}, map[string]any{"type": []int{1}}),
 		Entry(
 			"Sparkplug mode type",
@@ -434,7 +422,6 @@ var _ = Describe("msgpack", func() {
 		func(target any) {
 			Expect(msgpack.Unmarshal([]byte{0x81}, target)).To(MatchError(io.EOF))
 		},
-		Entry("transport", &v0.Transport{}),
 		Entry("auth", &v0.Auth{}),
 		Entry("Sparkplug mode", &v0.SparkplugMode{}),
 		Entry("read", &v0.Read{}),
@@ -443,11 +430,13 @@ var _ = Describe("msgpack", func() {
 
 	It("Should round trip a broker", func() {
 		b := v0.Broker{
-			Key:       uuid.New(),
-			Rack:      1,
-			Name:      "Plant Broker",
-			Host:      "mqtt.example.com",
-			Transport: v0.Transport{Variant: v0.TLSTransport{}},
+			Key:     uuid.New(),
+			Rack:    1,
+			Name:    "Plant Broker",
+			Address: net.Address{Host: "mqtt.example.com"},
+			Transport: tls.Transport{Variant: tls.TLSTransport{
+				ServerTrust: tls.ServerTrust{Variant: tls.SystemRootsServerTrust{}},
+			}},
 			Auth:      v0.Auth{Variant: v0.NoneAuth{}},
 			KeepAlive: 30 * telem.Second,
 			Sparkplug: v0.Sparkplug{

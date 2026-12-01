@@ -41,7 +41,10 @@ export const readZ = z.object({
    * node is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
    * identifier alone in namespace 0.
    */
-  node: z.string().min(1, "Node is required").check(zod.maxUTF8Bytes(4096)),
+  node: z
+    .string()
+    .min(1, "Node is required")
+    .check(zod.maxUTF8Bytes(4096, { when: zod.filled })),
   /**
    * field is the path to a member of the node's structure value. Names join with '.',
    * and '&' escapes the next character. Empty binds the whole value.
@@ -62,7 +65,10 @@ export const writeZ = z.object({
    * node is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
    * identifier alone in namespace 0.
    */
-  node: z.string().min(1, "Node is required").check(zod.maxUTF8Bytes(4096)),
+  node: z
+    .string()
+    .min(1, "Node is required")
+    .check(zod.maxUTF8Bytes(4096, { when: zod.filled })),
   /** channel is the channel that commands the node. */
   channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
 });

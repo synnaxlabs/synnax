@@ -430,6 +430,7 @@ func resolveOwnTypes(c *analysisCtx) bool {
 }
 
 func finalizeOwnTypes(c *analysisCtx) {
+	expandPatternRefs(c)
 	omitRemovedFields(c)
 	expandFilters(c)
 

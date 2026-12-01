@@ -190,8 +190,8 @@ sample_from_bits(const uint64_t bits, const types::Type &type) {
     return x::telem::SampleValue(static_cast<int32_t>(0));
 }
 
-const auto BASE_ERROR = errors::BASE.sub("wasm");
-const auto INITIALIZATION_ERROR = BASE_ERROR.sub("initialization");
+inline const auto BASE_ERROR = errors::BASE.sub("wasm");
+inline const auto INITIALIZATION_ERROR = BASE_ERROR.sub("initialization");
 
 /// @brief address space Wasmtime sets aside for a module's linear memory, and again for
 /// each growth past it. Wasmtime's 4 GiB default counts against RLIMIT_MEMLOCK once the

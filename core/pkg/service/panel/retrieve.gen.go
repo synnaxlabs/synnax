@@ -67,12 +67,18 @@ func newIndexes() indexes {
 				return []group.Key{*e.Group}
 			},
 			Detach: func(e *Panel, _ group.Key) { e.Group = nil },
-			Retarget: func(e *Panel, to map[group.Key]group.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Panel,
+				to map[group.Key]group.Key,
+			) error {
 				if e.Group != nil {
 					if t, ok := to[*e.Group]; ok {
 						*e.Group = t
 					}
 				}
+				return nil
 			},
 		}),
 		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Panel, project.Key]{
@@ -86,12 +92,18 @@ func newIndexes() indexes {
 				}
 				return []project.Key{*e.Project}
 			},
-			Retarget: func(e *Panel, to map[project.Key]project.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Panel,
+				to map[project.Key]project.Key,
+			) error {
 				if e.Project != nil {
 					if t, ok := to[*e.Project]; ok {
 						*e.Project = t
 					}
 				}
+				return nil
 			},
 		}),
 		owner: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Panel, user.Key]{
@@ -105,12 +117,18 @@ func newIndexes() indexes {
 				}
 				return []user.Key{*e.Owner}
 			},
-			Retarget: func(e *Panel, to map[user.Key]user.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Panel,
+				to map[user.Key]user.Key,
+			) error {
 				if e.Owner != nil {
 					if t, ok := to[*e.Owner]; ok {
 						*e.Owner = t
 					}
 				}
+				return nil
 			},
 		}),
 		colorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Panel, color.Key]{
@@ -135,7 +153,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Panel, to map[color.Key]color.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Panel,
+				to map[color.Key]color.Key,
+			) error {
 				if e.Color != nil {
 					switch v4 := e.Color.Variant.(type) {
 					case color.NamedRef:
@@ -145,6 +168,7 @@ func newIndexes() indexes {
 						e.Color.Variant = v4
 					}
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,
