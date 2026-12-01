@@ -581,7 +581,7 @@ var _ = Describe("Crash adapter", func() {
 			panic(errors.New("pebble: assertion failed"))
 		}
 		Expect(func() { Expect(f()).To(Succeed()) }).To(Panic())
-		Expect(h.cause()).ToNot(HaveOccurred())
+		Expect(h.cause()).To(Succeed())
 	})
 
 	It("Should fail each write and sync after a stop, and no read or close", func() {

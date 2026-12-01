@@ -1480,6 +1480,7 @@ Tone struct {
 					"schemas/synnax/channel",
 				},
 				loader,
+				nil,
 			)
 			Expect(diag.Ok()).To(BeTrue(), diag.String())
 			chains := MustSucceed(versions.Discover(root))

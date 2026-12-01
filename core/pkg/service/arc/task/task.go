@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strconv"
 	stdstrings "strings"
 	"sync"
 	stdtime "time"
@@ -96,7 +97,7 @@ func (t *impl) Exec(ctx context.Context, cmd task.Command) error {
 	case "start":
 		err, answerErr = t.start(ctx, cmd.Key)
 	case "stop":
-		err, answerErr = t.stop(ctx, cmd.Key, true)
+		err, answerErr = t.stop(ctx, cmd.Key)
 	default:
 		return driver.ErrUnsupportedCommand
 	}
@@ -439,6 +440,7 @@ func (t *impl) instantiate(
 		Module:        guest,
 		Memory:        guest.Memory(),
 		Strings:       drt.state.strings,
+		Channels:      drt.state.channel,
 		NodeKeySetter: h.stateful,
 	}, nil
 }
@@ -480,7 +482,7 @@ func (t *impl) newScheduler(
 						zap.Error(err),
 					)
 				}
-				t.setRuntimeError(ctx, nodeKey, text)
+				t.setRuntimeError(ctx, nodeKey, err)
 			},
 		),
 	)
@@ -641,31 +643,23 @@ func (t *impl) handleWriterResponse(
 	return nil
 }
 
-func (t *impl) Stop(sendStatus bool) error {
-	/// TODO until we fix our usage of contexts in general:
-	// https://linear.app/synnax/issue/SY-4002/refactor-usages-of-contextcontext
-	return errors.Combine(t.stop(context.TODO(), driver.NoCommand, sendStatus))
+// Stop implements driver.Task.
+func (t *impl) Stop() error {
+	if t.closer == nil {
+		return nil
+	}
+	return t.release()
 }
 
 // stop releases the runtime. It guards on the closer rather than isRunning so that a
 // runtime that already failed is still released, and its failure still reported. It
 // returns the error that ended the runtime, and the error of the status write that
 // answers cmdKey.
-func (t *impl) stop(
-	ctx context.Context,
-	cmdKey string,
-	sendStatus bool,
-) (err, answerErr error) {
+func (t *impl) stop(ctx context.Context, cmdKey string) (err, answerErr error) {
 	if t.closer == nil {
-		if sendStatus {
-			return nil, t.status.Ack(ctx, cmdKey, false)
-		}
-		return nil, nil
+		return nil, t.status.Ack(ctx, cmdKey, false)
 	}
 	err = t.release()
-	if !sendStatus {
-		return err, nil
-	}
 	if err != nil {
 		return err, t.status.Send(
 			ctx, cmdKey, status.VariantError, false, "Failed to stop task", err.Error(),
@@ -834,12 +828,33 @@ func (t *impl) setScopes(ctx context.Context, paths [][]string) {
 	}
 }
 
-func (t *impl) setRuntimeError(ctx context.Context, nodeKey, text string) {
+func (t *impl) setRuntimeError(ctx context.Context, nodeKey string, err error) {
 	nodeType := nodeKey
 	if n, ok := t.prog.Program.Nodes.Find(nodeKey); ok {
 		nodeType = n.Type
 	}
-	t.warn(ctx, "Node failed", fmt.Sprintf("The %s node failed: %s", nodeType, text))
+	var (
+		read  channels.ReadError
+		value telem.OutOfRangeError
+	)
+	if errors.As(err, &read) && errors.As(err, &value) {
+		channel := read.Name
+		if channel == "" {
+			channel = strconv.FormatUint(uint64(read.Key), 10)
+		}
+		t.warn(ctx, "Sample out of range", fmt.Sprintf(
+			"The %s node could not read channel %s: value %v (%s) does not fit "+
+				"%s. Change the channel's data type to one that holds the value, "+
+				"or delete that data.",
+			nodeType,
+			channel,
+			value.Value,
+			value.From,
+			value.To,
+		))
+		return
+	}
+	t.warn(ctx, "Node failed", fmt.Sprintf("The %s node failed: %s", nodeType, err))
 }
 
 type state struct {

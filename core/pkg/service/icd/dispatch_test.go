@@ -43,7 +43,7 @@ var _ = Describe("Apply", func() {
 	}
 	BeforeEach(func(ctx SpecContext) {
 		editDB = openDB()
-		editSvc = openService(ctx, editDB, imex.NewService())
+		editSvc, _ = openService(ctx, editDB, imex.NewService())
 		bus = icd.ICD{Name: "Bus", Messages: []icd.Message{
 			canMessage("Engine", 0x100, field("rpm", 0), field("temp", 8)),
 			canMessage("Brakes", 0x101, field("pressure", 0)),

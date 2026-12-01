@@ -131,7 +131,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			Base: secret.Base{Key: uuid.MustParse(key), Name: key},
 		}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return secrets.NewWriter(tx).Set(ctx, &s, []byte(key))
+			return secrets.NewWriter(tx).Create(ctx, &s, []byte(key))
 		})).To(Succeed())
 	}
 	pd := MustOpen(pagerduty.OpenService(ctx, pagerduty.ServiceConfig{
@@ -270,7 +270,7 @@ func (f *mockFactory) Name() string { return f.name }
 // mockTask is a test implementation of driver.Task.
 type mockTask struct {
 	execFunc func(context.Context, task.Command) error
-	stopFunc func(sendStatus bool) error
+	stopFunc func() error
 	key      task.Key
 }
 
@@ -281,9 +281,9 @@ func (t *mockTask) Exec(ctx context.Context, cmd task.Command) error {
 	return nil
 }
 
-func (t *mockTask) Stop(sendStatus bool) error {
+func (t *mockTask) Stop() error {
 	if t.stopFunc != nil {
-		return t.stopFunc(sendStatus)
+		return t.stopFunc()
 	}
 	return nil
 }

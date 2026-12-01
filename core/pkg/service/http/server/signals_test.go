@@ -20,8 +20,10 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
@@ -35,8 +37,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
+	"github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/signal"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -46,6 +50,7 @@ var _ = Describe("Signals", Ordered, func() {
 		channelSvc *channel.Service
 		framerSvc  *framer.Service
 		rackSvc    *rack.Service
+		svc        *server.Service
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -85,7 +90,7 @@ var _ = Describe("Signals", Ordered, func() {
 			Channel: channelSvc,
 			Framer:  node.Framer,
 		}))
-		MustOpen(server.OpenService(ctx, server.ServiceConfig{
+		svc = MustOpen(server.OpenService(ctx, server.ServiceConfig{
 			DB:     node.DB,
 			Status: stat,
 			Secret: secrettestutil.OpenService(
@@ -95,7 +100,7 @@ var _ = Describe("Signals", Ordered, func() {
 			),
 			Signals: sigs,
 		}))
-		MustOpen(sigs.Start(ctx))
+		StartRun(sigs.Run)
 	})
 
 	openStreamer := func(
@@ -113,7 +118,7 @@ var _ = Describe("Signals", Ordered, func() {
 			SendOpenAck: true,
 		}))
 		requests, responses := confluencetestutil.Attach(streamer, 2)
-		sCtx, cancel := signal.Isolated()
+		sCtx, cancel := signal.WithCancel(ctx)
 		shutdown := signal.NewHardShutdown(sCtx, cancel)
 		streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 		DeferCleanup(func() {
@@ -161,5 +166,68 @@ var _ = Describe("Signals", Ordered, func() {
 			removed = append(removed, uuid.UUID(sample))
 		}
 		Expect(removed).To(ContainElement(s.Key))
+	})
+
+	It("Should broadcast the create action and each dispatch", func(ctx SpecContext) {
+		acts := openStreamer(ctx, "sy_http_server_action_set")
+		var s server.Server
+		s.SetDefaults()
+		s.Rack = rackSvc.EmbeddedKey
+		s.Name = "Weather API"
+		s.Address.Host = "weather.example.com"
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &s)
+		})).To(Succeed())
+		next := func() actions.Scoped[server.Key, server.Action] {
+			GinkgoHelper()
+			var res framer.StreamerResponse
+			Eventually(acts.Outlet(), 5*time.Second).Should(Receive(&res))
+			var scoped actions.Scoped[server.Key, server.Action]
+			for sample := range res.Frame.SeriesAt(0).Samples() {
+				Expect(json.Unmarshal(sample, &scoped)).To(Succeed())
+			}
+			return scoped
+		}
+		created := next()
+		Expect(created.Key).To(Equal(s.Key))
+		Expect(created.Actions).To(HaveLen(1))
+		Expect(created.Actions[0].Create.Server.Name).To(Equal("Weather API"))
+		rename := server.NewSetAction(server.SetPayload{
+			Path:  []string{"name"},
+			Value: "Forecast API",
+		})
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := svc.NewWriter(tx).WithDispatchKey("dk").Apply(ctx, s.Key, rename)
+			return err
+		})).To(Succeed())
+		dispatched := next()
+		Expect(dispatched.Key).To(Equal(s.Key))
+		Expect(dispatched.DispatchKey).To(Equal("dk"))
+		Expect(dispatched.Actions).To(HaveLen(1))
+		Expect(dispatched.Actions[0].Set.Path).To(Equal([]string{"name"}))
+		ch := channel.Channel{
+			Name:     channeltestutil.UniqueChannelName(),
+			DataType: telem.Float64T,
+			Virtual:  true,
+		}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, &ch)
+		})).To(Succeed())
+		write := server.NewSetAction(server.SetPayload{
+			Path: []string{"writes"},
+			Value: []server.Write{{
+				Key:     "valve",
+				Request: server.Request{Method: http.MethodPost, Path: "valve"},
+				Channel: ch.Key(),
+			}},
+		})
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := svc.NewWriter(tx).Apply(ctx, s.Key, write)
+			return err
+		})).To(Succeed())
+		normalized := next()
+		Expect(normalized.Actions).To(HaveLen(2))
+		Expect(normalized.Actions[1].Set.Path).
+			To(Equal([]string{"writes", "valve", "request"}))
 	})
 })

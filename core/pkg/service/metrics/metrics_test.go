@@ -292,17 +292,29 @@ var _ = Describe("Metrics", func() {
 			stop()
 			Expect(svc.Close()).To(Succeed())
 		})
-		It("Should not close while Run runs", func() {
-			stop := StartRun(svc.Run)
-			Expect(svc.Close()).
-				To(MatchError(ContainSubstring("close called while Run runs")))
-			stop()
-			Expect(svc.Close()).To(Succeed())
-		})
 		It("Should return an error when called after Close", func(ctx SpecContext) {
 			Expect(svc.Close()).To(Succeed())
 			Expect(svc.Run(ctx)).
 				To(MatchError(ContainSubstring("run called after close")))
+		})
+		It("Should keep the metrics it wrote after Close", func(ctx SpecContext) {
+			var idx channel.Channel
+			Expect(channelSvc.NewRetrieve().
+				Where(channel.MatchNames(getNames(dist.Identity.HostKey)[0])).
+				Entry(&idx).
+				Exec(ctx, dist.DB)).To(Succeed())
+			tr := telem.TimeRange{Start: telem.Now(), End: telem.TimeStampMax}
+			read := func() int64 {
+				return MustSucceed(
+					dist.Storage.TS.Read(ctx, tr, uint32(idx.Key())),
+				).Len()
+			}
+			errs := make(chan error, 1)
+			go func() { errs <- svc.Run(ctx) }()
+			Eventually(read).Should(BeNumerically(">", 0))
+			Expect(svc.Close()).To(Succeed())
+			Eventually(errs).Should(Receive(BeNil()))
+			Expect(read()).To(BeNumerically(">", 0))
 		})
 		It("Should return nil when ctx ends before it starts", func(ctx SpecContext) {
 			runCtx, cancel := context.WithCancel(ctx)
@@ -310,6 +322,45 @@ var _ = Describe("Metrics", func() {
 			Expect(svc.Run(runCtx)).To(Succeed())
 			Expect(svc.Close()).To(Succeed())
 		})
+	})
+	Describe("Close", func() {
+		It(
+			"Should write each collected frame before Close returns",
+			func(ctx SpecContext) {
+				ticks := make(chan time.Time)
+				svc := MustSucceed(metrics.OpenService(ctx, metrics.ServiceConfig{
+					Channel:            channelSvc,
+					Group:              groupSvc,
+					Framer:             framerSvc,
+					HostKey:            dist.Identity.HostKey,
+					DB:                 dist.DB,
+					Storage:            dist.Storage,
+					Status:             statusSvc,
+					CollectionInterval: 10 * time.Millisecond,
+					NewTicker: func(time.Duration) (<-chan time.Time, func()) {
+						return ticks, func() {}
+					},
+				}))
+				var idx channel.Channel
+				Expect(channelSvc.NewRetrieve().
+					Where(channel.MatchNames(getNames(dist.Identity.HostKey)[0])).
+					Entry(&idx).
+					Exec(ctx, dist.DB)).To(Succeed())
+				tr := telem.TimeRange{Start: telem.Now(), End: telem.TimeStampMax}
+				errs := make(chan error, 1)
+				go func() { errs <- svc.Run(ctx) }()
+				const count = 5
+				for range count {
+					ticks <- time.Time{}
+				}
+				Expect(svc.Close()).To(Succeed())
+				Eventually(errs).Should(Receive(BeNil()))
+				Expect(
+					MustSucceed(dist.Storage.TS.Read(ctx, tr, uint32(idx.Key()))).Len(),
+				).
+					To(BeEquivalentTo(count))
+			},
+		)
 	})
 	Describe("Writer Control Subject", func() {
 		var (
@@ -346,6 +397,14 @@ var _ = Describe("Metrics", func() {
 			stop := StartRun(svc.Run)
 			Eventually(holders).Should(ContainElement(holder))
 			stop()
+			Expect(holders()).ToNot(ContainElement(holder))
+		})
+		It("Should stop Run and release control on Close", func(ctx SpecContext) {
+			errs := make(chan error, 1)
+			go func() { errs <- svc.Run(ctx) }()
+			Eventually(holders).Should(ContainElement(holder))
+			Expect(svc.Close()).To(Succeed())
+			Eventually(errs).Should(Receive(BeNil()))
 			Expect(holders()).ToNot(ContainElement(holder))
 		})
 	})

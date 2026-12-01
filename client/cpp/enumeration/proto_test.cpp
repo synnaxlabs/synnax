@@ -104,7 +104,7 @@ TEST(Cursor, RejectsInvalidKeyFromProto) {
     pb.set_key("breaker");
     const auto [_, err] = Cursor::from_proto(pb);
     ASSERT_OCCURRED_AS(err, x::uuid::INVALID);
-    ASSERT_EQ(err.data(), "Invalid UUID string at position 1: hex digit expected");
+    ASSERT_EQ(err.data(), "invalid UUID \"breaker\": hex digit expected at position 1");
 }
 
 /// @brief it should reject an order field that it does not know, in either direction.

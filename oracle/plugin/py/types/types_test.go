@@ -190,6 +190,29 @@ var _ = Describe("Python Types Plugin", func() {
 					ToNotContain("field_validator")
 			})
 
+			It("Should take the operator input on a typed line of an operator", func() {
+				resp := MustGenerate(thing+`
+					Where filter Thing {
+						key
+						built_in filter.Bool
+					}
+				`, "thing", loader, typesPlugin)
+				ExpectContent(resp, "thing/types_gen.py").
+					ToContain("\"built_in\": filter.BoolInput},").
+					ToNotContain("field_validator")
+			})
+
+			It("Should pass the type argument of a typed operator line", func() {
+				resp := MustGenerate(thing+`
+					Where filter Thing {
+						key
+						owners filter.Set<uuid>
+					}
+				`, "thing", loader, typesPlugin)
+				ExpectContent(resp, "thing/types_gen.py").
+					ToContain("\"owners\": filter.SetInput[UUID]},")
+			})
+
 			It("Should read a typed list line from one value", func() {
 				resp := MustGenerate(thing+`
 					Where filter Thing {
@@ -207,22 +230,6 @@ var _ = Describe("Python Types Plugin", func() {
 					"\"overlaps\": Span, \"spans\": Span | list[Span]},",
 				)
 			})
-
-			It(
-				"Should read a typed line of an operator type as a bare line reads",
-				func() {
-					resp := MustGenerate(thing+`
-					Where filter Thing {
-						key
-						builtIn filter.Bool
-						owners  filter.Set<uuid>
-					}
-				`, "thing", loader, typesPlugin)
-					ExpectContent(resp, "thing/types_gen.py").ToContain(
-						"\"built_in\": filter.BoolInput, \"owners\": filter.SetInput[UUID]},",
-					)
-				},
-			)
 		})
 
 		Context("field-level omit", func() {

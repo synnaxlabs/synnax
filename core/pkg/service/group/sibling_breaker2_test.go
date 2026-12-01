@@ -69,7 +69,7 @@ var _ = Describe("Sibling breaker 2", func() {
 					return gorp.WrapWriter[group.Key, group.Group](tx).Set(ctx, g)
 				})
 			}).ToNot(Panic())
-			Expect(err).To(Succeed())
+			Expect(err).ToNot(HaveOccurred())
 		},
 	)
 

@@ -44,8 +44,7 @@ Handle struct {
 Drawing union on type {
     svg {
         markup string {
-            @doc value           "is the SVG markup of the drawing."
-            @validate min_length 1
+            @doc value "is the SVG markup of the drawing."
         }
 
         @doc value "is a drawing stored as SVG markup."
@@ -266,11 +265,10 @@ Paint union on type {
 Motion union on type {
     spin {
         rate  float64 = 0.5 {
-            @doc value       """
+            @doc value """
                 is the turns each second at the upper bound of the state. A negative
                 rate turns the part the other way.
             """
-            @validate finite
         }
         state string? {
             @doc value "is the key of the number state that sets the speed."
@@ -280,11 +278,10 @@ Motion union on type {
     }
     flow {
         rate  float64 = 0.5 {
-            @doc value       """
+            @doc value """
                 is the cycles each second at the upper bound of the state. A negative
                 rate moves the dashes the other way.
             """
-            @validate finite
         }
         state string? {
             @doc value "is the key of the number state that sets the speed."
@@ -415,10 +412,9 @@ Symbol struct {
         @key
     }
     name  string         {
-        @doc value           "is a human-readable name for the symbol."
+        @doc value    "is a human-readable name for the symbol."
         @index sorted
         @search
-        @validate min_length 1
     }
     data  Spec           {
         @doc value "is the complete symbol specification."

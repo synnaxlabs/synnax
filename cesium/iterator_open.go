@@ -68,7 +68,7 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 			return nil, errors.Wrapf(
 				query.ErrUnsupported,
 				"cannot open iterator on virtual channel %v",
-				vdb.Channel,
+				vdb.Channel(),
 			)
 		}
 		return nil, channel.NewNotFoundError(key)

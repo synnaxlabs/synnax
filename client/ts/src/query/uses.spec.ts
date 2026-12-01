@@ -13,7 +13,12 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { framer } from "@/framer";
-import { MissingCredentialsError } from "@/index";
+import {
+  ExpiredTokenError,
+  InvalidTokenError,
+  MissingCredentialsError,
+  SessionEndedError,
+} from "@/index";
 import { query } from "@/query";
 import { PushStreamer } from "@/testutil";
 
@@ -71,6 +76,9 @@ describe("Uses", () => {
   it.each([
     ["cannot reach the Core", () => new Unreachable()],
     ["runs after a logout", () => new MissingCredentialsError()],
+    ["runs with an invalid token", () => new InvalidTokenError()],
+    ["runs with an expired token", () => new ExpiredTokenError()],
+    ["runs after its session ended", () => new SessionEndedError()],
   ])("should not report a refetch that %s", async (_, offline) => {
     const onError = vi.fn();
     const stream = new PushStreamer();

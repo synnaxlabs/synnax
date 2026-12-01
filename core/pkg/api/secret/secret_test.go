@@ -63,7 +63,7 @@ func createSecret(ctx SpecContext, name, value string) secret.Secret {
 	GinkgoHelper()
 	s := secret.Secret{Variant: secret.StoredSecret{Base: secret.Base{Name: name}}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return svc.Secret.NewWriter(tx).Set(ctx, &s, []byte(value))
+		return svc.Secret.NewWriter(tx).Create(ctx, &s, []byte(value))
 	})).To(Succeed())
 	return s
 }
@@ -88,7 +88,7 @@ func createCertificate(ctx SpecContext) certificate.Certificate {
 		Pem:  certPEM,
 	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return svc.Certificate.NewWriter(tx).Set(ctx, &c, []byte(keyPEM))
+		return svc.Certificate.NewWriter(tx).Create(ctx, &c, []byte(keyPEM))
 	})).To(Succeed())
 	return c
 }
@@ -137,6 +137,37 @@ var _ = Describe("ServiceConfig", func() {
 })
 
 var _ = Describe("Service", func() {
+	Describe("Create", func() {
+		It("Should create a stored secret and return its key", func(ctx SpecContext) {
+			u := createUser(ctx)
+			allow(ctx, u.ResourceID(), all, secretType)
+			res := MustSucceed(create(AuthedCtx(ctx, u),
+				apisecret.CreateRequest{Secrets: []apisecret.Input{{
+					Source: secret.SourceStored,
+					Name:   "Password",
+					Value:  "hunter2",
+				}}},
+			))
+			Expect(res.Secrets).To(HaveLen(1))
+			key := res.Secrets[0].Base().Key
+			Expect(retrieveSecret(ctx, key).Base().Name).To(Equal("Password"))
+		})
+		It("Should refuse a secret whose key exists", func(ctx SpecContext) {
+			u := createUser(ctx)
+			allow(ctx, u.ResourceID(), all, secretType)
+			s := createSecret(ctx, "Before", "a")
+			Expect(create(AuthedCtx(ctx, u),
+				apisecret.CreateRequest{Secrets: []apisecret.Input{{
+					Key:    s.Base().Key,
+					Source: secret.SourceStored,
+					Name:   "After",
+					Value:  "b",
+				}}},
+			)).Error().To(MatchError(validate.ErrValidation))
+			Expect(retrieveSecret(ctx, s.Base().Key).Base().Name).To(Equal("Before"))
+		})
+	})
+
 	Describe("Set", func() {
 		It("Should create stored and file secrets and never return a value",
 			func(ctx SpecContext) {
@@ -681,7 +712,7 @@ var _ = Describe("Service", func() {
 				Rack:            r,
 			}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Certificate.NewWriter(tx).Set(ctx, &c, nil)
+				return svc.Certificate.NewWriter(tx).Create(ctx, &c, nil)
 			})).To(Succeed())
 			return c.Base().Key
 		}

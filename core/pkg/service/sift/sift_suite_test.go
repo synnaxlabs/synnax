@@ -182,7 +182,7 @@ func createAPIKey(ctx context.Context, value string) secret.Key {
 		Base: secret.Base{Name: "sift-" + uuid.New().String()[:8]},
 	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return secretSvc.NewWriter(tx).Set(ctx, &s, []byte(value))
+		return secretSvc.NewWriter(tx).Create(ctx, &s, []byte(value))
 	})).To(Succeed())
 	return s.Base().Key
 }

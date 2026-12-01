@@ -402,7 +402,10 @@ func (w Writer) parentScope(
 		resource.TypeSiftEnvironment,
 		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
 		resource.TypeMqttBroker,
-		resource.TypeKafkaCluster:
+		resource.TypeKafkaCluster,
+		resource.TypeTCPServer,
+		resource.TypeUDPSocket,
+		resource.TypeSerialPort:
 	}
 	return "", validate.PathedError(errors.Wrapf(
 		validate.ErrValidation,
@@ -437,7 +440,8 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 				return err
 			}
 			for _, d := range deps {
-				if d.Table == string(resource.TypeGroup) && named.Contains(d.Key) {
+				if d.Holder.Table == string(resource.TypeGroup) &&
+					named.Contains(d.Holder.Key) {
 					continue
 				}
 				return errors.Wrapf(

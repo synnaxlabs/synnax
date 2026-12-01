@@ -15,6 +15,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/runtime/node"
+	stlchannels "github.com/synnaxlabs/arc/stl/channels"
 	stlstrings "github.com/synnaxlabs/arc/stl/strings"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
@@ -58,6 +59,7 @@ type nodeImpl struct {
 	varInputs     []bool
 	stringOutputs []bool
 	strings       *stlstrings.ProgramState
+	channels      *stlchannels.ProgramState
 	// batch is nil when the node's signature does not admit vectorization.
 	batch *batchCall
 }
@@ -117,6 +119,11 @@ func (n *nodeImpl) Next(ctx node.Context) {
 	defer func() {
 		if r := recover(); r != nil {
 			ctx.ReportError(errors.Newf("WASM trap in node %s: %v", n.ir.Key, r))
+		}
+	}()
+	defer func() {
+		if err := n.channels.TakeWriteError(); err != nil {
+			ctx.ReportError(err)
 		}
 	}()
 

@@ -371,12 +371,14 @@ func (l *Layer) Run(ctx context.Context) error {
 	}
 	defer l.guard.End()
 	g, ctx := errgroup.WithContext(ctx)
+	g.Go(func() error { return l.Signals.Run(ctx) })
 	g.Go(func() error { return l.Auth.Run(ctx) })
 	g.Go(func() error { return l.License.Run(ctx) })
 	g.Go(func() error { return l.Certificate.Run(ctx) })
 	g.Go(func() error { return l.Rack.Run(ctx) })
 	g.Go(func() error { return l.Metrics.Run(ctx) })
 	g.Go(func() error { return l.Framer.Run(ctx) })
+	g.Go(func() error { return l.Driver.Run(ctx) })
 	return g.Wait()
 }
 
@@ -528,7 +530,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Channel:         l.Channel,
 		Framer:          cfg.Distribution.Framer,
 		Instrumentation: cfg.Child("signals"),
-	}); !ok(err, nil) {
+	}); !ok(err, l.Signals) {
 		return nil, err
 	}
 	if l.Framer, err = framer.OpenService(
@@ -913,6 +915,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Signals:         l.Signals,
 		ImEx:            l.ImEx,
+		Enumeration:     l.Enumeration,
 	}); !ok(err, l.ICD) {
 		return nil, err
 	}
@@ -1295,6 +1298,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			l.Channel.UntypedDeleteMigration(),
 			opcua.PasswordMigration(l.Secret),
 			opcua.CertificateMigration(l.Certificate, l.Status),
+			clearUnissuedChannelLinks(
+				l.Schematic,
+				l.Table,
+				cfg.Distribution.Channel.IssuedAtFirstOpen,
+			),
 			newArcTextMigration(parser.Config{
 				AllowDashedNames: !l.Channel.ShouldValidateNames(),
 			}),
@@ -1313,12 +1321,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		cfg.Distribution.DB,
 		l.Channel,
 	); !ok(err, nil) {
-		return nil, err
-	}
-	// The change channels send no commit before Start, so the migrations above send
-	// nothing.
-	signalsCloser, err := l.Signals.Start(ctx)
-	if !ok(err, signalsCloser) {
 		return nil, err
 	}
 	arcFactory, err := arctask.NewFactory(arctask.FactoryConfig{
