@@ -112,7 +112,7 @@ var _ = Describe("Signals", Ordered, func() {
 			Rack:    rackSvc,
 			Signals: sigs,
 		}))
-		MustOpen(sigs.Start(ctx))
+		StartRun(sigs.Run)
 	})
 
 	openStreamer := func(

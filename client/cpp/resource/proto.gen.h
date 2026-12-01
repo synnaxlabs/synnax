@@ -65,6 +65,9 @@ type_to_pb(const std::string &cpp) {
         {TYPE_MQTT_BROKER, ::service::resource::pb::TYPE_MQTT_BROKER},
         {TYPE_KAFKA_CLUSTER, ::service::resource::pb::TYPE_KAFKA_CLUSTER},
         {TYPE_SIFT_ENVIRONMENT, ::service::resource::pb::TYPE_SIFT_ENVIRONMENT},
+        {TYPE_TCP_SERVER, ::service::resource::pb::TYPE_TCP_SERVER},
+        {TYPE_UDP_SOCKET, ::service::resource::pb::TYPE_UDP_SOCKET},
+        {TYPE_SERIAL_PORT, ::service::resource::pb::TYPE_SERIAL_PORT},
     };
     auto it = kMap.find(cpp);
     if (it == kMap.end())
@@ -157,6 +160,12 @@ type_from_pb(::service::resource::pb::Type pb) {
             return {TYPE_KAFKA_CLUSTER, x::errors::NIL};
         case ::service::resource::pb::TYPE_SIFT_ENVIRONMENT:
             return {TYPE_SIFT_ENVIRONMENT, x::errors::NIL};
+        case ::service::resource::pb::TYPE_TCP_SERVER:
+            return {TYPE_TCP_SERVER, x::errors::NIL};
+        case ::service::resource::pb::TYPE_UDP_SOCKET:
+            return {TYPE_UDP_SOCKET, x::errors::NIL};
+        case ::service::resource::pb::TYPE_SERIAL_PORT:
+            return {TYPE_SERIAL_PORT, x::errors::NIL};
         default:
             return {{}, x::errors::Error("unrecognized Type protobuf value")};
     }

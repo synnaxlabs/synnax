@@ -29,6 +29,8 @@ const MESSAGE = "Minimum value must be less than maximum value";
 export interface MinMaxValueFieldsProps {
   path: deep.Path<{ range: Range }>;
   units?: string;
+  /** The mathjs unit of the range, when it converts. */
+  unit?: string;
 }
 
 /**
@@ -37,7 +39,7 @@ export interface MinMaxValueFieldsProps {
  * range is valid again. A held range stops a deploy. Leaving the channel, or a change
  * to the stored range, drops the held range.
  */
-export const MinMaxValueFields = ({ path, units }: MinMaxValueFieldsProps) => {
+export const MinMaxValueFields = ({ path, units, unit }: MinMaxValueFieldsProps) => {
   const ctx = Form.useContext();
   const lowerPath = path.range.lower;
   const upperPath = path.range.upper;
@@ -91,6 +93,7 @@ export const MinMaxValueFields = ({ path, units }: MinMaxValueFieldsProps) => {
               value={shown.lower}
               onChange={handleChange("lower")}
               endContent={units}
+              unit={unit}
               grow
               aria-label="Minimum value"
             />
@@ -108,6 +111,7 @@ export const MinMaxValueFields = ({ path, units }: MinMaxValueFieldsProps) => {
               value={shown.upper}
               onChange={handleChange("upper")}
               endContent={units}
+              unit={unit}
               grow
               aria-label="Maximum value"
             />

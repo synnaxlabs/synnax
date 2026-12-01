@@ -136,7 +136,7 @@ var _ = Describe("Service", func() {
 		s := secret.Secret{Variant: secret.StoredSecret{
 			Base: secret.Base{Name: "API token"},
 		}}
-		Expect(secrets.NewWriter(tx).Set(ctx, &s, []byte("hunter2"))).To(Succeed())
+		Expect(secrets.NewWriter(tx).Create(ctx, &s, []byte("hunter2"))).To(Succeed())
 		return s.Base().Key
 	}
 	create := func(ctx context.Context) server.Server {
@@ -219,15 +219,15 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
-		It("Should mint a key, store the server, and write an unknown status", func(
+		It("Should mint a key, store the server, and write a pending status", func(
 			ctx SpecContext,
 		) {
 			s := create(ctx)
 			Expect(s.Key).ToNot(Equal(uuid.Nil()))
 			Expect(retrieve(ctx, s.Key)).To(Equal(s))
 			st := retrieveStatus(ctx, s.Key)
-			Expect(st.Variant).To(Equal(status.VariantWarning))
-			Expect(st.Message).To(Equal("Status unknown"))
+			Expect(st.Variant).To(Equal(status.VariantInfo))
+			Expect(st.Message).To(Equal("Waiting for the Driver"))
 			Expect(st.Name).To(Equal(s.Name))
 			Expect(st.Details.Server).To(Equal(s.Key))
 			Expect(st.Details.Rack).To(Equal(s.Rack))
@@ -559,7 +559,7 @@ var _ = Describe("Service", func() {
 			Expect(retrieveStatus(ctx, s.Key).Details.Rack).To(Equal(other.Key))
 		})
 
-		It("Should write an unknown status when the status is missing", func(
+		It("Should write a pending status when the status is missing", func(
 			ctx SpecContext,
 		) {
 			s := create(ctx)
@@ -568,7 +568,7 @@ var _ = Describe("Service", func() {
 			Expect(svc.NewWriter(tx).Apply(ctx, s.Key, set("Renamed", "name"))).
 				To(BeEmpty())
 			st := retrieveStatus(ctx, s.Key)
-			Expect(st.Message).To(Equal("Status unknown"))
+			Expect(st.Message).To(Equal("Waiting for the Driver"))
 			Expect(st.Name).To(Equal("Renamed"))
 		})
 
@@ -671,7 +671,7 @@ var _ = Describe("Service", func() {
 			FileName: "token",
 			Rack:     other.Key,
 		}}
-		Expect(secrets.NewWriter(tx).Set(ctx, &file, nil)).To(Succeed())
+		Expect(secrets.NewWriter(tx).Create(ctx, &file, nil)).To(Succeed())
 		s := newServer()
 		s.Auth = server.Auth{Variant: server.BearerAuth{Token: file.Base().Key}}
 		Expect(svc.NewWriter(tx).Create(ctx, &s)).To(SatisfyAll(
