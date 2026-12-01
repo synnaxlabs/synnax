@@ -76,7 +76,7 @@ var _ = Describe("Seek bounds check", func() {
 			Expect(iter.SeekFirst(ctx)).To(BeTrue())
 			seek(iter, ctx, ts)
 			move(iter, ctx, telem.Second)
-			Expect(iter.Error()).ToNot(HaveOccurred())
+			Expect(iter.Error()).To(Succeed())
 			Expect(readStamps(iter)).To(Equal(read))
 			view := iter.View()
 			Expect(view.Start >= bounds.Start && view.End <= bounds.End).To(

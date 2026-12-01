@@ -10,7 +10,6 @@
 package relay
 
 import (
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/x/telem"
@@ -53,12 +52,4 @@ type Response struct {
 	// since its last response. The frames from this response on pass the keys of the
 	// last of them. It never leaves the Core.
 	Applied int `json:"-"`
-}
-
-func reqToStorage(req Request) cesium.StreamerRequest {
-	return cesium.StreamerRequest{Channels: req.Keys.Uint32()}
-}
-
-func resFromStorage(res cesium.StreamerResponse) Response {
-	return Response{Frame: frame.NewFromStorage(res.Frame), Group: res.Group}
 }

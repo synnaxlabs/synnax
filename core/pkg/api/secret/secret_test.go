@@ -63,7 +63,7 @@ func createSecret(ctx SpecContext, name, value string) secret.Secret {
 	GinkgoHelper()
 	s := secret.Secret{Variant: secret.StoredSecret{Base: secret.Base{Name: name}}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return svc.Secret.NewWriter(tx).Set(ctx, &s, []byte(value))
+		return svc.Secret.NewWriter(tx).Create(ctx, &s, []byte(value))
 	})).To(Succeed())
 	return s
 }
@@ -88,7 +88,7 @@ func createCertificate(ctx SpecContext) certificate.Certificate {
 		Pem:  certPEM,
 	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return svc.Certificate.NewWriter(tx).Set(ctx, &c, []byte(keyPEM))
+		return svc.Certificate.NewWriter(tx).Create(ctx, &c, []byte(keyPEM))
 	})).To(Succeed())
 	return c
 }
@@ -712,7 +712,7 @@ var _ = Describe("Service", func() {
 				Rack:            r,
 			}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Certificate.NewWriter(tx).Set(ctx, &c, nil)
+				return svc.Certificate.NewWriter(tx).Create(ctx, &c, nil)
 			})).To(Succeed())
 			return c.Base().Key
 		}

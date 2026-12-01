@@ -63,7 +63,8 @@ func PasswordMigration(secrets *secret.Service) gorp.Migration {
 			s := secret.Secret{Variant: secret.StoredSecret{
 				Base: secret.Base{Name: dev.Name + " password"},
 			}}
-			if err := secrets.NewWriter(tx).Set(ctx, &s, []byte(password)); err != nil {
+			w := secrets.NewWriter(tx)
+			if err := w.Create(ctx, &s, []byte(password)); err != nil {
 				return false, errors.Wrapf(err, "password of device %s", dev.Key)
 			}
 			conn["password"] = s.Base().Key.String()

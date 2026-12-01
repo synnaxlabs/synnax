@@ -194,7 +194,7 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Creates the servers. The Core gives each one an unknown status.
+   * Creates the servers. The Core gives each one a pending status.
    * @throws {ValidationError} if a server is invalid or its key exists, or if its rack,
    * password, or certificates do not exist.
    */

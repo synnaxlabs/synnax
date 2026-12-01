@@ -11,6 +11,7 @@ package http_test
 
 import (
 	"context"
+	"io"
 	"net"
 	"net/http"
 	"testing"
@@ -77,5 +78,6 @@ func pollHealth(url string) error {
 	if err != nil {
 		return err
 	}
-	return res.Body.Close()
+	_, err = io.Copy(io.Discard, res.Body)
+	return errors.Combine(err, res.Body.Close())
 }
