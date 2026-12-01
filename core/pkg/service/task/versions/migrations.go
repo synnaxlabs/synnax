@@ -30,14 +30,25 @@ type MigrationsConfig struct {
 	Configs config.Registry
 }
 
-// NewMigrations returns the ordered migration chain for stored tasks.
-func NewMigrations(cfg MigrationsConfig) []gorp.Migration {
+// NewInlineMigrations returns the head of the chain that NewMigrations returns. It
+// brings stored tasks to the v2 shape, which still holds each config inline. It needs
+// only the Status of cfg.
+func NewInlineMigrations(cfg MigrationsConfig) []gorp.Migration {
 	return slices.Concat(
 		[]gorp.Migration{v0.NormalizeKeys},
 		v0.NewMigrations(v0.MigrationConfig{Status: cfg.Status}),
 		[]gorp.Migration{
 			v1.Migration,
 			v2.NewMigration(v2.MigrationConfig{Status: cfg.Status}),
+		},
+	)
+}
+
+// NewMigrations returns the ordered migration chain for stored tasks.
+func NewMigrations(cfg MigrationsConfig) []gorp.Migration {
+	return slices.Concat(
+		NewInlineMigrations(cfg),
+		[]gorp.Migration{
 			v3.NewMigration(v3.MigrationConfig{
 				Status:  cfg.Status,
 				Configs: cfg.Configs,

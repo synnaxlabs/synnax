@@ -148,12 +148,12 @@ var _ = Describe("Writer", func() {
 	}
 
 	Describe("Create", func() {
-		It("Should mint a key and write an unknown status", func(ctx SpecContext) {
+		It("Should mint a key and write a pending status", func(ctx SpecContext) {
 			s := create(ctx)
 			Expect(s.Key).ToNot(Equal(uuid.Nil()))
 			Expect(retrieve(ctx, s.Key).Serial).To(Equal(uint32(1001)))
 			st := statusOf(ctx, s)
-			Expect(st.Message).To(Equal("Status unknown"))
+			Expect(st.Message).To(Equal("Waiting for the Driver"))
 			Expect(
 				st.Details,
 			).To(Equal(slave.StatusDetails{Rack: s.Rack, Slave: s.Key}))
@@ -482,7 +482,7 @@ var _ = Describe("Writer", func() {
 			Expect(statusOf(ctx, s).Details.Rack).To(Equal(other.Key))
 		})
 
-		It("Should write an unknown status when the status is missing", func(
+		It("Should write a pending status when the status is missing", func(
 			ctx SpecContext,
 		) {
 			s := create(ctx)
@@ -491,7 +491,7 @@ var _ = Describe("Writer", func() {
 				Name: "Inlet",
 			}))).To(Succeed())
 			st := statusOf(ctx, s)
-			Expect(st.Message).To(Equal("Status unknown"))
+			Expect(st.Message).To(Equal("Waiting for the Driver"))
 			Expect(st.Name).To(Equal("Inlet"))
 		})
 

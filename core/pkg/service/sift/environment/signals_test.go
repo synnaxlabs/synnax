@@ -97,7 +97,7 @@ var _ = Describe("Signals", Ordered, func() {
 				}),
 			)
 		})).To(Succeed())
-		MustOpen(sigs.Start(ctx))
+		StartRun(sigs.Run)
 	})
 
 	openStreamer := func(
@@ -134,7 +134,7 @@ var _ = Describe("Signals", Ordered, func() {
 			Base: secret.Base{Name: "Sift API key"},
 		}}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return secrets.NewWriter(tx).Set(ctx, &apiKey, []byte("key"))
+			return secrets.NewWriter(tx).Create(ctx, &apiKey, []byte("key"))
 		})).To(Succeed())
 		s := environment.Environment{
 			Key:       uuid.New(),
@@ -177,7 +177,7 @@ var _ = Describe("Signals", Ordered, func() {
 			Base: secret.Base{Name: "Sift API key"},
 		}}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return secrets.NewWriter(tx).Set(ctx, &apiKey, []byte("key"))
+			return secrets.NewWriter(tx).Create(ctx, &apiKey, []byte("key"))
 		})).To(Succeed())
 		e := environment.Environment{
 			Rack:      rackSvc.EmbeddedKey,

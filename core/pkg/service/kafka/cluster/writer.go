@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/telem"
 )
 
 // Writer creates, updates, and deletes Kafka clusters in the transaction given to
@@ -61,13 +60,7 @@ func (w Writer) setStatus(ctx context.Context, c Cluster) error {
 		Entry(&st).
 		Exec(ctx, w.tx)
 	if errors.Is(err, query.ErrNotFound) {
-		st = Status{
-			Owner:   new(c.ResourceID()),
-			Time:    telem.Now(),
-			Variant: status.VariantWarning,
-			Message: "Status unknown",
-			Details: StatusDetails{Cluster: c.Key},
-		}
+		st = status.Pending(c.ResourceID(), StatusDetails{Cluster: c.Key})
 	} else if err != nil {
 		return err
 	}
@@ -76,7 +69,7 @@ func (w Writer) setStatus(ctx context.Context, c Cluster) error {
 	return w.status.Set(ctx, &st)
 }
 
-// Create stores c and writes an unknown status when it has none. An existing status
+// Create stores c and writes a pending status when it has none. An existing status
 // takes the name and rack of c. A cluster with a nil key gets a new one. It returns a
 // validation error when a cluster is stored under the key of c, when c is invalid, has
 // no brokers, holds a duplicate broker or read, or names a rack that does not run
