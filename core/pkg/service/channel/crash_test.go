@@ -500,12 +500,11 @@ func emptyMeta(cause string, locals ...distchannel.LocalKey) []string {
 }
 
 // Each entry lists every violation that the harness finds in the channel services
-// today, under Strict, where no draw decides what a crash keeps. Cesium syncs no
-// removal and nothing sweeps, so a crash keeps the Cesium channel of each deleted
-// record. When Cesium makes its directory changes durable and syncs no file, a delete
-// that removes the Cesium data before its record delete is durable also takes the
-// samples of a record that stays, and a crash stops the open on a channel directory
-// with no meta file or with an empty one.
+// today, under Strict, where no draw decides what a crash keeps. A delete removes the
+// Cesium data after its record delete commits, and nothing sweeps, so a crash keeps the
+// Cesium channel of each deleted record. When Cesium makes its directory changes
+// durable and syncs no file, a crash also stops the open on a channel directory with no
+// meta file or with an empty one.
 var _ = DescribeTable("Crash harness on the channel services",
 	func(ctx SpecContext, dirsDurable bool, want []string) {
 		result, err := runOnCore(ctx, dirsDurable)
@@ -525,11 +524,8 @@ var _ = DescribeTable("Crash harness on the channel services",
 		[]string{
 			"R4: the engine did not recover: data_type: required\n" +
 				"index: non-indexed channel must have an index",
-			"R5: the audit failed: s1 kept its record and lost its samples",
-			"R5: the audit failed: s2 kept its record and lost its samples",
-			"R5: the audit failed: s3 kept its record and lost its samples",
-			"R5: the audit failed: s4 kept its record and lost its samples",
 		},
+		orphans(3, 5, 7, 9),
 	)),
 )
 
