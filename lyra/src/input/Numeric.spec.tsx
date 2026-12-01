@@ -333,6 +333,15 @@ describe("Input.Numeric", () => {
       expect(onChange).toHaveBeenCalledWith(0.3);
     });
 
+    it.each([
+      { typed: "2^53", expected: 2 ** 53 },
+      { typed: "123456789012345+1", expected: 123456789012346 },
+    ])("should commit the integer $typed exactly", async ({ typed, expected }) => {
+      const { onChange } = commit(typed);
+      await settle();
+      expect(onChange).toHaveBeenCalledWith(expected);
+    });
+
     it("should revert a value in a unit that does not convert", async () => {
       const { onChange, input } = commit("5 ms", "Hz");
       await settle();

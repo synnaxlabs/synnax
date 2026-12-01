@@ -22,8 +22,10 @@ const parseNumber = (raw: string): number | null => {
   return raw.trim() !== "" && Number.isFinite(n) ? n : null;
 };
 
-// Drops binary float error such as 3 * 0.1 = 0.30000000000000004.
-const trimFloatError = (v: number): number => Number(v.toPrecision(12));
+// Drops binary float error such as 3 * 0.1 = 0.30000000000000004. An integer has none,
+// and trimming it would drop the digits past the twelfth.
+const trimFloatError = (v: number): number =>
+  Number.isInteger(v) ? v : Number(v.toPrecision(12));
 
 // mathjs is heavy and only an expression or a unit needs it, so it loads on demand.
 // A value with a unit converts to the input's unit. It is invalid when the input has no
