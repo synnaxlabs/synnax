@@ -119,7 +119,6 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		apisession.RetrieveResponse,
 	]{}
 	t.AuthMethods = noop.UnaryServer[struct{}, auth.MethodsResponse]{}
-	t.AuthChangePassword = noop.UnaryServer[apipassword.ChangeRequest, struct{}]{}
 	t.AuthOIDCLink = noop.UnaryServer[apioidc.LinkRequest, apioidc.LinkResponse]{}
 	t.AuthOIDCRetrieve = noop.UnaryServer[
 		apioidc.RetrieveRequest,

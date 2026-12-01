@@ -197,15 +197,6 @@ type Hash struct {
 	proven *auth.Identity
 }
 
-// Proven returns the identity whose password the caller proved before the hash, and
-// false when no proof came before it.
-func (h Hash) Proven() (auth.Identity, bool) {
-	if h.proven == nil {
-		return auth.Identity{}, false
-	}
-	return *h.proven, true
-}
-
 // check returns auth.ErrInvalidCredentials when a proof came before h and stored is no
 // longer the password it proved.
 func (h Hash) check(stored Password) error {
