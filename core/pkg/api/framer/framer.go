@@ -223,7 +223,14 @@ func (s *Service) Delete(
 	}); err != nil {
 		return struct{}{}, err
 	}
-	return struct{}{}, s.internal.DeleteTimeRange(ctx, keys, req.Bounds)
+	// A virtual channel stores no data, so a delete leaves it out.
+	var stored channel.Keys
+	for _, c := range resChannels {
+		if !c.Virtual {
+			stored = append(stored, c.Key())
+		}
+	}
+	return struct{}{}, s.internal.DeleteTimeRange(ctx, stored, req.Bounds)
 }
 
 // ReadRequest requests every sample in TimeRanges for the given channels.
