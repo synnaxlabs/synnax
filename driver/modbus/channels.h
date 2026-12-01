@@ -67,9 +67,6 @@ inline bool is_register_type(const x::telem::DataType &dt) {
     );
 }
 
-/// @brief the most characters a string channel can hold, so that it fits in one read.
-constexpr std::size_t MAX_STRING_LENGTH = std::size_t{2} * MODBUS_MAX_READ_REGISTERS;
-
 /// @brief configuration to read a value, a string, or one bit from a holding or input
 /// register.
 struct InputRegister final : Input {

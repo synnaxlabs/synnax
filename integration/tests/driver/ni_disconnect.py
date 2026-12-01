@@ -26,10 +26,9 @@ import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-import nisyscfg
-
 import synnax as sy
 from framework.utils import hold
+from tests.driver import ni_syscfg
 from tests.driver.ni_read import NIDigitalRead, NIReadCurrentVoltage
 from tests.driver.ni_task import retrieve_present_device
 from tests.driver.ni_write import NIDigitalWrite
@@ -73,45 +72,21 @@ def _export_ni_config() -> str:
     """Export the full NI MAX config to a temp file, return the path."""
     fd, path = tempfile.mkstemp(suffix=".ini")
     os.close(fd)
-    with nisyscfg.Session() as session:
-        session._library.ExportConfiguration(
-            session._session,
-            path.encode(),
-            b"",
-            1,  # overwriteIfExists = True
-        )
+    with ni_syscfg.Session() as session:
+        session.export_config(path)
     return path
 
 
 def _import_ni_config(ini_path: str) -> None:
     """Import an NI MAX config from a file."""
-    with nisyscfg.Session() as session:
-        detailed_result = ctypes.POINTER(ctypes.c_char)()
-        status = session._library.ImportConfiguration(
-            session._session,
-            ini_path.encode(),
-            b"",
-            nisyscfg.enums.ImportMode.MERGE_ITEMS,
-            ctypes.byref(detailed_result),
-        )
-        if status != 0:
-            raise RuntimeError(
-                f"NISysCfgImportConfiguration failed with status {status}"
-            )
+    with ni_syscfg.Session() as session:
+        session.import_config(ini_path)
 
 
 def _delete_ni_device(device_name: str) -> None:
     """Delete a simulated device from NI MAX via NI System Configuration."""
-    with nisyscfg.Session() as session:
-        filt = session.create_filter()
-        filt.is_simulated = True
-        for resource in session.find_hardware(filt):
-            if resource.expert_user_alias[0] == device_name:
-                resource.delete(
-                    nisyscfg.enums.DeleteValidationMode.DELETE_ITEM_AND_ANY_DEPENDENCIES
-                )
-                return
-    raise RuntimeError(f"Simulated device '{device_name}' not found in NI MAX")
+    with ni_syscfg.Session() as session:
+        session.delete_simulated(device_name)
 
 
 @dataclass

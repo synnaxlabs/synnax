@@ -506,6 +506,7 @@ func (f *Factory) configureScan(t task.Task) (*driver.ScanTask, bool, error) {
 			Scanner:            environmentScanner{cfg: f.cfg},
 			DB:                 f.cfg.DB,
 			Status:             f.cfg.Status,
+			Channel:            f.cfg.Channel,
 			Resources:          environmentResources(f.cfg.Environments, t.Rack),
 			ReachableMessage:   "Connected to Sift",
 			UnreachableMessage: "Failed to connect to Sift",

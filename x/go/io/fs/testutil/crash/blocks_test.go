@@ -147,7 +147,10 @@ func (b *looseBlocks) open(_ context.Context, fs xfs.FS) (crash.Engine, error) {
 		return nil, err
 	}
 	if _, image := fs.(*fault.FS); !image {
-		return &loose{f: f, looseBlocks: b}, fs.SyncDir("")
+		if err = fs.SyncDir(""); err != nil {
+			return nil, errors.Combine(err, f.Close())
+		}
+		return &loose{f: f, looseBlocks: b}, nil
 	}
 	block := make([]byte, blockSize)
 	if _, err = f.ReadAt(block, 0); err != nil && !errors.Is(err, io.EOF) {

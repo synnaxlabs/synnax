@@ -491,7 +491,6 @@ func (s *Service) retrieveMissingIndexes(
 }
 
 type (
-	IteratorCommand         = framer.IteratorCommand
 	IteratorResponseVariant = framer.IteratorResponseVariant
 	IteratorRequest         = framer.IteratorRequest
 	IteratorResponse        = framer.IteratorResponse

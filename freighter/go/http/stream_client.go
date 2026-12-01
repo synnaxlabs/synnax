@@ -140,7 +140,10 @@ func (s *streamClient[RQ, RS]) Stream(
 			return oCtx, nil
 		}),
 	)
-	return stream, err
+	if err != nil {
+		return nil, err
+	}
+	return stream, nil
 }
 
 func ctxToHeaders(ctx freighter.Context) http.Header {

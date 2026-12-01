@@ -82,7 +82,6 @@ type LayerConfig = config.LayerConfig
 
 type Transport struct {
 	// AUTH
-	AuthLogin           freighter.UnaryServer[session.LoginRequest, session.LoginResponse]
 	AuthMethods         freighter.UnaryServer[struct{}, auth.MethodsResponse]
 	AuthChangePassword  freighter.UnaryServer[password.ChangeRequest, struct{}]
 	AuthSessionCreate   freighter.UnaryServer[session.CreateRequest, session.CreateResponse]
@@ -514,7 +513,6 @@ func (l *Layer) BindTo(t Transport) {
 
 	freighter.UseOnAll(
 		insecureMiddleware,
-		t.AuthLogin,
 		t.AuthMethods,
 		t.AuthSessionCreate,
 		t.ConnectivityCheck,
@@ -821,7 +819,6 @@ func (l *Layer) BindTo(t Transport) {
 	db := l.config.Distribution.DB
 
 	// AUTH
-	t.AuthLogin.BindHandler(l.Session.Login)
 	t.AuthMethods.BindHandler(l.Auth.Methods)
 	t.AuthChangePassword.BindHandler(bind.WritePrepared(
 		l.binder,
@@ -1212,7 +1209,6 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Auth:     cfg.Service.Auth,
 		Password: cfg.Service.Password,
 		User:     cfg.Service.User,
-		Identity: cfg.Distribution.Identity,
 	}); err != nil {
 		return nil, err
 	}

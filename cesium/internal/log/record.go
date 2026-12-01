@@ -325,7 +325,10 @@ func decodeCut(b []byte, set bool, c *Cut) (*Cut, error) {
 		Offset:    binary.LittleEndian.Uint32(b[8:]),
 		Alignment: binary.LittleEndian.Uint64(b[16:]),
 	}
-	return c, zeros("tombstone", b[12:16])
+	if err := zeros("tombstone", b[12:16]); err != nil {
+		return nil, err
+	}
+	return c, nil
 }
 
 func (r *Tombstone) decode(b []byte) error {
