@@ -184,7 +184,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	s.mu.externalNonVirtualSet.Insert(KeysFromChannels(externalNonVirtualChannels)...)
-	cfg.Framer.SetChannelResolver(s.Resolver())
+	cfg.Framer.SetChannelResolver(distributionResolver{svc: s})
 	return s, nil
 }
 
@@ -361,10 +361,6 @@ func (r distributionResolver) Resolve(
 	}
 	return records, nil
 }
-
-// Resolver returns the resolver the distribution framer uses for the records of free
-// and virtual channels.
-func (s *Service) Resolver() channel.Resolver { return distributionResolver{svc: s} }
 
 // NewWriter returns a Writer scoped to tx.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {

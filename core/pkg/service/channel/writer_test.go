@@ -2417,7 +2417,7 @@ var _ = Describe("Writer", func() {
 					))
 				},
 			)
-			It("Should resolve a channel while a transaction holds the lock", func(
+			It("Should open a writer while a transaction holds the lock", func(
 				ctx SpecContext,
 			) {
 				virtual := createVirtual(ctx)
@@ -2428,17 +2428,7 @@ var _ = Describe("Writer", func() {
 				}
 				tx := DeferClose(db.OpenTx())
 				Expect(svc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
-				resolved := make(chan map[distchannel.Key]distchannel.Channel, 1)
-				go func() {
-					defer GinkgoRecover()
-					resolved <- MustSucceed(
-						svc.Resolver().Resolve(ctx, channel.Keys{virtual.Key()}),
-					)
-				}()
-				var records map[distchannel.Key]distchannel.Channel
-				Eventually(resolved).Should(Receive(&records))
-				Expect(records).To(HaveKey(virtual.Key()))
-				Expect(records[virtual.Key()].Virtual).To(BeTrue())
+				Eventually(openAsync(ctx, virtual.Key())).Should(Receive(BeNil()))
 			})
 		})
 		It("Should rename the record", func(ctx SpecContext) {
