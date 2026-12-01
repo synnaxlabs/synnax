@@ -202,6 +202,32 @@ abs_i32_sub_xc(abs_func_i32_a) -> abs_func_i32_sub_xc
 abs_i32_mul_xc(abs_func_i32_a) -> abs_func_i32_mul_xc
 abs_i32_div_xc(abs_func_i32_a) -> abs_func_i32_div_xc
 
+// ─────────────────────── math.abs (flow, signed minimum) ────────────
+
+math.abs(abs_flow_i8_min_in) -> abs_flow_i8_min_out
+math.abs(abs_flow_i16_min_in) -> abs_flow_i16_min_out
+math.abs(abs_flow_i32_min_in) -> abs_flow_i32_min_out
+math.abs(abs_flow_i64_min_in) -> abs_flow_i64_min_out
+math.abs(abs_flow_i8_min_a - 1) -> abs_flow_i8_min_xc
+math.abs(abs_flow_i16_min_a - 1) -> abs_flow_i16_min_xc
+math.abs(abs_flow_i32_min_a - 1) -> abs_flow_i32_min_xc
+math.abs(abs_flow_i64_min_a - 1) -> abs_flow_i64_min_xc
+
+// ─────────────────────── math.abs (func, signed minimum) ────────────
+
+abs_i8(abs_func_i8_min_in) -> abs_func_i8_min_out
+abs_i16(abs_func_i16_min_in) -> abs_func_i16_min_out
+abs_i32(abs_func_i32_min_in) -> abs_func_i32_min_out
+abs_i64(abs_func_i64_min_in) -> abs_func_i64_min_out
+func abs_i8_min_xc(a chan i8) i8 { return math.abs(a - 1) }
+func abs_i16_min_xc(a chan i16) i16 { return math.abs(a - 1) }
+func abs_i32_min_xc(a chan i32) i32 { return math.abs(a - 1) }
+func abs_i64_min_xc(a chan i64) i64 { return math.abs(a - 1) }
+abs_i8_min_xc(abs_func_i8_min_a) -> abs_func_i8_min_xc
+abs_i16_min_xc(abs_func_i16_min_a) -> abs_func_i16_min_xc
+abs_i32_min_xc(abs_func_i32_min_a) -> abs_func_i32_min_xc
+abs_i64_min_xc(abs_func_i64_min_a) -> abs_func_i64_min_xc
+
 """
 
 
@@ -368,6 +394,51 @@ ABS_EXPR_OUTPUTS = [
     ChannelValue("abs_func_i32_div_xc", sy.DataType.INT32, 3),
 ]
 
+I8_MIN = -(2**7)
+I16_MIN = -(2**15)
+I32_MIN = -(2**31)
+I64_MIN = -(2**63)
+
+# math.abs of the minimum of a signed type, which wraps and stays the minimum
+ABS_MIN_INPUTS = [
+    ChannelValue("abs_flow_i8_min_in", sy.DataType.INT8, I8_MIN),
+    ChannelValue("abs_flow_i8_min_a", sy.DataType.INT8, I8_MIN + 1),
+    ChannelValue("abs_flow_i16_min_in", sy.DataType.INT16, I16_MIN),
+    ChannelValue("abs_flow_i16_min_a", sy.DataType.INT16, I16_MIN + 1),
+    ChannelValue("abs_flow_i32_min_in", sy.DataType.INT32, I32_MIN),
+    ChannelValue("abs_flow_i32_min_a", sy.DataType.INT32, I32_MIN + 1),
+    ChannelValue("abs_flow_i64_min_in", sy.DataType.INT64, I64_MIN),
+    ChannelValue("abs_flow_i64_min_a", sy.DataType.INT64, I64_MIN + 1),
+    ChannelValue("abs_func_i8_min_in", sy.DataType.INT8, I8_MIN),
+    ChannelValue("abs_func_i8_min_a", sy.DataType.INT8, I8_MIN + 1),
+    ChannelValue("abs_func_i16_min_in", sy.DataType.INT16, I16_MIN),
+    ChannelValue("abs_func_i16_min_a", sy.DataType.INT16, I16_MIN + 1),
+    ChannelValue("abs_func_i32_min_in", sy.DataType.INT32, I32_MIN),
+    ChannelValue("abs_func_i32_min_a", sy.DataType.INT32, I32_MIN + 1),
+    ChannelValue("abs_func_i64_min_in", sy.DataType.INT64, I64_MIN),
+    ChannelValue("abs_func_i64_min_a", sy.DataType.INT64, I64_MIN + 1),
+]
+
+# In out, the channel holds the minimum. In xc, the Arc code subtracts 1 to reach it.
+ABS_MIN_OUTPUTS = [
+    ChannelValue("abs_flow_i8_min_out", sy.DataType.INT8, I8_MIN),
+    ChannelValue("abs_flow_i8_min_xc", sy.DataType.INT8, I8_MIN),
+    ChannelValue("abs_flow_i16_min_out", sy.DataType.INT16, I16_MIN),
+    ChannelValue("abs_flow_i16_min_xc", sy.DataType.INT16, I16_MIN),
+    ChannelValue("abs_flow_i32_min_out", sy.DataType.INT32, I32_MIN),
+    ChannelValue("abs_flow_i32_min_xc", sy.DataType.INT32, I32_MIN),
+    ChannelValue("abs_flow_i64_min_out", sy.DataType.INT64, I64_MIN),
+    ChannelValue("abs_flow_i64_min_xc", sy.DataType.INT64, I64_MIN),
+    ChannelValue("abs_func_i8_min_out", sy.DataType.INT8, I8_MIN),
+    ChannelValue("abs_func_i8_min_xc", sy.DataType.INT8, I8_MIN),
+    ChannelValue("abs_func_i16_min_out", sy.DataType.INT16, I16_MIN),
+    ChannelValue("abs_func_i16_min_xc", sy.DataType.INT16, I16_MIN),
+    ChannelValue("abs_func_i32_min_out", sy.DataType.INT32, I32_MIN),
+    ChannelValue("abs_func_i32_min_xc", sy.DataType.INT32, I32_MIN),
+    ChannelValue("abs_func_i64_min_out", sy.DataType.INT64, I64_MIN),
+    ChannelValue("abs_func_i64_min_xc", sy.DataType.INT64, I64_MIN),
+]
+
 STAT_VIRTUAL_INPUTS = [
     "stat_in",
     "stat_count_in",
@@ -463,10 +534,10 @@ class StlMath(ArcCase):
             create_virtual_channel(self.client, c.in_ch, data_type=c.dtype)
             create_indexed_pair(self.client, c.out_ch, data_type=c.dtype)
             self.subscribe_channels += [c.in_ch, c.out_ch]
-        for i in ABS_EXPR_INPUTS:
+        for i in ABS_EXPR_INPUTS + ABS_MIN_INPUTS:
             create_virtual_channel(self.client, i.ch, data_type=i.dtype)
             self.subscribe_channels.append(i.ch)
-        for o in ABS_EXPR_OUTPUTS:
+        for o in ABS_EXPR_OUTPUTS + ABS_MIN_OUTPUTS:
             create_indexed_pair(self.client, o.ch, data_type=o.dtype)
             self.subscribe_channels.append(o.ch)
 
@@ -502,6 +573,7 @@ class StlMath(ArcCase):
         self._verify_arithmetic_ops()
         self._verify_abs()
         self._verify_abs_expressions()
+        self._verify_abs_minimum()
         self._verify_stat_basic()
         self._verify_stat_count_window()
         self._verify_stat_count_window_negative()
@@ -576,6 +648,15 @@ class StlMath(ArcCase):
             self.log(f"Writing {i.val} to {i.ch}")
             self.writer.write(i.ch, i.val)
         for o in ABS_EXPR_OUTPUTS:
+            self.log(f"[{o.ch}] Expecting {o.val}")
+            self.wait_for_eq(o.ch, o.val)
+
+    def _verify_abs_minimum(self) -> None:
+        self.log("=== math.abs of a signed minimum ===")
+        for i in ABS_MIN_INPUTS:
+            self.log(f"Writing {i.val} to {i.ch}")
+            self.writer.write(i.ch, i.val)
+        for o in ABS_MIN_OUTPUTS:
             self.log(f"[{o.ch}] Expecting {o.val}")
             self.wait_for_eq(o.ch, o.val)
 
