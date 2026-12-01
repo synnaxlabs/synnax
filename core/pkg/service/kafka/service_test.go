@@ -121,11 +121,12 @@ var _ = Describe("Service", func() {
 			secret.ServiceConfig{EncryptionKey: secret.NewEncryptionKey()},
 		)
 		svc = MustOpen(kafka.OpenService(ctx, kafka.ServiceConfig{
-			DB:      db,
-			Channel: channels,
-			ICD:     icds,
-			Status:  statuses,
-			Secret:  secrets,
+			DB:          db,
+			Channel:     channels,
+			ICD:         icds,
+			Enumeration: enumerations,
+			Status:      statuses,
+			Secret:      secrets,
 			Certificate: MustOpen(
 				certificate.OpenService(ctx, certificate.ServiceConfig{
 					DB:      db,
@@ -165,6 +166,7 @@ var _ = Describe("Service", func() {
 			Entry("db", "db"),
 			Entry("channel", "channel"),
 			Entry("ICD", "icd"),
+			Entry("enumeration", "enumeration"),
 			Entry("status", "status"),
 			Entry("secret", "secret"),
 			Entry("certificate", "certificate"),

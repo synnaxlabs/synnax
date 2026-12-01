@@ -18,15 +18,138 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
+	v1 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v1"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v3"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	taskv3 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v3"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+var _ = Describe("ReadMigration", func() {
+	It("Should give a read field with enum values states of an enumeration it creates",
+		func(ctx SpecContext) {
+			node := testutil.NewNode(ctx)
+			db := node.DB
+			old := v1.ReadConfig{
+				Key: uuid.New(),
+				Entries: []v1.ReadEntry{{Variant: v1.PlainReadEntry{
+					BaseReadEntry: v1.BaseReadEntry{Key: "e1"},
+					Topic:         "plant/tank",
+					Fields: []v1.ReadField{{
+						Key:      "f1",
+						Name:     "level",
+						Pointer:  "/level",
+						DataType: telem.Float64T,
+						EnumValues: []payload.EnumEntry{
+							{Label: "LOW", Value: 1},
+							{Label: "HIGH", Value: 2},
+						},
+					}},
+				}}},
+			}
+			Expect(gorp.WrapWriter[uuid.UUID, v1.ReadConfig](db).Set(ctx, old)).
+				To(Succeed())
+			Expect(gorp.WrapWriter[taskv3.Key, taskv3.Task](db).Set(ctx, taskv3.Task{
+				Key:  old.Key,
+				Name: "Tank",
+				Type: "mqtt_read",
+			})).To(Succeed())
+			MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
+			statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+			enumerations := MustOpen(enumeration.OpenService(
+				ctx,
+				enumeration.ServiceConfig{DB: db},
+			))
+			icds := MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
+				DB:          db,
+				ImEx:        imex.NewService(),
+				Enumeration: enumerations,
+			}))
+			roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
+			racks := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+				DB:         db,
+				HostKey:    node.Identity.HostKey,
+				Status:     statuses,
+				DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roles)),
+			}))
+			secrets := secrettestutil.OpenService(
+				ctx,
+				db,
+				secret.ServiceConfig{EncryptionKey: secret.NewEncryptionKey()},
+			)
+			MustOpen(mqtt.OpenService(ctx, mqtt.ServiceConfig{
+				DB: db,
+				Channel: MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
+					Channel: node.Channel,
+					TS:      node.Storage.TS,
+					DB:      db,
+					HostKey: node.Identity.HostKey,
+					Status:  statuses,
+				})),
+				ICD:         icds,
+				Enumeration: enumerations,
+				Status:      statuses,
+				Secret:      secrets,
+				Certificate: MustOpen(
+					certificate.OpenService(ctx, certificate.ServiceConfig{
+						DB:      db,
+						Secret:  secrets,
+						Status:  statuses,
+						Rack:    racks.EmbeddedKey,
+						HostKey: 1,
+					}),
+				),
+				Rack: racks,
+			}))
+			var cfg mqtt.ReadConfig
+			Expect(gorp.NewRetrieve[uuid.UUID, mqtt.ReadConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, mqtt.ReadConfig](old.Key)).
+				Entry(&cfg).
+				Exec(ctx, db)).To(Succeed())
+			plain, ok := cfg.Entries[0].Variant.(mqtt.PlainReadEntry)
+			Expect(ok).To(BeTrue())
+			var ic icd.ICD
+			Expect(icds.NewRetrieve().
+				Where(icd.MatchKeys(plain.ICD)).
+				Entry(&ic).
+				Exec(ctx, db)).To(Succeed())
+			level := ic.Messages[0].Payload.Variant.(icd.JSONPayload).Fields[0]
+			st := icd.StatesOf(level)
+			Expect(st).ToNot(BeNil())
+			var made enumeration.Enumeration
+			Expect(enumerations.NewRetrieve().
+				Where(enumeration.MatchKeys(st.Enumeration)).
+				Entry(&made).
+				Exec(ctx, db)).To(Succeed())
+			Expect(made.Name).To(Equal("Tank: level"))
+			Expect(made.Entries).To(HaveExactElements(
+				SatisfyAll(HaveField("Value", 1.0), HaveField("Name", "LOW")),
+				SatisfyAll(HaveField("Value", 2.0), HaveField("Name", "HIGH")),
+			))
+			Expect(st.Words).To(Equal([]icd.Word{
+				{Text: "LOW", Entry: made.Entries[0].Key},
+				{Text: "HIGH", Entry: made.Entries[1].Key},
+			}))
+		},
+	)
+})
 
 var _ = Describe("ICDMigration", func() {
 	var (
@@ -49,8 +172,8 @@ var _ = Describe("ICDMigration", func() {
 	})
 
 	// stage stores a config that the task named name owns, with its plain target staged
-	// as v3.WriteMigration stages it.
-	stage := func(ctx SpecContext, name string) uuid.UUID {
+	// as v3.WriteMigration stages it. Its channel has enums as its enum values.
+	stage := func(ctx SpecContext, name string, enums ...payload.EnumEntry) uuid.UUID {
 		GinkgoHelper()
 		key := uuid.New()
 		Expect(gorp.WrapWriter[uuid.UUID, mqtt.WriteConfig](db).Set(
@@ -63,9 +186,10 @@ var _ = Describe("ICDMigration", func() {
 				Topic: "plant/valve/set",
 				Qos:   v3.QoSAtLeastOnce,
 				Channel: v3.ChannelField{
-					Pointer:  "/value",
-					JSONType: payload.JSONTypeNumber,
-					DataType: telem.Float64T,
+					Pointer:    "/value",
+					JSONType:   payload.JSONTypeNumber,
+					DataType:   telem.Float64T,
+					EnumValues: enums,
 				},
 			}},
 		}))
@@ -111,4 +235,33 @@ var _ = Describe("ICDMigration", func() {
 			Expect(ic.Messages[0].Name).To(Equal("plant/valve/set"))
 		},
 	)
+
+	It("Should give a staged channel with enum values states", func(ctx SpecContext) {
+		key := stage(
+			ctx,
+			"Valves",
+			payload.EnumEntry{Label: "OPEN", Value: 1},
+			payload.EnumEntry{Label: "SHUT", Value: 0},
+		)
+		Expect(run(ctx)).To(Succeed())
+		plain, ok := read(ctx, key).Targets[0].Variant.(mqtt.PlainWriteTarget)
+		Expect(ok).To(BeTrue())
+		var ic icd.ICD
+		Expect(icdSvc.NewRetrieve().
+			Where(icd.MatchKeys(plain.ICD)).
+			Entry(&ic).
+			Exec(ctx, db)).To(Succeed())
+		st := icd.StatesOf(ic.Messages[0].Payload.Variant.(icd.JSONPayload).Fields[0])
+		Expect(st).ToNot(BeNil())
+		var made enumeration.Enumeration
+		Expect(enumerationSvc.NewRetrieve().
+			Where(enumeration.MatchKeys(st.Enumeration)).
+			Entry(&made).
+			Exec(ctx, db)).To(Succeed())
+		Expect(made.Name).To(Equal("Valves: value"))
+		Expect(st.Words).To(Equal([]icd.Word{
+			{Text: "OPEN", Entry: made.Entries[0].Key},
+			{Text: "SHUT", Entry: made.Entries[1].Key},
+		}))
+	})
 })

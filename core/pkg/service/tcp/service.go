@@ -176,7 +176,7 @@ func (s *Service) checkRead(
 	snap gorp.Snapshot,
 	cfg *ReadConfig,
 ) error {
-	return s.reads.Check(ctx, snap, read.Entries(cfg.Entries), nil)
+	return s.reads.Check(ctx, snap, read.Entries(cfg.Entries), nil, nil)
 }
 
 // checkReadStart checks cfg as checkRead does, and that each message of an entry with
@@ -231,7 +231,7 @@ func (s *Service) checkWrite(
 	snap gorp.Snapshot,
 	cfg *WriteConfig,
 ) error {
-	return s.writes.Check(ctx, snap, write.Targets(cfg.Targets), nil)
+	return s.writes.Check(ctx, snap, write.Targets(cfg.Targets), nil, nil)
 }
 
 // hashWrite writes to h the framing and the payload of the ICD message that each

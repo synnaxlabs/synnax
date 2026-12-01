@@ -44,11 +44,12 @@ var _ = Describe("Service", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		svc = MustOpen(http.OpenService(ctx, http.ServiceConfig{
-			DB:      db,
-			Channel: channelSvc,
-			ICD:     icdSvc,
-			Status:  statusSvc,
-			Secret:  secretSvc,
+			DB:          db,
+			Channel:     channelSvc,
+			ICD:         icdSvc,
+			Enumeration: enumerationSvc,
+			Status:      statusSvc,
+			Secret:      secretSvc,
 		}))
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
 			DB:     db,
@@ -62,11 +63,12 @@ var _ = Describe("Service", func() {
 			"Should reject a config with a missing service",
 			func(ctx SpecContext, unset func(*http.ServiceConfig), msg string) {
 				cfg := http.ServiceConfig{
-					DB:      db,
-					Channel: channelSvc,
-					ICD:     icdSvc,
-					Status:  statusSvc,
-					Secret:  secretSvc,
+					DB:          db,
+					Channel:     channelSvc,
+					ICD:         icdSvc,
+					Enumeration: enumerationSvc,
+					Status:      statusSvc,
+					Secret:      secretSvc,
 				}
 				unset(&cfg)
 				Expect(http.OpenService(ctx, cfg)).Error().To(MatchError(msg))
@@ -85,6 +87,11 @@ var _ = Describe("Service", func() {
 				"icd",
 				func(c *http.ServiceConfig) { c.ICD = nil },
 				"icd: must be non-nil",
+			),
+			Entry(
+				"enumeration",
+				func(c *http.ServiceConfig) { c.Enumeration = nil },
+				"enumeration: must be non-nil",
 			),
 			Entry(
 				"status",
@@ -109,19 +116,21 @@ var _ = Describe("Service", func() {
 				}}}
 				Expect(gorp.WrapWriter[uuid.UUID, v4.WriteConfig](db).Set(ctx, old)).
 					To(Succeed())
+				enumerations := MustOpen(enumeration.OpenService(
+					ctx,
+					enumeration.ServiceConfig{DB: db},
+				))
 				MustOpen(http.OpenService(ctx, http.ServiceConfig{
 					DB:      db,
 					Channel: channelSvc,
 					ICD: MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
-						DB:   db,
-						ImEx: imex.NewService(),
-						Enumeration: MustOpen(enumeration.OpenService(
-							ctx,
-							enumeration.ServiceConfig{DB: db},
-						)),
+						DB:          db,
+						ImEx:        imex.NewService(),
+						Enumeration: enumerations,
 					})),
-					Status: statusSvc,
-					Secret: secretSvc,
+					Enumeration: enumerations,
+					Status:      statusSvc,
+					Secret:      secretSvc,
 				}))
 				_, closer := MustSucceed2(db.Get(v5.StagedWriteFieldsKVKey(old.Key)))
 				Expect(closer.Close()).To(Succeed())
@@ -137,19 +146,21 @@ var _ = Describe("Service", func() {
 				statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 					DB: db,
 				}))
+				enumerations := MustOpen(enumeration.OpenService(
+					ctx,
+					enumeration.ServiceConfig{DB: db},
+				))
 				svc := MustOpen(http.OpenService(ctx, http.ServiceConfig{
 					DB:      db,
 					Channel: channelSvc,
 					ICD: MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
-						DB:   db,
-						ImEx: imex.NewService(),
-						Enumeration: MustOpen(enumeration.OpenService(
-							ctx,
-							enumeration.ServiceConfig{DB: db},
-						)),
+						DB:          db,
+						ImEx:        imex.NewService(),
+						Enumeration: enumerations,
 					})),
-					Status: statuses,
-					Secret: secretSvc,
+					Enumeration: enumerations,
+					Status:      statuses,
+					Secret:      secretSvc,
 				}))
 				row := v2.Task{
 					Key:  uuid.New(),

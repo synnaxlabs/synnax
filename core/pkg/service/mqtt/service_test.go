@@ -64,13 +64,14 @@ var _ = Describe("Service", func() {
 			HostKey: node.Identity.HostKey,
 			Status:  statuses,
 		}))
+		enumerations := MustOpen(enumeration.OpenService(
+			ctx,
+			enumeration.ServiceConfig{DB: db},
+		))
 		icds = MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
-			DB:   db,
-			ImEx: imex.NewService(),
-			Enumeration: MustOpen(enumeration.OpenService(
-				ctx,
-				enumeration.ServiceConfig{DB: db},
-			)),
+			DB:          db,
+			ImEx:        imex.NewService(),
+			Enumeration: enumerations,
 		}))
 		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
 		racks := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
@@ -85,11 +86,12 @@ var _ = Describe("Service", func() {
 			secret.ServiceConfig{EncryptionKey: secret.NewEncryptionKey()},
 		)
 		svc = MustOpen(mqtt.OpenService(ctx, mqtt.ServiceConfig{
-			DB:      db,
-			Channel: channels,
-			ICD:     icds,
-			Status:  statuses,
-			Secret:  secrets,
+			DB:          db,
+			Channel:     channels,
+			ICD:         icds,
+			Enumeration: enumerations,
+			Status:      statuses,
+			Secret:      secrets,
 			Certificate: MustOpen(
 				certificate.OpenService(ctx, certificate.ServiceConfig{
 					DB:      db,
@@ -129,6 +131,7 @@ var _ = Describe("Service", func() {
 			Entry("db", "db"),
 			Entry("channel", "channel"),
 			Entry("ICD", "icd"),
+			Entry("enumeration", "enumeration"),
 			Entry("status", "status"),
 			Entry("secret", "secret"),
 			Entry("certificate", "certificate"),

@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -33,6 +34,7 @@ import (
 	v3 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v3"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	xhttp "github.com/synnaxlabs/x/http"
+	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -51,20 +53,22 @@ var _ = Describe("Task migration", func() {
 		StartRun(db.Run)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+		enumerations := MustOpen(enumeration.OpenService(
+			ctx,
+			enumeration.ServiceConfig{DB: db},
+		))
 		icds := MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
-			DB:   db,
-			ImEx: imex.NewService(),
-			Enumeration: MustOpen(enumeration.OpenService(
-				ctx,
-				enumeration.ServiceConfig{DB: db},
-			)),
+			DB:          db,
+			ImEx:        imex.NewService(),
+			Enumeration: enumerations,
 		}))
 		svc := MustOpen(http.OpenService(ctx, http.ServiceConfig{
-			DB:      db,
-			Channel: channelSvc,
-			ICD:     icds,
-			Status:  statusSvc,
-			Secret:  secretSvc,
+			DB:          db,
+			Channel:     channelSvc,
+			ICD:         icds,
+			Enumeration: enumerations,
+			Status:      statusSvc,
+			Secret:      secretSvc,
 		}))
 		Expect(gorp.NewCreate[v2.Key, v2.Task]().Entry(&t).Exec(ctx, db)).
 			To(Succeed())
@@ -166,6 +170,40 @@ var _ = Describe("Task migration", func() {
 	)
 })
 
+// expectStates checks that f has a word for each of labels, in order, and that the
+// enumeration of its words, named name, holds an entry for each of values.
+func expectStates(
+	ctx context.Context,
+	f icd.JSONField,
+	name string,
+	labels []string,
+	values []float64,
+) {
+	GinkgoHelper()
+	st := icd.StatesOf(f)
+	Expect(st).ToNot(BeNil())
+	var made enumeration.Enumeration
+	Expect(enumerationSvc.NewRetrieve().
+		Where(enumeration.MatchKeys(st.Enumeration)).
+		Entry(&made).
+		Exec(ctx, db)).To(Succeed())
+	Expect(made.Name).To(Equal(name))
+	Expect(lo.Map(made.Entries, func(e enumeration.Entry, _ int) float64 {
+		return e.Value
+	})).To(Equal(values))
+	Expect(lo.Map(st.Words, func(w icd.Word, _ int) string { return w.Text })).
+		To(Equal(labels))
+}
+
+// retrieveICD returns the ICD with key.
+func retrieveICD(ctx context.Context, key icd.Key) icd.ICD {
+	GinkgoHelper()
+	var ic icd.ICD
+	Expect(icdSvc.NewRetrieve().Where(icd.MatchKeys(key)).Entry(&ic).Exec(ctx, db)).
+		To(Succeed())
+	return ic
+}
+
 var _ = Describe("ICDMigration", func() {
 	var (
 		svc *http.Service
@@ -180,11 +218,12 @@ var _ = Describe("ICDMigration", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		svc = MustOpen(http.OpenService(ctx, http.ServiceConfig{
-			DB:      db,
-			Channel: channelSvc,
-			ICD:     icdSvc,
-			Status:  statusSvc,
-			Secret:  secretSvc,
+			DB:          db,
+			Channel:     channelSvc,
+			ICD:         icdSvc,
+			Enumeration: enumerationSvc,
+			Status:      statusSvc,
+			Secret:      secretSvc,
 		}))
 		names, asked = map[uuid.UUID]string{}, nil
 		var core zapcore.Core
@@ -301,6 +340,34 @@ var _ = Describe("ICDMigration", func() {
 		MustSucceed(svc.Read.Prepare(ctx, db, key, "Tank farm", data))
 	})
 
+	It("Should give a staged field with enum values states, and its fill value as "+
+		"its default", func(ctx SpecContext) {
+		key := stageEndpoint(ctx, "Tank farm", "", http.ReadField{
+			Key:      "mode",
+			Name:     "mode",
+			Pointer:  "/mode",
+			Optional: true,
+			DataType: telem.Float64T,
+			EnumValues: []payload.EnumEntry{
+				{Label: "idle", Value: 1},
+				{Label: "running", Value: 2},
+			},
+			FillValue: new(any("running")),
+		})
+		Expect(run(ctx)).To(Succeed())
+		ic := retrieveICD(ctx, *read(ctx, key).Endpoints[0].ICD)
+		mode := ic.Messages[0].Payload.Variant.(icd.JSONPayload).Fields[0]
+		expectStates(
+			ctx,
+			mode,
+			"Tank farm: mode",
+			[]string{"idle", "running"},
+			[]float64{1, 2},
+		)
+		Expect(mode.Variant.(icd.FloatJSONField).Default).
+			To(HaveValue(BeEquivalentTo(2)))
+	})
+
 	It("Should lift two index fields, note them, and refuse a later save", func(
 		ctx SpecContext,
 	) {
@@ -366,11 +433,12 @@ var _ = Describe("WriteICDMigration", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		svc = MustOpen(http.OpenService(ctx, http.ServiceConfig{
-			DB:      db,
-			Channel: channelSvc,
-			ICD:     icdSvc,
-			Status:  statusSvc,
-			Secret:  secretSvc,
+			DB:          db,
+			Channel:     channelSvc,
+			ICD:         icdSvc,
+			Enumeration: enumerationSvc,
+			Status:      statusSvc,
+			Secret:      secretSvc,
 		}))
 		names, asked = map[uuid.UUID]string{}, nil
 		var core zapcore.Core
@@ -389,8 +457,9 @@ var _ = Describe("WriteICDMigration", func() {
 	})
 
 	// stage stores a config that the task named name owns, with one endpoint whose
-	// command channel does not exist, staged as v5.WriteMigration stages it.
-	stage := func(ctx SpecContext, name string) uuid.UUID {
+	// command channel does not exist, staged as v5.WriteMigration stages it. The
+	// channel has enums as its enum values.
+	stage := func(ctx SpecContext, name string, enums ...payload.EnumEntry) uuid.UUID {
 		GinkgoHelper()
 		key := uuid.New()
 		ep := http.WriteEndpoint{Key: "sp", Method: "PUT", Path: "/setpoint"}
@@ -402,9 +471,10 @@ var _ = Describe("WriteICDMigration", func() {
 			Endpoints: []http.InlineWriteEndpoint{{
 				Key: "sp",
 				Channel: http.ChannelField{
-					Pointer:  "/value",
-					Name:     "setpoint_cmd",
-					DataType: telem.Float64T,
+					Pointer:    "/value",
+					Name:       "setpoint_cmd",
+					DataType:   telem.Float64T,
+					EnumValues: enums,
 				},
 			}},
 		}))
@@ -460,4 +530,23 @@ var _ = Describe("WriteICDMigration", func() {
 			)
 		},
 	)
+
+	It("Should give a staged channel with enum values states", func(ctx SpecContext) {
+		key := stage(
+			ctx,
+			"Valves",
+			payload.EnumEntry{Label: "OPEN", Value: 1},
+			payload.EnumEntry{Label: "SHUT", Value: 0},
+		)
+		Expect(run(ctx)).To(Succeed())
+		ic := retrieveICD(ctx, *read(ctx, key).Endpoints[0].ICD)
+		value := ic.Messages[0].Payload.Variant.(icd.JSONPayload).Fields[0]
+		expectStates(
+			ctx,
+			value,
+			"Valves: value",
+			[]string{"OPEN", "SHUT"},
+			[]float64{1, 0},
+		)
+	})
 })

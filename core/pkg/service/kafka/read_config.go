@@ -15,6 +15,7 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
@@ -25,41 +26,51 @@ import (
 
 // readResolver resolves read configs against the ICDs and channels they read.
 type readResolver struct {
-	icds     *icd.Service
-	channels icdv0.Channels
-	reads    read.Resolver
-	ins      alamos.Instrumentation
+	icds         *icd.Service
+	enumerations *enumeration.Service
+	channels     icdv0.Channels
+	reads        read.Resolver
+	ins          alamos.Instrumentation
 }
 
 // resolve moves the inline records of cfg into a new ICD named name, then checks each
 // enabled record of cfg against its ICD and its channels, read through snap. It returns
-// the write that creates the ICD, or nil when cfg holds no inline records.
+// the write that creates the ICD and the enumerations of its fields, or nil when cfg
+// holds no inline records.
 func (r readResolver) resolve(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	name string,
 	cfg *ReadConfig,
 ) (func(context.Context, gorp.Tx) error, error) {
-	staged, ok, err := v1.ResolveReadConfig(
-		ctx, snap, r.channels, name, cfg, v1.NoteLift(r.ins, cfg.Key),
-	)
+	note := v1.NoteLift(r.ins, cfg.Key)
+	staged, ok, err := v1.ResolveReadConfig(ctx, snap, r.channels, name, cfg, note)
 	if err != nil {
 		return nil, err
 	}
 	var (
 		icds = make(map[icd.Key]icd.ICD)
 		ic   icd.ICD
+		in   = enumeration.NewPendingInterner()
 	)
 	if ok {
 		if ic, err = icdv1.MigrateICD(ctx, staged); err != nil {
 			return nil, err
 		}
+		if err = icdv1.InternStates(ctx, &ic, staged, in.Intern, note); err != nil {
+			return nil, err
+		}
 		icds[ic.Key] = ic
 	}
-	if _, err = check(ctx, snap, r.reads, cfg, icds); err != nil || !ok {
+	_, err = check(ctx, snap, r.reads, cfg, icds, in.Pending())
+	if err != nil || !ok {
 		return nil, err
 	}
 	return func(ctx context.Context, tx gorp.Tx) error {
+		err := r.enumerations.NewWriter(tx).CreateMany(ctx, in.Pending())
+		if err != nil {
+			return err
+		}
 		return r.icds.NewWriter(tx).Create(ctx, &ic)
 	}, nil
 }
@@ -83,7 +94,7 @@ func (r readResolver) checkReferences(
 	snap gorp.Snapshot,
 	cfg *ReadConfig,
 ) error {
-	if _, err := check(ctx, snap, r.reads, cfg, nil); err != nil {
+	if _, err := check(ctx, snap, r.reads, cfg, nil, nil); err != nil {
 		return err
 	}
 	return r.reads.CheckBound(ctx, snap, readsOf(cfg))
@@ -120,17 +131,19 @@ func (r readResolver) detachReferences(
 }
 
 // check checks each enabled record of cfg against its ICD, from icds or else read
-// through snap, and its channels. It returns the Checker that holds the claims of cfg.
-// A task save and a task configure both run it.
+// through snap, and its channels. enumerations holds the enumerations that a write has
+// yet to create. It returns the Checker that holds the claims of cfg. A task save and a
+// task configure both run it.
 func check(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	resolver read.Resolver,
 	cfg *ReadConfig,
 	icds map[icd.Key]icd.ICD,
+	enumerations []enumeration.Enumeration,
 ) (read.Checker, error) {
 	reads := readsOf(cfg)
-	c, err := resolver.NewChecker(ctx, snap, reads, nil, icds)
+	c, err := resolver.NewChecker(ctx, snap, reads, nil, icds, enumerations)
 	if err != nil {
 		return read.Checker{}, err
 	}

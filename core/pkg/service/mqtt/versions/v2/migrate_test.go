@@ -289,9 +289,7 @@ var _ = Describe("NewReadMigration", func() {
 	BeforeEach(func() {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		made = nil
-		create = func(_ context.Context, tx gorp.Tx, ic icd.ICD) error {
-			GinkgoHelper()
-			Expect(tx).ToNot(BeNil())
+		create = func(_ context.Context, ic icd.ICD, _ func(path, change string)) error {
 			made = append(made, ic)
 			return nil
 		}
@@ -324,7 +322,14 @@ var _ = Describe("NewReadMigration", func() {
 			Instrumentation: ins,
 			DB:              db,
 			Namespace:       "mqtt_read_config",
-			Migrations:      []gorp.Migration{v2.NewReadMigration(channels, create)},
+			Migrations: []gorp.Migration{v2.NewReadMigration(
+				channels,
+				func(tx gorp.Tx) v2.CreateICD {
+					GinkgoHelper()
+					Expect(tx).ToNot(BeNil())
+					return create
+				},
+			)},
 		})
 	}
 	read := func(ctx SpecContext, key uuid.UUID) v2.ReadConfig {
@@ -388,6 +393,32 @@ var _ = Describe("NewReadMigration", func() {
 		},
 	)
 
+	It("Should log each change that create notes with the key of its config",
+		func(ctx SpecContext) {
+			old := plainConfig()
+			store(ctx, "Pump", old, false)
+			create = func(
+				_ context.Context,
+				_ icd.ICD,
+				note func(path, change string),
+			) error {
+				note("messages.0.payload.fields.0", "enum label was dropped")
+				return nil
+			}
+			ins, logs := observe()
+			Expect(migrate(ctx, ins)).To(Succeed())
+			logged := logs.
+				FilterField(zap.String("field", "messages.0.payload.fields.0")).
+				All()
+			Expect(logged).To(HaveLen(1))
+			Expect(logged[0].ContextMap()).To(Equal(map[string]any{
+				"config": old.Key.String(),
+				"field":  "messages.0.payload.fields.0",
+				"change": "enum label was dropped",
+			}))
+		},
+	)
+
 	It("Should make no ICD for the config of a snapshot", func(ctx SpecContext) {
 		old := plainConfig()
 		Expect(gorp.WrapWriter[uuid.UUID, v1.ReadConfig](db).Set(ctx, old)).
@@ -438,7 +469,7 @@ var _ = Describe("NewReadMigration", func() {
 		func(ctx SpecContext) {
 			old := plainConfig()
 			store(ctx, "Pump", old, false)
-			create = func(context.Context, gorp.Tx, icd.ICD) error {
+			create = func(context.Context, icd.ICD, func(path, change string)) error {
 				return errors.New("create failed")
 			}
 			ins, _ := observe()
