@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package calculator runs the compiled expression of a calculated channel on incoming
+// frames.
 package calculator
 
 import (

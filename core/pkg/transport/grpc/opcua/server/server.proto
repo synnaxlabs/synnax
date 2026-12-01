@@ -18,3 +18,22 @@ option go_package = "github.com/synnaxlabs/synnax/pkg/transport/grpc/opcua/serve
 service OPCUAServerRetrieveService {
   rpc Exec(api.opcua_server.pb.RetrieveRequest) returns (api.opcua_server.pb.RetrieveResponse);
 }
+
+service OPCUAServerDispatchService {
+  rpc Exec(DispatchRequest) returns (DispatchResponse);
+}
+
+// DispatchRequest applies actions to one server.
+message DispatchRequest {
+  string key = 1;
+  string dispatch_key = 2;
+  // actions holds the JSON encoding of each action, in the shape the HTTP dispatch
+  // route takes, such as {"type": "set", "set": {...}}.
+  repeated bytes actions = 3;
+}
+
+// DispatchResponse holds the JSON encoding of each action that the Core added to the
+// dispatch.
+message DispatchResponse {
+  repeated bytes actions = 1;
+}

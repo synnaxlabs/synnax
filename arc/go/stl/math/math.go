@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package math defines the Arc math module: pow, avg, min, max, derivative, and the
+// checks for NaN and infinite values.
 package math
 
 import (

@@ -15,6 +15,7 @@ import { z } from "zod";
 import { framer } from "@/framer";
 import {
   ExpiredTokenError,
+  InvalidCredentialsError,
   InvalidTokenError,
   MissingCredentialsError,
   SessionEndedError,
@@ -79,6 +80,7 @@ describe("Uses", () => {
     ["runs with an invalid token", () => new InvalidTokenError()],
     ["runs with an expired token", () => new ExpiredTokenError()],
     ["runs after its session ended", () => new SessionEndedError()],
+    ["runs with rejected credentials", () => new InvalidCredentialsError()],
   ])("should not report a refetch that %s", async (_, offline) => {
     const onError = vi.fn();
     const stream = new PushStreamer();

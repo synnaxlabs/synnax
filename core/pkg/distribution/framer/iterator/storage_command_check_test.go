@@ -11,6 +11,7 @@ package iterator_test
 
 import (
 	"context"
+	"fmt"
 	"path"
 	"sync/atomic"
 
@@ -280,54 +281,89 @@ var _ = Describe("Storage stream check", func() {
 		),
 	)
 
-	DescribeTable("Should read the other channels when the read of one channel fails",
-		func(ctx SpecContext, span telem.TimeSpan) {
-			core, logs := observer.New(zapcore.ErrorLevel)
-			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
-				ZapLogger: zap.New(core),
-			}))
-			// Cesium and the node share ins, so the log holds wherever it is written.
-			ins := alamos.New("check", alamos.WithLogger(logger))
-			failing := &atomic.Pointer[string]{}
-			kv := DeferClose(memkv.New())
-			store := &storage.Layer{
-				KV:   kv,
-				Gorp: gorp.Wrap(kv),
-				TS: DeferClose(MustSucceed(cesium.Open(
-					ctx,
-					"",
-					cesium.WithFS(readFaultFS{FS: xfs.NewMem(), failing: failing}),
-					cesium.WithInstrumentation(ins),
-				))),
-			}
-			StartRun(store.Run)
-			dist := testutil.NewNode(ctx, distribution.LayerConfig{
-				Storage:         store,
-				Instrumentation: ins,
-			})
-			idx := MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
-				Name:     "check_time",
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			}}))[0]
+	// faulty opens a node whose Cesium reads fail in the directory that the returned
+	// fail names, and whose error logs go to the returned logs. It creates an index and
+	// n data channels on it, writes them, and returns their keys, the index first.
+	faulty := func(
+		ctx context.Context,
+		n int,
+	) (testutil.Node, channel.Keys, func(channel.Key), *observer.ObservedLogs) {
+		GinkgoHelper()
+		core, logs := observer.New(zapcore.ErrorLevel)
+		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+			ZapLogger: zap.New(core),
+		}))
+		// Cesium and the node share ins, so the log holds wherever it is written.
+		ins := alamos.New("check", alamos.WithLogger(logger))
+		failing := &atomic.Pointer[string]{}
+		kv := DeferClose(memkv.New())
+		store := &storage.Layer{
+			KV:   kv,
+			Gorp: gorp.Wrap(kv),
+			TS: DeferClose(MustSucceed(cesium.Open(
+				ctx,
+				"",
+				cesium.WithFS(readFaultFS{FS: xfs.NewMem(), failing: failing}),
+				cesium.WithInstrumentation(ins),
+			))),
+		}
+		StartRun(store.Run)
+		dist := testutil.NewNode(ctx, distribution.LayerConfig{
+			Storage:         store,
+			Instrumentation: ins,
+		})
+		idx := MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
+			Name:     "check_time",
+			IsIndex:  true,
+			DataType: telem.TimestampT,
+		}}))[0]
+		keys := make(channel.Keys, 1, 1+n)
+		keys[0] = idx.Key()
+		for i := range n {
 			data := MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
-				Name:       "check_data",
+				Name:       fmt.Sprintf("check_data_%d", i),
 				LocalIndex: idx.LocalKey,
 				DataType:   telem.Int64T,
 			}}))[0]
-			keys := channel.Keys{idx.Key(), data.Key()}
-			write(ctx, dist, keys)
+			keys = append(keys, data.Key())
+		}
+		write(ctx, dist, keys)
+		fail := func(key channel.Key) {
+			dir := key.String()
+			failing.Store(&dir)
+		}
+		return dist, keys, fail, logs
+	}
+	// failedOnce checks that logs hold one failed read, of the channel key.
+	failedOnce := func(logs *observer.ObservedLogs, key channel.Key) {
+		GinkgoHelper()
+		failures := logs.FilterMessage("read of a channel failed").All()
+		Expect(failures).To(HaveLen(1))
+		Expect(failures[0].Level).To(Equal(zapcore.ErrorLevel))
+		fields := failures[0].ContextMap()
+		// The fields must hold the channel's key. The check does not pin its name.
+		Expect(fields).To(HaveKeyWithValue("channel", ContainSubstring(key.String())))
+		Expect(fields).To(HaveKeyWithValue("error", And(
+			ContainSubstring(key.String()),
+			HaveSuffix(": "+ErrFault.Error()),
+		)))
+		Expect(fields).To(HaveKey("time_range"))
+	}
+
+	DescribeTable("Should read the other channels when the read of one channel fails",
+		func(ctx SpecContext, span telem.TimeSpan) {
+			dist, keys, fail, logs := faulty(ctx, 2)
 			stream := flow(ctx, dist, keys)
 			_, ack := stream.exec(iterator.Request{Command: iterator.CommandSeekFirst})
 			Expect(ack.Ack).To(BeTrue())
-			dir := data.Key().String()
-			failing.Store(&dir)
+			fail(keys[1])
 			read, ack := stream.exec(iterator.Request{
 				Command: iterator.CommandNext,
 				Span:    span,
 			})
 			Expect(ack.Error).ToNot(HaveOccurred())
 			Expect(ack.Ack).To(BeTrue())
+			// The index times the channel that reads, so its stamps come with it.
 			Expect(read).To(Equal(seconds(10, 19)))
 			// The failed channel reports its failure once, until a seek.
 			read, ack = stream.exec(iterator.Request{
@@ -336,18 +372,31 @@ var _ = Describe("Storage stream check", func() {
 			})
 			Expect(read).To(BeEmpty())
 			Expect(ack.Ack).To(BeFalse())
-			failures := logs.FilterMessage("read of a channel failed").All()
-			Expect(failures).To(HaveLen(1))
-			Expect(failures[0].Level).To(Equal(zapcore.ErrorLevel))
-			fields := failures[0].ContextMap()
-			// The fields must hold the channel's key. The check does not pin its name.
-			key := data.Key().String()
-			Expect(fields).To(HaveKeyWithValue("channel", ContainSubstring(key)))
-			Expect(fields).To(HaveKeyWithValue("error", And(
-				ContainSubstring(key),
-				HaveSuffix(": "+ErrFault.Error()),
-			)))
-			Expect(fields).To(HaveKey("time_range"))
+			failedOnce(logs, keys[1])
+			_, ack = stream.exec(iterator.Request{Command: iterator.CommandError})
+			Expect(ack.Error).To(MatchError(ErrFault))
+			Expect(stream.close()).To(MatchError(ErrFault))
+		},
+		Entry("automatic span", iterator.AutoSpan),
+		Entry("fixed span", 20*telem.Second),
+	)
+
+	DescribeTable("Should read nothing when the read of the only channel that an "+
+		"index times fails",
+		func(ctx SpecContext, span telem.TimeSpan) {
+			dist, keys, fail, logs := faulty(ctx, 1)
+			stream := flow(ctx, dist, keys)
+			_, ack := stream.exec(iterator.Request{Command: iterator.CommandSeekFirst})
+			Expect(ack.Ack).To(BeTrue())
+			fail(keys[1])
+			read, ack := stream.exec(iterator.Request{
+				Command: iterator.CommandNext,
+				Span:    span,
+			})
+			Expect(ack.Error).ToNot(HaveOccurred())
+			Expect(ack.Ack).To(BeFalse())
+			Expect(read).To(BeEmpty())
+			failedOnce(logs, keys[1])
 			_, ack = stream.exec(iterator.Request{Command: iterator.CommandError})
 			Expect(ack.Error).To(MatchError(ErrFault))
 			Expect(stream.close()).To(MatchError(ErrFault))
