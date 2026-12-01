@@ -38,6 +38,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/license"
 	"github.com/synnaxlabs/synnax/pkg/api/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
+	modbusserver "github.com/synnaxlabs/synnax/pkg/api/modbus/server"
 	mqttbroker "github.com/synnaxlabs/synnax/pkg/api/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/api/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/api/panel"
@@ -183,7 +184,6 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	// OPC UA SERVER
 	t.OPCUAServerCreate = noop.UnaryServer[server.CreateRequest, server.CreateResponse]{}
 	t.OPCUAServerRetrieve = noop.UnaryServer[server.RetrieveRequest, server.RetrieveResponse]{}
-	t.OPCUAServerUpdate = noop.UnaryServer[server.UpdateRequest, server.UpdateResponse]{}
 	t.OPCUAServerDispatch = noop.UnaryServer[server.DispatchRequest, server.DispatchResponse]{}
 	t.OPCUAServerDelete = noop.UnaryServer[server.DeleteRequest, struct{}]{}
 	// HTTP SERVER
@@ -206,8 +206,20 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		kafkacluster.RetrieveRequest,
 		kafkacluster.RetrieveResponse,
 	]{}
-	t.KafkaClusterUpdate = noop.UnaryServer[kafkacluster.UpdateRequest, struct{}]{}
+	t.KafkaClusterDispatch = noop.UnaryServer[kafkacluster.DispatchRequest, struct{}]{}
 	t.KafkaClusterDelete = noop.UnaryServer[kafkacluster.DeleteRequest, struct{}]{}
+
+	// MODBUS SERVER
+	t.ModbusServerCreate = noop.UnaryServer[
+		modbusserver.CreateRequest,
+		modbusserver.CreateResponse,
+	]{}
+	t.ModbusServerRetrieve = noop.UnaryServer[
+		modbusserver.RetrieveRequest,
+		modbusserver.RetrieveResponse,
+	]{}
+	t.ModbusServerUpdate = noop.UnaryServer[modbusserver.UpdateRequest, struct{}]{}
+	t.ModbusServerDelete = noop.UnaryServer[modbusserver.DeleteRequest, struct{}]{}
 
 	// LABJACK DEVICE
 	t.LabJackDeviceCreate = noop.UnaryServer[apilabjackdevice.CreateRequest, apilabjackdevice.CreateResponse]{}
@@ -257,12 +269,11 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		environment.RetrieveRequest,
 		environment.RetrieveResponse,
 	]{}
+	t.SiftEnvironmentDispatch = noop.UnaryServer[environment.DispatchRequest, struct{}]{}
 	t.SiftEnvironmentDelete = noop.UnaryServer[environment.DeleteRequest, struct{}]{}
 
 	// RANGE
 	t.KVDispatch = noop.UnaryServer[apikv.DispatchRequest, struct{}]{}
-	t.KVCreate = noop.UnaryServer[apikv.CreateRequest, apikv.CreateResponse]{}
-	t.KVRetrieve = noop.UnaryServer[apikv.RetrieveRequest, apikv.RetrieveResponse]{}
 
 	// SCHEMATIC
 	t.SchematicCreate = noop.UnaryServer[schematic.CreateRequest, schematic.CreateResponse]{}

@@ -966,9 +966,7 @@ class TestTaskClient:
     def test_configure_rejects_missing_device(self, client: sy.Synnax) -> None:
         """Should raise when the config names a device that does not exist."""
         tsk = sy.Task(name="test", type="modbus_read", config={"device": "missing"})
-        with pytest.raises(
-            sy.NotFoundError, match='Found no device where key = "missing"'
-        ):
+        with pytest.raises(sy.PathError, match="device missing does not exist"):
             client.tasks.configure(tsk)
 
     def test_list_tasks(self, client: sy.Synnax) -> None:

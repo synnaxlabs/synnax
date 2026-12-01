@@ -32,6 +32,7 @@ import (
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	text "github.com/synnaxlabs/x/text/versions/v0"
 )
 
 //go:embed testdata/*.hex
@@ -128,6 +129,38 @@ var _ = Describe("Migration", func() {
 		Expect(pipe.StrokeColor).To(Equal(fixed(5)))
 		Expect(pipe.StrokeWidth).To(BeEquivalentTo(3))
 		Expect(got.Edges[0].Source).To(Equal(v14.Handle{Node: "box", Param: "top"}))
+	})
+
+	It("Should store a v0.62 secondary edge as a pipe", func(ctx SpecContext) {
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v13.Key, v13.Schematic]{DB: db}))
+		old := v13.Schematic{
+			Key:  uuid.New(),
+			Name: "Vent",
+			Edges: []v13.Edge{{
+				Key: "vent",
+				Config: v13.EdgeConfig{Variant: v13.SecondaryEdgeConfig{
+					SegmentedEdgeConfig: v13.SegmentedEdgeConfig{
+						StrokeColor: shade(1),
+						Segments:    []v13.Segment{},
+						StrokeWidth: 2,
+					},
+				}},
+			}},
+		}
+		Expect(gorp.NewCreate[v13.Key, v13.Schematic]().Entry(&old).Exec(ctx, db)).
+			To(Succeed())
+		migrate(ctx, db)
+		var got v14.Schematic
+		Expect(gorp.NewRetrieve[v14.Key, v14.Schematic]().
+			Where(gorp.MatchKeys[v14.Key, v14.Schematic](old.Key)).
+			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(got.Edges).To(HaveLen(1))
+		pipe, ok := got.Edges[0].Config.Variant.(v14.PipeEdgeConfig)
+		Expect(ok).To(BeTrue())
+		Expect(pipe.StrokeWidth).To(BeEquivalentTo(1))
+		Expect(pipe.StrokeColor).To(Equal(fixed(1)))
 	})
 })
 
@@ -251,6 +284,42 @@ var _ = Describe("MigrateNodeConfig", func() {
 	})
 })
 
+var _ = Describe("MigrateEdgeConfig", func() {
+	DescribeTable(
+		"Should make a secondary edge a pipe one stroke width thinner, down to 1",
+		func(ctx SpecContext, width, thinner uint8) {
+			out := MustSucceed(v14.MigrateEdgeConfig(ctx, v13.EdgeConfig{
+				Variant: v13.SecondaryEdgeConfig{
+					SegmentedEdgeConfig: v13.SegmentedEdgeConfig{
+						StrokeColor: shade(1),
+						StrokeWidth: width,
+						Segments:    []v13.Segment{{Direction: "x", Length: 40}},
+					},
+				},
+			}))
+			pipe, ok := out.Variant.(v14.PipeEdgeConfig)
+			Expect(ok).To(BeTrue())
+			Expect(pipe.StrokeWidth).To(Equal(thinner))
+			Expect(pipe.StrokeColor).To(Equal(fixed(1)))
+			Expect(pipe.Segments).To(Equal([]v14.Segment{{Direction: "x", Length: 40}}))
+		},
+		Entry("a width of 3", uint8(3), uint8(2)),
+		Entry("a width of 2", uint8(2), uint8(1)),
+		Entry("a width of 1", uint8(1), uint8(1)),
+	)
+
+	It("Should keep every other edge kind", func(ctx SpecContext) {
+		out := MustSucceed(v14.MigrateEdgeConfig(ctx, v13.EdgeConfig{
+			Variant: v13.ElectricEdgeConfig{
+				SegmentedEdgeConfig: v13.SegmentedEdgeConfig{StrokeWidth: 3},
+			},
+		}))
+		electric, ok := out.Variant.(v14.ElectricEdgeConfig)
+		Expect(ok).To(BeTrue())
+		Expect(electric.StrokeWidth).To(BeEquivalentTo(3))
+	})
+})
+
 var _ = Describe("MigrateSegmentedEdgeConfig", func() {
 	It("Should store the stroke color as a fixed color and keep the width",
 		func(ctx SpecContext) {
@@ -274,6 +343,19 @@ var _ = Describe("MigrateSegmentedEdgeConfig", func() {
 		)
 		Expect(out.StrokeColor).To(BeNil())
 		Expect(out.StrokeWidth).To(BeEquivalentTo(3))
+	})
+
+	It("Should give the edge an empty small label", func(ctx SpecContext) {
+		out := MustSucceed(
+			v14.MigrateSegmentedEdgeConfig(
+				ctx,
+				v13.SegmentedEdgeConfig{StrokeWidth: 3},
+			),
+		)
+		Expect(out.Label.Text).To(BeEmpty())
+		Expect(out.Label.Level).To(Equal(text.LevelSmall))
+		Expect(out.Label.Positions).To(BeEmpty())
+		Expect(out.Label.Validate()).To(Succeed())
 	})
 })
 

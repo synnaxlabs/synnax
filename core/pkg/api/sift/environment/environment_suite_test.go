@@ -30,11 +30,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPISiftEnvironment(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Sift Environment Suite", SuiteConfig())
 }
 
@@ -55,7 +57,8 @@ var (
 		apienvironment.RetrieveRequest,
 		apienvironment.RetrieveResponse,
 	]
-	del freighter.UnaryHandler[apienvironment.DeleteRequest, struct{}]
+	dispatch freighter.UnaryHandler[apienvironment.DispatchRequest, struct{}]
+	del      freighter.UnaryHandler[apienvironment.DeleteRequest, struct{}]
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
@@ -90,6 +93,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Held: apiauth.HeldTables(),
 	}))
 	create = bind.Write(binder, apiSvc.Create)
+	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	del = bind.Write(binder, apiSvc.Delete)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 })

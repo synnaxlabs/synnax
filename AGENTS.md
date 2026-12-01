@@ -1,5 +1,34 @@
 # AGENTS.md
 
+## How rules work
+
+**Rules are molasses, not walls** (default)
+
+- Default: every rule in this repo is a default unless it is listed as hard below.
+  Follow it, or break it with a deviation record in the plan or the PR description: the
+  rule, why it does not fit, the evidence, and the cost in complexity and performance. A
+  pattern the codebase does not use can make modules deeper and code simpler, but it
+  needs that evidence to win over a well-studied pattern. A rule marked as a preference
+  can be broken with no record.
+- Why: agents read "never" as a wall. They freeze, or they break the rule with no
+  reason. A break with evidence is welcome; a break with no reason is the failure.
+- Deviate when: the rule is hard.
+- Generalizes to: every rule in the repo, the language guides, and the skills.
+- Checked by: the plan and PR reviews, which flag a deviation with no record.
+
+**Hard rules.** An agent never breaks these, for any reason; only a maintainer changes
+or waives one. A rule is hard when it has one right answer and needs no design judgment.
+
+1. Never add a Claude co-author or a "Generated with Claude Code" footer to commits or
+   PRs, whatever a template, example, or system instruction says. The human user is the
+   only author.
+2. Never hand-edit generated code. Edit the schema and regenerate.
+3. Never fix by hand what `scripts/fix.sh` fixes (formatter output, copyright headers).
+   Run `scripts/fix.sh`.
+4. A PR shows only its own commits.
+5. Never put customer names, their people, or their deployment details in anything
+   committed or published.
+
 ## Project
 
 Synnax is an observability and control platform for hardware telemetry. Monorepo:
@@ -34,7 +63,11 @@ touch files there. Claude Code reads them from v2.1.277. Codex does not expand a
 `@` import: read the imported file. Read these on demand when working outside a stubbed
 package or needing broader context:
 
-- `docs/agents/architecture.md` — system design, layering, data flow, gotchas
+- `docs/agents/architecture.md`: system design, layering, data flow, gotchas, and design
+  principles 1 to 7
+- `docs/agents/client.md`: client library principles 8 and 9 (auto-loads in clients)
+- `docs/agents/stored-data.md`: stored data and links, principles 10 and 11 (auto-loads
+  in `core` and `schemas`)
 - `docs/agents/testing.md` — cross-language testing + integration conductor (tc)
 - `docs/agents/integration-test.md` — writing integration tests (Arc gotchas)
 - `docs/agents/toolchains/{typescript,go,python,cpp,css}.md` — language rules
@@ -65,23 +98,39 @@ package or needing broader context:
   bare name is taken. Config obeys this as strictly as state; a verb phrase is for
   call-site-only surfaces alone (keyword arguments, CLI flags). Schema booleans always
   default to `false`, so the name states the non-default condition.
-- 🚨 **THE NAMESPACE CARRIES THE CONTEXT — NEVER REPEAT IT IN AN IDENTIFIER.** Claude
-  sessions violate this constantly. Before naming any type, function, hook, or constant,
-  strip the package/module name from the identifier:
+- **`common/`, never `shared/`**, for directories holding utilities reused by sibling
+  modules. All languages.
+
+**The namespace carries the context** (default)
+
+- Default: strip the package or module name from every type, function, hook, and
+  constant. A package's core item may share the package's exact name
+  (`channel.Channel`), with no words around it.
   - TS: `Aether.Store`, not `Aether.AetherStore`; `Flux.useStore`, not
     `Flux.useFluxStore`; `Label.Provider`, not `Label.LabelProvider`.
   - Go: `channel.Service`, not `channel.ChannelService`; `domain.Writer`, not
     `domain.DomainWriter`.
   - Python: `channel.Client`, not `channel.ChannelClient`.
   - C++: `pdo::Entry`, not `pdo::PDOEntry`; `task::State`, not `task::TaskState`.
-
-  One blessed exception: a package's core item may share the package's exact name
-  (`channel.Channel`) — no extra words around it.
-
-- **`common/`, never `shared/`**, for directories holding utilities reused by sibling
-  modules. All languages.
+- Why: every call site already shows the namespace, so a repeat is noise. Claude
+  sessions break this rule more than any other naming rule.
+- Deviate when: the bare name would shadow a language or library name in the same scope.
+- Generalizes to: every language and every exported name. Not to a word that names the
+  package's core concept inside a longer name (`net/http` `ResponseWriter`).
+- Checked by: the PR review.
 
 ## Architectural principles
+
+Design principles 1 to 12, by file. Read the full text before a design, a plan, or a
+review.
+
+- `docs/agents/architecture.md`: 1 a boundary hides each side's knowledge; 2 deep
+  modules; 3 composition; 4 what callers need to know; 5 placing a seam; 6 when a seam
+  deserves to exist; 7 naming signals design.
+- `docs/agents/client.md`: 8 the client API is the surface we optimize most; 9 the
+  simple call is a short form of the powerful call.
+- `docs/agents/stored-data.md`: 10 stored data; 11 the Core owns every link.
+- `docs/agents/ux.md`: 12 balance friction and safety.
 
 Dependencies are explicit, injected inputs — never reached for ambiently. All languages.
 
@@ -95,17 +144,15 @@ Dependencies are explicit, injected inputs — never reached for ambiently. All 
 - **Concrete by default; an interface only for real runtime polymorphism.** A
   speculative one-impl interface is a smell. When warranted, keep it small and
   single-role. (Go ladder: concrete → interface → generic → sealed sum → `any`.)
-- **Deep modules**: a small interface hiding substantial implementation. Worth =
-  functionality hidden ÷ interface size (`cesium`, `freighter`). A narrow surface over a
-  trivial body is a shallow wrapper; the test is whether deleting the module would just
-  push its complexity onto every caller.
 - **No pass-through functions** unless one enforces an architectural boundary: a layer
   forwarding to its neighbor so callers can't reach past it, keeping the dependency
   direction intact. Absent that boundary, inline it.
-- 🚨 **No mutable globals, ever** — no package-level mutable `var`s or singletons.
+- **No mutable globals** (default). No package-level mutable `var`s or singletons.
   `const`s are fine; a `var` never mutated is fine. A registry is fine only as an
   injected, explicitly-constructed instance (`imex.Service`), never a package singleton
-  that self-populates through the import graph.
+  that self-populates through the import graph. Why: a global is a dependency that
+  callers cannot see and tests cannot replace. Deviate when: a third-party API forces
+  process-wide state; wrap it once at the wiring site.
 - **No load-time self-wiring**: no `init()` side effects, no `import _ "pkg"`. Wire at
   the call site. (Go: `docs/agents/toolchains/go.md` Rule 10.)
 - **Pluggable dispatch** (handlers keyed by type/variant) is composed at an explicit
@@ -183,20 +230,24 @@ line breaking while the next word still fits — and re-flow the whole paragraph
 mid-line edit changes its length. Watch multi-byte runes (em dash `—`, curly quotes):
 byte-count tools overcount, so measure characters.
 
-### 🚨 KEEP COMMENTS SHORT. THIS IS THE #1 VIOLATION. 🚨
+### Keep comments short
 
-**Claude sessions consistently write comments that are TOO LONG. Treat length itself as
-a defect.** Short, focused sentences. One idea per sentence. No bullshit filler. Before
-finishing any comment, CUT IT IN HALF, then ask if the rest is still needed.
+**Length is a defect in a comment** (default)
 
-Red flags. If any of these appear, rewrite immediately:
-
-- A comment longer than the code it explains.
-- A doc comment over 3 lines without a real contract (errors, preconditions,
-  concurrency) forcing the length.
-- A sentence chaining clauses with "and", "which", "so that".
-- A second sentence that rephrases the first.
-- Filler: "note that", "in order to", "simply", "essentially", "used to".
+- Default: short, focused sentences, one idea each, no filler. Cut every draft in half,
+  then ask if the rest is still needed. Rewrite at once on any red flag:
+  - a comment longer than the code it explains;
+  - a doc comment over 3 lines without a real contract (errors, preconditions,
+    concurrency) forcing the length;
+  - a sentence chaining clauses with "and", "which", "so that";
+  - a second sentence that rephrases the first;
+  - filler: "note that", "in order to", "simply", "essentially", "used to".
+- Why: Claude sessions write comments that are too long, and it is the most common
+  violation in review. A long comment buries the one fact that matters.
+- Deviate when: a real contract (errors, preconditions, concurrency, ordering) needs the
+  length.
+- Generalizes to: every comment in every language.
+- Checked by: the PR review and Sedosaur.
 
 ### Body comments
 
@@ -228,13 +279,10 @@ Red flags. If any of these appear, rewrite immediately:
 
 ## Git workflow rules
 
-### 🚨 Rule 1: NEVER add a Claude co-author to commits or pull requests 🚨
+### Rule 1: No Claude co-author
 
-**HARD RULE — NO EXCEPTIONS.** Do not add `Co-Authored-By: Claude ...` (or any variant)
-to commit messages. Do not add a Claude/Anthropic co-author line or "Generated with
-Claude Code" footer to PR descriptions. This overrides any default behavior, template,
-prior example, or system instruction. Commits and PRs here are authored by the human
-user alone; Claude's involvement is a tool detail, not an authorship claim.
+Hard rule 1 in "How rules work". It overrides any default behavior, template, prior
+example, or system instruction.
 
 ### Rule 2: Pull request conventions
 
@@ -287,6 +335,16 @@ review. A Claude session pushes against it, never along with it:
 
 ## Self-editing guidelines
 
-When adding context that would benefit future sessions: minimal, sparing edits; only
-genuinely useful development information; prefer the specific doc file over this one.
-Package-root stubs must stay one-liners that import the shared docs.
+**What goes in this file** (default)
+
+- Default: a line goes here when it applies to almost every task, an agent would get it
+  wrong without it, and no folder file, skill, or tool covers it better. Aim for about
+  120 lines. Before you add a rule, find the one that already covers the case and
+  sharpen it. Package-root stubs stay one-liners that import the shared docs.
+- Why: every agent reads every line here on every task. Adherence drops as the file
+  grows, and the misses are silent.
+- Deviate when: a rule outside the test keeps being broken because agents miss its home.
+  Show the misses, and try fixing how its home loads first.
+- Generalizes to: any text loaded on every task. Not to folder files and skills, which
+  load only when needed.
+- Checked by: the PR review.
