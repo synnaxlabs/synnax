@@ -69,6 +69,8 @@ inline Endpoint Endpoint::parse(x::json::Parser parser) {
         );
     if (!parser.field_has_err("port") && result.port < 1)
         parser.field_err("port", "must be greater than or equal to 1");
+    if (!parser.field_has_err("host") && x::json::code_points(result.host) > 253)
+        parser.field_err("host", "must be at most 253 characters long");
     return result;
 }
 
