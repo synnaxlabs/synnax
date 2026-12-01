@@ -12,5 +12,5 @@
 #include "driver/errors/errors.h"
 
 namespace driver::errors {
-const x::errors::Error END_OF_ENUM("ni.end_of_enum");
+inline const x::errors::Error END_OF_ENUM("ni.end_of_enum");
 }

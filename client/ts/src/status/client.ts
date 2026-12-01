@@ -23,6 +23,7 @@ import type { batch } from "@/batch";
 import type { label } from "@/label";
 import { query } from "@/query";
 import { resource } from "@/resource";
+import { type Action, dispatchReqZ, dispatchResZ, set } from "@/status/actions.gen";
 import { DELETE_CHANNEL_NAME, SET_CHANNEL_NAME } from "@/status/payload";
 import {
   type Key,
@@ -49,7 +50,6 @@ const setReqZ = <DetailsSchema extends z.ZodType = z.ZodNever>(
 const setResZ = setReqZ;
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
-const renameReqZ = z.object({ key: keyZ, name: z.string() });
 
 export type RetrieveMultipleParams = RetrieveRequest;
 
@@ -263,18 +263,26 @@ export class Client extends query.Retriever<
     };
   }
 
+  /**
+   * Applies path actions to the status with the key in one transaction. The Core
+   * accepts actions on the name and labels of a status.
+   */
+  async dispatch(key: Key, actions: Action | Action[]): Promise<void> {
+    await this.cfg.unary.send(
+      "/status/dispatch",
+      { key, dispatchKey: uuid.create(), actions: array.toArray(actions) },
+      dispatchReqZ,
+      dispatchResZ,
+    );
+  }
+
   async rename(key: Key, name: string, opts: query.WriteOptions = {}): Promise<void> {
     const rename = () => [query.partialUpdate(this.store, key, { name })];
     await query.optimistic({
       rollbacks: rename(),
       onOptimistic: opts.onOptimistic,
       commit: async () =>
-        await this.cfg.unary.send(
-          "/status/rename",
-          { key, name },
-          renameReqZ,
-          emptyResZ,
-        ),
+        await this.dispatch(key, set({ path: ["name"], value: name })),
     });
     rename();
   }

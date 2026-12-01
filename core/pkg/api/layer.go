@@ -285,7 +285,6 @@ type Transport struct {
 	// OPC UA SERVER
 	OPCUAServerCreate   freighter.UnaryServer[server.CreateRequest, server.CreateResponse]
 	OPCUAServerRetrieve freighter.UnaryServer[server.RetrieveRequest, server.RetrieveResponse]
-	OPCUAServerUpdate   freighter.UnaryServer[server.UpdateRequest, server.UpdateResponse]
 	OPCUAServerDispatch freighter.UnaryServer[server.DispatchRequest, server.DispatchResponse]
 	OPCUAServerDelete   freighter.UnaryServer[server.DeleteRequest, struct{}]
 
@@ -354,8 +353,8 @@ type Transport struct {
 		kafkacluster.RetrieveRequest,
 		kafkacluster.RetrieveResponse,
 	]
-	KafkaClusterUpdate freighter.UnaryServer[kafkacluster.UpdateRequest, struct{}]
-	KafkaClusterDelete freighter.UnaryServer[kafkacluster.DeleteRequest, struct{}]
+	KafkaClusterDispatch freighter.UnaryServer[kafkacluster.DispatchRequest, struct{}]
+	KafkaClusterDelete   freighter.UnaryServer[kafkacluster.DeleteRequest, struct{}]
 
 	// MODBUS SERVER
 	ModbusServerCreate freighter.UnaryServer[
@@ -376,16 +375,12 @@ type Transport struct {
 	AccessCreateRole     freighter.UnaryServer[role.CreateRequest, role.CreateResponse]
 	AccessDeleteRole     freighter.UnaryServer[role.DeleteRequest, struct{}]
 	AccessRetrieveRole   freighter.UnaryServer[role.RetrieveRequest, role.RetrieveResponse]
-	// AccessDispatchPolicy applies path actions to a policy.
-	AccessDispatchPolicy freighter.UnaryServer[policy.DispatchRequest, policy.DispatchResponse]
-	// AccessDispatchRole applies path actions to a role.
-	AccessDispatchRole freighter.UnaryServer[role.DispatchRequest, role.DispatchResponse]
 	// STATUS
 	StatusSet      freighter.UnaryServer[status.SetRequest, status.SetResponse]
 	StatusRetrieve freighter.UnaryServer[status.RetrieveRequest, status.RetrieveResponse]
 	StatusDelete   freighter.UnaryServer[status.DeleteRequest, struct{}]
-	// StatusRename renames a status.
-	StatusRename         freighter.UnaryServer[status.RenameRequest, struct{}]
+	// StatusDispatch applies path actions to a status.
+	StatusDispatch       freighter.UnaryServer[status.DispatchRequest, status.DispatchResponse]
 	StatusSetByKeyOrName freighter.UnaryServer[status.SetByKeyOrNameRequest, status.SetByKeyOrNameResponse]
 	// ARC
 	ArcCreate            freighter.UnaryServer[arc.CreateRequest, arc.CreateResponse]
@@ -710,13 +705,12 @@ func (l *Layer) BindTo(t Transport) {
 		// OPC UA SERVER
 		t.OPCUAServerCreate,
 		t.OPCUAServerRetrieve,
-		t.OPCUAServerUpdate,
 		t.OPCUAServerDispatch,
 		t.OPCUAServerDelete,
 		// KAFKA CLUSTER
 		t.KafkaClusterCreate,
 		t.KafkaClusterRetrieve,
-		t.KafkaClusterUpdate,
+		t.KafkaClusterDispatch,
 		t.KafkaClusterDelete,
 
 		// MODBUS SERVER
@@ -768,14 +762,12 @@ func (l *Layer) BindTo(t Transport) {
 		t.AccessCreateRole,
 		t.AccessDeleteRole,
 		t.AccessRetrieveRole,
-		t.AccessDispatchPolicy,
-		t.AccessDispatchRole,
 
 		// STATUS
 		t.StatusSet,
 		t.StatusRetrieve,
 		t.StatusDelete,
-		t.StatusRename,
+		t.StatusDispatch,
 		t.StatusSetByKeyOrName,
 
 		// VIEW
@@ -1061,13 +1053,12 @@ func (l *Layer) BindTo(t Transport) {
 	// OPC UA SERVER
 	t.OPCUAServerCreate.BindHandler(bind.Write(l.binder, l.OPCUAServer.Create))
 	t.OPCUAServerRetrieve.BindHandler(bind.Read(l.binder, l.OPCUAServer.Retrieve))
-	t.OPCUAServerUpdate.BindHandler(bind.Write(l.binder, l.OPCUAServer.Update))
 	t.OPCUAServerDispatch.BindHandler(bind.Write(l.binder, l.OPCUAServer.Dispatch))
 	t.OPCUAServerDelete.BindHandler(bind.Write(l.binder, l.OPCUAServer.Delete))
 	// KAFKA CLUSTER
 	t.KafkaClusterCreate.BindHandler(bind.Write(l.binder, l.KafkaCluster.Create))
 	t.KafkaClusterRetrieve.BindHandler(bind.Read(l.binder, l.KafkaCluster.Retrieve))
-	t.KafkaClusterUpdate.BindHandler(bind.Write(l.binder, l.KafkaCluster.Update))
+	t.KafkaClusterDispatch.BindHandler(bind.Write(l.binder, l.KafkaCluster.Dispatch))
 	t.KafkaClusterDelete.BindHandler(bind.Write(l.binder, l.KafkaCluster.Delete))
 
 	// MODBUS SERVER
@@ -1131,14 +1122,12 @@ func (l *Layer) BindTo(t Transport) {
 	t.AccessCreateRole.BindHandler(bind.Write(l.binder, l.Role.Create))
 	t.AccessDeleteRole.BindHandler(bind.Write(l.binder, l.Role.Delete))
 	t.AccessRetrieveRole.BindHandler(bind.Read(l.binder, l.Role.Retrieve))
-	t.AccessDispatchPolicy.BindHandler(bind.Write(l.binder, l.Policy.Dispatch))
-	t.AccessDispatchRole.BindHandler(bind.Write(l.binder, l.Role.Dispatch))
 
 	// STATUS
 	t.StatusSet.BindHandler(bind.Write(l.binder, l.Status.Set))
 	t.StatusRetrieve.BindHandler(bind.Read(l.binder, l.Status.Retrieve))
 	t.StatusDelete.BindHandler(bind.Write(l.binder, l.Status.Delete))
-	t.StatusRename.BindHandler(bind.Write(l.binder, l.Status.Rename))
+	t.StatusDispatch.BindHandler(bind.Write(l.binder, l.Status.Dispatch))
 	t.StatusSetByKeyOrName.BindHandler(bind.Write(l.binder, l.Status.SetByKeyOrName))
 
 	// VIEW
@@ -1266,6 +1255,10 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		RBAC:            cfg.Service.RBAC,
 		Records:         cfg.Service.Signals.Records(),
 		Errors:          cfg.Errors,
+		User:            cfg.Service.User,
+		APIKey:          cfg.Service.APIKey,
+		Password:        cfg.Service.Password,
+		Rack:            cfg.Service.Rack,
 	}); err != nil {
 		return nil, err
 	}

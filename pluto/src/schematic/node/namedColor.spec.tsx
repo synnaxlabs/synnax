@@ -12,12 +12,11 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { color as xcolor, uuid } from "@synnaxlabs/x";
 import { render, waitFor } from "@testing-library/react";
-import { type Node as FlowNode, ReactFlowProvider } from "@xyflow/react";
+import { ReactFlowProvider } from "@xyflow/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { Jumps } from "@/schematic/edge/common/jumps";
-import { Pipe } from "@/schematic/edge/pipe";
+import { Lines } from "@/schematic/edge/common/lines";
 import type { Node } from "@/schematic/node";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Box } from "@/schematic/node/general/box";
@@ -40,7 +39,6 @@ import { Tank } from "@/schematic/node/vessels/tank";
 import { telemTest } from "@/telem/aether/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { button } from "@/vis/button/aether";
-import { diagram } from "@/vis/diagram/aether";
 import { gauge } from "@/vis/gauge/aether";
 import { input } from "@/vis/input/aether";
 import { scale } from "@/vis/scale/aether";
@@ -173,13 +171,6 @@ const symbolEntries = <C extends object>(
   });
 };
 
-const EDGE_SIZE = { width: 40, height: 40 };
-
-const EDGE_NODES: FlowNode[] = [
-  { id: "a", position: { x: 0, y: 0 }, measured: EDGE_SIZE, data: {} },
-  { id: "b", position: { x: -200, y: 100 }, measured: EDGE_SIZE, data: {} },
-];
-
 const ENTRIES: Array<[string, Entry]> = [
   ...symbolEntries(Gauge.spec, schematic.gaugeNodeConfigZ, [
     ["stroke", "strokeColor", drew("gauge"), symbolColor],
@@ -247,24 +238,30 @@ const ENTRIES: Array<[string, Entry]> = [
     "pipe edge stroke",
     {
       render: (strokeColor) => (
-        <ReactFlowProvider defaultNodes={EDGE_NODES}>
-          <Jumps.Context value={Jumps.createStore()}>
-            <svg>
-              <Pipe.spec.Edge
-                edgeKey="e1"
-                source={diagram.createEndpoint(40, 20, "right")}
-                target={diagram.createEndpoint(-160, 120, "right")}
-                sourceNode="a"
-                targetNode="b"
-                selected={false}
-                config={{ ...Pipe.spec.defaultConfig(), strokeColor }}
-                onChange={() => {}}
-              />
-            </svg>
-          </Jumps.Context>
-        </ReactFlowProvider>
+        <svg>
+          <Lines.Drawing
+            drawOf={() => "tube"}
+            lines={[
+              {
+                key: "e1",
+                points: [
+                  { x: 0, y: 20 },
+                  { x: 200, y: 20 },
+                ],
+                bridges: [],
+                gaps: [],
+                variant: "pipe",
+                strokeWidth: 2,
+                width: Lines.tubeWidth(2),
+                color: strokeColor,
+                tubular: true,
+                labels: [],
+              },
+            ]}
+          />
+        </svg>
       ),
-      painted: symbolColor,
+      painted: axisStroke,
     },
   ],
 ];

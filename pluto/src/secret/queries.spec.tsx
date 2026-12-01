@@ -284,6 +284,20 @@ describe("queries", () => {
     });
   });
 
+  describe("useReplaceValue", () => {
+    it("should replace the value of a stored secret", async () => {
+      const original = await createSecret("replace value");
+      const { result } = renderHook(() => Secret.useReplaceValue(), { wrapper });
+      await act(async () => {
+        await result.current.updateAsync({ key: original.key, value: "hunter3" });
+      });
+      expect(result.current.variant).toEqual("success");
+      const retrieved = await createTestClient().secrets.retrieve(original.key);
+      expect(retrieved.name).toEqual(original.name);
+      expect(retrieved.updated.after(original.updated)).toBe(true);
+    });
+  });
+
   describe("useRename", () => {
     it("should rename a secret", async () => {
       const created = await createSecret("before rename");

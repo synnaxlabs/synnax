@@ -756,8 +756,8 @@ class TestHTTPServerResource:
     def test_applies_the_defaults(self) -> None:
         """Should parse a server and fill in its defaults."""
         server = sy.http.server.Server.model_validate(self.SERVER)
-        assert isinstance(server.scheme, sy.http.server.HTTPSScheme)
-        assert server.scheme.certificate_validation_disabled is False
+        assert isinstance(server.transport, sy.tls.TLSTransport)
+        assert isinstance(server.transport.server_trust, sy.tls.SystemRootsServerTrust)
         assert server.address.port is None
         assert server.base_path == ""
         assert server.timeout == sy.TimeSpan.SECOND
@@ -832,7 +832,7 @@ class TestHTTPServerResource:
     @pytest.mark.parametrize(
         "change",
         [
-            {"scheme": {"type": "ftp"}},
+            {"transport": {"type": "ftp"}},
             {"address": {"host": "api.example.com", "port": 0}},
             {"timeout": 9 * sy.TimeSpan.MILLISECOND},
             {"max_concurrent_requests": 0},
@@ -844,7 +844,7 @@ class TestHTTPServerResource:
         ],
     )
     def test_rejects_an_invalid_server(self, change: dict[str, Any]) -> None:
-        """Should reject an unknown scheme, a zero port, a timeout under 10 ms, a
+        """Should reject an unknown transport, a zero port, a timeout under 10 ms, a
         request cap out of range, a binding with no channel, a plaintext token, and an
         unknown auth type."""
         with pytest.raises(ValidationError):
