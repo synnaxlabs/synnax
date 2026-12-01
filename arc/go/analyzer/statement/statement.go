@@ -1875,6 +1875,8 @@ func defaultLiteralType(t types.Type) types.Type {
 		types.KindF32, types.KindF64, types.KindString, types.KindChan, types.KindSeries,
 		types.KindVariable, types.KindFunction, types.KindSequence, types.KindStage,
 		types.KindVarRef, types.KindBool:
+	default:
+		panic("unknown type kind " + t.Constraint.Kind.String())
 	}
 	return t
 }
@@ -2001,6 +2003,8 @@ func getTypeBits(t types.Type) int {
 		types.KindFloatConstant, types.KindExactIntegerFloatConstant,
 		types.KindFunction, types.KindSequence, types.KindStage, types.KindVarRef,
 		types.KindBool:
+	default:
+		panic("unknown type kind " + t.Kind.String())
 	}
 	return 0
 }
@@ -2026,6 +2030,8 @@ func resolveTypeVariableWithContext(
 		types.KindF32, types.KindF64, types.KindString, types.KindChan, types.KindSeries,
 		types.KindVariable, types.KindFunction, types.KindSequence, types.KindStage,
 		types.KindVarRef, types.KindBool:
+	default:
+		panic("unknown type kind " + tv.Constraint.Kind.String())
 	}
 	return tv
 }
