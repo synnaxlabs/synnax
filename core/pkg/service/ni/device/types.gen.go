@@ -152,45 +152,45 @@ var validatePattern0 = regexp.MustCompile("^[A-Za-z][A-Za-z0-9_]{1,11}$")
 // Where is a filter that selects NI devices.
 type Where struct {
 	// And matches when every child matches.
-	And []Where `json:"and,omitzero" msgpack:"and,omitempty"`
+	And []Where `json:"and,omitzero"`
 	// Or matches when any child matches.
-	Or []Where `json:"or,omitzero" msgpack:"or,omitempty"`
+	Or []Where `json:"or,omitzero"`
 	// Not matches when the child does not match.
-	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
+	Not *Where `json:"not,omitzero"`
 	// Key selects by key.
-	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	Key *filter.Set[Key] `json:"key,omitzero"`
 	// Name selects by name.
-	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
+	Name *filter.String `json:"name,omitzero"`
 	// Serial selects by serial.
-	Serial *filter.String `json:"serial,omitzero" msgpack:"serial,omitempty"`
+	Serial *filter.String `json:"serial,omitzero"`
 	// ResourceName selects by resource_name.
-	ResourceName *filter.String `json:"resource_name,omitzero" msgpack:"resource_name,omitempty"`
+	ResourceName *filter.String `json:"resource_name,omitzero"`
 	// Alias selects by alias.
-	Alias *filter.String `json:"alias,omitzero" msgpack:"alias,omitempty"`
+	Alias *filter.String `json:"alias,omitzero"`
 	// Model selects by model.
-	Model *filter.String `json:"model,omitzero" msgpack:"model,omitempty"`
+	Model *filter.String `json:"model,omitzero"`
 	// Rack selects by rack.
-	Rack *filter.Set[rack.Key] `json:"rack,omitzero" msgpack:"rack,omitempty"`
+	Rack *filter.Set[rack.Key] `json:"rack,omitzero"`
 }
 
 // Identity holds the device fields that the scanner owns.
 type Identity struct {
 	// Rack is the key of the rack the device is connected to.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Serial is the serial number of the device. Absent on simulated hardware.
-	Serial *string `json:"serial,omitzero" msgpack:"serial,omitempty"`
+	Serial *string `json:"serial,omitzero"`
 	// ResourceName is the NI-MAX resource name of the device, a GUID that survives
 	// renames.
-	ResourceName string `json:"resource_name" msgpack:"resource_name"`
+	ResourceName string `json:"resource_name"`
 	// Alias is the NI-MAX alias of the device, such as cDAQ1Mod1.
-	Alias string `json:"alias" msgpack:"alias"`
+	Alias string `json:"alias"`
 	// Model is the product name of the device.
-	Model string `json:"model" msgpack:"model"`
+	Model string `json:"model"`
 	// Chassis is the chassis that holds the device. Absent for a standalone device.
-	Chassis *chassis.Key `json:"chassis,omitzero" msgpack:"chassis,omitempty"`
+	Chassis *chassis.Key `json:"chassis,omitzero"`
 	// Hardware is what the Driver read from DAQmx about the device. An update without
 	// it keeps the stored value.
-	Hardware *Hardware `json:"hardware,omitzero" msgpack:"hardware,omitempty"`
+	Hardware *Hardware `json:"hardware,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -212,20 +212,20 @@ func (i Identity) Validate() error {
 // Configuration holds the device fields that the user owns.
 type Configuration struct {
 	// Name is a human-readable name for the device.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Identifier is the prefix of the device's channel names. Absent while the device
 	// is unconfigured.
-	Identifier *string `json:"identifier,omitzero" msgpack:"identifier,omitempty"`
+	Identifier *string `json:"identifier,omitzero"`
 	// AnalogInput are the channels of the analog input ports.
-	AnalogInput AnalogInputPorts `json:"analog_input" msgpack:"analog_input"`
+	AnalogInput AnalogInputPorts `json:"analog_input"`
 	// AnalogOutput maps an analog output port number to its channels.
-	AnalogOutput map[uint16]AnalogOutputChannels `json:"analog_output" msgpack:"analog_output"`
+	AnalogOutput map[uint16]AnalogOutputChannels `json:"analog_output"`
 	// CounterInput maps a counter number to its channels.
-	CounterInput map[uint16]CounterInputChannels `json:"counter_input" msgpack:"counter_input"`
+	CounterInput map[uint16]CounterInputChannels `json:"counter_input"`
 	// DigitalInput maps a digital port number to its input channels.
-	DigitalInput map[uint16]DigitalInputChannels `json:"digital_input" msgpack:"digital_input"`
+	DigitalInput map[uint16]DigitalInputChannels `json:"digital_input"`
 	// DigitalOutput maps a digital port number to its output channels.
-	DigitalOutput map[uint16]DigitalOutputChannels `json:"digital_output" msgpack:"digital_output"`
+	DigitalOutput map[uint16]DigitalOutputChannels `json:"digital_output"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
