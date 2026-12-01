@@ -107,7 +107,6 @@ type Schema interface {
 	Dump(data any) (any, error)
 	// Shape returns the base shape of the schema.
 	Shape() Shape
-	Validate(data any) error
 }
 
 // Shape provides information about the structure of a zyn schema.
@@ -119,7 +118,6 @@ type Shape interface {
 	// Fields is only valid for object schemas, and returns a map of the field names to
 	// the schemas for each field.
 	Fields() map[string]Shape
-	ReflectType() reflect.Type
 }
 
 // baseZ provides the base implementation for all schema types.
@@ -141,8 +139,6 @@ func (b baseZ) DataType() DataType { return b.dataType }
 
 // Fields returns nil as baseZ is not an object schema.
 func (b baseZ) Fields() map[string]Shape { return nil }
-
-func (b baseZ) ReflectType() reflect.Type { return b.expectedType }
 
 func (b baseZ) Validate(data any) error {
 	if b.expectedType != nil {
