@@ -317,6 +317,17 @@ func (m move) bind(
 	p legacyProperties,
 	key server.Key,
 ) error {
+	bindings := m.parse(d, p)
+	chs, err := m.channels(ctx, bindings)
+	if err != nil {
+		return err
+	}
+	kept, order := m.slot(d, bindings, chs)
+	return m.apply(ctx, d, key, chs, kept, order)
+}
+
+// parse returns the bindings of the channel maps of d whose keys name a location.
+func (m move) parse(d device.Device, p legacyProperties) []binding {
 	var bindings []binding
 	for _, write := range []bool{false, true} {
 		entries := p.Read.Channels
@@ -333,10 +344,16 @@ func (m move) bind(
 			bindings = append(bindings, b)
 		}
 	}
-	chs, err := m.channels(ctx, bindings)
-	if err != nil {
-		return err
-	}
+	return bindings
+}
+
+// slot keeps the binding of the highest rank for each slot, and returns the slots in
+// the order to apply them.
+func (m move) slot(
+	d device.Device,
+	bindings []binding,
+	chs map[channel.Key]channel.Channel,
+) (map[location]binding, []location) {
 	// One write sets each address, so writes share a slot across data types.
 	kept := make(map[location]binding, len(bindings))
 	var order []location
@@ -374,13 +391,26 @@ func (m move) bind(
 	slices.SortStableFunc(order, func(a, b location) int {
 		return m.rank(d.Key, kept[b]) - m.rank(d.Key, kept[a])
 	})
+	return kept, order
+}
+
+// apply adds the kept bindings to the server stored under key, in order. A binding
+// that the server refuses drops with a warning.
+func (m move) apply(
+	ctx context.Context,
+	d device.Device,
+	key server.Key,
+	chs map[channel.Key]channel.Channel,
+	kept map[location]binding,
+	order []location,
+) error {
 	w := m.svc.Servers.NewWriter(m.tx)
 	var cfg server.Configuration
 	for _, loc := range order {
 		b := kept[loc]
 		next, reason := m.add(d.Key, cfg, b, chs[b.channel].Index())
 		if reason == "" {
-			err = w.Apply(ctx, key, server.Update{
+			err := w.Apply(ctx, key, server.Update{
 				Variant: server.ConfigurationUpdate{Configuration: next},
 			})
 			if err == nil {
