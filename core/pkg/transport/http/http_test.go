@@ -417,7 +417,6 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/secret/grant/create",
 			),
 			Entry("unary secret create", http.MethodPost, "/api/v1/secret/create"),
-			Entry("unary certificate set", http.MethodPost, "/api/v1/certificate/set"),
 			Entry(
 				"unary certificate create",
 				http.MethodPost,
@@ -433,6 +432,8 @@ var _ = Describe("HTTP", func() {
 				Expect(res.StatusCode).To(Equal(http.StatusNotFound))
 			},
 			Entry("user rename", "/user/rename"),
+			Entry("secret set", "/secret/set"),
+			Entry("certificate set", "/certificate/set"),
 			Entry("user change username", "/user/change-username"),
 			Entry("user set role", "/user/set-role"),
 			Entry("channel rename", "/channel/rename"),

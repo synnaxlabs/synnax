@@ -47,10 +47,6 @@ var (
 		apicertificate.CreateRequest,
 		apicertificate.CreateResponse,
 	]
-	set freighter.UnaryHandler[
-		apicertificate.SetRequest,
-		apicertificate.SetResponse,
-	]
 	retrieve freighter.UnaryHandler[
 		apicertificate.RetrieveRequest,
 		apicertificate.RetrieveResponse,
@@ -75,7 +71,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Owned: apicertificate.OwnedTables(),
 	}))
 	create = bind.Write(binder, apiSvc.Create)
-	set = bind.Write(binder, apiSvc.Set)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 	del = bind.Write(binder, apiSvc.Delete)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)

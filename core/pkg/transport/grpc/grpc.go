@@ -369,7 +369,6 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 
 	// SECRET
 	t.SecretCreate = noop.UnaryServer[apisecret.CreateRequest, apisecret.CreateResponse]{}
-	t.SecretSet = noop.UnaryServer[apisecret.SetRequest, apisecret.SetResponse]{}
 	t.SecretDelete = noop.UnaryServer[apisecret.DeleteRequest, struct{}]{}
 	t.SecretDispatch = noop.UnaryServer[apisecret.DispatchRequest, apisecret.DispatchResponse]{}
 	t.SecretGrantCreate = noop.UnaryServer[apisecret.GrantCreateRequest, apisecret.GrantCreateResponse]{}
