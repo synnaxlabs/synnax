@@ -35,8 +35,8 @@ type DB struct {
 	idx       *index.Domain
 	wrapError func(error) error
 	// closed refuses new writers, iterators, deletes, holds, and retains. All but an
-	// iterator pin the domain DB before they read closed, and MarkClosed and Drop set
-	// closed before they read the pins, so one of the two sees the other.
+	// iterator pin the domain DB before they read closed, and Close and Drop set closed
+	// before they read the pins, so one of the two sees the other.
 	closed           *atomic.Bool
 	leadingAlignment *telem.AlignmentCounter
 	// resolver handles sample-to-byte offset translation. Fixed-density channels
@@ -87,7 +87,7 @@ func (db *DB) WriteCursor(ts telem.TimeStamp) (telem.Alignment, error) {
 
 // OpenHold holds tr so that writers that open on it wait until the caller calls
 // release. It returns whether db has data in tr, or true if a writer claims part of tr.
-// MarkClosed refuses until release.
+// Close refuses until release.
 func (db *DB) OpenHold(
 	ctx context.Context,
 	tr telem.TimeRange,
@@ -112,10 +112,9 @@ func (db *DB) Size() telem.Size { return db.domain.Size() }
 // every commit made before the call. It needs no writer and no claim.
 func (db *DB) Persist() error { return db.wrapError(db.domain.Persist()) }
 
-// Retain keeps db open for a channel that db indexes. Close and MarkClosed return an
-// error wrapping resource.ErrOpen, and Drop holds its free, until the caller calls
-// release. Holds does not count it. Retain returns an error wrapping ErrDBClosed if db
-// is closed.
+// Retain keeps db open for a channel that db indexes. Close returns an error wrapping
+// resource.ErrOpen, and Drop holds its free, until the caller calls release. Holds does
+// not count it. Retain returns an error wrapping ErrDBClosed if db is closed.
 func (db *DB) Retain() (release func(), err error) {
 	release = db.domain.Retain()
 	if db.closed.Load() {
@@ -134,25 +133,14 @@ func (db *DB) Retain() (release func(), err error) {
 // still be marked closed and no read/write operations are allowed on it to protect data
 // integrity.
 func (db *DB) Close() error {
-	if err := db.MarkClosed(); err != nil {
-		return errors.Skip(err, ErrDBClosed)
-	}
-	return db.Release()
-}
-
-// MarkClosed marks the database closed, so that it refuses new writers and iterators.
-// It returns an error wrapping resource.ErrOpen and leaves the database open if a
-// writer, iterator, delete, or hold is open or opening, or ErrDBClosed if the database
-// is already closed. After a nil error, call Release.
-func (db *DB) MarkClosed() error {
 	if !db.closed.CompareAndSwap(false, true) {
-		return db.wrapError(ErrDBClosed)
+		return nil
 	}
 	if err := db.domain.MarkClosed(); err != nil {
 		db.closed.Store(false)
 		return db.wrapError(err)
 	}
-	return nil
+	return db.wrapError(db.domain.Release())
 }
 
 // Holds returns the number of writers, iterators, deletes, and holds open on db. It
@@ -166,6 +154,3 @@ func (db *DB) Drop(free func() error) error {
 	db.closed.Store(true)
 	return db.wrapError(db.domain.Drop(free))
 }
-
-// Release frees the files of a database that MarkClosed marked closed.
-func (db *DB) Release() error { return db.wrapError(db.domain.Release()) }

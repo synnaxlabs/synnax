@@ -2180,21 +2180,19 @@ var _ = Describe("Delete", func() {
 				)
 			})
 
-			Describe("MarkClosed", func() {
+			Describe("Close", func() {
 				tr := (10 * telem.SecondTS).Range(12 * telem.SecondTS)
 				It("Should refuse while a delete is open", func() {
 					_, release := MustSucceed2(dataDB.OpenDelete(tr))
-					Expect(dataDB.MarkClosed()).To(MatchError(resource.ErrOpen))
+					Expect(dataDB.Close()).To(MatchError(resource.ErrOpen))
 					release()
-					Expect(dataDB.MarkClosed()).To(Succeed())
-					Expect(dataDB.Release()).To(Succeed())
+					Expect(dataDB.Close()).To(Succeed())
 				})
 				It("Should refuse while a hold is open", func(ctx SpecContext) {
 					_, release := MustSucceed2(dataDB.OpenHold(ctx, tr))
-					Expect(dataDB.MarkClosed()).To(MatchError(resource.ErrOpen))
+					Expect(dataDB.Close()).To(MatchError(resource.ErrOpen))
 					release()
-					Expect(dataDB.MarkClosed()).To(Succeed())
-					Expect(dataDB.Release()).To(Succeed())
+					Expect(dataDB.Close()).To(Succeed())
 				})
 			})
 		})

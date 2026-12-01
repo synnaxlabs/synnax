@@ -172,9 +172,10 @@ var _ = Describe("DB", func() {
 
 			Describe("Drop", func() {
 				var (
-					db    *domain.DB
-					freed bool
-					free  func() error
+					db      *domain.DB
+					freed   bool
+					freeErr error
+					free    func() error
 				)
 				BeforeEach(func() {
 					db = MustOpen(domain.Open(domain.Config{
@@ -182,9 +183,10 @@ var _ = Describe("DB", func() {
 						Instrumentation: PanicLogger(),
 					}))
 					freed = false
+					freeErr = nil
 					free = func() error {
 						freed = true
-						return nil
+						return freeErr
 					}
 				})
 				It("Should free the DB in the call when nothing pins it", func() {
@@ -192,9 +194,8 @@ var _ = Describe("DB", func() {
 					Expect(freed).To(BeTrue())
 				})
 				It("Should return the error of a free that runs in the call", func() {
-					errFree := errors.New("free")
-					Expect(db.Drop(func() error { return errFree })).
-						To(MatchError(errFree))
+					freeErr = errors.New("free")
+					Expect(db.Drop(free)).To(MatchError(freeErr))
 				})
 				It(
 					"Should refuse new writers and hold the free until the last "+

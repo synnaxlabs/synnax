@@ -20,8 +20,8 @@ import (
 
 // OpenDelete holds tr so that del deletes it, and returns an error that wraps
 // claim.ErrHeld if a writer claims part of tr. Writers that open on tr wait until the
-// caller calls release, and MarkClosed refuses until then. del returns the time ranges
-// whose history it changed, as domain.DB.Delete does.
+// caller calls release, and Close refuses until then. del returns the time ranges whose
+// history it changed, as domain.DB.Delete does.
 func (db *DB) OpenDelete(
 	tr telem.TimeRange,
 ) (del func(context.Context) ([]telem.TimeRange, error), release func(), err error) {

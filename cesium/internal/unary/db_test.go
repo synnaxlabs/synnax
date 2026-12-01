@@ -134,17 +134,21 @@ var _ = Describe("DB Metadata Operations", func() {
 	})
 
 	Describe("Close", func() {
-		var db *unary.DB
+		var (
+			cfg unary.Config
+			db  *unary.DB
+		)
 		BeforeEach(func(ctx SpecContext) {
-			db = MustSucceed(unary.Open(ctx, unary.Config{
-				FS:        xfs.NewMem(),
+			cfg = unary.Config{
+				FS:        MustSucceed(xfs.NewMem().Sub("db")),
 				MetaCodec: json.Codec,
 				Channel: channel.Channel{
 					Key:      GenerateChannelKey(),
 					DataType: telem.TimestampT,
 					IsIndex:  true,
 				},
-			}))
+			}
+			db = MustSucceed(unary.Open(ctx, cfg))
 		})
 
 		It(
@@ -172,80 +176,29 @@ var _ = Describe("DB Metadata Operations", func() {
 		)
 
 		It(
-			"Should return an error when a DB is closed while writers are still accessing it",
+			"Should return an error and stay open when a writer is open",
 			func(ctx SpecContext) {
-				db := MustSucceed(unary.Open(ctx, unary.Config{
-					FS:        xfs.NewMem(),
-					MetaCodec: json.Codec,
-					Channel: channel.Channel{
-						Key:      GenerateChannelKey(),
-						DataType: telem.TimestampT,
-						IsIndex:  true,
-					},
-				}))
-				writer := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{}))
+				w := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{}))
 				Expect(db.Close()).To(MatchError(resource.ErrOpen))
-				Expect(writer.Close()).To(Succeed())
+				i := MustSucceed(db.OpenIterator(unary.IteratorConfig{}))
+				Expect(i.Close()).To(Succeed())
+				Expect(w.Close()).To(Succeed())
 				Expect(db.Close()).To(Succeed())
 			},
 		)
-	})
 
-	Describe("MarkClosed", func() {
-		var (
-			cfg unary.Config
-			db  *unary.DB
-		)
-		BeforeEach(func(ctx SpecContext) {
-			cfg = unary.Config{
-				FS:        MustSucceed(xfs.NewMem().Sub("db")),
-				MetaCodec: json.Codec,
-				Channel: channel.Channel{
-					Key:      GenerateChannelKey(),
-					DataType: telem.TimestampT,
-					IsIndex:  true,
-				},
-			}
-			db = MustOpen(unary.Open(ctx, cfg))
+		It("Should return nil when the DB is already closed", func() {
+			Expect(db.Close()).To(Succeed())
+			Expect(db.Close()).To(Succeed())
 		})
 
-		It("Should refuse new writers and iterators", func(ctx SpecContext) {
-			Expect(db.MarkClosed()).To(Succeed())
-			Expect(
-				db.OpenWriter(ctx, unary.WriterConfig{}),
-			).Error().To(MatchError(unary.ErrDBClosed))
-			Expect(
-				db.OpenIterator(unary.IteratorConfig{}),
-			).Error().To(MatchError(unary.ErrDBClosed))
-			Expect(db.Release()).To(Succeed())
-		})
-
-		It(
-			"Should leave the DB open if a writer is open",
-			func(ctx SpecContext) {
-				w := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{}))
-				Expect(db.MarkClosed()).To(MatchError(resource.ErrOpen))
-				Expect(w.Close()).To(Succeed())
-				i := MustSucceed(db.OpenIterator(unary.IteratorConfig{}))
-				Expect(i.Close()).To(Succeed())
-			},
-		)
-
-		It("Should return ErrDBClosed if the DB is closed", func() {
-			Expect(db.MarkClosed()).To(Succeed())
-			Expect(db.MarkClosed()).To(MatchError(unary.ErrDBClosed))
-			Expect(db.Release()).To(Succeed())
-		})
-
-		It("Should persist the data of a marked DB on Release", func(ctx SpecContext) {
+		It("Should persist the data of the DB", func(ctx SpecContext) {
 			Expect(
 				unary.Write(ctx, db, 10*telem.SecondTS, telem.NewSeriesSecondsTSV(10)),
 			).To(Succeed())
-			Expect(db.MarkClosed()).To(Succeed())
-			Expect(db.Release()).To(Succeed())
+			Expect(db.Close()).To(Succeed())
 			db = MustOpen(unary.Open(ctx, cfg))
-			Expect(hasDataFor(ctx,
-				db, telem.TimeRangeMax)).To(BeTrue())
+			Expect(hasDataFor(ctx, db, telem.TimeRangeMax)).To(BeTrue())
 		})
 	})
 
