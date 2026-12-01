@@ -83,10 +83,16 @@ func parent(name string) string {
 
 func (d durableDirs) Open(name string, flag int) (xfs.File, error) {
 	f, err := d.FS.Open(name, flag)
-	if err != nil || flag&os.O_CREATE == 0 {
-		return f, err
+	if err != nil {
+		return nil, err
 	}
-	return f, d.SyncDir(parent(name))
+	if flag&os.O_CREATE == 0 {
+		return f, nil
+	}
+	if err = d.SyncDir(parent(name)); err != nil {
+		return nil, errors.Combine(err, f.Close())
+	}
+	return f, nil
 }
 
 func (d durableDirs) Sub(name string) (xfs.FS, error) {
@@ -94,7 +100,10 @@ func (d durableDirs) Sub(name string) (xfs.FS, error) {
 	if err != nil {
 		return nil, err
 	}
-	return durableDirs{FS: sub, mu: d.mu}, d.SyncDir(parent(name))
+	if err = d.SyncDir(parent(name)); err != nil {
+		return nil, err
+	}
+	return durableDirs{FS: sub, mu: d.mu}, nil
 }
 
 func (d durableDirs) Remove(name string) error {
@@ -167,7 +176,10 @@ func openEngine(
 	if errors.Is(err, query.ErrNotFound) {
 		err = e.create(ctx, &e.clock)
 	}
-	return e, err
+	if err != nil {
+		return nil, err
+	}
+	return e, nil
 }
 
 // openKV opens Pebble on fs, and Gorp on it.

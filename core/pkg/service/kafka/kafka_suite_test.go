@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
@@ -142,6 +143,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	icdSvc = MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
 		DB:   db,
 		ImEx: imex.NewService(),
+		Enumeration: MustOpen(enumeration.OpenService(
+			ctx,
+			enumeration.ServiceConfig{DB: db},
+		)),
 	}))
 	secretSvc = secrettestutil.OpenService(
 		ctx,

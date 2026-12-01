@@ -10,6 +10,7 @@
 package testutil
 
 import (
+	"context"
 	"io"
 
 	"github.com/onsi/ginkgo/v2"
@@ -115,6 +116,18 @@ func MustBeOk[T any](value T, ok bool) T {
 func MustOpen[T io.Closer](v T, err error) T {
 	gomega.ExpectWithOffset(1, err).ToNot(gomega.HaveOccurred())
 	DeferClose(v)
+	return v
+}
+
+// MustOpenContext is MustOpen for a value whose Close takes a ctx. The cleanup closes
+// the value under its own ctx.
+func MustOpenContext[T interface {
+	Close(ctx context.Context) error
+}](v T, err error) T {
+	gomega.ExpectWithOffset(1, err).ToNot(gomega.HaveOccurred())
+	ginkgo.DeferCleanup(func(ctx ginkgo.SpecContext) {
+		gomega.Expect(v.Close(ctx)).To(gomega.Succeed())
+	})
 	return v
 }
 

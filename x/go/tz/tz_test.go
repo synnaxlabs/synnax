@@ -73,7 +73,7 @@ func eachVector(name string, check func(fields []string)) int {
 		check(fields)
 		count++
 	}
-	Expect(scanner.Err()).ToNot(HaveOccurred())
+	Expect(scanner.Err()).To(Succeed())
 	return count
 }
 

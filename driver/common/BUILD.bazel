@@ -39,6 +39,7 @@ cc_library(
         "//x/cpp/filter",
         "//x/cpp/json",
         "//x/cpp/loop",
+        "//x/cpp/patch",
         "//x/cpp/strings",
         "//x/cpp/telem",
         "//x/cpp/thread",

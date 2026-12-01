@@ -289,9 +289,9 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/mqtt/broker/delete",
 			),
 			Entry(
-				"unary HTTP server update",
+				"unary HTTP server dispatch",
 				http.MethodPost,
-				"/api/v1/http/server/update",
+				"/api/v1/http/server/dispatch",
 			),
 			Entry(
 				"unary HTTP server delete",
@@ -389,9 +389,9 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/kafka/cluster/delete",
 			),
 			Entry(
-				"unary Modbus server update",
+				"unary Modbus server dispatch",
 				http.MethodPost,
-				"/api/v1/modbus/server/update",
+				"/api/v1/modbus/server/dispatch",
 			),
 			Entry(
 				"unary Modbus server delete",
@@ -416,7 +416,13 @@ var _ = Describe("HTTP", func() {
 				http.MethodPost,
 				"/api/v1/secret/grant/create",
 			),
+			Entry("unary secret create", http.MethodPost, "/api/v1/secret/create"),
 			Entry("unary certificate set", http.MethodPost, "/api/v1/certificate/set"),
+			Entry(
+				"unary certificate create",
+				http.MethodPost,
+				"/api/v1/certificate/create",
+			),
 		)
 
 		DescribeTable("Should not register a route for a deleted edit endpoint",
@@ -451,6 +457,8 @@ var _ = Describe("HTTP", func() {
 			Entry("range KV get", "/range/kv/get"),
 			Entry("range KV set", "/range/kv/set"),
 			Entry("status rename", "/status/rename"),
+			Entry("label set", "/label/set"),
+			Entry("label remove", "/label/remove"),
 		)
 
 		It("Should not register a route for an unknown path", func() {

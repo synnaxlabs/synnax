@@ -320,7 +320,7 @@ func (s *Layer) Run(ctx context.Context) error {
 // must be called when the Layer is no longer in use, and after Run returns. The caller
 // must ensure that all routines interacting with the Layer have finished before calling
 // Close.
-func (s *Layer) Close() error {
+func (s *Layer) Close(context.Context) error {
 	return s.closer.Close()
 }
 
@@ -463,7 +463,7 @@ func acquireLock(dirname string, fs vfs.FS) (io.Closer, error) {
 	if heldByOtherProcess(err) {
 		err = errors.Mark(err, ErrLocked)
 	}
-	return release, errors.Wrapf(err, failedToAcquireLockMsg, dirname)
+	return nil, errors.Wrapf(err, failedToAcquireLockMsg, dirname)
 }
 
 func openPebbleCache(cfg LayerConfig) (*pebble.Cache, io.Closer, error) {

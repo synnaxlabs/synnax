@@ -2072,7 +2072,7 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 							)
 							Expect(seek(ctx, iter)).To(BeTrue())
 							Expect(move(iter, ctx, span)).To(BeFalse())
-							Expect(iter.Error()).ToNot(HaveOccurred())
+							Expect(iter.Error()).To(Succeed())
 						},
 						Entry(
 							"SeekLE after the end, then Next, with an auto span",

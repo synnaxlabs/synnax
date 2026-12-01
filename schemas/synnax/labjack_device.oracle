@@ -266,12 +266,14 @@ T8DigitalPort enum {
 CommandStatePair struct {
     command channel.Key  {
         @doc value         "is the channel that commands the port."
+        @ref direction     read
         @ref kind          use
         @ref on_delete     restrict
         @validate required
     }
     state   channel.Key? {
         @doc value     "is the channel that holds the state of the port."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
@@ -301,6 +303,7 @@ Ports union on model Model {
             @doc value     """
                 maps an analog input port to the channel that holds its samples.
             """
+            @ref direction write
             @ref kind      use
             @ref on_delete restrict
         }
@@ -309,6 +312,7 @@ Ports union on model Model {
         }
         digital_input  map<T4DigitalPort, channel.Key> = {} {
             @doc value     "maps a digital port to the channel that holds its samples."
+            @ref direction write
             @ref kind      use
             @ref on_delete restrict
         }
@@ -329,6 +333,7 @@ Ports union on model Model {
             @doc value     """
                 maps an analog input port to the channel that holds its samples.
             """
+            @ref direction write
             @ref kind      use
             @ref on_delete restrict
         }
@@ -337,6 +342,7 @@ Ports union on model Model {
         }
         digital_input  map<T7DigitalPort, channel.Key> = {} {
             @doc value     "maps a digital port to the channel that holds its samples."
+            @ref direction write
             @ref kind      use
             @ref on_delete restrict
         }
@@ -351,6 +357,7 @@ Ports union on model Model {
             @doc value     """
                 maps an analog input port to the channel that holds its samples.
             """
+            @ref direction write
             @ref kind      use
             @ref on_delete restrict
         }
@@ -359,6 +366,7 @@ Ports union on model Model {
         }
         digital_input  map<T8DigitalPort, channel.Key> = {} {
             @doc value     "maps a digital port to the channel that holds its samples."
+            @ref direction write
             @ref kind      use
             @ref on_delete restrict
         }
@@ -419,6 +427,7 @@ Device struct {
             is the index channel of the channels that the device reads into.
         """
         @patch
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
@@ -427,6 +436,7 @@ Device struct {
             is the index channel of the state channels of the device's outputs.
         """
         @patch
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
@@ -436,12 +446,9 @@ Device struct {
         @include
     }
     model             Model        {
-        @doc value         """
-            is the model of the device. It selects the ports the device has.
-        """
+        @doc value "is the model of the device. It selects the ports the device has."
         @filter
         @patch
-        @validate required
     }
     ports             Ports        {
         @doc value "holds the channel maps and the accessories of the device's model."

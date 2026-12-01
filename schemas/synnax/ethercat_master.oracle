@@ -49,22 +49,20 @@ Master struct {
         @ref on_delete restrict
     }
     name         string   {
-        @doc value         "is a human-readable name for the master."
+        @doc value    "is a human-readable name for the master."
         @filter
         @index sorted
         @patch
         @search
-        @validate required
     }
     interface    string   {
-        @doc value         """
+        @doc value    """
             is the network interface the master drives, such as eth0 or igh:0.
         """
         @filter
-        @go validate       pattern "^(igh:[0-9]+|\\\\Device\\\\NPF_[{][0-9A-Fa-f-]{36}[}]|[A-Za-z0-9][A-Za-z0-9_.-]{0,14})$" "Interface must be a network interface name, such as eth0, or igh: and a master index"
+        @go validate  pattern "^(igh:[0-9]+|\\\\Device\\\\NPF_[{][0-9A-Fa-f-]{36}[}]|[A-Za-z0-9][A-Za-z0-9_.-]{0,14})$" "Interface must be a network interface name, such as eth0, or igh: and a master index"
         @index lookup
         @patch
-        @validate required
     }
     network_name string = "" {
         @doc value "is the name of the network that the user knows, such as Ethernet 2."

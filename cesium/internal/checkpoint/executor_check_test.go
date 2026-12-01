@@ -97,7 +97,7 @@ func runOwners(errs *ownerErrs, runs ...func(context.Context) error) {
 		errs.stopping.Store(true)
 		cancel()
 		wg.Wait()
-		Expect(errs.err()).ToNot(HaveOccurred())
+		Expect(errs.err()).To(Succeed())
 	})
 }
 

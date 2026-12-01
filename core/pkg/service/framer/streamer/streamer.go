@@ -205,5 +205,8 @@ func (s *Service) newCalculationUpdaterTransform(
 		channelSvc:      s.cfg.Channel,
 	}
 	ut.Transform = ut.transform
-	return ut, ut.calcManager.Set(ctx, cfg.Keys)
+	if err := ut.calcManager.Set(ctx, cfg.Keys); err != nil {
+		return nil, err
+	}
+	return ut, nil
 }
