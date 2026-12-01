@@ -1103,7 +1103,7 @@ func (w Writer) claimLeasedVirtual(ctx context.Context, keys Keys) error {
 	}
 	var leased Keys
 	for _, c := range existing {
-		if c.Virtual && !c.Key().Free() {
+		if c.Distribution().LeasedVirtual() {
 			leased = append(leased, c.Key())
 		}
 	}

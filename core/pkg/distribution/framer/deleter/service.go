@@ -106,6 +106,6 @@ func (s *Service) stored(ctx context.Context, keys channel.Keys) (channel.Keys, 
 	}
 	return lo.Reject(
 		notFree,
-		func(k channel.Key, _ int) bool { return records[k].Virtual },
+		func(k channel.Key, _ int) bool { return records[k].LeasedVirtual() },
 	), nil
 }

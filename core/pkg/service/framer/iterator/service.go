@@ -348,11 +348,11 @@ func (s *Service) retrieveChannels(
 	return channels, nil
 }
 
-// refuseVirtual returns an error for the first leased virtual channel of channels that
-// no calculation writes. Such a channel has no storage to read.
+// refuseVirtual returns an error for the first leased virtual channel of channels. Such
+// a channel has no storage to read.
 func refuseVirtual(channels []channel.Channel) error {
 	for _, ch := range channels {
-		if ch.Virtual && !ch.IsCalculated() && !ch.Key().Free() {
+		if ch.Distribution().LeasedVirtual() {
 			return distchannel.Error{Key: ch.Key(), Err: errors.Wrap(
 				query.ErrUnsupported,
 				"cannot open iterator on virtual channel",

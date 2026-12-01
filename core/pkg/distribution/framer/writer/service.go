@@ -549,7 +549,7 @@ func (s *Service) resolve(
 			continue
 		}
 		r, ok := records[k]
-		if !ok || !r.Virtual {
+		if !ok || !r.LeasedVirtual() {
 			return nil, nil, nil, notFound[k]
 		}
 		virtual = append(virtual, cesium.Channel{Key: uint32(k), Virtual: true})
