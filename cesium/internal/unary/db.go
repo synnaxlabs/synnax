@@ -35,9 +35,9 @@ type DB struct {
 	idx       *index.Domain
 	wrapError func(error) error
 	closed    *atomic.Bool
-	// pending counts the calls to OpenWriter in progress and the open deletes and
-	// holds. MarkClosed refuses while it is above zero, because they run with no lock
-	// on the DB.
+	// pending counts the calls to OpenWriter and Retain in progress and the open
+	// deletes and holds. MarkClosed refuses while it is above zero, because they run
+	// with no lock on the DB.
 	pending          *atomic.Int32
 	leadingAlignment *telem.AlignmentCounter
 	// resolver handles sample-to-byte offset translation. Fixed-density channels
@@ -117,6 +117,20 @@ func (db *DB) Size() telem.Size { return db.domain.Size() }
 // Persist writes the index of the domains of the channel to disk, so that a reopen sees
 // every commit made before the call. It needs no writer and no control.
 func (db *DB) Persist() error { return db.wrapError(db.domain.Persist()) }
+
+// Retain keeps db open for a user that is not one of its writers or iterators, such as
+// a writer of data that db indexes. Close and MarkClosed return an error wrapping
+// resource.ErrOpen until the caller calls release. Retain returns an error wrapping
+// ErrDBClosed if db is closed.
+func (db *DB) Retain() (release func(), err error) {
+	// MarkClosed sets closed before it reads pending, so one of the two sees the other.
+	db.pending.Add(1)
+	defer db.pending.Add(-1)
+	if db.closed.Load() {
+		return nil, db.wrapError(ErrDBClosed)
+	}
+	return db.domain.Retain(), nil
+}
 
 // Close closes the unary database, releasing all resources associated with it. Close
 // will return an error if there are any unclosed writers, iterators, or delete

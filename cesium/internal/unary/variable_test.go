@@ -375,8 +375,11 @@ var _ = Describe("Variable-length channel", func() {
 
 						// Open one data writer session that crosses a rollover.
 						iw, _ := MustSucceed2(data.OpenWriter(ctx, unary.WriterConfig{
-							Start:   800 * telem.SecondTS,
-							Subject: xcontrol.Subject{Key: "rollover-flush"},
+							Start: 800 * telem.SecondTS,
+							Subject: xcontrol.Subject{
+								Key:  "rollover-flush",
+								Name: "rollover-flush",
+							},
 						}))
 						// First batch: enough length-prefixed bytes to push the data
 						// file past the 40-byte rollover threshold on the next commit.
@@ -454,8 +457,11 @@ var _ = Describe("Variable-length channel", func() {
 						)).To(Succeed())
 
 						iw, _ := MustSucceed2(data.OpenWriter(ctx, unary.WriterConfig{
-							Start:   1000 * telem.SecondTS,
-							Subject: xcontrol.Subject{Key: "multi-commit-flush"},
+							Start: 1000 * telem.SecondTS,
+							Subject: xcontrol.Subject{
+								Key:  "multi-commit-flush",
+								Name: "multi-commit-flush",
+							},
 						}))
 						MustSucceed(iw.Write(telem.NewSeriesV("a", "b", "c")))
 						MustSucceed(iw.Commit(ctx))
@@ -519,8 +525,11 @@ var _ = Describe("Variable-length channel", func() {
 						)).To(Succeed())
 
 						iw, _ := MustSucceed2(data2.OpenWriter(ctx, unary.WriterConfig{
-							Start:   600 * telem.SecondTS,
-							Subject: xcontrol.Subject{Key: "cache-refresh"},
+							Start: 600 * telem.SecondTS,
+							Subject: xcontrol.Subject{
+								Key:  "cache-refresh",
+								Name: "cache-refresh",
+							},
 						}))
 						MustSucceed(iw.Write(telem.NewSeriesV("a", "b", "c")))
 						MustSucceed(iw.Commit(ctx))
@@ -570,8 +579,11 @@ var _ = Describe("Variable-length channel", func() {
 							telem.NewSeriesSecondsTSV(60, 61, 62, 63, 64),
 						)).To(Succeed())
 						w, _ := MustSucceed2(dataDB.OpenWriter(ctx, unary.WriterConfig{
-							Start:   60 * telem.SecondTS,
-							Subject: xcontrol.Subject{Key: "alignment-test"},
+							Start: 60 * telem.SecondTS,
+							Subject: xcontrol.Subject{
+								Key:  "alignment-test",
+								Name: "alignment-test",
+							},
 						}))
 						a1 := MustSucceed(w.Write(telem.NewSeriesV("a", "b")))
 						Expect(a1.SampleIndex()).To(Equal(uint32(0)))
@@ -583,8 +595,11 @@ var _ = Describe("Variable-length channel", func() {
 				)
 				It("Should reject writes with wrong data type", func(ctx SpecContext) {
 					w, _ := MustSucceed2(dataDB.OpenWriter(ctx, unary.WriterConfig{
-						Start:   70 * telem.SecondTS,
-						Subject: xcontrol.Subject{Key: "wrong-type"},
+						Start: 70 * telem.SecondTS,
+						Subject: xcontrol.Subject{
+							Key:  "wrong-type",
+							Name: "wrong-type",
+						},
 					}))
 					Expect(
 						w.Write(telem.NewSeriesV[int64](1, 2, 3)),
@@ -631,7 +646,7 @@ var _ = Describe("Variable-length channel", func() {
 						w1, t1 := MustSucceed2(data.OpenWriter(ctx, unary.WriterConfig{
 							Start:     700 * telem.SecondTS,
 							Authority: xcontrol.AuthorityAbsolute - 1,
-							Subject:   xcontrol.Subject{Key: "w1"},
+							Subject:   xcontrol.Subject{Key: "w1", Name: "w1"},
 						}))
 						Expect(t1.Occurred()).To(BeTrue())
 						a1 := MustSucceed(w1.Write(telem.NewSeriesV("a", "b", "c")))
@@ -645,7 +660,7 @@ var _ = Describe("Variable-length channel", func() {
 						w2, t2 := MustSucceed2(data.OpenWriter(ctx, unary.WriterConfig{
 							Start:     700 * telem.SecondTS,
 							Authority: xcontrol.AuthorityAbsolute,
-							Subject:   xcontrol.Subject{Key: "w2"},
+							Subject:   xcontrol.Subject{Key: "w2", Name: "w2"},
 						}))
 						Expect(t2.Occurred()).To(BeTrue())
 						a2 := MustSucceed(w2.Write(telem.NewSeriesV("d", "e")))
@@ -711,7 +726,7 @@ var _ = Describe("Variable-length channel", func() {
 						w1, _ := MustSucceed2(data.OpenWriter(ctx, unary.WriterConfig{
 							Start:     800 * telem.SecondTS,
 							Authority: xcontrol.AuthorityAbsolute - 1,
-							Subject:   xcontrol.Subject{Key: "w1"},
+							Subject:   xcontrol.Subject{Key: "w1", Name: "w1"},
 						}))
 						MustSucceed(w1.Write(telem.NewSeriesV("a", "b")))
 
@@ -721,7 +736,7 @@ var _ = Describe("Variable-length channel", func() {
 						w2, _ := MustSucceed2(data.OpenWriter(ctx, unary.WriterConfig{
 							Start:     800 * telem.SecondTS,
 							Authority: xcontrol.AuthorityAbsolute,
-							Subject:   xcontrol.Subject{Key: "w2"},
+							Subject:   xcontrol.Subject{Key: "w2", Name: "w2"},
 						}))
 						a := MustSucceed(w2.Write(telem.NewSeriesV("c", "d")))
 						Expect(a.SampleIndex()).To(Equal(uint32(2)))
@@ -774,7 +789,7 @@ var _ = Describe("Variable-length channel", func() {
 						w1, _ := MustSucceed2(data.OpenWriter(ctx, unary.WriterConfig{
 							Start:     900 * telem.SecondTS,
 							Authority: xcontrol.AuthorityAbsolute - 1,
-							Subject:   xcontrol.Subject{Key: "w1"},
+							Subject:   xcontrol.Subject{Key: "w1", Name: "w1"},
 						}))
 						MustSucceed(w1.Write(telem.NewSeriesV("a", "b")))
 						MustSucceed(w1.Commit(ctx))
@@ -782,7 +797,7 @@ var _ = Describe("Variable-length channel", func() {
 						w2, _ := MustSucceed2(data.OpenWriter(ctx, unary.WriterConfig{
 							Start:     900 * telem.SecondTS,
 							Authority: xcontrol.AuthorityAbsolute,
-							Subject:   xcontrol.Subject{Key: "w2"},
+							Subject:   xcontrol.Subject{Key: "w2", Name: "w2"},
 						}))
 						MustSucceed(w2.Write(telem.NewSeriesV("c", "d")))
 						MustSucceed(w2.Commit(ctx))

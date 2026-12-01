@@ -27,6 +27,11 @@ from synnax import (
 from synnax.resource import ID
 from x import filter, net, validate
 
+ORDER_FIELD_NAME: Literal["name"] = "name"
+
+
+OrderField = Literal["name"]
+
 Key: TypeAlias = UUID
 
 
@@ -62,6 +67,18 @@ class Read(BaseModel):
     pointer: str = ""
     index: channel_.Key = Field(gt=0, le=4294967295)
     channel: channel_.Key = Field(gt=0, le=4294967295)
+
+
+class Order(BaseModel):
+    """Is a sort of clusters.
+
+    Attributes:
+        field: Is the field to sort by. Records with equal values sort by key.
+        descending: Sorts from the greatest value to the least.
+    """
+
+    field: OrderField
+    descending: bool = False
 
 
 class PlaintextTransport(BaseModel):
@@ -140,9 +157,11 @@ class Cursor(BaseModel):
 
     Attributes:
         key: Is the key of the cluster at the position.
+        name: Is the name of the cluster at the position, when the order sorts by it.
     """
 
     key: Key
+    name: str | None = None
 
 
 class NoneAuth(BaseModel):
@@ -175,17 +194,6 @@ Auth = Annotated[
     Field(discriminator="mechanism"),
 ]
 
-
-class Configuration(BaseModel):
-    """Holds the cluster fields that the task forms own.
-
-    Attributes:
-        reads: Bind the values that read tasks consume to channels.
-    """
-
-    reads: list[Read] = Field(default_factory=list)
-
-
 Status: TypeAlias = status_.Status[StatusDetails]
 
 
@@ -195,6 +203,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the clusters to retrieve. An absent where selects all of them.
         search_term: Keeps the clusters that match the term, closest match first.
+        order: Sorts the clusters. An absent order sorts them by key.
         after: Starts the clusters strictly past this position in their order.
         limit: Is the most clusters to return.
         include_status: Includes the status of each record.
@@ -204,30 +213,10 @@ class RetrieveRequest(BaseModel):
 
     where: Where | None = None
     search_term: str = ""
+    order: Order | None = None
     after: Cursor | None = None
     limit: int | None = Field(default=None, ge=0, le=4294967295)
     include_status: bool = False
-
-
-class Identity(BaseModel):
-    """Holds the cluster fields that the connect form owns.
-
-    Attributes:
-        rack: Is the key of the rack that connects to the cluster.
-        name: Is a human-readable name for the cluster.
-        brokers: Are the bootstrap brokers of the cluster. A cluster has at least one,
-            and a broker with no port takes 9092.
-        transport: Is the transport that the Core connects to the brokers over.
-        auth: Is the authentication that the brokers require.
-    """
-
-    rack: rack_.Key = Field(gt=0, le=4294967295)
-    name: str = Field(min_length=1)
-    brokers: list[net.Address] = Field(min_length=1)
-    transport: Transport = Field(
-        default_factory=lambda: PlaintextTransport(type="plaintext")
-    )
-    auth: Auth = Field(default_factory=lambda: NoneAuth(mechanism="none"))
 
 
 class Cluster(BaseModel):
@@ -259,27 +248,6 @@ class Cluster(BaseModel):
     @_override
     def __hash__(self) -> int:
         return hash(self.key)
-
-
-class IdentityUpdate(Identity):
-    """Writes the fields of the cluster that the connect form owns."""
-
-    group: Literal["identity"] = "identity"
-
-
-class ConfigurationUpdate(Configuration):
-    """Replaces the reads of the cluster. A client sends the whole group, because a
-    field it leaves out is cleared.
-    """
-
-    group: Literal["configuration"] = "configuration"
-
-
-# Is a write to one field group of a cluster.
-Update = Annotated[
-    IdentityUpdate | ConfigurationUpdate,
-    Field(discriminator="group"),
-]
 
 
 class RetrieveResponse(BaseModel):

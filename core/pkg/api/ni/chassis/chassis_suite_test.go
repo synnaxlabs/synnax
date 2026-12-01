@@ -46,7 +46,7 @@ var (
 	// These handlers run their routes as the API layer binds them.
 	create   freighter.UnaryHandler[apichassis.CreateRequest, apichassis.CreateResponse]
 	update   freighter.UnaryHandler[apichassis.UpdateRequest, apichassis.UpdateResponse]
-	dispatch freighter.UnaryHandler[apichassis.DispatchRequest, struct{}]
+	dispatch freighter.UnaryHandler[apichassis.DispatchRequest, apichassis.DispatchResponse]
 	del      freighter.UnaryHandler[apichassis.DeleteRequest, struct{}]
 	retrieve freighter.UnaryHandler[
 		apichassis.RetrieveRequest,

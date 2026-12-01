@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -39,7 +40,7 @@ var _ = Describe("Streamed series", func() {
 			Keys:        keys,
 			SendOpenAck: new(true),
 		}))
-		_, out := confluence.Attach(streamer, 10)
+		_, out := confluencetestutil.Attach(streamer, 10)
 		sCtx, cancel := signal.WithCancel(ctx)
 		DeferCleanup(func() {
 			cancel()
@@ -65,9 +66,10 @@ var _ = Describe("Streamed series", func() {
 			keys := channel.Keys{idx.Key(), data.Key()}
 			out := stream(ctx, keys)
 			w := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
-				Keys:  keys,
-				Start: 10 * telem.SecondTS,
-				Sync:  new(true),
+				Keys:           keys,
+				Start:          10 * telem.SecondTS,
+				Sync:           new(true),
+				ControlSubject: testSubject,
 			}))
 			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 				telem.NewSeriesSecondsTSV(10, 11, 12),
@@ -95,9 +97,10 @@ var _ = Describe("Streamed series", func() {
 				},
 			}))[0]
 			idxW := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
-				Keys:  channel.Keys{idx.Key()},
-				Start: 10 * telem.SecondTS,
-				Sync:  new(true),
+				Keys:           channel.Keys{idx.Key()},
+				Start:          10 * telem.SecondTS,
+				Sync:           new(true),
+				ControlSubject: testSubject,
 			}))
 			Expect(idxW.Write(frame.NewUnary(
 				idx.Key(),
@@ -107,9 +110,10 @@ var _ = Describe("Streamed series", func() {
 			Expect(idxW.Close()).To(Succeed())
 			out := stream(ctx, channel.Keys{data.Key()})
 			w := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
-				Keys:  channel.Keys{data.Key()},
-				Start: 10 * telem.SecondTS,
-				Sync:  new(true),
+				Keys:           channel.Keys{data.Key()},
+				Start:          10 * telem.SecondTS,
+				Sync:           new(true),
+				ControlSubject: testSubject,
 			}))
 			Expect(w.Write(frame.NewUnary(
 				data.Key(),
@@ -133,9 +137,10 @@ var _ = Describe("Streamed series", func() {
 			keys := channel.Keys{virtual.Key()}
 			out := stream(ctx, keys)
 			w := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
-				Keys:  keys,
-				Start: 10 * telem.SecondTS,
-				Sync:  new(true),
+				Keys:           keys,
+				Start:          10 * telem.SecondTS,
+				Sync:           new(true),
+				ControlSubject: testSubject,
 			}))
 			for i := range int64(2) {
 				Expect(w.Write(frame.NewUnary(
@@ -173,8 +178,9 @@ var _ = Describe("Streamed series", func() {
 			keys := channel.Keys{idx.Key(), data.Key()}
 			out := stream(ctx, keys)
 			w := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
-				Keys:  keys,
-				Start: 10 * telem.SecondTS,
+				Keys:           keys,
+				Start:          10 * telem.SecondTS,
+				ControlSubject: testSubject,
 			}))
 			const n = 50
 			for i := range telem.TimeStamp(n) {

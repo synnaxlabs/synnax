@@ -76,8 +76,13 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 type (
 	CreateRequest struct {
 		Projects []project.Project `json:"projects"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key"`
 	}
-	CreateResponse = CreateRequest
+	CreateResponse struct {
+		Projects []project.Project `json:"projects"`
+	}
 )
 
 // Create creates the projects. It returns an error wrapping validate.ErrValidation when
@@ -87,10 +92,12 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	if err := s.internal.NewWriter(tx).CreateMany(ctx, &req.Projects); err != nil {
+	if err := s.internal.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		CreateMany(ctx, &req.Projects); err != nil {
 		return CreateResponse{}, err
 	}
-	return req, nil
+	return CreateResponse{Projects: req.Projects}, nil
 }
 
 // DispatchRequest carries an action sequence to apply to a single project. DispatchKey
