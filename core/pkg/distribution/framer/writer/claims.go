@@ -40,8 +40,9 @@ func newClaims() *claims {
 	}
 }
 
-// hold records a writer on keys and returns the function that releases it. It waits
-// while a delete claims one of keys, and returns the error of ctx when ctx ends first.
+// hold records a writer on keys and returns the function that releases it, which the
+// caller calls once. It waits while a delete claims one of keys, and returns the error
+// of ctx when ctx ends first.
 func (c *claims) hold(ctx context.Context, keys channel.Keys) (func(), error) {
 	for {
 		released := c.tryHold(keys)
@@ -73,7 +74,7 @@ func (c *claims) tryHold(keys channel.Keys) <-chan struct{} {
 }
 
 func (c *claims) releaser(keys channel.Keys) func() {
-	return sync.OnceFunc(func() {
+	return func() {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		for _, k := range keys {
@@ -81,11 +82,12 @@ func (c *claims) releaser(keys channel.Keys) func() {
 				delete(c.writers, k)
 			}
 		}
-	})
+	}
 }
 
-// claim claims keys for a delete and returns the function that releases the claim. It
-// fails with an error that wraps cesium.ErrOpen when a writer holds one of keys.
+// claim claims keys for a delete and returns the function that releases the claim,
+// which the caller calls once. It fails with an error that wraps cesium.ErrOpen when a
+// writer holds one of keys.
 func (c *claims) claim(keys channel.Keys) (func(), error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -107,7 +109,7 @@ func (c *claims) claim(keys channel.Keys) (func(), error) {
 		}
 		d.count++
 	}
-	return sync.OnceFunc(func() {
+	return func() {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		for _, k := range keys {
@@ -117,5 +119,5 @@ func (c *claims) claim(keys channel.Keys) (func(), error) {
 				close(d.released)
 			}
 		}
-	}), nil
+	}, nil
 }

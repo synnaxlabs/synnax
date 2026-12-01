@@ -106,6 +106,10 @@ type Channel struct {
 // Key returns the key for the Channel.
 func (c Channel) Key() Key { return NewKey(c.Leaseholder, c.LocalKey) }
 
+// LeasedVirtual returns true if c is a virtual channel that a node leases. It has no
+// storage, and the framer of its leaseholder writes it.
+func (c Channel) LeasedVirtual() bool { return c.Virtual && !c.Leaseholder.Free() }
+
 // Index returns the key for the Channel's index channel.
 func (c Channel) Index() Key {
 	if c.LocalIndex == 0 {

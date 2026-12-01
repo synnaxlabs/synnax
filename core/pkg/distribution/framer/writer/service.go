@@ -270,9 +270,9 @@ type Service struct {
 	// opened on this service, so concurrent free writers stamp distinct alignment
 	// domains.
 	freeWriteAlignments *freeWriteAlignments
-	// resolver looks up the records of free and virtual channels at open time. Set
-	// once at startup via SetChannelResolver; opening a writer on such channels fails
-	// until it is set.
+	// resolver looks up the records of free and virtual channels at open time. Set once
+	// at startup via SetChannelResolver; opening a writer on such channels fails until
+	// it is set.
 	resolver atomic.Pointer[channel.Resolver]
 	claims   *claims
 	controls *controls
@@ -290,9 +290,9 @@ func (s *Service) OnControlUpdate(
 }
 
 // ClaimDelete claims keys, which are leased virtual channels, for a delete and returns
-// the function that releases the claim. While the claim holds, a writer open on one of
-// keys waits. ClaimDelete fails with an error that wraps cesium.ErrOpen when a writer
-// holds one of keys.
+// the function that releases the claim, which the caller calls once. While the claim
+// holds, a writer open on one of keys waits. ClaimDelete fails with an error that wraps
+// cesium.ErrOpen when a writer holds one of keys.
 func (s *Service) ClaimDelete(keys channel.Keys) (release func(), err error) {
 	return s.claims.claim(keys)
 }
@@ -469,15 +469,15 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 	var sw func(context.Context, Request, map[address.Address]Request) error
 	if hasStorage && hasFree {
 		routeSequencerTo = switchAddr
-		sw = newSwitch(set.New(storedCfg.Keys...))
+		sw = newSwitch(virtualKeys)
 	}
 	return newSegment(pipe, receiverAddresses, routeSequencerTo, sw), nil
 }
 
-// holdLeased holds the channels of leased against a delete and opens their gates, with
-// the facts in virtual. The hold waits out a delete claim, so it reads the records of
-// the channels again once it holds them: a channel that a delete removed fails as not
-// found. It returns the function that releases the hold.
+// holdLeased holds the channels of leased against a delete and opens their gates. The
+// hold waits out a delete claim, so it reads the records of the channels again once it
+// holds them: a channel that a delete removed fails as not found. It returns the
+// function that releases the hold.
 func (s *Service) holdLeased(
 	ctx context.Context,
 	leased Config,
@@ -498,9 +498,7 @@ func (s *Service) holdLeased(
 }
 
 // resolve returns the Cesium channels of the keys that Cesium stores, the channels of
-// the leased virtual keys, and the records of the free and leased virtual keys. Cesium
-// holds the facts of the channels it stores, and the resolver holds the facts of the
-// others.
+// the leased virtual keys, and the records of the free and leased virtual keys.
 func (s *Service) resolve(
 	ctx context.Context,
 	keys channel.Keys,
@@ -513,6 +511,7 @@ func (s *Service) resolve(
 		unresolved channel.Keys
 		notFound   map[channel.Key]error
 	)
+	stored = make([]cesium.Channel, 0, len(keys))
 	for _, k := range keys {
 		if k.Free() {
 			unresolved = append(unresolved, k)
@@ -550,14 +549,10 @@ func (s *Service) resolve(
 			continue
 		}
 		r, ok := records[k]
-		if !ok || !r.Virtual {
+		if !ok || !r.LeasedVirtual() {
 			return nil, nil, nil, notFound[k]
 		}
-		virtual = append(virtual, cesium.Channel{
-			Key:         uint32(k),
-			Virtual:     true,
-			Concurrency: cesium.Concurrency(r.Concurrency),
-		})
+		virtual = append(virtual, cesium.Channel{Key: uint32(k), Virtual: true})
 	}
 	return stored, virtual, records, nil
 }

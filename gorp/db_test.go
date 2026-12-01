@@ -912,13 +912,31 @@ var _ = Describe("DB", func() {
 			},
 		)
 
+		It(
+			"Should run hooks with committed false when the store commit fails",
+			func(ctx SpecContext) {
+				failing := DeferClose(gorp.Wrap(
+					&failingKV{DB: memkv.New(), failed: true},
+					gorp.WithCodec(msgpack.Codec),
+				))
+				Expect(failing.WithTx(ctx, func(tx gorp.Tx) error {
+					gorp.AfterEnd(tx, hook("first"))
+					return create(ctx, tx)
+				})).To(MatchError(errCommit))
+				Expect(events).To(Equal([]string{"first false"}))
+			},
+		)
+
 		It("Should let a hook open a transaction", func(ctx SpecContext) {
 			var found bool
 			Expect(hookDB.WithTx(ctx, func(tx gorp.Tx) error {
 				gorp.AfterEnd(tx, func(bool) {
-					found = MustSucceed(gorp.NewRetrieve[int32, entry]().
-						Where(gorp.MatchKeys[int32, entry](1)).
-						Exists(ctx, hookDB))
+					Expect(hookDB.WithTx(ctx, func(tx gorp.Tx) error {
+						found = MustSucceed(gorp.NewRetrieve[int32, entry]().
+							Where(gorp.MatchKeys[int32, entry](1)).
+							Exists(ctx, tx))
+						return nil
+					})).To(Succeed())
 				})
 				return create(ctx, tx)
 			})).To(Succeed())

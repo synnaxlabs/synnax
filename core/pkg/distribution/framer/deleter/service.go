@@ -35,7 +35,7 @@ type Service struct {
 }
 
 // SetChannelResolver injects the resolver that tells which channels of a delete are
-// virtual.
+// virtual. It must be called before deleting time ranges of channels that are not free.
 func (s *Service) SetChannelResolver(r channel.Resolver) { s.resolver.Store(&r) }
 
 // ServiceConfig is the configuration for the Service.
@@ -106,6 +106,6 @@ func (s *Service) stored(ctx context.Context, keys channel.Keys) (channel.Keys, 
 	}
 	return lo.Reject(
 		notFree,
-		func(k channel.Key, _ int) bool { return records[k].Virtual },
+		func(k channel.Key, _ int) bool { return records[k].LeasedVirtual() },
 	), nil
 }

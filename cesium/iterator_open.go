@@ -43,28 +43,28 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 		}
 	}()
 	for _, key := range cfg.Channels {
-		if uDB, ok := db.mu.dbs.unary[key]; ok {
-			if ch := uDB.Channel(); !ch.IsIndex {
-				idx := db.mu.dbs.unary[ch.Index]
-				release, err := idx.Retain()
-				if err != nil {
-					return nil, err
-				}
-				releases = append(releases, release)
-			}
-			u, err := uDB.OpenIterator(unary.IteratorConfig{
-				Bounds:        cfg.Bounds,
-				AutoChunkSize: cfg.AutoChunkSize,
-				Reduction:     cfg.Reduction,
-				Cache:         cache,
-			})
+		uDB, ok := db.mu.dbs.unary[key]
+		if !ok {
+			return nil, channel.Wrap(key, channel.ErrNotFound)
+		}
+		if ch := uDB.Channel(); !ch.IsIndex {
+			idx := db.mu.dbs.unary[ch.Index]
+			release, err := idx.Retain()
 			if err != nil {
 				return nil, err
 			}
-			internal = append(internal, u)
-			continue
+			releases = append(releases, release)
 		}
-		return nil, channel.Wrap(key, channel.ErrNotFound)
+		u, err := uDB.OpenIterator(unary.IteratorConfig{
+			Bounds:        cfg.Bounds,
+			AutoChunkSize: cfg.AutoChunkSize,
+			Reduction:     cfg.Reduction,
+			Cache:         cache,
+		})
+		if err != nil {
+			return nil, err
+		}
+		internal = append(internal, u)
 	}
 	_, limited := cfg.Reduction.Variant.(telem.LimitReduction)
 	return &Iterator{

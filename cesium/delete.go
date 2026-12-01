@@ -74,12 +74,13 @@ func dirNameToKey(name string) (ChannelKey, error) {
 	return ChannelKey(key), nil
 }
 
-// Delete deletes the channels with the given keys and skips keys with no
-// channel. It returns an error and deletes none of them if one is being written to or
-// read from, or is the index of a channel outside chs. A file system error stops it and
-// can leave some of them deleted. It deletes index channels last. It returns once the
-// channels are detached and removes their data in the background. Close waits for the
-// removal to finish.
+// Delete deletes the channels with the given keys and skips keys with no channel. It
+// also removes the directory that an older Core wrote for a virtual channel with one
+// of the keys. It returns an error and deletes none of them if one is being written to
+// or read from, or is the index of a channel outside chs. A file system error stops it
+// and can leave some of them deleted. It deletes index channels last. It returns once
+// the channels are detached and removes their data in the background. Close waits for
+// the removal to finish.
 func (db *DB) Delete(chs []ChannelKey) error {
 	db.guard.check()
 	db.mu.Lock()
@@ -355,15 +356,15 @@ func (db *DB) startTimeRangeDelete(
 		indexes = make(set.Set[ChannelKey])
 	)
 	for _, ch := range lo.Uniq(chs) {
-		if uDB, ok := db.mu.dbs.unary[ch]; ok {
-			deleted.Add(ch)
-			targets = append(targets, deleteTarget{db: uDB})
-			if uDB.Channel().IsIndex {
-				indexes.Add(ch)
-			}
-			continue
+		uDB, ok := db.mu.dbs.unary[ch]
+		if !ok {
+			return nil, nil, channel.Wrap(ch, channel.ErrNotFound)
 		}
-		return nil, nil, channel.Wrap(ch, channel.ErrNotFound)
+		deleted.Add(ch)
+		targets = append(targets, deleteTarget{db: uDB})
+		if uDB.Channel().IsIndex {
+			indexes.Add(ch)
+		}
 	}
 	for key, uDB := range db.mu.dbs.unary {
 		idx := uDB.Channel().Index

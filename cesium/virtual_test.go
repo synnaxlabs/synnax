@@ -55,13 +55,18 @@ var _ = Describe("Virtual channel directories", func() {
 		},
 	)
 
-	It("Should remove the directory of a virtual channel that a delete deletes", func(
+	It("Should remove a virtual channel directory and free its key on a delete", func(
 		ctx SpecContext,
 	) {
 		db := mustOpenDBOnFS(ctx, mem)
 		Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
 		Expect(mem.Exists(channelKeyToPath(key))).To(BeFalse())
 		Eventually(deletedDirs).WithArguments(mem, key).Should(BeEmpty())
+		Expect(db.CreateChannel(ctx, cesium.Channel{
+			Key:      key,
+			IsIndex:  true,
+			DataType: telem.TimestampT,
+		})).To(Succeed())
 	})
 
 	It("Should refuse a channel with the key of a virtual channel directory", func(
