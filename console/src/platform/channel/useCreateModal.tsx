@@ -36,7 +36,8 @@ const FOLDER_QUERY: group.RetrieveMultipleParams = {
 
 type Kind = "data" | "index" | "virtual";
 
-const NONE = "none";
+/** Selects no folder. As the zero key, it names no group for the select to read. */
+const NONE = "";
 
 export interface CreateParams {
   /** The folder that the new channel sits in. Absent, it sits at the top. */
@@ -73,7 +74,7 @@ const FolderSelect = ({ value, onChange }: FolderSelectProps): ReactElement => {
   return (
     <Group.SelectSingle
       resourceName="folder"
-      value={value}
+      value={value ?? NONE}
       onChange={(next: group.Key | null) =>
         onChange(next == null || next === NONE ? undefined : next)
       }

@@ -274,7 +274,7 @@ describe("useCreateModal", () => {
     it("should create the channel in the folder picked in the modal", async () => {
       const folder = await createFolder();
       await openModal();
-      fireEvent.click(screen.getByText("Select folder"));
+      fireEvent.click(screen.getByRole("button", { name: /^Folder / }));
       await pickOption(folder.name, "Search folders...");
       const name = uniqueName("virt");
       createVirtual(name);
@@ -358,7 +358,7 @@ describe("useCreateModal", () => {
 
     it("should create a folder at the top from the search text and create the channel in it", async () => {
       await openModal();
-      fireEvent.click(screen.getByText("Select folder"));
+      fireEvent.click(screen.getByRole("button", { name: /^Folder / }));
       const name = uniqueName("folder");
       fireEvent.change(await screen.findByPlaceholderText("Search folders..."), {
         target: { value: name },
@@ -380,7 +380,7 @@ describe("useCreateModal", () => {
 
     it("should open New folder and create the channel in the folder it names", async () => {
       await openModal();
-      fireEvent.click(screen.getByText("Select folder"));
+      fireEvent.click(screen.getByRole("button", { name: /^Folder / }));
       fireEvent.click(await screen.findByText("New folder"));
       const name = uniqueName("folder");
       fireEvent.change(await screen.findByPlaceholderText("Name"), {
@@ -406,22 +406,33 @@ describe("useCreateModal", () => {
         create: [channel.TYPE_RESOURCE_ID],
       });
       await openModal({ client: as });
-      fireEvent.click(screen.getByText("Select folder"));
+      fireEvent.click(screen.getByRole("button", { name: /^Folder / }));
       await screen.findByPlaceholderText("Search folders...");
       expect(screen.queryByText("New folder")).toBeNull();
     });
 
-    const openFolders = async (trigger: string): Promise<HTMLElement> => {
-      fireEvent.click(screen.getByText(trigger));
+    const openFolders = async (): Promise<HTMLElement> => {
+      fireEvent.click(screen.getByRole("button", { name: /^Folder / }));
       const search = await screen.findByPlaceholderText("Search folders...");
       const dialog = search.closest<HTMLElement>('[role="dialog"]');
       if (dialog == null) throw new Error("no dialog holds the folder search");
       return dialog;
     };
 
+    it("should mark No folder and show it in the trigger for a channel at the top", async () => {
+      await openModal();
+      expect(
+        await screen.findByRole("button", { name: "Folder No folder" }),
+      ).toBeTruthy();
+      const none = within(await openFolders()).getByRole("option", {
+        name: "No folder",
+      });
+      expect(none.getAttribute("aria-selected")).toBe("true");
+    });
+
     it("should list New folder above No folder under the divider", async () => {
       await openModal();
-      const options = within(await openFolders("Select folder")).getAllByRole("option");
+      const options = within(await openFolders()).getAllByRole("option");
       expect(options.slice(-2).map((o) => o.textContent)).toEqual([
         "New folder",
         "No folder",
@@ -430,7 +441,7 @@ describe("useCreateModal", () => {
 
     it("should show No folder during a search", async () => {
       await openModal();
-      const dialog = await openFolders("Select folder");
+      const dialog = await openFolders();
       fireEvent.change(within(dialog).getByPlaceholderText("Search folders..."), {
         target: { value: uniqueName("absent") },
       });
@@ -441,9 +452,11 @@ describe("useCreateModal", () => {
     it("should create the channel at the top after No folder clears the folder", async () => {
       const folder = await createFolder();
       await openModal({ params: { group: folder.key } });
-      await screen.findByText(folder.name);
-      fireEvent.click(within(await openFolders(folder.name)).getByText("No folder"));
-      expect(await screen.findByText("Select folder")).toBeTruthy();
+      await screen.findByRole("button", { name: `Folder ${folder.name}` });
+      fireEvent.click(within(await openFolders()).getByText("No folder"));
+      expect(
+        await screen.findByRole("button", { name: "Folder No folder" }),
+      ).toBeTruthy();
       const name = uniqueName("virt");
       createVirtual(name);
       await clickCreate();
