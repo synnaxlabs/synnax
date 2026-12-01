@@ -87,15 +87,6 @@ export const ORDER_FIELDS = ["name"] as const;
 export const orderFieldZ = z.enum(ORDER_FIELDS);
 export type OrderField = z.infer<typeof orderFieldZ>;
 
-/** CommandStatePair is the pair of channels that writes to one port. */
-export const commandStatePairZ = z.object({
-  /** command is the channel that commands the port. */
-  command: channel.keyZ.optional(),
-  /** state is the channel that holds the state of the port. */
-  state: channel.keyZ.optional(),
-});
-export interface CommandStatePair extends z.infer<typeof commandStatePairZ> {}
-
 /** AnalogInputPorts holds the channels that a device reads analog input into. */
 export const analogInputPortsZ = z.object({
   /** index is the index channel of the analog input channels. */
@@ -135,6 +126,15 @@ export const digitalInputChannelsZ = z.object({
   lines: z.record(zod.uint8, channel.keyZ).default(() => ({})),
 });
 export interface DigitalInputChannels extends z.infer<typeof digitalInputChannelsZ> {}
+
+/** DigitalOutputChannels holds the channels of one digital output port. */
+export const digitalOutputChannelsZ = z.object({
+  /** stateIndex is the index channel of the state channels. */
+  stateIndex: channel.keyZ.optional(),
+  /** lines maps a line number to the channels that write to it. */
+  lines: z.record(zod.uint8, channel.commandStatePairZ).default(() => ({})),
+});
+export interface DigitalOutputChannels extends z.infer<typeof digitalOutputChannelsZ> {}
 
 /** AnalogInputPort is an analog input port of an NI device. */
 export const analogInputPortZ = z.object({
@@ -202,14 +202,27 @@ export interface Order extends z.infer<typeof orderZ> {}
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
 
-/** DigitalOutputChannels holds the channels of one digital output port. */
-export const digitalOutputChannelsZ = z.object({
-  /** stateIndex is the index channel of the state channels. */
-  stateIndex: channel.keyZ.optional(),
-  /** lines maps a line number to the channels that write to it. */
-  lines: z.record(zod.uint8, commandStatePairZ).default(() => ({})),
+/** Configuration holds the device fields that the user owns. */
+export const configurationZ = z.object({
+  /** name is a human-readable name for the device. */
+  name: z.string().min(1, "Name is required"),
+  /**
+   * identifier is the prefix of the device's channel names. Absent while the device is
+   * unconfigured.
+   */
+  identifier: z.string().optional(),
+  /** analogInput are the channels of the analog input ports. */
+  analogInput: analogInputPortsZ.prefault({}),
+  /** analogOutput maps an analog output port number to its channels. */
+  analogOutput: z.record(zod.uint16, analogOutputChannelsZ).default(() => ({})),
+  /** counterInput maps a counter number to its channels. */
+  counterInput: z.record(zod.uint16, counterInputChannelsZ).default(() => ({})),
+  /** digitalInput maps a digital port number to its input channels. */
+  digitalInput: z.record(zod.uint16, digitalInputChannelsZ).default(() => ({})),
+  /** digitalOutput maps a digital port number to its output channels. */
+  digitalOutput: z.record(zod.uint16, digitalOutputChannelsZ).default(() => ({})),
 });
-export interface DigitalOutputChannels extends z.infer<typeof digitalOutputChannelsZ> {}
+export interface Configuration extends z.infer<typeof configurationZ> {}
 
 /**
  * Hardware is what the Driver reads from DAQmx about the ports, rates, and ranges of an
@@ -340,28 +353,6 @@ export const cursorZ = z.object({
   name: z.string().optional(),
 });
 export interface Cursor extends z.infer<typeof cursorZ> {}
-
-/** Configuration holds the device fields that the user owns. */
-export const configurationZ = z.object({
-  /** name is a human-readable name for the device. */
-  name: z.string().min(1, "Name is required"),
-  /**
-   * identifier is the prefix of the device's channel names. Absent while the device is
-   * unconfigured.
-   */
-  identifier: z.string().optional(),
-  /** analogInput are the channels of the analog input ports. */
-  analogInput: analogInputPortsZ.prefault({}),
-  /** analogOutput maps an analog output port number to its channels. */
-  analogOutput: z.record(zod.uint16, analogOutputChannelsZ).default(() => ({})),
-  /** counterInput maps a counter number to its channels. */
-  counterInput: z.record(zod.uint16, counterInputChannelsZ).default(() => ({})),
-  /** digitalInput maps a digital port number to its input channels. */
-  digitalInput: z.record(zod.uint16, digitalInputChannelsZ).default(() => ({})),
-  /** digitalOutput maps a digital port number to its output channels. */
-  digitalOutput: z.record(zod.uint16, digitalOutputChannelsZ).default(() => ({})),
-});
-export interface Configuration extends z.infer<typeof configurationZ> {}
 
 /** Identity holds the device fields that the scanner owns. */
 export const identityZ = z.object({

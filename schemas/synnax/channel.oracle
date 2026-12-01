@@ -261,6 +261,25 @@ Channel struct {
     @ts hand
 }
 
+CommandStatePair struct {
+    command Key  {
+        @doc value     "is the channel that commands the port."
+        @ref direction read
+        @ref kind      use
+        @ref on_delete restrict
+    }
+    state   Key? {
+        @doc value     "is the channel that holds the state of the port."
+        @ref direction write
+        @ref kind      use
+        @ref on_delete restrict
+    }
+
+    @doc value  "is the pair of channels that writes to one port."
+    @go marshal
+    @go output  "core/pkg/service/channel"
+}
+
 Status = status.Status<nil> {
     @doc value "is channel-specific status information."
     @go output "core/pkg/api/channel"

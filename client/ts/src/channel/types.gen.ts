@@ -61,6 +61,15 @@ export const operationZ = z.object({
 });
 export interface Operation extends z.infer<typeof operationZ> {}
 
+/** CommandStatePair is the pair of channels that writes to one port. */
+export const commandStatePairZ = z.object({
+  /** command is the channel that commands the port. */
+  command: keyZ.refine((v) => v !== 0, "Command is required"),
+  /** state is the channel that holds the state of the port. */
+  state: keyZ.optional(),
+});
+export interface CommandStatePair extends z.infer<typeof commandStatePairZ> {}
+
 /** Use is a record that reads or writes a channel. */
 export const useZ = z.object({
   /** id is the record that uses the channel. */

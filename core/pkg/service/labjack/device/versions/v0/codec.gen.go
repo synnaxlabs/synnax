@@ -19,47 +19,6 @@ import (
 )
 
 // EncodeOrc writes the value to w in the Orc binary format.
-func (csp CommandStatePair) EncodeOrc(w *orc.Writer) error {
-	w.Uint32(uint32(csp.Command))
-	if csp.State != nil {
-		w.Bool(true)
-		w.Uint32(uint32(*csp.State))
-	} else {
-		w.Bool(false)
-	}
-	return nil
-}
-
-// DecodeOrc reads the value from r in the Orc binary format.
-func (csp *CommandStatePair) DecodeOrc(r *orc.Reader) error {
-	{
-		rawV, err := r.Uint32()
-		if err != nil {
-			return err
-		}
-		csp.Command = channel.Key(rawV)
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv channel.Key
-			{
-				rawV, err := r.Uint32()
-				if err != nil {
-					return err
-				}
-				hv = channel.Key(rawV)
-			}
-			csp.State = &hv
-		}
-	}
-	return nil
-}
-
-// EncodeOrc writes the value to w in the Orc binary format.
 func (d Device) EncodeOrc(w *orc.Writer) error {
 	w.Write(d.Key[:])
 	w.Uint32(uint32(d.Rack))
@@ -337,10 +296,10 @@ func (p *Ports) DecodeOrc(r *orc.Reader) error {
 				if err != nil {
 					return err
 				}
-				v.AnalogOutput = make(map[AnalogOutputPort]CommandStatePair, n)
+				v.AnalogOutput = make(map[AnalogOutputPort]channel.CommandStatePair, n)
 				for range n {
 					var key AnalogOutputPort
-					var val CommandStatePair
+					var val channel.CommandStatePair
 					{
 						rawV, err := r.String()
 						if err != nil {
@@ -397,10 +356,10 @@ func (p *Ports) DecodeOrc(r *orc.Reader) error {
 				if err != nil {
 					return err
 				}
-				v.DigitalOutput = make(map[T4DigitalPort]CommandStatePair, n)
+				v.DigitalOutput = make(map[T4DigitalPort]channel.CommandStatePair, n)
 				for range n {
 					var key T4DigitalPort
-					var val CommandStatePair
+					var val channel.CommandStatePair
 					{
 						rawV, err := r.String()
 						if err != nil {
@@ -463,10 +422,10 @@ func (p *Ports) DecodeOrc(r *orc.Reader) error {
 				if err != nil {
 					return err
 				}
-				v.AnalogOutput = make(map[AnalogOutputPort]CommandStatePair, n)
+				v.AnalogOutput = make(map[AnalogOutputPort]channel.CommandStatePair, n)
 				for range n {
 					var key AnalogOutputPort
-					var val CommandStatePair
+					var val channel.CommandStatePair
 					{
 						rawV, err := r.String()
 						if err != nil {
@@ -523,10 +482,10 @@ func (p *Ports) DecodeOrc(r *orc.Reader) error {
 				if err != nil {
 					return err
 				}
-				v.DigitalOutput = make(map[T7DigitalPort]CommandStatePair, n)
+				v.DigitalOutput = make(map[T7DigitalPort]channel.CommandStatePair, n)
 				for range n {
 					var key T7DigitalPort
-					var val CommandStatePair
+					var val channel.CommandStatePair
 					{
 						rawV, err := r.String()
 						if err != nil {
@@ -586,10 +545,10 @@ func (p *Ports) DecodeOrc(r *orc.Reader) error {
 				if err != nil {
 					return err
 				}
-				v.AnalogOutput = make(map[AnalogOutputPort]CommandStatePair, n)
+				v.AnalogOutput = make(map[AnalogOutputPort]channel.CommandStatePair, n)
 				for range n {
 					var key AnalogOutputPort
-					var val CommandStatePair
+					var val channel.CommandStatePair
 					{
 						rawV, err := r.String()
 						if err != nil {
@@ -646,10 +605,10 @@ func (p *Ports) DecodeOrc(r *orc.Reader) error {
 				if err != nil {
 					return err
 				}
-				v.DigitalOutput = make(map[T8DigitalPort]CommandStatePair, n)
+				v.DigitalOutput = make(map[T8DigitalPort]channel.CommandStatePair, n)
 				for range n {
 					var key T8DigitalPort
-					var val CommandStatePair
+					var val channel.CommandStatePair
 					{
 						rawV, err := r.String()
 						if err != nil {
