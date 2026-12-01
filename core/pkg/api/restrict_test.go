@@ -223,8 +223,10 @@ var _ = Describe("Restrict", func() {
 				return svc.Password.NewWriter(tx).
 					Set(ctx, user.ResourceID(u.Key), creds.Username, hash)
 			})).To(Succeed())
-			var login session.LoginResponse
-			Expect(post("", "/api/v1/auth/login", creds, &login)).To(Succeed())
+			var login session.CreateResponse
+			Expect(post("", "/api/v1/auth/session/create", session.CreateRequest{
+				Proof: auth.Proof{Variant: auth.PasswordProof{Credentials: creds}},
+			}, &login)).To(Succeed())
 			token = login.Token
 		})
 		deleteOf := func() apiimpact.Change {
@@ -325,8 +327,10 @@ var _ = Describe("Restrict", func() {
 				return svc.Password.NewWriter(tx).
 					Set(ctx, user.ResourceID(u.Key), creds.Username, hash)
 			})).To(Succeed())
-			var login session.LoginResponse
-			Expect(post("", "/api/v1/auth/login", creds, &login)).To(Succeed())
+			var login session.CreateResponse
+			Expect(post("", "/api/v1/auth/session/create", session.CreateRequest{
+				Proof: auth.Proof{Variant: auth.PasswordProof{Credentials: creds}},
+			}, &login)).To(Succeed())
 			token = login.Token
 		})
 		deleteOf := func() apiimpact.Change {
