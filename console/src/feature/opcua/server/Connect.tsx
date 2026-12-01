@@ -7,12 +7,23 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type opcua, status, TimeSpan } from "@synnaxlabs/client";
+import "@/feature/opcua/device/Connect.css";
+
+import {
+  type certificate,
+  type opcua,
+  type secret,
+  status,
+  type Synnax,
+  TimeSpan,
+} from "@synnaxlabs/client";
+import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
+import { Select } from "@synnaxlabs/lyra/select";
 import type { Flux } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
 
@@ -28,12 +39,53 @@ import {
   ZERO_FORM_VALUES,
 } from "@/feature/opcua/server/form";
 import { Analytics } from "@/platform/analytics";
+import { Certificate } from "@/platform/certificate";
+import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Rack } from "@/platform/rack";
+import { Secret } from "@/platform/secret";
 
 const path = deep.path<FormValues>();
 
+const USERNAME = deep.variant(path.connection.auth, "type", "username");
+const CERTIFICATE_LOGIN = deep.variant(path.connection.auth, "type", "certificate");
+
 type FormParams = Flux.FormBeforeSaveParams<FormQuery, typeof formSchema>;
+
+interface GrantItems {
+  secrets: secret.Key[];
+  certificates: certificate.Key[];
+}
+
+const addCertificate = async (
+  client: Synnax,
+  key: certificate.Key,
+  items: GrantItems,
+): Promise<void> => {
+  const c = await client.certificates.retrieve(key);
+  if (c.source === "file") items.certificates.push(c.key);
+  else if (c.privateKey == null)
+    throw new Error(`Certificate ${c.name} has no private key.`);
+  else items.secrets.push(c.privateKey);
+};
+
+/**
+ * @returns the secrets and certificates that the Driver reads to connect: the password,
+ * the login certificate, and the client certificate of a secured connection.
+ */
+const retrieveGrantItems = async (
+  client: Synnax,
+  { auth, security }: opcua.server.Connection,
+): Promise<GrantItems> => {
+  const items: GrantItems = { secrets: [], certificates: [] };
+  if (auth.type === "username" && auth.password != null)
+    items.secrets.push(auth.password);
+  if (auth.type === "certificate")
+    await addCertificate(client, auth.certificate, items);
+  if (security.mode !== "none" && security.clientCertificate != null)
+    await addCertificate(client, security.clientCertificate, items);
+  return items;
+};
 
 const MARGIN = TimeSpan.seconds(2);
 
@@ -56,6 +108,7 @@ const Connect = ({
       type: TEST_CONNECTION_COMMAND_TYPE,
       timeout: commandTimeout(connection),
       args: { serverConnection: connection },
+      ...(await retrieveGrantItems(client, connection)),
     });
     if (res.variant === "error") throw status.toError(res);
     if (
@@ -109,6 +162,9 @@ const Connect = ({
                 inputProps={ENDPOINT_INPUT_PROPS}
               />
               <PlatformDevice.RackField integration={INTEGRATION_KEY} />
+              <Form.Field path={path.connection.auth} label="Login" padHelpText={false}>
+                {renderAuth}
+              </Form.Field>
             </Form.Section>
             <Form.Section title="Advanced">
               <Flex.Box x>
@@ -153,6 +209,69 @@ export const useConnectModal = PlatformDevice.createConnectModal(
   INTEGRATION_KEY,
 );
 
+type AuthType = opcua.server.Auth["type"];
+
+const AUTH_DEFAULTS: Record<AuthType, opcua.server.Auth> = {
+  anonymous: { type: "anonymous" },
+  username: { type: "username", username: "" },
+  certificate: { type: "certificate", certificate: "" },
+};
+
+/** Picks how the Driver logs in, with the fields of that login beside it. */
+const AuthField = ({ value, onChange }: Input.Control<opcua.server.Auth>) => {
+  const name = Form.useFieldValue(path.name);
+  const rack = Form.useFieldValue(path.rack);
+  return (
+    <>
+      <Select.Buttons<AuthType>
+        value={value.type}
+        onChange={(type: AuthType) => onChange(AUTH_DEFAULTS[type])}
+      >
+        <Select.Item<AuthType> itemKey="anonymous">Anonymous</Select.Item>
+        <Select.Item<AuthType> itemKey="username">User name</Select.Item>
+        <Select.Item<AuthType> itemKey="certificate">Certificate</Select.Item>
+      </Select.Buttons>
+      {value.type === "username" && (
+        <div className={CSS.BE("opc-connect", "login")}>
+          <Form.TextField
+            path={USERNAME.username}
+            showLabel={false}
+            padHelpText={false}
+            inputProps={USERNAME_INPUT_PROPS}
+          />
+          <Input.Item label="Password" padHelpText={false}>
+            <Secret.Select
+              value={value.password ?? ""}
+              onChange={(password) =>
+                onChange(
+                  password === ""
+                    ? { type: "username", username: value.username }
+                    : { ...value, password },
+                )
+              }
+              defaultName={`${name} password`}
+              rack={rack}
+              allowNone
+            />
+          </Input.Item>
+        </div>
+      )}
+      {value.type === "certificate" && (
+        <Certificate.Field
+          path={CERTIFICATE_LOGIN.certificate}
+          label="User certificate"
+          defaultName={`${name} user certificate`}
+          rack={rack}
+          padHelpText={false}
+          privateKeyRequired
+        />
+      )}
+    </>
+  );
+};
+
+const renderAuth = Component.renderProp(AuthField);
+
 interface TimeoutFieldProps {
   path: deep.Target<number>;
   label: string;
@@ -194,3 +313,5 @@ const ENDPOINT_INPUT_PROPS = {
   placeholder: "opc.tcp://localhost:4840",
   autoFocus: true,
 } as const;
+
+const USERNAME_INPUT_PROPS = { placeholder: "User name", "aria-label": "User name" };
