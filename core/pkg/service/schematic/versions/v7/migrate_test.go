@@ -403,7 +403,9 @@ var _ = Describe("MigrateData", func() {
 				validRawEdges := make([]map[string]any, 0, len(rawEdges))
 				for _, re := range rawEdges {
 					em, ok := re.(map[string]any)
-					if !ok || stringOr(em["source"]) == "" || stringOr(em["target"]) == "" {
+					if !ok ||
+						stringOr(em["source"]) == "" ||
+						stringOr(em["target"]) == "" {
 						continue
 					}
 					validRawEdges = append(validRawEdges, em)
