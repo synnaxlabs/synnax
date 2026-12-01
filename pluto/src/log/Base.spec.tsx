@@ -585,6 +585,17 @@ describe("log/Base", () => {
       return probe.style.color;
     };
 
+    it("should not find a link below a child of the log", () => {
+      setupLinks();
+      const onLinkOpen = vi.fn();
+      const { container } = renderLog({ onLinkOpen, children: <button>Pause</button> });
+      const child = screen.getByRole("button", { name: "Pause" });
+      fireEvent.mouseMove(child, ON_RUN);
+      expect(underlines(container)).toEqual([]);
+      fireEvent.mouseDown(child, { button: 0, ...ON_RUN, [LINK_KEY]: true });
+      expect(onLinkOpen).not.toHaveBeenCalled();
+    });
+
     describe("hover", () => {
       it("should underline the link below the pointer", () => {
         setupLinks();

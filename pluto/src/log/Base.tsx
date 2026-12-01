@@ -262,8 +262,12 @@ export const Base = ({
     window.addEventListener("blur", stop);
   };
 
-  const linkAt = ({ clientX: x, clientY: y }: React.MouseEvent) =>
-    links.find(({ regions }) => regions.some((r) => box.contains(r, { x, y })));
+  const linkAt = (e: React.MouseEvent) => {
+    // A child of the log, such as its controls, covers the links below it.
+    if (e.target !== e.currentTarget) return undefined;
+    const point = { x: e.clientX, y: e.clientY };
+    return links.find(({ regions }) => regions.some((r) => box.contains(r, point)));
+  };
 
   const handleMouseDown = (e: React.MouseEvent) => {
     if (e.button !== 0) return;
