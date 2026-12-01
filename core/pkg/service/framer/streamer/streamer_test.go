@@ -134,7 +134,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				}))
 				sCtx, cancel := signal.Isolated()
 				defer cancel()
-				inlet, outlet := confluence.Attach(s)
+				inlet, outlet := confluencetestutil.Attach(s)
 				s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				Eventually(outlet.Outlet()).Should(Receive())
 				inlet.Inlet() <- streamer.Request{
@@ -259,7 +259,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			s := MustSucceed(streamerSvc.New(ctx, cfg))
 			sCtx, cancel := signal.Isolated()
 			DeferCleanup(cancel)
-			inlet, outlet := confluence.Attach(s)
+			inlet, outlet := confluencetestutil.Attach(s)
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			Eventually(outlet.Outlet()).Should(Receive())
 			DeferCleanup(func() {
@@ -323,7 +323,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			GinkgoHelper()
 			sCtx, cancel := signal.Isolated()
 			DeferCleanup(cancel)
-			inlet, outlet := confluence.Attach(s)
+			inlet, outlet := confluencetestutil.Attach(s)
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			Eventually(outlet.Outlet()).Should(Receive())
 			DeferCleanup(func() {
@@ -673,7 +673,7 @@ var _ = Describe("Streamer", Ordered, func() {
 				SendOpenAck: true,
 			}))
 			sCtx, cancel := signal.Isolated()
-			inlet, outlet := confluence.Attach(s)
+			inlet, outlet := confluencetestutil.Attach(s)
 			defer cancel()
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			Eventually(outlet.Outlet()).Should(Receive())

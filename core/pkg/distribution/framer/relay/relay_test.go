@@ -1497,7 +1497,7 @@ var _ = Describe("Relay", func() {
 				}))
 				sCtx, cancel := signal.Isolated()
 				defer cancel()
-				req, res := confluence.Attach(reader, 10)
+				req, res := confluencetestutil.Attach(reader, 10)
 				reader.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				var got relay.Response
 				Eventually(res.Outlet()).Should(Receive(&got))
