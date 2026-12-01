@@ -51,13 +51,12 @@ type MockNode struct {
 func NewMockNode() *MockNode { return &MockNode{} }
 
 // SetTruthy marks the given ordinal as truthy, growing OutputTruthy as
-// needed. Returns the receiver for chaining.
-func (m *MockNode) SetTruthy(ordinal int) *MockNode {
+// needed.
+func (m *MockNode) SetTruthy(ordinal int) {
 	for ordinal >= len(m.OutputTruthy) {
 		m.OutputTruthy = append(m.OutputTruthy, false)
 	}
 	m.OutputTruthy[ordinal] = true
-	return m
 }
 
 func (m *MockNode) Next(ctx node.Context) {

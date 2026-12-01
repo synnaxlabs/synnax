@@ -160,7 +160,7 @@ func (h *testHarness) SetInput(nodeKey string, idx int, data, time telem.Series)
 	n.MarkFresh(idx)
 }
 
-func (h *testHarness) CreateNode(ctx context.Context, nodeKey string) node.Node {
+func (h *testHarness) CreateNode(nodeKey string) node.Node {
 	GinkgoHelper()
 	return MustSucceed(h.factory.Create(node.Config{
 		Node:    h.analyzed.Nodes.Get(nodeKey),
@@ -173,7 +173,7 @@ func (h *testHarness) CreateNode(ctx context.Context, nodeKey string) node.Node 
 // names marked changed.
 func (h *testHarness) Execute(ctx context.Context, nodeKey string) set.Set[string] {
 	GinkgoHelper()
-	return h.NextChanged(ctx, h.CreateNode(ctx, nodeKey), nodeKey)
+	return h.NextChanged(ctx, h.CreateNode(nodeKey), nodeKey)
 }
 
 // NextChanged calls n.Next and returns the set of output names that were
@@ -567,7 +567,7 @@ var _ = Describe("WASM", func() {
 				g.Functions[0].Outputs = nil
 				h := newHarness(ctx, g, nil)
 				DeferCleanup(h.Close)
-				n := h.CreateNode(ctx, "sink")
+				n := h.CreateNode("sink")
 				h.SetInput(
 					"lhs",
 					0,
@@ -721,7 +721,7 @@ var _ = Describe("WASM", func() {
 			h := newHarness(ctx, g, nil)
 			DeferCleanup(h.Close)
 
-			n := h.CreateNode(ctx, "counter")
+			n := h.CreateNode("counter")
 
 			h.NextChanged(ctx, n, "counter")
 			Expect(
@@ -781,8 +781,8 @@ var _ = Describe("WASM", func() {
 				h := newHarness(ctx, g, nil)
 				DeferCleanup(h.Close)
 
-				n1 := h.CreateNode(ctx, "c1")
-				n2 := h.CreateNode(ctx, "c2")
+				n1 := h.CreateNode("c1")
+				n2 := h.CreateNode("c2")
 				nCtx := node.Context{
 					Context:       ctx,
 					ReserveStamps: testutil.ReserveStamps(0),
@@ -846,8 +846,8 @@ var _ = Describe("WASM", func() {
 				h := newHarness(ctx, g, nil)
 				DeferCleanup(h.Close)
 
-				n1 := h.CreateNode(ctx, "counter_a")
-				n2 := h.CreateNode(ctx, "counter_b")
+				n1 := h.CreateNode("counter_a")
+				n2 := h.CreateNode("counter_b")
 				nCtx := node.Context{
 					Context:       ctx,
 					ReserveStamps: testutil.ReserveStamps(0),
@@ -1260,7 +1260,7 @@ sequence main {
 				telem.NewSeriesV[int64](10, 20, 30),
 				telem.NewSeriesSecondsTSV(1, 2, 3),
 			)
-			n := h.CreateNode(ctx, "disp_r_0")
+			n := h.CreateNode("disp_r_0")
 			now := 50 * telem.SecondTS
 			n.Next(node.Context{
 				Context:       ctx,
@@ -1428,7 +1428,7 @@ sequence main {
 				h := newHarness(ctx, g, nil)
 				DeferCleanup(h.Close)
 
-				n := h.CreateNode(ctx, "series_state")
+				n := h.CreateNode("series_state")
 
 				// First call
 				h.NextChanged(ctx, n, "series_state")
@@ -2491,7 +2491,7 @@ sequence main {
 				h := newHarness(ctx, g, nil)
 				DeferCleanup(h.Close)
 
-				n := h.CreateNode(ctx, "init_counter")
+				n := h.CreateNode("init_counter")
 
 				// First call - should execute and return 1
 				changed := h.NextChanged(ctx, n, "init_counter")
@@ -2535,7 +2535,7 @@ sequence main {
 				h := newHarness(ctx, g, nil)
 				DeferCleanup(h.Close)
 
-				n := h.CreateNode(ctx, "add")
+				n := h.CreateNode("add")
 
 				h.SetInput(
 					"lhs",
@@ -2632,7 +2632,7 @@ sequence main {
 				telem.NewSeriesSecondsTSV(1),
 			)
 
-			n := h.CreateNode(ctx, "add_input")
+			n := h.CreateNode("add_input")
 			h.NextChanged(ctx, n, "add_input")
 
 			output := h.Output("add_input", 0)
@@ -2695,7 +2695,7 @@ sequence main {
 				telem.NewSeriesSecondsTSV(1),
 			)
 
-			n := h.CreateNode(ctx, "multi_input")
+			n := h.CreateNode("multi_input")
 			h.NextChanged(ctx, n, "multi_input")
 
 			output := h.Output("multi_input", 0)
@@ -2753,7 +2753,7 @@ sequence main {
 				telem.NewSeriesSecondsTSV(1),
 			)
 
-			n := h.CreateNode(ctx, "scale_input")
+			n := h.CreateNode("scale_input")
 			h.NextChanged(ctx, n, "scale_input")
 
 			output := h.Output("scale_input", 0)
@@ -2811,7 +2811,7 @@ sequence main {
 				telem.NewSeriesSecondsTSV(1),
 			)
 
-			n := h.CreateNode(ctx, "offset_func")
+			n := h.CreateNode("offset_func")
 			changed := make(set.Set[int])
 			n.Next(
 				node.Context{
@@ -2877,7 +2877,7 @@ sequence main {
 				telem.NewSeriesSecondsTSV(1),
 			)
 
-			n := h.CreateNode(ctx, "scale_neg")
+			n := h.CreateNode("scale_neg")
 			changed := make(set.Set[int])
 			n.Next(
 				node.Context{
@@ -3072,7 +3072,7 @@ sequence main {
 					)
 					DeferCleanup(h.Close)
 
-					n := h.CreateNode(ctx, "seq_write")
+					n := h.CreateNode("seq_write")
 					timestamps := make([]telem.TimeStamp, 3)
 
 					for i := range 3 {
@@ -3559,7 +3559,7 @@ sequence main {
 					telem.NewSeriesSecondsTSV(1),
 				)
 
-				n := h.CreateNode(ctx, "void_with_state")
+				n := h.CreateNode("void_with_state")
 				nCtx := node.Context{
 					Context:       ctx,
 					ReserveStamps: testutil.ReserveStamps(0),
@@ -3600,7 +3600,7 @@ sequence main {
 				h := newHarness(ctx, g, nil)
 				DeferCleanup(h.Close)
 
-				n := h.CreateNode(ctx, "expression_0")
+				n := h.CreateNode("expression_0")
 				nCtx := node.Context{
 					Context:       ctx,
 					ReserveStamps: testutil.ReserveStamps(0),
@@ -3636,7 +3636,7 @@ sequence main {
 				h := newHarness(ctx, g, nil)
 				DeferCleanup(h.Close)
 
-				n := h.CreateNode(ctx, "expression_0")
+				n := h.CreateNode("expression_0")
 				var executions int
 				nCtx := node.Context{
 					Context:       ctx,
@@ -5435,7 +5435,7 @@ input_ch -> count_local() -> sink_ch
 				h := newHarness(ctx, g, nil)
 				DeferCleanup(h.Close)
 
-				n := h.CreateNode(ctx, "loop_state")
+				n := h.CreateNode("loop_state")
 				nCtx := node.Context{
 					Context:       ctx,
 					ReserveStamps: testutil.ReserveStamps(0),
@@ -5491,7 +5491,7 @@ var _ = Describe("Graph function variable parity", func() {
 		}`)
 		h := newHarness(ctx, g, nil)
 		DeferCleanup(h.Close)
-		n := h.CreateNode(ctx, "fresh")
+		n := h.CreateNode("fresh")
 		for range 3 {
 			h.NextChanged(ctx, n, "fresh")
 			Expect(
@@ -5525,7 +5525,7 @@ var _ = Describe("Graph function variable parity", func() {
 		}`)
 			h := newHarness(ctx, g, nil)
 			DeferCleanup(h.Close)
-			n := h.CreateNode(ctx, "acc")
+			n := h.CreateNode("acc")
 			h.NextChanged(ctx, n, "acc")
 			Expect(
 				h.Output("acc", 0).Unmarshal[int64]()[0],

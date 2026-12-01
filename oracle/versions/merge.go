@@ -110,7 +110,7 @@ func mergeRenderOptions(r *Resolver, chain Chain, lc *liveContent) RenderOptions
 			if versionNS.MatchString(ns) {
 				return ""
 			}
-			if live, _, ok := ParseDepNS(ns); ok {
+			if live, ok := depLivePath(ns); ok {
 				return resourceOf(live)
 			}
 			return ns
@@ -236,7 +236,7 @@ func (m *liveMerger) addReference(version int, name string) {
 	if versionNS.MatchString(ns) {
 		return
 	}
-	if live, _, ok := ParseDepNS(ns); ok {
+	if live, ok := depLivePath(ns); ok {
 		m.referenced.Add(live)
 	} else if p, ok := m.importsOf[version][name]; ok {
 		m.referenced.Add(p)

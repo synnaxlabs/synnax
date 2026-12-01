@@ -46,7 +46,7 @@ func Scaffold(ctx context.Context, r *Resolver, chain Chain) (string, error) {
 			if versionNS.MatchString(ns) {
 				return ""
 			}
-			if live, _, ok := ParseDepNS(ns); ok {
+			if live, ok := depLivePath(ns); ok {
 				return resourceOf(live)
 			}
 			return ns

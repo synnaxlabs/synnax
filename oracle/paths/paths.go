@@ -281,9 +281,6 @@ func VersionsDir(livePath string) (string, bool) {
 // "schemas/<domain>/versions/<resource>/vN.oracle" — and returns its domain and
 // resource.
 func liveSchema(path string) (domain, resource string, ok bool) {
-	if _, _, isVersion := VersionFile(path); isVersion {
-		return "", "", false
-	}
 	parts := strings.Split(filepath.ToSlash(strings.TrimSuffix(path, ".oracle")), "/")
 	if len(parts) != 3 || parts[0] != "schemas" {
 		return "", "", false

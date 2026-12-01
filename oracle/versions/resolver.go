@@ -735,5 +735,11 @@ func ParseDepNS(ns string) (livePath string, n int, ok bool) {
 	return "schemas/" + base, n, true
 }
 
+// depLivePath returns the live path of the pinned dependency namespace ns.
+func depLivePath(ns string) (string, bool) {
+	livePath, _, ok := ParseDepNS(ns)
+	return livePath, ok
+}
+
 // resourceOf returns the resource qualifier of a live import path.
 func resourceOf(livePath string) string { return path.Base(livePath) }
