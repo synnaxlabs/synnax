@@ -9,18 +9,20 @@
 
 import "@/platform/icd/Options.css";
 
-import type { icd } from "@synnaxlabs/client";
+import type { enumeration, icd } from "@synnaxlabs/client";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Form } from "@synnaxlabs/lyra/form";
+import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
+import { Enumeration } from "@synnaxlabs/pluto";
 import { deep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
 import { CONSTANT_ZERO_DEFAULTS, ZERO_DEFAULTS } from "@/platform/icd/default";
-import { EnumValues } from "@/platform/icd/EnumValues";
+import { isLinkable, Mapping } from "@/platform/icd/States";
 import { ValueField } from "@/platform/icd/ValueField";
 
 /** A JSON field of a kind with a default and an enum mapping. */
@@ -88,7 +90,10 @@ export const formatDefault = (field: icd.JSONField): string | null => {
   }
 };
 
-/** @returns what the field's options set, or null when they set nothing. */
+/**
+ * @returns what the field's options set, apart from a linked enumeration, or null when
+ * they set nothing.
+ */
 const summarize = (field: icd.JSONField): string | null => {
   const parts: string[] = [];
   const shown = formatDefault(field);
@@ -299,10 +304,48 @@ const OptionsForm = ({ path, field }: OptionalProps): ReactElement => (
     <Form.Section>
       <Optional path={path} field={field} />
       <Limits path={path} field={field} />
-      {isMappable(field) && <EnumValues path={path} label="Enum mapping" />}
+      <Mapping path={path} />
     </Form.Section>
   </Form.Sections>
 );
+
+interface SummaryProps {
+  text: string | null;
+  icon?: ReactElement;
+}
+
+const Summary = ({ text, icon }: SummaryProps): ReactElement => (
+  <Text.Text
+    el="span"
+    overflow="fade"
+    className={CSS.cls(
+      CSS.BE("icd-options", "summary"),
+      text == null && CSS.BEM("icd-options", "summary", "empty"),
+    )}
+  >
+    {icon}
+    {text ?? "None"}
+  </Text.Text>
+);
+
+interface LinkedSummaryProps {
+  summary: string | null;
+  enumeration: enumeration.Key;
+}
+
+/**
+ * Leads the summary with the name of the linked enumeration, or "Enumeration" before
+ * the name loads.
+ */
+const LinkedSummary = ({ summary, enumeration }: LinkedSummaryProps): ReactElement => {
+  const name = Enumeration.useResult({ key: enumeration }).data?.name ?? "Enumeration";
+  return (
+    <Summary
+      icon={<Icon.Enumeration />}
+      text={summary == null ? name : `${name}, ${summary}`}
+    />
+  );
+};
 
 export interface OptionsProps extends Pick<
   Input.TableCellProps,
@@ -314,9 +357,9 @@ export interface OptionsProps extends Pick<
 }
 
 /**
- * A grid cell that sums up the default, the min and max, and the enum mapping of a JSON
- * field, and opens a dialog that edits them. A read-only field that sets none of them
- * shows "None" and opens nothing.
+ * A grid cell that sums up the default, the min and max, and the enum mapping or the
+ * enumeration of a JSON field, and opens a dialog that edits them. A read-only field
+ * that sets none of them shows "None" and opens nothing.
  */
 export const Options = ({
   path,
@@ -326,7 +369,8 @@ export const Options = ({
   "aria-label": ariaLabel,
 }: OptionsProps): ReactElement => {
   const summary = summarize(field);
-  const opens = preview !== true || summary != null;
+  const linked = isLinkable(field) ? field.states?.enumeration : undefined;
+  const opens = preview !== true || summary != null || linked != null;
   return (
     <Dialog.Frame variant="floating">
       <Dialog.Trigger
@@ -335,16 +379,11 @@ export const Options = ({
         aria-label={ariaLabel}
         className={CSS.BE("icd-options", "trigger")}
       >
-        <Text.Text
-          el="span"
-          overflow="fade"
-          className={CSS.cls(
-            CSS.BE("icd-options", "summary"),
-            summary == null && CSS.BEM("icd-options", "summary", "empty"),
-          )}
-        >
-          {summary ?? "None"}
-        </Text.Text>
+        {linked == null ? (
+          <Summary text={summary} />
+        ) : (
+          <LinkedSummary summary={summary} enumeration={linked} />
+        )}
       </Dialog.Trigger>
       <Dialog.Dialog className={CSS.BE("icd-options", "dialog")}>
         <OptionsForm path={path} field={field} />

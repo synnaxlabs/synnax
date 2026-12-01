@@ -1603,13 +1603,13 @@ describe("MQTT read form", () => {
   });
 
   it("should store the default and mapping set in the details of a field", async () => {
-    const { draft } = await renderRead({ fields: [createField("state", "integer")] });
+    const { draft } = await renderRead({ fields: [createField("state", "string")] });
     await selectField("state");
     fireEvent.click(await screen.findByRole("checkbox", { name: "Optional" }));
     fireEvent.click(await screen.findByRole("button", { name: "Add mapping" }));
     for (const [label, value] of [
       ["Label 1", "RUN"],
-      ["Value 1", "1"],
+      ["Value 1", "running"],
     ]) {
       const input = await screen.findByLabelText(label);
       fireEvent.change(input, { target: { value } });
@@ -1618,8 +1618,8 @@ describe("MQTT read form", () => {
     const { icd: icdKey } = plainOf((await retrieveEntries(draft.key))[0]);
     await waitFor(async () =>
       expect(jsonFieldsOf(await client.icds.retrieve(icdKey))[0]).toMatchObject({
-        default: "0",
-        enumValues: [{ label: "RUN", value: "1" }],
+        default: "",
+        enumValues: [{ label: "RUN", value: "running" }],
       }),
     );
   });
@@ -2412,7 +2412,7 @@ describe("MQTT read form", () => {
   });
 
   describe("field details", () => {
-    it("should show the scale, offset, and units only for a number type", async () => {
+    it("should show the scale, offset, units, and enumeration only for a number type", async () => {
       await renderRead({
         fields: [createField("temperature", "float"), createField("mode", "string")],
       });
@@ -2420,9 +2420,11 @@ describe("MQTT read form", () => {
       await screen.findByText("Units");
       expect(screen.getByText("Scale")).toBeTruthy();
       expect(screen.getByText("Offset")).toBeTruthy();
+      expect(screen.getByRole("button", { name: /^Enumeration/ })).toBeTruthy();
       await selectField("mode");
       await waitFor(() => expect(screen.queryByText("Units")).toBeNull());
       expect(screen.queryByText("Scale")).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Enumeration/ })).toBeNull();
       expect(screen.getByText("Enum mapping")).toBeTruthy();
     });
 

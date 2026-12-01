@@ -499,7 +499,12 @@ export default class Synnax extends framer.Client {
     this.enumerations = new enumeration.Client({
       unary,
       cache,
-      usesChannels: [schematic.SET_CHANNEL_NAME, schematic.DELETE_CHANNEL_NAME],
+      usesChannels: [
+        schematic.SET_CHANNEL_NAME,
+        schematic.DELETE_CHANNEL_NAME,
+        icd.ACTION_CHANNEL_NAME,
+        icd.DELETE_CHANNEL_NAME,
+      ],
     });
     this.statuses = new status.Client({ unary, cache });
     this.ranges = new ranger.Client({
