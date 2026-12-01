@@ -21,7 +21,6 @@ import synnax as sy
 from tests.driver.simulator_case import SimulatorCase
 from tests.driver.task import (
     DriverTask,
-    assert_configure_rejected,
     assert_create_refused,
     assert_duplicate_channel_rejected,
     assert_start_rejected,
@@ -78,7 +77,7 @@ class OPCUAInvalidConfig(SimulatorCase):
                 ),
             ],
         )
-        message = assert_configure_rejected(self.client, task, "nonexistent device")
+        message = assert_create_refused(self.client, task, "nonexistent device")
         self.log(f"  Correctly rejected (nonexistent device): {message}")
 
     def test_no_enabled_channels(self) -> None:
