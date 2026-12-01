@@ -422,6 +422,41 @@ var _ = Describe("Cutover", func() {
 			Expect(s.Writes[0].Channel).To(Equal(other.Key()))
 		})
 
+		It("Should keep the write key whose data type its task channel names", func(
+			ctx SpecContext,
+		) {
+			other := svcchannel.Channel{
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Float32T,
+				Virtual:  true,
+			}
+			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
+				return channels.NewWriter(tx).Create(ctx, &other)
+			})).To(Succeed())
+			write := modbus.WriteConfig{Channels: []modbus.WriteChannel{{
+				Variant: modbus.HoldingRegisterWriteChannel{
+					BaseWriteChannel: modbus.BaseWriteChannel{Key: "a", Address: 2},
+					RegisterValue:    modbus.RegisterValue{DataType: telem.Float32T},
+				},
+			}}}
+			s := bind(ctx, nil, map[string]any{
+				"holding-register-output-2":         valve.Key(),
+				"holding-register-output-2-float32": other.Key(),
+			}, write)
+			Expect(s.Writes).To(HaveLen(1))
+			Expect(s.Writes[0].Channel).To(Equal(other.Key()))
+		})
+
+		It("Should require a channel service when it moves legacy devices", func(
+			ctx SpecContext,
+		) {
+			Expect(modbus.OpenService(ctx, modbus.ServiceConfig{
+				DB:     cdb,
+				Status: statuses,
+				Legacy: devices,
+			})).Error().To(MatchError(ContainSubstring("channel")))
+		})
+
 		It("Should take the swaps of its task channel", func(ctx SpecContext) {
 			s := bind(ctx,
 				map[string]any{"register-input-4-float32": temp.Key()},

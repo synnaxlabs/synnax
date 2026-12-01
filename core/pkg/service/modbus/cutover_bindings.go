@@ -259,6 +259,7 @@ func (m move) bind(
 	if err != nil {
 		return err
 	}
+	// One write sets each address, so writes share a slot across data types.
 	kept := make(map[location]binding, len(bindings))
 	var order []location
 	for _, b := range bindings {
@@ -274,17 +275,21 @@ func (m move) bind(
 				continue
 			}
 		}
-		prev, found := kept[b.loc]
-		if found && (prev.typed || !b.typed) {
-			m.drop(d, b, "another key names the location")
+		slot := b.loc
+		if slot.write {
+			slot.dataType = ""
+		}
+		prev, found := kept[slot]
+		if found && m.rank(d.Key, prev) >= m.rank(d.Key, b) {
+			m.drop(d, b, "another key names the address")
 			continue
 		}
 		if found {
-			m.drop(d, prev, "another key names the location")
+			m.drop(d, prev, "another key names the address")
 		} else {
-			order = append(order, b.loc)
+			order = append(order, slot)
 		}
-		kept[b.loc] = b
+		kept[slot] = b
 	}
 	w := m.svc.Servers.NewWriter(m.tx)
 	var cfg server.Configuration
@@ -307,6 +312,19 @@ func (m move) bind(
 		m.drop(d, b, reason)
 	}
 	return nil
+}
+
+// rank orders the keys that name one slot. A key whose value a task channel names wins,
+// then a key with a data type.
+func (m move) rank(dev device.Key, b binding) int {
+	r := 0
+	if len(m.overrides[dev][b.loc]) > 0 {
+		r += 2
+	}
+	if b.typed {
+		r++
+	}
+	return r
 }
 
 func (m move) channels(
