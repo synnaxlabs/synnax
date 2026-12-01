@@ -501,7 +501,7 @@ bound, a log precision, or the line plot X channel.
 - Never put a value name in a sentence, such as "Look while Base". Value names are
   labels, and most do not read as words.
 - A value shows its enumeration color as a dot before its name, in the strip, the badge,
-  and the "Changes in" buttons. A value with no color shows an empty dot.
+  and the "Changes in" buttons. A value with no color shows no dot.
 
 ### Menus and selects
 
