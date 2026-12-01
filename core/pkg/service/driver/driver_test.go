@@ -296,7 +296,7 @@ var _ = Describe("Driver", func() {
 		})
 
 		It(
-			"should return when the context is canceled during startup",
+			"should return nil from Run when ctx ends while it configures tasks",
 			func(ctx SpecContext) {
 				cfg := driver.Config{
 					DB:        node.DB,
@@ -322,13 +322,14 @@ var _ = Describe("Driver", func() {
 						return nil, driver.ErrTaskNotHandled
 					},
 				}}
-				Expect(driver.Open(cCtx, cfg)).Error().To(MatchError(context.Canceled))
+				d := DeferClose(MustSucceed(driver.Open(ctx, cfg)))
+				Expect(d.Run(cCtx)).To(Succeed())
 			},
 			NodeTimeout(10*time.Second),
 		)
 
 		It(
-			"should configure no task when the context is canceled before configuring",
+			"should configure no task when ctx ends before Run configures",
 			func(ctx SpecContext) {
 				cfg := driver.Config{
 					DB:        node.DB,
@@ -356,8 +357,8 @@ var _ = Describe("Driver", func() {
 				}}
 				cCtx, cancel := context.WithCancel(ctx)
 				defer cancel()
-				// Open checks ctx between its steps, so this log line is the last point
-				// that can cancel before the factories run.
+				// This log line is the last point that can cancel before the factories
+				// run.
 				core, logs := observer.New(zap.InfoLevel)
 				logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
 					ZapLogger: zap.New(core, zap.Hooks(func(e zapcore.Entry) error {
@@ -368,7 +369,8 @@ var _ = Describe("Driver", func() {
 					})),
 				}))
 				cfg.Instrumentation = alamos.New("test", alamos.WithLogger(logger))
-				Expect(driver.Open(cCtx, cfg)).Error().To(MatchError(context.Canceled))
+				d := DeferClose(MustSucceed(driver.Open(ctx, cfg)))
+				Expect(d.Run(cCtx)).To(Succeed())
 				Expect(configured.Load()).To(BeFalse())
 				Expect(
 					logs.FilterMessage("failed to configure task").Len(),
@@ -1175,9 +1177,10 @@ var _ = Describe("Driver", func() {
 		})
 
 		It(
-			"should stop a task that a commit deletes while it deploys",
+			"should run on an ended ctx, then stop, a task deleted while it deploys",
 			func(ctx SpecContext) {
 				var (
+					ranEnded    atomic.Bool
 					stopped     atomic.Bool
 					taskKey     atomic.Value
 					configuring = make(chan struct{})
@@ -1195,9 +1198,15 @@ var _ = Describe("Driver", func() {
 						}
 						return &mockTask{
 							key: t.Key,
+							runFunc: func(ctx context.Context) error {
+								if t.Key == taskKey.Load() && ctx.Err() != nil {
+									ranEnded.Store(true)
+								}
+								return nil
+							},
 							stopFunc: func() error {
 								if t.Key == taskKey.Load() {
-									stopped.Store(true)
+									stopped.Store(ranEnded.Load())
 								}
 								return nil
 							},
@@ -3791,7 +3800,7 @@ var _ = Describe("Driver", func() {
 
 	Describe("Parallelism", func() {
 		It(
-			"should configure existing tasks in parallel on startup",
+			"should configure existing tasks in parallel when Run starts",
 			func(ctx SpecContext) {
 				var (
 					configCount  atomic.Int32
@@ -3825,7 +3834,7 @@ var _ = Describe("Driver", func() {
 				}
 				Expect(d1.Close()).To(Succeed())
 
-				// Open a new driver with a factory that blocks until all tasks are
+				// Run a new driver with a factory that blocks until all tasks are
 				// being configured concurrently.
 				factory := &mockFactory{
 					name: "test",
@@ -3841,47 +3850,23 @@ var _ = Describe("Driver", func() {
 					},
 				}
 
-				var (
-					gateOnce  sync.Once
-					closeGate = func() { gateOnce.Do(func() { close(configGate) }) }
-					d2        *driver.Driver
-				)
-				openDone := make(chan *driver.Driver, 1)
-				// On failure the blocked Open must still complete and close, or
-				// its goroutines hang suite-level cleanup.
-				DeferCleanup(func() {
-					closeGate()
-					if d2 == nil {
-						select {
-						case d2 = <-openDone:
-						case <-time.After(10 * time.Second):
-							return
-						}
-					}
-					Expect(d2.Close()).To(Succeed())
-				})
-				go func() {
-					defer GinkgoRecover()
-					d := MustSucceed(driver.Open(ctx, driver.Config{
-						DB:        node.DB,
-						Rack:      rackService,
-						RackKey:   coreRack,
-						Task:      taskService,
-						Framer:    framerSvc,
-						Channel:   channelSvc,
-						Status:    statusSvc,
-						Factories: []driver.Factory{factory},
-						HostKey:   1,
-					}))
-					openDone <- d
-				}()
-
+				d2 := DeferClose(MustSucceed(driver.Open(ctx, driver.Config{
+					DB:        node.DB,
+					Rack:      rackService,
+					RackKey:   coreRack,
+					Task:      taskService,
+					Framer:    framerSvc,
+					Channel:   channelSvc,
+					Status:    statusSvc,
+					Factories: []driver.Factory{factory},
+					HostKey:   1,
+				})))
+				// The gate opens before Run stops, so a failed spec does not hang.
+				DeferCleanup(StartRun(d2.Run))
+				DeferCleanup(sync.OnceFunc(func() { close(configGate) }))
 				// If sequential, only 1 would be configuring at a time — never reaching
 				// numTasks.
 				Eventually(allConfiging).Should(BeClosed())
-				closeGate()
-
-				Eventually(openDone).Should(Receive(&d2))
 			},
 		)
 	})
