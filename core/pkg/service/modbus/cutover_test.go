@@ -231,6 +231,13 @@ var _ = Describe("Cutover", func() {
 				"connection": map[string]any{"host": "10.0.0.5", "port": 0},
 			}),
 			Entry("whose properties do not decode", map[string]any{"connection": 5}),
+			Entry("with an unknown transport", map[string]any{
+				"connection": map[string]any{
+					"transport": "udp",
+					"host":      "plc",
+					"port":      502,
+				},
+			}),
 			Entry("with a bad baud rate", map[string]any{
 				"connection": map[string]any{
 					"transport":   "rtu",
