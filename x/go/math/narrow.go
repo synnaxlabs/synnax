@@ -36,3 +36,14 @@ func MustNarrow[D, S types.Integer](v S) D {
 	}
 	return d
 }
+
+// Reinterpret converts v to the integer type D as a two's complement bit cast, so
+// int32(-1) becomes math.MaxUint32 and back. It panics with an ErrOverflow error if D
+// drops bits of v, which never happens for two types of the same width.
+func Reinterpret[D, S types.Integer](v S) D {
+	d := D(v)
+	if S(d) != v {
+		panic(errors.Wrapf(ErrOverflow, "%d does not fit in the bits of %T", v, d))
+	}
+	return d
+}

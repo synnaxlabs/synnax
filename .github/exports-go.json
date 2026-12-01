@@ -792,6 +792,12 @@
       "package": "github.com/synnaxlabs/x/math",
       "name": "MustNarrow",
       "caller": "sy-5707-g115-codecs"
+    },
+    {
+      "module": "x/go",
+      "package": "github.com/synnaxlabs/x/math",
+      "name": "Reinterpret",
+      "caller": "sy-5707-g115-codecs"
     }
   ]
 }

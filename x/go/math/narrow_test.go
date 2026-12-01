@@ -104,3 +104,46 @@ var _ = Describe("MustNarrow", func() {
 			To(PanicWith(MatchError(math.ErrOverflow)))
 	})
 })
+
+var _ = Describe("Reinterpret", func() {
+	DescribeTable("Should keep the bits of a value",
+		func(convert func() any, expected any) {
+			Expect(convert()).To(Equal(expected))
+		},
+		Entry(
+			"negative int32 to uint32",
+			func() any { return math.Reinterpret[uint32](int32(-1)) },
+			uint32(stdmath.MaxUint32),
+		),
+		Entry(
+			"uint32 max to int32",
+			func() any { return math.Reinterpret[int32](uint32(stdmath.MaxUint32)) },
+			int32(-1),
+		),
+		Entry(
+			"int64 min to uint64",
+			func() any { return math.Reinterpret[uint64](int64(stdmath.MinInt64)) },
+			uint64(1)<<63,
+		),
+		Entry(
+			"uint64 high bit to int64",
+			func() any { return math.Reinterpret[int64](uint64(1) << 63) },
+			int64(stdmath.MinInt64),
+		),
+		Entry(
+			"int8 min to uint8",
+			func() any { return math.Reinterpret[uint8](int8(-128)) },
+			uint8(128),
+		),
+		Entry(
+			"uint16 to a wider int64",
+			func() any { return math.Reinterpret[int64](uint16(65535)) },
+			int64(65535),
+		),
+	)
+
+	It("Should panic with ErrOverflow when the target type drops bits", func() {
+		Expect(func() { math.Reinterpret[uint8](int64(256)) }).
+			To(PanicWith(MatchError(math.ErrOverflow)))
+	})
+})
