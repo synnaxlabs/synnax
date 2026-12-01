@@ -64,7 +64,7 @@ class Client:
     def create(self, devices: list[Device]) -> list[Device]: ...
 
     def create(self, devices: Device | list[Device]) -> Device | list[Device]:
-        """Creates devices. The Core gives each one an unknown status.
+        """Creates devices. The Core gives each one a pending status.
 
         :param devices: The devices to create.
         :returns: The stored devices, without their statuses.

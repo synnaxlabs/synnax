@@ -11,6 +11,7 @@ import { id } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import type { channel } from "@/channel";
+import { labjack } from "@/labjack";
 import { createTestClient, waitForStreamLive } from "@/testutil";
 
 const client = createTestClient();
@@ -113,19 +114,49 @@ describe("Uses", () => {
         schematicUse,
       ]);
   });
+
+  it("should read the uses again after a LabJack device starts to use the channel", async () => {
+    await client.connect();
+    await waitForStreamLive(client.connection);
+    const ch = await createChannel();
+    const live = client.channels.watch({
+      where: { key: { eq: ch.key } },
+      includeUses: true,
+    });
+    onTestFinished(live.onChange(() => {}));
+    await live.retrieve();
+    const cachedUses = () => live.getCached()?.records[0]?.uses;
+    expect(cachedUses()).toEqual([]);
+    const rack = await client.racks.create({ name: `uses-${id.create()}` });
+    const dev = await client.labjack.devices.create({
+      rack: rack.key,
+      name: `uses-${id.create()}`,
+      serial: Math.floor(Math.random() * 0xfffffffe) + 1,
+      connection: "LJM_ctUSB",
+      model: "t7",
+      ports: { model: "t7" },
+    });
+    await client.labjack.devices.dispatch(
+      dev.key,
+      labjack.device.set({ path: ["ports", "digital_input"], value: { DIO2: ch.key } }),
+    );
+    await expect
+      .poll(cachedUses)
+      .toEqual([{ id: { type: "labjack_device", key: dev.key }, direction: "write" }]);
+  });
 });
 
 describe("Built-in channels", () => {
-  it("should match the built-in channels with the internal line", async () => {
+  it("should match the built-in channels with the built-in line", async () => {
     const cmd = await client.channels.retrieve("sy_task_cmd");
     const user = await createChannel();
     const keys = [cmd.key, user.key];
     const builtIn = await client.channels.retrieve({
-      where: { key: { in: keys }, internal: { eq: true } },
+      where: { key: { in: keys }, builtIn: { eq: true } },
     });
     expect(builtIn.map((ch) => ch.key)).toEqual([cmd.key]);
     const other = await client.channels.retrieve({
-      where: { key: { in: keys }, internal: { eq: false } },
+      where: { key: { in: keys }, builtIn: { eq: false } },
     });
     expect(other.map((ch) => ch.key)).toEqual([user.key]);
   });

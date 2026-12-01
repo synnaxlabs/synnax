@@ -63,7 +63,7 @@ var _ = Describe("State owner check", func() {
 			Expect(a.durable(records)).To(Succeed())
 		}
 		MustSucceed(s.Snapshot())
-		Expect(s.Err()).ToNot(HaveOccurred())
+		Expect(s.Err()).To(Succeed())
 		Expect(MustSucceed(s.TakeDead())).To(ContainElement(id))
 	})
 

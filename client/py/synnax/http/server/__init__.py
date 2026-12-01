@@ -21,6 +21,7 @@ from synnax.http.server.actions_gen import (
     remove,
     set,
 )
+from synnax.http.server.client import DELETE_CHANNEL, SET_CHANNEL, Client
 from synnax.http.server.types_gen import (
     ORDER_FIELD_NAME,
     TYPE_RESOURCE_ID,
@@ -54,7 +55,9 @@ from synnax.http.server.types_gen import (
 )
 
 __all__ = [
+    "DELETE_CHANNEL",
     "ORDER_FIELD_NAME",
+    "SET_CHANNEL",
     "TYPE_RESOURCE_ID",
     "APIKeyHeaderAuth",
     "APIKeyQueryParamAuth",
@@ -64,6 +67,7 @@ __all__ = [
     "BasicAuth",
     "BearerAuth",
     "BooleanResponse",
+    "Client",
     "CreatePayload",
     "Cursor",
     "HealthCheck",

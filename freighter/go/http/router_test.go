@@ -201,7 +201,7 @@ var _ = Describe("Router", func() {
 			app := newFiberApp(fiber.Config{})
 			router.BindTo(app)
 			ctx := router.Context()
-			Expect(ctx.Err()).ToNot(HaveOccurred())
+			Expect(ctx.Err()).To(Succeed())
 			Expect(app.Shutdown()).To(Succeed())
 			Expect(ctx.Done()).To(BeClosed())
 		})

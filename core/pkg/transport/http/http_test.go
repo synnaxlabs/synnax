@@ -389,9 +389,9 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/kafka/cluster/delete",
 			),
 			Entry(
-				"unary Modbus server update",
+				"unary Modbus server dispatch",
 				http.MethodPost,
-				"/api/v1/modbus/server/update",
+				"/api/v1/modbus/server/dispatch",
 			),
 			Entry(
 				"unary Modbus server delete",

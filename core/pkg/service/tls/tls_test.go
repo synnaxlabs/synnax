@@ -72,7 +72,7 @@ var _ = Describe("Validate", func() {
 			Base: certificate.Base{Name: "Broker"},
 			Pem:  certPEM,
 		}}
-		Expect(certs.NewWriter(tx).Set(ctx, &c, key)).To(Succeed())
+		Expect(certs.NewWriter(tx).Create(ctx, &c, key)).To(Succeed())
 		return c.Base().Key
 	}
 

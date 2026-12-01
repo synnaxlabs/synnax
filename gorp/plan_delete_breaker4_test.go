@@ -432,7 +432,7 @@ var _ = Describe("Planned delete breaker 4", func() {
 			default:
 				Fail(fmt.Sprintf("no table for %T", e))
 			}
-			Expect(err).To(Succeed())
+			Expect(err).ToNot(HaveOccurred())
 		}
 	}
 	deleteTask := func(ctx SpecContext, k string) func(tx gorp.Tx) error {
