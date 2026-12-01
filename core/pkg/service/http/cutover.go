@@ -83,10 +83,12 @@ const (
 )
 
 // DeviceMigration returns the migration that moves each HTTP device of legacy into the
-// server table, under device.TypedKey of its key. Its credentials become secrets and it
-// keeps its status. A device whose properties do not decode, whose location does not
-// parse, or whose server is invalid is quarantined. Legacy devices stay in legacy, as
-// task configs still reference them. A device that already has a server is skipped.
+// server table, under device.TypedKey of its key. Its credentials become secrets, the
+// read fields and write endpoints of its tasks become bindings, and it keeps its
+// status. It must run after the ICD migrations, as it reads read fields from ICDs. A
+// device whose properties do not decode, whose location does not parse, or whose server
+// is invalid is quarantined. Legacy devices stay in legacy, as task configs still
+// reference them. A device that already has a server is skipped.
 func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 	return migrate.New(
 		"v63_http_typed_servers",
@@ -104,8 +106,12 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 				Exec(ctx, tx); err != nil {
 				return err
 			}
+			bindings, err := s.taskBindings(ctx, tx)
+			if err != nil {
+				return err
+			}
 			for _, d := range rows {
-				m := move{svc: s, tx: tx, ins: ins, d: d}
+				m := move{svc: s, tx: tx, ins: ins, d: d, bindings: bindings}
 				if err := m.run(ctx); err != nil {
 					return err
 				}
@@ -116,11 +122,12 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 }
 
 type move struct {
-	svc     *Service
-	tx      gorp.Tx
-	ins     alamos.Instrumentation
-	d       device.Device
-	secrets []secret.Key
+	svc      *Service
+	tx       gorp.Tx
+	ins      alamos.Instrumentation
+	d        device.Device
+	bindings map[device.Key][]binding
+	secrets  []secret.Key
 }
 
 func (m *move) run(ctx context.Context) error {
@@ -174,9 +181,12 @@ func (m *move) run(ctx context.Context) error {
 	if m.d.Group != nil {
 		m.warn("an HTTP device left its group because typed devices have no groups")
 	}
-	return device.CarryStatus[server.StatusDetails](
+	if err = device.CarryStatus[server.StatusDetails](
 		ctx, m.tx, m.svc.cfg.Status, m.d.Key, next.ResourceID(),
-	)
+	); err != nil {
+		return err
+	}
+	return m.bind(ctx, next.Key)
 }
 
 func (m *move) quarantine(ctx context.Context, reason error) error {
