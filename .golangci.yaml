@@ -45,7 +45,6 @@ linters:
     - gomoddirectives # Sibling replace directives link the modules.
     - goconst # Repeated literals in specs and codegen read better inline.
     - gosmopolitan # Specs check Unicode text on purpose.
-    - interfacebloat # Iterator and config interfaces are wide by design.
     - ireturn # Constructors return interfaces for runtime polymorphism.
     - lll # golines enforces 88 columns.
     - mnd # Literal numbers are clear in context.
@@ -130,6 +129,8 @@ linters:
       include-shared-interfaces: true
     ineffassign:
       check-escaping-errors: true
+    interfacebloat:
+      max: 13
     misspell:
       # Specs use these typos on purpose.
       ignore-rules:
