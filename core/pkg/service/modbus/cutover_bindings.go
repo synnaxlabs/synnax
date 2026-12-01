@@ -405,14 +405,16 @@ func (m move) apply(
 	order []location,
 ) error {
 	w := m.svc.Servers.NewWriter(m.tx)
-	var cfg server.Configuration
+	var cfg server.Server
 	for _, loc := range order {
 		b := kept[loc]
 		next, reason := m.add(d.Key, cfg, b, chs[b.channel].Index())
 		if reason == "" {
-			err := w.Apply(ctx, key, server.Update{
-				Variant: server.ConfigurationUpdate{Configuration: next},
-			})
+			set := server.SetPayload{Path: []string{"reads"}, Value: next.Reads}
+			if b.loc.write {
+				set = server.SetPayload{Path: []string{"writes"}, Value: next.Writes}
+			}
+			err := w.Apply(ctx, key, server.NewSetAction(set))
 			if err == nil {
 				cfg = next
 				continue
@@ -469,10 +471,10 @@ func (m move) channels(
 // add returns cfg with b added, or a reason that b cannot be added.
 func (m move) add(
 	dev device.Key,
-	cfg server.Configuration,
+	cfg server.Server,
 	b binding,
 	index channel.Key,
-) (server.Configuration, string) {
+) (server.Server, string) {
 	var o taskOverride
 	overrides := m.overrides[dev][b.loc].used()
 	disagree := len(overrides) > 0 && slices.ContainsFunc(
