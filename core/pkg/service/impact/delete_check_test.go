@@ -47,7 +47,7 @@ var _ = Describe("Delete checks", func() {
 		func(ctx SpecContext) {
 			node := testutil.NewNode(ctx)
 			db := node.DB
-			layer := MustOpen(svctestutil.OpenLayer(ctx, node))
+			layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
 			proj := project.Project{Name: "Impact checks"}
 			input := channel.Channel{
 				Name:     UniqueChannelName(),
