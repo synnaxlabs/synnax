@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/query"
@@ -86,6 +87,49 @@ var _ = Describe("StreamIterator", Ordered, func() {
 		creator = calctestutil.Creator{DB: node.DB, Channel: channelSvc}
 	})
 	Describe("Basic Iteration", func() {
+		It("Should set the clock of each series to its channel's index", func(
+			ctx SpecContext,
+		) {
+			idx := &channel.Channel{
+				Name:     "clock_index",
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+			}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, idx)
+			})).To(Succeed())
+			data := &channel.Channel{
+				Name:       "clock_data",
+				DataType:   telem.Float32T,
+				LocalIndex: idx.LocalKey,
+			}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, data)
+			})).To(Succeed())
+			keys := channel.Keys{idx.Key(), data.Key()}
+			w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
+				Start:          telem.SecondTS,
+				Keys:           keys,
+				ControlSubject: testSubject,
+			}))
+			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+				telem.NewSeriesSecondsTSV(1, 2),
+				telem.NewSeriesV[float32](1, 2),
+			}))).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+			iter := MustSucceed(iteratorSvc.Open(ctx, iterator.Config{
+				Keys:   keys,
+				Bounds: telem.TimeRangeMax,
+			}))
+			Expect(iter.SeekFirst()).To(BeTrue())
+			Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
+			for _, key := range keys {
+				Expect(iter.Value().Frame.Get(key).Series[0].Clock).
+					To(Equal(uint32(idx.Key())))
+			}
+			Expect(iter.Close()).To(Succeed())
+		})
+
 		It("Should read written frames correctly", func(ctx SpecContext) {
 			ch := &channel.Channel{
 				Name:     "Matt",
@@ -96,8 +140,9 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				return channelSvc.NewWriter(tx).Create(ctx, ch)
 			})).To(Succeed())
 			w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start: telem.SecondTS,
-				Keys:  []channel.Key{ch.Key()},
+				Start:          telem.SecondTS,
+				Keys:           []channel.Key{ch.Key()},
+				ControlSubject: testSubject,
 			}))
 			fr := frame.NewUnary(ch.Key(), telem.NewSeriesSecondsTSV(1, 2, 3))
 			Expect(w.Write(fr)).To(BeTrue())
@@ -176,6 +221,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					Start:            telem.SecondTS,
 					Keys:             keys,
 					EnableAutoCommit: new(true),
+					ControlSubject:   testSubject,
 				}))
 				idxData = telem.MultiSeries{Series: []telem.Series{
 					telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
@@ -195,6 +241,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					Start:            telem.SecondTS * 6,
 					Keys:             keys,
 					EnableAutoCommit: new(true),
+					ControlSubject:   testSubject,
 				}))
 				fr = frame.NewMulti(
 					keys,
@@ -257,7 +304,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					}))
 					sCtx, cancel := signal.Isolated()
 					defer cancel()
-					requests, _ := confluence.Attach(stream)
+					requests, _ := confluencetestutil.Attach(stream)
 					stream.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 					requests.Inlet() <- iterator.Request{Command: iterator.CommandSeekFirst}
 					Consistently(sCtx.Stopped()).ShouldNot(BeClosed())
@@ -688,6 +735,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						Start:            telem.SecondTS,
 						Keys:             keys,
 						EnableAutoCommit: new(true),
+						ControlSubject:   testSubject,
 					}))
 					fr := frame.NewMulti(
 						keys,
@@ -704,6 +752,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						Start:            telem.SecondTS * 5,
 						Keys:             keys,
 						EnableAutoCommit: new(true),
+						ControlSubject:   testSubject,
 					}))
 					fr = frame.NewMulti(
 						keys,
@@ -720,6 +769,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						Start:            telem.SecondTS * 10,
 						Keys:             keys,
 						EnableAutoCommit: new(true),
+						ControlSubject:   testSubject,
 					}))
 					fr = frame.NewMulti(
 						keys,
@@ -1021,6 +1071,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 								Start:            telem.SecondTS,
 								Keys:             keys,
 								EnableAutoCommit: new(true),
+								ControlSubject:   testSubject,
 							}),
 						)
 						Expect(w.Write(frame.NewMulti(
@@ -1037,6 +1088,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 							Start:            telem.SecondTS * 1000,
 							Keys:             keys,
 							EnableAutoCommit: new(true),
+							ControlSubject:   testSubject,
 						}))
 						Expect(w.Write(frame.NewMulti(
 							keys,
@@ -1244,6 +1296,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						Start:            telem.SecondTS,
 						Keys:             keysA,
 						EnableAutoCommit: new(true),
+						ControlSubject:   testSubject,
 					}))
 					Expect(wA.Write(frame.NewMulti(
 						keysA,
@@ -1260,6 +1313,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						Start:            telem.SecondTS,
 						Keys:             keysB,
 						EnableAutoCommit: new(true),
+						ControlSubject:   testSubject,
 					}))
 					Expect(wB.Write(frame.NewMulti(
 						keysB,
@@ -1352,6 +1406,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						Start:            start,
 						Keys:             keys,
 						EnableAutoCommit: new(true),
+						ControlSubject:   testSubject,
 					}))
 					Expect(w.Write(frame.NewMulti(keys, series))).To(BeTrue())
 					Expect(w.Close()).To(Succeed())
@@ -1494,6 +1549,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						Start:            telem.SecondTS * 2,
 						Keys:             []channel.Key{c.b.Key()},
 						EnableAutoCommit: new(true),
+						ControlSubject:   testSubject,
 					}))
 					Expect(w.Write(frame.NewUnary(
 						c.b.Key(), telem.NewSeriesV[float32](2),
@@ -1929,6 +1985,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				Start:            telem.SecondTS,
 				Keys:             keys,
 				EnableAutoCommit: new(true),
+				ControlSubject:   testSubject,
 			}))
 			fr := frame.NewMulti(
 				keys,
@@ -1989,6 +2046,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				Start:            telem.SecondTS,
 				Keys:             keys,
 				EnableAutoCommit: new(true),
+				ControlSubject:   testSubject,
 			}))
 			Expect(w.Write(frame.NewMulti(
 				keys,
@@ -2046,6 +2104,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				Start:            telem.SecondTS,
 				Keys:             keys,
 				EnableAutoCommit: new(true),
+				ControlSubject:   testSubject,
 			}))
 			fr := frame.NewMulti(
 				keys,
@@ -2106,6 +2165,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						Start:            start,
 						Keys:             []channel.Key{key},
 						EnableAutoCommit: new(true),
+						ControlSubject:   testSubject,
 					}))
 					Expect(w.Write(frame.NewUnary(key, s))).To(BeTrue())
 					Expect(w.Close()).To(Succeed())
@@ -2183,6 +2243,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					Start:            telem.SecondTS,
 					Keys:             keys,
 					EnableAutoCommit: new(true),
+					ControlSubject:   testSubject,
 				}))
 				fr := frame.NewMulti(
 					keys,
@@ -2251,6 +2312,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					Start:            telem.SecondTS,
 					Keys:             keys,
 					EnableAutoCommit: new(true),
+					ControlSubject:   testSubject,
 				}))
 				fr := frame.NewMulti(
 					keys,
@@ -2313,6 +2375,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					Start:            telem.SecondTS,
 					Keys:             keys,
 					EnableAutoCommit: new(true),
+					ControlSubject:   testSubject,
 				}))
 				Expect(w.Write(frame.NewMulti(
 					keys,
@@ -2328,6 +2391,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					Start:            telem.SecondTS * 10,
 					Keys:             keys,
 					EnableAutoCommit: new(true),
+					ControlSubject:   testSubject,
 				}))
 				Expect(w.Write(frame.NewMulti(
 					keys,
@@ -2402,6 +2466,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				Start:            telem.SecondTS,
 				Keys:             keys,
 				EnableAutoCommit: new(true),
+				ControlSubject:   testSubject,
 			}))
 			Expect(fw.Write(frame.NewMulti(
 				keys,
@@ -2626,6 +2691,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 					Start:            stamps[start],
 					Keys:             []channel.Key{key},
 					EnableAutoCommit: new(true),
+					ControlSubject:   testSubject,
 				}))
 				Expect(w.Write(frame.NewUnary(key, s))).To(BeTrue())
 				Expect(w.Close()).To(Succeed())
@@ -2702,6 +2768,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 				Start:            5 * telem.SecondTS,
 				Keys:             keys,
 				EnableAutoCommit: new(true),
+				ControlSubject:   testSubject,
 			}))
 			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 				telem.NewSeries(stamps),
@@ -2888,6 +2955,7 @@ var _ = Describe("StreamIterator", Ordered, func() {
 						Start:            stamps[half[0]],
 						Keys:             keys,
 						EnableAutoCommit: new(true),
+						ControlSubject:   testSubject,
 					}))
 					Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 						telem.NewSeries(stamps[half[0]:half[1]]),
@@ -3008,8 +3076,9 @@ var _ = Describe("Read failure", func() {
 			return channelSvc.NewWriter(tx).Create(ctx, ch)
 		})).To(Succeed())
 		w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-			Start: telem.SecondTS,
-			Keys:  []channel.Key{ch.Key()},
+			Start:          telem.SecondTS,
+			Keys:           []channel.Key{ch.Key()},
+			ControlSubject: testSubject,
 		}))
 		MustSucceed(
 			w.Write(frame.NewUnary(ch.Key(), telem.NewSeriesSecondsTSV(1, 2, 3))),
@@ -3048,8 +3117,9 @@ var _ = Describe("Read failure", func() {
 		})).To(Succeed())
 		keys := []channel.Key{index.Key(), sensor.Key()}
 		w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-			Start: telem.SecondTS,
-			Keys:  keys,
+			Start:          telem.SecondTS,
+			Keys:           keys,
+			ControlSubject: testSubject,
 		}))
 		MustSucceed(w.Write(frame.NewMulti(keys, []telem.Series{
 			telem.NewSeriesSecondsTSV(1, 2, 3),

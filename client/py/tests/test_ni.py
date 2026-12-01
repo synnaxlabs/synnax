@@ -742,14 +742,14 @@ class TestNITask:
 
 @pytest.mark.ni
 class TestNIHardware:
-    @pytest.mark.parametrize("rate", [-1, math.inf, math.nan])
+    @pytest.mark.parametrize("rate", [0, -1, math.inf, math.nan])
     def test_reject_invalid_minimum_analog_input_rate(self, rate: float) -> None:
         with pytest.raises(ValidationError):
             sy.ni.device.Hardware.model_validate({"ai_min_rate": rate})
 
-    def test_default_minimum_analog_input_rate_to_zero(self) -> None:
+    def test_leave_absent_minimum_analog_input_rate_absent(self) -> None:
         hardware = sy.ni.device.Hardware.model_validate({})
-        assert hardware.ai_min_rate == sy.Rate(0)
+        assert hardware.ai_min_rate is None
 
     @pytest.mark.parametrize("rate", [0, -1])
     def test_reject_invalid_maximum_analog_input_rate(self, rate: float) -> None:
@@ -920,8 +920,8 @@ class TestNIResources:
         device = sy.ni.device.Device(
             rack=1, name="PXI-6255", resource_name="Mod1", model="PXI-6255"
         )
-        assert device.serial == ""
-        assert device.identifier == ""
+        assert device.serial is None
+        assert device.identifier is None
         assert device.chassis is None
         assert device.analog_input == sy.ni.device.AnalogInputPorts()
         assert device.analog_output == {}

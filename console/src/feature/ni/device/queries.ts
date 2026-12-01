@@ -12,12 +12,6 @@ import { Device as PDevice, Flux } from "@synnaxlabs/pluto";
 import { verbs } from "@synnaxlabs/x";
 
 import { type Device, SCHEMAS } from "@/feature/ni/device/types";
-import { Device as PlatformDevice } from "@/platform/device";
-
-const { useResult } = PDevice.createRetrieve(SCHEMAS);
-
-/** The device the form's config names, or undefined until it resolves or on failure. */
-export const useFromConfig = PlatformDevice.createUseFromConfig(useResult);
 
 const { useResult: useResultMultiple } = PDevice.createRetrieveMultiple(SCHEMAS);
 
@@ -97,15 +91,14 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
   verbs: verbs.RENAME,
   update: async ({ client, data }) => {
     const { key, name } = data;
-    await configure(client, key, { name });
+    await client.ni.devices.rename(key, name);
     return data;
   },
 });
 
-export interface SaveParams extends Pick<
-  ni.device.Device,
-  "key" | "name" | "identifier"
-> {}
+export interface SaveParams extends Pick<ni.device.Device, "key" | "name"> {
+  identifier: string;
+}
 
 /** Names an NI device and sets its identifier. */
 export const { useUpdate: useSave } = Flux.createUpdate<SaveParams>({
@@ -118,10 +111,9 @@ export const { useUpdate: useSave } = Flux.createUpdate<SaveParams>({
   },
 });
 
-export interface ChangeIdentifierParams extends Pick<
-  ni.device.Device,
-  "key" | "identifier"
-> {}
+export interface ChangeIdentifierParams extends Pick<ni.device.Device, "key"> {
+  identifier: string;
+}
 
 export const { useUpdate: useChangeIdentifier } =
   Flux.createUpdate<ChangeIdentifierParams>({

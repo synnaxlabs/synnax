@@ -90,6 +90,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	defer func() { err = cleanup(err) }()
 	migrations := append(
 		slices.Clone(versions.Migrations),
+		newSerialMigration(cfg.Status),
 		gorp.DanglingMigration("v63_ni_device_dangling_channels"),
 	)
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Device]{
@@ -126,6 +127,16 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 // Close closes the service and releases the resources it holds. Close is not safe to
 // call concurrently with any other service methods.
 func (s *Service) Close() error { return s.closer.Close() }
+
+// DropDangling removes from d each channel that does not exist in tx. It reports
+// whether it removed one.
+func (s *Service) DropDangling(
+	ctx context.Context,
+	tx gorp.Tx,
+	d *Device,
+) (bool, error) {
+	return s.table.DropDangling(ctx, tx, d)
+}
 
 // NewWriter opens a writer that runs its operations in tx.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {

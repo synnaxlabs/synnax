@@ -133,8 +133,6 @@ class JSON {
         /// @brief fallback holds the one sample used when a document has no value, or
         /// nothing when the field requires one.
         std::optional<x::telem::Series> fallback;
-        /// @brief generate, when set, appends a new sample in place of fallback.
-        void (*generate)(x::telem::Series &dst) = nullptr;
 
         static std::pair<Field, x::errors::Error>
         create(const synnax::icd::JSONField &f, const x::telem::DataType &dt);

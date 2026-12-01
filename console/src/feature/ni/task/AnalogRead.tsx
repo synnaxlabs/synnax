@@ -11,7 +11,7 @@ import { channel, NotFoundError, QueryError, type rack } from "@synnaxlabs/clien
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
-import { deep, errors, primitive, strings, unique } from "@synnaxlabs/x";
+import { deep, errors, primitive, unique } from "@synnaxlabs/x";
 import type { FC } from "react";
 
 import { Device } from "@/feature/ni/device";
@@ -125,7 +125,7 @@ const hasPortList = (devices: Device.View[]): boolean =>
   devices.some(({ hardware }) => hardware != null);
 
 const Form: FC = () => {
-  const devices = Device.useReadTargets(
+  const devices = Device.useTargets(
     Task.useChannelDeviceKeys(root.config.channels),
     "analogInput",
   );
@@ -181,16 +181,8 @@ const onConfigure: Task.OnConfigure<typeof analogReadConfigZ> = async (
 ) => {
   const devices = unique.unique(config.channels.map((c) => c.device));
   let rackKey: rack.Key | undefined;
-  const allDevices = await Device.retrieveReadTargets(client, devices, "analogInput");
+  const allDevices = await Device.retrieveTargets(client, devices, "analogInput");
   PlatformDevice.checkFound(devices, allDevices);
-  const racks = new Set(allDevices.map((d) => d.rack));
-  if (racks.size > 1) {
-    const first = allDevices[0];
-    const mismatched = allDevices.filter((d) => d.rack !== first.rack);
-    throw new Error(
-      `All devices must be on the same rack: ${first.name} and ${strings.naturalLanguageJoin(mismatched.map((d) => d.name))} are on different racks`,
-    );
-  }
   for (const dev of allDevices) {
     PlatformDevice.checkConfigured(dev);
     const ai = dev.channels;
@@ -205,7 +197,7 @@ const onConfigure: Task.OnConfigure<typeof analogReadConfigZ> = async (
         if (NotFoundError.matches(e)) shouldCreateIndex = true;
         else throw errors.fromUnknown(e);
       }
-    const identifier = channel.escapeInvalidName(dev.identifier);
+    const identifier = channel.escapeInvalidName(dev.identifier ?? "");
     try {
       if (shouldCreateIndex) {
         modified = true;
@@ -247,7 +239,7 @@ const onConfigure: Task.OnConfigure<typeof analogReadConfigZ> = async (
       }
     } finally {
       if (modified)
-        await Device.writeReadChannels(client, dev.key, "analogInput", before, ai);
+        await Device.writeChannels(client, dev.key, "analogInput", before, ai);
     }
     config.channels.forEach((c) => {
       if (c.device !== dev.key) return;

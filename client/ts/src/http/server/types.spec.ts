@@ -24,9 +24,9 @@ const SECRET = "33333333-3333-4333-8333-333333333333";
 describe("serverZ", () => {
   it("should parse a server and apply the defaults", () => {
     const server = http.server.serverZ.parse(SERVER);
-    expect(server.scheme).toEqual({
-      type: "https",
-      certificateValidationDisabled: false,
+    expect(server.transport).toEqual({
+      type: "tls",
+      serverTrust: { type: "system_roots" },
     });
     expect(server.address.port).toBeUndefined();
     expect(server.basePath).toEqual("");
@@ -65,10 +65,20 @@ describe("serverZ", () => {
     });
   });
 
+  it("should give each binding its own key", () => {
+    const server = http.server.serverZ.parse({
+      ...SERVER,
+      reads: [{ request: {}, index: 1, channel: 2 }],
+      writes: [{ request: {}, channel: 3 }],
+    });
+    expect(server.reads[0].key).not.toEqual("");
+    expect(server.reads[0].key).not.toEqual(server.writes[0].key);
+  });
+
   const INVALID: [string, Record<string, unknown>][] = [
     ["an empty name", { name: "" }],
     ["an empty host", { address: { host: "" } }],
-    ["an unknown scheme", { scheme: { type: "ftp" } }],
+    ["an unknown transport", { transport: { type: "ftp" } }],
     ["port 0", { address: { host: "api.example.com", port: 0 } }],
     ["a timeout under 10 ms", { timeout: TimeSpan.milliseconds(9).nanoseconds }],
     ["more than 64 concurrent requests", { maxConcurrentRequests: 65 }],

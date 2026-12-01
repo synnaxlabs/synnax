@@ -30,11 +30,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPIEnumeration(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Enumeration Suite", SuiteConfig())
 }
 
@@ -51,7 +53,7 @@ var (
 	]
 	del      freighter.UnaryHandler[apienumeration.DeleteRequest, struct{}]
 	replace  freighter.UnaryHandler[apienumeration.ReplaceRequest, struct{}]
-	dispatch freighter.UnaryHandler[apienumeration.DispatchRequest, struct{}]
+	dispatch freighter.UnaryHandler[apienumeration.DispatchRequest, apienumeration.DispatchResponse]
 	retrieve freighter.UnaryHandler[
 		apienumeration.RetrieveRequest,
 		apienumeration.RetrieveResponse,

@@ -32,6 +32,8 @@
 
 namespace synnax::ethercat::slave {
 
+struct OpMode;
+struct OpModeChoice;
 struct PDOEntry;
 struct StartupParameterBase;
 struct WriteBinding;
@@ -41,9 +43,10 @@ struct Cursor;
 struct InputEntry;
 struct OutputEntry;
 struct ReadBinding;
-struct RetrieveRequest;
+struct Order;
 struct PDOs;
 struct Configuration;
+struct RetrieveRequest;
 struct Slave;
 struct Identity;
 struct RetrieveResponse;
@@ -53,7 +56,49 @@ constexpr const char *SAMPLES_CALIBRATED = "calibrated";
 constexpr const char *SAMPLES_SCALED = "scaled";
 constexpr const char *SAMPLES_CALIBRATED_SCALED = "calibrated_scaled";
 
+constexpr const char *ORDER_FIELD_NAME = "name";
+
 using Key = x::uuid::UUID;
+
+/// @brief OpMode is a synchronization mode that a slave lists in its SII.
+struct OpMode {
+    /// @brief name is the name of the mode, such as DC-Synchron.
+    std::optional<std::string> name;
+    /// @brief assign_activate is the value of the DC activation registers 0x0980 and
+    /// 0x0981.
+    std::uint16_t assign_activate = 0;
+    /// @brief sync0_cycle is the SYNC0 cycle, absent when sync0_factor sets the cycle.
+    std::optional<::x::telem::TimeSpan> sync0_cycle;
+    /// @brief sync0_factor is the SYNC0 cycle as a multiple of the bus cycle when
+    /// positive, or as a fraction of it when negative.
+    std::int16_t sync0_factor = 0;
+    /// @brief sync0_shift is the SYNC0 shift.
+    ::x::telem::TimeSpan sync0_shift = ::x::telem::TimeSpan(0);
+    /// @brief sync1_factor is the SYNC1 cycle as a multiple of the SYNC0 cycle when
+    /// positive, or of the bus cycle when negative.
+    std::int16_t sync1_factor = 0;
+    /// @brief sync1_shift is the SYNC1 shift after SYNC0.
+    ::x::telem::TimeSpan sync1_shift = ::x::telem::TimeSpan(0);
+
+    static OpMode parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief OpModeChoice is the synchronization mode that the user chose for a slave.
+struct OpModeChoice {
+    /// @brief index is the index of the mode in the op_modes of the slave.
+    std::uint16_t index = 0;
+    /// @brief assign_activate is the AssignActivate of the mode, which shows that index
+    /// is stale when the slave lists other modes.
+    std::uint16_t assign_activate = 0;
+    /// @brief sync0_cycle replaces the SYNC0 cycle of the mode when present.
+    std::optional<::x::telem::TimeSpan> sync0_cycle;
+    /// @brief sync1_cycle replaces the SYNC1 cycle of the mode when present.
+    std::optional<::x::telem::TimeSpan> sync1_cycle;
+
+    static OpModeChoice parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
 
 /// @brief PDOEntry holds the fields of a PDO entry that a scan found on a slave.
 struct PDOEntry {
@@ -170,6 +215,9 @@ struct Where {
 struct Cursor {
     /// @brief key is the key of the slave at the position.
     Key key;
+    /// @brief name is the name of the slave at the position, when the order sorts by
+    /// it.
+    std::optional<std::string> name;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -336,48 +384,18 @@ struct ReadBinding {
     [[nodiscard]] x::json::json to_json() const;
 };
 
-using Status = ::synnax::status::Status<StatusDetails>;
+/// @brief Order is a sort of slaves.
+struct Order {
+    /// @brief field is the field to sort by. Records with equal values sort by key.
+    std::string field;
+    /// @brief descending sorts from the greatest value to the least.
+    bool descending = false;
 
-/// @brief RetrieveOptions holds every field of a RetrieveRequest except where.
-struct RetrieveOptions {
-    /// @brief search_term keeps the slaves that match the term, closest match first.
-    std::string search_term = "";
-    /// @brief after starts the slaves strictly past this position in their order.
-    std::optional<Cursor> after;
-    /// @brief limit is the most slaves to return.
-    std::optional<std::uint32_t> limit;
-    /// @brief include_status includes the status of each record.
-    bool include_status = false;
-};
-
-/// @brief RetrieveRequest is a request to retrieve slaves.
-struct RetrieveRequest {
-    /// @brief where selects the slaves to retrieve. An absent where selects all of
-    /// them.
-    std::optional<Where> where;
-    /// @brief search_term keeps the slaves that match the term, closest match first.
-    std::string search_term = "";
-    /// @brief after starts the slaves strictly past this position in their order.
-    std::optional<Cursor> after;
-    /// @brief limit is the most slaves to return.
-    std::optional<std::uint32_t> limit;
-    /// @brief include_status includes the status of each record.
-    bool include_status = false;
-
-    /// @brief returns a request for the records that where selects.
-    static RetrieveRequest from(Where where, const RetrieveOptions &options = {}) {
-        return {
-            .where = std::move(where),
-            .search_term = options.search_term,
-            .after = options.after,
-            .limit = options.limit,
-            .include_status = options.include_status,
-        };
-    }
-
-    static RetrieveRequest parse(x::json::Parser parser);
+    static Order parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
+
+using Status = ::synnax::status::Status<StatusDetails>;
 
 /// @brief PDOs holds the PDO entries of a slave.
 struct PDOs {
@@ -399,6 +417,9 @@ struct Configuration {
     std::string identifier = "";
     /// @brief disabled is whether the Driver leaves the slave out of the tasks it runs.
     bool disabled = false;
+    /// @brief op_mode is the synchronization mode the Driver sets up. Absent lets the
+    /// Driver pick it.
+    std::optional<OpModeChoice> op_mode;
     /// @brief startup_parameters are the CoE objects the Driver writes to the slave in
     /// PRE-OP.
     std::vector<StartupParameter> startup_parameters = {};
@@ -414,6 +435,52 @@ struct Configuration {
     std::vector<WriteBinding> write_bindings = {};
 
     static Configuration parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief RetrieveOptions holds every field of a RetrieveRequest except where.
+struct RetrieveOptions {
+    /// @brief search_term keeps the slaves that match the term, closest match first.
+    std::string search_term = "";
+    /// @brief order sorts the slaves. An absent order sorts them by key.
+    std::optional<Order> order;
+    /// @brief after starts the slaves strictly past this position in their order.
+    std::optional<Cursor> after;
+    /// @brief limit is the most slaves to return.
+    std::optional<std::uint32_t> limit;
+    /// @brief include_status includes the status of each record.
+    bool include_status = false;
+};
+
+/// @brief RetrieveRequest is a request to retrieve slaves.
+struct RetrieveRequest {
+    /// @brief where selects the slaves to retrieve. An absent where selects all of
+    /// them.
+    std::optional<Where> where;
+    /// @brief search_term keeps the slaves that match the term, closest match first.
+    std::string search_term = "";
+    /// @brief order sorts the slaves. An absent order sorts them by key.
+    std::optional<Order> order;
+    /// @brief after starts the slaves strictly past this position in their order.
+    std::optional<Cursor> after;
+    /// @brief limit is the most slaves to return.
+    std::optional<std::uint32_t> limit;
+    /// @brief include_status includes the status of each record.
+    bool include_status = false;
+
+    /// @brief returns a request for the records that where selects.
+    static RetrieveRequest from(Where where, const RetrieveOptions &options = {}) {
+        return {
+            .where = std::move(where),
+            .search_term = options.search_term,
+            .order = options.order,
+            .after = options.after,
+            .limit = options.limit,
+            .include_status = options.include_status,
+        };
+    }
+
+    static RetrieveRequest parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 
@@ -437,11 +504,19 @@ struct Slave {
     ::synnax::ethercat::master::Key master;
     /// @brief pdos are the PDO entries that the scan found on the slave.
     PDOs pdos = {};
+    /// @brief op_modes are the synchronization modes that the slave lists in its SII.
+    std::vector<OpMode> op_modes = {};
+    /// @brief switched_at is when the Driver last switched the slave to Synnax only.
+    /// Absent when it never has.
+    std::optional<::x::telem::TimeStamp> switched_at;
     /// @brief identifier is the prefix of the slave's channel names. The slave is
     /// unconfigured while it is empty.
     std::string identifier = "";
     /// @brief disabled is whether the Driver leaves the slave out of the tasks it runs.
     bool disabled = false;
+    /// @brief op_mode is the synchronization mode the Driver sets up. Absent lets the
+    /// Driver pick it.
+    std::optional<OpModeChoice> op_mode;
     /// @brief startup_parameters are the CoE objects the Driver writes to the slave in
     /// PRE-OP.
     std::vector<StartupParameter> startup_parameters = {};
@@ -478,6 +553,11 @@ struct Identity {
     ::synnax::ethercat::master::Key master;
     /// @brief pdos are the PDO entries that the scan found on the slave.
     PDOs pdos = {};
+    /// @brief op_modes are the synchronization modes that the slave lists in its SII.
+    std::vector<OpMode> op_modes = {};
+    /// @brief switched_at is when the Driver last switched the slave to Synnax only.
+    /// Absent when it never has.
+    std::optional<::x::telem::TimeStamp> switched_at;
 
     static Identity parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

@@ -38,12 +38,14 @@ func DeviceToPB(r device.Device) (*Device, error) {
 	pb := &Device{
 		Rack:         uint32(r.Rack),
 		Name:         r.Name,
-		Serial:       r.Serial,
 		ResourceName: r.ResourceName,
+		Alias:        r.Alias,
 		Model:        r.Model,
-		Identifier:   r.Identifier,
 		Key:          r.Key.String(),
 		AnalogInput:  analogInputVal,
+	}
+	if r.Serial != nil {
+		pb.Serial = r.Serial
 	}
 	if r.Chassis != nil {
 		v := r.Chassis.String()
@@ -55,6 +57,9 @@ func DeviceToPB(r device.Device) (*Device, error) {
 		if err != nil {
 			return nil, err
 		}
+	}
+	if r.Identifier != nil {
+		pb.Identifier = r.Identifier
 	}
 	if r.AnalogOutput != nil {
 		pb.AnalogOutput = make(map[uint32]*AnalogOutputChannels, len(r.AnalogOutput))
@@ -129,10 +134,12 @@ func DeviceFromPB(pb *Device) (device.Device, error) {
 	}
 	r.Rack = rack.Key(pb.Rack)
 	r.Name = pb.Name
-	r.Serial = pb.Serial
 	r.ResourceName = pb.ResourceName
+	r.Alias = pb.Alias
 	r.Model = pb.Model
-	r.Identifier = pb.Identifier
+	if pb.Serial != nil {
+		r.Serial = pb.Serial
+	}
 	if pb.Chassis != nil {
 		v, err := uuid.Parse(*pb.Chassis)
 		if err != nil {
@@ -146,6 +153,9 @@ func DeviceFromPB(pb *Device) (device.Device, error) {
 			return device.Device{}, err
 		}
 		r.Hardware = &val
+	}
+	if pb.Identifier != nil {
+		r.Identifier = pb.Identifier
 	}
 	if pb.AnalogOutput != nil {
 		r.AnalogOutput = make(map[uint16]device.AnalogOutputChannels, len(pb.AnalogOutput))
@@ -419,6 +429,13 @@ func WhereToPB(r device.Where) (*Where, error) {
 			return nil, err
 		}
 	}
+	if r.Alias != nil {
+		var err error
+		pb.Alias, err = filterpb.StringToPB(*r.Alias)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if r.Model != nil {
 		var err error
 		pb.Model, err = filterpb.StringToPB(*r.Model)
@@ -490,6 +507,13 @@ func WhereFromPB(pb *Where) (device.Where, error) {
 			return device.Where{}, err
 		}
 		r.ResourceName = &val
+	}
+	if pb.Alias != nil {
+		val, err := filterpb.StringFromPB(pb.Alias)
+		if err != nil {
+			return device.Where{}, err
+		}
+		r.Alias = &val
 	}
 	if pb.Model != nil {
 		val, err := filterpb.StringFromPB(pb.Model)
@@ -1000,9 +1024,12 @@ func StatusDetailsListFromPB(pbs []*StatusDetails) ([]device.StatusDetails, erro
 func IdentityToPB(r device.Identity) (*Identity, error) {
 	pb := &Identity{
 		Rack:         uint32(r.Rack),
-		Serial:       r.Serial,
 		ResourceName: r.ResourceName,
+		Alias:        r.Alias,
 		Model:        r.Model,
+	}
+	if r.Serial != nil {
+		pb.Serial = r.Serial
 	}
 	if r.Chassis != nil {
 		v := r.Chassis.String()
@@ -1029,9 +1056,12 @@ func IdentityFromPB(pb *Identity) (device.Identity, error) {
 	}
 	defaults.Prefill(&r)
 	r.Rack = rack.Key(pb.Rack)
-	r.Serial = pb.Serial
 	r.ResourceName = pb.ResourceName
+	r.Alias = pb.Alias
 	r.Model = pb.Model
+	if pb.Serial != nil {
+		r.Serial = pb.Serial
+	}
 	if pb.Chassis != nil {
 		v, err := uuid.Parse(*pb.Chassis)
 		if err != nil {
@@ -1084,8 +1114,10 @@ func ConfigurationToPB(r device.Configuration) (*Configuration, error) {
 	}
 	pb := &Configuration{
 		Name:        r.Name,
-		Identifier:  r.Identifier,
 		AnalogInput: analogInputVal,
+	}
+	if r.Identifier != nil {
+		pb.Identifier = r.Identifier
 	}
 	if r.AnalogOutput != nil {
 		pb.AnalogOutput = make(map[uint32]*AnalogOutputChannels, len(r.AnalogOutput))
@@ -1148,7 +1180,9 @@ func ConfigurationFromPB(pb *Configuration) (device.Configuration, error) {
 		}
 	}
 	r.Name = pb.Name
-	r.Identifier = pb.Identifier
+	if pb.Identifier != nil {
+		r.Identifier = pb.Identifier
+	}
 	if pb.AnalogOutput != nil {
 		r.AnalogOutput = make(map[uint16]device.AnalogOutputChannels, len(pb.AnalogOutput))
 		for k, v := range pb.AnalogOutput {
@@ -1258,7 +1292,8 @@ func AnalogInputPortToPB(r device.AnalogInputPort) (*AnalogInputPort, error) {
 		pb.DefaultTerminalConfig = &val
 	}
 	if r.Negative != nil {
-		pb.Negative = r.Negative
+		v := uint32(*r.Negative)
+		pb.Negative = &v
 	}
 	return pb, nil
 }
@@ -1294,7 +1329,11 @@ func AnalogInputPortFromPB(pb *AnalogInputPort) (device.AnalogInputPort, error) 
 		r.DefaultTerminalConfig = &val
 	}
 	if pb.Negative != nil {
-		r.Negative = pb.Negative
+		v, err := xpb.Narrow[uint16](*pb.Negative)
+		if err != nil {
+			return device.AnalogInputPort{}, err
+		}
+		r.Negative = &v
 	}
 	defaults.FillGroups(&r)
 	return r, nil
@@ -1561,7 +1600,6 @@ func HardwareToPB(r device.Hardware) (*Hardware, error) {
 	}
 	pb := &Hardware{
 		Terminals:       r.Terminals,
-		AiMinRate:       float64(r.AIMinRate),
 		AnalogInputs:    analogInputsVal,
 		AnalogOutputs:   analogOutputsVal,
 		CounterInputs:   counterInputsVal,
@@ -1571,6 +1609,10 @@ func HardwareToPB(r device.Hardware) (*Hardware, error) {
 		AiCurrentRanges: aICurrentRangesVal,
 		AoVoltageRanges: aOVoltageRangesVal,
 		AoCurrentRanges: aOCurrentRangesVal,
+	}
+	if r.AIMinRate != nil {
+		v := float64(*r.AIMinRate)
+		pb.AiMinRate = &v
 	}
 	if r.AIMaxSingleChannelRate != nil {
 		v := float64(*r.AIMaxSingleChannelRate)
@@ -1635,7 +1677,10 @@ func HardwareFromPB(pb *Hardware) (device.Hardware, error) {
 		return device.Hardware{}, err
 	}
 	r.Terminals = pb.Terminals
-	r.AIMinRate = telem.Rate(pb.AiMinRate)
+	if pb.AiMinRate != nil {
+		v := telem.Rate(*pb.AiMinRate)
+		r.AIMinRate = &v
+	}
 	if pb.AiMaxSingleChannelRate != nil {
 		v := telem.Rate(*pb.AiMaxSingleChannelRate)
 		r.AIMaxSingleChannelRate = &v

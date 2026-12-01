@@ -393,6 +393,20 @@ var _ = Describe("TS Filter Plugin", func() {
 			)
 		})
 
+		It("Should read a typed line of an operator type as a bare line reads", func() {
+			resp := MustGenerate(thing+`
+				Where filter Thing {
+					key
+					builtIn filter.Bool
+					owners  filter.Set<uuid>
+				}
+			`, "thing", loader, p)
+			ExpectContent(resp, "where.gen.ts").ToContain(
+				"builtIn: filter.boolInputZ.exactOptional(),",
+				"owners: filter.setInputZ(z.uuid()).exactOptional(),",
+			)
+		})
+
 		It("Should import a typed line's type from an ancestor as a namespace", func() {
 			loader.Add("schemas/thing", `
 				@ts output "client/ts/src/thing"

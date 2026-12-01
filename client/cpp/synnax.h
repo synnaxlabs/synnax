@@ -22,8 +22,10 @@
 #include "client/cpp/connection/checker.h"
 #include "client/cpp/control/control.h"
 #include "client/cpp/device/device.h"
+#include "client/cpp/enumeration/enumeration.h"
 #include "client/cpp/framer/framer.h"
 #include "client/cpp/icd/icd.h"
+#include "client/cpp/labjack/client.h"
 #include "client/cpp/ni/client.h"
 #include "client/cpp/rack/rack.h"
 #include "client/cpp/ranger/ranger.h"
@@ -211,6 +213,8 @@ public:
     rack::Client racks;
     /// @brief Client for managing devices.
     device::Client devices;
+    /// @brief Clients for managing LabJack devices.
+    ::synnax::labjack::Client labjack;
     /// @brief Clients for managing NI devices and chassis.
     ::synnax::ni::Client ni;
     /// @brief Client for managing statuses.
@@ -225,6 +229,8 @@ public:
     control::Client control;
     /// @brief Client for creating and retrieving ICDs.
     icd::Client icds;
+    /// @brief Client for retrieving enumerations.
+    enumeration::Client enumerations;
 
     /// @brief constructs the Synnax client from the provided configuration. When cfg
     /// sets neither secure nor ca_cert, the client reads the CA certificate from
@@ -235,8 +241,6 @@ public:
         auth([&]() -> std::shared_ptr<auth::Middleware> {
             auto mw = std::make_shared<auth::Middleware>(
                 std::move(this->t.auth_session_create),
-                std::move(this->t.auth_session_renew),
-                std::move(this->t.auth_session_retrieve),
                 std::move(this->t.auth_session_delete),
                 cfg.api_key.empty() ? auth::password_proof(cfg.username, cfg.password)
                                     : auth::api_key_proof(cfg.api_key)
@@ -261,12 +265,7 @@ public:
         ranges(
             std::move(this->t.range_retrieve),
             std::move(this->t.range_create),
-            std::move(this->t.range_dispatch),
-            ranger::kv::Client(
-                this->t.range_kv_get,
-                this->t.range_kv_set,
-                this->t.range_kv_delete
-            )
+            std::move(this->t.range_dispatch)
         ),
         tasks(
             this->t.task_create,
@@ -292,6 +291,14 @@ public:
             std::move(this->t.device_delete),
             std::move(this->t.device_dispatch)
         ),
+        labjack{
+            .devices = ::synnax::labjack::device::Client(
+                std::move(this->t.labjack_device_create),
+                std::move(this->t.labjack_device_retrieve),
+                std::move(this->t.labjack_device_dispatch),
+                std::move(this->t.labjack_device_delete)
+            ),
+        },
         ni{
             .devices = ::synnax::ni::device::Client(
                 std::move(this->t.ni_device_create),
@@ -321,9 +328,10 @@ public:
             this->t.certificate_refresh,
             this->t.certificate_delete
         ),
-        arcs(this->t.arc_retrieve, this->t.arc_create, this->t.arc_delete),
+        arcs(this->t.arc_retrieve, this->t.arc_create),
         control(this->t.control_retrieve),
-        icds(this->t.icd_create, this->t.icd_retrieve) {
+        icds(this->t.icd_create, this->t.icd_retrieve),
+        enumerations(this->t.enumeration_retrieve) {
         details::check_little_endian();
     }
 

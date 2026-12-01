@@ -25,7 +25,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var validatePattern0 = regexp.MustCompile("^$|^[A-Za-z][A-Za-z0-9_]{1,11}$")
+var validatePattern0 = regexp.MustCompile("^[A-Za-z][A-Za-z0-9_]{1,11}$")
 
 // Key uniquely identifies an NI device.
 type Key = v1.Key
@@ -88,8 +88,7 @@ type StatusDetails struct {
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Device is the key of the device.
 	Device Key `json:"device" msgpack:"device"`
-	// Connected is true while the Driver confirms that it can reach the device. A
-	// device whose state is unknown is not connected.
+	// Connected is true when the latest Driver scan found the device.
 	Connected bool `json:"connected" msgpack:"connected"`
 }
 
@@ -231,7 +230,7 @@ type AnalogInputPort struct {
 	Types []AIChannelType `json:"types" msgpack:"types"`
 	// Negative is the port that a differential channel on this port uses as its
 	// negative input. Absent when the port has no pair.
-	Negative *uint32 `json:"negative,omitzero" msgpack:"negative,omitempty"`
+	Negative *uint16 `json:"negative,omitzero" msgpack:"negative,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -297,9 +296,9 @@ type Hardware struct {
 	DigitalPorts []DigitalPort `json:"digital_ports" msgpack:"digital_ports"`
 	// Terminals are the terminals of the device, such as PFI0, without the device name.
 	Terminals []string `json:"terminals" msgpack:"terminals"`
-	// AIMinRate is the lowest analog input sample rate. 0 means that the device has no
+	// AIMinRate is the lowest analog input sample rate. Absent when the device has no
 	// minimum.
-	AIMinRate telem.Rate `json:"ai_min_rate" msgpack:"ai_min_rate"`
+	AIMinRate *telem.Rate `json:"ai_min_rate,omitzero" msgpack:"ai_min_rate,omitempty"`
 	// AIMaxSingleChannelRate is the highest analog input sample rate of one channel.
 	// Absent when the device does not support the attribute.
 	AIMaxSingleChannelRate *telem.Rate `json:"ai_max_single_channel_rate,omitzero" msgpack:"ai_max_single_channel_rate,omitempty"`
@@ -324,7 +323,10 @@ type Hardware struct {
 // schema constraints.
 func (h Hardware) Validate() error {
 	v := validate.New("Hardware")
-	v.GreaterThanEq("ai_min_rate", h.AIMinRate, 0)
+	if h.AIMinRate != nil {
+		v.GreaterThan("ai_min_rate", *h.AIMinRate, 0)
+		v.Finite("ai_min_rate", *h.AIMinRate)
+	}
 	if h.AIMaxSingleChannelRate != nil {
 		v.GreaterThan("ai_max_single_channel_rate", *h.AIMaxSingleChannelRate, 0)
 		v.Finite("ai_max_single_channel_rate", *h.AIMaxSingleChannelRate)
@@ -378,11 +380,14 @@ type Device struct {
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the device.
 	Name string `json:"name" msgpack:"name"`
-	// Serial is the serial number of the device. Empty on simulated hardware.
-	Serial string `json:"serial" msgpack:"serial"`
+	// Serial is the serial number of the device. Absent on simulated hardware.
+	Serial *string `json:"serial,omitzero" msgpack:"serial,omitempty"`
 	// ResourceName is the NI-MAX resource name of the device, a GUID that survives
 	// renames.
 	ResourceName string `json:"resource_name" msgpack:"resource_name"`
+	// Alias is the NI-MAX alias of the device, such as cDAQ1Mod1. The scanner sets it
+	// on every scan, so it follows a rename.
+	Alias string `json:"alias" msgpack:"alias"`
 	// Model is the product name of the device.
 	Model string `json:"model" msgpack:"model"`
 	// Chassis is the chassis that holds the device. Absent for a standalone device.
@@ -390,9 +395,9 @@ type Device struct {
 	// Hardware is what the Driver read from DAQmx about the device. Absent until the
 	// Driver reads it.
 	Hardware *Hardware `json:"hardware,omitzero" msgpack:"hardware,omitempty"`
-	// Identifier is the prefix of the device's channel names. The device is
-	// unconfigured while it is empty.
-	Identifier string `json:"identifier" msgpack:"identifier"`
+	// Identifier is the prefix of the device's channel names. Absent while the device
+	// is unconfigured.
+	Identifier *string `json:"identifier,omitzero" msgpack:"identifier,omitempty"`
 	// AnalogInput are the channels of the analog input ports.
 	AnalogInput AnalogInputPorts `json:"analog_input" msgpack:"analog_input"`
 	// AnalogOutput maps an analog output port number to its channels.
@@ -412,9 +417,14 @@ type Device struct {
 func (d Device) Validate() error {
 	v := validate.New("Device")
 	v.NotEmptyString("name", d.Name)
+	if d.Serial != nil {
+		v.NotEmptyString("serial", *d.Serial)
+	}
 	v.NotEmptyString("resource_name", d.ResourceName)
 	v.NotEmptyString("model", d.Model)
-	v.Ternary("identifier", !validatePattern0.MatchString(string(d.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")
+	if d.Identifier != nil {
+		v.Ternary("identifier", !validatePattern0.MatchString(string(*d.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")
+	}
 	if d.Hardware != nil {
 		v.Exec(func() error { return validate.PathedError(d.Hardware.Validate(), "hardware") })
 	}

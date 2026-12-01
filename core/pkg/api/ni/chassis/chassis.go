@@ -70,10 +70,13 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 }
 
 type (
-	// CreateRequest carries the chassis to create or replace.
+	// CreateRequest carries the chassis to create.
 	CreateRequest struct {
 		// Chassis are the chassis to store. A nil key mints a new one.
 		Chassis []chassis.Chassis `json:"chassis"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key"`
 	}
 	// CreateResponse carries the created chassis with their keys.
 	CreateResponse struct {
@@ -88,14 +91,14 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.cfg.Chassis.NewWriter(tx)
+	w := s.cfg.Chassis.NewWriter(tx).WithDispatchKey(req.DispatchKey)
 	for i := range req.Chassis {
 		req.Chassis[i].Status = nil
 		if err := w.Create(ctx, &req.Chassis[i]); err != nil {
 			return CreateResponse{}, err
 		}
 	}
-	return CreateResponse(req), nil
+	return CreateResponse{Chassis: req.Chassis}, nil
 }
 
 var _ bind.Named = RetrieveRequest{}
@@ -177,16 +180,22 @@ func (s *Service) Update(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[chassis.Key, chassis.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[chassis.Action]
+
 // Dispatch applies the action sequence to the chassis atomically. Subscribers to
 // sy_ni_chassis_action_set receive the sequence after the transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.cfg.Chassis.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+) (DispatchResponse, error) {
+	return actions.NoneAdded[chassis.Action](
+		s.cfg.Chassis.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 // DeleteRequest carries the keys of the chassis to delete.

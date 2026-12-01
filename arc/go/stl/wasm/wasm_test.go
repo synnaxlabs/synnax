@@ -104,7 +104,7 @@ func newHarness(
 	prog := MustSucceed(arc.CompileGraph(ctx, g, NewRoot(nil, chans...)))
 	analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil, chans...))
 	Expect(diagnostics.Ok()).To(BeTrue())
-	s := node.New(analyzed)
+	s := MustSucceed(node.New(analyzed))
 
 	stringsState := stlstrings.NewProgramState()
 	seriesState := series.NewProgramState()
@@ -234,7 +234,7 @@ func newTextHarness(
 	analyzed, diagnostics := text.Analyze(ctx, parsedText, root)
 	Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
 	prog := MustSucceed(text.Compile(ctx, analyzed))
-	s := node.New(analyzed)
+	s := MustSucceed(node.New(analyzed))
 
 	stringsState := stlstrings.NewProgramState()
 	seriesState := series.NewProgramState()

@@ -147,7 +147,10 @@ func (f *Factory) caKey() (crypto.Signer, error) {
 		if err != nil {
 			return nil, err
 		}
-		return key, f.writePEM(f.cfg.CAKeyPath, p /* multi */, false)
+		if err = f.writePEM(f.cfg.CAKeyPath, p /* multi */, false); err != nil {
+			return nil, err
+		}
+		return key, nil
 	}
 	if !*f.cfg.AllowKeyReuse {
 		return nil, errors.Newf(
@@ -422,11 +425,15 @@ func (f *Factory) signNodeCert(
 	return x509.CreateCertificate(rand.Reader, base, ca, nodeKey.Public(), caPrivate)
 }
 
-func (f *Factory) readPEM(p string) (b *pem.Block, err error) {
-	return b, f.withFile(p, f.readFlag(), func(file xfs.File) error {
+func (f *Factory) readPEM(p string) (*pem.Block, error) {
+	var b *pem.Block
+	if err := f.withFile(p, f.readFlag(), func(file xfs.File) (err error) {
 		b, err = xpem.Read(file)
 		return err
-	})
+	}); err != nil {
+		return nil, err
+	}
+	return b, nil
 }
 
 func (f *Factory) writePEM(p string, block *pem.Block, multi bool) error {

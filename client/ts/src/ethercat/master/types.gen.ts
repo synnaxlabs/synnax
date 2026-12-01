@@ -16,12 +16,18 @@ import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { status } from "@/status";
 
+export const ORDER_FIELDS = ["name"] as const;
+export const orderFieldZ = z.enum(ORDER_FIELDS);
+export type OrderField = z.infer<typeof orderFieldZ>;
+
 /** Identity holds the master fields that the scanner owns. */
 export const identityZ = z.object({
   /** rack is the key of the rack the master runs on. */
   rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
   /** interface is the network interface the master drives, such as eth0 or igh:0. */
   interface: z.string().min(1, "Interface is required"),
+  /** networkName is the name of the network that the user knows, such as Ethernet 2. */
+  networkName: z.string().default(""),
   /**
    * slaves are the keys of the slaves on the bus, in bus order. A slave's position is
    * its index.
@@ -39,6 +45,15 @@ export const configurationZ = z.object({
   name: z.string().min(1, "Name is required"),
 });
 export interface Configuration extends z.infer<typeof configurationZ> {}
+
+/** Order is a sort of masters. */
+export const orderZ = z.object({
+  /** field is the field to sort by. Records with equal values sort by key. */
+  field: orderFieldZ,
+  /** descending sorts from the greatest value to the least. */
+  descending: z.boolean().default(false),
+});
+export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
@@ -124,6 +139,8 @@ export const whereZ: z.ZodType<Where> = z.strictObject({
 export const cursorZ = z.object({
   /** key is the key of the master at the position. */
   key: keyZ,
+  /** name is the name of the master at the position, when the order sorts by it. */
+  name: z.string().optional(),
 });
 export interface Cursor extends z.infer<typeof cursorZ> {}
 
@@ -136,6 +153,8 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the masters that match the term, closest match first. */
   searchTerm: z.string().optional(),
+  /** order sorts the masters. An absent order sorts them by key. */
+  order: orderZ.optional(),
   /** after starts the masters strictly past this position in their order. */
   after: cursorZ.optional(),
   /** limit is the most masters to return. */
@@ -155,6 +174,8 @@ export const masterZ = z.object({
   name: z.string().min(1, "Name is required"),
   /** interface is the network interface the master drives, such as eth0 or igh:0. */
   interface: z.string().min(1, "Interface is required"),
+  /** networkName is the name of the network that the user knows, such as Ethernet 2. */
+  networkName: z.string().default(""),
   /**
    * slaves are the keys of the slaves on the bus, in bus order. A slave's position is
    * its index.

@@ -23,6 +23,10 @@ const (
 	ActionTypeSet = "set"
 	// ActionTypeRemove is the Type of an Action that carries RemovePayload.
 	ActionTypeRemove = "remove"
+	// ActionTypeInsert is the Type of an Action that carries InsertPayload.
+	ActionTypeInsert = "insert"
+	// ActionTypeMove is the Type of an Action that carries MovePayload.
+	ActionTypeMove = "move"
 )
 
 // CreatePayload replaces the server with the given created state. Emitted by the Core
@@ -38,6 +42,13 @@ type SetPayload patch.Set
 // RemovePayload removes an entry from a list or a field from an object.
 type RemovePayload patch.Remove
 
+// InsertPayload adds an entry to a list. It does nothing when an entry with the same
+// key exists.
+type InsertPayload patch.Insert
+
+// MovePayload moves an entry in a list. It does nothing when the entry is missing.
+type MovePayload patch.Move
+
 // Action is a discriminated union for all Server mutations. Type names
 // the variant; the matching pointer field carries the payload and others are nil.
 type Action struct {
@@ -45,6 +56,8 @@ type Action struct {
 	Create *CreatePayload `json:"create,omitzero" msgpack:"create,omitempty"`
 	Set    *SetPayload    `json:"set,omitzero" msgpack:"set,omitempty"`
 	Remove *RemovePayload `json:"remove,omitzero" msgpack:"remove,omitempty"`
+	Insert *InsertPayload `json:"insert,omitzero" msgpack:"insert,omitempty"`
+	Move   *MovePayload   `json:"move,omitzero" msgpack:"move,omitempty"`
 }
 
 // Reduce applies the given actions sequentially to state by dispatching on each
@@ -70,6 +83,16 @@ func Reduce(state Server, actions ...Action) (Server, error) {
 				return Server{}, union.MissingPayload(a.Type)
 			}
 			state, err = a.Remove.Handle(state)
+		case ActionTypeInsert:
+			if a.Insert == nil {
+				return Server{}, union.MissingPayload(a.Type)
+			}
+			state, err = a.Insert.Handle(state)
+		case ActionTypeMove:
+			if a.Move == nil {
+				return Server{}, union.MissingPayload(a.Type)
+			}
+			state, err = a.Move.Handle(state)
 		default:
 			return Server{}, union.UnknownVariant(a.Type)
 		}
@@ -93,4 +116,14 @@ func NewSetAction(p SetPayload) Action {
 // NewRemoveAction wraps a RemovePayload in an Action envelope.
 func NewRemoveAction(p RemovePayload) Action {
 	return Action{Type: ActionTypeRemove, Remove: &p}
+}
+
+// NewInsertAction wraps a InsertPayload in an Action envelope.
+func NewInsertAction(p InsertPayload) Action {
+	return Action{Type: ActionTypeInsert, Insert: &p}
+}
+
+// NewMoveAction wraps a MovePayload in an Action envelope.
+func NewMoveAction(p MovePayload) Action {
+	return Action{Type: ActionTypeMove, Move: &p}
 }

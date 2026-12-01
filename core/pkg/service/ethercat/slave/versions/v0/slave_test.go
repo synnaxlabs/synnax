@@ -17,6 +17,7 @@ import (
 	v0 "github.com/synnaxlabs/synnax/pkg/service/ethercat/slave/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding/orc"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -115,6 +116,42 @@ var _ = Describe("Slave", func() {
 				m.WriteBindings = []v0.WriteBinding{{Index: 0x7000, SubIndex: 1}}
 			},
 			"command",
+		),
+		Entry(
+			"a zero SYNC0 cycle",
+			func(m *v0.Slave) {
+				m.OpMode = &v0.OpModeChoice{
+					Sync0Cycle: new(telem.TimeSpan(0)),
+				}
+			},
+			"op_mode.sync_0_cycle",
+		),
+		Entry(
+			"an over 32-bit SYNC0 cycle",
+			func(m *v0.Slave) {
+				m.OpMode = &v0.OpModeChoice{
+					Sync0Cycle: new(telem.TimeSpan(4294967296)),
+				}
+			},
+			"op_mode.sync_0_cycle",
+		),
+		Entry(
+			"a zero SYNC1 cycle",
+			func(m *v0.Slave) {
+				m.OpMode = &v0.OpModeChoice{
+					Sync1Cycle: new(telem.TimeSpan(0)),
+				}
+			},
+			"op_mode.sync_1_cycle",
+		),
+		Entry(
+			"an over 32-bit SYNC1 cycle",
+			func(m *v0.Slave) {
+				m.OpMode = &v0.OpModeChoice{
+					Sync1Cycle: new(telem.TimeSpan(4294967296)),
+				}
+			},
+			"op_mode.sync_1_cycle",
 		),
 	)
 

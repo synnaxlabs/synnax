@@ -135,6 +135,65 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Retrieve", func() {
+		It("Should order by name and resume past a cursor", func(ctx SpecContext) {
+			b := createServer(ctx, func(s *server.Server) { s.Name = "b" })
+			a := createServer(ctx, func(s *server.Server) { s.Name = "a" })
+			grantRetrieve(ctx)
+			byName := func(descending bool, after *apiserver.Cursor) []server.Key {
+				GinkgoHelper()
+				res := MustSucceed(retrieve(
+					testutil.AuthedCtx(ctx, u),
+					apiserver.RetrieveRequest{
+						Where: &server.Where{
+							Key: &filter.Set[server.Key]{
+								In: []server.Key{a.Key, b.Key},
+							},
+						},
+						After: after,
+						Order: &apiserver.Order{
+							Field:      apiserver.OrderFieldName,
+							Descending: descending,
+						},
+					},
+				))
+				return lo.Map(
+					res.Servers,
+					func(e server.Server, _ int) server.Key { return e.Key },
+				)
+			}
+			Expect(byName(false, nil)).To(Equal([]server.Key{a.Key, b.Key}))
+			Expect(byName(true, nil)).To(Equal([]server.Key{b.Key, a.Key}))
+			pastA := &apiserver.Cursor{Key: a.Key, Name: &a.Name}
+			Expect(byName(false, pastA)).To(Equal([]server.Key{b.Key}))
+			pastB := &apiserver.Cursor{Key: b.Key, Name: &b.Name}
+			Expect(byName(true, pastB)).To(Equal([]server.Key{a.Key}))
+		})
+
+		DescribeTable("Should reject an ordered request",
+			func(ctx SpecContext, req apiserver.RetrieveRequest, message string) {
+				Expect(retrieve(testutil.AuthedCtx(ctx, u), req)).Error().To(SatisfyAll(
+					BeAssignableToTypeOf(validate.PathError{}),
+					MatchError(message),
+				))
+			},
+			Entry(
+				"that resumes an order by name without a name",
+				apiserver.RetrieveRequest{
+					Order: &apiserver.Order{Field: apiserver.OrderFieldName},
+					After: &apiserver.Cursor{Key: uuid.New()},
+				},
+				"after.name: is required to resume an order by name: validation error",
+			),
+			Entry(
+				"that sorts a search",
+				apiserver.RetrieveRequest{
+					SearchTerm: "a",
+					Order:      &apiserver.Order{Field: apiserver.OrderFieldName},
+				},
+				"order: a search sorts by relevance: validation error",
+			),
+		)
+
 		It("Should reject a named server when retrieve is not granted", func(
 			ctx SpecContext,
 		) {
@@ -357,7 +416,7 @@ var _ = Describe("Service", func() {
 					Identity: server.Identity{
 						Rack:                  s.Rack,
 						Name:                  "Renamed",
-						Scheme:                s.Scheme,
+						Transport:             s.Transport,
 						Address:               s.Address,
 						BasePath:              s.BasePath,
 						Timeout:               s.Timeout,
@@ -374,6 +433,7 @@ var _ = Describe("Service", func() {
 			s := createServer(ctx, func(s *server.Server) {
 				s.Reads = []server.Read{
 					{
+						Key: "temp",
 						Request: server.ReadRequest{
 							Method: http.MethodGet,
 							Path:   "/weather",
@@ -408,6 +468,7 @@ var _ = Describe("Service", func() {
 					Update: server.Update{Variant: server.ConfigurationUpdate{
 						Configuration: server.Configuration{
 							Writes: []server.Write{{
+								Key: "valve",
 								Request: server.Request{
 									Method: http.MethodPost,
 									Path:   "/valve",
@@ -443,7 +504,7 @@ var _ = Describe("Service", func() {
 					Identity: server.Identity{
 						Rack:                  other.Key,
 						Name:                  s.Name,
-						Scheme:                s.Scheme,
+						Transport:             s.Transport,
 						Address:               s.Address,
 						BasePath:              s.BasePath,
 						Timeout:               s.Timeout,

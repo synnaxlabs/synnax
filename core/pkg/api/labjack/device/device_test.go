@@ -10,6 +10,8 @@
 package device_test
 
 import (
+	"encoding/json/v2"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -19,12 +21,17 @@ import (
 	apidevice "github.com/synnaxlabs/synnax/pkg/api/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/signal"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -142,6 +149,48 @@ var _ = Describe("Service", func() {
 			deleteDevice(ctx, res.Devices[0].Key)
 		})
 
+		It("Should stamp the dispatch key onto the create broadcast", func(
+			ctx SpecContext,
+		) {
+			grantWrites(ctx, svc.Rack.EmbeddedKey)
+			var ch channel.Channel
+			Expect(svc.Channel.NewRetrieve().
+				Where(channel.MatchNames("sy_labjack_device_action_set")).
+				Entry(&ch).
+				Exec(ctx, db)).To(Succeed())
+			streamer := MustSucceed(svc.Framer.NewStreamer(ctx, framer.StreamerConfig{
+				Keys:        channel.Keys{ch.Key()},
+				SendOpenAck: true,
+			}))
+			requests, responses := confluencetestutil.Attach(streamer, 2)
+			sCtx, cancel := signal.Isolated()
+			shutdown := signal.NewHardShutdown(sCtx, cancel)
+			streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+			DeferCleanup(func() {
+				requests.Close()
+				confluence.Drain(responses)
+				Expect(shutdown.Close()).To(Succeed())
+			})
+			Eventually(responses.Outlet(), 5*time.Second).Should(Receive())
+			res := MustSucceed(create(
+				testutil.AuthedCtx(ctx, u),
+				apidevice.CreateRequest{
+					Devices:     []device.Device{newDevice()},
+					DispatchKey: "dk-create",
+				},
+			))
+			deleteDevice(ctx, res.Devices[0].Key)
+			var frame framer.StreamerResponse
+			Eventually(responses.Outlet(), 5*time.Second).Should(Receive(&frame))
+			var scoped struct {
+				DispatchKey string `json:"dispatch_key"`
+			}
+			for sample := range frame.Frame.SeriesAt(0).Samples() {
+				Expect(json.Unmarshal(sample, &scoped)).To(Succeed())
+			}
+			Expect(scoped.DispatchKey).To(Equal("dk-create"))
+		})
+
 		It("Should not echo a status the client sent", func(ctx SpecContext) {
 			grantWrites(ctx, svc.Rack.EmbeddedKey)
 			d := newDevice(func(b *device.Device) {
@@ -172,41 +221,81 @@ var _ = Describe("Service", func() {
 			)).Error().To(MatchError(access.ErrDenied))
 		})
 
-		It("Should replace an existing device", func(ctx SpecContext) {
+		It("Should refuse a device whose key exists", func(ctx SpecContext) {
 			d := createDevice(ctx)
 			grantWrites(ctx, d.Rack)
 			d = edit(d, func(b *device.Device) { b.Name = "Replaced" })
-			MustSucceed(create(
-				testutil.AuthedCtx(ctx, u),
-				apidevice.CreateRequest{Devices: []device.Device{d}},
-			))
-			Expect(retrieveDevice(ctx, d.Key).Name).To(Equal("Replaced"))
-		})
-
-		It("Should not replace a device without update access", func(
-			ctx SpecContext,
-		) {
-			d := createDevice(ctx)
-			grant(ctx, u, []access.Action{access.ActionCreate}, deviceType, statusType)
-			grant(
-				ctx,
-				u,
-				[]access.Action{access.ActionUpdate},
-				statusType,
-				d.Rack.ResourceID(),
-			)
-			replaced := edit(d, func(b *device.Device) { b.Name = "Replaced" })
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),
-				apidevice.CreateRequest{Devices: []device.Device{replaced}},
-			)).Error().To(MatchError(access.ErrDenied))
-			Expect(
-				retrieveDevice(ctx, d.Key).Name,
-			).To(Equal(d.Name))
+				apidevice.CreateRequest{Devices: []device.Device{d}},
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("already exists")),
+			))
+			Expect(retrieveDevice(ctx, d.Key).Name).ToNot(Equal("Replaced"))
 		})
 	})
 
 	Describe("Retrieve", func() {
+		It("Should order by name and resume past a cursor", func(ctx SpecContext) {
+			b := createDevice(ctx, func(d *device.Device) { d.Name = "b" })
+			a := createDevice(ctx, func(d *device.Device) { d.Name = "a" })
+			grantRetrieve(ctx)
+			byName := func(descending bool, after *apidevice.Cursor) []device.Key {
+				GinkgoHelper()
+				res := MustSucceed(retrieve(
+					testutil.AuthedCtx(ctx, u),
+					apidevice.RetrieveRequest{
+						Where: &device.Where{
+							Key: &filter.Set[device.Key]{
+								In: []device.Key{a.Key, b.Key},
+							},
+						},
+						After: after,
+						Order: &apidevice.Order{
+							Field:      apidevice.OrderFieldName,
+							Descending: descending,
+						},
+					},
+				))
+				return lo.Map(
+					res.Devices,
+					func(e device.Device, _ int) device.Key { return e.Key },
+				)
+			}
+			Expect(byName(false, nil)).To(Equal([]device.Key{a.Key, b.Key}))
+			Expect(byName(true, nil)).To(Equal([]device.Key{b.Key, a.Key}))
+			pastA := &apidevice.Cursor{Key: a.Key, Name: &a.Name}
+			Expect(byName(false, pastA)).To(Equal([]device.Key{b.Key}))
+			pastB := &apidevice.Cursor{Key: b.Key, Name: &b.Name}
+			Expect(byName(true, pastB)).To(Equal([]device.Key{a.Key}))
+		})
+
+		DescribeTable("Should reject an ordered request",
+			func(ctx SpecContext, req apidevice.RetrieveRequest, message string) {
+				Expect(retrieve(testutil.AuthedCtx(ctx, u), req)).Error().To(SatisfyAll(
+					BeAssignableToTypeOf(validate.PathError{}),
+					MatchError(message),
+				))
+			},
+			Entry(
+				"that resumes an order by name without a name",
+				apidevice.RetrieveRequest{
+					Order: &apidevice.Order{Field: apidevice.OrderFieldName},
+					After: &apidevice.Cursor{Key: uuid.New()},
+				},
+				"after.name: is required to resume an order by name: validation error",
+			),
+			Entry(
+				"that sorts a search",
+				apidevice.RetrieveRequest{
+					SearchTerm: "a",
+					Order:      &apidevice.Order{Field: apidevice.OrderFieldName},
+				},
+				"order: a search sorts by relevance: validation error",
+			),
+		)
+
 		It("Should reject a named device when retrieve is not granted", func(
 			ctx SpecContext,
 		) {

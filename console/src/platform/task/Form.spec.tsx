@@ -739,6 +739,9 @@ describe("wrapForm", () => {
       const draft = await client.tasks.create({ ...INITIAL_VALUES, rack: 0 });
       const other = createTestClient();
       await other.tasks.retrieve({ key: draft.key });
+      // A wait in onConfigure can overlap the act of the deploy click and leave the act
+      // environment on, so the spec waits for the form outside onConfigure.
+      const shown = Promise.withResolvers<void>();
       const Renderer = createRenderer({
         Form: DeviceProbe,
         onConfigure: async (_client, config) => {
@@ -748,7 +751,7 @@ describe("wrapForm", () => {
               task.set({ path: ["config", "device"], value: DEVICES.remote }),
             ),
           ).toBe(true);
-          await screen.findByText(`device:${DEVICES.remote}`);
+          await shown.promise;
           return [config, 0];
         },
       });
@@ -759,6 +762,8 @@ describe("wrapForm", () => {
           taskKey: draft.key,
         });
         await clickDeploy(container);
+        await screen.findByText(`device:${DEVICES.remote}`);
+        shown.resolve();
         const cmd = await awaitCommand(streamer, draft.key);
         const updated = await createTestClient().tasks.retrieve({ key: draft.key });
         expect(updated.config).toMatchObject({ device: DEVICES.remote });

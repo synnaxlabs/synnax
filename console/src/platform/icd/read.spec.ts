@@ -42,6 +42,48 @@ const level = icd.jsonFieldZ.parse({
 });
 
 describe("ICD", () => {
+  describe("writeFields", () => {
+    const messageOf = (payload: icd.Message["payload"]): icd.Message => ({
+      key: uuid.create(),
+      name: "command",
+      payload,
+    });
+
+    it("should give each field of a text message", () => {
+      expect(
+        ICD.writeFields(
+          messageOf(icd.textPayloadZ.parse({ format: "text", fields: [textField] })),
+        ),
+      ).toEqual([textField]);
+    });
+
+    it("should leave out the identifier field of a binary message", () => {
+      const id = icd.binaryFieldZ.parse({
+        key: uuid.create(),
+        name: "id",
+        kind: "unsigned",
+        bitLength: 8,
+      });
+      expect(
+        ICD.writeFields(
+          messageOf({
+            format: "binary",
+            identifier: {
+              type: "field",
+              field: id.key,
+              value: { type: "unsigned", value: "4" },
+            },
+            fields: [id, binaryField],
+          }),
+        ),
+      ).toEqual([binaryField]);
+    });
+
+    it("should give no fields of a missing message", () => {
+      expect(ICD.writeFields(null)).toEqual([]);
+    });
+  });
+
   describe("reindex", () => {
     it("should bind the new index field to the index channel with no data type", () => {
       const message = uuid.create();

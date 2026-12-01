@@ -18,6 +18,7 @@ import {
   dispatchReqZ,
   dispatchResZ,
   scopedActionZ,
+  set,
 } from "@/ni/device/actions.gen";
 import {
   type Device,
@@ -51,7 +52,7 @@ export const DELETE_CHANNEL_NAME = "sy_ni_device_delete";
 
 type Stored = Omit<Device, "status">;
 
-const createReqZ = z.object({ devices: deviceZ.array() });
+const createReqZ = z.object({ devices: deviceZ.array(), dispatchKey: z.string() });
 const createResZ = z.object({ devices: deviceZ.array() });
 const updateReqZ = z.object({ key: keyZ, update: updateZ });
 const deleteReqZ = z.object({ keys: keyZ.array() });
@@ -201,9 +202,9 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Creates the devices, or replaces the devices whose keys exist. The Core gives each
-   * new device an unknown status.
-   * @throws {ValidationError} if a device is invalid or its rack does not exist.
+   * Creates the devices. The Core gives each one an unknown status.
+   * @throws {ValidationError} if a device is invalid, its key exists, or its rack does
+   * not exist.
    */
   async create(device: New, opts?: query.WriteOptions): Promise<Device>;
   async create(devices: New[], opts?: query.WriteOptions): Promise<Device[]>;
@@ -213,18 +214,22 @@ export class Client extends query.Retriever<
   ): Promise<Device | Device[]> {
     const isSingle = !Array.isArray(devices);
     const normalized = array.toArray(devices).map((d) => deviceZ.parse(d));
-    const apply = () => [this.store.set(normalized.map(stripStatus))];
-    const res = await query.optimistic({
-      rollbacks: apply(),
-      onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/ni/device/create",
-          { devices: normalized },
-          createReqZ,
-          createResZ,
-        ),
-    });
+    const rollbacks = [this.store.set(normalized.map(stripStatus))];
+    const res = await this.dispatcher.create(
+      normalized.map(({ key }) => key),
+      async (dispatchKey) =>
+        await query.optimistic({
+          rollbacks,
+          onOptimistic: opts.onOptimistic,
+          commit: async () =>
+            await this.cfg.unary.send(
+              "/ni/device/create",
+              { devices: normalized, dispatchKey },
+              createReqZ,
+              createResZ,
+            ),
+        }),
+    );
     this.store.set(res.devices.map(stripStatus));
     return isSingle ? res.devices[0] : res.devices;
   }
@@ -248,6 +253,15 @@ export class Client extends query.Retriever<
     // during the request.
     this.store.set([stripStatus(device)]);
     return device;
+  }
+
+  /**
+   * Renames the device.
+   * @throws {NotFoundError} if the device does not exist.
+   * @throws {PathError} if the name is empty.
+   */
+  async rename(key: Key, name: string): Promise<void> {
+    await this.dispatch(key, set({ path: ["name"], value: name }));
   }
 
   /**

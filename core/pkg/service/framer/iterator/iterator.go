@@ -17,7 +17,6 @@ import (
 )
 
 type (
-	Command         = framer.IteratorCommand
 	ResponseVariant = framer.IteratorResponseVariant
 	StreamIterator  = framer.StreamIterator
 	Request         = framer.IteratorRequest

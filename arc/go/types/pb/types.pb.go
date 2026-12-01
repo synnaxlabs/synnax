@@ -37,85 +37,88 @@ const (
 type Kind int32
 
 const (
-	Kind_KIND_INVALID                      Kind = 0
-	Kind_KIND_U_8                          Kind = 1
-	Kind_KIND_U_16                         Kind = 2
-	Kind_KIND_U_32                         Kind = 3
-	Kind_KIND_U_64                         Kind = 4
-	Kind_KIND_I_8                          Kind = 5
-	Kind_KIND_I_16                         Kind = 6
-	Kind_KIND_I_32                         Kind = 7
-	Kind_KIND_I_64                         Kind = 8
-	Kind_KIND_F_32                         Kind = 9
-	Kind_KIND_F_64                         Kind = 10
-	Kind_KIND_STRING                       Kind = 11
-	Kind_KIND_CHAN                         Kind = 12
-	Kind_KIND_SERIES                       Kind = 13
-	Kind_KIND_VARIABLE                     Kind = 14
-	Kind_KIND_NUMERIC_CONSTANT             Kind = 15
-	Kind_KIND_INTEGER_CONSTANT             Kind = 16
-	Kind_KIND_FLOAT_CONSTANT               Kind = 17
-	Kind_KIND_EXACT_INTEGER_FLOAT_CONSTANT Kind = 18
-	Kind_KIND_FUNCTION                     Kind = 19
-	Kind_KIND_SEQUENCE                     Kind = 20
-	Kind_KIND_STAGE                        Kind = 21
-	Kind_KIND_VAR_REF                      Kind = 22
-	Kind_KIND_BOOL                         Kind = 23
+	Kind_KIND_UNSPECIFIED                  Kind = 0
+	Kind_KIND_INVALID                      Kind = 1
+	Kind_KIND_U_8                          Kind = 2
+	Kind_KIND_U_16                         Kind = 3
+	Kind_KIND_U_32                         Kind = 4
+	Kind_KIND_U_64                         Kind = 5
+	Kind_KIND_I_8                          Kind = 6
+	Kind_KIND_I_16                         Kind = 7
+	Kind_KIND_I_32                         Kind = 8
+	Kind_KIND_I_64                         Kind = 9
+	Kind_KIND_F_32                         Kind = 10
+	Kind_KIND_F_64                         Kind = 11
+	Kind_KIND_STRING                       Kind = 12
+	Kind_KIND_CHAN                         Kind = 13
+	Kind_KIND_SERIES                       Kind = 14
+	Kind_KIND_VARIABLE                     Kind = 15
+	Kind_KIND_NUMERIC_CONSTANT             Kind = 16
+	Kind_KIND_INTEGER_CONSTANT             Kind = 17
+	Kind_KIND_FLOAT_CONSTANT               Kind = 18
+	Kind_KIND_EXACT_INTEGER_FLOAT_CONSTANT Kind = 19
+	Kind_KIND_FUNCTION                     Kind = 20
+	Kind_KIND_SEQUENCE                     Kind = 21
+	Kind_KIND_STAGE                        Kind = 22
+	Kind_KIND_VAR_REF                      Kind = 23
+	Kind_KIND_BOOL                         Kind = 24
 )
 
 // Enum value maps for Kind.
 var (
 	Kind_name = map[int32]string{
-		0:  "KIND_INVALID",
-		1:  "KIND_U_8",
-		2:  "KIND_U_16",
-		3:  "KIND_U_32",
-		4:  "KIND_U_64",
-		5:  "KIND_I_8",
-		6:  "KIND_I_16",
-		7:  "KIND_I_32",
-		8:  "KIND_I_64",
-		9:  "KIND_F_32",
-		10: "KIND_F_64",
-		11: "KIND_STRING",
-		12: "KIND_CHAN",
-		13: "KIND_SERIES",
-		14: "KIND_VARIABLE",
-		15: "KIND_NUMERIC_CONSTANT",
-		16: "KIND_INTEGER_CONSTANT",
-		17: "KIND_FLOAT_CONSTANT",
-		18: "KIND_EXACT_INTEGER_FLOAT_CONSTANT",
-		19: "KIND_FUNCTION",
-		20: "KIND_SEQUENCE",
-		21: "KIND_STAGE",
-		22: "KIND_VAR_REF",
-		23: "KIND_BOOL",
+		0:  "KIND_UNSPECIFIED",
+		1:  "KIND_INVALID",
+		2:  "KIND_U_8",
+		3:  "KIND_U_16",
+		4:  "KIND_U_32",
+		5:  "KIND_U_64",
+		6:  "KIND_I_8",
+		7:  "KIND_I_16",
+		8:  "KIND_I_32",
+		9:  "KIND_I_64",
+		10: "KIND_F_32",
+		11: "KIND_F_64",
+		12: "KIND_STRING",
+		13: "KIND_CHAN",
+		14: "KIND_SERIES",
+		15: "KIND_VARIABLE",
+		16: "KIND_NUMERIC_CONSTANT",
+		17: "KIND_INTEGER_CONSTANT",
+		18: "KIND_FLOAT_CONSTANT",
+		19: "KIND_EXACT_INTEGER_FLOAT_CONSTANT",
+		20: "KIND_FUNCTION",
+		21: "KIND_SEQUENCE",
+		22: "KIND_STAGE",
+		23: "KIND_VAR_REF",
+		24: "KIND_BOOL",
 	}
 	Kind_value = map[string]int32{
-		"KIND_INVALID":                      0,
-		"KIND_U_8":                          1,
-		"KIND_U_16":                         2,
-		"KIND_U_32":                         3,
-		"KIND_U_64":                         4,
-		"KIND_I_8":                          5,
-		"KIND_I_16":                         6,
-		"KIND_I_32":                         7,
-		"KIND_I_64":                         8,
-		"KIND_F_32":                         9,
-		"KIND_F_64":                         10,
-		"KIND_STRING":                       11,
-		"KIND_CHAN":                         12,
-		"KIND_SERIES":                       13,
-		"KIND_VARIABLE":                     14,
-		"KIND_NUMERIC_CONSTANT":             15,
-		"KIND_INTEGER_CONSTANT":             16,
-		"KIND_FLOAT_CONSTANT":               17,
-		"KIND_EXACT_INTEGER_FLOAT_CONSTANT": 18,
-		"KIND_FUNCTION":                     19,
-		"KIND_SEQUENCE":                     20,
-		"KIND_STAGE":                        21,
-		"KIND_VAR_REF":                      22,
-		"KIND_BOOL":                         23,
+		"KIND_UNSPECIFIED":                  0,
+		"KIND_INVALID":                      1,
+		"KIND_U_8":                          2,
+		"KIND_U_16":                         3,
+		"KIND_U_32":                         4,
+		"KIND_U_64":                         5,
+		"KIND_I_8":                          6,
+		"KIND_I_16":                         7,
+		"KIND_I_32":                         8,
+		"KIND_I_64":                         9,
+		"KIND_F_32":                         10,
+		"KIND_F_64":                         11,
+		"KIND_STRING":                       12,
+		"KIND_CHAN":                         13,
+		"KIND_SERIES":                       14,
+		"KIND_VARIABLE":                     15,
+		"KIND_NUMERIC_CONSTANT":             16,
+		"KIND_INTEGER_CONSTANT":             17,
+		"KIND_FLOAT_CONSTANT":               18,
+		"KIND_EXACT_INTEGER_FLOAT_CONSTANT": 19,
+		"KIND_FUNCTION":                     20,
+		"KIND_SEQUENCE":                     21,
+		"KIND_STAGE":                        22,
+		"KIND_VAR_REF":                      23,
+		"KIND_BOOL":                         24,
 	}
 )
 
@@ -150,25 +153,28 @@ func (Kind) EnumDescriptor() ([]byte, []int) {
 type ChanDirection int32
 
 const (
-	ChanDirection_CHAN_DIRECTION_NONE       ChanDirection = 0
-	ChanDirection_CHAN_DIRECTION_READ       ChanDirection = 1
-	ChanDirection_CHAN_DIRECTION_WRITE      ChanDirection = 2
-	ChanDirection_CHAN_DIRECTION_READ_WRITE ChanDirection = 3
+	ChanDirection_CHAN_DIRECTION_UNSPECIFIED ChanDirection = 0
+	ChanDirection_CHAN_DIRECTION_NONE        ChanDirection = 1
+	ChanDirection_CHAN_DIRECTION_READ        ChanDirection = 2
+	ChanDirection_CHAN_DIRECTION_WRITE       ChanDirection = 3
+	ChanDirection_CHAN_DIRECTION_READ_WRITE  ChanDirection = 4
 )
 
 // Enum value maps for ChanDirection.
 var (
 	ChanDirection_name = map[int32]string{
-		0: "CHAN_DIRECTION_NONE",
-		1: "CHAN_DIRECTION_READ",
-		2: "CHAN_DIRECTION_WRITE",
-		3: "CHAN_DIRECTION_READ_WRITE",
+		0: "CHAN_DIRECTION_UNSPECIFIED",
+		1: "CHAN_DIRECTION_NONE",
+		2: "CHAN_DIRECTION_READ",
+		3: "CHAN_DIRECTION_WRITE",
+		4: "CHAN_DIRECTION_READ_WRITE",
 	}
 	ChanDirection_value = map[string]int32{
-		"CHAN_DIRECTION_NONE":       0,
-		"CHAN_DIRECTION_READ":       1,
-		"CHAN_DIRECTION_WRITE":      2,
-		"CHAN_DIRECTION_READ_WRITE": 3,
+		"CHAN_DIRECTION_UNSPECIFIED": 0,
+		"CHAN_DIRECTION_NONE":        1,
+		"CHAN_DIRECTION_READ":        2,
+		"CHAN_DIRECTION_WRITE":       3,
+		"CHAN_DIRECTION_READ_WRITE":  4,
 	}
 )
 
@@ -326,7 +332,7 @@ func (x *Type) GetKind() Kind {
 	if x != nil {
 		return x.Kind
 	}
-	return Kind_KIND_INVALID
+	return Kind_KIND_UNSPECIFIED
 }
 
 func (x *Type) GetName() string {
@@ -361,7 +367,7 @@ func (x *Type) GetChanDirection() ChanDirection {
 	if x != nil {
 		return x.ChanDirection
 	}
-	return ChanDirection_CHAN_DIRECTION_NONE
+	return ChanDirection_CHAN_DIRECTION_UNSPECIFIED
 }
 
 // Param is a named, typed parameter with optional default value.
@@ -708,39 +714,41 @@ const file_arc_go_types_pb_types_proto_rawDesc = "" +
 	"dimensions\x18\x01 \x01(\v2\x18.arc.types.pb.DimensionsR\n" +
 	"dimensions\x12\x14\n" +
 	"\x05scale\x18\x02 \x01(\x01R\x05scale\x12\x12\n" +
-	"\x04name\x18\x03 \x01(\tR\x04name*\xbd\x03\n" +
-	"\x04Kind\x12\x10\n" +
-	"\fKIND_INVALID\x10\x00\x12\f\n" +
-	"\bKIND_U_8\x10\x01\x12\r\n" +
-	"\tKIND_U_16\x10\x02\x12\r\n" +
-	"\tKIND_U_32\x10\x03\x12\r\n" +
-	"\tKIND_U_64\x10\x04\x12\f\n" +
-	"\bKIND_I_8\x10\x05\x12\r\n" +
-	"\tKIND_I_16\x10\x06\x12\r\n" +
-	"\tKIND_I_32\x10\a\x12\r\n" +
-	"\tKIND_I_64\x10\b\x12\r\n" +
-	"\tKIND_F_32\x10\t\x12\r\n" +
-	"\tKIND_F_64\x10\n" +
-	"\x12\x0f\n" +
-	"\vKIND_STRING\x10\v\x12\r\n" +
-	"\tKIND_CHAN\x10\f\x12\x0f\n" +
-	"\vKIND_SERIES\x10\r\x12\x11\n" +
-	"\rKIND_VARIABLE\x10\x0e\x12\x19\n" +
-	"\x15KIND_NUMERIC_CONSTANT\x10\x0f\x12\x19\n" +
-	"\x15KIND_INTEGER_CONSTANT\x10\x10\x12\x17\n" +
-	"\x13KIND_FLOAT_CONSTANT\x10\x11\x12%\n" +
-	"!KIND_EXACT_INTEGER_FLOAT_CONSTANT\x10\x12\x12\x11\n" +
-	"\rKIND_FUNCTION\x10\x13\x12\x11\n" +
-	"\rKIND_SEQUENCE\x10\x14\x12\x0e\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name*\xd3\x03\n" +
+	"\x04Kind\x12\x14\n" +
+	"\x10KIND_UNSPECIFIED\x10\x00\x12\x10\n" +
+	"\fKIND_INVALID\x10\x01\x12\f\n" +
+	"\bKIND_U_8\x10\x02\x12\r\n" +
+	"\tKIND_U_16\x10\x03\x12\r\n" +
+	"\tKIND_U_32\x10\x04\x12\r\n" +
+	"\tKIND_U_64\x10\x05\x12\f\n" +
+	"\bKIND_I_8\x10\x06\x12\r\n" +
+	"\tKIND_I_16\x10\a\x12\r\n" +
+	"\tKIND_I_32\x10\b\x12\r\n" +
+	"\tKIND_I_64\x10\t\x12\r\n" +
+	"\tKIND_F_32\x10\n" +
+	"\x12\r\n" +
+	"\tKIND_F_64\x10\v\x12\x0f\n" +
+	"\vKIND_STRING\x10\f\x12\r\n" +
+	"\tKIND_CHAN\x10\r\x12\x0f\n" +
+	"\vKIND_SERIES\x10\x0e\x12\x11\n" +
+	"\rKIND_VARIABLE\x10\x0f\x12\x19\n" +
+	"\x15KIND_NUMERIC_CONSTANT\x10\x10\x12\x19\n" +
+	"\x15KIND_INTEGER_CONSTANT\x10\x11\x12\x17\n" +
+	"\x13KIND_FLOAT_CONSTANT\x10\x12\x12%\n" +
+	"!KIND_EXACT_INTEGER_FLOAT_CONSTANT\x10\x13\x12\x11\n" +
+	"\rKIND_FUNCTION\x10\x14\x12\x11\n" +
+	"\rKIND_SEQUENCE\x10\x15\x12\x0e\n" +
 	"\n" +
-	"KIND_STAGE\x10\x15\x12\x10\n" +
-	"\fKIND_VAR_REF\x10\x16\x12\r\n" +
-	"\tKIND_BOOL\x10\x17*z\n" +
-	"\rChanDirection\x12\x17\n" +
-	"\x13CHAN_DIRECTION_NONE\x10\x00\x12\x17\n" +
-	"\x13CHAN_DIRECTION_READ\x10\x01\x12\x18\n" +
-	"\x14CHAN_DIRECTION_WRITE\x10\x02\x12\x1d\n" +
-	"\x19CHAN_DIRECTION_READ_WRITE\x10\x03B\x94\x01\n" +
+	"KIND_STAGE\x10\x16\x12\x10\n" +
+	"\fKIND_VAR_REF\x10\x17\x12\r\n" +
+	"\tKIND_BOOL\x10\x18*\x9a\x01\n" +
+	"\rChanDirection\x12\x1e\n" +
+	"\x1aCHAN_DIRECTION_UNSPECIFIED\x10\x00\x12\x17\n" +
+	"\x13CHAN_DIRECTION_NONE\x10\x01\x12\x17\n" +
+	"\x13CHAN_DIRECTION_READ\x10\x02\x12\x18\n" +
+	"\x14CHAN_DIRECTION_WRITE\x10\x03\x12\x1d\n" +
+	"\x19CHAN_DIRECTION_READ_WRITE\x10\x04B\x94\x01\n" +
 	"\x10com.arc.types.pbB\n" +
 	"TypesProtoP\x01Z\"github.com/synnaxlabs/arc/types/pb\xa2\x02\x03ATP\xaa\x02\fArc.Types.Pb\xca\x02\fArc\\Types\\Pb\xe2\x02\x18Arc\\Types\\Pb\\GPBMetadata\xea\x02\x0eArc::Types::Pbb\x06proto3"
 

@@ -337,6 +337,7 @@ describe("coreZ", () => {
       "host",
       "key",
       "lastLogin",
+      "lastTokenSave",
       "name",
       "oidc",
       "password",
@@ -437,5 +438,29 @@ describe("recordLogin", () => {
     );
     expect(state.cores[ALPHA.key]).toBeUndefined();
     expect(state.selected).toBeUndefined();
+  });
+});
+
+describe("recordTokenSave", () => {
+  it("should stamp the save and keep the credentials and selection", () => {
+    const state = reduce(
+      withCores({ ...ALPHA, username: "ada", password: "pw" }, BRAVO),
+      Core.recordTokenSave({ key: ALPHA.key, at: 42 }),
+    );
+    expect(state.cores[ALPHA.key]).toMatchObject({
+      username: "ada",
+      password: "pw",
+      lastTokenSave: 42,
+    });
+    expect(state.cores[BRAVO.key].lastTokenSave).toBeUndefined();
+    expect(state.selected).toBeUndefined();
+  });
+
+  it("should not restore a Core removed before the save finished", () => {
+    const state = reduce(
+      withCores(BRAVO),
+      Core.recordTokenSave({ key: ALPHA.key, at: 42 }),
+    );
+    expect(state.cores[ALPHA.key]).toBeUndefined();
   });
 });

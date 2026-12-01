@@ -164,6 +164,20 @@ class TestSecret:
         client.secrets.rename(s.key, "After")
         assert client.secrets.retrieve(key=s.key).name == "After"
 
+    def test_replace_value(self, client: sy.Synnax) -> None:
+        """Should replace the value of a stored secret and set updated."""
+        s = client.secrets.set(secret.NewStored(name="Token", value="abc"))
+        client.secrets.replace_value(s.key, "def")
+        got = client.secrets.retrieve(key=s.key)
+        assert got.name == "Token"
+        assert got.updated > s.updated
+
+    def test_replace_value_empty(self, client: sy.Synnax) -> None:
+        """Should reject an empty value."""
+        s = client.secrets.set(secret.NewStored(name="Token", value="abc"))
+        with pytest.raises(sy.ValidationError):
+            client.secrets.replace_value(s.key, "")
+
     def test_rename_empty(self, client: sy.Synnax) -> None:
         """Should reject an empty name."""
         s = client.secrets.set(secret.NewStored(name="Keep", value="abc"))

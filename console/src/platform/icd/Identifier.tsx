@@ -15,7 +15,7 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { deep, record } from "@synnaxlabs/x";
+import { deep, payload, record } from "@synnaxlabs/x";
 import { type ReactElement, useId } from "react";
 
 import { CSS } from "@/platform/css";
@@ -43,8 +43,14 @@ const create = (
   switch (type) {
     case "can":
       return { type, id: 0, extended: false, fd: false, bitrateSwitched: false };
-    case "field":
-      return { type, field: fields[0]?.key ?? "", value: 0 };
+    case "field": {
+      const [first] = fields;
+      const value: icd.RawValue = {
+        type: first?.kind === "integer" ? "integer" : "unsigned",
+        value: "0",
+      };
+      return { type, field: first?.key ?? "", value };
+    }
   }
 };
 
@@ -64,6 +70,20 @@ const parseMask = (text: string): Parsed<number> => {
   if (mask == null) return { error: "Mask must be a hex number, such as 0x7F0" };
   if (mask > MAX_MASK) return { error: `Mask is at most ${formatHex(MAX_MASK)}` };
   return { value: mask };
+};
+
+/**
+ * @returns the raw value that text spells. A signed field takes a signed integer and an
+ * unsigned field an unsigned one, when the number allows it.
+ */
+const parseValue = (text: string, signed: boolean): Parsed<icd.RawValue> => {
+  const value = text.trim();
+  const integer = payload.integerZ.safeParse(value);
+  const unsigned = payload.unsignedZ.safeParse(value);
+  if (integer.success && (signed || !unsigned.success))
+    return { value: { type: "integer", value: integer.data } };
+  if (unsigned.success) return { value: { type: "unsigned", value: unsigned.data } };
+  return { error: "Value must be a whole number that fits 64 bits" };
 };
 
 interface FlagProps extends Pick<Form.UseFieldOptions<boolean>, "onChange"> {
@@ -139,6 +159,37 @@ const CANFields = ({ path }: CANFieldsProps): ReactElement => {
   );
 };
 
+interface FieldFieldsProps {
+  path: deep.Path<icd.FieldIdentifier>;
+  fields: icd.BinaryField[];
+}
+
+const FieldFields = ({ path, fields }: FieldFieldsProps): ReactElement => {
+  const key = Form.useFieldValue(path.field);
+  const signed = fields.find((f) => f.key === key)?.kind === "integer";
+  return (
+    <Flex.Box x>
+      <Form.Field path={path.field} label="Field">
+        {(p) => (
+          <Select.Simple<string> resourceName="field" variant="floating" {...p}>
+            {fields.map(({ key, name }) => (
+              <Select.Item key={key} itemKey={key}>
+                {name}
+              </Select.Item>
+            ))}
+          </Select.Simple>
+        )}
+      </Form.Field>
+      <FormattedField<icd.RawValue>
+        path={path.value}
+        label="Value"
+        format={({ value }) => value}
+        parse={(text) => parseValue(text, signed)}
+      />
+    </Flex.Box>
+  );
+};
+
 interface TypeFieldsProps {
   path: deep.Target<icd.Identifier | undefined>;
   type: icd.IdentifierType;
@@ -149,25 +200,8 @@ const TypeFields = ({ path, type, fields }: TypeFieldsProps): ReactElement => {
   switch (type) {
     case "can":
       return <CANFields path={deep.variant(path, "type", "can")} />;
-    case "field": {
-      const field = deep.variant(path, "type", "field");
-      return (
-        <Flex.Box x>
-          <Form.Field path={field.field} label="Field">
-            {(p) => (
-              <Select.Simple<string> resourceName="field" variant="floating" {...p}>
-                {fields.map(({ key, name }) => (
-                  <Select.Item key={key} itemKey={key}>
-                    {name}
-                  </Select.Item>
-                ))}
-              </Select.Simple>
-            )}
-          </Form.Field>
-          <Form.NumericField path={field.value} label="Value" />
-        </Flex.Box>
-      );
-    }
+    case "field":
+      return <FieldFields path={deep.variant(path, "type", "field")} fields={fields} />;
   }
 };
 

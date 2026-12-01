@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/http/server/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	tlsv0 "github.com/synnaxlabs/synnax/pkg/service/tls/versions/v0"
 	http "github.com/synnaxlabs/x/http/versions/v0"
 	net "github.com/synnaxlabs/x/net/versions/v0"
 	"github.com/synnaxlabs/x/telem"
@@ -33,9 +34,11 @@ var _ = Describe("Server", func() {
 			Key: uuid.MustParse(
 				"22222222-2222-4222-8222-222222222222",
 			),
-			Rack:                  1,
-			Name:                  "Weather API",
-			Scheme:                v0.Scheme{Variant: v0.HTTPSScheme{}},
+			Rack: 1,
+			Name: "Weather API",
+			Transport: tlsv0.Transport{Variant: tlsv0.TLSTransport{TLS: tlsv0.TLS{
+				ServerTrust: tlsv0.ServerTrust{Variant: tlsv0.SystemRootsServerTrust{}},
+			}}},
 			Address:               net.Address{Host: "api.example.com"},
 			Timeout:               telem.Second,
 			MaxConcurrentRequests: 6,
@@ -46,6 +49,7 @@ var _ = Describe("Server", func() {
 
 	read := func(pointer string) v0.Read {
 		return v0.Read{
+			Key:     "read" + pointer,
 			Request: v0.ReadRequest{Method: http.MethodGet},
 			Pointer: pointer,
 			Index:   1,
@@ -86,6 +90,7 @@ var _ = Describe("Server", func() {
 			s.HealthCheck.Headers = []http.Header{{Name: "Accept", Value: "json"}}
 			s.HealthCheck.QueryParams = []http.QueryParam{{Parameter: "q", Value: "1"}}
 			s.Reads = []v0.Read{{
+				Key: "temp",
 				Request: v0.ReadRequest{
 					Method: http.MethodGet,
 					Path:   "/weather",
@@ -96,6 +101,7 @@ var _ = Describe("Server", func() {
 				Channel: 2,
 			}}
 			s.Writes = []v0.Write{{
+				Key: "valve",
 				Request: v0.Request{
 					Method: http.MethodPut,
 					Path:   "/valve",
@@ -166,11 +172,19 @@ var _ = Describe("Server", func() {
 		}, "path"),
 		Entry("a write path with whitespace", func(s *v0.Server) {
 			s.Writes = []v0.Write{{
+				Key:     "valve",
 				Request: v0.Request{Method: http.MethodPost, Path: "/a b"},
 				Channel: 3,
 			}}
 		}, "path"),
-		Entry("no scheme", func(s *v0.Server) { s.Scheme = v0.Scheme{} }, "type"),
+		Entry("a read with no key", func(s *v0.Server) {
+			r := read("")
+			r.Key = ""
+			s.Reads = []v0.Read{r}
+		}, "key"),
+		Entry("no transport", func(s *v0.Server) {
+			s.Transport = tlsv0.Transport{}
+		}, "type"),
 		Entry("a timeout under 10 ms", func(s *v0.Server) {
 			s.Timeout = 9 * telem.Millisecond
 		}, "timeout"),
@@ -243,8 +257,16 @@ var _ = Describe("Server", func() {
 		}, "reads"),
 		Entry("two writes that one channel sends", func(s *v0.Server) {
 			s.Writes = []v0.Write{
-				{Request: v0.Request{Method: http.MethodPost, Path: "/a"}, Channel: 3},
-				{Request: v0.Request{Method: http.MethodPost, Path: "/b"}, Channel: 3},
+				{
+					Key:     "a",
+					Request: v0.Request{Method: http.MethodPost, Path: "/a"},
+					Channel: 3,
+				},
+				{
+					Key:     "b",
+					Request: v0.Request{Method: http.MethodPost, Path: "/b"},
+					Channel: 3,
+				},
 			}
 		}, "writes"),
 	)
@@ -273,8 +295,8 @@ var _ = Describe("Server", func() {
 			s.Address.Port = new(uint16(8080))
 			s.BasePath = "/api/v1"
 		}),
-		Entry("plain HTTP", func(s *v0.Server) {
-			s.Scheme = v0.Scheme{Variant: v0.HTTPScheme{}}
+		Entry("plain text", func(s *v0.Server) {
+			s.Transport = tlsv0.Transport{Variant: tlsv0.PlaintextTransport{}}
 		}),
 		Entry("a whole body pointer", func(s *v0.Server) {
 			s.Reads = []v0.Read{read("")}
@@ -286,27 +308,6 @@ var _ = Describe("Server", func() {
 })
 
 var _ = Describe("msgpack", func() {
-	DescribeTable("Should round trip a scheme",
-		func(sc v0.Scheme) {
-			var decoded v0.Scheme
-			Expect(msgpack.Unmarshal(MustSucceed(msgpack.Marshal(sc)), &decoded)).
-				To(Succeed())
-			Expect(decoded).To(Equal(sc))
-		},
-		Entry("HTTPS", v0.Scheme{Variant: v0.HTTPSScheme{
-			CertificateValidationDisabled: true,
-		}}),
-		Entry("HTTP", v0.Scheme{Variant: v0.HTTPScheme{}}),
-		Entry("no variant", v0.Scheme{}),
-	)
-
-	It("Should reject an unknown scheme type", func() {
-		raw := MustSucceed(msgpack.Marshal(map[string]any{"type": "ftp"}))
-		var decoded v0.Scheme
-		Expect(msgpack.Unmarshal(raw, &decoded)).
-			To(MatchError(validate.ErrValidation))
-	})
-
 	DescribeTable("Should round trip an auth",
 		func(a v0.Auth) {
 			var decoded v0.Auth
@@ -375,10 +376,6 @@ var _ = Describe("msgpack", func() {
 			Expect(msgpack.Unmarshal(raw, target)).
 				To(MatchError(ContainSubstring("msgpack: ")))
 		},
-		Entry("HTTPS", &v0.Scheme{}, map[string]any{
-			"type":                            "https",
-			"certificate_validation_disabled": "yes",
-		}),
 		Entry("bearer", &v0.Auth{}, map[string]any{"type": "bearer", "token": 1}),
 		Entry("basic", &v0.Auth{}, map[string]any{"type": "basic", "username": 1}),
 		Entry("API key header", &v0.Auth{}, map[string]any{
@@ -413,7 +410,6 @@ var _ = Describe("msgpack", func() {
 			Expect(msgpack.Unmarshal([]byte{0x81}, target)).
 				To(MatchError(io.EOF))
 		},
-		Entry("scheme", &v0.Scheme{}),
 		Entry("auth", &v0.Auth{}),
 		Entry("response", &v0.Response{}),
 	)

@@ -46,7 +46,6 @@ from synnax.telem import (
     TimeRange,
 )
 from synnax.util import request_where, returns_one, sole
-from synnax.util.send_required import send_required
 from x import control, filter
 from x.lists import normalize
 
@@ -257,8 +256,8 @@ class Client:
         :returns: The number of channels.
         :raises AccessDenied: If the caller cannot retrieve every channel.
         """
-        return send_required(
-            self._client, "/channel/count-limited", Empty(), CountLimitedResponse
+        return self._client.send(
+            "/channel/count-limited", Empty(), CountLimitedResponse
         ).count
 
     @overload
@@ -378,6 +377,7 @@ class Client:
         is_index: filter.BoolInput = ...,
         internal: filter.BoolInput = ...,
         virtual: bool = ...,
+        path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         and_: list[WhereInput] = ...,
@@ -404,6 +404,7 @@ class Client:
         is_index: filter.BoolInput = ...,
         internal: filter.BoolInput = ...,
         virtual: bool = ...,
+        path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         and_: list[WhereInput] = ...,
@@ -427,6 +428,7 @@ class Client:
         is_index: filter.BoolInput = ...,
         internal: filter.BoolInput = ...,
         virtual: bool = ...,
+        path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         and_: list[WhereInput] = ...,
@@ -451,6 +453,7 @@ class Client:
         is_index: filter.BoolInput = ...,
         internal: filter.BoolInput = ...,
         virtual: bool = ...,
+        path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         and_: list[WhereInput] = ...,
@@ -478,6 +481,7 @@ class Client:
         is_index: filter.BoolInput = ...,
         internal: filter.BoolInput = ...,
         virtual: bool = ...,
+        path: filter.SetInput[str] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         and_: list[WhereInput] = ...,
@@ -532,6 +536,9 @@ class Client:
         :param internal: Keeps only internal or only non-internal channels.
         :param virtual: Keeps only virtual channels that are not calculated, or only
             the other channels.
+        :param path: Keeps channels at this full path: the names of the channel's
+            folders from the top, then its name, joined by '.', such as
+            ``"stand.pt_01"``. Takes a path, a list of paths, or an operator.
         :param groups: Keeps channels in any of these groups.
         :param grouped: Keeps only channels in a group when True, and only channels in
             no group when False.

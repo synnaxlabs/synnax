@@ -307,7 +307,10 @@ func (b lineBuilder) addLines(
 		ld := lineData{Name: tstypes.FieldName(line.Name), Doc: doc.Get(field.Domains)}
 		if line.HasType() {
 			ld.Input = b.zodOf(field.Type)
-			if field.Type.Name == "Array" && field.Type.ArraySize == nil {
+			switch {
+			case resolution.IsOperator(field.Type):
+				ld.Input = b.input(field.Type.Name, field.Type)
+			case field.Type.Name == "Array" && field.Type.ArraySize == nil:
 				ld.Input = "filter.listInputZ(" + b.zodOf(field.Type.TypeArgs[0]) + ")"
 			}
 			data.Lines = append(data.Lines, ld)
@@ -385,11 +388,18 @@ func (b lineBuilder) bareLine(
 	ld.Field = tstypes.FieldName(recordField.Name)
 	ld.Optional = recordField.Optional
 	ld.Regex = lo.Contains(ms, "regex")
-	ld.Input = "filter." + inputs[op.QualifiedName]
-	if len(opRef.TypeArgs) == 1 {
-		ld.Input += "(" + b.zodOf(opRef.TypeArgs[0]) + ")"
-	}
+	ld.Input = b.input(op.QualifiedName, opRef)
 	return op, nil
+}
+
+// input returns the schema that reads the operator op of ref from a plain value, a
+// list, or the operator.
+func (b lineBuilder) input(op string, ref resolution.TypeRef) string {
+	in := "filter." + inputs[op]
+	if len(ref.TypeArgs) == 1 {
+		in += "(" + b.zodOf(ref.TypeArgs[0]) + ")"
+	}
+	return in
 }
 
 // addCursor sets up data to order records by the fields of cursor, the Cursor that the

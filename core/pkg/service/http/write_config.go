@@ -52,11 +52,7 @@ func (r writeResolver) resolve(
 			return r.icds.NewWriter(tx).Create(ctx, &ic)
 		}, nil
 	}
-	writes, err := writesOf(cfg)
-	if err != nil {
-		return nil, err
-	}
-	return nil, r.writes.Check(ctx, snap, writes, nil)
+	return nil, r.checkReferences(ctx, snap, cfg)
 }
 
 // hash writes to h the payload of the ICD message that each enabled endpoint of cfg
@@ -72,6 +68,45 @@ func (r writeResolver) hash(
 		return err
 	}
 	return r.writes.Hash(ctx, snap, h, writes)
+}
+
+// checkReferences checks each enabled endpoint of cfg against its ICD and its channels,
+// read through snap, as resolve does for a config that lifts nothing.
+func (r writeResolver) checkReferences(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg *WriteConfig,
+) error {
+	writes, err := writesOf(cfg)
+	if err != nil {
+		return err
+	}
+	return r.writes.Check(ctx, snap, writes, nil)
+}
+
+// detachReferences removes from the endpoints of cfg each binding of a field that its
+// ICD, read through snap, no longer holds.
+func (r writeResolver) detachReferences(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg *WriteConfig,
+) (bool, error) {
+	return write.DetachEach(
+		ctx,
+		snap,
+		r.writes,
+		cfg.Endpoints,
+		func(ep WriteEndpoint) (icd.Key, icd.WriteMessage, bool) {
+			if ep.ICD == nil || ep.Message == nil {
+				return icd.Key{}, icd.WriteMessage{}, false
+			}
+			return *ep.ICD, *ep.Message, true
+		},
+		func(ep WriteEndpoint, wm icd.WriteMessage) WriteEndpoint {
+			ep.Message = &wm
+			return ep
+		},
+	)
 }
 
 // detachMessages clears the message of each endpoint of cfg that names no ICD, as a

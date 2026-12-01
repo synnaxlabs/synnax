@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/telem"
@@ -26,10 +27,12 @@ var _ = Describe("Actions", func() {
 	var base server.Server
 	BeforeEach(func() {
 		base = server.Server{
-			Key:                   uuid.New(),
-			Rack:                  1,
-			Name:                  "Weather API",
-			Scheme:                server.Scheme{Variant: server.HTTPSScheme{}},
+			Key:  uuid.New(),
+			Rack: 1,
+			Name: "Weather API",
+			Transport: tls.Transport{Variant: tls.TLSTransport{TLS: tls.TLS{
+				ServerTrust: tls.ServerTrust{Variant: tls.SystemRootsServerTrust{}},
+			}}},
 			Address:               net.Address{Host: "api.example.com"},
 			Timeout:               telem.Second,
 			MaxConcurrentRequests: 6,
@@ -58,7 +61,7 @@ var _ = Describe("Actions", func() {
 		)
 		Expect(res.Address.Host).To(Equal("b.example.com"))
 		Expect(res.Name).To(Equal(base.Name))
-		Expect(res.Scheme).To(Equal(base.Scheme))
+		Expect(res.Transport).To(Equal(base.Transport))
 	})
 
 	It("Should set the port and then remove it", func() {
@@ -79,15 +82,33 @@ var _ = Describe("Actions", func() {
 		Expect(res.Auth.Variant).To(Equal(server.BearerAuth{Token: token}))
 	})
 
-	It("Should ignore a set guarded for another scheme", func() {
+	It("Should ignore a set guarded for another transport", func() {
 		res := MustSucceed(server.Reduce(base, server.NewSetAction(server.SetPayload{
-			Path:  []string{"scheme", "certificate_validation_disabled"},
-			Value: true,
+			Path:  []string{"transport", "client_certificate"},
+			Value: uuid.New().String(),
 			Guards: []patch.Guard{
-				{Path: []string{"scheme", "type"}, Value: "http"},
+				{Path: []string{"transport", "type"}, Value: "plaintext"},
 			},
 		})))
 		Expect(res).To(Equal(base))
+	})
+
+	It("Should set a certificate authority and a client certificate", func() {
+		ca, cert := uuid.New(), uuid.New()
+		res := MustSucceed(server.Reduce(base, set(
+			[]string{"transport", "server_trust"},
+			map[string]any{"type": "certificate_authority", "certificate": ca.String()},
+		)))
+		res = MustSucceed(server.Reduce(
+			res,
+			set([]string{"transport", "client_certificate"}, cert.String()),
+		))
+		Expect(res.Transport.Variant).To(Equal(tls.TLSTransport{
+			ServerTrust: tls.ServerTrust{
+				Variant: tls.CertificateAuthorityServerTrust{Certificate: ca},
+			},
+			ClientCertificate: new(cert),
+		}))
 	})
 
 	It("Should reject a remove of the required name", func() {
@@ -96,24 +117,77 @@ var _ = Describe("Actions", func() {
 		))).Error().To(MatchError(validate.ErrValidation))
 	})
 
-	It("Should replace the reads with a set of the whole list", func() {
-		res := MustSucceed(server.Reduce(base, set(
-			[]string{"reads"},
-			[]map[string]any{{
-				"request": map[string]any{"method": "GET", "path": "/a"},
-				"pointer": "/v",
-				"index":   1,
-				"channel": 3,
-			}},
+	read := func(key string, channel int) map[string]any {
+		return map[string]any{
+			"key": key,
+			"request": map[string]any{
+				"method": "GET",
+				"path":   "/" + key,
+				"query":  []any{},
+			},
+			"pointer": "/v",
+			"index":   1,
+			"channel": channel,
+		}
+	}
+
+	It("Should insert a read after another read", func() {
+		res := MustSucceed(server.Reduce(base, server.NewInsertAction(
+			server.InsertPayload{Path: []string{"reads"}, Value: read("a", 3)},
 		)))
-		Expect(res.Reads).To(HaveLen(1))
-		Expect(res.Reads[0].Pointer).To(Equal("/v"))
-		Expect(res.Reads[0].Channel).To(BeEquivalentTo(3))
+		res = MustSucceed(
+			server.Reduce(res, server.NewInsertAction(server.InsertPayload{
+				Path: []string{"reads"}, Value: read("b", 4), After: new("a"),
+			})),
+		)
+		Expect(res.Reads).To(HaveLen(2))
+		Expect(res.Reads[0].Key).To(Equal("a"))
+		Expect(res.Reads[1].Key).To(Equal("b"))
 	})
 
-	It("Should reject a set into one read", func() {
-		Expect(server.Reduce(base, set([]string{"reads", "0", "pointer"}, "/v"))).
-			Error().To(MatchError(validate.ErrValidation))
+	It("Should set a field of one read by its key", func() {
+		res := MustSucceed(server.Reduce(base, server.NewInsertAction(
+			server.InsertPayload{Path: []string{"reads"}, Value: read("a", 3)},
+		)))
+		res = MustSucceed(
+			server.Reduce(res, set([]string{"reads", "a", "pointer"}, "/w")),
+		)
+		Expect(res.Reads[0].Pointer).To(Equal("/w"))
+	})
+
+	It("Should move a write to the front", func() {
+		res := base
+		var after *string
+		for i, k := range []string{"a", "b"} {
+			res = MustSucceed(
+				server.Reduce(res, server.NewInsertAction(server.InsertPayload{
+					Path: []string{"writes"},
+					Value: map[string]any{
+						"key": k,
+						"request": map[string]any{
+							"method": "POST",
+							"path":   "/" + k,
+							"query":  []any{},
+						},
+						"channel": 3 + i,
+					},
+					After: after,
+				})),
+			)
+			after = new(k)
+		}
+		Expect(res.Writes[0].Key).To(Equal("a"))
+		res = MustSucceed(server.Reduce(res, server.NewMoveAction(
+			server.MovePayload{Path: []string{"writes"}, Key: "b"},
+		)))
+		Expect(res.Writes[0].Key).To(Equal("b"))
+		Expect(res.Writes[1].Key).To(Equal("a"))
+	})
+
+	It("Should reject an insert of a read with no key", func() {
+		Expect(server.Reduce(base, server.NewInsertAction(
+			server.InsertPayload{Path: []string{"reads"}, Value: read("", 3)},
+		))).Error().To(MatchError(validate.ErrValidation))
 	})
 
 	It("Should reject a path past the rack", func() {

@@ -24,6 +24,7 @@ import type {
 } from "react";
 
 import { MessageLabel, ReadCheckbox } from "@/platform/icd/Bindings";
+import { keptChannels } from "@/platform/icd/configure";
 import { MessageMark } from "@/platform/icd/Details";
 import { copyName } from "@/platform/icd/fieldNames";
 import { createMessageField } from "@/platform/icd/Fields";
@@ -33,8 +34,7 @@ import {
   heldMessage,
   useFormats,
 } from "@/platform/icd/Formats";
-import { createMatch } from "@/platform/icd/Match";
-import { createPayload } from "@/platform/icd/payload";
+import { createPayload, createSiblingPayload } from "@/platform/icd/payload";
 import { usePlan } from "@/platform/icd/Plans";
 import {
   type Field,
@@ -232,6 +232,7 @@ const FieldItem = ({
       emptyLabel="Unnamed field"
       channel={i < 0 ? null : bindingsPath[i].channel}
       replaced={replaced}
+      stored={plan == null ? 0 : (keptChannels(plan)[field.key] ?? 0)}
       off={i < 0}
       skipped={i < 0 || sourceOff}
     >
@@ -284,6 +285,11 @@ interface BaseArgs<S extends Source> {
   /** @returns a name for a new message of a source that no message in held has. */
   messageName: (source: string, held: icd.Message[]) => string;
   /**
+   * @returns the payload of a new message of a source that reads no message its ICD
+   * holds. Defaults to a JSON payload with no fields.
+   */
+  fallbackPayload?: () => icd.Payload;
+  /**
    * The key of each message that the task made. The hook adds each message it makes.
    * Keep it outside of {@link WithFormats}, as a new ICD mounts the hook again.
    */
@@ -322,10 +328,10 @@ export interface UseReturn {
   /**
    * Makes a source that reads one message read a message of any ICD, and each field of
    * it that can share one index. When the message has one timestamp field, and that
-   * field has no default, the source takes its time from it. The message that the
-   * source read leaves its ICD when the task made it, it has no fields, and no other
-   * source reads it. `made` holds only the messages made while the form is open, so
-   * after a reload or a reopened tab, an empty message stays.
+   * field has no constant default, the source takes its time from it. The message that
+   * the source read leaves its ICD when the task made it, it has no fields, and no
+   * other source reads it. `made` holds only the messages made while the form is open,
+   * so after a reload or a reopened tab, an empty message stays.
    */
   setMessage: (source: string, icdKey: icd.Key, message: icd.Message) => void;
   /**
@@ -354,6 +360,7 @@ export const use = <
   bindDisabled = false,
   tareable = false,
   messageName,
+  fallbackPayload = () => createSiblingPayload([], "json"),
   made,
   selected,
   onSelect,
@@ -416,26 +423,16 @@ export const use = <
     const source = ctx.get(path).value;
     const form = formatOf(formats, source.icd);
     const held = form.value().messages;
-    const payloads = source.messages.map(
-      ({ message }) => held.find(({ key }) => key === message)?.payload,
-    );
-    const sibling = payloads.find((p) => p != null);
-    const rule = payloads.find((p) => p?.format === "json" && p.match != null);
-    const match = rule?.format === "json" ? rule.match : undefined;
-    const pointer = match?.type === "present" ? "" : (match?.pointer ?? "");
+    const siblings = source.messages
+      .map(({ message }) => held.find(({ key }) => key === message)?.payload)
+      .filter((p) => p != null);
     const message: icd.Message = {
       key: uuid.create(),
       name: messageName(sourceKey, held),
       payload:
-        sibling == null || sibling.format === "json"
-          ? {
-              format: "json",
-              match: createMatch(match?.type ?? "string", pointer),
-              fields: [],
-            }
-          : sibling.format === "text"
-            ? { format: "text", delimiter: sibling.delimiter, prefix: "", fields: [] }
-            : createPayload(sibling.format),
+        siblings.length > 0
+          ? createSiblingPayload(siblings, "json")
+          : fallbackPayload(),
     };
     form.insert(PICD.formPath.messages, message, held.at(-1)?.key);
     made.current.add(message.key);

@@ -86,6 +86,15 @@ type ServiceConfig struct {
 		snap gorp.Snapshot,
 		key uuid.UUID,
 	) ([]resource.ID, error)
+	// RackOf returns the rack that a record a config uses sits on, and false when it
+	// sits on none. A task whose config uses records on a rack goes on that rack.
+	//
+	// [OPTIONAL] - nil leaves every task on the rack that its writer gives it.
+	RackOf func(
+		ctx context.Context,
+		tx gorp.Tx,
+		target gorp.Target,
+	) (rack.Key, bool, error)
 	// Instrumentation is used for logging, tracing, and metrics.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
@@ -107,6 +116,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.ImExExcluded = override.Slice(c.ImExExcluded, other.ImExExcluded)
 	c.MatchArcs = override.Nil(c.MatchArcs, other.MatchArcs)
 	c.ICDUses = override.Nil(c.ICDUses, other.ICDUses)
+	c.RackOf = override.Nil(c.RackOf, other.RackOf)
 	return c
 }
 
@@ -306,6 +316,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		dispatcher: s.state.Dispatcher(),
 		racks:      s.cfg.Rack.NewWriter(tx),
 		guardRack:  s.guardRack,
+		rackOf:     s.cfg.RackOf,
 	}
 }
 

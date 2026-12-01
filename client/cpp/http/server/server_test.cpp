@@ -30,8 +30,10 @@ TEST(Server, AppliesDefaults) {
     x::json::Parser parser(valid_server());
     const auto server = Server::parse(parser);
     ASSERT_NIL(parser.error());
-    const auto &scheme = std::get<HTTPSScheme>(server.scheme);
-    ASSERT_FALSE(scheme.certificate_validation_disabled);
+    const auto &transport = std::get<tls::TLSTransport>(server.transport);
+    ASSERT_TRUE(
+        std::holds_alternative<tls::SystemRootsServerTrust>(transport.server_trust)
+    );
     ASSERT_FALSE(server.address.port.has_value());
     ASSERT_EQ(server.base_path, "");
     ASSERT_EQ(server.timeout, x::telem::SECOND);
@@ -49,10 +51,11 @@ TEST(Server, RoundTrips) {
     ASSERT_NIL(parser.error());
     const auto key = x::uuid::create();
     server.auth = APIKeyQueryParamAuth{.key = key, .parameter = "k"};
-    server.scheme = HTTPScheme{};
+    server.transport = tls::PlaintextTransport{};
     server.address.port = 8080;
     server.reads.push_back(
         Read{
+            .key = "weather",
             .request =
                 ReadRequest{
                     .method = ::x::http::METHOD_GET,
@@ -66,6 +69,7 @@ TEST(Server, RoundTrips) {
     );
     server.writes.push_back(
         Write{
+            .key = "valve",
             .request = Request{.method = ::x::http::METHOD_PUT, .path = "/valve"},
             .channel = 3,
         }
@@ -76,13 +80,37 @@ TEST(Server, RoundTrips) {
     const auto &auth = std::get<APIKeyQueryParamAuth>(parsed.auth);
     ASSERT_EQ(auth.key, key);
     ASSERT_EQ(auth.parameter, "k");
-    ASSERT_TRUE(std::holds_alternative<HTTPScheme>(parsed.scheme));
+    ASSERT_TRUE(std::holds_alternative<tls::PlaintextTransport>(parsed.transport));
     ASSERT_EQ(parsed.address.port, 8080);
     ASSERT_EQ(parsed.reads.at(0).request.query.at(0).value, "si");
     ASSERT_EQ(parsed.reads.at(0).pointer, "/t");
+    ASSERT_EQ(parsed.reads.at(0).key, "weather");
     ASSERT_EQ(parsed.reads.at(0).channel, 2);
     ASSERT_EQ(parsed.writes.at(0).request.method, ::x::http::METHOD_PUT);
     ASSERT_EQ(parsed.writes.at(0).channel, 3);
+}
+
+/// @brief it should round trip a TLS transport with a certificate authority and a
+/// client certificate.
+TEST(Server, RoundTripsCertificateTLS) {
+    x::json::Parser parser(valid_server());
+    auto server = Server::parse(parser);
+    ASSERT_NIL(parser.error());
+    const auto ca = x::uuid::create();
+    const auto cert = x::uuid::create();
+    tls::TLSTransport transport;
+    transport.server_trust = tls::CertificateAuthorityServerTrust{.certificate = ca};
+    transport.client_certificate = cert;
+    server.transport = transport;
+    x::json::Parser round(server.to_json());
+    const auto parsed = Server::parse(round);
+    ASSERT_NIL(round.error());
+    const auto &parsed_transport = std::get<tls::TLSTransport>(parsed.transport);
+    const auto &trust = std::get<tls::CertificateAuthorityServerTrust>(
+        parsed_transport.server_trust
+    );
+    ASSERT_EQ(trust.certificate, ca);
+    ASSERT_EQ(parsed_transport.client_certificate, cert);
 }
 
 /// @brief it should reject an auth that names no secret.

@@ -11,21 +11,26 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, TypeAlias, override as _override
+from typing import Annotated, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import AfterValidator, BaseModel, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from synnax import (
-    certificate,
     channel as channel_,
     icd,
     rack as rack_,
     secret,
     status as status_,
+    tls,
 )
 from synnax.resource import ID
-from x import telem, validate
+from x import filter, net, telem, validate
+
+ORDER_FIELD_NAME: Literal["name"] = "name"
+
+
+OrderField = Literal["name"]
 
 Key: TypeAlias = UUID
 
@@ -46,26 +51,16 @@ class EdgeCommand(BaseModel):
     channel: channel_.Key = Field(gt=0, le=4294967295)
 
 
-class TCPTransport(BaseModel):
-    """Connects over plain TCP."""
+class Order(BaseModel):
+    """Is a sort of brokers.
 
-    type: Literal["tcp"] = "tcp"
+    Attributes:
+        field: Is the field to sort by. Records with equal values sort by key.
+        descending: Sorts from the greatest value to the least.
+    """
 
-
-class TLSTransport(BaseModel):
-    """Connects over TLS."""
-
-    type: Literal["tls"] = "tls"
-    ca_certificate: certificate.Key | None = None
-    client_certificate: certificate.Key | None = None
-    certificate_validation_disabled: bool = False
-
-
-# Is the transport that the Core connects to a broker over.
-Transport = Annotated[
-    TCPTransport | TLSTransport,
-    Field(discriminator="type"),
-]
+    field: OrderField
+    descending: bool = False
 
 
 class NoneAuth(BaseModel):
@@ -180,6 +175,56 @@ class StatusDetails(BaseModel):
     connected: bool = False
 
 
+class Where(BaseModel):
+    """Is a filter that selects MQTT brokers.
+
+    Attributes:
+        and_: Matches when every child matches.
+        or_: Matches when any child matches.
+        not_: Matches when the child does not match.
+        key: Selects by key.
+        name: Selects by name.
+        rack: Selects by rack.
+    """
+
+    model_config = ConfigDict(populate_by_name=True, extra="forbid")
+
+    and_: list[Where] | None = Field(default=None, alias="and")
+    or_: list[Where] | None = Field(default=None, alias="or")
+    not_: Where | None = Field(default=None, alias="not")
+    key: filter.Set[Key] | None = None
+    name: filter.String | None = None
+    rack: filter.Set[rack_.Key] | None = None
+
+
+# WhereInput is a Where written as a partial record.
+# A plain value or a list stands for an operator.
+WhereInput = TypedDict(
+    "WhereInput",
+    {
+        "and": list["WhereInput"],
+        "or": list["WhereInput"],
+        "not": "WhereInput",
+        "key": filter.SetInput[Key],
+        "name": filter.StringInput,
+        "rack": filter.SetInput[rack_.Key],
+    },
+    total=False,
+)
+
+
+class Cursor(BaseModel):
+    """Is a position in an order of brokers: the sort value and the key of a broker.
+
+    Attributes:
+        key: Is the key of the broker at the position.
+        name: Is the name of the broker at the position, when the order sorts by it.
+    """
+
+    key: Key
+    name: str | None = None
+
+
 class Sparkplug(BaseModel):
     """Configures how the Core takes part in a Sparkplug B system.
 
@@ -197,6 +242,28 @@ class Sparkplug(BaseModel):
 Status: TypeAlias = status_.Status[StatusDetails]
 
 
+class RetrieveRequest(BaseModel):
+    """Is a request to retrieve brokers.
+
+    Attributes:
+        where: Selects the brokers to retrieve. An absent where selects all of them.
+        search_term: Keeps the brokers that match the term, closest match first.
+        order: Sorts the brokers. An absent order sorts them by key.
+        after: Starts the brokers strictly past this position in their order.
+        limit: Is the most brokers to return.
+        include_status: Includes the status of each record.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    where: Where | None = None
+    search_term: str = ""
+    order: Order | None = None
+    after: Cursor | None = None
+    limit: int | None = Field(default=None, ge=0, le=4294967295)
+    include_status: bool = False
+
+
 class Broker(BaseModel):
     """Is an MQTT broker that a rack connects to.
 
@@ -204,8 +271,8 @@ class Broker(BaseModel):
         key: Uniquely identifies the broker.
         rack: Is the key of the rack that connects to the broker.
         name: Is a human-readable name for the broker.
-        host: Is the hostname or IP address of the broker.
-        port: Is the TCP port. Absent takes 1883, or 8883 when the transport is TLS.
+        address: Is the address of the broker. An address with no port takes 1883, or
+            8883 when the transport is TLS.
         transport: Is the transport that the Core connects to the broker over.
         auth: Holds the credentials that the Core connects to the broker with.
         client_id: Is the MQTT client ID. Absent derives one from the key of the broker.
@@ -222,9 +289,10 @@ class Broker(BaseModel):
     key: Key = Field(default_factory=uuid4)
     rack: rack_.Key = Field(ge=0, le=4294967295)
     name: str = Field(min_length=1)
-    host: str = Field(min_length=1)
-    port: int | None = Field(default=None, ge=1, le=65535)
-    transport: Transport = Field(default_factory=lambda: TCPTransport(type="tcp"))
+    address: net.Address
+    transport: tls.Transport = Field(
+        default_factory=lambda: tls.PlaintextTransport(type="plaintext")
+    )
     auth: Auth = Field(default_factory=lambda: NoneAuth(type="none"))
     client_id: str | None = Field(default=None, min_length=1)
     keep_alive: telem.TimeSpan = Field(
@@ -239,6 +307,19 @@ class Broker(BaseModel):
     @_override
     def __hash__(self) -> int:
         return hash(self.key)
+
+
+class RetrieveResponse(BaseModel):
+    """Holds the brokers a RetrieveRequest selects.
+
+    Attributes:
+        brokers: Are the brokers the request selects.
+    """
+
+    brokers: list[Broker] = Field(default_factory=list)
+
+
+Where.model_rebuild()
 
 
 TYPE_RESOURCE_ID = ID(type="mqtt_broker")

@@ -15,7 +15,6 @@ import (
 	"encoding/json/jsontext"
 	"math"
 	"slices"
-	"uuid"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
@@ -40,7 +39,7 @@ type Failure struct {
 	// Binding is the index of the field's binding in its message.
 	Binding int
 	// Missing is true when the payload has no value for the field, and the field has no
-	// default.
+	// default that a read fills.
 	Missing bool
 	// Err names the field, and also the message when the decoder holds more than one.
 	Err error
@@ -96,11 +95,9 @@ type jsonField struct {
 	scratch []byte
 	// sample converts a JSON value to a sample of the channel's data type.
 	sample *xjson.Decoder
-	// fallback is the sample used when a document has no value.
+	// fallback is the sample used when a document has no value. A field with no
+	// fallback requires a value.
 	fallback []byte
-	// generate appends a new sample when a document has no value. A field with no
-	// generate and no fallback requires a value.
-	generate func(dst []byte) []byte
 }
 
 // NewJSON returns a JSON decoder for messages that share one source of documents. A
@@ -246,8 +243,8 @@ type jsonVariant struct {
 	floatDefault *payload.Float
 }
 
-// readTimestampDefault sets the fallback or generator of a timestamp field from d, if
-// any.
+// readTimestampDefault sets the fallback of a timestamp field from d, if any. A now
+// default is the time of a send, so a read ignores it.
 func (f *jsonField) readTimestampDefault(d *icd.TimestampDefault) error {
 	if d == nil {
 		return nil
@@ -256,14 +253,14 @@ func (f *jsonField) readTimestampDefault(d *icd.TimestampDefault) error {
 	case icd.ConstantTimestampDefault:
 		f.fallback = telem.ByteOrder.AppendUint64(nil, uint64(v.Value))
 	case icd.NowTimestampDefault:
-		f.generate = appendNow
 	case nil:
 		return errUntypedDefault
 	}
 	return nil
 }
 
-// readUUIDDefault sets the fallback or generator of a UUID field from d, if any.
+// readUUIDDefault sets the fallback of a UUID field from d, if any. A random default
+// is a new UUID for each send, so a read ignores it.
 func (f *jsonField) readUUIDDefault(d *icd.UUIDDefault) error {
 	if d == nil {
 		return nil
@@ -272,15 +269,14 @@ func (f *jsonField) readUUIDDefault(d *icd.UUIDDefault) error {
 	case icd.ConstantUUIDDefault:
 		f.fallback = v.Value[:]
 	case icd.RandomUUIDDefault:
-		f.generate = appendRandomUUID
 	case nil:
 		return errUntypedDefault
 	}
 	return nil
 }
 
-// readVariant sets the kind of f from jf, and the fallback or generator of a timestamp
-// or UUID field. It returns the rest of what the variant sets.
+// readVariant sets the kind of f from jf, and the fallback of a timestamp or UUID
+// field. It returns the rest of what the variant sets.
 func (f *jsonField) readVariant(jf icd.JSONField) (jsonVariant, error) {
 	f.kind = jf.Type()
 	out := jsonVariant{sample: xjson.Field{DataType: f.dataType, Enums: enumsOf(jf)}}
@@ -317,15 +313,6 @@ var (
 	errUntyped        = errors.Wrap(validate.ErrValidation, "type is required")
 	errUntypedDefault = errors.Wrap(errUntyped, "default")
 )
-
-func appendNow(dst []byte) []byte {
-	return telem.ByteOrder.AppendUint64(dst, uint64(telem.Now()))
-}
-
-func appendRandomUUID(dst []byte) []byte {
-	id := uuid.NewV4()
-	return append(dst, id[:]...)
-}
 
 // enumsOf returns the enum labels of jf.
 func enumsOf(jf icd.JSONField) []xjson.Enum {
@@ -522,8 +509,6 @@ func (m *jsonMessage) decode(samples [][]byte, failures []Failure) []Failure {
 		)
 		if absent(m.values[i], f.dataType) {
 			switch {
-			case f.generate != nil:
-				samples[i] = f.generate(samples[i])
 			case f.fallback != nil:
 				samples[i] = append(samples[i], f.fallback...)
 			default:

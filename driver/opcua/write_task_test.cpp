@@ -371,6 +371,7 @@ protected:
 TEST_F(TestWriteTask, testBasicWriteTask) {
     auto wt = create_task();
     wt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
     const auto first_state = ctx->statuses[0];
     EXPECT_EQ(first_state.owner, synnax::task::resource_id(task.key));

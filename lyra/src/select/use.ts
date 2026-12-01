@@ -332,7 +332,9 @@ export const useMultiple = <K extends record.Key>({
     onChange(v, { clicked: key });
     if (closeDialogOnSelect) close();
   };
-  const clear = (): void => onChange([], { clicked: null });
+  const clear = (): void => {
+    if (allowNone) onChange([], { clicked: null });
+  };
   const setSelected = (keys: K[]): void => onChange(keys, { clicked: null });
   List.usePin(target);
   return { onSelect, setSelected, clear, ...rest };

@@ -17,6 +17,7 @@ const (
 	PathGroupCreate             = "/group/create"
 	PathGroupDelete             = "/group/delete"
 	PathStatusSet               = "/status/set"
+	PathStatusDispatch          = "/status/dispatch"
 	PathLabelSet                = "/label/set"
 	PathLabelRemove             = "/label/remove"
 	PathArcDirectoryCreate      = "/arc/directory/create"
@@ -24,6 +25,7 @@ const (
 	PathChannelDispatch         = "/channel/dispatch"
 	PathGroupDispatch           = "/group/dispatch"
 	PathRangeDispatch           = "/range/dispatch"
+	PathRangeKVCreate           = "/range/kv/create"
 	PathRangeKVDispatch         = "/range/kv/dispatch"
 	PathProjectDispatch         = "/project/dispatch"
 	PathSchematicDispatch       = "/schematic/dispatch"
@@ -35,13 +37,12 @@ const (
 	PathLabelDispatch           = "/label/dispatch"
 	PathColorDelete             = "/color/delete"
 	PathColorDispatch           = "/color/dispatch"
+	PathEnumerationCreate       = "/enumeration/create"
 	PathEnumerationDelete       = "/enumeration/delete"
 	PathEnumerationDispatch     = "/enumeration/dispatch"
 	PathRackDispatch            = "/rack/dispatch"
 	PathTaskDispatch            = "/task/dispatch"
 	PathDeviceDispatch          = "/device/dispatch"
-	PathPolicyDispatch          = "/access/policy/dispatch"
-	PathRoleDispatch            = "/access/role/dispatch"
 	PathArcDispatch             = "/arc/dispatch"
 	PathArcDirectoryDispatch    = "/arc/directory/dispatch"
 	PathViewDispatch            = "/view/dispatch"
@@ -49,6 +50,10 @@ const (
 	PathCertificateDispatch     = "/certificate/dispatch"
 	PathICDCreate               = "/icd/create"
 	PathICDDispatch             = "/icd/dispatch"
+	PathLabJackDeviceDispatch   = "/labjack/device/dispatch"
+	PathNIDeviceDispatch        = "/ni/device/dispatch"
+	PathNIChassisDispatch       = "/ni/chassis/dispatch"
+	PathOPCUAServerDispatch     = "/opcua/server/dispatch"
 )
 
 // batchRoutes returns the handler of each endpoint a batch accepts. Every handler does
@@ -60,6 +65,7 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathGroupCreate:             batch.Route(l.Group.Create),
 		PathGroupDelete:             batch.Route(l.Group.Delete),
 		PathStatusSet:               batch.Route(l.Status.Set),
+		PathStatusDispatch:          batch.Route(l.Status.Dispatch),
 		PathLabelSet:                batch.Route(l.Label.Add),
 		PathLabelRemove:             batch.Route(l.Label.Remove),
 		PathArcDirectoryCreate:      batch.Route(l.Arc.CreateDirectory),
@@ -67,6 +73,7 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathChannelDispatch:         batch.Route(l.Channel.Dispatch),
 		PathGroupDispatch:           batch.Route(l.Group.Dispatch),
 		PathRangeDispatch:           batch.Route(l.Range.Dispatch),
+		PathRangeKVCreate:           batch.Route(l.KV.Create),
 		PathRangeKVDispatch:         batch.Route(l.KV.Dispatch),
 		PathProjectDispatch:         batch.Route(l.Project.Dispatch),
 		PathSchematicDispatch:       batch.Route(l.Schematic.Dispatch),
@@ -78,13 +85,12 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathLabelDispatch:           batch.Route(l.Label.Dispatch),
 		PathColorDelete:             batch.Route(l.Color.Delete),
 		PathColorDispatch:           batch.Route(l.Color.Dispatch),
+		PathEnumerationCreate:       batch.Route(l.Enumeration.Create),
 		PathEnumerationDelete:       batch.Route(l.Enumeration.Delete),
 		PathEnumerationDispatch:     batch.Route(l.Enumeration.Dispatch),
 		PathRackDispatch:            batch.Route(l.Rack.Dispatch),
 		PathTaskDispatch:            batch.Route(l.Task.Dispatch),
 		PathDeviceDispatch:          batch.Route(l.Device.Dispatch),
-		PathPolicyDispatch:          batch.Route(l.Policy.Dispatch),
-		PathRoleDispatch:            batch.Route(l.Role.Dispatch),
 		PathArcDispatch:             batch.Route(l.Arc.Dispatch),
 		PathArcDirectoryDispatch:    batch.Route(l.Arc.DispatchDirectory),
 		PathViewDispatch:            batch.Route(l.View.Dispatch),
@@ -92,5 +98,9 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathCertificateDispatch:     batch.Route(l.Certificate.Dispatch),
 		PathICDCreate:               batch.Route(l.ICD.Create),
 		PathICDDispatch:             batch.Route(l.ICD.Dispatch),
+		PathLabJackDeviceDispatch:   batch.Route(l.LabJackDevice.Dispatch),
+		PathNIDeviceDispatch:        batch.Route(l.NIDevice.Dispatch),
+		PathNIChassisDispatch:       batch.Route(l.NIChassis.Dispatch),
+		PathOPCUAServerDispatch:     batch.Route(l.OPCUAServer.Dispatch),
 	}
 }

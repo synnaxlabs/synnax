@@ -282,9 +282,10 @@ func (db *DB) OpenWriter(ctx context.Context, cfgs ...WriterConfig) (
 				cw.storeAlignment(a)
 				domainCfg := cfg.domain()
 				domainCfg.OnRollover = cw.tracker.rollover
-				dw, err := db.domain.OpenWriter(ctx, domainCfg)
-				cw.Writer = dw
-				return cw, err
+				if cw.Writer, err = db.domain.OpenWriter(ctx, domainCfg); err != nil {
+					return nil, err
+				}
+				return cw, nil
 			},
 		},
 	); err != nil {
@@ -303,7 +304,7 @@ func Write(
 	w, _, err := db.OpenWriter(ctx, WriterConfig{
 		Start:     start,
 		Authority: xcontrol.AuthorityAbsolute,
-		Subject:   xcontrol.Subject{Key: uuid.New().String()},
+		Subject:   xcontrol.Subject{Key: uuid.New().String(), Name: "write"},
 	})
 	if err != nil {
 		return db.wrapError(err)
@@ -446,6 +447,15 @@ func checkOrder(mark telem.TimeStamp, series telem.Series) (telem.TimeStamp, err
 		mark = ts
 	}
 	return mark, nil
+}
+
+// Persist writes the index of the channel's domains to disk, so that a reopen of the DB
+// sees every commit made before the call. It needs no control of the channel.
+func (w *Writer) Persist() error {
+	if w.closed {
+		return w.wrapError(ErrWriterClosed)
+	}
+	return w.wrapError(w.control.PeekResource().Persist())
 }
 
 // Commit commits the written series to the database.

@@ -833,7 +833,8 @@ class Rate(float):
 
     def sample_count(self, time_span: CrudeTimeSpan) -> int:
         """:returns: the number of samples in the given TimeSpan at this rate"""
-        return int(TimeSpan(time_span).seconds * self)
+        rate = Fraction(repr(float(self)))
+        return int(Fraction(int(TimeSpan(time_span)), int(TimeSpan.SECOND)) * rate)
 
     @deprecate_positional("density")
     def byte_size(self, time_span: CrudeTimeSpan, *, density: Density) -> Size:

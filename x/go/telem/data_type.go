@@ -91,3 +91,43 @@ func InferDataType[T Sample]() DataType {
 		panic(fmt.Sprintf("telem: no data type for sample type %T", t))
 	}
 }
+
+// dataTypesByCode holds the data type of each DataTypeCode, indexed by code.
+// DataTypeCodeUnknown holds the empty data type.
+var dataTypesByCode = [...]DataType{
+	DataTypeCodeUint8:     Uint8T,
+	DataTypeCodeUint16:    Uint16T,
+	DataTypeCodeUint32:    Uint32T,
+	DataTypeCodeUint64:    Uint64T,
+	DataTypeCodeInt8:      Int8T,
+	DataTypeCodeInt16:     Int16T,
+	DataTypeCodeInt32:     Int32T,
+	DataTypeCodeInt64:     Int64T,
+	DataTypeCodeFloat32:   Float32T,
+	DataTypeCodeFloat64:   Float64T,
+	DataTypeCodeTimestamp: TimestampT,
+	DataTypeCodeUUID:      UUIDT,
+	DataTypeCodeString:    StringT,
+	DataTypeCodeBytes:     BytesT,
+	DataTypeCodeJSON:      JSONT,
+	DataTypeCodeBoolean:   BooleanT,
+}
+
+// DataType returns the data type of c, or the empty data type for a code with no
+// data type.
+func (c DataTypeCode) DataType() DataType {
+	if int(c) < len(dataTypesByCode) {
+		return dataTypesByCode[c]
+	}
+	return ""
+}
+
+// CodeOf returns the code of dt, or DataTypeCodeUnknown for a data type with no code.
+func CodeOf(dt DataType) DataTypeCode {
+	for c, t := range dataTypesByCode {
+		if t == dt {
+			return DataTypeCode(c)
+		}
+	}
+	return DataTypeCodeUnknown
+}

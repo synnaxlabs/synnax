@@ -26,18 +26,19 @@
 #include "core/pkg/transport/grpc/control/control.pb.h"
 #include "core/pkg/transport/grpc/device/device.grpc.pb.h"
 #include "core/pkg/transport/grpc/device/device.pb.h"
+#include "core/pkg/transport/grpc/enumeration/enumeration.grpc.pb.h"
 #include "core/pkg/transport/grpc/framer/framer.grpc.pb.h"
 #include "core/pkg/transport/grpc/framer/framer.pb.h"
 #include "core/pkg/transport/grpc/icd/icd.grpc.pb.h"
 #include "core/pkg/transport/grpc/icd/icd.pb.h"
+#include "core/pkg/transport/grpc/labjack/device/device.grpc.pb.h"
+#include "core/pkg/transport/grpc/labjack/device/device.pb.h"
 #include "core/pkg/transport/grpc/ni/chassis/chassis.grpc.pb.h"
 #include "core/pkg/transport/grpc/ni/chassis/chassis.pb.h"
 #include "core/pkg/transport/grpc/ni/device/device.grpc.pb.h"
 #include "core/pkg/transport/grpc/ni/device/device.pb.h"
 #include "core/pkg/transport/grpc/rack/rack.grpc.pb.h"
 #include "core/pkg/transport/grpc/rack/rack.pb.h"
-#include "core/pkg/transport/grpc/ranger/kv/kv.grpc.pb.h"
-#include "core/pkg/transport/grpc/ranger/kv/kv.pb.h"
 #include "core/pkg/transport/grpc/ranger/ranger.grpc.pb.h"
 #include "core/pkg/transport/grpc/ranger/ranger.pb.h"
 #include "core/pkg/transport/grpc/secret/secret.grpc.pb.h"
@@ -58,14 +59,6 @@ Transport::Transport(
         grpc::auth::SessionCreateRequest,
         grpc::auth::SessionCreateResponse,
         grpc::auth::AuthSessionCreateService>>(pool, base_target);
-    this->auth_session_renew = std::make_unique<freighter::grpc::UnaryClient<
-        google::protobuf::Empty,
-        grpc::auth::SessionRenewResponse,
-        grpc::auth::AuthSessionRenewService>>(pool, base_target);
-    this->auth_session_retrieve = std::make_unique<freighter::grpc::UnaryClient<
-        grpc::auth::SessionRetrieveRequest,
-        grpc::auth::SessionRetrieveResponse,
-        grpc::auth::AuthSessionRetrieveService>>(pool, base_target);
     this->auth_session_delete = std::make_unique<freighter::grpc::UnaryClient<
         grpc::auth::SessionDeleteRequest,
         google::protobuf::Empty,
@@ -110,18 +103,6 @@ Transport::Transport(
         grpc::ranger::DispatchRequest,
         google::protobuf::Empty,
         grpc::ranger::RangeDispatchService>>(pool, base_target);
-    this->range_kv_delete = std::make_shared<freighter::grpc::UnaryClient<
-        grpc::kv::DeleteRequest,
-        google::protobuf::Empty,
-        grpc::kv::KVDeleteService>>(pool, base_target);
-    this->range_kv_get = std::make_shared<freighter::grpc::UnaryClient<
-        grpc::kv::GetRequest,
-        grpc::kv::GetResponse,
-        grpc::kv::KVGetService>>(pool, base_target);
-    this->range_kv_set = std::make_shared<freighter::grpc::UnaryClient<
-        grpc::kv::SetRequest,
-        google::protobuf::Empty,
-        grpc::kv::KVSetService>>(pool, base_target);
     this->rack_create_client = std::make_unique<freighter::grpc::UnaryClient<
         grpc::rack::CreateRequest,
         grpc::rack::CreateResponse,
@@ -170,6 +151,22 @@ Transport::Transport(
         grpc::device::DispatchRequest,
         google::protobuf::Empty,
         grpc::device::DeviceDispatchService>>(pool, base_target);
+    this->labjack_device_create = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::labjack_device::CreateRequest,
+        grpc::labjack_device::CreateResponse,
+        grpc::labjack_device::LabJackDeviceCreateService>>(pool, base_target);
+    this->labjack_device_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        ::api::labjack_device::pb::RetrieveRequest,
+        ::api::labjack_device::pb::RetrieveResponse,
+        grpc::labjack_device::LabJackDeviceRetrieveService>>(pool, base_target);
+    this->labjack_device_dispatch = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::labjack_device::DispatchRequest,
+        google::protobuf::Empty,
+        grpc::labjack_device::LabJackDeviceDispatchService>>(pool, base_target);
+    this->labjack_device_delete = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::labjack_device::DeleteRequest,
+        google::protobuf::Empty,
+        grpc::labjack_device::LabJackDeviceDeleteService>>(pool, base_target);
     this->ni_device_create = std::make_unique<freighter::grpc::UnaryClient<
         grpc::ni_device::CreateRequest,
         grpc::ni_device::CreateResponse,
@@ -262,10 +259,6 @@ Transport::Transport(
         grpc::arc::RetrieveRequest,
         ::api::arc::pb::RetrieveResponse,
         grpc::arc::ArcRetrieveService>>(pool, base_target);
-    this->arc_delete = std::make_shared<freighter::grpc::UnaryClient<
-        grpc::arc::DeleteRequest,
-        google::protobuf::Empty,
-        grpc::arc::ArcDeleteService>>(pool, base_target);
     this->icd_create = std::make_shared<freighter::grpc::UnaryClient<
         grpc::icd::CreateRequest,
         grpc::icd::CreateResponse,
@@ -274,6 +267,10 @@ Transport::Transport(
         ::api::icd::pb::RetrieveRequest,
         ::api::icd::pb::RetrieveResponse,
         grpc::icd::ICDRetrieveService>>(pool, base_target);
+    this->enumeration_retrieve = std::make_shared<freighter::grpc::UnaryClient<
+        ::api::enumeration::pb::RetrieveRequest,
+        ::api::enumeration::pb::RetrieveResponse,
+        grpc::enumeration::EnumerationRetrieveService>>(pool, base_target);
     this->connectivity_check = std::make_unique<freighter::grpc::UnaryClient<
         google::protobuf::Empty,
         grpc::connectivity::CheckResponse,
@@ -291,9 +288,6 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     range_retrieve->use(mw);
     range_create->use(mw);
     range_dispatch->use(mw);
-    range_kv_delete->use(mw);
-    range_kv_get->use(mw);
-    range_kv_set->use(mw);
     rack_create_client->use(mw);
     rack_retrieve->use(mw);
     rack_delete->use(mw);
@@ -306,6 +300,10 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     device_retrieve->use(mw);
     device_delete->use(mw);
     device_dispatch->use(mw);
+    labjack_device_create->use(mw);
+    labjack_device_retrieve->use(mw);
+    labjack_device_dispatch->use(mw);
+    labjack_device_delete->use(mw);
     ni_device_create->use(mw);
     ni_device_retrieve->use(mw);
     ni_device_update->use(mw);
@@ -329,8 +327,8 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     certificate_delete->use(mw);
     arc_create->use(mw);
     arc_retrieve->use(mw);
-    arc_delete->use(mw);
     icd_create->use(mw);
     icd_retrieve->use(mw);
+    enumeration_retrieve->use(mw);
 }
 }

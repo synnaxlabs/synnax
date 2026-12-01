@@ -16,7 +16,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	rbacrole "github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
-	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/override"
@@ -64,6 +63,9 @@ type (
 	// CreateRequest holds the roles to create.
 	CreateRequest struct {
 		Roles []rbacrole.Role `json:"roles"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key"`
 	}
 	// CreateResponse holds the created roles.
 	CreateResponse struct {
@@ -78,28 +80,11 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.internal.Role.NewWriter(tx, allowInternal)
+	w := s.internal.Role.NewWriter(tx, allowInternal).WithDispatchKey(req.DispatchKey)
 	if err := w.CreateMany(ctx, &req.Roles); err != nil {
 		return CreateResponse{}, err
 	}
-	return CreateResponse(req), nil
-}
-
-// DispatchRequest carries an action sequence to apply to a single role. DispatchKey is
-// a client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
-type DispatchRequest = actions.DispatchRequest[rbacrole.Key, rbacrole.Action]
-
-// Dispatch applies the action sequence to the target role atomically. Subscribers to
-// the role action signals receive the sequence after the transaction commits.
-func (s *Service) Dispatch(
-	ctx context.Context,
-	tx gorp.Tx,
-	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.internal.Role.NewWriter(tx, allowInternal).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+	return CreateResponse{Roles: req.Roles}, nil
 }
 
 var _ bind.Named = RetrieveRequest{}

@@ -11,32 +11,14 @@
 
 package broker
 
-import "github.com/synnaxlabs/synnax/pkg/service/mqtt/broker/versions"
+import (
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/x/filter"
+)
 
 // Key uniquely identifies an MQTT broker.
 type Key = versions.Key
-
-// Transport is the transport that the Core connects to a broker over.
-type Transport = versions.Transport
-
-// TransportVariant is implemented by every Transport variant.
-type TransportVariant = versions.TransportVariant
-
-// TransportType is the "type" value that selects a variant of Transport.
-type TransportType = versions.TransportType
-
-const (
-	// TCPTransportType connects over plain TCP.
-	TCPTransportType TransportType = versions.TCPTransportType
-	// TLSTransportType connects over TLS.
-	TLSTransportType TransportType = versions.TLSTransportType
-)
-
-// TCPTransport connects over plain TCP.
-type TCPTransport = versions.TCPTransport
-
-// TLSTransport connects over TLS.
-type TLSTransport = versions.TLSTransport
 
 // Auth holds the credentials that the Core connects to a broker with.
 type Auth = versions.Auth
@@ -142,3 +124,19 @@ type Status = versions.Status
 
 // Broker is an MQTT broker that a rack connects to.
 type Broker = versions.Broker
+
+// Where is a filter that selects MQTT brokers.
+type Where struct {
+	// And matches when every child matches.
+	And []Where `json:"and,omitzero" msgpack:"and,omitempty"`
+	// Or matches when any child matches.
+	Or []Where `json:"or,omitzero" msgpack:"or,omitempty"`
+	// Not matches when the child does not match.
+	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
+	// Key selects by key.
+	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	// Name selects by name.
+	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
+	// Rack selects by rack.
+	Rack *filter.Set[rack.Key] `json:"rack,omitzero" msgpack:"rack,omitempty"`
+}

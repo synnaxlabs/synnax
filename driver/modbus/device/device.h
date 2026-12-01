@@ -40,15 +40,21 @@
 
 namespace driver::modbus::device {
 /// @brief a fault that a retry cannot fix, such as an illegal function or address.
-const x::errors::Error CRITICAL_ERROR = errors::CRITICAL_HARDWARE_ERROR.sub("modbus");
+inline const x::errors::Error CRITICAL_ERROR = errors::CRITICAL_HARDWARE_ERROR.sub(
+    "modbus"
+);
 /// @brief a fault that can clear on retry, such as a busy server or a gateway that
 /// cannot reach its target.
-const x::errors::Error TEMPORARY_ERROR = errors::TEMPORARY_HARDWARE_ERROR.sub("modbus");
+inline const x::errors::Error TEMPORARY_ERROR = errors::TEMPORARY_HARDWARE_ERROR.sub(
+    "modbus"
+);
 /// @brief the unit did not answer: the connection failed, timed out, or lost sync, or
 /// the unit is demoted. The next request after a lost connection reconnects.
-const x::errors::Error UNREACHABLE = TEMPORARY_ERROR.sub("unreachable");
+inline const x::errors::Error UNREACHABLE = TEMPORARY_ERROR.sub("unreachable");
 /// @brief the device was interrupted, so its requests fail at once.
-const x::errors::Error INTERRUPTED = errors::NOMINAL_SHUTDOWN_ERROR.sub("modbus");
+inline const x::errors::Error INTERRUPTED = errors::NOMINAL_SHUTDOWN_ERROR.sub(
+    "modbus"
+);
 
 /// @brief the timed-out attempts in a row that demote a unit.
 const std::size_t DEMOTE_AFTER = 3;

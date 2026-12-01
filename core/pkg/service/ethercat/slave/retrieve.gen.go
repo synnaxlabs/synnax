@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -39,6 +40,7 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
+	name                 *gorp.SortedIndex[Key, Slave, string]
 	serial               *gorp.LookupIndex[Key, Slave, uint32]
 	rack                 *gorp.KeyReference[Key, Slave, rack.Key]
 	master               *gorp.KeyReference[Key, Slave, master.Key]
@@ -55,6 +57,10 @@ type indexes struct {
 // Service struct.
 func newIndexes() indexes {
 	return indexes{
+		name: gorp.NewSortedIndex[Key, Slave, string](
+			"name",
+			func(e *Slave) string { return compare.TextKey(string(e.Name)) },
+		),
 		serial: gorp.NewLookupIndex[Key, Slave, uint32](
 			"serial",
 			func(e *Slave) uint32 { return e.Serial },
@@ -67,10 +73,16 @@ func newIndexes() indexes {
 			Targets: func(e *Slave) []rack.Key {
 				return []rack.Key{e.Rack}
 			},
-			Retarget: func(e *Slave, to map[rack.Key]rack.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Slave,
+				to map[rack.Key]rack.Key,
+			) error {
 				if t, ok := to[e.Rack]; ok {
 					e.Rack = t
 				}
+				return nil
 			},
 		}),
 		master: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Slave, master.Key]{
@@ -81,10 +93,16 @@ func newIndexes() indexes {
 			Targets: func(e *Slave) []master.Key {
 				return []master.Key{e.Master}
 			},
-			Retarget: func(e *Slave, to map[master.Key]master.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Slave,
+				to map[master.Key]master.Key,
+			) error {
 				if t, ok := to[e.Master]; ok {
 					e.Master = t
 				}
+				return nil
 			},
 		}),
 		readIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Slave, channel.Key]{
@@ -98,12 +116,18 @@ func newIndexes() indexes {
 				}
 				return []channel.Key{*e.ReadIndex}
 			},
-			Retarget: func(e *Slave, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Slave,
+				to map[channel.Key]channel.Key,
+			) error {
 				if e.ReadIndex != nil {
 					if t, ok := to[*e.ReadIndex]; ok {
 						*e.ReadIndex = t
 					}
 				}
+				return nil
 			},
 		}),
 		writeStateIndex: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Slave, channel.Key]{
@@ -117,12 +141,18 @@ func newIndexes() indexes {
 				}
 				return []channel.Key{*e.WriteStateIndex}
 			},
-			Retarget: func(e *Slave, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Slave,
+				to map[channel.Key]channel.Key,
+			) error {
 				if e.WriteStateIndex != nil {
 					if t, ok := to[*e.WriteStateIndex]; ok {
 						*e.WriteStateIndex = t
 					}
 				}
+				return nil
 			},
 		}),
 		readBindingsChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Slave, channel.Key]{
@@ -153,12 +183,18 @@ func newIndexes() indexes {
 					return false
 				})
 			},
-			Retarget: func(e *Slave, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Slave,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i3 := range e.ReadBindings {
 					if t, ok := to[e.ReadBindings[i3].Channel]; ok {
 						e.ReadBindings[i3].Channel = t
 					}
 				}
+				return nil
 			},
 		}),
 		writeBindingsCommand: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Slave, channel.Key]{
@@ -189,12 +225,18 @@ func newIndexes() indexes {
 					return false
 				})
 			},
-			Retarget: func(e *Slave, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Slave,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i3 := range e.WriteBindings {
 					if t, ok := to[e.WriteBindings[i3].Command]; ok {
 						e.WriteBindings[i3].Command = t
 					}
 				}
+				return nil
 			},
 		}),
 		writeBindingsState: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Slave, channel.Key]{
@@ -226,7 +268,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Slave, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Slave,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i3 := range e.WriteBindings {
 					if e.WriteBindings[i3].State != nil {
 						if t, ok := to[*e.WriteBindings[i3].State]; ok {
@@ -234,6 +281,7 @@ func newIndexes() indexes {
 						}
 					}
 				}
+				return nil
 			},
 		}),
 		search: gorp.NewSearchIndex[Key, Slave](
@@ -249,6 +297,7 @@ func newIndexes() indexes {
 // via gorp.TableConfig.Indexes when opening the underlying table.
 func (i indexes) all() []gorp.Index[Key, Slave] {
 	return []gorp.Index[Key, Slave]{
+		i.name,
 		i.serial,
 		i.search,
 	}
@@ -273,6 +322,37 @@ func (i indexes) references() []gorp.Reference[Key, Slave] {
 func MatchSearch(term string) Filter {
 	return func(r Retrieve) gorp.Filter[Key, Slave] {
 		return r.indexes.search.Filter(term)
+	}
+}
+
+// Order is a sort that OrderBy applies. An OrderBy function builds one.
+type Order func(r Retrieve) gorp.OrderQuery[Key, Slave]
+
+// OrderBy walks the slaves in the order o defines.
+func (r Retrieve) OrderBy(o Order) Retrieve {
+	r.gorp = r.gorp.OrderBy(o(r))
+	return r
+}
+
+// OrderByName returns an Order by name in lower case, then by key.
+func OrderByName(dir gorp.Direction) Order {
+	return func(r Retrieve) gorp.OrderQuery[Key, Slave] {
+		return r.indexes.name.Ordered(dir)
+	}
+}
+
+// OrderByNameAfter returns an Order like OrderByName that starts strictly past the
+// position of value and key.
+func OrderByNameAfter(
+	dir gorp.Direction,
+	value string,
+	key Key,
+) Order {
+	return func(r Retrieve) gorp.OrderQuery[Key, Slave] {
+		return r.indexes.name.Ordered(dir).After(
+			compare.TextKey(string(value)),
+			key,
+		)
 	}
 }
 
@@ -341,11 +421,18 @@ func MatchRacks(vals ...rack.Key) Filter {
 // slaves whose Name matches any of the
 // provided values.
 func MatchNames(vals ...string) Filter {
-	return func(Retrieve) gorp.Filter[Key, Slave] {
+	return func(r Retrieve) gorp.Filter[Key, Slave] {
+		keys := make([]string, len(vals))
+		for i, v := range vals {
+			keys[i] = compare.TextKey(string(v))
+		}
 		want := set.New(vals...)
-		return gorp.Match(func(_ gorp.Context, e *Slave) (bool, error) {
-			return want.Contains(e.Name), nil
-		})
+		return gorp.And(
+			r.indexes.name.Filter(keys...),
+			gorp.Match(func(_ gorp.Context, e *Slave) (bool, error) {
+				return want.Contains(e.Name), nil
+			}),
+		)
 	}
 }
 

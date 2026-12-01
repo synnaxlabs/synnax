@@ -121,7 +121,8 @@ export const sampleResultZ = z.object({
   /**
    * truncated is true when the answer leaves out records to fit in 1 MiB of JSON, or
    * when the sample left out records past 16 MiB of record keys, values, and headers.
-   * The shapes come from every record that the sample holds.
+   * A newest sample also sets it when a partition holds records older than the ones it
+   * reads. The shapes come from every record that the sample holds.
    */
   truncated: z.boolean(),
 });

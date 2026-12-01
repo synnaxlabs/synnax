@@ -54,22 +54,25 @@ interface UndoState<Action> {
 
 const ZERO_UNDO = <A>(): UndoState<A> => ({ undo: [], redo: [], remoteTouched: {} });
 
-// A remade entry merges only into the entry it merged into the first time.
+// A remade entry merges only into the entry it merged into the first time. An entry
+// that follows merges into the entry before it, whatever its kind, age, or targets.
 const pushOnto = <A>(
   stack: StackEntry<A>[],
   next: StackEntry<A>,
   window: TimeSpan,
   cap: number,
   remade: boolean,
+  follows: boolean,
 ): StackEntry<A>[] => {
   const top = stack.at(-1);
   const mergeable =
     top != null &&
     (remade
       ? top.key === next.key
-      : top.kind === next.kind &&
-        next.ts.span(top.ts).lessThanOrEqual(window) &&
-        array.equalUnordered(top.targets, next.targets));
+      : follows ||
+        (top.kind === next.kind &&
+          next.ts.span(top.ts).lessThanOrEqual(window) &&
+          array.equalUnordered(top.targets, next.targets)));
   const merged = mergeable
     ? {
         key: top.key,
@@ -78,7 +81,7 @@ const pushOnto = <A>(
         kind: next.kind,
         ts: next.ts,
         tick: top.tick,
-        targets: top.targets,
+        targets: [...new Set([...top.targets, ...next.targets])],
       }
     : null;
   const out = merged != null ? [...stack.slice(0, -1), merged] : [...stack, next];
@@ -99,6 +102,13 @@ export interface Reversal<Action> {
   commit: () => destructor.Destructor;
 }
 
+export interface CommitOptions {
+  /**
+   * Joins the commit's undo entry to the entry before it, so one undo takes back both.
+   */
+  follows?: boolean;
+}
+
 /**
  * A staged set of dispatches committed atomically as one undoable. Commit
  * resolves false when there is nothing to send; a send failure rolls back the
@@ -110,7 +120,7 @@ export interface Transaction<Action> {
    * transaction.
    */
   add: (actions: Action | Action[]) => void;
-  commit: () => Promise<boolean>;
+  commit: (opts?: CommitOptions) => Promise<boolean>;
   abort: () => void;
 }
 
@@ -202,8 +212,8 @@ export interface ControllerParams<
   onStreamDown: (callback: () => void) => destructor.Destructor;
   reduce: Reducer<State, Action>;
   /** Sends dispatches to the Core. Supplied by the caller so the controller stays free
-   *  of network concerns. */
-  send: SendDispatch<Key, Action>;
+   *  of network concerns. Omit it for documents that take no dispatches. */
+  send?: SendDispatch<Key, Action>;
   /**
    * Converts an action that a caller dispatches or adds to a transaction into the form
    * the Core stores, against the cached doc that the actions before it produce. Undo
@@ -241,6 +251,8 @@ interface Pending<Action> {
   echo?: Action[];
   /** Fires when the echo is late. */
   deadline?: ReturnType<typeof setTimeout>;
+  /** Whether the entry is a create. */
+  create?: boolean;
 }
 
 /** The dispatch state of a doc that has pending entries. */
@@ -321,10 +333,10 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   private readonly params: Required<
     Omit<
       ControllerParams<Key, State, Action>,
-      "store" | "onEpoch" | "onStreamDown" | "encode"
+      "store" | "onEpoch" | "onStreamDown" | "encode" | "send"
     >
   > &
-    Pick<ControllerParams<Key, State, Action>, "encode">;
+    Pick<ControllerParams<Key, State, Action>, "encode" | "send">;
   // lastAppliedSeq tracks the highest broadcast sequence number applied for each key.
   // Echoes whose seq does not exceed this are stale and are dropped. A seq of 0 is
   // "unstamped" and always applies.
@@ -382,6 +394,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     // A doc with local edits or undo history must stay cached.
     this.docs.hold({
       held: () => [...this.rebases.keys(), ...this.queues.keys(), ...this.undos.keys()],
+      creating: () => this.creating(),
     });
     this.docs.intercept({
       base: (key) => (this.writing ? undefined : this.rebases.get(key)?.base),
@@ -528,7 +541,9 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         // A remake after a failed send can leave a batch with nothing to send.
         if (entry.actions.length > 0) {
           entry.epoch = this.epoch;
-          const added = await this.params.send(key, entry.actions, entry.dispatchKey);
+          const { send } = this.params;
+          if (send == null) throw new Error("these documents take no dispatches");
+          const added = await send(key, entry.actions, entry.dispatchKey);
           this.accept(key, entry.dispatchKey, added);
         }
         batch.members.forEach(({ result }) => result.resolve());
@@ -709,6 +724,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const r = this.rebases.get(key);
     const p = r?.pending.find((p) => p.dispatchKey === dispatchKey);
     if (r == null || p == null) return;
+    // A fetch that started before the Core held the doc no longer proves it gone.
+    if (p.create === true) this.docs.stampWrite(key);
     const echo = [...p.actions, ...added];
     p.echo = echo;
     if (added.length > 0) {
@@ -787,6 +804,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     targets: readonly string[],
     kindOverride?: string,
     remakeOf?: string,
+    follows = false,
   ): { rollback: destructor.Destructor; entryKey?: string } {
     if (targets.length === 0) return { rollback: destructor.NOOP };
     const undoableForward = forward.filter(this.params.isUndoable);
@@ -808,6 +826,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         this.params.coalesceWindow,
         this.params.stackCap,
         remakeOf != null,
+        follows,
       ),
       redo: [],
     }));
@@ -819,10 +838,19 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   private stackRecorder(
     key: Key,
     kind?: string,
+    follows = false,
   ): (applied: Applied<Action>) => destructor.Destructor {
     let entryKey: string | undefined;
     return ({ processed, inverse, targets }) => {
-      const recorded = this.record(key, processed, inverse, targets, kind, entryKey);
+      const recorded = this.record(
+        key,
+        processed,
+        inverse,
+        targets,
+        kind,
+        entryKey,
+        follows,
+      );
       entryKey ??= recorded.entryKey;
       return recorded.rollback;
     };
@@ -1033,9 +1061,21 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     return keys.filter((key) => {
       const current = this.docs.get(key);
       if (current == null) return false;
-      this.track(key, current, this.createPending(dispatchKey), current);
+      this.track(
+        key,
+        current,
+        { ...this.createPending(dispatchKey), create: true },
+        current,
+      );
       return true;
     });
+  }
+
+  /** Returns the keys of the cached docs whose create the Core has not answered. */
+  private creating(): Key[] {
+    return [...this.rebases]
+      .filter(([, r]) => r.pending.some((p) => p.create === true && p.echo == null))
+      .map(([key]) => key);
   }
 
   /**
@@ -1169,7 +1209,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         entry.actions.push(...arr);
         this.track(key, current, entry, next);
       },
-      commit: async () => {
+      commit: async ({ follows = false } = {}) => {
         if (done) return false;
         done = true;
         if (entry.actions.length === 0) return false;
@@ -1178,7 +1218,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         // Inverse must be computed against the pre-transaction snapshot so
         // undo restores to where the user started, not the last-add post-state.
         const { inverse, targets } = this.params.reduce(initial, actions);
-        const commitStack = this.stackRecorder(key, kind);
+        const commitStack = this.stackRecorder(key, kind, follows);
         const edit: Queued<State, Action> = {
           actions,
           rollback: commitStack({ processed: actions, inverse, targets }),

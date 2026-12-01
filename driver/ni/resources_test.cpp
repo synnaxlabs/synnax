@@ -98,6 +98,7 @@ Device scanned(const synnax::rack::Key rack, const bool simulated) {
     dev.key = simulated ? dev.resource_name : x::uuid::create().to_string();
     dev.model = "9205";
     dev.name = "NI 9205";
+    dev.location = "Dev" + dev.resource_name.substr(0, 4);
     return dev;
 }
 
@@ -137,8 +138,9 @@ TEST(FoundDevices, PutsModulesUnderTheirChassis) {
     ASSERT_EQ(devices.at(0).chassis, chassis_key);
     ASSERT_EQ(devices.at(0).serial, module.key);
     ASSERT_FALSE(devices.at(1).chassis.has_value());
-    ASSERT_EQ(devices.at(1).serial, "");
+    ASSERT_FALSE(devices.at(1).serial.has_value());
     ASSERT_EQ(devices.at(1).resource_name, standalone.resource_name);
+    ASSERT_EQ(devices.at(0).alias, module.location);
 }
 
 /// @brief it should store a scanned chassis and its module under it.
@@ -164,6 +166,23 @@ TEST(Resources, StoresChassisAndModule) {
     ));
     ASSERT_EQ(stored_module.chassis, stored_chassis.key);
     ASSERT_EQ(resources->stored_hardware(module).value().terminals.at(0), "PFI0");
+}
+
+/// @brief it should store the new alias of a device renamed in NI MAX on the next sync.
+TEST(Resources, StoresRenamedAlias) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    synnax::rack::Rack rack{.name = "ni_resources_rack"};
+    ASSERT_NIL(client->racks.create(rack));
+    auto dev = scanned(rack.key, false);
+    const auto resources = create_resources(client, rack.key);
+    ASSERT_NIL(resources->sync({dev}));
+    dev.location = "Renamed" + dev.resource_name.substr(0, 4);
+    ASSERT_NIL(resources->sync({dev}));
+    const auto stored = ASSERT_NIL_P(client->ni.devices.retrieve(
+        synnax::ni::device::Where{.serial = dev.key},
+        x::filter::one
+    ));
+    ASSERT_EQ(stored.alias, dev.location);
 }
 
 /// @brief it should track a device that a set signal carries.

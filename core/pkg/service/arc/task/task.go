@@ -279,7 +279,10 @@ func (t *impl) newDataRuntime(
 			nodes: make(map[string]*errorLog, len(t.prog.Program.Nodes)),
 		},
 	}
-	drt.state.nodes = node.New(t.prog.Program.IR)
+	var err error
+	if drt.state.nodes, err = node.New(t.prog.Program.IR); err != nil {
+		return dataRuntime{}, runtime.Dependencies{}, err
+	}
 	drt.state.channel = channels.NewProgramState(deps.ChannelDigests)
 	drt.state.series = series.NewProgramState()
 	drt.state.strings = strings.NewProgramState()

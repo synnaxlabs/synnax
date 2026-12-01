@@ -20,6 +20,11 @@ from synnax import rack as rack_, status as status_
 from synnax.resource import ID
 from x import filter
 
+ORDER_FIELD_NAME: Literal["name"] = "name"
+
+
+OrderField = Literal["name"]
+
 Key: TypeAlias = UUID
 
 
@@ -29,12 +34,15 @@ class Identity(BaseModel):
     Attributes:
         rack: Is the key of the rack the master runs on.
         interface: Is the network interface the master drives, such as eth0 or igh:0.
+        network_name: Is the name of the network that the user knows, such as Ethernet
+            2.
         slaves: Are the keys of the slaves on the bus, in bus order. A slave's position
             is its index.
     """
 
     rack: rack_.Key = Field(gt=0, le=4294967295)
     interface: str = Field(min_length=1)
+    network_name: str = ""
     slaves: list[UUID] = Field(default_factory=list)
 
 
@@ -46,6 +54,18 @@ class Configuration(BaseModel):
     """
 
     name: str = Field(min_length=1)
+
+
+class Order(BaseModel):
+    """Is a sort of masters.
+
+    Attributes:
+        field: Is the field to sort by. Records with equal values sort by key.
+        descending: Sorts from the greatest value to the least.
+    """
+
+    field: OrderField
+    descending: bool = False
 
 
 class StatusDetails(BaseModel):
@@ -106,9 +126,11 @@ class Cursor(BaseModel):
 
     Attributes:
         key: Is the key of the master at the position.
+        name: Is the name of the master at the position, when the order sorts by it.
     """
 
     key: Key
+    name: str | None = None
 
 
 class IdentityUpdate(Identity):
@@ -140,6 +162,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the masters to retrieve. An absent where selects all of them.
         search_term: Keeps the masters that match the term, closest match first.
+        order: Sorts the masters. An absent order sorts them by key.
         after: Starts the masters strictly past this position in their order.
         limit: Is the most masters to return.
         include_status: Includes the status of each record.
@@ -149,6 +172,7 @@ class RetrieveRequest(BaseModel):
 
     where: Where | None = None
     search_term: str = ""
+    order: Order | None = None
     after: Cursor | None = None
     limit: int | None = Field(default=None, ge=0, le=4294967295)
     include_status: bool = False
@@ -162,6 +186,8 @@ class Master(BaseModel):
         rack: Is the key of the rack the master runs on.
         name: Is a human-readable name for the master.
         interface: Is the network interface the master drives, such as eth0 or igh:0.
+        network_name: Is the name of the network that the user knows, such as Ethernet
+            2.
         slaves: Are the keys of the slaves on the bus, in bus order. A slave's position
             is its index.
         status: Is the current operational status of the master.
@@ -171,6 +197,7 @@ class Master(BaseModel):
     rack: rack_.Key = Field(ge=0, le=4294967295)
     name: str = Field(min_length=1)
     interface: str = Field(min_length=1)
+    network_name: str = ""
     slaves: list[UUID] = Field(default_factory=list)
     status: Status | None = None
 

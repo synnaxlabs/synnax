@@ -37,6 +37,11 @@ BYTE_ORDER_BIG_ENDIAN: Literal["big_endian"] = "big_endian"
 
 ByteOrder = Literal["little_endian", "big_endian"]
 
+ORDER_FIELD_NAME: Literal["name"] = "name"
+
+
+OrderField = Literal["name"]
+
 IMPORT_FORMAT_DBC: Literal["dbc"] = "dbc"
 
 IMPORT_FORMAT_CSV: Literal["csv"] = "csv"
@@ -99,6 +104,18 @@ class Poll(BaseModel):
     )
 
 
+class Order(BaseModel):
+    """Is a sort of icds.
+
+    Attributes:
+        field: Is the field to sort by. Records with equal values sort by key.
+        descending: Sorts from the greatest value to the least.
+    """
+
+    field: OrderField
+    descending: bool = False
+
+
 class ConstantTimestampDefault(BaseModel):
     """Is one fixed timestamp."""
 
@@ -107,7 +124,7 @@ class ConstantTimestampDefault(BaseModel):
 
 
 class NowTimestampDefault(BaseModel):
-    """Is the time of each read or write."""
+    """Is the time of each write. A read ignores it."""
 
     type: Literal["now"] = "now"
 
@@ -127,7 +144,7 @@ class ConstantUUIDDefault(BaseModel):
 
 
 class RandomUUIDDefault(BaseModel):
-    """Is a new random UUID for each read or write."""
+    """Is a new random UUID for each write. A read ignores it."""
 
     type: Literal["random"] = "random"
 
@@ -218,6 +235,28 @@ WriteValue = Annotated[
 ]
 
 
+class IntegerRawValue(BaseModel):
+    """Is a signed integer."""
+
+    type: Literal["integer"] = "integer"
+    value: payload_.Integer = Field(ge=-9223372036854775808, le=9223372036854775807)
+
+
+class UnsignedRawValue(BaseModel):
+    """Is an unsigned integer."""
+
+    type: Literal["unsigned"] = "unsigned"
+    value: payload_.Unsigned = Field(ge=0, le=18446744073709551615)
+
+
+# Is a raw value of an integer binary field. It matches a decoded value that is
+# the same number, whatever its variant.
+RawValue = Annotated[
+    IntegerRawValue | UnsignedRawValue,
+    Field(discriminator="type"),
+]
+
+
 class Where(BaseModel):
     """Is a filter that selects ICDs.
 
@@ -255,9 +294,11 @@ class Cursor(BaseModel):
 
     Attributes:
         key: Is the key of the icd at the position.
+        name: Is the name of the icd at the position, when the order sorts by it.
     """
 
     key: Key
+    name: str | None = None
 
 
 class BaseField(BaseModel):
@@ -308,32 +349,6 @@ class WriteBaseBinding(BaseModel):
     """
 
     field: FieldKey
-
-
-class CANIdentifier(BaseModel):
-    """Matches a CAN frame by arbitration identifier."""
-
-    type: Literal["can"] = "can"
-    id: int = Field(default=0, ge=0, le=4294967295)
-    extended: bool = False
-    fd: bool = False
-    bitrate_switched: bool = False
-    mask: int | None = Field(default=None, ge=0, le=4294967295)
-
-
-class FieldIdentifier(BaseModel):
-    """Matches a binary frame by the raw value of one of its fields."""
-
-    type: Literal["field"] = "field"
-    field: FieldKey
-    value: int = Field(default=0, ge=-2147483648, le=2147483647)
-
-
-# Selects which frames on a bus belong to a binary message.
-Identifier = Annotated[
-    CANIdentifier | FieldIdentifier,
-    Field(discriminator="type"),
-]
 
 
 class FloatJSONMatch(JSONBaseMatch):
@@ -442,12 +457,39 @@ Framing = Annotated[
 ]
 
 
+class CANIdentifier(BaseModel):
+    """Matches a CAN frame by arbitration identifier."""
+
+    type: Literal["can"] = "can"
+    id: int = Field(default=0, ge=0, le=4294967295)
+    extended: bool = False
+    fd: bool = False
+    bitrate_switched: bool = False
+    mask: int | None = Field(default=None, ge=0, le=4294967295)
+
+
+class FieldIdentifier(BaseModel):
+    """Matches a binary frame by the raw value of one of its fields."""
+
+    type: Literal["field"] = "field"
+    field: FieldKey
+    value: RawValue
+
+
+# Selects which frames on a bus belong to a binary message.
+Identifier = Annotated[
+    CANIdentifier | FieldIdentifier,
+    Field(discriminator="type"),
+]
+
+
 class RetrieveRequest(BaseModel):
     """Is a request to retrieve icds.
 
     Attributes:
         where: Selects the icds to retrieve. An absent where selects all of them.
         search_term: Keeps the icds that match the term, closest match first.
+        order: Sorts the icds. An absent order sorts them by key.
         after: Starts the icds strictly past this position in their order.
         limit: Is the most icds to return.
     """
@@ -456,6 +498,7 @@ class RetrieveRequest(BaseModel):
 
     where: Where | None = None
     search_term: str = ""
+    order: Order | None = None
     after: Cursor | None = None
     limit: int | None = Field(default=None, ge=0, le=4294967295)
 
@@ -637,8 +680,8 @@ class BytesJSONField(JSONBaseField):
     default: str | None = None
 
 
-# Is a field read from a JSON document. With no default, a read needs its value
-# and a write needs a channel.
+# Is a field read from a JSON document. With no default, or a now or random
+# default, a read needs its value. With no default, a write needs a channel.
 JSONField = Annotated[
     FloatJSONField
     | IntegerJSONField
@@ -690,6 +733,8 @@ class ReadEntry(BaseModel):
     """Reads the messages of one device on a serial port or a socket.
 
     Attributes:
+        key: Uniquely identifies the entry within the task.
+        disabled: Is true when the entry is excluded from the task.
         icd: Is the key of the ICD that holds the messages of the entry.
         messages: Are the messages the device sends. Each frame is read as the message
             whose match rule it meets.
@@ -697,9 +742,15 @@ class ReadEntry(BaseModel):
             its own.
     """
 
+    key: str = Field(default_factory=lambda: str(uuid4()))
+    disabled: bool = False
     icd: Key
     messages: list[ReadMessage] = Field(default_factory=list)
     poll: Poll | None = None
+
+    @_override
+    def __hash__(self) -> int:
+        return hash(self.key)
 
 
 class WriteMessage(BaseModel):

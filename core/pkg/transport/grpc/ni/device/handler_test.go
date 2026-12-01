@@ -56,7 +56,7 @@ var _ = Describe("Handler", func() {
 		) (device.CreateResponse, error) {
 			received = req
 			req.Devices[0].Key = key
-			return device.CreateResponse(req), nil
+			return device.CreateResponse{Devices: req.Devices}, nil
 		})
 		dev := svcdevice.Device{
 			Rack:         rack.NewKey(1, 2),
@@ -117,7 +117,7 @@ var _ = Describe("Handler", func() {
 		update := svcdevice.Update{Variant: svcdevice.IdentityUpdate{
 			Identity: svcdevice.Identity{
 				Rack:         rack.NewKey(1, 2),
-				Serial:       "01A",
+				Serial:       new("01A"),
 				ResourceName: "{GUID}",
 				Model:        "NI 9205",
 			},
@@ -139,9 +139,9 @@ var _ = Describe("Handler", func() {
 		transport.NIDeviceDispatch.BindHandler(func(
 			_ context.Context,
 			req device.DispatchRequest,
-		) (struct{}, error) {
+		) (device.DispatchResponse, error) {
 			received = req
-			return struct{}{}, nil
+			return device.DispatchResponse{}, nil
 		})
 		MustSucceed(grpcdevice.NewNIDeviceDispatchServiceClient(conn).Exec(
 			ctx,
@@ -165,8 +165,8 @@ var _ = Describe("Handler", func() {
 		transport.NIDeviceDispatch.BindHandler(func(
 			context.Context,
 			device.DispatchRequest,
-		) (struct{}, error) {
-			return struct{}{}, nil
+		) (device.DispatchResponse, error) {
+			return device.DispatchResponse{}, nil
 		})
 		Expect(grpcdevice.NewNIDeviceDispatchServiceClient(conn).Exec(
 			ctx,
@@ -214,7 +214,7 @@ var _ = Describe("Handler", func() {
 				req device.CreateRequest,
 			) (device.CreateResponse, error) {
 				req.Devices[0].Status = &svcdevice.Status{Variant: "bogus"}
-				return device.CreateResponse(req), nil
+				return device.CreateResponse{Devices: req.Devices}, nil
 			})
 			pbDev := MustSucceed(devicepb.DeviceToPB(svcdevice.Device{Key: uuid.New()}))
 			Expect(grpcdevice.NewNIDeviceCreateServiceClient(conn).Exec(

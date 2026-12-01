@@ -63,9 +63,9 @@ describe("Identity", () => {
     );
   });
 
-  it("should default the serial of simulated hardware to empty", () => {
+  it("should leave the serial of simulated hardware absent", () => {
     const { serial: _, ...simulated } = identity;
-    expect(ni.device.identityZ.parse(simulated).serial).toEqual("");
+    expect(ni.device.identityZ.parse(simulated).serial).toBeUndefined();
   });
 });
 
@@ -79,7 +79,7 @@ describe("Device", () => {
   };
 
   it("should parse a device without a serial", () => {
-    expect(ni.device.deviceZ.parse(device).serial).toEqual("");
+    expect(ni.device.deviceZ.parse(device).serial).toBeUndefined();
   });
 
   it.each(["resourceName", "model"])("should reject an empty %s", (field) => {
@@ -88,15 +88,15 @@ describe("Device", () => {
 });
 
 describe("hardwareZ", () => {
-  it.each([-1, Infinity, NaN])(
+  it.each([0, -1, Infinity, NaN])(
     "should reject a minimum analog input rate of %s",
     (rate) => {
       expect(() => ni.device.hardwareZ.parse({ aiMinRate: rate })).toThrow();
     },
   );
 
-  it("should default the minimum analog input rate to 0", () => {
-    expect(ni.device.hardwareZ.parse({}).aiMinRate).toBe(0);
+  it("should leave an absent minimum analog input rate absent", () => {
+    expect(ni.device.hardwareZ.parse({}).aiMinRate).toBeUndefined();
   });
 
   it.each([0, -1])("should reject a maximum analog input rate of %s", (rate) => {

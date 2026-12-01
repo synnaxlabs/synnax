@@ -42,6 +42,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/content"
+	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -66,6 +68,7 @@ var (
 
 func TestDriver(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service Driver Suite", SuiteConfig())
 }
 
@@ -241,10 +244,13 @@ func (f *mockFactory) ConfigureTask(
 	tsk, err := f.configureFunc(ctx, t)
 	// Real factories answer their own failures. Mirror that so specs exercise the
 	// acknowledgment contract in driver.Factory.
-	if err != nil && !errors.Is(err, driver.ErrTaskNotHandled) {
-		writeConfigFailure(ctx, t, cmdKey, err)
+	if err != nil {
+		if !errors.Is(err, driver.ErrTaskNotHandled) {
+			writeConfigFailure(ctx, t, cmdKey, err)
+		}
+		return nil, err
 	}
-	return tsk, err
+	return tsk, nil
 }
 
 // writeConfigFailure writes the status a factory owes for a failed configure.
@@ -281,3 +287,5 @@ func (t *mockTask) Stop(sendStatus bool) error {
 	}
 	return nil
 }
+
+var testSubject = control.Subject{Name: "test_writer"}

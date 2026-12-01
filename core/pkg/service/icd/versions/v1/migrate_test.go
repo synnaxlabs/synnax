@@ -12,6 +12,7 @@ package v1_test
 import (
 	"encoding/json/v2"
 	"io/fs"
+	"math"
 	"os"
 	"strings"
 	"uuid"
@@ -120,6 +121,44 @@ var _ = Describe("Migration", func() {
 					}}},
 				}},
 			}},
+		}))
+	})
+
+	It("Should lift the value of a stored field identifier", func(ctx SpecContext) {
+		db := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.ICD]{DB: db}))
+		field := v0Binary(payload.KindInteger)
+		m := binaryMessage(field)
+		m.Payload.Variant = v0.BinaryPayload{
+			Length: new(uint16(4)),
+			Identifier: &v0.Identifier{Variant: v0.FieldIdentifier{
+				Field: field.Key,
+				Value: -3,
+			}},
+			Fields: []v0.BinaryField{field},
+		}
+		old := v0.ICD{Key: uuid.New(), Name: "engine", Messages: []v0.Message{m}}
+		Expect(gorp.NewCreate[v0.Key, v0.ICD]().Entry(&old).Exec(ctx, db)).
+			To(Succeed())
+		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, v1.ICD]{
+			DB: db, Migrations: []gorp.Migration{v1.Migration},
+		}))
+		var got v1.ICD
+		Expect(gorp.NewRetrieve[v1.Key, v1.ICD]().
+			Where(gorp.MatchKeys[v1.Key, v1.ICD](old.Key)).
+			Entry(&got).Exec(ctx, db)).To(Succeed())
+		Expect(got.Messages[0].Payload).To(Equal(v1.Payload{
+			Variant: v1.BinaryPayload{
+				Length: new(uint16(4)),
+				Identifier: &v1.Identifier{Variant: v1.FieldIdentifier{
+					Field: field.Key,
+					Value: v1.RawValue{Variant: v1.IntegerRawValue{Value: -3}},
+				}},
+				Fields: []v1.BinaryField{{Variant: v1.IntegerBinaryField{
+					BinaryBaseField: v1BinaryBase(field),
+				}}},
+			},
 		}))
 	})
 
@@ -262,6 +301,41 @@ var _ = Describe("MigrateMessage", func() {
 			Variant: v1.UnsignedBinaryField{},
 		}),
 	)
+})
+
+var _ = Describe("MigrateIdentifier", func() {
+	DescribeTable(
+		"Should make the value of a field identifier the same signed integer",
+		func(ctx SpecContext, value int32) {
+			field := uuid.New()
+			old := v0.Identifier{
+				Variant: v0.FieldIdentifier{Field: field, Value: value},
+			}
+			Expect(MustSucceed(v1.MigrateIdentifier(ctx, old))).To(Equal(v1.Identifier{
+				Variant: v1.FieldIdentifier{
+					Field: field,
+					Value: v1.RawValue{
+						Variant: v1.IntegerRawValue{Value: payload.Integer(value)},
+					},
+				},
+			}))
+		},
+		Entry("the lowest int32", int32(math.MinInt32)),
+		Entry("zero", int32(0)),
+		Entry("the highest int32", int32(math.MaxInt32)),
+	)
+
+	It("Should keep each part of a CAN identifier", func(ctx SpecContext) {
+		can := v0.CANIdentifier{
+			ID:              0x18FEF100,
+			Extended:        true,
+			Fd:              true,
+			BitrateSwitched: true,
+			Mask:            new(uint32(0x1FFFFF00)),
+		}
+		Expect(MustSucceed(v1.MigrateIdentifier(ctx, v0.Identifier{Variant: can}))).
+			To(Equal(v1.Identifier{Variant: v1.CANIdentifier(can)}))
+	})
 })
 
 var _ = Describe("MigrateTextField", func() {

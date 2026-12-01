@@ -246,8 +246,10 @@ export const holdState = <C extends Task.Channel>(
   );
 };
 
+// A device without an identifier names its channels from an empty prefix, as a legacy
+// device with an empty identifier does.
 const identifierOf = (device: Device.View): string =>
-  channel.escapeInvalidName(device.identifier);
+  channel.escapeInvalidName(device.identifier ?? "");
 
 const named = (name: string, fallback: () => string): string =>
   primitive.isNonZero(name) ? name : fallback();

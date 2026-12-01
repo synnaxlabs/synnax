@@ -30,10 +30,11 @@ const sampled = (
   ...extra,
 });
 
-const shape = (fields: ICD.Reuse.Field[], present?: string): ICD.Reuse.Shape => ({
-  fields,
-  present,
-});
+const shape = (
+  fields: ICD.Reuse.Field[],
+  present?: string,
+  containers: string[] = [],
+): ICD.Reuse.Shape => ({ fields, containers, present });
 
 const message = (
   fields: icd.JSONField[],
@@ -61,11 +62,16 @@ describe("Reuse", () => {
       pointer,
       kind: "string",
       type: "string",
-      enum: [],
+      enumLabels: [],
       optional,
+      sample: '""',
     });
-    const inferredShape = (fields: json.InferredField[], present = -1): json.Shape =>
-      json.shapeZ.parse({ sources: [""], fields, index: -1, count: 2, present });
+    const inferredShape = (
+      fields: json.InferredField[],
+      present?: string,
+      containers: string[] = [],
+    ): json.Shape =>
+      json.shapeZ.parse({ sources: [""], fields, containers, count: 2, present });
 
     it("should give a field the value that every document holds", () => {
       const s = inferredShape([inferred("/kind"), inferred("/id")]);
@@ -96,8 +102,17 @@ describe("Reuse", () => {
       });
     });
 
+    it("should keep the containers that every document holds", () => {
+      const s = inferredShape([inferred("/id")], undefined, ["/faults", "/alarms"]);
+      const docs = [
+        { id: "a", faults: [1] },
+        { id: "b", faults: [], alarms: {} },
+      ];
+      expect(ICD.Reuse.shapeOf(s, docs).containers).toEqual(["/faults"]);
+    });
+
     it("should give the pointer of the field that tells the shape apart", () => {
-      const s = inferredShape([inferred("/id"), inferred("/fault")], 1);
+      const s = inferredShape([inferred("/id"), inferred("/fault")], "/fault");
       expect(ICD.Reuse.shapeOf(s, []).present).toBe("/fault");
       expect(
         ICD.Reuse.shapeOf(inferredShape([inferred("/id")]), []).present,
@@ -133,6 +148,23 @@ describe("Reuse", () => {
       });
       const rpm = sampled("/motor/rpm", "float");
       expect(fitOf(shape([rpm], "/motor/rpm"), m)?.message).toBe(m);
+    });
+
+    it("should fit a present rule at a container of the only shape of a source", () => {
+      const m = message([field("/temp", "float")], {
+        type: "present",
+        pointer: "/faults",
+      });
+      expect(fitOf(shape([temp], undefined, ["/faults"]), m)?.message).toBe(m);
+    });
+
+    it("should fit a present rule at a container beside the field that sets a shape apart", () => {
+      const m = message([field("/temp", "float")], {
+        type: "present",
+        pointer: "/faults",
+      });
+      const code = sampled("/code", "string");
+      expect(fitOf(shape([temp, code], "/code", ["/faults"]), m)?.message).toBe(m);
     });
 
     it("should not fit a present rule at a field that some documents lack", () => {
@@ -171,6 +203,14 @@ describe("Reuse", () => {
         field("/rpm", "float", { default: 0 }),
       ]);
       expect(fitOf(shape([temp]), m)?.message).toBe(m);
+    });
+
+    it("should not fit a field with a now default that the documents lack", () => {
+      const m = message([
+        field("/temp", "float"),
+        field("/at", "timestamp", { timeFormat: "unix_ms", default: { type: "now" } }),
+      ]);
+      expect(fitOf(shape([temp]), m)).toBeUndefined();
     });
 
     it("should not fit a field with no default that some documents lack", () => {

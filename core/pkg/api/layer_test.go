@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/batch"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
+	apiopcuaserver "github.com/synnaxlabs/synnax/pkg/api/opcua/server"
 	apisecret "github.com/synnaxlabs/synnax/pkg/api/secret"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -30,10 +31,15 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	labjackdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
+	nichassis "github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
+	nidevice "github.com/synnaxlabs/synnax/pkg/service/ni/device"
+	opcuaserver "github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -111,7 +117,7 @@ var _ = Describe("Layer", func() {
 			MustSucceed(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
 				{
 					"endpoint": "/group/create",
-					"payload": {"key": %[1]q, "name": "Batched", "scope": "project"}
+					"payload": {"groups": [{"key": %[1]q, "name": "Batched", "scope": "project"}]}
 				},
 				{
 					"endpoint": "/project/dispatch",
@@ -141,7 +147,7 @@ var _ = Describe("Layer", func() {
 			Expect(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
 				{
 					"endpoint": "/group/create",
-					"payload": {"key": %[1]q, "name": "Denied", "scope": "project"}
+					"payload": {"groups": [{"key": %[1]q, "name": "Denied", "scope": "project"}]}
 				},
 				{
 					"endpoint": "/project/dispatch",
@@ -184,7 +190,9 @@ var _ = Describe("Layer", func() {
 			MustSucceed(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
 				{
 					"endpoint": "/arc/directory/create",
-					"payload": {"parent": %[1]q, "directory": {"key": %[2]q, "name": "Batched"}}
+					"payload": {"directories": [
+						{"key": %[2]q, "name": "Batched", "parent": %[1]q}
+					]}
 				},
 				{
 					"endpoint": "/arc/dispatch",
@@ -212,7 +220,7 @@ var _ = Describe("Layer", func() {
 		Expect(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
 			{
 				"endpoint": "/group/create",
-				"payload": {"key": %[1]q, "name": "Discarded", "scope": "project"}
+				"payload": {"groups": [{"key": %[1]q, "name": "Discarded", "scope": "project"}]}
 			},
 			{
 				"endpoint": "/project/dispatch",
@@ -250,6 +258,111 @@ var _ = Describe("Layer", func() {
 		Expect(stored).To(HaveLen(2))
 		Expect(stored[0].Name).To(Equal(names[0]))
 		Expect(stored[1].Name).To(Equal(names[1]))
+	})
+
+	It("Should rename a LabJack device in a batch", func(ctx SpecContext) {
+		u := newUser(ctx, resource.TypeLabjackDevice, resource.TypeStatus)
+		d := labjackdevice.Device{
+			Rack:       svc.Rack.EmbeddedKey,
+			Name:       "T7-0001",
+			Serial:     470019999,
+			Connection: labjackdevice.ConnectionUSB,
+			Model:      labjackdevice.ModelT7,
+			Ports:      labjackdevice.Ports{Variant: labjackdevice.T7Ports{}},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.LabJack.Devices.NewWriter(tx).Create(ctx, &d)
+		})).To(Succeed())
+		MustSucceed(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
+			{"endpoint": "/labjack/device/dispatch", "payload": {"key": %q, "actions": [
+				{"type": "set", "set": {"path": ["name"], "value": "Batched"}}
+			]}}
+		]}`, d.Key)))
+		var stored labjackdevice.Device
+		Expect(svc.LabJack.Devices.NewRetrieve().
+			Where(labjackdevice.MatchKeys(d.Key)).
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		Expect(stored.Name).To(Equal("Batched"))
+	})
+
+	It("Should rename an NI chassis in a batch", func(ctx SpecContext) {
+		u := newUser(ctx, resource.TypeNIChassis, resource.TypeStatus)
+		c := nichassis.Chassis{
+			Rack:         svc.Rack.EmbeddedKey,
+			Name:         "PXIe-1071",
+			Serial:       uuid.New().String(),
+			ResourceName: uuid.New().String(),
+			Model:        "PXIe-1071",
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NI.Chassis.NewWriter(tx).Create(ctx, &c)
+		})).To(Succeed())
+		MustSucceed(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
+			{"endpoint": "/ni/chassis/dispatch", "payload": {"key": %q, "actions": [
+				{"type": "set", "set": {"path": ["name"], "value": "Batched"}}
+			]}}
+		]}`, c.Key)))
+		var stored nichassis.Chassis
+		Expect(svc.NI.Chassis.NewRetrieve().
+			Where(nichassis.MatchKeys(c.Key)).
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		Expect(stored.Name).To(Equal("Batched"))
+	})
+
+	It("Should rename an OPC UA server in a batch", func(ctx SpecContext) {
+		u := newUser(ctx, resource.TypeOPCUAServer, resource.TypeStatus)
+		var conn opcuaserver.Connection
+		conn.SetDefaults()
+		conn.Endpoint = "opc.tcp://boiler:4840"
+		s := opcuaserver.Server{
+			Rack:       svc.Rack.EmbeddedKey,
+			Name:       "Boiler PLC",
+			Connection: conn,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.OPCUA.Servers.NewWriter(tx).Create(ctx, &s)
+		})).To(Succeed())
+		res := MustSucceed(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
+			{"endpoint": "/opcua/server/dispatch", "payload": {"key": %q, "actions": [
+				{"type": "set", "set": {"path": ["name"], "value": "Batched"}}
+			]}}
+		]}`, s.Key)))
+		Expect(res.Responses).To(HaveLen(1))
+		Expect(
+			res.Responses[0],
+		).To(BeAssignableToTypeOf(apiopcuaserver.DispatchResponse{}))
+		var stored opcuaserver.Server
+		Expect(svc.OPCUA.Servers.NewRetrieve().
+			Where(opcuaserver.MatchKeys(s.Key)).
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		Expect(stored.Name).To(Equal("Batched"))
+	})
+
+	It("Should rename an NI device in a batch", func(ctx SpecContext) {
+		u := newUser(ctx, resource.TypeNIDevice, resource.TypeStatus)
+		d := nidevice.Device{
+			Rack:         svc.Rack.EmbeddedKey,
+			Name:         "Module",
+			ResourceName: uuid.New().String(),
+			Model:        "PXI-6255",
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NI.Devices.NewWriter(tx).Create(ctx, &d)
+		})).To(Succeed())
+		MustSucceed(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
+			{"endpoint": "/ni/device/dispatch", "payload": {"key": %q, "actions": [
+				{"type": "set", "set": {"path": ["name"], "value": "Batched"}}
+			]}}
+		]}`, d.Key)))
+		var stored nidevice.Device
+		Expect(svc.NI.Devices.NewRetrieve().
+			Where(nidevice.MatchKeys(d.Key)).
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		Expect(stored.Name).To(Equal("Batched"))
 	})
 
 	Describe("Dispatch entries", func() {
@@ -469,6 +582,84 @@ var _ = Describe("Layer", func() {
 			Expect(MustSucceed(retrieveICD(ctx, held.Key)).Name).To(Equal("Held"))
 		})
 	})
+
+	Describe("Enumeration entries", func() {
+		// retrieveEnumeration returns the enumeration with key, or the error of its
+		// retrieve.
+		retrieveEnumeration := func(
+			ctx context.Context,
+			key enumeration.Key,
+		) (enumeration.Enumeration, error) {
+			var e enumeration.Enumeration
+			err := svc.Enumeration.NewRetrieve().
+				Where(enumeration.MatchKeys(key)).
+				Entry(&e).
+				Exec(ctx, db)
+			return e, err
+		}
+		// createBody returns a batch that creates the enumeration with key and the ICD
+		// with icdKey, then runs the requests of rest.
+		createBody := func(key, icdKey uuid.UUID, rest string) string {
+			return fmt.Sprintf(`{"requests": [
+				{"endpoint": "/enumeration/create", "payload": {"enumerations": [
+					{"key": %[1]q, "name": "Valve states"}
+				]}},
+				{
+					"endpoint": "/icd/create",
+					"payload": {"icds": [{"key": %[2]q, "name": "Valves"}]}
+				}%[3]s
+			]}`, key, icdKey, rest)
+		}
+
+		It("Should create an enumeration and an ICD in one batch", func(
+			ctx SpecContext,
+		) {
+			u := newUser(ctx, resource.TypeEnumeration, resource.TypeICD)
+			key, icdKey := uuid.New(), uuid.New()
+			MustSucceed(execBatch(ctx, u, createBody(key, icdKey, "")))
+			Expect(MustSucceed(retrieveEnumeration(ctx, key)).Name).
+				To(Equal("Valve states"))
+			Expect(MustSucceed(svc.ICD.NewRetrieve().
+				Where(icd.MatchKeys(icdKey)).
+				Count(ctx, db))).To(Equal(1))
+		})
+
+		It("Should commit no enumeration when a later request fails", func(
+			ctx SpecContext,
+		) {
+			u := newUser(ctx, resource.TypeEnumeration, resource.TypeICD)
+			key, icdKey, missing := uuid.New(), uuid.New(), uuid.New()
+			Expect(execBatch(ctx, u, createBody(key, icdKey, fmt.Sprintf(`,
+				{"endpoint": "/icd/dispatch", "payload": {"key": %q, "actions": [
+					{"type": "set", "set": {"path": ["name"], "value": "Missing"}}
+				]}}`, missing)))).Error().To(SatisfyAll(
+				MatchError(query.ErrNotFound),
+				MatchError(fmt.Sprintf(
+					"requests.2: ICDS with keys [%s] not found: not found: query",
+					missing,
+				)),
+			))
+			Expect(retrieveEnumeration(ctx, key)).Error().
+				To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should refuse an enumeration create from a subject that cannot create "+
+			"enumerations", func(ctx SpecContext) {
+			u := newUser(ctx, resource.TypeICD)
+			key, icdKey := uuid.New(), uuid.New()
+			Expect(execBatch(ctx, u, createBody(key, icdKey, ""))).Error().
+				To(SatisfyAll(
+					MatchError(access.ErrDenied),
+					MatchError(ContainSubstring(
+						"%s cannot create %s",
+						u.ResourceID(),
+						enumeration.ResourceID(key),
+					)),
+				))
+			Expect(retrieveEnumeration(ctx, key)).Error().
+				To(MatchError(query.ErrNotFound))
+		})
+	})
 })
 
 var _ = Describe("NewLayer", func() {
@@ -515,8 +706,9 @@ var _ = Describe("BindTo", func() {
 		})).To(Succeed())
 		keys := channel.Keys{index.Key(), data.Key()}
 		w := MustSucceed(svc.Framer.OpenWriter(ctx, framer.WriterConfig{
-			Start: telem.SecondTS,
-			Keys:  keys,
+			Start:          telem.SecondTS,
+			Keys:           keys,
+			ControlSubject: testSubject,
 		}))
 		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 			telem.NewSeriesSecondsTSV(1, 2, 3),

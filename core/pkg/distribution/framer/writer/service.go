@@ -62,7 +62,9 @@ type Config struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	Sync *bool
-	// ControlSubject is an identifier for the writer.
+	// ControlSubject identifies the writer in control transfers.
+	//
+	// [REQUIRED] - The name is required. The key defaults to a new UUID.
 	ControlSubject control.Subject
 	// Keys are the channel keys to write to. At least one key must be provided. All
 	// Frames written to the Writer must have a array specified for each key, and all
@@ -97,8 +99,9 @@ type Config struct {
 	Mode Mode
 	// AutoIndex causes the writer to generate timestamps for any index channel in its
 	// Keys whose series is omitted from a Write frame. The first sample in each Write
-	// call is stamped with telem.Now(); remaining samples in the same call are spaced
-	// 1ns apart. A high-water mark guarantees strict monotonicity across Write calls.
+	// call is stamped with telem.Now(), or 1ns after Start or after the last auto stamp
+	// of the index when either is later; remaining samples in the same call are spaced
+	// 1ns apart.
 	//
 	// When AutoIndex is true and the caller's Keys reference data channels whose index
 	// channels are not also in Keys, those index channels are implicitly added to the
@@ -158,7 +161,6 @@ func (c Config) toStorage() cesium.WriterConfig {
 		EnableAutoCommit:         c.EnableAutoCommit,
 		AutoIndexPersistInterval: c.AutoIndexPersistInterval,
 		Sync:                     c.Sync,
-		AutoIndex:                c.AutoIndex,
 	}
 }
 
@@ -166,7 +168,9 @@ func (c Config) toStorage() cesium.WriterConfig {
 func (c Config) Validate() error {
 	v := validate.New("distribution.framer.writer")
 	v.NotEmptySlice("keys", c.Keys)
-	v.NotEmptyString("control_subject.key", c.ControlSubject.Key)
+	v.Exec(func() error {
+		return validate.PathedError(c.ControlSubject.Validate(), "control_subject")
+	})
 	v.NotNil("enable_auto_commit", c.EnableAutoCommit)
 	v.NotNil("sync", c.Sync)
 	v.NotNil("err_on_unauthorized", c.ErrOnUnauthorized)

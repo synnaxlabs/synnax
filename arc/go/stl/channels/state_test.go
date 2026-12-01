@@ -70,7 +70,7 @@ func newWriteNode(
 	if err != nil {
 		return nil, err
 	}
-	state := rnode.New(analyzed)
+	state := MustSucceed(rnode.New(analyzed))
 	sink, err := host.Create(rnode.Config{
 		Node: ir.Node{
 			Type:   "write",
@@ -156,7 +156,7 @@ func readSeries(s *channels.ProgramState, key uint32) (data, time []telem.Series
 	}
 	analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 	Expect(diagnostics.Ok()).To(BeTrue())
-	state := rnode.New(analyzed).Node("source")
+	state := MustSucceed(rnode.New(analyzed)).Node("source")
 	source := MustSucceed(MustSucceed(channels.NewHost(ctx, nil, s, nil)).Create(
 		rnode.Config{
 			Node: ir.Node{

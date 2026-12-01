@@ -158,6 +158,32 @@ var _ = Describe("Service", func() {
 			deleteChassis(ctx, res.Chassis[0].Key)
 		})
 
+		It("Should stamp the dispatch key onto the create broadcast", func(
+			ctx SpecContext,
+		) {
+			grantWrites(ctx, svc.Rack.EmbeddedKey)
+			next := testutil.StreamDispatchKeys(
+				ctx,
+				db,
+				svc,
+				"sy_ni_chassis_action_set",
+			)
+			res := MustSucceed(create(
+				testutil.AuthedCtx(ctx, u),
+				apichassis.CreateRequest{
+					Chassis: []chassis.Chassis{{
+						Rack:         svc.Rack.EmbeddedKey,
+						Name:         "Chassis",
+						ResourceName: uuid.New().String(),
+						Model:        "PXIe-1071",
+					}},
+					DispatchKey: "dk-create",
+				},
+			))
+			deleteChassis(ctx, res.Chassis[0].Key)
+			Expect(next()).To(Equal("dk-create"))
+		})
+
 		It("Should not echo a status the client sent", func(ctx SpecContext) {
 			grantWrites(ctx, svc.Rack.EmbeddedKey)
 			res := MustSucceed(create(
@@ -199,27 +225,18 @@ var _ = Describe("Service", func() {
 			)).Error().To(MatchError(ContainSubstring("name: required")))
 		})
 
-		It("Should replace an existing chassis", func(ctx SpecContext) {
+		It("Should refuse a chassis whose key exists", func(ctx SpecContext) {
 			d := createChassis(ctx)
 			grantWrites(ctx, d.Rack)
 			d.Name = "Replaced"
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),
 				apichassis.CreateRequest{Chassis: []chassis.Chassis{d}},
-			)).Error().ToNot(HaveOccurred())
-			Expect(retrieveChassis(ctx, d.Key).Name).To(Equal("Replaced"))
-		})
-
-		It("Should not replace a chassis without update access", func(
-			ctx SpecContext,
-		) {
-			d := createChassis(ctx)
-			d.Name = "Replaced"
-			Expect(create(
-				testutil.AuthedCtx(ctx, u),
-				apichassis.CreateRequest{Chassis: []chassis.Chassis{d}},
-			)).Error().To(MatchError(access.ErrDenied))
-			Expect(retrieveChassis(ctx, d.Key).Name).To(Equal("PXIe-1071"))
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("already exists")),
+			))
+			Expect(retrieveChassis(ctx, d.Key).Name).ToNot(Equal("Replaced"))
 		})
 	})
 

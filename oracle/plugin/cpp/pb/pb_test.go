@@ -210,8 +210,8 @@ var _ = Describe("C++ PB Plugin", func() {
 					"kind_set_to_proto(const ::x::filter::Set<std::string>& self) {",
 					"if (self.eq.has_value()) {\n        auto [v, err] = kind_to_pb(*self.eq);",
 					"if (pb.has_eq()) {\n        auto [v, err] = kind_from_pb(pb.eq());",
-					"if (self.eq.has_value()) pb.set_eq(static_cast<pb::Level>(*self.eq));",
-					"if (pb.has_eq()) cpp.eq = static_cast<Level>(pb.eq());",
+					"auto [v, err] = level_to_pb(*self.eq);",
+					"auto [v, err] = level_from_pb(pb.eq());",
 				)
 			},
 		)
@@ -661,7 +661,7 @@ var _ = Describe("C++ PB Plugin", func() {
 			)
 
 			It(
-				"Should return error for unrecognized int enum values",
+				"Should translate an int enum by name and refuse other values",
 				func() {
 					source := `
 					@cpp output "client/cpp/status"
@@ -677,10 +677,16 @@ var _ = Describe("C++ PB Plugin", func() {
 					}
 				`
 					resp := MustGenerate(source, "status", loader, pbPlugin)
-					content := MustContentOf(resp, "proto.gen.h")
-
-					// Int enum struct field backward conversion should check for errors
-					Expect(content).To(ContainSubstring("x::errors::Error"))
+					ExpectContent(resp, "proto.gen.h").
+						ToContain(
+							"kind_to_pb(const Kind cpp) {",
+							"case Kind::Known: return {pb::KIND_KNOWN,",
+							"std::pair<Kind, x::errors::Error> kind_from_pb(",
+							"case pb::KIND_UNKNOWN: return {Kind::Unknown,",
+							"\"unrecognized Kind protobuf value\"",
+							"auto [v, err] = kind_from_pb(pb.kind());",
+						).
+						ToNotContain("static_cast<Kind>", "unordered_map")
 				},
 			)
 
@@ -1414,6 +1420,34 @@ var _ = Describe("C++ PB Plugin", func() {
 				ExpectContent(resp, "proto.gen.h").
 					ToContain("to_proto()").
 					ToContain("from_proto")
+			})
+
+			It("Should include the proto header of a cross-namespace int enum", func() {
+				loader.Add("schemas/control", `
+					@cpp output "x/cpp/control"
+					@pb output "x/go/control/pb"
+
+					Concurrency enum {
+						exclusive = 0
+						shared = 1
+					}
+				`)
+				source := `
+					import "schemas/control"
+
+					@cpp output "client/cpp/task"
+					@pb output "core/pkg/service/task/pb"
+
+					Task struct {
+						concurrency control.Concurrency
+					}
+				`
+				resp := MustGenerate(source, "task", loader, pbPlugin)
+				ExpectContent(resp, "task/proto.gen.h").ToContain(
+					`#include "x/cpp/control/proto.gen.h"`,
+					"::x::control::concurrency_to_pb(this->concurrency)",
+					"::x::control::concurrency_from_pb(pb.concurrency())",
+				)
 			})
 
 			It(

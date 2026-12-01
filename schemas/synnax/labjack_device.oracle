@@ -15,6 +15,7 @@ import "schemas/x/patch"
 
 @cpp output "client/cpp/labjack/device"
 @go output  "core/pkg/service/labjack/device"
+@pb
 @py output  "client/py/synnax/labjack/device"
 @ts output  "client/ts/src/labjack/device"
 
@@ -389,6 +390,7 @@ Device struct {
     name              string       {
         @doc value         "is a human-readable name for the device."
         @filter
+        @index sorted
         @patch
         @search
         @validate required

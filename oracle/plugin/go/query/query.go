@@ -368,6 +368,11 @@ func (r retrieveInfo) needsSlices() bool {
 	}) || lo.SomeBy(r.NestedRefs, func(ref nestedRef) bool { return ref.usesSlices })
 }
 
+// needsMaps reports whether the generated code calls the maps package.
+func (r retrieveInfo) needsMaps() bool {
+	return lo.SomeBy(r.NestedRefs, func(ref nestedRef) bool { return ref.usesMaps })
+}
+
 // needsStrconv reports whether the generated code calls the strconv package.
 func (r retrieveInfo) needsStrconv() bool {
 	return lo.SomeBy(r.Refs, func(ref refInfo) bool { return ref.IsSlice }) ||
@@ -466,9 +471,10 @@ func generateRetrieveFile(
 		return nil, nil
 	}
 
+	// Every reference has a Retarget, which takes a context.
 	if lo.SomeBy(infos, func(i retrieveInfo) bool {
-		return !i.IndexesOnly || inlines(i.NestedRefs)
-	}) || lo.SomeBy(refRoots, func(r referencesInfo) bool { return inlines(r.Refs) }) {
+		return !i.IndexesOnly || i.HasRefs()
+	}) || lo.SomeBy(refRoots, func(r referencesInfo) bool { return len(r.Refs) > 0 }) {
 		imps.AddExternal("context")
 	}
 	imps.AddInternal(
@@ -491,6 +497,10 @@ func generateRetrieveFile(
 	if lo.SomeBy(infos, retrieveInfo.needsSlices) ||
 		lo.SomeBy(refRoots, referencesInfo.needsSlices) {
 		imps.AddExternal("slices")
+	}
+	if lo.SomeBy(infos, retrieveInfo.needsMaps) ||
+		lo.SomeBy(refRoots, referencesInfo.needsMaps) {
+		imps.AddExternal("maps")
 	}
 	if lo.SomeBy(infos, retrieveInfo.needsStrconv) ||
 		lo.SomeBy(refRoots, referencesInfo.needsStrconv) {
@@ -1336,8 +1346,14 @@ func newIndexes() indexes {
 			Detach: func(e *{{$ret.GoName}}, _ {{$ref.TargetType}}) { e.{{$ref.GoName}} = nil },
 {{- end}}
 {{- end}}
-			Retarget: func(e *{{$ret.GoName}}, to map[{{$ref.TargetType}}]{{$ref.TargetType}}) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *{{$ret.GoName}},
+				to map[{{$ref.TargetType}}]{{$ref.TargetType}},
+			) error {
 				{{$ref.RetargetBody -}}
+				return nil
 			},
 		}),
 {{- end}}
@@ -1746,8 +1762,14 @@ func {{$root.FuncName}}() []gorp.Reference[{{$root.KeyType}}, {{$root.GoName}}] 
 				{{.DetachBody -}}
 			},
 {{- end}}
-			Retarget: func(e *{{.EntryType}}, to map[{{.TargetType}}]{{.TargetType}}) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *{{.EntryType}},
+				to map[{{.TargetType}}]{{.TargetType}},
+			) error {
 				{{.RetargetBody -}}
+				return nil
 			},
 {{- if .InlineBody}}
 			Inline: func(

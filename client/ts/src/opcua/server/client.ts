@@ -30,8 +30,6 @@ import {
   type Server,
   serverZ,
   statusZ,
-  type Update,
-  updateZ,
 } from "@/opcua/server/types.gen";
 import {
   compareCursors,
@@ -51,11 +49,9 @@ export const ACTION_CHANNEL_NAME = "sy_opcua_server_action_set";
 
 type Stored = Omit<Server, "status">;
 
-const createReqZ = z.object({ servers: serverZ.array() });
+const createReqZ = z.object({ servers: serverZ.array(), dispatchKey: z.string() });
 const createResZ = z.object({ servers: serverZ.array() });
-const updateReqZ = z.object({ key: keyZ, update: updateZ });
 const deleteReqZ = z.object({ keys: keyZ.array() });
-const updateResZ = z.object({ server: serverZ });
 const emptyResZ = z.object({});
 
 const filterParamsZ = retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape);
@@ -104,7 +100,7 @@ export interface ClientConfig {
   statuses: status.Client;
 }
 
-/** Client creates, retrieves, updates, and deletes OPC UA servers. */
+/** Client creates, retrieves, dispatches to, and deletes OPC UA servers. */
 export class Client extends query.Retriever<
   typeof retrieveMultiParamsZ,
   Key,
@@ -198,10 +194,9 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Creates the servers, or replaces the servers whose keys exist. The Core gives each
-   * new server an unknown status.
-   * @throws {ValidationError} if a server is invalid, or if its rack, password, or
-   * certificates do not exist.
+   * Creates the servers. The Core gives each one an unknown status.
+   * @throws {ValidationError} if a server is invalid or its key exists, or if its rack,
+   * password, or certificates do not exist.
    */
   async create(server: New, opts?: query.WriteOptions): Promise<Server>;
   async create(servers: New[], opts?: query.WriteOptions): Promise<Server[]>;
@@ -211,41 +206,24 @@ export class Client extends query.Retriever<
   ): Promise<Server | Server[]> {
     const isSingle = !Array.isArray(servers);
     const normalized = array.toArray(servers).map((s) => serverZ.parse(s));
-    const apply = () => [this.store.set(normalized.map(stripStatus))];
-    const res = await query.optimistic({
-      rollbacks: apply(),
-      onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/opcua/server/create",
-          { servers: normalized },
-          createReqZ,
-          createResZ,
-        ),
-    });
+    const rollbacks = [this.store.set(normalized.map(stripStatus))];
+    const res = await this.dispatcher.create(
+      normalized.map(({ key }) => key),
+      async (dispatchKey) =>
+        await query.optimistic({
+          rollbacks,
+          onOptimistic: opts.onOptimistic,
+          commit: async () =>
+            await this.cfg.unary.send(
+              "/opcua/server/create",
+              { servers: normalized, dispatchKey },
+              createReqZ,
+              createResZ,
+            ),
+        }),
+    );
     this.store.set(res.servers.map(stripStatus));
     return isSingle ? res.servers[0] : res.servers;
-  }
-
-  /**
-   * Writes one field group to the server and keeps the other as stored. The update
-   * replaces the whole group, so a field it leaves out is cleared, such as the writes
-   * of a configuration update that carries only reads.
-   * @returns the server as the Core stored it, without its status.
-   * @throws {NotFoundError} if the server does not exist.
-   * @throws {ValidationError} if the update is invalid.
-   */
-  async update(key: Key, update: Update): Promise<Server> {
-    const { server } = await this.cfg.unary.send(
-      "/opcua/server/update",
-      { key, update },
-      updateReqZ,
-      updateResZ,
-    );
-    // The reply replaces the cached server, even when an older stream set arrived
-    // during the request.
-    this.store.set([stripStatus(server)]);
-    return server;
   }
 
   /**

@@ -204,6 +204,24 @@ describe("actions.Controller", () => {
       expect(controller.hasPending("k")).toBe(false);
     });
 
+    it("rejects and rolls back a dispatch when the controller has no send", async () => {
+      const docs = new query.Table<string, Doc>({ onError: () => {} });
+      const controller = new actions.Controller<string, Doc, Action>({
+        store: docs,
+        onError: () => {},
+        onEpoch: () => () => {},
+        onStreamDown: () => () => {},
+        reduce: reducer,
+      });
+      prime(docs, "k", { a: 0 });
+      await expect(controller.dispatch("k", [set("a", 1)])).rejects.toThrow(
+        "these documents take no dispatches",
+      );
+      expect(docs.get("k")).toEqual({ values: { a: 0 } });
+      expect(controller.hasUndo("k")).toBe(false);
+      expect(controller.hasPending("k")).toBe(false);
+    });
+
     it("keeps a foreign change that lands before a failed send", async () => {
       const { send, calls } = createHeldSend();
       const { docs, controller } = setupStore({ send });
@@ -933,6 +951,29 @@ describe("actions.Controller", () => {
         { type: "set", key: "a", value: 1 },
         { type: "set", key: "a", value: 0 },
       ]);
+    });
+
+    it("joins a commit that follows to the entry before it", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0, b: 0 });
+      await controller.dispatch("k", [set("a", 1)]);
+      const tx = controller.transaction("k");
+      tx.add(set("b", 2));
+      expect(await tx.commit({ follows: true })).toBe(true);
+      const r = controller.prepareUndo("k");
+      expect(r?.actions).toEqual([set("b", 0), set("a", 0)]);
+      r?.commit();
+      expect(controller.hasUndo("k")).toBe(false);
+    });
+
+    it("keeps a commit that does not follow apart from the entry before it", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0, b: 0 });
+      await controller.dispatch("k", [set("a", 1)]);
+      const tx = controller.transaction("k");
+      tx.add(set("b", 2));
+      await tx.commit();
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("b", 0)]);
     });
 
     it("returns false from commit when no actions were added", async () => {
@@ -2029,6 +2070,37 @@ describe("actions.Controller", () => {
       expect(docs.get("k")?.rules).toBe(rules);
     });
 
+    it("keeps a doc through a reconcile that runs before the create commits", async () => {
+      const { docs, controller } = setupStore({ fetch: async () => [] });
+      prime(docs, "k", { a: 0 });
+      const created = Promise.withResolvers<string>();
+      const done = controller.create(["k"], async () => await created.promise);
+      const dispatched = controller.dispatch("k", [set("a", 1)]);
+      await docs.reconcile();
+      created.resolve("created");
+      await done;
+      await dispatched;
+      expect(docs.get("k")?.values).toEqual({ a: 1 });
+    });
+
+    it("keeps a doc when the create reply lands before a reconcile reply", async () => {
+      const fetched = Promise.withResolvers<Array<Doc & { key: string }>>();
+      const { docs, controller } = setupStore({
+        fetch: async () => await fetched.promise,
+      });
+      prime(docs, "k", { a: 0 });
+      const created = Promise.withResolvers<string>();
+      const done = controller.create(["k"], async () => await created.promise);
+      const dispatched = controller.dispatch("k", [set("a", 1)]);
+      const reconciled = docs.reconcile();
+      created.resolve("created");
+      await done;
+      fetched.resolve([]);
+      await reconciled;
+      await dispatched;
+      expect(docs.get("k")?.values).toEqual({ a: 1 });
+    });
+
     it("removes the pending create and rethrows when the send fails", async () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });
@@ -2130,6 +2202,15 @@ describe("actions.Controller", () => {
         { type: "create", doc: { values: { a: 0 } } },
       ]);
       expect(controller.hasPending("k")).toBe(false);
+      expect(docs.get("k")).toEqual({ values: { a: 0 } });
+    });
+
+    it("keeps a doc through a reconcile that runs before the batch commits", async () => {
+      const { docs, controller } = setupStore({ fetch: async () => [] });
+      prime(docs, "k", { a: 0 });
+      const req = controller.createRequest("/c", ["k"], payload);
+      req.apply();
+      await docs.reconcile();
       expect(docs.get("k")).toEqual({ values: { a: 0 } });
     });
 

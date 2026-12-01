@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
@@ -541,6 +542,15 @@ public:
         // A child's own path is its prefix without the separator.
         if (path.empty() && full_path.ends_with('.')) full_path.pop_back();
         this->errors->push_back({{"path", full_path}, {"message", message}});
+    }
+
+    /// @returns true if an error is bound to the field at the given path.
+    [[nodiscard]] bool field_has_err(const std::string &path) const {
+        if (this->errors == nullptr) return false;
+        const auto full_path = path_prefix + path;
+        return std::ranges::any_of(*this->errors, [&](const json &err) {
+            return err["path"] == full_path;
+        });
     }
 
     /// @returns true if the parser has accumulated no errors, false otherwise.

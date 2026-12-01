@@ -285,7 +285,8 @@ type Layer struct {
 	// LabJack owns the LabJack devices and the stored configuration records of the
 	// LabJack task types.
 	LabJack *labjack.Service
-	// Modbus owns the stored configuration records of the Modbus task types.
+	// Modbus owns the Modbus servers and the stored configuration records of the
+	// Modbus task types.
 	Modbus *modbus.Service
 	// EtherCAT owns the EtherCAT masters, slaves, and stored configuration records of
 	// the EtherCAT task types.
@@ -293,7 +294,8 @@ type Layer struct {
 	// HTTP owns the HTTP servers and the stored configuration records of the HTTP task
 	// types.
 	HTTP *http.Service
-	// Kafka owns the stored configuration records of the Kafka task types.
+	// Kafka owns the Kafka clusters and the stored configuration records of the Kafka
+	// task types.
 	Kafka *kafka.Service
 	// Serial owns the stored configuration records of the serial task types.
 	Serial *serial.Service
@@ -310,9 +312,11 @@ type Layer struct {
 	// PagerDuty owns the stored configuration records of the pagerduty_alert task
 	// type.
 	PagerDuty *pdruntime.Service
-	// MQTT owns the stored configuration records of the MQTT task types.
+	// MQTT owns the MQTT brokers and the stored configuration records of the MQTT task
+	// types.
 	MQTT *mqtt.Service
-	// Sift owns the stored configuration records of the Sift task types.
+	// Sift owns the Sift environments and the stored configuration records of the Sift
+	// task types.
 	Sift *sift.Service
 	// File owns the stored configuration records of the file browser task type.
 	File *file.Service
@@ -372,6 +376,7 @@ func (l *Layer) Run(ctx context.Context) error {
 	g.Go(func() error { return l.Certificate.Run(ctx) })
 	g.Go(func() error { return l.Rack.Run(ctx) })
 	g.Go(func() error { return l.Metrics.Run(ctx) })
+	g.Go(func() error { return l.Framer.Run(ctx) })
 	return g.Wait()
 }
 
@@ -1013,6 +1018,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.Modbus, err = modbus.OpenService(ctx, modbus.ServiceConfig{
 		Instrumentation: cfg.Child("modbus"),
 		DB:              cfg.Distribution.DB,
+		Status:          l.Status,
+		Signals:         l.Signals,
 	}); !ok(err, l.Modbus) {
 		return nil, err
 	}
@@ -1041,6 +1048,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
 		ICD:             l.ICD,
+		Status:          l.Status,
+		Secret:          l.Secret,
+		Certificate:     l.Certificate,
+		Rack:            l.Rack,
+		Signals:         l.Signals,
 	}); !ok(err, l.Kafka) {
 		return nil, err
 	}
@@ -1104,12 +1116,22 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
 		ICD:             l.ICD,
+		Status:          l.Status,
+		Secret:          l.Secret,
+		Certificate:     l.Certificate,
+		Rack:            l.Rack,
+		Signals:         l.Signals,
 	}); !ok(err, l.MQTT) {
 		return nil, err
 	}
 	if l.Sift, err = sift.OpenService(ctx, sift.ServiceConfig{
 		Instrumentation: cfg.Child("sift"),
 		DB:              cfg.Distribution.DB,
+		Status:          l.Status,
+		Secret:          l.Secret,
+		Certificate:     l.Certificate,
+		Rack:            l.Rack,
+		Signals:         l.Signals,
 	}); !ok(err, l.Sift) {
 		return nil, err
 	}
@@ -1140,6 +1162,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Configs:         taskConfigs,
 		MatchArcs:       l.ArcTask.MatchArcs,
 		ICDUses:         l.ICD.Uses,
+		RackOf:          rack.Of,
 		// An Arc task holds a key and hash pointing at an Arc document, so it has no
 		// file form of its own, and the Arc service owns the "arc" file type.
 		ImExExcluded: []string{arctask.Type},
@@ -1194,10 +1217,13 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeGroup:           l.Group.Resources(),
 			resource.TypeHTTPServer:      l.HTTP.Servers.Resources(),
 			resource.TypeICD:             l.ICD.Resources(),
+			resource.TypeKafkaCluster:    l.Kafka.Clusters.Resources(),
 			resource.TypeLabel:           l.Label.Resources(),
 			resource.TypeLabjackDevice:   l.LabJack.Devices.Resources(),
 			resource.TypeLineplot:        l.LinePlot.Resources(),
 			resource.TypeLog:             l.Log.Resources(),
+			resource.TypeMqttBroker:      l.MQTT.Brokers.Resources(),
+			resource.TypeModbusServer:    l.Modbus.Servers.Resources(),
 			resource.TypeNIChassis:       l.NI.Chassis.Resources(),
 			resource.TypeNIDevice:        l.NI.Devices.Resources(),
 			resource.TypeNode:            l.Node.Resources(),
@@ -1211,6 +1237,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeSchematic:       l.Schematic.Resources(),
 			resource.TypeSchematicSymbol: l.Schematic.Symbol.Resources(),
 			resource.TypeSecret:          l.Secret.Resources(),
+			resource.TypeSiftEnvironment: l.Sift.Environments.Resources(),
 			resource.TypeStatus:          l.Status.Resources(),
 			resource.TypeTable:           l.Table.Resources(),
 			resource.TypeTask:            l.Task.Resources(),
@@ -1319,6 +1346,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Instrumentation: cfg.Child("kafka"),
 		DB:              cfg.Distribution.DB,
 		Device:          l.Device,
+		Clusters:        l.Kafka.Clusters,
+		Secret:          l.Secret,
+		Certificate:     l.Certificate,
 		Channel:         l.Channel,
 		Framer:          l.Framer,
 		Status:          l.Status,
@@ -1345,6 +1375,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Device:          l.Device,
 		Status:          l.Status,
 		Secret:          l.Secret,
+		Environments:    l.Sift.Environments,
+		Certificate:     l.Certificate,
 		Ranger:          l.Ranger,
 		Channel:         l.Channel,
 		Framer:          l.Framer,

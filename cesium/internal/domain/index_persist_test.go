@@ -36,8 +36,11 @@ type hookedFS struct {
 
 func (fs *hookedFS) Open(name string, flag int) (xfs.File, error) {
 	f, err := fs.FS.Open(name, flag)
-	if err != nil || name != "index.domain" {
-		return f, err
+	if err != nil {
+		return nil, err
+	}
+	if name != "index.domain" {
+		return f, nil
 	}
 	return &hookedFile{File: f, fs: fs}, nil
 }
@@ -166,6 +169,37 @@ var _ = Describe("Index Persist", Ordered, func() {
 						)).To(HaveLen(3))
 					},
 				)
+			})
+
+			Describe("DB Persist", func() {
+				It("Should write the commits of an open writer to the index file", func(
+					ctx SpecContext,
+				) {
+					w := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
+						Start:                    10 * telem.SecondTS,
+						EnableAutoCommit:         new(true),
+						AutoIndexPersistInterval: telem.Hour,
+					}))
+					MustSucceed(w.Write([]byte{10, 11}))
+					Expect(w.Commit(ctx, 11*telem.SecondTS+1, nil)).To(Succeed())
+					// persisted reads what a DB opened on the same files sees.
+					persisted := func() []byte {
+						GinkgoHelper()
+						probe := MustSucceed(domain.Open(domain.Config{
+							FS:              fs,
+							FileSize:        5 * telem.Byte,
+							Instrumentation: PanicLogger(),
+						}))
+						defer func() { Expect(probe.Close()).To(Succeed()) }()
+						return MustSucceed(
+							testutil.ReadDomain(ctx, probe, telem.TimeRangeMax),
+						)
+					}
+					Expect(persisted()).To(BeEmpty())
+					Expect(db.Persist()).To(Succeed())
+					Expect(persisted()).To(Equal([]byte{10, 11}))
+					Expect(w.Close()).To(Succeed())
+				})
 			})
 
 			Describe("Happy path", func() {
@@ -723,4 +757,37 @@ var _ = Describe("Index Persist", Ordered, func() {
 			})
 		})
 	}
+})
+
+var _ = Describe("Writer Persist", func() {
+	It("Should write the index, so that a DB opened on the files sees each commit "+
+		"before it", func(ctx SpecContext) {
+		fs := xfs.NewMem()
+		open := func() *domain.DB {
+			GinkgoHelper()
+			return MustOpen(domain.Open(domain.Config{
+				FS:              fs,
+				Instrumentation: PanicLogger(),
+			}))
+		}
+		stored := func() []byte {
+			GinkgoHelper()
+			db := open()
+			defer func() { Expect(db.Close()).To(Succeed()) }()
+			return MustSucceed(testutil.ReadDomain(ctx, db, telem.TimeRangeMax))
+		}
+		db := open()
+		w := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
+			End:                      20 * telem.SecondTS,
+			EnableAutoCommit:         new(true),
+			AutoIndexPersistInterval: telem.Hour,
+		}))
+		Expect(w.SetStart(10 * telem.SecondTS)).To(Succeed())
+		MustSucceed(w.Write([]byte{1, 2}))
+		Expect(w.Commit(ctx, 12*telem.SecondTS, nil)).To(Succeed())
+		Expect(w.Persist()).To(Succeed())
+		Expect(stored()).To(Equal([]byte{1, 2}))
+		Expect(w.Close()).To(Succeed())
+		Expect(db.Close()).To(Succeed())
+	})
 })

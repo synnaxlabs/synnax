@@ -34,8 +34,6 @@ describe("ICD.parseDefault", () => {
     ["bytes", "AQI=", "AQI="],
     ["boolean", "True", true],
     ["boolean", "false", false],
-    ["timestamp", "now", { type: "now" }],
-    ["uuid", "Random", { type: "random" }],
     ["uuid", UUID, { type: "constant", value: UUID }],
     ["json", '{"a":1}', '{"a":1}'],
   ] as const)(
@@ -76,8 +74,11 @@ describe("ICD.parseDefault", () => {
     ["unsigned", "-1", "Enter a whole number of 0 or more."],
     ["bytes", "not base64", "Enter base64."],
     ["boolean", "yes", "Enter true or false."],
-    ["timestamp", "soon", "Enter now or a date."],
-    ["uuid", "pump", "Enter random or a UUID."],
+    ["timestamp", "soon", "Enter a date."],
+    // A read fills only from a constant, so the text never spells a generated default.
+    ["timestamp", "now", "Enter a date."],
+    ["uuid", "pump", "Enter a UUID."],
+    ["uuid", "Random", "Enter a UUID."],
     ["json", "{", "Enter JSON."],
   ] as const)("should refuse a %s field the text %j", (type, text, message) => {
     expect(() => ICD.parseDefault(fieldOf(type), text)).toThrow(message);

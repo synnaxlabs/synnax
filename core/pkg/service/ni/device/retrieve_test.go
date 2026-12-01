@@ -59,7 +59,8 @@ var _ = Describe("Retrieve", func() {
 			return device.Device{
 				Rack:         racks.EmbeddedKey,
 				Name:         name,
-				Serial:       uuid.New().String(),
+				Alias:        name + "Mod1",
+				Serial:       new(uuid.New().String()),
 				ResourceName: uuid.New().String(),
 				Model:        "PXI-6255",
 			}
@@ -90,6 +91,55 @@ var _ = Describe("Retrieve", func() {
 		It("Should match the name in its exact case", func(ctx SpecContext) {
 			q := svc.NewRetrieve().Where(device.MatchNames("AMBER"))
 			Expect(names(ctx, q)).To(BeEmpty())
+		})
+	})
+
+	Describe("MatchAliases", func() {
+		It("Should keep the devices with the given aliases", func(ctx SpecContext) {
+			q := svc.NewRetrieve().Where(device.MatchAliases("ValveMod1", "amberMod1"))
+			Expect(names(ctx, q)).To(ConsistOf("Valve", "amber"))
+		})
+
+		It("Should find a device by its alias after a rename", func(ctx SpecContext) {
+			Expect(retrieveDB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Update(ctx, breaker.Key, func(
+					d device.Device,
+				) (device.Device, error) {
+					d.Alias = "BreakerMod2"
+					return d, nil
+				})
+			})).To(Succeed())
+			Expect(names(
+				ctx,
+				svc.NewRetrieve().Where(device.MatchAliases("BreakerMod2")),
+			)).To(ConsistOf("Breaker"))
+			Expect(names(
+				ctx,
+				svc.NewRetrieve().Where(device.MatchAliases("BreakerMod1")),
+			)).To(BeEmpty())
+		})
+	})
+
+	Describe("MatchHasSerial", func() {
+		BeforeEach(func(ctx SpecContext) {
+			Expect(retrieveDB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Update(ctx, breaker.Key, func(
+					d device.Device,
+				) (device.Device, error) {
+					d.Serial = nil
+					return d, nil
+				})
+			})).To(Succeed())
+		})
+
+		It("Should keep the devices that hold a serial", func(ctx SpecContext) {
+			q := svc.NewRetrieve().Where(device.MatchHasSerial(true))
+			Expect(names(ctx, q)).To(ConsistOf("Valve", "amber"))
+		})
+
+		It("Should keep the devices that hold no serial", func(ctx SpecContext) {
+			q := svc.NewRetrieve().Where(device.MatchHasSerial(false))
+			Expect(names(ctx, q)).To(ConsistOf("Breaker"))
 		})
 	})
 

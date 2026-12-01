@@ -15,7 +15,7 @@ rules. Nobody watches this session, so do not ask questions.
 4. Keep each change mechanical. Change behavior only to remove the fault the theme
    names, such as a race. Never change stored shapes or wire formats, never bump
    versions, and never hand-edit generated code.
-5. Before you open a PR, look for an open PR or Linear issue on the same finding
+5. Before you open a PR, look for an open PR on the same finding
    (`gh pr list --search "<words>"`). Skip a finding that already has one.
 6. Before you push, run the format check, the lint, and the tests of each package you
    touched. Push only when they pass.
@@ -34,8 +34,7 @@ change such code as a side effect of a cleanup. In your report, write only
 
 - Branch: `agent/nightly-<theme>-<short-slug>`.
 - Title: `[<package>] Sentence case description`, as in
-  `[gorp] Remove the flaky create allocation test`. Use `SY-####: ...` when a Linear
-  issue covers the finding.
+  `[gorp] Remove the flaky create allocation test`.
 - Body: fill `.github/pull_request_template.md`. Write `None` for the Linear issue when
   there is none. Say what changed and why in one short paragraph.
 - Label: `review/bot`. Use `review/human` instead when the change touches a user-facing

@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/node"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -380,8 +381,9 @@ var _ = Describe("Metrics", func() {
 				)
 			})).To(Succeed())
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Start: telem.Now(),
-				Keys:  []channel.Key{indexCh.Key(), dataCh.Key()},
+				Start:          telem.Now(),
+				Keys:           []channel.Key{indexCh.Key(), dataCh.Key()},
+				ControlSubject: testSubject,
 			}))
 			now := telem.Now()
 			fr := frame.NewUnary(indexCh.Key(), telem.NewSeriesV(now, now+telem.MillisecondTS, now+2*telem.MillisecondTS)).
@@ -413,7 +415,7 @@ var _ = Describe("Metrics", func() {
 			}))
 			sCtx, cancel := signal.WithCancel(ctx)
 			DeferCleanup(cancel)
-			requests, responses = confluence.Attach(streamer)
+			requests, responses = confluencetestutil.Attach(streamer)
 			streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 		})
 		AfterEach(func() {

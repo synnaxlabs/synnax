@@ -264,22 +264,42 @@ var _ = Describe("Group", Ordered, func() {
 		})
 	})
 
-	Describe("Ancestors", func() {
+	Describe("MatchAncestorsOf", func() {
+		ancestorsOf := func(ctx SpecContext, keys ...group.Key) []group.Group {
+			GinkgoHelper()
+			var res []group.Group
+			Expect(svc.NewRetrieve().
+				Where(group.MatchAncestorsOf(keys...)).
+				Entries(&res).
+				Exec(ctx, db)).To(Succeed())
+			return res
+		}
+
 		It(
-			"Should return every group above the given groups once",
+			"Should match every group above the given groups once",
 			func(ctx SpecContext) {
 				root := create(ctx, "root", nil)
 				mid := create(ctx, "mid", &root)
 				a := create(ctx, "a", &mid)
 				b := create(ctx, "b", &mid)
-				Expect(group.Ancestors(ctx, db, a.Key, b.Key)).
-					To(ConsistOf(mid, root))
+				Expect(ancestorsOf(ctx, a.Key, b.Key)).To(ConsistOf(mid, root))
 			},
 		)
 
-		It("Should return nothing for a top-level group", func(ctx SpecContext) {
+		It("Should leave out a given group above another", func(ctx SpecContext) {
+			root := create(ctx, "given-root", nil)
+			mid := create(ctx, "given-mid", &root)
+			leaf := create(ctx, "given-leaf", &mid)
+			Expect(ancestorsOf(ctx, leaf.Key, mid.Key)).To(ConsistOf(root))
+		})
+
+		It("Should match nothing for a top-level group", func(ctx SpecContext) {
 			g := create(ctx, "lonely", nil)
-			Expect(group.Ancestors(ctx, db, g.Key)).To(BeEmpty())
+			Expect(ancestorsOf(ctx, g.Key)).To(BeEmpty())
+		})
+
+		It("Should match nothing for a missing group", func(ctx SpecContext) {
+			Expect(ancestorsOf(ctx, uuid.New())).To(BeEmpty())
 		})
 	})
 
@@ -340,7 +360,10 @@ var _ = Describe("Group", Ordered, func() {
 			top       *resource.ID
 		)
 		Expect(db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-			if ancestors, err = group.Ancestors(ctx, snap, leaf.Key); err != nil {
+			if err = svc.NewRetrieve().
+				Where(group.MatchAncestorsOf(leaf.Key)).
+				Entries(&ancestors).
+				Exec(ctx, snap); err != nil {
 				return err
 			}
 			if children, err = svc.Children(ctx, snap, mid.Key); err != nil {

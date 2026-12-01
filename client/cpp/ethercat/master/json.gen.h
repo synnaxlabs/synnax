@@ -45,6 +45,7 @@ inline Master Master::parse(x::json::Parser parser) {
         .rack = parser.field<::synnax::rack::Key>("rack"),
         .name = parser.required_field<std::string>("name"),
         .interface = parser.required_field<std::string>("interface"),
+        .network_name = parser.field<std::string>("network_name", ""),
         .slaves = parser.field<std::vector<x::uuid::UUID>>(
             "slaves",
             std::vector<x::uuid::UUID>{}
@@ -59,6 +60,7 @@ inline x::json::json Master::to_json() const {
     j["rack"] = this->rack;
     j["name"] = this->name;
     j["interface"] = this->interface;
+    j["network_name"] = this->network_name;
     {
         auto arr = x::json::json::array();
         for (const auto &item: this->slaves)
@@ -99,6 +101,7 @@ inline Identity Identity::parse(x::json::Parser parser) {
     return Identity{
         .rack = parser.required_field<::synnax::rack::Key>("rack"),
         .interface = parser.required_field<std::string>("interface"),
+        .network_name = parser.field<std::string>("network_name", ""),
         .slaves = parser.field<std::vector<x::uuid::UUID>>(
             "slaves",
             std::vector<x::uuid::UUID>{}
@@ -110,6 +113,7 @@ inline x::json::json Identity::to_json() const {
     x::json::json j = x::json::json::object();
     j["rack"] = this->rack;
     j["interface"] = this->interface;
+    j["network_name"] = this->network_name;
     {
         auto arr = x::json::json::array();
         for (const auto &item: this->slaves)
@@ -134,12 +138,28 @@ inline x::json::json Configuration::to_json() const {
 inline Cursor Cursor::parse(x::json::Parser parser) {
     return Cursor{
         .key = parser.field<Key>("key"),
+        .name = parser.field<std::optional<std::string>>("name"),
     };
 }
 
 inline x::json::json Cursor::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key.to_json();
+    if (this->name.has_value()) j["name"] = *this->name;
+    return j;
+}
+
+inline Order Order::parse(x::json::Parser parser) {
+    return Order{
+        .field = parser.field<std::string>("field"),
+        .descending = parser.field<bool>("descending", false),
+    };
+}
+
+inline x::json::json Order::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["field"] = this->field;
+    j["descending"] = this->descending;
     return j;
 }
 
@@ -147,6 +167,7 @@ inline RetrieveRequest RetrieveRequest::parse(x::json::Parser parser) {
     return RetrieveRequest{
         .where = parser.field<std::optional<Where>>("where"),
         .search_term = parser.field<std::string>("search_term", ""),
+        .order = parser.field<std::optional<Order>>("order"),
         .after = parser.field<std::optional<Cursor>>("after"),
         .limit = parser.field<std::optional<std::uint32_t>>("limit"),
         .include_status = parser.field<bool>("include_status", false),
@@ -157,6 +178,7 @@ inline x::json::json RetrieveRequest::to_json() const {
     x::json::json j = x::json::json::object();
     if (this->where.has_value()) j["where"] = this->where->to_json();
     j["search_term"] = this->search_term;
+    if (this->order.has_value()) j["order"] = this->order->to_json();
     if (this->after.has_value()) j["after"] = this->after->to_json();
     if (this->limit.has_value()) j["limit"] = *this->limit;
     j["include_status"] = this->include_status;

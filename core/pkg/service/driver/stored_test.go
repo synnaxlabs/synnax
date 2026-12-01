@@ -38,8 +38,9 @@ var _ = Describe("LastStored", func() {
 	write := func(ctx SpecContext, seconds ...telem.TimeStamp) {
 		GinkgoHelper()
 		w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-			Keys:  channel.Keys{index.Key()},
-			Start: seconds[0] * telem.SecondTS,
+			Keys:           channel.Keys{index.Key()},
+			Start:          seconds[0] * telem.SecondTS,
+			ControlSubject: testSubject,
 		}))
 		Expect(w.Write(frame.NewMulti(
 			channel.Keys{index.Key()},

@@ -134,7 +134,7 @@ WhereInput = TypedDict(
         "is_index": filter.BoolInput,
         "internal": filter.BoolInput,
         "virtual": bool,
-        "path": filter.Set[str],
+        "path": filter.SetInput[str],
         "groups": group_.Key | list[group_.Key],
         "grouped": bool,
     },
@@ -289,7 +289,7 @@ class New(BaseModel):
     concurrency: control.Concurrency = control.Concurrency.exclusive
     status: Status | None = Field(default=None, exclude=True)
     group: group_.Key | None = None
-    path: str | None = None
+    path: str | None = Field(default=None, exclude=True)
 
     @_override
     def __hash__(self) -> int:

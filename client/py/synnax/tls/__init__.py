@@ -10,15 +10,21 @@
 from synnax.tls.types_gen import (
     TLS,
     CertificateAuthorityServerTrust,
+    PlaintextTransport,
     ServerTrust,
     SystemRootsServerTrust,
+    TLSTransport,
+    Transport,
     ValidationDisabledServerTrust,
 )
 
 __all__ = [
     "TLS",
     "CertificateAuthorityServerTrust",
+    "PlaintextTransport",
     "ServerTrust",
     "SystemRootsServerTrust",
+    "TLSTransport",
+    "Transport",
     "ValidationDisabledServerTrust",
 ]

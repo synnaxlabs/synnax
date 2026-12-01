@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/signal"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -42,6 +43,7 @@ var _ = Describe("Signals", Ordered, func() {
 		channelSvc *channel.Service
 		framerSvc  *framer.Service
 		rackSvc    *rack.Service
+		svc        *master.Service
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -81,7 +83,7 @@ var _ = Describe("Signals", Ordered, func() {
 			Channel: channelSvc,
 			Framer:  node.Framer,
 		}))
-		MustOpen(master.OpenService(ctx, master.ServiceConfig{
+		svc = MustOpen(master.OpenService(ctx, master.ServiceConfig{
 			DB:      node.DB,
 			Status:  stat,
 			Signals: sigs,
@@ -103,7 +105,7 @@ var _ = Describe("Signals", Ordered, func() {
 			Keys:        channel.Keys{ch.Key()},
 			SendOpenAck: true,
 		}))
-		requests, responses := confluence.Attach(streamer, 2)
+		requests, responses := confluencetestutil.Attach(streamer, 2)
 		sCtx, cancel := signal.Isolated()
 		shutdown := signal.NewHardShutdown(sCtx, cancel)
 		streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -156,5 +158,104 @@ var _ = Describe("Signals", Ordered, func() {
 			Type: resource.TypeEtherCATMaster,
 			Key:  key.String(),
 		}))
+	})
+
+	newMaster := func() master.Master {
+		return master.Master{
+			Rack:      rackSvc.EmbeddedKey,
+			Name:      "Bus",
+			Interface: "e" + uuid.New().String()[:8],
+		}
+	}
+	type scopedFrame struct {
+		Key         uuid.UUID `json:"key"`
+		DispatchKey string    `json:"dispatch_key"`
+		Actions     []struct {
+			Type string `json:"type"`
+			Set  struct {
+				Path  []string `json:"path"`
+				Value any      `json:"value"`
+			} `json:"set"`
+		} `json:"actions"`
+	}
+	receive := func(acts confluence.Outlet[framer.StreamerResponse]) scopedFrame {
+		GinkgoHelper()
+		var res framer.StreamerResponse
+		Eventually(acts.Outlet(), 5*time.Second).Should(Receive(&res))
+		var scoped scopedFrame
+		for sample := range res.Frame.SeriesAt(0).Samples() {
+			Expect(json.Unmarshal(sample, &scoped)).To(Succeed())
+		}
+		return scoped
+	}
+
+	It("Should publish create and dispatched actions with their dispatch key", func(
+		ctx SpecContext,
+	) {
+		m := newMaster()
+		acts := openStreamer(ctx, "sy_ethercat_master_action_set")
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &m)
+		})).To(Succeed())
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Delete(ctx, m.Key)
+			})).To(Succeed())
+		})
+		created := receive(acts)
+		Expect(created.Key).To(Equal(m.Key))
+		Expect(created.Actions).To(HaveLen(1))
+		Expect(created.Actions[0].Type).To(Equal("create"))
+		apply := func(name string) error {
+			return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).WithDispatchKey("dk-1").Apply(
+					ctx,
+					m.Key,
+					master.NewSetAction(master.SetPayload{
+						Path:  []string{"name"},
+						Value: name,
+					}),
+				)
+			})
+		}
+		Expect(apply("")).To(MatchError(ContainSubstring("name")))
+		Consistently(acts.Outlet(), 500*time.Millisecond).ShouldNot(Receive())
+		Expect(apply("Renamed")).To(Succeed())
+		applied := receive(acts)
+		Expect(applied.Key).To(Equal(m.Key))
+		Expect(applied.DispatchKey).To(Equal("dk-1"))
+	})
+
+	It("Should publish a group update as set actions", func(ctx SpecContext) {
+		m := newMaster()
+		acts := openStreamer(ctx, "sy_ethercat_master_action_set")
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &m)
+		})).To(Succeed())
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Delete(ctx, m.Key)
+			})).To(Succeed())
+		})
+		Expect(receive(acts).Actions[0].Type).To(Equal("create"))
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).ApplyUpdate(ctx, m.Key, master.Update{
+				Variant: master.IdentityUpdate{Identity: master.Identity{
+					Rack:      m.Rack,
+					Interface: m.Interface,
+				}},
+			})
+		})).To(Succeed())
+		applied := receive(acts)
+		Expect(applied.Key).To(Equal(m.Key))
+		paths := make([]string, len(applied.Actions))
+		for i, a := range applied.Actions {
+			Expect(a.Type).To(Equal("set"))
+			paths[i] = a.Set.Path[0]
+			if paths[i] == "slaves" {
+				Expect(a.Set.Value).To(Equal([]any{}))
+			}
+		}
+		Expect(paths).To(ConsistOf("rack", "interface", "network_name", "slaves"))
 	})
 })

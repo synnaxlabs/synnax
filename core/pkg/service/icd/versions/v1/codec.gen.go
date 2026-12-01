@@ -486,6 +486,83 @@ func (icd *ICD) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (iv Identifier) EncodeOrc(w *orc.Writer) error {
+	switch v := iv.Variant.(type) {
+	case CANIdentifier:
+		w.String("can")
+		w.Uint32(uint32(v.ID))
+		w.Bool(v.Extended)
+		w.Bool(v.Fd)
+		w.Bool(v.BitrateSwitched)
+		if v.Mask != nil {
+			w.Bool(true)
+			w.Uint32(uint32(*v.Mask))
+		} else {
+			w.Bool(false)
+		}
+	case FieldIdentifier:
+		w.String("field")
+		w.Write(v.Field[:])
+		if err := v.Value.EncodeOrc(w); err != nil {
+			return err
+		}
+	default:
+		return errors.Newf("Identifier: nil or unknown variant %T", iv.Variant)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (iv *Identifier) DecodeOrc(r *orc.Reader) error {
+	tag, err := r.StringBytes()
+	if err != nil {
+		return err
+	}
+	switch string(tag) {
+	case "can":
+		var v CANIdentifier
+		if v.ID, err = r.Uint32(); err != nil {
+			return err
+		}
+		if v.Extended, err = r.Bool(); err != nil {
+			return err
+		}
+		if v.Fd, err = r.Bool(); err != nil {
+			return err
+		}
+		if v.BitrateSwitched, err = r.Bool(); err != nil {
+			return err
+		}
+		{
+			present, err := r.Bool()
+			if err != nil {
+				return err
+			}
+			if present {
+				var hv uint32
+				if hv, err = r.Uint32(); err != nil {
+					return err
+				}
+				v.Mask = &hv
+			}
+		}
+		iv.Variant = v
+	case "field":
+		var v FieldIdentifier
+		if _, err := r.Read(v.Field[:]); err != nil {
+			return err
+		}
+		if err = v.Value.DecodeOrc(r); err != nil {
+			return err
+		}
+		iv.Variant = v
+	default:
+		return errors.Newf("Identifier: unknown variant %q", tag)
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (jsonf JSONField) EncodeOrc(w *orc.Writer) error {
 	switch v := jsonf.Variant.(type) {
 	case FloatJSONField:
@@ -1326,6 +1403,54 @@ func (p *Poll) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (rv RawValue) EncodeOrc(w *orc.Writer) error {
+	switch v := rv.Variant.(type) {
+	case IntegerRawValue:
+		w.String("integer")
+		w.Int64(int64(v.Value))
+	case UnsignedRawValue:
+		w.String("unsigned")
+		w.Uint64(uint64(v.Value))
+	default:
+		return errors.Newf("RawValue: nil or unknown variant %T", rv.Variant)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (rv *RawValue) DecodeOrc(r *orc.Reader) error {
+	tag, err := r.StringBytes()
+	if err != nil {
+		return err
+	}
+	switch string(tag) {
+	case "integer":
+		var v IntegerRawValue
+		{
+			rawV, err := r.Int64()
+			if err != nil {
+				return err
+			}
+			v.Value = payload.Integer(rawV)
+		}
+		rv.Variant = v
+	case "unsigned":
+		var v UnsignedRawValue
+		{
+			rawV, err := r.Uint64()
+			if err != nil {
+				return err
+			}
+			v.Value = payload.Unsigned(rawV)
+		}
+		rv.Variant = v
+	default:
+		return errors.Newf("RawValue: unknown variant %q", tag)
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (rb ReadBinding) EncodeOrc(w *orc.Writer) error {
 	w.Write(rb.Field[:])
 	w.Uint32(uint32(rb.Channel))
@@ -1372,6 +1497,8 @@ func (rb *ReadBinding) DecodeOrc(r *orc.Reader) error {
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (re ReadEntry) EncodeOrc(w *orc.Writer) error {
+	w.String(re.Key)
+	w.Bool(re.Disabled)
 	w.Write(re.ICD[:])
 	w.Bool(re.Messages != nil)
 	if re.Messages != nil {
@@ -1395,6 +1522,13 @@ func (re ReadEntry) EncodeOrc(w *orc.Writer) error {
 
 // DecodeOrc reads the value from r in the Orc binary format.
 func (re *ReadEntry) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if re.Key, err = r.String(); err != nil {
+		return err
+	}
+	if re.Disabled, err = r.Bool(); err != nil {
+		return err
+	}
 	if _, err := r.Read(re.ICD[:]); err != nil {
 		return err
 	}

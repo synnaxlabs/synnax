@@ -44,7 +44,6 @@ import (
 
 type (
 	Arc = arc.Arc
-	Key = arc.Key
 )
 
 // ServiceConfig is the configuration for the Arc API service.
@@ -221,16 +220,22 @@ func (s *Service) Delete(
 // edits.
 type DispatchRequest = actions.DispatchRequest[arc.Key, arc.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[arc.Action]
+
 // Dispatch applies the action sequence to the arc in tx. Subscribers to the arc action
 // signals receive the sequence after the transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+) (DispatchResponse, error) {
+	return actions.NoneAdded[arc.Action](
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 type (
@@ -418,7 +423,10 @@ func (s *Service) LSP(
 					Allowed(ctx, subject, access.ActionRetrieve)
 				return err
 			})
-			return allowed, err
+			if err != nil {
+				return nil, err
+			}
+			return allowed, nil
 		},
 		Rename: func(ctx context.Context, key channel.Key, name string) error {
 			// The LSP renames with a context of its own, which holds no request

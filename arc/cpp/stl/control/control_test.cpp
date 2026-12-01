@@ -26,12 +26,12 @@ struct TestSetup {
 
     TestSetup(const uint8_t auth_value, const uint32_t channel):
         ir(build_ir(auth_value, channel)),
-        state(
-            std::make_shared<runtime::state::State>(
+        state(ASSERT_NIL_P(
+            runtime::state::State::open(
                 runtime::state::Config{.ir = ir, .channels = {}},
                 runtime::errors::noop_handler
             )
-        ) {}
+        )) {}
 
     [[nodiscard]] runtime::state::Node make_node() const {
         return ASSERT_NIL_P(this->state->node("set_auth"));
@@ -100,9 +100,11 @@ stl::testutil::Fixture const_config(const uint8_t value, const uint32_t channel)
 
 /// @brief returns a state used only to buffer authority changes.
 std::shared_ptr<runtime::state::State> auth_state() {
-    return std::make_shared<runtime::state::State>(
-        runtime::state::Config{.ir = ir::IR{}, .channels = {}},
-        runtime::errors::noop_handler
+    return ASSERT_NIL_P(
+        runtime::state::State::open(
+            runtime::state::Config{.ir = ir::IR{}, .channels = {}},
+            runtime::errors::noop_handler
+        )
     );
 }
 

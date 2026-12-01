@@ -91,14 +91,14 @@ type browseResult struct {
 	Truncated bool `json:"truncated"`
 }
 
-// browseTopics returns the topics of the cluster of props, other than internal topics,
+// browseTopics returns the topics of the cluster of conn, other than internal topics,
 // sorted by name. It fails as the connect test does when the cluster does not answer.
-func browseTopics(ctx context.Context, props Properties) ([]browsedTopic, error) {
-	props, err := reachCluster(ctx, props)
+func browseTopics(ctx context.Context, conn connection) ([]browsedTopic, error) {
+	conn, err := reachCluster(ctx, conn)
 	if err != nil {
 		return nil, err
 	}
-	cl, details, err := openCluster(ctx, props, nil)
+	cl, details, err := openCluster(ctx, conn, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -133,7 +133,7 @@ func browseTopics(ctx context.Context, props Properties) ([]browsedTopic, error)
 			measureTopic(&topics[i], starts, ends, recent, configs)...,
 		)
 	}
-	if err = fetchNewest(ctx, props, topics, newest); err != nil {
+	if err = fetchNewest(ctx, conn, topics, newest); err != nil {
 		return nil, err
 	}
 	return topics, nil
@@ -198,7 +198,7 @@ func measureTopic(
 // format of each of topics.
 func fetchNewest(
 	ctx context.Context,
-	props Properties,
+	conn connection,
 	topics []browsedTopic,
 	newest []fetchRange,
 ) error {
@@ -206,7 +206,7 @@ func fetchNewest(
 	for i, t := range topics {
 		index[t.Name] = i
 	}
-	errs, err := fetch(ctx, props, newest, func(r *kgo.Record) {
+	errs, err := fetch(ctx, conn, newest, func(r *kgo.Record) {
 		t := &topics[index[r.Topic]]
 		if ts := telem.NewTimeStamp(r.Timestamp); ts > t.Newest {
 			t.Newest, t.Format = ts, formatOf(r.Value)
@@ -243,16 +243,16 @@ func (d topicDetail) readable() bool {
 		slices.Contains(d.operations, kadm.OpAll)
 }
 
-// openCluster opens a client to the cluster of props, and returns it with
+// openCluster opens a client to the cluster of conn, and returns it with
 // describeTopics of topics. The cluster gets the time that the connect test gives it to
 // answer, and openCluster fails as the connect test does. The caller closes the client.
 func openCluster(
 	ctx context.Context,
-	props Properties,
+	conn connection,
 	topics []string,
 ) (*kgo.Client, map[string]topicDetail, error) {
 	var auth authHook
-	cl, err := openClient(props, kgo.WithHooks(&auth))
+	cl, err := conn.open(kgo.WithHooks(&auth))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -266,7 +266,7 @@ func openCluster(
 	if ctx.Err() != nil {
 		return nil, nil, err
 	}
-	return nil, nil, clusterFailure(props, &auth, err)
+	return nil, nil, clusterFailure(conn, &auth, err)
 }
 
 // describeTopics returns the metadata of topics, or of every topic that the client may
@@ -427,7 +427,8 @@ type sampleResult struct {
 	Topics []sampledTopic `json:"topics"`
 	// Truncated is true when the answer leaves out records to fit in 1 MiB of JSON, or
 	// when the sample left out records past 16 MiB of record keys, values, and headers.
-	// The shapes come from every record that the sample holds.
+	// A newest sample also sets it when a partition holds records older than the ones
+	// it reads. The shapes come from every record that the sample holds.
 	Truncated bool `json:"truncated"`
 }
 
@@ -439,7 +440,7 @@ type sampleResult struct {
 // driver.Fit keeps, and the shapes come from every record held.
 func sampleTopics(
 	ctx context.Context,
-	props Properties,
+	conn connection,
 	args sampleArgs,
 ) (sampleResult, error) {
 	if err := validateSampleTopics(args.Topics); err != nil {
@@ -447,11 +448,11 @@ func sampleTopics(
 	}
 	count := int64(cmp.Or(args.Count, defaultSampleCount))
 	count = min(max(count, 1), maxSampleCount)
-	props, err := reachCluster(ctx, props)
+	conn, err := reachCluster(ctx, conn)
 	if err != nil {
 		return sampleResult{}, err
 	}
-	cl, details, err := openCluster(ctx, props, args.Topics)
+	cl, details, err := openCluster(ctx, conn, args.Topics)
 	if err != nil {
 		return sampleResult{}, err
 	}
@@ -472,13 +473,8 @@ func sampleTopics(
 			errs[topic] = err
 		}
 	}
-	records, full, err := fetchSamples(
-		ctx,
-		props,
-		sampleRanges(partitions, count, args.Newest),
-		args.Newest,
-		errs,
-	)
+	ranges, older := sampleRanges(partitions, count, args.Newest)
+	records, full, err := fetchSamples(ctx, conn, ranges, args.Newest, errs)
 	if err != nil {
 		return sampleResult{}, err
 	}
@@ -494,9 +490,9 @@ func sampleTopics(
 		}
 		rs := records[t.Topic]
 		slices.SortFunc(rs, order)
-		if args.Newest {
+		if args.Newest && int64(len(rs)) > count {
 			// Each partition reads at least one record, so a topic can hold more.
-			rs = rs[:min(int64(len(rs)), count)]
+			rs, older = rs[:count], true
 		}
 		sampled[i] = shapeTopic(t, rs)
 	}
@@ -507,7 +503,7 @@ func sampleTopics(
 	for i := range res.Topics {
 		res.Topics[i].Records = kept[i]
 	}
-	res.Truncated = truncated || full
+	res.Truncated = truncated || full || older
 	return res, nil
 }
 
@@ -560,7 +556,7 @@ func newSampleResult(
 // errs and reports whether it left out records.
 func fetchSamples(
 	ctx context.Context,
-	props Properties,
+	conn connection,
 	batches [][]fetchRange,
 	newest bool,
 	errs map[string]error,
@@ -617,7 +613,7 @@ func fetchSamples(
 		}
 	}
 	for _, ranges := range batches {
-		failed, err := fetch(ctx, props, ranges, hold)
+		failed, err := fetch(ctx, conn, ranges, hold)
 		if err != nil {
 			return nil, false, err
 		}
@@ -729,14 +725,19 @@ func newSampledRecord(r *kgo.Record) sampledRecord {
 // sampleRanges splits count records of each topic among its partitions, and the records
 // of each partition among up to sampleWindows windows spread evenly from its start to
 // its end. When newest is true, each partition reads one window of at least one of its
-// newest records. Each element of topics holds the partitionRanges of one topic. A
-// partition gives one range to each window it reads.
-func sampleRanges(topics [][]fetchRange, count int64, newest bool) [][]fetchRange {
+// newest records, and older is true when a window starts after its partition's start.
+// Each element of topics holds the partitionRanges of one topic. A partition gives one
+// range to each window it reads.
+func sampleRanges(
+	topics [][]fetchRange,
+	count int64,
+	newest bool,
+) (ranges [][]fetchRange, older bool) {
 	windows, least := int64(sampleWindows), int64(0)
 	if newest {
 		windows, least = 1, 1
 	}
-	ranges := make([][]fetchRange, windows)
+	ranges = make([][]fetchRange, windows)
 	for _, partitions := range topics {
 		n := int64(len(partitions))
 		for i, p := range partitions {
@@ -745,13 +746,14 @@ func sampleRanges(topics [][]fetchRange, count int64, newest bool) [][]fetchRang
 				budget++
 			}
 			budget = max(budget, least)
+			older = older || (newest && p.to-p.from > budget)
 			for w, r := range partitionWindows(p.from, p.to, budget, windows) {
 				r.topic, r.partition = p.topic, p.partition
 				ranges[w] = append(ranges[w], r)
 			}
 		}
 	}
-	return ranges
+	return ranges, older
 }
 
 // partitionWindows splits budget records of the offsets from start to end into up to
@@ -799,7 +801,7 @@ type fetchRange struct {
 // error.
 func fetch(
 	ctx context.Context,
-	props Properties,
+	conn connection,
 	ranges []fetchRange,
 	visit func(*kgo.Record),
 ) (map[string]error, error) {
@@ -810,8 +812,7 @@ func fetch(
 	}
 	// A range of a topic written in transactions can end on a control record, so the
 	// client keeps them to see that the range is read.
-	cl, err := openClient(
-		props,
+	cl, err := conn.open(
 		kgo.ConsumePartitions(offsets),
 		kgo.FetchMaxWait(fetchMaxWait),
 		kgo.KeepControlRecords(),

@@ -37,16 +37,19 @@ const (
 type OrderField int32
 
 const (
-	OrderField_ORDER_FIELD_NAME OrderField = 0
+	OrderField_ORDER_FIELD_UNSPECIFIED OrderField = 0
+	OrderField_ORDER_FIELD_NAME        OrderField = 1
 )
 
 // Enum value maps for OrderField.
 var (
 	OrderField_name = map[int32]string{
-		0: "ORDER_FIELD_NAME",
+		0: "ORDER_FIELD_UNSPECIFIED",
+		1: "ORDER_FIELD_NAME",
 	}
 	OrderField_value = map[string]int32{
-		"ORDER_FIELD_NAME": 0,
+		"ORDER_FIELD_UNSPECIFIED": 0,
+		"ORDER_FIELD_NAME":        1,
 	}
 )
 
@@ -178,7 +181,7 @@ func (x *Order) GetField() OrderField {
 	if x != nil {
 		return x.Field
 	}
-	return OrderField_ORDER_FIELD_NAME
+	return OrderField_ORDER_FIELD_UNSPECIFIED
 }
 
 func (x *Order) GetDescending() bool {
@@ -352,10 +355,11 @@ const file_core_pkg_api_certificate_pb_certificate_proto_rawDesc = "" +
 	"\x06_afterB\b\n" +
 	"\x06_limit\"[\n" +
 	"\x10RetrieveResponse\x12G\n" +
-	"\fcertificates\x18\x01 \x03(\v2#.service.certificate.pb.CertificateR\fcertificates*\"\n" +
+	"\fcertificates\x18\x01 \x03(\v2#.service.certificate.pb.CertificateR\fcertificates*?\n" +
 	"\n" +
-	"OrderField\x12\x14\n" +
-	"\x10ORDER_FIELD_NAME\x10\x00B\xc9\x01\n" +
+	"OrderField\x12\x1b\n" +
+	"\x17ORDER_FIELD_UNSPECIFIED\x10\x00\x12\x14\n" +
+	"\x10ORDER_FIELD_NAME\x10\x01B\xc9\x01\n" +
 	"\x16com.api.certificate.pbB\x10CertificateProtoP\x01Z3github.com/synnaxlabs/synnax/pkg/api/certificate/pb\xa2\x02\x03ACP\xaa\x02\x12Api.Certificate.Pb\xca\x02\x12Api\\Certificate\\Pb\xe2\x02\x1eApi\\Certificate\\Pb\\GPBMetadata\xea\x02\x14Api::Certificate::Pbb\x06proto3"
 
 var (

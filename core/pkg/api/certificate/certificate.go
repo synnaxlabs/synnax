@@ -221,6 +221,10 @@ func (s *Service) fillUses(
 // so the sender recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[certificate.Key, certificate.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are the PEM changes that
+// the Core broadcasts in place of each replace.
+type DispatchResponse = actions.DispatchResponse[certificate.Action]
+
 // Dispatch applies the action sequence to the target certificate atomically.
 // Subscribers to the certificate action signals receive the sequence after the
 // transaction commits.
@@ -228,10 +232,14 @@ func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.internal.NewWriter(tx).
+) (DispatchResponse, error) {
+	added, err := s.internal.NewWriter(tx).
 		WithDispatchKey(req.DispatchKey).
 		Apply(ctx, req.Key, req.Actions...)
+	if err != nil {
+		return DispatchResponse{}, err
+	}
+	return DispatchResponse{Actions: added}, nil
 }
 
 // DeleteRequest selects the certificates to delete.

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { caseconv } from "@synnaxlabs/x";
 
 import { Configure } from "@/feature/ethercat/device/Configure";
 import { formatLocation, slotZ } from "@/feature/ethercat/device/location";
@@ -34,5 +35,8 @@ export const HARDWARE: Device.Hardware = {
     "The modules have power and a cable to that adapter.",
   ],
   formatLocation: (device) =>
-    formatLocation(device.location, slotZ.parse(device.properties)),
+    formatLocation(
+      device.location,
+      slotZ.parse(caseconv.snakeToCamel(device.properties, { schema: slotZ })),
+    ),
 };

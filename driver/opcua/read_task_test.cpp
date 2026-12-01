@@ -20,6 +20,7 @@
 #include "nlohmann/json.hpp"
 
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/x509/testutil/testutil.h"
 
@@ -383,6 +384,7 @@ TEST_F(TestReadTask, testBasicReadTask) {
     auto start = x::telem::TimeStamp::now();
     const auto rt = create_task();
     rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
     const auto first_state = ctx->statuses[0];
     EXPECT_EQ(first_state.owner, synnax::task::resource_id(task.key));
@@ -783,6 +785,7 @@ TEST_F(TestReadTask, testReconnectUsesUpdatedDevice) {
 TEST_F(TestReadTask, testServerOutageWarns) {
     const auto rt = create_task();
     rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
     server->stop();
     ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
@@ -1020,6 +1023,7 @@ TEST_F(TestReadTask, testStartUsesUpdatedDevice) {
         )}
     ));
     rt->start("start", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop", true); });
     ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
     rt->stop("stop", true);
     EXPECT_EQ(conn_pool->available_count(endpoint), 1);
@@ -1127,17 +1131,18 @@ TEST_F(TestReadTask, testConnectionPoolConcurrentTasks) {
     EXPECT_EQ(conn_pool->size(), 0);
 
     rt1->start("start1", this->cancel);
+    x::defer::defer stop([&] { rt1->stop("stop1", true); });
     EXPECT_EQ(conn_pool->size(), 1);
     EXPECT_EQ(conn_pool->available_count(endpoint), 0);
 
     rt2->start("start2", this->cancel);
+    x::defer::defer stop_rt2([&] { rt2->stop("stop2", true); });
     EXPECT_EQ(conn_pool->size(), 2);
     EXPECT_EQ(conn_pool->available_count(endpoint), 0);
 
     ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 2);
 
     rt1->stop("stop1", true);
-    rt2->stop("stop2", true);
 }
 
 /// @brief it should handle invalid data in array mode read.
@@ -1232,6 +1237,7 @@ TEST_F(TestReadTask, testMultipleChannelsWithMixedData) {
     // This exercises the loop in UnaryReadTaskSource::read that processes all channels
     const auto rt = create_task();
     rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
 
     ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
 
@@ -1250,6 +1256,7 @@ TEST_F(TestReadTask, testBooleanChannelDataHandling) {
     // Test that boolean channels are properly read and converted to UINT8
     const auto rt = create_task();
     rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
 
     ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
 
@@ -1266,6 +1273,7 @@ TEST_F(TestReadTask, testFloatChannelDataHandling) {
     // Test that float channels are properly read and written
     const auto rt = create_task();
     rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
 
     ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
 
@@ -1282,6 +1290,7 @@ TEST_F(TestReadTask, testDoubleChannelDataHandling) {
     // Test that double channels are properly read and written
     const auto rt = create_task();
     rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
 
     ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
 
@@ -1298,6 +1307,7 @@ TEST_F(TestReadTask, testIntegerChannelDataHandling) {
     // Test that integer channels (int8, int16, int32, int64) are properly read
     const auto rt = create_task();
     rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
 
     ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
 
@@ -1322,6 +1332,7 @@ TEST_F(TestReadTask, testUnsignedIntegerChannelDataHandling) {
     // Test that unsigned integer channels (uint16, uint32, uint64) are properly read
     const auto rt = create_task();
     rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
 
     ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
 
@@ -1748,6 +1759,7 @@ TEST_F(TestReadTask, testArrayTimestampsTrailTheClock) {
     );
 
     rt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
         this->mock_factory->writes->size(),
         static_cast<size_t>(3),
@@ -1833,6 +1845,7 @@ TEST_F(TestReadTask, testHoldsSampleRate) {
 
         const auto rt = create_task();
         rt->start("start_cmd", this->cancel);
+        x::defer::defer stop([&] { rt->stop("stop_cmd", true); });
         ASSERT_EVENTUALLY_GE(this->mock_factory->writes->size(), 1);
         std::this_thread::sleep_for(RATE_SPAN.chrono());
         rt->stop("stop_cmd", true);

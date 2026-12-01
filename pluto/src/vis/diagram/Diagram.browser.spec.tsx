@@ -52,6 +52,7 @@ interface HarnessProps {
   onViewportChange: (viewport: Diagram.Viewport) => void;
   editable?: boolean;
   onPaste?: () => void;
+  onDelete?: (keys: Diagram.SelectionKeys) => void;
   viewportMode?: Viewport.Mode;
 }
 
@@ -67,6 +68,7 @@ const Harness = ({
   children,
   editable = true,
   onPaste,
+  onDelete,
   viewportMode = "zoom",
 }: HarnessProps): ReactElement => {
   const [selected, setSelected] = useState<string[]>([]);
@@ -89,6 +91,7 @@ const Harness = ({
               editable={editable}
               onEditableChange={noop}
               onPaste={onPaste}
+              onDelete={onDelete}
               viewport={VIEWPORT}
               onViewportChange={onViewportChange}
               fitViewOnResize={false}
@@ -109,7 +112,10 @@ const Harness = ({
 
 const renderDiagram = async (
   children?: ReactNode,
-  props: Pick<HarnessProps, "editable" | "onPaste" | "themeKey" | "viewportMode"> = {},
+  props: Pick<
+    HarnessProps,
+    "editable" | "onPaste" | "onDelete" | "themeKey" | "viewportMode"
+  > = {},
 ) => {
   const onSelectionChange = vi.fn<(selected: string[]) => void>();
   const onViewportChange = vi.fn<(viewport: Diagram.Viewport) => void>();
@@ -204,6 +210,19 @@ describe("Diagram", () => {
         expect(onSelectionChange).toHaveBeenLastCalledWith(["a"]);
       },
     );
+  });
+
+  describe("delete", () => {
+    it("reports a delete as one change and drops it from the selection", async () => {
+      const onDelete = vi.fn<(keys: Diagram.SelectionKeys) => void>();
+      const { onSelectionChange } = await renderDiagram(undefined, { onDelete });
+      fireEvent.click(node("a"));
+      fireEvent.keyDown(document.body, { key: "Delete", code: "Delete" });
+      await waitFor(() =>
+        expect(onDelete).toHaveBeenCalledWith({ nodes: ["a"], edges: [] }),
+      );
+      expect(onSelectionChange).toHaveBeenLastCalledWith([]);
+    });
   });
 
   describe("color mode", () => {

@@ -46,6 +46,8 @@ type Master struct {
 	Name string `json:"name" msgpack:"name"`
 	// Interface is the network interface the master drives, such as eth0 or igh:0.
 	Interface string `json:"interface" msgpack:"interface"`
+	// NetworkName is the name of the network that the user knows, such as Ethernet 2.
+	NetworkName string `json:"network_name" msgpack:"network_name"`
 	// Slaves are the keys of the slaves on the bus, in bus order. A slave's position is
 	// its index.
 	Slaves []uuid.UUID `json:"slaves" msgpack:"slaves"`
@@ -59,6 +61,8 @@ func (m Master) Validate() error {
 	v := validate.New("Master")
 	v.NotEmptyString("name", m.Name)
 	v.NotEmptyString("interface", m.Interface)
-	v.Ternary("interface", !validatePattern0.MatchString(string(m.Interface)), "Interface must be a network interface name, such as eth0, or igh: and a master index")
+	if m.Interface != "" {
+		v.Ternary("interface", !validatePattern0.MatchString(string(m.Interface)), "Interface must be a network interface name, such as eth0, or igh: and a master index")
+	}
 	return v.Error()
 }

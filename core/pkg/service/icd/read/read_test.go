@@ -594,10 +594,10 @@ var _ = Describe("Read", func() {
 					"reads.0.messages.0.index",
 					"the index field temp must be a timestamp field",
 				),
-				Entry("an index field with a default",
+				Entry("an index field with a constant default",
 					indexed(defaulted, readOf(stamped, bind(defaulted, timeKey))),
 					"reads.0.messages.0.index",
-					"the index field ts cannot take a default",
+					"the index field ts cannot take a constant default",
 				),
 				Entry("an index field with no binding",
 					indexed(ts, readOf(status, bind(temp, valueKey))),
@@ -1034,6 +1034,16 @@ var _ = Describe("Entries", func() {
 				Messages: []icd.ReadMessage{rm},
 				Framed:   true,
 			},
+		}))
+	})
+
+	It("Should skip a disabled entry and keep the path of each other entry", func() {
+		first, second := uuid.New(), uuid.New()
+		Expect(read.Entries([]icd.ReadEntry{
+			{ICD: first, Disabled: true},
+			{ICD: second},
+		})).To(Equal([]read.Read{
+			{Path: []string{"entries", "1"}, ICD: second, Framed: true},
 		}))
 	})
 })

@@ -14,12 +14,10 @@ package v0
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"reflect"
 
 	certificate "github.com/synnaxlabs/synnax/pkg/service/certificate/versions/v1"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
-	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
 
 // ServerTrustType is the "type" value that selects a variant of ServerTrust.
@@ -185,29 +183,148 @@ func (t *TLS) SetDefaults() {
 	t.ServerTrust.Variant = SystemRootsServerTrust{}
 }
 
-// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
-// schema defaults, so an omitted member takes its default and a zero stays.
-func (t *TLS) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	type plain TLS
-	if reflect.ValueOf(*t).IsZero() {
-		t.SetDefaults()
-	}
-	return json.UnmarshalDecode(dec, (*plain)(t))
-}
-
-// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
-func (t *TLS) DecodeMsgpack(dec *vmsgpack.Decoder) error {
-	type plain TLS
-	if reflect.ValueOf(*t).IsZero() {
-		t.SetDefaults()
-	}
-	return dec.Decode((*plain)(t))
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t TLS) Validate() error {
 	v := validate.New("TLS")
 	v.Exec(func() error { return validate.PathedError(t.ServerTrust.Validate(), "server_trust") })
+	return v.Error()
+}
+
+// TransportType is the "type" value that selects a variant of Transport.
+type TransportType string
+
+const (
+	// PlaintextTransportType connects over plain TCP, with no encryption.
+	PlaintextTransportType TransportType = "plaintext"
+	// TLSTransportType connects over TLS.
+	TLSTransportType TransportType = "tls"
+)
+
+// TransportVariant is implemented by every Transport variant.
+type TransportVariant interface {
+	isTransportVariant()
+}
+
+// PlaintextTransport connects over plain TCP, with no encryption.
+type PlaintextTransport struct {
+}
+
+func (PlaintextTransport) isTransportVariant() {}
+
+// TLSTransport connects over TLS.
+type TLSTransport struct {
+	TLS
+}
+
+func (TLSTransport) isTransportVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (t *TLSTransport) SetDefaults() {
+	t.TLS.SetDefaults()
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (t TLSTransport) Validate() error {
+	v := validate.New("TLSTransport")
+	v.Exec(t.TLS.Validate)
+	return v.Error()
+}
+
+// Transport is how a client connects to a server: in plain text or over TLS.
+type Transport struct {
+	Variant TransportVariant
+}
+
+// MarshalJSONTo encodes the active variant with its "type" tag injected.
+func (u Transport) MarshalJSONTo(enc *jsontext.Encoder) error {
+	switch v := u.Variant.(type) {
+	case nil:
+		return enc.WriteToken(jsontext.Null)
+	case PlaintextTransport:
+		return json.MarshalEncode(enc, struct {
+			Type TransportType `json:"type"`
+			PlaintextTransport
+		}{Type: PlaintextTransportType, PlaintextTransport: v})
+	case TLSTransport:
+		return json.MarshalEncode(enc, struct {
+			Type TransportType `json:"type"`
+			TLSTransport
+		}{Type: TLSTransportType, TLSTransport: v})
+	default:
+		return errors.Newf("Transport: unknown variant %T", v)
+	}
+}
+
+// UnmarshalJSONFrom decodes the variant selected by the "type" field.
+func (u *Transport) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	data, err := dec.ReadValue()
+	if err != nil {
+		return err
+	}
+	if data.Kind() == 'n' {
+		u.Variant = nil
+		return nil
+	}
+	opts := dec.Options()
+	var disc struct {
+		Type TransportType `json:"type"`
+	}
+	if err := json.Unmarshal(
+		data, &disc, opts, json.RejectUnknownMembers(false),
+	); err != nil {
+		return err
+	}
+	switch disc.Type {
+	case PlaintextTransportType:
+		var v struct {
+			Type TransportType `json:"type"`
+			PlaintextTransport
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.PlaintextTransport
+	case TLSTransportType:
+		var v struct {
+			Type TransportType `json:"type"`
+			TLSTransport
+		}
+		v.TLSTransport.SetDefaults()
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.TLSTransport
+	default:
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"Transport: unknown type %q",
+			disc.Type,
+		)
+	}
+	return nil
+}
+
+// Type returns the type of the active variant, or an empty type when there is none.
+func (u Transport) Type() TransportType {
+	switch u.Variant.(type) {
+	case PlaintextTransport:
+		return PlaintextTransportType
+	case TLSTransport:
+		return TLSTransportType
+	}
+	return ""
+}
+
+// Validate returns an error wrapping validate.ErrValidation if no variant is active or
+// the active variant violates its schema constraints.
+func (u Transport) Validate() error {
+	v := validate.New("Transport")
+	v.Ternary("type", u.Variant == nil, "required")
+	switch variant := u.Variant.(type) {
+	case TLSTransport:
+		v.Exec(variant.Validate)
+	}
 	return v.Error()
 }

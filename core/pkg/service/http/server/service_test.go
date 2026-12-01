@@ -11,6 +11,7 @@ package server_test
 
 import (
 	"context"
+	"strconv"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -28,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
@@ -105,6 +107,7 @@ var _ = Describe("Service", func() {
 			query = []http.QueryParam{}
 		}
 		return server.Read{
+			Key: path + pointer,
 			Request: server.ReadRequest{
 				Method: http.MethodGet,
 				Path:   path,
@@ -120,6 +123,7 @@ var _ = Describe("Service", func() {
 			query = []http.QueryParam{}
 		}
 		return server.Write{
+			Key:     path,
 			Request: server.Request{Method: http.MethodPost, Path: path, Query: query},
 			Channel: ch,
 		}
@@ -160,7 +164,7 @@ var _ = Describe("Service", func() {
 		return server.Identity{
 			Rack:                  s.Rack,
 			Name:                  s.Name,
-			Scheme:                s.Scheme,
+			Transport:             s.Transport,
 			Address:               s.Address,
 			BasePath:              s.BasePath,
 			Timeout:               s.Timeout,
@@ -247,19 +251,37 @@ var _ = Describe("Service", func() {
 			Expect(retrieve(ctx, s.Key).Key).To(Equal(s.Key))
 		})
 
-		It("Should give an existing status the name and rack of a replaced server",
-			func(ctx SpecContext) {
-				s := create(ctx)
-				other := rack.Rack{Name: "Other"}
-				Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
-				s.Name = "Pump API"
-				s.Rack = other.Key
-				Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-				st := retrieveStatus(ctx, s.Key)
-				Expect(st.Name).To(Equal("Pump API"))
-				Expect(st.Details.Rack).To(Equal(other.Key))
-			},
-		)
+		It("Should store a certificate authority and a client certificate", func(
+			ctx SpecContext,
+		) {
+			s := newServer()
+			ca, cert := uuid.New(), uuid.New()
+			s.Transport = tls.Transport{Variant: tls.TLSTransport{TLS: tls.TLS{
+				ServerTrust: tls.ServerTrust{
+					Variant: tls.CertificateAuthorityServerTrust{Certificate: ca},
+				},
+				ClientCertificate: new(cert),
+			}}}
+			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
+			Expect(retrieve(ctx, s.Key).Transport).To(Equal(s.Transport))
+		})
+
+		It("Should store a plain text transport", func(ctx SpecContext) {
+			s := newServer()
+			s.Transport = tls.Transport{Variant: tls.PlaintextTransport{}}
+			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
+			Expect(retrieve(ctx, s.Key).Transport).To(Equal(s.Transport))
+		})
+
+		It("Should refuse a server whose key exists", func(ctx SpecContext) {
+			s := create(ctx)
+			s.Name = "Replaced"
+			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("already exists")),
+			))
+			Expect(retrieve(ctx, s.Key).Name).ToNot(Equal("Replaced"))
+		})
 
 		DescribeTable(
 			"Should reject an invalid server",
@@ -281,16 +303,26 @@ var _ = Describe("Service", func() {
 			Entry("a duplicate write with a reordered query", func(s *server.Server) {
 				a := http.QueryParam{Parameter: "a", Value: "1"}
 				b := http.QueryParam{Parameter: "b", Value: "2"}
-				s.Writes = []server.Write{
-					write("/valve", key(3), a, b),
-					write("/valve", key(4), b, a),
-				}
+				reordered := write("/valve", key(4), b, a)
+				reordered.Key = "reordered"
+				s.Writes = []server.Write{write("/valve", key(3), a, b), reordered}
 			}),
 			Entry("a duplicate write", func(s *server.Server) {
 				s.Writes = []server.Write{
 					write("/valve", key(3)),
 					write("valve", key(4)),
 				}
+			}),
+			Entry("two reads with one key", func(s *server.Server) {
+				second := read("/b", "/t")
+				second.Key = "/a/t"
+				second.Channel = key(6)
+				s.Reads = []server.Read{read("/a", "/t"), second}
+			}),
+			Entry("two writes with one key", func(s *server.Server) {
+				second := write("/b", key(4))
+				second.Key = "/a"
+				s.Writes = []server.Write{write("/a", key(3)), second}
 			}),
 			Entry(
 				"a duplicate write with a doubled leading slash",
@@ -420,6 +452,7 @@ var _ = Describe("Service", func() {
 		) {
 			s := newServer()
 			bound := func(r server.Read, ch int) server.Read {
+				r.Key += strconv.Itoa(ch)
 				r.Channel = key(ch)
 				return r
 			}
@@ -437,12 +470,12 @@ var _ = Describe("Service", func() {
 				bound(reindexed, 8),
 			}
 			put := write("/valve", key(9))
+			put.Key = "put"
 			put.Request.Method = http.MethodPut
-			s.Writes = []server.Write{
-				write("/valve", key(3)),
-				put,
-				write("/valve", key(4), http.QueryParam{Parameter: "id", Value: "1"}),
-			}
+			id := http.QueryParam{Parameter: "id", Value: "1"}
+			queried := write("/valve", key(4), id)
+			queried.Key = "queried"
+			s.Writes = []server.Write{write("/valve", key(3)), put, queried}
 			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 		})
 	})

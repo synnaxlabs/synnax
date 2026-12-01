@@ -66,7 +66,7 @@ terminal_config_from_pb(::service::ni_device::pb::TerminalConfig pb) {
         case ::service::ni_device::pb::TERMINAL_CONFIG_PSEUDO_DIFF:
             return {TERMINAL_CONFIG_PSEUDO_DIFF, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized TerminalConfig protobuf value")};
+            return {{}, x::errors::Error("unrecognized TerminalConfig protobuf value")};
     }
 }
 
@@ -207,7 +207,7 @@ ai_channel_type_from_pb(::service::ni_device::pb::AIChannelType pb) {
         case ::service::ni_device::pb::AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT:
             return {AI_CHANNEL_TYPE_AI_VOLTAGE_WITH_EXCIT, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized AIChannelType protobuf value")};
+            return {{}, x::errors::Error("unrecognized AIChannelType protobuf value")};
     }
 }
 
@@ -239,7 +239,7 @@ ao_channel_type_from_pb(::service::ni_device::pb::AOChannelType pb) {
         case ::service::ni_device::pb::AO_CHANNEL_TYPE_AO_VOLTAGE:
             return {AO_CHANNEL_TYPE_AO_VOLTAGE, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized AOChannelType protobuf value")};
+            return {{}, x::errors::Error("unrecognized AOChannelType protobuf value")};
     }
 }
 
@@ -303,7 +303,7 @@ ci_channel_type_from_pb(::service::ni_device::pb::CIChannelType pb) {
         case ::service::ni_device::pb::CI_CHANNEL_TYPE_CI_DUTY_CYCLE:
             return {CI_CHANNEL_TYPE_CI_DUTY_CYCLE, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized CIChannelType protobuf value")};
+            return {{}, x::errors::Error("unrecognized CIChannelType protobuf value")};
     }
 }
 
@@ -325,7 +325,7 @@ order_field_from_pb(::api::ni_device::pb::OrderField pb) {
         case ::api::ni_device::pb::ORDER_FIELD_NAME:
             return {ORDER_FIELD_NAME, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized OrderField protobuf value")};
+            return {{}, x::errors::Error("unrecognized OrderField protobuf value")};
     }
 }
 
@@ -401,8 +401,9 @@ Device::to_proto() const {
     pb.set_key(this->key.to_string());
     pb.set_rack(this->rack);
     pb.set_name(this->name);
-    pb.set_serial(this->serial);
+    if (this->serial.has_value()) pb.set_serial(*this->serial);
     pb.set_resource_name(this->resource_name);
+    pb.set_alias(this->alias);
     pb.set_model(this->model);
     if (this->chassis.has_value()) pb.set_chassis(this->chassis->to_string());
     if (this->hardware.has_value()) {
@@ -410,7 +411,7 @@ Device::to_proto() const {
         if (err) return {{}, err};
         *pb.mutable_hardware() = v;
     }
-    pb.set_identifier(this->identifier);
+    if (this->identifier.has_value()) pb.set_identifier(*this->identifier);
     {
         auto [v, err] = this->analog_input.to_proto();
         if (err) return {{}, err};
@@ -454,8 +455,9 @@ Device::from_proto(const ::service::ni_device::pb::Device &pb) {
     }
     cpp.rack = pb.rack();
     cpp.name = pb.name();
-    cpp.serial = pb.serial();
+    if (pb.has_serial()) cpp.serial = pb.serial();
     cpp.resource_name = pb.resource_name();
+    cpp.alias = pb.alias();
     cpp.model = pb.model();
     if (pb.has_chassis()) {
         auto [v, err] = x::uuid::UUID::parse(pb.chassis());
@@ -467,7 +469,7 @@ Device::from_proto(const ::service::ni_device::pb::Device &pb) {
         if (err) return {{}, err};
         cpp.hardware = v;
     }
-    cpp.identifier = pb.identifier();
+    if (pb.has_identifier()) cpp.identifier = pb.identifier();
     {
         auto [v, err] = AnalogInputPorts::from_proto(pb.analog_input());
         if (err) return {{}, err};
@@ -553,6 +555,11 @@ Where::to_proto() const {
         if (err) return {{}, err};
         *pb.mutable_resource_name() = v;
     }
+    if (this->alias.has_value()) {
+        auto [v, err] = this->alias->to_proto();
+        if (err) return {{}, err};
+        *pb.mutable_alias() = v;
+    }
     if (this->model.has_value()) {
         auto [v, err] = this->model->to_proto();
         if (err) return {{}, err};
@@ -603,6 +610,11 @@ Where::from_proto(const ::service::ni_device::pb::Where &pb) {
         auto [v, err] = ::x::filter::String::from_proto(pb.resource_name());
         if (err) return {{}, err};
         cpp.resource_name = v;
+    }
+    if (pb.has_alias()) {
+        auto [v, err] = ::x::filter::String::from_proto(pb.alias());
+        if (err) return {{}, err};
+        cpp.alias = v;
     }
     if (pb.has_model()) {
         auto [v, err] = ::x::filter::String::from_proto(pb.model());
@@ -771,8 +783,9 @@ inline std::pair<::service::ni_device::pb::Identity, x::errors::Error>
 Identity::to_proto() const {
     ::service::ni_device::pb::Identity pb;
     pb.set_rack(this->rack);
-    pb.set_serial(this->serial);
+    if (this->serial.has_value()) pb.set_serial(*this->serial);
     pb.set_resource_name(this->resource_name);
+    pb.set_alias(this->alias);
     pb.set_model(this->model);
     if (this->chassis.has_value()) pb.set_chassis(this->chassis->to_string());
     if (this->hardware.has_value()) {
@@ -787,8 +800,9 @@ inline std::pair<Identity, x::errors::Error>
 Identity::from_proto(const ::service::ni_device::pb::Identity &pb) {
     Identity cpp;
     cpp.rack = pb.rack();
-    cpp.serial = pb.serial();
+    if (pb.has_serial()) cpp.serial = pb.serial();
     cpp.resource_name = pb.resource_name();
+    cpp.alias = pb.alias();
     cpp.model = pb.model();
     if (pb.has_chassis()) {
         auto [v, err] = x::uuid::UUID::parse(pb.chassis());
@@ -807,7 +821,7 @@ inline std::pair<::service::ni_device::pb::Configuration, x::errors::Error>
 Configuration::to_proto() const {
     ::service::ni_device::pb::Configuration pb;
     pb.set_name(this->name);
-    pb.set_identifier(this->identifier);
+    if (this->identifier.has_value()) pb.set_identifier(*this->identifier);
     {
         auto [v, err] = this->analog_input.to_proto();
         if (err) return {{}, err};
@@ -840,7 +854,7 @@ inline std::pair<Configuration, x::errors::Error>
 Configuration::from_proto(const ::service::ni_device::pb::Configuration &pb) {
     Configuration cpp;
     cpp.name = pb.name();
-    cpp.identifier = pb.identifier();
+    if (pb.has_identifier()) cpp.identifier = pb.identifier();
     {
         auto [v, err] = AnalogInputPorts::from_proto(pb.analog_input());
         if (err) return {{}, err};
@@ -1041,7 +1055,8 @@ Hardware::to_proto() const {
     }
     for (const auto &item: this->terminals)
         pb.add_terminals(item);
-    pb.set_ai_min_rate(this->ai_min_rate.to_proto());
+    if (this->ai_min_rate.has_value())
+        pb.set_ai_min_rate(this->ai_min_rate->to_proto());
     if (this->ai_max_single_channel_rate.has_value())
         pb.set_ai_max_single_channel_rate(this->ai_max_single_channel_rate->to_proto());
     if (this->ai_max_multi_channel_rate.has_value())
@@ -1101,7 +1116,8 @@ Hardware::from_proto(const ::service::ni_device::pb::Hardware &pb) {
         return {{}, err};
     for (const auto &item: pb.terminals())
         cpp.terminals.push_back(item);
-    cpp.ai_min_rate = ::x::telem::Rate::from_proto(pb.ai_min_rate());
+    if (pb.has_ai_min_rate())
+        cpp.ai_min_rate = ::x::telem::Rate::from_proto(pb.ai_min_rate());
     if (pb.has_ai_max_single_channel_rate())
         cpp.ai_max_single_channel_rate = ::x::telem::Rate::from_proto(
             pb.ai_max_single_channel_rate()
@@ -1250,8 +1266,9 @@ inline std::pair<::service::ni_device::pb::Identity, x::errors::Error>
 IdentityUpdate::to_proto() const {
     ::service::ni_device::pb::Identity pb;
     pb.set_rack(this->rack);
-    pb.set_serial(this->serial);
+    if (this->serial.has_value()) pb.set_serial(*this->serial);
     pb.set_resource_name(this->resource_name);
+    pb.set_alias(this->alias);
     pb.set_model(this->model);
     if (this->chassis.has_value()) pb.set_chassis(this->chassis->to_string());
     if (this->hardware.has_value()) {
@@ -1266,8 +1283,9 @@ inline std::pair<IdentityUpdate, x::errors::Error>
 IdentityUpdate::from_proto(const ::service::ni_device::pb::Identity &pb) {
     IdentityUpdate cpp;
     cpp.rack = pb.rack();
-    cpp.serial = pb.serial();
+    if (pb.has_serial()) cpp.serial = pb.serial();
     cpp.resource_name = pb.resource_name();
+    cpp.alias = pb.alias();
     cpp.model = pb.model();
     if (pb.has_chassis()) {
         auto [v, err] = x::uuid::UUID::parse(pb.chassis());
@@ -1286,7 +1304,7 @@ inline std::pair<::service::ni_device::pb::Configuration, x::errors::Error>
 ConfigurationUpdate::to_proto() const {
     ::service::ni_device::pb::Configuration pb;
     pb.set_name(this->name);
-    pb.set_identifier(this->identifier);
+    if (this->identifier.has_value()) pb.set_identifier(*this->identifier);
     {
         auto [v, err] = this->analog_input.to_proto();
         if (err) return {{}, err};
@@ -1319,7 +1337,7 @@ inline std::pair<ConfigurationUpdate, x::errors::Error>
 ConfigurationUpdate::from_proto(const ::service::ni_device::pb::Configuration &pb) {
     ConfigurationUpdate cpp;
     cpp.name = pb.name();
-    cpp.identifier = pb.identifier();
+    if (pb.has_identifier()) cpp.identifier = pb.identifier();
     {
         auto [v, err] = AnalogInputPorts::from_proto(pb.analog_input());
         if (err) return {{}, err};

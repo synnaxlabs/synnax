@@ -80,6 +80,42 @@ var (
 	}
 )
 
+// beacon names itself with kind, which also selects its reading.
+var (
+	kind = icd.BinaryField{Variant: icd.UnsignedBinaryField{
+		BinaryBaseField: icd.BinaryBaseField{
+			BaseField: icd.BaseField{Key: uuid.New(), Name: "kind", Scale: 1},
+			BitLength: 8,
+			ByteOrder: icd.ByteOrderLittleEndian,
+		},
+	}}
+	multiplexedBy = func(name string, value int32) icd.BinaryField {
+		return icd.BinaryField{Variant: icd.UnsignedBinaryField{
+			BinaryBaseField: icd.BinaryBaseField{
+				BaseField:       icd.BaseField{Key: uuid.New(), Name: name, Scale: 1},
+				StartBit:        8,
+				BitLength:       8,
+				ByteOrder:       icd.ByteOrderLittleEndian,
+				Multiplexor:     new(kind.Base().Key),
+				MultiplexValues: []int32{value},
+			},
+		}}
+	}
+	reading = multiplexedBy("reading", 7)
+	spare   = multiplexedBy("spare", 8)
+	beacon  = icd.Message{
+		Key:  uuid.New(),
+		Name: "Beacon",
+		Payload: icd.Payload{Variant: icd.BinaryPayload{
+			Fields: []icd.BinaryField{kind, reading, spare},
+			Identifier: &icd.Identifier{Variant: icd.FieldIdentifier{
+				Field: kind.Base().Key,
+				Value: icd.RawValue{Variant: icd.IntegerRawValue{Value: 7}},
+			}},
+		}},
+	}
+)
+
 // actuator sends an opening or a rate, as its selector picks, and names itself with
 // id.
 var (
@@ -126,7 +162,8 @@ var (
 		Payload: icd.Payload{Variant: icd.BinaryPayload{
 			Fields: []icd.BinaryField{actuatorID, selector, opening, rate},
 			Identifier: &icd.Identifier{Variant: icd.FieldIdentifier{
-				Field: actuatorID.Base().Key, Value: 7,
+				Field: actuatorID.Base().Key,
+				Value: icd.RawValue{Variant: icd.UnsignedRawValue{Value: 7}},
 			}},
 		}},
 	}
@@ -186,7 +223,13 @@ var _ = Describe("Resolver", func() {
 	Describe("Check", func() {
 		given := plant
 		given.Key = uuid.New()
-		given.Messages = append(slices.Clone(plant.Messages), counts, line, actuator)
+		given.Messages = append(
+			slices.Clone(plant.Messages),
+			counts,
+			line,
+			actuator,
+			beacon,
+		)
 		// check checks writes with given as the only ICD that the caller holds.
 		check := func(ctx context.Context, writes ...write.Write) error {
 			GinkgoHelper()
@@ -353,6 +396,14 @@ var _ = Describe("Resolver", func() {
 			))))).To(Succeed())
 		})
 
+		It("Should ask a binding of the field that the identifier value selects", func(
+			ctx SpecContext,
+		) {
+			Expect(check(ctx, framed(writeAt(0, given.Key, writeOf(
+				beacon, channelOf(reading.Base().Key, valueKey, nil),
+			))))).To(Succeed())
+		})
+
 		It("Should take the data type of a framed binding from the channel that the "+
 			"lookup finds", func(ctx SpecContext) {
 			held[modeKey] = icdv0.Channel{Name: "mode", DataType: telem.StringT}
@@ -476,6 +527,15 @@ var _ = Describe("Resolver", func() {
 				),
 				"targets.0.message: message Actuator: field opening takes a channel, "+
 					"but multiplexor selector never selects it: validation error",
+			),
+			Entry("a channel on a field that the identifier value never selects",
+				writeOf(
+					beacon,
+					channelOf(reading.Base().Key, valueKey, nil),
+					channelOf(spare.Base().Key, valueKey, nil),
+				),
+				"targets.0.message: message Beacon: field spare takes a channel, but "+
+					"multiplexor kind never selects it: validation error",
 			),
 			Entry("no binding or default for a field that a multiplexor set by a "+
 				"channel can select",

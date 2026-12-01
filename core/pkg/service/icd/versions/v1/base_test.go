@@ -11,6 +11,7 @@ package v1_test
 
 import (
 	"encoding/json/v2"
+	"math"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -18,6 +19,19 @@ import (
 )
 
 var _ = Describe("Base", func() {
+	Describe("RawValue", func() {
+		It("Should give a value of either variant in decimal", func() {
+			integer := v1.RawValue{Variant: v1.IntegerRawValue{Value: math.MinInt64}}
+			unsigned := v1.RawValue{Variant: v1.UnsignedRawValue{Value: math.MaxUint64}}
+			Expect(integer.String()).To(Equal("-9223372036854775808"))
+			Expect(unsigned.String()).To(Equal("18446744073709551615"))
+		})
+
+		It("Should panic on a value with no variant", func() {
+			Expect(func() { _ = v1.RawValue{}.String() }).To(Panic())
+		})
+	})
+
 	Describe("Payload", func() {
 		binary := v1.Payload{Variant: v1.BinaryPayload{Fields: []v1.BinaryField{
 			{Variant: v1.UnsignedBinaryField{BinaryBaseField: v1.BinaryBaseField{

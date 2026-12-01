@@ -35,6 +35,7 @@ import (
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
+	xtelem "github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -332,24 +333,31 @@ func (p *Plugin) processStruct(
 	if len(typeParams) > 0 {
 		data.AddSystem("type_traits")
 	}
+	checked := fields
 	if resolver.CanUseInheritance(form, "cpp", data.table) {
 		serializer.HasExtends = true
 		serializer.ParentTypes = p.parentTypes(form, data)
 		fields = form.Fields
+		checked = resolution.OwnedFields(s, form, data.table)
 	}
 	serializer.Fields = make([]fieldData, 0, len(fields))
 	for _, field := range fields {
 		serializer.Fields = append(serializer.Fields, p.processField(field, s, data))
 	}
-	serializer.LessThans = lessThans(s, data.table)
+	serializer.Checks = append(lessThans(s, data.table), ruleChecks(checked, data)...)
 	return serializer, nil
+}
+
+// ruleChecks returns the checks of the @validate rules on fields.
+func ruleChecks(fields []resolution.Field, data *templateData) []checkData {
+	return append(patternChecks(fields, data), numberChecks(fields, data)...)
 }
 
 // lessThans returns the checks of the `@cpp validate lt` rules on the fields of s,
 // inherited fields included.
-func lessThans(s resolution.Type, table *resolution.Table) []lessThanData {
+func lessThans(s resolution.Type, table *resolution.Table) []checkData {
 	fields, _ := resolution.RecordFields(s, table)
-	var checks []lessThanData
+	var checks []checkData
 	for _, f := range fields {
 		lt := validation.LessThan(f.Domains, "cpp")
 		if lt == nil {
@@ -362,14 +370,159 @@ func lessThans(s resolution.Type, table *resolution.Table) []lessThanData {
 		if message == "" {
 			message = "must be less than " + lt.Field
 		}
-		checks = append(checks, lessThanData{
-			Member:      memberName(f),
-			OtherMember: memberName(other),
-			Key:         f.Name,
-			Message:     strconv.Quote(message),
+		checks = append(checks, checkData{
+			Invalid: fmt.Sprintf(
+				"!(result.%s < result.%s)", memberName(f), memberName(other),
+			),
+			Key:     f.Name,
+			Message: strconv.Quote(message),
 		})
 	}
 	return checks
+}
+
+// patternChecks returns the checks of the @validate pattern rules on fields, which an
+// optional field passes when absent, and a field that failed to parse skips.
+func patternChecks(fields []resolution.Field, data *templateData) []checkData {
+	var checks []checkData
+	for _, f := range fields {
+		rules := validation.FieldRules(f, data.table)
+		if rules.Pattern == nil {
+			continue
+		}
+		data.AddSystem("regex")
+		key := casing.FieldSnake(f.Name)
+		value, guard := checkTarget(f)
+		patternVar := memberName(f) + "_pattern"
+		invalid := fmt.Sprintf(
+			"%s!std::regex_search(%s, %s)", guard, value, patternVar,
+		)
+		message := "must match " + *rules.Pattern
+		if rules.PatternMessage != nil {
+			message = *rules.PatternMessage
+		}
+		checks = append(checks, checkData{
+			Invalid:    invalid,
+			Key:        key,
+			Message:    strconv.Quote(message),
+			Pattern:    `R"re(` + *rules.Pattern + `)re"`,
+			PatternVar: patternVar,
+		})
+	}
+	return checks
+}
+
+// checkTarget returns the parsed value of f and the guard that skips its checks when f
+// failed to parse or, if optional, is absent.
+func checkTarget(f resolution.Field) (value, guard string) {
+	member := "result." + memberName(f)
+	value = member
+	guard = fmt.Sprintf(`!parser.field_has_err("%s") && `, casing.FieldSnake(f.Name))
+	if f.Optional {
+		value = "*" + member
+		guard = member + ".has_value() && " + guard
+	}
+	return value, guard
+}
+
+// numberChecks returns the checks of the min, gt, max, finite, and multiple_of rules on
+// the number fields of fields. A TimeSpan compares its nanoseconds and a Rate its
+// hertz.
+func numberChecks(fields []resolution.Field, data *templateData) []checkData {
+	var checks []checkData
+	for _, f := range fields {
+		base := resolution.PrimitiveBase(f.Type, data.table)
+		if !resolution.IsNumberPrimitive(base) {
+			continue
+		}
+		rules := validation.FieldRules(f, data.table)
+		value, guard := checkTarget(f)
+		value, literal := numberValue(f, base, value, data)
+		add := func(invalid, message string) {
+			checks = append(checks, checkData{
+				Invalid: guard + invalid,
+				Key:     casing.FieldSnake(f.Name),
+				Message: strconv.Quote(message),
+			})
+		}
+		if rules.Min != nil {
+			add(
+				fmt.Sprintf("%s < %s", value, numberLiteral(rules.Min)),
+				"must be greater than or equal to "+literal(rules.Min),
+			)
+		}
+		if rules.GT != nil {
+			add(
+				fmt.Sprintf("%s <= %s", value, numberLiteral(rules.GT)),
+				"must be greater than "+literal(rules.GT),
+			)
+		}
+		if rules.Max != nil {
+			add(
+				fmt.Sprintf("%s > %s", value, numberLiteral(rules.Max)),
+				"must be less than or equal to "+literal(rules.Max),
+			)
+		}
+		if rules.Finite {
+			data.AddSystem("cmath")
+			add(fmt.Sprintf("!std::isfinite(%s)", value), "must be finite")
+		}
+		if rules.MultipleOf != nil {
+			step := numberLiteral(rules.MultipleOf)
+			invalid := fmt.Sprintf("%s %% %s != 0", value, step)
+			if base == "float32" || base == "float64" {
+				data.AddSystem("cmath")
+				invalid = fmt.Sprintf("std::fmod(%s, %s) != 0", value, step)
+			}
+			add(invalid, "must be a multiple of "+literal(rules.MultipleOf))
+		}
+	}
+	return checks
+}
+
+// numberValue returns the expression that a number rule on f compares, given its parsed
+// value, and the function that renders a rule bound in a message.
+func numberValue(
+	f resolution.Field,
+	base, value string,
+	data *templateData,
+) (string, func(*validation.Number) string) {
+	literal := numberLiteral
+	if base == "float32" || base == "float64" {
+		literal = floatLiteral
+	}
+	access := "result." + memberName(f) + "."
+	if f.Optional {
+		access = "result." + memberName(f) + "->"
+	}
+	switch {
+	case telem.IsTimeSpan(f.Type, data.table, "cpp"):
+		return access + "nanoseconds()", spanLiteral
+	case telem.IsRate(f.Type, data.table, "cpp"):
+		return access + "hz()", literal
+	}
+	return value, literal
+}
+
+// numberLiteral renders n as a C++ literal.
+func numberLiteral(n *validation.Number) string {
+	if n.IsInt {
+		return strconv.FormatInt(n.Int, 10)
+	}
+	return strconv.FormatFloat(n.Float, 'g', -1, 64)
+}
+
+// floatLiteral renders n as Go formats a float in a validation message, such as 1e+09.
+func floatLiteral(n *validation.Number) string {
+	if n.IsInt {
+		return strconv.FormatFloat(float64(n.Int), 'g', -1, 64)
+	}
+	return strconv.FormatFloat(n.Float, 'g', -1, 64)
+}
+
+// spanLiteral renders n nanoseconds as Go renders a TimeSpan, such as 4s 294ms.
+func spanLiteral(n *validation.Number) string {
+	return xtelem.TimeSpan(n.Int).String()
 }
 
 // serializerTypeParams returns the type parameters of form that have no default.
@@ -1374,17 +1527,19 @@ type serializerData struct {
 	ParentTypes    []parentTypeData
 	HasExtends     bool
 	IsGeneric      bool
-	// LessThans holds the checks that parse runs on the parsed value.
-	LessThans []lessThanData
+	// Checks holds the checks that parse runs on the parsed value.
+	Checks []checkData
 }
 
-// lessThanData is a parse check that the member Member is less than OtherMember. It
-// reports Message on the JSON key Key.
-type lessThanData struct {
-	Member      string
-	OtherMember string
-	Key         string
-	Message     string
+// checkData is a parse check that reports Message on the JSON key Key when the C++
+// expression Invalid holds. A pattern check also declares the regex PatternVar from
+// the C++ literal Pattern.
+type checkData struct {
+	Invalid    string
+	Key        string
+	Message    string
+	Pattern    string
+	PatternVar string
 }
 
 type parentTypeData struct {

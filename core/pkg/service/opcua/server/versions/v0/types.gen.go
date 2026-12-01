@@ -102,7 +102,9 @@ func (UsernameAuth) isAuthVariant() {}
 func (u UsernameAuth) Validate() error {
 	v := validate.New("UsernameAuth")
 	v.NotEmptyString("username", u.Username)
-	v.Ternary("username", !validatePattern0.MatchString(string(u.Username)), "User name must contain a character that is not a space")
+	if u.Username != "" {
+		v.Ternary("username", !validatePattern0.MatchString(string(u.Username)), "User name must contain a character that is not a space")
+	}
 	return v.Error()
 }
 
@@ -652,7 +654,9 @@ func (c *Connection) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 func (c Connection) Validate() error {
 	v := validate.New("Connection")
 	v.NotEmptyString("endpoint", c.Endpoint)
-	v.Ternary("endpoint", !validatePattern1.MatchString(string(c.Endpoint)), "Endpoint must be an opc.tcp:// URL with a host, an optional port from 1 to 65535, and an optional path")
+	if c.Endpoint != "" {
+		v.Ternary("endpoint", !validatePattern1.MatchString(string(c.Endpoint)), "Endpoint must be an opc.tcp:// URL with a host, an optional port from 1 to 65535, and an optional path")
+	}
 	v.GreaterThanEq("client_timeout", c.ClientTimeout, 100000000)
 	v.Ternary("client_timeout", !(c.ClientTimeout < c.SessionTimeout), "Client timeout must be less than the session timeout")
 	v.GreaterThanEq("secure_channel_lifetime", c.SecureChannelLifetime, 1000000000)
@@ -668,6 +672,8 @@ func (c Connection) Validate() error {
 
 // Read binds a node, or a member of its structure value, to a channel.
 type Read struct {
+	// Key is the channel key as a string, which keys the binding in the list.
+	Key string `json:"key" msgpack:"key"`
 	// Node is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
 	// identifier alone in namespace 0.
 	Node string `json:"node" msgpack:"node"`
@@ -685,7 +691,9 @@ type Read struct {
 func (r Read) Validate() error {
 	v := validate.New("Read")
 	v.NotEmptyString("node", r.Node)
-	v.MaxBytes("node", r.Node, 4096)
+	if r.Node != "" {
+		v.MaxBytes("node", r.Node, 4096)
+	}
 	v.NonZero("index", r.Index)
 	v.NonZero("channel", r.Channel)
 	return v.Error()
@@ -693,6 +701,8 @@ func (r Read) Validate() error {
 
 // Write binds a node to the channel that commands it.
 type Write struct {
+	// Key is the channel key as a string, which keys the binding in the list.
+	Key string `json:"key" msgpack:"key"`
 	// Node is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
 	// identifier alone in namespace 0.
 	Node string `json:"node" msgpack:"node"`
@@ -705,7 +715,9 @@ type Write struct {
 func (w Write) Validate() error {
 	v := validate.New("Write")
 	v.NotEmptyString("node", w.Node)
-	v.MaxBytes("node", w.Node, 4096)
+	if w.Node != "" {
+		v.MaxBytes("node", w.Node, 4096)
+	}
 	v.NonZero("channel", w.Channel)
 	return v.Error()
 }
@@ -718,6 +730,151 @@ type StatusDetails struct {
 	Server Key `json:"server" msgpack:"server"`
 	// Connected is true when the server answered the last health check.
 	Connected bool `json:"connected" msgpack:"connected"`
+}
+
+// UnresolvedType is the "kind" value that selects a variant of Unresolved.
+type UnresolvedType string
+
+const (
+	// ReadUnresolvedType is a read binding.
+	ReadUnresolvedType UnresolvedType = "read"
+	// WriteUnresolvedType is a write binding.
+	WriteUnresolvedType UnresolvedType = "write"
+)
+
+// UnresolvedVariant is implemented by every Unresolved variant.
+type UnresolvedVariant interface {
+	isUnresolvedVariant()
+}
+
+// ReadUnresolved is a read binding.
+type ReadUnresolved struct {
+	Read
+}
+
+func (ReadUnresolved) isUnresolvedVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (r ReadUnresolved) Validate() error {
+	v := validate.New("ReadUnresolved")
+	v.Exec(r.Read.Validate)
+	return v.Error()
+}
+
+// WriteUnresolved is a write binding.
+type WriteUnresolved struct {
+	Write
+}
+
+func (WriteUnresolved) isUnresolvedVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (w WriteUnresolved) Validate() error {
+	v := validate.New("WriteUnresolved")
+	v.Exec(w.Write.Validate)
+	return v.Error()
+}
+
+// Unresolved is a binding whose node ID names its namespace by index, as
+// ns=<index>;<i|s|g|b>=<identifier>. The scan task names the namespace by its URI when
+// it connects to the server.
+type Unresolved struct {
+	Variant UnresolvedVariant
+}
+
+// MarshalJSONTo encodes the active variant with its "kind" tag injected.
+func (u Unresolved) MarshalJSONTo(enc *jsontext.Encoder) error {
+	switch v := u.Variant.(type) {
+	case nil:
+		return enc.WriteToken(jsontext.Null)
+	case ReadUnresolved:
+		return json.MarshalEncode(enc, struct {
+			Type UnresolvedType `json:"kind"`
+			ReadUnresolved
+		}{Type: ReadUnresolvedType, ReadUnresolved: v})
+	case WriteUnresolved:
+		return json.MarshalEncode(enc, struct {
+			Type UnresolvedType `json:"kind"`
+			WriteUnresolved
+		}{Type: WriteUnresolvedType, WriteUnresolved: v})
+	default:
+		return errors.Newf("Unresolved: unknown variant %T", v)
+	}
+}
+
+// UnmarshalJSONFrom decodes the variant selected by the "kind" field.
+func (u *Unresolved) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	data, err := dec.ReadValue()
+	if err != nil {
+		return err
+	}
+	if data.Kind() == 'n' {
+		u.Variant = nil
+		return nil
+	}
+	opts := dec.Options()
+	var disc struct {
+		Type UnresolvedType `json:"kind"`
+	}
+	if err := json.Unmarshal(
+		data, &disc, opts, json.RejectUnknownMembers(false),
+	); err != nil {
+		return err
+	}
+	switch disc.Type {
+	case ReadUnresolvedType:
+		var v struct {
+			Type UnresolvedType `json:"kind"`
+			ReadUnresolved
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.ReadUnresolved
+	case WriteUnresolvedType:
+		var v struct {
+			Type UnresolvedType `json:"kind"`
+			WriteUnresolved
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.WriteUnresolved
+	default:
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"Unresolved: unknown kind %q",
+			disc.Type,
+		)
+	}
+	return nil
+}
+
+// Kind returns the kind of the active variant, or an empty kind when there is none.
+func (u Unresolved) Kind() UnresolvedType {
+	switch u.Variant.(type) {
+	case ReadUnresolved:
+		return ReadUnresolvedType
+	case WriteUnresolved:
+		return WriteUnresolvedType
+	}
+	return ""
+}
+
+// Validate returns an error wrapping validate.ErrValidation if no variant is active or
+// the active variant violates its schema constraints.
+func (u Unresolved) Validate() error {
+	v := validate.New("Unresolved")
+	v.Ternary("kind", u.Variant == nil, "required")
+	switch variant := u.Variant.(type) {
+	case ReadUnresolved:
+		v.Exec(variant.Validate)
+	case WriteUnresolved:
+		v.Exec(variant.Validate)
+	}
+	return v.Error()
 }
 
 // Status is the connection status of a server.
@@ -737,6 +894,8 @@ type Server struct {
 	Reads []Read `json:"reads" msgpack:"reads"`
 	// Writes bind the nodes that write tasks command to channels.
 	Writes []Write `json:"writes" msgpack:"writes"`
+	// Unresolved hold the bindings that wait for the scan task to resolve them.
+	Unresolved []Unresolved `json:"unresolved" msgpack:"unresolved"`
 	// Status is the current connection status of the server.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 }
@@ -771,7 +930,9 @@ func (s Server) Validate() error {
 	v := validate.New("Server")
 	v.NonZero("rack", s.Rack)
 	v.NotEmptyString("name", s.Name)
-	v.Ternary("name", !validatePattern0.MatchString(string(s.Name)), "Name must contain a character that is not a space")
+	if s.Name != "" {
+		v.Ternary("name", !validatePattern0.MatchString(string(s.Name)), "Name must contain a character that is not a space")
+	}
 	v.Unique("reads", "channel", len(s.Reads), func(i int) any { return s.Reads[i].Channel })
 	v.Unique("writes", "channel", len(s.Writes), func(i int) any { return s.Writes[i].Channel })
 	v.Exec(func() error { return validate.PathedError(s.Connection.Validate(), "connection") })
@@ -780,6 +941,9 @@ func (s Server) Validate() error {
 	}
 	for i := range s.Writes {
 		v.Exec(func() error { return validate.PathedError(s.Writes[i].Validate(), "writes", strconv.Itoa(i)) })
+	}
+	for i := range s.Unresolved {
+		v.Exec(func() error { return validate.PathedError(s.Unresolved[i].Validate(), "unresolved", strconv.Itoa(i)) })
 	}
 	return v.Error()
 }

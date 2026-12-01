@@ -63,8 +63,9 @@ func (w Writer) setStatus(ctx context.Context, c Chassis) error {
 
 // Create stores c and writes an unknown status when it has none. An existing status
 // takes the name and rack of c. A chassis with a nil key gets a new one. It returns a
-// validation error when c is invalid or its rack does not exist. After the transaction
-// commits, Create broadcasts a create action that carries the stored chassis.
+// validation error when c is invalid, its key exists, or its rack does not exist.
+// After the transaction commits, Create broadcasts a create action that carries the
+// stored chassis.
 func (w Writer) Create(ctx context.Context, c *Chassis) error {
 	if c.Key == uuid.Nil() {
 		c.Key = uuid.New()
@@ -72,7 +73,7 @@ func (w Writer) Create(ctx context.Context, c *Chassis) error {
 	if err := c.Validate(); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Entry(c).Exec(ctx, w.tx); err != nil {
+	if err := w.table.NewCreate().Exclusive().Entry(c).Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	if err := w.setStatus(ctx, *c); err != nil {

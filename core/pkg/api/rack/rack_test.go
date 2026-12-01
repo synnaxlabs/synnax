@@ -25,6 +25,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
@@ -124,6 +125,22 @@ func createRackWithStatus(ctx SpecContext, name string) rack.Rack {
 }
 
 var _ = Describe("Create", func() {
+	It(
+		"Should stamp the dispatch key onto the create broadcast",
+		func(ctx SpecContext) {
+			u := createUser(ctx)
+			grantAll(ctx, u, newRackNeeds(rackType)...)
+			rec := &Recorder[rack.Key, rack.Action]{}
+			DeferCleanup(svc.Rack.Actions().OnChange(rec.Record))
+			MustSucceed(create(AuthedCtx(ctx, u), apirack.CreateRequest{
+				Racks:       []rack.Rack{{Name: "New"}},
+				DispatchKey: "dk-create",
+			}))
+			frames := rec.Snapshot()
+			Expect(frames).To(HaveLen(1))
+			Expect(frames[0].DispatchKey).To(Equal("dk-create"))
+		},
+	)
 	It("Should reply with the status of a new rack", func(ctx SpecContext) {
 		u := createUser(ctx)
 		grantAll(ctx, u, newRackNeeds(rackType)...)
@@ -247,7 +264,7 @@ var _ = Describe("Dispatch", func() {
 		u user.User,
 		r rack.Rack,
 		g group.Group,
-	) (struct{}, error) {
+	) (apirack.DispatchResponse, error) {
 		return dispatch(AuthedCtx(ctx, u), apirack.DispatchRequest{
 			Key:         r.Key,
 			DispatchKey: "dk",
@@ -696,7 +713,7 @@ var _ = Describe("Dispatch group move", func() {
 		u user.User,
 		g group.Group,
 		r rack.Rack,
-	) (struct{}, error) {
+	) (apirack.DispatchResponse, error) {
 		return dispatch(AuthedCtx(ctx, u), apirack.DispatchRequest{
 			Key: r.Key,
 			Actions: []rack.Action{rack.NewSetAction(rack.SetPayload{

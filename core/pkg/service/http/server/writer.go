@@ -54,8 +54,8 @@ func (w Writer) setStatus(ctx context.Context, s Server) error {
 // Create normalizes the request paths and queries of s, stores it, and writes an
 // unknown status when it has none. An existing status takes the name and rack of s. A
 // server with a nil key gets a new one. It returns a validation error when s is
-// invalid, holds a duplicate binding, or names a rack or auth secret that does not
-// exist.
+// invalid, its key exists, it holds a duplicate binding, or it names a rack or auth
+// secret that does not exist.
 func (w Writer) Create(ctx context.Context, s *Server) error {
 	if s.Key == uuid.Nil() {
 		s.Key = uuid.New()
@@ -63,7 +63,7 @@ func (w Writer) Create(ctx context.Context, s *Server) error {
 	if err := prepare(s); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Entry(s).Exec(ctx, w.tx); err != nil {
+	if err := w.table.NewCreate().Exclusive().Entry(s).Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	return w.setStatus(ctx, *s)

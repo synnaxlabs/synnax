@@ -10,6 +10,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/ethercat/master/json.gen.h"
+#include "client/cpp/ethercat/master/proto.gen.h"
 #include "x/cpp/testutil/testutil.h"
 
 namespace synnax::ethercat::master {
@@ -31,6 +32,7 @@ TEST(Master, Parses) {
     ASSERT_NIL(parser.error());
     ASSERT_EQ(parsed.interface, "eth0");
     ASSERT_TRUE(parsed.slaves.empty());
+    ASSERT_EQ(parsed.network_name, "");
     ASSERT_FALSE(parsed.status.has_value());
 }
 
@@ -52,12 +54,14 @@ TEST(Master, RoundTrips) {
     m.rack = 1;
     m.name = "EtherCAT eth1";
     m.interface = "eth1";
+    m.network_name = "Ethernet 2";
     m.slaves = {x::uuid::create(), x::uuid::create()};
     x::json::Parser parser(m.to_json());
     const auto parsed = Master::parse(parser);
     ASSERT_NIL(parser.error());
     ASSERT_EQ(parsed.key, m.key);
     ASSERT_EQ(parsed.slaves, m.slaves);
+    ASSERT_EQ(parsed.network_name, "Ethernet 2");
 }
 
 /// @brief it should round trip a where tree through JSON.
@@ -82,5 +86,42 @@ TEST(RetrieveRequest, RoundTrips) {
     ASSERT_EQ(parsed.to_json(), req.to_json());
     ASSERT_EQ(parsed.limit, 5U);
     ASSERT_TRUE(parsed.include_status);
+}
+
+/// @brief it should round trip a master, its bus order, and its status through
+/// protobuf.
+TEST(Master, RoundTripsThroughProto) {
+    Master m;
+    m.key = x::uuid::create();
+    m.rack = 1;
+    m.name = "Bus";
+    m.interface = "eth0";
+    m.slaves = {x::uuid::create(), x::uuid::create()};
+    m.status = Status{
+        .key = "status",
+        .variant = ::synnax::status::VARIANT_WARNING,
+        .message = "Status unknown",
+        .details = StatusDetails{.rack = 1, .master = m.key},
+    };
+    const auto pb = ASSERT_NIL_P(m.to_proto());
+    const auto parsed = ASSERT_NIL_P(Master::from_proto(pb));
+    ASSERT_EQ(parsed.key, m.key);
+    ASSERT_EQ(parsed.slaves, m.slaves);
+    ASSERT_TRUE(parsed.status.has_value());
+    const auto status = parsed.status.value_or(Status{});
+    ASSERT_EQ(status.message, "Status unknown");
+    ASSERT_EQ(status.details.master, m.key);
+}
+
+/// @brief it should round trip a where tree with and, or, and not children through
+/// protobuf.
+TEST(Where, RoundTripsThroughProto) {
+    Where where;
+    where.and_ = std::vector{Where{.interface = "eth0"}};
+    where.or_ = std::vector{Where{.name = "Bus"}};
+    where.not_ = Where{.interface = "eth1"};
+    const auto pb = ASSERT_NIL_P(where.to_proto());
+    const auto parsed = ASSERT_NIL_P(Where::from_proto(pb));
+    ASSERT_EQ(parsed.to_json(), where.to_json());
 }
 }

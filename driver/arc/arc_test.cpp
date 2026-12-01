@@ -196,6 +196,7 @@ TEST(ArcTests, testCalcDoubling) {
     );
 
     task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
@@ -205,8 +206,6 @@ TEST(ArcTests, testCalcDoubling) {
     ASSERT_TRUE(output_fr.contains(output_ch.key));
     auto output_val = output_fr.at<float>(output_ch.key, 0);
     EXPECT_FLOAT_EQ(output_val, 10.0f);
-
-    task->stop("test_stop", true);
 }
 
 /// @brief it should take the RT core at start and return it at stop, so a task built
@@ -270,12 +269,14 @@ TEST(ArcTests, testRTCoreHeldOnlyWhileRunning) {
     auto running = build();
     EXPECT_EQ(rt->available_cores(), 1);
     running->start("start-1");
+    x::defer::defer stop_running([&] { running->stop("stop-1", true); });
     ASSERT_EVENTUALLY_EQ(rt->available_cores(), 0);
     auto built = build();
     EXPECT_EQ(rt->available_cores(), 0);
     running->stop("stop-1", true);
     EXPECT_EQ(rt->available_cores(), 1);
     built->start("start-2");
+    x::defer::defer stop_built([&] { built->stop("stop-2", true); });
     ASSERT_EVENTUALLY_EQ(rt->available_cores(), 0);
     built->stop("stop-2", true);
     EXPECT_EQ(rt->available_cores(), 1);
@@ -382,6 +383,7 @@ TEST(ArcTests, testBasicSequence) {
     );
 
     task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
     // Wait for the sequence to execute and write to valve_cmd
@@ -399,8 +401,6 @@ TEST(ArcTests, testBasicSequence) {
         }
     }
     EXPECT_TRUE(found_valve_cmd) << "valve_cmd channel was not written to";
-
-    task->stop("test_stop", true);
 }
 
 /// @brief it should write the key of a range created by a computed initializer.
@@ -483,6 +483,7 @@ TEST(ArcTests, testComputedRangeKeyWrite) {
     );
 
     task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
 
@@ -497,8 +498,6 @@ TEST(ArcTests, testComputedRangeKeyWrite) {
                 for (const auto &v: series.strings())
                     found = found || v == expected;
     EXPECT_TRUE(found) << "the computed range key was not written";
-
-    task->stop("test_stop", true);
 }
 
 TEST(ArcTests, testOneShotTruthiness) {
@@ -619,6 +618,7 @@ TEST(ArcTests, testOneShotTruthiness) {
     );
 
     task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
     // Wait for the sequence to execute and write to valve_cmd
@@ -640,8 +640,6 @@ TEST(ArcTests, testOneShotTruthiness) {
     EXPECT_TRUE(found_valve_cmd)
         << "valve_cmd channel was not written to - "
            "sequence should have been triggered by truthy value (1)";
-
-    task->stop("test_stop", true);
 }
 
 TEST(ArcTests, testTwoStageSequenceWithTransition) {
@@ -816,6 +814,7 @@ TEST(ArcTests, testTwoStageSequenceWithTransition) {
     );
 
     task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
     // Wait for multiple writes (at least 2: one from pressurize stage, one from idle
@@ -844,8 +843,6 @@ TEST(ArcTests, testTwoStageSequenceWithTransition) {
         << "valve_cmd should have received value 1 from pressurize stage";
     EXPECT_TRUE(found_idle_output)
         << "valve_cmd should have received value 0 from idle stage after transition";
-
-    task->stop("test_stop", true);
 }
 
 /// @brief returns a copy of the first status in statuses with variant, or null.
@@ -1030,6 +1027,7 @@ TEST(ArcErrorHandling, LoopBudgetStopsProgram) {
         )
     );
     task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
         [&] {
             auto statuses = ctx->snapshot();
@@ -1047,7 +1045,6 @@ TEST(ArcErrorHandling, LoopBudgetStopsProgram) {
     expect_status(*error_status, synnax::status::VARIANT_ERROR, false);
     EXPECT_EQ(error_status->message, "Program ran too long");
     EXPECT_TRUE(error_status->description.starts_with("The spin node failed: "));
-    task->stop("test_stop", true);
 }
 
 /// @brief streams a frame that triggers a channel every 5ms until the pipeline closes.
@@ -1141,6 +1138,7 @@ TEST(ArcErrorHandling, LoopBudgetStatusSurvivesLaterInput) {
         )
     );
     task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
         [&] {
             auto statuses = ctx->snapshot();
@@ -1235,6 +1233,7 @@ TEST(ArcErrorHandling, StopInterruptsInfiniteLoop) {
     );
 
     task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
     const auto stopping = std::chrono::steady_clock::now();
@@ -1585,6 +1584,9 @@ TEST(ArcErrorHandling, MultipleErrorRecoveryCycles) {
         input_frames->push_back(std::move(input_fr));
 
         task->start("test_start_" + std::to_string(cycle));
+        x::defer::defer stop([&] {
+            task->stop("test_stop_" + std::to_string(cycle), true);
+        });
         ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
         ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
 
@@ -1598,8 +1600,6 @@ TEST(ArcErrorHandling, MultipleErrorRecoveryCycles) {
             }
         }
         EXPECT_TRUE(found_output) << "Cycle " << cycle << " should produce output";
-
-        task->stop("test_stop_" + std::to_string(cycle), true);
     }
 }
 
@@ -1698,6 +1698,7 @@ TEST(ArcStatusVerification, StartStatusHasCorrectVariantAndRunning) {
     // waits for the command streamer.
     task->start("");
     task->start("verify_start");
+    x::defer::defer stop([&] { task->stop("verify_stop", true); });
     // A client that waits for the start status must be able to send commands at once.
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     EXPECT_EQ(
@@ -1826,6 +1827,7 @@ TEST(ArcStatusVerification, StopCommandStatusCarriesCommandKey) {
     cancel.start();
     task->exec(start_cmd, cancel);
     cancel.stop();
+    x::defer::defer stop([&] { task->stop("", false); });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
     synnax::task::Command stop_cmd{
@@ -1931,6 +1933,7 @@ TEST(ArcEdgeCases, RapidStartStop) {
     }
 
     task->start("final_start");
+    x::defer::defer stop([&] { task->stop("final_stop", true); });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
     const auto final_status = find_status_by_variant(
@@ -1939,8 +1942,6 @@ TEST(ArcEdgeCases, RapidStartStop) {
     );
     ASSERT_NE(final_status, nullptr);
     EXPECT_TRUE(final_status->details.running);
-
-    task->stop("final_stop", true);
 }
 
 TEST(ArcEdgeCases, StopWithoutStart) {
@@ -2024,6 +2025,7 @@ TEST(ArcEdgeCases, StopWithoutStart) {
     task->stop("stop_without_start", true);
 
     task->start("start_after_cold_stop");
+    x::defer::defer stop([&] { task->stop("final_stop", true); });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
     const auto status = find_status_by_variant(
@@ -2031,8 +2033,6 @@ TEST(ArcEdgeCases, StopWithoutStart) {
         synnax::status::VARIANT_SUCCESS
     );
     ASSERT_NE(status, nullptr);
-
-    task->stop("final_stop", true);
 }
 
 TEST(ArcTests, testChannelConfigParam) {
@@ -2157,6 +2157,7 @@ TEST(ArcTests, testChannelConfigParam) {
     );
 
     task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
@@ -2175,8 +2176,6 @@ TEST(ArcTests, testChannelConfigParam) {
     EXPECT_TRUE(
         found_output
     ) << "Output channel should have been written with the config param channel value";
-
-    task->stop("test_stop", true);
 }
 
 TEST(ArcTests, testChannelConfigParamReadWrite) {
@@ -2314,6 +2313,7 @@ TEST(ArcTests, testChannelConfigParamReadWrite) {
     );
 
     task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
@@ -2335,8 +2335,6 @@ TEST(ArcTests, testChannelConfigParamReadWrite) {
     EXPECT_TRUE(
         found_output
     ) << "counter_ch should have been written with the counter value";
-
-    task->stop("test_stop", true);
 }
 
 TEST(ArcEdgeCases, DoubleStart) {
@@ -2428,13 +2426,12 @@ TEST(ArcEdgeCases, DoubleStart) {
     );
 
     task->start("first_start");
+    x::defer::defer stop([&] { task->stop("final_stop", true); });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
     task->start("second_start");
 
     ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
-
-    task->stop("final_stop", true);
 }
 
 TEST(ArcTests, testRestartResetsState) {
@@ -2530,6 +2527,7 @@ TEST(ArcTests, testRestartResetsState) {
     );
 
     task->start("test_start_1");
+    x::defer::defer stop([&] { task->stop("test_stop_2", true); });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
@@ -2565,8 +2563,6 @@ TEST(ArcTests, testRestartResetsState) {
     ASSERT_TRUE(output_fr_2.contains(output_ch.key));
     auto output_val_2 = output_fr_2.at<int64_t>(output_ch.key, 0);
     EXPECT_EQ(output_val_2, 1) << "State should be reset on restart, count should be 1";
-
-    task->stop("test_stop_2", true);
 }
 
 TEST(ArcTests, testStaticAuthorityConfig) {
@@ -2661,6 +2657,7 @@ TEST(ArcTests, testStaticAuthorityConfig) {
     EXPECT_EQ(task_cfg.program.authorities.default_.value(), 200);
 
     task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
 
     ASSERT_FALSE(mock_writer->config.authorities.empty());
@@ -2668,7 +2665,6 @@ TEST(ArcTests, testStaticAuthorityConfig) {
         EXPECT_EQ(a, 200);
 
     ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
-    task->stop("test_stop", true);
 }
 
 TEST(ArcTests, testPerChannelAuthorityConfig) {
@@ -2782,6 +2778,7 @@ TEST(ArcTests, testPerChannelAuthorityConfig) {
     );
 
     task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
 
     ASSERT_EQ(
@@ -2798,7 +2795,6 @@ TEST(ArcTests, testPerChannelAuthorityConfig) {
     }
 
     ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
-    task->stop("test_stop", true);
 }
 
 /// @brief it should forward dynamic authority changes from a set_authority call
@@ -2895,6 +2891,7 @@ TEST(ArcTests, testDynamicSetAuthorityInSequence) {
     );
 
     task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->authority_changes->size(), 1);
@@ -2903,8 +2900,6 @@ TEST(ArcTests, testDynamicSetAuthorityInSequence) {
     ASSERT_EQ(change.authorities.size(), 1);
     EXPECT_EQ(change.authorities[0], 150);
     EXPECT_TRUE(change.keys.empty());
-
-    task->stop("test_stop", true);
 }
 
 /// @brief it should forward per-channel dynamic authority changes from a
@@ -3003,6 +2998,7 @@ TEST(ArcTests, testDynamicPerChannelSetAuthority) {
     );
 
     task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->authority_changes->size(), 1);
@@ -3012,8 +3008,6 @@ TEST(ArcTests, testDynamicPerChannelSetAuthority) {
     EXPECT_EQ(change.authorities[0], 200);
     ASSERT_EQ(change.keys.size(), 1);
     EXPECT_EQ(change.keys[0], valve_cmd_ch.key);
-
-    task->stop("test_stop", true);
 }
 
 /// @brief it should process data and set authority in the same execution cycle
@@ -3106,6 +3100,7 @@ TEST(ArcTests, testSetAuthorityWithCalcInTopLevelFlow) {
     );
 
     task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
@@ -3125,8 +3120,6 @@ TEST(ArcTests, testSetAuthorityWithCalcInTopLevelFlow) {
     ASSERT_EQ(change.authorities.size(), 1);
     EXPECT_EQ(change.authorities[0], 100);
     EXPECT_TRUE(change.keys.empty());
-
-    task->stop("test_stop", true);
 }
 
 /// @brief Arc tasks should open their writer with err_on_unauthorized = false so that
@@ -3217,13 +3210,13 @@ TEST(ArcTests, testWriterOpensWithErrOnUnauthorizedFalse) {
     );
 
     task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
     ASSERT_FALSE(mock_writer->config.err_on_unauthorized)
         << "Arc tasks must open writers with err_on_unauthorized = false to allow "
            "authority handoff between competing writers";
 
     ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
-    task->stop("test_stop", true);
 }
 
 TEST(ArcErrorHandling, WriterFailurePropagatesErrorStatus) {
@@ -3316,6 +3309,8 @@ TEST(ArcErrorHandling, WriterFailurePropagatesErrorStatus) {
     );
 
     task->start("test_start");
+    // stopped_with_err stops from the pipeline thread, which does not join it.
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
@@ -3327,10 +3322,6 @@ TEST(ArcErrorHandling, WriterFailurePropagatesErrorStatus) {
     EXPECT_NE(error_status, nullptr)
         << "Writer failure should propagate error status via stopped_with_err";
     if (error_status != nullptr) { EXPECT_FALSE(error_status->details.running); }
-
-    // Explicit stop to join pipeline threads (stopped_with_err calls stop from within
-    // the acquisition thread which skips the thread join).
-    task->stop("test_stop", true);
 }
 
 TEST(ArcTests, testWriterOpensEagerlyBeforeFirstFrame) {
@@ -3410,12 +3401,11 @@ TEST(ArcTests, testWriterOpensEagerlyBeforeFirstFrame) {
     );
 
     task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
 
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
     ASSERT_EQ(mock_writer->writes->size(), 0)
         << "Writer should open before any frames are produced";
-
-    task->stop("test_stop", true);
 }
 
 /// @brief it should store an output stamped before the task started.
@@ -3479,6 +3469,9 @@ TEST(ArcTests, ForwardsStampFromBeforeStart) {
     input_idx_series.alignment = x::telem::Alignment(1, 0);
     auto input_val_series = x::telem::Series(5.0f);
     input_val_series.alignment = x::telem::Alignment(1, 0);
+    // The mock streamer stands in for the Core, which stamps each series' clock.
+    input_idx_series.clock = input_idx.key;
+    input_val_series.clock = input_idx.key;
     input_fr.emplace(input_idx.key, std::move(input_idx_series));
     input_fr.emplace(input_ch.key, std::move(input_val_series));
     input_frames->push_back(std::move(input_fr));
@@ -3609,12 +3602,11 @@ TEST(ArcTests, testReadOnlyNoWriteChannels) {
     );
 
     task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
     EXPECT_EQ(mock_writer->writer_opens.load(std::memory_order_acquire), 0)
         << "Writer should not open when there are no write channels";
-
-    task->stop("test_stop", true);
 }
 
 TEST(ArcTests, testWriteOnlyNoReadChannels) {
@@ -3679,12 +3671,11 @@ TEST(ArcTests, testWriteOnlyNoReadChannels) {
     );
 
     task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
 
     ASSERT_EVENTUALLY_GE(mock_writer->writer_opens.load(std::memory_order_acquire), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
-
-    task->stop("test_stop", true);
 }
 
 /// @brief it should run the first cycle after the command streamer opens, so that the
@@ -3751,7 +3742,10 @@ TEST(ArcTests, ReadsItsOwnFirstWrite) {
                 mock_writer,
                 bus,
                 std::make_shared<control::States>(),
-                0
+                0,
+                [client](const std::vector<synnax::channel::Key> &keys) {
+                    return client->channels.retrieve(keys);
+                }
             ),
             std::make_shared<bypass::pipeline::StreamerFactory>(
                 mock_streamer,
@@ -3763,6 +3757,7 @@ TEST(ArcTests, ReadsItsOwnFirstWrite) {
     );
 
     task->start("test_start");
+    x::defer::defer stop([&] { task->stop("test_stop", true); });
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     EXPECT_EQ(mock_writer->writes->size(), 0);
     open.set_value();
@@ -3771,8 +3766,6 @@ TEST(ArcTests, ReadsItsOwnFirstWrite) {
             return fr.contains(second.key);
         })
     );
-
-    task->stop("test_stop", true);
 }
 
 /// @brief the state of a pipeline thread that a HeldFailure holds in its catch block.
@@ -3891,6 +3884,49 @@ TEST(ArcFactory, BootConfigureErrorWritesStatus) {
     ASSERT_EQ(statuses.size(), 1);
     EXPECT_EQ(statuses[0].variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(statuses[0].message, "Failed to configure task");
+    EXPECT_FALSE(statuses[0].details.running);
+}
+
+/// @brief it should write an error status for a flow over a bytes channel, whose node
+/// output the runtime cannot hold, instead of stopping the Driver.
+TEST(ArcFactory, BytesFlowWritesAnErrorStatus) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto in = synnax::channel::Channel{
+        .name = make_unique_channel_name("bytes_flow_in"),
+        .data_type = x::telem::BYTES_T,
+        .is_virtual = true,
+    };
+    ASSERT_NIL(client->channels.create(in));
+    auto out = synnax::channel::Channel{
+        .name = make_unique_channel_name("bytes_flow_out"),
+        .data_type = x::telem::BYTES_T,
+        .is_virtual = true,
+    };
+    ASSERT_NIL(client->channels.create(out));
+    synnax::arc::AutomationArc arc_prog{
+        {.name = make_unique_channel_name("bytes_flow")}
+    };
+    arc_prog.source = synnax::arc::TextSource{
+        .text = ::arc::text::Text{.raw = in.name + " -> " + out.name}
+    };
+    ASSERT_NIL(create_automation(client, arc_prog));
+    const auto ctx = std::make_shared<driver::task::MockContext>(client);
+    synnax::task::Task task{.name = "arc_bytes_flow", .type = TASK_TYPE};
+    task.config = nlohmann::json{{"arc_key", arc_prog.key.to_string()}};
+    Factory factory;
+    x::breaker::Breaker cancel;
+    auto [tsk, handled] = factory.configure_task(ctx, task, task::NO_COMMAND, cancel);
+    EXPECT_TRUE(handled);
+    EXPECT_EQ(tsk, nullptr);
+    const auto statuses = ctx->snapshot();
+    ASSERT_EQ(statuses.size(), 1);
+    EXPECT_EQ(statuses[0].variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(statuses[0].message, "Failed to configure task");
+    EXPECT_EQ(
+        statuses[0].description,
+        "node on_" + in.name +
+            "_0 output output has type invalid, which has no data type"
+    );
     EXPECT_FALSE(statuses[0].details.running);
 }
 

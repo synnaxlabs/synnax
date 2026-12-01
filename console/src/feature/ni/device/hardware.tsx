@@ -17,7 +17,12 @@ import {
   useRetrieveMultiple,
   useSave,
 } from "@/feature/ni/device/queries";
-import { INTEGRATION_KEY, MAKE, ZERO_PROPERTIES } from "@/feature/ni/device/types";
+import {
+  INTEGRATION_KEY,
+  MAKE,
+  SCHEMAS,
+  ZERO_PROPERTIES,
+} from "@/feature/ni/device/types";
 import { SCAN_TYPE } from "@/feature/ni/task/types";
 import { Device } from "@/platform/device";
 
@@ -27,19 +32,19 @@ const ICON = <Icon.Logo.NI />;
 export const ADAPTER = Device.createLegacyAdapter({
   make: MAKE,
   zeroProperties: ZERO_PROPERTIES,
+  schemas: SCHEMAS,
   suggestIdentifiers,
 });
 
 const useConfigurable = (key: ni.device.Key): Device.Configurable => {
-  const { name, identifier } = use({ key });
+  const { name, identifier, alias } = use({ key });
   return {
     key,
     name,
-    identifier,
-    // A typed device holds no DAQmx alias. The Driver finds it when a task starts.
-    location: "",
-    configured: identifier !== "",
-    suggestIdentifiers: (name) => suggestIdentifiers({ location: "", name }),
+    identifier: identifier ?? "",
+    location: alias,
+    configured: identifier != null,
+    suggestIdentifiers: (name) => suggestIdentifiers({ location: alias, name }),
   };
 };
 
@@ -76,9 +81,8 @@ const useTypedFound = (): Device.Found[] | undefined =>
     name: d.name,
     model: d.model,
     rack: d.rack,
-    // A typed device holds no DAQmx alias.
-    location: "",
-    configured: d.identifier !== "",
+    location: d.alias,
+    configured: d.identifier != null,
     connected: d.status?.details.connected === true,
     status: d.status,
   }));

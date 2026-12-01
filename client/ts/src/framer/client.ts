@@ -16,6 +16,7 @@ import {
   type CrudeSeries,
   type CrudeTimeRange,
   type CrudeTimeStamp,
+  errors,
   type MultiSeries,
   TimeRange,
   TimeSpan,
@@ -157,26 +158,25 @@ export class Client {
     channels: channel.Params | Record<channel.Key | channel.Name, CrudeSeries>,
     data?: CrudeSeries | CrudeSeries[],
   ): Promise<void> {
-    if (data == null) {
-      const data_ = channels as Record<channel.Key | channel.Name, CrudeSeries>;
-      const w = await this.openWriter({
-        start,
-        channels: Object.keys(data_),
-        mode: WriterMode.Persist,
-        errOnUnauthorized: true,
-        autoIndexPersistInterval: TimeSpan.MAX,
-      });
-      await w.write(data_);
-      return await w.close();
-    }
+    const isRecord = data == null;
     const w = await this.openWriter({
       start,
-      channels: channels as channel.Params,
+      channels: isRecord
+        ? Object.keys(channels as Record<channel.Key | channel.Name, CrudeSeries>)
+        : (channels as channel.Params),
       mode: WriterMode.Persist,
       errOnUnauthorized: true,
       autoIndexPersistInterval: TimeSpan.MAX,
     });
-    await w.write(channels as channel.Params, data);
+    try {
+      if (isRecord)
+        await w.write(channels as Record<channel.Key | channel.Name, CrudeSeries>);
+      else await w.write(channels as channel.Params, data);
+    } catch (err) {
+      // The write error is the cause; a close error would only hide it.
+      await w.close().catch(() => {});
+      throw errors.fromUnknown(err);
+    }
     await w.close();
   }
 

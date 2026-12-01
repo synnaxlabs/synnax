@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { icd } from "@synnaxlabs/client";
+import { icd, type Synnax } from "@synnaxlabs/client";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
-import { Access, ICD as PICD } from "@synnaxlabs/pluto";
+import { Access, ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
 import { unique } from "@synnaxlabs/x";
 import {
   createContext,
@@ -22,7 +22,7 @@ import {
 } from "react";
 
 import { fieldNames } from "@/platform/icd/fieldNames";
-import { fieldsPath, jsonFields, type Messages } from "@/platform/icd/read";
+import { fieldsPath, jsonFields, type Messages, mostRead } from "@/platform/icd/read";
 import { Task } from "@/platform/task";
 
 /** The form that edits an ICD. */
@@ -83,6 +83,71 @@ export const useMessage = (
     optional: true,
     ctx: formatOf(useFormats(), icdKey),
   });
+
+export interface EditParams {
+  client: Synnax | null;
+  /** The open forms of the ICDs that the targets send messages of. */
+  formats: Formats;
+  icd: icd.Key;
+}
+
+/** @returns whether the user can edit the ICD, through its open form or on the Core. */
+export const editable = ({ client, formats, icd: key }: EditParams): boolean => {
+  const form = formats.get(key);
+  if (form != null) return form.mode === "normal";
+  return Access.updateGranted({ client, id: icd.resourceID(key) });
+};
+
+/** An edit that an add makes to an ICD. */
+export interface Edit {
+  icd: icd.Key;
+  /** The message that gains fields. Absent, the edit adds a message. */
+  appendsTo?: icd.MessageKey;
+}
+
+export interface AddDisabledReasonParams extends Omit<EditParams, "icd"> {
+  edits: Edit[];
+  /** The ICDs of edits that no form opens. */
+  holders?: icd.ICD[];
+}
+
+/**
+ * @returns why an add cannot make edits: the first edit to an ICD that the user cannot
+ * edit. Undefined when the user can edit every ICD of edits.
+ */
+export const addDisabledReason = ({
+  client,
+  formats,
+  edits,
+  holders = [],
+}: AddDisabledReasonParams): string | undefined => {
+  const edit = edits.find(({ icd: key }) => !editable({ client, formats, icd: key }));
+  if (edit == null) return undefined;
+  const held =
+    formats.get(edit.icd)?.value() ?? holders.find(({ key }) => key === edit.icd);
+  if (held == null) throw new Error(`No ICD has the key ${edit.icd}`);
+  if (edit.appendsTo == null)
+    return `New messages go to ${held.name}, which you cannot edit`;
+  const message = held.messages.find(({ key }) => key === edit.appendsTo);
+  if (message == null)
+    throw new Error(`${held.name} has no message with the key ${edit.appendsTo}`);
+  return `Adds to ${message.name} of ${held.name}, which you cannot edit`;
+};
+
+/**
+ * @returns why an add cannot make a message in the ICD of the most entries, as
+ * addDisabledReason says. Undefined when no entry has an ICD, so the add makes a new
+ * one.
+ */
+export const useAddDisabledReason = (
+  entries: { icd: icd.Key }[],
+): string | undefined => {
+  const client = PSynnax.use();
+  const formats = useFormats();
+  const home = mostRead(entries);
+  const edits = home == null ? [] : [{ icd: home }];
+  return addDisabledReason({ client, formats, edits });
+};
 
 /** @returns a message of an open ICD, or undefined when the ICD has none. */
 export const heldMessage = (

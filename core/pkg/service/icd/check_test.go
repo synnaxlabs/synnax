@@ -633,6 +633,64 @@ var _ = Describe("Check", func() {
 	})
 })
 
+var _ = Describe("RawBits", func() {
+	integerField := func(bitLength uint8) icd.BinaryField {
+		return icd.BinaryField{Variant: icd.IntegerBinaryField{
+			BinaryBaseField: icd.BinaryBaseField{BitLength: bitLength},
+		}}
+	}
+	unsignedField := func(bitLength uint8) icd.BinaryField {
+		return icd.BinaryField{Variant: icd.UnsignedBinaryField{
+			BinaryBaseField: icd.BinaryBaseField{BitLength: bitLength},
+		}}
+	}
+	integer := func(v int64) icd.RawValue {
+		return icd.RawValue{Variant: icd.IntegerRawValue{Value: payload.Integer(v)}}
+	}
+	unsigned := func(v uint64) icd.RawValue {
+		return icd.RawValue{Variant: icd.UnsignedRawValue{Value: payload.Unsigned(v)}}
+	}
+
+	DescribeTable(
+		"Should give the 64-bit two's complement bits of a value of either variant",
+		func(f icd.BinaryField, v icd.RawValue, want uint64) {
+			bits, fits := icd.RawBits(f, v)
+			Expect(fits).To(BeTrue())
+			Expect(bits).To(Equal(want))
+		},
+		Entry("an unsigned value in an unsigned field", unsignedField(8), unsigned(255),
+			uint64(0xFF)),
+		Entry("an integer value in an unsigned field", unsignedField(8), integer(255),
+			uint64(0xFF)),
+		Entry("a negative value in a signed field", integerField(8), integer(-1),
+			uint64(math.MaxUint64)),
+		Entry("an unsigned value in a signed field", integerField(8), unsigned(127),
+			uint64(0x7F)),
+		Entry("2^31 in an unsigned 32-bit field", unsignedField(32),
+			unsigned(1<<31), uint64(1<<31)),
+		Entry("the highest value of an unsigned 64-bit field", unsignedField(64),
+			unsigned(math.MaxUint64), uint64(math.MaxUint64)),
+		Entry("the highest integer in an unsigned 63-bit field", unsignedField(63),
+			integer(math.MaxInt64), uint64(math.MaxInt64)),
+		Entry("the lowest value of a signed 64-bit field", integerField(64),
+			integer(math.MinInt64), uint64(1<<63)),
+	)
+
+	DescribeTable(
+		"Should give false for a value that the field cannot hold",
+		func(f icd.BinaryField, v icd.RawValue) {
+			_, fits := icd.RawBits(f, v)
+			Expect(fits).To(BeFalse())
+		},
+		Entry("above an unsigned field", unsignedField(8), unsigned(256)),
+		Entry("an integer above an unsigned field", unsignedField(8), integer(256)),
+		Entry("a negative value in an unsigned field", unsignedField(8), integer(-1)),
+		Entry("below a signed field", integerField(8), integer(-129)),
+		Entry("an unsigned value above a signed field", integerField(8), unsigned(128)),
+		Entry("2^63 in a signed 64-bit field", integerField(64), unsigned(1<<63)),
+	)
+})
+
 var _ = Describe("CheckScale", func() {
 	DescribeTable("Should refuse a zero scale", func(scale float64) {
 		Expect(icd.CheckScale(scale)).To(SatisfyAll(

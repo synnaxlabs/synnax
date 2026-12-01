@@ -7,10 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeStamp, uuid } from "@synnaxlabs/x";
-import { describe, expect, it, onTestFinished } from "vitest";
+import { sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-import { NotFoundError } from "@/index";
+import { NotFoundError, PathError, ValidationError } from "@/index";
 import { labjack } from "@/labjack";
 import { query } from "@/query";
 import { resource } from "@/resource";
@@ -73,11 +73,13 @@ describe("LabJack device", async () => {
         .toContain(d.key);
     });
 
-    it("should replace a device whose key exists", async () => {
+    it("should refuse a device whose key exists", async () => {
       const d = await create();
-      await client.labjack.devices.create({ ...d, name: "Replaced" });
+      const created = client.labjack.devices.create({ ...d, name: "Replaced" });
+      await expect(created).rejects.toThrow(ValidationError);
+      await expect(created).rejects.toThrow("already exists");
       const retrieved = await client.labjack.devices.retrieve({ key: d.key });
-      expect(retrieved.name).toBe("Replaced");
+      expect(retrieved.name).toBe(d.name);
     });
   });
 
@@ -104,6 +106,47 @@ describe("LabJack device", async () => {
       expect(duringWrite).toEqual(d.name);
     });
 
+    it("should send a dispatch made during the create after it", async () => {
+      const d = createOptimistic();
+      const key = d.key ?? "";
+      const fetch = globalThis.fetch;
+      const sending = Promise.withResolvers<void>();
+      // Holds the create back so the dispatch would reach the Core first.
+      const spy = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async (input, init) => {
+          if (typeof input === "string" && input.endsWith("/labjack/device/create")) {
+            sending.resolve();
+            await sleep.sleep(TimeSpan.milliseconds(200));
+          }
+          return await fetch(input, init);
+        });
+      try {
+        const created = client.labjack.devices.create(d);
+        await sending.promise;
+        const renamed = client.labjack.devices.dispatch(key, rename("During"));
+        await created;
+        await renamed;
+      } finally {
+        spy.mockRestore();
+      }
+      const retrieved = await client.labjack.devices.retrieve({ key });
+      expect(retrieved.name).toBe("During");
+    });
+
+    it("should send a dispatch made right after the create after it", async () => {
+      const d = createOptimistic();
+      const key = d.key ?? "";
+      const created = client.labjack.devices.create(d, {
+        onOptimistic: async () => await sleep.sleep(TimeSpan.milliseconds(50)),
+      });
+      const renamed = client.labjack.devices.dispatch(key, rename("Right after"));
+      await created;
+      await renamed;
+      const retrieved = await client.labjack.devices.retrieve({ key });
+      expect(retrieved.name).toBe("Right after");
+    });
+
     it("should drop the optimistic device when the write fails", async () => {
       const d = createOptimistic();
       await expect(
@@ -112,7 +155,7 @@ describe("LabJack device", async () => {
       expect(client.labjack.devices.watch(d.key ?? "").getCached()).toBeUndefined();
     });
 
-    it("should restore the previous device when a replace fails", async () => {
+    it("should restore the previous device when a create fails", async () => {
       const d = await create();
       await expect(
         client.labjack.devices.create(
@@ -238,6 +281,24 @@ describe("LabJack device", async () => {
       expect(retrieved.name).toBe("Renamed");
       expect(retrieved.identifier).toBe("dev");
       expect(retrieved.serial).toBe(d.serial);
+    });
+
+    it("should rename the device", async () => {
+      const d = await create();
+      await client.labjack.devices.rename(d.key, "Renamed");
+      const retrieved = await client.labjack.devices.retrieve({ key: d.key });
+      expect(retrieved.name).toBe("Renamed");
+      expect(retrieved.serial).toBe(d.serial);
+    });
+
+    it("should refuse an empty name and restore the cached name", async () => {
+      const d = await create();
+      const rename = client.labjack.devices.rename(d.key, "");
+      await expect(rename).rejects.toThrow(PathError);
+      await expect(rename).rejects.toThrow("name: required");
+      expect(expectLive(client.labjack.devices.watch(d.key).getCached()).name).toBe(
+        d.name,
+      );
     });
 
     it("should set a channel map of the ports", async () => {

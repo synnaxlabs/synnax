@@ -1,4 +1,4 @@
-Go development rules for this module: @../docs/claude/toolchains/go.md
+Go development rules for this module: @../docs/agents/toolchains/go.md
 
 # Oracle
 
@@ -82,12 +82,15 @@ or generator logic and schemas disagree.
 - **Change workflow**: mint a new version only when the change makes the stored bytes on
   disk different from what a shipped release wrote. Every other change, including one to
   a shipped version, edits the current vN file in place: an unshipped version, an
-  `@go marshal omit` field, a doc, or a validation rule. To mint,
-  `oracle migrate <resource>` scaffolds v(N+1).oracle (alias lines to definers,
-  omit-transient declarations redeclared, imports carried), then convert the changed
-  types to full declarations and run `oracle sync`. A version is shipped when the
-  shipped release holds its file: the newest stable Core tag (`core/vX.Y.Z`) on the X.Y
-  train of the newest stable tag that HEAD descends from.
+  `@go marshal omit` field, a doc, or a validation rule. Clients check rules in parse,
+  so tightening a rule also needs a Core migration that repairs or quarantines the
+  stored rows that break it. Tighten a rule only on `main`, never in a patch release:
+  clients and the Core then ship it in one minor, and a client on another minor than its
+  Core is unsupported. To mint, `oracle migrate <resource>` scaffolds v(N+1).oracle
+  (alias lines to definers, omit-transient declarations redeclared, imports carried),
+  then convert the changed types to full declarations and run `oracle sync`. A version
+  is shipped when the shipped release holds its file: the newest stable Core tag
+  (`core/vX.Y.Z`) on the X.Y train of the newest stable tag that HEAD descends from.
 - `oracle check`'s blocking `versions` gate enforces: live-file consistency (on-disk
   live file == merged projection), import placement, stored-pin currency, and delta
   minimality (a redeclaration structurally identical to its resolved predecessor must be
@@ -189,9 +192,10 @@ to a type so that it can mean absence.
 An `@ref` scalar with a zero default (`= 0`, `= ""`) holds no target while it is zero.
 This is the "not applicable" default above, so use it only where no valid key is zero. A
 `detach` reference needs `X?`, an array, or a zero default. A required field in an array
-element also detaches: the detach drops the element. The same rules hold for top-level
-and nested fields. A nested `map<K, Key>` holds one target per value, and its detach
-drops the entry. A walk also reaches through the values of a map of structs.
+element or a map value also detaches: the detach drops the element or the entry. The
+same rules hold for top-level and nested fields. A nested `map<K, Key>` holds one target
+per value, and its detach drops the entry. A walk also reaches through the values of a
+map of structs.
 
 `?` and `= value` are mutually exclusive; the analyzer rejects a field carrying both.
 
@@ -275,10 +279,34 @@ and C++ in `parse`. Tag a language only when its clients may refuse a stored val
 breaks the rule. The analyzer rejects it on a type, in a struct with a type parameter
 that has no default, and on fields it cannot compare.
 
-`@go validate pattern "<regex>" ["message"]` on a string field requires it to match a Go
-regular expression, and an optional field only when present. Only Go checks it, so
-clients must still read a stored value that breaks it. The analyzer rejects it on other
-fields and on a regex Go cannot compile.
+`@validate pattern "<regex>" ["message"]` on a string field requires it to match, and an
+optional field only when present. Go, Zod, Pydantic, and C++ check it, so the analyzer
+refuses syntax that RE2, JavaScript, Rust, and C++ ECMAScript read differently: a `(?`
+group other than `(?:`, `\A`, `\z`, `\Z`, `\Q`, `\E`, `\p`, `\P`, `\C`, `\d`, `\D`,
+`\w`, `\W`, `\s`, `\S`, `\b`, `\B`, `\a`, `\x`, `\<`, `\>`, a digit escape, a brace that
+is not a `{n}`, `{n,}`, or `{n,m}` repeat, `[[:`, `[[.`, `[[=`, `[]`, `[^`, an unescaped
+`.`, and non-ASCII text. C++ matches bytes, Go runes, and JavaScript UTF-16 units, so
+`\x`, digit escapes, and the last three differ on non-ASCII input. Go does not compile
+lookaround or backreferences. Write `[0-9]`, `[A-Za-z0-9_]`, `[.]`, and explicit
+whitespace sets. Use it for a format that every client must refuse, such as a host.
+`@go validate pattern` is the same rule for Go only, so clients still read a stored
+value that breaks it. The analyzer rejects a field with both, and a regex Go cannot
+compile.
+
+`{Name}` in a pattern stands for the pattern of the type `Name` in the same file,
+without its outer `^` and `$`, as a `(?:...)` group. Write a regex once on a type, such
+as `net.IP`, and reference it from others. The analyzer expands it, so every generator
+emits the full regex. It rejects a name that the file does not declare, a type with no
+pattern or with one that is not a single `^...$` match, and a cycle. Escapes such as
+`\p{Greek}` and character classes are not references.
+
+## List rules
+
+`@validate min_length <n>` on a `T[]` field requires at least `n` items, so an absent
+list fails and the analyzer refuses a default. `@validate increasing` on a number list,
+or `@validate increasing <field>` on a struct list with a required number field,
+requires each item to be greater than the item before it. Go, Zod, and Pydantic check
+both. C++ checks only that a list with a positive `min_length` is present.
 
 ## Contextual validation
 
@@ -287,7 +315,8 @@ channel, belongs in the Core service, on the write path only.
 
 - The Core is the one layer every client passes through, so Python and TypeScript
   inherit the rule without writing any validation of their own.
-- Never validate on read. Stored records predate the rule and must stay readable.
+- Never check a contextual rule on read. Its facts, such as a channel's data type, drift
+  after the write.
 - The Driver keeps its own check as a second line, because channels drift between config
   time and deploy.
 - The Console duplicates a rule only for better messages, never as the guarantee.
@@ -325,15 +354,24 @@ or inline union variant, so old and new readers skip each other's field. One
 `@pb reserved` line lists every reserved number. A number two fields share, or a field
 on a reserved number, fails generation.
 
+An enum starts with `<ENUM>_UNSPECIFIED = 0`, so an unset field fails to decode, and
+numbers its members from 1. An enum whose first member is `unspecified` keeps that
+member as 0, so an unset field decodes as that member. `@pb legacy_numbers` keeps the
+numbers a stable release shipped instead. Use it only for an enum that must cross a
+minor-version boundary: the Driver's version-mismatch status carries the status
+`Variant` and the resource `Type`.
+
 ## Path actions
 
 `@patch` marks a field of a document (a struct with `action Set = patch.Set`) that path
-actions may edit. A path to any other field fails, so a Core-owned field such as
-`labels` gets no tag. Go generates a `Patch` method for the document and for every
-struct that a `@patch` field reaches, in the version package that declares the struct. A
-struct with a hand-written Go JSON decoder, such as `color.Color`, declares
-`@go json hand` and gets no `Patch` method. Only a whole set changes it, and that set
-runs the decoder.
+actions may edit. A path to any other field fails, so a Core-owned field such as `key`
+gets no tag. Go generates a `Patch` method for the document and for every struct that a
+`@patch` field reaches, in the version package that declares the struct. A struct with a
+hand-written Go JSON decoder, such as `color.Color`, declares `@go json hand` and gets
+no `Patch` method. Only a whole set changes it, and that set runs the decoder.
+
+A path names an entry of a list of strings, UUIDs, or string enums by its value, so an
+insert or remove of one value keeps a concurrent edit of another value.
 
 `@patch` on a field of a list entry, such as `Node.config`, limits the paths into that
 entry to its `@patch` fields. A path that ends at the list or at one entry then fails,
@@ -359,8 +397,9 @@ sub-field: `@index sorted start end` on `time_range` gives `OrderByTimeRangeStar
   annotations in the live file.
 - Before changing plugin output, mirror the nearest existing `.gen` analog — never
   invent new generated shapes.
-- Wire-format or generator-wide changes hit every language at once: describe the blast
-  radius and get explicit user sign-off first.
+- Wire-format or generator-wide changes hit every language at once. Fix the schema
+  declaration first, then name every language and package the change reaches in the PR
+  description.
 - Schema migrations: `oracle migrate` scaffolds the next version file; sync then
   regenerates `migrate.gen.go`, the frozen packages, and the live projection.
 - A task schema may import a device schema, never the reverse; protocol types that both

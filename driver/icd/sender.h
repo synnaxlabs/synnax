@@ -81,21 +81,21 @@ public:
     /// transport::Connection::Guard::transport returns them. A closed transport sends
     /// nothing, and each field still keeps its last good command in fr.
     /// @returns a warning about the first command that a field refused, and the error
-    /// of t, of an encode, or of the framing, after which the write sends nothing more.
-    /// The error of a closed t returns only when a target with no period has a message
-    /// to send.
+    /// that closes t, after which the write sends nothing more, or else the first error
+    /// of an encode, of the framing, or of a write that t refuses. The error of a
+    /// closed t returns only when a target with no period has a message to send.
     std::pair<common::Warning, x::errors::Error> write(
         const std::pair<transport::Transport *, x::errors::Error> &t,
         const x::telem::Frame &fr
     );
 
     /// @brief sends on t the message of each target with a period that is due. A target
-    /// that fails waits for its next period, as one that sends does. After an error of
-    /// t, the send tries no more targets. After a stall, a target sends one message,
-    /// not one for each period it missed.
+    /// that fails waits for its next period, as one that sends does. After an error
+    /// that closes t, the send tries no more targets. After a stall, a target sends one
+    /// message, not one for each period it missed.
     /// @returns the wait until the next message is due, or TimeSpan::max() when no
-    /// target has a period, and the error of t, or else the first error of an encode or
-    /// of the framing.
+    /// target has a period, and the error that closes t, or else the first error of an
+    /// encode, of the framing, or of a write that t refuses.
     std::pair<x::telem::TimeSpan, x::errors::Error> send(transport::Transport &t);
 
     /// @brief drops the kept commands of each target and makes each target with a

@@ -314,6 +314,7 @@ APIChannel struct {
 
 New struct extends APIChannel {
     -status
+    -path
     data_type? {
         @doc value """
             is the data type of samples stored in this channel. A calculated channel

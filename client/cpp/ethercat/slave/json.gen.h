@@ -41,8 +41,78 @@ inline x::json::json StatusDetails::to_json() const {
     return j;
 }
 
+inline OpMode OpMode::parse(x::json::Parser parser) {
+    return OpMode{
+        .name = parser.field<std::optional<std::string>>("name"),
+        .assign_activate = parser.field<std::uint16_t>("assign_activate", 0),
+        .sync0_cycle = parser.field<std::optional<::x::telem::TimeSpan>>("sync0_cycle"),
+        .sync0_factor = parser.field<std::int16_t>("sync0_factor", 0),
+        .sync0_shift = parser.field<::x::telem::TimeSpan>(
+            "sync0_shift",
+            ::x::telem::TimeSpan(0)
+        ),
+        .sync1_factor = parser.field<std::int16_t>("sync1_factor", 0),
+        .sync1_shift = parser.field<::x::telem::TimeSpan>(
+            "sync1_shift",
+            ::x::telem::TimeSpan(0)
+        ),
+    };
+}
+
+inline x::json::json OpMode::to_json() const {
+    x::json::json j = x::json::json::object();
+    if (this->name.has_value()) j["name"] = *this->name;
+    j["assign_activate"] = this->assign_activate;
+    if (this->sync0_cycle.has_value())
+        j["sync0_cycle"] = this->sync0_cycle->nanoseconds();
+    j["sync0_factor"] = this->sync0_factor;
+    j["sync0_shift"] = this->sync0_shift.nanoseconds();
+    j["sync1_factor"] = this->sync1_factor;
+    j["sync1_shift"] = this->sync1_shift.nanoseconds();
+    return j;
+}
+
+inline OpModeChoice OpModeChoice::parse(x::json::Parser parser) {
+    OpModeChoice result{
+        .index = parser.field<std::uint16_t>("index"),
+        .assign_activate = parser.field<std::uint16_t>("assign_activate"),
+        .sync0_cycle = parser.field<std::optional<::x::telem::TimeSpan>>("sync0_cycle"),
+        .sync1_cycle = parser.field<std::optional<::x::telem::TimeSpan>>("sync1_cycle"),
+    };
+    if (result.sync0_cycle.has_value() && !parser.field_has_err("sync0_cycle") &&
+        result.sync0_cycle->nanoseconds() < 1)
+        parser.field_err("sync0_cycle", "must be greater than or equal to 1ns");
+    if (result.sync0_cycle.has_value() && !parser.field_has_err("sync0_cycle") &&
+        result.sync0_cycle->nanoseconds() > 4294967295)
+        parser.field_err(
+            "sync0_cycle",
+            "must be less than or equal to 4s 294ms 967µs 295ns"
+        );
+    if (result.sync1_cycle.has_value() && !parser.field_has_err("sync1_cycle") &&
+        result.sync1_cycle->nanoseconds() < 1)
+        parser.field_err("sync1_cycle", "must be greater than or equal to 1ns");
+    if (result.sync1_cycle.has_value() && !parser.field_has_err("sync1_cycle") &&
+        result.sync1_cycle->nanoseconds() > 4294967295)
+        parser.field_err(
+            "sync1_cycle",
+            "must be less than or equal to 4s 294ms 967µs 295ns"
+        );
+    return result;
+}
+
+inline x::json::json OpModeChoice::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["index"] = this->index;
+    j["assign_activate"] = this->assign_activate;
+    if (this->sync0_cycle.has_value())
+        j["sync0_cycle"] = this->sync0_cycle->nanoseconds();
+    if (this->sync1_cycle.has_value())
+        j["sync1_cycle"] = this->sync1_cycle->nanoseconds();
+    return j;
+}
+
 inline PDOEntry PDOEntry::parse(x::json::Parser parser) {
-    return PDOEntry{
+    PDOEntry result{
         .name = parser.field<std::string>("name"),
         .pdo_name = parser.field<std::optional<std::string>>("pdo_name"),
         .index = parser.field<std::uint16_t>("index"),
@@ -50,6 +120,9 @@ inline PDOEntry PDOEntry::parse(x::json::Parser parser) {
         .bit_length = parser.field<std::uint8_t>("bit_length"),
         .data_type = parser.field<::x::telem::DataType>("data_type"),
     };
+    if (!parser.field_has_err("bit_length") && result.bit_length < 1)
+        parser.field_err("bit_length", "must be greater than or equal to 1");
+    return result;
 }
 
 inline x::json::json PDOEntry::to_json() const {
@@ -67,6 +140,10 @@ inline InputEntry InputEntry::parse(x::json::Parser parser) {
     InputEntry result;
     static_cast<PDOEntry &>(result) = PDOEntry::parse(parser);
     result.pdo_index = parser.field<std::uint16_t>("pdo_index");
+    if (!parser.field_has_err("pdo_index") && result.pdo_index < 6656)
+        parser.field_err("pdo_index", "must be greater than or equal to 6656");
+    if (!parser.field_has_err("pdo_index") && result.pdo_index > 7167)
+        parser.field_err("pdo_index", "must be less than or equal to 7167");
     return result;
 }
 
@@ -81,6 +158,10 @@ inline OutputEntry OutputEntry::parse(x::json::Parser parser) {
     OutputEntry result;
     static_cast<PDOEntry &>(result) = PDOEntry::parse(parser);
     result.pdo_index = parser.field<std::uint16_t>("pdo_index");
+    if (!parser.field_has_err("pdo_index") && result.pdo_index < 5632)
+        parser.field_err("pdo_index", "must be greater than or equal to 5632");
+    if (!parser.field_has_err("pdo_index") && result.pdo_index > 6143)
+        parser.field_err("pdo_index", "must be less than or equal to 6143");
     return result;
 }
 
@@ -174,8 +255,14 @@ inline Slave Slave::parse(x::json::Parser parser) {
         .revision = parser.field<std::uint32_t>("revision"),
         .master = parser.field<::synnax::ethercat::master::Key>("master"),
         .pdos = parser.field<PDOs>("pdos", PDOs{}),
+        .op_modes = parser
+                        .field<std::vector<OpMode>>("op_modes", std::vector<OpMode>{}),
+        .switched_at = parser.field<std::optional<::x::telem::TimeStamp>>(
+            "switched_at"
+        ),
         .identifier = parser.field<std::string>("identifier", ""),
         .disabled = parser.field<bool>("disabled", false),
+        .op_mode = parser.field<std::optional<OpModeChoice>>("op_mode"),
         .startup_parameters =
             [&] {
                 std::vector<StartupParameter> result;
@@ -212,8 +299,12 @@ inline x::json::json Slave::to_json() const {
     j["revision"] = this->revision;
     j["master"] = this->master.to_json();
     j["pdos"] = this->pdos.to_json();
+    j["op_modes"] = x::json::to_array(this->op_modes);
+    if (this->switched_at.has_value())
+        j["switched_at"] = this->switched_at->nanoseconds();
     j["identifier"] = this->identifier;
     j["disabled"] = this->disabled;
+    if (this->op_mode.has_value()) j["op_mode"] = this->op_mode->to_json();
     {
         auto arr = x::json::json::array();
         for (const auto &item: this->startup_parameters)
@@ -279,6 +370,11 @@ inline Identity Identity::parse(x::json::Parser parser) {
         .revision = parser.field<std::uint32_t>("revision"),
         .master = parser.required_field<::synnax::ethercat::master::Key>("master"),
         .pdos = parser.field<PDOs>("pdos", PDOs{}),
+        .op_modes = parser
+                        .field<std::vector<OpMode>>("op_modes", std::vector<OpMode>{}),
+        .switched_at = parser.field<std::optional<::x::telem::TimeStamp>>(
+            "switched_at"
+        ),
     };
 }
 
@@ -291,6 +387,9 @@ inline x::json::json Identity::to_json() const {
     j["revision"] = this->revision;
     j["master"] = this->master.to_json();
     j["pdos"] = this->pdos.to_json();
+    j["op_modes"] = x::json::to_array(this->op_modes);
+    if (this->switched_at.has_value())
+        j["switched_at"] = this->switched_at->nanoseconds();
     return j;
 }
 
@@ -299,6 +398,7 @@ inline Configuration Configuration::parse(x::json::Parser parser) {
         .name = parser.required_field<std::string>("name"),
         .identifier = parser.field<std::string>("identifier", ""),
         .disabled = parser.field<bool>("disabled", false),
+        .op_mode = parser.field<std::optional<OpModeChoice>>("op_mode"),
         .startup_parameters =
             [&] {
                 std::vector<StartupParameter> result;
@@ -328,6 +428,7 @@ inline x::json::json Configuration::to_json() const {
     j["name"] = this->name;
     j["identifier"] = this->identifier;
     j["disabled"] = this->disabled;
+    if (this->op_mode.has_value()) j["op_mode"] = this->op_mode->to_json();
     {
         auto arr = x::json::json::array();
         for (const auto &item: this->startup_parameters)
@@ -345,12 +446,28 @@ inline x::json::json Configuration::to_json() const {
 inline Cursor Cursor::parse(x::json::Parser parser) {
     return Cursor{
         .key = parser.field<Key>("key"),
+        .name = parser.field<std::optional<std::string>>("name"),
     };
 }
 
 inline x::json::json Cursor::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key.to_json();
+    if (this->name.has_value()) j["name"] = *this->name;
+    return j;
+}
+
+inline Order Order::parse(x::json::Parser parser) {
+    return Order{
+        .field = parser.field<std::string>("field"),
+        .descending = parser.field<bool>("descending", false),
+    };
+}
+
+inline x::json::json Order::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["field"] = this->field;
+    j["descending"] = this->descending;
     return j;
 }
 
@@ -358,6 +475,7 @@ inline RetrieveRequest RetrieveRequest::parse(x::json::Parser parser) {
     return RetrieveRequest{
         .where = parser.field<std::optional<Where>>("where"),
         .search_term = parser.field<std::string>("search_term", ""),
+        .order = parser.field<std::optional<Order>>("order"),
         .after = parser.field<std::optional<Cursor>>("after"),
         .limit = parser.field<std::optional<std::uint32_t>>("limit"),
         .include_status = parser.field<bool>("include_status", false),
@@ -368,6 +486,7 @@ inline x::json::json RetrieveRequest::to_json() const {
     x::json::json j = x::json::json::object();
     if (this->where.has_value()) j["where"] = this->where->to_json();
     j["search_term"] = this->search_term;
+    if (this->order.has_value()) j["order"] = this->order->to_json();
     if (this->after.has_value()) j["after"] = this->after->to_json();
     if (this->limit.has_value()) j["limit"] = *this->limit;
     j["include_status"] = this->include_status;

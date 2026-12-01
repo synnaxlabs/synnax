@@ -18,6 +18,7 @@ import { MQTT } from "@/feature/mqtt";
 import { NI } from "@/feature/ni";
 import { OPCUA } from "@/feature/opcua";
 import { PagerDuty } from "@/feature/pagerduty";
+import { Serial } from "@/feature/serial";
 import { Sift } from "@/feature/sift";
 import { Selector, SELECTOR_TAB_TYPE } from "@/feature/task/Selector";
 import { TAB } from "@/feature/task/tab";
@@ -27,6 +28,7 @@ import {
   getPlotChannels,
   parseType,
 } from "@/feature/task/types";
+import { FLAGS } from "@/flags";
 import type { Command } from "@/platform/command";
 import type { Panel } from "@/platform/panel";
 import type { Task } from "@/platform/task";
@@ -59,6 +61,7 @@ export const COMMANDS: Command.Command[] = [
   ...OPCUA.Task.COMMANDS,
   ...PagerDuty.Task.COMMANDS,
   ...Sift.Task.COMMANDS,
+  ...(FLAGS.bus ? Serial.Task.COMMANDS : []),
 ];
 
 export const TABS: Panel.Tabs = {
