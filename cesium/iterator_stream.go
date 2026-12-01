@@ -325,13 +325,13 @@ func (s *streamIterator) probe(
 		chunkEnd, err := i.EndAfter(ctx, n)
 		return min(end, chunkEnd), err
 	}
-	var in []bool
-	if len(v.clocks) > 1 {
-		in = v.clocksIn(i.View().End.Range(stop))
+	marked := len(v.clocks) > 1
+	if marked {
+		v.markIn(i.View().End.Range(stop))
 	}
-	for k, c := range v.clocks {
+	for _, c := range v.clocks {
 		clock := v.keys[c.slot]
-		if (in != nil && !in[k]) || probed.Contains(clock) {
+		if (marked && !c.marked) || probed.Contains(clock) {
 			continue
 		}
 		probed.Add(clock)
