@@ -61,7 +61,12 @@ TEST(UUID, testParseInvalidString) {
 
 /// @brief it should fail to parse a UUID with wrong length.
 TEST(UUID, testParseWrongLength) {
-    ASSERT_OCCURRED_AS_P(UUID::parse("748d31e2-5732-4cb5-8bc9"), INVALID);
+    const auto [_, err] = UUID::parse("748d31e2-5732-4cb5-8bc9");
+    ASSERT_OCCURRED_AS(err, INVALID);
+    ASSERT_EQ(
+        err.data(),
+        "invalid UUID \"748d31e2-5732-4cb5-8bc9\": dash expected at position 23"
+    );
 }
 
 /// @brief it should generate unique UUIDs.
@@ -231,17 +236,46 @@ TEST(UUID, testParseNoDashes) {
 
 /// @brief it should fail to parse a UUID with a dash in the wrong place.
 TEST(UUID, testParseMisplacedDash) {
-    ASSERT_OCCURRED_AS_P(UUID::parse("748d31e25-732-4cb5-8bc9-64d4ad51efe8"), INVALID);
+    const auto [_, err] = UUID::parse("748d31e2-57324-cb5-8bc9-64d4ad51efe8");
+    ASSERT_OCCURRED_AS(err, INVALID);
+    ASSERT_EQ(
+        err.data(),
+        "invalid UUID \"748d31e2-57324-cb5-8bc9-64d4ad51efe8\": dash expected at "
+        "position 13"
+    );
 }
 
 /// @brief it should fail to parse a UUID with a character that is not hex.
 TEST(UUID, testParseNonHex) {
-    ASSERT_OCCURRED_AS_P(UUID::parse("748d31e2-5732-4cb5-8bc9-64d4ad51efeg"), INVALID);
+    const auto [_, err] = UUID::parse("748d31e2-5732-4cb5-8bc9-64d4ad51efeg");
+    ASSERT_OCCURRED_AS(err, INVALID);
+    ASSERT_EQ(
+        err.data(),
+        "invalid UUID \"748d31e2-5732-4cb5-8bc9-64d4ad51efeg\": hex digit expected "
+        "at position 35"
+    );
 }
 
 /// @brief it should fail to parse a UUID with an unclosed brace.
 TEST(UUID, testParseUnclosedBrace) {
-    ASSERT_OCCURRED_AS_P(UUID::parse("{748d31e2-5732-4cb5-8bc9-64d4ad51efe8"), INVALID);
+    const auto [_, err] = UUID::parse("{748d31e2-5732-4cb5-8bc9-64d4ad51efe8");
+    ASSERT_OCCURRED_AS(err, INVALID);
+    ASSERT_EQ(
+        err.data(),
+        "invalid UUID \"{748d31e2-5732-4cb5-8bc9-64d4ad51efe8\": '}' expected at "
+        "position 37"
+    );
+}
+
+/// @brief it should fail to parse a UUID with extra characters after the last digit.
+TEST(UUID, testParseTrailingInput) {
+    const auto [_, err] = UUID::parse("748d31e2-5732-4cb5-8bc9-64d4ad51efe8a");
+    ASSERT_OCCURRED_AS(err, INVALID);
+    ASSERT_EQ(
+        err.data(),
+        "invalid UUID \"748d31e2-5732-4cb5-8bc9-64d4ad51efe8a\": end of string "
+        "expected at position 36"
+    );
 }
 
 /// @brief it should set the version 4 and RFC 9562 variant bits on a created UUID.

@@ -30,8 +30,16 @@ int hex_value(const char c) {
     return -1;
 }
 
-std::pair<UUID, errors::Error> invalid(const std::string &str) {
-    return {UUID{}, errors::Error{INVALID, "invalid UUID: " + str}};
+std::pair<UUID, errors::Error>
+invalid(const std::string &str, const std::string &reason, const std::size_t pos) {
+    return {
+        UUID{},
+        errors::Error{
+            INVALID,
+            "invalid UUID \"" + str + "\": " + reason + " at position " +
+                std::to_string(pos)
+        }
+    };
 }
 }
 
@@ -39,26 +47,30 @@ UUID::UUID(const std::array<std::uint8_t, 16> &bytes): bytes(bytes) {}
 
 std::pair<UUID, errors::Error> UUID::parse(const std::string &str) {
     if (str.empty()) return {UUID{}, errors::Error{INVALID, "empty string"}};
-    std::string_view s = str;
-    if (s.front() == '{') {
-        if (s.size() < 2 || s.back() != '}') return invalid(str);
-        s = s.substr(1, s.size() - 2);
-    }
-    const bool dashes = s.size() == 36;
-    if (!dashes && s.size() != 32) return invalid(str);
+    const bool braces = str.front() == '{';
+    std::size_t pos = braces ? 1 : 0;
+    bool dashes = false;
     std::array<std::uint8_t, 16> bytes{};
-    std::size_t pos = 0;
     for (std::size_t i = 0; i < bytes.size(); ++i) {
+        if (i == 4) dashes = pos < str.size() && str[pos] == '-';
         if (dashes && dash_before(i)) {
-            if (s[pos] != '-') return invalid(str);
+            if (pos >= str.size() || str[pos] != '-')
+                return invalid(str, "dash expected", pos);
             ++pos;
         }
-        const int hi = hex_value(s[pos]);
-        const int lo = hex_value(s[pos + 1]);
-        if (hi < 0 || lo < 0) return invalid(str);
-        bytes[i] = static_cast<std::uint8_t>((hi << 4) | lo);
-        pos += 2;
+        for (int nibble = 0; nibble < 2; ++nibble) {
+            const int v = pos < str.size() ? hex_value(str[pos]) : -1;
+            if (v < 0) return invalid(str, "hex digit expected", pos);
+            bytes[i] = static_cast<std::uint8_t>((bytes[i] << 4) | v);
+            ++pos;
+        }
     }
+    if (braces) {
+        if (pos >= str.size() || str[pos] != '}')
+            return invalid(str, "'}' expected", pos);
+        ++pos;
+    }
+    if (pos != str.size()) return invalid(str, "end of string expected", pos);
     return {UUID{bytes}, errors::NIL};
 }
 
