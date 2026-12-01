@@ -63,7 +63,9 @@ var _ = Describe("PolicyMigration", func() {
 			},
 		}))
 		r := role.Role{Name: "Operator"}
-		Expect(roles.NewWriter(pdb, true).Create(ctx, &r)).To(Succeed())
+		Expect(pdb.WithTx(ctx, func(tx gorp.Tx) error {
+			return roles.NewWriter(tx, true).Create(ctx, &r)
+		})).To(Succeed())
 		roleKey = r.Key
 		d := labjack.Device{
 			Key:        device.TypedKey("LJ-1"),
@@ -74,7 +76,9 @@ var _ = Describe("PolicyMigration", func() {
 			Model:      labjack.ModelT7,
 			Ports:      labjack.Ports{Variant: labjack.T7Ports{}},
 		}
-		Expect(devices.NewWriter(pdb).Create(ctx, &d)).To(Succeed())
+		Expect(pdb.WithTx(ctx, func(tx gorp.Tx) error {
+			return devices.NewWriter(tx).Create(ctx, &d)
+		})).To(Succeed())
 		typed = labjack.ResourceID(d.Key)
 		run = func(ctx SpecContext) {
 			GinkgoHelper()
@@ -96,7 +100,9 @@ var _ = Describe("PolicyMigration", func() {
 				Actions: []access.Action{access.ActionRetrieve},
 				Role:    roleKey,
 			}
-			Expect(policies.NewWriter(pdb, true).Create(ctx, &p)).To(Succeed())
+			Expect(pdb.WithTx(ctx, func(tx gorp.Tx) error {
+				return policies.NewWriter(tx, true).Create(ctx, &p)
+			})).To(Succeed())
 			return p
 		}
 		objects = func(ctx SpecContext, p policy.Policy) []resource.ID {
