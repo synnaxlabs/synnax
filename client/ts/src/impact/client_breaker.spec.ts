@@ -12,7 +12,7 @@ import { binary, errors, url } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { impact } from "@/impact";
-import { PlanChangedError } from "@/index";
+import { PlanChangedError, ValidationError } from "@/index";
 
 interface Sent {
   target: string;
@@ -114,10 +114,28 @@ describe("impact breaker", () => {
     expect(impact.planOf(again).token).toEqual("0123456789abcdef");
   });
 
-  it("should send a pick key exactly as the caller names the record", async () => {
+  it("should send a pick under the text form of its record", async () => {
     const { client, sent } = fakeCore({ status: 200, body: CHANGED_PLAN });
-    const record = "ni_device:01A2B3C4";
-    await client.plan(change, { picks: { [record]: "delete" } });
-    expect(sent[0].body).toMatchObject({ picks: { [record]: "delete" } });
+    const record = { type: "ni_device", key: "01A2B3C4" } as const;
+    await client.plan(change, { picks: [{ record, effect: "delete" }] });
+    expect(sent[0].body).toMatchObject({ picks: { "ni_device:01A2B3C4": "delete" } });
+  });
+
+  it("should throw a validation error for two picks on one record", async () => {
+    const { client, sent } = fakeCore({ status: 200, body: CHANGED_PLAN });
+    const record = { type: "ni_device", key: "01A2B3C4" } as const;
+    const picks: impact.Pick[] = [
+      { record, effect: "delete" },
+      { record, effect: "detach" },
+    ];
+    await expect(client.apply(change, { picks })).rejects.toThrow(
+      new ValidationError("two picks for the record ni_device:01A2B3C4"),
+    );
+    expect(sent).toEqual([]);
+  });
+
+  it("should return the plan of the response", async () => {
+    const { client } = fakeCore({ status: 200, body: CHANGED_PLAN });
+    expect((await client.plan(change)).token).toEqual("0123456789abcdef");
   });
 });
