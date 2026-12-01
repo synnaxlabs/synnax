@@ -151,11 +151,7 @@ func (c WriterConfig) authority(i int) xcontrol.Authority {
 
 // OpenWriter opens a Writer of cfgs. EnableAutoCommit defaults to false. It returns
 // ErrDBClosed if db is closed.
-func (db *DB) OpenWriter(ctx context.Context, cfgs ...WriterConfig) (*Writer, error) {
-	return db.newWriter(ctx, cfgs...)
-}
-
-func (db *DB) newWriter(
+func (db *DB) OpenWriter(
 	ctx context.Context,
 	cfgs ...WriterConfig,
 ) (w *Writer, err error) {
