@@ -99,7 +99,7 @@ import (
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/defaults"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/net"
@@ -516,7 +516,7 @@ var _ = Describe("Layer", func() {
 
 	It("Should delete a stored snapshot task", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
-		legacyDB := gorp.Wrap(node.DB.KV(), gorp.WithCodec(msgpack.Codec))
+		legacyDB := gorp.Wrap(node.DB.KV(), gorp.WithCodec(msgpacktestutil.Codec))
 		stored := []taskv0.Task{
 			{
 				Key:      taskv0.Key(uint64(65537)<<32 | 1),
@@ -1187,7 +1187,7 @@ var _ = Describe("Layer", func() {
 			)
 			Expect(gorp.WrapWriter[string, ontology.Resource](node.DB).
 				Set(ctx, ontology.Resource{ID: alice.ResourceID()})).To(Succeed())
-			legacyDB := gorp.Wrap(node.DB.KV(), gorp.WithCodec(msgpack.Codec))
+			legacyDB := gorp.Wrap(node.DB.KV(), gorp.WithCodec(msgpacktestutil.Codec))
 			Expect(gorp.WrapWriter[userv0.Key, userv0.User](legacyDB).Set(ctx, alice)).
 				To(Succeed())
 			Expect(gorp.WrapWriter[string, authv0.SecureCredentials](legacyDB).Set(
@@ -1345,7 +1345,7 @@ var _ = Describe("Workspace-era upgrade", func() {
 		"Should keep every visualization in the project its workspace becomes",
 		func(ctx SpecContext) {
 			node := testutil.NewNode(ctx)
-			legacyDB := gorp.Wrap(node.DB.KV(), gorp.WithCodec(msgpack.Codec))
+			legacyDB := gorp.Wrap(node.DB.KV(), gorp.WithCodec(msgpacktestutil.Codec))
 			ws := projectv0.Workspace{Key: uuid.New(), Name: "Workspace"}
 			Expect(gorp.WrapWriter[projectv0.Key, projectv0.Workspace](legacyDB).
 				Set(ctx, ws)).To(Succeed())

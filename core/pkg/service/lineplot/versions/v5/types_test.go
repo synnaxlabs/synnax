@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v5"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	"github.com/synnaxlabs/x/spatial"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/text"
@@ -44,7 +45,7 @@ var _ = Describe("Axes", func() {
 		}),
 		Entry("msgpack", func(in map[string]any, out *v5.Axes) error {
 			GinkgoHelper()
-			return msgpack.Unmarshal(MustSucceed(msgpack.Marshal(in)), out)
+			return msgpack.Unmarshal(MustSucceed(msgpacktestutil.Marshal(in)), out)
 		}),
 	)
 

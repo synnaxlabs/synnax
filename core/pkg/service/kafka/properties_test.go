@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -65,7 +66,7 @@ var _ = Describe("Properties", func() {
 		})
 
 		It("Should default an absent SASL mechanism to none from msgpack", func() {
-			b := MustSucceed(msgpack.Marshal(map[string]any{
+			b := MustSucceed(msgpacktestutil.Marshal(map[string]any{
 				"brokers": []string{"localhost:9092"},
 			}))
 			var props kafka.Properties

@@ -21,7 +21,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
@@ -259,7 +259,10 @@ var _ = Describe("Reference", func() {
 		open    = func(ctx SpecContext, opts ...gorp.Option) {
 			GinkgoHelper()
 			db = DeferClose(
-				gorp.Wrap(memkv.New(), append(opts, gorp.WithCodec(msgpack.Codec))...),
+				gorp.Wrap(
+					memkv.New(),
+					append(opts, gorp.WithCodec(msgpacktestutil.Codec))...,
+				),
 			)
 			StartRun(db.Run)
 			racks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, refRack]{
@@ -1979,14 +1982,14 @@ var _ = Describe("Reference", func() {
 			"Should index entries written before the table opened",
 			func(ctx SpecContext) {
 				kvs := memkv.New()
-				pre := gorp.Wrap(kvs, gorp.WithCodec(msgpack.Codec))
+				pre := gorp.Wrap(kvs, gorp.WithCodec(msgpacktestutil.Codec))
 				Expect(gorp.NewCreate[uint32, refRack]().
 					Entry(&refRack{Key: 1}).
 					Exec(ctx, pre)).To(Succeed())
 				Expect(gorp.NewCreate[string, refDevice]().
 					Entry(&refDevice{Key: "d1", Rack: 1}).
 					Exec(ctx, pre)).To(Succeed())
-				db = DeferClose(gorp.Wrap(kvs, gorp.WithCodec(msgpack.Codec)))
+				db = DeferClose(gorp.Wrap(kvs, gorp.WithCodec(msgpacktestutil.Codec)))
 				StartRun(db.Run)
 				racks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, refRack]{
 					DB:   db,
@@ -2007,7 +2010,7 @@ var _ = Describe("Reference", func() {
 			"Should end a probe that waits for the index when its context ends",
 			func(ctx SpecContext) {
 				kvs := &blockingDB{DB: memkv.New(), release: make(chan struct{})}
-				db = DeferClose(gorp.Wrap(kvs, gorp.WithCodec(msgpack.Codec)))
+				db = DeferClose(gorp.Wrap(kvs, gorp.WithCodec(msgpacktestutil.Codec)))
 				StartRun(db.Run)
 				racks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, refRack]{
 					DB:   db,
@@ -2032,7 +2035,7 @@ var _ = Describe("Reference", func() {
 		Describe("Failure", func() {
 			BeforeEach(func(ctx SpecContext) {
 				kvs := DeferClose(memkv.New())
-				pre := gorp.Wrap(kvs, gorp.WithCodec(msgpack.Codec))
+				pre := gorp.Wrap(kvs, gorp.WithCodec(msgpacktestutil.Codec))
 				Expect(gorp.NewCreate[uint32, refRack]().
 					Entries(&[]refRack{{Key: 1}, {Key: 2}}).
 					Exec(ctx, pre)).To(Succeed())
@@ -2041,7 +2044,7 @@ var _ = Describe("Reference", func() {
 					Exec(ctx, pre)).To(Succeed())
 				db = gorp.Wrap(
 					&failOnceDB{DB: kvs, err: errors.New("populate boom")},
-					gorp.WithCodec(msgpack.Codec),
+					gorp.WithCodec(msgpacktestutil.Codec),
 				)
 				StartRun(db.Run)
 				deviceRef = newDeviceRefs()
@@ -2257,7 +2260,10 @@ var _ = Describe("Reference closure", func() {
 	open := func(ctx SpecContext, policy gorp.OnDelete, opts ...gorp.Option) {
 		GinkgoHelper()
 		db = DeferClose(
-			gorp.Wrap(memkv.New(), append(opts, gorp.WithCodec(msgpack.Codec))...),
+			gorp.Wrap(
+				memkv.New(),
+				append(opts, gorp.WithCodec(msgpacktestutil.Codec))...,
+			),
 		)
 		StartRun(db.Run)
 		projects = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, refProject]{
@@ -2359,7 +2365,7 @@ var _ = Describe("Reference closure", func() {
 var _ = Describe("Reference migrations", func() {
 	var db *gorp.DB
 	BeforeEach(func() {
-		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
+		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpacktestutil.Codec)))
 		StartRun(db.Run)
 	})
 
@@ -2502,7 +2508,7 @@ var _ = Describe("DropDangling", func() {
 		}
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
+		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpacktestutil.Codec)))
 		StartRun(db.Run)
 		racks := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, refRack]{
 			DB:   db,
@@ -2644,7 +2650,7 @@ var _ = Describe("Inline reference", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		inlineErr, rewritten = nil, nil
-		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
+		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpacktestutil.Codec)))
 		StartRun(db.Run)
 		groups = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, refGroup]{
 			DB:   db,

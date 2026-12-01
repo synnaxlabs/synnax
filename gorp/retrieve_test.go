@@ -16,7 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/query"
@@ -717,7 +717,7 @@ var _ = Describe("Retrieve", func() {
 			It(
 				"Should stop decoding keyed entries at the limit",
 				func(ctx SpecContext) {
-					codec := &decodeCountingCodec{Codec: msgpack.Codec}
+					codec := &decodeCountingCodec{Codec: msgpacktestutil.Codec}
 					counting := DeferClose(
 						gorp.Wrap(memkv.New(), gorp.WithCodec(codec)),
 					)
@@ -914,7 +914,7 @@ var _ = Describe("Retrieve", func() {
 			closeErr := errors.New("close failed")
 			failing := DeferClose(gorp.Wrap(
 				closeFailingDB{DB: memkv.New(), err: closeErr},
-				gorp.WithCodec(msgpack.Codec),
+				gorp.WithCodec(msgpacktestutil.Codec),
 			))
 			var res []entry
 			Expect(gorp.NewRetrieve[int32, entry]().

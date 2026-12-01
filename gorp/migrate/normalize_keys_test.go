@@ -19,7 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	. "github.com/synnaxlabs/gorp/testutil"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	"github.com/synnaxlabs/x/kv"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -85,7 +85,7 @@ var _ = Describe("NormalizeKeys", func() {
 	)
 	BeforeEach(func() {
 		kvs = memkv.New()
-		db = DeferClose(gorp.Wrap(kvs, gorp.WithCodec(msgpack.Codec)))
+		db = DeferClose(gorp.Wrap(kvs, gorp.WithCodec(msgpacktestutil.Codec)))
 	})
 
 	Describe("Legacy rows of an unchanged type", func() {
@@ -123,7 +123,7 @@ var _ = Describe("NormalizeKeys", func() {
 			func(ctx SpecContext) {
 				writeOldFormatEntry(ctx, entryV1{ID: 7, Data: "migrate me"})
 
-				oldPrefix := MustSucceed(msgpack.Codec.Encode("entryV1"))
+				oldPrefix := MustSucceed(msgpacktestutil.Codec.Encode("entryV1"))
 				iter := MustSucceed(kvs.OpenIterator(kv.IterPrefix(oldPrefix)))
 				iter.First()
 				Expect(iter.Valid()).To(BeTrue())

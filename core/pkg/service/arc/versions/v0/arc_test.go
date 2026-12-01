@@ -19,6 +19,7 @@ import (
 	gorptestutil "github.com/synnaxlabs/gorp/testutil"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v0"
 	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -28,21 +29,21 @@ var _ = Describe("StatusDetails", func() {
 	Describe("DecodeMsgpack", func() {
 		It("Should decode new lowercase msgpack fields", func() {
 			original := v0.StatusDetails{Running: true}
-			data := MustSucceed(xmsgpack.Marshal(original))
+			data := MustSucceed(msgpacktestutil.Marshal(original))
 			var decoded v0.StatusDetails
 			Expect(xmsgpack.Unmarshal(data, &decoded)).To(Succeed())
 			Expect(decoded.Running).To(BeTrue())
 		})
 		It("Should decode legacy uppercase Go field name", func() {
 			legacy := struct{ Running bool }{Running: true}
-			data := MustSucceed(xmsgpack.Marshal(legacy))
+			data := MustSucceed(msgpacktestutil.Marshal(legacy))
 			var decoded v0.StatusDetails
 			Expect(xmsgpack.Unmarshal(data, &decoded)).To(Succeed())
 			Expect(decoded.Running).To(BeTrue())
 		})
 		It("Should handle false value correctly for both formats", func() {
 			original := v0.StatusDetails{Running: false}
-			data := MustSucceed(xmsgpack.Marshal(original))
+			data := MustSucceed(msgpacktestutil.Marshal(original))
 			var decoded v0.StatusDetails
 			Expect(xmsgpack.Unmarshal(data, &decoded)).To(Succeed())
 			Expect(decoded.Running).To(BeFalse())
@@ -78,7 +79,7 @@ var _ = Describe("NormalizeKeys", func() {
 		"Should lift a Arc row stored under the pre-v0.54 key format",
 		func(ctx SpecContext) {
 			kvDB := memkv.New()
-			db := DeferClose(gorp.Wrap(kvDB, gorp.WithCodec(xmsgpack.Codec)))
+			db := DeferClose(gorp.Wrap(kvDB, gorp.WithCodec(msgpacktestutil.Codec)))
 			StartRun(db.Run)
 			e := v0.Arc{Key: uuid.New(), Name: "Autosequence"}
 			legacy := gorptestutil.SetPreV54Row(
@@ -122,7 +123,7 @@ var _ = Describe("Graph", func() {
 				"00a45a6f6f6dca00000000a36b6579c41096e1d792008a4905a3bc5c9fc103cdda",
 		))
 		var a v0.Arc
-		Expect(xmsgpack.Codec.Decode(stored, &a)).To(Succeed())
+		Expect(msgpacktestutil.Codec.Decode(stored, &a)).To(Succeed())
 		Expect(a.Name).To(Equal("graph arc"))
 		Expect(a.Graph.Nodes).To(HaveLen(2))
 		Expect(a.Graph.Nodes[0]).To(And(

@@ -34,7 +34,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.uber.org/zap"
@@ -73,7 +73,7 @@ var _ = Describe("Ontology drop", func() {
 		"Should convert the edges of an upgraded store, then drop the ontology",
 		func(ctx SpecContext) {
 			node := testutil.NewNode(ctx)
-			legacyDB := gorp.Wrap(node.DB.KV(), gorp.WithCodec(msgpack.Codec))
+			legacyDB := gorp.Wrap(node.DB.KV(), gorp.WithCodec(msgpacktestutil.Codec))
 			rootID := resource.ID{Type: resource.TypeBuiltin, Key: "root"}
 			channels := groupv0.Group{Key: uuid.New(), Name: "Channels"}
 			sensors := groupv0.Group{Key: uuid.New(), Name: "Sensors"}
@@ -140,7 +140,7 @@ var _ = Describe("Ontology drop", func() {
 
 	It("Should log each label edge it drops", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
-		legacyDB := gorp.Wrap(node.DB.KV(), gorp.WithCodec(msgpack.Codec))
+		legacyDB := gorp.Wrap(node.DB.KV(), gorp.WithCodec(msgpacktestutil.Codec))
 		labelID := resource.ID{Type: resource.TypeLabel, Key: uuid.New().String()}
 		taskID := resource.ID{Type: resource.TypeTask, Key: uuid.New().String()}
 		Expect(gorp.WrapWriter[string, ontology.Relationship](legacyDB).Set(
@@ -263,7 +263,7 @@ func (storedAlias) CustomTypeName() string { return "Alias" }
 var _ = Describe("Range alias drop", func() {
 	It("Should delete the range aliases of an upgraded store", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
-		legacyDB := gorp.Wrap(n.DB.KV(), gorp.WithCodec(msgpack.Codec))
+		legacyDB := gorp.Wrap(n.DB.KV(), gorp.WithCodec(msgpacktestutil.Codec))
 		Expect(gorp.WrapWriter[string, storedAlias](legacyDB).Set(
 			ctx,
 			storedAlias{Range: uuid.New(), Channel: 1, Alias: "pressure"},
@@ -279,7 +279,7 @@ var _ = Describe("Range alias drop", func() {
 
 	It("Should log each range alias it deletes", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
-		legacyDB := gorp.Wrap(n.DB.KV(), gorp.WithCodec(msgpack.Codec))
+		legacyDB := gorp.Wrap(n.DB.KV(), gorp.WithCodec(msgpacktestutil.Codec))
 		alias := storedAlias{Range: uuid.New(), Channel: 1, Alias: "pressure"}
 		Expect(gorp.WrapWriter[string, storedAlias](legacyDB).Set(ctx, alias)).
 			To(Succeed())
@@ -302,7 +302,7 @@ var _ = Describe("Range alias drop", func() {
 var _ = Describe("Metrics upgrade", func() {
 	It("Should keep every metrics channel in the Metrics group", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
-		legacyDB := gorp.Wrap(n.DB.KV(), gorp.WithCodec(msgpack.Codec))
+		legacyDB := gorp.Wrap(n.DB.KV(), gorp.WithCodec(msgpacktestutil.Codec))
 		prefix := fmt.Sprintf("sy_node_%s_metrics_", n.Identity.HostKey)
 		idx := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{{
 			Name:     prefix + "time",
@@ -407,7 +407,7 @@ var _ = Describe("Group drop report", func() {
 	It("Should report each channel that the upgrade removed from a group",
 		func(ctx SpecContext) {
 			n := testutil.NewNode(ctx)
-			legacyDB := gorp.Wrap(n.DB.KV(), gorp.WithCodec(msgpack.Codec))
+			legacyDB := gorp.Wrap(n.DB.KV(), gorp.WithCodec(msgpacktestutil.Codec))
 			chs := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
 				{
 					Name:        "oil_temp",

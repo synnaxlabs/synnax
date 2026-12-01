@@ -26,7 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -64,7 +64,7 @@ var _ = Describe("Legacy Permission Migration", func() {
 			kvDB := DeferClose(memkv.New())
 			db := gorp.Wrap(kvDB)
 			StartRun(db.Run)
-			legacyDB := gorp.Wrap(kvDB, gorp.WithCodec(msgpack.Codec))
+			legacyDB := gorp.Wrap(kvDB, gorp.WithCodec(msgpacktestutil.Codec))
 			userSvc := MustOpen(user.OpenService(ctx, user.ServiceConfig{
 				DB: db,
 			}))

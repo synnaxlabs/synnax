@@ -14,7 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	. "github.com/synnaxlabs/gorp/testutil"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/search"
 	. "github.com/synnaxlabs/x/testutil"
@@ -259,7 +259,7 @@ var _ = Describe("SearchIndex", func() {
 		BeforeEach(func(ctx SpecContext) {
 			failing = gorp.Wrap(
 				&failOnceDB{DB: DeferClose(memkv.New()), err: errors.New("boom")},
-				gorp.WithCodec(msgpack.Codec),
+				gorp.WithCodec(msgpacktestutil.Codec),
 			)
 			StartRun(failing.Run)
 			createIndexed(ctx, failing, searchEntries...)

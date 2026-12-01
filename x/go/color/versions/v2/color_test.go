@@ -17,6 +17,7 @@ import (
 	v0 "github.com/synnaxlabs/x/color/versions/v0"
 	v2 "github.com/synnaxlabs/x/color/versions/v2"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	"github.com/synnaxlabs/x/encoding/orc"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -152,13 +153,20 @@ var _ = Describe("Color", func() {
 		It("Should encode as an 8 digit hex string", func() {
 			c := v2.Color{R: 255, G: 128, A: 64}
 			var s string
-			Expect(msgpack.Unmarshal(MustSucceed(msgpack.Marshal(c)), &s)).To(Succeed())
+			Expect(
+				msgpack.Unmarshal(MustSucceed(msgpacktestutil.Marshal(c)), &s),
+			).To(Succeed())
 			Expect(s).To(Equal("#ff800040"))
 		})
 		It("Should round-trip a color", func() {
 			original := v2.Color{R: 100, G: 200, B: 50, A: 191}
 			var decoded v2.Color
-			Expect(msgpack.Unmarshal(MustSucceed(msgpack.Marshal(original)), &decoded)).
+			Expect(
+				msgpack.Unmarshal(
+					MustSucceed(msgpacktestutil.Marshal(original)),
+					&decoded,
+				),
+			).
 				To(Succeed())
 			Expect(decoded).To(Equal(original))
 		})
@@ -166,7 +174,9 @@ var _ = Describe("Color", func() {
 			"Should decode",
 			func(value any, expected v2.Color) {
 				c := v2.Color{R: 9, G: 9, B: 9, A: 9}
-				Expect(msgpack.Unmarshal(MustSucceed(msgpack.Marshal(value)), &c)).
+				Expect(
+					msgpack.Unmarshal(MustSucceed(msgpacktestutil.Marshal(value)), &c),
+				).
 					To(Succeed())
 				Expect(c).To(Equal(expected))
 			},
@@ -175,7 +185,9 @@ var _ = Describe("Color", func() {
 		DescribeTable("Should reject",
 			func(value any) {
 				var c v2.Color
-				Expect(msgpack.Unmarshal(MustSucceed(msgpack.Marshal(value)), &c)).
+				Expect(
+					msgpack.Unmarshal(MustSucceed(msgpacktestutil.Marshal(value)), &c),
+				).
 					To(MatchError(validate.ErrValidation))
 			},
 			Entry("an empty string", ""),

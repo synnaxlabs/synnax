@@ -20,7 +20,7 @@ import (
 	v0 "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	statusv2 "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -221,7 +221,7 @@ var _ = Describe("NormalizeKeys", func() {
 		"Should lift a Rack row stored under the pre-v0.54 key format",
 		func(ctx SpecContext) {
 			kvDB := memkv.New()
-			db := DeferClose(gorp.Wrap(kvDB, gorp.WithCodec(msgpack.Codec)))
+			db := DeferClose(gorp.Wrap(kvDB, gorp.WithCodec(msgpacktestutil.Codec)))
 			StartRun(db.Run)
 			e := v0.Rack{Key: 1, Name: "Rack 1"}
 			legacy := SetPreV54Row(

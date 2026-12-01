@@ -24,7 +24,7 @@ import (
 	authv1 "github.com/synnaxlabs/synnax/pkg/service/auth/versions/v1"
 	userversions "github.com/synnaxlabs/synnax/pkg/service/user/versions"
 	userv0 "github.com/synnaxlabs/synnax/pkg/service/user/versions/v0"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"golang.org/x/crypto/bcrypt"
@@ -57,7 +57,7 @@ var _ = Describe("MoveLegacy", func() {
 			To(Succeed())
 		hash := MustSucceed(bcrypt.GenerateFromPassword([]byte("p"), bcrypt.MinCost))
 		// the untagged MessagePack shape a Core before 0.59 stored
-		legacyDB = gorp.Wrap(kvDB, gorp.WithCodec(msgpack.Codec))
+		legacyDB = gorp.Wrap(kvDB, gorp.WithCodec(msgpacktestutil.Codec))
 		Expect(gorp.WrapWriter[string, authv0.SecureCredentials](legacyDB).Set(ctx,
 			authv0.SecureCredentials{Username: "alice", Password: hash},
 			authv0.SecureCredentials{Username: "bob", Password: hash},

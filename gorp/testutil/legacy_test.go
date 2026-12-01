@@ -15,7 +15,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	. "github.com/synnaxlabs/gorp/testutil"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -28,13 +28,13 @@ var _ = Describe("SetPreV54Row", func() {
 			e := entry{ID: 7, Data: "old"}
 			key := SetPreV54Row(ctx, kvDB, "legacyEntry", e.ID, e)
 
-			prefix := MustSucceed(msgpack.Codec.Encode("legacyEntry"))
-			encodedKey := MustSucceed(msgpack.Codec.Encode(e.ID))
+			prefix := MustSucceed(msgpacktestutil.Codec.Encode("legacyEntry"))
+			encodedKey := MustSucceed(msgpacktestutil.Codec.Encode(e.ID))
 			Expect(key).To(Equal(append(prefix, encodedKey...)))
 
 			raw, closer := MustSucceed2(kvDB.Get(key))
 			var stored entry
-			Expect(msgpack.Codec.Decode(raw, &stored)).To(Succeed())
+			Expect(msgpacktestutil.Codec.Decode(raw, &stored)).To(Succeed())
 			Expect(closer.Close()).To(Succeed())
 			Expect(stored).To(Equal(e))
 		},
@@ -44,7 +44,7 @@ var _ = Describe("SetPreV54Row", func() {
 		"Should write a row NormalizeKeys lifts to the current prefix",
 		func(ctx SpecContext) {
 			kvDB := memkv.New()
-			db := DeferClose(gorp.Wrap(kvDB, gorp.WithCodec(msgpack.Codec)))
+			db := DeferClose(gorp.Wrap(kvDB, gorp.WithCodec(msgpacktestutil.Codec)))
 			e := entry{ID: 7, Data: "old"}
 			SetPreV54Row(ctx, kvDB, "entry", e.ID, e)
 			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, entry]{

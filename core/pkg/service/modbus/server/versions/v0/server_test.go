@@ -18,6 +18,7 @@ import (
 	v0 "github.com/synnaxlabs/synnax/pkg/service/modbus/server/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	net "github.com/synnaxlabs/x/net/versions/v0"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -313,8 +314,10 @@ var _ = Describe("Connection", func() {
 	DescribeTable("Should round trip through msgpack",
 		func(c v0.Connection) {
 			var decoded v0.Connection
-			Expect(msgpack.Unmarshal(MustSucceed(msgpack.Marshal(c)), &decoded)).
-				To(Succeed())
+			Expect(msgpack.Unmarshal(
+				MustSucceed(msgpacktestutil.Marshal(c)),
+				&decoded,
+			)).To(Succeed())
 			Expect(decoded).To(Equal(c))
 		},
 		Entry("TCP", v0.Connection{Variant: v0.TCPConnection{
@@ -336,7 +339,7 @@ var _ = Describe("Connection", func() {
 	)
 
 	It("Should apply the defaults of an omitted field", func() {
-		raw := MustSucceed(msgpack.Marshal(map[string]any{
+		raw := MustSucceed(msgpacktestutil.Marshal(map[string]any{
 			"transport":   "rtu",
 			"serial_port": "COM3",
 		}))
@@ -354,7 +357,7 @@ var _ = Describe("Connection", func() {
 	})
 
 	It("Should reject an unknown transport", func() {
-		raw := MustSucceed(msgpack.Marshal(map[string]any{"transport": "udp"}))
+		raw := MustSucceed(msgpacktestutil.Marshal(map[string]any{"transport": "udp"}))
 		var decoded v0.Connection
 		Expect(msgpack.Unmarshal(raw, &decoded)).
 			To(MatchError(validate.ErrValidation))
@@ -368,8 +371,10 @@ var _ = Describe("Location", func() {
 	DescribeTable("Should round trip through msgpack",
 		func(r v0.Location) {
 			var decoded v0.Location
-			Expect(msgpack.Unmarshal(MustSucceed(msgpack.Marshal(r)), &decoded)).
-				To(Succeed())
+			Expect(msgpack.Unmarshal(
+				MustSucceed(msgpacktestutil.Marshal(r)),
+				&decoded,
+			)).To(Succeed())
 			Expect(decoded).To(Equal(r))
 		},
 		Entry("a coil", location(v0.CoilLocation{
@@ -397,7 +402,7 @@ var _ = Describe("Location", func() {
 	)
 
 	It("Should apply the default data type of a whole value", func() {
-		raw := MustSucceed(msgpack.Marshal(map[string]any{
+		raw := MustSucceed(msgpacktestutil.Marshal(map[string]any{
 			"table":   "holding_register",
 			"address": 2,
 			"value":   map[string]any{"type": "whole"},
@@ -415,8 +420,10 @@ var _ = Describe("Location", func() {
 	DescribeTable("Should reject an unknown type",
 		func(raw map[string]any) {
 			var decoded v0.Location
-			Expect(msgpack.Unmarshal(MustSucceed(msgpack.Marshal(raw)), &decoded)).
-				To(MatchError(validate.ErrValidation))
+			Expect(msgpack.Unmarshal(
+				MustSucceed(msgpacktestutil.Marshal(raw)),
+				&decoded,
+			)).To(MatchError(validate.ErrValidation))
 		},
 		Entry("location", map[string]any{"table": "file_record"}),
 		Entry("value", map[string]any{
@@ -430,8 +437,10 @@ var _ = Describe("WriteLocation", func() {
 	DescribeTable("Should round trip through msgpack",
 		func(l v0.WriteLocation) {
 			var decoded v0.WriteLocation
-			Expect(msgpack.Unmarshal(MustSucceed(msgpack.Marshal(l)), &decoded)).
-				To(Succeed())
+			Expect(msgpack.Unmarshal(
+				MustSucceed(msgpacktestutil.Marshal(l)),
+				&decoded,
+			)).To(Succeed())
 			Expect(decoded).To(Equal(l))
 		},
 		Entry("a coil", v0.WriteLocation{Variant: v0.CoilWriteLocation{Address: 3}}),
@@ -454,8 +463,10 @@ var _ = Describe("WriteLocation", func() {
 	DescribeTable("Should reject a location that write tasks cannot write",
 		func(raw map[string]any) {
 			var decoded v0.WriteLocation
-			Expect(msgpack.Unmarshal(MustSucceed(msgpack.Marshal(raw)), &decoded)).
-				To(MatchError(validate.ErrValidation))
+			Expect(msgpack.Unmarshal(
+				MustSucceed(msgpacktestutil.Marshal(raw)),
+				&decoded,
+			)).To(MatchError(validate.ErrValidation))
 		},
 		Entry("a discrete input", map[string]any{"table": "discrete_input"}),
 		Entry("a string", map[string]any{

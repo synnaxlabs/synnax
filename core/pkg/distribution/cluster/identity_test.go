@@ -21,7 +21,7 @@ import (
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/encoding/gob"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	"github.com/synnaxlabs/x/kv"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -121,7 +121,7 @@ var _ = Describe("Identity", func() {
 				HostKey: 1,
 			}))
 		},
-		Entry("in MsgPack", msgpack.Codec),
+		Entry("in MsgPack", msgpacktestutil.Codec),
 		Entry("in Gob", gob.Codec),
 	)
 

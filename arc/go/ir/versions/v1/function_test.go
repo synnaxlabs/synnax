@@ -15,6 +15,7 @@ import (
 	v1 "github.com/synnaxlabs/arc/ir/versions/v1"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -95,7 +96,7 @@ var _ = Describe("Function", func() {
 					Write: map[uint32]string{2: "output"},
 				},
 			}
-			data := MustSucceed(msgpack.Marshal(legacy))
+			data := MustSucceed(msgpacktestutil.Marshal(legacy))
 			var decoded v1.Function
 			Expect(msgpack.Unmarshal(data, &decoded)).To(Succeed())
 			Expect(decoded.Key).To(Equal("fn1"))

@@ -18,7 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	. "github.com/synnaxlabs/gorp/testutil"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	"github.com/synnaxlabs/x/kv"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -43,7 +43,7 @@ var _ = Describe("Drop", func() {
 	)
 	BeforeEach(func() {
 		kvs = memkv.New()
-		db = DeferClose(gorp.Wrap(kvs, gorp.WithCodec(msgpack.Codec)))
+		db = DeferClose(gorp.Wrap(kvs, gorp.WithCodec(msgpacktestutil.Codec)))
 	})
 
 	keysNaming := func(name string) [][]byte {

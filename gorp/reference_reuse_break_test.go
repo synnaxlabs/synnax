@@ -18,7 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/internal/key"
 	"github.com/synnaxlabs/x/encoding"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -53,14 +53,14 @@ var _ = Describe("Reused links", func() {
 		"Should record the links of the written entry when the index loads mid-write",
 		func(ctx SpecContext) {
 			kvs := &blockingDB{DB: memkv.New(), release: make(chan struct{})}
-			pre := gorp.Wrap(kvs, gorp.WithCodec(msgpack.Codec))
+			pre := gorp.Wrap(kvs, gorp.WithCodec(msgpacktestutil.Codec))
 			Expect(gorp.NewCreate[uint32, refRack]().
 				Entries(&[]refRack{{Key: 1}, {Key: 2}}).
 				Exec(ctx, pre)).To(Succeed())
 			Expect(gorp.NewCreate[string, refDevice]().
 				Entry(&refDevice{Key: "d", Rack: 1}).
 				Exec(ctx, pre)).To(Succeed())
-			codec := &decodeHookCodec{Codec: msgpack.Codec}
+			codec := &decodeHookCodec{Codec: msgpacktestutil.Codec}
 			db := DeferClose(gorp.Wrap(kvs, gorp.WithCodec(codec)))
 			StartRun(db.Run)
 			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, refRack]{
@@ -80,7 +80,9 @@ var _ = Describe("Reused links", func() {
 			tx := DeferClose(db.OpenTx())
 			// A raw write that moves d to rack 2, which the change list does not see.
 			keys := key.NewCodec[string](key.Prefix[refDevice]())
-			raw := MustSucceed(msgpack.Codec.Encode(refDevice{Key: "d", Rack: 2}))
+			raw := MustSucceed(
+				msgpacktestutil.Codec.Encode(refDevice{Key: "d", Rack: 2}),
+			)
 			Expect(tx.Set(ctx, bytes.Clone(keys.Encode("d")), raw)).To(Succeed())
 			// The index finishes its load while the write reads the stored record.
 			hook := func() {
@@ -106,7 +108,9 @@ var _ = Describe("Reused links", func() {
 	It(
 		"Should record the links of the written entry after a write as another type",
 		func(ctx SpecContext) {
-			db := DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
+			db := DeferClose(
+				gorp.Wrap(memkv.New(), gorp.WithCodec(msgpacktestutil.Codec)),
+			)
 			StartRun(db.Run)
 			racks := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, refRack]{
 				DB:   db,

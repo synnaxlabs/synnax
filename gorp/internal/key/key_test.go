@@ -16,7 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp/internal/key"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
 )
@@ -63,7 +63,7 @@ var _ = Describe("Key", func() {
 	Describe("LegacyPrefix", func() {
 		It("Should encode the type name with msgpack", func() {
 			Expect(key.LegacyPrefix("Widget")).
-				To(Equal(MustSucceed(msgpack.Codec.Encode("Widget"))))
+				To(Equal(MustSucceed(msgpacktestutil.Codec.Encode("Widget"))))
 		})
 	})
 

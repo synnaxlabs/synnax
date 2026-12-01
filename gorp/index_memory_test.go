@@ -16,7 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -63,7 +63,9 @@ var _ = Describe(
 				prev := runtime.MemProfileRate
 				runtime.MemProfileRate = 1
 				DeferCleanup(func() { runtime.MemProfileRate = prev })
-				db := DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
+				db := DeferClose(
+					gorp.Wrap(memkv.New(), gorp.WithCodec(msgpacktestutil.Codec)),
+				)
 				StartRun(db.Run)
 				MustOpen(
 					gorp.OpenTable(

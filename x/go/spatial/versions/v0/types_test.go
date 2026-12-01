@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	v0 "github.com/synnaxlabs/x/spatial/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -27,7 +28,12 @@ var _ = Describe("Viewport", func() {
 			Expect(json.Unmarshal(MustSucceed(json.Marshal(in)), &fromJSON)).
 				To(Succeed())
 			Expect(fromJSON).To(Equal(expected))
-			Expect(msgpack.Unmarshal(MustSucceed(msgpack.Marshal(in)), &fromMsgpack)).
+			Expect(
+				msgpack.Unmarshal(
+					MustSucceed(msgpacktestutil.Marshal(in)),
+					&fromMsgpack,
+				),
+			).
 				To(Succeed())
 			Expect(fromMsgpack).To(Equal(expected))
 		},

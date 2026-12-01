@@ -16,7 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	msgpacktestutil "github.com/synnaxlabs/x/encoding/msgpack/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
 	. "github.com/synnaxlabs/x/testutil"
@@ -87,7 +87,7 @@ var _ = Describe("Delivery", func() {
 			return gorp.Change{
 				Record: gorp.NewTarget("record", key),
 				Kind:   gorp.ChangeCreate,
-				Value: MustSucceed(msgpack.Codec.Encode(
+				Value: MustSucceed(msgpacktestutil.Codec.Encode(
 					entry{ID: key, Data: "data"},
 				)),
 			}
@@ -101,7 +101,7 @@ var _ = Describe("Delivery", func() {
 		}
 		open = func(ctx context.Context, store kv.DB) {
 			GinkgoHelper()
-			db = DeferClose(gorp.Wrap(store, gorp.WithCodec(msgpack.Codec)))
+			db = DeferClose(gorp.Wrap(store, gorp.WithCodec(msgpacktestutil.Codec)))
 			records = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[int32, entry]{
 				DB:   db,
 				Name: "record",
