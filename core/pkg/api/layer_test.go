@@ -10,15 +10,11 @@
 package api_test
 
 import (
-	"bytes"
 	"context"
 	"fmt"
-	"io"
 	"net/http"
-	"net/http/httptest"
 	"uuid"
 
-	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
@@ -59,7 +55,7 @@ import (
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/encoding/msgpack"
-	"github.com/synnaxlabs/x/errors"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -916,26 +912,45 @@ var _ = Describe("BindTo", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Channel.NewWriter(tx).Create(ctx, &calc)
 		})).To(Succeed())
-		req := httptest.NewRequest(
-			http.MethodPost,
-			"/api/v1/frame/read",
-			bytes.NewReader(MustSucceed(json.Codec.Encode(apiframer.ReadRequest{
-				Keys:       channel.Keys{calc.Key()},
-				TimeRanges: []telem.TimeRange{telem.TimeRangeMax},
-			}))),
-		)
-		req.Header.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
-		req.Header.Set(fiber.HeaderAccept, "application/vnd.synnax.frame")
-		req.Header.Set(fiber.HeaderAuthorization, "Bearer "+rootToken)
-		res := send(req)
-		body := MustSucceed(io.ReadAll(res.Body))
-		Expect(res.Body.Close()).To(Succeed())
-		Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
-		var pld errors.Payload
-		Expect(json.Codec.Decode(body, &pld)).To(Succeed())
-		Expect(api.NewErrorCodec().Decode(pld)).To(MatchError(fmt.Sprintf(
+		status, body := readFrames(calc.Key())
+		Expect(status).To(Equal(http.StatusBadRequest))
+		Expect(decodeError(body)).To(MatchError(fmt.Sprintf(
 			"channel %q: cannot open an iterator on a virtual channel: unsupported: query",
 			source.Name,
+		)))
+	})
+
+	It("Should name the channel of a storage error that stops a frame read", func(
+		ctx SpecContext,
+	) {
+		index := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.TimestampT,
+			IsIndex:  true,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Channel.NewWriter(tx).Create(ctx, &index)
+		})).To(Succeed())
+		w := MustSucceed(svc.Framer.OpenWriter(ctx, framer.WriterConfig{
+			Start:          telem.SecondTS,
+			Keys:           channel.Keys{index.Key()},
+			ControlSubject: testSubject,
+		}))
+		Expect(w.Write(frame.NewUnary(
+			index.Key(),
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+		))).To(BeTrue())
+		Expect(w.Close()).To(Succeed())
+		faultyFS.SetOptions(fstestutil.WithFailReadAt())
+		DeferCleanup(func() { faultyFS.SetOptions() })
+		status, body := readFrames(index.Key())
+		Expect(status).To(Equal(http.StatusOK))
+		// The read fails before its first frame, so the body is only the terminator: a
+		// kind byte and a length, then the error payload.
+		Expect(len(body)).To(BeNumerically(">", 5))
+		Expect(decodeError(body[5:])).To(MatchError(SatisfyAll(
+			ContainSubstring(fmt.Sprintf("channel %q", index.Name)),
+			ContainSubstring(fstestutil.ErrFault.Error()),
 		)))
 	})
 

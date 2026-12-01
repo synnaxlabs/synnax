@@ -296,13 +296,16 @@ type ReadResponse struct {
 		keys channel.Keys,
 		bounds telem.TimeRange,
 	) (*framer.Iterator, error)
+	// Name returns err with each channel error in it naming its channel for the
+	// caller of the read. An encoder runs after the middleware that names errors
+	// returns, so it passes each error of its iterators through Name.
+	Name func(ctx context.Context, err error) error
 }
 
 // Read checks that the caller may read the channels in req, along with their index
 // channels when req sets TimestampsIncluded, and returns the response an encoder
 // reads them through.
 func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, error) {
-	// The encoder opens the iterator after the middleware that names errors returns.
 	subject := auth.GetSubject(ctx)
 	ranges, err := validateRead(req)
 	if err != nil {
@@ -324,13 +327,15 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 			keys channel.Keys,
 			bounds telem.TimeRange,
 		) (*framer.Iterator, error) {
-			iter, err := s.internal.OpenIterator(ctx, framer.IteratorConfig{
+			return s.internal.OpenIterator(ctx, framer.IteratorConfig{
 				Keys:      keys,
 				Bounds:    bounds,
 				Reduction: req.Reduction,
 				ChunkSize: int64(max(req.Latest, req.Earliest)),
 			})
-			return iter, s.namer.Name(ctx, subject, err)
+		},
+		Name: func(ctx context.Context, err error) error {
+			return s.namer.Name(ctx, subject, err)
 		},
 	}, nil
 }
