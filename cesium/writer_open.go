@@ -87,8 +87,8 @@ type WriterConfig struct {
 	// [OPTIONAL]
 	Start telem.TimeStamp
 	// Mode sets whether the writer persists its samples. A Writer never relays them to
-	// streamers: the framer relays what it writes. With WriterModeStreamOnly a Writer
-	// does not persist, and only holds control.
+	// streamers. With WriterModeStreamOnly a Writer does not persist, and only holds
+	// control.
 	//
 	// [OPTIONAL] - Defaults to WriterModePersistStream.
 	Mode WriterMode
@@ -151,11 +151,7 @@ func (c WriterConfig) authority(i int) xcontrol.Authority {
 
 // OpenWriter opens a Writer of cfgs. EnableAutoCommit defaults to false. It returns
 // ErrDBClosed if db is closed.
-func (db *DB) OpenWriter(ctx context.Context, cfgs ...WriterConfig) (*Writer, error) {
-	return db.newWriter(ctx, cfgs...)
-}
-
-func (db *DB) newWriter(
+func (db *DB) OpenWriter(
 	ctx context.Context,
 	cfgs ...WriterConfig,
 ) (w *Writer, err error) {
