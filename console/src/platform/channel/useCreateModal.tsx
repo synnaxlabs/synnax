@@ -36,6 +36,8 @@ const FOLDER_QUERY: group.RetrieveMultipleParams = {
 
 type Kind = "data" | "index" | "virtual";
 
+const NONE = "none";
+
 export interface CreateParams {
   /** The folder that the new channel sits in. Absent, it sits at the top. */
   group?: group.Key;
@@ -72,20 +74,26 @@ const FolderSelect = ({ value, onChange }: FolderSelectProps): ReactElement => {
     <Group.SelectSingle
       resourceName="folder"
       value={value}
-      onChange={(next: group.Key | null) => onChange(next ?? undefined)}
+      onChange={(next: group.Key | null) =>
+        onChange(next == null || next === NONE ? undefined : next)
+      }
       query={FOLDER_QUERY}
       allowNone
       full="x"
       footer={
-        canCreate && (
-          <>
-            <Menu.Divider />
+        <>
+          <Menu.Divider />
+          {canCreate && (
             <Select.CreateItem<group.Key, group.Group>
               resourceName="folder"
               onCreate={handleCreate}
             />
-          </>
-        )
+          )}
+          <Select.Item<group.Key> itemKey={NONE} textValue="No folder">
+            <Icon.None />
+            No folder
+          </Select.Item>
+        </>
       }
     />
   );

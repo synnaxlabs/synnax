@@ -364,7 +364,9 @@ describe("useCreateModal", () => {
         target: { value: name },
       });
       fireEvent.click(await screen.findByText(`Create folder "${name}"`));
-      expect(await screen.findByText(name)).toBeTruthy();
+      expect(
+        await screen.findByRole("button", { name: `Folder ${name}` }),
+      ).toBeTruthy();
       const folder = await findFolder(name);
       expect(folder.scope).toBe("channel");
       expect(folder.parent).toBeUndefined();
@@ -407,6 +409,47 @@ describe("useCreateModal", () => {
       fireEvent.click(screen.getByText("Select folder"));
       await screen.findByPlaceholderText("Search folders...");
       expect(screen.queryByText("New folder")).toBeNull();
+    });
+
+    const openFolders = async (trigger: string): Promise<HTMLElement> => {
+      fireEvent.click(screen.getByText(trigger));
+      const search = await screen.findByPlaceholderText("Search folders...");
+      const dialog = search.closest<HTMLElement>('[role="dialog"]');
+      if (dialog == null) throw new Error("no dialog holds the folder search");
+      return dialog;
+    };
+
+    it("should list New folder above No folder under the divider", async () => {
+      await openModal();
+      const options = within(await openFolders("Select folder")).getAllByRole("option");
+      expect(options.slice(-2).map((o) => o.textContent)).toEqual([
+        "New folder",
+        "No folder",
+      ]);
+    });
+
+    it("should show No folder during a search", async () => {
+      await openModal();
+      const dialog = await openFolders("Select folder");
+      fireEvent.change(within(dialog).getByPlaceholderText("Search folders..."), {
+        target: { value: uniqueName("absent") },
+      });
+      expect(await within(dialog).findByText(/^Create folder/)).toBeTruthy();
+      expect(within(dialog).getByText("No folder")).toBeTruthy();
+    });
+
+    it("should create the channel at the top after No folder clears the folder", async () => {
+      const folder = await createFolder();
+      await openModal({ params: { group: folder.key } });
+      await screen.findByText(folder.name);
+      fireEvent.click(within(await openFolders(folder.name)).getByText("No folder"));
+      expect(await screen.findByText("Select folder")).toBeTruthy();
+      const name = uniqueName("virt");
+      createVirtual(name);
+      await clickCreate();
+      await waitFor(async () =>
+        expect((await client.channels.retrieve(name)).group).toBeUndefined(),
+      );
     });
 
     it("should refuse a name that a folder beside the channel holds", async () => {
