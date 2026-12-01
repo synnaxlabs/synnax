@@ -15,6 +15,7 @@ import {
   type Synnax as Client,
   UnexpectedError,
 } from "@synnaxlabs/client";
+import { useSyncExternalStoreWithSelector } from "@synnaxlabs/lyra/hooks";
 import {
   array,
   type destructor,
@@ -24,7 +25,6 @@ import {
   sync,
   TimeSpan,
 } from "@synnaxlabs/x";
-import { useSyncExternalStoreWithSelector } from "@synnaxlabs/lyra/hooks";
 import { use, useEffect, useRef, useSyncExternalStore } from "react";
 
 import type { flux } from "@/flux/aether";
