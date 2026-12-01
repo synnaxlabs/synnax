@@ -177,6 +177,7 @@ func (f *factory) configureScan(t task.Task) (*driver.ScanTask, bool, error) {
 			Scanner:            clusterScanner{cfg: f.cfg},
 			DB:                 f.cfg.DB,
 			Status:             f.cfg.Status,
+			Channel:            f.cfg.Channel,
 			Resources:          clusterResources(f.cfg.Clusters, t.Rack),
 			ReachableMessage:   "Cluster connected",
 			UnreachableMessage: "Failed to connect",

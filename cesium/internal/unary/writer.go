@@ -237,9 +237,10 @@ func (db *DB) OpenWriter(ctx context.Context, cfgs ...WriterConfig) (
 				cw.storeAlignment(a)
 				domainCfg := cfg.domain()
 				domainCfg.OnRollover = cw.tracker.rollover
-				dw, err := db.domain.OpenWriter(ctx, domainCfg)
-				cw.Writer = dw
-				return cw, err
+				if cw.Writer, err = db.domain.OpenWriter(ctx, domainCfg); err != nil {
+					return nil, err
+				}
+				return cw, nil
 			},
 		},
 	); err != nil {

@@ -93,6 +93,21 @@ class TestSiftEnvironmentClient:
         got = client.sift.environments.retrieve(rack=rack.key, one=True)
         assert got.key == created.key
 
+    def test_retrieve_name_order(
+        self, client: sy.Synnax, rack: sy.Rack, api_key: secret.Secret
+    ) -> None:
+        """Should sort the environments by name and page through them in that order."""
+        for name in ("C", "A", "B"):
+            _create(client, rack, api_key, name)
+        order = environment.Order(field="name", descending=True)
+        first = client.sift.environments.retrieve(rack=rack.key, order=order, limit=2)
+        assert [e.name for e in first] == ["C", "B"]
+        after = environment.Cursor(key=first[-1].key, name=first[-1].name)
+        rest = client.sift.environments.retrieve(
+            rack=rack.key, order=order, after=after
+        )
+        assert [e.name for e in rest] == ["A"]
+
     def test_retrieve_where_joins_fields(
         self, client: sy.Synnax, rack: sy.Rack, api_key: secret.Secret
     ) -> None:

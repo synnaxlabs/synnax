@@ -86,7 +86,7 @@ func (p *Plugin) processUnion(
 				for _, f := range fields {
 					s.Fields = append(s.Fields, p.processField(f, payload, data))
 				}
-				s.Checks = patternChecks(fields, data)
+				s.Checks = ruleChecks(fields, data)
 			} else {
 				s.ParentTypes = append(s.ParentTypes, parentTypeData{
 					QualifiedName: p.resolveExtendsType(v.Type, payload, data),
