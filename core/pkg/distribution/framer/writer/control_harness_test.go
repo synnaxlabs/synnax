@@ -179,7 +179,11 @@ func (db *testDB) Write(
 	start telem.TimeStamp,
 	fr cesium.Frame,
 ) error {
-	w, err := db.OpenWriter(ctx, storageConfig{Start: start, Channels: fr.KeysSlice()})
+	w, err := db.OpenWriter(ctx, storageConfig{
+		ControlSubject: testSubject,
+		Start:          start,
+		Channels:       fr.KeysSlice(),
+	})
 	if err != nil {
 		return err
 	}
