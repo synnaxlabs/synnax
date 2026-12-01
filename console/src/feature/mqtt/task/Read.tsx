@@ -377,6 +377,8 @@ interface PlaceParams {
 
 /** What placeDrafts adds to ICDs, as the task reads it. */
 interface Placement {
+  /** The fields that the drafts put in each ICD. */
+  fields: Map<icd.Key, icd.JSONField[]>;
   held: AddTopicsResult["held"];
   /** The new messages of topics that no entry reads. */
   reads: [topic: string, Read][];
@@ -385,7 +387,8 @@ interface Placement {
 /**
  * Appends each draft's fields to the held message of its topic, or inserts a new
  * message for it, through the inserter of its ICD. Binds only the fields that it
- * inserts, so a field whose pointer the message holds gets no binding.
+ * inserts, so a field whose pointer the message holds gets no binding. An index whose
+ * pointer the message holds names and binds the held field.
  */
 const placeDrafts = ({
   drafts,
@@ -395,23 +398,34 @@ const placeDrafts = ({
   bind,
   inserterOf,
 }: PlaceParams): Placement => {
-  const placement: Placement = { held: [], reads: [] };
+  const placement: Placement = { fields: new Map(), held: [], reads: [] };
   for (const draft of drafts) {
     const { entry, icd: key, extended } = destinationOf(draft, entries, messages, home);
-    const { read } = draft;
+    const { read, index } = draft;
+    const placed = map.getOrInsert(placement.fields, key, () => []);
     if (entry != null && extended != null) {
       const appended = ICD.appendFields(inserterOf(key), extended, draft.fields);
+      placed.push(...appended);
+      const fields = [...ICD.jsonFields(extended), ...appended];
+      const boundKey = (key: icd.FieldKey) =>
+        ICD.boundKey(fields, draft.fields, index, key);
+      const bound = new Set(draft.fields.map(({ key }) => boundKey(key)));
       placement.held.push({
         key: entry.key,
         read,
-        index: draft.index,
-        bindings: bind(draft, appended, extended.key),
+        index: index == null ? undefined : boundKey(index),
+        bindings: bind(
+          draft,
+          fields.filter(({ key }) => bound.has(key)),
+          extended.key,
+        ),
       });
       continue;
     }
     const prior = messages.get(key) ?? [];
     const created = createMessage(draft, prior);
     inserterOf(key).insert(PICD.formPath.messages, created, prior.at(-1)?.key);
+    placed.push(...ICD.jsonFields(created));
     messages.set(key, [...prior, created]);
     const bindings = bind(draft, draft.fields, created.key);
     if (entry == null)
@@ -462,18 +476,23 @@ const addTopics = async ({
     bind,
     inserterOf: (key) => ICD.actionInserter(map.getOrInsert(actions, key, () => [])),
   });
+  // A plan on the form as it is now names the enumerations of its new fields.
+  const planned = placeDrafts({
+    drafts: own,
+    entries,
+    messages: new Map(messages),
+    home: format.key,
+    bind,
+    inserterOf: () => ICD.actionInserter([]),
+  });
   const unnamed = enumerationsOf(drafts);
-  const named = (name: string, of: Draft[]) =>
-    ICD.nameEnumerations(
-      name,
-      of.flatMap(({ fields }) => fields),
-      unnamed,
-    );
+  const named = (key: icd.Key, name: string, { fields }: Placement) =>
+    ICD.nameEnumerations(name, fields.get(key) ?? [], unnamed);
   // readMessages read these ICDs, so the client cache serves them.
   const others = await client.icds.retrieve([...byICD.keys()]);
   const enumerations = [
-    ...named(format.form.value().name, own),
-    ...others.flatMap(({ key, name }) => named(name, byICD.get(key) ?? [])),
+    ...named(format.key, format.form.value().name, planned),
+    ...others.flatMap(({ key, name }) => named(key, name, placement)),
   ];
   const requests: batch.Request[] = [
     ...(enumerations.length === 0

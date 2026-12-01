@@ -2205,6 +2205,94 @@ describe("Kafka read form", () => {
       expect(messages.map(({ name }) => name)).toEqual(["oven-1"]);
     });
 
+    describe("while the add saves", () => {
+      /**
+       * Renders oven-1 reading /time and /temperature, and starts an add of oven-2 that
+       * reuses its message and gains /pressure and /state. The batch of the add waits
+       * for release.
+       */
+      const startReuse = async () => {
+        const time = createTimeField();
+        const temperature = createField("temperature", "float");
+        const rendered = await renderRead({
+          fields: [time, temperature],
+          recordKey: "oven-1",
+          index: time.key,
+        });
+        await screen.findByRole("treeitem", { name: /^temperature/ });
+        const [oven] = await retrieveRecords(rendered.draft.key);
+        const { held, release } = holdBatches(client);
+        const state = createInferredField("/state", "string", "string");
+        const shape = {
+          ...OVEN_SHAPE,
+          sources: ["oven-2"],
+          fields: [
+            ...OVEN_SHAPE.fields.slice(0, 2),
+            createInferredField("/pressure", "float", "number"),
+            { ...state, enumLabels: ["OFF", "ON"] },
+          ],
+        };
+        const dialog = await openAddData(rendered.dev, { data: sampleOf(shape) });
+        await dialog.findByText(/^oven-1 of format/);
+        fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
+        fireEvent.click(dialog.getByRole("button", { name: "Add 3 fields" }));
+        await waitFor(() => expect(held).toHaveBeenCalled());
+        return { ...rendered, oven, time, temperature, held, release };
+      };
+
+      it("should bind no field of a pointer that the reused message gains", async () => {
+        const { draft, oven, time, temperature, release } = await startReuse();
+        const pressure = createField("pressure", "float");
+        await client.icds.dispatch(
+          oven.icd,
+          icd.insert({
+            path: ["messages", oven.messages[0].message, "payload", "fields"],
+            value: pressure,
+            after: temperature.key,
+          }),
+        );
+        await screen.findByRole("treeitem", { name: /^pressure/ });
+        release();
+        const records = await waitFor(async () => {
+          const next = await retrieveRecords(draft.key);
+          expect(next).toHaveLength(2);
+          return next;
+        });
+        const { messages } = await client.icds.retrieve(oven.icd);
+        const fields = ICD.jsonFields(messages[0]);
+        expect(fields.map(({ key }) => key).slice(0, 3)).toEqual([
+          time.key,
+          temperature.key,
+          pressure.key,
+        ]);
+        expect(fields.map(({ pointer }) => pointer)).toEqual([
+          "/time",
+          "/temperature",
+          "/pressure",
+          "/state",
+        ]);
+        expect(records[1].messages[0].bindings.map(({ field }) => field)).toEqual([
+          time.key,
+          temperature.key,
+          fields[3].key,
+        ]);
+      });
+
+      it("should add no record for a new key whose reused message is removed", async () => {
+        const { oven, held, release, statuses } = await startReuse();
+        await removeMessage(oven);
+        await screen.findByText("Message not found");
+        release();
+        await act(async () => {
+          await Promise.allSettled(held.mock.results.map(({ value }) => value));
+        });
+        expect(statuses).not.toContainEqual(
+          expect.objectContaining({ message: "Failed to add data" }),
+        );
+        expect(screen.queryByRole("treeitem", { name: /oven-2/ })).toBeNull();
+      });
+    });
+
     it("should add a field that a held message lacks for a new key", async () => {
       const time = createTimeField();
       const temperature = createField("temperature", "float");

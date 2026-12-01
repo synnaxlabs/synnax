@@ -1825,6 +1825,51 @@ describe("MQTT read form", () => {
     );
   });
 
+  it("should index a topic by the time field that its message gains while the add saves", async () => {
+    const entry = await createEntry({ fields: [] });
+    const { dev, draft } = await renderRead({ entries: [entry] });
+    await screen.findByRole("treeitem", { name: /plant\/oven/ });
+    const { held, release } = holdBatches(client);
+    const scanner = await openScanner(client, dev.rack);
+    const dialog = await openAddData();
+    const [shape] = TIMED_TOPIC.shapes;
+    const state = {
+      pointer: "/state",
+      type: "string",
+      sample: '"OFF"',
+      kind: "string",
+      enumLabels: ["OFF", "ON"],
+      optional: false,
+    };
+    const topic = {
+      ...TIMED_TOPIC,
+      shapes: [{ ...shape, fields: [shape.fields[0], state] }],
+    };
+    await scanner.answer({ data: { topics: [topic], truncated: false } });
+    fireEvent.click(await dialog.findByRole("checkbox", { name: "Record state" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+    await waitFor(() => expect(held).toHaveBeenCalled());
+    const time = createTimeField();
+    await client.icds.dispatch(
+      entry.icd,
+      icd.insert({
+        path: ["messages", entry.messages[0].message, "payload", "fields"],
+        value: time,
+      }),
+    );
+    await screen.findByRole("treeitem", { name: /^time/ });
+    release();
+    await waitFor(async () =>
+      expect(plainOf((await retrieveEntries(draft.key))[0]).messages[0].index).toBe(
+        time.key,
+      ),
+    );
+    expect((await retrieveFields(entry.icd)).map(({ pointer }) => pointer)).toEqual([
+      "/time",
+      "/state",
+    ]);
+  });
+
   it("should number a picked field whose name a field of its message holds", async () => {
     const rate = icd.jsonFieldZ.parse({
       name: "flow",

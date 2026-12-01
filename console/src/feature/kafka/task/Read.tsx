@@ -443,12 +443,14 @@ const holderOf = (holders: icd.ICD[], key: icd.Key): icd.ICD => {
 /**
  * Puts the new messages of added in an ICD that holds held, then the fields that each
  * reused message gains.
+ * @returns each addition as its records read it: null when held lacks its reused
+ * message, and with the keys of ICD.boundKey.
  */
 const writeAdditions = (
   to: ICD.Inserter,
   held: icd.Message[],
   added: Addition[],
-): void => {
+): (Addition | null)[] => {
   let after = held.at(-1)?.key;
   for (const { message, reused } of added) {
     if (reused === true) continue;
@@ -456,12 +458,24 @@ const writeAdditions = (
     after = message.key;
   }
   const messages = new Map(held.map((m) => [m.key, m]));
-  for (const { message, appended } of added) {
-    if (appended == null || appended.length === 0) continue;
+  return added.map((addition) => {
+    const { message, reused, appended = [], index, fields } = addition;
+    if (reused !== true) return addition;
     const prior = messages.get(message.key);
-    if (prior == null) throw new Error(`No held message has the key ${message.key}`);
-    messages.set(message.key, withFields(prior, ICD.appendFields(to, prior, appended)));
-  }
+    if (prior == null) return null;
+    const placed = ICD.appendFields(to, prior, appended);
+    const now = withFields(prior, placed);
+    messages.set(message.key, now);
+    if (placed.length === appended.length) return addition;
+    const bound = (key: icd.FieldKey) =>
+      ICD.boundKey(ICD.jsonFields(now), appended, index, key);
+    return {
+      ...addition,
+      appended: placed,
+      index: index == null ? undefined : bound(index),
+      fields: fields.flatMap((key) => bound(key) ?? []),
+    };
+  });
 };
 
 interface RecordsProps {
@@ -626,20 +640,33 @@ const Records: FC<RecordsProps> = ({
       all.filter(({ icd: k }) => (k ?? home) === target);
     const targets = unique.unique(all.map(({ icd: k }) => k ?? home));
     const dispatched = new Set(holders.map(({ key }) => key));
+    // The form can change while the add saves, so each record reads what it holds now.
+    const written = new Map<Addition, Addition | null>();
     for (const target of targets) {
       if (target == null || dispatched.has(target)) continue;
       const format = ICD.formatOf(formats, target);
+      const targeted = addedIn(target);
       format.batch(() =>
-        writeAdditions(format, format.value().messages, addedIn(target)),
+        writeAdditions(format, format.value().messages, targeted).forEach((a, i) =>
+          written.set(targeted[i], a),
+        ),
       );
     }
     for (const { message, reused } of all)
       if (reused !== true) made.current.add(message.key);
-    const added = [...additions].map(
-      ([topic, a]) => [topic, createRecords(a, home ?? created)] as const,
-    );
+    const readable = (a: Addition[]): Addition[] =>
+      a.flatMap((addition) => {
+        const read = written.has(addition) ? written.get(addition) : addition;
+        return read == null ? [] : [read];
+      });
+    const added = [...additions]
+      .map(
+        ([topic, a]) => [topic, createRecords(readable(a), home ?? created)] as const,
+      )
+      .filter(([, recs]) => recs.length > 0);
+    if (added.length === 0) return;
     const keys = added.map(([topic, recs]) => pushRecords(topic, recs));
-    const [{ key: shown }] = added.flatMap(([, recs]) => recs);
+    const [[, [{ key: shown }]]] = added;
     onSelect([shown]);
     onExpand((prev) => unique.unique([...prev, ...keys, shown]));
   };
@@ -689,26 +716,35 @@ const Records: FC<RecordsProps> = ({
         // The form can change while the add saves, so the add reads the message again.
         const held = ICD.heldMessage(formats, icdKey, message);
         if (held == null) continue;
-        const appended = new Set<icd.FieldKey>();
-        format.batch(() => {
-          for (const { key } of ICD.appendFields(format, held, fields))
-            appended.add(key);
-        });
-        const dropped = new Set(
-          fields.map(({ key }) => key).filter((key) => !appended.has(key)),
-        );
-        const kept = (field: icd.FieldKey) => !dropped.has(field);
+        const appended: icd.JSONField[] = [];
+        format.batch(() => appended.push(...ICD.appendFields(format, held, fields)));
+        const now = [...ICD.jsonFields(held), ...appended];
+        const bound = (key: icd.FieldKey, index?: icd.FieldKey) =>
+          ICD.boundKey(now, fields, index, key);
         for (const { record, read, fields: keys } of bindings) {
           const path = pathOf(record).messages[read].bindings;
           ctx.set(path, [
             ...ctx.get(path).value,
-            ...keys.filter(kept).map((field) => icd.readBindingZ.parse({ field })),
+            ...keys.flatMap((key) => {
+              const field = bound(key);
+              return field == null ? [] : [icd.readBindingZ.parse({ field })];
+            }),
           ]);
         }
         for (const { record, read } of reads) {
           const path = pathOf(record).messages;
-          const bound = read.bindings.filter(({ field }) => kept(field));
-          ctx.set(path, [...ctx.get(path).value, { ...read, bindings: bound }]);
+          const { index } = read;
+          ctx.set(path, [
+            ...ctx.get(path).value,
+            {
+              ...read,
+              index: index == null ? undefined : bound(index, index),
+              bindings: read.bindings.flatMap((binding) => {
+                const field = bound(binding.field, index);
+                return field == null ? [] : [{ ...binding, field }];
+              }),
+            },
+          ]);
         }
       }
     });
