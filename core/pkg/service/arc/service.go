@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package arc stores Arc programs and deploys them to racks as tasks. It also gives
+// editors language support and collaborative editing for Arc text.
 package arc
 
 import (

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package directory holds the request and response types for the Arc directory
+// endpoints of the Core API.
 package directory
 
 import (

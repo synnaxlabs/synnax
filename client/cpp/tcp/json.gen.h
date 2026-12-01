@@ -30,6 +30,8 @@ inline Properties Properties::parse(x::json::Parser parser) {
     };
     if (!parser.field_has_err("port") && result.port < 1)
         parser.field_err("port", "must be greater than or equal to 1");
+    if (!parser.field_has_err("host") && result.host.empty())
+        parser.field_err("host", "This field is required");
     return result;
 }
 

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package analyzer resolves Oracle schema files and their imports into a resolution
+// table. It reports diagnostics for invalid types, domains, and version files.
 package analyzer
 
 import (
@@ -2791,8 +2793,10 @@ func validateTypeParams(c *analysisCtx, typ resolution.Type) {
 // ruleCtx returns the parser rule a type or variant was collected from, or nil when
 // the AST is not one.
 func ruleCtx(ast any) antlr.ParserRuleContext {
-	ctx, _ := ast.(antlr.ParserRuleContext)
-	return ctx
+	if ctx, ok := ast.(antlr.ParserRuleContext); ok {
+		return ctx
+	}
+	return nil
 }
 
 // validateUnionEnum checks the enum a union borrows as its discriminator: it must

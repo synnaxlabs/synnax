@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package versions connects the format versions of a symbol. It gives the Gorp
+// migrations that upgrade stored symbols, and it decodes imported symbols of any
+// version to the current format.
 package versions
 
 import (

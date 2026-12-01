@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v2 holds the version 2 format of a stored NI device, which is the current
+// format. It migrates version 1 devices to it.
 package v2
 
 import (

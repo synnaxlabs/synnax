@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package telem defines the core telemetry types: time stamps, spans, ranges, rates,
+// data types, series, and frames. Cesium, Arc, and the Core use them to store, move,
+// and process telemetry.
 package telem
 
 import (

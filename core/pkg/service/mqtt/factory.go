@@ -609,11 +609,7 @@ func (s *writeSink) addTargets(enabled []WriteTargetVariant, c write.Checker) er
 	for _, variant := range enabled {
 		switch target := variant.(type) {
 		case PlainWriteTarget:
-			ic, err := c.ICD(target.ICD)
-			if err != nil {
-				return err
-			}
-			built, err := newMessageTarget(target, ic, channels)
+			built, err := newMessageTarget(target, c)
 			if err != nil {
 				return err
 			}
@@ -717,9 +713,9 @@ func enabledTagKeys(tags []EdgeTag) (channel.Keys, error) {
 	return keys, nil
 }
 
-// addTags adds the enabled tags to e. It returns the tags to declare in births and the
+// addTags adds the enabled tags to n. It returns the tags to declare in births and the
 // channels to stream.
-func (e *edgeNode) addTags(
+func (n *edgeNode) addTags(
 	node sparkplug.NodeID,
 	tags []EdgeTag,
 	channels map[channel.Key]channel.Channel,
@@ -734,7 +730,7 @@ func (e *edgeNode) addTags(
 		if err != nil {
 			return nil, nil, err
 		}
-		if _, ok := e.byName[et.name]; ok {
+		if _, ok := n.byName[et.name]; ok {
 			return nil, nil, errors.Wrapf(
 				validate.ErrValidation, "tags: tag %s appears more than once", et.name,
 			)
@@ -750,8 +746,8 @@ func (e *edgeNode) addTags(
 			}
 			commanded[et.command.channel] = et.name
 		}
-		e.byName[et.name] = et
-		e.tags[et.channel] = append(e.tags[et.channel], et)
+		n.byName[et.name] = et
+		n.tags[et.channel] = append(n.tags[et.channel], et)
 		declared = append(declared, tag)
 		streamKeys = append(streamKeys, et.channel)
 		if et.index != 0 {

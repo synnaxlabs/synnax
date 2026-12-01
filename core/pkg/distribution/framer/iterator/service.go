@@ -47,6 +47,13 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	Reduction telem.Reduction
+	// UntimedKeys are the keys among Keys that the iterator sends with no time. Each
+	// series of another data channel comes with the stamps of its index for the same
+	// alignments, and a requested index that times such a channel comes only as that
+	// time.
+	//
+	// [OPTIONAL]
+	UntimedKeys channel.Keys
 }
 
 // Validate ensures that Keys is non-empty and contains no free channels, which cannot
@@ -150,10 +157,10 @@ func (s *Service) Open(ctx context.Context, cfg Config) (*Iterator, error) {
 // StreamIterator is a confluence.Segment that uses a channel-based interface, where
 // requests are sent through an input stream, and responses are received through an
 // output stream.
-func (s *Service) NewStream(_ context.Context, cfg Config) (StreamIterator, error) {
+func (s *Service) NewStream(ctx context.Context, cfg Config) (StreamIterator, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
 	cfg.Keys = cfg.Keys.Unique()
-	return s.newStorage(cfg)
+	return s.newStorage(ctx, cfg)
 }

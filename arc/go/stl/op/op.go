@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package op defines the Arc operator nodes for comparison, logic, and arithmetic.
+// Lowering passes emit them when a flow uses an operator.
 package op
 
 import (

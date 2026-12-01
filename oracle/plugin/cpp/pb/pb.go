@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package pb is the Oracle plugin that generates C++ functions to convert between
+// generated C++ types and their Protocol Buffers messages.
 package pb
 
 import (
