@@ -325,6 +325,18 @@ var _ = Describe("Cutover", func() {
 			HaveField("Message", "Private key file renamed"),
 		))
 	})
+	It("Should require a channel service when it moves legacy devices", func(
+		ctx SpecContext,
+	) {
+		Expect(opcua.OpenService(ctx, opcua.ServiceConfig{
+			DB:          e.db,
+			Status:      e.statuses,
+			Secret:      e.secrets,
+			Certificate: e.certs,
+			Legacy:      e.devices,
+		})).Error().To(MatchError(ContainSubstring("channel")))
+	})
+
 	Describe("Bindings", func() {
 		var index, temp, valve channel.Channel
 		BeforeEach(func(ctx SpecContext) {
@@ -460,6 +472,26 @@ var _ = Describe("Cutover", func() {
 				Index:   index.Key(),
 				Channel: temp.Key(),
 			}))
+		})
+
+		It("Should let a channel that a refused binding named bind again", func(
+			ctx SpecContext,
+		) {
+			s := bind(ctx, nil, map[string]any{
+				"channels": map[string]any{"a=1": valve.Key(), "i=5": valve.Key()},
+			})
+			Expect(s.Writes).To(ConsistOf(HaveField("Node", "i=5")))
+		})
+
+		It("Should park one binding of a channel that a read and a write name", func(
+			ctx SpecContext,
+		) {
+			s := bind(ctx, map[string]any{
+				"channels": map[string]any{"ns=2;s=Temp": temp.Key()},
+			}, map[string]any{
+				"channels": map[string]any{"ns=2;s=Set": temp.Key()},
+			})
+			Expect(s.Unresolved).To(HaveLen(1))
 		})
 
 		It("Should drop a binding that the server refuses", func(ctx SpecContext) {

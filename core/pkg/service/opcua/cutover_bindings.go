@@ -120,13 +120,17 @@ func (m move) bind(
 	for _, ch := range chs {
 		indexes[ch.Key()] = ch.Index()
 	}
-	reads, writes := set.Set[channel.Key]{}, set.Set[channel.Key]{}
-	w := m.svc.Servers.NewWriter(m.tx)
+	reads, writes, unresolved := set.Set[channel.Key]{}, set.Set[channel.Key]{},
+		set.Set[channel.Key]{}
 	for _, b := range bindings {
 		index, ok := indexes[b.channel]
-		bound := reads
+		// The unresolved list keys reads and writes alike, by channel.
+		bound := []set.Set[channel.Key]{reads}
 		if b.write {
-			bound = writes
+			bound[0] = writes
+		}
+		if b.list() == "unresolved" {
+			bound = append(bound, unresolved)
 		}
 		var reason string
 		switch {
@@ -134,13 +138,17 @@ func (m move) bind(
 			reason = "the channel does not exist"
 		case !b.write && index == 0:
 			reason = "the channel has no index"
-		case bound.Contains(b.channel):
+		case slices.ContainsFunc(bound, func(s set.Set[channel.Key]) bool {
+			return s.Contains(b.channel)
+		}):
 			reason = "another binding has the channel"
 		}
 		if reason == "" {
-			bound.Add(b.channel)
 			_, err := w.Apply(ctx, key, b.action(index))
 			if err == nil {
+				for _, s := range bound {
+					s.Add(b.channel)
+				}
 				continue
 			}
 			if !errors.Is(err, validate.ErrValidation) {
@@ -168,19 +176,32 @@ func (b binding) action(index channel.Key) server.Action {
 		"node":    b.node,
 		"channel": b.channel,
 	}
-	list := "writes"
 	if !b.write {
-		list = "reads"
 		value["field"] = b.field
 		value["index"] = index
 	}
-	if strings.HasPrefix(strings.ToLower(b.node), "ns=") &&
-		!strings.HasPrefix(strings.ToLower(b.node), "ns=0;") {
-		value["kind"] = strings.TrimSuffix(list, "s")
-		list = "unresolved"
+	list := b.list()
+	if list == "unresolved" {
+		value["kind"] = "write"
+		if !b.write {
+			value["kind"] = "read"
+		}
 	}
 	return server.NewInsertAction(server.InsertPayload{
 		Path:  []string{list},
 		Value: value,
 	})
+}
+
+// list returns the list of a server that b goes in. A binding whose node ID names its
+// namespace by index goes in the unresolved list.
+func (b binding) list() string {
+	node := strings.ToLower(b.node)
+	if strings.HasPrefix(node, "ns=") && !strings.HasPrefix(node, "ns=0;") {
+		return "unresolved"
+	}
+	if b.write {
+		return "writes"
+	}
+	return "reads"
 }
