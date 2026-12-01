@@ -25,7 +25,6 @@ dependencies = [
     "pymodbus[serial]>=3.16.2,<4",
     "asyncua>=2.1.0,<3",
     "confluent-kafka>=2.16.1,<3",
-    "nisyscfg>=0.2.1,<1",
     "truststore>=0.10.5,<1",
 ]
 classifiers = ["Private :: Do Not Upload"]
@@ -103,10 +102,6 @@ enable_error_code = [
     "deprecated",
     "unused-awaitable",
 ]
-
-[[tool.mypy.overrides]]
-module = "nisyscfg.*"
-ignore_missing_imports = true
 
 [tool.pydantic-mypy]
 init_forbid_extra = true
