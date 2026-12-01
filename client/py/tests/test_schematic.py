@@ -214,7 +214,7 @@ class TestSymbol:
     def test_empty_svg(self) -> None:
         """Should reject a symbol spec with empty SVG markup."""
         with pytest.raises(ValidationError):
-            symbol.Spec(drawing=symbol.SvgDrawing(markup=""))
+            symbol.Spec(drawing=symbol.SVGDrawing(markup=""))
 
     def test_resource_id(self) -> None:
         """Should build the resource ID of a symbol."""
@@ -348,8 +348,7 @@ class TestClient:
         )
         created = client.schematics.create(diagram)
         retrieved = client.schematics.retrieve(key=created.key)
-        copied = client.schematics.copy(created.key, name="Diagram Copy")
-        for s in (created, retrieved, copied):
+        for s in (created, retrieved):
             assert s.nodes == diagram.nodes
             assert s.edges == diagram.edges
 
@@ -455,15 +454,6 @@ class TestClient:
         client.schematics.rename(s.key, "After Rename")
         assert client.schematics.retrieve(key=s.key).name == "After Rename"
 
-    def test_copy(self, client: sy.Synnax, project: sy.Project) -> None:
-        """Should copy a schematic under a new key and name."""
-        s = client.schematics.create(name="Original", project=project.key)
-        c = client.schematics.copy(s.key, name="Copy")
-        assert c.key != s.key
-        assert c.name == "Copy"
-        assert c.project == project.key
-        assert client.schematics.retrieve(key=c.key).name == "Copy"
-
     def test_delete(self, client: sy.Synnax, project: sy.Project) -> None:
         """Should delete a schematic."""
         s = client.schematics.create(name="To Delete", project=project.key)
@@ -482,7 +472,7 @@ class TestClient:
 def _symbol(name: str, g: group.Group | None = None) -> symbol.Symbol:
     return symbol.Symbol(
         name=name,
-        data=symbol.Spec(drawing=symbol.SvgDrawing(markup="<svg></svg>")),
+        data=symbol.Spec(drawing=symbol.SVGDrawing(markup="<svg></svg>")),
         group=g.key if g is not None else None,
     )
 

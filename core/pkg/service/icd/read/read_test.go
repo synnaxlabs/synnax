@@ -319,12 +319,12 @@ var _ = Describe("Read", func() {
 							icd.ReadBinding{Field: count.Base().Key, Channel: totalKey},
 							icd.ReadBinding{
 								Field:    count.Base().Key,
-								DataType: telem.Uint8T,
+								DataType: new(telem.Uint8T),
 							},
 							icd.ReadBinding{Field: level.Base().Key, Channel: valueKey},
 							icd.ReadBinding{
 								Field:    wide.Base().Key,
-								DataType: telem.Int16T,
+								DataType: new(telem.Int16T),
 							},
 						)),
 						readAt(1, plant.Key, readOf(line, icd.ReadBinding{
@@ -470,16 +470,23 @@ var _ = Describe("Read", func() {
 				),
 				Entry("a binary field into a data type that its kind does not suit",
 					readOf(frame, icd.ReadBinding{
-						Field: count.Base().Key, DataType: telem.StringT,
+						Field: count.Base().Key, DataType: new(telem.StringT),
 					}),
 					"reads.0.messages.0.bindings.0.data_type",
 					"field count of kind unsigned cannot read into data type string",
+				),
+				Entry("an empty data type, which a client from 0.62 sends for none",
+					readOf(frame, icd.ReadBinding{
+						Field: count.Base().Key, DataType: new(telem.DataType("")),
+					}),
+					"reads.0.messages.0.bindings.0.data_type",
+					"field count of kind unsigned cannot read into data type ",
 				),
 				Entry(
 					"an unsigned binary field into a signed type with no bit for "+
 						"the sign",
 					readOf(frame, icd.ReadBinding{
-						Field: count.Base().Key, DataType: telem.Int8T,
+						Field: count.Base().Key, DataType: new(telem.Int8T),
 					}),
 					"reads.0.messages.0.bindings.0.data_type",
 					"field count of kind 8-bit unsigned cannot read into data type int8",
@@ -522,7 +529,7 @@ var _ = Describe("Read", func() {
 				ctx SpecContext,
 			) {
 				rm := readOf(status, icd.ReadBinding{
-					Field: temp.Base().Key, DataType: telem.Float32T,
+					Field: temp.Base().Key, DataType: new(telem.Float32T),
 				})
 				Expect(check(ctx, readAt(0, plant.Key, rm))).To(Succeed())
 			})
@@ -556,7 +563,7 @@ var _ = Describe("Read", func() {
 				),
 				Entry("a data type that the field kind does not suit",
 					readOf(status, icd.ReadBinding{
-						Field: state.Base().Key, DataType: telem.Float64T,
+						Field: state.Base().Key, DataType: new(telem.Float64T),
 					}),
 					"reads.0.messages.0.bindings.0.data_type",
 					"field state of kind string cannot read into data type float64",
@@ -569,7 +576,7 @@ var _ = Describe("Read", func() {
 				),
 				Entry("a scaled field with an integer data type",
 					readOf(status, icd.ReadBinding{
-						Field: ticks.Base().Key, DataType: telem.Int64T,
+						Field: ticks.Base().Key, DataType: new(telem.Int64T),
 					}),
 					"reads.0.messages.0.bindings.0.data_type",
 					"scaled field ticks of kind integer cannot read into data type "+
@@ -587,10 +594,10 @@ var _ = Describe("Read", func() {
 					"reads.0.messages.0.index",
 					"the index field temp must be a timestamp field",
 				),
-				Entry("an index field with a default",
+				Entry("an index field with a constant default",
 					indexed(defaulted, readOf(stamped, bind(defaulted, timeKey))),
 					"reads.0.messages.0.index",
-					"the index field ts cannot take a default",
+					"the index field ts cannot take a constant default",
 				),
 				Entry("an index field with no binding",
 					indexed(ts, readOf(status, bind(temp, valueKey))),
@@ -1027,6 +1034,16 @@ var _ = Describe("Entries", func() {
 				Messages: []icd.ReadMessage{rm},
 				Framed:   true,
 			},
+		}))
+	})
+
+	It("Should skip a disabled entry and keep the path of each other entry", func() {
+		first, second := uuid.New(), uuid.New()
+		Expect(read.Entries([]icd.ReadEntry{
+			{ICD: first, Disabled: true},
+			{ICD: second},
+		})).To(Equal([]read.Read{
+			{Path: []string{"entries", "1"}, ICD: second, Framed: true},
 		}))
 	})
 })

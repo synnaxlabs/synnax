@@ -298,10 +298,13 @@ public:
     ) override {
         if (task.type == SYNTHETIC_TASK_TYPE) {
             auto state = std::make_shared<TrackingTaskState>();
-            auto t = std::make_unique<TrackingTask>(ctx, task, state);
-            std::lock_guard lock(mu);
-            task_states.push_back(state);
-            return {std::move(t), true};
+            {
+                std::lock_guard lock(mu);
+                task_states.push_back(state);
+            }
+            // The task writes its "configured" status on construction, so its state
+            // must be visible to a test that waits on that status.
+            return {std::make_unique<TrackingTask>(ctx, task, state), true};
         }
         return {nullptr, false};
     }
@@ -587,7 +590,7 @@ synnax::task::Status wait_for_task_status(
     x::telem::TimeSpan timeout = 5 * x::telem::SECOND
 ) {
     synnax::task::Status result;
-    x::testutil::eventually(
+    const auto waited = x::testutil::eventually(
         [&]() {
             auto [frame, err] = streamer.read();
             if (err) return false;
@@ -602,10 +605,9 @@ synnax::task::Status wait_for_task_status(
             return false;
         },
         [&]() { return "Timed out waiting for task status"; },
-        file,
-        line,
         std::chrono::duration_cast<std::chrono::milliseconds>(timeout.chrono())
     );
+    if (!waited) ADD_FAILURE_AT(file, line) << waited.message();
     return result;
 }
 
@@ -619,11 +621,12 @@ synnax::task::Status wait_for_task_status(
     )
 
 #define EVENTUALLY(condition, failure_message, ...)                                    \
-    ::x::testutil::eventually(                                                         \
-        condition,                                                                     \
-        failure_message,                                                               \
-        __FILE__,                                                                      \
-        __LINE__ __VA_OPT__(, ) __VA_ARGS__                                            \
+    GTEST_ASSERT_(                                                                     \
+        ::x::testutil::eventually(                                                     \
+            condition,                                                                 \
+            failure_message __VA_OPT__(, ) __VA_ARGS__                                 \
+        ),                                                                             \
+        GTEST_NONFATAL_FAILURE_                                                        \
     )
 
 class TaskManagerTest : public testing::Test {

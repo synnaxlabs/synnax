@@ -29,13 +29,19 @@ export const SECURITY_POLICYS = [
 export const securityPolicyZ = z.enum(SECURITY_POLICYS);
 export type SecurityPolicy = z.infer<typeof securityPolicyZ>;
 
+export const ORDER_FIELDS = ["name"] as const;
+export const orderFieldZ = z.enum(ORDER_FIELDS);
+export type OrderField = z.infer<typeof orderFieldZ>;
+
 /** Read binds a node, or a member of its structure value, to a channel. */
 export const readZ = z.object({
+  /** key is the channel key as a string, which keys the binding in the list. */
+  key: z.string(),
   /**
    * node is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
    * identifier alone in namespace 0.
    */
-  node: z.string().min(1, "Node is required"),
+  node: z.string().min(1, "Node is required").check(zod.maxUTF8Bytes(4096)),
   /**
    * field is the path to a member of the node's structure value. Names join with '.',
    * and '&' escapes the next character. Empty binds the whole value.
@@ -50,15 +56,26 @@ export interface Read extends z.infer<typeof readZ> {}
 
 /** Write binds a node to the channel that commands it. */
 export const writeZ = z.object({
+  /** key is the channel key as a string, which keys the binding in the list. */
+  key: z.string(),
   /**
    * node is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
    * identifier alone in namespace 0.
    */
-  node: z.string().min(1, "Node is required"),
+  node: z.string().min(1, "Node is required").check(zod.maxUTF8Bytes(4096)),
   /** channel is the channel that commands the node. */
   channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
 });
 export interface Write extends z.infer<typeof writeZ> {}
+
+/** Order is a sort of servers. */
+export const orderZ = z.object({
+  /** field is the field to sort by. Records with equal values sort by key. */
+  field: orderFieldZ,
+  /** descending sorts from the greatest value to the least. */
+  descending: z.boolean().default(false),
+});
+export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
@@ -86,7 +103,12 @@ export const certificateAuthZ = z.object({
    * certificate is the user certificate to log in with. It holds a private key and is
    * not the certificate that secures the channel.
    */
-  certificate: certificate.keyZ,
+  certificate: certificate.keyZ
+    .min(1, "Certificate is required")
+    .refine(
+      (v) => v !== "00000000-0000-0000-0000-000000000000",
+      "Certificate is required",
+    ),
 });
 export interface CertificateAuth extends z.infer<typeof certificateAuthZ> {}
 
@@ -123,7 +145,12 @@ export interface FirstUseServerTrust extends z.infer<typeof firstUseServerTrustZ
 export const pinnedServerTrustZ = z.object({
   type: z.literal("pinned"),
   /** certificate is the only server certificate that the Driver trusts. */
-  certificate: certificate.keyZ,
+  certificate: certificate.keyZ
+    .min(1, "Certificate is required")
+    .refine(
+      (v) => v !== "00000000-0000-0000-0000-000000000000",
+      "Certificate is required",
+    ),
 });
 export interface PinnedServerTrust extends z.infer<typeof pinnedServerTrustZ> {}
 
@@ -163,11 +190,51 @@ export const SERVER_TRUST_SCHEMAS: {
 /** Configuration holds the server fields that the task forms own. */
 export const configurationZ = z.object({
   /** reads bind the nodes that read tasks sample to channels. */
-  reads: readZ.array().default(() => []),
+  reads: readZ
+    .array()
+    .check(zod.uniqueBy<Read, "channel">("channel", () => "must be unique"))
+    .default(() => []),
   /** writes bind the nodes that write tasks command to channels. */
-  writes: writeZ.array().default(() => []),
+  writes: writeZ
+    .array()
+    .check(zod.uniqueBy<Write, "channel">("channel", () => "must be unique"))
+    .default(() => []),
 });
 export interface Configuration extends z.infer<typeof configurationZ> {}
+
+/** ReadUnresolved is a read binding. */
+export const readUnresolvedZ = readZ.extend({
+  kind: z.literal("read"),
+});
+export interface ReadUnresolved extends z.infer<typeof readUnresolvedZ> {}
+
+/** WriteUnresolved is a write binding. */
+export const writeUnresolvedZ = writeZ.extend({
+  kind: z.literal("write"),
+});
+export interface WriteUnresolved extends z.infer<typeof writeUnresolvedZ> {}
+
+export const UNRESOLVED_TYPES = ["read", "write"] as const;
+export const unresolvedTypeZ = z.enum(UNRESOLVED_TYPES);
+export type UnresolvedType = z.infer<typeof unresolvedTypeZ>;
+
+/**
+ * Unresolved is a binding whose node ID names its namespace by index, as
+ * ns=<index>;<i|s|g|b>=<identifier>. The scan task names the namespace by its URI when
+ * it connects to the server.
+ */
+export const unresolvedZ = z.discriminatedUnion("kind", [
+  readUnresolvedZ,
+  writeUnresolvedZ,
+]);
+export type Unresolved = ReadUnresolved | WriteUnresolved;
+
+export const UNRESOLVED_SCHEMAS: {
+  [K in UnresolvedType]: z.ZodType<Extract<Unresolved, { kind: K }>>;
+} = {
+  read: readUnresolvedZ,
+  write: writeUnresolvedZ,
+};
 
 /** StatusDetails identifies the server and rack that a status pertains to. */
 export const statusDetailsZ = z.object({
@@ -216,6 +283,8 @@ export const whereZ: z.ZodType<Where> = z.strictObject({
 export const cursorZ = z.object({
   /** key is the key of the server at the position. */
   key: keyZ,
+  /** name is the name of the server at the position, when the order sorts by it. */
+  name: z.string().optional(),
 });
 export interface Cursor extends z.infer<typeof cursorZ> {}
 
@@ -242,6 +311,8 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the servers that match the term, closest match first. */
   searchTerm: z.string().optional(),
+  /** order sorts the servers. An absent order sorts them by key. */
+  order: orderZ.optional(),
   /** after starts the servers strictly past this position in their order. */
   after: cursorZ.optional(),
   /** limit is the most servers to return. */
@@ -304,11 +375,22 @@ export const connectionZ = z.object({
   /** secureChannelLifetime is the lifetime of the secure channel. */
   secureChannelLifetime: telem.numericTimeSpanZ
     .check(z.gte(1000000000))
+    .refine(
+      (v) =>
+        (typeof v.valueOf() === "bigint" || Number.isInteger(v.valueOf())) &&
+        BigInt(v.valueOf()) % 1000000n === 0n,
+      "must be a multiple of 1000000",
+    )
     .default(600000000000),
   /** sessionTimeout is the timeout of the session. */
   sessionTimeout: telem.numericTimeSpanZ
     .check(z.gte(1000000000))
     .default(1200000000000),
+  /**
+   * readNodeTimeout is the longest time that reading the details of one node may take.
+   * Absent for the Driver default of 20 seconds.
+   */
+  readNodeTimeout: telem.numericTimeSpanZ.check(z.gt(0)).optional(),
 });
 export interface Connection extends z.infer<typeof connectionZ> {}
 
@@ -317,15 +399,23 @@ export const serverZ = z.object({
   /** key uniquely identifies the server. */
   key: keyZ.default(uuid.create),
   /** rack is the key of the rack whose Driver connects to the server. */
-  rack: rack.keyZ,
+  rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
   /** name is a human-readable name for the server. */
   name: z.string().min(1, "Name is required"),
   /** connection holds the settings that the Driver connects with. */
   connection: connectionZ,
   /** reads bind the nodes that read tasks sample to channels. */
-  reads: readZ.array().default(() => []),
+  reads: readZ
+    .array()
+    .check(zod.uniqueBy<Read, "channel">("channel", () => "must be unique"))
+    .default(() => []),
   /** writes bind the nodes that write tasks command to channels. */
-  writes: writeZ.array().default(() => []),
+  writes: writeZ
+    .array()
+    .check(zod.uniqueBy<Write, "channel">("channel", () => "must be unique"))
+    .default(() => []),
+  /** unresolved hold the bindings that wait for the scan task to resolve them. */
+  unresolved: unresolvedZ.array().default(() => []),
   /** status is the current connection status of the server. */
   status: statusZ.optional(),
 });
@@ -360,8 +450,9 @@ export const identityUpdateZ = identityZ.extend({
 export interface IdentityUpdate extends z.infer<typeof identityUpdateZ> {}
 
 /**
- * ConfigurationUpdate replaces the bindings of the server. A client sends the whole
- * group, because a field it leaves out is cleared.
+ * ConfigurationUpdate replaces the reads and writes of the server and keeps the
+ * unresolved bindings as stored. A client sends the whole group, because a field it
+ * leaves out is cleared.
  */
 export const configurationUpdateZ = configurationZ.extend({
   group: z.literal("configuration"),

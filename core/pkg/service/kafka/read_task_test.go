@@ -661,6 +661,7 @@ var _ = Describe("Read task", func() {
 					Keys:              channel.Keys{index.Key(), data.Key()},
 					Start:             telem.Now(),
 					ErrOnUnauthorized: new(true),
+					ControlSubject:    testSubject,
 				})
 				if err != nil {
 					return err
@@ -953,6 +954,7 @@ var _ = Describe("Read task", func() {
 				Keys:              channel.Keys{index.Key(), data.Key()},
 				Start:             telem.Now(),
 				ErrOnUnauthorized: new(true),
+				ControlSubject:    testSubject,
 			}))
 			Expect(w.Close()).To(Succeed())
 		},
@@ -1622,7 +1624,8 @@ var _ = Describe("Read task", func() {
 		Context("Messages on two index channels", func() {
 			// twoIndexes returns a config that reads a message on topic. Its index
 			// field /ts stamps temp, and its field /w is level, on a second index
-			// channel that takes the Kafka timestamps.
+			// channel that takes the Kafka timestamps. The two index channels commit
+			// apart, so a spec waits on each.
 			twoIndexes := func(ctx context.Context) (
 				cfg kafka.ReadConfig,
 				topic string,
@@ -1661,7 +1664,8 @@ var _ = Describe("Read task", func() {
 						map[string]any{"ts": 10e9, "v": 1.0, "w": 2.0})
 					Expect(floats(expectStored(ctx, level.Key(), 1))).
 						To(Equal([]float64{2}))
-					Expect(floats(stored(ctx, temp.Key()))).To(Equal([]float64{1}))
+					Expect(floats(expectStored(ctx, temp.Key(), 1))).
+						To(Equal([]float64{1}))
 					Expect(timestamps(stored(ctx, stamped.Key()))).
 						To(Equal([]telem.TimeStamp{10 * telem.SecondTS}))
 					Expect(timestamps(stored(ctx, arrived.Key()))).
@@ -1681,7 +1685,8 @@ var _ = Describe("Read task", func() {
 					start(ctx, dt, t)
 					Expect(floats(expectStored(ctx, level.Key(), 2))).
 						To(Equal([]float64{2, 4}))
-					Expect(floats(stored(ctx, temp.Key()))).To(Equal([]float64{3}))
+					Expect(floats(expectStored(ctx, temp.Key(), 1))).
+						To(Equal([]float64{3}))
 					stat := taskStatus(ctx, t)
 					Expect(stat.Message).To(Equal("Skipped 1 of 2 records"))
 					Expect(stat.Description).To(Equal(
@@ -1719,6 +1724,7 @@ var _ = Describe("Read task", func() {
 					produceJSON(ctx, producer, topic, "",
 						map[string]any{"ts": 10e9, "v": 1.0, "w": 2.0})
 					expectStored(ctx, level.Key(), 1)
+					expectStored(ctx, temp.Key(), 1)
 					produceJSON(ctx, producer, topic, "",
 						map[string]any{"ts": 5e9, "v": 3.0, "w": "none"})
 					Eventually(func() string { return taskStatus(ctx, t).Message }).
@@ -1801,7 +1807,7 @@ var _ = Describe("Read task", func() {
 					m := stampedMessage("Reading", nil)
 					rm := read(m, index, index)
 					rm.Bindings[1] = icd.ReadBinding{
-						Field: fieldKey(m, 1), DataType: telem.Float64T,
+						Field: fieldKey(m, 1), DataType: new(telem.Float64T),
 					}
 					return []kafka.ReadRecord{record("", createICD(ctx, m), rm)}
 				}, "topics.0.records.0.messages.0.bindings.1.channel: field v has no "+

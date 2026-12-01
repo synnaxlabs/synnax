@@ -218,7 +218,7 @@ func (b *Binary) route(m BinaryMessage, i int) error {
 	switch v := m.Payload.Identifier.Variant.(type) {
 	case icd.FieldIdentifier:
 		id = v
-	case icd.CanIdentifier:
+	case icd.CANIdentifier:
 		return errors.Wrapf(
 			validate.ErrValidation,
 			"message %s: identifier: only the Driver reads CAN frames",
@@ -227,7 +227,7 @@ func (b *Binary) route(m BinaryMessage, i int) error {
 	default:
 		panic(errors.Newf("codec: unknown identifier %T", v))
 	}
-	bits, err := identifierBits(id, m.Payload)
+	bits, raw, err := identifierBits(id, m.Payload)
 	if err != nil {
 		return errors.Wrapf(err, "message %s: identifier", m.Name)
 	}
@@ -236,14 +236,10 @@ func (b *Binary) route(m BinaryMessage, i int) error {
 		h = len(b.headers)
 		b.headers = append(b.headers, header{bits: bits, messages: map[uint64]int{}})
 	}
-	raw := uint64(int64(id.Value))
-	if bits.width < 64 {
-		raw &= 1<<bits.width - 1
-	}
 	if other, ok := b.headers[h].messages[raw]; ok {
 		return errors.Wrapf(
 			validate.ErrValidation,
-			"messages %s and %s match the same identifier value %d",
+			"messages %s and %s match the same identifier value %s",
 			b.messages[other].name,
 			m.Name,
 			id.Value,
@@ -253,23 +249,26 @@ func (b *Binary) route(m BinaryMessage, i int) error {
 	return nil
 }
 
-// identifierBits returns the layout of the field of id in p. It returns an error
-// wrapping validate.ErrValidation when the field does not exist, is a float field, has
-// an invalid layout, ends past the payload length, or cannot hold the identifier value.
-func identifierBits(id icd.FieldIdentifier, p icd.BinaryPayload) (bitRange, error) {
+// identifierBits returns the layout of the field of id in p and the bits it reads for
+// the identifier value. It returns an error wrapping validate.ErrValidation when the
+// field does not exist, is a float field, has an invalid layout, ends past the payload
+// length, or cannot hold the identifier value.
+func identifierBits(
+	id icd.FieldIdentifier,
+	p icd.BinaryPayload,
+) (bitRange, uint64, error) {
 	i := slices.IndexFunc(p.Fields, func(f icd.BinaryField) bool {
 		return binaryKey(f) == id.Field
 	})
 	if i < 0 {
-		return bitRange{}, errors.Wrapf(
+		return bitRange{}, 0, errors.Wrapf(
 			validate.ErrValidation, "field %s does not exist", id.Field,
 		)
 	}
 	f := p.Fields[i]
 	b := f.Base()
-	_, signed := f.Variant.(icd.IntegerBinaryField)
 	if _, float := f.Variant.(icd.FloatBinaryField); float {
-		return bitRange{}, errors.Wrapf(
+		return bitRange{}, 0, errors.Wrapf(
 			validate.ErrValidation, "field %s is a float field", b.Name,
 		)
 	}
@@ -278,19 +277,19 @@ func identifierBits(id icd.FieldIdentifier, p icd.BinaryPayload) (bitRange, erro
 		err = checkLength(bits, p)
 	}
 	if err != nil {
-		return bitRange{}, errors.Wrapf(err, "field %s", b.Name)
+		return bitRange{}, 0, errors.Wrapf(err, "field %s", b.Name)
 	}
-	v, n := int64(id.Value), bits.width
-	fits := v >= 0 && (n >= 63 || v < 1<<n)
-	if signed {
-		fits = n >= 64 || (v >= -(1<<(n-1)) && v < 1<<(n-1))
-	}
+	raw, fits := icd.RawBits(f, id.Value)
 	if !fits {
-		return bitRange{}, errors.Wrapf(
-			validate.ErrValidation, "%d is out of range for field %s", v, b.Name,
+		return bitRange{}, 0, errors.Wrapf(
+			validate.ErrValidation,
+			"%s is out of range for field %s",
+			id.Value,
+			b.Name,
 		)
 	}
-	return bits, nil
+	shift := 64 - bits.width
+	return bits, raw << shift >> shift, nil
 }
 
 // Decode finds the message that data, one payload, belongs to by its identifier fields

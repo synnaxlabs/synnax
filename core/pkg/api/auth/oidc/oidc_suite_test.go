@@ -33,11 +33,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestOIDC(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Auth OIDC Suite", SuiteConfig())
 }
 
@@ -183,7 +185,7 @@ func createKey(ctx context.Context, subject resource.ID) string {
 	GinkgoHelper()
 	var token string
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-		_, token, err = apiKeySvc.NewWriter(tx).Create(ctx, subject, "spec")
+		_, token, err = apiKeySvc.NewWriter(tx).Create(ctx, subject, "spec", 0)
 		return err
 	})).To(Succeed())
 	return token

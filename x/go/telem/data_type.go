@@ -10,14 +10,13 @@
 package telem
 
 import (
+	"fmt"
 	"uuid"
 
 	"github.com/synnaxlabs/x/telem/versions"
 )
 
 const (
-	// UnknownT is an unknown data type.
-	UnknownT DataType = versions.UnknownT
 	// Uint8T is a data type for an 8-bit unsigned integer, i.e., a single byte.
 	Uint8T DataType = versions.Uint8T
 	// Uint16T is a data type for a 16-bit unsigned integer.
@@ -89,14 +88,13 @@ func InferDataType[T Sample]() DataType {
 	case []byte:
 		return BytesT
 	default:
-		// degenerate case, should never hit this path.
-		return UnknownT
+		panic(fmt.Sprintf("telem: no data type for sample type %T", t))
 	}
 }
 
 // dataTypesByCode holds the data type of each DataTypeCode, indexed by code.
+// DataTypeCodeUnknown holds the empty data type.
 var dataTypesByCode = [...]DataType{
-	DataTypeCodeUnknown:   UnknownT,
 	DataTypeCodeUint8:     Uint8T,
 	DataTypeCodeUint16:    Uint16T,
 	DataTypeCodeUint32:    Uint32T,
@@ -115,12 +113,13 @@ var dataTypesByCode = [...]DataType{
 	DataTypeCodeBoolean:   BooleanT,
 }
 
-// DataType returns the data type of c, or UnknownT for a code with no data type.
+// DataType returns the data type of c, or the empty data type for a code with no
+// data type.
 func (c DataTypeCode) DataType() DataType {
 	if int(c) < len(dataTypesByCode) {
 		return dataTypesByCode[c]
 	}
-	return UnknownT
+	return ""
 }
 
 // CodeOf returns the code of dt, or DataTypeCodeUnknown for a data type with no code.

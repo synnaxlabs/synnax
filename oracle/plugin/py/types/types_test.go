@@ -474,6 +474,51 @@ var _ = Describe("Python Types Plugin", func() {
 			},
 		)
 
+		It("Should check a pattern with a Field constraint", func() {
+			source := `
+				@py output "out"
+
+				Device struct {
+					name string {
+						@validate pattern "^[a-z]+[.]d$"
+					}
+					tag string? {
+						@validate pattern "^t"
+					}
+				}
+			`
+			table, diag := Analyze(source, "device", loader)
+			Expect(diag.Ok()).To(BeTrue())
+			resp := MustSucceed(
+				typesPlugin.Generate(&plugin.Request{Resolutions: table}),
+			)
+			content := string(resp.Files[0].Content)
+			Expect(content).To(ContainSubstring(
+				`name: str = Field(pattern="^[a-z]+[.]d$")`,
+			))
+			Expect(content).To(ContainSubstring(`pattern="^t"`))
+		})
+
+		It("Should check the pattern of a field's type", func() {
+			source := `
+				@py output "out"
+
+				Host = string { @validate pattern "^[a-z]+$" }
+
+				Device struct {
+					host Host
+				}
+			`
+			table, diag := Analyze(source, "device", loader)
+			Expect(diag.Ok()).To(BeTrue())
+			resp := MustSucceed(
+				typesPlugin.Generate(&plugin.Request{Resolutions: table}),
+			)
+			Expect(string(resp.Files[0].Content)).To(ContainSubstring(
+				`pattern="^[a-z]+$"`,
+			))
+		})
+
 		It(
 			"Should apply validation rules with Field constraints",
 			func() {
@@ -559,6 +604,119 @@ var _ = Describe("Python Types Plugin", func() {
 				Expect(content).To(ContainSubstring(`parent: UUID | None`))
 			},
 		)
+
+		It(
+			"Should check a multiple_of step with the Field constraint",
+			func() {
+				source := `
+				@py output "out"
+
+				Item struct {
+					count int32 @validate { multiple_of 4 }
+				}
+			`
+				table, diag := Analyze(source, "item", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				resp := MustSucceed(
+					typesPlugin.Generate(&plugin.Request{Resolutions: table}),
+				)
+				content := string(resp.Files[0].Content)
+				Expect(content).To(ContainSubstring(`multiple_of=4`))
+			},
+		)
+
+		It(
+			"Should check a byte bound and a unique key with AfterValidator",
+			func() {
+				source := `
+				@py output "out"
+
+				Read struct {
+					node    string @validate { max_bytes 4096 }
+					channel uint32
+				}
+
+				Server struct {
+					reads Read[] @validate { unique channel }
+				}
+			`
+				table, diag := Analyze(source, "server", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				resp := MustSucceed(
+					typesPlugin.Generate(&plugin.Request{Resolutions: table}),
+				)
+				content := string(resp.Files[0].Content)
+				Expect(content).To(ContainSubstring(
+					`node: Annotated[str, AfterValidator(validate.max_bytes(4096))]`,
+				))
+				Expect(content).To(ContainSubstring(
+					`reads: Annotated[list[Read], AfterValidator(validate.unique("channel"))]`,
+				))
+				Expect(content).To(ContainSubstring(`from x import validate`))
+				Expect(content).To(ContainSubstring(`AfterValidator`))
+				Expect(content).To(ContainSubstring(`Annotated`))
+			},
+		)
+
+		It("Should check a list length and increasing items", func() {
+			source := `
+				@py output "out"
+
+				Point struct {
+					x float64
+				}
+
+				Server struct {
+					points Point[] {
+						@validate min_length 2
+						@validate increasing x
+					}
+					coeffs float64[] {
+						@validate increasing
+					}
+				}
+			`
+			table, diag := Analyze(source, "server", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			resp := MustSucceed(
+				typesPlugin.Generate(&plugin.Request{Resolutions: table}),
+			)
+			content := string(resp.Files[0].Content)
+			Expect(content).To(ContainSubstring(
+				`points: Annotated[list[Point], ` +
+					`AfterValidator(validate.increasing("x"))] = Field(min_length=2)`,
+			))
+			Expect(content).To(ContainSubstring(
+				`coeffs: Annotated[list[float], AfterValidator(validate.increasing())]`,
+			))
+		})
+
+		It("Should check each unique rule of a list", func() {
+			source := `
+				@py output "out"
+
+				Read struct {
+					key     string
+					channel uint32
+				}
+
+				Server struct {
+					reads Read[] {
+						@validate unique channel
+						@validate unique key
+					}
+				}
+			`
+			table, diag := Analyze(source, "server", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			resp := MustSucceed(
+				typesPlugin.Generate(&plugin.Request{Resolutions: table}),
+			)
+			Expect(string(resp.Files[0].Content)).To(ContainSubstring(
+				`reads: Annotated[list[Read], AfterValidator(validate.unique("channel")), ` +
+					`AfterValidator(validate.unique("key"))]`,
+			))
+		})
 
 		It(
 			"Should apply an exclusive lower bound in place of the implied one",
@@ -658,6 +816,26 @@ var _ = Describe("Python Types Plugin", func() {
 			))
 			Expect(string(resp.Files[0].Content)).To(ContainSubstring(
 				`value: float = Field(allow_inf_nan=False)`,
+			))
+		})
+
+		It("Should bound a field typed by a defaulted type parameter", func() {
+			source := `
+				@py output "out"
+
+				Range struct<T extends numeric = float64> {
+					lower T {
+						@validate min 0
+					}
+				}
+			`
+			table, diag := Analyze(source, "range", loader)
+			Expect(diag.Ok()).To(BeTrue())
+			resp := MustSucceed(typesPlugin.Generate(
+				&plugin.Request{Resolutions: table},
+			))
+			Expect(string(resp.Files[0].Content)).To(ContainSubstring(
+				`lower: float = Field(ge=0, allow_inf_nan=False)`,
 			))
 		})
 
@@ -4123,6 +4301,29 @@ var _ = Describe("Collection type aliases and maps", func() {
 			)
 		},
 	)
+
+	It("Should emit a model validator for an lt rule", func() {
+		loader := NewMockFileLoader()
+		typesPlugin := types.New(types.DefaultOptions())
+		source := `
+			@py output "out"
+
+			Range struct {
+				lower float64 { @py validate lt upper }
+				upper float64
+			}
+		`
+		resp := MustGenerate(source, "range", loader, typesPlugin)
+		ExpectContent(resp, "types_gen.py").ToContain(
+			"from typing import Self",
+			"from pydantic import BaseModel, model_validator",
+			`    @model_validator(mode="after")
+    def _check_lower_lt(self) -> Self:
+        if not self.lower < self.upper:
+            raise ValueError("lower: must be less than upper")
+        return self`,
+		)
+	})
 
 	It(
 		"Should not emit model_rebuild() for a struct with no forward reference",

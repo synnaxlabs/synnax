@@ -838,9 +838,12 @@ func (gnc *GaugeNodeConfig) Patch(c patch.Cursor) error {
 		gnc.StrokeColor = &next
 		return nil
 	case "bounds":
-		return patch.Defaulted(&gnc.Bounds, c.Next(), func(def *GaugeNodeConfig) {
-			gnc.Bounds = def.Bounds
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&gnc.Bounds, c, func(def *GaugeNodeConfig) {
+				gnc.Bounds = def.Bounds
+			})
+		}
+		return gnc.Bounds.Patch(c)
 	case "bar_width":
 		return patch.Defaulted(&gnc.BarWidth, c.Next(), func(def *GaugeNodeConfig) {
 			gnc.BarWidth = def.BarWidth
@@ -1142,9 +1145,12 @@ func (snc *ScaleNodeConfig) Patch(c patch.Cursor) error {
 			snc.ScaleIndicatorConfig.StalenessConfig.StalenessTimeout = def.ScaleIndicatorConfig.StalenessConfig.StalenessTimeout
 		})
 	case "bounds":
-		return patch.Defaulted(&snc.ScaleIndicatorConfig.Bounds, c.Next(), func(def *ScaleNodeConfig) {
-			snc.ScaleIndicatorConfig.Bounds = def.ScaleIndicatorConfig.Bounds
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&snc.ScaleIndicatorConfig.Bounds, c, func(def *ScaleNodeConfig) {
+				snc.ScaleIndicatorConfig.Bounds = def.ScaleIndicatorConfig.Bounds
+			})
+		}
+		return snc.ScaleIndicatorConfig.Bounds.Patch(c)
 	case "level_color":
 		if c = c.Next(); c.Done() || snc.ScaleIndicatorConfig.LevelColor == nil {
 			return patch.OptionalValue(&snc.ScaleIndicatorConfig.LevelColor, c)
@@ -1363,7 +1369,7 @@ func (sdnc *StringDisplayNodeConfig) Patch(c patch.Cursor) error {
 		sdnc.TextColor = &next
 		return nil
 	case "tooltip":
-		return patch.Value(&sdnc.Tooltip, c.Next())
+		return patch.Values(&sdnc.Tooltip, c.Next())
 	case "inline_size":
 		return patch.Defaulted(&sdnc.InlineSize, c.Next(), func(def *StringDisplayNodeConfig) {
 			sdnc.InlineSize = def.InlineSize
@@ -1492,7 +1498,7 @@ func (vnc *ValueNodeConfig) Patch(c patch.Cursor) error {
 		vnc.FillColor = &next
 		return nil
 	case "tooltip":
-		return patch.Value(&vnc.Tooltip, c.Next())
+		return patch.Values(&vnc.Tooltip, c.Next())
 	case "redline":
 		if c = c.Next(); c.Done() {
 			return patch.Defaulted(&vnc.Redline, c, func(def *ValueNodeConfig) {
@@ -1605,9 +1611,12 @@ func (tnc *TankNodeConfig) Patch(c patch.Cursor) error {
 			tnc.StalenessTimeout = def.StalenessTimeout
 		})
 	case "bounds":
-		return patch.Defaulted(&tnc.Bounds, c.Next(), func(def *TankNodeConfig) {
-			tnc.Bounds = def.Bounds
-		})
+		if c = c.Next(); c.Done() {
+			return patch.Defaulted(&tnc.Bounds, c, func(def *TankNodeConfig) {
+				tnc.Bounds = def.Bounds
+			})
+		}
+		return tnc.Bounds.Patch(c)
 	case "level_color":
 		if c = c.Next(); c.Done() || tnc.LevelColor == nil {
 			return patch.OptionalValue(&tnc.LevelColor, c)

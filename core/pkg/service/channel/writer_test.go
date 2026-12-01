@@ -642,6 +642,21 @@ var _ = Describe("Writer", func() {
 			})
 
 			It(
+				"Should derive a calculated channel's data type when created without one",
+				func(ctx SpecContext) {
+					calcCh := channel.Channel{
+						Name:       "calculated_no_data_type",
+						Expression: "return 1.5 * 2.0",
+						Virtual:    true,
+					}
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.NewWriter(tx).Create(ctx, &calcCh)
+					})).To(Succeed())
+					Expect(calcCh.DataType).To(Equal(telem.Float64T))
+				},
+			)
+
+			It(
 				"Should reject calculated channel with manually-specified index",
 				func(ctx SpecContext) {
 					calcCh := channel.Channel{
@@ -1248,6 +1263,38 @@ var _ = Describe("Writer", func() {
 					Expect(retrieved.Name).To(Equal("1sensor"))
 				},
 			)
+			DescribeTable(
+				"Should still reject a name that a path cannot hold",
+				func(ctx SpecContext, name string) {
+					ch := channel.Channel{
+						Name:        name,
+						DataType:    telem.Float64T,
+						Virtual:     true,
+						Leaseholder: node.KeyFree,
+					}
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.NewWriter(tx).Create(ctx, &ch)
+					})).To(MatchError(ContainSubstring("cannot hold a '.' or invalid UTF-8")))
+				},
+				Entry("a separator", "stand.pt"),
+				Entry("invalid UTF-8", "sensor\xff"),
+			)
+			It("Should still reject renaming to a name with a separator", func(
+				ctx SpecContext,
+			) {
+				ch := channel.Channel{
+					Name:        "dotless",
+					DataType:    telem.Float64T,
+					Virtual:     true,
+					Leaseholder: node.KeyFree,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &ch)
+				})).To(Succeed())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Rename(ctx, ch.Key(), "dot.ted", false)
+				})).To(MatchError(ContainSubstring("cannot hold a '.' or invalid UTF-8")))
+			})
 			It("Should still reject empty names", func(ctx SpecContext) {
 				ch := channel.Channel{
 					Name:        "",
@@ -1467,8 +1514,9 @@ var _ = Describe("Writer", func() {
 					)).To(Succeed())
 					w := MustSucceed(
 						dist.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
-							Start:    20 * telem.SecondTS,
-							Channels: []cesium.ChannelKey{uint32(open)},
+							Start:          20 * telem.SecondTS,
+							Channels:       []cesium.ChannelKey{uint32(open)},
+							ControlSubject: testSubject,
 						}),
 					)
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -2067,7 +2115,8 @@ var _ = Describe("Writer", func() {
 					createdChannels[i] = ch
 				}
 				MustOpen(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
-					Keys: []channel.Key{createdChannels[0].Key()},
+					Keys:           []channel.Key{createdChannels[0].Key()},
+					ControlSubject: testSubject,
 				}))
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return limitSvc.NewWriter(tx).
@@ -2249,7 +2298,8 @@ var _ = Describe("Writer", func() {
 			func(ctx SpecContext) {
 				ch := create(ctx)
 				MustOpen(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
-					Keys: []channel.Key{ch.Key()},
+					Keys:           []channel.Key{ch.Key()},
+					ControlSubject: testSubject,
 				}))
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).Delete(ctx, ch.Key(), false)
@@ -2367,7 +2417,7 @@ var _ = Describe("Writer", func() {
 				})).To(Succeed())
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).
-						ChangeDataType(ctx, base.Key(), telem.UnknownT)
+						ChangeDataType(ctx, base.Key(), "")
 				})).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring("data_type")),

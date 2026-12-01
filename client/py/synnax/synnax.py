@@ -33,16 +33,19 @@ from synnax import (
     control as control_,
     device,
     enumeration,
+    ethercat as ethercat_,
     exceptions,
     framer,
     group,
     icd,
     imex as imex_,
     label,
+    labjack as labjack_,
     license as license_,
     lineplot,
     log,
     ni as ni_,
+    opcua as opcua_,
     panel,
     project,
     rack,
@@ -166,7 +169,8 @@ class Synnax(framer.Client):
         secure: bool | None = None,
         open_timeout: CrudeTimeSpan = TimeSpan.SECOND * 5,
         read_timeout: CrudeTimeSpan = TimeSpan.SECOND * 5,
-        keep_alive: CrudeTimeSpan = TimeSpan.SECOND * 30,
+        keep_alive: CrudeTimeSpan = TimeSpan.SECOND * 5,
+        keep_alive_timeout: CrudeTimeSpan | None = None,
         max_retries: int = 3,
         instrumentation: Instrumentation = NOOP,
         clock_skew_threshold: TimeSpan = TimeSpan.SECOND,
@@ -190,7 +194,14 @@ class Synnax(framer.Client):
         :param open_timeout: The time to wait for a connection. A bare number is
             seconds.
         :param read_timeout: The time to wait for a response. A bare number is seconds.
-        :param keep_alive: The time between keep alive pings. A bare number is seconds.
+        :param keep_alive: The time between the keep-alives that the Core sends on each
+            stream. Zero asks for none, and a nonzero time must be at least one second.
+            A bare number is seconds.
+        :param keep_alive_timeout: The time after the Core sent its last keep-alive at
+            which a stream read raises Unreachable. None is three keep-alive intervals,
+            and zero sets no limit. A keep-alive waits behind the data sent before it,
+            so a slow link that carries large frames needs a longer timeout. A bare
+            number is seconds.
         :param clock_skew_threshold: The maximum allowable clock skew between this
             host and Synnax Core before a warning is issued. Defaults to 1 second.
         :param api_key: API key to authenticate with, in place of a username and
@@ -219,6 +230,7 @@ class Synnax(framer.Client):
             open_timeout=open_timeout,
             read_timeout=read_timeout,
             keep_alive=keep_alive,
+            keep_alive_timeout=keep_alive_timeout,
             max_retries=max_retries,
             instrumentation=instrumentation,
             registry=registry,
@@ -326,6 +338,11 @@ class Synnax(framer.Client):
         return device.Client(client=self._transport.unary)
 
     @_Lazy
+    def ethercat(self) -> ethercat_.Client:
+        """The clients of the EtherCAT resources in the Core."""
+        return ethercat_.Client(client=self._transport.unary)
+
+    @_Lazy
     def ni(self) -> ni_.Client:
         """The clients of the NI resources in the Core."""
         return ni_.Client(client=self._transport.unary)
@@ -384,6 +401,15 @@ class Synnax(framer.Client):
         return certificate.Client(client=self._transport.unary)
 
     @_Lazy
+    def labjack(self) -> labjack_.Client:
+        return labjack_.Client(client=self._transport.unary)
+
+    @_Lazy
+    def opcua(self) -> opcua_.Client:
+        """The clients of the OPC UA resources in the Core."""
+        return opcua_.Client(client=self._transport.unary)
+
+    @_Lazy
     def icds(self) -> icd.Client:
         return icd.Client(client=self._transport.unary, registry=self._registry)
 
@@ -439,6 +465,7 @@ def _configure_transport(
     open_timeout: CrudeTimeSpan,
     read_timeout: CrudeTimeSpan,
     keep_alive: CrudeTimeSpan,
+    keep_alive_timeout: CrudeTimeSpan | None,
     max_retries: int,
     registry: Registry,
     instrumentation: Instrumentation = NOOP,
@@ -452,5 +479,6 @@ def _configure_transport(
         open_timeout=open_timeout,
         read_timeout=read_timeout,
         keep_alive=keep_alive,
+        keep_alive_timeout=keep_alive_timeout,
         max_retries=max_retries,
     )

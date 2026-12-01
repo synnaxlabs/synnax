@@ -12,7 +12,6 @@ package icd
 import (
 	"encoding/json/v2"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/x/content"
 )
 
@@ -20,7 +19,7 @@ import (
 // format changes the hash. When ic lacks the message, it writes only that the message
 // is absent.
 func HashMessage(h *content.Hash, ic ICD, key MessageKey) error {
-	m, ok := lo.Find(ic.Messages, func(m Message) bool { return m.Key == key })
+	m, ok := ic.Message(key)
 	h.Bool(ok)
 	if !ok {
 		return nil

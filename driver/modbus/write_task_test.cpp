@@ -40,13 +40,13 @@ protected:
         this->ctx = std::make_shared<task::MockContext>(client);
         if (this->coil_ch.name.empty())
             this->coil_ch.name = make_unique_channel_name("coil");
-        if (this->coil_ch.data_type == x::telem::UNKNOWN_T)
+        if (this->coil_ch.data_type.name().empty())
             this->coil_ch.data_type = x::telem::UINT8_T;
         this->coil_ch.is_virtual = true;
         ASSERT_NIL(client->channels.create(this->coil_ch));
         if (this->reg_ch.name.empty())
             this->reg_ch.name = make_unique_channel_name("register");
-        if (this->reg_ch.data_type == x::telem::UNKNOWN_T)
+        if (this->reg_ch.data_type.name().empty())
             this->reg_ch.data_type = x::telem::UINT16_T;
         this->reg_ch.is_virtual = true;
         ASSERT_NIL(client->channels.create(this->reg_ch));
@@ -160,13 +160,13 @@ TEST_F(ModbusWriteTest, testBasicWrite) {
     );
 
     wt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(
         mock_streamer_factory->streamer_opens.load(std::memory_order_acquire),
         1
     );
     ASSERT_EVENTUALLY_EQ(slave.get_coil(0), 1);
     ASSERT_EVENTUALLY_EQ(slave.get_holding_register(1), 12345);
-    wt->stop("stop_cmd", true);
 }
 
 /// @brief it should write multiple data types to holding registers.
@@ -266,6 +266,7 @@ TEST_F(ModbusWriteTest, testMultipleDataTypes) {
     );
 
     wt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(
         mock_streamer_factory->streamer_opens.load(std::memory_order_acquire),
         1
@@ -274,7 +275,6 @@ TEST_F(ModbusWriteTest, testMultipleDataTypes) {
     uint32_t uint32_val = (static_cast<uint32_t>(slave.get_holding_register(2)) << 16) |
                           slave.get_holding_register(1);
     ASSERT_EVENTUALLY_EQ(uint32_val, 0xDEADBEEF);
-    wt->stop("stop_cmd", true);
 }
 
 /// @brief it should return validation errors for invalid configurations.
@@ -424,6 +424,7 @@ TEST_F(ModbusWriteTest, testConcurrentWrites) {
     );
 
     wt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(
         mock_streamer_factory->streamer_opens.load(std::memory_order_acquire),
         1
@@ -432,7 +433,6 @@ TEST_F(ModbusWriteTest, testConcurrentWrites) {
     ASSERT_EVENTUALLY_EQ(slave.get_coil(1), 0);
     ASSERT_EVENTUALLY_EQ(slave.get_holding_register(0), 1000);
     ASSERT_EVENTUALLY_EQ(slave.get_holding_register(1), 2000);
-    wt->stop("stop_cmd", true);
 }
 
 /// @brief it should verify written values match expected values.
@@ -493,6 +493,7 @@ TEST_F(ModbusWriteTest, testWriteVerification) {
     ASSERT_EQ(slave.get_holding_register(1), 0);
 
     wt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(
         mock_streamer_factory->streamer_opens.load(std::memory_order_acquire),
         1
@@ -569,13 +570,13 @@ TEST_F(ModbusWriteTest, testLastWriteWins) {
     );
 
     wt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(
         mock_streamer_factory->streamer_opens.load(std::memory_order_acquire),
         1
     );
     ASSERT_EVENTUALLY_EQ(slave.get_coil(0), 1);
     ASSERT_EVENTUALLY_EQ(slave.get_holding_register(1), 300);
-    wt->stop("stop_cmd", true);
 }
 
 /// Regression test for buffer size calculation bug with UINT8 holding registers.
@@ -658,6 +659,7 @@ TEST_F(ModbusWriteTest, testMultipleUint8HoldingRegisters) {
     );
 
     wt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(
         mock_streamer_factory->streamer_opens.load(std::memory_order_acquire),
         1
@@ -666,7 +668,6 @@ TEST_F(ModbusWriteTest, testMultipleUint8HoldingRegisters) {
     ASSERT_EVENTUALLY_EQ(slave.get_holding_register(0), 50);
     ASSERT_EVENTUALLY_EQ(slave.get_holding_register(1), 100);
     ASSERT_EVENTUALLY_EQ(slave.get_holding_register(2), 150);
-    wt->stop("stop_cmd", true);
 }
 
 /// @brief it should retry a command on a new connection after the server drops the old

@@ -28,6 +28,7 @@ const (
 	FlagPassword            = "password"
 	FlagNoDriver            = "no-driver"
 	FlagSlowConsumerTimeout = "slow-consumer-timeout"
+	FlagStreamPartSize      = "stream-part-size"
 	FlagSessionIdleTimeout  = "session-idle-timeout"
 	FlagAuthMethods         = "auth-methods"
 	// FlagOIDCProviders is read from the config file only. It holds a list of
@@ -47,6 +48,8 @@ const (
 	FlagSecretsDir                   = "secrets-dir"
 	FlagNoUpdateBackup               = "no-update-backup"
 )
+
+const defaultStreamPartSize = 1 << 20
 
 // AddFlags adds the start flags to the given command.
 func AddFlags(cmd *cobra.Command) {
@@ -114,6 +117,12 @@ func AddFlags(cmd *cobra.Command) {
 		FlagSlowConsumerTimeout,
 		2500*time.Millisecond,
 		"Terminate slow consumers of the relay after this timeout",
+	)
+	cmd.Flags().Int(
+		FlagStreamPartSize,
+		defaultStreamPartSize,
+		"Largest message in bytes that a stream sends to a client that asks for "+
+			"keep-alives. A larger message goes out in parts",
 	)
 	cmd.Flags().Duration(
 		FlagTaskOpTimeout,

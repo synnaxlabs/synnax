@@ -407,7 +407,7 @@ export class Client extends query.Retriever<
   }
 
   private markParent(key: Key): void {
-    this.store.set(key, (p) =>
+    this.store.mirrorSet(key, (p) =>
       p == null || p.hasChildren
         ? p
         : this.sugarOne({ ...p.payload, hasChildren: true }),

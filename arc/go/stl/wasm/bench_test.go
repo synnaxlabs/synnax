@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/runtime/node"
+	"github.com/synnaxlabs/arc/stl/channels"
 	stlerrors "github.com/synnaxlabs/arc/stl/errors"
 	stlmath "github.com/synnaxlabs/arc/stl/math"
 	"github.com/synnaxlabs/arc/stl/series"
@@ -97,7 +98,10 @@ func newAffineBench(b *testing.B) affineBench {
 	if diagnostics != nil && !diagnostics.Ok() {
 		b.Fatalf("Failed to analyze graph: %s", diagnostics.String())
 	}
-	s := node.New(a)
+	s, err := node.New(a)
+	if err != nil {
+		b.Fatalf("Failed to create program state: %v", err)
+	}
 	factory := newBenchModule(ctx, b, mod.WASM)
 	n, err := factory.Create(node.Config{
 		Node:    a.Nodes.Get("affine"),
@@ -168,6 +172,7 @@ func newBenchModule(ctx context.Context, b *testing.B, guestWASM []byte) *wasm.M
 		Module:        guest,
 		Memory:        guest.Memory(),
 		Strings:       stringsState,
+		Channels:      channels.NewProgramState(nil),
 		NodeKeySetter: statefulMod,
 	}
 }

@@ -41,23 +41,23 @@ type Config struct {
 	// channels of these types.
 	//
 	// [REQUIRED]
-	Keys channel.Keys `json:"keys" msgpack:"keys"`
+	Keys channel.Keys `json:"keys"`
 	// UntimedKeys are the keys among Keys whose samples the read needs with no time.
 	// Each frame holds the time series of each other key's clock, for the same
 	// alignments as the key's series.
 	//
 	// [OPTIONAL]
-	UntimedKeys channel.Keys `json:"untimed_keys" msgpack:"untimed_keys"`
+	UntimedKeys channel.Keys `json:"untimed_keys"`
 	// Bounds are the bounds of the time range to iterate over. This time range must be
 	// valid i.e., the start value must be before or equal to the end value.
 	//
 	// [REQUIRED]
-	Bounds telem.TimeRange `json:"bounds" msgpack:"bounds"`
+	Bounds telem.TimeRange `json:"bounds"`
 	// ChunkSize sets the default number of samples to iterate over per-channel when
 	// calling Next or Prev with AutoSpan.
 	//
 	// [OPTIONAL]
-	ChunkSize int64 `json:"chunk_size" msgpack:"chunk_size"`
+	ChunkSize int64 `json:"chunk_size"`
 	// Reduction reduces the samples of each channel read. A stride keeps the samples
 	// whose alignment is a multiple of its factor. A limit reduces each channel in
 	// Bounds to about PointLimit points. Either way, every channel on one index keeps
@@ -65,15 +65,16 @@ type Config struct {
 	// remaining sample in their direction when the read runs calculations.
 	//
 	// [OPTIONAL]
-	Reduction telem.Reduction `json:"reduction" msgpack:"reduction"`
+	Reduction telem.Reduction `json:"reduction"`
 }
 
 func (c Config) distribution() framer.IteratorConfig {
 	return framer.IteratorConfig{
-		Keys:      c.Keys,
-		Bounds:    c.Bounds,
-		ChunkSize: c.ChunkSize,
-		Reduction: c.Reduction,
+		Keys:        c.Keys,
+		Bounds:      c.Bounds,
+		ChunkSize:   c.ChunkSize,
+		Reduction:   c.Reduction,
+		UntimedKeys: c.UntimedKeys,
 	}
 }
 
@@ -182,20 +183,11 @@ func (s *Service) NewStream(
 		}
 	}
 	distCfg := cfg.distribution()
-	// A chunked read counts the samples of each channel on its own, so it reads each
-	// index beside the chunks of its data instead of chunking the index too.
-	var times *chunkTime
-	if clocks := chunkClocks(cfg, channels); calcTransform == nil && len(clocks) > 0 {
-		if times, err = newChunkTime(ctx, s.cfg.Framer, cfg, clocks); err != nil {
-			return nil, err
-		}
-	} else {
-		distCfg.Keys = lo.Uniq(append(distCfg.Keys, indexes...))
-		if calcTransform == nil {
-			distCfg.Clocks, distCfg.UntimedKeys = indexes, cfg.UntimedKeys
-		}
-	}
 	if calcTransform != nil {
+		// A calculation reads its inputs' indexes beside them and keeps the time its
+		// outputs need, so storage sends no time of its own.
+		distCfg.Keys = lo.Uniq(append(distCfg.Keys, indexes...))
+		distCfg.UntimedKeys = distCfg.Keys
 		// A calculation must see every sample its expression was written over. Fed a
 		// strided or aggregated input, a stateful expression returns a different signal
 		// rather than a reduced one, so the reduction stays above the calculation.
@@ -203,18 +195,10 @@ func (s *Service) NewStream(
 	}
 	dist, err := s.cfg.Framer.NewStreamIterator(ctx, distCfg)
 	if err != nil {
-		if times != nil {
-			err = errors.Combine(err, times.indexes.Close())
-		}
 		return nil, err
 	}
 	p.SetSegment("distribution", dist)
 	var routeInletsTo, routeOutletFrom address.Address = "distribution", "distribution"
-	if times != nil {
-		p.SetSegment("time", times)
-		p.MustConnect[Response](routeOutletFrom, "time", 25)
-		routeOutletFrom = "time"
-	}
 	if calcTransform != nil {
 		routeInletsTo, routeOutletFrom = addCalculationSegments(
 			p,
@@ -231,8 +215,8 @@ func (s *Service) NewStream(
 	}, nil
 }
 
-// timeIndexes returns the index of each stored channel in channels that cfg reads with
-// its time, when cfg does not request the index.
+// timeIndexes returns the index of each stored channel in channels that a calculated
+// read takes with its time, when cfg does not request the index.
 func timeIndexes(cfg Config, channels []channel.Channel) channel.Keys {
 	var indexes channel.Keys
 	for _, ch := range channels {
@@ -244,24 +228,6 @@ func timeIndexes(cfg Config, channels []channel.Channel) channel.Keys {
 		indexes = append(indexes, index)
 	}
 	return lo.Uniq(indexes)
-}
-
-// chunkClocks returns the index of each timed stored data channel in channels when cfg
-// reads in chunks, and none otherwise.
-func chunkClocks(cfg Config, channels []channel.Channel) channel.Keys {
-	if cfg.ChunkSize <= 0 {
-		return nil
-	}
-	var clocks channel.Keys
-	for _, ch := range channels {
-		index := ch.Index()
-		if index == 0 || index == ch.Key() || ch.Virtual ||
-			cfg.UntimedKeys.Contains(ch.Key()) {
-			continue
-		}
-		clocks = append(clocks, index)
-	}
-	return lo.Uniq(clocks)
 }
 
 // addCalculationSegments adds the calculation transform to p after the distribution
@@ -312,7 +278,8 @@ func (s *Service) Open(ctx context.Context, cfg Config) (*Iterator, error) {
 		signal.WithInstrumentation(s.cfg.Instrumentation),
 	)
 	req := confluence.NewStream[Request]()
-	res := confluence.NewStream[Response]()
+	// One slot lets the stream read its next chunk while the caller takes the last.
+	res := confluence.NewStream[Response](1)
 	stream.InFrom(req)
 	stream.OutTo(res)
 	stream.Flow(

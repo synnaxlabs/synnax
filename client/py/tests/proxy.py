@@ -12,12 +12,6 @@ import threading
 
 _CHUNK_SIZE = 65536
 _UPGRADED = b"HTTP/1.1 101"
-_KEEP_ALIVE = (
-    b'\xfe{"payload":{"frame":{"keys":[],"series":[]},"group":0,"keep_alive":true},'
-    b'"error":{"type":"","data":""},"type":"data"}'
-)
-# An unmasked, unfragmented binary WebSocket frame.
-_KEEP_ALIVE_FRAME = bytes([0x82, len(_KEEP_ALIVE)]) + _KEEP_ALIVE
 
 
 def _frame_end(buf: bytes, start: int) -> int | None:
@@ -35,15 +29,11 @@ def _frame_end(buf: bytes, start: int) -> int | None:
 
 
 class _AfterOpen:
-    """Acts on a Core WebSocket stream right after the transport's open message, ahead
-    of any response from the endpoint: writes a keep-alive there, or drops the rest of
-    the stream.
-    """
+    """Drops a Core WebSocket stream right after its first message."""
 
-    def __init__(self, stall: bool) -> None:
+    def __init__(self) -> None:
         self._buf = b""
         self._done = False
-        self._stall = stall
         self.stalled = False
 
     def feed(self, data: bytes) -> bytes:
@@ -61,10 +51,8 @@ class _AfterOpen:
         if end is None:
             return b""
         self._done = True
-        if self._stall:
-            self.stalled = True
-            return self._buf[:end]
-        return self._buf[:end] + _KEEP_ALIVE_FRAME + self._buf[end:]
+        self.stalled = True
+        return self._buf[:end]
 
 
 class _Pair:
@@ -87,10 +75,8 @@ class Proxy:
     """A TCP proxy in front of the live Core that can silently kill connections
     without touching the Core. Point a client at `port`.
 
-    :param inject_keep_alive: Sends every WebSocket client a keep-alive before the
-    endpoint's first response, as if the Core sent one ahead of the open ack.
     :param stall_after_open: Blackholes every WebSocket connection right after the
-    transport's open message, before the endpoint's first response.
+    Core's first message.
     """
 
     port: int
@@ -99,11 +85,9 @@ class Proxy:
         self,
         host: str,
         port: int,
-        inject_keep_alive: bool = False,
         stall_after_open: bool = False,
     ) -> None:
         self._target = (host, port)
-        self._keep_alive_injected = inject_keep_alive
         self._stalled_after_open = stall_after_open
         self._server = socket.create_server(("localhost", 0))
         self._server.settimeout(0.05)
@@ -124,9 +108,7 @@ class Proxy:
             pair = _Pair(
                 downstream,
                 socket.create_connection(self._target),
-                _AfterOpen(self._stalled_after_open)
-                if self._keep_alive_injected or self._stalled_after_open
-                else None,
+                _AfterOpen() if self._stalled_after_open else None,
             )
             with self._lock:
                 self._pairs.add(pair)

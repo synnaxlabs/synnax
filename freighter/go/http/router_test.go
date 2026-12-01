@@ -40,8 +40,15 @@ var _ = Describe("Router", func() {
 					Instrumentation:     alamos.New("test"),
 					Errors:              errorCodec(),
 					StreamWriteDeadline: 100 * time.Millisecond,
+					StreamPartSize:      1024,
 				}
 				Expect(cfg.Validate()).To(Succeed())
+			})
+
+			It("should reject a config without a positive part size", func() {
+				cfg := fhttp.RouterConfig{Errors: errorCodec(), StreamPartSize: -1}
+				Expect(cfg.Validate()).
+					To(MatchError(ContainSubstring("stream_part_size")))
 			})
 		})
 

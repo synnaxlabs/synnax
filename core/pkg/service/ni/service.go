@@ -14,6 +14,7 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	legacydevice "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/versions"
@@ -44,6 +45,11 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Signals *signals.Provider
+	// Legacy holds the devices that open moves into the chassis and device tables,
+	// before the config migrations run. Nil leaves the legacy devices in place.
+	//
+	// [OPTIONAL]
+	Legacy *legacydevice.Service
 	alamos.Instrumentation
 }
 
@@ -54,6 +60,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Signals = override.Nil(c.Signals, other.Signals)
+	c.Legacy = override.Nil(c.Legacy, other.Legacy)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
@@ -115,6 +122,18 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, s.Devices) {
 		return nil, err
 	}
+	if cfg.Legacy != nil {
+		if err = gorp.Migrate(ctx, gorp.MigrateConfig{
+			Instrumentation: cfg.Instrumentation,
+			DB:              cfg.DB,
+			Namespace:       "ni_cutover",
+			Migrations: []gorp.Migration{
+				s.legacyMigration(cfg.Legacy, cfg.Status),
+			},
+		}); !ok(err, nil) {
+			return nil, err
+		}
+	}
 	if s.AnalogRead, err = config.OpenService(
 		ctx, config.ServiceConfig[AnalogReadConfig]{
 			DB:         cfg.DB,
@@ -122,7 +141,6 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			Migrations: []gorp.Migration{
 				v3.AnalogReadMigration,
 				v4.AnalogReadMigration,
-				v4.AnalogReadRangeMigration,
 			},
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_analog_read",
@@ -132,10 +150,6 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			SetEntryKey:     (*AnalogReadConfig).SetKey,
 			PatchEntry:      (*AnalogReadConfig).Patch,
 			HashEntry:       (*AnalogReadConfig).HashContent,
-			ReconcileEntry: func(_ context.Context, _ gorp.Tx, c *AnalogReadConfig) error {
-				v4.OrderAIRanges(c.Channels)
-				return nil
-			},
 			ValidateEntry: func(c *AnalogReadConfig) error {
 				v := validate.New("ni.AnalogReadConfig")
 				v.Exec(c.Validate)
@@ -153,7 +167,6 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			Migrations: []gorp.Migration{
 				v3.AnalogWriteMigration,
 				v4.AnalogWriteMigration,
-				v4.AnalogWriteRangeMigration,
 			},
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_analog_write",
@@ -163,11 +176,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			SetEntryKey:     (*AnalogWriteConfig).SetKey,
 			PatchEntry:      (*AnalogWriteConfig).Patch,
 			HashEntry:       (*AnalogWriteConfig).HashContent,
-			ReconcileEntry: func(_ context.Context, _ gorp.Tx, c *AnalogWriteConfig) error {
-				v4.OrderAORanges(c.Channels)
-				return nil
-			},
-			ValidateEntry: (*AnalogWriteConfig).Validate,
+			ValidateEntry:   (*AnalogWriteConfig).Validate,
 		},
 	); !ok(err, s.AnalogWrite) {
 		return nil, err
@@ -179,7 +188,6 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			Migrations: []gorp.Migration{
 				v3.CounterReadMigration,
 				v4.CounterReadMigration,
-				v4.CounterReadRangeMigration,
 			},
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_counter_read",
@@ -189,10 +197,6 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			SetEntryKey:     (*CounterReadConfig).SetKey,
 			PatchEntry:      (*CounterReadConfig).Patch,
 			HashEntry:       (*CounterReadConfig).HashContent,
-			ReconcileEntry: func(_ context.Context, _ gorp.Tx, c *CounterReadConfig) error {
-				v4.OrderCIRanges(c.Channels)
-				return nil
-			},
 			ValidateEntry: func(c *CounterReadConfig) error {
 				v := validate.New("ni.CounterReadConfig")
 				v.Exec(c.Validate)

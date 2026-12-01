@@ -69,6 +69,38 @@ func (r writeResolver) hash(
 	return r.writes.Hash(ctx, snap, h, writesOf(cfg))
 }
 
+// checkReferences checks each enabled target of cfg against its ICD and its channels,
+// read through snap, as resolve does for a config that lifts nothing.
+func (r writeResolver) checkReferences(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg *WriteConfig,
+) error {
+	return r.writes.Check(ctx, snap, writesOf(cfg), nil)
+}
+
+// detachReferences removes from the targets of cfg each binding of a field that its
+// ICD, read through snap, no longer holds.
+func (r writeResolver) detachReferences(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg *WriteConfig,
+) (bool, error) {
+	return write.DetachEach(
+		ctx,
+		snap,
+		r.writes,
+		cfg.Targets,
+		func(t WriteTarget) (icd.Key, icd.WriteMessage, bool) {
+			return t.ICD, t.Message, true
+		},
+		func(t WriteTarget, wm icd.WriteMessage) WriteTarget {
+			t.Message = wm
+			return t
+		},
+	)
+}
+
 // writesOf returns the write of each enabled target of cfg.
 func writesOf(cfg *WriteConfig) []write.Write {
 	var writes []write.Write

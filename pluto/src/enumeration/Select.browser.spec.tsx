@@ -9,6 +9,7 @@
 
 import { type enumeration, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { id } from "@synnaxlabs/x";
 import {
   act,
@@ -19,6 +20,7 @@ import {
 } from "@testing-library/react";
 import type { FC, PropsWithChildren, ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { page, userEvent } from "vitest/browser";
 
 import { Access } from "@/access";
 import { Enumeration } from "@/enumeration";
@@ -102,7 +104,43 @@ describe("Enumeration select", () => {
     );
     fireEvent.click(c.getByRole("button", { name: "Enumeration" }));
     const option = await c.findByRole("option", { name: e.name });
-    expect(option.textContent).toBe(`${e.name}OpenClosed`);
+    expect(option.textContent).toBe(`${e.name}Open, Closed`);
+  });
+
+  it("should keep an option with many entries at the height of a list item", async () => {
+    const names = Array.from({ length: 12 }, (_, i) => `A long entry name ${i}`);
+    const e = await client.enumerations.create({
+      name: id.create(),
+      entries: names.map((name, value) => ({
+        key: id.create(),
+        name,
+        value,
+        abnormal: false,
+      })),
+    });
+    const Wrapper = wrapper;
+    // The theme sets the type sizes that the height of an option comes from.
+    await renderThemed(
+      <Wrapper>
+        <Enumeration.SelectSingle
+          value={undefined}
+          onChange={vi.fn()}
+          query={{ where: { key: { in: [e.key] } } }}
+        />
+      </Wrapper>,
+    );
+    await userEvent.click(page.getByRole("button", { name: "Enumeration" }));
+    const option = page.getByRole("option", { name: e.name });
+    await expect.element(option).toBeVisible();
+    // A virtual list puts each option one item height below the last, so a taller
+    // option covers the next.
+    const itemHeight = parseFloat(
+      getComputedStyle(option.element()).getPropertyValue("--pluto-list-item-height"),
+    );
+    const { height, right } = option.element().getBoundingClientRect();
+    expect(height).toBeCloseTo(itemHeight, 0);
+    const entries = option.getByText(names.join(", ")).element();
+    expect(entries.getBoundingClientRect().right).toBeLessThanOrEqual(right);
   });
 
   it("should name the schematics that an edit changes", async () => {

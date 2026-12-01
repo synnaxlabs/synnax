@@ -31,7 +31,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
@@ -39,6 +38,7 @@ import (
 
 func TestSession(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Auth Session Suite", SuiteConfig())
 }
 
@@ -167,7 +167,7 @@ func createKey(ctx context.Context, subject resource.ID) string {
 	GinkgoHelper()
 	var token string
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-		_, token, err = apiKeySvc.NewWriter(tx).Create(ctx, subject, "spec")
+		_, token, err = apiKeySvc.NewWriter(tx).Create(ctx, subject, "spec", 0)
 		return err
 	})).To(Succeed())
 	return token
@@ -177,14 +177,12 @@ func createKey(ctx context.Context, subject resource.ID) string {
 // user.
 func expectLegacyUser(u session.User, username string) {
 	GinkgoHelper()
-	for _, codec := range []encoding.Codec{json.Codec, msgpack.Codec} {
-		var decoded map[string]any
-		Expect(codec.Decode(MustSucceed(codec.Encode(u)), &decoded)).To(Succeed())
-		Expect(decoded).To(HaveKey("key"))
-		Expect(decoded).To(HaveKeyWithValue("username", username))
-		Expect(decoded).To(HaveKeyWithValue("first_name", u.Name))
-		Expect(decoded).To(HaveKeyWithValue("last_name", ""))
-	}
+	var decoded map[string]any
+	Expect(json.Codec.Decode(MustSucceed(json.Codec.Encode(u)), &decoded)).To(Succeed())
+	Expect(decoded).To(HaveKey("key"))
+	Expect(decoded).To(HaveKeyWithValue("username", username))
+	Expect(decoded).To(HaveKeyWithValue("first_name", u.Name))
+	Expect(decoded).To(HaveKeyWithValue("last_name", ""))
 }
 
 func passwordProof(username, pwd string) auth.Proof {

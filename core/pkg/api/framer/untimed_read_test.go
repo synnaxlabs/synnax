@@ -22,6 +22,7 @@ import (
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Untimed read keys", func() {
@@ -58,21 +59,15 @@ var _ = Describe("Untimed read keys", func() {
 	It("Should fail a read that marks untimed a key it does not request", func(
 		ctx SpecContext,
 	) {
-		req := apiframer.ReadRequest{
+		Expect(apiSvc.Read(rootCtx(ctx), apiframer.ReadRequest{
 			Keys:        channel.Keys{data.Key()},
 			UntimedKeys: channel.Keys{index.Key()},
 			TimeRanges:  []telem.TimeRange{telem.TimeRangeMax},
-		}
-		res, err := apiSvc.Read(rootCtx(ctx), req)
-		if err == nil {
-			var iter *svcframer.Iterator
-			iter, err = res.OpenIterator(rootCtx(ctx), req.Keys, res.TimeRanges[0], nil)
-			if err == nil {
-				Expect(iter.Close()).To(Succeed())
-			}
-		}
-		Expect(err).To(MatchError(ContainSubstring(
-			fmt.Sprintf("channel %d is not requested", index.Key()),
-		)))
+		})).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(
+				fmt.Sprintf("untimed_keys: channel %d is not requested", index.Key()),
+			)),
+		))
 	})
 })

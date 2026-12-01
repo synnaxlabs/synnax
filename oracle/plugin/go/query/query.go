@@ -199,6 +199,14 @@ type filterInfo struct {
 	// Ref is the reference the field holds, if it carries @ref. The generated filter
 	// then routes through the reference's index.
 	Ref *refInfo
+	// Value reads the field's value from an entry e, after Guard holds.
+	Value string
+	// Guard is the condition, joined by &&, that e holds the field. It is empty when
+	// every entry holds it.
+	Guard string
+	// HasFunc is the matcher that selects entries by whether they hold the field. It
+	// is empty when the field is not optional.
+	HasFunc string
 }
 
 // indexInfo holds extracted data about an @index-annotated field. Emitted as a
@@ -211,15 +219,34 @@ type indexInfo struct {
 	GoType      string // Go type of the indexed value (e.g. "telem.TimeStamp")
 	ValueGoType string // Go type of the field's value, which GoType keys for Text
 	StructField string // camelCase field on the indexes struct (e.g. "createdAt")
-	Kind        string // "lookup" or "sorted"
+	Kind        string // "lookup", "sorted", or "unique"
 	// Textual is true for a sorted index on a string, which holds compare.TextKey of
 	// the value.
 	Textual bool
+	// Space is the space of a unique index, in which no two entries hold one value.
+	Space string
+	// Optional is true when a unique index holds an optional field, whose entries
+	// without a value it skips.
+	Optional bool
 }
 
 // IsSorted reports whether the index is a sorted index. Used by the template
 // to decide whether to emit an OrderBy helper.
 func (i indexInfo) IsSorted() bool { return i.Kind == "sorted" }
+
+// IsUnique reports whether the index refuses a value that another entry holds.
+func (i indexInfo) IsUnique() bool { return i.Kind == "unique" }
+
+// Type returns the name of the Gorp type of the index.
+func (i indexInfo) Type() string {
+	switch i.Kind {
+	case "sorted":
+		return "SortedIndex"
+	case "unique":
+		return "UniqueIndex"
+	}
+	return "LookupIndex"
+}
 
 // searchInfo holds extracted data about a @search-annotated field.
 type searchInfo struct {
@@ -312,6 +339,11 @@ func (r retrieveInfo) needsSlices() bool {
 		// Only the Detach of an array reference calls the slices package.
 		return ref.IsSlice && ref.OnDelete == "Detach"
 	}) || lo.SomeBy(r.NestedRefs, func(ref nestedRef) bool { return ref.usesSlices })
+}
+
+// needsMaps reports whether the generated code calls the maps package.
+func (r retrieveInfo) needsMaps() bool {
+	return lo.SomeBy(r.NestedRefs, func(ref nestedRef) bool { return ref.usesMaps })
 }
 
 // needsStrconv reports whether the generated code calls the strconv package.
@@ -425,6 +457,10 @@ func generateRetrieveFile(
 	if lo.SomeBy(infos, retrieveInfo.needsSlices) ||
 		lo.SomeBy(refRoots, referencesInfo.needsSlices) {
 		imps.AddExternal("slices")
+	}
+	if lo.SomeBy(infos, retrieveInfo.needsMaps) ||
+		lo.SomeBy(refRoots, referencesInfo.needsMaps) {
+		imps.AddExternal("maps")
 	}
 	if lo.SomeBy(infos, retrieveInfo.needsStrconv) ||
 		lo.SomeBy(refRoots, referencesInfo.needsStrconv) {
@@ -725,6 +761,9 @@ func (c *fieldCollector) addFilterOrIndex(
 			IsSlice:        filter.Kind == matcher.Element,
 			IndexFieldName: indexField,
 			IndexTextual:   indexTextual,
+			Value:          filter.Value(),
+			Guard:          filter.Guard(),
+			HasFunc:        lo.Ternary(filter.Optional, filter.HasFunc(), ""),
 		})
 	}
 	return nil
@@ -813,7 +852,23 @@ func (c *fieldCollector) addIndexes(
 		Kind:        "lookup",
 	}
 	fieldIndexes := []indexInfo{base}
-	if plugindomain.HasExprFromField(field, "index", "sorted") {
+	sorted := plugindomain.HasExprFromField(field, "index", "sorted")
+	unique := plugindomain.HasExprFromField(field, "index", "unique")
+	if unique {
+		if err := c.checkUnique(field, sorted); err != nil {
+			return "", false, err
+		}
+		fieldIndexes[0].Kind = "unique"
+		fieldIndexes[0].Space = c.typ.QualifiedName + "." + field.Name
+		fieldIndexes[0].Optional = field.Optional
+	} else if field.Optional && !sorted {
+		return "", false, errors.Newf(
+			"%s: a lookup index cannot hold the optional field %s",
+			c.typ.QualifiedName,
+			field.Name,
+		)
+	}
+	if sorted {
 		if fieldIndexes, err = c.sortedIndexes(field, base); err != nil {
 			return "", false, err
 		}
@@ -827,6 +882,44 @@ func (c *fieldCollector) addIndexes(
 		c.indexes = append(c.indexes, idx)
 	}
 	return indexField, textual, nil
+}
+
+// checkUnique returns an error when a unique index cannot hold field.
+func (c *fieldCollector) checkUnique(field resolution.Field, sorted bool) error {
+	fail := func(reason string) error {
+		return errors.Newf(
+			"%s: a unique index cannot hold the field %s, %s",
+			c.typ.QualifiedName,
+			field.Name,
+			reason,
+		)
+	}
+	if sorted || plugindomain.HasExprFromField(field, "index", "lookup") {
+		return fail("which takes another index")
+	}
+	if !isScalar(field.Type, c.table) {
+		return fail("which is not a string, number, bool, UUID, or enum")
+	}
+	return nil
+}
+
+// isScalar reports whether ref, through aliases and distinct types, is a string,
+// number, bool, UUID, or enum, which Go compares by value.
+func isScalar(ref resolution.TypeRef, table *resolution.Table) bool {
+	if ref.IsTypeParam() {
+		return false
+	}
+	if resolved, _, ok := resolution.Dealias(ref, table); ok {
+		if _, isEnum := resolved.Form.(resolution.EnumForm); isEnum {
+			return true
+		}
+	}
+	switch base := resolution.PrimitiveBase(ref, table); base {
+	case "string", "bool", "uuid":
+		return true
+	default:
+		return resolution.IsNumberPrimitive(base)
+	}
 }
 
 func (c *fieldCollector) sortedIndexes(
@@ -1026,7 +1119,7 @@ type Retrieve struct {
 // instead of relying on package-level state.
 type indexes struct {
 {{- range $idx := $ret.Indexes}}
-	{{$idx.StructField}} *gorp.{{if $idx.IsSorted}}SortedIndex{{else}}LookupIndex{{end}}[{{$ret.KeyType}}, {{$ret.GoName}}, {{$idx.GoType}}]
+	{{$idx.StructField}} *gorp.{{$idx.Type}}[{{$ret.KeyType}}, {{$ret.GoName}}, {{$idx.GoType}}]
 {{- end}}
 {{- range $ref := $ret.Refs}}
 	{{$ref.StructField}} *{{$ref.GorpType $ret.KeyType $ret.GoName}}
@@ -1045,9 +1138,22 @@ type indexes struct {
 func newIndexes() indexes {
 	return indexes{
 {{- range $idx := $ret.Indexes}}
-		{{$idx.StructField}}: gorp.{{if $idx.IsSorted}}NewSortedIndex{{else}}NewLookupIndex{{end}}[{{$ret.KeyType}}, {{$ret.GoName}}, {{$idx.GoType}}](
+		{{$idx.StructField}}: gorp.New{{$idx.Type}}[{{$ret.KeyType}}, {{$ret.GoName}}, {{$idx.GoType}}](
 			"{{$idx.FieldName}}",
-{{- if $idx.Textual}}
+{{- if $idx.IsUnique}}
+			"{{$idx.Space}}",
+{{- if $idx.Optional}}
+			func(e *{{$ret.GoName}}) ({{$idx.GoType}}, bool) {
+				if e.{{$idx.Access}} == nil {
+					var none {{$idx.GoType}}
+					return none, false
+				}
+				return *e.{{$idx.Access}}, true
+			},
+{{- else}}
+			func(e *{{$ret.GoName}}) ({{$idx.GoType}}, bool) { return e.{{$idx.Access}}, true },
+{{- end}}
+{{- else if $idx.Textual}}
 			func(e *{{$ret.GoName}}) string { return compare.TextKey(string(e.{{$idx.Access}})) },
 {{- else}}
 			func(e *{{$ret.GoName}}) {{$idx.GoType}} { return e.{{$idx.Access}} },
@@ -1325,7 +1431,7 @@ func {{.Func}}(v {{.GoType}}) Filter {
 		return r.indexes.{{.IndexFieldName}}.Filter(v)
 {{- else}}
 		return gorp.Match(func(_ gorp.Context, e *{{$ret.GoName}}) (bool, error) {
-			return e.{{.Access}} == v, nil
+			return {{.Guard}}{{.Value}} == v, nil
 		})
 {{- end}}
 	}
@@ -1336,7 +1442,7 @@ func {{.Func}}(v {{.GoType}}) Filter {
 func {{.Func}}(v {{.ElemGoType}}) Filter {
 	return func(Retrieve) gorp.Filter[{{$ret.KeyType}}, {{$ret.GoName}}] {
 		return gorp.Match(func(_ gorp.Context, e *{{$ret.GoName}}) (bool, error) {
-			return slices.Contains(e.{{.Access}}, v), nil
+			return slices.Contains({{.Value}}, v), nil
 		})
 	}
 }
@@ -1349,14 +1455,14 @@ func {{.Func}}(v {{.GoType}}) Filter {
 		return gorp.And(
 			r.indexes.{{.IndexFieldName}}.Filter(compare.TextKey(string(v))),
 			gorp.Match(func(_ gorp.Context, e *{{$ret.GoName}}) (bool, error) {
-				return e.{{.Access}} == v, nil
+				return {{.Guard}}{{.Value}} == v, nil
 			}),
 		)
 {{- else if .IndexFieldName}}
 		return r.indexes.{{.IndexFieldName}}.Filter(v)
 {{- else}}
 		return gorp.Match(func(_ gorp.Context, e *{{$ret.GoName}}) (bool, error) {
-			return e.{{.Access}} == v, nil
+			return {{.Guard}}{{.Value}} == v, nil
 		})
 {{- end}}
 	}
@@ -1376,7 +1482,7 @@ func {{.Func}}(vals ...{{.GoType}}) Filter {
 		return gorp.And(
 			r.indexes.{{.IndexFieldName}}.Filter(keys...),
 			gorp.Match(func(_ gorp.Context, e *{{$ret.GoName}}) (bool, error) {
-				return want.Contains(e.{{.Access}}), nil
+				return {{.Guard}}want.Contains({{.Value}}), nil
 			}),
 		)
 {{- else if .IndexFieldName}}
@@ -1384,9 +1490,20 @@ func {{.Func}}(vals ...{{.GoType}}) Filter {
 {{- else}}
 		want := set.New(vals...)
 		return gorp.Match(func(_ gorp.Context, e *{{$ret.GoName}}) (bool, error) {
-			return want.Contains(e.{{.Access}}), nil
+			return {{.Guard}}want.Contains({{.Value}}), nil
 		})
 {{- end}}
+	}
+}
+{{end}}
+{{- if .HasFunc}}
+// {{.HasFunc}} returns a filter for {{$ret.Noun | pluralize}} that hold a
+// {{.GoName}} when has is true, and hold none when has is false.
+func {{.HasFunc}}(has bool) Filter {
+	return func(Retrieve) gorp.Filter[{{$ret.KeyType}}, {{$ret.GoName}}] {
+		return gorp.Match(func(_ gorp.Context, e *{{$ret.GoName}}) (bool, error) {
+			return (e.{{.Access}} != nil) == has, nil
+		})
 	}
 }
 {{end}}

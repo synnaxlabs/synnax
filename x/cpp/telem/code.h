@@ -12,16 +12,16 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/telem/types.gen.h"
 
 namespace x::telem {
 namespace details {
-/// @brief returns the data type of each type code, indexed by code.
-inline const std::array<DataType, 17> &data_types_by_code() {
-    static const std::array<DataType, 17> types = {
-        ::x::telem::UNKNOWN_T,
+/// @brief returns the data type of each type code from 1, indexed by code minus one.
+inline const std::array<DataType, 16> &data_types_by_code() {
+    static const std::array<DataType, 16> types = {
         ::x::telem::UINT8_T,
         ::x::telem::UINT16_T,
         ::x::telem::UINT32_T,
@@ -46,15 +46,15 @@ inline const std::array<DataType, 17> &data_types_by_code() {
 /// @brief returns the type code of dt, or DataTypeCode::Unknown when it has none.
 inline DataTypeCode code_of(const DataType &dt) {
     const auto &types = details::data_types_by_code();
-    for (std::size_t i = 1; i < types.size(); i++)
-        if (types[i] == dt) return static_cast<DataTypeCode>(i);
+    for (std::size_t i = 0; i < types.size(); i++)
+        if (types[i] == dt) return static_cast<DataTypeCode>(i + 1);
     return DataTypeCode::Unknown;
 }
 
-/// @brief returns the data type of code, or UNKNOWN_T for a code with no data type.
-inline DataType data_type_of(const std::uint8_t code) {
+/// @brief returns the data type of code, or std::nullopt for a code with no data type.
+inline std::optional<DataType> data_type_of(const std::uint8_t code) {
     const auto &types = details::data_types_by_code();
-    if (code >= types.size()) return UNKNOWN_T;
-    return types[code];
+    if (code == 0 || code > types.size()) return std::nullopt;
+    return types[code - 1];
 }
 }

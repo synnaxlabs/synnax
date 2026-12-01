@@ -37,15 +37,19 @@ import { device } from "@/device";
 import { enumeration } from "@/enumeration";
 import { env } from "@/env";
 import { errorsMiddleware, isConnectionError } from "@/errors";
+import { ethercat } from "@/ethercat";
 import { framer } from "@/framer";
 import { group } from "@/group";
 import { icd } from "@/icd";
 import { imex } from "@/imex";
 import { label } from "@/label";
+import { labjack } from "@/labjack";
 import { license } from "@/license";
 import { lineplot } from "@/lineplot";
 import { log } from "@/log";
+import { mqtt } from "@/mqtt";
 import { ni } from "@/ni";
+import { opcua } from "@/opcua";
 import { panel } from "@/panel";
 import { project } from "@/project";
 import { query } from "@/query";
@@ -54,6 +58,7 @@ import { ranger } from "@/ranger";
 import { resource } from "@/resource";
 import { schematic } from "@/schematic";
 import { secret } from "@/secret";
+import { sift } from "@/sift";
 import { status } from "@/status";
 import { table } from "@/table";
 import { task } from "@/task";
@@ -101,6 +106,23 @@ export const synnaxParamsZ = z.object({
     .optional(),
   name: z.string().optional(),
   retry: breaker.configZ.optional(),
+  /**
+   * The longest a stream waits to open, from the dial to the Core's open ack. A
+   * hardened streamer retries an open that times out. Defaults to 10 seconds. Zero
+   * sets no limit.
+   */
+  streamOpenTimeout: TimeSpan.z.optional(),
+  /**
+   * How an open stream detects a stalled connection. The Core sends a keep-alive every
+   * interval (5 s, at least 1 s), and a stream that receives no keep-alive sent within
+   * the timeout (three intervals) fails with Unreachable. The timeout must be longer
+   * than the interval and cover one message part (1 MiB by default), and the data that
+   * the link buffers, on the slowest link. A zero interval turns it off.
+   */
+  streamKeepAlive: z
+    .object({ interval: TimeSpan.z, timeout: TimeSpan.z })
+    .partial()
+    .optional(),
   cache: z.boolean().default(true),
   /**
    * Receives cache errors that have no caller to throw to (listener fan-out, streamer
@@ -208,21 +230,35 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
     enumeration.ACTION_CHANNEL_NAME,
     enumeration.DELETE_CHANNEL_NAME,
   ),
-  ethercat_master: null,
-  ethercat_slave: null,
+  ethercat_master: changes(
+    ethercat.master.SET_CHANNEL_NAME,
+    ethercat.master.DELETE_CHANNEL_NAME,
+  ),
+  ethercat_slave: changes(
+    ethercat.slave.SET_CHANNEL_NAME,
+    ethercat.slave.DELETE_CHANNEL_NAME,
+  ),
   framer: null,
   group: changes(group.ACTION_CHANNEL_NAME, group.DELETE_CHANNEL_NAME),
   http_server: null,
   icd: changes(icd.ACTION_CHANNEL_NAME, icd.DELETE_CHANNEL_NAME),
+  kafka_cluster: null,
   label: changes(label.ACTION_CHANNEL_NAME, label.DELETE_CHANNEL_NAME),
-  labjack_device: null,
+  labjack_device: changes(
+    labjack.device.ACTION_CHANNEL_NAME,
+    labjack.device.DELETE_CHANNEL_NAME,
+  ),
   lineplot: changes(lineplot.SET_CHANNEL_NAME, lineplot.DELETE_CHANNEL_NAME),
   log: changes(log.SET_CHANNEL_NAME, log.DELETE_CHANNEL_NAME),
   modbus_server: null,
+  mqtt_broker: changes(mqtt.broker.SET_CHANNEL_NAME, mqtt.broker.DELETE_CHANNEL_NAME),
   ni_chassis: changes(ni.chassis.SET_CHANNEL_NAME, ni.chassis.DELETE_CHANNEL_NAME),
   ni_device: changes(ni.device.SET_CHANNEL_NAME, ni.device.DELETE_CHANNEL_NAME),
   node: null,
-  opcua_server: null,
+  opcua_server: changes(
+    opcua.server.SET_CHANNEL_NAME,
+    opcua.server.DELETE_CHANNEL_NAME,
+  ),
   panel: changes(panel.SET_CHANNEL_NAME, panel.DELETE_CHANNEL_NAME),
   policy: changes(access.policy.ACTION_CHANNEL_NAME, access.policy.DELETE_CHANNEL_NAME),
   project: changes(project.ACTION_CHANNEL_NAME, project.DELETE_CHANNEL_NAME),
@@ -236,6 +272,10 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
     schematic.symbol.DELETE_CHANNEL_NAME,
   ),
   secret: changes(secret.ACTION_CHANNEL_NAME, secret.DELETE_CHANNEL_NAME),
+  sift_environment: changes(
+    sift.environment.SET_CHANNEL_NAME,
+    sift.environment.DELETE_CHANNEL_NAME,
+  ),
   status: changes(status.SET_CHANNEL_NAME, status.DELETE_CHANNEL_NAME),
   table: changes(table.SET_CHANNEL_NAME, table.DELETE_CHANNEL_NAME),
   task: changes(task.ACTION_CHANNEL_NAME, task.DELETE_CHANNEL_NAME),
@@ -275,7 +315,11 @@ export default class Synnax extends framer.Client {
   readonly tasks: task.Client;
   readonly racks: rack.Client;
   readonly devices: device.Client;
+  readonly ethercat: ethercat.Client;
+  readonly labjack: labjack.Client;
+  readonly mqtt: mqtt.Client;
   readonly ni: ni.Client;
+  readonly opcua: opcua.Client;
   readonly control: control.Client;
   readonly arcs: arc.Client;
   readonly views: view.Client;
@@ -365,6 +409,8 @@ export default class Synnax extends framer.Client {
       secure,
       onRetry: parsedParams.onRetry,
       connector,
+      streamOpenTimeout: parsedParams.streamOpenTimeout,
+      streamKeepAlive: parsedParams.streamKeepAlive,
     });
     transport.use(errorsMiddleware);
     const tokenless = new Transport({ url: address, secure, connector });
@@ -509,7 +555,11 @@ export default class Synnax extends framer.Client {
       cache,
       statuses: this.statuses,
     });
+    this.ethercat = new ethercat.Client({ unary, cache, statuses: this.statuses });
+    this.labjack = new labjack.Client({ unary, cache, statuses: this.statuses });
+    this.mqtt = new mqtt.Client({ unary, cache, statuses: this.statuses });
     this.ni = new ni.Client({ unary, cache, statuses: this.statuses });
+    this.opcua = new opcua.Client({ unary, cache, statuses: this.statuses });
     this.arcs = new arc.Client({
       unary,
       stream: this.transport.stream,

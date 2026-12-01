@@ -228,8 +228,8 @@ var _ = Describe("MigrateNodeConfig", func() {
 	)
 
 	It("Should keep the ends of gauge and tank bounds", func(ctx SpecContext) {
-		b := spatial.Bounds{Lower: -5, Upper: 5}
-		want := spatial.ClosedBounds{Lower: -5, Upper: 5}
+		b := spatial.Bounds{Lower: 5, Upper: -5}
+		want := spatial.Endpoints{Lower: 5, Upper: -5}
 		gauge := MustSucceed(v14.MigrateNodeConfig(ctx, v13.NodeConfig{
 			Variant: v13.GaugeNodeConfig{Bounds: b},
 		}))
@@ -294,33 +294,17 @@ var _ = Describe("MigrateScaleIndicatorConfig", func() {
 		},
 	)
 
-	DescribeTable("Should lift the bounds into valid closed bounds",
-		func(ctx SpecContext, old spatial.Bounds, want spatial.ClosedBounds) {
+	DescribeTable("Should keep the ends of the bounds",
+		func(ctx SpecContext, old spatial.Bounds) {
 			out := MustSucceed(v14.MigrateScaleIndicatorConfig(
 				ctx,
 				v13.ScaleIndicatorConfig{Bounds: old},
 			))
-			Expect(out.Bounds).To(Equal(want))
+			Expect(out.Bounds).To(Equal(spatial.Endpoints(old)))
 		},
-		Entry(
-			"keeping bounds in order",
-			spatial.Bounds{
-				Lower: 1,
-				Upper: 9,
-			},
-			spatial.ClosedBounds{Lower: 1, Upper: 9},
-		),
-		Entry(
-			"swapping reversed bounds",
-			spatial.Bounds{
-				Lower: 9,
-				Upper: 1,
-			},
-			spatial.ClosedBounds{Lower: 1, Upper: 9},
-		),
-		Entry("giving equal bounds the default",
-			spatial.Bounds{Lower: 4, Upper: 4},
-			spatial.ClosedBounds{Lower: 0, Upper: 100}),
+		Entry("in order", spatial.Bounds{Lower: 1, Upper: 9}),
+		Entry("reversed", spatial.Bounds{Lower: 9, Upper: 1}),
+		Entry("equal", spatial.Bounds{Lower: 4, Upper: 4}),
 	)
 })
 

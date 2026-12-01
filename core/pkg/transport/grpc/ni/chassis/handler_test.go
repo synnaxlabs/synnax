@@ -56,7 +56,7 @@ var _ = Describe("Handler", func() {
 		) (chassis.CreateResponse, error) {
 			received = req
 			req.Chassis[0].Key = key
-			return chassis.CreateResponse(req), nil
+			return chassis.CreateResponse{Chassis: req.Chassis}, nil
 		})
 		pbChassis := MustSucceed(chassispb.ChassisToPB(svcchassis.Chassis{
 			Rack:         rack.NewKey(1, 2),
@@ -123,6 +123,64 @@ var _ = Describe("Handler", func() {
 		Expect(res.Chassis.Name).To(Equal("Stored"))
 	})
 
+	It("Should dispatch actions to a chassis", func(ctx SpecContext) {
+		key := uuid.New()
+		var received chassis.DispatchRequest
+		transport.NIChassisDispatch.BindHandler(func(
+			_ context.Context,
+			req chassis.DispatchRequest,
+		) (chassis.DispatchResponse, error) {
+			received = req
+			return chassis.DispatchResponse{}, nil
+		})
+		MustSucceed(grpcchassis.NewNIChassisDispatchServiceClient(conn).Exec(
+			ctx,
+			&grpcchassis.DispatchRequest{
+				Key:         key.String(),
+				DispatchKey: "dk",
+				Actions: [][]byte{
+					[]byte(`{"type":"set","set":{"path":["name"],"value":"Bench"}}`),
+				},
+			},
+		))
+		Expect(received.Key).To(Equal(key))
+		Expect(received.DispatchKey).To(Equal("dk"))
+		Expect(received.Actions).To(HaveLen(1))
+		Expect(received.Actions[0].Set.Path).To(Equal([]string{"name"}))
+	})
+
+	// The server refuses a route with no handler before it decodes the request.
+	bindUnreachableDispatch := func() {
+		transport.NIChassisDispatch.BindHandler(func(
+			context.Context,
+			chassis.DispatchRequest,
+		) (chassis.DispatchResponse, error) {
+			Fail("the handler received a request that should not decode")
+			return chassis.DispatchResponse{}, nil
+		})
+	}
+
+	It("Should reject a dispatch whose key is not a UUID", func(ctx SpecContext) {
+		bindUnreachableDispatch()
+		Expect(grpcchassis.NewNIChassisDispatchServiceClient(conn).Exec(
+			ctx,
+			&grpcchassis.DispatchRequest{Key: "not-a-key"},
+		)).Error().To(MatchError(ContainSubstring(`"path":["key"]`)))
+	})
+
+	It("Should reject a dispatch with an action that does not decode", func(
+		ctx SpecContext,
+	) {
+		bindUnreachableDispatch()
+		Expect(grpcchassis.NewNIChassisDispatchServiceClient(conn).Exec(
+			ctx,
+			&grpcchassis.DispatchRequest{
+				Key:     uuid.New().String(),
+				Actions: [][]byte{[]byte("{")},
+			},
+		)).Error().To(MatchError(ContainSubstring(`"path":["actions","0"]`)))
+	})
+
 	It("Should delete chassis by key", func(ctx SpecContext) {
 		key := uuid.New()
 		var received chassis.DeleteRequest
@@ -164,7 +222,7 @@ var _ = Describe("Handler", func() {
 				req chassis.CreateRequest,
 			) (chassis.CreateResponse, error) {
 				req.Chassis[0].Status = &svcchassis.Status{Variant: "bogus"}
-				return chassis.CreateResponse(req), nil
+				return chassis.CreateResponse{Chassis: req.Chassis}, nil
 			})
 			pbChassis := MustSucceed(chassispb.ChassisToPB(svcchassis.Chassis{
 				Key: uuid.New(),

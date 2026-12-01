@@ -23,12 +23,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/x/color"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 func TestSymbol(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service Schematic Symbol Suite", SuiteConfig())
 }
 
@@ -70,7 +72,7 @@ var _ = ShouldNotLeakGoroutinesPerSpec()
 
 // svg returns a drawing of markup.
 func svg(markup string) symbol.Drawing {
-	return symbol.Drawing{Variant: symbol.SvgDrawing{Markup: markup}}
+	return symbol.Drawing{Variant: symbol.SVGDrawing{Markup: markup}}
 }
 
 // colorPaint returns a paint of the color that hex names.

@@ -66,7 +66,7 @@ var (
 		Precision:        new(uint8(4)),
 		Notation:         notation.Notation("standard"),
 		StalenessTimeout: telem.TimeSpan(6),
-		Bounds:           spatial.ClosedBounds{Lower: 7.5, Upper: 8.5},
+		Bounds:           spatial.Endpoints{Lower: 7.5, Upper: 8.5},
 		LevelColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"),
 		}}),
@@ -291,7 +291,7 @@ var _ = Describe("Codec", func() {
 				StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
 				}}),
-				Bounds:   spatial.ClosedBounds{Lower: 7.5, Upper: 8.5},
+				Bounds:   spatial.Endpoints{Lower: 7.5, Upper: 8.5},
 				BarWidth: 10,
 				Location: spatial.LocationXY{
 					X: spatial.XCenterLocation("left"),
@@ -494,7 +494,7 @@ var _ = Describe("Codec", func() {
 				Precision:        new(uint8(4)),
 				Notation:         notation.Notation("standard"),
 				StalenessTimeout: telem.TimeSpan(6),
-				Bounds:           spatial.ClosedBounds{Lower: 7.5, Upper: 8.5},
+				Bounds:           spatial.Endpoints{Lower: 7.5, Upper: 8.5},
 				LevelColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"),
 				}}),
@@ -580,7 +580,7 @@ var _ = Describe("Codec", func() {
 				Precision:        nil,
 				Notation:         notation.Notation(""),
 				StalenessTimeout: telem.TimeSpan(0),
-				Bounds:           spatial.ClosedBounds{Lower: 0, Upper: 0},
+				Bounds:           spatial.Endpoints{Lower: 0, Upper: 0},
 				LevelColor:       nil,
 				AxisColor:        nil,
 				TextColor:        nil,
@@ -1404,7 +1404,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 			StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
 			}}),
-			Bounds:   spatial.ClosedBounds{Lower: 7.5, Upper: 8.5},
+			Bounds:   spatial.Endpoints{Lower: 7.5, Upper: 8.5},
 			BarWidth: 10,
 			Location: spatial.LocationXY{
 				X: spatial.XCenterLocation("left"),
@@ -1698,7 +1698,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 			Precision:        new(uint8(4)),
 			Notation:         notation.Notation("standard"),
 			StalenessTimeout: telem.TimeSpan(6),
-			Bounds:           spatial.ClosedBounds{Lower: 7.5, Upper: 8.5},
+			Bounds:           spatial.Endpoints{Lower: 7.5, Upper: 8.5},
 			LevelColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"),
 			}}),
@@ -1822,7 +1822,7 @@ func FuzzDecodeScaleIndicatorConfig(f *testing.F) {
 			Precision:        nil,
 			Notation:         notation.Notation(""),
 			StalenessTimeout: telem.TimeSpan(0),
-			Bounds:           spatial.ClosedBounds{Lower: 0, Upper: 0},
+			Bounds:           spatial.Endpoints{Lower: 0, Upper: 0},
 			LevelColor:       nil,
 			AxisColor:        nil,
 			TextColor:        nil,

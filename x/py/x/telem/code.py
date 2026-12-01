@@ -35,10 +35,10 @@ _CODES: dict[DataType, DataTypeCode] = {
 
 
 def code_of(data_type: DataType) -> DataTypeCode:
-    """:returns: the type code of data_type, or the unknown code when it has none."""
-    return _CODES.get(data_type, DataTypeCode.unknown)
+    """:returns: the type code of data_type."""
+    return _CODES[data_type]
 
 
-def data_type_of(code: int) -> DataType:
-    """:returns: the data type of code, or DataType.UNKNOWN for a code with none."""
-    return _DATA_TYPES.get(code, DataType.UNKNOWN)
+def data_type_of(code: int) -> DataType | None:
+    """:returns: the data type of code, or None for a code with no data type."""
+    return _DATA_TYPES.get(code)

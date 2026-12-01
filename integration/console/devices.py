@@ -220,7 +220,7 @@ class DevicesClient(ResourceClient):
         is_device = item is not None
         if is_device:
             item = self.get(name)
-            status_icon = item.locator("svg.pluto-device__status-indicator").first
+            status_icon = item.locator("svg.pluto-status__indicator").first
         else:
             item = self._get_item(self.RACK_PREFIX, name)
             status_icon = item.locator("svg.pluto-rack__heartbeat")

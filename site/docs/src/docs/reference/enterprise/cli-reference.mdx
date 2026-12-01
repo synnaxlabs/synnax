@@ -228,6 +228,15 @@ You rarely need to change it.
 
 </Field.Item>
 
+<Field.Item name="--stream-part-size" type="int" default="1048576" env="SYNNAX_STREAM_PART_SIZE">
+
+The largest message, in bytes, that the Core sends on a stream to a client that asks for
+keep-alives. The Core sends a larger message in parts, so that a keep-alive waits behind
+at most one part. On a slow link, a smaller size detects a lost connection sooner. You
+rarely need to change it.
+
+</Field.Item>
+
 <Field.Item name="--no-driver" env="SYNNAX_NO_DRIVER">
 
 Disables the Driver embedded in the Core. Use it to run Synnax without device
@@ -329,9 +338,9 @@ Compresses old log files on disk.
 
 <Field.Item name="--disable-channel-name-validation" env="SYNNAX_DISABLE_CHANNEL_NAME_VALIDATION">
 
-Lets channels have any name, including special characters and spaces. By default, a
-channel name can contain only letters, digits, and underscores, and cannot start with a
-digit.
+Lets channels have names with special characters and spaces, but not a `.`. By default,
+a channel name can contain only letters, digits, and underscores, and cannot start with
+a digit.
 
 </Field.Item>
 

@@ -14,7 +14,6 @@
 #include <thread>
 
 #include "absl/log/log.h"
-#include <pwd.h>
 #include <sys/stat.h>
 #include <systemd/sd-daemon.h>
 #include <unistd.h>
@@ -30,8 +29,8 @@ namespace fs = std::filesystem;
 namespace driver::daemon {
 const std::string SYSTEMD_SERVICE_PATH = "/etc/systemd/system/synnax-driver.service";
 
-/// @brief the service user owns the folder of the binary, so the Driver can replace
-/// itself.
+/// @brief root owns the folder of the binary, so the service user cannot replace the
+/// binary that root runs through LINK_PATH.
 const fs::path BINARY_DIR = "/var/lib/synnax-driver/bin";
 const fs::path BINARY_PATH = BINARY_DIR / "synnax-driver";
 const fs::path LINK_PATH = "/usr/local/bin/synnax-driver";
@@ -59,7 +58,7 @@ AmbientCapabilities=CAP_NET_RAW
 WatchdogSec=30s
 
 # State directory
-StateDirectory=synnax synnax-driver/bin
+StateDirectory=synnax
 ConfigurationDirectory=synnax
 CacheDirectory=synnax
 LogsDirectory=synnax
@@ -138,25 +137,17 @@ x::errors::Error install_udev_rule(
     return apply_udev_rules(match);
 }
 
-/// @brief installs the running binary in BINARY_DIR, owned by the service user, and
-/// points LINK_PATH at it.
+/// @brief installs the running binary in BINARY_DIR, owned by root, and points
+/// LINK_PATH at it. Takes back a BINARY_DIR that the service user owns.
 x::errors::Error install_service_binary() {
-    const passwd *user = getpwnam("synnax");
-    if (user == nullptr) return x::errors::Error("Failed to find the synnax user");
     std::error_code ec;
     fs::create_directories(BINARY_DIR, ec);
     if (ec)
         return x::errors::Error("Failed to create binary directory: " + ec.message());
-    if (chown(BINARY_DIR.c_str(), user->pw_uid, user->pw_gid) != 0 ||
+    if (chown(BINARY_DIR.c_str(), 0, 0) != 0 ||
         chmod(BINARY_DIR.c_str(), S_IRWXU | S_IRGRP | S_IXGRP | S_IROTH | S_IXOTH) != 0)
-        return x::errors::Error("Failed to give binary directory to the synnax user");
-    if (auto err = install_binary(
-            "/proc/self/exe",
-            BINARY_PATH,
-            user->pw_uid,
-            user->pw_gid
-        ))
-        return err;
+        return x::errors::Error("Failed to give binary directory to root");
+    if (auto err = install_binary("/proc/self/exe", BINARY_PATH, 0, 0)) return err;
     LOG(INFO) << "Linking " << LINK_PATH << " to " << BINARY_PATH;
     fs::path tmp_path = LINK_PATH;
     tmp_path += "." + std::to_string(getpid()) + ".tmp";

@@ -185,7 +185,8 @@ jobs:
             ${{ inputs.directory }}/uv.lock
 
       # A locked run fails on a stale uv.lock instead of rewriting it. A lowest-direct
-      # resolution does not match uv.lock, so it relocks instead.
+      # resolution does not match uv.lock, so it relocks instead, and skips releases
+      # under a week old: one still uploading its wheels breaks the install.
       - name: Configure uv
         shell: bash
         env:
@@ -202,6 +203,7 @@ jobs:
           echo "UV_PYTHON=$PYTHON" >> "$GITHUB_ENV"
           if [ "$LOWEST" = true ]; then
             echo "UV_RESOLUTION=lowest-direct" >> "$GITHUB_ENV"
+            echo "UV_EXCLUDE_NEWER=7 days" >> "$GITHUB_ENV"
           else
             echo "UV_LOCKED=1" >> "$GITHUB_ENV"
           fi

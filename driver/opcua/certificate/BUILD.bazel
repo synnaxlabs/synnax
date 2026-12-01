@@ -26,6 +26,7 @@ cc_library(
         "//vendor/open62541",
         "//x/cpp/errors",
         "//x/cpp/fs",
+        "//x/cpp/fs:file",
         "//x/cpp/json",
         "//x/cpp/telem",
         "//x/cpp/uuid",

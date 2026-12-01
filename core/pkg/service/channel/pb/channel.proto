@@ -21,11 +21,12 @@ option go_package = "github.com/synnaxlabs/synnax/pkg/service/channel/pb";
 // OperationType is the type of aggregation operation to apply to channel data over
 // time.
 enum OperationType {
-  OPERATION_TYPE_MIN = 0;
-  OPERATION_TYPE_MAX = 1;
-  OPERATION_TYPE_AVG = 2;
-  OPERATION_TYPE_NONE = 3;
-  OPERATION_TYPE_DERIVATIVE = 4;
+  OPERATION_TYPE_UNSPECIFIED = 0;
+  OPERATION_TYPE_MIN = 1;
+  OPERATION_TYPE_MAX = 2;
+  OPERATION_TYPE_AVG = 3;
+  OPERATION_TYPE_NONE = 4;
+  OPERATION_TYPE_DERIVATIVE = 5;
 }
 
 // Operation defines an aggregation operation applied to channel data. Operations

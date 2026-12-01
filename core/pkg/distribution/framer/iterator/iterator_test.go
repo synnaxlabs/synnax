@@ -40,9 +40,10 @@ var _ = Describe("Iterator", func() {
 				ShouldNotLeakGoroutines()
 				s = DeferClose(openScenario(ctx))
 				writer := MustSucceed(s.dist.Framer.OpenWriter(ctx, writer.Config{
-					Keys:  s.keys,
-					Start: 10 * telem.SecondTS,
-					Sync:  new(true),
+					Keys:           s.keys,
+					Start:          10 * telem.SecondTS,
+					Sync:           new(true),
+					ControlSubject: testSubject,
 				}))
 				writeBatch := func(ts ...telem.TimeStamp) {
 					GinkgoHelper()
@@ -250,9 +251,10 @@ var _ = Describe("Read failure", func() {
 		}}))
 		keys := channel.KeysFromChannels(channels)
 		w := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
-			Keys:  keys,
-			Start: 10 * telem.SecondTS,
-			Sync:  new(true),
+			Keys:           keys,
+			Start:          10 * telem.SecondTS,
+			Sync:           new(true),
+			ControlSubject: testSubject,
 		}))
 		series := make([]telem.Series, len(keys))
 		for i := range keys {
@@ -275,56 +277,67 @@ var _ = Describe("Read failure", func() {
 	})
 })
 
-var _ = Describe("Clocks", func() {
-	It("Should keep a clock's series only in a frame where a read key names it", func(
-		ctx SpecContext,
-	) {
-		dist := testutil.OpenNode(ctx)
+var _ = Describe("Time", func() {
+	var (
+		dist        testutil.Node
+		index, data channel.Channel
+	)
+	BeforeEach(func(ctx SpecContext) {
+		dist = testutil.OpenNode(ctx)
 		DeferCleanup(func() { Expect(dist.Close()).To(Succeed()) })
-		index := MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
+		index = MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
 			Name:     "clock",
 			IsIndex:  true,
 			DataType: telem.TimestampT,
 		}}))[0]
-		data := MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
+		data = MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
 			Name:       "clocked",
 			DataType:   telem.Float32T,
 			LocalIndex: index.LocalKey,
 		}}))[0]
-		write := func(start telem.TimeStamp, fr frame.Frame) {
-			GinkgoHelper()
-			w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
-				Keys:  fr.KeysSlice(),
-				Start: start,
-				Sync:  new(true),
-			}))
-			Expect(w.Write(fr)).To(BeTrue())
-			MustCommit(w)
-			Expect(w.Close()).To(Succeed())
-		}
-		write(10*telem.SecondTS, frame.NewMulti(
-			channel.Keys{index.Key(), data.Key()},
-			[]telem.Series{
-				telem.NewSeriesSecondsTSV(10, 11, 12),
-				telem.NewSeriesV[float32](1, 2, 3),
-			},
-		))
-		write(
-			20*telem.SecondTS,
-			frame.NewUnary(index.Key(), telem.NewSeriesSecondsTSV(20, 21)),
-		)
-		iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
-			Keys:   channel.Keys{data.Key(), index.Key()},
-			Bounds: telem.TimeRangeMax,
-			Clocks: channel.Keys{index.Key()},
+		keys := channel.Keys{index.Key(), data.Key()}
+		w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
+			Keys:  keys,
+			Start: 10 * telem.SecondTS,
+			Sync:  new(true),
 		}))
-		Expect(iter.SeekGE(20 * telem.SecondTS)).To(BeTrue())
-		iter.Next(5 * telem.Second)
-		Expect(iter.Value().Get(index.Key()).Series).To(BeEmpty())
+		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+			telem.NewSeriesSecondsTSV(10, 11, 12),
+			telem.NewSeriesV[float32](1, 2, 3),
+		}))).To(BeTrue())
+		MustCommit(w)
+		Expect(w.Close()).To(Succeed())
+	})
+	// read returns the frame of the first auto span of a read of cfg.
+	read := func(ctx SpecContext, cfg iterator.Config) frame.Frame {
+		GinkgoHelper()
+		cfg.Bounds = telem.TimeRangeMax
+		iter := MustSucceed(dist.Framer.OpenIterator(ctx, cfg))
 		Expect(iter.SeekFirst()).To(BeTrue())
-		Expect(iter.Next(5 * telem.Second)).To(BeTrue())
-		Expect(iter.Value().Get(index.Key()).Series).To(HaveLen(1))
+		Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
+		fr := iter.Value()
 		Expect(iter.Close()).To(Succeed())
+		return fr
+	}
+
+	It("Should send the stamps of a data channel's index with its series", func(
+		ctx SpecContext,
+	) {
+		fr := read(ctx, iterator.Config{Keys: channel.Keys{data.Key()}})
+		values := fr.Get(data.Key()).Series
+		Expect(values).To(HaveLen(1))
+		stamps := fr.Get(index.Key()).Series
+		Expect(stamps).To(HaveLen(1))
+		Expect(stamps[0].AlignmentBounds()).To(Equal(values[0].AlignmentBounds()))
+		Expect(stamps[0]).To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12)))
+	})
+
+	It("Should send no time for an untimed key", func(ctx SpecContext) {
+		fr := read(ctx, iterator.Config{
+			Keys:        channel.Keys{data.Key()},
+			UntimedKeys: channel.Keys{data.Key()},
+		})
+		Expect(fr.KeysSlice()).To(Equal([]channel.Key{data.Key()}))
 	})
 })
 

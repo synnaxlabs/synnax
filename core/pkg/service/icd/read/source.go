@@ -139,13 +139,10 @@ func newSource(
 	)
 	for r, rm := range rd.Messages {
 		path := slices.Concat(rd.Path, []string{"messages", strconv.Itoa(r)})
-		i := slices.IndexFunc(ic.Messages, func(m icd.Message) bool {
-			return m.Key == rm.Message
-		})
-		if i < 0 {
+		msg, ok := ic.Message(rm.Message)
+		if !ok {
 			panic(errors.Newf("read: message %s is not in ICD %s", rm.Message, ic.Name))
 		}
-		msg := ic.Messages[i]
 		s.format = msg.Payload.Format()
 		if len(rm.Bindings) == 0 {
 			return nil, validate.PathedError(

@@ -293,8 +293,9 @@ public:
             this->source->internal->start(cmd_key, cancel),
             "Failed to start task"
         );
-        if (start_ok) this->pipe.start();
+        // The pipeline thread writes the status, so the start status goes out first.
         this->state.send_start(cmd_key);
+        if (start_ok) this->pipe.start();
         return start_ok;
     }
 

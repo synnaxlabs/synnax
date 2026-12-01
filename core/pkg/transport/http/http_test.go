@@ -170,6 +170,11 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/ni/device/update",
 			),
 			Entry(
+				"unary NI device dispatch",
+				http.MethodPost,
+				"/api/v1/ni/device/dispatch",
+			),
+			Entry(
 				"unary NI device delete",
 				http.MethodPost,
 				"/api/v1/ni/device/delete",
@@ -190,6 +195,11 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/ni/chassis/update",
 			),
 			Entry(
+				"unary NI chassis dispatch",
+				http.MethodPost,
+				"/api/v1/ni/chassis/dispatch",
+			),
+			Entry(
 				"unary NI chassis delete",
 				http.MethodPost,
 				"/api/v1/ni/chassis/delete",
@@ -198,6 +208,26 @@ var _ = Describe("HTTP", func() {
 				"unary OPC UA server retrieve",
 				http.MethodPost,
 				"/api/v1/opcua/server/retrieve",
+			),
+			Entry(
+				"unary MQTT broker create",
+				http.MethodPost,
+				"/api/v1/mqtt/broker/create",
+			),
+			Entry(
+				"unary MQTT broker retrieve",
+				http.MethodPost,
+				"/api/v1/mqtt/broker/retrieve",
+			),
+			Entry(
+				"unary Modbus server create",
+				http.MethodPost,
+				"/api/v1/modbus/server/create",
+			),
+			Entry(
+				"unary Modbus server retrieve",
+				http.MethodPost,
+				"/api/v1/modbus/server/retrieve",
 			),
 			Entry(
 				"unary OPC UA server create",
@@ -210,11 +240,176 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/opcua/server/update",
 			),
 			Entry(
+				"unary OPC UA server dispatch",
+				http.MethodPost,
+				"/api/v1/opcua/server/dispatch",
+			),
+			Entry(
 				"unary OPC UA server delete",
 				http.MethodPost,
 				"/api/v1/opcua/server/delete",
 			),
+			Entry(
+				"unary HTTP server create",
+				http.MethodPost,
+				"/api/v1/http/server/create",
+			),
+			Entry(
+				"unary HTTP server retrieve",
+				http.MethodPost,
+				"/api/v1/http/server/retrieve",
+			),
+			Entry(
+				"unary LabJack device create",
+				http.MethodPost,
+				"/api/v1/labjack/device/create",
+			),
+			Entry(
+				"unary LabJack device retrieve",
+				http.MethodPost,
+				"/api/v1/labjack/device/retrieve",
+			),
+			Entry(
+				"unary LabJack device dispatch",
+				http.MethodPost,
+				"/api/v1/labjack/device/dispatch",
+			),
+			Entry(
+				"unary LabJack device delete",
+				http.MethodPost,
+				"/api/v1/labjack/device/delete",
+			),
+			Entry(
+				"unary MQTT broker dispatch",
+				http.MethodPost,
+				"/api/v1/mqtt/broker/dispatch",
+			),
+			Entry(
+				"unary MQTT broker delete",
+				http.MethodPost,
+				"/api/v1/mqtt/broker/delete",
+			),
+			Entry(
+				"unary HTTP server update",
+				http.MethodPost,
+				"/api/v1/http/server/update",
+			),
+			Entry(
+				"unary HTTP server delete",
+				http.MethodPost,
+				"/api/v1/http/server/delete",
+			),
+			Entry(
+				"unary EtherCAT master create",
+				http.MethodPost,
+				"/api/v1/ethercat/master/create",
+			),
+			Entry(
+				"unary EtherCAT master retrieve",
+				http.MethodPost,
+				"/api/v1/ethercat/master/retrieve",
+			),
+			Entry(
+				"unary EtherCAT master update",
+				http.MethodPost,
+				"/api/v1/ethercat/master/update",
+			),
+			Entry(
+				"unary EtherCAT master dispatch",
+				http.MethodPost,
+				"/api/v1/ethercat/master/dispatch",
+			),
+			Entry(
+				"unary EtherCAT master delete",
+				http.MethodPost,
+				"/api/v1/ethercat/master/delete",
+			),
+			Entry(
+				"unary EtherCAT slave create",
+				http.MethodPost,
+				"/api/v1/ethercat/slave/create",
+			),
+			Entry(
+				"unary EtherCAT slave retrieve",
+				http.MethodPost,
+				"/api/v1/ethercat/slave/retrieve",
+			),
+			Entry(
+				"unary EtherCAT slave update",
+				http.MethodPost,
+				"/api/v1/ethercat/slave/update",
+			),
+			Entry(
+				"unary EtherCAT slave dispatch",
+				http.MethodPost,
+				"/api/v1/ethercat/slave/dispatch",
+			),
+			Entry(
+				"unary EtherCAT slave delete",
+				http.MethodPost,
+				"/api/v1/ethercat/slave/delete",
+			),
+			Entry(
+				"unary Sift environment create",
+				http.MethodPost,
+				"/api/v1/sift/environment/create",
+			),
+			Entry(
+				"unary Sift environment retrieve",
+				http.MethodPost,
+				"/api/v1/sift/environment/retrieve",
+			),
+			Entry(
+				"unary Sift environment dispatch",
+				http.MethodPost,
+				"/api/v1/sift/environment/dispatch",
+			),
+			Entry(
+				"unary Sift environment delete",
+				http.MethodPost,
+				"/api/v1/sift/environment/delete",
+			),
+			Entry(
+				"unary Kafka cluster create",
+				http.MethodPost,
+				"/api/v1/kafka/cluster/create",
+			),
+			Entry(
+				"unary Kafka cluster retrieve",
+				http.MethodPost,
+				"/api/v1/kafka/cluster/retrieve",
+			),
+			Entry(
+				"unary Kafka cluster update",
+				http.MethodPost,
+				"/api/v1/kafka/cluster/update",
+			),
+			Entry(
+				"unary Kafka cluster delete",
+				http.MethodPost,
+				"/api/v1/kafka/cluster/delete",
+			),
+			Entry(
+				"unary Modbus server update",
+				http.MethodPost,
+				"/api/v1/modbus/server/update",
+			),
+			Entry(
+				"unary Modbus server delete",
+				http.MethodPost,
+				"/api/v1/modbus/server/delete",
+			),
 			Entry("unary status rename", http.MethodPost, "/api/v1/status/rename"),
+			Entry(
+				"unary range KV create",
+				http.MethodPost,
+				"/api/v1/range/kv/create",
+			),
+			Entry(
+				"unary range KV retrieve",
+				http.MethodPost,
+				"/api/v1/range/kv/retrieve",
+			),
 			Entry("unary view dispatch", http.MethodPost, "/api/v1/view/dispatch"),
 			Entry("unary secret resolve", http.MethodPost, "/api/v1/secret/resolve"),
 			Entry(
@@ -241,6 +436,7 @@ var _ = Describe("HTTP", func() {
 			Entry("range set end", "/range/set-end"),
 			Entry("group rename", "/group/rename"),
 			Entry("group set parent", "/group/set-parent"),
+			Entry("group retrieve ancestors", "/group/retrieve-ancestors"),
 			Entry("project rename", "/project/rename"),
 			Entry("project set group", "/project/set-group"),
 			Entry("schematic symbol rename", "/schematic/symbol/rename"),
@@ -253,6 +449,8 @@ var _ = Describe("HTTP", func() {
 			Entry("view rename", "/view/rename"),
 			Entry("arc directory rename", "/arc/directory/rename"),
 			Entry("arc move", "/arc/move"),
+			Entry("range KV get", "/range/kv/get"),
+			Entry("range KV set", "/range/kv/set"),
 		)
 
 		It("Should not register a route for an unknown path", func() {
@@ -688,6 +886,7 @@ var _ = Describe("HTTP", func() {
 				apipassword.RetrieveRequest{},
 				&res,
 			)).To(Equal(http.StatusOK))
+			var dispatched apipassword.DispatchResponse
 			Expect(res.Passwords).To(ConsistOf(HaveField("Username", creds.Username)))
 			Expect(call(
 				"/api/v1/auth/password/dispatch",
@@ -698,8 +897,9 @@ var _ = Describe("HTTP", func() {
 						password.SetUsernamePayload{Username: "renamed"},
 					)},
 				},
-				nil,
+				&dispatched,
 			)).To(Equal(http.StatusOK))
+			Expect(dispatched.Actions).To(Equal([]password.Action{}))
 			login(auth.Proof{Variant: auth.PasswordProof{Credentials: auth.Credentials{
 				Username: "renamed",
 				Password: creds.Password,

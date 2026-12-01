@@ -54,6 +54,15 @@ jobs:
       rust: ${{ steps.filter.outputs.codeql_rust }}
     timeout-minutes: 10
     steps:
+      # GitHub can send the event after the pull request merges, with the base branch as
+      # the ref. The analyses would then replace those of the base branch.
+      - name: Fail without the merge ref
+        if: ${{ !startsWith(github.ref, 'refs/pull/') }}
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          echo "::error::The run is on $REF, not on the merge ref of a pull request."
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false

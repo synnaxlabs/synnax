@@ -54,6 +54,7 @@ cc_test(
     name = "telem_test",
     srcs = [
         "clock_skew_test.cpp",
+        "code_test.cpp",
         "frame_test.cpp",
         "mono_clock_test.cpp",
         "series_test.cpp",

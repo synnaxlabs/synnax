@@ -10,6 +10,7 @@
 package icd_test
 
 import (
+	"context"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -17,12 +18,14 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 func TestICD(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "ICD Suite", SuiteConfig())
 }
 
@@ -39,13 +42,41 @@ var (
 var (
 	_ = BeforeSuite(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
-		db = DeferClose(gorp.Wrap(memkv.New()))
-		StartRun(db.Run)
-		svc = MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
-			DB:   db,
-			ImEx: imex.NewService(),
-		}))
+		db = openDB()
+		svc = openService(ctx, db, imex.NewService())
 		holders = openHolders(ctx, db)
 	})
 	_ = BeforeEach(func() { tx = DeferClose(db.OpenTx()) })
 )
+
+// openDB returns a running in-memory DB that closes when its spec or suite ends.
+func openDB() *gorp.DB {
+	GinkgoHelper()
+	db := DeferClose(gorp.Wrap(memkv.New()))
+	StartRun(db.Run)
+	return db
+}
+
+// openService opens a Service on db that closes when its spec or suite ends.
+func openService(
+	ctx context.Context,
+	db *gorp.DB,
+	registry *imex.Service,
+) *icd.Service {
+	GinkgoHelper()
+	return MustOpen(icd.OpenService(ctx, icd.ServiceConfig{DB: db, ImEx: registry}))
+}
+
+// retrieveICD returns the ICD with the key that s reads from snap.
+func retrieveICD(
+	ctx context.Context,
+	s *icd.Service,
+	snap gorp.Snapshot,
+	key icd.Key,
+) icd.ICD {
+	GinkgoHelper()
+	var res icd.ICD
+	Expect(s.NewRetrieve().Where(icd.MatchKeys(key)).Entry(&res).Exec(ctx, snap)).
+		To(Succeed())
+	return res
+}

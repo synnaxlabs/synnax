@@ -16,6 +16,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -72,12 +73,15 @@ type (
 	// CreateRequest carries the servers to create.
 	CreateRequest struct {
 		// Servers are the servers to store. A nil key mints a new one.
-		Servers []server.Server `json:"servers" msgpack:"servers"`
+		Servers []server.Server `json:"servers"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key"`
 	}
 	// CreateResponse carries the created servers with their keys.
 	CreateResponse struct {
 		// Servers are the stored servers, without their statuses.
-		Servers []server.Server `json:"servers" msgpack:"servers"`
+		Servers []server.Server `json:"servers"`
 	}
 )
 
@@ -87,39 +91,40 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.cfg.Server.NewWriter(tx)
+	w := s.cfg.Server.NewWriter(tx).WithDispatchKey(req.DispatchKey)
 	for i := range req.Servers {
 		req.Servers[i].Status = nil
 		if err := w.Create(ctx, &req.Servers[i]); err != nil {
 			return CreateResponse{}, err
 		}
 	}
-	return CreateResponse(req), nil
+	return CreateResponse{Servers: req.Servers}, nil
 }
 
 // UpdateRequest carries one field group to write to a stored server.
 type UpdateRequest struct {
 	// Update is the field group to write.
-	Update server.Update `json:"update" msgpack:"update"`
+	Update server.Update `json:"update"`
 	// Key selects the server to update.
-	Key server.Key `json:"key" msgpack:"key"`
+	Key server.Key `json:"key"`
 }
 
 // UpdateResponse carries the server as stored after an update.
 type UpdateResponse struct {
 	// Server is the stored server, without its status.
-	Server server.Server `json:"server" msgpack:"server"`
+	Server server.Server `json:"server"`
 }
 
 // Update writes the field group of req to the server stored under req.Key, as
-// server.Writer.Apply does. It returns the stored server, or a validation error when
-// the request carries no group.
+// server.Writer.ApplyUpdate does. It returns the stored server, or a validation error
+// when the request carries no group.
 func (s *Service) Update(
 	ctx context.Context,
 	tx gorp.Tx,
 	req UpdateRequest,
 ) (UpdateResponse, error) {
-	if err := s.cfg.Server.NewWriter(tx).Apply(ctx, req.Key, req.Update); err != nil {
+	if err := s.cfg.Server.NewWriter(tx).
+		ApplyUpdate(ctx, req.Key, req.Update); err != nil {
 		return UpdateResponse{}, err
 	}
 	var res UpdateResponse
@@ -130,10 +135,33 @@ func (s *Service) Update(
 	return res, err
 }
 
+// DispatchRequest carries an action sequence to apply to one server. DispatchKey is a
+// client-generated identifier for the batch, echoed on the broadcast so the sender
+// recognizes its own echo.
+type DispatchRequest = actions.DispatchRequest[server.Key, server.Action]
+
+// DispatchResponse carries the actions the Core added to a dispatch: a set of the
+// stored reads or writes when the Core stored a node ID in another form.
+type DispatchResponse = actions.DispatchResponse[server.Action]
+
+// Dispatch applies the action sequence to the server atomically. Subscribers to
+// sy_opcua_server_action_set receive the sequence and the added sets after the
+// transaction commits.
+func (s *Service) Dispatch(
+	ctx context.Context,
+	tx gorp.Tx,
+	req DispatchRequest,
+) (DispatchResponse, error) {
+	added, err := s.cfg.Server.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		Apply(ctx, req.Key, req.Actions...)
+	return DispatchResponse{Actions: added}, err
+}
+
 // DeleteRequest carries the keys of the servers to delete.
 type DeleteRequest struct {
 	// Keys selects the servers to delete.
-	Keys []server.Key `json:"keys" msgpack:"keys"`
+	Keys []server.Key `json:"keys"`
 }
 
 // Delete removes the given servers with their statuses.

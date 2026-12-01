@@ -7,8 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <optional>
+#include <variant>
+
 #include "gtest/gtest.h"
 
+#include "client/cpp/labjack/device/actions.gen.h"
 #include "client/cpp/labjack/device/json.gen.h"
 #include "x/cpp/testutil/testutil.h"
 
@@ -38,7 +42,7 @@ TEST(Device, ParsesThePortsOfTheModel) {
     ASSERT_EQ(d.serial, 470010001);
     ASSERT_EQ(d.connection, CONNECTION_USB);
     ASSERT_EQ(d.identifier, "");
-    ASSERT_EQ(d.read_index, 0);
+    ASSERT_FALSE(d.read_index.has_value());
     ASSERT_FALSE(d.status.has_value());
 }
 
@@ -63,32 +67,57 @@ TEST(Device, RoundTrips) {
     d.connection = CONNECTION_ETHERNET;
     d.identifier = "lj";
     d.model = MODEL_T_4;
-    d.ports = T4Ports{};
+    T4Ports ports;
+    ports.analog_input = {{"AIN11", 3}};
+    ports.digital_output = {{"DIO4", CommandStatePair{.command = 4, .state = 5}}};
+    d.ports = ports;
     x::json::Parser parser(d.to_json());
     const auto parsed = Device::parse(parser);
     ASSERT_NIL(parser.error());
     ASSERT_EQ(parsed.key, d.key);
     ASSERT_EQ(parsed.model, MODEL_T_4);
     ASSERT_TRUE(std::holds_alternative<T4Ports>(parsed.ports));
+    const auto &got = std::get<T4Ports>(parsed.ports);
+    ASSERT_EQ(got.analog_input.at("AIN11"), 3);
+    ASSERT_EQ(got.digital_output.at("DIO4").command, 4);
+    ASSERT_EQ(
+        got.digital_output.at("DIO4").state,
+        std::optional<synnax::channel::Key>{5}
+    );
     ASSERT_EQ(parsed.connection, CONNECTION_ETHERNET);
     ASSERT_EQ(parsed.identifier, "lj");
 }
 
-/// @brief it should round trip a configuration update with a T7's ports.
-TEST(Update, RoundTripsConfiguration) {
-    ConfigurationUpdate configuration;
-    configuration.name = "T7-0001";
-    T7Ports ports;
-    ports.mux80_attached = true;
-    configuration.ports = ports;
-    const Update update = configuration;
-    x::json::Parser parser(to_json(update));
-    const auto parsed = parse_update(parser);
+/// @brief it should round trip a set action through JSON.
+TEST(Action, RoundTripsSet) {
+    const Action action = set(
+        SetPayload{
+            .path = {"ports", "mux80_attached"},
+            .value = true,
+        }
+    );
+    x::json::Parser parser(to_json(action));
+    const auto parsed = parse_action(parser);
     ASSERT_NIL(parser.error());
-    ASSERT_TRUE(std::holds_alternative<ConfigurationUpdate>(parsed));
-    const auto &got = std::get<ConfigurationUpdate>(parsed);
-    ASSERT_EQ(got.name, "T7-0001");
-    ASSERT_TRUE(std::holds_alternative<T7Ports>(got.ports));
-    ASSERT_TRUE(std::get<T7Ports>(got.ports).mux80_attached);
+    ASSERT_TRUE(std::holds_alternative<SetPayload>(parsed));
+    ASSERT_EQ(to_json(parsed), to_json(action));
+}
+
+/// @brief it should round trip a where through JSON.
+TEST(Where, RoundTrips) {
+    const Where where = Where{.name = "T7 bench"} && !Where{.serial = 470010001};
+    x::json::Parser parser(where.to_json());
+    const auto parsed = Where::parse(parser);
+    ASSERT_NIL(parser.error());
+    ASSERT_EQ(parsed.to_json(), where.to_json());
+    ASSERT_EQ(parsed.and_.value().size(), 2);
+}
+
+/// @brief it should join two wheres with or.
+TEST(Where, JoinsWithOr) {
+    const Where where = Where{.model = MODEL_T_4} || Where{.model = MODEL_T_8};
+    ASSERT_TRUE(where.or_.has_value());
+    ASSERT_EQ(where.or_.value().size(), 2);
+    ASSERT_FALSE(where.and_.has_value());
 }
 }

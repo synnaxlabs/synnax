@@ -86,8 +86,8 @@ func newStore(ctx SpecContext) *env {
 
 // device stands in for a record that uses a secret as its password.
 type device struct {
-	Key      string     `json:"key"      msgpack:"key"`
-	Password secret.Key `json:"password" msgpack:"password"`
+	Key      string     `json:"key"`
+	Password secret.Key `json:"password"`
 }
 
 func (d device) GorpKey() string { return d.Key }

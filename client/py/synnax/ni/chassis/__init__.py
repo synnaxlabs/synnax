@@ -7,6 +7,21 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from synnax.ni.chassis.actions_gen import (
+    Action,
+    CreatePayload,
+    InsertPayload,
+    MovePayload,
+    RemovePayload,
+    SetAction,
+    SetPayload,
+    create,
+    insert,
+    move,
+    remove,
+    set,
+)
+from synnax.ni.chassis.client import DELETE_CHANNEL, SET_CHANNEL, Client
 from synnax.ni.chassis.types_gen import (
     TYPE_RESOURCE_ID,
     Chassis,
@@ -25,18 +40,33 @@ from synnax.ni.chassis.types_gen import (
 )
 
 __all__ = [
+    "DELETE_CHANNEL",
+    "SET_CHANNEL",
     "TYPE_RESOURCE_ID",
+    "Action",
     "Chassis",
+    "Client",
     "Configuration",
     "ConfigurationUpdate",
+    "CreatePayload",
     "Cursor",
     "Identity",
     "IdentityUpdate",
+    "InsertPayload",
     "Key",
+    "MovePayload",
+    "RemovePayload",
+    "SetAction",
+    "SetPayload",
     "Status",
     "StatusDetails",
     "Update",
     "Where",
     "WhereInput",
+    "create",
+    "insert",
+    "move",
+    "remove",
     "resource_id",
+    "set",
 ]

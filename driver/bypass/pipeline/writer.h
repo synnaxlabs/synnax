@@ -115,6 +115,13 @@ public:
         this->bus->register_channels(channels);
         auto [writer, err] = this->server->open_writer(cfg);
         if (err) return {nullptr, err};
+        // The Core gives control at open, before its control update reaches the mirror.
+        for (size_t i = 0; i < cfg.channels.size(); i++) {
+            auto auth = x::control::AUTHORITY_ABSOLUTE;
+            if (cfg.authorities.size() == 1) auth = cfg.authorities[0];
+            if (cfg.authorities.size() > 1) auth = cfg.authorities[i];
+            this->states->apply_increase(cfg.subject, cfg.channels[i], auth);
+        }
         VLOG(1) << "[bus.writer_factory] opened writer for " << cfg.channels.size()
                 << " channels, group=" << this->group;
         return {

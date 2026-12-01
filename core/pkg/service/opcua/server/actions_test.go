@@ -1,0 +1,209 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package server_test
+
+import (
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
+	"github.com/synnaxlabs/x/patch"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+)
+
+var _ = Describe("Actions", func() {
+	var base server.Server
+	BeforeEach(func() {
+		base = server.Server{
+			Key:        uuid.New(),
+			Rack:       1,
+			Name:       "Boiler PLC",
+			Connection: newConnection("opc.tcp://boiler:4840"),
+			Reads: []server.Read{
+				{Key: "2", Node: "nsu=urn:plc;s=Temp", Index: 1, Channel: 2},
+			},
+		}
+	})
+	set := func(path []string, value any) server.Action {
+		return server.NewSetAction(server.SetPayload{Path: path, Value: value})
+	}
+
+	It("Should reject a create", func() {
+		Expect(server.Reduce(
+			base,
+			server.NewCreateAction(server.CreatePayload{Server: base}),
+		)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(
+				"only the Core dispatches an OPC UA server create",
+			)),
+		))
+	})
+
+	It("Should set the name and keep the other fields", func() {
+		res := MustSucceed(server.Reduce(base, set([]string{"name"}, "Mixer PLC")))
+		Expect(res.Name).To(Equal("Mixer PLC"))
+		Expect(res.Connection).To(Equal(base.Connection))
+		Expect(res.Reads).To(Equal(base.Reads))
+	})
+
+	It("Should set one connection field and keep the others", func() {
+		res := MustSucceed(server.Reduce(
+			base,
+			set([]string{"connection", "session_timeout"}, 30*telem.Minute),
+		))
+		Expect(res.Connection.SessionTimeout).To(Equal(30 * telem.Minute))
+		Expect(res.Connection.Endpoint).To(Equal(base.Connection.Endpoint))
+	})
+
+	It("Should replace the writes and keep the reads", func() {
+		res := MustSucceed(server.Reduce(base, set(
+			[]string{"writes"},
+			[]map[string]any{{"key": "4", "node": "nsu=urn:plc;s=Valve", "channel": 4}},
+		)))
+		Expect(res.Writes).To(Equal([]server.Write{
+			{Key: "4", Node: "nsu=urn:plc;s=Valve", Channel: 4},
+		}))
+		Expect(res.Reads).To(Equal(base.Reads))
+	})
+
+	It("Should change the login by its type", func() {
+		res := MustSucceed(server.Reduce(base, set(
+			[]string{"connection", "auth"},
+			map[string]any{"type": "username", "username": "op"},
+		)))
+		Expect(res.Connection.Auth.Variant).
+			To(Equal(server.UsernameAuth{Username: "op"}))
+	})
+
+	It("Should remove the password of a user name login", func() {
+		password := uuid.New()
+		base.Connection.Auth = server.Auth{Variant: server.UsernameAuth{
+			Username: "op",
+			Password: &password,
+		}}
+		res := MustSucceed(server.Reduce(base, server.NewRemoveAction(
+			server.RemovePayload{
+				Path: []string{"connection", "auth"},
+				Key:  "password",
+				Guards: []patch.Guard{
+					{Path: []string{"connection", "auth", "type"}, Value: "username"},
+				},
+			},
+		)))
+		Expect(res.Connection.Auth.Variant).
+			To(Equal(server.UsernameAuth{Username: "op"}))
+	})
+
+	It("Should ignore a set guarded for another login type", func() {
+		res := MustSucceed(server.Reduce(base, server.NewSetAction(server.SetPayload{
+			Path:  []string{"connection", "auth", "username"},
+			Value: "op",
+			Guards: []patch.Guard{
+				{Path: []string{"connection", "auth", "type"}, Value: "username"},
+			},
+		})))
+		Expect(res).To(Equal(base))
+	})
+
+	It("Should insert and remove the bindings by key", func() {
+		res := MustSucceed(server.Reduce(
+			base,
+			server.NewInsertAction(server.InsertPayload{
+				Path: []string{"reads"},
+				Value: map[string]any{
+					"key": "3", "node": "i=85", "field": "", "index": 1, "channel": 3,
+				},
+			}),
+			server.NewRemoveAction(
+				server.RemovePayload{Path: []string{"reads"}, Key: "2"},
+			),
+		))
+		Expect(res.Reads).To(Equal([]server.Read{
+			{Key: "3", Node: "i=85", Index: 1, Channel: 3},
+		}))
+	})
+
+	It("Should keep the stored binding on an insert of a key in the list", func() {
+		res := MustSucceed(server.Reduce(base, server.NewInsertAction(
+			server.InsertPayload{
+				Path: []string{"reads"},
+				Value: map[string]any{
+					"key": "2", "node": "i=85", "field": "", "index": 1, "channel": 2,
+				},
+			},
+		)))
+		Expect(res.Reads).To(Equal(base.Reads))
+	})
+
+	It("Should move a binding by key", func() {
+		base.Writes = []server.Write{
+			{Key: "4", Node: "i=1", Channel: 4},
+			{Key: "5", Node: "i=2", Channel: 5},
+		}
+		after := "5"
+		res := MustSucceed(server.Reduce(base, server.NewMoveAction(
+			server.MovePayload{Path: []string{"writes"}, Key: "4", After: &after},
+		)))
+		Expect(res.Writes).To(Equal([]server.Write{
+			{Key: "5", Node: "i=2", Channel: 5},
+			{Key: "4", Node: "i=1", Channel: 4},
+		}))
+	})
+
+	Describe("A path into an unresolved binding", func() {
+		BeforeEach(func() {
+			base.Unresolved = []server.Unresolved{{Variant: server.ReadUnresolved{
+				Read: server.Read{Key: "6", Node: "ns=2;s=A", Index: 1, Channel: 6},
+			}}}
+		})
+		setNode := func(kind string) server.Action {
+			return server.NewSetAction(server.SetPayload{
+				Path:  []string{"unresolved", "6", "node"},
+				Value: "ns=2;s=B",
+				Guards: []patch.Guard{
+					{Path: []string{"unresolved", "6", "kind"}, Value: kind},
+				},
+			})
+		}
+
+		It("Should set a field of the binding of its kind", func() {
+			res := MustSucceed(server.Reduce(base, setNode("read")))
+			Expect(res.Unresolved).To(Equal([]server.Unresolved{{
+				Variant: server.ReadUnresolved{Read: server.Read{
+					Key: "6", Node: "ns=2;s=B", Index: 1, Channel: 6,
+				}},
+			}}))
+		})
+
+		It("Should ignore a set guarded for the other kind", func() {
+			Expect(server.Reduce(base, setNode("write"))).To(Equal(base))
+		})
+	})
+
+	It("Should reject a path past the rack", func() {
+		Expect(server.Reduce(base, set([]string{"rack", "key"}, 2))).Error().
+			To(MatchError(validate.ErrValidation))
+	})
+
+	DescribeTable("Should reject a path that names no editable field",
+		func(path []string) {
+			Expect(server.Reduce(base, set(path, "x"))).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("the path names no editable field")),
+			))
+		},
+		Entry("the key", []string{"key"}),
+		Entry("the status", []string{"status"}),
+	)
+})

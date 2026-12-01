@@ -10,6 +10,8 @@
 import type { icd } from "@synnaxlabs/client";
 import { json, type payload } from "@synnaxlabs/x";
 
+import { fillsOnRead } from "@/platform/icd/read";
+
 /** A field of the documents of a shape, as a sample shows it. */
 export interface Field extends Pick<
   json.InferredField,
@@ -22,7 +24,15 @@ export interface Field extends Pick<
 /** The documents of a source that hold the same fields, as a sample shows them. */
 export interface Shape {
   fields: Field[];
-  /** The pointer of the field that only this shape holds. Absent for an only shape. */
+  /**
+   * The pointers of the containers that every document holds: arrays, and objects that
+   * hold no field or container.
+   */
+  containers: string[];
+  /**
+   * The pointer of the field or container that only this shape holds. Absent for an
+   * only shape.
+   */
   present?: string;
 }
 
@@ -38,7 +48,7 @@ const valueAt = (doc: unknown, pointer: string): unknown => {
 
 /**
  * @returns shape as reuse reads it. A field gets the value that each of documents holds
- * when they all hold one.
+ * when they all hold one, and a container stays when they all hold it.
  * @param documents - The sampled documents of the shape.
  */
 export const shapeOf = (shape: json.Shape, documents: unknown[]): Shape => ({
@@ -48,7 +58,10 @@ export const shapeOf = (shape: json.Shape, documents: unknown[]): Shape => ({
     const one = values.size === 1 && value != null;
     return { pointer, kind, type, timeFormat, optional, ...(one ? { value } : {}) };
   }),
-  present: shape.present == null ? undefined : shape.fields[shape.present].pointer,
+  containers: shape.containers.filter((pointer) =>
+    documents.every((d) => valueAt(d, pointer) != null),
+  ),
+  present: shape.present,
 });
 
 /** A message that fits a shape. */
@@ -88,9 +101,8 @@ const takes = (shape: Shape, rule?: icd.JSONMatch): boolean => {
   if (rule == null) return shape.present == null;
   const held = shape.fields.filter(({ optional }) => optional !== true);
   if (rule.type === "present")
-    return held.some(
-      ({ pointer }) =>
-        pointer === rule.pointer || pointer.startsWith(`${rule.pointer}/`),
+    return [...held.map(({ pointer }) => pointer), ...shape.containers].some(
+      (pointer) => pointer === rule.pointer || pointer.startsWith(`${rule.pointer}/`),
     );
   const value = held.find(({ pointer }) => pointer === rule.pointer)?.value;
   return value != null && value === JSON.stringify(rule.value);
@@ -99,8 +111,8 @@ const takes = (shape: Shape, rule?: icd.JSONMatch): boolean => {
 /**
  * @returns how message fits shape, or nothing when it does not. A JSON message fits
  * when its match rule takes every document of the shape, each of its fields with no
- * default is in every document, each of its fields reads the values it holds, and it
- * holds a field of the shape. It may lack fields of the shape.
+ * default that a read fills is in every document, each of its fields reads the values
+ * it holds, and it holds a field of the shape. It may lack fields of the shape.
  */
 const fit = (shape: Shape, message: icd.Message): Fit | undefined => {
   const { payload } = message;
@@ -108,7 +120,7 @@ const fit = (shape: Shape, message: icd.Message): Fit | undefined => {
   for (const field of payload.fields) {
     const held = shape.fields.filter(({ pointer }) => covers(field, pointer));
     const everywhere = held.some(({ optional }) => optional !== true);
-    if (!everywhere && field.default == null) return undefined;
+    if (!everywhere && !fillsOnRead(field)) return undefined;
     if (!held.every((sampled) => reads(field, sampled))) return undefined;
   }
   const missing = shape.fields
@@ -162,6 +174,30 @@ interface Score {
 
 const compare = (a: Score, b: Score): number => b.stored - a.stored || b.held - a.held;
 
+const scoreOf = (
+  shape: Shape,
+  { message, missing }: Fit,
+  stored: ReadonlySet<icd.MessageKey>,
+): Score => ({
+  stored: stored.has(message.key) ? 1 : 0,
+  held: shape.fields.length - missing.length,
+});
+
+/**
+ * @returns how each of messages that fits shape fits it, best first: a message that
+ * the device stores channels for first, then the one that holds the most fields of
+ * shape.
+ * @param stored - The keys of the messages that the device stores channels for.
+ */
+export const fitsOf = (
+  shape: Shape,
+  messages: icd.Message[],
+  stored: ReadonlySet<icd.MessageKey>,
+): Fit[] =>
+  messages
+    .flatMap((m) => fit(shape, m) ?? [])
+    .sort((a, b) => compare(scoreOf(shape, a, stored), scoreOf(shape, b, stored)));
+
 /** @returns the candidate of the messages of an ICD for source, and its score. */
 const rank = (
   { key, name, messages }: Pick<icd.ICD, "key" | "name" | "messages">,
@@ -169,21 +205,13 @@ const rank = (
 ): { candidate: Candidate; score: Score } => {
   const score: Score = { stored: 0, held: 0 };
   const fits = shapes.map((shape) => {
-    const scored = messages
-      .flatMap((m) => fit(shape, m) ?? [])
-      .map((f) => ({
-        f,
-        score: {
-          stored: stored.has(f.message.key) ? 1 : 0,
-          held: shape.fields.length - f.missing.length,
-        },
-      }))
-      .sort((a, b) => compare(a.score, b.score));
-    const [best] = scored;
+    const ranked = fitsOf(shape, messages, stored);
+    const [best] = ranked;
     if (best == null) return [];
-    score.stored += best.score.stored;
-    score.held += best.score.held;
-    return scored.filter((s) => compare(s.score, best.score) === 0).map(({ f }) => f);
+    const top = scoreOf(shape, best, stored);
+    score.stored += top.stored;
+    score.held += top.held;
+    return ranked.filter((f) => compare(scoreOf(shape, f, stored), top) === 0);
   });
   return { candidate: { icd: key, name, fits }, score };
 };

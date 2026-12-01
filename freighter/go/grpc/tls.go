@@ -34,7 +34,6 @@ import (
 // connections. Exec connections should use the standard TLS credentials.
 type MuxCredentials struct {
 	alamos.Instrumentation
-	ServerName string
 }
 
 var _ credentials.TransportCredentials = (*MuxCredentials)(nil)
@@ -89,14 +88,9 @@ func (c *MuxCredentials) Info() credentials.ProtocolInfo {
 
 // Clone implements grpc.TransportCredentials.
 func (c *MuxCredentials) Clone() credentials.TransportCredentials {
-	return &MuxCredentials{
-		Instrumentation: c.Instrumentation,
-		ServerName:      c.ServerName,
-	}
+	return &MuxCredentials{Instrumentation: c.Instrumentation}
 }
 
-// OverrideServerName implements grpc.TransportCredentials.
-func (c *MuxCredentials) OverrideServerName(override string) error {
-	c.ServerName = override
-	return nil
-}
+// OverrideServerName implements grpc.TransportCredentials. MuxCredentials serves
+// only, so it has no server name to override.
+func (*MuxCredentials) OverrideServerName(string) error { return nil }

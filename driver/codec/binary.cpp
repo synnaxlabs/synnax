@@ -89,11 +89,19 @@ std::string_view field_kind(const Encoding e) {
     return payload::KIND_FLOAT;
 }
 
-/// @brief returns the layout of the field of identifier id in payload p.
+/// @brief IdentifierBits is the layout of the field of an identifier and the bits that
+/// the layout reads for the identifier value.
+struct IdentifierBits {
+    BitRange bits;
+    std::uint64_t raw = 0;
+};
+
+/// @brief returns the layout of the field of identifier id in payload p and the bits
+/// that it reads for the identifier value.
 /// @param context comes before the text of an error.
 /// @returns CONFIG_ERROR when the field does not exist, is a float field, has an
 /// invalid layout, ends past the payload length, or cannot hold the identifier value.
-std::pair<BitRange, x::errors::Error> identifier_bits(
+std::pair<IdentifierBits, x::errors::Error> identifier_bits(
     const icd::FieldIdentifier &id,
     const icd::BinaryPayload &p,
     const Multiplexors::Layout &fields,
@@ -102,7 +110,7 @@ std::pair<BitRange, x::errors::Error> identifier_bits(
     const auto found = fields.find(id.field);
     if (found == fields.end())
         return {
-            BitRange{},
+            IdentifierBits{},
             x::errors::Error(
                 CONFIG_ERROR,
                 context + ": field " + id.field.to_string() + " does not exist"
@@ -112,39 +120,38 @@ std::pair<BitRange, x::errors::Error> identifier_bits(
     const auto &b = icd::base(f);
     if (std::holds_alternative<icd::FloatBinaryField>(f))
         return {
-            BitRange{},
+            IdentifierBits{},
             x::errors::Error(
                 CONFIG_ERROR,
                 context + ": field " + b.name + " is a float field"
             ),
         };
     auto [bits, err] = BitRange::create(b);
-    if (err) return {BitRange{}, as_config(err, context + ": field " + b.name)};
+    if (err) return {IdentifierBits{}, as_config(err, context + ": field " + b.name)};
     if (p.length.has_value() && bits.end() > *p.length)
         return {
-            BitRange{},
+            IdentifierBits{},
             x::errors::Error(
                 CONFIG_ERROR,
                 context + ": field " + b.name + ": the field ends past the " +
                     std::to_string(*p.length) + "-byte payload"
             ),
         };
-    const bool is_signed = std::holds_alternative<icd::IntegerBinaryField>(f);
-    const std::int64_t v = id.value;
-    const auto n = b.bit_length;
-    const bool fits = is_signed ? n >= 64 || (v >= -(std::int64_t{1} << (n - 1)) &&
-                                              v < (std::int64_t{1} << (n - 1)))
-                                : v >= 0 && (n >= 63 || v < (std::int64_t{1} << n));
-    if (!fits)
+    const auto raw = raw_bits(f, id.value);
+    if (!raw.has_value())
         return {
-            BitRange{},
+            IdentifierBits{},
             x::errors::Error(
                 CONFIG_ERROR,
-                context + ": " + std::to_string(v) + " is out of range for field " +
+                context + ": " + to_string(id.value) + " is out of range for field " +
                     b.name
             ),
         };
-    return {bits, x::errors::NIL};
+    const auto shift = 64 - bits.width();
+    return {
+        IdentifierBits{.bits = bits, .raw = *raw << shift >> shift},
+        x::errors::NIL
+    };
 }
 
 /// @brief returns the raw bits of v, a sample of an integer channel, for a field of
@@ -408,37 +415,32 @@ x::errors::Error Binary::route(
         return x::errors::NIL;
     }
     const auto &identifier = *m.payload.identifier;
-    if (const auto *can = std::get_if<icd::CanIdentifier>(&identifier))
+    if (const auto *can = std::get_if<icd::CANIdentifier>(&identifier))
         return this->route_can(*can, i);
     const auto &id = std::get<icd::FieldIdentifier>(identifier);
-    auto [bits, err] = identifier_bits(
+    auto [key, err] = identifier_bits(
         id,
         m.payload,
         fields,
         "message " + m.name + ": identifier"
     );
     if (err) return err;
-    const std::int64_t v = id.value;
-    const auto n = bits.width();
-    auto h = std::ranges::find(this->headers, bits, &Header::bits);
+    auto h = std::ranges::find(this->headers, key.bits, &Header::bits);
     if (h == this->headers.end()) {
-        this->headers.push_back({.bits = bits});
+        this->headers.push_back({.bits = key.bits});
         h = std::prev(this->headers.end());
     }
-    const auto raw = n >= 64
-                       ? static_cast<std::uint64_t>(v)
-                       : static_cast<std::uint64_t>(v) & ((std::uint64_t{1} << n) - 1);
-    const auto [it, inserted] = h->messages.try_emplace(raw, i);
+    const auto [it, inserted] = h->messages.try_emplace(key.raw, i);
     if (!inserted)
         return x::errors::Error(
             CONFIG_ERROR,
             "messages " + this->messages[it->second].name + " and " + m.name +
-                " match the same identifier value " + std::to_string(v)
+                " match the same identifier value " + to_string(id.value)
         );
     return x::errors::NIL;
 }
 
-x::errors::Error Binary::route_can(const icd::CanIdentifier &id, const std::size_t i) {
+x::errors::Error Binary::route_can(const icd::CANIdentifier &id, const std::size_t i) {
     const std::uint32_t width = id.extended ? MAX_EXTENDED_CAN_ID : MAX_STANDARD_CAN_ID;
     const auto &name = this->messages[i].name;
     if (id.id > width)
@@ -700,9 +702,7 @@ BinaryEncoder::create(const BinaryMessage &m) {
             enc.bound[found->second] = enc.fields.size();
         }
         if (id != nullptr && id->field == b.key)
-            field.fallback = static_cast<std::uint64_t>(
-                static_cast<std::int64_t>(id->value)
-            );
+            field.fallback = raw_bits(f, id->value);
         else {
             auto [condition, mux_err] = enc.muxes.resolve(b, by_key);
             if (mux_err) return {BinaryEncoder{}, as_config(mux_err, context)};

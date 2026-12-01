@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"uuid"
 
 	xslices "github.com/synnaxlabs/x/slices"
 	"github.com/synnaxlabs/x/unsafe"
@@ -53,6 +54,26 @@ func (e conversionError) Error() string {
 	return fmt.Sprintf("cannot convert %s series to %s", withArticle(e.From), e.To)
 }
 
+// textError is the error of a text sample that is not the canonical text of a value of
+// the data type it converts to.
+type textError struct {
+	// Value is the sample.
+	Value string
+	// From is the data type of the series that holds the sample.
+	From DataType
+	// To is the data type whose value the sample does not name.
+	To DataType
+}
+
+func (e textError) Error() string {
+	return fmt.Sprintf(
+		"value %q of %s series is not %s",
+		e.Value,
+		withArticle(e.From),
+		withArticle(e.To),
+	)
+}
+
 // withArticle returns dt after the indefinite article of its name.
 func withArticle(dt DataType) string {
 	if strings.HasPrefix(string(dt), "int") {
@@ -65,16 +86,18 @@ func withArticle(dt DataType) string {
 // Numbers and timestamps convert as a Go conversion does, with a float truncated toward
 // zero for an integer type. A boolean is 1 or 0 as a number, and a number is true as a
 // boolean unless it is 0. A uuid converts to a string as the canonical text of each
-// value. It returns s when dt is its data type. It returns an OutOfRangeError when a
-// sample is out of the range of dt or is a NaN for an integer type, and an error for
-// any other pair of types that are not numbers, timestamps, or booleans.
+// value, and a string converts to a uuid by parsing that text. A string and JSON
+// convert to each other as they are. It returns s when dt is its data type. It returns
+// an OutOfRangeError when a sample is out of the range of dt or is a NaN for an integer
+// type, an error that names a string sample that is not the canonical text of a uuid,
+// and an error for any other pair of types that are not numbers, timestamps, or
+// booleans.
 func Convert(s Series, dt DataType) (Series, error) {
 	if s.DataType == dt {
 		return s, nil
 	}
-	if s.DataType == UUIDT && dt == StringT {
-		s.DataType, s.Data = StringT, uuidText(s.Data)
-		return s, nil
+	if converted, ok, err := convertText(s, dt); ok {
+		return converted, err
 	}
 	t, ok := targetOf(dt)
 	if _, from := targetOf(s.DataType); !ok || !from {
@@ -105,7 +128,7 @@ func Convert(s Series, dt DataType) (Series, error) {
 		data, err = convertFrom[float32](s.Data, s.DataType, t)
 	case Float64T:
 		data, err = convertFrom[float64](s.Data, s.DataType, t)
-	case UnknownT, UUIDT, StringT, BytesT, JSONT:
+	case UUIDT, StringT, BytesT, JSONT:
 	}
 	if err != nil {
 		return Series{}, err
@@ -149,7 +172,7 @@ func ValueAs[T NumericSample](s Series, i int) (T, error) {
 		return valueAs[float32, T](s.ValueAt[float32](i), s.DataType, t)
 	case Float64T:
 		return valueAs[float64, T](s.ValueAt[float64](i), s.DataType, t)
-	case UnknownT, UUIDT, StringT, BytesT, JSONT:
+	case UUIDT, StringT, BytesT, JSONT:
 	}
 	return 0, conversionError{From: s.DataType, To: dt}
 }
@@ -186,7 +209,7 @@ func targetOf(dt DataType) (target, bool) {
 		return target{'f', 64, dt}, true
 	case BooleanT:
 		return target{'b', 8, dt}, true
-	case UnknownT, UUIDT, StringT, BytesT, JSONT:
+	case UUIDT, StringT, BytesT, JSONT:
 	}
 	return target{}, false
 }
@@ -198,8 +221,7 @@ func kindOf(dt DataType) byte {
 		return 'i'
 	case Float32T, Float64T:
 		return 'f'
-	case Uint8T, Uint16T, Uint32T, Uint64T, BooleanT, UnknownT, UUIDT, StringT, BytesT,
-		JSONT:
+	case Uint8T, Uint16T, Uint32T, Uint64T, BooleanT, UUIDT, StringT, BytesT, JSONT:
 	}
 	return 'u'
 }
@@ -284,6 +306,52 @@ func uuidText(data []byte) []byte {
 	return b
 }
 
+// convertText converts s to dt when one is text and the other is text or a uuid. It
+// reports false when s and dt are not such a pair.
+func convertText(s Series, dt DataType) (Series, bool, error) {
+	switch {
+	case s.DataType == UUIDT && dt == StringT:
+		s.DataType, s.Data = StringT, uuidText(s.Data)
+	case isText(s.DataType) && isText(dt):
+		s.DataType = dt
+	case s.DataType == StringT && dt == UUIDT:
+		data, err := uuidsOfText(s.Data)
+		if err != nil {
+			return Series{}, true, err
+		}
+		s.DataType, s.Data = UUIDT, data
+	default:
+		return s, false, nil
+	}
+	return s, true, nil
+}
+
+// isText reports whether dt holds length-prefixed text that reads as a string.
+func isText(dt DataType) bool { return dt == StringT || dt == JSONT }
+
+// uuidsOfText returns the uuid of each sample of data, the samples of a string series.
+// It fails on a sample that is not the canonical text of a uuid.
+func uuidsOfText(data []byte) ([]byte, error) {
+	b := make(
+		[]byte,
+		0,
+		len(data)/(variableLengthPrefixSize+uuidTextSize)*int(UUIDT.Density()),
+	)
+	for i := 0; i+variableLengthPrefixSize <= len(data); {
+		n := int(ByteOrder.Uint32(data[i:]))
+		i += variableLengthPrefixSize
+		text := data[i : i+n]
+		i += n
+		var id uuid.UUID
+		// Only the canonical text of a uuid is uuidTextSize long.
+		if len(text) != uuidTextSize || id.UnmarshalText(text) != nil {
+			return nil, textError{Value: string(text), From: StringT, To: UUIDT}
+		}
+		b = append(b, id[:]...)
+	}
+	return b, nil
+}
+
 // isTrue returns the boolean of the number v.
 func isTrue[S NumericSample](v S) bool { return v != 0 }
 
@@ -334,7 +402,7 @@ func convertFrom[S NumericSample](
 			}
 		}
 		return dst, nil
-	case UnknownT, UUIDT, StringT, BytesT, JSONT:
+	case UUIDT, StringT, BytesT, JSONT:
 	}
 	return nil, conversionError{From: from, To: t.dataType}
 }

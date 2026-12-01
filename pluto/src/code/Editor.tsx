@@ -17,7 +17,7 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
-import { id, scheduler, TimeSpan, url } from "@synnaxlabs/x";
+import { binary, id, scheduler, TimeSpan } from "@synnaxlabs/x";
 import {
   type ReactNode,
   type Ref,
@@ -298,10 +298,12 @@ const resolveLanguageFeatures = (): Promise<ILanguageFeaturesService | null> =>
       return null;
     });
 
-const createBlockURI = (): string => {
-  const encoded = url.encodeBase64(JSON.stringify({ is_block: true }));
-  return `arc://block/${id.create()}#${encoded}`;
-};
+const BLOCK_FRAGMENT = binary.encodeBase64(
+  new TextEncoder().encode(JSON.stringify({ is_block: true })),
+  { alphabet: "base64url" },
+);
+
+const createBlockURI = (): string => `arc://block/${id.create()}#${BLOCK_FRAGMENT}`;
 
 const createModuleURI = (): string => `arc://module/${id.create()}`;
 

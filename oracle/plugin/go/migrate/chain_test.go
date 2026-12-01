@@ -2595,8 +2595,9 @@ func migrateNodeFormat(_ context.Context, old v0.Format) (shared.Format, error) 
 		).To(ContainSubstring("mode, err := migrateNodeMode(ctx, old.Mode)"))
 	})
 
-	It("Should fail when a field of an inline variant moves to a new shape", func() {
-		const shape = `
+	It("Should name the hand-written step of an inline variant field after the variant",
+		func() {
+			const shape = `
 Shape union on type {
 	circle {
 		format Format
@@ -2605,9 +2606,9 @@ Shape union on type {
 	@go marshal
 }
 `
-		Expect(generateMove(
-			types,
-			types+shape+`
+			content := MustSucceed(generateMove(
+				types,
+				types+shape+`
 Node struct {
 	key uuid @key
 	shape Shape
@@ -2616,7 +2617,7 @@ Node struct {
 	@go migrate
 }
 `,
-			strings.Replace(shape, "format Format", "format shared.Format?", 1)+`
+				strings.Replace(shape, "format Format", "format shared.Format?", 1)+`
 Node struct {
 	key uuid @key
 	shape Shape
@@ -2625,14 +2626,17 @@ Node struct {
 	@go migrate
 }
 `,
-			strings.Replace(shape, "format Format", "format shared.Format?", 1)+`
+				strings.Replace(shape, "format Format", "format shared.Format?", 1)+`
 Node struct {
 	key uuid @key
 	shape Shape
 }
 `,
-		)).Error().To(MatchError(ContainSubstring("variant field format")))
-	})
+			))
+			Expect(content).To(ContainSubstring(
+				"format, err := migrateCircleShapeFormat(ctx, variant.Format)",
+			))
+		})
 })
 
 var _ = Describe("Plugin", func() {

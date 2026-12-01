@@ -18,6 +18,8 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/tcp"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -101,14 +103,35 @@ var _ = Describe("Service", func() {
 		valve = createChannel(ctx, telem.Uint8T, idx)
 	})
 
+	// apply applies act to the ICD and returns the error of the write.
+	apply := func(ctx context.Context, act icd.Action) error {
+		return db.WithTx(ctx, func(tx gorp.Tx) error {
+			return icdSvc.NewWriter(tx).Apply(ctx, ic.Key, act)
+		})
+	}
+
 	// set applies value at path of the ICD.
 	set := func(ctx context.Context, path []string, value any) {
 		GinkgoHelper()
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return icdSvc.NewWriter(tx).Apply(ctx, ic.Key, icd.NewSetAction(
-				icd.SetPayload{Path: path, Value: value},
-			))
-		})).To(Succeed())
+		Expect(apply(ctx, icd.NewSetAction(
+			icd.SetPayload{Path: path, Value: value},
+		))).To(Succeed())
+	}
+
+	// remove returns the action that removes the entry with key from the list at path.
+	remove := func(key string, path ...string) icd.Action {
+		return icd.NewRemoveAction(icd.RemovePayload{Path: path, Key: key})
+	}
+
+	// taskStatus returns the status of the task with the given key.
+	taskStatus := func(ctx context.Context, key task.Key) task.Status {
+		GinkgoHelper()
+		var st task.Status
+		Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+			Where(status.MatchOwners[task.StatusDetails](task.ResourceID(key))).
+			Entry(&st).
+			Exec(ctx, db)).To(Succeed())
+		return st
 	}
 
 	Describe("Read", func() {
@@ -160,6 +183,30 @@ var _ = Describe("Service", func() {
 			}, 8)
 			Expect(svc.Read.Hash(ctx, db, key)).ToNot(Equal(before))
 		})
+
+		DescribeTable("Should keep an entry that an ICD edit breaks and report it on "+
+			"the task status",
+			func(ctx SpecContext, act func() icd.Action, expected string) {
+				key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"entries": []any{entry(nil)},
+				}))
+				Expect(apply(ctx, act())).To(Succeed())
+				Expect(MustSucceed(svc.Read.Read(ctx, db, key))["entries"]).
+					To(HaveLen(1))
+				st := taskStatus(ctx, key)
+				Expect(st.Variant).To(Equal(status.VariantError))
+				Expect(st.Description).To(ContainSubstring(expected))
+			},
+			Entry("removing the field that it binds", func() icd.Action {
+				return remove(
+					levelField.Base().Key.String(),
+					"messages", reading.Key.String(), "payload", "fields",
+				)
+			}, "entries.0.messages.0: binds no fields"),
+			Entry("removing the message that it reads", func() icd.Action {
+				return remove(reading.Key.String(), "messages")
+			}, "entries.0.messages.0.message: message "),
+		)
 
 		It("Should decode an entry that a save refuses", func(ctx SpecContext) {
 			e := entry(nil)
@@ -268,6 +315,59 @@ var _ = Describe("Service", func() {
 			Expect(svc.Write.Hash(ctx, db, key)).ToNot(Equal(before))
 		})
 
+		It("Should drop the binding of a field that an ICD edit removes from a "+
+			"target", func(ctx SpecContext) {
+			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+				"targets": []any{target(nil)},
+			}))
+			Expect(apply(ctx, remove(
+				valveField.Base().Key.String(),
+				"messages", command.Key.String(), "payload", "fields",
+			))).To(Succeed())
+			Expect(MustSucceed(svc.Write.Read(ctx, db, key))["targets"]).
+				To(HaveExactElements(HaveKeyWithValue(
+					"message", HaveKeyWithValue("bindings", BeEmpty()),
+				)))
+			st := taskStatus(ctx, key)
+			Expect(st.Variant).To(Equal(status.VariantError))
+			Expect(st.Description).To(ContainSubstring("binds no channels"))
+		})
+
+		It("Should keep a target whose message an ICD edit removes and report it on "+
+			"the task status", func(ctx SpecContext) {
+			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+				"targets": []any{target(nil)},
+			}))
+			Expect(apply(ctx, remove(command.Key.String(), "messages"))).To(Succeed())
+			Expect(MustSucceed(svc.Write.Read(ctx, db, key))["targets"]).
+				To(HaveLen(1))
+			st := taskStatus(ctx, key)
+			Expect(st.Variant).To(Equal(status.VariantError))
+			Expect(st.Description).To(ContainSubstring(
+				"targets.0.message: message " + command.Key.String() +
+					" does not exist in ICD",
+			))
+		})
+
+		It("Should report an ICD edit that adds a field with no default on the "+
+			"task status", func(ctx SpecContext) {
+			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+				"targets": []any{target(nil)},
+			}))
+			Expect(apply(ctx, icd.NewSetAction(icd.SetPayload{
+				Path: []string{"messages", command.Key.String(), "payload", "fields"},
+				Value: []icd.BinaryField{
+					valveField, unitField, binaryField("mode", 2, nil),
+				},
+			}))).To(Succeed())
+			st := taskStatus(ctx, key)
+			Expect(st.Variant).To(Equal(status.VariantError))
+			Expect(st.Message).To(Equal("Task cannot start"))
+			Expect(st.Description).To(ContainSubstring(
+				"targets.0.message: message Command: field mode: needs a channel or a default",
+			))
+		})
+
 		DescribeTable("Should refuse a target at the path of the problem",
 			func(ctx SpecContext, t func() map[string]any, expected string) {
 				Expect(svc.Write.Prepare(
@@ -291,8 +391,8 @@ var _ = Describe("Service", func() {
 						"channel": valve.Key(),
 					})
 				},
-				"targets.0.message.bindings.1.field: field valve has more than one "+
-					"binding",
+				"targets.0.message: message Command: field valve has more than one "+
+					"binding: validation error",
 			),
 		)
 	})

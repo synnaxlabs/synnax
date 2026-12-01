@@ -1,6 +1,6 @@
-TypeScript development rules: @../docs/claude/toolchains/typescript.md
+TypeScript development rules: @../docs/agents/toolchains/typescript.md
 
-CSS rules: @../docs/claude/toolchains/css.md
+CSS rules: @../docs/agents/toolchains/css.md
 
 # Console application
 
@@ -155,7 +155,7 @@ the slice keeps an entry for every window ever opened.
 
 Live-Core specs (Core, flux query paths, user badges, ...) connect to a real Core
 through the production query path, with no store-poking. See "Live-Core tests" in
-`docs/claude/testing.md`.
+`docs/agents/testing.md`.
 
 Window-keyed slice specs build their store with `createSliceStore` from
 `session/window/testutil.ts` — it adds the drift slice the selectors read the window

@@ -15,11 +15,16 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
+	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/legacy"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v3"
+	v4 "github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v4"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/signals"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	xconfig "github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
@@ -29,12 +34,20 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// ServiceConfig is the configuration for opening the EtherCAT task config service.
+// ServiceConfig is the configuration for opening the EtherCAT service.
 type ServiceConfig struct {
-	// DB is the database config records are stored in.
+	// DB is the database config records, masters, and slaves are stored in.
 	//
 	// [REQUIRED]
 	DB *gorp.DB
+	// Status stores the status of each master and slave.
+	//
+	// [REQUIRED]
+	Status *status.Service
+	// Signals publishes master and slave changes.
+	//
+	// [OPTIONAL]
+	Signals *signals.Provider
 	// Device reads the slave devices whose discovered PDO entries address channels.
 	//
 	// [REQUIRED]
@@ -48,6 +61,8 @@ var _ xconfig.Config[ServiceConfig] = ServiceConfig{}
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Device = override.Nil(c.Device, other.Device)
+	c.Status = override.Nil(c.Status, other.Status)
+	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
@@ -57,11 +72,17 @@ func (c ServiceConfig) Validate() error {
 	v := validate.New("ethercat.service")
 	v.NotNil("db", c.DB)
 	v.NotNil("device", c.Device)
+	v.NotNil("status", c.Status)
 	return v.Error()
 }
 
-// Service owns the stored configuration records of the EtherCAT task types.
+// Service owns the EtherCAT masters, slaves, and stored configuration records of the
+// EtherCAT task types.
 type Service struct {
+	// Masters stores EtherCAT masters.
+	Masters *master.Service
+	// Slaves stores EtherCAT slaves.
+	Slaves *slave.Service
 	// Read stores ethercat_read task configuration records.
 	Read *config.Service[ReadConfig]
 	// Write stores ethercat_write task configuration records.
@@ -71,7 +92,7 @@ type Service struct {
 	closer xio.MultiCloser
 }
 
-// OpenService opens the EtherCAT task config service with the provided configuration.
+// OpenService opens the EtherCAT service with the provided configuration.
 // If error is nil, the service is ready for use and must be closed by calling Close
 // to prevent resource leaks.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
@@ -83,6 +104,22 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	s = &Service{}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
+	if s.Masters, err = master.OpenService(ctx, master.ServiceConfig{
+		DB:              cfg.DB,
+		Status:          cfg.Status,
+		Signals:         cfg.Signals,
+		Instrumentation: cfg.Instrumentation,
+	}); !ok(err, s.Masters) {
+		return nil, err
+	}
+	if s.Slaves, err = slave.OpenService(ctx, slave.ServiceConfig{
+		DB:              cfg.DB,
+		Status:          cfg.Status,
+		Signals:         cfg.Signals,
+		Instrumentation: cfg.Instrumentation,
+	}); !ok(err, s.Slaves) {
+		return nil, err
+	}
 	if s.Read, err = config.OpenService(
 		ctx, config.ServiceConfig[ReadConfig]{
 			DB:              cfg.DB,
@@ -95,6 +132,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			Migrations: []gorp.Migration{
 				v2.NewReadMigration(slaves),
 				v3.ReadMigration,
+				v4.ReadMigration,
 			},
 			SetEntryKey: (*ReadConfig).SetKey,
 			PatchEntry:  (*ReadConfig).Patch,
@@ -105,7 +143,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				_ string,
 				c *ReadConfig,
 			) (func(context.Context, gorp.Tx) error, error) {
-				return nil, v3.ResolveReadConfig(ctx, snap, slaves, c)
+				return nil, v4.ResolveReadConfig(ctx, snap, slaves, c)
 			},
 			ValidateEntry: func(c *ReadConfig) error {
 				v := validate.New("ethercat.ReadConfig")
@@ -129,6 +167,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			Migrations: []gorp.Migration{
 				v2.NewWriteMigration(slaves),
 				v3.WriteMigration,
+				v4.WriteMigration,
 			},
 			SetEntryKey: (*WriteConfig).SetKey,
 			PatchEntry:  (*WriteConfig).Patch,
@@ -139,7 +178,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				_ string,
 				c *WriteConfig,
 			) (func(context.Context, gorp.Tx) error, error) {
-				return nil, v3.ResolveWriteConfig(ctx, snap, slaves, c)
+				return nil, v4.ResolveWriteConfig(ctx, snap, slaves, c)
 			},
 			ValidateEntry: (*WriteConfig).Validate,
 		},

@@ -10,11 +10,12 @@
 package cesium
 
 import (
+	"cmp"
 	"context"
+	"maps"
 	"slices"
 	"uuid"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/control"
 	"github.com/synnaxlabs/cesium/internal/unary"
@@ -24,7 +25,6 @@ import (
 	xcontrol "github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -64,18 +64,13 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL]
 	ErrOnUnauthorizedExempt []ChannelKey
-	// EnableAutoCommit determines whether the writer will automatically commit after
-	// each write. If EnableAutoCommit is true, then the writer will commit after each
-	// write, and will flush that commit to index on FS after the specified
-	// AutoIndexPersistInterval.
+	// EnableAutoCommit makes a write commit each index group right after it writes the
+	// group.
 	//
-	// [OPTIONAL] - Defaults to true.
+	// [OPTIONAL] - Defaults to false for OpenWriter and true for NewStreamWriter.
 	EnableAutoCommit *bool
-	// Sync sets whether the writer should acknowledge all write requests with a
-	// corresponding writer response. Defaults to false, in which the writer will
-	// acknowledge Commit() and SetAuthority() commands, but not Write commands. Using
-	// sync mode is useful for acknowledging writes, but can clobber performance as the
-	// next write cannot be started before the previous write is completed.
+	// Sync makes a stream writer send a response to every write, not only to a write
+	// that fails. Only NewStreamWriter takes it.
 	//
 	// [OPTIONAL] - Defaults to false.
 	Sync *bool
@@ -105,29 +100,19 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL]
 	Start telem.TimeStamp
-	// AutoIndexPersistInterval is the interval at which commits to the index will be
-	// persisted. To persist every commit to guarantee minimal loss of data, set
-	// AutoIndexPersistInterval to AlwaysIndexPersistOnAutoCommit.
+	// AutoIndexPersistInterval is how often the auto commits of a stream writer persist
+	// the index. AlwaysIndexPersistOnAutoCommit persists on every commit. Only
+	// NewStreamWriter takes it: the commits of a Writer never persist the index, and
+	// its Sync and Close do.
 	//
 	// [OPTIONAL] - Defaults to 1s.
 	AutoIndexPersistInterval telem.TimeSpan
-	// Mode sets the persistence and streaming mode of the writer. The default mode is
-	// WriterModePersistStream. See the WriterMode documentation for more.
+	// Mode sets whether the writer persists its samples, and whether a stream writer
+	// relays them to the streamers of the DB. A Writer never relays: with
+	// WriterModeStreamOnly it neither persists nor relays, and only holds control.
 	//
 	// [OPTIONAL] - Defaults to WriterModePersistStream.
 	Mode WriterMode
-	// AutoIndex causes the writer to generate timestamps for any index channel
-	// referenced by the writer's data channels whose series is omitted from a Write
-	// frame. The first sample in each Write call is stamped with telem.Now() on this
-	// node; remaining samples in the same call are spaced 1ns apart. Auto-stamps are
-	// strictly monotonic across Write calls — the next call's first sample is greater
-	// than the last sample of the previous auto-stamp.
-	//
-	// When AutoIndex is true, any index channel referenced by a data channel in
-	// Channels but not present in Channels itself is implicitly opened for writing.
-	//
-	// [OPTIONAL] - Defaults to false.
-	AutoIndex *bool
 }
 
 const AlwaysIndexPersistOnAutoCommit telem.TimeSpan = -1
@@ -140,7 +125,6 @@ func (c WriterConfig) Validate() error {
 	v.NotEmptySlice("channels", c.Channels)
 	v.NotNil("err_on_unauthorized_open", c.ErrOnUnauthorized)
 	v.NotNil("sync", c.Sync)
-	v.NotNil("auto_index", c.AutoIndex)
 	v.Exec(c.ControlSubject.Validate)
 	v.Ternary(
 		"authorities",
@@ -168,7 +152,6 @@ func (c WriterConfig) Override(other WriterConfig) WriterConfig {
 		c.AutoIndexPersistInterval,
 		other.AutoIndexPersistInterval,
 	)
-	c.AutoIndex = override.Nil(c.AutoIndex, other.AutoIndex)
 	return c
 }
 
@@ -213,35 +196,83 @@ func (db *DB) NewStreamWriter(
 	return db.newStreamWriter(ctx, cfgs...)
 }
 
-// OpenWriter implements DB.
+// commitsNeverPersist is the persist interval of the internal writers of a Writer.
+// Their commits never persist the index: Writer.Sync and Writer.Close do.
+const commitsNeverPersist = telem.TimeSpanMax
+
+// OpenWriter opens a writer of cfgs. EnableAutoCommit defaults to false. It refuses a
+// config that sets Sync or AutoIndexPersistInterval, which only NewStreamWriter uses.
 func (db *DB) OpenWriter(ctx context.Context, cfgs ...WriterConfig) (*Writer, error) {
-	iw, err := db.newStreamWriter(ctx, cfgs...)
+	var autoCommit bool
+	internal := make([]WriterConfig, len(cfgs))
+	for i, c := range cfgs {
+		if c.Sync != nil || c.AutoIndexPersistInterval != 0 {
+			return nil, errors.Wrap(
+				validate.ErrValidation,
+				"Sync and AutoIndexPersistInterval configure NewStreamWriter only",
+			)
+		}
+		if c.EnableAutoCommit != nil {
+			autoCommit = *c.EnableAutoCommit
+		}
+		// The internal writers keep the persist settings of a Writer, whatever its
+		// auto-commit.
+		c.EnableAutoCommit = nil
+		internal[i] = c
+	}
+	_, opened, err := db.openWriters(ctx, WriterConfig{
+		EnableAutoCommit:         new(true),
+		AutoIndexPersistInterval: commitsNeverPersist,
+	}, internal...)
 	if err != nil {
 		return nil, err
 	}
-	return wrapStreamWriter(iw.WriterConfig, iw), nil
+	return db.assembleWriter(opened, autoCommit), nil
 }
 
 func (db *DB) newStreamWriter(
 	ctx context.Context,
 	cfgs ...WriterConfig,
-) (w *streamWriter, err error) {
-	cfg, err := config.New(WriterConfig{
-		ControlSubject:           xcontrol.Subject{Key: uuid.New().String()},
-		Authorities:              []xcontrol.Authority{xcontrol.AuthorityAbsolute},
-		ErrOnUnauthorized:        new(false),
-		Mode:                     WriterModePersistStream,
+) (*streamWriter, error) {
+	cfg, w, err := db.openWriters(ctx, WriterConfig{
 		EnableAutoCommit:         new(true),
 		AutoIndexPersistInterval: 1 * telem.Second,
-		Sync:                     new(false),
-		AutoIndex:                new(false),
 	}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
+	return db.assembleStreamWriter(cfg, w), nil
+}
+
+// openedWriters are the internal writers that a Writer or a streamWriter holds.
+type openedWriters struct {
+	domain   map[ChannelKey]*idxWriter
+	virtual  map[ChannelKey]*virtual.Writer
+	keyToIdx map[ChannelKey]*idxWriter
+}
+
+// openWriters opens the internal writers of cfgs, with persist giving the commit and
+// persist settings of their unary writers.
+func (db *DB) openWriters(
+	ctx context.Context,
+	persist WriterConfig,
+	cfgs ...WriterConfig,
+) (cfg WriterConfig, opened openedWriters, err error) {
+	cfg, err = config.New(WriterConfig{
+		ControlSubject:           xcontrol.Subject{Key: uuid.New().String()},
+		Authorities:              []xcontrol.Authority{xcontrol.AuthorityAbsolute},
+		ErrOnUnauthorized:        new(false),
+		Mode:                     WriterModePersistStream,
+		EnableAutoCommit:         persist.EnableAutoCommit,
+		AutoIndexPersistInterval: persist.AutoIndexPersistInterval,
+		Sync:                     new(false),
+	}, cfgs...)
+	if err != nil {
+		return WriterConfig{}, openedWriters{}, err
+	}
 	cfg, dbs, err := db.channelDBsFor(cfg)
 	if err != nil {
-		return nil, err
+		return WriterConfig{}, openedWriters{}, err
 	}
 	var (
 		domainWriters  = make(map[ChannelKey]*idxWriter)
@@ -269,7 +300,7 @@ func (db *DB) newStreamWriter(
 		domainWriters,
 		keyToIdx,
 	); err != nil {
-		return nil, err
+		return WriterConfig{}, openedWriters{}, err
 	}
 	if controlUpdate.Transfers, err = openDataWriters(
 		ctx,
@@ -279,41 +310,49 @@ func (db *DB) newStreamWriter(
 		keyToIdx,
 		controlUpdate.Transfers,
 	); err != nil {
-		return nil, err
+		return WriterConfig{}, openedWriters{}, err
 	}
 
 	if len(controlUpdate.Transfers) > 0 {
 		db.notifyControlUpdate(controlUpdate)
 	}
-
-	return db.assembleStreamWriter(cfg, domainWriters, virtualWriters, keyToIdx), nil
+	return cfg, openedWriters{
+		domain:   domainWriters,
+		virtual:  virtualWriters,
+		keyToIdx: keyToIdx,
+	}, nil
 }
 
-// assembleStreamWriter returns a streamWriter over the opened writers.
+// assembleWriter returns a Writer over the opened writers.
+func (db *DB) assembleWriter(opened openedWriters, autoCommit bool) *Writer {
+	return &Writer{
+		internal: slices.SortedFunc(
+			maps.Values(opened.domain),
+			func(a, b *idxWriter) int { return cmp.Compare(a.idx.ch.Key, b.idx.ch.Key) },
+		),
+		virtual:            &virtualWriter{internal: opened.virtual},
+		keyToIdx:           opened.keyToIdx,
+		authorizeEndDomain: db.authorizeEndDomain,
+		updateDBControl:    db.notifyControlUpdate,
+		autoCommit:         autoCommit,
+	}
+}
+
+// assembleStreamWriter returns a streamWriter of cfg over the opened writers.
 func (db *DB) assembleStreamWriter(
 	cfg WriterConfig,
-	domainWriters map[ChannelKey]*idxWriter,
-	virtualWriters map[ChannelKey]*virtual.Writer,
-	keyToIdx map[ChannelKey]*idxWriter,
+	opened openedWriters,
 ) *streamWriter {
-	w := &streamWriter{
-		WriterConfig: cfg,
-		internal:     make([]*idxWriter, 0, len(domainWriters)),
+	return &streamWriter{
+		w:            db.assembleWriter(opened, *cfg.EnableAutoCommit),
+		cfg:          cfg,
 		relay:        db.relay.inlet,
 		relayStopped: db.relay.delta.Stopped(),
 		validateCommand: validate.NewInclusiveBoundsChecker(
 			WriterCommandWrite,
 			writerCommandEndDomain,
 		),
-		virtual:            &virtualWriter{internal: virtualWriters},
-		keyToIdx:           keyToIdx,
-		authorizeEndDomain: db.authorizeEndDomain,
-		updateDBControl:    db.notifyControlUpdate,
 	}
-	for _, idx := range domainWriters {
-		w.internal = append(w.internal, idx)
-	}
-	return w
 }
 
 func (db *DB) notifyControlUpdate(update ControlUpdate) {
@@ -322,17 +361,14 @@ func (db *DB) notifyControlUpdate(update ControlUpdate) {
 	db.controlUpdates.notify(update)
 }
 
-// channelDBsFor returns cfg with AutoIndex applied, and the DBs of its channels and of
-// their indexes. Writers open on these copies with db.mu unlocked, because an open can
-// block on the file system. It returns ErrDBClosed if db is closed.
+// channelDBsFor returns cfg and the DBs of its channels and of their indexes. Writers
+// open on these copies with db.mu unlocked, because an open can block on the file
+// system. It returns ErrDBClosed if db is closed.
 func (db *DB) channelDBsFor(cfg WriterConfig) (WriterConfig, channelDBs, error) {
 	db.mu.RLock()
 	defer db.mu.RUnlock()
 	if db.closed.Load() {
 		return WriterConfig{}, channelDBs{}, ErrDBClosed
-	}
-	if *cfg.AutoIndex {
-		cfg = db.expandKeysForAutoIndex(cfg)
 	}
 	dbs := channelDBs{
 		unary:   make(map[ChannelKey]unary.DB, len(cfg.Channels)),
@@ -509,63 +545,12 @@ func openDataOnlyIdxWriter(
 	return idxW, nil
 }
 
-// expandKeysForAutoIndex returns a config whose Channels include any index channels
-// referenced by non-index channels in cfg.Channels that are not already present. When
-// per-channel authorities are supplied, each appended index inherits the maximum
-// authority of the data channels that reference it, since writing to a data channel
-// requires successfully writing its index. When a single broadcast authority is
-// supplied, the appended index keys naturally inherit it.
-func (db *DB) expandKeysForAutoIndex(cfg WriterConfig) WriterConfig {
-	existing := set.New(cfg.Channels...)
-	perChannelAuth := len(cfg.Authorities) > 1
-	indexToAuth := make(map[ChannelKey]xcontrol.Authority)
-	var implicit []ChannelKey
-	for i, k := range cfg.Channels {
-		u, ok := db.mu.dbs.unary[k]
-		if !ok {
-			continue
-		}
-		ch := u.Channel()
-		if ch.IsIndex {
-			continue
-		}
-		idxKey := ch.Index
-		if idxKey == 0 {
-			continue
-		}
-		if existing.Contains(idxKey) {
-			continue
-		}
-		if _, seen := indexToAuth[idxKey]; !seen {
-			implicit = append(implicit, idxKey)
-			indexToAuth[idxKey] = 0
-		}
-		if perChannelAuth {
-			if a := cfg.Authorities[i]; a > indexToAuth[idxKey] {
-				indexToAuth[idxKey] = a
-			}
-		}
-	}
-	if len(implicit) == 0 {
-		return cfg
-	}
-	cfg.Channels = append(cfg.Channels, implicit...)
-	if perChannelAuth {
-		indexAuths := lo.Map(implicit, func(k ChannelKey, _ int) xcontrol.Authority {
-			return indexToAuth[k]
-		})
-		cfg.Authorities = append(cfg.Authorities, indexAuths...)
-	}
-	return cfg
-}
-
 func openDomainIdxWriter(u unary.DB, cfg WriterConfig) *idxWriter {
 	w := &idxWriter{internal: make(map[ChannelKey]*unaryWriterState)}
 	w.idx.ch = u.Channel()
 	w.idx.Domain = u.Index()
 	w.idx.db = &u
 	w.idx.highWaterMark = cfg.Start
-	w.idx.autoStampClock = cfg.Start
 	w.writingToIdx = false
 	w.start = cfg.Start
 	w.lastCommitEnd = cfg.Start

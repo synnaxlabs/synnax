@@ -40,6 +40,7 @@ struct Where;
 struct Cursor;
 struct Configuration;
 struct SecuredChannel;
+struct Order;
 struct RetrieveRequest;
 struct Connection;
 struct Server;
@@ -53,10 +54,14 @@ constexpr const char
     *SECURITY_POLICY_AES_128_SHA_256_RSA_OAEP = "Aes128_Sha256_RsaOaep";
 constexpr const char *SECURITY_POLICY_AES_256_SHA_256_RSA_PSS = "Aes256_Sha256_RsaPss";
 
+constexpr const char *ORDER_FIELD_NAME = "name";
+
 using Key = x::uuid::UUID;
 
 /// @brief Read binds a node, or a member of its structure value, to a channel.
 struct Read {
+    /// @brief key is the channel key as a string, which keys the binding in the list.
+    std::string key;
     /// @brief node is the ID of the node, as nsu=<namespace
     /// URI>;<i|s|g|b>=<identifier>, or the identifier alone in namespace 0.
     std::string node;
@@ -74,6 +79,8 @@ struct Read {
 
 /// @brief Write binds a node to the channel that commands it.
 struct Write {
+    /// @brief key is the channel key as a string, which keys the binding in the list.
+    std::string key;
     /// @brief node is the ID of the node, as nsu=<namespace
     /// URI>;<i|s|g|b>=<identifier>, or the identifier alone in namespace 0.
     std::string node;
@@ -217,6 +224,9 @@ struct Where {
 struct Cursor {
     /// @brief key is the key of the server at the position.
     Key key;
+    /// @brief name is the name of the server at the position, when the order sorts by
+    /// it.
+    std::optional<std::string> name;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -233,6 +243,30 @@ struct Configuration {
     [[nodiscard]] x::json::json to_json() const;
 };
 
+/// @brief ReadUnresolved is a read binding.
+struct ReadUnresolved : public Read {
+    std::string kind = "read";
+
+    static ReadUnresolved parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief WriteUnresolved is a write binding.
+struct WriteUnresolved : public Write {
+    std::string kind = "write";
+
+    static WriteUnresolved parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief Unresolved is a binding whose node ID names its namespace by index, as
+/// ns=<index>;<i|s|g|b>=<identifier>. The scan task names the namespace by its URI when
+/// it connects to the server.
+using Unresolved = std::variant<ReadUnresolved, WriteUnresolved>;
+
+Unresolved parse_unresolved(x::json::Parser parser);
+[[nodiscard]] x::json::json to_json(const Unresolved &value);
+
 /// @brief SecuredChannel holds the settings of a signed or encrypted connection.
 struct SecuredChannel {
     /// @brief policy is the security policy.
@@ -247,48 +281,18 @@ struct SecuredChannel {
     [[nodiscard]] x::json::json to_json() const;
 };
 
-using Status = ::synnax::status::Status<StatusDetails>;
+/// @brief Order is a sort of servers.
+struct Order {
+    /// @brief field is the field to sort by. Records with equal values sort by key.
+    std::string field;
+    /// @brief descending sorts from the greatest value to the least.
+    bool descending = false;
 
-/// @brief RetrieveOptions holds every field of a RetrieveRequest except where.
-struct RetrieveOptions {
-    /// @brief search_term keeps the servers that match the term, closest match first.
-    std::string search_term = "";
-    /// @brief after starts the servers strictly past this position in their order.
-    std::optional<Cursor> after;
-    /// @brief limit is the most servers to return.
-    std::optional<std::uint32_t> limit;
-    /// @brief include_status includes the status of each record.
-    bool include_status = false;
-};
-
-/// @brief RetrieveRequest is a request to retrieve servers.
-struct RetrieveRequest {
-    /// @brief where selects the servers to retrieve. An absent where selects all of
-    /// them.
-    std::optional<Where> where;
-    /// @brief search_term keeps the servers that match the term, closest match first.
-    std::string search_term = "";
-    /// @brief after starts the servers strictly past this position in their order.
-    std::optional<Cursor> after;
-    /// @brief limit is the most servers to return.
-    std::optional<std::uint32_t> limit;
-    /// @brief include_status includes the status of each record.
-    bool include_status = false;
-
-    /// @brief returns a request for the records that where selects.
-    static RetrieveRequest from(Where where, const RetrieveOptions &options = {}) {
-        return {
-            .where = std::move(where),
-            .search_term = options.search_term,
-            .after = options.after,
-            .limit = options.limit,
-            .include_status = options.include_status,
-        };
-    }
-
-    static RetrieveRequest parse(x::json::Parser parser);
+    static Order parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
+
+using Status = ::synnax::status::Status<StatusDetails>;
 
 /// @brief NoneSecurity signs and encrypts no messages.
 struct NoneSecurity {
@@ -320,6 +324,52 @@ using Security = std::variant<NoneSecurity, SignSecurity, SignAndEncryptSecurity
 Security parse_security(x::json::Parser parser);
 [[nodiscard]] x::json::json to_json(const Security &value);
 
+/// @brief RetrieveOptions holds every field of a RetrieveRequest except where.
+struct RetrieveOptions {
+    /// @brief search_term keeps the servers that match the term, closest match first.
+    std::string search_term = "";
+    /// @brief order sorts the servers. An absent order sorts them by key.
+    std::optional<Order> order;
+    /// @brief after starts the servers strictly past this position in their order.
+    std::optional<Cursor> after;
+    /// @brief limit is the most servers to return.
+    std::optional<std::uint32_t> limit;
+    /// @brief include_status includes the status of each record.
+    bool include_status = false;
+};
+
+/// @brief RetrieveRequest is a request to retrieve servers.
+struct RetrieveRequest {
+    /// @brief where selects the servers to retrieve. An absent where selects all of
+    /// them.
+    std::optional<Where> where;
+    /// @brief search_term keeps the servers that match the term, closest match first.
+    std::string search_term = "";
+    /// @brief order sorts the servers. An absent order sorts them by key.
+    std::optional<Order> order;
+    /// @brief after starts the servers strictly past this position in their order.
+    std::optional<Cursor> after;
+    /// @brief limit is the most servers to return.
+    std::optional<std::uint32_t> limit;
+    /// @brief include_status includes the status of each record.
+    bool include_status = false;
+
+    /// @brief returns a request for the records that where selects.
+    static RetrieveRequest from(Where where, const RetrieveOptions &options = {}) {
+        return {
+            .where = std::move(where),
+            .search_term = options.search_term,
+            .order = options.order,
+            .after = options.after,
+            .limit = options.limit,
+            .include_status = options.include_status,
+        };
+    }
+
+    static RetrieveRequest parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
 /// @brief Connection holds the settings that the Driver connects to a server with.
 struct Connection {
     /// @brief endpoint is the endpoint URL of the server.
@@ -334,6 +384,9 @@ struct Connection {
     ::x::telem::TimeSpan secure_channel_lifetime = ::x::telem::TimeSpan(600000000000);
     /// @brief session_timeout is the timeout of the session.
     ::x::telem::TimeSpan session_timeout = ::x::telem::TimeSpan(1200000000000);
+    /// @brief read_node_timeout is the longest time that reading the details of one
+    /// node may take. Absent for the Driver default of 20 seconds.
+    std::optional<::x::telem::TimeSpan> read_node_timeout;
 
     static Connection parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -353,6 +406,8 @@ struct Server {
     std::vector<Read> reads = {};
     /// @brief writes bind the nodes that write tasks command to channels.
     std::vector<Write> writes = {};
+    /// @brief unresolved hold the bindings that wait for the scan task to resolve them.
+    std::vector<Unresolved> unresolved = {};
     /// @brief status is the current connection status of the server.
     std::optional<Status> status;
 
@@ -391,8 +446,9 @@ struct IdentityUpdate : public Identity {
     [[nodiscard]] x::json::json to_json() const;
 };
 
-/// @brief ConfigurationUpdate replaces the bindings of the server. A client sends the
-/// whole group, because a field it leaves out is cleared.
+/// @brief ConfigurationUpdate replaces the reads and writes of the server and keeps the
+/// unresolved bindings as stored. A client sends the whole group, because a field it
+/// leaves out is cleared.
 struct ConfigurationUpdate : public Configuration {
     std::string group = "configuration";
 

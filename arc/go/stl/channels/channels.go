@@ -149,13 +149,18 @@ func (h *Host) Create(cfg node.Config) (node.Node, error) {
 				len(cfg.Node.Outputs),
 			)
 		}
+		out := cfg.Node.Outputs[0].Type
+		dataType, ok := out.ToTelem()
+		if !ok {
+			panic("arc: on node output type " + out.String() + " has no data type")
+		}
 		return &source{
 			State:      cfg.State,
 			key:        inputs.Channel,
 			currKey:    inputs.Channel,
 			channelIdx: channelIdx,
 			state:      h.state,
-			dataType:   cfg.Node.Outputs[0].Type.ToTelem(),
+			dataType:   dataType,
 		}, nil
 	}
 	inputIdx, err := cfg.State.ResolveInput(ir.DefaultInputParam)
@@ -294,7 +299,7 @@ func (s *source) Next(ctx node.Context) {
 			continue
 		}
 		var err error
-		if ser, err = s.convert(ser); err != nil {
+		if ser, err = telem.Convert(ser, s.dataType); err != nil {
 			ctx.ReportError(s.state.readError(s.currKey, err))
 			s.highWaterMark = ab.Upper
 			continue
@@ -305,21 +310,6 @@ func (s *source) Next(ctx node.Context) {
 		s.Emit(ctx, 0)
 		return
 	}
-}
-
-// convert returns ser in the output type. A series of text passes to a text output as
-// it is, since Arc reads every kind of text as one string type.
-func (s *source) convert(ser telem.Series) (telem.Series, error) {
-	if ser.DataType == s.dataType || (isText(ser.DataType) && isText(s.dataType)) {
-		return ser, nil
-	}
-	return telem.Convert(ser, s.dataType)
-}
-
-// isText reports whether dt holds length-prefixed text. Arc gives a uuid its string
-// type too, but a uuid sample is 16 bytes, so it converts to its text.
-func isText(dt telem.DataType) bool {
-	return dt == telem.StringT || dt == telem.JSONT
 }
 
 // alignToIndex returns ser and its timestamps from the index series that holds it,
@@ -393,7 +383,10 @@ func (s *sink) Next(ctx node.Context) {
 		))
 		return
 	}
-	s.state.writeChannel(key, data, time)
+	if err := s.state.writeChannel(key, data, time); err != nil {
+		ctx.ReportError(err)
+		return
+	}
 	lastTS := time.ValueAt[telem.TimeStamp](-1)
 	out := s.Output(0)
 	*out = out.Resized(1)
@@ -567,11 +560,9 @@ func bindStr(
 			if !ok || series.Len() == 0 {
 				return 0
 			}
-			if !isText(series.DataType) {
-				var err error
-				if series, err = telem.Convert(series, telem.StringT); err != nil {
-					panic(ps.readError(chID, err))
-				}
+			series, err := telem.Convert(series, telem.StringT)
+			if err != nil {
+				panic(ps.readError(chID, err))
 			}
 			unmarshaled := series.Unmarshal[string]()
 			if len(unmarshaled) == 0 {

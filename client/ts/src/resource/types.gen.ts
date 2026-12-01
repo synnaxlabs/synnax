@@ -50,6 +50,9 @@ export const TYPES = [
   "color",
   "icd",
   "enumeration",
+  "mqtt_broker",
+  "kafka_cluster",
+  "sift_environment",
 ] as const;
 export const typeZ = z.enum(TYPES);
 export type Type = z.infer<typeof typeZ>;

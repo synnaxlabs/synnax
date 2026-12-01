@@ -23,8 +23,10 @@ import { MQTT } from "@/feature/mqtt";
 import { NI } from "@/feature/ni";
 import { OPCUA } from "@/feature/opcua";
 import { PagerDuty } from "@/feature/pagerduty";
+import { Serial } from "@/feature/serial";
 import { Sift } from "@/feature/sift";
 import { devicesOf, getIcon, ownedChannelsOf } from "@/feature/task/types";
+import { FLAGS } from "@/flags";
 import { Panel } from "@/platform/panel";
 import type { Task } from "@/platform/task";
 
@@ -39,6 +41,7 @@ const FORMS: Task.Forms = {
   ...OPCUA.Task.FORMS,
   ...PagerDuty.Task.FORMS,
   ...Sift.Task.FORMS,
+  ...(FLAGS.bus ? Serial.Task.FORMS : {}),
 };
 
 const Content: Panel.Content = () => {

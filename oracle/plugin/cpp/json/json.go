@@ -332,16 +332,87 @@ func (p *Plugin) processStruct(
 	if len(typeParams) > 0 {
 		data.AddSystem("type_traits")
 	}
+	checked := fields
 	if resolver.CanUseInheritance(form, "cpp", data.table) {
 		serializer.HasExtends = true
 		serializer.ParentTypes = p.parentTypes(form, data)
 		fields = form.Fields
+		checked = resolution.OwnedFields(s, form, data.table)
 	}
 	serializer.Fields = make([]fieldData, 0, len(fields))
 	for _, field := range fields {
 		serializer.Fields = append(serializer.Fields, p.processField(field, s, data))
 	}
+	serializer.Checks = append(
+		lessThans(s, data.table),
+		patternChecks(checked, data)...,
+	)
 	return serializer, nil
+}
+
+// lessThans returns the checks of the `@cpp validate lt` rules on the fields of s,
+// inherited fields included.
+func lessThans(s resolution.Type, table *resolution.Table) []checkData {
+	fields, _ := resolution.RecordFields(s, table)
+	var checks []checkData
+	for _, f := range fields {
+		lt := validation.LessThan(f.Domains, "cpp")
+		if lt == nil {
+			continue
+		}
+		other, _ := lo.Find(fields, func(o resolution.Field) bool {
+			return o.Name == lt.Field
+		})
+		message := lt.Message
+		if message == "" {
+			message = "must be less than " + lt.Field
+		}
+		checks = append(checks, checkData{
+			Invalid: fmt.Sprintf(
+				"!(result.%s < result.%s)", memberName(f), memberName(other),
+			),
+			Key:     f.Name,
+			Message: strconv.Quote(message),
+		})
+	}
+	return checks
+}
+
+// patternChecks returns the checks of the @validate pattern rules on fields, which an
+// optional field passes when absent, and a field that failed to parse skips.
+func patternChecks(fields []resolution.Field, data *templateData) []checkData {
+	var checks []checkData
+	for _, f := range fields {
+		rules := validation.FieldRules(f, data.table)
+		if rules.Pattern == nil {
+			continue
+		}
+		data.AddSystem("regex")
+		key := casing.FieldSnake(f.Name)
+		member := "result." + memberName(f)
+		patternVar := memberName(f) + "_pattern"
+		value := member
+		guard := fmt.Sprintf(`!parser.field_has_err("%s") && `, key)
+		if f.Optional {
+			value = "*" + member
+			guard = member + ".has_value() && " + guard
+		}
+		invalid := fmt.Sprintf(
+			"%s!std::regex_search(%s, %s)", guard, value, patternVar,
+		)
+		message := "must match " + *rules.Pattern
+		if rules.PatternMessage != nil {
+			message = *rules.PatternMessage
+		}
+		checks = append(checks, checkData{
+			Invalid:    invalid,
+			Key:        key,
+			Message:    strconv.Quote(message),
+			Pattern:    `R"re(` + *rules.Pattern + `)re"`,
+			PatternVar: patternVar,
+		})
+	}
+	return checks
 }
 
 // serializerTypeParams returns the type parameters of form that have no default.
@@ -1346,6 +1417,19 @@ type serializerData struct {
 	ParentTypes    []parentTypeData
 	HasExtends     bool
 	IsGeneric      bool
+	// Checks holds the checks that parse runs on the parsed value.
+	Checks []checkData
+}
+
+// checkData is a parse check that reports Message on the JSON key Key when the C++
+// expression Invalid holds. A pattern check also declares the regex PatternVar from
+// the C++ literal Pattern.
+type checkData struct {
+	Invalid    string
+	Key        string
+	Message    string
+	Pattern    string
+	PatternVar string
 }
 
 type parentTypeData struct {

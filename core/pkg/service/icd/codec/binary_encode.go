@@ -88,14 +88,14 @@ func newBinaryEncoder(m BinaryMessage) (*BinaryEncoder, error) {
 		switch v := m.Payload.Identifier.Variant.(type) {
 		case icd.FieldIdentifier:
 			id = &v
-		case icd.CanIdentifier:
+		case icd.CANIdentifier:
 			// A CAN task writes the identifier in the frame, not the payload.
 		default:
 			panic(errors.Newf("codec: unknown identifier %T", v))
 		}
 	}
 	if id != nil {
-		if _, err = identifierBits(*id, m.Payload); err != nil {
+		if _, _, err = identifierBits(*id, m.Payload); err != nil {
 			return nil, errors.Wrap(err, "identifier")
 		}
 		if _, ok := bound[id.Field]; ok {
@@ -155,7 +155,7 @@ func (e *BinaryEncoder) addField(
 		return err
 	}
 	if id != nil && id.Field == binaryKey(f) {
-		field.fallback, field.defaulted = uint64(int64(id.Value)), true
+		field.fallback, field.defaulted = icd.RawBits(f, id.Value)
 	} else if field.condition, err = e.muxes.resolve(f.Base(), byKey); err != nil {
 		return err
 	}
@@ -247,7 +247,7 @@ func newBinaryEncodeField(
 	if err = icd.CheckScale(b.Scale); err != nil {
 		return binaryEncodeField{}, errors.Wrap(validate.ErrValidation, err.Error())
 	}
-	if err = CheckWrite(e.kind(), field.scaled, dt); err != nil {
+	if err = checkWrite(e.kind(), field.scaled, dt); err != nil {
 		return binaryEncodeField{}, err
 	}
 	field.kind, _ = payload.KindOf(dt)

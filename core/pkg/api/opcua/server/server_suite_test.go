@@ -28,11 +28,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPIOPCUAServer(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API OPC UA Server Suite", SuiteConfig())
 }
 
@@ -46,6 +48,7 @@ var (
 	create   freighter.UnaryHandler[apiserver.CreateRequest, apiserver.CreateResponse]
 	update   freighter.UnaryHandler[apiserver.UpdateRequest, apiserver.UpdateResponse]
 	del      freighter.UnaryHandler[apiserver.DeleteRequest, struct{}]
+	dispatch freighter.UnaryHandler[apiserver.DispatchRequest, apiserver.DispatchResponse]
 	retrieve freighter.UnaryHandler[
 		apiserver.RetrieveRequest,
 		apiserver.RetrieveResponse,
@@ -69,6 +72,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	create = bind.Write(binder, apiSvc.Create)
 	update = bind.Write(binder, apiSvc.Update)
 	del = bind.Write(binder, apiSvc.Delete)
+	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 })
 

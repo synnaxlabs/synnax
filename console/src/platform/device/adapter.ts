@@ -15,7 +15,8 @@ import { deep, type record, verbs } from "@synnaxlabs/x";
 export interface Configurable {
   key: string;
   name: string;
-  identifier: string;
+  /** The prefix of the device's channel names. Absent until the user sets it. */
+  identifier?: string;
   /**
    * Where the device sits, such as an NI-DAQmx alias. Empty when it has no location.
    */
@@ -48,7 +49,7 @@ export interface Adapter {
   use: (key: string) => Configurable;
   /** Saves the name and identifier and marks the device configured. */
   useSave: Flux.UseUpdate<SaveParams>;
-  /** Writes only the identifier, so concurrent writes to other fields survive. */
+  /** Writes the identifier and keeps the other stored fields. */
   useChangeIdentifier: Flux.UseUpdate<ChangeIdentifierParams>;
 }
 

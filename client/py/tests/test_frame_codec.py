@@ -772,13 +772,12 @@ class TestAgreement:
     def test_commits_nothing_on_error(self) -> None:
         """Should commit nothing when a frame fails to encode."""
         c = _float32_codec()
-        bad = sy.Series(data=b"\x00" * 4, data_type=sy.DataType.FLOAT32, clock=5)
-        bad.data_type = sy.DataType.UNKNOWN
-        with pytest.raises(
-            sy.ValidationError, match=r'^data type "" of channel 1 has no type code$'
-        ):
-            c.encode(FramePayload(keys=[1], series=[bad]))
         good = sy.Series(np.array([1], np.float32), clock=5)
+        with pytest.raises(
+            sy.ValidationError,
+            match=r"^encoder was provided a key 2 that is not in the codec state\.$",
+        ):
+            c.encode(FramePayload(keys=[1, 2], series=[good, good]))
         assert c.encode(FramePayload(keys=[1], series=[good])) == _hex(_CLOCK_FRAME)
 
     @pytest.mark.parametrize(

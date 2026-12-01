@@ -44,6 +44,8 @@
 #include "driver/opcua/opcua.h"
 #include "driver/serial/serial.h"
 #include "driver/task/task.h"
+#include "driver/tcp/tcp.h"
+#include "driver/udp/udp.h"
 
 namespace driver::rack {
 /// @brief the persisted state file or its directory cannot be used safely, such as
@@ -98,7 +100,9 @@ inline std::vector<std::string> built_integrations() {
         ethercat::INTEGRATION_NAME,
         http::INTEGRATION_NAME,
         file::INTEGRATION_NAME,
-        serial::INTEGRATION_NAME
+        serial::INTEGRATION_NAME,
+        tcp::INTEGRATION_NAME,
+        udp::INTEGRATION_NAME
     };
     std::ranges::copy(platform_integrations(), std::back_inserter(integrations));
 #ifndef SYNNAX_NILINUXRT
@@ -108,10 +112,12 @@ inline std::vector<std::string> built_integrations() {
 }
 
 /// @brief returns the integrations that a config runs unless it names its own: each
-/// built integration except serial, which ships dark.
+/// built integration except serial, TCP, and UDP, which ship dark.
 inline std::vector<std::string> default_integrations() {
     auto integrations = built_integrations();
     std::erase(integrations, serial::INTEGRATION_NAME);
+    std::erase(integrations, tcp::INTEGRATION_NAME);
+    std::erase(integrations, udp::INTEGRATION_NAME);
     return integrations;
 }
 
@@ -141,8 +147,8 @@ struct Config {
     synnax::Config connection;
     /// @brief the list of integrations enabled for the driver.
     std::vector<std::string> integrations;
-    /// @brief the directory that holds the persisted state file. Integrations keep
-    /// their own files, such as certificates, inside it.
+    /// @brief the state directory of the Driver. Integrations keep their own files,
+    /// such as certificates, inside it.
     std::filesystem::path state_dir;
     /// @brief the folder of the rack's file secrets and certificate keys. Empty when
     /// none is set. The file browser gives only the names of what it holds.
@@ -277,7 +283,8 @@ struct Config {
     static x::errors::Error clear_persisted_state(x::args::Parser &args);
 
     /// @brief sets the owner and mode of the persisted state without opening it. Only
-    /// root commands call it, and without root it changes nothing. As root on Linux, it
+    /// root commands call it. First, on Linux, it moves the state file from the path of
+    /// older Drivers. Without root, it changes no owner or mode. As root on Linux, it
     /// gives the state to the service user. With a --state-file, it changes only that
     /// file. Skips state that does not exist. On Windows, it creates the state
     /// directory for LocalSystem and the administrators alone, and returns an error

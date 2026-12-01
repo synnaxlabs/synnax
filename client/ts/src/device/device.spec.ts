@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, record, TimeStamp, unique } from "@synnaxlabs/x";
+import { id, record, sleep, TimeSpan, TimeStamp, unique } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -28,6 +28,66 @@ const client = createTestClient();
 
 describe("Device", async () => {
   const testRack = await client.racks.create({ name: "test" });
+  describe("onSet", () => {
+    const create = async () =>
+      await client.devices.create({
+        rack: testRack.key,
+        location: "Dev1",
+        key: id.create(),
+        name: "on-set",
+        make: "ni",
+        model: "dog",
+        properties: {},
+      });
+
+    it("should give a device from another client the stream origin", async () => {
+      const fresh = createTestClient();
+      await fresh.connect();
+      await waitForStreamLive(fresh.connection);
+      const seen: Array<[string, query.SetOrigin, boolean]> = [];
+      const stop = fresh.devices.onSet((d, origin, added) =>
+        seen.push([d.key, origin, added]),
+      );
+      const d = await create();
+      await expect.poll(() => seen).toContainEqual([d.key, "stream", true]);
+      stop();
+    });
+
+    it("should not mark a stream set of a cached device as added", async () => {
+      const d = await create();
+      const fresh = createTestClient();
+      await fresh.devices.retrieve({ key: d.key });
+      await waitForStreamLive(fresh.connection);
+      const seen: Array<[query.SetOrigin, boolean]> = [];
+      const stop = fresh.devices.onSet((_, origin, added) =>
+        seen.push([origin, added]),
+      );
+      await client.devices.rename(d.key, "renamed");
+      await expect.poll(() => seen).toContainEqual(["stream", false]);
+      expect(seen.some(([, added]) => added)).toBe(false);
+      stop();
+    });
+
+    it("should report a device that a fetch reads with the fetch origin", async () => {
+      const d = await create();
+      const fresh = createTestClient();
+      const seen: Array<[string, query.SetOrigin]> = [];
+      const stop = fresh.devices.onSet((dev, origin) => seen.push([dev.key, origin]));
+      await fresh.devices.retrieve({ key: d.key });
+      expect(seen).toEqual([[d.key, "fetch"]]);
+      stop();
+    });
+
+    it("should report a rename by this client with the local origin", async () => {
+      const d = await create();
+      const seen: query.SetOrigin[] = [];
+      const stop = client.devices.onSet((_, origin) => seen.push(origin));
+      await client.devices.rename(d.key, "renamed");
+      expect(seen[0]).toBe("local");
+      stop();
+    });
+  });
+
   describe("create", () => {
     it("should create a device on a rack", async () => {
       const key = id.create();
@@ -259,6 +319,17 @@ describe("Device", async () => {
       expect(expectLive(client.devices.watch(dev.key).getCached()).name).toEqual(
         created.name,
       );
+    });
+
+    it("should apply a rename sent before the create resolves", async () => {
+      const dev = createNew();
+      const created = client.devices.create(dev, undefined, {
+        onOptimistic: async () => await sleep.sleep(TimeSpan.milliseconds(50)),
+      });
+      const renamed = client.devices.rename(dev.key, "right after");
+      await created;
+      await renamed;
+      expect((await client.devices.retrieve(dev.key)).name).toEqual("right after");
     });
   });
 

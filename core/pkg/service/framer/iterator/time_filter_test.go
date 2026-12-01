@@ -54,8 +54,7 @@ var _ = Describe("Time filter", func() {
 				})).To(Succeed())
 			}
 			// The timed channel holds samples at 1 to 3 seconds, and the untimed one at
-			// 10
-			// to 12 seconds.
+			// 10 to 12 seconds.
 			for start, data := range map[telem.TimeStamp]channel.Key{
 				telem.SecondTS:      timed.Key(),
 				10 * telem.SecondTS: untimed.Key(),

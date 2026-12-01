@@ -46,16 +46,22 @@ type Read struct {
 	Framed bool
 }
 
-// Entries returns the framed read of each of entries, at entries.i of a config.
+// Entries returns the framed read of each enabled entry of entries, at entries.i of a
+// config.
 func Entries(entries []icd.ReadEntry) []Read {
-	return lo.Map(entries, func(e icd.ReadEntry, i int) Read {
-		return Read{
+	var reads []Read
+	for i, e := range entries {
+		if e.Disabled {
+			continue
+		}
+		reads = append(reads, Read{
 			Path:     []string{"entries", strconv.Itoa(i)},
 			ICD:      e.ICD,
 			Messages: e.Messages,
 			Framed:   true,
-		}
-	})
+		})
+	}
+	return reads
 }
 
 // Resolver checks and hashes reads against the ICDs and the channels that they name.
@@ -219,9 +225,12 @@ func (c Checker) checkStream(reads []Read) error {
 				rd.Path,
 				[]string{"messages", strconv.Itoa(j), "message"},
 			)
-			msg := ic.Messages[slices.IndexFunc(ic.Messages, func(m icd.Message) bool {
-				return m.Key == rm.Message
-			})]
+			msg, ok := ic.Message(rm.Message)
+			if !ok {
+				panic(errors.Newf(
+					"read: message %s is not in ICD %s", rm.Message, ic.Name,
+				))
+			}
 			name := msg.Name
 			if several {
 				name += " of ICD " + ic.Name
@@ -410,15 +419,12 @@ func (c Checker) message(
 	at := func(err error, segment string) error {
 		return validate.PathedError(err, slices.Concat(path, []string{segment})...)
 	}
-	i := slices.IndexFunc(ic.Messages, func(m icd.Message) bool {
-		return m.Key == rm.Message
-	})
-	if i < 0 {
+	msg, ok := ic.Message(rm.Message)
+	if !ok {
 		return icd.Message{}, at(validate.Errorf(
 			"message %s does not exist in ICD %s", rm.Message, ic.Name,
 		), "message")
 	}
-	msg := ic.Messages[i]
 	fields := fieldsOf(msg.Payload)
 	if rm.Index != nil {
 		if err := checkIndex(rm, fields, msg.Name); err != nil {
@@ -540,7 +546,9 @@ func checkIndex(
 	case f.kind != payload.KindTimestamp:
 		return validate.Errorf("the index field %s must be a timestamp field", f.name)
 	case f.defaulted:
-		return validate.Errorf("the index field %s cannot take a default", f.name)
+		return validate.Errorf(
+			"the index field %s cannot take a constant default", f.name,
+		)
 	case !slices.ContainsFunc(rm.Bindings, func(b icd.ReadBinding) bool {
 		return b.Field == *rm.Index
 	}):
@@ -569,8 +577,8 @@ func (c Checker) checkBinding(
 			"bytes field %s requires a JSON pointer", name,
 		), "field")
 	}
-	if b.DataType != "" {
-		if err := f.check(b.DataType, "data type "+string(b.DataType)); err != nil {
+	if b.DataType != nil {
+		if err := f.check(*b.DataType, "data type "+string(*b.DataType)); err != nil {
 			return at(err, "data_type")
 		}
 	}
@@ -601,8 +609,8 @@ func (c Checker) checkBinding(
 type field struct {
 	name string
 	kind payload.Kind
-	// defaulted is true for a timestamp field with a default, which cannot be the
-	// index.
+	// defaulted is true for a timestamp field with a constant default, which cannot be
+	// the index. A now default is the time of a send, so a read ignores it.
 	defaulted bool
 	// unplaced is true for a JSON bytes field with no pointer, which a read cannot
 	// find.
@@ -652,11 +660,14 @@ func fieldsOf(p icd.Payload) map[icd.FieldKey]field {
 	case icd.JSONPayload:
 		for _, f := range v.Fields {
 			b := f.Base()
-			ts, isTimestamp := f.Variant.(icd.TimestampJSONField)
+			var defaulted bool
+			if ts, ok := f.Variant.(icd.TimestampJSONField); ok && ts.Default != nil {
+				_, defaulted = ts.Default.Variant.(icd.ConstantTimestampDefault)
+			}
 			fields[b.Key] = field{
 				name:      b.Name,
 				kind:      f.Type(),
-				defaulted: isTimestamp && ts.Default != nil,
+				defaulted: defaulted,
 				unplaced:  f.Type() == payload.KindBytes && b.Pointer == "",
 				scale:     b.Scale,
 				scaled:    b.Scale != 1 || b.Offset != 0,

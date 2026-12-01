@@ -59,17 +59,7 @@ struct Variant {
     std::optional<std::string> fallback;
     std::optional<double> float_fallback;
     std::optional<x::telem::TimeStamp> timestamp_fallback;
-    void (*generate)(x::telem::Series &dst) = nullptr;
 };
-
-void append_now(x::telem::Series &dst) {
-    dst.write(x::telem::TimeStamp::now());
-}
-
-void append_random_uuid(x::telem::Series &dst) {
-    const auto id = x::uuid::create();
-    dst.write(id.data(), 1);
-}
 
 template<typename Entries, typename Convert>
 std::vector<x::json::Enum> enums_of(const Entries &entries, const Convert &convert) {
@@ -124,6 +114,7 @@ read_variant(const icd::JSONField &jf, const x::telem::DataType &dt) {
             } else if constexpr (std::is_same_v<F, icd::TimestampJSONField>) {
                 out.kind = payload::KIND_TIMESTAMP;
                 out.sample.time_format = v.time_format;
+                // A now default is the time of a send, so a read ignores it.
                 if (v.default_.has_value())
                     std::visit(
                         [&]<typename D>(const D &d) {
@@ -131,12 +122,10 @@ read_variant(const icd::JSONField &jf, const x::telem::DataType &dt) {
                                 std::is_same_v<D, icd::ConstantTimestampDefault>
                             )
                                 out.timestamp_fallback = d.value;
-                            else {
+                            else
                                 static_assert(
                                     std::is_same_v<D, icd::NowTimestampDefault>
                                 );
-                                out.generate = append_now;
-                            }
                         },
                         *v.default_
                     );
@@ -153,20 +142,19 @@ read_variant(const icd::JSONField &jf, const x::telem::DataType &dt) {
                         };
                     out.fallback = *v.default_;
                 }
-            } else if constexpr (std::is_same_v<F, icd::UuidJSONField>) {
+            } else if constexpr (std::is_same_v<F, icd::UUIDJSONField>) {
                 out.kind = payload::KIND_UUID;
+                // A random default is a new UUID for each send, so a read ignores it.
                 if (v.default_.has_value())
                     std::visit(
                         [&]<typename D>(const D &d) {
                             if constexpr (std::is_same_v<D, icd::ConstantUUIDDefault>)
                                 out.fallback = x::json::json(d.value.to_string())
                                                    .dump();
-                            else {
+                            else
                                 static_assert(
                                     std::is_same_v<D, icd::RandomUUIDDefault>
                                 );
-                                out.generate = append_random_uuid;
-                            }
                         },
                         *v.default_
                     );
@@ -235,12 +223,11 @@ JSON::Field::create(const icd::JSONField &f, const x::telem::DataType &dt) {
         if (err) return {Field{}, err};
         field.number = std::move(number);
         // A scaled value need not be an integer.
-        v.sample.range = x::telem::UNKNOWN_T;
+        v.sample.range = std::nullopt;
     }
     auto [sample, sample_err] = x::json::Decoder::create(std::move(v.sample));
     if (sample_err) return {Field{}, sample_err};
     field.sample = std::move(sample);
-    field.generate = v.generate;
     auto dst = one_sample(dt);
     x::errors::Error err;
     if (v.timestamp_fallback.has_value())
@@ -366,8 +353,6 @@ void JSON::Message::decode(const std::vector<std::optional<std::string_view>> &v
         const bool missing = !raw.has_value() || absent(*raw, f.data_type);
         if (!missing)
             err = f.decode(*raw, dst);
-        else if (f.generate != nullptr)
-            f.generate(dst);
         else if (f.fallback.has_value())
             dst.write(*f.fallback);
         else
@@ -521,7 +506,7 @@ JSONEncoder::Default::create(const icd::JSONField &f) {
                 if (!x::json::valid(v.default_.value()))
                     return invalid("must be valid JSON");
                 text = v.default_.value();
-            } else if constexpr (std::is_same_v<F, icd::UuidJSONField>) {
+            } else if constexpr (std::is_same_v<F, icd::UUIDJSONField>) {
                 const auto *c = std::get_if<icd::ConstantUUIDDefault>(
                     &v.default_.value()
                 );

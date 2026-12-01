@@ -20,6 +20,7 @@ import {
 import { z } from "zod";
 
 import { actions } from "@/actions";
+import type { batch } from "@/batch";
 import { PathError, ValidationError } from "@/errors";
 import { createOf, encode, reduceAll } from "@/icd/actions";
 import {
@@ -154,6 +155,54 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, IC
     });
     this.store.set(res.icds);
     return isMany ? res.icds : res.icds[0];
+  }
+
+  /**
+   * Builds a request that creates the ICDs, as create does, for `client.batch.send`. A
+   * batch that holds it and dispatch requests creates and changes the ICDs in one
+   * transaction. Its cache write holds the ICDs.
+   * @throws {ValidationError} if an ICD has a bad shape.
+   */
+  createRequest(icds: New | New[]): batch.Request<z.infer<typeof createReqZ>> {
+    const parsed = array.toArray(icds).map((i) => zod.parse(icdZ, i, { label: "icd" }));
+    const req = this.dispatcher.createRequest(
+      "/icd/create",
+      parsed.map(({ key }) => key),
+      (dispatchKey) => ({ icds: parsed, dispatchKey }),
+    );
+    return {
+      ...req,
+      apply: () => {
+        const unset = this.store.set(parsed);
+        const untrack = req.apply();
+        return () => {
+          untrack();
+          unset();
+        };
+      },
+      applyResponse: (res) => {
+        req.applyResponse(res);
+        this.store.set(zod.parse(createResZ, res, { label: "create response" }).icds);
+      },
+    };
+  }
+
+  /**
+   * Builds a request that applies actions to the cached ICD, as dispatch does, for
+   * `client.batch.send`. Paths and values take the camelCase form of the cached ICD. No
+   * undo entry records the actions.
+   * @throws {NotCachedError} if the ICD is not cached.
+   */
+  dispatchRequest(
+    key: Key,
+    acts: Action | Action[],
+  ): batch.Request<actions.DispatchPayload<Key, Action>> {
+    return this.dispatcher.request(
+      "/icd/dispatch",
+      key,
+      this.dispatcher.encode(key, array.toArray(acts)),
+      dispatchResZ,
+    );
   }
 
   /**

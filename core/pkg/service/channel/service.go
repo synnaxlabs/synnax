@@ -11,7 +11,6 @@ package channel
 
 import (
 	"context"
-	"slices"
 	"sync"
 
 	"github.com/synnaxlabs/alamos"
@@ -71,7 +70,8 @@ type ServiceConfig struct {
 	// [REQUIRED]
 	Status *status.Service
 	// ValidateNames sets whether to validate channel names during creation and
-	// renaming.
+	// renaming. A Core that does not still refuses a name that holds a '.' or invalid
+	// UTF-8.
 	//
 	// [OPTIONAL] - Defaults to true.
 	ValidateNames *bool
@@ -153,7 +153,10 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		DB:   cfg.DB,
 		Name: tableName,
 		Migrations: append(
-			slices.Clone(versions.Migrations),
+			versions.NewMigrations(
+				cfg.HostKey,
+				parser.Config{AllowDashedNames: !*cfg.ValidateNames},
+			),
 			gorp.DanglingMigration("v61_dangling_references"),
 		),
 		Indexes:         append(s.indexes.all(), s.names),

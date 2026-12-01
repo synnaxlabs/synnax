@@ -77,7 +77,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 type CheckResponse struct {
 	auth.ClusterInfo
 	// License is the state of the Core's license.
-	License license.State `json:"license" msgpack:"license"`
+	License license.State `json:"license"`
 }
 
 func (s *Service) Check(context.Context, struct{}) (CheckResponse, error) {

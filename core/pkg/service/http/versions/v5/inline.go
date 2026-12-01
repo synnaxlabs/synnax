@@ -96,7 +96,11 @@ func ResolveReadConfig(
 		)
 		lifted.Messages[i] = msg
 		ep.ICD = new(lifted.Key)
-		ep.Messages = []icdv0.ReadMessage{read}
+		liftedRead, err := icdv1.MigrateReadMessage(ctx, read)
+		if err != nil {
+			return icdv1.ICD{}, false, err
+		}
+		ep.Messages = []icdv1.ReadMessage{liftedRead}
 		if !ep.Disabled && len(e.Fields) > 0 &&
 			lo.EveryBy(e.Fields, func(f ReadField) bool { return f.Disabled }) {
 			ep.Disabled = true
@@ -300,7 +304,7 @@ func fillField(field icdv1.JSONField) xjson.Field {
 		return xjson.Field{DataType: telem.TimestampT, TimeFormat: v.TimeFormat}
 	case icdv1.JSONJSONField:
 		return xjson.Field{DataType: telem.JSONT}
-	case icdv1.UuidJSONField:
+	case icdv1.UUIDJSONField:
 		return xjson.Field{DataType: telem.UUIDT}
 	case icdv1.BytesJSONField:
 		return xjson.Field{DataType: telem.BytesT}
@@ -338,7 +342,7 @@ func withDefault(field icdv1.JSONField, sample []byte) icdv1.JSONFieldVariant {
 	case icdv1.JSONJSONField:
 		v.Default = new(string(variable(sample)))
 		return v
-	case icdv1.UuidJSONField:
+	case icdv1.UUIDJSONField:
 		v.Default = &icdv1.UUIDDefault{
 			Variant: icdv1.ConstantUUIDDefault{Value: uuid.UUID(sample)},
 		}

@@ -48,6 +48,7 @@ var _ = Describe("Channel", func() {
 				{Key: 2, DataType: telem.Int32T},
 				{Key: 3, DataType: telem.StringT},
 				{Key: 4, DataType: telem.BooleanT},
+				{Key: 5, DataType: telem.UUIDT},
 			})
 			ss = strings.NewProgramState()
 			MustSucceed(channels.NewHost(ctx, rt.Underlying(), cs, ss))
@@ -177,6 +178,44 @@ var _ = Describe("Channel", func() {
 					Expect(MustBeOk(ss.Get(rh))).To(Equal("hello world"))
 				},
 			)
+
+			It("Should drop a string that does not convert and keep its error", func(
+				ctx SpecContext,
+			) {
+				write := func(key uint32, text string) {
+					rt.CallVoid(
+						ctx,
+						"channels",
+						"write_str",
+						testutil.U32(key),
+						testutil.U32(ss.Create(text)),
+					)
+				}
+				write(5, "not-a-uuid")
+				write(3, "hello")
+				Expect(cs.TakeWriteError()).To(MatchError(
+					`write to channel 5: value "not-a-uuid" of a string series is not a uuid`,
+				))
+				Expect(cs.TakeWriteError()).To(Succeed())
+				fr, _, _ := cs.Flush(telem.Frame[uint32]{}, flushNow)
+				Expect(fr.Get(5).Series).To(BeEmpty())
+				Expect(fr.Get(3).Series).To(HaveLen(1))
+			})
+
+			It("Should keep the error of the first write that does not convert", func(
+				ctx SpecContext,
+			) {
+				for _, text := range []string{"first", "second"} {
+					rt.CallVoid(
+						ctx,
+						"channels",
+						"write_str",
+						testutil.U32(5),
+						testutil.U32(ss.Create(text)),
+					)
+				}
+				Expect(cs.TakeWriteError()).To(MatchError(ContainSubstring(`"first"`)))
+			})
 		})
 
 		Describe("bool type", func() {
@@ -325,7 +364,7 @@ var _ = Describe("Channel", func() {
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 			Expect(diagnostics.Ok()).To(BeTrue())
-			rtState = rnode.New(analyzed)
+			rtState = MustSucceed(rnode.New(analyzed))
 		})
 
 		Describe("Source Creation", func() {
@@ -500,7 +539,7 @@ var _ = Describe("Channel", func() {
 				{Key: 12, DataType: telem.StringT, Index: 13},
 				{Key: 20, DataType: telem.Int32T, Index: 0},
 			})
-			progState = rnode.New(inter)
+			progState = MustSucceed(rnode.New(inter))
 			factory = MustSucceed(channels.NewHost(ctx, nil, channelState, nil))
 		})
 
@@ -932,8 +971,8 @@ var _ = Describe("Channel", func() {
 					To(MatchSeriesData(telem.NewSeriesV(id.String())))
 			})
 
-			// D-116: a sample out of the output's range, or a NaN to an integer, fails
-			// loud. The node skips the series and reports it.
+			// A sample out of the output's range, or a NaN to an integer, fails loud.
+			// The node skips the series and reports it.
 			It("Should skip and report a series with a sample out of the output range",
 				func(ctx SpecContext) {
 					source := createSource(10, types.U8())
@@ -1011,21 +1050,18 @@ var _ = Describe("Channel", func() {
 				},
 			)
 
-			It("Should pass a text series to a text output as it is", func(
+			It("Should read a JSON series as a string inside Arc", func(
 				ctx SpecContext,
 			) {
 				source := createSource(12, types.String())
-				json := telem.Series{
-					DataType: telem.JSONT,
-					Data:     telem.NewSeriesV(`{"a":1}`).Data,
-				}
+				text := telem.NewSeriesV(`{"a":1}`)
 				fr := telem.Frame[uint32]{}
-				fr = fr.Append(12, json)
+				fr = fr.Append(12, telem.Series{DataType: telem.JSONT, Data: text.Data})
 				fr = fr.Append(13, telem.NewSeriesSecondsTSV(100))
 				channelState.Ingest(fr)
 				emitted, _ := next(ctx, source)
 				Expect(emitted).To(BeTrue())
-				Expect(*progState.Node("source").Output(0)).To(MatchSeries(json))
+				Expect(*progState.Node("source").Output(0)).To(MatchSeries(text))
 			})
 
 			It("Should report text against a number output and keep running", func(
@@ -1194,7 +1230,7 @@ var _ = Describe("Channel", func() {
 				mod := MustSucceed(channels.NewHost(ctx, nil, channelState, nil))
 				analyzed2, diagnostics2 := graph.Analyze(ctx, g2, NewGraphRoot(nil))
 				Expect(diagnostics2.Ok()).To(BeTrue())
-				s2 := rnode.New(analyzed2)
+				s2 := MustSucceed(rnode.New(analyzed2))
 				channelState := channels.NewProgramState([]channels.Digest{
 					{Key: 30, DataType: telem.Float64T, Index: 31},
 				})
@@ -1279,7 +1315,7 @@ var _ = Describe("Channel", func() {
 				{Key: 30, DataType: telem.Float32T, Index: 31},
 				{Key: 40, DataType: telem.Float32T, Index: 0},
 			})
-			progState = rnode.New(inter)
+			progState = MustSucceed(rnode.New(inter))
 			factory = MustSucceed(channels.NewHost(ctx, nil, channelState, nil))
 		})
 
@@ -1841,7 +1877,7 @@ var _ = Describe("Channel", func() {
 			mod := MustSucceed(channels.NewHost(ctx, nil, channelState, nil))
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 			Expect(diagnostics.Ok()).To(BeTrue())
-			progState = rnode.New(analyzed)
+			progState = MustSucceed(rnode.New(analyzed))
 			factory = mod
 		})
 
@@ -1971,6 +2007,42 @@ var _ = Describe("Channel", func() {
 				Expect(flushed).To(BeFalse())
 				Expect(fr.Get(100).Series).To(BeEmpty())
 				Expect(fr.Get(101).Series).To(BeEmpty())
+			})
+			It("Should report a write that does not convert and buffer nothing", func(
+				ctx SpecContext,
+			) {
+				state := channels.NewProgramState([]channels.Digest{
+					{Key: 200, DataType: telem.UUIDT, Index: 201},
+				})
+				host := MustSucceed(channels.NewHost(ctx, nil, state, nil))
+				sink := MustSucceed(host.Create(rnode.Config{
+					Node: ir.Node{
+						Type: "write",
+						Inputs: types.Params{
+							{Name: "channel", Type: types.U32(), Value: uint32(200)},
+						},
+					},
+					State: progState.Node("sink"),
+				}))
+				upstream := progState.Node("upstream")
+				*upstream.Output(0) = telem.NewSeriesV("not-a-uuid")
+				*upstream.OutputTime(0) = telem.NewSeriesSecondsTSV(500)
+				upstream.MarkFresh(0)
+				changed := false
+				var reported error
+				sink.Next(rnode.Context{
+					Context:       ctx,
+					ReserveStamps: testutil.ReserveStamps(0),
+					MarkChanged:   func(int) { changed = true },
+					ReportError:   func(err error) { reported = err },
+				})
+				Expect(changed).To(BeFalse())
+				Expect(reported).To(MatchError(
+					`write to channel 200: value "not-a-uuid" of a string series ` +
+						`is not a uuid`,
+				))
+				_, _, flushed := state.Flush(telem.Frame[uint32]{}, flushNow)
+				Expect(flushed).To(BeFalse())
 			})
 			It("Should respect RefreshInputs guard", func(ctx SpecContext) {
 				sink := MustSucceed(factory.Create(rnode.Config{
@@ -2116,7 +2188,7 @@ var _ = Describe("Channel", func() {
 				mod := MustSucceed(channels.NewHost(ctx, nil, channelState, nil))
 				analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 				Expect(diagnostics.Ok()).To(BeTrue())
-				s := rnode.New(analyzed)
+				s := MustSucceed(rnode.New(analyzed))
 				source := MustSucceed(mod.Create(rnode.Config{
 					Node: ir.Node{
 						Type: "on",
@@ -2245,7 +2317,7 @@ var _ = Describe("Channel", func() {
 					mod := MustSucceed(channels.NewHost(ctx, nil, channelState, nil))
 					analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 					Expect(diagnostics.Ok()).To(BeTrue())
-					s := rnode.New(analyzed)
+					s := MustSucceed(rnode.New(analyzed))
 
 					factory := mod
 					source1 := MustSucceed(factory.Create(rnode.Config{
@@ -2395,7 +2467,7 @@ var _ = Describe("Source Rebind", func() {
 			{Key: 10, DataType: telem.Float32T},
 			{Key: 20, DataType: telem.Float32T},
 		})
-		progState = rnode.New(prog)
+		progState = MustSucceed(rnode.New(prog))
 		factory := MustSucceed(channels.NewHost(ctx, nil, channelState, nil))
 		source = MustSucceed(factory.Create(rnode.Config{
 			Node: prog.Nodes[1], State: progState.Node("source"),
@@ -2495,7 +2567,7 @@ var _ = Describe("Construction validation", func() {
 				},
 				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.U8()}},
 			}}}
-			s := rnode.New(prog)
+			s := MustSucceed(rnode.New(prog))
 			factory := MustSucceed(channels.NewHost(ctx, nil, nil, nil))
 			cfg := rnode.Config{Node: prog.Nodes[0], State: s.Node("write")}
 			Expect(factory.Create(cfg)).Error().

@@ -99,7 +99,7 @@ var _ = Describe("Status", Ordered, func() {
 			"Should rename a status stored as msgpack, keeping every other field",
 			func(ctx SpecContext) {
 				type details struct {
-					Count int64 `json:"count" msgpack:"count"`
+					Count int64 `json:"count"`
 				}
 				s := status.Status[details]{
 					Name:    "Before",
@@ -452,10 +452,10 @@ var _ = Describe("Status", Ordered, func() {
 				func(ctx SpecContext) {
 					type details struct {
 						// Device is the key of the device the status reports on.
-						Device string `json:"device" msgpack:"device"`
+						Device string `json:"device"`
 						// Count is past float64 precision, so a lossy rename changes
 						// it.
-						Count int64 `json:"count" msgpack:"count"`
+						Count int64 `json:"count"`
 					}
 					s := &status.Status[details]{
 						Name:        "Before",

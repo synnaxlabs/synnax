@@ -136,9 +136,9 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 }
 
 type DeleteRequest struct {
-	Keys   channel.Keys    `json:"keys"   msgpack:"keys"`
-	Names  []string        `json:"names"  msgpack:"names"`
-	Bounds telem.TimeRange `json:"bounds" msgpack:"bounds"`
+	Keys   channel.Keys    `json:"keys"`
+	Names  []string        `json:"names"`
+	Bounds telem.TimeRange `json:"bounds"`
 }
 
 func (s *Service) Delete(
@@ -161,7 +161,7 @@ func (s *Service) Delete(
 		q = q.Where(channel.MatchKeys(req.Keys...))
 	}
 	if hasNames {
-		q = q.Where(channel.MatchNames(req.Names...))
+		q = q.Where(channel.MatchNames(channel.NormalizeNames(req.Names)...))
 	}
 	if err := q.Exec(ctx, tx); err != nil {
 		return struct{}{}, err
@@ -179,30 +179,30 @@ func (s *Service) Delete(
 
 // ReadRequest requests every sample in TimeRanges for the given channels.
 type ReadRequest struct {
-	Keys channel.Keys `json:"keys" msgpack:"keys"`
+	Keys channel.Keys `json:"keys"`
 	// UntimedKeys are the keys among Keys that the read needs with no time. A frame of
 	// the read holds the time series of each other key's clock beside its series.
-	UntimedKeys channel.Keys `json:"untimed_keys" msgpack:"untimed_keys"`
+	UntimedKeys channel.Keys `json:"untimed_keys"`
 	// TimeRanges are the time ranges to read, in any order. A read takes at least one.
 	// Ranges that overlap or touch read as one, and the samples of every range arrive
 	// in time order.
-	TimeRanges []telem.TimeRange `json:"time_ranges" msgpack:"time_ranges"`
+	TimeRanges []telem.TimeRange `json:"time_ranges"`
 	// Reduction reduces the samples of each channel. A read without one keeps every
 	// sample. A stride keeps samples by their stored position, so each range keeps the
 	// samples it keeps when read alone. A read cannot take a limit over more than one
 	// range.
-	Reduction telem.Reduction `json:"reduction" msgpack:"reduction"`
+	Reduction telem.Reduction `json:"reduction"`
 	// TimestampsIncluded also reads the index channels that timestamp Keys, when Keys
 	// leaves them out. A CSV read fails without it unless Keys holds every index.
-	TimestampsIncluded bool `json:"timestamps_included" msgpack:"timestamps_included"`
+	TimestampsIncluded bool `json:"timestamps_included"`
 	// Latest reads only the newest Latest samples of each channel, when it is above 0.
 	// A CSV or TDMS read takes the newest Latest rows of each index instead. A read
 	// cannot combine it with Earliest, Reduction, or more than one range.
-	Latest uint32 `json:"latest" msgpack:"latest"`
+	Latest uint32 `json:"latest"`
 	// Earliest reads only the oldest Earliest samples of each channel, when it is above
 	// 0. A CSV or TDMS read takes the oldest Earliest rows of each index instead. A
 	// read cannot combine it with Latest, Reduction, or more than one range.
-	Earliest uint32 `json:"earliest" msgpack:"earliest"`
+	Earliest uint32 `json:"earliest"`
 }
 
 // UnmarshalJSONFrom implements json.UnmarshalerFrom. It adds the time range in bounds,
@@ -755,66 +755,66 @@ type WriterMode = framer.WriterMode
 
 type WriterConfig struct {
 	// ControlSubject is an identifier for the writer.
-	ControlSubject control.Subject `json:"control_subject" msgpack:"control_subject"`
+	ControlSubject control.Subject `json:"control_subject"`
 	// Authorities is the authority to use when writing to the channels. We set this as
 	// a uint32 and not control.Authorities because MessagePack has a tough time
 	// decoding lists of uint8.
-	Authorities []uint32 `json:"authorities" msgpack:"authorities"`
+	Authorities []uint32 `json:"authorities"`
 	// Keys is keys to write to. At least one key must be provided. All keys must have
 	// the same data rate OR the same index. All Frames written to the Writer must have
 	// an array specified for each key, and all series must be the same length (i.e.
 	// calls to Frame.Even must return true).
 	//
 	// [REQUIRED]
-	Keys channel.Keys `json:"keys" msgpack:"keys"`
+	Keys channel.Keys `json:"keys"`
 	// Start marks the start of the writer's control region. When Start is zero, the
 	// region starts at the time the writer opens. If telemetry occupying a non-zero
 	// Start already exists for the provided keys, the writer fails to open.
 	//
 	// [OPTIONAL]
-	Start telem.TimeStamp `json:"start" msgpack:"start"`
+	Start telem.TimeStamp `json:"start"`
 	// AutoIndexPersistInterval is the interval at which commits to the index will be
 	// persisted. To persist every commit to guarantee minimal loss of data, set
 	// AutoIndexPersistInterval to AlwaysAutoPersist.
-	AutoIndexPersistInterval telem.TimeSpan `json:"auto_index_persist_interval" msgpack:"auto_index_persist_interval"`
+	AutoIndexPersistInterval telem.TimeSpan `json:"auto_index_persist_interval"`
 	// Mode sets the persistence and streaming mode for the writer. The default mode is
 	// WriterModePersistStream.
-	Mode framer.WriterMode `json:"mode" msgpack:"mode"`
+	Mode framer.WriterMode `json:"mode"`
 	// ErrOnUnauthorized controls whether the writer will return an error when
 	// attempting to write to a channel that it does not have authority over. In
 	// non-control scenarios, this value should be set to true. In scenarios that
 	// require control handoff, this value should be set to false.
-	ErrOnUnauthorized bool `json:"err_on_unauthorized" msgpack:"err_on_unauthorized"`
+	ErrOnUnauthorized bool `json:"err_on_unauthorized"`
 	// EnableAutoCommit determines whether the writer will automatically commit after
 	// each write. If EnableAutoCommit is true, then the writer will commit after each
 	// write, and will flush that commit to index on FS after the specified
 	// AutoIndexPersistInterval.
-	EnableAutoCommit bool `json:"enable_auto_commit" msgpack:"enable_auto_commit"`
+	EnableAutoCommit bool `json:"enable_auto_commit"`
 	// AutoIndex causes the server to generate timestamps for any index channel in the
 	// writer's Keys that is not provided in a given Write frame. The first sample in
 	// each Write call is stamped with the Core's current time, and the remaining N-1
 	// samples are spaced 1ns apart. A per-writer high-water mark guarantees the
 	// generated timestamps are strictly monotonic across Write calls and across
 	// user-provided timestamps for other index channels in the writer.
-	AutoIndex bool `json:"auto_index" msgpack:"auto_index"`
+	AutoIndex bool `json:"auto_index"`
 }
 
 // WriterRequest represents a request to write telemetry data for a set of channels.
 type WriterRequest struct {
-	Config  WriterConfig  `json:"config"  msgpack:"config"`
-	Frame   Frame         `json:"frame"   msgpack:"frame"`
-	Command WriterCommand `json:"command" msgpack:"command"`
+	Config  WriterConfig  `json:"config"`
+	Frame   Frame         `json:"frame"`
+	Command WriterCommand `json:"command"`
 }
 
 type WriterResponse struct {
-	Err        errors.Payload  `json:"err"        msgpack:"err"`
-	End        telem.TimeStamp `json:"end"        msgpack:"end"`
-	Command    WriterCommand   `json:"command"    msgpack:"command"`
-	Authorized bool            `json:"authorized" msgpack:"authorized"`
+	Err        errors.Payload  `json:"err"`
+	End        telem.TimeStamp `json:"end"`
+	Command    WriterCommand   `json:"command"`
+	Authorized bool            `json:"authorized"`
 	// Clocks holds the index channel of each group of the writer's channels, in the
 	// order of the open's keys. A client writes the time of a group under its clock.
 	// Only the open response sets it.
-	Clocks channel.Keys `json:"clocks" msgpack:"clocks"`
+	Clocks channel.Keys `json:"clocks"`
 }
 
 type WriterStream = freighter.ServerStream[WriterRequest, WriterResponse]

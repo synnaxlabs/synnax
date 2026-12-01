@@ -104,11 +104,14 @@ func resolveDetails(s *status.Status[any]) error {
 		resource.TypeProject, resource.TypeRange, resource.TypeRangeAlias,
 		resource.TypeRole, resource.TypeSchematic, resource.TypeSchematicSymbol,
 		resource.TypeStatus, resource.TypeTable, resource.TypeUser, resource.TypeView,
-		resource.TypeEthercatMaster, resource.TypeEthercatSlave,
+		resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
 		resource.TypeHTTPServer, resource.TypeLabjackDevice, resource.TypeModbusServer,
-		resource.TypeNiChassis, resource.TypeNiDevice, resource.TypeOpcuaServer,
+		resource.TypeNIChassis, resource.TypeNIDevice, resource.TypeOPCUAServer,
 		resource.TypeArcDirectory, resource.TypeSecret, resource.TypeCertificate,
-		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration:
+		resource.TypeSiftEnvironment,
+		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
+		resource.TypeMqttBroker,
+		resource.TypeKafkaCluster:
 	}
 	return err
 }
@@ -117,13 +120,13 @@ func resolveDetails(s *status.Status[any]) error {
 type SetRequest struct {
 	// Statuses are the statuses to set. A status with an owner goes to the status its
 	// owner holds, whatever key it carries. An update keeps the stored owner.
-	Statuses []status.Status[any] `json:"statuses" msgpack:"statuses"`
+	Statuses []status.Status[any] `json:"statuses"`
 }
 
 // SetResponse is a response to a SetRequest.
 type SetResponse struct {
 	// Statuses are the statuses as stored, with their resolved keys and labels.
-	Statuses []status.Status[any] `json:"statuses" msgpack:"statuses"`
+	Statuses []status.Status[any] `json:"statuses"`
 }
 
 // Set creates or updates the statuses in order. It returns a validation error if a
@@ -155,22 +158,22 @@ func (s *Service) Set(
 // SetByKeyOrNameRequest is a request to upsert a status by key or by name.
 type SetByKeyOrNameRequest struct {
 	// KeyOrName is either an existing status key or a status name to match.
-	KeyOrName string `json:"key_or_name" msgpack:"key_or_name"`
+	KeyOrName string `json:"key_or_name"`
 	// Message is the new status message.
-	Message string `json:"message" msgpack:"message"`
+	Message string `json:"message"`
 	// Variant is the new status variant.
-	Variant status.Variant `json:"variant" msgpack:"variant"`
+	Variant status.Variant `json:"variant"`
 	// Time is when the status was set. A zero time or a time later than now means now.
 	// A set older than the stored status does not replace it.
-	Time telem.TimeStamp `json:"time" msgpack:"time"`
+	Time telem.TimeStamp `json:"time"`
 }
 
 // SetByKeyOrNameResponse is a response to a SetByKeyOrNameRequest.
 type SetByKeyOrNameResponse struct {
 	// Key is the key of the upserted status.
-	Key status.Key `json:"key" msgpack:"key"`
+	Key status.Key `json:"key"`
 	// MultipleMatches reports whether multiple statuses matched by name.
-	MultipleMatches bool `json:"multiple_matches" msgpack:"multiple_matches"`
+	MultipleMatches bool `json:"multiple_matches"`
 }
 
 var _ bind.Returns = SetByKeyOrNameResponse{}
@@ -245,9 +248,9 @@ func (s *Service) Retrieve(
 // RenameRequest names the status to rename and the name to give it.
 type RenameRequest struct {
 	// Name is the new name. It must not be empty.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Key selects the status to rename.
-	Key status.Key `json:"key" msgpack:"key"`
+	Key status.Key `json:"key"`
 }
 
 // Rename renames the status.
@@ -261,7 +264,7 @@ func (s *Service) Rename(
 
 type DeleteRequest struct {
 	// Keys are the keys of the statuses to delete.
-	Keys []status.Key `json:"keys" msgpack:"keys"`
+	Keys []status.Key `json:"keys"`
 }
 
 func (s *Service) Delete(

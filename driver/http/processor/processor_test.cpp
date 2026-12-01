@@ -21,6 +21,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
 
@@ -604,17 +605,15 @@ TEST(ProcessorTest, ShutdownFailsActiveAndWaitingRequests) {
     auto proc = std::make_unique<Processor>();
     std::vector<std::pair<Response, x::errors::Error>> results;
     std::thread caller([&, p = proc.get()] { results = p->execute(reqs); });
+    x::defer::defer join([&] {
+        if (caller.joinable()) caller.join();
+    });
     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
         server->received_requests().size(),
         1,
         std::chrono::seconds(10),
         std::chrono::milliseconds(1)
     );
-    // The wait only records a failure, so keep proc alive until the caller ends.
-    if (HasFailure()) {
-        caller.join();
-        return;
-    }
     proc.reset();
     caller.join();
 
@@ -631,17 +630,15 @@ TEST(ProcessorTest, ShutdownWakesActivePoll) {
     auto proc = std::make_unique<Processor>(1 * x::telem::SECOND);
     std::pair<Response, x::errors::Error> result;
     std::thread caller([&, p = proc.get()] { result = p->execute(req); });
+    x::defer::defer join([&] {
+        if (caller.joinable()) caller.join();
+    });
     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
         server->received_requests().size(),
         1,
         std::chrono::seconds(10),
         std::chrono::milliseconds(1)
     );
-    // The wait only records a failure, so keep proc alive until the caller ends.
-    if (HasFailure()) {
-        caller.join();
-        return;
-    }
     const auto start = std::chrono::steady_clock::now();
     proc.reset();
     EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::milliseconds(300));

@@ -14,7 +14,6 @@
 #include "gtest/gtest.h"
 
 #include "x/cpp/loop/loop.h"
-#include "x/cpp/telem/code.h"
 #include "x/cpp/telem/series.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
@@ -2796,7 +2795,7 @@ TEST(SeriesCopyFrom, CopiesDataAndMetadataIntoTheReceiver) {
     Series src(std::vector<int64_t>{1, 2, 3});
     src.time_range = TimeRange(TimeStamp(100), TimeStamp(200));
     src.alignment = Alignment(1, 5);
-    Series dst(UNKNOWN_T, 0);
+    Series dst(UINT8_T, 0);
     dst.copy_from(src);
     ASSERT_EQ(dst.data_type(), INT64_T);
     ASSERT_EQ(dst.time_range, src.time_range);
@@ -2807,7 +2806,7 @@ TEST(SeriesCopyFrom, CopiesDataAndMetadataIntoTheReceiver) {
 /// @brief copy_from() should not share data with the source.
 TEST(SeriesCopyFrom, DoesNotShareDataWithTheSource) {
     Series src(std::vector<int64_t>{1, 2, 3});
-    Series dst(UNKNOWN_T, 0);
+    Series dst(UINT8_T, 0);
     dst.copy_from(src);
     src.set(0, static_cast<int64_t>(99));
     ASSERT_EQ(dst.at<int64_t>(0), 1);
@@ -2815,7 +2814,7 @@ TEST(SeriesCopyFrom, DoesNotShareDataWithTheSource) {
 
 /// @brief copy_from() should reuse the receiver's buffer across copies.
 TEST(SeriesCopyFrom, ReusesTheReceiversBufferAcrossCopies) {
-    Series dst(UNKNOWN_T, 0);
+    Series dst(UINT8_T, 0);
     dst.copy_from(Series(std::vector<int64_t>{1, 2, 3}));
     const auto *first = dst.data();
     dst.copy_from(Series(std::vector<int64_t>{7}));
@@ -2836,7 +2835,7 @@ TEST(SeriesCopyFrom, ReplacesABufferSharedViaShallowCopy) {
 /// @brief copy_from() should work with variable density types.
 TEST(SeriesCopyFrom, WorksWithVariableDensityTypes) {
     const Series src(std::vector<std::string>{"foo", "bar"});
-    Series dst(UNKNOWN_T, 0);
+    Series dst(UINT8_T, 0);
     dst.copy_from(src);
     ASSERT_EQ(dst.data_type(), STRING_T);
     ASSERT_EQ(dst.strings(), std::vector<std::string>({"foo", "bar"}));
@@ -2917,42 +2916,5 @@ TEST(SeriesTest, ClockKeptByDerivedSeries) {
     Series assigned(FLOAT32_T, 1);
     assigned = std::move(moved);
     ASSERT_EQ(assigned.clock, 5);
-}
-}
-
-namespace x::telem {
-/// @brief it should map each data type to its type code and back.
-TEST(DataTypeCodeTest, RoundTrip) {
-    const std::vector<std::pair<DataType, std::uint8_t>> codes = {
-        {UINT8_T, 1},
-        {UINT16_T, 2},
-        {UINT32_T, 3},
-        {UINT64_T, 4},
-        {INT8_T, 5},
-        {INT16_T, 6},
-        {INT32_T, 7},
-        {INT64_T, 8},
-        {FLOAT32_T, 9},
-        {FLOAT64_T, 10},
-        {TIMESTAMP_T, 11},
-        {UUID_T, 12},
-        {STRING_T, 13},
-        {BYTES_T, 14},
-        {JSON_T, 15},
-        {BOOLEAN_T, 16},
-    };
-    for (const auto &[dt, code]: codes) {
-        ASSERT_EQ(static_cast<std::uint8_t>(code_of(dt)), code);
-        ASSERT_EQ(data_type_of(code), dt);
-    }
-}
-
-/// @brief it should map a type with no code to Unknown, and a code with none to
-/// UNKNOWN_T.
-TEST(DataTypeCodeTest, Unknown) {
-    ASSERT_EQ(code_of(UNKNOWN_T), DataTypeCode::Unknown);
-    ASSERT_EQ(data_type_of(0), UNKNOWN_T);
-    ASSERT_EQ(data_type_of(17), UNKNOWN_T);
-    ASSERT_EQ(data_type_of(255), UNKNOWN_T);
 }
 }

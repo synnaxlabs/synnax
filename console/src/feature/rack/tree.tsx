@@ -221,6 +221,24 @@ const TreeItem = Tree.createItem({
           ),
         ]
       : []),
+    ...(FLAGS.typedOPCUAServers
+      ? [
+          Tree.createSource(
+            client.opcua.servers,
+            { where: { rack: { eq: Number(id.key) } } },
+            Tree.toResource("opcua_server"),
+          ),
+        ]
+      : []),
+    ...(FLAGS.typedMQTTBrokers
+      ? [
+          Tree.createSource(
+            client.mqtt.brokers,
+            { where: { rack: { eq: Number(id.key) } } },
+            Tree.toResource("mqtt_broker"),
+          ),
+        ]
+      : []),
   ],
   canDrop: (props) =>
     props.moved.every(({ id }) => DROPPABLE_TYPES.has(id.type)) &&

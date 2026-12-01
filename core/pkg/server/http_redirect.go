@@ -11,9 +11,10 @@ package server
 
 import (
 	"crypto/tls"
-	"crypto/x509"
 	"net"
 	"net/http"
+
+	"github.com/synnaxlabs/synnax/pkg/security/cert"
 )
 
 // NewHTTPRedirectBranch returns a Branch that redirects HTTP requests to HTTPS, keeping
@@ -72,14 +73,9 @@ func certCovers(cfg *tls.Config, host string) bool {
 		return false
 	}
 	c, err := cfg.GetCertificate(&tls.ClientHelloInfo{ServerName: host})
-	if err != nil || len(c.Certificate) == 0 {
+	if err != nil {
 		return false
 	}
-	leaf := c.Leaf
-	if leaf == nil {
-		if leaf, err = x509.ParseCertificate(c.Certificate[0]); err != nil {
-			return false
-		}
-	}
-	return leaf.VerifyHostname(host) == nil
+	leaf, err := cert.Leaf(c)
+	return err == nil && leaf.VerifyHostname(host) == nil
 }

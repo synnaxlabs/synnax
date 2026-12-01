@@ -213,4 +213,19 @@ var _ = Describe("Time", func() {
 		Expect(fr.Get(index.Key()).Series[0].Data).
 			To(Equal(telem.NewSeriesSecondsTSV(20, 21).Data))
 	})
+
+	It("Should send the time of a data channel beside a key that storage does not hold",
+		func(ctx SpecContext) {
+			unknown := channel.NewKey(data.Key().Lease(), 0xFFFFD)
+			_, res := stream(relay.StreamerConfig{
+				Keys: channel.Keys{unknown, data.Key()},
+			})
+			w := MustOpen(node.Framer.OpenWriter(ctx, writer.Config{
+				Keys:  both,
+				Start: 10 * telem.SecondTS,
+			}))
+			write(w, telem.NewSeriesSecondsTSV(10, 11))
+			Expect(receive(res).KeysSlice()).To(ConsistOf(index.Key(), data.Key()))
+		},
+	)
 })

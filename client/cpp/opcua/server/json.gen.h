@@ -68,6 +68,9 @@ inline Connection Connection::parse(x::json::Parser parser) {
             "session_timeout",
             ::x::telem::TimeSpan(1200000000000)
         ),
+        .read_node_timeout = parser.field<std::optional<::x::telem::TimeSpan>>(
+            "read_node_timeout"
+        ),
     };
 }
 
@@ -79,11 +82,14 @@ inline x::json::json Connection::to_json() const {
     j["client_timeout"] = this->client_timeout.nanoseconds();
     j["secure_channel_lifetime"] = this->secure_channel_lifetime.nanoseconds();
     j["session_timeout"] = this->session_timeout.nanoseconds();
+    if (this->read_node_timeout.has_value())
+        j["read_node_timeout"] = this->read_node_timeout->nanoseconds();
     return j;
 }
 
 inline Read Read::parse(x::json::Parser parser) {
     return Read{
+        .key = parser.field<std::string>("key"),
         .node = parser.required_field<std::string>("node"),
         .field = parser.field<std::string>("field", ""),
         .index = parser.required_field<::synnax::channel::Key>("index"),
@@ -93,6 +99,7 @@ inline Read Read::parse(x::json::Parser parser) {
 
 inline x::json::json Read::to_json() const {
     x::json::json j = x::json::json::object();
+    j["key"] = this->key;
     j["node"] = this->node;
     j["field"] = this->field;
     j["index"] = this->index;
@@ -102,6 +109,7 @@ inline x::json::json Read::to_json() const {
 
 inline Write Write::parse(x::json::Parser parser) {
     return Write{
+        .key = parser.field<std::string>("key"),
         .node = parser.required_field<std::string>("node"),
         .channel = parser.required_field<::synnax::channel::Key>("channel"),
     };
@@ -109,6 +117,7 @@ inline Write Write::parse(x::json::Parser parser) {
 
 inline x::json::json Write::to_json() const {
     x::json::json j = x::json::json::object();
+    j["key"] = this->key;
     j["node"] = this->node;
     j["channel"] = this->channel;
     return j;
@@ -133,11 +142,20 @@ inline x::json::json StatusDetails::to_json() const {
 inline Server Server::parse(x::json::Parser parser) {
     return Server{
         .key = parser.field<Key>("key", x::uuid::create()),
-        .rack = parser.field<::synnax::rack::Key>("rack"),
+        .rack = parser.required_field<::synnax::rack::Key>("rack"),
         .name = parser.required_field<std::string>("name"),
         .connection = parser.field<Connection>("connection"),
         .reads = parser.field<std::vector<Read>>("reads", std::vector<Read>{}),
         .writes = parser.field<std::vector<Write>>("writes", std::vector<Write>{}),
+        .unresolved =
+            [&] {
+                std::vector<Unresolved> result;
+                if (parser.has("unresolved"))
+                    parser.iter("unresolved", [&result](x::json::Parser &p) {
+                        result.push_back(parse_unresolved(p));
+                    });
+                return result;
+            }(),
         .status = parser.field<std::optional<Status>>("status"),
     };
 }
@@ -150,6 +168,12 @@ inline x::json::json Server::to_json() const {
     j["connection"] = this->connection.to_json();
     j["reads"] = x::json::to_array(this->reads);
     j["writes"] = x::json::to_array(this->writes);
+    {
+        auto arr = x::json::json::array();
+        for (const auto &item: this->unresolved)
+            arr.push_back(::synnax::opcua::server::to_json(item));
+        j["unresolved"] = arr;
+    }
     if (this->status.has_value()) j["status"] = this->status->to_json();
     return j;
 }
@@ -211,12 +235,28 @@ inline x::json::json Where::to_json() const {
 inline Cursor Cursor::parse(x::json::Parser parser) {
     return Cursor{
         .key = parser.field<Key>("key"),
+        .name = parser.field<std::optional<std::string>>("name"),
     };
 }
 
 inline x::json::json Cursor::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key.to_json();
+    if (this->name.has_value()) j["name"] = *this->name;
+    return j;
+}
+
+inline Order Order::parse(x::json::Parser parser) {
+    return Order{
+        .field = parser.field<std::string>("field"),
+        .descending = parser.field<bool>("descending", false),
+    };
+}
+
+inline x::json::json Order::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["field"] = this->field;
+    j["descending"] = this->descending;
     return j;
 }
 
@@ -224,6 +264,7 @@ inline RetrieveRequest RetrieveRequest::parse(x::json::Parser parser) {
     return RetrieveRequest{
         .where = parser.field<std::optional<Where>>("where"),
         .search_term = parser.field<std::string>("search_term", ""),
+        .order = parser.field<std::optional<Order>>("order"),
         .after = parser.field<std::optional<Cursor>>("after"),
         .limit = parser.field<std::optional<std::uint32_t>>("limit"),
         .include_status = parser.field<bool>("include_status", false),
@@ -234,6 +275,7 @@ inline x::json::json RetrieveRequest::to_json() const {
     x::json::json j = x::json::json::object();
     if (this->where.has_value()) j["where"] = this->where->to_json();
     j["search_term"] = this->search_term;
+    if (this->order.has_value()) j["order"] = this->order->to_json();
     if (this->after.has_value()) j["after"] = this->after->to_json();
     if (this->limit.has_value()) j["limit"] = *this->limit;
     j["include_status"] = this->include_status;
@@ -282,7 +324,9 @@ inline x::json::json UsernameAuth::to_json() const {
 
 inline CertificateAuth CertificateAuth::parse(x::json::Parser parser) {
     CertificateAuth result;
-    result.certificate = parser.field<::synnax::certificate::Key>("certificate");
+    result.certificate = parser.required_field<::synnax::certificate::Key>(
+        "certificate"
+    );
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -308,7 +352,9 @@ inline x::json::json FirstUseServerTrust::to_json() const {
 
 inline PinnedServerTrust PinnedServerTrust::parse(x::json::Parser parser) {
     PinnedServerTrust result;
-    result.certificate = parser.field<::synnax::certificate::Key>("certificate");
+    result.certificate = parser.required_field<::synnax::certificate::Key>(
+        "certificate"
+    );
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -372,6 +418,34 @@ inline x::json::json SignAndEncryptSecurity::to_json() const {
     if (const auto parent = SecuredChannel::to_json(); parent.is_object())
         j.update(parent);
     j["mode"] = this->mode;
+    return j;
+}
+
+inline ReadUnresolved ReadUnresolved::parse(x::json::Parser parser) {
+    ReadUnresolved result;
+    static_cast<Read &>(result) = Read::parse(parser);
+    result.kind = parser.field<std::string>("kind");
+    return result;
+}
+
+inline x::json::json ReadUnresolved::to_json() const {
+    x::json::json j = x::json::json::object();
+    if (const auto parent = Read::to_json(); parent.is_object()) j.update(parent);
+    j["kind"] = this->kind;
+    return j;
+}
+
+inline WriteUnresolved WriteUnresolved::parse(x::json::Parser parser) {
+    WriteUnresolved result;
+    static_cast<Write &>(result) = Write::parse(parser);
+    result.kind = parser.field<std::string>("kind");
+    return result;
+}
+
+inline x::json::json WriteUnresolved::to_json() const {
+    x::json::json j = x::json::json::object();
+    if (const auto parent = Write::to_json(); parent.is_object()) j.update(parent);
+    j["kind"] = this->kind;
     return j;
 }
 
@@ -442,6 +516,18 @@ inline Security parse_security(x::json::Parser parser) {
 }
 
 inline x::json::json to_json(const Security &value) {
+    return std::visit([](const auto &v) { return v.to_json(); }, value);
+}
+
+inline Unresolved parse_unresolved(x::json::Parser parser) {
+    const auto discriminator = parser.field<std::string>("kind");
+    if (discriminator == "read") return ReadUnresolved::parse(parser);
+    if (discriminator == "write") return WriteUnresolved::parse(parser);
+    parser.field_err("kind", "unknown Unresolved kind: " + discriminator);
+    return {};
+}
+
+inline x::json::json to_json(const Unresolved &value) {
     return std::visit([](const auto &v) { return v.to_json(); }, value);
 }
 

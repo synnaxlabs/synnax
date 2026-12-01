@@ -24,6 +24,8 @@
 #include "driver/rack/status/status.h"
 #include "driver/secret/secret.h"
 #include "driver/serial/serial.h"
+#include "driver/tcp/tcp.h"
+#include "driver/udp/udp.h"
 #include "driver/version/version.h"
 
 namespace driver::rack {
@@ -164,7 +166,19 @@ void configure_http(const Config &config, FactoryList &factories) {
 
 void configure_serial(const Config &config, FactoryList &factories) {
     configure_integration(config, factories, serial::INTEGRATION_NAME, []() {
-        return std::make_unique<serial::Factory>();
+        return serial::create_factory();
+    });
+}
+
+void configure_tcp(const Config &config, FactoryList &factories) {
+    configure_integration(config, factories, tcp::INTEGRATION_NAME, []() {
+        return tcp::create_factory();
+    });
+}
+
+void configure_udp(const Config &config, FactoryList &factories) {
+    configure_integration(config, factories, udp::INTEGRATION_NAME, []() {
+        return udp::create_factory();
     });
 }
 
@@ -187,6 +201,8 @@ std::unique_ptr<task::Factory> Config::new_factory(
     configure_file(*this, factories);
     configure_modbus(*this, factories);
     configure_serial(*this, factories);
+    configure_tcp(*this, factories);
+    configure_udp(*this, factories);
     return std::make_unique<task::MultiFactory>(std::move(factories));
 }
 }

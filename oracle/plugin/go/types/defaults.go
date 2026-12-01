@@ -710,7 +710,7 @@ func enumConstRef(
 ) string {
 	_, enumRef, _ := resolution.Dealias(typeRef, data.table)
 	enumType := stripPointer(data.resolver.ResolveTypeRef(enumRef, data.ctx))
-	return enumType + naming.ToPascalCase(ev.Variant.Name)
+	return enumType + naming.GetEnumValueName(ev.Variant)
 }
 
 // constraintCheckData describes a single @validate constraint assertion emitted by a
@@ -718,15 +718,20 @@ func enumConstRef(
 type constraintCheckData struct {
 	GoName    string
 	FieldName string
-	// Kind selects the assertion form: non_empty_string, min_len, max_len, pattern
-	// (string), min_bytes (bytes), non_empty_slice (list), non_zero (numeric or uuid),
-	// or ge, le, lt (numeric).
+	// Kind selects the assertion form: non_empty_string, min_len, max_len, max_bytes,
+	// pattern (string), min_bytes (bytes), non_empty_slice, min_items, unique,
+	// increasing (list), non_zero
+	// (numeric or uuid), or ge, le, lt (numeric).
 	Kind string
 	// Arg is the length or numeric threshold literal for the kinds that take one, the
 	// Go name of the compared field for lt, or the regex var for pattern.
 	Arg string
 	// Message is the quoted error message of an lt or pattern check.
 	Message string
+	// KeyGo is the Go name of the item field that a unique or increasing check
+	// compares. Arg holds its wire name. An increasing check of number items has
+	// neither.
+	KeyGo string
 	// Opens and Closes mark the first and last checks of an optional field, which the
 	// template wraps in one nil guard.
 	Opens, Closes bool
@@ -767,9 +772,7 @@ func goConstraintChecks(
 	var checks []constraintCheckData
 	switch {
 	case validation.IsList(field.Type):
-		if required {
-			checks = append(checks, check("non_empty_slice", ""))
-		}
+		checks = listChecks(field, rules, required, check, data.table)
 	case base == "uuid":
 		if required {
 			checks = append(checks, check("non_zero", ""))
@@ -781,10 +784,85 @@ func goConstraintChecks(
 	}
 	if resolution.IsNumberPrimitive(base) {
 		checks = append(checks, numberChecks(rules, required, check)...)
+		if rules.MultipleOf != nil {
+			checks = append(
+				checks,
+				check("multiple_of", numberLiteral(rules.MultipleOf)),
+			)
+		}
 	}
 	if field.Optional && len(checks) > 0 {
 		checks[0].Opens = true
 		checks[len(checks)-1].Closes = true
+	}
+	return checks
+}
+
+// listChecks returns the length, unique, and increasing checks of a list field.
+// required reports whether the field must be non-empty.
+func listChecks(
+	field resolution.Field,
+	rules *validation.Rules,
+	required bool,
+	check constraintCheck,
+	table *resolution.Table,
+) []constraintCheckData {
+	var checks []constraintCheckData
+	switch {
+	case rules.MinLength != nil && *rules.MinLength > 1:
+		checks = append(
+			checks,
+			check("min_items", strconv.FormatInt(*rules.MinLength, 10)),
+		)
+	case required, rules.MinLength != nil && *rules.MinLength == 1:
+		checks = append(checks, check("non_empty_slice", ""))
+	}
+	checks = append(checks, uniqueChecks(field, rules, check, table)...)
+	if rules.Increasing == nil {
+		return checks
+	}
+	chk := check("increasing", "")
+	if key := *rules.Increasing; key != "" {
+		item, _ := field.Type.TypeArgs[0].Resolve(table)
+		if f, ok := lo.Find(
+			resolution.UnifiedFields(item, table),
+			func(f resolution.Field) bool { return f.Name == key },
+		); ok {
+			chk.Arg = casing.FieldSnake(f.Name)
+			chk.KeyGo = naming.GetFieldName(f)
+		}
+	}
+	return append(checks, chk)
+}
+
+// uniqueChecks returns a check of a list field for each of its unique rules. The
+// analyzer ensures that each key names a field of the item struct.
+func uniqueChecks(
+	field resolution.Field,
+	rules *validation.Rules,
+	check constraintCheck,
+	table *resolution.Table,
+) []constraintCheckData {
+	if len(rules.Unique) == 0 || len(field.Type.TypeArgs) == 0 {
+		return nil
+	}
+	item, ok := field.Type.TypeArgs[0].Resolve(table)
+	if !ok {
+		return nil
+	}
+	fields := resolution.UnifiedFields(item, table)
+	var checks []constraintCheckData
+	for _, name := range rules.Unique {
+		key, ok := lo.Find(
+			fields,
+			func(f resolution.Field) bool { return f.Name == name },
+		)
+		if !ok {
+			continue
+		}
+		chk := check("unique", casing.FieldSnake(key.Name))
+		chk.KeyGo = naming.GetFieldName(key)
+		checks = append(checks, chk)
 	}
 	return checks
 }
@@ -835,20 +913,38 @@ func goLessThanCheck(
 	}, true
 }
 
-// goPatternCheck returns the check of the pattern rule that field sets for Go. parent
-// is the field that field restates a default of, or nil. A restated field that keeps
-// its parent's rule has no check, since the embedded parent's Validate checks it.
+// goPattern returns the pattern rule that field sets for Go: its @go validate pattern,
+// or else the @validate pattern of the field and its type chain.
+func goPattern(field resolution.Field, table *resolution.Table) *validation.Match {
+	if m := validation.Matches(field.Domains, "go"); m != nil {
+		return m
+	}
+	rules := validation.FieldRules(field, table)
+	if rules.Pattern == nil {
+		return nil
+	}
+	m := &validation.Match{Pattern: *rules.Pattern}
+	if rules.PatternMessage != nil {
+		m.Message = *rules.PatternMessage
+	}
+	return m
+}
+
+// goPatternCheck returns the check of the pattern rule that field sets for Go, which an
+// optional field passes when absent. parent is the field that field restates a default
+// of, or nil. A restated field that keeps its parent's rule has no check, since the
+// embedded parent's Validate checks it.
 func goPatternCheck(
 	field resolution.Field,
 	parent *resolution.Field,
 	data *templateData,
 ) (constraintCheckData, bool) {
-	m := validation.Matches(field.Domains, "go")
+	m := goPattern(field, data.table)
 	if m == nil {
 		return constraintCheckData{}, false
 	}
 	if parent != nil {
-		if inherited := validation.Matches(parent.Domains, "go"); inherited != nil &&
+		if inherited := goPattern(*parent, data.table); inherited != nil &&
 			*inherited == *m {
 			return constraintCheckData{}, false
 		}
@@ -864,6 +960,9 @@ func goPatternCheck(
 		Kind:      "pattern",
 		Arg:       data.patternVar(m.Pattern),
 		Message:   strconv.Quote(message),
+		Opens:     field.Optional,
+		Closes:    field.Optional,
+		Deref:     field.Optional,
 	}, true
 }
 
@@ -889,6 +988,12 @@ func stringChecks(
 		checks = append(
 			checks,
 			check("max_len", strconv.FormatInt(*rules.MaxLength, 10)),
+		)
+	}
+	if rules.MaxBytes != nil {
+		checks = append(
+			checks,
+			check("max_bytes", strconv.FormatInt(*rules.MaxBytes, 10)),
 		)
 	}
 	return checks
@@ -998,7 +1103,7 @@ func validateHasOwn(f resolution.Field, data *templateData) bool {
 	}
 	return len(goConstraintChecks(f, false, probe)) > 0 ||
 		validation.LessThan(f.Domains, "go") != nil ||
-		validation.Matches(f.Domains, "go") != nil
+		goPattern(f, data.table) != nil
 }
 
 // methodRule selects the types that emit a recursive method.

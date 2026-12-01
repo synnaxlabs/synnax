@@ -1,7 +1,7 @@
 ---
 name: eb-review
 description: >-
-  Process and hard rules for a fast software quality audit of work this session just
+  Process and rules for a fast software quality audit of work this session just
   produced, or of a solution being proposed before it is built. Use when asked to go
   back and review your changes, to check whether an approach holds up, or to audit a
   plan before implementing it. Runs nine fixed lenses: complexity cost, naming,
@@ -98,8 +98,9 @@ report says what changed and why.
 Quick review is quick because of what it does not do.
 
 - **Read and grep freely.** Mandatory reading: the touched files in full, plus the
-  `AGENTS.md` and `docs/claude/toolchains/<language>.md` for every area touched. Lens 3
-  is worthless without them. Targeted grep for callers, prior art, and the nearest
+  `AGENTS.md` and `docs/agents/toolchains/<language>.md` for every area touched. Lens 3
+  is worthless without them. A plan review also reads the design principles that root
+  `AGENTS.md` lists by file. Targeted grep for callers, prior art, and the nearest
   analog is in bounds.
 - **No subagent fan-out by default.** Full parallel inventories are `code-review`'s cost
   profile. On a substantial body of code fan-out is allowed, but the report states why
