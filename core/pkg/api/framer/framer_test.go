@@ -1307,5 +1307,37 @@ var _ = Describe("Framer", func() {
 					To(Equal([]channel.Key{data.Key()}))
 			},
 		)
+
+		It(
+			"Should stream a key update's channel untimed when its index is denied",
+			func(
+				ctx SpecContext,
+			) {
+				other := createVirtual(ctx)
+				sCtx := readerCtx(ctx, other, data)
+				client, server := freightertestutil.NewStreams[
+					apiframer.StreamerRequest,
+					apiframer.StreamerResponse,
+				](sCtx)
+				done := make(chan error, 1)
+				go func() { done <- apiSvc.Stream(sCtx, server) }()
+				DeferCleanup(func() {
+					Expect(client.CloseSend()).To(Succeed())
+					Eventually(done).WithTimeout(5 * time.Second).Should(Receive())
+				})
+				Expect(client.Send(apiframer.StreamerRequest{
+					Keys: channel.Keys{other.Key()},
+				})).To(Succeed())
+				Expect(MustSucceed(client.Receive()).Frame.Empty()).To(BeTrue())
+				Expect(client.Send(apiframer.StreamerRequest{
+					Keys:         channel.Keys{other.Key(), data.Key()},
+					AckRequested: true,
+				})).To(Succeed())
+				Expect(MustSucceed(client.Receive()).Ack).To(BeTrue())
+				write(ctx, 10*telem.SecondTS)
+				Expect(MustSucceed(client.Receive()).Frame.KeysSlice()).
+					To(Equal([]channel.Key{data.Key()}))
+			},
+		)
 	})
 })
