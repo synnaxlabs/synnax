@@ -214,7 +214,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 			)
 		})
 
-		It("Should keep the base rules on a field that a flattened variant restates", func() {
+		It("Should keep base rules on a restated flattened variant field", func() {
 			source := `
 				@cpp output "x/cpp/thing"
 
