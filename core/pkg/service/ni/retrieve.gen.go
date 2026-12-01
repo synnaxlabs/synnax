@@ -12,6 +12,7 @@
 package ni
 
 import (
+	"context"
 	"strconv"
 	"uuid"
 
@@ -530,7 +531,12 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, AnalogReadConfig] 
 					}
 				}
 			},
-			Retarget: func(e *AnalogReadConfig, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *AnalogReadConfig,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i5 := range e.Channels {
 					switch v6 := e.Channels[i5].Variant.(type) {
 					case AIVoltageChannel:
@@ -685,6 +691,7 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, AnalogReadConfig] 
 						e.Channels[i5].Variant = v6
 					}
 				}
+				return nil
 			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, AnalogReadConfig, device.Key]{
@@ -1193,7 +1200,12 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, AnalogReadConfig] 
 					}
 				}
 			},
-			Retarget: func(e *AnalogReadConfig, to map[device.Key]device.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *AnalogReadConfig,
+				to map[device.Key]device.Key,
+			) error {
 				for i5 := range e.Channels {
 					switch v6 := e.Channels[i5].Variant.(type) {
 					case AIVoltageChannel:
@@ -1348,6 +1360,7 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, AnalogReadConfig] 
 						e.Channels[i5].Variant = v6
 					}
 				}
+				return nil
 			},
 		}),
 	}
@@ -1559,7 +1572,12 @@ func counterReadConfigReferences() []gorp.Reference[uuid.UUID, CounterReadConfig
 					}
 				}
 			},
-			Retarget: func(e *CounterReadConfig, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *CounterReadConfig,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i5 := range e.Channels {
 					switch v6 := e.Channels[i5].Variant.(type) {
 					case CIFrequencyChannel:
@@ -1619,6 +1637,7 @@ func counterReadConfigReferences() []gorp.Reference[uuid.UUID, CounterReadConfig
 						e.Channels[i5].Variant = v6
 					}
 				}
+				return nil
 			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, CounterReadConfig, device.Key]{
@@ -1823,7 +1842,12 @@ func counterReadConfigReferences() []gorp.Reference[uuid.UUID, CounterReadConfig
 					}
 				}
 			},
-			Retarget: func(e *CounterReadConfig, to map[device.Key]device.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *CounterReadConfig,
+				to map[device.Key]device.Key,
+			) error {
 				for i5 := range e.Channels {
 					switch v6 := e.Channels[i5].Variant.(type) {
 					case CIFrequencyChannel:
@@ -1883,6 +1907,7 @@ func counterReadConfigReferences() []gorp.Reference[uuid.UUID, CounterReadConfig
 						e.Channels[i5].Variant = v6
 					}
 				}
+				return nil
 			},
 		}),
 	}
@@ -1908,10 +1933,16 @@ func analogWriteConfigReferences() []gorp.Reference[uuid.UUID, AnalogWriteConfig
 					e.Device = ""
 				}
 			},
-			Retarget: func(e *AnalogWriteConfig, to map[device.Key]device.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *AnalogWriteConfig,
+				to map[device.Key]device.Key,
+			) error {
 				if t, ok := to[e.Device]; ok {
 					e.Device = t
 				}
+				return nil
 			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, AnalogWriteConfig, channel.Key]{
@@ -1973,7 +2004,12 @@ func analogWriteConfigReferences() []gorp.Reference[uuid.UUID, AnalogWriteConfig
 					}
 				}
 			},
-			Retarget: func(e *AnalogWriteConfig, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *AnalogWriteConfig,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i5 := range e.Channels {
 					switch v6 := e.Channels[i5].Variant.(type) {
 					case AOCurrentChannel:
@@ -1988,6 +2024,7 @@ func analogWriteConfigReferences() []gorp.Reference[uuid.UUID, AnalogWriteConfig
 						e.Channels[i5].Variant = v6
 					}
 				}
+				return nil
 			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, AnalogWriteConfig, channel.Key]{
@@ -2049,7 +2086,12 @@ func analogWriteConfigReferences() []gorp.Reference[uuid.UUID, AnalogWriteConfig
 					}
 				}
 			},
-			Retarget: func(e *AnalogWriteConfig, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *AnalogWriteConfig,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i5 := range e.Channels {
 					switch v6 := e.Channels[i5].Variant.(type) {
 					case AOCurrentChannel:
@@ -2064,6 +2106,7 @@ func analogWriteConfigReferences() []gorp.Reference[uuid.UUID, AnalogWriteConfig
 						e.Channels[i5].Variant = v6
 					}
 				}
+				return nil
 			},
 		}),
 	}
@@ -2089,10 +2132,16 @@ func digitalReadConfigReferences() []gorp.Reference[uuid.UUID, DigitalReadConfig
 					e.Device = ""
 				}
 			},
-			Retarget: func(e *DigitalReadConfig, to map[device.Key]device.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *DigitalReadConfig,
+				to map[device.Key]device.Key,
+			) error {
 				if t, ok := to[e.Device]; ok {
 					e.Device = t
 				}
+				return nil
 			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, DigitalReadConfig, channel.Key]{
@@ -2128,12 +2177,18 @@ func digitalReadConfigReferences() []gorp.Reference[uuid.UUID, DigitalReadConfig
 					}
 				}
 			},
-			Retarget: func(e *DigitalReadConfig, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *DigitalReadConfig,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i3 := range e.Channels {
 					if t, ok := to[e.Channels[i3].Channel]; ok {
 						e.Channels[i3].Channel = t
 					}
 				}
+				return nil
 			},
 		}),
 	}
@@ -2159,10 +2214,16 @@ func digitalWriteConfigReferences() []gorp.Reference[uuid.UUID, DigitalWriteConf
 					e.Device = ""
 				}
 			},
-			Retarget: func(e *DigitalWriteConfig, to map[device.Key]device.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *DigitalWriteConfig,
+				to map[device.Key]device.Key,
+			) error {
 				if t, ok := to[e.Device]; ok {
 					e.Device = t
 				}
+				return nil
 			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, DigitalWriteConfig, channel.Key]{
@@ -2198,12 +2259,18 @@ func digitalWriteConfigReferences() []gorp.Reference[uuid.UUID, DigitalWriteConf
 					}
 				}
 			},
-			Retarget: func(e *DigitalWriteConfig, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *DigitalWriteConfig,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i3 := range e.Channels {
 					if t, ok := to[e.Channels[i3].CmdChannel]; ok {
 						e.Channels[i3].CmdChannel = t
 					}
 				}
+				return nil
 			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, DigitalWriteConfig, channel.Key]{
@@ -2239,12 +2306,18 @@ func digitalWriteConfigReferences() []gorp.Reference[uuid.UUID, DigitalWriteConf
 					}
 				}
 			},
-			Retarget: func(e *DigitalWriteConfig, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *DigitalWriteConfig,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i3 := range e.Channels {
 					if t, ok := to[e.Channels[i3].StateChannel]; ok {
 						e.Channels[i3].StateChannel = t
 					}
 				}
+				return nil
 			},
 		}),
 	}

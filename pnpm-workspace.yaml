@@ -156,10 +156,8 @@ catalog:
   algoliasearch: ^5.65.0
   astro: ^7.4.13
   astro-seo: ^1.2.0
-  async-mutex: ^0.5.0
   # Pinned: a compiler upgrade can change what gets memoized.
   babel-plugin-react-compiler: 1.0.0
-  clsx: ^2.1.1
   compromise: ^14.20.0
   compromise-dates: ^3.11.0
   d3-scale: ^4.0.3
@@ -187,7 +185,6 @@ catalog:
   mathjs: ^15.2.0
   mdast-util-gfm: ^3.1.0
   mdast-util-to-markdown: ^2.2.3
-  nanoid: ^6.0.2
   playwright: ^1.65.1
   pluralize: ^8.0.0
   postcss: ^8.5.30
