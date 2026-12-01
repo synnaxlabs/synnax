@@ -68,8 +68,6 @@ describe("length", () => {
     });
   });
 
-  // Each text decodes to fewer bytes than it has characters, so a bound that counted
-  // the text would give the wrong result.
   describe("when", () => {
     it("should skip the check when it returns false", () => {
       const schema = z.string().check(zod.minLength(4, { when: zod.filled }));
@@ -85,6 +83,8 @@ describe("length", () => {
     });
   });
 
+  // Each text decodes to fewer bytes than it has characters, so a bound that counted
+  // the text would give the wrong result.
   describe("minBytes", () => {
     const schema = binary.bytesZ.check(zod.minBytes(3));
 
