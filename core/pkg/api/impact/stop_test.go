@@ -81,8 +81,7 @@ var _ = Describe("Running task deletes", Ordered, func() {
 		return ch.Key()
 	}
 	// createRunningTask creates a task that reads ch and reports running, on a new
-	// rack,
-	// because the rack monitor marks the tasks of a silent rack as not running.
+	// rack, because the rack monitor marks the tasks of a silent rack as not running.
 	createRunningTask := func(ctx SpecContext, ch channel.Key) task.Task {
 		GinkgoHelper()
 		r := rack.Rack{Name: "Driver"}
