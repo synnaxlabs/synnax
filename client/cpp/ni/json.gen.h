@@ -299,7 +299,7 @@ inline x::json::json BaseAOChannel::to_json() const {
 }
 
 inline DIChannel DIChannel::parse(x::json::Parser parser) {
-    return DIChannel{
+    DIChannel result{
         .key = parser.field<std::string>("key", x::uuid::create().to_string()),
         .name = parser.field<std::string>("name", ""),
         .disabled = parser.field<bool>("disabled", false),
@@ -310,6 +310,9 @@ inline DIChannel DIChannel::parse(x::json::Parser parser) {
         .port = parser.field<std::uint16_t>("port", 0),
         .line = parser.field<std::uint8_t>("line", 0),
     };
+    if (!parser.field_has_err("line") && result.line > 31)
+        parser.field_err("line", "must be less than or equal to 31");
+    return result;
 }
 
 inline x::json::json DIChannel::to_json() const {
@@ -324,7 +327,7 @@ inline x::json::json DIChannel::to_json() const {
 }
 
 inline DOChannel DOChannel::parse(x::json::Parser parser) {
-    return DOChannel{
+    DOChannel result{
         .key = parser.field<std::string>("key", x::uuid::create().to_string()),
         .disabled = parser.field<bool>("disabled", false),
         .cmd_channel = parser.field<::synnax::channel::Key>(
@@ -340,6 +343,9 @@ inline DOChannel DOChannel::parse(x::json::Parser parser) {
         .port = parser.field<std::uint16_t>("port", 0),
         .line = parser.field<std::uint8_t>("line", 0),
     };
+    if (!parser.field_has_err("line") && result.line > 31)
+        parser.field_err("line", "must be less than or equal to 31");
+    return result;
 }
 
 inline x::json::json DOChannel::to_json() const {
@@ -422,6 +428,8 @@ inline WriteConfig WriteConfig::parse(x::json::Parser parser) {
         "state_rate",
         ::x::telem::Rate(10)
     );
+    if (!parser.field_has_err("state_rate") && result.state_rate.hz() <= 0)
+        parser.field_err("state_rate", "must be greater than 0");
     return result;
 }
 
@@ -1618,6 +1626,16 @@ inline CIFrequencyChannel CIFrequencyChannel::parse(x::json::Parser parser) {
     result.divisor = parser.field<std::uint32_t>("divisor", 4);
     result.terminal = parser.field<std::string>("terminal", "");
     result.type = parser.field<std::string>("type");
+    if (!parser.field_has_err("meas_time") && result.meas_time.nanoseconds() < 1)
+        parser.field_err("meas_time", "must be greater than or equal to 1ns");
+    if (!parser.field_has_err("meas_time") &&
+        result.meas_time.nanoseconds() > 9007199254740991)
+        parser.field_err(
+            "meas_time",
+            "must be less than or equal to 104d 5h 59m 59s 254ms 740µs 991ns"
+        );
+    if (!parser.field_has_err("divisor") && result.divisor < 1)
+        parser.field_err("divisor", "must be greater than or equal to 1");
     return result;
 }
 
@@ -1681,6 +1699,16 @@ inline CIPeriodChannel CIPeriodChannel::parse(x::json::Parser parser) {
     result.divisor = parser.field<std::uint32_t>("divisor", 4);
     result.terminal = parser.field<std::string>("terminal", "");
     result.type = parser.field<std::string>("type");
+    if (!parser.field_has_err("meas_time") && result.meas_time.nanoseconds() < 1)
+        parser.field_err("meas_time", "must be greater than or equal to 1ns");
+    if (!parser.field_has_err("meas_time") &&
+        result.meas_time.nanoseconds() > 9007199254740991)
+        parser.field_err(
+            "meas_time",
+            "must be less than or equal to 104d 5h 59m 59s 254ms 740µs 991ns"
+        );
+    if (!parser.field_has_err("divisor") && result.divisor < 1)
+        parser.field_err("divisor", "must be greater than or equal to 1");
     return result;
 }
 
@@ -1848,6 +1876,8 @@ CIVelocityAngularChannel::parse(x::json::Parser parser) {
         ::x::spatial::ClosedBounds{.lower = 0, .upper = 1}
     );
     result.type = parser.field<std::string>("type");
+    if (!parser.field_has_err("pulses_per_rev") && result.pulses_per_rev < 1)
+        parser.field_err("pulses_per_rev", "must be greater than or equal to 1");
     return result;
 }
 
@@ -1913,6 +1943,8 @@ CIPositionAngularChannel::parse(x::json::Parser parser) {
     result.terminal_a = parser.field<std::string>("terminal_a", "");
     result.terminal_b = parser.field<std::string>("terminal_b", "");
     result.type = parser.field<std::string>("type");
+    if (!parser.field_has_err("pulses_per_rev") && result.pulses_per_rev < 1)
+        parser.field_err("pulses_per_rev", "must be greater than or equal to 1");
     return result;
 }
 
@@ -1993,6 +2025,8 @@ inline AOFuncGenChannel AOFuncGenChannel::parse(x::json::Parser parser) {
     result.amplitude = parser.field<double>("amplitude", 0);
     result.offset = parser.field<double>("offset", 0);
     result.type = parser.field<std::string>("type");
+    if (!parser.field_has_err("frequency") && result.frequency <= 0)
+        parser.field_err("frequency", "must be greater than 0");
     return result;
 }
 
