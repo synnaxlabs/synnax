@@ -111,7 +111,7 @@ public:
             .ir = static_cast<const ir::IR &>(this->program),
             .channels = digests
         };
-        this->node_state = std::make_shared<state::State>(
+        auto [opened_state, open_err] = state::State::open(
             state_cfg,
             this->channel_state,
             str_st,
@@ -119,6 +119,8 @@ public:
             var_st,
             errors::noop_handler
         );
+        if (open_err) throw std::runtime_error(open_err.message());
+        this->node_state = std::move(opened_state);
 
         auto time_mod = std::make_shared<stl::time::Module>(
             str_st,
@@ -204,6 +206,9 @@ public:
     ) {
         timestamps.alignment = this->alignment;
         data.alignment = this->alignment;
+        // The Core and the bus stamp both series with the clock of the index.
+        timestamps.clock = index_key;
+        data.clock = index_key;
         this->alignment += x::telem::Alignment(data.size());
         x::telem::Frame fr(2);
         fr.emplace(index_key, std::move(timestamps));

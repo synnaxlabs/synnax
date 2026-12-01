@@ -14,6 +14,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"fmt"
 	"slices"
 
 	"github.com/synnaxlabs/alamos"
@@ -23,10 +24,15 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	svcauth "github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
@@ -34,6 +40,7 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -82,6 +89,23 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Errors *errors.Codec
+	// User retrieves the user that names a writer opened without a subject name.
+	//
+	// [REQUIRED]
+	User *user.Service
+	// APIKey retrieves the API key that names a writer opened without a subject name.
+	//
+	// [REQUIRED]
+	APIKey *apikey.Service
+	// Password retrieves the username that names a writer opened without a subject
+	// name.
+	//
+	// [REQUIRED]
+	Password *password.Service
+	// Rack retrieves the rack that names a writer opened without a subject name.
+	//
+	// [REQUIRED]
+	Rack *rack.Service
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -95,6 +119,10 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.RBAC = override.Nil(c.RBAC, other.RBAC)
 	c.Records = override.Nil(c.Records, other.Records)
 	c.Errors = override.Nil(c.Errors, other.Errors)
+	c.User = override.Nil(c.User, other.User)
+	c.APIKey = override.Nil(c.APIKey, other.APIKey)
+	c.Password = override.Nil(c.Password, other.Password)
+	c.Rack = override.Nil(c.Rack, other.Rack)
 	return c
 }
 
@@ -106,6 +134,10 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("channel", c.Channel)
 	v.NotNil("rbac", c.RBAC)
 	v.NotNil("errors", c.Errors)
+	v.NotNil("user", c.User)
+	v.NotNil("api_key", c.APIKey)
+	v.NotNil("password", c.Password)
+	v.NotNil("rack", c.Rack)
 	return v.Error()
 }
 
@@ -116,6 +148,10 @@ type Service struct {
 	internal *framer.Service
 	records  map[channel.Key]signals.Record
 	errs     *errors.Codec
+	user     *user.Service
+	apiKey   *apikey.Service
+	password *password.Service
+	rack     *rack.Service
 	alamos.Instrumentation
 }
 
@@ -132,13 +168,17 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		access:          cfg.RBAC,
 		records:         cfg.Records,
 		errs:            cfg.Errors,
+		user:            cfg.User,
+		apiKey:          cfg.APIKey,
+		password:        cfg.Password,
+		rack:            cfg.Rack,
 	}, nil
 }
 
 type DeleteRequest struct {
-	Keys   channel.Keys    `json:"keys"   msgpack:"keys"`
-	Names  []string        `json:"names"  msgpack:"names"`
-	Bounds telem.TimeRange `json:"bounds" msgpack:"bounds"`
+	Keys   channel.Keys    `json:"keys"`
+	Names  []string        `json:"names"`
+	Bounds telem.TimeRange `json:"bounds"`
 }
 
 func (s *Service) Delete(
@@ -179,27 +219,27 @@ func (s *Service) Delete(
 
 // ReadRequest requests every sample in TimeRanges for the given channels.
 type ReadRequest struct {
-	Keys channel.Keys `json:"keys" msgpack:"keys"`
+	Keys channel.Keys `json:"keys"`
 	// TimeRanges are the time ranges to read, in any order. A read takes at least one.
 	// Ranges that overlap or touch read as one, and the samples of every range arrive
 	// in time order.
-	TimeRanges []telem.TimeRange `json:"time_ranges" msgpack:"time_ranges"`
+	TimeRanges []telem.TimeRange `json:"time_ranges"`
 	// Reduction reduces the samples of each channel. A read without one keeps every
 	// sample. A stride keeps samples by their stored position, so each range keeps the
 	// samples it keeps when read alone. A read cannot take a limit over more than one
 	// range.
-	Reduction telem.Reduction `json:"reduction" msgpack:"reduction"`
+	Reduction telem.Reduction `json:"reduction"`
 	// TimestampsIncluded also reads the index channels that timestamp Keys, when Keys
 	// leaves them out. A CSV read fails without it unless Keys holds every index.
-	TimestampsIncluded bool `json:"timestamps_included" msgpack:"timestamps_included"`
+	TimestampsIncluded bool `json:"timestamps_included"`
 	// Latest reads only the newest Latest samples of each channel, when it is above 0.
 	// A CSV or TDMS read takes the newest Latest rows of each index instead. A read
 	// cannot combine it with Earliest, Reduction, or more than one range.
-	Latest uint32 `json:"latest" msgpack:"latest"`
+	Latest uint32 `json:"latest"`
 	// Earliest reads only the oldest Earliest samples of each channel, when it is above
 	// 0. A CSV or TDMS read takes the oldest Earliest rows of each index instead. A
 	// read cannot combine it with Latest, Reduction, or more than one range.
-	Earliest uint32 `json:"earliest" msgpack:"earliest"`
+	Earliest uint32 `json:"earliest"`
 }
 
 // UnmarshalJSONFrom implements json.UnmarshalerFrom. It adds the time range in bounds,
@@ -439,7 +479,6 @@ func (s *Service) retrieveMissingIndexes(
 }
 
 type (
-	IteratorCommand         = framer.IteratorCommand
 	IteratorResponseVariant = framer.IteratorResponseVariant
 	IteratorRequest         = framer.IteratorRequest
 	IteratorResponse        = framer.IteratorResponse
@@ -651,62 +690,62 @@ type WriterMode = framer.WriterMode
 
 type WriterConfig struct {
 	// ControlSubject is an identifier for the writer.
-	ControlSubject control.Subject `json:"control_subject" msgpack:"control_subject"`
+	ControlSubject control.Subject `json:"control_subject"`
 	// Authorities is the authority to use when writing to the channels. We set this as
 	// a uint32 and not control.Authorities because MessagePack has a tough time
 	// decoding lists of uint8.
-	Authorities []uint32 `json:"authorities" msgpack:"authorities"`
+	Authorities []uint32 `json:"authorities"`
 	// Keys is keys to write to. At least one key must be provided. All keys must have
 	// the same data rate OR the same index. All Frames written to the Writer must have
 	// an array specified for each key, and all series must be the same length (i.e.
 	// calls to Frame.Even must return true).
 	//
 	// [REQUIRED]
-	Keys channel.Keys `json:"keys" msgpack:"keys"`
+	Keys channel.Keys `json:"keys"`
 	// Start marks the start of the writer's control region. When Start is zero, the
 	// region starts at the time the writer opens. If telemetry occupying a non-zero
 	// Start already exists for the provided keys, the writer fails to open.
 	//
 	// [OPTIONAL]
-	Start telem.TimeStamp `json:"start" msgpack:"start"`
+	Start telem.TimeStamp `json:"start"`
 	// AutoIndexPersistInterval is the interval at which commits to the index will be
 	// persisted. To persist every commit to guarantee minimal loss of data, set
 	// AutoIndexPersistInterval to AlwaysAutoPersist.
-	AutoIndexPersistInterval telem.TimeSpan `json:"auto_index_persist_interval" msgpack:"auto_index_persist_interval"`
+	AutoIndexPersistInterval telem.TimeSpan `json:"auto_index_persist_interval"`
 	// Mode sets the persistence and streaming mode for the writer. The default mode is
 	// WriterModePersistStream.
-	Mode framer.WriterMode `json:"mode" msgpack:"mode"`
+	Mode framer.WriterMode `json:"mode"`
 	// ErrOnUnauthorized controls whether the writer will return an error when
 	// attempting to write to a channel that it does not have authority over. In
 	// non-control scenarios, this value should be set to true. In scenarios that
 	// require control handoff, this value should be set to false.
-	ErrOnUnauthorized bool `json:"err_on_unauthorized" msgpack:"err_on_unauthorized"`
+	ErrOnUnauthorized bool `json:"err_on_unauthorized"`
 	// EnableAutoCommit determines whether the writer will automatically commit after
 	// each write. If EnableAutoCommit is true, then the writer will commit after each
 	// write, and will flush that commit to index on FS after the specified
 	// AutoIndexPersistInterval.
-	EnableAutoCommit bool `json:"enable_auto_commit" msgpack:"enable_auto_commit"`
+	EnableAutoCommit bool `json:"enable_auto_commit"`
 	// AutoIndex causes the server to generate timestamps for any index channel in the
 	// writer's Keys that is not provided in a given Write frame. The first sample in
 	// each Write call is stamped with the Core's current time, and the remaining N-1
 	// samples are spaced 1ns apart. A per-writer high-water mark guarantees the
 	// generated timestamps are strictly monotonic across Write calls and across
 	// user-provided timestamps for other index channels in the writer.
-	AutoIndex bool `json:"auto_index" msgpack:"auto_index"`
+	AutoIndex bool `json:"auto_index"`
 }
 
 // WriterRequest represents a request to write telemetry data for a set of channels.
 type WriterRequest struct {
-	Config  WriterConfig  `json:"config"  msgpack:"config"`
-	Frame   Frame         `json:"frame"   msgpack:"frame"`
-	Command WriterCommand `json:"command" msgpack:"command"`
+	Config  WriterConfig  `json:"config"`
+	Frame   Frame         `json:"frame"`
+	Command WriterCommand `json:"command"`
 }
 
 type WriterResponse struct {
-	Err        errors.Payload  `json:"err"        msgpack:"err"`
-	End        telem.TimeStamp `json:"end"        msgpack:"end"`
-	Command    WriterCommand   `json:"command"    msgpack:"command"`
-	Authorized bool            `json:"authorized" msgpack:"authorized"`
+	Err        errors.Payload  `json:"err"`
+	End        telem.TimeStamp `json:"end"`
+	Command    WriterCommand   `json:"command"`
+	Authorized bool            `json:"authorized"`
 }
 
 type WriterStream = freighter.ServerStream[WriterRequest, WriterResponse]
@@ -747,7 +786,7 @@ func (s *Service) Write(ctx context.Context, stream WriterStream) error {
 	// already been freed and cancel does nothing).
 	defer cancel()
 
-	w, err := s.openWriter(sCtx, auth.GetSubject(ctx), stream)
+	w, err := s.openWriter(sCtx, auth.GetSubject(ctx), auth.GetSession(ctx), stream)
 	if err != nil {
 		return err
 	}
@@ -814,6 +853,7 @@ func (s *Service) translateWriterResponse(
 func (s *Service) openWriter(
 	ctx context.Context,
 	subject resource.ID,
+	session svcauth.Session,
 	stream WriterStream,
 ) (framer.StreamWriter, error) {
 	req, err := stream.Receive()
@@ -829,6 +869,12 @@ func (s *Service) openWriter(
 		})
 	}); err != nil {
 		return nil, err
+	}
+	if req.Config.ControlSubject.Name == "" {
+		req.Config.ControlSubject.Name, err = s.principalName(ctx, session)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	authorities := make([]control.Authority, len(req.Config.Authorities))
@@ -870,4 +916,79 @@ func release[I, O confluence.Value](seg confluence.Segment[I, O]) error {
 	cancel()
 	seg.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 	return errors.Skip(sCtx.Wait(), context.Canceled)
+}
+
+// principalName returns "<owner> (<qualifier>)" for the session that opened the
+// request. The owner is the user or rack that holds the session's API key, and the
+// qualifier is the key's name. A session with no API key names its user and the
+// user's username. An empty qualifier leaves the owner alone.
+func (s *Service) principalName(
+	ctx context.Context,
+	session svcauth.Session,
+) (string, error) {
+	var name string
+	err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		var key apikey.APIKey
+		err := s.apiKey.NewRetrieve().
+			Where(apikey.MatchKeys(session.Credential)).
+			Entry(&key).
+			Exec(ctx, snap)
+		if err == nil {
+			owner, err := s.ownerName(ctx, snap, key.Subject)
+			name = qualify(owner, key.Name)
+			return err
+		}
+		if !errors.Is(err, query.ErrNotFound) {
+			return err
+		}
+		owner, err := s.ownerName(ctx, snap, session.Subject)
+		if err != nil {
+			return err
+		}
+		var p password.Password
+		if err = s.password.NewRetrieve().
+			Where(password.MatchSubjects(session.Subject)).
+			Entry(&p).
+			Exec(ctx, snap); err != nil && !errors.Is(err, query.ErrNotFound) {
+			return err
+		}
+		name = qualify(owner, p.Username)
+		return nil
+	})
+	return name, err
+}
+
+func qualify(owner, qualifier string) string {
+	if qualifier == "" {
+		return owner
+	}
+	return fmt.Sprintf("%s (%s)", owner, qualifier)
+}
+
+// ownerName returns the name of the user or rack that owner identifies. It panics for
+// any other resource type, since only users and racks log in.
+func (s *Service) ownerName(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	owner resource.ID,
+) (string, error) {
+	if owner.Type == resource.TypeUser {
+		key, err := user.KeyFromResourceID(owner)
+		if err != nil {
+			return "", err
+		}
+		var u user.User
+		err = s.user.NewRetrieve().Where(user.MatchKeys(key)).Entry(&u).Exec(ctx, snap)
+		return u.Name, err
+	}
+	if owner.Type == resource.TypeRack {
+		key, err := rack.KeyFromResourceID(owner)
+		if err != nil {
+			return "", err
+		}
+		var r rack.Rack
+		err = s.rack.NewRetrieve().Where(rack.MatchKeys(key)).Entry(&r).Exec(ctx, snap)
+		return r.Name, err
+	}
+	panic(fmt.Sprintf("session owner %v is not a user or a rack", owner))
 }

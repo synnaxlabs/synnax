@@ -630,7 +630,7 @@ const EditButton = ({ name }: EditButtonProps): ReactElement => {
   );
 };
 
-/** Opens a select whose options each hold a button that opens a view. */
+/** Opens a select, hovering its first option, whose options each open a view. */
 const renderEditable = async (): Promise<ReturnType<typeof vi.fn>> => {
   const onChange = vi.fn();
   const items = ["low", "medium", "high"].map((key) => (
@@ -646,6 +646,7 @@ const renderEditable = async (): Promise<ReturnType<typeof vi.fn>> => {
         multiple
         value={[]}
         onChange={onChange}
+        initialHover={0}
       >
         {items}
       </Select.Simple>
@@ -1652,7 +1653,6 @@ describe("Select", () => {
   describe("views", () => {
     it("should press Back with Enter and pick nothing", async () => {
       const onChange = await renderEditable();
-      await userEvent.keyboard("{ArrowDown}");
       // Space opens the view from the focused button, so the opener has the focus in
       // every browser.
       (page.getByRole("button", { name: "Edit low" }).element() as HTMLElement).focus();
@@ -1669,7 +1669,6 @@ describe("Select", () => {
 
     it("should open the view again with Enter on the opener and pick nothing", async () => {
       const onChange = await renderEditable();
-      await userEvent.keyboard("{ArrowDown}");
       const opener = page.getByRole("button", { name: "Edit low" });
       (opener.element() as HTMLElement).focus();
       await userEvent.keyboard("{Enter}");
@@ -1683,7 +1682,6 @@ describe("Select", () => {
 
     it("should not move the hover with an arrow key on the opener", async () => {
       const onChange = await renderEditable();
-      await userEvent.keyboard("{ArrowDown}");
       (page.getByRole("button", { name: "Edit low" }).element() as HTMLElement).focus();
       await userEvent.keyboard("{ArrowDown}");
       await userEvent.click(page.getByPlaceholder("Search levels..."));
@@ -1697,7 +1695,6 @@ describe("Select", () => {
 
     it("should keep the keys from the options while a view shows", async () => {
       const onChange = await renderEditable();
-      await userEvent.keyboard("{ArrowDown}");
       await openView();
       await userEvent.click(page.getByLabelText("Name"));
       await userEvent.keyboard("{ArrowDown}{ArrowDown}{Enter}");
@@ -1714,7 +1711,6 @@ describe("Select", () => {
 
     it("should answer the keys again after the dialog closes on a view", async () => {
       const onChange = await renderEditable();
-      await userEvent.keyboard("{ArrowDown}");
       await openView();
       await userEvent.keyboard("{Escape}");
       await expect.element(page.getByText("Editing low")).not.toBeInTheDocument();

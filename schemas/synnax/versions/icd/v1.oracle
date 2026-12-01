@@ -19,7 +19,36 @@ FieldKey = v0.FieldKey
 
 ByteOrder = v0.ByteOrder
 
-Identifier = v0.Identifier
+RawValue union on type {
+    integer {
+        value payload.Integer {
+            @doc value "is the signed value."
+        }
+
+        @doc value "is a signed integer."
+    }
+    unsigned {
+        value payload.Unsigned {
+            @doc value "is the unsigned value."
+        }
+
+        @doc value "is an unsigned integer."
+    }
+
+    @doc value  """
+        is a raw value of an integer binary field. It matches a decoded value that is
+        the same number, whatever its variant.
+    """
+    @go marshal
+}
+
+Identifier union on type extends v0.Identifier {
+    field {
+        value RawValue {
+            @doc value "is the raw value the field must hold."
+        }
+    }
+}
 
 BaseField = v0.BaseField
 
@@ -137,7 +166,7 @@ TimestampDefault union on type {
         @doc value "is one fixed timestamp."
     }
     now {
-        @doc value "is the time of each read or write."
+        @doc value "is the time of each write. A read ignores it."
     }
 
     @doc value  "is the default of a timestamp field."
@@ -153,7 +182,7 @@ UUIDDefault union on type {
         @doc value "is one fixed UUID."
     }
     random {
-        @doc value "is a new random UUID for each read or write."
+        @doc value "is a new random UUID for each write. A read ignores it."
     }
 
     @doc value  "is the default of a UUID field."
@@ -261,8 +290,8 @@ JSONField union on type payload.Kind extends JSONBaseField {
     }
 
     @doc value  """
-        is a field read from a JSON document. With no default, a read needs its value
-        and a write needs a channel.
+        is a field read from a JSON document. With no default, or a now or random
+        default, a read needs its value. With no default, a write needs a channel.
     """
     @go marshal
 }
@@ -411,9 +440,21 @@ ICD struct extends v0.ICD {
     }
 }
 
-ReadBinding = v0.ReadBinding
+ReadBinding struct extends v0.ReadBinding {
+    data_type telem.DataType? {
+        @doc value """
+            is the data type of the channel that a client creates for the field. Absent
+            takes the default of the field's kind. The Core ignores it once the channel
+            exists.
+        """
+    }
+}
 
-ReadMessage = v0.ReadMessage
+ReadMessage struct extends v0.ReadMessage {
+    bindings ReadBinding[] = [] {
+        @doc value "are the fields the task reads. A field with no binding is not read."
+    }
+}
 
 WriteValue union on type payload.Kind {
     float {
@@ -557,6 +598,13 @@ Poll struct {
 }
 
 ReadEntry struct {
+    key      string = create {
+        @doc value "uniquely identifies the entry within the task."
+        @key
+    }
+    disabled bool = false {
+        @doc value "is true when the entry is excluded from the task."
+    }
     icd      Key           {
         @doc value "is the key of the ICD that holds the messages of the entry."
     }

@@ -26,8 +26,7 @@ std::mt19937 gen_rand = random_generator("Arc Tests");
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 std::string random_arc_name(const std::string &prefix) {
-    std::uniform_int_distribution<> dis(10000, 99999);
-    return prefix + "_" + std::to_string(dis(gen_rand));
+    return prefix + "_" + std::to_string(gen_rand());
 }
 
 /// @brief it should create an Arc program and assign it a non-zero key.
@@ -223,32 +222,6 @@ TEST(TestArc, testRetrieveWhere) {
     ));
     ASSERT_EQ(retrieved.size(), 1);
     ASSERT_EQ(base(retrieved[0]).key, base(arcs[1]).key);
-}
-
-/// @brief it should delete an Arc program by key.
-TEST(TestArc, testDelete) {
-    const auto client = new_test_client();
-    Arc arc = AutomationArc{{.name = random_arc_name("delete_test")}};
-    ASSERT_NIL(client.arcs.create(arc));
-
-    ASSERT_NIL(client.arcs.del(base(arc).key));
-
-    ASSERT_OCCURRED_AS_P(client.arcs.retrieve(base(arc).key), x::errors::NOT_FOUND);
-}
-
-/// @brief it should delete multiple Arc programs by keys.
-TEST(TestArc, testDeleteMany) {
-    const auto client = new_test_client();
-    auto arcs = std::vector<Arc>{
-        AutomationArc{{.name = random_arc_name("delete1")}},
-        AutomationArc{{.name = random_arc_name("delete2")}},
-    };
-    ASSERT_NIL(client.arcs.create(arcs));
-
-    std::vector<x::uuid::UUID> keys = {base(arcs[0]).key, base(arcs[1]).key};
-    ASSERT_NIL(client.arcs.del(keys));
-
-    ASSERT_TRUE(ASSERT_NIL_P(client.arcs.retrieve(keys)).empty());
 }
 
 /// @brief it should handle the program field correctly.

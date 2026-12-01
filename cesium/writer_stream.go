@@ -11,7 +11,6 @@ package cesium
 
 import (
 	"context"
-	"slices"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/control"
@@ -26,7 +25,6 @@ import (
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/unsafe"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
@@ -82,9 +80,14 @@ type WriterResponse struct {
 	Authorized bool
 }
 
+// streamWriter drives a Writer through requests on a stream. It relays each written
+// frame to the streamers of the DB when its mode streams, and reports a write refused
+// for no control at the next commit.
 type streamWriter struct {
 	confluence.UnarySink[WriterRequest]
 	confluence.AbstractUnarySource[WriterResponse]
+	w     *Writer
+	cfg   WriterConfig
 	relay confluence.Inlet[relayResponse]
 	// relayStopped closes when the relay stops. Writes then skip the relay.
 	relayStopped    <-chan struct{}
@@ -93,15 +96,7 @@ type streamWriter struct {
 	errSent         bool
 	// writeRefused is true when a write was refused for no control since the last
 	// commit that reported it.
-	writeRefused       bool
-	virtual            *virtualWriter
-	updateDBControl    func(u ControlUpdate)
-	authorizeEndDomain func(index ChannelKey, own map[ChannelKey]*unaryWriterState) error
-	internal           []*idxWriter
-	// keyToIdx maps every channel key the writer is responsible for to its owning
-	// idxWriter.
-	keyToIdx map[ChannelKey]*idxWriter
-	WriterConfig
+	writeRefused bool
 }
 
 // Flow implements the confluence.Flow interface.
@@ -109,7 +104,7 @@ func (w *streamWriter) Flow(sCtx signal.Context, opts ...confluence.Option) {
 	o := confluence.NewOptions(opts)
 	o.AttachClosables(w.Out)
 	sCtx.Go(func(ctx context.Context) (err error) {
-		defer func() { err = errors.Combine(err, w.close()) }()
+		defer func() { err = errors.Combine(err, w.w.release()) }()
 		for {
 			select {
 			case <-ctx.Done():
@@ -149,69 +144,16 @@ func (w *streamWriter) process(
 	case WriterCommandCommit:
 		return w.commit(ctx)
 	case writerCommandSetAuthority:
-		err = w.setAuthority(req.Config)
+		err = w.w.SetAuthority(req.Config)
 	case writerCommandEndDomain:
-		err = w.endDomain(ctx, req.Config.Channels)
+		err = w.w.EndDomain(ctx, req.Config.Channels...)
 	case WriterCommandWrite:
-		err = w.write(ctx, req)
+		err = w.write(ctx, req.Frame)
 	}
 	if err != nil {
 		return 0, false, err
 	}
 	return 0, true, nil
-}
-
-func (w *streamWriter) setAuthority(cfg WriterConfig) error {
-	if len(cfg.Authorities) == 0 {
-		return nil
-	}
-	if len(cfg.Authorities) != 1 &&
-		len(cfg.Authorities) != len(cfg.Channels) {
-		return errors.Wrap(
-			validate.ErrValidation,
-			"authority count must be 1 or equal to channel count",
-		)
-	}
-	cfg = w.propagateAuthority(cfg)
-	var (
-		u       = ControlUpdate{Transfers: make([]control.Transfer, 0, len(w.internal))}
-		getAuth = func(ch ChannelKey) (xcontrol.Authority, bool) {
-			return cfg.Authorities[0], true
-		}
-	)
-
-	if len(cfg.Channels) > 0 {
-		values := make(map[ChannelKey]xcontrol.Authority, len(cfg.Channels))
-		for i, ch := range cfg.Channels {
-			values[ch] = cfg.authority(i)
-		}
-		getAuth = func(ch ChannelKey) (xcontrol.Authority, bool) {
-			v, ok := values[ch]
-			return v, ok
-		}
-	}
-	for _, chW := range w.virtual.internal {
-		if auth, ok := getAuth(chW.Channel.Key); ok {
-			if t := chW.SetAuthority(auth); t.Occurred() {
-				u.Transfers = append(u.Transfers, t)
-			}
-		}
-	}
-
-	for _, idx := range w.internal {
-		for _, chW := range idx.internal {
-			if auth, ok := getAuth(chW.Channel.Key); ok {
-				if t := chW.SetAuthority(auth); t.Occurred() {
-					u.Transfers = append(u.Transfers, t)
-				}
-			}
-		}
-	}
-
-	if len(u.Transfers) > 0 {
-		w.updateDBControl(u)
-	}
-	return nil
 }
 
 func (w *streamWriter) maybeSendRes(
@@ -236,7 +178,8 @@ func (w *streamWriter) maybeSendRes(
 		res.Authorized = false
 	}
 	res.Err = w.accumulatedErr
-	if req.Command == WriterCommandWrite && !*w.Sync && (res.Err == nil || w.errSent) {
+	if req.Command == WriterCommandWrite && !*w.cfg.Sync &&
+		(res.Err == nil || w.errSent) {
 		return nil
 	}
 	if res.Err != nil {
@@ -245,228 +188,40 @@ func (w *streamWriter) maybeSendRes(
 	return signal.SendUnderContext(ctx, w.Out.Inlet(), res)
 }
 
-func (w *streamWriter) write(ctx context.Context, req WriterRequest) error {
-	if *w.AutoIndex {
-		req.Frame = w.autoStamp(req.Frame)
+// write writes fr and relays what it wrote. It returns an error that wraps
+// control.ErrUnauthorized when the write lacked control of a channel.
+func (w *streamWriter) write(ctx context.Context, fr Frame) error {
+	written, err := w.w.Write(ctx, fr)
+	if err != nil && !errors.Is(err, xcontrol.ErrUnauthorized) {
+		return err
 	}
-	var (
-		accumulatedErr      error
-		err                 error
-		excludeUnauthorized []ChannelKey
-	)
-	for _, idx := range w.internal {
-		if req.Frame, err = idx.write(&excludeUnauthorized, req.Frame); err != nil {
-			accumulatedErr = err
-			if !errors.Is(accumulatedErr, xcontrol.ErrUnauthorized) {
-				return accumulatedErr
-			}
-			continue
-		}
-
-		if *w.EnableAutoCommit {
-			if _, err = idx.Commit(ctx); err != nil {
-				accumulatedErr = err
-				if !errors.Is(accumulatedErr, xcontrol.ErrUnauthorized) {
-					return accumulatedErr
-				}
-			}
-		}
-	}
-	if w.virtual.internal != nil {
-		if req.Frame, err = w.virtual.write(
-			&excludeUnauthorized,
-			req.Frame,
-		); err != nil {
-			accumulatedErr = err
-			if !errors.Is(accumulatedErr, xcontrol.ErrUnauthorized) {
-				return accumulatedErr
-			}
-		}
-	}
-	if w.Mode.Stream() {
+	if w.cfg.Mode.Stream() {
 		select {
 		case w.relay.Inlet() <- relayResponse{
-			frame: req.Frame.ExcludeKeys(excludeUnauthorized),
-			group: w.ControlSubject.Group,
+			frame: written,
+			group: w.cfg.ControlSubject.Group,
 		}:
 		case <-w.relayStopped:
 		}
 	}
-	return accumulatedErr
+	return err
 }
 
-// autoStamp injects a TimeStamp series for each idxWriter whose index channel is
-// referenced by the writer but absent from fr. It runs in O(KeysInFrame + IndexGroups):
-// a single pass over fr's keys uses keyToIdx to resolve each key's idxWriter group in
-// O(1) and records whether that group's index is present and the length of any data
-// channel for the group. A subsequent pass over idxWriters counts how many stamps are
-// needed, grows fr by exactly that amount, and performs the appends.
-func (w *streamWriter) autoStamp(fr Frame) Frame {
-	for _, idx := range w.internal {
-		idx.resetAutoStampScan()
-	}
-	for i, k := range fr.RawKeys() {
-		if fr.ShouldExcludeRaw(i) {
-			continue
-		}
-		idx, ok := w.keyToIdx[k]
-		if !ok {
-			continue
-		}
-		if k == idx.idx.ch.Key {
-			idx.scanIdxPresent = true
-			continue
-		}
-		if idx.scanDataLen == 0 {
-			if l := fr.RawSeriesAt(i).Len(); l > 0 {
-				idx.scanDataLen = l
-			}
-		}
-	}
-	var toAdd int
-	for _, idx := range w.internal {
-		if idx.shouldAutoStamp() {
-			toAdd++
-		}
-	}
-	if toAdd == 0 {
-		return fr
-	}
-	fr = fr.Grow(toAdd)
-	now := telem.Now()
-	for _, idx := range w.internal {
-		if !idx.shouldAutoStamp() {
-			continue
-		}
-		fr = idx.appendAutoStamp(fr, now)
-	}
-	return fr
-}
-
-// propagateAuthority synchronizes each idxWriter's per-data-channel authority tracking
-// with the incoming SetAuthority config and augments cfg with an updated authority for
-// each written index whose referencing data channels' max may have changed. Broadcast
-// calls (cfg.Channels empty) are forwarded unchanged — the caller already applies the
-// broadcast across every channel in the writer, including indexes — but the tracked
-// state is refreshed so the next per-channel call computes correctly. Indexes the
-// caller explicitly included in cfg.Channels are left untouched.
-//
-// propagateAuthority may append to cfg.Channels and cfg.Authorities. The streamWriter
-// treats a dequeued WriterRequest as exclusively owned, so callers must not retain or
-// share the underlying arrays of req.Config.Channels / req.Config.Authorities once the
-// request has been sent.
-func (w *streamWriter) propagateAuthority(cfg WriterConfig) WriterConfig {
-	if len(cfg.Channels) == 0 {
-		for _, idx := range w.internal {
-			idx.broadcastDataAuth(cfg.Authorities[0])
-		}
-		return cfg
-	}
-	for _, idx := range w.internal {
-		idx.setAuthExplicit = false
-	}
-	nExplicit := len(cfg.Channels)
-	// If the caller broadcast a single authority across multiple channels, materialize
-	// a per-channel authorities slice so the loop below can index Authorities[i]
-	// directly and the implicit-index append loop has the right starting length.
-	if len(cfg.Authorities) < nExplicit {
-		auths := make([]xcontrol.Authority, nExplicit, nExplicit+len(w.internal))
-		for i := range auths {
-			auths[i] = cfg.Authorities[0]
-		}
-		cfg.Authorities = auths
-	}
-	for i, k := range cfg.Channels {
-		idx, ok := w.keyToIdx[k]
-		if !ok {
-			continue
-		}
-		if k == idx.idx.ch.Key {
-			idx.setAuthExplicit = true
-			continue
-		}
-		idx.setDataAuth(k, cfg.Authorities[i])
-	}
-	for _, idx := range w.internal {
-		if !idx.writingToIdx || idx.setAuthExplicit || len(idx.dataAuth) == 0 {
-			continue
-		}
-		cfg.Channels = append(cfg.Channels, idx.idx.ch.Key)
-		cfg.Authorities = append(cfg.Authorities, idx.maxDataAuth())
-	}
-	return cfg
-}
-
+// commit commits the writer. It reports a commit that lacked control, or that follows a
+// write refused for no control, as not authorized.
 func (w *streamWriter) commit(
 	ctx context.Context,
 ) (end telem.TimeStamp, authorized bool, err error) {
-	var (
-		maxTS        = telem.TimeStampMin
-		lacksControl bool
-	)
-	for _, idxW := range w.internal {
-		ts, err := idxW.Commit(ctx)
-		if errors.Is(err, xcontrol.ErrUnauthorized) {
-			lacksControl = true
-			continue
-		}
-		if err != nil {
-			return 0, false, err
-		}
-		if ts > maxTS {
-			maxTS = ts
-		}
-	}
+	end, err = w.w.Commit(ctx)
 	authorized = !w.writeRefused
 	w.writeRefused = false
-	if lacksControl {
+	if errors.Is(err, xcontrol.ErrUnauthorized) {
 		return 0, false, nil
 	}
-	return maxTS, authorized, nil
-}
-
-func (w *streamWriter) endDomain(ctx context.Context, indexes []ChannelKey) error {
-	var unauthorized error
-	for _, idx := range w.internal {
-		if !idx.writingToIdx || !slices.Contains(indexes, idx.idx.ch.Key) {
-			continue
-		}
-		if err := idx.endDomain(ctx, w.authorizeEndDomain); err != nil {
-			if !errors.Is(err, xcontrol.ErrUnauthorized) {
-				return err
-			}
-			unauthorized = err
-		}
+	if err != nil {
+		return 0, false, err
 	}
-	return unauthorized
-}
-
-func (w *streamWriter) close() error {
-	var err error
-	parentUpdate := ControlUpdate{
-		Transfers: make([]control.Transfer, 0, len(w.internal)),
-	}
-	for _, idx := range w.internal {
-		u, errClose := idx.Close()
-		if errClose != nil {
-			err = errors.Join(err, errClose)
-		} else {
-			parentUpdate.Transfers = append(parentUpdate.Transfers, u.Transfers...)
-		}
-	}
-	if w.virtual.internal != nil {
-		u, errClose := w.virtual.Close()
-		if errClose != nil {
-			err = errors.Join(err, errClose)
-		} else {
-			parentUpdate.Transfers = append(parentUpdate.Transfers, u.Transfers...)
-		}
-	}
-
-	if len(parentUpdate.Transfers) > 0 {
-		w.updateDBControl(parentUpdate)
-	}
-	return err
+	return end, authorized, nil
 }
 
 type unaryWriterState struct {
@@ -485,15 +240,12 @@ type idxWriter struct {
 		// db is the unary database of the index channel. Consulted for the current
 		// write cursor when this group does not write the index itself.
 		db *unary.DB
-		// highWaterMark is the last timestamp written to the index — whether by
-		// auto-stamping or by a caller-provided series. Drives commit resolution
-		// (resolveCommitEnd). Only relevant when writingToIdx is true.
+		// release lets db close. A group that does not write the index retains db, so
+		// that db stays open for the group's commits and persists. Nil otherwise.
+		release func()
+		// highWaterMark is the last timestamp written to the index. Drives commit
+		// resolution (resolveCommitEnd). Only relevant when writingToIdx is true.
 		highWaterMark telem.TimeStamp
-		// autoStampClock is the last timestamp emitted by appendAutoStamp on this
-		// index. Advanced only by auto-stamping; caller-provided index timestamps do
-		// not move it. Used to keep auto-stamps strictly monotonic across Write calls
-		// without inheriting future timestamps the caller wrote explicitly.
-		autoStampClock telem.TimeStamp
 	}
 	// numWriteCalls tracks the number of write calls made to the idxWriter.
 	numWriteCalls int
@@ -531,47 +283,17 @@ type idxWriter struct {
 	// recompute the written index's authority as the max across its referencing data
 	// channels.
 	dataAuth map[ChannelKey]xcontrol.Authority
-	// scanIdxPresent is a transient scratch field set during the single frame scan in
-	// streamWriter.autoStamp. True when the caller's frame already contains this
-	// idxWriter's index key (in which case no stamping is needed). Reset to false at
-	// the start of every autoStamp call.
-	scanIdxPresent bool
-	// scanDataLen is a transient scratch field set during the single frame scan in
-	// streamWriter.autoStamp. Holds the length of the first non-empty data channel
-	// observed for this group (the size of the auto-stamped series). Reset to zero at
-	// the start of every autoStamp call.
-	scanDataLen int64
 	// setAuthExplicit is a transient scratch field used during the per-channel scan in
-	// streamWriter.propagateAuthority. True when the caller explicitly named this
+	// Writer.propagateAuthority. True when the caller explicitly named this
 	// idxWriter's index key in the SetAuthority config, in which case the index
 	// authority is left untouched. Reset to false at the start of every
 	// propagateAuthority call.
 	setAuthExplicit bool
 }
 
-func (w *idxWriter) resetAutoStampScan() { w.scanIdxPresent = false; w.scanDataLen = 0 }
-
-func (w *idxWriter) shouldAutoStamp() bool {
-	return w.writingToIdx && !w.scanIdxPresent && w.scanDataLen > 0
-}
-
-func (w *idxWriter) appendAutoStamp(fr Frame, now telem.TimeStamp) Frame {
-	t0 := max(now, w.idx.autoStampClock+1)
-	// Allocate the Series's byte buffer once and reinterpret it as []TimeStamp via
-	// unsafe.CastSlice so timestamps are written directly into the backing array. Going
-	// through NewSeriesV(stamps...) would perform two allocations instead of one.
-	series := telem.MakeSeries(telem.TimestampT, int(w.scanDataLen))
-	stamps := unsafe.CastSlice[byte, telem.TimeStamp](series.Data)
-	for j := range stamps {
-		stamps[j] = t0 + telem.TimeStamp(j)
-	}
-	w.idx.autoStampClock = stamps[len(stamps)-1]
-	return fr.Append(w.idx.ch.Key, series)
-}
-
 // setDataAuth records auth as the authority for k if k is one of this group's data
-// channels and returns true. Returns false if k is not in this group (the streamWriter
-// is expected to try the next idxWriter in that case).
+// channels and returns true. Returns false if k is not in this group (the Writer is
+// expected to try the next idxWriter in that case).
 func (w *idxWriter) setDataAuth(k ChannelKey, auth xcontrol.Authority) bool {
 	if _, isData := w.dataAuth[k]; !isData {
 		return false
@@ -909,6 +631,9 @@ func (w *idxWriter) Close() (ControlUpdate, error) {
 		} else if transfer.Occurred() {
 			update.Transfers = append(update.Transfers, transfer)
 		}
+	}
+	if w.idx.release != nil {
+		w.idx.release()
 	}
 	return update, err
 }

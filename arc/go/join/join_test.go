@@ -162,7 +162,7 @@ var _ = Describe("Join", func() {
 		It("Should refuse an input with no known density", func() {
 			Expect(join.New(join.Config{Inputs: []join.Input{
 				{DataType: telem.Float64T},
-				{DataType: telem.UnknownT},
+				{},
 			}})).Error().To(MatchError(ContainSubstring(
 				`input 1 has data type "", which has no known density`,
 			)))

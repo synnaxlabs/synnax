@@ -135,4 +135,29 @@ default_raw(const synnax::icd::BinaryField &f) {
         f
     );
 }
+
+std::optional<std::uint64_t>
+raw_bits(const synnax::icd::BinaryField &f, const synnax::icd::RawValue &value) {
+    const auto n = synnax::icd::base(f).bit_length;
+    const bool is_signed = std::holds_alternative<synnax::icd::IntegerBinaryField>(f);
+    if (const auto *i = std::get_if<synnax::icd::IntegerRawValue>(&value)) {
+        const std::int64_t v = i->value.value;
+        const auto shift = 64 - n;
+        const bool fits = is_signed ? (v << shift) >> shift == v
+                                    : v >= 0 && (n >= 63 || v >> n == 0);
+        if (!fits) return std::nullopt;
+        return static_cast<std::uint64_t>(v);
+    }
+    const std::uint64_t u = std::get<synnax::icd::UnsignedRawValue>(value).value.value;
+    const auto width = is_signed ? n - 1 : n;
+    if (width < 64 && u >> width != 0) return std::nullopt;
+    return u;
+}
+
+std::string to_string(const synnax::icd::RawValue &value) {
+    return std::visit(
+        [](const auto &v) { return std::to_string(v.value.value); },
+        value
+    );
+}
 }

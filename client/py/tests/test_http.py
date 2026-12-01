@@ -7,11 +7,16 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from typing import Any, ClassVar
+from uuid import UUID, uuid4
+
 import pytest
+from pydantic import ValidationError
 
 import synnax as sy
 from tests.json_value import arr, obj
 from tests.task_targets import TaskTargets
+from x import http
 from x.strings import random_name
 
 
@@ -549,7 +554,7 @@ class TestHTTPHealthCheck:
             host="localhost:8080",
             health_check=sy.http.HealthCheck(
                 path="/api/status",
-                headers=[sy.http.Header(name="Accept", value="application/json")],
+                headers=[http.Header(name="Accept", value="application/json")],
             ),
         )
         hc = obj(dev.properties, "health_check")
@@ -698,3 +703,154 @@ class TestHTTPDevicePropertyUpdates:
 
         props = client.devices.retrieve(key=device.key).properties
         assert obj(props, "write") == {key: stored.key}
+
+
+class TestHTTPRequestRows:
+    """Tests for the header and query parameter rows of a request."""
+
+    def test_rejects_a_header_with_no_name(self) -> None:
+        """Should reject a header row with no name."""
+        with pytest.raises(ValidationError):
+            http.Header(name="", value="json")
+
+    def test_rejects_a_query_parameter_with_no_name(self) -> None:
+        """Should reject a query parameter row with no name."""
+        with pytest.raises(ValidationError):
+            http.QueryParam(parameter="", value="1")
+
+    def test_keeps_absent_health_check_rows(self) -> None:
+        """Should keep health check rows that a stored device omits."""
+        check = sy.http.HealthCheck.model_validate(
+            {"headers": None, "query_params": None}
+        )
+        assert check.headers is None
+        assert check.query_params is None
+
+    def test_drops_stored_health_check_rows_with_no_name(self) -> None:
+        """Should drop the stored health check rows that have no name."""
+        check = sy.http.HealthCheck.model_validate(
+            {
+                "headers": [
+                    {"name": "", "value": "x"},
+                    {"name": "Accept", "value": "json"},
+                ],
+                "query_params": [{"parameter": "", "value": "1"}],
+            }
+        )
+        assert check.headers is not None
+        assert [h.name for h in check.headers] == ["Accept"]
+        assert check.query_params == []
+
+
+@pytest.mark.http
+class TestHTTPServerResource:
+    """Tests for the typed HTTP server resource."""
+
+    KEY = UUID("11111111-1111-4111-8111-111111111111")
+    SERVER: ClassVar[dict[str, Any]] = {
+        "rack": 1,
+        "name": "Weather API",
+        "address": {"host": "api.example.com"},
+    }
+
+    def test_applies_the_defaults(self) -> None:
+        """Should parse a server and fill in its defaults."""
+        server = sy.http.server.Server.model_validate(self.SERVER)
+        assert isinstance(server.transport, sy.tls.TLSTransport)
+        assert isinstance(server.transport.server_trust, sy.tls.SystemRootsServerTrust)
+        assert server.address.port is None
+        assert server.base_path == ""
+        assert server.timeout == sy.TimeSpan.SECOND
+        assert server.max_concurrent_requests == 6
+        assert isinstance(server.auth, sy.http.server.NoneAuth)
+        assert server.health_check.method == "GET"
+        assert server.health_check.response is None
+        assert server.reads == []
+        assert server.writes == []
+
+    def test_parses_bindings(self) -> None:
+        """Should parse reads and writes with the defaults of their requests."""
+        server = sy.http.server.Server.model_validate(
+            {
+                **self.SERVER,
+                "reads": [
+                    {
+                        "request": {"path": "/now"},
+                        "pointer": "/t",
+                        "index": 1,
+                        "channel": 2,
+                    }
+                ],
+                "writes": [{"request": {"path": "/valve"}, "channel": 3}],
+            }
+        )
+        assert server.reads[0].request.method == "GET"
+        assert server.reads[0].request.query == []
+        assert server.writes[0].request.method == "POST"
+
+    def test_builds_a_set_action(self) -> None:
+        """Should build a set action from the package exports."""
+        action = sy.http.server.set(
+            sy.http.server.SetPayload(path=["name"], value="Other API")
+        )
+        assert isinstance(action, sy.http.server.SetAction)
+        assert action.set.path == ["name"]
+        assert action.set.value == "Other API"
+
+    def test_builds_a_move_action(self) -> None:
+        """Should build a move action that names a binding by its key."""
+        action = sy.http.server.move(
+            sy.http.server.MovePayload(path=["reads"], key="temp")
+        )
+        assert action.move.key == "temp"
+
+    def test_gives_each_binding_a_key(self) -> None:
+        """Should give each binding its own key when it has none."""
+        server = sy.http.server.Server.model_validate(
+            {
+                **self.SERVER,
+                "reads": [{"request": {}, "index": 1, "channel": 2}],
+                "writes": [{"request": {}, "channel": 3}],
+            }
+        )
+        assert server.reads[0].key != ""
+        assert server.reads[0].key != server.writes[0].key
+
+    def test_parses_secret_credentials(self) -> None:
+        """Should parse an API key auth that names its key by secret."""
+        key = uuid4()
+        server = sy.http.server.Server.model_validate(
+            {
+                **self.SERVER,
+                "auth": {"type": "api_key_header", "key": key, "header": "X-Key"},
+            }
+        )
+        assert isinstance(server.auth, sy.http.server.APIKeyHeaderAuth)
+        assert server.auth.key == key
+        assert server.auth.header == "X-Key"
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            {"transport": {"type": "ftp"}},
+            {"address": {"host": "api.example.com", "port": 0}},
+            {"timeout": 9 * sy.TimeSpan.MILLISECOND},
+            {"max_concurrent_requests": 0},
+            {"max_concurrent_requests": 65},
+            {"reads": [{"request": {}, "index": 0, "channel": 2}]},
+            {"writes": [{"request": {}, "channel": 0}]},
+            {"auth": {"type": "bearer", "token": "plaintext"}},
+            {"auth": {"type": "oauth"}},
+        ],
+    )
+    def test_rejects_an_invalid_server(self, change: dict[str, Any]) -> None:
+        """Should reject an unknown transport, a zero port, a timeout under 10 ms, a
+        request cap out of range, a binding with no channel, a plaintext token, and an
+        unknown auth type."""
+        with pytest.raises(ValidationError):
+            sy.http.server.Server.model_validate({**self.SERVER, **change})
+
+    def test_resource_id(self) -> None:
+        """Should name the server by its key under the http_server type."""
+        assert sy.http.server.resource_id(self.KEY).type == "http_server"
+        assert sy.http.server.resource_id(self.KEY).key == str(self.KEY)

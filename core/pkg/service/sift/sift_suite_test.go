@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -40,6 +41,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -56,10 +58,14 @@ var (
 	framerSvc  *framer.Service
 	rangerSvc  *ranger.Service
 	labelSvc   *label.Service
+	siftSvc    *sift.Service
+	siftConfig sift.ServiceConfig
+	certSvc    *certificate.Service
 )
 
 func TestSift(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service Sift Suite", SuiteConfig())
 }
 
@@ -114,7 +120,21 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:    db,
 		Group: groupSvc,
 	}))
-	siftSvc := MustOpen(sift.OpenService(ctx, sift.ServiceConfig{DB: db}))
+	certSvc = MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
+		DB:      db,
+		Secret:  secretSvc,
+		Status:  statusSvc,
+		Rack:    rackSvc.EmbeddedKey,
+		HostKey: 1,
+	}))
+	siftConfig = sift.ServiceConfig{
+		DB:          db,
+		Status:      statusSvc,
+		Secret:      secretSvc,
+		Certificate: certSvc,
+		Rack:        rackSvc,
+	}
+	siftSvc = MustOpen(sift.OpenService(ctx, siftConfig))
 	taskSvc = MustOpen(task.OpenService(ctx, task.ServiceConfig{
 		DB:      db,
 		Rack:    rackSvc,
@@ -132,6 +152,8 @@ func factoryConfig() sift.FactoryConfig {
 		Device:             deviceSvc,
 		Status:             statusSvc,
 		Secret:             secretSvc,
+		Environments:       siftSvc.Environments,
+		Certificate:        certSvc,
 		Ranger:             rangerSvc,
 		Channel:            channelSvc,
 		Framer:             framerSvc,
@@ -305,8 +327,9 @@ func write(
 	GinkgoHelper()
 	keys := channel.Keys{idx.Key(), ch.Key()}
 	w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-		Keys:  keys,
-		Start: stamps[0],
+		Keys:           keys,
+		Start:          stamps[0],
+		ControlSubject: testSubject,
 	}))
 	Expect(MustSucceed(w.Write(frame.NewMulti(
 		keys,
@@ -361,3 +384,5 @@ func uploadStatus(ctx context.Context, key status.Key) (sift.UploadStatus, error
 		Exec(ctx, db)
 	return s, err
 }
+
+var testSubject = control.Subject{Name: "test_writer"}

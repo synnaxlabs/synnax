@@ -31,8 +31,8 @@ import (
 )
 
 var (
-	chassisType = resource.ID{Type: resource.TypeNiChassis}
-	deviceType  = resource.ID{Type: resource.TypeNiDevice}
+	chassisType = resource.ID{Type: resource.TypeNIChassis}
+	deviceType  = resource.ID{Type: resource.TypeNIDevice}
 	statusType  = resource.ID{Type: resource.TypeStatus}
 	allWrites   = []access.Action{
 		access.ActionCreate,
@@ -158,6 +158,32 @@ var _ = Describe("Service", func() {
 			deleteChassis(ctx, res.Chassis[0].Key)
 		})
 
+		It("Should stamp the dispatch key onto the create broadcast", func(
+			ctx SpecContext,
+		) {
+			grantWrites(ctx, svc.Rack.EmbeddedKey)
+			next := testutil.StreamDispatchKeys(
+				ctx,
+				db,
+				svc,
+				"sy_ni_chassis_action_set",
+			)
+			res := MustSucceed(create(
+				testutil.AuthedCtx(ctx, u),
+				apichassis.CreateRequest{
+					Chassis: []chassis.Chassis{{
+						Rack:         svc.Rack.EmbeddedKey,
+						Name:         "Chassis",
+						ResourceName: uuid.New().String(),
+						Model:        "PXIe-1071",
+					}},
+					DispatchKey: "dk-create",
+				},
+			))
+			deleteChassis(ctx, res.Chassis[0].Key)
+			Expect(next()).To(Equal("dk-create"))
+		})
+
 		It("Should not echo a status the client sent", func(ctx SpecContext) {
 			grantWrites(ctx, svc.Rack.EmbeddedKey)
 			res := MustSucceed(create(
@@ -199,27 +225,18 @@ var _ = Describe("Service", func() {
 			)).Error().To(MatchError(ContainSubstring("name: required")))
 		})
 
-		It("Should replace an existing chassis", func(ctx SpecContext) {
+		It("Should refuse a chassis whose key exists", func(ctx SpecContext) {
 			d := createChassis(ctx)
 			grantWrites(ctx, d.Rack)
 			d.Name = "Replaced"
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),
 				apichassis.CreateRequest{Chassis: []chassis.Chassis{d}},
-			)).Error().ToNot(HaveOccurred())
-			Expect(retrieveChassis(ctx, d.Key).Name).To(Equal("Replaced"))
-		})
-
-		It("Should not replace a chassis without update access", func(
-			ctx SpecContext,
-		) {
-			d := createChassis(ctx)
-			d.Name = "Replaced"
-			Expect(create(
-				testutil.AuthedCtx(ctx, u),
-				apichassis.CreateRequest{Chassis: []chassis.Chassis{d}},
-			)).Error().To(MatchError(access.ErrDenied))
-			Expect(retrieveChassis(ctx, d.Key).Name).To(Equal("PXIe-1071"))
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("already exists")),
+			))
+			Expect(retrieveChassis(ctx, d.Key).Name).ToNot(Equal("Replaced"))
 		})
 	})
 
@@ -571,6 +588,36 @@ var _ = Describe("Service", func() {
 			Expect(update(testutil.AuthedCtx(ctx, u), rename(d.Key))).
 				Error().To(MatchError(access.ErrDenied))
 			Expect(retrieveChassis(ctx, d.Key).Name).To(Equal(d.Name))
+		})
+	})
+
+	Describe("Dispatch", func() {
+		rename := func(key chassis.Key) apichassis.DispatchRequest {
+			return apichassis.DispatchRequest{
+				Key: key,
+				Actions: []chassis.Action{chassis.NewSetAction(chassis.SetPayload{
+					Path:  []string{"name"},
+					Value: "Renamed",
+				})},
+			}
+		}
+
+		It("Should apply the actions when update is granted", func(ctx SpecContext) {
+			c := createChassis(ctx)
+			grantWrites(ctx, c.Rack)
+			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), rename(c.Key)))
+			got := retrieveChassis(ctx, c.Key)
+			Expect(got.Name).To(Equal("Renamed"))
+			Expect(got.Serial).To(Equal(c.Serial))
+		})
+
+		It("Should reject the request when update is not granted", func(
+			ctx SpecContext,
+		) {
+			c := createChassis(ctx)
+			Expect(dispatch(testutil.AuthedCtx(ctx, u), rename(c.Key))).
+				Error().To(MatchError(access.ErrDenied))
+			Expect(retrieveChassis(ctx, c.Key).Name).To(Equal(c.Name))
 		})
 	})
 

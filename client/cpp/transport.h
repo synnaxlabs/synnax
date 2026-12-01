@@ -17,8 +17,10 @@
 #include "client/cpp/connection/checker.h"
 #include "client/cpp/control/control.h"
 #include "client/cpp/device/device.h"
+#include "client/cpp/enumeration/enumeration.h"
 #include "client/cpp/framer/framer.h"
 #include "client/cpp/icd/icd.h"
+#include "client/cpp/labjack/device/device.h"
 #include "client/cpp/ni/chassis/chassis.h"
 #include "client/cpp/ni/device/device.h"
 #include "client/cpp/rack/rack.h"
@@ -38,8 +40,6 @@ struct Transport {
     void use(const std::shared_ptr<freighter::Middleware> &) const;
 
     std::unique_ptr<auth::SessionCreateClient> auth_session_create;
-    std::unique_ptr<auth::SessionRenewClient> auth_session_renew;
-    std::unique_ptr<auth::SessionRetrieveClient> auth_session_retrieve;
     std::unique_ptr<auth::SessionDeleteClient> auth_session_delete;
     std::unique_ptr<auth::apikey::CreateClient> auth_api_key_create;
     std::unique_ptr<auth::apikey::RetrieveClient> auth_api_key_retrieve;
@@ -51,9 +51,6 @@ struct Transport {
     std::unique_ptr<ranger::RetrieveClient> range_retrieve;
     std::unique_ptr<ranger::CreateClient> range_create;
     std::unique_ptr<ranger::DispatchClient> range_dispatch;
-    std::shared_ptr<ranger::kv::DeleteClient> range_kv_delete;
-    std::shared_ptr<ranger::kv::GetClient> range_kv_get;
-    std::shared_ptr<ranger::kv::SetClient> range_kv_set;
     std::unique_ptr<rack::CreateClient> rack_create_client;
     std::unique_ptr<rack::RetrieveClient> rack_retrieve;
     std::unique_ptr<rack::DeleteClient> rack_delete;
@@ -66,13 +63,19 @@ struct Transport {
     std::unique_ptr<device::RetrieveClient> device_retrieve;
     std::unique_ptr<device::DeleteClient> device_delete;
     std::unique_ptr<device::DispatchClient> device_dispatch;
+    std::unique_ptr<labjack::device::CreateClient> labjack_device_create;
+    std::unique_ptr<labjack::device::RetrieveClient> labjack_device_retrieve;
+    std::unique_ptr<labjack::device::DispatchClient> labjack_device_dispatch;
+    std::unique_ptr<labjack::device::DeleteClient> labjack_device_delete;
     std::unique_ptr<ni::device::CreateClient> ni_device_create;
     std::unique_ptr<ni::device::RetrieveClient> ni_device_retrieve;
     std::unique_ptr<ni::device::UpdateClient> ni_device_update;
+    std::unique_ptr<ni::device::DispatchClient> ni_device_dispatch;
     std::unique_ptr<ni::device::DeleteClient> ni_device_delete;
     std::unique_ptr<ni::chassis::CreateClient> ni_chassis_create;
     std::unique_ptr<ni::chassis::RetrieveClient> ni_chassis_retrieve;
     std::unique_ptr<ni::chassis::UpdateClient> ni_chassis_update;
+    std::unique_ptr<ni::chassis::DispatchClient> ni_chassis_dispatch;
     std::unique_ptr<ni::chassis::DeleteClient> ni_chassis_delete;
     std::shared_ptr<status::RetrieveClient> status_retrieve;
     std::shared_ptr<status::SetClient> status_set;
@@ -86,9 +89,9 @@ struct Transport {
     std::shared_ptr<certificate::DeleteClient> certificate_delete;
     std::shared_ptr<arc::CreateClient> arc_create;
     std::shared_ptr<arc::RetrieveClient> arc_retrieve;
-    std::shared_ptr<arc::DeleteClient> arc_delete;
     std::shared_ptr<icd::CreateClient> icd_create;
     std::shared_ptr<icd::RetrieveClient> icd_retrieve;
+    std::shared_ptr<enumeration::RetrieveClient> enumeration_retrieve;
     std::unique_ptr<connection::CheckClient> connectivity_check;
     std::shared_ptr<control::RetrieveClient> control_retrieve;
 };

@@ -68,8 +68,7 @@ slave::Properties padded_slave() {
              .sub_index = 0,
              .bit_length = 7,
              .is_input = true,
-             .name = "",
-             .data_type = x::telem::UNKNOWN_T},
+             .name = ""},
             {.pdo_index = 0x1A00,
              .index = 0x6000,
              .sub_index = 0x11,
@@ -350,6 +349,32 @@ TEST(Input, ReportsADataTypeWiderThanTheEntry) {
         "data type float64 is 8 bytes but entry 0x6000:11 on module EL3102 holds 2 "
         "bytes. Pick a 2 byte type."
     );
+    ASSERT_EQ(ch, nullptr);
+}
+
+/// @brief it should report an input channel with no entry picked.
+TEST(Input, ReportsAChannelWithNoDataType) {
+    const auto slave = padded_slave();
+    auto j = read_entry(0x6000, 0x11);
+    j.erase("data_type");
+    auto parser = x::json::Parser(j);
+    const auto ch = input(slave, parser);
+    const auto [path, message] = only_error(parser);
+    ASSERT_EQ(path, "data_type");
+    ASSERT_EQ(message, "pick an entry for the channel");
+    ASSERT_EQ(ch, nullptr);
+}
+
+/// @brief it should report an output channel with no entry picked.
+TEST(Output, ReportsAChannelWithNoDataType) {
+    const auto slave = wide_output_slave();
+    auto j = write_entry(0x7000, 1);
+    j.erase("data_type");
+    auto parser = x::json::Parser(j);
+    const auto ch = output(slave, parser);
+    const auto [path, message] = only_error(parser);
+    ASSERT_EQ(path, "data_type");
+    ASSERT_EQ(message, "pick an entry for the channel");
     ASSERT_EQ(ch, nullptr);
 }
 

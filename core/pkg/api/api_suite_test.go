@@ -34,7 +34,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	thttp "github.com/synnaxlabs/synnax/pkg/transport/http"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/json"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -54,6 +56,7 @@ var (
 
 func TestAPI(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Suite", SuiteConfig())
 }
 
@@ -86,8 +89,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	app = fiber.New()
 	router.BindTo(app)
 	DeferCleanup(func() { Expect(app.Shutdown()).To(Succeed()) })
-	var login session.LoginResponse
-	Expect(post("", "/api/v1/auth/login", rootCreds, &login)).To(Succeed())
+	var login session.CreateResponse
+	Expect(post("", "/api/v1/auth/session/create", session.CreateRequest{
+		Proof: auth.Proof{Variant: auth.PasswordProof{Credentials: rootCreds}},
+	}, &login)).To(Succeed())
 	rootToken = login.Token
 })
 
@@ -127,3 +132,5 @@ func send(req *http.Request) *http.Response {
 		FailOnTimeout: true,
 	}))
 }
+
+var testSubject = control.Subject{Name: "test_writer"}

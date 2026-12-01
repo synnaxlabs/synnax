@@ -10,6 +10,8 @@
 package json_test
 
 import (
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/oracle/plugin/cpp/json"
@@ -81,6 +83,183 @@ var _ = Describe("C++ JSON Plugin", func() {
 					ToNotContain("is_same_v")
 			},
 		)
+
+		It("Should refuse a value that breaks an lt rule on parse", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Range struct {
+					lower float64 { @cpp validate lt upper }
+					upper float64
+				}
+
+				Band struct {
+					min float64 { @cpp validate lt max "min must be below max" }
+					max float64
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			ExpectContent(resp, "json.gen.h").ToContain(
+				`Range result{`,
+				"if (!(result.lower < result.upper))\n"+
+					`        parser.field_err("lower", "must be less than upper");`,
+				`parser.field_err("min", "min must be below max");`,
+				"    return result;\n}",
+			)
+		})
+
+		It("Should refuse a value that breaks a pattern rule on parse", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Device struct {
+					name string { @validate pattern "^[a-z]+$" "lowercase only" }
+					tag  string? { @validate pattern "^t" }
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			ExpectContent(resp, "json.gen.h").ToContain(
+				"#pragma GCC diagnostic ignored \"-Wmaybe-uninitialized\"\n"+
+					"#endif\n#include <regex>\n#if defined(__GNUC__)",
+				`Device result{`,
+				`static const std::regex name_pattern(R"re(^[a-z]+$)re");`,
+				`if (!parser.field_has_err("name") && `+
+					"!std::regex_search(result.name, name_pattern))\n"+
+					`        parser.field_err("name", "lowercase only");`,
+				"if (result.tag.has_value() && !parser.field_has_err(\"tag\") && "+
+					"!std::regex_search(*result.tag, tag_pattern))\n"+
+					`        parser.field_err("tag", "must match ^t");`,
+			)
+		})
+
+		It("Should check a pattern once, in the struct that declares it", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Base struct {
+					name string { @validate pattern "^b" }
+				}
+
+				Unit struct extends Base {
+					scale string { @validate pattern "^s" }
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			var content string
+			for _, f := range resp.Files {
+				if strings.HasSuffix(f.Path, "json.gen.h") {
+					content = string(f.Content)
+				}
+			}
+			Expect(
+				strings.Count(content, "std::regex_search(result.name,"),
+			).To(Equal(1))
+			Expect(
+				strings.Count(content, "std::regex_search(result.scale,"),
+			).To(Equal(1))
+			_, unit, found := strings.Cut(content, "Unit::parse")
+			Expect(found).To(BeTrue())
+			Expect(unit).To(ContainSubstring("Base::parse(parser);"))
+			Expect(
+				unit,
+			).To(ContainSubstring(`parser.field_err("scale", "must match ^s");`))
+		})
+
+		It("Should check a pattern under its JSON key", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Node struct {
+					nodeKey string { @validate pattern "^n" }
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			ExpectContent(resp, "json.gen.h").ToContain(
+				`!parser.field_has_err("node_key")`,
+				`parser.field_err("node_key", "must match ^n");`,
+			)
+		})
+
+		It("Should check a pattern on a field of an inline union variant", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Conn union on type {
+					tcp {
+						host string { @validate pattern "^h" }
+					}
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			ExpectContent(resp, "json.gen.h").ToContain(
+				`static const std::regex host_pattern(R"re(^h)re");`,
+				`parser.field_err("host", "must match ^h");`,
+			)
+		})
+
+		It("Should check a number rule on a field of an inline union variant", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Conn union on type {
+					tcp {
+						port uint16 { @validate min 1 }
+					}
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			ExpectContent(resp, "json.gen.h").ToContain(
+				`if (!parser.field_has_err("port") && result.port < 1)
+        parser.field_err("port", "must be greater than or equal to 1");`,
+			)
+		})
+
+		It("Should check an inherited generic field in the child", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Host = string { @validate pattern "^h" }
+
+				Tagged struct<T> {
+					value T
+				}
+
+				Device struct extends Tagged<Host> {
+					name string
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			var content string
+			for _, f := range resp.Files {
+				if strings.HasSuffix(f.Path, "json.gen.h") {
+					content = string(f.Content)
+				}
+			}
+			_, device, found := strings.Cut(content, "Device::parse")
+			Expect(found).To(BeTrue())
+			Expect(device).To(ContainSubstring(
+				"!std::regex_search(result.value, value_pattern)",
+			))
+			Expect(strings.Count(content, "regex_search")).To(Equal(1))
+		})
+
+		It("Should check a pattern in a generic struct", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Tagged struct<T> {
+					tag   string { @validate pattern "^t" }
+					value T
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			ExpectContent(resp, "json.gen.h").ToContain(
+				"Tagged<T> result{",
+				`static const std::regex tag_pattern(R"re(^t)re");`,
+				`parser.field_err("tag", "must match ^t");`,
+				"    return result;\n}",
+			)
+		})
 
 		Context("field-level omit", func() {
 			It("Should leave out a field omitted in cpp", func() {
@@ -746,6 +925,21 @@ var _ = Describe("C++ JSON Plugin", func() {
 						)
 				},
 			)
+			It("Should require a list with a positive min_length", func() {
+				source := `
+					@cpp output "client/cpp/task"
+
+					Table struct {
+						points float64[] @validate min_length 2
+						extra  float64[]
+					}
+				`
+				resp := MustGenerate(source, "task", loader, jsonPlugin)
+				ExpectContent(resp, "json.gen.h").ToContain(
+					`.points = parser.required_field<std::vector<double>>("points"),`,
+					`.extra = parser.field<std::vector<double>>("extra", std::vector<double>{}),`,
+				)
+			})
 			It(
 				"Should refuse the zero value of a required string or number",
 				func() {
@@ -781,6 +975,18 @@ var _ = Describe("C++ JSON Plugin", func() {
 						)
 				},
 			)
+			It("Should require a field typed by a defaulted type parameter", func() {
+				source := `
+					@cpp output "client/cpp/task"
+
+					Range struct<T extends numeric = float64> {
+						lower T @validate required
+					}
+				`
+				resp := MustGenerate(source, "task", loader, jsonPlugin)
+				ExpectContent(resp, "json.gen.h").
+					ToContain(`.lower = parser.required_field<double>("lower"),`)
+			})
 			It("Should refuse an empty required list", func() {
 				source := `
 					@cpp output "client/cpp/task"
@@ -1303,6 +1509,62 @@ var _ = Describe("C++ JSON Plugin", func() {
 						)
 				},
 			)
+
+			It("Should check the number rules of each field", func() {
+				loader.Add("schemas/telem", `
+					@cpp output "x/cpp/telem"
+
+					TimeSpan int64 {
+						@cpp hand
+					}
+
+					Rate float64 {
+						@cpp hand
+					}
+				`)
+				source := `
+					import "schemas/telem"
+
+					@cpp output "out"
+
+					Config struct {
+						gain float64 {
+							@validate gt 0
+							@validate max 10
+							@validate finite
+						}
+						port uint32? @validate min 1
+						period telem.TimeSpan {
+							@validate min 1s
+							@validate max 3600s
+							@validate multiple_of 1ms
+						}
+						rate telem.Rate {
+							@validate gt 0
+							@validate max 1000000000
+						}
+					}
+				`
+				resp := MustGenerate(source, "config", loader, jsonPlugin)
+				ExpectContent(resp, "out/json.gen.h").ToContain(
+					"#include <cmath>",
+					`if (!parser.field_has_err("gain") && result.gain <= 0)
+        parser.field_err("gain", "must be greater than 0");`,
+					`if (!parser.field_has_err("gain") && result.gain > 10)
+        parser.field_err("gain", "must be less than or equal to 10");`,
+					`if (!parser.field_has_err("gain") && !std::isfinite(result.gain))
+        parser.field_err("gain", "must be finite");`,
+					`if (result.port.has_value() && !parser.field_has_err("port") && *result.port < 1)`,
+					`if (!parser.field_has_err("period") && result.period.nanoseconds() < 1000000000)
+        parser.field_err("period", "must be greater than or equal to 1s");`,
+					`if (!parser.field_has_err("period") && result.period.nanoseconds() % 1000000 != 0)
+        parser.field_err("period", "must be a multiple of 1ms");`,
+					`if (!parser.field_has_err("rate") && result.rate.hz() <= 0)
+        parser.field_err("rate", "must be greater than 0");`,
+					`parser.field_err("period", "must be less than or equal to 1h");`,
+					`parser.field_err("rate", "must be less than or equal to 1e+09");`,
+				)
+			})
 
 			It(
 				"Should wrap distinct string defaults in their constructors",

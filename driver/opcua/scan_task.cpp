@@ -67,8 +67,8 @@ bool server_answered(const x::errors::Error &err) {
 }
 
 /// @brief reads the password and certificates of a connection that a command sends.
-/// Only a grant may give the password or the client certificate, so a command cannot
-/// send a saved credential to a server of its choice.
+/// Only a grant may give the password, the client certificate, or the login
+/// certificate, so a command cannot send a saved credential to a server of its choice.
 x::errors::Error read_sent_items(
     connection::Config &cfg,
     const secret::Reader &reader,
@@ -85,6 +85,12 @@ x::errors::Error read_sent_items(
             return x::errors::Error(
                 x::errors::VALIDATION,
                 "The command sends a connection with a client certificate, so it must "
+                "carry a grant."
+            );
+        if (!cfg.login_certificate_item.is_nil())
+            return x::errors::Error(
+                x::errors::VALIDATION,
+                "The command sends a connection with a login certificate, so it must "
                 "carry a grant."
             );
     }
@@ -405,7 +411,7 @@ std::optional<T> scalar(const UA_DataValue &result, const UA_DataType &type) {
 
 /// @brief the data type of a variable and whether it holds an array.
 struct VariableType {
-    x::telem::DataType data_type = x::telem::UNKNOWN_T;
+    std::optional<x::telem::DataType> data_type;
     bool is_array = false;
 };
 
@@ -424,9 +430,9 @@ std::pair<VariableType, bool> variable_type(
     const auto rank = scalar<UA_Int32>(value_rank, UA_TYPES[UA_TYPES_INT32]);
     const bool rank_known = rank.has_value() && *rank >= UA_VALUERANK_SCALAR;
     type.is_array = rank_known && *rank != UA_VALUERANK_SCALAR;
-    const bool declared = type.data_type != x::telem::UNKNOWN_T && rank_known;
+    const bool declared = type.data_type.has_value() && rank_known;
     if (value == nullptr || !value->hasValue) return {type, declared};
-    if (type.data_type == x::telem::UNKNOWN_T)
+    if (!type.data_type.has_value())
         type.data_type = telem::to_data_type(value->value.type);
     if (!rank_known) type.is_array = !UA_Variant_isScalar(&value->value);
     return {type, declared};
@@ -1066,7 +1072,7 @@ void Scanner::test_connection(
     const std::optional<synnax::secret::Grant> &grant
 ) const {
     x::json::Parser parser(cmd.args);
-    connection::Config cfg(parser.child("connection"));
+    auto cfg = connection::from_command(parser);
     auto status = command_status(this->task, cmd);
     if (!parser.ok()) {
         status.message = "Failed to parse test command";
@@ -1109,7 +1115,7 @@ void Scanner::test_connection(
 
 void Scanner::endpoints(const synnax::task::Command &cmd) const {
     x::json::Parser parser(cmd.args);
-    const connection::Config cfg(parser.child("connection"));
+    const auto cfg = connection::from_command(parser);
     auto status = command_status(this->task, cmd);
     if (!parser.ok()) {
         status.message = "Failed to parse endpoints command";

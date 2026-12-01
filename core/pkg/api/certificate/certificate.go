@@ -80,24 +80,24 @@ type (
 type Input struct {
 	// PrivateKeyFile is the name of the private key file of a file certificate, in the
 	// secrets folder of the rack.
-	PrivateKeyFile *string `json:"private_key_file" msgpack:"private_key_file"`
+	PrivateKeyFile *string `json:"private_key_file"`
 	// Details describes the leaf of a file certificate, as the file browser read it.
-	Details *certificate.Details `json:"details" msgpack:"details"`
+	Details *certificate.Details `json:"details"`
 	// Source is where the contents live: stored or file.
-	Source secret.Source `json:"source" msgpack:"source"`
+	Source secret.Source `json:"source"`
 	// Name is the name of the certificate.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Pem is the leaf-first chain of a stored certificate.
-	Pem string `json:"pem" msgpack:"pem"`
+	Pem string `json:"pem"`
 	// PrivateKeyPem is the PEM private key of a stored certificate. The Core saves it
 	// as a secret, and no endpoint returns it.
-	PrivateKeyPem string `json:"private_key_pem" msgpack:"private_key_pem"`
+	PrivateKeyPem string `json:"private_key_pem"`
 	// CertificatePath is the path of a file certificate on the computer that uses it.
-	CertificatePath string `json:"certificate_path" msgpack:"certificate_path"`
+	CertificatePath string `json:"certificate_path"`
 	// Key selects the certificate to replace. A zero key creates a new certificate.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Rack is the rack that reads the files of a file certificate.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 }
 
 func (in Input) certificate() (Certificate, error) {
@@ -132,13 +132,13 @@ func (in Input) certificate() (Certificate, error) {
 // SetRequest holds the certificates to create or replace.
 type SetRequest struct {
 	// Certificates are the certificates to create or replace.
-	Certificates []Input `json:"certificates" msgpack:"certificates"`
+	Certificates []Input `json:"certificates"`
 }
 
 // SetResponse holds the saved certificates.
 type SetResponse struct {
 	// Certificates are the saved certificates, with their keys.
-	Certificates []Certificate `json:"certificates" msgpack:"certificates"`
+	Certificates []Certificate `json:"certificates"`
 }
 
 // Set creates the certificates, or replaces those whose key exists. A private key is
@@ -221,6 +221,10 @@ func (s *Service) fillUses(
 // so the sender recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[certificate.Key, certificate.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are the PEM changes that
+// the Core broadcasts in place of each replace.
+type DispatchResponse = actions.DispatchResponse[certificate.Action]
+
 // Dispatch applies the action sequence to the target certificate atomically.
 // Subscribers to the certificate action signals receive the sequence after the
 // transaction commits.
@@ -228,16 +232,20 @@ func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.internal.NewWriter(tx).
+) (DispatchResponse, error) {
+	added, err := s.internal.NewWriter(tx).
 		WithDispatchKey(req.DispatchKey).
 		Apply(ctx, req.Key, req.Actions...)
+	if err != nil {
+		return DispatchResponse{}, err
+	}
+	return DispatchResponse{Actions: added}, nil
 }
 
 // DeleteRequest selects the certificates to delete.
 type DeleteRequest struct {
 	// Keys selects the certificates to delete.
-	Keys []Key `json:"keys" msgpack:"keys"`
+	Keys []Key `json:"keys"`
 }
 
 // Delete deletes the certificates, the secrets that hold their private keys, and their
@@ -254,9 +262,9 @@ func (s *Service) Delete(
 // certificate.
 type RefreshRequest struct {
 	// Details describes the leaf that the rack read.
-	Details certificate.Details `json:"details" msgpack:"details"`
+	Details certificate.Details `json:"details"`
 	// Key is the key of the file certificate.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 }
 
 var errRefreshSubject = errors.Wrap(

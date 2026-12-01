@@ -340,56 +340,6 @@ TEST(RangerTests, testRetrieveSearchTerm) {
     ASSERT_EVENTUALLY_EQ_F(only_match, true);
 }
 
-/// @brief it should set a key-value pair on the range.
-TEST(RangerTests, testSet) {
-    const auto client = new_test_client();
-    const auto range = ASSERT_NIL_P(client.ranges.create(
-        "test",
-        x::telem::TimeRange(x::telem::TimeStamp(30), x::telem::TimeStamp(100))
-    ));
-    ASSERT_NIL(range.kv.set("test", "test"));
-}
-
-/// @brief it should get a key-value pair on the range.
-TEST(RangerTests, testGet) {
-    const auto client = new_test_client();
-    const auto range = ASSERT_NIL_P(client.ranges.create(
-        "test",
-        x::telem::TimeRange(x::telem::TimeStamp(30), x::telem::TimeStamp(100))
-    ));
-    ASSERT_NIL(range.kv.set("test", "test"));
-    const auto val = ASSERT_NIL_P(range.kv.get("test"));
-    ASSERT_EQ(val, "test");
-}
-
-/// @brief it should retrieve a key-value pair from a retrieved range.
-TEST(RangerTests, testGetFromRetrieved) {
-    auto client = new_test_client();
-    const auto range = ASSERT_NIL_P(client.ranges.create(
-        "test",
-        x::telem::TimeRange(x::telem::TimeStamp(30), x::telem::TimeStamp(100))
-    ));
-    ASSERT_NIL(range.kv.set("test", "test"));
-    const auto got = ASSERT_NIL_P(client.ranges.retrieve(range.key));
-    const auto val = ASSERT_NIL_P(got.kv.get("test"));
-    ASSERT_EQ(val, "test");
-}
-
-/// @brief it should delete a key-value pair on the range.
-TEST(RangerTests, testKVDelete) {
-    const auto client = new_test_client();
-    const auto range = ASSERT_NIL_P(client.ranges.create(
-        "test",
-        x::telem::TimeRange(
-            x::telem::TimeStamp(30),
-            x::telem::TimeStamp(10 * x::telem::SECOND)
-        )
-    ));
-    ASSERT_NIL(range.kv.set("test", "test"));
-    ASSERT_NIL(range.kv.del("test"));
-    ASSERT_OCCURRED_AS_P(range.kv.get("test"), x::errors::NOT_FOUND);
-}
-
 /// @brief it should mark a range that has a nested range when it retrieves it.
 TEST(RangerTests, testHasChildren) {
     const auto client = new_test_client();

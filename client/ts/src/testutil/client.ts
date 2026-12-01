@@ -202,19 +202,21 @@ export const rejectRequests = (
 };
 
 /**
- * Fails each request to target with the error, so the Core does not get it. Call it
- * inside a test: the failures end when that test finishes.
+ * Fails each request to target, or each request that target matches, with the error, so
+ * the Core does not get it. Call it inside a test: the failures end when that test
+ * finishes.
  */
 export const failRequests = (
   client: Synnax,
-  target: string,
+  target: string | ((target: string, req: unknown) => boolean),
   error: Error,
   field: "transport" = "transport",
 ) => {
+  const matches = typeof target === "string" ? (t: string) => t === target : target;
   const { unary } = client[field];
   const send = unary.send.bind(unary);
   const spy = vi.spyOn(unary, "send").mockImplementation(async (...args) => {
-    if (args[0] === target) throw error;
+    if (matches(args[0], args[1])) throw error;
     return await send(...args);
   });
   onTestFinished(() => spy.mockRestore());

@@ -651,7 +651,7 @@ var _ = Describe("Time", func() {
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 			Expect(diagnostics.Ok()).To(BeTrue())
-			s = node.New(analyzed)
+			s = MustSucceed(node.New(analyzed))
 		})
 		It("Should create node for interval type", func() {
 			cfg := node.Config{
@@ -1084,7 +1084,7 @@ var _ = Describe("Time", func() {
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 			Expect(diagnostics.Ok()).To(BeTrue())
-			s = node.New(analyzed)
+			s = MustSucceed(node.New(analyzed))
 		})
 		It("Should create node for wait type", func() {
 			cfg := node.Config{
@@ -1743,7 +1743,7 @@ var _ = Describe("Time", func() {
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 			Expect(diagnostics.Ok()).To(BeTrue())
-			return node.New(analyzed)
+			return MustSucceed(node.New(analyzed))
 		}
 		newNode := func(
 			s *node.ProgramState,
@@ -1939,7 +1939,7 @@ var _ = Describe("Time", func() {
 				}
 				analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 				Expect(diagnostics.Ok()).To(BeTrue())
-				s := node.New(analyzed)
+				s := MustSucceed(node.New(analyzed))
 				n = MustSucceed(factory.Create(node.Config{
 					Node: ir.Node{
 						Type: "interval",
@@ -2064,7 +2064,7 @@ var _ = Describe("Time", func() {
 				}
 				analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 				Expect(diagnostics.Ok()).To(BeTrue())
-				return node.New(analyzed)
+				return MustSucceed(node.New(analyzed))
 			}
 			BeforeEach(func(ctx SpecContext) {
 				factory = MustSucceed(time.NewHost(ctx, nil, nil, nil))
@@ -2298,7 +2298,7 @@ var _ = Describe("Time", func() {
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 			Expect(diagnostics.Ok()).To(BeTrue())
-			s = node.New(analyzed)
+			s = MustSucceed(node.New(analyzed))
 		})
 		It("Should create node for now type", func() {
 			cfg := node.Config{
@@ -2470,7 +2470,7 @@ var _ = Describe("Time", func() {
 					{Name: ir.DefaultOutputParam, Type: types.U8()},
 				},
 			}
-			state := node.New(ir.IR{Nodes: ir.Nodes{v, n}})
+			state := MustSucceed(node.New(ir.IR{Nodes: ir.Nodes{v, n}}))
 			set := func(span telem.TimeSpan) {
 				*state.Node("v").Output(0) = telem.NewSeriesV(int64(span))
 			}

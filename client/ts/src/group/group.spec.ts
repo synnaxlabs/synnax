@@ -42,7 +42,7 @@ describe("Group", () => {
     it("should build a create request", () => {
       expect(client.groups.createRequest({ name: "Pumps", parent: RACK })).toEqual({
         endpoint: "/group/create",
-        payload: { name: "Pumps", parent: RACK },
+        payload: { groups: [{ name: "Pumps", parent: RACK }] },
       });
     });
     it("should write a group with a key to the cache, and roll the write back", () => {
@@ -111,6 +111,18 @@ describe("Group", () => {
         { type: "set_parent", setParent: { parent: undefined } },
       ]);
     });
+    it("should build a rename dispatch entry", () => {
+      expect(client.groups.renameRequest(KEY, "Pumps")).toEqual({
+        endpoint: "/group/dispatch",
+        payload: {
+          key: KEY,
+          dispatchKey: expect.any(String),
+          actions: [group.set({ path: ["name"], value: "Pumps" })],
+        },
+        apply: expect.any(Function),
+        applyResponse: expect.any(Function),
+      });
+    });
   });
   describe("create", () => {
     it("should create a top-level group in a scope", async () => {
@@ -170,8 +182,12 @@ describe("Group", () => {
         name: "leaf",
         parent: group.resourceID(mid.key),
       });
-      const ancestors = await client.groups.retrieveAncestors(leaf.key);
+      const ancestors = await client.groups.retrieve({ ancestorsOf: leaf.key });
       expect(ancestors.map((g) => g.key).sort()).toEqual([top.key, mid.key].sort());
+    });
+    it("should retrieve no ancestors for an empty list of groups", async () => {
+      await createTopLevel();
+      expect(await client.groups.retrieve({ ancestorsOf: [] })).toEqual([]);
     });
     it("should keep a parent query live as a matching group lands", async () => {
       const parent = await createTopLevel();
@@ -254,7 +270,7 @@ describe("Group", () => {
     it("should give the same groups as the Core", async () => {
       const [, mid, leaf] = await createChain();
       expect(client.groups.getCachedAncestors([leaf.key, mid.key])).toEqual(
-        await client.groups.retrieveAncestors([leaf.key, mid.key]),
+        await client.groups.retrieve({ ancestorsOf: [leaf.key, mid.key] }),
       );
     });
     it("should return undefined when a group above is not cached", async () => {

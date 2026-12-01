@@ -177,6 +177,10 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
         "stream_rate",
         ::x::telem::Rate(5)
     );
+    if (!parser.field_has_err("sample_rate") && result.sample_rate.hz() <= 0)
+        parser.field_err("sample_rate", "must be greater than 0");
+    if (!parser.field_has_err("stream_rate") && result.stream_rate.hz() < 0)
+        parser.field_err("stream_rate", "must be greater than or equal to 0");
     return result;
 }
 
@@ -209,6 +213,8 @@ inline ScanConfig ScanConfig::parse(x::json::Parser parser) {
     static_cast<KeyedConfig &>(result) = KeyedConfig::parse(parser);
     result.rate = parser.field<::x::telem::Rate>("rate", ::x::telem::Rate(0.200000));
     result.disabled = parser.field<bool>("disabled", false);
+    if (!parser.field_has_err("rate") && result.rate.hz() <= 0)
+        parser.field_err("rate", "must be greater than 0");
     return result;
 }
 

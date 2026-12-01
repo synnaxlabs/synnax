@@ -9,6 +9,7 @@
 
 import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Synnax } from "@synnaxlabs/pluto";
 import {
   type ComponentType,
   type PropsWithChildren,
@@ -25,20 +26,46 @@ export interface SettingsProps {
   onBack: () => void;
 }
 
-export interface GuardProps extends PropsWithChildren {
-  /** Shown in place of the splash when the user opens Settings from it. */
-  Settings?: ComponentType<SettingsProps>;
-}
+/**
+ * Holds whether Settings shows in place of the splash. It outlives the guard's
+ * remounts. Selecting a project or a new session closes it, so the next splash lists
+ * the projects.
+ * @param initial - Whether Settings shows at first.
+ */
+export const useSettingsOpen = (
+  initial: boolean | (() => boolean) = false,
+): [boolean, (open: boolean) => void] => {
+  const [open, setOpen] = useState(initial);
+  const selected = Session.Project.useSelectIsAnySelected();
+  const client = Synnax.use();
+  const [session, setSession] = useState(client);
+  if (session !== client) {
+    setSession(client);
+    if (session != null) setOpen(false);
+  }
+  if (selected && open) setOpen(false);
+  return [open, setOpen];
+};
 
-type UnselectedProps = Pick<GuardProps, "Settings">;
+type SettingsControlProps =
+  | { Settings?: undefined; settingsOpen?: undefined; onSettingsOpenChange?: undefined }
+  | {
+      /** Shown in place of the splash when the user opens Settings from it. */
+      Settings: ComponentType<SettingsProps>;
+      /** Whether Settings shows, from {@link useSettingsOpen}. */
+      settingsOpen: boolean;
+      onSettingsOpenChange: (open: boolean) => void;
+    };
 
-const Unselected = ({ Settings }: UnselectedProps): ReactNode => {
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  if (Settings == null) return <Splash />;
-  if (settingsOpen) return <Settings onBack={() => setSettingsOpen(false)} />;
+export type GuardProps = PropsWithChildren & SettingsControlProps;
+
+const Unselected = (props: SettingsControlProps): ReactNode => {
+  if (props.Settings == null) return <Splash />;
+  const { Settings, settingsOpen, onSettingsOpenChange } = props;
+  if (settingsOpen) return <Settings onBack={() => onSettingsOpenChange(false)} />;
   const gear = (
     <Button.Button
-      onClick={() => setSettingsOpen(true)}
+      onClick={() => onSettingsOpenChange(true)}
       variant="text"
       size="medium"
       textColor={9}
@@ -51,8 +78,8 @@ const Unselected = ({ Settings }: UnselectedProps): ReactNode => {
   return <Splash actions={gear} />;
 };
 
-export const Guard = ({ children, Settings }: GuardProps): ReactNode => {
+export const Guard = ({ children, ...rest }: GuardProps): ReactNode => {
   const selected = Session.Project.useSelectIsAnySelected();
   if (selected) return children;
-  return <Unselected Settings={Settings} />;
+  return <Unselected {...rest} />;
 };

@@ -7,8 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
+#include <cstddef>
 #include <filesystem>
 #include <map>
+#include <ranges>
 #include <string>
 #include <vector>
 
@@ -50,8 +53,15 @@ x::errors::Error create(const nlohmann::json &doc) {
     std::map<synnax::channel::Key, synnax::channel::Channel> channels;
     for (auto &ch: parse_all<synnax::channel::Channel>(doc.at("channels")))
         channels.emplace(ch.key, std::move(ch));
+    const auto entries = parse_all<synnax::icd::ReadEntry>(doc.at("entries"));
+    std::vector<std::size_t> positions(entries.size());
+    std::ranges::copy(
+        std::views::iota(std::size_t{0}, entries.size()),
+        positions.begin()
+    );
     return Receiver::create(
-               parse_all<synnax::icd::ReadEntry>(doc.at("entries")),
+               entries,
+               positions,
                parse_all<synnax::icd::ICD>(doc.at("icds")),
                channels,
                false

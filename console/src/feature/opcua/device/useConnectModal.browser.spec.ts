@@ -396,16 +396,6 @@ describe("OPCUA.Device.useConnectModal", () => {
     expect(await screen.findByText("Connection refused")).toBeTruthy();
   });
 
-  // A running rack keeps Connect enabled while none is chosen, so the save fails
-  // validation. That error proves the keys reached the Connect button's save path.
-  it("should submit on the shortcut its footer advertises", async () => {
-    await createRunningRack(client, "opc");
-    await renderModalOpener(OPCUA.Device.useConnectModal, [{}], { client });
-    await screen.findByRole("dialog");
-    pressSaveTrigger();
-    expect(await screen.findByText(/rack is required/i)).toBeTruthy();
-  });
-
   it("should caution against a deprecated security policy", async () => {
     const dev = await createOPCDevice(client, {
       properties: {

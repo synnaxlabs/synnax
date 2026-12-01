@@ -378,13 +378,6 @@ func bareLineOperator(
 	if !ok {
 		return missingFieldOperator(target, line.Name, report)
 	}
-	if field.Optional {
-		return report(
-			"%s.%s is optional, which bare lines do not support",
-			target.Name,
-			field.Name,
-		)
-	}
 	ref := field.Type
 	if ref.IsTypeParam() {
 		return report(

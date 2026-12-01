@@ -124,17 +124,17 @@ type (
 // Input is a secret to create or replace.
 type Input struct {
 	// Source is where the value lives: stored or file.
-	Source secret.Source `json:"source" msgpack:"source"`
+	Source secret.Source `json:"source"`
 	// Name is the name of the secret.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Value is the plain text value of a stored secret.
-	Value string `json:"value" msgpack:"value"`
+	Value string `json:"value"`
 	// FileName is the name of a file secret's file in the secrets folder of the rack.
-	FileName string `json:"file_name" msgpack:"file_name"`
+	FileName string `json:"file_name"`
 	// Rack is the rack that reads the file of a file secret.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Key selects the secret to replace. A zero key creates a new secret.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 }
 
 func (in Input) secret() (Secret, error) {
@@ -161,12 +161,12 @@ func (in Input) secret() (Secret, error) {
 
 // SetRequest holds the secrets to create or replace.
 type SetRequest struct {
-	Secrets []Input `json:"secrets" msgpack:"secrets"`
+	Secrets []Input `json:"secrets"`
 }
 
 // SetResponse holds the set secrets, without their values.
 type SetResponse struct {
-	Secrets []Secret `json:"secrets" msgpack:"secrets"`
+	Secrets []Secret `json:"secrets"`
 }
 
 // Set creates the secrets, or replaces those whose key exists.
@@ -250,21 +250,29 @@ func (s *Service) fillUses(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[secret.Key, secret.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are the value changes
+// that the Core broadcasts in place of each replace.
+type DispatchResponse = actions.DispatchResponse[secret.Action]
+
 // Dispatch applies the action sequence to the target secret atomically. Subscribers to
 // the secret action signals receive the sequence after the transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.internal.NewWriter(tx).
+) (DispatchResponse, error) {
+	added, err := s.internal.NewWriter(tx).
 		WithDispatchKey(req.DispatchKey).
 		Apply(ctx, req.Key, req.Actions...)
+	if err != nil {
+		return DispatchResponse{}, err
+	}
+	return DispatchResponse{Actions: added}, nil
 }
 
 // DeleteRequest selects the secrets to delete.
 type DeleteRequest struct {
-	Keys []Key `json:"keys" msgpack:"keys"`
+	Keys []Key `json:"keys"`
 }
 
 // Delete deletes the secrets. It refuses while anything uses one.
@@ -280,20 +288,20 @@ func (s *Service) Delete(
 // certificates it reads to run it.
 type GrantCreateRequest struct {
 	// Subject is the subject that may run the command. It must be a rack.
-	Subject resource.ID `json:"subject" msgpack:"subject"`
+	Subject resource.ID `json:"subject"`
 	// Secrets are the secrets the subject reads to run the command. The private key of
 	// a stored certificate is a secret.
-	Secrets []Key `json:"secrets" msgpack:"secrets"`
+	Secrets []Key `json:"secrets"`
 	// Certificates are the file certificates the subject reads to run the command.
 	// Each must be a file of the subject rack.
-	Certificates []certificate.Key `json:"certificates" msgpack:"certificates"`
+	Certificates []certificate.Key `json:"certificates"`
 	// Command is the command the subject runs. Its task must be on the subject rack.
-	Command task.Command `json:"command" msgpack:"command"`
+	Command task.Command `json:"command"`
 }
 
 // GrantCreateResponse holds the key of a grant to send to the task of the command.
 type GrantCreateResponse struct {
-	Grant grant.Key `json:"grant" msgpack:"grant"`
+	Grant grant.Key `json:"grant"`
 }
 
 // CreateGrant creates a grant that lets the subject run the command once with the
@@ -432,13 +440,13 @@ func (s *Service) checkCertificates(
 // a grant, the secrets to read.
 type ResolveRequest struct {
 	// Grant is the key of a grant for the calling rack.
-	Grant grant.Key `json:"grant" msgpack:"grant"`
+	Grant grant.Key `json:"grant"`
 	// Task is the task that runs the command. It must be the task of the grant's
 	// command, and empty without a grant.
-	Task task.Key `json:"task" msgpack:"task"`
+	Task task.Key `json:"task"`
 	// Secrets are the secrets to read without a grant. A device or task on the calling
 	// rack must use each one. Empty with a grant.
-	Secrets []Key `json:"secrets" msgpack:"secrets"`
+	Secrets []Key `json:"secrets"`
 }
 
 func (r ResolveRequest) validate() error {
@@ -456,25 +464,25 @@ func (r ResolveRequest) validate() error {
 // Value is the plain text value of a secret.
 type Value struct {
 	// Value is the plain text value.
-	Value string `json:"value" msgpack:"value"`
+	Value string `json:"value"`
 	// Key is the key of the secret.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 }
 
 // ResolveResponse holds the command of a grant, the secrets it names, and their values.
 type ResolveResponse struct {
 	// Command is the command to run, in place of the arguments of the command that
 	// carried the grant.
-	Command task.Command `json:"command" msgpack:"command"`
+	Command task.Command `json:"command"`
 	// Secrets holds the keys of the secrets that the grant names, file secrets
 	// included. Empty without a grant.
-	Secrets []Key `json:"secrets" msgpack:"secrets"`
+	Secrets []Key `json:"secrets"`
 	// Certificates holds the keys of the file certificates that the grant names. Empty
 	// without a grant.
-	Certificates []certificate.Key `json:"certificates" msgpack:"certificates"`
+	Certificates []certificate.Key `json:"certificates"`
 	// Values holds one value for each secret, except a file secret of a calling rack
 	// that is not the Core's, which the rack reads from its own secrets folder.
-	Values []Value `json:"values" msgpack:"values"`
+	Values []Value `json:"values"`
 }
 
 var errResolveSubject = errors.Wrap(access.ErrDenied, "only a rack can resolve secrets")
@@ -560,7 +568,10 @@ func (s *Service) resolveUsed(
 		values, err = s.internal.RevealTo(ctx, snap, reader, keys...)
 		return err
 	})
-	return values, err
+	if err != nil {
+		return nil, err
+	}
+	return values, nil
 }
 
 // usedOn returns true when a record in on uses the secret with key, directly or through

@@ -694,40 +694,80 @@ class TestLabJackDeviceResource:
         device = TypeAdapter(sy.labjack.device.Device).validate_python(self.DEVICE)
         assert isinstance(device.ports, sy.labjack.device.T7Ports)
         assert not device.ports.mux80_attached
+        assert device.ports.analog_input == {}
+        assert device.ports.digital_output == {}
         assert device.identifier == ""
-        assert device.read_index == 0
+        assert device.read_index is None
+
+    def test_parses_the_port_maps(self) -> None:
+        """Should parse the port maps of a device."""
+        device = TypeAdapter(sy.labjack.device.Device).validate_python(
+            {
+                **self.DEVICE,
+                "ports": {
+                    "model": "t7",
+                    "analog_input": {"AIN0": 1, "AIN48": 2},
+                    "digital_output": {"DIO22": {"command": 3, "state": 4}},
+                },
+            }
+        )
+        assert isinstance(device.ports, sy.labjack.device.T7Ports)
+        assert device.ports.analog_input == {"AIN0": 1, "AIN48": 2}
+        assert device.ports.digital_output["DIO22"].state == 4
 
     @pytest.mark.parametrize(
         "change",
         [
             {"model": "t9"},
             {"ports": {"model": "t9"}},
+            {"ports": {"model": "t4", "digital_input": {"DIO0": 5}}},
             {"connection": "LJM_ctTCP"},
             {"serial": None},
         ],
     )
     def test_rejects_an_invalid_device(self, change: dict[str, object]) -> None:
-        """Should reject an unknown model, ports, or connection and a missing serial."""
+        """Should reject an unknown model, ports, or connection, a missing serial, and a
+        port of another model.
+        """
         data = {k: v for k, v in {**self.DEVICE, **change}.items() if v is not None}
         with pytest.raises(ValidationError):
             TypeAdapter(sy.labjack.device.Device).validate_python(data)
 
-    def test_parses_a_configuration_update(self) -> None:
-        """Should parse a configuration update with the ports of its model."""
-        update = TypeAdapter(sy.labjack.device.Update).validate_python(
-            {"group": "configuration", "name": "T7-0001", "ports": {"model": "t7"}}
+    def test_parses_a_set_action(self) -> None:
+        """Should parse a set action on the ports of a device."""
+        action = TypeAdapter(sy.labjack.device.Action).validate_python(
+            {"type": "set", "set": {"path": ["ports", "mux80_attached"], "value": True}}
         )
-        assert isinstance(update, sy.labjack.device.ConfigurationUpdate)
-        assert isinstance(update.ports, sy.labjack.device.T7Ports)
-        assert not update.ports.mux80_attached
+        assert isinstance(action, sy.labjack.device.SetAction)
+        assert action.set.path == ["ports", "mux80_attached"]
 
-    def test_parses_an_identity_update(self) -> None:
-        """Should parse an identity update."""
-        update = TypeAdapter(sy.labjack.device.Update).validate_python(
-            {**self.DEVICE, "group": "identity", "connection": "LJM_ctWIFI"}
+    def test_round_trips_a_where(self) -> None:
+        """Should keep a nested where through JSON with its operator aliases."""
+        raw = {
+            "and": [
+                {"name": {"eq": "T7 bench"}},
+                {"not": {"model": {"in": ["t4"]}}},
+            ]
+        }
+        where = sy.labjack.device.Where.model_validate(raw)
+        assert where.and_ is not None
+        assert where.and_[1].not_ is not None
+        dumped = where.model_dump(by_alias=True, exclude_none=True)
+        assert sy.labjack.device.Where.model_validate(dumped) == where
+
+    def test_rejects_an_unknown_where_field(self) -> None:
+        """Should reject a where on a field that the filter does not have."""
+        with pytest.raises(ValidationError):
+            sy.labjack.device.Where.model_validate({"connection": {"eq": "x"}})
+
+    def test_parses_a_retrieve_request(self) -> None:
+        """Should parse a retrieve request with a where and a cursor."""
+        req = sy.labjack.device.RetrieveRequest.model_validate(
+            {"where": {"rack": {"eq": 1}}, "after": {"key": str(self.KEY)}}
         )
-        assert isinstance(update, sy.labjack.device.IdentityUpdate)
-        assert update.connection == "LJM_ctWIFI"
+        assert req.where is not None
+        assert req.after is not None
+        assert req.after.key == self.KEY
 
     def test_resource_id(self) -> None:
         """Should name the device by its key under the labjack_device type."""

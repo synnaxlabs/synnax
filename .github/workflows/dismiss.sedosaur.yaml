@@ -14,9 +14,10 @@
 # finding, and later reviews of the pull request do not report it. A rebuttal from such
 # a person or an agent goes to Sedosaur on a review runner: Claude Code checks its
 # evidence against the head, then Sedosaur withdraws the finding until its file changes,
-# or replies why it holds. Any other reply gets the usage. When no finding of the head's
-# review is left, a new check run scores the head 5/5. The scripts and the policy come
-# from the default branch, never from the pull request.
+# or replies why it holds. Any other reply gets the usage. A request that names no
+# finding it can dismiss gets the reason on the pull request, and the run succeeds. When
+# no finding of the head's review is left, a new check run scores the head 5/5. The
+# scripts and the policy come from the default branch, never from the pull request.
 
 name: Dismiss - Sedosaur
 run-name: ${{ inputs.pr }}
@@ -107,16 +108,12 @@ jobs:
           RUN_URL:
             ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
             github.run_id }}
-        run: |
-          if [ -n "$COMMENT" ]; then
-            echo "::error::Give a comment or a finding, not both."
-            exit 1
-          fi
-          python3 -m review dismiss-title
+        run: python3 -m review dismiss-title
 
+  # The record job refuses a dispatch that gives both a comment and a finding.
   dismiss:
     needs: record
-    if: ${{ !failure() && !cancelled() }}
+    if: (inputs.comment == '' || inputs.finding == '') && !failure() && !cancelled()
     name: Answer the reply
     concurrency:
       group: dismiss-sedosaur-${{ inputs.pr }}

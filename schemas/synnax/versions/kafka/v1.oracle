@@ -155,7 +155,10 @@ WriteTarget struct {
         """
     }
 
-    @doc value  "produces the JSON documents of one ICD message as records of a topic."
+    @doc value  """
+        produces the JSON, text, or binary payloads of one ICD message as records of a
+        topic.
+    """
     @go marshal
 }
 

@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/x/filter"
 	filterpb "github.com/synnaxlabs/x/filter/pb"
 	xpb "github.com/synnaxlabs/x/pb"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // ChassisToPB converts Chassis to Chassis.
@@ -589,6 +590,8 @@ func UpdateFromPB(pb *Update) (chassis.Update, error) {
 			return r, err
 		}
 		r.Variant = chassis.ConfigurationUpdate{Configuration: inner}
+	default:
+		return r, errors.Wrap(validate.ErrValidation, "Update: no variant set")
 	}
 	return r, nil
 }

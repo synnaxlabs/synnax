@@ -23,7 +23,6 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
-#include "driver/serial/read_task.h"
 #include "driver/serial/serial.h"
 #include "driver/task/task.h"
 
@@ -39,7 +38,7 @@ protected:
     std::shared_ptr<task::MockContext> ctx = std::make_shared<task::MockContext>(
         this->client
     );
-    Factory factory;
+    std::unique_ptr<task::Factory> factory = create_factory();
     synnax::device::Device dev;
 
     void SetUp() override {
@@ -58,17 +57,17 @@ protected:
         ASSERT_NIL(this->client->devices.create(this->dev));
     }
 
-    /// @returns the task of a commanded configure of a read task named name with entry,
-    /// or nullptr when the configure fails.
+    /// @returns the task of a commanded configure of a read task named name with
+    /// entries, or nullptr when the configure fails.
     std::unique_ptr<task::Task> configure_task(
-        const synnax::icd::ReadEntry &entry,
+        const std::vector<synnax::icd::ReadEntry> &entries,
         const std::string &name = "serial read"
     ) {
         synnax::serial::ReadConfig cfg;
         cfg.device = this->dev.key;
-        cfg.entries = {entry};
+        cfg.entries = entries;
         this->cancel.start();
-        auto [tsk, handled] = this->factory.configure_task(
+        auto [tsk, handled] = this->factory->configure_task(
             this->ctx,
             synnax::task::Task{
                 .key = x::uuid::create(),
@@ -84,10 +83,10 @@ protected:
         return std::move(tsk);
     }
 
-    /// @returns the status of a commanded configure of a read task with entry that
+    /// @returns the status of a commanded configure of a read task with entries that
     /// fails.
-    synnax::task::Status configure(const synnax::icd::ReadEntry &entry) {
-        EXPECT_EQ(this->configure_task(entry), nullptr);
+    synnax::task::Status configure(const std::vector<synnax::icd::ReadEntry> &entries) {
+        EXPECT_EQ(this->configure_task(entries), nullptr);
         const auto statuses = this->ctx->snapshot();
         EXPECT_FALSE(statuses.empty());
         return statuses.empty() ? synnax::task::Status{} : statuses.back();
@@ -118,6 +117,64 @@ protected:
         };
     }
 
+    /// @returns the task of a commanded configure of a write task with targets, or
+    /// nullptr when the configure fails.
+    std::unique_ptr<task::Task>
+    configure_write_task(const std::vector<synnax::icd::WriteTarget> &targets) {
+        synnax::serial::WriteConfig cfg;
+        cfg.device = this->dev.key;
+        cfg.targets = targets;
+        this->cancel.start();
+        auto [tsk, handled] = this->factory->configure_task(
+            this->ctx,
+            synnax::task::Task{
+                .key = x::uuid::create(),
+                .name = "serial write",
+                .type = WRITE_TASK_TYPE,
+                .config = cfg.to_json(),
+            },
+            "start-cmd",
+            this->cancel
+        );
+        this->cancel.stop();
+        EXPECT_TRUE(handled);
+        return std::move(tsk);
+    }
+
+    /// @returns the description of the status of a commanded configure of a write task
+    /// with target that fails.
+    std::string configure_write_error(const synnax::icd::WriteTarget &target) {
+        EXPECT_EQ(this->configure_write_task({target}), nullptr);
+        const auto statuses = this->ctx->snapshot();
+        EXPECT_FALSE(statuses.empty());
+        if (statuses.empty()) return "";
+        EXPECT_EQ(statuses.back().message, "Failed to configure task");
+        return statuses.back().description;
+    }
+
+    /// @returns a target that sends lines such as "SET,12.5" of the channel with key,
+    /// on an ICD that it creates.
+    synnax::icd::WriteTarget setpoints(const synnax::channel::Key key) {
+        synnax::icd::DelimitedTextField v;
+        v.key = x::uuid::create();
+        v.name = "setpoint";
+        v.position = 1;
+        synnax::icd::Message m;
+        m.key = x::uuid::create();
+        m.name = "setpoint";
+        m.payload = synnax::icd::TextPayload{.prefix = "SET", .fields = {v}};
+        synnax::icd::ICD ic;
+        ic.key = x::uuid::create();
+        ic.name = "controller";
+        ic.framing = synnax::icd::DelimitedFraming{};
+        ic.messages = {m};
+        EXPECT_NIL(this->client->icds.create(ic));
+        synnax::icd::ChannelWriteBinding b;
+        b.field = v.key;
+        b.channel = key;
+        return {.icd = ic.key, .message = {.message = m.key, .bindings = {b}}};
+    }
+
     /// @returns a virtual float64 channel that it creates.
     synnax::channel::Channel channel() {
         synnax::channel::Channel ch{
@@ -137,7 +194,7 @@ TEST_F(SerialConfigure, NamesMissingICD) {
         .icd = x::uuid::create(),
         .messages = {{.message = x::uuid::create()}},
     };
-    const auto status = this->configure(entry);
+    const auto status = this->configure({entry});
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Failed to configure task");
     EXPECT_EQ(
@@ -150,7 +207,7 @@ TEST_F(SerialConfigure, NamesMissingICD) {
 /// name the channel.
 TEST_F(SerialConfigure, NamesChannelOfBadBinding) {
     const auto missing = this->channel().key + 1000000;
-    const auto status = this->configure(this->lines(missing));
+    const auto status = this->configure({this->lines(missing)});
     EXPECT_EQ(status.message, "Failed to configure task");
     EXPECT_EQ(
         status.description,
@@ -162,9 +219,9 @@ TEST_F(SerialConfigure, NamesChannelOfBadBinding) {
 /// configure the second once the first is gone.
 TEST_F(SerialConfigure, RefusesSecondReadTaskOnDevice) {
     const auto entry = this->lines(this->channel().key);
-    auto first = this->configure_task(entry, "oven");
+    auto first = this->configure_task({entry}, "oven");
     ASSERT_NE(first, nullptr);
-    const auto status = this->configure(entry);
+    const auto status = this->configure({entry});
     EXPECT_EQ(status.message, "Failed to configure task");
     EXPECT_EQ(
         status.description,
@@ -172,6 +229,72 @@ TEST_F(SerialConfigure, RefusesSecondReadTaskOnDevice) {
         "this device. Add these entries to that task."
     );
     first.reset();
-    EXPECT_NE(this->configure_task(entry), nullptr);
+    EXPECT_NE(this->configure_task({entry}), nullptr);
+}
+
+/// @brief it should refuse a task whose entries are all disabled.
+TEST_F(SerialConfigure, RefusesTaskWithNoEnabledEntry) {
+    auto entry = this->lines(this->channel().key);
+    entry.disabled = true;
+    const auto status = this->configure({entry});
+    EXPECT_EQ(status.message, "Failed to configure task");
+    EXPECT_EQ(status.description, "entries: at least one entry must be enabled");
+}
+
+/// @brief it should configure a task whose disabled entry names an ICD and a channel
+/// that do not exist.
+TEST_F(SerialConfigure, SkipsDisabledEntry) {
+    const synnax::icd::ReadEntry off{
+        .disabled = true,
+        .icd = x::uuid::create(),
+        .messages = {{
+            .message = x::uuid::create(),
+            .bindings = {{.field = x::uuid::create(), .channel = 4000000}},
+        }},
+    };
+    EXPECT_NE(this->configure_task({off, this->lines(this->channel().key)}), nullptr);
+}
+
+/// @brief it should name a failing entry by its position in the task when a disabled
+/// entry comes before it.
+TEST_F(SerialConfigure, NamesEntryAfterDisabledEntryByItsPosition) {
+    auto off = this->lines(this->channel().key);
+    off.disabled = true;
+    auto polled = this->lines(this->channel().key);
+    polled.poll = synnax::icd::Poll{.query = {'a', '\n'}, .rate = x::telem::Rate(1)};
+    const auto status = this->configure({off, polled});
+    EXPECT_EQ(status.message, "Failed to configure task");
+    EXPECT_EQ(
+        status.description,
+        "entry 1: the framing cannot hold the poll query: the frame holds the delimiter"
+    );
+}
+
+/// @brief it should configure a write task that sends a channel to the device.
+TEST_F(SerialConfigure, ConfiguresWriteTask) {
+    EXPECT_NE(
+        this->configure_write_task({this->setpoints(this->channel().key)}),
+        nullptr
+    );
+}
+
+/// @brief it should fail to configure a write target whose ICD does not exist, and
+/// name the target.
+TEST_F(SerialConfigure, NamesWriteTargetOfMissingICD) {
+    auto target = this->setpoints(this->channel().key);
+    target.icd = x::uuid::create();
+    EXPECT_EQ(
+        this->configure_write_error(target),
+        "target 0: ICD " + target.icd.to_string() + " does not exist"
+    );
+}
+
+/// @brief it should fail to configure a write target that binds no channel to a field,
+/// and name the target and its message.
+TEST_F(SerialConfigure, NamesWriteTargetThatBindsChannelZero) {
+    EXPECT_EQ(
+        this->configure_write_error(this->setpoints(0)),
+        "target 0: message setpoint: channel 0 does not exist"
+    );
 }
 }

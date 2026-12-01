@@ -73,13 +73,13 @@ type (
 )
 
 type CreateRequest struct {
-	ICDs []ICD `json:"icds" msgpack:"icds"`
+	ICDs []ICD `json:"icds"`
 	// DispatchKey is stamped onto the create broadcasts so the sender skips its echo.
-	DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+	DispatchKey string `json:"dispatch_key"`
 }
 
 type CreateResponse struct {
-	ICDs []ICD `json:"icds" msgpack:"icds"`
+	ICDs []ICD `json:"icds"`
 }
 
 // Create creates the given ICDs in tx. It refuses an ICD whose key exists.
@@ -101,16 +101,22 @@ func (s *Service) Create(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[icd.Key, icd.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[icd.Action]
+
 // Dispatch applies the action sequence to the target ICD in tx. Subscribers to the ICD
 // action channel receive the sequence after tx commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+) (DispatchResponse, error) {
+	return actions.NoneAdded[icd.Action](
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 var _ bind.Named = RetrieveRequest{}
@@ -142,12 +148,12 @@ func (s *Service) Retrieve(
 }
 
 type CheckRequest struct {
-	ICD ICD `json:"icd" msgpack:"icd"`
+	ICD ICD `json:"icd"`
 }
 
 type CheckResponse struct {
 	// Problems holds each problem as an encoded validate.PathError.
-	Problems []errors.Payload `json:"problems" msgpack:"problems"`
+	Problems []errors.Payload `json:"problems"`
 }
 
 // Check returns every problem in an ICD without storing it. The subject needs retrieve
@@ -170,18 +176,18 @@ func (s *Service) Check(
 
 type ImportRequest struct {
 	// Key is the ICD to import into. With Name, it is the key of the new ICD.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name, when not empty, creates an ICD with this name and imports into it in the
 	// same transaction, so a bad file leaves no ICD.
-	Name   string           `json:"name"   msgpack:"name"`
-	Format icd.ImportFormat `json:"format" msgpack:"format"`
-	Data   []byte           `json:"data"   msgpack:"data"`
+	Name   string           `json:"name"`
+	Format icd.ImportFormat `json:"format"`
+	Data   []byte           `json:"data"`
 	// DispatchKey is stamped onto the create broadcast so the sender skips its echo.
-	DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+	DispatchKey string `json:"dispatch_key"`
 }
 
 type ImportResponse struct {
-	ICD ICD `json:"icd" msgpack:"icd"`
+	ICD ICD `json:"icd"`
 }
 
 // Import replaces the messages of an ICD in tx with those parsed from a DBC file or a
@@ -208,7 +214,7 @@ func (s *Service) Import(
 }
 
 type DeleteRequest struct {
-	Keys []Key `json:"keys" msgpack:"keys"`
+	Keys []Key `json:"keys"`
 }
 
 // Delete deletes the ICDs with the given keys in tx. A key that matches no ICD is

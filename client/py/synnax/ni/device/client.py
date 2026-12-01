@@ -12,6 +12,7 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel, Field
 
 from freighter import Empty, UnaryClient
+from synnax.ni.device.actions_gen import Action
 from synnax.ni.device.types_gen import (
     Cursor,
     Device,
@@ -44,6 +45,12 @@ class _UpdateRequest(BaseModel):
 
 class _UpdateResponse(BaseModel):
     device: Device
+
+
+class _DispatchRequest(BaseModel):
+    key: Key
+    dispatch_key: str = ""
+    actions: list[Action]
 
 
 class _DeleteRequest(BaseModel):
@@ -132,8 +139,8 @@ class Client:
         """Retrieves NI devices. With no arguments, retrieves every device.
 
         Each filter field (``key``, ``name``, ``serial``, ``resource_name``, ``model``,
-        and ``rack``) takes a value, a list of values, or an operator, and a device must
-        match every field.
+        ``alias``, and ``rack``) takes a value, a list of values, or an operator, and a
+        device must match every field.
 
         :param key: Retrieves the one device with this key.
         :param where: A filter tree that the devices must also match.
@@ -174,6 +181,19 @@ class Client:
         """
         req = _UpdateRequest(key=key, update=update)
         return self._client.send("/ni/device/update", req, _UpdateResponse).device
+
+    def dispatch(self, key: Key, actions: Action | list[Action]) -> None:
+        """Applies actions to an NI device, in order, in one transaction. Each action
+        edits only its path, so fields that no action names keep their stored values.
+
+        :param key: The key of the device.
+        :param actions: The actions to apply, such as ``ni.device.set``. Paths take the
+            snake_case form that the Core stores.
+        :raises NotFoundError: If no device has the key.
+        :raises ValidationError: If an action fails, or the result is invalid.
+        """
+        req = _DispatchRequest(key=key, actions=normalize(actions))
+        self._client.send("/ni/device/dispatch", req, Empty)
 
     def delete(self, keys: Key | list[Key]) -> None:
         """Deletes NI devices.

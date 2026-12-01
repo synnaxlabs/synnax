@@ -63,9 +63,9 @@ describe("Identity", () => {
     );
   });
 
-  it("should default the serial of simulated hardware to empty", () => {
+  it("should leave the serial of simulated hardware absent", () => {
     const { serial: _, ...simulated } = identity;
-    expect(ni.device.identityZ.parse(simulated).serial).toEqual("");
+    expect(ni.device.identityZ.parse(simulated).serial).toBeUndefined();
   });
 });
 
@@ -79,10 +79,37 @@ describe("Device", () => {
   };
 
   it("should parse a device without a serial", () => {
-    expect(ni.device.deviceZ.parse(device).serial).toEqual("");
+    expect(ni.device.deviceZ.parse(device).serial).toBeUndefined();
   });
 
   it.each(["resourceName", "model"])("should reject an empty %s", (field) => {
     expect(ni.device.deviceZ.safeParse({ ...device, [field]: "" }).success).toBe(false);
+  });
+});
+
+describe("hardwareZ", () => {
+  it.each([0, -1, Infinity, NaN])(
+    "should reject a minimum analog input rate of %s",
+    (rate) => {
+      expect(() => ni.device.hardwareZ.parse({ aiMinRate: rate })).toThrow();
+    },
+  );
+
+  it("should leave an absent minimum analog input rate absent", () => {
+    expect(ni.device.hardwareZ.parse({}).aiMinRate).toBeUndefined();
+  });
+
+  it.each([0, -1])("should reject a maximum analog input rate of %s", (rate) => {
+    expect(() => ni.device.hardwareZ.parse({ aiMaxSingleChannelRate: rate })).toThrow();
+  });
+
+  it("should leave an unsupported maximum analog input rate absent", () => {
+    expect(ni.device.hardwareZ.parse({}).aiMaxSingleChannelRate).toBeUndefined();
+  });
+
+  it("should reject an unknown analog input channel type", () => {
+    expect(() =>
+      ni.device.hardwareZ.parse({ analogInputs: [{ port: 0, types: ["ai_bogus"] }] }),
+    ).toThrow();
   });
 });

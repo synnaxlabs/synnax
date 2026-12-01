@@ -103,29 +103,12 @@ jobs:
           BASE: ${{ inputs.base }}
           POLICY: ${{ inputs.policy }}
           REPLAY: ${{ inputs.replay }}
-        run: |
-          for sha in "$HEAD" "$BASE"; do
-            if [ -n "$sha" ] && ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
-              echo "::error::head and base must be full commit SHAs."
-              exit 1
-            fi
-          done
-          if [ -n "$POLICY" ] && { [ "$REPLAY" != true ] ||
-            ! [[ "$POLICY" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]]; }; then
-            echo "::error::policy must name a branch or commit, and only for a replay."
-            exit 1
-          fi
-          set -o pipefail
-          .github/scripts/gh_api.sh "repos/$GITHUB_REPOSITORY/pulls/$PR" |
-            jq -r --arg head "$HEAD" --arg base "$BASE" '
-              "head=\(if $head == "" then .head.sha else $head end)",
-              "base=\(if $base == "" then .base.sha else $base end)",
-              "fork=\(.head.repo.full_name != .base.repo.full_name)",
-              "key=\(.number):\(.base.ref)"
-            ' >> "$GITHUB_OUTPUT"
+        run: .github/scripts/sedosaur_pr.sh
 
+      # A refused dispatch leaves skip empty, so every later job skips.
       - name: Decide whether to review
         id: skip
+        if: steps.pr.outputs.refused != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ steps.pr.outputs.head }}
@@ -477,14 +460,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ inputs.pr }}
-        run: |
-          set -o pipefail
-          .github/scripts/gh_api.sh "repos/$GITHUB_REPOSITORY/pulls/$PR" | jq -r '
-            "head=\(.head.sha)", "base=\(.base.sha)", "key=\(.number):\(.base.ref)"
-          ' >> "$GITHUB_OUTPUT"
+        run: .github/scripts/sedosaur_pr.sh
 
       - name: Mint the GitHub App token
         id: app
+        if: steps.pr.outputs.refused != 'true'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.SEDOSAUR_CLIENT_ID }}
@@ -493,6 +473,7 @@ jobs:
 
       # One step, so the body is read again just before the write.
       - name: Restore the summary
+        if: steps.pr.outputs.refused != 'true'
         working-directory: .github/scripts
         env:
           GH_TOKEN: ${{ github.token }}

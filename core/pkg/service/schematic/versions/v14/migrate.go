@@ -23,7 +23,8 @@ import (
 // MigrateSchematic lifts a v13 schematic to v14, which stores each stroke, fill, text,
 // level, and axis color of an edge, shape, or readout as a color reference. Each such
 // color becomes a fixed color, and an absent color stays absent. It drops the staleness
-// color. It turns a switch upright; see uprightSwitches.
+// color. It turns a switch upright; see uprightSwitches. A secondary edge becomes a
+// pipe; see MigrateEdgeConfig.
 func MigrateSchematic(ctx context.Context, old v13.Schematic) (Schematic, error) {
 	s, err := autoMigrateSchematic(ctx, old)
 	if err != nil {
@@ -87,8 +88,25 @@ func MigrateEdge(ctx context.Context, old v13.Edge) (Edge, error) {
 	return autoMigrateEdge(ctx, old)
 }
 
-// MigrateSegmentedEdgeConfig lifts a v13 segmented edge config to v14. See
-// MigrateSchematic for colors.
+// MigrateEdgeConfig lifts a v13 edge config to v14. A secondary edge becomes a pipe one
+// stroke width thinner, down to a width of 1.
+func MigrateEdgeConfig(ctx context.Context, old v13.EdgeConfig) (EdgeConfig, error) {
+	secondary, ok := old.Variant.(v13.SecondaryEdgeConfig)
+	if !ok {
+		return autoMigrateEdgeConfig(ctx, old)
+	}
+	cfg, err := MigrateSegmentedEdgeConfig(ctx, secondary.SegmentedEdgeConfig)
+	if err != nil {
+		return EdgeConfig{}, err
+	}
+	if cfg.StrokeWidth > 1 {
+		cfg.StrokeWidth--
+	}
+	return EdgeConfig{Variant: PipeEdgeConfig{SegmentedEdgeConfig: cfg}}, nil
+}
+
+// MigrateSegmentedEdgeConfig lifts a v13 segmented edge config to v14. The edge gains
+// an empty label at the default size. See MigrateSchematic for colors.
 func MigrateSegmentedEdgeConfig(
 	ctx context.Context,
 	old v13.SegmentedEdgeConfig,
@@ -98,11 +116,12 @@ func MigrateSegmentedEdgeConfig(
 		return SegmentedEdgeConfig{}, err
 	}
 	cfg.StrokeColor = fixed(old.StrokeColor)
+	cfg.Label.SetDefaults()
 	return cfg, nil
 }
 
 // MigrateScaleIndicatorConfig lifts a v13 scale indicator config to v14. See
-// MigrateSchematic for colors. Its bounds become closed bounds; see closed.
+// MigrateSchematic for colors.
 func MigrateScaleIndicatorConfig(
 	ctx context.Context,
 	old v13.ScaleIndicatorConfig,
@@ -114,7 +133,7 @@ func MigrateScaleIndicatorConfig(
 	cfg.LevelColor = fixed(old.LevelColor)
 	cfg.AxisColor = fixed(old.AxisColor)
 	cfg.TextColor = fixed(old.TextColor)
-	cfg.Bounds = closed(old.Bounds)
+	cfg.Bounds = spatial.Endpoints(old.Bounds)
 	return cfg, nil
 }
 
@@ -128,8 +147,7 @@ func MigrateStalenessConfig(
 }
 
 // MigrateNodeConfig lifts a v13 node config to v14. An equipment node becomes a symbol
-// node; see SymbolNode. See MigrateSchematic for colors. The bounds of a gauge or tank
-// become closed bounds; see closed.
+// node; see SymbolNode. See MigrateSchematic for colors.
 func MigrateNodeConfig(ctx context.Context, old v13.NodeConfig) (NodeConfig, error) {
 	n, ok, err := SymbolNode(old)
 	if err != nil {
@@ -229,12 +247,12 @@ func migrateReadoutColors(
 		n.LevelColor = fixed(o.LevelColor)
 		n.AxisColor = fixed(o.AxisColor)
 		n.TextColor = fixed(o.TextColor)
-		n.Bounds = closed(o.Bounds)
+		n.Bounds = spatial.Endpoints(o.Bounds)
 		return n
 	case v13.GaugeNodeConfig:
 		n := as[GaugeNodeConfig](migrated)
 		n.StrokeColor = fixed(o.StrokeColor)
-		n.Bounds = closed(o.Bounds)
+		n.Bounds = spatial.Endpoints(o.Bounds)
 		return n
 	case v13.StringDisplayNodeConfig:
 		n := as[StringDisplayNodeConfig](migrated)
@@ -264,16 +282,4 @@ func fixed(c *xcolor.Color) *servicecolor.Ref {
 		return nil
 	}
 	return &servicecolor.Ref{Variant: servicecolor.FixedRef{Value: *c}}
-}
-
-// closed returns b as closed bounds. Reversed ends swap, and equal ends take the
-// default of 0 to 100, since the Core refuses a lower that is not below the upper.
-func closed(b spatial.Bounds) spatial.ClosedBounds {
-	switch {
-	case b.Lower > b.Upper:
-		return spatial.ClosedBounds{Lower: b.Upper, Upper: b.Lower}
-	case b.Lower == b.Upper:
-		return spatial.ClosedBounds{Lower: 0, Upper: 100}
-	}
-	return spatial.ClosedBounds(b)
 }

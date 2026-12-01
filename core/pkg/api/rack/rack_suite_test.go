@@ -28,11 +28,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPIRack(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Rack Suite", SuiteConfig())
 }
 
@@ -46,7 +48,7 @@ var (
 	// create, dispatch, del, and retrieve run their routes as the API layer binds
 	// them.
 	create   freighter.UnaryHandler[apirack.CreateRequest, apirack.CreateResponse]
-	dispatch freighter.UnaryHandler[apirack.DispatchRequest, struct{}]
+	dispatch freighter.UnaryHandler[apirack.DispatchRequest, apirack.DispatchResponse]
 	del      freighter.UnaryHandler[apirack.DeleteRequest, struct{}]
 	retrieve freighter.UnaryHandler[
 		apirack.RetrieveRequest,

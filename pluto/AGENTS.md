@@ -1,6 +1,8 @@
-TypeScript development rules for this package: @../docs/claude/toolchains/typescript.md
+TypeScript development rules for this package: @../docs/agents/toolchains/typescript.md
 
-CSS rules: @../docs/claude/toolchains/css.md
+CSS rules: @../docs/agents/toolchains/css.md
+
+UI and UX rules: @../docs/agents/ux.md
 
 ## Namespace casing encodes thread safety
 
@@ -19,4 +21,4 @@ linted, and a hook-named worker function in a PascalCase one crashes the worker.
 
 Query/flux specs (e.g. `node/queries.spec.ts`, `task/queries.spec.ts`,
 `synnax/aether/provider.spec.ts`) connect to a real Core. See "Live-Core tests" in
-`docs/claude/testing.md`.
+`docs/agents/testing.md`.

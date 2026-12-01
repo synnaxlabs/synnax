@@ -216,8 +216,20 @@ func (db *DB) MarkClosed() error {
 // UnmarkClosed opens a DB that MarkClosed marked closed.
 func (db *DB) UnmarkClosed() { db.closed.Store(false) }
 
+// Retain counts a user of db that is not one of its writers or iterators. MarkClosed
+// returns an error wrapping resource.ErrOpen until the caller calls release.
+func (db *DB) Retain() (release func()) {
+	db.resourceCount.Add(1)
+	return func() { db.resourceCount.Add(-1) }
+}
+
 // Release frees the files of a DB that MarkClosed marked closed.
 func (db *DB) Release() error { return errors.Join(db.fc.close(), db.idx.close()) }
+
+// Persist writes the index of db to disk, so that a reopen sees every commit made
+// before the call. It needs no writer, and is safe to call concurrently with the
+// methods of any writer of db.
+func (db *DB) Persist() error { return db.idx.persist() }
 
 // Close closes the DB. Close should not be called concurrently with any other DB
 // methods. If close fails for a reason other than unclosed writers/readers, the

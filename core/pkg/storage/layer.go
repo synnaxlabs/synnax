@@ -26,7 +26,7 @@ import (
 	"context"
 	"io"
 	"io/fs"
-	"path/filepath"
+	"path"
 
 	"github.com/cockroachdb/pebble/v2"
 	"github.com/cockroachdb/pebble/v2/bloom"
@@ -373,7 +373,7 @@ func syncStorageDir(cfg LayerConfig, tsFS xfs.FS) {
 	if *cfg.InMemory {
 		return
 	}
-	for dir := cfg.Dirname; ; dir = filepath.Dir(dir) {
+	for dir := cfg.Dirname; ; dir = path.Dir(dir) {
 		if err := tsFS.SyncDir(dir); err != nil {
 			cfg.L.Warn(
 				"failed to sync storage directory",
@@ -381,7 +381,7 @@ func syncStorageDir(cfg LayerConfig, tsFS xfs.FS) {
 				zap.Error(err),
 			)
 		}
-		if filepath.Dir(dir) == dir {
+		if path.Dir(dir) == dir {
 			return
 		}
 	}
@@ -455,7 +455,7 @@ func checkData(cfg LayerConfig, lockFS vfs.FS, fs xfs.FS) (*Update, error) {
 var ErrLocked = errors.New("data locked")
 
 func acquireLock(dirname string, fs vfs.FS) (io.Closer, error) {
-	fName := filepath.Join(dirname, "LOCK")
+	fName := fs.PathJoin(dirname, "LOCK")
 	release, err := fs.Lock(fName)
 	if err == nil {
 		return release, nil
@@ -463,7 +463,7 @@ func acquireLock(dirname string, fs vfs.FS) (io.Closer, error) {
 	if heldByOtherProcess(err) {
 		err = errors.Mark(err, ErrLocked)
 	}
-	return release, errors.Wrapf(err, failedToAcquireLockMsg, dirname)
+	return nil, errors.Wrapf(err, failedToAcquireLockMsg, dirname)
 }
 
 func openPebbleCache(cfg LayerConfig) (*pebble.Cache, io.Closer, error) {
@@ -494,7 +494,7 @@ func openKV(cfg LayerConfig, fs vfs.FS, cache *pebble.Cache) (kv.DB, error) {
 		)
 	}
 	ins := cfg.Child("kv")
-	dirname := filepath.Join(cfg.Dirname, kvDir)
+	dirname := fs.PathJoin(cfg.Dirname, kvDir)
 	requiresMigration, err := pebblekv.RequiresMigration(dirname, fs)
 	if err != nil {
 		return nil, err
@@ -577,7 +577,7 @@ func openTS(ctx context.Context, cfg LayerConfig, fs xfs.FS) (*cesium.DB, error)
 	}
 	return cesium.Open(
 		ctx,
-		filepath.Join(cfg.Dirname, cesiumDir),
+		path.Join(cfg.Dirname, cesiumDir),
 		cesium.WithFS(fs),
 		cesium.WithInstrumentation(cfg.Child("ts")),
 	)

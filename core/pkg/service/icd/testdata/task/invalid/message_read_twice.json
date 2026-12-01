@@ -79,8 +79,7 @@
           "bindings": [
             {
               "field": "00000000-0000-4000-8000-00000000000a",
-              "channel": 11,
-              "data_type": ""
+              "channel": 11
             }
           ]
         }
@@ -94,8 +93,7 @@
           "bindings": [
             {
               "field": "00000000-0000-4000-8000-00000000000a",
-              "channel": 12,
-              "data_type": ""
+              "channel": 12
             }
           ]
         }

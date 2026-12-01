@@ -51,6 +51,37 @@ TEST(NotifierTest, TimeoutExpires) {
     EXPECT_GE(sw.elapsed(), 40 * telem::MILLISECOND);
 }
 
+/// @brief it should wait out a timeout shorter than a millisecond.
+TEST(NotifierTest, SubMillisecondTimeoutExpires) {
+    auto notifier = create();
+    const auto sw = telem::Stopwatch();
+    EXPECT_FALSE(notifier->wait(x::telem::MICROSECOND * 900));
+#ifndef _WIN32
+    EXPECT_GE(sw.elapsed(), 800 * telem::MICROSECOND);
+#endif
+}
+
+/// @brief it should return at once for a negative timeout.
+TEST(NotifierTest, NegativeTimeoutReturnsAtOnce) {
+    auto notifier = create();
+    const auto sw = telem::Stopwatch();
+    EXPECT_FALSE(notifier->wait(x::telem::TimeSpan(-x::telem::SECOND.nanoseconds())));
+    EXPECT_LT(sw.elapsed(), 500 * telem::MILLISECOND);
+}
+
+/// @brief it should treat a timeout past the range of an int of milliseconds as long.
+TEST(NotifierTest, HugeTimeoutWaitsForSignal) {
+    auto notifier = create();
+    std::thread signaler([&]() {
+        std::this_thread::sleep_for((50 * telem::MILLISECOND).chrono());
+        notifier->signal();
+    });
+    const auto sw = telem::Stopwatch();
+    EXPECT_TRUE(notifier->wait(x::telem::DAY * 60));
+    EXPECT_GE(sw.elapsed(), 40 * telem::MILLISECOND);
+    signaler.join();
+}
+
 /// @brief it should return false on poll when not signaled.
 TEST(NotifierTest, Poll) {
     auto notifier = create();

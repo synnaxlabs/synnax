@@ -30,7 +30,7 @@ import (
 )
 
 var (
-	deviceType = resource.ID{Type: resource.TypeNiDevice}
+	deviceType = resource.ID{Type: resource.TypeNIDevice}
 	statusType = resource.ID{Type: resource.TypeStatus}
 	allWrites  = []access.Action{
 		access.ActionCreate,
@@ -58,7 +58,7 @@ var _ = Describe("Service", func() {
 		d := device.Device{
 			Rack:         svc.Rack.EmbeddedKey,
 			Name:         "PXI-6255",
-			Serial:       uuid.New().String(),
+			Serial:       new(uuid.New().String()),
 			ResourceName: uuid.New().String(),
 			Model:        "PXI-6255",
 		}
@@ -126,13 +126,40 @@ var _ = Describe("Service", func() {
 				apidevice.CreateRequest{Devices: []device.Device{{
 					Rack:         svc.Rack.EmbeddedKey,
 					Name:         "Module",
-					Serial:       uuid.New().String(),
+					Serial:       new(uuid.New().String()),
 					ResourceName: uuid.New().String(),
 					Model:        "PXI-6255",
 				}}},
 			))
 			Expect(res.Devices[0].Key).ToNot(Equal(uuid.Nil()))
 			deleteDevice(ctx, res.Devices[0].Key)
+		})
+
+		It("Should stamp the dispatch key onto the create broadcast", func(
+			ctx SpecContext,
+		) {
+			grantWrites(ctx, svc.Rack.EmbeddedKey)
+			next := testutil.StreamDispatchKeys(
+				ctx,
+				db,
+				svc,
+				"sy_ni_device_action_set",
+			)
+			res := MustSucceed(create(
+				testutil.AuthedCtx(ctx, u),
+				apidevice.CreateRequest{
+					Devices: []device.Device{{
+						Rack:         svc.Rack.EmbeddedKey,
+						Name:         "Module",
+						Serial:       new(uuid.New().String()),
+						ResourceName: uuid.New().String(),
+						Model:        "PXI-6255",
+					}},
+					DispatchKey: "dk-create",
+				},
+			))
+			deleteDevice(ctx, res.Devices[0].Key)
+			Expect(next()).To(Equal("dk-create"))
 		})
 
 		It("Should not echo a status the client sent", func(ctx SpecContext) {
@@ -142,7 +169,7 @@ var _ = Describe("Service", func() {
 				apidevice.CreateRequest{Devices: []device.Device{{
 					Rack:         svc.Rack.EmbeddedKey,
 					Name:         "Module",
-					Serial:       uuid.New().String(),
+					Serial:       new(uuid.New().String()),
 					ResourceName: uuid.New().String(),
 					Model:        "PXI-6255",
 					Status:       &device.Status{Message: "Connected"},
@@ -166,27 +193,18 @@ var _ = Describe("Service", func() {
 			)).Error().To(MatchError(access.ErrDenied))
 		})
 
-		It("Should replace an existing device", func(ctx SpecContext) {
+		It("Should refuse a device whose key exists", func(ctx SpecContext) {
 			d := createDevice(ctx)
 			grantWrites(ctx, d.Rack)
 			d.Name = "Replaced"
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),
 				apidevice.CreateRequest{Devices: []device.Device{d}},
-			)).Error().ToNot(HaveOccurred())
-			Expect(retrieveDevice(ctx, d.Key).Name).To(Equal("Replaced"))
-		})
-
-		It("Should not replace a device without update access", func(
-			ctx SpecContext,
-		) {
-			d := createDevice(ctx)
-			d.Name = "Replaced"
-			Expect(create(
-				testutil.AuthedCtx(ctx, u),
-				apidevice.CreateRequest{Devices: []device.Device{d}},
-			)).Error().To(MatchError(access.ErrDenied))
-			Expect(retrieveDevice(ctx, d.Key).Name).To(Equal("PXI-6255"))
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("already exists")),
+			))
+			Expect(retrieveDevice(ctx, d.Key).Name).ToNot(Equal("Replaced"))
 		})
 	})
 
@@ -210,7 +228,7 @@ var _ = Describe("Service", func() {
 			res := MustSucceed(retrieve(
 				testutil.AuthedCtx(ctx, u),
 				apidevice.RetrieveRequest{
-					Where: &device.Where{Serial: &filter.String{Eq: &d.Serial}},
+					Where: &device.Where{Serial: &filter.String{Eq: d.Serial}},
 				},
 			))
 			Expect(res.Devices).To(BeEmpty())
@@ -223,7 +241,7 @@ var _ = Describe("Service", func() {
 			res := MustSucceed(retrieve(
 				testutil.AuthedCtx(ctx, u),
 				apidevice.RetrieveRequest{
-					Where:         &device.Where{Serial: &filter.String{Eq: &d.Serial}},
+					Where:         &device.Where{Serial: &filter.String{Eq: d.Serial}},
 					IncludeStatus: true,
 				},
 			))
@@ -461,7 +479,7 @@ var _ = Describe("Service", func() {
 				Update: device.Update{Variant: device.ConfigurationUpdate{
 					Configuration: device.Configuration{
 						Name:       "Renamed",
-						Identifier: "dev1",
+						Identifier: new("dev1"),
 					},
 				}},
 			}
@@ -487,7 +505,7 @@ var _ = Describe("Service", func() {
 					Update: device.Update{Variant: device.IdentityUpdate{
 						Identity: device.Identity{
 							Rack:         d.Rack,
-							Serial:       "02B",
+							Serial:       new("02B"),
 							ResourceName: d.ResourceName,
 							Model:        d.Model,
 						},
@@ -495,7 +513,7 @@ var _ = Describe("Service", func() {
 				},
 			))
 			got := retrieveDevice(ctx, d.Key)
-			Expect(got.Serial).To(Equal("02B"))
+			Expect(got.Serial).To(Equal(new("02B")))
 			Expect(got.Name).To(Equal(d.Name))
 			Expect(res.Device).To(Equal(got))
 		})
@@ -514,6 +532,36 @@ var _ = Describe("Service", func() {
 		) {
 			d := createDevice(ctx)
 			Expect(update(testutil.AuthedCtx(ctx, u), rename(d.Key))).
+				Error().To(MatchError(access.ErrDenied))
+			Expect(retrieveDevice(ctx, d.Key).Name).To(Equal(d.Name))
+		})
+	})
+
+	Describe("Dispatch", func() {
+		rename := func(key device.Key) apidevice.DispatchRequest {
+			return apidevice.DispatchRequest{
+				Key: key,
+				Actions: []device.Action{device.NewSetAction(device.SetPayload{
+					Path:  []string{"name"},
+					Value: "Renamed",
+				})},
+			}
+		}
+
+		It("Should apply the actions when update is granted", func(ctx SpecContext) {
+			d := createDevice(ctx)
+			grantWrites(ctx, d.Rack)
+			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), rename(d.Key)))
+			got := retrieveDevice(ctx, d.Key)
+			Expect(got.Name).To(Equal("Renamed"))
+			Expect(got.Serial).To(Equal(d.Serial))
+		})
+
+		It("Should reject the request when update is not granted", func(
+			ctx SpecContext,
+		) {
+			d := createDevice(ctx)
+			Expect(dispatch(testutil.AuthedCtx(ctx, u), rename(d.Key))).
 				Error().To(MatchError(access.ErrDenied))
 			Expect(retrieveDevice(ctx, d.Key).Name).To(Equal(d.Name))
 		})

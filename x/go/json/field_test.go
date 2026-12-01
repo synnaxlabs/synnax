@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	xjson "github.com/synnaxlabs/x/json"
+	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -211,7 +212,7 @@ var _ = Describe("Field", func() {
 				"an ISO 8601 timestamp",
 				xjson.Field{
 					DataType:   telem.TimestampT,
-					TimeFormat: MustSucceed(xjson.ParseTimeFormat("iso8601")),
+					TimeFormat: payload.TimeFormatISO8601,
 				},
 				`"2026-01-02T03:04:05.000000006Z"`,
 				sample(
@@ -222,7 +223,7 @@ var _ = Describe("Field", func() {
 				"an ISO 8601 timestamp with a space and a lowercase zone",
 				xjson.Field{
 					DataType:   telem.TimestampT,
-					TimeFormat: MustSucceed(xjson.ParseTimeFormat("iso8601")),
+					TimeFormat: payload.TimeFormatISO8601,
 				},
 				`"2026-01-02 03:04:05z"`,
 				sample(
@@ -233,7 +234,7 @@ var _ = Describe("Field", func() {
 				"Unix seconds with every digit to the nanosecond",
 				xjson.Field{
 					DataType:   telem.TimestampT,
-					TimeFormat: MustSucceed(xjson.ParseTimeFormat("unix_sec")),
+					TimeFormat: payload.TimeFormatUnixSec,
 				},
 				`1767323045.123456789`,
 				sample(telem.TimeStamp(1767323045123456789)),
@@ -241,20 +242,20 @@ var _ = Describe("Field", func() {
 			Entry("Unix milliseconds in a string",
 				xjson.Field{
 					DataType:   telem.TimestampT,
-					TimeFormat: MustSucceed(xjson.ParseTimeFormat("unix_ms")),
+					TimeFormat: payload.TimeFormatUnixMs,
 				},
 				`"1767323045123"`, sample(telem.TimeStamp(1767323045123000000))),
 			Entry("Unix microseconds with an exponent",
 				xjson.Field{
 					DataType:   telem.TimestampT,
-					TimeFormat: MustSucceed(xjson.ParseTimeFormat("unix_us")),
+					TimeFormat: payload.TimeFormatUnixUs,
 				},
 				`1.5e3`, sample(telem.TimeStamp(1500000))),
 			Entry(
 				"negative Unix seconds",
 				xjson.Field{
 					DataType:   telem.TimestampT,
-					TimeFormat: MustSucceed(xjson.ParseTimeFormat("unix_sec")),
+					TimeFormat: payload.TimeFormatUnixSec,
 				},
 				`-1.5`,
 				sample(telem.TimeStamp(-1500000000)),
@@ -262,14 +263,14 @@ var _ = Describe("Field", func() {
 			Entry("a fraction of a nanosecond, truncated",
 				xjson.Field{
 					DataType:   telem.TimestampT,
-					TimeFormat: MustSucceed(xjson.ParseTimeFormat("unix_ns")),
+					TimeFormat: payload.TimeFormatUnixNs,
 				},
 				`10.9`, sample(telem.TimeStamp(10))),
 			Entry(
 				"Unix seconds in hex with whitespace",
 				xjson.Field{
 					DataType:   telem.TimestampT,
-					TimeFormat: MustSucceed(xjson.ParseTimeFormat("unix_sec")),
+					TimeFormat: payload.TimeFormatUnixSec,
 				},
 				`" 0x10\t"`,
 				sample(telem.TimeStamp(16000000000)),
@@ -278,7 +279,7 @@ var _ = Describe("Field", func() {
 				"Unix seconds with every digit in a string with whitespace",
 				xjson.Field{
 					DataType:   telem.TimestampT,
-					TimeFormat: MustSucceed(xjson.ParseTimeFormat("unix_sec")),
+					TimeFormat: payload.TimeFormatUnixSec,
 				},
 				`" 1767323045.123456789 "`,
 				sample(telem.TimeStamp(1767323045123456789)),
@@ -286,18 +287,24 @@ var _ = Describe("Field", func() {
 			Entry("a hex float of nanoseconds, truncated",
 				xjson.Field{
 					DataType:   telem.TimestampT,
-					TimeFormat: MustSucceed(xjson.ParseTimeFormat("unix_ns")),
+					TimeFormat: payload.TimeFormatUnixNs,
 				},
 				`"-0x1.8"`, sample(telem.TimeStamp(-1))),
 			Entry("an integer in range into a float",
-				xjson.Field{DataType: telem.Float64T, Range: telem.Int64T}, `-3`,
+				xjson.Field{DataType: telem.Float64T, Range: new(telem.Int64T)}, `-3`,
 				sample(-3.0)),
 			Entry("a whole decimal in range into a float32",
-				xjson.Field{DataType: telem.Float32T, Range: telem.Uint64T}, `7.0`,
+				xjson.Field{DataType: telem.Float32T, Range: new(telem.Uint64T)}, `7.0`,
 				sample[float32](7)),
-			Entry("true in an unsigned range",
-				xjson.Field{DataType: telem.Float64T, Range: telem.Uint64T}, `true`,
-				sample(1.0)),
+			Entry(
+				"true in an unsigned range",
+				xjson.Field{
+					DataType: telem.Float64T,
+					Range:    new(telem.Uint64T),
+				},
+				`true`,
+				sample(1.0),
+			),
 			Entry("a number in a string with whitespace and a sign",
 				xjson.Field{DataType: telem.Float64T}, `" +1.5e1\n"`, sample(15.0)),
 			Entry("a hex integer in a string past the precision of a float",
@@ -369,7 +376,7 @@ var _ = Describe("Field", func() {
 				"a number in ISO 8601",
 				xjson.Field{
 					DataType:   telem.TimestampT,
-					TimeFormat: MustSucceed(xjson.ParseTimeFormat("iso8601")),
+					TimeFormat: payload.TimeFormatISO8601,
 				},
 				`1`,
 				"expected an ISO 8601 string, got a number",
@@ -378,7 +385,7 @@ var _ = Describe("Field", func() {
 				"text that is not ISO 8601",
 				xjson.Field{
 					DataType:   telem.TimestampT,
-					TimeFormat: MustSucceed(xjson.ParseTimeFormat("iso8601")),
+					TimeFormat: payload.TimeFormatISO8601,
 				},
 				`"now"`,
 				`invalid ISO 8601 timestamp "now"`,
@@ -387,7 +394,7 @@ var _ = Describe("Field", func() {
 				"a boolean in Unix seconds",
 				xjson.Field{
 					DataType:   telem.TimestampT,
-					TimeFormat: MustSucceed(xjson.ParseTimeFormat("unix_sec")),
+					TimeFormat: payload.TimeFormatUnixSec,
 				},
 				`true`,
 				"expected a number, got a boolean",
@@ -396,7 +403,7 @@ var _ = Describe("Field", func() {
 				"text that is not a number in Unix seconds",
 				xjson.Field{
 					DataType:   telem.TimestampT,
-					TimeFormat: MustSucceed(xjson.ParseTimeFormat("unix_sec")),
+					TimeFormat: payload.TimeFormatUnixSec,
 				},
 				`"soon"`,
 				`invalid number "soon"`,
@@ -405,7 +412,7 @@ var _ = Describe("Field", func() {
 				"Unix seconds past the range of a timestamp",
 				xjson.Field{
 					DataType:   telem.TimestampT,
-					TimeFormat: MustSucceed(xjson.ParseTimeFormat("unix_sec")),
+					TimeFormat: payload.TimeFormatUnixSec,
 				},
 				`1e12`,
 				"1e12 is out of range for a unix_sec timestamp",
@@ -414,7 +421,7 @@ var _ = Describe("Field", func() {
 				"Unix seconds past the smallest exponent",
 				xjson.Field{
 					DataType:   telem.TimestampT,
-					TimeFormat: MustSucceed(xjson.ParseTimeFormat("unix_sec")),
+					TimeFormat: payload.TimeFormatUnixSec,
 				},
 				`1e-1048577`,
 				`invalid number "1e-1048577"`,
@@ -423,7 +430,7 @@ var _ = Describe("Field", func() {
 				"infinity in Unix seconds",
 				xjson.Field{
 					DataType:   telem.TimestampT,
-					TimeFormat: MustSucceed(xjson.ParseTimeFormat("unix_sec")),
+					TimeFormat: payload.TimeFormatUnixSec,
 				},
 				`"inf"`,
 				"inf is out of range for a unix_sec timestamp",
@@ -432,7 +439,7 @@ var _ = Describe("Field", func() {
 				"hex Unix seconds past the range of a timestamp",
 				xjson.Field{
 					DataType:   telem.TimestampT,
-					TimeFormat: MustSucceed(xjson.ParseTimeFormat("unix_sec")),
+					TimeFormat: payload.TimeFormatUnixSec,
 				},
 				`"0x7fffffffffffffff"`,
 				"0x7fffffffffffffff is out of range for a unix_sec timestamp",
@@ -440,14 +447,14 @@ var _ = Describe("Field", func() {
 			Entry("hex Unix nanoseconds below an int64",
 				xjson.Field{
 					DataType:   telem.TimestampT,
-					TimeFormat: MustSucceed(xjson.ParseTimeFormat("unix_ns")),
+					TimeFormat: payload.TimeFormatUnixNs,
 				},
 				`"-0x8000000000000001"`,
 				"-0x8000000000000001 is out of range for a unix_ns timestamp"),
 			Entry("hex Unix nanoseconds past an int64",
 				xjson.Field{
 					DataType:   telem.TimestampT,
-					TimeFormat: MustSucceed(xjson.ParseTimeFormat("unix_ns")),
+					TimeFormat: payload.TimeFormatUnixNs,
 				},
 				`"0x8000000000000000"`,
 				"0x8000000000000000 is out of range for a unix_ns timestamp"),
@@ -466,18 +473,18 @@ var _ = Describe("Field", func() {
 			Entry("base64 with a carriage return", xjson.Field{DataType: telem.BytesT},
 				`"YQ==\r"`, "base64 must not hold a line break"),
 			Entry("a fraction that a float rounds away from an integer range",
-				xjson.Field{DataType: telem.Float64T, Range: telem.Int64T},
+				xjson.Field{DataType: telem.Float64T, Range: new(telem.Int64T)},
 				`9007199254740993.5`, "9007199254740993.5 is not an integer"),
 			Entry("a negative number outside an unsigned range",
-				xjson.Field{DataType: telem.Int64T, Range: telem.Uint64T}, `-1`,
+				xjson.Field{DataType: telem.Int64T, Range: new(telem.Uint64T)}, `-1`,
 				"-1 is out of range for uint64"),
 			Entry("a whole decimal past an integer range",
-				xjson.Field{DataType: telem.Float64T, Range: telem.Int64T}, `1e19`,
+				xjson.Field{DataType: telem.Float64T, Range: new(telem.Int64T)}, `1e19`,
 				"10000000000000000000 is out of range for int64"),
 		)
 
 		It("Should reject a data type that no JSON value converts to", func() {
-			Expect(xjson.NewDecoder(xjson.Field{DataType: telem.UnknownT})).Error().
+			Expect(xjson.NewDecoder(xjson.Field{DataType: "custom"})).Error().
 				To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring("cannot convert a JSON value to")),
@@ -487,7 +494,7 @@ var _ = Describe("Field", func() {
 		It("Should reject a range that is not an integer data type", func() {
 			Expect(xjson.NewDecoder(xjson.Field{
 				DataType: telem.Float64T,
-				Range:    telem.Float32T,
+				Range:    new(telem.Float32T),
 			})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
@@ -507,7 +514,7 @@ var _ = Describe("Field", func() {
 			Entry("a whole float into an integer", xjson.Field{DataType: telem.Int16T},
 				-3.0, sample[int16](-3)),
 			Entry("a whole float in an integer range",
-				xjson.Field{DataType: telem.Float64T, Range: telem.Int64T}, 4.0,
+				xjson.Field{DataType: telem.Float64T, Range: new(telem.Int64T)}, 4.0,
 				sample(4.0)),
 			Entry("NaN into a float32", xjson.Field{DataType: telem.Float32T},
 				math.NaN(), sample(float32(math.NaN()))),
@@ -532,7 +539,7 @@ var _ = Describe("Field", func() {
 			Entry("a fraction into an integer", xjson.Field{DataType: telem.Int32T},
 				1.5, "1.5 is not an integer"),
 			Entry("a fraction outside an integer range",
-				xjson.Field{DataType: telem.Float64T, Range: telem.Int64T}, 2.5,
+				xjson.Field{DataType: telem.Float64T, Range: new(telem.Int64T)}, 2.5,
 				"2.5 is not an integer"),
 			Entry("a float into a string", xjson.Field{DataType: telem.StringT}, 1.0,
 				"cannot convert a float to string"),
@@ -542,9 +549,10 @@ var _ = Describe("Field", func() {
 			"Should reject an enum value that does not convert",
 			func(dt telem.DataType, en xjson.Enum, message string) {
 				f := xjson.Field{
-					DataType: dt,
-					Type:     xjson.String,
-					Enums:    []xjson.Enum{en},
+					DataType:   dt,
+					TimeFormat: payload.TimeFormatISO8601,
+					Type:       xjson.String,
+					Enums:      []xjson.Enum{en},
 				}
 				matcher := SatisfyAll(
 					MatchError(validate.ErrValidation),
@@ -750,7 +758,7 @@ var _ = Describe("Field", func() {
 				"an ISO 8601 timestamp",
 				xjson.Field{
 					DataType:   telem.TimestampT,
-					TimeFormat: MustSucceed(xjson.ParseTimeFormat("iso8601")),
+					TimeFormat: payload.TimeFormatISO8601,
 				},
 				sample(telem.TimeStamp(1500000006)),
 				`"1970-01-01T00:00:01.500000006Z"`,
@@ -759,7 +767,7 @@ var _ = Describe("Field", func() {
 				"Unix seconds with every digit",
 				xjson.Field{
 					DataType:   telem.TimestampT,
-					TimeFormat: MustSucceed(xjson.ParseTimeFormat("unix_sec")),
+					TimeFormat: payload.TimeFormatUnixSec,
 				},
 				sample(telem.TimeStamp(1767323045123456789)),
 				"1767323045.123456789",
@@ -767,14 +775,14 @@ var _ = Describe("Field", func() {
 			Entry("whole Unix milliseconds",
 				xjson.Field{
 					DataType:   telem.TimestampT,
-					TimeFormat: MustSucceed(xjson.ParseTimeFormat("unix_ms")),
+					TimeFormat: payload.TimeFormatUnixMs,
 				},
 				sample(telem.TimeStamp(5000000)), "5"),
 			Entry(
 				"negative Unix seconds",
 				xjson.Field{
 					DataType:   telem.TimestampT,
-					TimeFormat: MustSucceed(xjson.ParseTimeFormat("unix_sec")),
+					TimeFormat: payload.TimeFormatUnixSec,
 				},
 				sample(telem.TimeStamp(-500000000)),
 				"-0.5",
@@ -782,7 +790,7 @@ var _ = Describe("Field", func() {
 			Entry("Unix nanoseconds",
 				xjson.Field{
 					DataType:   telem.TimestampT,
-					TimeFormat: MustSucceed(xjson.ParseTimeFormat("unix_ns")),
+					TimeFormat: payload.TimeFormatUnixNs,
 				},
 				sample(telem.TimeStamp(math.MinInt64)), "-9223372036854775808"),
 		)

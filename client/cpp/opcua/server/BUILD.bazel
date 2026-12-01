@@ -13,7 +13,9 @@ load("@rules_cc//cc:cc_test.bzl", "cc_test")
 cc_library(
     name = "server",
     hdrs = [
+        "actions.gen.h",
         "json.gen.h",
+        "proto.gen.h",
         "types.gen.h",
     ],
     visibility = ["//visibility:public"],
@@ -24,9 +26,14 @@ cc_library(
         "//client/cpp/resource",
         "//client/cpp/secret",
         "//client/cpp/status",
+        "//core/pkg/api/opcua/server:server_grpc",
+        "//core/pkg/service/opcua/server:server_grpc",
+        "//x/cpp/errors",
         "//x/cpp/filter",
         "//x/cpp/json",
         "//x/cpp/mem",
+        "//x/cpp/patch",
+        "//x/cpp/pb",
         "//x/cpp/telem",
         "//x/cpp/uuid",
     ],
@@ -37,6 +44,17 @@ cc_test(
     srcs = ["server_test.cpp"],
     deps = [
         ":server",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "actions_test",
+    srcs = ["actions_test.cpp"],
+    deps = [
+        ":server",
+        "//x/cpp/json",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],

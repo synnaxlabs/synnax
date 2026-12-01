@@ -99,7 +99,7 @@ var _ = Describe("Status", Ordered, func() {
 			"Should rename a status stored as msgpack, keeping every other field",
 			func(ctx SpecContext) {
 				type details struct {
-					Count int64 `json:"count" msgpack:"count"`
+					Count int64 `json:"count"`
 				}
 				s := status.Status[details]{
 					Name:    "Before",
@@ -452,10 +452,10 @@ var _ = Describe("Status", Ordered, func() {
 				func(ctx SpecContext) {
 					type details struct {
 						// Device is the key of the device the status reports on.
-						Device string `json:"device" msgpack:"device"`
+						Device string `json:"device"`
 						// Count is past float64 precision, so a lossy rename changes
 						// it.
-						Count int64 `json:"count" msgpack:"count"`
+						Count int64 `json:"count"`
 					}
 					s := &status.Status[details]{
 						Name:        "Before",
@@ -478,20 +478,22 @@ var _ = Describe("Status", Ordered, func() {
 					Expect(res).To(Equal(expected))
 				},
 			)
-			It(
-				"Should return a validation error for an empty name",
-				func(ctx SpecContext) {
-					s := &status.Status[any]{
-						Name:    "Before",
-						Key:     "rename-empty-key",
-						Variant: status.VariantSuccess,
-						Time:    telem.Now(),
-					}
-					Expect(w.Set(ctx, s)).To(Succeed())
-					Expect(w.Rename(ctx, "rename-empty-key", "")).
-						To(MatchError(ContainSubstring("name: required")))
-				},
-			)
+			It("Should clear the name of a status", func(ctx SpecContext) {
+				s := &status.Status[any]{
+					Name:    "Before",
+					Key:     "rename-empty-key",
+					Variant: status.VariantSuccess,
+					Time:    telem.Now(),
+				}
+				Expect(w.Set(ctx, s)).To(Succeed())
+				Expect(w.Rename(ctx, "rename-empty-key", "")).To(Succeed())
+				var res status.Status[any]
+				Expect(svc.NewRetrieve[any]().
+					Where(status.MatchKeys[any]("rename-empty-key")).
+					Entry(&res).
+					Exec(ctx, tx)).To(Succeed())
+				Expect(res.Name).To(BeEmpty())
+			})
 			It(
 				"Should return a not found error for a missing status",
 				func(ctx SpecContext) {

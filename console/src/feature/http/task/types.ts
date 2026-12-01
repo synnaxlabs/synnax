@@ -15,36 +15,17 @@ import { Task } from "@/platform/task";
 
 export const PREFIX = "http";
 
-type Request = Pick<http.ReadEndpoint, "disabled" | "headers" | "queryParams">;
-
-const required = (input: Request[], path: PropertyKey[], message: string) => ({
-  continue: true,
-  code: "custom" as const,
-  input,
-  message,
-  path,
-});
+type Request = Pick<http.ReadEndpoint, "disabled" | "headers">;
 
 /**
- * Refuses each header with an empty name or value and each query parameter with an
- * empty name, as the Driver does. With skipDisabled, a disabled endpoint passes, as the
- * Driver skips a disabled read endpoint.
+ * Refuses each header with an empty value, as the Driver does. With skipDisabled, a
+ * disabled endpoint passes, as the Driver skips a disabled read endpoint.
  */
 const validateRequests =
   (skipDisabled: boolean) => (payload: z.core.ParsePayload<Request[]>) =>
-    payload.value.forEach(({ disabled, headers, queryParams }, i) => {
+    payload.value.forEach(({ disabled, headers }, i) => {
       if (skipDisabled && disabled) return;
       Device.validateHeaders(payload, headers, [i, "headers"]);
-      queryParams.forEach(({ parameter }, j) => {
-        if (parameter === "")
-          payload.issues.push(
-            required(
-              payload.value,
-              [i, "queryParams", j, "parameter"],
-              "Parameter is required",
-            ),
-          );
-      });
     });
 
 export const READ_TYPE = `${PREFIX}_read`;

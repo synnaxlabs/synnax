@@ -73,13 +73,13 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 type (
 	CreateRequest struct {
 		// Panels are the panels to create. Each panel belongs to a project.
-		Panels []panel.Panel `json:"panels" msgpack:"panels"`
+		Panels []panel.Panel `json:"panels"`
 		// DispatchKey is stamped onto the create broadcasts so the sender skips its
 		// echo.
-		DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+		DispatchKey string `json:"dispatch_key"`
 	}
 	CreateResponse struct {
-		Panels []panel.Panel `json:"panels" msgpack:"panels"`
+		Panels []panel.Panel `json:"panels"`
 	}
 )
 
@@ -153,7 +153,7 @@ func (s *Service) Dispatch(
 }
 
 type DeleteRequest struct {
-	Keys []panel.Key `json:"keys" msgpack:"keys"`
+	Keys []panel.Key `json:"keys"`
 }
 
 // Delete deletes the panels with the given keys. A key that matches no panel is

@@ -14,6 +14,7 @@ package validation
 
 import (
 	"cmp"
+	"slices"
 
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/x/set"
@@ -21,11 +22,22 @@ import (
 
 // Rules contains the parsed validation constraints from a @validate domain.
 type Rules struct {
-	MinLength      *int64
-	MaxLength      *int64
-	Min            *Number
-	GT             *Number
-	Max            *Number
+	MinLength *int64
+	MaxLength *int64
+	// MaxBytes bounds the UTF-8 byte length of a string.
+	MaxBytes *int64
+	// Unique names the fields of a list item that no two items may share, one rule
+	// each.
+	Unique []string
+	// Increasing requires each item of a list to be greater than the item before it,
+	// compared by the named field of a struct item, or by the item itself when the
+	// name is empty. Nil sets no rule.
+	Increasing *string
+	Min        *Number
+	GT         *Number
+	Max        *Number
+	// MultipleOf requires a number to be a whole multiple of a positive step.
+	MultipleOf     *Number
 	Pattern        *string
 	PatternMessage *string
 	Required       bool
@@ -81,6 +93,8 @@ func Parse(domain resolution.Domain) *Rules {
 				rules.Finite = true
 			case "skip":
 				rules.Skip = true
+			case "increasing":
+				rules.Increasing = new("")
 			}
 			continue
 		}
@@ -90,12 +104,20 @@ func Parse(domain resolution.Domain) *Rules {
 			rules.MinLength = &v.IntValue
 		case "max_length":
 			rules.MaxLength = &v.IntValue
+		case "max_bytes":
+			rules.MaxBytes = &v.IntValue
+		case "unique":
+			rules.Unique = append(rules.Unique, v.IdentValue)
+		case "increasing":
+			rules.Increasing = new(v.IdentValue)
 		case "min":
 			rules.Min = newNumber(v)
 		case "gt":
 			rules.GT = newNumber(v)
 		case "max":
 			rules.Max = newNumber(v)
+		case "multiple_of":
+			rules.MultipleOf = newNumber(v)
 		case "pattern":
 			rules.Pattern = &v.StringValue
 			if len(expr.Values) > 1 {
@@ -107,11 +129,12 @@ func Parse(domain resolution.Domain) *Rules {
 }
 
 // NonEmpty reports whether field must hold at least one element: a field that is not
-// optional, has a T[] type, and has a required rule. The analyzer rejects a required
-// rule on any other collection.
+// optional, has a T[] type, and has a required rule or a positive min_length rule. The
+// analyzer rejects either rule on any other collection.
 func NonEmpty(field resolution.Field) bool {
+	rules := Parse(field.Domains["validate"])
 	return !field.Optional && IsList(field.Type) &&
-		Parse(field.Domains["validate"]).Required
+		(rules.Required || (rules.MinLength != nil && *rules.MinLength > 0))
 }
 
 // IsList reports whether ref is a variable-size array written as T[].
@@ -204,6 +227,17 @@ func Merge(a, b *Rules) *Rules {
 	out.Skip = a.Skip || b.Skip
 	out.MinLength = tighterLength(a.MinLength, b.MinLength, true)
 	out.MaxLength = tighterLength(a.MaxLength, b.MaxLength, false)
+	out.MaxBytes = tighterLength(a.MaxBytes, b.MaxBytes, false)
+	out.Unique = slices.Compact(slices.Sorted(slices.Values(append(
+		slices.Clone(a.Unique),
+		b.Unique...,
+	))))
+	if out.MultipleOf == nil {
+		out.MultipleOf = b.MultipleOf
+	}
+	if out.Increasing == nil {
+		out.Increasing = b.Increasing
+	}
 	out.Min = tighterNumber(a.Min, b.Min, true)
 	out.GT = tighterNumber(a.GT, b.GT, true)
 	out.Max = tighterNumber(a.Max, b.Max, false)
@@ -256,5 +290,6 @@ func IsEmpty(r *Rules) bool {
 		return true
 	}
 	return !r.Required && !r.Finite && r.MinLength == nil && r.MaxLength == nil &&
-		r.Min == nil && r.GT == nil && r.Max == nil && r.Pattern == nil
+		r.MaxBytes == nil && len(r.Unique) == 0 && r.Increasing == nil && r.Min == nil &&
+		r.GT == nil && r.Max == nil && r.MultipleOf == nil && r.Pattern == nil
 }

@@ -17,8 +17,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/legacy"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v0"
 	"github.com/synnaxlabs/x/defaults"
+	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/vmihailenco/msgpack/v5"
 )
 
 // Migration lifts stored symbols out of the untyped v0 shape into the typed v2 shape.
@@ -35,11 +35,11 @@ func migrateSymbol(ctx context.Context, old v0.Symbol) (Symbol, error) {
 			delete(old.Data, "scale_stroke")
 			old.Data["stroke_scaled"] = v
 		}
-		b, err := msgpack.Marshal(old.Data)
+		b, err := xmsgpack.Marshal(old.Data)
 		if err != nil {
 			return Symbol{}, errors.Wrap(err, "encode v0 symbol data")
 		}
-		if err = msgpack.Unmarshal(b, &out.Data); err != nil {
+		if err = xmsgpack.Unmarshal(b, &out.Data); err != nil {
 			return Symbol{}, errors.Wrap(err, "decode v0 symbol data")
 		}
 	}

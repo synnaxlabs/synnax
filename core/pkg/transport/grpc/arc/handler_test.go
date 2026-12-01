@@ -47,7 +47,7 @@ var _ = Describe("Retrieve", func() {
 		msg := arc.RetrieveRequest{
 			Where: &svcarc.Where{
 				Or: []svcarc.Where{
-					{Key: &filter.Set[arc.Key]{In: []arc.Key{uuid.New()}}},
+					{Key: &filter.Set[svcarc.Key]{In: []svcarc.Key{uuid.New()}}},
 					{Name: &filter.String{Regex: new("^pump")}},
 				},
 			},

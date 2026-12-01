@@ -1194,6 +1194,37 @@ TEST(TestSeries, testFillFromString) {
     ASSERT_EQ(values, source_strings);
 }
 
+/// @brief it should build a fixed series from the bytes of its samples.
+TEST(SeriesFromBytes, Fixed) {
+    const std::vector<float> values = {1.5f, -2};
+    const auto *bytes = reinterpret_cast<const std::uint8_t *>(values.data());
+    const auto n = Series::byte_count(FLOAT32_T, values.size());
+    ASSERT_EQ(n, 8);
+    const auto s = Series::from_bytes(FLOAT32_T, values.size(), {bytes, n});
+    ASSERT_EQ(s.data_type(), FLOAT32_T);
+    ASSERT_EQ(s.values<float>(), values);
+}
+
+/// @brief it should build a variable series from its length-prefixed samples.
+TEST(SeriesFromBytes, Variable) {
+    const std::vector<std::uint8_t> bytes = {2, 0, 0, 0, 'h', 'i', 1, 0, 0, 0, 'x'};
+    ASSERT_EQ(Series::byte_count(STRING_T, bytes.size()), bytes.size());
+    const auto s = Series::from_bytes(STRING_T, bytes.size(), bytes);
+    ASSERT_EQ(s.strings(), (std::vector<std::string>{"hi", "x"}));
+}
+
+/// @brief it should build a boolean series from samples packed one to a bit, lowest bit
+/// first.
+TEST(SeriesFromBytes, PackedBoolean) {
+    const std::vector<std::uint8_t> bytes = {0b0000'0101, 0b0000'0010};
+    ASSERT_EQ(Series::byte_count(BOOLEAN_T, 10), 2);
+    const auto s = Series::from_bytes(BOOLEAN_T, 10, bytes);
+    ASSERT_EQ(
+        s.values<std::uint8_t>(),
+        (std::vector<std::uint8_t>{1, 0, 1, 0, 0, 0, 0, 0, 0, 1})
+    );
+}
+
 /// @brief it should fill series partially when capacity is less than data.
 TEST(TestSeries, testFillFromPartial) {
     std::vector<uint16_t> source_data = {1, 2, 3, 4, 5};
@@ -2764,7 +2795,7 @@ TEST(SeriesCopyFrom, CopiesDataAndMetadataIntoTheReceiver) {
     Series src(std::vector<int64_t>{1, 2, 3});
     src.time_range = TimeRange(TimeStamp(100), TimeStamp(200));
     src.alignment = Alignment(1, 5);
-    Series dst(UNKNOWN_T, 0);
+    Series dst(UINT8_T, 0);
     dst.copy_from(src);
     ASSERT_EQ(dst.data_type(), INT64_T);
     ASSERT_EQ(dst.time_range, src.time_range);
@@ -2775,7 +2806,7 @@ TEST(SeriesCopyFrom, CopiesDataAndMetadataIntoTheReceiver) {
 /// @brief copy_from() should not share data with the source.
 TEST(SeriesCopyFrom, DoesNotShareDataWithTheSource) {
     Series src(std::vector<int64_t>{1, 2, 3});
-    Series dst(UNKNOWN_T, 0);
+    Series dst(UINT8_T, 0);
     dst.copy_from(src);
     src.set(0, static_cast<int64_t>(99));
     ASSERT_EQ(dst.at<int64_t>(0), 1);
@@ -2783,7 +2814,7 @@ TEST(SeriesCopyFrom, DoesNotShareDataWithTheSource) {
 
 /// @brief copy_from() should reuse the receiver's buffer across copies.
 TEST(SeriesCopyFrom, ReusesTheReceiversBufferAcrossCopies) {
-    Series dst(UNKNOWN_T, 0);
+    Series dst(UINT8_T, 0);
     dst.copy_from(Series(std::vector<int64_t>{1, 2, 3}));
     const auto *first = dst.data();
     dst.copy_from(Series(std::vector<int64_t>{7}));
@@ -2804,7 +2835,7 @@ TEST(SeriesCopyFrom, ReplacesABufferSharedViaShallowCopy) {
 /// @brief copy_from() should work with variable density types.
 TEST(SeriesCopyFrom, WorksWithVariableDensityTypes) {
     const Series src(std::vector<std::string>{"foo", "bar"});
-    Series dst(UNKNOWN_T, 0);
+    Series dst(UINT8_T, 0);
     dst.copy_from(src);
     ASSERT_EQ(dst.data_type(), STRING_T);
     ASSERT_EQ(dst.strings(), std::vector<std::string>({"foo", "bar"}));
@@ -2859,5 +2890,31 @@ TEST(TestSeriesOperators, FloatScalarOnIntegerSeries) {
     const Series s(std::vector<int32_t>{4, 6});
     ASSERT_EQ((s + 1.5).values<int32_t>(), std::vector<int32_t>({5, 7}));
     ASSERT_EQ((s / 2.5).values<int32_t>(), std::vector<int32_t>({2, 3}));
+}
+
+/// @brief it should give a series no clock unless one is set.
+TEST(SeriesTest, ClockDefaultsToZero) {
+    const Series s(std::vector<float>{1, 2});
+    ASSERT_EQ(s.clock, 0);
+}
+
+/// @brief it should carry the clock through copies, moves, and the proto form.
+TEST(SeriesTest, ClockKeptByDerivedSeries) {
+    Series s(std::vector<float>{1, 2, 3});
+    s.clock = 5;
+    ASSERT_EQ(s.deep_copy().clock, 5);
+    ASSERT_EQ(s.shallow_copy().clock, 5);
+    ASSERT_EQ(s.last().clock, 5);
+    Series dst(FLOAT32_T, 3);
+    dst.copy_from(s);
+    ASSERT_EQ(dst.clock, 5);
+    const auto pb = s.to_proto();
+    ASSERT_EQ(pb.clock(), 5);
+    ASSERT_EQ(ASSERT_NIL_P(Series::from_proto(pb)).clock, 5);
+    Series moved = std::move(dst);
+    ASSERT_EQ(moved.clock, 5);
+    Series assigned(FLOAT32_T, 1);
+    assigned = std::move(moved);
+    ASSERT_EQ(assigned.clock, 5);
 }
 }

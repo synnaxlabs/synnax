@@ -17,35 +17,44 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/access/role"
 	apiarc "github.com/synnaxlabs/synnax/pkg/api/arc"
 	apiarcdirectory "github.com/synnaxlabs/synnax/pkg/api/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	apioidc "github.com/synnaxlabs/synnax/pkg/api/auth/oidc"
 	apipassword "github.com/synnaxlabs/synnax/pkg/api/auth/password"
+	apisession "github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	"github.com/synnaxlabs/synnax/pkg/api/batch"
 	apicertificate "github.com/synnaxlabs/synnax/pkg/api/certificate"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/api/color"
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
+	ethercatmaster "github.com/synnaxlabs/synnax/pkg/api/ethercat/master"
+	ethercatslave "github.com/synnaxlabs/synnax/pkg/api/ethercat/slave"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/api/group"
+	httpserver "github.com/synnaxlabs/synnax/pkg/api/http/server"
 	"github.com/synnaxlabs/synnax/pkg/api/icd"
 	"github.com/synnaxlabs/synnax/pkg/api/imex"
+	kafkacluster "github.com/synnaxlabs/synnax/pkg/api/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/api/label"
 	"github.com/synnaxlabs/synnax/pkg/api/license"
 	"github.com/synnaxlabs/synnax/pkg/api/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/api/log"
+	modbusserver "github.com/synnaxlabs/synnax/pkg/api/modbus/server"
+	mqttbroker "github.com/synnaxlabs/synnax/pkg/api/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/api/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/api/panel"
 	"github.com/synnaxlabs/synnax/pkg/api/project"
+	apiranger "github.com/synnaxlabs/synnax/pkg/api/ranger"
 	apikv "github.com/synnaxlabs/synnax/pkg/api/ranger/kv"
 	apiresource "github.com/synnaxlabs/synnax/pkg/api/resource"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic/symbol"
 	apisecret "github.com/synnaxlabs/synnax/pkg/api/secret"
+	"github.com/synnaxlabs/synnax/pkg/api/sift/environment"
 	apistatus "github.com/synnaxlabs/synnax/pkg/api/status"
 	"github.com/synnaxlabs/synnax/pkg/api/table"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/arc"
-	"github.com/synnaxlabs/synnax/pkg/transport/grpc/auth"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/auth/session"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/certificate"
@@ -53,13 +62,15 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/connectivity"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/control"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/device"
+	grpcenumeration "github.com/synnaxlabs/synnax/pkg/transport/grpc/enumeration"
+	"github.com/synnaxlabs/synnax/pkg/transport/grpc/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/framer"
 	grpcicd "github.com/synnaxlabs/synnax/pkg/transport/grpc/icd"
+	labjackdevice "github.com/synnaxlabs/synnax/pkg/transport/grpc/labjack/device"
 	nichassis "github.com/synnaxlabs/synnax/pkg/transport/grpc/ni/chassis"
 	nidevice "github.com/synnaxlabs/synnax/pkg/transport/grpc/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/rack"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/ranger"
-	"github.com/synnaxlabs/synnax/pkg/transport/grpc/ranger/kv"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/secret"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/status"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/task"
@@ -79,11 +90,9 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		channel.New(&t, errs),
 		framer.New(&t, layer.Channel, errs),
 		connectivity.New(&t, errs),
-		auth.New(&t, errs),
 		session.New(&t, errs),
 		apikey.New(&t, errs),
 		ranger.New(&t, errs),
-		kv.New(&t, errs),
 		rack.New(&t, errs),
 		task.New(&t, errs),
 		device.New(&t, errs),
@@ -91,13 +100,22 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		arc.New(&t, errs),
 		control.New(&t, errs),
 		nidevice.New(&t, errs),
+		labjackdevice.New(&t, errs),
 		nichassis.New(&t, errs),
+		master.New(&t, errs),
 		secret.New(&t, errs),
 		certificate.New(&t, errs),
 		grpcicd.New(&t, errs),
+		grpcenumeration.New(&t, errs),
 	}
 
 	// AUTH
+	t.AuthSessionRenew = noop.UnaryServer[struct{}, apisession.RenewResponse]{}
+	t.AuthSessionRetrieve = noop.UnaryServer[
+		apisession.RetrieveRequest,
+		apisession.RetrieveResponse,
+	]{}
+	t.AuthMethods = noop.UnaryServer[struct{}, auth.MethodsResponse]{}
 	t.AuthChangePassword = noop.UnaryServer[apipassword.ChangeRequest, struct{}]{}
 	t.AuthOIDCLink = noop.UnaryServer[apioidc.LinkRequest, apioidc.LinkResponse]{}
 	t.AuthOIDCRetrieve = noop.UnaryServer[
@@ -110,7 +128,10 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		apipassword.RetrieveRequest,
 		apipassword.RetrieveResponse,
 	]{}
-	t.AuthPasswordDispatch = noop.UnaryServer[apipassword.DispatchRequest, struct{}]{}
+	t.AuthPasswordDispatch = noop.UnaryServer[
+		apipassword.DispatchRequest,
+		apipassword.DispatchResponse,
+	]{}
 	t.AuthPasswordSet = noop.UnaryServer[
 		apipassword.SetRequest,
 		apipassword.SetResponse,
@@ -130,15 +151,21 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		apichannel.DispatchRequest,
 		apichannel.DispatchResponse,
 	]{}
+	t.ChannelDelete = noop.UnaryServer[apichannel.DeleteRequest, struct{}]{}
 
 	// FRAME
 	t.FrameRead = noop.UnaryServer[apiframer.ReadRequest, apiframer.ReadResponse]{}
+	t.FrameIterator = noop.StreamServer[
+		apiframer.IteratorRequest,
+		apiframer.IteratorResponse,
+	]{}
+	t.FrameDelete = noop.UnaryServer[apiframer.DeleteRequest, struct{}]{}
 
 	// USER
 	t.UserCreate = noop.UnaryServer[user.CreateRequest, user.CreateResponse]{}
 	t.UserDelete = noop.UnaryServer[user.DeleteRequest, struct{}]{}
 	t.UserRetrieve = noop.UnaryServer[user.RetrieveRequest, user.RetrieveResponse]{}
-	t.UserDispatch = noop.UnaryServer[user.DispatchRequest, struct{}]{}
+	t.UserDispatch = noop.UnaryServer[user.DispatchRequest, user.DispatchResponse]{}
 
 	// RESOURCE
 	t.ResourceSearch = noop.UnaryServer[apiresource.SearchRequest, apiresource.SearchResponse]{}
@@ -147,12 +174,8 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	// GROUP
 	t.GroupCreate = noop.UnaryServer[group.CreateRequest, group.CreateResponse]{}
 	t.GroupDelete = noop.UnaryServer[group.DeleteRequest, struct{}]{}
-	t.GroupDispatch = noop.UnaryServer[group.DispatchRequest, struct{}]{}
+	t.GroupDispatch = noop.UnaryServer[group.DispatchRequest, group.DispatchResponse]{}
 	t.GroupRetrieve = noop.UnaryServer[group.RetrieveRequest, group.RetrieveResponse]{}
-	t.GroupRetrieveAncestors = noop.UnaryServer[
-		group.RetrieveAncestorsRequest,
-		group.RetrieveAncestorsResponse,
-	]{}
 
 	// BATCH
 	t.Batch = noop.UnaryServer[batch.ExecRequest, batch.ExecResponse]{}
@@ -161,20 +184,104 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.ProjectCreate = noop.UnaryServer[project.CreateRequest, project.CreateResponse]{}
 	t.ProjectRetrieve = noop.UnaryServer[project.RetrieveRequest, project.RetrieveResponse]{}
 	t.ProjectDelete = noop.UnaryServer[project.DeleteRequest, struct{}]{}
-	t.ProjectDispatch = noop.UnaryServer[project.DispatchRequest, struct{}]{}
+	t.ProjectDispatch = noop.UnaryServer[project.DispatchRequest, project.DispatchResponse]{}
 	t.ProjectExport = noop.UnaryServer[project.ExportRequest, project.ExportResponse]{}
 	t.ProjectImport = noop.UnaryServer[project.ImportRequest, project.ImportResponse]{}
 
 	// OPC UA SERVER
 	t.OPCUAServerCreate = noop.UnaryServer[server.CreateRequest, server.CreateResponse]{}
 	t.OPCUAServerRetrieve = noop.UnaryServer[server.RetrieveRequest, server.RetrieveResponse]{}
-	t.OPCUAServerUpdate = noop.UnaryServer[server.UpdateRequest, server.UpdateResponse]{}
+	t.OPCUAServerDispatch = noop.UnaryServer[server.DispatchRequest, server.DispatchResponse]{}
 	t.OPCUAServerDelete = noop.UnaryServer[server.DeleteRequest, struct{}]{}
+	// HTTP SERVER
+	t.HTTPServerCreate = noop.UnaryServer[
+		httpserver.CreateRequest,
+		httpserver.CreateResponse,
+	]{}
+	t.HTTPServerRetrieve = noop.UnaryServer[
+		httpserver.RetrieveRequest,
+		httpserver.RetrieveResponse,
+	]{}
+	t.HTTPServerUpdate = noop.UnaryServer[httpserver.UpdateRequest, struct{}]{}
+	t.HTTPServerDelete = noop.UnaryServer[httpserver.DeleteRequest, struct{}]{}
+	// KAFKA CLUSTER
+	t.KafkaClusterCreate = noop.UnaryServer[
+		kafkacluster.CreateRequest,
+		kafkacluster.CreateResponse,
+	]{}
+	t.KafkaClusterRetrieve = noop.UnaryServer[
+		kafkacluster.RetrieveRequest,
+		kafkacluster.RetrieveResponse,
+	]{}
+	t.KafkaClusterDispatch = noop.UnaryServer[kafkacluster.DispatchRequest, struct{}]{}
+	t.KafkaClusterDelete = noop.UnaryServer[kafkacluster.DeleteRequest, struct{}]{}
+
+	// MODBUS SERVER
+	t.ModbusServerCreate = noop.UnaryServer[
+		modbusserver.CreateRequest,
+		modbusserver.CreateResponse,
+	]{}
+	t.ModbusServerRetrieve = noop.UnaryServer[
+		modbusserver.RetrieveRequest,
+		modbusserver.RetrieveResponse,
+	]{}
+	t.ModbusServerUpdate = noop.UnaryServer[modbusserver.UpdateRequest, struct{}]{}
+	t.ModbusServerDelete = noop.UnaryServer[modbusserver.DeleteRequest, struct{}]{}
+
+	// MQTT BROKER
+	t.MQTTBrokerCreate = noop.UnaryServer[
+		mqttbroker.CreateRequest,
+		mqttbroker.CreateResponse,
+	]{}
+	t.MQTTBrokerRetrieve = noop.UnaryServer[
+		mqttbroker.RetrieveRequest,
+		mqttbroker.RetrieveResponse,
+	]{}
+	t.MQTTBrokerDispatch = noop.UnaryServer[mqttbroker.DispatchRequest, struct{}]{}
+	t.MQTTBrokerDelete = noop.UnaryServer[mqttbroker.DeleteRequest, struct{}]{}
+
+	// ETHERCAT MASTER
+	t.EtherCATMasterUpdate = noop.UnaryServer[ethercatmaster.UpdateRequest, struct{}]{}
+
+	// ETHERCAT SLAVE
+	t.EtherCATSlaveCreate = noop.UnaryServer[
+		ethercatslave.CreateRequest,
+		ethercatslave.CreateResponse,
+	]{}
+	t.EtherCATSlaveUpdate = noop.UnaryServer[ethercatslave.UpdateRequest, struct{}]{}
+	t.EtherCATSlaveDispatch = noop.UnaryServer[
+		ethercatslave.DispatchRequest,
+		ethercatslave.DispatchResponse,
+	]{}
+	t.EtherCATSlaveDelete = noop.UnaryServer[ethercatslave.DeleteRequest, struct{}]{}
+	t.EtherCATSlaveRetrieve = noop.UnaryServer[
+		ethercatslave.RetrieveRequest,
+		ethercatslave.RetrieveResponse,
+	]{}
 
 	// STATUS
-	t.StatusRename = noop.UnaryServer[apistatus.RenameRequest, struct{}]{}
+	t.StatusDispatch = noop.UnaryServer[
+		apistatus.DispatchRequest,
+		apistatus.DispatchResponse,
+	]{}
+
+	// SIFT ENVIRONMENT
+	t.SiftEnvironmentCreate = noop.UnaryServer[
+		environment.CreateRequest,
+		environment.CreateResponse,
+	]{}
+	t.SiftEnvironmentRetrieve = noop.UnaryServer[
+		environment.RetrieveRequest,
+		environment.RetrieveResponse,
+	]{}
+	t.SiftEnvironmentDispatch = noop.UnaryServer[environment.DispatchRequest, struct{}]{}
+	t.SiftEnvironmentDelete = noop.UnaryServer[environment.DeleteRequest, struct{}]{}
 
 	// RANGE
+	t.RangeDelete = noop.UnaryServer[apiranger.DeleteRequest, struct{}]{}
+	t.KVCreate = noop.UnaryServer[apikv.CreateRequest, apikv.CreateResponse]{}
+	t.KVRetrieve = noop.UnaryServer[apikv.RetrieveRequest, apikv.RetrieveResponse]{}
+	t.KVDelete = noop.UnaryServer[apikv.DeleteRequest, struct{}]{}
 	t.KVDispatch = noop.UnaryServer[apikv.DispatchRequest, struct{}]{}
 
 	// SCHEMATIC
@@ -182,13 +289,12 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.SchematicDelete = noop.UnaryServer[schematic.DeleteRequest, struct{}]{}
 	t.SchematicRetrieve = noop.UnaryServer[schematic.RetrieveRequest, schematic.RetrieveResponse]{}
 	t.SchematicDispatch = noop.UnaryServer[schematic.DispatchRequest, schematic.DispatchResponse]{}
-	t.SchematicCopy = noop.UnaryServer[schematic.CopyRequest, schematic.CopyResponse]{}
 
 	// SCHEMATIC SYMBOL
 	t.SchematicSymbolCreate = noop.UnaryServer[symbol.CreateRequest, symbol.CreateResponse]{}
 	t.SchematicSymbolRetrieve = noop.UnaryServer[symbol.RetrieveRequest, symbol.RetrieveResponse]{}
 	t.SchematicSymbolDelete = noop.UnaryServer[symbol.DeleteRequest, struct{}]{}
-	t.SchematicSymbolDispatch = noop.UnaryServer[symbol.DispatchRequest, struct{}]{}
+	t.SchematicSymbolDispatch = noop.UnaryServer[symbol.DispatchRequest, symbol.DispatchResponse]{}
 	t.SchematicSymbolExportGroup = noop.UnaryServer[symbol.ExportGroupRequest, symbol.ExportGroupResponse]{}
 	t.SchematicSymbolImportGroup = noop.UnaryServer[symbol.ImportGroupRequest, symbol.ImportGroupResponse]{}
 	t.SchematicSymbolDeleteGroup = noop.UnaryServer[symbol.DeleteGroupRequest, struct{}]{}
@@ -205,7 +311,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 
 	// ICD
 	t.ICDCheck = noop.UnaryServer[icd.CheckRequest, icd.CheckResponse]{}
-	t.ICDDispatch = noop.UnaryServer[icd.DispatchRequest, struct{}]{}
+	t.ICDDispatch = noop.UnaryServer[icd.DispatchRequest, icd.DispatchResponse]{}
 	t.ICDImport = noop.UnaryServer[icd.ImportRequest, icd.ImportResponse]{}
 	t.ICDDelete = noop.UnaryServer[icd.DeleteRequest, struct{}]{}
 
@@ -225,7 +331,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.ViewCreate = noop.UnaryServer[view.CreateRequest, view.CreateResponse]{}
 	t.ViewRetrieve = noop.UnaryServer[view.RetrieveRequest, view.RetrieveResponse]{}
 	t.ViewDelete = noop.UnaryServer[view.DeleteRequest, struct{}]{}
-	t.ViewDispatch = noop.UnaryServer[view.DispatchRequest, struct{}]{}
+	t.ViewDispatch = noop.UnaryServer[view.DispatchRequest, view.DispatchResponse]{}
 
 	// TABLE
 	t.TableCreate = noop.UnaryServer[table.CreateRequest, table.CreateResponse]{}
@@ -239,13 +345,13 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.LabelDelete = noop.UnaryServer[label.DeleteRequest, struct{}]{}
 	t.LabelAdd = noop.UnaryServer[label.AddRequest, struct{}]{}
 	t.LabelRemove = noop.UnaryServer[label.RemoveRequest, struct{}]{}
-	t.LabelDispatch = noop.UnaryServer[label.DispatchRequest, struct{}]{}
+	t.LabelDispatch = noop.UnaryServer[label.DispatchRequest, label.DispatchResponse]{}
 
 	// COLOR
 	t.ColorCreate = noop.UnaryServer[color.CreateRequest, color.CreateResponse]{}
 	t.ColorRetrieve = noop.UnaryServer[color.RetrieveRequest, color.RetrieveResponse]{}
 	t.ColorDelete = noop.UnaryServer[color.DeleteRequest, struct{}]{}
-	t.ColorDispatch = noop.UnaryServer[color.DispatchRequest, struct{}]{}
+	t.ColorDispatch = noop.UnaryServer[color.DispatchRequest, color.DispatchResponse]{}
 	t.ColorRetrieveBuiltins = noop.UnaryServer[
 		struct{},
 		color.RetrieveBuiltinsResponse,
@@ -256,12 +362,8 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		enumeration.CreateRequest,
 		enumeration.CreateResponse,
 	]{}
-	t.EnumerationRetrieve = noop.UnaryServer[
-		enumeration.RetrieveRequest,
-		enumeration.RetrieveResponse,
-	]{}
 	t.EnumerationDelete = noop.UnaryServer[enumeration.DeleteRequest, struct{}]{}
-	t.EnumerationDispatch = noop.UnaryServer[enumeration.DispatchRequest, struct{}]{}
+	t.EnumerationDispatch = noop.UnaryServer[enumeration.DispatchRequest, enumeration.DispatchResponse]{}
 	t.EnumerationReplace = noop.UnaryServer[enumeration.ReplaceRequest, struct{}]{}
 	t.EnumerationRetrieveBuiltins = noop.UnaryServer[
 		struct{},
@@ -275,24 +377,23 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.AccessCreateRole = noop.UnaryServer[role.CreateRequest, role.CreateResponse]{}
 	t.AccessDeleteRole = noop.UnaryServer[role.DeleteRequest, struct{}]{}
 	t.AccessRetrieveRole = noop.UnaryServer[role.RetrieveRequest, role.RetrieveResponse]{}
-	t.AccessDispatchPolicy = noop.UnaryServer[policy.DispatchRequest, struct{}]{}
-	t.AccessDispatchRole = noop.UnaryServer[role.DispatchRequest, struct{}]{}
 
 	// SECRET
 	t.SecretSet = noop.UnaryServer[apisecret.SetRequest, apisecret.SetResponse]{}
 	t.SecretDelete = noop.UnaryServer[apisecret.DeleteRequest, struct{}]{}
-	t.SecretDispatch = noop.UnaryServer[apisecret.DispatchRequest, struct{}]{}
+	t.SecretDispatch = noop.UnaryServer[apisecret.DispatchRequest, apisecret.DispatchResponse]{}
 	t.SecretGrantCreate = noop.UnaryServer[apisecret.GrantCreateRequest, apisecret.GrantCreateResponse]{}
 
 	// CERTIFICATE
-	t.CertificateDispatch = noop.UnaryServer[apicertificate.DispatchRequest, struct{}]{}
+	t.CertificateDispatch = noop.UnaryServer[apicertificate.DispatchRequest, apicertificate.DispatchResponse]{}
 
 	// IMPORT/EXPORT
 	t.ImExImport = noop.UnaryServer[imex.ImportRequest, imex.ImportResponse]{}
 	t.ImExExport = noop.UnaryServer[imex.ExportRequest, imex.ExportResponse]{}
 
 	// ARC
-	t.ArcDispatch = noop.UnaryServer[apiarc.DispatchRequest, struct{}]{}
+	t.ArcDelete = noop.UnaryServer[apiarc.DeleteRequest, struct{}]{}
+	t.ArcDispatch = noop.UnaryServer[apiarc.DispatchRequest, apiarc.DispatchResponse]{}
 	t.ArcUpdateTask = noop.UnaryServer[apiarc.UpdateTaskRequest, apiarc.UpdateTaskResponse]{}
 	t.ArcRetrieveDirectory = noop.UnaryServer[
 		apiarcdirectory.RetrieveRequest,
@@ -302,7 +403,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		apiarc.CreateDirectoryRequest,
 		apiarc.CreateDirectoryResponse,
 	]{}
-	t.ArcDispatchDirectory = noop.UnaryServer[apiarc.DispatchDirectoryRequest, struct{}]{}
+	t.ArcDispatchDirectory = noop.UnaryServer[apiarc.DispatchDirectoryRequest, apiarc.DispatchDirectoryResponse]{}
 	t.ArcDeleteDirectory = noop.UnaryServer[apiarc.DeleteDirectoryRequest, struct{}]{}
 	t.ArcLSP = noop.StreamServer[apiarc.LSPMessage, apiarc.LSPMessage]{}
 

@@ -62,6 +62,9 @@ type_to_pb(const std::string &cpp) {
         {TYPE_COLOR, ::service::resource::pb::TYPE_COLOR},
         {TYPE_ICD, ::service::resource::pb::TYPE_ICD},
         {TYPE_ENUMERATION, ::service::resource::pb::TYPE_ENUMERATION},
+        {TYPE_MQTT_BROKER, ::service::resource::pb::TYPE_MQTT_BROKER},
+        {TYPE_KAFKA_CLUSTER, ::service::resource::pb::TYPE_KAFKA_CLUSTER},
+        {TYPE_SIFT_ENVIRONMENT, ::service::resource::pb::TYPE_SIFT_ENVIRONMENT},
     };
     auto it = kMap.find(cpp);
     if (it == kMap.end())
@@ -148,8 +151,14 @@ type_from_pb(::service::resource::pb::Type pb) {
             return {TYPE_ICD, x::errors::NIL};
         case ::service::resource::pb::TYPE_ENUMERATION:
             return {TYPE_ENUMERATION, x::errors::NIL};
+        case ::service::resource::pb::TYPE_MQTT_BROKER:
+            return {TYPE_MQTT_BROKER, x::errors::NIL};
+        case ::service::resource::pb::TYPE_KAFKA_CLUSTER:
+            return {TYPE_KAFKA_CLUSTER, x::errors::NIL};
+        case ::service::resource::pb::TYPE_SIFT_ENVIRONMENT:
+            return {TYPE_SIFT_ENVIRONMENT, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized Type protobuf value")};
+            return {{}, x::errors::Error("unrecognized Type protobuf value")};
     }
 }
 

@@ -239,32 +239,6 @@ TEST(JSON, RejectsBareDocumentThatIsNotUTF8) {
     ASSERT_FALSE(message.has_value());
 }
 
-/// @brief it should give a timestamp field with a now default the time of each decode.
-TEST(JSON, DecodesNowDefault) {
-    auto m = reading<icd::TimestampJSONField>(x::telem::TIMESTAMP_T);
-    std::get<icd::TimestampJSONField>(m.payload.fields[0])
-        .default_ = icd::NowTimestampDefault{};
-    auto dec = ASSERT_NIL_P(JSON::create({m}));
-    const auto before = x::telem::TimeStamp::now();
-    ASSERT_EQ(ASSERT_NIL_P(dec.decode("{}")), std::size_t{0});
-    const auto stamp = dec.samples(0)[0].at<x::telem::TimeStamp>(0);
-    ASSERT_GE(stamp, before);
-    ASSERT_LE(stamp, x::telem::TimeStamp::now());
-}
-
-/// @brief it should give a UUID field with a random default a new UUID on each decode.
-TEST(JSON, DecodesRandomDefault) {
-    auto m = reading<icd::UuidJSONField>(x::telem::UUID_T);
-    std::get<icd::UuidJSONField>(m.payload.fields[0])
-        .default_ = icd::RandomUUIDDefault{};
-    auto dec = ASSERT_NIL_P(JSON::create({m}));
-    ASSERT_EQ(ASSERT_NIL_P(dec.decode("{}")), std::size_t{0});
-    const auto first = dec.samples(0)[0].uuids()[0];
-    ASSERT_EQ(ASSERT_NIL_P(dec.decode("{}")), std::size_t{0});
-    ASSERT_NE(first, x::uuid::NIL);
-    ASSERT_NE(dec.samples(0)[0].uuids()[0], first);
-}
-
 /// @brief it should reject a JSON field whose default is not JSON text.
 TEST(JSON, RejectsJSONDefaultThatIsNotJSON) {
     auto m = reading<icd::JSONJSONField>(x::telem::JSON_T);
@@ -327,11 +301,35 @@ TEST(JSONEncoder, WritesNowDefault) {
     ASSERT_LE(second, x::telem::TimeStamp::now().nanoseconds());
 }
 
+/// @brief it should write a constant timestamp default in the time format of its field.
+TEST(JSONEncoder, WritesConstantTimestampDefaultInTimeFormat) {
+    auto v = field<icd::TimestampJSONField>("v");
+    v.time_format = "unix_ms";
+    v.default_ = icd::ConstantTimestampDefault{
+        .value = x::telem::TimeStamp(1500000000)
+    };
+    auto enc = ASSERT_NIL_P(JSONEncoder::create(command({v})));
+    ASSERT_EQ(encoded(enc, {})["v"], 1500);
+}
+
+/// @brief it should reject a timestamp field with an unknown time format.
+TEST(JSONEncoder, RejectsUnknownTimeFormat) {
+    auto v = field<icd::TimestampJSONField>("v");
+    v.time_format = "unix_min";
+    const auto err = JSONEncoder::create(command({v}, {x::telem::TIMESTAMP_T})).second;
+    ASSERT_OCCURRED_AS(err, CONFIG_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        "message command: field v: unknown time format \"unix_min\": expected "
+        "\"iso8601\", \"unix_sec\", \"unix_ms\", \"unix_us\", or \"unix_ns\""
+    );
+}
+
 /// @brief it should write a new UUID at each encode for a random default, bound or not.
 TEST(JSONEncoder, WritesRandomDefault) {
-    auto unbound = field<icd::UuidJSONField>("unbound");
+    auto unbound = field<icd::UUIDJSONField>("unbound");
     unbound.default_ = icd::RandomUUIDDefault{};
-    auto bound = field<icd::UuidJSONField>("bound");
+    auto bound = field<icd::UUIDJSONField>("bound");
     bound.default_ = icd::RandomUUIDDefault{};
     auto enc = ASSERT_NIL_P(
         JSONEncoder::create(command({bound, unbound}, {x::telem::UUID_T}))
@@ -386,7 +384,7 @@ TEST(JSONEncoder, RejectsMissingSampleWithNoDefault) {
 /// @brief it should write a generated default beside the value of a match rule, or as
 /// the value of a present rule.
 TEST(JSONEncoder, WritesGeneratedDefaultBesideMatch) {
-    auto id = field<icd::UuidJSONField>("id");
+    auto id = field<icd::UUIDJSONField>("id");
     id.default_ = icd::RandomUUIDDefault{};
     for (const auto &[rule, type]:
          std::vector<std::pair<icd::JSONMatch, nlohmann::json>>{

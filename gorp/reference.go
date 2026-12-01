@@ -102,7 +102,7 @@ type Reference[K Key, E Entry[K]] interface {
 	canDetach() bool
 	// retargetTargets moves e from each target that moves holds to the target it maps
 	// to.
-	retargetTargets(e *E, moves map[Target]Target)
+	retargetTargets(ctx context.Context, tx Tx, e *E, moves map[Target]Target) error
 	// inlineTarget replaces target in e through the reference's Inline.
 	inlineTarget(ctx context.Context, tx Tx, e *E, target Target) error
 	// check validates the targets that e holds against tx, for a write of e to t. It
@@ -263,9 +263,9 @@ type KeyReferenceConfig[K Key, E Entry[K], T Key] struct {
 	// [REQUIRED] when OnDelete is Detach.
 	Detach func(e *E, target T)
 	// Retarget moves e from each target whose key to holds to the target with the key
-	// that to maps it to, all at once. Without it, Table.Retarget fails when e holds a
-	// moved target.
-	Retarget func(e *E, to map[T]T)
+	// that to maps it to, all at once. It can read other entries in tx. Its error fails
+	// the retarget. Without it, Table.Retarget fails when e holds a moved target.
+	Retarget func(ctx context.Context, tx Tx, e *E, to map[T]T) error
 	// Inline replaces the target with key target in e with a value it reads from the
 	// target in tx. Gorp calls it before it deletes the target.
 	//
@@ -355,8 +355,9 @@ type TargetReferenceConfig[K Key, E Entry[K]] struct {
 	// [REQUIRED] when OnDelete is Detach.
 	Detach func(e *E, target Target)
 	// Retarget moves e from each target that to holds to the target that to maps it to,
-	// all at once. Without it, Table.Retarget fails when e holds a moved target.
-	Retarget func(e *E, to map[Target]Target)
+	// all at once. It can read other entries in tx. Its error fails the retarget.
+	// Without it, Table.Retarget fails when e holds a moved target.
+	Retarget func(ctx context.Context, tx Tx, e *E, to map[Target]Target) error
 	// Kind is the kind of the link from e to each of its targets.
 	//
 	// [REQUIRED]
@@ -405,7 +406,7 @@ type reference[K Key, E Entry[K], T comparable] struct {
 	targetsOf   func(e *E) []T
 	locate      func(e *E, target T) []string
 	detach      func(e *E, target T)
-	retarget    func(e *E, to map[T]T)
+	retarget    func(ctx context.Context, tx Tx, e *E, to map[T]T) error
 	inline      func(ctx context.Context, tx Tx, e *E, target T) error
 	checkTarget func(ctx context.Context, tx Tx, e *E, target T) error
 	// format returns the Target of t.
@@ -488,7 +489,12 @@ func (r *reference[K, E, T]) detachTarget(e *E, target Target) bool {
 
 func (r *reference[K, E, T]) canRetarget() bool { return r.retarget != nil }
 
-func (r *reference[K, E, T]) retargetTargets(e *E, moves map[Target]Target) {
+func (r *reference[K, E, T]) retargetTargets(
+	ctx context.Context,
+	tx Tx,
+	e *E,
+	moves map[Target]Target,
+) error {
 	to := make(map[T]T, len(moves))
 	for from, target := range moves {
 		f, fromOK := r.parse(from)
@@ -498,7 +504,7 @@ func (r *reference[K, E, T]) retargetTargets(e *E, moves map[Target]Target) {
 		}
 		to[f] = t
 	}
-	r.retarget(e, to)
+	return r.retarget(ctx, tx, e, to)
 }
 
 func (r *reference[K, E, T]) inlineTarget(
@@ -538,6 +544,9 @@ func (r *reference[K, E, T]) Referenced(
 	in func(K) bool,
 	targets ...T,
 ) (set.Set[T], error) {
+	if err := checkOpen(snap); err != nil {
+		return nil, err
+	}
 	if err := r.store.Wait(ctx); errors.Is(err, ErrIndexInvalid) {
 		return r.scanReferenced(ctx, snap, in, targets)
 	} else if err != nil {

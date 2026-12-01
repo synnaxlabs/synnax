@@ -56,7 +56,7 @@ func registerState(ctx SpecContext) *node.ProgramState {
 	}
 	analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 	Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-	return node.New(analyzed)
+	return MustSucceed(node.New(analyzed))
 }
 
 // exprReadState builds a variable node "v" fed by a dispatcher stand-in "d" on
@@ -103,7 +103,7 @@ func exprReadState(ctx SpecContext) *node.ProgramState {
 	}
 	analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 	Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-	return node.New(analyzed)
+	return MustSucceed(node.New(analyzed))
 }
 
 // emit writes data and a second-precision timestamp to a node's first output.
@@ -405,7 +405,7 @@ var _ = Describe("Variable", func() {
 				}
 				analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				ss = node.New(analyzed)
+				ss = MustSucceed(node.New(analyzed))
 				sv, sf = ss.Node("v"), ss.Node("f")
 			})
 
@@ -577,7 +577,7 @@ var _ = Describe("Variable", func() {
 				}
 				analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				ps := node.New(analyzed)
+				ps := MustSucceed(node.New(analyzed))
 				vNode, feeder := ps.Node("v"), ps.Node("d")
 				cfg := node.Config{
 					Node: ir.Node{

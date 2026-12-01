@@ -61,7 +61,10 @@ func benchmarkWrite(b *testing.B, mem, contended bool) {
 	b.ReportAllocs()
 	start := telem.SecondTS
 	for b.Loop() {
-		if _, err := w.Write(benchFrame(keys, start)); err != nil {
+		if _, err := w.Write(b.Context(), benchFrame(keys, start)); err != nil {
+			b.Fatal(err)
+		}
+		if _, err := w.Commit(b.Context()); err != nil {
 			b.Fatal(err)
 		}
 		start += benchFrameSamples
@@ -142,10 +145,10 @@ func openBenchWriter(
 ) *cesium.Writer {
 	b.Helper()
 	w, err := db.OpenWriter(b.Context(), cesium.WriterConfig{
-		Channels:    keys,
-		Start:       telem.SecondTS,
-		Authorities: []control.Authority{a},
-		Sync:        new(true),
+		Channels:       keys,
+		Start:          telem.SecondTS,
+		Authorities:    []control.Authority{a},
+		ControlSubject: testSubject,
 	})
 	if err != nil {
 		b.Fatal(err)
@@ -168,7 +171,8 @@ func retryWrites(b *testing.B, w *cesium.Writer, keys []cesium.ChannelKey) func(
 				return
 			default:
 			}
-			if _, err := w.Write(f); err != nil {
+			if _, err := w.Write(b.Context(), f); err != nil &&
+				!errors.Is(err, control.ErrUnauthorized) {
 				b.Error(err)
 				return
 			}

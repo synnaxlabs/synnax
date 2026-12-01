@@ -42,7 +42,7 @@ const describeIdentifier = ({
       return `CAN ${ICD.formatHex(identifier.id)}`;
     case "field": {
       const field = fields.find(({ key }) => key === identifier.field);
-      return field == null ? null : `${field.name} = ${identifier.value}`;
+      return field == null ? null : `${field.name} = ${identifier.value.value}`;
     }
   }
 };

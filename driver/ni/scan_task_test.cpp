@@ -25,6 +25,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
 
@@ -129,6 +130,10 @@ private:
 public:
     /// @brief the timeout of the last session opened, in milliseconds.
     unsigned int session_timeout_ms = 0;
+    /// @brief when set, NextResource fails once it has returned this many resources.
+    std::optional<std::size_t> fail_after;
+    /// @brief the serial number of a resource whose IsSimulated read fails.
+    std::optional<std::string> unreadable_serial;
 
     explicit FakeAPI(std::vector<Resource> resources):
         resources(std::move(resources)) {}
@@ -174,6 +179,8 @@ public:
         NISysCfgEnumResourceHandle,
         NISysCfgResourceHandle *handle
     ) override {
+        if (this->fail_after.has_value() && this->next == *this->fail_after)
+            return NISysCfg_NotImplemented;
         if (this->next == this->resources.size()) return NISysCfg_EndOfEnum;
         *handle = reinterpret_cast<NISysCfgResourceHandle>(++this->next);
         return NISysCfg_OK;
@@ -185,6 +192,9 @@ public:
         void *value
     ) override {
         const auto &res = this->at(handle);
+        if (property == NISysCfgResourcePropertyIsSimulated &&
+            this->unreadable_serial == res.serial)
+            return NISysCfg_PropDoesNotExist;
         switch (property) {
             case NISysCfgResourcePropertyIsSimulated:
             case NISysCfgResourcePropertyIsChassis:
@@ -364,6 +374,53 @@ std::vector<synnax::device::Device> scan_once(
         synnax::task::Task{}
     );
     return ASSERT_NIL_P(scanner.scan(common::ScannerContext{}));
+}
+
+/// @brief it should return an error and no devices when listing the hardware fails.
+TEST(ScannerTest, testReturnsErrorWhenEnumerationFails) {
+    for (const std::size_t fail_after: {0, 1}) {
+        auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
+            {"01A2B3C4", "NI 9485"},
+            {"01A2B3C5", "NI 9485"},
+        });
+        api->fail_after = fail_after;
+        x::json::json j = {{"disabled", false}};
+        auto p = x::json::Parser(j);
+        Scanner scanner(
+            loaded(api),
+            loaded(std::make_shared<daqmx::MockAPI>()),
+            ScanTaskConfig(p),
+            synnax::task::Task{}
+        );
+        const auto devices = ASSERT_OCCURRED_AS_P(
+            scanner.scan(common::ScannerContext{}),
+            x::errors::Error(
+                "failed to retrieve error message for status code -2147467263"
+            )
+        );
+        EXPECT_TRUE(devices.empty());
+    }
+}
+
+/// @brief it should skip a device whose simulated property cannot be read and still
+/// return the other devices.
+TEST(ScannerTest, testSkipsDeviceWithUnreadableSimulatedProperty) {
+    auto api = std::make_shared<FakeAPI>(std::vector<FakeAPI::Resource>{
+        {"01A2B3C4", "NI 9485"},
+        {"01A2B3C5", "NI 9485"},
+    });
+    api->unreadable_serial = "01A2B3C4";
+    x::json::json j = {{"disabled", false}};
+    auto p = x::json::Parser(j);
+    Scanner scanner(
+        loaded(api),
+        loaded(std::make_shared<daqmx::MockAPI>()),
+        ScanTaskConfig(p),
+        synnax::task::Task{}
+    );
+    const auto devices = ASSERT_NIL_P(scanner.scan(common::ScannerContext{}));
+    ASSERT_EQ(devices.size(), 1);
+    EXPECT_EQ(devices[0].key, "01A2B3C5");
 }
 
 /// @brief the scanner should skip cRIO and unknown devices whether or not their product
@@ -573,8 +630,8 @@ struct HardwareScanner {
     }
 
     /// @brief returns the hardware in the stored record of the device.
-    [[nodiscard]] ::synnax::ni::Hardware hardware() const {
-        return ::synnax::ni::Hardware::parse(
+    [[nodiscard]] ::synnax::ni::device::Hardware hardware() const {
+        return ::synnax::ni::device::Hardware::parse(
             x::json::Parser(
                 x::json::json(this->stored.at("01A2B3C4").properties.at(HARDWARE_KEY))
             )
@@ -602,7 +659,8 @@ TEST(ScannerTest, testReadsHardwareOnce) {
 /// @brief it should not read the hardware of a device whose stored record has it.
 TEST(ScannerTest, testSkipsReadWhenStoredRecordHasHardware) {
     HardwareScanner s;
-    s.stored["01A2B3C4"].properties[HARDWARE_KEY] = ::synnax::ni::Hardware{}.to_json();
+    s.stored["01A2B3C4"].properties[HARDWARE_KEY] = ::synnax::ni::device::Hardware{}
+                                                        .to_json();
     EXPECT_FALSE(s.scan().properties.contains(HARDWARE_KEY));
     EXPECT_EQ(s.dmx->reads(), 0);
 }
@@ -676,10 +734,7 @@ TEST(ScannerTest, testStoresIncompleteHardware) {
         hw.analog_inputs[0].terminal_configs,
         std::vector<std::string>({"RSE", "Diff"})
     );
-    EXPECT_EQ(
-        hw.analog_inputs[0].default_terminal_config,
-        ::synnax::ni::TERMINAL_CONFIG_CFG_DEFAULT
-    );
+    EXPECT_FALSE(hw.analog_inputs[0].default_terminal_config.has_value());
     EXPECT_EQ(sink.warnings(READBACK_WARNING), 1);
 }
 
@@ -748,6 +803,7 @@ TEST(ScannerTest, testWarnsUntilLibraryLoads) {
     cancel.stop();
     ASSERT_TRUE(handled);
     ASSERT_NE(scan_task, nullptr);
+    x::defer::defer stop([&] { scan_task->stop(false); });
     ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
         ctx->snapshot().size(),
         4,

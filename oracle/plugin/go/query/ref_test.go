@@ -523,7 +523,10 @@ var _ = Describe("@ref", func() {
 			"a required key",
 			`rack rack.Key @ref on_delete restrict @ref kind use`,
 			[]string{
-				"Retarget: func(e *Device, to map[rack.Key]rack.Key) {",
+				"Retarget: func(",
+				"_ gorp.Tx,",
+				"to map[rack.Key]rack.Key,",
+				") error {",
 				"if t, ok := to[e.Rack]; ok {",
 				"e.Rack = t",
 			},
@@ -578,7 +581,10 @@ var _ = Describe("@ref", func() {
 				}
 			}`,
 			[]string{
-				"Retarget: func(e *Device, to map[gorp.Target]gorp.Target) {",
+				"Retarget: func(",
+				"_ gorp.Tx,",
+				"to map[gorp.Target]gorp.Target,",
+				") error {",
 				"if e.Holder != nil {",
 				"if t, ok := to[gorp.Target{Table: string((*e.Holder).Type), " +
 					"Key: (*e.Holder).Key}]; ok {",
@@ -839,12 +845,12 @@ var _ = Describe("@ref", func() {
 						"Targets: func(e *Status[any]) []gorp.Target {",
 						"func (i indexes) references() []gorp.Reference[Key, Status[any]]",
 						"func resourceTarget(id resource.ID) gorp.Target {",
+						`"context"`,
 					).
 					ToNotContain(
 						"type Retrieve struct",
 						"type Filter",
 						"func MatchKeys",
-						`"context"`,
 					)
 			},
 		)
@@ -997,11 +1003,11 @@ var _ = Describe("@ref", func() {
 					"Detach: func(e *ReadConfig, t rack.Key) {",
 					`if e.Rack == t {`,
 					"e.Rack = 0",
+					`"context"`,
 				).
 				ToNotContain(
 					"type Retrieve struct",
 					"type indexes struct",
-					`"context"`,
 					`"slices"`,
 				)
 		})
@@ -1270,7 +1276,10 @@ var _ = Describe("@ref", func() {
 				alerts Alert[]
 			`).
 				ToContain(
-					"Retarget: func(e *ReadConfig, to map[label.Key]label.Key) {",
+					"Retarget: func(",
+					"_ gorp.Tx,",
+					"to map[label.Key]label.Key,",
+					") error {",
 					"for i3 := range e.Alerts {",
 					"if t, ok := to[e.Alerts[i3].Tag]; ok {",
 					"e.Alerts[i3].Tag = t",
@@ -1456,17 +1465,74 @@ var _ = Describe("@ref", func() {
 				)
 		})
 
-		It("Should refuse to detach a required key in a map of structs", func() {
-			req := MustGenerateRequest(config(`
+		It(
+			"Should drop the map entries that hold a required key in each variant",
+			func() {
+				generate(`
+				Pair struct {
+					command channel.Key @ref on_delete restrict @ref kind use
+				}
+				Ports union on model {
+					small {
+						outputs map<uint8, Pair> = {}
+					}
+					large {
+						outputs map<uint16, Pair> = {}
+					}
+				}
+			`, `
+				ports Ports
+			`).
+					ToContain(
+						"Detach: func(e *ReadConfig, t channel.Key) {",
+						"maps.DeleteFunc(v4.Outputs, func(_ uint8, v5 Pair) bool {",
+						"maps.DeleteFunc(v6.Outputs, func(_ uint16, v7 Pair) bool {",
+					)
+			},
+		)
+
+		It(
+			"Should drop the array elements that hold a required key in each variant",
+			func() {
+				generate(`
+				Pair struct {
+					command channel.Key @ref on_delete restrict @ref kind use
+				}
+				Ports union on model {
+					small {
+						outputs Pair[]
+					}
+					large {
+						outputs Pair[]
+					}
+				}
+			`, `
+				ports Ports
+			`).
+					ToContain(
+						"Detach: func(e *ReadConfig, t channel.Key) {",
+						"v4.Outputs = slices.DeleteFunc(v4.Outputs, func(v5 Pair) bool {",
+						"v6.Outputs = slices.DeleteFunc(v6.Outputs, func(v7 Pair) bool {",
+					)
+			},
+		)
+
+		It("Should drop the map entry that holds a required key", func() {
+			generate(`
 				Pair struct {
 					command channel.Key @ref on_delete detach @ref kind use
 				}
 			`, `
 				lines map<uint8, Pair> = {}
-			`), "modbus", loader)
-			Expect(p.Generate(req)).Error().To(MatchError(
-				ContainSubstring("needs to be optional, an array, or zero by default"),
-			))
+			`).
+				ToContain(
+					`"maps"`,
+					"OnDelete: gorp.Detach,",
+					"maps.DeleteFunc(e.Lines, func(_ uint8, v2 Pair) bool {",
+					"if v2.Command == t {",
+					"return true",
+					"return false",
+				)
 		})
 
 		It("Should retarget a key in every variant of a union", func() {
@@ -1484,7 +1550,10 @@ var _ = Describe("@ref", func() {
 				channels Channel[]
 			`).
 				ToContain(
-					"Retarget: func(e *ReadConfig, to map[channel.Key]channel.Key) {",
+					"Retarget: func(",
+					"_ gorp.Tx,",
+					"to map[channel.Key]channel.Key,",
+					") error {",
 					"switch v6 := e.Channels[i5].Variant.(type) {",
 					"if t, ok := to[v6.Channel]; ok {",
 					"v6.Channel = t",
@@ -1510,7 +1579,10 @@ var _ = Describe("@ref", func() {
 				rack    rack.Key = 0 @ref on_delete restrict @ref kind use
 			`).
 					ToContain(
-						"Retarget: func(e *ReadConfig, to map[gorp.Target]gorp.Target) {",
+						"Retarget: func(",
+						"_ gorp.Tx,",
+						"to map[gorp.Target]gorp.Target,",
+						") error {",
 						"e.Entries[i5].Owners = gorp.RetargetEach(",
 						"func(k6 resource.ID) gorp.Target {",
 						"return gorp.Target{Table: string(k6.Type), Key: k6.Key}",
