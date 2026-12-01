@@ -1824,7 +1824,10 @@ TEST_P(ReplyTest, ChecksReply) {
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
-    auto cfg = unit(1694, 1);
+    // No case waits for a timeout, so the default timeout lets a slow slave thread
+    // answer late.
+    ConnectionConfig cfg{"127.0.0.1", 1694};
+    cfg.unit_id = 1;
     cfg.retries = 0;
     auto dev = ASSERT_NIL_P(manager.acquire(cfg));
     slave.answer_next(1, param.raw, param.tid_offset);
