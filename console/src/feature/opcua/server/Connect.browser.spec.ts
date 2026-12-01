@@ -74,7 +74,7 @@ const STORED = {
 };
 
 const createPrivateCertificate = async () =>
-  await client.certificates.set({
+  await client.certificates.create({
     name: uniqueName("opcua_certificate"),
     source: "stored",
     pem: CERTIFICATE.pem,
@@ -146,7 +146,7 @@ describe("OPCUA.Server.useConnectModal", () => {
       type: OPCUA.Device.SCAN_TYPE,
       config: {},
     });
-    const password = await client.secrets.set({
+    const password = await client.secrets.create({
       name: uniqueName("opcua_password"),
       source: "stored",
       value: "hunter2",
@@ -262,7 +262,7 @@ describe("OPCUA.Server.useConnectModal", () => {
   it("should send a file login certificate through a grant", async () => {
     let name = "";
     const { scan } = await openStored(async (rack) => {
-      const cert = await client.certificates.set({
+      const cert = await client.certificates.create({
         name: uniqueName("opcua_file_certificate"),
         source: "file",
         certificatePath: "/etc/opcua/user.der",
@@ -291,7 +291,7 @@ describe("OPCUA.Server.useConnectModal", () => {
   });
 
   it("should save no password once the user clears it", async () => {
-    const password = await client.secrets.set({
+    const password = await client.secrets.create({
       name: uniqueName("opcua_password"),
       source: "stored",
       value: "hunter2",
