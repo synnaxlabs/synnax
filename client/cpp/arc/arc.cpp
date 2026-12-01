@@ -18,16 +18,13 @@
 namespace synnax::arc {
 const std::string CREATE_ENDPOINT = "/api/v1/arc/create";
 const std::string RETRIEVE_ENDPOINT = "/api/v1/arc/retrieve";
-const std::string DELETE_ENDPOINT = "/api/v1/arc/delete";
 
 Client::Client(
     std::shared_ptr<RetrieveClient> retrieve_client,
-    std::shared_ptr<CreateClient> create_client,
-    std::shared_ptr<DeleteClient> delete_client
+    std::shared_ptr<CreateClient> create_client
 ):
     retrieve_client(std::move(retrieve_client)),
-    create_client(std::move(create_client)),
-    delete_client(std::move(delete_client)) {}
+    create_client(std::move(create_client)) {}
 
 x::errors::Error Client::create(Arc &arc) const {
     auto req = grpc::arc::CreateRequest();
@@ -124,21 +121,5 @@ std::pair<Arc, x::errors::Error> Client::retrieve(
         ))
         return {Arc{}, one_err};
     return {std::move(arcs[0]), x::errors::NIL};
-}
-
-x::errors::Error Client::del(const x::uuid::UUID &key) const {
-    auto req = grpc::arc::DeleteRequest();
-    req.add_keys(key.to_string());
-
-    auto [_, err] = delete_client->send(DELETE_ENDPOINT, req);
-    return err;
-}
-
-x::errors::Error Client::del(const std::vector<x::uuid::UUID> &keys) const {
-    auto req = grpc::arc::DeleteRequest();
-    for (const auto &key: keys)
-        req.add_keys(key.to_string());
-    auto [_, err] = delete_client->send(DELETE_ENDPOINT, req);
-    return err;
 }
 }

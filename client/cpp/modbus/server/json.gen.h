@@ -28,7 +28,7 @@
 namespace synnax::modbus::server {
 
 inline BaseConnection BaseConnection::parse(x::json::Parser parser) {
-    return BaseConnection{
+    BaseConnection result{
         .bytes_swapped = parser.field<bool>("bytes_swapped", false),
         .words_swapped = parser.field<bool>("words_swapped", false),
         .timeout = parser.field<::x::telem::TimeSpan>(
@@ -37,6 +37,13 @@ inline BaseConnection BaseConnection::parse(x::json::Parser parser) {
         ),
         .retries = parser.field<std::uint8_t>("retries", 1),
     };
+    if (!parser.field_has_err("timeout") && result.timeout.nanoseconds() < 1000000)
+        parser.field_err("timeout", "must be greater than or equal to 1ms");
+    if (!parser.field_has_err("timeout") && result.timeout.nanoseconds() > 60000000000)
+        parser.field_err("timeout", "must be less than or equal to 1m");
+    if (!parser.field_has_err("retries") && result.retries > 10)
+        parser.field_err("retries", "must be less than or equal to 10");
+    return result;
 }
 
 inline x::json::json BaseConnection::to_json() const {
@@ -49,7 +56,7 @@ inline x::json::json BaseConnection::to_json() const {
 }
 
 inline RequestPolicy RequestPolicy::parse(x::json::Parser parser) {
-    return RequestPolicy{
+    RequestPolicy result{
         .max_read_registers = parser.field<std::uint16_t>("max_read_registers", 125),
         .max_write_registers = parser.field<std::uint16_t>("max_write_registers", 123),
         .max_read_bits = parser.field<std::uint16_t>("max_read_bits", 2000),
@@ -59,6 +66,30 @@ inline RequestPolicy RequestPolicy::parse(x::json::Parser parser) {
         .mask_write_supported = parser.field<bool>("mask_write_supported", false),
         .delay = parser.field<::x::telem::TimeSpan>("delay", ::x::telem::TimeSpan(0)),
     };
+    if (!parser.field_has_err("max_read_registers") && result.max_read_registers < 1)
+        parser.field_err("max_read_registers", "must be greater than or equal to 1");
+    if (!parser.field_has_err("max_read_registers") && result.max_read_registers > 125)
+        parser.field_err("max_read_registers", "must be less than or equal to 125");
+    if (!parser.field_has_err("max_write_registers") && result.max_write_registers < 1)
+        parser.field_err("max_write_registers", "must be greater than or equal to 1");
+    if (!parser.field_has_err("max_write_registers") &&
+        result.max_write_registers > 123)
+        parser.field_err("max_write_registers", "must be less than or equal to 123");
+    if (!parser.field_has_err("max_read_bits") && result.max_read_bits < 1)
+        parser.field_err("max_read_bits", "must be greater than or equal to 1");
+    if (!parser.field_has_err("max_read_bits") && result.max_read_bits > 2000)
+        parser.field_err("max_read_bits", "must be less than or equal to 2000");
+    if (!parser.field_has_err("max_write_bits") && result.max_write_bits < 1)
+        parser.field_err("max_write_bits", "must be greater than or equal to 1");
+    if (!parser.field_has_err("max_write_bits") && result.max_write_bits > 1968)
+        parser.field_err("max_write_bits", "must be less than or equal to 1968");
+    if (!parser.field_has_err("max_gap") && result.max_gap > 125)
+        parser.field_err("max_gap", "must be less than or equal to 125");
+    if (!parser.field_has_err("delay") && result.delay.nanoseconds() < 0)
+        parser.field_err("delay", "must be greater than or equal to 0s");
+    if (!parser.field_has_err("delay") && result.delay.nanoseconds() > 5000000000)
+        parser.field_err("delay", "must be less than or equal to 5s");
+    return result;
 }
 
 inline x::json::json RequestPolicy::to_json() const {
@@ -91,9 +122,12 @@ inline x::json::json Number::to_json() const {
 }
 
 inline RegisterBit RegisterBit::parse(x::json::Parser parser) {
-    return RegisterBit{
+    RegisterBit result{
         .bit = parser.field<std::uint8_t>("bit", 0),
     };
+    if (!parser.field_has_err("bit") && result.bit > 15)
+        parser.field_err("bit", "must be less than or equal to 15");
+    return result;
 }
 
 inline x::json::json RegisterBit::to_json() const {
@@ -346,6 +380,10 @@ inline RtuConnection RtuConnection::parse(x::json::Parser parser) {
     result.stop_bits = parser.field<StopBits>("stop_bits", StopBits::One);
     result.unit_id = parser.field<std::uint8_t>("unit_id", 1);
     result.transport = parser.field<std::string>("transport");
+    if (!parser.field_has_err("unit_id") && result.unit_id < 1)
+        parser.field_err("unit_id", "must be greater than or equal to 1");
+    if (!parser.field_has_err("unit_id") && result.unit_id > 247)
+        parser.field_err("unit_id", "must be less than or equal to 247");
     return result;
 }
 
@@ -396,6 +434,10 @@ inline StringValue StringValue::parse(x::json::Parser parser) {
     result.length = parser.field<std::uint16_t>("length");
     result.bytes_swapped = parser.field<std::optional<bool>>("bytes_swapped");
     result.type = parser.field<std::string>("type");
+    if (!parser.field_has_err("length") && result.length < 1)
+        parser.field_err("length", "must be greater than or equal to 1");
+    if (!parser.field_has_err("length") && result.length > 250)
+        parser.field_err("length", "must be less than or equal to 250");
     return result;
 }
 
