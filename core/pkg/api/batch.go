@@ -52,6 +52,7 @@ const (
 	PathNIDeviceDispatch        = "/ni/device/dispatch"
 	PathNIChassisDispatch       = "/ni/chassis/dispatch"
 	PathOPCUAServerDispatch     = "/opcua/server/dispatch"
+	PathModbusServerDispatch    = "/modbus/server/dispatch"
 )
 
 // batchRoutes returns the handler of each endpoint a batch accepts. Every handler does
@@ -98,5 +99,6 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathNIDeviceDispatch:        batch.Route(l.NIDevice.Dispatch),
 		PathNIChassisDispatch:       batch.Route(l.NIChassis.Dispatch),
 		PathOPCUAServerDispatch:     batch.Route(l.OPCUAServer.Dispatch),
+		PathModbusServerDispatch:    batch.Route(l.ModbusServer.Dispatch),
 	}
 }

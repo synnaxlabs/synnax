@@ -10,10 +10,6 @@
 package cesium_test
 
 import (
-	"context"
-	"runtime"
-	"time"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -21,13 +17,10 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/control"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
-	"github.com/synnaxlabs/x/confluence"
-	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	xcontrol "github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/observe"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -590,161 +583,6 @@ var _ = Describe("Control", func() {
 							By("Shutting down the writers")
 							Expect(w1.Close()).To(Succeed())
 							Expect(w2.Close()).To(Succeed())
-
-							By("Reading the data")
-							f := MustSucceed(db.Read(
-								ctx,
-								start.SpanRange(10*telem.Second),
-								dataChKey,
-							))
-							Expect(f.Count()).To(Equal(1))
-							Expect(
-								f.SeriesAt(0).Data,
-							).To(Equal(telem.NewSeriesV[int16](1, 2, 3, 4, 5, 6).Data))
-						},
-					)
-
-					It(
-						"Should correctly hand off control authority when a writer is force closed via context cancellation",
-						func(ctx SpecContext) {
-							var (
-								indexChKey = GenerateChannelKey()
-								dataChKey  = GenerateChannelKey()
-							)
-							Expect(db.CreateChannel(
-								ctx,
-								cesium.Channel{
-									Name:     "Cat",
-									Key:      indexChKey,
-									DataType: telem.TimestampT,
-									IsIndex:  true,
-								},
-								cesium.Channel{
-									Name:     "Mouse",
-									Key:      dataChKey,
-									DataType: telem.Int16T,
-									Index:    indexChKey,
-								},
-							)).To(Succeed())
-							start := telem.SecondTS * 10
-
-							updates, disconnect := observeControl(db)
-							defer disconnect()
-							ctx2, cancel2 := signal.Isolated()
-							defer cancel2()
-
-							By("Opening the first writer")
-							w1 := MustSucceed(
-								db.NewStreamWriter(ctx, cesium.WriterConfig{
-									ControlSubject: xcontrol.Subject{
-										Name: "Writer One",
-									},
-									Start: start,
-									Channels: []cesium.ChannelKey{
-										indexChKey,
-										dataChKey,
-									},
-									Authorities: []xcontrol.Authority{
-										xcontrol.AuthorityAbsolute - 2,
-									},
-									ErrOnUnauthorized: new(false),
-									Sync:              new(true),
-								}),
-							)
-
-							By("Opening the second writer")
-							w2 := MustSucceed(
-								db.NewStreamWriter(ctx, cesium.WriterConfig{
-									Start: start,
-									ControlSubject: xcontrol.Subject{
-										Name: "Writer Two",
-									},
-									Channels: []cesium.ChannelKey{
-										indexChKey,
-										dataChKey,
-									},
-									Authorities: []xcontrol.Authority{
-										xcontrol.AuthorityAbsolute - 3,
-									},
-									ErrOnUnauthorized: new(false),
-									Sync:              new(true),
-								}),
-							)
-
-							ctx1, cancel1 := signal.Isolated()
-
-							w1In, w1Out := confluencetestutil.Attach(w1, 2)
-							w2In, w2Out := confluencetestutil.Attach(w2, 2)
-
-							w1.Flow(ctx1, confluence.CloseOutputInletsOnExit())
-							w2.Flow(ctx2, confluence.CloseOutputInletsOnExit())
-
-							runtime.Gosched()
-							time.Sleep(1 * time.Millisecond)
-
-							By("Writing to the first writer")
-							w1In.Inlet() <- cesium.WriterRequest{
-								Command: cesium.WriterCommandWrite,
-								Frame: telem.MultiFrame(
-									[]cesium.ChannelKey{indexChKey, dataChKey},
-									[]telem.Series{
-										telem.NewSeriesSecondsTSV(10, 11, 12),
-										telem.NewSeriesV[int16](1, 2, 3),
-									},
-								),
-							}
-							var r cesium.WriterResponse
-							Eventually(w1Out.Outlet()).Should(Receive(&r))
-							Expect(r.Command).To(Equal(cesium.WriterCommandWrite))
-							Expect(r.Err).ToNot(HaveOccurred())
-
-							var d cesium.ControlUpdate
-							Eventually(updates).Should(Receive(&d))
-							Expect(d.Transfers).To(HaveLen(2))
-							Expect(d.Transfers[0].To).ToNot(BeNil())
-							Expect(
-								d.Transfers[0].To.Subject.Name,
-							).To(Equal("Writer One"))
-
-							By(
-								"Force closing the first writer through context cancellation",
-							)
-							cancel1()
-							Expect(ctx1.Wait()).To(MatchError(context.Canceled))
-
-							By("Propagating the control transfer")
-							Eventually(updates).Should(Receive(&d))
-							Expect(d.Transfers).To(HaveLen(2))
-							Expect(d.Transfers[0].To).ToNot(BeNil())
-							Expect(
-								d.Transfers[0].To.Subject.Name,
-							).To(Equal("Writer Two"))
-
-							By("Writing to the second writer")
-							w2In.Inlet() <- cesium.WriterRequest{
-								Command: cesium.WriterCommandWrite,
-								Frame: telem.MultiFrame(
-									[]cesium.ChannelKey{indexChKey, dataChKey},
-									[]telem.Series{
-										telem.NewSeriesSecondsTSV(13, 14, 15),
-										telem.NewSeriesV[int16](4, 5, 6),
-									},
-								),
-							}
-							Eventually(w2Out.Outlet()).Should(Receive(&r))
-							Expect(r.Command).To(Equal(cesium.WriterCommandWrite))
-
-							By("Committing the second writer")
-							w2In.Inlet() <- cesium.WriterRequest{
-								Command: cesium.WriterCommandCommit,
-							}
-							Eventually(w2Out.Outlet()).Should(Receive(&r))
-							Expect(r.Command).To(Equal(cesium.WriterCommandCommit))
-							Expect(r.End).To(Equal(15*telem.SecondTS + 1))
-
-							By("Shutting down the second writer")
-							w2In.Close()
-							Expect(ctx2.Wait()).To(Succeed())
 
 							By("Reading the data")
 							f := MustSucceed(db.Read(

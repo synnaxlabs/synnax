@@ -22,7 +22,6 @@ import (
 	apipassword "github.com/synnaxlabs/synnax/pkg/api/auth/password"
 	apisession "github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	"github.com/synnaxlabs/synnax/pkg/api/batch"
-	apicertificate "github.com/synnaxlabs/synnax/pkg/api/certificate"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/api/color"
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
@@ -230,7 +229,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		modbusserver.RetrieveRequest,
 		modbusserver.RetrieveResponse,
 	]{}
-	t.ModbusServerUpdate = noop.UnaryServer[modbusserver.UpdateRequest, struct{}]{}
+	t.ModbusServerDispatch = noop.UnaryServer[modbusserver.DispatchRequest, struct{}]{}
 	t.ModbusServerDelete = noop.UnaryServer[modbusserver.DeleteRequest, struct{}]{}
 
 	// MQTT BROKER
@@ -374,9 +373,6 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.SecretDelete = noop.UnaryServer[apisecret.DeleteRequest, struct{}]{}
 	t.SecretDispatch = noop.UnaryServer[apisecret.DispatchRequest, apisecret.DispatchResponse]{}
 	t.SecretGrantCreate = noop.UnaryServer[apisecret.GrantCreateRequest, apisecret.GrantCreateResponse]{}
-
-	// CERTIFICATE
-	t.CertificateDispatch = noop.UnaryServer[apicertificate.DispatchRequest, apicertificate.DispatchResponse]{}
 
 	// IMPORT/EXPORT
 	t.ImExImport = noop.UnaryServer[imex.ImportRequest, imex.ImportResponse]{}

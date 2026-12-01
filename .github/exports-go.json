@@ -13,15 +13,8 @@
     {
       "module": "cesium",
       "package": "github.com/synnaxlabs/cesium",
-      "name": "Writer",
+      "name": "ErrChannelNotFound",
       "caller": "sy-6397-move-cesium-sessions-to-the-framer-and-fix-channel"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium",
-      "receiver": "Writer",
-      "name": "Sync",
-      "caller": "sy-6397-16-2b-framer-sessions"
     },
     {
       "module": "gorp",
@@ -721,6 +714,12 @@
       "package": "github.com/synnaxlabs/synnax/pkg/service/http",
       "receiver": "Service",
       "name": "DeviceMigration",
+      "caller": "sy-5127-device-migration-cut"
+    },
+    {
+      "module": "core",
+      "package": "github.com/synnaxlabs/synnax/pkg/service/legacy/device",
+      "name": "PolicyMigration",
       "caller": "sy-5127-device-migration-cut"
     }
   ]

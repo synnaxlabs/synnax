@@ -309,6 +309,23 @@ class Symbol(ABC):
         return box
 
     @property
+    def extent(self) -> FloatRect:
+        """Get the symbol's bounding box with its labels and badges above and below
+        it, the box that the Console distributes vertically.
+
+        :raises RuntimeError: If the symbol's bounding box cannot be retrieved
+        """
+        box = self.position
+        top, bottom = box_top(box), box_bottom(box)
+        for item in self.locator.locator(".pluto-grid__item").all():
+            item_box = item.bounding_box()
+            if item_box is None:
+                continue
+            top = min(top, box_top(item_box))
+            bottom = max(bottom, box_bottom(item_box))
+        return FloatRect(x=box["x"], y=top, width=box["width"], height=bottom - top)
+
+    @property
     def colored(self) -> Locator:
         """The element that carries the symbol's `--pluto-symbol-color` style."""
         return self.locator.locator(".lyra-symbol-colored").first

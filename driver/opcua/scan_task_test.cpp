@@ -1315,7 +1315,7 @@ TEST_F(TestScanTask, testRecordsFailureIsPartialScan) {
     file.name = "Stale";
     file.certificate_path = "/var/lib/synnax/Synnax Driver [00].der";
     file.rack = rack.key;
-    ASSERT_NIL(client->certificates.set(stale));
+    ASSERT_NIL(client->certificates.create(stale));
     // Another rack cannot delete the stale record on this rack.
     const auto other = ASSERT_NIL_P(client->racks.create("opc_scan_task_other_rack"));
     const auto denied = std::make_shared<task::MockContext>(
