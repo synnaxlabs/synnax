@@ -11,7 +11,6 @@ package cesium
 
 import (
 	"context"
-	"slices"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/control"
@@ -145,7 +144,7 @@ func (w *streamWriter) process(
 	case WriterCommandCommit:
 		return w.commit(ctx)
 	case writerCommandSetAuthority:
-		err = w.setAuthority(req.Config)
+		err = w.w.SetAuthority(req.Config)
 	case writerCommandEndDomain:
 		err = w.w.EndDomain(ctx, req.Config.Channels...)
 	case WriterCommandWrite:
@@ -155,53 +154,6 @@ func (w *streamWriter) process(
 		return 0, false, err
 	}
 	return 0, true, nil
-}
-
-// setAuthority sets the authority of the writer over its channels. It fails when the
-// writer errs on no control and a channel that ErrOnUnauthorized does not cover at open
-// is still out of control.
-func (w *streamWriter) setAuthority(cfg WriterConfig) error {
-	if err := w.w.SetAuthority(cfg); err != nil || len(cfg.Authorities) == 0 {
-		return err
-	}
-	return w.exemptControl(w.w.propagateAuthority(cfg).Channels)
-}
-
-// exemptControl returns an error when the writer errs on no control and a channel of
-// keys that ErrOnUnauthorized does not cover at open is still out of control.
-func (w *streamWriter) exemptControl(keys []ChannelKey) error {
-	if !*w.cfg.ErrOnUnauthorized {
-		return nil
-	}
-	for _, key := range keys {
-		if !slices.Contains(w.cfg.ErrOnUnauthorizedExempt, key) || w.authorized(key) {
-			continue
-		}
-		return errors.Wrapf(
-			xcontrol.ErrUnauthorized,
-			"%s has no control authority over channel %d",
-			w.cfg.ControlSubject,
-			key,
-		)
-	}
-	return nil
-}
-
-// authorized reports whether the writer has control over the channel with key.
-func (w *streamWriter) authorized(key ChannelKey) bool {
-	for _, chW := range w.w.virtual.internal {
-		if chW.Channel.Key == key {
-			return chW.Authorized()
-		}
-	}
-	for _, idx := range w.w.internal {
-		for _, chW := range idx.internal {
-			if chW.Channel.Key == key {
-				return chW.Authorized()
-			}
-		}
-	}
-	return false
 }
 
 func (w *streamWriter) maybeSendRes(

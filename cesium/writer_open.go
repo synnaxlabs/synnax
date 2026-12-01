@@ -57,13 +57,6 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	ErrOnUnauthorized *bool
-	// ErrOnUnauthorizedExempt holds the channels that ErrOnUnauthorized does not cover
-	// at open: the writer opens each with no error when another writer holds it. A
-	// SetAuthority that leaves one of them out of control fails when ErrOnUnauthorized
-	// is true.
-	//
-	// [OPTIONAL]
-	ErrOnUnauthorizedExempt []ChannelKey
 	// EnableAutoCommit makes a write commit each index group right after it writes the
 	// group.
 	//
@@ -141,10 +134,6 @@ func (c WriterConfig) Override(other WriterConfig) WriterConfig {
 	c.Authorities = override.Slice(c.Authorities, other.Authorities)
 	c.ControlSubject = c.ControlSubject.Override(other.ControlSubject)
 	c.ErrOnUnauthorized = override.Nil(c.ErrOnUnauthorized, other.ErrOnUnauthorized)
-	c.ErrOnUnauthorizedExempt = override.Slice(
-		c.ErrOnUnauthorizedExempt,
-		other.ErrOnUnauthorizedExempt,
-	)
 	c.Mode = override.Numeric(c.Mode, other.Mode)
 	c.Sync = override.Nil(c.Sync, other.Sync)
 	c.EnableAutoCommit = override.Nil(c.EnableAutoCommit, other.EnableAutoCommit)
@@ -158,7 +147,7 @@ func (c WriterConfig) Override(other WriterConfig) WriterConfig {
 func (c WriterConfig) unaryConfig(i int) unary.WriterConfig {
 	return unary.WriterConfig{
 		Subject:                  c.ControlSubject,
-		ErrOnUnauthorizedOpen:    c.errOnUnauthorized(i),
+		ErrOnUnauthorizedOpen:    c.ErrOnUnauthorized,
 		EnableAutoCommit:         c.EnableAutoCommit,
 		AutoIndexPersistInterval: c.AutoIndexPersistInterval,
 		Start:                    c.Start,
@@ -166,13 +155,6 @@ func (c WriterConfig) unaryConfig(i int) unary.WriterConfig {
 		Bounded:                  new(!c.Mode.Stream()),
 		Authority:                c.authority(i),
 	}
-}
-
-// errOnUnauthorized returns whether the open of the channel at position i fails when
-// another writer holds it.
-func (c WriterConfig) errOnUnauthorized(i int) *bool {
-	exempt := slices.Contains(c.ErrOnUnauthorizedExempt, c.Channels[i])
-	return new(*c.ErrOnUnauthorized && !exempt)
 }
 
 func (c WriterConfig) authority(i int) xcontrol.Authority {
@@ -441,7 +423,7 @@ func openIndexWriters(
 				Subject:               cfg.ControlSubject,
 				Start:                 cfg.Start,
 				Authority:             cfg.authority(i),
-				ErrOnUnauthorizedOpen: cfg.errOnUnauthorized(i),
+				ErrOnUnauthorizedOpen: cfg.ErrOnUnauthorized,
 			})
 			if err != nil {
 				return virtualWriters, transfers, err
