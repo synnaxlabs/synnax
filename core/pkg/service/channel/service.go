@@ -171,7 +171,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, s.table) {
 		return nil, err
 	}
-	s.drops = openDrops(s.deleteStorage)
+	s.drops = openDrops(cfg.Instrumentation, s.deleteStorage)
 	ok(nil, s.drops)
 	// Seed the external/non-virtual key set by scanning the table once at startup. This
 	// is the only call site that unavoidably walks the table — there is no index for

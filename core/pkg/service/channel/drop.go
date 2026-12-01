@@ -12,6 +12,9 @@ package channel
 import (
 	"context"
 	"sync"
+
+	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/x/signal"
 )
 
 // drop is the storage delete of the channels of one committed delete, with the release
@@ -23,22 +26,27 @@ type drop struct {
 }
 
 // drops runs the storage deletes of committed channel deletes in commit order on one
-// goroutine. A commit hook only queues a delete, since a hook must not commit and a
+// routine. A commit hook only queues a delete, since a hook must not commit and a
 // failed delete commits its error status.
 type drops struct {
 	run     func(context.Context, Keys)
 	wake    chan struct{}
-	done    chan struct{}
+	sCtx    signal.Context
+	cancel  context.CancelFunc
 	pending []drop
 	mu      sync.Mutex
 	closed  bool
 }
 
-// openDrops starts the goroutine that runs each queued storage delete with run, then
+// openDrops starts the routine that runs each queued storage delete with run, then
 // releases its claim.
-func openDrops(run func(context.Context, Keys)) *drops {
-	d := &drops{run: run, wake: make(chan struct{}, 1), done: make(chan struct{})}
-	go d.loop()
+func openDrops(ins alamos.Instrumentation, run func(context.Context, Keys)) *drops {
+	d := &drops{run: run, wake: make(chan struct{}, 1)}
+	d.sCtx, d.cancel = signal.Isolated(signal.WithInstrumentation(ins))
+	d.sCtx.Go(func(context.Context) error {
+		d.loop()
+		return nil
+	}, signal.RecoverWithErrOnPanic())
 	return d
 }
 
@@ -64,7 +72,6 @@ func (d *drops) push(ctx context.Context, keys Keys, release func()) {
 }
 
 func (d *drops) loop() {
-	defer close(d.done)
 	for range d.wake {
 		for {
 			d.mu.Lock()
@@ -81,12 +88,12 @@ func (d *drops) loop() {
 	}
 }
 
-// Close runs the queued storage deletes, then stops the goroutine.
+// Close runs the queued storage deletes, then stops the routine.
 func (d *drops) Close() error {
 	d.mu.Lock()
 	d.closed = true
 	close(d.wake)
 	d.mu.Unlock()
-	<-d.done
-	return nil
+	defer d.cancel()
+	return d.sCtx.Wait()
 }
