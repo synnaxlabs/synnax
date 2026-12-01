@@ -494,6 +494,46 @@ BinaryBaseField::from_proto(const ::service::icd::pb::BinaryBaseField &pb) {
     return {cpp, x::errors::NIL};
 }
 
+inline std::pair<::service::icd::pb::Word, x::errors::Error> Word::to_proto() const {
+    ::service::icd::pb::Word pb;
+    pb.set_text(this->text);
+    pb.set_entry(this->entry);
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<Word, x::errors::Error>
+Word::from_proto(const ::service::icd::pb::Word &pb) {
+    Word cpp;
+    cpp.text = pb.text();
+    cpp.entry = pb.entry();
+    return {cpp, x::errors::NIL};
+}
+
+inline std::pair<::service::icd::pb::States, x::errors::Error>
+States::to_proto() const {
+    ::service::icd::pb::States pb;
+    pb.set_enumeration(this->enumeration.to_string());
+    for (const auto &item: this->words) {
+        auto [v, err] = item.to_proto();
+        if (err) return {{}, err};
+        *pb.add_words() = v;
+    }
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<States, x::errors::Error>
+States::from_proto(const ::service::icd::pb::States &pb) {
+    States cpp;
+    {
+        auto [v, err] = x::uuid::UUID::parse(pb.enumeration());
+        if (err) return {{}, err};
+        cpp.enumeration = v;
+    }
+    if (auto err = x::pb::from_proto_repeated<Word>(cpp.words, pb.words()))
+        return {{}, err};
+    return {cpp, x::errors::NIL};
+}
+
 inline std::pair<::api::icd::pb::Cursor, x::errors::Error> Cursor::to_proto() const {
     ::api::icd::pb::Cursor pb;
     pb.set_key(this->key.to_string());
@@ -795,6 +835,11 @@ FloatJSONField::to_proto() const {
         if (err) return {{}, err};
         *pb.add_enum_values() = v;
     }
+    if (this->states.has_value()) {
+        auto [v, err] = this->states->to_proto();
+        if (err) return {{}, err};
+        *pb.mutable_states() = v;
+    }
     if (this->default_.has_value()) pb.set_default_(this->default_->to_proto());
     return {pb, x::errors::NIL};
 }
@@ -807,6 +852,11 @@ FloatJSONField::from_proto(const ::service::icd::pb::JSONFieldFloatPayload &pb) 
             pb.enum_values()
         ))
         return {{}, err};
+    if (pb.has_states()) {
+        auto [v, err] = States::from_proto(pb.states());
+        if (err) return {{}, err};
+        cpp.states = v;
+    }
     if (pb.has_default_())
         cpp.default_ = ::x::payload::Float::from_proto(pb.default_());
     return {cpp, x::errors::NIL};
@@ -820,6 +870,11 @@ IntegerJSONField::to_proto() const {
         if (err) return {{}, err};
         *pb.add_enum_values() = v;
     }
+    if (this->states.has_value()) {
+        auto [v, err] = this->states->to_proto();
+        if (err) return {{}, err};
+        *pb.mutable_states() = v;
+    }
     if (this->default_.has_value()) pb.set_default_(this->default_->to_proto());
     return {pb, x::errors::NIL};
 }
@@ -832,6 +887,11 @@ IntegerJSONField::from_proto(const ::service::icd::pb::JSONFieldIntegerPayload &
             pb.enum_values()
         ))
         return {{}, err};
+    if (pb.has_states()) {
+        auto [v, err] = States::from_proto(pb.states());
+        if (err) return {{}, err};
+        cpp.states = v;
+    }
     if (pb.has_default_())
         cpp.default_ = ::x::payload::Integer::from_proto(pb.default_());
     return {cpp, x::errors::NIL};
@@ -845,6 +905,11 @@ UnsignedJSONField::to_proto() const {
         if (err) return {{}, err};
         *pb.add_enum_values() = v;
     }
+    if (this->states.has_value()) {
+        auto [v, err] = this->states->to_proto();
+        if (err) return {{}, err};
+        *pb.mutable_states() = v;
+    }
     if (this->default_.has_value()) pb.set_default_(this->default_->to_proto());
     return {pb, x::errors::NIL};
 }
@@ -857,6 +922,11 @@ UnsignedJSONField::from_proto(const ::service::icd::pb::JSONFieldUnsignedPayload
             pb.enum_values()
         ))
         return {{}, err};
+    if (pb.has_states()) {
+        auto [v, err] = States::from_proto(pb.states());
+        if (err) return {{}, err};
+        cpp.states = v;
+    }
     if (pb.has_default_())
         cpp.default_ = ::x::payload::Unsigned::from_proto(pb.default_());
     return {cpp, x::errors::NIL};
@@ -894,6 +964,11 @@ BooleanJSONField::to_proto() const {
         if (err) return {{}, err};
         *pb.add_enum_values() = v;
     }
+    if (this->states.has_value()) {
+        auto [v, err] = this->states->to_proto();
+        if (err) return {{}, err};
+        *pb.mutable_states() = v;
+    }
     if (this->default_.has_value()) pb.set_default_(*this->default_);
     return {pb, x::errors::NIL};
 }
@@ -906,6 +981,11 @@ BooleanJSONField::from_proto(const ::service::icd::pb::JSONFieldBooleanPayload &
             pb.enum_values()
         ))
         return {{}, err};
+    if (pb.has_states()) {
+        auto [v, err] = States::from_proto(pb.states());
+        if (err) return {{}, err};
+        cpp.states = v;
+    }
     if (pb.has_default_()) cpp.default_ = pb.default_();
     return {cpp, x::errors::NIL};
 }

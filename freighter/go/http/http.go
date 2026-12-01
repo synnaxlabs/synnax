@@ -19,7 +19,6 @@ import (
 	"strings"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/utils/v2"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/x/address"
@@ -52,8 +51,8 @@ func isFreighterQueryStringParam(key string) bool {
 func parseQueryString(ctx fiber.Ctx) map[string]string {
 	data := make(map[string]string)
 	for key, val := range ctx.RequestCtx().QueryArgs().All() {
-		k := utils.UnsafeString(key)
-		v := utils.UnsafeString(val)
+		k := string(key)
+		v := string(val)
 		data[k] = v
 	}
 	return data

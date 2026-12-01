@@ -74,7 +74,7 @@ var _ = Describe("Read task", func() {
 		}
 		t := newTask(ctx, kafka.ReadTaskType, cfg)
 		dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
-		DeferCleanup(func() { Expect(dt.Stop(false)).To(Succeed()) })
+		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
 		return dt, t
 	}
 
@@ -328,7 +328,7 @@ var _ = Describe("Read task", func() {
 			produceAt(ctx, topic, 10_000, map[string]any{"v": 1.0})
 			produceAt(ctx, topic, 11_000, map[string]any{"v": 2.0})
 			expectStored(ctx, data.Key(), 2)
-			Expect(dt.Stop(true)).To(Succeed())
+			Expect(dt.Stop()).To(Succeed())
 
 			cfg.Group = "fresh-" + t.Key.String()
 			dt2, t2 := configure(ctx, cfg)
@@ -448,7 +448,7 @@ var _ = Describe("Read task", func() {
 			produceJSON(ctx, producer, topic, "", map[string]any{"ts": 10e9, "v": 2.5})
 			Eventually(writing).WithTimeout(15 * time.Second).Should(BeClosed())
 			stopped := make(chan error, 1)
-			go func() { stopped <- dt.Stop(false) }()
+			go func() { stopped <- dt.Stop() }()
 			Consistently(
 				stopped,
 			).WithTimeout(100 * time.Millisecond).
@@ -501,7 +501,7 @@ var _ = Describe("Read task", func() {
 			produceJSON(ctx, producer, topic, "", map[string]any{"ts": 10e9, "v": 1.0})
 			produceJSON(ctx, producer, topic, "", map[string]any{"ts": 11e9, "v": 2.0})
 			expectStored(ctx, data.Key(), 2)
-			Expect(dt.Stop(true)).To(Succeed())
+			Expect(dt.Stop()).To(Succeed())
 
 			cfg.Group = "fresh-" + t.Key.String()
 			dt2, t2 := configure(ctx, cfg)
@@ -525,7 +525,7 @@ var _ = Describe("Read task", func() {
 			start(ctx, dt, t)
 			produceJSON(ctx, producer, topic, "", map[string]any{"ts": 10e9, "v": 1.0})
 			expectStored(ctx, data.Key(), 1)
-			Expect(dt.Stop(true)).To(Succeed())
+			Expect(dt.Stop()).To(Succeed())
 			produceJSON(ctx, producer, topic, "", map[string]any{"ts": 11e9, "v": 2.0})
 			start(ctx, dt, t)
 			Expect(floats(expectStored(ctx, data.Key(), 2))).To(Equal([]float64{1, 2}))
@@ -812,7 +812,7 @@ var _ = Describe("Read task", func() {
 			Expect(stat.Variant).To(Equal(status.VariantSuccess))
 			Expect(stat.Details.Running).To(BeTrue())
 			// The offsets commit on stop, which needs the cluster cleanup closes.
-			Expect(dt.Stop(false)).To(Succeed())
+			Expect(dt.Stop()).To(Succeed())
 		},
 	)
 
@@ -856,7 +856,7 @@ var _ = Describe("Read task", func() {
 			Expect(stat.Variant).To(Equal(status.VariantWarning))
 			Expect(stat.Details.Running).To(BeTrue())
 			// The offsets commit on stop, which needs the cluster cleanup closes.
-			Expect(dt.Stop(false)).To(Succeed())
+			Expect(dt.Stop()).To(Succeed())
 		},
 	)
 
@@ -922,7 +922,7 @@ var _ = Describe("Read task", func() {
 				StartOffset: kafka.StartOffsetNone,
 			})
 			dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
-			DeferCleanup(func() { Expect(dt.Stop(false)).To(Succeed()) })
+			DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
 			Expect(dt.Exec(ctx, task.Command{
 				Task: t.Key, Type: "start", Key: "cmd-2",
 			})).To(Succeed())
@@ -946,7 +946,7 @@ var _ = Describe("Read task", func() {
 				StartOffset: kafka.StartOffsetEarliest,
 			})
 			dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
-			DeferCleanup(func() { Expect(dt.Stop(false)).To(Succeed()) })
+			DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
 			Expect(dt.Exec(hookkv.WithHook(ctx, refuse), task.Command{
 				Task: t.Key, Type: "start", Key: "cmd-2",
 			})).To(MatchError(errCommit))
@@ -974,7 +974,7 @@ var _ = Describe("Read task", func() {
 			start(ctx, dt, t)
 			produceJSON(ctx, producer, topic, "", map[string]any{"ts": 10e9, "v": 1.0})
 			expectStored(ctx, data.Key(), 1)
-			Expect(dt.Stop(true)).To(Succeed())
+			Expect(dt.Stop()).To(Succeed())
 
 			cfg.StartOffset = kafka.StartOffsetNone
 			dt2, t2 := configure(ctx, cfg)
@@ -1015,7 +1015,7 @@ var _ = Describe("Read task", func() {
 			produceJSON(ctx, producer, second, "", map[string]any{"ts": 10e9, "v": 2.0})
 			expectStored(ctx, firstData.Key(), 1)
 			expectStored(ctx, secondData.Key(), 1)
-			Expect(dt.Stop(true)).To(Succeed())
+			Expect(dt.Stop()).To(Succeed())
 			produceJSON(ctx, producer, first, "", map[string]any{"ts": 11e9, "v": 3.0})
 			produceJSON(ctx, producer, second, "", map[string]any{"ts": 12e9, "v": 4.0})
 			produceJSON(ctx, producer, second, "", map[string]any{"ts": 13e9, "v": 5.0})
@@ -1044,7 +1044,7 @@ var _ = Describe("Read task", func() {
 			start(ctx, dt, t)
 			produceJSON(ctx, producer, first, "", map[string]any{"ts": 10e9, "v": 1.0})
 			expectStored(ctx, firstData.Key(), 1)
-			Expect(dt.Stop(true)).To(Succeed())
+			Expect(dt.Stop()).To(Succeed())
 
 			t2 := newTask(ctx, kafka.ReadTaskType, kafka.ReadConfig{
 				Device: dev.Key,
@@ -1056,7 +1056,7 @@ var _ = Describe("Read task", func() {
 				StartOffset: kafka.StartOffsetNone,
 			})
 			dt2 := MustSucceed(f.ConfigureTask(ctx, t2, "cmd-1"))
-			DeferCleanup(func() { Expect(dt2.Stop(false)).To(Succeed()) })
+			DeferCleanup(func() { Expect(dt2.Stop()).To(Succeed()) })
 			Expect(dt2.Exec(ctx, task.Command{
 				Task: t2.Key, Type: "start", Key: "cmd-2",
 			})).To(Succeed())

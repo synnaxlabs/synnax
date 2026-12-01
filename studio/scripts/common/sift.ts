@@ -68,7 +68,7 @@ const createConnection = async (): Promise<void> => {
   const client = fixtures.connect();
   try {
     const [rack] = await client.racks.retrieve({ integrations: "sift" });
-    const key = await client.secrets.set({
+    const key = await client.secrets.create({
       source: "stored",
       name: "Sift API key",
       value: "studio",

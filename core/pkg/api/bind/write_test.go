@@ -470,7 +470,7 @@ var _ = Describe("Write", func() {
 				return rule{
 					write: func(ctx context.Context, tx gorp.Tx) error {
 						return svc.Ranger.NewWriter(tx).
-							AddLabels(ctx, r.Key, []label.Key{l.Key})
+							Apply(ctx, r.Key, insertRangeLabel(l.Key))
 					},
 					granted: []need{{access.ActionUpdate, r.ResourceID()}},
 					needed:  need{access.ActionRetrieve, l.ResourceID()},
@@ -693,7 +693,7 @@ var _ = Describe("Write", func() {
 			grant(ctx, u, access.ActionUpdate, r.ResourceID())
 			Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
 				return svc.Ranger.NewWriter(tx).
-					RemoveLabels(ctx, r.Key, []label.Key{l.Key})
+					Apply(ctx, r.Key, removeRangeLabel(l.Key))
 			})).To(Succeed())
 		},
 	)
@@ -1630,3 +1630,19 @@ var _ = Describe("WriteUnchecked", func() {
 		Expect(labelExists(ctx, created.Key)).To(BeFalse())
 	})
 })
+
+// insertRangeLabel returns the action that adds the label to a range.
+func insertRangeLabel(l label.Key) ranger.Action {
+	return ranger.NewInsertAction(ranger.InsertPayload{
+		Path:  []string{"labels"},
+		Value: l.String(),
+	})
+}
+
+// removeRangeLabel returns the action that removes the label from a range.
+func removeRangeLabel(l label.Key) ranger.Action {
+	return ranger.NewRemoveAction(ranger.RemovePayload{
+		Path: []string{"labels"},
+		Key:  l.String(),
+	})
+}

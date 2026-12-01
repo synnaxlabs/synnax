@@ -18,8 +18,6 @@ const (
 	PathGroupDelete             = "/group/delete"
 	PathStatusSet               = "/status/set"
 	PathStatusDispatch          = "/status/dispatch"
-	PathLabelSet                = "/label/set"
-	PathLabelRemove             = "/label/remove"
 	PathArcDirectoryCreate      = "/arc/directory/create"
 	PathUserDispatch            = "/user/dispatch"
 	PathChannelDispatch         = "/channel/dispatch"
@@ -54,6 +52,7 @@ const (
 	PathNIDeviceDispatch        = "/ni/device/dispatch"
 	PathNIChassisDispatch       = "/ni/chassis/dispatch"
 	PathOPCUAServerDispatch     = "/opcua/server/dispatch"
+	PathModbusServerDispatch    = "/modbus/server/dispatch"
 )
 
 // batchRoutes returns the handler of each endpoint a batch accepts. Every handler does
@@ -66,8 +65,6 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathGroupDelete:             batch.Route(l.Group.Delete),
 		PathStatusSet:               batch.Route(l.Status.Set),
 		PathStatusDispatch:          batch.Route(l.Status.Dispatch),
-		PathLabelSet:                batch.Route(l.Label.Add),
-		PathLabelRemove:             batch.Route(l.Label.Remove),
 		PathArcDirectoryCreate:      batch.Route(l.Arc.CreateDirectory),
 		PathUserDispatch:            batch.Route(l.User.Dispatch),
 		PathChannelDispatch:         batch.Route(l.Channel.Dispatch),
@@ -102,5 +99,6 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathNIDeviceDispatch:        batch.Route(l.NIDevice.Dispatch),
 		PathNIChassisDispatch:       batch.Route(l.NIChassis.Dispatch),
 		PathOPCUAServerDispatch:     batch.Route(l.OPCUAServer.Dispatch),
+		PathModbusServerDispatch:    batch.Route(l.ModbusServer.Dispatch),
 	}
 }
