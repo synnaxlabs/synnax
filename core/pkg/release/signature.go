@@ -124,7 +124,7 @@ func (s signature) verify(key publicKey, hash []byte) bool {
 		ed25519.Verify(key.key, hash, s.file) &&
 		ed25519.Verify(
 			key.key,
-			append(append([]byte{}, s.file...), s.trustedComment...),
+			slices.Concat(s.file, []byte(s.trustedComment)),
 			s.global,
 		)
 }
