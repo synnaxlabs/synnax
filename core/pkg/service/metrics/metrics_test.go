@@ -287,6 +287,25 @@ var _ = Describe("Metrics", func() {
 			Expect(svc.Run(ctx)).
 				To(MatchError(ContainSubstring("run called after close")))
 		})
+		It("Should keep the metrics it wrote after Close", func(ctx SpecContext) {
+			var idx channel.Channel
+			Expect(channelSvc.NewRetrieve().
+				Where(channel.MatchNames(getNames(dist.Identity.HostKey)[0])).
+				Entry(&idx).
+				Exec(ctx, dist.DB)).To(Succeed())
+			tr := telem.TimeRange{Start: telem.Now(), End: telem.TimeStampMax}
+			read := func() int64 {
+				return MustSucceed(
+					dist.Storage.TS.Read(ctx, tr, uint32(idx.Key())),
+				).Len()
+			}
+			errs := make(chan error, 1)
+			go func() { errs <- svc.Run(ctx) }()
+			Eventually(read).Should(BeNumerically(">", 0))
+			Expect(svc.Close()).To(Succeed())
+			Eventually(errs).Should(Receive(BeNil()))
+			Expect(read()).To(BeNumerically(">", 0))
+		})
 		It("Should return nil when ctx ends before it starts", func(ctx SpecContext) {
 			runCtx, cancel := context.WithCancel(ctx)
 			cancel()
@@ -335,7 +354,7 @@ var _ = Describe("Metrics", func() {
 			go func() { errs <- svc.Run(ctx) }()
 			Eventually(holders).Should(ContainElement(holder))
 			Expect(svc.Close()).To(Succeed())
-			Expect(errs).To(Receive(BeNil()))
+			Eventually(errs).Should(Receive(BeNil()))
 			Expect(holders()).ToNot(ContainElement(holder))
 		})
 	})
