@@ -18,8 +18,8 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	gorptestutil "github.com/synnaxlabs/gorp/testutil"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	grouptestutil "github.com/synnaxlabs/synnax/pkg/service/group/testutil"
 	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/ranger/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -49,7 +49,7 @@ var _ = Describe("Migration", func() {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
 		gSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			NameRules: grouptestutil.NameRules(),
+			NameRules: channeltestutil.NameRules(),
 			DB:        db,
 		}))
 	})

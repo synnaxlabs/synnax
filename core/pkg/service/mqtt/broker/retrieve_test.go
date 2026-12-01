@@ -18,8 +18,8 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	grouptestutil "github.com/synnaxlabs/synnax/pkg/service/group/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -42,7 +42,7 @@ var _ = Describe("Retrieve", func() {
 		StartRun(retrieveDB.Run)
 		MustOpen(group.OpenService(
 			ctx,
-			group.ServiceConfig{DB: retrieveDB, NameRules: grouptestutil.NameRules()},
+			group.ServiceConfig{DB: retrieveDB, NameRules: channeltestutil.NameRules()},
 		))
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: retrieveDB}))
 		stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: retrieveDB}))

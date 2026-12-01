@@ -18,8 +18,8 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	grouptestutil "github.com/synnaxlabs/synnax/pkg/service/group/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/kv"
@@ -42,7 +42,7 @@ var _ = Describe("KV", Ordered, func() {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
 		g := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			NameRules: grouptestutil.NameRules(),
+			NameRules: channeltestutil.NameRules(),
 			DB:        db,
 		}))
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{
@@ -274,7 +274,7 @@ var _ = Describe("Dispatch", func() {
 		g := MustOpen(
 			group.OpenService(
 				ctx,
-				group.ServiceConfig{DB: db, NameRules: grouptestutil.NameRules()},
+				group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
 			),
 		)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))

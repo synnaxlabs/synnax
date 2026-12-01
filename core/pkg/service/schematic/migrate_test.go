@@ -24,10 +24,10 @@ import (
 	"github.com/synnaxlabs/gorp"
 	gorptestutil "github.com/synnaxlabs/gorp/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	grouptestutil "github.com/synnaxlabs/synnax/pkg/service/group/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -124,7 +124,7 @@ func openService(ctx SpecContext, db *gorp.DB) *schematic.Service {
 	groups := MustOpen(
 		group.OpenService(
 			ctx,
-			group.ServiceConfig{DB: db, NameRules: grouptestutil.NameRules()},
+			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
 		),
 	)
 	return MustOpen(schematic.OpenService(ctx, schematic.ServiceConfig{
@@ -1346,7 +1346,7 @@ var _ = Describe("Stored v13 selects", func() {
 		groups := MustOpen(
 			group.OpenService(
 				ctx,
-				group.ServiceConfig{DB: db, NameRules: grouptestutil.NameRules()},
+				group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
 			),
 		)
 		svc := MustOpen(schematic.OpenService(ctx, schematic.ServiceConfig{

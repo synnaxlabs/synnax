@@ -18,8 +18,8 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	grouptestutil "github.com/synnaxlabs/synnax/pkg/service/group/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/io"
@@ -119,7 +119,7 @@ func BenchmarkOpenService(b *testing.B) {
 	node := testutil.OpenNode(ctx)
 	groupSvc, err := group.OpenService(
 		ctx,
-		group.ServiceConfig{DB: node.DB, NameRules: grouptestutil.NameRules()},
+		group.ServiceConfig{DB: node.DB, NameRules: channeltestutil.NameRules()},
 	)
 	if err != nil {
 		b.Fatal(err)
