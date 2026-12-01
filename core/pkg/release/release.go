@@ -153,6 +153,10 @@ func Download(ctx context.Context, cfg Config, file File, dst string) (err error
 	if err != nil || !sig.names(name) {
 		return errors.Wrapf(ErrSignature, "%s", url)
 	}
+	hash, err := blake2b.New512(nil)
+	if err != nil {
+		return err
+	}
 	body, err := fetch(ctx, url, cfg.StallTimeout)
 	if err != nil {
 		return err
@@ -171,10 +175,6 @@ func Download(ctx context.Context, cfg Config, file File, dst string) (err error
 			err = errors.Combine(err, os.Remove(dst))
 		}
 	}()
-	hash, err := blake2b.New512(nil)
-	if err != nil {
-		return err
-	}
 	_, err = io.Copy(f, io.TeeReader(body, hash))
 	if err = errors.Combine(err, f.Close()); err != nil {
 		return err

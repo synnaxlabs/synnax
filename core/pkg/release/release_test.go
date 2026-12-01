@@ -117,6 +117,11 @@ var _ = Describe("Config", func() {
 			"public_keys.0",
 		),
 		Entry(
+			"public key with a leading space",
+			func(c *release.Config) { c.PublicKeys = []string{" " + c.PublicKeys[0]} },
+			"public_keys.0",
+		),
+		Entry(
 			"public key after a line that is not an untrusted comment",
 			func(c *release.Config) {
 				c.PublicKeys = []string{"comment: key\n" + c.PublicKeys[0]}
@@ -199,6 +204,7 @@ var _ = Describe("Download", func() {
 			"with a public key after its untrusted comment",
 			"untrusted comment: minisign public key: 7B5E66A4F279E515\n"+tauriPublicKey,
 		),
+		Entry("with a public key that ends in CRLF", tauriPublicKey+"\r\n"),
 	)
 
 	// tauri returns the signature that the Tauri signer wrote in testdata, with its
@@ -263,6 +269,16 @@ var _ = Describe("Download", func() {
 			func(lines []string) {
 				changeBase64(&lines[1], func(b []byte) { b[1] = 'd' })
 			},
+		),
+		Entry(
+			"with a space before the file signature",
+			testdataFile,
+			func(lines []string) { lines[1] = " " + lines[1] },
+		),
+		Entry(
+			"with a tab after the global signature",
+			testdataFile,
+			func(lines []string) { lines[3] += "\t" },
 		),
 		Entry(
 			"with no untrusted comment",

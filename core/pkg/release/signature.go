@@ -43,13 +43,14 @@ type publicKey struct {
 }
 
 // parsePublicKey parses the base64 text of a minisign public key, with or without its
-// untrusted comment line.
+// untrusted comment line. Like minisign, it reads only the first line of the key.
 func parsePublicKey(text string) (publicKey, error) {
-	if comment, key, found := strings.Cut(text, "\n"); found &&
-		strings.HasPrefix(comment, "untrusted comment: ") {
-		text = key
+	lines := strings.SplitN(text, "\n", 2)
+	text = lines[0]
+	if len(lines) == 2 && strings.HasPrefix(lines[0], "untrusted comment: ") {
+		text = lines[1]
 	}
-	b, err := base64.StdEncoding.DecodeString(strings.TrimSpace(text))
+	b, err := base64.StdEncoding.DecodeString(text)
 	if err != nil {
 		return publicKey{}, err
 	}
@@ -89,11 +90,11 @@ func decodeSignature(encoded []byte) (signature, error) {
 	if !ok || !strings.HasPrefix(untrusted, "untrusted comment: ") {
 		return signature{}, errors.New("invalid minisign signature comment")
 	}
-	file, err := base64.StdEncoding.DecodeString(strings.TrimSpace(lines[1]))
+	file, err := base64.StdEncoding.DecodeString(lines[1])
 	if err != nil {
 		return signature{}, err
 	}
-	global, err := base64.StdEncoding.DecodeString(strings.TrimSpace(lines[3]))
+	global, err := base64.StdEncoding.DecodeString(lines[3])
 	if err != nil {
 		return signature{}, err
 	}
