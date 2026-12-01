@@ -20,9 +20,10 @@ class TestModbusServerActions:
         assert action.set.path == ["name"]
         assert action.set.value == "Other PLC"
 
-    def test_builds_a_remove_action(self) -> None:
-        """Should build a remove action that names the entry by key."""
-        action = sy.modbus.server.remove(
-            sy.modbus.server.RemovePayload(path=["reads"], key="temp")
+    def test_builds_a_set_of_the_whole_read_list(self) -> None:
+        """Should build a set action that replaces every read binding."""
+        action = sy.modbus.server.set(
+            sy.modbus.server.SetPayload(path=["reads"], value=[])
         )
-        assert action.remove.key == "temp"
+        assert action.set.path == ["reads"]
+        assert action.set.value == []

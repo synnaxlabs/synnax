@@ -17,13 +17,8 @@ describe("actionZ", () => {
     expect(modbus.server.actionZ.parse(action)).toEqual(action);
   });
 
-  it("should parse a remove action that the remove builder makes", () => {
-    const action = modbus.server.remove({ path: ["reads"], key: "temp" });
-    expect(modbus.server.actionZ.parse(action)).toEqual(action);
-  });
-
-  it("should parse a move action that the move builder makes", () => {
-    const action = modbus.server.move({ path: ["writes"], key: "valve" });
+  it("should parse a set of the whole read list", () => {
+    const action = modbus.server.set({ path: ["reads"], value: [] });
     expect(modbus.server.actionZ.parse(action)).toEqual(action);
   });
 
@@ -39,9 +34,9 @@ describe("dispatchReqZ", () => {
       dispatchKey: "d1",
       actions: [
         modbus.server.set({ path: ["name"], value: "PLC" }),
-        modbus.server.remove({ path: ["reads"], key: "temp" }),
+        modbus.server.set({ path: ["writes"], value: [] }),
       ],
     });
-    expect(req.actions.map(({ type }) => type)).toEqual(["set", "remove"]);
+    expect(req.actions.map(({ type }) => type)).toEqual(["set", "set"]);
   });
 });
