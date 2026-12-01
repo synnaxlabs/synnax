@@ -707,9 +707,9 @@ func Bind(layer *api.Layer, router *http.Router) {
 			modbusserver.RetrieveRequest,
 			modbusserver.RetrieveResponse,
 		](router, "/api/v1/modbus/server/retrieve"),
-		ModbusServerUpdate: unary[modbusserver.UpdateRequest, struct{}](
+		ModbusServerDispatch: unary[modbusserver.DispatchRequest, struct{}](
 			router,
-			"/api/v1/modbus/server/update",
+			"/api/v1/modbus/server/dispatch",
 		),
 		ModbusServerDelete: unary[modbusserver.DeleteRequest, struct{}](
 			router,

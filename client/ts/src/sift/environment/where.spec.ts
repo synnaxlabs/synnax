@@ -42,7 +42,7 @@ describe("live list order", () => {
       name: `where-order-${id.create()}`,
       integrations: ["sift"],
     });
-    const apiKey = await client.secrets.set({
+    const apiKey = await client.secrets.create({
       name: "Sift API key",
       source: "stored",
       value: "sift-key",

@@ -65,6 +65,9 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 				for _, v1 := range e.Entries {
 					switch v2 := v1.Variant.(type) {
 					case PlainReadEntry:
+						if targets == nil {
+							targets = make([]icd.Key, 0, len(e.Entries))
+						}
 						targets = append(targets, v2.ICD)
 					}
 				}
@@ -115,6 +118,7 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
+			Tag:      2, // direction write
 			Targets: func(e *ReadConfig) []channel.Key {
 				var targets []channel.Key
 				for _, v1 := range e.Entries {
@@ -123,6 +127,9 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 						for _, v3 := range v2.Messages {
 							for _, v4 := range v3.Bindings {
 								if v4.Channel != 0 {
+									if targets == nil {
+										targets = make([]channel.Key, 0, len(e.Entries))
+									}
 									targets = append(targets, v4.Channel)
 								}
 							}
@@ -188,12 +195,16 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
+			Tag:      2, // direction write
 			Targets: func(e *ReadConfig) []channel.Key {
 				var targets []channel.Key
 				for _, v1 := range e.Entries {
 					switch v2 := v1.Variant.(type) {
 					case SparkplugReadEntry:
 						if v2.Channel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Entries))
+							}
 							targets = append(targets, v2.Channel)
 						}
 					}
@@ -285,6 +296,9 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 				for _, v1 := range e.Targets {
 					switch v2 := v1.Variant.(type) {
 					case PlainWriteTarget:
+						if targets == nil {
+							targets = make([]icd.Key, 0, len(e.Targets))
+						}
 						targets = append(targets, v2.ICD)
 					}
 				}
@@ -335,6 +349,7 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
+			Tag:      1, // direction read
 			Targets: func(e *WriteConfig) []channel.Key {
 				var targets []channel.Key
 				for _, v1 := range e.Targets {
@@ -344,6 +359,9 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 							switch v4 := v3.Variant.(type) {
 							case icd.ChannelWriteBinding:
 								if v4.Channel != 0 {
+									if targets == nil {
+										targets = make([]channel.Key, 0, len(e.Targets))
+									}
 									targets = append(targets, v4.Channel)
 								}
 							}
@@ -414,12 +432,16 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
+			Tag:      1, // direction read
 			Targets: func(e *WriteConfig) []channel.Key {
 				var targets []channel.Key
 				for _, v1 := range e.Targets {
 					switch v2 := v1.Variant.(type) {
 					case SparkplugWriteTarget:
 						if v2.Channel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Targets))
+							}
 							targets = append(targets, v2.Channel)
 						}
 					}
@@ -506,10 +528,14 @@ func edgeConfigReferences() []gorp.Reference[uuid.UUID, EdgeConfig] {
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
+			Tag:      1, // direction read
 			Targets: func(e *EdgeConfig) []channel.Key {
 				var targets []channel.Key
 				for _, v1 := range e.Tags {
 					if v1.Channel != 0 {
+						if targets == nil {
+							targets = make([]channel.Key, 0, len(e.Tags))
+						}
 						targets = append(targets, v1.Channel)
 					}
 				}
@@ -549,10 +575,14 @@ func edgeConfigReferences() []gorp.Reference[uuid.UUID, EdgeConfig] {
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
+			Tag:      2, // direction write
 			Targets: func(e *EdgeConfig) []channel.Key {
 				var targets []channel.Key
 				for _, v1 := range e.Tags {
 					if v1.CommandChannel != 0 {
+						if targets == nil {
+							targets = make([]channel.Key, 0, len(e.Tags))
+						}
 						targets = append(targets, v1.CommandChannel)
 					}
 				}

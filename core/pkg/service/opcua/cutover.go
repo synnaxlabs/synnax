@@ -20,9 +20,13 @@ import (
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
+	v2 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
+	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
@@ -46,6 +50,8 @@ type legacyConnection struct {
 
 type legacyProperties struct {
 	Connection legacyConnection `json:"connection"`
+	Read       legacyRead       `json:"read"`
+	Write      legacyWrite      `json:"write"`
 }
 
 // The smallest timeouts that a server accepts.
@@ -55,11 +61,44 @@ const (
 	minSessionTimeout        = telem.Second
 )
 
+var readMigrations = []gorp.Migration{v2.ReadMigration}
+
+// cutover moves the legacy devices into the server table. It first brings the stored
+// read configs to their current shape, and the stored tasks to the shape that holds
+// configs inline, since the move reads both before their tables open. The tables then
+// skip those migrations.
+func (s *Service) cutover(ctx context.Context, cfg ServiceConfig) error {
+	if err := gorp.Migrate(ctx, gorp.MigrateConfig{
+		Instrumentation: cfg.Instrumentation,
+		DB:              cfg.DB,
+		Namespace:       types.Name[ReadConfig](),
+		Migrations:      readMigrations,
+	}); err != nil {
+		return err
+	}
+	if err := gorp.Migrate(ctx, gorp.MigrateConfig{
+		Instrumentation: cfg.Instrumentation,
+		DB:              cfg.DB,
+		Namespace:       types.Name[taskv2.Task](),
+		Migrations: taskversions.NewInlineMigrations(
+			taskversions.MigrationsConfig{Status: cfg.Status},
+		),
+	}); err != nil {
+		return err
+	}
+	return gorp.Migrate(ctx, gorp.MigrateConfig{
+		Instrumentation: cfg.Instrumentation,
+		DB:              cfg.DB,
+		Namespace:       "opcua_cutover",
+		Migrations:      []gorp.Migration{s.legacyMigration(cfg)},
+	})
+}
+
 // legacyMigration moves each OPC UA device of the legacy device table into the server
-// table, under device.TypedKey of its key. Its password becomes a secret and its
-// certificates become certificates. Each moved device keeps its status. A device whose
-// properties do not decode or whose server is invalid is quarantined. Every OPC UA
-// device leaves the legacy table.
+// table, under device.TypedKey of its key. Its password becomes a secret, its
+// certificates become certificates, and its channels become bindings. Each moved
+// device keeps its status. A device whose properties do not decode or whose server is
+// invalid is quarantined. Every OPC UA device leaves the legacy table.
 func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 	return migrate.New(
 		"v63_opcua_typed_servers",
@@ -77,13 +116,17 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 				Exec(ctx, tx); err != nil {
 				return err
 			}
-			m := move{cfg: cfg, svc: s, tx: tx, ins: ins}
+			nodes, err := taskNodes(ctx, tx)
+			if err != nil {
+				return err
+			}
+			m := move{cfg: cfg, svc: s, tx: tx, ins: ins, nodes: nodes}
 			w := cfg.Legacy.NewWriter(tx)
 			for _, d := range rows {
-				if err := m.run(ctx, d); err != nil {
+				if err = m.run(ctx, d); err != nil {
 					return err
 				}
-				if err := w.Delete(ctx, d.Key); err != nil {
+				if err = w.Delete(ctx, d.Key); err != nil {
 					return err
 				}
 			}
@@ -93,10 +136,11 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 }
 
 type move struct {
-	cfg ServiceConfig
-	svc *Service
-	tx  gorp.Tx
-	ins alamos.Instrumentation
+	cfg   ServiceConfig
+	svc   *Service
+	tx    gorp.Tx
+	ins   alamos.Instrumentation
+	nodes map[device.Key]map[slot][]string
 }
 
 func (m move) run(ctx context.Context, d device.Device) error {
@@ -129,9 +173,12 @@ func (m move) run(ctx context.Context, d device.Device) error {
 			zap.String("name", d.Name),
 		)
 	}
-	return device.CarryStatus[server.StatusDetails](
+	if err = device.CarryStatus[server.StatusDetails](
 		ctx, m.tx, m.cfg.Status, d.Key, next.ResourceID(),
-	)
+	); err != nil {
+		return err
+	}
+	return m.bind(ctx, d, p, next.Key)
 }
 
 // discard deletes the password and certificates that the move stored for next.

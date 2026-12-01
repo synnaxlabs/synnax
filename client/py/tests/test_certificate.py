@@ -61,7 +61,7 @@ SHA256 = "20637df2df608327ed9cd031811c822513256444225a7bf655559f0baee4a970"
 class TestCertificate:
     def test_create_stored(self, client: sy.Synnax) -> None:
         """Should read the details of a stored certificate."""
-        c = client.certificates.set(certificate.NewStored(name="CA", pem=PEM))
+        c = client.certificates.create(certificate.NewStored(name="CA", pem=PEM))
         assert isinstance(c, certificate.StoredCertificate)
         assert c.private_key is None
         assert c.details.sha1 == SHA1
@@ -72,7 +72,7 @@ class TestCertificate:
 
     def test_create_with_private_key(self, client: sy.Synnax) -> None:
         """Should save a private key as a secret."""
-        c = client.certificates.set(
+        c = client.certificates.create(
             certificate.NewStored(name="Client", pem=PEM, private_key_pem=PRIVATE_KEY)
         )
         assert isinstance(c, certificate.StoredCertificate)
@@ -82,7 +82,7 @@ class TestCertificate:
 
     def test_private_key_use(self, client: sy.Synnax) -> None:
         """Should be a use of its private key secret."""
-        c = client.certificates.set(
+        c = client.certificates.create(
             certificate.NewStored(name="Used key", pem=PEM, private_key_pem=PRIVATE_KEY)
         )
         assert isinstance(c, certificate.StoredCertificate)
@@ -92,7 +92,7 @@ class TestCertificate:
 
     def test_retrieve_uses(self, client: sy.Synnax) -> None:
         """Should return the devices that use a certificate when asked."""
-        c = client.certificates.set(certificate.NewStored(name="Server", pem=PEM))
+        c = client.certificates.create(certificate.NewStored(name="Server", pem=PEM))
         dev = client.devices.create(
             sy.opcua.Device(
                 name="Uses server",
@@ -112,30 +112,25 @@ class TestCertificate:
             sy.PathError,
             match=r"^private_key_pem: does not match the certificate$",
         ):
-            client.certificates.set(
+            client.certificates.create(
                 certificate.NewStored(
                     name="Mismatched", pem=PEM, private_key_pem=OTHER_PRIVATE_KEY
                 )
             )
 
-    def test_add_private_key(self, client: sy.Synnax) -> None:
-        """Should refuse to add a private key to a certificate saved without one."""
-        c = client.certificates.set(certificate.NewStored(name="Keyless", pem=PEM))
-        with pytest.raises(
-            sy.PathError,
-            match=r"^private_key_pem: must be empty for a certificate saved without a "
-            r"private key$",
-        ):
-            client.certificates.set(
-                certificate.NewStored(
-                    key=c.key, name="Keyless", pem=PEM, private_key_pem=PRIVATE_KEY
-                )
+    def test_create_existing_key(self, client: sy.Synnax) -> None:
+        """Should refuse a key that exists."""
+        c = client.certificates.create(certificate.NewStored(name="Before", pem=PEM))
+        with pytest.raises(sy.ValidationError):
+            client.certificates.create(
+                certificate.NewStored(key=c.key, name="After", pem=PEM)
             )
+        assert client.certificates.retrieve(key=c.key).name == "Before"
 
     def test_create_file(self, client: sy.Synnax) -> None:
         """Should create a file certificate on a rack."""
         r = client.racks.create(name="File certificate")
-        c = client.certificates.set(
+        c = client.certificates.create(
             certificate.FileCertificate(
                 name="On disk",
                 certificate_path="/etc/synnax/client.crt",
@@ -150,32 +145,32 @@ class TestCertificate:
 
     def test_retrieve(self, client: sy.Synnax) -> None:
         """Should retrieve a certificate by key."""
-        c = client.certificates.set(certificate.NewStored(name="Retrieve", pem=PEM))
+        c = client.certificates.create(certificate.NewStored(name="Retrieve", pem=PEM))
         assert client.certificates.retrieve(key=c.key) == c
 
     def test_retrieve_by_where(self, client: sy.Synnax) -> None:
         """Should leave out a key that no certificate has."""
-        c = client.certificates.set(certificate.NewStored(name="Kept", pem=PEM))
+        c = client.certificates.create(certificate.NewStored(name="Kept", pem=PEM))
         where = certificate.Where(key=filter.Set[certificate.Key](in_=[c.key, uuid4()]))
         assert client.certificates.retrieve(where=where) == [c]
 
     def test_retrieve_key_list(self, client: sy.Synnax) -> None:
         """Should return a list for a list of keys, leaving out a key that no
         certificate has."""
-        c = client.certificates.set(certificate.NewStored(name="Listed", pem=PEM))
+        c = client.certificates.create(certificate.NewStored(name="Listed", pem=PEM))
         assert client.certificates.retrieve(key=[c.key, uuid4()]) == [c]
 
     def test_retrieve_by_name(self, client: sy.Synnax) -> None:
         """Should return one certificate for a plain name."""
         name = f"named-certificate-{uuid4()}"
-        c = client.certificates.set(certificate.NewStored(name=name, pem=PEM))
+        c = client.certificates.create(certificate.NewStored(name=name, pem=PEM))
         assert client.certificates.retrieve(name=name) == c
 
     def test_order_and_after(self, client: sy.Synnax) -> None:
         """Should page through the matching certificates in name order from a
         cursor."""
         prefix = uuid4()
-        created = client.certificates.set(
+        created = client.certificates.create(
             [certificate.NewStored(name=f"{prefix} {n}", pem=PEM) for n in "CAB"]
         )
         keys = [c.key for c in created]
@@ -188,13 +183,13 @@ class TestCertificate:
 
     def test_rename(self, client: sy.Synnax) -> None:
         """Should rename a certificate."""
-        c = client.certificates.set(certificate.NewStored(name="Before", pem=PEM))
+        c = client.certificates.create(certificate.NewStored(name="Before", pem=PEM))
         client.certificates.rename(c.key, "After")
         assert client.certificates.retrieve(key=c.key).name == "After"
 
     def test_replace_pem(self, client: sy.Synnax) -> None:
         """Should replace the PEM and the details of a stored certificate."""
-        c = client.certificates.set(certificate.NewStored(name="Server", pem=PEM))
+        c = client.certificates.create(certificate.NewStored(name="Server", pem=PEM))
         client.certificates.replace_pem(c.key, OTHER_PEM)
         got = client.certificates.retrieve(key=c.key)
         assert isinstance(got, certificate.StoredCertificate)
@@ -203,7 +198,7 @@ class TestCertificate:
 
     def test_replace_pem_key_mismatch(self, client: sy.Synnax) -> None:
         """Should reject a PEM that does not match the saved private key."""
-        c = client.certificates.set(
+        c = client.certificates.create(
             certificate.NewStored(name="Client", pem=PEM, private_key_pem=PRIVATE_KEY)
         )
         with pytest.raises(sy.ValidationError, match="saved private key"):
@@ -211,7 +206,7 @@ class TestCertificate:
 
     def test_delete(self, client: sy.Synnax) -> None:
         """Should delete a certificate."""
-        c = client.certificates.set(certificate.NewStored(name="Delete", pem=PEM))
+        c = client.certificates.create(certificate.NewStored(name="Delete", pem=PEM))
         client.certificates.delete(c.key)
         with pytest.raises(
             sy.NotFoundError, match=f'Found no certificate where key = "{c.key}"'
@@ -220,7 +215,7 @@ class TestCertificate:
 
     def test_delete_used_private_key(self, client: sy.Synnax) -> None:
         """Should refuse to delete a private key that a certificate uses."""
-        c = client.certificates.set(
+        c = client.certificates.create(
             certificate.NewStored(name="In use", pem=PEM, private_key_pem=PRIVATE_KEY)
         )
         assert isinstance(c, certificate.StoredCertificate)

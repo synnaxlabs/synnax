@@ -94,8 +94,9 @@ struct Transport {
     std::shared_ptr<secret::RetrieveClient> secret_retrieve;
     std::shared_ptr<secret::ResolveClient> secret_resolve;
     std::shared_ptr<certificate::RetrieveClient> certificate_retrieve;
-    std::shared_ptr<certificate::SetClient> certificate_set;
+    std::shared_ptr<certificate::CreateClient> certificate_create;
     std::shared_ptr<certificate::RefreshClient> certificate_refresh;
+    std::shared_ptr<certificate::DispatchClient> certificate_dispatch;
     std::shared_ptr<certificate::DeleteClient> certificate_delete;
     std::shared_ptr<arc::CreateClient> arc_create;
     std::shared_ptr<arc::RetrieveClient> arc_retrieve;

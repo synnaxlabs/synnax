@@ -8,6 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import {
+  type channel,
+  DataType,
   type group,
   project,
   schematic,
@@ -405,10 +407,20 @@ export const pickSymbol = async (name: string): Promise<void> => {
   fireEvent.click(await within(symbols).findByText(name, { selector: "small" }));
 };
 
-/** A bound active state, which every clickable built-in has. */
-export const ACTIVE_BINDING: schematic.StateBinding = {
-  key: "active",
-  source: { type: "channel", key: 12, command: 13 },
+/** Creates a virtual channel on the test Core and returns its key. */
+export const createChannel = async (): Promise<channel.Key> =>
+  (
+    await client.channels.create({
+      name: uniqueName("channel"),
+      dataType: DataType.UINT8,
+      virtual: true,
+    })
+  ).key;
+
+/** Creates a bound active state, which every clickable built-in has. */
+export const createActiveBinding = async (): Promise<schematic.StateBinding> => {
+  const [key, command] = await Promise.all([createChannel(), createChannel()]);
+  return { key: "active", source: { type: "channel", key, command } };
 };
 
 /** Creates the config of a node that draws the built-in valve, labeled "Valve". */

@@ -43,9 +43,9 @@ TEST(Line, AppliesSevenDataBitsOddParityTwoStopBitsAndHardwareFlowControl) {
     synnax::serial::Properties p;
     p.baud_rate = 19200;
     p.data_bits = 7;
-    p.parity = synnax::serial::PARITY_ODD_;
-    p.stop_bits = synnax::serial::STOP_BITS_TWO;
-    p.flow_control = synnax::serial::FLOW_CONTROL_HARDWARE;
+    p.parity = synnax::serial::port::PARITY_ODD_;
+    p.stop_bits = synnax::serial::port::STOP_BITS_TWO;
+    p.flow_control = synnax::serial::port::FLOW_CONTROL_HARDWARE;
     Settings s{};
     ASSERT_NIL(apply(p, s));
     EXPECT_EQ(
@@ -118,7 +118,7 @@ TEST(Line, AppliesEachCharacterSize) {
 /// @brief it should apply software flow control.
 TEST(Line, AppliesSoftwareFlowControl) {
     synnax::serial::Properties p;
-    p.flow_control = synnax::serial::FLOW_CONTROL_SOFTWARE;
+    p.flow_control = synnax::serial::port::FLOW_CONTROL_SOFTWARE;
     auto s = dirty();
     ASSERT_NIL(apply(p, s));
     EXPECT_EQ(s.c_iflag, static_cast<tcflag_t>(INPCK | PARMRK | IXON | IXOFF));
@@ -128,7 +128,7 @@ TEST(Line, AppliesSoftwareFlowControl) {
 /// @brief it should apply even parity.
 TEST(Line, AppliesEvenParity) {
     synnax::serial::Properties p;
-    p.parity = synnax::serial::PARITY_EVEN_;
+    p.parity = synnax::serial::port::PARITY_EVEN_;
     auto s = dirty();
     ASSERT_NIL(apply(p, s));
     EXPECT_EQ(s.c_cflag & (PARENB | PARODD | CMSPAR), static_cast<tcflag_t>(PARENB));
@@ -137,7 +137,7 @@ TEST(Line, AppliesEvenParity) {
 /// @brief it should apply mark parity.
 TEST(Line, AppliesMarkParity) {
     synnax::serial::Properties p;
-    p.parity = synnax::serial::PARITY_MARK_;
+    p.parity = synnax::serial::port::PARITY_MARK_;
     Settings s{};
     ASSERT_NIL(apply(p, s));
     EXPECT_EQ(
@@ -150,7 +150,7 @@ TEST(Line, AppliesMarkParity) {
 /// @brief it should apply space parity.
 TEST(Line, AppliesSpaceParity) {
     synnax::serial::Properties p;
-    p.parity = synnax::serial::PARITY_SPACE_;
+    p.parity = synnax::serial::port::PARITY_SPACE_;
     auto s = dirty();
     ASSERT_NIL(apply(p, s));
     EXPECT_EQ(
@@ -176,7 +176,7 @@ TEST(Line, CarriesABaudRateOutsideTheTermiosTable) {
 /// @brief it should refuse 1.5 stop bits.
 TEST(Line, RejectsOneAndAHalfStopBits) {
     synnax::serial::Properties p;
-    p.stop_bits = synnax::serial::STOP_BITS_ONE_AND_HALF;
+    p.stop_bits = synnax::serial::port::STOP_BITS_ONE_AND_HALF;
     Settings s{};
     const auto err = apply(p, s);
     ASSERT_MATCHES(err, transport::CONFIG_ERROR);

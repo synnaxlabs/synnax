@@ -281,12 +281,38 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
     sift.environment.SET_CHANNEL_NAME,
     sift.environment.DELETE_CHANNEL_NAME,
   ),
+  serial_port: null,
   status: changes(status.SET_CHANNEL_NAME, status.DELETE_CHANNEL_NAME),
   table: changes(table.SET_CHANNEL_NAME, table.DELETE_CHANNEL_NAME),
   task: changes(task.ACTION_CHANNEL_NAME, task.DELETE_CHANNEL_NAME),
+  tcp_server: null,
+  udp_socket: null,
   user: changes(user.ACTION_CHANNEL_NAME, user.DELETE_CHANNEL_NAME),
   view: changes(view.ACTION_CHANNEL_NAME, view.DELETE_CHANNEL_NAME),
 };
+
+// The types of the records that a channel's uses list. A task config shows as its task.
+const USE_HOLDERS: resource.Type[] = [
+  "ethercat_slave",
+  "http_server",
+  "kafka_cluster",
+  "labjack_device",
+  "lineplot",
+  "log",
+  "ni_device",
+  "opcua_server",
+  "schematic",
+  "table",
+  "task",
+];
+
+const holderChannels = (): string[] =>
+  USE_HOLDERS.flatMap((type) => {
+    const channels = RESOURCE_CHANNELS[type];
+    if (channels == null)
+      throw new Error(`${type} holds uses but has no change channels`);
+    return [channels.set, channels.delete];
+  });
 
 /**
  * Client to perform operations against a Synnax cluster.
@@ -517,6 +543,7 @@ export default class Synnax extends framer.Client {
       statuses: this.statuses,
       cache,
       batch: this.batch,
+      usesChannels: holderChannels(),
     });
     this.control = new control.Client({ unary, cache });
     this.users = new user.Client({

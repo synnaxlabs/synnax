@@ -341,8 +341,9 @@ public:
         secrets(this->t.secret_retrieve, this->t.secret_resolve),
         certificates(
             this->t.certificate_retrieve,
-            this->t.certificate_set,
+            this->t.certificate_create,
             this->t.certificate_refresh,
+            this->t.certificate_dispatch,
             this->t.certificate_delete
         ),
         arcs(this->t.arc_retrieve, this->t.arc_create),

@@ -320,7 +320,7 @@ func (s *Layer) Run(ctx context.Context) error {
 // must be called when the Layer is no longer in use, and after Run returns. The caller
 // must ensure that all routines interacting with the Layer have finished before calling
 // Close.
-func (s *Layer) Close() error {
+func (s *Layer) Close(context.Context) error {
 	return s.closer.Close()
 }
 
