@@ -92,8 +92,7 @@ export class ReadAdapter {
    * requested by name, and adds the time series of each clock that a kept series names.
    */
   adapt(frm: Frame): Frame {
-    const hidden = this.hidden(frm);
-    const out = this.keep(frm, hidden);
+    const out = this.keep(frm);
     let named: number[] | undefined;
     for (const s of out.series)
       if (s.clock !== 0 && !(named ??= []).includes(s.clock)) named.push(s.clock);
@@ -105,43 +104,24 @@ export class ReadAdapter {
     return out;
   }
 
-  private keep(frm: Frame, hidden: Set<channel.Key> | undefined): Frame {
-    const kept = (k: channel.Key, s: Series): boolean =>
-      this.keys.has(k) && !(s.clock === k && hidden?.has(k) === true);
+  private keep(frm: Frame): Frame {
     if (this.adapter == null) {
       let shouldFilter = false;
-      frm.forEach((k, s) => {
-        if (!kept(k as channel.Key, s)) shouldFilter = true;
+      frm.forEach((k) => {
+        if (!this.keys.has(k as channel.Key)) shouldFilter = true;
       });
-      if (shouldFilter) return frm.filter((k, s) => kept(k as channel.Key, s));
+      if (shouldFilter) return frm.filter((k) => this.keys.has(k as channel.Key));
       return frm;
     }
     const { adapter } = this;
     return frm.mapFilter((col, arr) => {
       if (typeof col === "number") {
         const name = adapter.get(col);
-        if (name == null || !kept(col, arr)) return [col, arr, false];
+        if (name == null) return [col, arr, false];
         return [name, arr, true];
       }
       return [col, arr, true];
     });
-  }
-
-  // Returns the requested index channels whose stamps in frm time only a calculation,
-  // as a calculation's frame holds its primary's stamps under that index's key. Those
-  // stamps are time, not samples of the index channel.
-  private hidden(frm: Frame): Set<channel.Key> | undefined {
-    if (!this.fetched.some((ch) => ch.expression !== "")) return undefined;
-    const calculated = new Set<number>();
-    const recorded = new Set<number>();
-    frm.forEach((k, s) => {
-      const record = this.fetched.find((ch) => ch.key === k);
-      if (record == null || s.clock === k) return;
-      if (record.expression !== "") calculated.add(s.clock);
-      recorded.add(record.index);
-    });
-    const hidden = new Set([...calculated].filter((c) => !recorded.has(c)));
-    return hidden.size > 0 ? hidden : undefined;
   }
 }
 

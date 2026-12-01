@@ -1451,11 +1451,10 @@ class TestFrameTime:
         assert list(fr[1]) == [5, 6]
         assert list(fr.time(1)) == [5, 6]
 
-    def test_calculation_frame(self) -> None:
-        """Should keep the stamps of a calculation's clock out of that index channel's
-        entry when no data series of the index is in the frame."""
+    def test_calculation_index(self) -> None:
+        """Should hold a calculation's index as its channel and as time."""
         fr = _read([1, 4], sy.Frame([4, 1], [_values([2.0], 0, 1), _stamps([5], 0, 1)]))
-        assert 1 not in fr
+        assert list(fr[1]) == [5]
         assert list(fr.time(4)) == [5]
 
     def test_time_is_not_a_channel(self) -> None:

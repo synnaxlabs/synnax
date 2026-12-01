@@ -193,12 +193,12 @@ describe("Frame.time", () => {
     expect(Array.from(fr.time(1))).toEqual([5n, 6n]);
   });
 
-  it("should keep a calculation's stamps out of its index's entry", async () => {
+  it("should hold a calculation's index as its channel and as time", async () => {
     const fr = await read(
       [1, 4],
       new Frame([4, 1], [values([2], 0n, 1), stamps([5n], 0n, 1)]),
     );
-    expect(fr.has(1)).toBe(false);
+    expect(Array.from(fr.get(1))).toEqual([5n]);
     expect(Array.from(fr.time(4))).toEqual([5n]);
   });
 
