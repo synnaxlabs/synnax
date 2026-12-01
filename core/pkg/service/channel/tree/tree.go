@@ -13,7 +13,6 @@ import (
 	"cmp"
 	"context"
 	"slices"
-	"strings"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -215,8 +214,9 @@ func (s *Service) entries(
 }
 
 // paths returns the path of each tombstone of tombstones: the names of its folders from
-// the top, then its own name, joined by dots. unseen[i] is true when visible hides a
-// folder on the path of tombstones[i], and unseen is nil when it hides none.
+// the top, then its own name, joined by dots. A path stops where group.Paths stops.
+// unseen[i] is true when visible hides a folder on the path of tombstones[i], and
+// unseen is nil when it hides none.
 func (s *Service) paths(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -229,50 +229,29 @@ func (s *Service) paths(
 			keys.Add(*t.Group)
 		}
 	}
-	byKey := make(map[group.Key]group.Group, len(keys))
-	if len(keys) > 0 {
-		holding := keys.Slice()
-		var folders []group.Group
-		if err = s.cfg.Group.NewRetrieve().
-			Where(group.MatchKeys(holding...)).
-			Entries(&folders).
-			Exec(ctx, snap); err != nil {
-			return nil, nil, err
-		}
-		var above []group.Group
-		if err = s.cfg.Group.NewRetrieve().
-			Where(group.MatchAncestorsOf(holding...)).
-			Entries(&above).
-			Exec(ctx, snap); err != nil {
-			return nil, nil, err
-		}
-		for _, f := range append(folders, above...) {
-			byKey[f.Key] = f
-		}
+	folders, err := group.Paths(ctx, snap, keys.Slice()...)
+	if err != nil {
+		return nil, nil, err
 	}
-	paths = make([]string, len(tombstones))
+	held := make([]channel.Path, len(tombstones))
 	for i, t := range tombstones {
-		segments := []string{t.Name}
-		for g := t.Group; g != nil; {
-			f := byKey[*g]
-			segments = append(segments, f.Name)
-			if visible != nil && !visible(f.ResourceID()) {
+		held[i].Name = t.Name
+		if t.Group == nil {
+			continue
+		}
+		held[i].Folders = folders[*t.Group]
+		if visible == nil {
+			continue
+		}
+		for _, f := range held[i].Folders {
+			if !visible(f.ResourceID()) {
 				if unseen == nil {
 					unseen = make([]bool, len(tombstones))
 				}
 				unseen[i] = true
-			}
-			if f.Parent == nil || f.Parent.Type != resource.TypeGroup {
 				break
 			}
-			parent, err := group.KeyFromResourceID(*f.Parent)
-			if err != nil {
-				return nil, nil, err
-			}
-			g = &parent
 		}
-		slices.Reverse(segments)
-		paths[i] = strings.Join(segments, ".")
 	}
-	return paths, unseen, nil
+	return channel.PathTexts(held), unseen, nil
 }

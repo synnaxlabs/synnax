@@ -11,6 +11,7 @@ package tree_test
 
 import (
 	"context"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -190,6 +191,29 @@ var _ = Describe("Service", Ordered, func() {
 				Expect(p.Entries).To(BeEmpty())
 				Expect(p.Hidden.Delete).To(BeEquivalentTo(1))
 			})
+
+		It("Should end the path of a tombstone in a stored folder cycle", func(
+			ctx SpecContext,
+		) {
+			top := createFolder(ctx, nil)
+			dead := deleteShown(ctx, top)
+			below := createFolder(ctx, &top)
+			// A v0.62 Core moved a folder with no check of its own chain, so an
+			// upgraded store can hold a chain that comes back to a folder it passed.
+			top.Parent = new(below.ResourceID())
+			Expect(gorp.WrapWriter[group.Key, group.Group](db).Set(ctx, top)).
+				To(Succeed())
+			done := make(chan impact.Plan, 1)
+			go func() {
+				defer GinkgoRecover()
+				done <- MustSucceed(svc.PlanDelete(ctx, db, []group.Key{top.Key}, nil))
+			}()
+			var p impact.Plan
+			Eventually(done).WithTimeout(time.Second).Should(Receive(&p))
+			Expect(p.Entries).To(Equal([]impact.Entry{
+				entryOf(dead, below.Name+"."+top.Name+"."+dead.Name),
+			}))
+		})
 
 		It("Should refuse a group that is not a channel folder", func(ctx SpecContext) {
 			g := group.Group{Name: UniqueChannelName(), Scope: resource.TypeSchematic}
