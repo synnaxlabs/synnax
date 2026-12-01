@@ -685,6 +685,16 @@ var _ = Describe("Typed cluster scan", func() {
 		Expect(stat.Description).To(ContainSubstring("not found"))
 	})
 
+	It("Should fail to sample a cluster of another rack", func(ctx SpecContext) {
+		c := newCluster(brokers(withTopic(ctx, "plant")))
+		c.Rack = createRack(ctx)
+		c = create(ctx, c)
+		args := map[string]any{"cluster": c.Key, "topics": []string{"plant"}}
+		stat := command(ctx, start(ctx), "sample", args, nil)
+		Expect(stat.Variant).To(Equal(status.VariantError))
+		Expect(stat.Description).To(ContainSubstring("not found"))
+	})
+
 	It("Should refuse a command that it does not know", func(ctx SpecContext) {
 		stat := command(ctx, start(ctx), "list_assets", map[string]any{}, nil)
 		Expect(stat.Variant).To(Equal(status.VariantError))

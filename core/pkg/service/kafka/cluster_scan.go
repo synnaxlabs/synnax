@@ -365,7 +365,8 @@ func (s clusterScanner) testConnection(ctx context.Context, cmd task.Command) er
 	return testConnection(ctx, conn)
 }
 
-// stored returns a function that retrieves the cluster with key from a snapshot.
+// stored returns a function that retrieves the cluster with key from a snapshot. A
+// cluster on a different rack from the task is not found.
 func (s clusterScanner) stored(
 	ctx context.Context,
 	key cluster.Key,
@@ -373,7 +374,7 @@ func (s clusterScanner) stored(
 	return func(snap gorp.Snapshot) (cluster.Cluster, error) {
 		var c cluster.Cluster
 		err := s.cfg.Clusters.NewRetrieve().
-			Where(cluster.MatchKeys(key)).
+			Where(cluster.And(cluster.MatchKeys(key), cluster.MatchRacks(s.rack))).
 			Entry(&c).
 			Exec(ctx, snap)
 		return c, err
