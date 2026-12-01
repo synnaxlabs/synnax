@@ -442,5 +442,166 @@ var _ = Describe("Cutover", func() {
 			})
 			Expect(slaveOf(ctx, open(ctx), d).ReadBindings).To(BeEmpty())
 		})
+
+		It("Should drop an index to a deleted channel", func(ctx SpecContext) {
+			keys := MustSucceed(channeltestutil.CreateVirtual(ctx, cdb, channels, 1))
+			d := create(ctx, "ethercat", map[string]any{
+				"network":           "eth0",
+				"read_index":        999999,
+				"write_state_index": keys[0],
+			})
+			s := slaveOf(ctx, open(ctx), d)
+			Expect(s.ReadIndex).To(BeNil())
+			Expect(s.WriteStateIndex).To(Equal(new(keys[0])))
+		})
+
+		It("Should convert each startup parameter by its data type", func(
+			ctx SpecContext,
+		) {
+			param := func(dataType string, value float64) map[string]any {
+				return map[string]any{
+					"index":     0x8000,
+					"sub_index": 1,
+					"data_type": dataType,
+					"value":     value,
+					"name":      "Gain",
+				}
+			}
+			d := create(ctx, "ethercat", map[string]any{
+				"network": "eth0",
+				"startup_parameters": []any{
+					param("int16", -300),
+					param("float32", 1.5),
+					param("int8", 1.5),
+					param("uint64", 1<<64),
+					param("string", 1),
+				},
+			})
+			s := slaveOf(ctx, open(ctx), d)
+			Expect(s.StartupParameters).To(HaveLen(2))
+			i := variant[slave.Int16StartupParameter](s.StartupParameters[0].Variant)
+			Expect(i.Value).To(Equal(int16(-300)))
+			Expect(i.Name).To(Equal("Gain"))
+			f := variant[slave.Float32StartupParameter](s.StartupParameters[1].Variant)
+			Expect(f.Value).To(Equal(float32(1.5)))
+		})
+
+		It(
+			"Should drop an op mode choice with a cycle above 32 bits",
+			func(ctx SpecContext) {
+				d := create(ctx, "ethercat", map[string]any{
+					"network": "eth0",
+					"op_mode": map[string]any{"index": 0, "sync0_cycle": 1 << 32},
+				})
+				Expect(slaveOf(ctx, open(ctx), d).OpMode).To(BeNil())
+			},
+		)
+
+		It("Should convert calibrated reads to samples", func(ctx SpecContext) {
+			keys := MustSucceed(channeltestutil.CreateVirtual(ctx, cdb, channels, 2))
+			inputs := []any{entry(0x1A00, 0x6000), entry(0x1A00, 0x6001)}
+			d := create(ctx, "ethercat", map[string]any{
+				"network": "eth0",
+				"pdos":    map[string]any{"inputs": inputs},
+				"read": map[string]any{"channels": []any{
+					map[string]any{
+						"index": 0x6000, "sub_index": 1, "calibrated": true,
+						"channel": keys[0],
+					},
+					map[string]any{
+						"index": 0x6001, "sub_index": 1, "calibrated": true,
+						"scaled": true, "channel": keys[1],
+					},
+				}},
+			})
+			s := slaveOf(ctx, open(ctx), d)
+			Expect(s.ReadBindings).To(HaveLen(2))
+			Expect(s.ReadBindings[0].Samples).To(Equal(slave.SamplesCalibrated))
+			Expect(s.ReadBindings[1].Samples).To(Equal(slave.SamplesCalibratedScaled))
+		})
+
+		It("Should merge the map form of write bindings", func(ctx SpecContext) {
+			keys := MustSucceed(channeltestutil.CreateVirtual(ctx, cdb, channels, 3))
+			outputs := []any{entry(0x1600, 0x7000), entry(0x1600, 0x7001)}
+			d := create(ctx, "ethercat", map[string]any{
+				"network": "eth0",
+				"pdos":    map[string]any{"outputs": outputs},
+				"write": map[string]any{"channels": map[string]any{
+					"28672_1":       keys[0],
+					"state_28672_1": keys[1],
+					"state_28673_1": keys[2],
+					"28674_1":       keys[2],
+				}},
+			})
+			Expect(slaveOf(ctx, open(ctx), d).WriteBindings).To(Equal(
+				[]slave.WriteBinding{{
+					Index:    0x7000,
+					SubIndex: 1,
+					Command:  keys[0],
+					State:    new(keys[1]),
+				}},
+			))
+		})
+
+		It("Should drop a binding to a repeated entry", func(ctx SpecContext) {
+			keys := MustSucceed(channeltestutil.CreateVirtual(ctx, cdb, channels, 2))
+			d := create(ctx, "ethercat", map[string]any{
+				"network": "eth0",
+				"pdos":    pdos,
+				"read": map[string]any{"channels": []any{
+					map[string]any{"index": 0x6000, "sub_index": 1, "channel": keys[0]},
+					map[string]any{"index": 0x6000, "sub_index": 1, "channel": keys[1]},
+				}},
+			})
+			Expect(slaveOf(ctx, open(ctx), d).ReadBindings).To(Equal(
+				[]slave.ReadBinding{{Index: 0x6000, SubIndex: 1, Channel: keys[0]}},
+			))
+		})
+
+		It(
+			"Should keep the write bindings when the read list does not decode",
+			func(ctx SpecContext) {
+				keys := MustSucceed(
+					channeltestutil.CreateVirtual(ctx, cdb, channels, 1),
+				)
+				d := create(ctx, "ethercat", map[string]any{
+					"network": "eth0",
+					"pdos":    pdos,
+					"read": map[string]any{"channels": []any{
+						map[string]any{"index": 70000, "sub_index": 1, "channel": 1},
+					}},
+					"write": map[string]any{"channels": []any{map[string]any{
+						"index": 0x7000, "sub_index": 1, "command": keys[0],
+					}}},
+				})
+				s := slaveOf(ctx, open(ctx), d)
+				Expect(s.ReadBindings).To(BeEmpty())
+				Expect(s.WriteBindings).To(HaveLen(1))
+			},
+		)
+
+		It(
+			"Should keep the command of a binding to a deleted state channel",
+			func(ctx SpecContext) {
+				keys := MustSucceed(
+					channeltestutil.CreateVirtual(ctx, cdb, channels, 1),
+				)
+				d := create(ctx, "ethercat", map[string]any{
+					"network": "eth0",
+					"pdos":    pdos,
+					"write": map[string]any{"channels": []any{map[string]any{
+						"index":     0x7000,
+						"sub_index": 1,
+						"command":   keys[0],
+						"state":     999999,
+					}}},
+				})
+				Expect(slaveOf(ctx, open(ctx), d).WriteBindings).To(Equal(
+					[]slave.WriteBinding{
+						{Index: 0x7000, SubIndex: 1, Command: keys[0]},
+					},
+				))
+			},
+		)
 	})
 })

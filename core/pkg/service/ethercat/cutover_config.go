@@ -62,6 +62,96 @@ type legacyWriteBinding struct {
 	State    channel.Key `json:"state"`
 }
 
+// legacyStartupParameter is a frozen copy of a startup parameter that a 0.62 Core
+// stores on a slave.
+type legacyStartupParameter struct {
+	Index    uint16  `json:"index"`
+	SubIndex uint8   `json:"sub_index"`
+	DataType string  `json:"data_type"`
+	Value    float64 `json:"value"`
+	Name     string  `json:"name"`
+}
+
+// integer returns v as a T when v is a whole number in the range of T.
+func integer[T int8 | int16 | int32 | int64 | uint8 | uint16 | uint32 | uint64](
+	v float64,
+) (T, error) {
+	n := 0
+	for x := ^T(0); x != 0; x <<= 1 {
+		n++
+	}
+	limit, low := math.Ldexp(1, n), 0.0
+	if ^T(0) < 0 {
+		limit /= 2
+		low = -limit
+	}
+	if v != math.Trunc(v) || v < low || v >= limit {
+		return 0, errors.Newf("value %v does not fit in %d bits", v, n)
+	}
+	return T(v), nil
+}
+
+// startupParameter decodes raw and converts it to the variant of its data type. It
+// fails when the data type is unknown or the value does not fit in it.
+func startupParameter(raw jsontext.Value) (slave.StartupParameter, error) {
+	var (
+		p   legacyStartupParameter
+		v   slave.StartupParameterVariant
+		err error
+	)
+	if err = json.Unmarshal(raw, &p); err != nil {
+		return slave.StartupParameter{}, err
+	}
+	b := slave.StartupParameterBase{Index: p.Index, SubIndex: p.SubIndex, Name: p.Name}
+	switch slave.StartupParameterType(p.DataType) {
+	case slave.Int8StartupParameterType:
+		var x int8
+		x, err = integer[int8](p.Value)
+		v = slave.Int8StartupParameter{StartupParameterBase: b, Value: x}
+	case slave.Int16StartupParameterType:
+		var x int16
+		x, err = integer[int16](p.Value)
+		v = slave.Int16StartupParameter{StartupParameterBase: b, Value: x}
+	case slave.Int32StartupParameterType:
+		var x int32
+		x, err = integer[int32](p.Value)
+		v = slave.Int32StartupParameter{StartupParameterBase: b, Value: x}
+	case slave.Int64StartupParameterType:
+		var x int64
+		x, err = integer[int64](p.Value)
+		v = slave.Int64StartupParameter{StartupParameterBase: b, Value: x}
+	case slave.Uint8StartupParameterType:
+		var x uint8
+		x, err = integer[uint8](p.Value)
+		v = slave.Uint8StartupParameter{StartupParameterBase: b, Value: x}
+	case slave.Uint16StartupParameterType:
+		var x uint16
+		x, err = integer[uint16](p.Value)
+		v = slave.Uint16StartupParameter{StartupParameterBase: b, Value: x}
+	case slave.Uint32StartupParameterType:
+		var x uint32
+		x, err = integer[uint32](p.Value)
+		v = slave.Uint32StartupParameter{StartupParameterBase: b, Value: x}
+	case slave.Uint64StartupParameterType:
+		var x uint64
+		x, err = integer[uint64](p.Value)
+		v = slave.Uint64StartupParameter{StartupParameterBase: b, Value: x}
+	case slave.Float32StartupParameterType:
+		if math.Abs(p.Value) > math.MaxFloat32 {
+			err = errors.Newf("value %v does not fit in float32", p.Value)
+		}
+		v = slave.Float32StartupParameter{
+			StartupParameterBase: b,
+			Value:                float32(p.Value),
+		}
+	case slave.Float64StartupParameterType:
+		v = slave.Float64StartupParameter{StartupParameterBase: b, Value: p.Value}
+	default:
+		err = errors.Newf("unknown data type %q", p.DataType)
+	}
+	return slave.StartupParameter{Variant: v}, err
+}
+
 // legacyChannels holds the bindings of a slave as a list, or as a map keyed by entry
 // address with an optional prefix.
 type legacyChannels struct {
@@ -153,10 +243,10 @@ func span(ns int64) *telem.TimeSpan {
 	return new(telem.TimeSpan(ns))
 }
 
-// configure sets the op modes, startup parameters, and indexes of next from the legacy
-// slave r. It drops an op mode choice with a SYNC cycle that is negative or does not
-// fit in uint32 nanoseconds, and a startup parameter whose value does not fit its data
-// type, with a warning.
+// configure sets the op modes and startup parameters of next from the legacy slave r.
+// It drops an op mode choice with a SYNC cycle that is negative or does not fit in
+// uint32 nanoseconds, and a startup parameter whose value does not fit its data type,
+// with a warning.
 func (m move) configure(r legacyRow, next *slave.Slave) {
 	p := r.props
 	for _, o := range p.OpModes {
@@ -187,106 +277,122 @@ func (m move) configure(r legacyRow, next *slave.Slave) {
 		}
 	}
 	for _, raw := range p.StartupParameters {
-		var param slave.StartupParameter
-		if err := json.Unmarshal(raw, &param); err != nil {
-			m.ins.L.Warn(
-				"dropped a startup parameter of an EtherCAT slave",
-				zap.String("key", r.Key),
-				zap.String("name", r.Name),
-				zap.Error(err),
-			)
+		param, err := startupParameter(raw)
+		if err != nil {
+			m.dropped(r, "dropped a startup parameter of an EtherCAT slave", err)
 			continue
 		}
 		next.StartupParameters = append(next.StartupParameters, param)
 	}
-	if p.ReadIndex != 0 {
-		next.ReadIndex = new(p.ReadIndex)
-	}
-	if p.WriteStateIndex != 0 {
-		next.WriteStateIndex = new(p.WriteStateIndex)
-	}
 }
 
-// bind sets the bindings of the legacy slave r on the slave stored under key. It
-// drops, with a warning, a binding to a missing or repeated entry or channel, and any
-// binding that the slave refuses.
+// binder sets the indexes and bindings of one moved slave.
+type binder struct {
+	move
+	w   slave.Writer
+	r   legacyRow
+	key slave.Key
+}
+
+// set applies value at path. It returns false, with a warning, when the slave refuses
+// the value.
+func (b binder) set(ctx context.Context, path string, value any) (bool, error) {
+	err := b.w.Apply(ctx, b.key, slave.NewSetAction(slave.SetPayload(patch.Set{
+		Path:  []string{path},
+		Value: value,
+	})))
+	if err == nil || !errors.Is(err, validate.ErrValidation) {
+		return err == nil, err
+	}
+	b.dropped(b.r, "dropped "+path+" of an EtherCAT slave", err)
+	return false, nil
+}
+
+// bind sets the indexes and bindings of the legacy slave r on the slave stored under
+// key. It drops, with a warning, an index or binding that the slave refuses, such as
+// one to a missing channel or entry. A binding whose state channel the slave refuses
+// keeps its command channel.
 func (m move) bind(ctx context.Context, r legacyRow, key slave.Key) error {
-	reads, err := r.props.Read.reads()
-	if err == nil {
-		var writes []legacyWriteBinding
-		if writes, err = r.props.Write.writes(); err == nil {
-			return m.apply(ctx, r, key, reads, writes)
+	b := binder{move: m, w: m.svc.Slaves.NewWriter(m.tx), r: r, key: key}
+	p := r.props
+	for _, index := range []struct {
+		path string
+		key  channel.Key
+	}{{"read_index", p.ReadIndex}, {"write_state_index", p.WriteStateIndex}} {
+		if index.key == 0 {
+			continue
+		}
+		if _, err := b.set(ctx, index.path, index.key); err != nil {
+			return err
 		}
 	}
+	if err := b.reads(ctx); err != nil {
+		return err
+	}
+	return b.writes(ctx)
+}
+
+func (b binder) reads(ctx context.Context) error {
+	reads, err := b.r.props.Read.reads()
+	if err != nil {
+		b.dropped(b.r, "dropped the read bindings of an EtherCAT slave", err)
+	}
+	var bindings []slave.ReadBinding
+	for _, rb := range reads {
+		next := append(slices.Clip(bindings), slave.ReadBinding{
+			Index:    rb.Index,
+			SubIndex: rb.SubIndex,
+			Samples:  samples(rb.Scaled, rb.Calibrated),
+			Channel:  rb.Channel,
+		})
+		ok, err := b.set(ctx, "read_bindings", next)
+		if err != nil {
+			return err
+		}
+		if ok {
+			bindings = next
+		}
+	}
+	return nil
+}
+
+func (b binder) writes(ctx context.Context) error {
+	writes, err := b.r.props.Write.writes()
+	if err != nil {
+		b.dropped(b.r, "dropped the write bindings of an EtherCAT slave", err)
+	}
+	var bindings []slave.WriteBinding
+	for _, wb := range writes {
+		next := append(slices.Clip(bindings), slave.WriteBinding{
+			Index:    wb.Index,
+			SubIndex: wb.SubIndex,
+			Command:  wb.Command,
+		})
+		if wb.State != 0 {
+			next[len(next)-1].State = new(wb.State)
+		}
+		ok, err := b.set(ctx, "write_bindings", next)
+		if err == nil && !ok && wb.State != 0 {
+			next[len(next)-1].State = nil
+			ok, err = b.set(ctx, "write_bindings", next)
+		}
+		if err != nil {
+			return err
+		}
+		if ok {
+			bindings = next
+		}
+	}
+	return nil
+}
+
+func (m move) dropped(r legacyRow, msg string, err error) {
 	m.ins.L.Warn(
-		"dropped the bindings of an EtherCAT slave",
+		msg,
 		zap.String("key", r.Key),
 		zap.String("name", r.Name),
 		zap.Error(err),
 	)
-	return nil
-}
-
-func (m move) apply(
-	ctx context.Context,
-	r legacyRow,
-	key slave.Key,
-	reads []legacyReadBinding,
-	writes []legacyWriteBinding,
-) error {
-	w := m.svc.Slaves.NewWriter(m.tx)
-	set := func(path string, value any) (bool, error) {
-		err := w.Apply(ctx, key, slave.NewSetAction(slave.SetPayload(patch.Set{
-			Path:  []string{path},
-			Value: value,
-		})))
-		if err == nil || !errors.Is(err, validate.ErrValidation) {
-			return err == nil, err
-		}
-		m.ins.L.Warn(
-			"dropped a binding of an EtherCAT slave",
-			zap.String("key", r.Key),
-			zap.String("name", r.Name),
-			zap.Error(err),
-		)
-		return false, nil
-	}
-	var readBindings []slave.ReadBinding
-	for _, b := range reads {
-		next := append(slices.Clip(readBindings), slave.ReadBinding{
-			Index:    b.Index,
-			SubIndex: b.SubIndex,
-			Samples:  samples(b.Scaled, b.Calibrated),
-			Channel:  b.Channel,
-		})
-		ok, err := set("read_bindings", next)
-		if err != nil {
-			return err
-		}
-		if ok {
-			readBindings = next
-		}
-	}
-	var writeBindings []slave.WriteBinding
-	for _, b := range writes {
-		wb := slave.WriteBinding{
-			Index:    b.Index,
-			SubIndex: b.SubIndex,
-			Command:  b.Command,
-		}
-		if b.State != 0 {
-			wb.State = new(b.State)
-		}
-		next := append(slices.Clip(writeBindings), wb)
-		ok, err := set("write_bindings", next)
-		if err != nil {
-			return err
-		}
-		if ok {
-			writeBindings = next
-		}
-	}
-	return nil
 }
 
 func samples(scaled, calibrated bool) slave.Samples {
