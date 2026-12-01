@@ -12,6 +12,7 @@ package mqtt_test
 import (
 	"context"
 	"encoding/json/v2"
+	"math"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -40,10 +41,15 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 var _ = Describe("ReadMigration", func() {
-	It("Should give a read field with enum values states of an enumeration it creates",
+	It(
+		"Should give a read field with enum values states of an enumeration it creates, "+
+			"and log each change at the path of the field in its config",
 		func(ctx SpecContext) {
 			node := testutil.NewNode(ctx)
 			db := node.DB
@@ -60,6 +66,7 @@ var _ = Describe("ReadMigration", func() {
 						EnumValues: []payload.EnumEntry{
 							{Label: "LOW", Value: 1},
 							{Label: "HIGH", Value: 2},
+							{Label: "BAD", Value: math.NaN()},
 						},
 					}},
 				}}},
@@ -94,7 +101,11 @@ var _ = Describe("ReadMigration", func() {
 				db,
 				secret.ServiceConfig{EncryptionKey: secret.NewEncryptionKey()},
 			)
+			core, logs := observer.New(zapcore.WarnLevel)
 			MustOpen(mqtt.OpenService(ctx, mqtt.ServiceConfig{
+				Instrumentation: alamos.New("test", alamos.WithLogger(MustSucceed(
+					alamos.NewLogger(alamos.LoggerConfig{ZapLogger: zap.New(core)}),
+				))),
 				DB: db,
 				Channel: MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 					Channel: node.Channel,
@@ -147,6 +158,15 @@ var _ = Describe("ReadMigration", func() {
 				{Text: "LOW", Entry: made.Entries[0].Key},
 				{Text: "HIGH", Entry: made.Entries[1].Key},
 			}))
+			logged := logs.FilterField(zap.String(
+				"change",
+				`enum label "BAD" was dropped: its value NaN is not finite`,
+			)).All()
+			Expect(logged).To(HaveLen(1))
+			Expect(logged[0].ContextMap()).To(HaveKeyWithValue(
+				"field",
+				"entries.0.fields.0",
+			))
 		},
 	)
 })

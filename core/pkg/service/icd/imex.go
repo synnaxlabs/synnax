@@ -127,6 +127,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 				ctx,
 				&ic,
 				old,
+				nil,
 				s.enumerations.NewWriter(tx).NewInterner().Intern,
 				s.noteImport(ic.Name),
 			); err != nil {

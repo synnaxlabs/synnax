@@ -66,10 +66,12 @@ func MigrateReadConfig(ctx context.Context, old v1.ReadConfig) (ReadConfig, erro
 	return cfg, nil
 }
 
-// CreateICD creates ic. note receives the path and each change of a field of ic.
+// CreateICD creates ic. paths[i] is the path in its config of the entry that message i
+// of ic holds, and note receives the path and each change of a field of ic.
 type CreateICD func(
 	ctx context.Context,
 	ic icd.ICD,
+	paths []string,
 	note func(path, change string),
 ) error
 
@@ -146,17 +148,15 @@ func migrateStored(
 	note func(field, change string),
 ) (ReadConfig, error) {
 	cfg, err := MigrateReadConfig(ctx, old)
+	if err != nil || cfg.Inline == nil {
+		return cfg, err
+	}
+	paths := lo.Map(cfg.Inline.Entries, entryPath)
+	ic, _, err := ResolveReadConfig(ctx, tx, channels, name, &cfg, note)
 	if err != nil {
 		return ReadConfig{}, err
 	}
-	ic, ok, err := ResolveReadConfig(ctx, tx, channels, name, &cfg, note)
-	if err != nil {
-		return ReadConfig{}, err
-	}
-	if !ok {
-		return cfg, nil
-	}
-	if err = create(ctx, ic, note); err != nil {
+	if err = create(ctx, ic, paths, note); err != nil {
 		return ReadConfig{}, err
 	}
 	return cfg, nil

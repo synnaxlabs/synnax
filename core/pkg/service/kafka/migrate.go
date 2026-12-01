@@ -15,7 +15,6 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
-	icdv1 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 )
@@ -41,24 +40,16 @@ func (s *Service) ICDMigration(names config.TaskNames) gorp.Migration {
 					staged v1.InlineRead,
 				) error {
 					cfg.Inline = &staged
-					note := v1.NoteLift(ins, cfg.Key)
-					old, _, err := v1.ResolveReadConfig(
-						ctx, tx, s.resolver.channels, task, cfg, note,
+					ic, _, err := v1.ResolveReadConfig(
+						ctx,
+						tx,
+						s.resolver.channels,
+						task,
+						cfg,
+						intern,
+						v1.NoteLift(ins, cfg.Key),
 					)
 					if err != nil {
-						return err
-					}
-					ic, err := icdv1.MigrateICD(ctx, old)
-					if err != nil {
-						return err
-					}
-					if err = icdv1.InternStates(
-						ctx,
-						&ic,
-						old,
-						intern,
-						note,
-					); err != nil {
 						return err
 					}
 					return s.resolver.icds.NewWriter(tx).Create(ctx, &ic)
