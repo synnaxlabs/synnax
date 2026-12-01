@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/oracle/domain/doc"
 	groupdomain "github.com/synnaxlabs/oracle/domain/group"
 	"github.com/synnaxlabs/oracle/domain/key"
+	refdomain "github.com/synnaxlabs/oracle/domain/ref"
 	"github.com/synnaxlabs/oracle/plugin"
 	plugindomain "github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/enum"
@@ -364,7 +365,7 @@ func (r retrieveInfo) needsSlices() bool {
 		return f.Ref == nil && f.IsSlice
 	}) || lo.SomeBy(r.Refs, func(ref refInfo) bool {
 		// Only the Detach of an array reference calls the slices package.
-		return ref.IsSlice && ref.OnDelete == "Detach"
+		return ref.IsSlice && ref.Detaches()
 	}) || lo.SomeBy(r.NestedRefs, func(ref nestedRef) bool { return ref.usesSlices })
 }
 
@@ -816,7 +817,7 @@ func (c *fieldCollector) add(field resolution.Field) error {
 	hasFilter = hasFilter && !c.indexesOnly
 	hasIndex := plugindomain.HasDomainFromField(field, "index")
 	hasSearch := plugindomain.HasDomainFromField(field, "search")
-	hasRef := plugindomain.HasDomainFromField(field, "ref")
+	hasRef := refdomain.Declares(field)
 	if !hasFilter && !hasIndex && !hasSearch && !hasRef {
 		return nil
 	}
@@ -1294,6 +1295,9 @@ func newIndexes() indexes {
 			{{$ref.TablesField}}
 			OnDelete: gorp.{{$ref.OnDelete}},
 			Kind:     gorp.{{$ref.Kind}},
+{{- if $ref.Direction}}
+			Tag:      {{printf "%d" $ref.Direction}}, // direction {{$ref.Direction}}
+{{- end}}
 {{- if $ref.Unique}}
 			Unique:   true,
 {{- end}}
@@ -1333,7 +1337,7 @@ func newIndexes() indexes {
 				return nil
 			},
 {{- end}}
-{{- if eq $ref.OnDelete "Detach"}}
+{{- if $ref.Detaches}}
 {{- if $ref.IsSlice}}
 			Detach: func(e *{{$ret.GoName}}, t {{$ref.TargetType}}) {
 				e.{{$ref.GoName}} = slices.DeleteFunc(e.{{$ref.GoName}}, func(v {{$ref.ElemGoType}}) bool {
@@ -1743,6 +1747,9 @@ func {{$root.FuncName}}() []gorp.Reference[{{$root.KeyType}}, {{$root.GoName}}] 
 			{{.TablesField}}
 			OnDelete: gorp.{{.OnDelete}},
 			Kind:     gorp.{{.Kind}},
+{{- if .Direction}}
+			Tag:      {{printf "%d" .Direction}}, // direction {{.Direction}}
+{{- end}}
 {{- if .Unique}}
 			Unique:   true,
 {{- end}}

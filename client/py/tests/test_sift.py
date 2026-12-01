@@ -20,7 +20,7 @@ from x.strings import random_name
 @pytest.fixture
 def sift_device(client: sy.Synnax) -> sy.Device:
     """A Sift device on the rack of the Core, with an unreachable URI."""
-    api_key = client.secrets.set(name="Sift API key", value="key").key
+    api_key = client.secrets.create(name="Sift API key", value="key").key
     rack = client.racks.retrieve(embedded=True, integrations=sy.sift.INTEGRATION)[0]
     return client.devices.create(
         sy.sift.Device(
@@ -119,7 +119,7 @@ class TestSiftUpload:
     def test_device_without_scan_task(self, client: sy.Synnax) -> None:
         """Should raise when the rack of the device runs no Sift scan task."""
         rack = client.racks.create(name=random_name())
-        api_key = client.secrets.set(name="Sift API key", value="key").key
+        api_key = client.secrets.create(name="Sift API key", value="key").key
         dev = client.devices.create(
             sy.sift.Device(
                 uri="localhost:1", api_key=api_key, rack=rack.key, name=random_name()
