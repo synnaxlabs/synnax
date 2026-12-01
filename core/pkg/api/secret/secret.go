@@ -133,7 +133,9 @@ type Input struct {
 	FileName string `json:"file_name"`
 	// Rack is the rack that reads the file of a file secret.
 	Rack rack.Key `json:"rack"`
-	// Key selects the secret to replace. A zero key creates a new secret.
+	// Key is the key of the secret. On set, it selects the secret to replace. On
+	// create, it is the key of the new secret, and create fails when it exists. A zero
+	// key creates a secret with a new key.
 	Key Key `json:"key"`
 }
 
@@ -159,6 +161,27 @@ func (in Input) secret() (Secret, error) {
 	return Secret{}, v.Error()
 }
 
+// CreateRequest holds the secrets to create.
+type CreateRequest struct {
+	Secrets []Input `json:"secrets"`
+}
+
+// CreateResponse holds the created secrets, without their values.
+type CreateResponse struct {
+	Secrets []Secret `json:"secrets"`
+}
+
+// Create creates the secrets. It returns a validation error when a secret with one of
+// the keys exists.
+func (s *Service) Create(
+	ctx context.Context,
+	tx gorp.Tx,
+	req CreateRequest,
+) (CreateResponse, error) {
+	secrets, err := s.write(ctx, req.Secrets, s.internal.NewWriter(tx).Create)
+	return CreateResponse{Secrets: secrets}, err
+}
+
 // SetRequest holds the secrets to create or replace.
 type SetRequest struct {
 	Secrets []Input `json:"secrets"`
@@ -175,19 +198,27 @@ func (s *Service) Set(
 	tx gorp.Tx,
 	req SetRequest,
 ) (SetResponse, error) {
-	w := s.internal.NewWriter(tx)
-	res := SetResponse{Secrets: make([]Secret, len(req.Secrets))}
-	for i, in := range req.Secrets {
+	secrets, err := s.write(ctx, req.Secrets, s.internal.NewWriter(tx).Set)
+	return SetResponse{Secrets: secrets}, err
+}
+
+func (s *Service) write(
+	ctx context.Context,
+	inputs []Input,
+	write func(context.Context, *Secret, []byte) error,
+) ([]Secret, error) {
+	secrets := make([]Secret, len(inputs))
+	for i, in := range inputs {
 		sec, err := in.secret()
 		if err != nil {
-			return SetResponse{}, err
+			return nil, err
 		}
-		if err = w.Set(ctx, &sec, []byte(in.Value)); err != nil {
-			return SetResponse{}, err
+		if err = write(ctx, &sec, []byte(in.Value)); err != nil {
+			return nil, err
 		}
-		res.Secrets[i] = sec
+		secrets[i] = sec
 	}
-	return res, nil
+	return secrets, nil
 }
 
 var _ bind.Named = RetrieveRequest{}

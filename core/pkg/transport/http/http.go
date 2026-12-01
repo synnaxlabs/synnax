@@ -918,6 +918,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 		),
 
 		// SECRET
+		SecretCreate: unary[secret.CreateRequest, secret.CreateResponse](
+			router,
+			"/api/v1/secret/create",
+		),
 		SecretSet: unary[secret.SetRequest, secret.SetResponse](
 			router,
 			"/api/v1/secret/set",
@@ -944,6 +948,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 		),
 
 		// CERTIFICATE
+		CertificateCreate: unary[certificate.CreateRequest, certificate.CreateResponse](
+			router,
+			"/api/v1/certificate/create",
+		),
 		CertificateSet: unary[certificate.SetRequest, certificate.SetResponse](
 			router,
 			"/api/v1/certificate/set",

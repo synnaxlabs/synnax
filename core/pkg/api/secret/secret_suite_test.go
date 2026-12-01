@@ -43,6 +43,7 @@ var (
 	db  *gorp.DB
 	svc *service.Layer
 	// The handlers run the routes as the API layer binds them.
+	create   freighter.UnaryHandler[apisecret.CreateRequest, apisecret.CreateResponse]
 	set      freighter.UnaryHandler[apisecret.SetRequest, apisecret.SetResponse]
 	retrieve freighter.UnaryHandler[
 		apisecret.RetrieveRequest,
@@ -75,6 +76,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		RBAC: svc.RBAC,
 		Held: apiauth.HeldTables(),
 	}))
+	create = bind.Write(binder, apiSvc.Create)
 	set = bind.Write(binder, apiSvc.Set)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 	del = bind.Write(binder, apiSvc.Delete)
