@@ -37,19 +37,19 @@ const (
 // CreatePayload replaces the secret with the given created state, without its value.
 // Emitted by the Core when a secret is created or replaced; clients never dispatch it.
 type CreatePayload struct {
-	Secret Secret `json:"secret" msgpack:"secret"`
+	Secret Secret `json:"secret"`
 }
 
 // ReplaceValuePayload replaces the value of a stored secret. The Core encrypts the
 // value and broadcasts value_changed in place of this action, so no client receives it.
 type ReplaceValuePayload struct {
-	Value string `json:"value" msgpack:"value"`
+	Value string `json:"value"`
 }
 
 // ValueChangedPayload reports that the value of a secret changed. Emitted by the Core
 // in place of replace_value; clients never dispatch it.
 type ValueChangedPayload struct {
-	Updated telem.TimeStamp `json:"updated" msgpack:"updated"`
+	Updated telem.TimeStamp `json:"updated"`
 }
 
 // SetPayload replaces the value at a path. It creates the absent objects on the path,
@@ -69,14 +69,14 @@ type MovePayload patch.Move
 // Action is a discriminated union for all Secret mutations. Type names
 // the variant; the matching pointer field carries the payload and others are nil.
 type Action struct {
-	Type         string               `json:"type" msgpack:"type"`
-	Create       *CreatePayload       `json:"create,omitzero" msgpack:"create,omitempty"`
-	ReplaceValue *ReplaceValuePayload `json:"replace_value,omitzero" msgpack:"replace_value,omitempty"`
-	ValueChanged *ValueChangedPayload `json:"value_changed,omitzero" msgpack:"value_changed,omitempty"`
-	Set          *SetPayload          `json:"set,omitzero" msgpack:"set,omitempty"`
-	Remove       *RemovePayload       `json:"remove,omitzero" msgpack:"remove,omitempty"`
-	Insert       *InsertPayload       `json:"insert,omitzero" msgpack:"insert,omitempty"`
-	Move         *MovePayload         `json:"move,omitzero" msgpack:"move,omitempty"`
+	Type         string               `json:"type"`
+	Create       *CreatePayload       `json:"create,omitzero"`
+	ReplaceValue *ReplaceValuePayload `json:"replace_value,omitzero"`
+	ValueChanged *ValueChangedPayload `json:"value_changed,omitzero"`
+	Set          *SetPayload          `json:"set,omitzero"`
+	Remove       *RemovePayload       `json:"remove,omitzero"`
+	Insert       *InsertPayload       `json:"insert,omitzero"`
+	Move         *MovePayload         `json:"move,omitzero"`
 }
 
 // Reduce applies the given actions sequentially to state by dispatching on each

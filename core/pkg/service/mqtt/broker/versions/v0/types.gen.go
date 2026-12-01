@@ -71,9 +71,9 @@ func (NoneAuth) isAuthVariant() {}
 // UsernameAuth sends a user name and an optional password.
 type UsernameAuth struct {
 	// Username is the user name to authenticate with.
-	Username string `json:"username" msgpack:"username"`
+	Username string `json:"username"`
 	// Password is the secret that holds the password. Absent sends no password.
-	Password *secret.Key `json:"password,omitzero" msgpack:"password,omitempty"`
+	Password *secret.Key `json:"password,omitzero"`
 }
 
 func (UsernameAuth) isAuthVariant() {}
@@ -207,7 +207,7 @@ func (PassiveSparkplugMode) isSparkplugModeVariant() {}
 // PrimarySparkplugMode publishes the state of a primary host application.
 type PrimarySparkplugMode struct {
 	// HostID is the ID that the Core publishes its host application state as.
-	HostID string `json:"host_id" msgpack:"host_id"`
+	HostID string `json:"host_id"`
 }
 
 func (PrimarySparkplugMode) isSparkplugModeVariant() {}
@@ -320,9 +320,9 @@ func (u SparkplugMode) Validate() error {
 // Sparkplug configures how the Core takes part in a Sparkplug B system.
 type Sparkplug struct {
 	// Mode is the role that the Core takes in the Sparkplug B system.
-	Mode SparkplugMode `json:"mode" msgpack:"mode"`
+	Mode SparkplugMode `json:"mode"`
 	// Groups are the Sparkplug group IDs that a browse lists. Empty lists all.
-	Groups []string `json:"groups" msgpack:"groups"`
+	Groups []string `json:"groups"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -375,15 +375,15 @@ type ReadVariant interface {
 // PlainRead binds a value in the JSON payloads of a topic to a channel.
 type PlainRead struct {
 	// Topic is the topic to subscribe to. It holds no wildcards.
-	Topic string `json:"topic" msgpack:"topic"`
+	Topic string `json:"topic"`
 	// Message is the ICD message that the payloads of the topic hold.
-	Message icd.MessageKey `json:"message" msgpack:"message"`
+	Message icd.MessageKey `json:"message"`
 	// Pointer is the JSON Pointer to the value in the message.
-	Pointer string `json:"pointer" msgpack:"pointer"`
+	Pointer string `json:"pointer"`
 	// Index is the index channel of the channel.
-	Index channel.Key `json:"index" msgpack:"index"`
+	Index channel.Key `json:"index"`
 	// Channel is the channel that holds the samples of the value.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 }
 
 func (PlainRead) isReadVariant() {}
@@ -404,17 +404,17 @@ func (p PlainRead) Validate() error {
 // SparkplugRead binds a Sparkplug B tag to a channel.
 type SparkplugRead struct {
 	// Group is the Sparkplug group ID of the edge node.
-	Group string `json:"group" msgpack:"group"`
+	Group string `json:"group"`
 	// EdgeNode is the Sparkplug edge node ID.
-	EdgeNode string `json:"edge_node" msgpack:"edge_node"`
+	EdgeNode string `json:"edge_node"`
 	// Device is the Sparkplug device ID. Empty for a tag of the edge node.
-	Device string `json:"device" msgpack:"device"`
+	Device string `json:"device"`
 	// Tag is the name of the tag.
-	Tag string `json:"tag" msgpack:"tag"`
+	Tag string `json:"tag"`
 	// Index is the index channel of the channel.
-	Index channel.Key `json:"index" msgpack:"index"`
+	Index channel.Key `json:"index"`
 	// Channel is the channel that holds the samples of the tag.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 }
 
 func (SparkplugRead) isReadVariant() {}
@@ -552,11 +552,11 @@ type WriteVariant interface {
 // PlainWrite binds a field of a message published to a topic to a channel.
 type PlainWrite struct {
 	// Topic is the topic to publish to. It holds no wildcards and no leading $.
-	Topic string `json:"topic" msgpack:"topic"`
+	Topic string `json:"topic"`
 	// Field is the ICD field that a command sets in the published message.
-	Field icd.FieldKey `json:"field" msgpack:"field"`
+	Field icd.FieldKey `json:"field"`
 	// Channel is the channel whose commands publish the message.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 }
 
 func (PlainWrite) isWriteVariant() {}
@@ -575,15 +575,15 @@ func (p PlainWrite) Validate() error {
 // SparkplugWrite binds a Sparkplug B tag to the channel whose commands write it.
 type SparkplugWrite struct {
 	// Group is the Sparkplug group ID of the edge node.
-	Group string `json:"group" msgpack:"group"`
+	Group string `json:"group"`
 	// EdgeNode is the Sparkplug edge node ID.
-	EdgeNode string `json:"edge_node" msgpack:"edge_node"`
+	EdgeNode string `json:"edge_node"`
 	// Device is the Sparkplug device ID. Empty for a tag of the edge node.
-	Device string `json:"device" msgpack:"device"`
+	Device string `json:"device"`
 	// Tag is the name of the tag.
-	Tag string `json:"tag" msgpack:"tag"`
+	Tag string `json:"tag"`
 	// Channel is the channel whose commands write the tag.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 }
 
 func (SparkplugWrite) isWriteVariant() {}
@@ -705,13 +705,13 @@ func (u Write) Validate() error {
 // channel.
 type EdgeCommand struct {
 	// Group is the Sparkplug group ID of the edge node.
-	Group string `json:"group" msgpack:"group"`
+	Group string `json:"group"`
 	// EdgeNode is the Sparkplug edge node ID that the Core publishes as.
-	EdgeNode string `json:"edge_node" msgpack:"edge_node"`
+	EdgeNode string `json:"edge_node"`
 	// Tag is the name of the tag.
-	Tag string `json:"tag" msgpack:"tag"`
+	Tag string `json:"tag"`
 	// Channel is the command channel of the tag.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -731,11 +731,11 @@ func (e EdgeCommand) Validate() error {
 // StatusDetails identifies the broker and rack that a status pertains to.
 type StatusDetails struct {
 	// Rack is the key of the rack the broker belongs to.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Broker is the key of the broker.
-	Broker Key `json:"broker" msgpack:"broker"`
+	Broker Key `json:"broker"`
 	// Connected is true when the Core is connected to the broker.
-	Connected bool `json:"connected" msgpack:"connected"`
+	Connected bool `json:"connected"`
 }
 
 // Status is the connection status of a broker.
@@ -744,33 +744,33 @@ type Status = status.Status[StatusDetails]
 // Broker is an MQTT broker that a rack connects to.
 type Broker struct {
 	// Key uniquely identifies the broker.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Rack is the key of the rack that connects to the broker.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Name is a human-readable name for the broker.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Address is the address of the broker. An address with no port takes 1883, or 8883
 	// when the transport is TLS.
-	Address net.Address `json:"address" msgpack:"address"`
+	Address net.Address `json:"address"`
 	// Transport is the transport that the Core connects to the broker over.
-	Transport tls.Transport `json:"transport" msgpack:"transport"`
+	Transport tls.Transport `json:"transport"`
 	// Auth holds the credentials that the Core connects to the broker with.
-	Auth Auth `json:"auth" msgpack:"auth"`
+	Auth Auth `json:"auth"`
 	// ClientID is the MQTT client ID. Absent derives one from the key of the broker. A
 	// broker only has to accept IDs of 1 to 23 bytes.
-	ClientID *string `json:"client_id,omitzero" msgpack:"client_id,omitempty"`
+	ClientID *string `json:"client_id,omitzero"`
 	// KeepAlive is the keep alive interval, in whole seconds.
-	KeepAlive telem.TimeSpan `json:"keep_alive" msgpack:"keep_alive"`
+	KeepAlive telem.TimeSpan `json:"keep_alive"`
 	// Sparkplug configures how the Core takes part in a Sparkplug B system.
-	Sparkplug Sparkplug `json:"sparkplug" msgpack:"sparkplug"`
+	Sparkplug Sparkplug `json:"sparkplug"`
 	// Reads bind the values that read tasks receive to channels.
-	Reads []Read `json:"reads" msgpack:"reads"`
+	Reads []Read `json:"reads"`
 	// Writes bind the channels whose commands write tasks publish.
-	Writes []Write `json:"writes" msgpack:"writes"`
+	Writes []Write `json:"writes"`
 	// EdgeCommands bind the tags that the Core publishes as an edge node to channels.
-	EdgeCommands []EdgeCommand `json:"edge_commands" msgpack:"edge_commands"`
+	EdgeCommands []EdgeCommand `json:"edge_commands"`
 	// Status is the current connection status of the broker.
-	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	Status *Status `json:"status,omitzero"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
