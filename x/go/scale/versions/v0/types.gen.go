@@ -24,9 +24,9 @@ import (
 // Breakpoint is one point of a table scale.
 type Breakpoint struct {
 	// PreScaled is the raw value at the breakpoint.
-	PreScaled float64 `json:"pre_scaled" msgpack:"pre_scaled"`
+	PreScaled float64 `json:"pre_scaled"`
 	// Scaled is the engineering-unit value at the breakpoint.
-	Scaled float64 `json:"scaled" msgpack:"scaled"`
+	Scaled float64 `json:"scaled"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -67,9 +67,9 @@ type ScaleVariant interface {
 // LinearScale maps raw values to engineering units with a slope and offset.
 type LinearScale struct {
 	// Slope is the multiplier applied to the raw value.
-	Slope float64 `json:"slope" msgpack:"slope"`
+	Slope float64 `json:"slope"`
 	// Offset is the offset added after scaling.
-	Offset float64 `json:"offset" msgpack:"offset"`
+	Offset float64 `json:"offset"`
 }
 
 func (LinearScale) isScaleVariant() {}
@@ -91,10 +91,10 @@ func (l LinearScale) Validate() error {
 // MapScale maps a raw range linearly onto a scaled range.
 type MapScale struct {
 	// PreScaled is the raw input range. It must not be empty.
-	PreScaled spatial.ClosedBounds `json:"pre_scaled" msgpack:"pre_scaled"`
+	PreScaled spatial.ClosedBounds `json:"pre_scaled"`
 	// Scaled is the scaled output range. Its lower may be above its upper, which maps
 	// the raw range onto the scaled range inverted.
-	Scaled spatial.Endpoints `json:"scaled" msgpack:"scaled"`
+	Scaled spatial.Endpoints `json:"scaled"`
 }
 
 func (MapScale) isScaleVariant() {}
@@ -118,7 +118,7 @@ func (m MapScale) Validate() error {
 // value.
 type TableScale struct {
 	// Breakpoints are the breakpoints, in increasing order of raw value.
-	Breakpoints []Breakpoint `json:"breakpoints" msgpack:"breakpoints"`
+	Breakpoints []Breakpoint `json:"breakpoints"`
 }
 
 func (TableScale) isScaleVariant() {}
@@ -139,7 +139,7 @@ func (t TableScale) Validate() error {
 type PolynomialScale struct {
 	// Coeffs are the coefficients from the constant term up, so that index i holds the
 	// coefficient of x^i.
-	Coeffs []float64 `json:"coeffs" msgpack:"coeffs"`
+	Coeffs []float64 `json:"coeffs"`
 }
 
 func (PolynomialScale) isScaleVariant() {}

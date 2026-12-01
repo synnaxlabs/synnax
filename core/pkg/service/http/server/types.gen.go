@@ -130,40 +130,40 @@ var validatePattern0 = regexp.MustCompile("^$|^/[^?#[:space:]]*$")
 // Where is a filter that selects HTTP servers.
 type Where struct {
 	// And matches when every child matches.
-	And []Where `json:"and,omitzero" msgpack:"and,omitempty"`
+	And []Where `json:"and,omitzero"`
 	// Or matches when any child matches.
-	Or []Where `json:"or,omitzero" msgpack:"or,omitempty"`
+	Or []Where `json:"or,omitzero"`
 	// Not matches when the child does not match.
-	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
+	Not *Where `json:"not,omitzero"`
 	// Key selects by key.
-	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	Key *filter.Set[Key] `json:"key,omitzero"`
 	// Name selects by name.
-	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
+	Name *filter.String `json:"name,omitzero"`
 	// Rack selects by rack.
-	Rack *filter.Set[rack.Key] `json:"rack,omitzero" msgpack:"rack,omitempty"`
+	Rack *filter.Set[rack.Key] `json:"rack,omitzero"`
 }
 
 // Identity holds the server fields that the connect form owns.
 type Identity struct {
 	// Rack is the key of the rack whose Driver connects to the server.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Name is a human-readable name for the server.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Transport is how the Driver connects to the server: in plain text or over TLS.
-	Transport tls.Transport `json:"transport" msgpack:"transport"`
+	Transport tls.Transport `json:"transport"`
 	// Address is the address of the server. An absent port takes 443 over TLS and 80 in
 	// plain text.
-	Address net.Address `json:"address" msgpack:"address"`
+	Address net.Address `json:"address"`
 	// BasePath is the path that prefixes the path of every request.
-	BasePath string `json:"base_path" msgpack:"base_path"`
+	BasePath string `json:"base_path"`
 	// Timeout is the timeout of each request.
-	Timeout telem.TimeSpan `json:"timeout" msgpack:"timeout"`
+	Timeout telem.TimeSpan `json:"timeout"`
 	// MaxConcurrentRequests is the largest number of requests in flight to the server.
-	MaxConcurrentRequests uint32 `json:"max_concurrent_requests" msgpack:"max_concurrent_requests"`
+	MaxConcurrentRequests uint32 `json:"max_concurrent_requests"`
 	// Auth holds the credentials that the Driver sends with each request.
-	Auth Auth `json:"auth" msgpack:"auth"`
+	Auth Auth `json:"auth"`
 	// HealthCheck is the request that the Driver checks the server with.
-	HealthCheck HealthCheck `json:"health_check" msgpack:"health_check"`
+	HealthCheck HealthCheck `json:"health_check"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -200,9 +200,9 @@ func (i Identity) Validate() error {
 // Configuration holds the server fields that the task forms own.
 type Configuration struct {
 	// Reads bind the values that read tasks poll to channels.
-	Reads []Read `json:"reads" msgpack:"reads"`
+	Reads []Read `json:"reads"`
 	// Writes bind the requests that write tasks send to channels.
-	Writes []Write `json:"writes" msgpack:"writes"`
+	Writes []Write `json:"writes"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
