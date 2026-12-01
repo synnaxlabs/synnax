@@ -110,7 +110,7 @@ func writeOf(m icd.Message, bindings ...icd.WriteBinding) icd.WriteMessage {
 var _ = Describe("NewPayloads", func() {
 	held := map[channel.Key]icdv0.Channel{valueKey: {DataType: telem.Float64T}}
 	payloads := func(wm icd.WriteMessage, ic icd.ICD) (*write.Payloads, error) {
-		return write.NewPayloads(wm, ic, held, "target")
+		return write.NewPayloads(wm, ic, held, nil, "target")
 	}
 	// send returns the one payload that the Payloads of wm in ic builds from command, a
 	// frame of the channel with valueKey.

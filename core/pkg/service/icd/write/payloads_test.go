@@ -53,6 +53,7 @@ var _ = Describe("Payloads", func() {
 			),
 			ic,
 			channels,
+			nil,
 			"target plant/point",
 		))
 	}
@@ -127,6 +128,7 @@ var _ = Describe("Payloads", func() {
 				xKey:    {DataType: telem.Float64T},
 				modeKey: {DataType: telem.StringT},
 			},
+			nil,
 			"target plant/mode",
 		))
 		Expect(from(d, frame.NewMulti(
@@ -174,6 +176,7 @@ var _ = Describe("Payloads", func() {
 			writeOf(m, channelOf(mode.Key, xKey, nil), channelOf(a.Key, yKey, nil)),
 			icd.ICD{Name: "Plant", Messages: []icd.Message{m}},
 			channels,
+			nil,
 			"target plant/muxed",
 		))
 		Expect(from(d, frame.NewUnary(xKey, telem.NewSeriesV(0.0)))).To(BeEmpty())
@@ -252,7 +255,14 @@ var _ = Describe("Payloads", func() {
 			m := jsonMessage("Point", x)
 			ic := icd.ICD{Name: "Plant", Messages: []icd.Message{m}}
 			Expect(write.NewPayloads(
-				writeOf(m, channelOf(x.Base().Key, 99, nil)), ic, channels, "target",
+				writeOf(
+					m,
+					channelOf(x.Base().Key, 99, nil),
+				),
+				ic,
+				channels,
+				nil,
+				"target",
 			)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("channel 99 does not exist")),

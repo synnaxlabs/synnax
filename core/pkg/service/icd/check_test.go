@@ -21,6 +21,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/codec"
 	"github.com/synnaxlabs/x/payload"
@@ -35,11 +36,14 @@ type problem struct {
 	Message string `json:"message"`
 }
 
-// problemsOf returns the problems that icd.Check finds in ic. Each must wrap
-// validate.ErrValidation.
-func problemsOf(ic icd.ICD) []problem {
+// problemsOf returns the problems that icd.Check finds in ic, against enumerations.
+// Each must wrap validate.ErrValidation.
+func problemsOf(ic icd.ICD, enumerations ...enumeration.Enumeration) []problem {
 	GinkgoHelper()
-	return lo.Map(icd.Check(ic), func(p validate.PathError, _ int) problem {
+	held := lo.KeyBy(enumerations, func(en enumeration.Enumeration) enumeration.Key {
+		return en.Key
+	})
+	return lo.Map(icd.Check(ic, held), func(p validate.PathError, _ int) problem {
 		Expect(p).To(MatchError(validate.ErrValidation))
 		return problem{Path: strings.Join(p.Path, "."), Message: p.Err.Error()}
 	})
@@ -215,7 +219,7 @@ var _ = Describe("Check", func() {
 	})
 
 	It("Should return an empty list, not nil, for a valid ICD", func() {
-		problems := icd.Check(icd.ICD{Name: "Empty"})
+		problems := icd.Check(icd.ICD{Name: "Empty"}, nil)
 		Expect(problems).ToNot(BeNil())
 		Expect(problems).To(BeEmpty())
 	})
@@ -526,6 +530,128 @@ var _ = Describe("Check", func() {
 		),
 	)
 
+	Describe("States", func() {
+		valve := enumeration.Enumeration{
+			Key:  uuid.New(),
+			Name: "Valve",
+			Entries: []enumeration.Entry{
+				{Key: "closed", Value: 0, Name: "Closed"},
+				{Key: "open", Value: 1, Name: "Open"},
+				{Key: "half", Value: 0.5, Name: "Half"},
+				{Key: "back", Value: -1, Name: "Back"},
+				{Key: "boost", Value: 20, Name: "Boost"},
+			},
+		}
+		// words returns states that link valve with words.
+		words := func(words ...icd.Word) *icd.States {
+			return &icd.States{Enumeration: valve.Key, Words: words}
+		}
+		// named returns states that link valve with the word "W<entry>" for each of
+		// entries.
+		named := func(entries ...string) *icd.States {
+			return words(lo.Map(entries, func(e string, _ int) icd.Word {
+				return icd.Word{Text: "W" + e, Entry: e}
+			})...)
+		}
+		float := func(st *icd.States) icd.JSONField {
+			return icd.JSONField{Variant: icd.FloatJSONField{
+				Name: "v", Scale: 1, Pointer: "/v", States: st,
+			}}
+		}
+		integer := func(st *icd.States) icd.JSONField {
+			return icd.JSONField{Variant: icd.IntegerJSONField{
+				Name: "v", Scale: 1, Pointer: "/v", States: st,
+			}}
+		}
+		unsigned := func(st *icd.States) icd.JSONField {
+			return icd.JSONField{Variant: icd.UnsignedJSONField{
+				Name: "v", Scale: 1, Pointer: "/v", States: st,
+			}}
+		}
+		boolean := func(st *icd.States) icd.JSONField {
+			return icd.JSONField{Variant: icd.BooleanJSONField{
+				Name: "v", Scale: 1, Pointer: "/v", States: st,
+			}}
+		}
+		// checked returns the problems that Check finds in an ICD with f against valve.
+		checked := func(f icd.JSONField) []problem {
+			GinkgoHelper()
+			return problemsOf(
+				icd.ICD{Name: "L", Messages: []icd.Message{jsonMessage(f)}},
+				valve,
+			)
+		}
+		const words0 = "messages.0.payload.fields.0.states.words.0."
+
+		It("Should find no problems in words whose entries the field can hold", func() {
+			Expect(checked(integer(named("closed", "open", "back")))).To(BeEmpty())
+			Expect(checked(boolean(named("closed", "open")))).To(BeEmpty())
+		})
+
+		It("Should require the text of each word", func() {
+			Expect(checked(float(words(icd.Word{Entry: "open"})))).To(ConsistOf(
+				problem{Path: words0 + "text", Message: "word is required"},
+			))
+		})
+
+		It("Should find a word that an earlier word of the field uses once", func() {
+			Expect(checked(float(words(
+				icd.Word{Text: "OPEN", Entry: "open"},
+				icd.Word{Text: "OPEN", Entry: "closed"},
+			)))).To(ConsistOf(problem{
+				Path:    "messages.0.payload.fields.0.states.words.1.text",
+				Message: "text must be unique",
+			}))
+		})
+
+		DescribeTable("Should find an entry value that the field cannot hold",
+			func(f icd.JSONField, message string) {
+				Expect(checked(f)).To(ConsistOf(
+					problem{Path: words0 + "entry", Message: message},
+				))
+			},
+			Entry("a fraction for an integer", integer(named("half")),
+				`entry "Half" value 0.5 is not a whole number`),
+			Entry("a fraction for an unsigned", unsigned(named("half")),
+				`entry "Half" value 0.5 is not a whole number`),
+			Entry("a negative value for an unsigned", unsigned(named("back")),
+				`entry "Back" value -1 is negative`),
+			Entry("a value other than 0 or 1 for a boolean", boolean(named("boost")),
+				`entry "Boost" value 20 is not 0 or 1`),
+			Entry("a value above the max",
+				icd.JSONField{Variant: icd.FloatJSONField{
+					Name: "v", Scale: 1, Pointer: "/v", Max: new(10.0),
+					States: named("boost"),
+				}},
+				`entry "Boost" value 20 is above the max 10`,
+			),
+			Entry("a value below the min, which takes no scale",
+				icd.JSONField{Variant: icd.FloatJSONField{
+					Name: "v", Scale: 10, Pointer: "/v", Min: new(0.0),
+					States: named("back"),
+				}},
+				`entry "Back" value -1 is below the min 0`,
+			),
+		)
+
+		It("Should find an entry value once when several words name the entry", func() {
+			Expect(checked(integer(words(
+				icd.Word{Text: "HALF", Entry: "half"},
+				icd.Word{Text: "MID", Entry: "half"},
+			)))).To(ConsistOf(problem{
+				Path:    words0 + "entry",
+				Message: `entry "Half" value 0.5 is not a whole number`,
+			}))
+		})
+
+		It("Should skip the entries of an enumeration that it does not hold", func() {
+			ic := icd.ICD{Name: "L", Messages: []icd.Message{
+				jsonMessage(integer(named("half", "stuck"))),
+			}}
+			Expect(problemsOf(ic)).To(BeEmpty())
+		})
+	})
+
 	DescribeTable("Should accept every digit of a 64-bit unsigned default",
 		func(d payload.Unsigned) {
 			f := icd.BinaryField{Variant: icd.UnsignedBinaryField{
@@ -533,7 +659,7 @@ var _ = Describe("Check", func() {
 				Default:         new(d),
 			}}
 			ic := icd.ICD{Name: "L", Messages: []icd.Message{canMessage("M", 1, f)}}
-			Expect(icd.Check(ic)).To(BeEmpty())
+			Expect(icd.Check(ic, nil)).To(BeEmpty())
 		},
 		Entry("the largest unsigned integer", payload.Unsigned(math.MaxUint64)),
 		Entry("an integer past a float64", payload.Unsigned(9007199254740993)),

@@ -17,6 +17,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/codec"
 	"github.com/synnaxlabs/x/errors"
@@ -51,13 +52,14 @@ type encoder interface {
 // value binding sends its value as its field. dataTypes holds the data type of each
 // channel that exists. A binding to another channel takes its own data type, or else
 // float64 for a scaled field and the default of its field's kind for any other.
-// newEncoder returns a validation error when wm is not valid, ic lacks the message, wm
-// binds no channels, a binding does not suit its field, or the encoder refuses the
-// bindings.
+// enumerations holds the enumerations that the fields of ic link. newEncoder returns a
+// validation error when wm is not valid, ic lacks the message, wm binds no channels, a
+// binding does not suit its field, or the encoder refuses the bindings.
 func newEncoder(
 	wm icd.WriteMessage,
 	ic icd.ICD,
 	dataTypes map[channel.Key]telem.DataType,
+	enumerations map[enumeration.Key]enumeration.Enumeration,
 ) (encoder, error) {
 	if err := wm.Validate(); err != nil {
 		return nil, err
@@ -82,9 +84,12 @@ func newEncoder(
 	}
 	switch v := p.Variant.(type) {
 	case icd.JSONPayload:
-		return built(codec.NewJSONEncoder(
-			codec.JSONMessage{Name: msg.Name, Payload: v, Bindings: bindings},
-		))
+		return built(codec.NewJSONEncoder(codec.JSONMessage{
+			Name:         msg.Name,
+			Payload:      v,
+			Bindings:     bindings,
+			Enumerations: enumerations,
+		}))
 	case icd.BinaryPayload:
 		return built(codec.NewBinaryEncoder(
 			codec.BinaryMessage{Name: msg.Name, Payload: v, Bindings: bindings},

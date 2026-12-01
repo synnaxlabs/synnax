@@ -641,22 +641,30 @@ var _ = Describe("Resolver", func() {
 					[]channel.Key{modeKey},
 					nil,
 				))
-				Expect(c.ICD(stored.Key)).To(Equal(stored))
+				payloads := MustSucceed(
+					c.Payloads(writeOf(setpoint, bind(temp)), stored.Key, "target"),
+				)
+				Expect(payloads.Channels()).To(Equal(channel.Keys{valueKey}))
 				Expect(c.Channels()).To(Equal(held))
 				Expect(asked).To(HaveExactElements(ConsistOf(valueKey, modeKey)))
 			},
 		)
 
 		It("Should hold a given ICD without retrieving it", func(ctx SpecContext) {
-			given := icd.ICD{Key: uuid.New(), Name: "Given"}
+			given := icd.ICD{
+				Key:      uuid.New(),
+				Name:     "Given",
+				Messages: []icd.Message{setpoint},
+			}
+			wm := writeOf(setpoint, bind(temp))
 			c := MustSucceed(resolver.NewChecker(
 				ctx,
 				db,
-				[]write.Write{writeAt(0, given.Key, writeOf(tagged))},
+				[]write.Write{writeAt(0, given.Key, wm)},
 				nil,
 				map[icd.Key]icd.ICD{given.Key: given},
 			))
-			Expect(c.ICD(given.Key)).To(Equal(given))
+			Expect(c.Payloads(wm, given.Key, "target")).Error().ToNot(HaveOccurred())
 		})
 
 		It("Should return a validation error for an ICD that does not exist", func(
@@ -666,10 +674,13 @@ var _ = Describe("Resolver", func() {
 			c := MustSucceed(resolver.NewChecker(
 				ctx, db, []write.Write{writeAt(0, missing, writeOf(tagged))}, nil, nil,
 			))
-			Expect(c.ICD(missing)).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("icd: ICD %s does not exist", missing)),
-			))
+			Expect(
+				c.Payloads(writeOf(tagged), missing, "target"),
+			).Error().
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("icd: ICD %s does not exist", missing)),
+				))
 		})
 	})
 

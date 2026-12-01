@@ -16,10 +16,12 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/gorp"
 	apiicd "github.com/synnaxlabs/synnax/pkg/api/icd"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
@@ -205,6 +207,69 @@ var _ = Describe("ICD", func() {
 			Expect(res.Problems).To(HaveLen(1))
 			Expect(errors.NewCodec(validate.ErrorProvider()).Decode(res.Problems[0])).
 				To(MatchError("name: name is required"))
+		})
+
+		Describe("Entry values", func() {
+			var halved icd.ICD
+			BeforeEach(func(ctx SpecContext) {
+				valve := []enumeration.Enumeration{
+					{
+						Name: "Valve",
+						Entries: []enumeration.Entry{
+							{Key: "half", Value: 0.5, Name: "Half"},
+						},
+					},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Enumeration.NewWriter(tx).CreateMany(ctx, valve)
+				})).To(Succeed())
+				halved = icd.ICD{Name: "Bus", Messages: []icd.Message{{
+					Name: "Status",
+					Payload: icd.Payload{Variant: icd.JSONPayload{
+						Fields: []icd.JSONField{{Variant: icd.IntegerJSONField{
+							Name: "v", Scale: 1, Pointer: "/v", States: &icd.States{
+								Enumeration: valve[0].Key,
+								Words:       []icd.Word{{Text: "MID", Entry: "half"}},
+							},
+						}}},
+					}},
+				}}}
+			})
+
+			It("Should check the entry values of a field against its enumeration",
+				func(ctx SpecContext) {
+					u := createUser(ctx)
+					grantOn(ctx, u.ResourceID(), access.ActionRetrieve, icdType)
+					grantOn(
+						ctx,
+						u.ResourceID(),
+						access.ActionRetrieve,
+						resource.ID{Type: resource.TypeEnumeration},
+					)
+					res := MustSucceed(check(
+						AuthedCtx(ctx, u),
+						apiicd.CheckRequest{ICD: halved},
+					))
+					Expect(res.Problems).To(HaveLen(1))
+					Expect(errors.NewCodec(validate.ErrorProvider()).
+						Decode(res.Problems[0])).To(MatchError(
+						"messages.0.payload.fields.0.states.words.0.entry: entry " +
+							`"Half" value 0.5 is not a whole number`,
+					))
+				},
+			)
+
+			It("Should leave out an enumeration that the subject cannot retrieve",
+				func(ctx SpecContext) {
+					u := createUser(ctx)
+					grantOn(ctx, u.ResourceID(), access.ActionRetrieve, icdType)
+					res := MustSucceed(check(
+						AuthedCtx(ctx, u),
+						apiicd.CheckRequest{ICD: halved},
+					))
+					Expect(res.Problems).To(BeEmpty())
+				},
+			)
 		})
 
 		It("Should reject a check of an ICD it cannot retrieve", func(ctx SpecContext) {

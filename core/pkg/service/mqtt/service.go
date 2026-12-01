@@ -211,7 +211,7 @@ func readServiceConfig(cfg ServiceConfig) config.ServiceConfig[ReadConfig] {
 		HashReferences:   resolver.hash,
 		CheckReferences:  resolver.checkReferences,
 		DetachReferences: resolver.detachReferences,
-		HashedTables:     []string{"icd"},
+		HashedTables:     icd.HashedTables(),
 		ResolveEntry:     resolver.resolve,
 		ValidateEntry:    (*ReadConfig).Validate,
 	}
@@ -236,7 +236,7 @@ func writeServiceConfig(
 		HashReferences:   resolver.hash,
 		CheckReferences:  resolver.checkReferences,
 		DetachReferences: resolver.detachReferences,
-		HashedTables:     []string{"icd"},
+		HashedTables:     icd.HashedTables(),
 		ResolveEntry:     resolver.resolve,
 		ValidateEntry:    (*WriteConfig).Validate,
 	}

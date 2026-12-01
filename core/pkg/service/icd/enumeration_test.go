@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/x/payload"
+	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -340,5 +341,83 @@ var _ = Describe("Enumeration", func() {
 		stored := retrieveICD(ctx, svc, tx, ic.Key)
 		Expect(wordsOf(stored, 0)).To(BeEmpty())
 		Expect(wordsOf(stored, 1)).To(Equal([]icd.Word{{Text: "Won", Entry: "on"}}))
+	})
+
+	Describe("WordValues", func() {
+		held := func() map[enumeration.Key]enumeration.Enumeration {
+			return map[enumeration.Key]enumeration.Enumeration{valve.Key: valve}
+		}
+
+		It("Should return the value of the entry of each word, in word order", func() {
+			Expect(icd.WordValues(icd.States{
+				Enumeration: valve.Key,
+				Words: []icd.Word{
+					{Text: "OPEN", Entry: "open"},
+					{Text: "SHUT", Entry: "closed"},
+					{Text: "OPENED", Entry: "open"},
+				},
+			}, held())).To(Equal([]float64{1, 0, 1}))
+		})
+
+		It("Should return a validation error for an enumeration that is absent",
+			func() {
+				missing := uuid.New()
+				Expect(icd.WordValues(*states(missing, "open"), held())).
+					Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"enumeration %s does not exist", missing,
+					)),
+				))
+			},
+		)
+
+		It("Should return a validation error for an entry that is absent", func() {
+			Expect(icd.WordValues(*states(valve.Key, "open", "stuck"), held())).
+				Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(
+					ContainSubstring(`enumeration "Valve" has no entry "stuck"`),
+				),
+			))
+		})
+	})
+
+	Describe("Enumerations", func() {
+		It("Should return each enumeration that a field of the ICDs links, by key",
+			func(ctx SpecContext) {
+				pump := create(ctx, enumeration.Enumeration{
+					Name:    "Pump",
+					Entries: []enumeration.Entry{{Key: "on", Value: 1, Name: "On"}},
+				})
+				found := MustSucceed(svc.Enumerations(
+					ctx,
+					tx,
+					plant(
+						float(states(valve.Key, "open")),
+						float(states(pump.Key, "on")),
+					),
+					linked(valve.Key, "closed"),
+				))
+				Expect(found).To(HaveLen(2))
+				Expect(found[valve.Key].Name).To(Equal("Valve"))
+				Expect(found[pump.Key].Entries).To(HaveExactElements(
+					HaveField("Key", "on"),
+				))
+			},
+		)
+
+		It("Should leave out an enumeration that does not exist", func(
+			ctx SpecContext,
+		) {
+			Expect(svc.Enumerations(ctx, tx, linked(uuid.New(), "open"))).
+				To(BeEmpty())
+		})
+
+		It("Should return nothing for ICDs whose fields link none", func(
+			ctx SpecContext,
+		) {
+			Expect(svc.Enumerations(ctx, tx, plant(float(nil)))).To(BeEmpty())
+		})
 	})
 })

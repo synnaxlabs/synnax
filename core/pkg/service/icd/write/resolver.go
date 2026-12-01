@@ -18,6 +18,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	"github.com/synnaxlabs/x/content"
@@ -65,8 +66,8 @@ func NewResolver(icds *icd.Service, channels icdv0.Channels) Resolver {
 
 // NewChecker returns the Checker of writes and of tags, the channels that a task takes
 // beyond the bindings of writes. It holds each ICD from icds or else retrieved through
-// snap, and the channels of the bindings and the tags. An ICD or a channel that does
-// not exist is absent.
+// snap, the enumerations that their fields link, and the channels of the bindings and
+// the tags. An ICD, an enumeration, or a channel that does not exist is absent.
 func (r Resolver) NewChecker(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -100,11 +101,15 @@ func (r Resolver) NewChecker(
 		}
 		maps.Copy(c.icds, found)
 	}
+	var err error
 	if len(channelKeys) > 0 {
-		var err error
 		if c.channels, err = r.channels(ctx, snap, lo.Uniq(channelKeys)); err != nil {
 			return Checker{}, err
 		}
+	}
+	held := slices.Collect(maps.Values(c.icds))
+	if c.enumerations, err = r.icds.Enumerations(ctx, snap, held...); err != nil {
+		return Checker{}, err
 	}
 	return c, nil
 }
@@ -134,7 +139,7 @@ func (r Resolver) Check(
 		if !ok || unfilled(ic, w.Message) {
 			continue
 		}
-		if _, err = newEncoder(w.Message, ic, dataTypes); err != nil {
+		if _, err = newEncoder(w.Message, ic, dataTypes, c.enumerations); err != nil {
 			path := slices.Concat(w.Path, []string{"message"})
 			return validate.PathedError(err, path...)
 		}
@@ -142,23 +147,29 @@ func (r Resolver) Check(
 	return nil
 }
 
-// Checker holds the ICDs and the channels of the writes of one task config, read from
-// one snapshot.
+// Checker holds the ICDs, the enumerations, and the channels of the writes of one task
+// config, read from one snapshot.
 type Checker struct {
-	icds     map[icd.Key]icd.ICD
-	channels map[channel.Key]icdv0.Channel
+	icds         map[icd.Key]icd.ICD
+	enumerations map[enumeration.Key]enumeration.Enumeration
+	channels     map[channel.Key]icdv0.Channel
 }
 
-// ICD returns the ICD with key. It returns a validation error when the ICD does not
-// exist.
-func (c Checker) ICD(key icd.Key) (icd.ICD, error) {
+// Payloads returns the Payloads of wm, a message of the ICD with key that a task sends.
+// name names the sender in each skip description. It returns a validation error when
+// the ICD does not exist, or as NewPayloads does.
+func (c Checker) Payloads(
+	wm icd.WriteMessage,
+	key icd.Key,
+	name string,
+) (*Payloads, error) {
 	ic, ok := c.icds[key]
 	if !ok {
-		return icd.ICD{}, errors.Wrapf(
+		return nil, errors.Wrapf(
 			validate.ErrValidation, "icd: ICD %s does not exist", key,
 		)
 	}
-	return ic, nil
+	return NewPayloads(wm, ic, c.channels, c.enumerations, name)
 }
 
 // Channels returns the channels of the bindings and the tags, by key. A channel that
@@ -199,13 +210,20 @@ func (r Resolver) Hash(
 	if err != nil {
 		return err
 	}
+	enumerations, err := r.icds.Enumerations(
+		ctx, snap, slices.Collect(maps.Values(icds))...,
+	)
+	if err != nil {
+		return err
+	}
 	for _, w := range writes {
 		if w.Framed {
 			if err = icd.HashFraming(h, icds[w.ICD]); err != nil {
 				return err
 			}
 		}
-		if err = icd.HashMessage(h, icds[w.ICD], w.Message.Message); err != nil {
+		err = icd.HashMessage(h, icds[w.ICD], w.Message.Message, enumerations)
+		if err != nil {
 			return err
 		}
 	}

@@ -18,6 +18,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
@@ -52,13 +53,14 @@ type Payloads struct {
 }
 
 // NewPayloads returns the Payloads of wm, the message of ic that a task sends. channels
-// holds the command channels of wm, and name names the sender in each skip description.
-// NewPayloads returns a validation error when a command channel does not exist or wm
-// does not build from ic.
+// holds the command channels of wm, enumerations the enumerations that the fields of ic
+// link, and name names the sender in each skip description. NewPayloads returns a
+// validation error when a command channel does not exist or wm does not build from ic.
 func NewPayloads(
 	wm icd.WriteMessage,
 	ic icd.ICD,
 	channels map[channel.Key]icdv0.Channel,
+	enumerations map[enumeration.Key]enumeration.Enumeration,
 	name string,
 ) (*Payloads, error) {
 	sampled := ChannelBindings(wm)
@@ -84,7 +86,7 @@ func NewPayloads(
 		p.last[i] = []byte{}
 	}
 	var err error
-	if p.encoder, err = newEncoder(wm, ic, dataTypes); err != nil {
+	if p.encoder, err = newEncoder(wm, ic, dataTypes, enumerations); err != nil {
 		return nil, err
 	}
 	return p, nil

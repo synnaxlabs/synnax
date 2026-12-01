@@ -17,6 +17,7 @@ import (
 	"slices"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/x/errors"
 	xjson "github.com/synnaxlabs/x/json"
@@ -53,6 +54,9 @@ type JSONMessage struct {
 	Payload icd.JSONPayload
 	// Bindings name the bound fields, in sample order.
 	Bindings []Binding
+	// Enumerations holds the enumerations that the fields of Payload link, by key. A
+	// word of a field reads and writes the value of its entry.
+	Enumerations map[enumeration.Key]enumeration.Enumeration
 }
 
 // JSON decodes documents that each belong to one of several JSON messages into samples.
@@ -176,7 +180,8 @@ func newJSONMessage(m JSONMessage) (jsonMessage, error) {
 	}
 	msg := jsonMessage{name: m.Name, fields: make([]jsonField, len(fields))}
 	for i, f := range fields {
-		if msg.fields[i], err = newJSONField(f, m.Bindings[i].DataType); err != nil {
+		msg.fields[i], err = newJSONField(f, m.Bindings[i].DataType, m.Enumerations)
+		if err != nil {
 			return jsonMessage{}, errors.Wrapf(err, "field %s", f.Base().Name)
 		}
 	}
@@ -208,7 +213,11 @@ func Converts(k payload.Kind, dt telem.DataType, scaled bool) bool {
 	return false
 }
 
-func newJSONField(f icd.JSONField, dt telem.DataType) (jsonField, error) {
+func newJSONField(
+	f icd.JSONField,
+	dt telem.DataType,
+	enumerations map[enumeration.Key]enumeration.Enumeration,
+) (jsonField, error) {
 	b := f.Base()
 	if err := icd.CheckScale(b.Scale); err != nil {
 		return jsonField{}, errors.Wrap(validate.ErrValidation, err.Error())
@@ -224,7 +233,7 @@ func newJSONField(f icd.JSONField, dt telem.DataType) (jsonField, error) {
 		scale:    b.Scale,
 		offset:   b.Offset,
 	}
-	v, err := field.readVariant(f)
+	v, err := field.readVariant(f, enumerations)
 	if err != nil {
 		return jsonField{}, err
 	}
@@ -277,10 +286,16 @@ func (f *jsonField) readUUIDDefault(d *icd.UUIDDefault) error {
 
 // readVariant sets the kind of f from jf, and the fallback of a timestamp or UUID
 // field. It returns the rest of what the variant sets.
-func (f *jsonField) readVariant(jf icd.JSONField) (jsonVariant, error) {
+func (f *jsonField) readVariant(
+	jf icd.JSONField,
+	enumerations map[enumeration.Key]enumeration.Enumeration,
+) (jsonVariant, error) {
 	f.kind = jf.Type()
-	out := jsonVariant{sample: xjson.Field{DataType: f.dataType, Enums: enumsOf(jf)}}
-	var err error
+	enums, err := enumsOf(jf, enumerations)
+	if err != nil {
+		return jsonVariant{}, err
+	}
+	out := jsonVariant{sample: xjson.Field{DataType: f.dataType, Enums: enums}}
 	switch v := jf.Variant.(type) {
 	case icd.FloatJSONField:
 		out.floatDefault = v.Default
@@ -314,8 +329,27 @@ var (
 	errUntypedDefault = errors.Wrap(errUntyped, "default")
 )
 
-// enumsOf returns the enum labels of jf.
-func enumsOf(jf icd.JSONField) []xjson.Enum {
+// enumsOf returns the enum labels of jf: each word of its states with the value of its
+// entry from enumerations, in word order, or else its enum values. It returns the error
+// of icd.WordValues.
+func enumsOf(
+	jf icd.JSONField,
+	enumerations map[enumeration.Key]enumeration.Enumeration,
+) ([]xjson.Enum, error) {
+	if st := icd.StatesOf(jf); st != nil {
+		values, err := icd.WordValues(*st, enumerations)
+		if err != nil {
+			return nil, errors.Wrap(err, "states")
+		}
+		return lo.Map(st.Words, func(w icd.Word, i int) xjson.Enum {
+			return xjson.NewEnum(w.Text, values[i])
+		}), nil
+	}
+	return enumValuesOf(jf), nil
+}
+
+// enumValuesOf returns the enum labels of the enum values of jf.
+func enumValuesOf(jf icd.JSONField) []xjson.Enum {
 	switch v := jf.Variant.(type) {
 	case icd.FloatJSONField:
 		return lo.Map(v.EnumValues, func(e payload.FloatEntry, _ int) xjson.Enum {
