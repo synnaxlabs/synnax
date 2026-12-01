@@ -1611,6 +1611,70 @@ describe("Kafka read form", () => {
       ).toEqual([temp]);
     });
 
+    it("should index a new read of a held message by the time field that the message gains while the add saves", async () => {
+      const rec = await createRpmRecord();
+      const untimed: icd.Message = {
+        key: uuid.create(),
+        name: "fault",
+        payload: {
+          format: "json",
+          match: { type: "present", pointer: "/fault" },
+          fields: [createField("fault", "float")],
+        },
+      };
+      const { draft, dev } = await renderRead({
+        records: [rec],
+        beforeRender: async () =>
+          await client.icds.dispatch(
+            rec.icd,
+            icd.insert({
+              path: ["messages"],
+              value: untimed,
+              after: rec.messages[0].message,
+            }),
+          ),
+      });
+      const { held, release } = holdBatches(client);
+      const dialog = await openAddData(dev, {
+        data: sampleOf(
+          createKind("/rpm"),
+          withState(createKind("/fault"), ["OK", "TRIP"]),
+        ),
+      });
+      await waitFor(() => expect(messageOf("pump")).toMatch(/^fault of format/));
+      fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
+      fireEvent.click(dialog.getByRole("button", { name: /^Add \d+ fields?$/ }));
+      await waitFor(() => expect(held).toHaveBeenCalled());
+      // One change, so the form holds the time field once the marker shows.
+      const time = createTimeField();
+      await client.icds.dispatch(rec.icd, [
+        icd.insert({
+          path: ["messages", untimed.key, "payload", "fields"],
+          value: time,
+        }),
+        icd.insert({
+          path: ["messages", rec.messages[0].message, "payload", "fields"],
+          value: createField("marker", "float"),
+        }),
+      ]);
+      await screen.findByRole("treeitem", { name: /^marker/ });
+      release();
+      const [record] = await waitFor(async () => {
+        const next = await retrieveRecords(draft.key);
+        expect(next[0].messages).toHaveLength(2);
+        return next;
+      });
+      const [, read] = record.messages;
+      expect(read.index).toBe(time.key);
+      expect(read.bindings.map(({ field }) => field)).toContain(time.key);
+      const { messages } = await client.icds.retrieve(rec.icd);
+      const message = messages.find(({ key }) => key === untimed.key);
+      if (message == null) throw new Error("The fault message is gone");
+      expect(
+        ICD.jsonFields(message).filter(({ pointer }) => pointer === "/time"),
+      ).toEqual([time]);
+    });
+
     it("should read a message of the ICD of a record that fits a new kind", async () => {
       const rec = await createRpmRecord();
       const fault = createFault(rec.messages[0].message);
