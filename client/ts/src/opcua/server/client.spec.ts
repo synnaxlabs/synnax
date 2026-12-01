@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id, TimeStamp, uuid } from "@synnaxlabs/x";
+import { DataType, id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
@@ -61,6 +61,21 @@ describe("OPC UA server", async () => {
           connection: { endpoint: "http://localhost:4840" },
         }),
       ).rejects.toSatisfy(ValidationError.matches);
+    });
+    it("should apply a dispatch sent right after the create", async () => {
+      const key = uuid.create();
+      const created = client.opcua.servers.create(
+        { key, rack: rack.key, name: "PLC", connection: { endpoint: ENDPOINT } },
+        { onOptimistic: async () => await sleep.sleep(TimeSpan.milliseconds(50)) },
+      );
+      const renamed = client.opcua.servers.dispatch(
+        key,
+        opcua.server.set({ path: ["name"], value: "Right after" }),
+      );
+      await created;
+      await renamed;
+      const retrieved = await client.opcua.servers.retrieve({ key });
+      expect(retrieved.name).toBe("Right after");
     });
     it("should refuse a server whose key exists", async () => {
       const s = await create();

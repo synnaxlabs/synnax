@@ -21,11 +21,11 @@ Covers multiple device types: analog read (cDAQ module), digital read
 
 import ctypes
 import os
+import platform
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-import nidaqmx.system
 import nisyscfg
 
 import synnax as sy
@@ -43,6 +43,30 @@ from tests.driver.task import (
 
 # The scan task polls every 5s. 30s gives ~5 cycles of margin under CI load.
 _STATUS_TIMEOUT = 30 * sy.TimeSpan.SECOND
+
+
+def _reset_device(name: str) -> None:
+    """Resets an NI-DAQmx device, as DAQmxResetDevice does.
+
+    :raises RuntimeError: If NI-DAQmx returns an error status.
+    """
+    windows = platform.system() == "Windows"
+    lib = ctypes.CDLL("nicaiu.dll" if windows else "libnidaqmx.so.1")
+    lib.DAQmxResetDevice.argtypes = [ctypes.c_char_p]
+    lib.DAQmxResetDevice.restype = ctypes.c_int32
+    status = lib.DAQmxResetDevice(name.encode())
+    if status >= 0:
+        return
+    lib.DAQmxGetExtendedErrorInfo.argtypes = [ctypes.c_char_p, ctypes.c_uint32]
+    lib.DAQmxGetExtendedErrorInfo.restype = ctypes.c_int32
+    # A zero buffer size returns the size the message needs.
+    size = lib.DAQmxGetExtendedErrorInfo(None, 0)
+    message = ctypes.create_string_buffer(size)
+    lib.DAQmxGetExtendedErrorInfo(message, len(message))
+    raise RuntimeError(
+        f"DAQmxResetDevice({name}) failed with status {status}: "
+        f"{message.value.decode(errors='replace')}"
+    )
 
 
 def _export_ni_config() -> str:
@@ -259,7 +283,7 @@ class _NIReadDisconnectMixin[ReadTaskT: ReadTask](ReadTaskCase[ReadTaskT]):
         self.assert_sample_count(task=tsk)
 
         self.log(f"Test 2 - Reset {dev} via DAQmxResetDevice")
-        nidaqmx.system.Device(dev).reset_device()
+        _reset_device(dev)
 
         self.log("Test 3 - Assert samples resume after reset")
         self.assert_sample_count(task=tsk, strict=False)
@@ -372,7 +396,7 @@ class _NIWriteDisconnectMixin[TaskT: Task](WriteTaskCase[TaskT]):
             )
 
         self.log(f"Test 2 - Reset {dev} via DAQmxResetDevice")
-        nidaqmx.system.Device(dev).reset_device()
+        _reset_device(dev)
 
         self.log("Test 3 - Send commands after reset")
         with tsk.run():

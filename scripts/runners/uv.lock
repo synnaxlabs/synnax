@@ -128,26 +128,8 @@ wheels = [
 ]
 
 [package.optional-dependencies]
-ce = [
-    { name = "mypy-boto3-ce" },
-]
-cloudwatch = [
-    { name = "mypy-boto3-cloudwatch" },
-]
-ec2 = [
-    { name = "mypy-boto3-ec2" },
-]
 iam = [
     { name = "mypy-boto3-iam" },
-]
-pricing = [
-    { name = "mypy-boto3-pricing" },
-]
-secretsmanager = [
-    { name = "mypy-boto3-secretsmanager" },
-]
-ssm = [
-    { name = "mypy-boto3-ssm" },
 ]
 
 [[package]]
@@ -1051,20 +1033,6 @@ wheels = [
 ]
 
 [[package]]
-name = "pyjwt"
-version = "2.15.1"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/43/ea/5194e52748b0da83d71e082d75496eaec6e58f419f5e184786ded517e6a9/pyjwt-2.15.1.tar.gz", hash = "sha256:4f259e80cdfb6b3fc18a7de51fd1ef9ec79652f25019bae68975ca2468a34df8", size = 121252, upload-time = "2026-09-28T18:40:42.598Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/50/ca/44de4e75f8aadc457f0634be3b542815078ded46dca30efb960edeecad6e/pyjwt-2.15.1-py3-none-any.whl", hash = "sha256:42d59d631f7768a1028a64c7ff581a9bf7519804daf91fc5b6c56e30eec5e193", size = 33860, upload-time = "2026-09-28T18:40:41.429Z" },
-]
-
-[package.optional-dependencies]
-crypto = [
-    { name = "cryptography" },
-]
-
-[[package]]
 name = "pytest"
 version = "9.2.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1215,51 +1183,61 @@ version = "0.0.0"
 source = { virtual = "." }
 dependencies = [
     { name = "boto3" },
+    { name = "botocore" },
     { name = "certifi" },
+    { name = "cryptography" },
     { name = "mypy-boto3-ce" },
     { name = "mypy-boto3-cloudwatch" },
     { name = "mypy-boto3-ec2" },
     { name = "mypy-boto3-pricing" },
     { name = "mypy-boto3-secretsmanager" },
     { name = "mypy-boto3-ssm" },
+    { name = "numpy" },
     { name = "psutil" },
-    { name = "pyjwt", extra = ["crypto"] },
     { name = "synnax" },
+    { name = "synnax-freighter" },
 ]
 
 [package.dev-dependencies]
 dev = [
-    { name = "boto3-stubs", extra = ["ce", "cloudwatch", "ec2", "iam", "pricing", "secretsmanager", "ssm"] },
+    { name = "boto3-stubs", extra = ["iam"] },
+    { name = "cryptography" },
     { name = "mypy" },
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "ruff" },
     { name = "types-psutil" },
+    { name = "websockets" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "boto3", specifier = ">=1.44,<2" },
+    { name = "botocore", specifier = ">=1.44,<2" },
     { name = "certifi", specifier = ">=2026.10.23,<2027" },
+    { name = "cryptography", specifier = ">=50.0.2,<51" },
     { name = "mypy-boto3-ce", specifier = ">=1.44,<2" },
     { name = "mypy-boto3-cloudwatch", specifier = ">=1.44,<2" },
     { name = "mypy-boto3-ec2", specifier = ">=1.43,<2" },
     { name = "mypy-boto3-pricing", specifier = ">=1.44,<2" },
     { name = "mypy-boto3-secretsmanager", specifier = ">=1.44,<2" },
     { name = "mypy-boto3-ssm", specifier = ">=1.44,<2" },
+    { name = "numpy", specifier = ">=2.5.5,<3" },
     { name = "psutil", specifier = ">=7.2,<8" },
-    { name = "pyjwt", extras = ["crypto"], specifier = ">=2.15,<3" },
     { name = "synnax", specifier = ">=0.62,<0.63" },
+    { name = "synnax-freighter", specifier = ">=0.62,<0.63" },
 ]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "boto3-stubs", extras = ["ec2", "ssm", "ce", "cloudwatch", "pricing", "secretsmanager", "iam"], specifier = ">=1.44,<2" },
+    { name = "boto3-stubs", extras = ["iam"], specifier = ">=1.44,<2" },
+    { name = "cryptography", specifier = ">=50.0.2,<51" },
     { name = "mypy", specifier = ">=2.4.1,<3" },
     { name = "pytest", specifier = ">=9.2.0,<10" },
     { name = "pytest-cov", specifier = ">=7.1.0,<8" },
     { name = "ruff", specifier = ">=0.17.6,<1" },
     { name = "types-psutil", specifier = ">=7.2.2.20261111,<8" },
+    { name = "websockets", specifier = ">=17.4,<18" },
 ]
 
 [[package]]

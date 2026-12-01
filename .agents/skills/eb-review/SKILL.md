@@ -6,7 +6,7 @@ description: >-
   back and review your changes, to check whether an approach holds up, or to audit a
   plan before implementing it. Runs nine fixed lenses: complexity cost, naming,
   anti-patterns, hackiness, structural avoidance, performance, new patterns, test
-  pinning, and robustness, plus area lenses for the code touched (React). Not a
+  pinning, and robustness, plus area lenses for the code touched (React, UI). Not a
   correctness review; `code-review` owns that.
 ---
 
@@ -72,9 +72,10 @@ Some areas have their own lenses in `areas/<area>.md`, next to this file. When t
 touches an area, read its file and run every lens in it after the nine base lenses. The
 same fix authority and report rules apply.
 
-| Area  | Touches                                     | File             |
-| ----- | ------------------------------------------- | ---------------- |
-| React | Any `.tsx` component or `use*` hook changed | `areas/react.md` |
+| Area  | Touches                                                   | File             |
+| ----- | --------------------------------------------------------- | ---------------- |
+| React | Any `.tsx` component or `use*` hook changed               | `areas/react.md` |
+| UI    | How the Console, Pluto, Lyra, or the sites look or behave | `areas/ui.md`    |
 
 ## Fix authority
 

@@ -31,9 +31,10 @@ import (
 // Retarget fails with a validation error when a key moves to itself, when a reference
 // that holds a moved key has no Retarget, when a holder's key would change, when it
 // would rewrite more entries than the DB's MaxDeleteSize, or when a rewritten holder
-// fails its write check. It fails with query.ErrNotFound when a key or its target does
-// not exist. It waits for each reference's index to populate, or for ctx to end, and
-// fails with ErrIndexInvalid if one failed to populate.
+// fails its write check. It fails with the error of a reference's Retarget, and with
+// query.ErrNotFound when a key or its target does not exist. It waits for each
+// reference's index to populate, or for ctx to end, and fails with ErrIndexInvalid if
+// one failed to populate.
 func (t *Table[K, E]) Retarget(
 	ctx context.Context,
 	tx Tx,
@@ -105,7 +106,9 @@ func (t *Table[K, E]) retarget(
 		return err
 	}
 	for _, ref := range refs {
-		t.references[ref].retargetTargets(&e, moves)
+		if err = t.references[ref].retargetTargets(ctx, tx, &e, moves); err != nil {
+			return err
+		}
 	}
 	if e.GorpKey() != pk {
 		return errors.Wrapf(

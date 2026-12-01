@@ -114,6 +114,34 @@ class TestServerClient:
         assert retrieved.name == "Moved"
         assert retrieved.unresolved == [unresolved]
 
+    def test_dispatch_resolve(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should move a parked write into the writes at the resolved node."""
+        created = client.opcua.servers.create(new_server(rack))
+        ch = new_command_channel(client)
+        unresolved = opcua.server.WriteUnresolved(
+            key=str(ch.key), node="ns=2;s=Valve", channel=ch.key
+        )
+        client.opcua.servers.dispatch(
+            created.key,
+            [
+                opcua.server.set(
+                    opcua.server.SetPayload(
+                        path=["unresolved"], value=[unresolved.model_dump(mode="json")]
+                    )
+                ),
+                opcua.server.resolve(
+                    opcua.server.ResolvePayload(
+                        key=str(ch.key),
+                        from_="ns=2;s=Valve",
+                        node="nsu=urn:plc;s=Valve",
+                    )
+                ),
+            ],
+        )
+        retrieved = client.opcua.servers.retrieve(created.key)
+        assert retrieved.unresolved == []
+        assert [w.node for w in retrieved.writes] == ["nsu=urn:plc;s=Valve"]
+
     def test_dispatch_invalid(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should reject an unresolved binding that names its namespace by URI."""
         created = client.opcua.servers.create(new_server(rack))

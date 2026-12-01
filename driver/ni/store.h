@@ -110,6 +110,12 @@ struct Resource<synnax::ni::chassis::Chassis> {
     /// @brief the member of synnax::ni::Client that holds the client of the resource.
     static constexpr auto client = &synnax::ni::Client::chassis;
 
+    /// @brief returns the serial number of c, or nothing on simulated hardware.
+    static std::optional<std::string> serial(const synnax::ni::chassis::Chassis &c) {
+        if (c.serial.empty()) return std::nullopt;
+        return c.serial;
+    }
+
     /// @brief sets the owner and the details of status from the resource, replacing
     /// the details it held.
     static void set_owner(Status &status, const synnax::ni::chassis::Chassis &c) {
@@ -130,6 +136,11 @@ struct Resource<synnax::ni::device::Device> {
     using Status = synnax::ni::device::Status;
     /// @brief the member of synnax::ni::Client that holds the client of the resource.
     static constexpr auto client = &synnax::ni::Client::devices;
+
+    /// @brief returns the serial number of d, or nothing on simulated hardware.
+    static std::optional<std::string> serial(const synnax::ni::device::Device &d) {
+        return d.serial;
+    }
 
     /// @brief sets the owner and the details of status from the resource, and keeps
     /// whether the device is connected.
@@ -155,7 +166,7 @@ public:
     explicit Store(std::shared_ptr<synnax::Synnax> client): client(std::move(client)) {}
 
     [[nodiscard]] std::string match_key(const D &resource) const override {
-        return resource.serial.empty() ? resource.resource_name : resource.serial;
+        return R::serial(resource).value_or(resource.resource_name);
     }
 
     [[nodiscard]] D merge_identity(D stored, const D &found) const override {
@@ -172,10 +183,10 @@ public:
 
     std::pair<std::optional<D>, x::errors::Error> find(const D &found) override {
         typename R::Where where;
-        if (found.serial.empty())
-            where.resource_name = found.resource_name;
+        if (const auto serial = R::serial(found); serial.has_value())
+            where.serial = *serial;
         else
-            where.serial = found.serial;
+            where.resource_name = found.resource_name;
         auto [matches, err] = this->resources().retrieve(
             where,
             typename R::RetrieveOptions{.include_status = true}
