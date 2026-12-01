@@ -39,11 +39,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPIArc(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Arc Suite", SuiteConfig())
 }
 
@@ -65,7 +67,7 @@ var (
 	// The routes, bound as the API layer binds them.
 	create     freighter.UnaryHandler[apiarc.CreateRequest, apiarc.CreateResponse]
 	del        freighter.UnaryHandler[apiarc.DeleteRequest, struct{}]
-	dispatch   freighter.UnaryHandler[apiarc.DispatchRequest, struct{}]
+	dispatch   freighter.UnaryHandler[apiarc.DispatchRequest, apiarc.DispatchResponse]
 	updateTask freighter.UnaryHandler[
 		apiarc.UpdateTaskRequest,
 		apiarc.UpdateTaskResponse,
@@ -76,7 +78,7 @@ var (
 	]
 	dispatchDirectory freighter.UnaryHandler[
 		apiarc.DispatchDirectoryRequest,
-		struct{},
+		apiarc.DispatchDirectoryResponse,
 	]
 	deleteDirectory freighter.UnaryHandler[apiarc.DeleteDirectoryRequest, struct{}]
 	retrieve        freighter.UnaryHandler[

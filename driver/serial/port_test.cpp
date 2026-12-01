@@ -98,6 +98,10 @@ TEST_F(PtyTest, ReadsAndWritesFromDifferentThreads) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
     });
+    x::defer::defer join([&] {
+        running = false;
+        if (reader.joinable()) reader.join();
+    });
     for (int i = 0; i < 5; i++) {
         {
             std::lock_guard lock(mu);

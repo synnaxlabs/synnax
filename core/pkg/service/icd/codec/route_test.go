@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"os"
 	"strconv"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -20,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/codec"
 	xjson "github.com/synnaxlabs/x/json"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // routeTable is testdata/routes.json, which the Console's route spec also reads.
@@ -33,13 +35,17 @@ type routeGroup struct {
 	Cases       []routeCase      `json:"cases"`
 }
 
-// routeCase is a document, the pointers of the fields that inference gives it, and the
-// message that it belongs to. Unmatched is true when it belongs to no message.
+// routeCase is a document, the pointers of the fields and containers that inference
+// gives it, and the message that it belongs to. Unmatched is true when it belongs to no
+// message. Matches names the two messages whose rules it meets, when the Core refuses
+// it.
 type routeCase struct {
-	Document  json.RawMessage `json:"document"`
-	Fields    []string        `json:"fields"`
-	Message   string          `json:"message"`
-	Unmatched bool            `json:"unmatched"`
+	Document   json.RawMessage `json:"document"`
+	Fields     []string        `json:"fields"`
+	Containers []string        `json:"containers"`
+	Message    string          `json:"message"`
+	Unmatched  bool            `json:"unmatched"`
+	Matches    []string        `json:"matches"`
 }
 
 var _ = Describe("Routes", func() {
@@ -61,10 +67,23 @@ var _ = Describe("Routes", func() {
 			dec := MustSucceed(codec.NewJSON(messages))
 			for k, c := range g.Cases {
 				By("case " + strconv.Itoa(k))
-				m, ok := decode(dec, c.Document, newSamples(messages))
-				Expect(ok).To(Equal(!c.Unmatched))
-				if ok {
-					Expect(messages[m].Name).To(Equal(c.Message))
+				if len(c.Matches) > 0 {
+					Expect(dec.Decode(
+						c.Document,
+						newSamples(messages),
+					)).Error().To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring(
+							"document matches messages %s",
+							strings.Join(c.Matches, " and "),
+						)),
+					))
+				} else {
+					m, ok := decode(dec, c.Document, newSamples(messages))
+					Expect(ok).To(Equal(!c.Unmatched))
+					if ok {
+						Expect(messages[m].Name).To(Equal(c.Message))
+					}
 				}
 				shapes, _ := xjson.Infer(
 					[]xjson.Document{{Source: "s", Data: c.Document}},
@@ -72,9 +91,10 @@ var _ = Describe("Routes", func() {
 				Expect(shapes).To(HaveLen(1))
 				pointers := lo.Map(
 					shapes[0].Fields,
-					func(f xjson.InferredField, _ int) string { return f.Pointer.String() },
+					func(f xjson.InferredField, _ int) string { return f.Pointer },
 				)
 				Expect(pointers).To(ConsistOf(c.Fields))
+				Expect(shapes[0].Containers).To(ConsistOf(c.Containers))
 			}
 		},
 		groups,

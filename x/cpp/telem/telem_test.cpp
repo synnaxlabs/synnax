@@ -747,6 +747,13 @@ TEST(RateTests, testJSON) {
     EXPECT_EQ(j.get<Rate>(), r);
 }
 
+/// @brief it should convert to a protobuf double in Hz and round-trip back.
+TEST(RateTests, testProto) {
+    const Rate r(50);
+    EXPECT_EQ(r.to_proto(), 50.0);
+    EXPECT_EQ(Rate::from_proto(r.to_proto()), r);
+}
+
 class DataTypeTests : public ::testing::Test {};
 
 struct TypeTestCase {
@@ -824,7 +831,6 @@ TEST(DataTypeTests, testIsVariable) {
 
 /// @brief it should check if a data type matches a set of types.
 TEST(DataTypeTests, testMatches) {
-    const auto empty = UNKNOWN_T;
     const auto dt = FLOAT32_T;
 
     const std::vector types = {FLOAT32_T, FLOAT64_T};

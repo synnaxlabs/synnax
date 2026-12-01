@@ -46,7 +46,7 @@ func NewMemberIndex[K gorp.Key, E gorp.Entry[K]](
 
 // SiblingError returns err as a validation error that names the kind of the holder of
 // the name when err is a clash of sibling names, and returns err unchanged otherwise.
-// The gorp.UniqueError of the clash stays in the chain of the error.
+// errors.As finds the gorp.UniqueError of the clash in the error.
 func SiblingError(err error) error {
 	var clash gorp.UniqueError
 	if !errors.As(err, &clash) {

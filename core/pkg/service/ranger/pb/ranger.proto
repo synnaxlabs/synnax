@@ -21,9 +21,10 @@ option go_package = "github.com/synnaxlabs/synnax/pkg/service/ranger/pb";
 
 // Stage is where a range stands against the current time.
 enum Stage {
-  STAGE_TO_DO = 0;
-  STAGE_IN_PROGRESS = 1;
-  STAGE_COMPLETED = 2;
+  STAGE_UNSPECIFIED = 0;
+  STAGE_TO_DO = 1;
+  STAGE_IN_PROGRESS = 2;
+  STAGE_COMPLETED = 3;
 }
 
 // Range is a user-defined region of time in the Synnax cluster. Ranges act as a method

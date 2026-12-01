@@ -25,6 +25,14 @@
 
 namespace driver::common {
 namespace {
+/// @brief the status details of a resource.
+struct Details {
+    bool connected = false;
+};
+
+/// @brief the status of a resource.
+using Status = synnax::status::Status<Details>;
+
 /// @brief a resource with an identity group (rack, serial, model) and a configuration
 /// group (name, identifier).
 struct Resource {
@@ -34,7 +42,7 @@ struct Resource {
     std::string serial;
     std::string model;
     std::string identifier;
-    std::optional<synnax::status::Status<>> status;
+    std::optional<Status> status;
 
     [[nodiscard]] x::json::json to_json() const {
         return {
@@ -107,10 +115,11 @@ struct FakeStore final : Store<Resource> {
         return x::errors::NIL;
     }
 
-    x::errors::Error update_identity(const Resource &resource) override {
+    x::errors::Error
+    update_identity(const Resource &, const Resource &merged) override {
         if (this->during_update) this->during_update();
         if (this->update_err) return this->update_err;
-        this->identity_updates.push_back(resource);
+        this->identity_updates.push_back(merged);
         return x::errors::NIL;
     }
 
@@ -200,6 +209,19 @@ TEST(Sync, MarksMissingHardwareDisconnected) {
         synnax::status::VARIANT_WARNING
     );
     ASSERT_EQ(store->statuses.at(0).status.value().message, "Device disconnected");
+    ASSERT_FALSE(store->statuses.at(0).status.value().details.connected);
+}
+
+/// @brief it should mark hardware connected while a scan finds it, and not connected
+/// once a scan no longer finds it.
+TEST(Sync, SetsConnectedFromLatestScan) {
+    auto [sync, store] = new_sync();
+    ASSERT_NIL(sync->sync({found("01A")}));
+    ASSERT_TRUE(store->statuses.at(0).status.value().details.connected);
+    ASSERT_NIL(sync->sync({}));
+    ASSERT_FALSE(store->statuses.at(0).status.value().details.connected);
+    ASSERT_NIL(sync->sync({found("01A")}));
+    ASSERT_TRUE(store->statuses.at(0).status.value().details.connected);
 }
 
 /// @brief it should move hardware from another rack whose status stays unchanged for
@@ -208,7 +230,7 @@ TEST(Sync, TakesOverStaleHardwareFromAnotherRack) {
     auto stored = found("01A");
     stored.key = "key-01A";
     stored.rack = 2;
-    stored.status = synnax::status::Status<>{.time = x::telem::TimeStamp::now()};
+    stored.status = Status{.time = x::telem::TimeStamp::now()};
     auto [sync, store] = new_sync({stored}, x::telem::TimeSpan(0));
     ASSERT_NIL(sync->sync({found("01A")}));
     ASSERT_TRUE(store->identity_updates.empty());
@@ -222,7 +244,7 @@ TEST(Sync, KeepsHardwareOnAnActiveRack) {
     auto stored = found("01A");
     stored.key = "key-01A";
     stored.rack = 2;
-    stored.status = synnax::status::Status<>{
+    stored.status = Status{
         .time = x::telem::TimeStamp::now() - TAKEOVER_THRESHOLD * 2,
     };
     auto [sync, store] = new_sync({stored}, x::telem::TimeSpan(0));
@@ -276,7 +298,7 @@ TEST(Sync, KeepsLastSeenTimeOfMissingHardware) {
     auto stored = found("01A");
     stored.key = "key-01A";
     const auto last_seen = x::telem::TimeStamp::now() - x::telem::SECOND * 60;
-    stored.status = synnax::status::Status<>{.time = last_seen};
+    stored.status = Status{.time = last_seen};
     auto [sync, store] = new_sync({stored});
     ASSERT_NIL(sync->sync({}));
     ASSERT_EQ(store->statuses.at(0).status.value().time, last_seen);
@@ -286,7 +308,7 @@ TEST(Sync, KeepsLastSeenTimeOfMissingHardware) {
 TEST(Sync, KeepsScannerStatus) {
     auto [sync, store] = new_sync();
     auto res = found("01A");
-    res.status = synnax::status::Status<>{
+    res.status = Status{
         .variant = synnax::status::VARIANT_WARNING,
         .message = "Failed to connect",
     };
@@ -296,6 +318,7 @@ TEST(Sync, KeepsScannerStatus) {
         synnax::status::VARIANT_WARNING
     );
     ASSERT_EQ(store->statuses.at(0).status.value().message, "Failed to connect");
+    ASSERT_TRUE(store->statuses.at(0).status.value().details.connected);
 }
 
 /// @brief it should keep the stored identity when the identity update fails, and
@@ -316,7 +339,7 @@ TEST(Sync, RetriesFailedTakeover) {
     auto stored = found("01A");
     stored.key = "key-01A";
     stored.rack = 2;
-    stored.status = synnax::status::Status<>{.time = x::telem::TimeStamp::now()};
+    stored.status = Status{.time = x::telem::TimeStamp::now()};
     auto [sync, store] = new_sync({stored}, x::telem::TimeSpan(0));
     ASSERT_NIL(sync->sync({found("01A")}));
     store->update_err = x::errors::Error(x::errors::INTERNAL, "timeout");
@@ -360,7 +383,7 @@ TEST(Sync, DropsResourceSetOnAnotherRack) {
 TEST(Sync, KeepsTrackedStatusOnSet) {
     auto stored = found("01A");
     stored.key = "key-01A";
-    stored.status = synnax::status::Status<>{.message = "Device present"};
+    stored.status = Status{.message = "Device present"};
     auto [sync, store] = new_sync({stored});
     ASSERT_NIL(sync->sync({found("01A")}));
     stored.status.reset();

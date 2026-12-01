@@ -60,13 +60,13 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 }
 
 type CreateRequest struct {
-	LinePlots []lineplot.LinePlot `json:"line_plots" msgpack:"line_plots"`
+	LinePlots []lineplot.LinePlot `json:"line_plots"`
 	// DispatchKey is stamped onto the create broadcasts so the sender skips its echo.
-	DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+	DispatchKey string `json:"dispatch_key"`
 }
 
 type CreateResponse struct {
-	LinePlots []lineplot.LinePlot `json:"line_plots" msgpack:"line_plots"`
+	LinePlots []lineplot.LinePlot `json:"line_plots"`
 }
 
 // Create creates the line plots. It returns an error wrapping validate.ErrValidation
@@ -138,7 +138,7 @@ func (s *Service) Retrieve(
 }
 
 type DeleteRequest struct {
-	Keys []lineplot.Key `json:"keys" msgpack:"keys"`
+	Keys []lineplot.Key `json:"keys"`
 }
 
 // Delete deletes the line plots with the given keys. A key that matches no line plot

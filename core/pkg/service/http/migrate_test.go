@@ -31,6 +31,7 @@ import (
 	v2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v3"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	xhttp "github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -57,6 +58,8 @@ var _ = Describe("Task migration", func() {
 			DB:      db,
 			Channel: channelSvc,
 			ICD:     icds,
+			Status:  statusSvc,
+			Secret:  secretSvc,
 		}))
 		Expect(gorp.NewCreate[v2.Key, v2.Task]().Entry(&t).Exec(ctx, db)).
 			To(Succeed())
@@ -148,10 +151,10 @@ var _ = Describe("Task migration", func() {
 			var cfg http.ReadConfig
 			Expect(MustSucceed(svc.Read.Read(ctx, db, t.Key)).Unmarshal(&cfg)).
 				To(Succeed())
-			Expect(cfg.Endpoints[0].Headers).To(Equal([]http.Header{
+			Expect(cfg.Endpoints[0].Headers).To(Equal([]xhttp.Header{
 				{Name: "Accept", Value: "application/json"},
 			}))
-			Expect(cfg.Endpoints[0].QueryParams).To(Equal([]http.QueryParam{
+			Expect(cfg.Endpoints[0].QueryParams).To(Equal([]xhttp.QueryParam{
 				{Parameter: "limit", Value: ""},
 			}))
 		},
@@ -175,6 +178,8 @@ var _ = Describe("ICDMigration", func() {
 			DB:      db,
 			Channel: channelSvc,
 			ICD:     icdSvc,
+			Status:  statusSvc,
+			Secret:  secretSvc,
 		}))
 		names, asked = map[uuid.UUID]string{}, nil
 		var core zapcore.Core
@@ -359,6 +364,8 @@ var _ = Describe("WriteICDMigration", func() {
 			DB:      db,
 			Channel: channelSvc,
 			ICD:     icdSvc,
+			Status:  statusSvc,
+			Secret:  secretSvc,
 		}))
 		names, asked = map[uuid.UUID]string{}, nil
 		var core zapcore.Core

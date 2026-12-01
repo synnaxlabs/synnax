@@ -61,13 +61,13 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 
 type (
 	CreateRequest struct {
-		Tables []table.Table `json:"tables" msgpack:"tables"`
+		Tables []table.Table `json:"tables"`
 		// DispatchKey is stamped onto the create broadcasts so the sender skips its
 		// echo.
-		DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+		DispatchKey string `json:"dispatch_key"`
 	}
 	CreateResponse struct {
-		Tables []table.Table `json:"tables" msgpack:"tables"`
+		Tables []table.Table `json:"tables"`
 	}
 )
 
@@ -141,7 +141,7 @@ func (s *Service) Retrieve(
 }
 
 type DeleteRequest struct {
-	Keys []table.Key `json:"keys" msgpack:"keys"`
+	Keys []table.Key `json:"keys"`
 }
 
 // Delete deletes the tables with the given keys. A key that matches no table is

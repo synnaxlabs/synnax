@@ -925,6 +925,7 @@ TEST(HTTPWriteTask, NaNReportsWarningAndKeepsRunning) {
         pipeline::testutil::simple_streamer_factory({1}, reads)
     );
     ASSERT_TRUE(write_task.start("start", cancel));
+    x::defer::defer stop_task([&] { write_task.stop("stop", true); });
 
     ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
         [&] { return server.received_requests().size(); },
@@ -1027,7 +1028,7 @@ TEST(HTTPWriteTask, EndpointHeaders) {
     cfg.auto_start = false;
 
     auto ep = endpoint("POST", "/api/control", 1);
-    ep.headers = std::vector<::synnax::http::Header>{{"X-Custom", "test-val"}};
+    ep.headers = std::vector<::x::http::Header>{{"X-Custom", "test-val"}};
 
     cfg.endpoints = {ep};
 
@@ -1065,7 +1066,7 @@ TEST(HTTPWriteTask, EndpointQueryParams) {
     cfg.auto_start = false;
 
     auto ep = endpoint("POST", "/api/control", 1);
-    ep.query_params = std::vector<::synnax::http::QueryParam>{
+    ep.query_params = std::vector<::x::http::QueryParam>{
         {"key", "abc"},
         {"verbose", "true"}
     };
@@ -1250,6 +1251,7 @@ TEST(HTTPWriteTask, ClientErrorStopsTaskAfterOtherEndpoints) {
         pipeline::testutil::simple_streamer_factory({1, 2}, reads)
     );
     ASSERT_TRUE(write_task.start("start", cancel));
+    x::defer::defer stop_task([&] { write_task.stop("stop", true); });
 
     ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
         [&] {
@@ -1277,7 +1279,6 @@ TEST(HTTPWriteTask, ClientErrorStopsTaskAfterOtherEndpoints) {
         bodies_for_path(reqs, "/api/good"),
         (std::vector<std::string>{R"({"value":3})", R"({"value":4})"})
     );
-    write_task.stop("stop", true);
 }
 
 /// @brief when all endpoints return critical errors, no retry should occur.

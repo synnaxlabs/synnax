@@ -38,10 +38,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	ethercatmaster "github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
+	ethercatslave "github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	groupv0 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
+	httpserver "github.com/synnaxlabs/synnax/pkg/service/http/server"
 	httpv2 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v2"
 	httpv3 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v3"
 	httpv4 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v4"
@@ -49,14 +52,18 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
+	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	kafkav0 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v0"
 	kafkav1 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v1"
+	labjackdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	lineplotversions "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions"
 	lineplotv0 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	logv0 "github.com/synnaxlabs/synnax/pkg/service/log/versions/v0"
+	modbusserver "github.com/synnaxlabs/synnax/pkg/service/modbus/server"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	svcnode "github.com/synnaxlabs/synnax/pkg/service/node"
@@ -76,6 +83,7 @@ import (
 	schematicv0 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/sift"
+	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/table"
 	tablev0 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v0"
@@ -86,11 +94,14 @@ import (
 	taskv3 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v3"
 	taskv4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	userv0 "github.com/synnaxlabs/synnax/pkg/service/user/versions/v0"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/spatial"
@@ -248,7 +259,7 @@ var _ = Describe("Layer", func() {
 	})
 
 	DescribeTable(
-		"Should publish NI resource changes on signal channels",
+		"Should publish device resource changes on signal channels",
 		func(
 			ctx SpecContext,
 			name string,
@@ -275,7 +286,7 @@ var _ = Describe("Layer", func() {
 						SendOpenAck: true,
 					},
 				))
-				requests, responses := confluence.Attach(streamer, 2)
+				requests, responses := confluencetestutil.Attach(streamer, 2)
 				sCtx, cancel := signal.Isolated()
 				shutdown := signal.NewHardShutdown(sCtx, cancel)
 				streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -287,8 +298,8 @@ var _ = Describe("Layer", func() {
 				Eventually(responses.Outlet(), 5*time.Second).Should(Receive())
 				return responses
 			}
-			sets := openStreamer("sy_ni_" + name + "_set")
-			deletes := openStreamer("sy_ni_" + name + "_delete")
+			sets := openStreamer("sy_" + name + "_set")
+			deletes := openStreamer("sy_" + name + "_delete")
 
 			var key uuid.UUID
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -316,8 +327,8 @@ var _ = Describe("Layer", func() {
 			Expect(removed).To(ContainElement(key))
 		},
 		Entry(
-			"chassis",
-			"chassis",
+			"NI chassis",
+			"ni_chassis",
 			func(ctx context.Context, tx gorp.Tx, layer *service.Layer) uuid.UUID {
 				GinkgoHelper()
 				c := chassis.Chassis{
@@ -339,8 +350,8 @@ var _ = Describe("Layer", func() {
 			},
 		),
 		Entry(
-			"device",
-			"device",
+			"NI device",
+			"ni_device",
 			func(ctx context.Context, tx gorp.Tx, layer *service.Layer) uuid.UUID {
 				GinkgoHelper()
 				d := device.Device{
@@ -359,6 +370,101 @@ var _ = Describe("Layer", func() {
 				key uuid.UUID,
 			) error {
 				return layer.NI.Devices.NewWriter(tx).Delete(ctx, key)
+			},
+		),
+		Entry(
+			"LabJack device",
+			"labjack_device",
+			func(ctx context.Context, tx gorp.Tx, layer *service.Layer) uuid.UUID {
+				GinkgoHelper()
+				d := labjackdevice.Device{
+					Key:        uuid.New(),
+					Rack:       layer.Rack.EmbeddedKey,
+					Name:       "T7-0001",
+					Serial:     470010001,
+					Connection: labjackdevice.ConnectionUSB,
+					Model:      labjackdevice.ModelT7,
+					Ports:      labjackdevice.Ports{Variant: labjackdevice.T7Ports{}},
+				}
+				Expect(gorp.NewCreate[labjackdevice.Key, labjackdevice.Device]().
+					Entry(&d).
+					Exec(ctx, tx)).To(Succeed())
+				return d.Key
+			},
+			func(
+				ctx context.Context,
+				tx gorp.Tx,
+				layer *service.Layer,
+				key uuid.UUID,
+			) error {
+				return gorp.NewDelete[labjackdevice.Key, labjackdevice.Device]().
+					Where(gorp.MatchKeys[labjackdevice.Key, labjackdevice.Device](key)).
+					Exec(ctx, tx)
+			},
+		),
+		Entry(
+			"EtherCAT master",
+			"ethercat_master",
+			func(ctx context.Context, tx gorp.Tx, layer *service.Layer) uuid.UUID {
+				GinkgoHelper()
+				m := ethercatmaster.Master{
+					Key:       uuid.New(),
+					Rack:      layer.Rack.EmbeddedKey,
+					Name:      "EtherCAT eth0",
+					Interface: "eth0",
+				}
+				Expect(gorp.NewCreate[ethercatmaster.Key, ethercatmaster.Master]().
+					Entry(&m).
+					Exec(ctx, tx)).To(Succeed())
+				return m.Key
+			},
+			func(
+				ctx context.Context,
+				tx gorp.Tx,
+				layer *service.Layer,
+				key uuid.UUID,
+			) error {
+				return gorp.NewDelete[ethercatmaster.Key, ethercatmaster.Master]().
+					Where(gorp.MatchKeys[ethercatmaster.Key, ethercatmaster.Master](key)).
+					Exec(ctx, tx)
+			},
+		),
+		Entry(
+			"EtherCAT slave",
+			"ethercat_slave",
+			func(ctx context.Context, tx gorp.Tx, layer *service.Layer) uuid.UUID {
+				GinkgoHelper()
+				m := ethercatmaster.Master{
+					Key:       uuid.New(),
+					Rack:      layer.Rack.EmbeddedKey,
+					Name:      "EtherCAT eth1",
+					Interface: "eth1",
+				}
+				Expect(gorp.NewCreate[ethercatmaster.Key, ethercatmaster.Master]().
+					Entry(&m).
+					Exec(ctx, tx)).To(Succeed())
+				s := ethercatslave.Slave{
+					Key:         uuid.New(),
+					Rack:        layer.Rack.EmbeddedKey,
+					Name:        "EL3102",
+					VendorID:    2,
+					ProductCode: 0x0C1E3052,
+					Master:      m.Key,
+				}
+				Expect(gorp.NewCreate[ethercatslave.Key, ethercatslave.Slave]().
+					Entry(&s).
+					Exec(ctx, tx)).To(Succeed())
+				return s.Key
+			},
+			func(
+				ctx context.Context,
+				tx gorp.Tx,
+				layer *service.Layer,
+				key uuid.UUID,
+			) error {
+				return gorp.NewDelete[ethercatslave.Key, ethercatslave.Slave]().
+					Where(gorp.MatchKeys[ethercatslave.Key, ethercatslave.Slave](key)).
+					Exec(ctx, tx)
 			},
 		),
 	)
@@ -398,8 +504,9 @@ var _ = Describe("Layer", func() {
 			Entry(&ch).
 			Exec(ctx, node.DB)).To(Succeed())
 		Expect(layer.Framer.NewStreamWriter(ctx, framer.WriterConfig{
-			Keys:  channel.Keys{ch.Key()},
-			Start: telem.SecondTS,
+			Keys:           channel.Keys{ch.Key()},
+			Start:          telem.SecondTS,
+			ControlSubject: testSubject,
 		})).Error().To(MatchError(fmt.Sprintf(
 			"channel %d holds changes that only the Core writes: validation error",
 			ch.Key(),
@@ -781,6 +888,82 @@ var _ = Describe("Layer", func() {
 				return storeReadConfigV4(ctx, db, key, config)
 			},
 		),
+	)
+
+	It("Should quarantine a v0.56 HTTP read task whose endpoint uses TRACE",
+		func(ctx SpecContext) {
+			node := testutil.NewNode(ctx)
+			db := node.DB
+			markTaskChain(ctx, db, "v56_task_uuid_key")
+			key := uuid.New()
+			config := map[string]any{"endpoints": []any{map[string]any{
+				"key":    "ep",
+				"method": "TRACE",
+				"path":   "/level",
+			}}}
+			Expect(gorp.WrapWriter[taskv2.Key, taskv2.Task](db).Set(ctx, taskv2.Task{
+				Key:    key,
+				Name:   "Tank farm",
+				Type:   "http_read",
+				Config: config,
+			})).To(Succeed())
+			layer := MustOpen(svctestutil.OpenLayer(ctx, node))
+			_, closer := MustSucceed2(db.Get(taskv3.QuarantineKVKey(key)))
+			Expect(closer.Close()).To(Succeed())
+			By("Refusing an import of the config")
+			var env imex.Envelope
+			Expect(json.Unmarshal(MustSucceed(json.Marshal(lo.Assign(
+				map[string]any{"version": 0, "type": "http_read", "name": "Tank farm"},
+				config,
+			))), &env)).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := layer.ImEx.Import(ctx, tx, env, imex.ImportOptions{})
+				return err
+			})).To(MatchError(validate.ErrValidation))
+		},
+	)
+
+	It("Should quarantine a v0.62 HTTP read endpoint that uses TRACE",
+		func(ctx SpecContext) {
+			node := testutil.NewNode(ctx)
+			db := node.DB
+			markTaskChain(ctx, db, "v62_task_drop_snapshot")
+			key := uuid.New()
+			config := map[string]any{"endpoints": []any{
+				map[string]any{
+					"key":    "ep",
+					"method": "GET",
+					"path":   "/level",
+					"fields": []any{map[string]any{
+						"key":       "level",
+						"pointer":   "/level",
+						"data_type": "float64",
+					}},
+				},
+				map[string]any{"key": "echo", "method": "TRACE", "path": "/echo"},
+			}}
+			Expect(gorp.WrapWriter[taskv4.Key, taskv4.Task](db).Set(
+				ctx,
+				taskv4.Task{Key: key, Name: "Tank farm", Type: "http_read"},
+			)).To(Succeed())
+			Expect(storeReadConfigV4(ctx, db, key, config)).To(Succeed())
+			MustOpen(svctestutil.OpenLayer(ctx, node))
+			var cfg http.ReadConfig
+			Expect(gorp.NewRetrieve[uuid.UUID, http.ReadConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, http.ReadConfig](key)).
+				Entry(&cfg).
+				Exec(ctx, db)).To(Succeed())
+			Expect(cfg.Endpoints).To(HaveLen(1))
+			Expect(cfg.Endpoints[0].Messages).To(HaveLen(1))
+			b, closer := MustSucceed2(
+				db.Get(httpv5.QuarantinedReadEndpointsKVKey(key)),
+			)
+			var staged []httpv4.ReadEndpoint
+			Expect(json.Unmarshal(b, &staged)).To(Succeed())
+			Expect(closer.Close()).To(Succeed())
+			Expect(staged).To(HaveLen(1))
+			Expect(staged[0].Key).To(Equal("echo"))
+		},
 	)
 
 	DescribeTable(
@@ -1277,14 +1460,21 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("Color", resource.TypeColor),
 		Entry("Device", resource.TypeDevice),
 		Entry("Enumeration", resource.TypeEnumeration),
+		Entry("EtherCATMaster", resource.TypeEtherCATMaster),
+		Entry("EtherCATSlave", resource.TypeEtherCATSlave),
 		Entry("Group", resource.TypeGroup),
+		Entry("HTTPServer", resource.TypeHTTPServer),
+		Entry("KafkaCluster", resource.TypeKafkaCluster),
 		Entry("Label", resource.TypeLabel),
+		Entry("LabjackDevice", resource.TypeLabjackDevice),
 		Entry("Lineplot", resource.TypeLineplot),
 		Entry("Log", resource.TypeLog),
-		Entry("NiChassis", resource.TypeNiChassis),
-		Entry("NiDevice", resource.TypeNiDevice),
+		Entry("MqttBroker", resource.TypeMqttBroker),
+		Entry("ModbusServer", resource.TypeModbusServer),
+		Entry("NiChassis", resource.TypeNIChassis),
+		Entry("NiDevice", resource.TypeNIDevice),
 		Entry("Node", resource.TypeNode),
-		Entry("OpcuaServer", resource.TypeOpcuaServer),
+		Entry("OpcuaServer", resource.TypeOPCUAServer),
 		Entry("Panel", resource.TypePanel),
 		Entry("Policy", resource.TypePolicy),
 		Entry("Project", resource.TypeProject),
@@ -1293,6 +1483,7 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("Role", resource.TypeRole),
 		Entry("Schematic", resource.TypeSchematic),
 		Entry("SchematicSymbol", resource.TypeSchematicSymbol),
+		Entry("SiftEnvironment", resource.TypeSiftEnvironment),
 		Entry("Status", resource.TypeStatus),
 		Entry("Table", resource.TypeTable),
 		Entry("Task", resource.TypeTask),
@@ -1322,7 +1513,7 @@ var _ = Describe("Resource search", Ordered, func() {
 		})).To(Succeed())
 		res := MustSucceed(layer.Resource.Search(ctx, db, resource.SearchQuery{
 			Term:  "pump",
-			Types: []resource.Type{resource.TypeNiChassis, resource.TypeNiDevice},
+			Types: []resource.Type{resource.TypeNIChassis, resource.TypeNIDevice},
 		}))
 		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
 			return r.ID
@@ -1346,7 +1537,161 @@ var _ = Describe("Resource search", Ordered, func() {
 		})).To(Succeed())
 		res := MustSucceed(layer.Resource.Search(ctx, db, resource.SearchQuery{
 			Term:  "pump",
-			Types: []resource.Type{resource.TypeOpcuaServer},
+			Types: []resource.Type{resource.TypeOPCUAServer},
+		}))
+		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+			return r.ID
+		})).To(ConsistOf(s.ResourceID()))
+	})
+
+	It("Should find LabJack devices by name", func(ctx SpecContext) {
+		d := labjackdevice.Device{
+			Key:        uuid.New(),
+			Rack:       layer.Rack.EmbeddedKey,
+			Name:       "Pump LabJack",
+			Serial:     440010001,
+			Connection: labjackdevice.ConnectionEthernet,
+			Model:      labjackdevice.ModelT4,
+			Ports:      labjackdevice.Ports{Variant: labjackdevice.T4Ports{}},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return gorp.NewCreate[labjackdevice.Key, labjackdevice.Device]().
+				Entry(&d).
+				Exec(ctx, tx)
+		})).To(Succeed())
+		res := MustSucceed(layer.Resource.Search(ctx, db, resource.SearchQuery{
+			Term:  "pump",
+			Types: []resource.Type{resource.TypeLabjackDevice},
+		}))
+		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+			return r.ID
+		})).To(ConsistOf(d.ResourceID()))
+	})
+
+	It("Should find HTTP servers by name", func(ctx SpecContext) {
+		s := httpserver.Server{
+			Key:  uuid.New(),
+			Rack: layer.Rack.EmbeddedKey,
+			Name: "Pump Gateway",
+			Transport: tls.Transport{Variant: tls.TLSTransport{TLS: tls.TLS{
+				ServerTrust: tls.ServerTrust{Variant: tls.SystemRootsServerTrust{}},
+			}}},
+			Address: net.Address{Host: "pump.example.com"},
+			Auth:    httpserver.Auth{Variant: httpserver.NoneAuth{}},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return gorp.NewCreate[httpserver.Key, httpserver.Server]().
+				Entry(&s).
+				Exec(ctx, tx)
+		})).To(Succeed())
+		res := MustSucceed(layer.Resource.Search(ctx, db, resource.SearchQuery{
+			Term:  "gateway",
+			Types: []resource.Type{resource.TypeHTTPServer},
+		}))
+		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+			return r.ID
+		})).To(ConsistOf(s.ResourceID()))
+	})
+
+	It("Should find MQTT brokers by name", func(ctx SpecContext) {
+		b := broker.Broker{
+			Key:       uuid.New(),
+			Rack:      layer.Rack.EmbeddedKey,
+			Name:      "Pump Broker",
+			Address:   net.Address{Host: "pump.example.com"},
+			Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
+			Auth:      broker.Auth{Variant: broker.NoneAuth{}},
+			Sparkplug: broker.Sparkplug{
+				Mode: broker.SparkplugMode{Variant: broker.PassiveSparkplugMode{}},
+			},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return gorp.NewCreate[broker.Key, broker.Broker]().
+				Entry(&b).
+				Exec(ctx, tx)
+		})).To(Succeed())
+		res := MustSucceed(layer.Resource.Search(ctx, db, resource.SearchQuery{
+			Term:  "pump broker",
+			Types: []resource.Type{resource.TypeMqttBroker},
+		}))
+		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+			return r.ID
+		})).To(ConsistOf(b.ResourceID()))
+	})
+
+	It("Should find Sift environments by name", func(ctx SpecContext) {
+		apiKey := secret.Secret{Variant: secret.StoredSecret{
+			Base: secret.Base{Name: "Sift API key"},
+		}}
+		e := environment.Environment{
+			Key:       uuid.New(),
+			Rack:      layer.Rack.EmbeddedKey,
+			Name:      "Pump Sift",
+			Address:   net.Address{Host: "pump.example.com"},
+			Transport: environment.Transport{Variant: environment.PlaintextTransport{}},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := layer.Secret.NewWriter(tx).Set(
+				ctx,
+				&apiKey,
+				[]byte("key"),
+			); err != nil {
+				return err
+			}
+			e.APIKey = apiKey.Base().Key
+			return gorp.NewCreate[environment.Key, environment.Environment]().
+				Entry(&e).
+				Exec(ctx, tx)
+		})).To(Succeed())
+		res := MustSucceed(layer.Resource.Search(ctx, db, resource.SearchQuery{
+			Term:  "pump",
+			Types: []resource.Type{resource.TypeSiftEnvironment},
+		}))
+		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+			return r.ID
+		})).To(ConsistOf(e.ResourceID()))
+	})
+
+	It("Should find Kafka clusters by name", func(ctx SpecContext) {
+		c := cluster.Cluster{
+			Key:       uuid.New(),
+			Rack:      layer.Rack.EmbeddedKey,
+			Name:      "Pump Cluster",
+			Brokers:   []net.Address{{Host: "pump.example.com"}},
+			Transport: cluster.Transport{Variant: cluster.PlaintextTransport{}},
+			Auth:      cluster.Auth{Variant: cluster.NoneAuth{}},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return gorp.NewCreate[cluster.Key, cluster.Cluster]().
+				Entry(&c).
+				Exec(ctx, tx)
+		})).To(Succeed())
+		res := MustSucceed(layer.Resource.Search(ctx, db, resource.SearchQuery{
+			Term:  "pump cluster",
+			Types: []resource.Type{resource.TypeKafkaCluster},
+		}))
+		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+			return r.ID
+		})).To(ConsistOf(c.ResourceID()))
+	})
+
+	It("Should find Modbus servers by name", func(ctx SpecContext) {
+		s := modbusserver.Server{
+			Key:  uuid.New(),
+			Rack: layer.Rack.EmbeddedKey,
+			Name: "Pump Gateway",
+			Connection: modbusserver.Connection{Variant: modbusserver.TCPConnection{
+				Address: net.Address{Host: "pump"},
+			}},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return gorp.NewCreate[modbusserver.Key, modbusserver.Server]().
+				Entry(&s).
+				Exec(ctx, tx)
+		})).To(Succeed())
+		res := MustSucceed(layer.Resource.Search(ctx, db, resource.SearchQuery{
+			Term:  "gateway",
+			Types: []resource.Type{resource.TypeModbusServer},
 		}))
 		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
 			return r.ID

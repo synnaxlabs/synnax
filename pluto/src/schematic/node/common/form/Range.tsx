@@ -33,17 +33,21 @@ export interface RangeInputProps {
   label: string;
   value: bounds.Bounds;
   onChange: (next: bounds.Bounds) => void;
+  /** Accepts a start at or above the end, such as the bounds of an inverted gauge. */
+  unordered?: boolean;
 }
 
 /**
- * Edits a range as its start and end on one line. The Core refuses a range whose start
- * is not below its end, so the input holds such a range with an error and saves nothing
- * until it is valid. A change to the stored range drops the held one.
+ * Edits a range as its start and end, with the end under the start in a column too
+ * narrow for both. Unless unordered, the input holds a range whose start is not below
+ * its end with an error and saves nothing until it is valid. A change to the stored
+ * range drops the held one.
  */
 export const RangeInput = ({
   label,
   value,
   onChange,
+  unordered = false,
 }: RangeInputProps): ReactElement => {
   const [held, setHeld] = useState<Held>();
   const stale = held != null && !bounds.equals(held.stored, value);
@@ -52,13 +56,14 @@ export const RangeInput = ({
   const shown = holding ? held.typed : value;
   const handleChange = (edge: Edge) => (v: number) => {
     const next = { ...shown, [edge]: v };
-    if (next.lower >= next.upper) return setHeld({ typed: next, stored: value });
+    if (!unordered && next.lower >= next.upper)
+      return setHeld({ typed: next, stored: value });
     setHeld(undefined);
     onChange(next);
   };
   const status = holding ? "error" : undefined;
   return (
-    <Flex.Box x align="center" gap="small" className={CSS.B("range-input")}>
+    <Flex.Box x align="center" gap="small" wrap className={CSS.B("range-input")}>
       <Input.Numeric
         aria-label={`${label} start`}
         value={shown.lower}
@@ -86,13 +91,17 @@ export const RangeInput = ({
 export interface RangeFieldProps {
   /** Path to the range within the config of the node. */
   path: deep.Target<bounds.Bounds>;
+  /** Accepts a start at or above the end; see {@link RangeInputProps.unordered}. */
+  unordered?: boolean;
 }
 
 /**
  * The {@link RangeInput} of the range at the path. It has no label: place it in a
  * section titled "Range".
  */
-export const RangeField = ({ path }: RangeFieldProps): ReactElement => {
+export const RangeField = ({ path, unordered }: RangeFieldProps): ReactElement => {
   const { value, onChange } = Form.useField(path);
-  return <RangeInput label="Range" value={value} onChange={onChange} />;
+  return (
+    <RangeInput label="Range" value={value} onChange={onChange} unordered={unordered} />
+  );
 };

@@ -31,13 +31,13 @@ const (
 	// maxEnumLabelLength is the longest string, in bytes, of a field that infers as an
 	// enum.
 	maxEnumLabelLength = 64
-	// maxInferredFields is the most fields that one shape holds.
+	// maxInferredFields is the most fields and containers that one shape holds.
 	maxInferredFields = 1024
 	// maxClusters is the most clusters of documents that one source splits into.
 	maxClusters = 16
 	// maxFieldSets is the most sets of fields of one source that split compares.
 	maxFieldSets = 256
-	// maxSampleLength is the longest sample, in bytes, of a field of a SampledShape.
+	// maxSampleLength is the longest Sample, in bytes, of an InferredField.
 	maxSampleLength = 64
 )
 
@@ -51,69 +51,31 @@ type Document struct {
 	Time telem.TimeStamp
 }
 
-// InferredField is a scalar field that inference found in a set of documents.
-type InferredField struct {
-	// Pointer locates the field in a document.
-	Pointer Pointer `json:"pointer" msgpack:"pointer"`
-	// Kind is the kind of a payload field that holds the values of the field.
-	Kind payload.Kind `json:"kind" msgpack:"kind"`
-	// Type is the JSON type of most values of the field.
-	Type Type `json:"type" msgpack:"type"`
-	// TimeFormat is the format of the values of a timestamp field. Nil for any other
-	// field.
-	TimeFormat *TimeFormat `json:"time_format,omitempty" msgpack:"time_format,omitempty"`
-	// Enum holds the distinct values, sorted, of a field of only strings that repeats
-	// a few.
-	Enum []string `json:"enum" msgpack:"enum"`
-	// Optional is true when some documents of the shape lack the field or hold null at
-	// it.
-	Optional bool `json:"optional" msgpack:"optional"`
-}
-
-// Shape is the layout of one cluster of documents, from one or more sources.
-type Shape struct {
-	// Sources are the sources of the documents, in the order first seen.
-	Sources []string `json:"sources" msgpack:"sources"`
-	// Fields are the scalar fields of the documents, in the order first seen.
-	Fields []InferredField `json:"fields" msgpack:"fields"`
-	// Index is the position in Fields of the timestamp that indexes the documents, or
-	// -1 when no field can.
-	Index int `json:"index" msgpack:"index"`
-	// Count is the number of documents of the shape.
-	Count int `json:"count" msgpack:"count"`
-	// Present is the position in Fields of the field that tells the documents of the
-	// shape apart from the other shapes of its sources, or -1 when it has none.
-	Present int `json:"present" msgpack:"present"`
-}
-
-// SampledShape is a Shape with the last value of each of its fields.
-type SampledShape struct {
-	Shape
-	// Samples holds the start of the JSON text of the last value of each of Fields, in
-	// the same order: at most 64 bytes, cut at a rune boundary.
-	Samples []string
-}
-
 // Infer returns the shapes of docs, which are in the order that each source wrote them,
 // and for each document, true when it is one JSON value.
-//   - The documents of a source that hold the same fields are one cluster. A cluster
-//     whose fields are all in one widest cluster joins it, so a field that some
-//     documents lack does not split a cluster. A source with more than 16 clusters or
-//     256 sets of fields is one cluster.
+//   - The documents of a source that hold the same fields and containers are one
+//     cluster. A cluster whose fields and containers are all in one widest cluster
+//     joins it, so a field that some documents lack does not split a cluster. A source
+//     with more than 16 clusters or 256 sets of fields is one cluster.
 //   - A document with no fields joins the one widest cluster of its source, or no
-//     cluster.
-//   - The clusters of every source that hold the same fields share a shape.
+//     cluster, whatever containers it holds.
+//   - The clusters of every source that hold the same fields and containers share a
+//     shape.
 //   - A shape's present field is its first field, other than the whole document, that
-//     every one of its documents holds and that no other shape of its sources holds. A
-//     shape that is the only shape of each of its sources has none. The clusters of a
-//     source whose shapes have none merge into one, so each source has at most one
-//     shape with none.
+//     every one of its documents holds and that no other shape of its sources holds.
+//     When no field can be, it is the first such container. A shape that is the only
+//     shape of each of its sources has none. The clusters of a source whose shapes have
+//     none merge into one, so each source has at most one shape with none.
 //   - A field is a JSON pointer to a scalar. Arrays and nulls give no field. A field is
 //     optional when some documents of its shape lack it.
+//   - A container is a JSON pointer, other than the whole document, to an array, or to
+//     an object that holds no field or container, such as {} or {"code":null}.
+//     Inference reads nothing inside an array.
 //   - Number kinds widen across documents: integer, then unsigned, then float. The JSON
 //     type of most values wins.
 //   - A field of only strings that repeats 2 to 16 values of at most 64 bytes gives an
 //     enum.
+//   - A field's sample is the start of its last value.
 //   - A field whose name suggests a time and whose values all fit one format near the
 //     document time gives a timestamp. Unix units come from the magnitude.
 //   - The index is the timestamp nearest the document time that rises in each source.
@@ -128,7 +90,7 @@ func Infer(docs []Document) ([]Shape, []bool) {
 		isJSON  = make([]bool, len(docs))
 	)
 	for i, doc := range docs {
-		leaves, err := parseLeaves(doc.Data)
+		parsed, err := parseDocument(doc.Data)
 		if err != nil {
 			continue
 		}
@@ -139,11 +101,11 @@ func Infer(docs []Document) ([]Shape, []bool) {
 			byName[doc.Source] = src
 			sources = append(sources, src)
 		}
-		ref := doc.Time
-		if ref <= 0 {
-			ref = now
+		parsed.time = doc.Time
+		if parsed.time <= 0 {
+			parsed.time = now
 		}
-		src.add(parsedDocument{leaves: leaves, time: ref})
+		src.add(parsed)
 	}
 	groups := infer(sources)
 	shapes := make([]Shape, len(groups))
@@ -193,9 +155,9 @@ func group(sources []*inferSource, clusters [][]cluster) ([]*inferGroup, [][]int
 	return groups, of
 }
 
-// findPresent sets the present field of each group. A present field is not at, above,
-// or inside a field of another group of its sources, so the present rules of a source
-// never nest.
+// findPresent sets the present pointer of each group. A present pointer is not at,
+// above, or inside a field or container of another group of its sources, so the present
+// rules of a source never nest.
 func findPresent(groups []*inferGroup, of [][]int) {
 	others := sharers(groups, of)
 	above := make([]set.Set[string], len(groups))
@@ -203,11 +165,11 @@ func findPresent(groups []*inferGroup, of [][]int) {
 		above[i] = g.above()
 	}
 	for i, g := range groups {
-		g.present = -1
+		g.present = nil
 		if len(others[i]) == 0 {
 			continue
 		}
-		g.present = g.presentField(func(p Pointer) bool {
+		g.present = g.presentPointer(func(p Pointer) bool {
 			for o := range others[i] {
 				if groups[o].nests(p, above[o]) {
 					return false
@@ -237,7 +199,7 @@ func sharers(groups []*inferGroup, of [][]int) []set.Set[int] {
 }
 
 // mergeUnmarked merges the clusters of each source that has more than one cluster in a
-// group with no present field. It reports whether it merged any.
+// group with no present pointer. It reports whether it merged any.
 func mergeUnmarked(
 	sources []*inferSource,
 	clusters [][]cluster,
@@ -252,7 +214,7 @@ func mergeUnmarked(
 			count    int
 		)
 		for k, c := range clusters[i] {
-			if groups[of[i][k]].present >= 0 {
+			if groups[of[i][k]].present != nil {
 				marked = append(marked, c)
 				continue
 			}
@@ -272,10 +234,10 @@ func mergeUnmarked(
 }
 
 // Inferrer infers the shapes of the documents of one source as they arrive, with the
-// rules of Infer. Past 1,024 fields across its sets of fields, the documents are one
-// shape. It keeps counts and the start of the last value of each field, not documents,
-// so its memory does not grow with the number of documents. It is not safe for
-// concurrent use.
+// rules of Infer. Past 1,024 fields and containers across its sets, the documents are
+// one shape. It keeps counts and the start of the last value of each field, not
+// documents, so its memory does not grow with the number of documents. It is not safe
+// for concurrent use.
 type Inferrer struct{ src *inferSource }
 
 // NewInferrer returns an Inferrer that holds no documents.
@@ -286,20 +248,21 @@ func NewInferrer() *Inferrer {
 // Add adds data, written at t, and returns true if data is one JSON value. Data that
 // is not adds nothing.
 func (i *Inferrer) Add(data []byte, t telem.TimeStamp) bool {
-	leaves, err := parseLeaves(data)
+	doc, err := parseDocument(data)
 	if err != nil {
 		return false
 	}
-	i.src.add(parsedDocument{leaves: leaves, time: t})
+	doc.time = t
+	i.src.add(doc)
 	return true
 }
 
 // Shapes returns the shapes of the documents added, with no sources.
-func (i *Inferrer) Shapes() []SampledShape {
+func (i *Inferrer) Shapes() []Shape {
 	groups := infer([]*inferSource{i.src})
-	shapes := make([]SampledShape, len(groups))
+	shapes := make([]Shape, len(groups))
 	for k, g := range groups {
-		shapes[k] = SampledShape{Shape: g.shape(), Samples: g.samples()}
+		shapes[k] = g.shape()
 		shapes[k].Sources = nil
 	}
 	return shapes
@@ -307,15 +270,17 @@ func (i *Inferrer) Shapes() []SampledShape {
 
 type inferSource struct {
 	name string
-	// sets holds each set of fields of the documents, in the order first seen.
+	// sets holds each set of fields and containers of the documents, in the order first
+	// seen.
 	sets  []fieldSet
 	byKey map[string]int
 	// disordered holds, for each time field, the pairs of sets where a value of one is
 	// older than the last value of the other.
 	disordered map[string]set.Set[[2]int]
-	// held is the number of fields that the sets hold.
+	// held is the number of fields and containers that the sets hold.
 	held int
-	// limit is the most fields that the sets hold before the source has one set.
+	// limit is the most fields and containers that the sets hold before the source has
+	// one set.
 	limit int
 	// whole is true once the documents have more than 256 sets of fields, or the sets
 	// would hold more than limit fields. The one set in sets then takes every document.
@@ -333,14 +298,18 @@ func newInferSource(name string, limit int) *inferSource {
 	}
 }
 
-// fieldSet is a set of field pointers in their text form, with the stats of the
-// documents that hold exactly those fields.
+// fieldSet is a set of field pointers in their text form and containerKeys, with the
+// stats of the documents that hold exactly those fields and containers.
 type fieldSet struct {
-	// key is the sorted pointers, joined by NUL.
+	// key is the sorted members of fields, joined by NUL.
 	key    string
 	fields set.Set[string]
 	group  *inferGroup
 }
+
+// containerKey returns the member of a fieldSet for the container at pointer, which is
+// not the member of a field at pointer.
+func containerKey(pointer Pointer) string { return "[]" + pointer.String() }
 
 func newFieldSet(fields set.Set[string]) fieldSet {
 	sorted := fields.Slice()
@@ -356,9 +325,15 @@ type cluster struct {
 }
 
 func (src *inferSource) add(doc parsedDocument) {
-	fields := make(set.Set[string], len(doc.leaves))
+	fields := make(set.Set[string], len(doc.leaves)+len(doc.containers))
 	for _, l := range doc.leaves {
 		fields.Add(l.key)
+	}
+	// A document with no fields joins a cluster by its fields alone.
+	if len(doc.leaves) > 0 {
+		for _, p := range doc.containers {
+			fields.Add(containerKey(p))
+		}
 	}
 	k := src.setOf(fields)
 	src.documents++
@@ -424,11 +399,8 @@ func (src *inferSource) recordDisorder(k int, key string) {
 // split returns the clusters of src, in the order of their first documents.
 func (src *inferSource) split() []cluster {
 	if src.whole {
-		fields := make(set.Set[string], len(src.sets[0].group.fields))
-		for key := range src.sets[0].group.fields {
-			fields.Add(key)
-		}
-		return []cluster{{key: newFieldSet(fields).key, sets: []int{0}}}
+		key := newFieldSet(src.sets[0].group.members()).key
+		return []cluster{{key: key, sets: []int{0}}}
 	}
 	into := src.joins()
 	var (
@@ -516,8 +488,9 @@ func (src *inferSource) joins() []int {
 }
 
 type parsedDocument struct {
-	leaves []leaf
-	time   telem.TimeStamp
+	leaves     []leaf
+	containers []Pointer
+	time       telem.TimeStamp
 	// number is the position of the document in its source, from 1.
 	number int
 }
@@ -531,35 +504,39 @@ type leaf struct {
 	raw  []byte
 }
 
-// parseLeaves returns the scalars of data in document order. It returns an error when
-// data is not one JSON value.
-func parseLeaves(data []byte) ([]leaf, error) {
-	var leaves []leaf
+// parseDocument returns the scalars and containers of data in document order. It
+// returns an error when data is not one JSON value.
+func parseDocument(data []byte) (parsedDocument, error) {
+	var doc parsedDocument
 	dec := jsontext.NewDecoder(bytes.NewReader(data))
-	if err := walkLeaves(dec, nil, &leaves); err != nil {
-		return nil, err
+	if err := walk(dec, nil, &doc); err != nil {
+		return parsedDocument{}, err
 	}
 	if _, err := dec.ReadToken(); !errors.Is(err, io.EOF) {
-		return nil, errors.New("trailing data after the JSON value")
+		return parsedDocument{}, errors.New("trailing data after the JSON value")
 	}
-	return leaves, nil
+	return doc, nil
 }
 
-func walkLeaves(dec *jsontext.Decoder, pointer Pointer, leaves *[]leaf) error {
+func walk(dec *jsontext.Decoder, pointer Pointer, doc *parsedDocument) error {
 	switch dec.PeekKind() {
 	case '{':
 		if _, err := dec.ReadToken(); err != nil {
 			return err
 		}
+		held := len(doc.leaves) + len(doc.containers)
 		for dec.PeekKind() != '}' {
 			name, err := dec.ReadToken()
 			if err != nil {
 				return err
 			}
 			child := append(slices.Clip(pointer), name.String())
-			if err = walkLeaves(dec, child, leaves); err != nil {
+			if err = walk(dec, child, doc); err != nil {
 				return err
 			}
+		}
+		if len(pointer) > 0 && len(doc.leaves)+len(doc.containers) == held {
+			doc.containers = append(doc.containers, pointer)
 		}
 		_, err := dec.ReadToken()
 		return err
@@ -568,13 +545,18 @@ func walkLeaves(dec *jsontext.Decoder, pointer Pointer, leaves *[]leaf) error {
 		if err != nil {
 			return err
 		}
-		*leaves = append(*leaves, leaf{
+		doc.leaves = append(doc.leaves, leaf{
 			pointer: pointer,
 			key:     pointer.String(),
 			kind:    value.Kind(),
 			raw:     bytes.Clone(value),
 		})
 		return nil
+	case '[':
+		if len(pointer) > 0 {
+			doc.containers = append(doc.containers, pointer)
+		}
+		return dec.SkipValue()
 	default:
 		return dec.SkipValue()
 	}
@@ -584,38 +566,73 @@ type inferGroup struct {
 	sources []string
 	fields  map[string]*fieldStats
 	order   []*fieldStats
-	count   int
-	// present is the position of the present field in order, or -1.
-	present int
+	// containers holds the containers of the documents by the text of their pointers,
+	// and containerOrder holds them in the order first seen.
+	containers     map[string]*containerStats
+	containerOrder []*containerStats
+	count          int
+	// present is the pointer of the present field or container, or nil.
+	present *string
 }
 
-// above returns the pointer of each field of g and of each value above it.
+// containerStats counts the documents that hold one container.
+type containerStats struct {
+	pointer Pointer
+	count   int
+}
+
+// members returns the fieldSet members of the fields and containers of g.
+func (g *inferGroup) members() set.Set[string] {
+	members := make(set.Set[string], len(g.fields)+len(g.containers))
+	for key := range g.fields {
+		members.Add(key)
+	}
+	for _, c := range g.containerOrder {
+		members.Add(containerKey(c.pointer))
+	}
+	return members
+}
+
+// above returns the pointer of each field and container of g and of each value above
+// it.
 func (g *inferGroup) above() set.Set[string] {
 	above := make(set.Set[string])
-	for _, s := range g.order {
-		for k := 1; k <= len(s.pointer); k++ {
-			above.Add(s.pointer[:k].String())
+	add := func(p Pointer) {
+		for k := 1; k <= len(p); k++ {
+			above.Add(p[:k].String())
 		}
+	}
+	for _, s := range g.order {
+		add(s.pointer)
+	}
+	for _, c := range g.containerOrder {
+		add(c.pointer)
 	}
 	return above
 }
 
-// nests reports whether p is at, above, or inside a field of g. above is g.above().
+// nests reports whether p is at, above, or inside a field or container of g. above is
+// g.above().
 func (g *inferGroup) nests(p Pointer, above set.Set[string]) bool {
 	if above.Contains(p.String()) {
 		return true
 	}
 	for k := 1; k < len(p); k++ {
-		if _, ok := g.fields[p[:k].String()]; ok {
+		key := p[:k].String()
+		if _, ok := g.fields[key]; ok {
+			return true
+		}
+		if _, ok := g.containers[key]; ok {
 			return true
 		}
 	}
 	return false
 }
 
-// presentField returns the position of the first field that every document of g holds
-// and that apart accepts, or -1. It is a timestamp only when no value field can be.
-func (g *inferGroup) presentField(apart func(Pointer) bool) int {
+// presentPointer returns the pointer of the first field that every document of g holds
+// and that apart accepts, else of the first such container, or nil. The field is a
+// timestamp only when no value field can be.
+func (g *inferGroup) presentPointer(apart func(Pointer) bool) *string {
 	// A value field names the kind of its documents, and a timestamp does not.
 	for _, timestamp := range []bool{false, true} {
 		if k := slices.IndexFunc(g.order, func(s *fieldStats) bool {
@@ -623,14 +640,22 @@ func (g *inferGroup) presentField(apart func(Pointer) bool) int {
 			return s.timestamp() == timestamp && s.count == g.count &&
 				len(s.pointer) > 0 && apart(s.pointer)
 		}); k >= 0 {
-			return k
+			return new(g.order[k].pointer.String())
 		}
 	}
-	return -1
+	if k := slices.IndexFunc(g.containerOrder, func(c *containerStats) bool {
+		return c.count == g.count && apart(c.pointer)
+	}); k >= 0 {
+		return new(g.containerOrder[k].pointer.String())
+	}
+	return nil
 }
 
 func newInferGroup() *inferGroup {
-	return &inferGroup{fields: make(map[string]*fieldStats)}
+	return &inferGroup{
+		fields:     make(map[string]*fieldStats),
+		containers: make(map[string]*containerStats),
+	}
 }
 
 // merge adds the documents of the sets of src at sets. A time field does not rise when
@@ -642,6 +667,11 @@ func (g *inferGroup) merge(src *inferSource, sets []int) {
 		for _, o := range from.order {
 			if s := g.stats(o.pointer.String(), o.pointer); s != nil {
 				s.merge(o)
+			}
+		}
+		for _, o := range from.containerOrder {
+			if c := g.container(o.pointer); c != nil {
+				c.count += o.count
 			}
 		}
 	}
@@ -667,15 +697,25 @@ func (g *inferGroup) addDocument(source string, doc parsedDocument) {
 			s.add(source, l, doc.time, doc.number)
 		}
 	}
+	for _, p := range doc.containers {
+		if c := g.container(p); c != nil {
+			c.count++
+		}
+	}
+}
+
+// full reports whether g holds maxInferredFields fields and containers.
+func (g *inferGroup) full() bool {
+	return len(g.order)+len(g.containerOrder) == maxInferredFields
 }
 
 // stats returns the stats of the field at pointer, whose text is key. It adds them when
-// g holds fewer than maxInferredFields fields, and returns nil when it does not.
+// g is not full, and returns nil when it is.
 func (g *inferGroup) stats(key string, pointer Pointer) *fieldStats {
 	if s, ok := g.fields[key]; ok {
 		return s
 	}
-	if len(g.order) == maxInferredFields {
+	if g.full() {
 		return nil
 	}
 	s := newFieldStats(pointer)
@@ -684,22 +724,32 @@ func (g *inferGroup) stats(key string, pointer Pointer) *fieldStats {
 	return s
 }
 
-// samples returns the sample of each field of g, in the order of its fields.
-func (g *inferGroup) samples() []string {
-	samples := make([]string, len(g.order))
-	for i, s := range g.order {
-		samples[i] = string(s.sample)
+// container returns the stats of the container at pointer. It adds them when g is not
+// full, and returns nil when it is.
+func (g *inferGroup) container(pointer Pointer) *containerStats {
+	key := pointer.String()
+	if c, ok := g.containers[key]; ok {
+		return c
 	}
-	return samples
+	if g.full() {
+		return nil
+	}
+	c := &containerStats{pointer: pointer}
+	g.containers[key] = c
+	g.containerOrder = append(g.containerOrder, c)
+	return c
 }
 
 func (g *inferGroup) shape() Shape {
 	shape := Shape{
-		Sources: g.sources,
-		Fields:  make([]InferredField, len(g.order)),
-		Index:   -1,
-		Count:   g.count,
-		Present: g.present,
+		Sources:    g.sources,
+		Fields:     make([]InferredField, len(g.order)),
+		Containers: make([]string, len(g.containerOrder)),
+		Present:    g.present,
+		Count:      uint32(g.count),
+	}
+	for i, c := range g.containerOrder {
+		shape.Containers[i] = c.pointer.String()
 	}
 	nearest := math.Inf(1)
 	for i, s := range g.order {
@@ -709,7 +759,7 @@ func (g *inferGroup) shape() Shape {
 			continue
 		}
 		if d := s.time.distance / float64(s.count); d < nearest {
-			shape.Index, nearest = i, d
+			shape.Index, nearest = new(shape.Fields[i].Pointer), d
 		}
 	}
 	return shape
@@ -735,7 +785,7 @@ type fieldStats struct {
 type timeStats struct {
 	// candidate is true while every value fits format near its document time.
 	candidate bool
-	format    TimeFormat
+	format    timeFormat
 	// formatted is true once a value sets format.
 	formatted bool
 	// rising is true while no value is older than the value before it in its source.
@@ -875,27 +925,31 @@ func (s *fieldStats) timestamp() bool { return s.time.candidate && s.time.format
 
 // field returns the field of s in a shape of n documents.
 func (s *fieldStats) field(n int) InferredField {
-	f := InferredField{Pointer: s.pointer, Optional: s.count < n}
+	f := InferredField{
+		Pointer:  s.pointer.String(),
+		Optional: s.count < n,
+		Sample:   string(s.sample),
+	}
 	switch {
 	case s.numbers > 0 && s.numbers+s.booleans >= s.strings:
-		f.Type, f.Kind = Number, s.numberKind()
+		f.Type, f.Kind = payload.JSONTypeNumber, s.numberKind()
 	case s.numbers == 0 && s.booleans > s.strings:
-		f.Type, f.Kind = Boolean, payload.KindBoolean
+		f.Type, f.Kind = payload.JSONTypeBoolean, payload.KindBoolean
 	default:
-		f.Type, f.Kind = String, payload.KindString
+		f.Type, f.Kind = payload.JSONTypeString, payload.KindString
 	}
 	if s.timestamp() {
 		f.Kind = payload.KindTimestamp
-		f.TimeFormat = new(s.time.format)
+		f.TimeFormat = new(payloadTimeFormats[s.time.format])
 		return f
 	}
 	if s.numbers == 0 && s.booleans == 0 && !s.longLabel && len(s.labels) >= 2 &&
 		len(s.labels) <= maxEnumLabels && len(s.labels) < s.strings {
-		f.Enum = make([]string, 0, len(s.labels))
+		f.EnumLabels = make([]string, 0, len(s.labels))
 		for label := range s.labels {
-			f.Enum = append(f.Enum, label)
+			f.EnumLabels = append(f.EnumLabels, label)
 		}
-		slices.Sort(f.Enum)
+		slices.Sort(f.EnumLabels)
 	}
 	return f
 }
@@ -928,7 +982,7 @@ func timeName(name string) bool {
 }
 
 // unixFormats are the numeric time formats, in rising order of resolution.
-var unixFormats = [...]TimeFormat{
+var unixFormats = [...]timeFormat{
 	unixSecond,
 	unixMillisecond,
 	unixMicrosecond,
@@ -938,7 +992,7 @@ var unixFormats = [...]TimeFormat{
 // timeOf parses l as a timestamp. A string holds ISO 8601 or a Unix number, and a
 // number is Unix in the unit that puts it nearest ref. It reports false when the value
 // is not a timestamp within a factor of two of ref.
-func timeOf(l leaf, ref telem.TimeStamp) (telem.TimeStamp, TimeFormat, bool) {
+func timeOf(l leaf, ref telem.TimeStamp) (telem.TimeStamp, timeFormat, bool) {
 	text := l.raw
 	switch l.kind {
 	case '"':

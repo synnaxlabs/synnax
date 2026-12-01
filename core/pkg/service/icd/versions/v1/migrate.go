@@ -35,15 +35,26 @@ func MigrateMessage(ctx context.Context, old v0.Message) (Message, error) {
 		return Message{}, err
 	}
 	oldBinary, ok := old.Payload.Variant.(v0.BinaryPayload)
-	if !ok {
+	binary, migrated := m.Payload.Variant.(BinaryPayload)
+	if !ok || !migrated {
 		return m, nil
 	}
-	m.Payload.Variant = BinaryPayload{
-		Length:     oldBinary.Length,
-		Identifier: oldBinary.Identifier,
-		Fields:     lo.Map(oldBinary.Fields, migrateBinaryField),
-	}
+	binary.Fields = lo.Map(oldBinary.Fields, migrateBinaryField)
+	m.Payload.Variant = binary
 	return m, nil
+}
+
+// MigrateIdentifier lifts a v0 identifier to v1. The value of a field identifier
+// becomes a signed integer.
+func MigrateIdentifier(ctx context.Context, old v0.Identifier) (Identifier, error) {
+	field, ok := old.Variant.(v0.FieldIdentifier)
+	if !ok {
+		return autoMigrateIdentifier(ctx, old)
+	}
+	return Identifier{Variant: FieldIdentifier{
+		Field: field.Field,
+		Value: RawValue{Variant: IntegerRawValue{Value: payload.Integer(field.Value)}},
+	}}, nil
 }
 
 func migrateBinaryField(old v0.BinaryField, _ int) BinaryField {
@@ -132,6 +143,24 @@ func MigrateJSONField(ctx context.Context, old v0.JSONField) (JSONField, error) 
 // MigrateJSONMatch lifts a v0 JSON match rule to v1.
 func MigrateJSONMatch(ctx context.Context, old v0.JSONMatch) (JSONMatch, error) {
 	return autoMigrateJSONMatch(ctx, old)
+}
+
+// MigrateReadMessage lifts a v0 read message to v1. A binding with an empty data type
+// gets none.
+func MigrateReadMessage(_ context.Context, old v0.ReadMessage) (ReadMessage, error) {
+	return ReadMessage{
+		Message:  old.Message,
+		Index:    old.Index,
+		Bindings: lo.Map(old.Bindings, migrateReadBinding),
+	}, nil
+}
+
+func migrateReadBinding(old v0.ReadBinding, _ int) ReadBinding {
+	b := ReadBinding{Field: old.Field, Channel: old.Channel}
+	if old.DataType != "" {
+		b.DataType = &old.DataType
+	}
+	return b
 }
 
 // Migration lifts stored ICDs from v0 to v1.

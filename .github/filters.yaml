@@ -32,6 +32,7 @@ cpp: &cpp
   - .clang-format
   - .clang-format-ignore
   - .clang-tidy
+  - .github/scripts/apt_install.sh
   - .github/workflows/test.cpp.yaml
   - BUILD.bazel
   - scripts/check_clang_format.sh
@@ -185,9 +186,12 @@ client_ts: &client_ts
   - *ts
   - *x_ts
   - client/ts/**
-  # The client's filter and orphan specs read the Core's shared vectors.
+  # The client's filter, orphan, and path specs read the Core's shared vectors.
   - core/testdata/filter/**
   - core/testdata/orphans/**
+  - core/testdata/paths/**
+  # The codec specs read the golden frames that all four codecs share.
+  - core/testdata/framecodec/**
 
 pluto: &pluto
   - *alamos_ts
@@ -292,6 +296,20 @@ client_py: &client_py
   - *py
   - *x_py
   - client/py/**
+  # The codec tests read the golden frames that all four codecs share.
+  - core/testdata/framecodec/**
+
+dead_code_go:
+  - *core
+  - *freighter_integration
+  - *oracle
+  - .github/dead-code-go.json
+  - scripts/check_dead_code_go.py
+
+dead_code_py:
+  - "**/*.py"
+  - .github/dead-code-py.json
+  - pyproject.toml
 
 exports_go:
   - *core
@@ -303,6 +321,7 @@ exports_go:
 exports_py:
   - *client_py
   - *py
+  - .github/exports-py.json
   - integration/**
   - scripts/check_exports_py.py
 
@@ -353,6 +372,8 @@ client_cpp: &client_cpp
   - core/**/*.proto
   - core/**/BUILD.bazel
   - vendor/wasmtime/**
+  # The codec tests read the golden frames that all four codecs share.
+  - core/testdata/framecodec/**
 
 driver: &driver
   - *arc_cpp
@@ -464,6 +485,7 @@ protobuf:
 
 ci_scripts:
   - *py
+  - .agents/skills/**
   - .github/scripts/**
   - .github/workflows/**
   - deploy/preview/**
@@ -510,6 +532,7 @@ integration:
   - *driver_build
   - *py
   - *x_py
+  - .github/scripts/apt_install.sh
   - .github/scripts/check_artifact_cache.sh
   - .github/workflows/build.synnax.yaml
   - .github/workflows/test.integration.worker.yaml

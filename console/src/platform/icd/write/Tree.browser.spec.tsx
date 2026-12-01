@@ -133,9 +133,10 @@ describe("ICD.Write.useTree", () => {
   const renderTargets = async (
     topics: string[],
     fields: icd.JSONField[] = [createSetpoint()],
-    bindingsOf: (i: number) => icd.WriteBinding[] = () => ICD.Write.suit([], fields),
+    bindingsOf: (i: number, message: icd.Message) => icd.WriteBinding[] = (_, m) =>
+      ICD.Write.suit([], m),
   ) => {
-    const message = {
+    const message: icd.Message = {
       key: uuid.create(),
       name: "Command",
       payload: { format: "json" as const, fields },
@@ -150,7 +151,7 @@ describe("ICD.Write.useTree", () => {
         key: `t${i}`,
         topic,
         icd: ic.key,
-        message: { message: message.key, bindings: bindingsOf(i) },
+        message: { message: message.key, bindings: bindingsOf(i, message) },
       }),
     );
     const draft = await client.tasks.create(
@@ -213,8 +214,8 @@ describe("ICD.Write.useTree", () => {
       field: mode.key,
       value: { type: "float", value: 5 },
     };
-    await renderTargets(["a", "b"], [setpoint, mode], (i) => [
-      ...ICD.Write.suit([], [setpoint]),
+    await renderTargets(["a", "b"], [setpoint, mode], (i, message) => [
+      ...ICD.Write.suit([], message),
       ...(i === 0 ? [value] : []),
     ]);
     const [valued, defaulted] = await screen.findAllByRole("treeitem", {
@@ -276,14 +277,15 @@ describe("ICD.Write.useTree", () => {
     );
   });
 
-  it("should remove a field from its message and from each target that sends it", async () => {
+  it("should delete a field from the ICD and from each target that sends it", async () => {
     const { retrieveTargets, retrieveFields } = await renderTargets(
       ["a", "b"],
       [createSetpoint(), createRamp()],
     );
     const [ramp] = await screen.findAllByRole("treeitem", { name: /^ramp/ });
     fireEvent.contextMenu(ramp);
-    fireEvent.click(await screen.findByText("Remove"));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete from ICD" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
     await waitFor(async () => {
       const fields = await retrieveFields();
       expect(fields.map(({ name }) => name)).toEqual(["setpoint"]);
@@ -294,6 +296,25 @@ describe("ICD.Write.useTree", () => {
       ]);
     });
     expect(screen.queryByRole("treeitem", { name: /^ramp/ })).toBeNull();
+  });
+
+  it("should ask before it deletes a field from the ICD, and keep it on cancel", async () => {
+    const { retrieveFields } = await renderTargets(
+      ["a"],
+      [createSetpoint(), createRamp()],
+    );
+    fireEvent.contextMenu(await screen.findByRole("treeitem", { name: /^ramp/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete from ICD" }));
+    expect(screen.queryByRole("menuitem", { name: "Remove" })).toBeNull();
+    await screen.findByText("Delete ramp from Command?");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() =>
+      expect(screen.queryByText("Delete ramp from Command?")).toBeNull(),
+    );
+    expect((await retrieveFields()).map(({ name }) => name)).toEqual([
+      "setpoint",
+      "ramp",
+    ]);
   });
 
   it("should copy a field after it, bound as the field is but on a new channel", async () => {
@@ -340,7 +361,7 @@ describe("ICD.Write.useTree", () => {
     const value = icd.jsonFieldZ.parse({ name: "value", pointer: "", type: "float" });
     await renderTargets(["a"], [value]);
     fireEvent.contextMenu(await screen.findByRole("treeitem", { name: /^value/ }));
-    expect(await screen.findByText("Remove")).toBeTruthy();
+    expect(await screen.findByText("Delete from ICD")).toBeTruthy();
     expect(screen.queryByText("Duplicate")).toBeNull();
   });
 

@@ -58,10 +58,27 @@ claim(Writers &writers, const synnax::channel::Key key, const std::string &name)
     );
 }
 
-/// @brief reports whether the field f, a variant of field kinds, takes a default.
+/// @brief reports whether a read fills a missing value of the field f, a variant of
+/// field kinds, from its default. A now or random default is the value of a send, so a
+/// read ignores it.
 template<typename Field>
-bool has_default(const Field &f) {
-    return std::visit([](const auto &v) { return v.default_.has_value(); }, f);
+bool has_read_default(const Field &f) {
+    return std::visit(
+        []<typename F>(const F &v) {
+            if (!v.default_.has_value()) return false;
+            if constexpr (std::is_same_v<F, synnax::icd::TimestampJSONField>)
+                return std::holds_alternative<synnax::icd::ConstantTimestampDefault>(
+                    *v.default_
+                );
+            else if constexpr (std::is_same_v<F, synnax::icd::UUIDJSONField>)
+                return std::holds_alternative<synnax::icd::ConstantUUIDDefault>(
+                    *v.default_
+                );
+            else
+                return true;
+        },
+        f
+    );
 }
 
 /// @brief returns the name of the field of payload with key, or key when payload has no
@@ -73,8 +90,8 @@ std::string field_name(const Payload &payload, const synnax::icd::FieldKey &key)
     return key.to_string();
 }
 
-/// @brief rejects an index field that takes a default, since each payload that leaves
-/// it out would then write the same timestamp.
+/// @brief rejects an index field that takes a constant default, since each payload that
+/// leaves it out would then write the same timestamp.
 template<typename Payload>
 x::errors::Error
 check_index(const synnax::icd::ReadMessage &rm, const Payload &payload) {
@@ -82,10 +99,10 @@ check_index(const synnax::icd::ReadMessage &rm, const Payload &payload) {
     for (const auto &f: payload.fields) {
         const auto &b = synnax::icd::base(f);
         if (b.key != *rm.index) continue;
-        if (has_default(f))
+        if (has_read_default(f))
             return x::errors::Error(
                 driver::errors::CONFIGURATION_ERROR,
-                "the index field " + b.name + " cannot take a default"
+                "the index field " + b.name + " cannot take a constant default"
             );
     }
     return x::errors::NIL;
@@ -98,7 +115,7 @@ using Selection = std::optional<
 
 Selection selection(const synnax::icd::BinaryField &f) {
     const auto &b = synnax::icd::base(f);
-    if (!b.multiplexor.has_value() || has_default(f)) return std::nullopt;
+    if (!b.multiplexor.has_value() || has_read_default(f)) return std::nullopt;
     auto values = b.multiplex_values;
     std::ranges::sort(values);
     return std::pair{*b.multiplexor, std::move(values)};

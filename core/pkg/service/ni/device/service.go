@@ -15,6 +15,7 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -35,7 +36,8 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Status *status.Service
-	// Signals publishes sy_ni_device_set and sy_ni_device_delete.
+	// Signals publishes sy_ni_device_set, sy_ni_device_delete, and
+	// sy_ni_device_action_set.
 	//
 	// [OPTIONAL]
 	Signals *signals.Provider
@@ -70,6 +72,7 @@ type Service struct {
 	closer  xio.MultiCloser
 	table   *gorp.Table[Key, Device]
 	indexes indexes
+	state   *actions.State[Key, Action]
 }
 
 // OpenService opens a Service. The service must be closed by calling Close.
@@ -78,11 +81,16 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if err != nil {
 		return nil, err
 	}
-	s = &Service{cfg: cfg, indexes: newIndexes()}
+	s = &Service{
+		cfg:     cfg,
+		indexes: newIndexes(),
+		state:   actions.NewState[Key, Action](cfg.DB),
+	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	migrations := append(
 		slices.Clone(versions.Migrations),
+		newSerialMigration(cfg.Status),
 		gorp.DanglingMigration("v63_ni_device_dangling_channels"),
 	)
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Device]{
@@ -105,6 +113,13 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		); !ok(err, nil) {
 			return nil, err
 		}
+		if err = cfg.Signals.PublishActions(ctx, signals.ActionConfig[Key, Action]{
+			Name:     "sy_ni_device_action_set",
+			Actions:  s.state,
+			Resource: ResourceID,
+		}); !ok(err, nil) {
+			return nil, err
+		}
 	}
 	return s, nil
 }
@@ -113,13 +128,24 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 // call concurrently with any other service methods.
 func (s *Service) Close() error { return s.closer.Close() }
 
+// DropDangling removes from d each channel that does not exist in tx. It reports
+// whether it removed one.
+func (s *Service) DropDangling(
+	ctx context.Context,
+	tx gorp.Tx,
+	d *Device,
+) (bool, error) {
+	return s.table.DropDangling(ctx, tx, d)
+}
+
 // NewWriter opens a writer that runs its operations in tx.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
-		tx:       tx,
-		status:   s.cfg.Status.NewWriter(tx),
-		statuses: s.cfg.Status,
-		table:    s.table,
+		tx:         tx,
+		status:     s.cfg.Status.NewWriter(tx),
+		statuses:   s.cfg.Status,
+		table:      s.table,
+		dispatcher: s.state.Dispatcher(),
 	}
 }
 

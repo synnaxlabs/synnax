@@ -23,9 +23,20 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { ICD } from "@/feature/icd";
-import { client, createICD, ENGINE_CSV } from "@/feature/icd/testutil";
+import {
+  client,
+  createICD,
+  createUsedICD,
+  ENGINE_CSV,
+  failTaskLookup,
+} from "@/feature/icd/testutil";
+import { Task } from "@/feature/task";
 import { createdIn, focusedIn } from "@/platform/icd/testutil";
+import { Modals } from "@/platform/modals";
+import { findLastButton } from "@/platform/modals/testutil";
 import { createResourceTab, primePanel } from "@/platform/panel/testutil";
+import { createActiveState } from "@/platform/project/testutil";
+import { Tree } from "@/platform/tree";
 import { Session } from "@/session";
 import {
   createConsoleWrapper,
@@ -33,6 +44,7 @@ import {
   getBySelector,
   interceptFilePicker,
   renderSuspended,
+  resolveFocusedTab,
 } from "@/testutil";
 
 const flags = vi.hoisted((): { bus: boolean } => ({ bus: true }));
@@ -60,7 +72,12 @@ const renderEditor = async (
   focused?: icd.FieldKey,
   created = false,
 ) => {
-  const { wrapper, store } = await createConsoleWrapper({ client: as });
+  // A task opens from a confirm into the active project.
+  const proj = await client.projects.create({ name: uniqueName("project") });
+  const { wrapper, store } = await createConsoleWrapper({
+    client: as,
+    preloadedState: { [Session.Project.SLICE_NAME]: createActiveState(proj) },
+  });
   store.dispatch(Session.ICD.setSelected({ key: ic.key, selected, focused }));
   if (created) store.dispatch(Session.ICD.setCreated({ key: ic.key, created }));
   const { panelKey, tabKey } = await createResourceTab(client, icd.resourceID(ic.key));
@@ -74,10 +91,13 @@ const renderEditor = async (
   );
   // A panel hosts each tab through a portal, so a hidden tab is detached.
   const tree = (hosted: boolean) => (
-    <Portal.Context>
-      <Portal.In itemKey={tabKey}>{ui}</Portal.In>
-      {hosted && <Portal.Out itemKey={tabKey} />}
-    </Portal.Context>
+    <Tree.Provider items={Task.TREE_ITEMS}>
+      <Portal.Context>
+        <Portal.In itemKey={tabKey}>{ui}</Portal.In>
+        {hosted && <Portal.Out itemKey={tabKey} />}
+      </Portal.Context>
+      <Modals.Stack />
+    </Tree.Provider>
   );
   const { unmount, rerender } = await renderSuspended(tree(true), { wrapper });
   // The editor is a preview until the grant check resolves, and only an editor shows
@@ -490,6 +510,109 @@ describe("ICD editor", () => {
     });
   });
 
+  describe("field identifier", () => {
+    const createMode = (
+      kind: "integer" | "unsigned",
+      bitLength: number = 8,
+    ): icd.BinaryField => ({
+      key: uuid.create(),
+      name: "Mode",
+      startBit: 0,
+      bitLength,
+      byteOrder: "little_endian",
+      kind,
+      scale: 1,
+      offset: 0,
+      units: "",
+      multiplexValues: [],
+    });
+
+    const renderField = async (
+      kind: "integer" | "unsigned",
+      bitLength: number,
+    ): Promise<icd.ICD> => {
+      const mode = createMode(kind, bitLength);
+      const ic = await createICD([
+        {
+          ...createMessage([]),
+          payload: {
+            format: "binary",
+            fields: [mode],
+            identifier: {
+              type: "field",
+              field: mode.key,
+              value: { type: kind, value: "1" },
+            },
+          },
+        },
+      ]);
+      await renderEditor(ic);
+      return ic;
+    };
+
+    const expectStored = async (key: icd.Key, value: icd.RawValue): Promise<void> =>
+      await waitFor(async () =>
+        expect((await retrieveMessage(key)).payload).toMatchObject({
+          identifier: { value },
+        }),
+      );
+
+    it("should store a value above 2^31 in an unsigned 32-bit field", async () => {
+      const ic = await renderField("unsigned", 32);
+      await typeText(/^Value$/, "4294967295");
+      await expectStored(ic.key, { type: "unsigned", value: "4294967295" });
+      await screen.findByText("Mode = 4294967295 · 1 field");
+    });
+
+    it.each(["-128", "127"])(
+      "should store %s in a signed field as a signed integer",
+      async (text) => {
+        const ic = await renderField("integer", 8);
+        await typeText(/^Value$/, text);
+        await expectStored(ic.key, { type: "integer", value: text });
+      },
+    );
+
+    it("should store a value that does not fit the field and show the problem", async () => {
+      const ic = await renderField("unsigned", 8);
+      const value = await typeText(/^Value$/, "300");
+      await expectStored(ic.key, { type: "unsigned", value: "300" });
+      await expectRefused(value, "300", 'value 300 does not fit the field "Mode"');
+    });
+
+    it("should store a value above any signed integer as unsigned in a signed field", async () => {
+      const ic = await renderField("integer", 64);
+      const value = await typeText(/^Value$/, "9223372036854775808");
+      await expectStored(ic.key, { type: "unsigned", value: "9223372036854775808" });
+      await expectRefused(
+        value,
+        "9223372036854775808",
+        'value 9223372036854775808 does not fit the field "Mode"',
+      );
+    });
+
+    it.each(["1.5", "18446744073709551616"])(
+      "should keep %s, which is not a whole number of 64 bits, with its error",
+      async (text) => {
+        const ic = await renderField("unsigned", 8);
+        const value = await typeText(/^Value$/, text);
+        await expectRefused(
+          value,
+          text,
+          "Value must be a whole number that fits 64 bits",
+        );
+        await expectStored(ic.key, { type: "unsigned", value: "1" });
+      },
+    );
+
+    it("should start a field identifier of a signed field at a signed zero", async () => {
+      const ic = await createICD([createMessage([createMode("integer")])]);
+      await renderEditor(ic);
+      await pick(/^Identifier/, "Field value");
+      await expectStored(ic.key, { type: "integer", value: "0" });
+    });
+  });
+
   describe("CAN identifier", () => {
     const renderCAN = async (extended: boolean = false): Promise<icd.ICD> => {
       const ic = await createICD([
@@ -593,10 +716,11 @@ describe("ICD editor", () => {
     await expectRefused(length, "1.5", "Length must be a whole number of bytes");
   });
 
-  it("should replace the payload when the format changes", async () => {
+  it("should replace the payload when the user confirms a format change", async () => {
     const ic = await createICD([createMessage([createBinaryField("Rpm", 0)])]);
     await renderEditor(ic);
     fireEvent.click(await screen.findByRole("button", { name: "Text" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Change format" }));
     const delimiter = await screen.findByLabelText(/^Delimiter/);
     fireEvent.change(delimiter, { target: { value: ";" } });
     await waitFor(async () => {
@@ -610,25 +734,134 @@ describe("ICD editor", () => {
     });
   });
 
-  it("should store a cycle time typed alone in milliseconds", async () => {
-    const ic = await createICD([createMessage([])]);
-    await renderEditor(ic);
-    await typeCycleTime("100");
-    await waitFor(async () =>
-      expect((await retrieveMessage(ic.key)).cycleTime).toEqual(
-        TimeSpan.milliseconds(100),
-      ),
-    );
+  describe("format change", () => {
+    const CONFIRM = "Change Engine to JSON?";
+
+    it("should ask before it removes the field of a message, and keep it on cancel", async () => {
+      const ic = await createICD([createMessage([createBinaryField("Rpm", 0)])]);
+      await renderEditor(ic);
+      fireEvent.click(await screen.findByRole("button", { name: "JSON" }));
+      await screen.findByText(CONFIRM);
+      screen.getByText("This removes its field. Tasks that bind it lose that channel.");
+      fireEvent.click(findLastButton("Cancel"));
+      await waitFor(() => expect(screen.queryByText(CONFIRM)).toBeNull());
+      expect((await retrieveMessage(ic.key)).payload).toMatchObject({
+        format: "binary",
+        fields: [{ name: "Rpm" }],
+      });
+    });
+
+    it("should count the fields that it removes", async () => {
+      const fields = [createBinaryField("Rpm", 0), createBinaryField("Temp", 8)];
+      const ic = await createICD([createMessage(fields)]);
+      await renderEditor(ic);
+      fireEvent.click(await screen.findByRole("button", { name: "JSON" }));
+      await screen.findByText(
+        "This removes its 2 fields. Tasks that bind them lose those channels.",
+      );
+    });
+
+    it("should change the format of a message with no fields without asking", async () => {
+      const ic = await createICD([createMessage([])]);
+      await renderEditor(ic);
+      fireEvent.click(await screen.findByRole("button", { name: "JSON" }));
+      await waitFor(async () =>
+        expect((await retrieveMessage(ic.key)).payload.format).toBe("json"),
+      );
+      expect(screen.queryByText(CONFIRM)).toBeNull();
+    });
+
+    it("should list the tasks that use the ICD", async () => {
+      const engine = createMessage([createBinaryField("Rpm", 0)]);
+      const { ic, used } = await createUsedICD([engine]);
+      await renderEditor(ic, client, [engine.key]);
+      fireEvent.click(await screen.findByRole("button", { name: "JSON" }));
+      await screen.findByText(`Tasks that use ${ic.name}`);
+      await screen.findByText(used.name);
+    });
+
+    it("should open a task from it, close, and keep the format", async () => {
+      const engine = createMessage([createBinaryField("Rpm", 0)]);
+      const { ic, used } = await createUsedICD([engine]);
+      const { store } = await renderEditor(ic, client, [engine.key]);
+      fireEvent.click(await screen.findByRole("button", { name: "JSON" }));
+      fireEvent.click(await screen.findByText(used.name));
+      expect(await resolveFocusedTab(store, client)).toMatchObject({
+        variant: "resource",
+        resource: { key: used.key },
+      });
+      await waitFor(() => expect(screen.queryByText(CONFIRM)).toBeNull());
+      const { messages } = await client.icds.retrieve({ key: ic.key });
+      expect(messages.find(({ key }) => key === engine.key)?.payload.format).toBe(
+        "binary",
+      );
+    });
+
+    it("should ask again for a field that another client adds while it asks", async () => {
+      const rpm = createBinaryField("Rpm", 0);
+      const ic = await createICD([createMessage([rpm])]);
+      await renderEditor(ic);
+      fireEvent.click(await screen.findByRole("button", { name: "JSON" }));
+      await screen.findByText(CONFIRM);
+      const [engine] = ic.messages;
+      await dispatchElsewhere(
+        ic.key,
+        icd.insert({
+          path: ["messages", engine.key, "payload", "fields"],
+          value: createBinaryField("Temp", 8),
+          after: rpm.key,
+        }),
+      );
+      await screen.findByLabelText("Name 2");
+      fireEvent.click(findLastButton("Change format"));
+      await screen.findByText(
+        "This removes its 2 fields. Tasks that bind them lose those channels.",
+      );
+      expect((await retrieveMessage(ic.key)).payload.format).toBe("binary");
+      fireEvent.click(findLastButton("Change format"));
+      await waitFor(async () =>
+        expect((await retrieveMessage(ic.key)).payload.format).toBe("json"),
+      );
+    });
+
+    it("should say this message and this ICD for blank names", async () => {
+      const engine = createMessage([createBinaryField("Rpm", 0)]);
+      const { ic } = await createUsedICD([engine]);
+      await renderEditor(ic, client, [engine.key]);
+      const icdName = await screen.findByDisplayValue(ic.name);
+      const messageName = screen.getByDisplayValue("Engine");
+      fireEvent.change(icdName, { target: { value: "" } });
+      fireEvent.blur(icdName);
+      fireEvent.change(messageName, { target: { value: "" } });
+      fireEvent.click(screen.getByRole("button", { name: "JSON" }));
+      await screen.findByText("Change this message to JSON?");
+      await screen.findByText("Tasks that use this ICD");
+    });
+
+    it("should say why it cannot list the tasks and still change the format", async () => {
+      const subject = createTestClient();
+      const ic = await createICD([createMessage([createBinaryField("Rpm", 0)])]);
+      await renderEditor(ic, subject);
+      await screen.findByRole("button", { name: "Import" });
+      failTaskLookup(subject);
+      fireEvent.click(await screen.findByRole("button", { name: "JSON" }));
+      await screen.findByText("Failed to retrieve tasks: task lookup failed");
+      fireEvent.click(screen.getByRole("button", { name: "Change format" }));
+      await waitFor(async () =>
+        expect((await retrieveMessage(ic.key)).payload.format).toBe("json"),
+      );
+    });
   });
 
-  it("should store a cycle time typed with a unit", async () => {
+  it.each([
+    ["alone in milliseconds", "100", TimeSpan.milliseconds(100)],
+    ["with a unit", "1.5s", TimeSpan.milliseconds(1500)],
+  ])("should store a cycle time typed %s", async (_, text, cycleTime) => {
     const ic = await createICD([createMessage([])]);
     await renderEditor(ic);
-    await typeCycleTime("1.5s");
+    await typeCycleTime(text);
     await waitFor(async () =>
-      expect((await retrieveMessage(ic.key)).cycleTime).toEqual(
-        TimeSpan.milliseconds(1500),
-      ),
+      expect((await retrieveMessage(ic.key)).cycleTime).toEqual(cycleTime),
     );
   });
 
@@ -671,30 +904,18 @@ describe("ICD editor", () => {
     expect(await screen.findByText(/^Field 2: scale must be non-zero/)).toBeTruthy();
   });
 
-  it("should refuse a cycle time of zero", async () => {
+  it.each([
+    ["of zero", "0", "Cycle time must be 1ns or more"],
+    ["past the largest time span", "3000000h", "Cycle time is too long"],
+  ])("should refuse a cycle time %s", async (_, text, error) => {
     const ic = await createICD([
       { ...createMessage([]), cycleTime: TimeSpan.milliseconds(250) },
     ]);
     await renderEditor(ic);
     const input = await screen.findByLabelText("Cycle time");
     fireEvent.focus(input);
-    fireEvent.change(input, { target: { value: "0" } });
-    expect(await screen.findByText("Cycle time must be 1ns or more")).toBeTruthy();
-    fireEvent.blur(input);
-    expect((await retrieveMessage(ic.key)).cycleTime).toEqual(
-      TimeSpan.milliseconds(250),
-    );
-  });
-
-  it("should refuse a cycle time past the largest time span", async () => {
-    const ic = await createICD([
-      { ...createMessage([]), cycleTime: TimeSpan.milliseconds(250) },
-    ]);
-    await renderEditor(ic);
-    const input = await screen.findByLabelText("Cycle time");
-    fireEvent.focus(input);
-    fireEvent.change(input, { target: { value: "3000000h" } });
-    expect(await screen.findByText("Cycle time is too long")).toBeTruthy();
+    fireEvent.change(input, { target: { value: text } });
+    expect(await screen.findByText(error)).toBeTruthy();
     fireEvent.blur(input);
     expect((await retrieveMessage(ic.key)).cycleTime).toEqual(
       TimeSpan.milliseconds(250),
@@ -1204,27 +1425,6 @@ describe("ICD editor", () => {
     expect(await screen.findByText("Min 5")).toBeTruthy();
   });
 
-  it("should show, set, and clear the min and max of a JSON field", async () => {
-    const ic = await createICD([
-      createJSONMessage([{ ...createJSONField("Temp", "/temp"), min: 0, max: 100 }]),
-    ]);
-    await renderEditor(ic);
-    expect(await screen.findByText("Min 0, Max 100")).toBeTruthy();
-    await openOptions(1);
-    const min = await screen.findByLabelText<HTMLInputElement>("Min");
-    fireEvent.change(min, { target: { value: "5" } });
-    fireEvent.blur(min);
-    const max = screen.getByLabelText<HTMLInputElement>("Max");
-    fireEvent.change(max, { target: { value: "" } });
-    fireEvent.blur(max);
-    await waitFor(async () => {
-      const field = await retrieveJSONField(ic.key);
-      expect(field.min).toBe(5);
-      expect(field).not.toHaveProperty("max");
-    });
-    expect(await screen.findByText("Min 5")).toBeTruthy();
-  });
-
   it("should store the default of an integer JSON field as text", async () => {
     const ic = await createICD([
       createJSONMessage([
@@ -1324,7 +1524,7 @@ describe("ICD editor", () => {
     expect(await screen.findByText('Default "AQI="')).toBeTruthy();
   });
 
-  it("should set the default of a timestamp JSON field to the time now", async () => {
+  it("should give an optional timestamp JSON field the Unix epoch, then take the time now", async () => {
     const ic = await createICD([
       createJSONMessage([
         {
@@ -1337,6 +1537,13 @@ describe("ICD editor", () => {
     await renderEditor(ic);
     await openOptions(1);
     fireEvent.click(await screen.findByRole("checkbox", { name: "Optional" }));
+    // A read and a write can use the message, and only a constant fills a read.
+    await waitFor(async () =>
+      expect(await retrieveJSONField(ic.key)).toMatchObject({
+        default: { type: "constant", value: TimeStamp.ZERO },
+      }),
+    );
+    fireEvent.click(await screen.findByText("Now"));
     await waitFor(async () =>
       expect(await retrieveJSONField(ic.key)).toMatchObject({
         default: { type: "now" },
@@ -1400,13 +1607,15 @@ describe("ICD editor", () => {
     );
   });
 
-  it("should set a random and then a constant default of a UUID JSON field", async () => {
+  it("should give an optional UUID JSON field the nil UUID, then a random and a constant default", async () => {
     const ic = await createICD([
       createJSONMessage([{ ...createJSONBase("Device", "/device"), type: "uuid" }]),
     ]);
     await renderEditor(ic);
     await openOptions(1);
     fireEvent.click(await screen.findByRole("checkbox", { name: "Optional" }));
+    expect(await screen.findByText(`Default ${uuid.ZERO}`)).toBeTruthy();
+    fireEvent.click(await screen.findByText("Random"));
     expect(await screen.findByText("Default Random")).toBeTruthy();
     fireEvent.click(await screen.findByText("Constant"));
     const station = uuid.create();

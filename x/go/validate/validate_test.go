@@ -11,6 +11,7 @@ package validate_test
 
 import (
 	"encoding/base64"
+	"fmt"
 	"math"
 	"runtime"
 	"uuid"
@@ -18,6 +19,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -27,6 +29,15 @@ type testZeroable struct {
 }
 
 func (t testZeroable) IsZero() bool { return t.value == 0 }
+
+var errHeld = errors.New("held")
+
+// heldError is a cause that wraps a sentinel, as a clash of a unique index does.
+type heldError struct{ entry int }
+
+func (e heldError) Error() string { return fmt.Sprintf("held by entry %d", e.entry) }
+
+func (heldError) Unwrap() error { return errHeld }
 
 var _ = Describe("Validate", func() {
 	var v *validate.Validator
@@ -147,16 +158,18 @@ var _ = Describe("Validate", func() {
 			Expect(errors.CheapIs(err, validate.ErrValidation)).To(BeTrue())
 		})
 
-		It("Should keep the cause of a WithCause error in its chain", func() {
-			cause := errors.New("held by entry 7")
-			err := validate.WithCause(cause, "name %q taken", "pt")
-			Expect(err).To(MatchError(`name "pt" taken`))
-			Expect(err).To(MatchError(validate.ErrValidation))
-			Expect(err).To(MatchError(cause))
-			pathed := validate.PathedError(err, "0", "name")
-			Expect(pathed).To(MatchError(cause))
-			Expect(pathed).To(MatchError(validate.ErrValidation))
-		})
+		It("Should let errors.As and not errors.Is reach the cause of WithCause",
+			func() {
+				cause := heldError{entry: 7}
+				err := validate.WithCause(cause, "name %q taken", "pt")
+				Expect(err).To(MatchError(`name "pt" taken`))
+				Expect(err).To(MatchError(validate.ErrValidation))
+				Expect(err).ToNot(MatchError(errHeld))
+				pathed := validate.PathedError(err, "0", "name")
+				Expect(MustBeOk(errors.AsType[heldError](pathed))).To(Equal(cause))
+				Expect(pathed).To(MatchError(validate.ErrValidation))
+				Expect(pathed).ToNot(MatchError(errHeld))
+			})
 
 		It("Should mark the Ternaryf error as a validation error", func() {
 			v.Ternaryf("field", true, "wrong: %d", 1)
@@ -432,6 +445,123 @@ var _ = Describe("Validate", func() {
 				Entry("2 bytes in 4 characters", "AQI=", true),
 				Entry("3 bytes in 4 characters", "AQID", false),
 			)
+
+			DescribeTable(
+				"MaxBytes should count UTF-8 bytes",
+				func(value string, long bool) {
+					Expect(v.MaxBytes("field", value, 4)).To(Equal(long))
+					if long {
+						Expect(v.Error()).To(MatchError(ContainSubstring(
+							"field: must be at most 4 bytes long",
+						)))
+					} else {
+						Expect(v.Error()).NotTo(HaveOccurred())
+					}
+				},
+				Entry("4 ASCII bytes", "abcd", false),
+				Entry("5 ASCII bytes", "abcde", true),
+				Entry("two accented letters in 4 bytes", "éé", false),
+				Entry("one emoji in 4 bytes", "😀", false),
+				Entry("three accented letters in 6 bytes", "ééé", true),
+			)
+		})
+
+		Describe("MultipleOf", func() {
+			DescribeTable("Should check an integer step", func(value int64, off bool) {
+				Expect(v.MultipleOf("keep_alive", value, 5)).To(Equal(off))
+				if off {
+					Expect(v.Error()).To(MatchError(ContainSubstring(
+						"keep_alive: must be a multiple of 5",
+					)))
+				} else {
+					Expect(v.Error()).NotTo(HaveOccurred())
+				}
+			},
+				Entry("zero", int64(0), false),
+				Entry("a multiple", int64(15), false),
+				Entry("a negative multiple", int64(-10), false),
+				Entry("not a multiple", int64(7), true),
+			)
+
+			It("Should name a TimeSpan step by its duration", func() {
+				Expect(v.MultipleOf(
+					"keep_alive",
+					1500*telem.Millisecond,
+					telem.Second,
+				)).To(BeTrue())
+				Expect(v.Error()).To(MatchError(ContainSubstring(
+					"keep_alive: must be a multiple of 1s",
+				)))
+			})
+		})
+
+		Describe("Unique", func() {
+			keys := []string{"a", "b", "a", "c", "b"}
+			keyOf := func(i int) any { return keys[i] }
+
+			It("Should accept items with distinct keys", func() {
+				Expect(v.Unique("reads", "channel", 3, func(i int) any { return i })).
+					To(BeFalse())
+				Expect(v.Error()).NotTo(HaveOccurred())
+			})
+
+			It("Should flag each item whose key an earlier item holds", func() {
+				Expect(v.Unique("reads", "channel", len(keys), keyOf)).To(BeTrue())
+				Expect(v.Error()).To(SatisfyAll(
+					MatchError(ContainSubstring("reads.2.channel: must be unique")),
+					MatchError(ContainSubstring("reads.4.channel: must be unique")),
+					Not(MatchError(ContainSubstring("reads.0.channel"))),
+					Not(MatchError(ContainSubstring("reads.1.channel"))),
+				))
+			})
+		})
+
+		Describe("MinItems", func() {
+			It("Should accept a slice with enough items", func() {
+				Expect(v.MinItems("points", []int{1, 2}, 2)).To(BeFalse())
+				Expect(v.Error()).NotTo(HaveOccurred())
+			})
+
+			It("Should refuse a slice with too few items", func() {
+				Expect(v.MinItems("points", []int{1}, 2)).To(BeTrue())
+				Expect(v.Error()).To(MatchError(
+					ContainSubstring("points: must hold at least 2 items"),
+				))
+			})
+		})
+
+		Describe("Increasing", func() {
+			values := []float64{1, 2, 2, 3, 1}
+			increases := func(i int) bool { return values[i-1] < values[i] }
+
+			It("Should accept strictly increasing items", func() {
+				Expect(v.Increasing("points", "x", 2, increases)).To(BeFalse())
+				Expect(v.Error()).NotTo(HaveOccurred())
+			})
+
+			It(
+				"Should flag each item that does not increase on the one before",
+				func() {
+					Expect(
+						v.Increasing("points", "x", len(values), increases),
+					).To(BeTrue())
+					Expect(v.Error()).To(SatisfyAll(
+						MatchError(ContainSubstring(
+							"points.2.x: must be greater than the item before it",
+						)),
+						MatchError(ContainSubstring("points.4.x")),
+						Not(MatchError(ContainSubstring("points.1.x"))),
+						Not(MatchError(ContainSubstring("points.3.x"))),
+					))
+				},
+			)
+
+			It("Should path an error at the item when the key is empty", func() {
+				Expect(v.Increasing("coeffs", "", len(values), increases)).To(BeTrue())
+				Expect(v.Error()).To(MatchError(ContainSubstring(
+					"coeffs.2: must be greater than the item before it",
+				)))
+			})
 		})
 
 		Describe("NonZero", func() {

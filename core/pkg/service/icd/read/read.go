@@ -42,21 +42,26 @@ type Read struct {
 	// Messages are the messages to read and the channel of each field.
 	Messages []icd.ReadMessage
 	// Framed is true when the task splits a byte stream into messages with the framing
-	// of the ICD. The Driver then decodes binary and text messages as well as JSON, and
-	// an edit to the framing changes the hash.
+	// of the ICD, so an edit to the framing changes the hash.
 	Framed bool
 }
 
-// Entries returns the framed read of each of entries, at entries.i of a config.
+// Entries returns the framed read of each enabled entry of entries, at entries.i of a
+// config.
 func Entries(entries []icd.ReadEntry) []Read {
-	return lo.Map(entries, func(e icd.ReadEntry, i int) Read {
-		return Read{
+	var reads []Read
+	for i, e := range entries {
+		if e.Disabled {
+			continue
+		}
+		reads = append(reads, Read{
 			Path:     []string{"entries", strconv.Itoa(i)},
 			ICD:      e.ICD,
 			Messages: e.Messages,
 			Framed:   true,
-		}
-	})
+		})
+	}
+	return reads
 }
 
 // Resolver checks and hashes reads against the ICDs and the channels that they name.
@@ -220,9 +225,12 @@ func (c Checker) checkStream(reads []Read) error {
 				rd.Path,
 				[]string{"messages", strconv.Itoa(j), "message"},
 			)
-			msg := ic.Messages[slices.IndexFunc(ic.Messages, func(m icd.Message) bool {
-				return m.Key == rm.Message
-			})]
+			msg, ok := ic.Message(rm.Message)
+			if !ok {
+				panic(errors.Newf(
+					"read: message %s is not in ICD %s", rm.Message, ic.Name,
+				))
+			}
 			name := msg.Name
 			if several {
 				name += " of ICD " + ic.Name
@@ -259,16 +267,25 @@ type Checker struct {
 
 // Read checks each message of rd against its ICD and the channels of its bindings, and
 // claims each channel of a binding. It returns a validation error at the path of the
-// first problem.
+// first problem, such as two messages of different formats.
 func (c Checker) Read(rd Read) error {
 	ic, ok := c.icds[rd.ICD]
 	if !ok {
 		return nil
 	}
+	var first icd.Message
 	for j, rm := range rd.Messages {
 		path := slices.Concat(rd.Path, []string{"messages", strconv.Itoa(j)})
-		if err := c.message(rm, ic, rd.Framed, path); err != nil {
+		msg, err := c.message(rm, ic, path)
+		if err != nil {
 			return err
+		}
+		if j == 0 {
+			first = msg
+		} else if msg.Payload.Format() != first.Payload.Format() {
+			return validate.PathedError(validate.Errorf(
+				"messages %s and %s have different formats", first.Name, msg.Name,
+			), slices.Concat(path, []string{"message"})...)
 		}
 	}
 	return nil
@@ -393,52 +410,124 @@ func (c Checker) BindTag(key channel.Key, path []string) (icdv0.Channel, error) 
 }
 
 // message checks rm, at path, against its message in ic and the channels of its
-// bindings, and claims each channel of a binding. A message that is not JSON passes
-// only when framed is true.
+// bindings, claims each channel of a binding, and returns the message.
 func (c Checker) message(
 	rm icd.ReadMessage,
 	ic icd.ICD,
-	framed bool,
 	path []string,
-) error {
+) (icd.Message, error) {
 	at := func(err error, segment string) error {
 		return validate.PathedError(err, slices.Concat(path, []string{segment})...)
 	}
-	i := slices.IndexFunc(ic.Messages, func(m icd.Message) bool {
-		return m.Key == rm.Message
-	})
-	if i < 0 {
-		return at(validate.Errorf(
+	msg, ok := ic.Message(rm.Message)
+	if !ok {
+		return icd.Message{}, at(validate.Errorf(
 			"message %s does not exist in ICD %s", rm.Message, ic.Name,
 		), "message")
-	}
-	msg := ic.Messages[i]
-	if _, isJSON := msg.Payload.Variant.(icd.JSONPayload); !isJSON && !framed {
-		return at(
-			validate.Errorf("message %s is not a JSON message", msg.Name),
-			"message",
-		)
 	}
 	fields := fieldsOf(msg.Payload)
 	if rm.Index != nil {
 		if err := checkIndex(rm, fields, msg.Name); err != nil {
-			return at(err, "index")
+			return icd.Message{}, at(err, "index")
 		}
 	}
 	for j, b := range rm.Bindings {
 		f, ok := fields[b.Field]
 		bindingPath := slices.Concat(path, []string{"bindings", strconv.Itoa(j)})
 		if !ok {
-			return validate.PathedError(validate.Errorf(
+			return icd.Message{}, validate.PathedError(validate.Errorf(
 				"field %s does not exist in message %s", b.Field, msg.Name,
 			), slices.Concat(bindingPath, []string{"field"})...)
 		}
 		isIndex := rm.Index != nil && *rm.Index == b.Field
 		if err := c.checkBinding(b, f, isIndex, bindingPath); err != nil {
-			return err
+			return icd.Message{}, err
 		}
 	}
+	if p, ok := msg.Payload.Variant.(icd.BinaryPayload); ok {
+		if err := c.checkSelections(rm, p, path); err != nil {
+			return icd.Message{}, err
+		}
+	}
+	return msg, nil
+}
+
+// checkSelections returns a validation error at the path of a binding of rm whose
+// channel shares an index channel with the channel of an earlier binding, when
+// different multiplexor values of p select their fields. A payload would then write the
+// index and one channel without the other.
+func (c Checker) checkSelections(
+	rm icd.ReadMessage,
+	p icd.BinaryPayload,
+	path []string,
+) error {
+	type selected struct {
+		name string
+		sel  selection
+	}
+	fields := make(map[icd.FieldKey]selected, len(p.Fields))
+	for _, f := range p.Fields {
+		fields[f.Base().Key] = selected{name: f.Base().Name, sel: selectionOf(f)}
+	}
+	first := make(map[channel.Key]selected, len(rm.Bindings))
+	for j, b := range rm.Bindings {
+		ch, ok := c.channels[b.Channel]
+		if !ok || ch.IndexKey == 0 {
+			continue
+		}
+		f := fields[b.Field]
+		seen, ok := first[ch.IndexKey]
+		if !ok {
+			first[ch.IndexKey] = f
+			continue
+		}
+		if seen.sel.equal(f.sel) {
+			continue
+		}
+		return validate.PathedError(validate.Errorf(
+			"fields %s and %s write to one index channel, but different multiplexor "+
+				"values select them",
+			seen.name,
+			f.name,
+		), slices.Concat(path, []string{"bindings", strconv.Itoa(j)})...)
+	}
 	return nil
+}
+
+// selection is the multiplexor of a binary field and the sorted values of it that
+// select the field. It is zero for a field that each payload holds: one with no
+// multiplexor, or with a default.
+type selection struct {
+	multiplexor icd.FieldKey
+	values      []int32
+}
+
+func selectionOf(f icd.BinaryField) selection {
+	b := f.Base()
+	if b.Multiplexor == nil || defaulted(f) {
+		return selection{}
+	}
+	return selection{
+		multiplexor: *b.Multiplexor,
+		values:      slices.Sorted(slices.Values(b.MultiplexValues)),
+	}
+}
+
+func (s selection) equal(o selection) bool {
+	return s.multiplexor == o.multiplexor && slices.Equal(s.values, o.values)
+}
+
+func defaulted(f icd.BinaryField) bool {
+	switch v := f.Variant.(type) {
+	case icd.FloatBinaryField:
+		return v.Default != nil
+	case icd.IntegerBinaryField:
+		return v.Default != nil
+	case icd.UnsignedBinaryField:
+		return v.Default != nil
+	default:
+		panic(errors.Newf("read: unknown binary field variant %T", v))
+	}
 }
 
 // checkIndex checks the index field of rm, which has one, against fields, the fields
@@ -457,7 +546,9 @@ func checkIndex(
 	case f.kind != payload.KindTimestamp:
 		return validate.Errorf("the index field %s must be a timestamp field", f.name)
 	case f.defaulted:
-		return validate.Errorf("the index field %s cannot take a default", f.name)
+		return validate.Errorf(
+			"the index field %s cannot take a constant default", f.name,
+		)
 	case !slices.ContainsFunc(rm.Bindings, func(b icd.ReadBinding) bool {
 		return b.Field == *rm.Index
 	}):
@@ -486,8 +577,8 @@ func (c Checker) checkBinding(
 			"bytes field %s requires a JSON pointer", name,
 		), "field")
 	}
-	if b.DataType != "" {
-		if err := f.check(b.DataType, "data type "+string(b.DataType)); err != nil {
+	if b.DataType != nil {
+		if err := f.check(*b.DataType, "data type "+string(*b.DataType)); err != nil {
 			return at(err, "data_type")
 		}
 	}
@@ -518,8 +609,8 @@ func (c Checker) checkBinding(
 type field struct {
 	name string
 	kind payload.Kind
-	// defaulted is true for a timestamp field with a default, which cannot be the
-	// index.
+	// defaulted is true for a timestamp field with a constant default, which cannot be
+	// the index. A now default is the time of a send, so a read ignores it.
 	defaulted bool
 	// unplaced is true for a JSON bytes field with no pointer, which a read cannot
 	// find.
@@ -569,11 +660,14 @@ func fieldsOf(p icd.Payload) map[icd.FieldKey]field {
 	case icd.JSONPayload:
 		for _, f := range v.Fields {
 			b := f.Base()
-			ts, isTimestamp := f.Variant.(icd.TimestampJSONField)
+			var defaulted bool
+			if ts, ok := f.Variant.(icd.TimestampJSONField); ok && ts.Default != nil {
+				_, defaulted = ts.Default.Variant.(icd.ConstantTimestampDefault)
+			}
 			fields[b.Key] = field{
 				name:      b.Name,
 				kind:      f.Type(),
-				defaulted: isTimestamp && ts.Default != nil,
+				defaulted: defaulted,
 				unplaced:  f.Type() == payload.KindBytes && b.Pointer == "",
 				scale:     b.Scale,
 				scaled:    b.Scale != 1 || b.Offset != 0,

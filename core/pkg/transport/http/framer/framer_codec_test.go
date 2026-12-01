@@ -116,7 +116,10 @@ var _ = Describe("FramerCodec", func() {
 			v := framer.NewCodec(ctx, cdec)
 			req := framer.WriterRequest{
 				Command: apiframer.WriterCommandOpen,
-				Config:  apiframer.WriterConfig{Keys: keys},
+				Config: apiframer.WriterConfig{
+					Keys:           keys,
+					ControlSubject: testSubject,
+				},
 			}
 			msg := http.WSMessage[framer.WriterRequest]{Type: "data", Payload: req}
 			encoded := MustSucceed(v.Encode(msg))
@@ -232,7 +235,10 @@ var _ = Describe("FramerCodec", func() {
 			}
 			send(framer.WriterRequest{
 				Command: apiframer.WriterCommandOpen,
-				Config:  apiframer.WriterConfig{Keys: channel.Keys{ch.Key()}},
+				Config: apiframer.WriterConfig{
+					Keys:           channel.Keys{ch.Key()},
+					ControlSubject: testSubject,
+				},
 			})
 			Eventually(received).Should(Receive(BeNil()))
 			fits := int(router.StreamMessageSizeLimit() - codec.SeriesOverhead)
@@ -672,7 +678,7 @@ var _ = Describe("FramerCodec", func() {
 			Expect(
 				resMsg.Payload.Variant,
 			).To(Equal(apiframer.IteratorResponseVariantData))
-			Expect(resMsg.Payload.Command).To(Equal(apiframer.IteratorCommand(0)))
+			Expect(resMsg.Payload.Command).To(BeZero())
 			Expect(resMsg.Payload.Ack).To(BeFalse())
 			Expect(resMsg.Payload.SeqNum).To(Equal(0))
 			Expect(
@@ -827,8 +833,9 @@ var _ = Describe("FramerCodec", func() {
 				req := framer.WriterRequest{
 					Command: apiframer.WriterCommandSetAuthority,
 					Config: apiframer.WriterConfig{
-						Keys:        channel.Keys{1},
-						Authorities: []uint32{255},
+						Keys:           channel.Keys{1},
+						Authorities:    []uint32{255},
+						ControlSubject: testSubject,
 					},
 				}
 				msg := http.WSMessage[framer.WriterRequest]{Type: "data", Payload: req}

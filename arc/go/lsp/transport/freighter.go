@@ -26,7 +26,7 @@ import (
 )
 
 type JSONRPCMessage struct {
-	Content string `json:"content" msgpack:"content"`
+	Content string `json:"content"`
 }
 
 const DefaultMaxContentLength = 10 * 1024 * 1024 // 10MB

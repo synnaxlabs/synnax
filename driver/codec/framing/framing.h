@@ -24,7 +24,7 @@
 
 namespace driver::codec::framing {
 /// @brief a framing that cannot split a stream.
-const x::errors::Error CONFIG_ERROR = driver::errors::CONFIGURATION_ERROR.sub(
+inline const x::errors::Error CONFIG_ERROR = driver::errors::CONFIGURATION_ERROR.sub(
     "framing"
 );
 

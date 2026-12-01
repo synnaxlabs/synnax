@@ -190,7 +190,7 @@ describe("channel path fetches", () => {
     // table alike, and the rename can change what the path matches.
     expect(fewest).toEqual(1);
   });
-  it("should answer a single query for a path from the cache once the folders are cached", async () => {
+  it("should answer a single query for a path from the cache once a fetch has read the path", async () => {
     const fewest = await fewestRetrieves(0, async () => {
       const folder = await createFolder();
       const ch = await createChannel(folder);

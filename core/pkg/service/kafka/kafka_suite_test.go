@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -38,11 +39,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	xcontrol "github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -70,11 +74,14 @@ var (
 	taskSvc    *task.Service
 	icdSvc     *icd.Service
 	kafkaSvc   *kafka.Service
+	secretSvc  *secret.Service
+	certSvc    *certificate.Service
 	cluster    *kfake.Cluster
 )
 
 func TestKafka(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service Kafka Suite", SuiteConfig())
 }
 
@@ -135,10 +142,26 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:   db,
 		ImEx: imex.NewService(),
 	}))
-	kafkaSvc = MustOpen(kafka.OpenService(ctx, kafka.ServiceConfig{
+	secretSvc = secrettestutil.OpenService(
+		ctx,
+		db,
+		secret.ServiceConfig{EncryptionKey: secret.NewEncryptionKey()},
+	)
+	certSvc = MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
 		DB:      db,
-		Channel: channelSvc,
-		ICD:     icdSvc,
+		Secret:  secretSvc,
+		Status:  statusSvc,
+		Rack:    rackSvc.EmbeddedKey,
+		HostKey: 1,
+	}))
+	kafkaSvc = MustOpen(kafka.OpenService(ctx, kafka.ServiceConfig{
+		DB:          db,
+		Channel:     channelSvc,
+		ICD:         icdSvc,
+		Status:      statusSvc,
+		Secret:      secretSvc,
+		Certificate: certSvc,
+		Rack:        rackSvc,
 	}))
 	taskSvc = MustOpen(task.OpenService(ctx, task.ServiceConfig{
 		DB:      db,
@@ -167,6 +190,9 @@ func newFactory(cfgs ...kafka.FactoryConfig) driver.Factory {
 	return MustSucceed(kafka.NewFactory(append([]kafka.FactoryConfig{{
 		DB:           db,
 		Device:       deviceSvc,
+		Clusters:     kafkaSvc.Clusters,
+		Secret:       secretSvc,
+		Certificate:  certSvc,
 		Channel:      channelSvc,
 		Framer:       framerSvc,
 		Status:       statusSvc,
@@ -451,8 +477,9 @@ func writeFrame(
 ) {
 	GinkgoHelper()
 	w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-		Keys:  channel.Keys{index.Key(), data.Key()},
-		Start: stamps[0],
+		Keys:           channel.Keys{index.Key(), data.Key()},
+		Start:          stamps[0],
+		ControlSubject: testSubject,
 	}))
 	Expect(MustSucceed(w.Write(frame.NewMulti(
 		[]channel.Key{index.Key(), data.Key()},
@@ -509,3 +536,5 @@ func cutConnections(broker *kfake.Cluster) (restore func()) {
 	})
 	return func() { cut.Store(false) }
 }
+
+var testSubject = xcontrol.Subject{Name: "test_writer"}

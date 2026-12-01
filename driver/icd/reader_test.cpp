@@ -290,7 +290,10 @@ TEST(Reader, RejectsBinaryIndexFieldWithDefault) {
     e.reads[0].index = t.key;
     const auto err = e.create().second;
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
-    ASSERT_EQ(err.data(), "message frame: the index field t cannot take a default");
+    ASSERT_EQ(
+        err.data(),
+        "message frame: the index field t cannot take a constant default"
+    );
 }
 
 /// @brief it should reject a binary index field, since a binary field cannot write
@@ -708,7 +711,19 @@ TEST(Reader, RejectsIndexFieldWithDefault) {
     };
     const auto err = e.create().second;
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
-    ASSERT_EQ(err.data(), "message reading: the index field t cannot take a default");
+    ASSERT_EQ(
+        err.data(),
+        "message reading: the index field t cannot take a constant default"
+    );
+}
+
+/// @brief it should accept an index field with a now default, which a read ignores.
+TEST(Reader, AcceptsIndexFieldWithNowDefault) {
+    auto e = indexed();
+    auto &fields = std::get<synnax::icd::JSONPayload>(e.ic.messages[0].payload).fields;
+    std::get<synnax::icd::TimestampJSONField>(fields.back())
+        .default_ = synnax::icd::NowTimestampDefault{};
+    ASSERT_NIL_P(e.create());
 }
 
 /// @brief it should reject two messages that share an index channel.

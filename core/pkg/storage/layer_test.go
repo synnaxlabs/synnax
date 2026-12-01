@@ -11,6 +11,7 @@ package storage_test
 
 import (
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -71,9 +72,9 @@ var _ = Describe("storage", func() {
 		Expect(l.TS.CreateChannel(ctx, cesium.Channel{
 			Key: 1, Name: "time", IsIndex: true, DataType: telem.TimestampT,
 		})).To(Succeed())
-		Expect(kvFS.Stat(filepath.Join("data", "LOCK"))).Error().ToNot(HaveOccurred())
-		Expect(MustSucceed(kvFS.List(filepath.Join("data", "kv")))).ToNot(BeEmpty())
-		Expect(tsFS.Exists(filepath.Join("data", "cesium", "1"))).To(BeTrue())
+		Expect(kvFS.Stat(path.Join("data", "LOCK"))).Error().ToNot(HaveOccurred())
+		Expect(MustSucceed(kvFS.List(path.Join("data", "kv")))).ToNot(BeEmpty())
+		Expect(tsFS.Exists(path.Join("data", "cesium", "1"))).To(BeTrue())
 	})
 
 	DescribeTable("Should keep a committed write through a crash", func(
@@ -88,7 +89,7 @@ var _ = Describe("storage", func() {
 		open := func(fs *fault.FS) *storage.Layer {
 			GinkgoHelper()
 			l := MustOpen(storage.OpenLayer(ctx, storage.LayerConfig{
-				Dirname: filepath.Join("parent", "data"),
+				Dirname: path.Join("parent", "data"),
 				Version: "0.0.0",
 				KVFS:    pebblefs.New(fs),
 				TSFS:    fs,
@@ -98,7 +99,7 @@ var _ = Describe("storage", func() {
 		}
 		Expect(open(disk).KV.Set(ctx, []byte("key"), []byte("value"))).To(Succeed())
 		image := MustSucceed(disk.Crash(fault.CrashConfig{}))
-		Expect(image.Exists(filepath.Join("parent", "data", "cesium"))).To(BeTrue())
+		Expect(image.Exists(path.Join("parent", "data", "cesium"))).To(BeTrue())
 		value, closer := MustSucceed2(open(image).KV.Get([]byte("key")))
 		Expect(value).To(Equal([]byte("value")))
 		Expect(closer.Close()).To(Succeed())
@@ -106,7 +107,7 @@ var _ = Describe("storage", func() {
 		Entry("in a new storage directory", ""),
 		Entry(
 			"in a storage directory that exists with no durable entry",
-			filepath.Join("parent", "data"),
+			path.Join("parent", "data"),
 		),
 		Entry(
 			"in a storage directory whose parent exists with no durable entry",

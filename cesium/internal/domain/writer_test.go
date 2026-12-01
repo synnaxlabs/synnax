@@ -20,7 +20,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	. "github.com/synnaxlabs/alamos/testutil"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -58,8 +57,11 @@ type shiftedFS struct {
 
 func (f shiftedFS) Open(name string, flag int) (xfs.File, error) {
 	file, err := f.FS.Open(name, flag)
-	if err != nil || name != "1.domain" {
-		return file, err
+	if err != nil {
+		return nil, err
+	}
+	if name != "1.domain" {
+		return file, nil
 	}
 	return shiftedFile{File: file, shift: f.shift}, nil
 }
@@ -917,8 +919,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							db.OpenWriter(
 								ctx,
 								domain.WriterConfig{
-									Start:                    10 * telem.SecondTS,
-									AutoIndexPersistInterval: cesium.AlwaysIndexPersistOnAutoCommit,
+									Start: 10 * telem.SecondTS,
+									// -1 persists every commit. 0 takes the 1s default.
+									AutoIndexPersistInterval: -1,
 								},
 							),
 						)

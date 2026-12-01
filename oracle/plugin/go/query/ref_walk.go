@@ -50,8 +50,10 @@ type refStep struct {
 	name string
 	// optional is true when a field step reads a pointer to a struct.
 	optional bool
-	// elem is the type of an array step's elements.
+	// elem is the type of an array step's elements or a map step's values.
 	elem resolution.TypeRef
+	// key is the type of a map step's keys.
+	key resolution.TypeRef
 	// union and variant name the union type and the variant a variant step switches to.
 	union   resolution.Type
 	variant string
@@ -95,10 +97,10 @@ type refSite struct {
 	mode  leafMode
 }
 
-// inArray reports whether the site reaches its field through an array.
-func (s refSite) inArray() bool {
+// inElem reports whether the site reaches its field through an array or a map.
+func (s refSite) inElem() bool {
 	return slices.ContainsFunc(s.steps, func(st refStep) bool {
-		return st.kind == stepArray
+		return st.kind == stepArray || st.kind == stepMap
 	})
 }
 
@@ -240,7 +242,7 @@ func (w *refWalker) walkField(
 	case isSlice:
 		next = append(next, refStep{kind: stepArray, elem: ref})
 	case isMap:
-		next = append(next, refStep{kind: stepMap, elem: ref})
+		next = append(next, refStep{kind: stepMap, key: f.Type.TypeArgs[0], elem: ref})
 	}
 	switch form := resolved.Form.(type) {
 	case resolution.StructForm:
@@ -394,8 +396,8 @@ type nestedRef struct {
 	// LocateBody is the body of the reference's Locate function, empty when the
 	// reference reaches each target through fields alone.
 	LocateBody string
-	// usesSlices is true when the generated code calls the slices package.
-	usesSlices bool
+	// usesSlices and usesMaps are true when the generated code calls those packages.
+	usesSlices, usesMaps bool
 	// usesStrconv and usesFmt are true when the generated code calls those packages.
 	usesStrconv, usesFmt bool
 }
@@ -406,7 +408,7 @@ type renderer struct {
 	ctx                  *resolver.Context
 	info                 refInfo
 	vars                 int
-	usesSlices           bool
+	usesSlices, usesMaps bool
 	usesStrconv, usesFmt bool
 }
 
@@ -697,17 +699,21 @@ func (rd *renderer) locateLeaf(
 }
 
 // detachBody returns the code that removes the target t from e, or nothing when the
-// sites of ref hold no array to remove a required field's element from.
-func (rd *renderer) detachBody(ref *walkedRef) (string, error) {
+// sites of ref hold no array or map to remove a required field's element or entry from.
+func (rd *renderer) detachBody(ref *walkedRef) string {
 	mode := ref.sites[0].mode
 	if mode != leafRequired {
-		return rd.detachLeafBody(ref, mode), nil
+		return rd.detachLeafBody(ref, mode)
 	}
-	prefix, suffixes, ok, err := arrayPaths(ref)
-	if err != nil || !ok {
-		return "", err
+	groups, ok := elemGroups(ref)
+	if !ok {
+		return ""
 	}
-	return rd.detachElemBody(ref, prefix, suffixes), nil
+	var b strings.Builder
+	for _, g := range groups {
+		rd.detachElemBody(&b, g)
+	}
+	return b.String()
 }
 
 // detachLeafBody returns the code that clears or removes the target t at each leaf of
@@ -770,72 +776,87 @@ func (rd *renderer) detachLeafBody(ref *walkedRef, mode leafMode) string {
 	return b.String()
 }
 
-// arrayPaths splits the sites of ref at the nearest array that holds a required field,
-// which drops with that array's element. It returns the shared path to the array and
-// the path from each element to the field. It returns false when a site holds no array,
-// and an error when the sites reach their arrays through different paths.
-func arrayPaths(ref *walkedRef) ([]refStep, [][]refStep, bool, error) {
-	var (
-		prefix   []refStep
-		suffixes [][]refStep
-	)
-	for i, s := range ref.sites {
+// elemGroup is the sites of a reference that share the path to the nearest array or
+// map holding their required field, which drops with that array's element or map's
+// entry.
+type elemGroup struct {
+	// prefix is the path to the array or map, ending at its step.
+	prefix []refStep
+	// suffixes are the paths from each element to the field.
+	suffixes [][]refStep
+}
+
+// elemGroups groups the sites of ref by the path to the nearest array or map that
+// holds their field. It returns false when a site holds neither.
+func elemGroups(ref *walkedRef) ([]elemGroup, bool) {
+	var groups []elemGroup
+	for _, s := range ref.sites {
 		at := -1
 		for j, st := range s.steps {
-			if st.kind == stepArray {
+			if st.kind == stepArray || st.kind == stepMap {
 				at = j
 			}
 		}
 		if at < 0 {
-			return nil, nil, false, nil
+			return nil, false
 		}
-		head := s.steps[:at]
-		if i == 0 {
-			prefix = head
-		} else if !slices.EqualFunc(prefix, head, func(a, b refStep) bool {
-			return a.id() == b.id()
-		}) {
-			return nil, nil, false, errors.Newf(
-				"@ref field %s reaches its arrays through different paths, so it "+
-					"cannot detach",
-				ref.path,
-			)
+		prefix := s.steps[:at+1]
+		i := slices.IndexFunc(groups, func(g elemGroup) bool {
+			return slices.EqualFunc(g.prefix, prefix, func(a, b refStep) bool {
+				return a.id() == b.id()
+			})
+		})
+		if i < 0 {
+			groups = append(groups, elemGroup{prefix: prefix})
+			i = len(groups) - 1
 		}
-		suffixes = append(suffixes, s.steps[at+1:])
+		groups[i].suffixes = append(groups[i].suffixes, s.steps[at+1:])
 	}
-	return prefix, suffixes, true, nil
+	return groups, true
 }
 
-// detachElemBody returns the code that removes each element that holds the target t
-// from the array at prefix.
-func (rd *renderer) detachElemBody(
-	ref *walkedRef, prefix []refStep, suffixes [][]refStep,
-) string {
-	var b strings.Builder
-	elem := rd.r.ResolveTypeRef(ref.sites[0].steps[len(prefix)].elem, rd.ctx)
-	end := refStep{kind: stepLeaf}
-	head := append(slices.Clone(prefix[:len(prefix)-1]), end)
-	head[len(head)-1].field = prefix[len(prefix)-1].field
-	rd.usesSlices = true
+// detachElemBody writes to b the code that removes each element that holds the target
+// t from the array or map of g.
+func (rd *renderer) detachElemBody(b *strings.Builder, g elemGroup) {
+	container := g.prefix[len(g.prefix)-1]
+	elem := rd.r.ResolveTypeRef(container.elem, rd.ctx)
+	holder := g.prefix[len(g.prefix)-2]
+	head := append(
+		slices.Clone(g.prefix[:len(g.prefix)-2]),
+		refStep{kind: stepLeaf, field: holder.field},
+	)
 	rd.walk(
-		&b,
+		b,
 		buildTree([][]refStep{head}),
 		"e",
 		walkWrite,
 		nil,
 		func(b *strings.Builder, expr string, _ []string) {
 			v := rd.nextVar("v")
-			fmt.Fprintf(
-				b,
-				"%s = slices.DeleteFunc(%s, func(%s %s) bool {\n",
-				expr,
-				expr,
-				v,
-				elem,
-			)
+			if container.kind == stepMap {
+				rd.usesMaps = true
+				fmt.Fprintf(
+					b,
+					"maps.DeleteFunc(%s, func(_ %s, %s %s) bool {\n",
+					expr,
+					rd.r.ResolveTypeRef(container.key, rd.ctx),
+					v,
+					elem,
+				)
+			} else {
+				rd.usesSlices = true
+				fmt.Fprintf(
+					b,
+					"%s = slices.DeleteFunc(%s, func(%s %s) bool {\n",
+					expr,
+					expr,
+					v,
+					elem,
+				)
+			}
 			rd.walk(
 				b,
-				buildTree(suffixes),
+				buildTree(g.suffixes),
 				v,
 				walkRead,
 				nil,
@@ -846,7 +867,6 @@ func (rd *renderer) detachElemBody(
 			b.WriteString("return false\n})\n")
 		},
 	)
-	return b.String()
 }
 
 // retargetBody returns the code that moves e from each target that to holds to the
@@ -1139,14 +1159,14 @@ func renderNestedRefs(
 				nr.DetachBody, err = rd.inlineDetachBody(ref)
 			}
 		} else {
-			nr.DetachBody, err = rd.detachBody(ref)
+			nr.DetachBody = rd.detachBody(ref)
 		}
 		if err != nil {
 			return nil, errors.Wrap(err, typ.QualifiedName)
 		}
 		nr.RetargetBody = rd.retargetBody(ref.tree(), mode)
 		nr.LocateBody = rd.locateBody(ref)
-		nr.usesSlices = rd.usesSlices
+		nr.usesSlices, nr.usesMaps = rd.usesSlices, rd.usesMaps
 		nr.usesStrconv, nr.usesFmt = rd.usesStrconv, rd.usesFmt
 		out = append(out, nr)
 	}
@@ -1176,18 +1196,18 @@ func walkedRefInfo(
 	}
 	named := ref.sites[0].field
 	named.Name = ref.path
-	inArray := mode == leafMap || mode == leafRequired && !slices.ContainsFunc(
+	inElem := mode == leafMap || mode == leafRequired && !slices.ContainsFunc(
 		ref.sites,
-		func(s refSite) bool { return !s.inArray() },
+		func(s refSite) bool { return !s.inElem() },
 	)
-	info, err := extractRef(typ, named, ownTable, inArray, rt, table, r, ctx)
+	info, err := extractRef(typ, named, ownTable, inElem, rt, table, r, ctx)
 	if err != nil {
 		return refInfo{}, err
 	}
 	for _, s := range ref.sites[1:] {
 		other := s.field
 		other.Name = ref.path
-		o, err := extractRef(typ, other, ownTable, inArray, rt, table, r, ctx)
+		o, err := extractRef(typ, other, ownTable, inElem, rt, table, r, ctx)
 		if err != nil {
 			return refInfo{}, err
 		}
@@ -1220,6 +1240,10 @@ func (r referencesInfo) needsSlices() bool {
 		r.Refs,
 		func(ref nestedRef) bool { return ref.usesSlices },
 	)
+}
+
+func (r referencesInfo) needsMaps() bool {
+	return slices.ContainsFunc(r.Refs, func(ref nestedRef) bool { return ref.usesMaps })
 }
 
 func (r referencesInfo) needsStrconv() bool {
@@ -1280,11 +1304,4 @@ func extractReferencesInfo(
 		return referencesInfo{}, err
 	}
 	return referencesInfo{GoName: goName, KeyType: keyType, Refs: refs}, nil
-}
-
-// inlines reports whether any of refs inlines its deleted targets.
-func inlines(refs []nestedRef) bool {
-	return slices.ContainsFunc(refs, func(ref nestedRef) bool {
-		return ref.InlineBody != ""
-	})
 }

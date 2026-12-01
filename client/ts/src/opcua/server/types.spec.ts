@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeSpan } from "@synnaxlabs/x";
+import { TimeSpan, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { opcua } from "@/opcua";
@@ -31,6 +31,7 @@ describe("serverZ", () => {
     expect(server.connection.auth).toEqual({ type: "anonymous" });
     expect(server.connection.security).toEqual({ mode: "none" });
     expect(server.connection.clientTimeout).toEqual(TimeSpan.seconds(5).nanoseconds);
+    expect(server.connection.readNodeTimeout).toBeUndefined();
     expect(server.reads).toEqual([]);
     expect(server.writes).toEqual([]);
   });
@@ -53,8 +54,8 @@ describe("serverZ", () => {
         ...SERVER.connection,
         auth: { type: "username", username: "op" },
       },
-      reads: [{ node: "nsu=urn:plc;s=Temp", index: 1, channel: 2 }],
-      writes: [{ node: "nsu=urn:plc;s=Valve", channel: 3 }],
+      reads: [{ key: "2", node: "nsu=urn:plc;s=Temp", index: 1, channel: 2 }],
+      writes: [{ key: "3", node: "nsu=urn:plc;s=Valve", channel: 3 }],
     });
     expect(server.connection.auth).toEqual({ type: "username", username: "op" });
     expect(server.reads[0].field).toEqual("");
@@ -92,8 +93,26 @@ describe("serverZ", () => {
         },
       },
     ],
-    ["a read without an index", { reads: [{ node: "i=85", channel: 2 }] }],
-    ["a write without a node", { writes: [{ node: "", channel: 3 }] }],
+    ["no rack", { rack: 0 }],
+    [
+      "a certificate login with a nil certificate",
+      {
+        connection: {
+          ...SERVER.connection,
+          auth: { type: "certificate", certificate: uuid.ZERO },
+        },
+      },
+    ],
+    [
+      "a read node timeout of zero",
+      { connection: { ...SERVER.connection, readNodeTimeout: 0 } },
+    ],
+    [
+      "a negative read node timeout",
+      { connection: { ...SERVER.connection, readNodeTimeout: -1 } },
+    ],
+    ["a read without an index", { reads: [{ key: "2", node: "i=85", channel: 2 }] }],
+    ["a write without a node", { writes: [{ key: "3", node: "", channel: 3 }] }],
   ];
   it.each(INVALID)("should reject %s", (_, change) => {
     expect(opcua.server.serverZ.safeParse({ ...SERVER, ...change }).success).toBe(

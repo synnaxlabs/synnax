@@ -93,7 +93,10 @@ func (r *resolver) Resolve(ctx context.Context, name string) (*symbol.Symbol, er
 	} else if resolveErr != nil && r.readErr == nil {
 		r.readErr = resolveErr
 	}
-	return sym, resolveErr
+	if resolveErr != nil {
+		return nil, resolveErr
+	}
+	return sym, nil
 }
 
 // CalculationAnalysisResult holds the output of a calculation analysis. On error,
@@ -140,7 +143,8 @@ func (a *CalculationAnalyzer) Analyze(
 			Unresolved: a.resolver.unresolved.Slice(),
 		}, aCtx.Diagnostics
 	}
-	if dataType.ToTelem() == telem.UnknownT {
+	inferredDataType, ok := dataType.ToTelem()
+	if !ok {
 		aCtx.Diagnostics.Add(diagnostics.Errorf(
 			t, "the expression of calculated channel %q returns no value", ch.Name,
 		))
@@ -165,7 +169,6 @@ func (a *CalculationAnalyzer) Analyze(
 			deps = append(deps, Key(k))
 		}
 	}
-	inferredDataType := dataType.ToTelem()
 	if lo.ContainsBy(ch.Operations, func(op Operation) bool {
 		return op.Type == OperationTypeDerivative
 	}) {

@@ -12,6 +12,7 @@ package task_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"sync"
@@ -34,6 +35,7 @@ import (
 	kafkaversions "github.com/synnaxlabs/synnax/pkg/service/kafka/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
+	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
@@ -108,8 +110,16 @@ func createRoutingKeys(
 	}
 }
 
+// brokenMessage is the status message that no watched config fits.
+const brokenMessage = "broken"
+
+// detachMessage is the status message that removes the targets of a watched config.
+const detachMessage = "detach"
+
 // openWatched opens the config store of watchedType on db. Its hash covers the message
-// of the status, read through stat, that the device field of a config names.
+// of the status, read through stat, that the device field of a config names. A config
+// does not fit a status whose message is brokenMessage or no status at all, and loses
+// its targets to one whose message is detachMessage.
 func openWatched(
 	ctx context.Context,
 	db *gorp.DB,
@@ -128,11 +138,21 @@ func openWatched(
 				gorp.KeyReferenceConfig[uuid.UUID, kafka.WriteConfig, string]{
 					Name:     "device",
 					Table:    "status",
-					OnDelete: gorp.Restrict,
+					OnDelete: gorp.Detach,
 					Kind:     gorp.Use,
 					Targets: func(c *kafka.WriteConfig) []string {
+						if c.Device == "" {
+							return nil
+						}
 						return []string{c.Device}
 					},
+					Locate: func(c *kafka.WriteConfig, t string) []string {
+						if c.Device != t {
+							return nil
+						}
+						return []string{"device"}
+					},
+					Detach: func(c *kafka.WriteConfig, _ string) { c.Device = "" },
 				},
 			),
 		},
@@ -143,6 +163,9 @@ func openWatched(
 			c *kafka.WriteConfig,
 			h *content.Hash,
 		) error {
+			if c.Device == "" {
+				return nil
+			}
 			var st status.Status[any]
 			if err := stat.NewRetrieve[any]().
 				Where(status.MatchKeys[any](c.Device)).
@@ -152,6 +175,53 @@ func openWatched(
 			}
 			h.String(st.Message)
 			return nil
+		},
+		CheckReferences: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			c *kafka.WriteConfig,
+		) error {
+			if c.Device == "" {
+				return validate.PathedError(
+					validate.Errorf("names no status"),
+					"device",
+				)
+			}
+			var st status.Status[any]
+			if err := stat.NewRetrieve[any]().
+				Where(status.MatchKeys[any](c.Device)).
+				Entry(&st).
+				Exec(ctx, snap); err != nil {
+				return err
+			}
+			if st.Message == brokenMessage {
+				return validate.PathedError(
+					validate.Errorf("status is broken"),
+					"device",
+				)
+			}
+			return nil
+		},
+		DetachReferences: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			c *kafka.WriteConfig,
+		) (bool, error) {
+			if c.Device == "" {
+				return false, nil
+			}
+			var st status.Status[any]
+			if err := stat.NewRetrieve[any]().
+				Where(status.MatchKeys[any](c.Device)).
+				Entry(&st).
+				Exec(ctx, snap); err != nil {
+				return false, err
+			}
+			if st.Message != detachMessage || len(c.Targets) == 0 {
+				return false, nil
+			}
+			c.Targets = nil
+			return true, nil
 		},
 	}))
 }
@@ -240,7 +310,15 @@ var _ = Describe("Task", Ordered, func() {
 			To(Succeed())
 		testArc = a.Base().Key
 		at := MustOpen(arctask.OpenService(ctx, arctask.ServiceConfig{DB: db}))
-		lj := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{DB: db}))
+		lj := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
+			DB:     db,
+			Status: stat,
+			Device: MustOpen(device.OpenService(ctx, device.ServiceConfig{
+				DB:     db,
+				Status: stat,
+				Rack:   rackService,
+			})),
+		}))
 		named := MustOpen(
 			config.OpenService(ctx, config.ServiceConfig[kafka.ReadConfig]{
 				DB:          db,
@@ -714,26 +792,6 @@ var _ = Describe("Task", Ordered, func() {
 				).Error().To(MatchError(query.ErrNotFound))
 			},
 		)
-		It(
-			"Should copy the config record when a task is copied",
-			func(ctx SpecContext) {
-				t := &task.Task{
-					Type:   testType,
-					Rack:   testRack.Key,
-					Name:   "Copy Source Task",
-					Config: msgpack.EncodedJSON{"routing_key": routingKey1},
-				}
-				Expect(w.Create(ctx, t)).To(Succeed())
-				copied := MustSucceed(w.Copy(ctx, t.Key, "Copied"))
-				Expect(copied.Config).To(
-					HaveKeyWithValue("routing_key", routingKey1),
-				)
-				Expect(copied.Key).ToNot(Equal(t.Key))
-				store := MustBeOk(configs.Store(testType))
-				data := MustSucceed(store.Read(ctx, tx, copied.Key))
-				Expect(data).To(HaveKeyWithValue("routing_key", routingKey1))
-			},
-		)
 	})
 
 	Describe("CreateMany", func() {
@@ -762,63 +820,54 @@ var _ = Describe("Task", Ordered, func() {
 		})
 	})
 
-	Describe("Copy", func() {
-		It("Should copy a task", func(ctx SpecContext) {
-			openTx()
-			m := &task.Task{
-				Type: testType,
-				Rack: testRack.Key,
-				Name: "Test Task",
-			}
-			Expect(w.Create(ctx, m)).To(Succeed())
-			Expect(m.Name).To(Equal("Test Task"))
-			t := MustSucceed(w.Copy(ctx, m.Key, "Copied Task"))
-			Expect(t.Key).ToNot(Equal(uuid.Nil()))
-			Expect(t.Key).ToNot(Equal(m.Key))
-		})
-
-		It("Should reject a copy with an empty name", func(ctx SpecContext) {
-			openTx()
-			m := &task.Task{Type: testType, Rack: testRack.Key, Name: "Test Task"}
-			Expect(w.Create(ctx, m)).To(Succeed())
-			Expect(w.Copy(ctx, m.Key, "")).Error().
-				To(MatchError(ContainSubstring("name: required")))
-		})
-
+	Describe("Create from a retrieved config", func() {
 		It(
-			"Should broadcast a create of the copy after the commit",
+			"Should create the same config from a retrieved task",
 			func(ctx SpecContext) {
-				m := &task.Task{
+				create := func(t *task.Task) {
+					GinkgoHelper()
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.NewWriter(tx).Create(ctx, t)
+					})).To(Succeed())
+					DeferCleanup(func(ctx SpecContext) {
+						Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+							return svc.NewWriter(tx).Delete(ctx, t.Key, true)
+						})).To(Succeed())
+					})
+				}
+				retrieveConfig := func(key task.Key) msgpack.EncodedJSON {
+					GinkgoHelper()
+					var t task.Task
+					Expect(svc.NewRetrieve().
+						Where(task.MatchKeys(key)).
+						Entry(&t).
+						Exec(ctx, db)).To(Succeed())
+					delete(t.Config, "key")
+					return t.Config
+				}
+				orig := &task.Task{
+					Type: testType,
+					Rack: testRack.Key,
+					Name: "Original",
+					Config: msgpack.EncodedJSON{
+						"plain_routing_key": "plain-key",
+						"alerts": []any{
+							map[string]any{"key": "a", "status": "st-a"},
+						},
+					},
+				}
+				create(orig)
+				stored := retrieveConfig(orig.Key)
+				Expect(stored).ToNot(HaveKey("plain_routing_key"))
+				Expect(stored).To(HaveKey("routing_key"))
+				copied := &task.Task{
 					Type:   testType,
 					Rack:   testRack.Key,
-					Name:   "Original",
-					Config: msgpack.EncodedJSON{"routing_key": routingKey1},
+					Name:   "Copied",
+					Config: maps.Clone(stored),
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, m)
-				})).To(Succeed())
-				openTx()
-				frames := collect()
-				copied := MustSucceed(w.WithDispatchKey("dk-copy").
-					Copy(ctx, m.Key, "Copied"))
-				Expect(*frames).To(BeEmpty())
-				Expect(tx.Commit(ctx)).To(Succeed())
-				DeferCleanup(func(ctx SpecContext) {
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Delete(ctx, m.Key, true)
-					})).To(Succeed())
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Delete(ctx, copied.Key, true)
-					})).To(Succeed())
-				})
-				Expect(*frames).To(HaveLen(1))
-				f := (*frames)[0]
-				Expect(f.Key).To(Equal(copied.Key))
-				Expect(f.DispatchKey).To(Equal("dk-copy"))
-				Expect(f.Actions).To(Equal([]task.Action{
-					task.NewCreateAction(task.CreatePayload{Task: copied}),
-				}))
-				Expect(copied.Config).To(HaveKeyWithValue("routing_key", routingKey1))
+				create(copied)
+				Expect(retrieveConfig(copied.Key)).To(Equal(stored))
 			},
 		)
 	})
@@ -1260,6 +1309,204 @@ var _ = Describe("Task", Ordered, func() {
 				setStatus(ctx, db, stat, "st-watch", "a")
 				Expect(stored(ctx)).To(Equal(watched.ConfigHash))
 				Expect(*frames).To(BeEmpty())
+			})
+
+			// taskStatus returns the status of the watched task.
+			taskStatus := func(ctx context.Context) task.Status {
+				GinkgoHelper()
+				var st task.Status
+				Expect(stat.NewRetrieve[task.StatusDetails]().
+					Where(status.MatchOwners[task.StatusDetails](watched.ResourceID())).
+					Entry(&st).
+					Exec(ctx, db)).To(Succeed())
+				return st
+			}
+			// setTaskStatus stores st as the status of the watched task.
+			setTaskStatus := func(ctx context.Context, st task.Status) {
+				GinkgoHelper()
+				st.Key = taskStatus(ctx).Key
+				st.Owner = new(watched.ResourceID())
+				st.Name = watched.Name
+				st.Time = telem.Now()
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return stat.NewWriter(tx).Set(ctx, &st)
+				})).To(Succeed())
+			}
+			const unfitDescription = "The config no longer fits: device: status is " +
+				"broken. Change the config, then deploy the task."
+
+			It("Should report a record write that the config no longer fits on the "+
+				"task status", func(ctx SpecContext) {
+				frames := collect()
+				setStatus(ctx, db, stat, "st-watch", brokenMessage)
+				Expect(stored(ctx)).To(Equal(current(ctx)))
+				Expect(*frames).To(HaveLen(1))
+				st := taskStatus(ctx)
+				Expect(st.Variant).To(Equal(status.VariantError))
+				Expect(st.Message).To(Equal("Task cannot start"))
+				Expect(st.Description).To(Equal(unfitDescription))
+			})
+
+			It("Should keep the details of a running instance in the error", func(
+				ctx SpecContext,
+			) {
+				// A running status that names the test rack ends its outage, so the
+				// monitor copies a new outage onto running tasks. The frozen clock
+				// holds it off until the checks end, and the wait keeps it out of later
+				// specs.
+				frozenNow.Store(int64(telem.Now()))
+				DeferCleanup(func() { frozenNow.Store(0) })
+				details := task.StatusDetails{
+					Running:    true,
+					ConfigHash: watched.ConfigHash,
+					Rack:       testRack.Key,
+				}
+				setTaskStatus(ctx, task.Status{
+					Variant: status.VariantSuccess,
+					Message: "Task running",
+					Details: details,
+				})
+				setStatus(ctx, db, stat, "st-watch", brokenMessage)
+				st := taskStatus(ctx)
+				Expect(st.Variant).To(Equal(status.VariantError))
+				Expect(st.Description).To(Equal(
+					"The task still runs its last deployed config. " + unfitDescription,
+				))
+				Expect(st.Details).To(Equal(details))
+				frozenNow.Store(0)
+				Eventually(func(g Gomega) {
+					g.Expect(taskStatus(ctx).Message).
+						To(Equal("Task stopped responding"))
+				}).Should(Succeed())
+			})
+
+			It("Should restore the placeholder once the config of a task that was "+
+				"never deployed fits again", func(ctx SpecContext) {
+				setStatus(ctx, db, stat, "st-watch", brokenMessage)
+				setStatus(ctx, db, stat, "st-watch", "c")
+				st := taskStatus(ctx)
+				Expect(st.Variant).To(Equal(status.VariantDisabled))
+				Expect(st.Message).To(Equal("Task not deployed"))
+			})
+
+			DescribeTable("Should name the state of a deployed task once its config "+
+				"fits again",
+				func(
+					ctx SpecContext,
+					running bool,
+					message string,
+					variant status.Variant,
+					expected, description string,
+				) {
+					setTaskStatus(ctx, task.Status{
+						Variant: status.VariantSuccess,
+						Message: "Task running",
+						Details: task.StatusDetails{
+							Running:    running,
+							ConfigHash: watched.ConfigHash,
+						},
+					})
+					setStatus(ctx, db, stat, "st-watch", brokenMessage)
+					setStatus(ctx, db, stat, "st-watch", message)
+					st := taskStatus(ctx)
+					Expect(st.Variant).To(Equal(variant))
+					Expect(st.Message).To(Equal(expected))
+					Expect(st.Description).To(Equal(description))
+					Expect(st.Details.Running).To(Equal(running))
+				},
+				Entry("running its current config", true, "a",
+					status.VariantSuccess, "Task running", ""),
+				Entry("running an older config", true, "c",
+					status.VariantSuccess, "Task running",
+					"The config fits again. The task still runs its last deployed "+
+						"config. Deploy the task to run the new one."),
+				Entry("stopped", false, "c", status.VariantInfo, "Task can start",
+					"The config fits again. Deploy the task to run it."),
+			)
+
+			It("Should report a record delete that the config no longer fits, in "+
+				"place of an earlier error", func(ctx SpecContext) {
+				setStatus(ctx, db, stat, "st-watch", brokenMessage)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return stat.NewWriter(tx).Delete(ctx, "st-watch")
+				})).To(Succeed())
+				Expect(MustSucceed(store.Read(ctx, db, watched.Key))["device"]).
+					To(BeEmpty())
+				st := taskStatus(ctx)
+				Expect(st.Variant).To(Equal(status.VariantError))
+				Expect(st.Description).To(Equal("The config no longer fits: device: " +
+					"names no status. Change the config, then deploy the task."))
+			})
+
+			It("Should store, return, and broadcast the error status of a created "+
+				"config that cannot start", func(ctx SpecContext) {
+				setStatus(ctx, db, stat, "st-watch", brokenMessage)
+				frames := collect()
+				created := &task.Task{
+					Type:   watchedType,
+					Rack:   testRack.Key,
+					Name:   "Created",
+					Config: msgpack.EncodedJSON{"device": "st-watch"},
+					Status: &task.Status{
+						Variant: status.VariantSuccess,
+						Message: "Task running",
+						Time:    telem.Now(),
+					},
+				}
+				createCommitted(ctx, created)
+				var st task.Status
+				Expect(stat.NewRetrieve[task.StatusDetails]().
+					Where(status.MatchOwners[task.StatusDetails](created.ResourceID())).
+					Entry(&st).
+					Exec(ctx, db)).To(Succeed())
+				Expect(st.Variant).To(Equal(status.VariantError))
+				Expect(st.Message).To(Equal("Task cannot start"))
+				Expect(st.Description).To(Equal(unfitDescription))
+				Expect(created.Status).To(HaveValue(Equal(st)))
+				Expect(*frames).To(HaveExactElements(HaveField(
+					"Actions",
+					HaveExactElements(
+						HaveField("Create.Task.Status", HaveValue(Equal(st))),
+					),
+				)))
+			})
+
+			It("Should replace the error when a config edit makes the config fit",
+				func(ctx SpecContext) {
+					setStatus(ctx, db, stat, "st-watch", brokenMessage)
+					setStatus(ctx, db, stat, "st-other", "b")
+					Expect(dispatch(ctx, watched.Key, "dk", []task.Action{
+						set([]string{"config", "device"}, "st-other"),
+					})).Error().ToNot(HaveOccurred())
+					Expect(taskStatus(ctx).Message).To(Equal("Task not deployed"))
+				},
+			)
+
+			It("Should leave the status of a task whose config fits", func(
+				ctx SpecContext,
+			) {
+				before := taskStatus(ctx)
+				setStatus(ctx, db, stat, "st-watch", "b")
+				Expect(taskStatus(ctx)).To(Equal(before))
+			})
+
+			It("Should remove the parts of the config that the record no longer "+
+				"holds, and broadcast the config", func(ctx SpecContext) {
+				Expect(dispatch(ctx, watched.Key, "dk", []task.Action{
+					set([]string{"config", "targets"}, []any{map[string]any{
+						"key": "t", "topic": "plant",
+					}}),
+				})).Error().ToNot(HaveOccurred())
+				frames := collect()
+				setStatus(ctx, db, stat, "st-watch", detachMessage)
+				cfg := MustSucceed(store.Read(ctx, db, watched.Key))
+				Expect(cfg["targets"]).To(BeEmpty())
+				Expect(stored(ctx)).To(Equal(current(ctx)))
+				Expect(*frames).To(HaveLen(1))
+				Expect((*frames)[0].Actions).To(Equal([]task.Action{
+					set([]string{"config"}, cfg),
+					set([]string{"config_hash"}, stored(ctx)),
+				}))
 			})
 		})
 	})
@@ -1729,31 +1976,6 @@ var _ = Describe("Task", Ordered, func() {
 					m.Status.Message,
 				).To(Equal("Task not deployed"))
 				Expect(m.Status.Owner).To(HaveValue(Equal(m.ResourceID())))
-			},
-		)
-
-		It(
-			"Should create a not-deployed status when copying a task",
-			func(ctx SpecContext) {
-				m := &task.Task{
-					Type: testType,
-					Rack: testRack.Key,
-					Name: "Original Task",
-				}
-				Expect(w.Create(ctx, m)).To(Succeed())
-
-				copied := MustSucceed(w.Copy(ctx, m.Key, "Copied Task"))
-
-				var copiedStatus task.Status
-				Expect(stat.NewRetrieve[task.StatusDetails]().
-					Where(status.MatchOwners[task.StatusDetails](copied.ResourceID())).
-					Entry(&copiedStatus).
-					Exec(ctx, tx)).To(Succeed())
-				Expect(copiedStatus.Variant).To(Equal(status.VariantDisabled))
-				Expect(
-					copiedStatus.Message,
-				).To(Equal("Task not deployed"))
-				Expect(copiedStatus.Owner).To(HaveValue(Equal(copied.ResourceID())))
 			},
 		)
 	})
@@ -2519,37 +2741,6 @@ var _ = Describe("Writer in concurrent transactions", func() {
 			})
 			wg.Wait()
 			expectStoredHash(ctx, t.Key)
-		},
-	)
-
-	It(
-		"Should copy the config that matches the copied hash during concurrent applies",
-		func(ctx SpecContext) {
-			src := newTask(uuid.New(), 0)
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &src)
-			})).To(Succeed())
-			var (
-				wg   sync.WaitGroup
-				done atomic.Bool
-			)
-			for range 2 {
-				wg.Go(applyUntil(ctx, &done, src.Key))
-			}
-			wg.Go(func() {
-				defer GinkgoRecover()
-				defer done.Store(true)
-				for range 50 {
-					var c task.Task
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-						c, err = svc.NewWriter(tx).
-							Copy(ctx, src.Key, "Copy")
-						return err
-					})).To(Succeed())
-					expectStoredHash(ctx, c.Key)
-				}
-			})
-			wg.Wait()
 		},
 	)
 })

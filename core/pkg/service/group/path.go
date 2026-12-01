@@ -21,23 +21,6 @@ import (
 // Path is the chain of groups from the top down to a group.
 type Path []Group
 
-// Ancestors returns every group above the groups with keys that is not one of them,
-// each once, as seen by snap. The walk stops at a parent that is not a group.
-func Ancestors(ctx context.Context, snap gorp.Snapshot, keys ...Key) ([]Group, error) {
-	groups, _, err := chain(ctx, snap, keys)
-	if err != nil {
-		return nil, err
-	}
-	named := set.New(keys...)
-	var out []Group
-	for k, g := range groups {
-		if !named.Contains(k) {
-			out = append(out, g)
-		}
-	}
-	return out, nil
-}
-
 // Paths returns the path of each group with keys, as seen by snap. A path stops at a
 // group whose parent is not a group, and at a group that it already holds, since a
 // v0.62 Core stored a parent with no cycle check: the path of a group in a cycle starts
@@ -64,8 +47,8 @@ func Paths(ctx context.Context, snap gorp.Snapshot, keys ...Key) (map[Key]Path, 
 	return paths, nil
 }
 
-// chain returns the groups with keys and every group above them, and the parent of
-// each of those groups whose parent is a group, as seen by snap. It reads one level of
+// chain returns the groups with keys and every group above them, and the parent of each
+// of those groups whose parent is a group, as seen by snap. It reads one level of
 // groups at a time.
 func chain(
 	ctx context.Context,

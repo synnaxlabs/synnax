@@ -7,13 +7,28 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { icd, type Synnax } from "@synnaxlabs/client";
-import type { payload } from "@synnaxlabs/x";
+import { icd, type resource, type Synnax } from "@synnaxlabs/client";
+import { createTestClientWithPolicy } from "@synnaxlabs/client/testutil";
+import { type payload, uuid } from "@synnaxlabs/x";
+import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { onTestFinished } from "vitest";
 
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
 import { findDialogTriggerByText } from "@/testutil";
+
+/**
+ * @returns an ICD key that the Core lists before random keys. The Core compares keys
+ * from the last byte to the first, and these keys differ only in their first bytes.
+ * Give an ICD at this key no messages: other specs expect none ahead of theirs.
+ */
+export const createFirstKey = (): icd.Key =>
+  `${uuid.create().slice(0, 19)}8000-000000000000`;
+
+/** @returns an ICD key that the Core lists after each key that ends in six 0 bytes. */
+export const createSecondKey = (): icd.Key =>
+  `${uuid.create().slice(0, 19)}8000-000000000001`;
 
 /**
  * Opens the message format field that shows current, searches for an ICD name, and
@@ -146,3 +161,48 @@ export const titleOf = (note: HTMLElement): string =>
 /** @returns whether the field picker fades value, the name of one of its values. */
 export const isDimmed = (value: HTMLElement): boolean =>
   value.closest(".console--dimmed") != null;
+
+/** @returns a client with the policies of the Owner role, which reads ICDs only. */
+export const createICDReaderClient = async (client: Synnax): Promise<Synnax> => {
+  const owner = (await client.access.roles.retrieve({})).find(
+    ({ name }) => name === "Owner",
+  );
+  assertDefined(owner, "no built-in role named Owner");
+  const policies = await client.access.policies.retrieve({ roles: [owner.key] });
+  const isICD = ({ type }: resource.ID) => type === icd.TYPE_RESOURCE_ID.type;
+  const reader = await createTestClientWithPolicy(client, [
+    ...policies.map(({ objects, actions }) => ({
+      name: uniqueName("policy"),
+      objects: objects.filter((o) => !isICD(o)),
+      actions,
+    })),
+    {
+      name: uniqueName("policy"),
+      objects: [icd.TYPE_RESOURCE_ID],
+      actions: ["retrieve"],
+    },
+  ]);
+  onTestFinished(async () => await reader.close());
+  return reader;
+};
+
+/** @returns an entry that reads each field of a new message of payload in a new ICD. */
+export const createEntry = async (
+  client: Synnax,
+  payload: icd.Payload,
+  rest: Partial<icd.ReadEntry> = {},
+): Promise<icd.ReadEntry> => {
+  const message: icd.Message = { key: uuid.create(), name: "Message 1", payload };
+  const format = await client.icds.create({
+    name: uniqueName("icd"),
+    messages: [message],
+  });
+  const bindings = payload.fields.map(({ key }) =>
+    icd.readBindingZ.parse({ field: key }),
+  );
+  return icd.readEntryZ.parse({
+    ...rest,
+    icd: format.key,
+    messages: [{ message: message.key, bindings }],
+  });
+};

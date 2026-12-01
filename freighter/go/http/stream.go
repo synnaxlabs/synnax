@@ -48,12 +48,12 @@ const (
 // across the socket.
 type WSMessage[P freighter.Payload] struct {
 	// Payload is the user payload to send if the WSMessage type is WSMessageTypeData.
-	Payload P `json:"payload" msgpack:"payload"`
+	Payload P `json:"payload"`
 	// Err is the error payload to send if the WSMessage type is WSMessageTypeClose.
-	Err errors.Payload `json:"error" msgpack:"error"`
+	Err errors.Payload `json:"error"`
 	// Type represents the type of WSMessage being sent. One of WSMessageTypeData or
 	// WSMessageTypeClose.
-	Type WSMessageType `json:"type" msgpack:"type"`
+	Type WSMessageType `json:"type"`
 }
 
 const (
@@ -100,11 +100,16 @@ type streamCore[I, O freighter.Payload] struct {
 
 func (c *streamCore[I, O]) peerClosed() bool { return c.peerCloseErr != nil }
 
+func (c *streamCore[I, O]) setWriteDeadline() error {
+	if c.writeDeadline <= 0 {
+		return nil
+	}
+	return c.conn.SetWriteDeadline(time.Now().Add(c.writeDeadline))
+}
+
 func (c *streamCore[I, O]) send(msg WSMessage[O]) error {
-	if c.writeDeadline > 0 {
-		if err := c.conn.SetWriteDeadline(time.Now().Add(c.writeDeadline)); err != nil {
-			return err
-		}
+	if err := c.setWriteDeadline(); err != nil {
+		return err
 	}
 	w, err := c.conn.NextWriter(websocket.BinaryMessage)
 	if err != nil {

@@ -9,6 +9,7 @@
 
 import type { Synnax, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { treatment } from "@synnaxlabs/lyra/styletest";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -558,7 +559,7 @@ describe("Read ports", () => {
     expect(cell("AIN0", "Analog inputs").className).toContain(
       "console-port-grid__cell--conflict",
     );
-    expect(screen.getByText("1 of 12 ports used")).toBeTruthy();
+    expect(treatment(screen.getByText("1 of 12 ports used"))).toBe("numeric");
   });
 
   it("should open the channel's menu on a used port", async () => {
@@ -590,7 +591,7 @@ describe("Read ports", () => {
   });
 
   it.each([
-    ["an analog", createAnalogReadChannel("AIN4"), "Digital inputs", 19],
+    ["an analog", createAnalogReadChannel("AIN4"), "Digital inputs", 16],
     ["a digital", createDigitalReadChannel("DIO4"), "Analog inputs", 12],
   ])(
     "should mark the terminal %s channel holds as used in the other type",
@@ -663,15 +664,19 @@ describe("Read ports", () => {
       );
     });
 
-    it("should show a stored negative channel that is not the pair as its own option", async () => {
+    it.each([
+      ["the pair of its new port", 3, 5],
+      ["ground", undefined, undefined],
+    ])("should keep a moved channel on %s", async (_, negChan, expected) => {
       const { draft } = await renderWith(
-        [createAnalogReadChannel("AIN2", { negChan: 127 })],
+        [createAnalogReadChannel("AIN2", { negChan })],
         LabJack.Device.T7_MODEL,
       );
       fireEvent.click(await findChannelListItem("AIN2"));
-      fireEvent.click(await findDialogTriggerByText("AIN127"));
-      fireEvent.click(await screen.findByText("AIN3"));
-      await waitFor(async () => expect(await savedNegChans(draft.key)).toEqual([3]));
+      fireEvent.click(cell("AIN4", "AIN0 to AIN13"));
+      await waitFor(async () =>
+        expect(await savedNegChans(draft.key)).toEqual([expected]),
+      );
     });
 
     it.each([
@@ -721,7 +726,6 @@ describe("Read ports", () => {
       "FIO4 to FIO7",
       "EIO0 to EIO7",
       "CIO0 to CIO3",
-      "MIO0 to MIO2",
     ]);
   });
 

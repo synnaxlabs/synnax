@@ -12,6 +12,7 @@ package types
 import (
 	"bytes"
 	"fmt"
+	"reflect"
 	"regexp"
 	"slices"
 	"sort"
@@ -799,10 +800,35 @@ func (p *Plugin) processStruct(
 	} else {
 		p.processFlatFields(&sd, entry, form, table, data)
 	}
+	sd.Refines = lessThanRefines(entry, table)
 	if sd.CoalesceTypeParams {
 		computeCoalescedTypes(&sd)
 	}
 	return sd
+}
+
+// lessThanRefines returns the Zod refinements of the `@ts validate lt` rules on the
+// fields of t, inherited fields included.
+func lessThanRefines(t resolution.Type, table *resolution.Table) string {
+	fields, _ := resolution.RecordFields(t, table)
+	var b strings.Builder
+	for _, f := range fields {
+		lt := validation.LessThan(f.Domains, "ts")
+		if lt == nil {
+			continue
+		}
+		message := lt.Message
+		if message == "" {
+			message = "must be less than " + lt.Field
+		}
+		name := FieldName(f.Name)
+		fmt.Fprintf(
+			&b,
+			".refine((v) => v.%s < v.%s, { path: [%q], message: %s })",
+			name, FieldName(lt.Field), name, strconv.Quote(message),
+		)
+	}
+	return b.String()
 }
 
 func (p *Plugin) processAlias(
@@ -1025,6 +1051,10 @@ func (p *Plugin) processExtendingFields(
 	}
 	for _, field := range form.Fields {
 		parentField, existsInParent := parentFields[field.Name]
+		if existsInParent {
+			// The omit below drops the parent's rules, so restate them.
+			field = resolution.MergeOverrideField(parentField, field)
+		}
 		if existsInParent && isFieldUnchanged(parentField, field) {
 			continue
 		}
@@ -1191,7 +1221,18 @@ func isFieldUnchanged(parent, child resolution.Field) bool {
 	if !sameDefault(parent.Default, child.Default) {
 		return false
 	}
+	if !sameRules(parent, child) {
+		return false
+	}
 	return sameBaseType(parent.Type, child.Type)
+}
+
+// sameRules reports whether two fields state the same @validate rules.
+func sameRules(a, b resolution.Field) bool {
+	return reflect.DeepEqual(
+		validation.Parse(a.Domains["validate"]),
+		validation.Parse(b.Domains["validate"]),
+	)
 }
 
 // sameDefault reports whether two field defaults are structurally equal. A child
@@ -1254,7 +1295,7 @@ func isOnlyOptionalityChange(parent, child resolution.Field) bool {
 	if hasPreserveKeys(parent) != hasPreserveKeys(child) {
 		return false
 	}
-	return sameBaseType(parent.Type, child.Type)
+	return sameRules(parent, child) && sameBaseType(parent.Type, child.Type)
 }
 
 func isArrayTypeRef(r resolution.TypeRef) bool {
@@ -1840,12 +1881,8 @@ func (p *Plugin) fieldSchema(
 	if validation.IsEmpty(rules) && elemDefault == nil {
 		return
 	}
-	// A type-param field's schema is "param ?? fallback", and only the fallback takes
-	// the rules.
-	paramPart, target := "", fd.ZodType
-	if sepIndex := strings.Index(fd.ZodType, " ?? "); sepIndex > 0 {
-		paramPart, target = fd.ZodType[:sepIndex+4], fd.ZodType[sepIndex+4:]
-	}
+	// Only the fallback of a type-param field takes the rules.
+	paramPart, target := splitTypeParam(fd.ZodType)
 	result := p.applyValidation(
 		target,
 		rules,
@@ -1870,26 +1907,65 @@ func (p *Plugin) wrapArray(
 	table *resolution.Table,
 	data *templateData,
 ) {
+	var b strings.Builder
+	b.WriteString(".array()")
+	rules := validation.Parse(field.Domains["validate"])
+	switch {
+	case rules.MinLength == nil:
+	case *rules.MinLength == 1:
+		b.WriteString(`.min(1, "must be non-empty")`)
+	default:
+		fmt.Fprintf(
+			&b,
+			`.min(%d, "must hold at least %d items")`,
+			*rules.MinLength,
+			*rules.MinLength,
+		)
+	}
+	for _, key := range rules.Unique {
+		addXImport(data, xImport{name: "zod", submodule: "zod"})
+		fmt.Fprintf(
+			&b,
+			`.check(zod.uniqueBy<%s, "%s">("%s", () => "must be unique"))`,
+			fd.TSType,
+			FieldName(key),
+			FieldName(key),
+		)
+	}
+	if rules.Increasing != nil {
+		addXImport(data, xImport{name: "zod", submodule: "zod"})
+		if key := *rules.Increasing; key == "" {
+			fmt.Fprintf(&b, `.check(zod.increasing((item: %s) => item))`, fd.TSType)
+		} else {
+			fmt.Fprintf(
+				&b,
+				`.check(zod.increasing((item: %s) => item.%s, "%s"))`,
+				fd.TSType,
+				FieldName(key),
+				FieldName(key),
+			)
+		}
+	}
+	array := b.String()
 	switch {
 	case field.Optional:
 		addXImport(data, xImport{name: "zod", submodule: "zod"})
-		fd.ZodType = fmt.Sprintf("zod.nullToUndefined(%s.array())", fd.ZodType)
+		fd.ZodType = fmt.Sprintf("zod.nullToUndefined(%s%s)", fd.ZodType, array)
 		fd.ZodSchemaType = fmt.Sprintf(
 			"ReturnType<typeof zod.nullToUndefined<z.ZodArray<%s>>>",
 			fd.ZodSchemaType,
 		)
 	case validation.NonEmpty(field):
 		// The analyzer refuses a default here, so a missing list fails too.
-		fd.ZodType = fmt.Sprintf(
-			"%s.array().min(1, \"%s is required\")",
-			fd.ZodType,
-			field.Name,
-		)
+		fd.ZodType += array
+		if rules.MinLength == nil {
+			fd.ZodType += fmt.Sprintf(".min(1, \"%s is required\")", field.Name)
+		}
 		fd.ZodSchemaType = fmt.Sprintf("z.ZodArray<%s>", fd.ZodSchemaType)
 	default:
 		// The server omits a nil ("not loaded") array, so a missing array defaults to
 		// []; an allocated empty array still arrives as [].
-		arrayZod := fd.ZodType + ".array()"
+		arrayZod := fd.ZodType + array
 		fd.ZodSchemaType = fmt.Sprintf(
 			"z.ZodDefault<z.ZodArray<%s>>",
 			fd.ZodSchemaType,
@@ -2034,16 +2110,43 @@ func (p *Plugin) processField(
 		fd.ZodType = fmt.Sprintf("%s.pick({ %s: true })", fd.ZodType, camel)
 		fd.TSType = fmt.Sprintf("Pick<%s, %q>", fd.TSType, camel)
 	}
-	p.wrapCollection(&fd, field, table, data)
-	if hasPreserveCase(field) {
-		addXImport(data, xImport{name: "caseconv", submodule: "caseconv"})
-		fd.ZodType = fmt.Sprintf("caseconv.preserveCase(%s)", fd.ZodType)
-	}
-	if hasPreserveKeys(field) {
-		addXImport(data, xImport{name: "caseconv", submodule: "caseconv"})
-		fd.ZodType = fmt.Sprintf("caseconv.preserveKeys(%s)", fd.ZodType)
+	// A type-param field takes its case markers on the fallback alone, before an
+	// optional wrap covers the caller's schema too.
+	if field.Type.IsTypeParam() {
+		wrapCase(&fd, field, data)
+		p.wrapCollection(&fd, field, table, data)
+	} else {
+		p.wrapCollection(&fd, field, table, data)
+		wrapCase(&fd, field, data)
 	}
 	return fd
+}
+
+// wrapCase applies the case markers of field to the fallback of fd's schema.
+func wrapCase(fd *fieldData, field resolution.Field, data *templateData) {
+	for _, m := range []struct {
+		on     bool
+		format string
+	}{
+		{hasPreserveCase(field), "caseconv.preserveCase(%s)"},
+		{hasPreserveKeys(field), "caseconv.preserveKeys(%s)"},
+	} {
+		if !m.on {
+			continue
+		}
+		addXImport(data, xImport{name: "caseconv", submodule: "caseconv"})
+		param, fallback := splitTypeParam(fd.ZodType)
+		fd.ZodType = param + fmt.Sprintf(m.format, fallback)
+	}
+}
+
+// splitTypeParam returns the "param ?? " prefix and the fallback of a type-param
+// field's schema. Any other schema is all fallback.
+func splitTypeParam(schema string) (param, fallback string) {
+	if i := strings.Index(schema, " ?? "); i > 0 {
+		return schema[:i+4], schema[i+4:]
+	}
+	return "", schema
 }
 
 // wrapCollection applies the array, map, or record handling that the type of field
@@ -2923,12 +3026,16 @@ func applyStringRules(
 	fieldName string,
 	data *templateData,
 ) string {
+	// The other checks skip an empty required string, which reports only that it is
+	// required.
+	when := ""
 	if rules.Required {
 		zodType = fmt.Sprintf(
 			"%s.min(1, \"%s is required\")",
 			zodType,
 			casing.Label(fieldName),
 		)
+		when = ", { when: zod.filled }"
 	}
 	// Zod's .min and .max count UTF-16 code units, but the other languages count code
 	// points. The two agree on whether a string is empty.
@@ -2936,9 +3043,10 @@ func applyStringRules(
 		if *rules.MinLength > 1 {
 			addXImport(data, xImport{name: "zod", submodule: "zod"})
 			zodType = fmt.Sprintf(
-				"%s.check(zod.minLength(%d))",
+				"%s.check(zod.minLength(%d%s))",
 				zodType,
 				*rules.MinLength,
+				when,
 			)
 		} else {
 			zodType = fmt.Sprintf("%s.min(%d)", zodType, *rules.MinLength)
@@ -2947,22 +3055,45 @@ func applyStringRules(
 	if rules.MaxLength != nil {
 		addXImport(data, xImport{name: "zod", submodule: "zod"})
 		zodType = fmt.Sprintf(
-			"%s.check(zod.maxLength(%d))",
+			"%s.check(zod.maxLength(%d%s))",
 			zodType,
 			*rules.MaxLength,
+			when,
 		)
 	}
-	if rules.Pattern != nil {
+	if rules.MaxBytes != nil {
+		addXImport(data, xImport{name: "zod", submodule: "zod"})
+		zodType = fmt.Sprintf(
+			"%s.check(zod.maxUTF8Bytes(%d%s))",
+			zodType,
+			*rules.MaxBytes,
+			when,
+		)
+	}
+	switch {
+	case rules.Pattern == nil:
+	case rules.Required:
+		// Zod's .regex takes no when, so the check is a refine.
+		message := "must match " + *rules.Pattern
 		if rules.PatternMessage != nil {
-			zodType = fmt.Sprintf(
-				"%s.regex(/%s/, %s)",
-				zodType,
-				*rules.Pattern,
-				tsStringLiteral(*rules.PatternMessage),
-			)
-		} else {
-			zodType = fmt.Sprintf("%s.regex(/%s/)", zodType, *rules.Pattern)
+			message = *rules.PatternMessage
 		}
+		addXImport(data, xImport{name: "zod", submodule: "zod"})
+		zodType = fmt.Sprintf(
+			"%s.refine((v) => /%s/.test(v), { error: %s, when: zod.filled })",
+			zodType,
+			*rules.Pattern,
+			tsStringLiteral(message),
+		)
+	case rules.PatternMessage != nil:
+		zodType = fmt.Sprintf(
+			"%s.regex(/%s/, %s)",
+			zodType,
+			*rules.Pattern,
+			tsStringLiteral(*rules.PatternMessage),
+		)
+	default:
+		zodType = fmt.Sprintf("%s.regex(/%s/)", zodType, *rules.Pattern)
 	}
 	return zodType
 }
@@ -2988,6 +3119,9 @@ func applyNumberRules(
 	if rules.Max != nil {
 		zodType = numberBoundCall(zodType, "max", *rules.Max)
 	}
+	if rules.MultipleOf != nil {
+		zodType = numberBoundCall(zodType, "multipleOf", *rules.MultipleOf)
+	}
 	return zodType
 }
 
@@ -3011,10 +3145,22 @@ func applyBoundChecks(zodType string, rules *validation.Rules) string {
 	if rules.Max != nil {
 		checks = append(checks, "z.lte("+boundLiteral(*rules.Max)+")")
 	}
-	if len(checks) == 0 {
-		return zodType
+	if len(checks) > 0 {
+		zodType = fmt.Sprintf("%s.check(%s)", zodType, strings.Join(checks, ", "))
 	}
-	return fmt.Sprintf("%s.check(%s)", zodType, strings.Join(checks, ", "))
+	// A TimeSpan schema outputs a TimeSpan, which z.multipleOf cannot divide, so the
+	// step divides its bigint nanoseconds. A fractional number fails before BigInt,
+	// which would throw on it. The analyzer keeps the step whole.
+	if step := rules.MultipleOf; step != nil && step.IsInt {
+		zodType = fmt.Sprintf(
+			"%s.refine((v) => (typeof v.valueOf() === \"bigint\" || "+
+				"Number.isInteger(v.valueOf())) && BigInt(v.valueOf()) %% %dn === 0n, %q)",
+			zodType,
+			step.Int,
+			fmt.Sprintf("must be a multiple of %d", step.Int),
+		)
+	}
+	return zodType
 }
 
 // applyDefault appends the default of defaultVal to zodType. It reports whether the
@@ -3461,7 +3607,10 @@ type structData struct {
 	// Strict is true for a filter, its request, and its operator types. Each rejects
 	// unknown keys, so a stale field fails instead of selecting every record. Each
 	// leaves its defaults to the Core, so the cache sees only the fields a caller set.
-	Strict             bool
+	Strict bool
+	// Refines holds the Zod refinements of the struct's lt rules, appended to its
+	// object schema.
+	Refines            string
 	IsAlias            bool
 	IsSingleParam      bool
 	IsGeneric          bool
@@ -3653,7 +3802,7 @@ export const {{ camelCase .TSName }}Z = <{{ range $i, $p := .TypeParams }}{{ if 
 {{- end }}
     {{ .TSName }}: {{ .ZodType }},
 {{- end }}
-  });
+  }){{ .Refines }};
 {{- if $.GenerateTypes }}
 export interface {{ .TSName }}<{{ range $i, $p := .TypeParams }}{{ if $i }}, {{ end }}{{ $p.Name }} extends {{ $p.BareConstraint }}{{ if $p.HasDefault }} = {{ $p.BareDefault }}{{ end }}{{ end }}> {
 {{- range .Fields }}
@@ -3709,7 +3858,7 @@ export const {{ camelCase .TSName }}Z = <{{ range $i, $p := .TypeParams }}{{ $p.
 {{- end }}
 {{- end }}
     })
-{{- end }};
+{{- end }}{{ .Refines }};
 {{- else }}
   z.{{ if .Strict }}strictObject{{ else }}object{{ end }}({
 {{- range .Fields }}
@@ -3721,7 +3870,7 @@ export const {{ camelCase .TSName }}Z = <{{ range $i, $p := .TypeParams }}{{ $p.
     {{ .TSName }}: {{ .ZodType }},
 {{- end }}
 {{- end }}
-  });
+  }){{ .Refines }};
 {{- end }}
 {{- else }}
 
@@ -3783,7 +3932,7 @@ export const {{ camelCase .TSName }}Z = <{{ range $i, $p := .TypeParams }}{{ if 
 {{- end }}
 {{- end }}
     })
-{{- end }};
+{{- end }}{{ .Refines }};
 {{- else }}
   z.{{ if .Strict }}strictObject{{ else }}object{{ end }}({
 {{- range .Fields }}
@@ -3795,7 +3944,7 @@ export const {{ camelCase .TSName }}Z = <{{ range $i, $p := .TypeParams }}{{ if 
     {{ .TSName }}: {{ .ZodType }},
 {{- end }}
 {{- end }}
-  });
+  }){{ .Refines }};
 {{- end }}
 {{- end }}
 {{- end }}
@@ -3874,7 +4023,7 @@ export const {{ camelCase .TSName }}Z = {{ range $i, $p := .ExtendsParents }}{{ 
 {{- end }}
 {{- end }}
   })
-{{- end }};
+{{- end }}{{ .Refines }};
 {{- end }}
 {{- if $.GenerateTypes }}
 {{- if .TypeOnly }}
@@ -3911,7 +4060,7 @@ export const {{ camelCase .TSName }}Z: z.ZodType<{{ .TSName }}> = z.{{ if .Stric
   {{ .TSName }}: {{ .ZodType }},
 {{- end }}
 {{- end }}
-});
+}){{ .Refines }};
 {{- else }}
 export const {{ camelCase .TSName }}Z = z.{{ if .Strict }}strictObject{{ else }}object{{ end }}({
 {{- range .Fields }}
@@ -3926,7 +4075,7 @@ export const {{ camelCase .TSName }}Z = z.{{ if .Strict }}strictObject{{ else }}
   {{ .TSName }}: {{ .ZodType }},
 {{- end }}
 {{- end }}
-});
+}){{ .Refines }};
 {{- if $.GenerateTypes }}
 {{- if .Request }}
 export type {{ .TSName }} = z.infer<typeof {{ camelCase .TSName }}Z>;

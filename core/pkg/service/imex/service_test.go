@@ -62,11 +62,11 @@ func namelessEnvelope() imex.Envelope {
 }
 
 type testEntry struct {
-	Key      string `json:"key"       msgpack:"key"`
-	Name     string `json:"name"      msgpack:"name"`
-	FieldOne string `json:"field_one" msgpack:"field_one"`
-	FieldTwo int    `json:"field_two" msgpack:"field_two"`
-	Parent   string `json:"parent"    msgpack:"parent"`
+	Key      string `json:"key"`
+	Name     string `json:"name"`
+	FieldOne string `json:"field_one"`
+	FieldTwo int    `json:"field_two"`
+	Parent   string `json:"parent"`
 }
 
 var _ gorp.Entry[string] = testEntry{}

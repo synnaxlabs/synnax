@@ -43,12 +43,15 @@ var _ = Describe("Factory", func() {
 		// services returns a config that holds every required service.
 		services := func() kafka.FactoryConfig {
 			return kafka.FactoryConfig{
-				DB:      db,
-				Device:  deviceSvc,
-				Channel: channelSvc,
-				Framer:  framerSvc,
-				Status:  statusSvc,
-				ICD:     icdSvc,
+				DB:          db,
+				Device:      deviceSvc,
+				Clusters:    kafkaSvc.Clusters,
+				Secret:      secretSvc,
+				Certificate: certSvc,
+				Channel:     channelSvc,
+				Framer:      framerSvc,
+				Status:      statusSvc,
+				ICD:         icdSvc,
 			}
 		}
 
@@ -68,6 +71,21 @@ var _ = Describe("Factory", func() {
 				"device",
 				func(c *kafka.FactoryConfig) { c.Device = nil },
 				"device: must be non-nil",
+			),
+			Entry(
+				"clusters",
+				func(c *kafka.FactoryConfig) { c.Clusters = nil },
+				"clusters: must be non-nil",
+			),
+			Entry(
+				"secret",
+				func(c *kafka.FactoryConfig) { c.Secret = nil },
+				"secret: must be non-nil",
+			),
+			Entry(
+				"certificate",
+				func(c *kafka.FactoryConfig) { c.Certificate = nil },
+				"certificate: must be non-nil",
 			),
 			Entry(
 				"channel",
@@ -607,7 +625,8 @@ var _ = Describe("Factory", func() {
 				dead := createDevice(ctx, kafka.Properties{
 					Brokers: []string{"127.0.0.1:1"},
 				})
-				// A new device starts as a warning, so the wait matches the message.
+				// A new device starts with a default status, so the wait matches the
+				// message that the scan writes.
 				Eventually(func(g Gomega) {
 					g.Expect(deviceStatus(ctx, live).Message).
 						To(Equal("Device connected"))

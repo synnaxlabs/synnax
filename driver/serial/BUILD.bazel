@@ -53,10 +53,9 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":serial",
-        "//client/cpp/device",
         "//client/cpp/serial",
-        "//client/cpp/task",
-        "//driver/errors",
+        "//driver/bus:device",
+        "//driver/bus:holders",
         "//driver/transport",
         "//x/cpp/errors",
         "//x/cpp/json",
@@ -78,8 +77,6 @@ cc_test(
     deps = [
         ":ports",
         "//client/cpp/serial",
-        "//client/cpp/task",
-        "//driver/errors",
         "//driver/transport",
         "//x/cpp/errors",
         "//x/cpp/testutil",
@@ -90,49 +87,14 @@ cc_test(
 
 cc_library(
     name = "tasks",
-    srcs = [
-        "factory.cpp",
-        "read_task.cpp",
-    ],
-    hdrs = [
-        "read_task.h",
-        "serial.h",
-    ],
+    srcs = ["factory.cpp"],
+    hdrs = ["serial.h"],
     visibility = ["//visibility:public"],
     deps = [
         ":ports",
-        ":serial",
-        "//client/cpp/channel",
-        "//client/cpp/device",
-        "//client/cpp/framer",
-        "//client/cpp/icd",
         "//client/cpp/serial",
-        "//client/cpp/task",
-        "//driver/common",
-        "//driver/errors",
-        "//driver/icd:receiver",
-        "//driver/icd:retrieve",
+        "//driver/bus:factory",
         "//driver/task",
-        "//driver/transport",
-        "//x/cpp/breaker",
-        "//x/cpp/errors",
-        "//x/cpp/json",
-        "//x/cpp/telem",
-    ],
-)
-
-cc_test(
-    name = "retrieve_device_test",
-    srcs = ["retrieve_device_test.cpp"],
-    tags = ["requires-core"],
-    deps = [
-        ":ports",
-        "//client/cpp/serial",
-        "//client/cpp/testutil",
-        "//x/cpp/errors",
-        "//x/cpp/json",
-        "//x/cpp/testutil",
-        "@googletest//:gtest_main",
     ],
 )
 
@@ -176,11 +138,14 @@ cc_test(
         "//conditions:default": [],
     }),
     deps = [
+        ":ports",
         ":serial",
         ":tasks",
         "//client/cpp/channel",
         "//client/cpp/icd",
         "//client/cpp/serial",
+        "//driver/bus:holders",
+        "//driver/bus:tasks",
         "//driver/common",
         "//driver/icd:receiver",
         "//driver/pipeline/testutil",
@@ -188,6 +153,41 @@ cc_test(
         "//driver/transport",
         "//x/cpp/breaker",
         "//x/cpp/errors",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "write_task_test",
+    size = "small",
+    srcs = [
+        "pty.h",
+        "write_task_test.cpp",
+    ],
+    # The tests play the device on a pseudo-terminal, which Windows lacks.
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [
+        ":ports",
+        ":tasks",
+        "//client/cpp/channel",
+        "//client/cpp/icd",
+        "//client/cpp/serial",
+        "//driver/bus:holders",
+        "//driver/bus:tasks",
+        "//driver/common",
+        "//driver/icd:receiver",
+        "//driver/icd:sender",
+        "//driver/pipeline/testutil",
+        "//driver/task",
+        "//driver/transport",
+        "//x/cpp/breaker",
+        "//x/cpp/defer",
         "//x/cpp/telem",
         "//x/cpp/testutil",
         "//x/cpp/uuid",
@@ -267,15 +267,30 @@ cc_test(
 
 cc_library(
     name = "list",
-    srcs = ["list_linux.cpp"],
-    hdrs = [
-        "list.h",
-        "list_linux.h",
-    ],
-    target_compatible_with = ["@platforms//os:linux"],
+    srcs = select({
+        "@platforms//os:linux": ["list_linux.cpp"],
+        "@platforms//os:macos": ["list_macos.cpp"],
+        "@platforms//os:windows": ["list_windows.cpp"],
+    }),
+    hdrs = ["list.h"] + select({
+        "@platforms//os:linux": ["list_linux.h"],
+        "//conditions:default": [],
+    }),
+    linkopts = select({
+        "@platforms//os:macos": [
+            "-framework CoreFoundation",
+            "-framework IOKit",
+        ],
+        "@platforms//os:windows": [
+            "/DEFAULTLIB:advapi32.lib",
+            "/DEFAULTLIB:setupapi.lib",
+        ],
+        "//conditions:default": [],
+    }),
     visibility = ["//visibility:public"],
     deps = [
         ":serial",
+        "//driver/transport",
         "//x/cpp/errors",
     ],
 )
@@ -283,10 +298,10 @@ cc_library(
 cc_test(
     name = "list_test",
     size = "small",
-    srcs = [
-        "list_linux_test.cpp",
-        "list_test.cpp",
-    ],
+    srcs = ["list_test.cpp"] + select({
+        "@platforms//os:linux": ["list_linux_test.cpp"],
+        "//conditions:default": [],
+    }),
     deps = [
         ":list",
         "//driver/transport",

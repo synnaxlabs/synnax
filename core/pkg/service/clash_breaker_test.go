@@ -128,8 +128,8 @@ var _ = Describe("Clash upgrade breaker", func() {
 			))
 		})
 
-	It("Should report a read of a renamed channel in a folder that Arc cannot read "+
-		"bare yet", func(ctx SpecContext) {
+	It("Should write the new name of a renamed channel in a folder that Arc cannot "+
+		"read bare yet", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		stand := folder("Stand A")
 		// A v0.62 Core bound "pt" to the user's channel, the higher key, which the
@@ -147,14 +147,8 @@ var _ = Describe("Clash upgrade breaker", func() {
 		)
 		MustOpen(svctestutil.OpenLayer(ctx, n))
 		Expect(namesOf(ctx, n, stored)[stored[1].Key()]).To(Equal("pt_2"))
-		Expect(expressionOf(ctx, n, stored[2].Key())).To(Equal("return pt * 2"))
-		Expect(renameStatuses(ctx, n)["doubled"].Description).To(Equal(
-			`The upgrade renamed channel "pt" to "pt_2", but the text of calculated ` +
-				`channel "doubled" still reads the old name at line 1, column 8, ` +
-				`because the folder "Stand A" on its path cannot be read in Arc yet. ` +
-				`Rename that folder so that Arc can read it, then edit the text so ` +
-				`that it reads the channel.`,
-		))
+		Expect(expressionOf(ctx, n, stored[2].Key())).To(Equal("return pt_2 * 2"))
+		Expect(keptStatuses(ctx, n)).To(BeEmpty())
 	})
 
 	It("Should leave a graph function body that reads its own input of the old name",
@@ -202,13 +196,18 @@ var _ = Describe("Clash upgrade breaker", func() {
 			Expect(sourceOf(ctx, n, a.Base().Key)).To(Equal(body))
 		})
 
-	It("Should not report a folder clash for a Metrics channel when the store held no "+
-		"folder of the name", func(ctx SpecContext) {
+	It("Should report the reserved metrics name for a Metrics channel when the store "+
+		"held no folder of the name", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		storeV062(ctx, n, []string{groupv1.MetricsFolder}, func([]channelv1.Channel) {})
 		MustOpen(svctestutil.OpenLayer(ctx, n))
-		Expect(renameStatuses(ctx, n)["Metrics_2"].Description).
-			ToNot(ContainSubstring("because a folder beside it held the same name"))
+		statuses := renameStatuses(ctx, n)
+		Expect(statuses).To(HaveLen(1))
+		Expect(statuses["Metrics_2"].Description).To(Equal(
+			`The upgrade renamed channel "Metrics" to "Metrics_2", because the Core ` +
+				`keeps the top-level name "Metrics" for its metrics folder. Update ` +
+				"each reference to the old name outside Synnax.",
+		))
 	})
 
 	It("Should report a repeat for a second top-level Metrics folder",

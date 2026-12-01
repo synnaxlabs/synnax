@@ -56,7 +56,7 @@ checksum_algorithm_from_pb(::service::icd::pb::ChecksumAlgorithm pb) {
             return {CHECKSUM_ALGORITHM_CRC_32, x::errors::NIL};
         default:
             return {
-                "",
+                {},
                 x::errors::Error("unrecognized ChecksumAlgorithm protobuf value")
             };
     }
@@ -82,7 +82,28 @@ byte_order_from_pb(::service::icd::pb::ByteOrder pb) {
         case ::service::icd::pb::BYTE_ORDER_BIG_ENDIAN:
             return {BYTE_ORDER_BIG_ENDIAN, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized ByteOrder protobuf value")};
+            return {{}, x::errors::Error("unrecognized ByteOrder protobuf value")};
+    }
+}
+
+inline std::pair<::api::icd::pb::OrderField, x::errors::Error>
+order_field_to_pb(const std::string &cpp) {
+    static const std::unordered_map<std::string, ::api::icd::pb::OrderField> kMap = {
+        {ORDER_FIELD_NAME, ::api::icd::pb::ORDER_FIELD_NAME},
+    };
+    auto it = kMap.find(cpp);
+    if (it == kMap.end())
+        return {{}, x::errors::Error("unrecognized OrderField value: " + cpp)};
+    return {it->second, x::errors::NIL};
+}
+
+inline std::pair<std::string, x::errors::Error>
+order_field_from_pb(::api::icd::pb::OrderField pb) {
+    switch (pb) {
+        case ::api::icd::pb::ORDER_FIELD_NAME:
+            return {ORDER_FIELD_NAME, x::errors::NIL};
+        default:
+            return {{}, x::errors::Error("unrecognized OrderField protobuf value")};
     }
 }
 
@@ -110,7 +131,7 @@ length_size_from_pb(::service::icd::pb::LengthSize pb) {
         case ::service::icd::pb::LENGTH_SIZE_FOUR:
             return {LENGTH_SIZE_FOUR, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized LengthSize protobuf value")};
+            return {{}, x::errors::Error("unrecognized LengthSize protobuf value")};
     }
 }
 
@@ -476,6 +497,7 @@ BinaryBaseField::from_proto(const ::service::icd::pb::BinaryBaseField &pb) {
 inline std::pair<::api::icd::pb::Cursor, x::errors::Error> Cursor::to_proto() const {
     ::api::icd::pb::Cursor pb;
     pb.set_key(this->key.to_string());
+    if (this->name.has_value()) pb.set_name(*this->name);
     return {pb, x::errors::NIL};
 }
 
@@ -487,6 +509,30 @@ Cursor::from_proto(const ::api::icd::pb::Cursor &pb) {
         if (err) return {{}, err};
         cpp.key = v;
     }
+    if (pb.has_name()) cpp.name = pb.name();
+    return {cpp, x::errors::NIL};
+}
+
+inline std::pair<::api::icd::pb::Order, x::errors::Error> Order::to_proto() const {
+    ::api::icd::pb::Order pb;
+    {
+        auto [v, err] = order_field_to_pb(this->field);
+        if (err) return {{}, err};
+        pb.set_field(v);
+    }
+    pb.set_descending(this->descending);
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<Order, x::errors::Error>
+Order::from_proto(const ::api::icd::pb::Order &pb) {
+    Order cpp;
+    {
+        auto [v, err] = order_field_from_pb(pb.field());
+        if (err) return {{}, err};
+        cpp.field = v;
+    }
+    cpp.descending = pb.descending();
     return {cpp, x::errors::NIL};
 }
 
@@ -499,6 +545,11 @@ RetrieveRequest::to_proto() const {
         *pb.mutable_where() = v;
     }
     pb.set_search_term(this->search_term);
+    if (this->order.has_value()) {
+        auto [v, err] = this->order->to_proto();
+        if (err) return {{}, err};
+        *pb.mutable_order() = v;
+    }
     if (this->after.has_value()) {
         auto [v, err] = this->after->to_proto();
         if (err) return {{}, err};
@@ -517,6 +568,11 @@ RetrieveRequest::from_proto(const ::api::icd::pb::RetrieveRequest &pb) {
         cpp.where = v;
     }
     cpp.search_term = pb.search_term();
+    if (pb.has_order()) {
+        auto [v, err] = Order::from_proto(pb.order());
+        if (err) return {{}, err};
+        cpp.order = v;
+    }
     if (pb.has_after()) {
         auto [v, err] = Cursor::from_proto(pb.after());
         if (err) return {{}, err};
@@ -546,7 +602,7 @@ RetrieveResponse::from_proto(const ::api::icd::pb::RetrieveResponse &pb) {
 }
 
 inline std::pair<::service::icd::pb::IdentifierCanPayload, x::errors::Error>
-CanIdentifier::to_proto() const {
+CANIdentifier::to_proto() const {
     ::service::icd::pb::IdentifierCanPayload pb;
     pb.set_id(this->id);
     pb.set_extended(this->extended);
@@ -556,9 +612,9 @@ CanIdentifier::to_proto() const {
     return {pb, x::errors::NIL};
 }
 
-inline std::pair<CanIdentifier, x::errors::Error>
-CanIdentifier::from_proto(const ::service::icd::pb::IdentifierCanPayload &pb) {
-    CanIdentifier cpp;
+inline std::pair<CANIdentifier, x::errors::Error>
+CANIdentifier::from_proto(const ::service::icd::pb::IdentifierCanPayload &pb) {
+    CANIdentifier cpp;
     cpp.id = pb.id();
     cpp.extended = pb.extended();
     cpp.fd = pb.fd();
@@ -571,7 +627,11 @@ inline std::pair<::service::icd::pb::IdentifierFieldPayload, x::errors::Error>
 FieldIdentifier::to_proto() const {
     ::service::icd::pb::IdentifierFieldPayload pb;
     pb.set_field(this->field.to_string());
-    pb.set_value(this->value);
+    {
+        auto [v, err] = ::synnax::icd::to_proto(this->value);
+        if (err) return {{}, err};
+        *pb.mutable_value() = v;
+    }
     return {pb, x::errors::NIL};
 }
 
@@ -583,7 +643,11 @@ FieldIdentifier::from_proto(const ::service::icd::pb::IdentifierFieldPayload &pb
         if (err) return {{}, err};
         cpp.field = v;
     }
-    cpp.value = pb.value();
+    {
+        auto [v, err] = ::synnax::icd::raw_value_from_proto(pb.value());
+        if (err) return {{}, err};
+        cpp.value = v;
+    }
     return {cpp, x::errors::NIL};
 }
 
@@ -894,7 +958,7 @@ JSONJSONField::from_proto(const ::service::icd::pb::JSONFieldJsonPayload &pb) {
 }
 
 inline std::pair<::service::icd::pb::JSONFieldUuidPayload, x::errors::Error>
-UuidJSONField::to_proto() const {
+UUIDJSONField::to_proto() const {
     ::service::icd::pb::JSONFieldUuidPayload pb;
     if (this->default_.has_value()) {
         auto [v, err] = ::synnax::icd::to_proto(*this->default_);
@@ -904,9 +968,9 @@ UuidJSONField::to_proto() const {
     return {pb, x::errors::NIL};
 }
 
-inline std::pair<UuidJSONField, x::errors::Error>
-UuidJSONField::from_proto(const ::service::icd::pb::JSONFieldUuidPayload &pb) {
-    UuidJSONField cpp;
+inline std::pair<UUIDJSONField, x::errors::Error>
+UUIDJSONField::from_proto(const ::service::icd::pb::JSONFieldUuidPayload &pb) {
+    UUIDJSONField cpp;
     if (pb.has_default_()) {
         auto [v, err] = ::synnax::icd::uuid_default_from_proto(pb.default_());
         if (err) return {{}, err};
@@ -1205,6 +1269,34 @@ SlipFraming::from_proto(const ::service::icd::pb::FramingSlipPayload &pb) {
     return {cpp, x::errors::NIL};
 }
 
+inline std::pair<::service::icd::pb::RawValueIntegerPayload, x::errors::Error>
+IntegerRawValue::to_proto() const {
+    ::service::icd::pb::RawValueIntegerPayload pb;
+    pb.set_value(this->value.to_proto());
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<IntegerRawValue, x::errors::Error>
+IntegerRawValue::from_proto(const ::service::icd::pb::RawValueIntegerPayload &pb) {
+    IntegerRawValue cpp;
+    cpp.value = ::x::payload::Integer::from_proto(pb.value());
+    return {cpp, x::errors::NIL};
+}
+
+inline std::pair<::service::icd::pb::RawValueUnsignedPayload, x::errors::Error>
+UnsignedRawValue::to_proto() const {
+    ::service::icd::pb::RawValueUnsignedPayload pb;
+    pb.set_value(this->value.to_proto());
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<UnsignedRawValue, x::errors::Error>
+UnsignedRawValue::from_proto(const ::service::icd::pb::RawValueUnsignedPayload &pb) {
+    UnsignedRawValue cpp;
+    cpp.value = ::x::payload::Unsigned::from_proto(pb.value());
+    return {cpp, x::errors::NIL};
+}
+
 inline std::pair<::service::icd::pb::Identifier, x::errors::Error>
 to_proto(const Identifier &value) {
     ::service::icd::pb::Identifier pb;
@@ -1213,7 +1305,7 @@ to_proto(const Identifier &value) {
             using V = std::decay_t<decltype(v)>;
             auto [inner, err] = v.to_proto();
             if (err) return err;
-            if constexpr (std::is_same_v<V, CanIdentifier>)
+            if constexpr (std::is_same_v<V, CANIdentifier>)
                 *pb.mutable_can() = inner;
             else if constexpr (std::is_same_v<V, FieldIdentifier>)
                 *pb.mutable_field() = inner;
@@ -1228,7 +1320,7 @@ inline std::pair<Identifier, x::errors::Error>
 identifier_from_proto(const ::service::icd::pb::Identifier &pb) {
     switch (pb.variant_case()) {
         case ::service::icd::pb::Identifier::kCan: {
-            auto [v, err] = CanIdentifier::from_proto(pb.can());
+            auto [v, err] = CANIdentifier::from_proto(pb.can());
             if (err) return {{}, err};
             return {v, x::errors::NIL};
         }
@@ -1486,7 +1578,7 @@ to_proto(const JSONField &value) {
                 *pb.mutable_timestamp() = inner;
             else if constexpr (std::is_same_v<V, JSONJSONField>)
                 *pb.mutable_json() = inner;
-            else if constexpr (std::is_same_v<V, UuidJSONField>)
+            else if constexpr (std::is_same_v<V, UUIDJSONField>)
                 *pb.mutable_uuid() = inner;
             else if constexpr (std::is_same_v<V, BytesJSONField>)
                 *pb.mutable_bytes() = inner;
@@ -1571,7 +1663,7 @@ json_field_from_proto(const ::service::icd::pb::JSONField &pb) {
             return {v, x::errors::NIL};
         }
         case ::service::icd::pb::JSONField::kUuid: {
-            auto [v, err] = UuidJSONField::from_proto(pb.uuid());
+            auto [v, err] = UUIDJSONField::from_proto(pb.uuid());
             if (err) return {{}, err};
             {
                 auto [base, base_err] = JSONBaseField::from_proto(pb.json_base_field());
@@ -1806,6 +1898,46 @@ framing_from_proto(const ::service::icd::pb::Framing &pb) {
             return {
                 {},
                 x::errors::Error(x::errors::VALIDATION, "Framing: no variant set")
+            };
+    }
+}
+
+inline std::pair<::service::icd::pb::RawValue, x::errors::Error>
+to_proto(const RawValue &value) {
+    ::service::icd::pb::RawValue pb;
+    const auto visit_err = std::visit(
+        [&pb](const auto &v) -> x::errors::Error {
+            using V = std::decay_t<decltype(v)>;
+            auto [inner, err] = v.to_proto();
+            if (err) return err;
+            if constexpr (std::is_same_v<V, IntegerRawValue>)
+                *pb.mutable_integer() = inner;
+            else if constexpr (std::is_same_v<V, UnsignedRawValue>)
+                *pb.mutable_unsigned_() = inner;
+            return x::errors::NIL;
+        },
+        value
+    );
+    return {pb, visit_err};
+}
+
+inline std::pair<RawValue, x::errors::Error>
+raw_value_from_proto(const ::service::icd::pb::RawValue &pb) {
+    switch (pb.variant_case()) {
+        case ::service::icd::pb::RawValue::kInteger: {
+            auto [v, err] = IntegerRawValue::from_proto(pb.integer());
+            if (err) return {{}, err};
+            return {v, x::errors::NIL};
+        }
+        case ::service::icd::pb::RawValue::kUnsigned: {
+            auto [v, err] = UnsignedRawValue::from_proto(pb.unsigned_());
+            if (err) return {{}, err};
+            return {v, x::errors::NIL};
+        }
+        default:
+            return {
+                {},
+                x::errors::Error(x::errors::VALIDATION, "RawValue: no variant set")
             };
     }
 }

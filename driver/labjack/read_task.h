@@ -299,8 +299,6 @@ struct AIChan final : InputChan {
         range(cfg.range),
         neg_chan(cfg.neg_chan.value_or(LJM_GND)),
         scale_cfg(cfg.scale) {
-        if (this->range <= 0)
-            parser.field_err("range", "Max voltage must be greater than 0");
         transform::validate_scale(parser, "scale", this->scale_cfg);
     }
 

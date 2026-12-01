@@ -36,40 +36,43 @@ const (
 type Kind int32
 
 const (
-	Kind_KIND_FLOAT     Kind = 0
-	Kind_KIND_INTEGER   Kind = 1
-	Kind_KIND_UNSIGNED  Kind = 2
-	Kind_KIND_STRING    Kind = 3
-	Kind_KIND_BOOLEAN   Kind = 4
-	Kind_KIND_TIMESTAMP Kind = 5
-	Kind_KIND_JSON      Kind = 6
-	Kind_KIND_UUID      Kind = 7
-	Kind_KIND_BYTES     Kind = 8
+	Kind_KIND_UNSPECIFIED Kind = 0
+	Kind_KIND_FLOAT       Kind = 1
+	Kind_KIND_INTEGER     Kind = 2
+	Kind_KIND_UNSIGNED    Kind = 3
+	Kind_KIND_STRING      Kind = 4
+	Kind_KIND_BOOLEAN     Kind = 5
+	Kind_KIND_TIMESTAMP   Kind = 6
+	Kind_KIND_JSON        Kind = 7
+	Kind_KIND_UUID        Kind = 8
+	Kind_KIND_BYTES       Kind = 9
 )
 
 // Enum value maps for Kind.
 var (
 	Kind_name = map[int32]string{
-		0: "KIND_FLOAT",
-		1: "KIND_INTEGER",
-		2: "KIND_UNSIGNED",
-		3: "KIND_STRING",
-		4: "KIND_BOOLEAN",
-		5: "KIND_TIMESTAMP",
-		6: "KIND_JSON",
-		7: "KIND_UUID",
-		8: "KIND_BYTES",
+		0: "KIND_UNSPECIFIED",
+		1: "KIND_FLOAT",
+		2: "KIND_INTEGER",
+		3: "KIND_UNSIGNED",
+		4: "KIND_STRING",
+		5: "KIND_BOOLEAN",
+		6: "KIND_TIMESTAMP",
+		7: "KIND_JSON",
+		8: "KIND_UUID",
+		9: "KIND_BYTES",
 	}
 	Kind_value = map[string]int32{
-		"KIND_FLOAT":     0,
-		"KIND_INTEGER":   1,
-		"KIND_UNSIGNED":  2,
-		"KIND_STRING":    3,
-		"KIND_BOOLEAN":   4,
-		"KIND_TIMESTAMP": 5,
-		"KIND_JSON":      6,
-		"KIND_UUID":      7,
-		"KIND_BYTES":     8,
+		"KIND_UNSPECIFIED": 0,
+		"KIND_FLOAT":       1,
+		"KIND_INTEGER":     2,
+		"KIND_UNSIGNED":    3,
+		"KIND_STRING":      4,
+		"KIND_BOOLEAN":     5,
+		"KIND_TIMESTAMP":   6,
+		"KIND_JSON":        7,
+		"KIND_UUID":        8,
+		"KIND_BYTES":       9,
 	}
 )
 
@@ -104,28 +107,31 @@ func (Kind) EnumDescriptor() ([]byte, []int) {
 type TimeFormat int32
 
 const (
-	TimeFormat_TIME_FORMAT_ISO_8601 TimeFormat = 0
-	TimeFormat_TIME_FORMAT_UNIX_SEC TimeFormat = 1
-	TimeFormat_TIME_FORMAT_UNIX_MS  TimeFormat = 2
-	TimeFormat_TIME_FORMAT_UNIX_US  TimeFormat = 3
-	TimeFormat_TIME_FORMAT_UNIX_NS  TimeFormat = 4
+	TimeFormat_TIME_FORMAT_UNSPECIFIED TimeFormat = 0
+	TimeFormat_TIME_FORMAT_ISO_8601    TimeFormat = 1
+	TimeFormat_TIME_FORMAT_UNIX_SEC    TimeFormat = 2
+	TimeFormat_TIME_FORMAT_UNIX_MS     TimeFormat = 3
+	TimeFormat_TIME_FORMAT_UNIX_US     TimeFormat = 4
+	TimeFormat_TIME_FORMAT_UNIX_NS     TimeFormat = 5
 )
 
 // Enum value maps for TimeFormat.
 var (
 	TimeFormat_name = map[int32]string{
-		0: "TIME_FORMAT_ISO_8601",
-		1: "TIME_FORMAT_UNIX_SEC",
-		2: "TIME_FORMAT_UNIX_MS",
-		3: "TIME_FORMAT_UNIX_US",
-		4: "TIME_FORMAT_UNIX_NS",
+		0: "TIME_FORMAT_UNSPECIFIED",
+		1: "TIME_FORMAT_ISO_8601",
+		2: "TIME_FORMAT_UNIX_SEC",
+		3: "TIME_FORMAT_UNIX_MS",
+		4: "TIME_FORMAT_UNIX_US",
+		5: "TIME_FORMAT_UNIX_NS",
 	}
 	TimeFormat_value = map[string]int32{
-		"TIME_FORMAT_ISO_8601": 0,
-		"TIME_FORMAT_UNIX_SEC": 1,
-		"TIME_FORMAT_UNIX_MS":  2,
-		"TIME_FORMAT_UNIX_US":  3,
-		"TIME_FORMAT_UNIX_NS":  4,
+		"TIME_FORMAT_UNSPECIFIED": 0,
+		"TIME_FORMAT_ISO_8601":    1,
+		"TIME_FORMAT_UNIX_SEC":    2,
+		"TIME_FORMAT_UNIX_MS":     3,
+		"TIME_FORMAT_UNIX_US":     4,
+		"TIME_FORMAT_UNIX_NS":     5,
 	}
 )
 
@@ -451,26 +457,28 @@ const file_x_go_payload_pb_payload_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value\":\n" +
 	"\fBooleanEntry\x12\x14\n" +
 	"\x05label\x18\x01 \x01(\tR\x05label\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\bR\x05value*\xa0\x01\n" +
-	"\x04Kind\x12\x0e\n" +
+	"\x05value\x18\x02 \x01(\bR\x05value*\xb6\x01\n" +
+	"\x04Kind\x12\x14\n" +
+	"\x10KIND_UNSPECIFIED\x10\x00\x12\x0e\n" +
 	"\n" +
-	"KIND_FLOAT\x10\x00\x12\x10\n" +
-	"\fKIND_INTEGER\x10\x01\x12\x11\n" +
-	"\rKIND_UNSIGNED\x10\x02\x12\x0f\n" +
-	"\vKIND_STRING\x10\x03\x12\x10\n" +
-	"\fKIND_BOOLEAN\x10\x04\x12\x12\n" +
-	"\x0eKIND_TIMESTAMP\x10\x05\x12\r\n" +
-	"\tKIND_JSON\x10\x06\x12\r\n" +
-	"\tKIND_UUID\x10\a\x12\x0e\n" +
+	"KIND_FLOAT\x10\x01\x12\x10\n" +
+	"\fKIND_INTEGER\x10\x02\x12\x11\n" +
+	"\rKIND_UNSIGNED\x10\x03\x12\x0f\n" +
+	"\vKIND_STRING\x10\x04\x12\x10\n" +
+	"\fKIND_BOOLEAN\x10\x05\x12\x12\n" +
+	"\x0eKIND_TIMESTAMP\x10\x06\x12\r\n" +
+	"\tKIND_JSON\x10\a\x12\r\n" +
+	"\tKIND_UUID\x10\b\x12\x0e\n" +
 	"\n" +
-	"KIND_BYTES\x10\b*\x8b\x01\n" +
+	"KIND_BYTES\x10\t*\xa8\x01\n" +
 	"\n" +
-	"TimeFormat\x12\x18\n" +
-	"\x14TIME_FORMAT_ISO_8601\x10\x00\x12\x18\n" +
-	"\x14TIME_FORMAT_UNIX_SEC\x10\x01\x12\x17\n" +
-	"\x13TIME_FORMAT_UNIX_MS\x10\x02\x12\x17\n" +
-	"\x13TIME_FORMAT_UNIX_US\x10\x03\x12\x17\n" +
-	"\x13TIME_FORMAT_UNIX_NS\x10\x04B\x96\x01\n" +
+	"TimeFormat\x12\x1b\n" +
+	"\x17TIME_FORMAT_UNSPECIFIED\x10\x00\x12\x18\n" +
+	"\x14TIME_FORMAT_ISO_8601\x10\x01\x12\x18\n" +
+	"\x14TIME_FORMAT_UNIX_SEC\x10\x02\x12\x17\n" +
+	"\x13TIME_FORMAT_UNIX_MS\x10\x03\x12\x17\n" +
+	"\x13TIME_FORMAT_UNIX_US\x10\x04\x12\x17\n" +
+	"\x13TIME_FORMAT_UNIX_NS\x10\x05B\x96\x01\n" +
 	"\x10com.x.payload.pbB\fPayloadProtoP\x01Z\"github.com/synnaxlabs/x/payload/pb\xa2\x02\x03XPP\xaa\x02\fX.Payload.Pb\xca\x02\fX\\Payload\\Pb\xe2\x02\x18X\\Payload\\Pb\\GPBMetadata\xea\x02\x0eX::Payload::Pbb\x06proto3"
 
 var (

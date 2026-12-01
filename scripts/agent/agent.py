@@ -166,11 +166,11 @@ def default_title(prompt: str) -> str:
 
 
 def skill_prompt(prompt: str, *, root: Path) -> str:
-    """Spells out a slash skill for Codex, which does not read `.claude/skills`."""
+    """Spells out a slash skill for Codex as an instruction to follow its `SKILL.md`."""
     m = re.fullmatch(r"/([\w-]+)(?:\s+(.*))?", prompt, flags=re.DOTALL)
     if m is None:
         return prompt
-    skill = Path(".claude/skills") / m[1] / "SKILL.md"
+    skill = Path(".agents/skills") / m[1] / "SKILL.md"
     if not (root / skill).is_file():
         return prompt
     args = f" Arguments: {m[2]}" if m[2] else ""
@@ -223,7 +223,6 @@ def agent_command(opts: Options, *, prompt: str, out: Path) -> list[str]:
             "exec",
             "--dangerously-bypass-approvals-and-sandbox",
         ]
-        cmd += ["-c", 'project_doc_fallback_filenames=["CLAUDE.md"]']
         cmd += ["--output-last-message", str(out / "last-message.md")]
     if opts.model:
         cmd += ["--model", opts.model]

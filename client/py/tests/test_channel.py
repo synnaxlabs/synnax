@@ -251,6 +251,21 @@ class TestChannel:
         res = client.channels.retrieve(channel.key)
         assert res.expression == "return 1 + 1"
 
+    def test_create_calculation_without_data_type(self, client: sy.Synnax) -> None:
+        """Should derive the data type of a calculated channel created without one."""
+        channel = client.channels.create(
+            name=channel_name(), expression="return 1.5 * 2.0"
+        )
+        assert channel.data_type == sy.DataType.FLOAT64
+        res = client.channels.retrieve(channel.key)
+        assert res.data_type == sy.DataType.FLOAT64
+
+    def test_create_index_without_data_type(self, client: sy.Synnax) -> None:
+        """Should default an index channel created without a data type to a
+        timestamp."""
+        channel = client.channels.create(name=channel_name(), is_index=True)
+        assert channel.data_type == sy.DataType.TIMESTAMP
+
     def test_set_expression(self, client: sy.Synnax) -> None:
         """Should set the expression of a calculated channel and infer its new data
         type."""
@@ -1104,6 +1119,23 @@ class TestChannelGroup:
         assert client.channels.retrieve(ch.key).group == g.key
         client.channels.set_group(ch.key)
         assert client.channels.retrieve(ch.key).group is None
+
+    def test_retrieve_by_path(self, client: sy.Synnax) -> None:
+        """Should retrieve a channel by a path as a value, a list, or a where line."""
+        g = client.groups.create(channel_name(), scope="channel")
+        ch = client.channels.create(
+            name=channel_name(),
+            data_type=sy.DataType.FLOAT32,
+            virtual=True,
+            group=g.key,
+        )
+        path = f"{g.name}.{ch.name}"
+        for got in (
+            client.channels.retrieve(path=path),
+            client.channels.retrieve(path=[path]),
+            client.channels.retrieve(and_=[{"path": path}]),
+        ):
+            assert [c.key for c in got] == [ch.key]
 
 
 class TestChannelPayload:

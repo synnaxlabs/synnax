@@ -35,14 +35,12 @@ import (
 
 const modeKey channel.Key = 3
 
-// missingField is the key of a field that no message holds.
-var missingField = uuid.New()
-
 var (
 	gain = icd.BinaryField{Variant: icd.FloatBinaryField{
 		BinaryBaseField: icd.BinaryBaseField{
 			BaseField: icd.BaseField{Key: uuid.New(), Name: "gain", Scale: 1},
 			BitLength: 32,
+			ByteOrder: icd.ByteOrderLittleEndian,
 		},
 	}}
 	unit = icd.BinaryField{Variant: icd.UnsignedBinaryField{
@@ -50,6 +48,7 @@ var (
 			BaseField: icd.BaseField{Key: uuid.New(), Name: "unit", Scale: 1},
 			StartBit:  32,
 			BitLength: 8,
+			ByteOrder: icd.ByteOrderLittleEndian,
 		},
 		Default: new(payload.Unsigned(1)),
 	}}
@@ -58,6 +57,7 @@ var (
 			BaseField: icd.BaseField{Key: uuid.New(), Name: "stuck"},
 			StartBit:  40,
 			BitLength: 8,
+			ByteOrder: icd.ByteOrderLittleEndian,
 		},
 		Default: new(payload.Unsigned(0)),
 	}}
@@ -68,14 +68,50 @@ var (
 			Fields: []icd.BinaryField{gain, unit, stuck},
 		}},
 	}
-	volts = textField("volts", nil)
-	trim  = textField("trim", new(payload.Float(0)))
+	volts = textField("volts", 0, nil)
+	trim  = textField("trim", 1, new(payload.Float(0)))
 	line  = icd.Message{
 		Key:  uuid.New(),
 		Name: "Line",
 		Payload: icd.Payload{Variant: icd.TextPayload{
 			Delimiter: ",",
 			Fields:    []icd.TextField{volts, trim},
+		}},
+	}
+)
+
+// beacon names itself with kind, which also selects its reading.
+var (
+	kind = icd.BinaryField{Variant: icd.UnsignedBinaryField{
+		BinaryBaseField: icd.BinaryBaseField{
+			BaseField: icd.BaseField{Key: uuid.New(), Name: "kind", Scale: 1},
+			BitLength: 8,
+			ByteOrder: icd.ByteOrderLittleEndian,
+		},
+	}}
+	multiplexedBy = func(name string, value int32) icd.BinaryField {
+		return icd.BinaryField{Variant: icd.UnsignedBinaryField{
+			BinaryBaseField: icd.BinaryBaseField{
+				BaseField:       icd.BaseField{Key: uuid.New(), Name: name, Scale: 1},
+				StartBit:        8,
+				BitLength:       8,
+				ByteOrder:       icd.ByteOrderLittleEndian,
+				Multiplexor:     new(kind.Base().Key),
+				MultiplexValues: []int32{value},
+			},
+		}}
+	}
+	reading = multiplexedBy("reading", 7)
+	spare   = multiplexedBy("spare", 8)
+	beacon  = icd.Message{
+		Key:  uuid.New(),
+		Name: "Beacon",
+		Payload: icd.Payload{Variant: icd.BinaryPayload{
+			Fields: []icd.BinaryField{kind, reading, spare},
+			Identifier: &icd.Identifier{Variant: icd.FieldIdentifier{
+				Field: kind.Base().Key,
+				Value: icd.RawValue{Variant: icd.IntegerRawValue{Value: 7}},
+			}},
 		}},
 	}
 )
@@ -87,6 +123,7 @@ var (
 		BinaryBaseField: icd.BinaryBaseField{
 			BaseField: icd.BaseField{Key: uuid.New(), Name: "id", Scale: 1},
 			BitLength: 8,
+			ByteOrder: icd.ByteOrderLittleEndian,
 		},
 	}}
 	selector = icd.BinaryField{Variant: icd.UnsignedBinaryField{
@@ -94,6 +131,7 @@ var (
 			BaseField: icd.BaseField{Key: uuid.New(), Name: "selector", Scale: 1},
 			StartBit:  8,
 			BitLength: 8,
+			ByteOrder: icd.ByteOrderLittleEndian,
 		},
 	}}
 	opening = icd.BinaryField{Variant: icd.UnsignedBinaryField{
@@ -101,6 +139,7 @@ var (
 			BaseField:       icd.BaseField{Key: uuid.New(), Name: "opening", Scale: 1},
 			StartBit:        16,
 			BitLength:       8,
+			ByteOrder:       icd.ByteOrderLittleEndian,
 			Multiplexor:     new(selector.Base().Key),
 			MultiplexValues: []int32{0},
 		},
@@ -112,6 +151,7 @@ var (
 			},
 			StartBit:        16,
 			BitLength:       32,
+			ByteOrder:       icd.ByteOrderLittleEndian,
 			Multiplexor:     new(selector.Base().Key),
 			MultiplexValues: []int32{1},
 		},
@@ -122,7 +162,8 @@ var (
 		Payload: icd.Payload{Variant: icd.BinaryPayload{
 			Fields: []icd.BinaryField{actuatorID, selector, opening, rate},
 			Identifier: &icd.Identifier{Variant: icd.FieldIdentifier{
-				Field: actuatorID.Base().Key, Value: 7,
+				Field: actuatorID.Base().Key,
+				Value: icd.RawValue{Variant: icd.UnsignedRawValue{Value: 7}},
 			}},
 		}},
 	}
@@ -131,12 +172,13 @@ var (
 // unheldKey is the key of a channel that the channel lookup does not find.
 const unheldKey channel.Key = 9
 
-func textField(name string, fallback *payload.Float) icd.TextField {
+func textField(name string, position uint32, fallback *payload.Float) icd.TextField {
 	return icd.TextField{Variant: icd.DelimitedTextField{
 		TextBaseField: icd.TextBaseField{
 			BaseField: icd.BaseField{Key: uuid.New(), Name: name, Scale: 1},
 			Default:   fallback,
 		},
+		Position: position,
 	}}
 }
 
@@ -181,7 +223,13 @@ var _ = Describe("Resolver", func() {
 	Describe("Check", func() {
 		given := plant
 		given.Key = uuid.New()
-		given.Messages = append(slices.Clone(plant.Messages), counts, line, actuator)
+		given.Messages = append(
+			slices.Clone(plant.Messages),
+			counts,
+			line,
+			actuator,
+			beacon,
+		)
 		// check checks writes with given as the only ICD that the caller holds.
 		check := func(ctx context.Context, writes ...write.Write) error {
 			GinkgoHelper()
@@ -303,7 +351,7 @@ var _ = Describe("Resolver", func() {
 				),
 			),
 			Entry("the default of its field's kind",
-				jsonField("id", icd.UuidJSONField{}),
+				jsonField("id", icd.UUIDJSONField{}),
 				nil,
 				Succeed(),
 			),
@@ -319,21 +367,25 @@ var _ = Describe("Resolver", func() {
 			),
 		)
 
-		It("Should accept framed writes of binary and text messages", func(
+		DescribeTable("Should accept writes of binary and text messages", func(
 			ctx SpecContext,
+			frame func(write.Write) write.Write,
 		) {
 			Expect(check(
 				ctx,
-				framed(writeAt(0, given.Key, writeOf(
+				frame(writeAt(0, given.Key, writeOf(
 					counts,
 					channelOf(gain.Base().Key, valueKey, nil),
 					valueOf(unit.Base().Key, icd.UnsignedWriteValue{Value: 2}),
 				))),
-				framed(writeAt(1, given.Key, writeOf(
+				frame(writeAt(1, given.Key, writeOf(
 					line, channelOf(volts.Base().Key, valueKey, nil),
 				))),
 			)).To(Succeed())
-		})
+		},
+			Entry("framed", framed),
+			Entry("not framed", func(w write.Write) write.Write { return w }),
+		)
 
 		It("Should not ask a binding of the identifier or of a field that a fixed "+
 			"multiplexor never selects", func(ctx SpecContext) {
@@ -344,25 +396,22 @@ var _ = Describe("Resolver", func() {
 			))))).To(Succeed())
 		})
 
+		It("Should ask a binding of the field that the identifier value selects", func(
+			ctx SpecContext,
+		) {
+			Expect(check(ctx, framed(writeAt(0, given.Key, writeOf(
+				beacon, channelOf(reading.Base().Key, valueKey, nil),
+			))))).To(Succeed())
+		})
+
 		It("Should take the data type of a framed binding from the channel that the "+
 			"lookup finds", func(ctx SpecContext) {
 			held[modeKey] = icdv0.Channel{Name: "mode", DataType: telem.StringT}
 			Expect(check(ctx, framed(writeAt(0, given.Key, writeOf(
 				counts, channelOf(gain.Base().Key, modeKey, new(telem.Float64T)),
 			))))).To(MatchError(
-				"targets.0.message.bindings.0: field gain: cannot write string " +
+				"targets.0.message: message Counts: field gain: cannot write string " +
 					"channels to float fields: validation error",
-			))
-		})
-
-		It("Should refuse a write of a binary message that is not framed", func(
-			ctx SpecContext,
-		) {
-			w := writeAt(0, given.Key, writeOf(
-				counts, channelOf(gain.Base().Key, valueKey, nil),
-			))
-			Expect(check(ctx, w)).To(MatchError(
-				"targets.0.message: message Counts is not a JSON message",
 			))
 		})
 
@@ -379,10 +428,10 @@ var _ = Describe("Resolver", func() {
 			))
 		})
 
-		DescribeTable("Should refuse a framed write of a binary or text message at "+
-			"the path of the problem",
+		DescribeTable("Should refuse a write of a binary or text message at the path "+
+			"of the problem",
 			func(ctx SpecContext, wm icd.WriteMessage, expected string) {
-				Expect(check(ctx, framed(writeAt(0, given.Key, wm)))).To(SatisfyAll(
+				Expect(check(ctx, writeAt(0, given.Key, wm))).To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(expected),
 				))
@@ -390,20 +439,6 @@ var _ = Describe("Resolver", func() {
 			Entry("no channel binding",
 				writeOf(counts, valueOf(unit.Base().Key, icd.UnsignedWriteValue{})),
 				"targets.0.message: message Counts binds no channels",
-			),
-			Entry("a binding to a field that the message lacks",
-				writeOf(counts, channelOf(missingField, valueKey, nil)),
-				"targets.0.message.bindings.0.field: field "+missingField.String()+
-					" does not exist",
-			),
-			Entry("a field with two bindings",
-				writeOf(
-					counts,
-					channelOf(gain.Base().Key, valueKey, nil),
-					channelOf(gain.Base().Key, modeKey, nil),
-				),
-				"targets.0.message.bindings.1.field: field gain has more than one "+
-					"binding",
 			),
 			Entry("a value of another kind than its field",
 				writeOf(
@@ -416,7 +451,8 @@ var _ = Describe("Resolver", func() {
 			),
 			Entry("a field with no binding and no default",
 				writeOf(line, channelOf(trim.Base().Key, valueKey, nil)),
-				"targets.0.message: field volts has no binding and no default",
+				"targets.0.message: message Line: field volts: needs a channel or a "+
+					"default: validation error",
 			),
 			Entry("a channel on a field with a zero scale",
 				writeOf(
@@ -424,7 +460,8 @@ var _ = Describe("Resolver", func() {
 					channelOf(gain.Base().Key, valueKey, nil),
 					channelOf(stuck.Base().Key, valueKey, nil),
 				),
-				"targets.0.message.bindings.1: field stuck: scale must be non-zero",
+				"targets.0.message: message Counts: field stuck: scale must be "+
+					"non-zero: validation error",
 			),
 			Entry(
 				"a channel data type that cannot write its field",
@@ -432,7 +469,7 @@ var _ = Describe("Resolver", func() {
 					line,
 					channelOf(volts.Base().Key, unheldKey, new(telem.StringT)),
 				),
-				"targets.0.message.bindings.0: field volts: cannot write string "+
+				"targets.0.message: message Line: field volts: cannot write string "+
 					"channels to float fields: validation error",
 			),
 			Entry("a channel that is not a float on a scaled field",
@@ -441,8 +478,8 @@ var _ = Describe("Resolver", func() {
 					valueOf(selector.Base().Key, icd.UnsignedWriteValue{Value: 1}),
 					channelOf(rate.Base().Key, unheldKey, new(telem.Int32T)),
 				),
-				"targets.0.message.bindings.1: field rate: a scaled field requires "+
-					"a float channel, not int32: validation error",
+				"targets.0.message: message Actuator: field rate: a scaled field "+
+					"requires a float channel, not int32: validation error",
 			),
 			Entry("a value that the bits of its field cannot hold",
 				writeOf(
@@ -473,10 +510,14 @@ var _ = Describe("Resolver", func() {
 				"targets.0.message.bindings.1.value: field rate: 60 decodes to 120, "+
 					"which is above the max 100: validation error",
 			),
-			Entry("a binding to the field that holds the identifier",
-				writeOf(actuator, channelOf(actuatorID.Base().Key, valueKey, nil)),
-				"targets.0.message.bindings.0.field: field id holds the identifier, "+
-					"so it takes no binding",
+			Entry("a value for the field that holds the identifier",
+				writeOf(
+					actuator,
+					channelOf(selector.Base().Key, valueKey, nil),
+					valueOf(actuatorID.Base().Key, icd.UnsignedWriteValue{Value: 7}),
+				),
+				"targets.0.message.bindings.1.field: field id holds the identifier, "+
+					"so it takes no value",
 			),
 			Entry("a channel on a field that a fixed multiplexor never selects",
 				writeOf(
@@ -484,8 +525,17 @@ var _ = Describe("Resolver", func() {
 					valueOf(selector.Base().Key, icd.UnsignedWriteValue{Value: 1}),
 					channelOf(opening.Base().Key, valueKey, nil),
 				),
-				"targets.0.message.bindings.1: field opening takes a channel, but "+
-					"multiplexor selector never selects it",
+				"targets.0.message: message Actuator: field opening takes a channel, "+
+					"but multiplexor selector never selects it: validation error",
+			),
+			Entry("a channel on a field that the identifier value never selects",
+				writeOf(
+					beacon,
+					channelOf(reading.Base().Key, valueKey, nil),
+					channelOf(spare.Base().Key, valueKey, nil),
+				),
+				"targets.0.message: message Beacon: field spare takes a channel, but "+
+					"multiplexor kind never selects it: validation error",
 			),
 			Entry("no binding or default for a field that a multiplexor set by a "+
 				"channel can select",
@@ -494,7 +544,8 @@ var _ = Describe("Resolver", func() {
 					channelOf(selector.Base().Key, valueKey, nil),
 					channelOf(opening.Base().Key, valueKey, nil),
 				),
-				"targets.0.message: field rate has no binding and no default",
+				"targets.0.message: message Actuator: field rate: needs a channel or "+
+					"a default: validation error",
 			),
 		)
 

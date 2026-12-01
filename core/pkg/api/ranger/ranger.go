@@ -24,8 +24,6 @@ import (
 )
 
 type (
-	// Key is a unique identifier for a range.
-	Key = ranger.Key
 	// Range is a user-defined region of time.
 	Range = ranger.Range
 )
@@ -69,13 +67,13 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 
 type (
 	CreateRequest struct {
-		Ranges []Range `json:"ranges" msgpack:"ranges"`
+		Ranges []Range `json:"ranges"`
 		// DispatchKey is stamped onto the create broadcasts so the sender skips its
 		// echo.
-		DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+		DispatchKey string `json:"dispatch_key"`
 	}
 	CreateResponse struct {
-		Ranges []Range `json:"ranges" msgpack:"ranges"`
+		Ranges []Range `json:"ranges"`
 	}
 )
 
@@ -99,16 +97,22 @@ func (s *Service) Create(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[ranger.Key, ranger.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[ranger.Action]
+
 // Dispatch applies the action sequence to the target range atomically. Subscribers to
 // the range action signals receive the sequence after the transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+) (DispatchResponse, error) {
+	return actions.NoneAdded[ranger.Action](
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 var _ bind.Named = RetrieveRequest{}
@@ -168,7 +172,7 @@ func (s *Service) Retrieve(
 }
 
 type DeleteRequest struct {
-	Keys []ranger.Key `json:"keys" msgpack:"keys"`
+	Keys []ranger.Key `json:"keys"`
 }
 
 // Delete deletes the ranges with the given keys, the ranges nested in them, and the

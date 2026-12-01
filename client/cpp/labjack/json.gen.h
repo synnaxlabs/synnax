@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <variant>
@@ -100,6 +101,20 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
     result.ljm_scan_backlog_warn_on_count = parser.field<std::optional<std::uint32_t>>(
         "ljm_scan_backlog_warn_on_count"
     );
+    if (result.device_scan_backlog_warn_on_count.has_value() &&
+        !parser.field_has_err("device_scan_backlog_warn_on_count") &&
+        *result.device_scan_backlog_warn_on_count < 1)
+        parser.field_err(
+            "device_scan_backlog_warn_on_count",
+            "must be greater than or equal to 1"
+        );
+    if (result.ljm_scan_backlog_warn_on_count.has_value() &&
+        !parser.field_has_err("ljm_scan_backlog_warn_on_count") &&
+        *result.ljm_scan_backlog_warn_on_count < 1)
+        parser.field_err(
+            "ljm_scan_backlog_warn_on_count",
+            "must be greater than or equal to 1"
+        );
     return result;
 }
 
@@ -139,6 +154,8 @@ inline WriteConfig WriteConfig::parse(x::json::Parser parser) {
             });
         return result;
     }();
+    if (!parser.field_has_err("state_rate") && result.state_rate.hz() <= 0)
+        parser.field_err("state_rate", "must be greater than 0");
     return result;
 }
 
@@ -162,6 +179,8 @@ inline ScanConfig ScanConfig::parse(x::json::Parser parser) {
         result
     ) = ::synnax::task::ScanConfig::parse(parser);
     result.tcp_scan_multiplier = parser.field<std::uint32_t>("tcp_scan_multiplier", 10);
+    if (!parser.field_has_err("tcp_scan_multiplier") && result.tcp_scan_multiplier < 1)
+        parser.field_err("tcp_scan_multiplier", "must be greater than or equal to 1");
     return result;
 }
 
@@ -183,6 +202,13 @@ inline AnalogReadChannel AnalogReadChannel::parse(x::json::Parser parser) {
                      ? ::synnax::task::parse_scale(parser.child("scale"))
                      : ::synnax::task::Scale{::synnax::task::NoneScale{}};
     result.type = parser.field<std::string>("type");
+    if (!parser.field_has_err("range") && result.range <= 0)
+        parser.field_err("range", "must be greater than 0");
+    if (!parser.field_has_err("range") && !std::isfinite(result.range))
+        parser.field_err("range", "must be finite");
+    if (result.neg_chan.has_value() && !parser.field_has_err("neg_chan") &&
+        *result.neg_chan > 127)
+        parser.field_err("neg_chan", "must be less than or equal to 127");
     return result;
 }
 
@@ -219,7 +245,7 @@ inline ThermocoupleReadChannel ThermocoupleReadChannel::parse(x::json::Parser pa
     ThermocoupleReadChannel result;
     static_cast<BaseReadChannel &>(result) = BaseReadChannel::parse(parser);
     result.port = parser.field<std::string>("port", "AIN0");
-    result.thermocouple_type = parser.field<std::string>("thermocouple_type", "K");
+    result.thermocouple_type = parser.field<ThermocoupleType>("thermocouple_type", "K");
     result.neg_chan = parser.field<std::optional<std::uint16_t>>("neg_chan");
     result.cjc_source = parser.field<std::string>("cjc_source", "TEMPERATURE_DEVICE_K");
     result.cjc_slope = parser.field<double>("cjc_slope", 1);
@@ -229,6 +255,9 @@ inline ThermocoupleReadChannel ThermocoupleReadChannel::parse(x::json::Parser pa
                      ? ::synnax::task::parse_scale(parser.child("scale"))
                      : ::synnax::task::Scale{::synnax::task::NoneScale{}};
     result.type = parser.field<std::string>("type");
+    if (result.neg_chan.has_value() && !parser.field_has_err("neg_chan") &&
+        *result.neg_chan > 127)
+        parser.field_err("neg_chan", "must be less than or equal to 127");
     return result;
 }
 

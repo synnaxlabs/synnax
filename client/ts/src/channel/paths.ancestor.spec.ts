@@ -14,7 +14,7 @@ import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import type { channel } from "@/channel";
 import { group } from "@/group";
 import type { Synnax } from "@/index";
-import { createTestClient } from "@/testutil";
+import { createTestClient, delayResponses } from "@/testutil";
 
 const remote = createTestClient();
 
@@ -87,13 +87,15 @@ describe("channel paths under a folder the client has not read", () => {
     // the echo of the move.
     const order: Middleware = async (ctx, next) => {
       if (ctx.target.endsWith("/batch")) await sleep.sleep(TimeSpan.milliseconds(200));
-      const res = await next(ctx);
-      if (ctx.target.endsWith("/group/retrieve-ancestors"))
-        await sleep.sleep(TimeSpan.milliseconds(800));
-      return res;
+      return await next(ctx);
     };
     const later = createTestClient({ middleware: [order] });
     await later.connect();
+    delayResponses(
+      later,
+      (_, req) => (req as group.RetrieveRequest).where?.ancestorsOf != null,
+      TimeSpan.milliseconds(800),
+    );
     const path = await watchPath(ch.key, later);
     await later.groups.setParent(folder.key, group.resourceID(outer.key));
     await expect.poll(path).toEqual(`${outer.name}.${folder.name}.${ch.name}`);

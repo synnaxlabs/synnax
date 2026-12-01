@@ -32,8 +32,6 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-type Key = channel.Key
-
 // ServiceConfig is the configuration for the channel API service.
 type ServiceConfig struct {
 	// DB opens the snapshots that codec lookups read.
@@ -143,14 +141,14 @@ func (s *Service) RetrieveName(ctx context.Context, key channel.Key) string {
 // CreateRequest is a request to create a Channel in the cluster.
 type CreateRequest struct {
 	// Channels is a template for the Channels to create.
-	Channels             []Channel `json:"channels"                msgpack:"channels"`
-	RetrieveIfNameExists bool      `json:"retrieve_if_name_exists" msgpack:"retrieve_if_name_exists"`
+	Channels             []Channel `json:"channels"`
+	RetrieveIfNameExists bool      `json:"retrieve_if_name_exists"`
 }
 
 // CreateResponse is the response returned after a set of channels have
 // successfully been created in the cluster.
 type CreateResponse struct {
-	Channels []Channel `json:"channels" msgpack:"channels"`
+	Channels []Channel `json:"channels"`
 }
 
 var _ bind.Returns = CreateResponse{}
@@ -208,8 +206,7 @@ func (r RetrieveRequest) Named() []resource.ID {
 
 // Retrieve retrieves the channels that the request selects and that the subject can
 // retrieve. A channel that the top level of Where names by exact name or path needs
-// retrieve,
-// as a named key does.
+// retrieve, as a named key does.
 func (s *Service) Retrieve(
 	ctx context.Context,
 	snap bind.Snapshot,
@@ -388,8 +385,8 @@ func (s *Service) CountLimited(
 }
 
 type DeleteRequest struct {
-	Keys  channel.Keys `json:"keys"  msgpack:"keys"`
-	Names []string     `json:"names" msgpack:"names"`
+	Keys  channel.Keys `json:"keys"`
+	Names []string     `json:"names"`
 }
 
 // Delete deletes the channels that the request names by key or by name. Deleting an

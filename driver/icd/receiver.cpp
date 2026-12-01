@@ -14,7 +14,6 @@
 #include <memory>
 #include <optional>
 #include <span>
-#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
@@ -68,6 +67,7 @@ x::json::json framing_of(const synnax::icd::ICD &ic) {
 
 std::pair<Receiver, x::errors::Error> Receiver::create(
     const std::vector<synnax::icd::ReadEntry> &entries,
+    const std::vector<std::size_t> &positions,
     const std::vector<synnax::icd::ICD> &icds,
     const std::map<synnax::channel::Key, synnax::channel::Channel> &channels,
     const bool datagram,
@@ -84,7 +84,7 @@ std::pair<Receiver, x::errors::Error> Receiver::create(
             return {
                 Receiver{},
                 refuse(
-                    "entry " + std::to_string(i) + ": ICD " +
+                    "entry " + std::to_string(positions[i]) + ": ICD " +
                     entries[i].icd.to_string() + " does not exist"
                 ),
             };
@@ -117,14 +117,7 @@ std::pair<Receiver, x::errors::Error> Receiver::create(
         const auto &entry_poll = entries[i].poll;
         if (!entry_poll.has_value()) continue;
         const auto &poll = *entry_poll;
-        const auto context = "entry " + std::to_string(i) + ": ";
-        if (const auto hz = poll.rate.hz(); !(hz > 0) || hz > 1e9) {
-            std::ostringstream text;
-            text << context
-                 << "the poll rate must be above 0 Hz and at most 1 GHz, not "
-                 << poll.rate;
-            return {Receiver{}, refuse(text.str())};
-        }
+        const auto context = "entry " + std::to_string(positions[i]) + ": ";
         Poll p{.entry = i, .period = poll.rate.period()};
         if (r.framer == nullptr)
             p.query = poll.query;

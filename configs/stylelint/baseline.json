@@ -31,7 +31,6 @@
       "lyra-tabs__selector"
     ],
     "console/src/feature/lineplot/toolbar/Toolbar.css": ["lyra-list__item"],
-    "console/src/feature/log/toolbar/Toolbar.css": ["lyra-btn"],
     "console/src/feature/opcua/task/Task.css": ["lyra-header"],
     "console/src/feature/panel/Mosaic.css": [
       "lyra--center",

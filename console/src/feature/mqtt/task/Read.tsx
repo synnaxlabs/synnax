@@ -84,8 +84,6 @@ interface Format {
 }
 
 const TOPIC_INPUT_PROPS = { placeholder: "plant/line1/telemetry" } as const;
-// A topic added by name has no topic yet, so its details open on the topic.
-const EMPTY_TOPIC_INPUT_PROPS = { ...TOPIC_INPUT_PROPS, autoFocus: true } as const;
 
 /** @returns the messages of the entries' ICDs, reading the open one from its form. */
 const readMessages = async (
@@ -182,23 +180,12 @@ const DISCOVER_KIND: Kind<Addition> = {
 
 const useDiscoverModal = createDiscoverModal(DISCOVER_KIND);
 
-/**
- * @returns the channels that the bindings and tags of the enabled entries write. The
- * Core skips disabled entries.
- */
-const writtenChannels = (entries: ReadEntry[]): Set<channel.Key> => {
-  const written = new Set(
-    entries
-      .filter(({ disabled }) => !disabled)
-      .flatMap((e) =>
-        isPlain(e)
-          ? e.messages.flatMap(({ bindings }) => bindings.map((b) => b.channel))
-          : [e.channel],
-      ),
+/** @returns the channels that the bindings and tags of entries write. */
+const writtenChannels = (entries: ReadEntry[]): Set<channel.Key> =>
+  ICD.writtenChannels(
+    entries.filter(isPlain),
+    entries.filter((e): e is SparkplugReadEntry => !isPlain(e)).map((t) => t.channel),
   );
-  written.delete(0);
-  return written;
-};
 
 /**
  * @returns where the device stores the channels of the messages of entry. An older
@@ -302,6 +289,49 @@ const createICD = async (
   return { added, held: [] };
 };
 
+/** Where a draft goes: a held message it extends, or an ICD for its new message. */
+interface Destination {
+  /** The entry that reads the topic of the draft, if any. */
+  entry?: PlainReadEntry;
+  icd: icd.Key;
+  /** The held message that the draft appends fields to. Absent for a new message. */
+  extended?: icd.Message;
+}
+
+/** @param home - The ICD that takes the messages of new topics. */
+const destinationOf = (
+  draft: Draft,
+  entries: PlainReadEntry[],
+  messages: ICD.Messages,
+  home: icd.Key,
+): Destination => {
+  const entry = entries.find((e) => e.topic === draft.topic);
+  const extended =
+    entry == null || draft.read == null
+      ? undefined
+      : ICD.messageOf(messages, entry, draft.read);
+  return { entry, icd: entry?.icd ?? home, extended };
+};
+
+/**
+ * @returns the edits that addTopics makes to ICDs for drafts. With no home, the add
+ * makes a new ICD, so it edits none.
+ */
+const editsOf = (
+  drafts: Draft[],
+  entries: PlainReadEntry[],
+  messages: ICD.Messages,
+  home?: icd.Key,
+): ICD.Edit[] => {
+  if (home == null) return [];
+  return drafts.flatMap((draft): ICD.Edit[] => {
+    const { icd: key, extended } = destinationOf(draft, entries, messages, home);
+    if (extended == null) return [{ icd: key }];
+    // A topic added by name that the task reads adds no fields.
+    return draft.fields.length === 0 ? [] : [{ icd: key, appendsTo: extended.key }];
+  });
+};
+
 interface AddTopicsParams {
   client: Synnax;
   /** The form of the ICD that takes the messages of new topics. */
@@ -328,30 +358,25 @@ const addTopics = async ({
   const actions = new Map<icd.Key, icd.Action[]>();
   const inserterOf = (key: icd.Key): ICD.Inserter => {
     if (key === format.key) return format.form;
-    const pending = map.getOrInsert(actions, key, () => []);
-    return {
-      insert: (path, value, after) =>
-        pending.push(icd.insert({ path: String(path).split("."), value, after })),
-    };
+    return ICD.actionInserter(map.getOrInsert(actions, key, () => []));
   };
   const result: AddTopicsResult = { added: [], held: [] };
   const reads: [topic: string, Read][] = [];
   format.form.batch(() => {
     for (const draft of drafts) {
-      const entry = entries.find((e) => e.topic === draft.topic);
-      const key = entry?.icd ?? format.key;
+      const {
+        entry,
+        icd: key,
+        extended,
+      } = destinationOf(draft, entries, messages, format.key);
       const { read } = draft;
-      const message =
-        entry == null || read == null
-          ? undefined
-          : ICD.messageOf(messages, entry, read);
-      if (entry != null && message != null) {
-        const appended = ICD.appendFields(inserterOf(key), message, draft.fields);
+      if (entry != null && extended != null) {
+        const appended = ICD.appendFields(inserterOf(key), extended, draft.fields);
         result.held.push({
           key: entry.key,
           read,
           index: draft.index,
-          bindings: bind(draft, appended, message.key),
+          bindings: bind(draft, appended, extended.key),
         });
         continue;
       }
@@ -491,10 +516,11 @@ const TopicDetails: FC<TopicDetailsProps> = ({
   const topic = PForm.useFieldValue(path.topic);
   const reads = PForm.useFieldValue(path.messages);
   const icdKey = PForm.useFieldValue(path.icd);
-  const encoding = PForm.useFieldValue(
-    PICD.formPath.messages[reads.length === 1 ? reads[0].message : ""].payload.format,
+  const read = PForm.useFieldValue(
+    PICD.formPath.messages[reads.length === 1 ? reads[0].message : ""].payload,
     { optional: true, ctx: format },
   );
+  const encoding = read?.format;
   return (
     <Flex.Box y grow empty className={CSS.BE("details", "form")}>
       <PForm.Sections>
@@ -503,7 +529,7 @@ const TopicDetails: FC<TopicDetailsProps> = ({
           actions={
             !isPreview && (
               <>
-                {encoding != null && ICD.isTaskFormat(encoding) && (
+                {encoding != null && (
                   <ICD.AddField onClick={onAddField} disabled={bindDisabled} />
                 )}
                 <Button.Button variant="text" size="small" onClick={onAddMessage}>
@@ -518,7 +544,7 @@ const TopicDetails: FC<TopicDetailsProps> = ({
             path={path.topic}
             label="Topic"
             padHelpText={false}
-            inputProps={topic === "" ? EMPTY_TOPIC_INPUT_PROPS : TOPIC_INPUT_PROPS}
+            inputProps={TOPIC_INPUT_PROPS}
           />
           {reads.length === 1 && (
             <ICD.MessageFormatField
@@ -538,6 +564,16 @@ const TopicDetails: FC<TopicDetailsProps> = ({
             padHelpText={false}
           />
         </PForm.Section>
+        {topic !== "" && read != null && read.format !== "json" && (
+          <ICD.LastPayload
+            key={device.key}
+            payload={read}
+            source={topic}
+            pendingMessage={Device.LISTENING}
+            emptyMessage={`No message on ${topic} in ${Device.BROWSE_DURATION.seconds} seconds.`}
+            sample={(client) => Device.sampleTopic(client, device, topic)}
+          />
+        )}
         {reads.length === 1 && (
           <MessageSections path={path} read={0} format={format} device={device} />
         )}
@@ -679,6 +715,17 @@ const Entries: FC<EntriesProps> = ({
   });
   const home = ICD.mostRead(entries.filter(isPlain));
   const format = home == null ? undefined : formats.get(home);
+  const addDisabledReason = (additions: Addition[]): string | undefined =>
+    ICD.addDisabledReason({
+      client,
+      formats,
+      edits: editsOf(
+        additions.filter(isDraft),
+        entries.filter(isPlain),
+        ICD.messagesOf(formats),
+        home,
+      ),
+    });
 
   const add = async () => {
     if (client == null) throw new DisconnectedError();
@@ -693,11 +740,11 @@ const Entries: FC<EntriesProps> = ({
           const message = ICD.messageOf(messages, e, r);
           const match =
             message?.payload.format === "json" ? message.payload.match : undefined;
-          return { match, fields: ICD.jsonFields(message) };
+          return { name: message?.name ?? "", match, fields: ICD.jsonFields(message) };
         }),
       };
     });
-    const additions = await discover({ device, entries: held });
+    const additions = await discover({ device, entries: held, addDisabledReason });
     if (additions == null || additions.length === 0) return;
     const drafts = additions.filter(isDraft);
     const tags = additions.filter((a): a is SparkplugReadEntry => !isDraft(a));
@@ -894,7 +941,7 @@ const Plans = ({ device, children }: PlansProps): ReactElement => {
     source.messages.flatMap((read, r) => {
       const message = ICD.messageOf(messages, source, r);
       if (message == null) return [];
-      const fields = ICD.readFields(ICD.jsonFields(message), read);
+      const fields = ICD.readFields<ICD.Field>(message.payload.fields, read);
       return [{ source, read: r, message, fields }];
     }),
   );
@@ -1012,22 +1059,14 @@ const planRead = (
   tags: SparkplugReadEntry[],
   entries: ReadEntry[],
 ): ReadPlan => {
-  const kept = writtenChannels(entries);
   const stored = splitStored(dev.properties.read, entries);
-  const messages: ICD.MessagePlan[] = [];
-  for (const b of bound) {
-    const { source: entry, read: r } = b;
-    const plan = ICD.planMessage(
-      planner,
-      b,
-      namePrefix(dev.name, entry.topic),
-      ICD.Stored.of(stored, storedSource(entry), r),
-      kept,
-      bound,
-    );
-    ICD.keptChannels(plan).forEach((ch) => kept.add(ch));
-    messages.push(plan);
-  }
+  const messages = ICD.planMessages(
+    planner,
+    bound,
+    writtenChannels(entries),
+    (b) => namePrefix(dev.name, b.source.topic),
+    (b) => ICD.Stored.of(stored, storedSource(b.source), b.read),
+  );
   const plans = tags.map((entry) => {
     const field = tagField(dev.name, entry);
     return Task.planReadChannels({

@@ -144,11 +144,11 @@ func (o *overrides) node(
 		return cfg, nil
 	}
 	name := src.Name + ": " + labelOr(cfg.Label.Label, schematic)
-	key, err := o.intern(ctx, name, recolored)
+	e, err := o.intern(ctx, name, recolored)
 	if err != nil {
 		return SymbolNodeConfig{}, err
 	}
-	cfg.States[0].Enumeration = &key
+	cfg.States[0].Enumeration = &e.Key
 	return cfg, nil
 }
 
@@ -224,7 +224,7 @@ func (o *overrides) enumerate(
 	if !ok {
 		return symbol.Spec{}, errors.New("a copy draws only an enumeration state")
 	}
-	state.Enumeration = &e
+	state.Enumeration = &e.Key
 	spec.States[0] = symbol.State{Variant: state}
 	return spec, nil
 }
@@ -360,7 +360,7 @@ func overridden(
 	states []symbolv4.State,
 ) (symbol.Spec, drawing, error) {
 	want := maps.Clone(draw(spec, entries))
-	svg, ok := spec.Drawing.Variant.(symbol.SvgDrawing)
+	svg, ok := spec.Drawing.Variant.(symbol.SVGDrawing)
 	if !ok {
 		return symbol.Spec{}, nil, errors.New("only an svg drawing has regions")
 	}

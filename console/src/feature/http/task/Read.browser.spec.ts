@@ -350,9 +350,7 @@ describe("Read", () => {
     const ep = await createEndpoint({ key: "ep1", path: "/data" });
     const icdKey = ep.icd;
     assertDefined(icdKey, "the endpoint reads no ICD");
-    await renderWithDevice([ep]);
-    // The Core reads only JSON messages over HTTP, so it would refuse the task.
-    holdRequests(client, "/task/create");
+    const { draft } = await renderWithDevice([ep]);
     await client.icds.dispatch(
       icdKey,
       icd.set({
@@ -367,6 +365,11 @@ describe("Read", () => {
       expect(
         (await client.icds.retrieve({ key: icdKey })).messages[0].payload.fields,
       ).toMatchObject([{ kind: "unsigned", startBit: 0, bitLength: 8 }]),
+    );
+    await waitFor(async () =>
+      expect((await retrieveEndpoints(draft.key))[0].messages[0].bindings).toHaveLength(
+        1,
+      ),
     );
   });
 
@@ -567,9 +570,7 @@ describe("Read", () => {
       (await retrieveEndpoints(draft.key))[0].messages[0].bindings;
     await readAgain("temperature", bindings);
     await waitFor(async () =>
-      expect(await bindings()).toEqual([
-        { field: temperature.key, channel: ch.key, dataType: "" },
-      ]),
+      expect(await bindings()).toEqual([{ field: temperature.key, channel: ch.key }]),
     );
   });
 
@@ -655,7 +656,7 @@ describe("Read", () => {
       expect((await retrieveEndpoints(draft.key))[0].messages).toEqual([
         {
           message: message.key,
-          bindings: [{ field: next.key, channel: ch.key, dataType: "" }],
+          bindings: [{ field: next.key, channel: ch.key }],
         },
       ]),
     );
@@ -680,9 +681,7 @@ describe("Read", () => {
       (await retrieveEndpoints(draft.key))[0].messages[0].bindings;
     await readAgain("temperature", bindings);
     await waitFor(async () =>
-      expect(await bindings()).toEqual([
-        { field: temperature.key, channel: ch.key, dataType: "" },
-      ]),
+      expect(await bindings()).toEqual([{ field: temperature.key, channel: ch.key }]),
     );
   });
 
@@ -712,7 +711,7 @@ describe("Read", () => {
     await readAgain("pressure", bindings);
     await waitFor(async () =>
       expect(await bindings()).toEqual([
-        { field: pressureField.key, channel: pressure.key, dataType: "" },
+        { field: pressureField.key, channel: pressure.key },
       ]),
     );
   });
@@ -743,9 +742,7 @@ describe("Read", () => {
       (await retrieveEndpoints(draft.key))[0].messages[0].bindings;
     await readAgain("temperature", bindings);
     await waitFor(async () =>
-      expect(await bindings()).toEqual([
-        { field: temperature.key, channel: 0, dataType: "" },
-      ]),
+      expect(await bindings()).toEqual([{ field: temperature.key, channel: 0 }]),
     );
   });
 
@@ -784,9 +781,7 @@ describe("Read", () => {
       (await retrieveEndpoints(draft.key))[1].messages[0].bindings;
     await readAgain("temperature", bindings);
     await waitFor(async () =>
-      expect(await bindings()).toEqual([
-        { field: temperature.key, channel: 0, dataType: "" },
-      ]),
+      expect(await bindings()).toEqual([{ field: temperature.key, channel: 0 }]),
     );
   });
 
@@ -824,9 +819,7 @@ describe("Read", () => {
       (await retrieveEndpoints(draft.key))[1].messages[0].bindings;
     await readAgain("temperature", bindings);
     await waitFor(async () =>
-      expect(await bindings()).toEqual([
-        { field: temperature.key, channel: 0, dataType: "" },
-      ]),
+      expect(await bindings()).toEqual([{ field: temperature.key, channel: 0 }]),
     );
   });
 
@@ -892,7 +885,7 @@ describe("Read", () => {
       (await retrieveEndpoints(draft.key))[0].messages[0].bindings;
     await readAgain("mode", bindings);
     await waitFor(async () =>
-      expect(await bindings()).toEqual([{ field: mode.key, channel: 0, dataType: "" }]),
+      expect(await bindings()).toEqual([{ field: mode.key, channel: 0 }]),
     );
   });
 
@@ -917,9 +910,7 @@ describe("Read", () => {
       (await retrieveEndpoints(draft.key))[0].messages[0].bindings;
     await readAgain("temperature", bindings);
     await waitFor(async () =>
-      expect(await bindings()).toEqual([
-        { field: temperature.key, channel: 0, dataType: "" },
-      ]),
+      expect(await bindings()).toEqual([{ field: temperature.key, channel: 0 }]),
     );
   });
 
@@ -1060,6 +1051,39 @@ describe("Read", () => {
     expect(properties.read).toEqual({
       [`/data#${ep.messages[0].message}`]: stored,
     });
+  });
+
+  it("should preview a numbered name for a new channel of a text field whose name is taken", async () => {
+    const level = createField("level");
+    const ep = await createEndpoint({ path: "/data", fields: [level] });
+    assertDefined(ep.icd, "the endpoint reads no ICD");
+    await client.icds.dispatch(
+      ep.icd,
+      icd.set({
+        path: ["messages", ep.messages[0].message, "payload"],
+        value: icd.textPayloadZ.parse({
+          format: "text",
+          fields: [
+            icd.textFieldZ.parse({
+              key: level.key,
+              name: "level",
+              encoding: "delimited",
+              position: 1,
+            }),
+          ],
+        }),
+      }),
+    );
+    const dev = await createHTTPDevice(client);
+    await client.channels.create({
+      name: `${dev.name}_data_level`,
+      dataType: DataType.FLOAT64,
+      virtual: true,
+    });
+    const draft = await createDraft(client, createReadConfig(dev.key, [ep]));
+    await renderRead({ client, taskKey: draft.key });
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^level/ }));
+    await screen.findByDisplayValue(`${dev.name}_data_level_2`);
   });
 
   it("should deploy a new channel for a field whose stored channel a disabled endpoint binds", async () => {

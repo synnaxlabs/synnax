@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { Middleware } from "@synnaxlabs/freighter";
-import { TimeSpan } from "@synnaxlabs/x";
+import { sleep, TimeSpan } from "@synnaxlabs/x";
 import { afterAll, onTestFinished, TestRunner, vi } from "vitest";
 
 import Synnax, { type SynnaxParams } from "@/client";
@@ -133,6 +133,27 @@ export const recordResponses = (
 };
 
 /**
+ * Holds back for the span each response to a request that matches, until the calling
+ * test finishes. Returns the spy on send, which records each request.
+ */
+export const delayResponses = (
+  client: Synnax,
+  matches: (target: string, req: unknown) => boolean,
+  span: TimeSpan,
+  field: "transport" = "transport",
+) => {
+  const { unary } = client[field];
+  const send = unary.send.bind(unary);
+  const spy = vi.spyOn(unary, "send").mockImplementation(async (...args) => {
+    const res = await send(...args);
+    if (matches(args[0], args[1])) await sleep.sleep(span);
+    return res;
+  });
+  onTestFinished(() => spy.mockRestore());
+  return spy;
+};
+
+/**
  * Holds each request to target until release is called, so the Core does not get it.
  * Call it inside a test: the hold ends when that test finishes.
  */
@@ -202,19 +223,21 @@ export const rejectRequests = (
 };
 
 /**
- * Fails each request to target with the error, so the Core does not get it. Call it
- * inside a test: the failures end when that test finishes.
+ * Fails each request to target, or each request that target matches, with the error, so
+ * the Core does not get it. Call it inside a test: the failures end when that test
+ * finishes.
  */
 export const failRequests = (
   client: Synnax,
-  target: string,
+  target: string | ((target: string, req: unknown) => boolean),
   error: Error,
   field: "transport" = "transport",
 ) => {
+  const matches = typeof target === "string" ? (t: string) => t === target : target;
   const { unary } = client[field];
   const send = unary.send.bind(unary);
   const spy = vi.spyOn(unary, "send").mockImplementation(async (...args) => {
-    if (args[0] === target) throw error;
+    if (matches(args[0], args[1])) throw error;
     return await send(...args);
   });
   onTestFinished(() => spy.mockRestore());

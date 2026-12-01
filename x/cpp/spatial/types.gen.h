@@ -26,6 +26,7 @@ struct XY;
 struct Dimensions;
 struct SignedDimensions;
 struct ClientXY;
+struct Endpoints;
 struct Viewport;
 struct CornerLocation;
 struct StickyUnits;
@@ -147,8 +148,20 @@ struct Bounds {
     [[nodiscard]] x::json::json to_json() const;
 };
 
+/// @brief Endpoints is the pair of values at the two ends of a display scale. Either
+/// may be the greater, so a lower above upper draws the scale inverted.
+struct Endpoints {
+    /// @brief lower is the value at the start of the scale.
+    double lower = 0;
+    /// @brief upper is the value at the end of the scale.
+    double upper = 0;
+
+    static Endpoints parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
 /// @brief ClosedBounds is a nonempty closed interval [lower, upper] over an ordered
-/// numeric value space, such as the range of a hardware input. Go validation refuses a
+/// numeric value space, such as the range of a hardware input. Validation refuses a
 /// lower that is not below upper. The TypeScript binding is generic over T; other
 /// languages emit a concrete float64-based type.
 struct ClosedBounds {
@@ -159,6 +172,12 @@ struct ClosedBounds {
 
     static ClosedBounds parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::x::spatial::pb::ClosedBounds;
+    [[nodiscard]] std::pair<::x::spatial::pb::ClosedBounds, x::errors::Error>
+    to_proto() const;
+    static std::pair<ClosedBounds, x::errors::Error>
+    from_proto(const ::x::spatial::pb::ClosedBounds &pb);
 };
 
 /// @brief Viewport is the camera state of a viewport.

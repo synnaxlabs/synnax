@@ -3,7 +3,7 @@
 Run on every change that adds or modifies a component or hook. Run these in addition to
 the nine base lenses. The React Compiler builds the Console, Pluto, Lyra, and Drift, and
 caches each value and function on its inputs. Check a change there against its rules in
-`docs/claude/toolchains/typescript.md`. Other packages, such as the sites, memoize by
+`docs/agents/toolchains/typescript.md`. Other packages, such as the sites, memoize by
 hand.
 
 1. **Hook discipline.** Is each new or changed component as lean in hooks as it can be?

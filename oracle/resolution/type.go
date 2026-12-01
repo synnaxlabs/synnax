@@ -522,16 +522,23 @@ func anyRefersTo(
 // primitive type name (e.g. a distinct Key over uint32 resolves to "uint32"). It
 // returns the primitive name when ref bottoms out at a primitive, or "" when it does
 // not (a struct, union, builtin container, or unresolved reference). A reference whose
-// surface name is already a primitive is returned directly. Used to classify named
-// numeric and string types for validation, where the constraint applies to the
-// underlying primitive.
+// surface name is already a primitive is returned directly. A type parameter resolves
+// through its default, or else its constraint. Used to classify named numeric and
+// string types for validation, where the constraint applies to the underlying
+// primitive.
 func PrimitiveBase(ref TypeRef, table *Table) string {
 	return primitiveBase(ref, table, set.New[string]())
 }
 
 func primitiveBase(ref TypeRef, table *Table, visited set.Set[string]) string {
 	if ref.IsTypeParam() {
-		if ref.TypeParam != nil && ref.TypeParam.Constraint != nil {
+		if ref.TypeParam == nil {
+			return ""
+		}
+		if ref.TypeParam.Default != nil {
+			return primitiveBase(*ref.TypeParam.Default, table, visited)
+		}
+		if ref.TypeParam.Constraint != nil {
 			return primitiveBase(*ref.TypeParam.Constraint, table, visited)
 		}
 		return ""
@@ -761,6 +768,26 @@ func UnifiedFields(typ Type, table *Table) []Field {
 	return result
 }
 
+// OwnedFields returns the unified fields of t that t checks: the fields it declares,
+// and the inherited fields its parents type with a type parameter that t substitutes.
+// A parent checks the rest.
+func OwnedFields(t Type, form StructForm, table *Table) []Field {
+	generic := set.New[string]()
+	for _, ext := range form.Extends {
+		if parent, _, ok := Dealias(ext, table); ok {
+			for _, f := range UnifiedFields(parent, table) {
+				if f.Type.IsTypeParam() {
+					generic.Add(f.Name)
+				}
+			}
+		}
+	}
+	return lo.Filter(UnifiedFields(t, table), func(f Field, _ int) bool {
+		_, declared := form.Field(f.Name)
+		return declared || generic.Contains(f.Name)
+	})
+}
+
 // inheritedFields returns the fields that form takes from its parents, left to right.
 // The first parent wins on a conflict, and omitted fields drop.
 func inheritedFields(form StructForm, table *Table) []Field {
@@ -887,8 +914,8 @@ func UnifiedVariantFields(union Type, variant UnionVariant, table *Table) []Fiel
 // optionality, and (unless the child declares its own) default; writing a type
 // fully (re)defines both, leaving the override to drop the parent's default by
 // omission, matching a from-scratch field declaration. Domains are always
-// merged (child expressions win per name), after which any domains the child
-// lists via `-@domain` are dropped.
+// merged (child expressions win per identity: the name, or the name and key of a
+// unique rule), after which any domains the child lists via `-@domain` are dropped.
 func MergeOverrideField(parent, child Field) Field {
 	out := child
 	if !child.HasType() {
