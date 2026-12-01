@@ -107,8 +107,9 @@ func runWriteBench(ctx SpecContext, sc writeBenchScenario) {
 		return base + telem.TimeStamp(frameI*sc.samples+sampleI)*telem.MillisecondTS
 	}
 	w := MustOpen(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-		Keys:  keys,
-		Start: base,
+		Keys:           keys,
+		Start:          base,
+		ControlSubject: testSubject,
 	}))
 	stamps := make([]telem.TimeStamp, sc.samples)
 	values := make([]float64, sc.samples)

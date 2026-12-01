@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -74,8 +75,9 @@ var _ = Describe("Writer AutoIndex", func() {
 				data := createData(ctx, "auto_data_1", idx)
 				before := telem.Now()
 				w := MustOpen(openWriter(ctx, writer.Config{
-					Keys:      channel.Keys{data.Key()},
-					AutoIndex: new(true),
+					Keys:           channel.Keys{data.Key()},
+					AutoIndex:      new(true),
+					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frame.NewUnary(
 					data.Key(),
@@ -99,8 +101,9 @@ var _ = Describe("Writer AutoIndex", func() {
 				idx := createIndex(ctx, "auto_idx_2")
 				data := createData(ctx, "auto_data_2", idx)
 				w := MustOpen(openWriter(ctx, writer.Config{
-					Keys:      channel.Keys{data.Key()},
-					AutoIndex: new(true),
+					Keys:           channel.Keys{data.Key()},
+					AutoIndex:      new(true),
+					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frame.NewUnary(
 					data.Key(),
@@ -128,9 +131,10 @@ var _ = Describe("Writer AutoIndex", func() {
 				idx := createIndex(ctx, "mix_idx_1")
 				data := createData(ctx, "mix_data_1", idx)
 				w := MustOpen(openWriter(ctx, writer.Config{
-					Keys:      channel.Keys{data.Key()},
-					AutoIndex: new(true),
-					Start:     100 * telem.SecondTS,
+					Keys:           channel.Keys{data.Key()},
+					AutoIndex:      new(true),
+					Start:          100 * telem.SecondTS,
+					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frame.NewMulti(
 					channel.Keys{idx.Key(), data.Key()},
@@ -161,8 +165,9 @@ var _ = Describe("Writer AutoIndex", func() {
 				data := createData(ctx, "mix_data_2", idx)
 				future := telem.Now() + telem.HourTS
 				w := MustSucceed(openWriter(ctx, writer.Config{
-					Keys:      channel.Keys{data.Key()},
-					AutoIndex: new(true),
+					Keys:           channel.Keys{data.Key()},
+					AutoIndex:      new(true),
+					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frame.NewMulti(
 					channel.Keys{idx.Key(), data.Key()},
@@ -185,8 +190,9 @@ var _ = Describe("Writer AutoIndex", func() {
 				idx := createIndex(ctx, "mix_idx_3")
 				data := createData(ctx, "mix_data_3", idx)
 				w := MustOpen(openWriter(ctx, writer.Config{
-					Keys:      channel.Keys{data.Key()},
-					AutoIndex: new(true),
+					Keys:           channel.Keys{data.Key()},
+					AutoIndex:      new(true),
+					ControlSubject: testSubject,
 				}))
 				explicit := telem.Now() + 10*telem.MillisecondTS
 				Expect(w.Write(frame.NewMulti(
@@ -224,8 +230,9 @@ var _ = Describe("Writer AutoIndex", func() {
 				keys := channel.Keys{data.Key(), virtual.Key()}
 				before := telem.Now()
 				w := MustOpen(openWriter(ctx, writer.Config{
-					Keys:      keys,
-					AutoIndex: new(true),
+					Keys:           keys,
+					AutoIndex:      new(true),
+					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 					telem.NewSeriesV[float64](1, 2, 3),
@@ -250,8 +257,9 @@ var _ = Describe("Writer AutoIndex", func() {
 					createData(ctx, "shared_data_2", idx).Key(),
 				}
 				w := MustOpen(openWriter(ctx, writer.Config{
-					Keys:      keys,
-					AutoIndex: new(true),
+					Keys:           keys,
+					AutoIndex:      new(true),
+					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 					telem.NewSeriesV[float64](1, 2, 3),
@@ -275,8 +283,9 @@ var _ = Describe("Writer AutoIndex", func() {
 				keys := channel.Keys{data1.Key(), data2.Key()}
 				before := telem.Now()
 				w := MustOpen(openWriter(ctx, writer.Config{
-					Keys:      keys,
-					AutoIndex: new(true),
+					Keys:           keys,
+					AutoIndex:      new(true),
+					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 					telem.NewSeriesV[float64](1, 2, 3),
@@ -303,8 +312,9 @@ var _ = Describe("Writer AutoIndex", func() {
 				data2 := createData(ctx, "coalign_data_b", idx2)
 				keys := channel.Keys{data1.Key(), data2.Key()}
 				w := MustOpen(openWriter(ctx, writer.Config{
-					Keys:      keys,
-					AutoIndex: new(true),
+					Keys:           keys,
+					AutoIndex:      new(true),
+					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 					telem.NewSeriesV[float64](1, 2, 3),
@@ -328,9 +338,10 @@ var _ = Describe("Writer AutoIndex", func() {
 				keys := channel.Keys{idx1.Key(), data1.Key(), data2.Key()}
 				before := telem.Now()
 				w := MustOpen(openWriter(ctx, writer.Config{
-					Keys:      keys,
-					Start:     100 * telem.SecondTS,
-					AutoIndex: new(true),
+					Keys:           keys,
+					Start:          100 * telem.SecondTS,
+					AutoIndex:      new(true),
+					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 					telem.NewSeriesSecondsTSV(100, 101),
@@ -364,8 +375,9 @@ var _ = Describe("Writer AutoIndex", func() {
 				data := createData(ctx, "default_start_data", idx)
 				before := telem.Now()
 				w := MustOpen(openWriter(ctx, writer.Config{
-					Keys:      channel.Keys{data.Key()},
-					AutoIndex: new(true),
+					Keys:           channel.Keys{data.Key()},
+					AutoIndex:      new(true),
+					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frame.NewUnary(
 					data.Key(),
@@ -385,8 +397,9 @@ var _ = Describe("Writer AutoIndex", func() {
 				idx := createIndex(ctx, "default_start_reject_idx")
 				data := createData(ctx, "default_start_reject_data", idx)
 				w := MustSucceed(openWriter(ctx, writer.Config{
-					Keys:      channel.Keys{data.Key()},
-					AutoIndex: new(true),
+					Keys:           channel.Keys{data.Key()},
+					AutoIndex:      new(true),
+					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frame.NewMulti(
 					channel.Keys{idx.Key(), data.Key()},
@@ -410,9 +423,10 @@ var _ = Describe("Writer AutoIndex", func() {
 			idx := createIndex(ctx, "default_start_preserve_idx")
 			data := createData(ctx, "default_start_preserve_data", idx)
 			w := MustSucceed(openWriter(ctx, writer.Config{
-				Keys:      channel.Keys{data.Key()},
-				AutoIndex: new(true),
-				Start:     50 * telem.SecondTS,
+				Keys:           channel.Keys{data.Key()},
+				AutoIndex:      new(true),
+				Start:          50 * telem.SecondTS,
+				ControlSubject: testSubject,
 			}))
 			Expect(w.Write(frame.NewMulti(
 				channel.Keys{idx.Key(), data.Key()},
@@ -442,8 +456,9 @@ var _ = Describe("Writer AutoIndex", func() {
 				idx := createIndex(ctx, "off_idx")
 				data := createData(ctx, "off_data", idx)
 				w := MustSucceed(openWriter(ctx, writer.Config{
-					Keys:  channel.Keys{idx.Key(), data.Key()},
-					Start: 1 * telem.SecondTS,
+					Keys:           channel.Keys{idx.Key(), data.Key()},
+					Start:          1 * telem.SecondTS,
+					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frame.NewUnary(
 					data.Key(),
@@ -474,17 +489,18 @@ var _ = Describe("Writer AutoIndex", func() {
 					Authorities:    []control.Authority{50},
 					AutoIndex:      new(true),
 					Start:          1 * telem.SecondTS,
-					ControlSubject: control.Subject{Key: "wA"},
+					ControlSubject: control.Subject{Key: "wA", Name: "wA"},
 				}))
 				wB := MustOpen(openWriter(ctx, writer.Config{
 					Keys:           channel.Keys{idx.Key()},
 					Authorities:    []control.Authority{100},
-					ControlSubject: control.Subject{Key: "wB"},
+					ControlSubject: control.Subject{Key: "wB", Name: "wB"},
 				}))
 				Expect(writeIndex(wB, idx, 10)).To(BeTrue())
 				Expect(wA.SetAuthority(writer.Config{
-					Keys:        channel.Keys{data.Key()},
-					Authorities: []control.Authority{200},
+					Keys:           channel.Keys{data.Key()},
+					Authorities:    []control.Authority{200},
+					ControlSubject: testSubject,
 				})).To(Succeed())
 				Expect(writeIndex(wB, idx, 11)).To(BeFalse())
 			},
@@ -501,22 +517,24 @@ var _ = Describe("Writer AutoIndex", func() {
 					Authorities:    []control.Authority{50, 50},
 					AutoIndex:      new(true),
 					Start:          1 * telem.SecondTS,
-					ControlSubject: control.Subject{Key: "wA_max"},
+					ControlSubject: control.Subject{Key: "wA_max", Name: "wA_max"},
 				}))
 				wB := MustOpen(openWriter(ctx, writer.Config{
 					Keys:           channel.Keys{idx.Key()},
 					Authorities:    []control.Authority{150},
-					ControlSubject: control.Subject{Key: "wB_max"},
+					ControlSubject: control.Subject{Key: "wB_max", Name: "wB_max"},
 				}))
 				Expect(writeIndex(wB, idx, 10)).To(BeTrue())
 				Expect(wA.SetAuthority(writer.Config{
-					Keys:        channel.Keys{data1.Key()},
-					Authorities: []control.Authority{100},
+					Keys:           channel.Keys{data1.Key()},
+					Authorities:    []control.Authority{100},
+					ControlSubject: testSubject,
 				})).To(Succeed())
 				Expect(writeIndex(wB, idx, 11)).To(BeTrue())
 				Expect(wA.SetAuthority(writer.Config{
-					Keys:        channel.Keys{data2.Key()},
-					Authorities: []control.Authority{200},
+					Keys:           channel.Keys{data2.Key()},
+					Authorities:    []control.Authority{200},
+					ControlSubject: testSubject,
 				})).To(Succeed())
 				Expect(writeIndex(wB, idx, 12)).To(BeFalse())
 			},
@@ -535,17 +553,18 @@ var _ = Describe("Writer AutoIndex", func() {
 					Authorities:    []control.Authority{50, 50},
 					AutoIndex:      new(true),
 					Start:          1 * telem.SecondTS,
-					ControlSubject: control.Subject{Key: "wA_bcast"},
+					ControlSubject: control.Subject{Key: "wA_bcast", Name: "wA_bcast"},
 				}))
 				wB := MustOpen(openWriter(ctx, writer.Config{
 					Keys:           channel.Keys{idx.Key()},
 					Authorities:    []control.Authority{100},
-					ControlSubject: control.Subject{Key: "wB_bcast"},
+					ControlSubject: control.Subject{Key: "wB_bcast", Name: "wB_bcast"},
 				}))
 				Expect(writeIndex(wB, idx, 10)).To(BeTrue())
 				Expect(wA.SetAuthority(writer.Config{
-					Keys:        keys,
-					Authorities: []control.Authority{200},
+					Keys:           keys,
+					Authorities:    []control.Authority{200},
+					ControlSubject: testSubject,
 				})).To(Succeed())
 				Expect(writeIndex(wB, idx, 11)).To(BeFalse())
 			},
@@ -564,17 +583,18 @@ var _ = Describe("Writer AutoIndex", func() {
 					Authorities:    []control.Authority{200, 200},
 					AutoIndex:      new(true),
 					Start:          1 * telem.SecondTS,
-					ControlSubject: control.Subject{Key: "wA_lower"},
+					ControlSubject: control.Subject{Key: "wA_lower", Name: "wA_lower"},
 				}))
 				wB := MustOpen(openWriter(ctx, writer.Config{
 					Keys:           channel.Keys{idx.Key()},
 					Authorities:    []control.Authority{150},
-					ControlSubject: control.Subject{Key: "wB_lower"},
+					ControlSubject: control.Subject{Key: "wB_lower", Name: "wB_lower"},
 				}))
 				Expect(writeIndex(wB, idx, 10)).To(BeFalse())
 				Expect(wA.SetAuthority(writer.Config{
-					Keys:        keys,
-					Authorities: []control.Authority{50, 50},
+					Keys:           keys,
+					Authorities:    []control.Authority{50, 50},
+					ControlSubject: testSubject,
 				})).To(Succeed())
 				Expect(writeIndex(wB, idx, 11)).To(BeTrue())
 			},
@@ -591,20 +611,22 @@ var _ = Describe("Writer AutoIndex", func() {
 					Authorities:    []control.Authority{50},
 					AutoIndex:      new(true),
 					Start:          1 * telem.SecondTS,
-					ControlSubject: control.Subject{Key: "wA_chain"},
+					ControlSubject: control.Subject{Key: "wA_chain", Name: "wA_chain"},
 				}))
 				wB := MustOpen(openWriter(ctx, writer.Config{
 					Keys:           channel.Keys{idx.Key()},
 					Authorities:    []control.Authority{150},
-					ControlSubject: control.Subject{Key: "wB_chain"},
+					ControlSubject: control.Subject{Key: "wB_chain", Name: "wB_chain"},
 				}))
 				Expect(writeIndex(wB, idx, 10)).To(BeTrue())
 				Expect(wA.SetAuthority(writer.Config{
-					Authorities: []control.Authority{100},
+					Authorities:    []control.Authority{100},
+					ControlSubject: testSubject,
 				})).To(Succeed())
 				Expect(wA.SetAuthority(writer.Config{
-					Keys:        channel.Keys{data1.Key()},
-					Authorities: []control.Authority{200},
+					Keys:           channel.Keys{data1.Key()},
+					Authorities:    []control.Authority{200},
+					ControlSubject: testSubject,
 				})).To(Succeed())
 				Expect(writeIndex(wB, idx, 11)).To(BeFalse())
 			},
@@ -616,21 +638,28 @@ var _ = Describe("Writer AutoIndex", func() {
 				idx := createIndex(ctx, "auth_idx_3")
 				data := createData(ctx, "auth_data_3", idx)
 				wA := MustOpen(openWriter(ctx, writer.Config{
-					Keys:           channel.Keys{data.Key()},
-					Authorities:    []control.Authority{50},
-					AutoIndex:      new(true),
-					Start:          1 * telem.SecondTS,
-					ControlSubject: control.Subject{Key: "wA_explicit"},
+					Keys:        channel.Keys{data.Key()},
+					Authorities: []control.Authority{50},
+					AutoIndex:   new(true),
+					Start:       1 * telem.SecondTS,
+					ControlSubject: control.Subject{
+						Key:  "wA_explicit",
+						Name: "wA_explicit",
+					},
 				}))
 				wB := MustOpen(openWriter(ctx, writer.Config{
-					Keys:           channel.Keys{idx.Key()},
-					Authorities:    []control.Authority{100},
-					ControlSubject: control.Subject{Key: "wB_explicit"},
+					Keys:        channel.Keys{idx.Key()},
+					Authorities: []control.Authority{100},
+					ControlSubject: control.Subject{
+						Key:  "wB_explicit",
+						Name: "wB_explicit",
+					},
 				}))
 				Expect(writeIndex(wB, idx, 10)).To(BeTrue())
 				Expect(wA.SetAuthority(writer.Config{
-					Keys:        channel.Keys{data.Key(), idx.Key()},
-					Authorities: []control.Authority{250, 30},
+					Keys:           channel.Keys{data.Key(), idx.Key()},
+					Authorities:    []control.Authority{250, 30},
+					ControlSubject: testSubject,
 				})).To(Succeed())
 				Expect(writeIndex(wB, idx, 11)).To(BeTrue())
 			},
@@ -648,7 +677,7 @@ var _ = Describe("Writer AutoIndex", func() {
 		return MustOpen(openWriter(ctx, writer.Config{
 			Keys:           channel.Keys{idx.Key()},
 			Authorities:    []control.Authority{auth},
-			ControlSubject: control.Subject{Key: subject},
+			ControlSubject: control.Subject{Key: subject, Name: "test_writer"},
 		}))
 	}
 
@@ -663,7 +692,7 @@ var _ = Describe("Writer AutoIndex", func() {
 					Authorities:    []control.Authority{150},
 					AutoIndex:      new(true),
 					Start:          1 * telem.SecondTS,
-					ControlSubject: control.Subject{Key: "open_wA"},
+					ControlSubject: control.Subject{Key: "open_wA", Name: "open_wA"},
 				}))
 				wLow := openIndexWriter(ctx, idx, 100, "open_wLow")
 				Expect(writeIndex(wLow, idx, 10)).To(BeFalse())
@@ -679,11 +708,14 @@ var _ = Describe("Writer AutoIndex", func() {
 				data1 := createData(ctx, "open_data_2a", idx)
 				data2 := createData(ctx, "open_data_2b", idx)
 				MustOpen(openWriter(ctx, writer.Config{
-					Keys:           channel.Keys{data1.Key(), data2.Key()},
-					Authorities:    []control.Authority{50, 200},
-					AutoIndex:      new(true),
-					Start:          1 * telem.SecondTS,
-					ControlSubject: control.Subject{Key: "open_max_wA"},
+					Keys:        channel.Keys{data1.Key(), data2.Key()},
+					Authorities: []control.Authority{50, 200},
+					AutoIndex:   new(true),
+					Start:       1 * telem.SecondTS,
+					ControlSubject: control.Subject{
+						Key:  "open_max_wA",
+						Name: "open_max_wA",
+					},
 				}))
 				wBetween := openIndexWriter(ctx, idx, 100, "open_max_wBetween")
 				Expect(writeIndex(wBetween, idx, 10)).To(BeFalse())
@@ -700,11 +732,14 @@ var _ = Describe("Writer AutoIndex", func() {
 				idx2 := createIndex(ctx, "open_perindex_idx_b")
 				data2 := createData(ctx, "open_perindex_data_b", idx2)
 				MustOpen(openWriter(ctx, writer.Config{
-					Keys:           channel.Keys{data1.Key(), data2.Key()},
-					Authorities:    []control.Authority{80, 180},
-					AutoIndex:      new(true),
-					Start:          1 * telem.SecondTS,
-					ControlSubject: control.Subject{Key: "open_perindex_wA"},
+					Keys:        channel.Keys{data1.Key(), data2.Key()},
+					Authorities: []control.Authority{80, 180},
+					AutoIndex:   new(true),
+					Start:       1 * telem.SecondTS,
+					ControlSubject: control.Subject{
+						Key:  "open_perindex_wA",
+						Name: "open_perindex_wA",
+					},
 				}))
 				wIdx1 := openIndexWriter(ctx, idx1, 100, "open_perindex_wIdx1")
 				Expect(writeIndex(wIdx1, idx1, 10)).To(BeTrue())
@@ -728,15 +763,16 @@ var _ = Describe("Writer AutoIndex", func() {
 				}))[0]
 				keys := channel.Keys{idx.Key(), data.Key()}
 				w := MustSucceed(openWriter(ctx, writer.Config{
-					Keys:      keys,
-					Start:     telem.Now(),
-					AutoIndex: new(true),
+					Keys:           keys,
+					Start:          telem.Now(),
+					AutoIndex:      new(true),
+					ControlSubject: testSubject,
 				}))
 				streamer := MustSucceed(host.Framer.NewStreamer(framer.StreamerConfig{
 					Keys:        keys,
 					SendOpenAck: new(true),
 				}))
-				_, out := confluence.Attach(streamer, 2)
+				_, out := confluencetestutil.Attach(streamer, 2)
 				sCtx, cancel := signal.WithCancel(ctx)
 				streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				closer := signal.NewHardShutdown(sCtx, cancel)
@@ -768,15 +804,16 @@ var _ = Describe("Writer AutoIndex", func() {
 				idx := createIndex(ctx, "Hamilton")
 				data := createData(ctx, "Johnson", idx)
 				w := MustSucceed(openWriter(ctx, writer.Config{
-					Keys:      channel.Keys{data.Key()},
-					Start:     telem.Now(),
-					AutoIndex: new(true),
+					Keys:           channel.Keys{data.Key()},
+					Start:          telem.Now(),
+					AutoIndex:      new(true),
+					ControlSubject: testSubject,
 				}))
 				streamer := MustSucceed(host.Framer.NewStreamer(framer.StreamerConfig{
 					Keys:        channel.Keys{idx.Key()},
 					SendOpenAck: new(true),
 				}))
-				_, out := confluence.Attach(streamer, 2)
+				_, out := confluencetestutil.Attach(streamer, 2)
 				sCtx, cancel := signal.WithCancel(ctx)
 				streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				closer := signal.NewHardShutdown(sCtx, cancel)

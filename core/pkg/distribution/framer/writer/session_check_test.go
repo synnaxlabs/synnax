@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/signal"
@@ -98,14 +99,14 @@ var _ = Describe("Check: the syncs and errors of a writer session", func() {
 	It("Should make the controlled groups of a partly refused write durable when "+
 		"every auto commit syncs", func(ctx SpecContext) {
 		holder := MustSucceed(svc.Open(ctx, writer.Config{
-			ControlSubject: control.Subject{Key: "holder"},
+			ControlSubject: control.Subject{Key: "holder", Name: "holder"},
 			Keys:           channel.Keys{idxB, dataB},
 			Start:          10 * telem.SecondTS,
 			Authorities:    []control.Authority{200},
 		}))
 		all := channel.Keys{idxA, dataA, idxB, dataB}
 		w := MustSucceed(svc.Open(ctx, writer.Config{
-			ControlSubject:           control.Subject{Key: "writer"},
+			ControlSubject:           control.Subject{Key: "writer", Name: "writer"},
 			Keys:                     all,
 			Start:                    10 * telem.SecondTS,
 			Authorities:              []control.Authority{100},
@@ -128,6 +129,7 @@ var _ = Describe("Check: the syncs and errors of a writer session", func() {
 	It("Should make the commit of an end of domain durable when the writer does not "+
 		"auto commit", func(ctx SpecContext) {
 		w := MustSucceed(svc.Open(ctx, writer.Config{
+			ControlSubject:   testSubject,
 			Keys:             keysA,
 			Start:            10 * telem.SecondTS,
 			EnableAutoCommit: new(false),
@@ -142,12 +144,13 @@ var _ = Describe("Check: the syncs and errors of a writer session", func() {
 	It("Should send the error of the failed writes of an async writer once",
 		func(ctx SpecContext) {
 			stream := MustSucceed(svc.NewStream(ctx, writer.Config{
-				Keys:  keysA,
-				Start: 10 * telem.SecondTS,
+				ControlSubject: testSubject,
+				Keys:           keysA,
+				Start:          10 * telem.SecondTS,
 			}))
 			sCtx, cancel := signal.Isolated()
 			DeferCleanup(cancel)
-			requests, responses := confluence.Attach(stream, 10)
+			requests, responses := confluencetestutil.Attach(stream, 10)
 			stream.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			requests.Inlet() <- writer.Request{
 				Command: writer.CommandWrite,

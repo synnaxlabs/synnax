@@ -88,15 +88,15 @@ describe("Device", () => {
 });
 
 describe("hardwareZ", () => {
-  it.each([-1, Infinity, NaN])(
+  it.each([0, -1, Infinity, NaN])(
     "should reject a minimum analog input rate of %s",
     (rate) => {
       expect(() => ni.device.hardwareZ.parse({ aiMinRate: rate })).toThrow();
     },
   );
 
-  it("should default the minimum analog input rate to 0", () => {
-    expect(ni.device.hardwareZ.parse({}).aiMinRate).toBe(0);
+  it("should leave an absent minimum analog input rate absent", () => {
+    expect(ni.device.hardwareZ.parse({}).aiMinRate).toBeUndefined();
   });
 
   it.each([0, -1])("should reject a maximum analog input rate of %s", (rate) => {

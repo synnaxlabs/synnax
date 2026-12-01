@@ -1513,8 +1513,9 @@ var _ = Describe("Writer", func() {
 					)).To(Succeed())
 					w := MustSucceed(
 						dist.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
-							Start:    20 * telem.SecondTS,
-							Channels: []cesium.ChannelKey{uint32(open)},
+							Start:          20 * telem.SecondTS,
+							Channels:       []cesium.ChannelKey{uint32(open)},
+							ControlSubject: testSubject,
 						}),
 					)
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -2080,7 +2081,8 @@ var _ = Describe("Writer", func() {
 					createdChannels[i] = ch
 				}
 				MustOpen(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
-					Keys: []channel.Key{createdChannels[0].Key()},
+					Keys:           []channel.Key{createdChannels[0].Key()},
+					ControlSubject: testSubject,
 				}))
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return limitSvc.NewWriter(tx).
@@ -2240,7 +2242,8 @@ var _ = Describe("Writer", func() {
 			func(ctx SpecContext) {
 				ch := create(ctx)
 				MustOpen(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
-					Keys: []channel.Key{ch.Key()},
+					Keys:           []channel.Key{ch.Key()},
+					ControlSubject: testSubject,
 				}))
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).Delete(ctx, ch.Key(), false)

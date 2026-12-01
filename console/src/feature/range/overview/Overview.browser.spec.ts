@@ -269,7 +269,7 @@ describe("range/overview", () => {
 
     it("should save an edited value", async () => {
       const rng = await createTestRange(client);
-      await rng.kv.set("operator", "ada");
+      await rng.kv.create("operator", "ada");
       await renderOverview(rng.key);
       const input = await screen.findByDisplayValue("ada");
       fireEvent.change(input, { target: { value: "grace" } });
@@ -279,13 +279,13 @@ describe("range/overview", () => {
 
     it("should keep a value that another client sets while the value has focus", async () => {
       const rng = await createTestRange(client);
-      await rng.kv.set("operator", "ada");
+      await rng.kv.create("operator", "ada");
       await renderOverview(rng.key);
       const input = await screen.findByDisplayValue("ada");
       fireEvent.focus(input);
       await rng.kv.set("operator", "grace");
       // The changes land in order, so the second pair shows that the first landed.
-      await rng.kv.set("shift", "night");
+      await rng.kv.create("shift", "night");
       await screen.findByDisplayValue("night");
       fireEvent.blur(input);
       await screen.findByDisplayValue("grace");
@@ -294,7 +294,7 @@ describe("range/overview", () => {
 
     it("should collapse the section on its title and open it again on an action", async () => {
       const rng = await createTestRange(client);
-      await rng.kv.set("operator", "ada");
+      await rng.kv.create("operator", "ada");
       await renderOverview(rng.key);
       await screen.findByDisplayValue("ada");
       fireEvent.click(screen.getByRole("button", { name: /Metadata/, expanded: true }));
@@ -306,7 +306,7 @@ describe("range/overview", () => {
 
     it("should remove a pair", async () => {
       const rng = await createTestRange(client);
-      await rng.kv.set("operator", "ada");
+      await rng.kv.create("operator", "ada");
       await renderOverview(rng.key);
       await screen.findByDisplayValue("ada");
       fireEvent.click(screen.getByRole("button", { name: "Remove" }));
@@ -316,24 +316,24 @@ describe("range/overview", () => {
 
     it("should drop a pair that another client deletes", async () => {
       const rng = await createTestRange(client);
-      await rng.kv.set("operator", "ada");
+      await rng.kv.create("operator", "ada");
       await renderOverview(rng.key);
       await screen.findByDisplayValue("ada");
       const other = await createTestClient().ranges.retrieve(rng.key);
-      // A pair set from another client shows that the stream is live.
-      await other.kv.set("shift", "night");
+      // A pair created from another client shows that the stream is live.
+      await other.kv.create("shift", "night");
       await screen.findByDisplayValue("night");
       await other.kv.delete("operator");
       await waitFor(() => expect(screen.queryByDisplayValue("ada")).toBeNull());
       expect(screen.getByDisplayValue("night")).toBeTruthy();
     });
 
-    it("should show a value that another client sets", async () => {
+    it("should show a pair that another client creates", async () => {
       const rng = await createTestRange(client);
       await renderOverview(rng.key);
       await screen.findByRole("button", { name: "Metadata" });
       const other = await createTestClient().ranges.retrieve(rng.key);
-      await other.kv.set("operator", "ada");
+      await other.kv.create("operator", "ada");
       await screen.findByDisplayValue("ada");
     });
   });
@@ -499,7 +499,7 @@ describe("range/overview", () => {
 
     it("should show metadata without edit controls to a subject who may not update the range", async () => {
       const rng = await createTestRange(client);
-      await rng.kv.set("operator", "ada");
+      await rng.kv.create("operator", "ada");
       const as = await createTestClientWithGrants(client, {
         create: [lineplot.TYPE_RESOURCE_ID],
         retrieve: READS,

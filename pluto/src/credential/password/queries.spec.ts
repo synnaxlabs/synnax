@@ -11,6 +11,7 @@ import { user } from "@synnaxlabs/client";
 import {
   createEmptyRole,
   createTestClient,
+  createTestClientAs,
   createTestClientWithRole,
 } from "@synnaxlabs/client/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -51,7 +52,7 @@ describe("Password queries", () => {
     await waitFor(() =>
       expect(after.result.current.data?.map((p) => p.username)).toEqual([username]),
     );
-    await createTestClient({ username, password: "new" }).auth.sessions.retrieve();
+    await createTestClientAs(username, "new").auth.sessions.retrieve();
   });
 
   it("should set another user's password", async () => {

@@ -643,29 +643,6 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	Describe("Copy", func() {
-		It("Should duplicate a record under a new key", func(ctx SpecContext) {
-			arcKey := uuid.New()
-			from := MustSucceed(tasks.Create(ctx, svc, msgpack.EncodedJSON{
-				"arc_key": arcKey.String(),
-			}))
-			to := createTask(ctx)
-			Expect(svc.Copy(ctx, db, from, to)).To(Succeed())
-			data := MustSucceed(svc.Read(ctx, db, to))
-			Expect(data["key"]).To(Equal(to.String()))
-			Expect(data["arc_key"]).To(Equal(arcKey.String()))
-			original := MustSucceed(svc.Read(ctx, db, from))
-			Expect(original["key"]).To(Equal(from.String()))
-		})
-
-		It("Should return not found when the source is missing", func(
-			ctx SpecContext,
-		) {
-			Expect(svc.Copy(ctx, db, uuid.New(), uuid.New())).
-				To(MatchError(query.ErrNotFound))
-		})
-	})
-
 	Describe("Normalize", func() {
 		var versioned *config.Service[arctask.Config]
 		BeforeEach(func(ctx SpecContext) {

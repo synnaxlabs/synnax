@@ -14,7 +14,7 @@ import type { z } from "zod";
 import { NAMES } from "@/schematic/node/builtIns";
 import { General } from "@/schematic/node/general";
 import { GroupBox } from "@/schematic/node/groupBox";
-import type { Spec } from "@/schematic/node/spec";
+import type { Routing, Spec } from "@/schematic/node/spec";
 import { SYMBOL_VARIANT, symbolSpec } from "@/schematic/node/symbol/spec";
 import { Vessels } from "@/schematic/node/vessels";
 
@@ -107,3 +107,13 @@ export const changeConfig = <V extends Variant>(
     record.omit(config as record.Unknown, "spec"),
     schematic.NODE_CONFIG_SCHEMAS[input.variant],
   );
+
+/** @returns whether the config draws a junction, where lines meet at the center. */
+export const isJunction = (config: Config): config is schematic.SymbolNodeConfig =>
+  config.variant === SYMBOL_VARIANT &&
+  config.spec.type === "builtin" &&
+  Vessels.JUNCTIONS.has(config.spec.name);
+
+/** @returns how lines treat the symbol that the config draws. */
+export const routingOf = (config: Config): Routing =>
+  isJunction(config) ? "center" : (resolveSpec(config.variant).routing ?? "around");

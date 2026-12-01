@@ -47,7 +47,7 @@ import {
 export const ACTION_CHANNEL_NAME = "sy_schematic_symbol_action_set";
 export const DELETE_CHANNEL_NAME = "sy_schematic_symbol_delete";
 
-const createReqZ = z.object({ symbols: symbolZ.array() });
+const createReqZ = z.object({ symbols: symbolZ.array(), dispatchKey: z.string() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 
 const retrieveMultiParamsZ = z.union([
@@ -172,12 +172,17 @@ export class Client extends query.Retriever<
     options: CreateParams | CreateMultipleParams,
   ): Promise<Symbol | Symbol[]> {
     const isMany = "symbols" in options;
-    const symbols = isMany ? options.symbols : [options];
-    const res = await this.cfg.unary.send(
-      "/schematic/symbol/create",
-      { symbols },
-      createReqZ,
-      createResZ,
+    // Parsed once so the create holds the keys it generated.
+    const symbols = symbolZ.array().parse(isMany ? options.symbols : [options]);
+    const res = await this.dispatcher.create(
+      symbols.map(({ key }) => key),
+      async (dispatchKey) =>
+        await this.cfg.unary.send(
+          "/schematic/symbol/create",
+          { symbols, dispatchKey },
+          createReqZ,
+          createResZ,
+        ),
     );
     this.store.set(res.symbols);
     return isMany ? res.symbols : res.symbols[0];

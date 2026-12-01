@@ -160,7 +160,7 @@ var _ = Describe("Writer open", func() {
 					Channels:       []cesium.ChannelKey{idxKey},
 					Start:          30 * telem.SecondTS,
 					Mode:           cesium.WriterModePersistOnly,
-					ControlSubject: control.Subject{Key: "blocked"},
+					ControlSubject: control.Subject{Key: "blocked", Name: "blocked"},
 				})
 				if err == nil {
 					err = w.Close()
@@ -262,9 +262,10 @@ var _ = Describe("Writer open", func() {
 			go func() {
 				defer GinkgoRecover()
 				opened <- MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Channels: []cesium.ChannelKey{dataKey},
-					Start:    10 * telem.SecondTS,
-					Mode:     cesium.WriterModePersistOnly,
+					Channels:       []cesium.ChannelKey{dataKey},
+					Start:          10 * telem.SecondTS,
+					Mode:           cesium.WriterModePersistOnly,
+					ControlSubject: testSubject,
 				}))
 			}()
 			Eventually(gate.entered).Should(Receive())
@@ -343,7 +344,7 @@ var _ = Describe("Writer open", func() {
 					Channels:       []cesium.ChannelKey{heldKey},
 					Start:          10 * telem.SecondTS,
 					Mode:           cesium.WriterModePersistOnly,
-					ControlSubject: control.Subject{Key: "blocked"},
+					ControlSubject: control.Subject{Key: "blocked", Name: "blocked"},
 				})
 				opened <- err
 			}()
@@ -420,8 +421,9 @@ var _ = Describe("Writer open", func() {
 			go func() {
 				defer GinkgoRecover()
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Channels: []cesium.ChannelKey{dataKey},
-					Start:    10 * telem.SecondTS,
+					Channels:       []cesium.ChannelKey{dataKey},
+					Start:          10 * telem.SecondTS,
+					ControlSubject: testSubject,
 				}))
 				opened <- indexLen(ctx)
 				Expect(w.Close()).To(Succeed())
@@ -436,8 +438,9 @@ var _ = Describe("Writer open", func() {
 			go func() {
 				defer GinkgoRecover()
 				opened <- MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Channels: []cesium.ChannelKey{idxKey},
-					Start:    10 * telem.SecondTS,
+					Channels:       []cesium.ChannelKey{idxKey},
+					Start:          10 * telem.SecondTS,
+					ControlSubject: testSubject,
 				}))
 			}()
 			Consistently(opened, 200*time.Millisecond).ShouldNot(Receive())

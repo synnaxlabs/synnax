@@ -422,8 +422,9 @@ var _ = Describe("Iterator Behavior", func() {
 						},
 					)).To(Succeed())
 					w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-						Channels: []cesium.ChannelKey{idxKey, dataKey},
-						Start:    1 * telem.SecondTS,
+						Channels:       []cesium.ChannelKey{idxKey, dataKey},
+						Start:          1 * telem.SecondTS,
+						ControlSubject: testSubject,
 					}))
 					MustSucceed(w.Write(ctx, telem.MultiFrame(
 						[]cesium.ChannelKey{idxKey, dataKey},
@@ -658,8 +659,9 @@ var _ = Describe("Iterator Behavior", func() {
 					write := func(start telem.TimeStamp, ts, vals telem.Series) {
 						GinkgoHelper()
 						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-							Channels: []cesium.ChannelKey{idxKey, dataKey},
-							Start:    start,
+							Channels:       []cesium.ChannelKey{idxKey, dataKey},
+							Start:          start,
+							ControlSubject: testSubject,
 						}))
 						MustSucceed(w.Write(ctx, telem.MultiFrame(
 							[]cesium.ChannelKey{idxKey, dataKey},
@@ -800,8 +802,9 @@ var _ = Describe("Iterator Behavior", func() {
 					write := func(start telem.TimeStamp, ts, vals telem.Series) {
 						GinkgoHelper()
 						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-							Channels: []cesium.ChannelKey{idxKey, dataKey},
-							Start:    start,
+							Channels:       []cesium.ChannelKey{idxKey, dataKey},
+							Start:          start,
+							ControlSubject: testSubject,
 						}))
 						MustSucceed(w.Write(ctx, telem.MultiFrame(
 							[]cesium.ChannelKey{idxKey, dataKey},

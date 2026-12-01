@@ -63,7 +63,7 @@ var _ = Describe("DB Metadata Operations", func() {
 							db.OpenWriter(ctx, virtual.WriterConfig{
 								Start:     10 * telem.SecondTS,
 								Authority: control.AuthorityAbsolute,
-								Subject:   control.Subject{Key: "foo"},
+								Subject:   control.Subject{Key: "foo", Name: "foo"},
 							}),
 						)
 						Expect(transfer.Occurred()).To(BeTrue())
@@ -119,7 +119,7 @@ var _ = Describe("DB Metadata Operations", func() {
 					},
 				}))
 				writer, _ := MustSucceed2(db.OpenWriter(ctx, virtual.WriterConfig{
-					Subject: control.Subject{Key: "string"},
+					Subject: control.Subject{Key: "string", Name: "string"},
 				}))
 				Expect(db.Close()).To(MatchError(resource.ErrOpen))
 				_ = MustSucceed(writer.Close())
@@ -142,7 +142,9 @@ var _ = Describe("DB Metadata Operations", func() {
 				},
 			}))
 		})
-		cfg := virtual.WriterConfig{Subject: control.Subject{Key: "string"}}
+		cfg := virtual.WriterConfig{
+			Subject: control.Subject{Key: "string", Name: "string"},
+		}
 
 		It("Should refuse new writers until UnmarkClosed", func(ctx SpecContext) {
 			Expect(db.MarkClosed()).To(Succeed())

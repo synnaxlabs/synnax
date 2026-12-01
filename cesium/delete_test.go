@@ -122,8 +122,11 @@ var _ = Describe("Delete", func() {
 									db.OpenWriter(
 										ctx,
 										cesium.WriterConfig{
-											Channels: []cesium.ChannelKey{vChannelKey},
-											Start:    10 * telem.SecondTS,
+											Channels: []cesium.ChannelKey{
+												vChannelKey,
+											},
+											Start:          10 * telem.SecondTS,
+											ControlSubject: testSubject,
 										},
 									),
 								)
@@ -140,8 +143,11 @@ var _ = Describe("Delete", func() {
 									db.OpenWriter(
 										ctx,
 										cesium.WriterConfig{
-											Channels: []cesium.ChannelKey{uChannelKey},
-											Start:    10 * telem.SecondTS,
+											Channels: []cesium.ChannelKey{
+												uChannelKey,
+											},
+											Start:          10 * telem.SecondTS,
+											ControlSubject: testSubject,
 										},
 									),
 								)
@@ -158,8 +164,11 @@ var _ = Describe("Delete", func() {
 										db.CreateChannel(ctx, uChannel),
 									).To(Succeed())
 									cfg := cesium.WriterConfig{
-										Start:    10 * telem.SecondTS,
-										Channels: []cesium.ChannelKey{uChannelKey},
+										Start: 10 * telem.SecondTS,
+										Channels: []cesium.ChannelKey{
+											uChannelKey,
+										},
+										ControlSubject: testSubject,
 									}
 									w1 := MustSucceed(db.OpenWriter(ctx, cfg))
 									w2 := MustSucceed(db.OpenWriter(ctx, cfg))
@@ -313,7 +322,8 @@ var _ = Describe("Delete", func() {
 										dataChannelKey,
 										indexChannelKey,
 									},
-									Start: 10 * telem.SecondTS,
+									Start:          10 * telem.SecondTS,
+									ControlSubject: testSubject,
 								}))
 
 								By("Writing data to the channel")
@@ -683,8 +693,9 @@ var _ = Describe("Delete", func() {
 						"Should delete no channel when one has an open writer",
 						func(ctx SpecContext) {
 							w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-								Start:    20 * telem.SecondTS,
-								Channels: []cesium.ChannelKey{data3},
+								Start:          20 * telem.SecondTS,
+								Channels:       []cesium.ChannelKey{data3},
+								ControlSubject: testSubject,
 							}))
 							Expect(
 								db.DeleteChannels([]cesium.ChannelKey{data2, data3}),
@@ -692,6 +703,42 @@ var _ = Describe("Delete", func() {
 							Expect(w.Close()).To(Succeed())
 							expectKept(ctx, data2)
 							MustSucceed(db.RetrieveChannel(ctx, data3))
+						},
+					)
+					It(
+						"Should delete no index that an open writer of its data uses",
+						func(ctx SpecContext) {
+							idx := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+								Start:          20 * telem.SecondTS,
+								Channels:       []cesium.ChannelKey{index2},
+								ControlSubject: testSubject,
+							}))
+							MustSucceed(idx.Write(ctx, telem.UnaryFrame(
+								index2,
+								telem.NewSeriesSecondsTSV(20, 21),
+							)))
+							MustSucceed(idx.Commit(ctx))
+							Expect(idx.Close()).To(Succeed())
+							w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+								Start:          20 * telem.SecondTS,
+								Channels:       []cesium.ChannelKey{data3},
+								ControlSubject: testSubject,
+							}))
+							MustSucceed(w.Write(ctx, telem.UnaryFrame(
+								data3,
+								telem.NewSeriesV[int64](7, 8),
+							)))
+							MustSucceed(w.Commit(ctx))
+							Expect(db.DeleteChannels(
+								[]cesium.ChannelKey{index2, data2, data3},
+							)).To(MatchError(resource.ErrOpen))
+							Expect(w.Close()).To(Succeed())
+							expectKept(ctx, data2)
+							fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data3))
+							Expect(fr.Get(data3).Series).To(HaveLen(2))
+							Expect(
+								fr.Get(data3).Series[1],
+							).To(MatchSeriesDataV[int64](7, 8))
 						},
 					)
 					It(
@@ -713,8 +760,9 @@ var _ = Describe("Delete", func() {
 						"Should delete no channel when a virtual writer is open",
 						func(ctx SpecContext) {
 							w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-								Start:    20 * telem.SecondTS,
-								Channels: []cesium.ChannelKey{virtual1},
+								Start:          20 * telem.SecondTS,
+								Channels:       []cesium.ChannelKey{virtual1},
+								ControlSubject: testSubject,
 							}))
 							Expect(
 								db.DeleteChannels([]cesium.ChannelKey{data2, virtual1}),
@@ -820,8 +868,9 @@ var _ = Describe("Delete", func() {
 							},
 						)).To(Succeed())
 						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-							Channels: []cesium.ChannelKey{basic1, basic1Index},
-							Start:    10 * telem.SecondTS,
+							Channels:       []cesium.ChannelKey{basic1, basic1Index},
+							Start:          10 * telem.SecondTS,
+							ControlSubject: testSubject,
 						}))
 
 						By("Writing data to the channel")
@@ -914,8 +963,9 @@ var _ = Describe("Delete", func() {
 								},
 							)).To(Succeed())
 							w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-								Channels: []cesium.ChannelKey{basic2Index},
-								Start:    10 * telem.SecondTS,
+								Channels:       []cesium.ChannelKey{basic2Index},
+								Start:          10 * telem.SecondTS,
+								ControlSubject: testSubject,
 							}))
 
 							By("Writing data to the channel")
@@ -1018,8 +1068,12 @@ var _ = Describe("Delete", func() {
 									},
 								)).To(Succeed())
 								w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-									Channels: []cesium.ChannelKey{basic3, basic3Index},
-									Start:    10 * telem.SecondTS,
+									Channels: []cesium.ChannelKey{
+										basic3,
+										basic3Index,
+									},
+									Start:          10 * telem.SecondTS,
+									ControlSubject: testSubject,
 								}))
 
 								By("Writing data to the channel")
@@ -1086,8 +1140,13 @@ var _ = Describe("Delete", func() {
 								},
 							)).To(Succeed())
 							w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-								Channels: []cesium.ChannelKey{index1, basic1, basic2},
-								Start:    10 * telem.SecondTS,
+								Channels: []cesium.ChannelKey{
+									index1,
+									basic1,
+									basic2,
+								},
+								Start:          10 * telem.SecondTS,
+								ControlSubject: testSubject,
 							}))
 
 							By("Writing data to the channel")
@@ -1174,8 +1233,13 @@ var _ = Describe("Delete", func() {
 
 							By("Asserting that writes are still successful")
 							w = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-								Channels: []cesium.ChannelKey{index1, basic1, basic2},
-								Start:    11 * telem.SecondTS,
+								Channels: []cesium.ChannelKey{
+									index1,
+									basic1,
+									basic2,
+								},
+								Start:          11 * telem.SecondTS,
+								ControlSubject: testSubject,
 							}))
 							MustSucceed(w.Write(ctx, telem.MultiFrame(
 								[]cesium.ChannelKey{index1, basic1, basic2},
@@ -1330,8 +1394,9 @@ var _ = Describe("Delete", func() {
 								db.OpenWriter(
 									ctx,
 									cesium.WriterConfig{
-										Channels: []cesium.ChannelKey{data},
-										Start:    9 * telem.SecondTS,
+										Channels:       []cesium.ChannelKey{data},
+										Start:          9 * telem.SecondTS,
+										ControlSubject: testSubject,
 									},
 								),
 							)
@@ -1459,8 +1524,9 @@ var _ = Describe("Delete", func() {
 								db.OpenWriter(
 									ctx,
 									cesium.WriterConfig{
-										Channels: []cesium.ChannelKey{data},
-										Start:    9 * telem.SecondTS,
+										Channels:       []cesium.ChannelKey{data},
+										Start:          9 * telem.SecondTS,
+										ControlSubject: testSubject,
 									},
 								),
 							)
@@ -1562,8 +1628,9 @@ var _ = Describe("Delete", func() {
 								},
 							))).To(Succeed())
 							w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-								Channels: []cesium.ChannelKey{data2},
-								Start:    15 * telem.SecondTS,
+								Channels:       []cesium.ChannelKey{data2},
+								Start:          15 * telem.SecondTS,
+								ControlSubject: testSubject,
 							}))
 							Expect(db.DeleteTimeRange(
 								ctx,

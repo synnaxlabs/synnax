@@ -37,7 +37,7 @@ export const useListenForChanges = (): void => {
         if (
           origin !== "stream" ||
           !added ||
-          dev.identifier !== "" ||
+          dev.identifier != null ||
           notified.current.has(dev.key)
         )
           return;
@@ -84,7 +84,7 @@ export const NOTIFICATION_RULE: Notifications.Rule = {
   kind: () => "state",
   inUse: async ({ client, key }) => {
     try {
-      return (await client.ni.devices.retrieve({ key })).identifier !== "";
+      return (await client.ni.devices.retrieve({ key })).identifier != null;
     } catch (e) {
       if (NotFoundError.matches(e)) return false;
       throw errors.fromUnknown(e);
