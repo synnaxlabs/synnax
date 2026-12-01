@@ -15,7 +15,7 @@ import {
 import { type payload, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { expect, onTestFinished } from "vitest";
+import { expect, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { Session } from "@/session";
@@ -249,18 +249,19 @@ export interface StoredStates {
 }
 
 /**
- * Reads the field at pointer in the first message of the ICD, and the enumeration that
- * it links, through a new client, so the result is what the Core stored.
+ * Reads the field at pointer in the message at index of the ICD, and the enumeration
+ * that it links, through a new client, so the result is what the Core stored.
  * @throws if the message has no JSON field at pointer, or the field links none.
  */
 export const retrieveStoredStates = async (
   icdKey: icd.Key,
   pointer: string,
+  index = 0,
 ): Promise<StoredStates> => {
   const core = createTestClient();
   try {
-    const [message] = (await core.icds.retrieve({ key: icdKey })).messages;
-    const fields = message.payload.format === "json" ? message.payload.fields : [];
+    const message = (await core.icds.retrieve({ key: icdKey })).messages[index];
+    const fields = message?.payload.format === "json" ? message.payload.fields : [];
     const field = fields.find((f) => f.pointer === pointer);
     if (field == null || !("states" in field) || field.states == null)
       throw new Error(`No field at ${pointer} links an enumeration`);
@@ -277,4 +278,19 @@ export const retrieveStoredStates = async (
   } finally {
     await core.close();
   }
+};
+
+/**
+ * Holds each batch that client sends until release, as a slow link would.
+ * @returns release, and the spy that holds the batches.
+ */
+export const holdBatches = (client: Synnax) => {
+  const { promise, resolve: release } = Promise.withResolvers<void>();
+  const send = client.batch.send.bind(client.batch);
+  const held = vi.spyOn(client.batch, "send").mockImplementation(async (...args) => {
+    await promise;
+    return await send(...args);
+  });
+  onTestFinished(() => held.mockRestore());
+  return { held, release };
 };

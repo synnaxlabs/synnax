@@ -46,6 +46,7 @@ import {
   createICDClient,
   createICDReaderClient,
   createSecondKey,
+  holdBatches,
   pickMessageFormat,
   pickNewMessage,
   retrieveStoredStates,
@@ -1399,6 +1400,15 @@ describe("Kafka read form", () => {
       present: pointers[0],
     });
 
+    /** @returns the kind with a string field at /state that holds labels. */
+    const withState = (kind: ReturnType<typeof createKind>, labels: string[]) => ({
+      ...kind,
+      fields: [
+        ...kind.fields,
+        { ...createInferredField("/state", "string", "string"), enumLabels: labels },
+      ],
+    });
+
     it("should read each record kind of a key in its own message of one record", async () => {
       const { draft, dev } = await renderRead();
       const dialog = await openAddData(dev, {
@@ -1467,6 +1477,36 @@ describe("Kafka read form", () => {
       expect(record.messages.map(({ bindings }) => bindings.length)).toEqual([3, 2]);
     });
 
+    it("should link a new enumeration from a field with labels in the message of a new kind", async () => {
+      const time = createTimeField();
+      const rec = await createRecord({
+        fields: [time, createField("rpm", "float")],
+        recordKey: "pump",
+        index: time.key,
+        match: { type: "present", pointer: "/rpm" },
+      });
+      const { draft, dev } = await renderRead({ records: [rec] });
+      const dialog = await openAddData(dev, {
+        data: sampleOf(
+          createKind("/rpm"),
+          withState(createKind("/fault"), ["OK", "TRIP"]),
+        ),
+      });
+      fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
+      fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+      await waitFor(async () =>
+        expect((await retrieveRecords(draft.key))[0].messages).toHaveLength(2),
+      );
+      const { name } = await client.icds.retrieve(rec.icd);
+      expect(await retrieveStoredStates(rec.icd, "/state", 1)).toEqual({
+        name: `${name}: state`,
+        entries: [
+          { name: "OK", value: 0, words: ["OK"] },
+          { name: "TRIP", value: 1, words: ["TRIP"] },
+        ],
+      });
+    });
+
     /** Creates a record of recordKey that reads the kind of /rpm. */
     const createRpmRecord = async (recordKey = "pump") => {
       const time = createTimeField();
@@ -1498,6 +1538,78 @@ describe("Kafka read form", () => {
         insert: icd.insert({ path: ["messages"], value: message, after }),
       };
     };
+
+    it("should start no read of a held message that is removed while the add saves", async () => {
+      const rec = await createRpmRecord();
+      const fault = createFault(rec.messages[0].message);
+      const { draft, dev } = await renderRead({
+        records: [rec],
+        beforeRender: async () => await client.icds.dispatch(rec.icd, fault.insert),
+      });
+      const { held, release } = holdBatches(client);
+      const dialog = await openAddData(dev, {
+        data: sampleOf(
+          createKind("/rpm", "/flow"),
+          withState(createKind("/fault"), ["OK", "TRIP"]),
+        ),
+      });
+      await waitFor(() => expect(messageOf("pump")).toMatch(/^fault of format/));
+      fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
+      fireEvent.click(dialog.getByRole("button", { name: "Add 3 fields" }));
+      await waitFor(() => expect(held).toHaveBeenCalled());
+      // One change, so the form holds the removal once the marker shows.
+      const marker = createField("marker", "float");
+      await client.icds.dispatch(rec.icd, [
+        icd.remove({ path: ["messages"], key: fault.message.key }),
+        icd.insert({
+          path: ["messages", rec.messages[0].message, "payload", "fields"],
+          value: marker,
+        }),
+      ]);
+      await screen.findByRole("treeitem", { name: /^marker/ });
+      release();
+      const [record] = await waitFor(async () => {
+        const next = await retrieveRecords(draft.key);
+        expect(next[0].messages[0].bindings).toHaveLength(3);
+        return next;
+      });
+      expect(record.messages).toHaveLength(1);
+    });
+
+    it("should bind no field of a pointer that a held message gains while the add saves", async () => {
+      const rec = await createRpmRecord();
+      const { draft, dev } = await renderRead({ records: [rec] });
+      const { held, release } = holdBatches(client);
+      const dialog = await openAddData(dev, {
+        data: sampleOf(
+          createKind("/rpm", "/temp"),
+          withState(createKind("/fault"), ["OK", "TRIP"]),
+        ),
+      });
+      fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
+      fireEvent.click(dialog.getByRole("button", { name: "Add 3 fields" }));
+      await waitFor(() => expect(held).toHaveBeenCalled());
+      const temp = createField("temp", "float");
+      await client.icds.dispatch(
+        rec.icd,
+        icd.insert({
+          path: ["messages", rec.messages[0].message, "payload", "fields"],
+          value: temp,
+        }),
+      );
+      await screen.findByRole("treeitem", { name: /^temp/ });
+      release();
+      const [record] = await waitFor(async () => {
+        const next = await retrieveRecords(draft.key);
+        expect(next[0].messages).toHaveLength(2);
+        return next;
+      });
+      expect(record.messages[0].bindings).toEqual(rec.messages[0].bindings);
+      const { messages } = await client.icds.retrieve(rec.icd);
+      expect(
+        ICD.jsonFields(messages[0]).filter(({ pointer }) => pointer === "/temp"),
+      ).toEqual([temp]);
+    });
 
     it("should read a message of the ICD of a record that fits a new kind", async () => {
       const rec = await createRpmRecord();
@@ -1801,13 +1913,6 @@ describe("Kafka read form", () => {
         index: time.key,
       });
       const { draft, dev } = await renderRead({ records: [rec] });
-      const withState = (kind: ReturnType<typeof createKind>, labels: string[]) => ({
-        ...kind,
-        fields: [
-          ...kind.fields,
-          { ...createInferredField("/state", "string", "string"), enumLabels: labels },
-        ],
-      });
       const dialog = await openAddData(dev, {
         data: sampleOf(
           withState(createKind("/rpm"), ["OFF", "ON"]),

@@ -364,43 +364,44 @@ interface AddTopicsParams {
   bind: Bind;
 }
 
+interface PlaceParams {
+  drafts: Draft[];
+  entries: PlainReadEntry[];
+  /** The messages of each ICD. Gains each new message. */
+  messages: ICD.Messages;
+  /** The ICD that takes the messages of new topics. */
+  home: icd.Key;
+  bind: Bind;
+  inserterOf: (key: icd.Key) => ICD.Inserter;
+}
+
+/** What placeDrafts adds to ICDs, as the task reads it. */
+interface Placement {
+  held: AddTopicsResult["held"];
+  /** The new messages of topics that no entry reads. */
+  reads: [topic: string, Read][];
+}
+
 /**
- * Appends each draft's fields to the message format of its topic, in the ICD of its
- * entry. A topic with no format gets a new message, named after the topic, in the ICD
- * of its entry, or in the ICD of the form. One batch creates the enumerations that the
- * new fields link and edits the other ICDs. Then the edits to the ICD of the form go
- * through the form.
+ * Appends each draft's fields to the held message of its topic, or inserts a new
+ * message for it, through the inserter of its ICD. Binds only the fields that it
+ * inserts, so a field whose pointer the message holds gets no binding.
  */
-const addTopics = async ({
-  client,
-  format,
-  entries,
+const placeDrafts = ({
   drafts,
+  entries,
+  messages,
+  home,
   bind,
-}: AddTopicsParams): Promise<AddTopicsResult> => {
-  const messages = await readMessages(client, format, entries);
-  const actions = new Map<icd.Key, icd.Action[]>();
-  // The form sends each insert at once, so its inserts wait for the enumerations.
-  const queued: Parameters<ICD.Inserter["insert"]>[] = [];
-  const inserterOf = (key: icd.Key): ICD.Inserter => {
-    if (key === format.key) return { insert: (...insert) => queued.push(insert) };
-    return ICD.actionInserter(map.getOrInsert(actions, key, () => []));
-  };
-  // The fields that the add puts in each ICD.
-  const written = new Map<icd.Key, icd.JSONField[]>();
-  const result: AddTopicsResult = { added: [], held: [] };
-  const reads: [topic: string, Read][] = [];
+  inserterOf,
+}: PlaceParams): Placement => {
+  const placement: Placement = { held: [], reads: [] };
   for (const draft of drafts) {
-    const {
-      entry,
-      icd: key,
-      extended,
-    } = destinationOf(draft, entries, messages, format.key);
+    const { entry, icd: key, extended } = destinationOf(draft, entries, messages, home);
     const { read } = draft;
     if (entry != null && extended != null) {
       const appended = ICD.appendFields(inserterOf(key), extended, draft.fields);
-      map.getOrInsert(written, key, () => []).push(...appended);
-      result.held.push({
+      placement.held.push({
         key: entry.key,
         read,
         index: draft.index,
@@ -411,13 +412,15 @@ const addTopics = async ({
     const prior = messages.get(key) ?? [];
     const created = createMessage(draft, prior);
     inserterOf(key).insert(PICD.formPath.messages, created, prior.at(-1)?.key);
-    map.getOrInsert(written, key, () => []).push(...ICD.jsonFields(created));
     messages.set(key, [...prior, created]);
     const bindings = bind(draft, draft.fields, created.key);
     if (entry == null)
-      reads.push([draft.topic, { message: created.key, index: draft.index, bindings }]);
+      placement.reads.push([
+        draft.topic,
+        { message: created.key, index: draft.index, bindings },
+      ]);
     else
-      result.held.push({
+      placement.held.push({
         key: entry.key,
         read,
         message: created.key,
@@ -425,17 +428,52 @@ const addTopics = async ({
         bindings,
       });
   }
-  result.added = entriesOf(format.key, reads);
+  return placement;
+};
+
+/**
+ * Appends each draft's fields to the message format of its topic, in the ICD of its
+ * entry. A topic with no format gets a new message, named after the topic, in the ICD
+ * of its entry, or in the ICD of the form. One batch creates the enumerations that the
+ * new fields link and edits the other ICDs. Then the edits to the ICD of the form go
+ * through the form, planned from its value after the batch.
+ */
+const addTopics = async ({
+  client,
+  format,
+  entries,
+  drafts,
+  bind,
+}: AddTopicsParams): Promise<AddTopicsResult> => {
+  const messages = await readMessages(client, format, entries);
+  const byICD = new Map<icd.Key, Draft[]>();
+  for (const draft of drafts) {
+    const { icd: key } = destinationOf(draft, entries, messages, format.key);
+    map.getOrInsert(byICD, key, () => []).push(draft);
+  }
+  const own = byICD.get(format.key) ?? [];
+  byICD.delete(format.key);
+  const actions = new Map<icd.Key, icd.Action[]>();
+  const placement = placeDrafts({
+    drafts: [...byICD.values()].flat(),
+    entries,
+    messages,
+    home: format.key,
+    bind,
+    inserterOf: (key) => ICD.actionInserter(map.getOrInsert(actions, key, () => [])),
+  });
   const unnamed = enumerationsOf(drafts);
-  const named = (key: icd.Key, name: string) =>
-    ICD.nameEnumerations(name, written.get(key) ?? [], unnamed);
+  const named = (name: string, of: Draft[]) =>
+    ICD.nameEnumerations(
+      name,
+      of.flatMap(({ fields }) => fields),
+      unnamed,
+    );
   // readMessages read these ICDs, so the client cache serves them.
-  const others = await client.icds.retrieve(
-    [...written.keys()].filter((key) => key !== format.key),
-  );
+  const others = await client.icds.retrieve([...byICD.keys()]);
   const enumerations = [
-    ...named(format.key, format.form.value().name),
-    ...others.flatMap(({ key, name }) => named(key, name)),
+    ...named(format.form.value().name, own),
+    ...others.flatMap(({ key, name }) => named(name, byICD.get(key) ?? [])),
   ];
   const requests: batch.Request[] = [
     ...(enumerations.length === 0
@@ -444,8 +482,20 @@ const addTopics = async ({
     ...[...actions].map(([key, pending]) => client.icds.dispatchRequest(key, pending)),
   ];
   if (requests.length > 0) await client.batch.send(requests);
-  format.form.batch(() => queued.forEach((insert) => format.form.insert(...insert)));
-  return result;
+  // The form can change during the batch, so its edits read it again in one tick.
+  format.form.batch(() => {
+    const { held, reads } = placeDrafts({
+      drafts: own,
+      entries,
+      messages: new Map([[format.key, format.form.value().messages]]),
+      home: format.key,
+      bind,
+      inserterOf: () => format.form,
+    });
+    placement.held.push(...held);
+    placement.reads.push(...reads);
+  });
+  return { added: entriesOf(format.key, placement.reads), held: placement.held };
 };
 
 const SourceItem = (props: Tree.ItemRenderProps<string>) => (

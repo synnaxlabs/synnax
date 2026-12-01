@@ -666,7 +666,8 @@ const Records: FC<RecordsProps> = ({
 
   /**
    * Puts new fields in held messages, and messages for new kinds in the ICDs of
-   * records. Then it reads them on those records.
+   * records. Then it reads them on those records. A field whose pointer its message
+   * holds now is not put or bound, and a message that is gone gains nothing.
    */
   const extend = (extensions: Extension[], kinds: KindMessage[]) =>
     ctx.batch(() => {
@@ -685,25 +686,29 @@ const Records: FC<RecordsProps> = ({
       }
       for (const { icd: icdKey, message, fields, bindings, reads } of extensions) {
         const format = ICD.formatOf(formats, icdKey);
-        let after = ICD.jsonFields(ICD.heldMessage(formats, icdKey, message)).at(
-          -1,
-        )?.key;
+        // The form can change during the batch, so the add reads the message again.
+        const held = ICD.heldMessage(formats, icdKey, message);
+        if (held == null) continue;
+        const appended = new Set<icd.FieldKey>();
         format.batch(() => {
-          for (const field of fields) {
-            format.insert(ICD.fieldsPath(message), field, after);
-            after = field.key;
-          }
+          for (const { key } of ICD.appendFields(format, held, fields))
+            appended.add(key);
         });
+        const dropped = new Set(
+          fields.map(({ key }) => key).filter((key) => !appended.has(key)),
+        );
+        const kept = (field: icd.FieldKey) => !dropped.has(field);
         for (const { record, read, fields: keys } of bindings) {
           const path = pathOf(record).messages[read].bindings;
           ctx.set(path, [
             ...ctx.get(path).value,
-            ...keys.map((field) => icd.readBindingZ.parse({ field })),
+            ...keys.filter(kept).map((field) => icd.readBindingZ.parse({ field })),
           ]);
         }
         for (const { record, read } of reads) {
           const path = pathOf(record).messages;
-          ctx.set(path, [...ctx.get(path).value, read]);
+          const bound = read.bindings.filter(({ field }) => kept(field));
+          ctx.set(path, [...ctx.get(path).value, { ...read, bindings: bound }]);
         }
       }
     });
