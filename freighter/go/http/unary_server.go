@@ -95,7 +95,6 @@ type unaryServer[RQ, RS freighter.Payload] struct {
 	unaryServerOptions
 	errs   *errors.Codec
 	handle freighter.UnaryHandler[RQ, RS]
-	path   string
 	freighter.MiddlewareCollector
 }
 
