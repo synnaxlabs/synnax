@@ -432,12 +432,7 @@ func BootupCore(
 		EmbeddedDriverDisabled: !cfg.driverEnabled() || !driver.Bundled(),
 	})
 	if err == nil {
-		lifetimes.Go(
-			distributionLife,
-			"service",
-			serviceLayer.Run,
-			func(context.Context) error { return serviceLayer.Close() },
-		)
+		lifetimes.Go(distributionLife, "service", serviceLayer.Run, serviceLayer.Close)
 	}
 	if !ok(err, nil) {
 		return err
@@ -496,6 +491,14 @@ func BootupCore(
 		return err
 	}
 
+	// The framer drops a command sent before the Driver takes commands.
+	select {
+	case <-serviceLayer.Driver.Ready():
+	case <-stop.Done():
+		return nil
+	case <-lifetimes.Failed():
+		return nil
+	}
 	rootServer, err := server.Serve(
 		server.Config{
 			Branches: []server.Branch{

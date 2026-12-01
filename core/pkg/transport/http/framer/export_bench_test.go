@@ -74,7 +74,7 @@ func openExport(b *testing.B, samples int) (apiframer.ReadResponse, func()) {
 		},
 	}
 	return res, func() {
-		if err := layer.Close(); err != nil {
+		if err := layer.Close(ctx); err != nil {
 			b.Error(err)
 		}
 		if err := node.Close(); err != nil {

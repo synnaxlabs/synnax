@@ -41,6 +41,7 @@
 #include "core/pkg/transport/grpc/ni/chassis/chassis.pb.h"
 #include "core/pkg/transport/grpc/ni/device/device.grpc.pb.h"
 #include "core/pkg/transport/grpc/ni/device/device.pb.h"
+#include "core/pkg/transport/grpc/opcua/server/server.grpc.pb.h"
 #include "core/pkg/transport/grpc/rack/rack.grpc.pb.h"
 #include "core/pkg/transport/grpc/rack/rack.pb.h"
 #include "core/pkg/transport/grpc/ranger/ranger.grpc.pb.h"
@@ -243,6 +244,14 @@ Transport::Transport(
         grpc::ethercat_slave::DeleteRequest,
         google::protobuf::Empty,
         grpc::ethercat_slave::EtherCATSlaveDeleteService>>(pool, base_target);
+    this->opcua_server_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        ::api::opcua_server::pb::RetrieveRequest,
+        ::api::opcua_server::pb::RetrieveResponse,
+        grpc::opcua_server::OPCUAServerRetrieveService>>(pool, base_target);
+    this->opcua_server_dispatch = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::opcua_server::DispatchRequest,
+        grpc::opcua_server::DispatchResponse,
+        grpc::opcua_server::OPCUAServerDispatchService>>(pool, base_target);
     this->control_retrieve = std::make_shared<freighter::grpc::UnaryClient<
         grpc::control::RetrieveRequest,
         grpc::control::RetrieveResponse,
@@ -362,6 +371,8 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     ethercat_slave_retrieve->use(mw);
     ethercat_slave_dispatch->use(mw);
     ethercat_slave_delete->use(mw);
+    opcua_server_retrieve->use(mw);
+    opcua_server_dispatch->use(mw);
     control_retrieve->use(mw);
     status_retrieve->use(mw);
     status_set->use(mw);

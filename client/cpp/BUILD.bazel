@@ -41,6 +41,8 @@ cc_library(
         "//client/cpp/ni:client",
         "//client/cpp/ni/chassis",
         "//client/cpp/ni/device",
+        "//client/cpp/opcua:client",
+        "//client/cpp/opcua/server",
         "//client/cpp/rack",
         "//client/cpp/ranger",
         "//client/cpp/secret",

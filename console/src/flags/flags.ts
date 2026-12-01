@@ -29,7 +29,8 @@ export const compare =
 // their typed tables. Turns on when the Driver writes them.
 export const typedNIDevices = false;
 // Owner: Patrick Dotson. Umbrella: SY-5127. Removed in 0.63. Reads and writes OPC UA
-// servers in their typed table. Turns on when the Driver reads them.
+// servers in their typed table. Turns on when the Driver reads them and the device tree
+// lists them, since an edit from the tree opens the typed form.
 export const typedOPCUAServers = false;
 // Owner: Patrick Dotson. Umbrella: SY-5127. Removed in 0.63. Reads MQTT brokers from
 // their typed table. Turns on when the Console switches MQTT over.
@@ -43,6 +44,9 @@ export const typedSiftEnvironments = false;
 // Owner: Patrick Dotson. Umbrella: SY-5127. Removed in 0.63. Reads and writes HTTP
 // servers in their typed table. Turns on when the Driver reads them.
 export const typedHTTPServers = false;
+// Owner: Patrick Dotson. Umbrella: SY-5127. Removed in 0.63. Reads EtherCAT masters and
+// slaves from their typed tables. Turns on when the Driver writes them.
+export const typedEtherCATDevices = false;
 // Owner: Emiliano Bonilla. Umbrella: SY-6757. Removed in 0.64.
 export const symbolMotion = IS_DEV || import.meta.env.VITE_FLAGS_ENABLED === "true";
 // Owner: Emiliano Bonilla. Umbrella: SY-6323. Removed in 0.64.

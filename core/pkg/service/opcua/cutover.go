@@ -326,7 +326,7 @@ func (m move) credentials(
 			Base: secret.Base{Name: d.Name + " password"},
 		}}
 		if err := m.cfg.Secret.NewWriter(m.tx).
-			Set(ctx, &s, []byte(c.Password)); err != nil {
+			Create(ctx, &s, []byte(c.Password)); err != nil {
 			return errors.Wrapf(err, "password of device %s", d.Key)
 		}
 		auth.Password = new(s.Base().Key)

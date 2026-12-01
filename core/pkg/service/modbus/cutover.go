@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	"github.com/synnaxlabs/x/errors"
@@ -58,9 +59,15 @@ type legacyRequests struct {
 	DelayMs            int64  `json:"delay_ms"`
 }
 
+type legacyChannels struct {
+	Channels map[string]channel.Key `json:"channels"`
+}
+
 type legacyProperties struct {
 	Connection legacyConnection `json:"connection"`
 	Requests   legacyRequests   `json:"requests"`
+	Read       legacyChannels   `json:"read"`
+	Write      legacyChannels   `json:"write"`
 }
 
 func newLegacyProperties() legacyProperties {
@@ -81,9 +88,9 @@ func newLegacyProperties() legacyProperties {
 }
 
 // legacyMigration moves each Modbus device of the legacy device table into the server
-// table, under device.TypedKey of its key. Each moved device keeps its status. A device
-// whose properties do not decode or whose server is invalid is quarantined. Every
-// Modbus device leaves the legacy table.
+// table, under device.TypedKey of its key, and its channels into bindings. Each moved
+// device keeps its status. A device whose properties do not decode or whose server is
+// invalid is quarantined. Every Modbus device leaves the legacy table.
 func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 	return migrate.New(
 		"v63_modbus_typed_servers",
@@ -101,13 +108,17 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 				Exec(ctx, tx); err != nil {
 				return err
 			}
-			m := move{cfg: cfg, svc: s, tx: tx, ins: ins}
+			overrides, err := taskOverrides(ctx, tx)
+			if err != nil {
+				return err
+			}
+			m := move{cfg: cfg, svc: s, tx: tx, ins: ins, overrides: overrides}
 			w := cfg.Legacy.NewWriter(tx)
 			for _, d := range rows {
-				if err := m.run(ctx, d); err != nil {
+				if err = m.run(ctx, d); err != nil {
 					return err
 				}
-				if err := w.Delete(ctx, d.Key); err != nil {
+				if err = w.Delete(ctx, d.Key); err != nil {
 					return err
 				}
 			}
@@ -117,10 +128,11 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 }
 
 type move struct {
-	cfg ServiceConfig
-	svc *Service
-	tx  gorp.Tx
-	ins alamos.Instrumentation
+	cfg       ServiceConfig
+	svc       *Service
+	tx        gorp.Tx
+	ins       alamos.Instrumentation
+	overrides map[device.Key]map[location]overrideSet
 }
 
 func (m move) run(ctx context.Context, d device.Device) error {
@@ -153,9 +165,12 @@ func (m move) run(ctx context.Context, d device.Device) error {
 			zap.String("name", d.Name),
 		)
 	}
-	return device.CarryStatus[server.StatusDetails](
+	if err = device.CarryStatus[server.StatusDetails](
 		ctx, m.tx, m.cfg.Status, d.Key, server.ResourceID(next.Key),
-	)
+	); err != nil {
+		return err
+	}
+	return m.bind(ctx, d, p, next.Key)
 }
 
 // newServer converts the legacy device d with properties p into a server with no

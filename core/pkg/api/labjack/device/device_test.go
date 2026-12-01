@@ -296,6 +296,59 @@ var _ = Describe("Service", func() {
 			),
 		)
 
+		It("Should page by name in both directions, ignoring case", func(
+			ctx SpecContext,
+		) {
+			prefix := uuid.New().String()
+			named := func(name string) device.Key {
+				GinkgoHelper()
+				return createDevice(
+					ctx,
+					func(d *device.Device) { d.Name = prefix + name },
+				).Key
+			}
+			beta := named("Beta")
+			alpha := named("alpha")
+			gamma := named("gamma")
+			grantRetrieve(ctx)
+			page := func(order apidevice.Order) []device.Key {
+				GinkgoHelper()
+				var (
+					keys  []device.Key
+					after *apidevice.Cursor
+				)
+				for {
+					res := MustSucceed(retrieve(
+						testutil.AuthedCtx(ctx, u),
+						apidevice.RetrieveRequest{
+							Where: &device.Where{Name: &filter.String{
+								In: []string{
+									prefix + "Beta",
+									prefix + "alpha",
+									prefix + "gamma",
+								},
+							}},
+							Order: &order,
+							After: after,
+							Limit: new(uint32(1)),
+						},
+					))
+					if len(res.Devices) == 0 {
+						return keys
+					}
+					last := res.Devices[len(res.Devices)-1]
+					keys = append(keys, last.Key)
+					after = &apidevice.Cursor{Key: last.Key, Name: &last.Name}
+				}
+			}
+			Expect(page(apidevice.Order{Field: apidevice.OrderFieldName})).
+				To(Equal([]device.Key{alpha, beta, gamma}))
+			Expect(page(apidevice.Order{
+				Field:      apidevice.OrderFieldName,
+				Descending: true,
+			})).To(Equal([]device.Key{gamma, beta, alpha}))
+		})
+
 		It("Should reject a named device when retrieve is not granted", func(
 			ctx SpecContext,
 		) {
@@ -324,7 +377,7 @@ var _ = Describe("Service", func() {
 			))
 			Expect(res.Devices).To(HaveLen(1))
 			Expect(res.Devices[0].Key).To(Equal(d.Key))
-			Expect(res.Devices[0].Status.Message).To(Equal("Status unknown"))
+			Expect(res.Devices[0].Status.Message).To(Equal("Waiting for the Driver"))
 		})
 
 		It("Should filter by model", func(ctx SpecContext) {

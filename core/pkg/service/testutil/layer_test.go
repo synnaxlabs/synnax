@@ -36,7 +36,7 @@ var _ = Describe("Layer", func() {
 	Describe("OpenLayer", func() {
 		It("should open a covered layer", func(ctx SpecContext) {
 			node := disttestutil.NewNode(ctx)
-			layer := MustOpen(testutil.OpenLayer(ctx, node))
+			layer := MustOpenContext(testutil.OpenLayer(ctx, node))
 			Expect(layer.License.Retrieve().State).To(Equal(license.StateOk))
 		})
 	})

@@ -158,15 +158,6 @@ func (e *env) createFile(
 	return s
 }
 
-// fileOn returns the file secret s, moved to the rack r.
-func (e *env) fileOn(s secret.Secret, r rack.Key) secret.Secret {
-	GinkgoHelper()
-	file, ok := s.Variant.(secret.FileSecret)
-	Expect(ok).To(BeTrue())
-	file.Rack = r
-	return secret.Secret{Variant: file}
-}
-
 // write runs fn with a writer on a new transaction.
 func (e *env) write(ctx context.Context, fn func(secret.Writer) error) error {
 	return e.db.WithTx(ctx, func(tx gorp.Tx) error { return fn(e.svc.NewWriter(tx)) })
@@ -335,7 +326,7 @@ var _ = Describe("Service", func() {
 					Variant: secret.StoredSecret{Base: secret.Base{Name: "Created"}},
 				}
 				Expect(e.write(ctx, func(w secret.Writer) error {
-					if err := w.Set(ctx, &created, []byte("c")); err != nil {
+					if err := w.Create(ctx, &created, []byte("c")); err != nil {
 						return err
 					}
 					if err := w.Rename(ctx, renamed.Base().Key, "After"); err != nil {
