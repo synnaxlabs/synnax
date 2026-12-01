@@ -20,7 +20,24 @@ from synnax import rack as rack_, secret, status as status_, tls
 from synnax.resource import ID
 from x import filter, net, validate
 
+ORDER_FIELD_NAME: Literal["name"] = "name"
+
+
+OrderField = Literal["name"]
+
 Key: TypeAlias = UUID
+
+
+class Order(BaseModel):
+    """Is a sort of environments.
+
+    Attributes:
+        field: Is the field to sort by. Records with equal values sort by key.
+        descending: Sorts from the greatest value to the least.
+    """
+
+    field: OrderField
+    descending: bool = False
 
 
 class PlaintextTransport(BaseModel):
@@ -100,9 +117,12 @@ class Cursor(BaseModel):
 
     Attributes:
         key: Is the key of the environment at the position.
+        name: Is the name of the environment at the position, when the order sorts by
+            it.
     """
 
     key: Key
+    name: str | None = None
 
 
 Status: TypeAlias = status_.Status[StatusDetails]
@@ -115,6 +135,7 @@ class RetrieveRequest(BaseModel):
         where: Selects the environments to retrieve. An absent where selects all of
             them.
         search_term: Keeps the environments that match the term, closest match first.
+        order: Sorts the environments. An absent order sorts them by key.
         after: Starts the environments strictly past this position in their order.
         limit: Is the most environments to return.
         include_status: Includes the status of each record.
@@ -124,6 +145,7 @@ class RetrieveRequest(BaseModel):
 
     where: Where | None = None
     search_term: str = ""
+    order: Order | None = None
     after: Cursor | None = None
     limit: int | None = Field(default=None, ge=0, le=4294967295)
     include_status: bool = False

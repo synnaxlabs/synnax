@@ -63,10 +63,10 @@ func (u *Update) Undo(ctx context.Context, cause error) error {
 	}
 	if err := u.backups.undo(u.backup, u.To, u.backups.Restore); err != nil {
 		return errors.Newf(
-			"Update to Core %s failed: %v. The undo of the update also failed: %v",
+			"Update to Core %s failed: %s. The undo of the update also failed: %s",
 			u.To,
-			cause,
-			err,
+			cause.Error(),
+			err.Error(),
 		)
 	}
 	return failedUpdateError(u.To, u.From, cause)

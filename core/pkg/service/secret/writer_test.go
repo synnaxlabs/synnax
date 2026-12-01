@@ -42,6 +42,29 @@ var _ = Describe("Writer", func() {
 		return string(MustSucceed(e.svc.Reveal(ctx, e.db, key))[key])
 	}
 
+	Describe("Create", func() {
+		It("Should refuse a key that exists", func(ctx SpecContext) {
+			s := e.createStored(ctx, "Password", "hunter2")
+			again := secret.Secret{Variant: secret.StoredSecret{
+				Base: secret.Base{Key: s.Base().Key, Name: "Other"},
+			}}
+			Expect(e.write(ctx, func(w secret.Writer) error {
+				return w.Create(ctx, &again, []byte("other"))
+			})).To(MatchError(validate.ErrValidation))
+			Expect(e.retrieve(ctx, s.Base().Key).Base().Name).To(Equal("Password"))
+			Expect(reveal(ctx, s.Base().Key)).To(Equal("hunter2"))
+		})
+		It("Should give a secret without a key a new one", func(ctx SpecContext) {
+			s := secret.Secret{Variant: secret.StoredSecret{
+				Base: secret.Base{Name: "Token"},
+			}}
+			Expect(e.write(ctx, func(w secret.Writer) error {
+				return w.Create(ctx, &s, []byte("abc"))
+			})).To(Succeed())
+			Expect(reveal(ctx, s.Base().Key)).To(Equal("abc"))
+		})
+	})
+
 	Describe("Set", func() {
 		It(
 			"Should give a stored secret a key and encrypt its value",

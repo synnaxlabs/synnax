@@ -42,13 +42,12 @@ Device struct {
         @validate required
     }
     serial         string?                            {
-        @doc value           """
+        @doc value    """
             is the serial number of the device. Absent on simulated hardware.
         """
         @filter
         @index unique
         @patch
-        @validate min_length 1
     }
     resource_name  string                             {
         @doc value         """
@@ -559,32 +558,26 @@ Hardware struct {
         @validate gt     0
     }
     ai_max_single_channel_rate telem.Rate?            {
-        @doc value       """
+        @doc value """
             is the highest analog input sample rate of one channel. Absent when the
             device does not support the attribute.
         """
-        @ts type         "number"
-        @validate finite
-        @validate gt     0
+        @ts type   "number"
     }
     ai_max_multi_channel_rate  telem.Rate?            {
-        @doc value       """
+        @doc value """
             is the highest analog input sample rate of the device. A task with several
             channels divides it by the channel count. Absent when the device does not
             support the attribute.
         """
-        @ts type         "number"
-        @validate finite
-        @validate gt     0
+        @ts type   "number"
     }
     ao_max_rate                telem.Rate?            {
-        @doc value       """
+        @doc value """
             is the highest analog output sample rate. Absent when the device does not
             support the attribute.
         """
-        @ts type         "number"
-        @validate finite
-        @validate gt     0
+        @ts type   "number"
     }
     ai_voltage_ranges          spatial.ClosedBounds[] = [] {
         @doc value "are the analog input voltage ranges of the device."
