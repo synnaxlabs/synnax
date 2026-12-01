@@ -296,20 +296,16 @@ func readAndFormat(ctx context.Context, r *Result, opts Options, workers int) er
 func analyze(r *Result, loader analyzer.FileLoader) {
 	// The loader already overlays the canonical in-memory bytes (formatted sources plus
 	// merged live projections), so analysis sees exactly what sync would write to disk.
-	table, diag := analyzer.Analyze(r.Schemas, loader)
+	var rules analyzer.ApplyRules
+	if r.Versions != nil {
+		rules = r.Versions.ApplyRules
+	}
+	table, diag := analyzer.Analyze(r.Schemas, loader, rules)
 	if diag != nil {
 		r.Diagnostics.Combine(diag)
 	}
 	if !r.Diagnostics.Ok() {
 		return
-	}
-	if r.Versions != nil {
-		if err := versions.ApplyRules(table, r.Versions, r.Diagnostics); err != nil {
-			r.Diagnostics.Add(diagnostics.Errorf(nil, "%v", err))
-		}
-		if !r.Diagnostics.Ok() {
-			return
-		}
 	}
 	r.Resolutions = table
 }

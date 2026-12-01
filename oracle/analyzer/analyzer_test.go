@@ -7078,7 +7078,7 @@ var _ = Describe("Analyze", func() {
 				name string
 			}
 		`)
-		table, diag := analyzer.Analyze([]string{"label", "ranger"}, loader)
+		table, diag := analyzer.Analyze([]string{"label", "ranger"}, loader, nil)
 		Expect(diag.Ok()).To(BeTrue())
 		Expect(table.MustGet("label.Label").Name).To(Equal("Label"))
 		Expect(table.MustGet("ranger.Range").Name).To(Equal("Range"))
@@ -7090,7 +7090,7 @@ var _ = Describe("Analyze", func() {
 				key uuid @key
 			}
 		`)
-		table, diag := analyzer.Analyze([]string{"label", "label.oracle"}, loader)
+		table, diag := analyzer.Analyze([]string{"label", "label.oracle"}, loader, nil)
 		Expect(diag.Ok()).To(BeTrue())
 		Expect(table.MustGet("label.Label").Name).To(Equal("Label"))
 	})
@@ -7116,20 +7116,20 @@ var _ = Describe("Analyze", func() {
 				key
 			}
 		`)
-		table, diag := analyzer.Analyze([]string{"schemas/synnax/color"}, loader)
+		table, diag := analyzer.Analyze([]string{"schemas/synnax/color"}, loader, nil)
 		Expect(diag.Ok()).To(BeTrue(), diag.String())
 		Expect(table.MustGet("color.RetrieveRequest").FilePath).
 			To(Equal("schemas/synnax/color.oracle"))
 	})
 
 	It("Should report a load failure under the requested file", func() {
-		Expect(analyzer.Analyze([]string{"missing"}, loader)).Error().
+		Expect(analyzer.Analyze([]string{"missing"}, loader, nil)).Error().
 			To(MatchError(ContainSubstring("failed to load file")))
 	})
 
 	It("Should report parse errors under the loaded file path", func() {
 		loader.Add("broken", "Label struct {{{{")
-		table, diag := analyzer.Analyze([]string{"broken"}, loader)
+		table, diag := analyzer.Analyze([]string{"broken"}, loader, nil)
 		Expect(table).To(BeNil())
 		Expect(diag.Ok()).To(BeFalse())
 		var files []string

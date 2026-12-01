@@ -38,12 +38,12 @@ var _ = Describe("ApplyRules", func() {
 		GinkgoHelper()
 		write("schemas/synnax/channel.oracle", live)
 		loader := analyzer.NewStandardFileLoader(root)
-		table, diag := analyzer.Analyze([]string{"schemas/synnax/channel"}, loader)
-		Expect(diag.Ok()).To(BeTrue(), diag.String())
 		r := versions.NewResolver(MustSucceed(versions.Discover(root)), loader)
-		diag = diagnostics.NewFiles()
-		Expect(versions.ApplyRules(table, r, diag)).To(Succeed())
-		return table, diag
+		return analyzer.Analyze(
+			[]string{"schemas/synnax/channel"},
+			loader,
+			r.ApplyRules,
+		)
 	}
 
 	field := func(t resolution.Type, name string) resolution.Field {
@@ -111,8 +111,53 @@ Channel struct extends Parent {
 		By("Keeping a live rule where the version file states none")
 		Expect(*validation.Parse(field(channel, "tag").Domains["validate"]).MaxLength).
 			To(BeEquivalentTo(8))
-		By("Leaving out a rule the version file inherits")
-		Expect(field(channel, "rate").Domains).ToNot(HaveKey("validate"))
+		By("Giving an override its parent's version rule, as a live rule would")
+		Expect(*validation.Parse(field(channel, "rate").Domains["validate"]).Min).
+			To(Equal(validation.Number{Int: 1, IsInt: true}))
+	})
+
+	It("Should check a live rule against the rules of its version file", func() {
+		_, diag := apply(`Name = string
+
+Parent struct {
+    rate uint32
+}
+
+Channel struct extends Parent {
+    name Name {
+        @go validate pattern "^[a-z]+$"
+    }
+    rate = 5
+    port uint16
+    tag  string
+}
+`)
+		Expect(diag.Ok()).To(BeFalse())
+		Expect(diag.String()).To(ContainSubstring(
+			"channel.Channel.name has both a @validate and a @go validate pattern rule",
+		))
+	})
+
+	It("Should expand a live pattern reference to a version file pattern", func() {
+		table, diag := apply(`Name = string
+
+Parent struct {
+    rate uint32
+}
+
+Channel struct extends Parent {
+    name Name
+    rate = 5
+    port uint16
+    tag  string {
+        @validate pattern "^{Name}-[0-9]$"
+    }
+}
+`)
+		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		tag := field(table.MustGet("channel.Channel"), "tag")
+		Expect(*validation.Parse(tag.Domains["validate"]).Pattern).
+			To(Equal("^(?:[a-z]+)-[0-9]$"))
 	})
 
 	It("Should reject a live rule where the version file states rules", func() {

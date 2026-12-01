@@ -12,6 +12,7 @@ package versions
 import (
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/oracle/resolution"
@@ -19,50 +20,48 @@ import (
 )
 
 // ApplyRules gives each live declaration, struct field, and inline union variant field
-// of a current surface the validation rules that its version files state on it, so
-// every generator reads the rules the version package checks. Rules copied from a
-// mixin through extends do not count; rules a patch carries from an earlier version of
-// the same declaration do. It reports an error for a live @validate on a member whose
-// version files state rules.
-func ApplyRules(table *resolution.Table, r *Resolver, diag *diagnostics.Files) error {
-	for _, livePath := range slices.Sorted(maps.Keys(r.Chains())) {
-		chain := r.Chains()[livePath]
-		if len(chain.Numbers) == 0 {
+// that filePath declares the validation rules that its version files state on it, so
+// every later pass and generator reads the rules the version package checks. Rules
+// copied from a mixin through extends do not count; rules a patch carries from an
+// earlier version of the same declaration do. It reports an error for a live @validate
+// on a member whose version files state rules.
+func (r *Resolver) ApplyRules(
+	table *resolution.Table, filePath string, diag *diagnostics.Files,
+) error {
+	livePath := strings.TrimSuffix(filePath, ".oracle")
+	chain, ok := r.Chains()[livePath]
+	if !ok || len(chain.Numbers) == 0 {
+		return nil
+	}
+	ended, err := r.Ended(livePath)
+	if err != nil || ended {
+		return err
+	}
+	surf, err := r.Surface(livePath, chain.Current())
+	if err != nil {
+		return err
+	}
+	for _, t := range table.Types {
+		def, ok := surf[t.Name]
+		if !ok || t.FilePath != filePath {
 			continue
 		}
-		ended, err := r.Ended(livePath)
+		definer, err := r.File(livePath, def.Version)
 		if err != nil {
 			return err
 		}
-		if ended {
-			continue
-		}
-		surf, err := r.Surface(livePath, chain.Current())
+		owners, err := declarations(r, chain, t.Name)
 		if err != nil {
 			return err
 		}
-		for _, t := range table.Types {
-			def, ok := surf[t.Name]
-			if !ok || t.FilePath != livePath+".oracle" {
-				continue
-			}
-			definer, err := r.File(livePath, def.Version)
-			if err != nil {
-				return err
-			}
-			owners, err := declarations(r, chain, t.Name)
-			if err != nil {
-				return err
-			}
-			a := ruleApplier{
-				table:   table,
-				diag:    diag,
-				file:    t.FilePath,
-				version: chain.FilePath(def.Version) + ".oracle",
-				owners:  owners,
-			}
-			a.applyType(t.Name, t, def.Type, definer.Table)
+		a := ruleApplier{
+			table:   table,
+			diag:    diag,
+			file:    filePath,
+			version: chain.FilePath(def.Version) + ".oracle",
+			owners:  owners,
 		}
+		a.applyType(t.Name, t, def.Type, definer.Table)
 	}
 	return nil
 }
