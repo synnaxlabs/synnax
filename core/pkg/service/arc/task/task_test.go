@@ -4283,7 +4283,7 @@ var _ = Describe("Task", Ordered, func() {
 					newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
 				)
 				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				defer func() { Expect(t.Stop(true)).To(Succeed()) }()
+				defer func() { Expect(t.Stop()).To(Succeed()) }()
 				// The task compiled the channel as int8, and a channel change does not
 				// recompile it.
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -5043,7 +5043,7 @@ START => main
 				newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
 			)
 			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-			DeferCleanup(func() { Expect(t.Stop(false)).To(Succeed()) })
+			DeferCleanup(func() { Expect(t.Stop()).To(Succeed()) })
 			responses, stop := openTestStreamer(ctx, channel.Keys{out.Key()}, 10)
 			DeferCleanup(stop)
 			time.Sleep(20 * time.Millisecond)
@@ -5145,7 +5145,7 @@ START => main
 			time.Sleep(20 * time.Millisecond)
 			t := newTask(ctx, newTextFactory(ctx, prog))
 			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-			DeferCleanup(func() { Expect(t.Stop(false)).To(Succeed()) })
+			DeferCleanup(func() { Expect(t.Stop()).To(Succeed()) })
 			got := received(responses, out)
 			Expect(got.DataType).To(Equal(telem.JSONT))
 			Expect(got.Data).To(Equal(telem.NewSeriesV("{}").Data))
@@ -5167,7 +5167,7 @@ START => main
 			time.Sleep(20 * time.Millisecond)
 			t := newTask(ctx, newTextFactory(ctx, prog))
 			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-			DeferCleanup(func() { Expect(t.Stop(false)).To(Succeed()) })
+			DeferCleanup(func() { Expect(t.Stop()).To(Succeed()) })
 			got := received(responses, out)
 			Expect(got.DataType).To(Equal(telem.UUIDT))
 			Expect(got.Data).To(Equal(telem.NewSeriesV(id).Data))
@@ -5198,7 +5198,7 @@ START => main
 					newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
 				)
 				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				DeferCleanup(func() { Expect(t.Stop(false)).To(Succeed()) })
+				DeferCleanup(func() { Expect(t.Stop()).To(Succeed()) })
 				Eventually(func(g Gomega) {
 					var stat task.Status
 					g.Expect(statusSvc.NewRetrieve[task.StatusDetails]().
@@ -5248,7 +5248,7 @@ START => main
 					newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
 				)
 				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				DeferCleanup(func() { Expect(t.Stop(false)).To(Succeed()) })
+				DeferCleanup(func() { Expect(t.Stop()).To(Succeed()) })
 				written := map[channel.Key]telem.Series{}
 				Eventually(func(g Gomega) {
 					var res framer.StreamerResponse
