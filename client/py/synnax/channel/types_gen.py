@@ -110,6 +110,8 @@ class Where(BaseModel):
         built_in: Matches the built-in channels, or every other channel when false.
         virtual: Matches virtual channels that are not calculated, or every other
             channel when false.
+        path: Matches the channels at full paths: the names of the folders from the top,
+            then the channel's name, joined by '.'.
         groups: Matches the channels in any of the given groups.
         grouped: Matches the channels in a group, or in no group when false.
     """
@@ -126,6 +128,7 @@ class Where(BaseModel):
     is_index: filter.Bool | None = None
     built_in: filter.Bool | None = None
     virtual: bool | None = None
+    path: filter.Set[str] | None = None
     groups: list[group_.Key] | None = None
     grouped: bool | None = None
 
@@ -150,6 +153,7 @@ WhereInput = TypedDict(
         "is_index": filter.BoolInput,
         "built_in": filter.BoolInput,
         "virtual": bool,
+        "path": filter.SetInput[str],
         "groups": group_.Key | list[group_.Key],
         "grouped": bool,
     },
@@ -213,6 +217,9 @@ class Payload(BaseModel):
         uses: Are the records that read or write the channel and that the caller can
             retrieve, filled only when a retrieve request asks for them. A task config
             shows as its task.
+        path: Is the names of the channel's folders from the top, then its name, joined
+            by '.'. It is filled only when a retrieve request asks for it, and only when
+            the caller can retrieve every folder on it.
     """
 
     key: Key = Field(default=Key(0), ge=0, le=4294967295)
@@ -229,6 +236,7 @@ class Payload(BaseModel):
     status: Status | None = None
     group: group_.Key | None = None
     uses: list[Use] | None = None
+    path: str | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -246,6 +254,7 @@ class RetrieveRequest(BaseModel):
         limit: Is the most channels to return.
         include_status: Includes the status of each record.
         include_uses: Includes the uses of each record.
+        include_path: Includes the path of each record.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -257,6 +266,7 @@ class RetrieveRequest(BaseModel):
     limit: int | None = Field(default=None, ge=0, le=4294967295)
     include_status: bool = False
     include_uses: bool = False
+    include_path: bool = False
 
 
 class New(BaseModel):
@@ -289,6 +299,9 @@ class New(BaseModel):
         uses: Are the records that read or write the channel and that the caller can
             retrieve, filled only when a retrieve request asks for them. A task config
             shows as its task.
+        path: Is the names of the channel's folders from the top, then its name, joined
+            by '.'. It is filled only when a retrieve request asks for it, and only when
+            the caller can retrieve every folder on it.
     """
 
     key: Key = Field(default=Key(0), ge=0, le=4294967295)
@@ -305,6 +318,7 @@ class New(BaseModel):
     status: Status | None = Field(default=None, exclude=True)
     group: group_.Key | None = None
     uses: list[Use] | None = Field(default=None, exclude=True)
+    path: str | None = Field(default=None, exclude=True)
 
     @_override
     def __hash__(self) -> int:
