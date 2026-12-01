@@ -351,9 +351,10 @@ var _ = Describe("Time", func() {
 		for iter.Next(2 * telem.Second) {
 			fr := iter.Value()
 			for _, s := range fr.Get(data.Key()).Series {
-				Expect(fr.Get(index.Key()).Series).To(ContainElement(
-					HaveField("AlignmentBounds()", Equal(s.AlignmentBounds())),
-				))
+				Expect(fr.Get(index.Key()).Series).To(ContainElement(WithTransform(
+					telem.Series.AlignmentBounds,
+					Equal(s.AlignmentBounds()),
+				)))
 				timed++
 			}
 		}
