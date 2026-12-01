@@ -20,35 +20,38 @@ import (
 
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/http"
 )
 
-// Codec is a JSON implementation of http.FileCodec with compact encoding.
+// Codec is a Coder with compact encoding.
 var Codec = NewCodec()
 
-type codec struct {
+// Coder encodes and decodes JSON for HTTP bodies and files.
+type Coder struct {
 	trailingNewline bool
 	opts            json.Options
 }
 
-// NewCodec returns a JSON implementation of http.FileCodec configured with the given
-// options. Indented output also ends in a newline.
-func NewCodec(opts ...json.Options) http.FileCodec {
+// NewCodec returns a Coder configured with the given options. Indented output also
+// ends in a newline.
+func NewCodec(opts ...json.Options) *Coder {
 	joined := json.JoinOptions(opts...)
 	indent, _ := json.GetOption(joined, jsontext.WithIndent)
-	return &codec{opts: joined, trailingNewline: indent != ""}
+	return &Coder{opts: joined, trailingNewline: indent != ""}
 }
 
-func (*codec) ContentType() string { return "application/json" }
+// ContentType returns the HTTP content type of JSON.
+func (*Coder) ContentType() string { return "application/json" }
 
-func (c *codec) Decode(data []byte, value any) error {
+// Decode implements encoding.Decoder.
+func (c *Coder) Decode(data []byte, value any) error {
 	if err := json.Unmarshal(data, value, c.opts); err != nil {
 		return encoding.SugarDecodingError(value, describe(err))
 	}
 	return nil
 }
 
-func (c *codec) DecodeStream(r io.Reader, value any) error {
+// DecodeStream implements encoding.Decoder.
+func (c *Coder) DecodeStream(r io.Reader, value any) error {
 	dec := jsontext.NewDecoder(r, c.opts)
 	if err := json.UnmarshalDecode(dec, value, c.opts); err != nil {
 		return encoding.SugarDecodingError(value, describe(err))
@@ -104,7 +107,8 @@ func kindName(k jsontext.Kind) string {
 	}
 }
 
-func (c *codec) Encode(value any) ([]byte, error) {
+// Encode implements encoding.Encoder.
+func (c *Coder) Encode(value any) ([]byte, error) {
 	b, err := json.Marshal(value, c.opts)
 	if err != nil {
 		return nil, encoding.SugarEncodingError(value, err)
@@ -115,7 +119,8 @@ func (c *codec) Encode(value any) ([]byte, error) {
 	return b, nil
 }
 
-func (c *codec) EncodeStream(w io.Writer, value any) error {
+// EncodeStream implements encoding.Encoder.
+func (c *Coder) EncodeStream(w io.Writer, value any) error {
 	if err := json.MarshalWrite(w, value, c.opts); err != nil {
 		return encoding.SugarEncodingError(value, err)
 	}
@@ -126,7 +131,8 @@ func (c *codec) EncodeStream(w io.Writer, value any) error {
 	return err
 }
 
-func (*codec) Extension() string { return ".json" }
+// Extension returns the file extension of JSON, leading dot included.
+func (*Coder) Extension() string { return ".json" }
 
 // MarshalStringInt64To writes the int64 to enc as a JSON string.
 func MarshalStringInt64To(enc *jsontext.Encoder, n int64) error {

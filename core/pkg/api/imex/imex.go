@@ -24,7 +24,6 @@ import (
 	"github.com/synnaxlabs/x/encoding"
 	xjson "github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -36,7 +35,7 @@ const EncodingJSON = "JSON"
 // since an exported file is read by a person. Its output is deterministic, so
 // re-exporting an unchanged project rewrites the same bytes rather than a spurious
 // diff.
-var JSONCodec http.FileCodec = xjson.NewCodec(
+var JSONCodec = xjson.NewCodec(
 	jsontext.WithIndent("  "),
 	json.Deterministic(true),
 )
