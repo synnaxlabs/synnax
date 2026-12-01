@@ -412,7 +412,10 @@ var _ = Describe("Dispatch", func() {
 				Expect(dispatch(
 					AuthedCtx(ctx, u),
 					apiranger.DispatchRequest{Key: r.Key, Actions: insert(uuid.New())},
-				)).Error().To(HaveOccurred())
+				)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("does not exist")),
+				))
 				Expect(retrieveRange(ctx, r.Key).Labels).To(BeEmpty())
 			},
 		)
@@ -428,10 +431,12 @@ var _ = Describe("Dispatch", func() {
 				AuthedCtx(ctx, u),
 				apiranger.DispatchRequest{
 					Key: r.Key,
-					Actions: []ranger.Action{ranger.NewRemoveAction(ranger.RemovePayload{
-						Path: []string{"labels"},
-						Key:  l.Key.String(),
-					})},
+					Actions: []ranger.Action{
+						ranger.NewRemoveAction(ranger.RemovePayload{
+							Path: []string{"labels"},
+							Key:  l.Key.String(),
+						}),
+					},
 				},
 			))
 			Expect(retrieveRange(ctx, r.Key).Labels).To(BeEmpty())
