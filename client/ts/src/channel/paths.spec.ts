@@ -84,6 +84,18 @@ describe("channel paths", () => {
       ]);
     });
 
+    it("should fill the path of a channel on a retrieve that asks for its uses too", async () => {
+      const folder = await createFolder();
+      const ch = await createChannel(folder);
+      const later = await connectLater();
+      const [res] = await later.channels.retrieve({
+        where: { key: { in: [ch.key] } },
+        includePath: true,
+        includeUses: true,
+      });
+      expect(res.path).toEqual(`${folder.name}.${ch.name}`);
+    });
+
     it("should leave the path absent on a retrieve that does not ask for it", async () => {
       const folder = await createFolder();
       const ch = await createChannel(folder);
