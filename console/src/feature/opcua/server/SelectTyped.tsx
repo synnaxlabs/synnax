@@ -17,7 +17,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Device as PDevice, Flux, Location, Status } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import { NETWORK } from "@/feature/opcua/device/network";
+import { NETWORK } from "@/feature/opcua/server/Connect";
 import { CSS } from "@/platform/css";
 import type { Device } from "@/platform/device";
 

@@ -10,16 +10,15 @@
 import { NETWORK } from "@/feature/opcua/device/network";
 import { MAKE } from "@/feature/opcua/device/types";
 import { useConnectModal as useLegacyConnectModal } from "@/feature/opcua/device/useConnectModal";
-import { useConnectModal as useTypedConnectModal } from "@/feature/opcua/server/Connect";
-import { TYPED_SOURCE } from "@/feature/opcua/server/SelectTyped";
+import { Server } from "@/feature/opcua/server";
 import { FLAGS } from "@/flags";
 import { Device as PlatformDevice } from "@/platform/device";
 
 const EMPTY_CONTENT = "No OPC UA servers connected";
 
-const SOURCE = FLAGS.typedOPCUAServers ? TYPED_SOURCE : undefined;
+const SOURCE = FLAGS.typedOPCUAServers ? Server.TYPED_SOURCE : undefined;
 const useConnectModal = FLAGS.typedOPCUAServers
-  ? useTypedConnectModal
+  ? Server.useConnectModal
   : useLegacyConnectModal;
 
 const useConnect = (): PlatformDevice.SelectConnect => {
