@@ -105,6 +105,113 @@ var _ = Describe("Actions", func() {
 			To(Equal(server.UsernameAuth{Username: "op"}))
 	})
 
+	Describe("Server trust", func() {
+		cert := uuid.New()
+		pinned := server.ServerTrust{
+			Variant: server.PinnedServerTrust{Certificate: cert},
+		}
+		firstUse := server.ServerTrust{Variant: server.FirstUseServerTrust{}}
+		DescribeTable("Should refuse a path action that changes the trust",
+			func(trust server.ServerTrust, a server.Action) {
+				base.Connection.Security = signed(trust)
+				Expect(server.Reduce(base, a)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("changes only through a trust action")),
+				))
+			},
+			Entry("a set of the trust", firstUse, set(
+				[]string{"connection", "security", "server_trust"},
+				map[string]any{"type": "validation_disabled"},
+			)),
+			Entry("a set of the pinned certificate", pinned, set(
+				[]string{"connection", "security", "server_trust", "certificate"},
+				uuid.New(),
+			)),
+			Entry("a set of the security that holds the trust", pinned, set(
+				[]string{"connection", "security"},
+				map[string]any{
+					"mode":         "sign",
+					"policy":       "Basic256Sha256",
+					"server_trust": map[string]any{"type": "first_use"},
+				},
+			)),
+		)
+
+		It("Should keep the trust when a set changes the security type", func() {
+			base.Connection.Security = signed(pinned)
+			res := MustSucceed(server.Reduce(base, set(
+				[]string{"connection", "security"},
+				map[string]any{
+					"mode":   "sign_and_encrypt",
+					"policy": "Basic256Sha256",
+					"server_trust": map[string]any{
+						"type":        "pinned",
+						"certificate": cert,
+					},
+				},
+			)))
+			Expect(res.Connection.Security.Variant).
+				To(BeAssignableToTypeOf(server.SignAndEncryptSecurity{}))
+		})
+
+		It("Should secure a connection without security at first use", func() {
+			res := MustSucceed(server.Reduce(base, set(
+				[]string{"connection", "security"},
+				map[string]any{
+					"mode":         "sign",
+					"policy":       "Basic256Sha256",
+					"server_trust": map[string]any{"type": "first_use"},
+				},
+			)))
+			Expect(res.Connection.Security.Variant).
+				To(BeAssignableToTypeOf(server.SignSecurity{}))
+		})
+
+		It("Should refuse to secure a connection with a pinned certificate", func() {
+			Expect(server.Reduce(base, set(
+				[]string{"connection", "security"},
+				map[string]any{
+					"mode":   "sign",
+					"policy": "Basic256Sha256",
+					"server_trust": map[string]any{
+						"type":        "pinned",
+						"certificate": uuid.New(),
+					},
+				},
+			))).Error().To(
+				MatchError(ContainSubstring("changes only through a trust action")),
+			)
+		})
+
+		disabled := server.ServerTrust{
+			Variant: server.ValidationDisabledServerTrust{},
+		}
+		disable := server.NewDisableValidationAction(server.DisableValidationPayload{})
+		reset := server.NewResetTrustAction(server.ResetTrustPayload{})
+		DescribeTable("Should change the trust with a trust action",
+			func(from server.ServerTrust, a server.Action, to server.ServerTrust) {
+				base.Connection.Security = signed(from)
+				res := MustSucceed(server.Reduce(base, a))
+				Expect(res.Connection.Security).To(Equal(signed(to)))
+			},
+			Entry("disable validation at first use", firstUse, disable, disabled),
+			Entry("disable validation of a pin", pinned, disable, disabled),
+			Entry("reset a pin", pinned, reset, firstUse),
+			Entry("reset disabled validation", disabled, reset, firstUse),
+		)
+
+		DescribeTable("Should refuse a trust action on a connection without security",
+			func(a server.Action) {
+				Expect(server.Reduce(base, a)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("is not secured")),
+				))
+			},
+			Entry("disable validation", disable),
+			Entry("reset the trust", reset),
+		)
+	})
+
 	It("Should ignore a set guarded for another login type", func() {
 		res := MustSucceed(server.Reduce(base, server.NewSetAction(server.SetPayload{
 			Path:  []string{"connection", "auth", "username"},

@@ -16,6 +16,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -95,6 +96,23 @@ func (s *Service) Create(
 		}
 	}
 	return CreateResponse(req), nil
+}
+
+// DispatchRequest carries an action sequence to apply to one environment. DispatchKey
+// is a client-generated identifier for the batch, echoed on the broadcast so the sender
+// recognizes its own echo.
+type DispatchRequest = actions.DispatchRequest[environment.Key, environment.Action]
+
+// Dispatch applies the action sequence to the environment atomically. Subscribers to
+// sy_sift_environment_action_set receive the sequence after the transaction commits.
+func (s *Service) Dispatch(
+	ctx context.Context,
+	tx gorp.Tx,
+	req DispatchRequest,
+) (struct{}, error) {
+	return struct{}{}, s.cfg.Environment.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		Apply(ctx, req.Key, req.Actions...)
 }
 
 // DeleteRequest carries the keys of the environments to delete.

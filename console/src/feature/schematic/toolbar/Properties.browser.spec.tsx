@@ -92,6 +92,9 @@ const renderProperties = async ({
 const createBoxConfig = (): Record<string, unknown> =>
   PSchematic.Node.createConfig({ variant: "box" });
 
+const createLineNodeConfig = (): Record<string, unknown> =>
+  PSchematic.Node.createConfig({ variant: "line" });
+
 const RED = "#ff0000";
 const GREEN = "#00ff00";
 const BLUE = "#0000ff";
@@ -282,7 +285,23 @@ describe("Schematic toolbar Properties", () => {
         parents,
         sessionState: { selected: ["n1", "n3"] },
       });
-      await screen.findByText("Align");
+      await screen.findByText("Arrange");
+    });
+
+    it("rotates the members of a group selected without the group", async () => {
+      const { key, result } = await renderProperties({
+        nodeKeys,
+        createConfig: createGroupedConfig,
+        parents,
+        sessionState: { selected: ["n1", "n2"] },
+      });
+      await screen.findByText("Rotate");
+      fireEvent.click(getIconButton(result.container, "rotate-group-cw"));
+      const turned = location.rotate("left", "clockwise");
+      await expect
+        .poll(async () => (await retrieveConfig(key, "n1")).orientation)
+        .toEqual(turned);
+      expect((await retrieveConfig(key, "n2")).orientation).toEqual(turned);
     });
 
     const createLockedConfig = (key: string): Record<string, unknown> =>
@@ -324,14 +343,26 @@ describe("Schematic toolbar Properties", () => {
       });
     });
 
-    it("hides the label section when every labeled symbol is locked", async () => {
+    it("asks to unlock a locked group selected with its members", async () => {
       await renderProperties({
         nodeKeys,
         createConfig: createLockedConfig,
         parents,
         sessionState: { selected: ["g1", "n1", "n2"] },
       });
-      await screen.findByText("Align");
+      await screen.findByText("Unlock the group to edit its members.");
+      expect(screen.queryByText("Arrange")).toBeNull();
+    });
+
+    it("hides the label section when every labeled symbol is locked", async () => {
+      await renderProperties({
+        nodeKeys,
+        createConfig: (key) =>
+          key === "n3" ? createLineNodeConfig() : createLockedConfig(key),
+        parents,
+        sessionState: { selected: nodeKeys },
+      });
+      await screen.findByText("Colors");
       expect(screen.queryByText("Wrap width")).toBeNull();
     });
 
@@ -358,7 +389,7 @@ describe("Schematic toolbar Properties", () => {
         parents,
         sessionState: { selected: ["g1", "n1", "n2"] },
       });
-      await screen.findByText("Align");
+      await screen.findByText("Arrange");
       expect(screen.queryByText("Groups have no editable properties.")).toBeNull();
     });
   });
@@ -709,7 +740,7 @@ describe("Schematic toolbar Properties", () => {
 
     it("writes a stroke width edit to the edge config", async () => {
       const { key } = await renderWithEdge();
-      const width = await screen.findByLabelText("Stroke width");
+      const width = await screen.findByLabelText("Width");
       const send = spyOnSend(client);
       fireEvent.change(width, { target: { value: "6" } });
       fireEvent.blur(width);
@@ -728,6 +759,185 @@ describe("Schematic toolbar Properties", () => {
       await expect
         .poll(async () => (await retrieveConfig(key, "e1")).strokeWidth)
         .toBe(6);
+    });
+  });
+
+  describe("multiple lines", () => {
+    interface RenderLinesParams {
+      selected: string[];
+      e1?: Partial<schematic.PipeEdgeConfig>;
+      createConfig?: (key: string) => Record<string, unknown>;
+    }
+
+    const renderLines = async ({
+      selected,
+      e1 = {},
+      createConfig = createValveConfig,
+    }: RenderLinesParams) =>
+      await renderSchematic(TabToolbar, {
+        schematic: {
+          nodes: ["n1", "n2", "n3"].map((key) => ({
+            key,
+            position: { x: 0, y: 0 },
+            config: schematic.nodeConfigZ.parse(createConfig(key)),
+          })),
+          edges: [
+            {
+              key: "e1",
+              source: { node: "n1", param: "out" },
+              target: { node: "n2", param: "in" },
+              config: schematic.edgeConfigZ.parse({ variant: "pipe", ...e1 }),
+            },
+            {
+              key: "e2",
+              source: { node: "n2", param: "out" },
+              target: { node: "n3", param: "in" },
+              config: schematic.edgeConfigZ.parse({ variant: "pipe" }),
+            },
+          ],
+        },
+        sessionState: {
+          editable: true,
+          selected,
+          toolbar: {
+            selectedTab: "properties",
+            selectedSymbolGroup: "general",
+            changing: false,
+          },
+        },
+      });
+
+    const linesOf = async (key: string, field: string): Promise<unknown[]> => {
+      const [e1, e2] = await Promise.all([
+        retrieveConfig(key, "e1"),
+        retrieveConfig(key, "e2"),
+      ]);
+      return [e1[field], e2[field]];
+    };
+
+    it("shows no Arrange section for a line and a symbol that cannot turn", async () => {
+      await renderLines({
+        selected: ["n1", "e1"],
+        createConfig: (key) =>
+          key === "n1" ? createLineNodeConfig() : createValveConfig(),
+      });
+      await screen.findByText("Line label");
+      expect(screen.queryByText("Arrange")).toBeNull();
+    });
+
+    it("shows the line sections and no arrange controls for lines alone", async () => {
+      await renderLines({ selected: ["e1", "e2"] });
+      await screen.findByText("Line label");
+      expect(screen.getByText("Line style")).toBeTruthy();
+      expect(screen.getByText("Route")).toBeTruthy();
+      expect(screen.queryByText("Arrange")).toBeNull();
+    });
+
+    it("sets the type of every selected line and keeps its other fields", async () => {
+      const label = { text: "N2", level: "small" as const, positions: [] };
+      const segments = [{ direction: "x" as const, length: 20 }];
+      const { key } = await renderLines({
+        selected: ["e1", "e2"],
+        e1: { label, segments },
+      });
+      await screen.findByText("Line label");
+      fireEvent.click(screen.getByText("Pipe"));
+      fireEvent.click(await screen.findByText("Hose"));
+      await expect
+        .poll(async () => await linesOf(key, "variant"))
+        .toEqual(["hose", "hose"]);
+      expect(await retrieveConfig(key, "e1")).toMatchObject({ label, segments });
+    });
+
+    it("sets the width of every selected line", async () => {
+      const { key, result } = await renderLines({ selected: ["e1", "e2"] });
+      await screen.findByText("Line label");
+      const width = getInputByItemLabel(result.container, "Width");
+      fireEvent.change(width, { target: { value: "4" } });
+      fireEvent.blur(width);
+      await expect.poll(async () => await linesOf(key, "strokeWidth")).toEqual([4, 4]);
+    });
+
+    it("writes the label text to every selected line", async () => {
+      const { key, result } = await renderLines({ selected: ["e1", "e2"] });
+      await screen.findByText("Line label");
+      fireEvent.change(getInputByItemLabel(result.container, "Text"), {
+        target: { value: "N2" },
+      });
+      await expect
+        .poll(async () => await linesOf(key, "label"))
+        .toEqual([
+          { text: "N2", level: "small", positions: [] },
+          { text: "N2", level: "small", positions: [] },
+        ]);
+    });
+
+    it("shows Mixed for different label texts and writes a new one to all", async () => {
+      const { key, result } = await renderLines({
+        selected: ["e1", "e2"],
+        e1: { label: { text: "O2", level: "small", positions: [] } },
+      });
+      await screen.findByText("Line label");
+      const input = getInputByItemLabel(result.container, "Text");
+      expect(input.value).toBe("");
+      expect(input.placeholder).toBe("Mixed");
+      fireEvent.change(input, { target: { value: "N2" } });
+      await expect
+        .poll(async () => await linesOf(key, "label"))
+        .toEqual([
+          { text: "N2", level: "small", positions: [] },
+          { text: "N2", level: "small", positions: [] },
+        ]);
+    });
+
+    it("sets the label size of every selected line", async () => {
+      const { key } = await renderLines({ selected: ["e1", "e2"] });
+      await screen.findByText("Line label");
+      fireEvent.click(screen.getByText("XL"));
+      await expect
+        .poll(async () => await linesOf(key, "label"))
+        .toMatchObject([{ level: "h2" }, { level: "h2" }]);
+    });
+
+    it("resets the path of only the lines that have one", async () => {
+      const segments = [{ direction: "x" as const, length: 20 }];
+      const { key } = await renderLines({ selected: ["e1", "e2"], e1: { segments } });
+      expect(await screen.findByText("Mixed")).toBeTruthy();
+      const send = spyOnSend(client);
+      fireEvent.click(screen.getByText("Reset"));
+      await expect.poll(async () => await linesOf(key, "segments")).toEqual([[], []]);
+      const paths = send.mock.calls
+        .filter(([target]) => target === "/schematic/dispatch")
+        .flatMap(
+          ([, req]) =>
+            (req as { actions: Array<{ set?: { path: string[] } }> }).actions,
+        )
+        .map((a) => a.set?.path[1]);
+      expect(paths).not.toContain("e2");
+    });
+
+    it("keeps line labels out of the symbol label section", async () => {
+      const { key, result } = await renderLines({ selected: ["e1", "n1", "n2"] });
+      await screen.findByText("Line label");
+      const input = getInputByItemLabel(result.container, "Wrap width");
+      fireEvent.change(input, { target: { value: "200" } });
+      fireEvent.blur(input);
+      await expect
+        .poll(async () => (await retrieveConfig(key, "n1")).label)
+        .toMatchObject({ maxInlineSize: 200 });
+      expect((await retrieveConfig(key, "e1")).label).toEqual({
+        text: "",
+        level: "small",
+        positions: [],
+      });
+    });
+
+    it("shows only the rotate controls for one symbol among lines", async () => {
+      await renderLines({ selected: ["n1", "e1", "e2"] });
+      await screen.findByText("Arrange");
+      expect(screen.getByText("Rotate")).toBeTruthy();
+      expect(screen.queryByText("Align")).toBeNull();
+      expect(screen.queryByText("Rotate selection")).toBeNull();
     });
   });
 

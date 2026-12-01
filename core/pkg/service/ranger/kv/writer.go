@@ -47,17 +47,6 @@ func (w Writer) Create(ctx context.Context, pairs ...Pair) error {
 	return nil
 }
 
-// SetMany sets multiple key-value pairs on the specified range.
-func (w Writer) SetMany(ctx context.Context, pairs []Pair) error {
-	if err := w.table.NewCreate().Entries(&pairs).Exec(ctx, w.tx); err != nil {
-		return err
-	}
-	for _, p := range pairs {
-		w.dispatcher.Attach(w.tx, p.GorpKey(), NewCreateAction(CreatePayload{Pair: p}))
-	}
-	return nil
-}
-
 // Apply applies acts to the pair with the given Gorp key and attaches them to the
 // transaction of w.
 func (w Writer) Apply(ctx context.Context, key string, acts ...Action) error {

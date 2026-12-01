@@ -80,7 +80,7 @@ export interface WriteChannel extends z.infer<typeof writeChannelZ> {}
 export const readConfigZ = task.readConfigZ
   .omit({ sampleRate: true, streamRate: true })
   .extend({
-    sampleRate: z.number().min(0).default(50),
+    sampleRate: z.number().gt(0).default(50),
     streamRate: z.number().min(0).default(25),
     device: device.keyZ.default(""),
     sampling: samplingZ.prefault({ type: "unary" }),
