@@ -75,6 +75,15 @@ var _ = Describe("Commander", func() {
 		return stat
 	}
 
+	Describe("Run", func() {
+		It("Should return nil at once", func(ctx SpecContext) {
+			c := open(func(context.Context, task.Command) (msgpack.EncodedJSON, error) {
+				return nil, nil
+			})
+			Expect(c.Run(ctx)).To(Succeed())
+		})
+	})
+
 	Describe("NewCommander", func() {
 		It("Should require a status handler, an exec function, and a message", func() {
 			Expect(

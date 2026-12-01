@@ -68,6 +68,12 @@ var _ = Describe("Runner", func() {
 		return retrieveStatus[task.StatusDetails](ctx, t.ResourceID())
 	}
 
+	Describe("Run", func() {
+		It("Should return nil at once", func(ctx SpecContext) {
+			Expect(open(waitRun).Run(ctx)).To(Succeed())
+		})
+	})
+
 	Describe("NewRunner", func() {
 		It("Should reject a configuration with no open", func() {
 			Expect(driver.NewRunner(driver.RunnerConfig{
