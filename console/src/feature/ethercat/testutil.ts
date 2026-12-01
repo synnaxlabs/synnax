@@ -29,7 +29,7 @@ export const createMaster = async (
     interface: createIdentifier(),
   });
 
-/** Creates a typed slave with a unique name and serial on the bus of the master. */
+/** Creates a typed slave with a unique name on the bus of the master. */
 export const createSlave = async (
   client: Synnax,
   master: ethercat.master.Master,
@@ -38,7 +38,7 @@ export const createSlave = async (
     rack: master.rack,
     master: master.key,
     name: uniqueName("ethercat_slave"),
-    serial: Math.floor(Math.random() * 2 ** 31),
+    serial: 1,
     vendorId: 2,
     productCode: 203304018,
     revision: 1,
