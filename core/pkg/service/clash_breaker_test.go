@@ -42,7 +42,7 @@ var _ = Describe("Clash upgrade breaker", func() {
 			arcs := storeArcs(ctx, n, []string{"x := Metrics-1"}, nil)
 			// The layer opens with name validation on, the default, so v0.62 read
 			// "Metrics-1" as Metrics minus 1.
-			MustOpen(svctestutil.OpenLayer(ctx, n))
+			MustOpenContext(svctestutil.OpenLayer(ctx, n))
 			Expect(namesOf(ctx, n, stored)[stored[0].Key()]).To(Equal("Metrics_2"))
 			Expect(
 				expressionOf(ctx, n, stored[1].Key()),
@@ -69,7 +69,7 @@ var _ = Describe("Clash upgrade breaker", func() {
 		// top-level one.
 		bound, other := stored[1].Key(), stored[0].Key()
 		Expect(bound).To(BeNumerically(">", other))
-		l := MustOpen(svctestutil.OpenLayer(ctx, n))
+		l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
 		names := namesOf(ctx, n, stored)
 		Expect(names[bound]).To(Equal("Metrics_2"))
 		Expect(names[other]).To(Equal(groupv1.MetricsFolder))
@@ -95,7 +95,7 @@ var _ = Describe("Clash upgrade breaker", func() {
 				},
 				folder(groupv1.MetricsFolder),
 			)
-			l := MustOpen(svctestutil.OpenLayer(ctx, n))
+			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
 			Expect(namesOf(ctx, n, stored)[stored[0].Key()]).To(Equal("Metrics_2"))
 			var calcs []channel.Channel
 			Expect(gorp.NewRetrieve[channel.Key, channel.Channel]().
@@ -145,7 +145,7 @@ var _ = Describe("Clash upgrade breaker", func() {
 			},
 			stand,
 		)
-		MustOpen(svctestutil.OpenLayer(ctx, n))
+		MustOpenContext(svctestutil.OpenLayer(ctx, n))
 		Expect(namesOf(ctx, n, stored)[stored[1].Key()]).To(Equal("pt_2"))
 		Expect(expressionOf(ctx, n, stored[2].Key())).To(Equal("return pt_2 * 2"))
 		Expect(keptStatuses(ctx, n)).To(BeEmpty())
@@ -192,7 +192,7 @@ var _ = Describe("Clash upgrade breaker", func() {
 			}}}
 			Expect(gorp.WrapWriter[svcarc.Key, svcarc.Arc](n.DB).Set(ctx, a)).
 				To(Succeed())
-			MustOpen(svctestutil.OpenLayer(ctx, n))
+			MustOpenContext(svctestutil.OpenLayer(ctx, n))
 			Expect(sourceOf(ctx, n, a.Base().Key)).To(Equal(body))
 		})
 
@@ -200,7 +200,7 @@ var _ = Describe("Clash upgrade breaker", func() {
 		"held no folder of the name", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		storeV062(ctx, n, []string{groupv1.MetricsFolder}, func([]channelv1.Channel) {})
-		MustOpen(svctestutil.OpenLayer(ctx, n))
+		MustOpenContext(svctestutil.OpenLayer(ctx, n))
 		statuses := renameStatuses(ctx, n)
 		Expect(statuses).To(HaveLen(1))
 		Expect(statuses["Metrics_2"].Description).To(Equal(
@@ -221,7 +221,7 @@ var _ = Describe("Clash upgrade breaker", func() {
 			first.Key = uuid.MustParse("00000000-0000-4000-8000-000000000001")
 			second.Key = uuid.MustParse("00000000-0000-4000-8000-000000000002")
 			storeV062(ctx, n, nil, func([]channelv1.Channel) {}, first, second)
-			MustOpen(svctestutil.OpenLayer(ctx, n))
+			MustOpenContext(svctestutil.OpenLayer(ctx, n))
 			Expect(folderName(ctx, n, second.Key)).To(Equal("Metrics_2"))
 			Expect(renameStatuses(ctx, n)["Metrics_2"].Description).To(Equal(
 				`The upgrade renamed folder "Metrics" to "Metrics_2", because ` +

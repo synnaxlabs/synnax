@@ -47,7 +47,7 @@ var _ = Describe("Visualization exports", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		l = MustOpen(svctestutil.OpenLayer(ctx, node))
+		l = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 		proj = project.Project{Name: "Exported"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return l.Project.NewWriter(tx).Create(ctx, &proj)

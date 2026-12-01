@@ -65,7 +65,7 @@ inline x::json::json StatusDetails::to_json() const {
 }
 
 inline Port Port::parse(x::json::Parser parser) {
-    return Port{
+    Port result{
         .key = parser.field<Key>("key", x::uuid::create()),
         .rack = parser.required_field<::synnax::rack::Key>("rack"),
         .name = parser.required_field<std::string>("name"),
@@ -73,6 +73,9 @@ inline Port Port::parse(x::json::Parser parser) {
         .line = parser.field<Line>("line"),
         .status = parser.field<std::optional<Status>>("status"),
     };
+    if (!parser.field_has_err("path") && result.path.empty())
+        parser.field_err("path", "This field is required");
+    return result;
 }
 
 inline x::json::json Port::to_json() const {

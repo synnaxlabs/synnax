@@ -54,7 +54,7 @@ template <typename {{.TypeParamNames}}>
     static const std::regex {{.PatternVar}}({{.Pattern}});
 {{- end}}
     if ({{.Invalid}})
-        parser.field_err("{{.Key}}", {{.Message}});
+        {{if .Call}}{{.Call}}{{else}}parser.field_err("{{.Key}}", {{.Message}}){{end}};
 {{- end}}
 {{- if .Checks}}
     return result;
@@ -84,7 +84,7 @@ inline {{.Name}} {{.Name}}::parse(x::json::Parser parser) {
     static const std::regex {{.PatternVar}}({{.Pattern}});
 {{- end}}
     if ({{.Invalid}})
-        parser.field_err("{{.Key}}", {{.Message}});
+        {{if .Call}}{{.Call}}{{else}}parser.field_err("{{.Key}}", {{.Message}}){{end}};
 {{- end}}
     return result;
 }
@@ -112,7 +112,7 @@ inline {{.Name}} {{.Name}}::parse(x::json::Parser{{ if .Fields }} parser{{ end }
     static const std::regex {{.PatternVar}}({{.Pattern}});
 {{- end}}
     if ({{.Invalid}})
-        parser.field_err("{{.Key}}", {{.Message}});
+        {{if .Call}}{{.Call}}{{else}}parser.field_err("{{.Key}}", {{.Message}}){{end}};
 {{- end}}
 {{- if .Checks}}
     return result;

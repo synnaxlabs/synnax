@@ -47,10 +47,6 @@ var (
 		apicertificate.CreateRequest,
 		apicertificate.CreateResponse,
 	]
-	set freighter.UnaryHandler[
-		apicertificate.SetRequest,
-		apicertificate.SetResponse,
-	]
 	retrieve freighter.UnaryHandler[
 		apicertificate.RetrieveRequest,
 		apicertificate.RetrieveResponse,
@@ -64,7 +60,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	svc = MustOpen(svctestutil.OpenLayer(ctx, node))
+	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 	apiSvc := MustSucceed(apicertificate.NewService(apicertificate.ServiceConfig{
 		Certificate: svc.Certificate,
 	}))
@@ -75,7 +71,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Owned: apicertificate.OwnedTables(),
 	}))
 	create = bind.Write(binder, apiSvc.Create)
-	set = bind.Write(binder, apiSvc.Set)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 	del = bind.Write(binder, apiSvc.Delete)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)

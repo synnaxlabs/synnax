@@ -9,6 +9,7 @@
 
 import {
   ExpiredTokenError,
+  InvalidCredentialsError,
   InvalidTokenError,
   isConnectionError,
   MissingCredentialsError,
@@ -17,6 +18,7 @@ import {
 
 const SESSION_LOST = [
   MissingCredentialsError,
+  InvalidCredentialsError,
   InvalidTokenError,
   ExpiredTokenError,
   SessionEndedError,
@@ -24,9 +26,10 @@ const SESSION_LOST = [
 
 /**
  * Whether a background read failed because the client cannot reach the Core with a
- * session: the Core is unreachable, the client logged out, or its session ended. The
- * connection status reports a lost session, and the reconcile after the stream next
- * goes live repairs what the read missed, so the failure is not reported.
+ * session: the Core is unreachable, the client logged out, its session ended, or the
+ * Core rejected its credentials. The connection status reports a lost session, and the
+ * reconcile after the stream next goes live repairs what the read missed, so the
+ * failure is not reported.
  */
 export const isOffline = (exc: unknown): boolean =>
   isConnectionError(exc) || SESSION_LOST.some((e) => e.matches(exc));
