@@ -10,11 +10,14 @@
 #pragma once
 
 #include "client/cpp/ethercat/master/master.h"
+#include "client/cpp/ethercat/slave/slave.h"
 
 namespace synnax::ethercat {
 /// @brief the clients of the EtherCAT resources in a Core.
 struct Client {
     /// @brief creates, retrieves, dispatches actions to, and deletes EtherCAT masters.
     master::Client masters;
+    /// @brief creates, retrieves, dispatches actions to, and deletes EtherCAT slaves.
+    slave::Client slaves;
 };
 }

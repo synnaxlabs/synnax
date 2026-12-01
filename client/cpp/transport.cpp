@@ -29,6 +29,8 @@
 #include "core/pkg/transport/grpc/enumeration/enumeration.grpc.pb.h"
 #include "core/pkg/transport/grpc/ethercat/master/master.grpc.pb.h"
 #include "core/pkg/transport/grpc/ethercat/master/master.pb.h"
+#include "core/pkg/transport/grpc/ethercat/slave/slave.grpc.pb.h"
+#include "core/pkg/transport/grpc/ethercat/slave/slave.pb.h"
 #include "core/pkg/transport/grpc/framer/framer.grpc.pb.h"
 #include "core/pkg/transport/grpc/framer/framer.pb.h"
 #include "core/pkg/transport/grpc/icd/icd.grpc.pb.h"
@@ -225,6 +227,22 @@ Transport::Transport(
         grpc::ethercat_master::DeleteRequest,
         google::protobuf::Empty,
         grpc::ethercat_master::EtherCATMasterDeleteService>>(pool, base_target);
+    this->ethercat_slave_create = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::ethercat_slave::CreateRequest,
+        grpc::ethercat_slave::CreateResponse,
+        grpc::ethercat_slave::EtherCATSlaveCreateService>>(pool, base_target);
+    this->ethercat_slave_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        ::api::ethercat_slave::pb::RetrieveRequest,
+        ::api::ethercat_slave::pb::RetrieveResponse,
+        grpc::ethercat_slave::EtherCATSlaveRetrieveService>>(pool, base_target);
+    this->ethercat_slave_dispatch = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::ethercat_slave::DispatchRequest,
+        google::protobuf::Empty,
+        grpc::ethercat_slave::EtherCATSlaveDispatchService>>(pool, base_target);
+    this->ethercat_slave_delete = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::ethercat_slave::DeleteRequest,
+        google::protobuf::Empty,
+        grpc::ethercat_slave::EtherCATSlaveDeleteService>>(pool, base_target);
     this->control_retrieve = std::make_shared<freighter::grpc::UnaryClient<
         grpc::control::RetrieveRequest,
         grpc::control::RetrieveResponse,
@@ -336,6 +354,10 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     ethercat_master_retrieve->use(mw);
     ethercat_master_dispatch->use(mw);
     ethercat_master_delete->use(mw);
+    ethercat_slave_create->use(mw);
+    ethercat_slave_retrieve->use(mw);
+    ethercat_slave_dispatch->use(mw);
+    ethercat_slave_delete->use(mw);
     control_retrieve->use(mw);
     status_retrieve->use(mw);
     status_set->use(mw);

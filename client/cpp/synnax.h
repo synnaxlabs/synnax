@@ -218,7 +218,7 @@ public:
     ::synnax::labjack::Client labjack;
     /// @brief Clients for managing NI devices and chassis.
     ::synnax::ni::Client ni;
-    /// @brief Clients for managing EtherCAT masters.
+    /// @brief Clients for managing EtherCAT masters and slaves.
     ::synnax::ethercat::Client ethercat;
     /// @brief Client for managing statuses.
     status::Client statuses;
@@ -324,6 +324,12 @@ public:
                 std::move(this->t.ethercat_master_retrieve),
                 std::move(this->t.ethercat_master_dispatch),
                 std::move(this->t.ethercat_master_delete)
+            ),
+            .slaves = ::synnax::ethercat::slave::Client(
+                std::move(this->t.ethercat_slave_create),
+                std::move(this->t.ethercat_slave_retrieve),
+                std::move(this->t.ethercat_slave_dispatch),
+                std::move(this->t.ethercat_slave_delete)
             ),
         },
         statuses(
