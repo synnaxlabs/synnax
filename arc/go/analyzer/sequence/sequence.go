@@ -28,9 +28,12 @@ import (
 	"github.com/synnaxlabs/x/diagnostics"
 )
 
-// RejectReactiveAssignment reports that '=' cannot write to name in a reactive scope.
+// RejectReactiveAssignment reports that '=' cannot write to target in a reactive scope.
 // A flow must be used instead.
-func RejectReactiveAssignment(ctx context.Context[parser.IAssignmentContext]) {
+func RejectReactiveAssignment(
+	ctx context.Context[parser.IAssignmentContext],
+	target *symbol.Symbol,
+) {
 	assign := ctx.AST
 	name := parser.AssignmentName(assign).String()
 	diag := codes.AssignmentTarget.Atf(
@@ -39,12 +42,14 @@ func RejectReactiveAssignment(ctx context.Context[parser.IAssignmentContext]) {
 		name,
 		name,
 	)
-	ctx.Diagnostics.Add(withFlowWrite(ctx, diag))
+	ctx.Diagnostics.Add(withFlowWrite(ctx, target, diag))
 }
 
-// withFlowWrite gives diag the fix that changes the assignment of ctx to a flow.
+// withFlowWrite gives diag the fix that changes the assignment of ctx to a flow that
+// writes target.
 func withFlowWrite(
 	ctx context.Context[parser.IAssignmentContext],
+	target *symbol.Symbol,
 	diag diagnostics.Diagnostic,
 ) diagnostics.Diagnostic {
 	assign := ctx.AST
@@ -54,14 +59,31 @@ func withFlowWrite(
 	}
 	name := parser.AssignmentName(assign).String()
 	value := parser.GetExpressionText(assign.Expression())
-	if op := assign.CompoundOp(); op != nil {
+	if compound := assign.CompoundOp(); compound != nil {
+		op := strings.TrimSuffix(compound.GetText(), "=")
+		if !takesOperator(target.Type.UnwrapChan(), op) {
+			return diag
+		}
 		if !isOperand(assign.Expression()) {
 			value = "(" + value + ")"
 		}
-		value = name + " " + strings.TrimSuffix(op.GetText(), "=") + " " + value
+		value = name + " " + op + " " + value
 	}
 	write := value + " -> " + name
 	return diag.WithEdits("Change to `"+write+"`", formatter.Replace(assign, write))
+}
+
+// takesOperator reports whether the arithmetic operator op works on a value of type t.
+func takesOperator(t types.Type, op string) bool {
+	switch {
+	case t.Kind == types.KindString:
+		return op == "+"
+	case t.IsFloat():
+		// The compiler has no modulo for a float that is not in a series.
+		return op != "%"
+	default:
+		return t.IsNumeric()
+	}
 }
 
 // isOperand reports whether node is one operand with no operator outside it.
@@ -88,10 +110,19 @@ func analyzeReactiveAssignment[T antlr.ParserRuleContext](
 		return
 	}
 	if assign.CompoundOp() != nil || assign.IndexOrSlice() != nil {
+		channel := sym.Kind == symbol.KindChannel || sym.IsChannelReadWrite()
+		kind := "variable"
+		if channel {
+			kind = "channel"
+		}
+		statement := "compound"
+		if assign.IndexOrSlice() != nil {
+			statement = "indexed"
+		}
 		diag := codes.AssignmentTarget.Atf(assign,
-			"compound and indexed assignment to a variable are not supported")
-		if sym.Kind == symbol.KindChannel || sym.IsChannelReadWrite() {
-			diag = withFlowWrite(ctx.Child(assign), diag)
+			"%s assignment to a %s is not supported", statement, kind)
+		if channel {
+			diag = withFlowWrite(ctx.Child(assign), sym, diag)
 		}
 		ctx.Diagnostics.Add(diag)
 		return
@@ -100,7 +131,7 @@ func analyzeReactiveAssignment[T antlr.ParserRuleContext](
 	case sym.IsChannelReadWrite():
 		target, ok := channelRebindTarget(ctx, assign.Expression())
 		if !ok {
-			RejectReactiveAssignment(ctx.Child(assign))
+			RejectReactiveAssignment(ctx.Child(assign), sym)
 			return
 		}
 		analyzeRebind(ctx.Child(assign), sym, target)
@@ -112,7 +143,7 @@ func analyzeReactiveAssignment[T antlr.ParserRuleContext](
 			flow.BindOutput(ctx, expr, sym.Type.UnwrapChan())
 		}
 	default:
-		RejectReactiveAssignment(ctx.Child(assign))
+		RejectReactiveAssignment(ctx.Child(assign), sym)
 	}
 }
 

@@ -465,7 +465,7 @@ var _ = Describe("Sequence Analyzer", func() {
 					stage s1 {
 					}
 				}
-			`, "compound and indexed assignment"),
+			`, "compound assignment to a variable is not supported"),
 			Entry("reassigning a bare channel with '='", `
 				sequence main {
 					stage s1 {
@@ -891,58 +891,114 @@ var _ = Describe("Sequence Analyzer", func() {
 		reject := func(
 			bCtx SpecContext,
 			source string,
+			value types.Type,
 			module bool,
 		) diagnostics.Diagnostics {
 			GinkgoHelper()
 			stmt := MustSucceed(parser.ParseStatement(source))
 			ctx := context.NewRoot(bCtx, stmt.Assignment(), nil).WithModule(module)
-			sequence.RejectReactiveAssignment(ctx)
+			sequence.RejectReactiveAssignment(ctx, &symbol.Symbol{
+				Name: "valve",
+				Kind: symbol.KindChannel,
+				Type: types.Chan(value),
+			})
 			return *ctx.Diagnostics
 		}
 
 		It("Should point the assignment at a flow write", func(bCtx SpecContext) {
-			diag := reject(bCtx, "valve = 1", false)
+			diag := reject(bCtx, "valve = 1", types.I64(), false)
 			Expect(diag).To(HaveLen(1))
 			Expect(diag[0].Message).
 				To(Equal("invalid assignment: use '<value> -> valve' to write to 'valve'"))
 		})
 
-		DescribeTable("Should give a fix that changes the assignment to a flow write",
-			func(bCtx SpecContext, source, fixed string) {
-				diag := reject(bCtx, source, false)
+		DescribeTable(
+			"Should give a fix that changes the assignment to a flow write",
+			func(bCtx SpecContext, source string, value types.Type, fixed string) {
+				diag := reject(bCtx, source, value, false)
 				Expect(diag).To(HaveLen(1))
 				Expect(diag[0].Fixes).To(HaveLen(1))
 				Expect(diag[0].Fixes[0].Title).To(Equal("Change to `" + fixed + "`"))
 				Expect(testutil.ApplyFix(source, diag[0].Fixes[0])).To(Equal(fixed))
 			},
-			Entry("literal", "valve = 1", "1 -> valve"),
-			Entry("expression", "valve = level + 1", "level + 1 -> valve"),
-			Entry("compound assignment", "valve += 1", "valve + 1 -> valve"),
-			Entry("compound with a call", "valve -= f(1)", "valve - f(1) -> valve"),
-			Entry("compound with an index", "valve %= a[0]", "valve % a[0] -> valve"),
+			Entry("literal", "valve = 1", types.I64(), "1 -> valve"),
+			Entry("expression", "valve = level + 1", types.I64(), "level + 1 -> valve"),
+			Entry(
+				"compound assignment",
+				"valve += 1",
+				types.I64(),
+				"valve + 1 -> valve",
+			),
+			Entry(
+				"compound with a call",
+				"valve -= f(1)",
+				types.I64(),
+				"valve - f(1) -> valve",
+			),
+			Entry(
+				"compound with an index",
+				"valve %= a[0]",
+				types.I64(),
+				"valve % a[0] -> valve",
+			),
 			Entry(
 				"compound with an expression",
 				"valve *= level + 1",
+				types.I64(),
 				"valve * (level + 1) -> valve",
 			),
-			Entry("compound with a sign", "valve /= -2", "valve / (-2) -> valve"),
+			Entry(
+				"compound with a sign",
+				"valve /= -2",
+				types.I64(),
+				"valve / (-2) -> valve",
+			),
 			Entry(
 				"compound with parentheses",
 				"valve -= (level + 1)",
+				types.I64(),
 				"valve - (level + 1) -> valve",
+			),
+			Entry(
+				"compound division of a float",
+				"valve /= 2.0",
+				types.F64(),
+				"valve / 2.0 -> valve",
+			),
+			Entry(
+				"compound addition to a string",
+				`valve += "!"`,
+				types.String(),
+				`valve + "!" -> valve`,
+			),
+			Entry(
+				"modulo of a float series",
+				"valve %= 2.0",
+				types.Series(types.F64()),
+				"valve % 2.0 -> valve",
 			),
 		)
 
-		DescribeTable("Should give no fix",
-			func(bCtx SpecContext, source string, module bool) {
-				diag := reject(bCtx, source, module)
+		DescribeTable(
+			"Should give no fix",
+			func(bCtx SpecContext, source string, value types.Type, module bool) {
+				diag := reject(bCtx, source, value, module)
 				Expect(diag).To(HaveLen(1))
 				Expect(diag[0].Fixes).To(BeEmpty())
 			},
-			Entry("indexed assignment", "valve[0] = 1", false),
-			Entry("indexed compound assignment", "valve[0] += 1", false),
-			Entry("assignment in a module", "valve = 1", true),
-			Entry("compound assignment in a module", "valve += 1", true),
+			Entry("indexed assignment", "valve[0] = 1", types.I64(), false),
+			Entry("indexed compound assignment", "valve[0] += 1", types.I64(), false),
+			Entry("assignment in a module", "valve = 1", types.I64(), true),
+			Entry("compound assignment in a module", "valve += 1", types.I64(), true),
+			Entry("modulo of a float", "valve %= 2.0", types.F64(), false),
+			Entry("modulo of a 32-bit float", "valve %= 2.0", types.F32(), false),
+			Entry("subtraction from a string", `valve -= "!"`, types.String(), false),
+			Entry(
+				"compound assignment to a bool",
+				"valve += true",
+				types.Bool(),
+				false,
+			),
 		)
 
 		It("Should give no fix at the top level of a module", func(bCtx SpecContext) {
@@ -1013,6 +1069,52 @@ var _ = Describe("Sequence Analyzer", func() {
 		)
 
 		DescribeTable(
+			"Should name the statement and the kind of its target",
+			func(bCtx SpecContext, source, subject string) {
+				ctx := context.NewRoot(
+					bCtx,
+					MustSucceed(parser.Parse(source)),
+					NewRoot(nil, resolver...),
+				)
+				analyzer.AnalyzeProgram(ctx)
+				Expect(*ctx.Diagnostics).To(HaveLen(1))
+				Expect((*ctx.Diagnostics)[0].Message).To(Equal(
+					"invalid assignment: " + subject + " is not supported",
+				))
+			},
+			Entry(
+				"compound assignment to a variable",
+				"sequence main {\nv f64 := 1.0\nstage s {\nv += 1.0\n}\n}\n",
+				"compound assignment to a variable",
+			),
+			Entry(
+				"compound assignment to a channel",
+				"sequence main {\nstage s {\npressure += 1.0\n}\n}\n",
+				"compound assignment to a channel",
+			),
+			Entry(
+				"compound assignment to a channel alias",
+				"sequence main {\np := pressure\np += 1.0\nstage s {\n}\n}\n",
+				"compound assignment to a channel",
+			),
+			Entry(
+				"indexed assignment to a variable",
+				"sequence main {\nv f64 := 1.0\nstage s {\nv[0] = 1.0\n}\n}\n",
+				"indexed assignment to a variable",
+			),
+			Entry(
+				"indexed assignment to a channel",
+				"sequence main {\nstage s {\npressure[0] = 1.0\n}\n}\n",
+				"indexed assignment to a channel",
+			),
+			Entry(
+				"indexed compound assignment to a channel",
+				"sequence main {\nstage s {\npressure[0] += 1.0\n}\n}\n",
+				"indexed assignment to a channel",
+			),
+		)
+
+		DescribeTable(
 			"Should give no fix for a compound assignment in a reactive scope",
 			func(bCtx SpecContext, source string, module bool) {
 				ctx := context.NewRoot(
@@ -1036,6 +1138,11 @@ var _ = Describe("Sequence Analyzer", func() {
 				"channel in a module",
 				"sequence main {\nstage s {\npressure += 1.0\n}\n}\n",
 				true,
+			),
+			Entry(
+				"modulo of a float channel",
+				"sequence main {\nstage s {\npressure %= 2.0\n}\n}\n",
+				false,
 			),
 		)
 	})
