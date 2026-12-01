@@ -39,6 +39,7 @@ var _ = Describe("PolicyMigration", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		pdb = DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(pdb.Run)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: pdb}))
 		stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: pdb}))
 		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: pdb}))
