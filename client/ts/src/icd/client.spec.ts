@@ -271,6 +271,24 @@ describe("icd", () => {
       expect(retrieved.messages[0].payload).toMatchObject({ format: "json", fields });
     });
 
+    it("should keep the NaN default of a float field", async () => {
+      const level: z.input<typeof icd.jsonFieldZ> = {
+        type: "float",
+        name: "level",
+        pointer: "/level",
+        default: NaN,
+      };
+      const ic = await client.icds.create({
+        name: "NaN default",
+        messages: [{ name: "Reading", payload: { format: "json", fields: [level] } }],
+      });
+      const stored = await createTestClient().icds.retrieve(ic.key);
+      expect(stored.messages[0].payload).toMatchObject({
+        format: "json",
+        fields: [{ default: NaN }],
+      });
+    });
+
     it("should keep every digit of large binary defaults and of JSON text", async () => {
       const text = '{"id": 9007199254740993}';
       const ic = await client.icds.create({
