@@ -126,8 +126,8 @@ func parseKey(key string, write bool) (loc location, typed, ok bool) {
 	return loc, false, false
 }
 
-// taskOverrides returns the overrides that each Modbus read and write task channel
-// gives its value, by device and location.
+// taskOverrides returns the overrides that each enabled Modbus read and write task
+// channel gives its value, by device and location.
 func taskOverrides(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -161,7 +161,7 @@ func taskOverrides(
 	}
 	for _, cfg := range writes {
 		for _, ch := range cfg.Channels {
-			if v, ok := ch.Variant.(HoldingRegisterWriteChannel); ok {
+			if v, ok := ch.Variant.(HoldingRegisterWriteChannel); ok && !v.Disabled {
 				loc := wholeLocation(
 					server.HoldingRegisterLocationType,
 					v.Address,
@@ -201,7 +201,7 @@ func readOverride(ch ReadChannel) (location, taskOverride, bool) {
 			taskOverride{
 				bytesSwapped: v.BytesSwapped,
 				wordsSwapped: v.WordsSwapped,
-			}, true
+			}, !v.Disabled
 	case InputRegisterReadChannel:
 		return wholeLocation(
 				server.InputRegisterLocationType,
@@ -211,13 +211,13 @@ func readOverride(ch ReadChannel) (location, taskOverride, bool) {
 			taskOverride{
 				bytesSwapped: v.BytesSwapped,
 				wordsSwapped: v.WordsSwapped,
-			}, true
+			}, !v.Disabled
 	case HoldingRegisterStringReadChannel:
 		return str(server.HoldingRegisterLocationType, v.Address),
-			taskOverride{bytesSwapped: v.BytesSwapped, length: v.Length}, true
+			taskOverride{bytesSwapped: v.BytesSwapped, length: v.Length}, !v.Disabled
 	case InputRegisterStringReadChannel:
 		return str(server.InputRegisterLocationType, v.Address),
-			taskOverride{bytesSwapped: v.BytesSwapped, length: v.Length}, true
+			taskOverride{bytesSwapped: v.BytesSwapped, length: v.Length}, !v.Disabled
 	}
 	return location{}, taskOverride{}, false
 }

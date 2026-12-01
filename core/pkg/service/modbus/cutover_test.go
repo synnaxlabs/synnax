@@ -539,6 +539,29 @@ var _ = Describe("Cutover", func() {
 			Expect(s.Reads).To(BeEmpty())
 		})
 
+		It("Should skip a disabled task channel", func(ctx SpecContext) {
+			stale := modbus.HoldingRegisterReadChannel{
+				BaseReadChannel: base(4),
+				RegisterValue: modbus.RegisterValue{
+					DataType:     telem.Float32T,
+					BytesSwapped: new(false),
+				},
+			}
+			stale.Disabled = true
+			live := stale
+			live.Disabled = false
+			live.BytesSwapped = new(true)
+			s := bind(ctx,
+				map[string]any{"holding-register-input-4-float32": temp.Key()},
+				nil,
+				readCfg(stale),
+				readCfg(live),
+			)
+			r := variant[server.HoldingRegisterLocation](s.Reads[0].Location.Variant)
+			v := variant[server.WholeValue](r.Value.Variant)
+			Expect(v.BytesSwapped).To(Equal(new(true)))
+		})
+
 		It("Should drop a second binding to one channel", func(ctx SpecContext) {
 			s := bind(ctx, map[string]any{
 				"coil-input-1": flag.Key(),
