@@ -136,6 +136,9 @@ func (r *Runner) Exec(ctx context.Context, cmd task.Command) error {
 	return nil
 }
 
+// Run implements Task. It returns nil at once: a start command starts each run.
+func (r *Runner) Run(context.Context) error { return nil }
+
 // Stop implements Task.
 func (r *Runner) Stop() error {
 	r.lifecycle.Lock()
