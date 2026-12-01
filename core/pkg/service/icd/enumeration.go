@@ -64,6 +64,17 @@ func linkedFields(ic ICD) []linkedField {
 	return out
 }
 
+// linkedEnumerations returns the key of each enumeration that a field of ic links,
+// once, in field order.
+func linkedEnumerations(ic ICD) []enumeration.Key {
+	fields := linkedFields(ic)
+	keys := make([]enumeration.Key, 0, len(fields))
+	for _, f := range fields {
+		keys = append(keys, f.states.Enumeration)
+	}
+	return lo.Uniq(keys)
+}
+
 // StatesOf returns the states of f, or nil when f links no enumeration.
 func StatesOf(f JSONField) *States {
 	switch v := f.Variant.(type) {
@@ -213,15 +224,8 @@ func newEnumerationReference(
 	enumerations *enumeration.Service,
 ) *gorp.KeyReference[Key, ICD, enumeration.Key] {
 	return enumeration.NewReference(enumerations, enumeration.ReferenceConfig[Key, ICD]{
-		Name: "enumeration",
-		Targets: func(ic *ICD) []enumeration.Key {
-			fields := linkedFields(*ic)
-			keys := make([]enumeration.Key, 0, len(fields))
-			for _, f := range fields {
-				keys = append(keys, f.states.Enumeration)
-			}
-			return lo.Uniq(keys)
-		},
+		Name:    "enumeration",
+		Targets: func(ic *ICD) []enumeration.Key { return linkedEnumerations(*ic) },
 		Entries: func(ic *ICD, target enumeration.Key) []enumeration.EntryRef {
 			var refs []enumeration.EntryRef
 			for _, f := range linkedFields(*ic) {
@@ -313,10 +317,7 @@ func remapWords(words []Word, from, to enumeration.Enumeration) []Word {
 	for _, e := range to.Entries {
 		byValue[e.Value] = e.Key
 	}
-	values := make(map[string]float64, len(from.Entries))
-	for _, e := range from.Entries {
-		values[e.Key] = e.Value
-	}
+	values := entryValues(from)
 	return lo.FilterMap(words, func(w Word, _ int) (Word, bool) {
 		value, ok := values[w.Entry]
 		if !ok {
@@ -325,6 +326,15 @@ func remapWords(words []Word, from, to enumeration.Enumeration) []Word {
 		key, ok := byValue[value]
 		return Word{Text: w.Text, Entry: key}, ok
 	})
+}
+
+// entryValues returns the value of each entry of en by key.
+func entryValues(en enumeration.Enumeration) map[string]float64 {
+	values := make(map[string]float64, len(en.Entries))
+	for _, e := range en.Entries {
+		values[e.Key] = e.Value
+	}
+	return values
 }
 
 // dropRemovedWords returns a hook that removes each word of ic whose entry its

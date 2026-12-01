@@ -147,6 +147,7 @@ protected:
                 {0},
                 {ic},
                 channels,
+                {},
                 false
             )
         );
@@ -225,6 +226,7 @@ TEST_F(TCPTasks, SendsCommandedMessage) {
             {{.icd = ic.key, .message = {.message = m.key, .bindings = {b}}}},
             {ic},
             {{2, channel(2, x::telem::FLOAT64_T, 0)}},
+            {},
             false
         )
     );

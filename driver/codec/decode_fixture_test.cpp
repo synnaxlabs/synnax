@@ -53,8 +53,11 @@ constexpr std::string_view SYNTAX_PREFIX = "jsontext: ";
 template<typename Message>
 std::vector<Message> parse_messages(const std::string &doc) {
     std::vector<Message> out;
-    for (const auto &m: nlohmann::json::parse(required_at(doc, "/messages")))
+    for (const auto &m: nlohmann::json::parse(required_at(doc, "/messages"))) {
         out.push_back(testutil::parse_message<Message>(m));
+        if constexpr (std::is_same_v<Message, JSONMessage>)
+            out.back().enumerations = testutil::enumerations_of(doc);
+    }
     return out;
 }
 

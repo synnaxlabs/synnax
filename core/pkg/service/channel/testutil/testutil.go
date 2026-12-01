@@ -12,8 +12,7 @@ package testutil
 
 import (
 	"context"
-	"fmt"
-	"math/rand/v2"
+	"crypto/rand"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -33,7 +32,7 @@ func NameRules() map[resource.Type]group.NameRule {
 // UniqueChannelName generates a random channel name that should be unique. Channel name
 // uniqueness itself is enforced by the channel service during creation.
 func UniqueChannelName() string {
-	return fmt.Sprintf("test_ch_%016x", rand.Uint64())
+	return "test_ch_" + rand.Text()
 }
 
 // CreateVirtual creates count virtual channels with unique names through svc in db and

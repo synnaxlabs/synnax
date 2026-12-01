@@ -224,7 +224,9 @@ func (s *Service) Delete(
 type ReadRequest struct {
 	Keys channel.Keys `json:"keys"`
 	// UntimedKeys are the keys among Keys that the read needs with no time. A frame of
-	// the read holds the time series of each other key's clock beside its series.
+	// the read holds the time series of each other key's clock beside its series,
+	// unless Keys holds the clock. A requested clock sends each of its samples once,
+	// and they can come in another frame.
 	UntimedKeys channel.Keys `json:"untimed_keys"`
 	// TimeRanges are the time ranges to read, in any order. A read takes at least one.
 	// Ranges that overlap or touch read as one, and the samples of every range arrive
