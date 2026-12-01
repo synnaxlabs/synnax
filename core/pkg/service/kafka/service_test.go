@@ -77,13 +77,14 @@ func icdRecord(
 
 var _ = Describe("Service", func() {
 	var (
-		db       *gorp.DB
-		node     testutil.Node
-		channels *channel.Service
-		icds     *icd.Service
-		svc      *kafka.Service
-		tasks    *tasktestutil.Tasks
-		statuses *status.Service
+		db           *gorp.DB
+		node         testutil.Node
+		channels     *channel.Service
+		enumerations *enumeration.Service
+		icds         *icd.Service
+		svc          *kafka.Service
+		tasks        *tasktestutil.Tasks
+		statuses     *status.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
 		// The suite's Core holds a kafka service and a task service of its own.
@@ -98,13 +99,14 @@ var _ = Describe("Service", func() {
 			HostKey: node.Identity.HostKey,
 			Status:  statuses,
 		}))
+		enumerations = MustOpen(enumeration.OpenService(
+			ctx,
+			enumeration.ServiceConfig{DB: db},
+		))
 		icds = MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
-			DB:   db,
-			ImEx: imex.NewService(),
-			Enumeration: MustOpen(enumeration.OpenService(
-				ctx,
-				enumeration.ServiceConfig{DB: db},
-			)),
+			DB:          db,
+			ImEx:        imex.NewService(),
+			Enumeration: enumerations,
 		}))
 		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
 		racks := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
@@ -528,6 +530,73 @@ var _ = Describe("Service", func() {
 					Expect(hash(ctx)).ToNot(Equal(before))
 				},
 			)
+
+			Describe("Enumeration", func() {
+				var (
+					valve  enumeration.Enumeration
+					linked string
+				)
+				// setEntries sets the entries of valve.
+				setEntries := func(ctx context.Context, entries ...enumeration.Entry) {
+					GinkgoHelper()
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return enumerations.NewWriter(tx).Apply(
+							ctx,
+							valve.Key,
+							enumeration.NewSetAction(enumeration.SetPayload{
+								Path:  []string{"entries"},
+								Value: entries,
+							}),
+						)
+					})).To(Succeed())
+				}
+				BeforeEach(func(ctx SpecContext) {
+					created := []enumeration.Enumeration{{
+						Name: "Valve",
+						Entries: []enumeration.Entry{
+							{Key: "closed", Value: 0, Name: "Closed"},
+							{Key: "open", Value: 1, Name: "Open"},
+						},
+					}}
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return enumerations.NewWriter(tx).CreateMany(ctx, created)
+					})).To(Succeed())
+					valve = created[0]
+					statesPath := pointerPath(f.m, 1)
+					statesPath[len(statesPath)-1] = "states"
+					set(ctx, statesPath, icd.States{
+						Enumeration: valve.Key,
+						Words:       []icd.Word{{Text: "OPEN", Entry: "open"}},
+					})
+					linked = hash(ctx)
+				})
+
+				It("Should change when the value of an entry that a read field names "+
+					"changes, and not when its name changes", func(ctx SpecContext) {
+					setEntries(
+						ctx,
+						enumeration.Entry{Key: "closed", Value: 0, Name: "Shut"},
+						enumeration.Entry{Key: "open", Value: 1, Name: "Opened"},
+					)
+					Expect(hash(ctx)).To(Equal(linked))
+					setEntries(
+						ctx,
+						enumeration.Entry{Key: "closed", Value: 0, Name: "Shut"},
+						enumeration.Entry{Key: "open", Value: 2, Name: "Opened"},
+					)
+					Expect(hash(ctx)).ToNot(Equal(linked))
+				})
+
+				It("Should change when an entry that a read field names is removed",
+					func(ctx SpecContext) {
+						setEntries(
+							ctx,
+							enumeration.Entry{Key: "closed", Value: 0, Name: "Closed"},
+						)
+						Expect(hash(ctx)).ToNot(Equal(linked))
+					},
+				)
+			})
 
 			It("Should drop the binding of a removed field from the records of each "+
 				"topic", func(ctx SpecContext) {

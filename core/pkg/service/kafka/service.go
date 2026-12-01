@@ -182,7 +182,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			HashReferences:   s.writes.hash,
 			CheckReferences:  s.writes.checkReferences,
 			DetachReferences: s.writes.detachReferences,
-			HashedTables:     []string{"icd"},
+			HashedTables:     icd.HashedTables(),
 			ResolveEntry:     s.writes.resolve,
 			ValidateEntry:    (*WriteConfig).Validate,
 		},
@@ -225,7 +225,7 @@ func readServiceConfig(
 		HashReferences:   resolver.hash,
 		CheckReferences:  resolver.checkReferences,
 		DetachReferences: resolver.detachReferences,
-		HashedTables:     []string{"icd"},
+		HashedTables:     icd.HashedTables(),
 		ResolveEntry:     resolver.resolve,
 		ValidateEntry:    (*ReadConfig).Validate,
 	}
