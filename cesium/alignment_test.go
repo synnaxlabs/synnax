@@ -167,9 +167,11 @@ var _ = Describe("Alignment", func() {
 							telem.Uint32T, telem.Uint64T, telem.Int8T, telem.Int16T,
 							telem.Float32T, telem.Float64T, telem.UUIDT, telem.BytesT,
 							telem.JSONT, telem.BooleanT:
+							fallthrough
+						default:
+							Fail("unexpected data type " + string(s.DataType))
+							return nil
 						}
-						Fail("unexpected data type " + string(s.DataType))
-						return nil
 					}
 					// write commits run three samples at a time, so the file size cap
 					// forces rollovers.
