@@ -36,11 +36,6 @@ EMPTY_APPLIED_PLAN = (
 CHANGE = sy.impact.delete_channels([1048577])
 
 
-def applied_plan(applied: sy.impact.Response) -> sy.impact.Plan:
-    """Returns the plan that an apply returned."""
-    return applied.plan
-
-
 class FakeCore:
     """Answers each POST with the next status and body, as a Core over HTTP."""
 
@@ -99,5 +94,29 @@ def test_synnax_impact_return_annotation_resolves() -> None:
 def test_apply_with_no_options_returns_after_the_core_applies(core: FakeCore) -> None:
     """Should return from an apply with no options once the Core has applied it"""
     core.replies.append((200, EMPTY_APPLIED_PLAN))
-    applied = applied_plan(core.client.apply(CHANGE))
+    applied = core.client.apply(CHANGE)
     assert applied.entries == []
+
+
+@pytest.mark.impact
+def test_send_a_pick_under_the_text_form_of_its_record(core: FakeCore) -> None:
+    """Should send a pick under the text form of its record"""
+    core.replies.append((200, EMPTY_APPLIED_PLAN))
+    record = sy.resource.ID("ni_device:01A2B3C4")
+    core.client.plan(CHANGE, picks=[sy.impact.Pick(record=record, effect="delete")])
+    assert core.sent[0][1]["picks"] == {"ni_device:01A2B3C4": "delete"}
+
+
+@pytest.mark.impact
+def test_raise_a_validation_error_for_two_picks_on_one_record(core: FakeCore) -> None:
+    """Should raise a validation error for two picks on one record, before a request"""
+    record = sy.resource.ID("ni_device:01A2B3C4")
+    picks = [
+        sy.impact.Pick(record=record, effect="delete"),
+        sy.impact.Pick(record=record, effect="detach"),
+    ]
+    with pytest.raises(
+        sy.ValidationError, match=r"^two picks for the record ni_device:01A2B3C4$"
+    ):
+        core.client.apply(CHANGE, picks=picks)
+    assert core.sent == []
