@@ -269,12 +269,12 @@ var _ = Describe("DeviceMigration bindings", func() {
 		Entry("to a channel that another binding has",
 			func() ([]http.ReadEndpoint, []http.WriteEndpoint) {
 				return []http.ReadEndpoint{
-						read("/a", bind(1, value.Key())),
-						read("/b", bind(1, value.Key())),
-					}, []http.WriteEndpoint{
-						write("/a", value.Key()),
-						write("/b", value.Key()),
-					}
+					read("/a", bind(1, value.Key())),
+					read("/b", bind(1, value.Key())),
+				}, []http.WriteEndpoint{
+					write("/a", value.Key()),
+					write("/b", value.Key()),
+				}
 			}, 1, 1,
 		),
 		Entry("that the server refuses",
