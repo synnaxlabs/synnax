@@ -400,10 +400,13 @@ func (s *Service) lookUp(
 		return nil, err
 	}
 	var res []channel.Channel
-	return res, s.internal.NewRetrieve().
+	if err = s.internal.NewRetrieve().
 		Where(channel.MatchKeys(keys...)).
 		Entries(&res).
-		Exec(ctx, snap)
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	return res, nil
 }
 
 // strictLookups returns each key, name, and path that a strict where looks up, a key as
