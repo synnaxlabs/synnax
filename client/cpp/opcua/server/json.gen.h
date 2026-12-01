@@ -50,7 +50,7 @@ inline x::json::json SecuredChannel::to_json() const {
 }
 
 inline Connection Connection::parse(x::json::Parser parser) {
-    return Connection{
+    Connection result{
         .endpoint = parser.required_field<std::string>("endpoint"),
         .auth = parser.has("auth") ? parse_auth(parser.child("auth"))
                                    : Auth{AnonymousAuth{}},
@@ -72,6 +72,26 @@ inline Connection Connection::parse(x::json::Parser parser) {
             "read_node_timeout"
         ),
     };
+    if (!parser.field_has_err("client_timeout") &&
+        result.client_timeout.nanoseconds() < 100000000)
+        parser.field_err("client_timeout", "must be greater than or equal to 100ms");
+    if (!parser.field_has_err("secure_channel_lifetime") &&
+        result.secure_channel_lifetime.nanoseconds() < 1000000000)
+        parser.field_err(
+            "secure_channel_lifetime",
+            "must be greater than or equal to 1s"
+        );
+    if (!parser.field_has_err("secure_channel_lifetime") &&
+        result.secure_channel_lifetime.nanoseconds() % 1000000 != 0)
+        parser.field_err("secure_channel_lifetime", "must be a multiple of 1ms");
+    if (!parser.field_has_err("session_timeout") &&
+        result.session_timeout.nanoseconds() < 1000000000)
+        parser.field_err("session_timeout", "must be greater than or equal to 1s");
+    if (result.read_node_timeout.has_value() &&
+        !parser.field_has_err("read_node_timeout") &&
+        result.read_node_timeout->nanoseconds() <= 0)
+        parser.field_err("read_node_timeout", "must be greater than 0s");
+    return result;
 }
 
 inline x::json::json Connection::to_json() const {

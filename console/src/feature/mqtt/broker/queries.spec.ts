@@ -9,6 +9,8 @@
 
 import { NotFoundError } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { uuid } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -40,7 +42,7 @@ describe("MQTT broker queries", async () => {
     });
     const got = await client.mqtt.brokers.retrieve({ key: broker.key });
     expect(got.name).toBe("Plant");
-    expect(got.host).toBe(broker.host);
+    expect(got.address).toEqual(broker.address);
     expect(got.transport).toEqual(broker.transport);
   });
 
@@ -54,5 +56,49 @@ describe("MQTT broker queries", async () => {
     await expect(client.mqtt.brokers.retrieve({ key: broker.key })).rejects.toThrow(
       NotFoundError,
     );
+  });
+
+  it("should edit a broker that a create stored before its response was lost", async () => {
+    const broker = await createTypedBroker(client, rack.key);
+    const wrapper = await createAsyncSynnaxWrapper({ client });
+    const { result } = renderHook(
+      () =>
+        MQTT.Broker.useForm({
+          query: null,
+          initialValues: { ...broker, auth: { type: "none" }, name: "Recovered" },
+        }),
+      { wrapper },
+    );
+    await act(async () => {
+      expect(await result.current.saveAsync()).toBe(true);
+    });
+    const got = await client.mqtt.brokers.retrieve({ key: broker.key });
+    expect(got.name).toBe("Recovered");
+    expect(got.address).toEqual(broker.address);
+  });
+
+  it("should create a broker under a key that an earlier failed create set", async () => {
+    const key = uuid.create();
+    const name = uniqueName("mqtt_broker");
+    const wrapper = await createAsyncSynnaxWrapper({ client });
+    const { result } = renderHook(
+      () =>
+        MQTT.Broker.useForm({
+          query: null,
+          initialValues: {
+            ...MQTT.Broker.ZERO_FORM_VALUES,
+            key,
+            rack: rack.key,
+            name,
+            address: { host: "mqtt.example.com" },
+          },
+        }),
+      { wrapper },
+    );
+    await act(async () => {
+      expect(await result.current.saveAsync()).toBe(true);
+    });
+    const got = await client.mqtt.brokers.retrieve({ key });
+    expect(got.name).toBe(name);
   });
 });

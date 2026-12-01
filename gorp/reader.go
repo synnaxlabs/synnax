@@ -116,7 +116,10 @@ func (r Reader[K, E]) OpenIterator(opts IterOptions) (iter *Iterator[E], err err
 		}
 	}
 	base, err := r.snap.OpenIterator(bounds)
-	return &Iterator[E]{Iterator: base, decoder: r.snap}, err
+	if err != nil {
+		return nil, err
+	}
+	return &Iterator[E]{Iterator: base, decoder: r.snap}, nil
 }
 
 // OpenNexter opens a new Nexter that can be used to iterate over the entries in the

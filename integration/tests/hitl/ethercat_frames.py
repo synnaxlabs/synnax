@@ -7,8 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-"""EtherCAT read tasks on the USB Ethernet adapter of the HITL station. The adapter
-holds some frames back past their bus cycle at 1 kHz, and the Driver takes them late."""
+"""EtherCAT read tasks at high sample rates on the Dewesoft bus of the HITL station."""
 
 import synnax as sy
 from framework.test_case import TestCase
@@ -79,8 +78,7 @@ class _Read(TestCase):
 
 
 class EtherCATSamplesAt1kHz(_Read):
-    """Checks that the Driver takes the frames that the USB adapter holds back at
-    1 kHz."""
+    """Checks that a read task keeps up at 1 kHz."""
 
     task_name = "HITL EtherCAT Samples at 1 kHz"
     SAMPLE_RATE = 1 * sy.Rate.KHZ
@@ -91,7 +89,7 @@ class EtherCATSamplesAt1kHz(_Read):
 
 
 class EtherCATSamplesAt500Hz(_Read):
-    """Checks that the USB adapter keeps up at 500 Hz."""
+    """Checks that a read task keeps up at 500 Hz for 3 minutes."""
 
     task_name = "HITL EtherCAT Samples"
     SAMPLE_RATE = 500 * sy.Rate.HZ

@@ -4180,7 +4180,6 @@ dependencies = [
  "keyring",
  "keyring-core",
  "objc2-core-graphics",
- "semver",
  "serde",
  "serde_json",
  "tauri",

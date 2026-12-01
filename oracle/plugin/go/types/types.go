@@ -1010,14 +1010,8 @@ func addFieldMethods(
 	}
 	sd.ConstraintChecks = append(
 		sd.ConstraintChecks,
-		goConstraintChecks(field, defaultOnly, fd)...,
+		fieldConstraintChecks(field, defaultOnly, siblings, parent, data)...,
 	)
-	if chk, ok := goLessThanCheck(field, siblings, parent); ok {
-		sd.ConstraintChecks = append(sd.ConstraintChecks, chk)
-	}
-	if chk, ok := goPatternCheck(field, parent, data); ok {
-		sd.ConstraintChecks = append(sd.ConstraintChecks, chk)
-	}
 	if !defaultOnly {
 		sd.ConstraintChecks = append(sd.ConstraintChecks, itemChecks(field, data)...)
 	}
@@ -1773,8 +1767,14 @@ func ({{$s.Receiver}} {{$s.Name}}) Validate() error {
 {{- end}}
 {{- if eq .Kind "non_empty_string"}}
 	v.NotEmptyString({{$name}}, {{$val}})
+{{- if .Guards}}
+	if {{$val}} != "" {
+{{- end}}
 {{- else if eq .Kind "non_empty_slice"}}
 	v.NotEmptySlice({{$name}}, {{$val}})
+{{- if .Guards}}
+	if len({{$val}}) > 0 {
+{{- end}}
 {{- else if eq .Kind "non_zero"}}
 	v.NonZero({{$name}}, {{$val}})
 {{- else if eq .Kind "min_len"}}
@@ -1947,8 +1947,14 @@ func ({{$vt.Receiver}} {{$vt.TypeName}}) Validate() error {
 {{- end}}
 {{- if eq .Kind "non_empty_string"}}
 	v.NotEmptyString({{$name}}, {{$val}})
+{{- if .Guards}}
+	if {{$val}} != "" {
+{{- end}}
 {{- else if eq .Kind "non_empty_slice"}}
 	v.NotEmptySlice({{$name}}, {{$val}})
+{{- if .Guards}}
+	if len({{$val}}) > 0 {
+{{- end}}
 {{- else if eq .Kind "non_zero"}}
 	v.NonZero({{$name}}, {{$val}})
 {{- else if eq .Kind "min_len"}}

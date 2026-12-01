@@ -91,7 +91,7 @@ class Response:
     def __enter__(self) -> "Response":
         return self
 
-    def __exit__(self, *args: object) -> None:
+    def __exit__(self, *_: object) -> None:
         return None
 
     def read(self) -> bytes:
