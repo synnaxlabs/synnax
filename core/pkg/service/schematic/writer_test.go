@@ -447,6 +447,40 @@ var _ = Describe("Writer", func() {
 				})).To(Succeed())
 				Expect(retrieve(ctx).StrokeColor).To(BeNil())
 			})
+
+			setLabelPosition := func(along float64) schematic.Action {
+				return schematic.NewSetAction(schematic.SetPayload{
+					Path:  []string{"edges", "e1", "config", "label", "positions"},
+					Value: []schematic.EdgeLabelPosition{{Along: along}},
+				})
+			}
+
+			DescribeTable("Should set a label position on the edge",
+				func(ctx SpecContext, along float64) {
+					Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+						setLabelPosition(along),
+					})).To(Succeed())
+					Expect(retrieve(ctx).Label.Positions).To(Equal(
+						[]schematic.EdgeLabelPosition{{Along: along}},
+					))
+				},
+				Entry("at the source", 0.0),
+				Entry("at the target", 1.0),
+			)
+
+			DescribeTable("Should reject a label position off the edge",
+				func(ctx SpecContext, along float64) {
+					Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+						setLabelPosition(along),
+					})).To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring("along")),
+					))
+					Expect(retrieve(ctx).Label.Positions).To(BeEmpty())
+				},
+				Entry("before the source", -0.1),
+				Entry("past the target", 1.1),
+			)
 		})
 
 		Describe("A dispatch to a stored group", func() {
@@ -867,24 +901,6 @@ var _ = Describe("Writer", func() {
 					}),
 				).To(MatchError(query.ErrNotFound))
 				Expect(rec.Snapshot()).To(BeEmpty())
-			},
-		)
-	})
-
-	Describe("Copy", func() {
-		It(
-			"Should copy a Schematic with a new name under the same project",
-			func(ctx SpecContext) {
-				tx := DeferClose(db.OpenTx())
-				s := schematic.Schematic{Project: &proj.Key, Name: "test"}
-				Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-				var cpy schematic.Schematic
-				Expect(
-					svc.NewWriter(tx).Copy(ctx, s.Key, "test2", &cpy),
-				).To(Succeed())
-				Expect(cpy.Key).ToNot(Equal(s.Key))
-				Expect(cpy.Name).To(Equal("test2"))
-				Expect(cpy.Project).To(HaveValue(Equal(proj.Key)))
 			},
 		)
 	})

@@ -21,6 +21,7 @@
 #include "client/cpp/rack/key.h"
 #include "client/cpp/secret/json.gen.h"
 #include "client/cpp/status/json.gen.h"
+#include "client/cpp/tls/json.gen.h"
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/http/json.gen.h"
 #include "x/cpp/json/json.h"
@@ -169,8 +170,9 @@ inline Server Server::parse(x::json::Parser parser) {
         .key = parser.field<Key>("key", x::uuid::create()),
         .rack = parser.field<::synnax::rack::Key>("rack"),
         .name = parser.required_field<std::string>("name"),
-        .scheme = parser.has("scheme") ? parse_scheme(parser.child("scheme"))
-                                       : Scheme{HTTPSScheme{}},
+        .transport = parser.has("transport")
+                       ? ::synnax::tls::parse_transport(parser.child("transport"))
+                       : ::synnax::tls::Transport{::synnax::tls::TLSTransport{}},
         .address = parser.field<::x::net::Address>("address"),
         .base_path = parser.field<std::string>("base_path", ""),
         .timeout = parser.field<::x::telem::TimeSpan>(
@@ -195,7 +197,7 @@ inline x::json::json Server::to_json() const {
     j["key"] = this->key.to_json();
     j["rack"] = this->rack;
     j["name"] = this->name;
-    j["scheme"] = ::synnax::http::server::to_json(this->scheme);
+    j["transport"] = ::synnax::tls::to_json(this->transport);
     j["address"] = this->address.to_json();
     j["base_path"] = this->base_path;
     j["timeout"] = this->timeout.nanoseconds();
@@ -236,8 +238,9 @@ inline Identity Identity::parse(x::json::Parser parser) {
     return Identity{
         .rack = parser.required_field<::synnax::rack::Key>("rack"),
         .name = parser.required_field<std::string>("name"),
-        .scheme = parser.has("scheme") ? parse_scheme(parser.child("scheme"))
-                                       : Scheme{HTTPSScheme{}},
+        .transport = parser.has("transport")
+                       ? ::synnax::tls::parse_transport(parser.child("transport"))
+                       : ::synnax::tls::Transport{::synnax::tls::TLSTransport{}},
         .address = parser.field<::x::net::Address>("address"),
         .base_path = parser.field<std::string>("base_path", ""),
         .timeout = parser.field<::x::telem::TimeSpan>(
@@ -258,7 +261,7 @@ inline x::json::json Identity::to_json() const {
     x::json::json j = x::json::json::object();
     j["rack"] = this->rack;
     j["name"] = this->name;
-    j["scheme"] = ::synnax::http::server::to_json(this->scheme);
+    j["transport"] = ::synnax::tls::to_json(this->transport);
     j["address"] = this->address.to_json();
     j["base_path"] = this->base_path;
     j["timeout"] = this->timeout.nanoseconds();
@@ -285,12 +288,28 @@ inline x::json::json Configuration::to_json() const {
 inline Cursor Cursor::parse(x::json::Parser parser) {
     return Cursor{
         .key = parser.field<Key>("key"),
+        .name = parser.field<std::optional<std::string>>("name"),
     };
 }
 
 inline x::json::json Cursor::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key.to_json();
+    if (this->name.has_value()) j["name"] = *this->name;
+    return j;
+}
+
+inline Order Order::parse(x::json::Parser parser) {
+    return Order{
+        .field = parser.field<std::string>("field"),
+        .descending = parser.field<bool>("descending", false),
+    };
+}
+
+inline x::json::json Order::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["field"] = this->field;
+    j["descending"] = this->descending;
     return j;
 }
 
@@ -298,6 +317,7 @@ inline RetrieveRequest RetrieveRequest::parse(x::json::Parser parser) {
     return RetrieveRequest{
         .where = parser.field<std::optional<Where>>("where"),
         .search_term = parser.field<std::string>("search_term", ""),
+        .order = parser.field<std::optional<Order>>("order"),
         .after = parser.field<std::optional<Cursor>>("after"),
         .limit = parser.field<std::optional<std::uint32_t>>("limit"),
         .include_status = parser.field<bool>("include_status", false),
@@ -308,6 +328,7 @@ inline x::json::json RetrieveRequest::to_json() const {
     x::json::json j = x::json::json::object();
     if (this->where.has_value()) j["where"] = this->where->to_json();
     j["search_term"] = this->search_term;
+    if (this->order.has_value()) j["order"] = this->order->to_json();
     if (this->after.has_value()) j["after"] = this->after->to_json();
     if (this->limit.has_value()) j["limit"] = *this->limit;
     j["include_status"] = this->include_status;
@@ -323,35 +344,6 @@ inline RetrieveResponse RetrieveResponse::parse(x::json::Parser parser) {
 inline x::json::json RetrieveResponse::to_json() const {
     x::json::json j = x::json::json::object();
     j["servers"] = x::json::to_array(this->servers);
-    return j;
-}
-
-inline HTTPSScheme HTTPSScheme::parse(x::json::Parser parser) {
-    HTTPSScheme result;
-    result.certificate_validation_disabled = parser.field<bool>(
-        "certificate_validation_disabled",
-        false
-    );
-    result.type = parser.field<std::string>("type");
-    return result;
-}
-
-inline x::json::json HTTPSScheme::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["certificate_validation_disabled"] = this->certificate_validation_disabled;
-    j["type"] = this->type;
-    return j;
-}
-
-inline HTTPScheme HTTPScheme::parse(x::json::Parser parser) {
-    HTTPScheme result;
-    result.type = parser.field<std::string>("type");
-    return result;
-}
-
-inline x::json::json HTTPScheme::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["type"] = this->type;
     return j;
 }
 
@@ -522,18 +514,6 @@ inline x::json::json ConfigurationUpdate::to_json() const {
         j.update(parent);
     j["group"] = this->group;
     return j;
-}
-
-inline Scheme parse_scheme(x::json::Parser parser) {
-    const auto discriminator = parser.field<std::string>("type");
-    if (discriminator == "https") return HTTPSScheme::parse(parser);
-    if (discriminator == "http") return HTTPScheme::parse(parser);
-    parser.field_err("type", "unknown Scheme type: " + discriminator);
-    return {};
-}
-
-inline x::json::json to_json(const Scheme &value) {
-    return std::visit([](const auto &v) { return v.to_json(); }, value);
 }
 
 inline Auth parse_auth(x::json::Parser parser) {

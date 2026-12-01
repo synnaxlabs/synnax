@@ -30,7 +30,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
-	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
@@ -806,7 +805,7 @@ var _ = Describe("Writer Behavior", func() {
 								Expect(fr.Get(idx).Series[0].Alignment).
 									To(Equal(fr.Get(data).Series[0].Alignment),
 										"an index and the data written alongside it must share an alignment "+
-											"even when the data channel's control region was opened by someone else")
+											"even when another writer opened the data channel's claim")
 								Expect(wBoth.Close()).To(Succeed())
 							},
 						)
@@ -915,7 +914,7 @@ var _ = Describe("Writer Behavior", func() {
 								o := newAlignmentObserver()
 
 								By(
-									"Opening two groups that share one index and contend for its region",
+									"Opening two groups that share one index and its claim",
 								)
 								wA := MustSucceed(
 									db.OpenWriter(ctx, cesium.WriterConfig{
@@ -954,7 +953,7 @@ var _ = Describe("Writer Behavior", func() {
 								}
 
 								By(
-									"Advancing the index under the higher-authority group",
+									"Advancing the index under the second group",
 								)
 								o.observe(write(wB, d1, 3))
 								o.observe(write(wB, d1, 4))
@@ -962,7 +961,7 @@ var _ = Describe("Writer Behavior", func() {
 								Expect(wB.Close()).To(Succeed())
 
 								By(
-									"Letting the other group take over the same index region",
+									"Writing the same index region from the first group",
 								)
 								o.observe(write(wA, d0, 2))
 								mustCommit(ctx, wA)
@@ -2239,7 +2238,7 @@ var _ = Describe("Writer Behavior", func() {
 					})
 
 					Specify(
-						"Alignment holds across a rollover and a control handoff",
+						"Alignment holds across a rollover and a second writer of the domain",
 						func(ctx SpecContext) {
 							db2 = MustOpen(cesium.Open(ctx, "size-capped-db",
 								cesium.WithFS(fs),
@@ -2283,27 +2282,31 @@ var _ = Describe("Writer Behavior", func() {
 							}
 
 							By("Writing past the file cap so the domain rolls over")
-							low := MustSucceed(db2.OpenWriter(ctx, cesium.WriterConfig{
-								Channels: []cesium.ChannelKey{index, basic},
-								Start:    10 * telem.SecondTS,
-							}))
-							write(low)
-							write(low)
+							first := MustSucceed(
+								db2.OpenWriter(ctx, cesium.WriterConfig{
+									Channels: []cesium.ChannelKey{index, basic},
+									Start:    10 * telem.SecondTS,
+								}),
+							)
+							write(first)
+							write(first)
 
 							By(
-								"Handing control to a higher-authority writer mid-domain",
+								"Writing from a second writer mid-domain",
 							)
-							high := MustSucceed(db2.OpenWriter(ctx, cesium.WriterConfig{
-								Channels: []cesium.ChannelKey{index, basic},
-								Start:    10 * telem.SecondTS,
-							}))
-							write(high)
-							write(high)
+							second := MustSucceed(
+								db2.OpenWriter(ctx, cesium.WriterConfig{
+									Channels: []cesium.ChannelKey{index, basic},
+									Start:    10 * telem.SecondTS,
+								}),
+							)
+							write(second)
+							write(second)
 
 							Expect(o.paired).To(BeNumerically(">", 0),
 								"the observer never saw a multi-channel frame, so it asserted nothing")
-							Expect(high.Close()).To(Succeed())
-							Expect(low.Close()).To(Succeed())
+							Expect(second.Close()).To(Succeed())
+							Expect(first.Close()).To(Succeed())
 
 							Expect(
 								MustSucceed(
@@ -3216,10 +3219,8 @@ var _ = Describe("Writer Behavior", func() {
 					return frameOf(idx, data, seconds...)
 				}
 				config := func(
-					key string,
 					channels []cesium.ChannelKey,
 					start telem.TimeStamp,
-					authority control.Authority,
 				) cesium.WriterConfig {
 					return cesium.WriterConfig{
 						Channels: channels,
@@ -3230,19 +3231,14 @@ var _ = Describe("Writer Behavior", func() {
 					GinkgoHelper()
 					return MustSucceed(db.OpenWriter(
 						ctx,
-						config("live", keys, 10*telem.SecondTS, 1),
+						config(keys, 10*telem.SecondTS),
 					))
 				}
 				backfill := func(
 					channels []cesium.ChannelKey,
 					start telem.TimeStamp,
 				) cesium.WriterConfig {
-					cfg := config(
-						"backfill",
-						channels,
-						start,
-						control.AuthorityAbsolute,
-					)
+					cfg := config(channels, start)
 					cfg.Mode = cesium.WriterModePersistOnly
 					return cfg
 				}
@@ -3330,7 +3326,7 @@ var _ = Describe("Writer Behavior", func() {
 						}
 						live := MustSucceed(db.OpenWriter(
 							ctx,
-							config("live", all, 10*telem.SecondTS, 1),
+							config(all, 10*telem.SecondTS),
 						))
 						mustWrite(ctx, live, both(10, 11))
 						mustCommit(ctx, live)
@@ -3355,7 +3351,7 @@ var _ = Describe("Writer Behavior", func() {
 				)
 				openManual := func(ctx SpecContext) *cesium.Writer {
 					GinkgoHelper()
-					cfg := config("manual", keys, 10*telem.SecondTS, 1)
+					cfg := config(keys, 10*telem.SecondTS)
 					return MustSucceed(db.OpenWriter(ctx, cfg))
 				}
 				It("Should commit samples before it ends", func(ctx SpecContext) {
@@ -3382,12 +3378,7 @@ var _ = Describe("Writer Behavior", func() {
 					"Should end an index next to a persist writer on its data channel",
 					func(ctx SpecContext) {
 						live := openLive(ctx)
-						cfg := config(
-							"backfill",
-							[]cesium.ChannelKey{data},
-							1*telem.SecondTS,
-							control.AuthorityAbsolute,
-						)
+						cfg := config([]cesium.ChannelKey{data}, 1*telem.SecondTS)
 						cfg.Mode = cesium.WriterModePersistOnly
 						fill := MustSucceed(db.OpenWriter(ctx, cfg))
 						mustWrite(ctx, live, frame(10, 11))
@@ -3440,10 +3431,8 @@ var _ = Describe("Writer Behavior", func() {
 							)
 						}
 						live := MustSucceed(db.OpenWriter(ctx, config(
-							"live",
 							[]cesium.ChannelKey{idx2, text},
 							10*telem.SecondTS,
-							1,
 						)))
 						mustWrite(ctx, live, textFrame([]string{"a", "bb"}, 10, 11))
 						Expect(live.EndDomain(ctx, idx2)).To(Succeed())
@@ -3457,21 +3446,22 @@ var _ = Describe("Writer Behavior", func() {
 					},
 				)
 				It(
-					"Should start a new domain for a writer that takes control back",
+					"Should start a new domain for a writer after another writer of its "+
+						"domain ends it",
 					func(ctx SpecContext) {
-						low := openLive(ctx)
-						mustWrite(ctx, low, frame(10, 11))
-						mustCommit(ctx, low)
-						high := MustSucceed(db.OpenWriter(
+						first := openLive(ctx)
+						mustWrite(ctx, first, frame(10, 11))
+						mustCommit(ctx, first)
+						second := MustSucceed(db.OpenWriter(
 							ctx,
-							config("hi", keys, 10*telem.SecondTS, 2),
+							config(keys, 10*telem.SecondTS),
 						))
-						mustWrite(ctx, high, frame(12))
-						Expect(high.EndDomain(ctx, idx)).To(Succeed())
-						Expect(high.Close()).To(Succeed())
-						mustWrite(ctx, low, frame(20, 21))
-						mustCommit(ctx, low)
-						Expect(low.Close()).To(Succeed())
+						mustWrite(ctx, second, frame(12))
+						Expect(second.EndDomain(ctx, idx)).To(Succeed())
+						Expect(second.Close()).To(Succeed())
+						mustWrite(ctx, first, frame(20, 21))
+						mustCommit(ctx, first)
+						Expect(first.Close()).To(Succeed())
 						series := read(ctx, data).Series
 						Expect(series).To(HaveLen(2))
 						Expect(series[0]).To(MatchSeriesDataV[int64](10, 11, 12))
@@ -3495,10 +3485,8 @@ var _ = Describe("Writer Behavior", func() {
 					"Should keep the domain of a group that does not write its index",
 					func(ctx SpecContext) {
 						stamps := MustSucceed(db.OpenWriter(ctx, config(
-							"index",
 							[]cesium.ChannelKey{idx},
 							10*telem.SecondTS,
-							1,
 						)))
 						mustWrite(ctx, stamps, telem.MultiFrame(
 							[]cesium.ChannelKey{idx},
@@ -3507,10 +3495,8 @@ var _ = Describe("Writer Behavior", func() {
 						mustCommit(ctx, stamps)
 						Expect(stamps.Close()).To(Succeed())
 						dataOnly := MustSucceed(db.OpenWriter(ctx, config(
-							"data only",
 							[]cesium.ChannelKey{data},
 							10*telem.SecondTS,
-							1,
 						)))
 						valueFrame := func(values ...int64) telem.Frame[cesium.ChannelKey] {
 							return telem.MultiFrame(
@@ -3530,7 +3516,7 @@ var _ = Describe("Writer Behavior", func() {
 					},
 				)
 				It("Should do nothing in stream only mode", func(ctx SpecContext) {
-					cfg := config("stream", keys, 10*telem.SecondTS, 1)
+					cfg := config(keys, 10*telem.SecondTS)
 					cfg.Mode = cesium.WriterModeStreamOnly
 					w := MustSucceed(db.OpenWriter(ctx, cfg))
 					mustWrite(ctx, w, frame(10, 11))
@@ -4087,12 +4073,7 @@ var _ = Describe("Writer Behavior", func() {
 							},
 						)).To(Succeed())
 					})
-					open := func(
-						ctx SpecContext,
-						start telem.TimeStamp,
-						subject string,
-						auth control.Authority,
-					) *cesium.Writer {
+					open := func(ctx SpecContext, start telem.TimeStamp) *cesium.Writer {
 						GinkgoHelper()
 						return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 							Channels: keys,
@@ -4123,10 +4104,10 @@ var _ = Describe("Writer Behavior", func() {
 					It(
 						"Should reject a backfill behind the data of a live writer",
 						func(ctx SpecContext) {
-							live := open(ctx, 100*telem.SecondTS, "live", 100)
+							live := open(ctx, 100*telem.SecondTS)
 							mustWrite(ctx, live, frame(100, 101))
 							mustCommit(ctx, live)
-							backfill := open(ctx, 10*telem.SecondTS, "backfill", 200)
+							backfill := open(ctx, 10*telem.SecondTS)
 							Expect(
 								backfill.Write(ctx, frame(10, 11), nil),
 							).Error().
@@ -4139,7 +4120,7 @@ var _ = Describe("Writer Behavior", func() {
 						},
 					)
 					It("Should allow equal timestamps", func(ctx SpecContext) {
-						w := open(ctx, 10*telem.SecondTS, "writer", 100)
+						w := open(ctx, 10*telem.SecondTS)
 						mustWrite(ctx, w, frame(10, 10))
 						mustWrite(ctx, w, frame(10, 11))
 						mustCommit(ctx, w)
@@ -4149,7 +4130,7 @@ var _ = Describe("Writer Behavior", func() {
 					DescribeTable(
 						"Should reject a single writer whose index goes back",
 						func(ctx SpecContext, prior, rejected []telem.TimeStamp) {
-							w := open(ctx, 10*telem.SecondTS, "writer", 100)
+							w := open(ctx, 10*telem.SecondTS)
 							if len(prior) > 0 {
 								mustWrite(ctx, w, frame(prior...))
 								mustCommit(ctx, w)
@@ -4323,7 +4304,8 @@ var _ = Describe("Writer Behavior", func() {
 
 			Describe("Regressions", func() {
 				Specify(
-					"A commit after each write with multiple index groups should not fail after control transfer",
+					"A commit after each write with multiple index groups should not fail "+
+						"after a second writer writes them",
 					func(ctx SpecContext) {
 						var (
 							vlv1CmdTime = GenerateChannelKey()
@@ -4387,7 +4369,7 @@ var _ = Describe("Writer Behavior", func() {
 						))
 						mustCommit(ctx, schematic)
 
-						By("Opening the arc automation writer with higher authority")
+						By("Opening the arc automation writer")
 						arc := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 							Channels: []cesium.ChannelKey{
 								vlv1CmdTime,
@@ -4558,7 +4540,7 @@ var _ = Describe("Writer Behavior", func() {
 					)
 				})
 
-				It("Should close properly with a control setup", func(ctx SpecContext) {
+				It("Should close a writer of three indexes", func(ctx SpecContext) {
 					k2, k3, k4 := GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
 					Expect(
 						db.CreateChannel(
@@ -4828,11 +4810,7 @@ var _ = Describe("Writer commit order", func() {
 			})
 		}
 
-		openWriter := func(
-			ctx context.Context,
-			subject string,
-			authority control.Authority,
-		) *cesium.Writer {
+		openWriter := func(ctx context.Context) *cesium.Writer {
 			GinkgoHelper()
 			return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
@@ -4849,7 +4827,7 @@ var _ = Describe("Writer commit order", func() {
 					count(ctx, dataKey),
 				})
 			}
-			w := openWriter(ctx, "writer", control.AuthorityAbsolute)
+			w := openWriter(ctx)
 			for i := range 3 {
 				mustWrite(ctx, w, frame(10+i))
 				mustCommit(ctx, w)
@@ -4864,7 +4842,7 @@ var _ = Describe("Writer commit order", func() {
 			Expect(count(ctx, dataKey)).To(Equal(int64(3)))
 		})
 
-		It("Should show the index and data together across a control handoff",
+		It("Should show the index and data together across two writers of one domain",
 			func(ctx SpecContext) {
 				var counts [][2]int64
 				onPersist = func() {
@@ -4873,23 +4851,23 @@ var _ = Describe("Writer commit order", func() {
 						count(ctx, dataKey),
 					})
 				}
-				low := openWriter(ctx, "low", 100)
-				mustWrite(ctx, low, frame(10))
-				mustCommit(ctx, low)
-				Expect(low.Sync()).To(Succeed())
-				// high takes over the domain that low wrote, and commits to it.
-				high := openWriter(ctx, "high", 200)
-				mustWrite(ctx, high, frame(11))
-				mustCommit(ctx, high)
-				Expect(high.Sync()).To(Succeed())
+				first := openWriter(ctx)
+				mustWrite(ctx, first, frame(10))
+				mustCommit(ctx, first)
+				Expect(first.Sync()).To(Succeed())
+				// second commits to the domain that first wrote.
+				second := openWriter(ctx)
+				mustWrite(ctx, second, frame(11))
+				mustCommit(ctx, second)
+				Expect(second.Sync()).To(Succeed())
 				Expect(count(ctx, indexKey)).To(Equal(int64(2)))
 				Expect(count(ctx, dataKey)).To(Equal(int64(2)))
-				Expect(high.Close()).To(Succeed())
-				// low has control again, and commits to the same domain.
-				mustWrite(ctx, low, frame(12))
-				mustCommit(ctx, low)
-				Expect(low.Sync()).To(Succeed())
-				Expect(low.Close()).To(Succeed())
+				Expect(second.Close()).To(Succeed())
+				// first commits to the same domain again.
+				mustWrite(ctx, first, frame(12))
+				mustCommit(ctx, first)
+				Expect(first.Sync()).To(Succeed())
+				Expect(first.Close()).To(Succeed())
 				Expect(len(counts)).To(BeNumerically(">=", 6))
 				for _, c := range counts {
 					Expect(c[0]).To(Equal(c[1]))
@@ -4912,7 +4890,7 @@ var _ = Describe("Writer commit order", func() {
 					}
 					return nil
 				}
-				w := openWriter(ctx, "writer", control.AuthorityAbsolute)
+				w := openWriter(ctx)
 				mustWrite(ctx, w, frame(10))
 				mustCommit(ctx, w)
 				Expect(w.Sync()).To(MatchError(errPersist))

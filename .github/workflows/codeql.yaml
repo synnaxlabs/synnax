@@ -145,6 +145,7 @@ jobs:
       actions: write
       checks: read
       contents: read
+      issues: read
       pull-requests: read
     timeout-minutes: 10
     steps:
@@ -158,6 +159,7 @@ jobs:
       - name: Start Agent - Shepherd when the CodeQL check or gate fails
         shell: bash
         env:
+          AGENT_LOGINS: ${{ vars.AGENT_LOGINS }}
           GATE: ${{ needs.gate.result }}
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
@@ -165,6 +167,9 @@ jobs:
           REF: ${{ github.event.repository.default_branch }}
           SHA: ${{ github.event.pull_request.head.sha }}
         run: |
+          verdict=$(.github/scripts/agent_gate.sh "$PR" shepherd 1)
+          echo "Gate: $verdict"
+          [ "${verdict%% *}" != skip ] || exit 0
           CHECKS="repos/$GH_REPO/commits/$SHA/check-runs?check_name=CodeQL"
           for _ in {1..30}; do
             CHECK=$(.github/scripts/gh_api.sh "$CHECKS" \
@@ -195,10 +200,7 @@ jobs:
     if:
       ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name ==
       'merge_group') }}
-    # The pull request gate can wait an hour for an analysis, so only the merge group
-    # takes a build bot.
-    runs-on:
-      ${{ github.event_name == 'merge_group' && 'ubuntu-build-bot' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       security-events: read

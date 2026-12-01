@@ -11,6 +11,7 @@ import "schemas/synnax/channel"
 import "schemas/synnax/rack"
 import "schemas/synnax/secret"
 import "schemas/synnax/status"
+import "schemas/synnax/tls"
 import "schemas/x/filter"
 import "schemas/x/http"
 import "schemas/x/net"
@@ -24,22 +25,6 @@ import "schemas/x/telem"
 
 Key = uuid {
     @doc value "uniquely identifies an HTTP server."
-}
-
-Scheme union on type {
-    https {
-        certificate_validation_disabled bool = false {
-            @doc value "is true when the Driver accepts any server certificate."
-        }
-
-        @doc value "sends requests over TLS."
-    }
-    http {
-        @doc value "sends requests in plain text."
-    }
-
-    @doc value  "is the URL scheme that the Driver reaches a server with."
-    @go marshal
 }
 
 Auth union on type {
@@ -286,18 +271,21 @@ Server struct {
     name                    string         {
         @doc value         "is a human-readable name for the server."
         @filter
+        @index sorted
         @patch
         @search
         @validate required
     }
-    scheme                  Scheme = https {
-        @doc value "is the URL scheme that the Driver reaches the server with."
+    transport               tls.Transport = tls {
+        @doc value """
+            is how the Driver connects to the server: in plain text or over TLS.
+        """
         @patch
     }
     address                 net.Address    {
         @doc value """
-            is the address of the server. An absent port takes the default of the
-            scheme.
+            is the address of the server. An absent port takes 443 over TLS and 80 in
+            plain text.
         """
         @patch
     }
@@ -389,13 +377,15 @@ Identity struct {
         @doc value         "is a human-readable name for the server."
         @validate required
     }
-    scheme                  Scheme = https {
-        @doc value "is the URL scheme that the Driver reaches the server with."
+    transport               tls.Transport = tls {
+        @doc value """
+            is how the Driver connects to the server: in plain text or over TLS.
+        """
     }
     address                 net.Address    {
         @doc value """
-            is the address of the server. An absent port takes the default of the
-            scheme.
+            is the address of the server. An absent port takes 443 over TLS and 80 in
+            plain text.
         """
     }
     base_path               string = "" {

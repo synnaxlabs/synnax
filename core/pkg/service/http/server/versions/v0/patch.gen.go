@@ -108,13 +108,13 @@ func (s *Server) Patch(c patch.Cursor) error {
 		return patch.Value(&s.Rack, c.Next())
 	case "name":
 		return patch.Value(&s.Name, c.Next())
-	case "scheme":
+	case "transport":
 		if c = c.Next(); c.Done() {
-			return patch.Defaulted(&s.Scheme, c, func(def *Server) {
-				s.Scheme = def.Scheme
+			return patch.Defaulted(&s.Transport, c, func(def *Server) {
+				s.Transport = def.Transport
 			})
 		}
-		return s.Scheme.Patch(c)
+		return s.Transport.Patch(c)
 	case "address":
 		if c = c.Next(); c.Done() {
 			return patch.Value(&s.Address, c)
@@ -403,58 +403,6 @@ func (nr *NullResponse) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "pointer":
 		return patch.Value(&nr.BaseResponse.Pointer, c.Next())
-	default:
-		return c.UnknownField()
-	}
-}
-
-// Patch applies the path action at c, which is not done, to the value.
-func (s *Scheme) Patch(c patch.Cursor) error {
-	switch v := s.Variant.(type) {
-	case HTTPSScheme:
-		c, ok := c.Guard("type", "https")
-		if !ok {
-			return nil
-		}
-		if c.Segment() == "type" {
-			return patch.Discriminator(s, c)
-		}
-		if err := v.Patch(c); err != nil {
-			return err
-		}
-		s.Variant = v
-		return nil
-	case HTTPScheme:
-		c, ok := c.Guard("type", "http")
-		if !ok {
-			return nil
-		}
-		if c.Segment() == "type" {
-			return patch.Discriminator(s, c)
-		}
-		if err := v.Patch(c); err != nil {
-			return err
-		}
-		s.Variant = v
-		return nil
-	default:
-		return patch.Absent(s, c, "type")
-	}
-}
-
-// Patch applies the path action at c, which is not done, to the value.
-func (httpss *HTTPSScheme) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "certificate_validation_disabled":
-		return patch.Value(&httpss.CertificateValidationDisabled, c.Next())
-	default:
-		return c.UnknownField()
-	}
-}
-
-// Patch applies the path action at c, which is not done, to the value.
-func (https *HTTPScheme) Patch(c patch.Cursor) error {
-	switch c.Segment() {
 	default:
 		return c.UnknownField()
 	}

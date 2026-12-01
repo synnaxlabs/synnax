@@ -102,7 +102,8 @@ one shared behavior, and it stays in the status service (§4.2).
 - **Discovered resource**: A resource the scanner creates: NI chassis and devices,
   LabJack devices, EtherCAT masters and slaves.
 - **Connected resource**: A resource a user creates from a connect form: OPC UA, Modbus,
-  and HTTP servers, MQTT brokers, Kafka clusters, and Sift environments.
+  HTTP, and TCP servers, MQTT brokers, Kafka clusters, Sift environments, serial ports,
+  and UDP sockets.
 - **Identity group**: The fields that the scanner, or a connected resource's connect
   form, owns: rack, serial, NI-MAX resource name, model, chassis, bus topology,
   connection settings.
@@ -152,6 +153,9 @@ one shared behavior, and it stays in the status service (§4.2).
 | MQTT        | `mqtt.Broker`      | `mqtt_broker`      | connected  |
 | Kafka       | `kafka.Cluster`    | `kafka_cluster`    | connected  |
 | Sift        | `sift.Environment` | `sift_environment` | connected  |
+| Serial      | `serial.Port`      | `serial_port`      | connected  |
+| TCP         | `tcp.Server`       | `tcp_server`       | connected  |
+| UDP         | `udp.Socket`       | `udp_socket`       | connected  |
 
 An `ni.Device` is a module in a chassis or a standalone USB or PCIe device; the two
 differ only in whether `chassis` is set. A chassis carries identity only: no task
@@ -231,13 +235,17 @@ Field groups per make:
   nested `server_trust` unions); configuration `reads`, `writes`, and `unresolved`, the
   parked `ns=` bindings (§4.8). Each `unresolved` entry is a union: a `read` with its
   `index` and `field`, or a `write`. Node IDs name their namespace by URI.
-- **Modbus server**: `connection` and `requests` (RFC 0091 §2.0), `read_index`, register
-  channel maps. Its `StatusDetails` hold the request counts as `stats` (RFC 0091 §2.7).
+- **Modbus server**: `connection` and `request_policy` from the connect form; `reads`
+  (location, index, and channel) and `writes` (location and channel), each unique by
+  channel, from the task forms. A location is a table and an address; a holding or input
+  register holds a whole, bit, or string value. Durations are `TimeSpan`; `baud_rate`
+  and `stop_bits` are enums.
 - **HTTP server**: identity is the connect form's fields; configuration is `reads` and
   `writes`. `address` (a shared `net.Address`) and `base_path` replace `location`.
-  `scheme` is a union of `https` (with `certificate_validation_disabled`) and `http`,
-  replacing `secure` and `verify_ssl`. Credentials are `secret.Key` references. A write
-  is keyed by its method, path, and query; a read also by its pointer.
+  `transport` is the shared `tls.Transport` (`plaintext`, or `tls` with a `server_trust`
+  and an optional client certificate), replacing `secure` and `verify_ssl`. Credentials
+  are `secret.Key` references. A write is keyed by its method, path, and query; a read
+  also by its pointer.
 - **MQTT broker**: `host`, `port?`, `transport` (`tcp`, or `tls` with an optional CA,
   client certificate, and `certificate_validation_disabled`), `auth`, `client_id?`,
   `keep_alive` (whole seconds), `mode` (`passive`, or `primary` with `host_id`),
@@ -245,14 +253,25 @@ Field groups per make:
 - **Kafka cluster**: unique `brokers` (`host`, `port?`), `transport` (`plaintext`, or
   `tls` with an optional CA), `auth`; `reads` by topic, record key, message, pointer.
 - **Sift environment**: `host`, `port?`, `transport`, `api_key`.
+- **Serial port**: `path`, and `line`, today's `serial.Properties` without `port`
+  (`baud_rate`, `data_bits`, `parity`, `stop_bits`, `flow_control`).
+- **TCP server**: `address net.Endpoint`; TCP has no default port.
+- **UDP socket**: `local net.BindAddress`, `remote net.Endpoint?`. Absent replaces the
+  `""` and `0` sentinels. The writer refuses an absent `local.port` with no `remote`.
+- **`net.Endpoint` and `net.BindAddress`**: new `x/net` types. `Endpoint` is a
+  `net.Address` with a required `port`. `BindAddress` has an optional `host` that only
+  takes an IP address, and an optional `port`; an absent `host` binds every interface.
 - **Writer**: credentials are `secret.Key`s and TLS material `certificate.Key`s. It
   refuses a `file` certificate of another rack, or a rack that does not run them.
 
 A connected resource has no scanned identity: the connect form writes its identity
-group, `rack` included. The OPC UA certificate pin is a `pin` action on `dispatch` that
-moves `server_trust` from `first_use` to `pinned`, and only a `pin` pins a certificate.
-`configured` does not exist. A discovered resource is unconfigured while `identifier` is
-empty.
+group, `rack` included. Serial, TCP, and UDP resources hold no TLS and no channel
+bindings: their task configs hold the ICD entries. No index makes `path` unique: the
+Driver claims a port when it opens (`driver/serial/ports.h`), because a path moves when
+USB re-enumerates. `driver/serial/list.h` fills the connect form and writes no resource.
+The OPC UA certificate pin is a `pin` action on `dispatch` that moves `server_trust`
+from `first_use` to `pinned`, and only a `pin` pins a certificate. `configured` does not
+exist. A discovered resource is unconfigured while `identifier` is empty.
 
 Task configs reference a resource by its typed key: `ni.Device.Key` on NI channels
 (`schemas/synnax/ni.oracle:489,941,1389`), `labjack.Device.Key` on `labjack.oracle:216`,
@@ -382,11 +401,12 @@ routes.
 Clients expose one namespace per resource: `client.ni.devices`, `client.ni.chassis`,
 `client.labjack.devices`, `client.ethercat.masters`, `client.ethercat.slaves`,
 `client.opcua.servers`, `client.modbus.servers`, `client.http.servers`,
-`client.mqtt.brokers`, `client.kafka.clusters`, `client.sift.environments`. Retrieve
-returns the typed struct, and `rename(key, name)` dispatches one `patch.Set` on `name`.
-The generic `client.devices`, Python `sy.Device`, and `synnax::device::Client` are
-deleted. The Python per-make classes keep their keyword constructors as thin wrappers
-over the generated types.
+`client.mqtt.brokers`, `client.kafka.clusters`, `client.sift.environments`,
+`client.serial.ports`, `client.tcp.servers`, `client.udp.sockets`. Retrieve returns the
+typed struct, and `rename(key, name)` dispatches one `patch.Set` on `name`. The generic
+`client.devices`, Python `sy.Device`, and `synnax::device::Client` are deleted. The
+Python per-make classes keep their keyword constructors as thin wrappers over the
+generated types.
 
 The cache table is the TS client's, not Pluto's
 (`client/ts/src/device/client.ts:184-218`), and each resource client owns its own, as
@@ -414,7 +434,8 @@ take the generated struct in place of `parser.field` reads. NI looks up the DAQm
 for physical channel names from `resource_name` when a task starts. LabJack opens by
 `serial` (`driver/labjack/read_task.h:535` uses the key today). The Core's scan task,
 factories, MQTT edge session, and Sift uploader subscribe to the typed resource, then
-read it.
+read it. The serial, TCP, and UDP tasks read the typed resource, and
+`transport::Connections` keys a shared connection by its key.
 
 ### 4.7 Console
 
@@ -422,8 +443,9 @@ Each integration's Console code consumes its generated types and resource client
 registers its own tree items, context menu, link handler, and palette commands, as task
 layouts do. Modules are named for the resource: `server` for OPC UA, Modbus, and HTTP,
 `master` and `slave` for EtherCAT, `chassis` and `device` for NI, and `broker`,
-`cluster`, `environment` for MQTT, Kafka, Sift. `console/src/feature/device/make.tsx`
-loses one entry per integration moved and is deleted with the last one. The
+`cluster`, `environment` for MQTT, Kafka, Sift, and `port`, `server`, `socket` for
+Serial, TCP, UDP. `console/src/feature/device/make.tsx` loses one entry per integration
+moved and is deleted with the last one. Serial, TCP, and UDP have no entry. The
 unconfigured-device toast moves into the three discovered makes, each on its own
 `sy_<type>_set`. `platform/device` keeps `Configure`, `wrapTaskForm`, and the menu items
 as generics over a resource with an `identifier`. The Console property migrators for OPC
@@ -461,12 +483,28 @@ Release 0.59 shipped the single table. One ordered startup migration cuts over:
      types to `LJM_ctETHERNET`; anything else to `LJM_ctUSB`.
    - LabJack T7s mapping `AIN48`-`AIN127` get `mux80_attached`; bad identifiers clear.
 
+   Modbus rows change as follows:
+   - No `transport` is TCP; `*_ms` become spans; `swap_*` become `*_swapped`.
+   - TCP `host` and `port` become `address`; port 502 becomes absent. An empty host or
+     port 0 quarantines the row.
+   - `requests` becomes `request_policy`. `max_registers` becomes `max_read_registers`
+     and `write_codes` becomes `write_function`. A `max_gap` above 125 clamps to 125.
+   - A channel key parses (type prefix, address, data type or bit) to a location; a read
+     takes its channel's index, or drops with a warning. A whole-value register key with
+     no data type takes its channel's. When two keys give one location, the key with a
+     data type wins. A key that does not parse drops with a warning.
+   - A value takes its task channel's swap overrides, and a string its `length`. A
+     string with no task channel drops with a warning. When task channels of one binding
+     disagree on overrides or `length`, the binding drops with a warning.
+   - A binding to a missing channel drops with a warning, and so does a second binding
+     to one channel.
+
    HTTP rows change as follows:
 
    - Credentials become stored secrets; an API key's `send_as` picks `api_key_header` or
      `api_key_query_param`.
-   - `secure: false` becomes `http`; otherwise `https` with
-     `certificate_validation_disabled = !verify_ssl`, a missing `verify_ssl` being
+   - `secure: false` becomes `plaintext`; otherwise `tls` that trusts the system roots,
+     or disables validation when `verify_ssl` is `false`. A missing `verify_ssl` is
      `true`.
    - `location` parses into `address` (`host`, `port`) and `base_path`, or the row is
      quarantined.
@@ -516,6 +554,12 @@ Step 2 moves every plaintext credential into a secret, and fixes MQTT, Kafka, an
   the first and last `#`; a `""` record key becomes an absent one.
 - **Sift**: drop the scheme and trailing `/`, split; a loopback host is `plaintext`,
   others `tls`. `UploadDetails.device` is re-keyed.
+- **Serial, TCP, UDP**: no stable release up to 0.62 has them, so these rules apply only
+  if one ships them before Phase 21. Serial `port` is `path`, the rest `line`. TCP
+  `host` and `port` are `address`. UDP `local_address` and `local_port` become `local`,
+  a `""` address and `0` port become absent, and `remote` becomes a `net.Endpoint`. A
+  host that fails its `net` pattern is quarantined, and so is a UDP local host that is
+  not an IP address.
 
 Between the typed services landing and this migration landing, a development Core with
 0.59 rows shows them only through the legacy path. Writes through that path in the
@@ -523,11 +567,11 @@ candidate era are not carried forward; the migration reads the latest stable sha
 
 ### 4.9 Access control
 
-`ontology.ResourceType` gains the eleven types. The builtin role lists that name
+`ontology.ResourceType` gains the fourteen types. The builtin role lists that name
 `resource.TypeDevice` (`core/pkg/service/access/rbac/builtin/builtin.go:33,97,148`) name
-all eleven; provisioning rewrites them on the next boot. The migration expands a custom
-policy object `{type: "device"}` into the eleven typed objects and maps a per-key
-`device:<key>` object to its typed successor.
+all fourteen; provisioning rewrites them on the next boot. The migration expands a
+custom policy object `{type: "device"}` into the fourteen typed objects and maps a
+per-key `device:<key>` object to its typed successor.
 
 ### 4.10 Testing
 
@@ -580,23 +624,31 @@ green at every step. The migration brings 0.59 data forward near the end.
   route.
 - **Phase 8k: Edit route guard.** A Core spec fails when an API service registers an
   `update` route for a resource that has a `dispatch` route.
+- **Phases 8l to 8n: Schemas and services.** Serial, TCP, UDP, with types and roles. TCP
+  and UDP need `net.Endpoint` and `net.BindAddress` first.
 - **Phases 9 to 14: Driver, one integration each.** Scanner and tasks on the typed
   client. Phase 9 also adds `common::Sync<D>`. OPC UA adds certificate login, and its
   scan task pins with `pin` and resolves parked `ns=` bindings on connect with
   `resolve`. It also resolves the parked `ns=` node IDs of the server's tasks through
   `/task/dispatch`.
 - **Phases 14a to 14c: Core tasks.** MQTT, Kafka, Sift; 14a makes the scan task generic.
+- **Phases 14d to 14f: Driver.** The serial, TCP, and UDP tasks move from `Properties`
+  to the typed resource. 14d adds a serial scan task that the factory creates at boot
+  through `configure_initial_tasks`. Its `list_ports` command returns the
+  `driver/serial/list.h` ports in the task status.
 - **Phases 15 to 20: Console, one integration each.** Forms, tree items, menus, links,
   and palette commands on the typed client. Each phase removes its make from `make.tsx`;
   Phase 20 deletes the file. Phase 15 first makes `patch.diff` diff a keyed list by key,
   with `patch.Insert`, `patch.Remove`, and `patch.Set` on `<list>/<key>`.
 - **Phases 20a to 20c: Console.** MQTT, Kafka, and Sift. Phase 20 waits for them.
+- **Phases 20d to 20f: Console.** Serial, TCP, and UDP connect forms and tree items. The
+  20d form reads the serial ports from the scan task of Phase 14d.
 - **Phase 21: Migration.** §4.8 steps 1 to 3 and the policy rewrite.
 - **Phase 22: Task config references.** Typed device keys on every config, with the
   config migrations of §4.8 step 4 computing the same keys.
-- **Phase 23: Delete the legacy path.** §4.8 step 5, the legacy service, `/device/*`
-  routes, `client.devices`, `sy.Device`, `synnax::device::Client`, `pluto/src/device`,
-  and the Console's generic device layer.
+- **Phase 23: Delete the legacy path.** §4.8 step 5, the legacy service and its property
+  checks, `/device/*` routes, `client.devices`, `sy.Device`, `synnax::device::Client`,
+  `pluto/src/device`, and the Console's generic device layer.
 - **Phase 24: Documentation.** Device pages per integration and the Python and
   TypeScript examples.
 
@@ -613,11 +665,11 @@ reference, and policy carried forward. A client older than Phase 23 gets a not-f
 
 1. **No generic device table**: Only `key`, `rack`, and `name` mean the same thing for
    every resource; the rest are placeholders for most makes, and every consumer
-   dispatches on `make` (§1.1). The trade is real: eleven ontology types instead of one,
-   eleven client namespaces, and a custom policy migration.
+   dispatches on `make` (§1.1). The trade is real: fourteen ontology types instead of
+   one, fourteen client namespaces, and a custom policy migration.
 2. **No `device.Base` struct**: `key`, `rack`, and `name` are cheap to repeat, and a
    base would force one `Status` shape on every type. The trade is real: three fields
-   are declared eleven times.
+   are declared fourteen times.
 3. **UUID keys, serial as a field**: Natural keys made the scanner's upsert free but put
    hardware identity in the key, which the pre-0.54 key normalization migration shows is
    fragile. The trade is real: one indexed lookup per found device.
@@ -641,7 +693,7 @@ reference, and policy carried forward. A client older than Phase 23 gets a not-f
 11. **Naming by what the thing is**: `opcua.Server`, not `opcua.Device`. The `model`
     constants `HTTP server` and `OPC UA` existed only to fill a generic column.
 12. **No generic device store**: A `device.Service[D]` needed 8 hooks, did not fit
-    racks, and left the same code in every other resource. The trade is real: eleven
+    racks, and left the same code in every other resource. The trade is real: fourteen
     hand-written writers until a project deduplicates all resources.
 13. **Patch dispatch, not a group `Update` union**: The other dispatch resources write
     through patch actions. A whole-group update loses one of two concurrent edits to

@@ -10,6 +10,8 @@
 package broker_test
 
 import (
+	"bytes"
+	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -117,6 +119,65 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Retrieve", func() {
+		It("Should order by name and resume past a cursor", func(ctx SpecContext) {
+			b := createBroker(ctx, func(b *broker.Broker) { b.Name = "b" })
+			a := createBroker(ctx, func(b *broker.Broker) { b.Name = "a" })
+			grantRetrieve(ctx)
+			byName := func(descending bool, after *apibroker.Cursor) []broker.Key {
+				GinkgoHelper()
+				res := MustSucceed(retrieve(
+					testutil.AuthedCtx(ctx, u),
+					apibroker.RetrieveRequest{
+						Where: &broker.Where{
+							Key: &filter.Set[broker.Key]{
+								In: []broker.Key{a.Key, b.Key},
+							},
+						},
+						After: after,
+						Order: &apibroker.Order{
+							Field:      apibroker.OrderFieldName,
+							Descending: descending,
+						},
+					},
+				))
+				return lo.Map(
+					res.Brokers,
+					func(e broker.Broker, _ int) broker.Key { return e.Key },
+				)
+			}
+			Expect(byName(false, nil)).To(Equal([]broker.Key{a.Key, b.Key}))
+			Expect(byName(true, nil)).To(Equal([]broker.Key{b.Key, a.Key}))
+			pastA := &apibroker.Cursor{Key: a.Key, Name: &a.Name}
+			Expect(byName(false, pastA)).To(Equal([]broker.Key{b.Key}))
+			pastB := &apibroker.Cursor{Key: b.Key, Name: &b.Name}
+			Expect(byName(true, pastB)).To(Equal([]broker.Key{a.Key}))
+		})
+
+		DescribeTable("Should reject an ordered request",
+			func(ctx SpecContext, req apibroker.RetrieveRequest, message string) {
+				Expect(retrieve(testutil.AuthedCtx(ctx, u), req)).Error().To(SatisfyAll(
+					BeAssignableToTypeOf(validate.PathError{}),
+					MatchError(message),
+				))
+			},
+			Entry(
+				"that resumes an order by name without a name",
+				apibroker.RetrieveRequest{
+					Order: &apibroker.Order{Field: apibroker.OrderFieldName},
+					After: &apibroker.Cursor{Key: uuid.New()},
+				},
+				"after.name: is required to resume an order by name: validation error",
+			),
+			Entry(
+				"that sorts a search",
+				apibroker.RetrieveRequest{
+					SearchTerm: "a",
+					Order:      &apibroker.Order{Field: apibroker.OrderFieldName},
+				},
+				"order: a search sorts by relevance: validation error",
+			),
+		)
+
 		It("Should reject a named broker when retrieve is not granted", func(
 			ctx SpecContext,
 		) {
@@ -265,6 +326,117 @@ var _ = Describe("Service", func() {
 			))
 			Expect(res.Brokers).To(BeEmpty())
 		})
+
+		Describe("Order", func() {
+			var (
+				prefix string
+				byName []broker.Key
+			)
+			BeforeEach(func(ctx SpecContext) {
+				prefix = uuid.New().String()
+				named := func(name string) broker.Key {
+					GinkgoHelper()
+					return createBroker(
+						ctx,
+						func(b *broker.Broker) { b.Name = prefix + name },
+					).Key
+				}
+				beta := named("beta")
+				upper := named("Alpha")
+				gamma := named("Gamma")
+				lower := named("alpha")
+				tie := []broker.Key{upper, lower}
+				// Gorp orders equal names by the trailing bytes of the key.
+				slices.SortFunc(tie, func(a, b broker.Key) int {
+					slices.Reverse(a[:])
+					slices.Reverse(b[:])
+					return bytes.Compare(a[:], b[:])
+				})
+				byName = []broker.Key{tie[0], tie[1], beta, gamma}
+				grantRetrieve(ctx)
+			})
+			page := func(ctx SpecContext, order apibroker.Order) []broker.Key {
+				GinkgoHelper()
+				var (
+					keys  []broker.Key
+					after *apibroker.Cursor
+				)
+				for {
+					res := MustSucceed(retrieve(
+						testutil.AuthedCtx(ctx, u),
+						apibroker.RetrieveRequest{
+							Where: &broker.Where{Name: &filter.String{
+								In: []string{
+									prefix + "beta",
+									prefix + "Alpha",
+									prefix + "Gamma",
+									prefix + "alpha",
+								},
+							}},
+							Order: &order,
+							After: after,
+							Limit: new(uint32(1)),
+						},
+					))
+					if len(res.Brokers) == 0 {
+						return keys
+					}
+					last := res.Brokers[len(res.Brokers)-1]
+					keys = append(keys, last.Key)
+					after = &apibroker.Cursor{Key: last.Key, Name: &last.Name}
+				}
+			}
+
+			It("Should page by name, ignoring case", func(ctx SpecContext) {
+				order := apibroker.Order{Field: apibroker.OrderFieldName}
+				Expect(page(ctx, order)).To(Equal(byName))
+			})
+
+			It("Should page by name in descending order", func(ctx SpecContext) {
+				order := apibroker.Order{
+					Field:      apibroker.OrderFieldName,
+					Descending: true,
+				}
+				desc := slices.Clone(byName)
+				slices.Reverse(desc)
+				Expect(page(ctx, order)).To(Equal(desc))
+			})
+
+			DescribeTable("Should reject a request",
+				func(ctx SpecContext, req apibroker.RetrieveRequest, message string) {
+					Expect(
+						retrieve(testutil.AuthedCtx(ctx, u), req),
+					).Error().
+						To(SatisfyAll(
+							BeAssignableToTypeOf(validate.PathError{}),
+							MatchError(message),
+						))
+				},
+				Entry(
+					"that resumes an order without the order's value",
+					apibroker.RetrieveRequest{
+						Order: &apibroker.Order{Field: apibroker.OrderFieldName},
+						After: &apibroker.Cursor{Key: uuid.New()},
+					},
+					"after.name: is required to resume an order by name: validation error",
+				),
+				Entry(
+					"that sorts a search",
+					apibroker.RetrieveRequest{
+						SearchTerm: "Plant",
+						Order:      &apibroker.Order{Field: apibroker.OrderFieldName},
+					},
+					"order: a search sorts by relevance: validation error",
+				),
+				Entry(
+					"that sorts by an unknown field",
+					apibroker.RetrieveRequest{
+						Order: &apibroker.Order{Field: "color"},
+					},
+					`order.field: "color" is not a field to sort by: validation error`,
+				),
+			)
+		})
 	})
 
 	Describe("Create", func() {
@@ -282,6 +454,30 @@ var _ = Describe("Service", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.MQTT.Brokers.NewWriter(tx).Delete(ctx, key)
 			})).To(Succeed())
+		})
+
+		It("Should stamp the dispatch key onto the create broadcast", func(
+			ctx SpecContext,
+		) {
+			grantWrites(ctx, svc.Rack.EmbeddedKey)
+			next := testutil.StreamDispatchKeys(
+				ctx,
+				db,
+				svc,
+				"sy_mqtt_broker_action_set",
+			)
+			s := newBroker()
+			MustSucceed(create(
+				testutil.AuthedCtx(ctx, u),
+				apibroker.CreateRequest{
+					Brokers:     []broker.Broker{s},
+					DispatchKey: "dk-create",
+				},
+			))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.MQTT.Brokers.NewWriter(tx).Delete(ctx, s.Key)
+			})).To(Succeed())
+			Expect(next()).To(Equal("dk-create"))
 		})
 
 		It("Should not echo a status the client sent", func(ctx SpecContext) {
