@@ -12,7 +12,6 @@
 package v0
 
 import (
-	certificate "github.com/synnaxlabs/synnax/pkg/service/certificate/versions/v1"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
@@ -81,12 +80,8 @@ func (bv Broker) EncodeOrc(w *orc.Writer) error {
 	w.Write(bv.Key[:])
 	w.Uint32(uint32(bv.Rack))
 	w.String(bv.Name)
-	w.String(bv.Host)
-	if bv.Port != nil {
-		w.Bool(true)
-		w.Uint16(uint16(*bv.Port))
-	} else {
-		w.Bool(false)
+	if err := bv.Address.EncodeOrc(w); err != nil {
+		return err
 	}
 	if err := bv.Transport.EncodeOrc(w); err != nil {
 		return err
@@ -150,21 +145,8 @@ func (bv *Broker) DecodeOrc(r *orc.Reader) error {
 	if bv.Name, err = r.String(); err != nil {
 		return err
 	}
-	if bv.Host, err = r.String(); err != nil {
+	if err = bv.Address.DecodeOrc(r); err != nil {
 		return err
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv uint16
-			if hv, err = r.Uint16(); err != nil {
-				return err
-			}
-			bv.Port = &hv
-		}
 	}
 	if err = bv.Transport.DecodeOrc(r); err != nil {
 		return err
@@ -449,80 +431,6 @@ func (sm *SparkplugMode) DecodeOrc(r *orc.Reader) error {
 		sm.Variant = v
 	default:
 		return errors.Newf("SparkplugMode: unknown variant %q", tag)
-	}
-	return nil
-}
-
-// EncodeOrc writes the value to w in the Orc binary format.
-func (t Transport) EncodeOrc(w *orc.Writer) error {
-	switch v := t.Variant.(type) {
-	case TCPTransport:
-		w.String("tcp")
-	case TLSTransport:
-		w.String("tls")
-		if v.CaCertificate != nil {
-			w.Bool(true)
-			w.Write((*v.CaCertificate)[:])
-		} else {
-			w.Bool(false)
-		}
-		if v.ClientCertificate != nil {
-			w.Bool(true)
-			w.Write((*v.ClientCertificate)[:])
-		} else {
-			w.Bool(false)
-		}
-		w.Bool(v.CertificateValidationDisabled)
-	default:
-		return errors.Newf("Transport: nil or unknown variant %T", t.Variant)
-	}
-	return nil
-}
-
-// DecodeOrc reads the value from r in the Orc binary format.
-func (t *Transport) DecodeOrc(r *orc.Reader) error {
-	tag, err := r.StringBytes()
-	if err != nil {
-		return err
-	}
-	switch string(tag) {
-	case "tcp":
-		var v TCPTransport
-		t.Variant = v
-	case "tls":
-		var v TLSTransport
-		{
-			present, err := r.Bool()
-			if err != nil {
-				return err
-			}
-			if present {
-				var hv certificate.Key
-				if _, err := r.Read(hv[:]); err != nil {
-					return err
-				}
-				v.CaCertificate = &hv
-			}
-		}
-		{
-			present, err := r.Bool()
-			if err != nil {
-				return err
-			}
-			if present {
-				var hv certificate.Key
-				if _, err := r.Read(hv[:]); err != nil {
-					return err
-				}
-				v.ClientCertificate = &hv
-			}
-		}
-		if v.CertificateValidationDisabled, err = r.Bool(); err != nil {
-			return err
-		}
-		t.Variant = v
-	default:
-		return errors.Newf("Transport: unknown variant %q", tag)
 	}
 	return nil
 }

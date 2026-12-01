@@ -61,6 +61,20 @@ struct ResetTrustPayload {
     [[nodiscard]] x::json::json to_json() const;
 };
 
+/// @brief ResolvePayload moves the unresolved binding with the key into the reads or
+/// writes, with node as its node ID. It does nothing when no unresolved binding has the
+/// key, or when the node ID of that binding is no longer from, so an edit that a user
+/// made after the scan task read the binding survives. The dispatch fails when the
+/// moved binding duplicates a read or write of the same node.
+struct ResolvePayload {
+    std::string key;
+    std::string from;
+    std::string node;
+
+    static ResolvePayload parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
 /// @brief SetPayload replaces the value at a path. It creates the absent objects on the
 /// path, and does nothing when the path goes through a missing list entry.
 using SetPayload = ::x::patch::Set;
@@ -83,6 +97,7 @@ using Action = std::variant<
     PinPayload,
     DisableValidationPayload,
     ResetTrustPayload,
+    ResolvePayload,
     SetPayload,
     RemovePayload,
     InsertPayload,
@@ -110,6 +125,11 @@ inline Action disable_validation(DisableValidationPayload payload) {
 
 /// @brief returns an Action that carries the given payload.
 inline Action reset_trust(ResetTrustPayload payload) {
+    return payload;
+}
+
+/// @brief returns an Action that carries the given payload.
+inline Action resolve(ResolvePayload payload) {
     return payload;
 }
 
@@ -179,6 +199,22 @@ inline x::json::json ResetTrustPayload::to_json() const {
     return j;
 }
 
+inline ResolvePayload ResolvePayload::parse(x::json::Parser parser) {
+    return ResolvePayload{
+        .key = parser.field<std::string>("key"),
+        .from = parser.field<std::string>("from"),
+        .node = parser.field<std::string>("node"),
+    };
+}
+
+inline x::json::json ResolvePayload::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["key"] = this->key;
+    j["from"] = this->from;
+    j["node"] = this->node;
+    return j;
+}
+
 inline Action parse_action(x::json::Parser parser) {
     const auto type = parser.field<std::string>("type");
     if (type == "create") return CreatePayload::parse(parser.child("create"));
@@ -187,6 +223,7 @@ inline Action parse_action(x::json::Parser parser) {
         return DisableValidationPayload::parse(parser.child("disable_validation"));
     if (type == "reset_trust")
         return ResetTrustPayload::parse(parser.child("reset_trust"));
+    if (type == "resolve") return ResolvePayload::parse(parser.child("resolve"));
     if (type == "set") return SetPayload::parse(parser.child("set"));
     if (type == "remove") return RemovePayload::parse(parser.child("remove"));
     if (type == "insert") return InsertPayload::parse(parser.child("insert"));
@@ -208,6 +245,8 @@ inline x::json::json to_json(const Action &value) {
                 type = "disable_validation";
             else if constexpr (std::is_same_v<Payload, ResetTrustPayload>)
                 type = "reset_trust";
+            else if constexpr (std::is_same_v<Payload, ResolvePayload>)
+                type = "resolve";
             else if constexpr (std::is_same_v<Payload, SetPayload>)
                 type = "set";
             else if constexpr (std::is_same_v<Payload, RemovePayload>)

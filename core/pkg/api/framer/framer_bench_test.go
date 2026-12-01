@@ -65,6 +65,12 @@ func openServiceLayer(b *testing.B) (*service.Layer, *gorp.DB) {
 			b.Error(err)
 		}
 	})
+	stop := xtestutil.GoRun(b.Context(), layer.Framer.Run)
+	b.Cleanup(func() {
+		if err := stop(); err != nil {
+			b.Error(err)
+		}
+	})
 	return layer, node.DB
 }
 

@@ -129,35 +129,30 @@ interface TrustParams {
 }
 
 /**
- * Saves the certificate that the server offered. It replaces the current certificate in
- * place, with its name, when that certificate is stored, has no private key, and no
- * other record uses it. Otherwise it creates a new certificate.
+ * Saves the certificate that the server offered and resolves to its key. It replaces
+ * the PEM of the current certificate when that certificate is stored, has no private
+ * key, and no other record uses it. Otherwise it creates a new certificate.
  */
-const { useUpdate: useTrust } = Flux.createUpdate<TrustParams, certificate.Certificate>(
-  {
-    name: "server certificate",
-    verbs: verbs.SAVE,
-    update: async ({ client, data: { device: key, current, name, pem } }) => {
-      if (!primitive.isZero(current)) {
-        const c = await client.certificates.retrieve({
-          key: current,
-          includeUses: true,
-        });
-        const onlyThisDevice = (c.uses ?? []).every(
-          (id) => id.type === "device" && id.key === key,
-        );
-        if (c.source === "stored" && c.privateKey == null && onlyThisDevice)
-          return await client.certificates.set({
-            key: c.key,
-            name: c.name,
-            source: "stored",
-            pem,
-          });
+const { useUpdate: useTrust } = Flux.createUpdate<TrustParams, certificate.Key>({
+  name: "server certificate",
+  verbs: verbs.SAVE,
+  update: async ({ client, data: { device: key, current, name, pem } }) => {
+    if (!primitive.isZero(current)) {
+      const c = await client.certificates.retrieve({
+        key: current,
+        includeUses: true,
+      });
+      const onlyThisDevice = (c.uses ?? []).every(
+        (id) => id.type === "device" && id.key === key,
+      );
+      if (c.source === "stored" && c.privateKey == null && onlyThisDevice) {
+        await client.certificates.replacePem(c.key, pem);
+        return c.key;
       }
-      return await client.certificates.set({ name, source: "stored", pem });
-    },
+    }
+    return (await client.certificates.set({ name, source: "stored", pem })).key;
   },
-);
+});
 
 const DEPRECATED_SECURITY_POLICIES = new Set<SecurityPolicy>([
   BASIC256_SECURITY_POLICY,
@@ -274,7 +269,7 @@ export const Connect = ({
 
   const { update: trust } = useTrust({
     afterSuccess: ({ data }) => {
-      setField(path.properties.connection.serverCertificate, data.key);
+      setField(path.properties.connection.serverCertificate, data);
       save();
     },
   });

@@ -616,19 +616,12 @@ public:
         thread = std::thread(&Server::run, this);
     }
 
-    /// @brief blocks until the server is ready to accept connections or timeout
-    /// expires.
-    /// @param timeout maximum time to wait for server readiness.
-    /// @return true if server is ready, false if timeout expired.
-    [[nodiscard]] bool wait_until_ready(
-        std::chrono::milliseconds timeout = std::chrono::milliseconds(5000)
-    ) const {
-        const auto start = std::chrono::steady_clock::now();
-        while (!ready.load() && running.load()) {
-            if (std::chrono::steady_clock::now() - start >= timeout) return false;
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        }
-        return ready.load();
+    /// @brief blocks until the server accepts connections or fails to start.
+    /// @return true if the server is ready, false if it failed to start.
+    [[nodiscard]] bool wait_until_ready() const {
+        std::unique_lock lock(this->state_mu);
+        this->state_cv.wait(lock, [this] { return this->ready || this->exited; });
+        return this->ready;
     }
 
     void stop() {
@@ -908,11 +901,18 @@ private:
 public:
     void run() {
         serve();
-        exited = true;
+        {
+            std::lock_guard lock(this->state_mu);
+            exited = true;
+        }
+        this->state_cv.notify_all();
     }
 
 private:
     std::atomic<bool> exited{false};
+    /// @brief guards the ready and exited transitions that wait_until_ready waits on.
+    mutable std::mutex state_mu;
+    mutable std::condition_variable state_cv;
     /// @brief guards loop, which stop() cancels from another thread.
     std::mutex loop_mu;
     /// @brief the running server's event loop, or nullptr when there is none.
@@ -1054,7 +1054,11 @@ private:
             std::lock_guard lock(loop_mu);
             loop = server_config->eventLoop;
         }
-        ready = true;
+        {
+            std::lock_guard lock(this->state_mu);
+            ready = true;
+        }
+        this->state_cv.notify_all();
 
         while (running.load()) {
             if (const auto delay = probe_delay.load(); delay.nanoseconds() > 0)

@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <string>
@@ -36,7 +37,7 @@ std::string format_float_general(T v) {
     char buf[32];
     const auto [end, ec] = std::to_chars(
         buf,
-        buf + sizeof(buf),
+        std::end(buf),
         v,
         std::chars_format::general
     );

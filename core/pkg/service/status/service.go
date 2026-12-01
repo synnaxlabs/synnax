@@ -97,7 +97,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			// holds members.
 			OnRewrite: func(_ context.Context, tx gorp.Tx, st Status[any]) error {
 				s.state.Dispatcher().
-					Attach(tx, st.Key, NewSetAction(SetPayload{Status: st}))
+					Attach(tx, st.Key, NewCreateAction(CreatePayload{Status: st}))
 				return nil
 			},
 		},

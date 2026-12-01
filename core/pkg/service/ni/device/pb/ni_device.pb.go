@@ -367,8 +367,8 @@ type Device struct {
 	Rack uint32 `protobuf:"varint,2,opt,name=rack,proto3" json:"rack,omitempty"`
 	// name is a human-readable name for the device.
 	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
-	// serial is the serial number of the device. Empty on simulated hardware.
-	Serial string `protobuf:"bytes,4,opt,name=serial,proto3" json:"serial,omitempty"`
+	// serial is the serial number of the device. Absent on simulated hardware.
+	Serial *string `protobuf:"bytes,4,opt,name=serial,proto3,oneof" json:"serial,omitempty"`
 	// resource_name is the NI-MAX resource name of the device, a GUID that survives
 	// renames.
 	ResourceName string `protobuf:"bytes,5,opt,name=resource_name,json=resourceName,proto3" json:"resource_name,omitempty"`
@@ -453,8 +453,8 @@ func (x *Device) GetName() string {
 }
 
 func (x *Device) GetSerial() string {
-	if x != nil {
-		return x.Serial
+	if x != nil && x.Serial != nil {
+		return *x.Serial
 	}
 	return ""
 }
@@ -1331,8 +1331,8 @@ type Identity struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// rack is the key of the rack the device is connected to.
 	Rack uint32 `protobuf:"varint,1,opt,name=rack,proto3" json:"rack,omitempty"`
-	// serial is the serial number of the device. Empty on simulated hardware.
-	Serial string `protobuf:"bytes,2,opt,name=serial,proto3" json:"serial,omitempty"`
+	// serial is the serial number of the device. Absent on simulated hardware.
+	Serial *string `protobuf:"bytes,2,opt,name=serial,proto3,oneof" json:"serial,omitempty"`
 	// resource_name is the NI-MAX resource name of the device, a GUID that survives
 	// renames.
 	ResourceName string `protobuf:"bytes,3,opt,name=resource_name,json=resourceName,proto3" json:"resource_name,omitempty"`
@@ -1387,8 +1387,8 @@ func (x *Identity) GetRack() uint32 {
 }
 
 func (x *Identity) GetSerial() string {
-	if x != nil {
-		return x.Serial
+	if x != nil && x.Serial != nil {
+		return *x.Serial
 	}
 	return ""
 }
@@ -2061,27 +2061,28 @@ var File_core_pkg_service_ni_device_pb_ni_device_proto protoreflect.FileDescript
 
 const file_core_pkg_service_ni_device_pb_ni_device_proto_rawDesc = "" +
 	"\n" +
-	"-core/pkg/service/ni/device/pb/ni_device.proto\x12\x14service.ni_device.pb\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\x1a\x1dx/go/spatial/pb/spatial.proto\"\xf3\t\n" +
+	"-core/pkg/service/ni/device/pb/ni_device.proto\x12\x14service.ni_device.pb\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\x1a\x1dx/go/spatial/pb/spatial.proto\"\x83\n" +
+	"\n" +
 	"\x06Device\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
-	"\x04name\x18\x03 \x01(\tR\x04name\x12\x16\n" +
-	"\x06serial\x18\x04 \x01(\tR\x06serial\x12#\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\x12\x1b\n" +
+	"\x06serial\x18\x04 \x01(\tH\x00R\x06serial\x88\x01\x01\x12#\n" +
 	"\rresource_name\x18\x05 \x01(\tR\fresourceName\x12\x14\n" +
 	"\x05alias\x18\x06 \x01(\tR\x05alias\x12\x14\n" +
 	"\x05model\x18\a \x01(\tR\x05model\x12\x1d\n" +
-	"\achassis\x18\b \x01(\tH\x00R\achassis\x88\x01\x01\x12?\n" +
-	"\bhardware\x18\t \x01(\v2\x1e.service.ni_device.pb.HardwareH\x01R\bhardware\x88\x01\x01\x12#\n" +
+	"\achassis\x18\b \x01(\tH\x01R\achassis\x88\x01\x01\x12?\n" +
+	"\bhardware\x18\t \x01(\v2\x1e.service.ni_device.pb.HardwareH\x02R\bhardware\x88\x01\x01\x12#\n" +
 	"\n" +
 	"identifier\x18\n" +
-	" \x01(\tH\x02R\n" +
+	" \x01(\tH\x03R\n" +
 	"identifier\x88\x01\x01\x12I\n" +
 	"\fanalog_input\x18\v \x01(\v2&.service.ni_device.pb.AnalogInputPortsR\vanalogInput\x12S\n" +
 	"\ranalog_output\x18\f \x03(\v2..service.ni_device.pb.Device.AnalogOutputEntryR\fanalogOutput\x12S\n" +
 	"\rcounter_input\x18\r \x03(\v2..service.ni_device.pb.Device.CounterInputEntryR\fcounterInput\x12S\n" +
 	"\rdigital_input\x18\x0e \x03(\v2..service.ni_device.pb.Device.DigitalInputEntryR\fdigitalInput\x12V\n" +
 	"\x0edigital_output\x18\x0f \x03(\v2/.service.ni_device.pb.Device.DigitalOutputEntryR\rdigitalOutput\x126\n" +
-	"\x06status\x18\x10 \x01(\v2\x19.service.status.pb.StatusH\x03R\x06status\x88\x01\x01\x1ak\n" +
+	"\x06status\x18\x10 \x01(\v2\x19.service.status.pb.StatusH\x04R\x06status\x88\x01\x01\x1ak\n" +
 	"\x11AnalogOutputEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12@\n" +
 	"\x05value\x18\x02 \x01(\v2*.service.ni_device.pb.AnalogOutputChannelsR\x05value:\x028\x01\x1ak\n" +
@@ -2093,7 +2094,8 @@ const file_core_pkg_service_ni_device_pb_ni_device_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\v2*.service.ni_device.pb.DigitalInputChannelsR\x05value:\x028\x01\x1am\n" +
 	"\x12DigitalOutputEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12A\n" +
-	"\x05value\x18\x02 \x01(\v2+.service.ni_device.pb.DigitalOutputChannelsR\x05value:\x028\x01B\n" +
+	"\x05value\x18\x02 \x01(\v2+.service.ni_device.pb.DigitalOutputChannelsR\x05value:\x028\x01B\t\n" +
+	"\a_serialB\n" +
 	"\n" +
 	"\b_chassisB\v\n" +
 	"\t_hardwareB\r\n" +
@@ -2184,15 +2186,16 @@ const file_core_pkg_service_ni_device_pb_ni_device_proto_rawDesc = "" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x16\n" +
 	"\x06device\x18\x02 \x01(\tR\x06device\x12\x1c\n" +
-	"\tconnected\x18\x03 \x01(\bR\tconnected\"\x80\x02\n" +
+	"\tconnected\x18\x03 \x01(\bR\tconnected\"\x90\x02\n" +
 	"\bIdentity\x12\x12\n" +
-	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x16\n" +
-	"\x06serial\x18\x02 \x01(\tR\x06serial\x12#\n" +
+	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x1b\n" +
+	"\x06serial\x18\x02 \x01(\tH\x00R\x06serial\x88\x01\x01\x12#\n" +
 	"\rresource_name\x18\x03 \x01(\tR\fresourceName\x12\x14\n" +
 	"\x05alias\x18\x04 \x01(\tR\x05alias\x12\x14\n" +
 	"\x05model\x18\x05 \x01(\tR\x05model\x12\x1d\n" +
-	"\achassis\x18\x06 \x01(\tH\x00R\achassis\x88\x01\x01\x12?\n" +
-	"\bhardware\x18\a \x01(\v2\x1e.service.ni_device.pb.HardwareH\x01R\bhardware\x88\x01\x01B\n" +
+	"\achassis\x18\x06 \x01(\tH\x01R\achassis\x88\x01\x01\x12?\n" +
+	"\bhardware\x18\a \x01(\v2\x1e.service.ni_device.pb.HardwareH\x02R\bhardware\x88\x01\x01B\t\n" +
+	"\a_serialB\n" +
 	"\n" +
 	"\b_chassisB\v\n" +
 	"\t_hardware\"\xcb\a\n" +
