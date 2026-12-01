@@ -49,15 +49,14 @@ class FramePayload(BaseModel):
 class Frame:
     """
     A frame is a collection of telemetry series mapped to particular channels. Frames
-    can be keyed by channel name or channel key, but not both.
+    can be keyed by channel name or channel key, but not both. Frames read from the Core
+    carry the time of the channels they read. Use time() to get it.
 
     :ivar names: The names of channels in the frame, by channel key. Frames read from
         the Core carry the names of the channels they read.
     :ivar indexes: The key of the index channel of each channel, by channel key. An
         index channel is its own index. Frames read from the Core carry the indexes of
         the channels they read.
-    Frames read from the Core carry the time of the channels they read. Use time() to
-    read them.
     """
 
     channels: list[channel.Key | str]
