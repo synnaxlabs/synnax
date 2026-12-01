@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package pb converts between protobuf messages and Go values. Generated protobuf
+// translators use it to pack JSON values, narrow integers, check enums, and reject
+// unknown fields.
 package pb
 
 import (

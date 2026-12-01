@@ -144,7 +144,11 @@ func editAt[V any](
 	}
 	var node any = doc
 	for _, field := range root {
-		obj, _ := node.(map[string]any)
+		obj, ok := node.(map[string]any)
+		if !ok {
+			node = nil
+			break
+		}
 		node = obj[field]
 	}
 	if b, err = json.Marshal(node); err != nil {

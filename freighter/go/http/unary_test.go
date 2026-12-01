@@ -571,7 +571,9 @@ var _ = Describe("Unary", func() {
 					values := make([]string, len(keys))
 					for i, k := range keys {
 						if v, ok := params.Get(k); ok {
-							values[i], _ = v.(string)
+							if s, ok := v.(string); ok {
+								values[i] = s
+							}
 						}
 					}
 					return testutil.Response{Message: strings.Join(values, "|")}, nil

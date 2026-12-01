@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { icd, type Synnax } from "@synnaxlabs/client";
+import { type enumeration, icd, type Synnax } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithRole,
@@ -1331,24 +1331,437 @@ describe("ICD editor", () => {
     );
   });
 
-  it("should map labels to the values of a JSON field", async () => {
+  it("should map labels to the values of a string JSON field", async () => {
     const ic = await createICD([
       createJSONMessage([
-        { ...createJSONBase("State", "/state"), type: "integer", enumValues: [] },
+        { ...createJSONBase("State", "/state"), type: "string", enumValues: [] },
       ]),
     ]);
     await renderEditor(ic);
     await openOptions(1);
     fireEvent.click(await screen.findByRole("button", { name: "Add mapping" }));
     await commit("Label", 1, "RUN");
-    await commit("Value", 1, "1");
+    await commit("Value", 1, "running");
     await waitFor(async () =>
       expect(await retrieveJSONField(ic.key)).toMatchObject({
-        type: "integer",
-        enumValues: [{ label: "RUN", value: "1" }],
+        type: "string",
+        enumValues: [{ label: "RUN", value: "running" }],
       }),
     );
     expect(await screen.findByText("1 mapping")).toBeTruthy();
+  });
+
+  describe("Enumeration", () => {
+    /** Creates an enumeration whose entries closed and open have the values 0 and 1. */
+    const createValve = async (): Promise<enumeration.Enumeration> =>
+      await client.enumerations.create({
+        name: uniqueName("Valve"),
+        entries: [
+          { key: "closed", value: 0, name: "Closed" },
+          { key: "open", value: 1, name: "Open" },
+        ],
+      });
+
+    /** Creates an ICD whose integer JSON field State links states, if any. */
+    const createLinkedICD = async (states?: icd.States): Promise<icd.ICD> =>
+      await createICD([
+        createJSONMessage([
+          {
+            ...createJSONBase("State", "/state"),
+            type: "integer",
+            enumValues: [],
+            states,
+          },
+        ]),
+      ]);
+
+    const openPicker = async (): Promise<void> => {
+      fireEvent.click(await screen.findByRole("button", { name: /^Enumeration/ }));
+    };
+
+    const pickEnumeration = async (name: string): Promise<void> => {
+      await openPicker();
+      fireEvent.change(await screen.findByPlaceholderText("Search enumerations..."), {
+        target: { value: name },
+      });
+      fireEvent.click(
+        await screen.findByRole("option", { name: new RegExp(`^${name}`) }),
+      );
+    };
+
+    it("should link a field to an enumeration and list its entries", async () => {
+      const e = await createValve();
+      const ic = await createLinkedICD();
+      await renderEditor(ic);
+      await openOptions(1);
+      await pickEnumeration(e.name);
+      await waitFor(async () =>
+        expect(await retrieveJSONField(ic.key)).toMatchObject({
+          states: { enumeration: e.key, words: [] },
+        }),
+      );
+      const lines = within(
+        await screen.findByRole("list", { name: "Entries" }),
+      ).getAllByRole("listitem");
+      expect(lines).toHaveLength(2);
+      expect(within(lines[0]).getByText("Closed")).toBeTruthy();
+      expect(within(lines[0]).getByText("0")).toBeTruthy();
+      expect(within(lines[1]).getByText("Open")).toBeTruthy();
+      expect(within(lines[1]).getByText("1")).toBeTruthy();
+      const options = screen.getByRole("button", { name: "Options 1" });
+      expect(await within(options).findByText(e.name)).toBeTruthy();
+    });
+
+    it("should unlink a field on No enumeration", async () => {
+      const e = await createValve();
+      const ic = await createLinkedICD({ enumeration: e.key, words: [] });
+      await renderEditor(ic);
+      await openOptions(1);
+      await openPicker();
+      fireEvent.click(await screen.findByRole("option", { name: /No enumeration/ }));
+      await waitFor(async () =>
+        expect(await retrieveJSONField(ic.key)).not.toHaveProperty("states"),
+      );
+    });
+
+    it("should link a field to an enumeration that it creates", async () => {
+      const ic = await createICD([
+        createJSONMessage([
+          {
+            ...createJSONBase(uniqueName("State"), "/state"),
+            type: "unsigned",
+            enumValues: [],
+          },
+        ]),
+      ]);
+      const { name } = await retrieveJSONField(ic.key);
+      await renderEditor(ic);
+      await openOptions(1);
+      await openPicker();
+      fireEvent.click(await screen.findByRole("option", { name: "New enumeration" }));
+      const input = await screen.findByLabelText<HTMLInputElement>("Enumeration name");
+      expect(input.value).toBe(name);
+      fireEvent.click(findLastButton("Create"));
+      await waitFor(async () => {
+        const f = await retrieveJSONField(ic.key);
+        if (f.type !== "unsigned" || f.states == null)
+          throw new Error("expected a linked unsigned field");
+        expect((await client.enumerations.retrieve(f.states.enumeration)).name).toBe(
+          name,
+        );
+      });
+    });
+
+    it("should move each word to the entry of a new enumeration with its value", async () => {
+      const from = await createValve();
+      const to = await client.enumerations.create({
+        name: uniqueName("Gate"),
+        entries: [
+          { key: "shut", value: 0, name: "Shut" },
+          { key: "half", value: 0.5, name: "Half" },
+        ],
+      });
+      const ic = await createLinkedICD({
+        enumeration: from.key,
+        words: [
+          { text: "SHUT", entry: "closed" },
+          { text: "OPEN", entry: "open" },
+        ],
+      });
+      await renderEditor(ic);
+      await openOptions(1);
+      await pickEnumeration(to.name);
+      await waitFor(async () =>
+        expect(await retrieveJSONField(ic.key)).toMatchObject({
+          states: { enumeration: to.key, words: [{ text: "SHUT", entry: "shut" }] },
+        }),
+      );
+    });
+
+    it("should add a word as the user types, and remove an entry's only word when cleared", async () => {
+      const e = await createValve();
+      const ic = await createLinkedICD({ enumeration: e.key, words: [] });
+      await renderEditor(ic);
+      await openOptions(1);
+      const input = await screen.findByRole("textbox", { name: "Open word" });
+      fireEvent.change(input, { target: { value: "OPEN" } });
+      await waitFor(async () =>
+        expect(await retrieveJSONField(ic.key)).toMatchObject({
+          states: { words: [{ text: "OPEN", entry: "open" }] },
+        }),
+      );
+      expect(screen.getByRole("textbox", { name: "Open word" })).toBe(input);
+      fireEvent.change(input, { target: { value: "" } });
+      await waitFor(async () =>
+        expect(await retrieveJSONField(ic.key)).toMatchObject({
+          states: { words: [] },
+        }),
+      );
+      expect(screen.getByRole("textbox", { name: "Open word" })).toBe(input);
+    });
+
+    it("should add a second word, then focus the word that takes the place of a removed one", async () => {
+      const e = await createValve();
+      const ic = await createLinkedICD({
+        enumeration: e.key,
+        words: [{ text: "OPEN", entry: "open" }],
+      });
+      await renderEditor(ic);
+      await openOptions(1);
+      fireEvent.click(await screen.findByRole("button", { name: "Add Open word" }));
+      const added = await waitFor(() => {
+        const inputs = screen.getAllByRole("textbox", { name: "Open word" });
+        if (inputs.length !== 2) throw new Error("expected a second Open word");
+        return inputs[1];
+      });
+      expect(document.activeElement).toBe(added);
+      fireEvent.change(added, { target: { value: "OPENED" } });
+      await waitFor(async () =>
+        expect(await retrieveJSONField(ic.key)).toMatchObject({
+          states: {
+            words: [
+              { text: "OPEN", entry: "open" },
+              { text: "OPENED", entry: "open" },
+            ],
+          },
+        }),
+      );
+      fireEvent.click(screen.getAllByRole("button", { name: "Remove Open word" })[0]);
+      await waitFor(async () =>
+        expect(await retrieveJSONField(ic.key)).toMatchObject({
+          states: { words: [{ text: "OPENED", entry: "open" }] },
+        }),
+      );
+      const left = screen.getByRole("textbox", { name: "Open word" });
+      expect(left).toHaveProperty("value", "OPENED");
+      expect(document.activeElement).toBe(left);
+    });
+
+    it("should store no word until the user types in an added input", async () => {
+      const e = await createValve();
+      const ic = await createLinkedICD({
+        enumeration: e.key,
+        words: [{ text: "OPEN", entry: "open" }],
+      });
+      await renderEditor(ic);
+      await openOptions(1);
+      fireEvent.click(await screen.findByRole("button", { name: "Add Open word" }));
+      fireEvent.click(screen.getByRole("button", { name: "Add Open word" }));
+      const inputs = screen.getAllByRole("textbox", { name: "Open word" });
+      expect(inputs).toHaveLength(2);
+      expect(document.activeElement).toBe(inputs[1]);
+      fireEvent.change(inputs[1], { target: { value: "OPENED" } });
+      await waitFor(async () =>
+        expect(await retrieveJSONField(ic.key)).toMatchObject({
+          states: {
+            words: [
+              { text: "OPEN", entry: "open" },
+              { text: "OPENED", entry: "open" },
+            ],
+          },
+        }),
+      );
+    });
+
+    it("should remove a cleared word and keep its input for a new word", async () => {
+      const e = await createValve();
+      const ic = await createLinkedICD({
+        enumeration: e.key,
+        words: [
+          { text: "OPEN", entry: "open" },
+          { text: "OPENED", entry: "open" },
+        ],
+      });
+      await renderEditor(ic);
+      await openOptions(1);
+      const [first] = await screen.findAllByRole("textbox", { name: "Open word" });
+      fireEvent.change(first, { target: { value: "" } });
+      await waitFor(async () =>
+        expect(await retrieveJSONField(ic.key)).toMatchObject({
+          states: { words: [{ text: "OPENED", entry: "open" }] },
+        }),
+      );
+      const [kept, second] = screen.getAllByRole("textbox", { name: "Open word" });
+      expect(kept).toBe(first);
+      expect(kept).toHaveProperty("value", "");
+      expect(second).toHaveProperty("value", "OPENED");
+      fireEvent.change(kept, { target: { value: "SHUT" } });
+      await waitFor(async () =>
+        expect(await retrieveJSONField(ic.key)).toMatchObject({
+          states: {
+            words: [
+              { text: "SHUT", entry: "open" },
+              { text: "OPENED", entry: "open" },
+            ],
+          },
+        }),
+      );
+    });
+
+    it("should start the default of a field with words at the first entry with a word", async () => {
+      const e = await client.enumerations.create({
+        name: uniqueName("Level"),
+        entries: [
+          { key: "low", value: 1, name: "Low" },
+          { key: "high", value: 2, name: "High" },
+        ],
+      });
+      const ic = await createLinkedICD({
+        enumeration: e.key,
+        words: [{ text: "HIGH", entry: "high" }],
+      });
+      await renderEditor(ic);
+      await openOptions(1);
+      await screen.findByRole("list", { name: "Entries" });
+      fireEvent.click(screen.getByRole("checkbox", { name: "Optional" }));
+      await waitFor(async () =>
+        expect(await retrieveJSONField(ic.key)).toMatchObject({ default: "2" }),
+      );
+      expect(
+        await screen.findByRole("button", { name: /^Default.*HIGH/ }),
+      ).toBeTruthy();
+    });
+
+    it("should take the value of the entry whose word the user picks as the default", async () => {
+      const e = await client.enumerations.create({
+        name: uniqueName("Level"),
+        entries: [
+          { key: "low", value: 1, name: "Low" },
+          { key: "high", value: 2, name: "High" },
+        ],
+      });
+      // Each word spells the value of the other entry.
+      const ic = await createLinkedICD({
+        enumeration: e.key,
+        words: [
+          { text: "2", entry: "low" },
+          { text: "1", entry: "high" },
+        ],
+      });
+      await renderEditor(ic);
+      await openOptions(1);
+      fireEvent.click(await screen.findByRole("checkbox", { name: "Optional" }));
+      await pick(/^Default/, "1");
+      await waitFor(async () =>
+        expect(await retrieveJSONField(ic.key)).toMatchObject({ default: "2" }),
+      );
+      const options = screen.getByRole("button", { name: "Options 1" });
+      expect(await within(options).findByText(`${e.name}, Default 1`)).toBeTruthy();
+    });
+
+    it("should keep a later pick when the words of an earlier one load last", async () => {
+      const [from, a, b] = await Promise.all([
+        createValve(),
+        createValve(),
+        createValve(),
+      ]);
+      const ic = await createLinkedICD({
+        enumeration: from.key,
+        words: [{ text: "OPEN", entry: "open" }],
+      });
+      await renderEditor(ic);
+      await openOptions(1);
+      await screen.findByRole("list", { name: "Entries" });
+      // A slow link: the load of A waits until B is picked.
+      const { promise: picked, resolve: release } = Promise.withResolvers<void>();
+      const retrieve = client.enumerations.retrieve.bind(client.enumerations);
+      const held = vi
+        .spyOn(client.enumerations, "retrieve")
+        .mockImplementation(async (params) => {
+          if (params === a.key) await picked;
+          return await retrieve(params);
+        });
+      await pickEnumeration(a.name);
+      await waitFor(() => expect(held).toHaveBeenCalledWith(a.key));
+      await pickEnumeration(b.name);
+      await waitFor(async () =>
+        expect(await retrieveJSONField(ic.key)).toMatchObject({
+          states: { enumeration: b.key, words: [{ text: "OPEN", entry: "open" }] },
+        }),
+      );
+      release();
+      await act(async () => {
+        await Promise.allSettled(held.mock.results.map(({ value }) => value));
+      });
+      held.mockRestore();
+      // A stale pick shows here at once, but reaches the Core only after a save delay.
+      const options = screen.getByRole("button", { name: "Options 1" });
+      expect(await within(options).findByText(b.name)).toBeTruthy();
+    });
+
+    it("should keep the enumeration and words of a field whose number kind changes", async () => {
+      const e = await createValve();
+      const states = { enumeration: e.key, words: [{ text: "OPEN", entry: "open" }] };
+      const ic = await createLinkedICD(states);
+      await renderEditor(ic);
+      fireEvent.click(await screen.findByText("Signed integer"));
+      fireEvent.click(await screen.findByText("Float"));
+      await waitFor(async () =>
+        expect(await retrieveJSONField(ic.key)).toMatchObject({
+          type: "float",
+          states,
+        }),
+      );
+    });
+
+    it("should open the Options of a read-only field that only links an enumeration", async () => {
+      const e = await createValve();
+      const ic = await createLinkedICD({ enumeration: e.key, words: [] });
+      await renderEditor(ic, await createTestClientWithRole(client, "Viewer"));
+      await openOptions(1);
+      expect(await screen.findByRole("list", { name: "Entries" })).toBeTruthy();
+    });
+
+    it("should move a number field to the picker when its last mapping is removed", async () => {
+      const ic = await createICD([
+        createJSONMessage([
+          {
+            ...createJSONBase("State", "/state"),
+            type: "integer",
+            enumValues: [{ label: "ON", value: "1" }],
+          },
+        ]),
+      ]);
+      await renderEditor(ic);
+      await openOptions(1);
+      fireEvent.click(await screen.findByRole("button", { name: "Remove mapping 1" }));
+      await waitFor(async () =>
+        expect(await retrieveJSONField(ic.key)).toMatchObject({ enumValues: [] }),
+      );
+      expect(await screen.findByRole("button", { name: /^Enumeration/ })).toBeTruthy();
+    });
+
+    it("should keep the enumeration of a field that becomes a boolean, and drop it for a string", async () => {
+      const e = await createValve();
+      const ic = await createLinkedICD({ enumeration: e.key, words: [] });
+      await renderEditor(ic);
+      fireEvent.click(await screen.findByText("Signed integer"));
+      fireEvent.click(await screen.findByText("Boolean"));
+      await waitFor(async () =>
+        expect(await retrieveJSONField(ic.key)).toMatchObject({
+          type: "boolean",
+          states: { enumeration: e.key },
+        }),
+      );
+      fireEvent.click(await screen.findByText("Boolean"));
+      fireEvent.click(await screen.findByText("String"));
+      await waitFor(async () => {
+        const f = await retrieveJSONField(ic.key);
+        expect(f.type).toBe("string");
+        expect(f).not.toHaveProperty("states");
+      });
+    });
+
+    it("should not let a viewer change the enumeration of a field", async () => {
+      const e = await createValve();
+      const ic = await createLinkedICD({ enumeration: e.key, words: [] });
+      await renderEditor(ic, await createTestClientWithRole(client, "Viewer"));
+      await openOptions(1);
+      await screen.findByRole("list", { name: "Entries" });
+      await openPicker();
+      await act(async () => {});
+      expect(screen.queryByRole("option", { name: /No enumeration/ })).toBeNull();
+    });
   });
 
   it("should mark an enum label that is empty", async () => {

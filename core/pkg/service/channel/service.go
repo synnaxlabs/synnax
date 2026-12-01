@@ -169,7 +169,12 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			),
 			gorp.DanglingMigration("v61_dangling_references"),
 		),
-		Indexes:         append(s.indexes.all(), s.names),
+		// The name index runs first, so a clash of two channels names the rule that
+		// holds across the Core.
+		Indexes: append(
+			[]gorp.Index[Key, Channel]{s.names},
+			s.indexes.all()...,
+		),
 		References:      append(s.indexes.references(), s.index),
 		Issued:          cfg.Channel.Issued,
 		Instrumentation: cfg.Instrumentation,
@@ -205,6 +210,7 @@ func (s *Service) newRetrieve() Retrieve {
 	return Retrieve{
 		gorp:    s.table.NewRetrieve(),
 		indexes: s.indexes,
+		folders: &folderAccess{},
 		builtIn: &s.builtInFilters,
 	}
 }

@@ -16,6 +16,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/codec"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
@@ -120,12 +121,14 @@ type sourceRead struct {
 }
 
 // newSource returns the Source of rd, a read of ic that passes Checker.Read. channels
-// holds the channels of the bindings. A field on an index channel and the fields on its
-// data channels make one group. Each field on a virtual channel is a group of its own.
+// holds the channels of the bindings, and enumerations the enumerations that the fields
+// of ic link. A field on an index channel and the fields on its data channels make one
+// group. Each field on a virtual channel is a group of its own.
 func newSource(
 	rd Read,
 	ic icd.ICD,
 	channels map[channel.Key]icdv0.Channel,
+	enumerations map[enumeration.Key]enumeration.Enumeration,
 ) (*Source, error) {
 	s := &Source{
 		reads:   make([]sourceRead, len(rd.Messages)),
@@ -157,7 +160,10 @@ func newSource(
 		switch p := msg.Payload.Variant.(type) {
 		case icd.JSONPayload:
 			jsonMessages = append(jsonMessages, codec.JSONMessage{
-				Name: msg.Name, Payload: p, Bindings: bindings,
+				Name:         msg.Name,
+				Payload:      p,
+				Bindings:     bindings,
+				Enumerations: enumerations,
 			})
 		case icd.TextPayload:
 			textMessages = append(textMessages, codec.TextMessage{

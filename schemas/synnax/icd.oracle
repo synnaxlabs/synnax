@@ -264,7 +264,8 @@ JSONField union on type payload.Kind extends JSONBaseField {
         default     payload.Float?       {
             @doc value """
                 is the raw value, before scale and offset, when a read finds none or no
-                channel is bound.
+                channel is bound. On a field with words, it is an entry value, which
+                takes no scale or offset.
             """
         }
 
@@ -280,7 +281,8 @@ JSONField union on type payload.Kind extends JSONBaseField {
         default     payload.Integer?       {
             @doc value """
                 is the raw value, before scale and offset, when a read finds none or no
-                channel is bound.
+                channel is bound. On a field with words, it is an entry value, which
+                takes no scale or offset.
             """
         }
 
@@ -296,7 +298,8 @@ JSONField union on type payload.Kind extends JSONBaseField {
         default     payload.Unsigned?       {
             @doc value """
                 is the raw value, before scale and offset, when a read finds none or no
-                channel is bound.
+                channel is bound. On a field with words, it is an entry value, which
+                takes no scale or offset.
             """
         }
 
@@ -658,7 +661,7 @@ ICD struct {
         how to parse each one.
     """
     @go entry
-    @go imex
+    @go imex       hand
     @go marshal
     @go migrate
     @resource type "icd"

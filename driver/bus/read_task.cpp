@@ -93,6 +93,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
         positions,
         resources.icds,
         resources.channels,
+        resources.enumerations,
         datagram
     );
     if (receiver_err) return {common::ConfigureResult{}, receiver_err};

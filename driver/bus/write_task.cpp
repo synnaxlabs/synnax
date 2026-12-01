@@ -128,6 +128,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_targets(
         targets,
         resources.icds,
         resources.channels,
+        resources.enumerations,
         datagram
     );
     if (sender_err) return {common::ConfigureResult{}, sender_err};

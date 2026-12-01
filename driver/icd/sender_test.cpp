@@ -20,6 +20,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/channel/types.gen.h"
+#include "client/cpp/enumeration/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/frame.h"
@@ -27,6 +28,7 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/codec/json.h"
 #include "driver/errors/errors.h"
 #include "driver/icd/sender.h"
 #include "driver/transport/errors.h"
@@ -84,12 +86,13 @@ struct Steady {
     }
 };
 
-/// @brief Config holds an ICD with one message, the target that sends it, and the
-/// channels of its fields.
+/// @brief Config holds an ICD with one message, the target that sends it, the channels
+/// of its fields, and the enumerations that they link.
 struct Config {
     synnax::icd::ICD ic;
     synnax::icd::WriteTarget target;
     std::map<synnax::channel::Key, synnax::channel::Channel> channels;
+    codec::Enumerations enumerations;
 
     explicit Config(
         const synnax::icd::Payload &payload = synnax::icd::TextPayload{},
@@ -144,6 +147,7 @@ struct Config {
             {this->target},
             {this->ic},
             this->channels,
+            this->enumerations,
             datagram,
             std::move(now)
         );
@@ -224,6 +228,7 @@ TEST(Sender, IsPeriodicWhenATargetHasAPeriod) {
             {once.target, every.target},
             {once.ic, every.ic},
             {{2, once.channels.at(2)}, {3, once.channels.at(3)}},
+            {},
             false
         )
     );
@@ -367,6 +372,29 @@ TEST(Sender, FramesMessage) {
     ASSERT_EQ(t.writes, (Writes{std::string("\x08{\"a\":1}") + '\0'}));
 }
 
+/// @brief it should send the word of a command on a field with words.
+TEST(Sender, SendsWordOfCommand) {
+    const synnax::enumeration::Enumeration valve{
+        .key = x::uuid::create(),
+        .name = "Valve",
+        .entries = {{.key = "open", .value = 1, .name = "Open"}},
+    };
+    Config cfg{synnax::icd::JSONPayload{}};
+    synnax::icd::FloatJSONField pos;
+    pos.name = "pos";
+    pos.pointer = "/pos";
+    pos.states = synnax::icd::States{
+        .enumeration = valve.key,
+        .words = {{.text = "OPEN", .entry = "open"}},
+    };
+    cfg.bind<synnax::icd::JSONPayload>(pos, 2);
+    cfg.enumerations = {{valve.key, valve}};
+    auto s = ASSERT_NIL_P(cfg.create());
+    Wire t;
+    ASSERT_NIL_P(s.write(open(t), frame(2, x::telem::Series(1.0))));
+    ASSERT_EQ(t.writes, (Writes{"{\"pos\":\"OPEN\"}\n"}));
+}
+
 /// @brief it should frame a binary message as it frames text and JSON.
 TEST(Sender, FramesBinaryMessage) {
     Config cfg{synnax::icd::BinaryPayload{}, synnax::icd::CobsFraming{}};
@@ -407,7 +435,7 @@ TEST(Sender, ReturnsTransportErrorOfCommand) {
     const auto a = setpoints();
     const auto b = setpoints();
     auto s = ASSERT_NIL_P(
-        Sender::create({a.target, b.target}, {a.ic, b.ic}, a.channels, false)
+        Sender::create({a.target, b.target}, {a.ic, b.ic}, a.channels, {}, false)
     );
     Wire t;
     t.err = CLOSED;
@@ -432,6 +460,7 @@ TEST(Sender, StopsSendAtTransportError) {
             {a.target, b.target},
             {a.ic, b.ic},
             a.channels,
+            {},
             false,
             clock.clock()
         )
@@ -464,6 +493,7 @@ TEST(Sender, AdvancesTargetThatFails) {
             {a.target, b.target},
             {a.ic, b.ic},
             b.channels,
+            {},
             false,
             clock.clock()
         )
@@ -493,7 +523,7 @@ TEST(Sender, WritesOtherTargetsAfterSizeRefusal) {
     auto channels = a.channels;
     channels.insert(b.channels.begin(), b.channels.end());
     auto s = ASSERT_NIL_P(
-        Sender::create({a.target, b.target}, {a.ic, b.ic}, channels, false)
+        Sender::create({a.target, b.target}, {a.ic, b.ic}, channels, {}, false)
     );
     Wire t;
     t.limit = 5;
@@ -517,6 +547,7 @@ TEST(Sender, SendsOtherTargetsAfterSizeRefusal) {
             {a.target, b.target},
             {a.ic, b.ic},
             b.channels,
+            {},
             false,
             clock.clock()
         )

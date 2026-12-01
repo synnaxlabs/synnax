@@ -88,6 +88,20 @@ class TestIterator:
 
             assert not i.prev(sy.framer.AUTO_SPAN)
 
+    def test_time_of_a_read(
+        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    ) -> None:
+        """Should give the time of a channel that the iterator reads."""
+        idx_ch, data_ch = indexed_pair
+        stamps = seconds_linspace(1, count=3)
+        with client.open_writer(start=sy.TimeSpan.SECOND, channels=indexed_pair) as w:
+            w.write({idx_ch.key: stamps, data_ch.key: np.arange(3.0)})
+            w.commit()
+        with client.open_iterator(sy.TimeRange.MAX, data_ch.key) as i:
+            assert i.seek_first()
+            assert i.next(sy.framer.AUTO_SPAN)
+            assert list(i.value.time(data_ch.key)) == list(stamps)
+
     def test_advanced_iterate(
         self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
     ) -> None:
