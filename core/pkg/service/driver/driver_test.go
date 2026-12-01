@@ -420,6 +420,83 @@ var _ = Describe("Driver", func() {
 		})
 	})
 
+	Describe("Task runs", func() {
+		// runFactory builds the task of key with a Run that closes running, then
+		// returns when its ctx ends. A Stop closes stopped once Run returned.
+		runFactory := func(
+			key task.Key,
+			running, returned, stopped chan struct{},
+		) driver.Factory {
+			return &mockFactory{
+				name: "test",
+				configureFunc: func(_ context.Context, t task.Task) (driver.Task, error) {
+					if t.Key != key {
+						return &mockTask{key: t.Key}, nil
+					}
+					return &mockTask{
+						key: t.Key,
+						runFunc: func(ctx context.Context) error {
+							close(running)
+							<-ctx.Done()
+							close(returned)
+							return nil
+						},
+						stopFunc: func() error {
+							select {
+							case <-returned:
+								close(stopped)
+								return nil
+							default:
+								return errors.New("stopped before Run returned")
+							}
+						},
+					}, nil
+				},
+			}
+		}
+
+		It("should run a started task until a delete stops it", func(ctx SpecContext) {
+			t := newTask(embeddedRackKey(ctx))
+			var (
+				running  = make(chan struct{})
+				returned = make(chan struct{})
+				stopped  = make(chan struct{})
+			)
+			openDriver(ctx, runFactory(t.Key, running, returned, stopped))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return taskService.NewWriter(tx).Create(ctx, &t)
+			})).To(Succeed())
+			writeCommand(ctx, task.Command{Task: t.Key, Type: "start", Key: "cmd"})
+			Eventually(running).Should(BeClosed())
+			Consistently(returned, 20*time.Millisecond).ShouldNot(BeClosed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return taskService.NewWriter(tx).Delete(ctx, t.Key, false)
+			})).To(Succeed())
+			Eventually(stopped).Should(BeClosed())
+		})
+
+		It("should run a stored task once Run starts", func(ctx SpecContext) {
+			t := newTask(embeddedRackKey(ctx))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return taskService.NewWriter(tx).Create(ctx, &t)
+			})).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return taskService.NewWriter(tx).Delete(ctx, t.Key, false)
+				})).To(Succeed())
+			})
+			var (
+				running  = make(chan struct{})
+				returned = make(chan struct{})
+				stopped  = make(chan struct{})
+			)
+			d := openDriver(ctx, runFactory(t.Key, running, returned, stopped))
+			Eventually(running).Should(BeClosed())
+			Expect(d.Close()).To(Succeed())
+			Expect(stopped).To(BeClosed())
+		})
+	})
+
 	Describe("Initial tasks", func() {
 		retrieveAlertTasks := func(ctx context.Context) []task.Task {
 			GinkgoHelper()

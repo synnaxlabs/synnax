@@ -48,6 +48,8 @@ type Driver struct {
 	deleted chan struct{}
 	// ready closes once Run takes commands.
 	ready chan struct{}
+	// runs holds the Run of each live task. Run waits for them before it returns.
+	runs sync.WaitGroup
 	// guard orders Run against Close.
 	guard lifetime.Guard
 	mu    struct {
@@ -69,6 +71,27 @@ type instance struct {
 	// deleted is true once a commit deletes the task. A deleted instance takes no
 	// commands, a start deploys a new one, and stopDeleted stops it.
 	deleted bool
+	// run is nil until the Run of the task starts.
+	run *taskRun
+}
+
+// taskRun is a started Run of a task.
+type taskRun struct {
+	cancel context.CancelCauseFunc
+	// done closes when Run returns.
+	done chan struct{}
+}
+
+// errTaskStopped is the cause of a task Run that the Driver stops.
+var errTaskStopped = errors.New("task stopped")
+
+// stop cancels the Run of i and waits for it to return, then stops the task.
+func (i instance) stop() error {
+	if i.run != nil {
+		i.run.cancel(errTaskStopped)
+		<-i.run.done
+	}
+	return i.task.Stop()
 }
 
 // commandSink is a confluence sink that processes incoming command frames.
@@ -109,10 +132,11 @@ func Open(ctx context.Context, cfgs ...Config) (d *Driver, err error) {
 	return d, nil
 }
 
-// Run takes task commands and stops the instances of deleted tasks until ctx ends, then
-// returns nil. Once it takes commands, it reports the Driver as running on each
-// HeartbeatInterval. It returns the error of a failed command stream. A second Run, or
-// a Run after Close, returns an error.
+// Run takes task commands, runs the live tasks, and stops the instances of deleted
+// tasks until ctx ends, then returns nil once the Run of each task returns. Once it
+// takes commands, it reports the Driver as running on each HeartbeatInterval. It
+// returns the error of a failed command stream. A second Run, or a Run after Close,
+// returns an error.
 func (d *Driver) Run(ctx context.Context) (err error) {
 	if err = d.guard.Begin(); err != nil {
 		return err
@@ -130,6 +154,11 @@ func (d *Driver) Ready() <-chan struct{} { return d.ready }
 
 func (d *Driver) run(ctx context.Context) error {
 	g, gCtx := errgroup.WithContext(ctx)
+	d.mu.Lock()
+	for key := range d.mu.instances {
+		d.startRunLocked(gCtx, key)
+	}
+	d.mu.Unlock()
 	g.Go(func() error { return d.streamCommands(gCtx) })
 	g.Go(func() error {
 		d.beat(gCtx)
@@ -148,6 +177,7 @@ func (d *Driver) run(ctx context.Context) error {
 		}
 	})
 	err := g.Wait()
+	d.runs.Wait()
 	if ctx.Err() == nil {
 		return err
 	}
@@ -427,14 +457,35 @@ func (d *Driver) handleStart(ctx context.Context, cmd task.Command) {
 			}
 			return
 		}
-		d.mu.RLock()
+		d.mu.Lock()
+		d.startRunLocked(ctx, cmd.Task)
 		inst, ok = d.mu.instances[cmd.Task]
-		d.mu.RUnlock()
+		d.mu.Unlock()
 		if !ok {
 			return
 		}
 	}
 	d.exec(ctx, inst.task, cmd)
+}
+
+// startRunLocked starts the Run of the live instance of key on ctx, unless it has no
+// live instance or its Run started. The caller holds d.mu.
+func (d *Driver) startRunLocked(ctx context.Context, key task.Key) {
+	inst, ok := d.mu.instances[key]
+	if !ok || inst.run != nil {
+		return
+	}
+	runCtx, cancel := context.WithCancelCause(ctx)
+	run := &taskRun{cancel: cancel, done: make(chan struct{})}
+	inst.run = run
+	d.mu.instances[key] = inst
+	d.runs.Go(func() {
+		defer close(run.done)
+		defer cancel(nil)
+		if err := inst.task.Run(runCtx); err != nil {
+			d.cfg.L.Error("task run failed", zap.Stringer("task", key), zap.Error(err))
+		}
+	})
 }
 
 // ackFailure acknowledges a start command whose deploy failed without a factory
@@ -772,7 +823,7 @@ func (d *Driver) deploy(ctx context.Context, t task.Task, cmdKey string) error {
 			return errors.Combine(err, newTask.Stop())
 		}
 		if replaced {
-			if err := old.task.Stop(); err != nil {
+			if err := old.stop(); err != nil {
 				d.cfg.L.Error("failed to stop replaced task",
 					zap.Stringer("task", t),
 					zap.Error(err),
@@ -808,18 +859,18 @@ func (d *Driver) markDeleted(r gorp.TxReader[task.Key, task.Task]) bool {
 // stopDeleted stops and forgets every instance that markDeleted marked. The stop is
 // silent: a terminal status written for a deleted task would recreate its status.
 func (d *Driver) stopDeleted() {
-	stops := make(map[task.Key]Task)
+	stops := make(map[task.Key]instance)
 	d.mu.Lock()
 	for key, inst := range d.mu.instances {
 		if inst.deleted {
-			stops[key] = inst.task
+			stops[key] = inst
 			delete(d.mu.instances, key)
 			d.mu.stopping[key] = make(chan struct{})
 		}
 	}
 	d.mu.Unlock()
-	for key, t := range stops {
-		err := t.Stop()
+	for key, inst := range stops {
+		err := inst.stop()
 		d.mu.Lock()
 		close(d.mu.stopping[key])
 		delete(d.mu.stopping, key)
@@ -847,7 +898,7 @@ func (d *Driver) release(key task.Key) bool {
 	if !ok {
 		return false
 	}
-	if err := inst.task.Stop(); err != nil {
+	if err := inst.stop(); err != nil {
 		d.cfg.L.Error(
 			"failed to stop task",
 			zap.Stringer("task", key),
@@ -870,7 +921,7 @@ func (d *Driver) Close() error {
 	d.mu.instances = make(map[task.Key]instance)
 	d.mu.Unlock()
 	for key, inst := range instances {
-		if err := inst.task.Stop(); err != nil {
+		if err := inst.stop(); err != nil {
 			d.cfg.L.Error(
 				"failed to stop task during shutdown",
 				zap.Stringer("task", key),
