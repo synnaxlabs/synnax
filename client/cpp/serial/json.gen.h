@@ -35,6 +35,8 @@ inline Properties Properties::parse(x::json::Parser parser) {
         "read",
         std::unordered_map<std::string, ReadChannels>{}
     );
+    if (!parser.field_has_err("port") && result.port.empty())
+        parser.field_err("port", "This field is required");
     return result;
 }
 

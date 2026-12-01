@@ -46,4 +46,25 @@ TEST(Client, RejectsLimitOnRetrieveOne) {
         x::errors::VALIDATION
     );
 }
+
+/// @brief it should refuse a dispatch to a server that does not exist.
+TEST(Client, RejectsDispatchToMissingServer) {
+    const auto client = new_test_client();
+    ASSERT_OCCURRED_AS_P(
+        client.opcua.servers.dispatch(
+            x::uuid::create(),
+            {set(SetPayload{.path = {"name"}, .value = "Missing"})}
+        ),
+        x::errors::NOT_FOUND
+    );
+}
+
+/// @brief it should do nothing for an empty action list.
+TEST(Client, DispatchesNoActions) {
+    const auto client = new_test_client();
+    const auto added = ASSERT_NIL_P(
+        client.opcua.servers.dispatch(x::uuid::create(), {})
+    );
+    ASSERT_TRUE(added.empty());
+}
 }

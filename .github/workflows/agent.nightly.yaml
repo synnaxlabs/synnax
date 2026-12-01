@@ -59,13 +59,17 @@ jobs:
         with:
           persist-credentials: false
 
+      # npm rejects the repository's devEngines, so jscpd installs outside the
+      # repository. It runs from the root to keep the report paths relative to it.
       - name: Find duplicated code
         if:
           inputs.theme == '' || inputs.theme == 'all' || startsWith(inputs.theme,
           'duplication-')
-        run:
-          npx --yes jscpd@5.4.1 --config .github/agents/nightly/jscpd.json --output
-          "$RUNNER_TEMP/jscpd" .
+        run: |
+          npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/jscpd-cli" \
+            jscpd@5.4.1
+          "$RUNNER_TEMP/jscpd-cli/node_modules/.bin/jscpd" \
+            --config .github/agents/nightly/jscpd.json --output "$RUNNER_TEMP/jscpd" .
 
       - name: Write the prompts
         id: prompt

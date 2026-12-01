@@ -337,7 +337,8 @@ public:
         },
         opcua{
             .servers = ::synnax::opcua::server::Client(
-                std::move(this->t.opcua_server_retrieve)
+                std::move(this->t.opcua_server_retrieve),
+                std::move(this->t.opcua_server_dispatch)
             ),
         },
         statuses(
