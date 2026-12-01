@@ -184,6 +184,7 @@ const AuthFields = (): ReactElement => {
             label="Username"
             padHelpText={false}
             grow
+            required
             inputProps={USERNAME_INPUT_PROPS}
           />
           <Flex.Box grow>
