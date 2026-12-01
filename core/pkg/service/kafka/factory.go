@@ -90,7 +90,8 @@ type FactoryConfig struct {
 	SkipHold telem.TimeSpan
 	alamos.Instrumentation
 	// Typed is true when the scan task checks the typed Kafka clusters of its rack in
-	// place of the cluster devices.
+	// place of the cluster devices, and read and write tasks connect to the typed
+	// cluster that their device moved to.
 	//
 	// [OPTIONAL] - Defaults to false.
 	Typed bool
@@ -221,6 +222,34 @@ func (f *factory) ConfigureTask(
 		}
 	}
 	return configured, nil
+}
+
+// taskConnection returns the connection of the cluster that a read or write task with
+// device key uses. When cfg.Typed, it is the typed cluster that the device moved to.
+func taskConnection(
+	ctx context.Context,
+	cfg FactoryConfig,
+	key device.Key,
+) (connection, error) {
+	if !cfg.Typed {
+		return resolveConnection(ctx, cfg.DB, cfg.Device, key)
+	}
+	var conn connection
+	err := cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		var c cluster.Cluster
+		if err := cfg.Clusters.NewRetrieve().
+			Where(cluster.MatchKeys(device.TypedKey(key))).
+			Entry(&c).
+			Exec(ctx, snap); err != nil {
+			return errors.Wrapf(err, "retrieving the cluster of device %s", key)
+		}
+		var err error
+		conn, err = clusterConnection(
+			ctx, snap, cfg.Certificate, revealed(ctx, snap, cfg.Secret), c,
+		)
+		return err
+	})
+	return conn, err
 }
 
 // resolveConnection retrieves the Kafka cluster device key and returns its connection.
