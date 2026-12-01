@@ -18,10 +18,10 @@ import (
 	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/resource"
 	"github.com/synnaxlabs/cesium/internal/unary"
-	"github.com/synnaxlabs/cesium/internal/virtual"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/observe"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -63,16 +63,19 @@ type DB struct {
 	run lifetime.Guard
 	mu  struct {
 		dbs channelDBs
+		// virtualDirs holds the keys of the directories whose metadata names a virtual
+		// channel. A Core older than this Cesium wrote them, and an undo to it reads
+		// them, so Open leaves them in place.
+		virtualDirs set.Set[ChannelKey]
 		// indexDeletes holds a record for each DeleteTimeRange running on an index.
 		indexDeletes []*indexDelete
 		sync.RWMutex
 	}
 }
 
-// channelDBs holds the unary and virtual DB of each channel.
+// channelDBs holds the unary DB of each channel.
 type channelDBs struct {
-	unary   map[ChannelKey]unary.DB
-	virtual map[ChannelKey]virtual.DB
+	unary map[ChannelKey]unary.DB
 }
 
 // Write writes the frame to database at the specified start time. It commits each

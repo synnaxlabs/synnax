@@ -136,9 +136,6 @@ func (db *DB) DeleteChannels(chs []ChannelKey) error {
 // returns an error if ch is being written to or read from, or is the index of a channel
 // outside deleting. The caller must hold db.mu.
 func (db *DB) markClosed(ch ChannelKey, deleting set.Set[ChannelKey]) error {
-	if vDB, ok := db.mu.dbs.virtual[ch]; ok {
-		return vDB.MarkClosed()
-	}
 	uDB, ok := db.mu.dbs.unary[ch]
 	if !ok {
 		return nil
@@ -159,9 +156,7 @@ func (db *DB) markClosed(ch ChannelKey, deleting set.Set[ChannelKey]) error {
 // unmarkClosed opens the DB of ch that markClosed marked closed. The caller must hold
 // db.mu.
 func (db *DB) unmarkClosed(ch ChannelKey) {
-	if vDB, ok := db.mu.dbs.virtual[ch]; ok {
-		vDB.UnmarkClosed()
-	} else if uDB, ok := db.mu.dbs.unary[ch]; ok {
+	if uDB, ok := db.mu.dbs.unary[ch]; ok {
 		uDB.UnmarkClosed()
 	}
 }
@@ -180,8 +175,8 @@ func (db *DB) detach(ch ChannelKey) (string, error) {
 			)
 		}
 		delete(db.mu.dbs.unary, ch)
-	} else if _, ok = db.mu.dbs.virtual[ch]; ok {
-		delete(db.mu.dbs.virtual, ch)
+	} else if db.mu.virtualDirs.Contains(ch) {
+		db.mu.virtualDirs.Remove(ch)
 	} else {
 		return "", nil
 	}
@@ -377,9 +372,6 @@ func (db *DB) startTimeRangeDelete(
 			if uDB.Channel().IsIndex {
 				indexes.Add(ch)
 			}
-			continue
-		}
-		if _, ok := db.mu.dbs.virtual[ch]; ok {
 			continue
 		}
 		return nil, nil, channel.Wrap(ch, channel.ErrNotFound)

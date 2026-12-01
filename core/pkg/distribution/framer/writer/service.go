@@ -504,14 +504,10 @@ func (s *Service) resolve(
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		if ch.Virtual {
-			virtual = append(virtual, ch)
-		} else {
-			stored = append(stored, ch)
-		}
+		stored = append(stored, ch)
 	}
 	if len(unresolved) == 0 {
-		return stored, virtual, nil, nil
+		return stored, nil, nil, nil
 	}
 	rp := s.resolver.Load()
 	if rp == nil || *rp == nil {

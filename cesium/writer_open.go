@@ -17,7 +17,6 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/unary"
-	"github.com/synnaxlabs/cesium/internal/virtual"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/invariants"
@@ -40,7 +39,7 @@ const (
 	// WriterModePersistOnly stores samples without streaming them. The writer holds
 	// only the time it has committed and can write behind a live writer. It fails to
 	// open when another writer holds its Start, and a commit fails when it reaches
-	// another writer's claim. It ignores virtual channels.
+	// another writer's claim.
 	WriterModePersistOnly
 	WriterModeStreamOnly
 )
@@ -129,38 +128,33 @@ func (db *DB) newWriter(
 	if err != nil {
 		return nil, err
 	}
-	var (
-		domainWriters  = make(map[ChannelKey]*idxWriter)
-		virtualWriters map[ChannelKey]*virtual.Writer
-	)
+	domainWriters := make(map[ChannelKey]*idxWriter)
 	defer func() {
 		if err != nil {
-			err = closeWriters(err, domainWriters, virtualWriters)
+			err = closeWriters(err, domainWriters)
 		}
 	}()
 
 	// Two passes:
-	//   Pass 1: Open virtual writers and index-channel writers.
+	//   Pass 1: Open index-channel writers.
 	//   Pass 2: Open all non-index unary writers (both fixed-density and
 	//     variable-length) and attach them to the appropriate idxWriter group.
 	// Alignment is not decided here. Data channels resolve it from their index on every
 	// write, so a writer that joins an existing claim cannot end up in a different
 	// alignment space than the index it is being written against.
-	virtualWriters, err = openIndexWriters(ctx, dbs, cfg, domainWriters)
-	if err != nil {
+	if err = openIndexWriters(ctx, dbs, cfg, domainWriters); err != nil {
 		return nil, err
 	}
 	if err = openDataWriters(ctx, dbs, cfg, domainWriters); err != nil {
 		return nil, err
 	}
-	return assembleWriter(cfg, domainWriters, virtualWriters, &db.guard), nil
+	return assembleWriter(cfg, domainWriters, &db.guard), nil
 }
 
 // assembleWriter returns a Writer of cfg over the opened writers.
 func assembleWriter(
 	cfg WriterConfig,
 	domainWriters map[ChannelKey]*idxWriter,
-	virtualWriters map[ChannelKey]*virtual.Writer,
 	guard *skipGuard,
 ) *Writer {
 	w := &Writer{
@@ -168,7 +162,6 @@ func assembleWriter(
 			maps.Values(domainWriters),
 			func(a, b *idxWriter) int { return cmp.Compare(a.idx.ch.Key, b.idx.ch.Key) },
 		),
-		virtual:    &virtualWriter{internal: virtualWriters},
 		autoCommit: *cfg.EnableAutoCommit,
 		guard:      guard,
 	}
@@ -187,15 +180,8 @@ func (db *DB) channelDBsFor(cfg WriterConfig) (WriterConfig, channelDBs, error) 
 	if db.closed.Load() {
 		return WriterConfig{}, channelDBs{}, ErrDBClosed
 	}
-	dbs := channelDBs{
-		unary:   make(map[ChannelKey]unary.DB, len(cfg.Channels)),
-		virtual: make(map[ChannelKey]virtual.DB),
-	}
+	dbs := channelDBs{unary: make(map[ChannelKey]unary.DB, len(cfg.Channels))}
 	for _, key := range cfg.Channels {
-		if v, ok := db.mu.dbs.virtual[key]; ok {
-			dbs.virtual[key] = v
-			continue
-		}
 		u, ok := db.mu.dbs.unary[key]
 		if !ok {
 			return WriterConfig{}, channelDBs{}, channel.Wrap(key, channel.ErrNotFound)
@@ -213,56 +199,33 @@ func (db *DB) channelDBsFor(cfg WriterConfig) (WriterConfig, channelDBs, error) 
 
 // closeWriters closes the given writers and returns err combined with any errors from
 // closing them.
-func closeWriters(
-	err error,
-	domainWriters map[ChannelKey]*idxWriter,
-	virtualWriters map[ChannelKey]*virtual.Writer,
-) error {
+func closeWriters(err error, domainWriters map[ChannelKey]*idxWriter) error {
 	for _, idx := range domainWriters {
 		err = errors.Combine(idx.Close(), err)
-	}
-	for _, vw := range virtualWriters {
-		err = errors.Combine(vw.Close(), err)
 	}
 	return err
 }
 
-// openIndexWriters opens a writer for each virtual and index channel in cfg, adding
-// the index writers to domainWriters. It returns the virtual writers, including those
-// opened before an error.
+// openIndexWriters opens a writer for each index channel in cfg, adding the index
+// writers to domainWriters.
 func openIndexWriters(
 	ctx context.Context,
 	dbs channelDBs,
 	cfg WriterConfig,
 	domainWriters map[ChannelKey]*idxWriter,
-) (virtualWriters map[ChannelKey]*virtual.Writer, err error) {
+) error {
 	for i, key := range cfg.Channels {
-		u, isUnary := dbs.unary[key]
-		v, isVirtual := dbs.virtual[key]
-		if isUnary && !u.Channel().IsIndex {
-			continue
-		}
-		if isVirtual && !cfg.Mode.Stream() {
-			continue
-		}
-		if isVirtual {
-			vW, err := v.OpenWriter(ctx, virtual.WriterConfig{Start: cfg.Start})
-			if err != nil {
-				return virtualWriters, err
-			}
-			if virtualWriters == nil {
-				virtualWriters = make(map[ChannelKey]*virtual.Writer)
-			}
-			virtualWriters[key] = vW
+		u := dbs.unary[key]
+		if !u.Channel().IsIndex {
 			continue
 		}
 		idxW, err := openIndexWriter(ctx, cfg, &u, i)
 		if err != nil {
-			return virtualWriters, err
+			return err
 		}
 		domainWriters[u.Channel().Index] = idxW
 	}
-	return virtualWriters, nil
+	return nil
 }
 
 // openIndexWriter opens the writer for the index channel u at position i of cfg.

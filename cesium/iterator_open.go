@@ -14,12 +14,11 @@ import (
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 )
 
 // OpenIterator opens an iterator over the channels of cfg. It returns an error for a
-// channel that db does not hold, and for a virtual channel, which stores no data.
+// channel that db does not hold.
 func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 	db.guard.check()
 	if db.closed.Load() {
@@ -64,12 +63,6 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 			}
 			internal = append(internal, u)
 			continue
-		}
-		if vdb, ok := db.mu.dbs.virtual[key]; ok {
-			return nil, channel.Wrap(vdb.Channel().Key, errors.Wrap(
-				query.ErrUnsupported,
-				"cannot open an iterator on a virtual channel",
-			))
 		}
 		return nil, channel.Wrap(key, channel.ErrNotFound)
 	}

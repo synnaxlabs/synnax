@@ -26,7 +26,6 @@ import (
 	xerrors "github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -1726,28 +1725,6 @@ var _ = Describe("Iterator Behavior", func() {
 			})
 
 			Describe("Open", func() {
-				It(
-					"Should return an error when attempting to open an iterator on a virtual channel",
-					func(ctx SpecContext) {
-						key := GenerateChannelKey()
-						Expect(db.CreateChannel(ctx, cesium.Channel{
-							Key:      key,
-							DataType: telem.Float32T,
-							Virtual:  true,
-						})).To(Succeed())
-						_, err := db.OpenIterator(
-							cesium.IteratorConfig{
-								Bounds:   telem.TimeRangeMax,
-								Channels: []cesium.ChannelKey{key},
-							},
-						)
-						Expect(err).To(MatchError(query.ErrUnsupported))
-						Expect(err).To(MatchError(ContainSubstring(
-							"channel <%d>: cannot open an iterator on a virtual channel",
-							key,
-						)))
-					},
-				)
 				It("Should reject a negative auto chunk size", func(ctx SpecContext) {
 					key := GenerateChannelKey()
 					Expect(db.CreateChannel(ctx, cesium.Channel{
@@ -1883,7 +1860,7 @@ var _ = Describe("Iterator Behavior", func() {
 						var (
 							indexKey   = GenerateChannelKey()
 							dataKey    = GenerateChannelKey()
-							virtualKey = GenerateChannelKey()
+							missingKey = GenerateChannelKey()
 						)
 						Expect(closing.CreateChannel(
 							ctx,
@@ -1897,12 +1874,11 @@ var _ = Describe("Iterator Behavior", func() {
 								DataType: telem.Int64T,
 								Index:    indexKey,
 							},
-							virtualChannel(virtualKey),
 						)).To(Succeed())
 						Expect(closing.OpenIterator(cesium.IteratorConfig{
 							Bounds:   telem.TimeRangeMax,
-							Channels: []cesium.ChannelKey{dataKey, virtualKey},
-						})).Error().To(MatchError(query.ErrUnsupported))
+							Channels: []cesium.ChannelKey{dataKey, missingKey},
+						})).Error().To(MatchError(cesium.ErrChannelNotFound))
 						Expect(closing.Close()).To(Succeed())
 					},
 				)
