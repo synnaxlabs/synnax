@@ -201,6 +201,7 @@ var _ = Describe("ScanTask", func() {
 			CheckTimeout:       checkTimeout,
 		}))
 		DeferCleanup(func() { Expect(st.Stop()).To(Succeed()) })
+		StartRun(st.Run)
 		return st
 	}
 

@@ -47,6 +47,7 @@ var _ = Describe("AlertTask", func() {
 		GinkgoHelper()
 		t := storeTask(ctx, "PagerDuty Test", cfg)
 		tsk := MustSucceed(factory.ConfigureTask(ctx, t, "cmd-1"))
+		StartRun(tsk.Run)
 		Expect(tsk.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
 		return tsk
 	}
@@ -89,6 +90,7 @@ var _ = Describe("AlertTask", func() {
 			func(ctx context.Context) {
 				t := storeTask(ctx, "test", validConfig(pd.Alert{Status: "s1"}))
 				tsk := MustSucceed(factory.ConfigureTask(ctx, t, "cmd-1"))
+				StartRun(tsk.Run)
 				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
 				Expect(
 					tsk.Exec(ctx, task.Command{Type: "restart"}),
@@ -104,6 +106,7 @@ var _ = Describe("AlertTask", func() {
 					validConfig(pd.Alert{Status: "s1"}),
 				)
 				tsk := MustSucceed(factory.ConfigureTask(ctx, t, "cmd-1"))
+				StartRun(tsk.Run)
 				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
 				if running {
 					Expect(tsk.Exec(ctx, task.Command{
@@ -318,6 +321,7 @@ var _ = Describe("AlertTask", func() {
 					pd.Alert{Status: "saved-key"},
 				))
 				tsk := MustSucceed(factory.ConfigureTask(ctx, t, "cmd-1"))
+				StartRun(tsk.Run)
 				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
 				Expect(tsk.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
 				other := createRoutingKey(ctx, strings.Repeat("c", 32))
@@ -388,6 +392,7 @@ var _ = Describe("AlertTask", func() {
 					validConfig(pd.Alert{Status: "bad-key"}),
 				)
 				tsk := MustSucceed(factory.ConfigureTask(ctx, t, "cmd-1"))
+				StartRun(tsk.Run)
 				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
 				replaceRoutingKey(ctx, routingKey, "tooshort")
 				Expect(tsk.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
@@ -568,6 +573,7 @@ var _ = Describe("AlertTask", func() {
 					validConfig(pd.Alert{Status: "stop-in-flight"}),
 				)
 				tsk := MustSucceed(factory.ConfigureTask(ctx, t, "cmd-1"))
+				StartRun(tsk.Run)
 				Expect(tsk.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
 				setStatus(ctx, "stop-in-flight", status.VariantError, "Trigger", nil)
 				Eventually(sender.getWaiting).Should(Equal(1))
@@ -591,6 +597,7 @@ var _ = Describe("AlertTask", func() {
 					validConfig(pd.Alert{Status: "send-failure"}),
 				)
 				tsk := MustSucceed(factory.ConfigureTask(ctx, t, "cmd-1"))
+				StartRun(tsk.Run)
 				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
 				Expect(tsk.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
 				retrieve := func(g Gomega) task.Status {

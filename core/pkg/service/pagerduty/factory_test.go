@@ -220,6 +220,7 @@ var _ = Describe("Factory", func() {
 						Alerts:     []pd.Alert{{Status: "test-status"}},
 					})
 					tsk := MustSucceed(factory.ConfigureTask(ctx, t, cmdKey))
+					StartRun(tsk.Run)
 					Expect(tsk).ToNot(BeNil())
 					var stat task.Status
 					Expect(statusSvc.NewRetrieve[task.StatusDetails]().
@@ -238,6 +239,7 @@ var _ = Describe("Factory", func() {
 					Alerts:     []pd.Alert{{Status: "test-status"}},
 				})
 				tsk := MustSucceed(factory.ConfigureTask(ctx, t, driver.NoCommand))
+				StartRun(tsk.Run)
 				Expect(tsk).ToNot(BeNil())
 				var stat task.Status
 				Expect(statusSvc.NewRetrieve[task.StatusDetails]().
@@ -257,6 +259,7 @@ var _ = Describe("Factory", func() {
 						Alerts:     []pd.Alert{{Status: "test-status"}},
 					})
 					tsk := MustSucceed(factory.ConfigureTask(ctx, t, "cmd-1"))
+					StartRun(tsk.Run)
 					Expect(statusSvc.NewRetrieve[task.StatusDetails]().
 						Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
 						Entry(&task.Status{}).
@@ -337,6 +340,7 @@ var _ = Describe("Factory", func() {
 						Alerts:     []pd.Alert{{Status: "test-status"}},
 					})
 					tsk := MustSucceed(factory.ConfigureTask(ctx, t, driver.NoCommand))
+					StartRun(tsk.Run)
 					Expect(tsk).ToNot(BeNil())
 					var stat task.Status
 					Expect(statusSvc.NewRetrieve[task.StatusDetails]().
