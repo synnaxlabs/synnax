@@ -399,6 +399,9 @@ func (w Writer) create(
 	if err = checkCreatedNames(channels, stored, *w.svc.cfg.ValidateNames); err != nil {
 		return err
 	}
+	if err = validateLeasedVirtual(channels, stored); err != nil {
+		return err
+	}
 	// Auto-create index channels for calculated channels that do not yet have one (both
 	// brand-new calculated channels and existing ones missing an index). Synthesis
 	// runs before the overwrite step so the auto-created index names flow through the
@@ -479,6 +482,37 @@ func checkCreatedNames(
 	// A repeat fails here on every Core, so a clash of the name index names one
 	// position.
 	return validateRepeatedNames(Names(channels))
+}
+
+// validateLeasedVirtual refuses a leased virtual channel that the create writes and
+// that has an index or is an index. A channel at a position in stored keeps its record.
+func validateLeasedVirtual(channels []Channel, stored set.Set[int]) error {
+	for i, ch := range channels {
+		if stored.Contains(i) || !ch.Distribution().LeasedVirtual() {
+			continue
+		}
+		if ch.LocalIndex != 0 {
+			return validate.PathedError(
+				errors.Wrap(
+					validate.ErrValidation,
+					"virtual channel cannot be indexed",
+				),
+				strconv.Itoa(i),
+				"index",
+			)
+		}
+		if ch.IsIndex {
+			return validate.PathedError(
+				errors.Wrap(
+					validate.ErrValidation,
+					"virtual channel cannot be an index",
+				),
+				strconv.Itoa(i),
+				"is_index",
+			)
+		}
+	}
+	return nil
 }
 
 // prepareCreate sets the leaseholder of each channel. A calculated channel is virtual

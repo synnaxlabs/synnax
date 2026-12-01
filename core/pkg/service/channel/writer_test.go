@@ -629,6 +629,52 @@ var _ = Describe("Writer", func() {
 				},
 			)
 
+			It("Should refuse a leased virtual channel that has an index", func(
+				ctx SpecContext,
+			) {
+				idx := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.TimestampT,
+					IsIndex:  true,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &idx)
+				})).To(Succeed())
+				ch := channel.Channel{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Float64T,
+					Virtual:    true,
+					LocalIndex: idx.LocalKey,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &ch)
+				})).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"index: virtual channel cannot be indexed",
+					)),
+				))
+			})
+
+			It("Should refuse a leased virtual channel that is an index", func(
+				ctx SpecContext,
+			) {
+				ch := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.TimestampT,
+					Virtual:  true,
+					IsIndex:  true,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &ch)
+				})).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"is_index: virtual channel cannot be an index",
+					)),
+				))
+			})
+
 			It("Should reject an unknown concurrency", func(ctx SpecContext) {
 				ch := channel.Channel{
 					Name:        "unknown_concurrency",
