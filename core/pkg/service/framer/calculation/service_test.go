@@ -1392,6 +1392,7 @@ var _ = Describe("Calculation", Ordered, func() {
 						}
 					},
 				}))
+				StartRun(svc.Run)
 				rm := svc.OpenRequestManager()
 				Expect(rm.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
 				var st calculation.Status

@@ -17,6 +17,7 @@ from synnax.sift.environment.types_gen import (
     Cursor,
     Environment,
     Key,
+    Order,
     RetrieveRequest,
     RetrieveResponse,
     Where,
@@ -114,6 +115,7 @@ class Client:
         where: Where | None = ...,
         search_term: str = ...,
         limit: int | None = ...,
+        order: Order | None = ...,
         after: Cursor | None = ...,
         include_status: bool = ...,
         one: Literal[False] = ...,
@@ -127,6 +129,7 @@ class Client:
         where: Where | None = None,
         search_term: str = "",
         limit: int | None = None,
+        order: Order | None = None,
         after: Cursor | None = None,
         include_status: bool = False,
         one: bool = False,
@@ -141,7 +144,10 @@ class Client:
         :param where: A filter tree that the environments must also match.
         :param search_term: A fuzzy search term matched against environment names.
         :param limit: The maximum number of environments to retrieve.
-        :param after: Retrieves the environments past this position in the order.
+        :param order: The order of the environments. Defaults to key order.
+        :param after: Retrieves the environments past this position in the order: the
+            key of the last environment of the page before, and its value of the order
+            field.
         :param include_status: Whether to populate the status of each environment.
         :param one: Returns one environment for any filter.
         :returns: One environment for a plain ``key`` or ``name`` or when ``one`` is
@@ -159,6 +165,7 @@ class Client:
             where=request_where(Where, where, fields),
             search_term=search_term,
             limit=limit,
+            order=order,
             after=after,
             include_status=include_status,
         )

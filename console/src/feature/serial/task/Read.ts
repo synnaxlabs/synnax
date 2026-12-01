@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { deep } from "@synnaxlabs/x";
+
 import { Device } from "@/feature/serial/device";
 import {
   deployReadConfigZ,
@@ -30,6 +32,13 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
     key: config.device,
     schemas: Device.SCHEMAS,
   });
+  // A deploy that fails partway keeps the channels it made for the next one.
+  const before = deep.copy(dev.properties);
+  try {
+    await ICD.configureEntries(client, config.entries, dev, dev.properties.read);
+  } finally {
+    await PlatformDevice.setProperties(client, dev, before, Device.SCHEMAS);
+  }
   return [config, dev.rack];
 };
 

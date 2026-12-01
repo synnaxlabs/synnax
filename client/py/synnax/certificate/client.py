@@ -101,6 +101,20 @@ class Client:
         req = _DispatchRequest(key=key, actions=[action])
         self._client.send("/certificate/dispatch", req, Empty)
 
+    def replace_pem(self, key: Key, pem: str) -> None:
+        """Replaces the PEM of a stored certificate.
+
+        :param key: The key of the certificate.
+        :param pem: The new certificate chain as PEM, leaf first.
+        :raises ValidationError: If the PEM is invalid, the certificate is a file
+            certificate, or the new leaf does not match the saved private key.
+        :raises NotFoundError: If no certificate has the given key.
+        :raises AccessDenied: If the caller cannot update the certificate.
+        """
+        action = actions_gen.replace_pem(actions_gen.ReplacePemPayload(pem=pem))
+        req = _DispatchRequest(key=key, actions=[action])
+        self._client.send("/certificate/dispatch", req, Empty)
+
     @overload
     def retrieve(self, key: Key, *, include_uses: bool = ...) -> Certificate: ...
 

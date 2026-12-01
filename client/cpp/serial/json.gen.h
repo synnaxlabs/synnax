@@ -26,7 +26,7 @@
 namespace synnax::serial {
 
 inline Properties Properties::parse(x::json::Parser parser) {
-    return Properties{
+    Properties result{
         .port = parser.field<std::string>("port"),
         .baud_rate = parser.field<std::uint32_t>("baud_rate", 9600),
         .data_bits = parser.field<std::uint8_t>("data_bits", 8),
@@ -38,6 +38,13 @@ inline Properties Properties::parse(x::json::Parser parser) {
             std::unordered_map<std::string, ReadChannels>{}
         ),
     };
+    if (!parser.field_has_err("baud_rate") && result.baud_rate <= 0)
+        parser.field_err("baud_rate", "must be greater than 0");
+    if (!parser.field_has_err("data_bits") && result.data_bits < 5)
+        parser.field_err("data_bits", "must be greater than or equal to 5");
+    if (!parser.field_has_err("data_bits") && result.data_bits > 8)
+        parser.field_err("data_bits", "must be less than or equal to 8");
+    return result;
 }
 
 inline x::json::json Properties::to_json() const {
