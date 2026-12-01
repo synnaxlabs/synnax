@@ -52,10 +52,16 @@ func newIndexes() indexes {
 			Targets: func(e *Environment) []rack.Key {
 				return []rack.Key{e.Rack}
 			},
-			Retarget: func(e *Environment, to map[rack.Key]rack.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Environment,
+				to map[rack.Key]rack.Key,
+			) error {
 				if t, ok := to[e.Rack]; ok {
 					e.Rack = t
 				}
+				return nil
 			},
 		}),
 		search: gorp.NewSearchIndex[Key, Environment](

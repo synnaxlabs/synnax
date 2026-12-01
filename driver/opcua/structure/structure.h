@@ -38,7 +38,7 @@ std::string to_string(const Path &path);
 
 /// @brief the server gives no definition of a data type, so the Driver cannot read its
 /// values as structures.
-const x::errors::Error UNDEFINED = x::errors::VALIDATION.sub("undefined");
+inline const x::errors::Error UNDEFINED = x::errors::VALIDATION.sub("undefined");
 
 /// @brief a member of a structure type.
 struct Member {

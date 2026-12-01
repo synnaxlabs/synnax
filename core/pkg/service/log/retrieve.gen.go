@@ -69,12 +69,18 @@ func newIndexes() indexes {
 				return []group.Key{*e.Group}
 			},
 			Detach: func(e *Log, _ group.Key) { e.Group = nil },
-			Retarget: func(e *Log, to map[group.Key]group.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Log,
+				to map[group.Key]group.Key,
+			) error {
 				if e.Group != nil {
 					if t, ok := to[*e.Group]; ok {
 						*e.Group = t
 					}
 				}
+				return nil
 			},
 		}),
 		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Log, project.Key]{
@@ -88,12 +94,18 @@ func newIndexes() indexes {
 				}
 				return []project.Key{*e.Project}
 			},
-			Retarget: func(e *Log, to map[project.Key]project.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Log,
+				to map[project.Key]project.Key,
+			) error {
 				if e.Project != nil {
 					if t, ok := to[*e.Project]; ok {
 						*e.Project = t
 					}
 				}
+				return nil
 			},
 		}),
 		channelsChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Log, channel.Key]{
@@ -128,12 +140,18 @@ func newIndexes() indexes {
 					return false
 				})
 			},
-			Retarget: func(e *Log, to map[channel.Key]channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Log,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i3 := range e.Channels {
 					if t, ok := to[e.Channels[i3].Channel]; ok {
 						e.Channels[i3].Channel = t
 					}
 				}
+				return nil
 			},
 		}),
 		channelsColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Log, color.Key]{
@@ -178,7 +196,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Log, to map[color.Key]color.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Log,
+				to map[color.Key]color.Key,
+			) error {
 				for i7 := range e.Channels {
 					if e.Channels[i7].Color != nil {
 						switch v8 := e.Channels[i7].Color.Variant.(type) {
@@ -190,6 +213,7 @@ func newIndexes() indexes {
 						}
 					}
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,

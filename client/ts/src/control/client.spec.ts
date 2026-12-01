@@ -49,6 +49,34 @@ describe("control client", () => {
       }
     });
 
+    it("should name a writer whose subject has a key and no name", async () => {
+      const ch = await createVirtual();
+      const w = await client.openWriter({
+        start: TimeStamp.now(),
+        channels: [ch.key],
+        controlSubject: { key: "reno" },
+      });
+      try {
+        const state = await client.control.retrieve(ch.key);
+        expect(state.subject.key).toEqual("reno");
+        const u = await client.users.current.retrieve();
+        expect(state.subject.name).toEqual(`${u.name} (${TEST_CREDENTIALS.username})`);
+      } finally {
+        await w.close();
+      }
+    });
+
+    it("should refuse a writer whose subject has an empty name", async () => {
+      const ch = await createVirtual();
+      await expect(
+        client.openWriter({
+          start: TimeStamp.now(),
+          channels: [ch.key],
+          controlSubject: { key: "reno", name: "" },
+        }),
+      ).rejects.toThrow();
+    });
+
     it("should name an unnamed writer after the user and username", async () => {
       const ch = await createVirtual();
       const w = await client.openWriter({ start: TimeStamp.now(), channels: [ch.key] });

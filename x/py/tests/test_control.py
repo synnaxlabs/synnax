@@ -7,6 +7,9 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import pytest
+from pydantic import ValidationError
+
 from x.control import (
     Authority,
     Concurrency,
@@ -51,6 +54,14 @@ class TestSubject:
     def test_with_group(self) -> None:
         s = Subject(key="k", name="n", group=42)
         assert s.group == 42
+
+    def test_empty_name(self) -> None:
+        with pytest.raises(ValidationError):
+            Subject(key="k", name="")
+
+    def test_empty_key(self) -> None:
+        with pytest.raises(ValidationError):
+            Subject(key="", name="n")
 
 
 class TestState:

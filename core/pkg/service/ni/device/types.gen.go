@@ -177,8 +177,8 @@ type Where struct {
 type Identity struct {
 	// Rack is the key of the rack the device is connected to.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
-	// Serial is the serial number of the device. Empty on simulated hardware.
-	Serial string `json:"serial" msgpack:"serial"`
+	// Serial is the serial number of the device. Absent on simulated hardware.
+	Serial *string `json:"serial,omitzero" msgpack:"serial,omitempty"`
 	// ResourceName is the NI-MAX resource name of the device, a GUID that survives
 	// renames.
 	ResourceName string `json:"resource_name" msgpack:"resource_name"`
@@ -198,6 +198,9 @@ type Identity struct {
 func (i Identity) Validate() error {
 	v := validate.New("Identity")
 	v.NonZero("rack", i.Rack)
+	if i.Serial != nil {
+		v.NotEmptyString("serial", *i.Serial)
+	}
 	v.NotEmptyString("resource_name", i.ResourceName)
 	v.NotEmptyString("model", i.Model)
 	if i.Hardware != nil {
