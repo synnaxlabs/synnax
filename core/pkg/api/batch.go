@@ -18,8 +18,6 @@ const (
 	PathGroupDelete             = "/group/delete"
 	PathStatusSet               = "/status/set"
 	PathStatusDispatch          = "/status/dispatch"
-	PathLabelSet                = "/label/set"
-	PathLabelRemove             = "/label/remove"
 	PathArcDirectoryCreate      = "/arc/directory/create"
 	PathUserDispatch            = "/user/dispatch"
 	PathChannelDispatch         = "/channel/dispatch"
@@ -66,8 +64,6 @@ func (l *Layer) batchRoutes() batch.Routes {
 		PathGroupDelete:             batch.Route(l.Group.Delete),
 		PathStatusSet:               batch.Route(l.Status.Set),
 		PathStatusDispatch:          batch.Route(l.Status.Dispatch),
-		PathLabelSet:                batch.Route(l.Label.Add),
-		PathLabelRemove:             batch.Route(l.Label.Remove),
 		PathArcDirectoryCreate:      batch.Route(l.Arc.CreateDirectory),
 		PathUserDispatch:            batch.Route(l.User.Dispatch),
 		PathChannelDispatch:         batch.Route(l.Channel.Dispatch),

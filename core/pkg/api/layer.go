@@ -222,8 +222,6 @@ type Transport struct {
 	LabelCreate   freighter.UnaryServer[label.CreateRequest, label.CreateResponse]
 	LabelRetrieve freighter.UnaryServer[label.RetrieveRequest, label.RetrieveResponse]
 	LabelDelete   freighter.UnaryServer[label.DeleteRequest, struct{}]
-	LabelAdd      freighter.UnaryServer[label.AddRequest, struct{}]
-	LabelRemove   freighter.UnaryServer[label.RemoveRequest, struct{}]
 	// LabelDispatch applies path actions to a label.
 	LabelDispatch freighter.UnaryServer[label.DispatchRequest, label.DispatchResponse]
 	// COLOR
@@ -302,7 +300,10 @@ type Transport struct {
 		httpserver.RetrieveRequest,
 		httpserver.RetrieveResponse,
 	]
-	HTTPServerUpdate freighter.UnaryServer[httpserver.UpdateRequest, struct{}]
+	HTTPServerDispatch freighter.UnaryServer[
+		httpserver.DispatchRequest,
+		httpserver.DispatchResponse,
+	]
 	HTTPServerDelete freighter.UnaryServer[httpserver.DeleteRequest, struct{}]
 
 	// LABJACK DEVICE
@@ -403,6 +404,7 @@ type Transport struct {
 	ViewRetrieve freighter.UnaryServer[view.RetrieveRequest, view.RetrieveResponse]
 	ViewDelete   freighter.UnaryServer[view.DeleteRequest, struct{}]
 	// SECRET
+	SecretCreate   freighter.UnaryServer[secret.CreateRequest, secret.CreateResponse]
 	SecretSet      freighter.UnaryServer[secret.SetRequest, secret.SetResponse]
 	SecretRetrieve freighter.UnaryServer[secret.RetrieveRequest, secret.RetrieveResponse]
 	SecretDelete   freighter.UnaryServer[secret.DeleteRequest, struct{}]
@@ -411,6 +413,7 @@ type Transport struct {
 	SecretGrantCreate freighter.UnaryServer[secret.GrantCreateRequest, secret.GrantCreateResponse]
 	SecretResolve     freighter.UnaryServer[secret.ResolveRequest, secret.ResolveResponse]
 	// CERTIFICATE
+	CertificateCreate   freighter.UnaryServer[certificate.CreateRequest, certificate.CreateResponse]
 	CertificateSet      freighter.UnaryServer[certificate.SetRequest, certificate.SetResponse]
 	CertificateRetrieve freighter.UnaryServer[certificate.RetrieveRequest, certificate.RetrieveResponse]
 	CertificateDelete   freighter.UnaryServer[certificate.DeleteRequest, struct{}]
@@ -658,8 +661,6 @@ func (l *Layer) BindTo(t Transport) {
 		t.LabelCreate,
 		t.LabelRetrieve,
 		t.LabelDelete,
-		t.LabelAdd,
-		t.LabelRemove,
 		t.LabelDispatch,
 
 		// COLOR
@@ -729,7 +730,7 @@ func (l *Layer) BindTo(t Transport) {
 		// HTTP SERVER
 		t.HTTPServerCreate,
 		t.HTTPServerRetrieve,
-		t.HTTPServerUpdate,
+		t.HTTPServerDispatch,
 		t.HTTPServerDelete,
 
 		// LABJACK DEVICE
@@ -784,6 +785,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.ViewDispatch,
 
 		// SECRET
+		t.SecretCreate,
 		t.SecretSet,
 		t.SecretRetrieve,
 		t.SecretDelete,
@@ -792,6 +794,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.SecretResolve,
 
 		// CERTIFICATE
+		t.CertificateCreate,
 		t.CertificateSet,
 		t.CertificateRetrieve,
 		t.CertificateDelete,
@@ -1005,8 +1008,6 @@ func (l *Layer) BindTo(t Transport) {
 	t.LabelCreate.BindHandler(bind.Write(l.binder, l.Label.Create))
 	t.LabelRetrieve.BindHandler(bind.Read(l.binder, l.Label.Retrieve))
 	t.LabelDelete.BindHandler(bind.Write(l.binder, l.Label.Delete))
-	t.LabelAdd.BindHandler(bind.Write(l.binder, l.Label.Add))
-	t.LabelRemove.BindHandler(bind.Write(l.binder, l.Label.Remove))
 	t.LabelDispatch.BindHandler(bind.Write(l.binder, l.Label.Dispatch))
 
 	// COLOR
@@ -1078,7 +1079,7 @@ func (l *Layer) BindTo(t Transport) {
 	// HTTP SERVER
 	t.HTTPServerCreate.BindHandler(bind.Write(l.binder, l.HTTPServer.Create))
 	t.HTTPServerRetrieve.BindHandler(bind.Read(l.binder, l.HTTPServer.Retrieve))
-	t.HTTPServerUpdate.BindHandler(bind.Write(l.binder, l.HTTPServer.Update))
+	t.HTTPServerDispatch.BindHandler(bind.Write(l.binder, l.HTTPServer.Dispatch))
 	t.HTTPServerDelete.BindHandler(bind.Write(l.binder, l.HTTPServer.Delete))
 
 	// LABJACK DEVICE
@@ -1145,6 +1146,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.ViewDispatch.BindHandler(bind.Write(l.binder, l.View.Dispatch))
 
 	// SECRET
+	t.SecretCreate.BindHandler(bind.Write(l.binder, l.Secret.Create))
 	t.SecretSet.BindHandler(bind.Write(l.binder, l.Secret.Set))
 	t.SecretRetrieve.BindHandler(bind.Read(l.binder, l.Secret.Retrieve))
 	t.SecretDelete.BindHandler(bind.Write(l.binder, l.Secret.Delete))
@@ -1155,6 +1157,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.SecretResolve.BindHandler(l.Secret.Resolve)
 
 	// CERTIFICATE
+	t.CertificateCreate.BindHandler(bind.Write(l.binder, l.Certificate.Create))
 	t.CertificateSet.BindHandler(bind.Write(l.binder, l.Certificate.Set))
 	t.CertificateRetrieve.BindHandler(bind.Read(l.binder, l.Certificate.Retrieve))
 	t.CertificateDelete.BindHandler(bind.Write(l.binder, l.Certificate.Delete))
@@ -1357,9 +1360,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		return nil, err
 	}
 	if l.Label, err = label.NewService(label.ServiceConfig{
-		Label:  cfg.Service.Label,
-		Ranger: cfg.Service.Ranger,
-		Status: cfg.Service.Status,
+		Label: cfg.Service.Label,
 	}); err != nil {
 		return nil, err
 	}
