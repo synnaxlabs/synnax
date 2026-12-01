@@ -92,7 +92,7 @@ const std::string REGENERATE_CERTIFICATE_CMD_TYPE = "regenerate_certificate";
 inline const x::telem::TimeSpan RENEWAL_ATTEMPT_INTERVAL = x::telem::DAY;
 
 /// @brief OPC UA scanner implementing the common::Scanner interface.
-/// Handles device health monitoring, node browsing, server certificate pinning, and
+/// Handles server health monitoring, node browsing, server certificate pinning, and
 /// renewal of the Driver certificate.
 class Scanner final : public common::Scanner {
 public:
@@ -107,7 +107,8 @@ public:
     /// @brief Returns scanner configuration for common::ScanTask.
     [[nodiscard]] common::ScannerConfig config() const override;
 
-    /// @brief Periodic scan method - checks health of all tracked devices.
+    /// @brief checks the health of each OPC UA server on the rack and sets its
+    /// status. Returns no devices.
     std::pair<std::vector<synnax::device::Device>, x::errors::Error>
     scan(const common::ScannerContext &scan_ctx) override;
 
@@ -124,9 +125,9 @@ private:
         /// @brief the thumbprint of the next certificate.
         std::string thumbprint;
         x::telem::TimeStamp last_attempt;
-        /// @brief whether each secured device's server accepted the next certificate
-        /// on the last attempt, by device key. A device that failed for another reason,
-        /// such as an unreachable server, has no entry.
+        /// @brief whether each secured server accepted the next certificate on the last
+        /// attempt, by server key. A server that failed for another reason, such as an
+        /// unreachable one, has no entry.
         std::unordered_map<std::string, bool> accepted;
     };
 
@@ -140,7 +141,7 @@ private:
     ScanTaskConfig cfg;
     /// @brief only scan() reads or writes it, since commands run on another thread.
     Renewal renewal;
-    /// @brief the time of the last health check of each device, by device key. Only
+    /// @brief the time of the last health check of each server, by server key. Only
     /// scan() reads or writes it.
     std::unordered_map<std::string, x::telem::TimeStamp> checked;
 
@@ -209,16 +210,29 @@ private:
     /// first when regenerate is true.
     void certificates(const synnax::task::Command &cmd, bool regenerate) const;
 
-    /// @brief checks the health of a device. Connects only when no task received a
-    /// reply from the server since the last check, or to pin the server certificate of
-    /// a secured device that has none.
-    [[nodiscard]] x::errors::Error check_device_health(synnax::device::Device &dev);
+    /// @brief checks the health of a server and sets its status. Connects only when
+    /// no task received a reply from the server since the last check, to pin the server
+    /// certificate of a secured server that trusts the first one, or to resolve its
+    /// parked bindings.
+    /// @returns the error that the status reports, for the log.
+    [[nodiscard]] x::errors::Error check_health(
+        const ::synnax::opcua::server::Server &server,
+        ::synnax::opcua::server::Status &status
+    );
+
+    /// @brief moves each parked binding of server to the node ID that names its
+    /// namespace by URI, one dispatch per binding.
+    /// @returns a description of each binding that stays parked, or an empty string.
+    [[nodiscard]] std::string resolve(
+        const ::synnax::opcua::server::Server &server,
+        connection::Pool::Connection &conn
+    ) const;
 
     /// @brief issues the next Driver certificate when renewal is due, offers it to
     /// each server once a day, and switches to it when every server accepts it.
     /// @returns errors::DRIVER_CERTIFICATE_FAILED if the certificate files cannot be
     /// read or written.
     [[nodiscard]] x::errors::Error
-    renew_certificate(const std::vector<synnax::device::Device> &devices);
+    renew_certificate(const std::vector<::synnax::opcua::server::Server> &servers);
 };
 }
