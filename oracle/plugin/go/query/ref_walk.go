@@ -1305,10 +1305,3 @@ func extractReferencesInfo(
 	}
 	return referencesInfo{GoName: goName, KeyType: keyType, Refs: refs}, nil
 }
-
-// inlines reports whether any of refs inlines its deleted targets.
-func inlines(refs []nestedRef) bool {
-	return slices.ContainsFunc(refs, func(ref nestedRef) bool {
-		return ref.InlineBody != ""
-	})
-}

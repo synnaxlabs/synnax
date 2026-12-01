@@ -13,8 +13,6 @@
 #include <string>
 #include <vector>
 
-#include "google/protobuf/empty.pb.h"
-
 #include "client/cpp/arc/proto.gen.h"
 #include "client/cpp/arc/types.gen.h"
 #include "freighter/cpp/freighter.h"
@@ -33,12 +31,8 @@ using CreateClient = freighter::
 using RetrieveClient = freighter::
     UnaryClient<grpc::arc::RetrieveRequest, ::api::arc::pb::RetrieveResponse>;
 
-/// @brief Freighter client for deleting Arc programs.
-using DeleteClient = freighter::
-    UnaryClient<grpc::arc::DeleteRequest, google::protobuf::Empty>;
-
 /// @brief Client for managing Arc automation programs in a Synnax cluster.
-/// @details Provides methods to create, retrieve, and delete Arc programs.
+/// @details Provides methods to create and retrieve Arc programs.
 /// Arc programs can contain visual graph representations and/or text-based source code.
 class Client {
 public:
@@ -48,11 +42,9 @@ public:
     /// @brief Constructs an Arc client with the given transport clients.
     /// @param retrieve_client Client for retrieving Arc programs.
     /// @param create_client Client for creating Arc programs.
-    /// @param delete_client Client for deleting Arc programs.
     Client(
         std::shared_ptr<RetrieveClient> retrieve_client,
-        std::shared_ptr<CreateClient> create_client,
-        std::shared_ptr<DeleteClient> delete_client
+        std::shared_ptr<CreateClient> create_client
     );
 
     /// @brief Creates a new Arc program in the Synnax cluster.
@@ -127,25 +119,12 @@ public:
         const RetrieveOptions &options = {}
     ) const;
 
-    /// @brief Deletes an Arc program by its key.
-    /// @param key The key of the Arc program to delete.
-    /// @returns An error if the Arc program could not be deleted.
-    [[nodiscard]] x::errors::Error del(const x::uuid::UUID &key) const;
-
-    /// @brief Deletes multiple Arc programs by their keys.
-    /// @param keys Vector of keys of Arc programs to delete.
-    /// @returns An error if the Arc programs could not be deleted.
-    [[nodiscard]] x::errors::Error del(const std::vector<x::uuid::UUID> &keys) const;
-
 private:
     /// @brief Client for retrieving Arc programs.
     std::shared_ptr<RetrieveClient> retrieve_client;
 
     /// @brief Client for creating Arc programs.
     std::shared_ptr<CreateClient> create_client;
-
-    /// @brief Client for deleting Arc programs.
-    std::shared_ptr<DeleteClient> delete_client;
 };
 
 }

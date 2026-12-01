@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeStamp, uuid } from "@synnaxlabs/x";
+import { sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { ethercat } from "@/ethercat";
@@ -29,6 +29,23 @@ describe("EtherCAT master", async () => {
     await client.ethercat.masters.create({ rack: rack.key, name, interface: token() });
 
   describe("create", () => {
+    it("should apply a dispatch sent right after the create", async () => {
+      const key = uuid.create();
+      const created = client.ethercat.masters.create(
+        { key, rack: rack.key, name: "Bus", interface: token() },
+        { onOptimistic: async () => await sleep.sleep(TimeSpan.milliseconds(50)) },
+      );
+      const renamed = client.ethercat.masters.dispatch(
+        key,
+        ethercat.master.set({ path: ["name"], value: "Right after" }),
+      );
+      await created;
+      await renamed;
+      expect((await client.ethercat.masters.retrieve({ key })).name).toBe(
+        "Right after",
+      );
+    });
+
     it("should mint a key and store the master", async () => {
       const m = await create();
       expect(m.key).not.toHaveLength(0);

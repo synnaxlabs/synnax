@@ -33,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/signal"
 	. "github.com/synnaxlabs/x/testutil"
@@ -45,6 +46,7 @@ var _ = Describe("Signals", Ordered, func() {
 		framerSvc  *framer.Service
 		rackSvc    *rack.Service
 		secrets    *secret.Service
+		svc        *environment.Service
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -87,7 +89,17 @@ var _ = Describe("Signals", Ordered, func() {
 			Channel: channelSvc,
 			Framer:  node.Framer,
 		}))
-		_, secrets, _ = openService(ctx, node.DB, stat, rackSvc, sigs)
+		svc, secrets, _ = openService(ctx, node.DB, stat, rackSvc, sigs)
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return rackSvc.NewWriter(tx).Apply(
+				ctx,
+				rackSvc.EmbeddedKey,
+				rack.NewSetAction(rack.SetPayload{
+					Path:  []string{"integrations"},
+					Value: []string{environment.Integration},
+				}),
+			)
+		})).To(Succeed())
 		MustOpen(sigs.Start(ctx))
 	})
 
@@ -105,7 +117,7 @@ var _ = Describe("Signals", Ordered, func() {
 			Keys:        channel.Keys{ch.Key()},
 			SendOpenAck: true,
 		}))
-		requests, responses := confluence.Attach(streamer, 2)
+		requests, responses := confluencetestutil.Attach(streamer, 2)
 		sCtx, cancel := signal.Isolated()
 		shutdown := signal.NewHardShutdown(sCtx, cancel)
 		streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -159,5 +171,71 @@ var _ = Describe("Signals", Ordered, func() {
 			removed = append(removed, uuid.UUID(sample))
 		}
 		Expect(removed).To(ContainElement(s.Key))
+	})
+
+	It("Should publish create and dispatched actions with their dispatch key", func(
+		ctx SpecContext,
+	) {
+		apiKey := secret.Secret{Variant: secret.StoredSecret{
+			Base: secret.Base{Name: "Sift API key"},
+		}}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return secrets.NewWriter(tx).Set(ctx, &apiKey, []byte("key"))
+		})).To(Succeed())
+		e := environment.Environment{
+			Rack:      rackSvc.EmbeddedKey,
+			Name:      "Pump Environment",
+			Transport: environment.Transport{Variant: environment.PlaintextTransport{}},
+			Address:   net.Address{Host: "pump.example.com"},
+			APIKey:    apiKey.Base().Key,
+		}
+		acts := openStreamer(ctx, "sy_sift_environment_action_set")
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &e)
+		})).To(Succeed())
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Delete(ctx, e.Key)
+			})).To(Succeed())
+		})
+		type scopedFrame struct {
+			Key         uuid.UUID `json:"key"`
+			DispatchKey string    `json:"dispatch_key"`
+			Actions     []struct {
+				Type string `json:"type"`
+			} `json:"actions"`
+		}
+		receive := func() scopedFrame {
+			GinkgoHelper()
+			var res framer.StreamerResponse
+			Eventually(acts.Outlet(), 5*time.Second).Should(Receive(&res))
+			var scoped scopedFrame
+			for sample := range res.Frame.SeriesAt(0).Samples() {
+				Expect(json.Unmarshal(sample, &scoped)).To(Succeed())
+			}
+			return scoped
+		}
+		created := receive()
+		Expect(created.Key).To(Equal(e.Key))
+		Expect(created.Actions).To(HaveLen(1))
+		Expect(created.Actions[0].Type).To(Equal("create"))
+		apply := func(name string) error {
+			return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).WithDispatchKey("dk-1").Apply(
+					ctx,
+					e.Key,
+					environment.NewSetAction(environment.SetPayload{
+						Path:  []string{"name"},
+						Value: name,
+					}),
+				)
+			})
+		}
+		Expect(apply("")).To(MatchError(ContainSubstring("name")))
+		Consistently(acts.Outlet(), 500*time.Millisecond).ShouldNot(Receive())
+		Expect(apply("Renamed")).To(Succeed())
+		applied := receive()
+		Expect(applied.Key).To(Equal(e.Key))
+		Expect(applied.DispatchKey).To(Equal("dk-1"))
 	})
 })

@@ -13,7 +13,6 @@ import (
 	"fmt"
 
 	"github.com/synnaxlabs/x/override"
-	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
 
@@ -24,13 +23,6 @@ func (s Subject) Override(other Subject) Subject {
 	s.Key = override.String(s.Key, other.Key)
 	s.Group = override.Numeric(s.Group, other.Group)
 	return s
-}
-
-// Validate validates the Subject, ensuring that the Key is non-empty.
-func (s Subject) Validate() error {
-	v := validate.New("control.subject")
-	v.NotEmptyString("key", s.Key)
-	return v.Error()
 }
 
 // String implements fmt.Stringer to nicely print out information about the subject.

@@ -102,7 +102,7 @@ func (fc *fileController) scanUnopenedFiles() (set.Set[uint16], error) {
 	for i := 1; i <= int(fc.counter.Value()); i++ {
 		e, err := fc.FS.Exists(fileKeyToName(uint16(i)))
 		if err != nil {
-			return unopened, err
+			return nil, err
 		}
 		if !e {
 			continue
@@ -110,7 +110,7 @@ func (fc *fileController) scanUnopenedFiles() (set.Set[uint16], error) {
 
 		s, err := fc.FS.Stat(fileKeyToName(uint16(i)))
 		if err != nil {
-			return unopened, err
+			return nil, err
 		}
 		if s.Size() < int64(fc.FileSize) {
 			unopened.Add(uint16(i))
@@ -304,7 +304,10 @@ func (fc *fileController) acquireReader(
 		r, err = fc.tryAcquireReader(ctx, key)
 		return r != nil, err
 	})
-	return r, err
+	if err != nil {
+		return nil, err
+	}
+	return r, nil
 }
 
 func (fc *fileController) tryAcquireReader(
@@ -369,7 +372,7 @@ func (fc *fileController) newReader(
 		fc.readers.files[key].open = append(fc.readers.files[key].open, r)
 		f.Unlock()
 	}
-	return &r, err
+	return &r, nil
 }
 
 func (fc *fileController) gcReaders() (successful bool, err error) {

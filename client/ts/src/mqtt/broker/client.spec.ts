@@ -32,14 +32,14 @@ describe("MQTT broker", async () => {
     await client.mqtt.brokers.create({
       rack: rack.key,
       name,
-      host: "mqtt.example.com",
+      address: { host: "mqtt.example.com" },
     });
 
   describe("create", () => {
     it("should mint a key and store the broker with its defaults", async () => {
       const b = await create();
       expect(b.key).not.toHaveLength(0);
-      expect(b.transport).toEqual({ type: "tcp" });
+      expect(b.transport).toEqual({ type: "plaintext" });
       expect(b.auth).toEqual({ type: "none" });
       const retrieved = await client.mqtt.brokers.retrieve({ key: b.key });
       expect(retrieved).toEqual(b);
@@ -47,8 +47,8 @@ describe("MQTT broker", async () => {
 
     it("should create several brokers", async () => {
       const brokers = await client.mqtt.brokers.create([
-        { rack: rack.key, name: "A", host: "a.example.com" },
-        { rack: rack.key, name: "B", host: "b.example.com" },
+        { rack: rack.key, name: "A", address: { host: "a.example.com" } },
+        { rack: rack.key, name: "B", address: { host: "b.example.com" } },
       ]);
       expect(brokers.map(({ name }) => name)).toEqual(["A", "B"]);
     });
@@ -59,7 +59,7 @@ describe("MQTT broker", async () => {
         client.mqtt.brokers.create({
           rack: plain.key,
           name: "Bad",
-          host: "mqtt.example.com",
+          address: { host: "mqtt.example.com" },
         }),
       ).rejects.toSatisfy(ValidationError.matches);
     });
@@ -75,7 +75,12 @@ describe("MQTT broker", async () => {
       const key = uuid.create();
       await expect(
         client.mqtt.brokers.create(
-          { key, rack: rack.key, name: "Optimistic", host: "o.example.com" },
+          {
+            key,
+            rack: rack.key,
+            name: "Optimistic",
+            address: { host: "o.example.com" },
+          },
           { onOptimistic: fail },
         ),
       ).rejects.toBe(WRITE_FAILED);
@@ -149,13 +154,13 @@ describe("MQTT broker", async () => {
         b.key,
         mqtt.broker.set({
           path: ["transport"],
-          value: { type: "tls", certificate_validation_disabled: false },
+          value: { type: "tls", server_trust: { type: "system_roots" } },
         }),
       );
       const retrieved = await client.mqtt.brokers.retrieve({ key: b.key });
       expect(retrieved.name).toBe("Renamed");
       expect(retrieved.transport).toMatchObject({ type: "tls" });
-      expect(retrieved.host).toBe(b.host);
+      expect(retrieved.address).toEqual(b.address);
     });
 
     it("should deliver a dispatch to another client's cache", async () => {
@@ -176,7 +181,7 @@ describe("MQTT broker", async () => {
       await expect(
         client.mqtt.brokers.dispatch(
           b.key,
-          mqtt.broker.set({ path: ["host"], value: "" }),
+          mqtt.broker.set({ path: ["address", "host"], value: "" }),
         ),
       ).rejects.toSatisfy(ValidationError.matches);
     });

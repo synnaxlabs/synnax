@@ -56,7 +56,7 @@ var _ = Describe("Retrieve", func() {
 		msg := ranger.RetrieveRequest{
 			Where: &svcranger.Where{
 				Or: []svcranger.Where{
-					{Key: &filter.Set[ranger.Key]{In: []ranger.Key{key}}},
+					{Key: &filter.Set[svcranger.Key]{In: []svcranger.Key{key}}},
 					{
 						Not: &svcranger.Where{
 							Name: &filter.String{Eq: new("Cold flow")},
@@ -64,7 +64,7 @@ var _ = Describe("Retrieve", func() {
 					},
 				},
 				Overlaps: &telem.TimeRange{Start: 1, End: 2},
-				Parents:  []ranger.Key{key},
+				Parents:  []svcranger.Key{key},
 			},
 			Limit: new(uint32(10)),
 		}

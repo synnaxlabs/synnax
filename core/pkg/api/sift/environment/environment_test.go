@@ -135,6 +135,74 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Retrieve", func() {
+		It("Should page by name in both directions, ignoring case", func(
+			ctx SpecContext,
+		) {
+			prefix := uuid.New().String()
+			named := func(name string) environment.Key {
+				GinkgoHelper()
+				return createEnvironment(
+					ctx,
+					func(e *environment.Environment) { e.Name = prefix + name },
+				).Key
+			}
+			beta := named("beta")
+			alpha := named("Alpha")
+			gamma := named("gamma")
+			grantRetrieve(ctx)
+			page := func(order apienvironment.Order) []environment.Key {
+				GinkgoHelper()
+				var (
+					keys  []environment.Key
+					after *apienvironment.Cursor
+				)
+				for {
+					res := MustSucceed(retrieve(
+						testutil.AuthedCtx(ctx, u),
+						apienvironment.RetrieveRequest{
+							Where: &environment.Where{Name: &filter.String{
+								In: []string{
+									prefix + "beta",
+									prefix + "Alpha",
+									prefix + "gamma",
+								},
+							}},
+							Order: &order,
+							After: after,
+							Limit: new(uint32(1)),
+						},
+					))
+					if len(res.Environments) == 0 {
+						return keys
+					}
+					last := res.Environments[len(res.Environments)-1]
+					keys = append(keys, last.Key)
+					after = &apienvironment.Cursor{Key: last.Key, Name: &last.Name}
+				}
+			}
+			Expect(page(apienvironment.Order{Field: apienvironment.OrderFieldName})).
+				To(Equal([]environment.Key{alpha, beta, gamma}))
+			Expect(page(apienvironment.Order{
+				Field:      apienvironment.OrderFieldName,
+				Descending: true,
+			})).To(Equal([]environment.Key{gamma, beta, alpha}))
+		})
+
+		It("Should reject a request that resumes an order by name without a name",
+			func(ctx SpecContext) {
+				grantRetrieve(ctx)
+				Expect(retrieve(
+					testutil.AuthedCtx(ctx, u),
+					apienvironment.RetrieveRequest{
+						Order: &apienvironment.Order{
+							Field: apienvironment.OrderFieldName,
+						},
+						After: &apienvironment.Cursor{Key: uuid.New()},
+					},
+				)).Error().To(MatchError(validate.ErrValidation))
+			},
+		)
+
 		It("Should reject a named environment when retrieve is not granted", func(
 			ctx SpecContext,
 		) {
@@ -364,6 +432,49 @@ var _ = Describe("Service", func() {
 					)},
 				},
 			)).Error().To(MatchError(validate.ErrValidation))
+		})
+	})
+
+	Describe("Dispatch", func() {
+		rename := func(
+			key environment.Key,
+			name string,
+		) apienvironment.DispatchRequest {
+			return apienvironment.DispatchRequest{
+				Key:         key,
+				DispatchKey: "dk-1",
+				Actions: []environment.Action{
+					environment.NewSetAction(environment.SetPayload{
+						Path:  []string{"name"},
+						Value: name,
+					}),
+				},
+			}
+		}
+
+		It("Should apply the actions when update is granted", func(ctx SpecContext) {
+			e := createEnvironment(ctx)
+			grantWrites(ctx, e.Rack)
+			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), rename(e.Key, "Renamed")))
+			Expect(MustSucceed(retrieveEnvironment(ctx, e.Key)).Name).
+				To(Equal("Renamed"))
+		})
+
+		It("Should reject the request when update is not granted", func(
+			ctx SpecContext,
+		) {
+			e := createEnvironment(ctx)
+			Expect(dispatch(testutil.AuthedCtx(ctx, u), rename(e.Key, "Renamed"))).
+				Error().To(MatchError(access.ErrDenied))
+			Expect(MustSucceed(retrieveEnvironment(ctx, e.Key)).Name).
+				To(Equal(e.Name))
+		})
+
+		It("Should reject an invalid result", func(ctx SpecContext) {
+			e := createEnvironment(ctx)
+			grantWrites(ctx, e.Rack)
+			Expect(dispatch(testutil.AuthedCtx(ctx, u), rename(e.Key, ""))).
+				Error().To(MatchError(validate.ErrValidation))
 		})
 	})
 

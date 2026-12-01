@@ -204,6 +204,24 @@ describe("actions.Controller", () => {
       expect(controller.hasPending("k")).toBe(false);
     });
 
+    it("rejects and rolls back a dispatch when the controller has no send", async () => {
+      const docs = new query.Table<string, Doc>({ onError: () => {} });
+      const controller = new actions.Controller<string, Doc, Action>({
+        store: docs,
+        onError: () => {},
+        onEpoch: () => () => {},
+        onStreamDown: () => () => {},
+        reduce: reducer,
+      });
+      prime(docs, "k", { a: 0 });
+      await expect(controller.dispatch("k", [set("a", 1)])).rejects.toThrow(
+        "these documents take no dispatches",
+      );
+      expect(docs.get("k")).toEqual({ values: { a: 0 } });
+      expect(controller.hasUndo("k")).toBe(false);
+      expect(controller.hasPending("k")).toBe(false);
+    });
+
     it("keeps a foreign change that lands before a failed send", async () => {
       const { send, calls } = createHeldSend();
       const { docs, controller } = setupStore({ send });
@@ -933,6 +951,29 @@ describe("actions.Controller", () => {
         { type: "set", key: "a", value: 1 },
         { type: "set", key: "a", value: 0 },
       ]);
+    });
+
+    it("joins a commit that follows to the entry before it", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0, b: 0 });
+      await controller.dispatch("k", [set("a", 1)]);
+      const tx = controller.transaction("k");
+      tx.add(set("b", 2));
+      expect(await tx.commit({ follows: true })).toBe(true);
+      const r = controller.prepareUndo("k");
+      expect(r?.actions).toEqual([set("b", 0), set("a", 0)]);
+      r?.commit();
+      expect(controller.hasUndo("k")).toBe(false);
+    });
+
+    it("keeps a commit that does not follow apart from the entry before it", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0, b: 0 });
+      await controller.dispatch("k", [set("a", 1)]);
+      const tx = controller.transaction("k");
+      tx.add(set("b", 2));
+      await tx.commit();
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("b", 0)]);
     });
 
     it("returns false from commit when no actions were added", async () => {

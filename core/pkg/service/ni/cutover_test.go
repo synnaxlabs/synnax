@@ -212,7 +212,7 @@ var _ = Describe("Cutover", func() {
 		Expect(c.Rack).To(Equal(rackKey))
 		d := retrieveDevice(ctx, svc, "01BB4F2A")
 		Expect(d.Chassis).To(HaveValue(Equal(c.Key)))
-		Expect(d.Serial).To(Equal("01BB4F2A"))
+		Expect(d.Serial).To(HaveValue(Equal("01BB4F2A")))
 		Expect(d.ResourceName).To(Equal("cDAQ1Mod1"))
 		Expect(d.Identifier).To(HaveValue(Equal("mod1")))
 		Expect(d.AnalogInput.Index).To(HaveValue(Equal(keys[0])))
@@ -297,6 +297,16 @@ var _ = Describe("Cutover", func() {
 			Len()).To(Equal(1))
 	})
 
+	It("Should take the alias from the location", func(ctx SpecContext) {
+		createLegacy(ctx, legacy.Device{
+			Key:        "01BB4F2B",
+			Name:       "Module",
+			Make:       "NI",
+			Properties: msgpack.EncodedJSON{"resource_name": "1F3E5A2B"},
+		})
+		Expect(retrieveDevice(ctx, openNI(ctx), "01BB4F2B").Alias).To(Equal("Dev1"))
+	})
+
 	It("Should carry the hardware that the Driver stored", func(ctx SpecContext) {
 		createLegacy(ctx, legacy.Device{
 			Key:  "01BB4F2A",
@@ -353,7 +363,7 @@ var _ = Describe("Cutover", func() {
 			},
 		})
 		d := retrieveDevice(ctx, openNI(ctx), "SimDev1")
-		Expect(d.Serial).To(BeEmpty())
+		Expect(d.Serial).To(BeNil())
 		Expect(d.ResourceName).To(Equal("SimDev1"))
 	})
 
@@ -398,8 +408,9 @@ var _ = Describe("Cutover", func() {
 		existing := device.Device{
 			Rack:         rackKey,
 			Name:         "NI 9205",
-			Serial:       "01BB4F2A",
+			Serial:       new("01BB4F2A"),
 			ResourceName: "Dev1",
+			Alias:        "cDAQ1Mod3",
 			Model:        "NI 9205",
 		}
 		inTx(ctx, func(tx gorp.Tx) error {
@@ -420,6 +431,7 @@ var _ = Describe("Cutover", func() {
 		Expect(d.Key).To(Equal(legacy.TypedKey("01BB4F2A")))
 		Expect(d.Name).To(Equal("Thermocouples"))
 		Expect(d.Identifier).To(HaveValue(Equal("tc")))
+		Expect(d.Alias).To(Equal("cDAQ1Mod3"))
 		Expect(svc.Devices.NewRetrieve().Count(ctx, node.DB)).To(Equal(1))
 	})
 
@@ -592,7 +604,7 @@ var _ = Describe("Cutover", func() {
 			Rack:         rackKey,
 			Chassis:      &existing.Key,
 			Name:         "NI 9205",
-			Serial:       "01BB4F2A",
+			Serial:       new("01BB4F2A"),
 			ResourceName: "cDAQ1Mod1",
 			Model:        "NI 9205",
 			Hardware:     &device.Hardware{AIMinRate: new(telem.Rate(10))},
@@ -601,7 +613,7 @@ var _ = Describe("Cutover", func() {
 			Rack:         rackKey,
 			Chassis:      &existing.Key,
 			Name:         "NI 9263",
-			Serial:       "01BB4F2B",
+			Serial:       new("01BB4F2B"),
 			ResourceName: "cDAQ1Mod2",
 			Model:        "NI 9263",
 		}

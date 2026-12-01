@@ -572,8 +572,8 @@ struct Device {
     ::synnax::rack::Key rack = 0;
     /// @brief name is a human-readable name for the device.
     std::string name;
-    /// @brief serial is the serial number of the device. Empty on simulated hardware.
-    std::string serial = "";
+    /// @brief serial is the serial number of the device. Absent on simulated hardware.
+    std::optional<std::string> serial;
     /// @brief resource_name is the NI-MAX resource name of the device, a GUID that
     /// survives renames.
     std::string resource_name;
@@ -618,8 +618,8 @@ struct Device {
 struct Identity {
     /// @brief rack is the key of the rack the device is connected to.
     ::synnax::rack::Key rack = 0;
-    /// @brief serial is the serial number of the device. Empty on simulated hardware.
-    std::string serial = "";
+    /// @brief serial is the serial number of the device. Absent on simulated hardware.
+    std::optional<std::string> serial;
     /// @brief resource_name is the NI-MAX resource name of the device, a GUID that
     /// survives renames.
     std::string resource_name;

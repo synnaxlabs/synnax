@@ -78,10 +78,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 	csvEncoder := framer.NewCSVEncoder(ctx)
 	layer.BindTo(api.Transport{
 		// AUTH
-		AuthLogin: unary[session.LoginRequest, session.LoginResponse](
-			router,
-			"/api/v1/auth/login",
-		),
 		AuthMethods: unary[struct{}, auth.MethodsResponse](
 			router,
 			"/api/v1/auth/methods",
@@ -664,10 +660,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/opcua/server/retrieve",
 		),
-		OPCUAServerUpdate: unary[server.UpdateRequest, server.UpdateResponse](
-			router,
-			"/api/v1/opcua/server/update",
-		),
 		OPCUAServerDispatch: unary[server.DispatchRequest, server.DispatchResponse](
 			router,
 			"/api/v1"+api.PathOPCUAServerDispatch,
@@ -702,9 +694,9 @@ func Bind(layer *api.Layer, router *http.Router) {
 			kafkacluster.RetrieveRequest,
 			kafkacluster.RetrieveResponse,
 		](router, "/api/v1/kafka/cluster/retrieve"),
-		KafkaClusterUpdate: unary[kafkacluster.UpdateRequest, struct{}](
+		KafkaClusterDispatch: unary[kafkacluster.DispatchRequest, struct{}](
 			router,
-			"/api/v1/kafka/cluster/update",
+			"/api/v1/kafka/cluster/dispatch",
 		),
 		KafkaClusterDelete: unary[kafkacluster.DeleteRequest, struct{}](
 			router,
@@ -816,6 +808,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			environment.RetrieveRequest,
 			environment.RetrieveResponse,
 		](router, "/api/v1/sift/environment/retrieve"),
+		SiftEnvironmentDispatch: unary[environment.DispatchRequest, struct{}](
+			router,
+			"/api/v1/sift/environment/dispatch",
+		),
 		SiftEnvironmentDelete: unary[environment.DeleteRequest, struct{}](
 			router,
 			"/api/v1/sift/environment/delete",
@@ -845,14 +841,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 		AccessRetrieveRole: unary[role.RetrieveRequest, role.RetrieveResponse](
 			router,
 			"/api/v1/access/role/retrieve",
-		),
-		AccessDispatchPolicy: unary[policy.DispatchRequest, policy.DispatchResponse](
-			router,
-			"/api/v1"+api.PathPolicyDispatch,
-		),
-		AccessDispatchRole: unary[role.DispatchRequest, role.DispatchResponse](
-			router,
-			"/api/v1"+api.PathRoleDispatch,
 		),
 
 		// ARC
@@ -911,9 +899,9 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/status/set-by-key-or-name",
 		),
-		StatusRename: unary[status.RenameRequest, struct{}](
+		StatusDispatch: unary[status.DispatchRequest, status.DispatchResponse](
 			router,
-			"/api/v1/status/rename",
+			"/api/v1"+api.PathStatusDispatch,
 		),
 
 		// VIEW

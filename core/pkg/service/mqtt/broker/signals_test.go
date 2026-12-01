@@ -35,7 +35,10 @@ import (
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/signal"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -127,7 +130,7 @@ var _ = Describe("Signals", Ordered, func() {
 			Keys:        channel.Keys{ch.Key()},
 			SendOpenAck: true,
 		}))
-		requests, responses := confluence.Attach(streamer, 2)
+		requests, responses := confluencetestutil.Attach(streamer, 2)
 		sCtx, cancel := signal.Isolated()
 		shutdown := signal.NewHardShutdown(sCtx, cancel)
 		streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -147,8 +150,8 @@ var _ = Describe("Signals", Ordered, func() {
 			Key:       uuid.New(),
 			Rack:      rackSvc.EmbeddedKey,
 			Name:      "Boiler PLC",
-			Transport: broker.Transport{Variant: broker.TCPTransport{}},
-			Host:      "boiler.example.com",
+			Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
+			Address:   net.Address{Host: "boiler.example.com"},
 			Auth:      broker.Auth{Variant: broker.NoneAuth{}},
 			Sparkplug: broker.Sparkplug{
 				Mode: broker.SparkplugMode{Variant: broker.PassiveSparkplugMode{}},
@@ -195,7 +198,7 @@ var _ = Describe("Signals", Ordered, func() {
 		b.SetDefaults()
 		b.Rack = rackSvc.EmbeddedKey
 		b.Name = "Plant Broker"
-		b.Host = "mqtt.example.com"
+		b.Address = net.Address{Host: "mqtt.example.com"}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &b)
 		})).To(Succeed())

@@ -20,10 +20,11 @@ func (b *Broker) Patch(c patch.Cursor) error {
 		return patch.Value(&b.Rack, c.Next())
 	case "name":
 		return patch.Value(&b.Name, c.Next())
-	case "host":
-		return patch.Value(&b.Host, c.Next())
-	case "port":
-		return patch.OptionalValue(&b.Port, c.Next())
+	case "address":
+		if c = c.Next(); c.Done() {
+			return patch.Value(&b.Address, c)
+		}
+		return b.Address.Patch(c)
 	case "transport":
 		if c = c.Next(); c.Done() {
 			return patch.Defaulted(&b.Transport, c, func(def *Broker) {
@@ -73,7 +74,7 @@ func (s *Sparkplug) Patch(c patch.Cursor) error {
 		}
 		return s.Mode.Patch(c)
 	case "groups":
-		return patch.Value(&s.Groups, c.Next())
+		return patch.Values(&s.Groups, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -180,62 +181,6 @@ func (psm *PrimarySparkplugMode) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "host_id":
 		return patch.Value(&psm.HostID, c.Next())
-	default:
-		return c.UnknownField()
-	}
-}
-
-// Patch applies the path action at c, which is not done, to the value.
-func (t *Transport) Patch(c patch.Cursor) error {
-	switch v := t.Variant.(type) {
-	case TCPTransport:
-		c, ok := c.Guard("type", "tcp")
-		if !ok {
-			return nil
-		}
-		if c.Segment() == "type" {
-			return patch.Discriminator(t, c)
-		}
-		if err := v.Patch(c); err != nil {
-			return err
-		}
-		t.Variant = v
-		return nil
-	case TLSTransport:
-		c, ok := c.Guard("type", "tls")
-		if !ok {
-			return nil
-		}
-		if c.Segment() == "type" {
-			return patch.Discriminator(t, c)
-		}
-		if err := v.Patch(c); err != nil {
-			return err
-		}
-		t.Variant = v
-		return nil
-	default:
-		return patch.Absent(t, c, "type")
-	}
-}
-
-// Patch applies the path action at c, which is not done, to the value.
-func (tcpt *TCPTransport) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	default:
-		return c.UnknownField()
-	}
-}
-
-// Patch applies the path action at c, which is not done, to the value.
-func (tlst *TLSTransport) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "ca_certificate":
-		return patch.OptionalValue(&tlst.CaCertificate, c.Next())
-	case "client_certificate":
-		return patch.OptionalValue(&tlst.ClientCertificate, c.Next())
-	case "certificate_validation_disabled":
-		return patch.Value(&tlst.CertificateValidationDisabled, c.Next())
 	default:
 		return c.UnknownField()
 	}
