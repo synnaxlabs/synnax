@@ -141,7 +141,7 @@ ReadTaskConfig create_config(
     const x::telem::Rate rate = x::telem::Rate(10000)
 ) {
     ReadTaskConfig cfg;
-    cfg.device = "test-device";
+    cfg.device = x::uuid::create();
     cfg.data_saving_disabled = true;
     cfg.rate = rate;
     for (const auto &ep: endpoints)
@@ -225,8 +225,10 @@ testutil::Route value_route(const std::string &path, const x::telem::TimeSpan de
 }
 
 /// @brief returns a task whose config reads endpoints from device.
-synnax::task::Task
-create_task(const x::json::json &endpoints, const std::string &device = "dev-001") {
+synnax::task::Task create_task(
+    const x::json::json &endpoints,
+    const std::string &device = x::uuid::create().to_string()
+) {
     synnax::task::Task task;
     task.name = "read";
     task.config = {{"device", device}, {"rate", 1.0}, {"endpoints", endpoints}};
@@ -1638,7 +1640,7 @@ TEST(HTTPReadTask, ConfigureRejectsEndpointWithNoMessages) {
         {"verify_ssl", false},
     };
     synnax::device::Device dev{
-        .key = make_unique_channel_name("http_read_test_device"),
+        .key = x::uuid::create().to_string(),
         .rack = rack.key,
         .location = "localhost:0",
         .make = "http",

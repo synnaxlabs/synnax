@@ -34,7 +34,7 @@ ReadTaskConfig::parse(const synnax::task::Task &task) {
     static_cast<::synnax::http::ReadConfig &>(cfg) = ::synnax::http::ReadConfig::parse(
         parser
     );
-    if (cfg.device.empty()) parser.field_err("device", "this field is required");
+    if (!cfg.device) parser.field_err("device", "this field is required");
     std::erase_if(cfg.endpoints, [](const auto &ep) { return ep.disabled; });
     for (const auto &ep: cfg.endpoints)
         validate_request(ep, parser);
@@ -310,7 +310,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_read(
 
     auto [conn, conn_err] = device::retrieve_connection(
         ctx->client->devices,
-        cfg.device
+        cfg.device->to_string()
     );
     if (conn_err) return {common::ConfigureResult{}, conn_err};
 
