@@ -17,7 +17,6 @@ for the webhook port in the controller's security group.
 """
 
 import ipaddress
-import json
 import urllib.request
 from collections.abc import Callable, Iterable
 from typing import Protocol, TypedDict
@@ -32,6 +31,7 @@ from mypy_boto3_ec2.type_defs import (
 
 from aws import TIMEOUTS
 from controller import WEBHOOK_PORT
+from github import API, Send, send
 
 
 class Groups(TypedDict):
@@ -57,17 +57,19 @@ REGION = "us-east-1"
 DESCRIPTION = "GitHub webhooks"
 
 
-def hooks() -> list[str]:
-    """The CIDRs GitHub's meta API lists under hooks."""
+def hooks(send: Send = send) -> list[str]:
+    """The CIDRs GitHub's meta API lists under hooks.
+
+    :param send: Sends a request and returns the decoded JSON response.
+    """
     req = urllib.request.Request(
-        "https://api.github.com/meta",
+        f"{API}/meta",
         headers={
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
         },
     )
-    with urllib.request.urlopen(req, timeout=10) as resp:
-        return list(json.load(resp)["hooks"])
+    return list(send(req)["hooks"])
 
 
 def _normal(cidr: str) -> str:

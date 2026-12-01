@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import urllib.request
+
 import pytest
 from botocore.exceptions import ClientError
 from mypy_boto3_ec2.type_defs import IpPermissionOutputTypeDef, IpPermissionTypeDef
@@ -89,6 +91,18 @@ class Group:
 
 def sync(group: Group, *cidrs: str) -> list[str]:
     return hook_ranges.run(ec2=group, fetch=lambda: list(cidrs))
+
+
+class TestHooks:
+    def test_should_return_the_hook_ranges_of_the_meta_api(self) -> None:
+        requests: list[urllib.request.Request] = []
+
+        def send(req: urllib.request.Request) -> dict:
+            requests.append(req)
+            return {"hooks": ["192.30.252.0/22"], "web": ["140.82.112.0/20"]}
+
+        assert hook_ranges.hooks(send) == ["192.30.252.0/22"]
+        assert [r.full_url for r in requests] == ["https://api.github.com/meta"]
 
 
 class TestRun:
