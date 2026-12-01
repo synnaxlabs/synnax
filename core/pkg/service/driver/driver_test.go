@@ -494,6 +494,9 @@ var _ = Describe("Driver", func() {
 			)
 			d := openDriver(ctx, runFactory(t.Key, running, returned, stopped))
 			Eventually(running).Should(BeClosed())
+			// Driver.Run returns only after the Run of each task returns.
+			d.stop()
+			Expect(returned).To(BeClosed())
 			Expect(d.Close()).To(Succeed())
 			Expect(stopped).To(BeClosed())
 		})
@@ -668,9 +671,21 @@ var _ = Describe("Driver", func() {
 						if t.Key == taskKey.Load() {
 							configCount.Add(1)
 						}
+						returned := make(chan struct{})
 						return &mockTask{
 							key: t.Key,
+							runFunc: func(ctx context.Context) error {
+								<-ctx.Done()
+								close(returned)
+								return nil
+							},
+							// Only a Stop after Run returns counts.
 							stopFunc: func() error {
+								select {
+								case <-returned:
+								default:
+									return nil
+								}
 								if t.Key == taskKey.Load() {
 									stopCount.Add(1)
 								}
@@ -943,13 +958,25 @@ var _ = Describe("Driver", func() {
 						_ context.Context,
 						t task.Task,
 					) (driver.Task, error) {
+						returned := make(chan struct{})
 						return &mockTask{
 							key: t.Key,
 							execFunc: func(context.Context, task.Command) error {
 								execCount.Add(1)
 								return nil
 							},
+							runFunc: func(ctx context.Context) error {
+								<-ctx.Done()
+								close(returned)
+								return nil
+							},
+							// Only a Stop after Run returns counts.
 							stopFunc: func() error {
+								select {
+								case <-returned:
+								default:
+									return nil
+								}
 								if t.Key == taskKey.Load() {
 									stopped.Store(true)
 								}
