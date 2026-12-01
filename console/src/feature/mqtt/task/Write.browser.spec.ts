@@ -840,6 +840,62 @@ describe("MQTT Write form", () => {
       );
     });
 
+    /** Creates a JSON integer field valve whose words CLOSED and OPEN stand for 0 and 1. */
+    const createWordField = async (rest: Partial<icd.JSONField> = {}) => {
+      const e = await client.enumerations.create({
+        name: uniqueName("Valve"),
+        entries: [
+          { key: "closed", value: 0, name: "Closed" },
+          { key: "open", value: 1, name: "Open" },
+        ],
+      });
+      return createField("valve", "integer", {
+        states: {
+          enumeration: e.key,
+          words: [
+            { text: "CLOSED", entry: "closed" },
+            { text: "OPEN", entry: "open" },
+          ],
+        },
+        ...rest,
+      });
+    };
+
+    it("should show the word that a field with words sends as its default", async () => {
+      const valve = await createWordField({ default: "1" });
+      const setpoint = createField("setpoint", "float");
+      await renderPayload({ format: "json", fields: [setpoint, valve] });
+      const group = await fieldGroup(valve.name);
+      fireEvent.click(group.getByRole("button", { name: "Default" }));
+      expect(await group.findByText("Sends its default, OPEN.")).toBeTruthy();
+    });
+
+    it("should send the value of the entry whose word the user picks", async () => {
+      const valve = await createWordField();
+      const setpoint = createField("setpoint", "float");
+      const { draft } = await renderPayload({
+        format: "json",
+        fields: [setpoint, valve],
+      });
+      const group = await fieldGroup(valve.name);
+      fireEvent.click(group.getByRole("button", { name: "Value" }));
+      fireEvent.click(await screen.findByRole("button", { name: /^Value.*CLOSED/ }));
+      fireEvent.click(await screen.findByRole("option", { name: "OPEN" }));
+      await waitFor(async () =>
+        expect((await retrieveTargets(draft.key))[0]).toMatchObject({
+          message: {
+            bindings: expect.arrayContaining([
+              {
+                type: "value",
+                field: valve.key,
+                value: { type: "integer", value: "1" },
+              },
+            ]),
+          },
+        }),
+      );
+    });
+
     it("should add a binary field after the last bit from the menu of a target, with the focus on its name", async () => {
       const count = icd.binaryFieldZ.parse({
         key: uuid.create(),

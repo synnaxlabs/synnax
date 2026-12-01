@@ -11,10 +11,10 @@
 
 .console-icd-states__entries {
     display: grid;
-    grid-template-columns: auto minmax(0, max-content) auto;
+    grid-template-columns: auto minmax(0, max-content) auto auto;
     justify-content: start;
     gap: 0.5rem 1.5rem;
-    align-items: center;
+    align-items: start;
     margin-top: 1rem;
 }
 
@@ -22,7 +22,17 @@
     display: contents;
 }
 
-.console-icd-states__color {
+/* The color, name, and value line up with the first word of the entry. */
+.console-icd-states__entry > :not(.console-icd-states__words) {
     display: flex;
+    align-items: center;
+    height: var(--pluto-height-medium);
+}
+
+/* Each word: its input, then the add and remove buttons, each in a column of its own. */
+.console-icd-states__words {
+    display: grid;
+    grid-template-columns: 24rem auto auto;
+    gap: 0.5rem;
     align-items: center;
 }

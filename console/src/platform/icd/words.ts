@@ -25,3 +25,16 @@ export const remapWords = (
     return next == null ? [] : [{ text, entry: next.key }];
   });
 };
+
+/**
+ * @returns the word that a write of the value sends: the first word of the entry with
+ * the value, or undefined when no word names that entry.
+ */
+export const wordOf = (
+  words: icd.Word[],
+  entries: enumeration.Entry[],
+  value: number,
+): string | undefined => {
+  const entry = entries.find((e) => e.value === value);
+  return entry == null ? undefined : words.find((w) => w.entry === entry.key)?.text;
+};

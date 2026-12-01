@@ -62,3 +62,24 @@ describe("remapWords", () => {
     expect(ICD.remapWords([{ text: "STUCK", entry: "stuck" }], from, to)).toEqual([]);
   });
 });
+
+describe("wordOf", () => {
+  const entries = [createEntry("low", 1), createEntry("high", 2)];
+  const words = [
+    { text: "2", entry: "low" },
+    { text: "1", entry: "high" },
+    { text: "HI", entry: "high" },
+  ];
+
+  it("should give the first word of the entry with the value", () => {
+    expect(ICD.wordOf(words, entries, 2)).toBe("1");
+  });
+
+  it("should give nothing for a value that no entry has", () => {
+    expect(ICD.wordOf(words, entries, 3)).toBeUndefined();
+  });
+
+  it("should give nothing for an entry with no word", () => {
+    expect(ICD.wordOf([{ text: "2", entry: "low" }], entries, 2)).toBeUndefined();
+  });
+});

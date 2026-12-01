@@ -35,7 +35,8 @@ import {
 } from "@/platform/icd/Fields";
 import { formatOf, heldMessage, useFormats } from "@/platform/icd/Formats";
 import { OpenInEditor } from "@/platform/icd/OpenInEditor";
-import { formatDefault } from "@/platform/icd/Options";
+import { DefaultText } from "@/platform/icd/Options";
+import { hasWords, WordValue } from "@/platform/icd/States";
 import { rawBounds } from "@/platform/icd/range";
 import { type Field, fieldsPath, jsonFields } from "@/platform/icd/read";
 import { ValueField } from "@/platform/icd/ValueField";
@@ -266,16 +267,36 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
               />
             </>
           )}
-          {!unsent && bound && binding.type === "value" && (
-            <ValueField
-              type={valueKind(field)}
-              path={deep.variant(path[i], "type", "value").value.value}
-            />
-          )}
+          {!unsent &&
+            bound &&
+            binding.type === "value" &&
+            ("pointer" in field && hasWords(field) ? (
+              <WordValue
+                path={
+                  deep.variant(
+                    deep.variant(path[i], "type", "value").value,
+                    "type",
+                    field.type,
+                  ).value
+                }
+                field={field}
+                label="Value"
+              />
+            ) : (
+              <ValueField
+                type={valueKind(field)}
+                path={deep.variant(path[i], "type", "value").value.value}
+              />
+            ))}
           {!unsent && !bound && (
             <Text.Text color={9}>
               Sends its default,{" "}
-              {"pointer" in field ? formatDefault(field) : String(field.default)}.
+              {"pointer" in field ? (
+                <DefaultText field={field} />
+              ) : (
+                String(field.default)
+              )}
+              .
             </Text.Text>
           )}
         </PForm.Section>

@@ -18,12 +18,19 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Enumeration } from "@synnaxlabs/pluto";
 import { deep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { CSS } from "@/platform/css";
 import { CONSTANT_ZERO_DEFAULTS, ZERO_DEFAULTS } from "@/platform/icd/default";
-import { isLinkable, Mapping } from "@/platform/icd/States";
+import {
+  hasWords,
+  isLinkable,
+  Mapping,
+  WordValue,
+  type Worded,
+} from "@/platform/icd/States";
 import { ValueField } from "@/platform/icd/ValueField";
+import { wordOf } from "@/platform/icd/words";
 
 /** A JSON field of a kind with a default and an enum mapping. */
 type Mappable =
@@ -70,9 +77,20 @@ const UUID_DEFAULTS: Record<icd.UUIDDefaultType, () => icd.UUIDDefault> = {
   constant: () => ({ type: "constant", value: uuid.create() }),
 };
 
-/** @returns the default of the field as text, or null when it has none. */
-export const formatDefault = (field: icd.JSONField): string | null => {
+/**
+ * @returns the default of the field as text, or null when it has none. Given the
+ * entries of its enumeration, a field with words shows the word of its default.
+ */
+export const formatDefault = (
+  field: icd.JSONField,
+  entries?: enumeration.Entry[],
+): string | null => {
   if (field.default == null) return null;
+  const word =
+    entries != null && hasWords(field)
+      ? wordOf(field.states.words, entries, Number(field.default))
+      : undefined;
+  if (word != null) return word;
   switch (field.type) {
     case "string":
     case "bytes":
@@ -90,13 +108,34 @@ export const formatDefault = (field: icd.JSONField): string | null => {
   }
 };
 
+interface WordDefaultProps {
+  field: Worded;
+}
+
+const WordDefault = ({ field }: WordDefaultProps): ReactNode =>
+  formatDefault(
+    field,
+    Enumeration.useResult({ key: field.states.enumeration }).data?.entries,
+  );
+
+export interface DefaultTextProps {
+  field: icd.JSONField;
+}
+
+/** Shows the default of the field as text. A field with words shows the word. */
+export const DefaultText = ({ field }: DefaultTextProps): ReactNode =>
+  hasWords(field) ? <WordDefault field={field} /> : formatDefault(field);
+
 /**
  * @returns what the field's options set, apart from a linked enumeration, or null when
  * they set nothing.
  */
-const summarize = (field: icd.JSONField): string | null => {
+const summarize = (
+  field: icd.JSONField,
+  entries?: enumeration.Entry[],
+): string | null => {
   const parts: string[] = [];
-  const shown = formatDefault(field);
+  const shown = formatDefault(field, entries);
   if (shown != null) parts.push(`Default ${shown}`);
   if (field.min != null) parts.push(`Min ${field.min}`);
   if (field.max != null) parts.push(`Max ${field.max}`);
@@ -255,9 +294,16 @@ export const Optional = ({ path, field, direction }: OptionalProps): ReactElemen
           {...OPTIONAL_INPUT_PROPS}
         />
       </Input.Item>
-      {field.default != null && (
-        <Default path={path} type={field.type} constant={direction === "read"} />
-      )}
+      {field.default != null &&
+        (hasWords(field) ? (
+          <WordValue
+            path={deep.variant(path, "type", field.type).default}
+            field={field}
+            label="Default"
+          />
+        ) : (
+          <Default path={path} type={field.type} constant={direction === "read"} />
+        ))}
     </>
   );
 };
@@ -329,7 +375,7 @@ const Summary = ({ text, icon }: SummaryProps): ReactElement => (
 );
 
 interface LinkedSummaryProps {
-  summary: string | null;
+  field: icd.JSONField;
   enumeration: enumeration.Key;
 }
 
@@ -337,8 +383,10 @@ interface LinkedSummaryProps {
  * Leads the summary with the name of the linked enumeration, or "Enumeration" before
  * the name loads.
  */
-const LinkedSummary = ({ summary, enumeration }: LinkedSummaryProps): ReactElement => {
-  const name = Enumeration.useResult({ key: enumeration }).data?.name ?? "Enumeration";
+const LinkedSummary = ({ field, enumeration }: LinkedSummaryProps): ReactElement => {
+  const { data } = Enumeration.useResult({ key: enumeration });
+  const name = data?.name ?? "Enumeration";
+  const summary = summarize(field, data?.entries);
   return (
     <Summary
       icon={<Icon.Enumeration />}
@@ -382,7 +430,7 @@ export const Options = ({
         {linked == null ? (
           <Summary text={summary} />
         ) : (
-          <LinkedSummary summary={summary} enumeration={linked} />
+          <LinkedSummary field={field} enumeration={linked} />
         )}
       </Dialog.Trigger>
       <Dialog.Dialog className={CSS.BE("icd-options", "dialog")}>
