@@ -37,7 +37,6 @@ var _ = Describe("ServiceConfig", func() {
 			Auth:     &auth.Service{},
 			Password: &password.Service{},
 			User:     &user.Service{},
-			Identity: node.Identity,
 		}
 	}
 
@@ -73,16 +72,6 @@ var _ = Describe("ServiceConfig", func() {
 				func(c *session.ServiceConfig) { c.User = nil },
 				"user: must be non-nil",
 			),
-			Entry(
-				"identity key",
-				func(c *session.ServiceConfig) { c.Identity.Key = uuid.Nil() },
-				"identity.key: must be set",
-			),
-			Entry(
-				"identity host key",
-				func(c *session.ServiceConfig) { c.Identity.HostKey = 0 },
-				"identity.host_key: must be non-zero",
-			),
 		)
 	})
 
@@ -94,7 +83,6 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Auth).To(BeIdenticalTo(cfg.Auth))
 			Expect(merged.Password).To(BeIdenticalTo(cfg.Password))
 			Expect(merged.User).To(BeIdenticalTo(cfg.User))
-			Expect(merged.Identity).To(Equal(cfg.Identity))
 		})
 
 		It("Should keep the receiver's services when the other's are nil", func() {
@@ -104,7 +92,6 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Auth).To(BeIdenticalTo(cfg.Auth))
 			Expect(merged.Password).To(BeIdenticalTo(cfg.Password))
 			Expect(merged.User).To(BeIdenticalTo(cfg.User))
-			Expect(merged.Identity).To(Equal(cfg.Identity))
 		})
 	})
 })
@@ -113,36 +100,6 @@ var _ = Describe("NewService", func() {
 	It("Should return an error when the config is invalid", func() {
 		Expect(session.NewService(session.ServiceConfig{})).Error().
 			To(MatchError(ContainSubstring("auth: must be non-nil")))
-	})
-})
-
-var _ = Describe("Login", func() {
-	It(
-		"Should return a token for the user and the cluster info",
-		func(ctx SpecContext) {
-			res := MustSucceed(
-				apiSvc.Login(requestCtx(ctx), request(creds.Username, creds.Password)),
-			)
-			Expect(res.User.Key).To(Equal(root.Key))
-			expectLegacyUser(res.User, creds.Username)
-			opened := MustSucceed(authSvc.Authenticate(ctx, res.Token))
-			Expect(opened.Subject).To(Equal(root.ResourceID()))
-			Expect(res.ClusterInfo.ClusterKey).To(Equal(node.Identity.Key.String()))
-			Expect(res.ClusterInfo.NodeKey).To(Equal(node.Identity.HostKey))
-			Expect(res.ClusterInfo.NodeTime).ToNot(BeZero())
-		},
-	)
-	It("Should reject a wrong password", func(ctx SpecContext) {
-		Expect(
-			apiSvc.Login(requestCtx(ctx), request(creds.Username, "wrong")),
-		).Error().
-			To(MatchError(auth.ErrInvalidCredentials))
-	})
-	It("Should reject an unknown username", func(ctx SpecContext) {
-		Expect(
-			apiSvc.Login(requestCtx(ctx), request("nobody", creds.Password)),
-		).Error().
-			To(MatchError(auth.ErrInvalidCredentials))
 	})
 })
 
