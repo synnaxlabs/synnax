@@ -651,6 +651,66 @@ Symbol struct {
 			))
 		})
 
+		Describe("Hand", func() {
+			// handRequest returns the request for a chain whose v1 patch marks Log
+			// hand-written over a v0 with the bare marker.
+			handRequest := func(root string) *plugin.Request {
+				GinkgoHelper()
+				for _, dir := range []string{"v0", "v1"} {
+					Expect(os.MkdirAll(
+						filepath.Join(root, "core/pkg/service/log/versions", dir),
+						0o755,
+					)).To(Succeed())
+				}
+				Expect(os.WriteFile(
+					filepath.Join(root, "core/pkg/service/log/versions/v1/migrate.go"),
+					[]byte("package v1\n\nfunc MigrateLog() {}\n"),
+					0o644,
+				)).To(Succeed())
+				const live = `
+@go output "core/pkg/service/log"
+
+Log struct {
+	key  uuid @key
+	name string
+	size int32
+	@go imex hand
+}
+`
+				return chainRequest(root, live, map[int]string{
+					0: logChain(true),
+					1: "Log struct extends v0.Log {\n\tsize int32\n\n" +
+						"\t@go imex hand\n}\n",
+				})
+			}
+
+			It("Should emit the envelope ladder and no Export", func() {
+				resp := MustSucceed(p.Generate(handRequest(GinkgoT().TempDir())))
+				Expect(resp.Files).To(HaveLen(3))
+				ExpectContent(
+					resp, "core/pkg/service/log/versions/v0/imex.gen.go",
+				).ToContain("const Version imex.Version = 0").ToBeValidGoSource()
+				ExpectContent(
+					resp, "core/pkg/service/log/versions/v1/imex.gen.go",
+				).ToContain("const Version imex.Version = 1").ToBeValidGoSource()
+				ExpectContent(
+					resp, "core/pkg/service/log/versions/imex.gen.go",
+				).ToContain(
+					"const Latest = v1.Version",
+					"t0, err := env.Decode[v0.Log]()",
+					"t1, err := v1.MigrateLog(ctx, t0)",
+					"func liftFirst(ctx context.Context, t0 v0.Log) (Log, error) {",
+				).ToBeValidGoSource()
+			})
+
+			It("Should delete the Export a bare marker generated", func() {
+				resp := MustSucceed(p.Generate(handRequest(GinkgoT().TempDir())))
+				Expect(resp.Deletions).To(ConsistOf(
+					"core/pkg/service/log/imex.gen.go",
+				))
+			})
+		})
+
 		Describe("Body", func() {
 			// configChain is one version file's persisted surface of two task configs.
 			const configChain = "ReadConfig struct {\n\tkey uuid @key\n\trate int32" +

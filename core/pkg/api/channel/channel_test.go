@@ -10,9 +10,9 @@
 package channel_test
 
 import (
+	"crypto/rand"
 	"encoding/json/v2"
 	"fmt"
-	"math/rand/v2"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -744,7 +744,7 @@ var _ = Describe("Service", func() {
 				allowed, blocked channel.Channel
 			)
 			BeforeEach(func(ctx SpecContext) {
-				prefix = fmt.Sprintf("access%09d", rand.IntN(999999999))
+				prefix = "access" + rand.Text()
 				allowed = createNamedChannel(ctx, prefix+"_allowed", telem.Float32T)
 				blocked = createNamedChannel(ctx, prefix+"_blocked", telem.Float32T)
 				reader = MustSucceed(rbactestutil.CreateUser(

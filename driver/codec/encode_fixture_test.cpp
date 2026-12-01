@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <limits>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -135,9 +136,11 @@ void check_case(
 /// cases, or fails to create with its error.
 template<typename Encoder, typename Message>
 void check_codec(const std::string &doc) {
-    const auto message = testutil::parse_message<Message>(
+    auto message = testutil::parse_message<Message>(
         nlohmann::json::parse(required_at(doc, "/message"))
     );
+    if constexpr (std::is_same_v<Message, JSONMessage>)
+        message.enumerations = testutil::enumerations_of(doc);
     auto [enc, err] = Encoder::create(message);
     if (const auto expected = string_at(doc, "/error"); !expected.empty()) {
         ASSERT_OCCURRED_AS(err, CONFIG_ERROR);

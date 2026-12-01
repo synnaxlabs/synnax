@@ -483,6 +483,8 @@ ICD struct extends v0.ICD {
             message arrives whole.
         """
     }
+
+    @go imex hand
 }
 
 ReadBinding struct extends v0.ReadBinding {
