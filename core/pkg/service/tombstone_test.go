@@ -181,9 +181,9 @@ var _ = Describe("Channel heals across starts", func() {
 			n := testutil.NewNode(ctx)
 			first := MustSucceed(svctestutil.OpenLayer(ctx, n))
 			firstOpen := true
-			DeferCleanup(func() {
+			DeferCleanup(func(ctx SpecContext) {
 				if firstOpen {
-					Expect(first.Close()).To(Succeed())
+					Expect(first.Close(ctx)).To(Succeed())
 				}
 			})
 			const metricName = "sy_node_1_metrics_cpu_percentage"
@@ -214,8 +214,8 @@ var _ = Describe("Channel heals across starts", func() {
 				return first.Channel.NewWriter(tx).Delete(ctx, dead.Key(), false)
 			})).To(Succeed())
 			firstOpen = false
-			Expect(first.Close()).To(Succeed())
-			second := MustOpen(svctestutil.OpenLayer(ctx, n))
+			Expect(first.Close(ctx)).To(Succeed())
+			second := MustOpenContext(svctestutil.OpenLayer(ctx, n))
 			var live channel.Channel
 			Expect(second.Channel.NewRetrieve().
 				Where(channel.MatchNames(metricName)).
