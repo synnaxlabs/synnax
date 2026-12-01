@@ -250,39 +250,15 @@ func withStates(
 	switch f := v.(type) {
 	case FloatJSONField:
 		f.EnumValues, f.States = []payload.FloatEntry{}, st
-		f.Default = scaleDefault(
-			f.Default,
-			st,
-			f.BaseField,
-			note,
-			func(d float64) bool {
-				return !math.IsInf(d, 0)
-			},
-		)
+		f.Default = scaleDefault(f.Default, st, f.BaseField, note, fitsFloat)
 		return f
 	case IntegerJSONField:
 		f.EnumValues, f.States = []payload.IntegerEntry{}, st
-		f.Default = scaleDefault(
-			f.Default,
-			st,
-			f.BaseField,
-			note,
-			func(d float64) bool {
-				return d == math.Trunc(d) && d >= math.MinInt64 && d < 1<<63
-			},
-		)
+		f.Default = scaleDefault(f.Default, st, f.BaseField, note, fitsInteger)
 		return f
 	case UnsignedJSONField:
 		f.EnumValues, f.States = []payload.UnsignedEntry{}, st
-		f.Default = scaleDefault(
-			f.Default,
-			st,
-			f.BaseField,
-			note,
-			func(d float64) bool {
-				return d == math.Trunc(d) && d >= 0 && d < 1<<64
-			},
-		)
+		f.Default = scaleDefault(f.Default, st, f.BaseField, note, fitsUnsigned)
 		return f
 	case BooleanJSONField:
 		f.EnumValues, f.States = []payload.BooleanEntry{}, st
@@ -300,6 +276,15 @@ func withStates(
 	}
 	panic(fmt.Sprintf("v1: a %T field takes no states", v))
 }
+
+// fitsFloat keeps NaN, which a float default held before.
+func fitsFloat(d float64) bool { return !math.IsInf(d, 0) }
+
+func fitsInteger(d float64) bool {
+	return d == math.Trunc(d) && d >= math.MinInt64 && d < 1<<63
+}
+
+func fitsUnsigned(d float64) bool { return d == math.Trunc(d) && d >= 0 && d < 1<<64 }
 
 // scales reports whether the default of a field with base b and states st scales.
 func scales(st *States, b v0.BaseField) bool {
