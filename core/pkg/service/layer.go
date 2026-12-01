@@ -390,7 +390,7 @@ func (l *Layer) Run(ctx context.Context) error {
 
 // Close shuts down the service layer, returning any error encountered. Call it after
 // Run returns: while Run runs, Close returns an error and closes nothing.
-func (l *Layer) Close() error {
+func (l *Layer) Close(context.Context) error {
 	if first, err := l.guard.Close(); !first || err != nil {
 		return err
 	}

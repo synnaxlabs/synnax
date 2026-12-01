@@ -487,36 +487,6 @@ func LinksOf(ctx context.Context, tx Tx, target Target) ([]Link, error) {
 	return t.links(ctx, tx, target.Key)
 }
 
-// RestrictChange returns a RestrictError for a change to field of the entry with key k
-// when an entry holds it through a Restrict reference, as seen by snap. It returns nil
-// when no entry does.
-func (t *Table[K, E]) RestrictChange(
-	ctx context.Context,
-	snap Snapshot,
-	k K,
-	field string,
-) error {
-	target := Target{Table: t.name, Key: FormatKey(k)}
-	for _, ref := range t.db.registry.referencesTo(t.name) {
-		if ref.onDeletePolicy() != Restrict {
-			continue
-		}
-		keys, err := ref.dependentsOf(ctx, snap, target)
-		if err != nil {
-			return err
-		}
-		if len(keys) > 0 {
-			return RestrictError{
-				Target:    target,
-				Holder:    Target{Table: ref.ownerTable(), Key: keys[0]},
-				Reference: ref.referenceName(),
-				Field:     field,
-			}
-		}
-	}
-	return nil
-}
-
 // DependentsEach returns, at each position of keys, the dependents of the entry with
 // that key, as Dependents does. It probes each reference once for all of keys.
 func (t *Table[K, E]) DependentsEach(
