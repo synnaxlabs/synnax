@@ -25,6 +25,7 @@ linters:
     - teardown
     - wrapverb
     - errvar
+    - fprint
   disable:
     # Deprecated: replaced by exhaustruct_v5, gomodguard_v2, and wsl_v5.
     - exhaustruct
@@ -243,6 +244,11 @@ linters:
         description: >
           Requires an Err prefix on each exported package-level variable of type error
           and an err prefix on each unexported one.
+      fprint:
+        type: "module"
+        description: >
+          Forbids dropping the error of fmt.Fprint, fmt.Fprintf, and fmt.Fprintln, except
+          on a *strings.Builder or a *bytes.Buffer.
   exclusions:
     rules:
       # golangci-lint loads a module plugin only through register.Plugin in init().

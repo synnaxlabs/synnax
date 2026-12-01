@@ -71,6 +71,10 @@ defer func() {
 }()
 ```
 
+`errcheck` skips `fmt.Fprint`, `fmt.Fprintf`, and `fmt.Fprintln`. The `fprint` linter
+reports them when they drop the error, except on a `*strings.Builder` or a
+`*bytes.Buffer`, which cannot fail.
+
 ### Rule 2: Only `github.com/synnaxlabs/x/errors`
 
 `fmt.Errorf` is forbidden in all cases (including `%w`), as are the std `errors` package
