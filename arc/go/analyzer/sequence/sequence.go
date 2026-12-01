@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package sequence analyzes the sequences and stages of an Arc program. It declares
+// them in the symbol table and checks their bodies.
 package sequence
 
 import (

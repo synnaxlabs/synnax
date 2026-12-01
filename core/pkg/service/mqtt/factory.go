@@ -611,11 +611,7 @@ func (s *writeSink) addTargets(enabled []WriteTargetVariant, c write.Checker) er
 	for _, variant := range enabled {
 		switch target := variant.(type) {
 		case PlainWriteTarget:
-			ic, err := c.ICD(target.ICD)
-			if err != nil {
-				return err
-			}
-			built, err := newMessageTarget(target, ic, channels)
+			built, err := newMessageTarget(target, c)
 			if err != nil {
 				return err
 			}

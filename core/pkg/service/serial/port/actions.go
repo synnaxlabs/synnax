@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package port defines the serial ports that a rack's Driver opens, and the actions
+// that change their settings. Only the Core creates a port.
 package port
 
 import (

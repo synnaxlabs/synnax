@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package control defines control authority: the subjects, authority levels, states,
+// and transfers that decide who controls a resource. Cesium and the Core use it to
+// decide which writer controls a channel.
 package control
 
 import (
