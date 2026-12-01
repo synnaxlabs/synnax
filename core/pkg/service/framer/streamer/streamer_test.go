@@ -211,8 +211,9 @@ var _ = Describe("Streamer", Ordered, func() {
 				return channelSvc.NewWriter(tx).Create(ctx, ch)
 			})).To(Succeed())
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start: telem.Now(),
-				Keys:  []channel.Key{ch.Key()},
+				Start:          telem.Now(),
+				Keys:           []channel.Key{ch.Key()},
+				ControlSubject: testSubject,
 			}))
 			cfg.SendOpenAck = true
 			s := MustSucceed(streamerSvc.New(ctx, cfg))
@@ -306,8 +307,9 @@ var _ = Describe("Streamer", Ordered, func() {
 			})).To(Succeed())
 			t := throttled{a: chs[0].Key(), b: chs[1].Key()}
 			t.w = MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start: telem.Now(),
-				Keys:  []channel.Key{t.a, t.b},
+				Start:          telem.Now(),
+				Keys:           []channel.Key{t.a, t.b},
+				ControlSubject: testSubject,
 			}))
 			t.inlet, t.outlet = flow(MustSucceed(streamerSvc.New(ctx, streamer.Config{
 				Keys:         []channel.Key{t.a},

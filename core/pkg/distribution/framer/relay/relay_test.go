@@ -1511,8 +1511,9 @@ var _ = Describe("Relay", func() {
 				Expect(got.Ack).To(BeTrue())
 				Expect(got.Applied).To(Equal(2))
 				w := MustSucceed(svc.Framer.OpenWriter(ctx, writer.Config{
-					Keys:  channel.Keys{b},
-					Start: 10 * telem.SecondTS,
+					Keys:           channel.Keys{b},
+					Start:          10 * telem.SecondTS,
+					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frame.NewMulti(
 					channel.Keys{b},
