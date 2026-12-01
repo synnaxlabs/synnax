@@ -182,6 +182,7 @@ ReadBinding struct {
     }
     channel   channel.Key {
         @doc value     "is the channel that holds the samples of the entry."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
@@ -296,11 +297,13 @@ WriteBinding struct {
     }
     command   channel.Key  {
         @doc value     "is the channel that commands the entry."
+        @ref direction read
         @ref kind      use
         @ref on_delete restrict
     }
     state     channel.Key? {
         @doc value     "is the channel that holds the state of the entry."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
@@ -396,6 +399,7 @@ Slave struct {
     read_index         channel.Key?        {
         @doc value     "is the index channel of the channels that the slave reads into."
         @patch
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
@@ -404,6 +408,7 @@ Slave struct {
             is the index channel of the state channels of the slave's outputs.
         """
         @patch
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
