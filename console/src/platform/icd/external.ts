@@ -35,4 +35,5 @@ export * from "@/platform/icd/route";
 export * from "@/platform/icd/stored";
 export * from "@/platform/icd/tree";
 export * from "@/platform/icd/ValueField";
+export * from "@/platform/icd/words";
 export * from "@/platform/icd/write";

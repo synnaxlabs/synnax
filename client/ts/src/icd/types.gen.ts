@@ -768,7 +768,8 @@ export const floatJSONFieldZ = jsonBaseFieldZ.extend({
   states: statesZ.optional(),
   /**
    * default is the raw value, before scale and offset, when a read finds none or no
-   * channel is bound.
+   * channel is bound. On a field with words, it is an entry value, which takes no scale
+   * or offset.
    */
   default: payload.floatZ.optional(),
 });
@@ -783,7 +784,8 @@ export const integerJSONFieldZ = jsonBaseFieldZ.extend({
   states: statesZ.optional(),
   /**
    * default is the raw value, before scale and offset, when a read finds none or no
-   * channel is bound.
+   * channel is bound. On a field with words, it is an entry value, which takes no scale
+   * or offset.
    */
   default: payload.integerZ.optional(),
 });
@@ -798,7 +800,8 @@ export const unsignedJSONFieldZ = jsonBaseFieldZ.extend({
   states: statesZ.optional(),
   /**
    * default is the raw value, before scale and offset, when a read finds none or no
-   * channel is bound.
+   * channel is bound. On a field with words, it is an entry value, which takes no scale
+   * or offset.
    */
   default: payload.unsignedZ.optional(),
 });

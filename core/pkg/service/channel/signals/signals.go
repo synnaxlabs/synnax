@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package signals configures the signal channels that announce each set and delete in
+// the channel table.
 package signals
 
 import (

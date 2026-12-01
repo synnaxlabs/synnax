@@ -75,19 +75,29 @@ describe("ICD inferred formats", () => {
   });
 
   describe("createReadField", () => {
-    it("should read each enum label as its position in the labels", () => {
-      const field = ICD.createReadField(
+    it("should link each enum label to an entry of a new enumeration at its position", () => {
+      const { field, enumeration } = ICD.createReadField(
         { pointer: "/state", kind: "string", enumLabels: ["OFF", "ON"] },
         "state",
       );
+      if (enumeration == null) throw new Error("expected a new enumeration");
+      const [off, on] = enumeration.entries;
+      expect(enumeration.entries).toMatchObject([
+        { name: "OFF", value: 0, abnormal: false },
+        { name: "ON", value: 1, abnormal: false },
+      ]);
       expect(field).toMatchObject({
         name: "state",
         pointer: "/state",
         type: "integer",
-        enumValues: [
-          { label: "OFF", value: "0" },
-          { label: "ON", value: "1" },
-        ],
+        enumValues: [],
+        states: {
+          enumeration: enumeration.key,
+          words: [
+            { text: "OFF", entry: off.key },
+            { text: "ON", entry: on.key },
+          ],
+        },
       });
     });
 
@@ -95,26 +105,24 @@ describe("ICD inferred formats", () => {
       ["integer", ["1", "2", "10"]],
       ["float", ["1", "2.5"]],
     ] as const)(
-      "should read enum labels that spell numbers as a %s field with no enum values",
+      "should read enum labels that spell numbers as a %s field with no enumeration",
       (type, labels) => {
-        const field = ICD.createReadField(
+        const { field, enumeration } = ICD.createReadField(
           { pointer: "/mode", kind: "string", enumLabels: [...labels] },
           "mode",
         );
-        expect(field).toMatchObject({
-          name: "mode",
-          pointer: "/mode",
-          type,
-          enumValues: [],
-        });
+        expect(enumeration).toBeUndefined();
+        expect(field).toMatchObject({ name: "mode", pointer: "/mode", type });
+        expect(field).not.toHaveProperty("states.enumeration");
       },
     );
 
     it("should create a field of the inferred kind for no enum labels", () => {
-      const field = ICD.createReadField(
+      const { field, enumeration } = ICD.createReadField(
         { pointer: "/time", kind: "timestamp", timeFormat: "unix_ns", enumLabels: [] },
         "time",
       );
+      expect(enumeration).toBeUndefined();
       expect(field).toMatchObject({
         name: "time",
         pointer: "/time",
@@ -125,8 +133,8 @@ describe("ICD inferred formats", () => {
   });
 
   describe("createReadFields", () => {
-    it("should name each read field after its pointer", () => {
-      const fields = ICD.createReadFields([
+    it("should name each read field after its pointer and return its enumerations", () => {
+      const { fields, enumerations } = ICD.createReadFields([
         { pointer: "/plant/state", kind: "string", enumLabels: ["OFF", "ON"] },
         { pointer: "/speed", kind: "float", enumLabels: [] },
       ]);
@@ -134,6 +142,31 @@ describe("ICD inferred formats", () => {
         { name: "plant_state", pointer: "/plant/state", type: "integer" },
         { name: "speed", pointer: "/speed", type: "float" },
       ]);
+      expect(enumerations).toHaveLength(1);
+      expect(fields[0]).toMatchObject({ states: { enumeration: enumerations[0].key } });
+    });
+  });
+
+  describe("nameEnumerations", () => {
+    it("should name the new enumeration of each field after the ICD and the field", () => {
+      const { fields, enumerations } = ICD.createReadFields([
+        { pointer: "/state", kind: "string", enumLabels: ["OFF", "ON"] },
+        { pointer: "/speed", kind: "float", enumLabels: [] },
+      ]);
+      const [created] = enumerations;
+      const named = ICD.nameEnumerations(
+        "Oven",
+        fields,
+        new Map([[created.key, created]]),
+      );
+      expect(named).toEqual([{ ...created, name: "Oven: state" }]);
+    });
+
+    it("should name no enumeration that the add did not create", () => {
+      const { fields } = ICD.createReadFields([
+        { pointer: "/state", kind: "string", enumLabels: ["OFF", "ON"] },
+      ]);
+      expect(ICD.nameEnumerations("Oven", fields, new Map())).toEqual([]);
     });
   });
 

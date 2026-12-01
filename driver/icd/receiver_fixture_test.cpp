@@ -64,6 +64,7 @@ x::errors::Error create(const nlohmann::json &doc) {
                positions,
                parse_all<synnax::icd::ICD>(doc.at("icds")),
                channels,
+               {},
                false
     )
         .second;

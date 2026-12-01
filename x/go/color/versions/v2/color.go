@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v2 holds the version 2 color format, the current one, with every component
+// from 0 to 255. It parses color strings and migrates version 1 colors to this format.
 package v2
 
 import (

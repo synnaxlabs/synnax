@@ -22,6 +22,7 @@
 #include "gtest/gtest.h"
 #include "nlohmann/json.hpp"
 
+#include "client/cpp/enumeration/json.gen.h"
 #include "client/cpp/icd/json.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/json/extract.h"
@@ -116,6 +117,19 @@ Message parse_message(const nlohmann::json &m) {
 template JSONMessage parse_message<JSONMessage>(const nlohmann::json &m);
 template TextMessage parse_message<TextMessage>(const nlohmann::json &m);
 template BinaryMessage parse_message<BinaryMessage>(const nlohmann::json &m);
+
+Enumerations enumerations_of(const std::string &doc) {
+    Enumerations out;
+    const auto raw = raw_at(doc, "/enumerations");
+    if (!raw.has_value()) return out;
+    for (const auto &e: nlohmann::json::parse(*raw)) {
+        x::json::Parser parser(e);
+        auto en = synnax::enumeration::Enumeration::parse(parser);
+        EXPECT_TRUE(parser.ok()) << parser.error_json().dump();
+        out.emplace(en.key, std::move(en));
+    }
+    return out;
+}
 
 std::string read_fixture(const std::filesystem::path &path) {
     std::ifstream file(path);

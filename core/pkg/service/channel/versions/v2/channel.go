@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v2 holds the version 2 format of a stored channel, which is the current
+// format. Its migration drops the internal flag of stored channels.
 package v2
 
 import (

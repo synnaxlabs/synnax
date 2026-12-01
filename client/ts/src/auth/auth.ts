@@ -167,13 +167,6 @@ const MAX_RETRIES = 3;
 // The middleware strips it before the request leaves.
 const OWN_TOKEN_PARAM = "synnax-own-token";
 
-const changePasswordReqZ = z.object({
-  username: z.string(),
-  password: z.string(),
-  newPassword: z.string().min(1),
-});
-const changePasswordResZ = z.object({});
-
 const RETRY_ON = [InvalidTokenError, ExpiredTokenError, SessionEndedError] as const;
 
 type AuthState =
@@ -338,28 +331,6 @@ export class Client {
 
   get token(): string | undefined {
     return this.authState.authenticated ? this.authState.token : undefined;
-  }
-
-  /**
-   * Changes the logged-in user's password.
-   * @throws {Error} if the client is not logged in, or holds no current password
-   * because it logged in with an API key or resumed a session from a token or cookie.
-   */
-  async changePassword(newPassword: string): Promise<void> {
-    if (!this.authenticated) throw new Error("Not authenticated");
-    if (this.credentials == null)
-      throw new Error("Cannot change a password without the current one");
-    await this.client.send(
-      "/auth/change-password",
-      {
-        username: this.credentials.username,
-        password: this.credentials.password,
-        newPassword,
-      },
-      changePasswordReqZ,
-      changePasswordResZ,
-    );
-    this.credentials.password = newPassword;
   }
 
   /**

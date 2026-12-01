@@ -1081,7 +1081,8 @@ type FloatJSONField struct {
 	// States links the field to an enumeration, in place of enum_values.
 	States *States `json:"states,omitzero" msgpack:"states,omitempty"`
 	// Default is the raw value, before scale and offset, when a read finds none or no
-	// channel is bound.
+	// channel is bound. On a field with words, it is an entry value, which takes no
+	// scale or offset.
 	Default *payload.Float `json:"default,omitzero" msgpack:"default,omitempty"`
 }
 
@@ -1111,7 +1112,8 @@ type IntegerJSONField struct {
 	// States links the field to an enumeration, in place of enum_values.
 	States *States `json:"states,omitzero" msgpack:"states,omitempty"`
 	// Default is the raw value, before scale and offset, when a read finds none or no
-	// channel is bound.
+	// channel is bound. On a field with words, it is an entry value, which takes no
+	// scale or offset.
 	Default *payload.Integer `json:"default,omitzero" msgpack:"default,omitempty"`
 }
 
@@ -1141,7 +1143,8 @@ type UnsignedJSONField struct {
 	// States links the field to an enumeration, in place of enum_values.
 	States *States `json:"states,omitzero" msgpack:"states,omitempty"`
 	// Default is the raw value, before scale and offset, when a read finds none or no
-	// channel is bound.
+	// channel is bound. On a field with words, it is an entry value, which takes no
+	// scale or offset.
 	Default *payload.Unsigned `json:"default,omitzero" msgpack:"default,omitempty"`
 }
 
