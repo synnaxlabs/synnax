@@ -75,6 +75,23 @@ TEST_F(PtyTest, FollowsOpenPortWhenLinkMoves) {
     ASSERT_EQ(err.data(), refused("oven", other.path()));
 }
 
+/// @brief it should let two tasks share the port of a device after a deploy changes
+/// the channels that the device stores, and refuse other port settings.
+TEST_F(PtyTest, SharesPortAcrossStoredChannels) {
+    Ports ports;
+    auto first = device("oven", this->path());
+    const auto conn = ASSERT_NIL_P(ports.acquire(first));
+    auto deployed = first;
+    deployed.props.read["entry#message"] = {.index = 7, .channels = {{"/flow", 8}}};
+    const auto shared = ASSERT_NIL_P(ports.acquire(deployed));
+    ASSERT_EQ(shared, conn);
+    auto faster = first;
+    faster.props.baud_rate = 115200;
+    const auto [none, err] = ports.acquire(faster);
+    ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
+    ASSERT_EQ(err.data(), "another task has device oven_key open with other settings");
+}
+
 /// @brief it should start a device on a missing port, and claim the port only when it
 /// opens.
 TEST_F(PtyTest, ClaimsPortOnlyWhenItOpens) {
