@@ -363,6 +363,20 @@ var _ = Describe("InternStates", func() {
 			},
 		)
 
+		It("Should keep the NaN default of a scaled float field with words",
+			func(ctx SpecContext) {
+				f := liftField(ctx, v0.FloatJSONField{
+					JSONBaseField: scaled("pressure", 0.5, -10),
+					EnumValues:    []payload.FloatEntry{{Label: "VENT", Value: 0}},
+					Default:       new(payload.Float(math.NaN())),
+				})
+				lifted, ok := f.(v1.FloatJSONField)
+				Expect(ok).To(BeTrue())
+				Expect(lifted.Default).ToNot(BeNil())
+				Expect(math.IsNaN(float64(*lifted.Default))).To(BeTrue())
+				Expect(notes).To(BeEmpty())
+			})
+
 		It(
 			"Should drop the default of an unsigned field whose scaled value is negative",
 			func(ctx SpecContext) {
@@ -405,12 +419,13 @@ var _ = Describe("InternStates", func() {
 				EnumValues:    []payload.FloatEntry{{Label: "LOW", Value: 1}},
 			})
 			field := old.Messages[0].Payload.Variant.(v0.JSONPayload).Fields[0]
-			_, err := lift(ctx, old)
-			Expect(err).To(SatisfyAll(
+			ic := MustSucceed(v1.MigrateICD(ctx, old))
+			Expect(v1.InternStates(ctx, &ic, old, intern, nil)).To(SatisfyAll(
 				MatchError(refusal),
-				MatchError(ContainSubstring(
-					"ICD "+old.Key.String()+" field "+field.Base().Key.String(),
-				)),
+				MatchError(
+					"ICD "+old.Key.String()+" field "+field.Base().Key.String()+
+						": no room",
+				),
 			))
 		})
 
@@ -441,8 +456,10 @@ var _ = Describe("InternStates", func() {
 			ic := MustSucceed(v1.MigrateICD(ctx, plantOf(v0.StringJSONField{
 				JSONBaseField: jsonBaseOf("temp"),
 			})))
+			field := old.Messages[0].Payload.Variant.(v0.JSONPayload).Fields[0]
 			Expect(v1.InternStates(ctx, &ic, old, intern, nil)).To(MatchError(
-				ContainSubstring("field is string, but its v0 shape is float"),
+				"ICD " + ic.Key.String() + " field " + field.Base().Key.String() +
+					": field is string, but its v0 shape is float",
 			))
 		},
 	)
@@ -606,6 +623,6 @@ var _ = Describe("Migrated states", func() {
 			Expect(tempB.States.Enumeration).To(Equal(tempA.States.Enumeration))
 			Expect(tempB.States.Words).To(Equal(tempA.States.Words))
 			Expect(enumerationOf(ctx, enums, tempA.States).Name).
-				To(BeElementOf("Plant A: temp", "Plant B: temp"))
+				To(Equal("Plant A: temp"))
 		})
 })

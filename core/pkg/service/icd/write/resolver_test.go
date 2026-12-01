@@ -651,9 +651,9 @@ var _ = Describe("Resolver", func() {
 			Expect(checkWith([]enumeration.Enumeration{pending})).To(Succeed())
 			Expect(checkWith(nil)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(
-					"enumeration "+pending.Key.String()+" does not exist",
-				)),
+				MatchError("targets.0.message: message Valve: field pos: states: "+
+					"enumeration "+pending.Key.String()+" does not exist: "+
+					"validation error"),
 			))
 		})
 

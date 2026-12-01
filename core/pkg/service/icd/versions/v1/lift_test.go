@@ -284,9 +284,7 @@ var _ = Describe("LiftWrite", func() {
 					return enumerationv0.Enumeration{}, errors.New("no room")
 				},
 				func(string, string) {},
-			)).Error().To(MatchError(
-				ContainSubstring("targets.0.channel: no room"),
-			))
+			)).Error().To(MatchError("targets.0.channel: no room"))
 		},
 	)
 

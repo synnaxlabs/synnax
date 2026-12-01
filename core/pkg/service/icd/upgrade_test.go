@@ -186,7 +186,9 @@ var _ = Describe("Upgrade of the ICDs that 0.62.0 stored", func() {
 				temp.States.Enumeration,
 			)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("cannot delete enumeration")),
+				MatchError("cannot delete enumeration "+
+					temp.States.Enumeration.String()+" because icd "+ic.Key.String()+
+					" references it through enumeration: validation error"),
 			))
 		})
 

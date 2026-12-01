@@ -168,7 +168,7 @@ var _ = Describe("Interner", func() {
 				{Key: "off", Value: 0, Name: "Off"},
 			})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("name")),
+				MatchError("name: required"),
 			))
 			Expect(in.Pending()).To(BeEmpty())
 		})
