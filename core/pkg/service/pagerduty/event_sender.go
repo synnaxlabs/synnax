@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // EventsURL is the endpoint of the PagerDuty Events API v2.
@@ -60,17 +61,28 @@ type EventSender interface {
 
 // HTTPSender sends events to the PagerDuty Events API v2.
 type HTTPSender struct {
-	// URL receives the events.
-	URL string
-	// Client sends the requests.
-	Client *http.Client
+	url    string
+	client *http.Client
 }
 
-var _ EventSender = HTTPSender{}
+var _ EventSender = (*HTTPSender)(nil)
 
-// SendEvent posts event to URL. It returns an error with the status code and the reason
+// NewHTTPSender returns an HTTPSender that posts events to url, such as EventsURL,
+// with client. It returns a validation error when url is empty or client is nil.
+func NewHTTPSender(url string, client *http.Client) (*HTTPSender, error) {
+	v := validate.New("pagerduty.http_sender")
+	v.NotEmptyString("url", url)
+	v.NotNil("client", client)
+	if err := v.Error(); err != nil {
+		return nil, err
+	}
+	return &HTTPSender{url: url, client: client}, nil
+}
+
+// SendEvent posts event to the URL of s. It returns an error with the status code and
+// the reason
 // that the API gives when it does not accept the event.
-func (s HTTPSender) SendEvent(
+func (s *HTTPSender) SendEvent(
 	ctx context.Context,
 	event Event,
 ) (_ *Response, err error) {
@@ -82,14 +94,14 @@ func (s HTTPSender) SendEvent(
 	req, err := http.NewRequestWithContext(
 		ctx,
 		http.MethodPost,
-		s.URL,
+		s.url,
 		bytes.NewReader(body),
 	)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	res, err := s.Client.Do(req)
+	res, err := s.client.Do(req)
 	if err != nil {
 		return nil, err
 	}

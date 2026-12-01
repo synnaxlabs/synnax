@@ -37,7 +37,7 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	Secret *secret.Service
-	// Sender sends events to PagerDuty, such as an HTTPSender for EventsURL.
+	// Sender sends events to PagerDuty, such as an HTTPSender.
 	//
 	// [REQUIRED]
 	Sender EventSender
@@ -63,10 +63,6 @@ func (c FactoryConfig) Validate() error {
 	v.NotNil("status", c.Status)
 	v.NotNil("secret", c.Secret)
 	v.NotNil("sender", c.Sender)
-	if s, ok := c.Sender.(HTTPSender); ok {
-		v.NotEmptyString("sender.url", s.URL)
-		v.NotNil("sender.client", s.Client)
-	}
 	return v.Error()
 }
 

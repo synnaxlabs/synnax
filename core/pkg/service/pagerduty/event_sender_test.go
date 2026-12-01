@@ -29,7 +29,9 @@ var _ = Describe("HTTPSender", func() {
 		length   string
 		hang     bool
 		received map[string]any
-		sender   pd.HTTPSender
+		sender   *pd.HTTPSender
+		client   *http.Client
+		url      string
 	)
 	BeforeEach(func() {
 		status, reply, length, received = http.StatusAccepted, "", "", nil
@@ -53,12 +55,9 @@ var _ = Describe("HTTPSender", func() {
 			},
 		))
 		DeferCleanup(srv.Close)
-		sender = pd.HTTPSender{
-			URL: srv.URL,
-			Client: &http.Client{
-				Transport: &http.Transport{DisableKeepAlives: true},
-			},
-		}
+		url = srv.URL
+		client = &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+		sender = MustSucceed(pd.NewHTTPSender(url, client))
 	})
 
 	It("Should post the event in the Events API v2 format", func(ctx SpecContext) {
@@ -160,7 +159,7 @@ var _ = Describe("HTTPSender", func() {
 		"Should return an error when PagerDuty does not answer in time",
 		func(ctx SpecContext) {
 			hang = true
-			sender.Client.Timeout = 50 * time.Millisecond
+			client.Timeout = 50 * time.Millisecond
 			Expect(
 				sender.SendEvent(ctx, pd.Event{RoutingKey: "rk", Action: "trigger"}),
 			).
@@ -196,7 +195,7 @@ var _ = Describe("HTTPSender", func() {
 	})
 
 	It("Should return an error when the URL is invalid", func(ctx SpecContext) {
-		sender.URL = "://events"
+		sender = MustSucceed(pd.NewHTTPSender("://events", client))
 		Expect(sender.SendEvent(ctx, pd.Event{RoutingKey: "rk", Action: "trigger"})).
 			Error().To(MatchError(ContainSubstring("missing protocol scheme")))
 	})
@@ -204,8 +203,20 @@ var _ = Describe("HTTPSender", func() {
 	It("Should return an error when PagerDuty is unreachable", func(ctx SpecContext) {
 		closed := httptest.NewServer(http.NotFoundHandler())
 		closed.Close()
-		sender.URL = closed.URL
+		sender = MustSucceed(pd.NewHTTPSender(closed.URL, client))
 		Expect(sender.SendEvent(ctx, pd.Event{RoutingKey: "rk", Action: "trigger"})).
 			Error().To(MatchError(ContainSubstring("connection refused")))
+	})
+
+	Describe("NewHTTPSender", func() {
+		It("Should reject an empty URL", func() {
+			Expect(pd.NewHTTPSender("", client)).Error().
+				To(MatchError(ContainSubstring("url")))
+		})
+
+		It("Should reject a nil client", func() {
+			Expect(pd.NewHTTPSender(url, nil)).Error().
+				To(MatchError(ContainSubstring("client")))
+		})
 	})
 })
