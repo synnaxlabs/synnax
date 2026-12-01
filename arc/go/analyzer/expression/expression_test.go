@@ -1795,6 +1795,138 @@ var _ = Describe("Expressions", func() {
 			`),
 		)
 
+		DescribeTable(
+			"Should give a fix that changes a boolean conversion to a comparison",
+			func(ctx SpecContext, value, title, fixed string) {
+				format := "func f(x i32, y f64) {\n    z := %s\n}\n"
+				source := fmt.Sprintf(format, value)
+				aCtx := context.NewRoot(
+					ctx,
+					MustSucceed(parser.Parse(source)),
+					buildExpressionRoot(nil),
+				)
+				analyzer.AnalyzeProgram(aCtx)
+				errs := aCtx.Diagnostics.Errors()
+				Expect(errs).To(HaveLen(1))
+				Expect(errs[0].Code).To(Equal(codes.InvalidCast.Code))
+				Expect(errs[0].Fixes).ToNot(BeEmpty())
+				Expect(errs[0].Fixes[0].Title).To(Equal("Change to `" + title + "`"))
+				result := testutil.ApplyFix(source, errs[0].Fixes[0])
+				Expect(result).To(Equal(fmt.Sprintf(format, fixed)))
+				expectSuccess(ctx, result, nil)
+			},
+			Entry("integer", "bool(x)", "x != 0", "x != 0"),
+			Entry("float", "bool(y)", "y != 0", "y != 0"),
+			Entry("arithmetic", "bool(x + 1)", "x + 1 != 0", "x + 1 != 0"),
+			Entry("in parentheses", "(bool(x))", "x != 0", "(x != 0)"),
+			Entry("operand of not", "not bool(x)", "(x != 0)", "not (x != 0)"),
+			Entry(
+				"operand of and",
+				"bool(x) and y > 1.0",
+				"(x != 0)",
+				"(x != 0) and y > 1.0",
+			),
+			Entry("argument of a cast", "u8(bool(x))", "x != 0", "u8(x != 0)"),
+		)
+
+		DescribeTable(
+			"Should give a second fix with math.abs for a float",
+			func(ctx SpecContext, value, title, fixed string) {
+				format := "import math\nfunc f(x i32, y f64) {\n    z := %s\n}\n"
+				source := fmt.Sprintf(format, value)
+				aCtx := context.NewRoot(
+					ctx,
+					MustSucceed(parser.Parse(source)),
+					buildExpressionRoot(nil),
+				)
+				analyzer.AnalyzeProgram(aCtx)
+				errs := aCtx.Diagnostics.Errors()
+				Expect(errs).To(HaveLen(1))
+				Expect(errs[0].Code).To(Equal(codes.InvalidCast.Code))
+				Expect(errs[0].Fixes).To(HaveLen(2))
+				Expect(errs[0].Fixes[1].Title).To(Equal("Change to `" + title + "`"))
+				result := testutil.ApplyFix(source, errs[0].Fixes[1])
+				Expect(result).To(Equal(fmt.Sprintf(format, fixed)))
+				expectSuccess(ctx, result, nil)
+			},
+			Entry(
+				"float",
+				"bool(y)",
+				"math.abs(y - 1) < 0.01",
+				"math.abs(y - 1) < 0.01",
+			),
+			Entry(
+				"arithmetic",
+				"bool(y * 2.0)",
+				"math.abs(y * 2.0 - 1) < 0.01",
+				"math.abs(y * 2.0 - 1) < 0.01",
+			),
+			Entry(
+				"operand of not",
+				"not bool(y)",
+				"(math.abs(y - 1) < 0.01)",
+				"not (math.abs(y - 1) < 0.01)",
+			),
+			Entry(
+				"argument of a cast",
+				"u8(bool(y))",
+				"math.abs(y - 1) < 0.01",
+				"u8(math.abs(y - 1) < 0.01)",
+			),
+		)
+
+		It(
+			"Should give the math.abs fix with no import of math",
+			func(ctx SpecContext) {
+				source := "func f(y f64) {\n    z := bool(y)\n}\n"
+				aCtx := context.NewRoot(
+					ctx,
+					MustSucceed(parser.Parse(source)),
+					buildExpressionRoot(nil),
+				)
+				analyzer.AnalyzeProgram(aCtx)
+				errs := aCtx.Diagnostics.Errors()
+				Expect(errs).To(HaveLen(1))
+				Expect(errs[0].Fixes).To(HaveLen(2))
+				Expect(
+					errs[0].Fixes[1].Title,
+				).To(Equal("Change to `math.abs(y - 1) < 0.01`"))
+			},
+		)
+
+		It("Should give no math.abs fix for an integer", func(ctx SpecContext) {
+			source := "import math\nfunc f(x i32) {\n    z := bool(x)\n}\n"
+			aCtx := context.NewRoot(
+				ctx,
+				MustSucceed(parser.Parse(source)),
+				buildExpressionRoot(nil),
+			)
+			analyzer.AnalyzeProgram(aCtx)
+			errs := aCtx.Diagnostics.Errors()
+			Expect(errs).To(HaveLen(1))
+			Expect(errs[0].Fixes).To(HaveLen(1))
+			Expect(errs[0].Fixes[0].Title).To(Equal("Change to `x != 0`"))
+		})
+
+		DescribeTable(
+			"Should give no fix for a boolean conversion of a bool or a string",
+			func(ctx SpecContext, declaration string) {
+				source := "func f() {\n    " + declaration + "\n    z := bool(x)\n}\n"
+				aCtx := context.NewRoot(
+					ctx,
+					MustSucceed(parser.Parse(source)),
+					buildExpressionRoot(nil),
+				)
+				analyzer.AnalyzeProgram(aCtx)
+				errs := aCtx.Diagnostics.Errors()
+				Expect(errs).To(HaveLen(1))
+				Expect(errs[0].Code).To(Equal(codes.InvalidCast.Code))
+				Expect(errs[0].Fixes).To(BeEmpty())
+			},
+			Entry("bool", "x bool := true"),
+			Entry("string", `x str := "hello"`),
+		)
+
 		DescribeTable("accepted bool to numeric casts",
 			func(ctx SpecContext, code string) {
 				expectSuccess(ctx, code, nil)
@@ -1814,7 +1946,7 @@ var _ = Describe("Expressions", func() {
 		)
 
 		It(
-			"Should reject the outer cast of a nested boolean conversion",
+			"Should report a nested boolean conversion one time",
 			func(ctx SpecContext) {
 				ast := MustSucceed(parser.Parse(`
 					func testFunc() {
@@ -1825,12 +1957,9 @@ var _ = Describe("Expressions", func() {
 				analyzer.AnalyzeProgram(aCtx)
 				Expect(aCtx.Diagnostics.Ok()).To(BeFalse())
 				errs := aCtx.Diagnostics.Errors()
-				Expect(errs).To(HaveLen(2))
+				Expect(errs).To(HaveLen(1))
 				Expect(errs[0].Message).To(
 					ContainSubstring("boolean conversions are not supported"),
-				)
-				Expect(errs[1].Message).To(
-					ContainSubstring("cannot cast invalid to str"),
 				)
 			},
 		)
@@ -1870,6 +1999,43 @@ var _ = Describe("Expressions", func() {
 				Entry("bool() of a literal", `bool(1) -> flag_out`),
 				Entry("bool() of a channel", `bool(sensor) -> flag_out`),
 				Entry("bool() nested in str()", `str(bool(sensor)) -> log_out`),
+			)
+
+			It("Should give a fix that makes the flow valid", func(ctx SpecContext) {
+				source := "bool(sensor) -> flag_out\n"
+				aCtx := context.NewRoot(
+					ctx,
+					MustSucceed(parser.Parse(source)),
+					buildExpressionRoot(flowChannels),
+				)
+				analyzer.AnalyzeProgram(aCtx)
+				errs := aCtx.Diagnostics.Errors()
+				Expect(errs).To(HaveLen(1))
+				Expect(errs[0].Fixes).To(HaveLen(2))
+				result := testutil.ApplyFix(source, errs[0].Fixes[0])
+				Expect(result).To(Equal("sensor != 0 -> flag_out\n"))
+				expectSuccess(ctx, result, flowChannels)
+			})
+
+			It(
+				"Should give a math.abs fix that makes the flow valid",
+				func(ctx SpecContext) {
+					source := "import math\nbool(sensor) -> flag_out\n"
+					aCtx := context.NewRoot(
+						ctx,
+						MustSucceed(parser.Parse(source)),
+						buildExpressionRoot(flowChannels),
+					)
+					analyzer.AnalyzeProgram(aCtx)
+					errs := aCtx.Diagnostics.Errors()
+					Expect(errs).To(HaveLen(1))
+					Expect(errs[0].Fixes).To(HaveLen(2))
+					result := testutil.ApplyFix(source, errs[0].Fixes[1])
+					Expect(result).To(Equal(
+						"import math\nmath.abs(sensor - 1) < 0.01 -> flag_out\n",
+					))
+					expectSuccess(ctx, result, flowChannels)
+				},
 			)
 
 			It("Should allow str() of a bool channel", func(ctx SpecContext) {

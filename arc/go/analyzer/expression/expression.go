@@ -772,9 +772,25 @@ func analyzePrimary(ctx context.Context[parser.IPrimaryExpressionContext]) {
 				// bool casting is not allowed. User should explicitly define their
 				// numeric comparison. E.g. `x != 0` or `y == 1.0001`
 				if prim := typeCtx.PrimitiveType(); prim != nil && prim.BOOL() != nil {
-					ctx.Diagnostics.Add(codes.InvalidCast.Atf(ctx.AST,
+					d := codes.InvalidCast.Atf(ctx.AST,
 						"boolean conversions are not supported; define the "+
-							"comparison explicitly, e.g. x != 0 or abs(x - 1) < 0.01"))
+							"comparison explicitly")
+					if sourceType.IsNumeric() {
+						fixes := []string{sourceText(expr) + " != 0"}
+						if sourceType.IsFloat() {
+							fixes = append(
+								fixes,
+								"math.abs("+sourceText(expr)+" - 1) < 0.01",
+							)
+						}
+						for _, fix := range fixes {
+							if !wholeExpression(ctx.AST) {
+								fix = "(" + fix + ")"
+							}
+							d = d.WithFix(ctx.AST, fix)
+						}
+					}
+					ctx.Diagnostics.Add(d)
 					return
 				}
 				targetType, err := types.InferFromTypeContext(typeCtx)
@@ -960,6 +976,20 @@ func TruthyCondition(
 		condition,
 		"non-boolean condition: deprecated, use an explicit comparison like x != 0",
 	).WithFix(condition, fix), true
+}
+
+// wholeExpression reports whether node is all of the expression that holds it.
+func wholeExpression(node antlr.Tree) bool {
+	for {
+		parent := node.GetParent()
+		if parent == nil || parent.GetChildCount() != 1 {
+			return false
+		}
+		if _, ok := parent.(parser.IExpressionContext); ok {
+			return true
+		}
+		node = parent
+	}
 }
 
 // sourceText returns the source code of node.

@@ -370,10 +370,6 @@ func inferNameType(
 }
 
 func inferCastType(typeCtx parser.ITypeContext) types.Type {
-	// bool conversions are rejected, so the cast has no type.
-	if prim := typeCtx.PrimitiveType(); prim != nil && prim.BOOL() != nil {
-		return types.Type{}
-	}
 	// Analysis reports a type that does not infer.
 	t, err := InferFromTypeContext(typeCtx)
 	if err != nil {
