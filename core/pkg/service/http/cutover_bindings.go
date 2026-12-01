@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/x/errors"
 	xhttp "github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/set"
@@ -38,12 +37,12 @@ type binding struct {
 }
 
 // taskBindings returns the bindings of the enabled endpoints of the HTTP read and write
-// tasks, by device. A read field takes the pointer of its ICD field. It leaves out a
+// tasks, by server. A read field takes the pointer of its ICD field. It leaves out a
 // binding to no channel and a read of a field that its ICD lacks.
 func (s *Service) taskBindings(
 	ctx context.Context,
 	tx gorp.Tx,
-) (map[device.Key][]binding, error) {
+) (map[server.Key][]binding, error) {
 	var (
 		reads  []ReadConfig
 		writes []WriteConfig
@@ -62,15 +61,21 @@ func (s *Service) taskBindings(
 	if err != nil {
 		return nil, err
 	}
-	out := make(map[device.Key][]binding)
+	out := make(map[server.Key][]binding)
 	for _, cfg := range reads {
+		if cfg.Device == nil {
+			continue
+		}
 		for _, ep := range cfg.Endpoints {
-			out[cfg.Device] = append(out[cfg.Device], readBindings(ep, pointers)...)
+			out[*cfg.Device] = append(out[*cfg.Device], readBindings(ep, pointers)...)
 		}
 	}
 	for _, cfg := range writes {
+		if cfg.Device == nil {
+			continue
+		}
 		for _, ep := range cfg.Endpoints {
-			out[cfg.Device] = append(out[cfg.Device], writeBindings(ep)...)
+			out[*cfg.Device] = append(out[*cfg.Device], writeBindings(ep)...)
 		}
 	}
 	return out, nil
@@ -176,12 +181,12 @@ func (s *Service) pointers(
 	return out, nil
 }
 
-// bind adds the task bindings of the legacy device of m to the server stored under
-// key. A read takes the index of its channel. It drops, with a warning, a binding to a
-// missing channel, a read of a channel with no index, a second binding to one channel,
-// and a binding that the server refuses.
+// bind adds the bindings of the tasks of the server stored under key to that server. A
+// read takes the index of its channel. It drops, with a warning, a binding to a missing
+// channel, a read of a channel with no index, a second binding to one channel, and a
+// binding that the server refuses.
 func (m *move) bind(ctx context.Context, key server.Key) error {
-	bindings := m.bindings[m.d.Key]
+	bindings := m.bindings[key]
 	indexes, err := m.indexes(ctx, bindings)
 	if err != nil {
 		return err

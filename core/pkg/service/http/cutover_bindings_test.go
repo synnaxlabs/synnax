@@ -142,9 +142,9 @@ var _ = Describe("DeviceMigration bindings", func() {
 		writes []http.WriteEndpoint,
 	) {
 		GinkgoHelper()
-		r := http.ReadConfig{Device: d, Endpoints: reads}
+		r := http.ReadConfig{Device: new(device.TypedKey(d)), Endpoints: reads}
 		r.SetKey(uuid.New())
-		w := http.WriteConfig{Device: d, Endpoints: writes}
+		w := http.WriteConfig{Device: new(device.TypedKey(d)), Endpoints: writes}
 		w.SetKey(uuid.New())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := gorp.NewCreate[uuid.UUID, http.ReadConfig]().

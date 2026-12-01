@@ -25,7 +25,9 @@ import (
 	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -41,6 +43,7 @@ import (
 var _ = Describe("Service", func() {
 	var (
 		svc   *http.Service
+		racks *rack.Service
 		tasks *tasktestutil.Tasks
 	)
 	BeforeEach(func(ctx SpecContext) {
@@ -52,9 +55,11 @@ var _ = Describe("Service", func() {
 			Status:      statusSvc,
 			Secret:      secretSvc,
 		}))
+		racks = openRacks(ctx)
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
 			DB:     db,
 			Status: statusSvc,
+			Rack:   racks,
 			Stores: svc.Stores(),
 		}))
 	})
@@ -214,13 +219,14 @@ var _ = Describe("Service", func() {
 			"Should import both read shapes released Cores stamped at version 2",
 			func(ctx SpecContext, data msgpack.EncodedJSON, nanFill bool) {
 				dev := uuid.New().String()
-				Expect(tasks.CreateDevice(ctx, dev)).To(Succeed())
+				srv := device.TypedKey(dev)
+				createServer(ctx, svc, racks.EmbeddedKey, srv)
 				data["device"] = dev
 				out := MustSucceed(
 					MustSucceed(svc.Read.Decode(ctx, 2, data)).Normalize(ctx, db),
 				)
 				Expect(out).To(HaveKeyWithValue("nan_fill_enabled", nanFill))
-				Expect(out).To(HaveKeyWithValue("device", dev))
+				Expect(out).To(HaveKeyWithValue("device", srv.String()))
 			},
 			Entry("v2", msgpack.EncodedJSON{}, false),
 			Entry("v3", msgpack.EncodedJSON{"nan_fill_enabled": true}, true),
@@ -238,9 +244,10 @@ var _ = Describe("Service", func() {
 		It("Should store a decoded read config under the given key", func(
 			ctx SpecContext,
 		) {
-			Expect(tasks.CreateDevice(ctx, "dev-1")).To(Succeed())
+			srv := uuid.New()
+			createServer(ctx, svc, racks.EmbeddedKey, srv)
 			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
-				"device": "dev-1",
+				"device": srv.String(),
 				"rate":   25,
 				"endpoints": []any{map[string]any{
 					"key":    "ep-1",
@@ -250,7 +257,7 @@ var _ = Describe("Service", func() {
 			}))
 			data := MustSucceed(svc.Read.Read(ctx, db, key))
 			Expect(data["key"]).To(Equal(key.String()))
-			Expect(data["device"]).To(Equal("dev-1"))
+			Expect(data["device"]).To(Equal(srv.String()))
 			Expect(data["rate"]).To(BeNumerically("==", 25))
 		})
 
