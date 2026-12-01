@@ -47,21 +47,24 @@ var _ = Describe("Check: the errors of a writer", func() {
 			},
 		)).To(Succeed())
 	})
-	// broken returns a writer that a write of series of two lengths broke, and the
-	// error of that write.
-	broken := func(ctx context.Context) (*cesium.Writer, error) {
+	open := func(ctx context.Context) *cesium.Writer {
 		GinkgoHelper()
-		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+		return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels:       keys,
 			Start:          10 * telem.SecondTS,
 			ControlSubject: testSubject,
 		}))
+	}
+	// breakWriter writes series of two lengths to w and returns the error that broke
+	// it.
+	breakWriter := func(ctx context.Context, w *cesium.Writer) error {
+		GinkgoHelper()
 		_, err := w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 			telem.NewSeriesSecondsTSV(10, 11),
 			telem.NewSeriesV[int64](1),
 		}))
 		Expect(err).To(MatchError(validate.ErrValidation))
-		return w, err
+		return err
 	}
 	calls := []TableEntry{
 		Entry("Write", func(ctx context.Context, w *cesium.Writer) error {
@@ -93,7 +96,8 @@ var _ = Describe("Check: the errors of a writer", func() {
 	}
 	DescribeTable("Should return the error that broke the writer",
 		func(ctx SpecContext, call func(context.Context, *cesium.Writer) error) {
-			w, err := broken(ctx)
+			w := open(ctx)
+			err := breakWriter(ctx, w)
 			Expect(call(ctx, w)).To(MatchError(err))
 			Expect(w.Close()).To(MatchError(err))
 		},
@@ -101,7 +105,8 @@ var _ = Describe("Check: the errors of a writer", func() {
 	)
 	DescribeTable("Should return the error that broke the writer after Close",
 		func(ctx SpecContext, call func(context.Context, *cesium.Writer) error) {
-			w, err := broken(ctx)
+			w := open(ctx)
+			err := breakWriter(ctx, w)
 			Expect(w.Close()).To(MatchError(err))
 			Expect(call(ctx, w)).To(MatchError(err))
 		},

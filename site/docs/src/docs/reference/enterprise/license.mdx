@@ -121,9 +121,10 @@ too.
 To read the license from a script, log in, then call the retrieve endpoint:
 
 ```bash
-TOKEN=$(curl -s -X POST https://synnax.example.com:9090/api/v1/auth/login \
+TOKEN=$(curl -s -X POST https://synnax.example.com:9090/api/v1/auth/session/create \
   -H "Content-Type: application/json" \
-  -d '{"username":"synnax","password":"seldon"}' | jq -r .token)
+  -d '{"proof":{"method":"password","username":"synnax","password":"seldon"}}' \
+  | jq -r .token)
 curl -s -X POST https://synnax.example.com:9090/api/v1/license/retrieve \
   -H "Content-Type: application/json" -H "Authorization: Bearer $TOKEN" -d '{}'
 ```

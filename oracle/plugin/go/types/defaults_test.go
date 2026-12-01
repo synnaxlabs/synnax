@@ -1005,6 +1005,102 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			)
 		})
 
+		It("Should skip the later checks of an empty required string", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Cfg struct {
+					host string {
+						@validate {
+							required
+							max_length 253
+							pattern "^[a-z]+$" "lowercase only"
+						}
+					}
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"\tv.NotEmptyString(\"host\", c.Host)\n" +
+					"\tif c.Host != \"\" {\n" +
+					"\tv.MaxLength(\"host\", c.Host, 253)\n" +
+					"\tv.Ternary(\"host\", " +
+					"!validatePattern0.MatchString(string(c.Host)), " +
+					"\"lowercase only\")\n" +
+					"\t}\n",
+			)
+		})
+
+		It("Should skip the later checks of an empty required list", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Read struct {
+					channel uint32
+				}
+
+				Cfg struct {
+					reads Read[] {
+						@validate required
+						@validate unique channel
+					}
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"\tv.NotEmptySlice(\"reads\", c.Reads)\n" +
+					"\tif len(c.Reads) > 0 {\n" +
+					"\tv.Unique(\"reads\", \"channel\", len(c.Reads), " +
+					"func(i int) any { return c.Reads[i].Channel })\n" +
+					"\t}\n",
+			)
+		})
+
+		It("Should keep one nil guard on an optional string with min_length 1", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Cfg struct {
+					host string? {
+						@validate {
+							min_length 1
+							max_length 8
+						}
+					}
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").
+				ToContain(
+					"\tif c.Host != nil {\n" +
+						"\tv.NotEmptyString(\"host\", *c.Host)\n" +
+						"\tv.MaxLength(\"host\", *c.Host, 8)\n" +
+						"\t}\n",
+				).
+				ToNotContain(`*c.Host != ""`)
+		})
+
+		It("Should skip the later checks of an empty required variant string", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Shape union on kind {
+					named {
+						name string {
+							@validate {
+								required
+								max_length 8
+							}
+						}
+					}
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"\tif n.Name != \"\" {\n\tv.MaxLength(\"name\", n.Name, 8)\n\t}\n",
+			)
+		})
+
 		It(
 			"Should classify a distinct numeric type by its primitive base",
 			func() {

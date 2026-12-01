@@ -419,7 +419,9 @@ type Read struct {
 func (r Read) Validate() error {
 	v := validate.New("Read")
 	v.NotEmptyString("topic", r.Topic)
-	v.Ternary("topic", !validatePattern0.MatchString(string(r.Topic)), "Topic must be 1 to 249 letters, digits, '.', '_', or '-', and not '.' or '..'")
+	if r.Topic != "" {
+		v.Ternary("topic", !validatePattern0.MatchString(string(r.Topic)), "Topic must be 1 to 249 letters, digits, '.', '_', or '-', and not '.' or '..'")
+	}
 	if r.RecordKey != nil {
 		v.NotEmptyString("record_key", *r.RecordKey)
 	}

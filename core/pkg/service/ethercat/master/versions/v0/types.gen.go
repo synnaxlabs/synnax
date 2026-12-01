@@ -61,6 +61,8 @@ func (m Master) Validate() error {
 	v := validate.New("Master")
 	v.NotEmptyString("name", m.Name)
 	v.NotEmptyString("interface", m.Interface)
-	v.Ternary("interface", !validatePattern0.MatchString(string(m.Interface)), "Interface must be a network interface name, such as eth0, or igh: and a master index")
+	if m.Interface != "" {
+		v.Ternary("interface", !validatePattern0.MatchString(string(m.Interface)), "Interface must be a network interface name, such as eth0, or igh: and a master index")
+	}
 	return v.Error()
 }
