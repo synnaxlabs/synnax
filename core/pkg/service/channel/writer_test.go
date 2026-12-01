@@ -1513,9 +1513,8 @@ var _ = Describe("Writer", func() {
 					)).To(Succeed())
 					w := MustSucceed(
 						dist.Storage.TS.OpenWriter(ctx, cesium.WriterConfig{
-							Start:          20 * telem.SecondTS,
-							Channels:       []cesium.ChannelKey{uint32(open)},
-							ControlSubject: testSubject,
+							Start:    20 * telem.SecondTS,
+							Channels: []cesium.ChannelKey{uint32(open)},
 						}),
 					)
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
