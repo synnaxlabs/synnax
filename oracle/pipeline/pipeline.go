@@ -88,11 +88,10 @@ type Result struct {
 	Versions *versions.Resolver
 }
 
-// Run executes the pipeline end to end. The returned Result is always non-nil and
-// reflects whatever was completed before the first fatal failure. Diagnostics surface
-// non-fatal issues (warnings, info, hints). The error return is reserved for IO
-// failures and unexpected errors that prevent the pipeline from running at all;
-// analyzer or plugin diagnostics do not surface as a Go error.
+// Run executes the pipeline end to end. Diagnostics surface non-fatal issues (warnings,
+// info, hints). The error return is reserved for IO failures and unexpected errors that
+// prevent the pipeline from running at all; analyzer or plugin diagnostics do not
+// surface as a Go error.
 func Run(ctx context.Context, opts Options) (*Result, error) {
 	if opts.RepoRoot == "" {
 		return nil, errors.New("pipeline: RepoRoot is required")
@@ -114,17 +113,17 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 	sort.Strings(r.Schemas)
 
 	if err := readAndFormat(ctx, r, opts, workers); err != nil {
-		return r, err
+		return nil, err
 	}
 
 	chains, err := versions.Discover(opts.RepoRoot)
 	if err != nil {
-		return r, err
+		return nil, err
 	}
 	r.Chains = chains
 	if len(chains) > 0 {
 		if err := mergeLiveSources(ctx, r, loader, chains); err != nil {
-			return r, err
+			return nil, err
 		}
 	}
 	effective := newOverlayLoader(loader, r.effectiveSources())
