@@ -263,17 +263,15 @@ func (cfg ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	return cfg
 }
 
-// FreeIndexResolver resolves the index channels of free channels, whose records live
-// above the distribution layer. The service-layer channel service implements this
-// interface and is registered via Service.SetFreeIndexResolver.
-type FreeIndexResolver interface {
-	// ResolveFreeIndexes returns the index channel key for each free channel in keys
-	// that has an index. Free frames are stamped with per-index alignments derived from
-	// this map, and a free channel it leaves out counts its own alignments. Any error
-	// is propagated to the caller opening the writer.
-	ResolveFreeIndexes(
-		ctx context.Context, keys channel.Keys,
-	) (map[channel.Key]channel.Key, error)
+// ChannelResolver resolves the records of channels, which live above the distribution
+// layer. The service-layer channel service implements it, and
+// Service.SetChannelResolver registers it.
+type ChannelResolver interface {
+	// Resolve returns the record of each channel in keys that has one.
+	Resolve(
+		ctx context.Context,
+		keys channel.Keys,
+	) (map[channel.Key]channel.Channel, error)
 }
 
 // Service is the central service for the writer package, allowing the caller to open
@@ -283,9 +281,10 @@ type Service struct {
 	// opened on this service, so concurrent free writers stamp distinct alignment
 	// domains.
 	freeWriteAlignments *freeWriteAlignments
-	// resolver looks up free channel indexes at open time. Set once at startup via
-	// SetFreeIndexResolver; opening a writer on free channels fails until it is set.
-	resolver atomic.Pointer[FreeIndexResolver]
+	// resolver looks up the records of free and virtual channels at open time. Set
+	// once at startup via SetChannelResolver; opening a writer on such channels fails
+	// until it is set.
+	resolver atomic.Pointer[ChannelResolver]
 	controls *controls
 	cfg      ServiceConfig
 }
@@ -307,10 +306,10 @@ func (s *Service) NameHolder(err error, tr telem.TimeRange) error {
 	return named
 }
 
-// SetFreeIndexResolver injects the resolver used to look up free channel indexes when
-// a writer is opened. It must be called before opening writers on free channels; the
-// service layer registers its channel service here at startup.
-func (s *Service) SetFreeIndexResolver(r FreeIndexResolver) { s.resolver.Store(&r) }
+// SetChannelResolver injects the resolver used to look up the records of free and
+// virtual channels when a writer is opened. It must be called before opening writers on
+// such channels; the service layer registers its channel service here at startup.
+func (s *Service) SetChannelResolver(r ChannelResolver) { s.resolver.Store(&r) }
 
 // NewService opens the writer service using the given configuration.
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
@@ -378,18 +377,10 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 		return nil, err
 	}
 
-	channels, err := s.cfg.TS.RetrieveChannels(
-		ctx,
-		lo.Reject(cfg.Keys, func(k channel.Key, _ int) bool { return k.Free() }).
-			Uint32()...,
-	)
+	stored, virtual, records, err := s.resolve(ctx, cfg.Keys)
 	if err != nil {
 		return nil, err
 	}
-	virtual, stored := lo.FilterReject(
-		channels,
-		func(ch cesium.Channel, _ int) bool { return ch.Virtual },
-	)
 	var virtualKeys set.Set[channel.Key]
 	if len(virtual) > 0 {
 		virtualKeys = make(set.Set[channel.Key], len(virtual))
@@ -410,12 +401,10 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 		transfers                   []transfer
 	)
 
-	// Resolve free channel indexes and alignments before any pipeline resources are
-	// opened, so a failure requires no cleanup.
+	// Reserve the write alignments before any pipeline resources are opened, so a
+	// failure requires no cleanup.
 	if len(freeKeys) > 0 {
-		if freeIndexes, err = s.resolveFreeIndexes(ctx, freeKeys); err != nil {
-			return nil, err
-		}
+		freeIndexes = freeIndexesOf(freeKeys, records)
 	}
 	// The free writer writes the leased virtual channels too, and gates them.
 	freeKeys = append(freeKeys, leased.Keys...)
@@ -482,18 +471,87 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 	return newSegment(pipe, receiverAddresses, routeSequencerTo, sw), nil
 }
 
-// resolveFreeIndexes resolves the indexes of the given free channels.
-func (s *Service) resolveFreeIndexes(
+// resolve returns the Cesium channels of the keys that Cesium stores, the channels of
+// the leased virtual keys, and the records of the free and leased virtual keys. Cesium
+// holds the facts of the channels it stores, and the resolver holds the facts of the
+// others.
+func (s *Service) resolve(
 	ctx context.Context,
-	freeKeys channel.Keys,
-) (map[channel.Key]channel.Key, error) {
+	keys channel.Keys,
+) (
+	stored, virtual []cesium.Channel,
+	records map[channel.Key]channel.Channel,
+	err error,
+) {
+	var (
+		unresolved channel.Keys
+		notFound   map[channel.Key]error
+	)
+	for _, k := range keys {
+		if k.Free() {
+			unresolved = append(unresolved, k)
+			continue
+		}
+		ch, err := s.cfg.TS.RetrieveChannel(ctx, uint32(k))
+		if errors.Is(err, cesium.ErrChannelNotFound) {
+			if notFound == nil {
+				notFound = make(map[channel.Key]error)
+			}
+			unresolved = append(unresolved, k)
+			notFound[k] = err
+			continue
+		}
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		if ch.Virtual {
+			virtual = append(virtual, ch)
+		} else {
+			stored = append(stored, ch)
+		}
+	}
+	if len(unresolved) == 0 {
+		return stored, virtual, nil, nil
+	}
 	rp := s.resolver.Load()
 	if rp == nil || *rp == nil {
-		return nil, errors.New(
-			"cannot open a writer on free channels: no free index resolver configured",
+		return nil, nil, nil, errors.New(
+			"cannot open a writer on free or virtual channels: no channel resolver " +
+				"configured",
 		)
 	}
-	return (*rp).ResolveFreeIndexes(ctx, freeKeys)
+	if records, err = (*rp).Resolve(ctx, unresolved); err != nil {
+		return nil, nil, nil, err
+	}
+	for _, k := range unresolved {
+		if k.Free() {
+			continue
+		}
+		r, ok := records[k]
+		if !ok || !r.Virtual {
+			return nil, nil, nil, notFound[k]
+		}
+		virtual = append(virtual, cesium.Channel{
+			Key:         uint32(k),
+			Virtual:     true,
+			Concurrency: cesium.Concurrency(r.Concurrency),
+		})
+	}
+	return stored, virtual, records, nil
+}
+
+// freeIndexesOf returns the index of each free channel in keys whose record has one.
+func freeIndexesOf(
+	keys channel.Keys,
+	records map[channel.Key]channel.Channel,
+) map[channel.Key]channel.Key {
+	indexes := make(map[channel.Key]channel.Key)
+	for _, k := range keys {
+		if r, ok := records[k]; ok && r.Index() != 0 {
+			indexes[k] = r.Index()
+		}
+	}
+	return indexes
 }
 
 // newSegment connects the sequencer to routeSequencerTo and the receivers to the

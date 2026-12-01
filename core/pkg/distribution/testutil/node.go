@@ -33,6 +33,8 @@ type Node struct {
 	// ownedStorage is Storage when the Node opened it, and nil otherwise.
 	ownedStorage io.Closer
 	stop         func() error
+	// records resolves the channels that the Node creates.
+	records *records
 }
 
 // Close stops the run of the distribution layer and closes it, then closes the storage
@@ -59,6 +61,7 @@ func (n Node) CreateChannels(
 	if err = n.Storage.TS.CreateChannel(ctx, stored...); err != nil {
 		return nil, err
 	}
+	n.records.add(allocated)
 	return allocated, nil
 }
 
@@ -99,7 +102,8 @@ func openNode(
 	cfg := distribution.LayerConfig{Storage: n.Storage, AdvertiseAddress: addr}
 	cfgs := append([]distribution.LayerConfig{cfg}, overrides...)
 	n.Layer = testutil.MustSucceed(distribution.OpenLayer(ctx, cfgs...))
-	n.Framer.SetFreeIndexResolver(nopFreeIndexResolver{})
+	n.records = &records{byKey: make(map[channel.Key]channel.Channel)}
+	n.Framer.SetChannelResolver(n.records)
 	n.stop = testutil.GoRun(life, n.Run)
 	return n
 }

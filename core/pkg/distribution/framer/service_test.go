@@ -97,7 +97,7 @@ var _ = Describe("Service", func() {
 						DataType: telem.TimestampT,
 					})).To(Succeed())
 				}
-				svc.SetFreeIndexResolver(noFreeIndexes{})
+				svc.SetChannelResolver(noRecords{})
 				StartRun(svc.Run)()
 				w := MustSucceed(svc.OpenWriter(ctx, framer.WriterConfig{
 					Keys:           channel.Keys{key},
@@ -124,12 +124,12 @@ var _ = Describe("Service", func() {
 	})
 })
 
-// noFreeIndexes resolves no free channel to an index.
-type noFreeIndexes struct{}
+// noRecords resolves no channel to a record.
+type noRecords struct{}
 
-func (noFreeIndexes) ResolveFreeIndexes(
+func (noRecords) Resolve(
 	context.Context,
 	channel.Keys,
-) (map[channel.Key]channel.Key, error) {
+) (map[channel.Key]channel.Channel, error) {
 	return nil, nil
 }
