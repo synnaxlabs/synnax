@@ -623,10 +623,11 @@ var _ = Describe("Writer", func() {
 					Sync:           new(true),
 				}))
 				fill := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
-					Keys:  keys,
-					Start: 1 * telem.SecondTS,
-					Mode:  cesium.WriterModePersistOnly,
-					Sync:  new(true),
+					ControlSubject: testSubject,
+					Keys:           keys,
+					Start:          1 * telem.SecondTS,
+					Mode:           cesium.WriterModePersistOnly,
+					Sync:           new(true),
 				}))
 				Expect(fill.Write(frame.NewMulti(keys, []telem.Series{
 					telem.NewSeriesSecondsTSV(1, 30),
@@ -812,7 +813,7 @@ var _ = Describe("Writer", func() {
 			) *writer.Writer {
 				GinkgoHelper()
 				return MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
-					ControlSubject:   control.Subject{Key: key},
+					ControlSubject:   control.Subject{Key: key, Name: key},
 					Keys:             keys,
 					Start:            10 * telem.SecondTS,
 					Authorities:      []control.Authority{authority},

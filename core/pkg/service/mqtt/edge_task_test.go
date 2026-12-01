@@ -819,9 +819,10 @@ var _ = Describe("Edge task", func() {
 					createVirtual(ctx, telem.Float64T), cmdData[0],
 				)))
 				holder := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:        channel.Keys{cmdData[0].Key(), cmdIdx.Key()},
-					Start:       telem.Now(),
-					Authorities: []control.Authority{control.AuthorityAbsolute},
+					ControlSubject: testSubject,
+					Keys:           channel.Keys{cmdData[0].Key(), cmdIdx.Key()},
+					Start:          telem.Now(),
+					Authorities:    []control.Authority{control.AuthorityAbsolute},
 				}))
 				DeferCleanup(func() { Expect(holder.Close()).To(Succeed()) })
 				host.sendCommand(commandMetric("setpoint", 0, 2.5))

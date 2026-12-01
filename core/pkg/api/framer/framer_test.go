@@ -211,8 +211,9 @@ var _ = Describe("Framer", func() {
 		) {
 			index := createIndex(ctx)
 			w := MustSucceed(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
-				Start: telem.SecondTS,
-				Keys:  channel.Keys{index.Key()},
+				ControlSubject: testSubject,
+				Start:          telem.SecondTS,
+				Keys:           channel.Keys{index.Key()},
 			}))
 			Expect(w.Write(frame.NewUnary(
 				index.Key(),

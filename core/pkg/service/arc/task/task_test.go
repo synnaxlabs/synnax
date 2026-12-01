@@ -1170,8 +1170,9 @@ var _ = Describe("Task", Ordered, func() {
 			faultyFS.SetOptions(fstestutil.WithFailWrite())
 			DeferCleanup(func() { faultyFS.SetOptions() })
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Keys:  []channel.Key{src.Key()},
-				Start: telem.Now(),
+				ControlSubject: testSubject,
+				Keys:           []channel.Key{src.Key()},
+				Start:          telem.Now(),
 			}))
 			Expect(w.Write(frame.NewUnary(src.Key(), telem.NewSeriesV[uint8](1)))).
 				To(BeTrue())
