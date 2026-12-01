@@ -21,6 +21,7 @@ import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Device } from "@/feature/http/device";
+import { HealthCheckSection } from "@/feature/http/server/HealthCheck";
 import {
   formPath,
   type formSchema,
@@ -214,6 +215,7 @@ const Connect = ({
                 </>
               )}
             </Form.Section>
+            <HealthCheckSection />
             <Form.Section title="Requests">
               <Flex.Box x>
                 <Form.Field<number>

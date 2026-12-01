@@ -18,6 +18,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
@@ -33,6 +34,15 @@
 namespace x::json {
 
 using nlohmann::json;
+
+/// @brief counts the UTF-8 code points in a string, as a length rule does.
+/// @param s the UTF-8 string to count.
+/// @returns the number of code points in s.
+[[nodiscard]] inline std::size_t code_points(const std::string_view s) noexcept {
+    return std::ranges::count_if(s, [](const char c) {
+        return (static_cast<unsigned char>(c) & 0xC0) != 0x80;
+    });
+}
 
 /// @brief Type trait to detect std::vector types
 template<typename T>
@@ -765,6 +775,56 @@ json to_array(const Container &items) {
     for (const auto &item: items)
         arr.push_back(to_json(item));
     return arr;
+}
+
+/// @brief binds "must be unique" at path.i.key to each item i whose key an earlier
+/// item holds.
+/// @param parser the parser to bind the errors to.
+/// @param path the path of the list.
+/// @param key the name of the key field of an item.
+/// @param items the items to check.
+/// @param key_of returns the key of an item.
+template<typename T, typename KeyOf>
+void check_unique(
+    const Parser &parser,
+    const std::string &path,
+    const std::string &key,
+    const std::vector<T> &items,
+    KeyOf key_of
+) {
+    for (std::size_t i = 1; i < items.size(); i++)
+        for (std::size_t j = 0; j < i; j++)
+            if (key_of(items[j]) == key_of(items[i])) {
+                parser.field_err(
+                    path + "." + std::to_string(i) + "." + key,
+                    "must be unique"
+                );
+                break;
+            }
+}
+
+/// @brief binds "must be greater than the item before it" at path.i.key, or at path.i
+/// when key is empty, to each item i after the first whose key is not greater than
+/// the key of item i-1.
+/// @param parser the parser to bind the errors to.
+/// @param path the path of the list.
+/// @param key the name of the compared field of an item, or empty for the item itself.
+/// @param items the items to check.
+/// @param key_of returns the compared value of an item.
+template<typename T, typename KeyOf>
+void check_increasing(
+    const Parser &parser,
+    const std::string &path,
+    const std::string &key,
+    const std::vector<T> &items,
+    KeyOf key_of
+) {
+    for (std::size_t i = 1; i < items.size(); i++) {
+        if (key_of(items[i - 1]) < key_of(items[i])) continue;
+        auto item_path = path + "." + std::to_string(i);
+        if (!key.empty()) item_path += "." + key;
+        parser.field_err(item_path, "must be greater than the item before it");
+    }
 }
 
 }
