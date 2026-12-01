@@ -61,7 +61,9 @@ func (s Socket) Validate() error {
 	v := validate.New("Socket")
 	v.NonZero("rack", s.Rack)
 	v.NotEmptyString("name", s.Name)
-	v.Ternary("name", !validatePattern0.MatchString(string(s.Name)), "Name must contain a character that is not a space")
+	if s.Name != "" {
+		v.Ternary("name", !validatePattern0.MatchString(string(s.Name)), "Name must contain a character that is not a space")
+	}
 	v.Exec(func() error { return validate.PathedError(s.Local.Validate(), "local") })
 	if s.Remote != nil {
 		v.Exec(func() error { return validate.PathedError(s.Remote.Validate(), "remote") })
