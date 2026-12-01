@@ -79,7 +79,12 @@ export const MODBUS_PLC: SimulatedDevice = {
   configured: true,
   message: "Device connected",
   properties: {
-    connection: { host: "192.168.1.20", port: 502, swapBytes: false, swapWords: false },
+    connection: {
+      host: "192.168.1.20",
+      port: 502,
+      swap_bytes: false,
+      swap_words: false,
+    },
     read: { index: 0, channels: {} },
     write: { channels: {} },
   },

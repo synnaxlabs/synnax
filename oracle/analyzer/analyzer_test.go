@@ -1973,6 +1973,147 @@ Node union on variant {
 				}
 			`),
 		)
+
+		Describe("References", func() {
+			typePattern := func(table *resolution.Table, name string) string {
+				return *validation.TypeRules(
+					[]resolution.Type{table.MustGet(name)},
+				).Pattern
+			}
+
+			It(
+				"Should expand a reference into the unanchored pattern as a group",
+				func() {
+					table, diag := Analyze(`
+					Digit = string { @validate pattern "^[0-9]$" }
+					Code = string { @validate pattern "^{Digit}{2,3}$" }
+				`, "test", loader)
+					Expect(diag.Ok()).To(BeTrue(), diag.String())
+					Expect(
+						typePattern(table, "test.Code"),
+					).To(Equal("^(?:[0-9]){2,3}$"))
+				},
+			)
+
+			It("Should expand a reference declared later in the file", func() {
+				table, diag := Analyze(`
+					Host = string { @validate pattern "^([a-z]+|{IP})$" }
+					IP = string { @validate pattern "^[0-9.]+$" }
+				`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(typePattern(table, "test.Host")).To(
+					Equal("^([a-z]+|(?:[0-9.]+))$"),
+				)
+			})
+
+			It("Should expand references through other references", func() {
+				table, diag := Analyze(`
+					A = string { @validate pattern "^a$" }
+					B = string { @validate pattern "^{A}b$" }
+					C = string { @validate pattern "^{B}c$" }
+				`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(typePattern(table, "test.C")).To(Equal("^(?:(?:a)b)c$"))
+			})
+
+			It("Should take the pattern of an alias target", func() {
+				table, diag := Analyze(`
+					Lower = string { @validate pattern "^[a-z]+$" }
+					Name = Lower { @validate max_length 8 }
+					Pair = string { @validate pattern "^{Name}={Name}$" }
+				`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(typePattern(table, "test.Pair")).To(
+					Equal("^(?:[a-z]+)=(?:[a-z]+)$"),
+				)
+			})
+
+			It("Should expand references in field and @go pattern rules", func() {
+				table, diag := Analyze(`
+					Lower = string { @validate pattern "^[a-z]+$" }
+					Entry struct {
+						a string { @validate pattern "^{Lower}!$" }
+						b string { @go validate pattern "^{Lower}?$" }
+					}
+				`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				form, ok := table.MustGet("test.Entry").Form.(resolution.StructForm)
+				Expect(ok).To(BeTrue())
+				fields := form.Fields
+				Expect(*validation.Parse(
+					findField(fields, "a").Domains["validate"],
+				).Pattern).To(Equal("^(?:[a-z]+)!$"))
+				Expect(
+					validation.Matches(findField(fields, "b").Domains, "go").Pattern,
+				).
+					To(Equal("^(?:[a-z]+)?$"))
+			})
+
+			It("Should keep repeats, escaped braces, and an escaped final $", func() {
+				table, diag := Analyze(`
+					Cost = string { @validate pattern "^[0-9]+\\$$" }
+					Entry = string { @validate pattern "^\\{x\\}{Cost}{1,2}$" }
+				`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				Expect(typePattern(table, "test.Entry")).To(
+					Equal(`^\{x\}(?:[0-9]+\$){1,2}$`),
+				)
+			})
+
+			It("Should not expand escapes with braces or character classes", func() {
+				table, diag := Analyze(`
+					A = string { @validate pattern "^a$" }
+					Entry struct {
+						value string { @go validate pattern "^\\p{Greek}[{A}]\\d{A}$" }
+					}
+				`, "test", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				form, ok := table.MustGet("test.Entry").Form.(resolution.StructForm)
+				Expect(ok).To(BeTrue())
+				Expect(validation.Matches(form.Fields[0].Domains, "go").Pattern).
+					To(Equal(`^\p{Greek}[{A}]\d(?:a)$`))
+			})
+
+			DescribeTable(
+				"Should reject a reference to a pattern that is not one anchored match",
+				func(pattern string) {
+					_, diag := Analyze(`
+						A = string { @validate pattern "`+pattern+`" }
+						B = string { @validate pattern "^x{A}$" }
+					`, "test", loader)
+					Expect(diag.Ok()).To(BeFalse())
+					Expect(diag.String()).To(ContainSubstring(
+						"test.B has a pattern that references A, " +
+							"whose pattern is not one ^...$ match",
+					))
+				},
+				Entry("anchored at the start only", "^a"),
+				Entry("not anchored", "a"),
+				Entry("anchored per branch", "^$|^a$"),
+				Entry("a top-level alternation", "^a|b$"),
+			)
+
+			DescribeTable(
+				"Should reject a reference that does not name a pattern in the file",
+				func(source, want string) {
+					_, diag := Analyze(source, "test", loader)
+					Expect(diag.Ok()).To(BeFalse())
+					Expect(diag.String()).To(ContainSubstring(want))
+				},
+				Entry("an undeclared name", `
+					Code = string { @validate pattern "^{Digit}$" }
+				`, "test.Code has a pattern that references Digit, "+
+					"which this file does not declare"),
+				Entry("a type with no pattern", `
+					Digit = string { @validate max_length 1 }
+					Code = string { @validate pattern "^{Digit}$" }
+				`, "test.Code has a pattern that references Digit, which has no pattern"),
+				Entry("a cycle", `
+					A = string { @validate pattern "^{B}$" }
+					B = string { @validate pattern "^{A}$" }
+				`, "has a pattern that references itself"),
+			)
+		})
 	})
 
 	Describe("Length rules", func() {

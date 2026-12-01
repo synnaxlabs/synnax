@@ -192,6 +192,21 @@ var _ = Describe("Upgrade repair", func() {
 		}))
 	})
 
+	DescribeTable("Should lower a shipped read rate above the maximum",
+		func(ctx SpecContext, rate, want float64) {
+			data := msgpack.EncodedJSON{
+				"device":    dev,
+				"rate":      rate,
+				"endpoints": []any{},
+			}
+			normalized := MustSucceed(svc.Read.Normalize(ctx, db, 2, data))
+			Expect(normalized["rate"]).To(BeNumerically("==", want))
+		},
+		Entry("below the maximum", 20.0, 20.0),
+		Entry("at the maximum", 10000.0, 10000.0),
+		Entry("above the maximum", 50000.0, 10000.0),
+	)
+
 	It("Should set aside a query in the path that repeats a name",
 		func(ctx SpecContext) {
 			data := shipped(map[string]any{"path": "/cmd?a=1&a=2"})

@@ -212,8 +212,8 @@ export interface ControllerParams<
   onStreamDown: (callback: () => void) => destructor.Destructor;
   reduce: Reducer<State, Action>;
   /** Sends dispatches to the Core. Supplied by the caller so the controller stays free
-   *  of network concerns. */
-  send: SendDispatch<Key, Action>;
+   *  of network concerns. Omit it for documents that take no dispatches. */
+  send?: SendDispatch<Key, Action>;
   /**
    * Converts an action that a caller dispatches or adds to a transaction into the form
    * the Core stores, against the cached doc that the actions before it produce. Undo
@@ -333,10 +333,10 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   private readonly params: Required<
     Omit<
       ControllerParams<Key, State, Action>,
-      "store" | "onEpoch" | "onStreamDown" | "encode"
+      "store" | "onEpoch" | "onStreamDown" | "encode" | "send"
     >
   > &
-    Pick<ControllerParams<Key, State, Action>, "encode">;
+    Pick<ControllerParams<Key, State, Action>, "encode" | "send">;
   // lastAppliedSeq tracks the highest broadcast sequence number applied for each key.
   // Echoes whose seq does not exceed this are stale and are dropped. A seq of 0 is
   // "unstamped" and always applies.
@@ -541,7 +541,9 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         // A remake after a failed send can leave a batch with nothing to send.
         if (entry.actions.length > 0) {
           entry.epoch = this.epoch;
-          const added = await this.params.send(key, entry.actions, entry.dispatchKey);
+          const { send } = this.params;
+          if (send == null) throw new Error("these documents take no dispatches");
+          const added = await send(key, entry.actions, entry.dispatchKey);
           this.accept(key, entry.dispatchKey, added);
         }
         batch.members.forEach(({ result }) => result.resolve());

@@ -76,7 +76,12 @@ func newIndexes() indexes {
 					e.Variant = v2
 				}
 			},
-			Retarget: func(e *Certificate, to map[secret.Key]secret.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Certificate,
+				to map[secret.Key]secret.Key,
+			) error {
 				switch v3 := e.Variant.(type) {
 				case StoredCertificate:
 					if v3.PrivateKey != nil {
@@ -86,6 +91,7 @@ func newIndexes() indexes {
 					}
 					e.Variant = v3
 				}
+				return nil
 			},
 		}),
 		rack: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Certificate, rack.Key]{
@@ -101,7 +107,12 @@ func newIndexes() indexes {
 				}
 				return targets
 			},
-			Retarget: func(e *Certificate, to map[rack.Key]rack.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Certificate,
+				to map[rack.Key]rack.Key,
+			) error {
 				switch v2 := e.Variant.(type) {
 				case FileCertificate:
 					if t, ok := to[v2.Rack]; ok {
@@ -109,6 +120,7 @@ func newIndexes() indexes {
 					}
 					e.Variant = v2
 				}
+				return nil
 			},
 		}),
 		search: gorp.NewSearchIndex[Key, Certificate](

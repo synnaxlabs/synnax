@@ -69,12 +69,18 @@ func newIndexes() indexes {
 				return []group.Key{*e.Group}
 			},
 			Detach: func(e *LinePlot, _ group.Key) { e.Group = nil },
-			Retarget: func(e *LinePlot, to map[group.Key]group.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *LinePlot,
+				to map[group.Key]group.Key,
+			) error {
 				if e.Group != nil {
 					if t, ok := to[*e.Group]; ok {
 						*e.Group = t
 					}
 				}
+				return nil
 			},
 		}),
 		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, LinePlot, project.Key]{
@@ -88,12 +94,18 @@ func newIndexes() indexes {
 				}
 				return []project.Key{*e.Project}
 			},
-			Retarget: func(e *LinePlot, to map[project.Key]project.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *LinePlot,
+				to map[project.Key]project.Key,
+			) error {
 				if e.Project != nil {
 					if t, ok := to[*e.Project]; ok {
 						*e.Project = t
 					}
 				}
+				return nil
 			},
 		}),
 		rangesColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, LinePlot, color.Key]{
@@ -174,7 +186,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *LinePlot, to map[color.Key]color.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *LinePlot,
+				to map[color.Key]color.Key,
+			) error {
 				for i13 := range e.Ranges {
 					switch v14 := e.Ranges[i13].Variant.(type) {
 					case ranger.KeyRef:
@@ -201,6 +218,7 @@ func newIndexes() indexes {
 						e.Ranges[i13].Variant = v14
 					}
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,
@@ -278,7 +296,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *LinePlot, to map[color.Key]color.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *LinePlot,
+				to map[color.Key]color.Key,
+			) error {
 				for i7 := range e.Lines {
 					if e.Lines[i7].Color != nil {
 						switch v8 := e.Lines[i7].Color.Variant.(type) {
@@ -290,6 +313,7 @@ func newIndexes() indexes {
 						}
 					}
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,
@@ -356,7 +380,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *LinePlot, to map[color.Key]color.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *LinePlot,
+				to map[color.Key]color.Key,
+			) error {
 				for i7 := range e.Rules {
 					if e.Rules[i7].Color != nil {
 						switch v8 := e.Rules[i7].Color.Variant.(type) {
@@ -368,6 +397,7 @@ func newIndexes() indexes {
 						}
 					}
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,

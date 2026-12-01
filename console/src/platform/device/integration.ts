@@ -71,7 +71,8 @@ export interface Hardware extends Integration {
   Configure: ComponentType<ConfigureProps>;
   /**
    * Returns where a found device is in the words of the user, such as "Ethernet 2, slot
-   * 3". Without it, the find view shows the location of the device.
+   * 3". The device holds its properties in the form that the Core stores them in.
+   * Without it, the find view shows the location of the device.
    */
   formatLocation?: (device: device.Device) => string;
   /**
