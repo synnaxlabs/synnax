@@ -668,8 +668,9 @@ var _ = Describe("Streamer", Ordered, func() {
 			})).To(Succeed())
 			keys := []channel.Key{indexCh.Key(), dataCh1.Key(), dataCh2.Key()}
 			w := MustOpen(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start: telem.SecondTS,
-				Keys:  keys,
+				Start:          telem.SecondTS,
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 			s := MustSucceed(streamerSvc.New(ctx, streamer.Config{
 				Keys:        []channel.Key{calculation.Key()},

@@ -61,8 +61,9 @@ var _ = Describe("Time filter", func() {
 			} {
 				keys := channel.Keys{idx.Key(), data}
 				w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-					Start: start,
-					Keys:  keys,
+					Start:          start,
+					Keys:           keys,
+					ControlSubject: testSubject,
 				}))
 				s := start / telem.SecondTS
 				Expect(w.Write(frame.NewMulti(keys, []telem.Series{

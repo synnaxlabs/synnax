@@ -61,8 +61,9 @@ var _ = Describe("Read time", func() {
 		write := func(data channel.Key, start telem.TimeStamp) {
 			keys := channel.Keys{idx.Key(), data}
 			w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start: start,
-				Keys:  keys,
+				Start:          start,
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 			s := start / telem.SecondTS
 			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
@@ -124,8 +125,9 @@ var _ = Describe("Read time", func() {
 		}
 		keys := channel.Keys{index.Key(), data.Key()}
 		w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-			Start: stamps[0],
-			Keys:  keys,
+			Start:          stamps[0],
+			Keys:           keys,
+			ControlSubject: testSubject,
 		}))
 		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 			telem.NewSeries(stamps),
@@ -270,8 +272,9 @@ var _ = Describe("Read time", func() {
 			})).To(Succeed())
 			keys := channel.Keys{other.Key(), data.Key()}
 			w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-				Start: 20 * telem.SecondTS,
-				Keys:  keys,
+				Start:          20 * telem.SecondTS,
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 				telem.NewSeriesSecondsTSV(20, 21, 22),
@@ -327,8 +330,9 @@ var _ = Describe("Read time", func() {
 			) {
 				keys := channel.Keys{idx.Key(), data}
 				w := MustSucceed(node.Framer.OpenWriter(ctx, framer.WriterConfig{
-					Start: start,
-					Keys:  keys,
+					Start:          start,
+					Keys:           keys,
+					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frame.NewMulti(keys, []telem.Series{ts, values}))).
 					To(BeTrue())

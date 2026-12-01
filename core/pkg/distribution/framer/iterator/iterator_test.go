@@ -297,9 +297,10 @@ var _ = Describe("Time", func() {
 		}}))[0]
 		keys := channel.Keys{index.Key(), data.Key()}
 		w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
-			Keys:  keys,
-			Start: 10 * telem.SecondTS,
-			Sync:  new(true),
+			Keys:           keys,
+			Start:          10 * telem.SecondTS,
+			Sync:           new(true),
+			ControlSubject: testSubject,
 		}))
 		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 			telem.NewSeriesSecondsTSV(10, 11, 12),

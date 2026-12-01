@@ -1153,8 +1153,9 @@ var _ = Describe("Framer", func() {
 			GinkgoHelper()
 			keys := channel.Keys{index.Key(), data.Key()}
 			w := MustSucceed(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
-				Start: start,
-				Keys:  keys,
+				Start:          start,
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 				telem.NewSeries([]telem.TimeStamp{start, start + telem.SecondTS}),
