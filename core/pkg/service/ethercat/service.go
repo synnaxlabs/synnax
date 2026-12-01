@@ -52,6 +52,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Device *device.Service
+	// Legacy holds the slaves that open moves into the master and slave tables, before
+	// the config stores open. Nil leaves the legacy slaves in place.
+	//
+	// [OPTIONAL]
+	Legacy *device.Service
 	alamos.Instrumentation
 }
 
@@ -63,6 +68,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Device = override.Nil(c.Device, other.Device)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Signals = override.Nil(c.Signals, other.Signals)
+	c.Legacy = override.Nil(c.Legacy, other.Legacy)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
@@ -119,6 +125,16 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.Slaves) {
 		return nil, err
+	}
+	if cfg.Legacy != nil {
+		if err = gorp.Migrate(ctx, gorp.MigrateConfig{
+			Instrumentation: cfg.Instrumentation,
+			DB:              cfg.DB,
+			Namespace:       "ethercat_cutover",
+			Migrations:      []gorp.Migration{s.legacyMigration(cfg)},
+		}); !ok(err, nil) {
+			return nil, err
+		}
 	}
 	if s.Read, err = config.OpenService(
 		ctx, config.ServiceConfig[ReadConfig]{

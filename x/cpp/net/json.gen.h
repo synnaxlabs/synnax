@@ -41,6 +41,8 @@ inline Address Address::parse(x::json::Parser parser) {
             "host",
             "Host must be a hostname or an IP address, with no scheme, port, path, or brackets"
         );
+    if (result.port.has_value() && !parser.field_has_err("port") && *result.port < 1)
+        parser.field_err("port", "must be greater than or equal to 1");
     return result;
 }
 

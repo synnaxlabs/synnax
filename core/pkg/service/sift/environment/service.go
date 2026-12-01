@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
+	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/validate"
@@ -157,6 +158,11 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		table:      s.table,
 		dispatcher: s.state.Dispatcher(),
 	}
+}
+
+// Observe returns an observable that notifies callers of changes to environments.
+func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, Environment]] {
+	return s.table.Observe()
 }
 
 // NewRetrieve opens a query over the stored environments.

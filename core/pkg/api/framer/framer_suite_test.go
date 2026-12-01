@@ -94,6 +94,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		},
 		SecretsKey: secret.NewEncryptionKey(),
 	}))
+	StartRun(svc.Framer.Run)
 	framerSvc = svc.Framer
 	channelSvc = svc.Channel
 	creator = calctestutil.Creator{DB: db, Channel: channelSvc}

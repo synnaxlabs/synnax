@@ -624,6 +624,47 @@ var _ = Describe("Layer", func() {
 				Count(ctx, db))).To(Equal(1))
 		})
 
+		It("Should create an enumeration and an ICD that links its entries in one "+
+			"batch", func(ctx SpecContext) {
+			u := newUser(ctx, resource.TypeEnumeration, resource.TypeICD)
+			key := uuid.New()
+			field := icd.JSONField{Variant: icd.FloatJSONField{
+				JSONBaseField: icd.JSONBaseField{
+					Key:     uuid.New(),
+					Name:    "valve",
+					Scale:   1,
+					Pointer: "/valve",
+				},
+				States: &icd.States{
+					Enumeration: key,
+					Words:       []icd.Word{{Text: "OPEN", Entry: "open"}},
+				},
+			}}
+			ic := icd.ICD{
+				Key:  uuid.New(),
+				Name: "Valves",
+				Messages: []icd.Message{{
+					Key:  uuid.New(),
+					Name: "Status",
+					Payload: icd.Payload{
+						Variant: icd.JSONPayload{Fields: []icd.JSONField{field}},
+					},
+				}},
+			}
+			icdJSON := string(MustSucceed(json.Codec.Encode(ic)))
+			MustSucceed(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
+				{"endpoint": "/enumeration/create", "payload": {"enumerations": [{
+					"key": %q,
+					"name": "Valve states",
+					"entries": [{"key": "open", "value": 1, "name": "Open"}]
+				}]}},
+				{"endpoint": "/icd/create", "payload": {"icds": [%s]}}
+			]}`, key, icdJSON)))
+			Expect(MustSucceed(svc.ICD.NewRetrieve().
+				Where(icd.MatchKeys(ic.Key)).
+				Count(ctx, db))).To(Equal(1))
+		})
+
 		It("Should commit no enumeration when a later request fails", func(
 			ctx SpecContext,
 		) {

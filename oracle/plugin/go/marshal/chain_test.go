@@ -229,6 +229,7 @@ Log struct {
 		table, diag := analyzer.Analyze(
 			[]string{"schemas/x/color", "schemas/synnax/log"},
 			loader,
+			nil,
 		)
 		Expect(diag.Ok()).To(BeTrue(), diag.String())
 		req := &plugin.Request{
@@ -317,6 +318,7 @@ Log struct {
 		table, diag := analyzer.Analyze(
 			[]string{"schemas/x/color", "schemas/synnax/log"},
 			loader,
+			nil,
 		)
 		Expect(diag.Ok()).To(BeTrue(), diag.String())
 		req := &plugin.Request{
@@ -438,6 +440,7 @@ Log struct {
 		table, diag := analyzer.Analyze(
 			[]string{"schemas/x/color", "schemas/synnax/log"},
 			loader,
+			nil,
 		)
 		Expect(diag.Ok()).To(BeTrue(), diag.String())
 		resp := MustSucceed(marshal.New(marshal.Options{
@@ -551,6 +554,7 @@ Log struct {
 					"schemas/synnax/log",
 				},
 				loader,
+				nil,
 			)
 			Expect(diag.Ok()).To(BeTrue(), diag.String())
 			resp := MustSucceed(marshal.New(marshal.Options{
@@ -697,6 +701,7 @@ func pinRequest(frozen bool) *plugin.Request {
 	table, diag := analyzer.Analyze(
 		[]string{"schemas/x/color", "schemas/synnax/log"},
 		loader,
+		nil,
 	)
 	Expect(diag.Ok()).To(BeTrue(), diag.String())
 	return &plugin.Request{

@@ -316,6 +316,7 @@ Log struct {
 		table, diag := analyzer.Analyze(
 			[]string{"schemas/synnax/channel", "schemas/synnax/log"},
 			loader,
+			nil,
 		)
 		Expect(diag.Ok()).To(BeTrue(), diag.String())
 		req = &plugin.Request{
@@ -391,7 +392,7 @@ Channel struct {
 `)
 		chains := MustSucceed(versions.Discover(root))
 		loader := analyzer.NewStandardFileLoader(root)
-		table, diag := analyzer.Analyze([]string{"schemas/synnax/channel"}, loader)
+		table, diag := analyzer.Analyze([]string{"schemas/synnax/channel"}, loader, nil)
 		Expect(diag.Ok()).To(BeTrue(), diag.String())
 		req := &plugin.Request{
 			Resolutions: table,
@@ -898,6 +899,7 @@ Log struct {
 		table, diag := analyzer.Analyze(
 			[]string{"schemas/x/color", "schemas/synnax/log"},
 			loader,
+			nil,
 		)
 		Expect(diag.Ok()).To(BeTrue(), diag.String())
 		req = &plugin.Request{
@@ -1057,6 +1059,7 @@ func pinRequest(frozen bool) *plugin.Request {
 	table, diag := analyzer.Analyze(
 		[]string{"schemas/x/color", "schemas/synnax/log"},
 		loader,
+		nil,
 	)
 	Expect(diag.Ok()).To(BeTrue(), diag.String())
 	return &plugin.Request{
@@ -1154,7 +1157,7 @@ Doc struct {
 		}
 		chains := MustSucceed(versions.Discover(root))
 		loader := analyzer.NewStandardFileLoader(root)
-		table, diag := analyzer.Analyze([]string{"schemas/synnax/doc"}, loader)
+		table, diag := analyzer.Analyze([]string{"schemas/synnax/doc"}, loader, nil)
 		Expect(diag.Ok()).To(BeTrue(), diag.String())
 		resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(
 			&plugin.Request{
@@ -1186,6 +1189,7 @@ var _ = Describe("Frozen enum that the live file omits", func() {
 		loader := analyzer.NewStandardFileLoader(root)
 		table, diag := analyzer.Analyze(
 			[]string{"schemas/synnax/doc"}, loader,
+			nil,
 		)
 		Expect(diag.Ok()).To(BeTrue(), diag.String())
 		return MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(
@@ -1299,6 +1303,7 @@ Doc struct {
 		loader := analyzer.NewStandardFileLoader(root)
 		table, diag := analyzer.Analyze(
 			[]string{"schemas/synnax/doc"}, loader,
+			nil,
 		)
 		Expect(diag.Ok()).To(BeTrue(), diag.String())
 		resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(
@@ -1413,6 +1418,7 @@ Job struct {
 			table, diag := analyzer.Analyze(
 				[]string{"schemas/synnax/doc", "schemas/synnax/job"},
 				loader,
+				nil,
 			)
 			Expect(diag.Ok()).To(BeTrue(), diag.String())
 			resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(
@@ -1569,6 +1575,7 @@ Doc struct {
 		table, diag := analyzer.Analyze(
 			[]string{"schemas/x/color", "schemas/synnax/doc"},
 			loader,
+			nil,
 		)
 		Expect(diag.Ok()).To(BeTrue(), diag.String())
 		resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(
@@ -1792,6 +1799,7 @@ Doc struct {
 		table, diag := analyzer.Analyze(
 			[]string{"schemas/x/color", "schemas/synnax/doc"},
 			loader,
+			nil,
 		)
 		Expect(diag.Ok()).To(BeTrue(), diag.String())
 		resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(
@@ -1892,6 +1900,7 @@ Doc struct {
 		table, diag := analyzer.Analyze(
 			[]string{"schemas/x/color", "schemas/synnax/doc"},
 			loader,
+			nil,
 		)
 		Expect(diag.Ok()).To(BeTrue(), diag.String())
 		return MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(
@@ -2051,6 +2060,7 @@ Doc struct {
 			table, diag := analyzer.Analyze(
 				[]string{"schemas/x/color", "schemas/synnax/doc"},
 				loader,
+				nil,
 			)
 			Expect(diag.Ok()).To(BeTrue(), diag.String())
 			resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(
@@ -2095,7 +2105,7 @@ var _ = Describe("Minting on top of a version", func() {
 		}
 		chains := MustSucceed(versions.Discover(root))
 		loader := analyzer.NewStandardFileLoader(root)
-		table, diag := analyzer.Analyze(live, loader)
+		table, diag := analyzer.Analyze(live, loader, nil)
 		Expect(diag.Ok()).To(BeTrue(), diag.String())
 		return MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(
 			&plugin.Request{

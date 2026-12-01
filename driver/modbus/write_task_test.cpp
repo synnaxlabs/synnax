@@ -797,7 +797,7 @@ TEST_F(ModbusWriteTest, testRegisterBitOverlaps) {
     EXPECT_EQ(errors[1]["path"], "channels.4.bit");
     EXPECT_EQ(errors[1]["message"], "another channel writes this bit of the register");
     EXPECT_EQ(errors[2]["path"], "channels.5.bit");
-    EXPECT_EQ(errors[2]["message"], "must be from 0 to 15");
+    EXPECT_EQ(errors[2]["message"], "must be less than or equal to 15");
 }
 
 /// @brief it should set one bit of a holding register and keep its other bits.

@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import base64
 import json
 import threading
 import urllib.error
@@ -14,14 +15,21 @@ import urllib.request
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-import jwt
 import pytest
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import padding
 
 from conftest import APP_ID, HOUR, NOW, Clock, Server, github as connect, key
 from github import API, REPO, GitHub, send
 
 RUNNERS = f"{API}/repos/{REPO}/actions/runners"
 RUNNER = "ubuntu-build-bot-i-0aaa"
+# The base64url of {"alg":"RS256","typ":"JWT"}, as PyJWT encodes it.
+RS256_HEADER = "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9"
+
+
+def decode(segment: str) -> bytes:
+    return base64.urlsafe_b64decode(segment + "=" * (-len(segment) % 4))
 
 
 @pytest.fixture
@@ -56,13 +64,16 @@ class TestCall:
         github.call("/actions/runners")
         for i in (0, 1):
             app = server.auth(i).removeprefix("Bearer ")
-            claims = jwt.decode(
-                app,
-                key().public_key(),
-                algorithms=["RS256"],
-                options={"verify_exp": False, "verify_iat": False},
+            header, claims, signature = app.split(".")
+            assert header == RS256_HEADER
+            assert "=" not in app
+            key().public_key().verify(
+                decode(signature),
+                f"{header}.{claims}".encode(),
+                padding.PKCS1v15(),
+                hashes.SHA256(),
             )
-            assert claims == {
+            assert json.loads(decode(claims)) == {
                 "iss": APP_ID,
                 "iat": int(NOW) - 60,
                 "exp": int(NOW) + 9 * 60,

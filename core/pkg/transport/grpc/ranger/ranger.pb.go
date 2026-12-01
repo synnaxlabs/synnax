@@ -33,50 +33,6 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-type DeleteRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Keys          []string               `protobuf:"bytes,1,rep,name=keys,proto3" json:"keys,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *DeleteRequest) Reset() {
-	*x = DeleteRequest{}
-	mi := &file_core_pkg_transport_grpc_ranger_ranger_proto_msgTypes[0]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *DeleteRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*DeleteRequest) ProtoMessage() {}
-
-func (x *DeleteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_ranger_ranger_proto_msgTypes[0]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use DeleteRequest.ProtoReflect.Descriptor instead.
-func (*DeleteRequest) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_ranger_ranger_proto_rawDescGZIP(), []int{0}
-}
-
-func (x *DeleteRequest) GetKeys() []string {
-	if x != nil {
-		return x.Keys
-	}
-	return nil
-}
-
 type CreateRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Ranges        []*pb.Range            `protobuf:"bytes,1,rep,name=ranges,proto3" json:"ranges,omitempty"`
@@ -86,7 +42,7 @@ type CreateRequest struct {
 
 func (x *CreateRequest) Reset() {
 	*x = CreateRequest{}
-	mi := &file_core_pkg_transport_grpc_ranger_ranger_proto_msgTypes[1]
+	mi := &file_core_pkg_transport_grpc_ranger_ranger_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -98,7 +54,7 @@ func (x *CreateRequest) String() string {
 func (*CreateRequest) ProtoMessage() {}
 
 func (x *CreateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_ranger_ranger_proto_msgTypes[1]
+	mi := &file_core_pkg_transport_grpc_ranger_ranger_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -111,7 +67,7 @@ func (x *CreateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateRequest.ProtoReflect.Descriptor instead.
 func (*CreateRequest) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_ranger_ranger_proto_rawDescGZIP(), []int{1}
+	return file_core_pkg_transport_grpc_ranger_ranger_proto_rawDescGZIP(), []int{0}
 }
 
 func (x *CreateRequest) GetRanges() []*pb.Range {
@@ -130,7 +86,7 @@ type CreateResponse struct {
 
 func (x *CreateResponse) Reset() {
 	*x = CreateResponse{}
-	mi := &file_core_pkg_transport_grpc_ranger_ranger_proto_msgTypes[2]
+	mi := &file_core_pkg_transport_grpc_ranger_ranger_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -142,7 +98,7 @@ func (x *CreateResponse) String() string {
 func (*CreateResponse) ProtoMessage() {}
 
 func (x *CreateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_ranger_ranger_proto_msgTypes[2]
+	mi := &file_core_pkg_transport_grpc_ranger_ranger_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -155,7 +111,7 @@ func (x *CreateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateResponse.ProtoReflect.Descriptor instead.
 func (*CreateResponse) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_ranger_ranger_proto_rawDescGZIP(), []int{2}
+	return file_core_pkg_transport_grpc_ranger_ranger_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *CreateResponse) GetRanges() []*pb.Range {
@@ -174,7 +130,7 @@ type RetrieveRequest struct {
 
 func (x *RetrieveRequest) Reset() {
 	*x = RetrieveRequest{}
-	mi := &file_core_pkg_transport_grpc_ranger_ranger_proto_msgTypes[3]
+	mi := &file_core_pkg_transport_grpc_ranger_ranger_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -186,7 +142,7 @@ func (x *RetrieveRequest) String() string {
 func (*RetrieveRequest) ProtoMessage() {}
 
 func (x *RetrieveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_ranger_ranger_proto_msgTypes[3]
+	mi := &file_core_pkg_transport_grpc_ranger_ranger_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -199,7 +155,7 @@ func (x *RetrieveRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetrieveRequest.ProtoReflect.Descriptor instead.
 func (*RetrieveRequest) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_ranger_ranger_proto_rawDescGZIP(), []int{3}
+	return file_core_pkg_transport_grpc_ranger_ranger_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *RetrieveRequest) GetRequest() *pb1.RetrieveRequest {
@@ -223,7 +179,7 @@ type DispatchRequest struct {
 
 func (x *DispatchRequest) Reset() {
 	*x = DispatchRequest{}
-	mi := &file_core_pkg_transport_grpc_ranger_ranger_proto_msgTypes[4]
+	mi := &file_core_pkg_transport_grpc_ranger_ranger_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -235,7 +191,7 @@ func (x *DispatchRequest) String() string {
 func (*DispatchRequest) ProtoMessage() {}
 
 func (x *DispatchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_ranger_ranger_proto_msgTypes[4]
+	mi := &file_core_pkg_transport_grpc_ranger_ranger_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -248,7 +204,7 @@ func (x *DispatchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DispatchRequest.ProtoReflect.Descriptor instead.
 func (*DispatchRequest) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_ranger_ranger_proto_rawDescGZIP(), []int{4}
+	return file_core_pkg_transport_grpc_ranger_ranger_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *DispatchRequest) GetKey() string {
@@ -276,9 +232,7 @@ var File_core_pkg_transport_grpc_ranger_ranger_proto protoreflect.FileDescriptor
 
 const file_core_pkg_transport_grpc_ranger_ranger_proto_rawDesc = "" +
 	"\n" +
-	"+core/pkg/transport/grpc/ranger/ranger.proto\x12\vgrpc.ranger\x1a#core/pkg/api/ranger/pb/ranger.proto\x1a'core/pkg/service/ranger/pb/ranger.proto\x1a\x1bgoogle/protobuf/empty.proto\"#\n" +
-	"\rDeleteRequest\x12\x12\n" +
-	"\x04keys\x18\x01 \x03(\tR\x04keys\"A\n" +
+	"+core/pkg/transport/grpc/ranger/ranger.proto\x12\vgrpc.ranger\x1a#core/pkg/api/ranger/pb/ranger.proto\x1a'core/pkg/service/ranger/pb/ranger.proto\x1a\x1bgoogle/protobuf/empty.proto\"A\n" +
 	"\rCreateRequest\x120\n" +
 	"\x06ranges\x18\x01 \x03(\v2\x18.service.ranger.pb.RangeR\x06ranges\"B\n" +
 	"\x0eCreateResponse\x120\n" +
@@ -292,9 +246,7 @@ const file_core_pkg_transport_grpc_ranger_ranger_proto_rawDesc = "" +
 	"\x12RangeCreateService\x12A\n" +
 	"\x04Exec\x12\x1a.grpc.ranger.CreateRequest\x1a\x1b.grpc.ranger.CreateResponse\"\x002_\n" +
 	"\x14RangeRetrieveService\x12G\n" +
-	"\x04Exec\x12\x1c.grpc.ranger.RetrieveRequest\x1a\x1f.api.ranger.pb.RetrieveResponse\"\x002R\n" +
-	"\x12RangeDeleteService\x12<\n" +
-	"\x04Exec\x12\x1a.grpc.ranger.DeleteRequest\x1a\x16.google.protobuf.Empty\"\x002V\n" +
+	"\x04Exec\x12\x1c.grpc.ranger.RetrieveRequest\x1a\x1f.api.ranger.pb.RetrieveResponse\"\x002V\n" +
 	"\x14RangeDispatchService\x12>\n" +
 	"\x04Exec\x12\x1c.grpc.ranger.DispatchRequest\x1a\x16.google.protobuf.Empty\"\x00B\xa3\x01\n" +
 	"\x0fcom.grpc.rangerB\vRangerProtoP\x01Z6github.com/synnaxlabs/synnax/pkg/transport/grpc/ranger\xa2\x02\x03GRX\xaa\x02\vGrpc.Ranger\xca\x02\vGrpc\\Ranger\xe2\x02\x17Grpc\\Ranger\\GPBMetadata\xea\x02\fGrpc::Rangerb\x06proto3"
@@ -311,32 +263,29 @@ func file_core_pkg_transport_grpc_ranger_ranger_proto_rawDescGZIP() []byte {
 	return file_core_pkg_transport_grpc_ranger_ranger_proto_rawDescData
 }
 
-var file_core_pkg_transport_grpc_ranger_ranger_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_core_pkg_transport_grpc_ranger_ranger_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_core_pkg_transport_grpc_ranger_ranger_proto_goTypes = []any{
-	(*DeleteRequest)(nil),        // 0: grpc.ranger.DeleteRequest
-	(*CreateRequest)(nil),        // 1: grpc.ranger.CreateRequest
-	(*CreateResponse)(nil),       // 2: grpc.ranger.CreateResponse
-	(*RetrieveRequest)(nil),      // 3: grpc.ranger.RetrieveRequest
-	(*DispatchRequest)(nil),      // 4: grpc.ranger.DispatchRequest
-	(*pb.Range)(nil),             // 5: service.ranger.pb.Range
-	(*pb1.RetrieveRequest)(nil),  // 6: api.ranger.pb.RetrieveRequest
-	(*pb1.RetrieveResponse)(nil), // 7: api.ranger.pb.RetrieveResponse
-	(*emptypb.Empty)(nil),        // 8: google.protobuf.Empty
+	(*CreateRequest)(nil),        // 0: grpc.ranger.CreateRequest
+	(*CreateResponse)(nil),       // 1: grpc.ranger.CreateResponse
+	(*RetrieveRequest)(nil),      // 2: grpc.ranger.RetrieveRequest
+	(*DispatchRequest)(nil),      // 3: grpc.ranger.DispatchRequest
+	(*pb.Range)(nil),             // 4: service.ranger.pb.Range
+	(*pb1.RetrieveRequest)(nil),  // 5: api.ranger.pb.RetrieveRequest
+	(*pb1.RetrieveResponse)(nil), // 6: api.ranger.pb.RetrieveResponse
+	(*emptypb.Empty)(nil),        // 7: google.protobuf.Empty
 }
 var file_core_pkg_transport_grpc_ranger_ranger_proto_depIdxs = []int32{
-	5, // 0: grpc.ranger.CreateRequest.ranges:type_name -> service.ranger.pb.Range
-	5, // 1: grpc.ranger.CreateResponse.ranges:type_name -> service.ranger.pb.Range
-	6, // 2: grpc.ranger.RetrieveRequest.request:type_name -> api.ranger.pb.RetrieveRequest
-	1, // 3: grpc.ranger.RangeCreateService.Exec:input_type -> grpc.ranger.CreateRequest
-	3, // 4: grpc.ranger.RangeRetrieveService.Exec:input_type -> grpc.ranger.RetrieveRequest
-	0, // 5: grpc.ranger.RangeDeleteService.Exec:input_type -> grpc.ranger.DeleteRequest
-	4, // 6: grpc.ranger.RangeDispatchService.Exec:input_type -> grpc.ranger.DispatchRequest
-	2, // 7: grpc.ranger.RangeCreateService.Exec:output_type -> grpc.ranger.CreateResponse
-	7, // 8: grpc.ranger.RangeRetrieveService.Exec:output_type -> api.ranger.pb.RetrieveResponse
-	8, // 9: grpc.ranger.RangeDeleteService.Exec:output_type -> google.protobuf.Empty
-	8, // 10: grpc.ranger.RangeDispatchService.Exec:output_type -> google.protobuf.Empty
-	7, // [7:11] is the sub-list for method output_type
-	3, // [3:7] is the sub-list for method input_type
+	4, // 0: grpc.ranger.CreateRequest.ranges:type_name -> service.ranger.pb.Range
+	4, // 1: grpc.ranger.CreateResponse.ranges:type_name -> service.ranger.pb.Range
+	5, // 2: grpc.ranger.RetrieveRequest.request:type_name -> api.ranger.pb.RetrieveRequest
+	0, // 3: grpc.ranger.RangeCreateService.Exec:input_type -> grpc.ranger.CreateRequest
+	2, // 4: grpc.ranger.RangeRetrieveService.Exec:input_type -> grpc.ranger.RetrieveRequest
+	3, // 5: grpc.ranger.RangeDispatchService.Exec:input_type -> grpc.ranger.DispatchRequest
+	1, // 6: grpc.ranger.RangeCreateService.Exec:output_type -> grpc.ranger.CreateResponse
+	6, // 7: grpc.ranger.RangeRetrieveService.Exec:output_type -> api.ranger.pb.RetrieveResponse
+	7, // 8: grpc.ranger.RangeDispatchService.Exec:output_type -> google.protobuf.Empty
+	6, // [6:9] is the sub-list for method output_type
+	3, // [3:6] is the sub-list for method input_type
 	3, // [3:3] is the sub-list for extension type_name
 	3, // [3:3] is the sub-list for extension extendee
 	0, // [0:3] is the sub-list for field type_name
@@ -353,9 +302,9 @@ func file_core_pkg_transport_grpc_ranger_ranger_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_transport_grpc_ranger_ranger_proto_rawDesc), len(file_core_pkg_transport_grpc_ranger_ranger_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   5,
+			NumMessages:   4,
 			NumExtensions: 0,
-			NumServices:   4,
+			NumServices:   3,
 		},
 		GoTypes:           file_core_pkg_transport_grpc_ranger_ranger_proto_goTypes,
 		DependencyIndexes: file_core_pkg_transport_grpc_ranger_ranger_proto_depIdxs,

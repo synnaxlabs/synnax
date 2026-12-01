@@ -795,7 +795,7 @@ describe("useLabels", () => {
     });
     const { result } = renderHook(() => Ranger.useLabels(rng.key), { wrapper });
     await waitFor(() => expect(keysOf(result.current)).toEqual([first.key]));
-    await client.labels.label(rng.resourceID, [second.key]);
+    await client.ranges.editLabels(rng.key, { added: [second.key] });
     await waitFor(() =>
       expect(keysOf(result.current)).toEqual([first.key, second.key].toSorted()),
     );
