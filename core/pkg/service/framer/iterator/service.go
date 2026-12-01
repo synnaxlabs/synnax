@@ -44,7 +44,8 @@ type Config struct {
 	Keys channel.Keys `json:"keys"`
 	// UntimedKeys are the keys among Keys whose samples the read needs with no time.
 	// Each frame holds the time series of each other key's clock, for the same
-	// alignments as the key's series.
+	// alignments as the key's series, unless Keys holds the clock. A requested clock
+	// sends each of its samples once, and they can come in another frame.
 	//
 	// [OPTIONAL]
 	UntimedKeys channel.Keys `json:"untimed_keys"`

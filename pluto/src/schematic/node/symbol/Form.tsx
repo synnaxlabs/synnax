@@ -267,7 +267,7 @@ const EnumerationFields = ({
   return (
     <>
       <Input.Item label="Enumeration" padHelpText={false}>
-        <NodeForm.EnumerationSelect
+        <Enumeration.Picker
           value={binding.enumeration}
           inherited={state.enumeration}
           onChange={(next) => onChange({ enumeration: next })}

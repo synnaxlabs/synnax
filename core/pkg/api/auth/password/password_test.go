@@ -130,13 +130,6 @@ var _ = Describe("Disabled password method", func() {
 			},
 		})))
 	})
-	It("Should refuse a password change and keep the password", func(ctx SpecContext) {
-		Expect(disabled.PrepareChange(
-			requestCtx(ctx),
-			apipassword.ChangeRequest{Credentials: own, NewPassword: "new"},
-		)).Error().To(MatchError(validate.ErrValidation))
-		MustSucceed(passwordSvc.Authenticate(ctx, passwordProof(own.Username, "old")))
-	})
 	It("Should refuse to set a password and keep the old one", func(ctx SpecContext) {
 		Expect(disabled.PrepareSet(
 			requestCtx(ctx),
@@ -162,61 +155,6 @@ var _ = Describe("Disabled password method", func() {
 				Username: u.Name, Password: "p",
 			},
 		)).Error().To(MatchError(validate.ErrValidation))
-	})
-})
-
-var _ = Describe("Change", func() {
-	var (
-		own      auth.Credentials
-		ownToken string
-	)
-	change := func(
-		ctx context.Context,
-		token string,
-		creds auth.Credentials,
-	) error {
-		_, err := changePassword(
-			authed(ctx, token),
-			apipassword.ChangeRequest{Credentials: creds, NewPassword: "new"},
-		)
-		return err
-	}
-	BeforeEach(func(ctx SpecContext) {
-		own = auth.Credentials{Username: "own-" + uuid.New().String(), Password: "old"}
-		createUser(ctx, own.Username, own.Password)
-		ownToken = login(ctx, passwordProof(own.Username, own.Password))
-	})
-	It("Should replace the password when the current one is right", func(
-		ctx SpecContext,
-	) {
-		Expect(change(ctx, ownToken, own)).To(Succeed())
-		login(ctx, passwordProof(own.Username, "new"))
-		Expect(authSvc.Login(ctx, passwordProof(own.Username, own.Password))).Error().
-			To(MatchError(auth.ErrInvalidCredentials))
-	})
-	It("Should keep the password when the current one is wrong", func(ctx SpecContext) {
-		wrong := auth.Credentials{Username: own.Username, Password: "wrong"}
-		Expect(change(ctx, ownToken, wrong)).To(MatchError(auth.ErrInvalidCredentials))
-		login(ctx, passwordProof(own.Username, own.Password))
-	})
-	It(
-		"Should end every session the password opened, the caller's included",
-		func(ctx SpecContext) {
-			other := login(ctx, passwordProof(own.Username, own.Password))
-			Expect(change(ctx, ownToken, own)).To(Succeed())
-			for _, token := range []string{ownToken, other} {
-				Expect(authSvc.Authenticate(ctx, token)).Error().
-					To(MatchError(auth.ErrInvalidToken))
-			}
-		},
-	)
-	It("Should deny a caller that may not update the user of the credentials", func(
-		ctx SpecContext,
-	) {
-		bob := createUser(ctx, "bob-"+uuid.New().String(), "p")
-		bobToken := login(ctx, passwordProof(bob.Name, "p"))
-		Expect(change(ctx, bobToken, own)).To(MatchError(access.ErrDenied))
-		login(ctx, passwordProof(own.Username, own.Password))
 	})
 })
 

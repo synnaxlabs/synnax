@@ -22,10 +22,8 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// stamper adds to each data response the time of each timed series, which it reads
-// from the series' clock over the series' time range. Each storage iterator moves
-// through its own samples, so the read leaves the clocks out of its storage keys
-// instead of reading them beside their data.
+// stamper adds to each data response the time of each timed series whose clock the read
+// does not request, which it reads from the clock over the series' time range.
 type stamper struct {
 	// clocks holds the readers of each clock that a timed key names.
 	clocks []clockReader

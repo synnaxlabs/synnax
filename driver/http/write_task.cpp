@@ -257,7 +257,8 @@ std::pair<std::vector<driver::icd::Writer>, x::errors::Error> build_writers(
         auto [writer, err] = driver::icd::Writer::create(
             *ep.message,
             *ic,
-            resources.channels
+            resources.channels,
+            resources.enumerations
         );
         if (err) return {std::vector<driver::icd::Writer>(), err.wrap(name)};
         writers.push_back(std::move(writer));
