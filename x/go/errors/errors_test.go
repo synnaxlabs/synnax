@@ -106,7 +106,26 @@ var _ = Describe("Is", func() {
 				Expect(wrapped).To(MatchError("wrapped cat: base"))
 			})
 		})
+
+		DescribeTable("Should keep only the cause of Wrapf for any verb",
+			func(verb string) {
+				wrapped := errors.Wrapf(errors.New("other"), "x: "+verb, base)
+				Expect(errors.Is(wrapped, base)).To(BeFalse())
+			},
+			Entry("%w", "%w"),
+			Entry("%v", "%v"),
+		)
 	})
+
+	DescribeTable("Newf should make only a %w argument the cause",
+		func(verb string, matches bool) {
+			base := errors.New("base")
+			Expect(errors.Is(errors.Newf("x: "+verb, base), base)).To(Equal(matches))
+		},
+		Entry("%w", "%w", true),
+		Entry("%v", "%v", false),
+		Entry("%s", "%s", false),
+	)
 
 	Describe("Mark", func() {
 		reference := errors.New("reference")
