@@ -83,6 +83,26 @@ var _ = Describe("HTTPSender", func() {
 		}))
 	})
 
+	It("Should replace invalid UTF-8 in the payload", func(ctx SpecContext) {
+		reply = `{"status":"success"}`
+		MustSucceed(sender.SendEvent(ctx, pd.Event{
+			RoutingKey: "rk",
+			Action:     "trigger",
+			Payload: &pd.Payload{
+				Summary:  "bad \xff byte",
+				Source:   "sensor",
+				Severity: "error",
+				Details:  map[string]any{"raw": "\xfe"},
+			},
+		}))
+		Expect(received).To(HaveKeyWithValue("payload", map[string]any{
+			"summary":        "bad � byte",
+			"source":         "sensor",
+			"severity":       "error",
+			"custom_details": map[string]any{"raw": "�"},
+		}))
+	})
+
 	It("Should omit an empty payload and dedup key", func(ctx SpecContext) {
 		reply = `{"status":"success"}`
 		MustSucceed(

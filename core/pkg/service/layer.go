@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"io/fs"
+	nethttp "net/http"
 	"os"
 	"slices"
 	"time"
@@ -1339,6 +1340,10 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Status:          l.Status,
 		Secret:          l.Secret,
+		Sender: pdruntime.HTTPSender{
+			URL:    pdruntime.EventsURL,
+			Client: nethttp.DefaultClient,
+		},
 	})
 	if !ok(err, nil) {
 		return nil, err

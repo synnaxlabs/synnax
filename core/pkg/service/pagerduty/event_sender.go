@@ -12,7 +12,7 @@ package pagerduty
 import (
 	"bytes"
 	"context"
-	"encoding/json/v2"
+	"encoding/json"
 	"io"
 	"net/http"
 
@@ -72,6 +72,7 @@ func (s HTTPSender) SendEvent(
 	ctx context.Context,
 	event Event,
 ) (_ *Response, err error) {
+	// JSON v1 replaces invalid UTF-8 in a status with U+FFFD, where v2 fails.
 	body, err := json.Marshal(event)
 	if err != nil {
 		return nil, err
@@ -107,9 +108,4 @@ func (s HTTPSender) SendEvent(
 		return nil, err
 	}
 	return &resp, nil
-}
-
-var defaultEventSender EventSender = HTTPSender{
-	URL:    EventsURL,
-	Client: http.DefaultClient,
 }
