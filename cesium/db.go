@@ -205,9 +205,7 @@ func (db *DB) Close() error {
 	if err != nil {
 		return errors.Wrap(resource.ErrOpen, err.Error())
 	}
-	db.drops.Lock()
 	db.closed.Store(true)
-	db.drops.Unlock()
 	db.mu.Lock()
 	defer db.mu.Unlock()
 	// A data channel releases its retain on its index once it closes, so the data

@@ -32,6 +32,8 @@ func (s *Service) deleteStorage(ctx context.Context, keys Keys) {
 		Description: err.Error(),
 		Time:        telem.Now(),
 	}
+	// The status outlives the request, whose context can end before the write.
+	ctx = context.WithoutCancel(ctx)
 	if err = s.db.WithTx(ctx, func(tx gorp.Tx) error {
 		return s.cfg.Status.NewWriter(tx).Set(ctx, &stat)
 	}); err != nil {
