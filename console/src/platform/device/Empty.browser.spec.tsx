@@ -165,6 +165,7 @@ describe("device empty states", () => {
     const renderWithSource = async (
       source: Device.NoneSelectedSource,
       connect: Device.SelectConnect,
+      formClient: typeof client | null,
       onConfigure = vi.fn(),
     ): ReturnType<typeof renderWithDeviceForm> =>
       await renderWithDeviceForm(
@@ -178,13 +179,14 @@ describe("device empty states", () => {
           />
           <FormProbe />
         </>,
-        { deviceKey: "", client },
+        { deviceKey: "", client: formClient },
       );
 
     it("should prompt to select a device when the source has one", async () => {
       await renderWithSource(
         { Any: ({ children }) => children(true), retrieve: vi.fn() },
         { title: "test hardware", open: vi.fn() },
+        null,
       );
       await screen.findByText("No device selected");
       expect(screen.queryByText("Connect test hardware")).toBeNull();
@@ -196,6 +198,7 @@ describe("device empty states", () => {
       await renderWithSource(
         { Any: ({ children }) => children(false), retrieve },
         { title: "test hardware", open: async () => "typed-key" },
+        client,
         onConfigure,
       );
       fireEvent.click(await screen.findByText("Connect test hardware"));
