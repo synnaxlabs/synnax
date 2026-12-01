@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package server stores the Modbus servers that Modbus tasks connect to over TCP or a
+// serial line.
 package server
 
 import (

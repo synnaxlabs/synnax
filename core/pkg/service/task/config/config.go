@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package config stores the configuration record of each task, with one store for each
+// task type. Integration services open a store for each task type they own.
 package config
 
 import (
