@@ -15,6 +15,7 @@ package domain
 import (
 	"context"
 	"math"
+	"sync"
 	"sync/atomic"
 
 	"github.com/synnaxlabs/alamos"
@@ -26,6 +27,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 // DB provides a persistent, concurrent store for reading and writing domains of
@@ -51,7 +53,16 @@ type DB struct {
 	fc            *fileController
 	closed        *atomic.Bool
 	resourceCount *atomic.Int64
-	cfg           Config
+	// retains counts the pins of Retain within resourceCount.
+	retains *atomic.Int64
+	// drop holds the free of Drop until the last pin goes.
+	drop *dropState
+	cfg  Config
+}
+
+type dropState struct {
+	free func() error
+	mu   sync.Mutex
 }
 
 // Config is the configuration for opening a DB.
@@ -173,6 +184,8 @@ func Open(configs ...Config) (*DB, error) {
 		fc:            controller,
 		closed:        &atomic.Bool{},
 		resourceCount: &atomic.Int64{},
+		retains:       &atomic.Int64{},
+		drop:          &dropState{},
 	}, nil
 }
 
@@ -195,9 +208,9 @@ func (db *DB) Size() telem.Size {
 }
 
 // MarkClosed marks the DB closed, so that it refuses new writers. It returns an error
-// wrapping resource.ErrOpen and leaves the DB open if a writer or iterator is open, or
-// ErrDBClosed if the DB is already closed. After a nil error, call Release or
-// UnmarkClosed.
+// wrapping resource.ErrOpen and leaves the DB open if a writer, iterator, pin, or
+// retain is open, or ErrDBClosed if the DB is already closed. After a nil error, call
+// Release.
 func (db *DB) MarkClosed() error {
 	if !db.closed.CompareAndSwap(false, true) {
 		return ErrDBClosed
@@ -213,14 +226,68 @@ func (db *DB) MarkClosed() error {
 	return nil
 }
 
-// UnmarkClosed opens a DB that MarkClosed marked closed.
-func (db *DB) UnmarkClosed() { db.closed.Store(false) }
-
-// Retain counts a user of db that is not one of its writers or iterators. MarkClosed
-// returns an error wrapping resource.ErrOpen until the caller calls release.
-func (db *DB) Retain() (release func()) {
+// Pin holds db for an operation that is not a writer or iterator, such as one that
+// opens a writer. MarkClosed returns an error wrapping resource.ErrOpen, and Drop holds
+// its free, until the caller calls unpin.
+func (db *DB) Pin() (unpin func()) {
 	db.resourceCount.Add(1)
-	return func() { db.resourceCount.Add(-1) }
+	return db.unpin
+}
+
+// Retain keeps db open for another DB that reads it, such as a channel that db indexes.
+// It pins db as Pin does, but Holds does not count it.
+func (db *DB) Retain() (release func()) {
+	db.retains.Add(1)
+	db.resourceCount.Add(1)
+	return func() {
+		db.retains.Add(-1)
+		db.unpin()
+	}
+}
+
+// Holds returns the number of writers, iterators, and pins open on db. It does not
+// count retains.
+func (db *DB) Holds() int64 { return db.resourceCount.Load() - db.retains.Load() }
+
+// Drop marks db closed, then releases its files and calls free once no writer,
+// iterator, delete, or retain pins db: in the call, or when the last pin goes. It
+// returns the error of a free that runs in the call, and logs the error of a later one.
+func (db *DB) Drop(free func() error) error {
+	db.drop.mu.Lock()
+	db.closed.Store(true)
+	if db.resourceCount.Load() > 0 {
+		db.drop.free = free
+		db.drop.mu.Unlock()
+		return nil
+	}
+	db.drop.mu.Unlock()
+	return db.releaseAndFree(free)
+}
+
+// unpin ends one pin of db, and runs the free of Drop when it ends the last one.
+func (db *DB) unpin() {
+	if db.resourceCount.Add(-1) > 0 {
+		return
+	}
+	db.drop.mu.Lock()
+	free := db.drop.free
+	db.drop.free = nil
+	db.drop.mu.Unlock()
+	if free == nil {
+		return
+	}
+	if err := db.releaseAndFree(free); err != nil {
+		db.cfg.L.Error("failed to remove the files of a dropped DB", zap.Error(err))
+	}
+}
+
+// releaseAndFree releases the files of a dropped db, then calls free. The files go
+// anyway, so a failed release only logs its error.
+func (db *DB) releaseAndFree(free func() error) error {
+	if err := db.Release(); err != nil {
+		db.cfg.L.Error("failed to release the files of a dropped DB", zap.Error(err))
+	}
+	return free()
 }
 
 // Release frees the files of a DB that MarkClosed marked closed.

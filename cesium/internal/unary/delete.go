@@ -87,20 +87,19 @@ func (db *DB) resolveByteOffset(
 // openNonWriteOp holds tr for an operation that does not write. It returns
 // ErrDBClosed if db is closed.
 func (db *DB) openNonWriteOp(tr telem.TimeRange) (release func(), err error) {
-	// MarkClosed sets closed before it reads pending, so one of the two sees the other.
-	db.pending.Add(1)
+	unpin := db.domain.Pin()
 	if db.closed.Load() {
-		db.pending.Add(-1)
+		unpin()
 		return nil, ErrDBClosed
 	}
 	unhold, err := db.claims.Hold(tr)
 	if err != nil {
-		db.pending.Add(-1)
+		unpin()
 		return nil, db.wrapError(err)
 	}
 	return func() {
 		unhold()
-		db.pending.Add(-1)
+		unpin()
 	}, nil
 }
 

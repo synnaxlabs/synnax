@@ -188,21 +188,16 @@ var _ = Describe("DB Metadata Operations", func() {
 			db = MustOpen(unary.Open(ctx, cfg))
 		})
 
-		It(
-			"Should refuse new writers and iterators until UnmarkClosed",
-			func(ctx SpecContext) {
-				Expect(db.MarkClosed()).To(Succeed())
-				Expect(
-					db.OpenWriter(ctx, unary.WriterConfig{}),
-				).Error().To(MatchError(unary.ErrDBClosed))
-				Expect(
-					db.OpenIterator(unary.IteratorConfig{}),
-				).Error().To(MatchError(unary.ErrDBClosed))
-				db.UnmarkClosed()
-				i := MustSucceed(db.OpenIterator(unary.IteratorConfig{}))
-				Expect(i.Close()).To(Succeed())
-			},
-		)
+		It("Should refuse new writers and iterators", func(ctx SpecContext) {
+			Expect(db.MarkClosed()).To(Succeed())
+			Expect(
+				db.OpenWriter(ctx, unary.WriterConfig{}),
+			).Error().To(MatchError(unary.ErrDBClosed))
+			Expect(
+				db.OpenIterator(unary.IteratorConfig{}),
+			).Error().To(MatchError(unary.ErrDBClosed))
+			Expect(db.Release()).To(Succeed())
+		})
 
 		It(
 			"Should leave the DB open if a writer is open",
@@ -218,7 +213,7 @@ var _ = Describe("DB Metadata Operations", func() {
 		It("Should return ErrDBClosed if the DB is closed", func() {
 			Expect(db.MarkClosed()).To(Succeed())
 			Expect(db.MarkClosed()).To(MatchError(unary.ErrDBClosed))
-			db.UnmarkClosed()
+			Expect(db.Release()).To(Succeed())
 		})
 
 		It("Should persist the data of a marked DB on Release", func(ctx SpecContext) {

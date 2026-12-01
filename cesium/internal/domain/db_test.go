@@ -97,18 +97,13 @@ var _ = Describe("DB", func() {
 					}))
 				})
 
-				It(
-					"Should refuse new writers until UnmarkClosed",
-					func(ctx SpecContext) {
-						Expect(db.MarkClosed()).To(Succeed())
-						Expect(
-							db.OpenWriter(ctx, domain.WriterConfig{}),
-						).Error().To(MatchError(domain.ErrDBClosed))
-						db.UnmarkClosed()
-						w := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{}))
-						Expect(w.Close()).To(Succeed())
-					},
-				)
+				It("Should refuse new writers", func(ctx SpecContext) {
+					Expect(db.MarkClosed()).To(Succeed())
+					Expect(
+						db.OpenWriter(ctx, domain.WriterConfig{}),
+					).Error().To(MatchError(domain.ErrDBClosed))
+					Expect(db.Release()).To(Succeed())
+				})
 
 				It(
 					"Should leave the DB open if a writer is open",
@@ -124,7 +119,7 @@ var _ = Describe("DB", func() {
 				It("Should return ErrDBClosed if the DB is closed", func() {
 					Expect(db.MarkClosed()).To(Succeed())
 					Expect(db.MarkClosed()).To(MatchError(domain.ErrDBClosed))
-					db.UnmarkClosed()
+					Expect(db.Release()).To(Succeed())
 				})
 			})
 
@@ -138,7 +133,7 @@ var _ = Describe("DB", func() {
 					Expect(db.MarkClosed()).To(MatchError(resource.ErrOpen))
 					release()
 					Expect(db.MarkClosed()).To(Succeed())
-					db.UnmarkClosed()
+					Expect(db.Release()).To(Succeed())
 				})
 			})
 

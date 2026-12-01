@@ -64,8 +64,23 @@ type DB struct {
 	guard skipGuard
 	// run orders the start of Run against Close.
 	run lifetime.Guard
-	mu  struct {
+	// drops holds the dropped channels whose files have not gone yet. Its lock orders
+	// the start of a removal against Close.
+	drops struct {
+		// pending holds the DB of each dropped channel that a writer, iterator, hold,
+		// or retain still pins.
+		pending set.Set[*unary.DB]
+		// kept holds the index retains of the dropped data channels whose removal
+		// failed. Close releases them.
+		kept []func()
+		sync.Mutex
+	}
+	mu struct {
 		dbs channelDBs
+		// indexRetains holds the release of the retain that each open data channel
+		// takes on its index, so that the files of an index go only after the files of
+		// each channel that names it.
+		indexRetains map[ChannelKey]func()
 		// virtualDirs holds the keys of the directories whose metadata names a virtual
 		// channel. A Core older than this Cesium wrote them, and an undo to it reads
 		// them, so Open leaves them in place.
@@ -180,19 +195,56 @@ func (db *DB) Run(ctx context.Context) error {
 // call with any other DB methods concurrently.
 //
 // Close marks the database closed, so that it refuses new operations, and closes each
-// channel with no open writer, iterator, or delete. While a channel refuses, Close
-// returns an error wrapping resource.ErrOpen. Call it again after closing what holds
-// the channel: it closes the channels still open, and returns nil once all are closed.
+// channel, open or deleted, with no open writer, iterator, or delete. While a channel
+// refuses, Close returns an error wrapping resource.ErrOpen. Call it again after
+// closing what holds the channel: it closes the channels still open, and returns nil
+// once all are closed. Close waits for the removals of deleted channels and starts
+// none, so the next Open loads again a deleted channel that is open when Close starts.
 func (db *DB) Close() error {
 	first, err := db.run.Close()
 	if err != nil {
 		return errors.Wrap(resource.ErrOpen, err.Error())
 	}
+	db.drops.Lock()
 	db.closed.Store(true)
+	db.drops.Unlock()
 	db.mu.Lock()
 	defer db.mu.Unlock()
+	// A data channel releases its retain on its index once it closes, so the data
+	// channels close before the indexes.
+	for key, u := range db.mu.dbs.unary {
+		if u.Channel().IsIndex {
+			continue
+		}
+		if cErr := u.Close(); cErr != nil {
+			err = errors.Join(err, cErr)
+			continue
+		}
+		if release, ok := db.mu.indexRetains[key]; ok {
+			delete(db.mu.indexRetains, key)
+			release()
+		}
+	}
+	db.drops.Lock()
+	kept := db.drops.kept
+	db.drops.kept = nil
+	for u := range db.drops.pending {
+		if holds := u.Holds(); holds > 0 {
+			err = errors.Join(err, channel.Wrap(u.Channel().Key, errors.Wrapf(
+				resource.ErrOpen,
+				"there are %d unclosed writers/iterators accessing it",
+				holds,
+			)))
+		}
+	}
+	db.drops.Unlock()
+	for _, release := range kept {
+		release()
+	}
 	for _, u := range db.mu.dbs.unary {
-		err = errors.Join(err, u.Close())
+		if u.Channel().IsIndex {
+			err = errors.Join(err, u.Close())
+		}
 	}
 	if first {
 		db.removals.Wait()

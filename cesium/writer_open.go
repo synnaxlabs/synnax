@@ -296,10 +296,6 @@ func openDataOnlyIdxWriter(
 		))
 	}
 	idxW.writingToIdx = false
-	var err error
-	if idxW.idx.release, err = idx.Retain(); err != nil {
-		return nil, err
-	}
 	return idxW, nil
 }
 
