@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	xfstestutil "github.com/synnaxlabs/x/io/fs/testutil"
@@ -35,6 +36,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -2114,30 +2116,21 @@ var _ = Describe("Writer", func() {
 				})).To(Succeed())
 				Expect(w.Close()).To(Succeed())
 			})
-			It("Should release the claim of a delete that rolls back", func(
+			It("Should open a writer that waits out a delete whose commit fails", func(
 				ctx SpecContext,
 			) {
 				virtual := createVirtual(ctx)
+				var opened <-chan error
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					if err := svc.NewWriter(tx).
-						Delete(ctx, virtual.Key(), false); err != nil {
-						return err
-					}
-					return rollback
+					Expect(svc.NewWriter(tx).Delete(ctx, virtual.Key(), false)).
+						To(Succeed())
+					gorp.BeforeCommit(tx, func(context.Context) error {
+						opened = openAsync(ctx, virtual.Key())
+						Consistently(opened).ShouldNot(Receive())
+						return rollback
+					})
+					return nil
 				})).To(MatchError(rollback))
-				w := MustSucceed(open(ctx, virtual.Key()))
-				Expect(w.Close()).To(Succeed())
-			})
-			It("Should open a writer that waits out a delete that rolls back", func(
-				ctx SpecContext,
-			) {
-				virtual := createVirtual(ctx)
-				tx := DeferClose(db.OpenTx())
-				Expect(svc.NewWriter(tx).Delete(ctx, virtual.Key(), false)).
-					To(Succeed())
-				opened := openAsync(ctx, virtual.Key())
-				Consistently(opened).ShouldNot(Receive())
-				Expect(tx.Close()).To(Succeed())
 				Eventually(opened).Should(Receive(BeNil()))
 			})
 			It(
@@ -2145,12 +2138,17 @@ var _ = Describe("Writer", func() {
 					"commits",
 				func(ctx SpecContext) {
 					virtual := createVirtual(ctx)
-					tx := DeferClose(db.OpenTx())
-					Expect(svc.NewWriter(tx).Delete(ctx, virtual.Key(), false)).
-						To(Succeed())
-					opened := openAsync(ctx, virtual.Key())
-					Consistently(opened).ShouldNot(Receive())
-					Expect(tx.Commit(ctx)).To(Succeed())
+					var opened <-chan error
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						Expect(svc.NewWriter(tx).Delete(ctx, virtual.Key(), false)).
+							To(Succeed())
+						gorp.BeforeCommit(tx, func(context.Context) error {
+							opened = openAsync(ctx, virtual.Key())
+							Consistently(opened).ShouldNot(Receive())
+							return nil
+						})
+						return nil
+					})).To(Succeed())
 					var err error
 					Eventually(opened).Should(Receive(&err))
 					Expect(err).To(SatisfyAll(
@@ -2160,6 +2158,86 @@ var _ = Describe("Writer", func() {
 							virtual.Key(),
 						))),
 					))
+				},
+			)
+			It("Should leave writer opens free after a refused delete", func(
+				ctx SpecContext,
+			) {
+				builtIn := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Int64T,
+					Virtual:  true,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Declare(ctx, &builtIn)
+				})).To(Succeed())
+				tx := DeferClose(db.OpenTx())
+				Expect(svc.NewWriter(tx).Delete(ctx, builtIn.Key(), false)).
+					To(MatchError(ContainSubstring("can't delete built-in channel")))
+				Eventually(openAsync(ctx, builtIn.Key())).Should(Receive(BeNil()))
+			})
+			It(
+				"Should refuse the delete of a held channel that a record restricts "+
+					"with the restrict error",
+				func(ctx SpecContext) {
+					// The holder has no generated codec, so the store encodes with
+					// msgpack.
+					freshDB := DeferClose(
+						gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)),
+					)
+					StartRun(freshDB.Run)
+					freshNode := testutil.NewNode(ctx)
+					cfg, _ := serviceConfig(ctx, freshNode, freshDB)
+					freshSvc := MustOpen(channel.OpenService(ctx, cfg))
+					holders := MustOpen(gorp.OpenTable(
+						ctx,
+						gorp.TableConfig[string, taggedHolder]{
+							DB:   freshDB,
+							Name: "restricting_holder",
+							References: []gorp.Reference[string, taggedHolder]{
+								gorp.NewKeyReference(gorp.KeyReferenceConfig[
+									string,
+									taggedHolder,
+									channel.Key,
+								]{
+									Name:     "channel",
+									Table:    "channel",
+									OnDelete: gorp.Restrict,
+									Kind:     gorp.Use,
+									Targets: func(h *taggedHolder) []channel.Key {
+										return []channel.Key{h.Channel}
+									},
+								}),
+							},
+						},
+					))
+					virtual := channel.Channel{
+						Name:     UniqueChannelName(),
+						DataType: telem.Int64T,
+						Virtual:  true,
+					}
+					Expect(freshDB.WithTx(ctx, func(tx gorp.Tx) error {
+						return freshSvc.NewWriter(tx).Create(ctx, &virtual)
+					})).To(Succeed())
+					Expect(holders.NewCreate().
+						Entry(&taggedHolder{Key: "h", Channel: virtual.Key()}).
+						Exec(ctx, freshDB)).To(Succeed())
+					w := MustSucceed(freshNode.Framer.OpenWriter(
+						ctx,
+						framer.WriterConfig{
+							ControlSubject: testSubject,
+							Keys:           channel.Keys{virtual.Key()},
+							Start:          telem.SecondTS,
+						},
+					))
+					Expect(freshDB.WithTx(ctx, func(tx gorp.Tx) error {
+						return freshSvc.NewWriter(tx).Delete(ctx, virtual.Key(), false)
+					})).To(MatchError(gorp.RestrictError{
+						Target:    gorp.NewTarget("channel", virtual.Key()),
+						Holder:    gorp.NewTarget("restricting_holder", "h"),
+						Reference: "channel",
+					}))
+					Expect(w.Close()).To(Succeed())
 				},
 			)
 			It("Should open a writer while a transaction holds the lock", func(

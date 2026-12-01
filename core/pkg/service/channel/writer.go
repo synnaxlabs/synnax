@@ -267,7 +267,8 @@ func (w Writer) Delete(ctx context.Context, key Key, allowInternal bool) error {
 // DeleteMany deletes the channels with the given keys, along with their storage. It
 // also deletes the index of each deleted calculated channel that no other channel uses.
 // Unless allowInternal is true, deleting any internal channel returns an error and no
-// channels are deleted.
+// channels are deleted. When a writer holds one of the channels, the commit of the
+// transaction fails with an error that wraps cesium.ErrOpen.
 func (w Writer) DeleteMany(ctx context.Context, keys []Key, allowInternal bool) error {
 	keys, err := w.withCalculatedIndexes(ctx, keys)
 	if err != nil {
@@ -1056,9 +1057,7 @@ func nameExists(name string, i int) error {
 }
 
 func (w Writer) delete(ctx context.Context, keys Keys, allowInternal bool) error {
-	if err := w.claimLeasedVirtual(ctx, keys); err != nil {
-		return err
-	}
+	var leased Keys
 	if err := w.svc.table.NewDelete().
 		Where(gorp.MatchKeys[Key, Channel](keys...)).
 		Guard(func(_ gorp.Context, c Channel) error {
@@ -1069,13 +1068,22 @@ func (w Writer) delete(ctx context.Context, keys Keys, allowInternal bool) error
 					c.Name,
 				)
 			}
+			if c.Distribution().LeasedVirtual() {
+				leased = append(leased, c.Key())
+			}
 			return nil
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
+	// The commit claims the leased virtual channels, so a refused delete holds nothing.
+	var release func()
 	gorp.BeforeCommit(w.tx, func(ctx context.Context) error {
-		if err := w.svc.deleteStorage(keys); err != nil {
+		var err error
+		if release, err = w.svc.cfg.Framer.ClaimDelete(leased); err != nil {
+			return err
+		}
+		if err = w.svc.deleteStorage(keys); err != nil {
 			return err
 		}
 		w.svc.mu.Lock()
@@ -1083,35 +1091,11 @@ func (w Writer) delete(ctx context.Context, keys Keys, allowInternal bool) error
 		w.svc.mu.Unlock()
 		return nil
 	})
-	return nil
-}
-
-// claimLeasedVirtual claims the leased virtual channels of keys for the delete of the
-// transaction, until the transaction ends. Cesium refuses the delete of a stored
-// channel that a writer holds, and a free channel has no hold.
-func (w Writer) claimLeasedVirtual(ctx context.Context, keys Keys) error {
-	var existing []Channel
-	if err := w.svc.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Channel](keys...)).
-		SkipMissingKeys().
-		Entries(&existing).
-		Exec(ctx, w.tx); err != nil {
-		return err
-	}
-	var leased Keys
-	for _, c := range existing {
-		if c.Distribution().LeasedVirtual() {
-			leased = append(leased, c.Key())
+	gorp.AfterEnd(w.tx, func(bool) {
+		if release != nil {
+			release()
 		}
-	}
-	if len(leased) == 0 {
-		return nil
-	}
-	release, err := w.svc.cfg.Framer.ClaimDelete(leased)
-	if err != nil {
-		return err
-	}
-	gorp.AfterEnd(w.tx, func(bool) { release() })
+	})
 	return nil
 }
 
