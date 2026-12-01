@@ -7,13 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
+import { DataType, id, sleep, TimeSpan } from "@synnaxlabs/x";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { group } from "@/group";
-import { createTestClient } from "@/testutil";
+import { createTestClient, requestsTo, spyOnSend } from "@/testutil";
 
 const remote = createTestClient();
+
+/** Longer than the trip to the Core. */
+const SETTLE = TimeSpan.milliseconds(800);
+
+const readsAncestors = (req: unknown): boolean =>
+  (req as group.RetrieveRequest).where?.ancestorsOf != null;
 
 describe("channel paths on a client with no change stream", () => {
   it("should return the path that the Core gives after another client renames a folder", async () => {
@@ -55,5 +61,34 @@ describe("channel paths on a client with no change stream", () => {
     await remote.groups.setParent(inner.key, group.resourceID(to.key));
     const [after] = await bare.channels.retrieve(request);
     expect(after.path).toEqual(`${to.name}.${inner.name}.${ch.name}`);
+  });
+
+  it("should read the folders above a moved folder once", async () => {
+    const [from, to] = await Promise.all([
+      remote.groups.create({ name: id.create(), scope: "channel" }),
+      remote.groups.create({ name: id.create(), scope: "channel" }),
+    ]);
+    const inner = await remote.groups.create({
+      name: id.create(),
+      parent: group.resourceID(from.key),
+    });
+    const ch = await remote.channels.create({
+      name: `path_${id.create()}`,
+      dataType: DataType.FLOAT32,
+      virtual: true,
+      group: inner.key,
+    });
+    const bare = createTestClient({ cache: false });
+    const request = { where: { key: { in: [ch.key] } }, includePath: true };
+    await bare.channels.retrieve(request);
+    await remote.groups.setParent(inner.key, group.resourceID(to.key));
+    const send = spyOnSend(bare);
+    onTestFinished(() => send.mockRestore());
+    await bare.channels.retrieve(request);
+    await sleep.sleep(SETTLE);
+    const reads = requestsTo(send, "/group/retrieve").filter(
+      (req) => readsAncestors(req) && JSON.stringify(req).includes(inner.key),
+    );
+    expect(reads).toHaveLength(1);
   });
 });
