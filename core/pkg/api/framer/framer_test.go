@@ -851,12 +851,16 @@ var _ = Describe("Framer", func() {
 			ctx SpecContext,
 		) {
 			validating := MustSucceed(apiframer.NewService(apiframer.ServiceConfig{
-				Namer:   namer,
-				DB:      db,
-				Framer:  framerSvc,
-				Channel: channelSvc,
-				RBAC:    rbacSvc,
-				Errors:  errors.NewCodec(validate.ErrorProvider()),
+				Namer:    namer,
+				DB:       db,
+				Framer:   framerSvc,
+				Channel:  channelSvc,
+				RBAC:     rbacSvc,
+				Errors:   errors.NewCodec(validate.ErrorProvider()),
+				User:     userSvc,
+				APIKey:   svc.APIKey,
+				Password: svc.Password,
+				Rack:     svc.Rack,
 			}))
 			index := createIndex(ctx)
 			data := channel.Channel{
