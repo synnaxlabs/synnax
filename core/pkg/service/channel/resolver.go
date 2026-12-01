@@ -58,7 +58,7 @@ func (r *symbolResolver) retrieve(ctx context.Context) (Retrieve, error) {
 	}
 	allowed, err := r.access(ctx)
 	if err != nil {
-		return q, err
+		return Retrieve{}, err
 	}
 	return q.Where(Match(func(
 		_ gorp.Context,
