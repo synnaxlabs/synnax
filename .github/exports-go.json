@@ -127,17 +127,9 @@
     },
     {
       "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/driver",
-      "receiver": "Commander",
-      "name": "Run",
-      "caller": "sy-5727-driver-task-run"
-    },
-    {
-      "module": "core",
-      "package": "github.com/synnaxlabs/synnax/pkg/service/driver",
-      "receiver": "Runner",
-      "name": "Run",
-      "caller": "sy-5727-driver-task-run"
+      "package": "github.com/synnaxlabs/synnax/pkg/service/tls",
+      "name": "ClientConfig",
+      "caller": "sy-5127-kafka-typed-scan"
     },
     {
       "module": "cesium",
