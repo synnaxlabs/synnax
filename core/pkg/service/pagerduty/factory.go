@@ -12,6 +12,7 @@ package pagerduty
 import (
 	"context"
 
+	"github.com/PagerDuty/go-pagerduty"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
@@ -22,6 +23,9 @@ import (
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 )
+
+// DefaultEventsEndpoint is the base URL of the public PagerDuty Events API v2.
+const DefaultEventsEndpoint = "https://events.pagerduty.com"
 
 // FactoryConfig is the configuration for the PagerDuty factory.
 type FactoryConfig struct {
@@ -37,10 +41,10 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	Secret *secret.Service
-	// Sender is an optional EventSender for testability.
+	// EventsEndpoint is the base URL of the PagerDuty Events API v2.
 	//
-	// [OPTIONAL] - Defaults to the real PagerDuty API.
-	Sender EventSender
+	// [OPTIONAL] - Defaults to DefaultEventsEndpoint.
+	EventsEndpoint string
 	alamos.Instrumentation
 }
 
@@ -52,7 +56,7 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Secret = override.Nil(c.Secret, other.Secret)
-	c.Sender = override.Nil(c.Sender, other.Sender)
+	c.EventsEndpoint = override.String(c.EventsEndpoint, other.EventsEndpoint)
 	return c
 }
 
@@ -62,12 +66,13 @@ func (c FactoryConfig) Validate() error {
 	v.NotNil("db", c.DB)
 	v.NotNil("status", c.Status)
 	v.NotNil("secret", c.Secret)
-	v.NotNil("sender", c.Sender)
+	v.NotEmptyString("events_endpoint", c.EventsEndpoint)
 	return v.Error()
 }
 
 type factory struct {
 	cfg      FactoryConfig
+	client   *pagerduty.Client
 	reporter driver.ConfigReporter
 }
 
@@ -75,12 +80,19 @@ var _ driver.Factory = (*factory)(nil)
 
 // NewFactory creates a new PagerDuty factory.
 func NewFactory(cfgs ...FactoryConfig) (driver.Factory, error) {
-	cfg, err := config.New(FactoryConfig{Sender: defaultEventSender}, cfgs...)
+	cfg, err := config.New(
+		FactoryConfig{EventsEndpoint: DefaultEventsEndpoint},
+		cfgs...,
+	)
 	if err != nil {
 		return nil, err
 	}
 	return &factory{
 		cfg: cfg,
+		client: pagerduty.NewClient(
+			"",
+			pagerduty.WithV2EventsAPIEndpoint(cfg.EventsEndpoint),
+		),
 		reporter: driver.ConfigReporter{
 			DB:              cfg.DB,
 			Status:          cfg.Status,
@@ -106,7 +118,7 @@ func (f *factory) ConfigureTask(
 		f.reporter.Report(ctx, t, cmdKey, err)
 		return nil, err
 	}
-	pdTask, err := newAlertTask(f.cfg, t, cfg)
+	pdTask, err := newAlertTask(f.cfg, f.client, t, cfg)
 	if err != nil {
 		return nil, err
 	}

@@ -12,6 +12,9 @@ package pagerduty_test
 import (
 	"context"
 	"encoding/json/v2"
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -183,76 +186,94 @@ func encodeConfig(cfg pd.TaskConfig) msgpack.EncodedJSON {
 	return m
 }
 
-// mockEventSender records events sent through it for test assertions.
-type mockEventSender struct {
+// eventsAPI is an HTTP server that takes the place of the PagerDuty Events API v2 and
+// records the events it accepts.
+type eventsAPI struct {
+	*httptest.Server
 	mu     sync.Mutex
 	events []pagerduty.V2Event
-	err    error
-	// held makes each send wait until it closes.
+	// failure, when not empty, is the error message of every response.
+	failure string
+	// held makes each request wait until it closes.
 	held chan struct{}
-	// waiting counts the sends that wait on held.
+	// waiting counts the requests that wait on held.
 	waiting int
 }
 
-var _ pd.EventSender = (*mockEventSender)(nil)
+// newEventsAPI starts an eventsAPI that closes when the spec ends.
+func newEventsAPI() *eventsAPI {
+	GinkgoHelper()
+	a := &eventsAPI{}
+	a.Server = httptest.NewServer(http.HandlerFunc(a.serve))
+	DeferCleanup(a.Close)
+	return a
+}
 
-func newMockSender() *mockEventSender { return &mockEventSender{} }
-
-func (m *mockEventSender) SendEvent(
-	ctx context.Context,
-	event pagerduty.V2Event,
-) (*pagerduty.V2EventResponse, error) {
-	m.mu.Lock()
-	held := m.held
-	m.mu.Unlock()
+func (a *eventsAPI) serve(w http.ResponseWriter, r *http.Request) {
+	defer GinkgoRecover()
+	a.mu.Lock()
+	held := a.held
 	if held != nil {
-		m.mu.Lock()
-		m.waiting++
-		m.mu.Unlock()
+		a.waiting++
+	}
+	a.mu.Unlock()
+	if held != nil {
 		select {
 		case <-held:
-		case <-ctx.Done():
-			return nil, ctx.Err()
+		case <-r.Context().Done():
+			return
 		}
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.err != nil {
-		return nil, m.err
+	Expect(r.URL.Path).To(Equal("/v2/enqueue"))
+	var event pagerduty.V2Event
+	Expect(json.UnmarshalRead(r.Body, &event)).To(Succeed())
+	a.mu.Lock()
+	failure := a.failure
+	if failure == "" {
+		a.events = append(a.events, event)
 	}
-	m.events = append(m.events, event)
-	return &pagerduty.V2EventResponse{
+	a.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	if failure != "" {
+		w.WriteHeader(http.StatusInternalServerError)
+		Expect(json.MarshalWrite(w, map[string]any{
+			"error": map[string]any{"message": failure},
+		})).To(Succeed())
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+	Expect(json.MarshalWrite(w, pagerduty.V2EventResponse{
 		Status:   "success",
 		DedupKey: event.DedupKey,
 		Message:  "Event processed",
-	}, nil
+	})).To(Succeed())
 }
 
-func (m *mockEventSender) getEvents() []pagerduty.V2Event {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	cp := make([]pagerduty.V2Event, len(m.events))
-	copy(cp, m.events)
-	return cp
+func (a *eventsAPI) getEvents() []pagerduty.V2Event {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Clone(a.events)
 }
 
-// hold makes sends wait until release runs.
-func (m *mockEventSender) hold() (release func()) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.held = make(chan struct{})
-	return func() { close(m.held) }
+// hold makes requests wait until release runs.
+func (a *eventsAPI) hold() (release func()) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.held = make(chan struct{})
+	return func() { close(a.held) }
 }
 
-// getWaiting returns the number of sends that waited on a hold.
-func (m *mockEventSender) getWaiting() int {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.waiting
+// getWaiting returns the number of requests that waited on a hold.
+func (a *eventsAPI) getWaiting() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.waiting
 }
 
-func (m *mockEventSender) setError(err error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.err = err
+// setFailure makes every response fail with message. An empty message stops the
+// failures.
+func (a *eventsAPI) setFailure(message string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.failure = message
 }

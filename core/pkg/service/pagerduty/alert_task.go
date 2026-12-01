@@ -47,6 +47,7 @@ func validateConfig(c TaskConfig) error {
 type alertTask struct {
 	*driver.Runner
 	factoryCfg FactoryConfig
+	client     *pagerduty.Client
 	task       task.Task
 	cfg        TaskConfig
 	// alertsByStatus holds the enabled alerts by the status they watch.
@@ -57,11 +58,13 @@ var _ driver.Task = (*alertTask)(nil)
 
 func newAlertTask(
 	factoryCfg FactoryConfig,
+	client *pagerduty.Client,
 	t task.Task,
 	cfg TaskConfig,
 ) (*alertTask, error) {
 	at := &alertTask{
 		factoryCfg:     factoryCfg,
+		client:         client,
 		task:           t,
 		cfg:            cfg,
 		alertsByStatus: make(map[status.Key]Alert, len(cfg.Alerts)),
@@ -241,7 +244,7 @@ func (t *alertTask) sendEvent(
 	// The logs below carry event, which holds no routing key.
 	sent := event
 	sent.RoutingKey = routingKey
-	resp, err := t.factoryCfg.Sender.SendEvent(ctx, sent)
+	resp, err := t.client.ManageEventWithContext(ctx, &sent)
 	// A send that a stop cancels did not fail.
 	if ctx.Err() != nil {
 		return

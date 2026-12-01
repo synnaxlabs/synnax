@@ -28,75 +28,75 @@ import (
 
 var _ = Describe("Factory", func() {
 	Describe("Config", func() {
+		const endpoint = "http://localhost:1"
 		Describe("Validate", func() {
 			It("Should return an error when DB is nil", func() {
-				cfg := pd.FactoryConfig{Status: statusSvc, Sender: newMockSender()}
+				cfg := pd.FactoryConfig{Status: statusSvc, EventsEndpoint: endpoint}
 				Expect(cfg.Validate()).To(MatchError(ContainSubstring("db")))
 			})
 
 			It("Should return an error when Status is nil", func() {
-				cfg := pd.FactoryConfig{DB: db, Sender: newMockSender()}
+				cfg := pd.FactoryConfig{DB: db, EventsEndpoint: endpoint}
 				Expect(cfg.Validate()).To(MatchError(ContainSubstring("status")))
 			})
 
-			It("Should return an error when Sender is nil", func() {
+			It("Should return an error when EventsEndpoint is empty", func() {
 				cfg := pd.FactoryConfig{DB: db, Status: statusSvc}
-				Expect(cfg.Validate()).To(MatchError(ContainSubstring("sender")))
+				Expect(cfg.Validate()).
+					To(MatchError(ContainSubstring("events_endpoint")))
 			})
 
 			It("Should return an error when Secret is nil", func() {
 				cfg := pd.FactoryConfig{
-					DB:     db,
-					Status: statusSvc,
-					Sender: newMockSender(),
+					DB:             db,
+					Status:         statusSvc,
+					EventsEndpoint: endpoint,
 				}
 				Expect(cfg.Validate()).To(MatchError(ContainSubstring("secret")))
 			})
 
-			It("Should return an error mentioning both fields when both are nil",
+			It("Should return an error mentioning both fields when both are unset",
 				func() {
 					Expect(pd.FactoryConfig{}.Validate()).To(And(
 						MatchError(ContainSubstring("status")),
-						MatchError(ContainSubstring("sender")),
+						MatchError(ContainSubstring("events_endpoint")),
 					))
 				},
 			)
 
 			It("Should succeed when every required field is set", func() {
 				cfg := pd.FactoryConfig{
-					DB:     db,
-					Status: statusSvc,
-					Secret: secretSvc,
-					Sender: newMockSender(),
+					DB:             db,
+					Status:         statusSvc,
+					Secret:         secretSvc,
+					EventsEndpoint: endpoint,
 				}
 				Expect(cfg.Validate()).To(Succeed())
 			})
 		})
 
 		Describe("Override", func() {
-			It("Should override nil fields with the provided values", func() {
-				sender := newMockSender()
+			It("Should override unset fields with the provided values", func() {
 				cfg := pd.FactoryConfig{}.Override(pd.FactoryConfig{
-					DB:     db,
-					Status: statusSvc,
-					Secret: secretSvc,
-					Sender: sender,
+					DB:             db,
+					Status:         statusSvc,
+					Secret:         secretSvc,
+					EventsEndpoint: endpoint,
 				})
 				Expect(cfg.DB).To(Equal(db))
 				Expect(cfg.Status).To(Equal(statusSvc))
 				Expect(cfg.Secret).To(Equal(secretSvc))
-				Expect(cfg.Sender).To(Equal(sender))
+				Expect(cfg.EventsEndpoint).To(Equal(endpoint))
 			})
 
-			It("Should preserve existing fields when the override has nil values",
+			It("Should preserve existing fields when the override has unset values",
 				func() {
-					sender := newMockSender()
 					cfg := pd.FactoryConfig{
-						Status: statusSvc,
-						Sender: sender,
+						Status:         statusSvc,
+						EventsEndpoint: endpoint,
 					}.Override(pd.FactoryConfig{})
 					Expect(cfg.Status).To(Equal(statusSvc))
-					Expect(cfg.Sender).To(Equal(sender))
+					Expect(cfg.EventsEndpoint).To(Equal(endpoint))
 				},
 			)
 		})
@@ -104,34 +104,36 @@ var _ = Describe("Factory", func() {
 
 	Describe("New", func() {
 		It("Should fail when Status is nil", func() {
-			Expect(pd.NewFactory(pd.FactoryConfig{
-				Sender: newMockSender(),
-			})).Error().To(MatchError(ContainSubstring("status")))
+			Expect(
+				pd.NewFactory(pd.FactoryConfig{EventsEndpoint: "http://localhost:1"}),
+			).
+				Error().
+				To(MatchError(ContainSubstring("status")))
 		})
 
-		It("Should use the default event sender when Sender is nil", func() {
-			Expect(pd.NewFactory(pd.FactoryConfig{
-				DB:     db,
-				Status: statusSvc,
-				Secret: secretSvc,
-			})).ToNot(BeNil())
-		})
+		It("Should use the default events endpoint when EventsEndpoint is empty",
+			func() {
+				Expect(pd.NewFactory(pd.FactoryConfig{
+					DB:     db,
+					Status: statusSvc,
+					Secret: secretSvc,
+				})).ToNot(BeNil())
+			},
+		)
 	})
 
 	Describe("Factory", func() {
 		var (
-			sender     *mockEventSender
 			factory    driver.Factory
 			routingKey secret.Key
 		)
 
 		BeforeEach(func(ctx SpecContext) {
-			sender = newMockSender()
 			factory = MustSucceed(pd.NewFactory(pd.FactoryConfig{
-				DB:     db,
-				Status: statusSvc,
-				Secret: secretSvc,
-				Sender: sender,
+				DB:             db,
+				Status:         statusSvc,
+				Secret:         secretSvc,
+				EventsEndpoint: newEventsAPI().URL,
 			}))
 			routingKey = createRoutingKey(ctx, strings.Repeat("a", 32))
 		})

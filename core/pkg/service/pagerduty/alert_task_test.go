@@ -24,14 +24,13 @@ import (
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("AlertTask", func() {
 	var (
-		sender     *mockEventSender
+		api        *eventsAPI
 		factory    driver.Factory
 		routingKey secret.Key
 	)
@@ -74,12 +73,12 @@ var _ = Describe("AlertTask", func() {
 	}
 
 	BeforeEach(func(ctx SpecContext) {
-		sender = newMockSender()
+		api = newEventsAPI()
 		factory = MustSucceed(pd.NewFactory(pd.FactoryConfig{
-			DB:     db,
-			Status: statusSvc,
-			Secret: secretSvc,
-			Sender: sender,
+			DB:             db,
+			Status:         statusSvc,
+			Secret:         secretSvc,
+			EventsEndpoint: api.URL,
 		}))
 		routingKey = createRoutingKey(ctx, strings.Repeat("b", 32))
 	})
@@ -138,11 +137,11 @@ var _ = Describe("AlertTask", func() {
 				setStatus(ctx, "watched-error", status.VariantError,
 					"Something broke", nil)
 
-				Eventually(func() int { return len(sender.getEvents()) }).
+				Eventually(func() int { return len(api.getEvents()) }).
 					WithTimeout(2 * time.Second).
 					Should(BeNumerically(">=", 1))
 
-				events := sender.getEvents()
+				events := api.getEvents()
 				Expect(events[0].Action).To(Equal("trigger"))
 				Expect(events[0].DedupKey).To(Equal("watched-error"))
 				Expect(events[0].RoutingKey).To(Equal(strings.Repeat("b", 32)))
@@ -163,11 +162,11 @@ var _ = Describe("AlertTask", func() {
 				setStatus(ctx, "watched-resolve", status.VariantSuccess,
 					"All good", nil)
 
-				Eventually(func() int { return len(sender.getEvents()) }).
+				Eventually(func() int { return len(api.getEvents()) }).
 					WithTimeout(2 * time.Second).
 					Should(BeNumerically(">=", 1))
 
-				events := sender.getEvents()
+				events := api.getEvents()
 				Expect(events[0].Action).To(Equal("resolve"))
 				Expect(events[0].DedupKey).To(Equal("watched-resolve"))
 			},
@@ -180,15 +179,15 @@ var _ = Describe("AlertTask", func() {
 					pd.Alert{Status: "quick-flap"},
 				))
 				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
-				release := sender.hold()
+				release := api.hold()
 				setStatus(ctx, "quick-blocker", status.VariantError, "Busy", nil)
 				setStatus(ctx, "quick-flap", status.VariantError, "Broke", nil)
 				setStatus(ctx, "quick-flap", status.VariantSuccess, "Fixed", nil)
 				release()
-				Eventually(func() int { return len(sender.getEvents()) }).
+				Eventually(func() int { return len(api.getEvents()) }).
 					WithTimeout(2 * time.Second).
 					Should(Equal(3))
-				Expect(sender.getEvents()).To(HaveExactElements(
+				Expect(api.getEvents()).To(HaveExactElements(
 					HaveField("DedupKey", "quick-blocker"),
 					And(
 						HaveField("DedupKey", "quick-flap"),
@@ -212,7 +211,7 @@ var _ = Describe("AlertTask", func() {
 				setStatus(ctx, "unwatched-key", status.VariantError,
 					"Should be ignored", nil)
 
-				Consistently(func() int { return len(sender.getEvents()) }).
+				Consistently(func() int { return len(api.getEvents()) }).
 					WithTimeout(500 * time.Millisecond).
 					Should(Equal(0))
 			},
@@ -228,7 +227,7 @@ var _ = Describe("AlertTask", func() {
 			setStatus(ctx, "disabled-alert", status.VariantError,
 				"Should be ignored", nil)
 
-			Consistently(func() int { return len(sender.getEvents()) }).
+			Consistently(func() int { return len(api.getEvents()) }).
 				WithTimeout(500 * time.Millisecond).
 				Should(Equal(0))
 		})
@@ -243,7 +242,7 @@ var _ = Describe("AlertTask", func() {
 				setStatus(ctx, "variant-skip", status.VariantLoading,
 					"Loading...", nil)
 
-				Consistently(func() int { return len(sender.getEvents()) }).
+				Consistently(func() int { return len(api.getEvents()) }).
 					WithTimeout(500 * time.Millisecond).
 					Should(Equal(0))
 			},
@@ -259,11 +258,11 @@ var _ = Describe("AlertTask", func() {
 				setStatus(ctx, "watched-warning", status.VariantWarning,
 					"Watch out", nil)
 
-				Eventually(func() int { return len(sender.getEvents()) }).
+				Eventually(func() int { return len(api.getEvents()) }).
 					WithTimeout(2 * time.Second).
 					Should(BeNumerically(">=", 1))
 
-				Expect(sender.getEvents()[0].Payload.Severity).To(Equal("warning"))
+				Expect(api.getEvents()[0].Payload.Severity).To(Equal("warning"))
 			},
 		)
 
@@ -276,11 +275,11 @@ var _ = Describe("AlertTask", func() {
 
 				setStatus(ctx, "watched-info", status.VariantInfo, "FYI", nil)
 
-				Eventually(func() int { return len(sender.getEvents()) }).
+				Eventually(func() int { return len(api.getEvents()) }).
 					WithTimeout(2 * time.Second).
 					Should(BeNumerically(">=", 1))
 
-				Expect(sender.getEvents()[0].Payload.Severity).To(Equal("info"))
+				Expect(api.getEvents()[0].Payload.Severity).To(Equal("info"))
 			},
 		)
 	})
@@ -295,18 +294,18 @@ var _ = Describe("AlertTask", func() {
 				replaceRoutingKey(ctx, routingKey, strings.Repeat("c", 32))
 
 				setStatus(ctx, "replaced-key", status.VariantError, "First", nil)
-				Eventually(func() int { return len(sender.getEvents()) }).
+				Eventually(func() int { return len(api.getEvents()) }).
 					WithTimeout(2 * time.Second).
 					Should(Equal(1))
 
 				Expect(tsk.Exec(ctx, task.Command{Type: "stop"})).To(Succeed())
 				Expect(tsk.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
 				setStatus(ctx, "replaced-key", status.VariantSuccess, "Second", nil)
-				Eventually(func() int { return len(sender.getEvents()) }).
+				Eventually(func() int { return len(api.getEvents()) }).
 					WithTimeout(2 * time.Second).
 					Should(Equal(2))
 
-				events := sender.getEvents()
+				events := api.getEvents()
 				Expect(events[0].RoutingKey).To(Equal(strings.Repeat("b", 32)))
 				Expect(events[1].RoutingKey).To(Equal(strings.Repeat("c", 32)))
 			},
@@ -335,10 +334,10 @@ var _ = Describe("AlertTask", func() {
 				})).To(Succeed())
 
 				setStatus(ctx, "saved-key", status.VariantError, "Trigger", nil)
-				Eventually(func() int { return len(sender.getEvents()) }).
+				Eventually(func() int { return len(api.getEvents()) }).
 					WithTimeout(2 * time.Second).
 					Should(Equal(1))
-				Expect(sender.getEvents()[0].RoutingKey).
+				Expect(api.getEvents()[0].RoutingKey).
 					To(Equal(strings.Repeat("b", 32)))
 			},
 		)
@@ -349,10 +348,10 @@ var _ = Describe("AlertTask", func() {
 				tsk := configureAndStart(ctx, validConfig(pd.Alert{Status: "file-key"}))
 				defer func() { Expect(tsk.Stop()).To(Succeed()) }()
 				setStatus(ctx, "file-key", status.VariantError, "Trigger", nil)
-				Eventually(func() int { return len(sender.getEvents()) }).
+				Eventually(func() int { return len(api.getEvents()) }).
 					WithTimeout(2 * time.Second).
 					Should(Equal(1))
-				Expect(sender.getEvents()[0].RoutingKey).To(Equal(fileRoutingKey))
+				Expect(api.getEvents()[0].RoutingKey).To(Equal(fileRoutingKey))
 			},
 		)
 
@@ -420,11 +419,11 @@ var _ = Describe("AlertTask", func() {
 				setStatus(ctx, "critical-error", status.VariantError,
 					"Critical failure", nil)
 
-				Eventually(func() int { return len(sender.getEvents()) }).
+				Eventually(func() int { return len(api.getEvents()) }).
 					WithTimeout(2 * time.Second).
 					Should(BeNumerically(">=", 1))
 
-				Expect(sender.getEvents()[0].Payload.Severity).To(Equal("critical"))
+				Expect(api.getEvents()[0].Payload.Severity).To(Equal("critical"))
 			},
 		)
 
@@ -441,11 +440,11 @@ var _ = Describe("AlertTask", func() {
 				setStatus(ctx, "normal-error", status.VariantError,
 					"Normal failure", nil)
 
-				Eventually(func() int { return len(sender.getEvents()) }).
+				Eventually(func() int { return len(api.getEvents()) }).
 					WithTimeout(2 * time.Second).
 					Should(BeNumerically(">=", 1))
 
-				Expect(sender.getEvents()[0].Payload.Severity).To(Equal("error"))
+				Expect(api.getEvents()[0].Payload.Severity).To(Equal("error"))
 			},
 		)
 	})
@@ -477,11 +476,11 @@ var _ = Describe("AlertTask", func() {
 				})).To(Succeed())
 				Expect(tx.Commit(ctx)).To(Succeed())
 
-				Eventually(func() int { return len(sender.getEvents()) }).
+				Eventually(func() int { return len(api.getEvents()) }).
 					WithTimeout(2 * time.Second).
 					Should(BeNumerically(">=", 1))
 
-				event := sender.getEvents()[0]
+				event := api.getEvents()[0]
 				Expect(event.DedupKey).To(Equal("payload-test"))
 				Expect(event.Payload.Source).To(Equal("Temperature Sensor"))
 				Expect(event.Payload.Summary).To(
@@ -515,10 +514,10 @@ var _ = Describe("AlertTask", func() {
 				})).To(Succeed())
 				Expect(tx.Commit(ctx)).To(Succeed())
 
-				Eventually(func() int { return len(sender.getEvents()) }).
+				Eventually(func() int { return len(api.getEvents()) }).
 					WithTimeout(2 * time.Second).
 					Should(BeNumerically(">=", 1))
-				Expect(sender.getEvents()[0].Payload.Source).To(Equal("unnamed"))
+				Expect(api.getEvents()[0].Payload.Source).To(Equal("unnamed"))
 			},
 		)
 
@@ -531,11 +530,11 @@ var _ = Describe("AlertTask", func() {
 
 				setStatus(ctx, "no-desc", status.VariantError, "Simple error", nil)
 
-				Eventually(func() int { return len(sender.getEvents()) }).
+				Eventually(func() int { return len(api.getEvents()) }).
 					WithTimeout(2 * time.Second).
 					Should(BeNumerically(">=", 1))
 
-				Expect(sender.getEvents()[0].Payload.Summary).To(
+				Expect(api.getEvents()[0].Payload.Summary).To(
 					Equal("Simple error"),
 				)
 			},
@@ -552,7 +551,7 @@ var _ = Describe("AlertTask", func() {
 
 				setStatus(ctx, "stop-test", status.VariantError, "After stop", nil)
 
-				Consistently(func() int { return len(sender.getEvents()) }).
+				Consistently(func() int { return len(api.getEvents()) }).
 					WithTimeout(500 * time.Millisecond).
 					Should(Equal(0))
 			},
@@ -560,7 +559,7 @@ var _ = Describe("AlertTask", func() {
 
 		It("Should not report an error for a send that a stop cancels",
 			func(ctx context.Context) {
-				release := sender.hold()
+				release := api.hold()
 				defer release()
 				t := storeTask(
 					ctx,
@@ -570,7 +569,7 @@ var _ = Describe("AlertTask", func() {
 				tsk := MustSucceed(factory.ConfigureTask(ctx, t, "cmd-1"))
 				Expect(tsk.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
 				setStatus(ctx, "stop-in-flight", status.VariantError, "Trigger", nil)
-				Eventually(sender.getWaiting).Should(Equal(1))
+				Eventually(api.getWaiting).Should(Equal(1))
 				Expect(tsk.Stop()).To(Succeed())
 				var stat task.Status
 				Expect(statusSvc.NewRetrieve[task.StatusDetails]().
@@ -584,7 +583,7 @@ var _ = Describe("AlertTask", func() {
 
 		It("Should set error status when sendEvent fails",
 			func(ctx context.Context) {
-				sender.setError(errors.New("simulated PagerDuty outage"))
+				api.setFailure("simulated PagerDuty outage")
 				t := storeTask(
 					ctx,
 					"PagerDuty Test",
@@ -612,20 +611,20 @@ var _ = Describe("AlertTask", func() {
 					stat := retrieve(g)
 					g.Expect(stat.Variant).To(Equal(status.VariantError))
 					g.Expect(stat.Message).To(Equal(message))
-					g.Expect(stat.Description).To(Equal(description))
+					g.Expect(stat.Description).To(ContainSubstring(description))
 					g.Expect(stat.Details.Running).To(BeTrue())
 				}).WithTimeout(2 * time.Second).Should(Succeed())
 
 				By("Keeping the error status after a send that succeeds")
-				sender.setError(nil)
+				api.setFailure("")
 				setStatus(ctx, "send-failure", status.VariantSuccess, "Resolved", nil)
-				Eventually(func() int { return len(sender.getEvents()) }).
+				Eventually(func() int { return len(api.getEvents()) }).
 					WithTimeout(2 * time.Second).
 					Should(Equal(1))
 				stat := retrieve(Default)
 				Expect(stat.Variant).To(Equal(status.VariantError))
 				Expect(stat.Message).To(Equal(message))
-				Expect(stat.Description).To(Equal(description))
+				Expect(stat.Description).To(ContainSubstring(description))
 			},
 		)
 	})
