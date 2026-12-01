@@ -146,27 +146,30 @@ func (s overrideSet) used() []taskOverride {
 }
 
 // taskOverrides returns the overrides that each Modbus read and write task channel
-// gives its value, by device and location.
+// gives its value, by server and location.
 func taskOverrides(
 	ctx context.Context,
 	tx gorp.Tx,
-) (map[device.Key]map[location]overrideSet, error) {
+) (map[server.Key]map[location]overrideSet, error) {
 	reads, writes, err := taskConfigs(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
-	out := make(map[device.Key]map[location]overrideSet)
-	add := func(dev device.Key, loc location, o taskOverride, disabled bool) {
-		if out[dev] == nil {
-			out[dev] = make(map[location]overrideSet)
+	out := make(map[server.Key]map[location]overrideSet)
+	add := func(srv *server.Key, loc location, o taskOverride, disabled bool) {
+		if srv == nil {
+			return
 		}
-		s := out[dev][loc]
+		if out[*srv] == nil {
+			out[*srv] = make(map[location]overrideSet)
+		}
+		s := out[*srv][loc]
 		if disabled {
 			s.disabled = append(s.disabled, o)
 		} else {
 			s.enabled = append(s.enabled, o)
 		}
-		out[dev][loc] = s
+		out[*srv][loc] = s
 	}
 	for _, cfg := range reads {
 		for _, ch := range cfg.Channels {
@@ -346,7 +349,7 @@ func (m move) bind(
 	if err != nil {
 		return err
 	}
-	kept, order := m.slot(d, bindings, chs)
+	kept, order := m.slot(d, key, bindings, chs)
 	return m.apply(ctx, d, key, chs, kept, order)
 }
 
@@ -375,6 +378,7 @@ func (m move) parse(d device.Device, p legacyProperties) []binding {
 // the order to apply them.
 func (m move) slot(
 	d device.Device,
+	key server.Key,
 	bindings []binding,
 	chs map[channel.Key]channel.Channel,
 ) (map[location]binding, []location) {
@@ -388,7 +392,7 @@ func (m move) slot(
 			continue
 		}
 		if !b.typed {
-			b.loc.dataType = m.taskDataType(d.Key, b.loc)
+			b.loc.dataType = m.taskDataType(key, b.loc)
 			if b.loc.dataType == "" {
 				b.loc.dataType = telem.NumericDataType(ch.DataType)
 			}
@@ -402,7 +406,7 @@ func (m move) slot(
 			slot.dataType = ""
 		}
 		prev, found := kept[slot]
-		if found && m.rank(d.Key, prev) >= m.rank(d.Key, b) {
+		if found && m.rank(key, prev) >= m.rank(key, b) {
 			m.drop(d, b, "another key names the address")
 			continue
 		}
@@ -416,7 +420,7 @@ func (m move) slot(
 	// A server refuses a slot that overlaps one it holds, so the higher rank goes
 	// first.
 	slices.SortStableFunc(order, func(a, b location) int {
-		return m.rank(d.Key, kept[b]) - m.rank(d.Key, kept[a])
+		return m.rank(key, kept[b]) - m.rank(key, kept[a])
 	})
 	return kept, order
 }
@@ -435,7 +439,7 @@ func (m move) apply(
 	var cfg server.Server
 	for _, loc := range order {
 		b := kept[loc]
-		next, reason := m.add(d.Key, cfg, b, chs[b.channel].Index())
+		next, reason := m.add(key, cfg, b, chs[b.channel].Index())
 		if reason == "" {
 			set := server.SetPayload{Path: []string{"reads"}, Value: next.Reads}
 			if b.loc.write {
@@ -458,10 +462,10 @@ func (m move) apply(
 
 // taskDataType returns the data type that the task channels at the table and address
 // of loc give it, enabled ones first. It returns "" when none do or they disagree.
-func (m move) taskDataType(dev device.Key, loc location) telem.NumericDataType {
+func (m move) taskDataType(srv server.Key, loc location) telem.NumericDataType {
 	enabled := set.Set[telem.NumericDataType]{}
 	disabled := set.Set[telem.NumericDataType]{}
-	for l, s := range m.overrides[dev] {
+	for l, s := range m.overrides[srv] {
 		want := loc
 		want.dataType = l.dataType
 		if l != want {
@@ -485,9 +489,9 @@ func (m move) taskDataType(dev device.Key, loc location) telem.NumericDataType {
 
 // rank orders the keys that name one slot. A key whose value an enabled task channel
 // names wins, then one that a disabled task channel names, then a key with a data type.
-func (m move) rank(dev device.Key, b binding) int {
+func (m move) rank(srv server.Key, b binding) int {
 	r := 0
-	switch s := m.overrides[dev][b.loc]; {
+	switch s := m.overrides[srv][b.loc]; {
 	case len(s.enabled) > 0:
 		r += 4
 	case len(s.disabled) > 0:
@@ -524,13 +528,13 @@ func (m move) channels(
 
 // add returns cfg with b added, or a reason that b cannot be added.
 func (m move) add(
-	dev device.Key,
+	srv server.Key,
 	cfg server.Server,
 	b binding,
 	index channel.Key,
 ) (server.Server, string) {
 	var o taskOverride
-	overrides := m.overrides[dev][b.loc].used()
+	overrides := m.overrides[srv][b.loc].used()
 	disagree := len(overrides) > 0 && slices.ContainsFunc(
 		overrides[1:],
 		func(x taskOverride) bool { return !x.equal(overrides[0]) },

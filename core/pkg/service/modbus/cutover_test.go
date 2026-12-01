@@ -26,9 +26,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v1"
+	v2 "github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v2"
+	v3 "github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
 	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	taskv3 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v3"
@@ -38,6 +42,8 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/types"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // variant returns v as a T, and fails the spec when v is not one.
@@ -93,11 +99,18 @@ var _ = Describe("Cutover", func() {
 		}))
 	})
 	JustBeforeEach(func(ctx SpecContext) {
-		if released {
-			Expect(MustSucceed(modbus.OpenService(ctx, modbus.ServiceConfig{
-				DB:     cdb,
-				Status: statuses,
-			})).Close()).To(Succeed())
+		if !released {
+			return
+		}
+		for ns, migrations := range map[string][]gorp.Migration{
+			types.Name[v3.ReadConfig]():  {v2.ReadMigration, v3.ReadMigration},
+			types.Name[v3.WriteConfig](): {v2.WriteMigration, v3.WriteMigration},
+		} {
+			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+				DB:         cdb,
+				Namespace:  ns,
+				Migrations: migrations,
+			})).To(Succeed())
 		}
 	})
 
@@ -347,16 +360,20 @@ var _ = Describe("Cutover", func() {
 					var err error
 					switch c := c.(type) {
 					case modbus.ReadConfig:
-						c.Key, c.Device = uuid.New(), dev.Key
-						err = gorp.NewCreate[uuid.UUID, modbus.ReadConfig]().
-							Entry(&c).Exec(ctx, tx)
+						var old v3.ReadConfig
+						old.Key, old.Device = uuid.New(), dev.Key
+						old.Channels = c.Channels
+						err = gorp.NewCreate[uuid.UUID, v3.ReadConfig]().
+							Entry(&old).Exec(ctx, tx)
 					case modbus.WriteConfig:
-						if c.Key == (uuid.UUID{}) {
-							c.Key = uuid.New()
+						var old v3.WriteConfig
+						old.Key, old.Device = c.Key, dev.Key
+						old.Channels = c.Channels
+						if old.Key == (uuid.UUID{}) {
+							old.Key = uuid.New()
 						}
-						c.Device = dev.Key
-						err = gorp.NewCreate[uuid.UUID, modbus.WriteConfig]().
-							Entry(&c).Exec(ctx, tx)
+						err = gorp.NewCreate[uuid.UUID, v3.WriteConfig]().
+							Entry(&old).Exec(ctx, tx)
 					case taskv2.Task:
 						if c.Key == (uuid.UUID{}) {
 							c.Key = uuid.New()
@@ -975,6 +992,73 @@ var _ = Describe("Cutover", func() {
 			}, nil)
 			Expect(s.Reads).To(HaveLen(1))
 		})
+	})
+
+	Describe("Task configs", func() {
+		storeWrite := func(ctx SpecContext, dev device.Key) uuid.UUID {
+			GinkgoHelper()
+			var old v3.WriteConfig
+			old.Key, old.Device = uuid.New(), dev
+			Expect(gorp.NewCreate[uuid.UUID, v3.WriteConfig]().
+				Entry(&old).
+				Exec(ctx, cdb)).To(Succeed())
+			return old.Key
+		}
+
+		It("Should key a stored config by the server that its device moves to", func(
+			ctx SpecContext,
+		) {
+			dev := create(ctx, "Modbus", map[string]any{
+				"connection": map[string]any{"host": "10.0.0.5", "port": 502},
+			})
+			key := storeWrite(ctx, dev.Key)
+			svc := open(ctx)
+			Expect(MustSucceed(svc.Write.Read(ctx, cdb, key))["device"]).
+				To(Equal(device.TypedKey(dev.Key).String()))
+		})
+
+		It("Should clear the server of a stored config whose device did not move", func(
+			ctx SpecContext,
+		) {
+			bad := create(ctx, "Modbus", map[string]any{
+				"connection": map[string]any{"host": "", "port": 502},
+			})
+			quarantinedKey := storeWrite(ctx, bad.Key)
+			missingKey := storeWrite(ctx, "missing")
+			svc := open(ctx)
+			Expect(MustSucceed(svc.Write.Read(ctx, cdb, quarantinedKey))["device"]).
+				To(BeNil())
+			Expect(MustSucceed(svc.Write.Read(ctx, cdb, missingKey))["device"]).
+				To(BeNil())
+		})
+
+		DescribeTable("Should refuse to delete a moved server that a task config uses",
+			func(ctx SpecContext, store func(*modbus.Service) config.Store) {
+				dev := create(ctx, "Modbus", map[string]any{
+					"connection": map[string]any{"host": "10.0.0.5", "port": 502},
+				})
+				svc := open(ctx)
+				key := device.TypedKey(dev.Key)
+				tasks := MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
+					DB:     cdb,
+					Status: statuses,
+					Rack:   racks,
+					Device: devices,
+					Stores: svc.Stores(),
+				}))
+				MustSucceed(tasks.Create(ctx, store(svc), msgpack.EncodedJSON{
+					"device": key.String(),
+				}))
+				Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Servers.NewWriter(tx).Delete(ctx, key)
+				})).To(MatchError(validate.ErrValidation))
+				Expect(svc.Servers.NewRetrieve().
+					Where(server.MatchKeys(key)).
+					Exists(ctx, cdb)).To(BeTrue())
+			},
+			Entry("read", func(s *modbus.Service) config.Store { return s.Read }),
+			Entry("write", func(s *modbus.Service) config.Store { return s.Write }),
+		)
 	})
 
 	It("Should skip devices of other makes", func(ctx SpecContext) {
