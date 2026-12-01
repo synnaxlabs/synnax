@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
@@ -37,8 +38,8 @@ var _ = Describe("Delete order", Ordered, func() {
 		chSvc = openService(ctx, node)
 	})
 
-	It("Should fail as not found a writer open that waits out the committed delete "+
-		"of its stored channel", func(ctx SpecContext) {
+	createIndex := func(ctx SpecContext) channel.Channel {
+		GinkgoHelper()
 		ch := channel.Channel{
 			Name:     channeltestutil.UniqueChannelName(),
 			DataType: telem.TimestampT,
@@ -47,26 +48,36 @@ var _ = Describe("Delete order", Ordered, func() {
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return chSvc.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
-		tx := node.DB.OpenTx()
-		Expect(chSvc.NewWriter(tx).Delete(ctx, ch.Key(), false)).To(Succeed())
+		return ch
+	}
+	open := func(ctx context.Context, key channel.Key) (*framer.Writer, error) {
+		return node.Framer.OpenWriter(ctx, framer.WriterConfig{
+			ControlSubject: control.Subject{Key: "waiting", Name: "waiting"},
+			Keys:           channel.Keys{key},
+			Start:          telem.SecondTS,
+		})
+	}
+
+	It("Should fail as not found a writer open that waits out the commit of a delete "+
+		"of its stored channel", func(ctx SpecContext) {
+		ch := createIndex(ctx)
 		opened := make(chan error, 1)
-		go func() {
-			w, err := node.Framer.OpenWriter(
-				context.WithoutCancel(ctx),
-				framer.WriterConfig{
-					ControlSubject: control.Subject{Key: "waiting", Name: "waiting"},
-					Keys:           channel.Keys{ch.Key()},
-					Start:          telem.Now(),
-				},
-			)
-			if err == nil {
-				err = w.Close()
-			}
-			opened <- err
-		}()
-		Consistently(opened).ShouldNot(Receive())
-		Expect(tx.Commit(ctx)).To(Succeed())
-		Expect(tx.Close()).To(Succeed())
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			Expect(chSvc.NewWriter(tx).Delete(ctx, ch.Key(), false)).To(Succeed())
+			// The hook of the delete claims the channel before this hook runs.
+			gorp.BeforeCommit(tx, func(context.Context) error {
+				go func() {
+					w, err := open(context.WithoutCancel(ctx), ch.Key())
+					if err == nil {
+						err = w.Close()
+					}
+					opened <- err
+				}()
+				Consistently(opened).ShouldNot(Receive())
+				return nil
+			})
+			return nil
+		})).To(Succeed())
 		var err error
 		Eventually(opened).Should(Receive(&err))
 		Expect(err).To(SatisfyAll(
@@ -74,4 +85,45 @@ var _ = Describe("Delete order", Ordered, func() {
 			MatchError(ContainSubstring(fmt.Sprintf("%d", ch.Key()))),
 		))
 	})
+
+	It(
+		"Should fail the commit of a delete, and keep the stored channel, when a writer "+
+			"opens on it after the Delete call",
+		func(ctx SpecContext) {
+			ch := createIndex(ctx)
+			type opened struct {
+				w   *framer.Writer
+				err error
+			}
+			var o opened
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				Expect(chSvc.NewWriter(tx).Delete(ctx, ch.Key(), false)).To(Succeed())
+				opens := make(chan opened, 1)
+				go func() {
+					w, err := open(context.WithoutCancel(ctx), ch.Key())
+					opens <- opened{w: w, err: err}
+				}()
+				Eventually(opens).Should(Receive(&o))
+				Expect(o.err).ToNot(HaveOccurred())
+				return nil
+			})).To(SatisfyAll(
+				MatchError(cesium.ErrOpen),
+				MatchError(ContainSubstring(fmt.Sprintf(
+					"channel <%d>: there are 1 unclosed writers/iterators accessing it",
+					ch.Key(),
+				))),
+			))
+			Expect(chSvc.NewRetrieve().
+				Where(channel.MatchKeys(ch.Key())).
+				Exists(ctx, node.DB)).To(BeTrue())
+			Expect(
+				o.w.Write(frame.NewUnary(ch.Key(), telem.NewSeriesSecondsTSV(1, 2))),
+			).
+				To(BeTrue())
+			_, authorized := MustSucceed2(o.w.Commit())
+			Expect(authorized).To(BeTrue())
+			Expect(o.w.Close()).To(Succeed())
+			MustSucceed(node.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key())))
+		},
+	)
 })
