@@ -80,8 +80,7 @@ func NewHTTPSender(url string, client *http.Client) (*HTTPSender, error) {
 }
 
 // SendEvent posts event to the URL of s. It returns an error with the status code and
-// the reason
-// that the API gives when it does not accept the event.
+// the reason that the API gives when it does not accept the event.
 func (s *HTTPSender) SendEvent(
 	ctx context.Context,
 	event Event,
