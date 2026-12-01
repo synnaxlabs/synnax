@@ -128,4 +128,31 @@ TEST(Server, RequiresAuthSecret) {
         ASSERT_EQ(parser.errors->at(0)["path"], "auth." + field);
     }
 }
+/// @brief it should reject two reads that bind the same channel.
+TEST(Server, RejectsDuplicateReadChannel) {
+    auto j = valid_server();
+    j["reads"] = x::json::json::array({
+        {{"key", "a"}, {"request", {{"path", "/a"}}}, {"index", 1}, {"channel", 2}},
+        {{"key", "b"}, {"request", {{"path", "/b"}}}, {"index", 1}, {"channel", 2}},
+    });
+    x::json::Parser parser(j);
+    Server::parse(parser);
+    ASSERT_EQ(parser.errors->size(), 1);
+    ASSERT_EQ(parser.errors->at(0)["path"], "reads.1.channel");
+    ASSERT_EQ(parser.errors->at(0)["message"], "must be unique");
+}
+
+/// @brief it should reject two reads that share a key.
+TEST(Server, RejectsDuplicateReadKey) {
+    auto j = valid_server();
+    j["reads"] = x::json::json::array({
+        {{"key", "a"}, {"request", {{"path", "/a"}}}, {"index", 1}, {"channel", 2}},
+        {{"key", "a"}, {"request", {{"path", "/b"}}}, {"index", 1}, {"channel", 3}},
+    });
+    x::json::Parser parser(j);
+    Server::parse(parser);
+    ASSERT_EQ(parser.errors->size(), 1);
+    ASSERT_EQ(parser.errors->at(0)["path"], "reads.1.key");
+    ASSERT_EQ(parser.errors->at(0)["message"], "must be unique");
+}
 }
