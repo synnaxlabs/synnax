@@ -238,7 +238,7 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 				Expect(res.Body.Close()).To(Succeed())
 				var got context.Context
 				Eventually(codecCtx).Should(Receive(&got))
-				Expect(got.Err()).ToNot(HaveOccurred())
+				Expect(got.Err()).To(Succeed())
 				Expect(conn.Close()).To(Succeed())
 				Eventually(got.Done()).Should(BeClosed())
 			},

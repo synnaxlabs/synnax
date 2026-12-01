@@ -247,7 +247,7 @@ func newTask(
 func boot(ctx context.Context, f driver.Factory, t task.Task) driver.Task {
 	GinkgoHelper()
 	configured := MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
-	DeferCleanup(func() { Expect(configured.Stop(false)).To(Succeed()) })
+	DeferCleanup(func() { Expect(configured.Stop()).To(Succeed()) })
 	return configured
 }
 
@@ -256,7 +256,7 @@ func boot(ctx context.Context, f driver.Factory, t task.Task) driver.Task {
 func configure(ctx context.Context, f driver.Factory, t task.Task) driver.Task {
 	GinkgoHelper()
 	configured := MustSucceed(f.ConfigureTask(ctx, t, "configure"))
-	DeferCleanup(func() { Expect(configured.Stop(false)).To(Succeed()) })
+	DeferCleanup(func() { Expect(configured.Stop()).To(Succeed()) })
 	return configured
 }
 

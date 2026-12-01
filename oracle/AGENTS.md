@@ -53,10 +53,15 @@ or generator logic and schemas disagree.
   `@validate`, `@index`, `@pb`, wire-only types like `APIChannel`, and `action`
   declarations — actions are wire mutations, not persisted content, so the analyzer
   rejects them in version files). Edit shapes in version files; edit live-only concerns
-  in the live file. A hand edit to version-owned live content is overwritten by the next
-  sync, and the `versions` gate errors on the drift naming the version files as
-  authority. A `@doc` or `@resource type` on a kept declaration that the chain lacks
-  fails sync and check, and the error names the version file to move it to.
+  in the live file. A `@validate` that a version file states on a declaration, a field,
+  or an inline union variant field is that member's rule in every language, and so is
+  one a patch (`X struct extends vK.X`) carries from vK. A rule copied from another type
+  through `extends` is not. Oracle applies these rules when it loads the schemas, so
+  write each once, in the version file. A live `@validate` on that member is an error. A
+  hand edit to version-owned live content is overwritten by the next sync, and the
+  `versions` gate errors on the drift naming the version files as authority. A `@doc` or
+  `@resource type` on a kept declaration that the chain lacks fails sync and check, and
+  the error names the version file to move it to.
 - **A resource is versioned iff its data is Gorp-persisted.** Never version derived
   artifacts. A resource that stops being persisted ENDS its chain with a tombstone: an
   empty v(N+1).oracle (header and a comment only) records that everything was removed at
@@ -114,21 +119,21 @@ or generator logic and schemas disagree.
   generated import. A frozen package takes its `@validate` rules, `@default` groups,
   `@go validate`, `@go fields`, `@go imports`, and `@go to_any` from its version files
   only, never from the live file. The current package's alias of a frozen type is that
-  frozen type, so Go reads an aliased type's rules from its definer while the other
-  languages read the live file. Restate each live rule in the definer's version file;
-  the rule parity gate fails until you do. Current and frozen packages keep the version
-  file's declaration order, declare every member it records even when the live file
-  marks it `@go omit`, and resolve every dependency reference at the version it pins,
-  never at the root. A version package therefore reaches only declarations its version
-  files fix, so it compiles and stands still until a version file changes. A mint
-  demotes the current package, so it loses every live-only rule unless a version file
-  restates it. A frozen package also reads a pinned dependency type's rules from its
-  version file only, so a live-only rule on that type (label's `name`) drops the frozen
-  package's `Validate` call into it. Restate such a rule in the dependency's version
-  file too; the rule parity gate fails until you do. Hand-written frozen definer files
-  are marked `@go hand` in their version file; hand-ness is version-local — an aliased
-  member whose definer is an older version still generates in the current package as a
-  backward alias. `migrate.gen.go` is a pure function of the two adjacent version files;
+  frozen type, so Go reads an aliased type's rules from its definer, and Oracle gives
+  the other languages the same rules. A live-only rule on such a type fails the rule
+  parity gate: move it to the definer's version file. Current and frozen packages keep
+  the version file's declaration order, declare every member it records even when the
+  live file marks it `@go omit`, and resolve every dependency reference at the version
+  it pins, never at the root. A version package therefore reaches only declarations its
+  version files fix, so it compiles and stands still until a version file changes. A
+  mint demotes the current package, so it loses every live-only rule unless a version
+  file restates it. A frozen package also reads a pinned dependency type's rules from
+  its version file only, so a live-only rule on that type drops the frozen package's
+  `Validate` call into it. Move such a rule to the dependency's version file; the rule
+  parity gate fails until you do. Hand-written frozen definer files are marked
+  `@go hand` in their version file; hand-ness is version-local — an aliased member whose
+  definer is an older version still generates in the current package as a backward
+  alias. `migrate.gen.go` is a pure function of the two adjacent version files;
   hand-written transforms live in `migrate.go` (renames and cross-resource moves have no
   generated counterpart).
 - Omit-transient members — types reachable from a file's `@go marshal` declarations only
@@ -381,9 +386,10 @@ fields that a document reaches outside a list fails generation.
 ## Filters and sorted indexes
 
 A typed line of a `filter` calls `Match<Line>` in the Go package of its target, with the
-line's value. `@go match <Func>` on the line calls an existing matcher instead, such as
-`nested bool { @go match MatchHasParent }`. A line that takes an operator cannot carry
-it.
+line's value. A typed line of an operator type (`internal filter.Bool`) reads as a bare
+line in every client, and Go calls `Match<Line>` once per value of the operator.
+`@go match <Func>` on a typed line calls an existing matcher instead, such as
+`nested bool { @go match MatchHasParent }`. A bare line cannot carry it.
 
 `@index sorted` with several values on a struct field declares one sorted index per
 sub-field: `@index sorted start end` on `time_range` gives `OrderByTimeRangeStart` and

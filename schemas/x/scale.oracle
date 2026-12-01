@@ -14,12 +14,10 @@ import "schemas/x/spatial"
 
 Breakpoint struct {
     pre_scaled float64 {
-        @doc value       "is the raw value at the breakpoint."
-        @validate finite
+        @doc value "is the raw value at the breakpoint."
     }
     scaled     float64 {
-        @doc value       "is the engineering-unit value at the breakpoint."
-        @validate finite
+        @doc value "is the engineering-unit value at the breakpoint."
     }
 
     @doc value  "is one point of a table scale."
@@ -38,12 +36,10 @@ Type enum {
 Scale union on type Type {
     linear {
         slope  float64 = 1 {
-            @doc value       "is the multiplier applied to the raw value."
-            @validate finite
+            @doc value "is the multiplier applied to the raw value."
         }
         offset float64 = 0 {
-            @doc value       "is the offset added after scaling."
-            @validate finite
+            @doc value "is the offset added after scaling."
         }
 
         @doc value "maps raw values to engineering units with a slope and offset."
@@ -63,11 +59,7 @@ Scale union on type Type {
     }
     table {
         breakpoints Breakpoint[] {
-            @doc value           """
-                are the breakpoints, in increasing order of raw value.
-            """
-            @validate increasing pre_scaled
-            @validate min_length 2
+            @doc value "are the breakpoints, in increasing order of raw value."
         }
 
         @doc value """
@@ -78,11 +70,10 @@ Scale union on type Type {
     }
     polynomial {
         coeffs float64[] {
-            @doc value           """
+            @doc value """
                 are the coefficients from the constant term up, so that index i holds
                 the coefficient of x^i.
             """
-            @validate min_length 1
         }
 
         @doc value "maps raw values to engineering units with a polynomial."

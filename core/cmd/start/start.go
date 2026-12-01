@@ -432,7 +432,12 @@ func BootupCore(
 		EmbeddedDriverDisabled: !cfg.driverEnabled() || !driver.Bundled(),
 	})
 	if err == nil {
-		lifetimes.Go(distributionLife, "service", serviceLayer.Run, serviceLayer.Close)
+		lifetimes.Go(
+			distributionLife,
+			"service",
+			serviceLayer.Run,
+			func(context.Context) error { return serviceLayer.Close() },
+		)
 	}
 	if !ok(err, nil) {
 		return err
