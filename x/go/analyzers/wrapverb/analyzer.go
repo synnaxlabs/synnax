@@ -21,7 +21,7 @@ import (
 	"golang.org/x/tools/go/types/typeutil"
 )
 
-// Analyzer reports each error argument of errors.Newf that a verb other than %w formats.
+// Analyzer reports each error argument of errors.Newf not formatted with %w.
 var Analyzer = &analysis.Analyzer{
 	Name: "wrapverb",
 	Doc: `forbids formatting an error argument of errors.Newf with a verb other than %w.
