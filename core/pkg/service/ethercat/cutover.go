@@ -13,6 +13,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json/v2"
+	"math"
 	"regexp"
 	"slices"
 	"strconv"
@@ -64,13 +65,13 @@ type legacyEntry struct {
 // legacySlave is a frozen copy of the identity of an EtherCAT slave in the legacy
 // device table, as a 0.59 to 0.62 Core stores it.
 type legacySlave struct {
-	Identifier  string `json:"identifier"`
-	Serial      uint32 `json:"serial"`
-	VendorID    uint32 `json:"vendor_id"`
-	ProductCode uint32 `json:"product_code"`
-	Revision    uint32 `json:"revision"`
-	Network     string `json:"network"`
-	Position    int64  `json:"position"`
+	Identifier  string  `json:"identifier"`
+	Serial      int64   `json:"serial"`
+	VendorID    uint32  `json:"vendor_id"`
+	ProductCode uint32  `json:"product_code"`
+	Revision    uint32  `json:"revision"`
+	Network     string  `json:"network"`
+	Position    float64 `json:"position"`
 	PDOs        struct {
 		Inputs  []legacyEntry `json:"inputs"`
 		Outputs []legacyEntry `json:"outputs"`
@@ -159,8 +160,11 @@ func (m move) quarantine(ctx context.Context, d device.Device, reason string) er
 
 // network moves the slaves of the rack and network n under one master.
 func (m move) network(ctx context.Context, n network, rows []legacyRow) error {
-	slices.SortStableFunc(rows, func(a, b legacyRow) int {
-		return cmp.Compare(a.props.Position, b.props.Position)
+	slices.SortFunc(rows, func(a, b legacyRow) int {
+		return cmp.Or(
+			cmp.Compare(a.props.Position, b.props.Position),
+			cmp.Compare(a.Key, b.Key),
+		)
 	})
 	mst := master.Master{
 		Key: xuuid.NewV5(
@@ -217,13 +221,17 @@ func (m move) slave(ctx context.Context, mst master.Key, r legacyRow) (bool, err
 		Key:         device.TypedKey(r.Key),
 		Rack:        r.Rack,
 		Name:        r.Name,
-		Serial:      p.Serial,
 		VendorID:    p.VendorID,
 		ProductCode: p.ProductCode,
 		Revision:    p.Revision,
 		Master:      mst,
 		Identifier:  p.Identifier,
 		Disabled:    p.Enabled != nil && !*p.Enabled,
+	}
+	if p.Serial >= 0 && p.Serial <= math.MaxUint32 {
+		next.Serial = uint32(p.Serial)
+	} else {
+		m.warn(r.Device, "cleared a serial number that does not fit in 32 bits")
 	}
 	if p.SwitchedAt != 0 {
 		next.SwitchedAt = new(telem.TimeStamp(p.SwitchedAt))
@@ -285,7 +293,8 @@ func (e legacyEntry) entry() slave.PDOEntry {
 }
 
 func (m move) warn(d device.Device, msg string, entries ...legacyEntry) {
-	fields := []zap.Field{zap.String("key", d.Key), zap.String("name", d.Name)}
+	fields := make([]zap.Field, 0, 2+2*len(entries))
+	fields = append(fields, zap.String("key", d.Key), zap.String("name", d.Name))
 	for _, e := range entries {
 		fields = append(
 			fields,

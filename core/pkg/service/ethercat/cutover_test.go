@@ -99,7 +99,7 @@ var _ = Describe("Cutover", func() {
 		return ms
 	}
 
-	quarantined := func(ctx SpecContext, d device.Device) {
+	quarantined := func(d device.Device) {
 		GinkgoHelper()
 		b, closer := MustSucceed2(cdb.Get([]byte("sy_device_quarantine/" + d.Key)))
 		DeferClose(closer)
@@ -206,6 +206,26 @@ var _ = Describe("Cutover", func() {
 		Expect(s.PDOs.Outputs[0].PDOName).To(BeNil())
 	})
 
+	It("Should clear a serial number that does not fit in 32 bits", func(
+		ctx SpecContext,
+	) {
+		d := create(ctx, "ethercat", map[string]any{
+			"network": "eth0",
+			"serial":  1 << 40,
+		})
+		Expect(slaveOf(ctx, open(ctx), d).Serial).To(BeZero())
+	})
+
+	It("Should order slaves with one position by key", func(ctx SpecContext) {
+		a := create(ctx, "ethercat", map[string]any{"network": "eth0"})
+		b := create(ctx, "ethercat", map[string]any{"network": "eth0"})
+		keys := []uuid.UUID{device.TypedKey(a.Key), device.TypedKey(b.Key)}
+		if b.Key < a.Key {
+			keys[0], keys[1] = keys[1], keys[0]
+		}
+		Expect(masters(ctx, open(ctx))[0].Slaves).To(Equal(keys))
+	})
+
 	It("Should carry the status of a slave", func(ctx SpecContext) {
 		d := create(ctx, "ethercat", map[string]any{"network": "eth0"})
 		prev := device.Status{
@@ -233,9 +253,9 @@ var _ = Describe("Cutover", func() {
 	It("Should quarantine a slave whose properties do not decode", func(
 		ctx SpecContext,
 	) {
-		d := create(ctx, "ethercat", map[string]any{"serial": -1})
+		d := create(ctx, "ethercat", map[string]any{"serial": "7"})
 		svc := open(ctx)
-		quarantined(ctx, d)
+		quarantined(d)
 		Expect(svc.Slaves.NewRetrieve().Count(ctx, cdb)).To(BeZero())
 		Expect(devices.NewRetrieve().Count(ctx, cdb)).To(BeZero())
 	})
@@ -244,8 +264,8 @@ var _ = Describe("Cutover", func() {
 		a := create(ctx, "ethercat", map[string]any{"network": "not an interface"})
 		b := create(ctx, "ethercat", map[string]any{"network": ""})
 		svc := open(ctx)
-		quarantined(ctx, a)
-		quarantined(ctx, b)
+		quarantined(a)
+		quarantined(b)
 		Expect(masters(ctx, svc)).To(BeEmpty())
 		Expect(svc.Slaves.NewRetrieve().Count(ctx, cdb)).To(BeZero())
 	})
@@ -265,7 +285,7 @@ var _ = Describe("Cutover", func() {
 			}}},
 		})
 		svc := open(ctx)
-		quarantined(ctx, bad)
+		quarantined(bad)
 		ms := masters(ctx, svc)
 		Expect(ms).To(HaveLen(1))
 		Expect(ms[0].Slaves).To(Equal([]uuid.UUID{device.TypedKey(good.Key)}))
