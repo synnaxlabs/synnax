@@ -403,6 +403,7 @@ Master::start(const std::function<void(const master::Image &)> &start_cycle) {
         );
     }
 
+    if (const auto err = this->check_sync_units()) return {.err = err};
     if (const auto err = this->clear_dc_activation()) return {.err = err};
 
     // The master requests SAFE-OP itself, once the bus cycles and SYNC0 runs.
@@ -1178,16 +1179,7 @@ Master::write_dc_register(const uint16_t pos, const uint16_t address, const T va
         EC_TIMEOUTRET3
     );
     if (wkc == 1) return x::errors::NIL;
-    return x::errors::Error(
-        errors::ACTIVATION_ERROR,
-        std::format(
-            "module {} ({}) {} a write to DC register 0x{:04X}",
-            pos,
-            this->slave_name(pos),
-            response(wkc),
-            address
-        )
-    );
+    return this->dc_register_error(pos, "write to", address, wkc);
 }
 
 template<std::integral T>
@@ -1196,19 +1188,26 @@ Master::read_dc_register(const uint16_t pos, const uint16_t address) {
     std::array<uint8_t, sizeof(T)> bytes{};
     const int wkc = this->api->read_register(pos, address, bytes, EC_TIMEOUTRET3);
     if (wkc == 1) return {x::binary::from_little_endian<T>(bytes), x::errors::NIL};
-    return {
-        0,
-        x::errors::Error(
-            errors::ACTIVATION_ERROR,
-            std::format(
-                "module {} ({}) {} a read of DC register 0x{:04X}",
-                pos,
-                this->slave_name(pos),
-                response(wkc),
-                address
-            )
+    return {0, this->dc_register_error(pos, "read of", address, wkc)};
+}
+
+x::errors::Error Master::dc_register_error(
+    const uint16_t pos,
+    const std::string_view access,
+    const uint16_t address,
+    const int wkc
+) const {
+    return x::errors::Error(
+        errors::ACTIVATION_ERROR,
+        std::format(
+            "module {} ({}) {} a {} DC register 0x{:04X}",
+            pos,
+            this->slave_name(pos),
+            response(wkc),
+            access,
+            address
         )
-    };
+    );
 }
 
 x::errors::Error Master::clear_sync(const uint16_t pos) {
@@ -1216,6 +1215,28 @@ x::errors::Error Master::clear_sync(const uint16_t pos) {
     // writes to 0x0981.
     for (const uint16_t address: {ECT_REG_DCCUC, ECT_REG_DCSYNCACT})
         if (auto err = this->write_dc_register<uint8_t>(pos, address, 0)) return err;
+    return x::errors::NIL;
+}
+
+x::errors::Error Master::check_sync_units() {
+    for (int i = 1; i <= this->api->context.slavecount; ++i) {
+        const auto pos = static_cast<uint16_t>(i);
+        auto &rec = this->record(pos);
+        if (!rec.hasdc) continue;
+        std::array<uint8_t, 2> activation{};
+        const int wkc = this->api->read_register(
+            pos,
+            ECT_REG_DCCUC,
+            activation,
+            EC_TIMEOUTRET3
+        );
+        // SOEM reads DC from the features of the ESC, which an EL2008 shows with no
+        // SYNC unit behind it. Such a slave refuses the read.
+        if (wkc == 0)
+            rec.hasdc = 0;
+        else if (wkc < 0)
+            return this->dc_register_error(pos, "read of", ECT_REG_DCCUC, wkc);
+    }
     return x::errors::NIL;
 }
 
