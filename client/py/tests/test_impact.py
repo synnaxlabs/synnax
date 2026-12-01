@@ -63,13 +63,13 @@ class TestImpact:
         """Should plan a delete with a pick and apply it with the plan's token"""
         task = create_read_task(client, virtual_channel)
         record = task_resource_id(task.key)
-        plan = client.impact.plan(delete_of(virtual_channel)).plan
+        plan = client.impact.plan(delete_of(virtual_channel))
         assert [(str(e.record), e.effect) for e in plan.entries] == [
             (str(record), "restrict")
         ]
         assert plan.entries[0].default == "cancel"
-        picks: dict[str, sy.impact.Effect] = {str(record): "delete"}
-        picked = client.impact.plan(delete_of(virtual_channel), picks=picks).plan
+        picks = [sy.impact.Pick(record=e.record, effect="delete") for e in plan.entries]
+        picked = client.impact.plan(delete_of(virtual_channel), picks=picks)
         client.impact.apply(delete_of(virtual_channel), token=picked.token, picks=picks)
         assert_eventually(
             lambda: assert_gone(lambda: client.channels.retrieve(virtual_channel.key))
@@ -82,7 +82,7 @@ class TestImpact:
         self, client: sy.Synnax, virtual_channel: sy.Channel
     ) -> None:
         """Should apply a delete with no token and return its records"""
-        applied = client.impact.apply(delete_of(virtual_channel)).plan
+        applied = client.impact.apply(delete_of(virtual_channel))
         assert applied.records == delete_of(virtual_channel).records
         assert applied.entries == []
         assert_eventually(
@@ -91,7 +91,7 @@ class TestImpact:
 
     def test_stale_token(self, client: sy.Synnax, virtual_channel: sy.Channel) -> None:
         """Should refuse a stale token with the plan as it is now"""
-        stale = client.impact.plan(delete_of(virtual_channel)).plan
+        stale = client.impact.plan(delete_of(virtual_channel))
         task = create_read_task(client, virtual_channel)
         with pytest.raises(sy.impact.PlanChangedError) as raised:
             client.impact.apply(delete_of(virtual_channel), token=stale.token)
@@ -120,7 +120,7 @@ class TestImpact:
         user_client = sy.Synnax(
             host=HOST, port=PORT, username=username, password=password, secure=False
         )
-        plan = user_client.impact.plan(delete_of(virtual_channel)).plan
+        plan = user_client.impact.plan(delete_of(virtual_channel))
         assert plan.entries == []
         assert plan.hidden == sy.impact.Hidden(
             restrict=1,
@@ -139,10 +139,9 @@ class TestImpact:
         g = client.groups.create(str(uuid4()), scope="channel")
         change = sy.impact.delete_groups([g.key])
         planned = client.impact.plan(change)
-        assert isinstance(planned, sy.impact.DeleteGroupsResponse)
-        assert planned.plan.records == [sy.group.resource_id(g.key)]
-        assert planned.plan.entries == []
-        applied = client.impact.apply(change, token=planned.plan.token)
+        assert planned.records == [sy.group.resource_id(g.key)]
+        assert planned.entries == []
+        applied = client.impact.apply(change, token=planned.token)
         assert applied == planned
         with pytest.raises(sy.NotFoundError):
             client.impact.plan(change)
@@ -152,5 +151,8 @@ class TestImpact:
         g = client.groups.create(str(uuid4()), scope="channel")
         with pytest.raises(sy.ValidationError):
             client.impact.plan(
-                sy.impact.delete_groups([g.key]), picks={"channel:1": "delete"}
+                sy.impact.delete_groups([g.key]),
+                picks=[
+                    sy.impact.Pick(record=sy.resource.ID("channel:1"), effect="delete")
+                ],
             )

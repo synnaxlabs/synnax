@@ -15,7 +15,6 @@ import { group } from "@/group";
 import { impact } from "@/impact";
 import { NotFoundError, PlanChangedError, ValidationError } from "@/index";
 import { lineplot } from "@/lineplot";
-import { resource } from "@/resource";
 import { task } from "@/task";
 import { createTestClient, createTestClientWithPolicy } from "@/testutil";
 
@@ -88,12 +87,12 @@ describe("impact", () => {
   it("should plan a delete and apply it with the plan's token", async () => {
     const ch = await createChannel();
     const plot = await createPlot(ch.key);
-    const { plan } = await client.impact.plan(deleteOf(ch.key));
+    const plan = await client.impact.plan(deleteOf(ch.key));
     expect(plan.entries).toEqual([
       { record: lineplot.resourceID(plot.key), effect: "detach", choices: [] },
     ]);
     expect(plan.hidden).toEqual(NO_HIDDEN);
-    const { plan: applied } = await client.impact.apply(deleteOf(ch.key), {
+    const applied = await client.impact.apply(deleteOf(ch.key), {
       token: plan.token,
     });
     expect(applied.entries).toEqual(plan.entries);
@@ -107,7 +106,7 @@ describe("impact", () => {
   it("should apply a delete with no token and return its records", async () => {
     const ch = await createChannel();
     await createPlot(ch.key);
-    const { plan: applied } = await client.impact.apply(deleteOf(ch.key));
+    const applied = await client.impact.apply(deleteOf(ch.key));
     expect(applied.records).toEqual([channel.resourceID(ch.key)]);
     expect(applied.entries).toEqual([]);
     await expect
@@ -119,7 +118,7 @@ describe("impact", () => {
 
   it("should refuse a stale token with the plan as it is now", async () => {
     const ch = await createChannel();
-    const { plan: stale } = await client.impact.plan(deleteOf(ch.key));
+    const stale = await client.impact.plan(deleteOf(ch.key));
     const plot = await createPlot(ch.key);
     const err = await client.impact
       .apply(deleteOf(ch.key), { token: stale.token })
@@ -136,14 +135,11 @@ describe("impact", () => {
   it("should delete a task that a pick names with the channel", async () => {
     const ch = await createChannel();
     const tsk = await createReadTask(ch.key);
-    const record = resource.idToString(task.resourceID(tsk.key));
-    const { plan } = await client.impact.plan(deleteOf(ch.key), {
-      picks: { [record]: "delete" },
-    });
-    await client.impact.apply(deleteOf(ch.key), {
-      token: plan.token,
-      picks: { [record]: "delete" },
-    });
+    const { entries } = await client.impact.plan(deleteOf(ch.key));
+    const picks = entries.map(({ record }) => ({ record, effect: "delete" as const }));
+    expect(picks).toEqual([{ record: task.resourceID(tsk.key), effect: "delete" }]);
+    const plan = await client.impact.plan(deleteOf(ch.key), { picks });
+    await client.impact.apply(deleteOf(ch.key), { token: plan.token, picks });
     await expect
       .poll(
         async () =>
@@ -165,7 +161,7 @@ describe("impact", () => {
       objects: [channel.resourceID(ch.key)],
       actions: ["retrieve", "delete"],
     });
-    const { plan } = await userClient.impact.plan(deleteOf(ch.key));
+    const plan = await userClient.impact.plan(deleteOf(ch.key));
     expect(plan.entries).toEqual([]);
     expect(plan.hidden).toEqual({ ...NO_HIDDEN, restrict: 1 });
   });
@@ -178,12 +174,9 @@ describe("impact", () => {
       const g = await createFolder();
       const change = impact.deleteGroups([g.key]);
       const planned = await client.impact.plan(change);
-      expect(planned.type).toEqual("delete_groups");
-      expect(planned.plan.records).toEqual([group.resourceID(g.key)]);
-      expect(planned.plan.entries).toEqual([]);
-      const applied = await client.impact.apply(change, {
-        token: planned.plan.token,
-      });
+      expect(planned.records).toEqual([group.resourceID(g.key)]);
+      expect(planned.entries).toEqual([]);
+      const applied = await client.impact.apply(change, { token: planned.token });
       expect(applied).toEqual(planned);
       await expect(client.impact.plan(change)).rejects.toThrow(NotFoundError);
     });
@@ -192,7 +185,7 @@ describe("impact", () => {
       const g = await createFolder();
       await expect(
         client.impact.plan(impact.deleteGroups([g.key]), {
-          picks: { [resource.idToString(channel.resourceID(1))]: "delete" },
+          picks: [{ record: channel.resourceID(1), effect: "delete" }],
         }),
       ).rejects.toThrow(ValidationError);
     });

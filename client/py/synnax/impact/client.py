@@ -7,9 +7,12 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from pydantic import BaseModel
+
 from freighter import UnaryClient
-from synnax import group
+from synnax import group, resource
 from synnax.channel import types_gen as channel
+from synnax.exceptions import ValidationError
 from synnax.impact.types_gen import (
     ApplyRequest,
     Change,
@@ -18,9 +21,31 @@ from synnax.impact.types_gen import (
     DeleteGroupsResponse,
     DeleteResponse,
     Effect,
+    Plan,
     PlanRequest,
-    Response,
 )
+
+
+class Pick(BaseModel):
+    """A pick for the record of a visible entry of a plan.
+
+    Attributes:
+        record: Is the record of the entry.
+        effect: Is the pick for the record.
+    """
+
+    record: resource.ID
+    effect: Effect
+
+
+def _wire_picks(picks: list[Pick] | None) -> dict[str, Effect]:
+    by_record: dict[str, Effect] = {}
+    for pick in picks or []:
+        key = str(pick.record)
+        if key in by_record:
+            raise ValidationError(f"two picks for the record {key}")
+        by_record[key] = pick.effect
+    return by_record
 
 
 def delete_channels(keys: list[channel.Key]) -> DeleteChange:
@@ -56,28 +81,31 @@ class Client:
         self,
         change: Change,
         *,
-        picks: dict[str, Effect] | None = None,
+        picks: list[Pick] | None = None,
         hidden: Effect | None = None,
-    ) -> Response:
-        """Returns every record that change touches with the picks, under the type of
-        change: an entry for each record that the caller can see, a count of the
-        others, and the token that apply checks. A delete pick on a channel adds the
-        records that hold it. Writes nothing.
+    ) -> Plan:
+        """Returns the plan of every record that change touches with the picks: an
+        entry for each record that the caller can see, a count of the others, and the
+        token that apply checks. A delete pick on a channel adds the records that hold
+        it. Writes nothing. Raises ValidationError when two picks name one record.
         """
-        req = PlanRequest(change=change, picks=picks or {}, hidden=hidden)
-        return self._client.send("/impact/plan", req, _response_type(change))
+        req = PlanRequest(change=change, picks=_wire_picks(picks), hidden=hidden)
+        return self._client.send("/impact/plan", req, _response_type(change)).plan
 
     def apply(
         self,
         change: Change,
         *,
         token: str = "",
-        picks: dict[str, Effect] | None = None,
+        picks: list[Pick] | None = None,
         hidden: Effect | None = None,
-    ) -> Response:
-        """Carries out change with the picks and returns the entries that it applied,
-        under the type of change. With a token, it raises PlanChangedError before any
-        write when the plan is no longer the one that the token names.
+    ) -> Plan:
+        """Carries out change with the picks and returns the plan of the entries that
+        it applied. With a token, it raises PlanChangedError before any write when the
+        plan is no longer the one that the token names. Raises ValidationError when two
+        picks name one record.
         """
-        req = ApplyRequest(change=change, token=token, picks=picks or {}, hidden=hidden)
-        return self._client.send("/impact/apply", req, _response_type(change))
+        req = ApplyRequest(
+            change=change, token=token, picks=_wire_picks(picks), hidden=hidden
+        )
+        return self._client.send("/impact/apply", req, _response_type(change)).plan

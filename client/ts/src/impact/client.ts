@@ -9,26 +9,52 @@
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
 import { caseconv } from "@synnaxlabs/x";
-import type { z } from "zod";
 
 import { channel } from "@/channel";
-import type { PlanChangedError } from "@/errors";
+import { type PlanChangedError, ValidationError } from "@/errors";
 import type { group } from "@/group";
 import {
   applyRequestZ,
   type Change,
+  type Effect,
   type Plan,
   planRequestZ,
   planZ,
-  type Response,
   responseZ,
 } from "@/impact/types.gen";
+import { resource } from "@/resource";
+
+/** A pick for the record of a visible entry of a plan. */
+export interface Pick {
+  /** record is the record of the entry. */
+  record: resource.ID;
+  /** effect is the pick for the record. */
+  effect: Effect;
+}
 
 /** The picks of {@link Client.plan}. */
-export interface PlanOptions extends Omit<z.input<typeof planRequestZ>, "change"> {}
+export interface PlanOptions {
+  /** picks has at most one pick for each record. */
+  picks?: Pick[];
+  /** hidden is the pick for every hidden entry that stops the change. */
+  hidden?: Effect;
+}
 
 /** The token and picks of {@link Client.apply}. A missing token skips the check. */
-export interface ApplyOptions extends Omit<z.input<typeof applyRequestZ>, "change"> {}
+export interface ApplyOptions extends PlanOptions {
+  /** token is the token of the plan that the caller saw. */
+  token?: string;
+}
+
+const wirePicks = (picks: Pick[] = []): Record<string, Effect> => {
+  const byRecord: Record<string, Effect> = {};
+  for (const { record, effect } of picks) {
+    const key = resource.idToString(record);
+    if (key in byRecord) throw new ValidationError(`two picks for the record ${key}`);
+    byRecord[key] = effect;
+  }
+  return byRecord;
+};
 
 /** The transports of a {@link Client}. */
 export interface ClientConfig {
@@ -49,33 +75,40 @@ export class Client {
   }
 
   /**
-   * Returns every record that change touches with the picks of options, under the type
-   * of change: an entry for each record that the caller can see, a count of the
-   * others, and the token that {@link Client.apply} checks. A delete pick on a channel
-   * adds the records that hold it. Writes nothing.
+   * Returns the plan of every record that change touches with the picks of options: an
+   * entry for each record that the caller can see, a count of the others, and the
+   * token that {@link Client.apply} checks. A delete pick on a channel adds the records
+   * that hold it. Writes nothing. Throws a {@link ValidationError} when two picks name
+   * one record.
    */
-  async plan(change: Change, options: PlanOptions = {}): Promise<Response> {
-    return await this.unary.send(
+  async plan(change: Change, { picks, hidden }: PlanOptions = {}): Promise<Plan> {
+    const res = await this.unary.send(
       "/impact/plan",
-      { ...options, change },
+      { change, picks: wirePicks(picks), hidden },
       planRequestZ,
       responseZ,
     );
+    return res.plan;
   }
 
   /**
-   * Carries out change with the picks of options and returns the entries that it
-   * applied, under the type of change. With a token, it throws a
-   * {@link PlanChangedError} before any write when the plan is no longer the one that
-   * the token names. It makes one attempt, so a caller waits for at most one request.
+   * Carries out change with the picks of options and returns the plan of the entries
+   * that it applied. With a token, it throws a {@link PlanChangedError} before any
+   * write when the plan is no longer the one that the token names. It makes one
+   * attempt, so a caller waits for at most one request. Throws a
+   * {@link ValidationError} when two picks name one record.
    */
-  async apply(change: Change, options: ApplyOptions = {}): Promise<Response> {
-    return await this.unaryNoRetry.send(
+  async apply(
+    change: Change,
+    { token, picks, hidden }: ApplyOptions = {},
+  ): Promise<Plan> {
+    const res = await this.unaryNoRetry.send(
       "/impact/apply",
-      { ...options, change },
+      { change, token, picks: wirePicks(picks), hidden },
       applyRequestZ,
       responseZ,
     );
+    return res.plan;
   }
 }
 
