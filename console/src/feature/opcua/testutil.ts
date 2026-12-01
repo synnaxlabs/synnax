@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { rack, Synnax, task } from "@synnaxlabs/client";
-import { deep, id } from "@synnaxlabs/x";
+import { deep, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { screen } from "@testing-library/react";
 
@@ -39,25 +39,35 @@ export interface CreateOPCDeviceOptions {
   properties?: Partial<Device.Properties>;
   /** The rack of the device. A new rack when absent. */
   rack?: rack.Key;
-  /** The key of the device. A new key when absent. */
+  /** The key of the device and its typed server. A new key when absent. */
   key?: string;
 }
 
-/** Creates a configured OPC UA server device on the live Core. */
+/**
+ * Creates a configured OPC UA server device on the live Core, and the typed server under
+ * the same key that task configs reference.
+ */
 export const createOPCDevice = async (
   client: Synnax,
   {
     configured = true,
     properties,
     rack,
-    key = id.create(),
+    key = uuid.create(),
   }: CreateOPCDeviceOptions = {},
 ): Promise<Device.Device> => {
   const rackKey = rack ?? (await client.racks.create({ name: uniqueName("rack") })).key;
+  const name = uniqueName("opc_server");
+  await client.opcua.servers.create({
+    key,
+    rack: rackKey,
+    name,
+    connection: { endpoint: "opc.tcp://localhost:4840" },
+  });
   return await client.devices.create(
     {
       key,
-      name: uniqueName("opc_server"),
+      name,
       rack: rackKey,
       location: "opc.tcp://localhost:4840",
       make: Device.MAKE,
