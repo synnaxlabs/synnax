@@ -34,12 +34,11 @@ const evaluateExpression = async (
   raw: string,
   unit: string | undefined,
 ): Promise<number | null> => {
-  const { all, create } = await import("mathjs");
+  const { all, create, Unit } = await import("mathjs");
   // mathjs has no Ω, so a private instance adds it with SI prefixes such as kΩ. The
   // shared mathjs instance stays as it is.
   const math = create(all);
-  const isValidAlpha = math.Unit.isValidAlpha;
-  math.Unit.isValidAlpha = (c) => c === "Ω" || isValidAlpha(c);
+  math.Unit.isValidAlpha = (c) => c === "Ω" || Unit.isValidAlpha(c);
   math.createUnit("Ω", { definition: "1 ohm", prefixes: "short" });
   try {
     const ev = math.evaluate(raw);
