@@ -127,7 +127,12 @@ var _ = Describe("Transport", func() {
 				To(Succeed())
 			Expect(fromJSON).To(Equal(t))
 			var fromMsgpack v0.Transport
-			Expect(msgpack.Unmarshal(MustSucceed(msgpack.Marshal(t)), &fromMsgpack)).
+			Expect(
+				msgpack.Unmarshal(
+					MustSucceed(msgpacktestutil.Marshal(t)),
+					&fromMsgpack,
+				),
+			).
 				To(Succeed())
 			Expect(fromMsgpack).To(Equal(t))
 		},
@@ -146,7 +151,7 @@ var _ = Describe("Transport", func() {
 	)
 
 	It("Should fill the TLS defaults of a TLS transport in msgpack", func() {
-		data := MustSucceed(msgpack.Marshal(map[string]string{"type": "tls"}))
+		data := MustSucceed(msgpacktestutil.Marshal(map[string]string{"type": "tls"}))
 		var t v0.Transport
 		Expect(msgpack.Unmarshal(data, &t)).To(Succeed())
 		Expect(t).To(Equal(v0.Transport{Variant: v0.TLSTransport{TLS: v0.TLS{
@@ -155,14 +160,14 @@ var _ = Describe("Transport", func() {
 	})
 
 	It("Should refuse an unknown transport type in msgpack", func() {
-		data := MustSucceed(msgpack.Marshal(map[string]string{"type": "quic"}))
+		data := MustSucceed(msgpacktestutil.Marshal(map[string]string{"type": "quic"}))
 		var t v0.Transport
 		Expect(msgpack.Unmarshal(data, &t)).To(MatchError(validate.ErrValidation))
 	})
 
 	It("Should clear the transport on a msgpack nil", func() {
 		t := v0.Transport{Variant: v0.PlaintextTransport{}}
-		Expect(msgpack.Unmarshal(MustSucceed(msgpack.Marshal(nil)), &t)).
+		Expect(msgpack.Unmarshal(MustSucceed(msgpacktestutil.Marshal(nil)), &t)).
 			To(Succeed())
 		Expect(t.Variant).To(BeNil())
 	})
