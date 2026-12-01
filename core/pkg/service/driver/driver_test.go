@@ -521,7 +521,7 @@ var _ = Describe("Driver", func() {
 						}
 						return &mockTask{
 							key: t.Key,
-							stopFunc: func(bool) error {
+							stopFunc: func() error {
 								if t.Key == taskKey.Load() {
 									stopCount.Add(1)
 								}
@@ -1000,7 +1000,7 @@ var _ = Describe("Driver", func() {
 					}
 					return &mockTask{
 						key: t.Key,
-						stopFunc: func(bool) error {
+						stopFunc: func() error {
 							if t.Key == taskKey.Load() {
 								stopped.Store(true)
 							}
@@ -1048,7 +1048,7 @@ var _ = Describe("Driver", func() {
 						}
 						return &mockTask{
 							key: t.Key,
-							stopFunc: func(bool) error {
+							stopFunc: func() error {
 								if t.Key == taskKey.Load() {
 									stopped.Store(true)
 								}
@@ -1097,7 +1097,7 @@ var _ = Describe("Driver", func() {
 						mu.Unlock()
 						return &mockTask{
 							key: t.Key,
-							stopFunc: func(bool) error {
+							stopFunc: func() error {
 								if t.Key == blocked.Load() {
 									<-released
 								}
@@ -1171,7 +1171,7 @@ var _ = Describe("Driver", func() {
 						mu.Unlock()
 						return &mockTask{
 							key: t.Key,
-							stopFunc: func(bool) error {
+							stopFunc: func() error {
 								if t.Key == blocked.Load() {
 									close(blocking)
 									<-released
@@ -1250,7 +1250,7 @@ var _ = Describe("Driver", func() {
 						mu.Unlock()
 						return &mockTask{
 							key: t.Key,
-							stopFunc: func(bool) error {
+							stopFunc: func() error {
 								if t.Key == blocked.Load() {
 									close(blocking)
 									<-released
@@ -1343,7 +1343,7 @@ var _ = Describe("Driver", func() {
 						mu.Unlock()
 						return &mockTask{
 							key: t.Key,
-							stopFunc: func(bool) error {
+							stopFunc: func() error {
 								if armed.CompareAndSwap(true, false) {
 									close(blocking)
 									<-released
@@ -1467,7 +1467,7 @@ var _ = Describe("Driver", func() {
 						}
 						return &mockTask{
 							key: t.Key,
-							stopFunc: func(bool) error {
+							stopFunc: func() error {
 								if t.Key == taskKey.Load() {
 									stopCalled.Store(true)
 								}
@@ -1805,7 +1805,7 @@ var _ = Describe("Driver", func() {
 						configCount.Add(1)
 						return &mockTask{
 							key: t.Key,
-							stopFunc: func(bool) error {
+							stopFunc: func() error {
 								if t.Key == taskKey.Load() {
 									stopCalled.Store(true)
 								}
@@ -1916,7 +1916,7 @@ var _ = Describe("Driver", func() {
 									"",
 								)
 							},
-							stopFunc: func(bool) error {
+							stopFunc: func() error {
 								if t.Key == taskKey.Load() {
 									stopped.Store(true)
 								}
@@ -2256,7 +2256,7 @@ var _ = Describe("Driver", func() {
 					}
 					return &mockTask{
 						key: t.Key,
-						stopFunc: func(bool) error {
+						stopFunc: func() error {
 							if t.Key == taskKey.Load() {
 								stopCalled.Store(true)
 							}
