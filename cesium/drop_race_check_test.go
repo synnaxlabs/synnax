@@ -134,7 +134,7 @@ var _ = Describe("Drop races", func() {
 		s.release()
 		var o opened
 		Eventually(opens).Should(Receive(&o))
-		Expect(o.err).To(Succeed())
+		Expect(o.err).ToNot(HaveOccurred())
 		MustSucceed2(o.w.Write(ctx, telem.MultiFrame(
 			[]cesium.ChannelKey{key},
 			[]telem.Series{telem.NewSeriesSecondsTSV(10, 11)},
