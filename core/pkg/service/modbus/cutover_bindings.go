@@ -1,0 +1,440 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package modbus
+
+import (
+	"context"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+	"uuid"
+
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
+)
+
+// location is a comparable form of the value that a binding reads or writes.
+type location struct {
+	write    bool
+	table    server.LocationType
+	address  uint16
+	value    server.ValueType
+	dataType telem.NumericDataType
+	bit      uint8
+}
+
+// override holds the byte order and string length that a task channel gives a value.
+type override struct {
+	bytesSwapped, wordsSwapped *bool
+	length                     uint16
+}
+
+func (o override) equal(other override) bool {
+	eq := func(a, b *bool) bool {
+		return (a == nil) == (b == nil) && (a == nil || *a == *b)
+	}
+	return eq(o.bytesSwapped, other.bytesSwapped) &&
+		eq(o.wordsSwapped, other.wordsSwapped) &&
+		o.length == other.length
+}
+
+type prefix struct {
+	name  string
+	table server.LocationType
+	value server.ValueType
+}
+
+// The 0.59 to 0.62 Console and Python client name each channel map key by these
+// prefixes, then the address, then the data type or bit.
+var (
+	readPrefixes = []prefix{
+		{"coil-input", server.CoilLocationType, ""},
+		{"discrete-input", server.DiscreteInputLocationType, ""},
+		{"holding-register-input", holding, server.WholeValueType},
+		{"register-input", input, server.WholeValueType},
+		{"holding-register-bit-input", holding, server.BitValueType},
+		{"register-bit-input", input, server.BitValueType},
+	}
+	writePrefixes = []prefix{
+		{"coil-output", server.CoilLocationType, ""},
+		{"holding-register-output", holding, server.WholeValueType},
+		{"holding-register-bit-output", holding, server.BitValueType},
+	}
+)
+
+const (
+	holding = server.HoldingRegisterLocationType
+	input   = server.InputRegisterLocationType
+)
+
+// parseKey returns the location that the channel map key names. typed is false for a
+// whole register value whose key has no data type. ok is false when key does not parse.
+func parseKey(key string, write bool) (loc location, typed, ok bool) {
+	prefixes := readPrefixes
+	if write {
+		prefixes = writePrefixes
+	}
+	key = strings.ReplaceAll(key, "_", "-")
+	for _, p := range prefixes {
+		rest, found := strings.CutPrefix(key, p.name+"-")
+		if !found {
+			continue
+		}
+		parts := strings.Split(rest, "-")
+		addr, err := strconv.ParseUint(parts[0], 10, 16)
+		if err != nil || len(parts) > 2 {
+			return loc, false, false
+		}
+		loc = location{
+			write:   write,
+			table:   p.table,
+			address: uint16(addr),
+			value:   p.value,
+		}
+		switch {
+		case p.value == "":
+			return loc, true, len(parts) == 1
+		case len(parts) == 1:
+			return loc, false, p.value == server.WholeValueType
+		case p.value == server.BitValueType:
+			bit, err := strconv.ParseUint(parts[1], 10, 8)
+			loc.bit = uint8(bit)
+			return loc, true, err == nil
+		case parts[1] == "string":
+			loc.value = server.StringValueType
+			return loc, true, !write
+		default:
+			loc.dataType = telem.NumericDataType(parts[1])
+			return loc, true, loc.dataType.IsValid()
+		}
+	}
+	return loc, false, false
+}
+
+// taskOverrides returns the overrides that each Modbus read and write task channel
+// gives its value, by device and location.
+func taskOverrides(
+	ctx context.Context,
+	tx gorp.Tx,
+) (map[device.Key]map[location][]override, error) {
+	var reads []ReadConfig
+	if err := gorp.NewRetrieve[uuid.UUID, ReadConfig]().
+		Entries(&reads).
+		Exec(ctx, tx); err != nil {
+		return nil, err
+	}
+	var writes []WriteConfig
+	if err := gorp.NewRetrieve[uuid.UUID, WriteConfig]().
+		Entries(&writes).
+		Exec(ctx, tx); err != nil {
+		return nil, err
+	}
+	out := make(map[device.Key]map[location][]override)
+	add := func(dev device.Key, loc location, o override) {
+		if out[dev] == nil {
+			out[dev] = make(map[location][]override)
+		}
+		out[dev][loc] = append(out[dev][loc], o)
+	}
+	for _, cfg := range reads {
+		for _, ch := range cfg.Channels {
+			loc, o, ok := readOverride(ch)
+			if ok {
+				add(cfg.Device, loc, o)
+			}
+		}
+	}
+	for _, cfg := range writes {
+		for _, ch := range cfg.Channels {
+			if v, ok := ch.Variant.(HoldingRegisterWriteChannel); ok {
+				loc := wholeLocation(
+					server.HoldingRegisterLocationType,
+					v.Address,
+					v.RegisterValue,
+				)
+				loc.write = true
+				add(cfg.Device, loc, override{
+					bytesSwapped: v.BytesSwapped,
+					wordsSwapped: v.WordsSwapped,
+				})
+			}
+		}
+	}
+	return out, nil
+}
+
+func wholeLocation(t server.LocationType, addr uint16, v RegisterValue) location {
+	return location{
+		table:    t,
+		address:  addr,
+		value:    server.WholeValueType,
+		dataType: telem.NumericDataType(v.DataType),
+	}
+}
+
+func readOverride(ch ReadChannel) (location, override, bool) {
+	str := func(t server.LocationType, addr uint16) location {
+		return location{table: t, address: addr, value: server.StringValueType}
+	}
+	switch v := ch.Variant.(type) {
+	case HoldingRegisterReadChannel:
+		return wholeLocation(
+				server.HoldingRegisterLocationType,
+				v.Address,
+				v.RegisterValue,
+			),
+			override{
+				bytesSwapped: v.BytesSwapped,
+				wordsSwapped: v.WordsSwapped,
+			}, true
+	case InputRegisterReadChannel:
+		return wholeLocation(
+				server.InputRegisterLocationType,
+				v.Address,
+				v.RegisterValue,
+			),
+			override{
+				bytesSwapped: v.BytesSwapped,
+				wordsSwapped: v.WordsSwapped,
+			}, true
+	case HoldingRegisterStringReadChannel:
+		return str(server.HoldingRegisterLocationType, v.Address),
+			override{bytesSwapped: v.BytesSwapped, length: v.Length}, true
+	case InputRegisterStringReadChannel:
+		return str(server.InputRegisterLocationType, v.Address),
+			override{bytesSwapped: v.BytesSwapped, length: v.Length}, true
+	}
+	return location{}, override{}, false
+}
+
+// binding is a channel map entry of a legacy device.
+type binding struct {
+	key     string
+	loc     location
+	typed   bool
+	channel channel.Key
+}
+
+// bind adds the channel maps of the legacy device d, with properties p, to the server
+// stored under key as bindings. A read takes the index of its channel. A binding that
+// does not give one valid value drops with a warning.
+func (m move) bind(
+	ctx context.Context,
+	d device.Device,
+	p legacyProperties,
+	key server.Key,
+) error {
+	var bindings []binding
+	for _, write := range []bool{false, true} {
+		entries := p.Read.Channels
+		if write {
+			entries = p.Write.Channels
+		}
+		for _, k := range slices.Sorted(maps.Keys(entries)) {
+			b := binding{key: k, channel: entries[k]}
+			var ok bool
+			if b.loc, b.typed, ok = parseKey(k, write); !ok {
+				m.drop(d, b, "the key does not name a location")
+				continue
+			}
+			bindings = append(bindings, b)
+		}
+	}
+	chs, err := m.channels(ctx, bindings)
+	if err != nil {
+		return err
+	}
+	kept := make(map[location]binding, len(bindings))
+	var order []location
+	for _, b := range bindings {
+		ch, ok := chs[b.channel]
+		if !ok {
+			m.drop(d, b, "the channel does not exist")
+			continue
+		}
+		if !b.typed {
+			b.loc.dataType = telem.NumericDataType(ch.DataType)
+			if !b.loc.dataType.IsValid() {
+				m.drop(d, b, "the channel does not hold numbers")
+				continue
+			}
+		}
+		prev, found := kept[b.loc]
+		if found && (prev.typed || !b.typed) {
+			m.drop(d, b, "another key names the location")
+			continue
+		}
+		if found {
+			m.drop(d, prev, "another key names the location")
+		} else {
+			order = append(order, b.loc)
+		}
+		kept[b.loc] = b
+	}
+	w := m.svc.Servers.NewWriter(m.tx)
+	var cfg server.Configuration
+	for _, loc := range order {
+		b := kept[loc]
+		next, reason := m.add(d.Key, cfg, b, chs[b.channel].Index())
+		if reason == "" {
+			err = w.Apply(ctx, key, server.Update{
+				Variant: server.ConfigurationUpdate{Configuration: next},
+			})
+			if err == nil {
+				cfg = next
+				continue
+			}
+			if !errors.Is(err, validate.ErrValidation) {
+				return err
+			}
+			reason = err.Error()
+		}
+		m.drop(d, b, reason)
+	}
+	return nil
+}
+
+func (m move) channels(
+	ctx context.Context,
+	bindings []binding,
+) (map[channel.Key]channel.Channel, error) {
+	keys := make([]channel.Key, len(bindings))
+	for i, b := range bindings {
+		keys[i] = b.channel
+	}
+	var chs []channel.Channel
+	if err := m.cfg.Channel.NewRetrieve().
+		Where(channel.MatchKeys(keys...)).
+		SkipMissingKeys().
+		Entries(&chs).
+		Exec(ctx, m.tx); err != nil {
+		return nil, err
+	}
+	out := make(map[channel.Key]channel.Channel, len(chs))
+	for _, ch := range chs {
+		out[ch.Key()] = ch
+	}
+	return out, nil
+}
+
+// add returns cfg with b added, or a reason that b cannot be added.
+func (m move) add(
+	dev device.Key,
+	cfg server.Configuration,
+	b binding,
+	index channel.Key,
+) (server.Configuration, string) {
+	var o override
+	switch overrides := m.overrides[dev][b.loc]; {
+	case len(overrides) > 0 && slices.ContainsFunc(overrides[1:], func(x override) bool {
+		return !x.equal(overrides[0])
+	}):
+		return cfg, "the task channels of the value disagree"
+	case len(overrides) > 0:
+		o = overrides[0]
+	case b.loc.value == server.StringValueType:
+		return cfg, "no task channel gives the length of the string"
+	}
+	if b.loc.write {
+		cfg.Writes = append(slices.Clip(cfg.Writes), b.write(o))
+		return cfg, ""
+	}
+	if index == 0 {
+		return cfg, "the channel has no index"
+	}
+	cfg.Reads = append(slices.Clip(cfg.Reads), server.Read{
+		Location: b.location(o),
+		Index:    index,
+		Channel:  b.channel,
+	})
+	return cfg, ""
+}
+
+func (m move) drop(d device.Device, b binding, reason string) {
+	m.ins.L.Warn(
+		"dropped a binding of a Modbus device",
+		zap.String("key", d.Key),
+		zap.String("name", d.Name),
+		zap.String("binding", b.key),
+		zap.Stringer("channel", b.channel),
+		zap.String("reason", reason),
+	)
+}
+
+func (b binding) number(o override) server.Number {
+	return server.Number{
+		DataType:     b.loc.dataType,
+		BytesSwapped: o.bytesSwapped,
+		WordsSwapped: o.wordsSwapped,
+	}
+}
+
+func (b binding) location(o override) server.Location {
+	base := server.BaseLocation{Address: b.loc.address}
+	var value server.Value
+	switch b.loc.value {
+	case server.BitValueType:
+		value.Variant = server.BitValue{RegisterBit: server.RegisterBit{Bit: b.loc.bit}}
+	case server.StringValueType:
+		value.Variant = server.StringValue{
+			Length:       o.length,
+			BytesSwapped: o.bytesSwapped,
+		}
+	default:
+		value.Variant = server.WholeValue{Number: b.number(o)}
+	}
+	switch b.loc.table {
+	case server.CoilLocationType:
+		return server.Location{Variant: server.CoilLocation{BaseLocation: base}}
+	case server.DiscreteInputLocationType:
+		return server.Location{
+			Variant: server.DiscreteInputLocation{BaseLocation: base},
+		}
+	case server.HoldingRegisterLocationType:
+		return server.Location{Variant: server.HoldingRegisterLocation{
+			BaseLocation: base,
+			Value:        value,
+		}}
+	default:
+		return server.Location{Variant: server.InputRegisterLocation{
+			BaseLocation: base,
+			Value:        value,
+		}}
+	}
+}
+
+func (b binding) write(o override) server.Write {
+	base := server.BaseLocation{Address: b.loc.address}
+	out := server.Write{Channel: b.channel}
+	if b.loc.table == server.CoilLocationType {
+		out.Location.Variant = server.CoilWriteLocation{BaseLocation: base}
+		return out
+	}
+	var value server.WriteValue
+	if b.loc.value == server.BitValueType {
+		value.Variant = server.BitWriteValue{
+			RegisterBit: server.RegisterBit{Bit: b.loc.bit},
+		}
+	} else {
+		value.Variant = server.WholeWriteValue{Number: b.number(o)}
+	}
+	out.Location.Variant = server.HoldingRegisterWriteLocation{
+		BaseLocation: base,
+		Value:        value,
+	}
+	return out
+}

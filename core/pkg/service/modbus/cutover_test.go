@@ -16,6 +16,8 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
@@ -42,6 +44,7 @@ var _ = Describe("Cutover", func() {
 		racks    *rack.Service
 		statuses *status.Service
 		devices  *device.Service
+		channels *svcchannel.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
 		cdb = DeferClose(gorp.Wrap(memkv.New()))
@@ -56,19 +59,32 @@ var _ = Describe("Cutover", func() {
 			// No Driver reports for the rack, so a check would overwrite statuses.
 			HealthCheckInterval: telem.Hour,
 		}))
+		channels = MustOpen(svcchannel.OpenService(ctx, svcchannel.ServiceConfig{
+			Channel: node.Channel,
+			TS:      node.Storage.TS,
+			DB:      cdb,
+			HostKey: node.Identity.HostKey,
+			Status:  statuses,
+		}))
 		devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 			DB:     cdb,
 			Status: statuses,
 			Rack:   racks,
 		}))
+		// A released Core has migrated its config tables before the cut.
+		Expect(MustSucceed(modbus.OpenService(ctx, modbus.ServiceConfig{
+			DB:     cdb,
+			Status: statuses,
+		})).Close()).To(Succeed())
 	})
 
 	open := func(ctx SpecContext) *modbus.Service {
 		GinkgoHelper()
 		return MustOpen(modbus.OpenService(ctx, modbus.ServiceConfig{
-			DB:     cdb,
-			Status: statuses,
-			Legacy: devices,
+			DB:      cdb,
+			Status:  statuses,
+			Legacy:  devices,
+			Channel: channels,
 		}))
 	}
 
@@ -246,6 +262,255 @@ var _ = Describe("Cutover", func() {
 				},
 			}),
 		)
+	})
+
+	Describe("Bindings", func() {
+		var index, temp, flag, valve svcchannel.Channel
+		BeforeEach(func(ctx SpecContext) {
+			index = svcchannel.Channel{
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+			}
+			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
+				return channels.NewWriter(tx).Create(ctx, &index)
+			})).To(Succeed())
+			temp = svcchannel.Channel{
+				Name:       channeltestutil.UniqueChannelName(),
+				DataType:   telem.Float32T,
+				LocalIndex: index.LocalKey,
+			}
+			flag = svcchannel.Channel{
+				Name:       channeltestutil.UniqueChannelName(),
+				DataType:   telem.Uint8T,
+				LocalIndex: index.LocalKey,
+			}
+			valve = svcchannel.Channel{
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Uint16T,
+				Virtual:  true,
+			}
+			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
+				w := channels.NewWriter(tx)
+				for _, ch := range []*svcchannel.Channel{&temp, &flag, &valve} {
+					if err := w.Create(ctx, ch); err != nil {
+						return err
+					}
+				}
+				return nil
+			})).To(Succeed())
+		})
+
+		bind := func(
+			ctx SpecContext,
+			read, write map[string]any,
+			cfgs ...any,
+		) server.Server {
+			GinkgoHelper()
+			dev := create(ctx, "Modbus", map[string]any{
+				"connection": map[string]any{"host": "10.0.0.5", "port": 502},
+				"read":       map[string]any{"index": 0, "channels": read},
+				"write":      map[string]any{"channels": write},
+			})
+			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
+				for _, c := range cfgs {
+					var err error
+					switch c := c.(type) {
+					case modbus.ReadConfig:
+						c.Key, c.Device = uuid.New(), dev.Key
+						err = gorp.NewCreate[uuid.UUID, modbus.ReadConfig]().
+							Entry(&c).Exec(ctx, tx)
+					case modbus.WriteConfig:
+						c.Key, c.Device = uuid.New(), dev.Key
+						err = gorp.NewCreate[uuid.UUID, modbus.WriteConfig]().
+							Entry(&c).Exec(ctx, tx)
+					}
+					if err != nil {
+						return err
+					}
+				}
+				return nil
+			})).To(Succeed())
+			return retrieve(ctx, open(ctx), dev)
+		}
+
+		readCfg := func(chs ...modbus.ReadChannelVariant) modbus.ReadConfig {
+			c := modbus.ReadConfig{}
+			for _, ch := range chs {
+				c.Channels = append(c.Channels, modbus.ReadChannel{Variant: ch})
+			}
+			return c
+		}
+
+		base := func(address uint16) modbus.BaseReadChannel {
+			return modbus.BaseReadChannel{Key: uuid.New().String(), Address: address}
+		}
+
+		It("Should move each kind of read and write", func(ctx SpecContext) {
+			s := bind(ctx,
+				map[string]any{
+					"coil-input-1":                     flag.Key(),
+					"holding-register-input-4-float32": temp.Key(),
+				},
+				map[string]any{"holding-register-bit-output-9-3": valve.Key()},
+			)
+			Expect(s.Reads).To(ConsistOf(
+				server.Read{
+					Location: server.Location{Variant: server.CoilLocation{
+						BaseLocation: server.BaseLocation{Address: 1},
+					}},
+					Index:   index.Key(),
+					Channel: flag.Key(),
+				},
+				server.Read{
+					Location: server.Location{Variant: server.HoldingRegisterLocation{
+						BaseLocation: server.BaseLocation{Address: 4},
+						Value: server.Value{Variant: server.WholeValue{
+							Number: server.Number{
+								DataType: telem.NumericDataTypeFloat32,
+							},
+						}},
+					}},
+					Index:   index.Key(),
+					Channel: temp.Key(),
+				},
+			))
+			Expect(s.Writes).To(ConsistOf(server.Write{
+				Location: server.WriteLocation{
+					Variant: server.HoldingRegisterWriteLocation{
+						BaseLocation: server.BaseLocation{Address: 9},
+						Value: server.WriteValue{Variant: server.BitWriteValue{
+							RegisterBit: server.RegisterBit{Bit: 3},
+						}},
+					},
+				},
+				Channel: valve.Key(),
+			}))
+		})
+
+		It("Should give a key with no data type the data type of its channel", func(
+			ctx SpecContext,
+		) {
+			s := bind(
+				ctx,
+				nil,
+				map[string]any{"holding-register_output-2": valve.Key()},
+			)
+			w := MustBeOk(
+				s.Writes[0].Location.Variant.(server.HoldingRegisterWriteLocation),
+			)
+			v := MustBeOk(w.Value.Variant.(server.WholeWriteValue))
+			Expect(v.DataType).To(Equal(telem.NumericDataTypeUint16))
+		})
+
+		It("Should prefer the key with a data type for one location", func(
+			ctx SpecContext,
+		) {
+			other := svcchannel.Channel{
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Uint16T,
+				Virtual:  true,
+			}
+			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
+				return channels.NewWriter(tx).Create(ctx, &other)
+			})).To(Succeed())
+			s := bind(ctx, nil, map[string]any{
+				"holding-register-output-2":        valve.Key(),
+				"holding-register-output-2-uint16": other.Key(),
+			})
+			Expect(s.Writes).To(HaveLen(1))
+			Expect(s.Writes[0].Channel).To(Equal(other.Key()))
+		})
+
+		It("Should take the swaps of its task channel", func(ctx SpecContext) {
+			s := bind(ctx,
+				map[string]any{"register-input-4-float32": temp.Key()},
+				nil,
+				readCfg(modbus.InputRegisterReadChannel{
+					BaseReadChannel: base(4),
+					RegisterValue: modbus.RegisterValue{
+						DataType:     telem.Float32T,
+						WordsSwapped: new(true),
+					},
+				}),
+			)
+			r := MustBeOk(s.Reads[0].Location.Variant.(server.InputRegisterLocation))
+			v := MustBeOk(r.Value.Variant.(server.WholeValue))
+			Expect(v.WordsSwapped).To(Equal(new(true)))
+			Expect(v.BytesSwapped).To(BeNil())
+		})
+
+		It("Should take the length of a string from its task channel", func(
+			ctx SpecContext,
+		) {
+			text := svcchannel.Channel{
+				Name:       channeltestutil.UniqueChannelName(),
+				DataType:   telem.StringT,
+				LocalIndex: index.LocalKey,
+			}
+			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
+				return channels.NewWriter(tx).Create(ctx, &text)
+			})).To(Succeed())
+			s := bind(ctx,
+				map[string]any{"holding-register-input-6-string": text.Key()},
+				nil,
+				readCfg(modbus.HoldingRegisterStringReadChannel{
+					BaseReadChannel: base(6),
+					RegisterString:  modbus.RegisterString{Length: 8},
+				}),
+			)
+			r := MustBeOk(s.Reads[0].Location.Variant.(server.HoldingRegisterLocation))
+			Expect(r.Value.Variant).To(Equal(server.StringValue{Length: 8}))
+		})
+
+		DescribeTable("Should drop a binding", func(
+			ctx SpecContext,
+			read func() map[string]any,
+			cfgs ...any,
+		) {
+			s := bind(ctx, read(), nil, cfgs...)
+			Expect(s.Reads).To(BeEmpty())
+		},
+			Entry("whose key does not parse", func() map[string]any {
+				return map[string]any{"coil-input-x": flag.Key()}
+			}),
+			Entry("to a missing channel", func() map[string]any {
+				return map[string]any{"coil-input-1": 999999}
+			}),
+			Entry("that reads a channel with no index", func() map[string]any {
+				return map[string]any{"coil-input-1": valve.Key()}
+			}),
+			Entry("for a string with no task channel", func() map[string]any {
+				return map[string]any{"holding-register-input-1-string": flag.Key()}
+			}),
+		)
+
+		It("Should drop a value whose task channels disagree", func(ctx SpecContext) {
+			value := func(swapped bool) modbus.HoldingRegisterReadChannel {
+				return modbus.HoldingRegisterReadChannel{
+					BaseReadChannel: base(4),
+					RegisterValue: modbus.RegisterValue{
+						DataType:     telem.Float32T,
+						BytesSwapped: new(swapped),
+					},
+				}
+			}
+			s := bind(ctx,
+				map[string]any{"holding-register-input-4-float32": temp.Key()},
+				nil,
+				readCfg(value(true)),
+				readCfg(value(false)),
+			)
+			Expect(s.Reads).To(BeEmpty())
+		})
+
+		It("Should drop a second binding to one channel", func(ctx SpecContext) {
+			s := bind(ctx, map[string]any{
+				"coil-input-1": flag.Key(),
+				"coil-input-2": flag.Key(),
+			}, nil)
+			Expect(s.Reads).To(HaveLen(1))
+		})
 	})
 
 	It("Should skip devices of other makes", func(ctx SpecContext) {
