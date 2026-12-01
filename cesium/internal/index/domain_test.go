@@ -1547,11 +1547,12 @@ func (fs *failOpenFS) Open(name string, flag int) (xfs.File, error) {
 }
 
 var _ = Describe("Domain reader reopen errors", func() {
-	It("Should return the error of a failed reopen", func(ctx SpecContext) {
-		fs := &failOpenFS{
-			FS:       MustSucceed(xfs.NewMem().Sub("index")),
-			failName: "2.domain",
-		}
+	var (
+		fs  *failOpenFS
+		idx *index.Domain
+	)
+	BeforeEach(func(ctx SpecContext) {
+		fs = &failOpenFS{FS: MustSucceed(xfs.NewMem().Sub("index"))}
 		db := MustOpen(domain.Open(domain.Config{
 			FS:              fs,
 			FileSize:        1 * telem.Byte,
@@ -1569,12 +1570,34 @@ var _ = Describe("Domain reader reopen errors", func() {
 			(3 * telem.SecondTS).Range(4*telem.SecondTS+1),
 			telem.NewSeriesSecondsTSV(3, 4).Data,
 		)).To(Succeed())
+		idx = &index.Domain{DB: db}
+	})
+
+	It("Should return the error of a failed reopen in Distance", func(ctx SpecContext) {
+		fs.failName = "2.domain"
 		fs.armed.Store(true)
-		idx := &index.Domain{DB: db}
 		Expect(idx.Distance(
 			ctx,
 			(1 * telem.SecondTS).Range(4*telem.SecondTS),
 			!index.MustBeContinuous,
 		)).Error().To(MatchError(ErrFault))
+	})
+
+	It("Should return the error of a failed reopen in a forward Stamp", func(
+		ctx SpecContext,
+	) {
+		fs.failName = "2.domain"
+		fs.armed.Store(true)
+		Expect(idx.Stamp(ctx, 1*telem.SecondTS, 3, !index.MustBeContinuous)).
+			Error().To(MatchError(ErrFault))
+	})
+
+	It("Should return the error of a failed reopen in a backward Stamp", func(
+		ctx SpecContext,
+	) {
+		fs.failName = "1.domain"
+		fs.armed.Store(true)
+		Expect(idx.Stamp(ctx, 4*telem.SecondTS, -3, !index.MustBeContinuous)).
+			Error().To(MatchError(ErrFault))
 	})
 })
