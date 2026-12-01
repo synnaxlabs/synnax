@@ -184,6 +184,32 @@ describe("Frame.time", () => {
     expect(Array.from(fr.time(3))).toEqual([5n, 7n]);
   });
 
+  it("should fail for a series between the alignments of its time", async () => {
+    // A series reduced from another start, as Pluto's reducer makes, is off the grid.
+    const data = new Series({
+      data: new Float64Array([1, 2]),
+      alignmentMultiple: 2n,
+      clock: 1,
+    });
+    const time = new Series({
+      data: new BigInt64Array([5n, 7n]),
+      dataType: DataType.TIMESTAMP,
+      alignmentMultiple: 2n,
+      clock: 1,
+    });
+    const fr = await read([3], new Frame([3, 1], [data, time]));
+    const between = new Series({
+      data: new Float64Array([9]),
+      alignment: 1n,
+      alignmentMultiple: 2n,
+      clock: 1,
+    });
+    expect(() => fr.time(between)).toThrow(NotFoundError);
+    expect(() => fr.time(between)).toThrow(
+      "The frame holds no time for the series. The read marked it untimed",
+    );
+  });
+
   it("should fail for a channel whose time the frame does not hold", async () => {
     const fr = await read([3], new Frame([3], [values([1], 0n, 1)]));
     expect(() => fr.time(3)).toThrow(NotFoundError);

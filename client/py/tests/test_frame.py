@@ -1423,6 +1423,23 @@ class TestFrameTime:
         fr = _read([3], sy.Frame([3, 1, 1], [values, raw, stamps]))
         assert list(fr.time(3)) == [5, 7]
 
+    def test_no_time_between_alignments(self) -> None:
+        """Should fail for a series at the step of its clock's time but between its
+        alignments, as a series reduced from another start is."""
+        values = _values([1.0, 2.0], 0, 1)
+        values.alignment_multiple = 2
+        stamps = _stamps([5, 7], 0, 1)
+        stamps.alignment_multiple = 2
+        fr = _read([3], sy.Frame([3, 1], [values, stamps]))
+        between = _values([9.0], 1, 1)
+        between.alignment_multiple = 2
+        with pytest.raises(
+            sy.NotFoundError,
+            match=r"^The frame holds no time for the series\. The read marked it "
+            r"untimed$",
+        ):
+            fr.time(between)
+
     def test_copy_keeps_time(self) -> None:
         """Should keep the time of a frame that it copies."""
         fr = _read(
