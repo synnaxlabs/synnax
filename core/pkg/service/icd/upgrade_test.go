@@ -94,6 +94,9 @@ func sampleText(dt telem.DataType, data []byte) string {
 		return strconv.FormatUint(telem.ByteOrder.Uint64(data), 10)
 	case telem.Uint8T:
 		return strconv.Itoa(int(data[0]))
+	case telem.Float32T, telem.Int32T, telem.Int16T, telem.Int8T, telem.Uint32T,
+		telem.Uint16T, telem.TimestampT, telem.UUIDT, telem.StringT, telem.BytesT,
+		telem.JSONT, telem.BooleanT:
 	}
 	Fail("no sample text for data type " + string(dt))
 	return ""
