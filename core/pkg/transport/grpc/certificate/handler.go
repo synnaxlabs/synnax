@@ -42,12 +42,6 @@ type (
 		certificate.CreateResponse,
 		*CreateResponse,
 	]
-	setServer = grpc.UnaryServer[
-		certificate.SetRequest,
-		*SetRequest,
-		certificate.SetResponse,
-		*SetResponse,
-	]
 	refreshServer = grpc.UnaryServer[
 		certificate.RefreshRequest,
 		*RefreshRequest,
@@ -73,8 +67,6 @@ type (
 	retrieveResponseTranslator struct{}
 	createRequestTranslator    struct{}
 	createResponseTranslator   struct{}
-	setRequestTranslator       struct{}
-	setResponseTranslator      struct{}
 	refreshRequestTranslator   struct{}
 	dispatchRequestTranslator  struct{}
 	deleteRequestTranslator    struct{}
@@ -85,8 +77,6 @@ var (
 	_ grpc.ForwardTranslator[certificate.RetrieveResponse, *pb.RetrieveResponse] = retrieveResponseTranslator{}
 	_ grpc.BackwardTranslator[certificate.CreateRequest, *CreateRequest]         = createRequestTranslator{}
 	_ grpc.ForwardTranslator[certificate.CreateResponse, *CreateResponse]        = createResponseTranslator{}
-	_ grpc.BackwardTranslator[certificate.SetRequest, *SetRequest]               = setRequestTranslator{}
-	_ grpc.ForwardTranslator[certificate.SetResponse, *SetResponse]              = setResponseTranslator{}
 	_ grpc.BackwardTranslator[certificate.RefreshRequest, *RefreshRequest]       = refreshRequestTranslator{}
 	_ grpc.BackwardTranslator[certificate.DispatchRequest, *DispatchRequest]     = dispatchRequestTranslator{}
 	_ grpc.BackwardTranslator[certificate.DeleteRequest, *DeleteRequest]         = deleteRequestTranslator{}
@@ -162,28 +152,6 @@ func (createResponseTranslator) Forward(
 	return &CreateResponse{Certificates: certs}, nil
 }
 
-func (setRequestTranslator) Backward(
-	_ context.Context,
-	req *SetRequest,
-) (certificate.SetRequest, error) {
-	inputs, err := inputsFromPB(req.Certificates)
-	if err != nil {
-		return certificate.SetRequest{}, err
-	}
-	return certificate.SetRequest{Certificates: inputs}, nil
-}
-
-func (setResponseTranslator) Forward(
-	_ context.Context,
-	res certificate.SetResponse,
-) (*SetResponse, error) {
-	certs, err := certificatepb.CertificatesToPB(res.Certificates)
-	if err != nil {
-		return nil, err
-	}
-	return &SetResponse{Certificates: certs}, nil
-}
-
 func (refreshRequestTranslator) Backward(
 	_ context.Context,
 	req *RefreshRequest,
@@ -254,13 +222,6 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 		Errors:             errs,
 	}
 	t.CertificateCreate = create
-	set := &setServer{
-		RequestTranslator:  setRequestTranslator{},
-		ResponseTranslator: setResponseTranslator{},
-		ServiceDesc:        &CertificateSetService_ServiceDesc,
-		Errors:             errs,
-	}
-	t.CertificateSet = set
 	refresh := &refreshServer{
 		RequestTranslator:  refreshRequestTranslator{},
 		ResponseTranslator: grpc.EmptyTranslator{},
@@ -285,7 +246,6 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	return grpc.CompoundBindableTransport{
 		retrieve,
 		create,
-		set,
 		refresh,
 		dispatch,
 		del,

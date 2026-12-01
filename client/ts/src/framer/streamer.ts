@@ -10,7 +10,7 @@
 /// <reference lib="esnext.disposable" preserve="true" />
 
 import { EOF, type Stream, type WebSocketClient } from "@synnaxlabs/freighter";
-import { disposable, errors, Rate, TimeRange, zod } from "@synnaxlabs/x";
+import { array, disposable, errors, Rate, TimeRange, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { channel } from "@/channel";
@@ -22,6 +22,7 @@ import { StreamProxy } from "@/framer/streamProxy";
 
 const reqZ = z.object({
   keys: z.number().array(),
+  untimedKeys: z.number().array().optional(),
   downsampleFactor: z.uint32(),
   throttleRate: Rate.z.optional(),
   excludeGroups: z.uint32().array().optional(),
@@ -69,6 +70,11 @@ const intermediateStreamerConfigZ = z.object({
   /** excludeGroups sets writer group IDs whose frames should be filtered out by the
    Core. Used for telemetry bypass deduplication. */
   excludeGroups: z.uint32().array().default([]),
+  /**
+   * The keys among the channels whose samples the stream sends with no time. Every
+   * other channel's samples come with the time series of their clock.
+   */
+  untimedKeys: channel.keyZ.array().default([]),
 });
 
 /** Zod schema for {@link StreamerConfig}. A bare channel list parses as a config. */
@@ -108,6 +114,11 @@ export interface StreamerUpdateOptions {
    * Core that supports it.
    */
   waitForAck?: boolean;
+  /**
+   * The keys among the channels whose samples the stream sends with no time. Defaults
+   * to none.
+   */
+  untimedKeys?: channel.Key[];
 }
 
 /**
@@ -167,9 +178,11 @@ export const createStreamOpener =
       cfg.throttleRate,
       cfg.excludeGroups,
       onMissed,
+      cfg.untimedKeys,
     );
     await stream.send({
       keys: Array.from(adapter.keys),
+      untimedKeys: cfg.untimedKeys,
       downsampleFactor: cfg.downsampleFactor,
       throttleRate: cfg.throttleRate,
       excludeGroups: cfg.excludeGroups,
@@ -209,6 +222,7 @@ class BaseStreamer implements Streamer {
   private readonly throttleRate: Rate;
   private readonly excludeGroups: number[];
   private readonly onMissed?: MissedHandler;
+  private untimedKeys: channel.Key[];
   // Updates waiting on an ack, oldest first. The Core acks in request order.
   private readonly pendingAcks: PromiseWithResolvers<void>[] = [];
   private failure?: Error;
@@ -220,6 +234,7 @@ class BaseStreamer implements Streamer {
     throttleRate: Rate = new Rate(0),
     excludeGroups: number[] = [],
     onMissed?: MissedHandler,
+    untimedKeys: channel.Key[] = [],
   ) {
     this.stream = new StreamProxy("Streamer", stream);
     this.adapter = adapter;
@@ -227,6 +242,7 @@ class BaseStreamer implements Streamer {
     this.throttleRate = throttleRate;
     this.excludeGroups = excludeGroups;
     this.onMissed = onMissed;
+    this.untimedKeys = untimedKeys;
   }
 
   get keys(): channel.Key[] {
@@ -272,15 +288,18 @@ class BaseStreamer implements Streamer {
 
   async update(
     channels: channel.Params,
-    { waitForAck = false }: StreamerUpdateOptions = {},
+    { waitForAck = false, untimedKeys = [] }: StreamerUpdateOptions = {},
   ): Promise<void> {
     const hasChanged = await this.adapter.update(channels);
     // A read that failed while the channels resolved left no reader for the ack.
     if (this.failure != null) throw this.failure;
-    if (!hasChanged && !waitForAck) return;
+    const untimedChanged = !array.equalAsSets(untimedKeys, this.untimedKeys);
+    if (!hasChanged && !untimedChanged && !waitForAck) return;
+    this.untimedKeys = untimedKeys;
     this.adapter.advance();
     const sent = this.stream.send({
       keys: Array.from(this.adapter.keys),
+      untimedKeys,
       downsampleFactor: this.downsampleFactor,
       throttleRate: this.throttleRate,
       excludeGroups: this.excludeGroups,

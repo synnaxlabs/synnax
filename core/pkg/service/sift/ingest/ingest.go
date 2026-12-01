@@ -482,9 +482,11 @@ func (e *Engine) read(
 		return err
 	}
 	defer func() { err = errors.Combine(err, idx.Close()) }()
+	keys := channel.KeysFromChannels(channels)
 	data, err := e.cfg.Framer.OpenIterator(ctx, framer.IteratorConfig{
-		Keys:   channel.KeysFromChannels(channels),
-		Bounds: tr,
+		Keys:        keys,
+		UntimedKeys: keys,
+		Bounds:      tr,
 	})
 	if err != nil {
 		return err
@@ -1014,8 +1016,9 @@ func (e *Engine) stored(
 	ts telem.TimeStamp,
 ) (found bool, err error) {
 	it, err := e.cfg.Framer.OpenIterator(ctx, framer.IteratorConfig{
-		Keys:   channel.Keys{ch},
-		Bounds: telem.TimeRange{Start: ts, End: telem.TimeStampMax},
+		Keys:        channel.Keys{ch},
+		UntimedKeys: channel.Keys{ch},
+		Bounds:      telem.TimeRange{Start: ts, End: telem.TimeStampMax},
 	})
 	if err != nil {
 		return false, err

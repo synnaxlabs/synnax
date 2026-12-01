@@ -205,6 +205,38 @@ inline Server Server::parse(x::json::Parser parser) {
     if (!parser.field_has_err("max_concurrent_requests") &&
         result.max_concurrent_requests > 64)
         parser.field_err("max_concurrent_requests", "must be less than or equal to 64");
+    if (!parser.field_has_err("reads"))
+        x::json::check_unique(
+            parser,
+            "reads",
+            "channel",
+            result.reads,
+            [](const auto &item) { return item.channel; }
+        );
+    if (!parser.field_has_err("reads"))
+        x::json::check_unique(
+            parser,
+            "reads",
+            "key",
+            result.reads,
+            [](const auto &item) { return item.key; }
+        );
+    if (!parser.field_has_err("writes"))
+        x::json::check_unique(
+            parser,
+            "writes",
+            "channel",
+            result.writes,
+            [](const auto &item) { return item.channel; }
+        );
+    if (!parser.field_has_err("writes"))
+        x::json::check_unique(
+            parser,
+            "writes",
+            "key",
+            result.writes,
+            [](const auto &item) { return item.key; }
+        );
     return result;
 }
 
