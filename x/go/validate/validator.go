@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package validate checks values against rules and collects each failure as an error at
+// the path of the field. Configuration and schema types use it in their Validate
+// methods.
 package validate
 
 import (
