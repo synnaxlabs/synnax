@@ -15,6 +15,7 @@ import numpy as np
 import pydantic
 import pytest
 
+import freighter
 import synnax as sy
 from synnax import color as color_, label, ranger
 from synnax.state import Latest, State
@@ -679,6 +680,58 @@ class TestRangeClient:
             rng.meta_data.create("test", "a")
             rng.meta_data["test"] = "b"
             assert rng.meta_data.get("test") == "b"
+
+        def test_set_item_new_key(self, client: sy.Synnax) -> None:
+            """Should create the pair when the range has none with the key."""
+            rng = client.ranges.create(
+                name=random_name(),
+                time_range=sy.TimeStamp.now().span_range(10 * sy.TimeSpan.SECOND),
+            )
+            rng.meta_data["test"] = "a"
+            assert rng.meta_data.get("test") == "a"
+
+        def test_set_item_created_by_another_client(
+            self, client: sy.Synnax, login_info: tuple[str, int, str, str]
+        ) -> None:
+            """Should set the value when another client creates the pair first."""
+            rng = client.ranges.create(
+                name=random_name(),
+                time_range=sy.TimeStamp.now().span_range(10 * sy.TimeSpan.SECOND),
+            )
+            host, port, username, password = login_info
+            subject = sy.Synnax(
+                host=host, port=port, username=username, password=password, secure=False
+            )
+
+            def create_first(
+                ctx: freighter.Context, next: freighter.Next
+            ) -> freighter.Context:
+                if "/range/kv/create" in ctx.target + ctx.protocol:
+                    rng.meta_data.create("test", "other")
+                return next(ctx)
+
+            subject._transport.use(create_first)
+            subject.ranges.retrieve(key=rng.key).meta_data["test"] = "mine"
+            assert rng.meta_data.get("test") == "mine"
+
+        def test_set_item_deleted_range(self, client: sy.Synnax) -> None:
+            """Should raise the create error when the range does not exist."""
+            rng = client.ranges.create(
+                name=random_name(),
+                time_range=sy.TimeStamp.now().span_range(10 * sy.TimeSpan.SECOND),
+            )
+            client.ranges.delete(rng.key)
+            with pytest.raises(sy.ValidationError):
+                rng.meta_data["test"] = "a"
+
+        def test_set_item_invalid_value(self, client: sy.Synnax) -> None:
+            """Should raise a ValidationError for a value that is not valid."""
+            rng = client.ranges.create(
+                name=random_name(),
+                time_range=sy.TimeStamp.now().span_range(10 * sy.TimeSpan.SECOND),
+            )
+            with pytest.raises(sy.ValidationError):
+                rng.meta_data["key"] = object()
 
         def test_set_missing_key(self, client: sy.Synnax) -> None:
             rng = client.ranges.create(

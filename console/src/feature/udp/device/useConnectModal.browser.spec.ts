@@ -24,16 +24,20 @@ const client = createTestClient();
 const REMOTE_CHECKBOX = "Remote address";
 
 const createUDPDevice = async (rack?: device.Device["rack"]) =>
-  await createTestDevice(client, {
-    rack,
-    make: UDP.Device.MAKE,
-    model: UDP.Device.MAKE,
-    properties: {
-      localAddress: "127.0.0.1",
-      localPort: 5032,
-      remote: { host: "10.0.0.7", port: 5031 },
+  await createTestDevice(
+    client,
+    {
+      rack,
+      make: UDP.Device.MAKE,
+      model: UDP.Device.MAKE,
+      properties: {
+        localAddress: "127.0.0.1",
+        localPort: 5032,
+        remote: { host: "10.0.0.7", port: 5031 },
+      },
     },
-  });
+    UDP.Device.SCHEMAS,
+  );
 
 const expectFieldError = async (input: HTMLElement, message: string) => {
   const item = input.closest<HTMLElement>(".lyra-input__item");
@@ -47,7 +51,7 @@ const saveAndRetrieve = async (
   pressSaveTrigger();
   const key = await result();
   if (key == null) throw new Error("the modal closed without a device");
-  return await client.devices.retrieve({ key });
+  return await client.devices.retrieve({ key, schemas: UDP.Device.SCHEMAS });
 };
 
 describe("UDP.Device.useConnectModal", () => {

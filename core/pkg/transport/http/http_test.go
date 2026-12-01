@@ -235,11 +235,6 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/opcua/server/create",
 			),
 			Entry(
-				"unary OPC UA server update",
-				http.MethodPost,
-				"/api/v1/opcua/server/update",
-			),
-			Entry(
 				"unary OPC UA server dispatch",
 				http.MethodPost,
 				"/api/v1/opcua/server/dispatch",
@@ -380,9 +375,9 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/kafka/cluster/retrieve",
 			),
 			Entry(
-				"unary Kafka cluster update",
+				"unary Kafka cluster dispatch",
 				http.MethodPost,
-				"/api/v1/kafka/cluster/update",
+				"/api/v1/kafka/cluster/dispatch",
 			),
 			Entry(
 				"unary Kafka cluster delete",

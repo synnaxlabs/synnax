@@ -234,20 +234,6 @@ const storedFor = (
 };
 
 /**
- * @returns the channels that endpoints bind. A disabled endpoint keeps its channels for
- * when it is enabled again.
- */
-const writtenChannels = (endpoints: ReadEndpoint[]): Set<channel.Key> => {
-  const written = new Set(
-    endpoints.flatMap(({ messages }) =>
-      messages.flatMap(({ bindings }) => bindings.map((b) => b.channel)),
-    ),
-  );
-  written.delete(0);
-  return written;
-};
-
-/**
  * @returns a name for a new message of an endpoint, after its method and path, that no
  * message in taken has. A taken name gets a number, such as `GET /status 2`.
  */
@@ -503,7 +489,7 @@ const Endpoints: FC<EndpointsProps> = ({
       return ICD.Stored.bindingsOf(
         channels,
         [field],
-        writtenChannels(all),
+        ICD.writtenChannels(all),
         dataTypes,
       )[0];
     },
@@ -692,22 +678,14 @@ const planMessages = (
   endpoints: ReadEndpoint[],
   bound: BoundMessage[],
 ): ICD.MessagePlan[] => {
-  const written = writtenChannels(endpoints);
   const stored = splitStored(dev.properties.read, endpoints);
-  const plans: ICD.MessagePlan[] = [];
-  for (const b of bound) {
-    const plan = ICD.planMessage(
-      planner,
-      b,
-      endpointPrefix(dev.name, b.source.path),
-      storedPropsOf(stored, endpoints, b),
-      written,
-      bound,
-    );
-    ICD.keptChannels(plan).forEach((ch) => written.add(ch));
-    plans.push(plan);
-  }
-  return plans;
+  return ICD.planMessages(
+    planner,
+    bound,
+    ICD.writtenChannels(endpoints),
+    (b) => endpointPrefix(dev.name, b.source.path),
+    (b) => storedPropsOf(stored, endpoints, b),
+  );
 };
 
 interface MessagePlansProps extends PropsWithChildren {
