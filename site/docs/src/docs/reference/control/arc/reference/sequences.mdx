@@ -87,9 +87,9 @@ Starting a sequence with an empty body fails with
 | Nested               | When its parent sequence or stage reaches it.         |
 
 A flow that starts a top-level sequence can be at the top level, or in a step of a
-different sequence. Each flow starts its own copy of the sequence. From a step, the flow
-stops the whole top-level sequence or stage that holds it. With `inline`, the copy runs
-inside the step.
+different sequence. Each flow keeps its own state. From a step, the flow stops the whole
+top-level sequence or stage that holds it. With `inline`, the sequence runs inside the
+step.
 
 Several flows can start the same sequence. Each flow can activate it when its condition
 is true and the sequence is not already running.
