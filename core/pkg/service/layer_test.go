@@ -268,6 +268,7 @@ var _ = Describe("Layer", func() {
 		) {
 			node := testutil.NewNode(ctx)
 			layer := MustOpen(svctestutil.OpenLayer(ctx, node))
+			StartRun(layer.Run)
 			openStreamer := func(
 				name string,
 			) confluence.Outlet[framer.StreamerResponse] {
@@ -287,7 +288,7 @@ var _ = Describe("Layer", func() {
 					},
 				))
 				requests, responses := confluencetestutil.Attach(streamer, 2)
-				sCtx, cancel := signal.Isolated()
+				sCtx, cancel := signal.WithCancel(ctx)
 				shutdown := signal.NewHardShutdown(sCtx, cancel)
 				streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				DeferCleanup(func() {

@@ -141,6 +141,94 @@ func (x *Input) GetRack() uint32 {
 	return 0
 }
 
+type CreateRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Certificates  []*Input               `protobuf:"bytes,1,rep,name=certificates,proto3" json:"certificates,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateRequest) Reset() {
+	*x = CreateRequest{}
+	mi := &file_core_pkg_transport_grpc_certificate_certificate_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateRequest) ProtoMessage() {}
+
+func (x *CreateRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_transport_grpc_certificate_certificate_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateRequest.ProtoReflect.Descriptor instead.
+func (*CreateRequest) Descriptor() ([]byte, []int) {
+	return file_core_pkg_transport_grpc_certificate_certificate_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *CreateRequest) GetCertificates() []*Input {
+	if x != nil {
+		return x.Certificates
+	}
+	return nil
+}
+
+type CreateResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Certificates  []*pb.Certificate      `protobuf:"bytes,1,rep,name=certificates,proto3" json:"certificates,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateResponse) Reset() {
+	*x = CreateResponse{}
+	mi := &file_core_pkg_transport_grpc_certificate_certificate_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateResponse) ProtoMessage() {}
+
+func (x *CreateResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_transport_grpc_certificate_certificate_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateResponse.ProtoReflect.Descriptor instead.
+func (*CreateResponse) Descriptor() ([]byte, []int) {
+	return file_core_pkg_transport_grpc_certificate_certificate_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *CreateResponse) GetCertificates() []*pb.Certificate {
+	if x != nil {
+		return x.Certificates
+	}
+	return nil
+}
+
 type SetRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Certificates  []*Input               `protobuf:"bytes,1,rep,name=certificates,proto3" json:"certificates,omitempty"`
@@ -150,7 +238,7 @@ type SetRequest struct {
 
 func (x *SetRequest) Reset() {
 	*x = SetRequest{}
-	mi := &file_core_pkg_transport_grpc_certificate_certificate_proto_msgTypes[1]
+	mi := &file_core_pkg_transport_grpc_certificate_certificate_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -162,7 +250,7 @@ func (x *SetRequest) String() string {
 func (*SetRequest) ProtoMessage() {}
 
 func (x *SetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_certificate_certificate_proto_msgTypes[1]
+	mi := &file_core_pkg_transport_grpc_certificate_certificate_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -175,7 +263,7 @@ func (x *SetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetRequest.ProtoReflect.Descriptor instead.
 func (*SetRequest) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_certificate_certificate_proto_rawDescGZIP(), []int{1}
+	return file_core_pkg_transport_grpc_certificate_certificate_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *SetRequest) GetCertificates() []*Input {
@@ -194,7 +282,7 @@ type SetResponse struct {
 
 func (x *SetResponse) Reset() {
 	*x = SetResponse{}
-	mi := &file_core_pkg_transport_grpc_certificate_certificate_proto_msgTypes[2]
+	mi := &file_core_pkg_transport_grpc_certificate_certificate_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -206,7 +294,7 @@ func (x *SetResponse) String() string {
 func (*SetResponse) ProtoMessage() {}
 
 func (x *SetResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_certificate_certificate_proto_msgTypes[2]
+	mi := &file_core_pkg_transport_grpc_certificate_certificate_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -219,7 +307,7 @@ func (x *SetResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetResponse.ProtoReflect.Descriptor instead.
 func (*SetResponse) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_certificate_certificate_proto_rawDescGZIP(), []int{2}
+	return file_core_pkg_transport_grpc_certificate_certificate_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *SetResponse) GetCertificates() []*pb.Certificate {
@@ -239,7 +327,7 @@ type RefreshRequest struct {
 
 func (x *RefreshRequest) Reset() {
 	*x = RefreshRequest{}
-	mi := &file_core_pkg_transport_grpc_certificate_certificate_proto_msgTypes[3]
+	mi := &file_core_pkg_transport_grpc_certificate_certificate_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -251,7 +339,7 @@ func (x *RefreshRequest) String() string {
 func (*RefreshRequest) ProtoMessage() {}
 
 func (x *RefreshRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_certificate_certificate_proto_msgTypes[3]
+	mi := &file_core_pkg_transport_grpc_certificate_certificate_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -264,7 +352,7 @@ func (x *RefreshRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefreshRequest.ProtoReflect.Descriptor instead.
 func (*RefreshRequest) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_certificate_certificate_proto_rawDescGZIP(), []int{3}
+	return file_core_pkg_transport_grpc_certificate_certificate_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *RefreshRequest) GetKey() string {
@@ -290,7 +378,7 @@ type DeleteRequest struct {
 
 func (x *DeleteRequest) Reset() {
 	*x = DeleteRequest{}
-	mi := &file_core_pkg_transport_grpc_certificate_certificate_proto_msgTypes[4]
+	mi := &file_core_pkg_transport_grpc_certificate_certificate_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -302,7 +390,7 @@ func (x *DeleteRequest) String() string {
 func (*DeleteRequest) ProtoMessage() {}
 
 func (x *DeleteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_certificate_certificate_proto_msgTypes[4]
+	mi := &file_core_pkg_transport_grpc_certificate_certificate_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -315,7 +403,7 @@ func (x *DeleteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteRequest.ProtoReflect.Descriptor instead.
 func (*DeleteRequest) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_certificate_certificate_proto_rawDescGZIP(), []int{4}
+	return file_core_pkg_transport_grpc_certificate_certificate_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *DeleteRequest) GetKeys() []string {
@@ -342,7 +430,11 @@ const file_core_pkg_transport_grpc_certificate_certificate_proto_rawDesc = "" +
 	"\x04rack\x18\t \x01(\rR\x04rackB\x13\n" +
 	"\x11_private_key_fileB\n" +
 	"\n" +
-	"\b_details\"I\n" +
+	"\b_details\"L\n" +
+	"\rCreateRequest\x12;\n" +
+	"\fcertificates\x18\x01 \x03(\v2\x17.grpc.certificate.InputR\fcertificates\"Y\n" +
+	"\x0eCreateResponse\x12G\n" +
+	"\fcertificates\x18\x01 \x03(\v2#.service.certificate.pb.CertificateR\fcertificates\"I\n" +
 	"\n" +
 	"SetRequest\x12;\n" +
 	"\fcertificates\x18\x01 \x03(\v2\x17.grpc.certificate.InputR\fcertificates\"V\n" +
@@ -354,7 +446,9 @@ const file_core_pkg_transport_grpc_certificate_certificate_proto_rawDesc = "" +
 	"\rDeleteRequest\x12\x12\n" +
 	"\x04keys\x18\x01 \x03(\tR\x04keys2o\n" +
 	"\x1aCertificateRetrieveService\x12Q\n" +
-	"\x04Exec\x12#.api.certificate.pb.RetrieveRequest\x1a$.api.certificate.pb.RetrieveResponse2\\\n" +
+	"\x04Exec\x12#.api.certificate.pb.RetrieveRequest\x1a$.api.certificate.pb.RetrieveResponse2e\n" +
+	"\x18CertificateCreateService\x12I\n" +
+	"\x04Exec\x12\x1f.grpc.certificate.CreateRequest\x1a .grpc.certificate.CreateResponse2\\\n" +
 	"\x15CertificateSetService\x12C\n" +
 	"\x04Exec\x12\x1c.grpc.certificate.SetRequest\x1a\x1d.grpc.certificate.SetResponse2]\n" +
 	"\x19CertificateRefreshService\x12@\n" +
@@ -375,37 +469,43 @@ func file_core_pkg_transport_grpc_certificate_certificate_proto_rawDescGZIP() []
 	return file_core_pkg_transport_grpc_certificate_certificate_proto_rawDescData
 }
 
-var file_core_pkg_transport_grpc_certificate_certificate_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_core_pkg_transport_grpc_certificate_certificate_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_core_pkg_transport_grpc_certificate_certificate_proto_goTypes = []any{
 	(*Input)(nil),                // 0: grpc.certificate.Input
-	(*SetRequest)(nil),           // 1: grpc.certificate.SetRequest
-	(*SetResponse)(nil),          // 2: grpc.certificate.SetResponse
-	(*RefreshRequest)(nil),       // 3: grpc.certificate.RefreshRequest
-	(*DeleteRequest)(nil),        // 4: grpc.certificate.DeleteRequest
-	(*pb.Details)(nil),           // 5: service.certificate.pb.Details
-	(*pb.Certificate)(nil),       // 6: service.certificate.pb.Certificate
-	(*pb1.RetrieveRequest)(nil),  // 7: api.certificate.pb.RetrieveRequest
-	(*pb1.RetrieveResponse)(nil), // 8: api.certificate.pb.RetrieveResponse
-	(*emptypb.Empty)(nil),        // 9: google.protobuf.Empty
+	(*CreateRequest)(nil),        // 1: grpc.certificate.CreateRequest
+	(*CreateResponse)(nil),       // 2: grpc.certificate.CreateResponse
+	(*SetRequest)(nil),           // 3: grpc.certificate.SetRequest
+	(*SetResponse)(nil),          // 4: grpc.certificate.SetResponse
+	(*RefreshRequest)(nil),       // 5: grpc.certificate.RefreshRequest
+	(*DeleteRequest)(nil),        // 6: grpc.certificate.DeleteRequest
+	(*pb.Details)(nil),           // 7: service.certificate.pb.Details
+	(*pb.Certificate)(nil),       // 8: service.certificate.pb.Certificate
+	(*pb1.RetrieveRequest)(nil),  // 9: api.certificate.pb.RetrieveRequest
+	(*pb1.RetrieveResponse)(nil), // 10: api.certificate.pb.RetrieveResponse
+	(*emptypb.Empty)(nil),        // 11: google.protobuf.Empty
 }
 var file_core_pkg_transport_grpc_certificate_certificate_proto_depIdxs = []int32{
-	5, // 0: grpc.certificate.Input.details:type_name -> service.certificate.pb.Details
-	0, // 1: grpc.certificate.SetRequest.certificates:type_name -> grpc.certificate.Input
-	6, // 2: grpc.certificate.SetResponse.certificates:type_name -> service.certificate.pb.Certificate
-	5, // 3: grpc.certificate.RefreshRequest.details:type_name -> service.certificate.pb.Details
-	7, // 4: grpc.certificate.CertificateRetrieveService.Exec:input_type -> api.certificate.pb.RetrieveRequest
-	1, // 5: grpc.certificate.CertificateSetService.Exec:input_type -> grpc.certificate.SetRequest
-	3, // 6: grpc.certificate.CertificateRefreshService.Exec:input_type -> grpc.certificate.RefreshRequest
-	4, // 7: grpc.certificate.CertificateDeleteService.Exec:input_type -> grpc.certificate.DeleteRequest
-	8, // 8: grpc.certificate.CertificateRetrieveService.Exec:output_type -> api.certificate.pb.RetrieveResponse
-	2, // 9: grpc.certificate.CertificateSetService.Exec:output_type -> grpc.certificate.SetResponse
-	9, // 10: grpc.certificate.CertificateRefreshService.Exec:output_type -> google.protobuf.Empty
-	9, // 11: grpc.certificate.CertificateDeleteService.Exec:output_type -> google.protobuf.Empty
-	8, // [8:12] is the sub-list for method output_type
-	4, // [4:8] is the sub-list for method input_type
-	4, // [4:4] is the sub-list for extension type_name
-	4, // [4:4] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	7,  // 0: grpc.certificate.Input.details:type_name -> service.certificate.pb.Details
+	0,  // 1: grpc.certificate.CreateRequest.certificates:type_name -> grpc.certificate.Input
+	8,  // 2: grpc.certificate.CreateResponse.certificates:type_name -> service.certificate.pb.Certificate
+	0,  // 3: grpc.certificate.SetRequest.certificates:type_name -> grpc.certificate.Input
+	8,  // 4: grpc.certificate.SetResponse.certificates:type_name -> service.certificate.pb.Certificate
+	7,  // 5: grpc.certificate.RefreshRequest.details:type_name -> service.certificate.pb.Details
+	9,  // 6: grpc.certificate.CertificateRetrieveService.Exec:input_type -> api.certificate.pb.RetrieveRequest
+	1,  // 7: grpc.certificate.CertificateCreateService.Exec:input_type -> grpc.certificate.CreateRequest
+	3,  // 8: grpc.certificate.CertificateSetService.Exec:input_type -> grpc.certificate.SetRequest
+	5,  // 9: grpc.certificate.CertificateRefreshService.Exec:input_type -> grpc.certificate.RefreshRequest
+	6,  // 10: grpc.certificate.CertificateDeleteService.Exec:input_type -> grpc.certificate.DeleteRequest
+	10, // 11: grpc.certificate.CertificateRetrieveService.Exec:output_type -> api.certificate.pb.RetrieveResponse
+	2,  // 12: grpc.certificate.CertificateCreateService.Exec:output_type -> grpc.certificate.CreateResponse
+	4,  // 13: grpc.certificate.CertificateSetService.Exec:output_type -> grpc.certificate.SetResponse
+	11, // 14: grpc.certificate.CertificateRefreshService.Exec:output_type -> google.protobuf.Empty
+	11, // 15: grpc.certificate.CertificateDeleteService.Exec:output_type -> google.protobuf.Empty
+	11, // [11:16] is the sub-list for method output_type
+	6,  // [6:11] is the sub-list for method input_type
+	6,  // [6:6] is the sub-list for extension type_name
+	6,  // [6:6] is the sub-list for extension extendee
+	0,  // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_transport_grpc_certificate_certificate_proto_init() }
@@ -420,9 +520,9 @@ func file_core_pkg_transport_grpc_certificate_certificate_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_transport_grpc_certificate_certificate_proto_rawDesc), len(file_core_pkg_transport_grpc_certificate_certificate_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   5,
+			NumMessages:   7,
 			NumExtensions: 0,
-			NumServices:   4,
+			NumServices:   5,
 		},
 		GoTypes:           file_core_pkg_transport_grpc_certificate_certificate_proto_goTypes,
 		DependencyIndexes: file_core_pkg_transport_grpc_certificate_certificate_proto_depIdxs,
