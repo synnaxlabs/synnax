@@ -231,7 +231,7 @@ var _ = Describe("Channel", Ordered, func() {
 							DataType: telem.StringT,
 						},
 					)).To(Succeed())
-					Expect(db.DeleteChannel(data)).To(Succeed())
+					Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
 					Expect(
 						db.RetrieveChannel(ctx, data),
 					).Error().
