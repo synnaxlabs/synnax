@@ -463,9 +463,10 @@ var _ = Describe("Writer", func() {
 			func(ctx SpecContext) {
 				idxCh, dataCh := createIndexed(ctx, telem.Int64T)
 				w := MustSucceed(writerSvc.Open(ctx, writer.Config{
-					Keys:  channel.Keys{idxCh.Key(), dataCh.Key()},
-					Start: 10 * telem.SecondTS,
-					Sync:  new(true),
+					ControlSubject: testSubject,
+					Keys:           channel.Keys{idxCh.Key(), dataCh.Key()},
+					Start:          10 * telem.SecondTS,
+					Sync:           new(true),
 				}))
 				Expect(w.Write(frame.NewMulti(
 					[]channel.Key{idxCh.Key(), dataCh.Key()},
