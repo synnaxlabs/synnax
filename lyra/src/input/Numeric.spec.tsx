@@ -310,6 +310,8 @@ describe("Input.Numeric", () => {
 
     it.each([
       { typed: "1 kHz", unit: "Hz", expected: 1000 },
+      { typed: "1.1 kHz", unit: "Hz", expected: 1100 },
+      { typed: "2.2 kHz", unit: "Hz", expected: 2200 },
       { typed: "5 ms", unit: "s", expected: 0.005 },
       { typed: "500 mV", unit: "V", expected: 0.5 },
     ])(

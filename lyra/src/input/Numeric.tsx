@@ -22,6 +22,9 @@ const parseNumber = (raw: string): number | null => {
   return raw.trim() !== "" && Number.isFinite(n) ? n : null;
 };
 
+// Drops binary float error such as 3 * 0.1 = 0.30000000000000004.
+const trimFloatError = (v: number): number => Number(v.toPrecision(12));
+
 // mathjs is heavy and only an expression or a unit needs it, so it loads on demand.
 // A value with a unit converts to the input's unit. It is invalid when the input has no
 // unit or the units do not convert, as toNumber throws then.
@@ -32,8 +35,9 @@ const evaluateExpression = async (
   const { evaluate, Unit } = await import("mathjs");
   try {
     const ev = evaluate(raw);
-    if (ev instanceof Unit) return unit == null ? null : ev.toNumber(unit);
-    if (typeof ev === "number" && !isNaN(ev)) return ev;
+    if (ev instanceof Unit)
+      return unit == null ? null : trimFloatError(ev.toNumber(unit));
+    if (typeof ev === "number" && !isNaN(ev)) return trimFloatError(ev);
   } catch {
     return null;
   }
@@ -172,10 +176,9 @@ export const Numeric = ({
   const value_ = isValueValid ? (isEmpty ? "" : value.toString()) : internalValue;
 
   const onDragChange = (value: number) => {
-    // toPrecision drops binary float error such as 3 * 0.1 = 0.30000000000000004.
     const next = bounds.clamp(
       boundsRef.current,
-      integer ? Math.round(value) : Number(value.toPrecision(12)),
+      integer ? Math.round(value) : trimFloatError(value),
     );
     // A gated input parks the drag in the internal value, so the text tracks the
     // pointer and the release commits through the same blur path typing uses.
