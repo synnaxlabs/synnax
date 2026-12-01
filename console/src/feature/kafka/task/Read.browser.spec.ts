@@ -5191,6 +5191,44 @@ describe("Kafka read form", () => {
   });
 
   describe("deploying against a live Core", () => {
+    it("should preview the stored channel of a field that binds none", async () => {
+      const index = await createTimeChannel();
+      const ch = await client.channels.create({
+        name: uniqueName("temperature"),
+        dataType: DataType.FLOAT64,
+        index: index.key,
+      });
+      const rec = await createRecord({ fields: [createField("temperature", "float")] });
+      await renderRead({
+        records: [rec],
+        beforeRender: async (dev) =>
+          await storeChannels(dev.key, rec, {
+            index: index.key,
+            channels: { "/temperature": ch.key },
+          }),
+      });
+      await selectField("temperature");
+      await screen.findByDisplayValue(ch.name);
+      const item = screen.getByRole("treeitem", { name: /^temperature/ });
+      expect(within(item).queryByRole("img", { name: "New channel" })).toBeNull();
+    });
+
+    it("should preview the stored index of a record that binds none", async () => {
+      const index = await createTimeChannel();
+      const time = createTimeField();
+      const rec = await createRecord({
+        fields: [time, createField("temperature", "float")],
+        index: time.key,
+      });
+      await renderRead({
+        records: [rec],
+        beforeRender: async (dev) =>
+          await storeChannels(dev.key, rec, { index: index.key, channels: {} }),
+      });
+      fireEvent.click(await screen.findByRole("treeitem", { name: /JSON.*Any key/ }));
+      await screen.findByDisplayValue(index.name);
+    });
+
     it("should reuse the channels of a deploy that failed partway", async () => {
       const rec = await createRecord({ fields: [createField("temperature", "float")] });
       await addMessage(rec, "status", [createField("pressure", "float")], KIND_MATCH);

@@ -24,6 +24,7 @@ import type {
 } from "react";
 
 import { MessageLabel, ReadCheckbox } from "@/platform/icd/Bindings";
+import { keptChannels } from "@/platform/icd/configure";
 import { MessageMark } from "@/platform/icd/Details";
 import { copyName } from "@/platform/icd/fieldNames";
 import { createMessageField } from "@/platform/icd/Fields";
@@ -231,6 +232,7 @@ const FieldItem = ({
       emptyLabel="Unnamed field"
       channel={i < 0 ? null : bindingsPath[i].channel}
       replaced={replaced}
+      stored={plan == null ? 0 : (keptChannels(plan)[field.key] ?? 0)}
       off={i < 0}
       skipped={i < 0 || sourceOff}
     >

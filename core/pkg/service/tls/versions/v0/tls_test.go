@@ -11,6 +11,7 @@ package v0_test
 
 import (
 	"encoding/json/v2"
+	"io"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -156,5 +157,10 @@ var _ = Describe("Transport", func() {
 		Expect(msgpack.Unmarshal(MustSucceed(msgpack.Marshal(nil)), &t)).
 			To(Succeed())
 		Expect(t.Variant).To(BeNil())
+	})
+
+	It("Should reject truncated msgpack input", func() {
+		var t v0.Transport
+		Expect(msgpack.Unmarshal([]byte{0x81}, &t)).To(MatchError(io.EOF))
 	})
 })

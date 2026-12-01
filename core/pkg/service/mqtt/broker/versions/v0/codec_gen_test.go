@@ -17,12 +17,13 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	certificate "github.com/synnaxlabs/synnax/pkg/service/certificate/versions/v1"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker/versions/v0"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
+	tls "github.com/synnaxlabs/synnax/pkg/service/tls/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
+	net "github.com/synnaxlabs/x/net/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
 )
@@ -61,38 +62,37 @@ var _ = Describe("Codec", func() {
 				Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				Rack:      rack.Key(3),
 				Name:      "test_3",
-				Host:      "test_4",
-				Port:      new(uint16(6)),
-				Transport: v0.Transport{Variant: v0.TCPTransport{}},
+				Address:   net.Address{Host: "test_5", Port: new(uint16(7))},
+				Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
 				Auth:      v0.Auth{Variant: v0.NoneAuth{}},
-				ClientID:  new(string("test_8")),
-				KeepAlive: telem.TimeSpan(10),
+				ClientID:  new(string("test_9")),
+				KeepAlive: telem.TimeSpan(11),
 				Sparkplug: v0.Sparkplug{
 					Mode:   v0.SparkplugMode{Variant: v0.PassiveSparkplugMode{}},
-					Groups: []string{"test_12"},
+					Groups: []string{"test_13"},
 				},
 				Reads: []v0.Read{
 					{Variant: v0.PlainRead{
-						Topic:   "test_14",
-						Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"),
-						Pointer: "test_16",
-						Index:   channel.Key(18),
-						Channel: channel.Key(19),
+						Topic:   "test_15",
+						Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"),
+						Pointer: "test_17",
+						Index:   channel.Key(19),
+						Channel: channel.Key(20),
 					}},
 				},
 				Writes: []v0.Write{
 					{Variant: v0.PlainWrite{
-						Topic:   "test_20",
-						Field:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"),
-						Channel: channel.Key(23),
+						Topic:   "test_21",
+						Field:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567816"),
+						Channel: channel.Key(24),
 					}},
 				},
 				EdgeCommands: []v0.EdgeCommand{
 					{
-						Group:    "test_24",
-						EdgeNode: "test_25",
-						Tag:      "test_26",
-						Channel:  channel.Key(28),
+						Group:    "test_25",
+						EdgeNode: "test_26",
+						Tag:      "test_27",
+						Channel:  channel.Key(29),
 					},
 				},
 			}),
@@ -100,9 +100,8 @@ var _ = Describe("Codec", func() {
 				Key:       uuid.Nil(),
 				Rack:      rack.Key(0),
 				Name:      "",
-				Host:      "",
-				Port:      nil,
-				Transport: v0.Transport{Variant: v0.TCPTransport{}},
+				Address:   net.Address{Host: "", Port: nil},
+				Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
 				Auth:      v0.Auth{Variant: v0.NoneAuth{}},
 				ClientID:  nil,
 				KeepAlive: telem.TimeSpan(0),
@@ -118,12 +117,11 @@ var _ = Describe("Codec", func() {
 				Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				Rack:      rack.Key(3),
 				Name:      "test_3",
-				Host:      "test_4",
-				Port:      new(uint16(6)),
-				Transport: v0.Transport{Variant: v0.TCPTransport{}},
+				Address:   net.Address{Host: "test_5", Port: new(uint16(7))},
+				Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
 				Auth:      v0.Auth{Variant: v0.NoneAuth{}},
-				ClientID:  new(string("test_8")),
-				KeepAlive: telem.TimeSpan(10),
+				ClientID:  new(string("test_9")),
+				KeepAlive: telem.TimeSpan(11),
 				Sparkplug: v0.Sparkplug{
 					Mode:   v0.SparkplugMode{Variant: v0.PassiveSparkplugMode{}},
 					Groups: []string{},
@@ -227,25 +225,6 @@ var _ = Describe("Codec", func() {
 			Entry("primary variant", v0.SparkplugMode{Variant: v0.PrimarySparkplugMode{HostID: "test_1"}}),
 		)
 	})
-	Describe("Transport", func() {
-		DescribeTable("should round-trip encode and decode",
-			func(original v0.Transport) {
-				w := orc.NewWriter(0)
-				Expect(original.EncodeOrc(w)).To(Succeed())
-				var decoded v0.Transport
-				r := orc.NewReader(nil)
-				r.ResetBytes(w.Bytes())
-				Expect(decoded.DecodeOrc(r)).To(Succeed())
-				Expect(decoded).To(Equal(original))
-			},
-			Entry("tcp variant", v0.Transport{Variant: v0.TCPTransport{}}),
-			Entry("tls variant", v0.Transport{Variant: v0.TLSTransport{
-				CaCertificate:                 new(certificate.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
-				ClientCertificate:             new(certificate.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"))),
-				CertificateValidationDisabled: true,
-			}}),
-		)
-	})
 	Describe("Write", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v0.Write) {
@@ -295,38 +274,37 @@ func BenchmarkEncodeDecodeBroker(b *testing.B) {
 		Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 		Rack:      rack.Key(3),
 		Name:      "test_3",
-		Host:      "test_4",
-		Port:      new(uint16(6)),
-		Transport: v0.Transport{Variant: v0.TCPTransport{}},
+		Address:   net.Address{Host: "test_5", Port: new(uint16(7))},
+		Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
 		Auth:      v0.Auth{Variant: v0.NoneAuth{}},
-		ClientID:  new(string("test_8")),
-		KeepAlive: telem.TimeSpan(10),
+		ClientID:  new(string("test_9")),
+		KeepAlive: telem.TimeSpan(11),
 		Sparkplug: v0.Sparkplug{
 			Mode:   v0.SparkplugMode{Variant: v0.PassiveSparkplugMode{}},
-			Groups: []string{"test_12"},
+			Groups: []string{"test_13"},
 		},
 		Reads: []v0.Read{
 			{Variant: v0.PlainRead{
-				Topic:   "test_14",
-				Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"),
-				Pointer: "test_16",
-				Index:   channel.Key(18),
-				Channel: channel.Key(19),
+				Topic:   "test_15",
+				Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"),
+				Pointer: "test_17",
+				Index:   channel.Key(19),
+				Channel: channel.Key(20),
 			}},
 		},
 		Writes: []v0.Write{
 			{Variant: v0.PlainWrite{
-				Topic:   "test_20",
-				Field:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"),
-				Channel: channel.Key(23),
+				Topic:   "test_21",
+				Field:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567816"),
+				Channel: channel.Key(24),
 			}},
 		},
 		EdgeCommands: []v0.EdgeCommand{
 			{
-				Group:    "test_24",
-				EdgeNode: "test_25",
-				Tag:      "test_26",
-				Channel:  channel.Key(28),
+				Group:    "test_25",
+				EdgeNode: "test_26",
+				Tag:      "test_27",
+				Channel:  channel.Key(29),
 			},
 		},
 	}
@@ -427,23 +405,6 @@ func BenchmarkEncodeDecodeSparkplugMode(b *testing.B) {
 	}
 }
 
-func BenchmarkEncodeDecodeTransport(b *testing.B) {
-	seed := v0.Transport{Variant: v0.TCPTransport{}}
-	w := orc.NewWriter(0)
-	r := orc.NewReader(nil)
-	for b.Loop() {
-		w.Reset()
-		if err := seed.EncodeOrc(w); err != nil {
-			b.Fatal(err)
-		}
-		var decoded v0.Transport
-		r.ResetBytes(w.Bytes())
-		if err := decoded.DecodeOrc(r); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
 func BenchmarkEncodeDecodeWrite(b *testing.B) {
 	seed := v0.Write{Variant: v0.PlainWrite{
 		Topic:   "test_1",
@@ -513,38 +474,37 @@ func FuzzDecodeBroker(f *testing.F) {
 			Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			Rack:      rack.Key(3),
 			Name:      "test_3",
-			Host:      "test_4",
-			Port:      new(uint16(6)),
-			Transport: v0.Transport{Variant: v0.TCPTransport{}},
+			Address:   net.Address{Host: "test_5", Port: new(uint16(7))},
+			Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
 			Auth:      v0.Auth{Variant: v0.NoneAuth{}},
-			ClientID:  new(string("test_8")),
-			KeepAlive: telem.TimeSpan(10),
+			ClientID:  new(string("test_9")),
+			KeepAlive: telem.TimeSpan(11),
 			Sparkplug: v0.Sparkplug{
 				Mode:   v0.SparkplugMode{Variant: v0.PassiveSparkplugMode{}},
-				Groups: []string{"test_12"},
+				Groups: []string{"test_13"},
 			},
 			Reads: []v0.Read{
 				{Variant: v0.PlainRead{
-					Topic:   "test_14",
-					Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"),
-					Pointer: "test_16",
-					Index:   channel.Key(18),
-					Channel: channel.Key(19),
+					Topic:   "test_15",
+					Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"),
+					Pointer: "test_17",
+					Index:   channel.Key(19),
+					Channel: channel.Key(20),
 				}},
 			},
 			Writes: []v0.Write{
 				{Variant: v0.PlainWrite{
-					Topic:   "test_20",
-					Field:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"),
-					Channel: channel.Key(23),
+					Topic:   "test_21",
+					Field:   uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567816"),
+					Channel: channel.Key(24),
 				}},
 			},
 			EdgeCommands: []v0.EdgeCommand{
 				{
-					Group:    "test_24",
-					EdgeNode: "test_25",
-					Tag:      "test_26",
-					Channel:  channel.Key(28),
+					Group:    "test_25",
+					EdgeNode: "test_26",
+					Tag:      "test_27",
+					Channel:  channel.Key(29),
 				},
 			},
 		}
@@ -559,9 +519,8 @@ func FuzzDecodeBroker(f *testing.F) {
 			Key:       uuid.Nil(),
 			Rack:      rack.Key(0),
 			Name:      "",
-			Host:      "",
-			Port:      nil,
-			Transport: v0.Transport{Variant: v0.TCPTransport{}},
+			Address:   net.Address{Host: "", Port: nil},
+			Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
 			Auth:      v0.Auth{Variant: v0.NoneAuth{}},
 			ClientID:  nil,
 			KeepAlive: telem.TimeSpan(0),
@@ -584,12 +543,11 @@ func FuzzDecodeBroker(f *testing.F) {
 			Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			Rack:      rack.Key(3),
 			Name:      "test_3",
-			Host:      "test_4",
-			Port:      new(uint16(6)),
-			Transport: v0.Transport{Variant: v0.TCPTransport{}},
+			Address:   net.Address{Host: "test_5", Port: new(uint16(7))},
+			Transport: tls.Transport{Variant: tls.PlaintextTransport{}},
 			Auth:      v0.Auth{Variant: v0.NoneAuth{}},
-			ClientID:  new(string("test_8")),
-			KeepAlive: telem.TimeSpan(10),
+			ClientID:  new(string("test_9")),
+			KeepAlive: telem.TimeSpan(11),
 			Sparkplug: v0.Sparkplug{
 				Mode:   v0.SparkplugMode{Variant: v0.PassiveSparkplugMode{}},
 				Groups: []string{},
@@ -812,49 +770,6 @@ func FuzzDecodeSparkplugMode(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v0.SparkplugMode
-		r.ResetBytes(w1.Bytes())
-		if err := redecoded.DecodeOrc(r); err != nil {
-			t.Fatalf("re-decode failed: %v", err)
-		}
-		if !testutil.DeepEqual(decoded, redecoded) {
-			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
-		}
-	})
-}
-
-func FuzzDecodeTransport(f *testing.F) {
-	{
-		seed := v0.Transport{Variant: v0.TCPTransport{}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v0.Transport{Variant: v0.TLSTransport{
-			CaCertificate:                 new(certificate.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"))),
-			ClientCertificate:             new(certificate.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"))),
-			CertificateValidationDisabled: true,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	f.Fuzz(func(t *testing.T, data []byte) {
-		var decoded v0.Transport
-		r := orc.NewReader(nil)
-		r.ResetBytes(data)
-		if err := decoded.DecodeOrc(r); err != nil {
-			return
-		}
-		w1 := orc.NewWriter(len(data))
-		if err := decoded.EncodeOrc(w1); err != nil {
-			t.Fatalf("encode after successful decode failed: %v", err)
-		}
-		var redecoded v0.Transport
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)

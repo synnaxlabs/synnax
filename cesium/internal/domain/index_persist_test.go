@@ -36,8 +36,11 @@ type hookedFS struct {
 
 func (fs *hookedFS) Open(name string, flag int) (xfs.File, error) {
 	f, err := fs.FS.Open(name, flag)
-	if err != nil || name != "index.domain" {
-		return f, err
+	if err != nil {
+		return nil, err
+	}
+	if name != "index.domain" {
+		return f, nil
 	}
 	return &hookedFile{File: f, fs: fs}, nil
 }

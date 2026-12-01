@@ -316,16 +316,12 @@ Server struct {
         @patch
     }
     reads                   Read[] = [] {
-        @doc value       "bind the values that read tasks poll to channels."
+        @doc value "bind the values that read tasks poll to channels."
         @patch
-        @validate unique channel
-        @validate unique key
     }
     writes                  Write[] = [] {
-        @doc value       "bind the requests that write tasks send to channels."
+        @doc value "bind the requests that write tasks send to channels."
         @patch
-        @validate unique channel
-        @validate unique key
     }
     status                  Status?        {
         @doc value  "is the current connection status of the server."

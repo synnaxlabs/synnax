@@ -11,6 +11,7 @@ package certificate
 
 import (
 	"context"
+	"slices"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -251,19 +252,34 @@ func (w Writer) renameKey(ctx context.Context, c StoredCertificate, prev string)
 
 // Apply applies the actions to the certificate with the given key, renames its key
 // secret after a new name, rewrites its expiry status, and attaches the actions to the
-// transaction of w, so its commit broadcasts them with the dispatch key of w. Apply
-// returns an error wrapping validate.ErrValidation when an action is a create or the
-// result fails to validate, and an error wrapping query.ErrNotFound when no certificate
-// has the key.
-func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
-	var prev, next Certificate
+// transaction of w, so its commit broadcasts them with the dispatch key of w. The
+// broadcast of a PEM replace is a PEM change that holds the new PEM and its details.
+// Apply returns an error wrapping validate.ErrValidation when an action is a create or
+// a PEM change, or the result fails to validate, and an error wrapping
+// query.ErrNotFound when no certificate has the key. Apply returns the PEM changes it
+// broadcasts, which the caller did not send.
+func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
+	var (
+		prev, next Certificate
+		added      []Action
+	)
+	broadcast := slices.Clone(acts)
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, Certificate](key)).
 		ChangeErr(func(_ gorp.Context, c Certificate) (Certificate, error) {
 			var err error
-			prev = c
-			if next, err = Reduce(c, acts...); err != nil {
-				return Certificate{}, err
+			prev, next, added = c, c, nil
+			for i, a := range acts {
+				if next, err = Reduce(next, a); err != nil {
+					return Certificate{}, err
+				}
+				if a.Type == ActionTypeReplacePem {
+					s, _ := next.Variant.(StoredCertificate)
+					broadcast[i] = NewPemChangedAction(
+						PemChangedPayload{Pem: s.Pem, Details: s.Details},
+					)
+					added = append(added, broadcast[i])
+				}
 			}
 			if err = next.Validate(); err != nil {
 				return Certificate{}, err
@@ -271,25 +287,29 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			return next, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		return nil, err
 	}
 	if stored, ok := next.Variant.(StoredCertificate); ok {
 		if err := w.renameKey(ctx, stored, prev.Base().Name); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	w.dispatcher.Attach(w.tx, key, acts...)
-	return w.writeStatus(ctx, prev, next)
+	w.dispatcher.Attach(w.tx, key, broadcast...)
+	if err := w.writeStatus(ctx, prev, next); err != nil {
+		return nil, err
+	}
+	return added, nil
 }
 
 // Rename renames the certificate with the given key, its key secret, and its expiry
 // status by applying a set of the name.
 func (w Writer) Rename(ctx context.Context, key Key, name string) error {
-	return w.Apply(
+	_, err := w.Apply(
 		ctx,
 		key,
 		NewSetAction(SetPayload{Path: []string{"name"}, Value: name}),
 	)
+	return err
 }
 
 // Delete deletes the certificates with the given keys, the secrets that hold their

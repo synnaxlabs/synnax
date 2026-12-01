@@ -138,6 +138,31 @@ var _ = Describe("Service", func() {
 		)
 	})
 
+	Describe("Run", func() {
+		var svc *framer.Service
+		BeforeEach(func(ctx SpecContext) {
+			svc = MustSucceed(framer.OpenService(
+				ctx, newFramerConfig(ctx, testutil.NewNode(ctx)),
+			))
+		})
+		It("Should return an error when called twice", func(ctx SpecContext) {
+			DeferClose(svc)
+			StartRun(svc.Run)
+			Expect(svc.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
+		})
+		It("Should not close while Run runs", func() {
+			DeferClose(svc)
+			StartRun(svc.Run)
+			Expect(svc.Close()).
+				To(MatchError(ContainSubstring("close called while Run runs")))
+		})
+		It("Should return an error when called after Close", func(ctx SpecContext) {
+			Expect(svc.Close()).To(Succeed())
+			Expect(svc.Run(ctx)).
+				To(MatchError(ContainSubstring("run called after close")))
+		})
+	})
+
 	Describe("OpenWriter", func() {
 		It("Should open a writer and persist a frame", func(ctx SpecContext) {
 			idxCh, dataCh := createIndexed(ctx)

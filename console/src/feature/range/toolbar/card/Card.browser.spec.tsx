@@ -141,7 +141,7 @@ describe("Card", () => {
       name: uniqueName("label"),
       color: { type: "fixed", value: "#FF0000" },
     });
-    await client.labels.label(rng.resourceID, [lbl.key]);
+    await client.ranges.editLabels(rng.key, { added: [lbl.key] });
     await renderCard(rng);
     expect(await screen.findByText(lbl.name)).toBeTruthy();
   });
@@ -165,7 +165,7 @@ describe("Card", () => {
       name: uniqueName("label"),
       color: { type: "named", key: tag.key },
     });
-    await client.labels.label(rng.resourceID, [lbl.key]);
+    await client.ranges.editLabels(rng.key, { added: [lbl.key] });
     await renderCard(rng);
     const name = await screen.findByText(rng.name);
     await waitFor(() => expect(rangeColorBeside(name)).toBe("#111111"));

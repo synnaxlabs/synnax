@@ -73,11 +73,10 @@ ReadChannel union on type extends BaseReadChannel {
             @validate gt     0
         }
         neg_chan uint16?    {
-            @doc value    """
+            @doc value """
                 is the AIN port of the negative input for a differential reading on T7
                 devices. When absent, the channel reads against ground.
             """
-            @validate max 127
         }
         scale    task.Scale = none {
             @doc value "is the scale applied to raw samples after acquisition."
@@ -98,11 +97,10 @@ ReadChannel union on type extends BaseReadChannel {
             @doc value "selects the thermocouple alloy type."
         }
         neg_chan          uint16?          {
-            @doc value    """
+            @doc value """
                 is the AIN port of the thermocouple's negative lead on T7 devices. When
                 absent, the channel reads against ground.
             """
-            @validate max 127
         }
         cjc_source        string = "TEMPERATURE_DEVICE_K" {
             @doc value """
@@ -197,18 +195,16 @@ ReadConfig struct extends task.ReadConfig {
         @doc value "are the channels the task acquires."
     }
     device_scan_backlog_warn_on_count uint32?       {
-        @doc value    """
+        @doc value """
             is the device-side scan backlog above which the task reports a skew warning.
             When absent, the Driver picks two seconds of scans.
         """
-        @validate min 1
     }
     ljm_scan_backlog_warn_on_count    uint32?       {
-        @doc value    """
+        @doc value """
             is the LJM-side scan backlog above which the task reports a skew warning.
             When absent, the Driver picks one second of scans.
         """
-        @validate min 1
     }
 
     @doc value           "configures a LabJack read task."
@@ -222,11 +218,8 @@ ReadConfig struct extends task.ReadConfig {
 
 WriteConfig struct extends task.WriteConfig {
     state_rate telem.Rate = 10 {
-        @doc value   """
-            is the rate at which output state is reported to Synnax, in Hertz.
-        """
-        @ts type     "number"
-        @validate gt 0
+        @doc value "is the rate at which output state is reported to Synnax, in Hertz."
+        @ts type   "number"
     }
     channels   WriteChannel[] {
         @doc value "are the channels the task drives."
@@ -243,11 +236,10 @@ WriteConfig struct extends task.WriteConfig {
 
 ScanConfig struct extends task.ScanConfig {
     tcp_scan_multiplier uint32 = 10 {
-        @doc value    """
+        @doc value """
             is the number of scan cycles between TCP device scans. USB devices scan
             every cycle; TCP scans are slower, so they run every Nth cycle.
         """
-        @validate min 1
     }
 
     @doc value  "configures a LabJack scan task."

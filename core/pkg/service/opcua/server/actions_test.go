@@ -298,6 +298,51 @@ var _ = Describe("Actions", func() {
 		})
 	})
 
+	Describe("Resolve", func() {
+		BeforeEach(func() {
+			base.Reads = nil
+			base.Unresolved = []server.Unresolved{
+				{Variant: server.ReadUnresolved{
+					Read: server.Read{Key: "6", Node: "ns=2;s=A", Index: 1, Channel: 6},
+				}},
+				{Variant: server.WriteUnresolved{
+					Write: server.Write{Key: "7", Node: "ns=2;s=B", Channel: 7},
+				}},
+			}
+		})
+		resolve := func(key, from string) server.Action {
+			return server.NewResolveAction(server.ResolvePayload{
+				Key:  key,
+				From: from,
+				Node: "nsu=urn:plc;s=X",
+			})
+		}
+
+		It("Should move a read into the reads with the resolved node", func() {
+			res := MustSucceed(server.Reduce(base, resolve("6", "ns=2;s=A")))
+			Expect(res.Reads).To(Equal([]server.Read{
+				{Key: "6", Node: "nsu=urn:plc;s=X", Index: 1, Channel: 6},
+			}))
+			Expect(res.Unresolved).To(Equal(base.Unresolved[1:]))
+		})
+
+		It("Should move a write into the writes with the resolved node", func() {
+			res := MustSucceed(server.Reduce(base, resolve("7", "ns=2;s=B")))
+			Expect(res.Writes).To(Equal([]server.Write{
+				{Key: "7", Node: "nsu=urn:plc;s=X", Channel: 7},
+			}))
+			Expect(res.Unresolved).To(Equal(base.Unresolved[:1]))
+		})
+
+		DescribeTable("Should keep the server when the binding changed",
+			func(key, from string) {
+				Expect(server.Reduce(base, resolve(key, from))).To(Equal(base))
+			},
+			Entry("a removed binding", "8", "ns=2;s=A"),
+			Entry("an edited node", "6", "ns=2;s=C"),
+		)
+	})
+
 	It("Should reject a path past the rack", func() {
 		Expect(server.Reduce(base, set([]string{"rack", "key"}, 2))).Error().
 			To(MatchError(validate.ErrValidation))
