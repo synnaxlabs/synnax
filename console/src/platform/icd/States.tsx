@@ -24,38 +24,14 @@ import { Fragment, type ReactElement, type Ref, useRef, useState } from "react";
 import { CSS } from "@/platform/css";
 import { Enumeration } from "@/platform/enumeration";
 import { EnumValues } from "@/platform/icd/EnumValues";
-import { remapWords } from "@/platform/icd/words";
-
-/** A JSON field that can link an enumeration. */
-type Linkable =
-  | icd.FloatJSONField
-  | icd.IntegerJSONField
-  | icd.UnsignedJSONField
-  | icd.BooleanJSONField;
-
-const LINKABLE: Record<Linkable["type"], true> = {
-  float: true,
-  integer: true,
-  unsigned: true,
-  boolean: true,
-};
-
-/** @returns whether the field can link an enumeration. */
-export const isLinkable = (field: icd.JSONField): field is Linkable =>
-  field.type in LINKABLE;
-
-/** A JSON field whose device uses words for the entries of its enumeration. */
-export type Worded = Linkable & { states: icd.States };
-
-/** @returns whether the field links an enumeration and has at least one word. */
-export const hasWords = (field: icd.JSONField): field is Worded =>
-  isLinkable(field) && field.states != null && field.states.words.length > 0;
-
-/** The raw value of a field of each type that holds an entry value. */
-export const RAW_VALUES: Record<
-  Linkable["type"],
-  (value: number) => number | string | boolean
-> = { float: (v) => v, integer: String, unsigned: String, boolean: (v) => v !== 0 };
+import {
+  hasWords,
+  isLinkable,
+  type Linkable,
+  RAW_VALUES,
+  remapWords,
+  type Worded,
+} from "@/platform/icd/words";
 
 /**
  * @returns the value of the first entry of the field's enumeration that has a word,

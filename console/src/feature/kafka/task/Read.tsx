@@ -9,7 +9,7 @@
 
 import "@/feature/kafka/task/Task.css";
 
-import { channel, DisconnectedError, icd, kafka } from "@synnaxlabs/client";
+import { type batch, channel, DisconnectedError, icd, kafka } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -21,7 +21,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
-import { deep, payload, unique } from "@synnaxlabs/x";
+import { deep, payload, unique, uuid } from "@synnaxlabs/x";
 import {
   type Dispatch,
   type FC,
@@ -443,12 +443,14 @@ const holderOf = (holders: icd.ICD[], key: icd.Key): icd.ICD => {
 /**
  * Puts the new messages of added in an ICD that holds held, then the fields that each
  * reused message gains.
+ * @returns each addition as its records read it: null when held lacks its reused
+ * message, and with the keys of ICD.boundKey.
  */
 const writeAdditions = (
   to: ICD.Inserter,
   held: icd.Message[],
   added: Addition[],
-): void => {
+): (Addition | null)[] => {
   let after = held.at(-1)?.key;
   for (const { message, reused } of added) {
     if (reused === true) continue;
@@ -456,12 +458,24 @@ const writeAdditions = (
     after = message.key;
   }
   const messages = new Map(held.map((m) => [m.key, m]));
-  for (const { message, appended } of added) {
-    if (appended == null || appended.length === 0) continue;
+  return added.map((addition) => {
+    const { message, reused, appended = [], index, fields } = addition;
+    if (reused !== true) return addition;
     const prior = messages.get(message.key);
-    if (prior == null) throw new Error(`No held message has the key ${message.key}`);
-    messages.set(message.key, withFields(prior, ICD.appendFields(to, prior, appended)));
-  }
+    if (prior == null) return null;
+    const placed = ICD.appendFields(to, prior, appended);
+    const now = withFields(prior, placed);
+    messages.set(message.key, now);
+    if (placed.length === appended.length) return addition;
+    const bound = (key: icd.FieldKey) =>
+      ICD.boundKey(ICD.jsonFields(now), appended, index, key);
+    return {
+      ...addition,
+      appended: placed,
+      index: index == null ? undefined : bound(index),
+      fields: fields.flatMap((key) => bound(key) ?? []),
+    };
+  });
 };
 
 interface RecordsProps {
@@ -572,18 +586,40 @@ const Records: FC<RecordsProps> = ({
   };
 
   /**
-   * Makes an ICD named after the device for the new messages of additions that read no
-   * ICD, when no record reads one.
+   * Saves the add in one batch: its new enumerations, a new ICD named after the device
+   * for the new messages that no ICD takes, and the additions to each ICD of holders.
+   * @param holders - ICDs that no form opens.
    * @returns the key of the new ICD, or undefined when the add needs none.
    */
-  const createIcd = async (
-    additions: Map<string, Addition[]>,
+  const savePlan = async (
+    { enumerations, additions }: Plan,
+    holders: icd.ICD[],
   ): Promise<icd.Key | undefined> => {
     if (client == null) throw new DisconnectedError();
-    const homeless = [...additions.values()].flat().filter(({ icd: k }) => k == null);
-    if (homeless.length === 0 || ICD.mostRead(records) != null) return undefined;
-    const messages = homeless.map(({ message }) => message);
-    return (await client.icds.create({ name: device.name, messages })).key;
+    const all = [...additions.values()].flat();
+    const homeless = all.filter(({ icd: k }) => k == null);
+    const created =
+      homeless.length === 0 || ICD.mostRead(records) != null
+        ? undefined
+        : uuid.create();
+    const requests: batch.Request[] = [];
+    if (enumerations.length > 0)
+      requests.push(client.enumerations.createRequest(enumerations));
+    if (created != null) {
+      const messages = homeless.map(({ message }) => message);
+      requests.push(
+        client.icds.createRequest({ key: created, name: device.name, messages }),
+      );
+    }
+    for (const holder of holders) {
+      const added = all.filter(({ icd: k }) => k === holder.key);
+      if (added.length === 0) continue;
+      const actions: icd.Action[] = [];
+      writeAdditions(ICD.actionInserter(actions), holder.messages, added);
+      requests.push(client.icds.dispatchRequest(holder.key, actions));
+    }
+    if (requests.length > 0) await client.batch.send(requests);
+    return created;
   };
 
   /**
@@ -591,7 +627,7 @@ const Records: FC<RecordsProps> = ({
    * records read, else in created. Then it adds the records that read them to their
    * topics.
    * @param additions - The additions of each topic, by topic name.
-   * @param created - The ICD that createIcd made for the additions, if any.
+   * @param created - The ICD that savePlan made for the additions, if any.
    */
   const addRecords = (
     additions: Map<string, Addition[]>,
@@ -604,20 +640,33 @@ const Records: FC<RecordsProps> = ({
       all.filter(({ icd: k }) => (k ?? home) === target);
     const targets = unique.unique(all.map(({ icd: k }) => k ?? home));
     const dispatched = new Set(holders.map(({ key }) => key));
+    // The form can change while the add saves, so each record reads what it holds now.
+    const written = new Map<Addition, Addition | null>();
     for (const target of targets) {
       if (target == null || dispatched.has(target)) continue;
       const format = ICD.formatOf(formats, target);
+      const targeted = addedIn(target);
       format.batch(() =>
-        writeAdditions(format, format.value().messages, addedIn(target)),
+        writeAdditions(format, format.value().messages, targeted).forEach((a, i) =>
+          written.set(targeted[i], a),
+        ),
       );
     }
     for (const { message, reused } of all)
       if (reused !== true) made.current.add(message.key);
-    const added = [...additions].map(
-      ([topic, a]) => [topic, createRecords(a, home ?? created)] as const,
-    );
+    const readable = (a: Addition[]): Addition[] =>
+      a.flatMap((addition) => {
+        const read = written.has(addition) ? written.get(addition) : addition;
+        return read == null ? [] : [read];
+      });
+    const added = [...additions]
+      .map(
+        ([topic, a]) => [topic, createRecords(readable(a), home ?? created)] as const,
+      )
+      .filter(([, recs]) => recs.length > 0);
+    if (added.length === 0) return;
     const keys = added.map(([topic, recs]) => pushRecords(topic, recs));
-    const [{ key: shown }] = added.flatMap(([, recs]) => recs);
+    const [[, [{ key: shown }]]] = added;
     onSelect([shown]);
     onExpand((prev) => unique.unique([...prev, ...keys, shown]));
   };
@@ -643,28 +692,9 @@ const Records: FC<RecordsProps> = ({
   const messagesOf = messagesIn(NO_HOLDERS);
 
   /**
-   * Puts the additions in each ICD of holders, through one dispatch per ICD.
-   * @param holders - ICDs that no form opens.
-   */
-  const dispatchAdditions = async (
-    additions: Map<string, Addition[]>,
-    holders: icd.ICD[],
-  ) => {
-    if (client == null) throw new DisconnectedError();
-    for (const holder of holders) {
-      const added = [...additions.values()]
-        .flat()
-        .filter(({ icd: k }) => k === holder.key);
-      if (added.length === 0) continue;
-      const actions: icd.Action[] = [];
-      writeAdditions(ICD.actionInserter(actions), holder.messages, added);
-      await client.icds.dispatch(holder.key, actions);
-    }
-  };
-
-  /**
    * Puts new fields in held messages, and messages for new kinds in the ICDs of
-   * records. Then it reads them on those records.
+   * records. Then it reads them on those records. A field whose pointer its message
+   * holds now is not put or bound, and a message that is gone gains no field or read.
    */
   const extend = (extensions: Extension[], kinds: KindMessage[]) =>
     ctx.batch(() => {
@@ -683,25 +713,38 @@ const Records: FC<RecordsProps> = ({
       }
       for (const { icd: icdKey, message, fields, bindings, reads } of extensions) {
         const format = ICD.formatOf(formats, icdKey);
-        let after = ICD.jsonFields(ICD.heldMessage(formats, icdKey, message)).at(
-          -1,
-        )?.key;
-        format.batch(() => {
-          for (const field of fields) {
-            format.insert(ICD.fieldsPath(message), field, after);
-            after = field.key;
-          }
-        });
+        // The form can change while the add saves, so the add reads the message again.
+        const held = ICD.heldMessage(formats, icdKey, message);
+        if (held == null) continue;
+        const appended: icd.JSONField[] = [];
+        format.batch(() => appended.push(...ICD.appendFields(format, held, fields)));
+        const now = [...ICD.jsonFields(held), ...appended];
+        const bound = (key: icd.FieldKey, index?: icd.FieldKey) =>
+          ICD.boundKey(now, fields, index, key);
         for (const { record, read, fields: keys } of bindings) {
           const path = pathOf(record).messages[read].bindings;
           ctx.set(path, [
             ...ctx.get(path).value,
-            ...keys.map((field) => icd.readBindingZ.parse({ field })),
+            ...keys.flatMap((key) => {
+              const field = bound(key);
+              return field == null ? [] : [icd.readBindingZ.parse({ field })];
+            }),
           ]);
         }
         for (const { record, read } of reads) {
           const path = pathOf(record).messages;
-          ctx.set(path, [...ctx.get(path).value, read]);
+          const { index } = read;
+          ctx.set(path, [
+            ...ctx.get(path).value,
+            {
+              ...read,
+              index: index == null ? undefined : bound(index, index),
+              bindings: read.bindings.flatMap((binding) => {
+                const field = bound(binding.field, index);
+                return field == null ? [] : [{ ...binding, field }];
+              }),
+            },
+          ]);
         }
       }
     });
@@ -722,6 +765,10 @@ const Records: FC<RecordsProps> = ({
       messagesOf: messagesIn(holders),
       home: ICD.mostRead(records),
       nameOf: topicMessageName,
+      icdName: (key) =>
+        key == null
+          ? device.name
+          : (formats.get(key)?.value().name ?? holderOf(holders, key).name),
     });
 
   /** Adds the fields that the user picks from topics, and any empty record. */
@@ -745,10 +792,9 @@ const Records: FC<RecordsProps> = ({
         `The default of ${problem.pointer} in ${problem.topic} is invalid: ${problem.message}`,
       );
     const { extensions, kinds, additions } = planned;
-    // The dispatches are the last steps that can fail, so a failed add leaves each
-    // found ICD as it was.
-    const created = await createIcd(additions);
-    await dispatchAdditions(additions, result.holders);
+    // The batch is the last step that can fail, so a failed add leaves each found ICD
+    // as it was.
+    const created = await savePlan(planned, result.holders);
     extend(extensions, kinds);
     if (additions.size === 0) return;
     addRecords(additions, result.holders, created);
