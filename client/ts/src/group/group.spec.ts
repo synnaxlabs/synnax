@@ -25,7 +25,7 @@ const createTopLevel = async (): Promise<group.Group> =>
 const createChain = async (): Promise<group.Group[]> => {
   const root = await createTopLevel();
   const mid = await client.groups.create({
-    name: "mid",
+    name: `mid-${id.create()}`,
     parent: group.resourceID(root.key),
   });
   const leaf = await client.groups.create({
@@ -110,6 +110,18 @@ describe("Group", () => {
       expect(entry.payload.actions).toEqual([
         { type: "set_parent", setParent: { parent: undefined } },
       ]);
+    });
+    it("should build a rename dispatch entry", () => {
+      expect(client.groups.renameRequest(KEY, "Pumps")).toEqual({
+        endpoint: "/group/dispatch",
+        payload: {
+          key: KEY,
+          dispatchKey: expect.any(String),
+          actions: [group.set({ path: ["name"], value: "Pumps" })],
+        },
+        apply: expect.any(Function),
+        applyResponse: expect.any(Function),
+      });
     });
   });
   describe("create", () => {
@@ -273,12 +285,13 @@ describe("Group", () => {
       const [root, mid, leaf] = await createChain();
       const handler = vi.fn();
       const stop = client.groups.onAncestorsChange(leaf.key, handler);
-      await client.groups.rename(root.key, "renamed");
+      const renamed = `renamed-${id.create()}`;
+      await client.groups.rename(root.key, renamed);
       await expect
         .poll(() => handler.mock.lastCall?.[0])
         .toEqual([
           expect.objectContaining({ key: mid.key }),
-          expect.objectContaining({ key: root.key, name: "renamed" }),
+          expect.objectContaining({ key: root.key, name: renamed }),
         ]);
       await client.groups.setParent(mid.key, null);
       await expect
@@ -400,7 +413,11 @@ describe("Group", () => {
       });
       const key = uuid.create();
       await client.batch.send([
-        client.groups.createRequest({ key, name: "Batched", scope: "channel" }),
+        client.groups.createRequest({
+          key,
+          name: `batched-${id.create()}`,
+          scope: "channel",
+        }),
         ...client.channels.setGroupRequest(ch.key, key),
       ]);
       expect(

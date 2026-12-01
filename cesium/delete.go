@@ -12,7 +12,7 @@ package cesium
 import (
 	"cmp"
 	"context"
-	"math/rand/v2"
+	"crypto/rand"
 	"slices"
 	"strconv"
 	"time"
@@ -187,7 +187,7 @@ func (db *DB) detach(ch ChannelKey) (string, error) {
 	// The random suffix lets a channel be created and deleted again while an earlier
 	// removal runs.
 	name := keyToDirName(ch)
-	detached := name + deletedDirInfix + strconv.Itoa(rand.Int())
+	detached := name + deletedDirInfix + rand.Text()
 	if err := db.fs.Rename(name, detached); err != nil {
 		return "", err
 	}

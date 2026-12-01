@@ -156,6 +156,18 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
   }
 
   /**
+   * Builds a request that renames a group. The group's controller holds the rename as
+   * pending until its echo arrives.
+   */
+  renameRequest(
+    key: Key,
+    name: string,
+  ): batch.Request<Required<actions.DispatchPayload<Key, Action>>> {
+    const action = set({ path: ["name"], value: name });
+    return this.dispatcher.request("/group/dispatch", key, [action], dispatchResZ);
+  }
+
+  /**
    * Builds one batch entry per group that moves it under the parent, or to the top
    * level when the parent is null or undefined. The group's controller holds each move
    * as pending until its echo arrives.
