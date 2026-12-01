@@ -554,7 +554,12 @@ var _ = Describe("Cutover", func() {
 				}},
 			})
 			Expect(slaveOf(ctx, open(ctx), d).ReadBindings).To(Equal(
-				[]slave.ReadBinding{{Index: 0x6000, SubIndex: 1, Channel: keys[0]}},
+				[]slave.ReadBinding{{
+					Index:    0x6000,
+					SubIndex: 1,
+					Samples:  slave.SamplesRaw,
+					Channel:  keys[0],
+				}},
 			))
 		})
 
