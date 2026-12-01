@@ -1408,7 +1408,7 @@ var _ = Describe("Calculation", Ordered, func() {
 						base.Name,
 					)))
 				}).Should(Succeed())
-				Expect(rm.Close(ctx)).To(Succeed())
+				Expect(rm.Close()).To(Succeed())
 			},
 		)
 		Specify(
