@@ -292,7 +292,11 @@ func (d *Driver) streamCommands(ctx context.Context) error {
 	p.MustConnect[framer.StreamerResponse]("streamer", "driver", 10)
 	requests := confluence.NewStream[framer.StreamerRequest]()
 	streamer.InFrom(requests)
-	p.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+	p.Flow(
+		sCtx,
+		confluence.CloseOutputInletsOnExit(),
+		confluence.RecoverWithErrOnPanic(),
+	)
 	select {
 	case <-ctx.Done():
 	case <-sCtx.Stopped():
@@ -395,6 +399,11 @@ func (d *Driver) handleStart(ctx context.Context, cmd task.Command) {
 	d.mu.RUnlock()
 	if !ok || inst.deleted || inst.hash != tsk.ConfigHash {
 		if err := d.configure(ctx, tsk, cmd.Key); err != nil {
+			// A stop cancels the configure. The Driver is not running, so it answers
+			// nothing.
+			if ctx.Err() != nil {
+				return
+			}
 			d.cfg.L.Error("failed to configure task",
 				zap.Stringer("task", tsk),
 				zap.Error(err),
@@ -479,8 +488,8 @@ func (d *Driver) refuseCommand(
 			Exec(ctx, snap)
 	}); err != nil {
 		// A status written for a deleted task would recreate the one the delete
-		// removed.
-		if !errors.Is(err, query.ErrNotFound) {
+		// removed. A stop cancels the retrieve.
+		if !errors.Is(err, query.ErrNotFound) && ctx.Err() == nil {
 			d.cfg.L.Error("failed to retrieve task for refused command", zap.Error(err))
 		}
 		return
@@ -559,8 +568,9 @@ func (d *Driver) exec(ctx context.Context, t Task, cmd task.Command) {
 		func(ctx context.Context) error { return t.Exec(ctx, cmd) },
 		signal.RecoverWithErrOnPanic(),
 	)
+	// A stop cancels the command. The Driver is not running, so it answers nothing.
 	err := sCtx.Wait()
-	if err == nil {
+	if err == nil || ctx.Err() != nil {
 		return
 	}
 	description := err.Error()

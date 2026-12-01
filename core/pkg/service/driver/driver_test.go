@@ -3348,6 +3348,55 @@ var _ = Describe("Driver", func() {
 				return logs
 			}
 
+			It("should not log a command that a stop cancels", func(ctx SpecContext) {
+				core, logs := observer.New(zap.ErrorLevel)
+				logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+					ZapLogger: zap.New(core),
+				}))
+				started := make(chan struct{})
+				r := run(ctx, MustSucceed(driver.Open(ctx, driver.Config{
+					Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
+					DB:              node.DB,
+					Rack:            rackService,
+					RackKey:         coreRack,
+					Task:            taskService,
+					Framer:          framerSvc,
+					Channel:         channelSvc,
+					Status:          statusSvc,
+					Factories: []driver.Factory{&mockFactory{
+						name: "test",
+						configureFunc: func(
+							_ context.Context,
+							t task.Task,
+						) (driver.Task, error) {
+							return &mockTask{
+								key: t.Key,
+								execFunc: func(
+									ctx context.Context,
+									_ task.Command,
+								) error {
+									close(started)
+									<-ctx.Done()
+									return ctx.Err()
+								},
+							}, nil
+						},
+					}},
+					HostKey: 1,
+				})))
+				t := newTask(embeddedRackKey(ctx))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return taskService.NewWriter(tx).Create(ctx, &t)
+				})).To(Succeed())
+				writeCommand(
+					ctx,
+					task.Command{Task: t.Key, Type: "start", Key: "cmd"},
+				)
+				Eventually(started).Should(BeClosed())
+				Expect(r.Close()).To(Succeed())
+				Expect(logs.All()).To(BeEmpty())
+			})
+
 			It("should log a cancel that a task returns", func(ctx SpecContext) {
 				logs := openLogged(ctx, &mockFactory{
 					name: "test",
