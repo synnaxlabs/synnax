@@ -844,10 +844,9 @@ var _ = Describe("Framer", func() {
 			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
 		})
 
-		It("Should send the error of a write to the client as a validation error", func(
-			ctx SpecContext,
-		) {
-			validating := MustSucceed(apiframer.NewService(apiframer.ServiceConfig{
+		// newValidating opens a service that encodes validation errors for the client.
+		newValidating := func() *apiframer.Service {
+			return MustSucceed(apiframer.NewService(apiframer.ServiceConfig{
 				Namer:    namer,
 				DB:       db,
 				Framer:   framerSvc,
@@ -859,6 +858,12 @@ var _ = Describe("Framer", func() {
 				Password: svc.Password,
 				Rack:     svc.Rack,
 			}))
+		}
+
+		It("Should send the error of a write to the client as a validation error", func(
+			ctx SpecContext,
+		) {
+			validating := newValidating()
 			index := createIndex(ctx)
 			data := channel.Channel{
 				Name:       UniqueChannelName(),
@@ -903,6 +908,48 @@ var _ = Describe("Framer", func() {
 					"frame must have the same length for all series",
 				)),
 			)))
+		})
+
+		It("Should send one line to the client for a write with no index data", func(
+			ctx SpecContext,
+		) {
+			validating := newValidating()
+			index := createIndex(ctx)
+			data := channel.Channel{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Float32T,
+				LocalIndex: index.LocalKey,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Channel.NewWriter(tx).Create(ctx, &data)
+			})).To(Succeed())
+			client, server := newStreams(ctx)
+			done := make(chan error, 1)
+			go func() { done <- validating.Write(rootCtx(ctx), server) }()
+			Expect(client.Send(apiframer.WriterRequest{Config: apiframer.WriterConfig{
+				ControlSubject: control.Subject{Key: "no index"},
+				Keys:           channel.Keys{index.Key(), data.Key()},
+				Start:          telem.SecondTS,
+			}})).To(Succeed())
+			Expect(
+				client.Receive(),
+			).To(HaveField("Command", svcframer.WriterCommandOpen))
+			Expect(client.Send(apiframer.WriterRequest{
+				Command: svcframer.WriterCommandWrite,
+				Frame:   frame.NewUnary(data.Key(), telem.NewSeriesV[float32](1, 2)),
+			})).To(Succeed())
+			res := MustSucceed(client.Receive())
+			Expect(res.Err.Type).To(Equal("sy.validation"))
+			Expect(res.Err.Data).To(Equal(fmt.Sprintf(
+				"channel %q: received no data for index channel, which must be "+
+					"provided when writing to its data channels: channel %q: needs "+
+					"the index",
+				index.Name,
+				data.Name,
+			)))
+			Expect(client.CloseSend()).To(Succeed())
+			Eventually(done).WithTimeout(5 * time.Second).
+				Should(Receive(MatchError(validate.ErrValidation)))
 		})
 
 		DescribeTable(
