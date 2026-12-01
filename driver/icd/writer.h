@@ -85,6 +85,7 @@ public:
     /// @brief creates a Writer of the message of ic that wm sends. A value binding
     /// sends its value as its field's default.
     /// @param channels the channels of the channel bindings of wm.
+    /// @param enumerations the enumerations that the fields of ic link.
     /// @returns CONFIGURATION_ERROR when ic has no message that wm names, wm binds no
     /// channels, channels has no channel that a binding names, a value binding names no
     /// field, a field has two bindings, a value is not of its field's kind, a value
@@ -93,7 +94,8 @@ public:
     static std::pair<Writer, x::errors::Error> create(
         const synnax::icd::WriteMessage &wm,
         const synnax::icd::ICD &ic,
-        const std::map<synnax::channel::Key, synnax::channel::Channel> &channels
+        const std::map<synnax::channel::Key, synnax::channel::Channel> &channels,
+        const codec::Enumerations &enumerations
     );
 
     /// @brief encodes a payload for each row of commands in fr, and passes it to send.

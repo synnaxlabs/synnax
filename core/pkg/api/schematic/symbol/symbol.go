@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package symbol exposes schematic symbols to clients of the Core API. Clients manage
+// custom symbols, retrieve the symbols that the Core ships, and import and export
+// symbol groups through it.
 package symbol
 
 import (

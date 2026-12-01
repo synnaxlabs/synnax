@@ -9,6 +9,8 @@
 
 //go:build windows
 
+// Package invariants holds the platform-specific errors that the OS returns for file
+// access. The in-memory file system returns the same errors to match the OS.
 package invariants
 
 import "syscall"

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v1 holds version 1 of the ICD format, the current one. Its migration lifts v0
+// ICDs, and task config migrations use it to move inline writes into ICD messages.
 package v1
 
 import (

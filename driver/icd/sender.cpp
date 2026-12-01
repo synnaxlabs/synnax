@@ -35,6 +35,7 @@ std::pair<Sender, x::errors::Error> Sender::create(
     const std::vector<synnax::icd::WriteTarget> &targets,
     const std::vector<synnax::icd::ICD> &icds,
     const std::map<synnax::channel::Key, synnax::channel::Channel> &channels,
+    const codec::Enumerations &enumerations,
     const bool datagram,
     transport::Clock now
 ) {
@@ -57,7 +58,12 @@ std::pair<Sender, x::errors::Error> Sender::create(
                 {driver::errors::CONFIGURATION_ERROR,
                  "ICD " + ic->name + " has no framing to split the stream with"}
             );
-        auto [writer, err] = Writer::create(target.message, *ic, channels);
+        auto [writer, err] = Writer::create(
+            target.message,
+            *ic,
+            channels,
+            enumerations
+        );
         if (err) return refuse(err);
         Delivery d{.writer = std::move(writer), .period = target.period};
         if (ic->framing.has_value()) {

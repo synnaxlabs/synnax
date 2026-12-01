@@ -21,6 +21,7 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
@@ -264,8 +265,10 @@ var _ = Describe("Resolver", func() {
 		})
 
 		Describe("A field with a zero scale", func() {
-			flat := withZeroScale(
+			flat := withScale(
 				jsonField("flat", icd.FloatJSONField{Default: new(payload.Float(3))}),
+				0,
+				0,
 			)
 			valve := jsonMessage("Valve", temp, flat)
 			valves := icd.ICD{
@@ -587,6 +590,34 @@ var _ = Describe("Resolver", func() {
 					" does not exist: validation error"))
 		})
 
+		It("Should refuse a fixed value that no word of its field has", func(
+			ctx SpecContext,
+		) {
+			pos := worded(createValve(ctx).Key)
+			m := jsonMessage("Valve", temp, pos)
+			valves := icd.ICD{
+				Key: uuid.New(), Name: "Valves", Messages: []icd.Message{m},
+			}
+			checkFixed := func(v payload.Integer) error {
+				wm := writeOf(
+					m,
+					bind(temp),
+					fixed(pos, icd.IntegerWriteValue{Value: v}),
+				)
+				return resolver.Check(
+					ctx,
+					db,
+					[]write.Write{writeAt(0, valves.Key, wm)},
+					map[icd.Key]icd.ICD{valves.Key: valves},
+				)
+			}
+			Expect(checkFixed(1)).To(Succeed())
+			Expect(checkFixed(5)).To(MatchError(
+				"targets.0.message.bindings.1.value: field pos: no word has the value " +
+					"5: validation error",
+			))
+		})
+
 		It("Should look up each channel that a binding names once", func(
 			ctx SpecContext,
 		) {
@@ -641,22 +672,31 @@ var _ = Describe("Resolver", func() {
 					[]channel.Key{modeKey},
 					nil,
 				))
-				Expect(c.ICD(stored.Key)).To(Equal(stored))
+				payloads := MustSucceed(
+					c.Payloads(writeOf(setpoint, bind(temp)), stored.Key, "target"),
+				)
+				Expect(payloads.Channels()).To(Equal(channel.Keys{valueKey}))
 				Expect(c.Channels()).To(Equal(held))
 				Expect(asked).To(HaveExactElements(ConsistOf(valueKey, modeKey)))
 			},
 		)
 
 		It("Should hold a given ICD without retrieving it", func(ctx SpecContext) {
-			given := icd.ICD{Key: uuid.New(), Name: "Given"}
+			given := icd.ICD{
+				Key:      uuid.New(),
+				Name:     "Given",
+				Messages: []icd.Message{setpoint},
+			}
+			wm := writeOf(setpoint, bind(temp))
 			c := MustSucceed(resolver.NewChecker(
 				ctx,
 				db,
-				[]write.Write{writeAt(0, given.Key, writeOf(tagged))},
+				[]write.Write{writeAt(0, given.Key, wm)},
 				nil,
 				map[icd.Key]icd.ICD{given.Key: given},
 			))
-			Expect(c.ICD(given.Key)).To(Equal(given))
+			payloads := MustSucceed(c.Payloads(wm, given.Key, "target"))
+			Expect(payloads.Channels()).To(Equal(channel.Keys{valueKey}))
 		})
 
 		It("Should return a validation error for an ICD that does not exist", func(
@@ -666,10 +706,13 @@ var _ = Describe("Resolver", func() {
 			c := MustSucceed(resolver.NewChecker(
 				ctx, db, []write.Write{writeAt(0, missing, writeOf(tagged))}, nil, nil,
 			))
-			Expect(c.ICD(missing)).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("icd: ICD %s does not exist", missing)),
-			))
+			Expect(
+				c.Payloads(writeOf(tagged), missing, "target"),
+			).Error().
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("icd: ICD %s does not exist", missing)),
+				))
 		})
 	})
 
@@ -765,6 +808,39 @@ var _ = Describe("Resolver", func() {
 		) {
 			lacked := writeAt(0, stored.Key, writeOf(binary))
 			Expect(sum(ctx, lacked)).ToNot(Equal(sum(ctx)))
+		})
+
+		It("Should change when the value of an entry that a field names changes, "+
+			"and not when its name changes", func(ctx SpecContext) {
+			valve := createValve(ctx)
+			pos := worded(valve.Key)
+			m := jsonMessage("Valve", pos)
+			valves := icd.ICD{Name: "Valves", Messages: []icd.Message{m}}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return icdSvc.NewWriter(tx).Create(ctx, &valves)
+			})).To(Succeed())
+			setOpen := func(value float64, name string) {
+				GinkgoHelper()
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return enums.NewWriter(tx).Apply(
+						ctx,
+						valve.Key,
+						enumeration.NewSetAction(enumeration.SetPayload{
+							Path: []string{"entries"},
+							Value: []enumeration.Entry{
+								{Key: "closed", Value: 0, Name: "Closed"},
+								{Key: "open", Value: value, Name: name},
+							},
+						}),
+					)
+				})).To(Succeed())
+			}
+			w := writeAt(0, valves.Key, writeOf(m, bind(pos)))
+			before := sum(ctx, w)
+			setOpen(1, "Opened")
+			Expect(sum(ctx, w)).To(Equal(before))
+			setOpen(2, "Opened")
+			Expect(sum(ctx, w)).ToNot(Equal(before))
 		})
 
 		It("Should fail for an ICD that does not exist", func(ctx SpecContext) {

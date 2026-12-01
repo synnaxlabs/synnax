@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package pagerduty stores the configs of PagerDuty alert tasks and runs those tasks in
+// the Core. An alert task sends a PagerDuty event when a status it watches changes.
 package pagerduty
 
 import (

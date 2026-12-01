@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package keywords escapes identifiers that collide with Go keywords or predeclared
+// names, so the Go plugins emit valid code.
 package keywords
 
 import "github.com/synnaxlabs/x/set"

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package stable defines the Arc stable.for node. It emits a value only after the value
+// stays the same for a duration.
 package stable
 
 import (
