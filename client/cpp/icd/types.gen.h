@@ -1031,7 +1031,8 @@ struct FloatJSONField : public JSONBaseField {
     /// @brief states links the field to an enumeration, in place of enum_values.
     std::optional<States> states;
     /// @brief default_ is the raw value, before scale and offset, when a read finds
-    /// none or no channel is bound.
+    /// none or no channel is bound. On a field with words, it is an entry value, which
+    /// takes no scale or offset.
     std::optional<::x::payload::Float> default_;
 
     static FloatJSONField parse(x::json::Parser parser);
@@ -1052,7 +1053,8 @@ struct IntegerJSONField : public JSONBaseField {
     /// @brief states links the field to an enumeration, in place of enum_values.
     std::optional<States> states;
     /// @brief default_ is the raw value, before scale and offset, when a read finds
-    /// none or no channel is bound.
+    /// none or no channel is bound. On a field with words, it is an entry value, which
+    /// takes no scale or offset.
     std::optional<::x::payload::Integer> default_;
 
     static IntegerJSONField parse(x::json::Parser parser);
@@ -1074,7 +1076,8 @@ struct UnsignedJSONField : public JSONBaseField {
     /// @brief states links the field to an enumeration, in place of enum_values.
     std::optional<States> states;
     /// @brief default_ is the raw value, before scale and offset, when a read finds
-    /// none or no channel is bound.
+    /// none or no channel is bound. On a field with words, it is an entry value, which
+    /// takes no scale or offset.
     std::optional<::x::payload::Unsigned> default_;
 
     static UnsignedJSONField parse(x::json::Parser parser);

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package plumber builds Confluence pipelines. It holds sources, sinks, and segments by
+// address and connects them with streams through routers.
 package plumber
 
 import (

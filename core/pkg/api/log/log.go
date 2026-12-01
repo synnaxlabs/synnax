@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package log exposes log visualizations to clients of the Core API.
 package log
 
 import (

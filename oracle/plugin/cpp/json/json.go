@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package json is the Oracle plugin that generates JSON parse and serialize functions
+// for the generated C++ types.
 package json
 
 import (

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package series defines the host functions that make and operate on series in Arc
+// programs, and the len builtin.
 package series
 
 import (

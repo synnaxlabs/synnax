@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package testutil holds helpers for the Arc compiler specs. It builds compiler
+// contexts, matches emitted WebAssembly opcodes, and compiles modules with wazero.
 package testutil
 
 import (

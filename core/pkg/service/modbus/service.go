@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package modbus stores the Modbus servers and task configs that the Driver uses to run
+// Modbus tasks. It also moves legacy Modbus devices into its server table.
 package modbus
 
 import (

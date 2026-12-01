@@ -213,33 +213,31 @@ var _ = Describe("Routes", Ordered, func() {
 		))
 	})
 
-	It(
+	DescribeTable(
 		"Should name the channel that an apply names and the subject cannot retrieve",
-		func(
-			ctx SpecContext,
-		) {
+		func(ctx SpecContext, token string) {
 			ch := createChannel(ctx)
 			createTask(ctx, ch)
 			u := createUser(ctx)
-			for _, token := range []string{"zz", ""} {
-				applied, err := apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
-					Change: deleteOf(ch),
-					Token:  token,
-				})
-				Expect(applied).To(BeZero())
-				Expect(err).To(And(
-					MatchError(access.ErrDenied),
-					MatchError(ContainSubstring(
-						"%s cannot retrieve %s",
-						u.ResourceID(),
-						channel.ResourceID(ch),
-					)),
-				))
-				_, planned := errors.AsType[impact.PlanChangedError](err)
-				Expect(planned).To(BeFalse())
-			}
+			applied, err := apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+				Change: deleteOf(ch),
+				Token:  token,
+			})
+			Expect(applied).To(BeZero())
+			Expect(err).To(And(
+				MatchError(access.ErrDenied),
+				MatchError(ContainSubstring(
+					"%s cannot retrieve %s",
+					u.ResourceID(),
+					channel.ResourceID(ch),
+				)),
+			))
+			_, planned := errors.AsType[impact.PlanChangedError](err)
+			Expect(planned).To(BeFalse())
 			Expect(exists(ctx, ch)).To(BeTrue())
 		},
+		Entry("with a token", "zz"),
+		Entry("with no token", ""),
 	)
 
 	It(

@@ -11,6 +11,8 @@
 //
 // autoMigrate handles field copying. Customize non-zero defaults below.
 
+// Package v1 holds the frozen version 1 format of a legacy device. Migrations read it
+// to upgrade stored legacy devices to version 2.
 package v1
 
 import (
