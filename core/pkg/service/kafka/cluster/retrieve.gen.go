@@ -80,6 +80,7 @@ func newIndexes() indexes {
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
+			Tag:      2, // direction write
 			Targets: func(e *Cluster) []channel.Key {
 				var targets []channel.Key
 				for _, v1 := range e.Reads {
@@ -125,6 +126,7 @@ func newIndexes() indexes {
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
+			Tag:      2, // direction write
 			Targets: func(e *Cluster) []channel.Key {
 				var targets []channel.Key
 				for _, v1 := range e.Reads {
