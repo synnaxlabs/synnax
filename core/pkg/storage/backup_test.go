@@ -178,7 +178,7 @@ var _ = Describe("Backup", func() {
 			Expect(l.KV.Set(ctx, []byte("key"), []byte("value"))).To(Succeed())
 			Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
 			write(ctx, l, 1, indexCh.Key, dataCh.Key)
-			Expect(l.Close()).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
 			openAt(ctx, dir, "0.60.0")
 
 			archived := archiveEntries(archiveFile(dir, onlyBackup(dir)))

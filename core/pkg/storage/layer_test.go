@@ -62,7 +62,7 @@ var _ = Describe("storage", func() {
 		ctx SpecContext,
 	) {
 		kvFS, tsFS := vfs.NewMem(), xfs.NewMem()
-		l := MustOpen(storage.OpenLayer(ctx, storage.LayerConfig{
+		l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
 			Dirname: "data",
 			Version: "0.0.0",
 			KVFS:    kvFS,
@@ -88,7 +88,7 @@ var _ = Describe("storage", func() {
 		}
 		open := func(fs *fault.FS) *storage.Layer {
 			GinkgoHelper()
-			l := MustOpen(storage.OpenLayer(ctx, storage.LayerConfig{
+			l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
 				Dirname: path.Join("parent", "data"),
 				Version: "0.0.0",
 				KVFS:    pebblefs.New(fs),
@@ -122,7 +122,7 @@ var _ = Describe("storage", func() {
 		logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
 			ZapLogger: zap.New(core),
 		}))
-		MustOpen(storage.OpenLayer(ctx, storage.LayerConfig{
+		MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
 			Instrumentation: alamos.New("storage", alamos.WithLogger(logger)),
 			Dirname:         "data",
 			Version:         "0.0.0",
@@ -140,7 +140,7 @@ var _ = Describe("storage", func() {
 		It("Should run the time-series engine until its context ends", func(
 			ctx SpecContext,
 		) {
-			l := MustOpen(storage.OpenLayer(ctx, storage.LayerConfig{
+			l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
 				InMemory: new(true),
 			}))
 			StartRun(l.Run)
@@ -161,7 +161,7 @@ var _ = Describe("storage", func() {
 		})
 
 		It("Should run the Gorp DB until its context ends", func(ctx SpecContext) {
-			l := MustOpen(storage.OpenLayer(ctx, storage.LayerConfig{
+			l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
 				InMemory: new(true),
 			}))
 			StartRun(l.Run)
@@ -180,7 +180,7 @@ var _ = Describe("storage", func() {
 		It("Should stop the time-series engine when the Gorp DB fails", func(
 			ctx SpecContext,
 		) {
-			l := MustOpen(storage.OpenLayer(ctx, storage.LayerConfig{
+			l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
 				InMemory: new(true),
 			}))
 			StartRun(l.Gorp.Run)
@@ -190,7 +190,7 @@ var _ = Describe("storage", func() {
 		It("Should stop the Gorp DB when the time-series engine fails", func(
 			ctx SpecContext,
 		) {
-			l := MustOpen(storage.OpenLayer(ctx, storage.LayerConfig{
+			l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
 				InMemory: new(true),
 			}))
 			StartRun(l.TS.Run)
@@ -226,7 +226,7 @@ var _ = Describe("storage", func() {
 			It(
 				"Should return an error if the lock is already acquired",
 				func(ctx SpecContext) {
-					MustOpen(storage.OpenLayer(ctx, cfg))
+					MustOpenContext(storage.OpenLayer(ctx, cfg))
 					Expect(
 						storage.OpenLayer(ctx, cfg),
 					).Error().
@@ -244,7 +244,7 @@ var _ = Describe("storage", func() {
 						"Should set the correct permissions on the storage directory",
 						func(ctx SpecContext) {
 							cfg.Perm = xfs.UserRWX
-							MustOpen(storage.OpenLayer(ctx, cfg))
+							MustOpenContext(storage.OpenLayer(ctx, cfg))
 							stat := MustSucceed(os.Stat(cfg.Dirname))
 							Expect(stat.Mode().Perm()).To(Equal(cfg.Perm))
 						},
@@ -277,7 +277,7 @@ var _ = Describe("storage", func() {
 		Describe("In-Memory", func() {
 			It("Should open a memory backed version of storage", func(ctx SpecContext) {
 				cfg.InMemory = new(true)
-				MustOpen(storage.OpenLayer(ctx, cfg))
+				MustOpenContext(storage.OpenLayer(ctx, cfg))
 			})
 		})
 		Describe("Aspen keys", func() {
@@ -292,8 +292,8 @@ var _ = Describe("storage", func() {
 							l.KV.Set(ctx, []byte(key), []byte("value")),
 						).To(Succeed())
 					}
-					Expect(l.Close()).To(Succeed())
-					l = MustOpen(storage.OpenLayer(ctx, cfg))
+					Expect(l.Close(ctx)).To(Succeed())
+					l = MustOpenContext(storage.OpenLayer(ctx, cfg))
 					for _, key := range deleted {
 						Expect(l.KV.Get([]byte(key))).Error().
 							To(MatchError(query.ErrNotFound))
