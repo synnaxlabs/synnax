@@ -28,6 +28,14 @@ import (
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
+// variant returns v as a T, and fails the spec when v is not one.
+func variant[T any](v any) T {
+	GinkgoHelper()
+	t, ok := v.(T)
+	Expect(ok).To(BeTrue())
+	return t
+}
+
 var _ = Describe("Cutover", func() {
 	var (
 		cdb      *gorp.DB
@@ -125,7 +133,7 @@ var _ = Describe("Cutover", func() {
 			})
 			Expect(s.Name).To(Equal("Pump PLC"))
 			Expect(s.Rack).To(Equal(racks.EmbeddedKey))
-			tcp := MustBeOk(s.Connection.Variant.(server.TCPConnection))
+			tcp := variant[server.TCPConnection](s.Connection.Variant)
 			Expect(tcp.Address).To(Equal(net.Address{Host: "10.0.0.5"}))
 			Expect(tcp.UnitID).To(Equal(uint8(255)))
 			Expect(tcp.BytesSwapped).To(BeTrue())
@@ -142,7 +150,7 @@ var _ = Describe("Cutover", func() {
 					"port":      5020,
 				},
 			})
-			tcp := MustBeOk(s.Connection.Variant.(server.TCPConnection))
+			tcp := variant[server.TCPConnection](s.Connection.Variant)
 			Expect(tcp.Address.Port).To(Equal(new(uint16(5020))))
 		})
 
@@ -157,7 +165,7 @@ var _ = Describe("Cutover", func() {
 					"swap_words":  true,
 				},
 			})
-			rtu := MustBeOk(s.Connection.Variant.(server.RtuConnection))
+			rtu := variant[server.RtuConnection](s.Connection.Variant)
 			Expect(rtu.SerialPort).To(Equal("/dev/ttyUSB0"))
 			Expect(rtu.BaudRate).To(Equal(server.BaudRateB9600))
 			Expect(rtu.Parity).To(Equal(server.ParityNone))
