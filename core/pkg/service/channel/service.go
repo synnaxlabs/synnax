@@ -120,6 +120,7 @@ type Service struct {
 	cfg     ServiceConfig
 	db      *gorp.DB
 	closer  io.MultiCloser
+	drops   *drops
 	table   *gorp.Table[Key, Channel]
 	indexes indexes
 	names   *gorp.UniqueIndex[Key, Channel, string]
@@ -170,6 +171,8 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, s.table) {
 		return nil, err
 	}
+	s.drops = openDrops(s.deleteStorage)
+	ok(nil, s.drops)
 	// Seed the external/non-virtual key set by scanning the table once at startup. This
 	// is the only call site that unavoidably walks the table — there is no index for
 	// (Internal, Virtual) and the cost is bounded by how many channels the Core has

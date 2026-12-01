@@ -1093,10 +1093,11 @@ func nameExists(name string, i int) error {
 }
 
 func (w Writer) delete(ctx context.Context, keys Keys, allowInternal bool) error {
-	if err := w.claim(ctx, keys); err != nil {
+	held, release, err := w.claim(ctx, keys)
+	if err != nil {
 		return err
 	}
-	if err := w.svc.table.NewDelete().
+	if err = w.svc.table.NewDelete().
 		Where(gorp.MatchKeys[Key, Channel](keys...)).
 		Guard(func(_ gorp.Context, c Channel) error {
 			if c.Internal && !allowInternal {
@@ -1109,7 +1110,20 @@ func (w Writer) delete(ctx context.Context, keys Keys, allowInternal bool) error
 			return nil
 		}).
 		Exec(ctx, w.tx); err != nil {
+		if release != nil {
+			gorp.AfterEnd(w.tx, func(bool) { release() })
+		}
 		return err
+	}
+	if release != nil {
+		// A hook must not commit, so the storage delete runs on the drops worker.
+		gorp.AfterEnd(w.tx, func(committed bool) {
+			if !committed {
+				release()
+				return
+			}
+			w.svc.drops.push(ctx, held, release)
+		})
 	}
 	gorp.BeforeCommit(w.tx, func(context.Context) error {
 		w.svc.mu.Lock()
@@ -1120,39 +1134,33 @@ func (w Writer) delete(ctx context.Context, keys Keys, allowInternal bool) error
 	return nil
 }
 
-// claim claims the stored and leased virtual channels of keys for the delete of the
-// transaction, until the transaction ends. Once the transaction commits, it deletes
-// their storage before it releases the claim. A free channel has no storage and no
-// hold.
-func (w Writer) claim(ctx context.Context, keys Keys) error {
+// claim claims the stored and leased virtual channels of keys for a delete, and returns
+// them with the release of the claim. A free channel has no storage and no hold, so
+// release is nil when keys hold none.
+func (w Writer) claim(
+	ctx context.Context,
+	keys Keys,
+) (held Keys, release func(), err error) {
 	var existing []Channel
-	if err := w.svc.table.NewRetrieve().
+	if err = w.svc.table.NewRetrieve().
 		Where(gorp.MatchKeys[Key, Channel](keys...)).
 		SkipMissingKeys().
 		Entries(&existing).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		return nil, nil, err
 	}
-	var held Keys
 	for _, c := range existing {
 		if !c.Key().Free() {
 			held = append(held, c.Key())
 		}
 	}
 	if len(held) == 0 {
-		return nil
+		return nil, nil, nil
 	}
-	release, err := w.svc.cfg.Framer.ClaimDelete(held)
-	if err != nil {
-		return err
+	if release, err = w.svc.cfg.Framer.ClaimDelete(held); err != nil {
+		return nil, nil, err
 	}
-	gorp.AfterEnd(w.tx, func(committed bool) {
-		if committed {
-			w.svc.deleteStorage(ctx, held)
-		}
-		release()
-	})
-	return nil
+	return held, release, nil
 }
 
 // rename renames the channels with keys to names, which must be in NFC.

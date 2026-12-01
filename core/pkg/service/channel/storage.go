@@ -18,8 +18,9 @@ import (
 	"go.uber.org/zap"
 )
 
-// deleteStorage deletes the storage of keys, whose records a delete removed. A failed
-// delete logs its error and sets an error status, since the records are gone.
+// deleteStorage deletes the storage of keys, whose records a committed delete removed.
+// A failed delete logs its error and sets an error status, since the records are gone.
+// It commits, so it runs on the drops worker and never in a commit hook.
 func (s *Service) deleteStorage(ctx context.Context, keys Keys) {
 	err := s.cfg.TS.Delete(keys.Uint32())
 	if err == nil {
@@ -32,8 +33,6 @@ func (s *Service) deleteStorage(ctx context.Context, keys Keys) {
 		Description: err.Error(),
 		Time:        telem.Now(),
 	}
-	// The status outlives the request, whose context can end before the write.
-	ctx = context.WithoutCancel(ctx)
 	if err = s.db.WithTx(ctx, func(tx gorp.Tx) error {
 		return s.cfg.Status.NewWriter(tx).Set(ctx, &stat)
 	}); err != nil {

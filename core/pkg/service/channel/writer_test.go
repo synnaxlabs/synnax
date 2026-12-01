@@ -1560,16 +1560,26 @@ var _ = Describe("Writer", func() {
 					fsys.SetOptions(xfstestutil.WithFailRename(
 						strconv.FormatUint(uint64(ch.Key()), 10),
 					))
+					// A Core always has a reader of the commits.
+					disconnect := faultySvc.Observe().OnChange(func(
+						context.Context,
+						gorp.TxReader[channel.Key, channel.Channel],
+					) {
+					})
+					DeferCleanup(disconnect)
 					Expect(faulty.DB.WithTx(ctx, func(tx gorp.Tx) error {
 						return faultySvc.NewWriter(tx).Delete(ctx, ch.Key(), false)
 					})).To(Succeed())
-					fsys.SetOptions()
-					var errs []status.Status[any]
-					Expect(cfg.Status.NewRetrieve[any]().
-						Where(status.MatchVariants[any](status.VariantError)).
-						Entries(&errs).
-						Exec(ctx, faulty.DB)).To(Succeed())
-					Expect(errs).To(ContainElement(SatisfyAll(
+					errorStatuses := func() []status.Status[any] {
+						GinkgoHelper()
+						var errs []status.Status[any]
+						Expect(cfg.Status.NewRetrieve[any]().
+							Where(status.MatchVariants[any](status.VariantError)).
+							Entries(&errs).
+							Exec(ctx, faulty.DB)).To(Succeed())
+						return errs
+					}
+					Eventually(errorStatuses).Should(ContainElement(SatisfyAll(
 						HaveField(
 							"Message",
 							"Failed to delete the data of deleted channels",
@@ -1579,6 +1589,16 @@ var _ = Describe("Writer", func() {
 							ContainSubstring(xfstestutil.ErrFault.Error()),
 						),
 					)))
+					fsys.SetOptions()
+					later := channel.Channel{
+						Name:        UniqueChannelName(),
+						DataType:    telem.TimestampT,
+						IsIndex:     true,
+						Leaseholder: 1,
+					}
+					Expect(faulty.DB.WithTx(ctx, func(tx gorp.Tx) error {
+						return faultySvc.NewWriter(tx).Create(ctx, &later)
+					})).To(Succeed())
 				},
 			)
 		})
@@ -2404,9 +2424,45 @@ var _ = Describe("Writer", func() {
 				stored(ctx, ch)
 				return nil
 			})).To(Succeed())
-			Expect(dist.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key()))).Error().
-				To(MatchError(cesium.ErrChannelNotFound))
+			Eventually(func() error {
+				_, err := dist.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key()))
+				return err
+			}).Should(MatchError(cesium.ErrChannelNotFound))
 		})
+		It(
+			"Should keep the storage of a refused delete in a transaction that commits",
+			func(ctx SpecContext) {
+				ch := create(ctx)
+				internal := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.TimestampT,
+					IsIndex:  true,
+					Internal: true,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Create(ctx, &internal)
+				})).To(Succeed())
+				other := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.TimestampT,
+					IsIndex:  true,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					w := svc.NewWriter(tx)
+					Expect(w.DeleteMany(
+						ctx,
+						channel.Keys{ch.Key(), internal.Key()},
+						false,
+					)).To(MatchError(validate.ErrValidation))
+					return w.Create(ctx, &other)
+				})).To(Succeed())
+				Consistently(func() error {
+					_, err := dist.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key()))
+					return err
+				}).Should(Succeed())
+				stored(ctx, other)
+			},
+		)
 		Describe("Leased virtual channels", func() {
 			var (
 				createVirtual = func(ctx SpecContext) channel.Channel {
