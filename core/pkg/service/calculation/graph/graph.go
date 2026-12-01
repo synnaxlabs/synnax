@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package graph tracks every calculated channel, its dependencies, and its inferred
+// data type. It writes the status of each calculated channel.
 package graph
 
 import (

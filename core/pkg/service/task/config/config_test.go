@@ -670,9 +670,8 @@ var _ = Describe("Service", func() {
 
 		It("Should reject a version above the ladder's latest", func(ctx SpecContext) {
 			Expect(
-				versioned.Normalize(
+				versioned.Decode(
 					ctx,
-					db,
 					arcversions.Latest+1,
 					msgpack.EncodedJSON{},
 				),
@@ -689,10 +688,10 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			arcKey := uuid.New()
-			out := MustSucceed(versioned.Normalize(ctx, db,
+			out := MustSucceed(MustSucceed(versioned.Decode(ctx,
 				arcversions.Latest,
 				msgpack.EncodedJSON{"arc_key": arcKey.String(), "unknown": 1},
-			))
+			)).Normalize(ctx, db))
 			Expect(out).To(HaveKeyWithValue("arc_key", arcKey.String()))
 			Expect(out).ToNot(HaveKey("unknown"))
 		})
@@ -702,10 +701,12 @@ var _ = Describe("Service", func() {
 				"ladder's first version",
 			func(ctx SpecContext) {
 				arcKey := uuid.New()
-				out := MustSucceed(versioned.Normalize(ctx, db, 0, msgpack.EncodedJSON{
-					"module":     arcKey.String(),
-					"dataSaving": true,
-				}))
+				out := MustSucceed(
+					MustSucceed(versioned.Decode(ctx, 0, msgpack.EncodedJSON{
+						"module":     arcKey.String(),
+						"dataSaving": true,
+					})).Normalize(ctx, db),
+				)
 				Expect(out).To(HaveKeyWithValue("arc_key", arcKey.String()))
 				Expect(out).To(HaveKeyWithValue("data_saving_disabled", false))
 				Expect(out).ToNot(HaveKey("module"))
@@ -729,10 +730,10 @@ var _ = Describe("Service", func() {
 				},
 			))
 			arcKey := uuid.New()
-			out := MustSucceed(eraOnly.Normalize(ctx, db, 0, msgpack.EncodedJSON{
+			out := MustSucceed(MustSucceed(eraOnly.Decode(ctx, 0, msgpack.EncodedJSON{
 				"arcKey":     arcKey.String(),
 				"dataSaving": false,
-			}))
+			})).Normalize(ctx, db))
 			Expect(out).To(HaveKeyWithValue("arc_key", arcKey.String()))
 			Expect(out).To(HaveKeyWithValue("data_saving_disabled", true))
 		})
@@ -740,20 +741,20 @@ var _ = Describe("Service", func() {
 		It("Should apply the store's defaults to the normalized config", func(
 			ctx SpecContext,
 		) {
-			out := MustSucceed(svc.Normalize(ctx, db,
+			out := MustSucceed(MustSucceed(svc.Decode(ctx,
 				arcversions.Latest,
 				msgpack.EncodedJSON{"arc_key": uuid.New().String()},
-			))
+			)).Normalize(ctx, db))
 			Expect(out).To(HaveKeyWithValue("performance", "auto"))
 		})
 
 		It("Should keep an explicit zero at the latest version", func(
 			ctx SpecContext,
 		) {
-			out := MustSucceed(svc.Normalize(ctx, db,
+			out := MustSucceed(MustSucceed(svc.Decode(ctx,
 				arcversions.Latest,
 				msgpack.EncodedJSON{"arc_key": uuid.New().String(), "performance": ""},
-			))
+			)).Normalize(ctx, db))
 			Expect(out).To(HaveKeyWithValue("performance", ""))
 		})
 
@@ -774,18 +775,18 @@ var _ = Describe("Service", func() {
 					HashEntry:     (*arctask.Config).HashContent,
 				},
 			))
-			out := MustSucceed(latestLegacy.Normalize(ctx, db,
+			out := MustSucceed(MustSucceed(latestLegacy.Decode(ctx,
 				arcversions.Latest,
 				msgpack.EncodedJSON{"arc_key": uuid.New().String(), "performance": ""},
-			))
+			)).Normalize(ctx, db))
 			Expect(out).To(HaveKeyWithValue("performance", ""))
 		})
 
 		It("Should fill the defaults of a legacy config", func(ctx SpecContext) {
-			out := MustSucceed(versioned.Normalize(ctx, db, 0, msgpack.EncodedJSON{
+			out := MustSucceed(MustSucceed(versioned.Decode(ctx, 0, msgpack.EncodedJSON{
 				"module":      uuid.New().String(),
 				"performance": "",
-			}))
+			})).Normalize(ctx, db))
 			Expect(out).To(HaveKeyWithValue("performance", "auto"))
 		})
 
@@ -793,10 +794,10 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			arcKey := uuid.New()
-			out := MustSucceed(versioned.Normalize(ctx, db,
+			out := MustSucceed(MustSucceed(versioned.Decode(ctx,
 				arcversions.ConfigLadder.First-1,
 				msgpack.EncodedJSON{"module": arcKey.String()},
-			))
+			)).Normalize(ctx, db))
 			Expect(out).To(HaveKeyWithValue("arc_key", arcKey.String()))
 		})
 
@@ -804,9 +805,8 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			Expect(
-				versioned.Normalize(
+				versioned.Decode(
 					ctx,
-					db,
 					arcversions.Latest,
 					msgpack.EncodedJSON{"arc_key": 12},
 				),
@@ -863,12 +863,11 @@ var _ = Describe("Service", func() {
 					if err = tx.Set(ctx, key, []byte("low")); err != nil {
 						return err
 					}
-					out, err = reconciling.Normalize(
+					out, err = MustSucceed(reconciling.Decode(
 						ctx,
-						tx,
 						arcversions.Latest,
 						msgpack.EncodedJSON{"arc_key": uuid.New().String()},
-					)
+					)).Normalize(ctx, tx)
 					return err
 				})).To(Succeed())
 				Expect(out).To(HaveKeyWithValue("performance", "low"))
@@ -881,9 +880,9 @@ var _ = Describe("Service", func() {
 					Expect(c.Performance).To(Equal(arctask.PerformanceAuto))
 					c.Performance = arctask.PerformanceHigh
 				})
-				out := MustSucceed(reconciling.Normalize(ctx, reconDB, 0,
+				out := MustSucceed(MustSucceed(reconciling.Decode(ctx, 0,
 					msgpack.EncodedJSON{"arcKey": uuid.New().String()},
-				))
+				)).Normalize(ctx, reconDB))
 				Expect(out).To(HaveKeyWithValue("performance", "high"))
 			})
 
@@ -891,9 +890,9 @@ var _ = Describe("Service", func() {
 				reconcile = func(context.Context, gorp.Tx, *arctask.Config) error {
 					return errors.New("reconcile failed")
 				}
-				Expect(reconciling.Normalize(ctx, reconDB, arcversions.Latest,
+				Expect(MustSucceed(reconciling.Decode(ctx, arcversions.Latest,
 					msgpack.EncodedJSON{"arc_key": uuid.New().String()},
-				)).Error().To(MatchError("reconcile failed"))
+				)).Normalize(ctx, reconDB)).Error().To(MatchError("reconcile failed"))
 			})
 
 			It(
@@ -1144,12 +1143,11 @@ var _ = Describe("With a detach reference", func() {
 	Describe("Normalize", func() {
 		normalize := func(ctx SpecContext, arcKey uuid.UUID) msgpack.EncodedJSON {
 			GinkgoHelper()
-			return MustSucceed(openService(ctx).Normalize(
+			return MustSucceed(MustSucceed(openService(ctx).Decode(
 				ctx,
-				ldb,
 				arcversions.Latest,
 				msgpack.EncodedJSON{"arc_key": arcKey.String()},
-			))
+			)).Normalize(ctx, ldb))
 		}
 
 		It(

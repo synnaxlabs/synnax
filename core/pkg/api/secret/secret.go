@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package secret exposes secrets to clients of the Core API. Devices and tasks use
+// these secrets to connect.
 package secret
 
 import (

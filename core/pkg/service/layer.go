@@ -7,12 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package service opens and runs the service layer of the Core, which holds every
+// service that does not need network awareness.
 package service
 
 import (
 	"context"
 	"fmt"
 	"io/fs"
+	nethttp "net/http"
 	"os"
 	"slices"
 	"time"
@@ -1334,12 +1337,20 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if !ok(err, nil) {
 		return nil, err
 	}
+	pdSender, err := pdruntime.NewHTTPSender(
+		pdruntime.EventsURL,
+		&nethttp.Client{Timeout: 30 * time.Second},
+	)
+	if !ok(err, nil) {
+		return nil, err
+	}
 	pdFactory, err := pdruntime.NewFactory(pdruntime.FactoryConfig{
 		Instrumentation: cfg.Child("pagerduty"),
 		DB:              cfg.Distribution.DB,
 		Status:          l.Status,
 		Secret:          l.Secret,
 		Channel:         l.Channel,
+		Sender:          pdSender,
 	})
 	if !ok(err, nil) {
 		return nil, err

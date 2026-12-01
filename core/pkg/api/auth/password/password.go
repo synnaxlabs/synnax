@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package password lets clients of the Core API create, change, and set the passwords
+// of users.
 package password
 
 import (

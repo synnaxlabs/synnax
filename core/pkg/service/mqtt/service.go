@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package mqtt stores MQTT brokers and the configs of MQTT read, write, scan, and
+// Sparkplug edge tasks. It also runs those tasks in the Core.
 package mqtt
 
 import (
@@ -211,7 +213,7 @@ func readServiceConfig(cfg ServiceConfig) config.ServiceConfig[ReadConfig] {
 		HashReferences:   resolver.hash,
 		CheckReferences:  resolver.checkReferences,
 		DetachReferences: resolver.detachReferences,
-		HashedTables:     []string{"icd"},
+		HashedTables:     icd.HashedTables(),
 		ResolveEntry:     resolver.resolve,
 		ValidateEntry:    (*ReadConfig).Validate,
 	}
@@ -236,7 +238,7 @@ func writeServiceConfig(
 		HashReferences:   resolver.hash,
 		CheckReferences:  resolver.checkReferences,
 		DetachReferences: resolver.detachReferences,
-		HashedTables:     []string{"icd"},
+		HashedTables:     icd.HashedTables(),
 		ResolveEntry:     resolver.resolve,
 		ValidateEntry:    (*WriteConfig).Validate,
 	}
