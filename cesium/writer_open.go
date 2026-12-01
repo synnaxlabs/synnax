@@ -87,8 +87,8 @@ type WriterConfig struct {
 	// [OPTIONAL]
 	Start telem.TimeStamp
 	// Mode sets whether the writer persists its samples. A Writer never relays them to
-	// streamers: the framer relays what it writes. With WriterModeStreamOnly a Writer
-	// does not persist, and only holds control.
+	// streamers. With WriterModeStreamOnly a Writer does not persist, and only holds
+	// control.
 	//
 	// [OPTIONAL] - Defaults to WriterModePersistStream.
 	Mode WriterMode
