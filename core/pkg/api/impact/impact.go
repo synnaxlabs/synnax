@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
-	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -187,7 +186,7 @@ func (s *Service) ApplyHandler(
 			// A write that its checks refuse must stop nothing, so it runs once and
 			// rolls back before the stop.
 			if err = bind.RehearseRetrievable(binder, apply)(ctx, req); err != nil {
-				return Response{}, redact(err, visible)
+				return Response{}, bind.Redact(err, visible)
 			}
 			if err = s.cfg.Impact.Stop(ctx, ids); err != nil {
 				return Response{}, err
@@ -195,7 +194,7 @@ func (s *Service) ApplyHandler(
 		}
 		plan, err := bind.WriteRetrievable(binder, apply)(ctx, req)
 		if err != nil {
-			return Response{}, redact(err, visible)
+			return Response{}, bind.Redact(err, visible)
 		}
 		return Response{Variant: DeleteResponse{Plan: plan}}, nil
 	}
@@ -222,19 +221,4 @@ func (s *Service) stopping(
 		Hidden:  req.Hidden,
 		Visible: snap.Allowed,
 	})
-}
-
-// redact returns err, or for a denial on a record that visible hides, a denial that
-// names no record.
-func redact(err error, visible func(resource.ID) bool) error {
-	denied, ok := errors.AsType[access.DeniedError](err)
-	if !ok || visible == nil || visible(denied.Object) {
-		return err
-	}
-	return errors.Wrapf(
-		access.ErrDenied,
-		"%s cannot %s a record that it cannot retrieve",
-		denied.Subject,
-		denied.Action,
-	)
 }
