@@ -236,7 +236,7 @@ var _ = Describe("DeviceMigration", func() {
 				Exists(ctx, db)).To(BeTrue())
 			Expect(secretSvc.NewRetrieve().Count(ctx, db)).To(Equal(secrets))
 		},
-		Entry("an empty location", "", map[string]any{}),
+		Entry("a location with user info", "me@10.0.0.5", map[string]any{}),
 		Entry("a location with a query", "10.0.0.5/a?b=c", map[string]any{}),
 		Entry("a bad port", "10.0.0.5:99999", map[string]any{}),
 		Entry("an invalid user name", "10.0.0.5", map[string]any{
