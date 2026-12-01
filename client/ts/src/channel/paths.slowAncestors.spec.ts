@@ -7,13 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Middleware } from "@synnaxlabs/freighter";
 import { DataType, id, TimeSpan } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 import type { channel } from "@/channel";
 import { group } from "@/group";
-import { createTestClient, requestsTo, spyOnSend } from "@/testutil";
+import { createTestClient, delayResponses, requestsTo } from "@/testutil";
 
 const remote = createTestClient();
 
@@ -22,6 +21,9 @@ const SETTLE = TimeSpan.milliseconds(800);
 
 const sleep = async (span: TimeSpan) =>
   await new Promise((resolve) => setTimeout(resolve, span.milliseconds));
+
+const readsAncestors = (req: unknown): boolean =>
+  (req as group.RetrieveRequest).where?.ancestorsOf != null;
 
 describe("channel paths when the folders above a folder come back late", () => {
   beforeAll(async () => await remote.connect());
@@ -37,13 +39,13 @@ describe("channel paths when the folders above a folder come back late", () => {
       dataType: DataType.FLOAT32,
       virtual: true,
     });
-    const slow: Middleware = async (ctx, next) => {
-      if (ctx.target.endsWith("/group/retrieve-ancestors"))
-        await sleep(TimeSpan.milliseconds(300));
-      return await next(ctx);
-    };
-    const client = createTestClient({ middleware: [slow] });
+    const client = createTestClient();
     await client.connect();
+    const send = delayResponses(
+      client,
+      (_, req) => readsAncestors(req),
+      TimeSpan.milliseconds(300),
+    );
     const live = client.channels.watch({
       where: { key: { in: [ch.key] } },
       includePath: true,
@@ -51,15 +53,14 @@ describe("channel paths when the folders above a folder come back late", () => {
     let latest: channel.Channel[] = [];
     onTestFinished(live.onChange((w) => (latest = w?.records ?? [])));
     await live.retrieve();
-    const send = spyOnSend(client);
-    onTestFinished(() => send.mockRestore());
+    send.mockClear();
     await remote.batch.send(remote.channels.setGroupRequest(ch.key, inner.key));
     await expect
       .poll(() => latest[0]?.path)
       .toEqual(`${outer.name}.${inner.name}.${ch.name}`);
     await sleep(SETTLE);
-    const reads = requestsTo(send, "/group/retrieve-ancestors").filter((req) =>
-      JSON.stringify(req).includes(inner.key),
+    const reads = requestsTo(send, "/group/retrieve").filter(
+      (req) => readsAncestors(req) && JSON.stringify(req).includes(inner.key),
     );
     expect(reads).toHaveLength(1);
   });

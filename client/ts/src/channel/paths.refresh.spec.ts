@@ -42,9 +42,9 @@ describe("channel path folder reads on a client with a change stream", () => {
       includePath: true,
     });
     expect(res.path).toEqual(`${outer.name}.${inner.name}.${ch.name}`);
-    const naming = (target: string) =>
-      requestsTo(send, target).filter((req) => JSON.stringify(req).includes(inner.key));
-    expect(naming("/group/retrieve-ancestors")).toHaveLength(1);
-    expect(naming("/group/retrieve")).toHaveLength(0);
+    const reads = requestsTo(send, "/group/retrieve").filter((req) =>
+      JSON.stringify(req).includes(inner.key),
+    );
+    expect(reads).toEqual([{ where: { ancestorsOf: [inner.key] } }]);
   });
 });

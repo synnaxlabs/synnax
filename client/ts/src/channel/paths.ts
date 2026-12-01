@@ -78,12 +78,10 @@ export class Paths {
   /** Receives the channels of each change to {@link hidden}. */
   private readonly hideHandlers = new Set<(keys: Set<Key>) => void>();
   /**
-   * The folders whose ancestors a read is fetching, each with the number of its read. A
-   * write to a folder on the chain of one removes it, since the read can answer old.
+   * The reads of the folders above folders that are in flight. A write to a folder on
+   * the chain of one makes it old. A new read would join its fetch, so it runs again.
    */
-  private readonly reading = new Map<group.Key, number>();
-  /** The number of the last read in {@link reading}. */
-  private lastRead = 0;
+  private readonly reads = new Set<{ keys: group.Key[]; old: boolean }>();
 
   constructor(cfg: PathsConfig) {
     this.cfg = cfg;
@@ -98,8 +96,8 @@ export class Paths {
       if (event.value.scope !== "channel") return;
       if (query.isChange(event)) {
         const changed = new Set([event.key]);
-        for (const key of this.reading.keys())
-          if (this.passes(key, changed)) this.reading.delete(key);
+        for (const r of this.reads)
+          if (r.keys.some((key) => this.passes(key, changed))) r.old = true;
       }
       const before = this.folders.get(event.key);
       const after = folderOf(event.value);
@@ -264,7 +262,7 @@ export class Paths {
     await this.read(keys, async () => {
       await Promise.all([
         store.retrieve(keys.filter((key) => !store.has(key))),
-        this.cfg.groups.retrieveAncestors(keys),
+        this.cfg.groups.retrieve({ ancestorsOf: keys }),
       ]);
       // A cached folder on a path that still differs is old, as on a client with no
       // change stream.
@@ -276,16 +274,23 @@ export class Paths {
     });
   }
 
-  /** Runs a read of the folders above the keys and marks the keys as read meanwhile. */
+  /** Runs a read of the folders above the keys until a run ends with it not old. */
   private async read(keys: group.Key[], run: () => Promise<unknown>): Promise<void> {
-    const id = ++this.lastRead;
-    for (const key of keys) this.reading.set(key, id);
+    const r = { keys, old: false };
+    this.reads.add(r);
     try {
-      await run();
+      do {
+        r.old = false;
+        await run();
+      } while (r.old);
     } finally {
-      for (const key of keys)
-        if (this.reading.get(key) === id) this.reading.delete(key);
+      this.reads.delete(r);
     }
+  }
+
+  private reading(key: group.Key): boolean {
+    for (const { keys } of this.reads) if (keys.includes(key)) return true;
+    return false;
   }
 
   private build({
@@ -316,18 +321,19 @@ export class Paths {
   ): void {
     const keys = new Set<group.Key>();
     for (const { key, group: g } of lacking) {
-      if (g == null || this.hidden.get(key) === g || this.reading.has(g)) continue;
+      if (g == null || this.hidden.get(key) === g || this.reading(g)) continue;
       if (!this.cfg.groups.store.has(g)) return onEvent("refetch");
       keys.add(g);
     }
     if (keys.size === 0) return;
     const reads = [...keys];
-    this.read(reads, async () => await this.cfg.groups.retrieveAncestors(reads)).catch(
-      (exc: unknown) => {
-        this.cfg.onError(
-          new Error("failed to read the folders of channel paths", { cause: exc }),
-        );
-      },
-    );
+    this.read(
+      reads,
+      async () => await this.cfg.groups.retrieve({ ancestorsOf: reads }),
+    ).catch((exc: unknown) => {
+      this.cfg.onError(
+        new Error("failed to read the folders of channel paths", { cause: exc }),
+      );
+    });
   }
 }
