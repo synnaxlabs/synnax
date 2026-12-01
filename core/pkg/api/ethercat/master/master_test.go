@@ -316,20 +316,21 @@ var _ = Describe("Service", func() {
 				}
 			}
 
-			It("Should page by name, ignoring case", func(ctx SpecContext) {
-				order := apimaster.Order{Field: apimaster.OrderFieldName}
-				Expect(page(ctx, order)).To(Equal(byName))
-			})
-
-			It("Should page by name in descending order", func(ctx SpecContext) {
-				order := apimaster.Order{
-					Field:      apimaster.OrderFieldName,
-					Descending: true,
-				}
-				desc := slices.Clone(byName)
-				slices.Reverse(desc)
-				Expect(page(ctx, order)).To(Equal(desc))
-			})
+			DescribeTable("Should page by name, ignoring case",
+				func(ctx SpecContext, descending bool) {
+					order := apimaster.Order{
+						Field:      apimaster.OrderFieldName,
+						Descending: descending,
+					}
+					want := slices.Clone(byName)
+					if descending {
+						slices.Reverse(want)
+					}
+					Expect(page(ctx, order)).To(Equal(want))
+				},
+				Entry("in ascending order", false),
+				Entry("in descending order", true),
+			)
 		})
 
 		It("Should reject a named master when retrieve is not granted", func(
