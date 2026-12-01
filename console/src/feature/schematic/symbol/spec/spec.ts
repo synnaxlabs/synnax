@@ -524,13 +524,11 @@ export const parentGroup = (
   return null;
 };
 
-/**
- * @returns parts in which part selects selector, or no longer selects it when it
- * already did. The other parts drop selector. Every part drops the shapes inside its
- * shape. A shape inside a group that part holds takes the group out of part. A shape
- * inside a group that another part holds changes nothing.
- */
-export const toggleSelector = (
+// toggleSelector returns parts in which part selects selector, or drops it when it
+// already did. Every part drops the shapes inside it, and the other parts drop it. A
+// shape in a group of part takes the group out, and one in a group of another part does
+// nothing.
+const toggleSelector = (
   spec: Pick<Spec, "drawing" | "parts">,
   part: string,
   selector: string,

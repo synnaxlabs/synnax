@@ -970,6 +970,39 @@ describe("symbol editor spec", () => {
     });
   });
 
+  // labeled has a text with a span, and Body holds both.
+  const labeled = createSpec({
+    drawing: {
+      type: "svg",
+      markup:
+        '<svg xmlns="http://www.w3.org/2000/svg">' +
+        '<text id="t"><tspan id="s">Tank</tspan></text><rect id="seat"/></svg>',
+    },
+    parts: [
+      { key: "body", name: "Body", selectors: ["#s", "#t"] },
+      { key: "seat", name: "Seat", selectors: ["#seat"] },
+    ],
+  });
+
+  // grouped holds a group around the shapes of Body and Seat.
+  const grouped = createSpec({
+    drawing: {
+      type: "svg",
+      markup:
+        '<svg xmlns="http://www.w3.org/2000/svg">' +
+        '<g id="g"><rect id="body"/><rect id="seat"/></g></svg>',
+    },
+  });
+
+  // heldGroup is grouped with Body holding the group.
+  const heldGroup = createSpec({
+    drawing: grouped.drawing,
+    parts: [
+      { key: "body", name: "Body", selectors: ["#g"] },
+      { key: "seat", name: "Seat", selectors: [] },
+    ],
+  });
+
   describe("moveInto", () => {
     const drawing = {
       type: "svg" as const,
@@ -1036,6 +1069,27 @@ describe("symbol editor spec", () => {
         { key: "stem", name: "Stem", selectors: [] },
       ]);
     });
+
+    it("should move the spans of a text with the text", () => {
+      const next = Spec.moveInto(labeled, "seat", { parts: [], shapes: ["#t"] });
+      expect(next.parts).toEqual([
+        { key: "body", name: "Body", selectors: [] },
+        { key: "seat", name: "Seat", selectors: ["#seat", "#t"] },
+      ]);
+    });
+
+    it("should put a group in place of the shapes of every part inside it", () => {
+      const next = Spec.moveInto(grouped, "body", { parts: [], shapes: ["#g"] });
+      expect(next.parts).toEqual([
+        { key: "body", name: "Body", selectors: ["#g"] },
+        { key: "seat", name: "Seat", selectors: [] },
+      ]);
+    });
+
+    it("should keep the parts when another part holds a group around the shape", () => {
+      const next = Spec.moveInto(heldGroup, "seat", { parts: [], shapes: ["#seat"] });
+      expect(next.parts).toEqual(heldGroup.parts);
+    });
   });
 
   describe("release", () => {
@@ -1050,6 +1104,24 @@ describe("symbol editor spec", () => {
       });
       expect(Spec.release(spec, ["#seat"]).parts).toEqual([
         { key: "body", name: "Body", selectors: ["#body"] },
+        { key: "seat", name: "Seat", selectors: [] },
+      ]);
+    });
+
+    it("should take the spans of a text out with the text", () => {
+      expect(Spec.release(labeled, ["#t"]).parts[0].selectors).toEqual([]);
+    });
+
+    it("should take a text out of a part that holds only its span", () => {
+      const parts = [{ key: "body", name: "Body", selectors: ["#s"] }];
+      expect(Spec.release({ ...labeled, parts }, ["#t"]).parts).toEqual([
+        { key: "body", name: "Body", selectors: [] },
+      ]);
+    });
+
+    it("should take a group out of its part when a shape inside it is released", () => {
+      expect(Spec.release(heldGroup, ["#seat"]).parts).toEqual([
+        { key: "body", name: "Body", selectors: [] },
         { key: "seat", name: "Seat", selectors: [] },
       ]);
     });
@@ -1072,81 +1144,6 @@ describe("symbol editor spec", () => {
         "body",
         "whole",
       ]);
-    });
-  });
-
-  describe("toggleSelector", () => {
-    it("should move a selector to the part from the other parts", () => {
-      const next = Spec.toggleSelector(createSpec(), "body", "#seat");
-      expect(next).toEqual([
-        { key: "body", name: "Body", selectors: ["#body", "#seat"] },
-        { key: "seat", name: "Seat", selectors: [] },
-      ]);
-    });
-
-    it("should remove a selector that the part already has", () => {
-      const next = Spec.toggleSelector(createSpec(), "body", "#body");
-      expect(next[0].selectors).toEqual([]);
-    });
-
-    const labeled = createSpec({
-      drawing: {
-        type: "svg",
-        markup:
-          '<svg xmlns="http://www.w3.org/2000/svg">' +
-          '<text id="t"><tspan id="s">Tank</tspan></text><rect id="seat"/></svg>',
-      },
-      parts: [
-        { key: "body", name: "Body", selectors: ["#s", "#t"] },
-        { key: "seat", name: "Seat", selectors: ["#seat"] },
-      ],
-    });
-
-    it("should take the spans of a text out with the text", () => {
-      expect(Spec.toggleSelector(labeled, "body", "#t")[0].selectors).toEqual([]);
-    });
-
-    it("should take a text out of a part that holds only its span", () => {
-      const parts = [{ key: "body", name: "Body", selectors: ["#s"] }];
-      expect(Spec.toggleSelector({ ...labeled, parts }, "body", "#t")).toEqual([
-        { key: "body", name: "Body", selectors: [] },
-      ]);
-    });
-
-    it("should move the spans of a text with the text", () => {
-      expect(Spec.toggleSelector(labeled, "seat", "#t")).toEqual([
-        { key: "body", name: "Body", selectors: [] },
-        { key: "seat", name: "Seat", selectors: ["#seat", "#t"] },
-      ]);
-    });
-
-    const grouped = createSpec({
-      drawing: {
-        type: "svg",
-        markup:
-          '<svg xmlns="http://www.w3.org/2000/svg">' +
-          '<g id="g"><rect id="body"/><rect id="seat"/></g></svg>',
-      },
-    });
-
-    it("should put a group in place of the shapes of every part inside it", () => {
-      expect(Spec.toggleSelector(grouped, "body", "#g")).toEqual([
-        { key: "body", name: "Body", selectors: ["#g"] },
-        { key: "seat", name: "Seat", selectors: [] },
-      ]);
-    });
-
-    it("should take a group out of the part when a shape inside it is clicked", () => {
-      const parts = Spec.toggleSelector(grouped, "body", "#g");
-      expect(Spec.toggleSelector({ ...grouped, parts }, "body", "#seat")).toEqual([
-        { key: "body", name: "Body", selectors: [] },
-        { key: "seat", name: "Seat", selectors: [] },
-      ]);
-    });
-
-    it("should keep the parts when another part holds a group around the shape", () => {
-      const parts = Spec.toggleSelector(grouped, "body", "#g");
-      expect(Spec.toggleSelector({ ...grouped, parts }, "seat", "#seat")).toBe(parts);
     });
   });
 });

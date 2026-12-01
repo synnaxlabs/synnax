@@ -13,7 +13,6 @@ import type { schematic } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
-import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Theming as Base } from "@synnaxlabs/lyra/theming";
@@ -34,6 +33,7 @@ import {
   FLATTENED_ZOOM_TRIGGERS,
   ZOOM_TRIGGERS,
 } from "@/feature/schematic/symbol/edit/triggers";
+import { useHitBoxes } from "@/feature/schematic/symbol/edit/useHitBoxes";
 import { Spec } from "@/feature/schematic/symbol/spec";
 import { CSS } from "@/platform/css";
 
@@ -89,12 +89,6 @@ const HANDLE_CLASS = CSS.BE("schematic", "handle-preview");
 const LABEL_CLASS = CSS.BE("symbol-editor", "shape-label");
 // LABEL_OFFSET keeps the label of a shape clear of the pointer.
 const LABEL_OFFSET = { x: 12, y: 16 };
-const BOXES_CLASS = CSS.BE("symbol-editor", "hit-boxes");
-const BOX_CLASS = CSS.BE("symbol-editor", "hit-box");
-const BOX_FOCUSED_CLASS = CSS.M("focused");
-// A shape drawn smaller than HIT_SIZE pixels gets a box of that size, which the pointer
-// picks as the shape. The box shows while the shape is in focus.
-const HIT_SIZE = 10;
 // A press that moves the pointer further than PAN_SLOP pixels pans, so it selects
 // nothing.
 const PAN_SLOP = 3;
@@ -270,22 +264,14 @@ export const Preview = ({
     }
   };
 
-  const boxesRef = useRef<HTMLDivElement>(null);
-  // The shapes that own the boxes, in the order of the boxes.
-  const boxedRef = useRef<Element[]>([]);
-  const boxed = (target: Element): Element | undefined =>
-    target.classList.contains(BOX_CLASS)
-      ? boxedRef.current[Number((target as HTMLElement).dataset.index)]
-      : undefined;
-  // shapeAt returns the shape that a press on target picks, or null off the drawing.
-  // The box of a small shape picks the shape, and the spans of a text pick the text.
-  const shapeAt = (target: Element): Element | null => {
-    const shape = boxed(target);
-    if (shape != null) return shape;
-    if (drawingEl == null || target === drawingEl || !drawingEl.contains(target))
-      return null;
-    return target.closest("text") ?? target;
-  };
+  // The hovered shapes, else the selected shapes, dim the shapes outside them.
+  const focused = hovered !== "" ? hovered : selected;
+  const { layer, shapeAt } = useHitBoxes({
+    drawing: drawingEl,
+    wrapper: svgWrapperRef,
+    zoom: viewport.zoom,
+    focused,
+  });
 
   // The shape under the pointer. Its label follows the pointer through a style write,
   // so a move renders only when the shape changes.
@@ -377,70 +363,12 @@ export const Preview = ({
 
   useMark(drawingEl, selected, SELECTED_CLASS);
   useMark(drawingEl, hovered, HOVERED_CLASS);
-  // The hovered shapes, else the selected shapes, dim the shapes outside them.
-  const focused = hovered !== "" ? hovered : selected;
   useMark(drawingEl, focused, FOCUS_CLASS);
   useEffect(() => {
     if (drawingEl == null || focused === "") return;
     drawingEl.classList.add(FOCUSED_CLASS);
     return () => drawingEl.classList.remove(FOCUSED_CLASS);
   }, [drawingEl, focused]);
-  const focusedRef = useSyncedRef(focused);
-  const markFocus = () => {
-    const boxes = boxesRef.current;
-    if (drawingEl == null || boxes == null) return;
-    const shown = focusedRef.current;
-    const inFocus = new Set<Element>(
-      shown === "" ? [] : Schematic.Node.Region.graphics(drawingEl, [shown]),
-    );
-    boxedRef.current.forEach((el, i) =>
-      boxes.children[i]?.classList.toggle(BOX_FOCUSED_CLASS, inFocus.has(el)),
-    );
-  };
-  // The boxes zoom and pan with the drawing, so only a new drawing or the end of a zoom
-  // draws them again.
-  useEffect(() => {
-    const boxes = boxesRef.current;
-    const wrapper = svgWrapperRef.current;
-    if (drawingEl == null || boxes == null || wrapper == null) return;
-    const draw = () => {
-      const origin = boxes.getBoundingClientRect();
-      // A zoom in transition has not reached viewport.zoom yet.
-      const { a: scale } = new DOMMatrixReadOnly(getComputedStyle(wrapper).transform);
-      const small = Schematic.Node.Region.allGraphics(drawingEl)
-        .map((el) => ({ el, b: el.getBoundingClientRect() }))
-        .filter(({ b }) => b.width + b.height > 0)
-        .filter(({ b }) => Math.max(b.width, b.height) < HIT_SIZE);
-      boxedRef.current = small.map(({ el }) => el);
-      boxes.replaceChildren(
-        ...small.map(({ b }, i) => {
-          const box = document.createElement("div");
-          box.className = BOX_CLASS;
-          box.dataset.index = String(i);
-          const x = (b.left + b.width / 2 - origin.left) / scale;
-          const y = (b.top + b.height / 2 - origin.top) / scale;
-          box.style.setProperty("--console-symbol-editor-hit-x", `${x}px`);
-          box.style.setProperty("--console-symbol-editor-hit-y", `${y}px`);
-          return box;
-        }),
-      );
-      markFocus();
-    };
-    const handleTransitionEnd = (e: TransitionEvent) => {
-      if (e.target === wrapper) draw();
-    };
-    // The observer draws once when it starts, and again when the drawing resizes.
-    const observer = new ResizeObserver(draw);
-    observer.observe(boxes);
-    wrapper.addEventListener("transitionend", handleTransitionEnd);
-    return () => {
-      observer.disconnect();
-      wrapper.removeEventListener("transitionend", handleTransitionEnd);
-      boxes.replaceChildren();
-      boxedRef.current = [];
-    };
-  }, [drawingEl]);
-  useEffect(markFocus, [drawingEl, focused]);
 
   // A click on a shape, or on the box of a small shape, picks the shape. A click on the
   // canvas outside the shapes, handles, and controls goes to onBackgroundClick.
@@ -484,11 +412,6 @@ export const Preview = ({
   };
 
   const fileDropEnabled = spec.drawing.markup.length === 0;
-
-  const boxesStyle = {
-    "--console-symbol-editor-hit-size": `${HIT_SIZE}px`,
-    "--console-symbol-editor-zoom": viewport.zoom,
-  } as CSSProperties;
 
   const svgWrapperStyle = {
     transform:
@@ -615,7 +538,7 @@ export const Preview = ({
                   </svg>
                 )}
               </div>
-              <div ref={boxesRef} className={BOXES_CLASS} style={boxesStyle} />
+              <div {...layer} />
             </div>
           </Flex.Box>
         </Flex.Box>

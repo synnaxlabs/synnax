@@ -63,16 +63,6 @@ export interface ModalParams {
   createKey?: string;
 }
 
-// withNames returns spec as Schematic.Symbol.useForm loads it, with a name on each
-// shape.
-const withNames = (spec: schematic.symbol.Spec): schematic.symbol.Spec => ({
-  ...spec,
-  drawing: {
-    ...spec.drawing,
-    markup: Schematic.Node.Region.nameAll(spec.drawing.markup),
-  },
-});
-
 const Editor = ({
   symbolKey,
   group,
@@ -112,7 +102,9 @@ const Editor = ({
     // Until the stored symbol loads, there is nothing to compare with.
     if (base == null) return false;
     const { name, data } = form.value();
-    return name !== base.name || Spec.edited(withNames(base.data), data);
+    return (
+      name !== base.name || Spec.edited(Schematic.Symbol.nameShapes(base.data), data)
+    );
   });
   const confirmSave = useConfirmSave();
   const [scopeState, setScope] = useState<Scope>({ state: Spec.STATE });
@@ -277,7 +269,7 @@ const Editor = ({
     if (stored.data != null && uses.length > 0) {
       const next = form.get(path.data).value;
       if (
-        Spec.edited(withNames(stored.data.data), next) &&
+        Spec.edited(Schematic.Symbol.nameShapes(stored.data.data), next) &&
         (await confirmSave({ stored: stored.data, spec: next, uses })) !== true
       )
         return;

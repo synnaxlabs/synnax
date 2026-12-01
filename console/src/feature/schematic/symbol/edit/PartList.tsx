@@ -16,7 +16,6 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Tree } from "@synnaxlabs/lyra/tree";
@@ -25,9 +24,7 @@ import { Schematic } from "@synnaxlabs/pluto";
 import { type record, state } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 import {
-  type ClipboardEvent,
   type DragEvent,
-  type FocusEvent,
   type PropsWithChildren,
   type ReactElement,
   useState,
@@ -297,7 +294,6 @@ export const PartList = ({
   const { startDrag, onDragEnd } = Haul.useDrag({ type: HAUL_TYPE });
   const menuProps = Menu.useContextMenu();
   const copy = Clipboard.useCopy();
-  const addStatus = Status.useAdder();
   const [expanded, setExpanded] = useState<string[]>([]);
   // A shape selected from outside the tree, such as from the canvas, opens its part.
   const holders = parts
@@ -411,32 +407,10 @@ export const PartList = ({
       name: single ? names[0] : "",
     };
   };
-  // Chromium keeps a text selection elsewhere after a click on an item, and sends Cmd+C
-  // to that selection. Dropping it sends Cmd+C to the tree.
-  const handleFocus = (e: FocusEvent<HTMLDivElement>) => {
-    const text = window.getSelection();
-    if (text == null || text.isCollapsed) return;
-    if (!text.getRangeAt(0).intersectsNode(e.currentTarget)) text.removeAllRanges();
-  };
-  const handleCopy = (e: ClipboardEvent<HTMLDivElement>) => {
-    // Text selected in the tree, such as part of a name being renamed, copies as text.
-    const text = window.getSelection();
-    if (
-      text != null &&
-      !text.isCollapsed &&
-      text.getRangeAt(0).intersectsNode(e.currentTarget)
-    )
-      return;
+  const copyProps = Clipboard.useItemCopy(() => {
     const copied = namesOf(selected);
-    if (copied.names.length === 0) return;
-    e.preventDefault();
-    e.clipboardData.setData("text/plain", copied.text);
-    addStatus({
-      variant: "success",
-      name: copied.name,
-      message: `Copied ${copied.what} to clipboard`,
-    });
-  };
+    return copied.names.length === 0 ? null : copied;
+  });
 
   const contextMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
     const picked = membersOf(keys);
@@ -489,8 +463,7 @@ export const PartList = ({
         {...tree}
         className={CSS.BE("schematic-part-list", "tree")}
         onContextMenu={menuProps.open}
-        onFocus={handleFocus}
-        onCopy={handleCopy}
+        {...copyProps}
       >
         {({ key, ...props }) => {
           if (key === WHOLE_DRAWING)

@@ -2915,6 +2915,30 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       );
     });
 
+    it("pastes the look of a part on another from the part menu", async () => {
+      const red: schematic.symbol.Look = {
+        key: "red",
+        part: "body",
+        fill: { type: "color", value: { type: "fixed", value: RED } },
+      };
+      const symbol = await openPainted({
+        drawing: { type: "svg", markup: TWO_RECTS },
+        parts: [BODY, { key: "lamp", name: "Lamp", selectors: ["#b"] }],
+        looks: [red],
+      });
+      fireEvent.click(await findPartAction("Copy look"));
+      await selectTreeItem("Lamp");
+      await expectPart("Lamp");
+      fireEvent.click(await findPartAction("Paste look"));
+      fireEvent.click(findButton("Save"));
+      await waitFor(async () =>
+        expect((await retrieveStored(symbol.key)).data.looks).toEqual([
+          red,
+          { ...red, key: expect.any(String), part: "lamp" },
+        ]),
+      );
+    });
+
     it("makes the group around the shapes of a part the part", async () => {
       const symbol = await openPainted({
         drawing: { type: "svg", markup: GROUPED },

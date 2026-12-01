@@ -93,18 +93,19 @@ export const formSchema = schematic.symbol.symbolZ.partial({ key: true });
 
 export const formPath = deep.path<z.infer<typeof formSchema>>();
 
-// named returns symbol with a name on each shape, so the editor picks shapes by name
-// and a click never edits the drawing.
-const named = (symbol: schematic.symbol.Symbol): schematic.symbol.Symbol => {
-  const { drawing } = symbol.data;
-  return {
-    ...symbol,
-    data: {
-      ...symbol.data,
-      drawing: { ...drawing, markup: Region.nameAll(drawing.markup) },
-    },
-  };
-};
+/**
+ * @returns spec with a name on each shape of its drawing, as {@link useForm} loads it,
+ * so the editor picks shapes by name and a click never edits the drawing.
+ */
+export const nameShapes = (spec: schematic.symbol.Spec): schematic.symbol.Spec => ({
+  ...spec,
+  drawing: { ...spec.drawing, markup: Region.nameAll(spec.drawing.markup) },
+});
+
+const named = (symbol: schematic.symbol.Symbol): schematic.symbol.Symbol => ({
+  ...symbol,
+  data: nameShapes(symbol.data),
+});
 
 export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
   name: RESOURCE_NAME,
