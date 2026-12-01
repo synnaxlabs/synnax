@@ -350,6 +350,7 @@ var _ = Describe("Service", func() {
 					}
 					last := res.Slaves[len(res.Slaves)-1]
 					keys = append(keys, last.Key)
+					Expect(len(keys)).To(BeNumerically("<=", len(byName)))
 					after = &apislave.Cursor{Key: last.Key, Name: &last.Name}
 				}
 			}

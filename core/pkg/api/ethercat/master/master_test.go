@@ -311,6 +311,7 @@ var _ = Describe("Service", func() {
 					}
 					last := res.Masters[len(res.Masters)-1]
 					keys = append(keys, last.Key)
+					Expect(len(keys)).To(BeNumerically("<=", len(byName)))
 					after = &apimaster.Cursor{Key: last.Key, Name: &last.Name}
 				}
 			}
