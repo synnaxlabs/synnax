@@ -39,20 +39,20 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 		}
 	}()
 	for _, key := range cfg.Channels {
-		if uDB, ok := db.mu.dbs.unary[key]; ok {
-			u, err := uDB.OpenIterator(unary.IteratorConfig{
-				Bounds:        cfg.Bounds,
-				AutoChunkSize: cfg.AutoChunkSize,
-				Reduction:     cfg.Reduction,
-				Cache:         cache,
-			})
-			if err != nil {
-				return nil, err
-			}
-			internal = append(internal, u)
-			continue
+		uDB, ok := db.mu.dbs.unary[key]
+		if !ok {
+			return nil, channel.Wrap(key, channel.ErrNotFound)
 		}
-		return nil, channel.Wrap(key, channel.ErrNotFound)
+		u, err := uDB.OpenIterator(unary.IteratorConfig{
+			Bounds:        cfg.Bounds,
+			AutoChunkSize: cfg.AutoChunkSize,
+			Reduction:     cfg.Reduction,
+			Cache:         cache,
+		})
+		if err != nil {
+			return nil, err
+		}
+		internal = append(internal, u)
 	}
 	_, limited := cfg.Reduction.Variant.(telem.LimitReduction)
 	return &Iterator{

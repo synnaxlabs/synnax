@@ -88,15 +88,12 @@ type Service struct{ cfg ServiceConfig }
 
 // NewService creates a new service using the provided configuration(s). Each subsequent
 // configuration overrides the one in the previous configuration. If the configuration
-// is invalid, NewService returns a nil service and a non-nil error. NewService
-// registers cfg.Channel as the distribution writer's channel resolver, which the
-// distribution layer uses for the records of free and virtual channels.
+// is invalid, NewService returns a nil service and a non-nil error.
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
-	cfg.Framer.SetChannelResolver(cfg.Channel.ChannelResolver())
 	return &Service{cfg: cfg}, nil
 }
 

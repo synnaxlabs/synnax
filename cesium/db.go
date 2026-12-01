@@ -191,15 +191,15 @@ func (db *DB) Run(ctx context.Context) error {
 }
 
 // Close closes the database. Call it only after Run returns: while Run runs, Close
-// returns an error wrapping resource.ErrOpen and closes nothing. Close is not safe to
-// call with any other DB methods concurrently.
+// returns an error wrapping ErrOpen and closes nothing. Close is not safe to call with
+// any other DB methods concurrently.
 //
 // Close marks the database closed, so that it refuses new operations, and closes each
 // channel, open or deleted, with no open writer, iterator, or delete. While a channel
-// refuses, Close returns an error wrapping resource.ErrOpen. Call it again after
-// closing what holds the channel: it closes the channels still open, and returns nil
-// once all are closed. Close waits for the removals of deleted channels and starts
-// none, so the next Open loads again a deleted channel that is open when Close starts.
+// refuses, Close returns an error wrapping ErrOpen. Call it again after closing what
+// holds the channel: it closes the channels still open, and returns nil once all are
+// closed. Close waits for the removals of deleted channels and starts none, so the
+// next Open loads again a deleted channel that is open when Close starts.
 func (db *DB) Close() error {
 	first, err := db.run.Close()
 	if err != nil {

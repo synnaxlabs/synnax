@@ -17,8 +17,8 @@ import (
 	"github.com/synnaxlabs/x/types"
 )
 
-// newStorage opens the session that writes the stored channels of cfg, which are
-// channels.
+// newStorage opens the session that writes the stored channels of cfg, whose Cesium
+// records are channels.
 func (s *Service) newStorage(
 	ctx context.Context,
 	cfg Config,

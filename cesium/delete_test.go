@@ -21,7 +21,6 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/channel"
-	"github.com/synnaxlabs/cesium/internal/resource"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
@@ -1693,7 +1692,7 @@ var _ = Describe("Background removal", func() {
 				Channels: []cesium.ChannelKey{key},
 			}))
 			Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
-			Expect(db.Close()).To(MatchError(resource.ErrOpen))
+			Expect(db.Close()).To(MatchError(cesium.ErrOpen))
 			Expect(i.Close()).To(Succeed())
 			Expect(db.Close()).To(Succeed())
 			Expect(fsys.Exists(channelKeyToPath(key))).To(BeTrue())

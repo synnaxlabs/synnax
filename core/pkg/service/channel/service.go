@@ -54,7 +54,7 @@ type ServiceConfig struct {
 	// [REQUIRED]
 	TS *cesium.DB
 	// Framer claims the leased virtual channels of a delete, so that no writer holds
-	// them while they go.
+	// them while they go. OpenService registers the Service as its channel resolver.
 	//
 	// [REQUIRED]
 	Framer *framer.Service
@@ -133,7 +133,9 @@ type Service struct {
 	}
 }
 
-// OpenService opens a channel service using the provided configuration(s).
+// OpenService opens a channel service using the provided configuration(s). It registers
+// the service as the channel resolver of cfg.Framer, which uses it for the records of
+// free and virtual channels.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := config.New(ServiceConfig{
 		ValidateNames: new(true),
@@ -182,6 +184,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	s.mu.externalNonVirtualSet.Insert(KeysFromChannels(externalNonVirtualChannels)...)
+	cfg.Framer.SetChannelResolver(s.Resolver())
 	return s, nil
 }
 
@@ -335,12 +338,12 @@ func calculationReads(
 	return reads, nil
 }
 
-// channelResolver adapts the Service to the distribution channel.Resolver interface
-// without exposing resolution on the Service itself.
-type channelResolver struct{ svc *Service }
+// distributionResolver adapts the Service to the distribution channel.Resolver
+// interface without exposing resolution on the Service itself.
+type distributionResolver struct{ svc *Service }
 
 // Resolve implements channel.Resolver.
-func (r channelResolver) Resolve(
+func (r distributionResolver) Resolve(
 	ctx context.Context,
 	keys Keys,
 ) (map[Key]channel.Channel, error) {
@@ -359,11 +362,9 @@ func (r channelResolver) Resolve(
 	return records, nil
 }
 
-// ChannelResolver returns the resolver the distribution framer writer uses for the
-// records of free and virtual channels.
-func (s *Service) ChannelResolver() channel.Resolver {
-	return channelResolver{svc: s}
-}
+// Resolver returns the resolver the distribution framer uses for the records of free
+// and virtual channels.
+func (s *Service) Resolver() channel.Resolver { return distributionResolver{svc: s} }
 
 // NewWriter returns a Writer scoped to tx.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {

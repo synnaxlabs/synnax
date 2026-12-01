@@ -225,6 +225,21 @@ var _ = Describe("Deleter", Ordered, func() {
 	}
 })
 
+var _ = Describe("No channel resolver", func() {
+	It("Should refuse a delete of a channel that is not free", func(ctx SpecContext) {
+		n := testutil.NewNode(ctx)
+		ch := MustSucceed(n.CreateChannels(ctx, newChannelSet()[:1]))[0]
+		n.Framer.SetChannelResolver(nil)
+		Expect(n.Framer.DeleteTimeRange(
+			ctx,
+			channel.Keys{ch.Key()},
+			telem.TimeRangeMax,
+		)).To(MatchError(
+			"cannot delete a time range: no channel resolver configured",
+		))
+	})
+})
+
 type scenario struct {
 	dist     testutil.Node
 	closer   io.Closer

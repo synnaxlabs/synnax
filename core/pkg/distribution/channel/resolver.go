@@ -12,8 +12,8 @@ package channel
 import "context"
 
 // Resolver resolves the records of channels, which live above the distribution layer.
-// The service-layer channel service implements it, and the framer's
-// SetChannelResolver registers it.
+// The service-layer channel service implements it, and the framer's SetChannelResolver
+// registers it.
 type Resolver interface {
 	// Resolve returns the record of each channel in keys that has one.
 	Resolve(ctx context.Context, keys Keys) (map[Key]Channel, error)

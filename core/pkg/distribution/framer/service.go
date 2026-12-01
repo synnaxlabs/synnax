@@ -184,9 +184,9 @@ func (s *Service) SetChannelResolver(resolver channel.Resolver) {
 }
 
 // ClaimDelete claims keys, which are leased virtual channels, for a delete and returns
-// the function that releases the claim. While the claim holds, a writer open on one of
-// keys waits. ClaimDelete fails with an error that wraps cesium.ErrOpen when a writer
-// holds one of keys.
+// the function that releases the claim, which the caller calls once. While the claim
+// holds, a writer open on one of keys waits. ClaimDelete fails with an error that wraps
+// cesium.ErrOpen when a writer holds one of keys.
 func (s *Service) ClaimDelete(keys channel.Keys) (release func(), err error) {
 	return s.writer.ClaimDelete(keys)
 }

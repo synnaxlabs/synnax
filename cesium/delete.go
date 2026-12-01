@@ -78,9 +78,10 @@ func dirNameToKey(name string) (ChannelKey, error) {
 // never refuses: a new writer or iterator on a deleted channel fails at once, and the
 // files of the channel go in the background once no writer, iterator, or hold is open
 // on it, in the call or at the close of the last one. The files of an index go only
-// after the files of each channel that it indexes. Close waits for the removals, and
-// starts none. Delete returns the error of each removal that starts in the call, and
-// logs a later one.
+// after the files of each channel that it indexes. Delete also removes the directory
+// that an older Core wrote for a virtual channel with one of the keys. Close waits for
+// the removals, and starts none. Delete returns the error of each removal that starts
+// in the call, and logs a later one.
 func (db *DB) Delete(keys []ChannelKey) error {
 	db.guard.check()
 	db.mu.Lock()
@@ -324,15 +325,15 @@ func (db *DB) startTimeRangeDelete(
 		indexes = make(set.Set[ChannelKey])
 	)
 	for _, ch := range lo.Uniq(chs) {
-		if uDB, ok := db.mu.dbs.unary[ch]; ok {
-			deleted.Add(ch)
-			targets = append(targets, deleteTarget{db: uDB})
-			if uDB.Channel().IsIndex {
-				indexes.Add(ch)
-			}
-			continue
+		uDB, ok := db.mu.dbs.unary[ch]
+		if !ok {
+			return nil, nil, channel.Wrap(ch, channel.ErrNotFound)
 		}
-		return nil, nil, channel.Wrap(ch, channel.ErrNotFound)
+		deleted.Add(ch)
+		targets = append(targets, deleteTarget{db: uDB})
+		if uDB.Channel().IsIndex {
+			indexes.Add(ch)
+		}
 	}
 	for key, uDB := range db.mu.dbs.unary {
 		idx := uDB.Channel().Index
