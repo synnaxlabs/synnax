@@ -2105,6 +2105,53 @@ var _ = Describe("Expressions", func() {
 		})
 	})
 
+	Describe("math.abs", func() {
+		extras := []symbol.Symbol{
+			{Name: "pressure", Kind: symbol.KindChannel, Type: types.Chan(types.F64())},
+		}
+		body := func(statement string) string {
+			return "import math\nfunc f(v f64, w f32, n i32, u u8) {\n" +
+				statement + "\n}"
+		}
+
+		DescribeTable(
+			"Should accept",
+			func(ctx SpecContext, statement string) {
+				expectSuccess(ctx, body(statement), extras)
+			},
+			Entry("f64", "a f64 := math.abs(v)"),
+			Entry("f32", "a f32 := math.abs(w)"),
+			Entry("a signed integer", "a i32 := math.abs(n)"),
+			Entry("an unsigned integer", "a u8 := math.abs(u)"),
+			Entry("a channel", "a f64 := math.abs(pressure)"),
+			Entry("an expression", "a f64 := math.abs(v - 1.5)"),
+			Entry("an integer literal", "a := math.abs(-3)"),
+			Entry("a float literal", "a := math.abs(-2.5)"),
+			Entry("a variable", "x := v * 2.0\na := math.abs(x)"),
+			Entry("a nested call", "a f64 := math.abs(math.abs(v) - 1.5)"),
+			Entry(
+				"two types in one function",
+				"a f64 := math.abs(v)\nb i32 := math.abs(n)",
+			),
+		)
+
+		DescribeTable(
+			"Should reject",
+			func(ctx SpecContext, statement, message string) {
+				expectFailure(ctx, body(statement), extras, message)
+			},
+			Entry("a bool", "a := math.abs(true)", "is not compatible"),
+			Entry("a string", "a := math.abs(\"x\")", "is not compatible"),
+			Entry("two arguments", "a := math.abs(v, v)", "too many arguments"),
+			Entry("no argument", "a := math.abs()", "missing required argument"),
+			Entry(
+				"a result of the wrong type",
+				"a i32 := math.abs(v)",
+				"type mismatch",
+			),
+		)
+	})
+
 	Describe("NaN and infinity", func() {
 		extras := []symbol.Symbol{
 			{Name: "nan", Kind: symbol.KindChannel, Type: types.Chan(types.F64())},

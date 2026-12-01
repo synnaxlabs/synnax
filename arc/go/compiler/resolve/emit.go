@@ -364,6 +364,22 @@ func (r *Resolver) EmitIndexFrom(w *wasm.Writer, wID int, t types.Type) {
 	r.EmitLocalCall(w, wID, IndexFromName(t), indexFromType(t))
 }
 
+// AbsName returns the name of the module function for the absolute value of type t.
+func AbsName(t types.Type) string {
+	if t.Is64Bit() {
+		return "$abs_i64"
+	}
+	return "$abs_i32"
+}
+
+// EmitAbs emits a call to the module function for the absolute value of type t.
+func (r *Resolver) EmitAbs(w *wasm.Writer, wID int, t types.Type) {
+	r.EmitLocalCall(w, wID, AbsName(t), types.Function(types.FunctionProperties{
+		Inputs:  types.Params{{Type: t}},
+		Outputs: types.Params{{Type: t}},
+	}))
+}
+
 // EmitSeriesIndexFrom emits a call to the host function that traps for a 64-bit index
 // of type t that does not fit in an i32.
 func (r *Resolver) EmitSeriesIndexFrom(w *wasm.Writer, wID int, t types.Type) {

@@ -320,7 +320,8 @@ func InferPostfix(
 			if len(t.Outputs) == 0 {
 				return types.Type{}
 			}
-			t = t.Outputs[0].Type
+			// Analysis freshens the call with the same key, so the types agree.
+			t = types.Freshen(t, ctx.ScopedKey("call", op)).Outputs[0].Type
 		case parser.IIndexOrSliceContext:
 			if op.COLON() == nil && t.Kind == types.KindSeries && t.Elem != nil {
 				t = *t.Elem

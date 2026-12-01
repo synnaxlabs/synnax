@@ -370,6 +370,52 @@ TEST(FloatCheckTest, ClassifiesF64Values) {
     float_check::expect_codes<double>(x::telem::FLOAT64_T);
 }
 
+namespace abs_call {
+/// @brief runs math.abs on each value in a function with a channel input.
+template<typename T>
+std::vector<T>
+run(const std::string &type,
+    const x::telem::DataType &dt,
+    const std::vector<T> &values) {
+    Sequence h(
+        "import math\nfunc magnitude(x chan " + type + ") " + type +
+            " {\n    return math.abs(x)\n}\nmagnitude(%sensor%) -> %out%\n",
+        {{"sensor", dt}, {"out", dt}}
+    );
+    std::vector<T> out;
+    for (const auto v: values) {
+        h.push("sensor", x::telem::Series(v));
+        drain(h, "out", out);
+    }
+    return out;
+}
+}
+
+/// @brief it should give the absolute value of a float in a compiled call.
+TEST(AbsCallTest, GivesTheAbsoluteValueOfAFloat) {
+    EXPECT_EQ(
+        abs_call::run<double>("f64", x::telem::FLOAT64_T, {-1.5, 1.5}),
+        (std::vector<double>{1.5, 1.5})
+    );
+}
+
+/// @brief it should wrap the minimum of a signed integer in a compiled call.
+TEST(AbsCallTest, WrapsTheMinimumOfASignedInteger) {
+    constexpr auto min = std::numeric_limits<std::int8_t>::min();
+    EXPECT_EQ(
+        abs_call::run<std::int8_t>("i8", x::telem::INT8_T, {-5, 5, min}),
+        (std::vector<std::int8_t>{5, 5, min})
+    );
+}
+
+/// @brief it should return an unsigned integer with no change in a compiled call.
+TEST(AbsCallTest, ReturnsAnUnsignedInteger) {
+    EXPECT_EQ(
+        abs_call::run<std::uint8_t>("u8", x::telem::UINT8_T, {5, 255}),
+        (std::vector<std::uint8_t>{5, 255})
+    );
+}
+
 /// @brief it should pass the guarded transition when the value is NaN.
 TEST(FloatGuardTest, PassesATransitionOnNaN) {
     EXPECT_EQ(
