@@ -32,7 +32,7 @@ func TestTransport(t *testing.T) {
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
-	svc := MustOpen(svctestutil.OpenLayer(ctx, node))
+	svc := MustOpenContext(svctestutil.OpenLayer(ctx, node))
 	apiLayer = MustSucceed(api.NewLayer(api.LayerConfig{
 		Service:      svc,
 		Distribution: node.Layer,

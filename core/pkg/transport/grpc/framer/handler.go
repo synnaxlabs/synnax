@@ -124,6 +124,7 @@ func (t frameStreamerRequestTranslator) Backward(
 ) (framer.StreamerRequest, error) {
 	rq := framer.StreamerRequest{
 		Keys:             channel.KeysFromUint32(msg.Keys),
+		UntimedKeys:      channel.KeysFromUint32(msg.UntimedKeys),
 		DownsampleFactor: msg.DownsampleFactor,
 		ThrottleRate:     telem.Rate(msg.ThrottleRateHz),
 		ExcludeGroups:    msg.ExcludeGroups,

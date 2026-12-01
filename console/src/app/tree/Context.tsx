@@ -12,6 +12,7 @@ import type { PropsWithChildren, ReactElement } from "react";
 import { Arc } from "@/feature/arc";
 import { Channel } from "@/feature/channel";
 import { Device } from "@/feature/device";
+import { EtherCAT } from "@/feature/ethercat";
 import { Group } from "@/feature/group";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
@@ -57,6 +58,7 @@ const TREE_ITEMS: Tree.Items = {
   ...(FLAGS.typedKafkaClusters ? Kafka.Cluster.TREE_ITEMS : {}),
   ...(FLAGS.typedSiftEnvironments ? Sift.Environment.TREE_ITEMS : {}),
   ...(FLAGS.typedHTTPServers ? HTTP.Server.TREE_ITEMS : {}),
+  ...(FLAGS.typedEtherCATDevices ? EtherCAT.Master.TREE_ITEMS : {}),
   ...Group.createTreeItems(GROUP_MEMBERS),
   ...LinePlot.TREE_ITEMS,
   ...Log.TREE_ITEMS,

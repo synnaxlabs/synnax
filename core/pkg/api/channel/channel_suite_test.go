@@ -77,7 +77,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	dist = testutil.NewNode(ctx)
 	db = dist.DB
-	layer = MustOpen(svctestutil.OpenLayer(ctx, dist))
+	layer = MustOpenContext(svctestutil.OpenLayer(ctx, dist))
 	channelSvc, groupSvc, statusSvc, rbacSvc = layer.Channel, layer.Group, layer.Status,
 		layer.RBAC
 	userSvc = layer.User

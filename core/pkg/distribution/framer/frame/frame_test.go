@@ -83,6 +83,25 @@ var _ = Describe("Frame", func() {
 		})
 	})
 
+	Describe("KeepTimed", func() {
+		It("Should keep each key and the time series that a timed key names", func() {
+			stamps := telem.NewSeriesSecondsTSV(1, 2)
+			timed := telem.NewSeriesV[int64](1, 2)
+			timed.Clock = 9
+			untimed := telem.NewSeriesV[int64](3, 4)
+			untimed.Clock = 8
+			f := frame.NewMulti([]channel.Key{9, 1, 8, 2}, []telem.Series{
+				stamps,
+				timed,
+				telem.NewSeriesSecondsTSV(3, 4),
+				untimed,
+			})
+			kept := f.KeepTimed(set.New[channel.Key](1, 2), set.New[channel.Key](2))
+			Expect(kept.KeysSlice()).To(Equal([]channel.Key{9, 1, 2}))
+			Expect(kept.SeriesAt(0)).To(Equal(stamps))
+		})
+	})
+
 	Describe("Extend", func() {
 		It("Should extend a frame with another frame", func() {
 			f1 := frame.NewMulti(

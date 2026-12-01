@@ -9,4 +9,5 @@
 
 export * from "@/feature/ethercat/ContextMenuItems";
 export * from "@/feature/ethercat/device";
+export * from "@/feature/ethercat/master";
 export * from "@/feature/ethercat/task";
