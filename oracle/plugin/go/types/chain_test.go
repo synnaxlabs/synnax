@@ -392,7 +392,7 @@ Channel struct {
 `)
 		chains := MustSucceed(versions.Discover(root))
 		loader := analyzer.NewStandardFileLoader(root)
-		table, diag := analyzer.Analyze([]string{"schemas/synnax/channel"}, loader)
+		table, diag := analyzer.Analyze([]string{"schemas/synnax/channel"}, loader, nil)
 		Expect(diag.Ok()).To(BeTrue(), diag.String())
 		req := &plugin.Request{
 			Resolutions: table,
