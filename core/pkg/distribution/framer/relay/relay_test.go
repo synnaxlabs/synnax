@@ -661,7 +661,7 @@ var _ = Describe("Relay", func() {
 				// Reading two frames between two runs of drops puts frames between the
 				// runs, so each run gets its own marker. The streamer can take its next
 				// frame from the buffer during the second run, which splits that run in
-				// two.
+				// two, so the runs get two or three markers at distinct positions.
 				for range 10 {
 					send(8)
 					for range 2 {
@@ -669,9 +669,12 @@ var _ = Describe("Relay", func() {
 					}
 					send(8)
 					frames, markers = drain(stalled)
-					Expect(len(markers)).To(BeNumerically(">=", 2))
+					Expect(markers).To(Or(HaveLen(2), HaveLen(3)))
 					Expect(markers[0]).To(Equal(3))
 					Expect(markers[len(markers)-1]).To(Equal(frames))
+					for i := 1; i < len(markers); i++ {
+						Expect(markers[i]).To(BeNumerically(">", markers[i-1]))
+					}
 				}
 				// The relay gets two frames for each frame the test reads, so the
 				// buffer never empties while the drops go on. The marker must still
