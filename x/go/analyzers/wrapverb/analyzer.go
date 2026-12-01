@@ -17,6 +17,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/synnaxlabs/x/set"
 	"golang.org/x/tools/go/analysis"
 	"golang.org/x/tools/go/types/typeutil"
 )
@@ -35,6 +36,9 @@ Use %w when the argument is a cause. Pass err.Error() when it is only a message.
 const errorsPath = "github.com/synnaxlabs/x/errors"
 
 var errorType = errorInterface()
+
+// allowedVerbs are %w and the verbs that do not print the error's text.
+var allowedVerbs = set.New('w', 'T', 'p')
 
 func errorInterface() *types.Interface {
 	i, ok := types.Universe.Lookup("error").Type().Underlying().(*types.Interface)
@@ -69,7 +73,7 @@ func check(pass *analysis.Pass, call *ast.CallExpr) {
 	args := call.Args[1:]
 	for i, verb := range verbs(constant.StringVal(value), len(args)) {
 		t := pass.TypesInfo.TypeOf(args[i])
-		if verb == 'w' || t == nil || !types.Implements(t, errorType) {
+		if allowedVerbs.Contains(verb) || t == nil || !types.Implements(t, errorType) {
 			continue
 		}
 		pass.Report(analysis.Diagnostic{
