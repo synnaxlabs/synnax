@@ -39,11 +39,9 @@ type layer struct {
 	done   chan struct{}
 	err    error
 	closer func() error
-	// closeErr and closePanic are written by the goroutine of closer, and read only
-	// after it returns.
-	closeErr   error
-	closePanic string
-	closed     bool
+	// closeErr is written by the goroutine of closer, and read only after it returns.
+	closeErr error
+	closed   bool
 }
 
 // NewStack returns an empty Stack.
@@ -81,15 +79,16 @@ func (s *Stack) Failed() <-chan struct{} { return s.failed }
 
 // Stop ends the newest lifetime, waits for its run to return, and waits for its closer
 // to return. It then does the same for each older one. It returns the errors of the
-// runs and closers joined. When a closer panics, Stop panics with the value and stack
-// of that panic, and closes no older lifetime. No goroutine that Go or Stop started
-// runs after Stop returns, unless ctx ends first.
+// runs and closers joined. When a closer panics, Stop panics with a message that holds
+// the name of the lifetime, the panic value, and the stack of the closer, and closes no
+// older lifetime. No goroutine that Go or Stop started runs after Stop returns, unless
+// ctx ends first.
 //
 // ctx bounds the whole of Stop. When ctx ends first, Stop ends every lifetime that is
 // left with the deadline error as the cause, calls no more closers, and returns at
-// once. The run or closer it waited on keeps running until it returns. The error then
-// wraps ctx.Err(), names that run or closer, and counts the older lifetimes left open.
-// Call Stop once.
+// once. The run or closer it waited on keeps running until it returns, and a later
+// panic of that closer crashes the process. The error then wraps ctx.Err(), names that
+// run or closer, and counts the older lifetimes left open. Call Stop once.
 func (s *Stack) Stop(ctx context.Context) error {
 	var errs []error
 	for i, l := range slices.Backward(s.layers) {
@@ -103,26 +102,8 @@ func (s *Stack) Stop(ctx context.Context) error {
 		if l.closer == nil {
 			continue
 		}
-		closed := make(chan struct{})
-		go func() {
-			defer close(closed)
-			defer func() {
-				if r := recover(); r != nil {
-					l.closePanic = fmt.Sprintf(
-						"%s close: %v\n\n%s",
-						l.name,
-						r,
-						debug.Stack(),
-					)
-				}
-			}()
-			l.closeErr = l.closer()
-		}()
-		if !wait(ctx, closed) {
+		if !l.close(ctx) {
 			return s.abort(ctx, errs, i, "close")
-		}
-		if l.closePanic != "" {
-			panic(l.closePanic)
 		}
 		if l.closeErr != nil {
 			errs = append(errs, errors.Wrapf(l.closeErr, "%s close", l.name))
@@ -142,6 +123,49 @@ func (s *Stack) Closed(name string) bool {
 		}
 	}
 	return false
+}
+
+// close runs the closer of l and returns true when it returns before ctx ends. A closer
+// panic while close waits panics on the goroutine of the caller. A later one panics on
+// the goroutine of the closer.
+func (l *layer) close(ctx context.Context) bool {
+	var (
+		closed    = make(chan struct{})
+		panicked  = make(chan string)
+		abandoned = make(chan struct{})
+	)
+	go func() {
+		defer close(closed)
+		defer func() {
+			r := recover()
+			if r == nil {
+				return
+			}
+			msg := fmt.Sprintf("%s close: %v\n\n%s", l.name, r, debug.Stack())
+			select {
+			case panicked <- msg:
+			case <-abandoned:
+				panic(msg)
+			}
+		}()
+		l.closeErr = l.closer()
+	}()
+	select {
+	case <-closed:
+		return true
+	case msg := <-panicked:
+		panic(msg)
+	default:
+	}
+	select {
+	case <-closed:
+		return true
+	case msg := <-panicked:
+		panic(msg)
+	case <-ctx.Done():
+		close(abandoned)
+		return false
+	}
 }
 
 // wait returns true when done closes before ctx ends. A done that is already closed
