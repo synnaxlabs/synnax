@@ -79,6 +79,13 @@ func StatesOf(f JSONField) *States {
 	return nil
 }
 
+// Worded reports whether f has words. The default of such a field is an entry value,
+// which takes no scale or offset.
+func Worded(f JSONField) bool {
+	st := StatesOf(f)
+	return st != nil && len(st.Words) > 0
+}
+
 // NumberDefault returns the default of f, a number or boolean field, as a number: 1 for
 // true and 0 for false. ok is false when f has no default or is of another type.
 func NumberDefault(f JSONField) (float64, bool) {

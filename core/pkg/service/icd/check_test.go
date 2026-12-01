@@ -634,6 +634,44 @@ var _ = Describe("Check", func() {
 			),
 		)
 
+		DescribeTable("Should let a scaled field hold a fraction or a negative entry "+
+			"value, as it binds a float channel",
+			func(v icd.JSONFieldVariant) {
+				Expect(checked(icd.JSONField{Variant: v})).To(BeEmpty())
+			},
+			Entry("an integer", icd.IntegerJSONField{
+				Name: "v", Scale: 10, Pointer: "/v", States: named("half", "back"),
+			}),
+			Entry("an unsigned", icd.UnsignedJSONField{
+				Name:    "v",
+				Scale:   1,
+				Offset:  5,
+				Pointer: "/v",
+				States:  named("half", "back"),
+			}),
+		)
+
+		It("Should compare a default of a field with words to the min and max with no "+
+			"scale", func() {
+			Expect(checked(icd.JSONField{Variant: icd.IntegerJSONField{
+				Name: "v", Scale: 10, Pointer: "/v", Max: new(5.0),
+				States: named("open"), Default: new(payload.Integer(1)),
+			}})).To(BeEmpty())
+			Expect(checked(icd.JSONField{Variant: icd.FloatJSONField{
+				Name: "v", Scale: 0.1, Pointer: "/v", Max: new(10.0),
+				States: named("boost"), Default: new(payload.Float(20)),
+			}})).To(ConsistOf(
+				problem{
+					Path:    words0 + "entry",
+					Message: `entry "Boost" value 20 is above the max 10`,
+				},
+				problem{
+					Path:    "messages.0.payload.fields.0.default",
+					Message: "default 20 is above the max 10",
+				},
+			))
+		})
+
 		It("Should find an entry value once when several words name the entry", func() {
 			Expect(checked(integer(words(
 				icd.Word{Text: "HALF", Entry: "half"},

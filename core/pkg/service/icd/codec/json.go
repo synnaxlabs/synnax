@@ -250,6 +250,8 @@ type jsonVariant struct {
 	// fallback is the default of a field that is not a float, as a JSON value.
 	fallback     jsontext.Value
 	floatDefault *payload.Float
+	// entryDefault is true when the default is an entry value, which takes no scale.
+	entryDefault bool
 }
 
 // readTimestampDefault sets the fallback of a timestamp field from d, if any. A now
@@ -295,7 +297,10 @@ func (f *jsonField) readVariant(
 	if err != nil {
 		return jsonVariant{}, err
 	}
-	out := jsonVariant{sample: xjson.Field{DataType: f.dataType, Enums: enums}}
+	out := jsonVariant{
+		sample:       xjson.Field{DataType: f.dataType, Enums: enums},
+		entryDefault: icd.Worded(jf),
+	}
 	switch v := jf.Variant.(type) {
 	case icd.FloatJSONField:
 		out.floatDefault = v.Default
@@ -412,11 +417,15 @@ func (f *jsonField) compile(v jsonVariant) error {
 	if f.sample, err = xjson.NewDecoder(v.sample); err != nil {
 		return err
 	}
+	appendFloat, decode := f.appendFloat, f.decode
+	if v.entryDefault {
+		appendFloat, decode = f.sample.AppendFloat, f.sample.Append
+	}
 	switch {
 	case v.floatDefault != nil:
-		f.fallback, err = f.appendFloat(nil, float64(*v.floatDefault))
+		f.fallback, err = appendFloat(nil, float64(*v.floatDefault))
 	case v.fallback != nil:
-		f.fallback, err = f.decode(nil, v.fallback)
+		f.fallback, err = decode(nil, v.fallback)
 	}
 	if err != nil {
 		return errors.Wrap(err, "default")

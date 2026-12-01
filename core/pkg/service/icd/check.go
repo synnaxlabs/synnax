@@ -497,6 +497,7 @@ func (c *checker) checkStates(path []string, f JSONField) {
 // entryProblem describes why f cannot hold the entry value v. bad is false when it can.
 func entryProblem(f JSONField, v float64) (message string, bad bool) {
 	text := xstrconv.FormatFloat(v, 64)
+	b := f.Base().BaseField
 	switch f.Variant.(type) {
 	case BooleanJSONField:
 		if v != 0 && v != 1 {
@@ -504,6 +505,10 @@ func entryProblem(f JSONField, v float64) (message string, bad bool) {
 		}
 		return "", false
 	case IntegerJSONField, UnsignedJSONField:
+		// A scaled field binds a float channel, which holds any entry value.
+		if b.Scale != 1 || b.Offset != 0 {
+			break
+		}
 		if v != math.Trunc(v) {
 			return text + " is not a whole number", true
 		}
@@ -511,7 +516,7 @@ func entryProblem(f JSONField, v float64) (message string, bad bool) {
 			return text + " is negative", true
 		}
 	}
-	return outOfRange(f.Base().BaseField, v, v, 0)
+	return outOfRange(b, v, v, 0)
 }
 
 func (c *checker) checkMatch(path []string, m JSONMatch) {

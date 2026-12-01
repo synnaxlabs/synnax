@@ -95,6 +95,25 @@ var _ = Describe("States", func() {
 				To(Equal(decoded(scaled, telem.Float64T, `{"v": 0.1}`)))
 		})
 
+		DescribeTable("Should decode no value as the default, an entry value with no "+
+			"scale",
+			func(v icd.JSONFieldVariant) {
+				Expect(decoded(field(v), telem.Float64T, `{}`)).To(Equal(1.0))
+			},
+			Entry("a float", icd.FloatJSONField{
+				Scale:   10,
+				Offset:  5,
+				States:  valveWords,
+				Default: new(payload.Float(1)),
+			}),
+			Entry("an integer", icd.IntegerJSONField{
+				Scale:   10,
+				Offset:  5,
+				States:  valveWords,
+				Default: new(payload.Integer(1)),
+			}),
+		)
+
 		It("Should decode a word of a boolean field", func() {
 			boolean := field(icd.BooleanJSONField{States: valveWords})
 			Expect(decoded(boolean, telem.Uint8T, `{"v": "OPEN"}`)).To(Equal(uint8(1)))
@@ -195,6 +214,21 @@ var _ = Describe("States", func() {
 						enc.Encode(nil, [][]byte{telem.ByteOrder.AppendUint64(nil, 0)}),
 					).
 						To(MatchJSON(`{"v": "SHUT", "mode": "OPEN"}`))
+				},
+			)
+
+			It(
+				"Should write the word of the default of a scaled field, as the default "+
+					"is an entry value",
+				func() {
+					f := mode(1)
+					b := f.Base()
+					b.Scale, b.Offset = 10, 5
+					f.SetBase(b)
+					enc := MustSucceed(codec.NewJSONEncoder(unbound(f)))
+					Expect(
+						enc.Encode(nil, [][]byte{telem.ByteOrder.AppendUint64(nil, 0)}),
+					).To(MatchJSON(`{"v": "SHUT", "mode": "OPEN"}`))
 				},
 			)
 

@@ -28,6 +28,9 @@ func CheckDefault(f JSONField) error {
 }
 
 func defaultProblem(f JSONField) (string, bool) {
+	if v, ok := NumberDefault(f); ok && Worded(f) {
+		return entryDefaultProblem(f.Base().BaseField, v)
+	}
 	switch v := f.Variant.(type) {
 	case FloatJSONField:
 		return numberDefaultProblem(v.BaseField, v.Default)
@@ -102,4 +105,16 @@ func numberDefaultProblem[N types.Numeric](b BaseField, d *N) (string, bool) {
 		return "cannot be infinite", true
 	}
 	return outOfRawRange(b, float64(*d))
+}
+
+// entryDefaultProblem returns how the default v of a field with words and base b is
+// infinite or outside its min and max. v is an entry value, so b does not scale it.
+func entryDefaultProblem(b BaseField, v float64) (string, bool) {
+	switch {
+	case math.IsNaN(v):
+		return "", false
+	case math.IsInf(v, 0):
+		return "cannot be infinite", true
+	}
+	return outOfRange(b, v, v, 0)
 }
