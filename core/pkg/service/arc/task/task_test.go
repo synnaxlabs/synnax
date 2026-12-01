@@ -144,6 +144,7 @@ var _ = Describe("Task", Ordered, func() {
 			Channel:      channelSvc,
 			ChannelGraph: channelGraph,
 		}))
+		StartRun(framerSvc.Run)
 		rangerSvc = MustOpen(ranger.OpenService(ctx, ranger.ServiceConfig{
 			DB:    node.DB,
 			Group: groupSvc,
