@@ -104,11 +104,12 @@ export const keyBetween = (a: string | null, b: string | null): string => {
 };
 
 /**
- * Generates n ascending order keys that sort between a and b. A null bound is open.
- * @param a - The key before the new keys, or null for none.
- * @param b - The key after the new keys, or null for none.
+ * Generates n order keys that sort between a and b, in order from a to b. A null bound
+ * is open.
+ * @param a - The bound at the start of the keys, or null for none.
+ * @param b - The bound at the end of the keys, or null for none.
  * @param n - The number of keys.
- * @returns The new keys in ascending order.
+ * @returns The new keys, in order from a to b.
  * @throws {Error} under the same conditions as {@link keyBetween}.
  */
 export const keysBetween = (
