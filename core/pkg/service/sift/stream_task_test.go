@@ -305,7 +305,11 @@ var _ = Describe("Stream task", func() {
 			rng := createRange(ctx, telem.TimeRange{Start: now, End: now.Add(1)})
 			if len(labels) > 0 {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return rangerSvc.NewWriter(tx).AddLabels(ctx, rng.Key, labels)
+					acts := make([]ranger.Action, len(labels))
+					for i, l := range labels {
+						acts[i] = insertRangeLabel(l)
+					}
+					return rangerSvc.NewWriter(tx).Apply(ctx, rng.Key, acts...)
 				})).To(Succeed())
 			}
 			send(ctx, 2)
@@ -337,7 +341,7 @@ var _ = Describe("Stream task", func() {
 				})
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return rangerSvc.NewWriter(tx).
-						AddLabels(ctx, rng.Key, []label.Key{l.Key})
+						Apply(ctx, rng.Key, insertRangeLabel(l.Key))
 				})).To(Succeed())
 				Eventually(server.Runs).Should(HaveExactElements(
 					HaveField("Name", rng.Name),
@@ -403,7 +407,7 @@ var _ = Describe("Stream task", func() {
 				})
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return rangerSvc.NewWriter(tx).
-						AddLabels(ctx, rng.Key, []label.Key{l.Key})
+						Apply(ctx, rng.Key, insertRangeLabel(l.Key))
 				})).To(Succeed())
 				Eventually(server.Runs).Should(HaveLen(1))
 				Eventually(progressOf).WithArguments(ctx).Should(HaveField(
@@ -445,7 +449,7 @@ var _ = Describe("Stream task", func() {
 			GinkgoHelper()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return rangerSvc.NewWriter(tx).
-					AddLabels(ctx, rng.Key, []label.Key{l.Key})
+					Apply(ctx, rng.Key, insertRangeLabel(l.Key))
 			})).To(Succeed())
 		}
 
@@ -537,7 +541,7 @@ var _ = Describe("Stream task", func() {
 				Eventually(server.Runs).Should(HaveLen(1))
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return rangerSvc.NewWriter(tx).
-						AddLabels(ctx, rng.Key, []label.Key{cold.Key})
+						Apply(ctx, rng.Key, insertRangeLabel(cold.Key))
 				})).To(Succeed())
 				Eventually(server.Runs).Should(HaveExactElements(
 					HaveField("Tags", ConsistOf("hotfire", "cold")),
@@ -549,7 +553,7 @@ var _ = Describe("Stream task", func() {
 			GinkgoHelper()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return rangerSvc.NewWriter(tx).
-					RemoveLabels(ctx, rng.Key, []label.Key{l.Key})
+					Apply(ctx, rng.Key, removeRangeLabel(l.Key))
 			})).To(Succeed())
 		}
 
@@ -958,3 +962,19 @@ var _ = Describe("Stream task", func() {
 
 // labelColor is the color of the labels that the specs create.
 var labelColor = servicecolor.Ref{Variant: servicecolor.FixedRef{}}
+
+// insertRangeLabel returns the action that adds the label to a range.
+func insertRangeLabel(l label.Key) ranger.Action {
+	return ranger.NewInsertAction(ranger.InsertPayload{
+		Path:  []string{"labels"},
+		Value: l.String(),
+	})
+}
+
+// removeRangeLabel returns the action that removes the label from a range.
+func removeRangeLabel(l label.Key) ranger.Action {
+	return ranger.NewRemoveAction(ranger.RemovePayload{
+		Path: []string{"labels"},
+		Key:  l.String(),
+	})
+}

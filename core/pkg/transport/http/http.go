@@ -495,11 +495,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/label/delete",
 		),
-		LabelAdd: unary[label.AddRequest, struct{}](router, "/api/v1"+api.PathLabelSet),
-		LabelRemove: unary[label.RemoveRequest, struct{}](
-			router,
-			"/api/v1"+api.PathLabelRemove,
-		),
 		LabelDispatch: unary[label.DispatchRequest, label.DispatchResponse](
 			router,
 			"/api/v1"+api.PathLabelDispatch,
