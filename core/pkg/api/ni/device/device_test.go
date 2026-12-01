@@ -247,7 +247,7 @@ var _ = Describe("Service", func() {
 			))
 			Expect(res.Devices).To(HaveLen(1))
 			Expect(res.Devices[0].Key).To(Equal(d.Key))
-			Expect(res.Devices[0].Status.Message).To(Equal("Status unknown"))
+			Expect(res.Devices[0].Status.Message).To(Equal("Waiting for the Driver"))
 		})
 
 		DescribeTable(
