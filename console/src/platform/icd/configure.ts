@@ -232,15 +232,15 @@ const planMessage = (
 };
 
 /**
- * @returns the channels that a message binds once deployed, other than the ones that
- * deploying creates.
+ * @returns the channel that each field of a message binds once deployed, by field key,
+ * other than the ones that deploying creates.
  */
-const keptChannels = ({ channels: plan }: MessagePlan): channel.Key[] => {
-  const kept = Object.values(plan.channels);
-  if (plan.indexField != null && plan.newIndex == null && plan.props != null)
-    kept.push(plan.props.index);
-  return kept;
-};
+export const keptChannels = ({
+  channels: plan,
+}: MessagePlan): Record<string, channel.Key> =>
+  plan.indexField != null && plan.newIndex == null && plan.props != null
+    ? { ...plan.channels, [plan.indexField]: plan.props.index }
+    : plan.channels;
 
 /**
  * @returns the channels that the bindings of sources write, and also. A disabled source
@@ -278,7 +278,7 @@ export const planMessages = <B extends BoundMessage<ReadSource>>(
 ): MessagePlan[] =>
   bound.map((b) => {
     const plan = planMessage(planner, b, prefixOf(b), propsOf(b), written, bound);
-    keptChannels(plan).forEach((ch) => written.add(ch));
+    Object.values(keptChannels(plan)).forEach((ch) => written.add(ch));
     return plan;
   });
 

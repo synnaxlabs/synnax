@@ -87,7 +87,7 @@ class Client:
         """Creates or updates one or more statuses. A status with an owner updates the
         status that owner already holds, whatever its key. A create stores the labels a
         status carries. An update keeps the stored labels: change them with
-        ``client.labels.label`` and ``client.labels.remove``.
+        ``edit_labels``.
 
         :param status: A single status or a list of statuses to set.
         :returns: Each status as stored, with its key and labels resolved. A single
@@ -266,6 +266,32 @@ class Client:
         self.dispatch(
             key, actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
         )
+
+    def edit_labels(
+        self,
+        key: Key,
+        *,
+        added: list[label.Key] | None = None,
+        removed: list[label.Key] | None = None,
+    ) -> None:
+        """Adds and removes labels on a status in one transaction. The labels it holds
+        that the edit does not name stay in place.
+
+        :param key: The key of the status.
+        :param added: The keys of the labels to add.
+        :param removed: The keys of the labels to remove.
+        :raises NotFoundError: If no status has the given key.
+        """
+        actions: list[actions_gen.Action] = [
+            actions_gen.insert(actions_gen.InsertPayload(path=["labels"], value=str(k)))
+            for k in added or []
+        ]
+        actions += [
+            actions_gen.remove(actions_gen.RemovePayload(path=["labels"], key=str(k)))
+            for k in removed or []
+        ]
+        if actions:
+            self.dispatch(key, actions)
 
     def delete(self, keys: Key | list[Key]) -> None:
         """Delete statuses by their keys.

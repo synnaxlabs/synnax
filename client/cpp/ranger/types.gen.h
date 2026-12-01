@@ -19,7 +19,6 @@
 
 #include "client/cpp/color/types.gen.h"
 #include "client/cpp/label/types.gen.h"
-#include "client/cpp/ranger/kv/kv.h"
 #include "client/cpp/resource/id.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
@@ -81,7 +80,6 @@ struct Range {
     to_proto() const;
     static std::pair<Range, x::errors::Error>
     from_proto(const ::service::ranger::pb::Range &pb);
-    ranger::kv::Client kv;
 };
 
 /// @brief Cursor is a position in an order of ranges: the sort value and the key of a

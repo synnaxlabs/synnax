@@ -141,8 +141,7 @@ Sampling union on type {
     }
     array {
         size uint32 = 1 {
-            @doc value    "is the number of samples in each array the node returns."
-            @validate min 1
+            @doc value "is the number of samples in each array the node returns."
         }
 
         @doc value "reads an array of samples from each node on each read."

@@ -11,7 +11,6 @@ package calculation
 
 import (
 	"context"
-	"io"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
@@ -31,14 +30,17 @@ import (
 )
 
 type group struct {
-	shutdown         io.Closer
+	wait             func() error
+	cancel           context.CancelFunc
 	streamerRequests confluence.Inlet[framer.StreamerRequest]
 	Calculators      []*calculator.Calculator
 }
 
 func (g *group) Close() error {
 	g.streamerRequests.Close()
-	return g.shutdown.Close()
+	err := g.wait()
+	g.cancel()
+	return err
 }
 
 type groupConfig struct {
@@ -82,6 +84,7 @@ const (
 	writerObserverAddr        address.Address = "writer_observer"
 )
 
+// openGroup opens a group whose pipeline runs on ctx until the group closes.
 func openGroup(ctx context.Context, cfgs ...groupConfig) (*group, error) {
 	cfg, err := config.New(groupConfig{}, cfgs...)
 	if err != nil {
@@ -123,7 +126,10 @@ func openGroup(ctx context.Context, cfgs ...groupConfig) (*group, error) {
 		report:           cfg.report,
 		opened:           opened,
 	})
-	sCtx, cancel := signal.Isolated(signal.WithInstrumentation(cfg.Instrumentation))
+	sCtx, cancel := signal.WithCancel(
+		ctx,
+		signal.WithInstrumentation(cfg.Instrumentation),
+	)
 	p.Flow(
 		sCtx,
 		confluence.CloseOutputInletsOnExit(),
@@ -132,7 +138,8 @@ func openGroup(ctx context.Context, cfgs ...groupConfig) (*group, error) {
 	)
 
 	g := &group{
-		shutdown:         signal.NewGracefulShutdown(sCtx, cancel),
+		wait:             sCtx.Wait,
+		cancel:           cancel,
 		streamerRequests: streamerRequests,
 		Calculators:      cfg.calculators,
 	}

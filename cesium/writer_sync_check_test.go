@@ -157,7 +157,10 @@ var _ = Describe("Check: a crash in the persist of a writer", func() {
 			}
 			out[k] = fr.Get(k).Len()
 		}
-		return out, db.Close()
+		if err := db.Close(); err != nil {
+			return nil, err
+		}
+		return out, nil
 	}
 	DescribeTable("Should show each sample of a writer whose persist returned, and "+
 		"no data sample without its index sample, at each crash point",

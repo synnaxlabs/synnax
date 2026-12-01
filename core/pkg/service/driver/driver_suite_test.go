@@ -244,10 +244,13 @@ func (f *mockFactory) ConfigureTask(
 	tsk, err := f.configureFunc(ctx, t)
 	// Real factories answer their own failures. Mirror that so specs exercise the
 	// acknowledgment contract in driver.Factory.
-	if err != nil && !errors.Is(err, driver.ErrTaskNotHandled) {
-		writeConfigFailure(ctx, t, cmdKey, err)
+	if err != nil {
+		if !errors.Is(err, driver.ErrTaskNotHandled) {
+			writeConfigFailure(ctx, t, cmdKey, err)
+		}
+		return nil, err
 	}
-	return tsk, err
+	return tsk, nil
 }
 
 // writeConfigFailure writes the status a factory owes for a failed configure.

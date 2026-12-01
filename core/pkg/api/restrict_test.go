@@ -118,8 +118,10 @@ var _ = Describe("Restrict", func() {
 			[]access.Action{access.ActionRetrieve, access.ActionDelete},
 			r.ResourceID(),
 		))
-		var login session.LoginResponse
-		Expect(post("", "/api/v1/auth/login", creds, &login)).To(Succeed())
+		var login session.CreateResponse
+		Expect(post("", "/api/v1/auth/session/create", session.CreateRequest{
+			Proof: auth.Proof{Variant: auth.PasswordProof{Credentials: creds}},
+		}, &login)).To(Succeed())
 		Expect(post(
 			login.Token,
 			"/api/v1/access/role/delete",

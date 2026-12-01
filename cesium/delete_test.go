@@ -761,8 +761,9 @@ var _ = Describe("Delete", func() {
 						"Should delete no index that an open writer of its data uses",
 						func(ctx SpecContext) {
 							idx := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-								Start:    20 * telem.SecondTS,
-								Channels: []cesium.ChannelKey{index2},
+								ControlSubject: testSubject,
+								Start:          20 * telem.SecondTS,
+								Channels:       []cesium.ChannelKey{index2},
 							}))
 							MustSucceed(idx.Write(ctx, telem.UnaryFrame(
 								index2,
@@ -771,8 +772,9 @@ var _ = Describe("Delete", func() {
 							MustSucceed(idx.Commit(ctx))
 							Expect(idx.Close()).To(Succeed())
 							w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-								Start:    20 * telem.SecondTS,
-								Channels: []cesium.ChannelKey{data3},
+								ControlSubject: testSubject,
+								Start:          20 * telem.SecondTS,
+								Channels:       []cesium.ChannelKey{data3},
 							}))
 							MustSucceed(w.Write(ctx, telem.UnaryFrame(
 								data3,
