@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "client/cpp/channel/types.gen.h"
+#include "client/cpp/enumeration/types.gen.h"
 #include "client/cpp/resource/id.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
@@ -37,11 +38,13 @@ namespace synnax::icd {
 
 struct JSONBaseMatch;
 struct Poll;
+struct Word;
 struct Where;
 struct Cursor;
 struct BaseField;
 struct ReadBinding;
 struct WriteBaseBinding;
+struct States;
 struct Checksum;
 struct Order;
 struct TextBaseField;
@@ -104,6 +107,24 @@ struct Poll {
 
     static Poll parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief Word maps one device word to one entry of an enumeration.
+struct Word {
+    /// @brief text is the word that the device sends or receives.
+    std::string text;
+    /// @brief entry is the key of the entry of the enumeration that the word stands
+    /// for.
+    std::string entry;
+
+    static Word parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::icd::pb::Word;
+    [[nodiscard]] std::pair<::service::icd::pb::Word, x::errors::Error>
+    to_proto() const;
+    static std::pair<Word, x::errors::Error>
+    from_proto(const ::service::icd::pb::Word &pb);
 };
 
 /// @brief ConstantTimestampDefault is one fixed timestamp.
@@ -578,6 +599,24 @@ json_match_from_proto(const ::service::icd::pb::JSONMatch &pb);
     return std::visit([](const auto &v) -> const JSONBaseMatch & { return v; }, value);
 }
 
+/// @brief States links a field to an enumeration and spells its entries for a device.
+struct States {
+    /// @brief enumeration is the enumeration whose entries the field holds.
+    ::synnax::enumeration::Key enumeration;
+    /// @brief words are the words of the device. A read takes each word as the value of
+    /// its entry. A write sends the first word of the entry whose value it writes.
+    std::vector<Word> words = {};
+
+    static States parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::icd::pb::States;
+    [[nodiscard]] std::pair<::service::icd::pb::States, x::errors::Error>
+    to_proto() const;
+    static std::pair<States, x::errors::Error>
+    from_proto(const ::service::icd::pb::States &pb);
+};
+
 /// @brief Checksum is the CRC that ends a sync frame and covers every byte before it.
 struct Checksum {
     /// @brief algorithm is the CRC that the checksum holds.
@@ -989,6 +1028,8 @@ struct FloatJSONField : public JSONBaseField {
     std::string type = ::x::payload::KIND_FLOAT;
     /// @brief enum_values maps text labels in the document to values.
     std::vector<::x::payload::FloatEntry> enum_values;
+    /// @brief states links the field to an enumeration, in place of enum_values.
+    std::optional<States> states;
     /// @brief default_ is the raw value, before scale and offset, when a read finds
     /// none or no channel is bound.
     std::optional<::x::payload::Float> default_;
@@ -1008,6 +1049,8 @@ struct IntegerJSONField : public JSONBaseField {
     std::string type = ::x::payload::KIND_INTEGER;
     /// @brief enum_values maps text labels in the document to values.
     std::vector<::x::payload::IntegerEntry> enum_values;
+    /// @brief states links the field to an enumeration, in place of enum_values.
+    std::optional<States> states;
     /// @brief default_ is the raw value, before scale and offset, when a read finds
     /// none or no channel is bound.
     std::optional<::x::payload::Integer> default_;
@@ -1028,6 +1071,8 @@ struct UnsignedJSONField : public JSONBaseField {
     std::string type = ::x::payload::KIND_UNSIGNED;
     /// @brief enum_values maps text labels in the document to values.
     std::vector<::x::payload::UnsignedEntry> enum_values;
+    /// @brief states links the field to an enumeration, in place of enum_values.
+    std::optional<States> states;
     /// @brief default_ is the raw value, before scale and offset, when a read finds
     /// none or no channel is bound.
     std::optional<::x::payload::Unsigned> default_;
@@ -1067,6 +1112,8 @@ struct BooleanJSONField : public JSONBaseField {
     std::string type = ::x::payload::KIND_BOOLEAN;
     /// @brief enum_values maps text labels in the document to values.
     std::vector<::x::payload::BooleanEntry> enum_values;
+    /// @brief states links the field to an enumeration, in place of enum_values.
+    std::optional<States> states;
     /// @brief default_ is the value when a read finds none or no channel is bound.
     std::optional<bool> default_;
 

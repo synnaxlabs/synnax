@@ -38,21 +38,38 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
-// Set creates the secret, or replaces the secret with the same key. For a stored
-// secret, value is the plain text, which Set encrypts and must not be empty. For a file
-// secret, value must be empty. A replace must keep the source of the secret, and the
-// rack of a file secret that anything uses. Set gives a secret without a key a new one,
-// and sets Updated. The commit carries a create action that holds the secret without
-// its value.
+// Create creates the secret. For a stored secret, value is the plain text, which Create
+// encrypts and must not be empty. For a file secret, value must be empty. Create gives
+// a secret without a key a new one, and sets Updated. It returns an error wrapping
+// validate.ErrValidation when a secret with the key exists. The commit carries a create
+// action that holds the secret without its value.
+func (w Writer) Create(ctx context.Context, s *Secret, value []byte) error {
+	return w.write(ctx, s, value, true)
+}
+
+// Set creates the secret, or replaces the secret with the same key. It takes the same
+// arguments as Create. A replace must keep the source of the secret, and the rack of a
+// file secret that anything uses.
 func (w Writer) Set(ctx context.Context, s *Secret, value []byte) error {
+	return w.write(ctx, s, value, false)
+}
+
+func (w Writer) write(
+	ctx context.Context,
+	s *Secret,
+	value []byte,
+	exclusive bool,
+) error {
 	if err := validateSecret(*s, value); err != nil {
 		return err
 	}
 	base := s.Base()
 	if base.Key == uuid.Nil() {
 		base.Key = uuid.New()
-	} else if err := w.checkReplace(ctx, *s); err != nil {
-		return err
+	} else if !exclusive {
+		if err := w.checkReplace(ctx, *s); err != nil {
+			return err
+		}
 	}
 	base.Updated = w.now()
 	s.SetBase(base)
@@ -60,7 +77,11 @@ func (w Writer) Set(ctx context.Context, s *Secret, value []byte) error {
 		stored.Value = w.aead.Seal(nil, nil, value, base.Key[:])
 		s.Variant = stored
 	}
-	if err := w.table.NewCreate().Entry(s).Exec(ctx, w.tx); err != nil {
+	q := w.table.NewCreate().Entry(s)
+	if exclusive {
+		q = q.Exclusive()
+	}
+	if err := q.Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	created := *s

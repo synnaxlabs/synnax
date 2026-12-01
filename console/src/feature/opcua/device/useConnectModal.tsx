@@ -150,7 +150,7 @@ const { useUpdate: useTrust } = Flux.createUpdate<TrustParams, certificate.Key>(
         return c.key;
       }
     }
-    return (await client.certificates.set({ name, source: "stored", pem })).key;
+    return (await client.certificates.create({ name, source: "stored", pem })).key;
   },
 });
 

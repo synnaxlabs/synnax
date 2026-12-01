@@ -200,7 +200,7 @@ var _ = Describe("ScanTask", func() {
 			Interval:           interval,
 			CheckTimeout:       checkTimeout,
 		}))
-		DeferCleanup(func() { Expect(st.Stop(false)).To(Succeed()) })
+		DeferCleanup(func() { Expect(st.Stop()).To(Succeed()) })
 		return st
 	}
 
@@ -642,7 +642,7 @@ var _ = Describe("ScanTask", func() {
 				Expect(st.Exec(ctx, task.Command{Type: "wait", Key: "cmd-11"})).
 					To(Succeed())
 				Eventually(scanner.waiting.Load).Should(BeEquivalentTo(1))
-				Expect(st.Stop(false)).To(Succeed())
+				Expect(st.Stop()).To(Succeed())
 				Expect(scanner.waiting.Load()).To(BeZero())
 				Expect(taskStatus(ctx).Details.Cmd).To(BeEmpty())
 			},
@@ -653,7 +653,7 @@ var _ = Describe("ScanTask", func() {
 			Expect(st.Exec(ctx, task.Command{Type: "wait", Key: "cmd-12"})).
 				To(Succeed())
 			Eventually(scanner.waiting.Load).Should(BeEquivalentTo(1))
-			Expect(st.Stop(false)).To(Succeed())
+			Expect(st.Stop()).To(Succeed())
 			Expect(st.Exec(ctx, task.Command{Type: "test_connection", Key: "cmd-13"})).
 				To(Succeed())
 			Eventually(func() string { return taskStatus(ctx).Details.Cmd }).

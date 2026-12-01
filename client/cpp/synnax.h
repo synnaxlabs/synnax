@@ -23,6 +23,7 @@
 #include "client/cpp/control/control.h"
 #include "client/cpp/device/device.h"
 #include "client/cpp/enumeration/enumeration.h"
+#include "client/cpp/ethercat/client.h"
 #include "client/cpp/framer/framer.h"
 #include "client/cpp/icd/icd.h"
 #include "client/cpp/labjack/client.h"
@@ -217,6 +218,8 @@ public:
     ::synnax::labjack::Client labjack;
     /// @brief Clients for managing NI devices and chassis.
     ::synnax::ni::Client ni;
+    /// @brief Clients for managing EtherCAT masters and slaves.
+    ::synnax::ethercat::Client ethercat;
     /// @brief Client for managing statuses.
     status::Client statuses;
     /// @brief Client for reading secrets.
@@ -313,6 +316,20 @@ public:
                 std::move(this->t.ni_chassis_update),
                 std::move(this->t.ni_chassis_dispatch),
                 std::move(this->t.ni_chassis_delete)
+            ),
+        },
+        ethercat{
+            .masters = ::synnax::ethercat::master::Client(
+                std::move(this->t.ethercat_master_create),
+                std::move(this->t.ethercat_master_retrieve),
+                std::move(this->t.ethercat_master_dispatch),
+                std::move(this->t.ethercat_master_delete)
+            ),
+            .slaves = ::synnax::ethercat::slave::Client(
+                std::move(this->t.ethercat_slave_create),
+                std::move(this->t.ethercat_slave_retrieve),
+                std::move(this->t.ethercat_slave_dispatch),
+                std::move(this->t.ethercat_slave_delete)
             ),
         },
         statuses(
