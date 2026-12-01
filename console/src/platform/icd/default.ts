@@ -97,8 +97,8 @@ export const CONSTANT_ZERO_DEFAULTS: typeof ZERO_DEFAULTS = {
 
 /**
  * @returns field with the constant default that text spells, or field as it is when
- * text is empty. A field with enum values also takes the label of a value. A field with
- * words takes only a word, and stores the value of its entry in entries.
+ * text is empty. A string field with enum values also takes the label of a value. A
+ * field with words takes only a word, and stores the value of its entry in entries.
  * @throws an Error that says what to enter when text spells no default of the field.
  */
 export const parseDefault = (

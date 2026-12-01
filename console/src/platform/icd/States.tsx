@@ -311,14 +311,16 @@ export interface MappingProps {
 }
 
 /**
- * Edits how a JSON field maps document values to channel values. A string field, or a
- * field that holds an enum mapping, edits the mapping. Any other number or boolean
- * field picks an enumeration. Renders nothing for another type.
+ * Edits how a JSON field maps document values to channel values. A string field edits
+ * its enum mapping, and a number or boolean field picks an enumeration. Renders nothing
+ * for another type.
  */
 export const Mapping = ({ path }: MappingProps): ReactElement | null => {
   const field = Form.useFieldValue(path);
-  if (field.type === "string" || (isLinkable(field) && field.enumValues.length > 0))
-    return <EnumValues path={path} label="Enum mapping" />;
+  if (field.type === "string")
+    return (
+      <EnumValues path={deep.variant(path, "type", field.type)} label="Enum mapping" />
+    );
   if (!isLinkable(field)) return null;
   return <States path={path} field={field} />;
 };
