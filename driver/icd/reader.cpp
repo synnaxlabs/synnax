@@ -253,7 +253,8 @@ std::pair<std::vector<codec::Binding>, x::errors::Error> Reader::bind(
 
 std::pair<Reader, x::errors::Error> Reader::create(
     const std::vector<Source> &sources,
-    const std::map<synnax::channel::Key, synnax::channel::Channel> &channels
+    const std::map<synnax::channel::Key, synnax::channel::Channel> &channels,
+    const codec::Enumerations &enumerations
 ) {
     Reader r;
     Decoded decoded;
@@ -353,7 +354,8 @@ std::pair<Reader, x::errors::Error> Reader::create(
                         decoded.json.push_back(
                             {.name = name,
                              .payload = p,
-                             .bindings = std::move(bindings)}
+                             .bindings = std::move(bindings),
+                             .enumerations = enumerations}
                         );
                 },
                 msg->payload

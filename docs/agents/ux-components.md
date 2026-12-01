@@ -355,8 +355,16 @@ bound, a log precision, or the line plot X channel.
   made only while it stays open, so after a reload or a reopened tab, an empty message
   stays too. Rejected: a stored task-level ICD, which repeats each topic's ICD key.
 - A field's format stays short, so its channel shows with no scroll: Scale and Offset
-  share a line, Units shows only for a number type, and Enum mapping is one line until
-  it holds a mapping.
+  share a line, Units shows only for a number type, and Enumeration is one picker until
+  it links one. Enum mapping, on a string field or a field that still holds a mapping,
+  is one line until it holds a mapping.
+- A linked enumeration shows one line per entry: its color, name, value, and device
+  words, one input each. An entry with no word shows one empty input that reads "None".
+  An empty input stores no word: typing in it adds one, and clearing a word removes it
+  but keeps the input. A "+" adds an empty input, and each input of an entry with two or
+  more has a remove button. The default and the fixed write value of a field with words
+  pick from the first word of each entry, so a word that spells a number never reads as
+  that number. Each starts at the first entry that has a word.
 - A task form is at most 1000 px wide. A task whose channel table needs more room sets
   `--console-task-form-max-width`. Modbus uses 1200 px.
 - Port banks sit side by side in columns eight ports wide, each under its title. They

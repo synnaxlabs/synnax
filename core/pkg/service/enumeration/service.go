@@ -117,6 +117,13 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{tx: tx, table: s.table, dispatcher: s.state.Dispatcher()}
 }
 
+// DropDangling removes each reference of e whose target the Core does not hold, such as
+// a named color of the Core that exported e.
+func (s *Service) DropDangling(ctx context.Context, tx gorp.Tx, e *Enumeration) error {
+	_, err := s.table.DropDangling(ctx, tx, e)
+	return err
+}
+
 // Uses returns the ID of every record in snap that uses the enumeration with key. Each
 // one refuses the delete of the enumeration.
 func (s *Service) Uses(

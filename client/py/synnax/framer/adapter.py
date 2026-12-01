@@ -108,15 +108,21 @@ class ReadFrameAdapter:
 
     def adapt(self, fr: Frame) -> Frame:
         """Sorts the frame's series into the order of the requested channels and
-        records the channel names in the frame, and the index of each channel: the
-        clock of its series. When the channels were requested by name, the frame is
-        keyed by name.
+        records the channel names in the frame, the index of each channel (the clock of
+        its series), and the time series of each clock that a kept series names. When
+        the channels were requested by name, the frame is keyed by name.
         """
         # The Core can send channels the client has not adapted yet, so purge them.
         items = sorted(
             ((k, s) for k, s in fr.items() if k in self._rank),
             key=lambda item: self._rank[item[0]],
         )
+        named = {s.clock for _, s in items if s.clock != 0}
+        times = [
+            s
+            for k, s in fr.items()
+            if isinstance(k, channel.Key) and s.clock == k and k in named
+        ]
         fr.channels = [
             self._names[k] if self._by_name and isinstance(k, channel.Key) else k
             for k, _ in items
@@ -134,6 +140,8 @@ class ReadFrameAdapter:
                     "samples do not pair with one index"
                 )
         fr.indexes.update(indexes)
+        for time in times:
+            fr._add_time(time)
         return fr
 
 
