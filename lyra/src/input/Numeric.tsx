@@ -34,10 +34,16 @@ const evaluateExpression = async (
   raw: string,
   unit: string | undefined,
 ): Promise<number | null> => {
-  const { evaluate, Unit } = await import("mathjs");
+  const { all, create } = await import("mathjs");
+  // mathjs has no Ω, so a private instance adds it with SI prefixes such as kΩ. The
+  // shared mathjs instance stays as it is.
+  const math = create(all);
+  const isValidAlpha = math.Unit.isValidAlpha;
+  math.Unit.isValidAlpha = (c) => c === "Ω" || isValidAlpha(c);
+  math.createUnit("Ω", { definition: "1 ohm", prefixes: "short" });
   try {
-    const ev = evaluate(raw);
-    if (ev instanceof Unit)
+    const ev = math.evaluate(raw);
+    if (ev instanceof math.Unit)
       return unit == null ? null : trimFloatError(ev.toNumber(unit));
     if (typeof ev === "number" && !isNaN(ev)) return trimFloatError(ev);
   } catch {
@@ -72,9 +78,9 @@ export interface NumericProps
    */
   onClear?: () => void;
   /**
-   * The unit of the value, as a mathjs unit such as `Hz` or `s`. A typed value with a
-   * unit converts to it, so `1 kHz` commits 1000 in a `Hz` input. Without it, or when
-   * the units do not convert, a typed value with a unit reverts.
+   * The unit of the value, as a mathjs unit such as `Hz`, `s`, or `Ω`. A typed value
+   * with a unit converts to it, so `1 kHz` commits 1000 in a `Hz` input. Without it, or
+   * when the units do not convert, a typed value with a unit reverts.
    */
   unit?: string;
 }

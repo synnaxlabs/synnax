@@ -314,6 +314,13 @@ describe("Input.Numeric", () => {
       { typed: "2.2 kHz", unit: "Hz", expected: 2200 },
       { typed: "5 ms", unit: "s", expected: 0.005 },
       { typed: "500 mV", unit: "V", expected: 0.5 },
+      { typed: "4 mA", unit: "A", expected: 0.004 },
+      { typed: "350 Ω", unit: "Ω", expected: 350 },
+      { typed: "2 kΩ", unit: "Ω", expected: 2000 },
+      { typed: "2 kohm", unit: "Ω", expected: 2000 },
+      { typed: "1 MΩ", unit: "Ω", expected: 1e6 },
+      { typed: "0.5 rad", unit: "deg", expected: 28.6478897565 },
+      { typed: "1 V/Pa", unit: "mV/Pa", expected: 1000 },
     ])(
       "should commit $typed in $unit as $expected",
       async ({ typed, unit, expected }) => {
@@ -322,6 +329,13 @@ describe("Input.Numeric", () => {
         expect(onChange).toHaveBeenCalledWith(expected);
       },
     );
+
+    it("should leave the shared mathjs instance without Ω", async () => {
+      commit("2 kΩ", "Ω");
+      await settle();
+      const { evaluate } = await import("mathjs");
+      expect(() => evaluate("2 kΩ")).toThrow();
+    });
 
     it("should commit a plain number as is", () => {
       expect(commit("20", "Hz").onChange).toHaveBeenCalledWith(20);

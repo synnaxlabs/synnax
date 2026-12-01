@@ -65,7 +65,9 @@ interface FormProps<K extends AOChannelType = AOChannelType> {
 }
 
 const CHANNEL_FORMS: { [K in AOChannelType]: FC<FormProps<K>> } = {
-  [AO_CURRENT_CHAN_TYPE]: ({ path }) => <MinMaxValueFields path={path} />,
+  [AO_CURRENT_CHAN_TYPE]: ({ path }) => (
+    <MinMaxValueFields path={path} units="A" unit="A" />
+  ),
   [AO_FUNC_GEN_CHAN_TYPE]: ({ path }) => (
     <>
       <Form.Field path={path.waveType} label="Wave">
@@ -88,12 +90,14 @@ const CHANNEL_FORMS: { [K in AOChannelType]: FC<FormProps<K>> } = {
       />
     </>
   ),
-  [AO_VOLTAGE_CHAN_TYPE]: ({ path }) => <MinMaxValueFields path={path} />,
+  [AO_VOLTAGE_CHAN_TYPE]: ({ path }) => (
+    <MinMaxValueFields path={path} units="V" unit="V" />
+  ),
 };
 
 const HZ_END_CONTENT_INPUT_PROPS = { endContent: "Hz", unit: "Hz" } as const;
 
-const V_END_CONTENT_INPUT_PROPS = { endContent: "V" } as const;
+const V_END_CONTENT_INPUT_PROPS = { endContent: "V", unit: "V" } as const;
 
 const selectWaveType = Component.renderProp(SelectWaveType);
 

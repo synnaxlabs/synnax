@@ -232,6 +232,11 @@ const StrainConfigField = Form.buildSelectField<StrainConfig>({
   },
 });
 
+const VOLTS = { unit: "V" } as const;
+const AMPS = { unit: "A" } as const;
+const OHMS = { unit: "Ω" } as const;
+const MV_PER_PA = { unit: "mV/Pa" } as const;
+
 const SensitivityField = Form.buildNumericField({
   fieldProps: { label: "Sensitivity" },
   inputProps: {},
@@ -355,14 +360,23 @@ const FIXED_UNIT_SYMBOLS: Partial<Record<AIChannelType, string>> = {
   ai_voltage_with_excit: "V",
 };
 
-const rangeUnits = (channel: AIChannel): string | undefined => {
+interface RangeUnits {
+  /** The symbol the range shows. */
+  units?: string;
+  /** The mathjs unit a typed range converts to. */
+  unit?: string;
+}
+
+const rangeUnits = (channel: AIChannel): RangeUnits => {
   if ("customScale" in channel && channel.customScale.type !== "none")
-    return channel.customScale.scaledUnits;
-  if ("units" in channel) return MEASURE_UNIT_SYMBOLS[channel.units];
+    return { units: channel.customScale.scaledUnits };
+  if ("units" in channel) return { units: MEASURE_UNIT_SYMBOLS[channel.units] };
   // DAQmx divides the reading by the excitation, so the range is a ratio.
   if (channel.type === "ai_voltage_with_excit" && channel.scaledByExcitation)
-    return "V/V";
-  return FIXED_UNIT_SYMBOLS[channel.type];
+    return { units: "V/V" };
+  const units = FIXED_UNIT_SYMBOLS[channel.type];
+  // Every fixed symbol but strain is a mathjs unit.
+  return { units, unit: units === "strain" ? undefined : units };
 };
 
 /** The Range section, or nothing for a channel type without a range. */
@@ -373,7 +387,7 @@ const RangeSection = ({ path }: { path: deep.Path<AIChannel> }) => {
     <Form.Section title="Range">
       <MinMaxValueFields
         path={deep.variant(path, "type", channel.type)}
-        units={rangeUnits(channel)}
+        {...rangeUnits(channel)}
       />
     </Form.Section>
   );
@@ -559,7 +573,11 @@ const CHANNEL_FORMS: { [K in AIChannelType]: FC<FormProps<K>> } = {
         path={path.currentExcitSource}
         label="Current excitation source"
       />
-      <Form.NumericField path={path.currentExcitVal} label="Current excitation value" />
+      <Form.NumericField
+        path={path.currentExcitVal}
+        label="Current excitation value"
+        inputProps={AMPS}
+      />
     </>
   ),
   ai_accel_4_wire_dc_voltage: ({ path }) => (
@@ -583,7 +601,11 @@ const CHANNEL_FORMS: { [K in AIChannelType]: FC<FormProps<K>> } = {
         path={path.voltageExcitSource}
         label="Voltage excitation source"
       />
-      <Form.NumericField path={path.voltageExcitVal} label="Voltage excitation value" />
+      <Form.NumericField
+        path={path.voltageExcitVal}
+        label="Voltage excitation value"
+        inputProps={VOLTS}
+      />
       <Form.CheckboxField
         path={path.scaledByExcitation}
         label="Use excitation for scaling"
@@ -616,12 +638,17 @@ const CHANNEL_FORMS: { [K in AIChannelType]: FC<FormProps<K>> } = {
       <Form.NumericField
         path={path.nominalBridgeResistance}
         label="Nominal bridge resistance"
+        inputProps={OHMS}
       />
       <ExcitSourceField
         path={path.voltageExcitSource}
         label="Voltage excitation source"
       />
-      <Form.NumericField path={path.voltageExcitVal} label="Voltage excitation value" />
+      <Form.NumericField
+        path={path.voltageExcitVal}
+        label="Voltage excitation value"
+        inputProps={VOLTS}
+      />
     </>
   ),
   ai_charge: ({ path }) => (
@@ -634,14 +661,22 @@ const CHANNEL_FORMS: { [K in AIChannelType]: FC<FormProps<K>> } = {
     <>
       <TerminalConfigField path={path} />
       <ShuntResistorLocField path={path.shuntResistorLoc} />
-      <Form.NumericField path={path.extShuntResistorVal} label="Shunt resistance" />
+      <Form.NumericField
+        path={path.extShuntResistorVal}
+        label="Shunt resistance"
+        inputProps={OHMS}
+      />
     </>
   ),
   ai_current_rms: ({ path }) => (
     <>
       <TerminalConfigField path={path} />
       <ShuntResistorLocField path={path.shuntResistorLoc} />
-      <Form.NumericField path={path.extShuntResistorVal} label="Shunt resistance" />
+      <Form.NumericField
+        path={path.extShuntResistorVal}
+        label="Shunt resistance"
+        inputProps={OHMS}
+      />
     </>
   ),
   ai_force_bridge_polynomial: ({ path }) => (
@@ -651,12 +686,17 @@ const CHANNEL_FORMS: { [K in AIChannelType]: FC<FormProps<K>> } = {
       <Form.NumericField
         path={path.nominalBridgeResistance}
         label="Nominal bridge resistance"
+        inputProps={OHMS}
       />
       <ExcitSourceField
         path={path.voltageExcitSource}
         label="Voltage excitation source"
       />
-      <Form.NumericField path={path.voltageExcitVal} label="Voltage excitation value" />
+      <Form.NumericField
+        path={path.voltageExcitVal}
+        label="Voltage excitation value"
+        inputProps={VOLTS}
+      />
       <ForceUnitsField path={path.physicalUnits} label="Physical units" />
       <ElectricalUnitsField path={path.electricalUnits} />
       <Task.CoefficientsField path={path.forwardCoeffs} label="Forward coefficients" />
@@ -670,12 +710,17 @@ const CHANNEL_FORMS: { [K in AIChannelType]: FC<FormProps<K>> } = {
       <Form.NumericField
         path={path.nominalBridgeResistance}
         label="Nominal bridge resistance"
+        inputProps={OHMS}
       />
       <ExcitSourceField
         path={path.voltageExcitSource}
         label="Voltage excitation source"
       />
-      <Form.NumericField path={path.voltageExcitVal} label="Voltage excitation value" />
+      <Form.NumericField
+        path={path.voltageExcitVal}
+        label="Voltage excitation value"
+        inputProps={VOLTS}
+      />
       <ForceUnitsField path={path.physicalUnits} label="Physical units" />
       <ElectricalUnitsField path={path.electricalUnits} />
     </>
@@ -687,11 +732,16 @@ const CHANNEL_FORMS: { [K in AIChannelType]: FC<FormProps<K>> } = {
         path={path.voltageExcitSource}
         label="Voltage excitation source"
       />
-      <Form.NumericField path={path.voltageExcitVal} label="Voltage excitation value" />
+      <Form.NumericField
+        path={path.voltageExcitVal}
+        label="Voltage excitation value"
+        inputProps={VOLTS}
+      />
       <BridgeConfigField path={path.bridgeConfig} />
       <Form.NumericField
         path={path.nominalBridgeResistance}
         label="Nominal bridge resistance"
+        inputProps={OHMS}
       />
       <ForceUnitsField path={path.physicalUnits} label="Physical units" />
       <ElectricalUnitsField path={path.electricalUnits} />
@@ -724,20 +774,32 @@ const CHANNEL_FORMS: { [K in AIChannelType]: FC<FormProps<K>> } = {
         path={path.currentExcitSource}
         label="Current excitation source"
       />
-      <Form.NumericField path={path.currentExcitVal} label="Current excitation value" />
+      <Form.NumericField
+        path={path.currentExcitVal}
+        label="Current excitation value"
+        inputProps={AMPS}
+      />
     </>
   ),
 
   ai_freq_voltage: ({ path }) => (
     <>
-      <Form.NumericField path={path.thresholdLevel} label="Threshold level" />
-      <Form.NumericField path={path.hysteresis} label="Hysteresis" />
+      <Form.NumericField
+        path={path.thresholdLevel}
+        label="Threshold level"
+        inputProps={VOLTS}
+      />
+      <Form.NumericField path={path.hysteresis} label="Hysteresis" inputProps={VOLTS} />
     </>
   ),
   ai_microphone: ({ path }) => (
     <>
       <TerminalConfigField path={path} />
-      <Form.NumericField path={path.micSensitivity} label="Microphone sensitivity" />
+      <Form.NumericField
+        path={path.micSensitivity}
+        label="Microphone sensitivity"
+        inputProps={MV_PER_PA}
+      />
       <Form.NumericField
         path={path.maxSndPressLevel}
         label="Max sound pressure level"
@@ -746,7 +808,11 @@ const CHANNEL_FORMS: { [K in AIChannelType]: FC<FormProps<K>> } = {
         path={path.currentExcitSource}
         label="Current excitation source"
       />
-      <Form.NumericField path={path.currentExcitVal} label="Current excitation value" />
+      <Form.NumericField
+        path={path.currentExcitVal}
+        label="Current excitation value"
+        inputProps={AMPS}
+      />
     </>
   ),
   ai_pressure_bridge_polynomial: ({ path }) => (
@@ -756,12 +822,17 @@ const CHANNEL_FORMS: { [K in AIChannelType]: FC<FormProps<K>> } = {
       <Form.NumericField
         path={path.nominalBridgeResistance}
         label="Nominal bridge resistance"
+        inputProps={OHMS}
       />
       <ExcitSourceField
         path={path.voltageExcitSource}
         label="Voltage excitation source"
       />
-      <Form.NumericField path={path.voltageExcitVal} label="Voltage excitation value" />
+      <Form.NumericField
+        path={path.voltageExcitVal}
+        label="Voltage excitation value"
+        inputProps={VOLTS}
+      />
       <PressureUnitsField path={path.physicalUnits} label="Physical units" />
       <ElectricalUnitsField path={path.electricalUnits} />
       <Task.CoefficientsField path={path.forwardCoeffs} label="Forward coefficients" />
@@ -776,10 +847,15 @@ const CHANNEL_FORMS: { [K in AIChannelType]: FC<FormProps<K>> } = {
         path={path.voltageExcitSource}
         label="Voltage excitation source"
       />
-      <Form.NumericField path={path.voltageExcitVal} label="Voltage excitation value" />
+      <Form.NumericField
+        path={path.voltageExcitVal}
+        label="Voltage excitation value"
+        inputProps={VOLTS}
+      />
       <Form.NumericField
         path={path.nominalBridgeResistance}
         label="Nominal bridge resistance"
+        inputProps={OHMS}
       />
       <PressureUnitsField path={path.physicalUnits} label="Physical units" />
       <ElectricalUnitsField path={path.electricalUnits} />
@@ -792,12 +868,17 @@ const CHANNEL_FORMS: { [K in AIChannelType]: FC<FormProps<K>> } = {
       <Form.NumericField
         path={path.nominalBridgeResistance}
         label="Nominal bridge resistance"
+        inputProps={OHMS}
       />
       <ExcitSourceField
         path={path.voltageExcitSource}
         label="Voltage excitation source"
       />
-      <Form.NumericField path={path.voltageExcitVal} label="Voltage excitation value" />
+      <Form.NumericField
+        path={path.voltageExcitVal}
+        label="Voltage excitation value"
+        inputProps={VOLTS}
+      />
       <PressureUnitsField path={path.physicalUnits} label="Physical units" />
       <ElectricalUnitsField path={path.electricalUnits} />
       <Form.NumericField path={path.firstPhysicalVal} label="Physical value one" />
@@ -813,7 +894,11 @@ const CHANNEL_FORMS: { [K in AIChannelType]: FC<FormProps<K>> } = {
         path={path.currentExcitSource}
         label="Current excitation source"
       />
-      <Form.NumericField path={path.currentExcitVal} label="Current excitation value" />
+      <Form.NumericField
+        path={path.currentExcitVal}
+        label="Current excitation value"
+        inputProps={AMPS}
+      />
     </>
   ),
   ai_rtd: ({ path }) => (
@@ -825,8 +910,12 @@ const CHANNEL_FORMS: { [K in AIChannelType]: FC<FormProps<K>> } = {
         path={path.currentExcitSource}
         label="Current excitation source"
       />
-      <Form.NumericField path={path.currentExcitVal} label="Current excitation value" />
-      <Form.NumericField path={path.r0} label="R0 resistance" />
+      <Form.NumericField
+        path={path.currentExcitVal}
+        label="Current excitation value"
+        inputProps={AMPS}
+      />
+      <Form.NumericField path={path.r0} label="R0 resistance" inputProps={OHMS} />
     </>
   ),
   ai_strain_gauge: ({ path }) => (
@@ -839,24 +928,24 @@ const CHANNEL_FORMS: { [K in AIChannelType]: FC<FormProps<K>> } = {
       <Form.NumericField
         path={path.voltageExcitVal}
         label="Voltage excitation value"
-        inputProps={{ endContent: "V" }}
+        inputProps={{ endContent: "V", unit: "V" }}
       />
       <Form.NumericField path={path.gageFactor} label="Gage factor" />
       <Form.NumericField
         path={path.nominalGageResistance}
         label="Nominal gage resistance"
-        inputProps={{ endContent: "Ω" }}
+        inputProps={{ endContent: "Ω", unit: "Ω" }}
       />
       <Form.NumericField path={path.poissonRatio} label="Poisson's ratio" />
       <Form.NumericField
         path={path.leadWireResistance}
         label="Lead wire resistance"
-        inputProps={{ endContent: "Ω" }}
+        inputProps={{ endContent: "Ω", unit: "Ω" }}
       />
       <Form.NumericField
         path={path.initialBridgeVoltage}
         label="Initial bridge voltage"
-        inputProps={{ endContent: "V" }}
+        inputProps={{ endContent: "V", unit: "V" }}
       />
     </>
   ),
@@ -869,7 +958,11 @@ const CHANNEL_FORMS: { [K in AIChannelType]: FC<FormProps<K>> } = {
         path={path.currentExcitSource}
         label="Current excitation source"
       />
-      <Form.NumericField path={path.currentExcitVal} label="Current excitation value" />
+      <Form.NumericField
+        path={path.currentExcitVal}
+        label="Current excitation value"
+        inputProps={AMPS}
+      />
       <Form.NumericField path={path.a} label="Steinhart-Hart A" />
       <Form.NumericField path={path.b} label="Steinhart-Hart B" />
       <Form.NumericField path={path.c} label="Steinhart-Hart C" />
@@ -883,11 +976,15 @@ const CHANNEL_FORMS: { [K in AIChannelType]: FC<FormProps<K>> } = {
         path={path.voltageExcitSource}
         label="Voltage excitation source"
       />
-      <Form.NumericField path={path.voltageExcitVal} label="Voltage excitation value" />
+      <Form.NumericField
+        path={path.voltageExcitVal}
+        label="Voltage excitation value"
+        inputProps={VOLTS}
+      />
       <Form.NumericField path={path.a} label="Steinhart-Hart A" />
       <Form.NumericField path={path.b} label="Steinhart-Hart B" />
       <Form.NumericField path={path.c} label="Steinhart-Hart C" />
-      <Form.NumericField path={path.r1} label="Reference resistor" />
+      <Form.NumericField path={path.r1} label="Reference resistor" inputProps={OHMS} />
     </>
   ),
   ai_thermocouple: ThermocoupleForm,
@@ -898,12 +995,17 @@ const CHANNEL_FORMS: { [K in AIChannelType]: FC<FormProps<K>> } = {
       <Form.NumericField
         path={path.nominalBridgeResistance}
         label="Nominal bridge resistance"
+        inputProps={OHMS}
       />
       <ExcitSourceField
         path={path.voltageExcitSource}
         label="Voltage excitation source"
       />
-      <Form.NumericField path={path.voltageExcitVal} label="Voltage excitation value" />
+      <Form.NumericField
+        path={path.voltageExcitVal}
+        label="Voltage excitation value"
+        inputProps={VOLTS}
+      />
       <TorqueUnitsField path={path.physicalUnits} label="Physical units" />
       <ElectricalUnitsField path={path.electricalUnits} />
       <Task.CoefficientsField path={path.forwardCoeffs} label="Forward coefficients" />
@@ -917,12 +1019,17 @@ const CHANNEL_FORMS: { [K in AIChannelType]: FC<FormProps<K>> } = {
       <Form.NumericField
         path={path.nominalBridgeResistance}
         label="Nominal bridge resistance"
+        inputProps={OHMS}
       />
       <ExcitSourceField
         path={path.voltageExcitSource}
         label="Voltage excitation source"
       />
-      <Form.NumericField path={path.voltageExcitVal} label="Voltage excitation value" />
+      <Form.NumericField
+        path={path.voltageExcitVal}
+        label="Voltage excitation value"
+        inputProps={VOLTS}
+      />
       <TorqueUnitsField path={path.physicalUnits} label="Physical units" />
       <ElectricalUnitsField path={path.electricalUnits} />
     </>
@@ -934,12 +1041,17 @@ const CHANNEL_FORMS: { [K in AIChannelType]: FC<FormProps<K>> } = {
       <Form.NumericField
         path={path.nominalBridgeResistance}
         label="Nominal bridge resistance"
+        inputProps={OHMS}
       />
       <ExcitSourceField
         path={path.voltageExcitSource}
         label="Voltage excitation source"
       />
-      <Form.NumericField path={path.voltageExcitVal} label="Voltage excitation value" />
+      <Form.NumericField
+        path={path.voltageExcitVal}
+        label="Voltage excitation value"
+        inputProps={VOLTS}
+      />
       <TorqueUnitsField path={path.physicalUnits} label="Physical units" />
       <ElectricalUnitsField path={path.electricalUnits} />
       <Form.NumericField path={path.firstPhysicalVal} label="Physical value one" />
@@ -974,7 +1086,11 @@ const CHANNEL_FORMS: { [K in AIChannelType]: FC<FormProps<K>> } = {
         path={path.currentExcitSource}
         label="Current excitation source"
       />
-      <Form.NumericField path={path.currentExcitVal} label="Current excitation value" />
+      <Form.NumericField
+        path={path.currentExcitVal}
+        label="Current excitation value"
+        inputProps={AMPS}
+      />
     </>
   ),
   ai_voltage: ({ path }) => <TerminalConfigField path={path} />,
@@ -987,7 +1103,11 @@ const CHANNEL_FORMS: { [K in AIChannelType]: FC<FormProps<K>> } = {
         path={path.voltageExcitSource}
         label="Voltage excitation source"
       />
-      <Form.NumericField path={path.voltageExcitVal} label="Voltage excitation value" />
+      <Form.NumericField
+        path={path.voltageExcitVal}
+        label="Voltage excitation value"
+        inputProps={VOLTS}
+      />
       <Form.CheckboxField
         path={path.scaledByExcitation}
         label="Use excitation for scaling"

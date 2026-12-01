@@ -24,7 +24,7 @@ import {
 
 const MaxVoltageField = PForm.buildNumericField({
   fieldProps: { label: "Max voltage" },
-  inputProps: { endContent: "V" },
+  inputProps: { endContent: "V", unit: "V" },
 });
 
 const ThermocoupleTypeField = PForm.buildSelectField<ThermocoupleType>({
