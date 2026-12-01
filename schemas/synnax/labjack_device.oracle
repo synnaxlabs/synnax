@@ -436,12 +436,9 @@ Device struct {
         @include
     }
     model             Model        {
-        @doc value         """
-            is the model of the device. It selects the ports the device has.
-        """
+        @doc value "is the model of the device. It selects the ports the device has."
         @filter
         @patch
-        @validate required
     }
     ports             Ports        {
         @doc value "holds the channel maps and the accessories of the device's model."

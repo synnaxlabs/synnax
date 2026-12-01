@@ -327,60 +327,6 @@ var _ = Describe("Status", Ordered, func() {
 			})
 		})
 
-		Describe("AddLabels", func() {
-			It("Should add labels to a status", func(ctx SpecContext) {
-				a, b := createLabel(ctx, "A"), createLabel(ctx, "B")
-				s := newStatus("set-labels-key")
-				s.Labels = []label.Key{a}
-				Expect(w.Set(ctx, &s)).To(Succeed())
-				Expect(w.AddLabels(ctx, "set-labels-key", []label.Key{b})).
-					To(Succeed())
-				Expect(retrieve(ctx, "set-labels-key").Labels).To(ConsistOf(a, b))
-			})
-			It(
-				"Should return a not found error for a missing status",
-				func(ctx SpecContext) {
-					Expect(w.AddLabels(ctx, "missing-key", nil)).
-						To(MatchError(query.ErrNotFound))
-				},
-			)
-		})
-
-		Describe("ReplaceLabels", func() {
-			It("Should replace the labels of a status", func(ctx SpecContext) {
-				a, b := createLabel(ctx, "A"), createLabel(ctx, "B")
-				s := newStatus("replace-labels-key")
-				s.Labels = []label.Key{a}
-				Expect(w.Set(ctx, &s)).To(Succeed())
-				Expect(w.ReplaceLabels(ctx, "replace-labels-key", []label.Key{b})).
-					To(Succeed())
-				Expect(
-					retrieve(ctx, "replace-labels-key").Labels,
-				).To(Equal([]label.Key{b}))
-			})
-			It(
-				"Should return a not found error for a missing status",
-				func(ctx SpecContext) {
-					Expect(w.ReplaceLabels(ctx, "missing-key", nil)).
-						To(MatchError(query.ErrNotFound))
-				},
-			)
-		})
-
-		Describe("RemoveLabels", func() {
-			It("Should remove labels from a status", func(ctx SpecContext) {
-				a, b := createLabel(ctx, "A"), createLabel(ctx, "B")
-				s := newStatus("remove-labels-key")
-				s.Labels = []label.Key{a, b}
-				Expect(w.Set(ctx, &s)).To(Succeed())
-				Expect(w.RemoveLabels(ctx, "remove-labels-key", []label.Key{a})).
-					To(Succeed())
-				Expect(
-					retrieve(ctx, "remove-labels-key").Labels,
-				).To(Equal([]label.Key{b}))
-			})
-		})
-
 		Describe("RenameOwned", func() {
 			It("Should rename the status an owner holds", func(ctx SpecContext) {
 				owner := createRack(ctx, 4)
@@ -1201,11 +1147,7 @@ var _ = Describe("Status", Ordered, func() {
 					wg.Go(func() {
 						defer GinkgoRecover()
 						Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-							return svc.NewWriter(tx).AddLabels(
-								ctx,
-								s.Key,
-								[]label.Key{l},
-							)
+							return svc.NewWriter(tx).Apply(ctx, s.Key, insertLabel(l))
 						})).To(Succeed())
 					})
 				}
@@ -1301,3 +1243,11 @@ var _ = Describe("Status", Ordered, func() {
 		})
 	})
 })
+
+// insertLabel returns the action that adds the label to a status.
+func insertLabel(l label.Key) status.Action {
+	return status.NewInsertAction(status.InsertPayload{
+		Path:  []string{"labels"},
+		Value: l.String(),
+	})
+}

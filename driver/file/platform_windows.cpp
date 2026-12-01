@@ -12,13 +12,14 @@
 #include <string>
 #include <vector>
 
+// file.h comes before shlobj.h, which defines `interface` as a macro.
+#include "driver/file/file.h"
+
 // clang-format off
 // shlobj.h must be included after windows.h.
 #include <windows.h>
 #include <shlobj.h>
 // clang-format on
-
-#include "driver/file/file.h"
 
 namespace driver::file {
 std::vector<std::filesystem::path> roots() {
