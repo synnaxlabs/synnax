@@ -75,4 +75,25 @@ var _ = Describe("Skip check under the claim lock", func() {
 		).To(BeZero())
 		Expect(w.Close()).To(Succeed())
 	})
+
+	It("Should skip a write of a virtual channel when skip turns true under the "+
+		"claim lock", func(ctx SpecContext) {
+		db := mustOpenDBOnFS(ctx, xfs.NewMem())
+		key := GenerateChannelKey()
+		Expect(db.CreateChannel(ctx, cesium.Channel{
+			Key: key, Virtual: true, DataType: telem.Int64T,
+		})).To(Succeed())
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{key},
+			Start:    10 * telem.SecondTS,
+		}))
+		written, skipped := MustSucceed2(w.Write(
+			ctx,
+			telem.UnaryFrame(key, telem.NewSeriesV[int64](1, 2)),
+			flips(),
+		))
+		Expect(skipped).To(BeTrue())
+		Expect(written.Count()).To(BeZero())
+		Expect(w.Close()).To(Succeed())
+	})
 })
