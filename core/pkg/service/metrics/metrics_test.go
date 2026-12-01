@@ -343,7 +343,7 @@ var _ = Describe("Metrics", func() {
 					ticks <- time.Time{}
 				}
 				Expect(svc.Close()).To(Succeed())
-				Expect(errs).To(Receive(BeNil()))
+				Eventually(errs).Should(Receive(BeNil()))
 				Expect(
 					MustSucceed(dist.Storage.TS.Read(ctx, tr, uint32(idx.Key()))).Len(),
 				).
