@@ -61,7 +61,7 @@ var _ = Describe("Counter", Ordered, func() {
 			var c *kv.AtomicInt64Counter
 			BeforeAll(func(ctx SpecContext) {
 				ShouldNotLeakGoroutines()
-				c = MustSucceed(kv.NewCounter(ctx, db, []byte("test")))
+				c = MustSucceed(kv.NewCounter(db, []byte("test")))
 			})
 			It("Should create a counter with a starting value of 0", func() {
 				Expect(c.Value()).To(Equal(int64(0)))
@@ -75,21 +75,21 @@ var _ = Describe("Counter", Ordered, func() {
 		})
 		Context("Existing Counter", func() {
 			It("Should load the value of the existing counter", func(ctx SpecContext) {
-				c := MustSucceed(kv.NewCounter(ctx, db, []byte("test-two")))
+				c := MustSucceed(kv.NewCounter(db, []byte("test-two")))
 				Expect(c.Value()).To(Equal(int64(0)))
 				Expect(c.Add(ctx, 10)).To(Equal(int64(10)))
 				Expect(c.Add(ctx, 10)).To(Equal(int64(20)))
-				cTwo := MustSucceed(kv.NewCounter(ctx, db, []byte("test-two")))
+				cTwo := MustSucceed(kv.NewCounter(db, []byte("test-two")))
 				Expect(cTwo.Value()).To(Equal(int64(20)))
 			})
 		})
 		Describe("Value", func() {
 			It("Should return zero for a newly opened counter", func(ctx SpecContext) {
-				c := MustSucceed(kv.NewCounter(ctx, db, []byte("value-fresh")))
+				c := MustSucceed(kv.NewCounter(db, []byte("value-fresh")))
 				Expect(c.Value()).To(Equal(int64(0)))
 			})
 			It("Should reflect the latest value after Add", func(ctx SpecContext) {
-				c := MustSucceed(kv.NewCounter(ctx, db, []byte("value-add")))
+				c := MustSucceed(kv.NewCounter(db, []byte("value-add")))
 				Expect(c.Add(ctx, 7)).To(Equal(int64(7)))
 				Expect(c.Value()).To(Equal(int64(7)))
 				Expect(c.Add(ctx, -3)).To(Equal(int64(4)))
@@ -102,7 +102,7 @@ var _ = Describe("Counter", Ordered, func() {
 				func(ctx SpecContext) {
 					key := []byte("failed-add")
 					w := &failingWriter{ReadWriter: db}
-					c := MustSucceed(kv.NewCounter(ctx, w, key))
+					c := MustSucceed(kv.NewCounter(w, key))
 					Expect(c.Add(ctx, 5)).To(Equal(int64(5)))
 					setErr := errors.New("set failed")
 					w.err = setErr
@@ -110,7 +110,7 @@ var _ = Describe("Counter", Ordered, func() {
 					Expect(c.Value()).To(Equal(int64(5)))
 					w.err = nil
 					Expect(c.Add(ctx, 1)).To(Equal(int64(6)))
-					reopened := MustSucceed(kv.NewCounter(ctx, db, key))
+					reopened := MustSucceed(kv.NewCounter(db, key))
 					Expect(reopened.Value()).To(Equal(int64(6)))
 				},
 			)
@@ -123,7 +123,7 @@ var _ = Describe("Counter", Ordered, func() {
 					blocked:    make(chan struct{}),
 					release:    make(chan struct{}),
 				}
-				c := MustSucceed(kv.NewCounter(ctx, w, key))
+				c := MustSucceed(kv.NewCounter(w, key))
 				firstDone := make(chan int64, 1)
 				go func() {
 					defer GinkgoRecover()
@@ -139,7 +139,7 @@ var _ = Describe("Counter", Ordered, func() {
 				close(w.release)
 				Eventually(firstDone).Should(Receive(Equal(int64(1))))
 				Eventually(secondDone).Should(Receive(Equal(int64(2))))
-				reopened := MustSucceed(kv.NewCounter(ctx, db, key))
+				reopened := MustSucceed(kv.NewCounter(db, key))
 				Expect(reopened.Value()).To(Equal(int64(2)))
 			})
 		})

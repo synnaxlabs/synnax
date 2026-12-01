@@ -34,7 +34,7 @@ type counter struct {
 }
 
 func newCounter(ctx context.Context, db kv.ReadWriter, key []byte) (*counter, error) {
-	ctr, err := kv.NewCounter(ctx, db, key)
+	ctr, err := kv.NewCounter(db, key)
 	if err != nil {
 		return nil, err
 	}

@@ -33,9 +33,7 @@ type AtomicInt64Counter struct {
 // NewCounter opens or creates a persisted counter at the given key. If the counter
 // value is found in storage, sets its internal state. If the counter value is not found
 // in storage, sets the value to 0.
-func NewCounter(
-	ctx context.Context, db ReadWriter, key []byte,
-) (*AtomicInt64Counter, error) {
+func NewCounter(db ReadWriter, key []byte) (*AtomicInt64Counter, error) {
 	c := &AtomicInt64Counter{db: db, key: key}
 	b, closer, err := db.Get(key)
 	if err != nil {
