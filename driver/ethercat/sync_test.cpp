@@ -13,9 +13,11 @@
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/status/types.gen.h"
 #include "client/cpp/synnax.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/filter/field.h"
+#include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/common/sync.h"
@@ -220,9 +222,9 @@ TEST(Sync, KeepsBusOrderOnMasterRescan) {
     ASSERT_EQ(got.slaves, order);
 }
 
-/// @brief it should move a slave that another rack stopped reporting to the rack of the
-/// scan, matched by serial number.
-TEST(Sync, MovesSlaveFromOtherRack) {
+/// @brief it should store a slave of its own when another rack holds a slave with the
+/// same serial number, as on hardware with a fixed serial number.
+TEST(Sync, StoresSameSerialSlaveOnEachRack) {
     auto env = create_env();
     synnax::rack::Rack other{.name = "ethercat_store_other_rack"};
     ASSERT_NIL(env.client->racks.create(other));
@@ -241,16 +243,20 @@ TEST(Sync, MovesSlaveFromOtherRack) {
     auto elsewhere = found_slave(m, env.serial);
     elsewhere.rack = other.key;
     ASSERT_NIL(env.client->ethercat.slaves.create(elsewhere));
-    // The first scan only notes the status that the other rack reported.
     ASSERT_NIL(slaves.sync({found_slave(m, env.serial)}));
-    ASSERT_NIL(slaves.sync({found_slave(m, env.serial)}));
+    const auto here = ASSERT_NIL_P(env.client->ethercat.slaves.retrieve(
+        synnax::ethercat::slave::Where{.serial = env.serial, .rack = env.rack.key},
+        x::filter::one,
+        {.include_status = true}
+    ));
+    ASSERT_NE(here.key, elsewhere.key);
+    ASSERT_EQ(here.status.value().message, "Device present");
     const auto got = ASSERT_NIL_P(env.client->ethercat.slaves.retrieve(elsewhere.key));
-    ASSERT_EQ(got.rack, env.rack.key);
+    ASSERT_EQ(got.rack, other.key);
 }
 
-/// @brief it should prefer the row on the rack of the scan when two rows hold the same
-/// slave.
-TEST(Sync, PrefersSlaveRowOnScanRack) {
+/// @brief it should find no slave with the serial number of a slave on another rack.
+TEST(Sync, FindsSlaveOnlyOnScanRack) {
     auto env = create_env();
     synnax::rack::Rack other{.name = "ethercat_store_other_rack"};
     ASSERT_NIL(env.client->racks.create(other));
@@ -260,14 +266,12 @@ TEST(Sync, PrefersSlaveRowOnScanRack) {
         ""
     );
     const auto m = sync_master(env, masters);
-    auto here = found_slave(m, env.serial);
     auto elsewhere = found_slave(m, env.serial);
     elsewhere.rack = other.key;
-    ASSERT_NIL(env.client->ethercat.slaves.create(here));
     ASSERT_NIL(env.client->ethercat.slaves.create(elsewhere));
     SlaveStore store(env.client);
     const auto got = ASSERT_NIL_P(store.find(found_slave(m, env.serial)));
-    ASSERT_EQ(got.value().key, here.key);
+    ASSERT_FALSE(got.has_value());
 }
 
 /// @brief it should store each of two slaves on one bus that share a serial number.
@@ -291,5 +295,54 @@ TEST(Sync, KeepsSlavesWithRepeatedSerial) {
         synnax::ethercat::slave::Where{.master = m.key}
     ));
     ASSERT_EQ(stored.size(), 2U);
+    for (const auto &s: stored)
+        ASSERT_EQ(s.serial, env.serial);
+}
+
+/// @brief it should keep the stored PDOs and set a warning when a rescan finds PDOs
+/// that leave out an entry that a binding addresses.
+TEST(Sync, KeepsBoundPDOsOnRescan) {
+    auto env = create_env();
+    common::Sync<MasterResource> masters(
+        std::make_unique<MasterStore>(env.client),
+        env.rack.key,
+        ""
+    );
+    common::Sync<SlaveResource> slaves(
+        std::make_unique<SlaveStore>(env.client),
+        env.rack.key,
+        ""
+    );
+    const auto m = sync_master(env, masters);
+    const synnax::ethercat::slave::InputEntry bound{
+        synnax::ethercat::slave::PDOEntry{
+            .name = "Value",
+            .index = 0x6000,
+            .sub_index = 1,
+            .bit_length = 16,
+            .data_type = x::telem::UINT16_T,
+        },
+        0x1A00,
+    };
+    auto created = found_slave(m, env.serial);
+    created.pdos.inputs = {bound};
+    created.read_bindings = {{.index = 0x6000, .sub_index = 1, .channel = 7}};
+    ASSERT_NIL(env.client->ethercat.slaves.create(created));
+    const auto stored = ASSERT_NIL_P(env.client->ethercat.slaves.retrieve(
+        synnax::ethercat::slave::Where{.master = m.key}
+    ));
+    std::vector found{found_slave(m, env.serial)};
+    found[0].revision = 2;
+    assign_bus_keys(found, m, stored, found);
+    keep_bound_pdos(found, stored);
+    ASSERT_NIL(slaves.sync(found));
+    const auto got = ASSERT_NIL_P(
+        env.client->ethercat.slaves.retrieve(created.key, {.include_status = true})
+    );
+    ASSERT_EQ(got.revision, 2U);
+    ASSERT_EQ(got.pdos.inputs.size(), 1U);
+    ASSERT_EQ(got.read_bindings.size(), 1U);
+    ASSERT_EQ(got.status.value().variant, synnax::status::VARIANT_WARNING);
+    ASSERT_EQ(got.status.value().message, "PDO map changed");
 }
 }

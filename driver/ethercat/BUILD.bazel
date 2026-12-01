@@ -46,6 +46,7 @@ cc_library(
         "//client/cpp:synnax",
         "//client/cpp/ethercat/master",
         "//client/cpp/ethercat/slave",
+        "//client/cpp/status",
         "//driver/common",
         "//x/cpp/errors",
         "//x/cpp/json",
@@ -60,6 +61,8 @@ cc_test(
     srcs = ["store_test.cpp"],
     deps = [
         ":store",
+        "//client/cpp/status",
+        "//x/cpp/telem",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],
@@ -71,9 +74,11 @@ cc_test(
     tags = ["requires-core"],
     deps = [
         ":store",
+        "//client/cpp/status",
         "//client/cpp/testutil",
         "//driver/common",
         "//x/cpp/filter",
+        "//x/cpp/telem",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],

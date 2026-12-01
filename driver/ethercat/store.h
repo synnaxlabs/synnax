@@ -19,6 +19,7 @@
 
 #include "client/cpp/ethercat/master/master.h"
 #include "client/cpp/ethercat/slave/slave.h"
+#include "client/cpp/status/types.gen.h"
 #include "client/cpp/synnax.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/patch/types.gen.h"
@@ -87,16 +88,17 @@ std::vector<x::patch::Set> identity_sets(const D &stored, const D &merged) {
     return common::diff_sets(identity(stored).to_json(), identity(merged).to_json());
 }
 
-/// @brief gives a key to each found slave that matches by bus position, and sets its
-/// serial number to 0 so that match_key and find use the key. A slave matches by bus
-/// position when it has no serial number, when its serial number repeats among the
-/// found slaves of its model on the rack, as on hardware with a fixed serial number, or
-/// when its bus position holds a stored slave of its model with no serial number and no
-/// stored slave has its serial number. It takes the key of a stored slave of its model
-/// with no serial number or with its own: first the one at its bus position, then one
-/// that no position claimed, and a new key when none is left. found holds the slaves of
-/// one master in bus order, stored_slaves the stored slaves of that master, and rack
-/// the found slaves of every master on the rack, before any of them got keys.
+/// @brief gives a key to each found slave that matches by bus position, and to each
+/// found slave whose serial number a stored slave holds, so that match_key and find
+/// use the key. A slave matches by bus position when it has no serial number, when its
+/// serial number repeats among the found slaves of its model on the rack or among the
+/// stored slaves, as on hardware with a fixed serial number, or when its bus position
+/// holds a stored slave of its model with no serial number and no stored slave has its
+/// serial number. It takes the key of a stored slave of its model with no serial number
+/// or with its own: first the one at its bus position, then one that no position
+/// claimed, and a new key when none is left. found holds the slaves of one master in
+/// bus order, stored_slaves the stored slaves of that master, and rack the found slaves
+/// of every master on the rack.
 inline void assign_bus_keys(
     std::vector<SlaveResource> &found,
     const MasterResource &stored,
@@ -118,10 +120,12 @@ inline void assign_bus_keys(
     const auto by_position = [&](const std::size_t pos) {
         const auto &s = found[pos];
         if (s.serial == 0) return true;
-        const auto repeats = std::ranges::count_if(rack, [&](const auto &o) {
-            return same_serial(o, s);
-        });
-        if (repeats > 1) return true;
+        const auto repeats = [&](const std::vector<SlaveResource> &slaves) {
+            return std::ranges::count_if(slaves, [&](const auto &o) {
+                       return same_serial(o, s);
+                   }) > 1;
+        };
+        if (repeats(rack) || repeats(stored_slaves)) return true;
         const auto at = stored_at(pos);
         return at != stored_slaves.end() && at->serial == 0 && same_model(*at, s) &&
                std::ranges::none_of(stored_slaves, [&](const auto &st) {
@@ -133,12 +137,16 @@ inline void assign_bus_keys(
         return same_model(st, s) && (st.serial == 0 || st.serial == s.serial) &&
                std::ranges::find(claimed, st.key) == claimed.end();
     };
-    std::vector<SlaveResource *> keyed;
     std::vector<SlaveResource *> unmatched;
     for (std::size_t pos = 0; pos < found.size(); pos++) {
-        if (!by_position(pos)) continue;
         auto &s = found[pos];
-        keyed.push_back(&s);
+        if (!by_position(pos)) {
+            const auto it = std::ranges::find_if(stored_slaves, [&](const auto &st) {
+                return same_serial(st, s);
+            });
+            if (it != stored_slaves.end()) s.key = it->key;
+            continue;
+        }
         const auto at = stored_at(pos);
         if (at == stored_slaves.end() || !available(*at, s)) {
             unmatched.push_back(&s);
@@ -158,21 +166,53 @@ inline void assign_bus_keys(
         s->key = it->key;
         claimed.push_back(it->key);
     }
-    for (auto *s: keyed)
-        s->serial = 0;
 }
 
-/// @brief returns the row on the rack of found, or else the most recently reported
-/// one. Two Drivers that first find the same hardware in one scan window can each
-/// create it.
+/// @brief keeps the stored PDOs of each found slave whose new PDOs leave out an entry
+/// that a read or write binding of its stored slave addresses, and gives that slave a
+/// warning status. The Core refuses a binding to an entry that the slave lacks. Call
+/// it after assign_bus_keys, which sets the keys it matches by.
+inline void keep_bound_pdos(
+    std::vector<SlaveResource> &found,
+    const std::vector<SlaveResource> &stored_slaves
+) {
+    const auto holds = [](const auto &entries, const auto &binding) {
+        return std::ranges::any_of(entries, [&](const auto &e) {
+            return e.index == binding.index && e.sub_index == binding.sub_index;
+        });
+    };
+    const auto drops = [&](const SlaveResource &s, const SlaveResource &st) {
+        return std::ranges::any_of(
+                   st.read_bindings,
+                   [&](const auto &b) { return !holds(s.pdos.inputs, b); }
+               ) ||
+               std::ranges::any_of(st.write_bindings, [&](const auto &b) {
+                   return !holds(s.pdos.outputs, b);
+               });
+    };
+    for (auto &s: found) {
+        if (s.key.is_nil()) continue;
+        const auto st = std::ranges::find_if(stored_slaves, [&](const auto &o) {
+            return o.key == s.key;
+        });
+        if (st == stored_slaves.end() || !drops(s, *st)) continue;
+        s.pdos = st->pdos;
+        auto &status = s.status.emplace();
+        status.variant = synnax::status::VARIANT_WARNING;
+        status.message = "PDO map changed";
+        status.description = "The slave no longer has PDO entries that its channels "
+                             "use. Reconfigure the slave to use its new PDO map.";
+    }
+}
+
+/// @brief returns the most recently reported row. Two Drivers that first find the same
+/// hardware in one scan window can each create it.
 template<typename D>
-D pick(std::vector<D> matches, const D &found) {
+D pick(std::vector<D> matches) {
     const auto reported = [](const D &d) {
         return d.status.has_value() ? d.status->time : x::telem::TimeStamp(0);
     };
     const auto it = std::ranges::max_element(matches, [&](const D &a, const D &b) {
-        if ((a.rack == found.rack) != (b.rack == found.rack))
-            return b.rack == found.rack;
         return reported(a) < reported(b);
     });
     return std::move(*it);
@@ -218,7 +258,7 @@ public:
             {.include_status = true}
         );
         if (err || matches.empty()) return {std::nullopt, err};
-        return {pick(std::move(matches), found), x::errors::NIL};
+        return {pick(std::move(matches)), x::errors::NIL};
     }
 
     x::errors::Error create(std::vector<MasterResource> &created) override {
@@ -265,8 +305,8 @@ public:
 };
 
 /// @brief stores EtherCAT slaves in a Core. It matches a found slave to a stored one
-/// by serial number, vendor ID, and product code. A slave with no serial number
-/// matches by key, which assign_bus_keys sets from its bus position.
+/// on its rack by key when assign_bus_keys set one, and else by serial number, vendor
+/// ID, and product code.
 class SlaveStore final : public common::Store<SlaveResource> {
     std::shared_ptr<synnax::Synnax> client;
 
@@ -279,7 +319,7 @@ public:
         client(std::move(client)) {}
 
     [[nodiscard]] std::string match_key(const SlaveResource &s) const override {
-        if (s.serial == 0) return s.key.to_string();
+        if (!s.key.is_nil()) return s.key.to_string();
         return std::format("{}:{}:{}", s.vendor_id, s.product_code, s.serial);
     }
 
@@ -299,16 +339,17 @@ public:
     std::pair<std::optional<SlaveResource>, x::errors::Error>
     find(const SlaveResource &found) override {
         synnax::ethercat::slave::Where where;
-        if (found.serial == 0)
+        if (!found.key.is_nil())
             where.key = found.key;
         else {
             where.serial = found.serial;
             where.vendor_id = found.vendor_id;
             where.product_code = found.product_code;
+            where.rack = found.rack;
         }
         auto [matches, err] = this->slaves().retrieve(where, {.include_status = true});
         if (err || matches.empty()) return {std::nullopt, err};
-        return {pick(std::move(matches), found), x::errors::NIL};
+        return {pick(std::move(matches)), x::errors::NIL};
     }
 
     x::errors::Error create(std::vector<SlaveResource> &created) override {

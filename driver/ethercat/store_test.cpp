@@ -13,6 +13,8 @@
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/status/types.gen.h"
+#include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/ethercat/store.h"
@@ -21,6 +23,20 @@ namespace driver::ethercat {
 namespace {
 SlaveResource zero_serial(const std::uint32_t product_code) {
     return {.vendor_id = 2, .product_code = product_code};
+}
+
+synnax::ethercat::slave::PDOEntry entry(const std::uint8_t sub_index) {
+    return {
+        .name = "Value",
+        .index = 0x6000,
+        .sub_index = sub_index,
+        .bit_length = 16,
+        .data_type = x::telem::UINT16_T,
+    };
+}
+
+synnax::ethercat::slave::InputEntry input(const std::uint8_t sub_index) {
+    return {entry(sub_index), 0x1A00};
 }
 }
 
@@ -56,12 +72,12 @@ TEST(Store, MasterMatchKey) {
     ASSERT_NE(store.match_key(a), store.match_key(b));
 }
 
-/// @brief it should match a slave with a serial number by vendor, product, and serial.
+/// @brief it should match a slave by its key when it has one, and else by vendor,
+/// product, and serial.
 TEST(Store, SlaveMatchKey) {
     const SlaveStore store(nullptr);
     SlaveResource s{.serial = 9, .vendor_id = 2, .product_code = 5};
     ASSERT_EQ(store.match_key(s), "2:5:9");
-    s.serial = 0;
     s.key = x::uuid::create();
     ASSERT_EQ(store.match_key(s), s.key.to_string());
 }
@@ -94,8 +110,9 @@ TEST(Store, AssignBusKeysCreatesNewKey) {
     ASSERT_NE(found[0].key, found[1].key);
 }
 
-/// @brief it should leave the key of a slave with a serial number unset.
-TEST(Store, AssignBusKeysSkipsSerial) {
+/// @brief it should leave the key of a slave with a serial number that no stored slave
+/// holds unset.
+TEST(Store, AssignBusKeysSkipsNewSerial) {
     std::vector found{SlaveResource{.serial = 4}};
     assign_bus_keys(found, MasterResource{}, {}, found);
     ASSERT_TRUE(found[0].key.is_nil());
@@ -187,8 +204,8 @@ TEST(Store, AssignBusKeysKeysRepeatedSerials) {
     ASSERT_EQ(found[0].key, stored_slave.key);
     ASSERT_FALSE(found[1].key.is_nil());
     ASSERT_NE(found[1].key, stored_slave.key);
-    ASSERT_EQ(found[0].serial, 0U);
-    ASSERT_EQ(found[1].serial, 0U);
+    ASSERT_EQ(found[0].serial, 9U);
+    ASSERT_EQ(found[1].serial, 9U);
     const SlaveStore store(nullptr);
     ASSERT_NE(store.match_key(found[0]), store.match_key(found[1]));
 }
@@ -202,8 +219,8 @@ TEST(Store, AssignBusKeysKeysSerialsRepeatedAcrossMasters) {
     const std::vector rack{repeated, repeated};
     assign_bus_keys(first, MasterResource{}, {}, rack);
     assign_bus_keys(second, MasterResource{}, {}, rack);
-    ASSERT_EQ(first[0].serial, 0U);
-    ASSERT_EQ(second[0].serial, 0U);
+    ASSERT_EQ(first[0].serial, 9U);
+    ASSERT_EQ(second[0].serial, 9U);
     const SlaveStore store(nullptr);
     ASSERT_NE(store.match_key(first[0]), store.match_key(second[0]));
 }
@@ -217,12 +234,12 @@ TEST(Store, AssignBusKeysKeepsSlaveWhoseSerialStopsRepeating) {
     std::vector found{SlaveResource{.serial = 9, .vendor_id = 2, .product_code = 5}};
     assign_bus_keys(found, stored, {stored_slave}, found);
     ASSERT_EQ(found[0].key, stored_slave.key);
-    ASSERT_EQ(found[0].serial, 0U);
+    ASSERT_EQ(found[0].serial, 9U);
 }
 
-/// @brief it should leave a unique serial number to match by serial when a stored
-/// slave holds it.
-TEST(Store, AssignBusKeysKeepsStoredSerialMatch) {
+/// @brief it should give a slave with a unique serial number the key of the stored
+/// slave that holds it, before the stored slave at its bus position.
+TEST(Store, AssignBusKeysKeysStoredSerial) {
     auto at_position = zero_serial(5);
     at_position.key = x::uuid::create();
     auto by_serial = zero_serial(5);
@@ -231,7 +248,77 @@ TEST(Store, AssignBusKeysKeepsStoredSerialMatch) {
     const MasterResource stored{.slaves = {at_position.key}};
     std::vector found{SlaveResource{.serial = 9, .vendor_id = 2, .product_code = 5}};
     assign_bus_keys(found, stored, {at_position, by_serial}, found);
-    ASSERT_TRUE(found[0].key.is_nil());
+    ASSERT_EQ(found[0].key, by_serial.key);
     ASSERT_EQ(found[0].serial, 9U);
+}
+
+/// @brief it should give a slave whose serial number repeats among the stored slaves
+/// the key of the stored slave at its bus position, after the other slave left.
+TEST(Store, AssignBusKeysKeysSerialRepeatedInStore) {
+    const SlaveResource repeated{.serial = 9, .vendor_id = 2, .product_code = 5};
+    auto first = repeated;
+    first.key = x::uuid::create();
+    auto second = repeated;
+    second.key = x::uuid::create();
+    const MasterResource stored{.slaves = {first.key, second.key}};
+    std::vector found{zero_serial(1), repeated};
+    assign_bus_keys(found, stored, {first, second}, found);
+    ASSERT_EQ(found[1].key, second.key);
+    ASSERT_EQ(found[1].serial, 9U);
+}
+
+/// @brief it should keep the key of a slave keyed by bus position after it moves to
+/// another bus position and its serial number stops repeating.
+TEST(Store, AssignBusKeysKeysMovedSlave) {
+    const SlaveResource repeated{.serial = 9, .vendor_id = 2, .product_code = 5};
+    auto stored_slave = repeated;
+    stored_slave.key = x::uuid::create();
+    const MasterResource stored{.slaves = {stored_slave.key}};
+    std::vector found{zero_serial(1), repeated};
+    assign_bus_keys(found, stored, {stored_slave}, found);
+    ASSERT_EQ(found[1].key, stored_slave.key);
+    ASSERT_EQ(found[1].serial, 9U);
+}
+
+/// @brief it should keep the stored PDOs and set a warning when the found PDOs leave
+/// out an entry that a read binding addresses.
+TEST(Store, KeepBoundPDOsKeepsStoredPDOs) {
+    SlaveResource stored_slave{.key = x::uuid::create(), .name = "Thermocouples"};
+    stored_slave.pdos.inputs = {input(1), input(2)};
+    stored_slave.read_bindings = {{.index = 0x6000, .sub_index = 2, .channel = 7}};
+    SlaveResource changed{.key = stored_slave.key};
+    changed.pdos.inputs = {input(1)};
+    std::vector found{changed};
+    keep_bound_pdos(found, {stored_slave});
+    ASSERT_EQ(found[0].pdos.inputs.size(), 2U);
+    const auto &status = found[0].status.value();
+    ASSERT_EQ(status.variant, synnax::status::VARIANT_WARNING);
+    ASSERT_EQ(status.message, "PDO map changed");
+    ASSERT_FALSE(status.description.empty());
+}
+
+/// @brief it should keep the stored PDOs when the found PDOs leave out an entry that a
+/// write binding addresses.
+TEST(Store, KeepBoundPDOsChecksWriteBindings) {
+    SlaveResource stored_slave{.key = x::uuid::create()};
+    stored_slave.pdos.outputs = {{entry(1), 0x1600}};
+    stored_slave.write_bindings = {{.index = 0x6000, .sub_index = 1, .command = 8}};
+    std::vector found{SlaveResource{.key = stored_slave.key}};
+    keep_bound_pdos(found, {stored_slave});
+    ASSERT_EQ(found[0].pdos.outputs.size(), 1U);
+    ASSERT_TRUE(found[0].status.has_value());
+}
+
+/// @brief it should take the found PDOs when they keep every bound entry.
+TEST(Store, KeepBoundPDOsTakesNewPDOs) {
+    SlaveResource stored_slave{.key = x::uuid::create()};
+    stored_slave.pdos.inputs = {input(1), input(2)};
+    stored_slave.read_bindings = {{.index = 0x6000, .sub_index = 1, .channel = 7}};
+    SlaveResource changed{.key = stored_slave.key};
+    changed.pdos.inputs = {input(1)};
+    std::vector found{changed};
+    keep_bound_pdos(found, {stored_slave});
+    ASSERT_EQ(found[0].pdos.inputs.size(), 1U);
+    ASSERT_FALSE(found[0].status.has_value());
 }
 }
