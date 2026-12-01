@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v1 holds the frozen version 1 format of a stored channel. Its migrations set
+// channel groups and names, resolve name clashes, and rewrite calculation text after
+// renames.
 package v1
 
 import (
