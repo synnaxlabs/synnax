@@ -69,6 +69,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Channel:      channelSvc,
 		ChannelGraph: channelGraph,
 	}))
+	StartRun(framerSvc.Run)
 })
 
 // createIndex creates an index channel with a unique name.

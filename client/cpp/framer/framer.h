@@ -67,9 +67,9 @@ using WriterStream = freighter::
 using WriterClient = freighter::
     StreamClient<grpc::framer::WriterRequest, grpc::framer::WriterResponse>;
 
-const auto FRAMER_ERROR = x::errors::Error("framer");
-const x::errors::Error FRAMER_CLOSED = FRAMER_ERROR.sub("closed");
-const x::errors::Error WRITER_CLOSED = FRAMER_CLOSED.sub("writer");
+inline const auto FRAMER_ERROR = x::errors::Error("framer");
+inline const x::errors::Error FRAMER_CLOSED = FRAMER_ERROR.sub("closed");
+inline const x::errors::Error WRITER_CLOSED = FRAMER_CLOSED.sub("writer");
 
 /// @brief Bit positions for flags in the frame codec
 enum class FlagPosition : uint8_t {

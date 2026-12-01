@@ -77,6 +77,7 @@ var _ = Describe("Streamer", Ordered, func() {
 			Channel:      channelSvc,
 			ChannelGraph: channelGraph,
 		}))
+		StartRun(calc.Run)
 		streamerSvc = MustSucceed(streamer.NewService(streamer.ServiceConfig{
 			Framer:      node.Framer,
 			Channel:     channelSvc,

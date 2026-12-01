@@ -17,7 +17,12 @@ import {
   useRetrieveMultiple,
   useSave,
 } from "@/feature/ni/device/queries";
-import { INTEGRATION_KEY, MAKE, ZERO_PROPERTIES } from "@/feature/ni/device/types";
+import {
+  INTEGRATION_KEY,
+  MAKE,
+  SCHEMAS,
+  ZERO_PROPERTIES,
+} from "@/feature/ni/device/types";
 import { SCAN_TYPE } from "@/feature/ni/task/types";
 import { Device } from "@/platform/device";
 
@@ -27,6 +32,7 @@ const ICON = <Icon.Logo.NI />;
 export const ADAPTER = Device.createLegacyAdapter({
   make: MAKE,
   zeroProperties: ZERO_PROPERTIES,
+  schemas: SCHEMAS,
   suggestIdentifiers,
 });
 
@@ -35,7 +41,7 @@ const useConfigurable = (key: ni.device.Key): Device.Configurable => {
   return {
     key,
     name,
-    identifier,
+    identifier: identifier ?? "",
     location: alias,
     configured: identifier != null,
     suggestIdentifiers: (name) => suggestIdentifiers({ location: alias, name }),

@@ -7,13 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "schemas/synnax/certificate"
 import "schemas/synnax/channel"
 import "schemas/synnax/icd"
 import "schemas/synnax/rack"
 import "schemas/synnax/secret"
 import "schemas/synnax/status"
+import "schemas/synnax/tls"
 import "schemas/x/filter"
+import "schemas/x/net"
 import "schemas/x/patch"
 import "schemas/x/telem"
 
@@ -23,34 +24,6 @@ import "schemas/x/telem"
 
 Key = uuid {
     @doc value "uniquely identifies an MQTT broker."
-}
-
-Transport union on type {
-    tcp {
-        @doc value "connects over plain TCP."
-    }
-    tls {
-        ca_certificate                  certificate.Key? {
-            @doc value """
-                is the certificate authority that signs the certificate of the broker.
-                Absent trusts the system roots.
-            """
-        }
-        client_certificate              certificate.Key? {
-            @doc value """
-                is the certificate and private key that the Core presents to the broker.
-                Absent presents no certificate.
-            """
-        }
-        certificate_validation_disabled bool = false {
-            @doc value "is true when the Core accepts any broker certificate."
-        }
-
-        @doc value "connects over TLS."
-    }
-
-    @doc value  "is the transport that the Core connects to a broker over."
-    @go marshal
 }
 
 Auth union on type {
@@ -288,20 +261,14 @@ Broker struct {
         @search
         @validate required
     }
-    host          string         {
-        @doc value         "is the hostname or IP address of the broker."
-        @go validate       pattern "^$|^([A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?([.][A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?)*|[0-9A-Fa-f:.]*::[0-9A-Fa-f:.]*|([0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|([0-9A-Fa-f]{1,4}:){6}[0-9.]+)$" "Host must be a hostname or an IP address, with no scheme, port, or path"
-        @patch
-        @validate required
-    }
-    port          uint16?        {
-        @doc value    """
-            is the TCP port. Absent takes 1883, or 8883 when the transport is TLS.
+    address       net.Address    {
+        @doc value """
+            is the address of the broker. An address with no port takes 1883, or 8883
+            when the transport is TLS.
         """
         @patch
-        @validate min 1
     }
-    transport     Transport = tcp {
+    transport     tls.Transport = plaintext {
         @doc value "is the transport that the Core connects to the broker over."
         @patch
     }

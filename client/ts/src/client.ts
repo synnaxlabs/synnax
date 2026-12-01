@@ -325,6 +325,7 @@ export default class Synnax extends framer.Client {
   readonly mqtt: mqtt.Client;
   readonly ni: ni.Client;
   readonly opcua: opcua.Client;
+  readonly sift: sift.Client;
   readonly control: control.Client;
   readonly arcs: arc.Client;
   readonly views: view.Client;
@@ -497,8 +498,6 @@ export default class Synnax extends framer.Client {
       unary,
       cache,
       relabel: {
-        [ranger.TYPE_RESOURCE_ID.type]: (key, update) =>
-          this.ranges.relabel(key, update),
         [status.TYPE_RESOURCE_ID.type]: (key, update) =>
           this.statuses.relabel(key, update),
       },
@@ -564,6 +563,7 @@ export default class Synnax extends framer.Client {
     this.kafka = new kafka.Client({ unary, cache, statuses: this.statuses });
     this.labjack = new labjack.Client({ unary, cache, statuses: this.statuses });
     this.mqtt = new mqtt.Client({ unary, cache, statuses: this.statuses });
+    this.sift = new sift.Client({ unary, cache, statuses: this.statuses });
     this.ni = new ni.Client({ unary, cache, statuses: this.statuses });
     this.opcua = new opcua.Client({ unary, cache, statuses: this.statuses });
     this.arcs = new arc.Client({

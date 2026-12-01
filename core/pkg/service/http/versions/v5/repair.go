@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	http "github.com/synnaxlabs/x/http/versions/v0"
+	"github.com/synnaxlabs/x/telem"
 )
 
 // repairRequest drops the header and query parameter rows with no name, which the
@@ -60,9 +61,13 @@ func repairRequest(path *string, headers *[]http.Header, params *[]http.QueryPar
 	*path, *params = base, moved
 }
 
-// RepairReadConfig repairs the requests of each endpoint of c, which an older Core
-// may have stored before the header, query, and path rules.
+// maxReadRate is the highest polling rate that a read config may hold.
+const maxReadRate telem.Rate = 10000
+
+// RepairReadConfig repairs the requests of each endpoint of c and lowers its rate to
+// the maximum, which an older Core may have stored before those rules.
 func RepairReadConfig(c *ReadConfig) {
+	c.Rate = min(c.Rate, maxReadRate)
 	for i := range c.Endpoints {
 		ep := &c.Endpoints[i]
 		repairRequest(&ep.Path, &ep.Headers, &ep.QueryParams)
@@ -101,7 +106,7 @@ func repairMigration[E gorp.Entry[uuid.UUID]](
 	)
 }
 
-// ReadRepairMigration repairs the requests of each stored read config.
+// ReadRepairMigration repairs the requests and the rate of each stored read config.
 var ReadRepairMigration = repairMigration("v64_http_read_repair_rows", RepairReadConfig)
 
 // WriteRepairMigration repairs the requests of each stored write config.
