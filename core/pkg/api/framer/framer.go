@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package framer gives clients of the Core API access to telemetry. Clients read,
+// iterate, stream, write, and delete frames of channel data through it.
 package framer
 
 import (
