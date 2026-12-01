@@ -609,6 +609,59 @@ var _ = Describe("Validation Rules", func() {
 			ToContain(`.min(1, "Name is required")`)
 	})
 
+	It("Should skip the other string rules of an empty required string", func() {
+		source := `
+			@ts output "out"
+
+			Item struct {
+				host string @validate {
+					required
+					max_length 253
+					pattern "^[a-z]+$" "must be lowercase letters"
+				}
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			`host: z.string().min(1, "Host is required").check(zod.maxLength(253, { when: zod.filled })).refine((v) => /^[a-z]+$/.test(v), { error: "must be lowercase letters", when: zod.filled })`,
+		)
+	})
+
+	It("Should skip the min length and byte rules of an empty required string", func() {
+		source := `
+			@ts output "out"
+
+			Item struct {
+				code string @validate {
+					required
+					min_length 3
+					max_bytes 64
+				}
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			`code: z.string().min(1, "Code is required").check(zod.minLength(3, { when: zod.filled })).check(zod.maxUTF8Bytes(64, { when: zod.filled }))`,
+		)
+	})
+
+	It("Should name the pattern of a required string that has no message", func() {
+		source := `
+			@ts output "out"
+
+			Item struct {
+				slug string @validate {
+					required
+					pattern "^[a-z]+$"
+				}
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			`slug: z.string().min(1, "Slug is required").refine((v) => /^[a-z]+$/.test(v), { error: "must match ^[a-z]+$", when: zod.filled })`,
+		)
+	})
+
 	It("Should label a required field in sentence case", func() {
 		source := `
 			@ts output "out"
