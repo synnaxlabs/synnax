@@ -121,4 +121,30 @@ TEST(Daemon, testRunReportsCallbackError) {
     // STATUS=Stopping line that would overwrite it.
     EXPECT_EQ(msgs.find("STATUS=Stopping"), std::string::npos);
 }
+
+/// @brief it should notify a service manager whose socket has a filesystem path.
+TEST(Daemon, testRunNotifiesFilesystemSocket) {
+    const std::string path = "/tmp/synnax-daemon-test-" + std::to_string(getpid());
+    unlink(path.c_str());
+    const int fd = socket(AF_UNIX, SOCK_DGRAM, 0);
+    ASSERT_GE(fd, 0);
+    sockaddr_un addr{};
+    addr.sun_family = AF_UNIX;
+    std::memcpy(addr.sun_path, path.c_str(), path.size());
+    ASSERT_EQ(bind(fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)), 0);
+    setenv("NOTIFY_SOCKET", path.c_str(), 1);
+    Config config;
+    config.callback = [] { return 0; };
+    ASSERT_EQ(run(config), 0);
+    unsetenv("NOTIFY_SOCKET");
+    std::string received;
+    char buf[512];
+    ssize_t n = 0;
+    while ((n = recv(fd, buf, sizeof(buf), MSG_DONTWAIT)) > 0)
+        received.append(buf, static_cast<size_t>(n));
+    close(fd);
+    unlink(path.c_str());
+    EXPECT_NE(received.find("READY=1"), std::string::npos);
+    EXPECT_NE(received.find("STOPPING=1"), std::string::npos);
+}
 }
