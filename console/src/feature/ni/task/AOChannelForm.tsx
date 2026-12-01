@@ -91,7 +91,7 @@ const CHANNEL_FORMS: { [K in AOChannelType]: FC<FormProps<K>> } = {
   [AO_VOLTAGE_CHAN_TYPE]: ({ path }) => <MinMaxValueFields path={path} />,
 };
 
-const HZ_END_CONTENT_INPUT_PROPS = { endContent: "Hz" } as const;
+const HZ_END_CONTENT_INPUT_PROPS = { endContent: "Hz", unit: "Hz" } as const;
 
 const V_END_CONTENT_INPUT_PROPS = { endContent: "V" } as const;
 

@@ -298,6 +298,48 @@ describe("Input.Numeric", () => {
     });
   });
 
+  describe("unit", () => {
+    const commit = (typed: string, unit?: string) => {
+      const onChange = vi.fn();
+      const c = render(<Input.Numeric value={5} onChange={onChange} unit={unit} />);
+      const input = c.getByRole("textbox") as HTMLInputElement;
+      fireEvent.change(input, { target: { value: typed } });
+      fireEvent.blur(input);
+      return { onChange, input };
+    };
+
+    it.each([
+      { typed: "1 kHz", unit: "Hz", expected: 1000 },
+      { typed: "5 ms", unit: "s", expected: 0.005 },
+      { typed: "500 mV", unit: "V", expected: 0.5 },
+    ])(
+      "should commit $typed in $unit as $expected",
+      async ({ typed, unit, expected }) => {
+        const { onChange } = commit(typed, unit);
+        await settle();
+        expect(onChange).toHaveBeenCalledWith(expected);
+      },
+    );
+
+    it("should commit a plain number as is", () => {
+      expect(commit("20", "Hz").onChange).toHaveBeenCalledWith(20);
+    });
+
+    it("should revert a value in a unit that does not convert", async () => {
+      const { onChange, input } = commit("5 ms", "Hz");
+      await settle();
+      expect(onChange).not.toHaveBeenCalled();
+      expect(input.value).toEqual("5");
+    });
+
+    it("should revert a value with a unit when the input has no unit", async () => {
+      const { onChange, input } = commit("1 kHz");
+      await settle();
+      expect(onChange).not.toHaveBeenCalled();
+      expect(input.value).toEqual("5");
+    });
+  });
+
   describe("bounds", () => {
     it("should clamp a typed value to bounds that moved after mount", () => {
       const onChange = vi.fn();

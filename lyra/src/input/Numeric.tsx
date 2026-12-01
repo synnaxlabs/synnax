@@ -23,11 +23,16 @@ const parseNumber = (raw: string): number | null => {
 };
 
 // mathjs is heavy and only an expression or a unit needs it, so it loads on demand.
-const evaluateExpression = async (raw: string): Promise<number | null> => {
+// A value with a unit converts to the input's unit. It is invalid when the input has no
+// unit or the units do not convert, as toNumber throws then.
+const evaluateExpression = async (
+  raw: string,
+  unit: string | undefined,
+): Promise<number | null> => {
   const { evaluate, Unit } = await import("mathjs");
   try {
     const ev = evaluate(raw);
-    if (ev instanceof Unit) return ev.toNumber();
+    if (ev instanceof Unit) return unit == null ? null : ev.toNumber(unit);
     if (typeof ev === "number" && !isNaN(ev)) return ev;
   } catch {
     return null;
@@ -60,14 +65,20 @@ export interface NumericProps
    * Called when the user commits an empty input. Without it, an empty input reverts.
    */
   onClear?: () => void;
+  /**
+   * The unit of the value, as a mathjs unit such as `Hz` or `s`. A typed value with a
+   * unit converts to it, so `1 kHz` commits 1000 in a `Hz` input. Without it, or when
+   * the units do not convert, a typed value with a unit reverts.
+   */
+  unit?: string;
 }
 
 /**
  * A number input. It accepts any math expression `mathjs` can evaluate, so a user can
- * type `2 * 60` or `1 kHz`, and it commits on blur or Enter rather than per keystroke.
- * A drag handle scrubs the value.
+ * type `2 * 60` or, with a `unit`, `1 kHz`. It commits on blur or Enter rather than per
+ * keystroke. A drag handle scrubs the value.
  *
- * @example <Input.Numeric value={rate} onChange={setRate} endContent="Hz" />
+ * @example <Input.Numeric value={rate} onChange={setRate} unit="Hz" endContent="Hz" />
  */
 export const Numeric = ({
   ref,
@@ -91,6 +102,7 @@ export const Numeric = ({
   color,
   emptyValue,
   onClear,
+  unit,
   ...rest
 }: NumericProps): ReactElement => {
   // An absent value renders empty, so the placeholder reads as the unset state.
@@ -135,7 +147,7 @@ export const Numeric = ({
     };
     const plain = parseNumber(raw);
     if (plain != null) return commit(plain);
-    void evaluateExpression(raw).then((v) => {
+    void evaluateExpression(raw, unit).then((v) => {
       if (id === evaluation.current) commit(v);
     });
   };
