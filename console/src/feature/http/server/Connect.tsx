@@ -7,7 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "@/feature/http/server/Connect.css";
+
 import { type http, TimeSpan, type tls } from "@synnaxlabs/client";
+import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -26,6 +29,7 @@ import {
 } from "@/feature/http/server/queries";
 import { Address } from "@/platform/address";
 import { Analytics } from "@/platform/analytics";
+import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Rack } from "@/platform/rack";
 import { Secret } from "@/platform/secret";
@@ -170,19 +174,14 @@ const Connect = ({
                 />
               )}
               {authType === "basic" && (
-                <Flex.Box x>
-                  <Form.TextField
-                    path={basic.username}
-                    label="Username"
-                    padHelpText={false}
-                    inputProps={USERNAME_INPUT_PROPS}
-                  />
-                  <Secret.Field
-                    path={basic.password}
-                    label="Password"
-                    {...secretField("password")}
-                  />
-                </Flex.Box>
+                <Form.Field<string>
+                  path={basic.username}
+                  label="Username"
+                  padHelpText={false}
+                  emptiable
+                >
+                  {renderLogin}
+                </Form.Field>
               )}
               {kindOf(authType) === "api_key" && (
                 <>
@@ -278,6 +277,27 @@ const TLS_PORT = 443;
 const BASE_PATH_INPUT_PROPS = { placeholder: "/api/v1" } as const;
 
 const USERNAME_INPUT_PROPS = { placeholder: "user@example.com" } as const;
+
+/** The basic auth username and password, equally wide on one line. */
+const LoginField = ({ value, onChange }: Input.Control<string>): ReactElement => {
+  const name = Form.useFieldValue(formPath.name);
+  const rack = Form.useFieldValue(formPath.rack);
+  return (
+    <div className={CSS.BE("http-server-connect", "login")}>
+      <Input.Text {...USERNAME_INPUT_PROPS} value={value} onChange={onChange} />
+      <Secret.Field
+        path={basic.password}
+        label="Password"
+        defaultName={`${name || INITIAL_VALUES.name} password`}
+        rack={rack}
+        padHelpText={false}
+        allowNone={false}
+      />
+    </div>
+  );
+};
+
+const renderLogin = Component.renderProp(LoginField);
 
 const HEADER_INPUT_PROPS = { placeholder: "X-API-Key" } as const;
 
