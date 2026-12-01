@@ -396,10 +396,10 @@ var _ = Describe("Cutover", func() {
 				nil,
 				map[string]any{"holding-register_output-2": valve.Key()},
 			)
-			w := MustBeOk(
-				s.Writes[0].Location.Variant.(server.HoldingRegisterWriteLocation),
+			w := variant[server.HoldingRegisterWriteLocation](
+				s.Writes[0].Location.Variant,
 			)
-			v := MustBeOk(w.Value.Variant.(server.WholeWriteValue))
+			v := variant[server.WholeWriteValue](w.Value.Variant)
 			Expect(v.DataType).To(Equal(telem.NumericDataTypeUint16))
 		})
 
@@ -434,8 +434,8 @@ var _ = Describe("Cutover", func() {
 					},
 				}),
 			)
-			r := MustBeOk(s.Reads[0].Location.Variant.(server.InputRegisterLocation))
-			v := MustBeOk(r.Value.Variant.(server.WholeValue))
+			r := variant[server.InputRegisterLocation](s.Reads[0].Location.Variant)
+			v := variant[server.WholeValue](r.Value.Variant)
 			Expect(v.WordsSwapped).To(Equal(new(true)))
 			Expect(v.BytesSwapped).To(BeNil())
 		})
@@ -459,7 +459,7 @@ var _ = Describe("Cutover", func() {
 					RegisterString:  modbus.RegisterString{Length: 8},
 				}),
 			)
-			r := MustBeOk(s.Reads[0].Location.Variant.(server.HoldingRegisterLocation))
+			r := variant[server.HoldingRegisterLocation](s.Reads[0].Location.Variant)
 			Expect(r.Value.Variant).To(Equal(server.StringValue{Length: 8}))
 		})
 

@@ -37,13 +37,14 @@ type location struct {
 	bit      uint8
 }
 
-// override holds the byte order and string length that a task channel gives a value.
-type override struct {
+// taskOverride holds the byte order and string length that a task channel gives its
+// value.
+type taskOverride struct {
 	bytesSwapped, wordsSwapped *bool
 	length                     uint16
 }
 
-func (o override) equal(other override) bool {
+func (o taskOverride) equal(other taskOverride) bool {
 	eq := func(a, b *bool) bool {
 		return (a == nil) == (b == nil) && (a == nil || *a == *b)
 	}
@@ -130,7 +131,7 @@ func parseKey(key string, write bool) (loc location, typed, ok bool) {
 func taskOverrides(
 	ctx context.Context,
 	tx gorp.Tx,
-) (map[device.Key]map[location][]override, error) {
+) (map[device.Key]map[location][]taskOverride, error) {
 	var reads []ReadConfig
 	if err := gorp.NewRetrieve[uuid.UUID, ReadConfig]().
 		Entries(&reads).
@@ -143,10 +144,10 @@ func taskOverrides(
 		Exec(ctx, tx); err != nil {
 		return nil, err
 	}
-	out := make(map[device.Key]map[location][]override)
-	add := func(dev device.Key, loc location, o override) {
+	out := make(map[device.Key]map[location][]taskOverride)
+	add := func(dev device.Key, loc location, o taskOverride) {
 		if out[dev] == nil {
-			out[dev] = make(map[location][]override)
+			out[dev] = make(map[location][]taskOverride)
 		}
 		out[dev][loc] = append(out[dev][loc], o)
 	}
@@ -167,7 +168,7 @@ func taskOverrides(
 					v.RegisterValue,
 				)
 				loc.write = true
-				add(cfg.Device, loc, override{
+				add(cfg.Device, loc, taskOverride{
 					bytesSwapped: v.BytesSwapped,
 					wordsSwapped: v.WordsSwapped,
 				})
@@ -186,7 +187,7 @@ func wholeLocation(t server.LocationType, addr uint16, v RegisterValue) location
 	}
 }
 
-func readOverride(ch ReadChannel) (location, override, bool) {
+func readOverride(ch ReadChannel) (location, taskOverride, bool) {
 	str := func(t server.LocationType, addr uint16) location {
 		return location{table: t, address: addr, value: server.StringValueType}
 	}
@@ -197,7 +198,7 @@ func readOverride(ch ReadChannel) (location, override, bool) {
 				v.Address,
 				v.RegisterValue,
 			),
-			override{
+			taskOverride{
 				bytesSwapped: v.BytesSwapped,
 				wordsSwapped: v.WordsSwapped,
 			}, true
@@ -207,18 +208,18 @@ func readOverride(ch ReadChannel) (location, override, bool) {
 				v.Address,
 				v.RegisterValue,
 			),
-			override{
+			taskOverride{
 				bytesSwapped: v.BytesSwapped,
 				wordsSwapped: v.WordsSwapped,
 			}, true
 	case HoldingRegisterStringReadChannel:
 		return str(server.HoldingRegisterLocationType, v.Address),
-			override{bytesSwapped: v.BytesSwapped, length: v.Length}, true
+			taskOverride{bytesSwapped: v.BytesSwapped, length: v.Length}, true
 	case InputRegisterStringReadChannel:
 		return str(server.InputRegisterLocationType, v.Address),
-			override{bytesSwapped: v.BytesSwapped, length: v.Length}, true
+			taskOverride{bytesSwapped: v.BytesSwapped, length: v.Length}, true
 	}
-	return location{}, override{}, false
+	return location{}, taskOverride{}, false
 }
 
 // binding is a channel map entry of a legacy device.
@@ -338,11 +339,14 @@ func (m move) add(
 	b binding,
 	index channel.Key,
 ) (server.Configuration, string) {
-	var o override
-	switch overrides := m.overrides[dev][b.loc]; {
-	case len(overrides) > 0 && slices.ContainsFunc(overrides[1:], func(x override) bool {
-		return !x.equal(overrides[0])
-	}):
+	var o taskOverride
+	overrides := m.overrides[dev][b.loc]
+	disagree := len(overrides) > 0 && slices.ContainsFunc(
+		overrides[1:],
+		func(x taskOverride) bool { return !x.equal(overrides[0]) },
+	)
+	switch {
+	case disagree:
 		return cfg, "the task channels of the value disagree"
 	case len(overrides) > 0:
 		o = overrides[0]
@@ -375,7 +379,7 @@ func (m move) drop(d device.Device, b binding, reason string) {
 	)
 }
 
-func (b binding) number(o override) server.Number {
+func (b binding) number(o taskOverride) server.Number {
 	return server.Number{
 		DataType:     b.loc.dataType,
 		BytesSwapped: o.bytesSwapped,
@@ -383,7 +387,7 @@ func (b binding) number(o override) server.Number {
 	}
 }
 
-func (b binding) location(o override) server.Location {
+func (b binding) location(o taskOverride) server.Location {
 	base := server.BaseLocation{Address: b.loc.address}
 	var value server.Value
 	switch b.loc.value {
@@ -417,7 +421,7 @@ func (b binding) location(o override) server.Location {
 	}
 }
 
-func (b binding) write(o override) server.Write {
+func (b binding) write(o taskOverride) server.Write {
 	base := server.BaseLocation{Address: b.loc.address}
 	out := server.Write{Channel: b.channel}
 	if b.loc.table == server.CoilLocationType {
