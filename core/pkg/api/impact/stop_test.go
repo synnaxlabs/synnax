@@ -38,6 +38,7 @@ import (
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -144,7 +145,7 @@ var _ = Describe("Running task deletes", Ordered, func() {
 			Keys:        channel.Keys{layer.Task.CommandChannelKey()},
 			SendOpenAck: true,
 		}))
-		requests, responses := confluence.Attach(streamer, 2)
+		requests, responses := confluencetestutil.Attach(streamer, 2)
 		sCtx, cancel := signal.Isolated()
 		shutdown := signal.NewHardShutdown(sCtx, cancel)
 		streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
