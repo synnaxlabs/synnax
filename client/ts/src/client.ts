@@ -288,6 +288,25 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
   view: changes(view.ACTION_CHANNEL_NAME, view.DELETE_CHANNEL_NAME),
 };
 
+// The types of the records that a channel's uses list. A task config shows as its task.
+const USE_HOLDERS: resource.Type[] = [
+  "lineplot",
+  "log",
+  "ni_device",
+  "opcua_server",
+  "schematic",
+  "table",
+  "task",
+];
+
+const holderChannels = (): string[] =>
+  USE_HOLDERS.flatMap((type) => {
+    const channels = RESOURCE_CHANNELS[type];
+    if (channels == null)
+      throw new Error(`${type} holds uses but has no change channels`);
+    return [channels.set, channels.delete];
+  });
+
 /**
  * Client to perform operations against a Synnax cluster.
  * @property channel - Channel client for creating and retrieving channels.
@@ -517,6 +536,7 @@ export default class Synnax extends framer.Client {
       statuses: this.statuses,
       cache,
       batch: this.batch,
+      usesChannels: holderChannels(),
     });
     this.control = new control.Client({ unary, cache });
     this.users = new user.Client({
