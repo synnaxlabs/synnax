@@ -59,7 +59,8 @@ type generator func(dst []byte) ([]byte, error)
 type fieldDefault struct {
 	literal  []byte
 	generate generator
-	// err is why JSON cannot hold the default, such as NaN.
+	// err is why the field cannot send the default, such as NaN, or a value that no
+	// word has.
 	err error
 }
 
@@ -236,7 +237,7 @@ func (e *JSONEncoder) templateField(
 	if f.Variant == nil {
 		return xjson.TemplateField{}, 0, nil, errUntyped
 	}
-	def, err := defaultOf(f)
+	def, err := defaultOf(f, m.Enumerations)
 	if err != nil {
 		return xjson.TemplateField{}, 0, nil, errors.Wrap(err, "default")
 	}
@@ -440,10 +441,14 @@ func matchLiteral(m icd.JSONMatch) (xjson.TemplateField, error) {
 }
 
 // CheckDefault returns a validation error when f cannot send its default, such as NaN,
-// JSON text that is not valid, or a number that decodes outside the min and max of f.
-// The error does not name the default, so the caller adds the path of the value.
-func CheckDefault(f icd.JSONField) error {
-	d, err := defaultOf(f)
+// JSON text that is not valid, a number that decodes outside the min and max of f, or a
+// value that no word of f has. enumerations holds the enumeration that f links. The
+// error does not name the default, so the caller adds the path of the value.
+func CheckDefault(
+	f icd.JSONField,
+	enumerations map[enumeration.Key]enumeration.Enumeration,
+) error {
+	d, err := defaultOf(f, enumerations)
 	if err != nil {
 		return err
 	}
@@ -451,9 +456,13 @@ func CheckDefault(f icd.JSONField) error {
 }
 
 // defaultOf returns the default of jf, or the zero fieldDefault when jf has none. A
-// default that JSON cannot hold returns no error, and the fieldDefault holds it. Its
-// errors do not name the default.
-func defaultOf(jf icd.JSONField) (fieldDefault, error) {
+// field with words sends the first word whose entry has the default's value, read from
+// enumerations. A default that the field cannot send returns no error, and the
+// fieldDefault holds it. Its errors do not name the default.
+func defaultOf(
+	jf icd.JSONField,
+	enumerations map[enumeration.Key]enumeration.Enumeration,
+) (fieldDefault, error) {
 	if err := icd.CheckDefault(jf); err != nil {
 		return fieldDefault{}, err
 	}
@@ -482,7 +491,33 @@ func defaultOf(jf icd.JSONField) (fieldDefault, error) {
 	if err != nil {
 		return fieldDefault{}, err
 	}
+	if st := icd.StatesOf(jf); st != nil && len(st.Words) > 0 && d.err == nil {
+		if v, ok := icd.NumberDefault(jf); ok {
+			d.literal, d.err = defaultWord(*st, v, enumerations)
+		}
+	}
 	return d, nil
+}
+
+// defaultWord returns the JSON text of the first word of st whose entry has value v.
+func defaultWord(
+	st icd.States,
+	v float64,
+	enumerations map[enumeration.Key]enumeration.Enumeration,
+) ([]byte, error) {
+	values, err := icd.WordValues(st, enumerations)
+	if err != nil {
+		return nil, errors.Wrap(err, "states")
+	}
+	i := slices.Index(values, v)
+	if i < 0 {
+		return nil, errors.Wrapf(
+			validate.ErrValidation,
+			"no word has the value %s",
+			xstrconv.FormatFloat(v, 64),
+		)
+	}
+	return quote(st.Words[i].Text)
 }
 
 // defaultText returns the JSON text of the default of an integer, unsigned, boolean,

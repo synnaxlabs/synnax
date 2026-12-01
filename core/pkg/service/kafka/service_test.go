@@ -523,22 +523,18 @@ var _ = Describe("Service", func() {
 				},
 			)
 
-			It("Should change when the value of an entry that a read field names "+
-				"changes, and not when its name changes", func(ctx SpecContext) {
-				valve := []enumeration.Enumeration{{
-					Name: "Valve",
-					Entries: []enumeration.Entry{
-						{Key: "closed", Value: 0, Name: "Closed"},
-						{Key: "open", Value: 1, Name: "Open"},
-					},
-				}}
+			Describe("Enumeration", func() {
+				var (
+					valve  enumeration.Enumeration
+					linked string
+				)
 				// setEntries sets the entries of valve.
-				setEntries := func(entries ...enumeration.Entry) {
+				setEntries := func(ctx context.Context, entries ...enumeration.Entry) {
 					GinkgoHelper()
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return enumerations.NewWriter(tx).Apply(
 							ctx,
-							valve[0].Key,
+							valve.Key,
 							enumeration.NewSetAction(enumeration.SetPayload{
 								Path:  []string{"entries"},
 								Value: entries,
@@ -546,26 +542,52 @@ var _ = Describe("Service", func() {
 						)
 					})).To(Succeed())
 				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return enumerations.NewWriter(tx).CreateMany(ctx, valve)
-				})).To(Succeed())
-				statesPath := pointerPath(f.m, 1)
-				statesPath[len(statesPath)-1] = "states"
-				set(ctx, statesPath, icd.States{
-					Enumeration: valve[0].Key,
-					Words:       []icd.Word{{Text: "OPEN", Entry: "open"}},
+				BeforeEach(func(ctx SpecContext) {
+					created := []enumeration.Enumeration{{
+						Name: "Valve",
+						Entries: []enumeration.Entry{
+							{Key: "closed", Value: 0, Name: "Closed"},
+							{Key: "open", Value: 1, Name: "Open"},
+						},
+					}}
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return enumerations.NewWriter(tx).CreateMany(ctx, created)
+					})).To(Succeed())
+					valve = created[0]
+					statesPath := pointerPath(f.m, 1)
+					statesPath[len(statesPath)-1] = "states"
+					set(ctx, statesPath, icd.States{
+						Enumeration: valve.Key,
+						Words:       []icd.Word{{Text: "OPEN", Entry: "open"}},
+					})
+					linked = hash(ctx)
 				})
-				linked := hash(ctx)
-				setEntries(
-					enumeration.Entry{Key: "closed", Value: 0, Name: "Shut"},
-					enumeration.Entry{Key: "open", Value: 1, Name: "Opened"},
+
+				It("Should change when the value of an entry that a read field names "+
+					"changes, and not when its name changes", func(ctx SpecContext) {
+					setEntries(
+						ctx,
+						enumeration.Entry{Key: "closed", Value: 0, Name: "Shut"},
+						enumeration.Entry{Key: "open", Value: 1, Name: "Opened"},
+					)
+					Expect(hash(ctx)).To(Equal(linked))
+					setEntries(
+						ctx,
+						enumeration.Entry{Key: "closed", Value: 0, Name: "Shut"},
+						enumeration.Entry{Key: "open", Value: 2, Name: "Opened"},
+					)
+					Expect(hash(ctx)).ToNot(Equal(linked))
+				})
+
+				It("Should change when an entry that a read field names is removed",
+					func(ctx SpecContext) {
+						setEntries(
+							ctx,
+							enumeration.Entry{Key: "closed", Value: 0, Name: "Closed"},
+						)
+						Expect(hash(ctx)).ToNot(Equal(linked))
+					},
 				)
-				Expect(hash(ctx)).To(Equal(linked))
-				setEntries(
-					enumeration.Entry{Key: "closed", Value: 0, Name: "Shut"},
-					enumeration.Entry{Key: "open", Value: 2, Name: "Opened"},
-				)
-				Expect(hash(ctx)).ToNot(Equal(linked))
 			})
 
 			It("Should drop the binding of a removed field from the records of each "+

@@ -45,7 +45,10 @@ var _ = Describe("Payloads", func() {
 		x, y := jsonField("x", icd.FloatJSONField{}), jsonField("y", yField)
 		m := jsonMessage("Point", x, y)
 		ic := icd.ICD{Name: "Plant", Messages: []icd.Message{m}}
-		return MustSucceed(write.NewPayloads(
+		return MustSucceed(payloadsOf(
+			GinkgoT().Context(),
+			icdSvc,
+			db,
 			writeOf(
 				m,
 				channelOf(x.Base().Key, xKey, nil),
@@ -53,7 +56,6 @@ var _ = Describe("Payloads", func() {
 			),
 			ic,
 			channels,
-			nil,
 			"target plant/point",
 		))
 	}
@@ -117,7 +119,10 @@ var _ = Describe("Payloads", func() {
 		)
 		m := jsonMessage("Mode", x, mode)
 		const modeKey channel.Key = 12
-		d := MustSucceed(write.NewPayloads(
+		d := MustSucceed(payloadsOf(
+			GinkgoT().Context(),
+			icdSvc,
+			db,
 			writeOf(
 				m,
 				channelOf(x.Base().Key, xKey, nil),
@@ -128,7 +133,6 @@ var _ = Describe("Payloads", func() {
 				xKey:    {DataType: telem.Float64T},
 				modeKey: {DataType: telem.StringT},
 			},
-			nil,
 			"target plant/mode",
 		))
 		Expect(from(d, frame.NewMulti(
@@ -172,11 +176,13 @@ var _ = Describe("Payloads", func() {
 				}},
 			}}},
 		}
-		d := MustSucceed(write.NewPayloads(
+		d := MustSucceed(payloadsOf(
+			GinkgoT().Context(),
+			icdSvc,
+			db,
 			writeOf(m, channelOf(mode.Key, xKey, nil), channelOf(a.Key, yKey, nil)),
 			icd.ICD{Name: "Plant", Messages: []icd.Message{m}},
 			channels,
-			nil,
 			"target plant/muxed",
 		))
 		Expect(from(d, frame.NewUnary(xKey, telem.NewSeriesV(0.0)))).To(BeEmpty())
@@ -254,14 +260,16 @@ var _ = Describe("Payloads", func() {
 			x := jsonField("x", icd.FloatJSONField{})
 			m := jsonMessage("Point", x)
 			ic := icd.ICD{Name: "Plant", Messages: []icd.Message{m}}
-			Expect(write.NewPayloads(
+			Expect(payloadsOf(
+				GinkgoT().Context(),
+				icdSvc,
+				db,
 				writeOf(
 					m,
 					channelOf(x.Base().Key, 99, nil),
 				),
 				ic,
 				channels,
-				nil,
 				"target",
 			)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),

@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -76,6 +77,31 @@ func StatesOf(f JSONField) *States {
 		return v.States
 	}
 	return nil
+}
+
+// NumberDefault returns the default of f, a number or boolean field, as a number: 1 for
+// true and 0 for false. ok is false when f has no default or is of another type.
+func NumberDefault(f JSONField) (float64, bool) {
+	switch v := f.Variant.(type) {
+	case FloatJSONField:
+		return numberOf(v.Default)
+	case IntegerJSONField:
+		return numberOf(v.Default)
+	case UnsignedJSONField:
+		return numberOf(v.Default)
+	case BooleanJSONField:
+		if v.Default != nil {
+			return lo.Ternary(*v.Default, 1.0, 0.0), true
+		}
+	}
+	return 0, false
+}
+
+func numberOf[N types.Numeric](d *N) (float64, bool) {
+	if d == nil {
+		return 0, false
+	}
+	return float64(*d), true
 }
 
 // WordValues returns the value of the entry of each word of st, in word order. It

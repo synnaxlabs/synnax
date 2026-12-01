@@ -157,7 +157,7 @@ type Checker struct {
 
 // Payloads returns the Payloads of wm, a message of the ICD with key that a task sends.
 // name names the sender in each skip description. It returns a validation error when
-// the ICD does not exist, or as NewPayloads does.
+// the ICD or a command channel does not exist, or when wm does not build from the ICD.
 func (c Checker) Payloads(
 	wm icd.WriteMessage,
 	key icd.Key,
@@ -169,7 +169,7 @@ func (c Checker) Payloads(
 			validate.ErrValidation, "icd: ICD %s does not exist", key,
 		)
 	}
-	return NewPayloads(wm, ic, c.channels, c.enumerations, name)
+	return newPayloads(wm, ic, c.channels, c.enumerations, name)
 }
 
 // Channels returns the channels of the bindings and the tags, by key. A channel that

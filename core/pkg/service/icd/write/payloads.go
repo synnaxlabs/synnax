@@ -52,11 +52,10 @@ type Payloads struct {
 	size int
 }
 
-// NewPayloads returns the Payloads of wm, the message of ic that a task sends. channels
+// newPayloads returns the Payloads of wm, the message of ic that a task sends. channels
 // holds the command channels of wm, enumerations the enumerations that the fields of ic
-// link, and name names the sender in each skip description. NewPayloads returns a
-// validation error when a command channel does not exist or wm does not build from ic.
-func NewPayloads(
+// link, and name names the sender in each skip description.
+func newPayloads(
 	wm icd.WriteMessage,
 	ic icd.ICD,
 	channels map[channel.Key]icdv0.Channel,

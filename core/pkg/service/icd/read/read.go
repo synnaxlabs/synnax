@@ -79,8 +79,9 @@ func NewResolver(icds *icd.Service, channels icdv0.Channels) Resolver {
 
 // NewChecker returns the Checker of reads and of tags, the channels that Tag takes
 // beyond the bindings of reads. It holds each ICD from icds or else retrieved through
-// snap, and the channels of the bindings and the tags. Read and Tag skip an ICD or a
-// channel that does not exist, which the reference check of the write reports.
+// snap, the enumerations that their fields link, and the channels of the bindings and
+// the tags. Read and Tag skip an ICD or a channel that does not exist, which the
+// reference check of the write reports.
 func (r Resolver) NewChecker(
 	ctx context.Context,
 	snap gorp.Snapshot,

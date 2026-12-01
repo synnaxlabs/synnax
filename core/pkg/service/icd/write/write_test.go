@@ -10,11 +10,13 @@
 package write_test
 
 import (
+	"context"
 	"math"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
@@ -107,10 +109,40 @@ func writeOf(m icd.Message, bindings ...icd.WriteBinding) icd.WriteMessage {
 	return icd.WriteMessage{Message: m.Key, Bindings: bindings}
 }
 
-var _ = Describe("NewPayloads", func() {
+// payloadsOf returns the Payloads of wm, a message of ic, that a Checker of icds builds
+// through snap. held holds the command channels, and name names the sender.
+func payloadsOf(
+	ctx context.Context,
+	icds *icd.Service,
+	snap gorp.Snapshot,
+	wm icd.WriteMessage,
+	ic icd.ICD,
+	held map[channel.Key]icdv0.Channel,
+	name string,
+) (*write.Payloads, error) {
+	c, err := write.NewResolver(icds, func(
+		context.Context,
+		gorp.Snapshot,
+		[]channel.Key,
+	) (map[channel.Key]icdv0.Channel, error) {
+		return held, nil
+	}).NewChecker(
+		ctx,
+		snap,
+		[]write.Write{{ICD: ic.Key, Message: wm}},
+		nil,
+		map[icd.Key]icd.ICD{ic.Key: ic},
+	)
+	if err != nil {
+		return nil, err
+	}
+	return c.Payloads(wm, ic.Key, name)
+}
+
+var _ = Describe("Checker.Payloads", func() {
 	held := map[channel.Key]icdv0.Channel{valueKey: {DataType: telem.Float64T}}
 	payloads := func(wm icd.WriteMessage, ic icd.ICD) (*write.Payloads, error) {
-		return write.NewPayloads(wm, ic, held, nil, "target")
+		return payloadsOf(GinkgoT().Context(), icdSvc, db, wm, ic, held, "target")
 	}
 	// send returns the one payload that the Payloads of wm in ic builds from command, a
 	// frame of the channel with valueKey.

@@ -664,7 +664,8 @@ var _ = Describe("Resolver", func() {
 				nil,
 				map[icd.Key]icd.ICD{given.Key: given},
 			))
-			Expect(c.Payloads(wm, given.Key, "target")).Error().ToNot(HaveOccurred())
+			payloads := MustSucceed(c.Payloads(wm, given.Key, "target"))
+			Expect(payloads.Channels()).To(Equal(channel.Keys{valueKey}))
 		})
 
 		It("Should return a validation error for an ICD that does not exist", func(

@@ -128,6 +128,12 @@ var _ = Describe("HashMessage", func() {
 	})
 })
 
+var _ = Describe("HashedTables", func() {
+	It("Should name the ICD and enumeration tables", func() {
+		Expect(icd.HashedTables()).To(ConsistOf("icd", "enumeration"))
+	})
+})
+
 var _ = Describe("HashFraming", func() {
 	sum := func(framing *icd.Framing) string {
 		GinkgoHelper()

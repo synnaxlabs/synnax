@@ -444,10 +444,11 @@ func (c *checker) checkEnums(path []string, f JSONField) {
 	}
 }
 
-// checkStates finds each empty word of f, and each entry of a word whose value f cannot
-// hold: a fraction for an integer, a fraction or a negative value for an unsigned, a
-// value other than 0 or 1 for a boolean, or a value outside the min and max of a
-// number. It skips a missing enumeration or entry, which a save refuses.
+// checkStates finds each empty word of f, a default of f that no word has, and each
+// entry of a word whose value f cannot hold: a fraction for an integer, a fraction or a
+// negative value for an unsigned, a value other than 0 or 1 for a boolean, or a value
+// outside the min and max of a number. It skips a missing enumeration or entry, which a
+// save refuses.
 func (c *checker) checkStates(path []string, f JSONField) {
 	st := StatesOf(f)
 	if st == nil {
@@ -479,6 +480,17 @@ func (c *checker) checkStates(path []string, f JSONField) {
 				message,
 			)
 		}
+	}
+	if v, ok := NumberDefault(f); ok && len(st.Words) > 0 &&
+		!slices.ContainsFunc(st.Words, func(w Word) bool {
+			e, ok := entries[w.Entry]
+			return ok && e.Value == v
+		}) {
+		c.addf(
+			pathOf(path, "default"),
+			"default %s has no word",
+			xstrconv.FormatFloat(v, 64),
+		)
 	}
 }
 

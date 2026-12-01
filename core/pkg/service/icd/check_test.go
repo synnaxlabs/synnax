@@ -644,6 +644,36 @@ var _ = Describe("Check", func() {
 			}))
 		})
 
+		DescribeTable("Should find a default that no word has",
+			func(f icd.JSONField, message string) {
+				Expect(checked(f)).To(ConsistOf(problem{
+					Path:    "messages.0.payload.fields.0.default",
+					Message: message,
+				}))
+			},
+			Entry("an integer",
+				icd.JSONField{Variant: icd.IntegerJSONField{
+					Name: "v", Scale: 1, Pointer: "/v", States: named("closed"),
+					Default: new(payload.Integer(1)),
+				}},
+				"default 1 has no word",
+			),
+			Entry("a boolean",
+				icd.JSONField{Variant: icd.BooleanJSONField{
+					Name: "v", Scale: 1, Pointer: "/v", States: named("closed"),
+					Default: new(true),
+				}},
+				"default 1 has no word",
+			),
+		)
+
+		It("Should find no problem in a default that a word has", func() {
+			Expect(checked(icd.JSONField{Variant: icd.FloatJSONField{
+				Name: "v", Scale: 1, Pointer: "/v", States: named("closed", "half"),
+				Default: new(payload.Float(0.5)),
+			}})).To(BeEmpty())
+		})
+
 		It("Should skip the entries of an enumeration that it does not hold", func() {
 			ic := icd.ICD{Name: "L", Messages: []icd.Message{
 				jsonMessage(integer(named("half", "stuck"))),

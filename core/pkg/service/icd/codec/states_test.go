@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/codec"
+	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -138,6 +139,7 @@ var _ = Describe("States", func() {
 	Describe("Encode", func() {
 		// encoded returns the document that f writes for the int64 sample v.
 		encoded := func(f icd.JSONField, v int64) (string, error) {
+			GinkgoHelper()
 			enc := MustSucceed(codec.NewJSONEncoder(message(f, telem.Int64T, held)))
 			doc, err := enc.Encode(
 				nil,
@@ -163,6 +165,60 @@ var _ = Describe("States", func() {
 				States: &icd.States{Enumeration: valve.Key},
 			})
 			Expect(encoded(bare, 5)).To(MatchJSON(`{"v": 5}`))
+		})
+
+		Describe("Default", func() {
+			// mode returns a field named mode at /mode with valveWords and the default
+			// v.
+			mode := func(v int64) icd.JSONField {
+				f := field(icd.IntegerJSONField{
+					States:  valveWords,
+					Default: new(payload.Integer(v)),
+				})
+				b := f.Base()
+				b.Name, b.Pointer = "mode", "/mode"
+				f.SetBase(b)
+				return f
+			}
+			// unbound returns a message of integer, bound to an int64 channel, and f.
+			unbound := func(f icd.JSONField) codec.JSONMessage {
+				m := message(integer, telem.Int64T, held)
+				m.Payload.Fields = append(m.Payload.Fields, f)
+				return m
+			}
+
+			It(
+				"Should write the word of the default of a field with no channel",
+				func() {
+					enc := MustSucceed(codec.NewJSONEncoder(unbound(mode(1))))
+					Expect(
+						enc.Encode(nil, [][]byte{telem.ByteOrder.AppendUint64(nil, 0)}),
+					).
+						To(MatchJSON(`{"v": "SHUT", "mode": "OPEN"}`))
+				},
+			)
+
+			It("Should write the word of the default before the first command", func() {
+				enc := MustSucceed(
+					codec.NewJSONEncoder(message(mode(0), telem.Int64T, held)),
+				)
+				Expect(enc.Encode(nil, [][]byte{nil})).To(MatchJSON(`{"mode": "SHUT"}`))
+			})
+
+			It("Should refuse a default that no word has", func() {
+				Expect(codec.NewJSONEncoder(unbound(mode(5)))).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("default: no word has the value 5")),
+				))
+			})
+
+			It("Should check that a word has the default", func() {
+				Expect(codec.CheckDefault(mode(1), held)).To(Succeed())
+				Expect(codec.CheckDefault(mode(5), held)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("no word has the value 5")),
+				))
+			})
 		})
 
 		It("Should refuse a field whose enumeration it does not hold", func() {
