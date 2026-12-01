@@ -1,0 +1,237 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { http, type secret, TimeSpan } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
+import { uniqueName } from "@synnaxlabs/x/testutil";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterAll, describe, expect, it } from "vitest";
+
+import { HTTP } from "@/feature/http";
+import { createRunningRack } from "@/platform/device/testutil";
+import { pressSaveTrigger, renderModalOpener } from "@/platform/modals/testutil";
+import { createSecret } from "@/platform/secret/testutil";
+import { commitFieldInput } from "@/platform/task/testutil";
+
+const client = createTestClient();
+
+describe("HTTP.Server.useConnectModal", () => {
+  const created: http.server.Key[] = [];
+  const secrets: secret.Key[] = [];
+  afterAll(async () => {
+    await client.http.servers.delete(created);
+    await client.secrets.delete(secrets);
+  });
+  // A running rack lets the form connect. Call it inside a test.
+  const createServer = async (
+    fields: Partial<http.server.New> = {},
+  ): Promise<http.server.Server> => {
+    const rack = await createRunningRack(client, "http");
+    const server = await client.http.servers.create({
+      rack: rack.key,
+      name: uniqueName("http_server"),
+      address: { host: "api.example.com", port: 8443 },
+      ...fields,
+    });
+    created.push(server.key);
+    return server;
+  };
+
+  it("should populate the form from an existing server", async () => {
+    const server = await createServer({ basePath: "/v2" });
+    await renderModalOpener(HTTP.Server.useConnectModal, [{ deviceKey: server.key }], {
+      client,
+    });
+    await screen.findByDisplayValue(server.name);
+    expect(screen.getByDisplayValue("api.example.com")).toBeTruthy();
+    expect(screen.getByDisplayValue("8443")).toBeTruthy();
+    expect(screen.getByDisplayValue("/v2")).toBeTruthy();
+  });
+
+  it("should create a server in the typed table", async () => {
+    const rack = await createRunningRack(client, "http");
+    const { result } = await renderModalOpener(
+      HTTP.Server.useConnectModal,
+      [{ rack: rack.key }],
+      { client },
+    );
+    fireEvent.change(await screen.findByPlaceholderText("www.example.com"), {
+      target: { value: "weather.example.com" },
+    });
+    pressSaveTrigger();
+    const key = await result();
+    if (key == null) throw new Error("the modal closed without a server");
+    created.push(key);
+    const server = await client.http.servers.retrieve({ key });
+    expect(server.rack).toBe(rack.key);
+    expect(server.address.host).toBe("weather.example.com");
+    expect(server.transport.type).toBe("tls");
+    expect(server.auth.type).toBe("none");
+  });
+
+  it("should write only the changed fields of an existing server", async () => {
+    const server = await createServer();
+    const { result } = await renderModalOpener(
+      HTTP.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    const name = uniqueName("renamed");
+    fireEvent.change(await screen.findByDisplayValue(server.name), {
+      target: { value: name },
+    });
+    pressSaveTrigger();
+    expect(await result()).toBe(server.key);
+    const stored = await client.http.servers.retrieve({ key: server.key });
+    expect(stored.name).toBe(name);
+    expect(stored.address).toEqual(server.address);
+  });
+
+  it("should hide the TLS fields over plain text", async () => {
+    await renderModalOpener(HTTP.Server.useConnectModal, [{}], { client });
+    expect(await screen.findByText("Server trust")).toBeTruthy();
+    fireEvent.click(screen.getByText("Plain text"));
+    await waitFor(() => expect(screen.queryByText("Server trust")).toBeNull());
+  });
+
+  it("should read a timeout typed alone as seconds", async () => {
+    const server = await createServer();
+    const { result } = await renderModalOpener(
+      HTTP.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    await screen.findByDisplayValue(server.name);
+    commitFieldInput(screen.getByLabelText<HTMLInputElement>("Timeout"), "30");
+    pressSaveTrigger();
+    expect(await result()).toBe(server.key);
+    const stored = await client.http.servers.retrieve({ key: server.key });
+    expect(stored.timeout).toBe(TimeSpan.seconds(30).nanoseconds);
+  });
+
+  it("should keep a concurrent edit to another field", async () => {
+    const server = await createServer();
+    const { result } = await renderModalOpener(
+      HTTP.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    fireEvent.change(await screen.findByDisplayValue("api.example.com"), {
+      target: { value: "gateway.example.com" },
+    });
+    const renamed = uniqueName("renamed");
+    await createTestClient().http.servers.dispatch(
+      server.key,
+      http.server.set({ path: ["name"], value: renamed }),
+    );
+    await screen.findByDisplayValue(renamed);
+    pressSaveTrigger();
+    expect(await result()).toBe(server.key);
+    const stored = await client.http.servers.retrieve({ key: server.key });
+    expect(stored.name).toBe(renamed);
+    expect(stored.address.host).toBe("gateway.example.com");
+  });
+
+  it("should show the default port of the transport", async () => {
+    const rack = await createRunningRack(client, "http");
+    await renderModalOpener(HTTP.Server.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    await screen.findByPlaceholderText("443");
+    fireEvent.click(screen.getByText("Plain text"));
+    expect(await screen.findByPlaceholderText("80")).toBeTruthy();
+  });
+
+  it("should clear the port back to the transport default", async () => {
+    const server = await createServer();
+    const { result } = await renderModalOpener(
+      HTTP.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    commitFieldInput(await screen.findByDisplayValue<HTMLInputElement>("8443"), "");
+    pressSaveTrigger();
+    expect(await result()).toBe(server.key);
+    const stored = await client.http.servers.retrieve({ key: server.key });
+    expect(stored.address.port).toBeUndefined();
+  });
+
+  it("should keep the API key when it moves to a query parameter", async () => {
+    const key = await createSecret(client, secrets);
+    const server = await createServer({
+      auth: { type: "api_key_header", key: key.key, header: "X-API-Key" },
+    });
+    const { result } = await renderModalOpener(
+      HTTP.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    await screen.findByDisplayValue("X-API-Key");
+    fireEvent.click(screen.getByText("Query parameter"));
+    fireEvent.change(await screen.findByPlaceholderText("key"), {
+      target: { value: "api_key" },
+    });
+    pressSaveTrigger();
+    expect(await result()).toBe(server.key);
+    const stored = await client.http.servers.retrieve({ key: server.key });
+    expect(stored.auth).toEqual({
+      type: "api_key_query_param",
+      key: key.key,
+      parameter: "api_key",
+    });
+  });
+
+  it("should show and keep the bearer token secret of a server", async () => {
+    const token = await createSecret(client, secrets);
+    const server = await createServer({ auth: { type: "bearer", token: token.key } });
+    const { result } = await renderModalOpener(
+      HTTP.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    expect(await screen.findByText(token.name)).toBeTruthy();
+    const name = uniqueName("renamed");
+    fireEvent.change(screen.getByDisplayValue(server.name), {
+      target: { value: name },
+    });
+    pressSaveTrigger();
+    expect(await result()).toBe(server.key);
+    const stored = await client.http.servers.retrieve({ key: server.key });
+    expect(stored.auth).toEqual({ type: "bearer", token: token.key });
+  });
+
+  it("should save a basic auth user name with its password secret", async () => {
+    const password = await createSecret(client, secrets);
+    const server = await createServer({
+      auth: { type: "basic", username: "ops", password: password.key },
+    });
+    const { result } = await renderModalOpener(
+      HTTP.Server.useConnectModal,
+      [{ deviceKey: server.key }],
+      { client },
+    );
+    expect(await screen.findByText(password.name)).toBeTruthy();
+    fireEvent.change(screen.getByDisplayValue("ops"), { target: { value: "admin" } });
+    pressSaveTrigger();
+    expect(await result()).toBe(server.key);
+    const stored = await client.http.servers.retrieve({ key: server.key });
+    expect(stored.auth).toEqual({
+      type: "basic",
+      username: "admin",
+      password: password.key,
+    });
+  });
+
+  it("should ask for a username and password secret for basic auth", async () => {
+    await renderModalOpener(HTTP.Server.useConnectModal, [{}], { client });
+    fireEvent.click(await screen.findByText("Basic"));
+    expect(await screen.findByPlaceholderText("user@example.com")).toBeTruthy();
+    expect(screen.getByText("Password")).toBeTruthy();
+  });
+});

@@ -163,7 +163,7 @@ var _ = Describe("Service", func() {
 				SendOpenAck: true,
 			}))
 			requests, responses := confluencetestutil.Attach(streamer, 2)
-			sCtx, cancel := signal.Isolated()
+			sCtx, cancel := signal.WithCancel(ctx)
 			shutdown := signal.NewHardShutdown(sCtx, cancel)
 			streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			DeferCleanup(func() {
@@ -324,7 +324,7 @@ var _ = Describe("Service", func() {
 			))
 			Expect(res.Devices).To(HaveLen(1))
 			Expect(res.Devices[0].Key).To(Equal(d.Key))
-			Expect(res.Devices[0].Status.Message).To(Equal("Status unknown"))
+			Expect(res.Devices[0].Status.Message).To(Equal("Waiting for the Driver"))
 		})
 
 		It("Should filter by model", func(ctx SpecContext) {

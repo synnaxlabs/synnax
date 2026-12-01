@@ -31,7 +31,7 @@ var _ = Describe("Password", func() {
 		GinkgoHelper()
 		s := secret.Secret{Variant: secret.StoredSecret{Base: secret.Base{Name: "pw"}}}
 		Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
-			return e.secrets.NewWriter(tx).Set(ctx, &s, []byte("hunter2"))
+			return e.secrets.NewWriter(tx).Create(ctx, &s, []byte("hunter2"))
 		})).To(Succeed())
 		return s.Base().Key
 	}
@@ -147,7 +147,7 @@ var _ = Describe("Password", func() {
 				Rack:     other.Key,
 			}}
 			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
-				return e.secrets.NewWriter(tx).Set(ctx, &s, nil)
+				return e.secrets.NewWriter(tx).Create(ctx, &s, nil)
 			})).To(Succeed())
 			_, err := e.write(
 				ctx,

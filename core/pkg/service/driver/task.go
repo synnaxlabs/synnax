@@ -20,9 +20,9 @@ import (
 type Task interface {
 	// Exec handles commands (start, stop, etc.)
 	Exec(ctx context.Context, cmd task.Command) error
-	// Stop gracefully shuts down the task. When sendStatus is false the task
-	// emits no terminal status: a successor instance owns status reporting.
-	Stop(sendStatus bool) error
+	// Stop shuts down the task. It writes no status: a successor instance owns status
+	// reporting.
+	Stop() error
 }
 
 var (

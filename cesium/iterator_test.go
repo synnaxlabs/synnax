@@ -11,6 +11,7 @@ package cesium_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strconv"
 	"sync/atomic"
@@ -210,7 +211,7 @@ var _ = Describe("Iterator Behavior", func() {
 						Expect(i.Next(3 * telem.Second)).To(BeTrue())
 						i.SetBounds((6 * telem.SecondTS).Range(9 * telem.SecondTS))
 						Expect(i.Valid()).To(BeFalse())
-						Expect(i.Error()).ToNot(HaveOccurred())
+						Expect(i.Error()).To(Succeed())
 						Expect(i.Close()).To(Succeed())
 						Expect(i.SeekFirst()).To(BeFalse())
 						Expect(i.Error()).To(MatchError(ContainSubstring("closed")))
@@ -1783,9 +1784,10 @@ var _ = Describe("Iterator Behavior", func() {
 							},
 						)
 						Expect(err).To(MatchError(query.ErrUnsupported))
-						Expect(err).To(MatchError(ContainSubstring(
-							"cannot open iterator on virtual channel",
-						)))
+						Expect(err).To(MatchError(ContainSubstring(fmt.Sprintf(
+							"cannot open iterator on virtual channel [Marco]<%d>",
+							key,
+						))))
 					},
 				)
 				It("Should reject a negative auto chunk size", func(ctx SpecContext) {

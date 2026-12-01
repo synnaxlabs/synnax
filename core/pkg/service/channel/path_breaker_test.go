@@ -82,7 +82,7 @@ var _ = Describe("Path breaker", func() {
 			Entries(&byPath).
 			Exec(ctx, gdb)).To(Succeed())
 		close(release)
-		Expect(<-done).To(Succeed())
+		Expect(<-done).ToNot(HaveOccurred())
 		Expect(byKey).To(ConsistOf(HaveField("Name", next)))
 		Expect(byName).To(BeEmpty())
 		Expect(byPath).To(BeEmpty(), "path %q returned %v", old, byPath)

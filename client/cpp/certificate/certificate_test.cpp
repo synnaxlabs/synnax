@@ -39,19 +39,19 @@ FileCertificate create_file(const Synnax &client, const rack::Key rack) {
     file.certificate_path = "/etc/pki/server.pem";
     file.private_key_file = "server-key.pem";
     file.rack = rack;
-    EXPECT_NIL(client.certificates.set(c));
+    EXPECT_NIL(client.certificates.create(c));
     return std::get<FileCertificate>(c);
 }
 }
 
 /// @brief it should save a stored certificate with its private key, and read it back.
-TEST(CertificateTest, SetStored) {
+TEST(CertificateTest, CreateStored) {
     const auto client = new_test_client();
     const auto name = unique("stored");
     Certificate c = StoredCertificate{};
     std::get<StoredCertificate>(c).name = name;
     std::get<StoredCertificate>(c).pem = x::x509::testutil::CERTIFICATE;
-    ASSERT_NIL(client.certificates.set(c, x::x509::testutil::KEY));
+    ASSERT_NIL(client.certificates.create(c, x::x509::testutil::KEY));
     const auto &saved = std::get<StoredCertificate>(c);
     ASSERT_FALSE(saved.key.is_nil());
     ASSERT_TRUE(saved.private_key.has_value());
@@ -66,8 +66,29 @@ TEST(CertificateTest, SetStored) {
     ASSERT_EQ(std::get<secret::StoredSecret>(key).name, name + " private key");
 }
 
+/// @brief it should refuse a certificate whose key exists.
+TEST(CertificateTest, CreateExistingKey) {
+    const auto client = new_test_client();
+    const auto r = create_rack(client);
+    Certificate again = create_file(client, r.key);
+    ASSERT_OCCURRED_AS(client.certificates.create(again), x::errors::VALIDATION);
+}
+
+/// @brief it should rename a certificate.
+TEST(CertificateTest, Rename) {
+    const auto client = new_test_client();
+    const auto r = create_rack(client);
+    const auto key = create_file(client, r.key).key;
+    const auto name = unique("renamed");
+    ASSERT_NIL(client.certificates.rename(key, name));
+    const auto got = std::get<FileCertificate>(
+        ASSERT_NIL_P(client.certificates.retrieve(key))
+    );
+    ASSERT_EQ(got.name, name);
+}
+
 /// @brief it should save a file certificate, and read it back.
-TEST(CertificateTest, SetFile) {
+TEST(CertificateTest, CreateFile) {
     const auto client = new_test_client();
     const auto r = create_rack(client);
     const auto key = create_file(client, r.key).key;

@@ -1,0 +1,105 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package device
+
+import (
+	"context"
+	"slices"
+
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/gorp/migrate"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/patch"
+)
+
+// PolicyMigration returns the migration that points the policies at the typed devices
+// that replace legacy devices. An object that names a legacy device becomes the typed
+// device stored under its TypedKey in one of types, or stays when none is. A policy on
+// every device also gets every type in types. It must run after every device move.
+func PolicyMigration(
+	policies *policy.Service,
+	resources *resource.Service,
+	types []resource.Type,
+) gorp.Migration {
+	return migrate.New(
+		"v63_typed_device_policies",
+		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
+			var all []policy.Policy
+			if err := policies.NewRetrieve().Entries(&all).Exec(ctx, tx); err != nil {
+				return err
+			}
+			w := policies.NewWriter(tx, true)
+			for _, p := range all {
+				objects, changed, err := typedObjects(
+					ctx,
+					tx,
+					resources,
+					types,
+					p.Objects,
+				)
+				if err != nil {
+					return err
+				}
+				if !changed {
+					continue
+				}
+				if err = w.Apply(ctx, p.Key, policy.NewSetAction(policy.SetPayload(
+					patch.Set{Path: []string{"objects"}, Value: objects},
+				))); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	)
+}
+
+func typedObjects(
+	ctx context.Context,
+	tx gorp.Tx,
+	resources *resource.Service,
+	types []resource.Type,
+	objects []resource.ID,
+) ([]resource.ID, bool, error) {
+	out := make([]resource.ID, 0, len(objects))
+	for _, o := range objects {
+		if o.Type != resource.TypeDevice {
+			out = append(out, o)
+			continue
+		}
+		if o.Key == "" {
+			out = append(out, o)
+			for _, t := range types {
+				out = append(out, resource.ID{Type: t})
+			}
+			continue
+		}
+		key := TypedKey(o.Key).String()
+		found, err := resources.Retrieve(ctx, tx, lo.Map(
+			types,
+			func(t resource.Type, _ int) resource.ID {
+				return resource.ID{Type: t, Key: key}
+			},
+		)...)
+		if err != nil {
+			return nil, false, err
+		}
+		if len(found) == 0 {
+			out = append(out, o)
+			continue
+		}
+		out = append(out, found[0].ID)
+	}
+	out = lo.Uniq(out)
+	return out, !slices.Equal(out, objects), nil
+}
