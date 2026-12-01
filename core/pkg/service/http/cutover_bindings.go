@@ -65,51 +65,66 @@ func (s *Service) taskBindings(
 	out := make(map[device.Key][]binding)
 	for _, cfg := range reads {
 		for _, ep := range cfg.Endpoints {
-			if ep.Disabled || ep.ICD == nil {
-				continue
-			}
-			for _, msg := range ep.Messages {
-				for _, b := range msg.Bindings {
-					pointer, ok := pointers[fieldOf{
-						icd:     *ep.ICD,
-						message: msg.Message,
-						field:   b.Field,
-					}]
-					if !ok || b.Channel == 0 {
-						continue
-					}
-					out[cfg.Device] = append(out[cfg.Device], binding{
-						method:  ep.Method,
-						path:    ep.Path,
-						query:   ep.QueryParams,
-						pointer: pointer,
-						channel: b.Channel,
-					})
-				}
-			}
+			out[cfg.Device] = append(out[cfg.Device], readBindings(ep, pointers)...)
 		}
 	}
 	for _, cfg := range writes {
 		for _, ep := range cfg.Endpoints {
-			if ep.Disabled || ep.Message == nil {
-				continue
-			}
-			for _, b := range ep.Message.Bindings {
-				cb, ok := b.Variant.(icd.ChannelWriteBinding)
-				if !ok || cb.Channel == 0 {
-					continue
-				}
-				out[cfg.Device] = append(out[cfg.Device], binding{
-					method:  ep.Method,
-					path:    ep.Path,
-					query:   ep.QueryParams,
-					channel: cb.Channel,
-					write:   true,
-				})
-			}
+			out[cfg.Device] = append(out[cfg.Device], writeBindings(ep)...)
 		}
 	}
 	return out, nil
+}
+
+// readBindings returns the bindings of ep when it is enabled, each with the pointer of
+// its field in pointers.
+func readBindings(ep ReadEndpoint, pointers map[fieldOf]string) []binding {
+	if ep.Disabled || ep.ICD == nil {
+		return nil
+	}
+	var out []binding
+	for _, msg := range ep.Messages {
+		for _, b := range msg.Bindings {
+			pointer, ok := pointers[fieldOf{
+				icd:     *ep.ICD,
+				message: msg.Message,
+				field:   b.Field,
+			}]
+			if !ok || b.Channel == 0 {
+				continue
+			}
+			out = append(out, binding{
+				method:  ep.Method,
+				path:    ep.Path,
+				query:   ep.QueryParams,
+				pointer: pointer,
+				channel: b.Channel,
+			})
+		}
+	}
+	return out
+}
+
+// writeBindings returns a binding for each command channel of ep when it is enabled.
+func writeBindings(ep WriteEndpoint) []binding {
+	if ep.Disabled || ep.Message == nil {
+		return nil
+	}
+	out := make([]binding, 0, len(ep.Message.Bindings))
+	for _, b := range ep.Message.Bindings {
+		cb, ok := b.Variant.(icd.ChannelWriteBinding)
+		if !ok || cb.Channel == 0 {
+			continue
+		}
+		out = append(out, binding{
+			method:  ep.Method,
+			path:    ep.Path,
+			query:   ep.QueryParams,
+			channel: cb.Channel,
+			write:   true,
+		})
+	}
+	return out
 }
 
 // fieldOf identifies a field of an ICD message.
