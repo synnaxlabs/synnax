@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package kafka stores Kafka clusters and the configs of Kafka read, write, and scan
+// tasks. It also runs those tasks in the Core.
 package kafka
 
 import (
