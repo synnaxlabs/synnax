@@ -84,7 +84,7 @@ var _ = Describe("Service", func() {
 			Base: certificate.Base{Name: "PLC"},
 			Pem:  certPEM,
 		}}
-		Expect(e.certs.NewWriter(tx).Set(ctx, &c, key)).To(Succeed())
+		Expect(e.certs.NewWriter(tx).Create(ctx, &c, key)).To(Succeed())
 		return c.Base().Key
 	}
 	createFileCertificate := func(ctx context.Context, privateKey bool) certificate.Key {
@@ -99,7 +99,7 @@ var _ = Describe("Service", func() {
 			PrivateKeyFile:  keyFile,
 			Rack:            e.racks.EmbeddedKey,
 		}}
-		Expect(e.certs.NewWriter(tx).Set(ctx, &c, nil)).To(Succeed())
+		Expect(e.certs.NewWriter(tx).Create(ctx, &c, nil)).To(Succeed())
 		return c.Base().Key
 	}
 	createSecret := func(ctx context.Context) secret.Key {
@@ -107,7 +107,7 @@ var _ = Describe("Service", func() {
 		s := secret.Secret{Variant: secret.StoredSecret{
 			Base: secret.Base{Name: "PLC password"},
 		}}
-		Expect(e.secret.NewWriter(tx).Set(ctx, &s, []byte("hunter2"))).To(Succeed())
+		Expect(e.secret.NewWriter(tx).Create(ctx, &s, []byte("hunter2"))).To(Succeed())
 		return s.Base().Key
 	}
 
@@ -664,7 +664,7 @@ var _ = Describe("Service", func() {
 			FileName: "plc",
 			Rack:     other.Key,
 		}}
-		Expect(e.secret.NewWriter(tx).Set(ctx, &file, nil)).To(Succeed())
+		Expect(e.secret.NewWriter(tx).Create(ctx, &file, nil)).To(Succeed())
 		s := newServer()
 		s.Connection.Auth = server.Auth{Variant: server.UsernameAuth{
 			Username: "op",

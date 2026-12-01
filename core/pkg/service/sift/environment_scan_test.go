@@ -171,7 +171,7 @@ var _ = Describe("Typed environment scan", func() {
 			Pem:  pemText,
 		}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return certSvc.NewWriter(tx).Set(ctx, &ca, []byte(keyText))
+			return certSvc.NewWriter(tx).Create(ctx, &ca, []byte(keyText))
 		})).To(Succeed())
 		e := newEnvironment(ctx, addressOf(server.Address()), fakeKey)
 		e.Transport = environment.Transport{Variant: environment.TLSTransport{

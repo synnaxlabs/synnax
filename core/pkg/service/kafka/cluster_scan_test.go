@@ -149,7 +149,7 @@ var _ = Describe("Typed cluster scan", func() {
 			Base: secret.Base{Name: "Cluster password"},
 		}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return secretSvc.NewWriter(tx).Set(ctx, &password, []byte(value))
+			return secretSvc.NewWriter(tx).Create(ctx, &password, []byte(value))
 		})).To(Succeed())
 		return password.Base().Key
 	}
@@ -195,7 +195,7 @@ var _ = Describe("Typed cluster scan", func() {
 			Rack:     rackKey,
 		}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return secretSvc.NewWriter(tx).Set(ctx, &password, nil)
+			return secretSvc.NewWriter(tx).Create(ctx, &password, nil)
 		})).To(Succeed())
 		c := newCluster(brokers(cluster))
 		c.Auth = kcluster.Auth{Variant: kcluster.PlainAuth{
@@ -217,7 +217,7 @@ var _ = Describe("Typed cluster scan", func() {
 				Pem:  pemText,
 			}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return certSvc.NewWriter(tx).Set(ctx, &c, []byte(keyText))
+				return certSvc.NewWriter(tx).Create(ctx, &c, []byte(keyText))
 			})).To(Succeed())
 			pair := MustSucceed(xtls.X509KeyPair([]byte(pemText), []byte(keyText)))
 			return c.Base().Key, pair
@@ -434,7 +434,7 @@ var _ = Describe("Typed cluster scan", func() {
 				Rack:     rackKey,
 			}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return secretSvc.NewWriter(tx).Set(ctx, &password, nil)
+				return secretSvc.NewWriter(tx).Create(ctx, &password, nil)
 			})).To(Succeed())
 			c := newCluster(brokers(cluster))
 			c.Auth = kcluster.Auth{Variant: kcluster.PlainAuth{
@@ -456,7 +456,7 @@ var _ = Describe("Typed cluster scan", func() {
 					Pem:  pemText,
 				}}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return certSvc.NewWriter(tx).Set(ctx, &cert, []byte(keyText))
+					return certSvc.NewWriter(tx).Create(ctx, &cert, []byte(keyText))
 				})).To(Succeed())
 				pair := MustSucceed(xtls.X509KeyPair([]byte(pemText), []byte(keyText)))
 				fake := MustSucceed(kfake.NewCluster(
@@ -525,7 +525,7 @@ var _ = Describe("Typed cluster scan", func() {
 					Rack:            rackKey,
 				}}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return certSvc.NewWriter(tx).Set(ctx, &cert, nil)
+					return certSvc.NewWriter(tx).Create(ctx, &cert, nil)
 				})).To(Succeed())
 				return cert.Base().Key
 			}
@@ -587,7 +587,7 @@ var _ = Describe("Typed cluster scan", func() {
 					Pem:  pemText,
 				}}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return certSvc.NewWriter(tx).Set(ctx, &cert, nil)
+					return certSvc.NewWriter(tx).Create(ctx, &cert, nil)
 				})).To(Succeed())
 				c := clientOn(ctx, cert.Base().Key)
 				args := map[string]any{"cluster": c}
@@ -647,7 +647,7 @@ var _ = Describe("Typed cluster scan", func() {
 			Rack:     rackKey,
 		}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return secretSvc.NewWriter(tx).Set(ctx, &password, nil)
+			return secretSvc.NewWriter(tx).Create(ctx, &password, nil)
 		})).To(Succeed())
 		c := newCluster(brokers(cluster))
 		c.Auth = kcluster.Auth{Variant: kcluster.PlainAuth{

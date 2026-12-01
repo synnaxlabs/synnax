@@ -149,7 +149,7 @@ var _ = Describe("Service", func() {
 		s := secret.Secret{Variant: secret.StoredSecret{
 			Base: secret.Base{Name: "Broker password"},
 		}}
-		Expect(secrets.NewWriter(tx).Set(ctx, &s, []byte("hunter2"))).To(Succeed())
+		Expect(secrets.NewWriter(tx).Create(ctx, &s, []byte("hunter2"))).To(Succeed())
 		return s.Base().Key
 	}
 	createFileSecret := func(ctx context.Context, r rack.Key) secret.Key {
@@ -159,7 +159,7 @@ var _ = Describe("Service", func() {
 			FileName: "password.txt",
 			Rack:     r,
 		}}
-		Expect(secrets.NewWriter(tx).Set(ctx, &s, nil)).To(Succeed())
+		Expect(secrets.NewWriter(tx).Create(ctx, &s, nil)).To(Succeed())
 		return s.Base().Key
 	}
 	username := func(password secret.Key) broker.Auth {
@@ -183,7 +183,7 @@ var _ = Describe("Service", func() {
 			f.PrivateKeyFile = new("client.pem")
 		}
 		c := certificate.Certificate{Variant: f}
-		Expect(certs.NewWriter(tx).Set(ctx, &c, nil)).To(Succeed())
+		Expect(certs.NewWriter(tx).Create(ctx, &c, nil)).To(Succeed())
 		return c.Base().Key
 	}
 	transport := func(ca, client *certificate.Key) tls.Transport {

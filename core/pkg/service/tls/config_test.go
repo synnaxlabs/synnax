@@ -56,7 +56,7 @@ var _ = Describe("ClientConfig", func() {
 			Base: certificate.Base{Name: "Broker"},
 			Pem:  certPEM,
 		}}
-		Expect(certs.NewWriter(tx).Set(ctx, &c, privateKey)).To(Succeed())
+		Expect(certs.NewWriter(tx).Create(ctx, &c, privateKey)).To(Succeed())
 		return c.Base().Key
 	}
 	// createFile creates a file certificate of the Core's rack whose file holds chain,
@@ -75,7 +75,7 @@ var _ = Describe("ClientConfig", func() {
 			PrivateKeyFile:  keyFile,
 			Rack:            coreRack,
 		}}
-		Expect(certs.NewWriter(tx).Set(ctx, &c, nil)).To(Succeed())
+		Expect(certs.NewWriter(tx).Create(ctx, &c, nil)).To(Succeed())
 		return c.Base().Key
 	}
 	trust := func(v tls.ServerTrustVariant) tls.TLS {

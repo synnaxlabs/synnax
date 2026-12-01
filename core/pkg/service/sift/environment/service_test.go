@@ -77,7 +77,7 @@ var _ = Describe("Service", func() {
 		s := secret.Secret{Variant: secret.StoredSecret{
 			Base: secret.Base{Name: "Sift API key"},
 		}}
-		Expect(secrets.NewWriter(tx).Set(ctx, &s, []byte("key"))).To(Succeed())
+		Expect(secrets.NewWriter(tx).Create(ctx, &s, []byte("key"))).To(Succeed())
 		return s.Base().Key
 	}
 	createFileCertificate := func(
@@ -95,7 +95,7 @@ var _ = Describe("Service", func() {
 			f.PrivateKeyFile = new("client.pem")
 		}
 		c := certificate.Certificate{Variant: f}
-		Expect(certs.NewWriter(tx).Set(ctx, &c, nil)).To(Succeed())
+		Expect(certs.NewWriter(tx).Create(ctx, &c, nil)).To(Succeed())
 		return c.Base().Key
 	}
 	tlsTransport := func(ca, client *certificate.Key) environment.Transport {
@@ -352,7 +352,7 @@ var _ = Describe("Service", func() {
 				FileName: "sift",
 				Rack:     other,
 			}}
-			Expect(secrets.NewWriter(tx).Set(ctx, &file, nil)).To(Succeed())
+			Expect(secrets.NewWriter(tx).Create(ctx, &file, nil)).To(Succeed())
 			e := newEnvironment(ctx)
 			e.APIKey = file.Base().Key
 			Expect(svc.NewWriter(tx).Create(ctx, &e)).To(SatisfyAll(
@@ -408,7 +408,7 @@ var _ = Describe("Service", func() {
 				FileName: "sift",
 				Rack:     r,
 			}}
-			Expect(secrets.NewWriter(tx).Set(ctx, &file, nil)).To(Succeed())
+			Expect(secrets.NewWriter(tx).Create(ctx, &file, nil)).To(Succeed())
 			return file.Base().Key
 		}
 

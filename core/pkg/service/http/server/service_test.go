@@ -133,7 +133,7 @@ var _ = Describe("Service", func() {
 		s := secret.Secret{Variant: secret.StoredSecret{
 			Base: secret.Base{Name: "API token"},
 		}}
-		Expect(secrets.NewWriter(tx).Set(ctx, &s, []byte("hunter2"))).To(Succeed())
+		Expect(secrets.NewWriter(tx).Create(ctx, &s, []byte("hunter2"))).To(Succeed())
 		return s.Base().Key
 	}
 	create := func(ctx context.Context) server.Server {
@@ -668,7 +668,7 @@ var _ = Describe("Service", func() {
 			FileName: "token",
 			Rack:     other.Key,
 		}}
-		Expect(secrets.NewWriter(tx).Set(ctx, &file, nil)).To(Succeed())
+		Expect(secrets.NewWriter(tx).Create(ctx, &file, nil)).To(Succeed())
 		s := newServer()
 		s.Auth = server.Auth{Variant: server.BearerAuth{Token: file.Base().Key}}
 		Expect(svc.NewWriter(tx).Create(ctx, &s)).To(SatisfyAll(
