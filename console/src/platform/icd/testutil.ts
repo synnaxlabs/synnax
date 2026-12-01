@@ -7,12 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { icd, type resource, type Synnax } from "@synnaxlabs/client";
-import { createTestClientWithPolicy } from "@synnaxlabs/client/testutil";
+import { type access, icd, type resource, type Synnax } from "@synnaxlabs/client";
+import {
+  createTestClient,
+  createTestClientWithPolicy,
+} from "@synnaxlabs/client/testutil";
 import { type payload, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { expect, onTestFinished } from "vitest";
+import { expect, onTestFinished, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { Session } from "@/session";
@@ -187,15 +190,18 @@ export const expectRefused = async (
   await screen.findByText(error);
 };
 
-/** @returns a client with the policies of the Owner role, which reads ICDs only. */
-export const createICDReaderClient = async (client: Synnax): Promise<Synnax> => {
+/** @returns a client of the Owner role that can do only the given actions on ICDs. */
+export const createICDClient = async (
+  client: Synnax,
+  actions: access.Action[],
+): Promise<Synnax> => {
   const owner = (await client.access.roles.retrieve({})).find(
     ({ name }) => name === "Owner",
   );
   assertDefined(owner, "no built-in role named Owner");
   const policies = await client.access.policies.retrieve({ roles: [owner.key] });
   const isICD = ({ type }: resource.ID) => type === icd.TYPE_RESOURCE_ID.type;
-  const reader = await createTestClientWithPolicy(client, [
+  const limited = await createTestClientWithPolicy(client, [
     ...policies.map(({ objects, actions }) => ({
       name: uniqueName("policy"),
       objects: objects.filter((o) => !isICD(o)),
@@ -204,12 +210,16 @@ export const createICDReaderClient = async (client: Synnax): Promise<Synnax> => 
     {
       name: uniqueName("policy"),
       objects: [icd.TYPE_RESOURCE_ID],
-      actions: ["retrieve"],
+      actions,
     },
   ]);
-  onTestFinished(async () => await reader.close());
-  return reader;
+  onTestFinished(async () => await limited.close());
+  return limited;
 };
+
+/** @returns a client with the policies of the Owner role, which reads ICDs only. */
+export const createICDReaderClient = async (client: Synnax): Promise<Synnax> =>
+  await createICDClient(client, ["retrieve"]);
 
 /** @returns an entry that reads each field of a new message of payload in a new ICD. */
 export const createEntry = async (
@@ -230,4 +240,57 @@ export const createEntry = async (
     icd: format.key,
     messages: [{ message: message.key, bindings }],
   });
+};
+
+/** The enumeration that a field links: its name, and each entry with its words. */
+export interface StoredStates {
+  name: string;
+  entries: { name: string; value: number; words: string[] }[];
+}
+
+/**
+ * Reads the field at pointer in the message at index of the ICD, and the enumeration
+ * that it links, through a new client, so the result is what the Core stored.
+ * @throws if the message has no JSON field at pointer, or the field links none.
+ */
+export const retrieveStoredStates = async (
+  icdKey: icd.Key,
+  pointer: string,
+  index = 0,
+): Promise<StoredStates> => {
+  const core = createTestClient();
+  try {
+    const message = (await core.icds.retrieve({ key: icdKey })).messages[index];
+    const fields = message?.payload.format === "json" ? message.payload.fields : [];
+    const field = fields.find((f) => f.pointer === pointer);
+    if (field == null || !("states" in field) || field.states == null)
+      throw new Error(`No field at ${pointer} links an enumeration`);
+    const { enumeration, words } = field.states;
+    const { name, entries } = await core.enumerations.retrieve({ key: enumeration });
+    return {
+      name,
+      entries: entries.map(({ key, name: entry, value }) => ({
+        name: entry,
+        value,
+        words: words.filter((w) => w.entry === key).map(({ text }) => text),
+      })),
+    };
+  } finally {
+    await core.close();
+  }
+};
+
+/**
+ * Holds each batch that client sends until release, as a slow link would.
+ * @returns release, and the spy that holds the batches.
+ */
+export const holdBatches = (client: Synnax) => {
+  const { promise, resolve: release } = Promise.withResolvers<void>();
+  const send = client.batch.send.bind(client.batch);
+  const held = vi.spyOn(client.batch, "send").mockImplementation(async (...args) => {
+    await promise;
+    return await send(...args);
+  });
+  onTestFinished(() => held.mockRestore());
+  return { held, release };
 };

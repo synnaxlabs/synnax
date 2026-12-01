@@ -19,6 +19,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/channel/types.gen.h"
+#include "client/cpp/enumeration/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/payload/types.gen.h"
@@ -30,6 +31,7 @@
 
 #include "driver/codec/binary.h"
 #include "driver/codec/errors.h"
+#include "driver/codec/json.h"
 #include "driver/errors/errors.h"
 #include "driver/icd/writer.h"
 
@@ -46,11 +48,12 @@ at(const std::string &name, const std::uint32_t position) {
 }
 
 /// @brief Config holds what Writer::create takes: the write, the ICD that holds its
-/// message, and its channels.
+/// message, its channels, and the enumerations of its fields.
 struct Config {
     synnax::icd::WriteMessage wm;
     synnax::icd::ICD ic;
     std::map<synnax::channel::Key, synnax::channel::Channel> channels;
+    codec::Enumerations enumerations;
 
     /// @brief adds f to the message.
     void add(const synnax::icd::TextField &f) {
@@ -97,7 +100,7 @@ struct Config {
     }
 
     [[nodiscard]] std::pair<Writer, x::errors::Error> create() const {
-        return Writer::create(this->wm, this->ic, this->channels);
+        return Writer::create(this->wm, this->ic, this->channels, this->enumerations);
     }
 };
 
@@ -648,6 +651,45 @@ TEST(Writer, RefuseJSONValueOutsideLimits) {
     low.add(f);
     low.fix(f.key, synnax::icd::FloatWriteValue{.value = -2});
     assert_refuses(low, "message cmd: field f: -2 is below the min 0");
+}
+
+/// @brief it should send the word of a fixed value of a field with words, check the
+/// value against the min and max with no scale, and refuse a value that no word has.
+TEST(Writer, SendWordOfFixedValue) {
+    synnax::enumeration::Enumeration valve{
+        .key = x::uuid::create(),
+        .name = "Valve",
+        .entries = {
+            {.key = "closed", .value = 0, .name = "Closed"},
+            {.key = "open", .value = 1, .name = "Open"},
+        },
+    };
+    auto pos = field<synnax::icd::IntegerJSONField>("pos");
+    pos.scale = 10;
+    pos.max = 5;
+    pos.states = synnax::icd::States{
+        .enumeration = valve.key,
+        .words = {
+            {.text = "SHUT", .entry = "closed"},
+            {.text = "OPEN", .entry = "open"}
+        },
+    };
+    const auto config = [&](const std::int64_t value) {
+        auto c = json_message();
+        c.enumerations = {{valve.key, valve}};
+        c.bind(field<synnax::icd::FloatJSONField>("a"), 2);
+        c.add(pos);
+        c.fix(pos.key, synnax::icd::IntegerWriteValue{.value = value});
+        return c;
+    };
+    auto w = ASSERT_NIL_P(config(1).create());
+    EXPECT_EQ(
+        sent(w, frame(2, x::telem::Series(1.0))),
+        (std::vector<std::string>{R"({"a":1,"pos":"OPEN"})"})
+    );
+    const auto err = config(3).create().second;
+    ASSERT_OCCURRED_AS(err, codec::CONFIG_ERROR);
+    EXPECT_EQ(err.data(), "message cmd: field pos: default: no word has the value 3");
 }
 
 /// @brief it should drop a command that its JSON field cannot hold, and keep the last

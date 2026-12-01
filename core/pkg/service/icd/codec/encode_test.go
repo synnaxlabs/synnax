@@ -23,6 +23,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/codec"
 	"github.com/synnaxlabs/x/payload"
@@ -66,12 +67,13 @@ func documentEntries() []TableEntry {
 
 // encodeFixture is one message from testdata/encode and the payloads it encodes. A
 // fixture with an error names the error that the encoder's constructor must return, and
-// has no cases.
+// has no cases. Enumerations are the enumerations that the message holds.
 type encodeFixture struct {
-	Description string         `json:"description"`
-	Message     fixtureMessage `json:"message"`
-	Error       string         `json:"error"`
-	Cases       []encodeCase   `json:"cases"`
+	Description  string                    `json:"description"`
+	Enumerations []enumeration.Enumeration `json:"enumerations"`
+	Message      fixtureMessage            `json:"message"`
+	Error        string                    `json:"error"`
+	Cases        []encodeCase              `json:"cases"`
 }
 
 // encodeCase holds one JSON value for each binding, or null for a missing sample. A
@@ -251,6 +253,7 @@ var _ = Describe("JSONEncoder", func() {
 	DescribeTable("Should encode the cases of a fixture", func(path string) {
 		f := readEncodeFixture(path)
 		m := f.Message.jsonMessage()
+		m.Enumerations = byKey(f.Enumerations)
 		if f.Error != "" {
 			Expect(codec.NewJSONEncoder(m)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),

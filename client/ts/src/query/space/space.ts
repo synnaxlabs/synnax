@@ -261,8 +261,12 @@ export class Space<
   /** Composed corpses interned per tombstone and params, so deleted answers
    *  stay referentially stable. Identity composes reuse the tombstone. */
   private readonly corpses = new WeakMap<Deleted<V>, Map<string, Deleted<D>>>();
-  /** Answers for reads with no live query, interned per entry and params. */
-  private readonly entryAnswers = new WeakMap<object, Map<string, D>>();
+  /** Answers for reads with no live query, interned per entry and params, with the
+   *  trigger versions that each was composed at. */
+  private readonly entryAnswers = new WeakMap<
+    object,
+    Map<string, { versions: number[]; value: D }>
+  >();
   private readonly config: Config<P, D, K, V>;
   private readonly hooks: Hooks & {
     onError: NonNullable<Hooks["onError"]>;
@@ -620,21 +624,23 @@ export class Space<
     );
   }
 
-  /** Composes a rule-1 answer for a read with no live query, interned per entry
-   *  and params. The memo dies with the entry it is keyed on, which a table
-   *  replaces on every content change. */
+  /** Composes a rule-1 answer for a read with no live query, interned per entry,
+   *  params, and trigger versions. A table replaces an entry on every content change,
+   *  and a trigger table can change the answer with no change to the entry. */
   private entryAnswerOf(entry: V, params: P): D {
     if (typeof entry !== "object" || entry === null)
       return this.config.compose([entry], params);
     const hashed = hash(params);
+    const versions = (this.config.triggers ?? []).map((t) => t.version());
     let perEntry = this.entryAnswers.get(entry);
     if (perEntry == null) {
       perEntry = new Map();
       this.entryAnswers.set(entry, perEntry);
     }
-    if (perEntry.has(hashed)) return perEntry.get(hashed) as D;
+    const held = perEntry.get(hashed);
+    if (held != null && array.equal(held.versions, versions)) return held.value;
     const value = this.config.compose([entry], params);
-    perEntry.set(hashed, value);
+    perEntry.set(hashed, { versions, value });
     return value;
   }
 

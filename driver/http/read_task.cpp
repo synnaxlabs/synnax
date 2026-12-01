@@ -92,7 +92,8 @@ std::pair<Readers, x::errors::Error> build_readers(
             };
         auto [reader, err] = driver::icd::Reader::create(
             {{.ic = *ic, .reads = ep.messages}},
-            readers.channels
+            readers.channels,
+            resources.enumerations
         );
         if (err) return {Readers{}, err.wrap(name)};
         for (const auto key: reader.channels()) {

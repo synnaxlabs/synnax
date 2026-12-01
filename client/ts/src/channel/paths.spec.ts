@@ -14,7 +14,12 @@ import type { z } from "zod";
 import { channel } from "@/channel";
 import { group } from "@/group";
 import type { Synnax } from "@/index";
-import { createTestClient, createTestClientWithPolicy, spyOnSend } from "@/testutil";
+import {
+  createTestClient,
+  createTestClientWithPolicy,
+  expectLive,
+  spyOnSend,
+} from "@/testutil";
 
 const client = createTestClient();
 const remote = createTestClient();
@@ -125,6 +130,23 @@ describe("channel paths", () => {
       await expect
         .poll(async () => (await client.channels.retrieve(request))[0].path)
         .toEqual(`${renamed}.${ch.name}`);
+    });
+
+    it("should return the new path from the cache of an unwatched key read after a folder rename", async () => {
+      const folder = await createFolder();
+      const ch = await createChannel(folder);
+      await client.channels.retrieve({
+        where: { key: { in: [ch.key] } },
+        includePath: true,
+      });
+      const cached = () =>
+        expectLive(
+          client.channels.watch({ key: ch.key, includePath: true }).getCached(),
+        ).path;
+      expect(cached()).toEqual(`${folder.name}.${ch.name}`);
+      const renamed = id.create();
+      await remote.groups.rename(folder.key, renamed);
+      await expect.poll(cached).toEqual(`${renamed}.${ch.name}`);
     });
 
     it("should leave the path absent when the caller cannot retrieve a folder on it", async () => {
