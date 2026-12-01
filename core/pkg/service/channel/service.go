@@ -335,12 +335,12 @@ func calculationReads(
 	return reads, nil
 }
 
-// channelResolver adapts the Service to the distribution channel.Resolver interface
-// without exposing resolution on the Service itself.
-type channelResolver struct{ svc *Service }
+// distributionResolver adapts the Service to the distribution channel.Resolver
+// interface without exposing resolution on the Service itself.
+type distributionResolver struct{ svc *Service }
 
 // Resolve implements channel.Resolver.
-func (r channelResolver) Resolve(
+func (r distributionResolver) Resolve(
 	ctx context.Context,
 	keys Keys,
 ) (map[Key]channel.Channel, error) {
@@ -359,11 +359,9 @@ func (r channelResolver) Resolve(
 	return records, nil
 }
 
-// ChannelResolver returns the resolver the distribution framer writer uses for the
-// records of free and virtual channels.
-func (s *Service) ChannelResolver() channel.Resolver {
-	return channelResolver{svc: s}
-}
+// Resolver returns the resolver the distribution framer uses for the records of free
+// and virtual channels.
+func (s *Service) Resolver() channel.Resolver { return distributionResolver{svc: s} }
 
 // NewWriter returns a Writer scoped to tx.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {

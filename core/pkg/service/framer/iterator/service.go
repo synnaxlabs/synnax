@@ -261,7 +261,8 @@ func (s *Service) Open(ctx context.Context, cfg Config) (*Iterator, error) {
 // newCalculationTransform returns a transform that runs the calculations cfg requests,
 // and rewrites cfg.Keys to the concrete channels those calculations read. When cfg
 // aggregates, it also returns the group sizer for the transform's output. It returns
-// nil for both when cfg requests no calculated channels.
+// nil for both when cfg requests no calculated channels. It fails when cfg reads a
+// leased virtual channel, directly or through a calculation.
 func (s *Service) newCalculationTransform(
 	ctx context.Context,
 	cfg *Config,

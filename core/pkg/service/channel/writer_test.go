@@ -2151,7 +2151,7 @@ var _ = Describe("Writer", func() {
 			dist = testutil.NewNode(ctx)
 			db = dist.DB
 			svc = openService(ctx, dist)
-			dist.Framer.SetChannelResolver(svc.ChannelResolver())
+			dist.Framer.SetChannelResolver(svc.Resolver())
 		})
 		It(
 			"Should create the storage channel when the transaction commits",
@@ -2278,9 +2278,8 @@ var _ = Describe("Writer", func() {
 						Start:          telem.SecondTS,
 					})
 				}
-				// openAsync opens a writer on key in the background and returns the
-				// channel that receives the error of the open, closing the writer when
-				// the open succeeds.
+				// openAsync opens and closes a writer on key in the background. The
+				// returned channel receives the error of the open or the close.
 				openAsync = func(ctx context.Context, key channel.Key) <-chan error {
 					opened := make(chan error, 1)
 					go func() {
@@ -2343,7 +2342,7 @@ var _ = Describe("Writer", func() {
 				ctx SpecContext,
 			) {
 				virtual := createVirtual(ctx)
-				tx := db.OpenTx()
+				tx := DeferClose(db.OpenTx())
 				Expect(svc.NewWriter(tx).Delete(ctx, virtual.Key(), false)).
 					To(Succeed())
 				opened := openAsync(ctx, virtual.Key())
@@ -2356,13 +2355,12 @@ var _ = Describe("Writer", func() {
 					"commits",
 				func(ctx SpecContext) {
 					virtual := createVirtual(ctx)
-					tx := db.OpenTx()
+					tx := DeferClose(db.OpenTx())
 					Expect(svc.NewWriter(tx).Delete(ctx, virtual.Key(), false)).
 						To(Succeed())
 					opened := openAsync(ctx, virtual.Key())
 					Consistently(opened).ShouldNot(Receive())
 					Expect(tx.Commit(ctx)).To(Succeed())
-					Expect(tx.Close()).To(Succeed())
 					var err error
 					Eventually(opened).Should(Receive(&err))
 					Expect(err).To(SatisfyAll(
@@ -2374,6 +2372,29 @@ var _ = Describe("Writer", func() {
 					))
 				},
 			)
+			It("Should resolve a channel while a transaction holds the lock", func(
+				ctx SpecContext,
+			) {
+				virtual := createVirtual(ctx)
+				other := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Int64T,
+					Virtual:  true,
+				}
+				tx := DeferClose(db.OpenTx())
+				Expect(svc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
+				resolved := make(chan map[distchannel.Key]distchannel.Channel, 1)
+				go func() {
+					defer GinkgoRecover()
+					resolved <- MustSucceed(
+						svc.Resolver().Resolve(ctx, channel.Keys{virtual.Key()}),
+					)
+				}()
+				var records map[distchannel.Key]distchannel.Channel
+				Eventually(resolved).Should(Receive(&records))
+				Expect(records).To(HaveKey(virtual.Key()))
+				Expect(records[virtual.Key()].Virtual).To(BeTrue())
+			})
 		})
 		It("Should rename the record", func(ctx SpecContext) {
 			ch := create(ctx)

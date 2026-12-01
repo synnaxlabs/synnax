@@ -330,8 +330,9 @@ func BeforeCommit(tx Tx, work func(ctx context.Context) error) {
 // AfterEnd registers fn to run once when tx ends. committed is true when the store
 // commit of tx returned with its writes durable, and false when tx closes without a
 // commit or its commit fails. Hooks run in registration order, after tx releases the
-// write lock and before Commit or Close returns. Call AfterEnd on the goroutine that
-// writes through tx. It panics when tx is a DB.
+// write lock and before Commit or Close returns. A hook must not commit a change to the
+// DB, because that commit waits for the delivery of tx's commit. Call AfterEnd on the
+// goroutine that writes through tx. It panics when tx is a DB.
 func AfterEnd(tx Tx, fn func(committed bool)) {
 	state := tx.txIdentity()
 	if state == nil {
