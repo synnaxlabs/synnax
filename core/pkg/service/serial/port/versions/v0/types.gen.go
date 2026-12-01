@@ -195,7 +195,9 @@ func (p Port) Validate() error {
 	v := validate.New("Port")
 	v.NonZero("rack", p.Rack)
 	v.NotEmptyString("name", p.Name)
-	v.Ternary("name", !validatePattern0.MatchString(string(p.Name)), "Name must contain a character that is not a space")
+	if p.Name != "" {
+		v.Ternary("name", !validatePattern0.MatchString(string(p.Name)), "Name must contain a character that is not a space")
+	}
 	v.NotEmptyString("path", p.Path)
 	v.Exec(func() error { return validate.PathedError(p.Line.Validate(), "line") })
 	return v.Error()
