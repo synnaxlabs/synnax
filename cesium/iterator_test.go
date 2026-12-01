@@ -1843,13 +1843,11 @@ var _ = Describe("Iterator Behavior", func() {
 							ctx,
 							cesium.Channel{
 								Key:      indexKey,
-								Name:     "Shackleton",
 								DataType: telem.TimestampT,
 								IsIndex:  true,
 							},
 							cesium.Channel{
 								Key:      dataKey,
-								Name:     "Endurance",
 								DataType: telem.Int64T,
 								Index:    indexKey,
 							},
@@ -1891,17 +1889,15 @@ var _ = Describe("Iterator Behavior", func() {
 							ctx,
 							cesium.Channel{
 								Key:      indexKey,
-								Name:     "Nansen",
 								DataType: telem.TimestampT,
 								IsIndex:  true,
 							},
 							cesium.Channel{
 								Key:      dataKey,
-								Name:     "Fram",
 								DataType: telem.Int64T,
 								Index:    indexKey,
 							},
-							virtualChannel(virtualKey, "Polar"),
+							virtualChannel(virtualKey),
 						)).To(Succeed())
 						Expect(closing.OpenIterator(cesium.IteratorConfig{
 							Bounds:   telem.TimeRangeMax,
