@@ -766,8 +766,9 @@ var _ = Describe("Cutover", func() {
 
 	DescribeTable("Should refuse to delete a moved server that a task config uses",
 		func(ctx SpecContext, store func(*opcua.Service) config.Store) {
-			_, s := move(ctx, map[string]any{"endpoint": "localhost:4840"})
+			dev := e.create(ctx, opcMake, map[string]any{"endpoint": "localhost:4840"})
 			svc := open(ctx)
+			key := device.TypedKey(dev.Key)
 			tasks := MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
 				DB:     e.db,
 				Status: e.statuses,
@@ -776,13 +777,13 @@ var _ = Describe("Cutover", func() {
 				Stores: svc.Stores(),
 			}))
 			MustSucceed(tasks.Create(ctx, store(svc), msgpack.EncodedJSON{
-				"device": s.Key.String(),
+				"device": key.String(),
 			}))
 			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Servers.NewWriter(tx).Delete(ctx, s.Key)
+				return svc.Servers.NewWriter(tx).Delete(ctx, key)
 			})).To(MatchError(validate.ErrValidation))
 			Expect(svc.Servers.NewRetrieve().
-				Where(server.MatchKeys(s.Key)).
+				Where(server.MatchKeys(key)).
 				Exists(ctx, e.db)).To(BeTrue())
 		},
 		Entry("read", func(s *opcua.Service) config.Store { return s.Read }),
