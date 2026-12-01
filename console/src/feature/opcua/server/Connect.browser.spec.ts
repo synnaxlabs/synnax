@@ -106,7 +106,7 @@ const testThroughGrant = async (scan: task.Task): Promise<void> => {
 };
 
 const createServerCertificate = async () =>
-  await client.certificates.set({
+  await client.certificates.create({
     name: uniqueName("opcua_server_certificate"),
     source: "stored",
     pem: CERTIFICATE.pem,
@@ -534,7 +534,7 @@ describe("OPCUA.Server.useConnectModal", () => {
   });
 
   it("should pin a saved certificate that the user picks", async () => {
-    const pinned = await client.certificates.set({
+    const pinned = await client.certificates.create({
       name: uniqueName("opcua_server_certificate"),
       source: "stored",
       pem: SERVER_CERTIFICATE.pem,
