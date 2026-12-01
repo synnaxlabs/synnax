@@ -15,6 +15,7 @@ from freighter import Empty, UnaryClient
 from synnax.ethercat.slave.types_gen import (
     Cursor,
     Key,
+    Order,
     RetrieveRequest,
     RetrieveResponse,
     Slave,
@@ -97,6 +98,7 @@ class Client:
         *,
         where: Where | None = ...,
         search_term: str = ...,
+        order: Order | None = ...,
         limit: int | None = ...,
         after: Cursor | None = ...,
         include_status: bool = ...,
@@ -110,6 +112,7 @@ class Client:
         *,
         where: Where | None = None,
         search_term: str = "",
+        order: Order | None = None,
         limit: int | None = None,
         after: Cursor | None = None,
         include_status: bool = False,
@@ -125,8 +128,9 @@ class Client:
         :param key: Retrieves the one slave with this key.
         :param where: A filter tree that the slaves must also match.
         :param search_term: A fuzzy search term matched against slave names.
+        :param order: Sorts the slaves. With no order, they sort by key.
         :param limit: The maximum number of slaves to retrieve.
-        :param after: Retrieves the slaves past this position in the order.
+        :param after: Retrieves the slaves strictly past this position in their order.
         :param include_status: Whether to populate the status of each slave.
         :param one: Returns one slave for any filter.
         :returns: One slave for a plain ``key`` or ``name`` or when ``one`` is set,
@@ -140,6 +144,7 @@ class Client:
         req = RetrieveRequest(
             where=request_where(Where, where, fields),
             search_term=search_term,
+            order=order,
             limit=limit,
             after=after,
             include_status=include_status,

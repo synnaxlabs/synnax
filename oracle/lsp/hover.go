@@ -83,9 +83,12 @@ var hoverDocs = map[string]string{
 	"@cpp": "**@cpp**\n\nC++ output configuration.",
 	"@pb":  "**@pb**\n\nProtobuf output configuration.",
 
-	"required":   "**required**\n\nField must be set.",
-	"skip":       "**skip**\n\nSkip validation for this field.",
-	"min_length": "**min_length** *value*\n\nMinimum string length.",
+	"required": "**required**\n\nField must be set.",
+	"skip":     "**skip**\n\nSkip validation for this field.",
+	"min_length": "**min_length** *value*\n\nMinimum string length, or minimum " +
+		"number of items of a list.",
+	"increasing": "**increasing** *[field]*\n\nEach item of a list is greater than " +
+		"the item before it, compared by the named field of a struct item.",
 	"max_length": "**max_length** *value*\n\nMaximum string length.",
 	"max_bytes":  "**max_bytes** *value*\n\nMaximum UTF-8 byte length of a string.",
 	"multiple_of": "**multiple_of** *value*\n\nAn integer or a telem.TimeSpan must be " +

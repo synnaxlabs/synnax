@@ -33,6 +33,51 @@ var _ = Describe("Close", func() {
 		StartRun(db.Run)
 		Expect(db.Close()).To(MatchError(resource.ErrOpen))
 	})
+
+	It(
+		"Should close the channels that a refused Close left open on the next Close",
+		func(ctx SpecContext) {
+			faulty := WrapFaultyFS(fs.NewMem())
+			db := openDBOnFS(ctx, faulty)
+			var (
+				idx  = GenerateChannelKey()
+				data = GenerateChannelKey()
+			)
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{
+					Key:      idx,
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
+				cesium.Channel{
+					Key:      data,
+					Index:    idx,
+					DataType: telem.Int64T,
+				},
+			)).To(Succeed())
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Start:    10 * telem.SecondTS,
+				Channels: []cesium.ChannelKey{idx, data},
+			}))
+			mustWrite(ctx, w, telem.MultiFrame(
+				[]cesium.ChannelKey{idx, data},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(10, 11),
+					telem.NewSeriesV[int64](1, 2),
+				},
+			))
+			mustCommit(ctx, w)
+			Expect(db.Close()).To(MatchError(resource.ErrOpen))
+			Expect(w.Close()).To(Succeed())
+			Expect(db.Close()).To(Succeed())
+			Expect(faulty.OpenFiles()).To(BeZero())
+			Expect(db.Close()).To(Succeed())
+			db = mustOpenDBOnFS(ctx, faulty)
+			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
+			Expect(fr.Get(data).Series[0]).To(MatchSeriesDataV[int64](1, 2))
+		},
+	)
 })
 
 var _ = Describe("Run", func() {

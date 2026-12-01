@@ -311,7 +311,7 @@ var _ = Describe("Control moved from Cesium", func() {
 				) *storageWriter {
 					GinkgoHelper()
 					return MustSucceed(db.OpenWriter(ctx, storageConfig{
-						ControlSubject: xcontrol.Subject{Key: key},
+						ControlSubject: xcontrol.Subject{Key: key, Name: "test_writer"},
 						Start:          10 * telem.SecondTS,
 						Channels:       keys,
 						Authorities:    []xcontrol.Authority{authority},
@@ -377,7 +377,7 @@ var _ = Describe("Control moved from Cesium", func() {
 					"Should report a refused write once and keep the end of a commit with control",
 					func(ctx SpecContext) {
 						low := MustSucceed(db.OpenWriter(ctx, storageConfig{
-							ControlSubject: xcontrol.Subject{Key: "low"},
+							ControlSubject: xcontrol.Subject{Key: "low", Name: "low"},
 							Start:          10 * telem.SecondTS,
 							Channels:       []cesium.ChannelKey{idx},
 							Authorities:    []xcontrol.Authority{1},
@@ -564,6 +564,7 @@ var _ = Describe("Control moved from Cesium", func() {
 								Authorities: []xcontrol.Authority{
 									xcontrol.AuthorityAbsolute - 1,
 								},
+								ControlSubject: testSubject,
 							})).To(Succeed())
 
 							By("Propagating the control transfer")
@@ -677,7 +678,10 @@ var _ = Describe("Control moved from Cesium", func() {
 								},
 								Start:             10 * telem.SecondTS,
 								ErrOnUnauthorized: new(false),
-								ControlSubject:    xcontrol.Subject{Key: "seq_1"},
+								ControlSubject: xcontrol.Subject{
+									Key:  "seq_1",
+									Name: "seq_1",
+								},
 							}))
 							operator := MustOpen(db.OpenWriter(
 								ctx,
@@ -689,7 +693,8 @@ var _ = Describe("Control moved from Cesium", func() {
 									Start:             10 * telem.SecondTS,
 									ErrOnUnauthorized: new(false),
 									ControlSubject: xcontrol.Subject{
-										Key: "operator_1",
+										Key:  "operator_1",
+										Name: "operator_1",
 									},
 								},
 							))
@@ -708,6 +713,7 @@ var _ = Describe("Control moved from Cesium", func() {
 								Authorities: []xcontrol.Authority{
 									xcontrol.Authority(210),
 								},
+								ControlSubject: testSubject,
 							})).To(Succeed())
 
 							MustSucceed(seq.Write(ctx, seqFrame))
@@ -755,7 +761,10 @@ var _ = Describe("Control moved from Cesium", func() {
 								},
 								Start:             10 * telem.SecondTS,
 								ErrOnUnauthorized: new(false),
-								ControlSubject:    xcontrol.Subject{Key: "seq_2"},
+								ControlSubject: xcontrol.Subject{
+									Key:  "seq_2",
+									Name: "seq_2",
+								},
 							}))
 							operator := MustOpen(db.OpenWriter(
 								ctx,
@@ -767,7 +776,8 @@ var _ = Describe("Control moved from Cesium", func() {
 									Start:             10 * telem.SecondTS,
 									ErrOnUnauthorized: new(false),
 									ControlSubject: xcontrol.Subject{
-										Key: "operator_2",
+										Key:  "operator_2",
+										Name: "operator_2",
 									},
 								},
 							))
@@ -781,6 +791,7 @@ var _ = Describe("Control moved from Cesium", func() {
 								Authorities: []xcontrol.Authority{
 									xcontrol.Authority(210),
 								},
+								ControlSubject: testSubject,
 							})).To(Succeed())
 							expectUnauthorized(operator.Write(ctx, telem.UnaryFrame(
 								idx, telem.NewSeriesSecondsTSV(11),
@@ -791,6 +802,7 @@ var _ = Describe("Control moved from Cesium", func() {
 								Authorities: []xcontrol.Authority{
 									xcontrol.Authority(0),
 								},
+								ControlSubject: testSubject,
 							})).To(Succeed())
 							MustSucceed(operator.Write(ctx, telem.UnaryFrame(
 								idx, telem.NewSeriesSecondsTSV(12),
@@ -846,7 +858,10 @@ var _ = Describe("Control moved from Cesium", func() {
 								},
 								Start:             10 * telem.SecondTS,
 								ErrOnUnauthorized: new(false),
-								ControlSubject:    xcontrol.Subject{Key: "seq_4"},
+								ControlSubject: xcontrol.Subject{
+									Key:  "seq_4",
+									Name: "seq_4",
+								},
 							}))
 							operator := MustOpen(db.OpenWriter(
 								ctx,
@@ -858,7 +873,8 @@ var _ = Describe("Control moved from Cesium", func() {
 									Start:             10 * telem.SecondTS,
 									ErrOnUnauthorized: new(false),
 									ControlSubject: xcontrol.Subject{
-										Key: "operator_4",
+										Key:  "operator_4",
+										Name: "operator_4",
 									},
 								},
 							))
@@ -876,6 +892,7 @@ var _ = Describe("Control moved from Cesium", func() {
 									xcontrol.Authority(210),
 									xcontrol.Authority(150),
 								},
+								ControlSubject: testSubject,
 							})).To(Succeed())
 							expectUnauthorized(operator.Write(ctx, telem.UnaryFrame(
 								sharedIdx, telem.NewSeriesSecondsTSV(11),
@@ -889,6 +906,7 @@ var _ = Describe("Control moved from Cesium", func() {
 								Authorities: []xcontrol.Authority{
 									xcontrol.Authority(0),
 								},
+								ControlSubject: testSubject,
 							})).To(Succeed())
 							MustSucceed(operator.Write(ctx, telem.UnaryFrame(
 								sharedIdx, telem.NewSeriesSecondsTSV(12),
@@ -902,6 +920,7 @@ var _ = Describe("Control moved from Cesium", func() {
 								Authorities: []xcontrol.Authority{
 									xcontrol.Authority(0),
 								},
+								ControlSubject: testSubject,
 							})).To(Succeed())
 							MustSucceed(operator.Write(ctx, telem.UnaryFrame(
 								ownIdx, telem.NewSeriesSecondsTSV(13),
@@ -937,7 +956,10 @@ var _ = Describe("Control moved from Cesium", func() {
 								},
 								Start:             10 * telem.SecondTS,
 								ErrOnUnauthorized: new(false),
-								ControlSubject:    xcontrol.Subject{Key: "seq_3"},
+								ControlSubject: xcontrol.Subject{
+									Key:  "seq_3",
+									Name: "seq_3",
+								},
 							}))
 							MustOpen(db.OpenWriter(ctx, storageConfig{
 								Channels: []cesium.ChannelKey{idx, cmd},
@@ -947,7 +969,8 @@ var _ = Describe("Control moved from Cesium", func() {
 								Start:             10 * telem.SecondTS,
 								ErrOnUnauthorized: new(false),
 								ControlSubject: xcontrol.Subject{
-									Key: "operator_3",
+									Key:  "operator_3",
+									Name: "operator_3",
 								},
 							}))
 
@@ -957,6 +980,7 @@ var _ = Describe("Control moved from Cesium", func() {
 									xcontrol.Authority(210),
 									xcontrol.Authority(5),
 								},
+								ControlSubject: testSubject,
 							})).To(Succeed())
 
 							expectUnauthorized(seq.Write(ctx, telem.MultiFrame(

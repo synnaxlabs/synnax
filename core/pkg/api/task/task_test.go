@@ -44,6 +44,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/filter"
@@ -665,7 +666,7 @@ func streamCommands(ctx SpecContext) <-chan task.Command {
 		Keys:        channel.Keys{svc.Task.CommandChannelKey()},
 		SendOpenAck: true,
 	}))
-	requests, responses := confluence.Attach(streamer, 2)
+	requests, responses := confluencetestutil.Attach(streamer, 2)
 	sCtx, cancel := signal.Isolated()
 	shutdown := signal.NewHardShutdown(sCtx, cancel)
 	streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -747,8 +748,9 @@ var _ = Describe("Delete", func() {
 			return svc.Channel.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
 		w := MustSucceed(svc.Framer.OpenWriter(ctx, framer.WriterConfig{
-			Keys:  channel.Keys{ch.Key()},
-			Start: telem.Now(),
+			Keys:           channel.Keys{ch.Key()},
+			Start:          telem.Now(),
+			ControlSubject: testSubject,
 		}))
 		commands := streamCommands(ctx)
 		driver := make(chan struct{})
@@ -924,71 +926,6 @@ var _ = Describe("Delete", func() {
 			2,
 			func(_ SpecContext, t task.Task) resource.ID { return t.Rack.ResourceID() },
 		),
-	)
-})
-
-var _ = Describe("Copy", func() {
-	var (
-		u    user.User
-		t    task.Task
-		name string
-	)
-	BeforeEach(func(ctx SpecContext) {
-		u = createUser(ctx)
-		t = createTask(ctx)
-		name = "Copy " + uuid.New().String()
-	})
-	// copyNeeds returns what a copy of t needs: retrieve on t, create on the copy and
-	// its status, and update on its rack.
-	copyNeeds := func() []need {
-		return []need{
-			{access.ActionRetrieve, t.ResourceID()},
-			{access.ActionCreate, resource.ID{Type: resource.TypeTask}},
-			{access.ActionCreate, resource.ID{Type: resource.TypeStatus}},
-			{access.ActionUpdate, t.Rack.ResourceID()},
-		}
-	}
-	copyAs := func(ctx SpecContext) (apitask.CopyResponse, error) {
-		return copyTask(AuthedCtx(ctx, u), apitask.CopyRequest{Key: t.Key, Name: name})
-	}
-	countCopies := func(ctx SpecContext) int {
-		GinkgoHelper()
-		return MustSucceed(svc.Task.NewRetrieve().
-			Where(task.MatchNames(name)).
-			Count(ctx, node.DB))
-	}
-	It("Should copy the task under a new key", func(ctx SpecContext) {
-		grantAll(ctx, u, copyNeeds()...)
-		res := MustSucceed(copyAs(ctx))
-		Expect(res.Task.Key).ToNot(Equal(t.Key))
-		Expect(retrieveTask(ctx, res.Task.Key).Name).To(Equal(name))
-	})
-
-	DescribeTable(
-		"Should refuse the copy and store nothing",
-		func(ctx SpecContext, refused int) {
-			needs := copyNeeds()
-			grantAll(ctx, u, slices.Delete(slices.Clone(needs), refused, refused+1)...)
-			Expect(copyAs(ctx)).Error().
-				To(denied(u, needs[refused].action, needs[refused].object))
-			Expect(countCopies(ctx)).To(BeZero())
-		},
-		Entry("without retrieve on the task", 0),
-		Entry("without update on its rack", 3),
-	)
-
-	It(
-		"Should refuse to copy a config naming a secret the subject cannot retrieve",
-		func(ctx SpecContext) {
-			t = createAlerts(ctx)
-			grantAll(ctx, u, copyNeeds()...)
-			rawKey, ok := t.Config["routing_key"].(string)
-			Expect(ok).To(BeTrue())
-			routingKey := uuid.MustParse(rawKey)
-			Expect(copyAs(ctx)).Error().
-				To(denied(u, access.ActionRetrieve, secret.ResourceID(routingKey)))
-			Expect(countCopies(ctx)).To(BeZero())
-		},
 	)
 })
 

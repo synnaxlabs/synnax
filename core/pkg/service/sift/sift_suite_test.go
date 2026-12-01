@@ -41,6 +41,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -322,8 +323,9 @@ func write(
 	GinkgoHelper()
 	keys := channel.Keys{idx.Key(), ch.Key()}
 	w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-		Keys:  keys,
-		Start: stamps[0],
+		Keys:           keys,
+		Start:          stamps[0],
+		ControlSubject: testSubject,
 	}))
 	Expect(MustSucceed(w.Write(frame.NewMulti(
 		keys,
@@ -378,3 +380,5 @@ func uploadStatus(ctx context.Context, key status.Key) (sift.UploadStatus, error
 		Exec(ctx, db)
 	return s, err
 }
+
+var testSubject = control.Subject{Name: "test_writer"}

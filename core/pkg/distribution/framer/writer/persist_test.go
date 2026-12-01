@@ -74,6 +74,7 @@ var _ = Describe("Persist", func() {
 			EnableAutoCommit:         new(autoCommit),
 			AutoIndexPersistInterval: interval,
 			Sync:                     new(true),
+			ControlSubject:           testSubject,
 		}))
 	}
 	write := func(w *writer.Writer, seconds ...telem.TimeStamp) {
@@ -147,9 +148,10 @@ var _ = Describe("Persist", func() {
 		"Should default the persist interval of an auto commit to one second",
 		func(ctx SpecContext) {
 			w := MustSucceed(svc.Open(ctx, writer.Config{
-				Keys:  keys,
-				Start: 10 * telem.SecondTS,
-				Sync:  new(true),
+				Keys:           keys,
+				Start:          10 * telem.SecondTS,
+				Sync:           new(true),
+				ControlSubject: testSubject,
 			}))
 			write(w, 10)
 			clock.Advance(999 * time.Millisecond)
@@ -197,6 +199,7 @@ var _ = Describe("Persist", func() {
 				Start:            10 * telem.SecondTS,
 				EnableAutoCommit: new(true),
 				Sync:             new(true),
+				ControlSubject:   testSubject,
 			}))
 			Expect(w.Write(frame.NewMulti(all, []telem.Series{
 				telem.NewSeriesSecondsTSV(10, 11),

@@ -44,8 +44,9 @@ var _ = Describe("Relay stop check", func() {
 		wCtx, cancel := context.WithCancel(ctx)
 		DeferCleanup(cancel)
 		w := MustSucceed(host.Framer.OpenWriter(wCtx, writer.Config{
-			Keys:  channel.Keys{idx.Key()},
-			Start: telem.SecondTS,
+			ControlSubject: testSubject,
+			Keys:           channel.Keys{idx.Key()},
+			Start:          telem.SecondTS,
 		}))
 		stopRun()
 		// More frames than the relay's write buffer holds.

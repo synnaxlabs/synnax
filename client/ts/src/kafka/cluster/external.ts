@@ -7,5 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+export * from "@/kafka/cluster/actions.gen";
+export * from "@/kafka/cluster/client";
 export * from "@/kafka/cluster/types.gen";
 export * from "@/kafka/cluster/where.gen";

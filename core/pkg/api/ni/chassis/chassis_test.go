@@ -158,6 +158,32 @@ var _ = Describe("Service", func() {
 			deleteChassis(ctx, res.Chassis[0].Key)
 		})
 
+		It("Should stamp the dispatch key onto the create broadcast", func(
+			ctx SpecContext,
+		) {
+			grantWrites(ctx, svc.Rack.EmbeddedKey)
+			next := testutil.StreamDispatchKeys(
+				ctx,
+				db,
+				svc,
+				"sy_ni_chassis_action_set",
+			)
+			res := MustSucceed(create(
+				testutil.AuthedCtx(ctx, u),
+				apichassis.CreateRequest{
+					Chassis: []chassis.Chassis{{
+						Rack:         svc.Rack.EmbeddedKey,
+						Name:         "Chassis",
+						ResourceName: uuid.New().String(),
+						Model:        "PXIe-1071",
+					}},
+					DispatchKey: "dk-create",
+				},
+			))
+			deleteChassis(ctx, res.Chassis[0].Key)
+			Expect(next()).To(Equal("dk-create"))
+		})
+
 		It("Should not echo a status the client sent", func(ctx SpecContext) {
 			grantWrites(ctx, svc.Rack.EmbeddedKey)
 			res := MustSucceed(create(

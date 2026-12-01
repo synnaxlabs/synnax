@@ -16,9 +16,14 @@ from uuid import UUID, uuid4
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
-from synnax import channel as channel_, rack as rack_, secret, status as status_
+from synnax import channel as channel_, rack as rack_, secret, status as status_, tls
 from synnax.resource import ID
 from x import filter, http, net, telem, validate
+
+ORDER_FIELD_NAME: Literal["name"] = "name"
+
+
+OrderField = Literal["name"]
 
 Key: TypeAlias = UUID
 
@@ -61,24 +66,16 @@ class ReadRequest(BaseModel):
     query: list[http.QueryParam] = Field(default_factory=list)
 
 
-class HTTPSScheme(BaseModel):
-    """Sends requests over TLS."""
+class Order(BaseModel):
+    """Is a sort of servers.
 
-    type: Literal["https"] = "https"
-    certificate_validation_disabled: bool = False
+    Attributes:
+        field: Is the field to sort by. Records with equal values sort by key.
+        descending: Sorts from the greatest value to the least.
+    """
 
-
-class HTTPScheme(BaseModel):
-    """Sends requests in plain text."""
-
-    type: Literal["http"] = "http"
-
-
-# Is the URL scheme that the Driver reaches a server with.
-Scheme = Annotated[
-    HTTPSScheme | HTTPScheme,
-    Field(discriminator="type"),
-]
+    field: OrderField
+    descending: bool = False
 
 
 class NoneAuth(BaseModel):
@@ -182,9 +179,11 @@ class Cursor(BaseModel):
 
     Attributes:
         key: Is the key of the server at the position.
+        name: Is the name of the server at the position, when the order sorts by it.
     """
 
     key: Key
+    name: str | None = None
 
 
 class StringResponse(BaseResponse):
@@ -262,6 +261,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the servers to retrieve. An absent where selects all of them.
         search_term: Keeps the servers that match the term, closest match first.
+        order: Sorts the servers. An absent order sorts them by key.
         after: Starts the servers strictly past this position in their order.
         limit: Is the most servers to return.
         include_status: Includes the status of each record.
@@ -271,6 +271,7 @@ class RetrieveRequest(BaseModel):
 
     where: Where | None = None
     search_term: str = ""
+    order: Order | None = None
     after: Cursor | None = None
     limit: int | None = Field(default=None, ge=0, le=4294967295)
     include_status: bool = False
@@ -316,9 +317,9 @@ class Server(BaseModel):
         key: Uniquely identifies the server.
         rack: Is the key of the rack whose Driver connects to the server.
         name: Is a human-readable name for the server.
-        scheme: Is the URL scheme that the Driver reaches the server with.
-        address: Is the address of the server. An absent port takes the default of the
-            scheme.
+        transport: Is how the Driver connects to the server: in plain text or over TLS.
+        address: Is the address of the server. An absent port takes 443 over TLS and 80
+            in plain text.
         base_path: Is the path that prefixes the path of every request.
         timeout: Is the timeout of each request.
         max_concurrent_requests: Is the largest number of requests in flight to the
@@ -333,7 +334,9 @@ class Server(BaseModel):
     key: Key = Field(default_factory=uuid4)
     rack: rack_.Key = Field(ge=0, le=4294967295)
     name: str = Field(min_length=1)
-    scheme: Scheme = Field(default_factory=lambda: HTTPSScheme(type="https"))
+    transport: tls.Transport = Field(
+        default_factory=lambda: tls.TLSTransport(type="tls")
+    )
     address: net.Address
     base_path: str = ""
     timeout: telem.TimeSpan = Field(
@@ -365,9 +368,9 @@ class Identity(BaseModel):
     Attributes:
         rack: Is the key of the rack whose Driver connects to the server.
         name: Is a human-readable name for the server.
-        scheme: Is the URL scheme that the Driver reaches the server with.
-        address: Is the address of the server. An absent port takes the default of the
-            scheme.
+        transport: Is how the Driver connects to the server: in plain text or over TLS.
+        address: Is the address of the server. An absent port takes 443 over TLS and 80
+            in plain text.
         base_path: Is the path that prefixes the path of every request.
         timeout: Is the timeout of each request.
         max_concurrent_requests: Is the largest number of requests in flight to the
@@ -378,7 +381,9 @@ class Identity(BaseModel):
 
     rack: rack_.Key = Field(gt=0, le=4294967295)
     name: str = Field(min_length=1)
-    scheme: Scheme = Field(default_factory=lambda: HTTPSScheme(type="https"))
+    transport: tls.Transport = Field(
+        default_factory=lambda: tls.TLSTransport(type="tls")
+    )
     address: net.Address
     base_path: str = ""
     timeout: telem.TimeSpan = Field(
