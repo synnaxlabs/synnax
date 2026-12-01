@@ -377,6 +377,7 @@ func (l *Layer) Run(ctx context.Context) error {
 	g.Go(func() error { return l.Rack.Run(ctx) })
 	g.Go(func() error { return l.Metrics.Run(ctx) })
 	g.Go(func() error { return l.Framer.Run(ctx) })
+	g.Go(func() error { return l.Driver.Run(ctx) })
 	return g.Wait()
 }
 
