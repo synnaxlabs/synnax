@@ -99,17 +99,7 @@ func (s scanner) Exec(
 		if err != nil {
 			return nil, err
 		}
-		topics, err := browseTopics(ctx, conn)
-		if err != nil {
-			return nil, err
-		}
-		kept, truncated, err := driver.Fit(browseResult{}, [][]browsedTopic{topics})
-		if err != nil {
-			return nil, err
-		}
-		return msgpack.NewEncodedJSON(
-			browseResult{Topics: kept[0], Truncated: truncated},
-		)
+		return browse(ctx, conn)
 	case sampleCommand:
 		var args sampleArgs
 		if err := unmarshalArgs(cmd, &args); err != nil {
@@ -119,13 +109,35 @@ func (s scanner) Exec(
 		if err != nil {
 			return nil, err
 		}
-		res, err := sampleTopics(ctx, conn, args)
-		if err != nil {
-			return nil, err
-		}
-		return msgpack.NewEncodedJSON(res)
+		return sample(ctx, conn, args.sampleOptions)
 	}
 	return nil, driver.ErrUnsupportedCommand
+}
+
+// browse answers a browse command for the cluster of conn.
+func browse(ctx context.Context, conn connection) (msgpack.EncodedJSON, error) {
+	topics, err := browseTopics(ctx, conn)
+	if err != nil {
+		return nil, err
+	}
+	kept, truncated, err := driver.Fit(browseResult{}, [][]browsedTopic{topics})
+	if err != nil {
+		return nil, err
+	}
+	return msgpack.NewEncodedJSON(browseResult{Topics: kept[0], Truncated: truncated})
+}
+
+// sample answers a sample command for the cluster of conn.
+func sample(
+	ctx context.Context,
+	conn connection,
+	opts sampleOptions,
+) (msgpack.EncodedJSON, error) {
+	res, err := sampleTopics(ctx, conn, opts)
+	if err != nil {
+		return nil, err
+	}
+	return msgpack.NewEncodedJSON(res)
 }
 
 // unmarshalArgs decodes the arguments of cmd into args.
@@ -174,7 +186,7 @@ func (f *factory) configureScan(t task.Task) (*driver.ScanTask, bool, error) {
 			cluster.StatusDetails,
 		]{
 			Instrumentation:    f.cfg.Child("scan"),
-			Scanner:            clusterScanner{cfg: f.cfg},
+			Scanner:            clusterScanner{cfg: f.cfg, rack: t.Rack},
 			DB:                 f.cfg.DB,
 			Status:             f.cfg.Status,
 			Resources:          clusterResources(f.cfg.Clusters, t.Rack),

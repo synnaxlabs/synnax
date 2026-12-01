@@ -57,7 +57,7 @@ var _ = Describe("Update", func() {
 		dir = newDataDir()
 		l := openLayer(ctx, dir, "0.59.0")
 		Expect(l.KV.Set(ctx, []byte("key"), []byte("before"))).To(Succeed())
-		Expect(l.Close()).To(Succeed())
+		Expect(l.Close(ctx)).To(Succeed())
 	})
 
 	failedAt := func(version string) string {
@@ -72,19 +72,19 @@ var _ = Describe("Update", func() {
 		Expect(updateState(dir, "0.60.0")).To(Equal(storage.UpdatePending))
 		Expect(l.Update.Commit()).To(Succeed())
 		Expect(updateState(dir, "0.60.0")).To(Equal(storage.UpdateCommitted))
-		Expect(l.Close()).To(Succeed())
+		Expect(l.Close(ctx)).To(Succeed())
 		l = MustSucceed(storage.OpenLayer(
 			ctx,
 			storage.LayerConfig{Dirname: dir, Version: "0.60.0"},
 		))
 		Expect(l.Update).To(BeNil())
-		Expect(l.Close()).To(Succeed())
+		Expect(l.Close(ctx)).To(Succeed())
 	})
 
 	It("Should put the data back when the Core fails", func(ctx SpecContext) {
 		l := startUpdate(ctx, dir, "0.60.0")
 		Expect(l.KV.Set(ctx, []byte("key"), []byte("after"))).To(Succeed())
-		Expect(l.Close()).To(Succeed())
+		Expect(l.Close(ctx)).To(Succeed())
 		Expect(l.Update.Undo(ctx, errors.New("no space left on device"))).To(And(
 			beRefused(),
 			MatchError("Update to Core 0.60.0 failed: no space left on device. The "+
@@ -95,13 +95,13 @@ var _ = Describe("Update", func() {
 		Expect(updateState(dir, "0.60.0")).To(Equal(storage.UpdateUndone))
 		l = openLayer(ctx, dir, "0.59.0")
 		Expect(readValue(l)).To(Equal("before"))
-		Expect(l.Close()).To(Succeed())
+		Expect(l.Close(ctx)).To(Succeed())
 	})
 
 	It("Should put the data back without a failure on a stop", func(ctx SpecContext) {
 		l := startUpdate(ctx, dir, "0.60.0")
 		Expect(l.KV.Set(ctx, []byte("key"), []byte("after"))).To(Succeed())
-		Expect(l.Close()).To(Succeed())
+		Expect(l.Close(ctx)).To(Succeed())
 		stopped, cancel := context.WithCancel(ctx)
 		cancel()
 		Expect(l.Update.Undo(stopped, context.Canceled)).
@@ -111,13 +111,13 @@ var _ = Describe("Update", func() {
 		Expect(updateState(dir, "0.60.0")).To(Equal(storage.UpdateNotStarted))
 		l = openLayer(ctx, dir, "0.59.0")
 		Expect(readValue(l)).To(Equal("before"))
-		Expect(l.Close()).To(Succeed())
-		Expect(startUpdate(ctx, dir, "0.60.0").Close()).To(Succeed())
+		Expect(l.Close(ctx)).To(Succeed())
+		Expect(startUpdate(ctx, dir, "0.60.0").Close(ctx)).To(Succeed())
 	})
 
 	It("Should refuse the failed version without a backup", func(ctx SpecContext) {
 		l := startUpdate(ctx, dir, "0.60.0")
-		Expect(l.Close()).To(Succeed())
+		Expect(l.Close(ctx)).To(Succeed())
 		Expect(l.Update.Undo(ctx, errors.New("crashed"))).
 			To(MatchError(HavePrefix("Update to Core 0.60.0 failed: crashed.")))
 		Expect(storage.OpenLayer(
@@ -131,23 +131,23 @@ var _ = Describe("Update", func() {
 
 	It("Should update to another version after a failed one", func(ctx SpecContext) {
 		l := startUpdate(ctx, dir, "0.60.0")
-		Expect(l.Close()).To(Succeed())
+		Expect(l.Close(ctx)).To(Succeed())
 		Expect(l.Update.Undo(ctx, errors.New("crashed"))).
 			To(MatchError(HavePrefix("Update to Core 0.60.0 failed: crashed.")))
 		l = startUpdate(ctx, dir, "0.60.1")
 		Expect(l.Update.From).To(Equal("0.59.0"))
-		Expect(l.Close()).To(Succeed())
+		Expect(l.Close(ctx)).To(Succeed())
 	})
 
 	It("Should update again after a retry", func(ctx SpecContext) {
 		l := startUpdate(ctx, dir, "0.60.0")
-		Expect(l.Close()).To(Succeed())
+		Expect(l.Close(ctx)).To(Succeed())
 		Expect(l.Update.Undo(ctx, errors.New("crashed"))).
 			To(MatchError(HavePrefix("Update to Core 0.60.0 failed: crashed.")))
 		Expect(newBackups(dir).Retry()).To(Equal("0.60.0"))
 		Expect(filepath.Join(dir, failedUpdateFile)).ToNot(BeAnExistingFile())
 		l = startUpdate(ctx, dir, "0.60.0")
-		Expect(l.Close()).To(Succeed())
+		Expect(l.Close(ctx)).To(Succeed())
 	})
 
 	It("Should not retry when no update failed", func() {
@@ -160,7 +160,7 @@ var _ = Describe("Update", func() {
 		func(ctx SpecContext) {
 			l := startUpdate(ctx, dir, "0.60.0")
 			Expect(l.KV.Set(ctx, []byte("key"), []byte("after"))).To(Succeed())
-			Expect(l.Close()).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
 			Expect(storage.OpenLayer(
 				ctx,
 				storage.LayerConfig{Dirname: dir, Version: "0.60.0"},
@@ -169,7 +169,7 @@ var _ = Describe("Update", func() {
 			Expect(updateState(dir, "0.60.0")).To(Equal(storage.UpdateUndone))
 			l = openLayer(ctx, dir, "0.59.0")
 			Expect(readValue(l)).To(Equal("before"))
-			Expect(l.Close()).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
 		},
 	)
 
@@ -178,10 +178,10 @@ var _ = Describe("Update", func() {
 		func(ctx SpecContext) {
 			l := startUpdate(ctx, dir, "0.60.0")
 			Expect(l.KV.Set(ctx, []byte("key"), []byte("after"))).To(Succeed())
-			Expect(l.Close()).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
 			l = openLayer(ctx, dir, "0.59.0")
 			Expect(readValue(l)).To(Equal("before"))
-			Expect(l.Close()).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
 			Expect(MustSucceed(fs.ReadFile(os.DirFS(dir), failedUpdateFile))).
 				To(BeEquivalentTo("0.60.0"))
 		},
@@ -207,7 +207,7 @@ var _ = Describe("Update", func() {
 
 	It("Should end an update that a restore undoes", func(ctx SpecContext) {
 		l := startUpdate(ctx, dir, "0.60.0")
-		Expect(l.Close()).To(Succeed())
+		Expect(l.Close(ctx)).To(Succeed())
 		MustSucceed(newBackups(dir).Restore(onlyBackup(dir)))
 		Expect(filepath.Join(dir, updateMarkerFile)).ToNot(BeAnExistingFile())
 		Expect(filepath.Join(dir, failedUpdateFile)).ToNot(BeAnExistingFile())
@@ -221,7 +221,7 @@ var _ = Describe("Update", func() {
 			UpdateBackupDisabled: new(true),
 		}))
 		Expect(l.Update).To(BeNil())
-		Expect(l.Close()).To(Succeed())
+		Expect(l.Close(ctx)).To(Succeed())
 		Expect(recordedVersion(dir)).To(Equal("0.60.0"))
 		Expect(entries(filepath.Join(dir, "backups"))).To(BeEmpty())
 		Expect(updateState(dir, "0.60.0")).To(Equal(storage.UpdateCommitted))
