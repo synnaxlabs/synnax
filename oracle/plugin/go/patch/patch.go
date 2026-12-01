@@ -656,6 +656,7 @@ const (
 	kindOptionalStruct kind = "optionalStruct"
 	kindList           kind = "list"
 	kindEntryFields    kind = "entryFields"
+	kindValues         kind = "values"
 	kindAny            kind = "any"
 	kindOptionalAny    kind = "optionalAny"
 )
@@ -829,11 +830,31 @@ func fieldKind(f resolution.Field, table *resolution.Table) kind {
 		}
 		return kindList
 	}
+	if stringList(f.Type, table) {
+		return kindValues
+	}
 	if f.Optional {
 		return kindOptionalValue
 	}
 	return kindValue
 }
+
+// stringList reports whether ref is a list whose entries have a JSON string form, so
+// paths name an entry by that string.
+func stringList(ref resolution.TypeRef, table *resolution.Table) bool {
+	if ref.Name != "Array" || ref.ArraySize != nil || len(ref.TypeArgs) != 1 {
+		return false
+	}
+	sh, err := shapeOf(ref.TypeArgs[0], table)
+	if err != nil {
+		return false
+	}
+	return (sh.kind == shapePrimitive && stringPrimitives.Contains(sh.primitive)) ||
+		(sh.kind == shapeEnum && !sh.intEnum)
+}
+
+// stringPrimitives is the set of primitives whose JSON form is a string.
+var stringPrimitives = set.New("string", "uuid")
 
 // defaulted reports whether a decode may set the field f to a value other than its
 // zero value before it reads its input. visited guards against recursive types.
@@ -1229,6 +1250,8 @@ func ({{$r}} *{{$t}}) Patch(c patch.Cursor) error {
 		return patch.List(&{{$r}}.{{.Selector}}, c.Next())
 {{- else if eq .Kind "entryFields"}}
 		return patch.EntryFields(&{{$r}}.{{.Selector}}, c.Next())
+{{- else if eq .Kind "values"}}
+		return patch.Values(&{{$r}}.{{.Selector}}, c.Next())
 {{- else if eq .Kind "any"}}
 		return patch.Any(&{{$r}}.{{.Selector}}, c.Next())
 {{- else if eq .Kind "optionalAny"}}

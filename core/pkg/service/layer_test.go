@@ -62,6 +62,7 @@ import (
 	lineplotv0 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	logv0 "github.com/synnaxlabs/synnax/pkg/service/log/versions/v0"
+	modbusserver "github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
@@ -93,8 +94,10 @@ import (
 	taskv3 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v3"
 	taskv4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	userv0 "github.com/synnaxlabs/synnax/pkg/service/user/versions/v0"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -283,7 +286,7 @@ var _ = Describe("Layer", func() {
 						SendOpenAck: true,
 					},
 				))
-				requests, responses := confluence.Attach(streamer, 2)
+				requests, responses := confluencetestutil.Attach(streamer, 2)
 				sCtx, cancel := signal.Isolated()
 				shutdown := signal.NewHardShutdown(sCtx, cancel)
 				streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -1467,6 +1470,7 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("Lineplot", resource.TypeLineplot),
 		Entry("Log", resource.TypeLog),
 		Entry("MqttBroker", resource.TypeMqttBroker),
+		Entry("ModbusServer", resource.TypeModbusServer),
 		Entry("NiChassis", resource.TypeNIChassis),
 		Entry("NiDevice", resource.TypeNIDevice),
 		Entry("Node", resource.TypeNode),
@@ -1566,10 +1570,12 @@ var _ = Describe("Resource search", Ordered, func() {
 
 	It("Should find HTTP servers by name", func(ctx SpecContext) {
 		s := httpserver.Server{
-			Key:     uuid.New(),
-			Rack:    layer.Rack.EmbeddedKey,
-			Name:    "Pump Gateway",
-			Scheme:  httpserver.Scheme{Variant: httpserver.HTTPSScheme{}},
+			Key:  uuid.New(),
+			Rack: layer.Rack.EmbeddedKey,
+			Name: "Pump Gateway",
+			Transport: tls.Transport{Variant: tls.TLSTransport{TLS: tls.TLS{
+				ServerTrust: tls.ServerTrust{Variant: tls.SystemRootsServerTrust{}},
+			}}},
 			Address: net.Address{Host: "pump.example.com"},
 			Auth:    httpserver.Auth{Variant: httpserver.NoneAuth{}},
 		}
@@ -1667,6 +1673,29 @@ var _ = Describe("Resource search", Ordered, func() {
 		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
 			return r.ID
 		})).To(ConsistOf(c.ResourceID()))
+	})
+
+	It("Should find Modbus servers by name", func(ctx SpecContext) {
+		s := modbusserver.Server{
+			Key:  uuid.New(),
+			Rack: layer.Rack.EmbeddedKey,
+			Name: "Pump Gateway",
+			Connection: modbusserver.Connection{Variant: modbusserver.TCPConnection{
+				Address: net.Address{Host: "pump"},
+			}},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return gorp.NewCreate[modbusserver.Key, modbusserver.Server]().
+				Entry(&s).
+				Exec(ctx, tx)
+		})).To(Succeed())
+		res := MustSucceed(layer.Resource.Search(ctx, db, resource.SearchQuery{
+			Term:  "gateway",
+			Types: []resource.Type{resource.TypeModbusServer},
+		}))
+		Expect(lo.Map(res, func(r resource.Resource, _ int) resource.ID {
+			return r.ID
+		})).To(ConsistOf(s.ResourceID()))
 	})
 })
 

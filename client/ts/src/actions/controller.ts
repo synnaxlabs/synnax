@@ -54,22 +54,25 @@ interface UndoState<Action> {
 
 const ZERO_UNDO = <A>(): UndoState<A> => ({ undo: [], redo: [], remoteTouched: {} });
 
-// A remade entry merges only into the entry it merged into the first time.
+// A remade entry merges only into the entry it merged into the first time. An entry
+// that follows merges into the entry before it, whatever its kind, age, or targets.
 const pushOnto = <A>(
   stack: StackEntry<A>[],
   next: StackEntry<A>,
   window: TimeSpan,
   cap: number,
   remade: boolean,
+  follows: boolean,
 ): StackEntry<A>[] => {
   const top = stack.at(-1);
   const mergeable =
     top != null &&
     (remade
       ? top.key === next.key
-      : top.kind === next.kind &&
-        next.ts.span(top.ts).lessThanOrEqual(window) &&
-        array.equalUnordered(top.targets, next.targets));
+      : follows ||
+        (top.kind === next.kind &&
+          next.ts.span(top.ts).lessThanOrEqual(window) &&
+          array.equalUnordered(top.targets, next.targets)));
   const merged = mergeable
     ? {
         key: top.key,
@@ -78,7 +81,7 @@ const pushOnto = <A>(
         kind: next.kind,
         ts: next.ts,
         tick: top.tick,
-        targets: top.targets,
+        targets: [...new Set([...top.targets, ...next.targets])],
       }
     : null;
   const out = merged != null ? [...stack.slice(0, -1), merged] : [...stack, next];
@@ -99,6 +102,13 @@ export interface Reversal<Action> {
   commit: () => destructor.Destructor;
 }
 
+export interface CommitOptions {
+  /**
+   * Joins the commit's undo entry to the entry before it, so one undo takes back both.
+   */
+  follows?: boolean;
+}
+
 /**
  * A staged set of dispatches committed atomically as one undoable. Commit
  * resolves false when there is nothing to send; a send failure rolls back the
@@ -110,7 +120,7 @@ export interface Transaction<Action> {
    * transaction.
    */
   add: (actions: Action | Action[]) => void;
-  commit: () => Promise<boolean>;
+  commit: (opts?: CommitOptions) => Promise<boolean>;
   abort: () => void;
 }
 
@@ -792,6 +802,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     targets: readonly string[],
     kindOverride?: string,
     remakeOf?: string,
+    follows = false,
   ): { rollback: destructor.Destructor; entryKey?: string } {
     if (targets.length === 0) return { rollback: destructor.NOOP };
     const undoableForward = forward.filter(this.params.isUndoable);
@@ -813,6 +824,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         this.params.coalesceWindow,
         this.params.stackCap,
         remakeOf != null,
+        follows,
       ),
       redo: [],
     }));
@@ -824,10 +836,19 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   private stackRecorder(
     key: Key,
     kind?: string,
+    follows = false,
   ): (applied: Applied<Action>) => destructor.Destructor {
     let entryKey: string | undefined;
     return ({ processed, inverse, targets }) => {
-      const recorded = this.record(key, processed, inverse, targets, kind, entryKey);
+      const recorded = this.record(
+        key,
+        processed,
+        inverse,
+        targets,
+        kind,
+        entryKey,
+        follows,
+      );
       entryKey ??= recorded.entryKey;
       return recorded.rollback;
     };
@@ -1186,7 +1207,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         entry.actions.push(...arr);
         this.track(key, current, entry, next);
       },
-      commit: async () => {
+      commit: async ({ follows = false } = {}) => {
         if (done) return false;
         done = true;
         if (entry.actions.length === 0) return false;
@@ -1195,7 +1216,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         // Inverse must be computed against the pre-transaction snapshot so
         // undo restores to where the user started, not the last-add post-state.
         const { inverse, targets } = this.params.reduce(initial, actions);
-        const commitStack = this.stackRecorder(key, kind);
+        const commitStack = this.stackRecorder(key, kind, follows);
         const edit: Queued<State, Action> = {
           actions,
           rollback: commitStack({ processed: actions, inverse, targets }),

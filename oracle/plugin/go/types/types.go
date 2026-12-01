@@ -1762,8 +1762,12 @@ func ({{$s.Receiver}} {{$s.Name}}) Validate() error {
 	v.MinBytes("{{.FieldName}}", {{$val}}, {{.Arg}})
 {{- else if eq .Kind "max_bytes"}}
 	v.MaxBytes("{{.FieldName}}", {{$val}}, {{.Arg}})
+{{- else if eq .Kind "min_items"}}
+	v.MinItems("{{.FieldName}}", {{$val}}, {{.Arg}})
 {{- else if eq .Kind "unique"}}
 	v.Unique("{{.FieldName}}", "{{.Arg}}", len({{$val}}), func(i int) any { return {{$val}}[i].{{.KeyGo}} })
+{{- else if eq .Kind "increasing"}}
+	v.Increasing("{{.FieldName}}", "{{.Arg}}", len({{$val}}), func(i int) bool { return {{$val}}[i-1]{{if .KeyGo}}.{{.KeyGo}}{{end}} < {{$val}}[i]{{if .KeyGo}}.{{.KeyGo}}{{end}} })
 {{- else if eq .Kind "ge"}}
 	v.GreaterThanEq("{{.FieldName}}", {{$val}}, {{.Arg}})
 {{- else if eq .Kind "gt"}}
@@ -1912,8 +1916,12 @@ func ({{$vt.Receiver}} {{$vt.TypeName}}) Validate() error {
 	v.MinBytes("{{.FieldName}}", {{$val}}, {{.Arg}})
 {{- else if eq .Kind "max_bytes"}}
 	v.MaxBytes("{{.FieldName}}", {{$val}}, {{.Arg}})
+{{- else if eq .Kind "min_items"}}
+	v.MinItems("{{.FieldName}}", {{$val}}, {{.Arg}})
 {{- else if eq .Kind "unique"}}
 	v.Unique("{{.FieldName}}", "{{.Arg}}", len({{$val}}), func(i int) any { return {{$val}}[i].{{.KeyGo}} })
+{{- else if eq .Kind "increasing"}}
+	v.Increasing("{{.FieldName}}", "{{.Arg}}", len({{$val}}), func(i int) bool { return {{$val}}[i-1]{{if .KeyGo}}.{{.KeyGo}}{{end}} < {{$val}}[i]{{if .KeyGo}}.{{.KeyGo}}{{end}} })
 {{- else if eq .Kind "ge"}}
 	v.GreaterThanEq("{{.FieldName}}", {{$val}}, {{.Arg}})
 {{- else if eq .Kind "gt"}}

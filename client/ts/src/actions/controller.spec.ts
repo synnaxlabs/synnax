@@ -935,6 +935,29 @@ describe("actions.Controller", () => {
       ]);
     });
 
+    it("joins a commit that follows to the entry before it", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0, b: 0 });
+      await controller.dispatch("k", [set("a", 1)]);
+      const tx = controller.transaction("k");
+      tx.add(set("b", 2));
+      expect(await tx.commit({ follows: true })).toBe(true);
+      const r = controller.prepareUndo("k");
+      expect(r?.actions).toEqual([set("b", 0), set("a", 0)]);
+      r?.commit();
+      expect(controller.hasUndo("k")).toBe(false);
+    });
+
+    it("keeps a commit that does not follow apart from the entry before it", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0, b: 0 });
+      await controller.dispatch("k", [set("a", 1)]);
+      const tx = controller.transaction("k");
+      tx.add(set("b", 2));
+      await tx.commit();
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("b", 0)]);
+    });
+
     it("returns false from commit when no actions were added", async () => {
       const { docs, controller, send } = setupStore();
       prime(docs, "k", { a: 0 });

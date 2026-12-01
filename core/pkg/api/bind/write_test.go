@@ -283,9 +283,8 @@ func createTask(ctx context.Context) task.Task {
 	return t
 }
 
-func setPair(ctx context.Context, tx gorp.Tx, rng ranger.Key, value string) error {
-	return svc.KV.NewWriter(tx).
-		SetMany(ctx, []kv.Pair{{Range: rng, Key: "k", Value: value}})
+func createPair(ctx context.Context, tx gorp.Tx, rng ranger.Key, value string) error {
+	return svc.KV.NewWriter(tx).Create(ctx, kv.Pair{Range: rng, Key: "k", Value: value})
 }
 
 func labelExists(ctx context.Context, key label.Key) bool {
@@ -491,7 +490,7 @@ var _ = Describe("Write", func() {
 				r := createRange(ctx, nil)
 				return rule{
 					write: func(ctx context.Context, tx gorp.Tx) error {
-						return setPair(ctx, tx, r.Key, "new")
+						return createPair(ctx, tx, r.Key, "new")
 					},
 					needed: need{access.ActionUpdate, r.ResourceID()},
 				}
@@ -503,7 +502,7 @@ var _ = Describe("Write", func() {
 				r := createRange(ctx, nil)
 				return rule{
 					write: func(ctx context.Context, tx gorp.Tx) error {
-						return setPair(ctx, tx, r.Key, "new")
+						return createPair(ctx, tx, r.Key, "new")
 					},
 					needed: need{access.ActionUpdate, r.ResourceID()},
 				}
@@ -514,11 +513,20 @@ var _ = Describe("Write", func() {
 			func(ctx context.Context) rule {
 				r := createRange(ctx, nil)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return setPair(ctx, tx, r.Key, "stored")
+					return createPair(ctx, tx, r.Key, "stored")
 				})).To(Succeed())
 				return rule{
 					write: func(ctx context.Context, tx gorp.Tx) error {
-						return setPair(ctx, tx, r.Key, "changed")
+						return svc.KV.NewWriter(tx).Apply(
+							ctx,
+							kv.Pair{Range: r.Key, Key: "k"}.GorpKey(),
+							kv.NewSetAction(
+								kv.SetPayload{
+									Path:  []string{"value"},
+									Value: "changed",
+								},
+							),
+						)
 					},
 					needed: need{access.ActionUpdate, r.ResourceID()},
 				}
@@ -529,7 +537,7 @@ var _ = Describe("Write", func() {
 			func(ctx context.Context) rule {
 				r := createRange(ctx, nil)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return setPair(ctx, tx, r.Key, "stored")
+					return createPair(ctx, tx, r.Key, "stored")
 				})).To(Succeed())
 				return rule{
 					write: func(ctx context.Context, tx gorp.Tx) error {
@@ -759,13 +767,13 @@ var _ = Describe("Write", func() {
 				if err := svc.Ranger.NewWriter(tx).Create(ctx, &r); err != nil {
 					return err
 				}
-				return setPair(ctx, tx, r.Key, "new")
+				return createPair(ctx, tx, r.Key, "new")
 			}, need{access.ActionCreate, r.ResourceID()}
 		}),
 		Entry("an owner deleted", func(ctx context.Context) (apply, need) {
 			r := createRange(ctx, nil)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return setPair(ctx, tx, r.Key, "stored")
+				return createPair(ctx, tx, r.Key, "stored")
 			})).To(Succeed())
 			return func(ctx context.Context, tx gorp.Tx) error {
 				return svc.Ranger.NewWriter(tx).Delete(ctx, r.Key)
