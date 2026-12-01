@@ -308,10 +308,16 @@ trig > 0 => main
 					main := findTopLevelScope(i, "main")
 					Expect(main.Transitions).To(BeEmpty())
 					run := findTopLevelScope(i, "run")
-					Expect(run.Transitions).To(ConsistOf(HaveField(
-						"Target.Variant",
-						Equal(ir.StepTarget{Key: "$m.s_0"}),
-					)))
+					Expect(run.Transitions).To(ConsistOf(
+						HaveField(
+							"Target.Variant",
+							Equal(ir.StepTarget{Key: "$m.s_0"}),
+						),
+						HaveField(
+							"Target.Variant",
+							Equal(ir.StepTarget{Key: "$main_0"}),
+						),
+					))
 				},
 			)
 

@@ -814,8 +814,9 @@ A flow can name a top-level sequence or stage (e.g., `=> abort`):
    the line. The holder keeps running, and the copy stops when the holder stops.
 4. An anonymous stage or sequence runs in place, and must have `inline`.
 
-A copy that is running does not start again from its line. Within one sequence, only the
-first true transition in source order acts.
+A copy that is running does not start again from its line. If the copy left for a
+different stage or sequence, a line at the top level stops that one and starts the copy
+again. Within one sequence, only the first true transition in source order acts.
 
 ### Top-level entry points
 

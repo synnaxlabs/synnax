@@ -5659,8 +5659,8 @@ TEST(ParametersTest, RunsTwoBodiesThatNameEachOther) {
     }
 }
 
-/// @brief it should not start a line again while a body that it started runs.
-TEST(ParametersTest, DoesNotStartALineAgainWhileABodyThatItStartedRuns) {
+/// @brief it should not start a line again while a copy of its body runs.
+TEST(ParametersTest, DoesNotStartALineAgainWhileACopyOfItsBodyRuns) {
     using namespace parameters;
     auto h = new_h(LOOP);
     h.trigger("start_a");
@@ -5670,9 +5670,25 @@ TEST(ParametersTest, DoesNotStartALineAgainWhileABodyThatItStartedRuns) {
     EXPECT_FALSE(written(h, h.flush(), "valve_a"));
 
     h.trigger("gate");
+    h.trigger("start_b");
+    EXPECT_EQ(last<std::uint8_t>(h.flush(), h.key("valve_a")), 1);
+
+    h.trigger("start_a");
+    EXPECT_FALSE(written(h, h.flush(), "valve_a"));
+}
+
+/// @brief it should start a line again from a body that it exited to.
+TEST(ParametersTest, StartsALineAgainFromABodyThatItExitedTo) {
+    using namespace parameters;
+    auto h = new_h(LOOP);
+    h.trigger("start_a");
+    h.trigger("gate");
     EXPECT_EQ(last<std::uint8_t>(h.flush(), h.key("valve_a")), 0);
 
     h.trigger("start_a");
+    EXPECT_EQ(last<std::uint8_t>(h.flush(), h.key("valve_a")), 1);
+
+    h.trigger("start_b");
     EXPECT_FALSE(written(h, h.flush(), "valve_a"));
 }
 

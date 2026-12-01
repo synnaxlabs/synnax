@@ -191,6 +191,17 @@ a == 1 => main`,
 			[]write{{a, 1}, {g, 1}, {g, 2}},
 			[][][]string{{{"main", "first"}}, {{"main", "abort"}}, {{"main", "first"}}},
 		),
+		Entry("one line that starts again after an exit", `sequence main {
+    stage first {
+        go == 1 => abort
+    }
+}
+stage abort {
+}
+a == 1 => main`,
+			[]write{{a, 1}, {g, 1}, {a, 1}},
+			[][][]string{{{"main", "first"}}, {{"main", "abort"}}, {{"main", "first"}}},
+		),
 		Entry("two lines that keep their line through an exit", `sequence main {
     stage first {
         go == 1 => abort

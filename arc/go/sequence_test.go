@@ -11701,7 +11701,7 @@ var _ = Describe("Sequence", func() {
 			}
 		})
 
-		It("Should not start a line again while a body that it started runs", func(
+		It("Should not start a line again while a copy of its body runs", func(
 			ctx SpecContext,
 		) {
 			h := open(ctx, loop)
@@ -11714,13 +11714,69 @@ var _ = Describe("Sequence", func() {
 			Expect(written(out, valveA)).To(BeFalse())
 
 			trigger(h, ctx, gate)
+			trigger(h, ctx, startB)
 			out, _ = h.Flush()
-			Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+			Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
 
 			trigger(h, ctx, startA)
 			out, _ = h.Flush()
 			Expect(written(out, valveA)).To(BeFalse())
 		})
+
+		// abortSequence is a main that exits to a sequence of two stages.
+		const abortSequence = `
+		sequence main {
+		    stage press {
+		        1 -> valve_a
+		        gate == 1 => abort
+		    }
+		}
+		sequence abort {
+		    stage vent {
+		        0 -> valve_a
+		        start_b == 1 => next
+		    }
+		    stage hold {
+		        2 -> valve_a
+		        start_b == 1 => vent
+		    }
+		}
+		start_a == 1 => main`
+
+		DescribeTable(
+			"Should start a line again from a body that it exited to",
+			func(ctx SpecContext, source string, steps []uint32, exited uint8) {
+				h := open(ctx, source)
+				trigger(h, ctx, startA)
+				for _, step := range steps {
+					trigger(h, ctx, step)
+				}
+				out, _ := h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(exited))
+
+				trigger(h, ctx, startA)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				// The body that the line exited to no longer runs.
+				trigger(h, ctx, startB)
+				out, _ = h.Flush()
+				Expect(written(out, valveA)).To(BeFalse())
+			},
+			Entry("a stage", loop, []uint32{gate}, uint8(0)),
+			Entry(
+				"the first stage of a sequence",
+				abortSequence,
+				[]uint32{gate},
+				uint8(0),
+			),
+			Entry(
+				"the last stage of a sequence",
+				abortSequence,
+				[]uint32{gate, startB},
+				uint8(2),
+			),
+		)
 
 		It(
 			"Should stop the top-level body when an inline copy in it names a body",

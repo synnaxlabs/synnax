@@ -518,6 +518,13 @@ func (s *shellBuilder) applyTransitionIntent(
 		})
 	case intent.activateKey != "":
 		s.registerActivation(intent.activateKey, on, kind)
+		for _, key := range intent.restarts {
+			s.edges = append(s.edges, ir.Edge{
+				Source: on,
+				Target: ir.Handle{Node: key, Param: ir.DefaultInputParam},
+				Kind:   kind,
+			})
+		}
 	}
 }
 
@@ -558,6 +565,8 @@ type transitionIntent struct {
 	exitKey string
 	// activateKey, when non-empty, names the scope the firing handle activates.
 	activateKey string
+	// restarts holds the key of each node that starts the body of the line again.
+	restarts []string
 }
 
 // flowNodeResult is what analyzeFlowNode returns: either an actual IR node
@@ -673,10 +682,43 @@ func startBody[T antlr.ParserRuleContext](
 		return flowNodeResult{}, false
 	}
 	scope.Liveness = ir.LivenessGated
-	return flowNodeResult{
-		transition: &transitionIntent{activateKey: scope.Key},
-		bodyScope:  &scope,
-	}, true
+	intent := transitionIntent{activateKey: scope.Key}
+	if shell.runs.Contains(scope.Key) {
+		first := scope.Steps[0].Scope
+		for _, step := range scope.Steps[1:] {
+			// A new trigger does nothing while a copy of the body of the line runs.
+			if step.Scope.Label != first.Label {
+				shell.addRestarts(&scope, step.Scope, kg, &intent.restarts)
+			}
+		}
+	}
+	return flowNodeResult{transition: &intent, bodyScope: &scope}, true
+}
+
+// addRestarts gives each stage in body a node that starts the first step of run again.
+func (s *shellBuilder) addRestarts(
+	run, body *ir.Scope,
+	kg *keyGenerator,
+	keys *[]string,
+) {
+	if body.Mode == ir.ScopeModeSequential {
+		for _, step := range body.Steps {
+			if step.Scope != nil {
+				s.addRestarts(run, step.Scope, kg, keys)
+			}
+		}
+		return
+	}
+	// The node runs only when the trigger of the line fires while body is active.
+	n := newConstNode(kg.generate("restart", ""), types.U8(), types.U8(), uint8(1))
+	s.bodyNodes = append(s.bodyNodes, n)
+	addBodyMembers(body, []ir.Member{{NodeKey: new(n.Key)}})
+	run.Transitions = append(run.Transitions, ir.Transition{
+		On:     ir.Handle{Node: n.Key, Param: ir.DefaultOutputParam},
+		Kind:   ir.EdgeKindContinuous,
+		Target: ir.Target{Variant: ir.StepTarget{Key: run.Steps[0].Scope.Key}},
+	})
+	*keys = append(*keys, n.Key)
 }
 
 // exitTo returns the intent of a line that leaves its holder for its copy of body.
