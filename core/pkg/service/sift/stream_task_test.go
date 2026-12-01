@@ -81,7 +81,7 @@ var _ = Describe("Stream task", func() {
 		GinkgoHelper()
 		t.Config = toJSON(cfg)
 		dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
-		DeferCleanup(func() { Expect(dt.Stop(false)).To(Succeed()) })
+		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
 		Eventually(taskStatus).WithArguments(ctx, t).
 			Should(HaveField("Message", "Started task"))
 	}
@@ -130,7 +130,7 @@ var _ = Describe("Stream task", func() {
 		start(ctx, streamConfig())
 		send(ctx, 1)
 		Eventually(values).Should(HaveExactElements(1.0))
-		Expect(dt.Stop(false)).To(Succeed())
+		Expect(dt.Stop()).To(Succeed())
 		send(ctx, 2)
 		start(ctx, streamConfig())
 		Eventually(values).Should(HaveExactElements(1.0, 2.0))
@@ -141,7 +141,7 @@ var _ = Describe("Stream task", func() {
 			start(ctx, streamConfig())
 			send(ctx, 1)
 			Eventually(values).Should(HaveExactElements(1.0))
-			Expect(dt.Stop(false)).To(Succeed())
+			Expect(dt.Stop()).To(Succeed())
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return statusSvc.NewWriter(tx).Delete(ctx, sift.ProgressKey(t.Key))
 			})).To(Succeed())
@@ -164,7 +164,7 @@ var _ = Describe("Stream task", func() {
 		}
 		Eventually(progressErr).Should(MatchError(query.ErrNotFound))
 		send(ctx, 2)
-		Expect(dt.Stop(false)).To(Succeed())
+		Expect(dt.Stop()).To(Succeed())
 		Consistently(progressErr).WithTimeout(200 * time.Millisecond).
 			Should(MatchError(query.ErrNotFound))
 	})
@@ -225,7 +225,7 @@ var _ = Describe("Stream task", func() {
 	It("Should repair at open the progress of the tasks changed while it was closed",
 		func(ctx SpecContext) {
 			start(ctx, streamConfig())
-			Expect(dt.Stop(false)).To(Succeed())
+			Expect(dt.Stop()).To(Succeed())
 			deleted := newTask(ctx, sift.StreamTaskType, nil)
 			setProgress(ctx, deleted, nil)
 			Expect(f.Close()).To(Succeed())
@@ -250,7 +250,7 @@ var _ = Describe("Stream task", func() {
 			})).To(Succeed())
 		}
 		start(ctx, streamConfig())
-		Expect(dt.Stop(false)).To(Succeed())
+		Expect(dt.Stop()).To(Succeed())
 		rename("stopped")
 		Eventually(progressOf).WithArguments(ctx).
 			Should(HaveField("Name", "stopped"))
@@ -382,7 +382,7 @@ var _ = Describe("Stream task", func() {
 				start(ctx, streamConfig(l.Key))
 				rng := endedRange(ctx, l.Key)
 				Eventually(server.Runs).Should(HaveLen(1))
-				Expect(dt.Stop(false)).To(Succeed())
+				Expect(dt.Stop()).To(Succeed())
 				rename := ranger.NewSetAction(ranger.SetPayload{
 					Path:  []string{"name"},
 					Value: "renamed",
@@ -414,7 +414,7 @@ var _ = Describe("Stream task", func() {
 					"Details.RunsThrough",
 					BeNumerically(">=", rng.TimeRange.End),
 				))
-				Expect(dt.Stop(false)).To(Succeed())
+				Expect(dt.Stop()).To(Succeed())
 				Expect(progressOf(ctx)).To(HaveField(
 					"Details.Positions",
 					HaveExactElements(HaveField(
@@ -471,7 +471,7 @@ var _ = Describe("Stream task", func() {
 				start(ctx, streamConfig(l.Key))
 				rng := endedRange(ctx, l.Key)
 				Eventually(server.Runs).Should(HaveLen(1))
-				Expect(dt.Stop(false)).To(Succeed())
+				Expect(dt.Stop()).To(Succeed())
 				stopped := MustSucceed(progressOf(ctx)).Details
 				addLabel(ctx, past)
 				start(ctx, streamConfig(l.Key))
@@ -502,7 +502,7 @@ var _ = Describe("Stream task", func() {
 				start(ctx, streamConfig(l.Key))
 				send(ctx, 1)
 				Eventually(values).Should(ConsistOf(1.0))
-				Expect(dt.Stop(false)).To(Succeed())
+				Expect(dt.Stop()).To(Succeed())
 				rng := endedRange(ctx, l.Key)
 				Expect(server.Runs()).To(BeEmpty())
 				start(ctx, streamConfig(l.Key))
@@ -805,7 +805,7 @@ var _ = Describe("Stream task", func() {
 			Expect(w.Close()).To(Succeed())
 			Eventually(taskStatus).WithArguments(ctx, t).
 				Should(HaveField("Message", "Failed to send data to Sift"))
-			Expect(dt.Stop(false)).To(Succeed())
+			Expect(dt.Stop()).To(Succeed())
 			Expect(progressOf(ctx)).To(HaveField(
 				"Details.Behind",
 				HaveExactElements(HaveField("Channel", ch.Key())),
@@ -897,7 +897,7 @@ var _ = Describe("Stream task", func() {
 			server.FailConfigs(grpcstatus.Error(codes.Unavailable, "Sift is down"))
 			t.Config = toJSON(streamConfig())
 			dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
-			DeferCleanup(func() { Expect(dt.Stop(false)).To(Succeed()) })
+			DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
 			Eventually(taskStatus).WithArguments(ctx, t).
 				Should(HaveField("Message", "Failed to send data to Sift"))
 			Eventually(taskStatus).WithArguments(ctx, t).
@@ -913,7 +913,7 @@ var _ = Describe("Stream task", func() {
 		})
 		t.Config = toJSON(streamConfig())
 		dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
-		DeferCleanup(func() { Expect(dt.Stop(false)).To(Succeed()) })
+		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
 		Eventually(taskStatus).WithArguments(ctx, t).Should(SatisfyAll(
 			HaveField("Variant", status.VariantError),
 			HaveField("Message", "Failed to run task"),
@@ -943,7 +943,7 @@ var _ = Describe("Stream task", func() {
 		))
 		By("Leaving the start to the start command of a deploy")
 		dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
-		Expect(dt.Stop(false)).To(Succeed())
+		Expect(dt.Stop()).To(Succeed())
 	})
 
 	DescribeTable("Should reject an invalid config",
