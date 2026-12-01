@@ -887,6 +887,48 @@ var _ = Describe("Sequence Analyzer", func() {
 					}
 				}
 			`, `a stage or sequence in a flow cannot have a name`),
+			Entry("named stage after inline", `
+				sequence main {
+					stage hold {
+						inline stage my_stage { 1 -> abort_btn }
+					}
+				}
+			`, `a stage or sequence in a flow cannot have a name`),
+		)
+
+		DescribeTable("Should report an item that needs inline",
+			func(bCtx SpecContext, source, expectedError string) {
+				msg := analyzeAndExpectError(bCtx, source)
+				Expect(msg).To(ContainSubstring(expectedError))
+			},
+			Entry("an anonymous stage", `
+				sequence main {
+					stage hold {
+						stage { 1 -> abort_btn }
+					}
+				}
+			`, `an anonymous stage needs inline`),
+			Entry("an anonymous sequence", `
+				stage hold {
+					sequence { 1 -> abort_btn }
+				}
+			`, `an anonymous sequence needs inline`),
+			Entry("the name of an external stage", `
+				stage safe {
+					0.0 -> valve_cmd
+				}
+				stage hold {
+					safe
+				}
+			`, `'safe' needs a trigger or inline`),
+			Entry("a call of an external stage", `
+				stage vent(target f64) {
+					target -> valve_cmd
+				}
+				stage hold {
+					vent(1.0)
+				}
+			`, `'vent' needs a trigger or inline`),
 		)
 	})
 

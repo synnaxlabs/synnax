@@ -183,6 +183,12 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 				inline plain
 			}
 		`),
+		Entry("a value parameter as the source of a flow", `
+			stage follow(amount f64, out chan f64) {
+				amount -> out
+			}
+			start => follow(1.0, valve_a)
+		`),
 	)
 
 	DescribeTable(
@@ -197,6 +203,24 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 			`start => main`,
 			"invalid transition target: main has parameters",
 		),
+		Entry("a call with no trigger and no inline", `
+			stage holder {
+				main(50.0, valve_a)
+			}
+		`, "missing inline: 'main' needs a trigger or inline"),
+		Entry("a call of a sibling stage with no trigger", `
+			sequence outer {
+				stage idle {
+				}
+				idle()
+			}
+		`, "invalid transition target: idle has no parameters"),
+		Entry("a value parameter as the sink of a flow", `
+			stage follow(amount f64) {
+				1.0 -> amount
+			}
+			start => follow(1.0)
+		`, "cannot reassign parameter 'amount'"),
 		Entry("a channel alias of the calling sequence for a channel parameter", `
 			sequence outer {
 				out := valve_a

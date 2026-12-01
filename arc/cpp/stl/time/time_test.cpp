@@ -1857,7 +1857,7 @@ TEST_P(ShortestSpanRateTest, IsTheShortestSpanOfAnIntervalVariableInARateUnit) {
     }
     stage faster {
         p = )" +
-            c.reassigned + "\n    }\n}\n"
+            c.reassigned + "\n    }\n}\ntrue => main\n"
     );
     EXPECT_EQ(shortest, c.expected);
     EXPECT_EQ(runtime::loop::Config().apply_defaults(shortest).mode, auto_mode(c.rate));
