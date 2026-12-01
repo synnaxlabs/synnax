@@ -149,6 +149,8 @@ class Client:
         :raises NotFoundError: If one environment is wanted and none matches.
         :raises MultipleFoundError: If one environment is wanted and more than one
             matches.
+        :raises ValidationError: If one environment is wanted and ``limit`` or
+            ``after`` is set.
         """
         if key is not None:
             fields["key"] = key
