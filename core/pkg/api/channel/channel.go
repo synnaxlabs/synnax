@@ -176,8 +176,8 @@ func (r CreateResponse) Returned() []resource.ID {
 
 // CreateHandler returns the create route on binder, which runs create as bind.Write
 // does. A create at the path of a deleted channel moves the links of displays to the
-// new channel, so it needs update on each display. A denial on a record that the
-// create updates and the subject cannot retrieve names no record.
+// new channel, so it needs update on each display. A denial on a record that the heal
+// changes and the subject cannot retrieve names no record.
 func (s *Service) CreateHandler(
 	binder *bind.Service,
 ) freighter.UnaryHandler[CreateRequest, CreateResponse] {
@@ -190,17 +190,17 @@ func (s *Service) CreateHandler(
 			req CreateRequest,
 		) (CreateResponse, error) {
 			res, err := s.create(ctx, tx, req)
-			updated := make(set.Set[resource.ID])
+			healed := make(set.Set[resource.ID])
 			for _, c := range gorp.ChangesOf(tx) {
-				if c.Kind == gorp.ChangeUpdate {
-					updated.Add(resource.ID{
+				if c.Kind == gorp.ChangeUpdate && c.Derived {
+					healed.Add(resource.ID{
 						Type: resource.Type(c.Record.Table),
 						Key:  c.Record.Key,
 					})
 				}
 			}
 			visible = func(id resource.ID) bool {
-				return retrievable(id) || !updated.Contains(id)
+				return retrievable(id) || !healed.Contains(id)
 			}
 			return res, err
 		})(ctx, req)
