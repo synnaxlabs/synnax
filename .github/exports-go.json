@@ -126,6 +126,20 @@
       "caller": "https://linear.app/synnax/issue/SY-6526"
     },
     {
+      "module": "core",
+      "package": "github.com/synnaxlabs/synnax/pkg/service/driver",
+      "receiver": "Commander",
+      "name": "Run",
+      "caller": "sy-5727-driver-task-run"
+    },
+    {
+      "module": "core",
+      "package": "github.com/synnaxlabs/synnax/pkg/service/driver",
+      "receiver": "Runner",
+      "name": "Run",
+      "caller": "sy-5727-driver-task-run"
+    },
+    {
       "module": "cesium",
       "package": "github.com/synnaxlabs/cesium/internal/log",
       "name": "Ack",
