@@ -14,8 +14,8 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
-  ACTIVE_BINDING,
   client,
+  createActiveBinding,
   createSymbolPayload,
   createValveNode,
   pickSymbol,
@@ -175,11 +175,12 @@ describe("Toolbar", () => {
 
   describe("changing symbols", () => {
     it("keeps the settings and bindings the new symbol accepts", async () => {
+      const active = await createActiveBinding();
       const { key } = await renderSelected({
         n1: createValveNode({
           label: { label: "OX-1" },
           orientation: "top",
-          states: [ACTIVE_BINDING],
+          states: [active],
         }),
       });
       expect(await screen.findByText("Valve")).toBeDefined();
@@ -190,7 +191,7 @@ describe("Toolbar", () => {
           spec: { type: "builtin", name: "solenoid_valve" },
           label: { label: "OX-1" },
           orientation: "top",
-          states: [ACTIVE_BINDING],
+          states: [active],
         }),
       );
     });

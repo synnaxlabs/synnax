@@ -206,7 +206,7 @@ var _ = Describe("Iterator Behavior", func() {
 						Expect(i.Next(3 * telem.Second)).To(BeTrue())
 						i.SetBounds((6 * telem.SecondTS).Range(9 * telem.SecondTS))
 						Expect(i.Valid()).To(BeFalse())
-						Expect(i.Error()).ToNot(HaveOccurred())
+						Expect(i.Error()).To(Succeed())
 						Expect(i.Close()).To(Succeed())
 						Expect(i.SeekFirst()).To(BeFalse())
 						Expect(i.Error()).To(MatchError(ContainSubstring("closed")))

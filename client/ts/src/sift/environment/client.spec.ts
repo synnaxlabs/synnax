@@ -28,7 +28,7 @@ describe("Sift environment", async () => {
     name: "sift-environment-test",
     integrations: ["sift"],
   });
-  const apiKey = await client.secrets.set({
+  const apiKey = await client.secrets.create({
     name: "Sift API key",
     source: "stored",
     value: "sift-key",

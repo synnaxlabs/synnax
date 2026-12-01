@@ -80,7 +80,7 @@ var _ = Describe("Validate", func() {
 
 		It("Should not accumulate the error if the condition is not met", func() {
 			v.Ternary("field", false, "error message")
-			Expect(v.Error()).NotTo(HaveOccurred())
+			Expect(v.Error()).To(Succeed())
 		})
 
 		It("Should keep one error when later checks pass", func() {
@@ -181,7 +181,7 @@ var _ = Describe("Validate", func() {
 			It("Should validate non-nil values", func() {
 				value := "not nil"
 				Expect(v.NotNil("field", &value)).To(BeFalse())
-				Expect(v.Error()).NotTo(HaveOccurred())
+				Expect(v.Error()).To(Succeed())
 			})
 			var p *any
 			var f func()
@@ -206,7 +206,7 @@ var _ = Describe("Validate", func() {
 			Describe("Positive", func() {
 				It("Should validate positive numbers", func() {
 					Expect(v.Positive("field", 42)).To(BeFalse())
-					Expect(v.Error()).NotTo(HaveOccurred())
+					Expect(v.Error()).To(Succeed())
 				})
 
 				It("Should catch non-positive numbers", func() {
@@ -220,7 +220,7 @@ var _ = Describe("Validate", func() {
 			Describe("Filtering", func() {
 				It("Should validate numbers greater than threshold", func() {
 					Expect(v.GreaterThan("field", 10, 5)).To(BeFalse())
-					Expect(v.Error()).NotTo(HaveOccurred())
+					Expect(v.Error()).To(Succeed())
 				})
 
 				It("Should catch numbers less than or equal to threshold", func() {
@@ -234,12 +234,12 @@ var _ = Describe("Validate", func() {
 			Describe("InBounds", func() {
 				It("Should validate values within bounds", func() {
 					Expect(v.InBounds("field", 5, 1, 10)).To(BeFalse())
-					Expect(v.Error()).NotTo(HaveOccurred())
+					Expect(v.Error()).To(Succeed())
 				})
 
 				It("Should accept values at lower bound (inclusive)", func() {
 					Expect(v.InBounds("field", 1, 1, 10)).To(BeFalse())
-					Expect(v.Error()).NotTo(HaveOccurred())
+					Expect(v.Error()).To(Succeed())
 				})
 
 				It("Should reject values at upper bound (exclusive)", func() {
@@ -265,7 +265,7 @@ var _ = Describe("Validate", func() {
 
 				It("Should work with float values", func() {
 					Expect(v.InBounds("field", 5.5, 1.0, 10.0)).To(BeFalse())
-					Expect(v.Error()).NotTo(HaveOccurred())
+					Expect(v.Error()).To(Succeed())
 				})
 
 				It("Should include bounds in error message", func() {
@@ -317,14 +317,14 @@ var _ = Describe("Validate", func() {
 
 			It("Should accept a finite value in Finite", func() {
 				Expect(v.Finite("field", -1.5)).To(BeFalse())
-				Expect(v.Error()).ToNot(HaveOccurred())
+				Expect(v.Error()).To(Succeed())
 			})
 
 			It("Should accept the integer extremes", func() {
 				Expect(v.GreaterThanEq("field", int64(math.MaxInt64), 0)).To(BeFalse())
 				Expect(v.LessThanEq("field", uint64(math.MaxUint64), math.MaxUint64)).
 					To(BeFalse())
-				Expect(v.Error()).ToNot(HaveOccurred())
+				Expect(v.Error()).To(Succeed())
 			})
 		})
 
@@ -333,7 +333,7 @@ var _ = Describe("Validate", func() {
 				It("Should validate non-empty slices", func() {
 					slice := []int{1, 2, 3}
 					Expect(v.NotEmptySlice("field", slice)).To(BeFalse())
-					Expect(v.Error()).ToNot(HaveOccurred())
+					Expect(v.Error()).To(Succeed())
 				})
 
 				It("Should catch empty slices", func() {
@@ -348,7 +348,7 @@ var _ = Describe("Validate", func() {
 			Describe("NotEmptyString", func() {
 				It("Should validate non-empty strings", func() {
 					Expect(v.NotEmptyString("field", "hello")).To(BeFalse())
-					Expect(v.Error()).NotTo(HaveOccurred())
+					Expect(v.Error()).To(Succeed())
 				})
 
 				It("Should catch empty strings", func() {
@@ -362,7 +362,7 @@ var _ = Describe("Validate", func() {
 			Describe("MinLength", func() {
 				DescribeTable("Should count Unicode code points", func(value string) {
 					Expect(v.MinLength("field", value, 4)).To(BeFalse())
-					Expect(v.Error()).NotTo(HaveOccurred())
+					Expect(v.Error()).To(Succeed())
 				},
 					Entry("ASCII letters", "abcd"),
 					Entry("accented letters", "éééé"),
@@ -384,7 +384,7 @@ var _ = Describe("Validate", func() {
 			Describe("MaxLength", func() {
 				DescribeTable("Should count Unicode code points", func(value string) {
 					Expect(v.MaxLength("field", value, 4)).To(BeFalse())
-					Expect(v.Error()).NotTo(HaveOccurred())
+					Expect(v.Error()).To(Succeed())
 				},
 					Entry("ASCII letters", "abcd"),
 					Entry("accented letters", "éééé"),
@@ -416,7 +416,7 @@ var _ = Describe("Validate", func() {
 							"field: must be at least 3 bytes long",
 						)))
 					} else {
-						Expect(v.Error()).NotTo(HaveOccurred())
+						Expect(v.Error()).To(Succeed())
 					}
 				},
 				Entry("2 bytes in 4 characters", "AQI=", true),
@@ -432,7 +432,7 @@ var _ = Describe("Validate", func() {
 							"field: must be at most 4 bytes long",
 						)))
 					} else {
-						Expect(v.Error()).NotTo(HaveOccurred())
+						Expect(v.Error()).To(Succeed())
 					}
 				},
 				Entry("4 ASCII bytes", "abcd", false),
@@ -451,7 +451,7 @@ var _ = Describe("Validate", func() {
 						"keep_alive: must be a multiple of 5",
 					)))
 				} else {
-					Expect(v.Error()).NotTo(HaveOccurred())
+					Expect(v.Error()).To(Succeed())
 				}
 			},
 				Entry("zero", int64(0), false),
@@ -479,7 +479,7 @@ var _ = Describe("Validate", func() {
 			It("Should accept items with distinct keys", func() {
 				Expect(v.Unique("reads", "channel", 3, func(i int) any { return i })).
 					To(BeFalse())
-				Expect(v.Error()).NotTo(HaveOccurred())
+				Expect(v.Error()).To(Succeed())
 			})
 
 			It("Should flag each item whose key an earlier item holds", func() {
@@ -496,7 +496,7 @@ var _ = Describe("Validate", func() {
 		Describe("MinItems", func() {
 			It("Should accept a slice with enough items", func() {
 				Expect(v.MinItems("points", []int{1, 2}, 2)).To(BeFalse())
-				Expect(v.Error()).NotTo(HaveOccurred())
+				Expect(v.Error()).To(Succeed())
 			})
 
 			It("Should refuse a slice with too few items", func() {
@@ -513,7 +513,7 @@ var _ = Describe("Validate", func() {
 
 			It("Should accept strictly increasing items", func() {
 				Expect(v.Increasing("points", "x", 2, increases)).To(BeFalse())
-				Expect(v.Error()).NotTo(HaveOccurred())
+				Expect(v.Error()).To(Succeed())
 			})
 
 			It(
@@ -544,7 +544,7 @@ var _ = Describe("Validate", func() {
 		Describe("NonZero", func() {
 			DescribeTable("Should accept a non-zero value", func(check func() bool) {
 				Expect(check()).To(BeFalse())
-				Expect(v.Error()).NotTo(HaveOccurred())
+				Expect(v.Error()).To(Succeed())
 			},
 				Entry("number", func() bool { return v.NonZero("field", 42) }),
 				Entry("string", func() bool { return v.NonZero("field", "a") }),
@@ -567,7 +567,7 @@ var _ = Describe("Validate", func() {
 			It("Should validate non-zero zeroables", func() {
 				z := testZeroable{value: 42}
 				Expect(v.NonZeroable("field", z)).To(BeFalse())
-				Expect(v.Error()).NotTo(HaveOccurred())
+				Expect(v.Error()).To(Succeed())
 			})
 
 			It("Should catch zero zeroables", func() {
