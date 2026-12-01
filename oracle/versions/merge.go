@@ -282,11 +282,7 @@ func (m *liveMerger) format(
 		b.WriteString("\n")
 	}
 	b.WriteString(body.String())
-	formatted, err := formatter.Format(b.String())
-	if err != nil {
-		return "", errors.Wrapf(err, "failed to format merged %s.oracle", livePath)
-	}
-	return formatted, nil
+	return formatter.Format(b.String()), nil
 }
 
 // checkErased fails when the merge dropped a live @doc or @resource from a declaration

@@ -49,16 +49,7 @@ func (g formatGate) Run(_ context.Context, res *pipeline.Result, env Env) GateRe
 			})
 			continue
 		}
-		canonical, err := formatter.Format(string(raw))
-		if err != nil {
-			r.Findings = append(r.Findings, Finding{
-				Path:     rel,
-				Severity: SeverityError,
-				Message:  "failed to format version file: " + err.Error(),
-			})
-			continue
-		}
-		compareFormat(&r, env, rel, string(raw), canonical)
+		compareFormat(&r, env, rel, string(raw), formatter.Format(string(raw)))
 	}
 	if len(r.Findings) > 0 {
 		r.Status = StatusFail

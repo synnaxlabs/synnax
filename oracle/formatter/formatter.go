@@ -32,9 +32,9 @@ const (
 	commentBlk  = parser.OracleLexerBLOCK_COMMENT
 )
 
-// Format formats Oracle source code according to the canonical style. Returns the
-// formatted source code or an error if parsing fails.
-func Format(source string) (string, error) {
+// Format formats Oracle source code according to the canonical style. It returns
+// source unchanged when source does not parse.
+func Format(source string) string {
 	input := antlr.NewInputStream(source)
 	lexer := parser.NewOracleLexer(input)
 	stream := antlr.NewCommonTokenStream(lexer, antlr.TokenDefaultChannel)
@@ -50,8 +50,7 @@ func Format(source string) (string, error) {
 	// Parse the schema
 	tree := p.Schema()
 	if errListener.hasErrors {
-		// Return original source if parsing fails
-		return source, nil
+		return source
 	}
 
 	f := &formatter{
@@ -61,7 +60,7 @@ func Format(source string) (string, error) {
 	}
 
 	f.formatSchema(tree)
-	return f.sb.String(), nil
+	return f.sb.String()
 }
 
 // errorListener tracks whether any syntax errors occurred.

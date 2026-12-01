@@ -96,7 +96,8 @@ var _ = Describe("ScopeAt", func() {
 
 	It("Should skip the members of an imported module", func() {
 		member := &symbol.Symbol{Name: "f", Kind: symbol.KindFunction, AST: outer}
-		module := (&symbol.Symbol{Name: "m", Kind: symbol.KindModule}).AddChild(member)
+		module := &symbol.Symbol{Name: "m", Kind: symbol.KindModule}
+		module.AddChild(member)
 		root := symbol.NewRoot(nil, nil)
 		root.AddChild(&symbol.Symbol{
 			Name:   "m",

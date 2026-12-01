@@ -514,14 +514,12 @@ func (k Kind) noun() string {
 // its Parent to s. Used by builders (e.g., STL module construction) that
 // prepare children before attaching them. Does not check for naming
 // conflicts and does not assign IDs; callers are responsible for these
-// when constructing tree fragments directly. Returns s so calls can be
-// chained.
-func (s *Symbol) AddChild(children ...*Symbol) *Symbol {
+// when constructing tree fragments directly.
+func (s *Symbol) AddChild(children ...*Symbol) {
 	for _, child := range children {
 		child.Parent = s
 		s.children = append(s.children, child)
 	}
-	return s
 }
 
 // AutoImportModules aliases each non-Internal KindModule in root's

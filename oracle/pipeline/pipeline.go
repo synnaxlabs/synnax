@@ -273,11 +273,7 @@ func readAndFormat(ctx context.Context, r *Result, opts Options, workers int) er
 			if err := gctx2.Err(); err != nil {
 				return err
 			}
-			out, err := formatter.Format(string(e.raw))
-			if err != nil {
-				return errors.Wrapf(err, "format schema %s", e.path)
-			}
-			formattedRaw[i] = []byte(out)
+			formattedRaw[i] = []byte(formatter.Format(string(e.raw)))
 			return nil
 		})
 	}

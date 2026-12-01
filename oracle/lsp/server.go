@@ -249,10 +249,7 @@ func (s *Server) Formatting(
 		return nil, nil
 	}
 
-	formatted, err := formatter.Format(doc.Content)
-	if err != nil {
-		return nil, err
-	}
+	formatted := formatter.Format(doc.Content)
 
 	// If no changes, return empty
 	if formatted == doc.Content {

@@ -137,11 +137,7 @@ func formatFile(path, repoRoot string) (formatResult, error) {
 		return formatResultUnchanged, err
 	}
 
-	formatted, err := formatter.Format(string(source))
-	if err != nil {
-		return formatResultUnchanged, err
-	}
-
+	formatted := formatter.Format(string(source))
 	if formatted == string(source) {
 		return formatResultUnchanged, nil
 	}

@@ -69,14 +69,11 @@ func Scaffold(ctx context.Context, r *Resolver, chain Chain) (string, error) {
 			Alias: &Alias{Version: def.Version, Name: name},
 		})
 	}
-	formatted, err := formatter.Format(Render(decls, opts))
-	if err != nil {
-		return "", errors.Wrapf(
-			err, "failed to format scaffold for %s", chain.LivePath(),
-		)
-	}
 	return license(
-		ctx, r.RepoRoot(), chain.FilePath(current+1)+".oracle", formatted,
+		ctx,
+		r.RepoRoot(),
+		chain.FilePath(current+1)+".oracle",
+		formatter.Format(Render(decls, opts)),
 	)
 }
 

@@ -89,8 +89,8 @@ var _ = Describe("Render", func() {
 	It("Should render declarations that re-analyze to the same shapes", func() {
 		table := analyzeFixture(renderFixture)
 		rendered := versions.Render(declsOf(table), versions.RenderOptions{})
-		formatted := MustSucceed(formatter.Format(rendered))
-		Expect(MustSucceed(formatter.Format(formatted))).To(Equal(formatted))
+		formatted := formatter.Format(rendered)
+		Expect(formatter.Format(formatted)).To(Equal(formatted))
 
 		again := analyzeFixture(formatted)
 		for _, t := range table.TypesInNamespace("test") {
@@ -130,7 +130,7 @@ Framing struct {
 }
 `)
 		rendered := versions.Render(declsOf(table), versions.RenderOptions{})
-		again := analyzeFixture(MustSucceed(formatter.Format(rendered)))
+		again := analyzeFixture(formatter.Format(rendered))
 		form, ok := MustBeOk(again.Get("test.Framing")).Form.(resolution.StructForm)
 		Expect(ok).To(BeTrue())
 		fields := form.Fields
@@ -160,7 +160,7 @@ Scale struct {
 }
 `)
 		rendered := versions.Render(declsOf(table), versions.RenderOptions{})
-		again := analyzeFixture(MustSucceed(formatter.Format(rendered)))
+		again := analyzeFixture(formatter.Format(rendered))
 		form, ok := MustBeOk(again.Get("test.Scale")).Form.(resolution.StructForm)
 		Expect(ok).To(BeTrue())
 		fields := form.Fields
@@ -171,7 +171,7 @@ Scale struct {
 	It("Should preserve unknown expressions and @doc through a round trip", func() {
 		table := analyzeFixture(renderFixture)
 		rendered := versions.Render(declsOf(table), versions.RenderOptions{})
-		again := analyzeFixture(MustSucceed(formatter.Format(rendered)))
+		again := analyzeFixture(formatter.Format(rendered))
 		size := MustBeOk(again.Get("test.Size"))
 		_, marshal := size.Domains["go"].Expressions.Find("marshal")
 		Expect(marshal).To(BeTrue())
@@ -200,7 +200,7 @@ Proof union on method Method {
 				Qualifier: func(string) string { return "" },
 			})
 			Expect(rendered).To(ContainSubstring("Proof union on method Method {"))
-			again := analyzeFixture(MustSucceed(formatter.Format(rendered)))
+			again := analyzeFixture(formatter.Format(rendered))
 			form, ok := MustBeOk(again.Get("test.Proof")).Form.(resolution.UnionForm)
 			Expect(ok).To(BeTrue())
 			Expect(form.Enum.Name).To(Equal("test.Method"))
@@ -237,7 +237,7 @@ Chan union on type extends Base {
 		})
 		Expect(rendered).To(ContainSubstring("-port"))
 
-		again := analyzeFixture(MustSucceed(formatter.Format(rendered)))
+		again := analyzeFixture(formatter.Format(rendered))
 		trimmed, ok := MustBeOk(again.Get("test.Trimmed")).Form.(resolution.StructForm)
 		Expect(ok).To(BeTrue())
 		Expect(trimmed.OmittedFields).To(Equal([]string{"port"}))
@@ -299,7 +299,7 @@ AxisKey enum extends XAxisKey, YAxisKey {}
 		Expect(strings.Count(rendered, "tank {")).To(Equal(1))
 		Expect(strings.Count(rendered, `x1 = "x1"`)).To(Equal(1))
 
-		again := analyzeFixture(MustSucceed(formatter.Format(rendered)))
+		again := analyzeFixture(formatter.Format(rendered))
 		element, ok := MustBeOk(again.Get("test.ElementConfig")).
 			Form.(resolution.UnionForm)
 		Expect(ok).To(BeTrue())
@@ -341,7 +341,7 @@ RegisterType enum of DataType {
 		Expect(rendered).To(ContainSubstring("    float64\n"))
 		Expect(strings.Count(rendered, `int16 = "int16"`)).To(Equal(1))
 
-		again := analyzeFixture(MustSucceed(formatter.Format(rendered)))
+		again := analyzeFixture(formatter.Format(rendered))
 		form, ok := MustBeOk(again.Get("test.RegisterType")).Form.(resolution.EnumForm)
 		Expect(ok).To(BeTrue())
 		Expect(form.Values).To(HaveLen(2))
@@ -372,7 +372,7 @@ Numeric enum of DataType omit {
 		Expect(
 			rendered,
 		).To(ContainSubstring("Numeric enum of DataType omit {\n    json\n}"))
-		again := analyzeFixture(MustSucceed(formatter.Format(rendered)))
+		again := analyzeFixture(formatter.Format(rendered))
 		form, ok := MustBeOk(again.Get("test.Numeric")).Form.(resolution.EnumForm)
 		Expect(ok).To(BeTrue())
 		Expect(form.Exclusion).To(BeTrue())

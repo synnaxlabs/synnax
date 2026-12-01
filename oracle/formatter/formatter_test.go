@@ -21,7 +21,7 @@ import (
 var _ = Describe("Format", func() {
 	format := func(source string) string {
 		GinkgoHelper()
-		return MustSucceed(formatter.Format(source))
+		return formatter.Format(source)
 	}
 
 	Describe("Empty and Minimal Schemas", func() {

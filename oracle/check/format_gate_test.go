@@ -142,7 +142,7 @@ var _ = Describe("FormatGate", func() {
 		It("passes canonically formatted version files", func(ctx SpecContext) {
 			write(
 				"schemas/synnax/versions/channel/v0.oracle",
-				MustSucceed(formatter.Format("Key = uuid\n")),
+				formatter.Format("Key = uuid\n"),
 			)
 			report := check.NewFormatGate().Run(
 				ctx, result(), check.Env{RepoRoot: root},
