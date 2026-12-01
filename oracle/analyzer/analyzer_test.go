@@ -2144,7 +2144,7 @@ Node union on variant {
 			`, "test", loader)
 			Expect(diag.Ok()).To(BeTrue(), diag.String())
 			entry := MustBeOk(table.Get("test.Entry"))
-			form, _ := entry.Form.(resolution.StructForm)
+			form := resolution.MustForm[resolution.StructForm](entry)
 			field := MustBeOk(form.Field("value"))
 			Expect(validation.NonEmpty(field)).To(BeTrue())
 		})
