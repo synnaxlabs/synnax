@@ -469,7 +469,8 @@ var _ = Describe("Write", func() {
 				r := createRange(ctx, nil)
 				return rule{
 					write: func(ctx context.Context, tx gorp.Tx) error {
-						return svc.Ranger.NewWriter(tx).Apply(ctx, r.Key, insertRangeLabel(l.Key))
+						return svc.Ranger.NewWriter(tx).
+							Apply(ctx, r.Key, insertRangeLabel(l.Key))
 					},
 					granted: []need{{access.ActionUpdate, r.ResourceID()}},
 					needed:  need{access.ActionRetrieve, l.ResourceID()},
@@ -691,7 +692,8 @@ var _ = Describe("Write", func() {
 			r := createRange(ctx, nil, l.Key)
 			grant(ctx, u, access.ActionUpdate, r.ResourceID())
 			Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
-				return svc.Ranger.NewWriter(tx).Apply(ctx, r.Key, removeRangeLabel(l.Key))
+				return svc.Ranger.NewWriter(tx).
+					Apply(ctx, r.Key, removeRangeLabel(l.Key))
 			})).To(Succeed())
 		},
 	)

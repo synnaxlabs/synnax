@@ -340,7 +340,8 @@ var _ = Describe("Stream task", func() {
 					End:   now.Add(100 * telem.Millisecond),
 				})
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return rangerSvc.NewWriter(tx).Apply(ctx, rng.Key, insertRangeLabel(l.Key))
+					return rangerSvc.NewWriter(tx).
+						Apply(ctx, rng.Key, insertRangeLabel(l.Key))
 				})).To(Succeed())
 				Eventually(server.Runs).Should(HaveExactElements(
 					HaveField("Name", rng.Name),
@@ -405,7 +406,8 @@ var _ = Describe("Stream task", func() {
 					End:   now.Add(100 * telem.Millisecond),
 				})
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return rangerSvc.NewWriter(tx).Apply(ctx, rng.Key, insertRangeLabel(l.Key))
+					return rangerSvc.NewWriter(tx).
+						Apply(ctx, rng.Key, insertRangeLabel(l.Key))
 				})).To(Succeed())
 				Eventually(server.Runs).Should(HaveLen(1))
 				Eventually(progressOf).WithArguments(ctx).Should(HaveField(
@@ -446,7 +448,8 @@ var _ = Describe("Stream task", func() {
 		addLabel := func(ctx context.Context, rng ranger.Range) {
 			GinkgoHelper()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return rangerSvc.NewWriter(tx).Apply(ctx, rng.Key, insertRangeLabel(l.Key))
+				return rangerSvc.NewWriter(tx).
+					Apply(ctx, rng.Key, insertRangeLabel(l.Key))
 			})).To(Succeed())
 		}
 
@@ -537,7 +540,8 @@ var _ = Describe("Stream task", func() {
 				rng := endedRange(ctx, l.Key)
 				Eventually(server.Runs).Should(HaveLen(1))
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return rangerSvc.NewWriter(tx).Apply(ctx, rng.Key, insertRangeLabel(cold.Key))
+					return rangerSvc.NewWriter(tx).
+						Apply(ctx, rng.Key, insertRangeLabel(cold.Key))
 				})).To(Succeed())
 				Eventually(server.Runs).Should(HaveExactElements(
 					HaveField("Tags", ConsistOf("hotfire", "cold")),
@@ -548,7 +552,8 @@ var _ = Describe("Stream task", func() {
 		removeLabel := func(ctx context.Context, rng ranger.Range) {
 			GinkgoHelper()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return rangerSvc.NewWriter(tx).Apply(ctx, rng.Key, removeRangeLabel(l.Key))
+				return rangerSvc.NewWriter(tx).
+					Apply(ctx, rng.Key, removeRangeLabel(l.Key))
 			})).To(Succeed())
 		}
 
