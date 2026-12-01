@@ -24,8 +24,8 @@ import {
   sync,
   TimeSpan,
 } from "@synnaxlabs/x";
+import { useSyncExternalStoreWithSelector } from "@synnaxlabs/lyra/hooks";
 import { use, useEffect, useRef, useSyncExternalStore } from "react";
-import { useSyncExternalStoreWithSelector } from "use-sync-external-store/with-selector";
 
 import type { flux } from "@/flux/aether";
 import { DeletedError, type Tombstone, tombstoneOf } from "@/flux/errors";
@@ -658,7 +658,6 @@ const createSelector = <
     return useSyncExternalStoreWithSelector(
       subscribe,
       getSnapshot,
-      undefined,
       selector,
       selectedEqual,
     );
@@ -728,7 +727,6 @@ const createResultSelector = <
     const slice = useSyncExternalStoreWithSelector(
       subscribe,
       getSnapshot,
-      undefined,
       selector,
       sliceEqual,
     );
