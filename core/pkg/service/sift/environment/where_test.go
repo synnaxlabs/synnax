@@ -69,7 +69,7 @@ var _ = Describe("Where", Ordered, func() {
 			Base: secret.Base{Name: "Sift API key"},
 		}}
 		Expect(whereDB.WithTx(ctx, func(tx gorp.Tx) error {
-			return secrets.NewWriter(tx).Set(ctx, &apiKey, []byte("key"))
+			return secrets.NewWriter(tx).Create(ctx, &apiKey, []byte("key"))
 		})).To(Succeed())
 		rackKeys := lo.Uniq(lo.MapToSlice(v.Records, func(
 			_ string,

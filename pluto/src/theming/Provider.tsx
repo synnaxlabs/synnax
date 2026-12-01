@@ -19,7 +19,7 @@ import { theming } from "@/theming/aether";
 const FONT_URLS: theming.FontSpec[] = [
   { name: "Inter Variable", url: interStandard },
   { name: "Inter Tabular", url: interStandard, tabular: true },
-  { name: "Inter Nine", url: interStandard },
+  { name: "Inter Nine", url: interWeight, weight: 900 },
   { name: "Inter Eight", url: interWeight, weight: 800 },
   { name: "Inter Seven", url: interWeight, weight: 700 },
   { name: "Inter Six", url: interWeight, weight: 600 },

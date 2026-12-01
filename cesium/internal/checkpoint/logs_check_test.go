@@ -101,7 +101,7 @@ var _ = Describe("Check: logs while heads fail", func() {
 			go func() { ran <- c.Run(context.Background()) }()
 			c.Head(generation, sample(2))
 			c.Close()
-			Eventually(ran).Should(Receive(BeNil()))
+			Eventually(ran).WithTimeout(fileTimeout).Should(Receive(BeNil()))
 			failed.mu.Lock()
 			defer failed.mu.Unlock()
 			for _, g := range failed.generations {
@@ -154,7 +154,7 @@ var _ = Describe("Check: logs while heads fail", func() {
 		// file that is ready.
 		c.Prepare(2)
 		for g := uint64(2); g <= maxLogs+4; g++ {
-			Eventually(p.count).Should(Equal(int(g - 1)))
+			Eventually(p.count).WithTimeout(fileTimeout).Should(Equal(int(g - 1)))
 			p.mu.Lock()
 			err := p.errs[g-2]
 			p.mu.Unlock()

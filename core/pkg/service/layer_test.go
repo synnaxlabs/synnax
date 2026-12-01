@@ -1632,7 +1632,7 @@ var _ = Describe("Resource search", Ordered, func() {
 			Transport: environment.Transport{Variant: environment.PlaintextTransport{}},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := layer.Secret.NewWriter(tx).Set(
+			if err := layer.Secret.NewWriter(tx).Create(
 				ctx,
 				&apiKey,
 				[]byte("key"),
@@ -1828,7 +1828,7 @@ var _ = Describe("LayerConfig", func() {
 			Rack:     coreRack.Key,
 		}}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Secret.NewWriter(tx).Set(ctx, &s, nil)
+			return layer.Secret.NewWriter(tx).Create(ctx, &s, nil)
 		})).To(Succeed())
 		key := s.Base().Key
 		Expect(layer.Secret.Reveal(ctx, node.DB, key)).
