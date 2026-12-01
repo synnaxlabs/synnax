@@ -50,7 +50,7 @@ var _ = Describe("Routes", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		layer = MustOpen(svctestutil.OpenLayer(ctx, node))
+		layer = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 		svc := MustSucceed(apiimpact.NewService(apiimpact.ServiceConfig{
 			RBAC:   layer.RBAC,
 			Impact: layer.Impact,
