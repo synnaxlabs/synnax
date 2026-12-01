@@ -117,6 +117,13 @@ var _ = Describe("Config", func() {
 			"public_keys.0",
 		),
 		Entry(
+			"public key after a line that is not an untrusted comment",
+			func(c *release.Config) {
+				c.PublicKeys = []string{"comment: key\n" + c.PublicKeys[0]}
+			},
+			"public_keys.0",
+		),
+		Entry(
 			"zero stall timeout",
 			func(c *release.Config) { c.StallTimeout = 0 },
 			"stall_timeout",
@@ -176,15 +183,23 @@ var _ = Describe("Download", func() {
 		Expect(os.ReadFile(filepath.Clean(dst))).To(Equal([]byte("core")))
 	})
 
-	It("Should check a signature that the Tauri signer wrote", func(ctx SpecContext) {
-		write(name, MustSucceed(fs.ReadFile(os.DirFS("testdata"), name)))
-		write(
-			name+".sig",
-			MustSucceed(fs.ReadFile(os.DirFS("testdata"), name+".sig")),
-		)
-		cfg.PublicKeys = []string{tauriPublicKey}
-		Expect(download(ctx)).To(Succeed())
-	})
+	DescribeTable(
+		"Should check a signature that the Tauri signer wrote",
+		func(ctx SpecContext, key string) {
+			write(name, testdataFile())
+			write(
+				name+".sig",
+				MustSucceed(fs.ReadFile(os.DirFS("testdata"), name+".sig")),
+			)
+			cfg.PublicKeys = []string{key}
+			Expect(download(ctx)).To(Succeed())
+		},
+		Entry("with a bare public key", tauriPublicKey),
+		Entry(
+			"with a public key after its untrusted comment",
+			"untrusted comment: minisign public key: 7B5E66A4F279E515\n"+tauriPublicKey,
+		),
+	)
 
 	// tauri returns the signature that the Tauri signer wrote in testdata, with its
 	// decoded lines changed by change.
