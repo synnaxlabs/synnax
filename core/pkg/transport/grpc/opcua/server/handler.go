@@ -19,12 +19,19 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/opcua/server"
 	"github.com/synnaxlabs/synnax/pkg/api/opcua/server/pb"
 	svcserver "github.com/synnaxlabs/synnax/pkg/service/opcua/server"
+	serverpb "github.com/synnaxlabs/synnax/pkg/service/opcua/server/pb"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 )
 
 type (
+	createServer = grpc.UnaryServer[
+		server.CreateRequest,
+		*CreateRequest,
+		server.CreateResponse,
+		*CreateResponse,
+	]
 	retrieveServer = grpc.UnaryServer[
 		server.RetrieveRequest,
 		*pb.RetrieveRequest,
@@ -40,6 +47,8 @@ type (
 )
 
 type (
+	createRequestTranslator    struct{}
+	createResponseTranslator   struct{}
 	retrieveRequestTranslator  struct{}
 	retrieveResponseTranslator struct{}
 	dispatchRequestTranslator  struct{}
@@ -47,11 +56,38 @@ type (
 )
 
 var (
+	_ grpc.BackwardTranslator[server.CreateRequest, *CreateRequest]         = createRequestTranslator{}
+	_ grpc.ForwardTranslator[server.CreateResponse, *CreateResponse]        = createResponseTranslator{}
 	_ grpc.BackwardTranslator[server.RetrieveRequest, *pb.RetrieveRequest]  = retrieveRequestTranslator{}
 	_ grpc.ForwardTranslator[server.RetrieveResponse, *pb.RetrieveResponse] = retrieveResponseTranslator{}
 	_ grpc.BackwardTranslator[server.DispatchRequest, *DispatchRequest]     = dispatchRequestTranslator{}
 	_ grpc.ForwardTranslator[server.DispatchResponse, *DispatchResponse]    = dispatchResponseTranslator{}
 )
+
+func (createRequestTranslator) Backward(
+	_ context.Context,
+	req *CreateRequest,
+) (server.CreateRequest, error) {
+	servers, err := serverpb.ServersFromPB(req.Servers)
+	if err != nil {
+		return server.CreateRequest{}, validate.PathedError(
+			errors.Wrap(validate.ErrValidation, err.Error()),
+			"servers",
+		)
+	}
+	return server.CreateRequest{Servers: servers}, nil
+}
+
+func (createResponseTranslator) Forward(
+	_ context.Context,
+	res server.CreateResponse,
+) (*CreateResponse, error) {
+	servers, err := serverpb.ServersToPB(res.Servers)
+	if err != nil {
+		return nil, err
+	}
+	return &CreateResponse{Servers: servers}, nil
+}
 
 func (retrieveRequestTranslator) Backward(
 	_ context.Context,
@@ -113,6 +149,13 @@ func (dispatchResponseTranslator) Forward(
 // New binds the OPC UA server routes that the C++ client calls to t and returns their
 // gRPC transport.
 func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
+	create := &createServer{
+		RequestTranslator:  createRequestTranslator{},
+		ResponseTranslator: createResponseTranslator{},
+		ServiceDesc:        &OPCUAServerCreateService_ServiceDesc,
+		Errors:             errs,
+	}
+	t.OPCUAServerCreate = create
 	retrieve := &retrieveServer{
 		RequestTranslator:  retrieveRequestTranslator{},
 		ResponseTranslator: retrieveResponseTranslator{},
@@ -127,5 +170,5 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 		Errors:             errs,
 	}
 	t.OPCUAServerDispatch = dispatch
-	return grpc.CompoundBindableTransport{retrieve, dispatch}
+	return grpc.CompoundBindableTransport{create, retrieve, dispatch}
 }
