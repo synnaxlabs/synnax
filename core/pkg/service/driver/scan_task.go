@@ -31,6 +31,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
+	"golang.org/x/sync/errgroup"
 )
 
 // Scanner is the integration half of a ScanTask, which checks resources of type R.
@@ -310,6 +311,15 @@ func (t *ScanTask) Exec(ctx context.Context, cmd task.Command) error {
 		return t.Runner.Exec(ctx, cmd)
 	}
 	return t.commands.Exec(ctx, cmd)
+}
+
+// Run implements Task. It runs the scans of the Runner and the commands of the Scanner
+// until ctx ends.
+func (t *ScanTask) Run(ctx context.Context) error {
+	var g errgroup.Group
+	g.Go(func() error { return t.Runner.Run(ctx) })
+	g.Go(func() error { return t.commands.Run(ctx) })
+	return g.Wait()
 }
 
 // Stop implements Task. It also cancels the commands of the Scanner and waits for them

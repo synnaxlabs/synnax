@@ -77,11 +77,59 @@ var _ = Describe("Commander", func() {
 	}
 
 	Describe("Run", func() {
-		It("Should return nil at once", func(ctx SpecContext) {
+		It("Should run a command that Exec queued before Run started",
+			func(ctx SpecContext) {
+				c := MustSucceed(driver.NewCommander(driver.CommanderConfig{
+					Status: handler,
+					Exec: func(context.Context, task.Command) (msgpack.EncodedJSON, error) {
+						return nil, nil
+					},
+					Message: "Listed files",
+				}))
+				DeferCleanup(func() { Expect(c.Stop()).To(Succeed()) })
+				cmd := run(ctx, c, "list")
+				StartRun(c.Run)
+				Expect(answer(ctx, cmd).Variant).To(Equal(status.VariantSuccess))
+			},
+		)
+
+		It("Should end the command that runs, with no answer, when its ctx ends",
+			func(ctx SpecContext) {
+				var (
+					started = make(chan struct{})
+					ended   = make(chan struct{})
+				)
+				c := MustSucceed(driver.NewCommander(driver.CommanderConfig{
+					Status: handler,
+					Exec: func(
+						ctx context.Context,
+						_ task.Command,
+					) (msgpack.EncodedJSON, error) {
+						close(started)
+						<-ctx.Done()
+						close(ended)
+						return nil, ctx.Err()
+					},
+					Message: "Listed files",
+				}))
+				DeferCleanup(func() { Expect(c.Stop()).To(Succeed()) })
+				stop := StartRun(c.Run)
+				run(ctx, c, "list")
+				Eventually(started).Should(BeClosed())
+				stop()
+				Expect(ended).To(BeClosed())
+				stat := retrieveStatus[task.StatusDetails](ctx, t.ResourceID())
+				Expect(stat.Details.Cmd).To(Equal(driver.NoCommand))
+			},
+		)
+
+		It("Should answer a command that panics with an error", func(ctx SpecContext) {
 			c := open(func(context.Context, task.Command) (msgpack.EncodedJSON, error) {
-				return nil, nil
+				panic("decoder broke")
 			})
-			Expect(c.Run(ctx)).To(Succeed())
+			stat := answer(ctx, run(ctx, c, "list"))
+			Expect(stat.Variant).To(Equal(status.VariantError))
+			Expect(stat.Description).To(Equal("command panicked: decoder broke"))
 		})
 	})
 

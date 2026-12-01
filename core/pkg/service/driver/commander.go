@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
@@ -70,21 +69,34 @@ func (c CommanderConfig) Validate() error {
 }
 
 // Commander answers the commands of a task apart from the command loop of the Driver,
-// so a slow command does not hold up the commands of other tasks. Safe for concurrent
-// use.
+// so a slow command does not hold up the commands of other tasks. Run runs the
+// commands, one at a time. Safe for concurrent use.
 type Commander struct {
 	cfg CommanderConfig
-	// turn holds a token while a command runs.
-	turn     chan struct{}
-	commands struct {
-		// sCtx runs the commands. It is nil when no command ran since the last stop.
-		sCtx   signal.Context
-		cancel context.CancelFunc
+	// queued wakes Run when Exec queues a command.
+	queued chan struct{}
+	mu     struct {
+		// queue holds the commands that Run has not started.
+		queue []queuedCommand
+		// cancel cancels the command that Run runs, and done closes when it returns.
+		// Both are nil between commands.
+		cancel context.CancelCauseFunc
+		done   chan struct{}
 		sync.Mutex
 	}
 }
 
+// queuedCommand is a command and the time limit of the ctx that Exec got it with.
+type queuedCommand struct {
+	cmd     task.Command
+	limit   time.Duration
+	limited bool
+}
+
 var _ Task = (*Commander)(nil)
+
+// errCommandStopped is the cause of a command that a stop cancels.
+var errCommandStopped = errors.New("command stopped")
 
 // NewCommander validates the configuration and returns a Commander.
 func NewCommander(cfgs ...CommanderConfig) (*Commander, error) {
@@ -92,46 +104,80 @@ func NewCommander(cfgs ...CommanderConfig) (*Commander, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Commander{cfg: cfg, turn: make(chan struct{}, 1)}, nil
+	return &Commander{cfg: cfg, queued: make(chan struct{}, 1)}, nil
 }
 
-// Exec implements Task. The command goes to Exec of the configuration in the
-// background, and Exec returns nil at once. Commands take turns in no fixed order. The
-// result answers the command, within the time limit of ctx, which starts when the
-// command gets its turn. A command that Exec does not support gets an error.
+// Exec implements Task. It queues the command for Run and returns nil at once. The
+// result answers the command, within the time limit of ctx, which starts when Run
+// starts the command. A command that Exec does not support gets an error.
 func (c *Commander) Exec(ctx context.Context, cmd task.Command) error {
 	deadline, limited := ctx.Deadline()
-	limit := time.Until(deadline)
-	c.commands.Lock()
-	defer c.commands.Unlock()
-	if c.commands.sCtx == nil {
-		c.commands.sCtx, c.commands.cancel = signal.Isolated(
-			signal.WithInstrumentation(c.cfg.Instrumentation),
-		)
+	c.mu.Lock()
+	c.mu.queue = append(c.mu.queue, queuedCommand{
+		cmd:     cmd,
+		limit:   time.Until(deadline),
+		limited: limited,
+	})
+	c.mu.Unlock()
+	select {
+	case c.queued <- struct{}{}:
+	default:
 	}
-	c.commands.sCtx.Go(func(ctx context.Context) error {
-		select {
-		case <-ctx.Done():
-			return nil
-		case c.turn <- struct{}{}:
-		}
-		defer func() { <-c.turn }()
-		if limited {
-			var cancel context.CancelFunc
-			ctx, cancel = context.WithTimeout(ctx, limit)
-			defer cancel()
-		}
-		c.answer(ctx, cmd)
-		return nil
-	}, signal.RecoverWithErrOnPanic())
 	return nil
 }
 
-// answer runs cmd and answers it. A command cancelled by a stop gets no answer, since
-// the successor of the task owns its status.
-func (c *Commander) answer(ctx context.Context, cmd task.Command) {
-	data, err := c.cfg.Exec(ctx, cmd)
-	if errors.Is(ctx.Err(), context.Canceled) {
+// Run implements Task. It runs the queued commands one at a time until ctx ends, and
+// answers each on ctx. When ctx ends, the current command ends with no answer.
+func (c *Commander) Run(ctx context.Context) error {
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-c.queued:
+		}
+		for c.runNext(ctx) {
+			if ctx.Err() != nil {
+				return nil
+			}
+		}
+	}
+}
+
+// runNext runs the next queued command on a child of ctx and reports whether there was
+// one.
+func (c *Commander) runNext(ctx context.Context) bool {
+	c.mu.Lock()
+	if len(c.mu.queue) == 0 {
+		c.mu.Unlock()
+		return false
+	}
+	q := c.mu.queue[0]
+	c.mu.queue = c.mu.queue[1:]
+	cmdCtx, cancel := context.WithCancelCause(ctx)
+	done := make(chan struct{})
+	c.mu.cancel, c.mu.done = cancel, done
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		c.mu.cancel, c.mu.done = nil, nil
+		c.mu.Unlock()
+		cancel(nil)
+		close(done)
+	}()
+	if q.limited {
+		var cancelLimit context.CancelFunc
+		cmdCtx, cancelLimit = context.WithTimeout(cmdCtx, q.limit)
+		defer cancelLimit()
+	}
+	c.answer(ctx, cmdCtx, q.cmd)
+	return true
+}
+
+// answer runs cmd on cmdCtx and answers it on ctx. A command that a stop or the end of
+// ctx cancels gets no answer, since the successor of the task owns its status.
+func (c *Commander) answer(ctx, cmdCtx context.Context, cmd task.Command) {
+	data, err := c.exec(cmdCtx, cmd)
+	if errors.Is(cmdCtx.Err(), context.Canceled) {
 		return
 	}
 	if sErr := checkSize(data); sErr != nil {
@@ -160,10 +206,26 @@ func (c *Commander) answer(ctx context.Context, cmd task.Command) {
 		message, description = failureMessage(cmd.Type), err.Error()
 	}
 	if rErr := c.cfg.Status.Reply(
-		context.WithoutCancel(ctx), cmd.Key, variant, message, description, data,
+		ctx, cmd.Key, variant, message, description, data,
 	); rErr != nil {
 		c.cfg.L.Error("failed to answer command", zap.Error(rErr))
 	}
+}
+
+// exec runs cmd with Exec of the configuration and returns an error for its panic.
+func (c *Commander) exec(
+	ctx context.Context,
+	cmd task.Command,
+) (data msgpack.EncodedJSON, err error) {
+	defer func() {
+		p := recover()
+		if p == nil {
+			return
+		}
+		c.cfg.L.Error("command panicked", zap.Any("panic", p), zap.Stack("stack"))
+		err = errors.Newf("command panicked: %v", p)
+	}()
+	return c.cfg.Exec(ctx, cmd)
 }
 
 // checkSize returns a Failure when data holds more than replyLimit bytes of JSON.
@@ -182,19 +244,18 @@ func checkSize(data msgpack.EncodedJSON) error {
 	}
 }
 
-// Run implements Task. It returns nil at once: Exec runs each command.
-func (c *Commander) Run(context.Context) error { return nil }
-
-// Stop implements Task. It cancels the commands and waits for them to return. It writes
-// no status.
+// Stop implements Task. It drops the queued commands, cancels the command that runs,
+// and waits for it to return. It writes no status. Commands that Exec queues after Stop
+// run as usual.
 func (c *Commander) Stop() error {
-	c.commands.Lock()
-	sCtx, cancel := c.commands.sCtx, c.commands.cancel
-	c.commands.sCtx, c.commands.cancel = nil, nil
-	c.commands.Unlock()
-	if sCtx == nil {
+	c.mu.Lock()
+	c.mu.queue = nil
+	cancel, done := c.mu.cancel, c.mu.done
+	c.mu.Unlock()
+	if cancel == nil {
 		return nil
 	}
-	cancel()
-	return errors.Skip(sCtx.Wait(), context.Canceled)
+	cancel(errCommandStopped)
+	<-done
+	return nil
 }
