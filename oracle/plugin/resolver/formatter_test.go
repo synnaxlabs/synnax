@@ -15,9 +15,9 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/resolver"
 )
 
-var _ = Describe("configurableFormatter", func() {
+var _ = Describe("Formatter", func() {
 	Describe("Go configuration", func() {
-		var f resolver.TypeFormatter
+		var f *resolver.Formatter
 
 		BeforeEach(func() {
 			f = resolver.NewFormatter(resolver.GoFormatterConfig)
@@ -55,7 +55,7 @@ var _ = Describe("configurableFormatter", func() {
 	})
 
 	Describe("Default configuration", func() {
-		var f resolver.TypeFormatter
+		var f *resolver.Formatter
 
 		BeforeEach(func() {
 			f = resolver.NewFormatter(resolver.FormatterConfig{})

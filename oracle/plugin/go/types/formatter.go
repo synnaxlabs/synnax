@@ -15,8 +15,8 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/resolver"
 )
 
-// GoFormatter returns a TypeFormatter configured for Go type formatting.
-func GoFormatter() resolver.TypeFormatter {
+// GoFormatter returns a Formatter configured for Go type formatting.
+func GoFormatter() *resolver.Formatter {
 	return resolver.NewFormatter(resolver.GoFormatterConfig)
 }
 

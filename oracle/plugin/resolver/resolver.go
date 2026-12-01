@@ -21,25 +21,6 @@ type ImportAdder interface {
 	AddImport(category, path, alias string)
 }
 
-// TypeFormatter formats type strings for a specific language.
-type TypeFormatter interface {
-	// FormatQualified formats a qualified type name (e.g., "pkg.Type" or "pkg::Type").
-	FormatQualified(qualifier, typeName string) string
-	// FormatGeneric formats a generic type with arguments (e.g., "Type[T]" or
-	// "Type<T>").
-	FormatGeneric(baseName string, typeArgs []string) string
-	// FormatArray formats a dynamic array type (e.g., "[]T" or "std::vector<T>").
-	FormatArray(elemType string) string
-	// FormatFixedArray formats a fixed-size array type (e.g., "[4]byte" or
-	// "std::array<T, 4>").
-	FormatFixedArray(elemType string, size int64) string
-	// FormatMap formats a map type (e.g., "map[K]V" or "std::unordered_map<K, V>").
-	FormatMap(keyType, valType string) string
-	// FallbackType returns the fallback type for unresolved references (e.g., "any" or
-	// "void").
-	FallbackType() string
-}
-
 // ImportResolver resolves import paths for cross-namespace type references.
 type ImportResolver interface {
 	// ResolveImport returns the import information for a type in a different namespace.
@@ -52,7 +33,7 @@ type ImportResolver interface {
 
 // Resolver resolves Oracle type references to language-specific type strings.
 type Resolver struct {
-	Formatter       TypeFormatter
+	Formatter       *Formatter
 	ImportResolver  ImportResolver
 	ImportAdder     ImportAdder
 	PrimitiveMapper primitives.Mapper

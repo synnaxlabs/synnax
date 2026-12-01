@@ -10,8 +10,6 @@
 package resolver_test
 
 import (
-	"fmt"
-	"strings"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -43,39 +41,6 @@ func (m *MockImportAdder) AddImport(category, path, alias string) {
 		m.Imports,
 		MockImport{Category: category, Path: path, Alias: alias},
 	)
-}
-
-// MockTypeFormatter implements TypeFormatter for testing (Go-like syntax).
-type MockTypeFormatter struct{}
-
-func (m *MockTypeFormatter) FormatQualified(qualifier, typeName string) string {
-	if qualifier == "" {
-		return typeName
-	}
-	return qualifier + "." + typeName
-}
-
-func (m *MockTypeFormatter) FormatGeneric(baseName string, typeArgs []string) string {
-	if len(typeArgs) == 0 {
-		return baseName
-	}
-	return baseName + "[" + strings.Join(typeArgs, ", ") + "]"
-}
-
-func (m *MockTypeFormatter) FormatArray(elemType string) string {
-	return "[]" + elemType
-}
-
-func (m *MockTypeFormatter) FormatFixedArray(elemType string, size int64) string {
-	return fmt.Sprintf("[%d]%s", size, elemType)
-}
-
-func (m *MockTypeFormatter) FormatMap(keyType, valType string) string {
-	return "map[" + keyType + "]" + valType
-}
-
-func (m *MockTypeFormatter) FallbackType() string {
-	return "any"
 }
 
 // MockImportResolver implements ImportResolver for testing.
@@ -135,7 +100,7 @@ var _ = Describe("Resolver", func() {
 			DomainName: "go",
 		}
 		r = &resolver.Resolver{
-			Formatter:       &MockTypeFormatter{},
+			Formatter:       resolver.NewFormatter(resolver.GoFormatterConfig),
 			ImportResolver:  &MockImportResolver{ShouldImport: false},
 			ImportAdder:     adder,
 			PrimitiveMapper: &MockPrimitiveMapper{},

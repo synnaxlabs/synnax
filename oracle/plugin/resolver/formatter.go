@@ -35,23 +35,26 @@ type FormatterConfig struct {
 	SkipGenerics bool
 }
 
-type configurableFormatter struct {
+// Formatter formats type strings for one target language.
+type Formatter struct {
 	config FormatterConfig
 }
 
-// NewFormatter creates a TypeFormatter from the given configuration.
-func NewFormatter(config FormatterConfig) TypeFormatter {
-	return &configurableFormatter{config: config}
+// NewFormatter creates a Formatter from the given configuration.
+func NewFormatter(config FormatterConfig) *Formatter {
+	return &Formatter{config: config}
 }
 
-func (f *configurableFormatter) FormatQualified(qualifier, typeName string) string {
+// FormatQualified formats a qualified type name (e.g., "pkg.Type" or "pkg::Type").
+func (f *Formatter) FormatQualified(qualifier, typeName string) string {
 	if qualifier == "" {
 		return typeName
 	}
 	return qualifier + f.config.QualifiedSep + typeName
 }
 
-func (f *configurableFormatter) FormatGeneric(
+// FormatGeneric formats a generic type with arguments (e.g., "Type[T]" or "Type<T>").
+func (f *Formatter) FormatGeneric(
 	baseName string,
 	typeArgs []string,
 ) string {
@@ -62,14 +65,17 @@ func (f *configurableFormatter) FormatGeneric(
 		strings.Join(typeArgs, ", "), f.config.GenericClose)
 }
 
-func (f *configurableFormatter) FormatArray(elemType string) string {
+// FormatArray formats a dynamic array type (e.g., "[]T" or "std::vector<T>").
+func (f *Formatter) FormatArray(elemType string) string {
 	if f.config.ArrayFormat != nil {
 		return f.config.ArrayFormat(elemType)
 	}
 	return "[]" + elemType
 }
 
-func (f *configurableFormatter) FormatFixedArray(elemType string, size int64) string {
+// FormatFixedArray formats a fixed-size array type (e.g., "[4]byte" or
+// "std::array<T, 4>").
+func (f *Formatter) FormatFixedArray(elemType string, size int64) string {
 	if f.config.FixedArrayFormat != nil {
 		return f.config.FixedArrayFormat(elemType, size)
 	}
@@ -77,14 +83,16 @@ func (f *configurableFormatter) FormatFixedArray(elemType string, size int64) st
 	return f.FormatArray(elemType)
 }
 
-func (f *configurableFormatter) FormatMap(keyType, valType string) string {
+// FormatMap formats a map type (e.g., "map[K]V" or "std::unordered_map<K, V>").
+func (f *Formatter) FormatMap(keyType, valType string) string {
 	if f.config.MapFormat != nil {
 		return f.config.MapFormat(keyType, valType)
 	}
 	return fmt.Sprintf("map[%s]%s", keyType, valType)
 }
 
-func (f *configurableFormatter) FallbackType() string {
+// FallbackType returns the type for unresolved references (e.g., "any" or "void").
+func (f *Formatter) FallbackType() string {
 	return f.config.FallbackTypeName
 }
 
