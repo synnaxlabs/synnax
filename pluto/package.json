@@ -22,7 +22,6 @@
     "@codingame/monaco-vscode-editor-api": "catalog:",
     "@fontsource-variable/inter": "catalog:",
     "@fontsource/geist-mono": "catalog:",
-    "@fontsource/inter": "catalog:",
     "@synnaxlabs/alamos": "catalog:",
     "@synnaxlabs/client": "catalog:",
     "@synnaxlabs/freighter": "catalog:",

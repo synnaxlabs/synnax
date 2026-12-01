@@ -246,9 +246,6 @@ catalogs:
     '@fontsource/geist-mono':
       specifier: 5.2.8
       version: 5.2.8
-    '@fontsource/inter':
-      specifier: ^5.3.0
-      version: 5.3.0
     '@juggle/resize-observer':
       specifier: ^3.4.0
       version: 3.4.0
@@ -1370,9 +1367,6 @@ importers:
       '@fontsource/geist-mono':
         specifier: 'catalog:'
         version: 5.2.8
-      '@fontsource/inter':
-        specifier: 'catalog:'
-        version: 5.3.0
       '@synnaxlabs/alamos':
         specifier: 'catalog:'
         version: link:../alamos/ts
@@ -3579,9 +3573,6 @@ packages:
 
   '@fontsource/geist-mono@5.2.8':
     resolution: {integrity: sha512-YqZUb3X42GjRaHkibUNyE8K4Rk9A6I9Ez81YpJYiuJN4ggmTW2ixoQpa9EWCPfXZtIsCQJTyrDoV9OJOZO/UcA==}
-
-  '@fontsource/inter@5.3.0':
-    resolution: {integrity: sha512-RofMylZmjlJEfELXeNHFWBRcSs75rGU/6bV2S2jfnvv/3rPXPGe0LgUJTklcHZ9lM4OZmAVFhcJPnACfb91A3g==}
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -11243,8 +11234,6 @@ snapshots:
   '@fontsource-variable/inter@5.3.0': {}
 
   '@fontsource/geist-mono@5.2.8': {}
-
-  '@fontsource/inter@5.3.0': {}
 
   '@humanfs/core@0.19.2':
     dependencies:
