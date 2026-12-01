@@ -65,7 +65,7 @@ var (
 	svc        *service.Layer
 	db         *gorp.DB
 	root       user.User
-	storageTS  *cesium.DB
+	dist       *distribution.Layer
 	// faultyFS holds the Core's time-series data and fails the operations a spec sets.
 	faultyFS *FaultyFS
 )
@@ -80,8 +80,8 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		TS:   DeferClose(MustSucceed(cesium.Open(ctx, "", cesium.WithFS(faultyFS)))),
 	}
 	StartRun(store.Run)
-	storageTS = store.TS
 	node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
+	dist = node.Layer
 	sec := MustSucceed(security.NewProvider(security.ProviderConfig{
 		Insecure: new(true),
 	}))
