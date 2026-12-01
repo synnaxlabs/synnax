@@ -91,10 +91,7 @@ func (b *Backups) checkVersion(current string, backupDisabled bool) (*Update, er
 		}
 		update = &Update{From: recorded, To: current, backup: backup.Name, backups: b}
 	}
-	if err = xfs.WriteFile(b.fs, versionFile, []byte(current)); err != nil {
-		return nil, err
-	}
-	return update, nil
+	return update, xfs.WriteFile(b.fs, versionFile, []byte(current))
 }
 
 // readVersion returns the recorded version, or UnknownVersion when there is none.
