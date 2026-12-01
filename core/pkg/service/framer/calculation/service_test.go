@@ -228,7 +228,7 @@ var _ = Describe("Calculation", Ordered, func() {
 			stop()
 			rm := svc.OpenRequestManager()
 			Expect(rm.Set(ctx, channel.KeysFromChannels(calcs))).
-				To(MatchError(calculation.ErrStopped))
+				To(MatchError(ContainSubstring("calculation service stopped")))
 			Expect(rm.Close()).To(Succeed())
 		})
 		It("Should stop running calculations when Run returns", func(ctx SpecContext) {
