@@ -33,7 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	color "github.com/synnaxlabs/x/color/versions/v1"
 	colorv2 "github.com/synnaxlabs/x/color/versions/v2"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/spatial"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -109,7 +109,7 @@ var _ = Describe("Migrations", func() {
 						{Variant: v0.ViewTab{
 							Key:  uuid.New(),
 							Type: "docs",
-							Args: msgpack.EncodedJSON{"page": "intro"},
+							Args: xjson.Object{"page": "intro"},
 						}},
 						{Variant: v0.ResourceTab{
 							Key:      uuid.New(),

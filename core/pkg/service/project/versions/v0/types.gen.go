@@ -15,7 +15,7 @@ import (
 	"uuid"
 
 	user "github.com/synnaxlabs/synnax/pkg/service/user/versions/v0"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // Key is a unique identifier for a project, represented as a UUID.
@@ -32,5 +32,5 @@ type Workspace struct {
 	Author user.Key `json:"author"`
 	// Layout is the mosaic tree structure that defines how visualizations are arranged.
 	// Contains tab layout, split configurations, and window positions.
-	Layout msgpack.EncodedJSON `json:"layout"`
+	Layout xjson.Object `json:"layout"`
 }

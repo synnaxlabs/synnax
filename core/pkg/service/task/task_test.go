@@ -49,6 +49,7 @@ import (
 	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
 	"github.com/synnaxlabs/x/telem"
@@ -421,7 +422,7 @@ var _ = Describe("Task", Ordered, func() {
 				Type:   namedType,
 				Rack:   testRack.Key,
 				Name:   "Created",
-				Config: msgpack.EncodedJSON{"group": "pumps"},
+				Config: xjson.Object{"group": "pumps"},
 			})).To(Succeed())
 			Expect(names).To(Equal([]string{"Created"}))
 		})
@@ -459,7 +460,7 @@ var _ = Describe("Task", Ordered, func() {
 					Type:   testType,
 					Rack:   testRack.Key,
 					Name:   "Broadcast",
-					Config: msgpack.EncodedJSON{"routing_key": routingKey1},
+					Config: xjson.Object{"routing_key": routingKey1},
 				}
 				Expect(svc.NewWriter(createTx).
 					WithDispatchKey("dk-create").
@@ -493,7 +494,7 @@ var _ = Describe("Task", Ordered, func() {
 
 	Describe("ConfigHash", func() {
 		BeforeEach(openTx)
-		create := func(ctx context.Context, config msgpack.EncodedJSON) string {
+		create := func(ctx context.Context, config xjson.Object) string {
 			GinkgoHelper()
 			t := &task.Task{
 				Type:   testType,
@@ -506,16 +507,16 @@ var _ = Describe("Task", Ordered, func() {
 		}
 		It("Should assign a hash on create", func(ctx SpecContext) {
 			Expect(
-				create(ctx, msgpack.EncodedJSON{"routing_key": routingKey1}),
+				create(ctx, xjson.Object{"routing_key": routingKey1}),
 			).ToNot(BeEmpty())
 		})
 		It(
 			"Should hash equal configs equally regardless of key order",
 			func(ctx SpecContext) {
-				first := create(ctx, msgpack.EncodedJSON{
+				first := create(ctx, xjson.Object{
 					"routing_key": routingKey1, "auto_start": true,
 				})
-				second := create(ctx, msgpack.EncodedJSON{
+				second := create(ctx, xjson.Object{
 					"auto_start": true, "routing_key": routingKey1,
 				})
 				Expect(first).To(Equal(second))
@@ -527,10 +528,10 @@ var _ = Describe("Task", Ordered, func() {
 			alert := func(key string) map[string]any {
 				return map[string]any{"key": key, "status": "st-1"}
 			}
-			first := create(ctx, msgpack.EncodedJSON{
+			first := create(ctx, xjson.Object{
 				"routing_key": routingKey1, "alerts": []any{alert("a-1")},
 			})
-			second := create(ctx, msgpack.EncodedJSON{
+			second := create(ctx, xjson.Object{
 				"routing_key": routingKey1, "alerts": []any{alert("a-2")},
 			})
 			Expect(first).To(Equal(second))
@@ -541,24 +542,24 @@ var _ = Describe("Task", Ordered, func() {
 			alert := func(status string) map[string]any {
 				return map[string]any{"key": "a-1", "status": status}
 			}
-			first := create(ctx, msgpack.EncodedJSON{"alerts": []any{alert("st-1")}})
-			second := create(ctx, msgpack.EncodedJSON{"alerts": []any{alert("st-2")}})
+			first := create(ctx, xjson.Object{"alerts": []any{alert("st-1")}})
+			second := create(ctx, xjson.Object{"alerts": []any{alert("st-2")}})
 			Expect(first).ToNot(Equal(second))
 		})
 		It("Should hash differing configs differently", func(ctx SpecContext) {
-			first := create(ctx, msgpack.EncodedJSON{"routing_key": routingKey1})
-			second := create(ctx, msgpack.EncodedJSON{"routing_key": routingKey2})
+			first := create(ctx, xjson.Object{"routing_key": routingKey1})
+			second := create(ctx, xjson.Object{"routing_key": routingKey2})
 			Expect(first).ToNot(Equal(second))
 		})
 		It("Should hash a nil and an empty config identically", func(ctx SpecContext) {
-			Expect(create(ctx, nil)).To(Equal(create(ctx, msgpack.EncodedJSON{})))
+			Expect(create(ctx, nil)).To(Equal(create(ctx, xjson.Object{})))
 		})
 		// msgpack clients send integers where JSON clients send floats, so the two
 		// encodings of one config must not read as drift.
 		It(
 			"Should hash integer and integral float values identically",
 			func(ctx SpecContext) {
-				createRead := func(config msgpack.EncodedJSON) string {
+				createRead := func(config xjson.Object) string {
 					GinkgoHelper()
 					t := &task.Task{
 						Type:   "labjack_read",
@@ -569,8 +570,8 @@ var _ = Describe("Task", Ordered, func() {
 					Expect(w.Create(ctx, t)).To(Succeed())
 					return t.ConfigHash
 				}
-				Expect(createRead(msgpack.EncodedJSON{"sample_rate": 50})).
-					To(Equal(createRead(msgpack.EncodedJSON{"sample_rate": 50.0})))
+				Expect(createRead(xjson.Object{"sample_rate": 50})).
+					To(Equal(createRead(xjson.Object{"sample_rate": 50.0})))
 			},
 		)
 		It(
@@ -580,7 +581,7 @@ var _ = Describe("Task", Ordered, func() {
 					Type:   testType,
 					Rack:   testRack.Key,
 					Name:   "Test Task",
-					Config: msgpack.EncodedJSON{"routing_key": routingKey1},
+					Config: xjson.Object{"routing_key": routingKey1},
 				}
 				Expect(w.Create(ctx, t)).To(Succeed())
 				original := t.ConfigHash
@@ -606,13 +607,13 @@ var _ = Describe("Task", Ordered, func() {
 				Type:       testType,
 				Rack:       testRack.Key,
 				Name:       "Test Task",
-				Config:     msgpack.EncodedJSON{"routing_key": routingKey1},
+				Config:     xjson.Object{"routing_key": routingKey1},
 				ConfigHash: "deadbeefdeadbeef",
 			}
 			Expect(w.Create(ctx, t)).To(Succeed())
 			Expect(t.ConfigHash).ToNot(Equal("deadbeefdeadbeef"))
 			Expect(t.ConfigHash).To(Equal(
-				create(ctx, msgpack.EncodedJSON{"routing_key": routingKey1}),
+				create(ctx, xjson.Object{"routing_key": routingKey1}),
 			))
 		})
 		// A NaN cannot encode to JSON, so the config store must reject it before
@@ -622,7 +623,7 @@ var _ = Describe("Task", Ordered, func() {
 				Type:   testType,
 				Rack:   testRack.Key,
 				Name:   "Test Task",
-				Config: msgpack.EncodedJSON{"routing_key": math.NaN()},
+				Config: xjson.Object{"routing_key": math.NaN()},
 			}
 			Expect(w.Create(ctx, t)).To(MatchError(validate.ErrValidation))
 		})
@@ -631,7 +632,7 @@ var _ = Describe("Task", Ordered, func() {
 				Type:   testType,
 				Rack:   testRack.Key,
 				Name:   "Test Task",
-				Config: msgpack.EncodedJSON{"routing_key": routingKey1},
+				Config: xjson.Object{"routing_key": routingKey1},
 			}
 			Expect(w.Create(ctx, t)).To(Succeed())
 			var retrieved task.Task
@@ -654,7 +655,7 @@ var _ = Describe("Task", Ordered, func() {
 		// secret on write.
 		DescribeTable(
 			"Should root a refused config at the config of the task",
-			func(ctx SpecContext, taskType string, cfg msgpack.EncodedJSON, field string) {
+			func(ctx SpecContext, taskType string, cfg xjson.Object, field string) {
 				Expect(w.Create(ctx, &task.Task{
 					Type:   taskType,
 					Rack:   testRack.Key,
@@ -663,15 +664,15 @@ var _ = Describe("Task", Ordered, func() {
 				})).To(WithTransform(errorPath, Equal([]string{"config", field})))
 			},
 			Entry("on validation", "labjack_read",
-				msgpack.EncodedJSON{"stream_rate": -5}, "stream_rate"),
+				xjson.Object{"stream_rate": -5}, "stream_rate"),
 			Entry("on write", testType,
-				msgpack.EncodedJSON{"routing_key": uuid.New().String()}, "routing_key"),
+				xjson.Object{"routing_key": uuid.New().String()}, "routing_key"),
 		)
 		DescribeTable("Should root a refused config edit at the config of the task",
 			func(
 				ctx SpecContext,
 				taskType string,
-				cfg msgpack.EncodedJSON,
+				cfg xjson.Object,
 				field string,
 				value any,
 			) {
@@ -688,9 +689,9 @@ var _ = Describe("Task", Ordered, func() {
 				}))).Error().To(WithTransform(errorPath, Equal([]string{"config", field})))
 			},
 			Entry("on validation", "labjack_read",
-				msgpack.EncodedJSON{"sample_rate": 50}, "stream_rate", -5),
+				xjson.Object{"sample_rate": 50}, "stream_rate", -5),
 			Entry("on write", testType,
-				msgpack.EncodedJSON{"routing_key": routingKey1}, "routing_key",
+				xjson.Object{"routing_key": routingKey1}, "routing_key",
 				uuid.New().String()),
 		)
 		It(
@@ -700,7 +701,7 @@ var _ = Describe("Task", Ordered, func() {
 					Type:   testType,
 					Rack:   testRack.Key,
 					Name:   "Edited Task",
-					Config: msgpack.EncodedJSON{"routing_key": routingKey1},
+					Config: xjson.Object{"routing_key": routingKey1},
 				}
 				Expect(w.Create(ctx, t)).To(Succeed())
 				Expect(w.Apply(ctx, t.Key, task.NewSetAction(task.SetPayload{
@@ -719,7 +720,7 @@ var _ = Describe("Task", Ordered, func() {
 					Type:   testType,
 					Rack:   testRack.Key,
 					Name:   "Stored Config Task",
-					Config: msgpack.EncodedJSON{"routing_key": routingKey1},
+					Config: xjson.Object{"routing_key": routingKey1},
 				}
 				Expect(w.Create(ctx, t)).To(Succeed())
 				store := MustBeOk(configs.Store(testType))
@@ -733,7 +734,7 @@ var _ = Describe("Task", Ordered, func() {
 				Type:   testType,
 				Rack:   testRack.Key,
 				Name:   "Existing Task",
-				Config: msgpack.EncodedJSON{"routing_key": routingKey1},
+				Config: xjson.Object{"routing_key": routingKey1},
 			}
 			Expect(w.Create(ctx, t)).To(Succeed())
 			again := &task.Task{
@@ -741,7 +742,7 @@ var _ = Describe("Task", Ordered, func() {
 				Type:   testType,
 				Rack:   testRack.Key,
 				Name:   "Again",
-				Config: msgpack.EncodedJSON{"routing_key": routingKey2},
+				Config: xjson.Object{"routing_key": routingKey2},
 			}
 			Expect(w.Create(ctx, again)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
@@ -763,7 +764,7 @@ var _ = Describe("Task", Ordered, func() {
 					Type:   testType,
 					Rack:   testRack.Key,
 					Name:   "Composed Task",
-					Config: msgpack.EncodedJSON{"routing_key": routingKey1},
+					Config: xjson.Object{"routing_key": routingKey1},
 				}
 				Expect(w.Create(ctx, t)).To(Succeed())
 				var res task.Task
@@ -782,7 +783,7 @@ var _ = Describe("Task", Ordered, func() {
 					Type:   testType,
 					Rack:   testRack.Key,
 					Name:   "Deleted Record Task",
-					Config: msgpack.EncodedJSON{"routing_key": routingKey1},
+					Config: xjson.Object{"routing_key": routingKey1},
 				}
 				Expect(w.Create(ctx, t)).To(Succeed())
 				Expect(w.Delete(ctx, t.Key, false)).To(Succeed())
@@ -835,7 +836,7 @@ var _ = Describe("Task", Ordered, func() {
 						})).To(Succeed())
 					})
 				}
-				retrieveConfig := func(key task.Key) msgpack.EncodedJSON {
+				retrieveConfig := func(key task.Key) xjson.Object {
 					GinkgoHelper()
 					var t task.Task
 					Expect(svc.NewRetrieve().
@@ -849,7 +850,7 @@ var _ = Describe("Task", Ordered, func() {
 					Type: testType,
 					Rack: testRack.Key,
 					Name: "Original",
-					Config: msgpack.EncodedJSON{
+					Config: xjson.Object{
 						"plain_routing_key": "plain-key",
 						"alerts": []any{
 							map[string]any{"key": "a", "status": "st-a"},
@@ -892,7 +893,7 @@ var _ = Describe("Task", Ordered, func() {
 				Type: testType,
 				Rack: testRack.Key,
 				Name: "Alerts",
-				Config: msgpack.EncodedJSON{
+				Config: xjson.Object{
 					"routing_key": routingKey1,
 					"alerts":      []any{map[string]any{"key": "a", "status": "st-a"}},
 				},
@@ -943,7 +944,7 @@ var _ = Describe("Task", Ordered, func() {
 				Type:   namedType,
 				Rack:   testRack.Key,
 				Name:   "Before",
-				Config: msgpack.EncodedJSON{"group": "pumps"},
+				Config: xjson.Object{"group": "pumps"},
 			}
 			createCommitted(ctx, named)
 			names = nil
@@ -973,7 +974,7 @@ var _ = Describe("Task", Ordered, func() {
 				Type: testType,
 				Rack: testRack.Key,
 				Name: "Same",
-				Config: msgpack.EncodedJSON{
+				Config: xjson.Object{
 					"routing_key": routingKey2,
 					"alerts":      []any{map[string]any{"key": "a", "status": "st-a"}},
 				},
@@ -1105,7 +1106,7 @@ var _ = Describe("Task", Ordered, func() {
 				Type:   arctask.Type,
 				Rack:   testRack.Key,
 				Name:   "Arc",
-				Config: msgpack.EncodedJSON{"arc_key": testArc.String()},
+				Config: xjson.Object{"arc_key": testArc.String()},
 			}
 			createCommitted(ctx, arcTask)
 			Expect(dispatch(ctx, arcTask.Key, "dk", []task.Action{
@@ -1166,7 +1167,7 @@ var _ = Describe("Task", Ordered, func() {
 					Type: arctask.Type,
 					Rack: testRack.Key,
 					Name: "Arc",
-					Config: msgpack.EncodedJSON{
+					Config: xjson.Object{
 						"arc_key":     testArc.String(),
 						"performance": "high",
 					},
@@ -1212,7 +1213,7 @@ var _ = Describe("Task", Ordered, func() {
 				Type: testType,
 				Rack: testRack.Key,
 				Name: "Detached",
-				Config: msgpack.EncodedJSON{
+				Config: xjson.Object{
 					"routing_key": routingKey1,
 					"alerts": []any{
 						map[string]any{"key": "a", "status": "st-detach"},
@@ -1266,7 +1267,7 @@ var _ = Describe("Task", Ordered, func() {
 					Type:   watchedType,
 					Rack:   testRack.Key,
 					Name:   "Watched",
-					Config: msgpack.EncodedJSON{"device": "st-watch"},
+					Config: xjson.Object{"device": "st-watch"},
 				}
 				createCommitted(ctx, watched)
 			})
@@ -1446,7 +1447,7 @@ var _ = Describe("Task", Ordered, func() {
 					Type:   watchedType,
 					Rack:   testRack.Key,
 					Name:   "Created",
-					Config: msgpack.EncodedJSON{"device": "st-watch"},
+					Config: xjson.Object{"device": "st-watch"},
 					Status: &task.Status{
 						Variant: status.VariantSuccess,
 						Message: "Task running",
@@ -1518,7 +1519,7 @@ var _ = Describe("Task", Ordered, func() {
 			Type:   testType,
 			Rack:   testRack.Key,
 			Name:   "Snapshot Task",
-			Config: msgpack.EncodedJSON{"routing_key": routingKey1},
+			Config: xjson.Object{"routing_key": routingKey1},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, t)
@@ -1688,7 +1689,7 @@ var _ = Describe("Task", Ordered, func() {
 				Type:   testType,
 				Rack:   testRack.Key,
 				Name:   "Config Record Task",
-				Config: msgpack.EncodedJSON{"routing_key": routingKey1},
+				Config: xjson.Object{"routing_key": routingKey1},
 			}
 			Expect(w.Create(ctx, m)).To(Succeed())
 			store := MustBeOk(configs.Store(testType))
@@ -2473,7 +2474,7 @@ var _ = Describe("SyncHashes", func() {
 		t := task.Task{
 			Type:   watchedType,
 			Name:   "Watched",
-			Config: msgpack.EncodedJSON{"device": "st-watch"},
+			Config: xjson.Object{"device": "st-watch"},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return first.NewWriter(tx).Create(ctx, &t)
@@ -2520,7 +2521,7 @@ var _ = Describe("MatchArcs", func() {
 			}))
 			create := func() task.Key {
 				GinkgoHelper()
-				return MustSucceed(tasks.Create(ctx, pd.Alert, msgpack.EncodedJSON{}))
+				return MustSucceed(tasks.Create(ctx, pd.Alert, xjson.Object{}))
 			}
 			want = create()
 			create()
@@ -2605,7 +2606,7 @@ var _ = Describe("MatchICDs", func() {
 				Type: kafka.WriteTaskType,
 				Rack: r,
 				Name: "Setpoints",
-				Config: msgpack.EncodedJSON{"targets": []any{
+				Config: xjson.Object{"targets": []any{
 					map[string]any{"key": "plant", "icd": ic.String()},
 				}},
 			}
@@ -2644,7 +2645,7 @@ var _ = Describe("Writer in concurrent transactions", func() {
 			Type:   testType,
 			Rack:   testRack.Key,
 			Name:   "Concurrent",
-			Config: msgpack.EncodedJSON{"routing_key": routingKey(i)},
+			Config: xjson.Object{"routing_key": routingKey(i)},
 		}
 	}
 	BeforeEach(func(ctx SpecContext) {

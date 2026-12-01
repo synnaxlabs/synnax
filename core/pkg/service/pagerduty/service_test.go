@@ -29,7 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -39,7 +39,7 @@ import (
 const plainKey = "0123456789abcdef0123456789abcdef"
 
 // routingKeyOf returns the routing key that the config data holds.
-func routingKeyOf(data msgpack.EncodedJSON) secret.Key {
+func routingKeyOf(data xjson.Object) secret.Key {
 	GinkgoHelper()
 	Expect(data).ToNot(HaveKey("plain_routing_key"))
 	key, ok := data["routing_key"].(string)
@@ -210,7 +210,7 @@ var _ = Describe("Service", func() {
 		) {
 			Expect(tasks.CreateStatus(ctx, "status-1")).To(Succeed())
 			routingKey := createRoutingKey(ctx)
-			key := MustSucceed(tasks.Create(ctx, svc.Alert, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.Alert, xjson.Object{
 				"routing_key": routingKey.String(),
 				"auto_start":  true,
 				"alerts": []any{map[string]any{
@@ -226,7 +226,7 @@ var _ = Describe("Service", func() {
 
 		It("Should move a plain routing key into a secret named after the task",
 			func(ctx SpecContext) {
-				key := MustSucceed(tasks.Create(ctx, svc.Alert, msgpack.EncodedJSON{
+				key := MustSucceed(tasks.Create(ctx, svc.Alert, xjson.Object{
 					"plain_routing_key": plainKey,
 				}))
 				data := MustSucceed(svc.Alert.Read(ctx, db, key))
@@ -248,7 +248,7 @@ var _ = Describe("Service", func() {
 				db,
 				uuid.New(),
 				"Pump alerts",
-				msgpack.EncodedJSON{"plain_routing_key": plainKey},
+				xjson.Object{"plain_routing_key": plainKey},
 			))
 			routingKey := routingKeyOf(MustSucceed(rec.Data()))
 			Expect(secrets.NewRetrieve().
@@ -265,7 +265,7 @@ var _ = Describe("Service", func() {
 
 	Describe("Normalize", func() {
 		DescribeTable("Should store the routing key of an old shape as a secret",
-			func(ctx SpecContext, version imex.Version, blob msgpack.EncodedJSON) {
+			func(ctx SpecContext, version imex.Version, blob xjson.Object) {
 				normalized := MustSucceed(svc.Alert.Normalize(ctx, db, version, blob))
 				Expect(normalized).To(HaveKeyWithValue("plain_routing_key", plainKey))
 				Expect(normalized).ToNot(HaveKey("routing_key"))
@@ -279,11 +279,11 @@ var _ = Describe("Service", func() {
 					"pagerduty_alert routing key",
 				)
 			},
-			Entry("a Console-era blob", imex.Version(0), msgpack.EncodedJSON{
+			Entry("a Console-era blob", imex.Version(0), xjson.Object{
 				"routingKey": plainKey,
 				"alerts":     []any{map[string]any{"key": "a", "enabled": true}},
 			}),
-			Entry("a v1 export", imex.Version(1), msgpack.EncodedJSON{
+			Entry("a v1 export", imex.Version(1), xjson.Object{
 				"routing_key": plainKey,
 				"alerts":      []any{map[string]any{"key": "a"}},
 			}),
@@ -295,7 +295,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			routingKey := createRoutingKey(ctx)
-			key := MustSucceed(tasks.Create(ctx, svc.Alert, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.Alert, xjson.Object{
 				"routing_key": routingKey.String(),
 			}))
 			Expect(secrets.Uses(ctx, db, routingKey)).To(Equal([]resource.ID{{
@@ -308,7 +308,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			routingKey := createRoutingKey(ctx)
-			key := MustSucceed(tasks.Create(ctx, svc.Alert, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.Alert, xjson.Object{
 				"routing_key": routingKey.String(),
 			}))
 			deleteKey := func(ctx context.Context) error {
@@ -326,7 +326,7 @@ var _ = Describe("Service", func() {
 		})
 
 		It("Should reject a routing key that does not exist", func(ctx SpecContext) {
-			Expect(tasks.Create(ctx, svc.Alert, msgpack.EncodedJSON{
+			Expect(tasks.Create(ctx, svc.Alert, xjson.Object{
 				"routing_key": uuid.New().String(),
 			})).Error().To(MatchError(ContainSubstring("routing_key")))
 		})

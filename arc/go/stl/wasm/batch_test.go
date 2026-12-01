@@ -19,7 +19,7 @@ import (
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/types"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 )
@@ -128,7 +128,7 @@ var _ = Describe("Batched execution", func() {
 					},
 				},
 				Nodes: []graph.Node{{Key: "src"}, {Key: "div"}},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"src": {"type": "src"},
 					"div": {"type": "div"},
 				},

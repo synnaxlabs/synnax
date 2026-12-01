@@ -19,15 +19,15 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/panel/versions/v0"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
+	xjson "github.com/synnaxlabs/x/json"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
 )
 
 var (
 	fullyPopulatedTabBase = v0.TabBase{Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801")}
-	fullyPopulatedView    = v0.View{Type: "test_1", Args: msgpack.EncodedJSON{"key_2": "value_2"}}
+	fullyPopulatedView    = v0.View{Type: "test_1", Args: xjson.Object{"key_2": "value_2"}}
 )
 
 var _ = Describe("Codec", func() {
@@ -137,7 +137,7 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", fullyPopulatedView),
-			Entry("zero values", v0.View{Type: "", Args: msgpack.EncodedJSON{}}),
+			Entry("zero values", v0.View{Type: "", Args: xjson.Object{}}),
 		)
 	})
 })
@@ -448,7 +448,7 @@ func FuzzDecodeView(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v0.View{Type: "", Args: msgpack.EncodedJSON{}}
+		seed := v0.View{Type: "", Args: xjson.Object{}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)

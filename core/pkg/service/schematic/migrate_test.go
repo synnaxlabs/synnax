@@ -41,8 +41,8 @@ import (
 	v11 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v11"
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
 	"github.com/synnaxlabs/x/color"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/spatial"
@@ -399,7 +399,7 @@ var _ = Describe("A store from before v0.54", func() {
 			sym := symbolv0.Symbol{
 				Key:  uuid.New(),
 				Name: "Valve",
-				Data: msgpack.EncodedJSON{
+				Data: xjson.Object{
 					"svg":     "<svg/>",
 					"variant": "static",
 					"scale":   1,

@@ -20,7 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project/versions"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/project/versions/v0"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/project/versions/v1"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -34,7 +34,7 @@ var _ = Describe("Pre-v0.54 workspace key normalization", func() {
 			db := DeferClose(gorp.Wrap(kvDB))
 			StartRun(db.Run)
 			wsKey := uuid.New()
-			layout := msgpack.EncodedJSON{"mosaic": "tree"}
+			layout := xjson.Object{"mosaic": "tree"}
 			legacyRow := gorptestutil.SetPreV54Row(
 				ctx,
 				kvDB,
@@ -67,7 +67,7 @@ var _ = Describe("Pre-v0.54 workspace key normalization", func() {
 			blob, closer := MustSucceed2(
 				db.Get([]byte(v1.LegacyLayoutKVPrefix + wsKey.String())),
 			)
-			var got msgpack.EncodedJSON
+			var got xjson.Object
 			Expect(json.Unmarshal(blob, &got)).To(Succeed())
 			Expect(closer.Close()).To(Succeed())
 			Expect(got).To(Equal(layout))

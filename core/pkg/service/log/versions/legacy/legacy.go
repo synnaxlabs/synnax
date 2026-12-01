@@ -19,8 +19,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/log/versions/legacy/v0"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/log/versions/legacy/v1"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // LastVersion is the highest version a Console-written file carries. Envelopes stamped
@@ -37,7 +37,7 @@ type ChannelEntry = v1.ChannelEntry
 // walks the per-step Migrate functions forward to Data. A nil blob and a blob without a
 // version field both fall through to v0 and walk the full chain. Enum strings outside
 // their closed sets flow through untouched for the latest-Log lift to default.
-func MigrateData(blob msgpack.EncodedJSON) (Data, error) {
+func MigrateData(blob xjson.Object) (Data, error) {
 	version, err := imex.PeekVersion(blob, "log data")
 	if err != nil {
 		return Data{}, err

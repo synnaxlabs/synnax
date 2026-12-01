@@ -16,7 +16,7 @@ import (
 	v1 "github.com/synnaxlabs/arc/graph/versions/v1"
 	irv0 "github.com/synnaxlabs/arc/ir/versions/v0"
 	ir "github.com/synnaxlabs/arc/ir/versions/v1"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/spatial"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -29,7 +29,7 @@ var _ = Describe("MigrateGraph", func() {
 			Nodes: v0.Nodes{{
 				Key:    "n1",
 				Type:   "add",
-				Config: msgpack.EncodedJSON{"rate": "10"},
+				Config: xjson.Object{"rate": "10"},
 			}},
 		}))
 		Expect(migrated.Functions).To(HaveLen(1))

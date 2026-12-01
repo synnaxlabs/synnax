@@ -19,8 +19,8 @@ import (
 	. "github.com/onsi/gomega"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/testutil"
 )
 
@@ -41,7 +41,7 @@ var _ = Describe("Codec", func() {
 				Type:       "test_2",
 				Key:        "test_3",
 				ConfigHash: "test_4",
-				Args:       msgpack.EncodedJSON{"key_5": "value_5"},
+				Args:       xjson.Object{"key_5": "value_5"},
 				Pinned:     false,
 			}),
 			Entry("zero values", v4.Command{
@@ -49,7 +49,7 @@ var _ = Describe("Codec", func() {
 				Type:       "",
 				Key:        "",
 				ConfigHash: "",
-				Args:       msgpack.EncodedJSON{},
+				Args:       xjson.Object{},
 				Pinned:     false,
 			}),
 		)
@@ -70,7 +70,7 @@ var _ = Describe("Codec", func() {
 				Rack:       rack.Key(3),
 				Name:       "test_3",
 				Type:       "test_4",
-				Config:     msgpack.EncodedJSON{"key_5": "value_5"},
+				Config:     xjson.Object{"key_5": "value_5"},
 				ConfigHash: "test_6",
 				Internal:   true,
 			}),
@@ -79,7 +79,7 @@ var _ = Describe("Codec", func() {
 				Rack:       rack.Key(0),
 				Name:       "",
 				Type:       "",
-				Config:     msgpack.EncodedJSON{},
+				Config:     xjson.Object{},
 				ConfigHash: "",
 				Internal:   false,
 			}),
@@ -93,7 +93,7 @@ func BenchmarkEncodeDecodeCommand(b *testing.B) {
 		Type:       "test_2",
 		Key:        "test_3",
 		ConfigHash: "test_4",
-		Args:       msgpack.EncodedJSON{"key_5": "value_5"},
+		Args:       xjson.Object{"key_5": "value_5"},
 		Pinned:     false,
 	}
 	w := orc.NewWriter(0)
@@ -117,7 +117,7 @@ func BenchmarkEncodeDecodeTask(b *testing.B) {
 		Rack:       rack.Key(3),
 		Name:       "test_3",
 		Type:       "test_4",
-		Config:     msgpack.EncodedJSON{"key_5": "value_5"},
+		Config:     xjson.Object{"key_5": "value_5"},
 		ConfigHash: "test_6",
 		Internal:   true,
 	}
@@ -143,7 +143,7 @@ func FuzzDecodeCommand(f *testing.F) {
 			Type:       "test_2",
 			Key:        "test_3",
 			ConfigHash: "test_4",
-			Args:       msgpack.EncodedJSON{"key_5": "value_5"},
+			Args:       xjson.Object{"key_5": "value_5"},
 			Pinned:     false,
 		}
 		w := orc.NewWriter(0)
@@ -158,7 +158,7 @@ func FuzzDecodeCommand(f *testing.F) {
 			Type:       "",
 			Key:        "",
 			ConfigHash: "",
-			Args:       msgpack.EncodedJSON{},
+			Args:       xjson.Object{},
 			Pinned:     false,
 		}
 		w := orc.NewWriter(0)
@@ -196,7 +196,7 @@ func FuzzDecodeTask(f *testing.F) {
 			Rack:       rack.Key(3),
 			Name:       "test_3",
 			Type:       "test_4",
-			Config:     msgpack.EncodedJSON{"key_5": "value_5"},
+			Config:     xjson.Object{"key_5": "value_5"},
 			ConfigHash: "test_6",
 			Internal:   true,
 		}
@@ -212,7 +212,7 @@ func FuzzDecodeTask(f *testing.F) {
 			Rack:       rack.Key(0),
 			Name:       "",
 			Type:       "",
-			Config:     msgpack.EncodedJSON{},
+			Config:     xjson.Object{},
 			ConfigHash: "",
 			Internal:   false,
 		}

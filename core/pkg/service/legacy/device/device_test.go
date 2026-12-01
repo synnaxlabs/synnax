@@ -28,7 +28,7 @@ import (
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
 	"github.com/synnaxlabs/x/telem"
@@ -69,7 +69,7 @@ var _ = Describe("Device", func() {
 			DB:     db,
 			Status: stat,
 			Rack:   rackSvc,
-			Properties: map[string]func(msgpack.EncodedJSON) error{
+			Properties: map[string]func(xjson.Object) error{
 				checkedMake: device.CheckProperties[checkedProperties](),
 				unreservedMake: device.CheckProperties(
 					checkedProperties.CheckUnreserved,
@@ -418,7 +418,7 @@ var _ = Describe("Device", func() {
 		)
 	})
 	Describe("Properties", func() {
-		newDevice := func(deviceMake string, props msgpack.EncodedJSON) device.Device {
+		newDevice := func(deviceMake string, props xjson.Object) device.Device {
 			return device.Device{
 				Key:        "checked",
 				Rack:       rackSvc.EmbeddedKey,
@@ -433,14 +433,14 @@ var _ = Describe("Device", func() {
 		It("Should create a device whose properties pass the check of its make", func(
 			ctx SpecContext,
 		) {
-			d := newDevice(checkedMake, msgpack.EncodedJSON{"port": 502})
+			d := newDevice(checkedMake, xjson.Object{"port": 502})
 			Expect(w.Create(ctx, &d)).To(Succeed())
 		})
 
 		It("Should refuse a device whose properties fail the check of its make", func(
 			ctx SpecContext,
 		) {
-			d := newDevice(checkedMake, msgpack.EncodedJSON{"port": 0})
+			d := newDevice(checkedMake, xjson.Object{"port": 0})
 			err := w.Create(ctx, &d)
 			Expect(err).To(MatchError(validate.ErrValidation))
 			Expect(err).To(MatchError(
@@ -451,7 +451,7 @@ var _ = Describe("Device", func() {
 		It("Should refuse a device whose properties do not decode", func(
 			ctx SpecContext,
 		) {
-			d := newDevice(checkedMake, msgpack.EncodedJSON{"port": "modbus"})
+			d := newDevice(checkedMake, xjson.Object{"port": "modbus"})
 			err := w.Create(ctx, &d)
 			Expect(err).To(MatchError(validate.ErrValidation))
 			Expect(err).To(MatchError(ContainSubstring("properties: ")))
@@ -460,7 +460,7 @@ var _ = Describe("Device", func() {
 		It("Should create a device whose properties pass each check of its make", func(
 			ctx SpecContext,
 		) {
-			d := newDevice(unreservedMake, msgpack.EncodedJSON{"port": 5020})
+			d := newDevice(unreservedMake, xjson.Object{"port": 5020})
 			Expect(w.Create(ctx, &d)).To(Succeed())
 		})
 
@@ -469,7 +469,7 @@ var _ = Describe("Device", func() {
 			func(
 				ctx SpecContext,
 			) {
-				d := newDevice(unreservedMake, msgpack.EncodedJSON{"port": 502})
+				d := newDevice(unreservedMake, xjson.Object{"port": 502})
 				err := w.Create(ctx, &d)
 				Expect(err).To(MatchError(validate.ErrValidation))
 				Expect(err).To(MatchError(
@@ -481,7 +481,7 @@ var _ = Describe("Device", func() {
 		It("Should not run the checks of a make when validation fails", func(
 			ctx SpecContext,
 		) {
-			d := newDevice(unreservedMake, msgpack.EncodedJSON{"port": 0})
+			d := newDevice(unreservedMake, xjson.Object{"port": 0})
 			err := w.Create(ctx, &d)
 			Expect(err).To(MatchError(
 				ContainSubstring("properties.port: must be greater than 0"),
@@ -492,14 +492,14 @@ var _ = Describe("Device", func() {
 		It("Should store any properties on a device of a make with no check", func(
 			ctx SpecContext,
 		) {
-			d := newDevice("unchecked", msgpack.EncodedJSON{"port": "modbus"})
+			d := newDevice("unchecked", xjson.Object{"port": "modbus"})
 			Expect(w.Create(ctx, &d)).To(Succeed())
 		})
 
 		It("Should refuse an edit that breaks the properties of a device", func(
 			ctx SpecContext,
 		) {
-			d := newDevice(checkedMake, msgpack.EncodedJSON{"port": 502})
+			d := newDevice(checkedMake, xjson.Object{"port": 502})
 			Expect(w.Create(ctx, &d)).To(Succeed())
 			err := w.Apply(ctx, d.Key, device.NewSetAction(device.SetPayload{
 				Path:  []string{"properties", "port"},
@@ -892,8 +892,8 @@ var _ = Describe("Device", func() {
 			d2a.Status, d2a.Parent = nil, nil
 			d2b.Status, d2b.Parent = nil, nil
 			// A stored device reads back with an allocated, empty Properties.
-			d2a.Properties = msgpack.EncodedJSON{}
-			d2b.Properties = msgpack.EncodedJSON{}
+			d2a.Properties = xjson.Object{}
+			d2b.Properties = xjson.Object{}
 			var res []device.Device
 			Expect(
 				svc.NewRetrieve().
@@ -935,8 +935,8 @@ var _ = Describe("Device", func() {
 			d2a.Status, d2a.Parent = nil, nil
 			d2b.Status, d2b.Parent = nil, nil
 			// A stored device reads back with an allocated, empty Properties.
-			d2a.Properties = msgpack.EncodedJSON{}
-			d2b.Properties = msgpack.EncodedJSON{}
+			d2a.Properties = xjson.Object{}
+			d2b.Properties = xjson.Object{}
 			var res []device.Device
 			Expect(
 				svc.NewRetrieve().
@@ -977,7 +977,7 @@ var _ = Describe("Device", func() {
 			Expect(w.Create(ctx, &d2b)).To(Succeed())
 			d2a.Status, d2a.Parent = nil, nil
 			// A stored device reads back with an allocated, empty Properties.
-			d2a.Properties = msgpack.EncodedJSON{}
+			d2a.Properties = xjson.Object{}
 			var res []device.Device
 			Expect(
 				svc.NewRetrieve().
@@ -1000,7 +1000,7 @@ var _ = Describe("Device", func() {
 					Make:       "Test Make",
 					Model:      "Test Model",
 					Configured: true,
-					Properties: msgpack.EncodedJSON{"host": "10.0.0.1"},
+					Properties: xjson.Object{"host": "10.0.0.1"},
 					Status: &device.Status{
 						Variant: status.VariantSuccess,
 						Message: "Connected",
@@ -1553,7 +1553,7 @@ var _ = Describe("References", func() {
 			Name:       "Referencing",
 			Make:       "Test Make",
 			Model:      "Test Model",
-			Properties: msgpack.EncodedJSON{"label": lbl},
+			Properties: xjson.Object{"label": lbl},
 		}
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &d)

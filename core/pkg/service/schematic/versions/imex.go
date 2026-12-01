@@ -18,7 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/versions/legacy"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v0"
 	v7 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v7"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // DecodeImExEnvelope materializes env's body as a current-version Schematic, keyless
@@ -55,7 +55,7 @@ func DecodeImExEnvelope(ctx context.Context, env imex.Envelope) (Schematic, erro
 // decodeConsole decodes env, a file that the Console wrote, as the first exported
 // shape.
 func decodeConsole(ctx context.Context, env imex.Envelope) (v7.Schematic, error) {
-	body, err := env.Decode[msgpack.EncodedJSON]()
+	body, err := env.Decode[xjson.Object]()
 	if err != nil {
 		return v7.Schematic{}, err
 	}

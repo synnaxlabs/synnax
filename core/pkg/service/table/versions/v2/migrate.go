@@ -16,8 +16,8 @@ import (
 	"github.com/synnaxlabs/gorp/migrate"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v1"
 	"github.com/synnaxlabs/x/defaults"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // MigrateTable transforms the previous Table snapshot (v1) into the v2 strongly-typed
@@ -44,7 +44,7 @@ func MigrateTable(ctx context.Context, old v1.Table) (Table, error) {
 func migrateCell(c v1.Cell) CellConfig {
 	fields := normalizeConfigKeys(c.Props)
 	if fields == nil {
-		fields = msgpack.EncodedJSON{}
+		fields = xjson.Object{}
 	}
 	fields["variant"] = c.Variant
 	// No released value cell painted a fill, so a stored one was kept from a text cell.
@@ -68,7 +68,7 @@ func migrateCell(c v1.Cell) CellConfig {
 
 // decodeCellConfig validates an opaque cell config payload against the cell config
 // union, returning an error when the payload conforms to no known variant.
-func decodeCellConfig(raw msgpack.EncodedJSON) (CellConfig, error) {
+func decodeCellConfig(raw xjson.Object) (CellConfig, error) {
 	b, err := json.Marshal(raw)
 	if err != nil {
 		return CellConfig{}, err

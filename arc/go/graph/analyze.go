@@ -25,8 +25,8 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/zyn"
 )
@@ -192,7 +192,7 @@ func buildNodes(aCtx analysisContext, g Graph) (ir.Nodes, bool) {
 func buildNode(
 	aCtx analysisContext,
 	key string,
-	inputs msgpack.EncodedJSON,
+	inputs xjson.Object,
 ) (ir.Node, bool) {
 	nodeType, fnSym, ok := resolveNodeFunction(aCtx, key, inputs)
 	if !ok {
@@ -226,7 +226,7 @@ func buildNode(
 func resolveNodeFunction(
 	aCtx analysisContext,
 	key string,
-	inputs msgpack.EncodedJSON,
+	inputs xjson.Object,
 ) (string, *symbol.Symbol, bool) {
 	rawType, ok := inputs["type"]
 	if !ok {

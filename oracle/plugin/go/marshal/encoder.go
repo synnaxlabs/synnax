@@ -182,7 +182,7 @@ func (fo *encoderFileOutput) addFlex(flex []flexCodec) error {
 	fo.NeedsJSONText = true
 	fo.ExtraImports["github.com/vmihailenco/msgpack/v5"] = ""
 	fo.ExtraImports["github.com/synnaxlabs/x/encoding/msgpack"] = "xmsgpack"
-	fo.ExtraImports["github.com/synnaxlabs/x/encoding/json"] = "xjson"
+	fo.ExtraImports["github.com/synnaxlabs/x/encoding/json"] = "encjson"
 	return nil
 }
 
@@ -1329,20 +1329,15 @@ func (b *encoderBuilder) resolveLeaf(
 }
 
 // recordGoType returns the Go type of a `record` nested in a generic container, and
-// adds its import to imports. A `record` field is a msgpack.EncodedJSON (a typed
-// map[string]any), and a nested one must match it, or the codec emits a map[string]any
-// that the declared type cannot take. The import keeps any alias the file already gave
-// it (flex methods register "xmsgpack"), so the file never imports it twice.
+// adds its import to imports. A nested `record` must match the xjson.Object of a
+// `record` field, or the codec emits a map[string]any that the declared type cannot
+// take.
 func recordGoType(imports map[string]string) string {
-	const importPath = "github.com/synnaxlabs/x/encoding/msgpack"
-	alias, registered := imports[importPath]
-	if !registered {
-		imports[importPath] = ""
+	const importPath = "github.com/synnaxlabs/x/json"
+	if _, registered := imports[importPath]; !registered {
+		imports[importPath] = "xjson"
 	}
-	if alias == "" {
-		alias = "msgpack"
-	}
-	return alias + ".EncodedJSON"
+	return imports[importPath] + ".Object"
 }
 
 func (b *encoderBuilder) goTypeName(typ resolution.Type) (string, error) {

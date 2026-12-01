@@ -15,7 +15,7 @@ import (
 
 	"github.com/synnaxlabs/gorp/migrate"
 	v7 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v7"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // MigrateSchematic lifts a v7 schematic into the v8 shape, dropping each node's
@@ -52,18 +52,18 @@ func NormalizeScales(s Schematic) {
 	}
 }
 
-func isScale(cfg msgpack.EncodedJSON) bool {
+func isScale(cfg xjson.Object) bool {
 	variant, _ := cfg["variant"].(string)
 	return variant == "scale"
 }
 
-func restateScale(cfg msgpack.EncodedJSON) {
+func restateScale(cfg xjson.Object) {
 	cfg["orientation"] = verticalScale
 	narrowScaleBar(cfg)
 }
 
 // narrowScaleBar takes the gutter off cfg's width. Hidden ticks reserved none.
-func narrowScaleBar(cfg msgpack.EncodedJSON) {
+func narrowScaleBar(cfg xjson.Object) {
 	if indicator, ok := cfg["indicator"].(map[string]any); ok {
 		if shown, ok := indicator["showScale"].(bool); ok && !shown {
 			return

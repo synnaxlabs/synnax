@@ -20,8 +20,8 @@ import (
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/secret/grant/versions/v1"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
+	xjson "github.com/synnaxlabs/x/json"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
 )
@@ -48,7 +48,7 @@ var _ = Describe("Codec", func() {
 					Type:       "test_9",
 					Key:        "test_10",
 					ConfigHash: "test_11",
-					Args:       msgpack.EncodedJSON{"key_12": "value_12"},
+					Args:       xjson.Object{"key_12": "value_12"},
 					Pinned:     true,
 				},
 				ExpiresAt: telem.TimeStamp(15),
@@ -63,7 +63,7 @@ var _ = Describe("Codec", func() {
 					Type:       "",
 					Key:        "",
 					ConfigHash: "",
-					Args:       msgpack.EncodedJSON{},
+					Args:       xjson.Object{},
 					Pinned:     false,
 				},
 				ExpiresAt: telem.TimeStamp(0),
@@ -78,7 +78,7 @@ var _ = Describe("Codec", func() {
 					Type:       "test_9",
 					Key:        "test_10",
 					ConfigHash: "test_11",
-					Args:       msgpack.EncodedJSON{"key_12": "value_12"},
+					Args:       xjson.Object{"key_12": "value_12"},
 					Pinned:     true,
 				},
 				ExpiresAt: telem.TimeStamp(15),
@@ -98,7 +98,7 @@ func BenchmarkEncodeDecodeGrant(b *testing.B) {
 			Type:       "test_9",
 			Key:        "test_10",
 			ConfigHash: "test_11",
-			Args:       msgpack.EncodedJSON{"key_12": "value_12"},
+			Args:       xjson.Object{"key_12": "value_12"},
 			Pinned:     true,
 		},
 		ExpiresAt: telem.TimeStamp(15),
@@ -130,7 +130,7 @@ func FuzzDecodeGrant(f *testing.F) {
 				Type:       "test_9",
 				Key:        "test_10",
 				ConfigHash: "test_11",
-				Args:       msgpack.EncodedJSON{"key_12": "value_12"},
+				Args:       xjson.Object{"key_12": "value_12"},
 				Pinned:     true,
 			},
 			ExpiresAt: telem.TimeStamp(15),
@@ -152,7 +152,7 @@ func FuzzDecodeGrant(f *testing.F) {
 				Type:       "",
 				Key:        "",
 				ConfigHash: "",
-				Args:       msgpack.EncodedJSON{},
+				Args:       xjson.Object{},
 				Pinned:     false,
 			},
 			ExpiresAt: telem.TimeStamp(0),
@@ -174,7 +174,7 @@ func FuzzDecodeGrant(f *testing.F) {
 				Type:       "test_9",
 				Key:        "test_10",
 				ConfigHash: "test_11",
-				Args:       msgpack.EncodedJSON{"key_12": "value_12"},
+				Args:       xjson.Object{"key_12": "value_12"},
 				Pinned:     true,
 			},
 			ExpiresAt: telem.TimeStamp(15),

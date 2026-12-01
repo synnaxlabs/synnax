@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
@@ -62,7 +63,7 @@ var _ = Describe("Service", func() {
 	})
 	createTask := func(ctx SpecContext) uuid.UUID {
 		GinkgoHelper()
-		return MustSucceed(tasks.Create(ctx, svc, msgpack.EncodedJSON{
+		return MustSucceed(tasks.Create(ctx, svc, xjson.Object{
 			"arc_key": uuid.New().String(),
 		}))
 	}
@@ -212,7 +213,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			arcKey := uuid.New()
-			key := MustSucceed(tasks.Create(ctx, svc, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc, xjson.Object{
 				"arc_key":     arcKey.String(),
 				"performance": "high",
 			}))
@@ -223,7 +224,7 @@ var _ = Describe("Service", func() {
 		})
 
 		It("Should apply schema defaults to absent fields", func(ctx SpecContext) {
-			key := MustSucceed(tasks.Create(ctx, svc, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc, xjson.Object{
 				"arc_key": uuid.New().String(),
 			}))
 			data := MustSucceed(svc.Read(ctx, db, key))
@@ -234,7 +235,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			key := createTask(ctx)
-			rec := MustSucceed(svc.Prepare(ctx, db, key, "", msgpack.EncodedJSON{
+			rec := MustSucceed(svc.Prepare(ctx, db, key, "", xjson.Object{
 				"arc_key": uuid.New().String(),
 			}))
 			Expect(MustSucceed(rec.Data())["performance"]).To(Equal("auto"))
@@ -246,7 +247,7 @@ var _ = Describe("Service", func() {
 
 		It("Should not write the record before Write", func(ctx SpecContext) {
 			key := uuid.New()
-			MustSucceed(svc.Prepare(ctx, db, key, "", msgpack.EncodedJSON{
+			MustSucceed(svc.Prepare(ctx, db, key, "", xjson.Object{
 				"arc_key": uuid.New().String(),
 			}))
 			Expect(svc.Read(ctx, db, key)).Error().To(MatchError(query.ErrNotFound))
@@ -256,7 +257,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			key := uuid.New()
-			rec := MustSucceed(svc.Prepare(ctx, db, key, "", msgpack.EncodedJSON{
+			rec := MustSucceed(svc.Prepare(ctx, db, key, "", xjson.Object{
 				"arc_key": uuid.New().String(),
 			}))
 			Expect(rec.Write(ctx, db)).
@@ -267,11 +268,11 @@ var _ = Describe("Service", func() {
 		It("Should overwrite the record stored under the same key", func(
 			ctx SpecContext,
 		) {
-			key := MustSucceed(tasks.Create(ctx, svc, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc, xjson.Object{
 				"arc_key":     uuid.New().String(),
 				"performance": "high",
 			}))
-			Expect(MustSucceed(svc.Prepare(ctx, db, key, "", msgpack.EncodedJSON{
+			Expect(MustSucceed(svc.Prepare(ctx, db, key, "", xjson.Object{
 				"arc_key":     uuid.New().String(),
 				"performance": "low",
 			})).Write(ctx, db)).To(Succeed())
@@ -282,7 +283,7 @@ var _ = Describe("Service", func() {
 		It("Should return a validation error when the data does not decode", func(
 			ctx SpecContext,
 		) {
-			Expect(svc.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+			Expect(svc.Prepare(ctx, db, uuid.New(), "", xjson.Object{
 				"arc_key": 123,
 			})).Error().To(MatchError(validate.ErrValidation))
 		})
@@ -290,7 +291,7 @@ var _ = Describe("Service", func() {
 		It("Should return the record's validation error when it fails validation", func(
 			ctx SpecContext,
 		) {
-			Expect(svc.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+			Expect(svc.Prepare(ctx, db, uuid.New(), "", xjson.Object{
 				"arc_key":     uuid.New().String(),
 				"performance": "BOGUS",
 			})).Error().To(MatchError(ContainSubstring("invalid performance: BOGUS")))
@@ -379,7 +380,7 @@ var _ = Describe("Service", func() {
 
 		It("Should hash the record as Hash does once written", func(ctx SpecContext) {
 			key := createTask(ctx)
-			rec := MustSucceed(svc.Prepare(ctx, db, key, "", msgpack.EncodedJSON{
+			rec := MustSucceed(svc.Prepare(ctx, db, key, "", xjson.Object{
 				"arc_key":     uuid.New().String(),
 				"performance": "high",
 			}))
@@ -393,17 +394,17 @@ var _ = Describe("Service", func() {
 		) {
 			arc := uuid.New().String()
 			first := MustSucceed(
-				svc.Prepare(ctx, db, createTask(ctx), "", msgpack.EncodedJSON{
+				svc.Prepare(ctx, db, createTask(ctx), "", xjson.Object{
 					"arc_key": arc,
 				}),
 			)
 			second := MustSucceed(
-				svc.Prepare(ctx, db, createTask(ctx), "", msgpack.EncodedJSON{
+				svc.Prepare(ctx, db, createTask(ctx), "", xjson.Object{
 					"arc_key": arc,
 				}),
 			)
 			third := MustSucceed(
-				svc.Prepare(ctx, db, createTask(ctx), "", msgpack.EncodedJSON{
+				svc.Prepare(ctx, db, createTask(ctx), "", xjson.Object{
 					"arc_key":     arc,
 					"performance": "high",
 				}),
@@ -458,7 +459,7 @@ var _ = Describe("Service", func() {
 		It("Should drop a member the record does not declare", func(
 			ctx SpecContext,
 		) {
-			key := MustSucceed(tasks.Create(ctx, svc, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc, xjson.Object{
 				"arc_key": uuid.New().String(),
 				"extra":   true,
 			}))
@@ -505,8 +506,8 @@ var _ = Describe("Service", func() {
 					},
 				)), db
 			}
-			data := func() msgpack.EncodedJSON {
-				return msgpack.EncodedJSON{
+			data := func() xjson.Object {
+				return xjson.Object{
 					"arc_key":     uuid.New().String(),
 					"performance": "low",
 				}
@@ -525,7 +526,7 @@ var _ = Describe("Service", func() {
 					c.Performance = "low"
 					return nil, nil
 				})
-				key := MustSucceed(tasks.Create(ctx, resolving, msgpack.EncodedJSON{
+				key := MustSucceed(tasks.Create(ctx, resolving, xjson.Object{
 					"arc_key":     uuid.New().String(),
 					"performance": "BOGUS",
 				}))
@@ -624,7 +625,7 @@ var _ = Describe("Service", func() {
 
 	Describe("Delete", func() {
 		It("Should remove a stored record idempotently", func(ctx SpecContext) {
-			key := MustSucceed(tasks.Create(ctx, svc, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc, xjson.Object{
 				"arc_key": uuid.New().String(),
 			}))
 			Expect(svc.Delete(ctx, db, key)).To(Succeed())
@@ -659,7 +660,7 @@ var _ = Describe("Service", func() {
 					PatchEntry:    (*arctask.Config).Patch,
 					HashEntry:     (*arctask.Config).HashContent,
 					Legacy: &legacy.Rewrite{
-						Post: func(cfg msgpack.EncodedJSON) {
+						Post: func(cfg xjson.Object) {
 							legacy.RenameKey(cfg, "module", "arc_key")
 						},
 					},
@@ -673,7 +674,7 @@ var _ = Describe("Service", func() {
 					ctx,
 					db,
 					arcversions.Latest+1,
-					msgpack.EncodedJSON{},
+					xjson.Object{},
 				),
 			).Error().
 				To(MatchError(ContainSubstring(fmt.Sprintf(
@@ -690,7 +691,7 @@ var _ = Describe("Service", func() {
 			arcKey := uuid.New()
 			out := MustSucceed(versioned.Normalize(ctx, db,
 				arcversions.Latest,
-				msgpack.EncodedJSON{"arc_key": arcKey.String(), "unknown": 1},
+				xjson.Object{"arc_key": arcKey.String(), "unknown": 1},
 			))
 			Expect(out).To(HaveKeyWithValue("arc_key", arcKey.String()))
 			Expect(out).ToNot(HaveKey("unknown"))
@@ -701,7 +702,7 @@ var _ = Describe("Service", func() {
 				"ladder's first version",
 			func(ctx SpecContext) {
 				arcKey := uuid.New()
-				out := MustSucceed(versioned.Normalize(ctx, db, 0, msgpack.EncodedJSON{
+				out := MustSucceed(versioned.Normalize(ctx, db, 0, xjson.Object{
 					"module":     arcKey.String(),
 					"dataSaving": true,
 				}))
@@ -728,7 +729,7 @@ var _ = Describe("Service", func() {
 				},
 			))
 			arcKey := uuid.New()
-			out := MustSucceed(eraOnly.Normalize(ctx, db, 0, msgpack.EncodedJSON{
+			out := MustSucceed(eraOnly.Normalize(ctx, db, 0, xjson.Object{
 				"arcKey":     arcKey.String(),
 				"dataSaving": false,
 			}))
@@ -741,7 +742,7 @@ var _ = Describe("Service", func() {
 		) {
 			out := MustSucceed(svc.Normalize(ctx, db,
 				arcversions.Latest,
-				msgpack.EncodedJSON{"arc_key": uuid.New().String()},
+				xjson.Object{"arc_key": uuid.New().String()},
 			))
 			Expect(out).To(HaveKeyWithValue("performance", "auto"))
 		})
@@ -751,7 +752,7 @@ var _ = Describe("Service", func() {
 		) {
 			out := MustSucceed(svc.Normalize(ctx, db,
 				arcversions.Latest,
-				msgpack.EncodedJSON{"arc_key": uuid.New().String(), "performance": ""},
+				xjson.Object{"arc_key": uuid.New().String(), "performance": ""},
 			))
 			Expect(out).To(HaveKeyWithValue("performance", ""))
 		})
@@ -775,13 +776,13 @@ var _ = Describe("Service", func() {
 			))
 			out := MustSucceed(latestLegacy.Normalize(ctx, db,
 				arcversions.Latest,
-				msgpack.EncodedJSON{"arc_key": uuid.New().String(), "performance": ""},
+				xjson.Object{"arc_key": uuid.New().String(), "performance": ""},
 			))
 			Expect(out).To(HaveKeyWithValue("performance", ""))
 		})
 
 		It("Should fill the defaults of a legacy config", func(ctx SpecContext) {
-			out := MustSucceed(versioned.Normalize(ctx, db, 0, msgpack.EncodedJSON{
+			out := MustSucceed(versioned.Normalize(ctx, db, 0, xjson.Object{
 				"module":      uuid.New().String(),
 				"performance": "",
 			}))
@@ -794,7 +795,7 @@ var _ = Describe("Service", func() {
 			arcKey := uuid.New()
 			out := MustSucceed(versioned.Normalize(ctx, db,
 				arcversions.ConfigLadder.First-1,
-				msgpack.EncodedJSON{"module": arcKey.String()},
+				xjson.Object{"module": arcKey.String()},
 			))
 			Expect(out).To(HaveKeyWithValue("arc_key", arcKey.String()))
 		})
@@ -807,7 +808,7 @@ var _ = Describe("Service", func() {
 					ctx,
 					db,
 					arcversions.Latest,
-					msgpack.EncodedJSON{"arc_key": 12},
+					xjson.Object{"arc_key": 12},
 				),
 			).Error().
 				To(SatisfyAll(
@@ -857,7 +858,7 @@ var _ = Describe("Service", func() {
 					c.Performance = arctask.Performance(v)
 					return closer.Close()
 				}
-				var out msgpack.EncodedJSON
+				var out xjson.Object
 				Expect(reconDB.WithTx(ctx, func(tx gorp.Tx) (err error) {
 					if err = tx.Set(ctx, key, []byte("low")); err != nil {
 						return err
@@ -866,7 +867,7 @@ var _ = Describe("Service", func() {
 						ctx,
 						tx,
 						arcversions.Latest,
-						msgpack.EncodedJSON{"arc_key": uuid.New().String()},
+						xjson.Object{"arc_key": uuid.New().String()},
 					)
 					return err
 				})).To(Succeed())
@@ -881,7 +882,7 @@ var _ = Describe("Service", func() {
 					c.Performance = arctask.PerformanceHigh
 				})
 				out := MustSucceed(reconciling.Normalize(ctx, reconDB, 0,
-					msgpack.EncodedJSON{"arcKey": uuid.New().String()},
+					xjson.Object{"arcKey": uuid.New().String()},
 				))
 				Expect(out).To(HaveKeyWithValue("performance", "high"))
 			})
@@ -891,7 +892,7 @@ var _ = Describe("Service", func() {
 					return errors.New("reconcile failed")
 				}
 				Expect(reconciling.Normalize(ctx, reconDB, arcversions.Latest,
-					msgpack.EncodedJSON{"arc_key": uuid.New().String()},
+					xjson.Object{"arc_key": uuid.New().String()},
 				)).Error().To(MatchError("reconcile failed"))
 			})
 
@@ -910,7 +911,7 @@ var _ = Describe("Service", func() {
 						return nil
 					}
 					key := MustSucceed(reconcileTasks.Create(ctx, reconciling,
-						msgpack.EncodedJSON{"arc_key": uuid.New().String()},
+						xjson.Object{"arc_key": uuid.New().String()},
 					))
 					cursor := MustSucceed(patch.Begin(patch.Set{
 						Path:  []string{"config", "performance"},
@@ -957,10 +958,10 @@ var _ = Describe("Service", func() {
 						return reconcile(ctx, tx, c)
 					},
 					Legacy: &legacy.Rewrite{
-						Post: func(cfg msgpack.EncodedJSON) {
+						Post: func(cfg xjson.Object) {
 							legacy.RenameKey(cfg, "module", "arc_key")
 						},
-						Validate: func(cfg msgpack.EncodedJSON) error {
+						Validate: func(cfg xjson.Object) error {
 							if _, ok := cfg["broken"]; ok {
 								return errors.New("broken legacy config")
 							}
@@ -973,7 +974,7 @@ var _ = Describe("Service", func() {
 
 		It("Should defer reconciliation to Normalize", func(ctx SpecContext) {
 			arcKey := uuid.New()
-			decoded := MustSucceed(decoding.Decode(ctx, 0, msgpack.EncodedJSON{
+			decoded := MustSucceed(decoding.Decode(ctx, 0, xjson.Object{
 				"module": arcKey.String(),
 			}))
 			reconcile = infallible(func(c *arctask.Config) {
@@ -986,7 +987,7 @@ var _ = Describe("Service", func() {
 
 		It("Should reject a version above the ladder's latest", func(ctx SpecContext) {
 			Expect(decoding.Decode(
-				ctx, arcversions.Latest+1, msgpack.EncodedJSON{},
+				ctx, arcversions.Latest+1, xjson.Object{},
 			)).Error().To(MatchError(ContainSubstring(fmt.Sprintf(
 				"decode_test version %d is newer than this Core supports",
 				arcversions.Latest+1,
@@ -996,7 +997,7 @@ var _ = Describe("Service", func() {
 		It("Should reject a legacy config the rewrite does not accept", func(
 			ctx SpecContext,
 		) {
-			Expect(decoding.Decode(ctx, 0, msgpack.EncodedJSON{"broken": true})).
+			Expect(decoding.Decode(ctx, 0, xjson.Object{"broken": true})).
 				Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
@@ -1009,7 +1010,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			Expect(decoding.Decode(
-				ctx, arcversions.Latest, msgpack.EncodedJSON{"arc_key": 12},
+				ctx, arcversions.Latest, xjson.Object{"arc_key": 12},
 			)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("decoding decode_test config")),
@@ -1141,13 +1142,13 @@ var _ = Describe("With a detach reference", func() {
 	})
 
 	Describe("Normalize", func() {
-		normalize := func(ctx SpecContext, arcKey uuid.UUID) msgpack.EncodedJSON {
+		normalize := func(ctx SpecContext, arcKey uuid.UUID) xjson.Object {
 			GinkgoHelper()
 			return MustSucceed(openService(ctx).Normalize(
 				ctx,
 				ldb,
 				arcversions.Latest,
-				msgpack.EncodedJSON{"arc_key": arcKey.String()},
+				xjson.Object{"arc_key": arcKey.String()},
 			))
 		}
 
@@ -1180,7 +1181,7 @@ var _ = Describe("With a detach reference", func() {
 				Stores: []config.Store{svc},
 			}))
 			t = createTarget(ctx)
-			key = MustSucceed(tasks.Create(ctx, svc, msgpack.EncodedJSON{
+			key = MustSucceed(tasks.Create(ctx, svc, xjson.Object{
 				"arc_key": t.Key.String(),
 			}))
 		})
@@ -1332,7 +1333,7 @@ var _ = Describe("With a detach reference", func() {
 			}))
 			t = target{Key: uuid.New()}
 			setTarget(ctx, "a")
-			key = MustSucceed(tasks.Create(ctx, svc, msgpack.EncodedJSON{
+			key = MustSucceed(tasks.Create(ctx, svc, xjson.Object{
 				"arc_key": t.Key.String(),
 			}))
 		})

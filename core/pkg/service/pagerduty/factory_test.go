@@ -21,7 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -154,7 +154,7 @@ var _ = Describe("Factory", func() {
 						Key:    uuid.New(),
 						Name:   "test",
 						Type:   pd.AlertTaskType,
-						Config: msgpack.EncodedJSON{"invalid": func() {}},
+						Config: xjson.Object{"invalid": func() {}},
 					}
 					Expect(factory.ConfigureTask(ctx, t, "cmd-1")).Error().
 						To(MatchError(ContainSubstring("json")))

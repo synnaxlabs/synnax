@@ -18,8 +18,8 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v1"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v1"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/testutil"
 )
 
@@ -43,7 +43,7 @@ var _ = Describe("Codec", func() {
 				Model:      "test_5",
 				Name:       "test_6",
 				Configured: true,
-				Properties: msgpack.EncodedJSON{"key_8": "value_8"},
+				Properties: xjson.Object{"key_8": "value_8"},
 			}),
 			Entry("zero values", v1.Device{
 				Key:        "",
@@ -53,7 +53,7 @@ var _ = Describe("Codec", func() {
 				Model:      "",
 				Name:       "",
 				Configured: false,
-				Properties: msgpack.EncodedJSON{},
+				Properties: xjson.Object{},
 			}),
 		)
 	})
@@ -68,7 +68,7 @@ func BenchmarkEncodeDecodeDevice(b *testing.B) {
 		Model:      "test_5",
 		Name:       "test_6",
 		Configured: true,
-		Properties: msgpack.EncodedJSON{"key_8": "value_8"},
+		Properties: xjson.Object{"key_8": "value_8"},
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -95,7 +95,7 @@ func FuzzDecodeDevice(f *testing.F) {
 			Model:      "test_5",
 			Name:       "test_6",
 			Configured: true,
-			Properties: msgpack.EncodedJSON{"key_8": "value_8"},
+			Properties: xjson.Object{"key_8": "value_8"},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -112,7 +112,7 @@ func FuzzDecodeDevice(f *testing.F) {
 			Model:      "",
 			Name:       "",
 			Configured: false,
-			Properties: msgpack.EncodedJSON{},
+			Properties: xjson.Object{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

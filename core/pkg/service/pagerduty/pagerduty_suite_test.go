@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -171,12 +172,12 @@ func storeTask(ctx context.Context, name string, cfg pd.TaskConfig) task.Task {
 	return t
 }
 
-// encodeConfig converts a config into the msgpack.EncodedJSON shape the Driver
+// encodeConfig converts a config into the xjson.Object shape the Driver
 // receives as task.Task.Config.
-func encodeConfig(cfg pd.TaskConfig) msgpack.EncodedJSON {
+func encodeConfig(cfg pd.TaskConfig) xjson.Object {
 	GinkgoHelper()
 	b := MustSucceed(json.Marshal(cfg))
-	var m msgpack.EncodedJSON
+	var m xjson.Object
 	Expect(json.Unmarshal(b, &m)).To(Succeed())
 	return m
 }

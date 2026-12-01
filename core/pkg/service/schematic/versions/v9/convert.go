@@ -21,8 +21,8 @@ import (
 	"unicode"
 
 	color "github.com/synnaxlabs/x/color/versions/v0"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -36,7 +36,7 @@ var opaqueConfigFields = set.New("props")
 // along with the variant discriminator value, whose legacy form matched the camelCase
 // symbol registry keys. Already snake_case input passes through unchanged, so the
 // conversion is idempotent. Values under opaque fields are left untouched.
-func NormalizeConfigKeys(raw msgpack.EncodedJSON) msgpack.EncodedJSON {
+func NormalizeConfigKeys(raw xjson.Object) xjson.Object {
 	if raw == nil {
 		return nil
 	}
@@ -96,7 +96,7 @@ func camelToSnakeKey(s string) string {
 // DecodeElementConfig validates an opaque config payload against the element config
 // union. It wraps validate.ErrValidation when the payload names no variant, names one
 // the union does not, or carries fields that do not fit the variant it names.
-func DecodeElementConfig(raw msgpack.EncodedJSON) (ElementConfig, error) {
+func DecodeElementConfig(raw xjson.Object) (ElementConfig, error) {
 	b, err := json.Marshal(raw)
 	if err != nil {
 		return ElementConfig{}, err
@@ -130,12 +130,12 @@ var nonFiniteNull = jsonv2.WithMarshalers(jsonv2.MarshalToFunc(
 // ElementConfigFields returns a config's wire fields as an opaque map for partial
 // merging. A NaN or infinite number is a nil field, which decodes to the schema default
 // of the field.
-func ElementConfigFields(cfg ElementConfig) (msgpack.EncodedJSON, error) {
+func ElementConfigFields(cfg ElementConfig) (xjson.Object, error) {
 	b, err := jsonv2.Marshal(cfg, json.DefaultOptionsV1(), nonFiniteNull)
 	if err != nil {
 		return nil, err
 	}
-	var m msgpack.EncodedJSON
+	var m xjson.Object
 	if err := json.Unmarshal(b, &m); err != nil {
 		return nil, err
 	}
@@ -630,7 +630,7 @@ func liftIndicator(
 // field the config carries keeps its value even when it is zero; only an omitted field
 // takes the default. It returns an error wrapping validate.ErrValidation when the
 // config names no known variant.
-func DecodeWithDefaults(stored msgpack.EncodedJSON) (ElementConfig, error) {
+func DecodeWithDefaults(stored xjson.Object) (ElementConfig, error) {
 	defaults, err := defaultConfig(stored)
 	if err != nil {
 		return ElementConfig{}, err
@@ -645,8 +645,8 @@ func DecodeWithDefaults(stored msgpack.EncodedJSON) (ElementConfig, error) {
 
 // defaultConfig returns the schema defaults of the variant a normalized config names,
 // including those of its control state when the config carries one.
-func defaultConfig(stored msgpack.EncodedJSON) (ElementConfig, error) {
-	probe := msgpack.EncodedJSON{"variant": stored["variant"]}
+func defaultConfig(stored xjson.Object) (ElementConfig, error) {
+	probe := xjson.Object{"variant": stored["variant"]}
 	// The control state is the only optional field whose type declares defaults.
 	if _, ok := stored["control"].(map[string]any); ok {
 		probe["control"] = map[string]any{}

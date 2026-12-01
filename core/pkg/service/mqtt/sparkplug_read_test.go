@@ -26,7 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -80,7 +80,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 
 	// start configures and starts a read task, and waits for the birth that answers
 	// its rebirth request.
-	start := func(ctx context.Context, cfg msgpack.EncodedJSON) task.Task {
+	start := func(ctx context.Context, cfg xjson.Object) task.Task {
 		GinkgoHelper()
 		t := newTask(ctx, rackKey, mqtt.ReadTaskType, cfg)
 		configured := configure(ctx, factory, t)
@@ -558,7 +558,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 
 		// expectDropped starts a task with cfg, and sends a value that it has nowhere
 		// to store.
-		expectDropped := func(ctx context.Context, cfg msgpack.EncodedJSON) {
+		expectDropped := func(ctx context.Context, cfg xjson.Object) {
 			GinkgoHelper()
 			node.setTags("", live(1))
 			t := start(ctx, cfg)
@@ -826,7 +826,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 			"Should reject a config that is not valid",
 			func(
 				ctx SpecContext,
-				build func(ctx context.Context) (msgpack.EncodedJSON, string),
+				build func(ctx context.Context) (xjson.Object, string),
 			) {
 				cfg, message := build(ctx)
 				t := newTask(ctx, rackKey, mqtt.ReadTaskType, cfg)
@@ -837,7 +837,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 				))
 			},
 			Entry("an entry with no edge node",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					_, data := createIndexed(ctx, telem.Float64T)
 					return readConfig(
 						ctx, dev, tagEntry("plant", "", "", "temperature", data[0]),
@@ -845,7 +845,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 				},
 			),
 			Entry("a group with a topic separator",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					_, data := createIndexed(ctx, telem.Float64T)
 					return readConfig(
 						ctx,
@@ -855,7 +855,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 				},
 			),
 			Entry("an entry with no tag",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					_, data := createIndexed(ctx, telem.Float64T)
 					return readConfig(
 							ctx,
@@ -866,7 +866,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 				},
 			),
 			Entry("a tag that appears two times",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					_, first := createIndexed(ctx, telem.Float64T)
 					_, second := createIndexed(ctx, telem.Float64T)
 					entry := tagEntry("plant", "line1", "", "temperature", second[0])
@@ -879,7 +879,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 				},
 			),
 			Entry("two tags that share an index",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					idx, data := createIndexed(ctx, telem.Float64T, telem.Float64T)
 					a := tagEntry("plant", "line1", "", "a", data[0])
 					b := tagEntry("plant", "line1", "", "b", data[1])
@@ -891,7 +891,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 				},
 			),
 			Entry("an index channel as the channel of a tag",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					idx, _ := createIndexed(ctx)
 					return readConfig(
 							ctx,
@@ -902,7 +902,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 				},
 			),
 			Entry("a json channel as the channel of a tag",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					ch := createVirtual(ctx, telem.JSONT)
 					return readConfig(
 							ctx,
@@ -914,7 +914,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 				},
 			),
 			Entry("a channel that does not exist",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					entry := tagEntry(
 						"plant", "line1", "", "temperature", channel.Channel{},
 					)

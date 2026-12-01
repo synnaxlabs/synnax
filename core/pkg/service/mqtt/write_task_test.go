@@ -30,7 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -83,8 +83,8 @@ func valueBinding(m icd.Message, i int, v map[string]any) map[string]any {
 	return map[string]any{"type": "value", "field": fieldKey(m, i), "value": v}
 }
 
-func writeConfig(dev device.Device, targets ...map[string]any) msgpack.EncodedJSON {
-	return msgpack.EncodedJSON{"device": dev.Key, "targets": lo.ToAnySlice(targets)}
+func writeConfig(dev device.Device, targets ...map[string]any) xjson.Object {
+	return xjson.Object{"device": dev.Key, "targets": lo.ToAnySlice(targets)}
 }
 
 var _ = Describe("Write task", func() {
@@ -103,7 +103,7 @@ var _ = Describe("Write task", func() {
 		factory = newFactory(64)
 	})
 
-	start := func(ctx context.Context, cfg msgpack.EncodedJSON) (task.Task, driver.Task) {
+	start := func(ctx context.Context, cfg xjson.Object) (task.Task, driver.Task) {
 		GinkgoHelper()
 		t := newTask(ctx, rackKey, mqtt.WriteTaskType, cfg)
 		configured := configure(ctx, factory, t)
@@ -785,7 +785,7 @@ var _ = Describe("Write task", func() {
 			"Should reject a config that is not valid",
 			func(
 				ctx SpecContext,
-				build func(ctx context.Context) (msgpack.EncodedJSON, string),
+				build func(ctx context.Context) (xjson.Object, string),
 			) {
 				cfg, message := build(ctx)
 				expectRejected(
@@ -793,7 +793,7 @@ var _ = Describe("Write task", func() {
 				)
 			},
 			Entry("no enabled targets",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					disabled := valueTarget(
 						ctx,
 						"plant/x",
@@ -804,19 +804,19 @@ var _ = Describe("Write task", func() {
 						"targets: the task has no enabled targets"
 				},
 			),
-			Entry("a null target", func(context.Context) (msgpack.EncodedJSON, string) {
-				return msgpack.EncodedJSON{"device": dev.Key, "targets": []any{nil}},
+			Entry("a null target", func(context.Context) (xjson.Object, string) {
+				return xjson.Object{"device": dev.Key, "targets": []any{nil}},
 					"targets: a target is null"
 			}),
 			Entry("a topic that holds a wildcard",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					ch := createVirtual(ctx, telem.Float64T)
 					return writeConfig(dev, valueTarget(ctx, "plant/+/set", ch)),
 						"topic plant/+/set: must not hold the wildcards + or #"
 				},
 			),
 			Entry("an unknown QoS",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					target := valueTarget(
 						ctx,
 						"plant/x",
@@ -828,7 +828,7 @@ var _ = Describe("Write task", func() {
 				},
 			),
 			Entry("a channel that does not exist",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					missing := channel.Channel{
 						Name:     "missing",
 						DataType: telem.Float64T,
@@ -838,7 +838,7 @@ var _ = Describe("Write task", func() {
 				},
 			),
 			Entry("an ICD that does not exist",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					m := jsonMessage(
 						"Command",
 						nil,
@@ -852,7 +852,7 @@ var _ = Describe("Write task", func() {
 				},
 			),
 			Entry("the first of two ICDs that do not exist",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					m := jsonMessage(
 						"Command",
 						nil,
@@ -874,7 +874,7 @@ var _ = Describe("Write task", func() {
 				},
 			),
 			Entry("a message that the ICD lacks",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					ic := createICD(ctx)
 					m := jsonMessage(
 						"Command",
@@ -889,7 +889,7 @@ var _ = Describe("Write task", func() {
 				},
 			),
 			Entry("a message that binds no channels",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					m := jsonMessage(
 						"Command",
 						nil,
@@ -905,7 +905,7 @@ var _ = Describe("Write task", func() {
 				},
 			),
 			Entry("a field with no binding and no default",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					ch := createVirtual(ctx, telem.Float64T)
 					return writeConfig(dev, fieldTarget(
 							ctx, "plant/x", ch,
@@ -916,7 +916,7 @@ var _ = Describe("Write task", func() {
 				},
 			),
 			Entry("a channel that does not write to its field",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					ch := createVirtual(ctx, telem.StringT)
 					return writeConfig(dev, valueTarget(ctx, "plant/x", ch)),
 						"target plant/x: message Command: field v: cannot write " +
@@ -924,7 +924,7 @@ var _ = Describe("Write task", func() {
 				},
 			),
 			Entry("a field at the parent of another",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+				func(ctx context.Context) (xjson.Object, string) {
 					ch := createVirtual(ctx, telem.Float64T)
 					return writeConfig(dev, fieldTarget(
 							ctx, "plant/x", ch,

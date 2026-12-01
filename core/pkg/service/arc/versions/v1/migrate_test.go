@@ -20,7 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v0"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/arc/versions/v1"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -95,7 +95,7 @@ var _ = Describe("Migrations", func() {
 						{
 							Key:  "alarm",
 							Type: "set_status",
-							Config: msgpack.EncodedJSON{
+							Config: xjson.Object{
 								"statusKey":   "ox_alarm",
 								"variant":     "error",
 								"message":     "Overpressure",
@@ -105,7 +105,7 @@ var _ = Describe("Migrations", func() {
 						{
 							Key:    "scale",
 							Type:   "scale",
-							Config: msgpack.EncodedJSON{"factor": "2"},
+							Config: xjson.Object{"factor": "2"},
 						},
 					},
 				},
@@ -113,19 +113,19 @@ var _ = Describe("Migrations", func() {
 			Expect(got.Graph.Nodes).To(HaveLen(2))
 			alarm := got.Graph.Nodes[0]
 			Expect(alarm.Type).To(Equal("status.set"))
-			Expect(alarm.Config).To(Equal(msgpack.EncodedJSON{
+			Expect(alarm.Config).To(Equal(xjson.Object{
 				"key_or_name": "ox_alarm",
 				"variant":     "error",
 				"message":     "Overpressure",
 			}))
 			scale := got.Graph.Nodes[1]
 			Expect(scale.Type).To(Equal("scale"))
-			Expect(scale.Config).To(Equal(msgpack.EncodedJSON{"factor": "2"}))
+			Expect(scale.Config).To(Equal(xjson.Object{"factor": "2"}))
 		},
 	)
 
 	DescribeTable("Should keep a set_status node's status key",
-		func(ctx SpecContext, config msgpack.EncodedJSON) {
+		func(ctx SpecContext, config xjson.Object) {
 			got := migrateSeed(ctx, v0.Arc{
 				Key:  uuid.New(),
 				Name: "Stored Status Graph",
@@ -138,11 +138,11 @@ var _ = Describe("Migrations", func() {
 				HaveKeyWithValue("key_or_name", "ox_alarm"),
 			)
 		},
-		Entry("stored in snake case by the TS client", msgpack.EncodedJSON{
+		Entry("stored in snake case by the TS client", xjson.Object{
 			"message": "High", "status_key": "ox_alarm", "variant": "error",
 		}),
-		Entry("stored in camel case", msgpack.EncodedJSON{"statusKey": "ox_alarm"}),
-		Entry("stored in both cases", msgpack.EncodedJSON{
+		Entry("stored in camel case", xjson.Object{"statusKey": "ox_alarm"}),
+		Entry("stored in both cases", xjson.Object{
 			"status_key": "ox_alarm", "statusKey": "stale",
 		}),
 	)
@@ -156,7 +156,7 @@ var _ = Describe("Migrations", func() {
 		})
 		Expect(got.Graph.Nodes).To(HaveLen(1))
 		Expect(got.Graph.Nodes[0].Type).To(Equal("status.set"))
-		Expect(got.Graph.Nodes[0].Config).To(Equal(msgpack.EncodedJSON{
+		Expect(got.Graph.Nodes[0].Config).To(Equal(xjson.Object{
 			"key_or_name": "",
 			"variant":     "success",
 			"message":     "",

@@ -18,7 +18,7 @@ import (
 
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config/legacy"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // LastVersion is the newest legacy LabJack shape. The typed shape sits directly
@@ -43,8 +43,8 @@ var writeTypes = map[string]string{
 // digital channels read from port, thermocouples from pos_chan. The current schema
 // keeps port everywhere, so a thermocouple's port is rebuilt from the pos_chan the
 // released Driver actually read.
-var Read = legacy.Rewrite{Post: func(config msgpack.EncodedJSON) {
-	legacy.EachChild(config, "channels", func(ch msgpack.EncodedJSON) {
+var Read = legacy.Rewrite{Post: func(config xjson.Object) {
+	legacy.EachChild(config, "channels", func(ch xjson.Object) {
 		legacy.RemapValue(ch, "type", readTypes)
 		if pos, ok := ch["pos_chan"]; ok && ch["type"] == "thermocouple" {
 			ch["port"] = ainPort(pos)
@@ -75,8 +75,8 @@ var Write = legacy.Rewrite{Post: write}
 // Scan converts the stored driver scan form.
 var Scan = legacy.Scan
 
-func write(config msgpack.EncodedJSON) {
-	legacy.EachChild(config, "channels", func(ch msgpack.EncodedJSON) {
+func write(config xjson.Object) {
+	legacy.EachChild(config, "channels", func(ch xjson.Object) {
 		legacy.RenameKey(ch, "cmd_key", "cmd_channel")
 		legacy.RenameKey(ch, "state_key", "state_channel")
 		legacy.RemapValue(ch, "type", writeTypes)

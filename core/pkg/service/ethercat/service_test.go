@@ -30,7 +30,7 @@ import (
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/patch"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -87,7 +87,7 @@ func openDevices(
 			Name:     "EL3102",
 			Make:     "ethercat",
 			Model:    "EL3102",
-			Properties: msgpack.EncodedJSON{"pdos": map[string]any{
+			Properties: xjson.Object{"pdos": map[string]any{
 				"inputs":  []any{entry("Value", 0x6000)},
 				"outputs": []any{entry("Output", 0x7000)},
 			}},
@@ -99,7 +99,7 @@ func openDevices(
 			Name:       "EL1008",
 			Make:       "ethercat",
 			Model:      "EL1008",
-			Properties: msgpack.EncodedJSON{"pdos": map[string]any{"inputs": inputs}},
+			Properties: xjson.Object{"pdos": map[string]any{"inputs": inputs}},
 		},
 		{
 			Key:        "malformed",
@@ -108,7 +108,7 @@ func openDevices(
 			Name:       "EL2008",
 			Make:       "ethercat",
 			Model:      "EL2008",
-			Properties: msgpack.EncodedJSON{"pdos": "garbage"},
+			Properties: xjson.Object{"pdos": "garbage"},
 		},
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -278,7 +278,7 @@ var _ = Describe("Service", func() {
 				Name:     "EL3104",
 				Make:     "EtherCAT",
 				Model:    "Slave",
-				Properties: msgpack.EncodedJSON{
+				Properties: xjson.Object{
 					"network":  "eth0",
 					"position": 4,
 					"name":     "EL3104",
@@ -338,7 +338,7 @@ var _ = Describe("Service", func() {
 	Describe("Write", func() {
 		readChannels := func(ctx SpecContext, channels ...any) []any {
 			GinkgoHelper()
-			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.Read, xjson.Object{
 				"channels": channels,
 			}))
 			stored, ok := MustSucceed(svc.Read.Read(ctx, db, key))["channels"].([]any)
@@ -350,7 +350,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			ch := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 1))[0]
-			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.Read, xjson.Object{
 				"sample_rate": 25,
 				"channels": []any{map[string]any{
 					"type":      "entry",
@@ -371,7 +371,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			ch := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 1))[0]
-			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.Read, xjson.Object{
 				"channels": []any{map[string]any{
 					"type":      "entry",
 					"key":       "chan-1",
@@ -421,7 +421,7 @@ var _ = Describe("Service", func() {
 		})
 
 		It("Should refuse a read channel on a missing device", func(ctx SpecContext) {
-			Expect(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+			Expect(tasks.Create(ctx, svc.Read, xjson.Object{
 				"channels": []any{map[string]any{
 					"type":   "unresolved",
 					"key":    "a",
@@ -436,7 +436,7 @@ var _ = Describe("Service", func() {
 		It("Should reject an unresolved channel on a slave with malformed PDOs", func(
 			ctx SpecContext,
 		) {
-			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", xjson.Object{
 				"channels": []any{map[string]any{
 					"type":   "unresolved",
 					"key":    "a",
@@ -452,7 +452,7 @@ var _ = Describe("Service", func() {
 		It("Should address an unresolved write channel by its slave's output", func(
 			ctx SpecContext,
 		) {
-			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.Write, xjson.Object{
 				"channels": []any{map[string]any{
 					"type":   "unresolved",
 					"key":    "c",
@@ -470,7 +470,7 @@ var _ = Describe("Service", func() {
 		It("Should refuse a write path edit that sets an empty data type", func(
 			ctx SpecContext,
 		) {
-			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.Write, xjson.Object{
 				"channels": []any{map[string]any{
 					"type":   "unresolved",
 					"key":    "c",
@@ -492,7 +492,7 @@ var _ = Describe("Service", func() {
 		It("Should apply read config schema defaults to absent fields", func(
 			ctx SpecContext,
 		) {
-			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{}))
+			key := MustSucceed(tasks.Create(ctx, svc.Read, xjson.Object{}))
 			data := MustSucceed(svc.Read.Read(ctx, db, key))
 			Expect(data["sample_rate"]).To(BeNumerically("==", 10))
 			Expect(data["stream_rate"]).To(BeNumerically("==", 5))
@@ -501,7 +501,7 @@ var _ = Describe("Service", func() {
 		It("Should apply write config schema defaults to absent fields", func(
 			ctx SpecContext,
 		) {
-			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{}))
+			key := MustSucceed(tasks.Create(ctx, svc.Write, xjson.Object{}))
 			data := MustSucceed(svc.Write.Read(ctx, db, key))
 			Expect(data["state_rate"]).To(BeNumerically("==", 25))
 			Expect(data["execution_rate"]).To(BeNumerically("==", 1000))
@@ -510,7 +510,7 @@ var _ = Describe("Service", func() {
 		It("Should apply scan config schema defaults to absent fields", func(
 			ctx SpecContext,
 		) {
-			key := MustSucceed(tasks.Create(ctx, svc.Scan, msgpack.EncodedJSON{}))
+			key := MustSucceed(tasks.Create(ctx, svc.Scan, xjson.Object{}))
 			data := MustSucceed(svc.Scan.Read(ctx, db, key))
 			Expect(data["rate"]).To(BeNumerically("==", 0.2))
 		})
@@ -518,7 +518,7 @@ var _ = Describe("Service", func() {
 
 	DescribeTable("Should reject a scan config whose rate is not positive",
 		func(ctx SpecContext, rate float64) {
-			Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+			Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", xjson.Object{
 				"rate": rate,
 			})).Error().To(MatchError(ContainSubstring("rate: must be greater than 0")))
 		},
@@ -529,7 +529,7 @@ var _ = Describe("Service", func() {
 	DescribeTable(
 		"Should reject a read config with an invalid rate",
 		func(ctx SpecContext, sampleRate, streamRate float64, msg string) {
-			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", xjson.Object{
 				"sample_rate": sampleRate,
 				"stream_rate": streamRate,
 			})).Error().To(MatchError(ContainSubstring(msg)))
@@ -552,7 +552,7 @@ var _ = Describe("Service", func() {
 
 	DescribeTable("Should reject a write config whose state rate is not positive",
 		func(ctx SpecContext, rate float64) {
-			Expect(svc.Write.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+			Expect(svc.Write.Prepare(ctx, db, uuid.New(), "", xjson.Object{
 				"state_rate": rate,
 			})).Error().To(MatchError(ContainSubstring("state_rate: must be greater than 0")))
 		},
@@ -562,7 +562,7 @@ var _ = Describe("Service", func() {
 
 	DescribeTable("Should reject a write config whose execution rate is not positive",
 		func(ctx SpecContext, rate float64) {
-			Expect(svc.Write.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+			Expect(svc.Write.Prepare(ctx, db, uuid.New(), "", xjson.Object{
 				"execution_rate": rate,
 			})).Error().To(MatchError(ContainSubstring("execution_rate: must be greater than 0")))
 		},

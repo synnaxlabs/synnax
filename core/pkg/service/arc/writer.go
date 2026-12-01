@@ -26,8 +26,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -405,7 +405,7 @@ func (w Writer) writeTask(
 	if err != nil {
 		return nil, err
 	}
-	var encoded msgpack.EncodedJSON
+	var encoded xjson.Object
 	if err = json.Unmarshal(b, &encoded); err != nil {
 		return nil, err
 	}

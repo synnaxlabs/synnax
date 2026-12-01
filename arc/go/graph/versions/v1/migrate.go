@@ -19,7 +19,7 @@ import (
 	"github.com/samber/lo"
 	v0 "github.com/synnaxlabs/arc/graph/versions/v0"
 	irv0 "github.com/synnaxlabs/arc/ir/versions/v0"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // MigrateGraph lifts a v0 graph into the v1 shape, keying every edge and moving each
@@ -30,9 +30,9 @@ func MigrateGraph(ctx context.Context, old v0.Graph) (Graph, error) {
 	if err != nil {
 		return Graph{}, err
 	}
-	graph.Inputs = make(map[string]msgpack.EncodedJSON, len(old.Nodes))
+	graph.Inputs = make(map[string]xjson.Object, len(old.Nodes))
 	for _, node := range old.Nodes {
-		config := make(msgpack.EncodedJSON, len(node.Config)+1)
+		config := make(xjson.Object, len(node.Config)+1)
 		maps.Copy(config, node.Config)
 		config["type"] = node.Type
 		graph.Inputs[node.Key] = config

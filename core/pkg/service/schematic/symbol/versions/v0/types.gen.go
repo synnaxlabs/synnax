@@ -14,7 +14,7 @@ package v0
 import (
 	"uuid"
 
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // Key is a unique identifier for a schematic symbol.
@@ -24,7 +24,7 @@ type Key = uuid.UUID
 // is persisted as raw JSON.
 type Symbol struct {
 	// Data holds the symbol specification as raw decoded JSON.
-	Data msgpack.EncodedJSON `json:"data"`
+	Data xjson.Object `json:"data"`
 	// Name is the human-readable symbol name.
 	Name string `json:"name"`
 	// Key is the symbol's unique identifier.

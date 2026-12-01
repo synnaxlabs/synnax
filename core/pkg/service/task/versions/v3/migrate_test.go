@@ -32,6 +32,7 @@ import (
 	v2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v3"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -177,7 +178,7 @@ var _ = Describe("NewMigration", func() {
 			Key:    uuid.New(),
 			Name:   "Named Arc Task",
 			Type:   "arc",
-			Config: msgpack.EncodedJSON{"arcKey": createArc(ctx).String()},
+			Config: xjson.Object{"arcKey": createArc(ctx).String()},
 		})
 		run(ctx, store)
 		Expect(names).To(Equal([]string{"Named Arc Task"}))
@@ -192,7 +193,7 @@ var _ = Describe("NewMigration", func() {
 				Key:  key,
 				Name: "Stored Arc Task",
 				Type: "arc",
-				Config: msgpack.EncodedJSON{
+				Config: xjson.Object{
 					"arcKey": arcKey.String(),
 					"hash":   "abc123",
 				},
@@ -290,7 +291,7 @@ var _ = Describe("NewMigration", func() {
 				Key:    k,
 				Name:   fmt.Sprintf("Arc Task %d", i),
 				Type:   "arc",
-				Config: msgpack.EncodedJSON{"arcKey": createArc(ctx).String()},
+				Config: xjson.Object{"arcKey": createArc(ctx).String()},
 			})
 		}
 		statusKey := uuid.New()
@@ -319,7 +320,7 @@ var _ = Describe("NewMigration", func() {
 			Key:    key,
 			Name:   "Bogus Task",
 			Type:   "bogus",
-			Config: msgpack.EncodedJSON{"anything": true},
+			Config: xjson.Object{"anything": true},
 		})
 		taskID := resource.ID{Type: resource.TypeTask, Key: key.String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -356,7 +357,7 @@ var _ = Describe("NewMigration", func() {
 			Key:    key,
 			Name:   "Orphaned Arc Task",
 			Type:   "arc",
-			Config: msgpack.EncodedJSON{"arcKey": missing.String()},
+			Config: xjson.Object{"arcKey": missing.String()},
 		})
 		run(ctx, store)
 
@@ -385,7 +386,7 @@ var _ = Describe("NewMigration", func() {
 				Key:    key,
 				Name:   "Orphaned Arc Task",
 				Type:   "arc",
-				Config: msgpack.EncodedJSON{"arcKey": uuid.New().String()},
+				Config: xjson.Object{"arcKey": uuid.New().String()},
 			})
 			run(ctx, store)
 
@@ -404,7 +405,7 @@ var _ = Describe("NewMigration", func() {
 				Key:    key,
 				Name:   "Broken Arc Task",
 				Type:   "arc",
-				Config: msgpack.EncodedJSON{"arc_key": 123},
+				Config: xjson.Object{"arc_key": 123},
 			})
 			run(ctx, openArcStore(ctx))
 
@@ -429,7 +430,7 @@ var _ = Describe("NewMigration", func() {
 				Key:    key,
 				Name:   "NaN Task",
 				Type:   "bogus",
-				Config: msgpack.EncodedJSON{"value": math.NaN()},
+				Config: xjson.Object{"value": math.NaN()},
 			}
 			Expect(gorp.NewCreate[v2.Key, v2.Task]().
 				Entry(&t).Exec(ctx, legacyDB)).To(Succeed())
@@ -457,7 +458,7 @@ var _ = Describe("NewMigration", func() {
 				Key:    key,
 				Name:   "Retired Task",
 				Type:   retiredType,
-				Config: msgpack.EncodedJSON{},
+				Config: xjson.Object{},
 			})
 			run(ctx, openArcStore(ctx))
 

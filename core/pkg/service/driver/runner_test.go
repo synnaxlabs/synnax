@@ -20,8 +20,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
 )
@@ -353,7 +353,7 @@ var _ = Describe("Runner", func() {
 				r.Report(ctx, "Failed to read data", driver.Warning{
 					Message:     "Skipped 1 of 2 records",
 					Description: "Record is not JSON",
-					Data:        msgpack.EncodedJSON{"stats": "counts"},
+					Data:        xjson.Object{"stats": "counts"},
 				}.Degraded())
 				stat := retrieve(ctx)
 				Expect(stat.Variant).To(Equal(status.VariantWarning))
@@ -390,7 +390,7 @@ var _ = Describe("Runner", func() {
 				Expect(r.Start(ctx, "cmd-1")).To(Succeed())
 				r.Report(ctx, "", driver.Warning{
 					Message: "Skipped 1 of 1 record",
-					Data:    msgpack.EncodedJSON{"stats": "old"},
+					Data:    xjson.Object{"stats": "old"},
 				}.Degraded())
 				r.ReportError(ctx, "Failed to send event", "outage")
 				r.Report(ctx, "Node failed", errors.New("details"))

@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -99,7 +100,7 @@ func configure(ctx context.Context, secretsDir string) browser {
 		Status:     statusSvc,
 		SecretsDir: secretsDir,
 	}))
-	key := MustSucceed(tasks.Create(ctx, fileSvc.Browser, msgpack.EncodedJSON{}))
+	key := MustSucceed(tasks.Create(ctx, fileSvc.Browser, xjson.Object{}))
 	var t task.Task
 	Expect(tasks.NewRetrieve().Where(task.MatchKeys(key)).Entry(&t).Exec(ctx, db)).
 		To(Succeed())
@@ -123,7 +124,7 @@ func taskStatus(ctx context.Context, t task.Task) task.Status {
 }
 
 // exec runs a list command with args on b and returns the status that answers it.
-func (b browser) exec(ctx context.Context, args msgpack.EncodedJSON) task.Status {
+func (b browser) exec(ctx context.Context, args xjson.Object) task.Status {
 	GinkgoHelper()
 	return b.execType(ctx, "list", args)
 }
@@ -133,7 +134,7 @@ func (b browser) exec(ctx context.Context, args msgpack.EncodedJSON) task.Status
 func (b browser) execType(
 	ctx context.Context,
 	cmdType string,
-	args msgpack.EncodedJSON,
+	args xjson.Object,
 ) task.Status {
 	GinkgoHelper()
 	return b.send(ctx, ctx, cmdType, args)
@@ -144,7 +145,7 @@ func (b browser) execType(
 func (b browser) send(
 	ctx, cmdCtx context.Context,
 	cmdType string,
-	args msgpack.EncodedJSON,
+	args xjson.Object,
 ) task.Status {
 	GinkgoHelper()
 	cmd := task.Command{
@@ -167,7 +168,7 @@ func (b browser) send(
 // list lists path on b and returns the listing of a reply that succeeds.
 func (b browser) list(ctx context.Context, path string) listing {
 	GinkgoHelper()
-	stat := b.exec(ctx, msgpack.EncodedJSON{"path": path})
+	stat := b.exec(ctx, xjson.Object{"path": path})
 	Expect(stat.Variant).To(Equal(status.VariantSuccess), stat.Description)
 	Expect(stat.Message).To(Equal("Listed files"))
 	var l listing

@@ -29,7 +29,7 @@ import (
 	v9 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v9"
 	color "github.com/synnaxlabs/x/color/versions/v0"
 	colorv1 "github.com/synnaxlabs/x/color/versions/v1"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/spatial"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -55,10 +55,10 @@ var labeled = v9.LabeledConfig{
 var _ = Describe("Config typing", func() {
 	// typed runs a single v8 config entry through the v9 migration and returns the
 	// decoded union variant, failing the spec when the entry was dropped.
-	typed := func(ctx SpecContext, raw msgpack.EncodedJSON) v9.ElementConfigVariant {
+	typed := func(ctx SpecContext, raw xjson.Object) v9.ElementConfigVariant {
 		GinkgoHelper()
 		out := MustSucceed(v9.MigrateSchematic(ctx, v8.Schematic{
-			Configs: map[string]msgpack.EncodedJSON{"n1": raw},
+			Configs: map[string]xjson.Object{"n1": raw},
 		}))
 		cfg, ok := out.Configs["n1"]
 		Expect(ok).To(BeTrue(), "config was dropped")
@@ -66,7 +66,7 @@ var _ = Describe("Config typing", func() {
 	}
 
 	It("Should decode a node config into its variant", func(ctx SpecContext) {
-		Expect(typed(ctx, msgpack.EncodedJSON{
+		Expect(typed(ctx, xjson.Object{
 			"variant": "valve",
 			"color":   "#ff0000",
 		})).To(Equal(v9.ValveElementConfig{
@@ -78,7 +78,7 @@ var _ = Describe("Config typing", func() {
 	})
 
 	It("Should decode a segmented edge config", func(ctx SpecContext) {
-		Expect(typed(ctx, msgpack.EncodedJSON{
+		Expect(typed(ctx, xjson.Object{
 			"variant": "pipe",
 			"color":   "#0000ff",
 			"segments": []any{
@@ -93,7 +93,7 @@ var _ = Describe("Config typing", func() {
 	// The Console wrote its configs verbatim, so stored entries carry camelCase keys
 	// and camelCase variant discriminators.
 	It("Should normalize the camelCase the Console wrote", func(ctx SpecContext) {
-		Expect(typed(ctx, msgpack.EncodedJSON{
+		Expect(typed(ctx, xjson.Object{
 			"variant":   "stringDisplay",
 			"textColor": "#00ff00",
 		})).To(Equal(v9.StringDisplayElementConfig{
@@ -122,13 +122,13 @@ var _ = Describe("Config typing", func() {
 	DescribeTable("Should rewrite a stored telem pipeline into its arguments",
 		func(
 			ctx SpecContext,
-			raw msgpack.EncodedJSON,
+			raw xjson.Object,
 			check func(v9.ElementConfigVariant),
 		) {
 			check(typed(ctx, raw))
 		},
 		Entry("value",
-			msgpack.EncodedJSON{"variant": "value", "telem": pipeline(valueStream)},
+			xjson.Object{"variant": "value", "telem": pipeline(valueStream)},
 			func(v v9.ElementConfigVariant) {
 				cfg, ok := v.(v9.ValueElementConfig)
 				Expect(ok).To(BeTrue())
@@ -136,7 +136,7 @@ var _ = Describe("Config typing", func() {
 				Expect(cfg.RollingAverage).To(HaveValue(BeEquivalentTo(5)))
 			}),
 		Entry("gauge",
-			msgpack.EncodedJSON{"variant": "gauge", "telem": pipeline(valueStream)},
+			xjson.Object{"variant": "gauge", "telem": pipeline(valueStream)},
 			func(v v9.ElementConfigVariant) {
 				cfg, ok := v.(v9.GaugeElementConfig)
 				Expect(ok).To(BeTrue())
@@ -144,7 +144,7 @@ var _ = Describe("Config typing", func() {
 				Expect(cfg.RollingAverage).To(HaveValue(BeEquivalentTo(5)))
 			}),
 		Entry("value with a fractional averaging window",
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"variant": "value",
 				"telem": pipeline(map[string]map[string]any{
 					"valueStream":    {"channel": 7.0},
@@ -158,7 +158,7 @@ var _ = Describe("Config typing", func() {
 				Expect(cfg.RollingAverage).To(HaveValue(BeEquivalentTo(2)))
 			}),
 		Entry("string_display",
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"variant": "string_display",
 				"telem":   pipeline(valueStream),
 			},
@@ -167,7 +167,7 @@ var _ = Describe("Config typing", func() {
 				Expect(ok).To(BeTrue())
 				Expect(cfg.Channel).To(HaveValue(BeEquivalentTo(7)))
 			}),
-		Entry("light", msgpack.EncodedJSON{
+		Entry("light", xjson.Object{
 			"variant": "light",
 			"source": pipeline(map[string]map[string]any{
 				"valueStream": {"channel": 7.0},
@@ -184,7 +184,7 @@ var _ = Describe("Config typing", func() {
 			)
 		}),
 		Entry("state_indicator",
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"variant": "state_indicator",
 				"source":  pipeline(valueStream),
 			},
@@ -193,7 +193,7 @@ var _ = Describe("Config typing", func() {
 				Expect(ok).To(BeTrue())
 				Expect(cfg.Channel).To(HaveValue(BeEquivalentTo(7)))
 			}),
-		Entry("setpoint", msgpack.EncodedJSON{
+		Entry("setpoint", xjson.Object{
 			"variant": "setpoint",
 			"source":  pipeline(valueStream),
 			"sink":    pipeline(setter),
@@ -203,20 +203,20 @@ var _ = Describe("Config typing", func() {
 			Expect(cfg.CommandChannel).To(HaveValue(BeEquivalentTo(8)))
 		}),
 		Entry("button",
-			msgpack.EncodedJSON{"variant": "button", "sink": pipeline(setter)},
+			xjson.Object{"variant": "button", "sink": pipeline(setter)},
 			func(v v9.ElementConfigVariant) {
 				cfg, ok := v.(v9.ButtonElementConfig)
 				Expect(ok).To(BeTrue())
 				Expect(cfg.CommandChannel).To(HaveValue(BeEquivalentTo(8)))
 			}),
 		Entry("input",
-			msgpack.EncodedJSON{"variant": "input", "sink": pipeline(setter)},
+			xjson.Object{"variant": "input", "sink": pipeline(setter)},
 			func(v v9.ElementConfigVariant) {
 				cfg, ok := v.(v9.InputElementConfig)
 				Expect(ok).To(BeTrue())
 				Expect(cfg.CommandChannel).To(HaveValue(BeEquivalentTo(8)))
 			}),
-		Entry("toggle", msgpack.EncodedJSON{
+		Entry("toggle", xjson.Object{
 			"variant": "valve",
 			"source":  pipeline(valueStream),
 			"sink":    pipeline(setter),
@@ -226,7 +226,7 @@ var _ = Describe("Config typing", func() {
 			Expect(cfg.StateChannel).To(HaveValue(BeEquivalentTo(7)))
 			Expect(cfg.CommandChannel).To(HaveValue(BeEquivalentTo(8)))
 		}),
-		Entry("scale", msgpack.EncodedJSON{
+		Entry("scale", xjson.Object{
 			"variant":   "scale",
 			"indicator": map[string]any{"telem": pipeline(valueStream)},
 		}, func(v v9.ElementConfigVariant) {
@@ -235,7 +235,7 @@ var _ = Describe("Config typing", func() {
 			Expect(cfg.Channel).To(HaveValue(BeEquivalentTo(7)))
 			Expect(cfg.RollingAverage).To(HaveValue(BeEquivalentTo(5)))
 		}),
-		Entry("tank", msgpack.EncodedJSON{
+		Entry("tank", xjson.Object{
 			"variant": "tank",
 			"fill":    map[string]any{"telem": pipeline(valueStream)},
 		}, func(v v9.ElementConfigVariant) {
@@ -244,7 +244,7 @@ var _ = Describe("Config typing", func() {
 			Expect(cfg.Channel).To(HaveValue(BeEquivalentTo(7)))
 			Expect(cfg.RollingAverage).To(HaveValue(BeEquivalentTo(5)))
 		}),
-		Entry("value formatting", msgpack.EncodedJSON{
+		Entry("value formatting", xjson.Object{
 			"variant": "value",
 			"telem": pipeline(map[string]map[string]any{
 				"stringifier": {"precision": 4.0, "notation": "scientific"},
@@ -255,7 +255,7 @@ var _ = Describe("Config typing", func() {
 			Expect(cfg.Precision).To(Equal(4.0))
 			Expect(cfg.Notation).To(BeEquivalentTo("scientific"))
 		}),
-		Entry("gauge formatting", msgpack.EncodedJSON{
+		Entry("gauge formatting", xjson.Object{
 			"variant": "gauge",
 			"telem": pipeline(map[string]map[string]any{
 				"stringifier": {"precision": 0.0, "notation": "engineering"},
@@ -266,7 +266,7 @@ var _ = Describe("Config typing", func() {
 			Expect(cfg.Precision).To(BeZero())
 			Expect(cfg.Notation).To(BeEquivalentTo("engineering"))
 		}),
-		Entry("hidden control", msgpack.EncodedJSON{
+		Entry("hidden control", xjson.Object{
 			"variant": "valve",
 			"control": map[string]any{
 				"show":          false,
@@ -281,7 +281,7 @@ var _ = Describe("Config typing", func() {
 			Expect(cfg.Control.ChipHidden).To(BeTrue())
 			Expect(cfg.Control.IndicatorHidden).To(BeTrue())
 		}),
-		Entry("control chip authority", msgpack.EncodedJSON{
+		Entry("control chip authority", xjson.Object{
 			"variant": "valve",
 			"control": map[string]any{
 				"chip": map[string]any{"sink": map[string]any{
@@ -299,7 +299,7 @@ var _ = Describe("Config typing", func() {
 
 	DescribeTable("Should drop a zero channel whatever width msgpack decoded it to",
 		func(ctx SpecContext, zero any) {
-			cfg, ok := typed(ctx, msgpack.EncodedJSON{
+			cfg, ok := typed(ctx, xjson.Object{
 				"variant": "value",
 				"telem": pipeline(map[string]map[string]any{
 					"valueStream": {"channel": zero},
@@ -319,7 +319,7 @@ var _ = Describe("Config typing", func() {
 	It("Should lift a legacy page key into a schematic page reference", func(
 		ctx SpecContext,
 	) {
-		cfg, ok := typed(ctx, msgpack.EncodedJSON{
+		cfg, ok := typed(ctx, xjson.Object{
 			"variant": "offPageReference",
 			"page":    "abc",
 		}).(v9.OffPageReferenceElementConfig)
@@ -328,7 +328,7 @@ var _ = Describe("Config typing", func() {
 	})
 
 	It("Should drop an empty legacy page key", func(ctx SpecContext) {
-		cfg, ok := typed(ctx, msgpack.EncodedJSON{
+		cfg, ok := typed(ctx, xjson.Object{
 			"variant": "offPageReference",
 			"page":    "",
 		}).(v9.OffPageReferenceElementConfig)
@@ -340,7 +340,7 @@ var _ = Describe("Config typing", func() {
 	// color at all, so the theme picks it.
 	DescribeTable("Should drop a stored zero color",
 		func(ctx SpecContext, stored any) {
-			cfg, ok := typed(ctx, msgpack.EncodedJSON{
+			cfg, ok := typed(ctx, xjson.Object{
 				"variant": "valve",
 				"color":   stored,
 			}).(v9.ValveElementConfig)
@@ -357,7 +357,7 @@ var _ = Describe("Config typing", func() {
 	// A zero scale sizes a symbol to nothing, so the schema default of 1 replaces it.
 	DescribeTable("Should fill the default for a stored scale that is not positive",
 		func(ctx SpecContext, stored any) {
-			cfg, ok := typed(ctx, msgpack.EncodedJSON{
+			cfg, ok := typed(ctx, xjson.Object{
 				"variant": "switch",
 				"scale":   stored,
 			}).(v9.SwitchElementConfig)
@@ -371,7 +371,7 @@ var _ = Describe("Config typing", func() {
 	)
 
 	It("Should keep a positive stored scale", func(ctx SpecContext) {
-		cfg, ok := typed(ctx, msgpack.EncodedJSON{
+		cfg, ok := typed(ctx, xjson.Object{
 			"variant": "switch",
 			"scale":   2.5,
 		}).(v9.SwitchElementConfig)
@@ -380,7 +380,7 @@ var _ = Describe("Config typing", func() {
 	})
 
 	It("Should drop a stored zero fill on a button", func(ctx SpecContext) {
-		cfg, ok := typed(ctx, msgpack.EncodedJSON{
+		cfg, ok := typed(ctx, xjson.Object{
 			"variant": "button",
 			"color":   []any{0.0, 0.0, 0.0, 0.0},
 		}).(v9.ButtonElementConfig)
@@ -391,7 +391,7 @@ var _ = Describe("Config typing", func() {
 	It("Should keep the zero fill a released polygon painted as transparent", func(
 		ctx SpecContext,
 	) {
-		cfg, ok := typed(ctx, msgpack.EncodedJSON{
+		cfg, ok := typed(ctx, xjson.Object{
 			"variant":         "polygon",
 			"backgroundColor": []any{0.0, 0.0, 0.0, 0.0},
 		}).(v9.PolygonElementConfig)
@@ -400,7 +400,7 @@ var _ = Describe("Config typing", func() {
 	})
 
 	It("Should keep a chosen color", func(ctx SpecContext) {
-		cfg, ok := typed(ctx, msgpack.EncodedJSON{
+		cfg, ok := typed(ctx, xjson.Object{
 			"variant": "valve",
 			"color":   "#ff000080",
 		}).(v9.ValveElementConfig)
@@ -411,7 +411,7 @@ var _ = Describe("Config typing", func() {
 	})
 
 	It("Should drop zero colors nested in a symbol's indicator", func(ctx SpecContext) {
-		cfg, ok := typed(ctx, msgpack.EncodedJSON{
+		cfg, ok := typed(ctx, xjson.Object{
 			"variant":         "scale",
 			"backgroundColor": []any{0.0, 0.0, 0.0, 0.0},
 			"indicator": map[string]any{
@@ -433,7 +433,7 @@ var _ = Describe("Config typing", func() {
 		)
 		// fields lifts a config and returns its wire fields, so one table covers every
 		// variant.
-		fields := func(ctx SpecContext, raw msgpack.EncodedJSON) msgpack.EncodedJSON {
+		fields := func(ctx SpecContext, raw xjson.Object) xjson.Object {
 			GinkgoHelper()
 			return MustSucceed(v9.ElementConfigFields(v9.ElementConfig{
 				Variant: typed(ctx, raw),
@@ -444,7 +444,7 @@ var _ = Describe("Config typing", func() {
 			func(ctx SpecContext, variant, from string, to ...string) {
 				out := fields(
 					ctx,
-					msgpack.EncodedJSON{"variant": variant, from: "#ff0000"},
+					xjson.Object{"variant": variant, from: "#ff0000"},
 				)
 				Expect(out).ToNot(HaveKey(from))
 				for _, name := range to {
@@ -481,7 +481,7 @@ var _ = Describe("Config typing", func() {
 
 		DescribeTable("Should drop a custom symbol's unpainted color",
 			func(ctx SpecContext, variant string) {
-				Expect(fields(ctx, msgpack.EncodedJSON{
+				Expect(fields(ctx, xjson.Object{
 					"variant": variant,
 					"color":   "#ff0000",
 				})).ToNot(HaveKey("color"))
@@ -493,7 +493,7 @@ var _ = Describe("Config typing", func() {
 		It("Should lift a scale's indicator to the top of its config", func(
 			ctx SpecContext,
 		) {
-			cfg, ok := typed(ctx, msgpack.EncodedJSON{
+			cfg, ok := typed(ctx, xjson.Object{
 				"variant": "scale",
 				"color":   "#ff0000",
 				"indicator": map[string]any{
@@ -517,7 +517,7 @@ var _ = Describe("Config typing", func() {
 		})
 
 		It("Should lift a tank's fill to the top of its config", func(ctx SpecContext) {
-			cfg, ok := typed(ctx, msgpack.EncodedJSON{
+			cfg, ok := typed(ctx, xjson.Object{
 				"variant": "tank",
 				"color":   "#ff0000",
 				"fill": map[string]any{
@@ -544,7 +544,7 @@ var _ = Describe("Config typing", func() {
 		// lift lifts a value config carrying the given legacy redline.
 		lift := func(ctx SpecContext, legacy map[string]any) v9.ValueElementConfig {
 			GinkgoHelper()
-			cfg, ok := typed(ctx, msgpack.EncodedJSON{
+			cfg, ok := typed(ctx, xjson.Object{
 				"variant": "value",
 				"redline": legacy,
 			}).(v9.ValueElementConfig)
@@ -640,7 +640,7 @@ var _ = Describe("Config typing", func() {
 			ctx SpecContext,
 		) {
 			Expect(v9.MigrateSchematic(ctx, v8.Schematic{
-				Configs: map[string]msgpack.EncodedJSON{"n1": {
+				Configs: map[string]xjson.Object{"n1": {
 					"variant": "value",
 					"units":   "bar",
 					"redline": map[string]any{"gradient": "wide"},
@@ -653,7 +653,7 @@ var _ = Describe("Config typing", func() {
 	})
 
 	It("Should drop a stored zero color on an edge", func(ctx SpecContext) {
-		cfg, ok := typed(ctx, msgpack.EncodedJSON{
+		cfg, ok := typed(ctx, xjson.Object{
 			"variant":  "pipe",
 			"color":    []any{0.0, 0.0, 0.0, 0.0},
 			"segments": []any{},
@@ -667,7 +667,7 @@ var _ = Describe("Config typing", func() {
 	It("Should fill schema defaults the stored config never carried", func(
 		ctx SpecContext,
 	) {
-		Expect(typed(ctx, msgpack.EncodedJSON{"variant": "value"})).To(
+		Expect(typed(ctx, xjson.Object{"variant": "value"})).To(
 			Equal(v9.ValueElementConfig{
 				LabeledConfig:    labeled,
 				Level:            "h4",
@@ -682,7 +682,7 @@ var _ = Describe("Config typing", func() {
 	})
 
 	It("Should keep a text box's fixed width", func(ctx SpecContext) {
-		Expect(typed(ctx, msgpack.EncodedJSON{
+		Expect(typed(ctx, xjson.Object{
 			"variant": "textBox",
 			"autoFit": false,
 			"width":   140.0,
@@ -692,42 +692,42 @@ var _ = Describe("Config typing", func() {
 	It("Should keep an off-page reference's single-click navigation", func(
 		ctx SpecContext,
 	) {
-		Expect(typed(ctx, msgpack.EncodedJSON{
+		Expect(typed(ctx, xjson.Object{
 			"variant":     "offPageReference",
 			"dblClickNav": false,
 		})).To(HaveField("DblClickNavDisabled", true))
 	})
 
 	DescribeTable("Should keep a stored zero instead of the schema default",
-		func(ctx SpecContext, raw msgpack.EncodedJSON, field string, zero any) {
+		func(ctx SpecContext, raw xjson.Object, field string, zero any) {
 			Expect(typed(ctx, raw)).To(HaveField(field, zero))
 		},
-		Entry("line end", msgpack.EncodedJSON{
+		Entry("line end", xjson.Object{
 			"variant": "line",
 			"end":     map[string]any{"x": 0.0, "y": 120.0},
 		}, "End.X", 0.0),
-		Entry("gauge upper bound", msgpack.EncodedJSON{
+		Entry("gauge upper bound", xjson.Object{
 			"variant": "gauge",
 			"bounds":  map[string]any{"lower": -100.0, "upper": 0.0},
 		}, "Bounds.Upper", 0.0),
-		Entry("value units", msgpack.EncodedJSON{"variant": "value", "units": ""},
+		Entry("value units", xjson.Object{"variant": "value", "units": ""},
 			"Units", ""),
-		Entry("box stroke width", msgpack.EncodedJSON{
+		Entry("box stroke width", xjson.Object{
 			"variant": "box", "strokeWidth": 0.0,
 		}, "StrokeWidth", 0.0),
-		Entry("box border radius", msgpack.EncodedJSON{
+		Entry("box border radius", xjson.Object{
 			"variant": "box", "borderRadius": 0.0,
 		}, "BorderRadius", 0.0),
-		Entry("text box value", msgpack.EncodedJSON{"variant": "textBox", "value": ""},
+		Entry("text box value", xjson.Object{"variant": "textBox", "value": ""},
 			"Value", ""),
-		Entry("scale precision", msgpack.EncodedJSON{
+		Entry("scale precision", xjson.Object{
 			"variant":   "scale",
 			"indicator": map[string]any{"precision": 0.0},
 		}, "Precision", 0.0),
 	)
 
 	It("Should keep every field a v0.58.2 Console stored", func(ctx SpecContext) {
-		var raw map[string]msgpack.EncodedJSON
+		var raw map[string]xjson.Object
 		Expect(json.Unmarshal(
 			MustSucceed(os.ReadFile("testdata/console_v0_58_2_configs.json")), &raw,
 		)).To(Succeed())
@@ -783,21 +783,21 @@ var _ = Describe("Config typing", func() {
 	})
 
 	It("Should keep the scale of a symbol that draws one", func(ctx SpecContext) {
-		Expect(typed(ctx, msgpack.EncodedJSON{"variant": "valve", "scale": 2.0})).To(
+		Expect(typed(ctx, xjson.Object{"variant": "valve", "scale": 2.0})).To(
 			HaveField("Scale", 2.0),
 		)
 	})
 
 	It("Should drop the scale of a symbol that never draws one", func(ctx SpecContext) {
-		Expect(typed(ctx, msgpack.EncodedJSON{"variant": "value", "scale": 2.0})).To(
-			Equal(typed(ctx, msgpack.EncodedJSON{"variant": "value"})),
+		Expect(typed(ctx, xjson.Object{"variant": "value", "scale": 2.0})).To(
+			Equal(typed(ctx, xjson.Object{"variant": "value"})),
 		)
 	})
 
 	It("Should keep a transparent region in a custom symbol's state overrides", func(
 		ctx SpecContext,
 	) {
-		Expect(typed(ctx, msgpack.EncodedJSON{
+		Expect(typed(ctx, xjson.Object{
 			"variant": "customStatic",
 			"specKey": "spec",
 			"stateOverrides": []any{map[string]any{
@@ -835,7 +835,7 @@ var _ = Describe("MigrateSchematic", func() {
 	It("Should decode every config the union accepts", func(ctx SpecContext) {
 		out := MustSucceed(v9.MigrateSchematic(ctx, v8.Schematic{
 			Nodes:   []v8.Node{{Key: "n1", Position: spatial.XY{X: 1, Y: 2}}},
-			Configs: map[string]msgpack.EncodedJSON{"n1": {"variant": "valve"}},
+			Configs: map[string]xjson.Object{"n1": {"variant": "valve"}},
 		}))
 		Expect(out.Nodes).To(Equal([]v9.Node{
 			{Key: "n1", Position: spatial.XY{X: 1, Y: 2}},
@@ -857,7 +857,7 @@ var _ = Describe("MigrateSchematic", func() {
 		ctx SpecContext,
 	) {
 		Expect(v9.MigrateSchematic(ctx, v8.Schematic{
-			Configs: map[string]msgpack.EncodedJSON{
+			Configs: map[string]xjson.Object{
 				"n1": {"variant": "not-a-symbol"},
 				"n2": {"variant": "valve"},
 			},
@@ -870,7 +870,7 @@ var _ = Describe("MigrateSchematic", func() {
 
 	It("Should name every rejected node in one error", func(ctx SpecContext) {
 		Expect(v9.MigrateSchematic(ctx, v8.Schematic{
-			Configs: map[string]msgpack.EncodedJSON{
+			Configs: map[string]xjson.Object{
 				"n1": {"variant": "not-a-symbol"},
 				"n2": {"variant": "also-not-a-symbol"},
 			},
@@ -882,20 +882,20 @@ var _ = Describe("MigrateSchematic", func() {
 	})
 
 	DescribeTable("Should reject a legacy enabling flag that is not a boolean",
-		func(ctx SpecContext, cfg msgpack.EncodedJSON) {
+		func(ctx SpecContext, cfg xjson.Object) {
 			Expect(v9.MigrateSchematic(ctx, v8.Schematic{
-				Configs: map[string]msgpack.EncodedJSON{"n1": cfg},
+				Configs: map[string]xjson.Object{"n1": cfg},
 			})).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("node n1")),
 			))
 		},
-		Entry("text box", msgpack.EncodedJSON{"variant": "textBox", "autoFit": "no"}),
-		Entry("control", msgpack.EncodedJSON{
+		Entry("text box", xjson.Object{"variant": "textBox", "autoFit": "no"}),
+		Entry("control", xjson.Object{
 			"variant": "valve",
 			"control": map[string]any{"showChip": "no"},
 		}),
-		Entry("tank indicator", msgpack.EncodedJSON{
+		Entry("tank indicator", xjson.Object{
 			"variant": "tank",
 			"fill":    map[string]any{"showFill": "no"},
 		}),
@@ -905,7 +905,7 @@ var _ = Describe("MigrateSchematic", func() {
 		ctx SpecContext,
 	) {
 		Expect(v9.MigrateSchematic(ctx, v8.Schematic{
-			Configs: map[string]msgpack.EncodedJSON{
+			Configs: map[string]xjson.Object{
 				"n1": {"variant": "circle", "radius": "wide"},
 			},
 		})).Error().To(SatisfyAll(
@@ -919,7 +919,7 @@ var _ = Describe("DecodeElementConfig", func() {
 	It("Should decode a payload naming a known variant over its defaults", func() {
 		var valve v9.ValveElementConfig
 		valve.SetDefaults()
-		Expect(MustSucceed(v9.DecodeElementConfig(msgpack.EncodedJSON{
+		Expect(MustSucceed(v9.DecodeElementConfig(xjson.Object{
 			"variant": "valve",
 		}))).To(Equal(v9.ElementConfig{Variant: valve}))
 	})
@@ -934,14 +934,14 @@ var _ = Describe("DecodeElementConfig", func() {
 	})
 
 	It("Should reject a payload carrying no variant", func() {
-		Expect(v9.DecodeElementConfig(msgpack.EncodedJSON{})).Error().To(SatisfyAll(
+		Expect(v9.DecodeElementConfig(xjson.Object{})).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring(`unknown variant ""`)),
 		))
 	})
 
 	It("Should reject a payload naming an unknown variant", func() {
-		Expect(v9.DecodeElementConfig(msgpack.EncodedJSON{
+		Expect(v9.DecodeElementConfig(xjson.Object{
 			"variant": "not-a-symbol",
 		})).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
@@ -958,7 +958,7 @@ var _ = Describe("Migration", func() {
 			Key:   uuid.New(),
 			Name:  "Stored",
 			Nodes: []v8.Node{{Key: "a"}, {Key: "b"}, {Key: "c"}},
-			Configs: map[string]msgpack.EncodedJSON{
+			Configs: map[string]xjson.Object{
 				"a": {"variant": "circle", "radius": "wide"},
 				"b": {"variant": "not-a-symbol"},
 				"c": {"variant": "valve"},
@@ -982,7 +982,7 @@ var _ = Describe("Migration", func() {
 			Where(gorp.MatchKeys[v9.Key, v9.Schematic](seed.Key)).
 			Entry(&got).Exec(ctx, db)).To(Succeed())
 		fresh := MustSucceed(v9.MigrateSchematic(ctx, v8.Schematic{
-			Configs: map[string]msgpack.EncodedJSON{"a": {"variant": "circle"}},
+			Configs: map[string]xjson.Object{"a": {"variant": "circle"}},
 		}))
 		Expect(got.Configs).To(HaveLen(2))
 		Expect(got.Configs["a"]).To(Equal(fresh.Configs["a"]))
@@ -1011,7 +1011,7 @@ var _ = Describe("Migration", func() {
 		stored := v8.Schematic{
 			Key:   uuid.New(),
 			Nodes: []v8.Node{{Key: "s1"}},
-			Configs: map[string]msgpack.EncodedJSON{"s1": {
+			Configs: map[string]xjson.Object{"s1": {
 				"variant":     "scale",
 				"orientation": "left",
 				"dimensions":  map[string]any{"width": 34.0, "height": 160.0},
@@ -1045,7 +1045,7 @@ var _ = Describe("Migration", func() {
 			Key:     uuid.New(),
 			Name:    "Stored",
 			Nodes:   []v7.Node{{Key: "a", Position: spatial.XY{X: 1, Y: 2}}},
-			Configs: map[string]msgpack.EncodedJSON{"a": {"variant": "valve"}},
+			Configs: map[string]xjson.Object{"a": {"variant": "valve"}},
 		}
 		MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[v7.Key, v7.Schematic]{DB: db}))
 		Expect(gorp.NewCreate[v7.Key, v7.Schematic]().
@@ -1095,7 +1095,7 @@ var _ = Describe("ScaleMigration", func() {
 	// scaled builds a stored switch config carrying the given scale.
 	scaled := func(scale float64) v9.ElementConfig {
 		GinkgoHelper()
-		return MustSucceed(v9.DecodeElementConfig(msgpack.EncodedJSON{
+		return MustSucceed(v9.DecodeElementConfig(xjson.Object{
 			"variant": "switch",
 			"scale":   scale,
 		}))

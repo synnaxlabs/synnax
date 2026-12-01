@@ -35,7 +35,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -186,10 +186,10 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext, store func(*kafka.Service) config.Store) {
 				s := store(svc)
 				Expect(s.Version()).To(BeEquivalentTo(1))
-				MustSucceed(s.Normalize(ctx, db, 0, msgpack.EncodedJSON{}))
-				MustSucceed(s.Normalize(ctx, db, 1, msgpack.EncodedJSON{}))
+				MustSucceed(s.Normalize(ctx, db, 0, xjson.Object{}))
+				MustSucceed(s.Normalize(ctx, db, 1, xjson.Object{}))
 				newer := " version 2 is newer than this Core supports (latest: 1)"
-				Expect(s.Normalize(ctx, db, 2, msgpack.EncodedJSON{})).Error().
+				Expect(s.Normalize(ctx, db, 2, xjson.Object{})).Error().
 					To(MatchError(ContainSubstring(s.Type() + newer)))
 			},
 			Entry("read", func(s *kafka.Service) config.Store { return s.Read }),
@@ -207,7 +207,7 @@ var _ = Describe("Service", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return icds.NewWriter(tx).Create(ctx, &ic)
 			})).To(Succeed())
-			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.Read, xjson.Object{
 				"device": "dev-1",
 				"topics": []any{map[string]any{
 					"key":     "t-1",
@@ -234,7 +234,7 @@ var _ = Describe("Service", func() {
 
 		It("Should drop the record shape and channels of a config from before ICDs",
 			func(ctx SpecContext) {
-				key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+				key := MustSucceed(tasks.Create(ctx, svc.Write, xjson.Object{
 					"topic":      "plant",
 					"record_key": "channel_name",
 					"record":     map[string]any{"channel_pointer": "/name"},
@@ -254,14 +254,14 @@ var _ = Describe("Service", func() {
 		It("Should apply scan config schema defaults to absent fields", func(
 			ctx SpecContext,
 		) {
-			key := MustSucceed(tasks.Create(ctx, svc.Scan, msgpack.EncodedJSON{}))
+			key := MustSucceed(tasks.Create(ctx, svc.Scan, xjson.Object{}))
 			data := MustSucceed(svc.Scan.Read(ctx, db, key))
 			Expect(data["rate"]).To(BeNumerically("==", 0.2))
 		})
 
 		It("Should return the read validation error for an invalid start offset",
 			func(ctx SpecContext) {
-				Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+				Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", xjson.Object{
 					"start_offset": "bogus",
 				})).Error().To(MatchError(ContainSubstring("invalid start_offset: bogus")))
 			},
@@ -333,19 +333,19 @@ var _ = Describe("Service", func() {
 			}
 		}
 
-		readConfigOf := func(records ...map[string]any) msgpack.EncodedJSON {
+		readConfigOf := func(records ...map[string]any) xjson.Object {
 			list := make([]any, len(records))
 			for i, r := range records {
 				list[i] = r
 			}
-			return msgpack.EncodedJSON{"topics": []any{map[string]any{
+			return xjson.Object{"topics": []any{map[string]any{
 				"key":     "t-1",
 				"name":    "plant",
 				"records": list,
 			}}}
 		}
 
-		prepare := func(ctx context.Context, cfg msgpack.EncodedJSON) error {
+		prepare := func(ctx context.Context, cfg xjson.Object) error {
 			_, err := svc.Read.Prepare(ctx, db, uuid.New(), "Pump", cfg)
 			return err
 		}
@@ -530,7 +530,7 @@ var _ = Describe("Service", func() {
 						))},
 					}
 				}
-				both := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				both := MustSucceed(tasks.Create(ctx, svc.Read, xjson.Object{
 					"topics": []any{topic("a"), topic("b")},
 				}))
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -607,8 +607,8 @@ var _ = Describe("Service", func() {
 		Describe("Import", func() {
 			// v0 is a v0 read config with one record that reads an index field and a
 			// field into channels, and holds a disabled field.
-			v0 := func(idx, value channel.Channel) msgpack.EncodedJSON {
-				return msgpack.EncodedJSON{
+			v0 := func(idx, value channel.Channel) xjson.Object {
+				return xjson.Object{
 					"topic":        "plant",
 					"start_offset": "earliest",
 					"records": []any{map[string]any{
@@ -694,7 +694,7 @@ var _ = Describe("Service", func() {
 			It("Should leave a v0 config with no record without an ICD",
 				func(ctx SpecContext) {
 					data := MustSucceed(svc.Read.Normalize(
-						ctx, db, 0, msgpack.EncodedJSON{"topic": "plant"},
+						ctx, db, 0, xjson.Object{"topic": "plant"},
 					))
 					MustSucceed(tasks.Create(ctx, svc.Read, data))
 					var found []icd.ICD
@@ -733,7 +733,7 @@ var _ = Describe("Service", func() {
 		})
 
 		// config returns cfg as a stored config, with each zero field absent.
-		config := func(cfg kafka.WriteConfig) msgpack.EncodedJSON {
+		config := func(cfg kafka.WriteConfig) xjson.Object {
 			GinkgoHelper()
 			return toJSON(cfg, json.OmitZeroStructFields(true))
 		}
@@ -819,7 +819,7 @@ var _ = Describe("Service", func() {
 				"Should move the channels of a v0 config into an ICD named after its task",
 				func(ctx SpecContext) {
 					data := MustSucceed(
-						svc.Write.Normalize(ctx, db, 0, msgpack.EncodedJSON{
+						svc.Write.Normalize(ctx, db, 0, xjson.Object{
 							"topic":      "plant",
 							"record_key": "channel_name",
 							"record": map[string]any{
@@ -1010,7 +1010,7 @@ var _ = Describe("Service", func() {
 
 	DescribeTable("Should reject a scan config whose rate the Driver cannot run",
 		func(ctx SpecContext, rate float64, msg string) {
-			Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+			Expect(svc.Scan.Prepare(ctx, db, uuid.New(), "", xjson.Object{
 				"rate": rate,
 			})).Error().To(MatchError(ContainSubstring(msg)))
 		},

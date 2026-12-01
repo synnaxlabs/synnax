@@ -26,7 +26,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -372,7 +372,7 @@ var _ = Describe("List", func() {
 	})
 
 	Describe("Failures", func() {
-		fail := func(ctx SpecContext, args msgpack.EncodedJSON, description string) {
+		fail := func(ctx SpecContext, args xjson.Object, description string) {
 			GinkgoHelper()
 			stat := b.exec(ctx, args)
 			Expect(stat.Variant).To(Equal(status.VariantError))
@@ -384,20 +384,20 @@ var _ = Describe("List", func() {
 		It("Should fail for a relative path", func(ctx SpecContext) {
 			fail(
 				ctx,
-				msgpack.EncodedJSON{"path": "etc"},
+				xjson.Object{"path": "etc"},
 				"etc is not an absolute path.",
 			)
 		})
 
 		It("Should fail for a path where nothing is", func(ctx SpecContext) {
 			path := filepath.Join(dir, "missing")
-			fail(ctx, msgpack.EncodedJSON{"path": path}, path+" does not exist.")
+			fail(ctx, xjson.Object{"path": path}, path+" does not exist.")
 		})
 
 		It("Should fail for a file", func(ctx SpecContext) {
 			path := filepath.Join(dir, "notes.txt")
 			write(path, nil)
-			fail(ctx, msgpack.EncodedJSON{"path": path}, path+" is not a folder.")
+			fail(ctx, xjson.Object{"path": path}, path+" is not a folder.")
 		})
 
 		It("Should fail for a folder that the Core cannot read", func(ctx SpecContext) {
@@ -412,7 +412,7 @@ var _ = Describe("List", func() {
 			DeferCleanup(func() { Expect(os.Chmod(path, 0o700)).To(Succeed()) })
 			fail(
 				ctx,
-				msgpack.EncodedJSON{"path": path},
+				xjson.Object{"path": path},
 				"The Core cannot read "+path+".",
 			)
 		})
@@ -423,7 +423,7 @@ var _ = Describe("List", func() {
 				write(filepath.Join(dir, "notes.txt"), nil)
 				expired, cancel := context.WithDeadline(ctx, time.Now())
 				defer cancel()
-				stat := b.send(ctx, expired, "list", msgpack.EncodedJSON{"path": dir})
+				stat := b.send(ctx, expired, "list", xjson.Object{"path": dir})
 				Expect(stat.Variant).To(Equal(status.VariantError))
 				Expect(stat.Message).To(Equal("Failed to list files"))
 				Expect(stat.Description).
@@ -432,7 +432,7 @@ var _ = Describe("List", func() {
 		)
 
 		It("Should fail for a path that is not a string", func(ctx SpecContext) {
-			fail(ctx, msgpack.EncodedJSON{"path": 12}, "The path must be a string.")
+			fail(ctx, xjson.Object{"path": 12}, "The path must be a string.")
 		})
 	})
 })

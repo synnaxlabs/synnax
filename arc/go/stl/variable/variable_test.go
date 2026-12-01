@@ -18,7 +18,7 @@ import (
 	"github.com/synnaxlabs/arc/stl/variable"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -45,7 +45,7 @@ func registerState(ctx SpecContext) *node.ProgramState {
 			},
 		},
 		Nodes: []graph.Node{{Key: "f"}, {Key: "v"}},
-		Inputs: map[string]msgpack.EncodedJSON{
+		Inputs: map[string]xjson.Object{
 			"f": {"type": "feeder"},
 			"v": {"type": "variable"},
 		},
@@ -85,7 +85,7 @@ func exprReadState(ctx SpecContext) *node.ProgramState {
 			},
 		},
 		Nodes: []graph.Node{{Key: "d"}, {Key: "selsrc"}, {Key: "v"}},
-		Inputs: map[string]msgpack.EncodedJSON{
+		Inputs: map[string]xjson.Object{
 			"d":      {"type": "d"},
 			"selsrc": {"type": "stateful_variable"},
 			"v":      {"type": "variable"},
@@ -394,7 +394,7 @@ var _ = Describe("Variable", func() {
 						},
 					},
 					Nodes: []graph.Node{{Key: "f"}, {Key: "v"}},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"f": {"type": "feeder"},
 						"v": {"type": "variable"},
 					},
@@ -566,7 +566,7 @@ var _ = Describe("Variable", func() {
 						},
 					},
 					Nodes: []graph.Node{{Key: "d"}, {Key: "v"}},
-					Inputs: map[string]msgpack.EncodedJSON{
+					Inputs: map[string]xjson.Object{
 						"d": {"type": "d"},
 						"v": {"type": "variable"},
 					},

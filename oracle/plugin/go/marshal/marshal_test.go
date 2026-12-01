@@ -913,8 +913,8 @@ var _ = Describe("Go Marshal Plugin", func() {
 				`
 					resp := MustGenerate(source, "test", loader, marshalPlugin)
 					ExpectContent(resp, "codec_gen_test.go").ToContain(
-						"Doc: test.Doc(msgpack.EncodedJSON{}),",
-						"Draft: test.Doc(msgpack.EncodedJSON{}),",
+						"Doc: test.Doc(xjson.Object{}),",
+						"Draft: test.Doc(xjson.Object{}),",
 					)
 				},
 			)
@@ -1015,8 +1015,29 @@ var _ = Describe("Go Marshal Plugin", func() {
 					"func (kv *Key) DecodeMsgpack(dec *msgpack.Decoder) error",
 					"xmsgpack.UnmarshalUint64",
 					"func (kv *Key) UnmarshalJSONFrom(dec *jsontext.Decoder) error",
-					"xjson.UnmarshalStringUint64From",
+					"encjson.UnmarshalStringUint64From",
 				)
+			})
+
+			It("Should keep the flex JSON helpers clear of the xjson alias", func() {
+				source := `
+					@go output "core/pkg/test"
+					@pb
+
+					Key uint64 {
+						@go marshal flex
+					}
+
+					Inner struct {
+						task Key
+						meta record
+						@go marshal
+					}
+				`
+				resp := MustGenerate(source, "test", loader, marshalPlugin)
+				content := ExpectContent(resp, "codec.gen.go")
+				content.ToContain(`encjson "github.com/synnaxlabs/x/encoding/json"`)
+				content.ToNotContain(`xjson "github.com/synnaxlabs/x/encoding/json"`)
 			})
 
 			It("Should generate uint32 helpers for uint32 base types", func() {
@@ -1039,7 +1060,7 @@ var _ = Describe("Go Marshal Plugin", func() {
 					"func (kv *Key) DecodeMsgpack(dec *msgpack.Decoder) error",
 					"xmsgpack.UnmarshalUint32",
 					"func (kv *Key) UnmarshalJSONFrom(dec *jsontext.Decoder) error",
-					"xjson.UnmarshalStringUint32From",
+					"encjson.UnmarshalStringUint32From",
 				)
 			})
 		})
@@ -1207,7 +1228,7 @@ var _ = Describe("Go Marshal Plugin", func() {
 				resp := MustGenerate(source, "test", loader, marshalPlugin)
 				ExpectContent(resp, "codec.gen.go").
 					ToPreserveOrder(
-						`"github.com/synnaxlabs/x/encoding/json"`,
+						`encjson "github.com/synnaxlabs/x/encoding/json"`,
 						`"github.com/synnaxlabs/x/encoding/msgpack"`,
 						`"github.com/vmihailenco/msgpack/v5"`,
 					)

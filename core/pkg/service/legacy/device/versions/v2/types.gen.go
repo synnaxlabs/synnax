@@ -16,7 +16,7 @@ import (
 	v1 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v1"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v1"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -52,7 +52,7 @@ type Device struct {
 	Configured bool `json:"configured"`
 	// Properties contains device-specific configuration properties stored as JSON.
 	// Structure varies by device make and model.
-	Properties msgpack.EncodedJSON `json:"properties"`
+	Properties xjson.Object `json:"properties"`
 	// Status is the current operational status of the device.
 	Status *Status `json:"status,omitzero"`
 	// Group is the group the device sits in, if any.

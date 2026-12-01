@@ -32,8 +32,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/sift"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/filter"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -467,7 +467,7 @@ var _ = Describe("Service", func() {
 						Type: pagerduty.AlertTaskType,
 						Rack: svc.Rack.EmbeddedKey,
 						Name: "Alerts",
-						Config: msgpack.EncodedJSON{
+						Config: xjson.Object{
 							"routing_key": s.Base().Key.String(),
 						},
 					}
@@ -644,7 +644,7 @@ var _ = Describe("Service", func() {
 				Type:   sift.ScanTaskType,
 				Rack:   rk,
 				Name:   "Scanner",
-				Config: msgpack.EncodedJSON{"rate": 1},
+				Config: xjson.Object{"rate": 1},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Task.NewWriter(tx).Create(ctx, &t)
@@ -658,7 +658,7 @@ var _ = Describe("Service", func() {
 				Task: t.Key,
 				Type: "test_connection",
 				Key:  "cmd",
-				Args: msgpack.EncodedJSON{"host": "plc"},
+				Args: xjson.Object{"host": "plc"},
 			}
 		})
 		allowGrants := func(ctx SpecContext, u user.User) {
@@ -959,7 +959,7 @@ var _ = Describe("Service", func() {
 				Type: pagerduty.AlertTaskType,
 				Rack: svc.Rack.EmbeddedKey,
 				Name: "Alerts",
-				Config: msgpack.EncodedJSON{
+				Config: xjson.Object{
 					"routing_key": routingKey.Base().Key.String(),
 				},
 			}
@@ -1023,7 +1023,7 @@ var _ = Describe("Service", func() {
 						Make:     "opc",
 						Model:    "OPC UA",
 						Name:     "PLC",
-						Properties: msgpack.EncodedJSON{"connection": map[string]any{
+						Properties: xjson.Object{"connection": map[string]any{
 							"client_certificate": cert.Base().Key.String(),
 						}},
 					}

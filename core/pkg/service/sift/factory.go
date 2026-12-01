@@ -28,8 +28,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/config"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/query"
@@ -274,7 +274,7 @@ func (f *Factory) InitialTasks() []task.Task {
 	return []task.Task{{
 		Name:   scanTaskName,
 		Type:   ScanTaskType,
-		Config: msgpack.EncodedJSON{},
+		Config: xjson.Object{},
 	}}
 }
 

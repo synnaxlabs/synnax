@@ -44,6 +44,7 @@ import (
 	v2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v3"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -89,7 +90,7 @@ var _ = Describe("Migrations", func() {
 				Key:    legacyKey,
 				Name:   "Legacy Task",
 				Type:   pagerduty.AlertTaskType,
-				Config: msgpack.EncodedJSON{"data_saving": false},
+				Config: xjson.Object{"data_saving": false},
 			}
 			Expect(gorp.NewCreate[v1.Key, v1.Task]().
 				Entry(&legacyTask).
@@ -234,7 +235,7 @@ var _ = Describe("Migrations", func() {
 				Key:  v1.Key(uint64(testRack.Key)<<32 | 1),
 				Name: "Stored PD Task",
 				Type: pagerduty.AlertTaskType,
-				Config: msgpack.EncodedJSON{
+				Config: xjson.Object{
 					"routing_key": "rk-stored",
 					"data_saving": false,
 				},
@@ -243,7 +244,7 @@ var _ = Describe("Migrations", func() {
 				Key:  v1.Key(uint64(testRack.Key)<<32 | 2),
 				Name: "Stored Arc Task",
 				Type: "arc",
-				Config: msgpack.EncodedJSON{
+				Config: xjson.Object{
 					"arc_key":        arcModuleKey,
 					"hash":           "abc123",
 					"execution_mode": "HYBRID",
@@ -253,32 +254,32 @@ var _ = Describe("Migrations", func() {
 				Key:    v1.Key(uint64(testRack.Key)<<32 | 3),
 				Name:   "Bogus Task",
 				Type:   "bogus",
-				Config: msgpack.EncodedJSON{"anything": true},
+				Config: xjson.Object{"anything": true},
 			}
 			ljScanTask := v1.Task{
 				Key:    v1.Key(uint64(testRack.Key)<<32 | 5),
 				Name:   "Stored LabJack Scan Task",
 				Type:   "labjack_scan",
-				Config: msgpack.EncodedJSON{},
+				Config: xjson.Object{},
 			}
 			retiredTasks := []v1.Task{
 				{
 					Key:    v1.Key(uint64(testRack.Key)<<32 | 6),
 					Name:   "Stored Sequence Task",
 					Type:   "sequence",
-					Config: msgpack.EncodedJSON{"script": "return 1"},
+					Config: xjson.Object{"script": "return 1"},
 				},
 				{
 					Key:    v1.Key(uint64(testRack.Key)<<32 | 7),
 					Name:   "Stored Heartbeat Task",
 					Type:   "heartbeat",
-					Config: msgpack.EncodedJSON{},
+					Config: xjson.Object{},
 				},
 				{
 					Key:    v1.Key(uint64(testRack.Key)<<32 | 8),
 					Name:   "Stored OPC Scanner Task",
 					Type:   "opcScanner",
-					Config: msgpack.EncodedJSON{},
+					Config: xjson.Object{},
 				},
 			}
 			// A v0-era console row: snake_case from the wire, the device at the
@@ -288,7 +289,7 @@ var _ = Describe("Migrations", func() {
 				Key:  v1.Key(uint64(testRack.Key)<<32 | 9),
 				Name: "Stored NI Analog Read Task",
 				Type: "ni_analog_read",
-				Config: msgpack.EncodedJSON{
+				Config: xjson.Object{
 					"device":      "dev-ni",
 					"sample_rate": float64(100),
 					"stream_rate": float64(10),
@@ -324,7 +325,7 @@ var _ = Describe("Migrations", func() {
 				Key:  v1.Key(uint64(testRack.Key)<<32 | 4),
 				Name: "Stored LabJack Write Task",
 				Type: "labjack_write",
-				Config: msgpack.EncodedJSON{
+				Config: xjson.Object{
 					"device":      "dev-lj",
 					"state_rate":  float64(10),
 					"data_saving": true,

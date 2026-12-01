@@ -14,13 +14,13 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/versions"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v3"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-func entry(dataType string) msgpack.EncodedJSON {
-	return msgpack.EncodedJSON{"channels": []any{map[string]any{
+func entry(dataType string) xjson.Object {
+	return xjson.Object{"channels": []any{map[string]any{
 		"type":      "entry",
 		"key":       "a",
 		"device":    "slave",

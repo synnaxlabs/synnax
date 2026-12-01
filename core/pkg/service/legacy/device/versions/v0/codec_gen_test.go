@@ -23,8 +23,8 @@ import (
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v0"
 	color "github.com/synnaxlabs/x/color/versions/v0"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/orc"
+	xjson "github.com/synnaxlabs/x/json"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
 )
@@ -49,7 +49,7 @@ var _ = Describe("Codec", func() {
 				Model:      "test_5",
 				Name:       "test_6",
 				Configured: true,
-				Properties: msgpack.EncodedJSON{"key_8": "value_8"},
+				Properties: xjson.Object{"key_8": "value_8"},
 				Status: new(status.Status[v0.StatusDetails]{
 					Key:         "test_10",
 					Name:        "test_11",
@@ -81,7 +81,7 @@ var _ = Describe("Codec", func() {
 				Model:      "",
 				Name:       "",
 				Configured: false,
-				Properties: msgpack.EncodedJSON{},
+				Properties: xjson.Object{},
 				Status:     nil,
 				Parent:     nil,
 			}),
@@ -98,7 +98,7 @@ func BenchmarkEncodeDecodeDevice(b *testing.B) {
 		Model:      "test_5",
 		Name:       "test_6",
 		Configured: true,
-		Properties: msgpack.EncodedJSON{"key_8": "value_8"},
+		Properties: xjson.Object{"key_8": "value_8"},
 		Status: new(status.Status[v0.StatusDetails]{
 			Key:         "test_10",
 			Name:        "test_11",
@@ -147,7 +147,7 @@ func FuzzDecodeDevice(f *testing.F) {
 			Model:      "test_5",
 			Name:       "test_6",
 			Configured: true,
-			Properties: msgpack.EncodedJSON{"key_8": "value_8"},
+			Properties: xjson.Object{"key_8": "value_8"},
 			Status: new(status.Status[v0.StatusDetails]{
 				Key:         "test_10",
 				Name:        "test_11",
@@ -186,7 +186,7 @@ func FuzzDecodeDevice(f *testing.F) {
 			Model:      "",
 			Name:       "",
 			Configured: false,
-			Properties: msgpack.EncodedJSON{},
+			Properties: xjson.Object{},
 			Status:     nil,
 			Parent:     nil,
 		}

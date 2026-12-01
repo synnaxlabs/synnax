@@ -31,7 +31,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/address"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
@@ -70,7 +69,7 @@ var _ = Describe("Scan task", func() {
 	// scan configures a scan task that checks its devices 50 times each second.
 	scan := func(ctx context.Context) (driver.Task, task.Task) {
 		GinkgoHelper()
-		t := newTask(ctx, rackKey, mqtt.ScanTaskType, msgpack.EncodedJSON{"rate": 50})
+		t := newTask(ctx, rackKey, mqtt.ScanTaskType, xjson.Object{"rate": 50})
 		return boot(ctx, factory, t), t
 	}
 
@@ -101,7 +100,7 @@ var _ = Describe("Scan task", func() {
 
 	Describe("ConfigureTask", func() {
 		It("Should not handle a task of another integration", func(ctx SpecContext) {
-			t := newTask(ctx, rackKey, "opc_read", msgpack.EncodedJSON{})
+			t := newTask(ctx, rackKey, "opc_read", xjson.Object{})
 			Expect(factory.ConfigureTask(ctx, t, "configure")).Error().
 				To(MatchError(driver.ErrTaskNotHandled))
 		})
@@ -115,7 +114,7 @@ var _ = Describe("Scan task", func() {
 
 		It("Should not start a disabled scan task", func(ctx SpecContext) {
 			t := newTask(
-				ctx, rackKey, mqtt.ScanTaskType, msgpack.EncodedJSON{"disabled": true},
+				ctx, rackKey, mqtt.ScanTaskType, xjson.Object{"disabled": true},
 			)
 			boot(ctx, factory, t)
 			Expect(taskStatus(ctx, t).Details.Running).To(BeFalse())
@@ -124,7 +123,7 @@ var _ = Describe("Scan task", func() {
 		It("Should leave the start of a scan task to its start command",
 			func(ctx SpecContext) {
 				t := newTask(
-					ctx, rackKey, mqtt.ScanTaskType, msgpack.EncodedJSON{"rate": 50},
+					ctx, rackKey, mqtt.ScanTaskType, xjson.Object{"rate": 50},
 				)
 				configure(ctx, factory, t)
 				Expect(taskStatus(ctx, t).Details.Running).To(BeFalse())
@@ -171,7 +170,7 @@ var _ = Describe("Scan task", func() {
 
 		It("Should probe a broker with a client ID of its own", func(ctx SpecContext) {
 			broker := startBroker(0)
-			dev := createBrokerDevice(ctx, rackKey, broker.port, msgpack.EncodedJSON{
+			dev := createBrokerDevice(ctx, rackKey, broker.port, xjson.Object{
 				"client_id": "line-7",
 			})
 			scan(ctx)
@@ -187,7 +186,7 @@ var _ = Describe("Scan task", func() {
 			func(ctx SpecContext) {
 				tlsCfg, caFile := createCerts()
 				broker := startBrokerWith(brokerOptions{tls: tlsCfg})
-				properties := msgpack.EncodedJSON{"secure": true, "ca_file": caFile}
+				properties := xjson.Object{"secure": true, "ca_file": caFile}
 				dev := createBrokerDevice(ctx, rackKey, broker.port, properties)
 				_, data := createIndexed(ctx, telem.Float64T)
 				read := configure(ctx, factory, newTask(
@@ -248,7 +247,7 @@ var _ = Describe("Scan task", func() {
 				dev := createBrokerDevice(ctx, rackKey, broker.port, nil)
 				startRead(ctx, configureRead(ctx, dev))
 				Eventually(broker.clientCount).Should(Equal(1))
-				editDevice(ctx, dev, msgpack.EncodedJSON{
+				editDevice(ctx, dev, xjson.Object{
 					"port": broker.port, "client_id": "line-9",
 				})
 				Eventually(broker.connectedIDs).Should(ContainElement("line-9"))
@@ -261,7 +260,7 @@ var _ = Describe("Scan task", func() {
 				broker := startBroker(0)
 				dev := createBrokerDevice(ctx, rackKey, broker.port, nil)
 				read := configureRead(ctx, dev)
-				editDevice(ctx, dev, msgpack.EncodedJSON{
+				editDevice(ctx, dev, xjson.Object{
 					"port": broker.port, "client_id": "line-9",
 				})
 				startRead(ctx, read)
@@ -281,7 +280,7 @@ var _ = Describe("Scan task", func() {
 					plainEntry("plant/edit", field("v", ch, "")),
 				))
 				read := configure(ctx, factory, t)
-				editDevice(ctx, dev, msgpack.EncodedJSON{"port": 0})
+				editDevice(ctx, dev, xjson.Object{"port": 0})
 				startRead(ctx, read)
 				stat := taskStatus(ctx, t)
 				Expect(stat.Variant).To(Equal(status.VariantError))
@@ -289,7 +288,7 @@ var _ = Describe("Scan task", func() {
 					"invalid broker properties: port: must be 1 to 65535: " +
 						"validation error",
 				))
-				editDevice(ctx, dev, msgpack.EncodedJSON{"port": broker.port})
+				editDevice(ctx, dev, xjson.Object{"port": broker.port})
 				startRead(ctx, read)
 				Eventually(broker.clientCount).Should(Equal(1))
 			},
@@ -303,7 +302,7 @@ var _ = Describe("Scan task", func() {
 				first, second := configureRead(ctx, dev), configureRead(ctx, dev)
 				startRead(ctx, first)
 				Eventually(broker.clientCount).Should(Equal(1))
-				editDevice(ctx, dev, msgpack.EncodedJSON{
+				editDevice(ctx, dev, xjson.Object{
 					"port": broker.port, "client_id": "line-9",
 				})
 				Eventually(broker.connectedIDs).Should(ContainElement("line-9"))
@@ -321,7 +320,7 @@ var _ = Describe("Scan task", func() {
 				startRead(ctx, configureRead(ctx, dev))
 				Eventually(broker.clientCount).Should(Equal(1))
 				scan(ctx)
-				editDevice(ctx, dev, msgpack.EncodedJSON{
+				editDevice(ctx, dev, xjson.Object{
 					"port": broker.port, "cert_file": "/certs/client.crt",
 				})
 				Eventually(func(g Gomega) {
@@ -333,7 +332,7 @@ var _ = Describe("Scan task", func() {
 					))
 				}).Should(Succeed())
 				Expect(broker.connectedIDs()).To(HaveLen(1))
-				editDevice(ctx, dev, msgpack.EncodedJSON{"port": broker.port})
+				editDevice(ctx, dev, xjson.Object{"port": broker.port})
 				Eventually(func() status.Variant {
 					return deviceStatus(ctx, dev).Variant
 				}).Should(Equal(status.VariantSuccess))
@@ -344,7 +343,7 @@ var _ = Describe("Scan task", func() {
 	Describe("Test connection", func() {
 		// test runs a connection test with args on a new scan task and returns the
 		// status that answers it.
-		test := func(ctx context.Context, args msgpack.EncodedJSON) task.Status {
+		test := func(ctx context.Context, args xjson.Object) task.Status {
 			GinkgoHelper()
 			configured, t := scan(ctx)
 			args["location"] = "127.0.0.1"
@@ -356,10 +355,10 @@ var _ = Describe("Scan task", func() {
 		}
 		testConnection := func(
 			ctx context.Context,
-			properties msgpack.EncodedJSON,
+			properties xjson.Object,
 		) task.Status {
 			GinkgoHelper()
-			return test(ctx, msgpack.EncodedJSON{"properties": properties})
+			return test(ctx, xjson.Object{"properties": properties})
 		}
 		expectSuccess := func(stat task.Status) {
 			GinkgoHelper()
@@ -382,7 +381,7 @@ var _ = Describe("Scan task", func() {
 			func(ctx SpecContext) {
 				broker := startBroker(0)
 				expectSuccess(
-					testConnection(ctx, msgpack.EncodedJSON{"port": broker.port}),
+					testConnection(ctx, xjson.Object{"port": broker.port}),
 				)
 				Eventually(broker.clientCount).Should(BeZero())
 			},
@@ -391,13 +390,13 @@ var _ = Describe("Scan task", func() {
 		It("Should report the shared connection of a device with the same settings",
 			func(ctx SpecContext) {
 				broker := startBroker(0)
-				properties := msgpack.EncodedJSON{
+				properties := xjson.Object{
 					"port": broker.port, "client_id": "line-9",
 				}
 				dev := createBrokerDevice(ctx, rackKey, 0, properties)
 				startRead(ctx, configureRead(ctx, dev))
 				Eventually(broker.clientCount).Should(Equal(1))
-				expectSuccess(test(ctx, msgpack.EncodedJSON{
+				expectSuccess(test(ctx, xjson.Object{
 					"device": dev.Key, "properties": properties,
 				}))
 				Expect(broker.connectedIDs()).To(Equal([]string{"line-9"}))
@@ -407,15 +406,15 @@ var _ = Describe("Scan task", func() {
 		It("Should not log in with the client ID of a running task",
 			func(ctx SpecContext) {
 				broker := startBroker(0)
-				properties := msgpack.EncodedJSON{
+				properties := xjson.Object{
 					"port": broker.port, "client_id": "line-9",
 				}
 				dev := createBrokerDevice(ctx, rackKey, 0, properties)
 				startRead(ctx, configureRead(ctx, dev))
 				Eventually(broker.clientCount).Should(Equal(1))
-				stat := test(ctx, msgpack.EncodedJSON{
+				stat := test(ctx, xjson.Object{
 					"device": dev.Key,
-					"properties": msgpack.EncodedJSON{
+					"properties": xjson.Object{
 						"port": broker.port, "client_id": "line-9", "username": "ops",
 					},
 				})
@@ -429,7 +428,7 @@ var _ = Describe("Scan task", func() {
 			broker := startBroker(0)
 			port := broker.port
 			broker.stop()
-			stat := testConnection(ctx, msgpack.EncodedJSON{"port": port})
+			stat := testConnection(ctx, xjson.Object{"port": port})
 			expectFailure(stat, "Failed to reach broker")
 			Expect(stat.Description).To(ContainSubstring("refused"))
 		})
@@ -438,10 +437,10 @@ var _ = Describe("Scan task", func() {
 			broker := startBrokerWith(brokerOptions{
 				username: "operator", password: "valve-7",
 			})
-			expectSuccess(testConnection(ctx, msgpack.EncodedJSON{
+			expectSuccess(testConnection(ctx, xjson.Object{
 				"port": broker.port, "username": "operator", "password": "valve-7",
 			}))
-			stat := testConnection(ctx, msgpack.EncodedJSON{
+			stat := testConnection(ctx, xjson.Object{
 				"port": broker.port, "username": "operator", "password": "wrong",
 			})
 			expectFailure(stat, "Authentication failed")
@@ -453,32 +452,32 @@ var _ = Describe("Scan task", func() {
 
 		Describe("Port and keep-alive", func() {
 			DescribeTable("Should connect to the default port of a broker",
-				func(ctx SpecContext, properties msgpack.EncodedJSON, address string) {
+				func(ctx SpecContext, properties xjson.Object, address string) {
 					stat := testConnection(ctx, properties)
 					expectFailure(stat, "Failed to reach broker")
 					Expect(
 						stat.Description,
 					).To(HavePrefix("Could not reach " + address + ":"))
 				},
-				Entry("a plain broker", msgpack.EncodedJSON{}, "127.0.0.1:1883"),
+				Entry("a plain broker", xjson.Object{}, "127.0.0.1:1883"),
 				Entry("a secure broker",
-					msgpack.EncodedJSON{"secure": true}, "127.0.0.1:8883",
+					xjson.Object{"secure": true}, "127.0.0.1:8883",
 				),
 			)
 
 			DescribeTable("Should send the keep-alive of the properties",
-				func(ctx SpecContext, properties msgpack.EncodedJSON, seconds uint16) {
+				func(ctx SpecContext, properties xjson.Object, seconds uint16) {
 					broker := startBroker(0)
 					properties["port"] = broker.port
 					expectSuccess(testConnection(ctx, properties))
 					Expect(broker.connectedKeepAlives()).To(Equal([]uint16{seconds}))
 				},
-				Entry("no keep-alive", msgpack.EncodedJSON{}, uint16(30)),
+				Entry("no keep-alive", xjson.Object{}, uint16(30)),
 				Entry("a keep-alive of 7 seconds",
-					msgpack.EncodedJSON{"keep_alive": 7}, uint16(7),
+					xjson.Object{"keep_alive": 7}, uint16(7),
 				),
 				Entry("the longest keep-alive",
-					msgpack.EncodedJSON{"keep_alive": 65535}, uint16(65535),
+					xjson.Object{"keep_alive": 65535}, uint16(65535),
 				),
 			)
 		})
@@ -487,7 +486,7 @@ var _ = Describe("Scan task", func() {
 			It("Should verify the broker against a CA file", func(ctx SpecContext) {
 				tlsCfg, caFile := createCerts()
 				broker := startBrokerWith(brokerOptions{tls: tlsCfg})
-				stat := testConnection(ctx, msgpack.EncodedJSON{
+				stat := testConnection(ctx, xjson.Object{
 					"port": broker.port, "secure": true, "ca_file": caFile,
 				})
 				expectSuccess(stat)
@@ -497,7 +496,7 @@ var _ = Describe("Scan task", func() {
 				func(ctx SpecContext) {
 					tlsCfg, _ := createCerts()
 					broker := startBrokerWith(brokerOptions{tls: tlsCfg})
-					stat := testConnection(ctx, msgpack.EncodedJSON{
+					stat := testConnection(ctx, xjson.Object{
 						"port": broker.port, "secure": true,
 					})
 					expectFailure(stat, "Certificate not trusted")
@@ -510,7 +509,7 @@ var _ = Describe("Scan task", func() {
 				func(ctx SpecContext) {
 					tlsCfg, _ := createCerts()
 					broker := startBrokerWith(brokerOptions{tls: tlsCfg})
-					expectSuccess(testConnection(ctx, msgpack.EncodedJSON{
+					expectSuccess(testConnection(ctx, xjson.Object{
 						"port":                 broker.port,
 						"secure":               true,
 						"verification_skipped": true,
@@ -520,7 +519,7 @@ var _ = Describe("Scan task", func() {
 
 			It("Should report a CA file that does not exist", func(ctx SpecContext) {
 				expectError(
-					testConnection(ctx, msgpack.EncodedJSON{
+					testConnection(ctx, xjson.Object{
 						"port": 8883, "secure": true, "ca_file": "/no/such/ca.crt",
 					}),
 					HavePrefix("failed to read the CA file: "),
@@ -529,7 +528,7 @@ var _ = Describe("Scan task", func() {
 		})
 
 		DescribeTable("Should report the end of the command during a stage",
-			func(ctx SpecContext, properties msgpack.EncodedJSON) {
+			func(ctx SpecContext, properties xjson.Object) {
 				properties["port"] = startSilentServer()
 				configured, t := scan(ctx)
 				limited, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
@@ -537,7 +536,7 @@ var _ = Describe("Scan task", func() {
 				Expect(configured.Exec(limited, task.Command{
 					Type: "test_connection",
 					Key:  "test",
-					Args: msgpack.EncodedJSON{
+					Args: xjson.Object{
 						"location": "127.0.0.1", "properties": properties,
 					},
 				})).To(Succeed())
@@ -545,14 +544,14 @@ var _ = Describe("Scan task", func() {
 				Expect(stat.Message).To(Equal("Failed to execute command"))
 				expectError(stat, Equal(context.DeadlineExceeded.Error()))
 			},
-			Entry("the dial", msgpack.EncodedJSON{"secure": true}),
-			Entry("the probe", msgpack.EncodedJSON{}),
+			Entry("the dial", xjson.Object{"secure": true}),
+			Entry("the probe", xjson.Object{}),
 		)
 
 		DescribeTable("Should reject properties that are not valid",
 			func(
 				ctx SpecContext,
-				build func() (msgpack.EncodedJSON, string),
+				build func() (xjson.Object, string),
 			) {
 				properties, message := build()
 				if _, ok := properties["port"]; !ok {
@@ -560,52 +559,52 @@ var _ = Describe("Scan task", func() {
 				}
 				expectError(testConnection(ctx, properties), Equal(message))
 			},
-			Entry("a certificate with no key", func() (msgpack.EncodedJSON, string) {
-				return msgpack.EncodedJSON{"cert_file": "/certs/client.crt"},
+			Entry("a certificate with no key", func() (xjson.Object, string) {
+				return xjson.Object{"cert_file": "/certs/client.crt"},
 					"invalid broker properties: key_file: " +
 						"cert_file and key_file must be set together: validation error"
 			}),
-			Entry("a key with no certificate", func() (msgpack.EncodedJSON, string) {
-				return msgpack.EncodedJSON{"key_file": "/certs/client.key"},
+			Entry("a key with no certificate", func() (xjson.Object, string) {
+				return xjson.Object{"key_file": "/certs/client.key"},
 					"invalid broker properties: key_file: " +
 						"cert_file and key_file must be set together: validation error"
 			}),
-			Entry("a port of zero", func() (msgpack.EncodedJSON, string) {
-				return msgpack.EncodedJSON{"port": 0},
+			Entry("a port of zero", func() (xjson.Object, string) {
+				return xjson.Object{"port": 0},
 					"invalid broker properties: port: must be 1 to 65535: " +
 						"validation error"
 			}),
-			Entry("a port above 65535", func() (msgpack.EncodedJSON, string) {
-				return msgpack.EncodedJSON{"port": 65536},
+			Entry("a port above 65535", func() (xjson.Object, string) {
+				return xjson.Object{"port": 65536},
 					"invalid broker properties: port: must be 1 to 65535: " +
 						"validation error"
 			}),
-			Entry("a keep-alive of zero", func() (msgpack.EncodedJSON, string) {
-				return msgpack.EncodedJSON{"keep_alive": 0},
+			Entry("a keep-alive of zero", func() (xjson.Object, string) {
+				return xjson.Object{"keep_alive": 0},
 					"invalid broker properties: keep_alive: must be 1 to 65535: " +
 						"validation error"
 			}),
-			Entry("a negative keep-alive", func() (msgpack.EncodedJSON, string) {
-				return msgpack.EncodedJSON{"keep_alive": -1},
+			Entry("a negative keep-alive", func() (xjson.Object, string) {
+				return xjson.Object{"keep_alive": -1},
 					"invalid broker properties: keep_alive: must be 1 to 65535: " +
 						"validation error"
 			}),
-			Entry("a keep-alive above 65535", func() (msgpack.EncodedJSON, string) {
-				return msgpack.EncodedJSON{"keep_alive": 65536},
+			Entry("a keep-alive above 65535", func() (xjson.Object, string) {
+				return xjson.Object{"keep_alive": 65536},
 					"invalid broker properties: keep_alive: must be 1 to 65535: " +
 						"validation error"
 			}),
 			Entry("a Sparkplug B host ID that cannot be a topic level",
-				func() (msgpack.EncodedJSON, string) {
-					return msgpack.EncodedJSON{
+				func() (xjson.Object, string) {
+					return xjson.Object{
 						"sparkplug": map[string]any{"host_id": "scada/1"},
 					}, "invalid broker properties: sparkplug.host_id: " +
 						"scada/1 must not hold /, +, or #: validation error"
 				},
 			),
 			Entry("a Sparkplug B group that cannot be a topic level",
-				func() (msgpack.EncodedJSON, string) {
-					return msgpack.EncodedJSON{
+				func() (xjson.Object, string) {
+					return xjson.Object{
 						"sparkplug": map[string]any{
 							"groups": []any{"plant", "l+b"},
 						},
@@ -614,11 +613,11 @@ var _ = Describe("Scan task", func() {
 				},
 			),
 			Entry("a CA file that holds no PEM certificates",
-				func() (msgpack.EncodedJSON, string) {
+				func() (xjson.Object, string) {
 					caFile := filepath.Join(GinkgoT().TempDir(), "ca.crt")
 					Expect(os.WriteFile(caFile, []byte("not a certificate"), 0o600)).
 						To(Succeed())
-					return msgpack.EncodedJSON{"secure": true, "ca_file": caFile},
+					return xjson.Object{"secure": true, "ca_file": caFile},
 						"CA file " + caFile + " holds no PEM certificates: " +
 							"validation error"
 				},
@@ -637,7 +636,7 @@ var _ = Describe("Scan task", func() {
 			dev = createBrokerDevice(ctx, rackKey, broker.port, nil)
 		})
 
-		browse := func(ctx context.Context, args msgpack.EncodedJSON) task.Status {
+		browse := func(ctx context.Context, args xjson.Object) task.Status {
 			GinkgoHelper()
 			args["device"] = dev.Key
 			configured, t := scan(ctx)
@@ -669,7 +668,7 @@ var _ = Describe("Scan task", func() {
 				broker.publish("plant/b", `{"v":2}`, true)
 				broker.publish("plant/a", `{"v":1}`, true)
 				broker.publish("other/c", "3", true)
-				stat := browse(ctx, msgpack.EncodedJSON{
+				stat := browse(ctx, xjson.Object{
 					"filter": "plant/#", "duration": 200,
 				})
 				Expect(stat.Details.Data).To(HaveKeyWithValue("truncated", false))
@@ -697,7 +696,7 @@ var _ = Describe("Scan task", func() {
 		It("Should count the messages of each topic", func(ctx SpecContext) {
 			broker.publish("plant/a", `{"v":1}`, true)
 			publishUntilDone(broker, "plant/b", "ON")
-			stat := browse(ctx, msgpack.EncodedJSON{
+			stat := browse(ctx, xjson.Object{
 				"filter": "plant/#", "duration": 300,
 			})
 			var res struct {
@@ -730,7 +729,7 @@ var _ = Describe("Scan task", func() {
 				for i := range 60 {
 					broker.publish(fmt.Sprintf("plant/%02d", i), body, true)
 				}
-				stat := browse(ctx, msgpack.EncodedJSON{
+				stat := browse(ctx, xjson.Object{
 					"filter": "plant/#", "duration": 3000,
 				})
 				Expect(stat.Variant).To(Equal(status.VariantSuccess))
@@ -756,7 +755,7 @@ var _ = Describe("Scan task", func() {
 				broker.publish("plant/d", "not json", true)
 				broker.publish("plant/e", `{"v": 1, "v": 2}`, true)
 				broker.publish("plant/f", `{"v": 1} {"v": 2}`, true)
-				stat := browse(ctx, msgpack.EncodedJSON{"duration": 200})
+				stat := browse(ctx, xjson.Object{"duration": 200})
 				fields := func(fields ...any) types.GomegaMatcher {
 					return oneShape(HaveKeyWithValue("fields", fields))
 				}
@@ -787,7 +786,7 @@ var _ = Describe("Scan task", func() {
 			func(ctx SpecContext) {
 				broker.publish("plant/a", `{"state": "ON"}`, true)
 				publishUntilDone(broker, "plant/a", `{"state": "OFF"}`)
-				stat := browse(ctx, msgpack.EncodedJSON{"duration": 300})
+				stat := browse(ctx, xjson.Object{"duration": 300})
 				topics, ok := stat.Details.Data["topics"].([]any)
 				Expect(ok).To(BeTrue())
 				Expect(topics[0]).To(oneShape(HaveKeyWithValue("fields", []any{
@@ -807,7 +806,7 @@ var _ = Describe("Scan task", func() {
 			func(ctx SpecContext) {
 				long := strings.Repeat("x", 300)
 				broker.publish("plant/a", `{"text": "`+long+`", "v": 1}`, true)
-				stat := browse(ctx, msgpack.EncodedJSON{"duration": 200})
+				stat := browse(ctx, xjson.Object{"duration": 200})
 				topics, ok := stat.Details.Data["topics"].([]any)
 				Expect(ok).To(BeTrue())
 				topic := topics[0]
@@ -828,7 +827,7 @@ var _ = Describe("Scan task", func() {
 				ms := int64(telem.Now() / telem.MillisecondTS)
 				names[300] = fmt.Sprintf(`"ts": %d`, ms)
 				broker.publish("plant/a", "{"+strings.Join(names, ", ")+"}", true)
-				stat := browse(ctx, msgpack.EncodedJSON{"duration": 200})
+				stat := browse(ctx, xjson.Object{"duration": 200})
 				topics, ok := stat.Details.Data["topics"].([]any)
 				Expect(ok).To(BeTrue())
 				Expect(topics[0]).To(oneShape(SatisfyAll(
@@ -849,7 +848,7 @@ var _ = Describe("Scan task", func() {
 				ms := int64(telem.Now() / telem.MillisecondTS)
 				broker.publish("plant/a", fmt.Sprintf(`{"ts":%d}`, ms), true)
 				publishUntilDone(broker, "plant/a", "offline")
-				stat := browse(ctx, msgpack.EncodedJSON{"duration": 300})
+				stat := browse(ctx, xjson.Object{"duration": 300})
 				topics, ok := stat.Details.Data["topics"].([]any)
 				Expect(ok).To(BeTrue())
 				Expect(topics[0]).To(SatisfyAll(
@@ -868,7 +867,7 @@ var _ = Describe("Scan task", func() {
 					"plant/a",
 					fmt.Sprintf(`{"ts":%d,"v":2}`, ms+1),
 				)
-				stat := browse(ctx, msgpack.EncodedJSON{"duration": 300})
+				stat := browse(ctx, xjson.Object{"duration": 300})
 				topics, ok := stat.Details.Data["topics"].([]any)
 				Expect(ok).To(BeTrue())
 				Expect(topics).To(HaveLen(1))
@@ -899,7 +898,7 @@ var _ = Describe("Scan task", func() {
 					"plant/a",
 					fmt.Sprintf(`{"time":%d,"code":3}`, ms),
 				)
-				stat := browse(ctx, msgpack.EncodedJSON{"duration": 300})
+				stat := browse(ctx, xjson.Object{"duration": 300})
 				topics, ok := stat.Details.Data["topics"].([]any)
 				Expect(ok).To(BeTrue())
 				Expect(topics).To(HaveLen(1))
@@ -939,7 +938,7 @@ var _ = Describe("Scan task", func() {
 			func(ctx SpecContext) {
 				broker.publish("plant/a", `{"id":1,"value":1.5}`, true)
 				publishUntilDone(broker, "plant/a", `{"name":"a","value":"on"}`)
-				stat := browse(ctx, msgpack.EncodedJSON{"duration": 300})
+				stat := browse(ctx, xjson.Object{"duration": 300})
 				topics, ok := stat.Details.Data["topics"].([]any)
 				Expect(ok).To(BeTrue())
 				value := func(t, sample string) types.GomegaMatcher {
@@ -976,7 +975,7 @@ var _ = Describe("Scan task", func() {
 					"plant/a",
 					fmt.Sprintf(`%s,"a":1,"time":%d}`, prefix, ms),
 				)
-				stat := browse(ctx, msgpack.EncodedJSON{"duration": 300})
+				stat := browse(ctx, xjson.Object{"duration": 300})
 				topics, ok := stat.Details.Data["topics"].([]any)
 				Expect(ok).To(BeTrue())
 				sampled := func(n int) OmegaMatcher {
@@ -1006,7 +1005,7 @@ var _ = Describe("Scan task", func() {
 		It("Should give no shapes for a topic whose messages are not JSON",
 			func(ctx SpecContext) {
 				broker.publish("plant/a", "ON", true)
-				stat := browse(ctx, msgpack.EncodedJSON{"duration": 200})
+				stat := browse(ctx, xjson.Object{"duration": 200})
 				topics, ok := stat.Details.Data["topics"].([]any)
 				Expect(ok).To(BeTrue())
 				Expect(topics[0]).To(HaveKeyWithValue("shapes", Equal([]any{})))
@@ -1029,7 +1028,7 @@ var _ = Describe("Scan task", func() {
 					)
 				}
 				publishUntilDone(broker, "plant/a", `{"last":1}`)
-				stat := browse(ctx, msgpack.EncodedJSON{"duration": 1000})
+				stat := browse(ctx, xjson.Object{"duration": 1000})
 				topics, ok := stat.Details.Data["topics"].([]any)
 				Expect(ok).To(BeTrue())
 				// A higher cap in the Inferrer gives five shapes.
@@ -1045,7 +1044,7 @@ var _ = Describe("Scan task", func() {
 		It("Should give no index when no field holds a timestamp",
 			func(ctx SpecContext) {
 				broker.publish("plant/a", `{"time":"soon","v":1}`, true)
-				stat := browse(ctx, msgpack.EncodedJSON{"duration": 200})
+				stat := browse(ctx, xjson.Object{"duration": 200})
 				topics, ok := stat.Details.Data["topics"].([]any)
 				Expect(ok).To(BeTrue())
 				Expect(topics[0]).To(oneShape(SatisfyAll(
@@ -1062,7 +1061,7 @@ var _ = Describe("Scan task", func() {
 			broker.publish("plant/a", "1", true)
 			broker.publish("plant/b", "2", true)
 			broker.publish("plant/c", "3", true)
-			stat := browse(ctx, msgpack.EncodedJSON{"duration": 200, "limit": 2})
+			stat := browse(ctx, xjson.Object{"duration": 200, "limit": 2})
 			Expect(stat.Details.Data).To(HaveKeyWithValue("truncated", true))
 			Expect(stat.Details.Data["topics"]).To(HaveLen(2))
 		})
@@ -1071,7 +1070,7 @@ var _ = Describe("Scan task", func() {
 			func(ctx SpecContext) {
 				broker.publish("plant/long", strings.Repeat("é", 200), true)
 				broker.publish("plant/binary", "\xff\xfe\x00", true)
-				stat := browse(ctx, msgpack.EncodedJSON{"duration": 200})
+				stat := browse(ctx, xjson.Object{"duration": 200})
 				topics, ok := stat.Details.Data["topics"].([]any)
 				Expect(ok).To(BeTrue())
 				Expect(topics).To(HaveLen(2))
@@ -1084,7 +1083,7 @@ var _ = Describe("Scan task", func() {
 		)
 
 		It("Should leave the broker when the browse ends", func(ctx SpecContext) {
-			browse(ctx, msgpack.EncodedJSON{"duration": 50})
+			browse(ctx, xjson.Object{"duration": 50})
 			Eventually(broker.clientCount).Should(BeZero())
 		})
 
@@ -1098,7 +1097,7 @@ var _ = Describe("Scan task", func() {
 			configured, t := scan(ctx)
 			stat := answer(ctx, configured, t, task.Command{
 				Type: "browse", Key: "browse",
-				Args: msgpack.EncodedJSON{
+				Args: xjson.Object{
 					"device": dev.Key, "filter": "plant/#", "duration": 50,
 				},
 			})
@@ -1112,7 +1111,7 @@ var _ = Describe("Scan task", func() {
 			configured, t := scan(ctx)
 			stat := answer(ctx, configured, t, task.Command{
 				Type: "browse", Key: "browse",
-				Args: msgpack.EncodedJSON{"device": "missing"},
+				Args: xjson.Object{"device": "missing"},
 			})
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Description).To(Equal(
@@ -1128,7 +1127,7 @@ var _ = Describe("Scan task", func() {
 			ctx context.Context,
 			dev device.Device,
 			cmdType string,
-			args msgpack.EncodedJSON,
+			args xjson.Object,
 		) task.Status {
 			GinkgoHelper()
 			args["device"] = dev.Key
@@ -1151,7 +1150,7 @@ var _ = Describe("Scan task", func() {
 		}
 
 		DescribeTable("Should report a broker that it cannot reach",
-			func(ctx SpecContext, cmdType string, args msgpack.EncodedJSON) {
+			func(ctx SpecContext, cmdType string, args xjson.Object) {
 				broker := startBroker(0)
 				dev := createBrokerDevice(ctx, rackKey, broker.port, nil)
 				broker.stop()
@@ -1166,16 +1165,16 @@ var _ = Describe("Scan task", func() {
 					),
 				)
 			},
-			Entry("a browse", "browse", msgpack.EncodedJSON{}),
-			Entry("a sample", "sample", msgpack.EncodedJSON{
+			Entry("a browse", "browse", xjson.Object{}),
+			Entry("a sample", "sample", xjson.Object{
 				"topics": []string{"plant/a"},
 			}),
 			Entry("a browse of Sparkplug B nodes",
-				"browse_sparkplug", msgpack.EncodedJSON{},
+				"browse_sparkplug", xjson.Object{},
 			),
 			Entry("a browse of Sparkplug B tags",
 				"browse_sparkplug",
-				msgpack.EncodedJSON{"group": "plant", "edge_node": "line-1"},
+				xjson.Object{"group": "plant", "edge_node": "line-1"},
 			),
 		)
 
@@ -1183,14 +1182,14 @@ var _ = Describe("Scan task", func() {
 			func(
 				ctx SpecContext,
 				options func() brokerOptions,
-				properties msgpack.EncodedJSON,
+				properties xjson.Object,
 				message string,
 				description types.GomegaMatcher,
 			) {
 				broker := startBrokerWith(options())
 				dev := createBrokerDevice(ctx, rackKey, broker.port, properties)
 				expectReply(
-					command(ctx, dev, "browse", msgpack.EncodedJSON{}),
+					command(ctx, dev, "browse", xjson.Object{}),
 					message,
 					description,
 				)
@@ -1199,7 +1198,7 @@ var _ = Describe("Scan task", func() {
 				func() brokerOptions {
 					return brokerOptions{username: "operator", password: "valve-7"}
 				},
-				msgpack.EncodedJSON{"username": "operator", "password": "wrong"},
+				xjson.Object{"username": "operator", "password": "wrong"},
 				"Authentication failed",
 				Equal("the broker rejected the username or password: not Authorized. "+
 					"Check the username and the password."),
@@ -1208,7 +1207,7 @@ var _ = Describe("Scan task", func() {
 				func() brokerOptions {
 					return brokerOptions{refusal: packets.ErrClientIdentifierNotValid}
 				},
-				msgpack.EncodedJSON{},
+				xjson.Object{},
 				"Client ID rejected",
 				SatisfyAll(
 					HavePrefix("the broker rejected the client ID: "),
@@ -1219,7 +1218,7 @@ var _ = Describe("Scan task", func() {
 				func() brokerOptions {
 					return brokerOptions{refusal: packets.ErrServerUnavailable}
 				},
-				msgpack.EncodedJSON{},
+				xjson.Object{},
 				"Broker not available",
 				SatisfyAll(
 					HavePrefix("the broker is not available: "),
@@ -1232,7 +1231,7 @@ var _ = Describe("Scan task", func() {
 					tlsCfg, _ := createCerts()
 					return brokerOptions{tls: tlsCfg}
 				},
-				msgpack.EncodedJSON{},
+				xjson.Object{},
 				"Failed to connect",
 				HaveSuffix(
 					". Check that the TLS setting matches the port of the broker.",
@@ -1240,7 +1239,7 @@ var _ = Describe("Scan task", func() {
 			),
 			Entry("a TLS connection to a plain broker",
 				func() brokerOptions { return brokerOptions{} },
-				msgpack.EncodedJSON{"secure": true},
+				xjson.Object{"secure": true},
 				"TLS handshake failed",
 				HaveSuffix(". Check that this port of the server uses TLS."),
 			),
@@ -1252,7 +1251,7 @@ var _ = Describe("Scan task", func() {
 				ctx,
 				rackKey,
 				startSilentServer(),
-				msgpack.EncodedJSON{
+				xjson.Object{
 					"secure": true,
 				},
 			)
@@ -1262,7 +1261,7 @@ var _ = Describe("Scan task", func() {
 			Expect(configured.Exec(limited, task.Command{
 				Type: "browse",
 				Key:  "browse",
-				Args: msgpack.EncodedJSON{"device": dev.Key, "duration": 50},
+				Args: xjson.Object{"device": dev.Key, "duration": 50},
 			})).To(Succeed())
 			expectReply(
 				answered(ctx, t, "browse"),
@@ -1274,23 +1273,23 @@ var _ = Describe("Scan task", func() {
 		DescribeTable("Should report broker settings that are not valid",
 			func(
 				ctx SpecContext,
-				properties msgpack.EncodedJSON,
+				properties xjson.Object,
 				description types.GomegaMatcher,
 			) {
 				dev := createBrokerDevice(ctx, rackKey, 0, properties)
 				expectReply(
-					command(ctx, dev, "browse", msgpack.EncodedJSON{}),
+					command(ctx, dev, "browse", xjson.Object{}),
 					"Invalid broker settings",
 					description,
 				)
 			},
 			Entry("a port of zero",
-				msgpack.EncodedJSON{"port": 0},
+				xjson.Object{"port": 0},
 				Equal("invalid broker properties: port: must be 1 to 65535. "+
 					"Edit the broker settings."),
 			),
 			Entry("a CA file that does not exist",
-				msgpack.EncodedJSON{
+				xjson.Object{
 					"port": 8883, "secure": true, "ca_file": "/no/such/ca.crt",
 				},
 				SatisfyAll(
@@ -1327,7 +1326,7 @@ var _ = Describe("Scan task", func() {
 
 		// sample runs a sample with args on a new scan task and returns the data that
 		// answers it.
-		sample := func(ctx context.Context, args msgpack.EncodedJSON) sampled {
+		sample := func(ctx context.Context, args xjson.Object) sampled {
 			GinkgoHelper()
 			args["device"] = dev.Key
 			configured, t := scan(ctx)
@@ -1346,7 +1345,7 @@ var _ = Describe("Scan task", func() {
 				broker.publish(topic, fmt.Sprintf(`{"value":1.5,"time":%d}`, now), true)
 			}
 			start := time.Now()
-			res := sample(ctx, msgpack.EncodedJSON{
+			res := sample(ctx, xjson.Object{
 				"topics": []string{"rig/1/temp", "rig/2/temp"},
 				"count":  1,
 			})
@@ -1368,7 +1367,7 @@ var _ = Describe("Scan task", func() {
 				broker.publish("plant/binary", "\xff\xfe", true)
 				broker.publish("plant/json", `{"v":1}`, true)
 				broker.publish("plant/text", "open", true)
-				res := sample(ctx, msgpack.EncodedJSON{
+				res := sample(ctx, xjson.Object{
 					"topics": []string{"plant/binary", "plant/json", "plant/text"},
 					"count":  1,
 				})
@@ -1391,7 +1390,7 @@ var _ = Describe("Scan task", func() {
 		It("Should keep at most the count of each topic of a wildcard",
 			func(ctx SpecContext) {
 				publishUntilDone(broker, "line/a", `{"v":1}`)
-				res := sample(ctx, msgpack.EncodedJSON{
+				res := sample(ctx, xjson.Object{
 					"topics": []string{"line/#"}, "count": 3, "duration": 300,
 				})
 				Expect(res.Topics).To(HaveLen(1))
@@ -1404,7 +1403,7 @@ var _ = Describe("Scan task", func() {
 				for i := range 501 {
 					broker.publish(fmt.Sprintf("many/%03d", i), "1", true)
 				}
-				res := sample(ctx, msgpack.EncodedJSON{
+				res := sample(ctx, xjson.Object{
 					"topics": []string{"many/#"}, "count": 1, "duration": 500,
 				})
 				Expect(res.Truncated).To(BeTrue())
@@ -1422,7 +1421,7 @@ var _ = Describe("Scan task", func() {
 						true,
 					)
 				}
-				res := sample(ctx, msgpack.EncodedJSON{
+				res := sample(ctx, xjson.Object{
 					"topics": []string{"big/#"}, "count": 1, "duration": 500,
 				})
 				Expect(res.Truncated).To(BeTrue())
@@ -1441,7 +1440,7 @@ var _ = Describe("Scan task", func() {
 			configured, t := scan(ctx)
 			stat := answer(ctx, configured, t, task.Command{
 				Type: "sample", Key: "sample",
-				Args: msgpack.EncodedJSON{"device": dev.Key},
+				Args: xjson.Object{"device": dev.Key},
 			})
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(
@@ -1453,7 +1452,7 @@ var _ = Describe("Scan task", func() {
 			configured, t := scan(ctx)
 			stat := answer(ctx, configured, t, task.Command{
 				Type: "sample", Key: "sample",
-				Args: msgpack.EncodedJSON{
+				Args: xjson.Object{
 					"device": dev.Key,
 					"topics": []any{"plant/temp", "plant/temp"},
 				},

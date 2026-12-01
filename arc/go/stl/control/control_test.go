@@ -22,7 +22,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -37,7 +37,7 @@ var _ = Describe("Control", func() {
 	// consts, compiled from a graph program (covering the graph -> State path).
 	constConfig := func(ctx context.Context, value uint8, channel uint32) node.Config {
 		return GraphConfig(ctx, NewGraphRoot(nil), "set_authority",
-			msgpack.EncodedJSON{"value": value, "channel": channel})
+			xjson.Object{"value": value, "channel": channel})
 	}
 	// nextCtx builds a node context whose marks are no-ops.
 	nextCtx := func(ctx context.Context) node.Context {
@@ -52,7 +52,7 @@ var _ = Describe("Control", func() {
 		It("Should create factory with state", func(ctx SpecContext) {
 			g := graph.Graph{
 				Nodes: []graph.Node{{Key: "set_auth"}},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"set_auth": {"type": "set_authority"},
 				},
 				Functions: []ir.Function{{Key: "set_authority"}},
@@ -74,7 +74,7 @@ var _ = Describe("Control", func() {
 		BeforeEach(func(ctx SpecContext) {
 			g := graph.Graph{
 				Nodes: []graph.Node{{Key: "set_auth"}},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"set_auth": {"type": "set_authority"},
 				},
 				Functions: []ir.Function{{Key: "set_authority"}},

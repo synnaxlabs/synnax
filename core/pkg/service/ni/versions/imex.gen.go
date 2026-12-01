@@ -18,7 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ni/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/versions/v4"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // Latest is the portable schema version stamped on exported bodies of every type in
@@ -37,7 +37,7 @@ var AnalogReadConfigLadder = imex.Ladder[AnalogReadConfig]{
 func decodeAnalogReadConfig(
 	ctx context.Context,
 	version imex.Version,
-	data msgpack.EncodedJSON,
+	data xjson.Object,
 ) (AnalogReadConfig, error) {
 	switch version {
 	case v2.Version:
@@ -81,7 +81,7 @@ var CounterReadConfigLadder = imex.Ladder[CounterReadConfig]{
 func decodeCounterReadConfig(
 	ctx context.Context,
 	version imex.Version,
-	data msgpack.EncodedJSON,
+	data xjson.Object,
 ) (CounterReadConfig, error) {
 	switch version {
 	case v2.Version:
@@ -125,7 +125,7 @@ var AnalogWriteConfigLadder = imex.Ladder[AnalogWriteConfig]{
 func decodeAnalogWriteConfig(
 	ctx context.Context,
 	version imex.Version,
-	data msgpack.EncodedJSON,
+	data xjson.Object,
 ) (AnalogWriteConfig, error) {
 	switch version {
 	case v2.Version:
@@ -169,7 +169,7 @@ var DigitalReadConfigLadder = imex.Ladder[DigitalReadConfig]{
 func decodeDigitalReadConfig(
 	ctx context.Context,
 	version imex.Version,
-	data msgpack.EncodedJSON,
+	data xjson.Object,
 ) (DigitalReadConfig, error) {
 	switch version {
 	case v2.Version:
@@ -213,7 +213,7 @@ var DigitalWriteConfigLadder = imex.Ladder[DigitalWriteConfig]{
 func decodeDigitalWriteConfig(
 	ctx context.Context,
 	version imex.Version,
-	data msgpack.EncodedJSON,
+	data xjson.Object,
 ) (DigitalWriteConfig, error) {
 	switch version {
 	case v2.Version:
@@ -257,7 +257,7 @@ var ScanConfigLadder = imex.Ladder[ScanConfig]{
 func decodeScanConfig(
 	ctx context.Context,
 	version imex.Version,
-	data msgpack.EncodedJSON,
+	data xjson.Object,
 ) (ScanConfig, error) {
 	switch version {
 	case v2.Version:

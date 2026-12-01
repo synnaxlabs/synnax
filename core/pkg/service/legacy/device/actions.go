@@ -17,7 +17,7 @@ import (
 
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/patch"
 )
 
@@ -56,12 +56,12 @@ func (p SetRackPayload) Handle(d Device) (Device, error) {
 // document is the part of a device that path actions edit: its name, model, location,
 // configured flag, properties, and group.
 type document struct {
-	Name       string              `json:"name"`
-	Model      string              `json:"model"`
-	Location   string              `json:"location"`
-	Configured bool                `json:"configured"`
-	Properties msgpack.EncodedJSON `json:"properties"`
-	Group      *group.Key          `json:"group,omitzero"`
+	Name       string       `json:"name"`
+	Model      string       `json:"model"`
+	Location   string       `json:"location"`
+	Configured bool         `json:"configured"`
+	Properties xjson.Object `json:"properties"`
+	Group      *group.Key   `json:"group,omitzero"`
 }
 
 const propertiesField = "properties"

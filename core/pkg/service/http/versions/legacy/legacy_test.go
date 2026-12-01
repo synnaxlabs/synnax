@@ -13,12 +13,12 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/http/versions/legacy"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 var _ = Describe("Read", func() {
 	It("Should convert v0 records to lists and flip fields", func() {
-		in := msgpack.EncodedJSON{
+		in := xjson.Object{
 			"endpoints": []any{map[string]any{
 				"headers":     map[string]any{"Accept": "application/json"},
 				"queryParams": map[string]any{"limit": "10"},
@@ -28,7 +28,7 @@ var _ = Describe("Read", func() {
 				}},
 			}},
 		}
-		Expect(legacy.Read.Apply(in)).To(Equal(msgpack.EncodedJSON{
+		Expect(legacy.Read.Apply(in)).To(Equal(xjson.Object{
 			"endpoints": []any{map[string]any{
 				"headers": []any{map[string]any{
 					"name": "Accept", "value": "application/json",
@@ -47,12 +47,12 @@ var _ = Describe("Read", func() {
 	})
 
 	It("Should rename the released timestamp format", func() {
-		in := msgpack.EncodedJSON{
+		in := xjson.Object{
 			"endpoints": []any{map[string]any{
 				"fields": []any{map[string]any{"timestampFormat": "unix_ms"}},
 			}},
 		}
-		Expect(legacy.Read.Apply(in)).To(Equal(msgpack.EncodedJSON{
+		Expect(legacy.Read.Apply(in)).To(Equal(xjson.Object{
 			"endpoints": []any{map[string]any{
 				"fields": []any{map[string]any{"time_format": "unix_ms"}},
 			}},
@@ -60,12 +60,12 @@ var _ = Describe("Read", func() {
 	})
 
 	It("Should keep a canonical time format unchanged", func() {
-		in := msgpack.EncodedJSON{
+		in := xjson.Object{
 			"endpoints": []any{map[string]any{
 				"fields": []any{map[string]any{"time_format": "iso8601"}},
 			}},
 		}
-		Expect(legacy.Read.Apply(in)).To(Equal(msgpack.EncodedJSON{
+		Expect(legacy.Read.Apply(in)).To(Equal(xjson.Object{
 			"endpoints": []any{map[string]any{
 				"fields": []any{map[string]any{"time_format": "iso8601"}},
 			}},
@@ -73,12 +73,12 @@ var _ = Describe("Read", func() {
 	})
 
 	It("Should keep record keys that look like camelCase as data", func() {
-		in := msgpack.EncodedJSON{
+		in := xjson.Object{
 			"endpoints": []any{map[string]any{
 				"headers": map[string]any{"xApiKey": "secret"},
 			}},
 		}
-		Expect(legacy.Read.Apply(in)).To(Equal(msgpack.EncodedJSON{
+		Expect(legacy.Read.Apply(in)).To(Equal(xjson.Object{
 			"endpoints": []any{map[string]any{
 				"headers": []any{map[string]any{
 					"name": "xApiKey", "value": "secret",
@@ -90,13 +90,13 @@ var _ = Describe("Read", func() {
 
 var _ = Describe("Write", func() {
 	It("Should flip v0 endpoints and convert records", func() {
-		in := msgpack.EncodedJSON{
+		in := xjson.Object{
 			"endpoints": []any{map[string]any{
 				"enabled":     true,
 				"queryParams": map[string]any{"limit": "10"},
 			}},
 		}
-		Expect(legacy.Write.Apply(in)).To(Equal(msgpack.EncodedJSON{
+		Expect(legacy.Write.Apply(in)).To(Equal(xjson.Object{
 			"endpoints": []any{map[string]any{
 				"disabled": false,
 				"query_params": []any{map[string]any{

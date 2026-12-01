@@ -454,8 +454,8 @@ var _ = Describe("Go PB Plugin", func() {
 						ToContain(
 							"overridesVal, err := recordsToPB(r.Overrides)",
 							"r.Overrides = recordsFromPB(pb.Overrides)",
-							"func recordsToPB(rs []msgpack.EncodedJSON) ([]*structpb.Struct, error)",
-							"func recordsFromPB(pbs []*structpb.Struct) []msgpack.EncodedJSON",
+							"func recordsToPB(rs []xjson.Object) ([]*structpb.Struct, error)",
+							"func recordsFromPB(pbs []*structpb.Struct) []xjson.Object",
 						)
 				},
 			)
@@ -2273,8 +2273,8 @@ var _ = Describe("Go PB Plugin", func() {
 						ToContain("pb.Bags = make(map[uint32]*structpb.Struct").
 						ToContain("converted, err := structpb.NewStruct(v)").
 						ToContain("pb.Bags[k] = converted").
-						ToContain("r.Bags = make(map[uint32]msgpack.EncodedJSON").
-						ToContain("r.Bags[k] = msgpack.EncodedJSON(v.AsMap())")
+						ToContain("r.Bags = make(map[uint32]xjson.Object").
+						ToContain("r.Bags[k] = xjson.Object(v.AsMap())")
 				},
 			)
 		})

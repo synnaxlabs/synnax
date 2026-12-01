@@ -24,7 +24,7 @@ import (
 	v1 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v1"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	color "github.com/synnaxlabs/x/color/versions/v0"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -68,7 +68,7 @@ var _ = Describe("MigrateDevice", func() {
 				Model:      "T7",
 				Name:       "Direct",
 				Configured: true,
-				Properties: msgpack.EncodedJSON{"serial": "T7-001"},
+				Properties: xjson.Object{"serial": "T7-001"},
 				Status:     &v0.Status{Name: "connected", Variant: "success"},
 				Parent:     &resource.ID{Type: "device", Key: "DEV-PARENT"},
 			})
@@ -81,7 +81,7 @@ var _ = Describe("MigrateDevice", func() {
 			Expect(migrated.Configured).To(BeTrue())
 			Expect(
 				migrated.Properties,
-			).To(Equal(msgpack.EncodedJSON{"serial": "T7-001"}))
+			).To(Equal(xjson.Object{"serial": "T7-001"}))
 			Expect(migrated.Status).To(BeNil())
 			Expect(migrated.Parent).To(BeNil())
 		},
@@ -96,7 +96,7 @@ var _ = Describe("MigrateDevice", func() {
 			Model:      "T7",
 			Name:       "Seed Device",
 			Configured: true,
-			Properties: msgpack.EncodedJSON{"sample_rate": float64(1000)},
+			Properties: xjson.Object{"sample_rate": float64(1000)},
 		}
 		got := migrateSeed(ctx, seed)
 		Expect(got.Key).To(Equal(seed.Key))
@@ -123,7 +123,7 @@ var _ = Describe("MigrateDevice", func() {
 				Model:      "cDAQ-9189",
 				Name:       "Loaded Device",
 				Configured: true,
-				Properties: msgpack.EncodedJSON{"slot": float64(3)},
+				Properties: xjson.Object{"slot": float64(3)},
 				Status: &v0.Status{
 					Key:         "device:" + key,
 					Name:        "configured",
@@ -170,9 +170,9 @@ var _ = Describe("HTTPHealthCheckMigration", func() {
 		return got
 	}
 	// The properties a v0.53.0 Console stored for an HTTP device.
-	v053Properties := func() msgpack.EncodedJSON {
+	v053Properties := func() xjson.Object {
 		GinkgoHelper()
-		var p msgpack.EncodedJSON
+		var p xjson.Object
 		Expect(json.Unmarshal([]byte(`{
 			"max_concurrent_requests": 6, "write": {}, "timeout_ms": 100,
 			"secure": false, "read": {}, "version": 1, "verify_ssl": true,

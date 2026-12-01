@@ -21,7 +21,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -44,7 +44,7 @@ var _ = Describe("Constant", func() {
 			factory = constant.NewHost()
 			g := graph.Graph{
 				Nodes: []graph.Node{{Key: "const"}},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"const": {"type": "constant"},
 				},
 				Functions: []ir.Function{{
@@ -129,7 +129,7 @@ var _ = Describe("Constant", func() {
 			factory = constant.NewHost()
 			g := graph.Graph{
 				Nodes: []graph.Node{{Key: "const"}},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"const": {"type": "constant"},
 				},
 				Functions: []ir.Function{{
@@ -291,7 +291,7 @@ var _ = Describe("Constant", func() {
 					{Key: "const"},
 					{Key: "sink"},
 				},
-				Inputs: map[string]msgpack.EncodedJSON{
+				Inputs: map[string]xjson.Object{
 					"const": {"type": "constant"},
 					"sink":  {"type": "sink"},
 				},

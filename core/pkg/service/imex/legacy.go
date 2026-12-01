@@ -12,8 +12,8 @@ package imex
 import (
 	"strings"
 
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -24,7 +24,7 @@ import (
 // Import-only: the legacy chain decodes an unrecognized body to an empty resource, so a
 // misrouted file would otherwise import as a blank one. The test is key presence, so a
 // genuinely empty resource still passes.
-func RequireFields(body msgpack.EncodedJSON, resource string, fields ...string) error {
+func RequireFields(body xjson.Object, resource string, fields ...string) error {
 	for _, f := range fields {
 		if !hasPath(body, f) {
 			return validate.PathedError(
@@ -61,7 +61,7 @@ func hasPath(body map[string]any, path string) bool {
 // PeekVersion extracts the Version stamped inside an opaque legacy data blob. A nil
 // blob and a blob without a version field both report version 0, so callers dispatch
 // them to the earliest legacy shape. resource names the blob in errors ("log data").
-func PeekVersion(blob msgpack.EncodedJSON, resource string) (Version, error) {
+func PeekVersion(blob xjson.Object, resource string) (Version, error) {
 	if blob == nil {
 		return 0, nil
 	}
@@ -77,7 +77,7 @@ func PeekVersion(blob msgpack.EncodedJSON, resource string) (Version, error) {
 // DecodeBlob unmarshals blob as T, treating a nil blob as a zero T so empty entries
 // round-trip without erroring. resource and v name the blob in errors ("log data").
 func DecodeBlob[T any](
-	blob msgpack.EncodedJSON,
+	blob xjson.Object,
 	resource string,
 	v Version,
 ) (T, error) {

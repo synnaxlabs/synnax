@@ -16,7 +16,7 @@ package v6
 
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 )
 
@@ -61,5 +61,5 @@ type Data struct {
 	// Edges are the schematic edges.
 	Edges []Edge `json:"edges" msgpack:"edges"`
 	// Configs holds per-symbol configuration keyed by node key.
-	Configs map[string]msgpack.EncodedJSON `json:"configs" msgpack:"configs"`
+	Configs map[string]xjson.Object `json:"configs" msgpack:"configs"`
 }

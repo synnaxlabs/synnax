@@ -14,14 +14,14 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v2"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 var _ = Describe("KafkaSecureMigration", func() {
 	DescribeTable("Should migrate the properties",
-		func(ctx SpecContext, deviceMake string, stored, want msgpack.EncodedJSON) {
+		func(ctx SpecContext, deviceMake string, stored, want xjson.Object) {
 			db := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(db.Run)
 			d := v2.Device{Key: "cluster", Make: deviceMake, Properties: stored}
@@ -41,26 +41,26 @@ var _ = Describe("KafkaSecureMigration", func() {
 		Entry(
 			"of a cluster that uses TLS",
 			"kafka",
-			msgpack.EncodedJSON{"brokers": []any{"b:9093"}, "tls": true},
-			msgpack.EncodedJSON{"brokers": []any{"b:9093"}, "secure": true},
+			xjson.Object{"brokers": []any{"b:9093"}, "tls": true},
+			xjson.Object{"brokers": []any{"b:9093"}, "secure": true},
 		),
 		Entry(
 			"of a cluster that does not use TLS",
 			"kafka",
-			msgpack.EncodedJSON{"brokers": []any{"b:9092"}, "tls": false},
-			msgpack.EncodedJSON{"brokers": []any{"b:9092"}, "secure": false},
+			xjson.Object{"brokers": []any{"b:9092"}, "tls": false},
+			xjson.Object{"brokers": []any{"b:9092"}, "secure": false},
 		),
 		Entry(
 			"of a cluster with no tls property unchanged",
 			"kafka",
-			msgpack.EncodedJSON{"brokers": []any{"b:9092"}},
-			msgpack.EncodedJSON{"brokers": []any{"b:9092"}},
+			xjson.Object{"brokers": []any{"b:9092"}},
+			xjson.Object{"brokers": []any{"b:9092"}},
 		),
 		Entry(
 			"of another device unchanged",
 			"opc",
-			msgpack.EncodedJSON{"tls": true},
-			msgpack.EncodedJSON{"tls": true},
+			xjson.Object{"tls": true},
+			xjson.Object{"tls": true},
 		),
 	)
 })

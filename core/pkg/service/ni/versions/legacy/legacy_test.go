@@ -14,23 +14,23 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/versions/legacy"
 	configlegacy "github.com/synnaxlabs/synnax/pkg/service/task/config/legacy"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 var _ = Describe("AnalogRead", func() {
 	DescribeTable("legacy shapes",
-		func(in, want msgpack.EncodedJSON) {
+		func(in, want xjson.Object) {
 			Expect(legacy.AnalogRead.Apply(in)).To(Equal(want))
 		},
 		Entry("copies the v0 config-level device onto channels",
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"device": "dev-1",
 				"channels": []any{
 					map[string]any{"port": float64(0)},
 					map[string]any{"port": float64(1), "device": "dev-2"},
 				},
 			},
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{
 					map[string]any{"port": float64(0), "device": "dev-1"},
 					map[string]any{"port": float64(1), "device": "dev-2"},
@@ -38,14 +38,14 @@ var _ = Describe("AnalogRead", func() {
 			},
 		),
 		Entry("treats an empty channel device as missing during fan-out",
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"device": "dev-1",
 				"channels": []any{
 					map[string]any{"port": float64(0), "device": ""},
 					map[string]any{"port": float64(1), "device": "dev-2"},
 				},
 			},
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{
 					map[string]any{"port": float64(0), "device": "dev-1"},
 					map[string]any{"port": float64(1), "device": "dev-2"},
@@ -53,34 +53,34 @@ var _ = Describe("AnalogRead", func() {
 			},
 		),
 		Entry("drops an empty config-level device without fanning it out",
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"device": "",
 				"channels": []any{
 					map[string]any{"port": float64(0), "device": "dev-2"},
 				},
 			},
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{
 					map[string]any{"port": float64(0), "device": "dev-2"},
 				},
 			},
 		),
 		Entry("replaces the renamed AI type alias",
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{"type": "ai_frequency_voltage"}},
 			},
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{"type": "ai_freq_voltage"}},
 			},
 		),
 		Entry("rewrites the coulomb charge units",
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{
 					"type":  "ai_charge",
 					"units": "C",
 				}},
 			},
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{
 					"type":  "ai_charge",
 					"units": "Coulombs",
@@ -88,13 +88,13 @@ var _ = Describe("AnalogRead", func() {
 			},
 		),
 		Entry("rewrites the micro-coulomb charge units to pico-coulombs",
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{
 					"type":  "ai_charge",
 					"units": "uC",
 				}},
 			},
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{
 					"type":  "ai_charge",
 					"units": "PicoCoulombs",
@@ -102,13 +102,13 @@ var _ = Describe("AnalogRead", func() {
 			},
 		),
 		Entry("leaves a non-charge channel's celsius units alone",
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{
 					"type":  "ai_rtd",
 					"units": "C",
 				}},
 			},
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{
 					"type":  "ai_rtd",
 					"units": "C",
@@ -116,14 +116,14 @@ var _ = Describe("AnalogRead", func() {
 			},
 		),
 		Entry("rewrites kebab-case strain bridge names to the DAQmx spellings",
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{
 					"type":          "ai_strain_gauge",
 					"strain_config": "half-bridge-II",
 					"units":         "strain",
 				}},
 			},
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{
 					"type":          "ai_strain_gauge",
 					"strain_config": "HalfBridgeII",
@@ -131,14 +131,14 @@ var _ = Describe("AnalogRead", func() {
 			},
 		),
 		Entry("leaves canonical strain bridge names alone",
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{
 					"type":          "ai_strain_gauge",
 					"strain_config": "QuarterBridgeI",
 					"units":         "Strain",
 				}},
 			},
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{
 					"type":          "ai_strain_gauge",
 					"strain_config": "QuarterBridgeI",
@@ -146,13 +146,13 @@ var _ = Describe("AnalogRead", func() {
 			},
 		),
 		Entry("leaves a non-strain channel's strain-like values alone",
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{
 					"type":  "ai_bridge",
 					"units": "strain",
 				}},
 			},
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{
 					"type":  "ai_bridge",
 					"units": "strain",
@@ -160,7 +160,7 @@ var _ = Describe("AnalogRead", func() {
 			},
 		),
 		Entry("collapses the constant cold-junction source",
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{
 					"type":      "ai_thermocouple",
 					"cjcSource": "ConstVal",
@@ -168,7 +168,7 @@ var _ = Describe("AnalogRead", func() {
 					"cjcPort":   float64(3),
 				}},
 			},
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{
 					"type": "ai_thermocouple",
 					"cjc":  map[string]any{"source": "const_val", "val": float64(25)},
@@ -176,7 +176,7 @@ var _ = Describe("AnalogRead", func() {
 			},
 		),
 		Entry("collapses the cold-junction reference channel",
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{
 					"type":       "ai_thermocouple",
 					"cjc_source": "Chan",
@@ -184,7 +184,7 @@ var _ = Describe("AnalogRead", func() {
 					"cjc_port":   float64(3),
 				}},
 			},
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{
 					"type": "ai_thermocouple",
 					"cjc":  map[string]any{"source": "chan", "port": float64(3)},
@@ -192,10 +192,10 @@ var _ = Describe("AnalogRead", func() {
 			},
 		),
 		Entry("gives a thermocouple with no cold-junction source the built-in one",
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{"type": "ai_thermocouple"}},
 			},
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{
 					"type": "ai_thermocouple",
 					"cjc":  map[string]any{"source": "built_in"},
@@ -203,22 +203,22 @@ var _ = Describe("AnalogRead", func() {
 			},
 		),
 		Entry("leaves a non-thermocouple channel's cold junction alone",
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{"type": "ai_voltage"}},
 			},
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{"type": "ai_voltage"}},
 			},
 		),
 		Entry("keeps a canonical config unchanged",
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{
 					"type":   "ai_thermocouple",
 					"device": "dev-1",
 					"cjc":    map[string]any{"source": "built_in"},
 				}},
 			},
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{
 					"type":   "ai_thermocouple",
 					"device": "dev-1",
@@ -231,18 +231,18 @@ var _ = Describe("AnalogRead", func() {
 
 var _ = Describe("CounterRead", func() {
 	DescribeTable("legacy shapes",
-		func(in, want msgpack.EncodedJSON) {
+		func(in, want xjson.Object) {
 			Expect(legacy.CounterRead.Apply(in)).To(Equal(want))
 		},
 		Entry("copies the task-level device onto channels without one",
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"device": "dev-ctr",
 				"channels": []any{
 					map[string]any{"type": "ci_frequency", "device": ""},
 					map[string]any{"type": "ci_edge_count", "device": "dev-2"},
 				},
 			},
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{
 					map[string]any{"type": "ci_frequency", "device": "dev-ctr"},
 					map[string]any{"type": "ci_edge_count", "device": "dev-2"},
@@ -250,13 +250,13 @@ var _ = Describe("CounterRead", func() {
 			},
 		),
 		Entry("rewrites the Python frequency measurement method spelling",
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{
 					"type":        "ci_frequency",
 					"meas_method": "DynAvg",
 				}},
 			},
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{
 					"type":        "ci_frequency",
 					"meas_method": "DynamicAvg",
@@ -264,13 +264,13 @@ var _ = Describe("CounterRead", func() {
 			},
 		),
 		Entry("rewrites the Python external count direction to the direction it ran",
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{
 					"type":            "ci_edge_count",
 					"count_direction": "ExtControlled",
 				}},
 			},
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{
 					"type":            "ci_edge_count",
 					"count_direction": "CountUp",
@@ -278,7 +278,7 @@ var _ = Describe("CounterRead", func() {
 			},
 		),
 		Entry("rewrites the Python linear velocity units",
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{
 					map[string]any{
 						"type":  "ci_velocity_linear",
@@ -290,7 +290,7 @@ var _ = Describe("CounterRead", func() {
 					},
 				},
 			},
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{
 					map[string]any{"type": "ci_velocity_linear", "units": "m/s"},
 					map[string]any{"type": "ci_velocity_linear", "units": "in/s"},
@@ -298,13 +298,13 @@ var _ = Describe("CounterRead", func() {
 			},
 		),
 		Entry("rewrites the Python angular velocity degrees to degrees per second",
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{
 					"type":  "ci_velocity_angular",
 					"units": "Degrees",
 				}},
 			},
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{
 					"type":  "ci_velocity_angular",
 					"units": "Degrees/s",
@@ -312,14 +312,14 @@ var _ = Describe("CounterRead", func() {
 			},
 		),
 		Entry("keeps a canonical frequency channel unchanged",
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{
 					"type":        "ci_frequency",
 					"meas_method": "DynamicAvg",
 					"units":       "Ticks",
 				}},
 			},
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{
 					"type":        "ci_frequency",
 					"meas_method": "DynamicAvg",
@@ -328,13 +328,13 @@ var _ = Describe("CounterRead", func() {
 			},
 		),
 		Entry("rewrites seconds to hertz on a frequency channel",
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{
 					"type":  "ci_frequency",
 					"units": "Seconds",
 				}},
 			},
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{
 					"type":  "ci_frequency",
 					"units": "Hz",
@@ -342,13 +342,13 @@ var _ = Describe("CounterRead", func() {
 			},
 		),
 		Entry("keeps seconds on a period channel",
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{
 					"type":  "ci_period",
 					"units": "Seconds",
 				}},
 			},
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{
 					"type":  "ci_period",
 					"units": "Seconds",
@@ -356,13 +356,13 @@ var _ = Describe("CounterRead", func() {
 			},
 		),
 		Entry("rewrites the measurement method spelling on a period channel",
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{
 					"type":        "ci_period",
 					"meas_method": "DynAvg",
 				}},
 			},
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{
 					"type":        "ci_period",
 					"meas_method": "DynamicAvg",
@@ -370,13 +370,13 @@ var _ = Describe("CounterRead", func() {
 			},
 		),
 		Entry("leaves other counter channel types alone",
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{
 					"type":        "ci_pulse_width",
 					"meas_method": "DynAvg",
 				}},
 			},
-			msgpack.EncodedJSON{
+			xjson.Object{
 				"channels": []any{map[string]any{
 					"type":        "ci_pulse_width",
 					"meas_method": "DynAvg",
@@ -387,12 +387,12 @@ var _ = Describe("CounterRead", func() {
 })
 
 var _ = Describe("Range", func() {
-	ranged := func() msgpack.EncodedJSON {
-		return msgpack.EncodedJSON{"channels": []any{map[string]any{
+	ranged := func() xjson.Object {
+		return xjson.Object{"channels": []any{map[string]any{
 			"range": map[string]any{"lower": float64(-2), "upper": float64(3)},
 		}}}
 	}
-	flat := msgpack.EncodedJSON{"channels": []any{map[string]any{
+	flat := xjson.Object{"channels": []any{map[string]any{
 		"min_val": float64(-2), "max_val": float64(3),
 	}}}
 	DescribeTable("Should spell a current range as the flat pair",

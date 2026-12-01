@@ -23,7 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -81,12 +81,12 @@ func endpointOf(ic icd.ICD, read map[string]any) map[string]any {
 
 // readConfigOf returns a read config with one endpoint for each read, each reading one
 // message of ic.
-func readConfigOf(ic icd.ICD, reads ...map[string]any) msgpack.EncodedJSON {
+func readConfigOf(ic icd.ICD, reads ...map[string]any) xjson.Object {
 	endpoints := make([]any, len(reads))
 	for i, r := range reads {
 		endpoints[i] = endpointOf(ic, r)
 	}
-	return msgpack.EncodedJSON{"endpoints": endpoints}
+	return xjson.Object{"endpoints": endpoints}
 }
 
 // taskStatus returns the status of the task with the given key.
@@ -152,7 +152,7 @@ var _ = Describe("Read config", func() {
 	}
 
 	It("Should save and load an endpoint that names no ICD", func(ctx SpecContext) {
-		key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+		key := MustSucceed(tasks.Create(ctx, svc.Read, xjson.Object{
 			"endpoints": []any{map[string]any{"key": "ep", "path": "/values"}},
 		}))
 		data := MustSucceed(svc.Read.Read(ctx, db, key))
@@ -165,7 +165,7 @@ var _ = Describe("Read config", func() {
 
 	It("Should drop the fields and index of an endpoint from before ICDs",
 		func(ctx SpecContext) {
-			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+			key := MustSucceed(tasks.Create(ctx, svc.Read, xjson.Object{
 				"endpoints": []any{map[string]any{
 					"key":    "ep",
 					"path":   "/values",
@@ -258,7 +258,7 @@ var _ = Describe("Read config", func() {
 			disabled := endpointOf(f.ic, read(f))
 			disabled["disabled"] = true
 			MustSucceed(
-				svc.Read.Prepare(ctx, db, uuid.New(), "Pump", msgpack.EncodedJSON{
+				svc.Read.Prepare(ctx, db, uuid.New(), "Pump", xjson.Object{
 					"endpoints": []any{
 						endpointOf(f.ic, readMessage(f.m, binding(f.m, 1, f.value))),
 						disabled,
@@ -401,7 +401,7 @@ var _ = Describe("Read config", func() {
 					readMessage(f.other, binding(f.other, 0, f.value)),
 				)
 				disabled["disabled"] = true
-				key = MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				key = MustSucceed(tasks.Create(ctx, svc.Read, xjson.Object{
 					"endpoints": []any{
 						endpointOf(f.ic, readMessage(f.m, binding(f.m, 1, f.value))),
 						disabled,

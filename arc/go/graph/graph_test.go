@@ -26,7 +26,7 @@ import (
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -41,12 +41,12 @@ type nodeSpec struct {
 
 // buildNodes converts node specs into the graph's Nodes slice plus the Inputs map,
 // keying each input by node key and storing the function type under "type".
-func buildNodes(specs ...nodeSpec) (graph.Nodes, map[string]msgpack.EncodedJSON) {
+func buildNodes(specs ...nodeSpec) (graph.Nodes, map[string]xjson.Object) {
 	nodes := make(graph.Nodes, len(specs))
-	inputs := make(map[string]msgpack.EncodedJSON, len(specs))
+	inputs := make(map[string]xjson.Object, len(specs))
 	for i, s := range specs {
 		nodes[i] = graph.Node{Key: s.key}
-		cfg := msgpack.EncodedJSON{"type": s.typ}
+		cfg := xjson.Object{"type": s.typ}
 		maps.Copy(cfg, s.cfg)
 		inputs[s.key] = cfg
 	}
@@ -1686,10 +1686,10 @@ var _ = Describe("Graph", func() {
 		Describe("Malformed Node Input", func() {
 			DescribeTable(
 				"Should report a clear diagnostic instead of failing to resolve an empty type",
-				func(ctx SpecContext, cfg msgpack.EncodedJSON, expected string) {
+				func(ctx SpecContext, cfg xjson.Object, expected string) {
 					g := graph.Graph{
 						Nodes:  graph.Nodes{{Key: "n1"}},
-						Inputs: map[string]msgpack.EncodedJSON{"n1": cfg},
+						Inputs: map[string]xjson.Object{"n1": cfg},
 					}
 					g = MustSucceed(graph.Parse(g))
 					_, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
@@ -1697,13 +1697,13 @@ var _ = Describe("Graph", func() {
 					Expect(diagnostics.String()).To(ContainSubstring(expected))
 				},
 				Entry("missing type key",
-					msgpack.EncodedJSON{"channel": 12},
+					xjson.Object{"channel": 12},
 					"node 'n1' is missing its function type"),
 				Entry("nil input entry",
-					msgpack.EncodedJSON(nil),
+					xjson.Object(nil),
 					"node 'n1' is missing its function type"),
 				Entry("non-string type",
-					msgpack.EncodedJSON{"type": 42},
+					xjson.Object{"type": 42},
 					"node 'n1' function type must be a string, got int"),
 			)
 		})

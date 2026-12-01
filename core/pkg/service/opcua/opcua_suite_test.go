@@ -28,6 +28,7 @@ import (
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -118,7 +119,7 @@ func (e *env) write(
 		Make:       mk,
 		Model:      "OPC UA",
 		Name:       "Pump PLC",
-		Properties: msgpack.EncodedJSON{"connection": conn},
+		Properties: xjson.Object{"connection": conn},
 	}
 	return dev, e.db.WithTx(ctx, func(tx gorp.Tx) error {
 		return e.devices.NewWriter(tx).Create(ctx, &dev)

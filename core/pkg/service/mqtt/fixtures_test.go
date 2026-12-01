@@ -34,8 +34,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/confluence"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -142,11 +142,11 @@ func createBrokerDevice(
 	ctx context.Context,
 	rackKey rack.Key,
 	port int,
-	properties msgpack.EncodedJSON,
+	properties xjson.Object,
 ) device.Device {
 	GinkgoHelper()
 	if properties == nil {
-		properties = msgpack.EncodedJSON{}
+		properties = xjson.Object{}
 	}
 	if port != 0 {
 		properties["port"] = port
@@ -167,7 +167,7 @@ func createBrokerDevice(
 }
 
 // editDevice replaces the properties of dev.
-func editDevice(ctx context.Context, dev device.Device, props msgpack.EncodedJSON) {
+func editDevice(ctx context.Context, dev device.Device, props xjson.Object) {
 	GinkgoHelper()
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return deviceSvc.NewWriter(tx).Apply(ctx, dev.Key, device.NewSetAction(
@@ -222,7 +222,7 @@ func newTask(
 	ctx context.Context,
 	rackKey rack.Key,
 	taskType string,
-	cfg msgpack.EncodedJSON,
+	cfg xjson.Object,
 ) task.Task {
 	GinkgoHelper()
 	t := task.Task{

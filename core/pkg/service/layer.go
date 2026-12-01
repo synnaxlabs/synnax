@@ -89,9 +89,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/view"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/config"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
@@ -979,7 +979,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			opcua.PasswordReference(l.Secret),
 			opcua.CertificateReference(l.Certificate),
 		},
-		Properties: map[string]func(msgpack.EncodedJSON) error{
+		Properties: map[string]func(xjson.Object) error{
 			serial.Make: device.CheckProperties[serial.Properties](),
 			tcp.Make:    device.CheckProperties[tcp.Properties](),
 			udp.Make:    device.CheckProperties(udp.Properties.CheckLocal),

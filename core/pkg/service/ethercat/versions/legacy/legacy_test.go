@@ -13,15 +13,15 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/legacy"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 var _ = Describe("Read", func() {
 	It("Should normalize the sub-index spelling", func() {
-		in := msgpack.EncodedJSON{
+		in := xjson.Object{
 			"channels": []any{map[string]any{"subindex": float64(1)}},
 		}
-		Expect(legacy.Read.Apply(in)).To(Equal(msgpack.EncodedJSON{
+		Expect(legacy.Read.Apply(in)).To(Equal(xjson.Object{
 			"channels": []any{map[string]any{"sub_index": float64(1)}},
 		}))
 	})
@@ -29,10 +29,10 @@ var _ = Describe("Read", func() {
 
 var _ = Describe("Write", func() {
 	It("Should normalize the sub-index spelling", func() {
-		in := msgpack.EncodedJSON{
+		in := xjson.Object{
 			"channels": []any{map[string]any{"subindex": float64(1)}},
 		}
-		Expect(legacy.Write.Apply(in)).To(Equal(msgpack.EncodedJSON{
+		Expect(legacy.Write.Apply(in)).To(Equal(xjson.Object{
 			"channels": []any{map[string]any{"sub_index": float64(1)}},
 		}))
 	})

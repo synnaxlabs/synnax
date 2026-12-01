@@ -19,8 +19,8 @@ import (
 	"uuid"
 
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
@@ -46,7 +46,7 @@ type View struct {
 	Type string `json:"type"`
 	// Args is an opaque, Console-owned configuration payload for the view. Core never
 	// interprets it; it round-trips as-is.
-	Args msgpack.EncodedJSON `json:"args"`
+	Args xjson.Object `json:"args"`
 }
 
 // TabType is the "variant" value that selects a variant of Tab.

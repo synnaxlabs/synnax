@@ -22,7 +22,7 @@ import (
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/spatial"
 	. "github.com/synnaxlabs/x/testutil"
@@ -163,7 +163,7 @@ var _ = Describe("Composition migrations", func() {
 	appViewTab := func(viewType string) v0.Tab {
 		return v0.Tab{Variant: v0.ViewTab{
 			Type: viewType,
-			Args: msgpack.EncodedJSON{},
+			Args: xjson.Object{},
 		}}
 	}
 	leaf := func(tabs ...v0.Tab) *v0.Node {
@@ -199,7 +199,7 @@ var _ = Describe("Composition migrations", func() {
 			stageLayout(ctx, db, project.Project{
 				Key:  projectKey,
 				Name: "Ops",
-				Layout: msgpack.EncodedJSON{
+				Layout: xjson.Object{
 					"mosaics": map[string]any{
 						"main": map[string]any{
 							"activeTab": lpKey,
@@ -332,7 +332,7 @@ var _ = Describe("Composition migrations", func() {
 			stageLayout(ctx, db, project.Project{
 				Key:  uuid.New(),
 				Name: "Ops",
-				Layout: msgpack.EncodedJSON{
+				Layout: xjson.Object{
 					"mosaics": map[string]any{
 						"main": map[string]any{
 							"root": map[string]any{
@@ -378,12 +378,12 @@ var _ = Describe("Composition migrations", func() {
 		stageLayout(ctx, db, project.Project{
 			Key:    uuid.New(),
 			Name:   "Corrupt",
-			Layout: msgpack.EncodedJSON{"mosaics": "garbage"},
+			Layout: xjson.Object{"mosaics": "garbage"},
 		})
 		stageLayout(ctx, db, project.Project{
 			Key:  uuid.New(),
 			Name: "Unmigratable",
-			Layout: msgpack.EncodedJSON{
+			Layout: xjson.Object{
 				"mosaics": map[string]any{
 					"main": map[string]any{
 						"root": map[string]any{
@@ -425,7 +425,7 @@ var _ = Describe("Composition migrations", func() {
 		stageLayout(ctx, db, project.Project{
 			Key:  uuid.New(),
 			Name: "Ops",
-			Layout: msgpack.EncodedJSON{
+			Layout: xjson.Object{
 				"mosaics": map[string]any{
 					"main": map[string]any{
 						"root": map[string]any{
@@ -486,7 +486,7 @@ var _ = Describe("Composition migrations", func() {
 			stageLayout(ctx, db, project.Project{
 				Key:  uuid.New(),
 				Name: "Ops",
-				Layout: msgpack.EncodedJSON{
+				Layout: xjson.Object{
 					"mosaics": map[string]any{
 						"main": map[string]any{
 							"root": map[string]any{
@@ -549,7 +549,7 @@ var _ = Describe("Composition migrations", func() {
 			stageLayout(ctx, db, project.Project{
 				Key:  uuid.New(),
 				Name: "Ops",
-				Layout: msgpack.EncodedJSON{
+				Layout: xjson.Object{
 					"mosaics": map[string]any{
 						"main": map[string]any{
 							"root": map[string]any{
@@ -612,7 +612,7 @@ var _ = Describe("Composition migrations", func() {
 		stageLayout(ctx, db, project.Project{
 			Key:  uuid.New(),
 			Name: "Ops",
-			Layout: msgpack.EncodedJSON{
+			Layout: xjson.Object{
 				"mosaics": map[string]any{
 					"main": map[string]any{
 						"root": map[string]any{"key": 1, "tabs": tabs},
@@ -647,7 +647,7 @@ var _ = Describe("Composition migrations", func() {
 			stageLayout(ctx, db, project.Project{
 				Key:  uuid.New(),
 				Name: "Ops",
-				Layout: msgpack.EncodedJSON{
+				Layout: xjson.Object{
 					"mosaics": map[string]any{
 						"main": map[string]any{
 							"root": map[string]any{

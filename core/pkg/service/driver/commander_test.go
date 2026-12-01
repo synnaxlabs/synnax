@@ -23,8 +23,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -46,7 +46,7 @@ var _ = Describe("Commander", func() {
 	})
 
 	open := func(
-		exec func(context.Context, task.Command) (msgpack.EncodedJSON, error),
+		exec func(context.Context, task.Command) (xjson.Object, error),
 	) *driver.Commander {
 		GinkgoHelper()
 		c := MustSucceed(driver.NewCommander(driver.CommanderConfig{
@@ -93,8 +93,8 @@ var _ = Describe("Commander", func() {
 			"Should answer a command with its data and the message",
 			func(ctx SpecContext) {
 				c := open(
-					func(context.Context, task.Command) (msgpack.EncodedJSON, error) {
-						return msgpack.EncodedJSON{"entries": []any{}}, nil
+					func(context.Context, task.Command) (xjson.Object, error) {
+						return xjson.Object{"entries": []any{}}, nil
 					},
 				)
 				stat := answer(ctx, run(ctx, c, "list"))
@@ -102,7 +102,7 @@ var _ = Describe("Commander", func() {
 				Expect(stat.Message).To(Equal("Listed files"))
 				Expect(
 					stat.Details.Data,
-				).To(Equal(msgpack.EncodedJSON{"entries": []any{}}))
+				).To(Equal(xjson.Object{"entries": []any{}}))
 				Expect(stat.Details.Running).To(BeTrue())
 			},
 		)
@@ -110,8 +110,8 @@ var _ = Describe("Commander", func() {
 		It("Should answer a failure with its message, description, and data",
 			func(ctx SpecContext) {
 				c := open(
-					func(context.Context, task.Command) (msgpack.EncodedJSON, error) {
-						return msgpack.EncodedJSON{"path": "/x"}, driver.Failure{
+					func(context.Context, task.Command) (xjson.Object, error) {
+						return xjson.Object{"path": "/x"}, driver.Failure{
 							Message:     "Failed to list files",
 							Description: "/x does not exist.",
 						}
@@ -121,13 +121,13 @@ var _ = Describe("Commander", func() {
 				Expect(stat.Variant).To(Equal(status.VariantError))
 				Expect(stat.Message).To(Equal("Failed to list files"))
 				Expect(stat.Description).To(Equal("/x does not exist."))
-				Expect(stat.Details.Data).To(Equal(msgpack.EncodedJSON{"path": "/x"}))
+				Expect(stat.Details.Data).To(Equal(xjson.Object{"path": "/x"}))
 			})
 
 		It("Should answer an error with the failure message and the error text",
 			func(ctx SpecContext) {
 				c := open(
-					func(context.Context, task.Command) (msgpack.EncodedJSON, error) {
+					func(context.Context, task.Command) (xjson.Object, error) {
 						return nil, errors.New("disk read failed")
 					},
 				)
@@ -140,7 +140,7 @@ var _ = Describe("Commander", func() {
 		It("Should answer a command that exec does not support with an error",
 			func(ctx SpecContext) {
 				c := open(
-					func(context.Context, task.Command) (msgpack.EncodedJSON, error) {
+					func(context.Context, task.Command) (xjson.Object, error) {
 						return nil, driver.ErrUnsupportedCommand
 					},
 				)
@@ -154,8 +154,8 @@ var _ = Describe("Commander", func() {
 		It("Should answer a command whose data is over 1 MiB with an error",
 			func(ctx SpecContext) {
 				c := open(
-					func(context.Context, task.Command) (msgpack.EncodedJSON, error) {
-						return msgpack.EncodedJSON{
+					func(context.Context, task.Command) (xjson.Object, error) {
+						return xjson.Object{
 							"data": strings.Repeat("a", 2<<20),
 						}, nil
 					},
@@ -176,7 +176,7 @@ var _ = Describe("Commander", func() {
 				overlapped    atomic.Bool
 				release       = make(chan struct{})
 			)
-			c := open(func(context.Context, task.Command) (msgpack.EncodedJSON, error) {
+			c := open(func(context.Context, task.Command) (xjson.Object, error) {
 				if running.Add(1) > 1 {
 					overlapped.Store(true)
 				}
@@ -200,7 +200,7 @@ var _ = Describe("Commander", func() {
 				c := open(func(
 					ctx context.Context,
 					cmd task.Command,
-				) (msgpack.EncodedJSON, error) {
+				) (xjson.Object, error) {
 					if cmd.Type == "hold" {
 						close(started)
 						<-release
@@ -222,7 +222,7 @@ var _ = Describe("Commander", func() {
 				c := open(func(
 					ctx context.Context,
 					_ task.Command,
-				) (msgpack.EncodedJSON, error) {
+				) (xjson.Object, error) {
 					<-ctx.Done()
 					return nil, ctx.Err()
 				})
@@ -241,7 +241,7 @@ var _ = Describe("Commander", func() {
 				c := open(func(
 					ctx context.Context,
 					_ task.Command,
-				) (msgpack.EncodedJSON, error) {
+				) (xjson.Object, error) {
 					close(started)
 					<-ctx.Done()
 					return nil, ctx.Err()
@@ -254,7 +254,7 @@ var _ = Describe("Commander", func() {
 			})
 
 		It("Should answer commands sent after a stop", func(ctx SpecContext) {
-			c := open(func(context.Context, task.Command) (msgpack.EncodedJSON, error) {
+			c := open(func(context.Context, task.Command) (xjson.Object, error) {
 				return nil, nil
 			})
 			Expect(c.Stop(false)).To(Succeed())

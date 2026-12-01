@@ -29,7 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -69,7 +69,7 @@ var _ = Describe("Sparkplug B write targets", func() {
 		node = startEdgeNode(broker, "plant", "line1")
 	})
 
-	start := func(ctx context.Context, cfg msgpack.EncodedJSON) task.Task {
+	start := func(ctx context.Context, cfg xjson.Object) task.Task {
 		GinkgoHelper()
 		t := newTask(ctx, rackKey, mqtt.WriteTaskType, cfg)
 		configured := configure(ctx, factory, t)
@@ -341,7 +341,7 @@ var _ = Describe("Sparkplug B write targets", func() {
 	Describe("Configuration errors", func() {
 		expectRejected := func(
 			ctx context.Context,
-			cfg msgpack.EncodedJSON,
+			cfg xjson.Object,
 			message string,
 		) {
 			GinkgoHelper()

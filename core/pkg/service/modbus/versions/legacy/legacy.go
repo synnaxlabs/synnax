@@ -15,7 +15,7 @@ package legacy
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config/legacy"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // LastVersion is the newest legacy Modbus shape. The typed shape sits directly
@@ -36,22 +36,22 @@ var writeTypes = map[string]string{
 }
 
 // Read converts the released read shape.
-var Read = legacy.Rewrite{Post: func(config msgpack.EncodedJSON) {
-	legacy.EachChild(config, "channels", func(ch msgpack.EncodedJSON) {
+var Read = legacy.Rewrite{Post: func(config xjson.Object) {
+	legacy.EachChild(config, "channels", func(ch xjson.Object) {
 		legacy.RemapValue(ch, "type", readTypes)
 		renameSwaps(ch)
 	})
 }}
 
 // Write converts the released write shape.
-var Write = legacy.Rewrite{Post: func(config msgpack.EncodedJSON) {
-	legacy.EachChild(config, "channels", func(ch msgpack.EncodedJSON) {
+var Write = legacy.Rewrite{Post: func(config xjson.Object) {
+	legacy.EachChild(config, "channels", func(ch xjson.Object) {
 		legacy.RemapValue(ch, "type", writeTypes)
 		renameSwaps(ch)
 	})
 }}
 
-func renameSwaps(ch msgpack.EncodedJSON) {
+func renameSwaps(ch xjson.Object) {
 	legacy.RenameKey(ch, "swap_bytes", "bytes_swapped")
 	legacy.RenameKey(ch, "swap_words", "words_swapped")
 }

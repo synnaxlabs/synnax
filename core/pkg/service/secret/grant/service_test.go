@@ -23,7 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret/grant"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/secret/grant/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -109,7 +109,7 @@ var _ = Describe("Service", func() {
 			Task: uuid.New(),
 			Type: "test_connection",
 			Key:  "cmd",
-			Args: msgpack.EncodedJSON{"host": "plc"},
+			Args: xjson.Object{"host": "plc"},
 		}
 	})
 
@@ -295,7 +295,7 @@ var _ = Describe("OpenService", func() {
 			Key:       old.Key,
 			Subject:   old.Subject,
 			Secrets:   old.Secrets,
-			Command:   task.Command{Args: msgpack.EncodedJSON{}},
+			Command:   task.Command{Args: xjson.Object{}},
 			ExpiresAt: old.ExpiresAt,
 		}))
 	})

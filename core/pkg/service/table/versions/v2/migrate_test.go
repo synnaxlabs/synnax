@@ -18,13 +18,13 @@ import (
 	v1 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v1"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v2"
 	color "github.com/synnaxlabs/x/color/versions/v1"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	. "github.com/synnaxlabs/x/testutil"
 	text "github.com/synnaxlabs/x/text/versions/v0"
 )
 
 // jsonMap parses raw as the opaque props record a v1 cell stores.
-func jsonMap(raw string) msgpack.EncodedJSON {
+func jsonMap(raw string) xjson.Object {
 	GinkgoHelper()
 	var m map[string]any
 	Expect(json.Unmarshal([]byte(raw), &m)).To(Succeed())

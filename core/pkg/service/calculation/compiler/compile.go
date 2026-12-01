@@ -23,7 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/config"
-	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -134,10 +134,10 @@ func Compile(ctx context.Context, db *gorp.DB, cfgs ...Config) (Module, error) {
 	})
 }
 
-func addNode(g *arc.Graph, key, typ string, inputs xmsgpack.EncodedJSON) {
+func addNode(g *arc.Graph, key, typ string, inputs xjson.Object) {
 	g.Nodes = append(g.Nodes, graph.Node{Key: key})
 	if inputs == nil {
-		inputs = xmsgpack.EncodedJSON{}
+		inputs = xjson.Object{}
 	}
 	inputs["type"] = typ
 	g.Inputs[key] = inputs
@@ -160,10 +160,10 @@ func addOperations(g *arc.Graph, ops []channel.Operation) {
 	}
 	for i, o := range ops {
 		key := fmt.Sprintf("op_%d", i)
-		addNode(g, key, string(o.Type), xmsgpack.EncodedJSON{"duration": o.Duration})
+		addNode(g, key, string(o.Type), xjson.Object{"duration": o.Duration})
 		if o.ResetChannel != 0 {
 			resetKey := fmt.Sprintf("on_reset_%d", o.ResetChannel)
-			addNode(g, resetKey, "on", xmsgpack.EncodedJSON{"channel": o.ResetChannel})
+			addNode(g, resetKey, "on", xjson.Object{"channel": o.ResetChannel})
 			addEdge(
 				g,
 				ir.Handle{Node: resetKey, Param: ir.DefaultOutputParam},
@@ -206,7 +206,7 @@ func addReads(
 			g.Functions[0].Inputs,
 			types.Param{Name: sym.Name, Type: *sym.Type.Elem},
 		)
-		addNode(g, sym.Name, "on", xmsgpack.EncodedJSON{"channel": k})
+		addNode(g, sym.Name, "on", xjson.Object{"channel": k})
 		addEdge(
 			g,
 			ir.Handle{Node: sym.Name, Param: ir.DefaultOutputParam},
@@ -235,10 +235,10 @@ func compile(
 				Body:    calcFn.Body,
 			},
 		},
-		Inputs: map[string]xmsgpack.EncodedJSON{},
+		Inputs: map[string]xjson.Object{},
 	}
 	addNode(&g, calculationKey, calculationKey, nil)
-	addNode(&g, writeKey, writeKey, xmsgpack.EncodedJSON{"channel": cfg.Channel.Key()})
+	addNode(&g, writeKey, writeKey, xjson.Object{"channel": cfg.Channel.Key()})
 	cfg.Channel.Operations = lo.Filter(
 		cfg.Channel.Operations,
 		func(item channel.Operation, _ int) bool {

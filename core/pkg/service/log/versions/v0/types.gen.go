@@ -14,7 +14,7 @@ package v0
 import (
 	"uuid"
 
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 )
 
 // Key is a unique identifier for a log, represented as a UUID.
@@ -30,5 +30,5 @@ type Log struct {
 	Name string `json:"name"`
 	// Data is the log configuration including message formatting, filtering rules, and
 	// display options.
-	Data msgpack.EncodedJSON `json:"data"`
+	Data xjson.Object `json:"data"`
 }

@@ -51,9 +51,9 @@ import (
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/confluence/plumber"
 	"github.com/synnaxlabs/x/control"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -83,7 +83,7 @@ type impl struct {
 	// scopesMu guards scopes.
 	scopesMu sync.Mutex
 	// scopes is the data of the last scope status of this run, which a warning keeps.
-	scopes msgpack.EncodedJSON
+	scopes xjson.Object
 }
 
 var _ driver.Task = (*impl)(nil)
@@ -817,7 +817,7 @@ func (t *impl) setScopes(ctx context.Context, paths [][]string) {
 	for i, p := range paths {
 		data.Scopes[i] = Scope{Path: p}
 	}
-	encoded, err := msgpack.NewEncodedJSON(data)
+	encoded, err := xjson.NewObject(data)
 	if err == nil {
 		t.scopesMu.Lock()
 		t.scopes = encoded

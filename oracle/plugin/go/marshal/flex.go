@@ -94,7 +94,7 @@ func ({{.Receiver}} *{{.GoName}}) DecodeMsgpack(dec *msgpack.Decoder) error {
 
 // UnmarshalJSONFrom coerces JSON numbers or strings into {{.GoName}}.
 func ({{.Receiver}} *{{.GoName}}) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	n, err := xjson.{{.JSONHelper}}(dec)
+	n, err := encjson.{{.JSONHelper}}(dec)
 	if err != nil {
 		return err
 	}

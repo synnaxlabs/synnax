@@ -16,8 +16,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -74,7 +74,7 @@ func (s scanner) Check(ctx context.Context, dev device.Device) error {
 func (s scanner) Exec(
 	ctx context.Context,
 	cmd task.Command,
-) (msgpack.EncodedJSON, error) {
+) (xjson.Object, error) {
 	switch cmd.Type {
 	case testConnectionCommand:
 		var args testConnectionArgs
@@ -106,7 +106,7 @@ func (s scanner) Exec(
 		if err != nil {
 			return nil, err
 		}
-		return msgpack.NewEncodedJSON(
+		return xjson.NewObject(
 			browseResult{Topics: kept[0], Truncated: truncated},
 		)
 	case sampleCommand:
@@ -122,7 +122,7 @@ func (s scanner) Exec(
 		if err != nil {
 			return nil, err
 		}
-		return msgpack.NewEncodedJSON(res)
+		return xjson.NewObject(res)
 	}
 	return nil, driver.ErrUnsupportedCommand
 }

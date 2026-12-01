@@ -19,7 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret/grant"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -38,7 +38,7 @@ var _ = Describe("OpenService", func() {
 			Task: uuid.New(),
 			Type: "test_connection",
 			Key:  "cmd",
-			Args: msgpack.EncodedJSON{"host": "plc"},
+			Args: xjson.Object{"host": "plc"},
 		}
 		g := grant.Grant{Subject: r, Command: cmd, Secrets: []secret.Key{s.Base().Key}}
 		key := MustSucceed(svc.Grant(ctx, db, g))

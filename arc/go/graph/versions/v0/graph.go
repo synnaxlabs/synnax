@@ -12,6 +12,7 @@ package v0
 import (
 	ir "github.com/synnaxlabs/arc/ir/versions/v0"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
@@ -69,7 +70,7 @@ func (n *Node) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 	var legacy struct {
 		Key      string
 		Type     string
-		Config   msgpack.EncodedJSON
+		Config   xjson.Object
 		Position legacyXY
 	}
 	if err = msgpack.Unmarshal(raw, &legacy); err != nil {

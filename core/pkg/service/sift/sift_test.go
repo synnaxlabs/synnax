@@ -20,7 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/sift"
-	"github.com/synnaxlabs/x/encoding/msgpack"
+	xjson "github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -44,7 +44,7 @@ var _ = Describe("APIKeyReference", func() {
 			Make:       "kafka",
 			Model:      "cluster",
 			Name:       "cluster",
-			Properties: msgpack.EncodedJSON{"api_key": key.String()},
+			Properties: xjson.Object{"api_key": key.String()},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return deviceSvc.NewWriter(tx).Create(ctx, &dev)
@@ -62,7 +62,7 @@ var _ = Describe("APIKeyReference", func() {
 				Make:       sift.Make,
 				Model:      "sift",
 				Name:       "sift",
-				Properties: msgpack.EncodedJSON{"uri": 5, "api_key": key.String()},
+				Properties: xjson.Object{"uri": 5, "api_key": key.String()},
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return deviceSvc.NewWriter(tx).Create(ctx, &dev)
