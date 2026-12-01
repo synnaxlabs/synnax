@@ -66,10 +66,7 @@ export interface ClientConfig {
   cache: query.Cache;
 }
 
-/**
- * Creates, reads, and deletes labels on a Core. Reach it through
- * `client.labels`.
- */
+/** Creates, reads, and deletes labels on a Core. Reach it through `client.labels`. */
 export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Label> {
   readonly type: string = "label";
   /** The label record table; injected into sibling clients at wiring. */

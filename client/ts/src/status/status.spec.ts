@@ -687,6 +687,11 @@ describe("Status", () => {
         l2.key,
       ]);
     });
+    it("should send nothing for an empty edit", async () => {
+      await expect(
+        client.statuses.editLabels(`status-missing-${id.create()}`, {}),
+      ).resolves.toBeUndefined();
+    });
   });
 
   describe("setLabelsRequest", () => {

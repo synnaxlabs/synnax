@@ -304,6 +304,7 @@ export class Client extends query.Retriever<
     { added = [], removed = [] }: EditLabelsParams,
     opts: query.WriteOptions = {},
   ): Promise<void> {
+    if (added.length === 0 && removed.length === 0) return;
     const edit = () => [
       this.relabel(key, (prev) =>
         unique.unique([...prev, ...added]).filter((k) => !removed.includes(k)),
