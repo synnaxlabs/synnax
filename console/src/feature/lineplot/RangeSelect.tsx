@@ -11,10 +11,9 @@ import "@/feature/lineplot/RangeSelect.css";
 
 import { lineplot, NotFoundError, type ranger } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
-import { CSS as PCSS } from "@synnaxlabs/lyra/css";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { Haul } from "@synnaxlabs/lyra/haul";
+import type { Haul } from "@synnaxlabs/lyra/haul";
 import { useClock, useNow } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
@@ -377,19 +376,14 @@ export const RangeSelect = (props: RangeSelectProps): ReactElement => {
   const span = rolling == null ? undefined : new TimeSpan(rolling.window.timeSpan);
   const setRanges = (ranges: ranger.Ref[]) =>
     dispatch(lineplot.setRanges({ ranges: dedupe(ranges) }));
-  const dragging = Haul.useDraggingState();
-  const dropProps = Haul.useDrop({
-    type: "line_plot_range_select",
-    canDrop: Ranger.canDropHaulItem,
-    onDrop: ({ items }) => {
-      const dropped = Ranger.filterHaulItems(items);
-      setRanges([
-        ...refs,
-        ...dropped.map(({ key }): ranger.Ref => ({ variant: "key", key })),
-      ]);
-      return dropped;
-    },
-  });
+  const handleDrop: Haul.OnDrop = ({ items }) => {
+    const dropped = Ranger.filterHaulItems(items);
+    setRanges([
+      ...refs,
+      ...dropped.map(({ key }): ranger.Ref => ({ variant: "key", key })),
+    ]);
+    return dropped;
+  };
   const setRolling = (next?: TimeSpan) => {
     if (next == null) return setRanges(refs.filter((r) => !isRolling(r)));
     if (rolling == null) return setRanges([...refs, rollingRef(next)]);
@@ -442,7 +436,7 @@ export const RangeSelect = (props: RangeSelectProps): ReactElement => {
     return <StaticTag key={itemKey} onRemove={onRemove} window={ref.window} />;
   };
   return (
-    <Input.Item x label="Ranges" {...props} {...dropProps}>
+    <Input.Item x label="Ranges" {...props}>
       <Dialog.Frame variant="floating" location={ABOVE}>
         <Select.Frame<string, ranger.Range | undefined>
           multiple
@@ -460,7 +454,8 @@ export const RangeSelect = (props: RangeSelectProps): ReactElement => {
             icon={<Icon.Range />}
             placeholder="Select ranges"
             aria-label="Ranges"
-            className={PCSS.cls(PCSS.dropRegion(Ranger.canDropHaulItem(dragging)))}
+            canDrop={Ranger.canDropHaulItem}
+            onDrop={handleDrop}
           >
             {renderTag}
           </Select.MultipleTrigger>

@@ -12,6 +12,8 @@
 html {
     --haul-background: var(--pluto-gray-l8-20);
     --haul-border-color: var(--pluto-gray-l8-50);
+    --haul-over-background: var(--pluto-gray-l8-40);
+    --haul-over-border-color: var(--pluto-gray-l8-80);
 }
 
 /* The browser pictures the layer once at dragstart. Its padding holds the shadow, and it
@@ -26,6 +28,37 @@ html {
 
     &:empty {
         display: none;
+    }
+}
+
+/* A drop target that can take the drag gets a light highlight, and the one under the
+   cursor gets a strong one. */
+:where([data-droppable]) {
+    --pluto-drop-region-background: var(--haul-background);
+    --pluto-drop-region-border-color: var(--haul-border-color);
+
+    &:where([data-drag-over]) {
+        --pluto-drop-region-background: var(--haul-over-background);
+        --pluto-drop-region-border-color: var(--haul-over-border-color);
+    }
+}
+
+/* A button paints the highlight as its own fill. Any other target draws it on an
+   overlay, and a positioned target keeps its own position. */
+:where([data-droppable]:not(.lyra-btn)) {
+    position: relative;
+    isolation: isolate;
+
+    &::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        background: var(--pluto-drop-region-background);
+        border: var(--pluto-border);
+        border-color: var(--pluto-drop-region-border-color);
+        border-radius: var(--pluto-border-radius);
+        pointer-events: none;
     }
 }
 

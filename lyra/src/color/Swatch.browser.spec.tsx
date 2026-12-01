@@ -16,7 +16,7 @@ import { page, userEvent } from "vitest/browser";
 import { Color } from "@/color";
 import { CSS } from "@/css";
 import { Haul } from "@/haul";
-import { computed, renderThemed, resolve } from "@/styletest";
+import { computed, dropHighlight, renderThemed, resolve } from "@/styletest";
 import { mockBoundingClientRect } from "@/testutil";
 import { theme } from "@/theme";
 import { Theming } from "@/theming";
@@ -557,16 +557,28 @@ describe("Swatch", () => {
       return swatches;
     };
 
-    it("should offer a changeable swatch as a drop target", () => {
+    it("should highlight a changeable swatch, strongly under the drag", () => {
       const [, target] = renderPair(
         <Color.Swatch value={`#${BLUE}`} onChange={vi.fn()} />,
       );
-      expect(target.className).toContain(CSS.B("haul-drop-region"));
+      expect(dropHighlight(target)).toBe("light");
+      fireEvent.dragEnter(target, { dataTransfer: new DataTransfer() });
+      expect(dropHighlight(target)).toBe("strong");
+    });
+
+    it("should keep the chip of a swatch that can take the drag unchanged", () => {
+      const [source, target] = renderPair(
+        <Color.Swatch value={`#${BLUE}`} onChange={vi.fn()} />,
+      );
+      const chip = (el: Element): string =>
+        getComputedStyle(el, "::before").getPropertyValue("border-top-width");
+      expect(chip(target)).toBe(chip(source));
     });
 
     it("should not offer a swatch that cannot change as a drop target", () => {
       const [, target] = renderPair(<Color.Swatch value={`#${BLUE}`} />);
-      expect(target.className).not.toContain(CSS.B("haul-drop-region"));
+      fireEvent.dragEnter(target, { dataTransfer: new DataTransfer() });
+      expect(dropHighlight(target)).toBe("none");
     });
 
     it("should not take a drop while disabled", () => {
@@ -574,7 +586,7 @@ describe("Swatch", () => {
       const [, target] = renderPair(
         <Color.Swatch value={`#${BLUE}`} onChange={onChange} disabled />,
       );
-      expect(target.className).not.toContain(CSS.B("haul-drop-region"));
+      expect(dropHighlight(target)).toBe("none");
       fireEvent.drop(target, { dataTransfer: new DataTransfer() });
       expect(onChange).not.toHaveBeenCalled();
     });
