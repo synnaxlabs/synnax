@@ -30,6 +30,8 @@ dev = [
     "pytest-cov>=7.1.0,<8",
     "pytest-timeout>=2.4.0,<3",
 ]
+# Only the CI dependency check installs it: it has no free-threaded wheel.
+deptry = ["deptry>=0.25.1,<1"]
 
 [tool.ruff]
 extend = "../../pyproject.toml"
