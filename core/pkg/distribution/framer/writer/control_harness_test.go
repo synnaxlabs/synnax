@@ -105,14 +105,24 @@ func (db *testDB) OpenWriter(
 	if err != nil {
 		return nil, errors.Join(err, w.Close())
 	}
+	virtual := lo.CountBy(channels, func(ch cesium.Channel) bool { return ch.Virtual })
+	relays := 0
+	if cfg.Mode == 0 || cfg.Mode.Stream() {
+		relays = lo.Ternary(
+			virtual > 0,
+			1,
+			0,
+		) + lo.Ternary(
+			virtual < len(channels),
+			1,
+			0,
+		)
+	}
 	return &storageWriter{
-		w:      w,
-		writes: db.writes,
-		relays: cfg.Mode == 0 || cfg.Mode.Stream(),
-		virtual: lo.EveryBy(
-			channels,
-			func(ch cesium.Channel) bool { return ch.Virtual },
-		),
+		w:       w,
+		writes:  db.writes,
+		relays:  relays,
+		virtual: virtual == len(channels),
 	}, nil
 }
 
@@ -179,8 +189,9 @@ func toStorageState(s *writer.ControlState) *xcontrol.State[cesium.ChannelKey] {
 type storageWriter struct {
 	w      *writer.Writer
 	writes *confluence.Stream[relay.Response]
-	// relays is true when the writer streams a frame for each write.
-	relays bool
+	// relays is the number of frames the writer streams for each write: one for its
+	// stored channels and one for its virtual channels.
+	relays int
 	// virtual is true when the writer holds only virtual channels, which commit
 	// nothing.
 	virtual bool
@@ -196,8 +207,8 @@ func (w *storageWriter) Write(
 		return cesium.Frame{}, err
 	}
 	var written frame.Frame
-	if w.relays {
-		written = (<-w.writes.Outlet()).Frame
+	for range w.relays {
+		written = written.Extend((<-w.writes.Outlet()).Frame)
 	}
 	if !authorized {
 		return written.ToStorage(), errors.Wrap(

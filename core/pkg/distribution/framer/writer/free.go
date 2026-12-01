@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
 	"github.com/synnaxlabs/x/confluence"
+	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -67,6 +68,7 @@ func (s *Service) newFree(
 	freeIndexes map[channel.Key]channel.Key,
 	alignments map[channel.Key]telem.Alignment,
 	group uint32,
+	g *gates,
 ) StreamWriter {
 	if freeIndexes == nil {
 		freeIndexes = make(map[channel.Key]channel.Key)
@@ -84,12 +86,15 @@ func (s *Service) newFree(
 		indexes:      freeIndexes,
 		alignments:   alignments,
 		stamper:      newUnindexedStamper(unindexed),
+		gates:        g,
+		controls:     s.controls,
 	}
 	w.Transform = w.transform
 	return w
 }
 
-// freeWriter is used to write data for free channels into the distribution relay.
+// freeWriter writes the free and leased virtual channels of a writer into the
+// distribution relay.
 type freeWriter struct {
 	// indexes maps each free channel with an index to that index channel's key.
 	indexes map[channel.Key]channel.Key
@@ -106,8 +111,42 @@ type freeWriter struct {
 	// sync is true if the writer should receive acknowledgments for all requests,
 	// including Write commands.
 	sync bool
+	// gates gate the writes of the writer on its control of each leased virtual
+	// channel. Free channels have no control, so gates is nil when the writer holds no
+	// leased virtual channel.
+	gates    *gates
+	controls *controls
 	// group is the writer group identifier, used for server-side deduplication.
 	group uint32
+	// writeRefused is true when a write was refused for no control since the last
+	// commit.
+	writeRefused bool
+}
+
+// Flow implements confluence.Flow. A writer that holds leased virtual channels releases
+// its gates when it exits.
+func (w *freeWriter) Flow(ctx signal.Context, opts ...confluence.Option) {
+	if w.gates != nil {
+		opts = append(opts, confluence.Defer(func() {
+			w.controls.notify(w.gates.release())
+		}))
+	}
+	w.LinearTransform.Flow(ctx, opts...)
+}
+
+// exclude returns fr without the leased virtual channels that the writer does not
+// control, and true when it left one out.
+func (w *freeWriter) exclude(fr frame.Frame) (frame.Frame, bool) {
+	if w.gates == nil {
+		return fr, false
+	}
+	var refused channel.Keys
+	for rawI, key := range fr.RawKeys() {
+		if !fr.ShouldExcludeRaw(rawI) && w.gates.lacks(uint32(key)) {
+			refused = append(refused, key)
+		}
+	}
+	return fr.ExcludeKeys(refused), len(refused) > 0
 }
 
 func (w *freeWriter) alignFrame(fr frame.Frame) frame.Frame {
@@ -148,24 +187,35 @@ func (w *freeWriter) transform(
 	ctx context.Context,
 	req Request,
 ) (res Response, ok bool, err error) {
-	if req.Command == CommandWrite {
+	res = Response{Command: req.Command, SeqNum: req.SeqNum, Authorized: true}
+	switch req.Command {
+	case CommandWrite:
+		fr, refused := w.exclude(req.Frame)
+		w.writeRefused = w.writeRefused || refused
 		if w.mode.Stream() {
 			if err = sendWrite(
 				ctx,
 				w.writes,
 				w.relayStopped,
-				relay.Response{Frame: w.alignFrame(req.Frame), Group: w.group},
+				relay.Response{Frame: w.alignFrame(fr), Group: w.group},
 			); err != nil {
 				return res, false, err
 			}
 		}
-		if !w.sync {
-			return res, false, nil
+		res.Authorized = !refused
+		return res, w.sync, nil
+	case CommandCommit:
+		res.Authorized = !w.writeRefused
+		w.writeRefused = false
+	case CommandSetAuthority:
+		if w.gates == nil {
+			break
 		}
+		var transfers []transfer
+		transfers, res.Err = w.gates.setAuthority(req.Config)
+		res.Authorized = res.Err == nil
+		w.controls.notify(transfers)
+	case CommandOpen, CommandEndDomain:
 	}
-	return Response{
-		Command:    req.Command,
-		SeqNum:     req.SeqNum,
-		Authorized: true,
-	}, true, nil
+	return res, true, nil
 }

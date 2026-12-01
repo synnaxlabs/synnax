@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	xtime "github.com/synnaxlabs/x/time"
@@ -132,25 +133,31 @@ func DefaultConfig() Config {
 	}
 }
 
-// splitFree returns a copy of c holding only the channels that have storage, each with
-// its own authority, and the keys of the free channels. It must only be called after c
-// has been validated.
-func (c Config) splitFree() (stored Config, free channel.Keys) {
-	stored = c
+// split returns a copy of c holding only the channels that Cesium stores, a copy
+// holding only the leased virtual channels in virtual, and the keys of the free
+// channels. Each copy gives each of its channels its own authority. It must only be
+// called after c has been validated.
+func (c Config) split(
+	virtual set.Set[channel.Key],
+) (stored, leased Config, free channel.Keys) {
+	stored, leased = c, c
 	stored.Keys = make(channel.Keys, 0, len(c.Keys))
 	stored.Authorities = make([]control.Authority, 0, len(c.Keys))
+	leased.Keys, leased.Authorities = nil, nil
 	for i, key := range c.Keys {
-		if key.Free() {
+		auth := c.Authorities[i%len(c.Authorities)]
+		switch {
+		case key.Free():
 			free = append(free, key)
-			continue
+		case virtual.Contains(key):
+			leased.Keys = append(leased.Keys, key)
+			leased.Authorities = append(leased.Authorities, auth)
+		default:
+			stored.Keys = append(stored.Keys, key)
+			stored.Authorities = append(stored.Authorities, auth)
 		}
-		stored.Keys = append(stored.Keys, key)
-		stored.Authorities = append(
-			stored.Authorities,
-			c.Authorities[i%len(c.Authorities)],
-		)
 	}
-	return stored, free
+	return stored, leased, free
 }
 
 func (c Config) toStorage() cesium.WriterConfig {
@@ -371,23 +378,60 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 		return nil, err
 	}
 
+	channels, err := s.cfg.TS.RetrieveChannels(
+		ctx,
+		lo.Reject(cfg.Keys, func(k channel.Key, _ int) bool { return k.Free() }).
+			Uint32()...,
+	)
+	if err != nil {
+		return nil, err
+	}
+	virtual, stored := lo.FilterReject(
+		channels,
+		func(ch cesium.Channel, _ int) bool { return ch.Virtual },
+	)
+	var virtualKeys set.Set[channel.Key]
+	if len(virtual) > 0 {
+		virtualKeys = make(set.Set[channel.Key], len(virtual))
+		for _, ch := range virtual {
+			virtualKeys.Add(channel.Key(ch.Key))
+		}
+	}
 	var (
-		stored, freeKeys  = cfg.splitFree()
-		hasStorage        = len(stored.Keys) > 0
-		hasFree           = len(freeKeys) > 0
-		pipe              = plumber.New()
-		receiverAddresses []address.Address
-		routeSequencerTo  address.Address
+		storedCfg, leased, freeKeys = cfg.split(virtualKeys)
+		hasStorage                  = len(storedCfg.Keys) > 0
+		hasFree                     = len(freeKeys) > 0 || len(leased.Keys) > 0
+		pipe                        = plumber.New()
+		receiverAddresses           []address.Address
+		routeSequencerTo            address.Address
+		freeIndexes                 map[channel.Key]channel.Key
+		freeAlignments              map[channel.Key]telem.Alignment
+		leasedGates                 *gates
+		transfers                   []transfer
 	)
 
 	// Resolve free channel indexes and alignments before any pipeline resources are
 	// opened, so a failure requires no cleanup.
-	var (
-		freeIndexes    map[channel.Key]channel.Key
-		freeAlignments map[channel.Key]telem.Alignment
-	)
+	if len(freeKeys) > 0 {
+		if freeIndexes, err = s.resolveFreeIndexes(ctx, freeKeys); err != nil {
+			return nil, err
+		}
+	}
+	// The free writer writes the leased virtual channels too, and gates them.
+	freeKeys = append(freeKeys, leased.Keys...)
 	if hasFree {
-		if freeIndexes, freeAlignments, err = s.resolveFree(ctx, freeKeys); err != nil {
+		if freeAlignments, err = s.freeWriteAlignments.reserve(
+			freeKeys,
+			freeIndexes,
+		); err != nil {
+			return nil, err
+		}
+	}
+	if len(leased.Keys) > 0 {
+		if leasedGates, transfers, err = s.controls.openGates(
+			leased,
+			virtual,
+		); err != nil {
 			return nil, err
 		}
 	}
@@ -401,13 +445,19 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 
 	if hasStorage {
 		routeSequencerTo = storageWriterAddr
-		w, err := s.newStorage(ctx, stored)
+		w, err := s.newStorage(ctx, storedCfg, stored)
 		if err != nil {
+			// The transfers of the leased gates were never notified, so neither is
+			// their release.
+			if leasedGates != nil {
+				leasedGates.release()
+			}
 			return nil, err
 		}
 		pipe.SetSegment(storageWriterAddr, w)
 		receiverAddresses = append(receiverAddresses, storageWriterAddr)
 	}
+	s.controls.notify(transfers)
 
 	if hasFree {
 		routeSequencerTo = freeWriterAddr
@@ -418,52 +468,47 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 			freeIndexes,
 			freeAlignments,
 			cfg.ControlSubject.Group,
+			leasedGates,
 		)
 		pipe.SetSegment(freeWriterAddr, w)
 		receiverAddresses = append(receiverAddresses, freeWriterAddr)
 	}
 
+	var sw func(context.Context, Request, map[address.Address]Request) error
 	if hasStorage && hasFree {
 		routeSequencerTo = switchAddr
+		sw = newSwitch(set.New(storedCfg.Keys...))
 	}
-	return newSegment(pipe, receiverAddresses, routeSequencerTo), nil
+	return newSegment(pipe, receiverAddresses, routeSequencerTo, sw), nil
 }
 
-// resolveFree resolves the indexes of the given free channels and reserves their write
-// alignments.
-func (s *Service) resolveFree(
+// resolveFreeIndexes resolves the indexes of the given free channels.
+func (s *Service) resolveFreeIndexes(
 	ctx context.Context,
 	freeKeys channel.Keys,
-) (map[channel.Key]channel.Key, map[channel.Key]telem.Alignment, error) {
+) (map[channel.Key]channel.Key, error) {
 	rp := s.resolver.Load()
 	if rp == nil || *rp == nil {
-		return nil, nil, errors.New(
+		return nil, errors.New(
 			"cannot open a writer on free channels: no free index resolver configured",
 		)
 	}
-	freeIndexes, err := (*rp).ResolveFreeIndexes(ctx, freeKeys)
-	if err != nil {
-		return nil, nil, err
-	}
-	freeAlignments, err := s.freeWriteAlignments.reserve(freeKeys, freeIndexes)
-	if err != nil {
-		return nil, nil, err
-	}
-	return freeIndexes, freeAlignments, nil
+	return (*rp).ResolveFreeIndexes(ctx, freeKeys)
 }
 
 // newSegment connects the sequencer to routeSequencerTo and the receivers to the
 // synchronizer, then returns pipe as a segment from the sequencer to the synchronizer.
-// When routeSequencerTo is the switch, it also routes the switch to the receivers.
+// When routeSequencerTo is the switch, it also routes the switch sw to the receivers.
 func newSegment(
 	pipe *plumber.Pipeline,
 	receiverAddresses []address.Address,
 	routeSequencerTo address.Address,
+	sw func(context.Context, Request, map[address.Address]Request) error,
 ) *plumber.Segment[Request, Response] {
 	if routeSequencerTo == switchAddr {
 		pipe.SetSegment(
 			switchAddr,
-			&confluence.BatchSwitch[Request, Request]{Switch: switchFree},
+			&confluence.BatchSwitch[Request, Request]{Switch: sw},
 		)
 		plumber.MultiRouter[Request]{
 			SourceTargets: []address.Address{switchAddr},
