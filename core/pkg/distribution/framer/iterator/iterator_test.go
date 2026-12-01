@@ -277,6 +277,70 @@ var _ = Describe("Read failure", func() {
 	})
 })
 
+var _ = Describe("Time", func() {
+	var (
+		dist        testutil.Node
+		index, data channel.Channel
+	)
+	BeforeEach(func(ctx SpecContext) {
+		dist = testutil.NewNode(ctx)
+		index = MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
+			Name:     "clock",
+			IsIndex:  true,
+			DataType: telem.TimestampT,
+		}}))[0]
+		data = MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
+			Name:       "clocked",
+			DataType:   telem.Float32T,
+			LocalIndex: index.LocalKey,
+		}}))[0]
+		keys := channel.Keys{index.Key(), data.Key()}
+		w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
+			Keys:           keys,
+			Start:          10 * telem.SecondTS,
+			Sync:           new(true),
+			ControlSubject: testSubject,
+		}))
+		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+			telem.NewSeriesSecondsTSV(10, 11, 12),
+			telem.NewSeriesV[float32](1, 2, 3),
+		}))).To(BeTrue())
+		MustCommit(w)
+		Expect(w.Close()).To(Succeed())
+	})
+	// read returns the frame of the first auto span of a read of cfg.
+	read := func(ctx SpecContext, cfg iterator.Config) frame.Frame {
+		GinkgoHelper()
+		cfg.Bounds = telem.TimeRangeMax
+		iter := MustSucceed(dist.Framer.OpenIterator(ctx, cfg))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
+		fr := iter.Value()
+		Expect(iter.Close()).To(Succeed())
+		return fr
+	}
+
+	It("Should send the stamps of a data channel's index with its series", func(
+		ctx SpecContext,
+	) {
+		fr := read(ctx, iterator.Config{Keys: channel.Keys{data.Key()}})
+		values := fr.Get(data.Key()).Series
+		Expect(values).To(HaveLen(1))
+		stamps := fr.Get(index.Key()).Series
+		Expect(stamps).To(HaveLen(1))
+		Expect(stamps[0].AlignmentBounds()).To(Equal(values[0].AlignmentBounds()))
+		Expect(stamps[0]).To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12)))
+	})
+
+	It("Should send no time for an untimed key", func(ctx SpecContext) {
+		fr := read(ctx, iterator.Config{
+			Keys:        channel.Keys{data.Key()},
+			UntimedKeys: channel.Keys{data.Key()},
+		})
+		Expect(fr.KeysSlice()).To(Equal([]channel.Key{data.Key()}))
+	})
+})
+
 type scenario struct {
 	dist     testutil.Node
 	close    io.Closer

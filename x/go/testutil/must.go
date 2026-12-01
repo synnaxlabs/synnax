@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package testutil holds the shared helpers for Ginkgo and Gomega specs: the suite
+// configuration, goroutine leak checks, assertions that unwrap results, and deep
+// equality.
 package testutil
 
 import (

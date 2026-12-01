@@ -1761,6 +1761,8 @@ struct ProbeCase {
     x::errors::Error expected;
     /// @brief the error number whose message the expected error carries.
     int errnum = 0;
+    /// @brief the connect and response timeout of the probe.
+    x::telem::TimeSpan timeout = x::telem::SECOND;
 };
 
 class ProbeTest : public ::testing::TestWithParam<ProbeCase> {};
@@ -1774,7 +1776,9 @@ TEST_P(ProbeTest, Probes) {
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
-    auto cfg = unit(1653, 3);
+    ConnectionConfig cfg{"127.0.0.1", 1653};
+    cfg.unit_id = 3;
+    cfg.timeout = param.timeout;
     cfg.retries = 0;
     auto dev = ASSERT_NIL_P(manager.acquire(cfg));
     const auto err = dev->probe();
@@ -1797,7 +1801,13 @@ INSTANTIATE_TEST_SUITE_P(
             {.reject_function_codes = {MODBUS_FC_READ_HOLDING_REGISTERS}},
             x::errors::NIL
         },
-        ProbeCase{"Silent", {.silent_units = {3}}, UNREACHABLE, ETIMEDOUT},
+        ProbeCase{
+            "Silent",
+            {.silent_units = {3}},
+            UNREACHABLE,
+            ETIMEDOUT,
+            x::telem::MILLISECOND * 50
+        },
         ProbeCase{"Gateway", {.gateway_failed_units = {3}}, TEMPORARY_ERROR, EMBXGTAR}
     ),
     [](const auto &info) { return info.param.name; }
@@ -1824,7 +1834,10 @@ TEST_P(ReplyTest, ChecksReply) {
     testutil::Slave slave(slave_config);
     ASSERT_NIL(slave.start());
     Manager manager;
-    auto cfg = unit(1694, 1);
+    // No case waits for a timeout, so the default timeout lets a slow slave thread
+    // answer late.
+    ConnectionConfig cfg{"127.0.0.1", 1694};
+    cfg.unit_id = 1;
     cfg.retries = 0;
     auto dev = ASSERT_NIL_P(manager.acquire(cfg));
     slave.answer_next(1, param.raw, param.tid_offset);

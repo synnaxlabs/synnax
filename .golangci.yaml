@@ -45,7 +45,6 @@ linters:
     - gomoddirectives # Sibling replace directives link the modules.
     - goconst # Repeated literals in specs and codegen read better inline.
     - gosmopolitan # Specs check Unicode text on purpose.
-    - interfacebloat # Iterator and config interfaces are wide by design.
     - ireturn # Constructors return interfaces for runtime polymorphism.
     - lll # golines enforces 88 columns.
     - mnd # Literal numbers are clear in context.
@@ -132,6 +131,8 @@ linters:
       include-shared-interfaces: true
     ineffassign:
       check-escaping-errors: true
+    interfacebloat:
+      max: 13
     misspell:
       # Specs use these typos on purpose.
       ignore-rules:
@@ -184,6 +185,13 @@ linters:
     usetesting:
       os-setenv: true
       os-temp-dir: true
+    staticcheck:
+      # ST1000 (package comments) waits for its findings to be fixed.
+      checks: ["all", "-ST1000"]
+      dot-import-whitelist:
+        - github.com/onsi/ginkgo/v2
+        - github.com/onsi/gomega
+        - github.com/synnaxlabs/x/testutil
     testpackage:
       # Exempt no file and no package. "^$" matches no file name. An empty list would
       # fall back to the default of main, so the list holds a name no package has.

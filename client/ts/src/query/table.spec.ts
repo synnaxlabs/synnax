@@ -15,6 +15,7 @@ import { z } from "zod";
 import {
   AccessDeniedError,
   ExpiredTokenError,
+  InvalidCredentialsError,
   InvalidTokenError,
   MissingCredentialsError,
   NotFoundError,
@@ -1995,6 +1996,7 @@ describe("delete rollback", () => {
     ["runs with an invalid token", () => new InvalidTokenError()],
     ["runs with an expired token", () => new ExpiredTokenError()],
     ["runs after its session ended", () => new SessionEndedError()],
+    ["runs with rejected credentials", () => new InvalidCredentialsError()],
   ])("should not report a fetch that %s", async (_, offline) => {
     const onError = vi.fn();
     const fetch = vi.fn(async (): Promise<Doc[]> => {

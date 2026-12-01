@@ -78,8 +78,8 @@ func (p MovePayload) Handle(c Certificate) (Certificate, error) {
 	return edit(c, patch.Move(p).Apply)
 }
 
-// document is the part of a certificate that path actions edit. The chain, the private
-// key, and the paths change only through a create, which replaces the certificate.
+// document is the part of a certificate that path actions edit. The chain changes only
+// through a PEM replace, and the private key and the paths never change.
 type document struct {
 	Name string `json:"name"`
 }
