@@ -30,13 +30,11 @@ var _ = Describe("Check: a DB.Close that an open writer refuses", func() {
 			ctx,
 			cesium.Channel{
 				Key:      index,
-				Name:     "index",
 				IsIndex:  true,
 				DataType: telem.TimestampT,
 			},
 			cesium.Channel{
 				Key:      data,
-				Name:     "data",
 				Index:    index,
 				DataType: telem.Int64T,
 			},
