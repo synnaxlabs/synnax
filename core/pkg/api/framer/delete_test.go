@@ -42,8 +42,9 @@ var _ = Describe("Delete by keys and names", func() {
 		})).To(Succeed())
 		keys := channel.Keys{ch.Key()}
 		w := MustSucceed(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
-			Start: telem.SecondTS,
-			Keys:  keys,
+			Start:          telem.SecondTS,
+			Keys:           keys,
+			ControlSubject: testSubject,
 		}))
 		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 			telem.NewSeriesSecondsTSV(1, 2, 3),
