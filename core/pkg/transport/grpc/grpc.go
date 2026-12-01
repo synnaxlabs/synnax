@@ -198,7 +198,6 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 
 	// OPC UA SERVER
 	t.OPCUAServerCreate = noop.UnaryServer[server.CreateRequest, server.CreateResponse]{}
-	t.OPCUAServerDispatch = noop.UnaryServer[server.DispatchRequest, server.DispatchResponse]{}
 	t.OPCUAServerDelete = noop.UnaryServer[server.DeleteRequest, struct{}]{}
 	// HTTP SERVER
 	t.HTTPServerCreate = noop.UnaryServer[
@@ -375,7 +374,6 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 
 	// SECRET
 	t.SecretCreate = noop.UnaryServer[apisecret.CreateRequest, apisecret.CreateResponse]{}
-	t.SecretSet = noop.UnaryServer[apisecret.SetRequest, apisecret.SetResponse]{}
 	t.SecretDelete = noop.UnaryServer[apisecret.DeleteRequest, struct{}]{}
 	t.SecretDispatch = noop.UnaryServer[apisecret.DispatchRequest, apisecret.DispatchResponse]{}
 	t.SecretGrantCreate = noop.UnaryServer[apisecret.GrantCreateRequest, apisecret.GrantCreateResponse]{}

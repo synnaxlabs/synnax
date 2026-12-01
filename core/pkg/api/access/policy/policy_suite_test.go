@@ -61,7 +61,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	node := testutil.NewNode(ctx)
 	db = node.DB
 	creds := auth.Credentials{Username: "root", Password: "p"}
-	svc = MustOpen(svctestutil.OpenLayer(
+	svc = MustOpenContext(svctestutil.OpenLayer(
 		ctx,
 		node,
 		service.LayerConfig{RootCredentials: creds},
