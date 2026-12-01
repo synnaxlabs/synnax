@@ -789,7 +789,10 @@ var _ = Describe("Service", func() {
 			mDB := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(mDB.Run)
 			mStat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: mDB}))
-			MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: mDB}))
+			MustOpen(group.OpenService(ctx, group.ServiceConfig{
+				DB:        mDB,
+				NameRules: channeltestutil.NameRules(),
+			}))
 			MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: mDB}))
 			mRole := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: mDB}))
 			mRack := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
