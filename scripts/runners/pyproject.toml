@@ -16,7 +16,6 @@ classifiers = ["Private :: Do Not Upload"]
 dependencies = [
     "boto3>=1.44,<2",
     "botocore>=1.44,<2",
-    "certifi>=2026.10.23,<2027",
     "mypy-boto3-ce>=1.44,<2",
     "mypy-boto3-cloudwatch>=1.44,<2",
     "mypy-boto3-ec2>=1.43,<2",

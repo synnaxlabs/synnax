@@ -32,7 +32,6 @@ from mypy_boto3_ec2.type_defs import (
 
 from aws import TIMEOUTS
 from controller import WEBHOOK_PORT
-from github import SSL_CONTEXT
 
 
 class Groups(TypedDict):
@@ -67,7 +66,7 @@ def hooks() -> list[str]:
             "X-GitHub-Api-Version": "2022-11-28",
         },
     )
-    with urllib.request.urlopen(req, timeout=10, context=SSL_CONTEXT) as resp:
+    with urllib.request.urlopen(req, timeout=10) as resp:
         return list(json.load(resp)["hooks"])
 
 

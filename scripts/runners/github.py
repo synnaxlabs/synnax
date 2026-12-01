@@ -11,7 +11,6 @@
 removal, and the two job reads jobs.py builds on."""
 
 import json
-import ssl
 import threading
 import time
 import urllib.error
@@ -19,14 +18,12 @@ import urllib.request
 from collections.abc import Callable
 from datetime import datetime
 
-import certifi
 import jwt
 
 from common import BUSY, IDLE, OFFLINE
 
 API = "https://api.github.com"
 REPO = "synnaxlabs/synnax"
-SSL_CONTEXT = ssl.create_default_context(cafile=certifi.where())
 # Mints a new installation token this many seconds before the current one expires.
 REFRESH_MARGIN = 5 * 60
 
@@ -36,7 +33,7 @@ Send = Callable[[urllib.request.Request], dict]
 def send(req: urllib.request.Request) -> dict:
     """Sends req to GitHub and returns the decoded JSON response, empty for a response
     with no body."""
-    with urllib.request.urlopen(req, timeout=10, context=SSL_CONTEXT) as resp:
+    with urllib.request.urlopen(req, timeout=10) as resp:
         body = resp.read()
     return json.loads(body) if body else {}
 
