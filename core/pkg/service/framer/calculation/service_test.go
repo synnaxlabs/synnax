@@ -76,9 +76,9 @@ var _ = Describe("Calculation", Ordered, func() {
 			if channel.Virtual {
 				continue
 			}
-			toGet := i
-			if len(*indexChannels) == 1 {
-				toGet = 0
+			toGet := 0
+			if len(*indexChannels) > 1 {
+				toGet = i
 			}
 			channel.LocalIndex = (*indexChannels)[toGet].LocalKey
 			(*baseChannels)[i] = channel

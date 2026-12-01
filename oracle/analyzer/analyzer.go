@@ -2734,9 +2734,8 @@ func unifyActionFields(c *analysisCtx, action resolution.Action) []resolution.Fi
 				continue
 			}
 			seen.Add(pf.Name)
-			sub := pf
-			sub.Type = resolution.SubstituteTypeRef(pf.Type, typeArgMap)
-			inherited = append(inherited, sub)
+			pf.Type = resolution.SubstituteTypeRef(pf.Type, typeArgMap)
+			inherited = append(inherited, pf)
 		}
 	}
 	if len(inherited) == 0 {
