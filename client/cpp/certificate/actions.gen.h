@@ -31,6 +31,29 @@ struct CreatePayload {
     [[nodiscard]] x::json::json to_json() const;
 };
 
+/// @brief ReplacePemPayload replaces the PEM of a stored certificate. The new leaf must
+/// match the saved private key, if there is one. The Core broadcasts pem_changed in
+/// place of this action.
+struct ReplacePemPayload {
+    /// @brief pem is the new certificate chain as PEM, leaf first.
+    std::string pem;
+
+    static ReplacePemPayload parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief PemChangedPayload reports that the PEM of a certificate changed. Emitted by
+/// the Core in place of replace_pem; clients never dispatch it.
+struct PemChangedPayload {
+    /// @brief pem is the new certificate chain as PEM, leaf first.
+    std::string pem;
+    /// @brief details describes the new leaf.
+    Details details;
+
+    static PemChangedPayload parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
 /// @brief SetPayload replaces the value at a path. It creates the absent objects on the
 /// path, and does nothing when the path goes through a missing list entry.
 using SetPayload = ::x::patch::Set;
@@ -48,8 +71,14 @@ using MovePayload = ::x::patch::Move;
 
 /// @brief Action is a discriminated union for all Certificate mutations. Its JSON form
 /// is {"type": t, t: payload}, where t is the type of the action.
-using Action = std::
-    variant<CreatePayload, SetPayload, RemovePayload, InsertPayload, MovePayload>;
+using Action = std::variant<
+    CreatePayload,
+    ReplacePemPayload,
+    PemChangedPayload,
+    SetPayload,
+    RemovePayload,
+    InsertPayload,
+    MovePayload>;
 
 /// @brief parses an Action from its JSON form.
 Action parse_action(x::json::Parser parser);
@@ -58,6 +87,16 @@ Action parse_action(x::json::Parser parser);
 
 /// @brief returns an Action that carries the given payload.
 inline Action create(CreatePayload payload) {
+    return payload;
+}
+
+/// @brief returns an Action that carries the given payload.
+inline Action replace_pem(ReplacePemPayload payload) {
+    return payload;
+}
+
+/// @brief returns an Action that carries the given payload.
+inline Action pem_changed(PemChangedPayload payload) {
     return payload;
 }
 
@@ -93,9 +132,39 @@ inline x::json::json CreatePayload::to_json() const {
     return j;
 }
 
+inline ReplacePemPayload ReplacePemPayload::parse(x::json::Parser parser) {
+    return ReplacePemPayload{
+        .pem = parser.field<std::string>("pem"),
+    };
+}
+
+inline x::json::json ReplacePemPayload::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["pem"] = this->pem;
+    return j;
+}
+
+inline PemChangedPayload PemChangedPayload::parse(x::json::Parser parser) {
+    return PemChangedPayload{
+        .pem = parser.field<std::string>("pem"),
+        .details = parser.field<Details>("details"),
+    };
+}
+
+inline x::json::json PemChangedPayload::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["pem"] = this->pem;
+    j["details"] = this->details.to_json();
+    return j;
+}
+
 inline Action parse_action(x::json::Parser parser) {
     const auto type = parser.field<std::string>("type");
     if (type == "create") return CreatePayload::parse(parser.child("create"));
+    if (type == "replace_pem")
+        return ReplacePemPayload::parse(parser.child("replace_pem"));
+    if (type == "pem_changed")
+        return PemChangedPayload::parse(parser.child("pem_changed"));
     if (type == "set") return SetPayload::parse(parser.child("set"));
     if (type == "remove") return RemovePayload::parse(parser.child("remove"));
     if (type == "insert") return InsertPayload::parse(parser.child("insert"));
@@ -111,6 +180,10 @@ inline x::json::json to_json(const Action &value) {
             std::string type;
             if constexpr (std::is_same_v<Payload, CreatePayload>)
                 type = "create";
+            else if constexpr (std::is_same_v<Payload, ReplacePemPayload>)
+                type = "replace_pem";
+            else if constexpr (std::is_same_v<Payload, PemChangedPayload>)
+                type = "pem_changed";
             else if constexpr (std::is_same_v<Payload, SetPayload>)
                 type = "set";
             else if constexpr (std::is_same_v<Payload, RemovePayload>)

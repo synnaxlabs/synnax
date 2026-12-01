@@ -102,7 +102,9 @@ func (UsernameAuth) isAuthVariant() {}
 func (u UsernameAuth) Validate() error {
 	v := validate.New("UsernameAuth")
 	v.NotEmptyString("username", u.Username)
-	v.Ternary("username", !validatePattern0.MatchString(string(u.Username)), "User name must contain a character that is not a space")
+	if u.Username != "" {
+		v.Ternary("username", !validatePattern0.MatchString(string(u.Username)), "User name must contain a character that is not a space")
+	}
 	return v.Error()
 }
 
@@ -652,7 +654,9 @@ func (c *Connection) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 func (c Connection) Validate() error {
 	v := validate.New("Connection")
 	v.NotEmptyString("endpoint", c.Endpoint)
-	v.Ternary("endpoint", !validatePattern1.MatchString(string(c.Endpoint)), "Endpoint must be an opc.tcp:// URL with a host, an optional port from 1 to 65535, and an optional path")
+	if c.Endpoint != "" {
+		v.Ternary("endpoint", !validatePattern1.MatchString(string(c.Endpoint)), "Endpoint must be an opc.tcp:// URL with a host, an optional port from 1 to 65535, and an optional path")
+	}
 	v.GreaterThanEq("client_timeout", c.ClientTimeout, 100000000)
 	v.Ternary("client_timeout", !(c.ClientTimeout < c.SessionTimeout), "Client timeout must be less than the session timeout")
 	v.GreaterThanEq("secure_channel_lifetime", c.SecureChannelLifetime, 1000000000)
@@ -687,7 +691,9 @@ type Read struct {
 func (r Read) Validate() error {
 	v := validate.New("Read")
 	v.NotEmptyString("node", r.Node)
-	v.MaxBytes("node", r.Node, 4096)
+	if r.Node != "" {
+		v.MaxBytes("node", r.Node, 4096)
+	}
 	v.NonZero("index", r.Index)
 	v.NonZero("channel", r.Channel)
 	return v.Error()
@@ -709,7 +715,9 @@ type Write struct {
 func (w Write) Validate() error {
 	v := validate.New("Write")
 	v.NotEmptyString("node", w.Node)
-	v.MaxBytes("node", w.Node, 4096)
+	if w.Node != "" {
+		v.MaxBytes("node", w.Node, 4096)
+	}
 	v.NonZero("channel", w.Channel)
 	return v.Error()
 }
@@ -922,7 +930,9 @@ func (s Server) Validate() error {
 	v := validate.New("Server")
 	v.NonZero("rack", s.Rack)
 	v.NotEmptyString("name", s.Name)
-	v.Ternary("name", !validatePattern0.MatchString(string(s.Name)), "Name must contain a character that is not a space")
+	if s.Name != "" {
+		v.Ternary("name", !validatePattern0.MatchString(string(s.Name)), "Name must contain a character that is not a space")
+	}
 	v.Unique("reads", "channel", len(s.Reads), func(i int) any { return s.Reads[i].Channel })
 	v.Unique("writes", "channel", len(s.Writes), func(i int) any { return s.Writes[i].Channel })
 	v.Exec(func() error { return validate.PathedError(s.Connection.Validate(), "connection") })

@@ -8,25 +8,15 @@
 // included in the file licenses/APL.txt.
 
 import type { APIRoute } from "astro";
-import { escape } from "html-escaper";
 
 import { POSTS } from "@/util/pages";
+import { rssItem } from "@/util/rss";
 
 export const prerender = true;
 
 export const GET: APIRoute = ({ site }) => {
   const blog = new URL("/blog", site).href;
-  const items = POSTS.map(({ route, title, description, published }) => {
-    const link = new URL(route, site).href;
-    const date = published?.toUTCString() ?? "";
-    return `<item>
-<title>${escape(title)}</title>
-<link>${link}</link>
-<guid>${link}</guid>
-<description>${escape(description)}</description>
-<pubDate>${date}</pubDate>
-</item>`;
-  });
+  const items = POSTS.map((post) => rssItem(post, site));
   return new Response(
     `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">

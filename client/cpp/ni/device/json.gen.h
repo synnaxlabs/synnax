@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
@@ -436,12 +437,15 @@ inline x::json::json CounterPort::to_json() const {
 }
 
 inline DigitalPort DigitalPort::parse(x::json::Parser parser) {
-    return DigitalPort{
+    DigitalPort result{
         .port = parser.field<std::uint16_t>("port"),
         .lines = parser.field<std::uint8_t>("lines"),
         .input = parser.field<bool>("input", false),
         .output = parser.field<bool>("output", false),
     };
+    if (!parser.field_has_err("lines") && result.lines > 32)
+        parser.field_err("lines", "must be less than or equal to 32");
+    return result;
 }
 
 inline x::json::json DigitalPort::to_json() const {
@@ -454,7 +458,7 @@ inline x::json::json DigitalPort::to_json() const {
 }
 
 inline Hardware Hardware::parse(x::json::Parser parser) {
-    return Hardware{
+    Hardware result{
         .analog_inputs = parser.field<std::vector<AnalogInputPort>>(
             "analog_inputs",
             std::vector<AnalogInputPort>{}
@@ -504,6 +508,35 @@ inline Hardware Hardware::parse(x::json::Parser parser) {
             std::vector<::x::spatial::ClosedBounds>{}
         ),
     };
+    if (result.ai_min_rate.has_value() && !parser.field_has_err("ai_min_rate") &&
+        result.ai_min_rate->hz() <= 0)
+        parser.field_err("ai_min_rate", "must be greater than 0");
+    if (result.ai_min_rate.has_value() && !parser.field_has_err("ai_min_rate") &&
+        !std::isfinite(result.ai_min_rate->hz()))
+        parser.field_err("ai_min_rate", "must be finite");
+    if (result.ai_max_single_channel_rate.has_value() &&
+        !parser.field_has_err("ai_max_single_channel_rate") &&
+        result.ai_max_single_channel_rate->hz() <= 0)
+        parser.field_err("ai_max_single_channel_rate", "must be greater than 0");
+    if (result.ai_max_single_channel_rate.has_value() &&
+        !parser.field_has_err("ai_max_single_channel_rate") &&
+        !std::isfinite(result.ai_max_single_channel_rate->hz()))
+        parser.field_err("ai_max_single_channel_rate", "must be finite");
+    if (result.ai_max_multi_channel_rate.has_value() &&
+        !parser.field_has_err("ai_max_multi_channel_rate") &&
+        result.ai_max_multi_channel_rate->hz() <= 0)
+        parser.field_err("ai_max_multi_channel_rate", "must be greater than 0");
+    if (result.ai_max_multi_channel_rate.has_value() &&
+        !parser.field_has_err("ai_max_multi_channel_rate") &&
+        !std::isfinite(result.ai_max_multi_channel_rate->hz()))
+        parser.field_err("ai_max_multi_channel_rate", "must be finite");
+    if (result.ao_max_rate.has_value() && !parser.field_has_err("ao_max_rate") &&
+        result.ao_max_rate->hz() <= 0)
+        parser.field_err("ao_max_rate", "must be greater than 0");
+    if (result.ao_max_rate.has_value() && !parser.field_has_err("ao_max_rate") &&
+        !std::isfinite(result.ao_max_rate->hz()))
+        parser.field_err("ao_max_rate", "must be finite");
+    return result;
 }
 
 inline x::json::json Hardware::to_json() const {

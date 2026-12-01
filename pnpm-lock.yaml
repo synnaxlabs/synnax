@@ -246,9 +246,6 @@ catalogs:
     '@fontsource/geist-mono':
       specifier: 5.2.8
       version: 5.2.8
-    '@fontsource/inter':
-      specifier: ^5.3.0
-      version: 5.3.0
     '@juggle/resize-observer':
       specifier: ^3.4.0
       version: 3.4.0
@@ -366,9 +363,6 @@ catalogs:
     '@types/hast':
       specifier: ^3.0.5
       version: 3.0.5
-    '@types/html-escaper':
-      specifier: ^3.0.4
-      version: 3.0.4
     '@types/jsdom':
       specifier: ^30.0.0
       version: 30.0.0
@@ -384,9 +378,6 @@ catalogs:
     '@types/react-dom':
       specifier: ^19.3.0
       version: 19.3.0
-    '@types/use-sync-external-store':
-      specifier: ^1.7.0
-      version: 1.7.0
     '@types/ws':
       specifier: ^8.18.2
       version: 8.18.2
@@ -414,9 +405,6 @@ catalogs:
     astro:
       specifier: ^7.4.13
       version: 7.4.13
-    astro-seo:
-      specifier: ^1.2.0
-      version: 1.2.0
     babel-plugin-react-compiler:
       specifier: 1.0.0
       version: 1.0.0
@@ -465,9 +453,6 @@ catalogs:
     fflate:
       specifier: ^0.8.3
       version: 0.8.3
-    fractional-indexing:
-      specifier: 4.0.0
-      version: 4.0.0
     globals:
       specifier: ^17.14.0
       version: 17.14.0
@@ -480,9 +465,6 @@ catalogs:
     hast-util-to-mdast:
       specifier: ^10.1.3
       version: 10.1.3
-    html-escaper:
-      specifier: ^3.0.3
-      version: 3.0.3
     immer:
       specifier: ^11.2.10
       version: 11.2.10
@@ -597,9 +579,6 @@ catalogs:
     typescript-eslint:
       specifier: ^8.73.0
       version: 8.73.0
-    use-sync-external-store:
-      specifier: ^1.7.0
-      version: 1.7.0
     uuid:
       specifier: ^14.0.3
       version: 14.0.3
@@ -1032,9 +1011,6 @@ importers:
       '@tauri-apps/plugin-updater':
         specifier: 'catalog:'
         version: 2.14.1
-      fractional-indexing:
-        specifier: 'catalog:'
-        version: 4.0.0
       pluralize:
         specifier: 'catalog:'
         version: 8.0.0
@@ -1385,9 +1361,6 @@ importers:
       '@fontsource/geist-mono':
         specifier: 'catalog:'
         version: 5.2.8
-      '@fontsource/inter':
-        specifier: 'catalog:'
-        version: 5.3.0
       '@synnaxlabs/alamos':
         specifier: 'catalog:'
         version: link:../alamos/ts
@@ -1467,9 +1440,6 @@ importers:
       '@types/react-dom':
         specifier: 'catalog:'
         version: 19.3.0(@types/react@19.3.0)
-      '@types/use-sync-external-store':
-        specifier: 'catalog:'
-        version: 1.7.0
       '@types/ws':
         specifier: 'catalog:'
         version: 8.18.2
@@ -1497,9 +1467,6 @@ importers:
       eslint:
         specifier: 'catalog:'
         version: 10.15.0(jiti@2.7.0)(supports-color@8.1.1)
-      fractional-indexing:
-        specifier: 'catalog:'
-        version: 4.0.0
       jsdom:
         specifier: 'catalog:'
         version: 31.0.1(@noble/hashes@2.4.0)
@@ -1524,9 +1491,6 @@ importers:
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
-      use-sync-external-store:
-        specifier: 'catalog:'
-        version: 1.7.0(react@19.3.1)
       vite:
         specifier: 'catalog:'
         version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)
@@ -1563,9 +1527,6 @@ importers:
       astro:
         specifier: 'catalog:'
         version: 7.4.13(@astrojs/markdown-remark@7.3.0(supports-color@8.1.1))(@azure/identity@4.14.1(supports-color@8.1.1))(@types/node@26.6.6)(@vercel/functions@3.11.3(@aws-sdk/credential-provider-web-identity@3.972.90)(ws@8.23.0))(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1)
-      astro-seo:
-        specifier: 'catalog:'
-        version: 1.2.0
       shiki:
         specifier: 'catalog:'
         version: 4.6.0
@@ -1688,9 +1649,6 @@ importers:
       '@types/hast':
         specifier: 'catalog:'
         version: 3.0.5
-      '@types/html-escaper':
-        specifier: 'catalog:'
-        version: 3.0.4
       '@types/jsdom':
         specifier: 'catalog:'
         version: 30.0.0
@@ -1715,9 +1673,6 @@ importers:
       gray-matter:
         specifier: 'catalog:'
         version: 4.0.3
-      html-escaper:
-        specifier: 'catalog:'
-        version: 3.0.3
       jsdom:
         specifier: 'catalog:'
         version: 31.0.1(@noble/hashes@2.4.0)
@@ -3607,9 +3562,6 @@ packages:
   '@fontsource/geist-mono@5.2.8':
     resolution: {integrity: sha512-YqZUb3X42GjRaHkibUNyE8K4Rk9A6I9Ez81YpJYiuJN4ggmTW2ixoQpa9EWCPfXZtIsCQJTyrDoV9OJOZO/UcA==}
 
-  '@fontsource/inter@5.3.0':
-    resolution: {integrity: sha512-RofMylZmjlJEfELXeNHFWBRcSs75rGU/6bV2S2jfnvv/3rPXPGe0LgUJTklcHZ9lM4OZmAVFhcJPnACfb91A3g==}
-
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
     engines: {node: '>=18.18.0'}
@@ -5383,9 +5335,6 @@ packages:
   '@types/hast@3.0.5':
     resolution: {integrity: sha512-rp/ezSWaD1m44dPKICGhiskI13nVr7qTloFwDa/IYkhhf5nzwP+zIQcIJh3WIFSBOy/H1PzB40jPjMDksN4F+g==}
 
-  '@types/html-escaper@3.0.4':
-    resolution: {integrity: sha512-UKSaMPMXXKnq1jDj74seVikfdq5pWvoXcIgOUbwYzHuAEGiv8/juom1i/MsWBF8boFSI0uHQCSZauzr5OYnnJA==}
-
   '@types/jsdom@30.0.0':
     resolution: {integrity: sha512-uAHGxujGE0cDaKGdK28zgDotFtNA7MKq5DXl8LrfdxdCI8VHcg15oJz+amHTChPNI5JpgEPQWc2xFdrw3em/nQ==}
 
@@ -5432,9 +5381,6 @@ packages:
 
   '@types/use-sync-external-store@0.0.6':
     resolution: {integrity: sha512-zFDAD+tlpf2r4asuHEj0XH6pY6i0g5NeAHPn+15wk3BV6JA69eERFXC1gyGThDkVa1zCyKr5jox1+2LbV/AMLg==}
-
-  '@types/use-sync-external-store@1.7.0':
-    resolution: {integrity: sha512-v8435kzWm3FuxyUa4r8o4sG6b0D+r+uOrzF5MXHxZKW4Haoo6txu/lq56Vio45e2i1nkmFPA+R7myWcmV7Z7Bg==}
 
   '@types/vscode@1.138.0':
     resolution: {integrity: sha512-DhlvrucJa8n6EHst7qQcXOcjLKs/VRTQy55plLO+RN74jonYsr/t9dd66zBnAyz1tpDig0okQAxuoPHpVNje2g==}
@@ -6082,9 +6028,6 @@ packages:
   astring@1.9.0:
     resolution: {integrity: sha512-LElXdjswlqjWrPpJFg1Fx4wpkOCxj1TDHlSV4PlaRxHGWko024xICaa97ZkMfs6DRKlCguiAI+rbXv5GWwXIkg==}
     hasBin: true
-
-  astro-seo@1.2.0:
-    resolution: {integrity: sha512-ZqS2ZLKJ9GZwcONho9W95xkGBWuPpikTsMBzjuq/6CKtKUEgMDbSZkoLwoZsmLVq/p52T4z7JwgjC3AtMg7Trg==}
 
   astro@7.4.13:
     resolution: {integrity: sha512-tcpMXEB9jypYzbnzT/g6yxL0jRkFlj3WsvxcWgsxRjPBUE6r81qLo/7kN5GMWz6hC7spzrg6fvCeL2HG0Bl68g==}
@@ -7038,10 +6981,6 @@ packages:
 
   fraction.js@5.3.4:
     resolution: {integrity: sha512-1X1NTtiJphryn/uLQz3whtY6jK3fTqoE3ohKs0tT+Ujr1W59oopxmoEh7Lu5p6vBaPbgoM0bzveAW4Qi5RyWDQ==}
-
-  fractional-indexing@4.0.0:
-    resolution: {integrity: sha512-Nr2P1Yyaj2sy1Qdt/wI3GcByxrUdbSKg5+cGvw8f18hT2SkQt6V72iOjBpk7IO3UkzBsdlGRs2a4z6dLrJprgw==}
-    engines: {node: ^14.13.1 || >=16.0.0}
 
   fs-monkey@1.0.3:
     resolution: {integrity: sha512-cybjIfiiE+pTWicSCLFHSrXZ6EilF30oh91FDP9S2B051prEa7QWfrVTQm10/dDpswBDXZugPa1Ogu8Yh+HV0Q==}
@@ -11281,8 +11220,6 @@ snapshots:
 
   '@fontsource/geist-mono@5.2.8': {}
 
-  '@fontsource/inter@5.3.0': {}
-
   '@humanfs/core@0.19.2':
     dependencies:
       '@humanfs/types': 0.15.0
@@ -12723,8 +12660,6 @@ snapshots:
     dependencies:
       '@types/unist': 3.0.3
 
-  '@types/html-escaper@3.0.4': {}
-
   '@types/jsdom@30.0.0':
     dependencies:
       '@types/node': 26.6.6
@@ -12772,8 +12707,6 @@ snapshots:
   '@types/unist@3.0.3': {}
 
   '@types/use-sync-external-store@0.0.6': {}
-
-  '@types/use-sync-external-store@1.7.0': {}
 
   '@types/vscode@1.138.0': {}
 
@@ -13569,8 +13502,6 @@ snapshots:
 
   astring@1.9.0:
     optional: true
-
-  astro-seo@1.2.0: {}
 
   astro@7.4.13(@astrojs/markdown-remark@7.3.0(supports-color@8.1.1))(@azure/identity@4.14.1(supports-color@8.1.1))(@types/node@26.6.6)(@vercel/functions@3.11.3(@aws-sdk/credential-provider-web-identity@3.972.90)(ws@8.23.0))(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.2)(tsx@4.23.15)(yaml@2.9.1):
     dependencies:
@@ -14652,8 +14583,6 @@ snapshots:
       package-manager-detector: 1.9.0
 
   fraction.js@5.3.4: {}
-
-  fractional-indexing@4.0.0: {}
 
   fs-monkey@1.0.3: {}
 

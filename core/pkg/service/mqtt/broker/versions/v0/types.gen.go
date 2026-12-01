@@ -19,13 +19,14 @@ import (
 	"strconv"
 	"uuid"
 
-	certificate "github.com/synnaxlabs/synnax/pkg/service/certificate/versions/v1"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
+	tls "github.com/synnaxlabs/synnax/pkg/service/tls/versions/v0"
 	"github.com/synnaxlabs/x/errors"
+	net "github.com/synnaxlabs/x/net/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
@@ -43,138 +44,8 @@ var validatePattern4 = regexp.MustCompile("^$|^[^/+#\x00]+$")
 
 var validatePattern5 = regexp.MustCompile("^[^$+#\x00][^+#\x00]*$")
 
-var validatePattern6 = regexp.MustCompile("^$|^([A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?([.][A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?)*|[0-9A-Fa-f:.]*::[0-9A-Fa-f:.]*|([0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|([0-9A-Fa-f]{1,4}:){6}[0-9.]+)$")
-
 // Key uniquely identifies an MQTT broker.
 type Key = uuid.UUID
-
-// TransportType is the "type" value that selects a variant of Transport.
-type TransportType string
-
-const (
-	// TCPTransportType connects over plain TCP.
-	TCPTransportType TransportType = "tcp"
-	// TLSTransportType connects over TLS.
-	TLSTransportType TransportType = "tls"
-)
-
-// TransportVariant is implemented by every Transport variant.
-type TransportVariant interface {
-	isTransportVariant()
-}
-
-// TCPTransport connects over plain TCP.
-type TCPTransport struct {
-}
-
-func (TCPTransport) isTransportVariant() {}
-
-// TLSTransport connects over TLS.
-type TLSTransport struct {
-	// CaCertificate is the certificate authority that signs the certificate of the
-	// broker. Absent trusts the system roots.
-	CaCertificate *certificate.Key `json:"ca_certificate,omitzero" msgpack:"ca_certificate,omitempty"`
-	// ClientCertificate is the certificate and private key that the Core presents to
-	// the broker. Absent presents no certificate.
-	ClientCertificate *certificate.Key `json:"client_certificate,omitzero" msgpack:"client_certificate,omitempty"`
-	// CertificateValidationDisabled is true when the Core accepts any broker
-	// certificate.
-	CertificateValidationDisabled bool `json:"certificate_validation_disabled" msgpack:"certificate_validation_disabled"`
-}
-
-func (TLSTransport) isTransportVariant() {}
-
-// Transport is the transport that the Core connects to a broker over.
-type Transport struct {
-	Variant TransportVariant
-}
-
-// MarshalJSONTo encodes the active variant with its "type" tag injected.
-func (u Transport) MarshalJSONTo(enc *jsontext.Encoder) error {
-	switch v := u.Variant.(type) {
-	case nil:
-		return enc.WriteToken(jsontext.Null)
-	case TCPTransport:
-		return json.MarshalEncode(enc, struct {
-			Type TransportType `json:"type"`
-			TCPTransport
-		}{Type: TCPTransportType, TCPTransport: v})
-	case TLSTransport:
-		return json.MarshalEncode(enc, struct {
-			Type TransportType `json:"type"`
-			TLSTransport
-		}{Type: TLSTransportType, TLSTransport: v})
-	default:
-		return errors.Newf("Transport: unknown variant %T", v)
-	}
-}
-
-// UnmarshalJSONFrom decodes the variant selected by the "type" field.
-func (u *Transport) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	data, err := dec.ReadValue()
-	if err != nil {
-		return err
-	}
-	if data.Kind() == 'n' {
-		u.Variant = nil
-		return nil
-	}
-	opts := dec.Options()
-	var disc struct {
-		Type TransportType `json:"type"`
-	}
-	if err := json.Unmarshal(
-		data, &disc, opts, json.RejectUnknownMembers(false),
-	); err != nil {
-		return err
-	}
-	switch disc.Type {
-	case TCPTransportType:
-		var v struct {
-			Type TransportType `json:"type"`
-			TCPTransport
-		}
-		if err := json.Unmarshal(data, &v, opts); err != nil {
-			return err
-		}
-		u.Variant = v.TCPTransport
-	case TLSTransportType:
-		var v struct {
-			Type TransportType `json:"type"`
-			TLSTransport
-		}
-		if err := json.Unmarshal(data, &v, opts); err != nil {
-			return err
-		}
-		u.Variant = v.TLSTransport
-	default:
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"Transport: unknown type %q",
-			disc.Type,
-		)
-	}
-	return nil
-}
-
-// Type returns the type of the active variant, or an empty type when there is none.
-func (u Transport) Type() TransportType {
-	switch u.Variant.(type) {
-	case TCPTransport:
-		return TCPTransportType
-	case TLSTransport:
-		return TLSTransportType
-	}
-	return ""
-}
-
-// Validate returns an error wrapping validate.ErrValidation if no variant is active or
-// the active variant violates its schema constraints.
-func (u Transport) Validate() error {
-	v := validate.New("Transport")
-	v.Ternary("type", u.Variant == nil, "required")
-	return v.Error()
-}
 
 // AuthType is the "type" value that selects a variant of Auth.
 type AuthType string
@@ -212,7 +83,9 @@ func (UsernameAuth) isAuthVariant() {}
 func (u UsernameAuth) Validate() error {
 	v := validate.New("UsernameAuth")
 	v.NotEmptyString("username", u.Username)
-	v.Ternary("username", !validatePattern0.MatchString(string(u.Username)), "User name must not be empty or hold NUL")
+	if u.Username != "" {
+		v.Ternary("username", !validatePattern0.MatchString(string(u.Username)), "User name must not be empty or hold NUL")
+	}
 	return v.Error()
 }
 
@@ -346,7 +219,9 @@ func (PrimarySparkplugMode) isSparkplugModeVariant() {}
 func (p PrimarySparkplugMode) Validate() error {
 	v := validate.New("PrimarySparkplugMode")
 	v.NotEmptyString("host_id", p.HostID)
-	v.Ternary("host_id", !validatePattern1.MatchString(string(p.HostID)), "Host ID must not be empty or hold /, +, #, or NUL")
+	if p.HostID != "" {
+		v.Ternary("host_id", !validatePattern1.MatchString(string(p.HostID)), "Host ID must not be empty or hold /, +, #, or NUL")
+	}
 	return v.Error()
 }
 
@@ -522,7 +397,9 @@ func (PlainRead) isReadVariant() {}
 func (p PlainRead) Validate() error {
 	v := validate.New("PlainRead")
 	v.NotEmptyString("topic", p.Topic)
-	v.Ternary("topic", !validatePattern2.MatchString(string(p.Topic)), "Topic must not be empty or hold +, #, or NUL")
+	if p.Topic != "" {
+		v.Ternary("topic", !validatePattern2.MatchString(string(p.Topic)), "Topic must not be empty or hold +, #, or NUL")
+	}
 	v.NonZero("message", p.Message)
 	v.Ternary("pointer", !validatePattern3.MatchString(string(p.Pointer)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
 	v.NonZero("index", p.Index)
@@ -553,12 +430,18 @@ func (SparkplugRead) isReadVariant() {}
 func (s SparkplugRead) Validate() error {
 	v := validate.New("SparkplugRead")
 	v.NotEmptyString("group", s.Group)
-	v.Ternary("group", !validatePattern1.MatchString(string(s.Group)), "Group must not be empty or hold /, +, #, or NUL")
+	if s.Group != "" {
+		v.Ternary("group", !validatePattern1.MatchString(string(s.Group)), "Group must not be empty or hold /, +, #, or NUL")
+	}
 	v.NotEmptyString("edge_node", s.EdgeNode)
-	v.Ternary("edge_node", !validatePattern1.MatchString(string(s.EdgeNode)), "Edge node must not be empty or hold /, +, #, or NUL")
+	if s.EdgeNode != "" {
+		v.Ternary("edge_node", !validatePattern1.MatchString(string(s.EdgeNode)), "Edge node must not be empty or hold /, +, #, or NUL")
+	}
 	v.Ternary("device", !validatePattern4.MatchString(string(s.Device)), "Device must not hold /, +, #, or NUL")
 	v.NotEmptyString("tag", s.Tag)
-	v.Ternary("tag", !validatePattern0.MatchString(string(s.Tag)), "Tag must not be empty or hold NUL")
+	if s.Tag != "" {
+		v.Ternary("tag", !validatePattern0.MatchString(string(s.Tag)), "Tag must not be empty or hold NUL")
+	}
 	v.NonZero("index", s.Index)
 	v.NonZero("channel", s.Channel)
 	return v.Error()
@@ -695,7 +578,9 @@ func (PlainWrite) isWriteVariant() {}
 func (p PlainWrite) Validate() error {
 	v := validate.New("PlainWrite")
 	v.NotEmptyString("topic", p.Topic)
-	v.Ternary("topic", !validatePattern5.MatchString(string(p.Topic)), "Topic must not be empty, start with $, or hold +, #, or NUL")
+	if p.Topic != "" {
+		v.Ternary("topic", !validatePattern5.MatchString(string(p.Topic)), "Topic must not be empty, start with $, or hold +, #, or NUL")
+	}
 	v.NonZero("field", p.Field)
 	v.NonZero("channel", p.Channel)
 	return v.Error()
@@ -722,12 +607,18 @@ func (SparkplugWrite) isWriteVariant() {}
 func (s SparkplugWrite) Validate() error {
 	v := validate.New("SparkplugWrite")
 	v.NotEmptyString("group", s.Group)
-	v.Ternary("group", !validatePattern1.MatchString(string(s.Group)), "Group must not be empty or hold /, +, #, or NUL")
+	if s.Group != "" {
+		v.Ternary("group", !validatePattern1.MatchString(string(s.Group)), "Group must not be empty or hold /, +, #, or NUL")
+	}
 	v.NotEmptyString("edge_node", s.EdgeNode)
-	v.Ternary("edge_node", !validatePattern1.MatchString(string(s.EdgeNode)), "Edge node must not be empty or hold /, +, #, or NUL")
+	if s.EdgeNode != "" {
+		v.Ternary("edge_node", !validatePattern1.MatchString(string(s.EdgeNode)), "Edge node must not be empty or hold /, +, #, or NUL")
+	}
 	v.Ternary("device", !validatePattern4.MatchString(string(s.Device)), "Device must not hold /, +, #, or NUL")
 	v.NotEmptyString("tag", s.Tag)
-	v.Ternary("tag", !validatePattern0.MatchString(string(s.Tag)), "Tag must not be empty or hold NUL")
+	if s.Tag != "" {
+		v.Ternary("tag", !validatePattern0.MatchString(string(s.Tag)), "Tag must not be empty or hold NUL")
+	}
 	v.NonZero("channel", s.Channel)
 	return v.Error()
 }
@@ -848,11 +739,17 @@ type EdgeCommand struct {
 func (e EdgeCommand) Validate() error {
 	v := validate.New("EdgeCommand")
 	v.NotEmptyString("group", e.Group)
-	v.Ternary("group", !validatePattern1.MatchString(string(e.Group)), "Group must not be empty or hold /, +, #, or NUL")
+	if e.Group != "" {
+		v.Ternary("group", !validatePattern1.MatchString(string(e.Group)), "Group must not be empty or hold /, +, #, or NUL")
+	}
 	v.NotEmptyString("edge_node", e.EdgeNode)
-	v.Ternary("edge_node", !validatePattern1.MatchString(string(e.EdgeNode)), "Edge node must not be empty or hold /, +, #, or NUL")
+	if e.EdgeNode != "" {
+		v.Ternary("edge_node", !validatePattern1.MatchString(string(e.EdgeNode)), "Edge node must not be empty or hold /, +, #, or NUL")
+	}
 	v.NotEmptyString("tag", e.Tag)
-	v.Ternary("tag", !validatePattern0.MatchString(string(e.Tag)), "Tag must not be empty or hold NUL")
+	if e.Tag != "" {
+		v.Ternary("tag", !validatePattern0.MatchString(string(e.Tag)), "Tag must not be empty or hold NUL")
+	}
 	v.NonZero("channel", e.Channel)
 	return v.Error()
 }
@@ -878,12 +775,11 @@ type Broker struct {
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the broker.
 	Name string `json:"name" msgpack:"name"`
-	// Host is the hostname or IP address of the broker.
-	Host string `json:"host" msgpack:"host"`
-	// Port is the TCP port. Absent takes 1883, or 8883 when the transport is TLS.
-	Port *uint16 `json:"port,omitzero" msgpack:"port,omitempty"`
+	// Address is the address of the broker. An address with no port takes 1883, or 8883
+	// when the transport is TLS.
+	Address net.Address `json:"address" msgpack:"address"`
 	// Transport is the transport that the Core connects to the broker over.
-	Transport Transport `json:"transport" msgpack:"transport"`
+	Transport tls.Transport `json:"transport" msgpack:"transport"`
 	// Auth holds the credentials that the Core connects to the broker with.
 	Auth Auth `json:"auth" msgpack:"auth"`
 	// ClientID is the MQTT client ID. Absent derives one from the key of the broker. A
@@ -906,7 +802,7 @@ type Broker struct {
 // SetDefaults sets every field that has a schema default to that default.
 func (b *Broker) SetDefaults() {
 	b.Sparkplug.SetDefaults()
-	b.Transport.Variant = TCPTransport{}
+	b.Transport.Variant = tls.PlaintextTransport{}
 	b.Auth.Variant = NoneAuth{}
 	b.KeepAlive = 30000000000
 }
@@ -935,16 +831,12 @@ func (b *Broker) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 func (b Broker) Validate() error {
 	v := validate.New("Broker")
 	v.NotEmptyString("name", b.Name)
-	v.NotEmptyString("host", b.Host)
-	v.Ternary("host", !validatePattern6.MatchString(string(b.Host)), "Host must be a hostname or an IP address, with no scheme, port, or path")
-	if b.Port != nil {
-		v.GreaterThanEq("port", *b.Port, 1)
-	}
 	if b.ClientID != nil {
 		v.NotEmptyString("client_id", *b.ClientID)
 	}
 	v.GreaterThanEq("keep_alive", b.KeepAlive, 1000000000)
 	v.LessThanEq("keep_alive", b.KeepAlive, 65535000000000)
+	v.Exec(func() error { return validate.PathedError(b.Address.Validate(), "address") })
 	v.Exec(func() error { return validate.PathedError(b.Transport.Validate(), "transport") })
 	v.Exec(func() error { return validate.PathedError(b.Auth.Validate(), "auth") })
 	v.Exec(func() error { return validate.PathedError(b.Sparkplug.Validate(), "sparkplug") })

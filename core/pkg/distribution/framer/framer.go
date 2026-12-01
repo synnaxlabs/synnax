@@ -25,7 +25,6 @@ type (
 	IteratorPipeline        = iterator.Pipeline
 	IteratorRequest         = iterator.Request
 	IteratorResponse        = iterator.Response
-	IteratorCommand         = iterator.Command
 	IteratorResponseVariant = iterator.ResponseVariant
 
 	Streamer         = relay.Streamer

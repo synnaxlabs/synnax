@@ -265,8 +265,10 @@ func (y *MemFS) Stat(name string) (stats os.FileInfo, err error) {
 		return nil, err
 	}
 	defer func() { err = errors.Combine(err, f.Close()) }()
-	stats, err = f.Stat()
-	return stats, err
+	if stats, err = f.Stat(); err != nil {
+		return nil, err
+	}
+	return stats, nil
 }
 
 // memNode holds a file's data or a directory's children, and implements os.FileInfo.

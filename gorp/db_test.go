@@ -48,8 +48,11 @@ func (fs *gatedFS) Create(
 	category vfs.DiskWriteCategory,
 ) (vfs.File, error) {
 	f, err := fs.FS.Create(name, category)
-	if err != nil || !strings.HasSuffix(name, ".log") {
-		return f, err
+	if err != nil {
+		return nil, err
+	}
+	if !strings.HasSuffix(name, ".log") {
+		return f, nil
 	}
 	return gatedFile{File: f, fs: fs}, nil
 }

@@ -1428,9 +1428,9 @@ TEST_F(ModbusReadTest, testStringAndBitRejected) {
     const auto errors = p.error_json()["errors"];
     ASSERT_EQ(errors.size(), 4);
     EXPECT_EQ(errors[0]["path"], "channels.0.length");
-    EXPECT_EQ(errors[0]["message"], "must be from 1 to 250");
+    EXPECT_EQ(errors[0]["message"], "must be greater than or equal to 1");
     EXPECT_EQ(errors[1]["path"], "channels.2.bit");
-    EXPECT_EQ(errors[1]["message"], "must be from 0 to 15");
+    EXPECT_EQ(errors[1]["message"], "must be less than or equal to 15");
     EXPECT_EQ(errors[2]["path"], "channels.3.data_type");
     EXPECT_EQ(errors[2]["message"], "unsupported data type: string");
     EXPECT_EQ(errors[3]["path"], "channels.1.channel");
