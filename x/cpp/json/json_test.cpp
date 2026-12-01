@@ -2067,4 +2067,15 @@ TEST(CheckIncreasing, BindEachItemThatDoesNotIncrease) {
         "must be greater than the item before it"
     );
 }
+/// @brief it should bind an error to the compared field of each item that does not
+/// increase.
+TEST(CheckIncreasing, BindTheComparedField) {
+    const Parser parser(json::object());
+    const std::vector<std::pair<int, int>> items{{1, 0}, {1, 0}, {2, 0}};
+    check_increasing(parser, "steps", "at", items, [](const auto &item) {
+        return item.first;
+    });
+    ASSERT_EQ(parser.errors->size(), 1);
+    EXPECT_EQ((*parser.errors)[0]["path"], "steps.1.at");
+}
 }
