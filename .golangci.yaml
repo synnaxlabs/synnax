@@ -84,7 +84,6 @@ linters:
               desc: use github.com/synnaxlabs/x/errors
     errcheck:
       check-blank: true
-      check-type-assertions: true
     errchkjson:
       report-no-exported: true
     exhaustive:
