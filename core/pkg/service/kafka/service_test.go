@@ -712,7 +712,11 @@ var _ = Describe("Service", func() {
 				"as its write use", func(ctx SpecContext) {
 				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
 				value := createChannel(ctx, telem.Float32T, idx)
-				data := MustSucceed(svc.Read.Normalize(ctx, db, 0, v0(idx, value)))
+				data := MustSucceed(
+					MustSucceed(
+						svc.Read.Decode(ctx, 0, v0(idx, value)),
+					).Normalize(ctx, db),
+				)
 				key := MustSucceed(tasks.Create(ctx, svc.Read, data))
 				holder := gorp.NewTarget("kafka_read_config", key)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
