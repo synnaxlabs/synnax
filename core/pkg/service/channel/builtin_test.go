@@ -360,6 +360,7 @@ var _ = Describe("Built-in channels across restarts", func() {
 				Channel: node.Channel,
 				DB:      node.DB,
 				TS:      node.Storage.TS,
+				Framer:  node.Framer,
 				HostKey: node.Identity.HostKey,
 				Status:  statusSvc,
 			}))
