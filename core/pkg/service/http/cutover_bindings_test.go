@@ -300,6 +300,7 @@ var _ = Describe("DeviceMigration bindings", func() {
 			Rack:     dev.Rack,
 			Location: "10.0.0.6",
 			Make:     "http",
+			Model:    "HTTP server",
 			Name:     "Other API",
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
