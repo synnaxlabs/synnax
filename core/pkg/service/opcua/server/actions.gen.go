@@ -42,16 +42,16 @@ const (
 // CreatePayload replaces the server with the given created state. Emitted by the Core
 // when a server is created; clients never dispatch it.
 type CreatePayload struct {
-	Server Server `json:"server" msgpack:"server"`
+	Server Server `json:"server"`
 }
 
 // PinPayload trusts only the given server certificate on a connection that trusts the
 // first certificate it receives. The Driver dispatches it with the endpoint and policy
 // that it connected with, and it fails when either differs.
 type PinPayload struct {
-	Endpoint    string          `json:"endpoint" msgpack:"endpoint"`
-	Policy      SecurityPolicy  `json:"policy" msgpack:"policy"`
-	Certificate certificate.Key `json:"certificate" msgpack:"certificate"`
+	Endpoint    string          `json:"endpoint"`
+	Policy      SecurityPolicy  `json:"policy"`
+	Certificate certificate.Key `json:"certificate"`
 }
 
 // DisableValidationPayload makes a secured connection accept any server certificate. It
@@ -70,9 +70,9 @@ type ResetTrustPayload struct {
 // the scan task read the binding survives. The dispatch fails when the moved binding
 // duplicates a read or write of the same node.
 type ResolvePayload struct {
-	Key  string `json:"key" msgpack:"key"`
-	From string `json:"from" msgpack:"from"`
-	Node string `json:"node" msgpack:"node"`
+	Key  string `json:"key"`
+	From string `json:"from"`
+	Node string `json:"node"`
 }
 
 // SetPayload replaces the value at a path. It creates the absent objects on the path,
@@ -92,16 +92,16 @@ type MovePayload patch.Move
 // Action is a discriminated union for all Server mutations. Type names
 // the variant; the matching pointer field carries the payload and others are nil.
 type Action struct {
-	Type              string                    `json:"type" msgpack:"type"`
-	Create            *CreatePayload            `json:"create,omitzero" msgpack:"create,omitempty"`
-	Pin               *PinPayload               `json:"pin,omitzero" msgpack:"pin,omitempty"`
-	DisableValidation *DisableValidationPayload `json:"disable_validation,omitzero" msgpack:"disable_validation,omitempty"`
-	ResetTrust        *ResetTrustPayload        `json:"reset_trust,omitzero" msgpack:"reset_trust,omitempty"`
-	Resolve           *ResolvePayload           `json:"resolve,omitzero" msgpack:"resolve,omitempty"`
-	Set               *SetPayload               `json:"set,omitzero" msgpack:"set,omitempty"`
-	Remove            *RemovePayload            `json:"remove,omitzero" msgpack:"remove,omitempty"`
-	Insert            *InsertPayload            `json:"insert,omitzero" msgpack:"insert,omitempty"`
-	Move              *MovePayload              `json:"move,omitzero" msgpack:"move,omitempty"`
+	Type              string                    `json:"type"`
+	Create            *CreatePayload            `json:"create,omitzero"`
+	Pin               *PinPayload               `json:"pin,omitzero"`
+	DisableValidation *DisableValidationPayload `json:"disable_validation,omitzero"`
+	ResetTrust        *ResetTrustPayload        `json:"reset_trust,omitzero"`
+	Resolve           *ResolvePayload           `json:"resolve,omitzero"`
+	Set               *SetPayload               `json:"set,omitzero"`
+	Remove            *RemovePayload            `json:"remove,omitzero"`
+	Insert            *InsertPayload            `json:"insert,omitzero"`
+	Move              *MovePayload              `json:"move,omitzero"`
 }
 
 // Reduce applies the given actions sequentially to state by dispatching on each

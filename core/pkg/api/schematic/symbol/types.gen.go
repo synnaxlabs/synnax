@@ -21,9 +21,9 @@ import (
 // Cursor is a position in an order of symbols: the sort value and the key of a symbol.
 type Cursor struct {
 	// Key is the key of the symbol at the position.
-	Key schematicsymbol.Key `json:"key" msgpack:"key"`
+	Key schematicsymbol.Key `json:"key"`
 	// Name is the name of the symbol at the position, when the order sorts by it.
-	Name *string `json:"name,omitzero" msgpack:"name,omitempty"`
+	Name *string `json:"name,omitzero"`
 }
 
 // OrderField is a field that symbols can be sorted by.
@@ -46,9 +46,9 @@ func (o OrderField) IsValid() bool {
 // Order is a sort of symbols.
 type Order struct {
 	// Field is the field to sort by. Records with equal values sort by key.
-	Field OrderField `json:"field" msgpack:"field"`
+	Field OrderField `json:"field"`
 	// Descending sorts from the greatest value to the least.
-	Descending bool `json:"descending" msgpack:"descending"`
+	Descending bool `json:"descending"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -62,17 +62,17 @@ func (o Order) Validate() error {
 // RetrieveRequest is a request to retrieve symbols.
 type RetrieveRequest struct {
 	// Where selects the symbols to retrieve. An absent where selects all of them.
-	Where *schematicsymbol.Where `json:"where,omitzero" msgpack:"where,omitempty"`
+	Where *schematicsymbol.Where `json:"where,omitzero"`
 	// SearchTerm keeps the symbols that match the term, closest match first.
-	SearchTerm string `json:"search_term" msgpack:"search_term"`
+	SearchTerm string `json:"search_term"`
 	// Order sorts the symbols. An absent order sorts them by key.
-	Order *Order `json:"order,omitzero" msgpack:"order,omitempty"`
+	Order *Order `json:"order,omitzero"`
 	// After starts the symbols strictly past this position in their order.
-	After *Cursor `json:"after,omitzero" msgpack:"after,omitempty"`
+	After *Cursor `json:"after,omitzero"`
 	// Limit is the most symbols to return.
-	Limit *uint32 `json:"limit,omitzero" msgpack:"limit,omitempty"`
+	Limit *uint32 `json:"limit,omitzero"`
 	// IncludeUses includes the uses of each record.
-	IncludeUses bool `json:"include_uses" msgpack:"include_uses"`
+	IncludeUses bool `json:"include_uses"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -88,7 +88,7 @@ func (r RetrieveRequest) Validate() error {
 // RetrieveResponse holds the symbols a RetrieveRequest selects.
 type RetrieveResponse struct {
 	// Symbols are the symbols the request selects.
-	Symbols []schematicsymbol.Symbol `json:"symbols" msgpack:"symbols"`
+	Symbols []schematicsymbol.Symbol `json:"symbols"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

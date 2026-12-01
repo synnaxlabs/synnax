@@ -23,11 +23,11 @@ type Key = uuid.UUID
 // Directory holds Arcs and other directories below the Arcs root.
 type Directory struct {
 	// Key is the unique identifier for this directory.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is the name of the directory, one segment of an import path.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Parent is the directory that holds this directory. The root has none.
-	Parent *Key `json:"parent,omitzero" msgpack:"parent,omitempty"`
+	Parent *Key `json:"parent,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

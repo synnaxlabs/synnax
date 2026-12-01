@@ -26,16 +26,16 @@ type Key = uuid.UUID
 // Entry is one state of an enumeration: a value with a name and a color.
 type Entry struct {
 	// Key is the key of the entry, unique in its enumeration.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Value is the value that selects the entry, unique in its enumeration. Selects and
 	// buttons write it.
-	Value float64 `json:"value" msgpack:"value"`
+	Value float64 `json:"value"`
 	// Name is the name of the entry.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Abnormal is true when the entry is a state that needs attention.
-	Abnormal bool `json:"abnormal" msgpack:"abnormal"`
+	Abnormal bool `json:"abnormal"`
 	// Color is the color of the entry. When absent, the symbol picks the color.
-	Color *color.Ref `json:"color,omitzero" msgpack:"color,omitempty"`
+	Color *color.Ref `json:"color,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -54,14 +54,14 @@ func (e Entry) Validate() error {
 // that shows states holds its key, so an edit to the enumeration changes each user.
 type Enumeration struct {
 	// Key is the key of the enumeration.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is the name of the enumeration.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Entries are the states of the enumeration.
-	Entries []Entry `json:"entries" msgpack:"entries"`
+	Entries []Entry `json:"entries"`
 	// Uses are the resources that use the enumeration and that the caller can read,
 	// filled only when a retrieve request asks for them.
-	Uses []resource.ID `json:"uses,omitzero" msgpack:"uses,omitempty"`
+	Uses []resource.ID `json:"uses,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

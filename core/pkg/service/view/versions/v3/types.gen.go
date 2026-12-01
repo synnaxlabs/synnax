@@ -29,14 +29,14 @@ type Key = v2.Key
 // Base carries the fields shared by every view variant.
 type Base struct {
 	// Key is the unique identifier for this view.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the view.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Icon is the key of the icon that marks the view in lists. When null, the Console
 	// draws its default view icon.
-	Icon *string `json:"icon,omitzero" msgpack:"icon,omitempty"`
+	Icon *string `json:"icon,omitzero"`
 	// Color is the color of the view's icon. When null, the theme picks it.
-	Color *color.Color `json:"color,omitzero" msgpack:"color,omitempty"`
+	Color *color.Color `json:"color,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -110,11 +110,11 @@ type ViewVariant interface {
 type RangeView struct {
 	Base
 	// Where selects the ranges the view shows. An absent where shows all.
-	Where *ranger.Where `json:"where,omitzero" msgpack:"where,omitempty"`
+	Where *ranger.Where `json:"where,omitzero"`
 	// Sort is the order of the ranges.
-	Sort RangeSort `json:"sort" msgpack:"sort"`
+	Sort RangeSort `json:"sort"`
 	// Layout is how the view lays out the ranges.
-	Layout RangeLayout `json:"layout" msgpack:"layout"`
+	Layout RangeLayout `json:"layout"`
 }
 
 func (RangeView) isViewVariant() {}
@@ -139,7 +139,7 @@ func (r RangeView) Validate() error {
 type StatusView struct {
 	Base
 	// Where selects the statuses the view shows. An absent where shows all.
-	Where *status.Where `json:"where,omitzero" msgpack:"where,omitempty"`
+	Where *status.Where `json:"where,omitzero"`
 }
 
 func (StatusView) isViewVariant() {}

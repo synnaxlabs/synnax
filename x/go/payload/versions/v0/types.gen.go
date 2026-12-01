@@ -112,95 +112,95 @@ type Unsigned uint64
 // FloatEntry maps a payload label to a float channel value.
 type FloatEntry struct {
 	// Label is the label in the payload.
-	Label string `json:"label" msgpack:"label"`
+	Label string `json:"label"`
 	// Value is the channel value the label maps to.
-	Value Float `json:"value" msgpack:"value"`
+	Value Float `json:"value"`
 }
 
 // IntegerEntry maps a payload label to a signed integer channel value.
 type IntegerEntry struct {
 	// Label is the label in the payload.
-	Label string `json:"label" msgpack:"label"`
+	Label string `json:"label"`
 	// Value is the channel value the label maps to.
-	Value Integer `json:"value" msgpack:"value"`
+	Value Integer `json:"value"`
 }
 
 // UnsignedEntry maps a payload label to an unsigned integer channel value.
 type UnsignedEntry struct {
 	// Label is the label in the payload.
-	Label string `json:"label" msgpack:"label"`
+	Label string `json:"label"`
 	// Value is the channel value the label maps to.
-	Value Unsigned `json:"value" msgpack:"value"`
+	Value Unsigned `json:"value"`
 }
 
 // StringEntry maps a payload label to a string channel value.
 type StringEntry struct {
 	// Label is the label in the payload.
-	Label string `json:"label" msgpack:"label"`
+	Label string `json:"label"`
 	// Value is the channel value the label maps to.
-	Value string `json:"value" msgpack:"value"`
+	Value string `json:"value"`
 }
 
 // BooleanEntry maps a payload label to a boolean channel value.
 type BooleanEntry struct {
 	// Label is the label in the payload.
-	Label string `json:"label" msgpack:"label"`
+	Label string `json:"label"`
 	// Value is the channel value the label maps to.
-	Value bool `json:"value" msgpack:"value"`
+	Value bool `json:"value"`
 }
 
 // FloatRead holds the options of a field that reads a float.
 type FloatRead struct {
 	// DataType is the data type of a new channel. Absent for an existing one.
-	DataType *telem.DataType `json:"data_type,omitzero" msgpack:"data_type,omitempty"`
+	DataType *telem.DataType `json:"data_type,omitzero"`
 	// EnumValues maps payload labels to channel values.
-	EnumValues []FloatEntry `json:"enum_values" msgpack:"enum_values"`
+	EnumValues []FloatEntry `json:"enum_values"`
 	// Fill is written when the payload has no value. Absent requires one.
-	Fill *Float `json:"fill,omitzero" msgpack:"fill,omitempty"`
+	Fill *Float `json:"fill,omitzero"`
 }
 
 // IntegerRead holds the options of a field that reads a signed integer.
 type IntegerRead struct {
 	// DataType is the data type of a new channel. Absent for an existing one.
-	DataType *telem.DataType `json:"data_type,omitzero" msgpack:"data_type,omitempty"`
+	DataType *telem.DataType `json:"data_type,omitzero"`
 	// EnumValues maps payload labels to channel values.
-	EnumValues []IntegerEntry `json:"enum_values" msgpack:"enum_values"`
+	EnumValues []IntegerEntry `json:"enum_values"`
 	// Fill is written when the payload has no value. Absent requires one.
-	Fill *Integer `json:"fill,omitzero" msgpack:"fill,omitempty"`
+	Fill *Integer `json:"fill,omitzero"`
 }
 
 // UnsignedRead holds the options of a field that reads an unsigned integer.
 type UnsignedRead struct {
 	// DataType is the data type of a new channel. Absent for an existing one.
-	DataType *telem.DataType `json:"data_type,omitzero" msgpack:"data_type,omitempty"`
+	DataType *telem.DataType `json:"data_type,omitzero"`
 	// EnumValues maps payload labels to channel values.
-	EnumValues []UnsignedEntry `json:"enum_values" msgpack:"enum_values"`
+	EnumValues []UnsignedEntry `json:"enum_values"`
 	// Fill is written when the payload has no value. Absent requires one.
-	Fill *Unsigned `json:"fill,omitzero" msgpack:"fill,omitempty"`
+	Fill *Unsigned `json:"fill,omitzero"`
 }
 
 // StringRead holds the options of a field that reads a string.
 type StringRead struct {
 	// EnumValues maps payload labels to channel values.
-	EnumValues []StringEntry `json:"enum_values" msgpack:"enum_values"`
+	EnumValues []StringEntry `json:"enum_values"`
 	// Fill is written when the payload has no value. Absent requires one.
-	Fill *string `json:"fill,omitzero" msgpack:"fill,omitempty"`
+	Fill *string `json:"fill,omitzero"`
 }
 
 // BooleanRead holds the options of a field that reads a boolean.
 type BooleanRead struct {
 	// EnumValues maps payload labels to channel values.
-	EnumValues []BooleanEntry `json:"enum_values" msgpack:"enum_values"`
+	EnumValues []BooleanEntry `json:"enum_values"`
 	// Fill is written when the payload has no value. Absent requires one.
-	Fill *bool `json:"fill,omitzero" msgpack:"fill,omitempty"`
+	Fill *bool `json:"fill,omitzero"`
 }
 
 // TimestampRead holds the options of a field that reads a timestamp.
 type TimestampRead struct {
 	// TimeFormat is the encoding of the timestamp in the payload.
-	TimeFormat TimeFormat `json:"time_format" msgpack:"time_format"`
+	TimeFormat TimeFormat `json:"time_format"`
 	// Fill is written when the payload has no value. Absent requires one.
-	Fill *telem.TimeStamp `json:"fill,omitzero" msgpack:"fill,omitempty"`
+	Fill *telem.TimeStamp `json:"fill,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -215,9 +215,9 @@ func (t TimestampRead) Validate() error {
 // parsing (e.g. "ON" -> 1, "OFF" -> 0).
 type EnumEntry struct {
 	// Label is the string label in the payload.
-	Label string `json:"label" msgpack:"label"`
+	Label string `json:"label"`
 	// Value is the numeric channel value the label maps to.
-	Value float64 `json:"value" msgpack:"value"`
+	Value float64 `json:"value"`
 }
 
 // JSONType is the JSON type a channel value is serialized as in a payload.

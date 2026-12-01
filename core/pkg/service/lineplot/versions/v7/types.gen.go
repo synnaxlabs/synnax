@@ -176,19 +176,19 @@ type Line struct {
 	// Key is the line identifier derived from its channel and range assignment. Format
 	// is internal to the client and stable across re-renders so styling overrides
 	// persist.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Label is the user-specified line label. Null means derive from the channel name
 	// at render time; non-null is an override.
-	Label *string `json:"label,omitzero" msgpack:"label,omitempty"`
+	Label *string `json:"label,omitzero"`
 	// Color is the line color. When null, the Console assigns one from the
 	// visualization palette at render time.
-	Color *color.Color `json:"color,omitzero" msgpack:"color,omitempty"`
+	Color *color.Color `json:"color,omitzero"`
 	// StrokeWidth is the line stroke width in pixels.
-	StrokeWidth float64 `json:"stroke_width" msgpack:"stroke_width"`
+	StrokeWidth float64 `json:"stroke_width"`
 	// Aggregation selects how the line reduces the samples of one pixel group.
-	Aggregation Aggregation `json:"aggregation" msgpack:"aggregation"`
+	Aggregation Aggregation `json:"aggregation"`
 	// Detail selects how many sample groups the line draws per pixel column.
-	Detail Detail `json:"detail" msgpack:"detail"`
+	Detail Detail `json:"detail"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -234,25 +234,25 @@ type Rule = v6.Rule
 // with zoom and pan capabilities.
 type LinePlot struct {
 	// Key is the unique identifier for this line plot.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the line plot.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Title is the plot title configuration.
-	Title Title `json:"title" msgpack:"title"`
+	Title Title `json:"title"`
 	// Legend is the plot legend configuration.
-	Legend Legend `json:"legend" msgpack:"legend"`
+	Legend Legend `json:"legend"`
 	// Channels binds channel keys to each axis.
-	Channels Channels `json:"channels" msgpack:"channels"`
+	Channels Channels `json:"channels"`
 	// Ranges binds range keys to each x-axis.
-	Ranges Ranges `json:"ranges" msgpack:"ranges"`
+	Ranges Ranges `json:"ranges"`
 	// Axes bundles per-axis configuration.
-	Axes Axes `json:"axes" msgpack:"axes"`
+	Axes Axes `json:"axes"`
 	// Lines holds per-line styling and reduction configuration. Each entry corresponds
 	// to one channel and range combination produced by the channels and ranges
 	// bindings.
-	Lines []Line `json:"lines" msgpack:"lines"`
+	Lines []Line `json:"lines"`
 	// Rules holds annotation rules drawn over the plot.
-	Rules []Rule `json:"rules" msgpack:"rules"`
+	Rules []Rule `json:"rules"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

@@ -117,11 +117,11 @@ func (c ChanDirection) IsValid() bool {
 // FunctionProperties contains common parameter definitions for function-like types.
 type FunctionProperties struct {
 	// Inputs contains input parameter definitions.
-	Inputs Params `json:"inputs" msgpack:"inputs"`
+	Inputs Params `json:"inputs"`
 	// Outputs contains output parameter definitions.
-	Outputs Params `json:"outputs" msgpack:"outputs"`
+	Outputs Params `json:"outputs"`
 	// Config contains configuration parameter definitions.
-	Config Params `json:"config" msgpack:"config"`
+	Config Params `json:"config"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -145,19 +145,19 @@ func (f FunctionProperties) Validate() error {
 type Type struct {
 	FunctionProperties
 	// Kind is the type category (primitive, compound, or meta-type).
-	Kind Kind `json:"kind" msgpack:"kind"`
+	Kind Kind `json:"kind"`
 	// Name is the type-variable name for variables and the referenced node key for
 	// var_ref types.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Elem is the element type for compound types (chan, series) and the value type of
 	// var_ref types.
-	Elem *Type `json:"elem,omitzero" msgpack:"elem,omitempty"`
+	Elem *Type `json:"elem,omitzero"`
 	// Unit is the physical unit metadata for dimensional analysis.
-	Unit *Unit `json:"unit,omitzero" msgpack:"unit,omitempty"`
+	Unit *Unit `json:"unit,omitzero"`
 	// Constraint is the type constraint for type variables.
-	Constraint *Type `json:"constraint,omitzero" msgpack:"constraint,omitempty"`
+	Constraint *Type `json:"constraint,omitzero"`
 	// ChanDirection indicates read/write direction for channel-typed config parameters.
-	ChanDirection ChanDirection `json:"chan_direction" msgpack:"chan_direction"`
+	ChanDirection ChanDirection `json:"chan_direction"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -179,11 +179,11 @@ func (t Type) Validate() error {
 // Param is a named, typed parameter with optional default value.
 type Param struct {
 	// Name is the parameter name.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Type is the parameter type.
-	Type Type `json:"type" msgpack:"type"`
+	Type Type `json:"type"`
 	// Value is an optional default value.
-	Value any `json:"value" msgpack:"value"`
+	Value any `json:"value"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -202,37 +202,37 @@ type Params []Param
 // channels.
 type Channels struct {
 	// Read contains readable channel indices mapped to parameter names.
-	Read map[uint32]string `json:"read" msgpack:"read"`
+	Read map[uint32]string `json:"read"`
 	// Write contains writable channel indices mapped to parameter names.
-	Write map[uint32]string `json:"write" msgpack:"write"`
+	Write map[uint32]string `json:"write"`
 }
 
 // Dimensions contains dimension exponents for dimensional analysis.
 type Dimensions struct {
 	// Length is the length dimension exponent (meters).
-	Length int8 `json:"length" msgpack:"length"`
+	Length int8 `json:"length"`
 	// Mass is the mass dimension exponent (kilograms).
-	Mass int8 `json:"mass" msgpack:"mass"`
+	Mass int8 `json:"mass"`
 	// Time is the time dimension exponent (seconds).
-	Time int8 `json:"time" msgpack:"time"`
+	Time int8 `json:"time"`
 	// Current is the electric current dimension exponent (Amperes).
-	Current int8 `json:"current" msgpack:"current"`
+	Current int8 `json:"current"`
 	// Temperature is the temperature dimension exponent (Kelvin).
-	Temperature int8 `json:"temperature" msgpack:"temperature"`
+	Temperature int8 `json:"temperature"`
 	// Angle is the angle dimension exponent (radians).
-	Angle int8 `json:"angle" msgpack:"angle"`
+	Angle int8 `json:"angle"`
 	// Count is the count dimension exponent.
-	Count int8 `json:"count" msgpack:"count"`
+	Count int8 `json:"count"`
 	// Data is the data size dimension exponent (bytes).
-	Data int8 `json:"data" msgpack:"data"`
+	Data int8 `json:"data"`
 }
 
 // Unit is a physical unit with dimensions and scale factor for unit-aware computation.
 type Unit struct {
 	// Dimensions contains physical dimension exponents.
-	Dimensions Dimensions `json:"dimensions" msgpack:"dimensions"`
+	Dimensions Dimensions `json:"dimensions"`
 	// Scale is the scale factor relative to SI base units.
-	Scale float64 `json:"scale" msgpack:"scale"`
+	Scale float64 `json:"scale"`
 	// Name is the unit name (e.g., 'psi', 'ns', 'm/s').
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 }

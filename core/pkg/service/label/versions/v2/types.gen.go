@@ -24,12 +24,12 @@ type Key = v1.Key
 // can be attached to resources like ranges for organization and filtering.
 type Label struct {
 	// Key is the unique identifier for this label.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the label.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Color is the display color for visual identification of the label, a named color
 	// or a fixed color.
-	Color color.Ref `json:"color" msgpack:"color"`
+	Color color.Ref `json:"color"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

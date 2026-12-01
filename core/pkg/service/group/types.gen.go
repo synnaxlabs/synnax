@@ -29,24 +29,24 @@ type Group = versions.Group
 // Where is a filter that selects groups.
 type Where struct {
 	// And matches when every child matches.
-	And []Where `json:"and,omitzero" msgpack:"and,omitempty"`
+	And []Where `json:"and,omitzero"`
 	// Or matches when any child matches.
-	Or []Where `json:"or,omitzero" msgpack:"or,omitempty"`
+	Or []Where `json:"or,omitzero"`
 	// Not matches when the child does not match.
-	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
+	Not *Where `json:"not,omitzero"`
 	// Key selects by key.
-	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	Key *filter.Set[Key] `json:"key,omitzero"`
 	// Name selects by name.
-	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
+	Name *filter.String `json:"name,omitzero"`
 	// Scope selects by scope.
-	Scope *filter.Set[resource.Type] `json:"scope,omitzero" msgpack:"scope,omitempty"`
+	Scope *filter.Set[resource.Type] `json:"scope,omitzero"`
 	// Parents matches the groups that sit in any of the given resources.
-	Parents []resource.ID `json:"parents,omitzero" msgpack:"parents,omitempty"`
+	Parents []resource.ID `json:"parents,omitzero"`
 	// Nested matches the groups that sit in a parent, or the top groups when false.
-	Nested *bool `json:"nested,omitzero" msgpack:"nested,omitempty"`
+	Nested *bool `json:"nested,omitzero"`
 	// AncestorsOf matches every group above any of the given groups, leaving out the
 	// given groups.
-	AncestorsOf []Key `json:"ancestors_of,omitzero" msgpack:"ancestors_of,omitempty"`
+	AncestorsOf []Key `json:"ancestors_of,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

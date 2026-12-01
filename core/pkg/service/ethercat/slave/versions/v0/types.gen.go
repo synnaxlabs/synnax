@@ -37,9 +37,9 @@ type Key = uuid.UUID
 // StatusDetails identifies the slave and rack that a status pertains to.
 type StatusDetails struct {
 	// Rack is the key of the rack the slave belongs to.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Slave is the key of the slave.
-	Slave Key `json:"slave" msgpack:"slave"`
+	Slave Key `json:"slave"`
 }
 
 // Status is the operational status of a slave.
@@ -48,34 +48,34 @@ type Status = status.Status[StatusDetails]
 // OpMode is a synchronization mode that a slave lists in its SII.
 type OpMode struct {
 	// Name is the name of the mode, such as DC-Synchron.
-	Name *string `json:"name,omitzero" msgpack:"name,omitempty"`
+	Name *string `json:"name,omitzero"`
 	// AssignActivate is the value of the DC activation registers 0x0980 and 0x0981.
-	AssignActivate uint16 `json:"assign_activate" msgpack:"assign_activate"`
+	AssignActivate uint16 `json:"assign_activate"`
 	// Sync0Cycle is the SYNC0 cycle, absent when sync0_factor sets the cycle.
-	Sync0Cycle *telem.TimeSpan `json:"sync0_cycle,omitzero" msgpack:"sync0_cycle,omitempty"`
+	Sync0Cycle *telem.TimeSpan `json:"sync0_cycle,omitzero"`
 	// Sync0Factor is the SYNC0 cycle as a multiple of the bus cycle when positive, or
 	// as a fraction of it when negative.
-	Sync0Factor int16 `json:"sync0_factor" msgpack:"sync0_factor"`
+	Sync0Factor int16 `json:"sync0_factor"`
 	// Sync0Shift is the SYNC0 shift.
-	Sync0Shift telem.TimeSpan `json:"sync0_shift" msgpack:"sync0_shift"`
+	Sync0Shift telem.TimeSpan `json:"sync0_shift"`
 	// Sync1Factor is the SYNC1 cycle as a multiple of the SYNC0 cycle when positive, or
 	// of the bus cycle when negative.
-	Sync1Factor int16 `json:"sync1_factor" msgpack:"sync1_factor"`
+	Sync1Factor int16 `json:"sync1_factor"`
 	// Sync1Shift is the SYNC1 shift after SYNC0.
-	Sync1Shift telem.TimeSpan `json:"sync1_shift" msgpack:"sync1_shift"`
+	Sync1Shift telem.TimeSpan `json:"sync1_shift"`
 }
 
 // OpModeChoice is the synchronization mode that the user chose for a slave.
 type OpModeChoice struct {
 	// Index is the index of the mode in the op_modes of the slave.
-	Index uint16 `json:"index" msgpack:"index"`
+	Index uint16 `json:"index"`
 	// AssignActivate is the AssignActivate of the mode, which shows that index is stale
 	// when the slave lists other modes.
-	AssignActivate uint16 `json:"assign_activate" msgpack:"assign_activate"`
+	AssignActivate uint16 `json:"assign_activate"`
 	// Sync0Cycle replaces the SYNC0 cycle of the mode when present.
-	Sync0Cycle *telem.TimeSpan `json:"sync0_cycle,omitzero" msgpack:"sync0_cycle,omitempty"`
+	Sync0Cycle *telem.TimeSpan `json:"sync0_cycle,omitzero"`
 	// Sync1Cycle replaces the SYNC1 cycle of the mode when present.
-	Sync1Cycle *telem.TimeSpan `json:"sync1_cycle,omitzero" msgpack:"sync1_cycle,omitempty"`
+	Sync1Cycle *telem.TimeSpan `json:"sync1_cycle,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -96,17 +96,17 @@ func (o OpModeChoice) Validate() error {
 // PDOEntry holds the fields of a PDO entry that a scan found on a slave.
 type PDOEntry struct {
 	// Name is the name of the entry, such as Input.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// PDOName is the name of the PDO that holds the entry, such as Channel 1.
-	PDOName *string `json:"pdo_name,omitzero" msgpack:"pdo_name,omitempty"`
+	PDOName *string `json:"pdo_name,omitzero"`
 	// Index is the CoE object dictionary index of the entry.
-	Index uint16 `json:"index" msgpack:"index"`
+	Index uint16 `json:"index"`
 	// SubIndex is the CoE object dictionary sub-index of the entry.
-	SubIndex uint8 `json:"sub_index" msgpack:"sub_index"`
+	SubIndex uint8 `json:"sub_index"`
 	// BitLength is the size of the entry in bits.
-	BitLength uint8 `json:"bit_length" msgpack:"bit_length"`
+	BitLength uint8 `json:"bit_length"`
 	// DataType is the data type of the entry.
-	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
+	DataType telem.DataType `json:"data_type"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -121,7 +121,7 @@ func (p PDOEntry) Validate() error {
 type InputEntry struct {
 	PDOEntry
 	// PDOIndex is the index of the TxPDO that holds the entry, 0x1A00 to 0x1BFF.
-	PDOIndex uint16 `json:"pdo_index" msgpack:"pdo_index"`
+	PDOIndex uint16 `json:"pdo_index"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -138,7 +138,7 @@ func (i InputEntry) Validate() error {
 type OutputEntry struct {
 	PDOEntry
 	// PDOIndex is the index of the RxPDO that holds the entry, 0x1600 to 0x17FF.
-	PDOIndex uint16 `json:"pdo_index" msgpack:"pdo_index"`
+	PDOIndex uint16 `json:"pdo_index"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -154,9 +154,9 @@ func (o OutputEntry) Validate() error {
 // PDOs holds the PDO entries of a slave.
 type PDOs struct {
 	// Inputs are the entries that the slave sends.
-	Inputs []InputEntry `json:"inputs" msgpack:"inputs"`
+	Inputs []InputEntry `json:"inputs"`
 	// Outputs are the entries that the slave receives.
-	Outputs []OutputEntry `json:"outputs" msgpack:"outputs"`
+	Outputs []OutputEntry `json:"outputs"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -200,13 +200,13 @@ func (s Samples) IsValid() bool {
 // ReadBinding is the channel that a slave maps for one input entry.
 type ReadBinding struct {
 	// Index is the CoE object dictionary index of the input entry.
-	Index uint16 `json:"index" msgpack:"index"`
+	Index uint16 `json:"index"`
 	// SubIndex is the CoE object dictionary sub-index of the input entry.
-	SubIndex uint8 `json:"sub_index" msgpack:"sub_index"`
+	SubIndex uint8 `json:"sub_index"`
 	// Samples is which samples of the entry the channel holds.
-	Samples Samples `json:"samples" msgpack:"samples"`
+	Samples Samples `json:"samples"`
 	// Channel is the channel that holds the samples of the entry.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -245,11 +245,11 @@ func (r ReadBinding) Validate() error {
 // StartupParameterBase carries the fields that every startup parameter shares.
 type StartupParameterBase struct {
 	// Index is the CoE object dictionary index of the object.
-	Index uint16 `json:"index" msgpack:"index"`
+	Index uint16 `json:"index"`
 	// SubIndex is the CoE object dictionary sub-index of the object.
-	SubIndex uint8 `json:"sub_index" msgpack:"sub_index"`
+	SubIndex uint8 `json:"sub_index"`
 	// Name is what the parameter sets, for display.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 }
 
 // StartupParameterType is the "data_type" value that selects a variant of
@@ -288,7 +288,7 @@ type StartupParameterVariant interface {
 type Int8StartupParameter struct {
 	StartupParameterBase
 	// Value is the value written to the object.
-	Value int8 `json:"value" msgpack:"value"`
+	Value int8 `json:"value"`
 }
 
 func (Int8StartupParameter) isStartupParameterVariant() {}
@@ -297,7 +297,7 @@ func (Int8StartupParameter) isStartupParameterVariant() {}
 type Int16StartupParameter struct {
 	StartupParameterBase
 	// Value is the value written to the object.
-	Value int16 `json:"value" msgpack:"value"`
+	Value int16 `json:"value"`
 }
 
 func (Int16StartupParameter) isStartupParameterVariant() {}
@@ -306,7 +306,7 @@ func (Int16StartupParameter) isStartupParameterVariant() {}
 type Int32StartupParameter struct {
 	StartupParameterBase
 	// Value is the value written to the object.
-	Value int32 `json:"value" msgpack:"value"`
+	Value int32 `json:"value"`
 }
 
 func (Int32StartupParameter) isStartupParameterVariant() {}
@@ -315,7 +315,7 @@ func (Int32StartupParameter) isStartupParameterVariant() {}
 type Int64StartupParameter struct {
 	StartupParameterBase
 	// Value is the value written to the object.
-	Value int64 `json:"value" msgpack:"value"`
+	Value int64 `json:"value"`
 }
 
 func (Int64StartupParameter) isStartupParameterVariant() {}
@@ -324,7 +324,7 @@ func (Int64StartupParameter) isStartupParameterVariant() {}
 type Uint8StartupParameter struct {
 	StartupParameterBase
 	// Value is the value written to the object.
-	Value uint8 `json:"value" msgpack:"value"`
+	Value uint8 `json:"value"`
 }
 
 func (Uint8StartupParameter) isStartupParameterVariant() {}
@@ -333,7 +333,7 @@ func (Uint8StartupParameter) isStartupParameterVariant() {}
 type Uint16StartupParameter struct {
 	StartupParameterBase
 	// Value is the value written to the object.
-	Value uint16 `json:"value" msgpack:"value"`
+	Value uint16 `json:"value"`
 }
 
 func (Uint16StartupParameter) isStartupParameterVariant() {}
@@ -342,7 +342,7 @@ func (Uint16StartupParameter) isStartupParameterVariant() {}
 type Uint32StartupParameter struct {
 	StartupParameterBase
 	// Value is the value written to the object.
-	Value uint32 `json:"value" msgpack:"value"`
+	Value uint32 `json:"value"`
 }
 
 func (Uint32StartupParameter) isStartupParameterVariant() {}
@@ -351,7 +351,7 @@ func (Uint32StartupParameter) isStartupParameterVariant() {}
 type Uint64StartupParameter struct {
 	StartupParameterBase
 	// Value is the value written to the object.
-	Value uint64 `json:"value" msgpack:"value"`
+	Value uint64 `json:"value"`
 }
 
 func (Uint64StartupParameter) isStartupParameterVariant() {}
@@ -360,7 +360,7 @@ func (Uint64StartupParameter) isStartupParameterVariant() {}
 type Float32StartupParameter struct {
 	StartupParameterBase
 	// Value is the value written to the object.
-	Value float32 `json:"value" msgpack:"value"`
+	Value float32 `json:"value"`
 }
 
 func (Float32StartupParameter) isStartupParameterVariant() {}
@@ -369,7 +369,7 @@ func (Float32StartupParameter) isStartupParameterVariant() {}
 type Float64StartupParameter struct {
 	StartupParameterBase
 	// Value is the value written to the object.
-	Value float64 `json:"value" msgpack:"value"`
+	Value float64 `json:"value"`
 }
 
 func (Float64StartupParameter) isStartupParameterVariant() {}
@@ -665,13 +665,13 @@ func (u *StartupParameter) SetBase(base StartupParameterBase) {
 // WriteBinding is the pair of channels that a slave maps for one output entry.
 type WriteBinding struct {
 	// Index is the CoE object dictionary index of the output entry.
-	Index uint16 `json:"index" msgpack:"index"`
+	Index uint16 `json:"index"`
 	// SubIndex is the CoE object dictionary sub-index of the output entry.
-	SubIndex uint8 `json:"sub_index" msgpack:"sub_index"`
+	SubIndex uint8 `json:"sub_index"`
 	// Command is the channel that commands the entry.
-	Command channel.Key `json:"command" msgpack:"command"`
+	Command channel.Key `json:"command"`
 	// State is the channel that holds the state of the entry.
-	State *channel.Key `json:"state,omitzero" msgpack:"state,omitempty"`
+	State *channel.Key `json:"state,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -685,49 +685,49 @@ func (w WriteBinding) Validate() error {
 // Slave is an EtherCAT slave: one module on the bus of a master.
 type Slave struct {
 	// Key uniquely identifies the slave.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Rack is the key of the rack the slave is connected to.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Name is a human-readable name for the slave.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Serial is the serial number of the slave. 0 when the slave reports none.
-	Serial uint32 `json:"serial" msgpack:"serial"`
+	Serial uint32 `json:"serial"`
 	// VendorID is the EtherCAT vendor ID of the slave.
-	VendorID uint32 `json:"vendor_id" msgpack:"vendor_id"`
+	VendorID uint32 `json:"vendor_id"`
 	// ProductCode is the product code of the slave.
-	ProductCode uint32 `json:"product_code" msgpack:"product_code"`
+	ProductCode uint32 `json:"product_code"`
 	// Revision is the revision number of the slave.
-	Revision uint32 `json:"revision" msgpack:"revision"`
+	Revision uint32 `json:"revision"`
 	// Master is the master on whose bus the slave sits.
-	Master master.Key `json:"master" msgpack:"master"`
+	Master master.Key `json:"master"`
 	// PDOs are the PDO entries that the scan found on the slave.
-	PDOs PDOs `json:"pdos" msgpack:"pdos"`
+	PDOs PDOs `json:"pdos"`
 	// OpModes are the synchronization modes that the slave lists in its SII.
-	OpModes []OpMode `json:"op_modes" msgpack:"op_modes"`
+	OpModes []OpMode `json:"op_modes"`
 	// SwitchedAt is when the Driver last switched the slave to Synnax only. Absent when
 	// it never has.
-	SwitchedAt *telem.TimeStamp `json:"switched_at,omitzero" msgpack:"switched_at,omitempty"`
+	SwitchedAt *telem.TimeStamp `json:"switched_at,omitzero"`
 	// Identifier is the prefix of the slave's channel names. The slave is unconfigured
 	// while it is empty.
-	Identifier string `json:"identifier" msgpack:"identifier"`
+	Identifier string `json:"identifier"`
 	// Disabled is whether the Driver leaves the slave out of the tasks it runs.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
+	Disabled bool `json:"disabled"`
 	// OpMode is the synchronization mode the Driver sets up. Absent lets the Driver
 	// pick it.
-	OpMode *OpModeChoice `json:"op_mode,omitzero" msgpack:"op_mode,omitempty"`
+	OpMode *OpModeChoice `json:"op_mode,omitzero"`
 	// StartupParameters are the CoE objects the Driver writes to the slave in PRE-OP.
-	StartupParameters []StartupParameter `json:"startup_parameters" msgpack:"startup_parameters"`
+	StartupParameters []StartupParameter `json:"startup_parameters"`
 	// ReadIndex is the index channel of the channels that the slave reads into.
-	ReadIndex *channel.Key `json:"read_index,omitzero" msgpack:"read_index,omitempty"`
+	ReadIndex *channel.Key `json:"read_index,omitzero"`
 	// WriteStateIndex is the index channel of the state channels of the slave's
 	// outputs.
-	WriteStateIndex *channel.Key `json:"write_state_index,omitzero" msgpack:"write_state_index,omitempty"`
+	WriteStateIndex *channel.Key `json:"write_state_index,omitzero"`
 	// ReadBindings are the channels of the input entries.
-	ReadBindings []ReadBinding `json:"read_bindings" msgpack:"read_bindings"`
+	ReadBindings []ReadBinding `json:"read_bindings"`
 	// WriteBindings are the channels of the output entries.
-	WriteBindings []WriteBinding `json:"write_bindings" msgpack:"write_bindings"`
+	WriteBindings []WriteBinding `json:"write_bindings"`
 	// Status is the current operational status of the slave.
-	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	Status *Status `json:"status,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

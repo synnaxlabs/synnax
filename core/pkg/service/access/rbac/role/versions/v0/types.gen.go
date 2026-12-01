@@ -25,14 +25,14 @@ type Key = uuid.UUID
 // resources.
 type Role struct {
 	// Key is the unique identifier for this role.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the role (e.g., 'Administrator', 'Engineer').
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Description is an optional description explaining what permissions the role
 	// provides.
-	Description string `json:"description" msgpack:"description"`
+	Description string `json:"description"`
 	// Internal is true if this is a built-in system role that cannot be deleted.
-	Internal bool `json:"internal" msgpack:"internal"`
+	Internal bool `json:"internal"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

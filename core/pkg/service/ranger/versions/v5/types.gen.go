@@ -26,23 +26,23 @@ type Key = v4.Key
 // for labeling and categorizing telemetry data within specific time periods.
 type Range struct {
 	// Key is the unique identifier for this range.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the range.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// HasChildren is true when a range is nested in the range, derived on read and not
 	// persisted.
-	HasChildren bool `json:"has_children" msgpack:"has_children"`
+	HasChildren bool `json:"has_children"`
 	// TimeRange is the temporal extent of the range, defining its start and end
 	// timestamps.
-	TimeRange telem.TimeRange `json:"time_range" msgpack:"time_range"`
+	TimeRange telem.TimeRange `json:"time_range"`
 	// Color is an optional display color for visual identification of the range in user
 	// interfaces, a named color or a fixed color.
-	Color *color.Ref `json:"color,omitzero" msgpack:"color,omitempty"`
+	Color *color.Ref `json:"color,omitzero"`
 	// Labels are the keys of the labels attached to the range.
-	Labels []label.Key `json:"labels" msgpack:"labels"`
+	Labels []label.Key `json:"labels"`
 	// Parent is the key of the range this range is nested in. Empty for a top-level
 	// range.
-	Parent *Key `json:"parent,omitzero" msgpack:"parent,omitempty"`
+	Parent *Key `json:"parent,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

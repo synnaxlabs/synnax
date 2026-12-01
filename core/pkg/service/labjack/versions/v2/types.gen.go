@@ -87,15 +87,15 @@ func (t ThermocoupleType) IsValid() bool {
 // BaseReadChannel carries the fields every LabJack read channel shares.
 type BaseReadChannel struct {
 	// Key uniquely identifies the channel within the task.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Name is the human-readable channel name.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Disabled is true when the channel is excluded from acquisition.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
+	Disabled bool `json:"disabled"`
 	// Channel is the Synnax channel that raw samples are written to.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 	// Port is the physical port the channel reads from (e.g. 'AIN0', 'DIO4').
-	Port string `json:"port" msgpack:"port"`
+	Port string `json:"port"`
 }
 
 // ReadChannelType is the "type" value that selects a variant of ReadChannel.
@@ -120,12 +120,12 @@ type AnalogReadChannel struct {
 	BaseReadChannel
 	// Range is the largest voltage magnitude the channel reads, in Volts. The channel
 	// uses the smallest range of the device that covers it.
-	Range float64 `json:"range" msgpack:"range"`
+	Range float64 `json:"range"`
 	// NegChan is the negative channel for differential readings on T7 devices. 199
 	// selects single-ended.
-	NegChan int32 `json:"neg_chan" msgpack:"neg_chan"`
+	NegChan int32 `json:"neg_chan"`
 	// Scale is the scale applied to raw samples after acquisition.
-	Scale task.Scale `json:"scale" msgpack:"scale"`
+	Scale task.Scale `json:"scale"`
 }
 
 func (AnalogReadChannel) isReadChannelVariant() {}
@@ -162,23 +162,23 @@ func (d *DigitalReadChannel) SetDefaults() {
 type ThermocoupleReadChannel struct {
 	BaseReadChannel
 	// ThermocoupleType selects the thermocouple alloy type.
-	ThermocoupleType ThermocoupleType `json:"thermocouple_type" msgpack:"thermocouple_type"`
+	ThermocoupleType ThermocoupleType `json:"thermocouple_type"`
 	// NegChan is the AIN port of the thermocouple's negative lead on T7 devices. 199
 	// selects single-ended.
-	NegChan int32 `json:"neg_chan" msgpack:"neg_chan"`
+	NegChan int32 `json:"neg_chan"`
 	// CJCSource selects the cold-junction-compensation source: the device sensor
 	// ('TEMPERATURE_DEVICE_K', which on a T8 is the sensor at the thermocouple's own
 	// terminal), ambient air ('TEMPERATURE_AIR_K', not on a T8), or an AIN port (e.g.
 	// 'AIN2').
-	CJCSource string `json:"cjc_source" msgpack:"cjc_source"`
+	CJCSource string `json:"cjc_source"`
 	// CJCSlope is the CJC voltage-to-temperature slope, in Kelvin per Volt.
-	CJCSlope float64 `json:"cjc_slope" msgpack:"cjc_slope"`
+	CJCSlope float64 `json:"cjc_slope"`
 	// CJCOffset is the CJC temperature offset, in Kelvins.
-	CJCOffset float64 `json:"cjc_offset" msgpack:"cjc_offset"`
+	CJCOffset float64 `json:"cjc_offset"`
 	// Units are the units of the temperature measurement.
-	Units TemperatureUnits `json:"units" msgpack:"units"`
+	Units TemperatureUnits `json:"units"`
 	// Scale is the scale applied to raw samples after acquisition.
-	Scale task.Scale `json:"scale" msgpack:"scale"`
+	Scale task.Scale `json:"scale"`
 }
 
 func (ThermocoupleReadChannel) isReadChannelVariant() {}
@@ -355,19 +355,19 @@ func (u *ReadChannel) SetBase(base BaseReadChannel) {
 // BaseWriteChannel carries the fields every LabJack write channel shares.
 type BaseWriteChannel struct {
 	// Key uniquely identifies the channel within the task.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Disabled is true when the channel is excluded from the task.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
+	Disabled bool `json:"disabled"`
 	// CmdChannel is the Synnax channel commands are read from.
-	CmdChannel channel.Key `json:"cmd_channel" msgpack:"cmd_channel"`
+	CmdChannel channel.Key `json:"cmd_channel"`
 	// StateChannel is the Synnax channel the output state is written to.
-	StateChannel channel.Key `json:"state_channel" msgpack:"state_channel"`
+	StateChannel channel.Key `json:"state_channel"`
 	// CmdChannelName is the human-readable name of the command channel.
-	CmdChannelName string `json:"cmd_channel_name" msgpack:"cmd_channel_name"`
+	CmdChannelName string `json:"cmd_channel_name"`
 	// StateChannelName is the human-readable name of the state channel.
-	StateChannelName string `json:"state_channel_name" msgpack:"state_channel_name"`
+	StateChannelName string `json:"state_channel_name"`
 	// Port is the physical port the channel writes to (e.g. 'DAC0', 'DIO4').
-	Port string `json:"port" msgpack:"port"`
+	Port string `json:"port"`
 }
 
 // WriteChannelType is the "type" value that selects a variant of WriteChannel.
@@ -533,15 +533,15 @@ func (u *WriteChannel) SetBase(base BaseWriteChannel) {
 type ReadConfig struct {
 	task.ReadConfig
 	// Device is the key of the device the task acquires from.
-	Device device.Key `json:"device" msgpack:"device"`
+	Device device.Key `json:"device"`
 	// Channels are the channels the task acquires.
-	Channels []ReadChannel `json:"channels" msgpack:"channels"`
+	Channels []ReadChannel `json:"channels"`
 	// DeviceScanBacklogWarnOnCount is the device-side scan backlog above which the task
 	// reports a skew warning. Zero lets the Driver pick two seconds of scans.
-	DeviceScanBacklogWarnOnCount uint32 `json:"device_scan_backlog_warn_on_count" msgpack:"device_scan_backlog_warn_on_count"`
+	DeviceScanBacklogWarnOnCount uint32 `json:"device_scan_backlog_warn_on_count"`
 	// LjmScanBacklogWarnOnCount is the LJM-side scan backlog above which the task
 	// reports a skew warning. Zero lets the Driver pick one second of scans.
-	LjmScanBacklogWarnOnCount uint32 `json:"ljm_scan_backlog_warn_on_count" msgpack:"ljm_scan_backlog_warn_on_count"`
+	LjmScanBacklogWarnOnCount uint32 `json:"ljm_scan_backlog_warn_on_count"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -583,9 +583,9 @@ func (r ReadConfig) Validate() error {
 type WriteConfig struct {
 	task.WriteConfig
 	// StateRate is the rate at which output state is reported to Synnax, in Hertz.
-	StateRate telem.Rate `json:"state_rate" msgpack:"state_rate"`
+	StateRate telem.Rate `json:"state_rate"`
 	// Channels are the channels the task drives.
-	Channels []WriteChannel `json:"channels" msgpack:"channels"`
+	Channels []WriteChannel `json:"channels"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -628,7 +628,7 @@ type ScanConfig struct {
 	task.ScanConfig
 	// TCPScanMultiplier is the number of scan cycles between TCP device scans. USB
 	// devices scan every cycle; TCP scans are slower, so they run every Nth cycle.
-	TCPScanMultiplier int32 `json:"tcp_scan_multiplier" msgpack:"tcp_scan_multiplier"`
+	TCPScanMultiplier int32 `json:"tcp_scan_multiplier"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

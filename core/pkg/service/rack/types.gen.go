@@ -36,21 +36,21 @@ type Rack = versions.Rack
 // Where is a filter that selects racks.
 type Where struct {
 	// And matches when every child matches.
-	And []Where `json:"and,omitzero" msgpack:"and,omitempty"`
+	And []Where `json:"and,omitzero"`
 	// Or matches when any child matches.
-	Or []Where `json:"or,omitzero" msgpack:"or,omitempty"`
+	Or []Where `json:"or,omitzero"`
 	// Not matches when the child does not match.
-	Not *Where `json:"not,omitzero" msgpack:"not,omitempty"`
+	Not *Where `json:"not,omitzero"`
 	// Key selects by key.
-	Key *filter.Set[Key] `json:"key,omitzero" msgpack:"key,omitempty"`
+	Key *filter.Set[Key] `json:"key,omitzero"`
 	// Name selects by name.
-	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
+	Name *filter.String `json:"name,omitzero"`
 	// Embedded selects by embedded.
-	Embedded *filter.Bool `json:"embedded,omitzero" msgpack:"embedded,omitempty"`
+	Embedded *filter.Bool `json:"embedded,omitzero"`
 	// Integrations selects by integrations.
-	Integrations *filter.Contains[string] `json:"integrations,omitzero" msgpack:"integrations,omitempty"`
+	Integrations *filter.Contains[string] `json:"integrations,omitzero"`
 	// Groups matches the racks in any of the given groups.
-	Groups []group.Key `json:"groups,omitzero" msgpack:"groups,omitempty"`
+	Groups []group.Key `json:"groups,omitzero"`
 	// Grouped matches the racks in a group, or in no group when false.
-	Grouped *bool `json:"grouped,omitzero" msgpack:"grouped,omitempty"`
+	Grouped *bool `json:"grouped,omitzero"`
 }

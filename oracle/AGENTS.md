@@ -343,8 +343,8 @@ when most types need it, declare it file-level and omit the exceptions.
   Never on a `@key` field, never in a language the type does not generate, and never in
   every language the type generates.
 - Go has no field-level omit. `@go marshal omit` keeps a field out of the codec;
-  `@go wire omit` keeps it out of JSON and msgpack (`json:"-" msgpack:"-"`), so the API
-  can return a stored record without a secret. Both are version-owned.
+  `@go wire omit` keeps it out of JSON (`json:"-"`), so the API can return a stored
+  record without a secret. Both are version-owned.
 
 ## Protobuf field numbers
 

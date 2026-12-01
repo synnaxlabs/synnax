@@ -49,7 +49,7 @@ func (SystemRootsServerTrust) isServerTrustVariant() {}
 // authority signs.
 type CertificateAuthorityServerTrust struct {
 	// Certificate is the certificate authority that signs the server certificate.
-	Certificate certificate.Key `json:"certificate" msgpack:"certificate"`
+	Certificate certificate.Key `json:"certificate"`
 }
 
 func (CertificateAuthorityServerTrust) isServerTrustVariant() {}
@@ -172,10 +172,10 @@ func (u ServerTrust) Validate() error {
 // TLS configures a TLS connection to a server.
 type TLS struct {
 	// ServerTrust is which server certificates the client trusts.
-	ServerTrust ServerTrust `json:"server_trust" msgpack:"server_trust"`
+	ServerTrust ServerTrust `json:"server_trust"`
 	// ClientCertificate is the certificate and private key that the client presents to
 	// the server. Absent presents no certificate.
-	ClientCertificate *certificate.Key `json:"client_certificate,omitzero" msgpack:"client_certificate,omitempty"`
+	ClientCertificate *certificate.Key `json:"client_certificate,omitzero"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

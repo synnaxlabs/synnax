@@ -19,13 +19,13 @@ import (
 	v0 "github.com/synnaxlabs/synnax/pkg/service/http/server/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	tlsv0 "github.com/synnaxlabs/synnax/pkg/service/tls/versions/v0"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	http "github.com/synnaxlabs/x/http/versions/v0"
 	net "github.com/synnaxlabs/x/net/versions/v0"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
-	"github.com/vmihailenco/msgpack/v5"
 )
 
 var _ = Describe("Server", func() {

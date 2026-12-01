@@ -25,12 +25,12 @@ type Key = uuid.UUID
 // of the Console application.
 type Workspace struct {
 	// Key is the unique identifier for this workspace.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the workspace.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Author is the key of the user who created the workspace.
-	Author user.Key `json:"author" msgpack:"author"`
+	Author user.Key `json:"author"`
 	// Layout is the mosaic tree structure that defines how visualizations are arranged.
 	// Contains tab layout, split configurations, and window positions.
-	Layout msgpack.EncodedJSON `json:"layout" msgpack:"layout"`
+	Layout msgpack.EncodedJSON `json:"layout"`
 }

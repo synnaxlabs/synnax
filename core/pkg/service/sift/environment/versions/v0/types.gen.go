@@ -171,11 +171,11 @@ func (u Transport) Validate() error {
 // StatusDetails identifies the environment and rack that a status pertains to.
 type StatusDetails struct {
 	// Rack is the key of the rack the environment belongs to.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Environment is the key of the environment.
-	Environment Key `json:"environment" msgpack:"environment"`
+	Environment Key `json:"environment"`
 	// Connected is true when the Core is connected to the environment.
-	Connected bool `json:"connected" msgpack:"connected"`
+	Connected bool `json:"connected"`
 }
 
 // Status is the connection status of an environment.
@@ -184,19 +184,19 @@ type Status = status.Status[StatusDetails]
 // Environment is a Sift environment that a rack sends data to.
 type Environment struct {
 	// Key uniquely identifies the environment.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Rack is the key of the rack that connects to the environment.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Name is a human-readable name for the environment.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Address is the address of the Sift gRPC API. Absent port takes 443.
-	Address net.Address `json:"address" msgpack:"address"`
+	Address net.Address `json:"address"`
 	// Transport is the transport that the Core connects to the Sift API over.
-	Transport Transport `json:"transport" msgpack:"transport"`
+	Transport Transport `json:"transport"`
 	// APIKey is the secret that holds the Sift API key.
-	APIKey secret.Key `json:"api_key" msgpack:"api_key"`
+	APIKey secret.Key `json:"api_key"`
 	// Status is the current connection status of the environment.
-	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	Status *Status `json:"status,omitzero"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

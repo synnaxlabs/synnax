@@ -32,48 +32,48 @@ const (
 // CreatePayload replaces the ICD with the given created state. Emitted by the Core when
 // an ICD is created or imported; clients never dispatch it.
 type CreatePayload struct {
-	ICD ICD `json:"icd" msgpack:"icd"`
+	ICD ICD `json:"icd"`
 }
 
 // SetPayload replaces the value at a path in the ICD.
 type SetPayload struct {
-	Path   []string      `json:"path" msgpack:"path"`
-	Value  any           `json:"value" msgpack:"value"`
-	Guards []patch.Guard `json:"guards" msgpack:"guards"`
+	Path   []string      `json:"path"`
+	Value  any           `json:"value"`
+	Guards []patch.Guard `json:"guards"`
 }
 
 // RemovePayload removes an entry from a list or a field from an object in the ICD.
 type RemovePayload struct {
-	Path   []string      `json:"path" msgpack:"path"`
-	Key    string        `json:"key" msgpack:"key"`
-	Guards []patch.Guard `json:"guards" msgpack:"guards"`
+	Path   []string      `json:"path"`
+	Key    string        `json:"key"`
+	Guards []patch.Guard `json:"guards"`
 }
 
 // InsertPayload adds an entry to a list in the ICD.
 type InsertPayload struct {
-	Path   []string      `json:"path" msgpack:"path"`
-	Value  any           `json:"value" msgpack:"value"`
-	After  *string       `json:"after,omitzero" msgpack:"after,omitempty"`
-	Guards []patch.Guard `json:"guards" msgpack:"guards"`
+	Path   []string      `json:"path"`
+	Value  any           `json:"value"`
+	After  *string       `json:"after,omitzero"`
+	Guards []patch.Guard `json:"guards"`
 }
 
 // MovePayload moves an entry in a list in the ICD.
 type MovePayload struct {
-	Path   []string      `json:"path" msgpack:"path"`
-	Key    string        `json:"key" msgpack:"key"`
-	After  *string       `json:"after,omitzero" msgpack:"after,omitempty"`
-	Guards []patch.Guard `json:"guards" msgpack:"guards"`
+	Path   []string      `json:"path"`
+	Key    string        `json:"key"`
+	After  *string       `json:"after,omitzero"`
+	Guards []patch.Guard `json:"guards"`
 }
 
 // Action is a discriminated union for all ICD mutations. Type names
 // the variant; the matching pointer field carries the payload and others are nil.
 type Action struct {
-	Type   string         `json:"type" msgpack:"type"`
-	Create *CreatePayload `json:"create,omitzero" msgpack:"create,omitempty"`
-	Set    *SetPayload    `json:"set,omitzero" msgpack:"set,omitempty"`
-	Remove *RemovePayload `json:"remove,omitzero" msgpack:"remove,omitempty"`
-	Insert *InsertPayload `json:"insert,omitzero" msgpack:"insert,omitempty"`
-	Move   *MovePayload   `json:"move,omitzero" msgpack:"move,omitempty"`
+	Type   string         `json:"type"`
+	Create *CreatePayload `json:"create,omitzero"`
+	Set    *SetPayload    `json:"set,omitzero"`
+	Remove *RemovePayload `json:"remove,omitzero"`
+	Insert *InsertPayload `json:"insert,omitzero"`
+	Move   *MovePayload   `json:"move,omitzero"`
 }
 
 // Reduce applies the given actions sequentially to state by dispatching on each

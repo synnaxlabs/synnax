@@ -115,7 +115,7 @@ type CustomRangeVariant interface {
 // DynamicCustomRange is a rolling window.
 type DynamicCustomRange struct {
 	// Span is the span of the window, which ends now.
-	Span telem.TimeSpan `json:"span" msgpack:"span"`
+	Span telem.TimeSpan `json:"span"`
 }
 
 func (DynamicCustomRange) isCustomRangeVariant() {}
@@ -123,9 +123,9 @@ func (DynamicCustomRange) isCustomRangeVariant() {}
 // StaticCustomRange is a fixed window.
 type StaticCustomRange struct {
 	// Start is the inclusive start of the fixed window.
-	Start telem.TimeStamp `json:"start" msgpack:"start"`
+	Start telem.TimeStamp `json:"start"`
 	// End is the exclusive end of the fixed window.
-	End telem.TimeStamp `json:"end" msgpack:"end"`
+	End telem.TimeStamp `json:"end"`
 }
 
 func (StaticCustomRange) isCustomRangeVariant() {}
@@ -217,11 +217,11 @@ type Ranges struct {
 	// rather than UUIDs because the console layers synthetic rolling-window ranges
 	// (e.g. "recent", "rolling1m") alongside persisted ranges; the server stores
 	// whatever the client sends.
-	X1 []string `json:"x1" msgpack:"x1"`
+	X1 []string `json:"x1"`
 	// X2 are the range keys plotted against the x2 axis.
-	X2 []string `json:"x2" msgpack:"x2"`
+	X2 []string `json:"x2"`
 	// Custom is the window the "custom" range key resolves to.
-	Custom *CustomRange `json:"custom,omitzero" msgpack:"custom,omitempty"`
+	Custom *CustomRange `json:"custom,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -257,25 +257,25 @@ type Rule = v5.Rule
 // with zoom and pan capabilities.
 type LinePlot struct {
 	// Key is the unique identifier for this line plot.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the line plot.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Title is the plot title configuration.
-	Title Title `json:"title" msgpack:"title"`
+	Title Title `json:"title"`
 	// Legend is the plot legend configuration.
-	Legend Legend `json:"legend" msgpack:"legend"`
+	Legend Legend `json:"legend"`
 	// Channels binds channel keys to each axis.
-	Channels Channels `json:"channels" msgpack:"channels"`
+	Channels Channels `json:"channels"`
 	// Ranges binds range keys to each x-axis.
-	Ranges Ranges `json:"ranges" msgpack:"ranges"`
+	Ranges Ranges `json:"ranges"`
 	// Axes bundles per-axis configuration.
-	Axes Axes `json:"axes" msgpack:"axes"`
+	Axes Axes `json:"axes"`
 	// Lines holds per-line styling and downsampling configuration. Each entry
 	// corresponds to one channel and range combination produced by the channels and
 	// ranges bindings.
-	Lines []Line `json:"lines" msgpack:"lines"`
+	Lines []Line `json:"lines"`
 	// Rules holds annotation rules drawn over the plot.
-	Rules []Rule `json:"rules" msgpack:"rules"`
+	Rules []Rule `json:"rules"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

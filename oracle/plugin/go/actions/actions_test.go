@@ -159,10 +159,10 @@ var _ = Describe("Go Actions Plugin", func() {
 						"IncrementPayload.",
 					`ActionTypeIncrement = "increment"`,
 					"type SetValuePayload struct {",
-					"Value int32 `json:\"value\" msgpack:\"value\"`",
+					"Value int32 `json:\"value\"`",
 					"type IncrementPayload struct {",
 					"type Action struct {",
-					`Type string `+"`"+`json:"type" msgpack:"type"`+"`",
+					`Type string `+"`"+`json:"type"`+"`",
 					"SetValue *SetValuePayload",
 					"Increment *IncrementPayload",
 					"func Reduce(state Counter, actions ...Action) (Counter, error) {",
@@ -206,8 +206,8 @@ var _ = Describe("Go Actions Plugin", func() {
 					ExpectContent(resp, "actions.gen.go").
 						ToContain(
 							"type RenamePayload struct {",
-							"Name string `json:\"name\" msgpack:\"name\"`",
-							"Force int32 `json:\"force\" msgpack:\"force\"`",
+							"Name string `json:\"name\"`",
+							"Force int32 `json:\"force\"`",
 						)
 				},
 			)
@@ -308,7 +308,7 @@ var _ = Describe("Go Actions Plugin", func() {
 				`
 					resp := MustGenerate(source, "report", loader, p)
 					ExpectContent(resp, "actions.gen.go").ToContain(
-						"Report Report[any, any] `json:\"report\" msgpack:\"report\"`",
+						"Report Report[any, any] `json:\"report\"`",
 						"// Action is a discriminated union for all Report mutations.",
 						"func Reduce(state Report[any, any], actions ...Action) "+
 							"(Report[any, any], error) {",

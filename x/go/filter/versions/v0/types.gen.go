@@ -14,52 +14,52 @@ package v0
 // String selects string values. A value must match every operator that is set.
 type String struct {
 	// Eq matches a value equal to eq.
-	Eq *string `json:"eq,omitzero" msgpack:"eq,omitempty"`
+	Eq *string `json:"eq,omitzero"`
 	// In matches a value equal to an element of in.
-	In []string `json:"in,omitzero" msgpack:"in,omitempty"`
+	In []string `json:"in,omitzero"`
 	// Contains matches a value that holds contains.
-	Contains *string `json:"contains,omitzero" msgpack:"contains,omitempty"`
+	Contains *string `json:"contains,omitzero"`
 	// StartsWith matches a value that begins with starts_with.
-	StartsWith *string `json:"starts_with,omitzero" msgpack:"starts_with,omitempty"`
+	StartsWith *string `json:"starts_with,omitzero"`
 	// Regex matches a value that the unanchored RE2 pattern regex matches.
-	Regex *string `json:"regex,omitzero" msgpack:"regex,omitempty"`
+	Regex *string `json:"regex,omitzero"`
 	// CaseInsensitive makes every operator on the slot ignore case.
-	CaseInsensitive bool `json:"case_insensitive" msgpack:"case_insensitive"`
+	CaseInsensitive bool `json:"case_insensitive"`
 }
 
 // Bool selects boolean values.
 type Bool struct {
 	// Eq matches a value equal to eq.
-	Eq *bool `json:"eq,omitzero" msgpack:"eq,omitempty"`
+	Eq *bool `json:"eq,omitzero"`
 }
 
 // Set selects values that only compare for equality, such as keys, enum values, and
 // UUIDs. A value must match every operator that is set.
 type Set[T any] struct {
 	// Eq matches a value equal to eq.
-	Eq *T `json:"eq,omitzero" msgpack:"eq,omitempty"`
+	Eq *T `json:"eq,omitzero"`
 	// In matches a value equal to an element of in.
-	In []T `json:"in,omitzero" msgpack:"in,omitempty"`
+	In []T `json:"in,omitzero"`
 }
 
 // Ordered selects numbers and times. A value must match every operator that is set.
 type Ordered[T any] struct {
 	// Eq matches a value equal to eq.
-	Eq *T `json:"eq,omitzero" msgpack:"eq,omitempty"`
+	Eq *T `json:"eq,omitzero"`
 	// In matches a value equal to an element of in.
-	In []T `json:"in,omitzero" msgpack:"in,omitempty"`
+	In []T `json:"in,omitzero"`
 	// Gt matches a value greater than gt.
-	Gt *T `json:"gt,omitzero" msgpack:"gt,omitempty"`
+	Gt *T `json:"gt,omitzero"`
 	// Gte matches a value greater than or equal to gte.
-	Gte *T `json:"gte,omitzero" msgpack:"gte,omitempty"`
+	Gte *T `json:"gte,omitzero"`
 	// Lt matches a value less than lt.
-	Lt *T `json:"lt,omitzero" msgpack:"lt,omitempty"`
+	Lt *T `json:"lt,omitzero"`
 	// Lte matches a value less than or equal to lte.
-	Lte *T `json:"lte,omitzero" msgpack:"lte,omitempty"`
+	Lte *T `json:"lte,omitzero"`
 }
 
 // Contains selects arrays by the elements they hold.
 type Contains[T any] struct {
 	// Any matches an array that holds an element of any.
-	Any []T `json:"any,omitzero" msgpack:"any,omitempty"`
+	Any []T `json:"any,omitzero"`
 }

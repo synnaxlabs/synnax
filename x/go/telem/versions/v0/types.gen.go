@@ -34,9 +34,9 @@ type TimeSpan int64
 // predictable boundary handling.
 type TimeRange struct {
 	// Start is the inclusive start of the time range.
-	Start TimeStamp `json:"start" msgpack:"start"`
+	Start TimeStamp `json:"start"`
 	// End is the exclusive end of the time range.
-	End TimeStamp `json:"end" msgpack:"end"`
+	End TimeStamp `json:"end"`
 }
 
 // WindowType is the "variant" value that selects a variant of Window.
@@ -57,7 +57,7 @@ type WindowVariant interface {
 // DynamicWindow is a rolling window.
 type DynamicWindow struct {
 	// TimeSpan is the span of the window, which ends at the newest sample.
-	TimeSpan TimeSpan `json:"time_span" msgpack:"time_span"`
+	TimeSpan TimeSpan `json:"time_span"`
 }
 
 func (DynamicWindow) isWindowVariant() {}
@@ -65,7 +65,7 @@ func (DynamicWindow) isWindowVariant() {}
 // StaticWindow is a fixed window.
 type StaticWindow struct {
 	// TimeRange is the fixed window, start-inclusive and end-exclusive.
-	TimeRange TimeRange `json:"time_range" msgpack:"time_range"`
+	TimeRange TimeRange `json:"time_range"`
 }
 
 func (StaticWindow) isWindowVariant() {}

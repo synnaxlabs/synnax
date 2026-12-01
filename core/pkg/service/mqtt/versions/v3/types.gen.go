@@ -105,17 +105,17 @@ type ReadEntryVariant interface {
 type PlainReadEntry struct {
 	BaseReadEntry
 	// Topic is the topic to subscribe to. It holds no wildcards.
-	Topic string `json:"topic" msgpack:"topic"`
+	Topic string `json:"topic"`
 	// Qos is the quality of service of the subscription.
-	Qos QoS `json:"qos" msgpack:"qos"`
+	Qos QoS `json:"qos"`
 	// RetainedIgnored is true when the task drops the retained message that the broker
 	// sends on subscribe.
-	RetainedIgnored bool `json:"retained_ignored" msgpack:"retained_ignored"`
+	RetainedIgnored bool `json:"retained_ignored"`
 	// ICD is the key of the ICD that holds the messages of the topic.
-	ICD icd.Key `json:"icd" msgpack:"icd"`
+	ICD icd.Key `json:"icd"`
 	// Messages are the messages the topic carries. Each payload is read as the message
 	// whose match rule it meets.
-	Messages []icd.ReadMessage `json:"messages" msgpack:"messages"`
+	Messages []icd.ReadMessage `json:"messages"`
 }
 
 func (PlainReadEntry) isReadEntryVariant() {}
@@ -137,19 +137,19 @@ func (p PlainReadEntry) Validate() error {
 type SparkplugReadEntry struct {
 	BaseReadEntry
 	// Group is the Sparkplug group ID of the edge node.
-	Group string `json:"group" msgpack:"group"`
+	Group string `json:"group"`
 	// EdgeNode is the Sparkplug edge node ID.
-	EdgeNode string `json:"edge_node" msgpack:"edge_node"`
+	EdgeNode string `json:"edge_node"`
 	// Device is the Sparkplug device ID. Empty for a tag of the edge node.
-	Device string `json:"device" msgpack:"device"`
+	Device string `json:"device"`
 	// Tag is the name of the tag.
-	Tag string `json:"tag" msgpack:"tag"`
+	Tag string `json:"tag"`
 	// Channel is the Synnax channel the tag value is written to.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 	// Name is the human-readable name of the channel.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// DataType is the data type of the channel.
-	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
+	DataType telem.DataType `json:"data_type"`
 }
 
 func (SparkplugReadEntry) isReadEntryVariant() {}
@@ -288,12 +288,12 @@ func (u *ReadEntry) SetBase(base BaseReadEntry) {
 type ReadConfig struct {
 	task.PersistConfig
 	// Device is the key of the broker device to read from.
-	Device device.Key `json:"device" msgpack:"device"`
+	Device device.Key `json:"device"`
 	// Entries contains the topics and tags to read.
-	Entries []ReadEntry `json:"entries" msgpack:"entries"`
+	Entries []ReadEntry `json:"entries"`
 	// Inline holds the plain entries of a config from before ICDs. A write moves their
 	// fields into a new ICD, adds the entries, and clears it.
-	Inline *InlineRead `json:"inline,omitzero" msgpack:"inline,omitempty"`
+	Inline *InlineRead `json:"inline,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -346,17 +346,17 @@ type BaseWriteTarget = v2.BaseWriteTarget
 type InlineTarget struct {
 	BaseWriteTarget
 	// At is the index of the target in the targets of its config.
-	At uint32 `json:"at" msgpack:"at"`
+	At uint32 `json:"at"`
 	// Topic is the topic to publish to.
-	Topic string `json:"topic" msgpack:"topic"`
+	Topic string `json:"topic"`
 	// Qos is the quality of service of the publish.
-	Qos QoS `json:"qos" msgpack:"qos"`
+	Qos QoS `json:"qos"`
 	// Retained is true when the broker retains the published message.
-	Retained bool `json:"retained" msgpack:"retained"`
+	Retained bool `json:"retained"`
 	// Channel is the command channel whose writes trigger the publish.
-	Channel ChannelField `json:"channel" msgpack:"channel"`
+	Channel ChannelField `json:"channel"`
 	// Fields are the static and generated fields of the payload.
-	Fields []WriteField `json:"fields" msgpack:"fields"`
+	Fields []WriteField `json:"fields"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -399,7 +399,7 @@ func (in InlineTarget) Validate() error {
 // InlineWrite holds the plain targets of a write config from before ICDs.
 type InlineWrite struct {
 	// Targets are the plain targets that hold their payloads inline.
-	Targets []InlineTarget `json:"targets" msgpack:"targets"`
+	Targets []InlineTarget `json:"targets"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -433,16 +433,16 @@ type WriteTargetVariant interface {
 type PlainWriteTarget struct {
 	BaseWriteTarget
 	// Topic is the topic to publish to.
-	Topic string `json:"topic" msgpack:"topic"`
+	Topic string `json:"topic"`
 	// Qos is the quality of service of the publish.
-	Qos QoS `json:"qos" msgpack:"qos"`
+	Qos QoS `json:"qos"`
 	// Retained is true when the broker retains the published message.
-	Retained bool `json:"retained" msgpack:"retained"`
+	Retained bool `json:"retained"`
 	// ICD is the key of the ICD that holds the message.
-	ICD icd.Key `json:"icd" msgpack:"icd"`
+	ICD icd.Key `json:"icd"`
 	// Message is the message the target publishes. A command on any bound channel
 	// publishes one payload.
-	Message icd.WriteMessage `json:"message" msgpack:"message"`
+	Message icd.WriteMessage `json:"message"`
 }
 
 func (PlainWriteTarget) isWriteTargetVariant() {}
@@ -465,19 +465,19 @@ func (p PlainWriteTarget) Validate() error {
 type SparkplugWriteTarget struct {
 	BaseWriteTarget
 	// Group is the Sparkplug group ID of the edge node.
-	Group string `json:"group" msgpack:"group"`
+	Group string `json:"group"`
 	// EdgeNode is the Sparkplug edge node ID.
-	EdgeNode string `json:"edge_node" msgpack:"edge_node"`
+	EdgeNode string `json:"edge_node"`
 	// Device is the Sparkplug device ID. Empty for a tag of the edge node.
-	Device string `json:"device" msgpack:"device"`
+	Device string `json:"device"`
 	// Tag is the name of the tag to command.
-	Tag string `json:"tag" msgpack:"tag"`
+	Tag string `json:"tag"`
 	// TagType is the Sparkplug B data type the command value is sent as.
-	TagType SparkplugDataType `json:"tag_type" msgpack:"tag_type"`
+	TagType SparkplugDataType `json:"tag_type"`
 	// Channel is the Synnax command channel whose writes trigger the command.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 	// Name is the human-readable name of the command channel.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 }
 
 func (SparkplugWriteTarget) isWriteTargetVariant() {}
@@ -626,12 +626,12 @@ func (u *WriteTarget) SetBase(base BaseWriteTarget) {
 type WriteConfig struct {
 	task.StartConfig
 	// Device is the key of the broker device to write to.
-	Device device.Key `json:"device" msgpack:"device"`
+	Device device.Key `json:"device"`
 	// Targets contains the topics and tags to write to.
-	Targets []WriteTarget `json:"targets" msgpack:"targets"`
+	Targets []WriteTarget `json:"targets"`
 	// Inline holds the plain targets of a config from before ICDs. A write moves their
 	// payloads into a new ICD, adds the targets, and clears it.
-	Inline *InlineWrite `json:"inline,omitzero" msgpack:"inline,omitempty"`
+	Inline *InlineWrite `json:"inline,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

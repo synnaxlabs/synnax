@@ -336,7 +336,7 @@ var (
 		protocol.CompletionItem{
 			Label:  "wire",
 			Kind:   protocol.CompletionItemKindValue,
-			Detail: protocol.NewOptional("Omit a field from JSON and msgpack"),
+			Detail: protocol.NewOptional("Omit a field from JSON"),
 		},
 		protocol.CompletionItem{
 			Label:  "to_any",

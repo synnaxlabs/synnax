@@ -25,13 +25,13 @@ type Key = uuid.UUID
 // for labeling and categorizing telemetry data within specific time periods.
 type Range struct {
 	// Key is the unique identifier for this range.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the range.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// TimeRange is the temporal extent of the range, defining its start and end
 	// timestamps.
-	TimeRange telem.TimeRange `json:"time_range" msgpack:"time_range"`
+	TimeRange telem.TimeRange `json:"time_range"`
 	// Color is the display color for visual identification of the range in user
 	// interfaces.
-	Color color.Color `json:"color" msgpack:"color"`
+	Color color.Color `json:"color"`
 }

@@ -22,27 +22,27 @@ import (
 // environment.
 type Cursor struct {
 	// Key is the key of the environment at the position.
-	Key siftenvironment.Key `json:"key" msgpack:"key"`
+	Key siftenvironment.Key `json:"key"`
 }
 
 // RetrieveRequest is a request to retrieve environments.
 type RetrieveRequest struct {
 	// Where selects the environments to retrieve. An absent where selects all of them.
-	Where *siftenvironment.Where `json:"where,omitzero" msgpack:"where,omitempty"`
+	Where *siftenvironment.Where `json:"where,omitzero"`
 	// SearchTerm keeps the environments that match the term, closest match first.
-	SearchTerm string `json:"search_term" msgpack:"search_term"`
+	SearchTerm string `json:"search_term"`
 	// After starts the environments strictly past this position in their order.
-	After *Cursor `json:"after,omitzero" msgpack:"after,omitempty"`
+	After *Cursor `json:"after,omitzero"`
 	// Limit is the most environments to return.
-	Limit *uint32 `json:"limit,omitzero" msgpack:"limit,omitempty"`
+	Limit *uint32 `json:"limit,omitzero"`
 	// IncludeStatus includes the status of each record.
-	IncludeStatus bool `json:"include_status" msgpack:"include_status"`
+	IncludeStatus bool `json:"include_status"`
 }
 
 // RetrieveResponse holds the environments a RetrieveRequest selects.
 type RetrieveResponse struct {
 	// Environments are the environments the request selects.
-	Environments []siftenvironment.Environment `json:"environments" msgpack:"environments"`
+	Environments []siftenvironment.Environment `json:"environments"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

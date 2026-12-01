@@ -53,20 +53,20 @@ type Key = string
 // component-specific details.
 type Status[Details any] struct {
 	// Key is a unique identifier for this status, auto-generated if not provided.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is an optional human-readable name for the status.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Variant indicates the severity of the status. One of success, info, warning,
 	// error, loading, or disabled.
-	Variant Variant `json:"variant" msgpack:"variant"`
+	Variant Variant `json:"variant"`
 	// Message is the main message text describing the status.
-	Message string `json:"message" msgpack:"message"`
+	Message string `json:"message"`
 	// Description is an optional detailed description providing additional context.
-	Description string `json:"description" msgpack:"description"`
+	Description string `json:"description"`
 	// Time is the timestamp when the status was created.
-	Time telem.TimeStamp `json:"time" msgpack:"time"`
+	Time telem.TimeStamp `json:"time"`
 	// Details contains optional component-specific custom details for the status.
-	Details Details `json:"details" msgpack:"details"`
+	Details Details `json:"details"`
 	// Labels contains optional labels for categorization and filtering.
-	Labels []label.Label `json:"labels,omitzero" msgpack:"labels,omitempty"`
+	Labels []label.Label `json:"labels,omitzero"`
 }

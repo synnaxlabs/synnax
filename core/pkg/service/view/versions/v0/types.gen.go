@@ -24,12 +24,12 @@ type Key = uuid.UUID
 // parameters for line plots, tables, schematics, and other view types.
 type View struct {
 	// Key is the unique identifier for this view.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the view.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Type is the view type identifier (e.g., 'lineplot', 'table', 'schematic').
-	Type string `json:"type" msgpack:"type"`
+	Type string `json:"type"`
 	// Query is a type-agnostic JSON object containing view-specific configuration and
 	// query parameters.
-	Query msgpack.EncodedJSON `json:"query" msgpack:"query"`
+	Query msgpack.EncodedJSON `json:"query"`
 }

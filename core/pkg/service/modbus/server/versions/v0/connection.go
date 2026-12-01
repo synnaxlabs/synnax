@@ -10,6 +10,7 @@
 package v0
 
 import (
+	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
 	"github.com/vmihailenco/msgpack/v5"
@@ -57,21 +58,21 @@ func (c *Connection) DecodeMsgpack(dec *msgpack.Decoder) error {
 	var disc struct {
 		Transport ConnectionType `msgpack:"transport"`
 	}
-	if err = msgpack.Unmarshal(raw, &disc); err != nil {
+	if err = xmsgpack.Unmarshal(raw, &disc); err != nil {
 		return err
 	}
 	switch disc.Transport {
 	case TCPConnectionType:
 		var v TCPConnection
 		v.SetDefaults()
-		if err = msgpack.Unmarshal(raw, &v); err != nil {
+		if err = xmsgpack.Unmarshal(raw, &v); err != nil {
 			return err
 		}
 		c.Variant = v
 	case RtuConnectionType:
 		var v RtuConnection
 		v.SetDefaults()
-		if err = msgpack.Unmarshal(raw, &v); err != nil {
+		if err = xmsgpack.Unmarshal(raw, &v); err != nil {
 			return err
 		}
 		c.Variant = v

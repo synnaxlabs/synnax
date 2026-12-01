@@ -29,13 +29,13 @@ import (
 // PDOAddress addresses a PDO entry explicitly in the CoE object dictionary.
 type PDOAddress struct {
 	// Index is the CoE object dictionary index of the PDO entry.
-	Index uint16 `json:"index" msgpack:"index"`
+	Index uint16 `json:"index"`
 	// SubIndex is the CoE object dictionary sub-index of the PDO entry.
-	SubIndex uint8 `json:"sub_index" msgpack:"sub_index"`
+	SubIndex uint8 `json:"sub_index"`
 	// BitLength is the size of the PDO entry, in bits.
-	BitLength uint8 `json:"bit_length" msgpack:"bit_length"`
+	BitLength uint8 `json:"bit_length"`
 	// DataType is the data type of the PDO entry.
-	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
+	DataType telem.DataType `json:"data_type"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -47,15 +47,15 @@ func (p *PDOAddress) SetDefaults() {
 // BaseReadChannel carries the fields every EtherCAT read channel shares.
 type BaseReadChannel struct {
 	// Key uniquely identifies the channel within the task.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Name is the human-readable channel name.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Disabled is true when the channel is excluded from acquisition.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
+	Disabled bool `json:"disabled"`
 	// Channel is the Synnax channel that raw samples are written to.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 	// Device is the key of the slave device the channel reads from.
-	Device device.Key `json:"device" msgpack:"device"`
+	Device device.Key `json:"device"`
 }
 
 // ReadChannelType is the "type" value that selects a variant of ReadChannel.
@@ -78,7 +78,7 @@ type ReadChannelVariant interface {
 type AutomaticReadChannel struct {
 	BaseReadChannel
 	// PDO is the name of the PDO entry to resolve on the slave.
-	PDO string `json:"pdo" msgpack:"pdo"`
+	PDO string `json:"pdo"`
 }
 
 func (AutomaticReadChannel) isReadChannelVariant() {}
@@ -218,21 +218,21 @@ func (u *ReadChannel) SetBase(base BaseReadChannel) {
 // BaseWriteChannel carries the fields every EtherCAT write channel shares.
 type BaseWriteChannel struct {
 	// Key uniquely identifies the channel within the task.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Name is the human-readable channel name.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Disabled is true when the channel is excluded from the task.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
+	Disabled bool `json:"disabled"`
 	// CmdChannel is the Synnax channel commands are read from.
-	CmdChannel channel.Key `json:"cmd_channel" msgpack:"cmd_channel"`
+	CmdChannel channel.Key `json:"cmd_channel"`
 	// StateChannel is the Synnax channel the output state is written to.
-	StateChannel channel.Key `json:"state_channel" msgpack:"state_channel"`
+	StateChannel channel.Key `json:"state_channel"`
 	// CmdChannelName is the human-readable name of the command channel.
-	CmdChannelName string `json:"cmd_channel_name" msgpack:"cmd_channel_name"`
+	CmdChannelName string `json:"cmd_channel_name"`
 	// StateChannelName is the human-readable name of the state channel.
-	StateChannelName string `json:"state_channel_name" msgpack:"state_channel_name"`
+	StateChannelName string `json:"state_channel_name"`
 	// Device is the key of the slave device the channel writes to.
-	Device device.Key `json:"device" msgpack:"device"`
+	Device device.Key `json:"device"`
 }
 
 // WriteChannelType is the "type" value that selects a variant of WriteChannel.
@@ -255,7 +255,7 @@ type WriteChannelVariant interface {
 type AutomaticWriteChannel struct {
 	BaseWriteChannel
 	// PDO is the name of the PDO entry to resolve on the slave.
-	PDO string `json:"pdo" msgpack:"pdo"`
+	PDO string `json:"pdo"`
 }
 
 func (AutomaticWriteChannel) isWriteChannelVariant() {}
@@ -397,7 +397,7 @@ func (u *WriteChannel) SetBase(base BaseWriteChannel) {
 type ReadConfig struct {
 	task.ReadConfig
 	// Channels are the channels the task acquires.
-	Channels []ReadChannel `json:"channels" msgpack:"channels"`
+	Channels []ReadChannel `json:"channels"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -440,11 +440,11 @@ func (r ReadConfig) Validate() error {
 type WriteConfig struct {
 	task.PersistConfig
 	// StateRate is the rate at which output state is reported to Synnax, in Hertz.
-	StateRate telem.Rate `json:"state_rate" msgpack:"state_rate"`
+	StateRate telem.Rate `json:"state_rate"`
 	// ExecutionRate is the rate at which commands are applied to the bus, in Hertz.
-	ExecutionRate telem.Rate `json:"execution_rate" msgpack:"execution_rate"`
+	ExecutionRate telem.Rate `json:"execution_rate"`
 	// Channels are the channels the task drives.
-	Channels []WriteChannel `json:"channels" msgpack:"channels"`
+	Channels []WriteChannel `json:"channels"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

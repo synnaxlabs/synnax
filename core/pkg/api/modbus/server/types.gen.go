@@ -21,27 +21,27 @@ import (
 // Cursor is a position in an order of servers: the sort value and the key of a server.
 type Cursor struct {
 	// Key is the key of the server at the position.
-	Key modbusserver.Key `json:"key" msgpack:"key"`
+	Key modbusserver.Key `json:"key"`
 }
 
 // RetrieveRequest is a request to retrieve servers.
 type RetrieveRequest struct {
 	// Where selects the servers to retrieve. An absent where selects all of them.
-	Where *modbusserver.Where `json:"where,omitzero" msgpack:"where,omitempty"`
+	Where *modbusserver.Where `json:"where,omitzero"`
 	// SearchTerm keeps the servers that match the term, closest match first.
-	SearchTerm string `json:"search_term" msgpack:"search_term"`
+	SearchTerm string `json:"search_term"`
 	// After starts the servers strictly past this position in their order.
-	After *Cursor `json:"after,omitzero" msgpack:"after,omitempty"`
+	After *Cursor `json:"after,omitzero"`
 	// Limit is the most servers to return.
-	Limit *uint32 `json:"limit,omitzero" msgpack:"limit,omitempty"`
+	Limit *uint32 `json:"limit,omitzero"`
 	// IncludeStatus includes the status of each record.
-	IncludeStatus bool `json:"include_status" msgpack:"include_status"`
+	IncludeStatus bool `json:"include_status"`
 }
 
 // RetrieveResponse holds the servers a RetrieveRequest selects.
 type RetrieveResponse struct {
 	// Servers are the servers the request selects.
-	Servers []modbusserver.Server `json:"servers" msgpack:"servers"`
+	Servers []modbusserver.Server `json:"servers"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

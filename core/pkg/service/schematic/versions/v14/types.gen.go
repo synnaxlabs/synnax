@@ -41,18 +41,18 @@ type Key = v13.Key
 // Node is a diagram node representing a symbol in the schematic.
 type Node struct {
 	// Key is the unique node identifier within the schematic.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Position is the top-left position of the node.
-	Position spatial.XY `json:"position" msgpack:"position"`
+	Position spatial.XY `json:"position"`
 	// ZIndex is the stacking order of the node within the schematic. Higher values
 	// render above lower values. Set by the user via send-to-back / bring-to-front
 	// actions.
-	ZIndex int16 `json:"z_index" msgpack:"z_index"`
+	ZIndex int16 `json:"z_index"`
 	// Config is the symbol the node draws and its settings.
-	Config NodeConfig `json:"config" msgpack:"config"`
+	Config NodeConfig `json:"config"`
 	// Parent is the key of the group box node that contains the node. Absent when the
 	// node is at the top level.
-	Parent *string `json:"parent,omitzero" msgpack:"parent,omitempty"`
+	Parent *string `json:"parent,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -70,13 +70,13 @@ type Handle = v13.Handle
 // Edge is a connection between two nodes in the schematic.
 type Edge struct {
 	// Key is the unique edge identifier within the schematic.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Source is the source endpoint of the edge.
-	Source Handle `json:"source" msgpack:"source"`
+	Source Handle `json:"source"`
 	// Target is the target endpoint of the edge.
-	Target Handle `json:"target" msgpack:"target"`
+	Target Handle `json:"target"`
 	// Config is the style of the connection and the path it traces.
-	Config EdgeConfig `json:"config" msgpack:"config"`
+	Config EdgeConfig `json:"config"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -93,18 +93,18 @@ type Segment = v13.Segment
 // SegmentedEdgeConfig is the configuration shared by every segmented edge variant.
 type SegmentedEdgeConfig struct {
 	// StrokeColor is the stroke color of the edge, a named color or a fixed color.
-	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
+	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero"`
 	// Segments is a path dragged before bends existed, as orthogonal runs from the
 	// source handle to the target handle. It draws only when bends is empty.
-	Segments []Segment `json:"segments" msgpack:"segments"`
+	Segments []Segment `json:"segments"`
 	// StrokeWidth is the stroke width of the edge in pixels.
-	StrokeWidth uint8 `json:"stroke_width" msgpack:"stroke_width"`
+	StrokeWidth uint8 `json:"stroke_width"`
 	// Bends are the corners of a path a person drew, in order, in schematic space. The
 	// legs from each handle to its nearest corner are routed. Empty means the edge
 	// follows segments, or the router draws the whole edge when segments is empty too.
-	Bends []spatial.XY `json:"bends" msgpack:"bends"`
+	Bends []spatial.XY `json:"bends"`
 	// Label is the text written along the edge.
-	Label EdgeLabel `json:"label" msgpack:"label"`
+	Label EdgeLabel `json:"label"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -132,12 +132,12 @@ func (s SegmentedEdgeConfig) Validate() error {
 // EdgeLabel is the text written along an edge.
 type EdgeLabel struct {
 	// Text is the text of the label. Empty shows no label.
-	Text string `json:"text" msgpack:"text"`
+	Text string `json:"text"`
 	// Level is the typography level, and so the size, of the label text.
-	Level text.Level `json:"level" msgpack:"level"`
+	Level text.Level `json:"level"`
 	// Positions are the copies of the label that a person placed. Empty places one copy
 	// automatically.
-	Positions []EdgeLabelPosition `json:"positions" msgpack:"positions"`
+	Positions []EdgeLabelPosition `json:"positions"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -179,10 +179,10 @@ func (e EdgeLabel) Validate() error {
 type EdgeLabelPosition struct {
 	// Along is where the copy sits along the edge, from 0 at the source to 1 at the
 	// target.
-	Along float64 `json:"along" msgpack:"along"`
+	Along float64 `json:"along"`
 	// Below is true when the copy sits below the edge as its text reads, which is the
 	// right side of a vertical edge.
-	Below bool `json:"below" msgpack:"below"`
+	Below bool `json:"below"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -673,7 +673,7 @@ type ScaledConfig = v13.ScaledConfig
 // channel.
 type StalenessConfig struct {
 	// StalenessTimeout is the span after which the value is considered stale.
-	StalenessTimeout telem.TimeSpan `json:"staleness_timeout" msgpack:"staleness_timeout"`
+	StalenessTimeout telem.TimeSpan `json:"staleness_timeout"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -704,28 +704,28 @@ type ScaleIndicatorConfig struct {
 	NumericTelemConfig
 	StalenessConfig
 	// Bounds is the numeric range the indicator maps onto its extent.
-	Bounds spatial.Endpoints `json:"bounds" msgpack:"bounds"`
+	Bounds spatial.Endpoints `json:"bounds"`
 	// LevelColor is the color of the filled portion, the caret, and the value readout
 	// border, a named color or a fixed color.
-	LevelColor *servicecolor.Ref `json:"level_color,omitzero" msgpack:"level_color,omitempty"`
+	LevelColor *servicecolor.Ref `json:"level_color,omitzero"`
 	// AxisColor is the color of the axis and its ticks, a named color or a fixed color.
-	AxisColor *servicecolor.Ref `json:"axis_color,omitzero" msgpack:"axis_color,omitempty"`
+	AxisColor *servicecolor.Ref `json:"axis_color,omitzero"`
 	// TextColor is the color of the tick labels, a named color or a fixed color.
-	TextColor *servicecolor.Ref `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
+	TextColor *servicecolor.Ref `json:"text_color,omitzero"`
 	// Units is the unit suffix displayed after each tick label.
-	Units string `json:"units" msgpack:"units"`
+	Units string `json:"units"`
 	// LevelHidden hides the filled portion.
-	LevelHidden bool `json:"level_hidden" msgpack:"level_hidden"`
+	LevelHidden bool `json:"level_hidden"`
 	// CaretHidden hides the caret marking the current value.
-	CaretHidden bool `json:"caret_hidden" msgpack:"caret_hidden"`
+	CaretHidden bool `json:"caret_hidden"`
 	// ScaleHidden hides the axis and its tick labels.
-	ScaleHidden bool `json:"scale_hidden" msgpack:"scale_hidden"`
+	ScaleHidden bool `json:"scale_hidden"`
 	// Side is the edge the axis is drawn along.
-	Side spatial.OuterLocation `json:"side" msgpack:"side"`
+	Side spatial.OuterLocation `json:"side"`
 	// CaretSide is the edge the value readout sits on.
-	CaretSide spatial.OuterLocation `json:"caret_side" msgpack:"caret_side"`
+	CaretSide spatial.OuterLocation `json:"caret_side"`
 	// Level is the typography level of the tick labels.
-	Level text.Level `json:"level" msgpack:"level"`
+	Level text.Level `json:"level"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -779,11 +779,11 @@ type Page = v13.Page
 // FormatConfig is how a node shows a number.
 type FormatConfig struct {
 	// Units is the unit suffix shown after the value. Absent shows none.
-	Units *string `json:"units,omitzero" msgpack:"units,omitempty"`
+	Units *string `json:"units,omitzero"`
 	// Precision is the number of decimal places shown, from 0 to 17. Absent shows 2.
-	Precision *uint8 `json:"precision,omitzero" msgpack:"precision,omitempty"`
+	Precision *uint8 `json:"precision,omitzero"`
 	// Notation is the notation of the value. Absent shows standard notation.
-	Notation *notation.Notation `json:"notation,omitzero" msgpack:"notation,omitempty"`
+	Notation *notation.Notation `json:"notation,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -803,17 +803,17 @@ func (f FormatConfig) Validate() error {
 type StateBinding struct {
 	FormatConfig
 	// Key is the key of the state of the symbol that the binding sets.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Source is where the state reads its value, or nowhere.
-	Source *Source `json:"source,omitzero" msgpack:"source,omitempty"`
+	Source *Source `json:"source,omitzero"`
 	// Enumeration replaces the enumeration of the state.
-	Enumeration *enumeration.Key `json:"enumeration,omitzero" msgpack:"enumeration,omitempty"`
+	Enumeration *enumeration.Key `json:"enumeration,omitzero"`
 	// Match replaces the match of the state.
-	Match *symbol.Matcher `json:"match,omitzero" msgpack:"match,omitempty"`
+	Match *symbol.Matcher `json:"match,omitzero"`
 	// Bounds replaces the bounds of a number state.
-	Bounds *spatial.ClosedBounds `json:"bounds,omitzero" msgpack:"bounds,omitempty"`
+	Bounds *spatial.ClosedBounds `json:"bounds,omitzero"`
 	// Default replaces the default of the state.
-	Default *float64 `json:"default,omitzero" msgpack:"default,omitempty"`
+	Default *float64 `json:"default,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -851,9 +851,9 @@ type SourceVariant interface {
 // ChannelSource reads a channel.
 type ChannelSource struct {
 	// Key is the channel that the state reads.
-	Key *channel.Key `json:"key,omitzero" msgpack:"key,omitempty"`
+	Key *channel.Key `json:"key,omitzero"`
 	// Command is the channel that the commands of the state write to.
-	Command *channel.Key `json:"command,omitzero" msgpack:"command,omitempty"`
+	Command *channel.Key `json:"command,omitzero"`
 }
 
 func (ChannelSource) isSourceVariant() {}
@@ -861,7 +861,7 @@ func (ChannelSource) isSourceVariant() {}
 // LocalSource holds a value in the node.
 type LocalSource struct {
 	// Value is the value that the state reads and its commands write.
-	Value float64 `json:"value" msgpack:"value"`
+	Value float64 `json:"value"`
 }
 
 func (LocalSource) isSourceVariant() {}
@@ -961,9 +961,9 @@ func (u Source) Validate() error {
 // CommandBinding is the channel of a command that has no state.
 type CommandBinding struct {
 	// Key is the key of the command of the symbol.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Channel is the channel that the command writes to.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 }
 
 // NodeConfigType is the "variant" value that selects a variant of NodeConfig.
@@ -1022,15 +1022,15 @@ type NodeConfigVariant interface {
 type BoxNodeConfig struct {
 	LabeledConfig
 	// StrokeColor is the border color of the box, a named color or a fixed color.
-	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
+	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero"`
 	// FillColor is the fill color of the box, a named color or a fixed color.
-	FillColor *servicecolor.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
+	FillColor *servicecolor.Ref `json:"fill_color,omitzero"`
 	// Dimensions is the rendered size of the box in pixels.
-	Dimensions spatial.Dimensions `json:"dimensions" msgpack:"dimensions"`
+	Dimensions spatial.Dimensions `json:"dimensions"`
 	// BorderRadius is the uniform corner radius of the box in pixels. Absent draws 3.
-	BorderRadius *uint16 `json:"border_radius,omitzero" msgpack:"border_radius,omitempty"`
+	BorderRadius *uint16 `json:"border_radius,omitzero"`
 	// StrokeWidth is the border stroke width in pixels. Absent draws 2.
-	StrokeWidth *uint8 `json:"stroke_width,omitzero" msgpack:"stroke_width,omitempty"`
+	StrokeWidth *uint8 `json:"stroke_width,omitzero"`
 }
 
 func (BoxNodeConfig) isNodeConfigVariant() {}
@@ -1063,19 +1063,19 @@ func (b BoxNodeConfig) Validate() error {
 type ButtonNodeConfig struct {
 	LabeledConfig
 	// Size is the rendered size preset of the button.
-	Size ComponentSize `json:"size" msgpack:"size"`
+	Size ComponentSize `json:"size"`
 	// OnClickDelay is the debounce delay applied to clicks.
-	OnClickDelay telem.TimeSpan `json:"on_click_delay" msgpack:"on_click_delay"`
+	OnClickDelay telem.TimeSpan `json:"on_click_delay"`
 	// CommandChannel is the channel button presses are written to, or 0 when the symbol
 	// writes to none.
-	CommandChannel channel.Key `json:"command_channel" msgpack:"command_channel"`
+	CommandChannel channel.Key `json:"command_channel"`
 	// Mode is the actuation behavior of the button.
-	Mode ButtonMode `json:"mode" msgpack:"mode"`
+	Mode ButtonMode `json:"mode"`
 	// FillColor is the fill color of the button, which its border follows, a named
 	// color or a fixed color.
-	FillColor *servicecolor.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
+	FillColor *servicecolor.Ref `json:"fill_color,omitzero"`
 	// Control is the control state display configuration.
-	Control ControlStateConfig `json:"control" msgpack:"control"`
+	Control ControlStateConfig `json:"control"`
 }
 
 func (ButtonNodeConfig) isNodeConfigVariant() {}
@@ -1108,13 +1108,13 @@ func (b ButtonNodeConfig) Validate() error {
 type CircleNodeConfig struct {
 	LabeledConfig
 	// Radius is the radius of the circle in pixels.
-	Radius uint16 `json:"radius" msgpack:"radius"`
+	Radius uint16 `json:"radius"`
 	// StrokeColor is the border color of the circle, a named color or a fixed color.
-	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
+	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero"`
 	// FillColor is the fill color of the circle, a named color or a fixed color.
-	FillColor *servicecolor.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
+	FillColor *servicecolor.Ref `json:"fill_color,omitzero"`
 	// StrokeWidth is the border stroke width in pixels. Absent draws 2.
-	StrokeWidth *uint8 `json:"stroke_width,omitzero" msgpack:"stroke_width,omitempty"`
+	StrokeWidth *uint8 `json:"stroke_width,omitzero"`
 }
 
 func (CircleNodeConfig) isNodeConfigVariant() {}
@@ -1149,19 +1149,19 @@ type GaugeNodeConfig struct {
 	NumericTelemConfig
 	StalenessConfig
 	// Position is the offset of the gauge contents within the symbol.
-	Position spatial.XY `json:"position" msgpack:"position"`
+	Position spatial.XY `json:"position"`
 	// StrokeColor is the color of the gauge arc, a named color or a fixed color.
-	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
+	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero"`
 	// Bounds is the numeric range displayed by the gauge.
-	Bounds spatial.Endpoints `json:"bounds" msgpack:"bounds"`
+	Bounds spatial.Endpoints `json:"bounds"`
 	// BarWidth is the thickness of the gauge arc in pixels.
-	BarWidth uint16 `json:"bar_width" msgpack:"bar_width"`
+	BarWidth uint16 `json:"bar_width"`
 	// Location is the anchor of the value within the gauge.
-	Location spatial.LocationXY `json:"location" msgpack:"location"`
+	Location spatial.LocationXY `json:"location"`
 	// Units is the unit suffix displayed after the value.
-	Units string `json:"units" msgpack:"units"`
+	Units string `json:"units"`
 	// Level is the typography level of the displayed value.
-	Level text.Level `json:"level" msgpack:"level"`
+	Level text.Level `json:"level"`
 }
 
 func (GaugeNodeConfig) isNodeConfigVariant() {}
@@ -1199,27 +1199,27 @@ type InputNodeConfig struct {
 	LabeledConfig
 	StalenessConfig
 	// Size is the rendered size preset of the input.
-	Size ComponentSize `json:"size" msgpack:"size"`
+	Size ComponentSize `json:"size"`
 	// CommandChannel is the channel submitted values are written to, or 0 when the
 	// symbol writes to none.
-	CommandChannel channel.Key `json:"command_channel" msgpack:"command_channel"`
+	CommandChannel channel.Key `json:"command_channel"`
 	// StateChannel is the channel that reports the value the device holds, or 0 when
 	// none does.
-	StateChannel channel.Key `json:"state_channel" msgpack:"state_channel"`
+	StateChannel channel.Key `json:"state_channel"`
 	// Dimensions is the rendered size of the input in pixels. Zero sizes it to its
 	// content.
-	Dimensions spatial.Dimensions `json:"dimensions" msgpack:"dimensions"`
+	Dimensions spatial.Dimensions `json:"dimensions"`
 	// FillColor is the fill color of the Set button, which the input border follows, a
 	// named color or a fixed color.
-	FillColor *servicecolor.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
+	FillColor *servicecolor.Ref `json:"fill_color,omitzero"`
 	// Disabled indicates whether the input rejects interaction.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
+	Disabled bool `json:"disabled"`
 	// InlineSize is the width of the field in pixels, not counting the Set button.
-	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
+	InlineSize uint16 `json:"inline_size"`
 	// OnClickDelay is the debounce delay applied to clicks.
-	OnClickDelay telem.TimeSpan `json:"on_click_delay" msgpack:"on_click_delay"`
+	OnClickDelay telem.TimeSpan `json:"on_click_delay"`
 	// Control is the control state display configuration.
-	Control ControlStateConfig `json:"control" msgpack:"control"`
+	Control ControlStateConfig `json:"control"`
 }
 
 func (InputNodeConfig) isNodeConfigVariant() {}
@@ -1253,13 +1253,13 @@ func (i InputNodeConfig) Validate() error {
 // LineNodeConfig is the configuration for straight line symbols.
 type LineNodeConfig struct {
 	// StrokeColor is the stroke color of the line, a named color or a fixed color.
-	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
+	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero"`
 	// Start is the first endpoint, offset from the node position.
-	Start spatial.XY `json:"start" msgpack:"start"`
+	Start spatial.XY `json:"start"`
 	// End is the second endpoint, offset from the node position.
-	End spatial.XY `json:"end" msgpack:"end"`
+	End spatial.XY `json:"end"`
 	// StrokeWidth is the stroke width of the line in pixels.
-	StrokeWidth uint8 `json:"stroke_width" msgpack:"stroke_width"`
+	StrokeWidth uint8 `json:"stroke_width"`
 }
 
 func (LineNodeConfig) isNodeConfigVariant() {}
@@ -1287,12 +1287,12 @@ type OffPageReferenceNodeConfig struct {
 	LabeledConfig
 	// FillColor is the fill color of a linked reference, a named color or a fixed
 	// color. An unlinked reference draws its outline in this color.
-	FillColor *servicecolor.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
+	FillColor *servicecolor.Ref `json:"fill_color,omitzero"`
 	// Page is the page this reference links to. An empty key links to no page.
-	Page Page `json:"page" msgpack:"page"`
+	Page Page `json:"page"`
 	// DoubleClickNavigationDisabled stops double-clicking from navigating to the linked
 	// page.
-	DoubleClickNavigationDisabled bool `json:"double_click_navigation_disabled" msgpack:"double_click_navigation_disabled"`
+	DoubleClickNavigationDisabled bool `json:"double_click_navigation_disabled"`
 }
 
 func (OffPageReferenceNodeConfig) isNodeConfigVariant() {}
@@ -1321,19 +1321,19 @@ func (o OffPageReferenceNodeConfig) Validate() error {
 type PolygonNodeConfig struct {
 	LabeledConfig
 	// NumSides is the number of sides of the polygon.
-	NumSides uint8 `json:"num_sides" msgpack:"num_sides"`
+	NumSides uint8 `json:"num_sides"`
 	// SideLength is the length of each side in pixels.
-	SideLength uint16 `json:"side_length" msgpack:"side_length"`
+	SideLength uint16 `json:"side_length"`
 	// Rotation is the rotation of the polygon in degrees.
-	Rotation float64 `json:"rotation" msgpack:"rotation"`
+	Rotation float64 `json:"rotation"`
 	// BorderRadius is the corner radius of the polygon in pixels.
-	BorderRadius uint16 `json:"border_radius" msgpack:"border_radius"`
+	BorderRadius uint16 `json:"border_radius"`
 	// StrokeColor is the border color of the polygon, a named color or a fixed color.
-	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
+	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero"`
 	// FillColor is the fill color of the polygon, a named color or a fixed color.
-	FillColor *servicecolor.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
+	FillColor *servicecolor.Ref `json:"fill_color,omitzero"`
 	// StrokeWidth is the border stroke width in pixels. Absent draws 2.
-	StrokeWidth *uint8 `json:"stroke_width,omitzero" msgpack:"stroke_width,omitempty"`
+	StrokeWidth *uint8 `json:"stroke_width,omitzero"`
 }
 
 func (PolygonNodeConfig) isNodeConfigVariant() {}
@@ -1369,26 +1369,26 @@ type SelectNodeConfig struct {
 	LabeledConfig
 	StalenessConfig
 	// Size is the rendered size preset of the select.
-	Size ComponentSize `json:"size" msgpack:"size"`
+	Size ComponentSize `json:"size"`
 	// CommandChannel is the channel the selected value is written to, or 0 when the
 	// symbol writes to none.
-	CommandChannel channel.Key `json:"command_channel" msgpack:"command_channel"`
+	CommandChannel channel.Key `json:"command_channel"`
 	// StateChannel is the channel that reports the state the device holds, or 0 when
 	// none does.
-	StateChannel channel.Key `json:"state_channel" msgpack:"state_channel"`
+	StateChannel channel.Key `json:"state_channel"`
 	// FillColor is the fill color of the Set button, which the select border follows, a
 	// named color or a fixed color.
-	FillColor *servicecolor.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
+	FillColor *servicecolor.Ref `json:"fill_color,omitzero"`
 	// Enumeration is the enumeration whose entries the select offers.
-	Enumeration *enumeration.Key `json:"enumeration,omitzero" msgpack:"enumeration,omitempty"`
+	Enumeration *enumeration.Key `json:"enumeration,omitzero"`
 	// InlineSize is the width of the field in pixels, not counting the Set button.
-	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
+	InlineSize uint16 `json:"inline_size"`
 	// Disabled indicates whether the select rejects interaction.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
+	Disabled bool `json:"disabled"`
 	// OnClickDelay is the debounce delay applied to clicks.
-	OnClickDelay telem.TimeSpan `json:"on_click_delay" msgpack:"on_click_delay"`
+	OnClickDelay telem.TimeSpan `json:"on_click_delay"`
 	// Control is the control state display configuration.
-	Control ControlStateConfig `json:"control" msgpack:"control"`
+	Control ControlStateConfig `json:"control"`
 }
 
 func (SelectNodeConfig) isNodeConfigVariant() {}
@@ -1424,10 +1424,10 @@ type ScaleNodeConfig struct {
 	LabeledConfig
 	ScaleIndicatorConfig
 	// Position is the offset of the scale contents within the symbol.
-	Position spatial.XY `json:"position" msgpack:"position"`
+	Position spatial.XY `json:"position"`
 	// Dimensions is the size of the bar alone in pixels. The tick gutter beside it adds
 	// to the rendered size.
-	Dimensions spatial.Dimensions `json:"dimensions" msgpack:"dimensions"`
+	Dimensions spatial.Dimensions `json:"dimensions"`
 }
 
 func (ScaleNodeConfig) isNodeConfigVariant() {}
@@ -1456,29 +1456,29 @@ type SetpointNodeConfig struct {
 	LabeledConfig
 	StalenessConfig
 	// Size is the rendered size preset of the setpoint.
-	Size ComponentSize `json:"size" msgpack:"size"`
+	Size ComponentSize `json:"size"`
 	// CommandChannel is the channel submitted setpoints are written to, or 0 when the
 	// symbol writes to none.
-	CommandChannel channel.Key `json:"command_channel" msgpack:"command_channel"`
+	CommandChannel channel.Key `json:"command_channel"`
 	// StateChannel is the channel that reports the value the device holds, or 0 when
 	// none does.
-	StateChannel channel.Key `json:"state_channel" msgpack:"state_channel"`
+	StateChannel channel.Key `json:"state_channel"`
 	// Dimensions is the rendered size of the setpoint in pixels. Zero sizes it to its
 	// content.
-	Dimensions spatial.Dimensions `json:"dimensions" msgpack:"dimensions"`
+	Dimensions spatial.Dimensions `json:"dimensions"`
 	// FillColor is the fill color of the Set button, which the setpoint border follows,
 	// a named color or a fixed color.
-	FillColor *servicecolor.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
+	FillColor *servicecolor.Ref `json:"fill_color,omitzero"`
 	// Units is the unit suffix displayed after the value.
-	Units string `json:"units" msgpack:"units"`
+	Units string `json:"units"`
 	// Disabled indicates whether the setpoint rejects interaction.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
+	Disabled bool `json:"disabled"`
 	// InlineSize is the width of the field in pixels, not counting the Set button.
-	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
+	InlineSize uint16 `json:"inline_size"`
 	// OnClickDelay is the debounce delay applied to clicks.
-	OnClickDelay telem.TimeSpan `json:"on_click_delay" msgpack:"on_click_delay"`
+	OnClickDelay telem.TimeSpan `json:"on_click_delay"`
 	// Control is the control state display configuration.
-	Control ControlStateConfig `json:"control" msgpack:"control"`
+	Control ControlStateConfig `json:"control"`
 }
 
 func (SetpointNodeConfig) isNodeConfigVariant() {}
@@ -1515,15 +1515,15 @@ type StateIndicatorNodeConfig struct {
 	StalenessConfig
 	// Channel is the channel whose value selects the displayed state, or 0 when none
 	// does.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 	// StrokeColor is the border color of the indicator, a named color or a fixed color.
-	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
+	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero"`
 	// Enumeration is the enumeration whose entries the indicator shows.
-	Enumeration *enumeration.Key `json:"enumeration,omitzero" msgpack:"enumeration,omitempty"`
+	Enumeration *enumeration.Key `json:"enumeration,omitzero"`
 	// InlineSize is the inline size of the indicator in pixels.
-	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
+	InlineSize uint16 `json:"inline_size"`
 	// Size is the rendered size preset of the indicator.
-	Size ComponentSize `json:"size" msgpack:"size"`
+	Size ComponentSize `json:"size"`
 }
 
 func (StateIndicatorNodeConfig) isNodeConfigVariant() {}
@@ -1555,18 +1555,18 @@ type StringDisplayNodeConfig struct {
 	LabeledConfig
 	StalenessConfig
 	// StrokeColor is the border color of the display, a named color or a fixed color.
-	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
+	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero"`
 	// TextColor is the color of the displayed text, a named color or a fixed color.
-	TextColor *servicecolor.Ref `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
+	TextColor *servicecolor.Ref `json:"text_color,omitzero"`
 	// Tooltip is the list of tooltip lines shown on hover.
-	Tooltip []string `json:"tooltip" msgpack:"tooltip"`
+	Tooltip []string `json:"tooltip"`
 	// InlineSize is the inline size of the display in pixels.
-	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
+	InlineSize uint16 `json:"inline_size"`
 	// Channel is the channel whose string value the symbol displays, or 0 when it
 	// displays none.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 	// Level is the typography level of the displayed text.
-	Level text.Level `json:"level" msgpack:"level"`
+	Level text.Level `json:"level"`
 }
 
 func (StringDisplayNodeConfig) isNodeConfigVariant() {}
@@ -1600,17 +1600,17 @@ func (s StringDisplayNodeConfig) Validate() error {
 type TextBoxNodeConfig struct {
 	LabeledConfig
 	// TextColor is the text color, a named color or a fixed color.
-	TextColor *servicecolor.Ref `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
+	TextColor *servicecolor.Ref `json:"text_color,omitzero"`
 	// InlineSize is the rendered inline size of the text box in pixels.
-	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
+	InlineSize uint16 `json:"inline_size"`
 	// Align is the alignment of the text within the box.
-	Align FlexAlignment `json:"align" msgpack:"align"`
+	Align FlexAlignment `json:"align"`
 	// AutoFitDisabled stops the box from resizing to fit its content.
-	AutoFitDisabled bool `json:"auto_fit_disabled" msgpack:"auto_fit_disabled"`
+	AutoFitDisabled bool `json:"auto_fit_disabled"`
 	// Level is the typography level of the text.
-	Level text.Level `json:"level" msgpack:"level"`
+	Level text.Level `json:"level"`
 	// Value is the text content of the box.
-	Value string `json:"value" msgpack:"value"`
+	Value string `json:"value"`
 }
 
 func (TextBoxNodeConfig) isNodeConfigVariant() {}
@@ -1643,27 +1643,27 @@ type ValueNodeConfig struct {
 	NumericTelemConfig
 	StalenessConfig
 	// Position is the offset of the value contents within the symbol.
-	Position spatial.XY `json:"position" msgpack:"position"`
+	Position spatial.XY `json:"position"`
 	// StrokeColor is the color of the value's border and units divider, a named color
 	// or a fixed color.
-	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
+	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero"`
 	// TextColor is the color of the displayed value, a named color or a fixed color.
-	TextColor *servicecolor.Ref `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
+	TextColor *servicecolor.Ref `json:"text_color,omitzero"`
 	// FillColor is the fill behind the value where no redline band paints, a named
 	// color or a fixed color. When absent the value paints no fill.
-	FillColor *servicecolor.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
+	FillColor *servicecolor.Ref `json:"fill_color,omitzero"`
 	// Tooltip is the list of tooltip lines shown on hover.
-	Tooltip []string `json:"tooltip" msgpack:"tooltip"`
+	Tooltip []string `json:"tooltip"`
 	// Redline is the threshold band mapping applied to the background.
-	Redline xcolor.Scale `json:"redline" msgpack:"redline"`
+	Redline xcolor.Scale `json:"redline"`
 	// Units is the unit suffix displayed after the value.
-	Units string `json:"units" msgpack:"units"`
+	Units string `json:"units"`
 	// InlineSize is the inline size of the value in pixels.
-	InlineSize uint16 `json:"inline_size" msgpack:"inline_size"`
+	InlineSize uint16 `json:"inline_size"`
 	// Level is the typography level of the displayed value.
-	Level text.Level `json:"level" msgpack:"level"`
+	Level text.Level `json:"level"`
 	// Location is the anchor of the value within the symbol.
-	Location spatial.LocationXY `json:"location" msgpack:"location"`
+	Location spatial.LocationXY `json:"location"`
 }
 
 func (ValueNodeConfig) isNodeConfigVariant() {}
@@ -1706,13 +1706,13 @@ type CylinderNodeConfig struct {
 	LabeledConfig
 	ScaledConfig
 	// Dimensions is the rendered size of the cylinder in pixels.
-	Dimensions spatial.Dimensions `json:"dimensions" msgpack:"dimensions"`
+	Dimensions spatial.Dimensions `json:"dimensions"`
 	// BorderRadius is the corner radius of the cylinder.
-	BorderRadius *border.Radius `json:"border_radius,omitzero" msgpack:"border_radius,omitempty"`
+	BorderRadius *border.Radius `json:"border_radius,omitzero"`
 	// StrokeColor is the border color of the cylinder, a named color or a fixed color.
-	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
+	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero"`
 	// FillColor is the fill color of the cylinder, a named color or a fixed color.
-	FillColor *servicecolor.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
+	FillColor *servicecolor.Ref `json:"fill_color,omitzero"`
 }
 
 func (CylinderNodeConfig) isNodeConfigVariant() {}
@@ -1745,48 +1745,48 @@ type TankNodeConfig struct {
 	LabeledConfig
 	// Channel is the channel whose value the symbol displays, or 0 when it displays
 	// none.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 	// RollingAverage is the number of samples in the rolling average.
-	RollingAverage uint16 `json:"rolling_average" msgpack:"rolling_average"`
+	RollingAverage uint16 `json:"rolling_average"`
 	// Precision is the number of decimal places shown, from 0 to 17. Absent shows 2.
-	Precision *uint8 `json:"precision,omitzero" msgpack:"precision,omitempty"`
+	Precision *uint8 `json:"precision,omitzero"`
 	// Notation is the numeric notation used to format the value.
-	Notation notation.Notation `json:"notation" msgpack:"notation"`
+	Notation notation.Notation `json:"notation"`
 	// StalenessTimeout is the span after which the value is considered stale.
-	StalenessTimeout telem.TimeSpan `json:"staleness_timeout" msgpack:"staleness_timeout"`
+	StalenessTimeout telem.TimeSpan `json:"staleness_timeout"`
 	// Bounds is the numeric range the indicator maps onto its extent.
-	Bounds spatial.Endpoints `json:"bounds" msgpack:"bounds"`
+	Bounds spatial.Endpoints `json:"bounds"`
 	// LevelColor is the color of the filled portion, the caret, and the value readout
 	// border, a named color or a fixed color.
-	LevelColor *servicecolor.Ref `json:"level_color,omitzero" msgpack:"level_color,omitempty"`
+	LevelColor *servicecolor.Ref `json:"level_color,omitzero"`
 	// AxisColor is the color of the axis and its ticks, a named color or a fixed color.
-	AxisColor *servicecolor.Ref `json:"axis_color,omitzero" msgpack:"axis_color,omitempty"`
+	AxisColor *servicecolor.Ref `json:"axis_color,omitzero"`
 	// TextColor is the color of the tick labels, a named color or a fixed color.
-	TextColor *servicecolor.Ref `json:"text_color,omitzero" msgpack:"text_color,omitempty"`
+	TextColor *servicecolor.Ref `json:"text_color,omitzero"`
 	// Units is the unit suffix displayed after each tick label.
-	Units string `json:"units" msgpack:"units"`
+	Units string `json:"units"`
 	// LevelHidden hides the filled portion.
-	LevelHidden bool `json:"level_hidden" msgpack:"level_hidden"`
+	LevelHidden bool `json:"level_hidden"`
 	// CaretSide is the edge the value readout sits on.
-	CaretSide spatial.OuterLocation `json:"caret_side" msgpack:"caret_side"`
+	CaretSide spatial.OuterLocation `json:"caret_side"`
 	// Level is the typography level of the tick labels.
-	Level text.Level `json:"level" msgpack:"level"`
+	Level text.Level `json:"level"`
 	// Position is the offset of the tank contents within the symbol.
-	Position spatial.XY `json:"position" msgpack:"position"`
+	Position spatial.XY `json:"position"`
 	// StrokeColor is the color of the tank's wall, a named color or a fixed color.
-	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
+	StrokeColor *servicecolor.Ref `json:"stroke_color,omitzero"`
 	// FillColor is the fill color of the tank body, a named color or a fixed color.
-	FillColor *servicecolor.Ref `json:"fill_color,omitzero" msgpack:"fill_color,omitempty"`
+	FillColor *servicecolor.Ref `json:"fill_color,omitzero"`
 	// Dimensions is the rendered size of the tank in pixels.
-	Dimensions spatial.Dimensions `json:"dimensions" msgpack:"dimensions"`
+	Dimensions spatial.Dimensions `json:"dimensions"`
 	// BorderRadius is the corner radius of the tank. Absent draws 50 by 10 percent.
-	BorderRadius *border.Radius `json:"border_radius,omitzero" msgpack:"border_radius,omitempty"`
+	BorderRadius *border.Radius `json:"border_radius,omitzero"`
 	// CaretVisible shows the caret marking the current level.
-	CaretVisible bool `json:"caret_visible" msgpack:"caret_visible"`
+	CaretVisible bool `json:"caret_visible"`
 	// ScaleVisible shows the axis and its tick labels.
-	ScaleVisible bool `json:"scale_visible" msgpack:"scale_visible"`
+	ScaleVisible bool `json:"scale_visible"`
 	// Side is the edge the axis is drawn along.
-	Side spatial.OuterLocation `json:"side" msgpack:"side"`
+	Side spatial.OuterLocation `json:"side"`
 }
 
 func (TankNodeConfig) isNodeConfigVariant() {}
@@ -1842,7 +1842,7 @@ func (t TankNodeConfig) Validate() error {
 // of grouped symbols. Groups nest: a member may itself be a group.
 type GroupBoxNodeConfig struct {
 	// Locked pins the group and its members in place.
-	Locked bool `json:"locked" msgpack:"locked"`
+	Locked bool `json:"locked"`
 }
 
 func (GroupBoxNodeConfig) isNodeConfigVariant() {}
@@ -1853,21 +1853,21 @@ type SymbolNodeConfig struct {
 	ScaledConfig
 	StalenessConfig
 	// Spec is the symbol that the node draws.
-	Spec symbol.Ref `json:"spec" msgpack:"spec"`
+	Spec symbol.Ref `json:"spec"`
 	// Color is the color that node paint reads.
-	Color *servicecolor.Ref `json:"color,omitzero" msgpack:"color,omitempty"`
+	Color *servicecolor.Ref `json:"color,omitzero"`
 	// Disabled is true when the node takes no clicks.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
+	Disabled bool `json:"disabled"`
 	// MotionDisabled is true when the node draws no motion.
-	MotionDisabled bool `json:"motion_disabled" msgpack:"motion_disabled"`
+	MotionDisabled bool `json:"motion_disabled"`
 	// OnClickDelay is the debounce delay applied to clicks.
-	OnClickDelay telem.TimeSpan `json:"on_click_delay" msgpack:"on_click_delay"`
+	OnClickDelay telem.TimeSpan `json:"on_click_delay"`
 	// States are how the node reads the states of its symbol.
-	States []StateBinding `json:"states" msgpack:"states"`
+	States []StateBinding `json:"states"`
 	// Commands are the channels of the commands that have no state.
-	Commands []CommandBinding `json:"commands" msgpack:"commands"`
+	Commands []CommandBinding `json:"commands"`
 	// Control is the control state display configuration.
-	Control *ControlStateConfig `json:"control,omitzero" msgpack:"control,omitempty"`
+	Control *ControlStateConfig `json:"control,omitzero"`
 }
 
 func (SymbolNodeConfig) isNodeConfigVariant() {}
@@ -2282,17 +2282,17 @@ func (u NodeConfig) Validate() error {
 // handles, and dynamic state visualization.
 type Schematic struct {
 	// Key is the unique identifier for this schematic.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the schematic.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Nodes contains all diagram nodes in the schematic.
-	Nodes []Node `json:"nodes" msgpack:"nodes"`
+	Nodes []Node `json:"nodes"`
 	// Edges contains all connections between nodes.
-	Edges []Edge `json:"edges" msgpack:"edges"`
+	Edges []Edge `json:"edges"`
 	// Group is the group the schematic sits in, if any.
-	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	Group *group.Key `json:"group,omitzero"`
 	// Project is the project that holds the schematic.
-	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	Project *project.Key `json:"project,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

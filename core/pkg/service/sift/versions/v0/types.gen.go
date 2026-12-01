@@ -65,12 +65,12 @@ func (s ScanConfig) Validate() error {
 type StreamConfig struct {
 	task.StartConfig
 	// Device is the key of the Sift device the task sends to.
-	Device device.Key `json:"device" msgpack:"device"`
+	Device device.Key `json:"device"`
 	// Asset is the name of the Sift asset that receives the data.
-	Asset string `json:"asset" msgpack:"asset"`
+	Asset string `json:"asset"`
 	// Channels are the channels the task sends.
-	Channels []channel.Key `json:"channels" msgpack:"channels"`
+	Channels []channel.Key `json:"channels"`
 	// Labels are the labels that make a range a Sift run. A range with any of them
 	// becomes a run once Sift has its data. Empty makes no runs.
-	Labels []label.Key `json:"labels" msgpack:"labels"`
+	Labels []label.Key `json:"labels"`
 }

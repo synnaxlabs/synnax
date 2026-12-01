@@ -21,9 +21,9 @@ import (
 // Cursor is a position in an order of masters: the sort value and the key of a master.
 type Cursor struct {
 	// Key is the key of the master at the position.
-	Key ethercatmaster.Key `json:"key" msgpack:"key"`
+	Key ethercatmaster.Key `json:"key"`
 	// Name is the name of the master at the position, when the order sorts by it.
-	Name *string `json:"name,omitzero" msgpack:"name,omitempty"`
+	Name *string `json:"name,omitzero"`
 }
 
 // OrderField is a field that masters can be sorted by.
@@ -46,9 +46,9 @@ func (o OrderField) IsValid() bool {
 // Order is a sort of masters.
 type Order struct {
 	// Field is the field to sort by. Records with equal values sort by key.
-	Field OrderField `json:"field" msgpack:"field"`
+	Field OrderField `json:"field"`
 	// Descending sorts from the greatest value to the least.
-	Descending bool `json:"descending" msgpack:"descending"`
+	Descending bool `json:"descending"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -62,17 +62,17 @@ func (o Order) Validate() error {
 // RetrieveRequest is a request to retrieve masters.
 type RetrieveRequest struct {
 	// Where selects the masters to retrieve. An absent where selects all of them.
-	Where *ethercatmaster.Where `json:"where,omitzero" msgpack:"where,omitempty"`
+	Where *ethercatmaster.Where `json:"where,omitzero"`
 	// SearchTerm keeps the masters that match the term, closest match first.
-	SearchTerm string `json:"search_term" msgpack:"search_term"`
+	SearchTerm string `json:"search_term"`
 	// Order sorts the masters. An absent order sorts them by key.
-	Order *Order `json:"order,omitzero" msgpack:"order,omitempty"`
+	Order *Order `json:"order,omitzero"`
 	// After starts the masters strictly past this position in their order.
-	After *Cursor `json:"after,omitzero" msgpack:"after,omitempty"`
+	After *Cursor `json:"after,omitzero"`
 	// Limit is the most masters to return.
-	Limit *uint32 `json:"limit,omitzero" msgpack:"limit,omitempty"`
+	Limit *uint32 `json:"limit,omitzero"`
 	// IncludeStatus includes the status of each record.
-	IncludeStatus bool `json:"include_status" msgpack:"include_status"`
+	IncludeStatus bool `json:"include_status"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -88,7 +88,7 @@ func (r RetrieveRequest) Validate() error {
 // RetrieveResponse holds the masters a RetrieveRequest selects.
 type RetrieveResponse struct {
 	// Masters are the masters the request selects.
-	Masters []ethercatmaster.Master `json:"masters" msgpack:"masters"`
+	Masters []ethercatmaster.Master `json:"masters"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

@@ -90,9 +90,9 @@ func (AnonymousAuth) isAuthVariant() {}
 // UsernameAuth logs in with a user name and password.
 type UsernameAuth struct {
 	// Username is the user name to log in with.
-	Username string `json:"username" msgpack:"username"`
+	Username string `json:"username"`
 	// Password is the secret that holds the password. Absent for no password.
-	Password *secret.Key `json:"password,omitzero" msgpack:"password,omitempty"`
+	Password *secret.Key `json:"password,omitzero"`
 }
 
 func (UsernameAuth) isAuthVariant() {}
@@ -112,7 +112,7 @@ func (u UsernameAuth) Validate() error {
 type CertificateAuth struct {
 	// Certificate is the user certificate to log in with. It holds a private key and is
 	// not the certificate that secures the channel.
-	Certificate certificate.Key `json:"certificate" msgpack:"certificate"`
+	Certificate certificate.Key `json:"certificate"`
 }
 
 func (CertificateAuth) isAuthVariant() {}
@@ -267,7 +267,7 @@ func (FirstUseServerTrust) isServerTrustVariant() {}
 // PinnedServerTrust trusts one stored server certificate.
 type PinnedServerTrust struct {
 	// Certificate is the only server certificate that the Driver trusts.
-	Certificate certificate.Key `json:"certificate" msgpack:"certificate"`
+	Certificate certificate.Key `json:"certificate"`
 }
 
 func (PinnedServerTrust) isServerTrustVariant() {}
@@ -401,12 +401,12 @@ func (u ServerTrust) Validate() error {
 // SecuredChannel holds the settings of a signed or encrypted connection.
 type SecuredChannel struct {
 	// Policy is the security policy.
-	Policy SecurityPolicy `json:"policy" msgpack:"policy"`
+	Policy SecurityPolicy `json:"policy"`
 	// ClientCertificate is the certificate that the Driver presents. Absent for the
 	// Driver certificate.
-	ClientCertificate *certificate.Key `json:"client_certificate,omitzero" msgpack:"client_certificate,omitempty"`
+	ClientCertificate *certificate.Key `json:"client_certificate,omitzero"`
 	// ServerTrust is which server certificates the Driver trusts.
-	ServerTrust ServerTrust `json:"server_trust" msgpack:"server_trust"`
+	ServerTrust ServerTrust `json:"server_trust"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -605,20 +605,20 @@ func (u Security) Validate() error {
 // Connection holds the settings that the Driver connects to a server with.
 type Connection struct {
 	// Endpoint is the endpoint URL of the server.
-	Endpoint string `json:"endpoint" msgpack:"endpoint"`
+	Endpoint string `json:"endpoint"`
 	// Auth is how the Driver logs in.
-	Auth Auth `json:"auth" msgpack:"auth"`
+	Auth Auth `json:"auth"`
 	// Security is the message security of the connection.
-	Security Security `json:"security" msgpack:"security"`
+	Security Security `json:"security"`
 	// ClientTimeout is the timeout of each request and connection attempt.
-	ClientTimeout telem.TimeSpan `json:"client_timeout" msgpack:"client_timeout"`
+	ClientTimeout telem.TimeSpan `json:"client_timeout"`
 	// SecureChannelLifetime is the lifetime of the secure channel.
-	SecureChannelLifetime telem.TimeSpan `json:"secure_channel_lifetime" msgpack:"secure_channel_lifetime"`
+	SecureChannelLifetime telem.TimeSpan `json:"secure_channel_lifetime"`
 	// SessionTimeout is the timeout of the session.
-	SessionTimeout telem.TimeSpan `json:"session_timeout" msgpack:"session_timeout"`
+	SessionTimeout telem.TimeSpan `json:"session_timeout"`
 	// ReadNodeTimeout is the longest time that reading the details of one node may
 	// take. Absent for the Driver default of 20 seconds.
-	ReadNodeTimeout *telem.TimeSpan `json:"read_node_timeout,omitzero" msgpack:"read_node_timeout,omitempty"`
+	ReadNodeTimeout *telem.TimeSpan `json:"read_node_timeout,omitzero"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -673,17 +673,17 @@ func (c Connection) Validate() error {
 // Read binds a node, or a member of its structure value, to a channel.
 type Read struct {
 	// Key is the channel key as a string, which keys the binding in the list.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Node is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
 	// identifier alone in namespace 0.
-	Node string `json:"node" msgpack:"node"`
+	Node string `json:"node"`
 	// Field is the path to a member of the node's structure value. Names join with '.',
 	// and '&' escapes the next character. Empty binds the whole value.
-	Field string `json:"field" msgpack:"field"`
+	Field string `json:"field"`
 	// Index is the index channel of the channel.
-	Index channel.Key `json:"index" msgpack:"index"`
+	Index channel.Key `json:"index"`
 	// Channel is the channel that holds the samples of the node.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -702,12 +702,12 @@ func (r Read) Validate() error {
 // Write binds a node to the channel that commands it.
 type Write struct {
 	// Key is the channel key as a string, which keys the binding in the list.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Node is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
 	// identifier alone in namespace 0.
-	Node string `json:"node" msgpack:"node"`
+	Node string `json:"node"`
 	// Channel is the channel that commands the node.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -725,11 +725,11 @@ func (w Write) Validate() error {
 // StatusDetails identifies the server and rack that a status pertains to.
 type StatusDetails struct {
 	// Rack is the key of the rack the server belongs to.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Server is the key of the server.
-	Server Key `json:"server" msgpack:"server"`
+	Server Key `json:"server"`
 	// Connected is true when the server answered the last health check.
-	Connected bool `json:"connected" msgpack:"connected"`
+	Connected bool `json:"connected"`
 }
 
 // UnresolvedType is the "kind" value that selects a variant of Unresolved.
@@ -883,21 +883,21 @@ type Status = status.Status[StatusDetails]
 // Server is an OPC UA server that a rack's Driver connects to.
 type Server struct {
 	// Key uniquely identifies the server.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Rack is the key of the rack whose Driver connects to the server.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Name is a human-readable name for the server.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Connection holds the settings that the Driver connects with.
-	Connection Connection `json:"connection" msgpack:"connection"`
+	Connection Connection `json:"connection"`
 	// Reads bind the nodes that read tasks sample to channels.
-	Reads []Read `json:"reads" msgpack:"reads"`
+	Reads []Read `json:"reads"`
 	// Writes bind the nodes that write tasks command to channels.
-	Writes []Write `json:"writes" msgpack:"writes"`
+	Writes []Write `json:"writes"`
 	// Unresolved hold the bindings that wait for the scan task to resolve them.
-	Unresolved []Unresolved `json:"unresolved" msgpack:"unresolved"`
+	Unresolved []Unresolved `json:"unresolved"`
 	// Status is the current connection status of the server.
-	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	Status *Status `json:"status,omitzero"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

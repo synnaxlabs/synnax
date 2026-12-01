@@ -49,7 +49,7 @@ type DrawingVariant interface {
 // SVGDrawing is a drawing stored as SVG markup.
 type SVGDrawing struct {
 	// Markup is the SVG markup of the drawing.
-	Markup string `json:"markup" msgpack:"markup"`
+	Markup string `json:"markup"`
 }
 
 func (SVGDrawing) isDrawingVariant() {}
@@ -145,21 +145,21 @@ func (u Drawing) Validate() error {
 // Part is a named set of shapes in the drawing that looks can change.
 type Part struct {
 	// Key is the part identifier.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Name is a human-readable name for the part.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Selectors selects the shapes of the part by #id, .class, or [data-region-id].
-	Selectors []string `json:"selectors" msgpack:"selectors"`
+	Selectors []string `json:"selectors"`
 	// Pivot is the point that the part turns around, as fractions of the symbol box.
-	Pivot *spatial.XY `json:"pivot,omitzero" msgpack:"pivot,omitempty"`
+	Pivot *spatial.XY `json:"pivot,omitzero"`
 }
 
 // BaseState carries the fields that every state shares.
 type BaseState struct {
 	// Key is the state identifier.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Name is a human-readable name for the state.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 }
 
 // StateType is the "type" value that selects a variant of State.
@@ -181,11 +181,11 @@ type StateVariant interface {
 type EnumerationState struct {
 	BaseState
 	// Enumeration is the default enumeration of the state, which a node can replace.
-	Enumeration *enumeration.Key `json:"enumeration,omitzero" msgpack:"enumeration,omitempty"`
+	Enumeration *enumeration.Key `json:"enumeration,omitzero"`
 	// Match is how the state reads a value before it finds an entry.
-	Match Matcher `json:"match" msgpack:"match"`
+	Match Matcher `json:"match"`
 	// Default is the value of the entry that the state draws while it has no entry.
-	Default float64 `json:"default" msgpack:"default"`
+	Default float64 `json:"default"`
 }
 
 func (EnumerationState) isStateVariant() {}
@@ -207,7 +207,7 @@ func (e EnumerationState) Validate() error {
 type NumberState struct {
 	BaseState
 	// Bounds is the range of values that motion reads as 0 to 1.
-	Bounds spatial.ClosedBounds `json:"bounds" msgpack:"bounds"`
+	Bounds spatial.ClosedBounds `json:"bounds"`
 }
 
 func (NumberState) isStateVariant() {}
@@ -376,7 +376,7 @@ func (ExactMatcher) isMatcherVariant() {}
 // other value as 0.
 type WithinMatcher struct {
 	// Bounds is the range of values that read as 1.
-	Bounds spatial.Bounds `json:"bounds" msgpack:"bounds"`
+	Bounds spatial.Bounds `json:"bounds"`
 }
 
 func (WithinMatcher) isMatcherVariant() {}
@@ -476,13 +476,13 @@ func (u Matcher) Validate() error {
 // Command is a named request that writes one value to one channel.
 type Command struct {
 	// Key is the command identifier.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Name is a human-readable name for the command.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// State is the key of the state whose channel the command writes to.
-	State *string `json:"state,omitzero" msgpack:"state,omitempty"`
+	State *string `json:"state,omitzero"`
 	// Value is the value that the command writes.
-	Value CommandValue `json:"value" msgpack:"value"`
+	Value CommandValue `json:"value"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -511,7 +511,7 @@ type CommandValueVariant interface {
 // FixedCommandValue writes one value.
 type FixedCommandValue struct {
 	// Value is the value that the command writes.
-	Value float64 `json:"value" msgpack:"value"`
+	Value float64 `json:"value"`
 }
 
 func (FixedCommandValue) isCommandValueVariant() {}
@@ -618,21 +618,21 @@ func (u CommandValue) Validate() error {
 // it sets. On motion, it replaces only an earlier motion of the same kind.
 type Look struct {
 	// Key is the look identifier.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Part is the key of the part that the look changes, or the whole drawing.
-	Part *string `json:"part,omitzero" msgpack:"part,omitempty"`
+	Part *string `json:"part,omitzero"`
 	// When is the condition under which the look applies, or always.
-	When *Condition `json:"when,omitzero" msgpack:"when,omitempty"`
+	When *Condition `json:"when,omitzero"`
 	// Fill is the fill that the look sets.
-	Fill *Paint `json:"fill,omitzero" msgpack:"fill,omitempty"`
+	Fill *Paint `json:"fill,omitzero"`
 	// Stroke is the stroke that the look sets.
-	Stroke *Paint `json:"stroke,omitzero" msgpack:"stroke,omitempty"`
+	Stroke *Paint `json:"stroke,omitzero"`
 	// Hidden is whether the look hides the part.
-	Hidden *bool `json:"hidden,omitzero" msgpack:"hidden,omitempty"`
+	Hidden *bool `json:"hidden,omitzero"`
 	// Motion is the motion that the look sets.
-	Motion *Motion `json:"motion,omitzero" msgpack:"motion,omitempty"`
+	Motion *Motion `json:"motion,omitzero"`
 	// Blink is the blink that the look sets.
-	Blink *Blink `json:"blink,omitzero" msgpack:"blink,omitempty"`
+	Blink *Blink `json:"blink,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -657,7 +657,7 @@ func (l Look) Validate() error {
 // Blink makes a part flash.
 type Blink struct {
 	// Period is the time of one flash.
-	Period telem.TimeSpan `json:"period" msgpack:"period"`
+	Period telem.TimeSpan `json:"period"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -698,9 +698,9 @@ type ConditionVariant interface {
 // EqualsCondition holds while a state has one of the values.
 type EqualsCondition struct {
 	// State is the key of the state that the condition reads.
-	State string `json:"state" msgpack:"state"`
+	State string `json:"state"`
 	// Values are the values for which the condition holds.
-	Values []float64 `json:"values" msgpack:"values"`
+	Values []float64 `json:"values"`
 }
 
 func (EqualsCondition) isConditionVariant() {}
@@ -804,7 +804,7 @@ type PaintVariant interface {
 // EntryPaint is the color of the current entry of a state.
 type EntryPaint struct {
 	// State is the key of the state whose current entry sets the color.
-	State string `json:"state" msgpack:"state"`
+	State string `json:"state"`
 }
 
 func (EntryPaint) isPaintVariant() {}
@@ -812,7 +812,7 @@ func (EntryPaint) isPaintVariant() {}
 // ContrastPaint is black or white, whichever reads on the entry color of a state.
 type ContrastPaint struct {
 	// State is the key of the state whose current entry color the paint reads on.
-	State string `json:"state" msgpack:"state"`
+	State string `json:"state"`
 }
 
 func (ContrastPaint) isPaintVariant() {}
@@ -826,7 +826,7 @@ func (NodePaint) isPaintVariant() {}
 // ColorPaint is one color.
 type ColorPaint struct {
 	// Value is the color.
-	Value color.Ref `json:"value" msgpack:"value"`
+	Value color.Ref `json:"value"`
 }
 
 func (ColorPaint) isPaintVariant() {}
@@ -992,9 +992,9 @@ type MotionVariant interface {
 type SpinMotion struct {
 	// Rate is the turns each second at the upper bound of the state. A negative rate
 	// turns the part the other way.
-	Rate float64 `json:"rate" msgpack:"rate"`
+	Rate float64 `json:"rate"`
 	// State is the key of the number state that sets the speed.
-	State *string `json:"state,omitzero" msgpack:"state,omitempty"`
+	State *string `json:"state,omitzero"`
 }
 
 func (SpinMotion) isMotionVariant() {}
@@ -1016,9 +1016,9 @@ func (s SpinMotion) Validate() error {
 type FlowMotion struct {
 	// Rate is the cycles each second at the upper bound of the state. A negative rate
 	// moves the dashes the other way.
-	Rate float64 `json:"rate" msgpack:"rate"`
+	Rate float64 `json:"rate"`
 	// State is the key of the number state that sets the speed.
-	State *string `json:"state,omitzero" msgpack:"state,omitempty"`
+	State *string `json:"state,omitzero"`
 }
 
 func (FlowMotion) isMotionVariant() {}
@@ -1039,9 +1039,9 @@ func (f FlowMotion) Validate() error {
 // LevelMotion fills a part to a level.
 type LevelMotion struct {
 	// State is the key of the number state that sets the level.
-	State string `json:"state" msgpack:"state"`
+	State string `json:"state"`
 	// Side is the side that the level fills from.
-	Side spatial.OuterLocation `json:"side" msgpack:"side"`
+	Side spatial.OuterLocation `json:"side"`
 }
 
 func (LevelMotion) isMotionVariant() {}
@@ -1062,11 +1062,11 @@ func (l LevelMotion) Validate() error {
 // RotateMotion turns a part to an angle.
 type RotateMotion struct {
 	// State is the key of the number state that sets the angle.
-	State string `json:"state" msgpack:"state"`
+	State string `json:"state"`
 	// From is the angle at the lower bound, in degrees.
-	From float64 `json:"from" msgpack:"from"`
+	From float64 `json:"from"`
 	// To is the angle at the upper bound, in degrees.
-	To float64 `json:"to" msgpack:"to"`
+	To float64 `json:"to"`
 }
 
 func (RotateMotion) isMotionVariant() {}
@@ -1074,11 +1074,11 @@ func (RotateMotion) isMotionVariant() {}
 // MoveMotion moves a part between two offsets.
 type MoveMotion struct {
 	// State is the key of the number state that sets the position.
-	State string `json:"state" msgpack:"state"`
+	State string `json:"state"`
 	// From is the offset at the lower bound, as fractions of the box.
-	From spatial.XY `json:"from" msgpack:"from"`
+	From spatial.XY `json:"from"`
 	// To is the offset at the upper bound, as fractions of the box.
-	To spatial.XY `json:"to" msgpack:"to"`
+	To spatial.XY `json:"to"`
 }
 
 func (MoveMotion) isMotionVariant() {}
@@ -1237,9 +1237,9 @@ func (u Motion) Validate() error {
 // BaseInteraction carries the fields that every interaction shares.
 type BaseInteraction struct {
 	// Key is the interaction identifier.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Part is the key of the part that takes the gesture, or the whole drawing.
-	Part *string `json:"part,omitzero" msgpack:"part,omitempty"`
+	Part *string `json:"part,omitzero"`
 }
 
 // InteractionType is the "type" value that selects a variant of Interaction.
@@ -1262,7 +1262,7 @@ type InteractionVariant interface {
 type FireInteraction struct {
 	BaseInteraction
 	// Command is the key of the command that a click sends.
-	Command string `json:"command" msgpack:"command"`
+	Command string `json:"command"`
 }
 
 func (FireInteraction) isInteractionVariant() {}
@@ -1272,7 +1272,7 @@ func (FireInteraction) isInteractionVariant() {}
 type NextInteraction struct {
 	BaseInteraction
 	// Commands are the keys of the two commands that a click picks between.
-	Commands []string `json:"commands" msgpack:"commands"`
+	Commands []string `json:"commands"`
 }
 
 func (NextInteraction) isInteractionVariant() {}
@@ -1398,26 +1398,26 @@ func (u *Interaction) SetBase(base BaseInteraction) {
 // interactions, and handles.
 type Spec struct {
 	// Drawing is the picture of the symbol.
-	Drawing Drawing `json:"drawing" msgpack:"drawing"`
+	Drawing Drawing `json:"drawing"`
 	// Parts are the named sets of shapes that looks change.
-	Parts []Part `json:"parts" msgpack:"parts"`
+	Parts []Part `json:"parts"`
 	// Handles contains connection points for linking to other diagram elements.
-	Handles []Handle `json:"handles" msgpack:"handles"`
+	Handles []Handle `json:"handles"`
 	// States are what the symbol shows.
-	States []State `json:"states" msgpack:"states"`
+	States []State `json:"states"`
 	// Commands are the requests that the symbol sends.
-	Commands []Command `json:"commands" msgpack:"commands"`
+	Commands []Command `json:"commands"`
 	// Looks change the parts, in order.
-	Looks []Look `json:"looks" msgpack:"looks"`
+	Looks []Look `json:"looks"`
 	// Interactions are what pointer gestures on the parts do.
-	Interactions []Interaction `json:"interactions" msgpack:"interactions"`
+	Interactions []Interaction `json:"interactions"`
 	// Scale is the symbol scale factor.
-	Scale float64 `json:"scale" msgpack:"scale"`
+	Scale float64 `json:"scale"`
 	// StrokeScaled is true when stroke width scales with the symbol size.
-	StrokeScaled bool `json:"stroke_scaled" msgpack:"stroke_scaled"`
+	StrokeScaled bool `json:"stroke_scaled"`
 	// PreviewViewport is an optional viewport configuration for symbol preview
 	// rendering.
-	PreviewViewport *spatial.Viewport `json:"preview_viewport,omitzero" msgpack:"preview_viewport,omitempty"`
+	PreviewViewport *spatial.Viewport `json:"preview_viewport,omitzero"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -1489,7 +1489,7 @@ type RefVariant interface {
 // BuiltinRef is a symbol that the Core ships.
 type BuiltinRef struct {
 	// Name is the shipped name of the built-in.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 }
 
 func (BuiltinRef) isRefVariant() {}
@@ -1497,7 +1497,7 @@ func (BuiltinRef) isRefVariant() {}
 // CustomRef is a symbol that a user made.
 type CustomRef struct {
 	// Key is the key of the symbol.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 }
 
 func (CustomRef) isRefVariant() {}
@@ -1505,7 +1505,7 @@ func (CustomRef) isRefVariant() {}
 // MissingRef is a custom symbol that the Core does not have.
 type MissingRef struct {
 	// Key is the key of the custom symbol that the Core does not have.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 }
 
 func (MissingRef) isRefVariant() {}
@@ -1622,16 +1622,16 @@ func (u Ref) Validate() error {
 // diagrams.
 type Symbol struct {
 	// Key is the unique identifier for this symbol.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the symbol.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Data is the complete symbol specification.
-	Data Spec `json:"data" msgpack:"data"`
+	Data Spec `json:"data"`
 	// Group is the group the symbol sits in, if any.
-	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	Group *group.Key `json:"group,omitzero"`
 	// Uses are the schematics that use the symbol and that the caller can read, filled
 	// only when a retrieve request asks for them.
-	Uses []resource.ID `json:"uses,omitzero" msgpack:"uses,omitempty"`
+	Uses []resource.ID `json:"uses,omitzero"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

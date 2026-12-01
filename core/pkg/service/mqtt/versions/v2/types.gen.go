@@ -83,17 +83,17 @@ type BaseReadEntry = v1.BaseReadEntry
 type InlineEntry struct {
 	BaseReadEntry
 	// At is the index of the entry in the entries of its config.
-	At uint32 `json:"at" msgpack:"at"`
+	At uint32 `json:"at"`
 	// Topic is the topic to subscribe to.
-	Topic string `json:"topic" msgpack:"topic"`
+	Topic string `json:"topic"`
 	// Qos is the quality of service of the subscription.
-	Qos QoS `json:"qos" msgpack:"qos"`
+	Qos QoS `json:"qos"`
 	// RetainedIgnored is true when the task drops the retained message on subscribe.
-	RetainedIgnored bool `json:"retained_ignored" msgpack:"retained_ignored"`
+	RetainedIgnored bool `json:"retained_ignored"`
 	// Fields are the fields of the entry.
-	Fields []ReadField `json:"fields" msgpack:"fields"`
+	Fields []ReadField `json:"fields"`
 	// Index is the key of the index field. Empty for arrival timing.
-	Index string `json:"index" msgpack:"index"`
+	Index string `json:"index"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -134,7 +134,7 @@ func (in InlineEntry) Validate() error {
 // InlineRead holds the plain entries of a read config from before ICDs.
 type InlineRead struct {
 	// Entries are the plain entries that hold their fields inline.
-	Entries []InlineEntry `json:"entries" msgpack:"entries"`
+	Entries []InlineEntry `json:"entries"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -167,17 +167,17 @@ type ReadEntryVariant interface {
 type PlainReadEntry struct {
 	BaseReadEntry
 	// Topic is the topic to subscribe to. It holds no wildcards.
-	Topic string `json:"topic" msgpack:"topic"`
+	Topic string `json:"topic"`
 	// Qos is the quality of service of the subscription.
-	Qos QoS `json:"qos" msgpack:"qos"`
+	Qos QoS `json:"qos"`
 	// RetainedIgnored is true when the task drops the retained message that the broker
 	// sends on subscribe.
-	RetainedIgnored bool `json:"retained_ignored" msgpack:"retained_ignored"`
+	RetainedIgnored bool `json:"retained_ignored"`
 	// ICD is the key of the ICD that holds the messages of the topic.
-	ICD icd.Key `json:"icd" msgpack:"icd"`
+	ICD icd.Key `json:"icd"`
 	// Messages are the messages the topic carries. Each payload is read as the message
 	// whose match rule it meets.
-	Messages []icd.ReadMessage `json:"messages" msgpack:"messages"`
+	Messages []icd.ReadMessage `json:"messages"`
 }
 
 func (PlainReadEntry) isReadEntryVariant() {}
@@ -199,19 +199,19 @@ func (p PlainReadEntry) Validate() error {
 type SparkplugReadEntry struct {
 	BaseReadEntry
 	// Group is the Sparkplug group ID of the edge node.
-	Group string `json:"group" msgpack:"group"`
+	Group string `json:"group"`
 	// EdgeNode is the Sparkplug edge node ID.
-	EdgeNode string `json:"edge_node" msgpack:"edge_node"`
+	EdgeNode string `json:"edge_node"`
 	// Device is the Sparkplug device ID. Empty for a tag of the edge node.
-	Device string `json:"device" msgpack:"device"`
+	Device string `json:"device"`
 	// Tag is the name of the tag.
-	Tag string `json:"tag" msgpack:"tag"`
+	Tag string `json:"tag"`
 	// Channel is the Synnax channel the tag value is written to.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 	// Name is the human-readable name of the channel.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// DataType is the data type of the channel.
-	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
+	DataType telem.DataType `json:"data_type"`
 }
 
 func (SparkplugReadEntry) isReadEntryVariant() {}
@@ -350,12 +350,12 @@ func (u *ReadEntry) SetBase(base BaseReadEntry) {
 type ReadConfig struct {
 	task.PersistConfig
 	// Device is the key of the broker device to read from.
-	Device device.Key `json:"device" msgpack:"device"`
+	Device device.Key `json:"device"`
 	// Entries contains the topics and tags to read.
-	Entries []ReadEntry `json:"entries" msgpack:"entries"`
+	Entries []ReadEntry `json:"entries"`
 	// Inline holds the plain entries of a config from before ICDs. A write moves their
 	// fields into a new ICD, adds the entries, and clears it.
-	Inline *InlineRead `json:"inline,omitzero" msgpack:"inline,omitempty"`
+	Inline *InlineRead `json:"inline,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

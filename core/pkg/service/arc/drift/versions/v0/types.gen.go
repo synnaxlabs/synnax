@@ -19,17 +19,17 @@ type Key = uuid.UUID
 // Hashes names the content of an automation and of the modules it imports.
 type Hashes struct {
 	// Text is the text hash of the automation.
-	Text string `json:"text" msgpack:"text"`
+	Text string `json:"text"`
 	// Modules maps the import path of each module to that module's text hash.
-	Modules map[string]string `json:"modules" msgpack:"modules"`
+	Modules map[string]string `json:"modules"`
 }
 
 // Record records what changed in an automation since its task was deployed.
 type Record struct {
 	// Task is the key of the automation's task.
-	Task Key `json:"task" msgpack:"task"`
+	Task Key `json:"task"`
 	// Stored is the content the automation's task config now holds.
-	Stored Hashes `json:"stored" msgpack:"stored"`
+	Stored Hashes `json:"stored"`
 	// Deployed is the content the Driver last ran, as far as the Core has seen.
-	Deployed Hashes `json:"deployed" msgpack:"deployed"`
+	Deployed Hashes `json:"deployed"`
 }

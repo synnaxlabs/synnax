@@ -22,9 +22,9 @@ var validatePattern0 = regexp.MustCompile("^(((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[
 // Address is a host and an optional TCP port that a client connects to.
 type Address struct {
 	// Host is the hostname or IP address.
-	Host string `json:"host" msgpack:"host"`
+	Host string `json:"host"`
 	// Port is the TCP port. Absent takes the default port of the owner.
-	Port *uint16 `json:"port,omitzero" msgpack:"port,omitempty"`
+	Port *uint16 `json:"port,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

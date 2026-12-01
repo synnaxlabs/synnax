@@ -25,15 +25,15 @@ type Key = uuid.UUID
 // APIKey is a stored API key. A subject holds any number of them.
 type APIKey struct {
 	// Key is the unique identifier for this API key.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Subject is the user or rack the key logs in as.
-	Subject resource.ID `json:"subject" msgpack:"subject"`
+	Subject resource.ID `json:"subject"`
 	// Hash is the SHA-256 hash of the secret in the key.
-	Hash []byte `json:"hash" msgpack:"hash"`
+	Hash []byte `json:"hash"`
 	// Name is a label that tells the subject's keys apart.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Created is when the key was created.
-	Created telem.TimeStamp `json:"created" msgpack:"created"`
+	Created telem.TimeStamp `json:"created"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

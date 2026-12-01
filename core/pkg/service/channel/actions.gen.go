@@ -34,7 +34,7 @@ const (
 // CreatePayload replaces the channel with the given created state. Emitted by the Core
 // when a channel is created; clients never dispatch it.
 type CreatePayload struct {
-	Channel Channel `json:"channel" msgpack:"channel"`
+	Channel Channel `json:"channel"`
 }
 
 // SetPayload replaces the value at a path. It creates the absent objects on the path,
@@ -54,19 +54,19 @@ type MovePayload patch.Move
 // RenamePayload renames the channel. The Core also renames the channel's storage when
 // the transaction commits.
 type RenamePayload struct {
-	Name Name `json:"name" msgpack:"name"`
+	Name Name `json:"name"`
 }
 
 // Action is a discriminated union for all Channel mutations. Type names
 // the variant; the matching pointer field carries the payload and others are nil.
 type Action struct {
-	Type   string         `json:"type" msgpack:"type"`
-	Create *CreatePayload `json:"create,omitzero" msgpack:"create,omitempty"`
-	Set    *SetPayload    `json:"set,omitzero" msgpack:"set,omitempty"`
-	Remove *RemovePayload `json:"remove,omitzero" msgpack:"remove,omitempty"`
-	Insert *InsertPayload `json:"insert,omitzero" msgpack:"insert,omitempty"`
-	Move   *MovePayload   `json:"move,omitzero" msgpack:"move,omitempty"`
-	Rename *RenamePayload `json:"rename,omitzero" msgpack:"rename,omitempty"`
+	Type   string         `json:"type"`
+	Create *CreatePayload `json:"create,omitzero"`
+	Set    *SetPayload    `json:"set,omitzero"`
+	Remove *RemovePayload `json:"remove,omitzero"`
+	Insert *InsertPayload `json:"insert,omitzero"`
+	Move   *MovePayload   `json:"move,omitzero"`
+	Rename *RenamePayload `json:"rename,omitzero"`
 }
 
 // Reduce applies the given actions sequentially to state by dispatching on each

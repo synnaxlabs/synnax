@@ -137,29 +137,29 @@ type Rule = v8.Rule
 // with zoom and pan capabilities.
 type LinePlot struct {
 	// Key is the unique identifier for this line plot.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the line plot.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Title is the plot title configuration.
-	Title Title `json:"title" msgpack:"title"`
+	Title Title `json:"title"`
 	// Legend is the plot legend configuration.
-	Legend Legend `json:"legend" msgpack:"legend"`
+	Legend Legend `json:"legend"`
 	// Channels binds channel keys to each axis.
-	Channels Channels `json:"channels" msgpack:"channels"`
+	Channels Channels `json:"channels"`
 	// Ranges are the ranges the plot shows: ranges saved in the Core, or inline
 	// windows.
-	Ranges []ranger.Ref `json:"ranges" msgpack:"ranges"`
+	Ranges []ranger.Ref `json:"ranges"`
 	// Axes bundles per-axis configuration.
-	Axes Axes `json:"axes" msgpack:"axes"`
+	Axes Axes `json:"axes"`
 	// Lines holds per-line styling and reduction configuration. Each entry styles one
 	// y-channel across every range the plot shows.
-	Lines []Line `json:"lines" msgpack:"lines"`
+	Lines []Line `json:"lines"`
 	// Rules holds annotation rules drawn over the plot.
-	Rules []Rule `json:"rules" msgpack:"rules"`
+	Rules []Rule `json:"rules"`
 	// Group is the group the line plot sits in, if any.
-	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	Group *group.Key `json:"group,omitzero"`
 	// Project is the project that holds the line plot.
-	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	Project *project.Key `json:"project,omitzero"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

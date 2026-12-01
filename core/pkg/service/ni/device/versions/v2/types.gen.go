@@ -33,63 +33,63 @@ type Key = v1.Key
 // CommandStatePair is the pair of channels that writes to one port.
 type CommandStatePair struct {
 	// Command is the channel that commands the port.
-	Command *channel.Key `json:"command,omitzero" msgpack:"command,omitempty"`
+	Command *channel.Key `json:"command,omitzero"`
 	// State is the channel that holds the state of the port.
-	State *channel.Key `json:"state,omitzero" msgpack:"state,omitempty"`
+	State *channel.Key `json:"state,omitzero"`
 }
 
 // AnalogInputPorts holds the channels that a device reads analog input into.
 type AnalogInputPorts struct {
 	// Index is the index channel of the analog input channels.
-	Index *channel.Key `json:"index,omitzero" msgpack:"index,omitempty"`
+	Index *channel.Key `json:"index,omitzero"`
 	// Temperature is the channel that holds the built-in temperature of the device.
-	Temperature *channel.Key `json:"temperature,omitzero" msgpack:"temperature,omitempty"`
+	Temperature *channel.Key `json:"temperature,omitzero"`
 	// Channels maps a port number to the channel that holds its samples.
-	Channels map[uint16]channel.Key `json:"channels" msgpack:"channels"`
+	Channels map[uint16]channel.Key `json:"channels"`
 }
 
 // AnalogOutputChannels holds the channels of one analog output port.
 type AnalogOutputChannels struct {
 	// StateIndex is the index channel of the state channel.
-	StateIndex *channel.Key `json:"state_index,omitzero" msgpack:"state_index,omitempty"`
+	StateIndex *channel.Key `json:"state_index,omitzero"`
 	// Command is the channel that commands the port.
-	Command *channel.Key `json:"command,omitzero" msgpack:"command,omitempty"`
+	Command *channel.Key `json:"command,omitzero"`
 	// State is the channel that holds the state of the port.
-	State *channel.Key `json:"state,omitzero" msgpack:"state,omitempty"`
+	State *channel.Key `json:"state,omitzero"`
 }
 
 // CounterInputChannels holds the channels of one counter input.
 type CounterInputChannels struct {
 	// Index is the index channel of the counter.
-	Index *channel.Key `json:"index,omitzero" msgpack:"index,omitempty"`
+	Index *channel.Key `json:"index,omitzero"`
 	// Channel is the channel that holds the samples of the counter.
-	Channel *channel.Key `json:"channel,omitzero" msgpack:"channel,omitempty"`
+	Channel *channel.Key `json:"channel,omitzero"`
 }
 
 // DigitalInputChannels holds the channels of one digital input port.
 type DigitalInputChannels struct {
 	// Index is the index channel of the port.
-	Index *channel.Key `json:"index,omitzero" msgpack:"index,omitempty"`
+	Index *channel.Key `json:"index,omitzero"`
 	// Lines maps a line number to the channel that holds its samples.
-	Lines map[uint8]channel.Key `json:"lines" msgpack:"lines"`
+	Lines map[uint8]channel.Key `json:"lines"`
 }
 
 // DigitalOutputChannels holds the channels of one digital output port.
 type DigitalOutputChannels struct {
 	// StateIndex is the index channel of the state channels.
-	StateIndex *channel.Key `json:"state_index,omitzero" msgpack:"state_index,omitempty"`
+	StateIndex *channel.Key `json:"state_index,omitzero"`
 	// Lines maps a line number to the channels that write to it.
-	Lines map[uint8]CommandStatePair `json:"lines" msgpack:"lines"`
+	Lines map[uint8]CommandStatePair `json:"lines"`
 }
 
 // StatusDetails identifies the device and rack that a status pertains to.
 type StatusDetails struct {
 	// Rack is the key of the rack the device belongs to.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Device is the key of the device.
-	Device Key `json:"device" msgpack:"device"`
+	Device Key `json:"device"`
 	// Connected is true when the latest Driver scan found the device.
-	Connected bool `json:"connected" msgpack:"connected"`
+	Connected bool `json:"connected"`
 }
 
 // Status is the operational status of a device.
@@ -220,17 +220,17 @@ func (c CIChannelType) IsValid() bool {
 // AnalogInputPort is an analog input port of an NI device.
 type AnalogInputPort struct {
 	// Port is the number in the DAQmx name of the port, such as 3 for ai3.
-	Port uint16 `json:"port" msgpack:"port"`
+	Port uint16 `json:"port"`
 	// TerminalConfigs are the terminal configurations that the port accepts.
-	TerminalConfigs []TerminalConfig `json:"terminal_configs" msgpack:"terminal_configs"`
+	TerminalConfigs []TerminalConfig `json:"terminal_configs"`
 	// DefaultTerminalConfig is the terminal configuration that Cfg_Default gives on the
 	// port. Absent when the Driver did not read it.
-	DefaultTerminalConfig *TerminalConfig `json:"default_terminal_config,omitzero" msgpack:"default_terminal_config,omitempty"`
+	DefaultTerminalConfig *TerminalConfig `json:"default_terminal_config,omitzero"`
 	// Types are the channel types that the port accepts, such as ai_voltage.
-	Types []AIChannelType `json:"types" msgpack:"types"`
+	Types []AIChannelType `json:"types"`
 	// Negative is the port that a differential channel on this port uses as its
 	// negative input. Absent when the port has no pair.
-	Negative *uint16 `json:"negative,omitzero" msgpack:"negative,omitempty"`
+	Negative *uint16 `json:"negative,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -246,31 +246,31 @@ func (a AnalogInputPort) Validate() error {
 // AnalogOutputPort is an analog output port of an NI device.
 type AnalogOutputPort struct {
 	// Port is the number in the DAQmx name of the port, such as 1 for ao1.
-	Port uint16 `json:"port" msgpack:"port"`
+	Port uint16 `json:"port"`
 	// TerminalConfigs are the terminal configurations that the port accepts.
-	TerminalConfigs []TerminalConfig `json:"terminal_configs" msgpack:"terminal_configs"`
+	TerminalConfigs []TerminalConfig `json:"terminal_configs"`
 	// Types are the channel types that the port accepts, such as ao_voltage.
-	Types []AOChannelType `json:"types" msgpack:"types"`
+	Types []AOChannelType `json:"types"`
 }
 
 // CounterPort is a counter of an NI device.
 type CounterPort struct {
 	// Port is the number in the DAQmx name of the counter, such as 0 for ctr0.
-	Port uint16 `json:"port" msgpack:"port"`
+	Port uint16 `json:"port"`
 	// Types are the channel types that the counter accepts, such as ci_frequency.
-	Types []CIChannelType `json:"types" msgpack:"types"`
+	Types []CIChannelType `json:"types"`
 }
 
 // DigitalPort is a digital port of an NI device.
 type DigitalPort struct {
 	// Port is the number in the DAQmx name of the port, such as 0 for port0.
-	Port uint16 `json:"port" msgpack:"port"`
+	Port uint16 `json:"port"`
 	// Lines is the number of lines in the port.
-	Lines uint8 `json:"lines" msgpack:"lines"`
+	Lines uint8 `json:"lines"`
 	// Input is true when the port reads digital input.
-	Input bool `json:"input" msgpack:"input"`
+	Input bool `json:"input"`
 	// Output is true when the port writes digital output.
-	Output bool `json:"output" msgpack:"output"`
+	Output bool `json:"output"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -285,38 +285,38 @@ func (d DigitalPort) Validate() error {
 // NI device.
 type Hardware struct {
 	// AnalogInputs are the analog input ports of the device.
-	AnalogInputs []AnalogInputPort `json:"analog_inputs" msgpack:"analog_inputs"`
+	AnalogInputs []AnalogInputPort `json:"analog_inputs"`
 	// AnalogOutputs are the analog output ports of the device.
-	AnalogOutputs []AnalogOutputPort `json:"analog_outputs" msgpack:"analog_outputs"`
+	AnalogOutputs []AnalogOutputPort `json:"analog_outputs"`
 	// CounterInputs are the counters of the device that read input.
-	CounterInputs []CounterPort `json:"counter_inputs" msgpack:"counter_inputs"`
+	CounterInputs []CounterPort `json:"counter_inputs"`
 	// CounterOutputs are the counters of the device that write output.
-	CounterOutputs []CounterPort `json:"counter_outputs" msgpack:"counter_outputs"`
+	CounterOutputs []CounterPort `json:"counter_outputs"`
 	// DigitalPorts are the digital ports of the device.
-	DigitalPorts []DigitalPort `json:"digital_ports" msgpack:"digital_ports"`
+	DigitalPorts []DigitalPort `json:"digital_ports"`
 	// Terminals are the terminals of the device, such as PFI0, without the device name.
-	Terminals []string `json:"terminals" msgpack:"terminals"`
+	Terminals []string `json:"terminals"`
 	// AIMinRate is the lowest analog input sample rate. Absent when the device has no
 	// minimum.
-	AIMinRate *telem.Rate `json:"ai_min_rate,omitzero" msgpack:"ai_min_rate,omitempty"`
+	AIMinRate *telem.Rate `json:"ai_min_rate,omitzero"`
 	// AIMaxSingleChannelRate is the highest analog input sample rate of one channel.
 	// Absent when the device does not support the attribute.
-	AIMaxSingleChannelRate *telem.Rate `json:"ai_max_single_channel_rate,omitzero" msgpack:"ai_max_single_channel_rate,omitempty"`
+	AIMaxSingleChannelRate *telem.Rate `json:"ai_max_single_channel_rate,omitzero"`
 	// AIMaxMultiChannelRate is the highest analog input sample rate of the device. A
 	// task with several channels divides it by the channel count. Absent when the
 	// device does not support the attribute.
-	AIMaxMultiChannelRate *telem.Rate `json:"ai_max_multi_channel_rate,omitzero" msgpack:"ai_max_multi_channel_rate,omitempty"`
+	AIMaxMultiChannelRate *telem.Rate `json:"ai_max_multi_channel_rate,omitzero"`
 	// AOMaxRate is the highest analog output sample rate. Absent when the device does
 	// not support the attribute.
-	AOMaxRate *telem.Rate `json:"ao_max_rate,omitzero" msgpack:"ao_max_rate,omitempty"`
+	AOMaxRate *telem.Rate `json:"ao_max_rate,omitzero"`
 	// AIVoltageRanges are the analog input voltage ranges of the device.
-	AIVoltageRanges []spatial.ClosedBounds `json:"ai_voltage_ranges" msgpack:"ai_voltage_ranges"`
+	AIVoltageRanges []spatial.ClosedBounds `json:"ai_voltage_ranges"`
 	// AICurrentRanges are the analog input current ranges of the device.
-	AICurrentRanges []spatial.ClosedBounds `json:"ai_current_ranges" msgpack:"ai_current_ranges"`
+	AICurrentRanges []spatial.ClosedBounds `json:"ai_current_ranges"`
 	// AOVoltageRanges are the analog output voltage ranges of the device.
-	AOVoltageRanges []spatial.ClosedBounds `json:"ao_voltage_ranges" msgpack:"ao_voltage_ranges"`
+	AOVoltageRanges []spatial.ClosedBounds `json:"ao_voltage_ranges"`
 	// AOCurrentRanges are the analog output current ranges of the device.
-	AOCurrentRanges []spatial.ClosedBounds `json:"ao_current_ranges" msgpack:"ao_current_ranges"`
+	AOCurrentRanges []spatial.ClosedBounds `json:"ao_current_ranges"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -375,41 +375,41 @@ func (h Hardware) Validate() error {
 // Device is an NI module in a chassis, or a standalone USB or PCIe device.
 type Device struct {
 	// Key uniquely identifies the device.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Rack is the key of the rack the device is connected to.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Name is a human-readable name for the device.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Serial is the serial number of the device. Absent on simulated hardware.
-	Serial *string `json:"serial,omitzero" msgpack:"serial,omitempty"`
+	Serial *string `json:"serial,omitzero"`
 	// ResourceName is the NI-MAX resource name of the device, a GUID that survives
 	// renames.
-	ResourceName string `json:"resource_name" msgpack:"resource_name"`
+	ResourceName string `json:"resource_name"`
 	// Alias is the NI-MAX alias of the device, such as cDAQ1Mod1. The scanner sets it
 	// on every scan, so it follows a rename.
-	Alias string `json:"alias" msgpack:"alias"`
+	Alias string `json:"alias"`
 	// Model is the product name of the device.
-	Model string `json:"model" msgpack:"model"`
+	Model string `json:"model"`
 	// Chassis is the chassis that holds the device. Absent for a standalone device.
-	Chassis *chassis.Key `json:"chassis,omitzero" msgpack:"chassis,omitempty"`
+	Chassis *chassis.Key `json:"chassis,omitzero"`
 	// Hardware is what the Driver read from DAQmx about the device. Absent until the
 	// Driver reads it.
-	Hardware *Hardware `json:"hardware,omitzero" msgpack:"hardware,omitempty"`
+	Hardware *Hardware `json:"hardware,omitzero"`
 	// Identifier is the prefix of the device's channel names. Absent while the device
 	// is unconfigured.
-	Identifier *string `json:"identifier,omitzero" msgpack:"identifier,omitempty"`
+	Identifier *string `json:"identifier,omitzero"`
 	// AnalogInput are the channels of the analog input ports.
-	AnalogInput AnalogInputPorts `json:"analog_input" msgpack:"analog_input"`
+	AnalogInput AnalogInputPorts `json:"analog_input"`
 	// AnalogOutput maps an analog output port number to its channels.
-	AnalogOutput map[uint16]AnalogOutputChannels `json:"analog_output" msgpack:"analog_output"`
+	AnalogOutput map[uint16]AnalogOutputChannels `json:"analog_output"`
 	// CounterInput maps a counter number to its channels.
-	CounterInput map[uint16]CounterInputChannels `json:"counter_input" msgpack:"counter_input"`
+	CounterInput map[uint16]CounterInputChannels `json:"counter_input"`
 	// DigitalInput maps a digital port number to its input channels.
-	DigitalInput map[uint16]DigitalInputChannels `json:"digital_input" msgpack:"digital_input"`
+	DigitalInput map[uint16]DigitalInputChannels `json:"digital_input"`
 	// DigitalOutput maps a digital port number to its output channels.
-	DigitalOutput map[uint16]DigitalOutputChannels `json:"digital_output" msgpack:"digital_output"`
+	DigitalOutput map[uint16]DigitalOutputChannels `json:"digital_output"`
 	// Status is the current operational status of the device.
-	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	Status *Status `json:"status,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

@@ -15,57 +15,57 @@ package patch
 // for. An action with a guard that does not match the document does nothing.
 type Guard struct {
 	// Path is the path to a discriminator that the action's path crosses.
-	Path []string `json:"path" msgpack:"path"`
+	Path []string `json:"path"`
 	// Value is the discriminator value that the action was written for.
-	Value string `json:"value" msgpack:"value"`
+	Value string `json:"value"`
 }
 
 // Set replaces the value at a path. It creates the absent objects on the path, and does
 // nothing when the path goes through a missing list entry.
 type Set struct {
 	// Path is the path to the value. A segment into a list names the key of an entry.
-	Path []string `json:"path" msgpack:"path"`
+	Path []string `json:"path"`
 	// Value is the new value.
-	Value any `json:"value" msgpack:"value"`
+	Value any `json:"value"`
 	// Guards are the variant guards for the path.
-	Guards []Guard `json:"guards" msgpack:"guards"`
+	Guards []Guard `json:"guards"`
 }
 
 // Remove removes an entry from a list or a field from an object.
 type Remove struct {
 	// Path is the path to the list or object.
-	Path []string `json:"path" msgpack:"path"`
+	Path []string `json:"path"`
 	// Key is the key of the list entry or the name of the object field. The key of a
 	// string entry is the string.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Guards are the variant guards for the path.
-	Guards []Guard `json:"guards" msgpack:"guards"`
+	Guards []Guard `json:"guards"`
 }
 
 // Insert adds an entry to a list. It does nothing when an entry with the same key
 // exists.
 type Insert struct {
 	// Path is the path to the list.
-	Path []string `json:"path" msgpack:"path"`
+	Path []string `json:"path"`
 	// Value is the new entry: an object with a string key, or a string that is its own
 	// key.
-	Value any `json:"value" msgpack:"value"`
+	Value any `json:"value"`
 	// After is the key of the entry that the new entry goes after. The entry goes first
 	// when absent, and last when no entry has the key.
-	After *string `json:"after,omitzero" msgpack:"after,omitempty"`
+	After *string `json:"after,omitzero"`
 	// Guards are the variant guards for the path.
-	Guards []Guard `json:"guards" msgpack:"guards"`
+	Guards []Guard `json:"guards"`
 }
 
 // Move moves an entry in a list. It does nothing when the entry is missing.
 type Move struct {
 	// Path is the path to the list.
-	Path []string `json:"path" msgpack:"path"`
+	Path []string `json:"path"`
 	// Key is the key of the entry to move.
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// After is the key of the entry that the moved entry goes after. The entry goes
 	// first when absent, and last when no other entry has the key.
-	After *string `json:"after,omitzero" msgpack:"after,omitempty"`
+	After *string `json:"after,omitzero"`
 	// Guards are the variant guards for the path.
-	Guards []Guard `json:"guards" msgpack:"guards"`
+	Guards []Guard `json:"guards"`
 }

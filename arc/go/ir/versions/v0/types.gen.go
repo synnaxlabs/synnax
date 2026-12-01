@@ -23,9 +23,9 @@ import (
 // graph.
 type Handle struct {
 	// Node is the node identifier.
-	Node string `json:"node" msgpack:"node"`
+	Node string `json:"node"`
 	// Param is the parameter name (input or output).
-	Param string `json:"param" msgpack:"param"`
+	Param string `json:"param"`
 }
 
 // EdgeKind defines execution semantics for dataflow edges between nodes.
@@ -56,11 +56,11 @@ func (e EdgeKind) IsValid() bool {
 // Edge is a dataflow connection between node parameters in the Arc graph.
 type Edge struct {
 	// Source is the source node parameter producing data.
-	Source Handle `json:"source" msgpack:"source"`
+	Source Handle `json:"source"`
 	// Target is the target node parameter consuming data.
-	Target Handle `json:"target" msgpack:"target"`
+	Target Handle `json:"target"`
 	// Kind defines execution semantics for this connection.
-	Kind EdgeKind `json:"kind" msgpack:"kind"`
+	Kind EdgeKind `json:"kind"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -77,7 +77,7 @@ type Edges []Edge
 // Body is raw function body source code with optional parsed AST.
 type Body struct {
 	// Raw is the raw source code text.
-	Raw string                  `json:"raw" msgpack:"raw"`
+	Raw string                  `json:"raw"`
 	AST antlr.ParserRuleContext `json:"-"`
 }
 
@@ -85,17 +85,17 @@ type Body struct {
 // blueprint for node instantiation.
 type Function struct {
 	// Key is the function identifier (template name).
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 	// Body is raw source code for user-defined functions.
-	Body Body `json:"body" msgpack:"body"`
+	Body Body `json:"body"`
 	// Config contains configuration parameter definitions.
-	Config types.Params `json:"config" msgpack:"config"`
+	Config types.Params `json:"config"`
 	// Inputs contains input parameter definitions.
-	Inputs types.Params `json:"inputs" msgpack:"inputs"`
+	Inputs types.Params `json:"inputs"`
 	// Outputs contains output parameter definitions.
-	Outputs types.Params `json:"outputs" msgpack:"outputs"`
+	Outputs types.Params `json:"outputs"`
 	// Channels contains channel read/write declarations.
-	Channels types.Channels `json:"channels" msgpack:"channels"`
+	Channels types.Channels `json:"channels"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

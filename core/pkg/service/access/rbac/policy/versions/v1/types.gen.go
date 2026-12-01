@@ -28,15 +28,15 @@ type Key = v0.Key
 // ontology relationships.
 type Policy struct {
 	// Key is the unique identifier for this policy.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the policy.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Objects is the list of ontology resources this policy applies to.
-	Objects []resource.ID `json:"objects" msgpack:"objects"`
+	Objects []resource.ID `json:"objects"`
 	// Actions is the list of actions this policy permits.
-	Actions []access.Action `json:"actions" msgpack:"actions"`
+	Actions []access.Action `json:"actions"`
 	// Internal is true if this is a built-in system policy that cannot be deleted.
-	Internal bool `json:"internal" msgpack:"internal"`
+	Internal bool `json:"internal"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

@@ -565,7 +565,6 @@ func addRequestImports(data requestData, repoRoot string) {
 	}
 	data.AddExternal("encoding/json/jsontext")
 	data.AddExternal("encoding/json/v2")
-	data.AddExternal("github.com/vmihailenco/msgpack/v5")
 	internal("validate", "x/go/validate")
 	if (data.Search && data.After) || len(data.Orders) > 0 {
 		internal("errors", "x/go/errors")
@@ -933,14 +932,5 @@ func (r *RetrieveRequest) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return json.UnmarshalDecode(dec, (*plain)(r), json.RejectUnknownMembers(true))
 }
 
-// DecodeMsgpack decodes the request and rejects a member that it does not declare, at
-// any depth, as UnmarshalJSONFrom does.
-func (r *RetrieveRequest) DecodeMsgpack(dec *msgpack.Decoder) error {
-	type plain RetrieveRequest
-	dec.DisallowUnknownFields(true)
-	// The rest of an enclosing value decodes without the flag.
-	defer dec.DisallowUnknownFields(false)
-	return dec.Decode((*plain)(r))
-}
 `),
 )

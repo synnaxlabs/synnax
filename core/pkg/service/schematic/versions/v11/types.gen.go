@@ -1415,26 +1415,26 @@ type DataElementConfig = v10.DataElementConfig
 // handles, and dynamic state visualization.
 type Schematic struct {
 	// Key is the unique identifier for this schematic.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the schematic.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Snapshot is true if this schematic is an immutable snapshot copy.
-	Snapshot bool `json:"snapshot" msgpack:"snapshot"`
+	Snapshot bool `json:"snapshot"`
 	// Nodes contains all diagram nodes in the schematic.
-	Nodes []Node `json:"nodes" msgpack:"nodes"`
+	Nodes []Node `json:"nodes"`
 	// Edges contains all connections between nodes.
-	Edges []Edge `json:"edges" msgpack:"edges"`
+	Edges []Edge `json:"edges"`
 	// Configs contains per-element configuration keyed by node or edge key. The variant
 	// of each value selects the symbol or edge style it configures.
-	Configs map[string]ElementConfig `json:"configs" msgpack:"configs"`
+	Configs map[string]ElementConfig `json:"configs"`
 	// Group is the group the schematic sits in, if any.
-	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	Group *group.Key `json:"group,omitzero"`
 	// Project is the project that owns the schematic, if any. Exactly one of project
 	// and range is set.
-	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	Project *project.Key `json:"project,omitzero"`
 	// Range is the range that owns the schematic, if any. Exactly one of project and
 	// range is set.
-	Range *ranger.Key `json:"range,omitzero" msgpack:"range,omitempty"`
+	Range *ranger.Key `json:"range,omitzero"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

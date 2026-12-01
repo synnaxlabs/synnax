@@ -31,16 +31,16 @@ type Key = uuid.UUID
 // StatusDetails contains task-specific status details including execution state.
 type StatusDetails struct {
 	// Running is true if the task is currently executing.
-	Running bool `json:"running" msgpack:"running"`
+	Running bool `json:"running"`
 	// Cmd is the last command executed on this task.
-	Cmd string `json:"cmd" msgpack:"cmd"`
+	Cmd string `json:"cmd"`
 	// ConfigHash is the hash of the config the running task instance was built from.
 	// Empty when no instance exists.
-	ConfigHash string `json:"config_hash" msgpack:"config_hash"`
+	ConfigHash string `json:"config_hash"`
 	// Rack is the key of the rack running the task instance.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Data contains task-specific status data.
-	Data msgpack.EncodedJSON `json:"data,omitzero" msgpack:"data,omitempty"`
+	Data msgpack.EncodedJSON `json:"data,omitzero"`
 }
 
 // Status is task-specific status information including execution state and
@@ -52,57 +52,57 @@ type Status = status.Status[StatusDetails]
 // for devices.
 type Task struct {
 	// Key is the unique identifier for this task.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Rack is the key of the rack this task deploys to. Zero for a draft that has not
 	// been assigned a rack; required to start.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Name is a human-readable name for the task.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Type is the task type (e.g., 'modbus_read', 'labjack_write', 'opc_scan').
 	// Determines which hardware integration handles the task.
-	Type string `json:"type" msgpack:"type"`
+	Type string `json:"type"`
 	// Config is task-specific configuration stored as JSON. Structure varies by task
 	// type.
-	Config msgpack.EncodedJSON `json:"config" msgpack:"config"`
+	Config msgpack.EncodedJSON `json:"config"`
 	// ConfigHash is the Core-assigned hash of config, rewritten on every write and
 	// ignored on writes from clients. Compare against a status's config_hash to detect
 	// drift.
-	ConfigHash string `json:"config_hash" msgpack:"config_hash"`
+	ConfigHash string `json:"config_hash"`
 	// Internal is true if this is an internal system task.
-	Internal bool `json:"internal" msgpack:"internal"`
+	Internal bool `json:"internal"`
 	// Snapshot is true if this task is an immutable snapshot copy of another task.
-	Snapshot bool `json:"snapshot" msgpack:"snapshot"`
+	Snapshot bool `json:"snapshot"`
 	// Status is the current execution status of the task.
-	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	Status *Status `json:"status,omitzero"`
 }
 
 // KeyedConfig is the base for every stored task configuration record.
 type KeyedConfig struct {
 	// Key is the unique identifier for the stored configuration record.
-	Key uuid.UUID `json:"key" msgpack:"key"`
+	Key uuid.UUID `json:"key"`
 }
 
 // StartConfig carries the configuration fields shared by every task.
 type StartConfig struct {
 	KeyedConfig
 	// AutoStart is true when the task should start as soon as it is configured.
-	AutoStart bool `json:"auto_start" msgpack:"auto_start"`
+	AutoStart bool `json:"auto_start"`
 }
 
 // PersistConfig carries the configuration fields shared by tasks that write telemetry.
 type PersistConfig struct {
 	StartConfig
 	// DataSavingDisabled is true when task telemetry is not persisted to disk.
-	DataSavingDisabled bool `json:"data_saving_disabled" msgpack:"data_saving_disabled"`
+	DataSavingDisabled bool `json:"data_saving_disabled"`
 }
 
 // ReadConfig carries the configuration fields shared by hardware acquisition tasks.
 type ReadConfig struct {
 	PersistConfig
 	// SampleRate is the per-channel hardware sample rate, in Hertz.
-	SampleRate telem.Rate `json:"sample_rate" msgpack:"sample_rate"`
+	SampleRate telem.Rate `json:"sample_rate"`
 	// StreamRate is the rate at which samples are streamed to Synnax, in Hertz.
-	StreamRate telem.Rate `json:"stream_rate" msgpack:"stream_rate"`
+	StreamRate telem.Rate `json:"stream_rate"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -124,16 +124,16 @@ func (r ReadConfig) Validate() error {
 type WriteConfig struct {
 	PersistConfig
 	// Device is the key of the device the task writes to.
-	Device device.Key `json:"device" msgpack:"device"`
+	Device device.Key `json:"device"`
 }
 
 // ScanConfig carries the fields shared by every scan task configuration.
 type ScanConfig struct {
 	KeyedConfig
 	// Rate is the rate at which the scan runs, in Hertz.
-	Rate telem.Rate `json:"rate" msgpack:"rate"`
+	Rate telem.Rate `json:"rate"`
 	// Disabled is true when scanning is paused.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
+	Disabled bool `json:"disabled"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -175,9 +175,9 @@ type ScaleVariant interface {
 // LinearScale maps raw values to engineering units with a slope and offset.
 type LinearScale struct {
 	// Slope is the multiplier applied to the raw value.
-	Slope float64 `json:"slope" msgpack:"slope"`
+	Slope float64 `json:"slope"`
 	// Offset is the offset added after scaling.
-	Offset float64 `json:"offset" msgpack:"offset"`
+	Offset float64 `json:"offset"`
 }
 
 func (LinearScale) isScaleVariant() {}
@@ -190,13 +190,13 @@ func (l *LinearScale) SetDefaults() {
 // MapScale maps a raw range linearly onto a scaled range.
 type MapScale struct {
 	// PreScaledMin is the lower bound of the raw input range.
-	PreScaledMin float64 `json:"pre_scaled_min" msgpack:"pre_scaled_min"`
+	PreScaledMin float64 `json:"pre_scaled_min"`
 	// PreScaledMax is the upper bound of the raw input range.
-	PreScaledMax float64 `json:"pre_scaled_max" msgpack:"pre_scaled_max"`
+	PreScaledMax float64 `json:"pre_scaled_max"`
 	// ScaledMin is the lower bound of the scaled output range.
-	ScaledMin float64 `json:"scaled_min" msgpack:"scaled_min"`
+	ScaledMin float64 `json:"scaled_min"`
 	// ScaledMax is the upper bound of the scaled output range.
-	ScaledMax float64 `json:"scaled_max" msgpack:"scaled_max"`
+	ScaledMax float64 `json:"scaled_max"`
 }
 
 func (MapScale) isScaleVariant() {}
@@ -229,7 +229,7 @@ func (m *MapScale) DefaultGroups() {
 type PolynomialScale struct {
 	// Coeffs are the coefficients from the constant term up, so that index i holds the
 	// coefficient of x^i.
-	Coeffs []float64 `json:"coeffs" msgpack:"coeffs"`
+	Coeffs []float64 `json:"coeffs"`
 }
 
 func (PolynomialScale) isScaleVariant() {}
@@ -239,9 +239,9 @@ func (PolynomialScale) isScaleVariant() {}
 // value.
 type TableScale struct {
 	// PreScaledVals are the raw breakpoints, in increasing order.
-	PreScaledVals []float64 `json:"pre_scaled_vals" msgpack:"pre_scaled_vals"`
+	PreScaledVals []float64 `json:"pre_scaled_vals"`
 	// ScaledVals are the engineering-unit values at each breakpoint.
-	ScaledVals []float64 `json:"scaled_vals" msgpack:"scaled_vals"`
+	ScaledVals []float64 `json:"scaled_vals"`
 }
 
 func (TableScale) isScaleVariant() {}

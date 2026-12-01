@@ -54,18 +54,18 @@ const (
 // CreatePayload replaces the document with the given created state. Emitted by the Core
 // on create so remote caches ingest new documents; clients never dispatch it.
 type CreatePayload struct {
-	Panel Panel `json:"panel" msgpack:"panel"`
+	Panel Panel `json:"panel"`
 }
 
 // SetIconPayload sets the panel's icon. Null resets it to the default panel icon.
 type SetIconPayload struct {
-	Icon *string `json:"icon,omitzero" msgpack:"icon,omitempty"`
+	Icon *string `json:"icon,omitzero"`
 }
 
 // SetColorPayload sets the color of the panel's icon, a named color or a fixed color.
 // Null lets the theme pick it.
 type SetColorPayload struct {
-	Color *color.Ref `json:"color,omitzero" msgpack:"color,omitempty"`
+	Color *color.Ref `json:"color,omitzero"`
 }
 
 // InsertTabsPayload inserts tabs into a leaf in order, starting at the given index and
@@ -86,18 +86,18 @@ type SetColorPayload struct {
 // when singleton is set: each may back at most one tab per panel, and callers select
 // the existing tab instead. Skipping one tab does not stop the others.
 type InsertTabsPayload struct {
-	Tabs       []Tab             `json:"tabs" msgpack:"tabs"`
-	TargetLeaf *int32            `json:"target_leaf,omitzero" msgpack:"target_leaf,omitempty"`
-	TargetTab  *TabKey           `json:"target_tab,omitzero" msgpack:"target_tab,omitempty"`
-	Index      *int32            `json:"index,omitzero" msgpack:"index,omitempty"`
-	Location   *spatial.Location `json:"location,omitzero" msgpack:"location,omitempty"`
-	Singleton  *bool             `json:"singleton,omitzero" msgpack:"singleton,omitempty"`
+	Tabs       []Tab             `json:"tabs"`
+	TargetLeaf *int32            `json:"target_leaf,omitzero"`
+	TargetTab  *TabKey           `json:"target_tab,omitzero"`
+	Index      *int32            `json:"index,omitzero"`
+	Location   *spatial.Location `json:"location,omitzero"`
+	Singleton  *bool             `json:"singleton,omitzero"`
 }
 
 // RemoveTabPayload removes the tab with the given key. If the containing leaf becomes
 // empty and has a sibling, the reducer collapses the parent split.
 type RemoveTabPayload struct {
-	Key TabKey `json:"key" msgpack:"key"`
+	Key TabKey `json:"key"`
 }
 
 // MoveTabPayload moves a tab to a position within the panel. When location is an edge,
@@ -107,10 +107,10 @@ type RemoveTabPayload struct {
 // Cross-panel moves are RemoveTab on the source plus InsertTabs on the destination (two
 // dispatches; not atomic).
 type MoveTabPayload struct {
-	Key        TabKey            `json:"key" msgpack:"key"`
-	TargetLeaf int32             `json:"target_leaf" msgpack:"target_leaf"`
-	Index      *int32            `json:"index,omitzero" msgpack:"index,omitempty"`
-	Location   *spatial.Location `json:"location,omitzero" msgpack:"location,omitempty"`
+	Key        TabKey            `json:"key"`
+	TargetLeaf int32             `json:"target_leaf"`
+	Index      *int32            `json:"index,omitzero"`
+	Location   *spatial.Location `json:"location,omitzero"`
 }
 
 // SplitTabPayload splits the tab with the given key off its leaf into a new sibling
@@ -118,14 +118,14 @@ type MoveTabPayload struct {
 // bottom. The tab must share its leaf with at least one other tab; splitting the only
 // tab in a leaf is a no-op.
 type SplitTabPayload struct {
-	Key       TabKey            `json:"key" msgpack:"key"`
-	Direction spatial.Direction `json:"direction" msgpack:"direction"`
+	Key       TabKey            `json:"key"`
+	Direction spatial.Direction `json:"direction"`
 }
 
 // ResizeSplitPayload adjusts the size ratio of a split node. size in [0, 1].
 type ResizeSplitPayload struct {
-	Split int32           `json:"split" msgpack:"split"`
-	Size  spatial.Decimal `json:"size" msgpack:"size"`
+	Split int32           `json:"split"`
+	Size  spatial.Decimal `json:"size"`
 }
 
 // SetTabResourcePayload sets the visualization resource displayed by the tab with the
@@ -134,16 +134,16 @@ type ResizeSplitPayload struct {
 // in the panel. Used to fill a freshly inserted selector tab once the user picks a
 // visualization.
 type SetTabResourcePayload struct {
-	Key      TabKey      `json:"key" msgpack:"key"`
-	Resource resource.ID `json:"resource" msgpack:"resource"`
+	Key      TabKey      `json:"key"`
+	Resource resource.ID `json:"resource"`
 }
 
 // SetTabViewPayload sets the inline view displayed by the tab with the given key,
 // swapping it in place without changing the tab's identity or position. Clears any
 // resource set on the tab.
 type SetTabViewPayload struct {
-	Key  TabKey `json:"key" msgpack:"key"`
-	View View   `json:"view" msgpack:"view"`
+	Key  TabKey `json:"key"`
+	View View   `json:"view"`
 }
 
 // SetPayload replaces the value at a path in the panel.
@@ -161,21 +161,21 @@ type MovePayload patch.Move
 // Action is a discriminated union for all Panel mutations. Type names
 // the variant; the matching pointer field carries the payload and others are nil.
 type Action struct {
-	Type           string                 `json:"type" msgpack:"type"`
-	Create         *CreatePayload         `json:"create,omitzero" msgpack:"create,omitempty"`
-	SetIcon        *SetIconPayload        `json:"set_icon,omitzero" msgpack:"set_icon,omitempty"`
-	SetColor       *SetColorPayload       `json:"set_color,omitzero" msgpack:"set_color,omitempty"`
-	InsertTabs     *InsertTabsPayload     `json:"insert_tabs,omitzero" msgpack:"insert_tabs,omitempty"`
-	RemoveTab      *RemoveTabPayload      `json:"remove_tab,omitzero" msgpack:"remove_tab,omitempty"`
-	MoveTab        *MoveTabPayload        `json:"move_tab,omitzero" msgpack:"move_tab,omitempty"`
-	SplitTab       *SplitTabPayload       `json:"split_tab,omitzero" msgpack:"split_tab,omitempty"`
-	ResizeSplit    *ResizeSplitPayload    `json:"resize_split,omitzero" msgpack:"resize_split,omitempty"`
-	SetTabResource *SetTabResourcePayload `json:"set_tab_resource,omitzero" msgpack:"set_tab_resource,omitempty"`
-	SetTabView     *SetTabViewPayload     `json:"set_tab_view,omitzero" msgpack:"set_tab_view,omitempty"`
-	Set            *SetPayload            `json:"set,omitzero" msgpack:"set,omitempty"`
-	Remove         *RemovePayload         `json:"remove,omitzero" msgpack:"remove,omitempty"`
-	Insert         *InsertPayload         `json:"insert,omitzero" msgpack:"insert,omitempty"`
-	Move           *MovePayload           `json:"move,omitzero" msgpack:"move,omitempty"`
+	Type           string                 `json:"type"`
+	Create         *CreatePayload         `json:"create,omitzero"`
+	SetIcon        *SetIconPayload        `json:"set_icon,omitzero"`
+	SetColor       *SetColorPayload       `json:"set_color,omitzero"`
+	InsertTabs     *InsertTabsPayload     `json:"insert_tabs,omitzero"`
+	RemoveTab      *RemoveTabPayload      `json:"remove_tab,omitzero"`
+	MoveTab        *MoveTabPayload        `json:"move_tab,omitzero"`
+	SplitTab       *SplitTabPayload       `json:"split_tab,omitzero"`
+	ResizeSplit    *ResizeSplitPayload    `json:"resize_split,omitzero"`
+	SetTabResource *SetTabResourcePayload `json:"set_tab_resource,omitzero"`
+	SetTabView     *SetTabViewPayload     `json:"set_tab_view,omitzero"`
+	Set            *SetPayload            `json:"set,omitzero"`
+	Remove         *RemovePayload         `json:"remove,omitzero"`
+	Insert         *InsertPayload         `json:"insert,omitzero"`
+	Move           *MovePayload           `json:"move,omitzero"`
 }
 
 // Reduce applies the given actions sequentially to state by dispatching on each

@@ -38,23 +38,23 @@ type ChannelEntry = v3.ChannelEntry
 // sample, in time order.
 type Log struct {
 	// Key is the unique identifier for this log.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Name is a human-readable name for the log.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Channels are the channels displayed in this log.
-	Channels []ChannelEntry `json:"channels" msgpack:"channels"`
+	Channels []ChannelEntry `json:"channels"`
 	// TimestampPrecision is the precision of displayed timestamps (0-3).
-	TimestampPrecision uint8 `json:"timestamp_precision" msgpack:"timestamp_precision"`
+	TimestampPrecision uint8 `json:"timestamp_precision"`
 	// ChannelNamesHidden is true when channel names are hidden.
-	ChannelNamesHidden bool `json:"channel_names_hidden" msgpack:"channel_names_hidden"`
+	ChannelNamesHidden bool `json:"channel_names_hidden"`
 	// TimestampsHidden is true when entry timestamps are hidden.
-	TimestampsHidden bool `json:"timestamps_hidden" msgpack:"timestamps_hidden"`
+	TimestampsHidden bool `json:"timestamps_hidden"`
 	// TimeZone is the time zone of the line times and day rows of the log.
-	TimeZone telem.TimeZone `json:"time_zone" msgpack:"time_zone"`
+	TimeZone telem.TimeZone `json:"time_zone"`
 	// Group is the group the log sits in, if any.
-	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
+	Group *group.Key `json:"group,omitzero"`
 	// Project is the project that holds the log.
-	Project *project.Key `json:"project,omitzero" msgpack:"project,omitempty"`
+	Project *project.Key `json:"project,omitzero"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

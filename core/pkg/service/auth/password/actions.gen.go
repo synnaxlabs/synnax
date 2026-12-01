@@ -19,14 +19,14 @@ const ActionTypeSetUsername = "set_username"
 // SetUsernamePayload changes the username of the password. The Core refuses a username
 // that another user holds.
 type SetUsernamePayload struct {
-	Username string `json:"username" msgpack:"username"`
+	Username string `json:"username"`
 }
 
 // Action is a discriminated union for all Password mutations. Type names
 // the variant; the matching pointer field carries the payload and others are nil.
 type Action struct {
-	Type        string              `json:"type" msgpack:"type"`
-	SetUsername *SetUsernamePayload `json:"set_username,omitzero" msgpack:"set_username,omitempty"`
+	Type        string              `json:"type"`
+	SetUsername *SetUsernamePayload `json:"set_username,omitzero"`
 }
 
 // Reduce applies the given actions sequentially to state by dispatching on each

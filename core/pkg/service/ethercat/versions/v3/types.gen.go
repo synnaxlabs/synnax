@@ -33,24 +33,24 @@ type BaseReadChannel = v2.BaseReadChannel
 // the slave moves to SAFE-OP.
 type StartupParameter struct {
 	// Index is the CoE object dictionary index of the object.
-	Index uint16 `json:"index" msgpack:"index"`
+	Index uint16 `json:"index"`
 	// SubIndex is the CoE object dictionary sub-index of the object.
-	SubIndex uint8 `json:"sub_index" msgpack:"sub_index"`
+	SubIndex uint8 `json:"sub_index"`
 	// DataType is the data type of the object, which sets the size of the write.
-	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
+	DataType telem.DataType `json:"data_type"`
 	// Value is the value written to the object.
-	Value float64 `json:"value" msgpack:"value"`
+	Value float64 `json:"value"`
 	// Name is what the parameter sets, for display.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 }
 
 // SlaveStartupParameters holds the startup parameters that a read task writes to one
 // slave.
 type SlaveStartupParameters struct {
 	// Device is the key of the slave device the parameters are written to.
-	Device device.Key `json:"device" msgpack:"device"`
+	Device device.Key `json:"device"`
 	// Parameters are the parameters written to the slave, in order.
-	Parameters []StartupParameter `json:"parameters" msgpack:"parameters"`
+	Parameters []StartupParameter `json:"parameters"`
 }
 
 // ReadChannelType is the "type" value that selects a variant of ReadChannel.
@@ -73,17 +73,17 @@ type ReadChannelVariant interface {
 type EntryReadChannel struct {
 	BaseReadChannel
 	// Index is the CoE object dictionary index of the PDO entry.
-	Index uint16 `json:"index" msgpack:"index"`
+	Index uint16 `json:"index"`
 	// SubIndex is the CoE object dictionary sub-index of the PDO entry.
-	SubIndex uint8 `json:"sub_index" msgpack:"sub_index"`
+	SubIndex uint8 `json:"sub_index"`
 	// DataType is the data type of the PDO entry.
-	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
+	DataType telem.DataType `json:"data_type"`
 	// Calibrated is true when the Driver turns the raw counts of the entry into
 	// physical values, with the gain and offset that the slave stores for the entry.
-	Calibrated bool `json:"calibrated" msgpack:"calibrated"`
+	Calibrated bool `json:"calibrated"`
 	// Scale is the scale applied to raw samples after acquisition. A scaled channel
 	// writes to a float Synnax channel.
-	Scale task.Scale `json:"scale" msgpack:"scale"`
+	Scale task.Scale `json:"scale"`
 }
 
 func (EntryReadChannel) isReadChannelVariant() {}
@@ -106,7 +106,7 @@ func (e EntryReadChannel) Validate() error {
 type UnresolvedReadChannel struct {
 	BaseReadChannel
 	// PDO is the entry name that matched no single entry on the slave.
-	PDO string `json:"pdo" msgpack:"pdo"`
+	PDO string `json:"pdo"`
 }
 
 func (UnresolvedReadChannel) isReadChannelVariant() {}
@@ -257,14 +257,14 @@ type WriteChannelVariant interface {
 type EntryWriteChannel struct {
 	BaseWriteChannel
 	// Index is the CoE object dictionary index of the PDO entry.
-	Index uint16 `json:"index" msgpack:"index"`
+	Index uint16 `json:"index"`
 	// SubIndex is the CoE object dictionary sub-index of the PDO entry.
-	SubIndex uint8 `json:"sub_index" msgpack:"sub_index"`
+	SubIndex uint8 `json:"sub_index"`
 	// DataType is the data type of the PDO entry.
-	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
+	DataType telem.DataType `json:"data_type"`
 	// StopValue is the value the entry takes when the task stops. The bus sends it
 	// before the slaves leave OP.
-	StopValue float64 `json:"stop_value" msgpack:"stop_value"`
+	StopValue float64 `json:"stop_value"`
 }
 
 func (EntryWriteChannel) isWriteChannelVariant() {}
@@ -274,7 +274,7 @@ func (EntryWriteChannel) isWriteChannelVariant() {}
 type UnresolvedWriteChannel struct {
 	BaseWriteChannel
 	// PDO is the entry name that matched no single entry on the slave.
-	PDO string `json:"pdo" msgpack:"pdo"`
+	PDO string `json:"pdo"`
 }
 
 func (UnresolvedWriteChannel) isWriteChannelVariant() {}
@@ -402,9 +402,9 @@ func (u *WriteChannel) SetBase(base BaseWriteChannel) {
 type ReadConfig struct {
 	task.ReadConfig
 	// Channels are the channels the task acquires.
-	Channels []ReadChannel `json:"channels" msgpack:"channels"`
+	Channels []ReadChannel `json:"channels"`
 	// StartupParameters are the startup parameters the task writes to its slaves.
-	StartupParameters []SlaveStartupParameters `json:"startup_parameters" msgpack:"startup_parameters"`
+	StartupParameters []SlaveStartupParameters `json:"startup_parameters"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -447,11 +447,11 @@ func (r ReadConfig) Validate() error {
 type WriteConfig struct {
 	task.PersistConfig
 	// StateRate is the rate at which output state is reported to Synnax, in Hertz.
-	StateRate telem.Rate `json:"state_rate" msgpack:"state_rate"`
+	StateRate telem.Rate `json:"state_rate"`
 	// ExecutionRate is the rate at which commands are applied to the bus, in Hertz.
-	ExecutionRate telem.Rate `json:"execution_rate" msgpack:"execution_rate"`
+	ExecutionRate telem.Rate `json:"execution_rate"`
 	// Channels are the channels the task drives.
-	Channels []WriteChannel `json:"channels" msgpack:"channels"`
+	Channels []WriteChannel `json:"channels"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

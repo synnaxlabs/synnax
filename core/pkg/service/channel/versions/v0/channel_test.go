@@ -24,7 +24,6 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
-	"github.com/vmihailenco/msgpack/v5"
 )
 
 var _ = Describe("Channel", func() {
@@ -235,26 +234,26 @@ var _ = Describe("Channel", func() {
 
 	Describe("DecodeMsgpack", func() {
 		It("Should decode a channel from msgpack", func() {
-			data := MustSucceed(msgpack.Marshal(map[string]any{
+			data := MustSucceed(xmsgpack.Marshal(map[string]any{
 				"name":        "test",
 				"leaseholder": 3,
 			}))
 			var c v0.Channel
-			Expect(msgpack.Unmarshal(data, &c)).To(Succeed())
+			Expect(xmsgpack.Unmarshal(data, &c)).To(Succeed())
 			Expect(c.Name).To(Equal("test"))
 			Expect(c.Leaseholder).To(Equal(node.Key(3)))
 		})
 		It("Should fall back to node_id when leaseholder is absent", func() {
-			data := MustSucceed(msgpack.Marshal(map[string]any{
+			data := MustSucceed(xmsgpack.Marshal(map[string]any{
 				"name":    "test",
 				"node_id": 7,
 			}))
 			var c v0.Channel
-			Expect(msgpack.Unmarshal(data, &c)).To(Succeed())
+			Expect(xmsgpack.Unmarshal(data, &c)).To(Succeed())
 			Expect(c.Leaseholder).To(Equal(node.Key(7)))
 		})
 		It("Should decode a channel with legacy operations embedded", func() {
-			data := MustSucceed(msgpack.Marshal(map[string]any{
+			data := MustSucceed(xmsgpack.Marshal(map[string]any{
 				"name":        "fuel_tc_avg",
 				"leaseholder": 1,
 				"local_key":   5,
@@ -263,27 +262,27 @@ var _ = Describe("Channel", func() {
 				},
 			}))
 			var c v0.Channel
-			Expect(msgpack.Unmarshal(data, &c)).To(Succeed())
+			Expect(xmsgpack.Unmarshal(data, &c)).To(Succeed())
 			Expect(c.Operations).To(HaveLen(1))
 			Expect(c.Operations[0].Type).To(Equal(v0.OperationTypeAvg))
 		})
 		It("Should return an error when the msgpack bytes are invalid", func() {
 			var c v0.Channel
-			Expect(msgpack.Unmarshal([]byte{0xc1}, &c)).To(
+			Expect(xmsgpack.Unmarshal([]byte{0xc1}, &c)).To(
 				MatchError(ContainSubstring("failed to read raw channel msgpack")),
 			)
 		})
 		It("Should return an error when the value is not a channel", func() {
-			data := MustSucceed(msgpack.Marshal("not a channel"))
+			data := MustSucceed(xmsgpack.Marshal("not a channel"))
 			var c v0.Channel
-			Expect(msgpack.Unmarshal(data, &c)).To(
+			Expect(xmsgpack.Unmarshal(data, &c)).To(
 				MatchError(ContainSubstring("failed to decode channel from msgpack")),
 			)
 		})
 		It("Should return an error when the legacy node_id field is malformed", func() {
-			data := MustSucceed(msgpack.Marshal(map[string]any{"node_id": "abc"}))
+			data := MustSucceed(xmsgpack.Marshal(map[string]any{"node_id": "abc"}))
 			var c v0.Channel
-			Expect(msgpack.Unmarshal(data, &c)).To(
+			Expect(xmsgpack.Unmarshal(data, &c)).To(
 				MatchError(
 					ContainSubstring("failed to decode legacy node_id from msgpack"),
 				),
@@ -309,9 +308,9 @@ var _ = Describe("Operation", func() {
 				ResetChannel: 42,
 				Duration:     5000000000,
 			}
-			data := MustSucceed(msgpack.Marshal(original))
+			data := MustSucceed(xmsgpack.Marshal(original))
 			var decoded v0.Operation
-			Expect(msgpack.Unmarshal(data, &decoded)).To(Succeed())
+			Expect(xmsgpack.Unmarshal(data, &decoded)).To(Succeed())
 			Expect(decoded.Type).To(Equal(v0.OperationTypeAvg))
 			Expect(decoded.ResetChannel).To(Equal(v0.Key(42)))
 			Expect(decoded.Duration).To(Equal(telem.TimeSpan(5000000000)))
@@ -326,30 +325,30 @@ var _ = Describe("Operation", func() {
 				ResetChannel: 10,
 				Duration:     1000000000,
 			}
-			data := MustSucceed(msgpack.Marshal(legacy))
+			data := MustSucceed(xmsgpack.Marshal(legacy))
 			var decoded v0.Operation
-			Expect(msgpack.Unmarshal(data, &decoded)).To(Succeed())
+			Expect(xmsgpack.Unmarshal(data, &decoded)).To(Succeed())
 			Expect(decoded.Type).To(Equal(v0.OperationTypeMax))
 			Expect(decoded.ResetChannel).To(Equal(v0.Key(10)))
 			Expect(decoded.Duration).To(Equal(telem.TimeSpan(1000000000)))
 		})
 		It("Should return an error when the msgpack bytes are invalid", func() {
 			var o v0.Operation
-			Expect(msgpack.Unmarshal([]byte{0xc1}, &o)).To(
+			Expect(xmsgpack.Unmarshal([]byte{0xc1}, &o)).To(
 				MatchError(ContainSubstring("failed to read raw operation msgpack")),
 			)
 		})
 		It("Should return an error when the value is not an operation", func() {
-			data := MustSucceed(msgpack.Marshal("not an operation"))
+			data := MustSucceed(xmsgpack.Marshal("not an operation"))
 			var o v0.Operation
-			Expect(msgpack.Unmarshal(data, &o)).To(
+			Expect(xmsgpack.Unmarshal(data, &o)).To(
 				MatchError(ContainSubstring("failed to decode operation from msgpack")),
 			)
 		})
 		It("Should return an error when a legacy operation field is malformed", func() {
-			data := MustSucceed(msgpack.Marshal(map[string]any{"ResetChannel": "abc"}))
+			data := MustSucceed(xmsgpack.Marshal(map[string]any{"ResetChannel": "abc"}))
 			var o v0.Operation
-			Expect(msgpack.Unmarshal(data, &o)).To(
+			Expect(xmsgpack.Unmarshal(data, &o)).To(
 				MatchError(
 					ContainSubstring("failed to decode legacy operation from msgpack"),
 				),

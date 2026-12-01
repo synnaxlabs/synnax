@@ -92,9 +92,9 @@ const (
 // FunctionProperties contains common parameter definitions for function-like types.
 type FunctionProperties struct {
 	// Inputs contains input parameter definitions.
-	Inputs Params `json:"inputs" msgpack:"inputs"`
+	Inputs Params `json:"inputs"`
 	// Outputs contains output parameter definitions.
-	Outputs Params `json:"outputs" msgpack:"outputs"`
+	Outputs Params `json:"outputs"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -115,17 +115,17 @@ func (f FunctionProperties) Validate() error {
 type Type struct {
 	FunctionProperties
 	// Kind is the type category (primitive, compound, or meta-type).
-	Kind Kind `json:"kind" msgpack:"kind"`
+	Kind Kind `json:"kind"`
 	// Name is the type name for variables and user-defined types.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Elem is the element type for compound types (chan, series).
-	Elem *Type `json:"elem,omitzero" msgpack:"elem,omitempty"`
+	Elem *Type `json:"elem,omitzero"`
 	// Unit is the physical unit metadata for dimensional analysis.
-	Unit *Unit `json:"unit,omitzero" msgpack:"unit,omitempty"`
+	Unit *Unit `json:"unit,omitzero"`
 	// Constraint is the type constraint for type variables.
-	Constraint *Type `json:"constraint,omitzero" msgpack:"constraint,omitempty"`
+	Constraint *Type `json:"constraint,omitzero"`
 	// ChanDirection indicates read/write direction for channel-typed parameters.
-	ChanDirection ChanDirection `json:"chan_direction" msgpack:"chan_direction"`
+	ChanDirection ChanDirection `json:"chan_direction"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -147,11 +147,11 @@ func (t Type) Validate() error {
 // Param is a named, typed parameter with optional default value.
 type Param struct {
 	// Name is the parameter name.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Type is the parameter type.
-	Type Type `json:"type" msgpack:"type"`
+	Type Type `json:"type"`
 	// Value is an optional default value.
-	Value any `json:"value" msgpack:"value"`
+	Value any `json:"value"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

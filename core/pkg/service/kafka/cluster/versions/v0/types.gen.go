@@ -179,9 +179,9 @@ func (u Transport) Validate() error {
 // Credentials carries the user name and password of a SASL mechanism.
 type Credentials struct {
 	// Username is the user name to authenticate with.
-	Username string `json:"username" msgpack:"username"`
+	Username string `json:"username"`
 	// Password is the secret that holds the password.
-	Password secret.Key `json:"password" msgpack:"password"`
+	Password secret.Key `json:"password"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -399,19 +399,19 @@ func (u Auth) Validate() error {
 // Read binds a value in the records of a topic to a channel.
 type Read struct {
 	// Topic is the topic to consume.
-	Topic string `json:"topic" msgpack:"topic"`
+	Topic string `json:"topic"`
 	// RecordKey is the Kafka key of the records read here, never empty. Absent reads
 	// each record of the topic whose key no other read of the topic names, keyless
 	// records included.
-	RecordKey *string `json:"record_key,omitzero" msgpack:"record_key,omitempty"`
+	RecordKey *string `json:"record_key,omitzero"`
 	// Message is the ICD message that the values of the records hold.
-	Message icd.MessageKey `json:"message" msgpack:"message"`
+	Message icd.MessageKey `json:"message"`
 	// Pointer is the JSON Pointer to the value in the message.
-	Pointer string `json:"pointer" msgpack:"pointer"`
+	Pointer string `json:"pointer"`
 	// Index is the index channel of the channel.
-	Index channel.Key `json:"index" msgpack:"index"`
+	Index channel.Key `json:"index"`
 	// Channel is the channel that holds the samples of the value.
-	Channel channel.Key `json:"channel" msgpack:"channel"`
+	Channel channel.Key `json:"channel"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -435,11 +435,11 @@ func (r Read) Validate() error {
 // StatusDetails identifies the cluster and rack that a status pertains to.
 type StatusDetails struct {
 	// Rack is the key of the rack the cluster belongs to.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Cluster is the key of the cluster.
-	Cluster Key `json:"cluster" msgpack:"cluster"`
+	Cluster Key `json:"cluster"`
 	// Connected is true when the Core is connected to the cluster.
-	Connected bool `json:"connected" msgpack:"connected"`
+	Connected bool `json:"connected"`
 }
 
 // Status is the connection status of a cluster.
@@ -448,22 +448,22 @@ type Status = status.Status[StatusDetails]
 // Cluster is a Kafka cluster that a rack connects to.
 type Cluster struct {
 	// Key uniquely identifies the cluster.
-	Key Key `json:"key" msgpack:"key"`
+	Key Key `json:"key"`
 	// Rack is the key of the rack that connects to the cluster.
-	Rack rack.Key `json:"rack" msgpack:"rack"`
+	Rack rack.Key `json:"rack"`
 	// Name is a human-readable name for the cluster.
-	Name string `json:"name" msgpack:"name"`
+	Name string `json:"name"`
 	// Brokers are the bootstrap brokers of the cluster. A cluster has at least one, and
 	// a broker with no port takes 9092.
-	Brokers []net.Address `json:"brokers" msgpack:"brokers"`
+	Brokers []net.Address `json:"brokers"`
 	// Transport is the transport that the Core connects to the brokers over.
-	Transport Transport `json:"transport" msgpack:"transport"`
+	Transport Transport `json:"transport"`
 	// Auth is the authentication that the brokers require.
-	Auth Auth `json:"auth" msgpack:"auth"`
+	Auth Auth `json:"auth"`
 	// Reads bind the values that read tasks consume to channels.
-	Reads []Read `json:"reads" msgpack:"reads"`
+	Reads []Read `json:"reads"`
 	// Status is the current connection status of the cluster.
-	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	Status *Status `json:"status,omitzero"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.
