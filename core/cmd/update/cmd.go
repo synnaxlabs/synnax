@@ -118,7 +118,6 @@ func newUndoCmd() *cobra.Command {
 			cmd.SilenceUsage = true
 			start.DisablePermissionBits()
 			ins := instrumentation.Configure()
-			defer instrumentation.Cleanup(cmd.Context(), ins)
 			backups, dir, err := openBackups(ins)
 			if err != nil {
 				return err
@@ -144,7 +143,6 @@ func newRetryCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cmd.SilenceUsage = true
 			ins := instrumentation.Configure()
-			defer instrumentation.Cleanup(cmd.Context(), ins)
 			backups, _, err := openBackups(ins)
 			if err != nil {
 				return err
@@ -175,7 +173,6 @@ func newHistoryCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cmd.SilenceUsage = true
 			ins := instrumentation.Configure()
-			defer instrumentation.Cleanup(cmd.Context(), ins)
 			backups, _, err := openBackups(ins)
 			if err != nil {
 				return err

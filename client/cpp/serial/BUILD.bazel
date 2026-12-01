@@ -20,6 +20,7 @@ cc_library(
         "//client/cpp/channel",
         "//client/cpp/device",
         "//client/cpp/icd",
+        "//client/cpp/serial/port",
         "//client/cpp/task",
         "//x/cpp/json",
     ],

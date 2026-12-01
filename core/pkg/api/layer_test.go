@@ -37,6 +37,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	labjackdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
+	modbusserver "github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	nichassis "github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	nidevice "github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	opcuaserver "github.com/synnaxlabs/synnax/pkg/service/opcua/server"
@@ -52,6 +53,7 @@ import (
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -336,6 +338,42 @@ var _ = Describe("Layer", func() {
 		var stored opcuaserver.Server
 		Expect(svc.OPCUA.Servers.NewRetrieve().
 			Where(opcuaserver.MatchKeys(s.Key)).
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		Expect(stored.Name).To(Equal("Batched"))
+	})
+
+	It("Should rename a Modbus server in a batch", func(ctx SpecContext) {
+		u := newUser(ctx, resource.TypeModbusServer, resource.TypeStatus)
+		s := modbusserver.Server{
+			Rack: svc.Rack.EmbeddedKey,
+			Name: "Pump PLC",
+			Connection: modbusserver.Connection{Variant: modbusserver.TCPConnection{
+				Timeout: telem.Second,
+				Retries: 1,
+				Address: net.Address{Host: "pump"},
+				UnitID:  255,
+			}},
+			RequestPolicy: modbusserver.RequestPolicy{
+				MaxReadRegisters:  125,
+				MaxWriteRegisters: 123,
+				MaxReadBits:       2000,
+				MaxWriteBits:      1968,
+				MaxGap:            125,
+				WriteFunction:     modbusserver.WriteFunctionMultiple,
+			},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Modbus.Servers.NewWriter(tx).Create(ctx, &s)
+		})).To(Succeed())
+		MustSucceed(execBatch(ctx, u, fmt.Sprintf(`{"requests": [
+			{"endpoint": "/modbus/server/dispatch", "payload": {"key": %q, "actions": [
+				{"type": "set", "set": {"path": ["name"], "value": "Batched"}}
+			]}}
+		]}`, s.Key)))
+		var stored modbusserver.Server
+		Expect(svc.Modbus.Servers.NewRetrieve().
+			Where(modbusserver.MatchKeys(s.Key)).
 			Entry(&stored).
 			Exec(ctx, db)).To(Succeed())
 		Expect(stored.Name).To(Equal("Batched"))
@@ -779,7 +817,7 @@ var _ = Describe("BindTo", func() {
 	It("Should create a grant through the secret grant route", func(ctx SpecContext) {
 		s := secret.Secret{Variant: secret.StoredSecret{Base: secret.Base{Name: "A"}}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Secret.NewWriter(tx).Set(ctx, &s, []byte("value"))
+			return svc.Secret.NewWriter(tx).Create(ctx, &s, []byte("value"))
 		})).To(Succeed())
 		rk := svc.Rack.EmbeddedKey
 		t := task.Task{

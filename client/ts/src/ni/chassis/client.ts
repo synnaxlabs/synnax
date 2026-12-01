@@ -202,7 +202,7 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Creates the chassis. The Core gives each one an unknown status.
+   * Creates the chassis. The Core gives each one a pending status.
    * @throws {ValidationError} if a chassis is invalid, its key exists, or its rack
    * does not exist.
    */

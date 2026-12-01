@@ -48,7 +48,7 @@ export type Integration = Network | Hardware;
 
 export const NETWORK: Network[] = [
   {
-    ...OPCUA.Device.NETWORK,
+    ...(FLAGS.typedOPCUAServers ? OPCUA.Server.NETWORK : OPCUA.Device.NETWORK),
     ContextMenuItems: OPCUA.ContextMenuItems,
     RackMenuItems: OPCUA.Device.RackMenuItems,
   },

@@ -53,4 +53,53 @@ describe("HTTP server queries", async () => {
       ).resolves.toEqual([]);
     });
   });
+
+  describe("useForm", () => {
+    it("should keep one key across a retried create", async () => {
+      const wrapper = await createAsyncSynnaxWrapper({ client });
+      const name = uniqueName("http_server");
+      const missingRack = 4_000_000;
+      const { result } = renderHook(
+        () =>
+          HTTP.Server.useForm({
+            query: null,
+            initialValues: {
+              ...HTTP.Server.INITIAL_VALUES,
+              name,
+              rack: missingRack,
+              address: { host: "api.example.com" },
+            },
+          }),
+        { wrapper },
+      );
+      const { formPath } = HTTP.Server;
+      expect(await act(async () => await result.current.saveAsync())).toBe(false);
+      const key = result.current.form.get(formPath.key).value;
+      expect(key).not.toBe("");
+      act(() => result.current.form.set(formPath.rack, rack.key));
+      expect(await act(async () => await result.current.saveAsync())).toBe(true);
+      expect(result.current.form.get(formPath.key).value).toBe(key);
+      const servers = await client.http.servers.retrieve({
+        where: { name: { eq: name } },
+      });
+      expect(servers.map((s) => s.key)).toEqual([key]);
+    });
+
+    it("should update a server whose create committed before a lost reply", async () => {
+      const server = await createServer();
+      const wrapper = await createAsyncSynnaxWrapper({ client });
+      const name = uniqueName("renamed");
+      const { result } = renderHook(
+        () =>
+          HTTP.Server.useForm({
+            query: null,
+            initialValues: { ...HTTP.Server.formSchema.parse(server), name },
+          }),
+        { wrapper },
+      );
+      expect(await act(async () => await result.current.saveAsync())).toBe(true);
+      const stored = await client.http.servers.retrieve({ key: server.key });
+      expect(stored.name).toBe(name);
+    });
+  });
 });

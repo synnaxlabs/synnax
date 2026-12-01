@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/config"
@@ -86,9 +87,14 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
+	pending := cfg.Status.NewPendingMigration(
+		"v63_ni_chassis_pending_status",
+		resource.TypeNIChassis,
+	)
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Chassis]{
 		DB:              cfg.DB,
 		Name:            tableName,
+		Migrations:      []gorp.Migration{pending},
 		Indexes:         s.indexes.all(),
 		References:      s.indexes.references(),
 		Instrumentation: cfg.Instrumentation,
