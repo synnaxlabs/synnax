@@ -12,7 +12,7 @@ import { type CrudeSeries, Series } from "@synnaxlabs/x";
 import { channel } from "@/channel";
 import { NotFoundError, ValidationError } from "@/errors";
 import { Codec } from "@/framer/codec";
-import { type CrudeFrame, Frame } from "@/framer/frame";
+import { addTime, type CrudeFrame, Frame } from "@/framer/frame";
 import { util } from "@/util";
 
 /** Fetches channel payloads. Missing channels are omitted, not thrown. */
@@ -87,7 +87,24 @@ export class ReadAdapter {
     );
   }
 
+  /**
+   * Keeps the series of the requested channels, keyed by name when the channels were
+   * requested by name, and adds the time series of each clock that a kept series names.
+   */
   adapt(frm: Frame): Frame {
+    const out = this.keep(frm);
+    let named: number[] | undefined;
+    for (const s of out.series)
+      if (s.clock !== 0 && !(named ??= []).includes(s.clock)) named.push(s.clock);
+    if (named == null) return out;
+    const clocks = named;
+    frm.forEach((k, s) => {
+      if (s.clock === k && clocks.includes(s.clock)) addTime(out, s);
+    });
+    return out;
+  }
+
+  private keep(frm: Frame): Frame {
     if (this.adapter == null) {
       let shouldFilter = false;
       frm.forEach((k) => {
