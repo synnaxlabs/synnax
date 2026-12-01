@@ -1371,6 +1371,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Device:          l.Device,
 		Status:          l.Status,
 		Secret:          l.Secret,
+		Environments:    l.Sift.Environments,
+		Certificate:     l.Certificate,
 		Ranger:          l.Ranger,
 		Channel:         l.Channel,
 		Framer:          l.Framer,
