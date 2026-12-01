@@ -29,6 +29,7 @@ describe("fractional", () => {
       [null, "A00000000000000000000000001", "A00000000000000000000000000"],
       ["zzzzzzzzzzzzzzzzzzzzzzzzzzz", null, "zzzzzzzzzzzzzzzzzzzzzzzzzzzV"],
       ["a0", "a00001", "a00000V"],
+      ["a1", "a0", "a0V"],
     ])("should generate a key between %s and %s", (a, b, expected) => {
       expect(fractional.keyBetween(a, b)).toBe(expected);
     });
@@ -37,7 +38,6 @@ describe("fractional", () => {
       ["a00", null],
       ["A00000000000000000000000000", null],
       ["a0", "a0"],
-      ["a1", "a0"],
       ["!", null],
       ["a", null],
       ["", null],
@@ -65,10 +65,6 @@ describe("fractional", () => {
       ["a0", "a1", 0, []],
     ])("should generate keys between %s and %s", (a, b, n, expected) => {
       expect(fractional.keysBetween(a, b, n)).toEqual(expected);
-    });
-
-    it("should throw for reversed bounds", () => {
-      expect(() => fractional.keysBetween("a1", "a0", 3)).toThrow();
     });
   });
 });

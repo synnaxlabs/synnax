@@ -73,17 +73,16 @@ const stepInteger = (x: string, step: 1 | -1): string | null => {
 
 /**
  * Generates an order key that sorts between a and b by plain string comparison. A null
- * bound is open.
+ * bound is open. The arguments may come in either order.
  * @param a - The key before the new key, or null for none.
  * @param b - The key after the new key, or null for none.
  * @returns The new key.
- * @throws {Error} if a key is not valid, a is not less than b, or no key is left at an
- * open end.
+ * @throws {Error} if a key is not valid, a equals b, or no key is left at an open end.
  */
 export const keyBetween = (a: string | null, b: string | null): string => {
   if (a != null) validateKey(a);
   if (b != null) validateKey(b);
-  if (a != null && b != null && a >= b) throw new Error(`${a} >= ${b}`);
+  if (a != null && b != null && a > b) [a, b] = [b, a];
   if (a == null) {
     if (b == null) return INT_DIGITS.charAt(HALF) + ZERO;
     const ib = integerPart(b);
