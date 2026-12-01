@@ -504,11 +504,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/label/delete",
 		),
-		LabelAdd: unary[label.AddRequest, struct{}](router, "/api/v1"+api.PathLabelSet),
-		LabelRemove: unary[label.RemoveRequest, struct{}](
-			router,
-			"/api/v1"+api.PathLabelRemove,
-		),
 		LabelDispatch: unary[label.DispatchRequest, label.DispatchResponse](
 			router,
 			"/api/v1"+api.PathLabelDispatch,
@@ -686,10 +681,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			httpserver.RetrieveRequest,
 			httpserver.RetrieveResponse,
 		](router, "/api/v1/http/server/retrieve"),
-		HTTPServerUpdate: unary[httpserver.UpdateRequest, struct{}](
-			router,
-			"/api/v1/http/server/update",
-		),
+		HTTPServerDispatch: unary[
+			httpserver.DispatchRequest,
+			httpserver.DispatchResponse,
+		](router, "/api/v1/http/server/dispatch"),
 		HTTPServerDelete: unary[httpserver.DeleteRequest, struct{}](
 			router,
 			"/api/v1/http/server/delete",
@@ -932,6 +927,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 		),
 
 		// SECRET
+		SecretCreate: unary[secret.CreateRequest, secret.CreateResponse](
+			router,
+			"/api/v1/secret/create",
+		),
 		SecretSet: unary[secret.SetRequest, secret.SetResponse](
 			router,
 			"/api/v1/secret/set",
@@ -958,6 +957,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 		),
 
 		// CERTIFICATE
+		CertificateCreate: unary[certificate.CreateRequest, certificate.CreateResponse](
+			router,
+			"/api/v1/certificate/create",
+		),
 		CertificateSet: unary[certificate.SetRequest, certificate.SetResponse](
 			router,
 			"/api/v1/certificate/set",

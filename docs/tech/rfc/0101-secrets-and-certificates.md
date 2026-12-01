@@ -338,8 +338,8 @@ code that reads the new field, so `main` keeps working.
 
 The TypeScript and Python clients get `secrets` and `certificates` from Oracle. The C++
 client gets `resolve`, and certificate retrieve, create, and refresh, for the Driver. A
-script makes a secret with `client.secrets.set(name=..., value=...)` and puts its key on
-the device.
+script makes a secret with `client.secrets.create(name=..., value=...)` and puts its key
+on the device.
 
 ## 4 Implementation phases
 

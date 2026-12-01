@@ -635,6 +635,24 @@ TEST(CodecTests, EncodeErrorCommitsNothing) {
     ASSERT_EQ(encoded, from_hex(CLOCK_FRAME));
 }
 
+/// @brief it should refuse a series whose sample count a frame length field cannot
+/// hold.
+TEST(CodecTests, EncodeRejectsSeriesPastLengthField) {
+    // A resize allocates the samples without writing them, so they take no memory
+    // until a page is read.
+    auto huge = x::telem::Series(x::telem::UINT8_T, 0);
+    huge.resize(std::size_t{1} << 32);
+    Codec c({6}, {x::telem::UINT8_T});
+    std::vector<uint8_t> encoded;
+    const auto err = c.encode(x::telem::Frame(6, std::move(huge)), encoded);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    ASSERT_EQ(
+        err.data(),
+        "series of channel 6 holds 4294967296 samples, more than a frame length "
+        "field holds"
+    );
+}
+
 /// @brief it should reject a malformed frame with a pinned message, and drop its
 /// state.
 TEST(CodecTests, Rejects) {
@@ -743,6 +761,23 @@ TEST(CodecTests, RejectsSeriesPastFrameEnd) {
     const auto err = dec.decode(short_frame).second;
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
     ASSERT_EQ(err.data(), "remote sent a frame that ends early");
+}
+
+/// @brief it should declare an unrequested time series that no requested series names
+/// as its clock.
+TEST(CodecTests, DeclaresAnUnnamedClock) {
+    Codec c({6}, {x::telem::FLOAT32_T});
+    auto stamps = x::telem::Series(std::vector<int64_t>{1});
+    stamps.clock = 9;
+    x::telem::Frame fr(2);
+    fr.emplace(6, x::telem::Series(std::vector<float>{1}));
+    fr.emplace(9, std::move(stamps));
+    std::vector<uint8_t> encoded;
+    ASSERT_NIL(c.encode(fr, encoded));
+    ASSERT_EQ(
+        std::vector<uint8_t>(encoded.begin() + 7, encoded.begin() + 15),
+        from_hex("01000000 09000000")
+    );
 }
 
 /// @brief it should keep a declared clock list unchanged when a frame carries one of
