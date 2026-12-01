@@ -1270,6 +1270,8 @@ func (p *Plugin) compositeFallback(
 		resolution.ValueKindFloat,
 		resolution.ValueKindBool,
 		resolution.ValueKindIdent:
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", field.Default.Kind))
 	}
 	return ""
 }
@@ -1557,6 +1559,8 @@ func isScalarDefault(val *resolution.ExpressionValue) bool {
 		resolution.ValueKindIdent,
 		resolution.ValueKindArray,
 		resolution.ValueKindStruct:
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", val.Kind))
 	}
 	return false
 }
@@ -1621,8 +1625,9 @@ func jsonDefaultLiteral(field resolution.Field, table *resolution.Table) string 
 		return ""
 	case resolution.ValueKindArray:
 		return ""
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", v.Kind))
 	}
-	return ""
 }
 
 func isFixedSizeUint8ArrayType(resolved resolution.Type, table *resolution.Table) bool {

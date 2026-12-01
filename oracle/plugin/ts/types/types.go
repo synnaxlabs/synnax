@@ -1281,8 +1281,9 @@ func sameDefault(a, b *resolution.ExpressionValue) bool {
 			}
 		}
 		return true
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", a.Kind))
 	}
-	return false
 }
 
 func isOnlyOptionalityChange(parent, child resolution.Field) bool {
@@ -3228,8 +3229,9 @@ func (p *Plugin) applyDefault(
 			zodType,
 			p.tsDefaultLiteral(typeRef, defaultVal, table, data),
 		), true
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", defaultVal.Kind))
 	}
-	return zodType, false
 }
 
 func intDefault(
@@ -3440,8 +3442,9 @@ func (p *Plugin) tsDefaultLiteral(
 		return "[" + strings.Join(parts, ", ") + "]"
 	case resolution.ValueKindStruct:
 		return p.tsStructLiteral(typeRef, val, table, data)
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", val.Kind))
 	}
-	return ""
 }
 
 // tsStructLiteral renders a struct default as a TypeScript object literal, resolving

@@ -687,8 +687,9 @@ func processDecl(d orderedDecl, data *templateData) (declData, error) {
 			return declData{}, err
 		}
 		return declData{Union: &u}, nil
+	default:
+		return declData{}, errors.Newf("unknown declaration kind %d", d.kind)
 	}
-	return declData{}, errors.Newf("unknown declaration kind %d", d.kind)
 }
 
 func resolveGoImportPath(outputPath, repoRoot string) string {
