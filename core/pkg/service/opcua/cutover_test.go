@@ -520,14 +520,14 @@ var _ = Describe("Cutover", func() {
 
 		readCfg := func(node string, ch channel.Key) v1.ReadConfig {
 			return v1.ReadConfig{Channels: []v1.ReadChannel{{
-				BaseChannel: v1.BaseChannel{Key: uuid.NewString(), NodeID: node},
+				BaseChannel: v1.BaseChannel{Key: uuid.New().String(), NodeID: node},
 				Channel:     ch,
 			}}}
 		}
 
 		writeCfg := func(node string, ch channel.Key) opcua.WriteConfig {
 			return opcua.WriteConfig{Channels: []opcua.WriteChannel{{
-				BaseChannel: v1.BaseChannel{Key: uuid.NewString(), NodeID: node},
+				BaseChannel: v1.BaseChannel{Key: uuid.New().String(), NodeID: node},
 				CmdChannel:  ch,
 			}}}
 		}
