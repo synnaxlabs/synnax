@@ -81,6 +81,10 @@ describe("Frame.time across copies", () => {
     expect(times(fr.mapFilter((k, s) => [k, s, true]))).toEqual([5n, 6n]);
     expect(times(fr.get([3]))).toEqual([5n, 6n]);
   });
+
+  it("should keep the time of a frame that it copies", async () => {
+    expect(times(new Frame(await timed()))).toEqual([5n, 6n]);
+  });
 });
 
 describe("Frame.time", () => {
@@ -162,6 +166,24 @@ describe("Frame.time", () => {
     expect(Array.from(fr.time(3))).toEqual([20n, 30n]);
   });
 
+  it("should give a series the time of its multiple beside raw time", async () => {
+    // A limited read of a text channel beside d sends the raw time of their clock too.
+    const data = new Series({
+      data: new Float64Array([1, 2]),
+      alignmentMultiple: 2n,
+      clock: 1,
+    });
+    const time = new Series({
+      data: new BigInt64Array([5n, 7n]),
+      dataType: DataType.TIMESTAMP,
+      alignmentMultiple: 2n,
+      clock: 1,
+    });
+    const raw = stamps([5n, 6n, 7n, 8n], 0n, 1);
+    const fr = await read([3], new Frame([3, 1, 1], [data, raw, time]));
+    expect(Array.from(fr.time(3))).toEqual([5n, 7n]);
+  });
+
   it("should fail for a channel whose time the frame does not hold", async () => {
     const fr = await read([3], new Frame([3], [values([1], 0n, 1)]));
     expect(() => fr.time(3)).toThrow(NotFoundError);
@@ -219,5 +241,10 @@ describe("Frame.time", () => {
     expect(() => fr.get("time")).toThrow(
       '"time" is not a channel. frame.time(channel) gives the time of a channel',
     );
+  });
+
+  it("should read a channel that takes the name time", () => {
+    const fr = new Frame({ time: values([1.5], 0n, 0) });
+    expect(Array.from(fr.get("time"))).toEqual([1.5]);
   });
 });

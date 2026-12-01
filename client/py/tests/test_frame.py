@@ -1411,6 +1411,25 @@ class TestFrameTime:
         fr = _read([3], sy.Frame([3, 1], [values, stamps]))
         assert list(fr.time(3)) == [20, 30]
 
+    def test_time_beside_raw_time(self) -> None:
+        """Should give a reduced series the time of its own multiple when the frame
+        also holds the raw time of its clock, as a limited read of a text channel
+        beside it sends."""
+        values = _values([1.0, 2.0], 0, 1)
+        values.alignment_multiple = 2
+        stamps = _stamps([5, 7], 0, 1)
+        stamps.alignment_multiple = 2
+        raw = _stamps([5, 6, 7, 8], 0, 1)
+        fr = _read([3], sy.Frame([3, 1, 1], [values, raw, stamps]))
+        assert list(fr.time(3)) == [5, 7]
+
+    def test_copy_keeps_time(self) -> None:
+        """Should keep the time of a frame that it copies."""
+        fr = _read(
+            [3], sy.Frame([3, 1], [_values([1.0, 2.0], 0, 1), _stamps([5, 6], 0, 1)])
+        )
+        assert list(sy.Frame(fr).time(3)) == [5, 6]
+
     def test_no_time(self) -> None:
         """Should fail for a channel whose time the frame does not hold."""
         fr = _read([3], sy.Frame([3], [_values([1.0], 0, 1)]))
