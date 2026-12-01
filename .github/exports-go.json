@@ -728,6 +728,12 @@
       "receiver": "Service",
       "name": "DeviceMigration",
       "caller": "sy-5127-device-migration-cut"
+    },
+    {
+      "module": "core",
+      "package": "github.com/synnaxlabs/synnax/pkg/service/legacy/device",
+      "name": "PolicyMigration",
+      "caller": "sy-5127-device-cut"
     }
   ]
 }
