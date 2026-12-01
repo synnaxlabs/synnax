@@ -152,7 +152,7 @@ func isInt64Like(dt telem.DataType) bool {
 }
 
 // isOwnClock returns true when s is a time series under its own key, which a frame
-// carries as a declared clock when the request does not name the key.
+// declares as a clock when a requested series names the key as its clock.
 func isOwnClock(key channel.Key, s telem.Series) bool {
 	return s.Clock == uint32(key) && isInt64Like(s.DataType)
 }
