@@ -191,10 +191,18 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext, store func(*kafka.Service) config.Store) {
 				s := store(svc)
 				Expect(s.Version()).To(BeEquivalentTo(1))
-				MustSucceed(s.Normalize(ctx, db, 0, msgpack.EncodedJSON{}))
-				MustSucceed(s.Normalize(ctx, db, 1, msgpack.EncodedJSON{}))
+				MustSucceed(
+					MustSucceed(
+						s.Decode(ctx, 0, msgpack.EncodedJSON{}),
+					).Normalize(ctx, db),
+				)
+				MustSucceed(
+					MustSucceed(
+						s.Decode(ctx, 1, msgpack.EncodedJSON{}),
+					).Normalize(ctx, db),
+				)
 				newer := " version 2 is newer than this Core supports (latest: 1)"
-				Expect(s.Normalize(ctx, db, 2, msgpack.EncodedJSON{})).Error().
+				Expect(s.Decode(ctx, 2, msgpack.EncodedJSON{})).Error().
 					To(MatchError(ContainSubstring(s.Type() + newer)))
 			},
 			Entry("read", func(s *kafka.Service) config.Store { return s.Read }),
@@ -651,7 +659,11 @@ var _ = Describe("Service", func() {
 				func(ctx SpecContext) {
 					idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
 					value := createChannel(ctx, telem.Float32T, idx)
-					data := MustSucceed(svc.Read.Normalize(ctx, db, 0, v0(idx, value)))
+					data := MustSucceed(
+						MustSucceed(
+							svc.Read.Decode(ctx, 0, v0(idx, value)),
+						).Normalize(ctx, db),
+					)
 					key := MustSucceed(tasks.Create(ctx, svc.Read, data))
 					stored := MustSucceed(svc.Read.Read(ctx, db, key))
 					Expect(stored).ToNot(HaveKey("inline"))
@@ -700,7 +712,11 @@ var _ = Describe("Service", func() {
 				"as its write use", func(ctx SpecContext) {
 				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
 				value := createChannel(ctx, telem.Float32T, idx)
-				data := MustSucceed(svc.Read.Normalize(ctx, db, 0, v0(idx, value)))
+				data := MustSucceed(
+					MustSucceed(
+						svc.Read.Decode(ctx, 0, v0(idx, value)),
+					).Normalize(ctx, db),
+				)
 				key := MustSucceed(tasks.Create(ctx, svc.Read, data))
 				holder := gorp.NewTarget("kafka_read_config", key)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -719,9 +735,9 @@ var _ = Describe("Service", func() {
 
 			It("Should leave a v0 config with no record without an ICD",
 				func(ctx SpecContext) {
-					data := MustSucceed(svc.Read.Normalize(
-						ctx, db, 0, msgpack.EncodedJSON{"topic": "plant"},
-					))
+					data := MustSucceed(MustSucceed(svc.Read.Decode(
+						ctx, 0, msgpack.EncodedJSON{"topic": "plant"},
+					)).Normalize(ctx, db))
 					MustSucceed(tasks.Create(ctx, svc.Read, data))
 					var found []icd.ICD
 					Expect(icds.NewRetrieve().Entries(&found).Exec(ctx, db)).
@@ -845,7 +861,7 @@ var _ = Describe("Service", func() {
 				"Should move the channels of a v0 config into an ICD named after its task",
 				func(ctx SpecContext) {
 					data := MustSucceed(
-						svc.Write.Normalize(ctx, db, 0, msgpack.EncodedJSON{
+						MustSucceed(svc.Write.Decode(ctx, 0, msgpack.EncodedJSON{
 							"topic":      "plant",
 							"record_key": "channel_name",
 							"record": map[string]any{
@@ -859,7 +875,7 @@ var _ = Describe("Service", func() {
 								"channel":   value.Key(),
 								"json_type": "number",
 							}},
-						}),
+						})).Normalize(ctx, db),
 					)
 					key := MustSucceed(tasks.Create(ctx, svc.Write, data))
 					stored := MustSucceed(svc.Write.Read(ctx, db, key))

@@ -93,14 +93,6 @@ type Store interface {
 		version imex.Version,
 		data msgpack.EncodedJSON,
 	) (Decoded, error)
-	// Normalize decodes data as Decode does, then normalizes the result on tx as
-	// Decoded.Normalize does.
-	Normalize(
-		ctx context.Context,
-		tx gorp.Tx,
-		version imex.Version,
-		data msgpack.EncodedJSON,
-	) (msgpack.EncodedJSON, error)
 	// Version returns the current version of the store's config type, stamped on
 	// exported envelopes.
 	Version() imex.Version
@@ -662,20 +654,6 @@ func (s *Service[E]) Decode(
 		}
 		return encode(e)
 	}}, nil
-}
-
-// Normalize implements Store.
-func (s *Service[E]) Normalize(
-	ctx context.Context,
-	tx gorp.Tx,
-	version imex.Version,
-	data msgpack.EncodedJSON,
-) (msgpack.EncodedJSON, error) {
-	d, err := s.Decode(ctx, version, data)
-	if err != nil {
-		return nil, err
-	}
-	return d.Normalize(ctx, tx)
 }
 
 // Version implements Store.
