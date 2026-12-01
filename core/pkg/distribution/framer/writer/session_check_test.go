@@ -30,7 +30,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Check: the syncs and errors of a writer session", func() {
+var _ = Describe("Session sync and errors", func() {
 	var (
 		fs    *xfs.MemFS
 		db    *cesium.DB
@@ -162,17 +162,14 @@ var _ = Describe("Check: the syncs and errors of a writer session", func() {
 				}
 			}
 			requests.Inlet() <- writer.Request{Command: writer.CommandCommit}
-			var writeErrs []error
-			for res := range responses.Outlet() {
-				if res.Command == writer.CommandCommit {
-					Expect(res.Err).To(MatchError(validate.ErrValidation))
-					break
-				}
-				Expect(res.Command).To(Equal(writer.CommandWrite))
-				writeErrs = append(writeErrs, res.Err)
-			}
-			Expect(writeErrs).To(HaveLen(1))
-			Expect(writeErrs[0]).To(MatchError(validate.ErrValidation))
+			var res writer.Response
+			Eventually(responses.Outlet()).Should(Receive(&res))
+			Expect(res.Command).To(Equal(writer.CommandWrite))
+			Expect(res.Err).To(MatchError(validate.ErrValidation))
+			// The commit answers next, so no later write sent the error again.
+			Eventually(responses.Outlet()).Should(Receive(&res))
+			Expect(res.Command).To(Equal(writer.CommandCommit))
+			Expect(res.Err).To(MatchError(validate.ErrValidation))
 			requests.Close()
 			confluence.Drain(responses)
 			Expect(sCtx.Wait()).To(MatchError(validate.ErrValidation))

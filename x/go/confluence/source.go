@@ -44,13 +44,6 @@ func (ams *abstractMultiSource[V]) SendToEach(ctx context.Context, v V) error {
 	return nil
 }
 
-// CloseInlets implements the InletCloser interface.
-func (ams *abstractMultiSource[V]) CloseInlets() {
-	for _, inlet := range ams.Out {
-		inlet.Close()
-	}
-}
-
 // AbstractUnarySource is a basic implementation of a Source that sends values to a
 // single Outlet. The user can define a custom Flow method if they wish to
 // drive the source themselves.
