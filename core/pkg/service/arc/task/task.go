@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strconv"
 	stdstrings "strings"
 	"sync"
 	stdtime "time"
@@ -439,6 +440,7 @@ func (t *impl) instantiate(
 		Module:        guest,
 		Memory:        guest.Memory(),
 		Strings:       drt.state.strings,
+		Channels:      drt.state.channel,
 		NodeKeySetter: h.stateful,
 	}, nil
 }
@@ -480,7 +482,7 @@ func (t *impl) newScheduler(
 						zap.Error(err),
 					)
 				}
-				t.setRuntimeError(ctx, nodeKey, text)
+				t.setRuntimeError(ctx, nodeKey, err)
 			},
 		),
 	)
@@ -836,12 +838,33 @@ func (t *impl) setScopes(ctx context.Context, paths [][]string) {
 	}
 }
 
-func (t *impl) setRuntimeError(ctx context.Context, nodeKey, text string) {
+func (t *impl) setRuntimeError(ctx context.Context, nodeKey string, err error) {
 	nodeType := nodeKey
 	if n, ok := t.prog.Program.Nodes.Find(nodeKey); ok {
 		nodeType = n.Type
 	}
-	t.warn(ctx, "Node failed", fmt.Sprintf("The %s node failed: %s", nodeType, text))
+	var (
+		read  channels.ReadError
+		value telem.OutOfRangeError
+	)
+	if errors.As(err, &read) && errors.As(err, &value) {
+		channel := read.Name
+		if channel == "" {
+			channel = strconv.FormatUint(uint64(read.Key), 10)
+		}
+		t.warn(ctx, "Sample out of range", fmt.Sprintf(
+			"The %s node could not read channel %s: value %v (%s) does not fit "+
+				"%s. Change the channel's data type to one that holds the value, "+
+				"or delete that data.",
+			nodeType,
+			channel,
+			value.Value,
+			value.From,
+			value.To,
+		))
+		return
+	}
+	t.warn(ctx, "Node failed", fmt.Sprintf("The %s node failed: %s", nodeType, err))
 }
 
 type state struct {

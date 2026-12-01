@@ -84,7 +84,7 @@ var _ = Describe("Service", func() {
 			Base: certificate.Base{Name: "PLC"},
 			Pem:  certPEM,
 		}}
-		Expect(e.certs.NewWriter(tx).Set(ctx, &c, key)).To(Succeed())
+		Expect(e.certs.NewWriter(tx).Create(ctx, &c, key)).To(Succeed())
 		return c.Base().Key
 	}
 	createFileCertificate := func(ctx context.Context, privateKey bool) certificate.Key {
@@ -99,7 +99,7 @@ var _ = Describe("Service", func() {
 			PrivateKeyFile:  keyFile,
 			Rack:            e.racks.EmbeddedKey,
 		}}
-		Expect(e.certs.NewWriter(tx).Set(ctx, &c, nil)).To(Succeed())
+		Expect(e.certs.NewWriter(tx).Create(ctx, &c, nil)).To(Succeed())
 		return c.Base().Key
 	}
 	createSecret := func(ctx context.Context) secret.Key {
@@ -107,7 +107,7 @@ var _ = Describe("Service", func() {
 		s := secret.Secret{Variant: secret.StoredSecret{
 			Base: secret.Base{Name: "PLC password"},
 		}}
-		Expect(e.secret.NewWriter(tx).Set(ctx, &s, []byte("hunter2"))).To(Succeed())
+		Expect(e.secret.NewWriter(tx).Create(ctx, &s, []byte("hunter2"))).To(Succeed())
 		return s.Base().Key
 	}
 
@@ -145,15 +145,15 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
-		It("Should mint a key, store the server, and write an unknown status", func(
+		It("Should mint a key, store the server, and write a pending status", func(
 			ctx SpecContext,
 		) {
 			s := create(ctx)
 			Expect(s.Key).ToNot(Equal(uuid.Nil()))
 			Expect(retrieve(ctx, s.Key).Name).To(Equal("Boiler PLC"))
 			st := retrieveStatus(ctx, s.Key)
-			Expect(st.Variant).To(Equal(status.VariantWarning))
-			Expect(st.Message).To(Equal("Status unknown"))
+			Expect(st.Variant).To(Equal(status.VariantInfo))
+			Expect(st.Message).To(Equal("Waiting for the Driver"))
 			Expect(st.Details.Server).To(Equal(s.Key))
 			Expect(st.Details.Rack).To(Equal(s.Rack))
 		})
@@ -664,7 +664,7 @@ var _ = Describe("Service", func() {
 			FileName: "plc",
 			Rack:     other.Key,
 		}}
-		Expect(e.secret.NewWriter(tx).Set(ctx, &file, nil)).To(Succeed())
+		Expect(e.secret.NewWriter(tx).Create(ctx, &file, nil)).To(Succeed())
 		s := newServer()
 		s.Connection.Auth = server.Auth{Variant: server.UsernameAuth{
 			Username: "op",

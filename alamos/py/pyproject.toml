@@ -18,9 +18,6 @@ dependencies = [
     "pydantic>=2.14.4,<3",
 ]
 
-[project.optional-dependencies]
-uptrace = ["uptrace>=1.45.0,<2"]
-
 [dependency-groups]
 dev = [
     "mypy>=2.4.1,<3",
@@ -46,7 +43,6 @@ known-first-party = ["alamos"]
 
 [tool.mypy]
 python_version = "3.13"
-mypy_path = "stubs"
 plugins = ["pydantic.mypy"]
 strict = true
 warn_unreachable = true

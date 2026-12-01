@@ -11,7 +11,6 @@
 
 #pragma once
 
-#include <cstdint>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -19,6 +18,7 @@
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/device/key.h"
 #include "client/cpp/icd/types.gen.h"
+#include "client/cpp/serial/port/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/json/json.h"
 
@@ -28,20 +28,6 @@ struct ReadChannels;
 struct ReadConfig;
 struct WriteConfig;
 struct Properties;
-
-constexpr const char *PARITY_NONE_ = "none";
-constexpr const char *PARITY_EVEN_ = "even";
-constexpr const char *PARITY_ODD_ = "odd";
-constexpr const char *PARITY_MARK_ = "mark";
-constexpr const char *PARITY_SPACE_ = "space";
-
-constexpr const char *STOP_BITS_ONE = "1";
-constexpr const char *STOP_BITS_ONE_AND_HALF = "1.5";
-constexpr const char *STOP_BITS_TWO = "2";
-
-constexpr const char *FLOW_CONTROL_NONE = "none";
-constexpr const char *FLOW_CONTROL_HARDWARE = "hardware";
-constexpr const char *FLOW_CONTROL_SOFTWARE = "software";
 
 /// @brief ReadChannels holds the channels that a deploy made for one message.
 struct ReadChannels {
@@ -80,19 +66,9 @@ struct WriteConfig : public ::synnax::task::StartConfig {
 };
 
 /// @brief Properties configures the serial port of a serial device.
-struct Properties {
+struct Properties : public ::synnax::serial::port::Line {
     /// @brief port is the path of the port, such as /dev/ttyUSB0 or COM3.
     std::string port;
-    /// @brief baud_rate is the speed of the port, in bits per second.
-    std::uint32_t baud_rate = 9600;
-    /// @brief data_bits is the number of data bits in each character, from 5 to 8.
-    std::uint8_t data_bits = 8;
-    /// @brief parity is the parity bit of each character.
-    std::string parity = PARITY_NONE_;
-    /// @brief stop_bits is the number of stop bits that end each character.
-    std::string stop_bits = STOP_BITS_ONE;
-    /// @brief flow_control is how the port stops a sender that is too fast.
-    std::string flow_control = FLOW_CONTROL_NONE;
     /// @brief read holds the channels that deploying read tasks made for each message,
     /// keyed by the key of the read entry and the key of the message joined as
     /// <entry>#<message>. A retried deploy reuses them.
