@@ -12,6 +12,7 @@ package ethercat
 import (
 	"cmp"
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"math"
 	"regexp"
@@ -23,6 +24,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
@@ -62,7 +64,7 @@ type legacyEntry struct {
 	DataType  string `json:"data_type"`
 }
 
-// legacySlave is a frozen copy of the identity of an EtherCAT slave in the legacy
+// legacySlave is a frozen copy of the properties of an EtherCAT slave in the legacy
 // device table, as a 0.59 to 0.62 Core stores it.
 type legacySlave struct {
 	Identifier  string  `json:"identifier"`
@@ -76,9 +78,16 @@ type legacySlave struct {
 		Inputs  []legacyEntry `json:"inputs"`
 		Outputs []legacyEntry `json:"outputs"`
 	} `json:"pdos"`
-	Enabled     *bool  `json:"enabled"`
-	SwitchedAt  int64  `json:"switched_at"`
-	NetworkName string `json:"network_name"`
+	Enabled           *bool               `json:"enabled"`
+	SwitchedAt        int64               `json:"switched_at"`
+	NetworkName       string              `json:"network_name"`
+	OpModes           []legacyOpMode      `json:"op_modes"`
+	OpMode            *legacyOpModeChoice `json:"op_mode"`
+	StartupParameters []jsontext.Value    `json:"startup_parameters"`
+	ReadIndex         channel.Key         `json:"read_index"`
+	WriteStateIndex   channel.Key         `json:"write_state_index"`
+	Read              legacyChannels      `json:"read"`
+	Write             legacyChannels      `json:"write"`
 }
 
 // legacyRow is a legacy slave device with its decoded properties.
@@ -260,6 +269,7 @@ func (m move) slave(ctx context.Context, mst master.Key, r legacyRow) (bool, err
 			PDOIndex: e.PDOIndex,
 		})
 	}
+	m.configure(r, &next)
 	if err := m.svc.Slaves.NewWriter(m.tx).Create(ctx, &next); err != nil {
 		if !errors.Is(err, validate.ErrValidation) {
 			return false, err
@@ -273,6 +283,9 @@ func (m move) slave(ctx context.Context, mst master.Key, r legacyRow) (bool, err
 	if err := device.CarryStatus[slave.StatusDetails](
 		ctx, m.tx, m.cfg.Status, r.Key, slave.ResourceID(next.Key),
 	); err != nil {
+		return false, err
+	}
+	if err := m.bind(ctx, r, next.Key); err != nil {
 		return false, err
 	}
 	return true, m.cfg.Legacy.NewWriter(m.tx).Delete(ctx, r.Key)
