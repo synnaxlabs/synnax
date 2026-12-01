@@ -12,6 +12,7 @@ package http
 import (
 	"context"
 	"encoding/json/v2"
+	"maps"
 	"net/url"
 	"slices"
 	"strconv"
@@ -236,69 +237,101 @@ func (m *move) store(ctx context.Context, name, value string) (secret.Key, error
 	}}
 	err := m.svc.cfg.Secret.NewWriter(m.tx).Set(ctx, &s, []byte(value))
 	if err != nil {
-		return s.Base().Key, errors.Wrapf(err, "%s of device %s", name, m.d.Key)
+		var zero secret.Key
+		return zero, errors.Wrapf(err, "%s of device %s", name, m.d.Key)
 	}
 	m.secrets = append(m.secrets, s.Base().Key)
 	return s.Base().Key, nil
 }
 
-func (m *move) auth(ctx context.Context, p legacyProperties) (server.Auth, error) {
+// v0Auth returns the auth of a v0 device, which can hold its API key as its only
+// query parameter.
+func (m *move) v0Auth(p legacyProperties) legacyAuth {
 	a := p.Auth
-	if p.Version == 0 && (a.Type == "none" || a.Type == "") && len(p.QueryParams) > 0 {
-		names := make([]string, 0, len(p.QueryParams))
-		for name := range p.QueryParams {
-			names = append(names, name)
-		}
-		slices.Sort(names)
+	if len(p.QueryParams) == 0 {
+		return a
+	}
+	if (a.Type != "none" && a.Type != "") || len(p.QueryParams) > 1 {
+		m.warn("dropped the query parameters of a v0 HTTP device that do not map " +
+			"to one API key")
+		return a
+	}
+	for name, value := range p.QueryParams {
 		a = legacyAuth{
 			Type:      "api_key",
 			SendAs:    "query_param",
-			Parameter: names[0],
-			Key:       p.QueryParams[names[0]],
+			Parameter: name,
+			Key:       value,
 		}
 	}
-	switch a.Type {
-	case "", "none":
-		return server.Auth{Variant: server.NoneAuth{}}, nil
-	case "bearer":
-		token, err := m.store(ctx, "token", a.Token)
-		return server.Auth{Variant: server.BearerAuth{Token: token}}, err
-	case "basic":
-		password, err := m.store(ctx, "password", a.Password)
-		return server.Auth{Variant: server.BasicAuth{
-			Username: a.Username,
-			Password: password,
-		}}, err
-	case "api_key":
-		key, err := m.store(ctx, "API key", a.Key)
-		if a.SendAs == "query_param" {
-			return server.Auth{Variant: server.APIKeyQueryParamAuth{
-				Key:       key,
-				Parameter: a.Parameter,
-			}}, err
-		}
-		return server.Auth{Variant: server.APIKeyHeaderAuth{
-			Key:    key,
-			Header: a.Header,
-		}}, err
-	}
-	return server.Auth{}, errors.Wrapf(
-		validate.ErrValidation, "unknown auth type %q", a.Type,
-	)
+	return a
 }
 
+func (m *move) auth(ctx context.Context, p legacyProperties) (server.Auth, error) {
+	a := p.Auth
+	if p.Version == 0 {
+		a = m.v0Auth(p)
+	}
+	var (
+		v   server.AuthVariant
+		err error
+	)
+	switch a.Type {
+	case "", "none":
+		v = server.NoneAuth{}
+	case "bearer":
+		var token secret.Key
+		token, err = m.store(ctx, "token", a.Token)
+		v = server.BearerAuth{Token: token}
+	case "basic":
+		var password secret.Key
+		password, err = m.store(ctx, "password", a.Password)
+		v = server.BasicAuth{Username: a.Username, Password: password}
+	case "api_key":
+		var key secret.Key
+		key, err = m.store(ctx, "API key", a.Key)
+		if a.SendAs == "query_param" {
+			v = server.APIKeyQueryParamAuth{Key: key, Parameter: a.Parameter}
+		} else {
+			v = server.APIKeyHeaderAuth{Key: key, Header: strings.TrimSpace(a.Header)}
+		}
+	default:
+		err = errors.Wrapf(validate.ErrValidation, "unknown auth type %q", a.Type)
+	}
+	if err != nil {
+		return server.Auth{}, err
+	}
+	return server.Auth{Variant: v}, nil
+}
+
+// healthCheck converts h. A health check that is still invalid takes the default one,
+// with a warning.
 func (m *move) healthCheck(h legacyHealthCheck) server.HealthCheck {
 	next := server.HealthCheck{
 		Method: xhttp.Method(h.Method),
-		Path:   h.Path,
+		Path:   strings.TrimSpace(h.Path),
 		Body:   h.Body,
 	}
 	if next.Method == "" {
 		next.Method = xhttp.MethodGet
 	}
 	for _, header := range h.Headers {
+		header.Name = strings.TrimSpace(header.Name)
 		if header.Name != "" {
 			next.Headers = append(next.Headers, header)
+		}
+	}
+	// A query that does not parse stays in the path, which fails validation below.
+	path, query, ok := strings.Cut(next.Path, "?")
+	if values, err := url.ParseQuery(query); ok && err == nil {
+		next.Path = path
+		for _, name := range slices.Sorted(maps.Keys(values)) {
+			for _, value := range values[name] {
+				next.QueryParams = append(
+					next.QueryParams,
+					xhttp.QueryParam{Parameter: name, Value: value},
+				)
+			}
 		}
 	}
 	for _, q := range h.QueryParams {
@@ -306,12 +339,23 @@ func (m *move) healthCheck(h legacyHealthCheck) server.HealthCheck {
 			next.QueryParams = append(next.QueryParams, q)
 		}
 	}
-	if h.Response == nil || (h.ValidateResponse != nil && !*h.ValidateResponse) {
-		return next
+	if h.Response != nil && (h.ValidateResponse == nil || *h.ValidateResponse) {
+		next.Response = m.response(*h.Response)
 	}
-	base := server.BaseResponse{Pointer: h.Response.Pointer}
+	if err := next.Validate(); err != nil {
+		m.warn("replaced the invalid health check of an HTTP device with the default")
+		next = server.HealthCheck{}
+		next.SetDefaults()
+	}
+	return next
+}
+
+// response converts r, or returns nil with a warning when its value does not match its
+// type.
+func (m *move) response(r legacyResponse) *server.Response {
+	base := server.BaseResponse{Pointer: r.Pointer}
 	var variant server.ResponseVariant
-	switch v := h.Response.ExpectedValue.(type) {
+	switch v := r.ExpectedValue.(type) {
 	case string:
 		variant = server.StringResponse{BaseResponse: base, ExpectedValue: v}
 	case float64:
@@ -321,12 +365,11 @@ func (m *move) healthCheck(h legacyHealthCheck) server.HealthCheck {
 	case nil:
 		variant = server.NullResponse{BaseResponse: base}
 	}
-	r := server.Response{Variant: variant}
-	if variant == nil || string(r.ExpectedValueType()) != h.Response.ExpectedValueType {
+	next := server.Response{Variant: variant}
+	if variant == nil || string(next.ExpectedValueType()) != r.ExpectedValueType {
 		m.warn("dropped the health check response of an HTTP device that does not " +
 			"match its type")
-		return next
+		return nil
 	}
-	next.Response = &r
-	return next
+	return &next
 }

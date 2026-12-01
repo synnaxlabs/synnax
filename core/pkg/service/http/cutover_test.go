@@ -23,9 +23,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	xhttp "github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -222,12 +224,126 @@ var _ = Describe("DeviceMigration", func() {
 		}))
 	})
 
+	It("Should drop v0 query parameters that are not one API key", func(
+		ctx SpecContext,
+	) {
+		s := move(ctx, "10.0.0.5", map[string]any{
+			"auth":         map[string]any{"type": "none"},
+			"query_params": map[string]any{"token": "k", "units": "si"},
+		})
+		Expect(s.Auth.Variant).To(Equal(server.NoneAuth{}))
+	})
+
+	It("Should convert a v1 query parameter API key", func(ctx SpecContext) {
+		s := move(ctx, "10.0.0.5", map[string]any{
+			"version": 1,
+			"auth": map[string]any{
+				"type":      "api_key",
+				"send_as":   "query_param",
+				"parameter": "token",
+				"key":       "k",
+			},
+		})
+		a := as[server.APIKeyQueryParamAuth](s.Auth.Variant)
+		Expect(a.Parameter).To(Equal("token"))
+		Expect(reveal(ctx, a.Key)).To(Equal("k"))
+	})
+
+	It("Should trim the header of an API key", func(ctx SpecContext) {
+		s := move(ctx, "10.0.0.5", map[string]any{
+			"version": 1,
+			"auth": map[string]any{
+				"type":    "api_key",
+				"send_as": "header",
+				"header":  "X-Key ",
+				"key":     "k",
+			},
+		})
+		Expect(as[server.APIKeyHeaderAuth](s.Auth.Variant).Header).To(Equal("X-Key"))
+	})
+
+	DescribeTable("Should drop a health check response",
+		func(ctx SpecContext, validate bool, response map[string]any) {
+			s := move(ctx, "10.0.0.5", map[string]any{
+				"version": 1,
+				"health_check": map[string]any{
+					"method":            "GET",
+					"path":              "/health",
+					"validate_response": validate,
+					"response":          response,
+				},
+			})
+			Expect(s.HealthCheck.Path).To(Equal("/health"))
+			Expect(s.HealthCheck.Response).To(BeNil())
+		},
+		Entry("that is not validated", false, map[string]any{
+			"pointer":             "/ok",
+			"expected_value_type": "boolean",
+			"expected_value":      true,
+		}),
+		Entry("whose value does not match its type", true, map[string]any{
+			"pointer":             "/ok",
+			"expected_value_type": "number",
+			"expected_value":      "yes",
+		}),
+	)
+
+	It("Should move the query of a health check path", func(ctx SpecContext) {
+		s := move(ctx, "10.0.0.5", map[string]any{
+			"version":      1,
+			"health_check": map[string]any{"method": "GET", "path": " /status?full=1"},
+		})
+		Expect(s.HealthCheck.Path).To(Equal("/status"))
+		Expect(s.HealthCheck.QueryParams).To(Equal([]xhttp.QueryParam{
+			{Parameter: "full", Value: "1"},
+		}))
+	})
+
+	It("Should replace an invalid health check with the default", func(
+		ctx SpecContext,
+	) {
+		s := move(ctx, "10.0.0.5", map[string]any{
+			"version": 1,
+			"health_check": map[string]any{
+				"method":  "GET",
+				"path":    "/health",
+				"headers": []any{map[string]any{"name": "A B", "value": "c"}},
+			},
+		})
+		Expect(s.HealthCheck.Path).To(BeEmpty())
+		Expect(s.HealthCheck.Headers).To(BeEmpty())
+	})
+
+	It("Should carry the status of a device", func(ctx SpecContext) {
+		dev := create(ctx, "http", "10.0.0.5", map[string]any{})
+		prev := device.Status{
+			Owner:   new(dev.ResourceID()),
+			Name:    dev.Name,
+			Time:    telem.TimeStamp(42),
+			Variant: status.VariantSuccess,
+			Message: "Connected",
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return statusSvc.NewWriter(tx).Set(ctx, &prev)
+		})).To(Succeed())
+		run(ctx)
+		var got server.Status
+		Expect(statusSvc.NewRetrieve[server.StatusDetails]().
+			Where(status.MatchOwners[server.StatusDetails](
+				server.ResourceID(device.TypedKey(dev.Key)),
+			)).
+			Entry(&got).
+			Exec(ctx, db)).To(Succeed())
+		Expect(got.Time).To(Equal(telem.TimeStamp(42)))
+		Expect(got.Message).To(Equal("Connected"))
+	})
+
 	DescribeTable("Should quarantine a device that cannot move",
 		func(ctx SpecContext, location string, props map[string]any) {
 			secrets := MustSucceed(secretSvc.NewRetrieve().Count(ctx, db))
 			dev := create(ctx, "http", location, props)
 			run(ctx)
-			Expect(retrieve(ctx, dev)).Error().To(HaveOccurred())
+			Expect(retrieve(ctx, dev)).Error().To(MatchError(query.ErrNotFound))
 			b, closer := MustSucceed2(db.Get([]byte("sy_device_quarantine/" + dev.Key)))
 			DeferClose(closer)
 			Expect(string(b)).To(ContainSubstring(dev.Key))
@@ -239,6 +355,13 @@ var _ = Describe("DeviceMigration", func() {
 		Entry("a location with user info", "me@10.0.0.5", map[string]any{}),
 		Entry("a location with a query", "10.0.0.5/a?b=c", map[string]any{}),
 		Entry("a bad port", "10.0.0.5:99999", map[string]any{}),
+		Entry("undecodable properties", "10.0.0.5", map[string]any{
+			"timeout_ms": "fast",
+		}),
+		Entry("an unknown auth type", "10.0.0.5", map[string]any{
+			"version": 1,
+			"auth":    map[string]any{"type": "oauth"},
+		}),
 		Entry("an invalid user name", "10.0.0.5", map[string]any{
 			"version": 1,
 			"auth": map[string]any{
@@ -257,15 +380,15 @@ var _ = Describe("DeviceMigration", func() {
 		run(ctx)
 		secrets := MustSucceed(secretSvc.NewRetrieve().Count(ctx, db))
 		run(ctx)
-		Expect(retrieve(ctx, dev)).Error().ToNot(HaveOccurred())
+		MustSucceed(retrieve(ctx, dev))
 		Expect(secretSvc.NewRetrieve().Count(ctx, db)).To(Equal(secrets))
 	})
 
 	It("Should leave a device of another make alone", func(ctx SpecContext) {
 		dev := create(ctx, "opc", "10.0.0.5", map[string]any{})
 		run(ctx)
-		Expect(retrieve(ctx, dev)).Error().To(HaveOccurred())
+		Expect(retrieve(ctx, dev)).Error().To(MatchError(query.ErrNotFound))
 		Expect(db.Get([]byte("sy_device_quarantine/" + dev.Key))).Error().
-			To(HaveOccurred())
+			To(MatchError(query.ErrNotFound))
 	})
 })
