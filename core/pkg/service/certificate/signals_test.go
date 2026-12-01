@@ -40,7 +40,7 @@ var _ = Describe("Signals", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		layer = MustOpen(svctestutil.OpenLayer(ctx, node))
+		layer = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 		StartRun(layer.Run)
 	})
 	// receive streams the channel with the given name and returns the samples of the
@@ -90,7 +90,7 @@ var _ = Describe("Signals", Ordered, func() {
 	}
 	create := func(ctx context.Context, c *certificate.Certificate) {
 		GinkgoHelper()
-		write(ctx, func(w certificate.Writer) error { return w.Set(ctx, c, nil) })
+		write(ctx, func(w certificate.Writer) error { return w.Create(ctx, c, nil) })
 	}
 
 	It("Should publish each created certificate", func(ctx SpecContext) {

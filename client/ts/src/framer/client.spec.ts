@@ -9,8 +9,10 @@
 
 import { Unreachable } from "@synnaxlabs/freighter";
 import { id, TimeRange, TimeSpan, TimeStamp, url } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { z } from "zod";
 
+import type { channel } from "@/channel";
 import { framer } from "@/framer";
 import { UnsupportedError } from "@/index";
 import { createTestClient, secondsLinspace, testCoreAddress } from "@/testutil";
@@ -283,6 +285,64 @@ describe("Client", () => {
 
       const result = await client.readLatest(data.key, 10);
       expect(Array.from(result)).toEqual([1, 2, 3]);
+    });
+  });
+
+  describe("untimed keys", () => {
+    const readBodyZ = z.object({ untimed_keys: z.array(z.number()).optional() });
+
+    // untimedKeysOf returns the untimed keys of the read request that read sends.
+    const untimedKeysOf = async (
+      read: () => Promise<unknown>,
+    ): Promise<number[] | undefined> => {
+      const fetchSpy = vi.spyOn(globalThis, "fetch");
+      onTestFinished(() => fetchSpy.mockRestore());
+      await read();
+      const call = fetchSpy.mock.calls.find(
+        ([input]) => typeof input === "string" && input.includes("frame/read"),
+      );
+      const body = call?.[1]?.body;
+      if (!(body instanceof Uint8Array)) throw new Error("no read request");
+      return readBodyZ.parse(JSON.parse(new TextDecoder().decode(body))).untimed_keys;
+    };
+
+    const createTimed = async (): Promise<[channel.Key, channel.Key]> => {
+      const time = await client.channels.create({
+        name: id.create(),
+        dataType: "timestamp",
+        isIndex: true,
+      });
+      const data = await client.channels.create({
+        name: id.create(),
+        dataType: "float32",
+        index: time.key,
+      });
+      await client.write(TimeStamp.now(), {
+        [time.key]: [TimeStamp.now()],
+        [data.key]: [1],
+      });
+      return [time.key, data.key];
+    };
+
+    it("should send the key of a single channel read as untimed", async () => {
+      const [, data] = await createTimed();
+      expect(
+        await untimedKeysOf(async () => await client.read(TimeRange.MAX, data)),
+      ).toEqual([data]);
+    });
+
+    it("should send the key of a single channel latest read as untimed", async () => {
+      const [, data] = await createTimed();
+      expect(await untimedKeysOf(async () => await client.readLatest(data, 1))).toEqual(
+        [data],
+      );
+    });
+
+    it("should send no untimed keys for a read of several channels", async () => {
+      const [time, data] = await createTimed();
+      expect(
+        await untimedKeysOf(async () => await client.read(TimeRange.MAX, [time, data])),
+      ).toBeUndefined();
     });
   });
 });

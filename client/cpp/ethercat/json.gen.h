@@ -222,6 +222,9 @@ inline EntryReadChannel EntryReadChannel::parse(x::json::Parser parser) {
                      ? ::synnax::task::parse_scale(parser.child("scale"))
                      : ::synnax::task::Scale{::synnax::task::NoneScale{}};
     result.type = parser.field<std::string>("type");
+    if (result.data_type.has_value() && !parser.field_has_err("data_type") &&
+        result.data_type->name().empty())
+        parser.field_err("data_type", "This field is required");
     return result;
 }
 
@@ -263,6 +266,9 @@ inline EntryWriteChannel EntryWriteChannel::parse(x::json::Parser parser) {
     result.data_type = parser.field<std::optional<::x::telem::DataType>>("data_type");
     result.stop_value = parser.field<double>("stop_value", 0);
     result.type = parser.field<std::string>("type");
+    if (result.data_type.has_value() && !parser.field_has_err("data_type") &&
+        result.data_type->name().empty())
+        parser.field_err("data_type", "This field is required");
     return result;
 }
 

@@ -86,7 +86,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Insecure: new(true),
 	}))
 	db = node.DB
-	svc = MustOpen(service.OpenLayer(ctx, service.LayerConfig{
+	svc = MustOpenContext(service.OpenLayer(ctx, service.LayerConfig{
 		Distribution: node.Layer,
 		Security:     sec,
 		Storage:      store,

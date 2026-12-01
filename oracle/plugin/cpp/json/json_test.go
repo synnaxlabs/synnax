@@ -214,6 +214,41 @@ var _ = Describe("C++ JSON Plugin", func() {
 			)
 		})
 
+		It("Should keep base rules on a restated flattened variant field", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Base struct {
+					rate float64 = 10 { @validate gt 0 }
+					label string
+				}
+
+				Conn union on type extends Base {
+					fast {
+						-label
+						rate float64 = 50 { @validate max 100 }
+					}
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			var content string
+			for _, f := range resp.Files {
+				if strings.HasSuffix(f.Path, "json.gen.h") {
+					content = string(f.Content)
+				}
+			}
+			_, fast, found := strings.Cut(content, "FastConn::parse")
+			Expect(found).To(BeTrue())
+			Expect(fast).To(ContainSubstring(
+				`if (!parser.field_has_err("rate") && result.rate <= 0)
+        parser.field_err("rate", "must be greater than 0");`,
+			))
+			Expect(fast).To(ContainSubstring(
+				`if (!parser.field_has_err("rate") && result.rate > 100)
+        parser.field_err("rate", "must be less than or equal to 100");`,
+			))
+		})
+
 		It("Should check an inherited generic field in the child", func() {
 			source := `
 				@cpp output "x/cpp/thing"
@@ -1564,6 +1599,86 @@ var _ = Describe("C++ JSON Plugin", func() {
 					`parser.field_err("period", "must be less than or equal to 1h");`,
 					`parser.field_err("rate", "must be less than or equal to 1e+09");`,
 				)
+			})
+
+			It("Should check the list rules of each field", func() {
+				source := `
+					@cpp output "out"
+
+					Read struct {
+						key string
+						channel uint32
+					}
+
+					Config struct {
+						reads Read[] {
+							@validate min_length 2
+							@validate unique channel
+							@validate unique key
+						}
+						points float64[]? @validate increasing
+						steps Read[] @validate increasing channel
+					}
+				`
+				resp := MustGenerate(source, "config", loader, jsonPlugin)
+				ExpectContent(resp, "out/json.gen.h").ToContain(
+					`if (!parser.field_has_err("reads") && result.reads.size() < 2)
+        parser.field_err("reads", "must hold at least 2 items");`,
+					`if (!parser.field_has_err("reads"))
+        x::json::check_unique(parser, "reads", "channel", result.reads, [](const auto &item) { return item.channel; });`,
+					`x::json::check_unique(parser, "reads", "key", result.reads, [](const auto &item) { return item.key; });`,
+					`if (result.points.has_value() && !parser.field_has_err("points"))
+        x::json::check_increasing(parser, "points", "", *result.points, [](const auto &item) { return item; });`,
+					`x::json::check_increasing(parser, "steps", "channel", result.steps, [](const auto &item) { return item.channel; });`,
+				)
+			})
+
+			It("Should check the length rules of each field", func() {
+				loader.Add("schemas/telem", `
+					@cpp output "x/cpp/telem"
+
+					DataType string {
+						@cpp hand
+					}
+				`)
+				source := `
+					import "schemas/telem"
+
+					@cpp output "out"
+
+					Config struct {
+						name string {
+							@validate min_length 3
+							@validate max_length 8
+							@validate max_bytes 16
+						}
+						label string? @validate min_length 1
+						host string {
+							@validate required
+							@validate min_length 1
+						}
+						data_type telem.DataType @validate max_length 12
+						fallback telem.DataType? @validate min_length 1
+						key bytes @validate min_length 32
+					}
+				`
+				resp := MustGenerate(source, "config", loader, jsonPlugin)
+				content := ExpectContent(resp, "out/json.gen.h")
+				content.ToContain(
+					`if (!parser.field_has_err("name") && x::json::code_points(result.name) < 3)
+        parser.field_err("name", "must be at least 3 characters long");`,
+					`if (!parser.field_has_err("name") && x::json::code_points(result.name) > 8)
+        parser.field_err("name", "must be at most 8 characters long");`,
+					`if (!parser.field_has_err("name") && result.name.size() > 16)
+        parser.field_err("name", "must be at most 16 bytes long");`,
+					`if (result.label.has_value() && !parser.field_has_err("label") && result.label->empty())
+        parser.field_err("label", "This field is required");`,
+					`x::json::code_points(result.data_type.name()) > 12`,
+					`if (result.fallback.has_value() && !parser.field_has_err("fallback") && result.fallback->name().empty())`,
+					`if (!parser.field_has_err("key") && result.key.size() < 32)
+        parser.field_err("key", "must be at least 32 bytes long");`,
+				)
+				content.ToNotContain("result.host.empty()")
 			})
 
 			It(
