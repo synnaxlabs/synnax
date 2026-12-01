@@ -30,8 +30,6 @@ import {
   type Server,
   serverZ,
   statusZ,
-  type Update,
-  updateZ,
 } from "@/opcua/server/types.gen";
 import {
   compareCursors,
@@ -53,9 +51,7 @@ type Stored = Omit<Server, "status">;
 
 const createReqZ = z.object({ servers: serverZ.array() });
 const createResZ = z.object({ servers: serverZ.array() });
-const updateReqZ = z.object({ key: keyZ, update: updateZ });
 const deleteReqZ = z.object({ keys: keyZ.array() });
-const updateResZ = z.object({ server: serverZ });
 const emptyResZ = z.object({});
 
 const filterParamsZ = retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape);
@@ -104,7 +100,7 @@ export interface ClientConfig {
   statuses: status.Client;
 }
 
-/** Client creates, retrieves, updates, and deletes OPC UA servers. */
+/** Client creates, retrieves, dispatches to, and deletes OPC UA servers. */
 export class Client extends query.Retriever<
   typeof retrieveMultiParamsZ,
   Key,
@@ -224,27 +220,6 @@ export class Client extends query.Retriever<
     });
     this.store.set(res.servers.map(stripStatus));
     return isSingle ? res.servers[0] : res.servers;
-  }
-
-  /**
-   * Writes one field group to the server and keeps the other as stored. The update
-   * replaces the whole group, so a field it leaves out is cleared, such as the writes
-   * of a configuration update that carries only reads.
-   * @returns the server as the Core stored it, without its status.
-   * @throws {NotFoundError} if the server does not exist.
-   * @throws {ValidationError} if the update is invalid.
-   */
-  async update(key: Key, update: Update): Promise<Server> {
-    const { server } = await this.cfg.unary.send(
-      "/opcua/server/update",
-      { key, update },
-      updateReqZ,
-      updateResZ,
-    );
-    // The reply replaces the cached server, even when an older stream set arrived
-    // during the request.
-    this.store.set([stripStatus(server)]);
-    return server;
   }
 
   /**

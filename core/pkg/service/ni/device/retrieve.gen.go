@@ -40,7 +40,7 @@ type Retrieve struct {
 // instead of relying on package-level state.
 type indexes struct {
 	name                      *gorp.SortedIndex[Key, Device, string]
-	serial                    *gorp.LookupIndex[Key, Device, string]
+	serial                    *gorp.UniqueIndex[Key, Device, string]
 	resourceName              *gorp.LookupIndex[Key, Device, string]
 	alias                     *gorp.LookupIndex[Key, Device, string]
 	rack                      *gorp.KeyReference[Key, Device, rack.Key]
@@ -70,9 +70,16 @@ func newIndexes() indexes {
 			"name",
 			func(e *Device) string { return compare.TextKey(string(e.Name)) },
 		),
-		serial: gorp.NewLookupIndex[Key, Device, string](
+		serial: gorp.NewUniqueIndex[Key, Device, string](
 			"serial",
-			func(e *Device) string { return e.Serial },
+			"ni_device.Device.serial",
+			func(e *Device) (string, bool) {
+				if e.Serial == nil {
+					var none string
+					return none, false
+				}
+				return *e.Serial, true
+			},
 		),
 		resourceName: gorp.NewLookupIndex[Key, Device, string](
 			"resource_name",
@@ -804,6 +811,16 @@ func MatchNames(vals ...string) Filter {
 func MatchSerials(vals ...string) Filter {
 	return func(r Retrieve) gorp.Filter[Key, Device] {
 		return r.indexes.serial.Filter(vals...)
+	}
+}
+
+// MatchHasSerial returns a filter for devices that hold a
+// Serial when has is true, and hold none when has is false.
+func MatchHasSerial(has bool) Filter {
+	return func(Retrieve) gorp.Filter[Key, Device] {
+		return gorp.Match(func(_ gorp.Context, e *Device) (bool, error) {
+			return (e.Serial != nil) == has, nil
+		})
 	}
 }
 

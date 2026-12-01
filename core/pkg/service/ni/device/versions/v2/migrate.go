@@ -12,6 +12,7 @@ package v2
 import (
 	"context"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp/migrate"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v1"
 )
@@ -20,13 +21,14 @@ import (
 // the Driver reads it.
 var Migration = migrate.NewEntry("v63_ni_device_hardware", MigrateDevice)
 
-// MigrateDevice lifts a v1 device to v2. The empty identifier that v1 stored for an
-// unconfigured device becomes absent.
+// MigrateDevice lifts a v1 device to v2. The empty serial or identifier that v1 stored
+// for simulated hardware or an unconfigured device becomes absent.
 func MigrateDevice(ctx context.Context, old v1.Device) (Device, error) {
 	d, err := autoMigrateDevice(ctx, old)
 	if err != nil {
 		return Device{}, err
 	}
+	d.Serial = lo.EmptyableToPtr(old.Serial)
 	if old.Identifier != "" {
 		d.Identifier = new(old.Identifier)
 	}

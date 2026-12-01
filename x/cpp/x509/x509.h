@@ -20,9 +20,9 @@
 
 namespace x::x509 {
 /// @brief data that holds no X.509 certificate.
-const errors::Error INVALID = errors::SY.sub("x509.invalid");
+inline const errors::Error INVALID = errors::SY.sub("x509.invalid");
 /// @brief a private key that cannot be read, or that does not match its certificate.
-const errors::Error KEY_INVALID = errors::SY.sub("x509.key_invalid");
+inline const errors::Error KEY_INVALID = errors::SY.sub("x509.key_invalid");
 
 /// @brief an X.509 certificate.
 class Certificate {

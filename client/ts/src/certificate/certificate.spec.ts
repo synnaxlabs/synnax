@@ -202,7 +202,7 @@ describe("Certificate", () => {
         make: "opc",
         model: "OPC UA",
         name: "Uses server",
-        properties: { connection: { serverCertificate: c.key } },
+        properties: { connection: { server_certificate: c.key } },
       });
       const withUses = await client.certificates.retrieve({
         key: c.key,

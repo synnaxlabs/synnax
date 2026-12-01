@@ -64,6 +64,8 @@ jobs:
     permissions:
       actions: write
       contents: read
+      issues: read
+      pull-requests: read
     timeout-minutes: 10
     steps:
       - name: Checkout the default branch scripts
@@ -75,6 +77,7 @@ jobs:
 
       - name: Start Agent - Shepherd
         env:
+          AGENT_LOGINS: ${{ vars.AGENT_LOGINS }}
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
@@ -82,6 +85,9 @@ jobs:
           REVIEWER: ${{ github.event.review.user.login }}
         run: |
           echo "Review from $REVIEWER"
+          verdict=$(.github/scripts/agent_gate.sh "$PR" shepherd 1)
+          echo "Gate: $verdict"
+          [ "${verdict%% *}" != skip ] || exit 0
           .github/scripts/gh_api.sh \
             "repos/$GH_REPO/actions/workflows/agent.shepherd.yaml/dispatches" \
             -X POST -f ref="$REF" -f "inputs[pr]=$PR"
