@@ -13,6 +13,7 @@ import {
   applyMessage,
   type BoundMessage,
   boundMessage,
+  type MessagePlan,
   planMessages,
   writtenChannels,
 } from "@/platform/icd/configure";
@@ -23,6 +24,38 @@ import { Task } from "@/platform/task";
 /** @returns the key under which a device stores the channels of a message. */
 const storedKeyOf = ({ source, read }: BoundMessage<icd.ReadEntry>): string =>
   Stored.key(source.key, source.messages[read].message);
+
+/**
+ * @param device - The escaped name of the device.
+ * @returns the start of the channel names of the entry with key, such as `port_2`: the
+ * device and the position of the entry in entries, from 1.
+ */
+export const entryPrefix = (
+  device: string,
+  entries: icd.ReadEntry[],
+  key: string,
+): string => `${device}_${entries.findIndex((e) => e.key === key) + 1}`;
+
+/**
+ * Plans the channels of each message that entries read, in deploy order with one
+ * planner, so no two messages write one channel.
+ * @param device - The escaped name of the device, which starts each channel name.
+ * @param stored - The channels that the device stores for each message.
+ */
+export const planEntries = (
+  planner: Task.Planner,
+  device: string,
+  entries: icd.ReadEntry[],
+  bound: BoundMessage<icd.ReadEntry>[],
+  stored: Task.StoredChannels["read"],
+): MessagePlan[] =>
+  planMessages(
+    planner,
+    bound,
+    writtenChannels(entries),
+    ({ source }) => entryPrefix(device, entries, source.key),
+    (b) => stored[storedKeyOf(b)],
+  );
 
 /**
  * Gives each field that an enabled entry reads a channel, named after the device and
@@ -52,13 +85,7 @@ export const configureEntries = async (
   );
   const device = channel.escapeInvalidName(dev.name);
   const plans = await Task.planChannels(client, (planner) =>
-    planMessages(
-      planner,
-      bound,
-      writtenChannels(entries),
-      ({ source }) => `${device}_${position(source)}`,
-      (b) => stored[storedKeyOf(b)],
-    ),
+    planEntries(planner, device, entries, bound, stored),
   );
   for (const [i, b] of bound.entries())
     await applyMessage(client, b, plans[i], { read: stored, key: storedKeyOf(b) });
