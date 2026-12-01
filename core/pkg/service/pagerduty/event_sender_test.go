@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -25,11 +26,14 @@ var _ = Describe("HTTPSender", func() {
 	var (
 		status   int
 		reply    string
+		length   string
+		hang     bool
 		received map[string]any
 		sender   pd.HTTPSender
 	)
 	BeforeEach(func() {
-		status, reply, received = http.StatusAccepted, "", nil
+		status, reply, length, received = http.StatusAccepted, "", "", nil
+		hang = false
 		srv := httptest.NewServer(http.HandlerFunc(
 			func(w http.ResponseWriter, r *http.Request) {
 				defer GinkgoRecover()
@@ -37,6 +41,13 @@ var _ = Describe("HTTPSender", func() {
 				Expect(r.Header.Get("Content-Type")).To(Equal("application/json"))
 				body := MustSucceed(io.ReadAll(r.Body))
 				Expect(json.Unmarshal(body, &received)).To(Succeed())
+				if hang {
+					<-r.Context().Done()
+					return
+				}
+				if length != "" {
+					w.Header().Set("Content-Length", length)
+				}
 				w.WriteHeader(status)
 				MustSucceed(w.Write([]byte(reply)))
 			},
@@ -115,17 +126,86 @@ var _ = Describe("HTTPSender", func() {
 	})
 
 	It(
-		"Should return the status and body when PagerDuty rejects the event",
+		"Should return the reason when PagerDuty rejects the event",
 		func(ctx SpecContext) {
 			status = http.StatusBadRequest
-			reply = `{"status":"invalid event","errors":["bad routing key"]}`
+			reply = `{"status":"invalid event","message":"Event object is invalid","errors":["bad routing key"]}`
 			Expect(
 				sender.SendEvent(ctx, pd.Event{RoutingKey: "rk", Action: "trigger"}),
 			).
 				Error().
 				To(MatchError(
-					`PagerDuty returned status 400: {"status":"invalid event","errors":["bad routing key"]}`,
+					"PagerDuty rejected the event with status 400: invalid event: " +
+						"Event object is invalid: bad routing key",
 				))
 		},
 	)
+
+	It(
+		"Should return the raw body when a rejection is not JSON",
+		func(ctx SpecContext) {
+			status = http.StatusBadGateway
+			reply = "upstream down"
+			Expect(
+				sender.SendEvent(ctx, pd.Event{RoutingKey: "rk", Action: "trigger"}),
+			).
+				Error().
+				To(MatchError(
+					"PagerDuty rejected the event with status 502: upstream down",
+				))
+		},
+	)
+
+	It(
+		"Should return an error when PagerDuty does not answer in time",
+		func(ctx SpecContext) {
+			hang = true
+			sender.Client.Timeout = 50 * time.Millisecond
+			Expect(
+				sender.SendEvent(ctx, pd.Event{RoutingKey: "rk", Action: "trigger"}),
+			).
+				Error().
+				To(MatchError(ContainSubstring("Client.Timeout exceeded")))
+		},
+	)
+
+	It("Should return an error when the response is not JSON", func(ctx SpecContext) {
+		reply = "not json"
+		Expect(sender.SendEvent(ctx, pd.Event{RoutingKey: "rk", Action: "trigger"})).
+			Error().To(MatchError(ContainSubstring("invalid character 'o'")))
+	})
+
+	It(
+		"Should return an error when the response body ends early",
+		func(ctx SpecContext) {
+			reply, length = `{"status":`, "100"
+			Expect(
+				sender.SendEvent(ctx, pd.Event{RoutingKey: "rk", Action: "trigger"}),
+			).
+				Error().
+				To(MatchError(ContainSubstring("unexpected EOF")))
+		},
+	)
+
+	It("Should return an error when the event does not encode", func(ctx SpecContext) {
+		Expect(sender.SendEvent(ctx, pd.Event{
+			RoutingKey: "rk",
+			Action:     "trigger",
+			Payload:    &pd.Payload{Details: make(chan int)},
+		})).Error().To(MatchError(ContainSubstring("unsupported type: chan int")))
+	})
+
+	It("Should return an error when the URL is invalid", func(ctx SpecContext) {
+		sender.URL = "://events"
+		Expect(sender.SendEvent(ctx, pd.Event{RoutingKey: "rk", Action: "trigger"})).
+			Error().To(MatchError(ContainSubstring("missing protocol scheme")))
+	})
+
+	It("Should return an error when PagerDuty is unreachable", func(ctx SpecContext) {
+		closed := httptest.NewServer(http.NotFoundHandler())
+		closed.Close()
+		sender.URL = closed.URL
+		Expect(sender.SendEvent(ctx, pd.Event{RoutingKey: "rk", Action: "trigger"})).
+			Error().To(MatchError(ContainSubstring("connection refused")))
+	})
 })

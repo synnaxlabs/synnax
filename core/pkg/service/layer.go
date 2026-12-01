@@ -1342,7 +1342,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Secret:          l.Secret,
 		Sender: pdruntime.HTTPSender{
 			URL:    pdruntime.EventsURL,
-			Client: nethttp.DefaultClient,
+			Client: &nethttp.Client{Timeout: 30 * time.Second},
 		},
 	})
 	if !ok(err, nil) {

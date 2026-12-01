@@ -15,6 +15,8 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
+	"strings"
 
 	"github.com/synnaxlabs/x/errors"
 )
@@ -66,8 +68,8 @@ type HTTPSender struct {
 
 var _ EventSender = HTTPSender{}
 
-// SendEvent posts event to URL. It returns an error with the status code and the
-// response body when the API does not accept the event.
+// SendEvent posts event to URL. It returns an error with the status code and the reason
+// that the API gives when it does not accept the event.
 func (s HTTPSender) SendEvent(
 	ctx context.Context,
 	event Event,
@@ -92,20 +94,34 @@ func (s HTTPSender) SendEvent(
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, res.Body.Close()) }()
-	resBody, err := io.ReadAll(res.Body)
+	resBody, err := io.ReadAll(io.LimitReader(res.Body, maxResponseSize))
 	if err != nil {
 		return nil, err
 	}
-	if res.StatusCode != http.StatusAccepted {
-		return nil, errors.Newf(
-			"PagerDuty returned status %d: %s",
-			res.StatusCode,
-			resBody,
-		)
-	}
 	var resp Response
-	if err = json.Unmarshal(resBody, &resp); err != nil {
-		return nil, err
+	decodeErr := json.Unmarshal(resBody, &resp)
+	if res.StatusCode != http.StatusAccepted {
+		return nil, rejectionError(res.StatusCode, resp, resBody, decodeErr)
+	}
+	if decodeErr != nil {
+		return nil, decodeErr
 	}
 	return &resp, nil
+}
+
+// maxResponseSize bounds how much of a response SendEvent reads.
+const maxResponseSize = 4096
+
+func rejectionError(code int, resp Response, body []byte, decodeErr error) error {
+	reason := strings.Join(
+		slices.DeleteFunc(
+			[]string{resp.Status, resp.Message, strings.Join(resp.Errors, ", ")},
+			func(s string) bool { return s == "" },
+		),
+		": ",
+	)
+	if decodeErr != nil || reason == "" {
+		reason = string(body)
+	}
+	return errors.Newf("PagerDuty rejected the event with status %d: %s", code, reason)
 }

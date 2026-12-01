@@ -109,6 +109,18 @@ var _ = Describe("Factory", func() {
 			})).Error().To(MatchError(ContainSubstring("status")))
 		})
 
+		It("Should fail when an HTTP sender has no URL or client", func() {
+			Expect(pd.NewFactory(pd.FactoryConfig{
+				DB:     db,
+				Status: statusSvc,
+				Secret: secretSvc,
+				Sender: pd.HTTPSender{},
+			})).Error().To(And(
+				MatchError(ContainSubstring("sender.url")),
+				MatchError(ContainSubstring("sender.client")),
+			))
+		})
+
 		It("Should fail when Sender is nil", func() {
 			Expect(pd.NewFactory(pd.FactoryConfig{
 				DB:     db,
