@@ -195,6 +195,10 @@ var _ = DescribeTable("Crash harness",
 		crash.R1, "durable commit 1 is missing"),
 	Entry("Durable, NewCorruption: R1", crash.Durable, crash.NewCorruption, uint64(0),
 		crash.R1, "durable commit 1 is missing"),
+	Entry("Durable, OneTimeReadFaults: R1", crash.Durable, crash.OneTimeReadFaults,
+		uint64(0), crash.R1, "durable commit 1 is missing"),
+	Entry("Durable, RepeatedReadFaults: R1", crash.Durable, crash.RepeatedReadFaults,
+		uint64(0), crash.R1, "durable commit 1 is missing"),
 	// A channel directory that a crash left with no meta file stops the open of the
 	// whole database.
 	Entry("Durable, Partial: R4", crash.Durable, crash.Partial, uint64(0), crash.R4,
@@ -205,15 +209,6 @@ var _ = DescribeTable("Crash harness",
 		"data_type: required"),
 	Entry("Visible, Mixed: R4", crash.Visible, crash.Mixed, uint64(0), crash.R4,
 		"data_type: required"),
-	// One bad read of a meta file stops the open: no checksum, and no second read.
-	Entry("Durable, OneTimeReadFaults: R4", crash.Durable, crash.OneTimeReadFaults,
-		uint64(0), crash.R4, "error decoding meta"),
-	Entry("Visible, OneTimeReadFaults: R4", crash.Visible, crash.OneTimeReadFaults,
-		uint64(0), crash.R4, "error decoding meta"),
-	Entry("Durable, RepeatedReadFaults: R4", crash.Durable, crash.RepeatedReadFaults,
-		uint64(0), crash.R4, "error decoding meta"),
-	Entry("Visible, RepeatedReadFaults: R4", crash.Visible, crash.RepeatedReadFaults,
-		uint64(0), crash.R4, "error decoding meta"),
 )
 
 // With the directory changes in order, as ext4, XFS, APFS, and NTFS journals keep them,
@@ -238,9 +233,9 @@ var _ = DescribeTable("Crash harness, ordered entries",
 	Entry("Visible, Partial: R4", crash.Visible, crash.Partial, crash.R4,
 		"data_type: required"),
 	Entry("Durable, Mixed: R4", crash.Durable, crash.Mixed, crash.R4,
-		"error decoding meta"),
+		"data_type: required"),
 	Entry("Visible, Mixed: R4", crash.Visible, crash.Mixed, crash.R4,
-		"error decoding meta"),
+		"data_type: required"),
 )
 
 // Each entry holds only because Cesium syncs nothing: each crash image is empty, so the
@@ -252,6 +247,17 @@ var _ = DescribeTable("Crash harness, holding",
 	},
 	Entry("Visible, Strict", crash.Visible, crash.Strict, uint64(0)),
 	Entry("Visible, FullDisk", crash.Visible, crash.FullDisk, uint64(0)),
+)
+
+// A recovery opens an empty crash image and reads no file, so a profile of read faults
+// fires none.
+var _ = DescribeTable("Crash harness, no read",
+	func(ctx SpecContext, profile crash.Profile) {
+		Expect(run(ctx, crash.Visible, profile, 0, false)).
+			To(MatchError(ContainSubstring("no fault of the profile fired")))
+	},
+	Entry("Visible, OneTimeReadFaults", crash.OneTimeReadFaults),
+	Entry("Visible, RepeatedReadFaults", crash.RepeatedReadFaults),
 )
 
 var _ = Describe("Crash adapter", func() {
