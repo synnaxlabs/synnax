@@ -321,12 +321,14 @@ Read struct {
     }
     index    channel.Key {
         @doc value         "is the index channel of the channel."
+        @ref direction     write
         @ref kind          use
         @ref on_delete     restrict
         @validate required
     }
     channel  channel.Key {
         @doc value         "is the channel that holds the samples of the value."
+        @ref direction     write
         @ref kind          use
         @ref on_delete     restrict
         @validate required
@@ -344,6 +346,7 @@ Write struct {
         @doc value         """
             is the channel whose commands write tasks send to the value.
         """
+        @ref direction     read
         @ref kind          use
         @ref on_delete     restrict
         @validate required
