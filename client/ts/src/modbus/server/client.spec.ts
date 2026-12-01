@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeStamp, uuid } from "@synnaxlabs/x";
+import { sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
@@ -60,6 +60,24 @@ describe("Modbus server", async () => {
         },
       ]);
       expect(servers.map((s) => s.name)).toEqual(["A", "B"]);
+    });
+
+    it("should apply a dispatch sent right after the create", async () => {
+      const key = uuid.create();
+      const created = client.modbus.servers.create(
+        {
+          key,
+          rack: rack.key,
+          name: "PLC",
+          connection: { transport: "tcp", address: ADDRESS },
+        },
+        { onOptimistic: async () => await sleep.sleep(TimeSpan.milliseconds(50)) },
+      );
+      const renamed = client.modbus.servers.dispatch(key, rename("Right after"));
+      await created;
+      await renamed;
+      const retrieved = await client.modbus.servers.retrieve({ key });
+      expect(retrieved.name).toBe("Right after");
     });
 
     it("should throw a ValidationError for a missing rack", async () => {
@@ -145,6 +163,37 @@ describe("Modbus server", async () => {
           return query.isLive(cached) ? cached.status?.message : undefined;
         })
         .toBe("Server connected");
+    });
+
+    it("should include the statuses of a filtered list", async () => {
+      const s = await create();
+      const servers = await client.modbus.servers.retrieve({
+        rack: rack.key,
+        includeStatus: true,
+      });
+      const listed = servers.find(({ key }) => key === s.key);
+      expect(listed?.status?.owner).toEqual(modbus.server.resourceID(s.key));
+    });
+
+    it("should update the status of a server in a watched list", async () => {
+      const s = await create();
+      const list = client.modbus.servers.watch({ rack: rack.key, includeStatus: true });
+      onTestFinished(list.onChange(() => {}));
+      await list.retrieve();
+      await client.statuses.set({
+        owner: modbus.server.resourceID(s.key),
+        name: s.name,
+        variant: "warning",
+        message: "Listed server degraded",
+        time: TimeStamp.now(),
+        details: { rack: rack.key, server: s.key, connected: false },
+      });
+      await expect
+        .poll(
+          () =>
+            list.getCached()?.records.find(({ key }) => key === s.key)?.status?.message,
+        )
+        .toBe("Listed server degraded");
     });
 
     it("should filter servers by rack", async () => {

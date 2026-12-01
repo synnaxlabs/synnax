@@ -74,6 +74,9 @@ type (
 	CreateRequest struct {
 		// Servers are the servers to store. A nil key mints a new one.
 		Servers []server.Server `json:"servers" msgpack:"servers"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
 	}
 	// CreateResponse carries the created servers with their keys.
 	CreateResponse struct {
@@ -88,7 +91,7 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.cfg.Server.NewWriter(tx)
+	w := s.cfg.Server.NewWriter(tx).WithDispatchKey(req.DispatchKey)
 	for i := range req.Servers {
 		req.Servers[i].Status = nil
 		if err := w.Create(ctx, &req.Servers[i]); err != nil {
