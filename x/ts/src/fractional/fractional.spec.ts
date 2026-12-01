@@ -63,6 +63,8 @@ describe("fractional", () => {
       [null, "a0", 3, ["Zx", "Zy", "Zz"]],
       ["a0", "a1", 5, ["a08", "a0G", "a0V", "a0d", "a0l"]],
       ["a0", "a1", 0, []],
+      // Matches the package: the recursion does not swap reversed bounds.
+      ["a1", "a0", 3, ["a0l", "a0V", "a0G"]],
     ])("should generate keys between %s and %s", (a, b, n, expected) => {
       expect(fractional.keysBetween(a, b, n)).toEqual(expected);
     });
