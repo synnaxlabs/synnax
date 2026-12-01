@@ -1213,12 +1213,10 @@ EdgeLabel struct {
 
 EdgeLabelPosition struct {
     along float64 {
-        @doc value    """
+        @doc value """
             is where the copy sits along the edge, from 0 at the source to 1 at the
             target.
         """
-        @validate max 1
-        @validate min 0
     }
     below bool = false {
         @doc value """
