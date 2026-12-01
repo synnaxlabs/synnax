@@ -23,6 +23,8 @@ const HIT_SIZE = 10;
 export interface HitBoxesParams {
   /** drawing is the group that holds the shapes, or null before it mounts. */
   drawing: Element | null;
+  /** paints are the paints on the drawing, which can hide or show a shape. */
+  paints: Schematic.Node.Custom.Paint[];
   /** wrapper is the element that pans and zooms the drawing and the boxes. */
   wrapper: RefObject<HTMLElement | null>;
   zoom: number;
@@ -46,10 +48,11 @@ export interface HitBoxes {
 
 /**
  * useHitBoxes gives each shape too small to point at a box that picks it. The boxes
- * draw again only for a new drawing, a resize, or the end of a zoom.
+ * draw again only for a new drawing, new paints, a resize, or the end of a zoom.
  */
 export const useHitBoxes = ({
   drawing,
+  paints,
   wrapper,
   zoom,
   focused,
@@ -79,8 +82,7 @@ export const useHitBoxes = ({
       boxes.children[i]?.classList.toggle(BOX_FOCUSED_CLASS, inFocus.has(el)),
     );
   };
-  // The boxes zoom and pan with the drawing, so only a new drawing or the end of a zoom
-  // draws them again.
+  // The boxes zoom and pan with the drawing, so a pan never draws them again.
   useEffect(() => {
     const boxes = ref.current;
     const zoomed = wrapper.current;
@@ -121,7 +123,7 @@ export const useHitBoxes = ({
       boxes.replaceChildren();
       boxedRef.current = [];
     };
-  }, [drawing]);
+  }, [drawing, paints]);
   useEffect(markFocus, [drawing, focused]);
   const style = {
     "--console-symbol-editor-hit-size": `${HIT_SIZE}px`,

@@ -140,13 +140,22 @@ interface DrawingProps {
   value: Schematic.Node.Custom.StateValues;
   nodeColor: color.Crude;
   onMount: (drawing: SVGGElement) => void;
+  /** onPaint receives the paints on the drawing each time they change. */
+  onPaint: (paints: Schematic.Node.Custom.Paint[]) => void;
 }
 
 // Drawing renders inside the preview's theme provider, so its paints band in the
 // preview theme.
-const Drawing = ({ spec, value, nodeColor, onMount }: DrawingProps): ReactElement => {
+const Drawing = ({
+  spec,
+  value,
+  nodeColor,
+  onMount,
+  onPaint,
+}: DrawingProps): ReactElement => {
   const paints = Schematic.Node.Custom.usePaints(spec, value, { nodeColor });
   const setDrawing = Schematic.Node.Custom.useRender({ spec, paints, onMount });
+  useEffect(() => onPaint(paints), [paints]);
   return <g ref={setDrawing} />;
 };
 
@@ -266,8 +275,10 @@ export const Preview = ({
 
   // The hovered shapes, else the selected shapes, dim the shapes outside them.
   const focused = hovered !== "" ? hovered : selected;
+  const [paints, setPaints] = useState<Schematic.Node.Custom.Paint[]>([]);
   const { layer, shapeAt } = useHitBoxes({
     drawing: drawingEl,
+    paints,
     wrapper: svgWrapperRef,
     zoom: viewport.zoom,
     focused,
@@ -534,6 +545,7 @@ export const Preview = ({
                       value={value}
                       nodeColor={nodeColor}
                       onMount={onMount}
+                      onPaint={setPaints}
                     />
                   </svg>
                 )}

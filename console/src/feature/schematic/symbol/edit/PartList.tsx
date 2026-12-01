@@ -41,6 +41,9 @@ const path = Schematic.Symbol.formPath;
 
 const WHOLE_DRAWING = "whole-drawing";
 
+// Shift, and Cmd or Ctrl, add to the selection of the tree or take from it.
+const ADDITIVE_TRIGGERS: Triggers.Trigger[] = [["Shift"], ["Control"]];
+
 // Tree keys are DOM ids. A selector can hold spaces, so the key encodes it.
 const shapeKey = (part: string, entry: Spec.Shape): string =>
   `${part}:${encodeURIComponent(entry.selector)}`;
@@ -343,6 +346,7 @@ export const PartList = ({
               .map(([k]) => k),
           ];
 
+  const additive = Triggers.useHeldRef({ triggers: ADDITIVE_TRIGGERS, loose: true });
   const tree = Tree.use({
     nodes,
     expanded,
@@ -353,7 +357,13 @@ export const PartList = ({
       // The whole drawing is no part, so picking it clears the others.
       if (keys.includes(WHOLE_DRAWING) && !selected.includes(WHOLE_DRAWING))
         return onSelect({ parts: [], shapes: [] });
-      onSelect(membersOf(keys.filter((k) => k !== WHOLE_DRAWING)));
+      const picked = membersOf(keys.filter((k) => k !== WHOLE_DRAWING));
+      if (!additive.current.held) return onSelect(picked);
+      // An added item keeps the selected shapes that the tree does not list, such as a
+      // shape of no part or of a closed part.
+      const listed = new Set([...shapes.values()].map((s) => s.entry.selector));
+      const unlisted = members?.shapes.filter((s) => !listed.has(s)) ?? [];
+      onSelect({ ...picked, shapes: [...picked.shapes, ...unlisted] });
     },
   });
 

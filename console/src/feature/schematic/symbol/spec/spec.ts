@@ -11,6 +11,8 @@ import type { schematic } from "@synnaxlabs/client";
 import { Schematic } from "@synnaxlabs/pluto";
 import { deep, id } from "@synnaxlabs/x";
 
+import { isKind } from "@/feature/schematic/symbol/spec/shapes";
+
 type Spec = schematic.symbol.Spec;
 type Look = schematic.symbol.Look;
 
@@ -323,10 +325,34 @@ export const removeCommand = (spec: Spec, command: string): [Spec, Removed] => {
   return [next, { looks: [], commands: [], interactions }];
 };
 
-const reads = (v: Look["fill"] | Look["motion"], state: string): boolean =>
-  v != null && "state" in v && v.state === state;
+const readOf = (v: Look["fill"] | Look["motion"]): string | undefined =>
+  v != null && "state" in v ? v.state : undefined;
 
 const READERS = ["fill", "stroke", "motion"] as const;
+
+// withoutStates returns looks without the uses of each state that gone picks, and the
+// keys of the looks that change. A look on such a state goes. A fill, stroke, or motion
+// that reads one goes from its look, and the look goes when it then sets nothing.
+const withoutStates = (
+  looks: Look[],
+  gone: (state: string) => boolean,
+): [Look[], string[]] => {
+  const changed: string[] = [];
+  const kept = looks.flatMap((l): Look[] => {
+    const on = l.when != null && gone(l.when.state);
+    const read = READERS.filter((f) => {
+      const state = readOf(l[f]);
+      return state != null && gone(state);
+    });
+    if (!on && read.length === 0) return [l];
+    changed.push(l.key);
+    if (on) return [];
+    const next = { ...l };
+    for (const f of read) next[f] = undefined;
+    return setsNothing(next) ? [] : [next];
+  });
+  return [kept, changed];
+};
 
 /**
  * @returns spec without state and its uses, and what goes with it. A look on the state
@@ -334,16 +360,7 @@ const READERS = ["fill", "stroke", "motion"] as const;
  * when it then sets nothing. The commands on the state go, with their clicks.
  */
 export const removeState = (spec: Spec, state: string): [Spec, Removed] => {
-  const changed: string[] = [];
-  const looks = spec.looks.flatMap((l): Look[] => {
-    const read = READERS.filter((f) => reads(l[f], state));
-    if (l.when?.state !== state && read.length === 0) return [l];
-    changed.push(l.key);
-    if (l.when?.state === state) return [];
-    const next = { ...l };
-    for (const f of read) next[f] = undefined;
-    return setsNothing(next) ? [] : [next];
-  });
+  const [looks, changed] = withoutStates(spec.looks, (s) => s === state);
   const commands = spec.commands.filter((c) => c.state === state).map((c) => c.key);
   const [next, interactions] = withoutCommands(
     { ...spec, states: spec.states.filter((s) => s.key !== state), looks },
@@ -433,7 +450,8 @@ export interface Members {
 
 /**
  * @returns spec in which part takes the shapes of members. Each other part of members
- * gives part all its shapes, then goes with its looks and clicks.
+ * gives part all its shapes, then goes with its looks and clicks. A shape in a group of
+ * another part leaves the other shapes of the group in that part.
  */
 export const moveInto = (
   spec: Spec,
@@ -463,23 +481,33 @@ export const moveInto = (
   return from.reduce((next, p) => removePart(next, p.key), moved);
 };
 
-/** @returns spec in which no part holds the shapes of selectors. */
+/**
+ * @returns spec in which no part holds the shapes of selectors. A shape in a group of a
+ * part leaves the other shapes of the group in the part.
+ */
 export const release = (spec: Spec, selectors: string[]): Spec =>
   selectors.reduce((next, s) => {
     const held = owner(next, s);
     return held == null ? next : { ...next, parts: toggleSelector(next, held.key, s) };
   }, spec);
 
-/** @returns spec in which each of parts has copies of looks, and none of its own. */
-export const pasteLooks = (spec: Spec, looks: Look[], parts: string[]): Spec => ({
-  ...spec,
-  looks: [
-    ...spec.looks.filter((l) => l.part == null || !parts.includes(l.part)),
-    ...parts.flatMap((part) =>
-      looks.map((l) => ({ ...l, key: `look-${id.create()}`, part })),
-    ),
-  ],
-});
+/**
+ * @returns spec in which each of parts has copies of looks, and none of its own. The
+ * copies drop the uses of each state that spec lacks, as {@link removeState} does.
+ */
+export const pasteLooks = (spec: Spec, looks: Look[], parts: string[]): Spec => {
+  const states = new Set(spec.states.map((s) => s.key));
+  const [valid] = withoutStates(looks, (s) => !states.has(s));
+  return {
+    ...spec,
+    looks: [
+      ...spec.looks.filter((l) => l.part == null || !parts.includes(l.part)),
+      ...parts.flatMap((part) =>
+        valid.map((l) => ({ ...l, key: `look-${id.create()}`, part })),
+      ),
+    ],
+  };
+};
 
 // holds returns whether every shape of inner sits inside a shape of outer.
 const holds = (doc: Document, outer: string, inner: string): boolean => {
@@ -490,13 +518,6 @@ const holds = (doc: Document, outer: string, inner: string): boolean => {
     shapes.every((s) => groups.some((g) => g !== s && g.contains(s)))
   );
 };
-
-const holderOf = (
-  doc: Document,
-  parts: schematic.symbol.Part[],
-  selector: string,
-): schematic.symbol.Part | undefined =>
-  parts.find((p) => p.selectors.some((s) => holds(doc, s, selector)));
 
 /**
  * @returns the nearest group around every shape of selectors, in a copy of the drawing
@@ -524,36 +545,60 @@ export const parentGroup = (
   return null;
 };
 
+// expose returns parts in which the part that holds the shape of selector through a
+// group around it holds the shape itself. Each group from the one that the part holds
+// down to the parent of the shape gives way to its children, so the other shapes stay
+// in the part. A group paints each shape inside it, so a child that is no shape or
+// group gives way to the shapes inside it.
+const expose = (
+  doc: Document,
+  parts: schematic.symbol.Part[],
+  selector: string,
+): schematic.symbol.Part[] => {
+  const shape = doc.querySelector(selector);
+  const held = shape == null ? undefined : holding(parts, shape);
+  const group = held == null ? null : shape?.parentElement?.closest(held.selector);
+  if (shape == null || held == null || group == null) return parts;
+  const children = (el: Element): string[] =>
+    [...el.children].flatMap((c) => {
+      if (c === shape) return [selector];
+      if (c.contains(shape)) return children(c);
+      const shapes = isKind(c.localName) ? [c] : Schematic.Node.Region.allGraphics(c);
+      return shapes.map((s) => Schematic.Node.Region.nameOf(s));
+    });
+  const exposed = children(group);
+  return parts.map((p) =>
+    p.key === held.part.key
+      ? {
+          ...p,
+          selectors: p.selectors.flatMap((s) => (s === held.selector ? exposed : [s])),
+        }
+      : p,
+  );
+};
+
 // toggleSelector returns parts in which part selects selector, or drops it when it
 // already did. Every part drops the shapes inside it, and the other parts drop it. A
-// shape in a group of part takes the group out, and one in a group of another part does
-// nothing.
+// shape in a group of a part first comes out of the group, as expose takes it.
 const toggleSelector = (
   spec: Pick<Spec, "drawing" | "parts">,
   part: string,
   selector: string,
 ): schematic.symbol.Part[] => {
-  const target = spec.parts.find((p) => p.key === part);
-  if (target == null) return spec.parts;
   const doc = new DOMParser().parseFromString(spec.drawing.markup, "image/svg+xml");
+  const parts = expose(doc, spec.parts, selector);
+  const target = parts.find((p) => p.key === part);
+  if (target == null) return spec.parts;
   const covered = (s: string): boolean => s === selector || holds(doc, selector, s);
+  const rest = parts.map((p) => ({
+    ...p,
+    selectors: p.selectors.filter((s) => !covered(s)),
+  }));
   // The spans of a text are part of its shape, so a part that holds one holds the text.
   const text = doc.querySelector(selector)?.tagName === "text";
   if (text ? target.selectors.some(covered) : target.selectors.includes(selector))
-    return spec.parts.map((p) => ({
-      ...p,
-      selectors: p.selectors.filter((s) => !covered(s)),
-    }));
-  const around = target.selectors.filter((s) => holds(doc, s, selector));
-  if (around.length > 0)
-    return spec.parts.map((p) =>
-      p.key === part
-        ? { ...p, selectors: p.selectors.filter((s) => !around.includes(s)) }
-        : p,
-    );
-  if (holderOf(doc, spec.parts, selector) != null) return spec.parts;
-  return spec.parts.map((p) => {
-    const rest = p.selectors.filter((s) => !covered(s));
-    return { ...p, selectors: p.key === part ? [...rest, selector] : rest };
-  });
+    return rest;
+  return rest.map((p) =>
+    p.key === part ? { ...p, selectors: [...p.selectors, selector] } : p,
+  );
 };

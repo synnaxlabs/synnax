@@ -30,6 +30,7 @@ import {
   getOverlayHandles,
   getPaintDialog,
   getPaintHex,
+  getPreviewHitBoxes,
   getPreviewShape,
   getPreviewTransformWrapper,
   getStateStrip,
@@ -2646,6 +2647,38 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       ).toBeNull();
       fireEvent.click(findButton("Save"));
       await waitFor(async () => expect(await savedParts(symbol.key)).toEqual([BODY]));
+    });
+
+    it("redraws the box of a small shape that a value hides or shows", async () => {
+      await openPainted({
+        drawing: {
+          type: "svg",
+          markup:
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">' +
+            '<rect id="a" width="100" height="100"/>' +
+            '<circle id="dot" cx="50" cy="50" r="0.5"/></svg>',
+        },
+        parts: [BODY, { key: "dot", name: "Dot", selectors: ["#dot"] }],
+        states: [createState()],
+        looks: [{ key: "hide", part: "dot", when: atActive, hidden: true }],
+      });
+      await waitFor(() => expect(getPreviewHitBoxes()).toHaveLength(1));
+      await pickValue("Active");
+      await waitFor(() => expect(getPreviewHitBoxes()).toHaveLength(0));
+      await pickValue("Base");
+      await waitFor(() => expect(getPreviewHitBoxes()).toHaveLength(1));
+    });
+
+    it("keeps a shape of no part when Control adds a part in the tree", async () => {
+      await openPainted({
+        drawing: { type: "svg", markup: TWO_RECTS },
+        parts: [BODY, { key: "lamp", name: "Lamp", selectors: [] }],
+      });
+      await clickShape("#b");
+      await expectHeading("B");
+      withControlHeld(() => fireEvent.click(getTreeItem("Lamp")));
+      expect(await expectHeading("1 part, 1 shape")).toBeDefined();
+      expect(within(getInspector()).getByText("Lamp, no part")).toBeDefined();
     });
 
     it("closes at once on Cancel when shapes were only selected", async () => {

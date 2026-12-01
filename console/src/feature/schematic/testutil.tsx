@@ -320,6 +320,10 @@ export const getPreviewShape = <E extends Element = Element>(selector: string): 
   return shape;
 };
 
+/** Returns the boxes that pick the small shapes of the symbol-edit preview. */
+export const getPreviewHitBoxes = (): HTMLElement[] =>
+  Array.from(document.querySelectorAll<HTMLElement>(".console-symbol-editor__hit-box"));
+
 /** The prompt text of the symbol-edit modal's initial SVG file-drop stage. */
 export const SYMBOL_FILE_DROP_PROMPT =
   "Drop an SVG file here, or choose one from your computer.";
