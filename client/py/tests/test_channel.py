@@ -1120,6 +1120,23 @@ class TestChannelGroup:
         client.channels.set_group(ch.key)
         assert client.channels.retrieve(ch.key).group is None
 
+    def test_retrieve_by_path(self, client: sy.Synnax) -> None:
+        """Should retrieve a channel by a path as a value, a list, or a where line."""
+        g = client.groups.create(channel_name(), scope="channel")
+        ch = client.channels.create(
+            name=channel_name(),
+            data_type=sy.DataType.FLOAT32,
+            virtual=True,
+            group=g.key,
+        )
+        path = f"{g.name}.{ch.name}"
+        for got in (
+            client.channels.retrieve(path=path),
+            client.channels.retrieve(path=[path]),
+            client.channels.retrieve(and_=[{"path": path}]),
+        ):
+            assert [c.key for c in got] == [ch.key]
+
 
 @pytest.mark.channel
 class TestChannelUses:

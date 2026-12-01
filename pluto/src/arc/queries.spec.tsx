@@ -10,6 +10,7 @@
 import { arc, query, status, task } from "@synnaxlabs/client";
 import {
   createTestClient,
+  expectLive,
   spyOnSend,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
@@ -752,12 +753,12 @@ describe("Arc queries", () => {
         })
         .toBe(true);
       await editProgram(a.key);
-      await expect
-        .poll(() => {
-          const cached = client.arcs.task.watch(a.key).getCached();
-          return query.isLive(cached) && cached?.configHash !== tsk.configHash;
-        })
-        .toBe(true);
+      // The Core debounces the config rewrite by 500 ms, so it can arrive after the 1 s
+      // default timeout of expect.poll.
+      await waitFor(() => {
+        const cached = expectLive(client.arcs.task.watch(a.key).getCached());
+        expect(cached?.configHash).not.toBe(tsk.configHash);
+      });
       expect(result.current).toBe(false);
       expect(renders).toBe(settled);
     });

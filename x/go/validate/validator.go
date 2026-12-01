@@ -13,6 +13,7 @@
 package validate
 
 import (
+	"fmt"
 	"reflect"
 	"strconv"
 	"unicode/utf8"
@@ -52,6 +53,23 @@ func (ruleError) Is(target error) bool { return target == ErrValidation }
 // Errorf returns a validation error whose message is the formatted text alone.
 func Errorf(format string, args ...any) error {
 	return ruleError{errors.Newf(format, args...)}
+}
+
+// causedError is an error with its own message over a cause that errors.As reaches and
+// errors.Is does not, so no sentinel of the cause decides how a codec encodes it.
+type causedError struct {
+	msg   string
+	cause error
+}
+
+func (e causedError) Error() string { return e.msg }
+
+func (e causedError) As(target any) bool { return errors.As(e.cause, target) }
+
+// WithCause returns a validation error whose message is the formatted text alone.
+// errors.As finds cause through it, and errors.Is does not.
+func WithCause(cause error, format string, args ...any) error {
+	return ruleError{causedError{msg: fmt.Sprintf(format, args...), cause: cause}}
 }
 
 // Ternary adds the error with the given message to the validator if the condition is
