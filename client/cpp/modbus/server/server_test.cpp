@@ -119,4 +119,22 @@ TEST(Server, RoundTrips) {
     ASSERT_EQ(std::get<BitWriteValue>(write.value).bit, 3);
     ASSERT_EQ(parsed.writes.at(0).channel, 5);
 }
+
+/// @brief it should reject two writes that bind the same channel.
+TEST(Server, RejectsDuplicateWriteChannel) {
+    x::json::Parser parser(valid_server());
+    auto server = Server::parse(parser);
+    ASSERT_NIL(parser.error());
+    HoldingRegisterWriteLocation first;
+    first.address = 1;
+    HoldingRegisterWriteLocation second;
+    second.address = 2;
+    server.writes.push_back(Write{.location = first, .channel = 5});
+    server.writes.push_back(Write{.location = second, .channel = 5});
+    x::json::Parser round(server.to_json());
+    Server::parse(round);
+    ASSERT_EQ(round.errors->size(), 1);
+    ASSERT_EQ(round.errors->at(0)["path"], "writes.1.channel");
+    ASSERT_EQ(round.errors->at(0)["message"], "must be unique");
+}
 }

@@ -44,32 +44,12 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 // validate.ErrValidation when a secret with the key exists. The commit carries a create
 // action that holds the secret without its value.
 func (w Writer) Create(ctx context.Context, s *Secret, value []byte) error {
-	return w.write(ctx, s, value, true)
-}
-
-// Set creates the secret, or replaces the secret with the same key. It takes the same
-// arguments as Create. A replace must keep the source of the secret, and the rack of a
-// file secret that anything uses.
-func (w Writer) Set(ctx context.Context, s *Secret, value []byte) error {
-	return w.write(ctx, s, value, false)
-}
-
-func (w Writer) write(
-	ctx context.Context,
-	s *Secret,
-	value []byte,
-	exclusive bool,
-) error {
 	if err := validateSecret(*s, value); err != nil {
 		return err
 	}
 	base := s.Base()
 	if base.Key == uuid.Nil() {
 		base.Key = uuid.New()
-	} else if !exclusive {
-		if err := w.checkReplace(ctx, *s); err != nil {
-			return err
-		}
 	}
 	base.Updated = w.now()
 	s.SetBase(base)
@@ -77,11 +57,7 @@ func (w Writer) write(
 		stored.Value = w.aead.Seal(nil, nil, value, base.Key[:])
 		s.Variant = stored
 	}
-	q := w.table.NewCreate().Entry(s)
-	if exclusive {
-		q = q.Exclusive()
-	}
-	if err := q.Exec(ctx, w.tx); err != nil {
+	if err := w.table.NewCreate().Entry(s).Exclusive().Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	created := *s
@@ -91,39 +67,6 @@ func (w Writer) write(
 	}
 	w.dispatcher.Attach(w.tx, base.Key, NewCreateAction(CreatePayload{Secret: created}))
 	return nil
-}
-
-// checkReplace returns a validation error when s replaces a secret of another source,
-// and a gorp.RestrictError when it moves a file secret that anything uses to another
-// rack.
-func (w Writer) checkReplace(ctx context.Context, s Secret) error {
-	key := s.Base().Key
-	var prev []Secret
-	if err := w.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Secret](key)).
-		SkipMissingKeys().
-		Entries(&prev).
-		Exec(ctx, w.tx); err != nil {
-		return err
-	}
-	v := validate.New("secret")
-	for _, p := range prev {
-		v.Ternaryf(
-			"source",
-			p.Source() != s.Source(),
-			"cannot change from %s to %s",
-			p.Source(),
-			s.Source(),
-		)
-		prevFile, wasFile := p.Variant.(FileSecret)
-		file, isFile := s.Variant.(FileSecret)
-		if wasFile && isFile && prevFile.Rack != file.Rack {
-			if err := w.table.RestrictChange(ctx, w.tx, key, "rack"); err != nil {
-				return err
-			}
-		}
-	}
-	return v.Error()
 }
 
 // Apply applies the actions to the secret with the given key and attaches them to the

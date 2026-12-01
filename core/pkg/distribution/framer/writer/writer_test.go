@@ -769,8 +769,11 @@ var _ = Describe("Writer", func() {
 				}))
 				Expect(iter.SeekFirst()).To(BeTrue())
 				Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
-				Expect(iter.Value().Count()).To(Equal(1))
-				Expect(iter.Value().SeriesAt(0).Data).To(Equal(
+				fr := iter.Value()
+				Expect(fr.KeysSlice()).To(ConsistOf(idx.Key(), data.Key()))
+				values := fr.Get(data.Key()).Series
+				Expect(values).To(HaveLen(1))
+				Expect(values[0].Data).To(Equal(
 					telem.NewSeriesV[int16](1, 2, 3, 4, 5, 6).Data,
 				))
 				Expect(iter.Close()).To(Succeed())
