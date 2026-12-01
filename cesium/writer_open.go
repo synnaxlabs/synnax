@@ -254,8 +254,8 @@ func openDataWriters(
 	domainWriters map[ChannelKey]*idxWriter,
 ) error {
 	for _, key := range cfg.Channels {
-		u, ok := dbs.unary[key]
-		if !ok || u.Channel().IsIndex || u.Channel().Index == 0 {
+		u := dbs.unary[key]
+		if u.Channel().IsIndex {
 			continue
 		}
 		idxKey := u.Channel().Index

@@ -21,7 +21,6 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/channel"
-	"github.com/synnaxlabs/cesium/internal/resource"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
@@ -599,7 +598,7 @@ var _ = Describe("Delete", func() {
 							}))
 							Expect(
 								db.DeleteChannels([]cesium.ChannelKey{data2, data3}),
-							).To(MatchError(resource.ErrOpen))
+							).To(MatchError(cesium.ErrOpen))
 							Expect(w.Close()).To(Succeed())
 							expectKept(ctx, data2)
 							MustSucceed(db.RetrieveChannel(ctx, data3))
@@ -629,7 +628,7 @@ var _ = Describe("Delete", func() {
 							mustCommit(ctx, w)
 							Expect(db.DeleteChannels(
 								[]cesium.ChannelKey{index2, data2, data3},
-							)).To(MatchError(resource.ErrOpen))
+							)).To(MatchError(cesium.ErrOpen))
 							Expect(w.Close()).To(Succeed())
 							expectKept(ctx, data2)
 							fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data3))
