@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v6 holds the version 6 format of a panel, the latest one. The panel package
+// aliases its types, and migrations upgrade older stored panels to it.
 package v6
 
 import (

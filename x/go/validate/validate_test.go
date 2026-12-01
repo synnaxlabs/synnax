@@ -11,6 +11,7 @@ package validate_test
 
 import (
 	"encoding/base64"
+	"fmt"
 	"math"
 	"runtime"
 	"uuid"
@@ -28,6 +29,15 @@ type testZeroable struct {
 }
 
 func (t testZeroable) IsZero() bool { return t.value == 0 }
+
+var errHeld = errors.New("held")
+
+// heldError is a cause that wraps a sentinel, as a clash of a unique index does.
+type heldError struct{ entry int }
+
+func (e heldError) Error() string { return fmt.Sprintf("held by entry %d", e.entry) }
+
+func (heldError) Unwrap() error { return errHeld }
 
 var _ = Describe("Validate", func() {
 	var v *validate.Validator
@@ -147,6 +157,19 @@ var _ = Describe("Validate", func() {
 			Expect(err).To(MatchError(validate.ErrValidation))
 			Expect(errors.CheapIs(err, validate.ErrValidation)).To(BeTrue())
 		})
+
+		It("Should let errors.As and not errors.Is reach the cause of WithCause",
+			func() {
+				cause := heldError{entry: 7}
+				err := validate.WithCause(cause, "name %q taken", "pt")
+				Expect(err).To(MatchError(`name "pt" taken`))
+				Expect(err).To(MatchError(validate.ErrValidation))
+				Expect(err).ToNot(MatchError(errHeld))
+				pathed := validate.PathedError(err, "0", "name")
+				Expect(MustBeOk(errors.AsType[heldError](pathed))).To(Equal(cause))
+				Expect(pathed).To(MatchError(validate.ErrValidation))
+				Expect(pathed).ToNot(MatchError(errHeld))
+			})
 
 		It("Should mark the Ternaryf error as a validation error", func() {
 			v.Ternaryf("field", true, "wrong: %d", 1)

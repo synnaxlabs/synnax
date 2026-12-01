@@ -154,8 +154,8 @@ func (h *benchHarness) request(method string, params any) {
 }
 
 func isPublishDiagnostics(msg map[string]any) bool {
-	m, _ := msg["method"].(string)
-	return m == "textDocument/publishDiagnostics"
+	m, ok := msg["method"].(string)
+	return ok && m == "textDocument/publishDiagnostics"
 }
 
 // openDoc opens benchProgram and waits for the synchronous diagnostics publish.

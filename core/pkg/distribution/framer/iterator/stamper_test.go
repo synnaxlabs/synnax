@@ -259,6 +259,23 @@ var _ = Describe("Reduced time", func() {
 		Expect(timeOf(fr, index, reduced)).To(MatchSeriesData(expected))
 	})
 
+	It("Should send only the reduced samples of a requested index beside a raw key "+
+		"that it times", func(ctx SpecContext) {
+		dist := testutil.NewNode(ctx)
+		index, data := createIndexed(ctx, dist, telem.StringT, telem.Float32T)
+		write(ctx, dist, index, data, 100)
+		text, number := data[0], data[1]
+		keys := channel.Keys{index.Key(), text.Key(), number.Key()}
+		fr := read(ctx, dist, keys, limit)
+		Expect(fr.Get(text.Key()).Series[0].Len()).To(Equal(int64(100)))
+		stamps := fr.Get(index.Key()).Series
+		Expect(stamps).To(HaveLen(1))
+		expected := read(ctx, dist, channel.Keys{index.Key()}, limit).SeriesAt(0)
+		Expect(stamps[0]).To(MatchSeriesData(expected))
+		Expect(stamps[0].AlignmentBounds()).To(Equal(expected.AlignmentBounds()))
+		Expect(stamps[0].Multiple()).To(Equal(expected.Multiple()))
+	})
+
 	It("Should keep the group size of a limited read's time across a seek", func(
 		ctx SpecContext,
 	) {

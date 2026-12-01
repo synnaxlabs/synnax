@@ -410,7 +410,6 @@ var _ = Describe("HTTP", func() {
 				"/api/v1/range/kv/retrieve",
 			),
 			Entry("unary view dispatch", http.MethodPost, "/api/v1/view/dispatch"),
-			Entry("unary secret resolve", http.MethodPost, "/api/v1/secret/resolve"),
 			Entry(
 				"unary secret grant create",
 				http.MethodPost,
@@ -424,7 +423,7 @@ var _ = Describe("HTTP", func() {
 			),
 		)
 
-		DescribeTable("Should not register a route for a deleted edit endpoint",
+		DescribeTable("Should not register a route for a deleted endpoint",
 			func(path string) {
 				res := MustSucceed(app.Test(
 					httptest.NewRequest(http.MethodPost, "/api/v1"+path, nil),
@@ -460,6 +459,10 @@ var _ = Describe("HTTP", func() {
 			Entry("status rename", "/status/rename"),
 			Entry("label set", "/label/set"),
 			Entry("label remove", "/label/remove"),
+			Entry("auth change password", "/auth/change-password"),
+			Entry("status set by key or name", "/status/set-by-key-or-name"),
+			Entry("secret resolve", "/secret/resolve"),
+			Entry("certificate refresh", "/certificate/refresh"),
 		)
 
 		It("Should not register a route for an unknown path", func() {

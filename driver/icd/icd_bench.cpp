@@ -82,7 +82,7 @@ std::pair<Reader, std::string> reader(const std::size_t n) {
     m.payload = payload;
     synnax::icd::ICD ic{.key = x::uuid::create(), .name = "plant", .messages = {m}};
     const std::vector reads{rm};
-    auto [r, err] = Reader::create({{.ic = ic, .reads = reads}}, channels);
+    auto [r, err] = Reader::create({{.ic = ic, .reads = reads}}, channels, {});
     if (err) throw std::runtime_error(err.message());
     return {std::move(r), doc + "}"};
 }
@@ -161,7 +161,7 @@ writer(const std::size_t n, const std::size_t samples) {
     }
     m.payload = payload;
     synnax::icd::ICD ic{.key = x::uuid::create(), .name = "plant", .messages = {m}};
-    auto [w, err] = Writer::create(wm, ic, channels);
+    auto [w, err] = Writer::create(wm, ic, channels, {});
     if (err) throw std::runtime_error(err.message());
     return {std::move(w), std::move(fr)};
 }

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package opcua stores the OPC UA servers and task configs that the Driver uses to run
+// OPC UA tasks. It also moves legacy OPC UA devices into its server table.
 package opcua
 
 import (

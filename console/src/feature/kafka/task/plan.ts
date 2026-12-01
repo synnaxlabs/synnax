@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { icd } from "@synnaxlabs/client";
+import type { enumeration, icd } from "@synnaxlabs/client";
 import { type json, map, uuid } from "@synnaxlabs/x";
 
 import {
@@ -15,6 +15,7 @@ import {
   type Appends,
   createAdditions,
   createExtensions,
+  type Enumerations,
   type Extension,
   type FieldDefaults,
   type Inputs,
@@ -26,7 +27,7 @@ import {
   uniqueName,
 } from "@/feature/kafka/task/additions";
 import type { ReadRecord } from "@/feature/kafka/task/types";
-import type { ICD } from "@/platform/icd";
+import { ICD } from "@/platform/icd";
 
 /** The fields picked from the shapes of a sample of one topic. */
 export interface TopicPick {
@@ -61,6 +62,8 @@ export interface Plan {
   inputs: Map<string, Inputs>;
   /** The keys of the shapes whose records read a held message, by topic name. */
   reused: Map<string, Set<string>>;
+  /** The new enumerations that the fields of the add link, named for their ICDs. */
+  enumerations: enumeration.New[];
 }
 
 /** A Default input whose text spells no default of its field. */
@@ -113,6 +116,8 @@ export interface PlanParams {
   home?: icd.Key;
   /** @returns the name of a new message for the records of topic with recordKey. */
   nameOf: (topic: string, recordKey: string) => string;
+  /** @returns the name of the ICD of key, or of a new ICD for undefined. */
+  icdName: (key?: icd.Key) => string;
 }
 
 const createMessage = (name: string): icd.Message => ({
@@ -149,6 +154,7 @@ export const planAdd = ({
   messagesOf,
   home,
   nameOf,
+  icdName,
 }: PlanParams): Plan => {
   // The messages of each ICD as the add leaves them so far.
   const drafts = new Map<icd.Key, icd.Message[]>();
@@ -165,7 +171,9 @@ export const planAdd = ({
     additions: new Map(),
     inputs: new Map(),
     reused: new Map(),
+    enumerations: [],
   };
+  const created: Enumerations = new Map();
   const inputsOf = (topic: string): Inputs =>
     map.getOrInsert(plan.inputs, topic, () => new Map());
   const held = topics.map(({ topic }) => readsOf(recordsOf(topic), messagesOf));
@@ -177,6 +185,7 @@ export const planAdd = ({
       picks,
       defaults,
       inputsOf(topic),
+      created,
       recordsOf(topic),
       draftOf,
       nameIn(topic),
@@ -201,6 +210,7 @@ export const planAdd = ({
       picks,
       defaults,
       inputsOf(topic),
+      created,
       held[i],
       (icdKey) => takenIn(icdKey ?? home),
       nameIn(topic),
@@ -228,5 +238,17 @@ export const planAdd = ({
     };
     plan.additions.set(record, [...added, empty]);
   }
+  const named = (icdKey: icd.Key | undefined, fields: icd.JSONField[]) =>
+    ICD.nameEnumerations(icdName(icdKey), fields, created);
+  // A held message can hold the extensions of this add, so it names only its appends.
+  plan.enumerations = [
+    ...plan.extensions.flatMap(({ icd: k, fields }) => named(k, fields)),
+    ...plan.kinds.flatMap(({ icd: k, message }) => named(k, ICD.jsonFields(message))),
+    ...[...plan.additions.values()]
+      .flat()
+      .flatMap(({ icd: k, message, reused, appended = [] }) =>
+        named(k ?? home, reused === true ? appended : ICD.jsonFields(message)),
+      ),
+  ];
   return plan;
 };
