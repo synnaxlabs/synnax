@@ -22,6 +22,9 @@ import (
 )
 
 var _ = Describe("Check: prepare after a failed sync", func() {
+	// size keeps the 96 specs fast on a fault disk under the race detector. The owner
+	// needs only a positive log size.
+	const size = 64 << 10
 	// prepare runs an owner over fs until the spec ends. It returns a function
 	// that queues the prepare of log 4 and returns its result.
 	prepare := func(fs xfs.FS) func() error {
@@ -30,7 +33,7 @@ var _ = Describe("Check: prepare after a failed sync", func() {
 		c := MustSucceed(checkpoint.New(checkpoint.Config{
 			FS:         fs,
 			DB:         db,
-			LogSize:    logSize,
+			LogSize:    size,
 			OnPrepared: p.on,
 			OnFailed:   noFailure,
 			Executor:   goExec,
@@ -56,7 +59,7 @@ var _ = Describe("Check: prepare after a failed sync", func() {
 			EntrySurvivalRate: 0.5,
 		}))
 		Expect(MustSucceed(image.Exists(log.Name(4)))).To(BeTrue())
-		Expect(MustSucceed(image.Stat(log.Name(4))).Size()).To(Equal(int64(logSize)))
+		Expect(MustSucceed(image.Stat(log.Name(4))).Size()).To(Equal(int64(size)))
 	}
 	for key := range uint64(32) {
 		It("Should leave a durable log file of its size once Prepare succeeds after "+
@@ -81,7 +84,7 @@ var _ = Describe("Check: prepare after a failed sync", func() {
 				disk := MustSucceed(fault.New(fault.Config{RunKey: key}))
 				// All of the zeros of the file, with no sync of the file or its entry.
 				f := MustSucceed(disk.Open(log.Name(4), os.O_CREATE|os.O_RDWR))
-				MustSucceed(f.WriteAt(make([]byte, logSize), 0))
+				MustSucceed(f.WriteAt(make([]byte, size), 0))
 				Expect(f.Close()).To(Succeed())
 				Expect(prepare(disk)()).To(Succeed())
 				durable(disk, key)
