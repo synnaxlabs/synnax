@@ -71,13 +71,26 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 2s
 	CollectionInterval time.Duration
+	// NewTicker returns a channel that delivers a tick on each interval and a function
+	// that stops it.
+	//
+	// [OPTIONAL] - Defaults to a wrapper of time.NewTicker
+	NewTicker func(interval time.Duration) (ticks <-chan time.Time, stop func())
 }
 
 var (
 	_ config.Config[ServiceConfig] = ServiceConfig{}
 	// DefaultServiceConfig is the default configuration for a metrics service.
-	DefaultServiceConfig = ServiceConfig{CollectionInterval: 2 * time.Second}
+	DefaultServiceConfig = ServiceConfig{
+		CollectionInterval: 2 * time.Second,
+		NewTicker:          newTicker,
+	}
 )
+
+func newTicker(interval time.Duration) (<-chan time.Time, func()) {
+	t := time.NewTicker(interval)
+	return t.C, t.Stop
+}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
@@ -92,6 +105,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	)
 	c.Storage = override.Nil(c.Storage, other.Storage)
 	c.Group = override.Nil(c.Group, other.Group)
+	c.NewTicker = override.Nil(c.NewTicker, other.NewTicker)
 	return c
 }
 
@@ -274,10 +288,11 @@ func (s *Service) run(ctx, runCtx context.Context) error {
 		return err
 	}
 	c := &collector{
-		ins:      s.cfg.Child("collector"),
-		interval: s.cfg.CollectionInterval,
-		metrics:  s.metrics,
-		stop:     runCtx.Done(),
+		ins:       s.cfg.Child("collector"),
+		interval:  s.cfg.CollectionInterval,
+		newTicker: s.cfg.NewTicker,
+		metrics:   s.metrics,
+		stop:      runCtx.Done(),
 	}
 	p := plumber.New()
 	p.SetSegment[framer.WriterRequest, framer.WriterResponse](writerAddr, w)

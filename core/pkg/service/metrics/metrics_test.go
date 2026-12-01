@@ -313,6 +313,44 @@ var _ = Describe("Metrics", func() {
 			Expect(svc.Close()).To(Succeed())
 		})
 	})
+	Describe("Close", func() {
+		It(
+			"Should write each collected frame before Close returns",
+			func(ctx SpecContext) {
+				ticks := make(chan time.Time)
+				svc := MustSucceed(metrics.OpenService(ctx, metrics.ServiceConfig{
+					Channel:            channelSvc,
+					Group:              groupSvc,
+					Framer:             framerSvc,
+					HostKey:            dist.Identity.HostKey,
+					DB:                 dist.DB,
+					Storage:            dist.Storage,
+					CollectionInterval: 10 * time.Millisecond,
+					NewTicker: func(time.Duration) (<-chan time.Time, func()) {
+						return ticks, func() {}
+					},
+				}))
+				var idx channel.Channel
+				Expect(channelSvc.NewRetrieve().
+					Where(channel.MatchNames(getNames(dist.Identity.HostKey)[0])).
+					Entry(&idx).
+					Exec(ctx, dist.DB)).To(Succeed())
+				tr := telem.TimeRange{Start: telem.Now(), End: telem.TimeStampMax}
+				errs := make(chan error, 1)
+				go func() { errs <- svc.Run(ctx) }()
+				const count = 5
+				for range count {
+					ticks <- time.Time{}
+				}
+				Expect(svc.Close()).To(Succeed())
+				Expect(errs).To(Receive(BeNil()))
+				Expect(
+					MustSucceed(dist.Storage.TS.Read(ctx, tr, uint32(idx.Key()))).Len(),
+				).
+					To(BeEquivalentTo(count))
+			},
+		)
+	})
 	Describe("Writer Control Subject", func() {
 		var (
 			svc    *metrics.Service
