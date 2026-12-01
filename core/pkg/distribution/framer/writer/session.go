@@ -38,6 +38,8 @@ type session struct {
 	// gates gate the writes of the session on its control of each channel.
 	gates    *gates
 	controls *controls
+	// release releases the hold of the session on its channels against a delete.
+	release func()
 	// lacks reports whether the session lacks control of a channel. Cesium calls it
 	// under the channel's claim lock.
 	lacks func(cesium.ChannelKey) bool
@@ -77,10 +79,12 @@ func (s *Service) newSession(
 	cfg Config,
 	autoIndex *indexStamper,
 	g *gates,
+	release func(),
 ) *session {
 	return &session{
 		w:               w,
 		gates:           g,
+		release:         release,
 		controls:        s.controls,
 		lacks:           g.lacks,
 		autoIndex:       autoIndex,
@@ -127,12 +131,13 @@ func (s *session) run(ctx context.Context) error {
 	}
 }
 
-// close releases the Cesium writer and the control of the session. It returns the first
-// error of the session or of the Cesium writer, joined with any error of the release,
-// and otherwise cause.
+// close releases the Cesium writer, the control of the session, and its hold on its
+// channels. It returns the first error of the session or of the Cesium writer, joined
+// with any error of the release, and otherwise cause.
 func (s *session) close(cause error) error {
 	err := errors.Combine(s.err, s.w.Close())
 	s.controls.notify(s.gates.release())
+	s.release()
 	if err != nil {
 		return err
 	}

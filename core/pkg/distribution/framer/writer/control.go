@@ -34,20 +34,19 @@ type (
 	gate          = controller.Gate
 )
 
-// controls holds the controller of each channel that a session writes, and notifies
-// handlers of every control transfer.
+// controls holds the controller of each channel that a session has written, until a
+// delete claims the channel, and notifies handlers of every control transfer.
 type controls struct {
 	updates observe.Observer[ControlUpdate]
 	byKey   map[channel.Key]*controlled
 	mu      sync.Mutex
 }
 
-// controlled is the controller of one channel, with the number of gates on it.
+// controlled is the controller of one channel.
 type controlled struct {
 	c *controller.Controller
 	// index is the index of the channel, or zero.
 	index channel.Key
-	gates int
 }
 
 func newControls() *controls {
@@ -63,7 +62,6 @@ func (cs *controls) acquire(ch cesium.Channel) (*controlled, error) {
 	defer cs.mu.Unlock()
 	key := channel.Key(ch.Key)
 	if c, ok := cs.byKey[key]; ok {
-		c.gates++
 		return c, nil
 	}
 	concurrency := control.Concurrency(ch.Concurrency)
@@ -74,20 +72,17 @@ func (cs *controls) acquire(ch cesium.Channel) (*controlled, error) {
 	if err != nil {
 		return nil, err
 	}
-	ctl := &controlled{c: c, index: channel.Key(ch.Index), gates: 1}
+	ctl := &controlled{c: c, index: channel.Key(ch.Index)}
 	cs.byKey[key] = ctl
 	return ctl, nil
 }
 
-// release drops one gate from the controller of key, and the controller with its last
-// gate.
-func (cs *controls) release(key channel.Key) {
+// forget drops the controllers of keys, which a delete claims, so no gate holds them.
+func (cs *controls) forget(keys channel.Keys) {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
-	if c, ok := cs.byKey[key]; ok {
-		if c.gates--; c.gates == 0 {
-			delete(cs.byKey, key)
-		}
+	for _, k := range keys {
+		delete(cs.byKey, k)
 	}
 }
 
@@ -251,7 +246,6 @@ func (g *gates) open(
 		ErrOnUnauthorizedOpen: cfg.ErrOnUnauthorized,
 	})
 	if err != nil {
-		g.controls.release(key)
 		return transfers, channel.Error{Key: key, Err: err}
 	}
 	g.byKey[key] = gt
@@ -435,10 +429,8 @@ func (g *gates) indexOf(key channel.Key) channel.Key {
 // release releases every gate of the session and returns the transfers.
 func (g *gates) release() []transfer {
 	transfers := make([]transfer, 0, len(g.byKey))
-	for key, gt := range g.byKey {
-		t := gt.Release()
-		transfers = append(transfers, t)
-		g.controls.release(key)
+	for _, gt := range g.byKey {
+		transfers = append(transfers, gt.Release())
 	}
 	g.byKey = nil
 	return transfers

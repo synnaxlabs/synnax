@@ -37,22 +37,29 @@ func (s *Service) newStorage(
 	if *cfg.AutoIndex {
 		cfg = withIndexes(cfg, indexes)
 		autoIndex = newIndexStamper(cfg.Keys.Uint32(), indexes, cfg.Start)
-		// The session also gates the indexes that withIndexes adds.
-		if channels, err = s.cfg.TS.RetrieveChannels(
-			ctx,
-			cfg.Keys.Uint32()...,
-		); err != nil {
-			return nil, err
-		}
+	}
+	release, err := s.claims.hold(ctx, cfg.Keys, true)
+	if err != nil {
+		return nil, err
+	}
+	// The hold waits out a delete claim, so the channels are read again once held: a
+	// channel that a delete removed fails as not found. The session also gates the
+	// indexes that withIndexes adds.
+	channels, err = s.cfg.TS.RetrieveChannels(ctx, cfg.Keys.Uint32()...)
+	if err != nil {
+		release()
+		return nil, err
 	}
 	g, transfers, err := s.controls.openGates(cfg, channels)
 	if err != nil {
+		release()
 		return nil, err
 	}
 	w, err := s.cfg.TS.OpenWriter(ctx, cfg.toStorage())
 	if err != nil {
 		// The transfers of the open were never notified, so neither is the release.
 		g.release()
+		release()
 		named, _ := s.controls.nameHolder(
 			err,
 			cfg.Start.Range(telem.TimeStampMax),
@@ -61,7 +68,7 @@ func (s *Service) newStorage(
 		return nil, named
 	}
 	s.controls.notify(transfers)
-	return s.newSession(w, cfg, autoIndex, g), nil
+	return s.newSession(w, cfg, autoIndex, g, release), nil
 }
 
 // unindexedStamper times each sample of a channel with no index 1ns after the one

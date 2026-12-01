@@ -289,12 +289,16 @@ func (s *Service) OnControlUpdate(
 	return s.controls.updates.OnChange(handler)
 }
 
-// ClaimDelete claims keys, which are leased virtual channels, for a delete and returns
-// the function that releases the claim. While the claim holds, a writer open on one of
-// keys waits. ClaimDelete fails with an error that wraps cesium.ErrOpen when a writer
-// holds one of keys.
+// ClaimDelete claims keys, which are stored or leased virtual channels, for a delete
+// and returns the function that releases the claim. While the claim holds, a writer
+// open on one of keys waits. ClaimDelete drops the control state of keys, and fails
+// with an error that wraps cesium.ErrOpen when a writer holds one of keys.
 func (s *Service) ClaimDelete(keys channel.Keys) (release func(), err error) {
-	return s.claims.claim(keys)
+	if release, err = s.claims.claim(keys); err != nil {
+		return nil, err
+	}
+	s.controls.forget(keys)
+	return release, nil
 }
 
 // NameHolder returns err with a refusal of the time range tr that a writer holds
@@ -483,7 +487,7 @@ func (s *Service) holdLeased(
 	leased Config,
 	virtual []cesium.Channel,
 ) (release func(), g *gates, transfers []transfer, err error) {
-	if release, err = s.claims.hold(ctx, leased.Keys); err != nil {
+	if release, err = s.claims.hold(ctx, leased.Keys, false); err != nil {
 		return nil, nil, nil, err
 	}
 	if _, _, _, err = s.resolve(ctx, leased.Keys); err != nil {
