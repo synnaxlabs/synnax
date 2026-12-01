@@ -52,6 +52,7 @@ import {
 import { MessageFormatField } from "@/platform/icd/MessageFormatField";
 import { createSiblingPayload, FORMAT_KINDS } from "@/platform/icd/payload";
 import { type PlannedRead, Plans } from "@/platform/icd/Plans";
+import { PollFields } from "@/platform/icd/Poll";
 import { type Field, type Messages, mostRead, readFields } from "@/platform/icd/read";
 import { Stored } from "@/platform/icd/stored";
 import { initialExpanded } from "@/platform/icd/tree/nodes";
@@ -193,8 +194,9 @@ interface EntryDetailsProps {
 }
 
 /**
- * The details of an entry. An entry that reads one message shows its format and
- * timestamp, which each message of an entry that reads several shows on its own.
+ * The details of an entry and its poll. An entry that reads one message also shows its
+ * format and timestamp, which each message of an entry that reads several shows on its
+ * own.
  */
 const EntryDetails = ({
   entry,
@@ -242,6 +244,7 @@ const EntryDetails = ({
               preview={isPreview}
             />
           )}
+          <PollFields path={path} />
         </PForm.Section>
         {format != null && message != null && (
           <MessageSections {...message} format={format} />
@@ -478,10 +481,10 @@ const EntryPlans = ({ prefix, stored, children }: EntryPlansProps): ReactElement
 
 /**
  * The entries of a task that reads ICD messages from a port or a socket, at
- * `config.entries` of its form. Each entry reads messages of one ICD. A new entry with
- * no ICD to join reads a new ICD named after the device. The channels that deploying
- * creates start with the name of the device and the position of the entry, such as
- * `port_2_pressure`.
+ * `config.entries` of its form. Each entry reads messages of one ICD, and can poll the
+ * device with a query. A new entry with no ICD to join reads a new ICD named after the
+ * device. The channels that deploying creates start with the name of the device and the
+ * position of the entry, such as `port_2_pressure`.
  */
 export const Entries = ({ device }: EntriesProps): ReactElement => {
   const entries = PForm.useFieldValue(ENTRIES);
