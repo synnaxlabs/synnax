@@ -64,8 +64,10 @@ type Endpoint struct {
 func (e Endpoint) Validate() error {
 	v := validate.New("Endpoint")
 	v.NotEmptyString("host", e.Host)
-	v.MaxLength("host", e.Host, 253)
-	v.Ternary("host", !validatePattern0.MatchString(string(e.Host)), "Host must be a hostname or an IP address, with no scheme, port, path, or brackets")
+	if e.Host != "" {
+		v.MaxLength("host", e.Host, 253)
+		v.Ternary("host", !validatePattern0.MatchString(string(e.Host)), "Host must be a hostname or an IP address, with no scheme, port, path, or brackets")
+	}
 	v.GreaterThanEq("port", e.Port, 1)
 	return v.Error()
 }
