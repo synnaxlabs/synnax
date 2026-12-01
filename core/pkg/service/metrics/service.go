@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"runtime/pprof"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/samber/lo"
@@ -77,13 +78,26 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 2s
 	CollectionInterval time.Duration
+	// NewTicker returns a channel that delivers a tick on each interval and a function
+	// that stops it.
+	//
+	// [OPTIONAL] - Defaults to a wrapper of time.NewTicker
+	NewTicker func(interval time.Duration) (ticks <-chan time.Time, stop func())
 }
 
 var (
 	_ config.Config[ServiceConfig] = ServiceConfig{}
 	// DefaultServiceConfig is the default configuration for a metrics service.
-	DefaultServiceConfig = ServiceConfig{CollectionInterval: 2 * time.Second}
+	DefaultServiceConfig = ServiceConfig{
+		CollectionInterval: 2 * time.Second,
+		NewTicker:          newTicker,
+	}
 )
+
+func newTicker(interval time.Duration) (<-chan time.Time, func()) {
+	t := time.NewTicker(interval)
+	return t.C, t.Stop
+}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
@@ -99,6 +113,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Storage = override.Nil(c.Storage, other.Storage)
 	c.Group = override.Nil(c.Group, other.Group)
 	c.Status = override.Nil(c.Status, other.Status)
+	c.NewTicker = override.Nil(c.NewTicker, other.NewTicker)
 	return c
 }
 
@@ -125,6 +140,14 @@ type Service struct {
 	channels []channel.Channel
 	// guard orders Run against Close.
 	guard lifetime.Guard
+	mu    struct {
+		sync.Mutex
+		closed bool
+		// stop cancels the ctx of a running Run.
+		stop context.CancelCauseFunc
+		// running counts the Run that Close waits for.
+		running sync.WaitGroup
+	}
 }
 
 const (
@@ -309,24 +332,37 @@ func (s *Service) findOrCreate(
 	return nil
 }
 
-// Run writes the host metrics on each CollectionInterval until ctx ends. It then
-// flushes the metrics it collected and returns nil. A second Run, or a Run after Close,
-// returns an error.
+// Run writes the host metrics on each CollectionInterval until Close or until ctx ends.
+// On Close, Run flushes the metrics it collected and returns nil. When ctx ends first,
+// Run drops them. A second Run, or a Run after Close, returns an error.
 func (s *Service) Run(ctx context.Context) (err error) {
+	runCtx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	s.mu.Lock()
+	if s.mu.closed {
+		s.mu.Unlock()
+		return errors.New("run called after close")
+	}
 	if err = s.guard.Begin(); err != nil {
+		s.mu.Unlock()
 		return err
 	}
+	s.mu.stop = stop
+	s.mu.running.Add(1)
+	s.mu.Unlock()
+	defer s.mu.running.Done()
 	defer s.guard.End()
 	pprof.Do(ctx, pprof.Labels("routine", "metrics"), func(ctx context.Context) {
-		err = s.run(ctx)
+		err = s.run(ctx, runCtx)
 	})
 	return err
 }
 
-func (s *Service) run(ctx context.Context) error {
-	// The writer outlives ctx, so that it writes the last metrics before it closes.
+// run collects metrics until runCtx ends. The writer runs on ctx, so that it writes the
+// last metrics while ctx is live.
+func (s *Service) run(ctx, runCtx context.Context) error {
 	sCtx, cancel := signal.WithCancel(
-		context.WithoutCancel(ctx),
+		ctx,
 		signal.WithInstrumentation(s.cfg.Instrumentation),
 	)
 	defer cancel()
@@ -345,10 +381,11 @@ func (s *Service) run(ctx context.Context) error {
 		return err
 	}
 	c := &collector{
-		ins:      s.cfg.Child("collector"),
-		interval: s.cfg.CollectionInterval,
-		metrics:  s.metrics,
-		stop:     ctx.Done(),
+		ins:       s.cfg.Child("collector"),
+		interval:  s.cfg.CollectionInterval,
+		newTicker: s.cfg.NewTicker,
+		metrics:   s.metrics,
+		stop:      runCtx.Done(),
 	}
 	p := plumber.New()
 	p.SetSegment[framer.WriterRequest, framer.WriterResponse](writerAddr, w)
@@ -363,12 +400,23 @@ func (s *Service) run(ctx context.Context) error {
 	p.MustConnect[framer.WriterRequest](collectorAddr, writerAddr, channelBufferSize)
 	p.MustConnect[framer.WriterResponse](writerAddr, loggerAddr, channelBufferSize)
 	p.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-	return sCtx.Wait()
+	err = sCtx.Wait()
+	if ctx.Err() != nil && errors.Is(err, context.Canceled) {
+		return nil
+	}
+	return err
 }
 
-// Close releases the resources of the Service. Call it after Run returns: while Run
-// runs, Close returns an error.
+// Close makes a running Run flush the metrics it collected and return, and waits for
+// it. Close is safe to call concurrently with Run.
 func (s *Service) Close() error {
+	s.mu.Lock()
+	s.mu.closed = true
+	if s.mu.stop != nil {
+		s.mu.stop(errors.New("metrics service closed"))
+	}
+	s.mu.Unlock()
+	s.mu.running.Wait()
 	_, err := s.guard.Close()
 	return err
 }

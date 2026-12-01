@@ -38,10 +38,10 @@ TimestampConfig struct {
 
 ChannelEntry struct {
     channel          channel.Key       {
-        @doc value         "is the channel this entry references."
-        @ref kind          use
-        @ref on_delete     detach
-        @validate required
+        @doc value     "is the channel this entry references."
+        @ref direction read
+        @ref kind      use
+        @ref on_delete detach
     }
     color            color.Ref?        {
         @doc value """
@@ -53,17 +53,13 @@ ChannelEntry struct {
         @doc value "is the numeric notation used to render samples."
     }
     precision        uint8?            {
-        @doc value    """
+        @doc value """
             is the number of digits after the decimal point, from 0 to 17. Absent shows
             each sample as it arrives.
         """
-        @validate max 17
     }
     alias            string = "" {
-        @doc value           """
-            is a human-readable alias displayed in place of the channel name.
-        """
-        @validate max_length 64
+        @doc value "is a human-readable alias displayed in place of the channel name."
     }
     timestamp_config TimestampConfig = { format = "preciseDate", time_zone = "local" } {
         @doc value """

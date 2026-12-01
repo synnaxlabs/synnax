@@ -40,13 +40,13 @@ type symbolResolver struct {
 
 var _ symbol.Resolver = (*symbolResolver)(nil)
 
-func toSymbol(ch Channel) *symbol.Symbol {
+func (r *symbolResolver) toSymbol(ch Channel) *symbol.Symbol {
 	return &symbol.Symbol{
 		Name:       ch.Name,
 		Kind:       symbol.KindChannel,
 		Type:       types.Chan(types.FromTelem(ch.DataType)),
 		ID:         int(ch.Key()),
-		Renameable: !ch.Internal,
+		Renameable: !r.svc.IsBuiltIn(ch.Key()),
 	}
 }
 
@@ -93,7 +93,7 @@ func (r *symbolResolver) Resolve(
 	if len(matches) == 0 {
 		return nil, errors.Wrapf(query.ErrNotFound, "no channel named %q", name)
 	}
-	return toSymbol(slices.MaxFunc(matches, func(a, b Channel) int {
+	return r.toSymbol(slices.MaxFunc(matches, func(a, b Channel) int {
 		return cmp.Compare(a.Key(), b.Key())
 	})), nil
 }
@@ -115,7 +115,7 @@ func (r *symbolResolver) Search(
 		return nil, err
 	}
 	return lo.Map(results, func(item Channel, _ int) *symbol.Symbol {
-		return toSymbol(item)
+		return r.toSymbol(item)
 	}), nil
 }
 

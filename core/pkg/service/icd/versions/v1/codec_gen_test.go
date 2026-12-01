@@ -272,17 +272,29 @@ var _ = Describe("Codec", func() {
 			Entry("float variant", v1.JSONField{Variant: v1.FloatJSONField{
 				JSONBaseField: fullyPopulatedJSONBaseField,
 				EnumValues:    []payload.FloatEntry{{Label: "test_2", Value: payload.Float(3.5)}},
-				Default:       new(payload.Float(4.5)),
+				States: new(v1.States{
+					Enumeration: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
+					Words:       []v1.Word{{Text: "test_7", Entry: "test_8"}},
+				}),
+				Default: new(payload.Float(9.5)),
 			}}),
 			Entry("integer variant", v1.JSONField{Variant: v1.IntegerJSONField{
 				JSONBaseField: fullyPopulatedJSONBaseField,
 				EnumValues:    []payload.IntegerEntry{{Label: "test_2", Value: payload.Integer(4)}},
-				Default:       new(payload.Integer(5)),
+				States: new(v1.States{
+					Enumeration: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
+					Words:       []v1.Word{{Text: "test_7", Entry: "test_8"}},
+				}),
+				Default: new(payload.Integer(10)),
 			}}),
 			Entry("unsigned variant", v1.JSONField{Variant: v1.UnsignedJSONField{
 				JSONBaseField: fullyPopulatedJSONBaseField,
 				EnumValues:    []payload.UnsignedEntry{{Label: "test_2", Value: payload.Unsigned(4)}},
-				Default:       new(payload.Unsigned(5)),
+				States: new(v1.States{
+					Enumeration: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
+					Words:       []v1.Word{{Text: "test_7", Entry: "test_8"}},
+				}),
+				Default: new(payload.Unsigned(10)),
 			}}),
 			Entry("string variant", v1.JSONField{Variant: v1.StringJSONField{
 				JSONBaseField: fullyPopulatedJSONBaseField,
@@ -292,7 +304,11 @@ var _ = Describe("Codec", func() {
 			Entry("boolean variant", v1.JSONField{Variant: v1.BooleanJSONField{
 				JSONBaseField: fullyPopulatedJSONBaseField,
 				EnumValues:    []payload.BooleanEntry{{Label: "test_2", Value: true}},
-				Default:       new(bool(false)),
+				States: new(v1.States{
+					Enumeration: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
+					Words:       []v1.Word{{Text: "test_7", Entry: "test_8"}},
+				}),
+				Default: new(bool(true)),
 			}}),
 			Entry("timestamp variant", v1.JSONField{Variant: v1.TimestampJSONField{
 				JSONBaseField: fullyPopulatedJSONBaseField,
@@ -428,7 +444,11 @@ var _ = Describe("Codec", func() {
 					{Variant: v1.FloatJSONField{
 						JSONBaseField: fullyPopulatedJSONBaseField,
 						EnumValues:    []payload.FloatEntry{{Label: "test_5", Value: payload.Float(6.5)}},
-						Default:       new(payload.Float(7.5)),
+						States: new(v1.States{
+							Enumeration: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
+							Words:       []v1.Word{{}},
+						}),
+						Default: new(payload.Float(10.5)),
 					}},
 				},
 			}}),
@@ -567,6 +587,28 @@ var _ = Describe("Codec", func() {
 			}),
 		)
 	})
+	Describe("States", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v1.States) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v1.States
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v1.States{
+				Enumeration: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Words:       []v1.Word{{Text: "test_3", Entry: "test_4"}},
+			}),
+			Entry("zero values", v1.States{Enumeration: uuid.Nil(), Words: []v1.Word{}}),
+			Entry("empty collections", v1.States{
+				Enumeration: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Words:       []v1.Word{},
+			}),
+		)
+	})
 	Describe("TextBaseField", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v1.TextBaseField) {
@@ -636,6 +678,21 @@ var _ = Describe("Codec", func() {
 				Value: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			}}),
 			Entry("random variant", v1.UUIDDefault{Variant: v1.RandomUUIDDefault{}}),
+		)
+	})
+	Describe("Word", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v1.Word) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v1.Word
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v1.Word{Text: "test_1", Entry: "test_2"}),
+			Entry("zero values", v1.Word{Text: "", Entry: ""}),
 		)
 	})
 	Describe("WriteBaseBinding", func() {
@@ -904,7 +961,11 @@ func BenchmarkEncodeDecodeJSONField(b *testing.B) {
 	seed := v1.JSONField{Variant: v1.FloatJSONField{
 		JSONBaseField: fullyPopulatedJSONBaseField,
 		EnumValues:    []payload.FloatEntry{{Label: "test_2", Value: payload.Float(3.5)}},
-		Default:       new(payload.Float(4.5)),
+		States: new(v1.States{
+			Enumeration: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
+			Words:       []v1.Word{{Text: "test_7", Entry: "test_8"}},
+		}),
+		Default: new(payload.Float(9.5)),
 	}}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -1127,6 +1188,26 @@ func BenchmarkEncodeDecodeReadMessage(b *testing.B) {
 	}
 }
 
+func BenchmarkEncodeDecodeStates(b *testing.B) {
+	seed := v1.States{
+		Enumeration: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		Words:       []v1.Word{{Text: "test_3", Entry: "test_4"}},
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v1.States
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkEncodeDecodeTextBaseField(b *testing.B) {
 	seed := fullyPopulatedTextBaseField
 	w := orc.NewWriter(0)
@@ -1190,6 +1271,23 @@ func BenchmarkEncodeDecodeUUIDDefault(b *testing.B) {
 			b.Fatal(err)
 		}
 		var decoded v1.UUIDDefault
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeWord(b *testing.B) {
+	seed := v1.Word{Text: "test_1", Entry: "test_2"}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v1.Word
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -1690,7 +1788,11 @@ func FuzzDecodeJSONField(f *testing.F) {
 		seed := v1.JSONField{Variant: v1.FloatJSONField{
 			JSONBaseField: fullyPopulatedJSONBaseField,
 			EnumValues:    []payload.FloatEntry{{Label: "test_2", Value: payload.Float(3.5)}},
-			Default:       new(payload.Float(4.5)),
+			States: new(v1.States{
+				Enumeration: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
+				Words:       []v1.Word{{Text: "test_7", Entry: "test_8"}},
+			}),
+			Default: new(payload.Float(9.5)),
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1702,7 +1804,11 @@ func FuzzDecodeJSONField(f *testing.F) {
 		seed := v1.JSONField{Variant: v1.IntegerJSONField{
 			JSONBaseField: fullyPopulatedJSONBaseField,
 			EnumValues:    []payload.IntegerEntry{{Label: "test_2", Value: payload.Integer(4)}},
-			Default:       new(payload.Integer(5)),
+			States: new(v1.States{
+				Enumeration: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
+				Words:       []v1.Word{{Text: "test_7", Entry: "test_8"}},
+			}),
+			Default: new(payload.Integer(10)),
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1714,7 +1820,11 @@ func FuzzDecodeJSONField(f *testing.F) {
 		seed := v1.JSONField{Variant: v1.UnsignedJSONField{
 			JSONBaseField: fullyPopulatedJSONBaseField,
 			EnumValues:    []payload.UnsignedEntry{{Label: "test_2", Value: payload.Unsigned(4)}},
-			Default:       new(payload.Unsigned(5)),
+			States: new(v1.States{
+				Enumeration: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
+				Words:       []v1.Word{{Text: "test_7", Entry: "test_8"}},
+			}),
+			Default: new(payload.Unsigned(10)),
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1738,7 +1848,11 @@ func FuzzDecodeJSONField(f *testing.F) {
 		seed := v1.JSONField{Variant: v1.BooleanJSONField{
 			JSONBaseField: fullyPopulatedJSONBaseField,
 			EnumValues:    []payload.BooleanEntry{{Label: "test_2", Value: true}},
-			Default:       new(bool(false)),
+			States: new(v1.States{
+				Enumeration: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
+				Words:       []v1.Word{{Text: "test_7", Entry: "test_8"}},
+			}),
+			Default: new(bool(true)),
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2009,7 +2123,11 @@ func FuzzDecodePayload(f *testing.F) {
 				{Variant: v1.FloatJSONField{
 					JSONBaseField: fullyPopulatedJSONBaseField,
 					EnumValues:    []payload.FloatEntry{{Label: "test_5", Value: payload.Float(6.5)}},
-					Default:       new(payload.Float(7.5)),
+					States: new(v1.States{
+						Enumeration: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
+						Words:       []v1.Word{{}},
+					}),
+					Default: new(payload.Float(10.5)),
 				}},
 			},
 		}}
@@ -2308,6 +2426,59 @@ func FuzzDecodeReadMessage(f *testing.F) {
 	})
 }
 
+func FuzzDecodeStates(f *testing.F) {
+	{
+		seed := v1.States{
+			Enumeration: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Words:       []v1.Word{{Text: "test_3", Entry: "test_4"}},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v1.States{Enumeration: uuid.Nil(), Words: []v1.Word{}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v1.States{
+			Enumeration: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Words:       []v1.Word{},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v1.States
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v1.States
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
 func FuzzDecodeTextBaseField(f *testing.F) {
 	{
 		seed := fullyPopulatedTextBaseField
@@ -2465,6 +2636,45 @@ func FuzzDecodeUUIDDefault(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v1.UUIDDefault
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeWord(f *testing.F) {
+	{
+		seed := v1.Word{Text: "test_1", Entry: "test_2"}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v1.Word{Text: "", Entry: ""}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v1.Word
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v1.Word
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)

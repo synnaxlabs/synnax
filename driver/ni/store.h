@@ -53,15 +53,7 @@ inline synnax::ni::device::Identity identity(const synnax::ni::device::Device &d
 /// A field that merged lacks gets a null value.
 template<typename D>
 std::vector<x::patch::Set> identity_sets(const D &stored, const D &merged) {
-    const auto from = identity(stored).to_json();
-    const auto to = identity(merged).to_json();
-    std::vector<x::patch::Set> sets;
-    for (const auto &field: to.items())
-        if (!from.contains(field.key()) || from.at(field.key()) != field.value())
-            sets.push_back({.path = {field.key()}, .value = field.value()});
-    for (const auto &field: from.items())
-        if (!to.contains(field.key())) sets.push_back({.path = {field.key()}});
-    return sets;
+    return common::diff_sets(identity(stored).to_json(), identity(merged).to_json());
 }
 
 /// @brief returns stored with the identity group of found.
