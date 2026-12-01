@@ -144,6 +144,57 @@ var _ = Describe("Runner", func() {
 			Expect(r.Run(runCtx)).To(Succeed())
 			Expect(released.Load()).To(BeTrue())
 		})
+
+		It(
+			"Should release the run of a start after Run returned",
+			func(ctx SpecContext) {
+				var released atomic.Bool
+				r := openIdle(func(ctx context.Context) error {
+					released.Store(ctx.Err() != nil)
+					return nil
+				})
+				runCtx, cancel := context.WithCancelCause(ctx)
+				cancel(errors.New("stopped"))
+				Expect(r.Run(runCtx)).To(Succeed())
+				Expect(r.Start(ctx, "cmd-1")).
+					To(MatchError(ContainSubstring("the task is stopping")))
+				Expect(released.Load()).To(BeTrue())
+				stat := retrieve(ctx)
+				Expect(stat.Message).To(Equal("Failed to start task"))
+				Expect(stat.Details.Running).To(BeFalse())
+				Expect(r.Stop()).To(Succeed())
+			},
+		)
+
+		DescribeTable(
+			"Should end a run that Run has not claimed",
+			func(ctx SpecContext, stop func(context.Context, *driver.Runner) error) {
+				var released atomic.Bool
+				r := openIdle(func(ctx context.Context) error {
+					released.Store(ctx.Err() != nil)
+					return nil
+				})
+				Expect(r.Start(ctx, "cmd-1")).To(Succeed())
+				stopped := make(chan error, 1)
+				go func() { stopped <- stop(ctx, r) }()
+				Consistently(stopped, 20*time.Millisecond).ShouldNot(Receive())
+				StartRun(r.Run)
+				Eventually(stopped).Should(Receive(Succeed()))
+				Expect(released.Load()).To(BeTrue())
+			},
+			Entry("with Stop", func(_ context.Context, r *driver.Runner) error {
+				return r.Stop()
+			}),
+			Entry(
+				"with a stop command",
+				func(ctx context.Context, r *driver.Runner) error {
+					return r.Exec(
+						ctx,
+						task.Command{Task: t.Key, Type: "stop", Key: "cmd-2"},
+					)
+				},
+			),
+		)
 	})
 
 	Describe("NewRunner", func() {
