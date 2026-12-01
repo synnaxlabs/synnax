@@ -115,7 +115,7 @@ var _ = Describe("Stopper", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			node = testutil.NewNode(ctx)
-			svc = MustOpen(svctestutil.OpenLayer(ctx, node))
+			svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 		})
 		withTimeout := func(timeout time.Duration) *task.Stopper {
 			GinkgoHelper()

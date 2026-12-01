@@ -61,7 +61,7 @@ func openLicensed(ctx SpecContext, creds auth.Credentials) *fiber.App {
 	sec := MustSucceed(security.NewProvider(security.ProviderConfig{
 		Insecure: new(true),
 	}))
-	svc := MustOpen(service.OpenLayer(ctx, service.LayerConfig{
+	svc := MustOpenContext(service.OpenLayer(ctx, service.LayerConfig{
 		Distribution:    node.Layer,
 		Security:        sec,
 		Storage:         node.Storage,
@@ -481,7 +481,7 @@ var _ = Describe("HTTP", func() {
 			sec := MustSucceed(security.NewProvider(security.ProviderConfig{
 				Insecure: new(true),
 			}))
-			svc := MustOpen(service.OpenLayer(ctx, service.LayerConfig{
+			svc := MustOpenContext(service.OpenLayer(ctx, service.LayerConfig{
 				Distribution:    node.Layer,
 				Security:        sec,
 				Storage:         node.Storage,

@@ -102,7 +102,7 @@ var _ = Describe("ClearUnissuedChannelLinks on the first start", func() {
 		b = MustSucceed(json.Marshal(applied))
 		Expect(n.Storage.KV.Set(ctx, record, b)).To(Succeed())
 
-		second := MustOpen(svctestutil.OpenLayer(ctx, n))
+		second := MustOpenContext(svctestutil.OpenLayer(ctx, n))
 		var taker channel.Channel
 		Expect(second.Channel.NewRetrieve().
 			Where(channel.MatchKeys(never)).
