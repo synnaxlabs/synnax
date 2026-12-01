@@ -107,7 +107,7 @@ var _ = Describe("Text upgrade", func() {
 			{Key: "a", Body: ir.Body{Raw: "{ return Metrics * }"}},
 			{Key: "b", Body: ir.Body{Raw: "{ return Metrics * }"}},
 		})
-		MustOpen(svctestutil.OpenLayer(ctx, n))
+		MustOpenContext(svctestutil.OpenLayer(ctx, n))
 		Expect(keptStatuses(ctx, n)).To(HaveLen(2))
 	})
 
@@ -121,7 +121,7 @@ var _ = Describe("Text upgrade", func() {
 			{Key: "Metrics_2", Body: ir.Body{Raw: "{ return 1.0 }"}},
 			{Key: "f", Body: ir.Body{Raw: "{ return Metrics * 2 }"}},
 		})
-		MustOpen(svctestutil.OpenLayer(ctx, n))
+		MustOpenContext(svctestutil.OpenLayer(ctx, n))
 		Expect(bodiesOf(ctx, n, key)[1]).To(Equal("{ return Metrics * 2 }"))
 		Expect(keptStatuses(ctx, n)).To(ConsistOf(HaveField(
 			"Description",
@@ -138,7 +138,7 @@ var _ = Describe("Text upgrade", func() {
 		n := testutil.NewNode(ctx)
 		storeMetrics(ctx, n)
 		storeArcs(ctx, n, []string{"Metrics_2 := 1.0\nx := Metrics"}, nil)
-		MustOpen(svctestutil.OpenLayer(ctx, n))
+		MustOpenContext(svctestutil.OpenLayer(ctx, n))
 		Expect(keptStatuses(ctx, n)).To(ConsistOf(HaveField(
 			"Description",
 			`The upgrade renamed channel "Metrics" to "Metrics_2", but the text of `+
@@ -153,7 +153,7 @@ var _ = Describe("Text upgrade", func() {
 		n := testutil.NewNode(ctx)
 		storeMetrics(ctx, n)
 		key := storeGraph(ctx, n, fns)
-		MustOpen(svctestutil.OpenLayer(ctx, n))
+		MustOpenContext(svctestutil.OpenLayer(ctx, n))
 		Expect(bodiesOf(ctx, n, key)[1]).To(Equal(want))
 		Expect(keptStatuses(ctx, n)).To(BeEmpty())
 	},
@@ -183,7 +183,7 @@ var _ = Describe("Text upgrade", func() {
 			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F64()}},
 			Body:    ir.Body{Raw: "{ return Metrics * scale }"},
 		}})
-		MustOpen(svctestutil.OpenLayer(ctx, n))
+		MustOpenContext(svctestutil.OpenLayer(ctx, n))
 		Expect(bodiesOf(ctx, n, key)).To(Equal([]string{"{ return Metrics * scale }"}))
 		Expect(keptStatuses(ctx, n)).To(HaveLen(1))
 	})

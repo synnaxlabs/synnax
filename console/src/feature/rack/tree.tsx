@@ -266,6 +266,15 @@ const TreeItem = Tree.createItem({
           ),
         ]
       : []),
+    ...(FLAGS.typedEtherCATDevices
+      ? [
+          Tree.createSource(
+            client.ethercat.masters,
+            { where: { rack: { eq: Number(id.key) } } },
+            Tree.toResource("ethercat_master"),
+          ),
+        ]
+      : []),
   ],
   canDrop: (props) =>
     props.moved.every(({ id }) => DROPPABLE_TYPES.has(id.type)) &&

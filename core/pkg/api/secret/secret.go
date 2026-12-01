@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package secret exposes secrets to clients of the Core API. Devices and tasks use
+// these secrets to connect.
 package secret
 
 import (
@@ -121,7 +123,7 @@ type (
 	Secret = secret.Secret
 )
 
-// Input is a secret to create or replace.
+// Input is a secret to create.
 type Input struct {
 	// Source is where the value lives: stored or file.
 	Source secret.Source `json:"source"`
@@ -133,9 +135,8 @@ type Input struct {
 	FileName string `json:"file_name"`
 	// Rack is the rack that reads the file of a file secret.
 	Rack rack.Key `json:"rack"`
-	// Key is the key of the secret. On set, it selects the secret to replace. On
-	// create, it is the key of the new secret, and create fails when it exists. A zero
-	// key creates a secret with a new key.
+	// Key is the key of the new secret, and create fails when it exists. A zero key
+	// gives the secret a new one.
 	Key Key `json:"key"`
 }
 
@@ -178,47 +179,19 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	secrets, err := s.write(ctx, req.Secrets, s.internal.NewWriter(tx).Create)
-	return CreateResponse{Secrets: secrets}, err
-}
-
-// SetRequest holds the secrets to create or replace.
-type SetRequest struct {
-	Secrets []Input `json:"secrets"`
-}
-
-// SetResponse holds the set secrets, without their values.
-type SetResponse struct {
-	Secrets []Secret `json:"secrets"`
-}
-
-// Set creates the secrets, or replaces those whose key exists.
-func (s *Service) Set(
-	ctx context.Context,
-	tx gorp.Tx,
-	req SetRequest,
-) (SetResponse, error) {
-	secrets, err := s.write(ctx, req.Secrets, s.internal.NewWriter(tx).Set)
-	return SetResponse{Secrets: secrets}, err
-}
-
-func (s *Service) write(
-	ctx context.Context,
-	inputs []Input,
-	write func(context.Context, *Secret, []byte) error,
-) ([]Secret, error) {
-	secrets := make([]Secret, len(inputs))
-	for i, in := range inputs {
+	w := s.internal.NewWriter(tx)
+	res := CreateResponse{Secrets: make([]Secret, len(req.Secrets))}
+	for i, in := range req.Secrets {
 		sec, err := in.secret()
 		if err != nil {
-			return nil, err
+			return CreateResponse{}, err
 		}
-		if err = write(ctx, &sec, []byte(in.Value)); err != nil {
-			return nil, err
+		if err = w.Create(ctx, &sec, []byte(in.Value)); err != nil {
+			return CreateResponse{}, err
 		}
-		secrets[i] = sec
+		res.Secrets[i] = sec
 	}
-	return secrets, nil
+	return res, nil
 }
 
 var _ bind.Named = RetrieveRequest{}

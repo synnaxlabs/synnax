@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package master stores the EtherCAT masters, each one a network interface and the bus
+// behind it, with their statuses. The EtherCAT scanner fills in the identity of each
+// master.
 package master
 
 import (

@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package device stores the NI devices, such as chassis modules and standalone USB or
+// PCIe devices, with their statuses and port channels. The Driver reads them to run
+// NI-DAQmx tasks.
 package device
 
 import (
