@@ -35,7 +35,6 @@ var _ = Describe("Delete order", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node = testutil.NewNode(ctx)
 		chSvc = openService(ctx, node)
-		node.Framer.SetChannelResolver(chSvc.ChannelResolver())
 	})
 
 	It("Should fail as not found a writer open that waits out the committed delete "+
