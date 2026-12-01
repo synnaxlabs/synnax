@@ -18,6 +18,8 @@
 #include "client/cpp/control/control.h"
 #include "client/cpp/device/device.h"
 #include "client/cpp/enumeration/enumeration.h"
+#include "client/cpp/ethercat/master/master.h"
+#include "client/cpp/ethercat/slave/slave.h"
 #include "client/cpp/framer/framer.h"
 #include "client/cpp/icd/icd.h"
 #include "client/cpp/labjack/device/device.h"
@@ -77,6 +79,14 @@ struct Transport {
     std::unique_ptr<ni::chassis::UpdateClient> ni_chassis_update;
     std::unique_ptr<ni::chassis::DispatchClient> ni_chassis_dispatch;
     std::unique_ptr<ni::chassis::DeleteClient> ni_chassis_delete;
+    std::unique_ptr<ethercat::master::CreateClient> ethercat_master_create;
+    std::unique_ptr<ethercat::master::RetrieveClient> ethercat_master_retrieve;
+    std::unique_ptr<ethercat::master::DispatchClient> ethercat_master_dispatch;
+    std::unique_ptr<ethercat::master::DeleteClient> ethercat_master_delete;
+    std::unique_ptr<ethercat::slave::CreateClient> ethercat_slave_create;
+    std::unique_ptr<ethercat::slave::RetrieveClient> ethercat_slave_retrieve;
+    std::unique_ptr<ethercat::slave::DispatchClient> ethercat_slave_dispatch;
+    std::unique_ptr<ethercat::slave::DeleteClient> ethercat_slave_delete;
     std::shared_ptr<status::RetrieveClient> status_retrieve;
     std::shared_ptr<status::SetClient> status_set;
     std::shared_ptr<status::DeleteClient> status_delete;
@@ -84,8 +94,9 @@ struct Transport {
     std::shared_ptr<secret::RetrieveClient> secret_retrieve;
     std::shared_ptr<secret::ResolveClient> secret_resolve;
     std::shared_ptr<certificate::RetrieveClient> certificate_retrieve;
-    std::shared_ptr<certificate::SetClient> certificate_set;
+    std::shared_ptr<certificate::CreateClient> certificate_create;
     std::shared_ptr<certificate::RefreshClient> certificate_refresh;
+    std::shared_ptr<certificate::DispatchClient> certificate_dispatch;
     std::shared_ptr<certificate::DeleteClient> certificate_delete;
     std::shared_ptr<arc::CreateClient> arc_create;
     std::shared_ptr<arc::RetrieveClient> arc_retrieve;

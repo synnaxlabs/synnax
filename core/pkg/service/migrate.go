@@ -130,7 +130,14 @@ func newArcTextMigration(cfg parser.Config) gorp.Migration {
 				Exec(ctx, tx); err != nil {
 				return err
 			}
-			renames, err := channelv1.TextRename(tx, channelv1.TextChannels(channels))
+			texts := make(map[channel.Key]channelv1.TextChannel, len(channels))
+			for _, c := range channels {
+				texts[c.Key()] = channelv1.TextChannel{
+					Name:     c.Name,
+					DataType: c.DataType,
+				}
+			}
+			renames, err := channelv1.TextRename(tx, texts)
 			if err != nil || renames == nil {
 				return err
 			}

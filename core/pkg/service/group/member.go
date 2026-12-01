@@ -107,8 +107,12 @@ func (w Writer) pinnedMember(ctx context.Context, key Key) (*resource.ID, error)
 		if err != nil {
 			return nil, err
 		}
-		if found, err := w.pinnedMember(ctx, child); found != nil || err != nil {
-			return found, err
+		found, err := w.pinnedMember(ctx, child)
+		if err != nil {
+			return nil, err
+		}
+		if found != nil {
+			return found, nil
 		}
 	}
 	return nil, nil

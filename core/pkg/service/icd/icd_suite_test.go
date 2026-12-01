@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -32,8 +33,9 @@ func TestICD(t *testing.T) {
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var (
-	db  *gorp.DB
-	svc *icd.Service
+	db    *gorp.DB
+	svc   *icd.Service
+	enums *enumeration.Service
 	// holders is a table whose records use ICDs.
 	holders *gorp.Table[string, holder]
 	tx      gorp.Tx
@@ -43,7 +45,7 @@ var (
 	_ = BeforeSuite(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		db = openDB()
-		svc = openService(ctx, db, imex.NewService())
+		svc, enums = openService(ctx, db, imex.NewService())
 		holders = openHolders(ctx, db)
 	})
 	_ = BeforeEach(func() { tx = DeferClose(db.OpenTx()) })
@@ -57,14 +59,20 @@ func openDB() *gorp.DB {
 	return db
 }
 
-// openService opens a Service on db that closes when its spec or suite ends.
+// openService opens a Service on db, and the enumeration service it links, that close
+// when their spec or suite ends.
 func openService(
 	ctx context.Context,
 	db *gorp.DB,
 	registry *imex.Service,
-) *icd.Service {
+) (*icd.Service, *enumeration.Service) {
 	GinkgoHelper()
-	return MustOpen(icd.OpenService(ctx, icd.ServiceConfig{DB: db, ImEx: registry}))
+	enums := MustOpen(enumeration.OpenService(ctx, enumeration.ServiceConfig{DB: db}))
+	return MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
+		DB:          db,
+		ImEx:        registry,
+		Enumeration: enums,
+	})), enums
 }
 
 // retrieveICD returns the ICD with the key that s reads from snap.

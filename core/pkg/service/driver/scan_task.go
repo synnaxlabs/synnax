@@ -321,9 +321,8 @@ func (t *ScanTask) Exec(ctx context.Context, cmd task.Command) error {
 
 // Stop implements Task. It also cancels the commands of the Scanner and waits for them
 // to return.
-func (t *ScanTask) Stop(sendStatus bool) error {
-	err := t.Runner.Stop(sendStatus)
-	return errors.Combine(err, t.commands.Stop(sendStatus))
+func (t *ScanTask) Stop() error {
+	return errors.Combine(t.Runner.Stop(), t.commands.Stop())
 }
 
 // health is the part of a resource status that a check decides.

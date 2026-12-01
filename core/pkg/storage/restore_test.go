@@ -37,13 +37,13 @@ var _ = Describe("Restore", func() {
 			Expect(l.KV.Set(ctx, []byte("key"), []byte("before"))).To(Succeed())
 			Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
 			write(ctx, l, 1, indexCh.Key, dataCh.Key)
-			Expect(l.Close()).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
 
 			l = openLayer(ctx, dir, "0.60.0")
 			Expect(l.KV.Set(ctx, []byte("key"), []byte("after"))).To(Succeed())
 			Expect(l.TS.CreateChannel(ctx, addedCh)).To(Succeed())
 			write(ctx, l, 10, indexCh.Key, dataCh.Key, addedCh.Key)
-			Expect(l.Close()).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
 
 			name := onlyBackup(dir)
 			res := MustSucceed(newBackups(dir).Restore(name))
@@ -63,7 +63,7 @@ var _ = Describe("Restore", func() {
 			frame := MustSucceed(l.TS.Read(ctx, telem.TimeRangeMax, dataCh.Key))
 			Expect(frame.Len()).To(BeEquivalentTo(6))
 			Expect(l.TS.CreateChannel(ctx, addedCh)).To(Succeed())
-			Expect(l.Close()).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
 			Expect(MustSucceed(newBackups(dir).List())).To(HaveLen(1))
 		},
 	)
@@ -85,7 +85,7 @@ var _ = Describe("Restore", func() {
 			openAt(ctx, dir, "0.59.0")
 			l := openLayer(ctx, dir, "0.60.0")
 			Expect(l.KV.Set(ctx, []byte("key"), []byte("after"))).To(Succeed())
-			Expect(l.Close()).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
 			name := onlyBackup(dir)
 			writeFile(filepath.Join(dir, restoreMarkerFile), name)
 			interrupt()
@@ -105,7 +105,7 @@ var _ = Describe("Restore", func() {
 			l = openLayer(ctx, dir, "0.59.0")
 			Expect(l.KV.Get([]byte("key"))).Error().
 				To(MatchError(query.ErrNotFound))
-			Expect(l.Close()).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
 		},
 		Entry("before it changed the data", func() {}),
 		Entry("after it moved the live store aside", func() {
@@ -189,7 +189,7 @@ var _ = Describe("Restore", func() {
 			l := openLayer(ctx, dir, "0.60.0")
 			Expect(l.KV.Set(ctx, []byte("key"), []byte("after"))).To(Succeed())
 			Expect(l.TS.CreateChannel(ctx, indexCh)).To(Succeed())
-			Expect(l.Close()).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
 			name := onlyBackup(dir)
 			dropFromArchive(archiveFile(dir, name), missing)
 			Expect(newBackups(dir).Restore(name)).Error().
@@ -203,7 +203,7 @@ var _ = Describe("Restore", func() {
 			Expect(closer.Close()).To(Succeed())
 			Expect(MustSucceed(l.TS.RetrieveChannel(ctx, indexCh.Key)).Name).
 				To(Equal("time"))
-			Expect(l.Close()).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
 		},
 		Entry("key-value store", "kv"),
 		Entry("channel metadata", "cesium"),
@@ -233,7 +233,7 @@ var _ = Describe("Restore", func() {
 		openAt(ctx, dir, "0.59.0")
 		openAt(ctx, dir, "0.60.0")
 		name := onlyBackup(dir)
-		MustOpen(storage.OpenLayer(
+		MustOpenContext(storage.OpenLayer(
 			ctx,
 			storage.LayerConfig{Dirname: dir, Version: "0.60.0"},
 		))
@@ -288,7 +288,7 @@ var _ = Describe("Undo", func() {
 			openAt(ctx, dir, "0.59.0")
 			openAt(ctx, dir, "0.60.0")
 			MustSucceed(newBackups(dir).Undo())
-			MustOpen(storage.OpenLayer(
+			MustOpenContext(storage.OpenLayer(
 				ctx,
 				storage.LayerConfig{Dirname: dir, Version: "0.59.0"},
 			))
