@@ -72,6 +72,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Channel:      channelSvc,
 		ChannelGraph: channelGraph,
 	}))
+	StartRun(framerSvc.Run)
 })
 
 var testSubject = control.Subject{Name: "test_writer"}

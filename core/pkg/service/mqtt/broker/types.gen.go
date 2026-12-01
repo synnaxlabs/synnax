@@ -20,28 +20,6 @@ import (
 // Key uniquely identifies an MQTT broker.
 type Key = versions.Key
 
-// Transport is the transport that the Core connects to a broker over.
-type Transport = versions.Transport
-
-// TransportVariant is implemented by every Transport variant.
-type TransportVariant = versions.TransportVariant
-
-// TransportType is the "type" value that selects a variant of Transport.
-type TransportType = versions.TransportType
-
-const (
-	// TCPTransportType connects over plain TCP.
-	TCPTransportType TransportType = versions.TCPTransportType
-	// TLSTransportType connects over TLS.
-	TLSTransportType TransportType = versions.TLSTransportType
-)
-
-// TCPTransport connects over plain TCP.
-type TCPTransport = versions.TCPTransport
-
-// TLSTransport connects over TLS.
-type TLSTransport = versions.TLSTransport
-
 // Auth holds the credentials that the Core connects to a broker with.
 type Auth = versions.Auth
 

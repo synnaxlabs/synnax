@@ -60,7 +60,7 @@ var _ = Describe("Retrieve", func() {
 		res := MustSucceed(retrieve(
 			AuthedCtx(ctx, u),
 			apiranger.RetrieveRequest{Where: &ranger.Where{
-				Key: &filter.Set[apiranger.Key]{In: []apiranger.Key{r.Key, missing}},
+				Key: &filter.Set[ranger.Key]{In: []ranger.Key{r.Key, missing}},
 			}},
 		))
 		Expect(res.Ranges).To(HaveExactElements(HaveField("Key", r.Key)))
@@ -169,7 +169,7 @@ var _ = Describe("Retrieve", func() {
 		res := MustSucceed(retrieve(
 			AuthedCtx(ctx, u),
 			apiranger.RetrieveRequest{
-				Where: &ranger.Where{Key: &filter.Set[apiranger.Key]{Eq: &r.Key}},
+				Where: &ranger.Where{Key: &filter.Set[ranger.Key]{Eq: &r.Key}},
 				Limit: new(uint32(0)),
 			},
 		))
@@ -365,6 +365,82 @@ var _ = Describe("Dispatch", func() {
 			},
 		))
 		Expect(retrieveRange(ctx, child.Key).Parent).To(HaveValue(Equal(newParent.Key)))
+	})
+	Context("Labels", func() {
+		var (
+			u user.User
+			l label.Label
+		)
+		BeforeEach(func(ctx SpecContext) {
+			u = createUser(ctx)
+			l = label.Label{Name: "Hot", Color: labelColor}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Label.NewWriter(tx).Create(ctx, &l)
+			})).To(Succeed())
+		})
+		insert := func(key label.Key) []ranger.Action {
+			return []ranger.Action{ranger.NewInsertAction(ranger.InsertPayload{
+				Path:  []string{"labels"},
+				Value: key.String(),
+			})}
+		}
+		It("Should insert a label with retrieve on it", func(ctx SpecContext) {
+			r := createRange(ctx)
+			grant(ctx, access.ActionUpdate, u.ResourceID(), r.ResourceID())
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), l.ResourceID())
+			MustSucceed(dispatch(
+				AuthedCtx(ctx, u),
+				apiranger.DispatchRequest{Key: r.Key, Actions: insert(l.Key)},
+			))
+			Expect(retrieveRange(ctx, r.Key).Labels).To(Equal([]label.Key{l.Key}))
+		})
+		It("Should refuse an insert without retrieve on the label",
+			func(ctx SpecContext) {
+				r := createRange(ctx)
+				grant(ctx, access.ActionUpdate, u.ResourceID(), r.ResourceID())
+				Expect(dispatch(
+					AuthedCtx(ctx, u),
+					apiranger.DispatchRequest{Key: r.Key, Actions: insert(l.Key)},
+				)).Error().To(denied(u, access.ActionRetrieve, l.ResourceID()))
+				Expect(retrieveRange(ctx, r.Key).Labels).To(BeEmpty())
+			},
+		)
+		It("Should refuse an insert of a label that does not exist",
+			func(ctx SpecContext) {
+				r := createRange(ctx)
+				grant(ctx, access.ActionUpdate, u.ResourceID(), r.ResourceID())
+				Expect(dispatch(
+					AuthedCtx(ctx, u),
+					apiranger.DispatchRequest{Key: r.Key, Actions: insert(uuid.New())},
+				)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("does not exist")),
+				))
+				Expect(retrieveRange(ctx, r.Key).Labels).To(BeEmpty())
+			},
+		)
+		It("Should remove a label that the range holds", func(ctx SpecContext) {
+			r := createRange(ctx)
+			grant(ctx, access.ActionUpdate, u.ResourceID(), r.ResourceID())
+			grant(ctx, access.ActionRetrieve, u.ResourceID(), l.ResourceID())
+			MustSucceed(dispatch(
+				AuthedCtx(ctx, u),
+				apiranger.DispatchRequest{Key: r.Key, Actions: insert(l.Key)},
+			))
+			MustSucceed(dispatch(
+				AuthedCtx(ctx, u),
+				apiranger.DispatchRequest{
+					Key: r.Key,
+					Actions: []ranger.Action{
+						ranger.NewRemoveAction(ranger.RemovePayload{
+							Path: []string{"labels"},
+							Key:  l.Key.String(),
+						}),
+					},
+				},
+			))
+			Expect(retrieveRange(ctx, r.Key).Labels).To(BeEmpty())
+		})
 	})
 	It("Should return the dispatch error", func(ctx SpecContext) {
 		u := createUser(ctx)

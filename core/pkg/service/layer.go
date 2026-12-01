@@ -376,6 +376,7 @@ func (l *Layer) Run(ctx context.Context) error {
 	g.Go(func() error { return l.Certificate.Run(ctx) })
 	g.Go(func() error { return l.Rack.Run(ctx) })
 	g.Go(func() error { return l.Metrics.Run(ctx) })
+	g.Go(func() error { return l.Framer.Run(ctx) })
 	return g.Wait()
 }
 
@@ -1345,6 +1346,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Instrumentation: cfg.Child("kafka"),
 		DB:              cfg.Distribution.DB,
 		Device:          l.Device,
+		Clusters:        l.Kafka.Clusters,
+		Secret:          l.Secret,
+		Certificate:     l.Certificate,
 		Channel:         l.Channel,
 		Framer:          l.Framer,
 		Status:          l.Status,
@@ -1371,6 +1375,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Device:          l.Device,
 		Status:          l.Status,
 		Secret:          l.Secret,
+		Environments:    l.Sift.Environments,
+		Certificate:     l.Certificate,
 		Ranger:          l.Ranger,
 		Channel:         l.Channel,
 		Framer:          l.Framer,

@@ -117,6 +117,7 @@ func Analyze(
 	validatePatternRules(table, diag)
 	validateComparisonRules(table, diag)
 	validateRuleRanges(table, diag)
+	validateRestatedRules(table, diag)
 	return table, diag
 }
 
@@ -161,6 +162,7 @@ func AnalyzeSeeded(
 	validatePatternRules(table, diag)
 	validateComparisonRules(table, diag)
 	validateRuleRanges(table, diag)
+	validateRestatedRules(table, diag)
 	return diag
 }
 
@@ -428,6 +430,7 @@ func resolveOwnTypes(c *analysisCtx) bool {
 }
 
 func finalizeOwnTypes(c *analysisCtx) {
+	expandPatternRefs(c)
 	omitRemovedFields(c)
 	expandFilters(c)
 

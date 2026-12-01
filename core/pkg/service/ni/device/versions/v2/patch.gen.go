@@ -37,7 +37,7 @@ func (d *Device) Patch(c patch.Cursor) error {
 	case "name":
 		return patch.Value(&d.Name, c.Next())
 	case "serial":
-		return patch.Value(&d.Serial, c.Next())
+		return patch.OptionalValue(&d.Serial, c.Next())
 	case "resource_name":
 		return patch.Value(&d.ResourceName, c.Next())
 	case "alias":
@@ -100,7 +100,7 @@ func (hv *Hardware) Patch(c patch.Cursor) error {
 	case "digital_ports":
 		return patch.Value(&hv.DigitalPorts, c.Next())
 	case "terminals":
-		return patch.Value(&hv.Terminals, c.Next())
+		return patch.Values(&hv.Terminals, c.Next())
 	case "ai_min_rate":
 		return patch.OptionalValue(&hv.AIMinRate, c.Next())
 	case "ai_max_single_channel_rate":

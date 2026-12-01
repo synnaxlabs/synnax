@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id, TimeStamp, uuid } from "@synnaxlabs/x";
+import { DataType, id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
@@ -30,39 +30,11 @@ describe("OPC UA server", async () => {
       name,
       connection: { endpoint: ENDPOINT },
     });
-  const bindRead = async (s: opcua.server.Server): Promise<opcua.server.Read[]> => {
-    const index = await client.channels.create({
-      name: `opcua_time_${id.create()}`,
-      dataType: DataType.TIMESTAMP,
-      isIndex: true,
-    });
-    const data = await client.channels.create({
-      name: `opcua_temp_${id.create()}`,
-      dataType: DataType.FLOAT64,
-      index: index.key,
-    });
-    const reads = [
-      {
-        key: data.key.toString(),
-        node: "i=2258",
-        field: "",
-        index: index.key,
-        channel: data.key,
-      },
-    ];
-    await client.opcua.servers.update(s.key, {
-      group: "configuration",
-      reads,
-      writes: [],
-    });
-    return reads;
-  };
-  const rename = (s: opcua.server.Server, name: string): opcua.server.Update => ({
-    group: "identity",
-    rack: s.rack,
-    name,
-    connection: s.connection,
-  });
+  const rename = async (s: opcua.server.Server, name: string): Promise<void> =>
+    await client.opcua.servers.dispatch(
+      s.key,
+      opcua.server.set({ path: ["name"], value: name }),
+    );
 
   describe("create", () => {
     it("should store the server with the connection defaults", async () => {
@@ -89,6 +61,21 @@ describe("OPC UA server", async () => {
           connection: { endpoint: "http://localhost:4840" },
         }),
       ).rejects.toSatisfy(ValidationError.matches);
+    });
+    it("should apply a dispatch sent right after the create", async () => {
+      const key = uuid.create();
+      const created = client.opcua.servers.create(
+        { key, rack: rack.key, name: "PLC", connection: { endpoint: ENDPOINT } },
+        { onOptimistic: async () => await sleep.sleep(TimeSpan.milliseconds(50)) },
+      );
+      const renamed = client.opcua.servers.dispatch(
+        key,
+        opcua.server.set({ path: ["name"], value: "Right after" }),
+      );
+      await created;
+      await renamed;
+      const retrieved = await client.opcua.servers.retrieve({ key });
+      expect(retrieved.name).toBe("Right after");
     });
     it("should refuse a server whose key exists", async () => {
       const s = await create();
@@ -259,57 +246,6 @@ describe("OPC UA server", async () => {
     });
   });
 
-  describe("update", () => {
-    it("should write the identity group and keep the bindings", async () => {
-      const s = await create();
-      const reads = await bindRead(s);
-      const stored = await client.opcua.servers.update(s.key, rename(s, "Renamed"));
-      const retrieved = await client.opcua.servers.retrieve({ key: s.key });
-      expect(retrieved.name).toBe("Renamed");
-      expect(retrieved.reads).toEqual(reads);
-      expect(stored).toEqual(retrieved);
-    });
-
-    it("should write the configuration group and keep the identity", async () => {
-      const s = await create();
-      const index = await client.channels.create({
-        name: `opcua_time_${id.create()}`,
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const data = await client.channels.create({
-        name: `opcua_temp_${id.create()}`,
-        dataType: DataType.FLOAT64,
-        index: index.key,
-      });
-      const reads = [
-        {
-          key: data.key.toString(),
-          node: "i=2258",
-          field: "",
-          index: index.key,
-          channel: data.key,
-        },
-      ];
-      const stored = await client.opcua.servers.update(s.key, {
-        group: "configuration",
-        reads,
-        writes: [],
-      });
-      const retrieved = await client.opcua.servers.retrieve({ key: s.key });
-      expect(retrieved.reads).toEqual(reads);
-      expect(retrieved.name).toBe(s.name);
-      expect(stored).toEqual(retrieved);
-    });
-
-    it("should throw a NotFoundError for a missing server", async () => {
-      const s = await create();
-      await expect(
-        client.opcua.servers.update(uuid.create(), rename(s, "Missing")),
-      ).rejects.toThrow(NotFoundError);
-    });
-  });
-
   describe("dispatch", () => {
     it("should keep edits to different fields from separate dispatches", async () => {
       const s = await create();
@@ -414,7 +350,7 @@ describe("OPC UA server", async () => {
       await waitForStreamLive(other.connection);
       const seen: string[] = [];
       const stop = other.opcua.servers.onSet((server) => seen.push(server.name));
-      await client.opcua.servers.update(s.key, rename(s, "Streamed"));
+      await rename(s, "Streamed");
       await expect.poll(() => seen).toContain("Streamed");
       stop();
     });
@@ -463,7 +399,7 @@ describe("OPC UA server", async () => {
       const list = client.resources.watch(params);
       onTestFinished(list.onChange(() => {}));
       await list.retrieve();
-      await client.opcua.servers.update(s.key, rename(s, `${token} renamed`));
+      await rename(s, `${token} renamed`);
       const key = resource.idToString(opcua.server.resourceID(s.key));
       await expect
         .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)

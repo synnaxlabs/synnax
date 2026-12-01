@@ -197,6 +197,23 @@ var _ = Describe("C++ JSON Plugin", func() {
 			)
 		})
 
+		It("Should check a number rule on a field of an inline union variant", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Conn union on type {
+					tcp {
+						port uint16 { @validate min 1 }
+					}
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			ExpectContent(resp, "json.gen.h").ToContain(
+				`if (!parser.field_has_err("port") && result.port < 1)
+        parser.field_err("port", "must be greater than or equal to 1");`,
+			)
+		})
+
 		It("Should check an inherited generic field in the child", func() {
 			source := `
 				@cpp output "x/cpp/thing"
@@ -958,6 +975,18 @@ var _ = Describe("C++ JSON Plugin", func() {
 						)
 				},
 			)
+			It("Should require a field typed by a defaulted type parameter", func() {
+				source := `
+					@cpp output "client/cpp/task"
+
+					Range struct<T extends numeric = float64> {
+						lower T @validate required
+					}
+				`
+				resp := MustGenerate(source, "task", loader, jsonPlugin)
+				ExpectContent(resp, "json.gen.h").
+					ToContain(`.lower = parser.required_field<double>("lower"),`)
+			})
 			It("Should refuse an empty required list", func() {
 				source := `
 					@cpp output "client/cpp/task"
@@ -1480,6 +1509,62 @@ var _ = Describe("C++ JSON Plugin", func() {
 						)
 				},
 			)
+
+			It("Should check the number rules of each field", func() {
+				loader.Add("schemas/telem", `
+					@cpp output "x/cpp/telem"
+
+					TimeSpan int64 {
+						@cpp hand
+					}
+
+					Rate float64 {
+						@cpp hand
+					}
+				`)
+				source := `
+					import "schemas/telem"
+
+					@cpp output "out"
+
+					Config struct {
+						gain float64 {
+							@validate gt 0
+							@validate max 10
+							@validate finite
+						}
+						port uint32? @validate min 1
+						period telem.TimeSpan {
+							@validate min 1s
+							@validate max 3600s
+							@validate multiple_of 1ms
+						}
+						rate telem.Rate {
+							@validate gt 0
+							@validate max 1000000000
+						}
+					}
+				`
+				resp := MustGenerate(source, "config", loader, jsonPlugin)
+				ExpectContent(resp, "out/json.gen.h").ToContain(
+					"#include <cmath>",
+					`if (!parser.field_has_err("gain") && result.gain <= 0)
+        parser.field_err("gain", "must be greater than 0");`,
+					`if (!parser.field_has_err("gain") && result.gain > 10)
+        parser.field_err("gain", "must be less than or equal to 10");`,
+					`if (!parser.field_has_err("gain") && !std::isfinite(result.gain))
+        parser.field_err("gain", "must be finite");`,
+					`if (result.port.has_value() && !parser.field_has_err("port") && *result.port < 1)`,
+					`if (!parser.field_has_err("period") && result.period.nanoseconds() < 1000000000)
+        parser.field_err("period", "must be greater than or equal to 1s");`,
+					`if (!parser.field_has_err("period") && result.period.nanoseconds() % 1000000 != 0)
+        parser.field_err("period", "must be a multiple of 1ms");`,
+					`if (!parser.field_has_err("rate") && result.rate.hz() <= 0)
+        parser.field_err("rate", "must be greater than 0");`,
+					`parser.field_err("period", "must be less than or equal to 1h");`,
+					`parser.field_err("rate", "must be less than or equal to 1e+09");`,
+				)
+			})
 
 			It(
 				"Should wrap distinct string defaults in their constructors",

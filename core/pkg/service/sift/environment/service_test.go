@@ -373,6 +373,210 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("Observe", func() {
+		It("Should report a committed environment", func(ctx SpecContext) {
+			changed := make(chan environment.Environment, 1)
+			DeferCleanup(svc.Observe().OnChange(func(
+				_ context.Context,
+				r gorp.TxReader[environment.Key, environment.Environment],
+			) {
+				for ch := range r {
+					changed <- ch.Value
+				}
+			}))
+			e := create(ctx)
+			Consistently(changed).ShouldNot(Receive())
+			Expect(tx.Commit(ctx)).To(Succeed())
+			Eventually(changed).Should(Receive(Equal(e)))
+		})
+	})
+
+	Describe("Apply", func() {
+		setPath := func(path []string, value any) environment.Action {
+			return environment.NewSetAction(environment.SetPayload{
+				Path:  path,
+				Value: value,
+			})
+		}
+		set := func(path string, value any) environment.Action {
+			return setPath([]string{path}, value)
+		}
+		createFileSecret := func(ctx context.Context, r rack.Key) secret.Key {
+			GinkgoHelper()
+			file := secret.Secret{Variant: secret.FileSecret{
+				Base:     secret.Base{Name: "Sift API key"},
+				FileName: "sift",
+				Rack:     r,
+			}}
+			Expect(secrets.NewWriter(tx).Set(ctx, &file, nil)).To(Succeed())
+			return file.Base().Key
+		}
+
+		It("Should write one path and keep the others", func(ctx SpecContext) {
+			e := create(ctx)
+			addr := net.Address{
+				Host: "api.staging.siftstack.com",
+				Port: new(uint16(50051)),
+			}
+			Expect(svc.NewWriter(tx).Apply(ctx, e.Key, set("address", addr))).
+				To(Succeed())
+			got := retrieve(ctx, e.Key)
+			Expect(got.Address).To(Equal(addr))
+			Expect(got.Name).To(Equal(e.Name))
+			Expect(got.Transport).To(Equal(e.Transport))
+			Expect(got.APIKey).To(Equal(e.APIKey))
+		})
+
+		It("Should write a nested path of the address", func(ctx SpecContext) {
+			e := create(ctx)
+			Expect(svc.NewWriter(tx).Apply(
+				ctx,
+				e.Key,
+				setPath([]string{"address", "port"}, uint16(50051)),
+			)).To(Succeed())
+			got := retrieve(ctx, e.Key)
+			Expect(got.Address.Host).To(Equal(e.Address.Host))
+			Expect(got.Address.Port).To(Equal(new(uint16(50051))))
+		})
+
+		It("Should switch the server trust of the transport", func(ctx SpecContext) {
+			e := create(ctx)
+			ca := createFileCertificate(ctx, rackSvc.EmbeddedKey, false)
+			Expect(svc.NewWriter(tx).Apply(
+				ctx,
+				e.Key,
+				setPath(
+					[]string{"transport", "server_trust"},
+					tls.ServerTrust{
+						Variant: tls.CertificateAuthorityServerTrust{Certificate: ca},
+					},
+				),
+			)).To(Succeed())
+			Expect(retrieve(ctx, e.Key).Transport).To(Equal(tlsTransport(&ca, nil)))
+		})
+
+		It("Should switch the transport to plaintext", func(ctx SpecContext) {
+			e := create(ctx)
+			plaintext := environment.Transport{
+				Variant: environment.PlaintextTransport{},
+			}
+			Expect(svc.NewWriter(tx).Apply(ctx, e.Key, set("transport", plaintext))).
+				To(Succeed())
+			Expect(retrieve(ctx, e.Key).Transport).To(Equal(plaintext))
+		})
+
+		It("Should reject an API key file of another rack", func(ctx SpecContext) {
+			e := create(ctx)
+			other := createRack(ctx, environment.Integration)
+			file := createFileSecret(ctx, other)
+			Expect(svc.NewWriter(tx).Apply(ctx, e.Key, set("api_key", file))).
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"is a file of rack %d, not of rack %d",
+						other,
+						e.Rack,
+					)),
+				))
+			Expect(retrieve(ctx, e.Key).APIKey).To(Equal(e.APIKey))
+		})
+
+		It("Should reject a missing API key secret", func(ctx SpecContext) {
+			e := create(ctx)
+			Expect(svc.NewWriter(tx).Apply(ctx, e.Key, set("api_key", uuid.New()))).
+				To(MatchError(validate.ErrValidation))
+			Expect(retrieve(ctx, e.Key).APIKey).To(Equal(e.APIKey))
+		})
+
+		It("Should reject a move that leaves the API key file on the old rack", func(
+			ctx SpecContext,
+		) {
+			e := newEnvironment(ctx)
+			e.APIKey = createFileSecret(ctx, e.Rack)
+			Expect(svc.NewWriter(tx).Create(ctx, &e)).To(Succeed())
+			other := createRack(ctx, environment.Integration)
+			Expect(svc.NewWriter(tx).Apply(ctx, e.Key, set("rack", other))).
+				To(MatchError(validate.ErrValidation))
+			Expect(retrieve(ctx, e.Key).Rack).To(Equal(e.Rack))
+		})
+
+		It("Should reject a move that leaves a file certificate on the old rack", func(
+			ctx SpecContext,
+		) {
+			ca := createFileCertificate(ctx, rackSvc.EmbeddedKey, false)
+			e := newEnvironment(ctx)
+			e.Transport = tlsTransport(&ca, nil)
+			Expect(svc.NewWriter(tx).Create(ctx, &e)).To(Succeed())
+			other := createRack(ctx, environment.Integration)
+			Expect(svc.NewWriter(tx).Apply(ctx, e.Key, set("rack", other))).
+				To(MatchError(validate.ErrValidation))
+			Expect(retrieve(ctx, e.Key).Rack).To(Equal(e.Rack))
+		})
+
+		It("Should rename the status with the environment", func(ctx SpecContext) {
+			e := create(ctx)
+			Expect(svc.NewWriter(tx).Apply(ctx, e.Key, set("name", "Sift Staging"))).
+				To(Succeed())
+			st := MustSucceed(retrieveStatus(ctx, e.Key))
+			Expect(st.Name).To(Equal("Sift Staging"))
+			Expect(st.Message).To(Equal("Status unknown"))
+		})
+
+		It("Should move the status with the rack", func(ctx SpecContext) {
+			e := create(ctx)
+			other := createRack(ctx, environment.Integration)
+			Expect(svc.NewWriter(tx).Apply(ctx, e.Key, set("rack", other))).
+				To(Succeed())
+			Expect(MustSucceed(retrieveStatus(ctx, e.Key)).Details.Rack).
+				To(Equal(other))
+		})
+
+		It("Should reject a move to a rack that does not run Sift", func(
+			ctx SpecContext,
+		) {
+			e := create(ctx)
+			other := createRack(ctx, "ni")
+			Expect(svc.NewWriter(tx).Apply(ctx, e.Key, set("rack", other))).
+				To(MatchError(ContainSubstring("does not run the sift integration")))
+			Expect(retrieve(ctx, e.Key).Rack).To(Equal(e.Rack))
+		})
+
+		It("Should reject a client certificate with no private key", func(
+			ctx SpecContext,
+		) {
+			e := create(ctx)
+			client := createFileCertificate(ctx, rackSvc.EmbeddedKey, false)
+			Expect(svc.NewWriter(tx).Apply(
+				ctx,
+				e.Key,
+				set("transport", tlsTransport(nil, &client)),
+			)).To(MatchError(validate.ErrValidation))
+		})
+
+		It("Should reject an empty name", func(ctx SpecContext) {
+			e := create(ctx)
+			Expect(svc.NewWriter(tx).Apply(ctx, e.Key, set("name", ""))).
+				To(MatchError(validate.ErrValidation))
+			Expect(retrieve(ctx, e.Key).Name).To(Equal(e.Name))
+		})
+
+		It("Should reject a create action", func(ctx SpecContext) {
+			e := create(ctx)
+			Expect(svc.NewWriter(tx).Apply(
+				ctx,
+				e.Key,
+				environment.NewCreateAction(environment.CreatePayload{Environment: e}),
+			)).To(MatchError(validate.ErrValidation))
+		})
+
+		It("Should return not found for a missing environment", func(
+			ctx SpecContext,
+		) {
+			Expect(svc.NewWriter(tx).Apply(ctx, uuid.New(), set("name", "Other"))).
+				To(MatchError(query.ErrNotFound))
+		})
+	})
+
 	Describe("Delete", func() {
 		It("Should remove the environment and its status", func(ctx SpecContext) {
 			e := create(ctx)

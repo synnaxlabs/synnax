@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/resource"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/signal"
@@ -257,7 +258,7 @@ var _ = Describe("Delete", func() {
 								sCtx, cancel := signal.WithCancel(ctx)
 
 								By("Start streaming")
-								i, _ := confluence.Attach(s, 1)
+								i, _ := confluencetestutil.Attach(s, 1)
 								s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 
 								By(
@@ -286,7 +287,7 @@ var _ = Describe("Delete", func() {
 								sCtx, cancel := signal.WithCancel(ctx)
 
 								By("Start streaming")
-								i, _ := confluence.Attach(s, 1)
+								i, _ := confluencetestutil.Attach(s, 1)
 								s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 
 								By(
@@ -754,6 +755,42 @@ var _ = Describe("Delete", func() {
 							Expect(w.Close()).To(Succeed())
 							expectKept(ctx, data2)
 							MustSucceed(db.RetrieveChannel(ctx, data3))
+						},
+					)
+					It(
+						"Should delete no index that an open writer of its data uses",
+						func(ctx SpecContext) {
+							idx := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+								ControlSubject: testSubject,
+								Start:          20 * telem.SecondTS,
+								Channels:       []cesium.ChannelKey{index2},
+							}))
+							MustSucceed(idx.Write(ctx, telem.UnaryFrame(
+								index2,
+								telem.NewSeriesSecondsTSV(20, 21),
+							)))
+							MustSucceed(idx.Commit(ctx))
+							Expect(idx.Close()).To(Succeed())
+							w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+								ControlSubject: testSubject,
+								Start:          20 * telem.SecondTS,
+								Channels:       []cesium.ChannelKey{data3},
+							}))
+							MustSucceed(w.Write(ctx, telem.UnaryFrame(
+								data3,
+								telem.NewSeriesV[int64](7, 8),
+							)))
+							MustSucceed(w.Commit(ctx))
+							Expect(db.DeleteChannels(
+								[]cesium.ChannelKey{index2, data2, data3},
+							)).To(MatchError(resource.ErrOpen))
+							Expect(w.Close()).To(Succeed())
+							expectKept(ctx, data2)
+							fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data3))
+							Expect(fr.Get(data3).Series).To(HaveLen(2))
+							Expect(
+								fr.Get(data3).Series[1],
+							).To(MatchSeriesDataV[int64](7, 8))
 						},
 					)
 					It(

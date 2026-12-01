@@ -14,6 +14,7 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -21,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/config"
 	xio "github.com/synnaxlabs/x/io"
+	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/validate"
@@ -48,7 +50,8 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Rack *rack.Service
-	// Signals publishes sy_kafka_cluster_set and sy_kafka_cluster_delete.
+	// Signals publishes sy_kafka_cluster_set, sy_kafka_cluster_delete, and
+	// sy_kafka_cluster_action_set.
 	//
 	// [OPTIONAL]
 	Signals *signals.Provider
@@ -89,6 +92,7 @@ type Service struct {
 	closer  xio.MultiCloser
 	table   *gorp.Table[Key, Cluster]
 	indexes indexes
+	state   *actions.State[Key, Action]
 }
 
 // OpenService opens a Service. The service must be closed by calling Close.
@@ -97,7 +101,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if err != nil {
 		return nil, err
 	}
-	s = &Service{cfg: cfg, indexes: newIndexes()}
+	s = &Service{
+		cfg:     cfg,
+		indexes: newIndexes(),
+		state:   actions.NewState[Key, Action](cfg.DB),
+	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Cluster]{
@@ -123,6 +131,13 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		); !ok(err, nil) {
 			return nil, err
 		}
+		if err = cfg.Signals.PublishActions(ctx, signals.ActionConfig[Key, Action]{
+			Name:     "sy_kafka_cluster_action_set",
+			Actions:  s.state,
+			Resource: ResourceID,
+		}); !ok(err, nil) {
+			return nil, err
+		}
 	}
 	return s, nil
 }
@@ -134,13 +149,19 @@ func (s *Service) Close() error { return s.closer.Close() }
 // NewWriter opens a writer that runs its operations in tx.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
-		tx:       tx,
-		status:   s.cfg.Status.NewWriter(tx),
-		statuses: s.cfg.Status,
-		certs:    s.cfg.Certificate,
-		racks:    s.cfg.Rack,
-		table:    s.table,
+		tx:         tx,
+		status:     s.cfg.Status.NewWriter(tx),
+		statuses:   s.cfg.Status,
+		certs:      s.cfg.Certificate,
+		racks:      s.cfg.Rack,
+		table:      s.table,
+		dispatcher: s.state.Dispatcher(),
 	}
+}
+
+// Observe returns an observable that notifies callers of changes to clusters.
+func (s *Service) Observe() observe.Observable[gorp.TxReader[Key, Cluster]] {
+	return s.table.Observe()
 }
 
 // NewRetrieve opens a query over the stored clusters.

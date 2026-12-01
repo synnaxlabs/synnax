@@ -57,8 +57,11 @@ type shiftedFS struct {
 
 func (f shiftedFS) Open(name string, flag int) (xfs.File, error) {
 	file, err := f.FS.Open(name, flag)
-	if err != nil || name != "1.domain" {
-		return file, err
+	if err != nil {
+		return nil, err
+	}
+	if name != "1.domain" {
+		return file, nil
 	}
 	return shiftedFile{File: file, shift: f.shift}, nil
 }

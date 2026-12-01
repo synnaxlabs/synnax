@@ -98,12 +98,12 @@ namespaces, the visualizations, Code, Arc, and `Pluto.Provider`.
 - **Generated exports**: `@synnaxlabs/vite-plugin` derives `lib.entry` from every
   `src/**/index.ts`, and `scripts/` gains a check, run with the other codegen checks,
   that fails when `package.json` exports differ from that layout.
-- **Dependencies**: `react`, `react-dom`, `@synnaxlabs/x`, `react-icons`, `zod`, `clsx`,
-  `@fontsource/*`. All are externals of the lyra build. `mathjs` (expressions in
-  `Input.Numeric`) and `compromise` (phrases in the time inputs) are bundled under
-  `dist/vendor/` and loaded with `import()` on first use; a plain number commits
-  synchronously and the time grammar reads without the phrase parser. Lyra never imports
-  `@synnaxlabs/client`.
+- **Dependencies**: `react`, `react-dom`, `@synnaxlabs/x`, `react-icons`, `zod`,
+  `@fontsource/*`. All are externals of the lyra build. `CSS.cls` joins class names with
+  no dependency. `mathjs` (expressions in `Input.Numeric`) and `compromise` (phrases in
+  the time inputs) are bundled under `dist/vendor/` and loaded with `import()` on first
+  use; a plain number commits synchronously and the time grammar reads without the
+  phrase parser. Lyra never imports `@synnaxlabs/client`.
 - **Tests** move with their modules. Lyra gets its own `vitest` jsdom setup and
   `testutil/`; Pluto keeps its own copy of the setup file.
 

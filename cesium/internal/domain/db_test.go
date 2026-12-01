@@ -128,6 +128,20 @@ var _ = Describe("DB", func() {
 				})
 			})
 
+			Describe("Retain", func() {
+				It("Should leave the DB open until the release", func() {
+					db := MustOpen(domain.Open(domain.Config{
+						FS:              openFS(),
+						Instrumentation: PanicLogger(),
+					}))
+					release := db.Retain()
+					Expect(db.MarkClosed()).To(MatchError(resource.ErrOpen))
+					release()
+					Expect(db.MarkClosed()).To(Succeed())
+					db.UnmarkClosed()
+				})
+			})
+
 			Describe("Release", func() {
 				It(
 					"Should persist the data of a marked DB",
