@@ -10,11 +10,14 @@
 package opcua_test
 
 import (
+	"context"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -26,6 +29,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
 	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
+	taskv3 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v3"
+	taskv4 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -399,7 +404,10 @@ var _ = Describe("Cutover", func() {
 					var err error
 					switch c := c.(type) {
 					case v1.ReadConfig:
-						c.Key, c.Device = uuid.New(), dev.Key
+						if c.Key == (uuid.UUID{}) {
+							c.Key = uuid.New()
+						}
+						c.Device = dev.Key
 						err = gorp.NewCreate[uuid.UUID, v1.ReadConfig]().
 							Entry(&c).Exec(ctx, tx)
 					case opcua.WriteConfig:
@@ -407,8 +415,16 @@ var _ = Describe("Cutover", func() {
 						err = gorp.NewCreate[uuid.UUID, opcua.WriteConfig]().
 							Entry(&c).Exec(ctx, tx)
 					case taskv2.Task:
-						c.Key, c.Config["device"] = uuid.New(), dev.Key
+						if c.Key == (uuid.UUID{}) {
+							c.Key = uuid.New()
+						}
+						if c.Config != nil {
+							c.Config["device"] = dev.Key
+						}
 						err = gorp.NewCreate[taskv2.Key, taskv2.Task]().
+							Entry(&c).Exec(ctx, tx)
+					case taskv3.Task:
+						err = gorp.NewCreate[taskv3.Key, taskv3.Task]().
 							Entry(&c).Exec(ctx, tx)
 					}
 					if err != nil {
@@ -562,39 +578,128 @@ var _ = Describe("Cutover", func() {
 			))
 		})
 
-		It(
-			"Should take the node of a read from a config that a task holds inline",
-			func(
-				ctx SpecContext,
-			) {
+		Describe("Inline task configs", func() {
+			migrateTasks := func(ctx SpecContext, more ...gorp.Migration) {
+				GinkgoHelper()
 				Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
 					DB:        e.db,
 					Namespace: "Task",
-					Migrations: taskversions.NewInlineMigrations(
+					Migrations: append(taskversions.NewInlineMigrations(
 						taskversions.MigrationsConfig{Status: e.statuses},
-					),
+					), more...),
 				})).To(Succeed())
-				s := bind(ctx, map[string]any{
-					"channels": map[string]any{"nsu=urn:plc;s=tank_level": temp.Key()},
-				}, nil, taskv2.Task{
-					Name: "Tank read",
-					Type: "opc_read",
+			}
+
+			inline := func(typ string, ch map[string]any) taskv2.Task {
+				ch["key"], ch["enabled"] = "a", true
+				ch["nodeId"] = "nsu=urn:plc;s=tank_level"
+				return taskv2.Task{
+					Name: "Tank",
+					Type: typ,
 					Config: msgpack.EncodedJSON{
 						"sampleRate": 10,
 						"streamRate": 5,
-						"channels": []any{map[string]any{
-							"key":     "a",
-							"nodeId":  "nsu=urn:plc;s=tank_level",
-							"channel": temp.Key(),
-							"enabled": true,
-						}},
+						"channels":   []any{ch},
 					},
-				})
+				}
+			}
+
+			It("Should take the node of a read from a config that a task holds", func(
+				ctx SpecContext,
+			) {
+				migrateTasks(ctx)
+				s := bind(ctx, map[string]any{
+					"channels": map[string]any{"nsu=urn:plc;s=tank_level": temp.Key()},
+				}, nil, inline("opc_read", map[string]any{"channel": temp.Key()}))
 				Expect(s.Reads).To(ConsistOf(
 					HaveField("Node", "nsu=urn:plc;s=tank_level"),
 				))
-			},
-		)
+			})
+
+			It("Should take the node of a write from a config that a task holds", func(
+				ctx SpecContext,
+			) {
+				migrateTasks(ctx)
+				s := bind(ctx, nil, map[string]any{
+					"channels": map[string]any{"nsu=urn:plc;s=tank_level": valve.Key()},
+				}, inline("opc_write", map[string]any{"cmdChannel": valve.Key()}))
+				Expect(s.Writes).To(ConsistOf(
+					HaveField("Node", "nsu=urn:plc;s=tank_level"),
+				))
+			})
+
+			It("Should read no task once the snapshots are deleted", func(
+				ctx SpecContext,
+			) {
+				migrateTasks(ctx, migrate.New(
+					taskv4.SnapshotMigrationKey,
+					func(context.Context, gorp.Tx, alamos.Instrumentation) error {
+						return nil
+					},
+				))
+				s := bind(ctx, map[string]any{
+					"channels": map[string]any{"nsu=urn:plc;s=tank_level": temp.Key()},
+				}, nil, inline("opc_read", map[string]any{"channel": temp.Key()}))
+				Expect(s.Reads).To(ConsistOf(
+					HaveField("Node", "nsu=urn:plc;s=tankLevel"),
+				))
+			})
+
+			It("Should skip the inline config of a snapshot", func(ctx SpecContext) {
+				migrateTasks(ctx)
+				snap := inline("opc_read", map[string]any{"channel": temp.Key()})
+				snap.Snapshot = true
+				s := bind(ctx, map[string]any{
+					"channels": map[string]any{"nsu=urn:plc;s=tank_level": temp.Key()},
+				}, nil, snap)
+				Expect(s.Reads).To(ConsistOf(
+					HaveField("Node", "nsu=urn:plc;s=tankLevel"),
+				))
+			})
+
+			It("Should skip the config record of a snapshot with a range", func(
+				ctx SpecContext,
+			) {
+				migrateTasks(ctx, migrate.New(
+					taskv3.Migration.Key(),
+					func(context.Context, gorp.Tx, alamos.Instrumentation) error {
+						return nil
+					},
+				))
+				key := uuid.New()
+				cfg := readCfg("nsu=urn:plc;s=tank_level", temp.Key())
+				cfg.Key = key
+				s := bind(ctx, map[string]any{
+					"channels": map[string]any{"nsu=urn:plc;s=tank_level": temp.Key()},
+				}, nil, cfg, taskv3.Task{
+					Key:      key,
+					Name:     "Tank",
+					Type:     "opc_read",
+					Snapshot: true,
+				})
+				Expect(s.Reads).To(ConsistOf(
+					HaveField("Node", "nsu=urn:plc;s=tankLevel"),
+				))
+			})
+
+			It("Should skip the config record of a snapshot", func(ctx SpecContext) {
+				migrateTasks(ctx)
+				key := uuid.New()
+				cfg := readCfg("nsu=urn:plc;s=tank_level", temp.Key())
+				cfg.Key = key
+				s := bind(ctx, map[string]any{
+					"channels": map[string]any{"nsu=urn:plc;s=tank_level": temp.Key()},
+				}, nil, cfg, taskv2.Task{
+					Key:      key,
+					Name:     "Tank",
+					Type:     "opc_read",
+					Snapshot: true,
+				})
+				Expect(s.Reads).To(ConsistOf(
+					HaveField("Node", "nsu=urn:plc;s=tankLevel"),
+				))
+			})
+		})
 
 		It("Should camel case the node of a channel that no task names", func(
 			ctx SpecContext,

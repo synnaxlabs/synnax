@@ -84,16 +84,13 @@ func configContent(config msgpack.EncodedJSON) msgpack.EncodedJSON {
 	return content
 }
 
-// RecordsMigrationKey is the key of the migration that NewMigration returns.
-const RecordsMigrationKey = "v57_task_config_records"
-
 // NewMigration returns the v3 migration, which moves every task's inline config into
 // its type's config record store under the task's key and recomputes the config hash
 // from the canonical stored form. Rows it cannot convert are quarantined under
 // QuarantineKVPrefix and removed from service.
 func NewMigration(cfg MigrationConfig) gorp.Migration {
 	return migrate.New(
-		RecordsMigrationKey,
+		"v57_task_config_records",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 			return migrateConfigsToRecords(ctx, tx, ins, cfg)
 		},
