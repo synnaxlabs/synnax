@@ -290,6 +290,10 @@ const RESOURCE_CHANNELS: Record<resource.Type, resource.Channels | null> = {
 
 // The types of the records that a channel's uses list. A task config shows as its task.
 const USE_HOLDERS: resource.Type[] = [
+  "ethercat_slave",
+  "http_server",
+  "kafka_cluster",
+  "labjack_device",
   "lineplot",
   "log",
   "ni_device",
