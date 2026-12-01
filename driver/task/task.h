@@ -16,6 +16,8 @@
 #include <list>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <ranges>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -30,6 +32,7 @@
 
 #include "driver/bypass/bypass.h"
 #include "driver/control/state.h"
+#include "driver/task/operation.h"
 #include "driver/task/status_cache.h"
 
 namespace driver::task {
@@ -44,9 +47,14 @@ public:
 
     /// @brief executes the command on the task. The task is responsible for
     /// updating its state.
-    /// @param cancel stops when the task manager stops its workers, after it stops its
-    /// tasks. A task should end a long wait when it stops.
+    /// @param cancel stops when a stop cancels a start, or when the task manager stops
+    /// its tasks. A task should end a long wait when it stops. Valid only during the
+    /// call.
     virtual void exec(synnax::task::Command &cmd, x::breaker::Breaker &cancel) {}
+
+    /// @brief returns true if the task refuses every start. A disabled task answers a
+    /// start before exec returns, so no loading status announces its auto-start.
+    [[nodiscard]] virtual bool disabled() const { return false; }
 
     /// @brief stops the task, halting activities and freeing all resources. stop
     /// is called when the task is no longer needed, and is typically followed by a
@@ -99,6 +107,13 @@ public:
     /// @brief updates the state of the task in the Synnax cluster.
     virtual void set_status(synnax::task::Status &status) = 0;
 
+    /// @brief reports a step of a command, such as a slow bus start.
+    /// @param status a loading status with the key of the command.
+    /// @param limit how long the step may run before the task manager warns.
+    virtual void step(synnax::task::Status &status, x::telem::TimeSpan limit) {
+        this->set_status(status);
+    }
+
     /// @brief sends the latest status of each task again, to repair statuses lost while
     /// the Driver could not reach the Core.
     /// @returns the first error of the writes. Call it again on error.
@@ -107,6 +122,10 @@ public:
     /// @brief returns true when a status write failed, a re-send included, and no
     /// re-send has started since.
     [[nodiscard]] virtual bool statuses_stale() = 0;
+
+    /// @brief returns the latest status of the task that this Driver sent, or nullopt.
+    [[nodiscard]] virtual std::optional<synnax::task::Status>
+    latest_status(const synnax::task::Key &key) = 0;
 };
 
 /// @brief a mock context that can be used for testing tasks.
@@ -129,18 +148,57 @@ public:
 
     bool statuses_stale() override { return false; }
 
+    std::optional<synnax::task::Status>
+    latest_status(const synnax::task::Key &key) override {
+        std::lock_guard lock(this->mu);
+        const auto owner = synnax::task::resource_id(key);
+        for (const auto &status: std::views::reverse(this->statuses))
+            if (status.owner == owner) return status;
+        return std::nullopt;
+    }
+
     /// @brief returns a copy of the statuses, safe to read while tasks send more.
     std::vector<synnax::task::Status> snapshot() {
         std::lock_guard lock(this->mu);
         return this->statuses;
     }
+
+    /// @brief drops every status, safe to call while tasks send more.
+    void clear() {
+        std::lock_guard lock(this->mu);
+        this->statuses.clear();
+    }
 };
 
+/// @brief the context of the task manager. A status that answers the command of an
+/// open operation goes through that operation.
 class SynnaxContext final : public Context {
     std::shared_ptr<bypass::Bus> bypass_bus;
     std::shared_ptr<control::States> states;
     synnax::rack::Key rack;
     std::shared_ptr<StatusCache> statuses;
+    /// @brief guards operations and cancelled.
+    std::mutex operations_mu;
+    /// @brief the open operations and the cancelled ones, by the key of their command.
+    std::unordered_map<std::string, std::shared_ptr<Operation>> operations;
+    /// @brief the last cancelled operation of each task. It stays in operations, so a
+    /// late answer from its task answers nothing.
+    std::unordered_map<synnax::task::Key, std::shared_ptr<Operation>> cancelled;
+
+    /// @returns the open operation of the command that status answers, or null.
+    std::shared_ptr<Operation> operation(const synnax::task::Status &status) {
+        if (status.details.cmd.empty()) return nullptr;
+        std::lock_guard lock{this->operations_mu};
+        const auto it = this->operations.find(status.details.cmd);
+        return it == this->operations.end() ? nullptr : it->second;
+    }
+
+    void write(synnax::task::Status &status) {
+        if (status.time == 0) status.time = x::telem::TimeStamp::now();
+        status.details.rack = this->rack;
+        if (const auto err = this->statuses->set(status); err)
+            LOG(ERROR) << "[task.context] failed to write task status update: " << err;
+    }
 
 public:
     SynnaxContext(
@@ -163,20 +221,100 @@ public:
     synnax::rack::Key rack_key() override { return this->rack; }
 
     void set_status(synnax::task::Status &status) override {
-        if (status.time == 0) status.time = x::telem::TimeStamp::now();
-        status.details.rack = this->rack;
-        if (const auto err = this->statuses->set(status); err)
-            LOG(ERROR) << "[task.context] failed to write task status update: " << err;
+        if (const auto op = this->operation(status); op != nullptr)
+            op->answer(status);
+        else
+            this->write(status);
+    }
+
+    void step(synnax::task::Status &status, const x::telem::TimeSpan limit) override {
+        if (const auto op = this->operation(status); op != nullptr)
+            op->step(status, limit);
+        else
+            this->write(status);
     }
 
     x::errors::Error resend_statuses() override { return this->statuses->resend(); }
 
     bool statuses_stale() override { return this->statuses->stale(); }
+
+    std::optional<synnax::task::Status>
+    latest_status(const synnax::task::Key &key) override {
+        return this->statuses->latest(key);
+    }
+
+    /// @brief opens an operation that runs cmd on task, which is called name. The
+    /// statuses that answer cmd go through it until end. The operation must not
+    /// outlive this context.
+    /// @param limit how long a step with no limit of its own may run.
+    std::shared_ptr<Operation> begin(
+        const synnax::task::Key &task,
+        const std::string &name,
+        const synnax::task::Command &cmd,
+        const std::string &config_hash,
+        const x::telem::TimeSpan limit
+    ) {
+        auto op = std::make_shared<Operation>(
+            [this](synnax::task::Status &status) { this->write(status); },
+            task,
+            name,
+            cmd,
+            config_hash,
+            limit
+        );
+        if (!cmd.key.empty()) {
+            std::lock_guard lock{this->operations_mu};
+            this->operations[cmd.key] = op;
+        }
+        return op;
+    }
+
+    /// @brief closes op. A later status for its command is written as it is, unless
+    /// op was cancelled. Then the status still goes through op, so it answers nothing.
+    /// deployed_hash is the config hash of the instance that runs, or empty for none.
+    /// @returns the joined starts that got no final status.
+    std::vector<synnax::task::Command>
+    end(const std::shared_ptr<Operation> &op, const std::string &deployed_hash) {
+        auto joined = op->close(deployed_hash);
+        std::lock_guard lock{this->operations_mu};
+        const auto it = this->operations.find(op->cmd.key);
+        if (it == this->operations.end() || it->second != op) return joined;
+        if (op->token().running()) {
+            this->operations.erase(it);
+            return joined;
+        }
+        auto &last = this->cancelled[op->task];
+        if (last != nullptr) {
+            const auto prev = this->operations.find(last->cmd.key);
+            if (prev != this->operations.end() && prev->second == last)
+                this->operations.erase(prev);
+        }
+        last = op;
+        return joined;
+    }
+
+    /// @brief forgets the last cancelled operation of task. Call it once the task is
+    /// deleted.
+    void forget(const synnax::task::Key &task) {
+        std::lock_guard lock{this->operations_mu};
+        const auto it = this->cancelled.find(task);
+        if (it == this->cancelled.end()) return;
+        const auto op = this->operations.find(it->second->cmd.key);
+        if (op != this->operations.end() && op->second == it->second)
+            this->operations.erase(op);
+        this->cancelled.erase(it);
+    }
 };
 
 /// @brief the cmd_key given to configure_task when no command drives the configure,
 /// as at boot. Nothing is waiting on the outcome.
 inline constexpr auto NO_COMMAND = "";
+
+/// @brief the cmd_key given to configure_task when the task manager replaces a live
+/// instance on its own, as after a lost Core connection. The task must not start on its
+/// own: the manager starts it if the instance it replaces ran. It answers no command,
+/// so no status carries it.
+inline constexpr auto REDEPLOY = "redeploy";
 
 class Factory {
 public:
@@ -197,9 +335,11 @@ public:
     virtual std::string name() { return ""; }
 
     /// @brief builds a live instance of the task if this factory handles its type.
-    /// @param cmd_key the start command driving the deploy, NO_COMMAND at boot.
-    /// @param cancel stops when the task manager stops its workers. A factory should
-    /// end a long wait when it stops.
+    /// @param cmd_key the start command driving the deploy, NO_COMMAND at boot, or
+    /// REDEPLOY.
+    /// @param cancel stops when a stop cancels the start, or when the task manager
+    /// stops its tasks. A factory should end a long wait when it stops. Valid only
+    /// during the call.
     /// @returns the instance and whether this factory handled the type.
     virtual std::pair<std::unique_ptr<Task>, bool> configure_task(
         const std::shared_ptr<Context> &ctx,
@@ -253,9 +393,10 @@ public:
 
 /// @brief configuration for the task manager.
 struct ManagerConfig {
-    /// @brief duration before reporting stuck operations.
+    /// @brief how long a step of a command may run before the task manager warns, for
+    /// a step with no limit of its own.
     x::telem::TimeSpan op_timeout = 60 * x::telem::SECOND;
-    /// @brief interval between timeout checks.
+    /// @brief interval between checks of the step limits.
     x::telem::TimeSpan poll_interval = 1 * x::telem::SECOND;
     /// @brief max time to wait for workers during shutdown before detaching.
     x::telem::TimeSpan shutdown_timeout = 30 * x::telem::SECOND;
@@ -326,17 +467,28 @@ public:
         poll_interval(cfg.poll_interval),
         shutdown_timeout(cfg.shutdown_timeout),
         worker_count(cfg.worker_count) {
+        // The bus forwards nothing until the first read of the control state. The
+        // mirror then stays in force through outages and runs.
+        this->control_states->close();
         this->ctx->set_rack_name(this->rack.name);
     }
 
     /// @brief runs the main task manager loop, blocking until stop() is called or the
-    /// connection to the Core fails. Safe to call stop() from another thread. Call it
-    /// again after an error to run the tasks again; it is not safe to call while a call
-    /// is in progress.
+    /// connection to the Core fails. Safe to call stop() from another thread. A failed
+    /// connection leaves the tasks running: call run again to reconnect, or close. It
+    /// is not safe to call while a call is in progress.
     x::errors::Error run(const std::function<void()> &on_started = nullptr);
 
     /// @brief stops the task manager, halting all tasks and freeing resources.
     void stop();
+
+    /// @brief stops the tasks that a failed run left running. Call it on the thread of
+    /// run once no run follows. Does nothing after a run that stop() ended.
+    void close();
+
+    /// @returns true once a stop left a stuck worker running. The worker still uses
+    /// this Manager, so the Manager must not be freed.
+    [[nodiscard]] bool worker_detached() const { return this->detached; }
 
 private:
     /// @brief the rack this manager belongs to.
@@ -346,12 +498,13 @@ private:
     /// @brief the latest status of each task on this Driver.
     std::shared_ptr<StatusCache> statuses;
     /// @brief shared context passed to all tasks.
-    std::shared_ptr<Context> ctx;
+    std::shared_ptr<SynnaxContext> ctx;
     /// @brief creates device-specific tasks.
     std::unique_ptr<Factory> factory;
-    /// @brief duration before reporting stuck operations.
+    /// @brief how long a step of a command may run before the task manager warns, for
+    /// a step with no limit of its own.
     x::telem::TimeSpan op_timeout;
-    /// @brief interval between timeout checks.
+    /// @brief interval between checks of the step limits.
     x::telem::TimeSpan poll_interval;
     /// @brief max time to wait for workers during shutdown before detaching.
     x::telem::TimeSpan shutdown_timeout;
@@ -370,6 +523,8 @@ private:
         synnax::task::Key task_key;
         synnax::task::Task task;
         synnax::task::Command cmd;
+        /// @brief the running start that this stop cancelled, or null.
+        std::shared_ptr<Operation> cancelled;
     };
 
     /// @brief per-task state tracked by the manager. Exists exactly while the row is
@@ -388,17 +543,12 @@ private:
         std::unique_ptr<Task> instance;
         /// @brief true while a worker is processing an operation for this task.
         std::atomic<bool> processing{false};
-        /// @brief when the current operation started (0 if idle).
-        std::atomic<x::telem::TimeStamp> op_started{x::telem::TimeStamp(0)};
-        /// @brief the command key driving the current operation, NO_COMMAND when
-        /// none. Guarded by mu.
-        std::string op_cmd;
-        /// @brief the config hash the current operation deploys, or the deployed
-        /// hash for operations that carry no config. Guarded by mu.
-        std::string op_config_hash;
-        /// @brief true once the current operation has been reported as timed out,
-        /// so it is reported once instead of every poll.
-        std::atomic<bool> timed_out{false};
+        /// @brief the operation the claiming worker runs, null when idle. Guarded by
+        /// Manager::mu.
+        std::shared_ptr<Operation> op;
+        /// @brief true while op is a boot deploy, which may start the task. Guarded
+        /// by Manager::mu.
+        bool booting = false;
 
         [[nodiscard]] bool relevant(const synnax::rack::Key rack) {
             std::lock_guard lock{this->mu};
@@ -419,12 +569,17 @@ private:
     };
     /// @brief worker threads that execute operations.
     std::vector<Worker> workers;
-    /// @brief thread that checks for stuck operations.
+    /// @brief thread that checks the step limits of running operations.
     std::thread monitor_thread;
+    /// @brief true once stop_workers detached a worker that did not finish.
+    std::atomic<bool> detached{false};
     /// @brief controls worker and monitor thread lifecycle.
     x::breaker::Breaker breaker{x::breaker::Config{.name = "task.manager"}};
     /// @brief the number of runs started, which names the current run.
     std::atomic<uint64_t> runs{0};
+    /// @brief the first run that served, 0 before it. A run up to it deploys the tasks
+    /// that the previous Driver left.
+    std::atomic<uint64_t> boot_run{0};
 
     /// @brief protects entries, op_queue, and streamer.
     std::mutex mu;
@@ -432,6 +587,14 @@ private:
     std::unique_ptr<synnax::framer::Streamer> streamer;
     /// @brief signals early shutdown before streamer is opened.
     std::atomic<bool> exit_early{false};
+    /// @brief notified by stop, under mu, to end a wait between runs.
+    std::condition_variable stopped;
+    /// @brief set by the streamer when the Core dropped task changes. Read and written
+    /// only on the thread that runs the streamer.
+    bool missed = false;
+    /// @brief true while the monitor loop's read of the control state runs.
+    std::shared_ptr<std::atomic<bool>>
+        control_reading = std::make_shared<std::atomic<bool>>(false);
 
     /// @brief channels used to receive task events.
     struct {
@@ -447,12 +610,16 @@ private:
     x::errors::Error serve(const std::function<void()> &on_started);
     /// @brief opens the streamer for task set/delete/cmd channels.
     x::errors::Error open_streamer();
-    /// @brief replaces the control state mirror with the cluster's current state.
-    /// Best-effort: a failed read is logged and leaves the mirror empty.
-    void retrieve_initial_control_states();
+    /// @brief reads the control state. A failed read ends a hold with the last mirror
+    /// and leaves the read to the monitor loop, which tries again each poll.
+    void read_control_states_or_retry();
     /// @brief loads and queues all existing tasks from the cluster.
     x::errors::Error configure_initial_tasks();
-    /// @brief stops all running tasks.
+    /// @brief removes the tasks the Core no longer has and deploys each task it has.
+    /// With known_kept set, a task that already has an entry only gets its row
+    /// updated, so its instance runs on, as it does after a set event.
+    x::errors::Error sync_tasks(bool known_kept);
+    /// @brief stops all running tasks and cancels their running starts.
     void stop_all_tasks();
     /// @brief re-reads this rack's name so a rename made before the streamer opened
     /// is not lost. Best-effort: a failed read is logged and keeps the boot name.
@@ -467,44 +634,70 @@ private:
     void process_task_cmd(const x::telem::Series &series);
     /// @brief runs a start command, redeploying first when the config has changed.
     void process_start(const synnax::task::Command &cmd);
+    /// @brief cancels the running start of the task and answers its queued starts,
+    /// then runs the stop. Writes statuses, so call it without mu.
+    void process_stop(const synnax::task::Command &cmd);
     /// @brief returns the entry for key, creating it if absent. Callers must hold mu.
     std::shared_ptr<Entry> entry_for(const synnax::task::Key &key);
-    /// @brief drops the entry for key and forgets its status, unless the entry is still
-    /// relevant or claimed by a worker. even_if_processing is for a worker's own entry.
-    /// Callers must hold mu.
-    void remove(const synnax::task::Key &key, bool even_if_processing = false);
+    /// @brief drops the entry for key, unless the entry is still relevant or claimed by
+    /// a worker. even_if_processing is for a worker's own entry. Callers must hold mu.
+    /// @returns true when the entry was dropped.
+    bool remove(const synnax::task::Key &key, bool even_if_processing = false);
+    /// @brief removes the entry for key like remove, then forgets the status of the
+    /// task when the entry went. Takes mu, and waits for a status write of the task.
+    void discard(const synnax::task::Key &key, bool even_if_processing = false);
     /// @brief starts the worker pool and monitor thread.
     void start_workers();
     /// @brief stops workers and waits for them to finish.
     void stop_workers();
-    /// @brief main loop for worker threads - pops and executes operations until run
-    /// ends.
-    void worker_loop(uint64_t run);
-    /// @brief checks for operations that have exceeded op_timeout.
+    /// @brief main loop for worker threads - pops and executes operations until close.
+    void worker_loop();
+    /// @brief warns about steps that run past their limits.
     void monitor_loop();
     /// @brief executes a single operation on an entry.
-    void execute_op(const Op &op, const std::shared_ptr<Entry> &entry);
+    void
+    execute_op(const Op &op, const std::shared_ptr<Entry> &entry, Operation &operation);
+    /// @brief configures tsk, and configures it again, up to three times in all, while
+    /// a save of a record that its hash covers, such as an ICD, moves the stored hash
+    /// during the configure. Refuses a pinned start instead. When the hash moves, the
+    /// starts that joined operation run again as their own commands, and a task that
+    /// the save moved to another rack is released with a warning, along with its live
+    /// instance. A failed read fails the deploy. tsk ends as the revision last
+    /// configured.
+    /// @param cmd_key the cmd_key given to the factory.
+    /// @returns the configured task, or nullptr, and whether a factory handles tsk.
+    std::pair<std::unique_ptr<Task>, bool> configure(
+        synnax::task::Task &tsk,
+        const Op &op,
+        const std::string &cmd_key,
+        const std::shared_ptr<Entry> &entry,
+        Operation &operation
+    );
     /// @brief clears the deployed hash so the next start rebuilds.
     static void clear_deploy(const std::shared_ptr<Entry> &entry);
     /// @brief tells the sender of a start command that the start began, so it waits
     /// for the result instead of taking the Driver as down. Does nothing for any other
     /// command.
-    void announce_start(
-        const synnax::task::Key &key,
-        const std::string &name,
-        const std::string &config_hash,
-        const synnax::task::Command &cmd
-    );
-    /// @brief replaces a "Starting task" status that a previous Driver run or a run
-    /// before a Core outage left stored with a failed start.
-    void fail_interrupted_start(const synnax::task::Task &tsk);
-    /// @brief answers a pinned start whose config changed after the sender saw it.
-    void refuse_pinned_start(
+    void announce_start(const synnax::task::Key &key, Operation &operation);
+    /// @brief replaces a status that a previous Driver run or a run before a Core
+    /// outage left stored: "Starting task" with a failed start, a stop step with a
+    /// stopped task, and a running task with a stopped one. A task that the Core marked
+    /// as stopped responding counts as running. Replaces only a status for this rack,
+    /// does nothing once this Driver wrote a status for the task, and never starts the
+    /// task. Call it after a boot deploy that configured the task, unless the deploy
+    /// was cancelled. deployed_hash is the config hash of the instance that the deploy
+    /// built, or empty for none.
+    void replace_interrupted_status(
         const synnax::task::Task &tsk,
-        const synnax::task::Command &cmd
+        const std::string &deployed_hash
     );
+    /// @brief answers a pinned start whose config changed after the sender saw it.
+    void refuse_pinned_start(const synnax::task::Task &tsk, Operation &operation);
+    /// @brief answers a stop that cancelled the start of a task, which left no live
+    /// instance.
+    void answer_cancelled_start(const synnax::task::Key &key, Operation &operation);
     /// @brief answers a command for a task with no live instance with an error, so its
     /// sender does not wait out a timeout.
-    void refuse_command(const Op &op);
+    void refuse_command(const synnax::task::Key &key, Operation &operation);
 };
 }

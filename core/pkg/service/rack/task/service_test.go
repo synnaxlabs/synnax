@@ -42,9 +42,10 @@ var _ = Describe("Service", func() {
 
 	Describe("Stores", func() {
 		It("Should expose the rack status store", func() {
-			types := []string{}
-			for _, s := range svc.Stores() {
-				types = append(types, s.Type())
+			stores := svc.Stores()
+			types := make([]string, len(stores))
+			for i, s := range stores {
+				types[i] = s.Type()
 			}
 			Expect(types).To(ConsistOf("rack_status"))
 		})
@@ -52,7 +53,11 @@ var _ = Describe("Service", func() {
 
 	Describe("Normalize", func() {
 		It("Should import a config released Cores stamped at 1", func(ctx SpecContext) {
-			MustSucceed(svc.Status.Normalize(ctx, db, 1, msgpack.EncodedJSON{}))
+			MustSucceed(
+				MustSucceed(
+					svc.Status.Decode(ctx, 1, msgpack.EncodedJSON{}),
+				).Normalize(ctx, db),
+			)
 		})
 	})
 

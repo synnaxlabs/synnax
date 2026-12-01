@@ -21,6 +21,7 @@ const client = new Synnax({
   port: 9090,
   username: "synnax",
   password: "seldon",
+  secure: false,
 });
 
 // Create an index channel that will be used to store our timestamps.
@@ -78,7 +79,7 @@ try {
       [dataChannel1.key]: data1,
       [dataChannel2.key]: data2,
     });
-    if (i % 60 == 0) console.log(`Writing sample ${i} at ${timestamp.toISOString()}`);
+    if (i % 60 == 0) console.log(`Writing sample ${i} at ${timestamp.toString()}`);
   }
 } finally {
   // Close the writer and the client when you are done

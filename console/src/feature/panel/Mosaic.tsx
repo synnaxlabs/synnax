@@ -21,17 +21,16 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Access, Errors, Flux, Panel, Synnax } from "@synnaxlabs/pluto";
-import { caseconv } from "@synnaxlabs/x";
-import { memo, type PropsWithChildren, type ReactElement, useState } from "react";
+import { strings } from "@synnaxlabs/x";
+import { type PropsWithChildren, type ReactElement, useState } from "react";
 import { useDispatch } from "react-redux";
 
 import { TabMenuItems } from "@/feature/panel/ContextMenu";
 import { useCreate } from "@/feature/panel/useCreate";
 import { Empty } from "@/platform";
 import { CSS } from "@/platform/css";
-import { type Import } from "@/platform/import";
+import type { Import } from "@/platform/import";
 import { Panel as PlatformPanel } from "@/platform/panel";
-import { ResourceGuard, useTab } from "@/platform/panel/tab";
 import { Session } from "@/session";
 
 const corpseName = (error: Error): string | undefined =>
@@ -95,7 +94,7 @@ const Tombstone = ({
 const DeletedContent = ({ name: corpse }: Flux.Tombstone): ReactElement => {
   const resource = Panel.useTabResource({});
   const closeTabs = Panel.useCloseResourceTabs();
-  const { restore, Icon: TabIcon } = useTab();
+  const { restore, Icon: TabIcon } = PlatformPanel.useTab();
   const client = Synnax.use();
   const project = Session.Project.useSelectSelected();
   const handleError = Status.useErrorHandler();
@@ -141,7 +140,7 @@ const DeletedContent = ({ name: corpse }: Flux.Tombstone): ReactElement => {
 const NotFoundContent = (): ReactElement => {
   const resource = Panel.useTabResource({});
   const closeTabs = Panel.useCloseResourceTabs();
-  const { Icon: TabIcon } = useTab();
+  const { Icon: TabIcon } = PlatformPanel.useTab();
   return (
     <Tombstone
       icon={<TabIcon />}
@@ -165,16 +164,16 @@ const ContentFallback = (props: Errors.FallbackProps): ReactElement => {
 };
 
 const TabName = (): ReactElement => {
-  const { Name } = useTab();
+  const { Name } = PlatformPanel.useTab();
   return (
-    <ResourceGuard FallbackComponent={TabNameContent}>
+    <PlatformPanel.ResourceGuard FallbackComponent={TabNameContent}>
       <Errors.SuspenseBoundary
         loading={<Icon.Loading />}
         FallbackComponent={TabNameFallback}
       >
         <Name />
       </Errors.SuspenseBoundary>
-    </ResourceGuard>
+    </PlatformPanel.ResourceGuard>
   );
 };
 
@@ -188,7 +187,7 @@ const loading = (
 
 const LiveContent = (): ReactElement => {
   const tabType = Panel.useTabType({});
-  const { Content } = useTab();
+  const { Content } = PlatformPanel.useTab();
   // Background tabs stay mounted, so every tab answers a keystroke unless the ones the
   // user is not working in are switched off here.
   const triggersActive = Session.Panel.useGetTabIsFocused();
@@ -200,7 +199,7 @@ const LiveContent = (): ReactElement => {
       y
       full
       empty
-      className={CSS.cls(CSS.B(caseconv.toKebab(tabType)), CSS.BE("panel", "tab"))}
+      className={CSS.cls(CSS.B(strings.toKebab(tabType)), CSS.BE("panel", "tab"))}
     >
       <Triggers.Scope active={triggersActive}>
         <Errors.SuspenseBoundary loading={loading} FallbackComponent={ContentFallback}>
@@ -212,9 +211,9 @@ const LiveContent = (): ReactElement => {
 };
 
 const Content = (): ReactElement => (
-  <ResourceGuard FallbackComponent={DeletedContent}>
+  <PlatformPanel.ResourceGuard FallbackComponent={DeletedContent}>
     <LiveContent />
-  </ResourceGuard>
+  </PlatformPanel.ResourceGuard>
 );
 
 const content = Component.renderProp(Content);
@@ -403,7 +402,7 @@ const KeepAlivePanel = ({ panelKey, ...rest }: KeepAlivePanelProps): ReactElemen
   </Portal.In>
 );
 
-const PortaledInPanels = memo((props: MosaicProps) => {
+const PortaledInPanels = (props: MosaicProps) => {
   const mounted = Session.Panel.useSelectMounted();
   return (
     <>
@@ -412,17 +411,17 @@ const PortaledInPanels = memo((props: MosaicProps) => {
       ))}
     </>
   );
-});
+};
 PortaledInPanels.displayName = "PortaledInPanels";
 
-const PortaledOutPanel = memo(({ onFileDrop }: EmptyContentProps) => {
+const PortaledOutPanel = ({ onFileDrop }: EmptyContentProps) => {
   const selected = Session.Panel.useSelectSelected();
   return selected == null ? (
     <EmptyContent onFileDrop={onFileDrop} />
   ) : (
     <Portal.Out itemKey={selected} className={CSS.BE("panel", "host")} />
   );
-});
+};
 PortaledOutPanel.displayName = "PortaledOutPanel";
 
 export interface MosaicProps {

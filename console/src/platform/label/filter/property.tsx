@@ -9,14 +9,15 @@
 
 import "@/platform/label/filter/property.css";
 
-import { type label } from "@synnaxlabs/client";
+import type { label } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Select } from "@synnaxlabs/lyra/select";
-import { Flux, Label } from "@synnaxlabs/pluto";
-import { type ReactElement } from "react";
+import { Color, Flux, Label } from "@synnaxlabs/pluto";
+import { array, record } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
 import { View } from "@/platform/view";
@@ -83,7 +84,7 @@ const MATCH_NAMES: Record<KeyMatch, string> = {
   none: "has none of",
 };
 
-const KEY_MATCHES = Object.keys(MATCH_NAMES) as KeyMatch[];
+const KEY_MATCHES = record.keys(MATCH_NAMES);
 
 /** The option for resources with no labels. Only the picker holds this key. */
 const NO_LABELS = "no-labels";
@@ -108,7 +109,7 @@ const createPicker = (unlabeled: boolean) => {
     const handleChange = (next: label.Key[]): void => {
       if (next.includes(NO_LABELS) && !keys.includes(NO_LABELS))
         return onChange({ match: "empty", keys: [] });
-      const picked = next.filter((key) => key !== NO_LABELS);
+      const picked = array.remove(next, NO_LABELS);
       if (picked.length === 0) return onChange(null);
       const match = value == null || value.match === "empty" ? "any" : value.match;
       onChange({ match, keys: picked });
@@ -180,12 +181,13 @@ const Operator = ({
 
 const Value = ({ value }: View.Filter.ConditionProps<Condition>): ReactElement => {
   const { data: labels = [] } = Label.useResultMultiple({ keys: value.keys });
+  const resolve = Color.useResolve();
   if (value.match === "empty") return <>No labels</>;
   return (
     <>
       <Flex.Box x empty className={CSS.BE("label-filter", "dots")}>
         {labels.map(({ key, color }) => (
-          <Icon.Circle key={key} color={color} />
+          <Icon.Circle key={key} color={resolve(color)} />
         ))}
       </Flex.Box>
       {summarize(labels.map(({ name }) => name))}

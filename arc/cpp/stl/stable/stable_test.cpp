@@ -39,24 +39,26 @@ runtime::node::Context make_context() {
 /// @brief Builds an IR with an upstream source node connected to a stable_for node.
 struct TestSetup {
     ir::IR ir;
-    runtime::state::State state;
+    std::shared_ptr<runtime::state::State> state;
 
     explicit TestSetup(
         const int64_t duration_ns,
         const types::Kind kind = types::Kind::U8
     ):
         ir(build_ir(duration_ns, kind)),
-        state(
-            runtime::state::Config{.ir = ir, .channels = {}},
-            runtime::errors::noop_handler
-        ) {}
+        state(ASSERT_NIL_P(
+            runtime::state::State::open(
+                runtime::state::Config{.ir = ir, .channels = {}},
+                runtime::errors::noop_handler
+            )
+        )) {}
 
     runtime::state::Node make_stable_node() {
-        return ASSERT_NIL_P(this->state.node("stable"));
+        return ASSERT_NIL_P(this->state->node("stable"));
     }
 
     runtime::state::Node make_source_node() {
-        return ASSERT_NIL_P(this->state.node("source"));
+        return ASSERT_NIL_P(this->state->node("source"));
     }
 
 private:
@@ -548,14 +550,16 @@ TEST(StableConstructionTest, ErrorsWhenInputMissing) {
     n.outputs.push_back(out);
     ir::IR ir;
     ir.nodes.push_back(n);
-    runtime::state::State state(
-        runtime::state::Config{.ir = ir, .channels = {}},
-        runtime::errors::noop_handler
+    const auto state = ASSERT_NIL_P(
+        runtime::state::State::open(
+            runtime::state::Config{.ir = ir, .channels = {}},
+            runtime::errors::noop_handler
+        )
     );
     Module module;
     ASSERT_OCCURRED_AS_P(
         module.create(
-            runtime::node::Config(ir, ir.nodes[0], ASSERT_NIL_P(state.node("stable")))
+            runtime::node::Config(ir, ir.nodes[0], ASSERT_NIL_P(state->node("stable")))
         ),
         x::errors::NOT_FOUND
     );
@@ -566,21 +570,27 @@ TEST(StableConstructionTest, ErrorsWhenInputMissing) {
 /// the node, so a VarDuration must stay put for the test's duration.
 class VarDuration {
     ir::IR prog;
-    runtime::state::State state;
+    std::shared_ptr<runtime::state::State> state;
 
 public:
     x::telem::TimeStamp current_time{0};
     StableFor node;
 
-    explicit VarDuration(const x::telem::TimeSpan initial):
-        prog(build_ir(initial)),
-        state(
-            runtime::state::Config{.ir = prog, .channels = {}},
-            runtime::errors::noop_handler
-        ),
+    explicit VarDuration(
+        const x::telem::TimeSpan initial,
+        const std::optional<types::Unit> &from = std::nullopt,
+        const std::optional<types::Unit> &to = std::nullopt
+    ):
+        prog(build_ir(initial, from, to)),
+        state(ASSERT_NIL_P(
+            runtime::state::State::open(
+                runtime::state::Config{.ir = prog, .channels = {}},
+                runtime::errors::noop_handler
+            )
+        )),
         node(
             ASSERT_NIL_P(StableForInputs::create(this->prog.nodes[2].inputs)),
-            ASSERT_NIL_P(this->state.node("stable")),
+            ASSERT_NIL_P(this->state->node("stable")),
             ASSERT_NIL_P(this->prog.nodes[2].resolve_input(ir::default_input_param))
         ) {}
 
@@ -588,17 +598,17 @@ public:
     VarDuration &operator=(const VarDuration &) = delete;
 
     void set_duration(const x::telem::TimeSpan d) {
-        auto v = ASSERT_NIL_P(this->state.node("v"));
+        auto v = ASSERT_NIL_P(this->state->node("v"));
         *v.output(0) = x::telem::Series(d.nanoseconds());
     }
 
     void ingest(const uint8_t v, const x::telem::TimeStamp at) {
-        auto source = ASSERT_NIL_P(this->state.node("source"));
+        auto source = ASSERT_NIL_P(this->state->node("source"));
         write_source(source, {v}, {at.nanoseconds()});
     }
 
     runtime::state::Node handle(const std::string &key) {
-        return ASSERT_NIL_P(this->state.node(key));
+        return ASSERT_NIL_P(this->state->node(key));
     }
 
     bool next() {
@@ -611,7 +621,11 @@ public:
     }
 
 private:
-    static ir::IR build_ir(const x::telem::TimeSpan initial) {
+    static ir::IR build_ir(
+        const x::telem::TimeSpan initial,
+        const std::optional<types::Unit> &from,
+        const std::optional<types::Unit> &to
+    ) {
         types::Param source_out;
         source_out.name = ir::default_output_param;
         source_out.type = types::Type{.kind = types::Kind::U8};
@@ -623,6 +637,7 @@ private:
         types::Param var_out;
         var_out.name = ir::default_output_param;
         var_out.type = types::Type{.kind = types::Kind::I64};
+        var_out.type.unit = from;
         ir::Node v;
         v.key = "v";
         v.type = "variable";
@@ -633,8 +648,9 @@ private:
         duration.type = types::Type{
             .kind = types::Kind::VarRef,
             .name = "v",
-            .elem = x::mem::indirect<types::Type>(types::Type{.kind = types::Kind::I64})
+            .elem = x::mem::indirect<types::Type>(var_out.type)
         };
+        duration.type.unit = to;
         duration.value = initial.nanoseconds();
         types::Param in;
         in.name = ir::default_input_param;
@@ -671,6 +687,28 @@ TEST(StableForVarDurationTest, HonorsTheDeclaredInitialBeforeAnyWrite) {
     t.ingest(5, t.current_time);
     EXPECT_FALSE(t.next());
     t.current_time = x::telem::TimeStamp(2 * x::telem::SECOND);
+    t.ingest(5, t.current_time);
+    EXPECT_TRUE(t.next());
+}
+
+/// @brief it should convert a live duration to the unit of the input.
+TEST(StableForVarDurationTest, ConvertsALiveDurationToTheUnitOfTheInput) {
+    types::Unit s, ns;
+    s.dimensions.time = ns.dimensions.time = 1;
+    s.scale = 1e9;
+    s.name = "s";
+    ns.scale = 1;
+    ns.name = "ns";
+    VarDuration t(x::telem::SECOND, s, ns);
+    // The variable holds 2 in seconds.
+    t.set_duration(x::telem::TimeSpan(2));
+    t.ingest(5, x::telem::TimeStamp(x::telem::SECOND));
+    t.current_time = x::telem::TimeStamp(x::telem::SECOND);
+    EXPECT_FALSE(t.next());
+    t.current_time = x::telem::TimeStamp(2 * x::telem::SECOND + x::telem::SECOND / 2);
+    t.ingest(5, t.current_time);
+    EXPECT_FALSE(t.next());
+    t.current_time = x::telem::TimeStamp(3 * x::telem::SECOND);
     t.ingest(5, t.current_time);
     EXPECT_TRUE(t.next());
 }

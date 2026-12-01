@@ -25,7 +25,7 @@ _POLL_MS = 100
 
 
 class LabelClient(ResourceClient):
-    """Console label client for managing labels on the Labels page of Settings."""
+    """Console label client for managing labels on the Labels page of the Library."""
 
     def __init__(self, *, layout: LayoutClient, client: sy.Synnax) -> None:
         super().__init__(layout)
@@ -39,15 +39,12 @@ class LabelClient(ResourceClient):
             label.
         """
         self._show_page()
-        self.page.get_by_role("button", name="Create label", exact=True).click()
-        modal = self.page.locator(self.layout.MODAL_SELECTOR).first
-        name_input = modal.get_by_placeholder("Label name", exact=True)
-        name_input.wait_for(state="visible", timeout=5000)
+        item = self.layout.open_settings_create("Create label")
+        name_input = item.get_by_placeholder("Label name", exact=True)
         if color is not None:
-            pick_color(self.page, modal.get_by_label("Label color"), hex_color=color)
+            pick_color(self.page, item.get_by_label("Label color"), hex_color=color)
         name_input.fill(name)
-        modal.get_by_role("button", name="Create").click()
-        modal.wait_for(state="hidden", timeout=5000)
+        self.layout.submit_settings_create(item, name_input)
         self._get_item(name)
 
     def exists(self, name: str) -> bool:
@@ -102,8 +99,8 @@ class LabelClient(ResourceClient):
         pick_color(self.page, swatch, hex_color=new_color)
 
     def _show_page(self) -> None:
-        """Show the Labels page of Settings."""
-        nav = self.layout.open_settings()
+        """Show the Labels page of the Library."""
+        nav = self.layout.open_library()
         nav.get_by_role("menuitem", name="Labels", exact=True).click()
         self.page.get_by_placeholder(_SEARCH_PLACEHOLDER, exact=True).wait_for(
             state="visible", timeout=5000

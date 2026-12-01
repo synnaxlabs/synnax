@@ -9,7 +9,7 @@
 
 import "@/code/Editor.css";
 
-import { type ILanguageFeaturesService } from "@codingame/monaco-vscode-api/services";
+import type { ILanguageFeaturesService } from "@codingame/monaco-vscode-api/services";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -17,7 +17,7 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
-import { scheduler, TimeSpan, url } from "@synnaxlabs/x";
+import { binary, id, scheduler, TimeSpan } from "@synnaxlabs/x";
 import {
   type ReactNode,
   type Ref,
@@ -30,7 +30,7 @@ import {
 
 import { BASE_THEMES, type EditorExtension } from "@/code/language";
 import { type Monaco, useLanguage, useMonaco } from "@/code/Provider";
-import { diff, utf16Offset } from "@/code/text";
+import { text } from "@/code/text";
 import { CSS } from "@/css";
 import { Errors } from "@/errors";
 
@@ -112,9 +112,9 @@ const forwardGlobalTriggers = (
 const applyMinimalEdit = (model: Monaco.editor.ITextModel, next: string): void => {
   const old = model.getValue();
   if (old === next) return;
-  const d = diff(old, next);
-  const start = model.getPositionAt(utf16Offset(old, d.index));
-  const end = model.getPositionAt(utf16Offset(old, d.index + d.deleteCount));
+  const d = text.diff(old, next);
+  const start = model.getPositionAt(text.utf16Offset(old, d.index));
+  const end = model.getPositionAt(text.utf16Offset(old, d.index + d.deleteCount));
   model.applyEdits([
     {
       range: {
@@ -209,8 +209,14 @@ const focusNextFrame: EditorExtension = (editor) => {
   return { dispose: () => cancelAnimationFrame(frame) };
 };
 
-// Monaco's hover gives a marker row no severity, only the text `source(code)`. A row
-// with no code counts as an error. The most severe row colors every row.
+// The text of the source and code that Monaco's hover gives a marker's row.
+const hoverDetail = ({ source = "", code }: Monaco.editor.IMarker): string | null => {
+  if (code == null) return null;
+  return typeof code === "string" ? `${source}(${code})` : `${source}${code.value}`;
+};
+
+// Monaco's hover gives a marker row no severity, only the text of its source and code.
+// A row with no code counts as an error. The most severe row colors every row.
 const tagHoverSeverity =
   (mon: Pick<typeof Monaco, "editor" | "MarkerSeverity">): EditorExtension =>
   (editor) => {
@@ -223,10 +229,7 @@ const tagHoverSeverity =
       const markers = mon.editor.getModelMarkers({ resource: model.uri });
       const severities = Array.from(rows, (row) => {
         const detail = row.children[1]?.textContent;
-        const marker = markers.find(
-          ({ source = "", code }) =>
-            typeof code === "string" && `${source}(${code})` === detail,
-        );
+        const marker = markers.find((m) => hoverDetail(m) === detail);
         return marker?.severity ?? mon.MarkerSeverity.Error;
       });
       const severity = mon.MarkerSeverity[Math.max(...severities)].toLowerCase();
@@ -239,9 +242,8 @@ const tagHoverSeverity =
 
 const useTheme = (hasCustomTheme: boolean) => {
   const theme = Theming.use();
-  const prefersDark = theme.key.includes("Dark");
-  if (hasCustomTheme) return prefersDark ? BASE_THEMES.dark : BASE_THEMES.light;
-  return prefersDark ? "vs-dark" : "vs";
+  if (hasCustomTheme) return theme.dark ? BASE_THEMES.dark : BASE_THEMES.light;
+  return theme.dark ? "vs-dark" : "vs";
 };
 
 interface UseReturn {
@@ -296,14 +298,14 @@ const resolveLanguageFeatures = (): Promise<ILanguageFeaturesService | null> =>
       return null;
     });
 
-const createBlockURI = (): string => {
-  const encoded = url.encodeBase64(JSON.stringify({ is_block: true }));
-  const id = Math.random().toString(36).substring(7);
-  return `arc://block/${id}#${encoded}`;
-};
+const BLOCK_FRAGMENT = binary.encodeBase64(
+  new TextEncoder().encode(JSON.stringify({ is_block: true })),
+  { alphabet: "base64url" },
+);
 
-const createModuleURI = (): string =>
-  `arc://module/${Math.random().toString(36).substring(7)}`;
+const createBlockURI = (): string => `arc://block/${id.create()}#${BLOCK_FRAGMENT}`;
+
+const createModuleURI = (): string => `arc://module/${id.create()}`;
 
 const createCustomURI = (isBlock: boolean, isModule: boolean): string | undefined => {
   if (isBlock) return createBlockURI();

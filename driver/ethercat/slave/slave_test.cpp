@@ -161,6 +161,15 @@ TEST(PropertiesParse, ReadsTheSettingsOfTheCatalog) {
     EXPECT_EQ(Properties::parse(parser).settings, settings);
 }
 
+/// @brief it should read back a serial number of 8 bytes, as IOLITE modules give.
+TEST(PropertiesParse, ReadsAnEightByteSerialNumber) {
+    auto parser = x::json::Parser(
+        Properties{.position = 1, .serial = 0x000000DB21014087}.to_json()
+    );
+    EXPECT_EQ(Properties::parse(parser).serial, 0x000000DB21014087);
+    ASSERT_NIL(parser.error());
+}
+
 /// @brief it should leave the settings empty for a slave that the catalog does not
 /// describe.
 TEST(PropertiesParse, LeavesMissingSettingsEmpty) {
@@ -697,8 +706,28 @@ Identity saved(
         .vendor_id = vendor_id,
         .product_code = product_code,
         .serial = serial,
-        .name = "Slave " + std::to_string(position),
+        .name = "Module " + std::to_string(position),
     };
+}
+
+/// @brief returns a slave at position on the bus with SII serial number 0 whose CoE
+/// serial number read got no answer.
+DiscoveryResult unread_on_bus(const uint16_t position, const uint32_t product_code) {
+    auto result = on_bus(position, product_code);
+    result.status.serial_error = "no answer";
+    return result;
+}
+
+/// @brief returns a slave at position on the bus that was below PRE-OP at the scan,
+/// with serial as the serial number from its SII.
+DiscoveryResult starting_on_bus(
+    const uint16_t position,
+    const uint32_t product_code,
+    const uint32_t serial = 0
+) {
+    auto result = on_bus(position, product_code, serial);
+    result.status.starting = true;
+    return result;
 }
 
 using Positions = std::vector<uint16_t>;
@@ -720,7 +749,7 @@ TEST(Bind, FindsTheSlavesAtTheirSavedPositions) {
 TEST(Bind, RejectsAMissingSlave) {
     const auto err = bind({saved(2, 0x2)}, {on_bus(1, 0x1)}).second;
     ASSERT_OCCURRED_AS(err, errors::TOPOLOGY_MISMATCH);
-    EXPECT_EQ(err.data, "Slave 2 (Slave 2) is not on the bus.");
+    EXPECT_EQ(err.data(), "Module 2 (Module 2) is not on the bus.");
 }
 
 /// @brief it should reject a slave of another vendor at a saved position.
@@ -728,8 +757,8 @@ TEST(Bind, RejectsAnotherVendor) {
     const auto err = bind({saved(1, 0x1, 0, 0x99)}, {on_bus(1, 0x1)}).second;
     ASSERT_OCCURRED_AS(err, errors::TOPOLOGY_MISMATCH);
     EXPECT_EQ(
-        err.data,
-        "Slave 1 (Slave 1): expected vendor_id 0x00000099, found 0x00000002."
+        err.data(),
+        "Module 1 (Module 1): expected vendor_id 0x00000099, found 0x00000002."
     );
 }
 
@@ -738,8 +767,8 @@ TEST(Bind, RejectsAnotherProduct) {
     const auto err = bind({saved(1, 0x87654321)}, {on_bus(1, 0x12345678)}).second;
     ASSERT_OCCURRED_AS(err, errors::TOPOLOGY_MISMATCH);
     EXPECT_EQ(
-        err.data,
-        "Slave 1 (Slave 1): expected product_code 0x87654321, found 0x12345678."
+        err.data(),
+        "Module 1 (Module 1): expected product_code 0x87654321, found 0x12345678."
     );
 }
 
@@ -752,8 +781,8 @@ TEST(Bind, ReportsTheLowestMismatchedPosition) {
                          .second;
     ASSERT_OCCURRED_AS(err, errors::TOPOLOGY_MISMATCH);
     EXPECT_EQ(
-        err.data,
-        "Slave 3 (Slave 3): expected product_code 0x00000009, found 0x00000003."
+        err.data(),
+        "Module 3 (Module 3): expected product_code 0x00000009, found 0x00000003."
     );
 }
 
@@ -772,7 +801,7 @@ TEST(Bind, FindsASlaveBySerialNumberAfterItMoves) {
 TEST(Bind, RejectsASlaveWhoseSerialNumberIsNotOnTheBus) {
     const auto err = bind({saved(1, 0x1, 777)}, {on_bus(1, 0x1, 888)}).second;
     ASSERT_OCCURRED_AS(err, errors::TOPOLOGY_MISMATCH);
-    EXPECT_EQ(err.data, "Slave 1 (serial 777) is not on the bus.");
+    EXPECT_EQ(err.data(), "Module 1 (serial 777) is not on the bus.");
 }
 
 /// @brief it should find each of two slaves with one serial number at its saved
@@ -807,8 +836,8 @@ TEST(Bind, RejectsASlaveWhosePositionHoldsAKnownUnit) {
     const auto err = bind({saved(1, 0x1), known}, {on_bus(1, 0x1, 777)}).second;
     ASSERT_OCCURRED_AS(err, errors::TOPOLOGY_MISMATCH);
     EXPECT_EQ(
-        err.data,
-        "Slave 1 (Slave 1) is not on the bus. Slave 1 is Known (serial 777)."
+        err.data(),
+        "Module 1 (Module 1) is not on the bus. Module 1 is Known (serial 777)."
     );
 }
 
@@ -822,7 +851,7 @@ TEST(Bind, RejectsTwoSlavesWithOneSavedPosition) {
     )
                          .second;
     ASSERT_OCCURRED_AS(err, errors::TOPOLOGY_MISMATCH);
-    EXPECT_EQ(err.data, "Other and Slave 1 are both saved as slave 1.");
+    EXPECT_EQ(err.data(), "Module 1 and Other are both saved as module 1.");
 }
 
 /// @brief it should leave out each saved slave that it does not find on the bus.
@@ -854,6 +883,54 @@ TEST(Locate, GivesAUnitToItsSerialNumberBeforeItsPosition) {
     EXPECT_EQ(
         locate({saved(1, 0x1), saved(3, 0x1, 777)}, {on_bus(1, 0x1, 777)}),
         (Located{std::nullopt, 1})
+    );
+}
+
+/// @brief it should find a slave with an unread serial number for each slave of its
+/// model saved at its position.
+TEST(Locate, FindsASlaveWithAnUnreadSerialNumberAtItsPosition) {
+    EXPECT_EQ(
+        locate(
+            {saved(1, 0x1, 777), saved(1, 0x1, 888), saved(2, 0x2, 999)},
+            {unread_on_bus(1, 0x1), unread_on_bus(2, 0x9)}
+        ),
+        (Located{1, 1, std::nullopt})
+    );
+}
+
+/// @brief it should give a slave with an unread serial number to a saved slave only
+/// after each unit with a known serial number goes to its saved slave.
+TEST(Locate, GivesASlaveWithAnUnreadSerialNumberToASlaveThatFoundNoUnit) {
+    EXPECT_EQ(
+        locate(
+            {saved(1, 0x1, 777), saved(1, 0x1, 888)},
+            {unread_on_bus(1, 0x1), on_bus(4, 0x1, 777)}
+        ),
+        (Located{4, 1})
+    );
+}
+
+/// @brief it should find a slave with SII serial number 0 that was below PRE-OP at the
+/// scan only at its saved position, as its serial number is unread.
+TEST(Locate, FindsAStartingSlaveWithNoSIISerialOnlyAtItsPosition) {
+    EXPECT_EQ(
+        locate(
+            {saved(1, 0x1, 777), saved(3, 0x1, 888)},
+            {starting_on_bus(1, 0x1), starting_on_bus(5, 0x1)}
+        ),
+        (Located{1, std::nullopt})
+    );
+}
+
+/// @brief it should find a slave that was below PRE-OP at the scan by its nonzero SII
+/// serial number at any position.
+TEST(Locate, FindsAStartingSlaveByItsSIISerialNumber) {
+    EXPECT_EQ(
+        locate(
+            {saved(1, 0x1, 777), saved(3, 0x1, 888)},
+            {starting_on_bus(1, 0x1, 999), starting_on_bus(5, 0x1, 888)}
+        ),
+        (Located{std::nullopt, 5})
     );
 }
 

@@ -25,8 +25,8 @@
 namespace driver::common {
 /// @brief common read task configuration shared across hardware acquisition tasks.
 /// Wraps the schema-generated read config (auto_start, data_saving_disabled,
-/// sample_rate, stream_rate) with the driver-only timing options, so the field set
-/// has a single definition in the oracle schema.
+/// sample_rate, stream_rate) with the Driver-only timing options, so the field set
+/// has a single definition in the Oracle schema.
 struct BaseReadTaskConfig : ::synnax::task::ReadConfig {
     /// @brief timing configuration options for the task.
     TimingConfig timing;
@@ -38,11 +38,12 @@ struct BaseReadTaskConfig : ::synnax::task::ReadConfig {
     ):
         ::synnax::task::ReadConfig(::synnax::task::ReadConfig::parse(cfg)),
         timing(timing_cfg) {
-        if (this->sample_rate <= x::telem::Rate(0))
-            cfg.field_err("sample_rate", "must be greater than 0");
-        if (stream_rate_required && this->stream_rate <= x::telem::Rate(0))
+        if (!stream_rate_required || cfg.field_has_err("sample_rate") ||
+            cfg.field_has_err("stream_rate"))
+            return;
+        if (this->stream_rate <= x::telem::Rate(0))
             cfg.field_err("stream_rate", "must be greater than 0");
-        if (stream_rate_required && this->sample_rate < this->stream_rate)
+        else if (this->sample_rate < this->stream_rate)
             cfg.field_err(
                 "sample_rate",
                 "must be greater than or equal to stream rate"
@@ -176,13 +177,13 @@ class ReadTask final : public driver::task::Task {
             if (err) {
                 this->forget_warning();
                 if (err.matches(errors::TEMPORARY_HARDWARE_ERROR)) {
-                    auto description = err.data;
+                    auto description = err.data();
                     if (const auto retry = breaker.next_retry(); !retry.empty()) {
                         if (!description.empty()) description += ' ';
                         description += "Next " + retry + ".";
                     }
                     LOG(WARNING)
-                        << this->p.name() << ": [" << err.type << "] " << description;
+                        << this->p.name() << ": [" << err.type() << "] " << description;
                     this->p.state.send_warning("Failed to read data", description);
                 } else if (!err.matches(errors::NOMINAL_SHUTDOWN_ERROR))
                     LOG(ERROR) << this->p.name() << ": " << err.message();
@@ -255,9 +256,9 @@ public:
 
     /// @brief executes the given command on the task.
     void exec(synnax::task::Command &cmd, x::breaker::Breaker &cancel) override {
-        if (cmd.type == "start")
+        if (cmd.type == synnax::task::START_CMD_TYPE)
             this->start(cmd.key, cancel);
-        else if (cmd.type == "stop")
+        else if (cmd.type == synnax::task::STOP_CMD_TYPE)
             this->stop(cmd.key, true);
         else if (cmd.type == "tare")
             this->tare.tare(cmd.args);
@@ -293,8 +294,9 @@ public:
             this->source->internal->start(cmd_key, cancel),
             "Failed to start task"
         );
-        if (start_ok) this->pipe.start();
+        // The pipeline thread writes the status, so the start status goes out first.
         this->state.send_start(cmd_key);
+        if (start_ok) this->pipe.start();
         return start_ok;
     }
 

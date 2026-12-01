@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type UnaryClient } from "@synnaxlabs/freighter";
-import { type destructor } from "@synnaxlabs/x";
+import type { UnaryClient } from "@synnaxlabs/freighter";
+import { destructor, errors } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { query } from "@/query";
@@ -40,8 +40,17 @@ const sendResZ = z.object({
     .default(() => []),
 });
 
-const applyAll = (requests: Request[]): destructor.Destructor[] =>
-  requests.flatMap(({ apply }) => (apply == null ? [] : [apply()]));
+/** Runs the cache write of each request. A throw rolls back the writes before it. */
+const applyAll = (requests: Request[]): destructor.Destructor[] => {
+  const rollbacks: destructor.Destructor[] = [];
+  try {
+    for (const { apply } of requests) if (apply != null) rollbacks.push(apply());
+  } catch (e) {
+    destructor.unwind(...rollbacks);
+    throw errors.fromUnknown(e);
+  }
+  return rollbacks;
+};
 
 /** Runs several write requests against the Core as one transaction. */
 export class Client {
@@ -59,6 +68,8 @@ export class Client {
    * @returns one response per request, in order.
    * @throws {ValidationError} if a request targets an endpoint the batch does not
    * accept, or if a request is invalid.
+   * @throws {Error} if a cache write throws before the batch runs, after the writes
+   * before it roll back, or the first that throws after the batch commits.
    */
   async send(requests: Request[], opts: query.WriteOptions = {}): Promise<unknown[]> {
     const wire = requests.map(({ endpoint, payload }) => ({ endpoint, payload }));
@@ -68,8 +79,21 @@ export class Client {
       commit: async () =>
         await this.unary.send("/batch", { requests: wire }, sendReqZ, sendResZ),
     });
-    applyAll(requests);
-    requests.forEach(({ applyResponse }, i) => applyResponse?.(res.responses[i]));
+    // The batch committed, so every request writes its response, and a request that
+    // holds something in its cache write releases it, even when another one throws.
+    let failure: unknown;
+    const attempt = (write: () => void): void => {
+      try {
+        write();
+      } catch (e) {
+        failure ??= e;
+      }
+    };
+    requests.forEach(({ apply }) => attempt(() => apply?.()));
+    requests.forEach(({ applyResponse }, i) =>
+      attempt(() => applyResponse?.(res.responses[i])),
+    );
+    if (failure != null) throw errors.fromUnknown(failure);
     return res.responses;
   }
 }

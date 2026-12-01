@@ -195,22 +195,6 @@ type StickyXY struct {
 	Units StickyUnits `json:"units" msgpack:"units"`
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (s *StickyXY) ApplyDefaults() {
-	if s.Root.X == "" {
-		s.Root.X = XLocationLeft
-	}
-	if s.Root.Y == "" {
-		s.Root.Y = YLocationTop
-	}
-	if s.Units.X == "" {
-		s.Units.X = StickyUnitPx
-	}
-	if s.Units.Y == "" {
-		s.Units.Y = StickyUnitPx
-	}
-}
-
 // SetDefaults sets every field that has a schema default to that default.
 func (s *StickyXY) SetDefaults() {
 	s.Root.X = XLocationLeft
@@ -255,13 +239,6 @@ type Viewport struct {
 	Position XY `json:"position" msgpack:"position"`
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (vi *Viewport) ApplyDefaults() {
-	if vi.Zoom == 0 {
-		vi.Zoom = 1
-	}
-}
-
 // SetDefaults sets every field that has a schema default to that default.
 func (vi *Viewport) SetDefaults() {
 	vi.Zoom = 1
@@ -298,6 +275,34 @@ type Bounds struct {
 	Lower float64 `json:"lower" msgpack:"lower"`
 	// Upper is the exclusive upper bound.
 	Upper float64 `json:"upper" msgpack:"upper"`
+}
+
+// Endpoints is the pair of values at the two ends of a display scale. Either may be the
+// greater, so a lower above upper draws the scale inverted.
+type Endpoints struct {
+	// Lower is the value at the start of the scale.
+	Lower float64 `json:"lower" msgpack:"lower"`
+	// Upper is the value at the end of the scale.
+	Upper float64 `json:"upper" msgpack:"upper"`
+}
+
+// ClosedBounds is a nonempty closed interval [lower, upper] over an ordered numeric
+// value space, such as the range of a hardware input. Validation refuses a lower that
+// is not below upper. The TypeScript binding is generic over T; other languages emit a
+// concrete float64-based type.
+type ClosedBounds struct {
+	// Lower is the inclusive lower bound.
+	Lower float64 `json:"lower" msgpack:"lower"`
+	// Upper is the inclusive upper bound.
+	Upper float64 `json:"upper" msgpack:"upper"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (c ClosedBounds) Validate() error {
+	v := validate.New("ClosedBounds")
+	v.Ternary("lower", !(c.Lower < c.Upper), "must be less than upper")
+	return v.Error()
 }
 
 // Location is a position indicator covering the four outer edges of a container and its

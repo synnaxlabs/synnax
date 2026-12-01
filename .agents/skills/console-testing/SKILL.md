@@ -14,8 +14,8 @@ description:
 These rules govern every Vitest spec under `console/src`. They exist because a handful
 of failure modes keep recurring: importing internals instead of the public API, reaching
 for mocks when the real thing would do, stubbing browser primitives, and copy-pasting
-scaffolding across files. The rules below are hard rules in the same register as
-`docs/claude/toolchains/typescript.md` — follow them exactly.
+scaffolding across files. The rules below are defaults, as root `AGENTS.md` "How rules
+work" defines them: follow them, or break one with a deviation record.
 
 The guiding principle behind all five: **a console test should exercise production code
 as close to production as possible, through the same public surface a real caller uses,
@@ -140,7 +140,7 @@ vi.mock("@/session/log/slice"); // ❌ use the real reducer with a preloaded sto
 
 **Authoring vs. running.** Writing live-core tests against `createTestClient` is correct
 and encouraged. Run those specs against a Core that you started, never against one you
-did not. See "Live-Core tests" in `docs/claude/testing.md`.
+did not. See "Live-Core tests" in `docs/agents/testing.md`.
 
 ## Rule 3: Keep the environment honest — the add/change/replace triage
 
@@ -306,16 +306,15 @@ is dead code and gets deleted — a cast that forces the branch tests a lie. Cor
 
 ## Rule 8: Timeouts are global; wait on signals, never sleep
 
-`asyncUtilTimeout: 5000` (setuptests) and `testTimeout: 15_000` (vite config) are
-configured globally. Never add a local `const TIMEOUT = { timeout: 5000 }`, a per-call
-timeout option (including `expect.poll(fn, { timeout })`), or a per-test `}, 15000)`
-bump. `expect.poll` and `waitFor` run fine on their defaults: the full console suite
-passes at vitest's default 1s poll timeout even under shared-cluster load, so a custom
-poll timeout is almost always cargo-cult noise. If a timeout genuinely must change,
-raise it globally in the config, never inline. Fixed sleeps (`setTimeout`, `sleep(50)`)
-are banned in specs. Wait on the real signal (store state, server round-trip, terminal
-status) via `waitFor`, or flush the microtask chain with `await act(async () => {})` for
-genuinely synchronous-after-flush negatives.
+`asyncUtilTimeout: 5000` (setuptests), `expect.poll.timeout: 5000`, and
+`testTimeout: 15_000` (vite config) are configured globally. Never add a local
+`const TIMEOUT = { timeout: 5000 }`, a per-call timeout option (including
+`expect.poll(fn, { timeout })`), or a per-test `}, 15000)` bump. `expect.poll` and
+`waitFor` run on these defaults. If a timeout genuinely must change, raise it globally
+in the config, never inline. Fixed sleeps (`setTimeout`, `sleep(50)`) are banned in
+specs. Wait on the real signal (store state, server round-trip, terminal status) via
+`waitFor`, or flush the microtask chain with `await act(async () => {})` for genuinely
+synchronous-after-flush negatives.
 
 ## Rule 9: Query by role and text; structural selectors are last resort
 

@@ -9,7 +9,6 @@
 
 """NI-specific task test cases."""
 
-import ctypes
 import pathlib
 import platform
 from abc import abstractmethod
@@ -17,11 +16,12 @@ from collections.abc import Callable, Sequence
 
 import synnax as sy
 from framework import resources
+from tests.driver import ni_syscfg
 from tests.driver.task import (
+    ReadTask,
     ReadTaskCase,
-    ReadTaskT,
+    Task,
     TaskCase,
-    TaskT,
     WriteTaskCase,
 )
 
@@ -40,20 +40,9 @@ def _ensure_ni_max_config(log: Callable[[str], None]) -> None:
         log("ni_max_config.nce not found in fixtures, skipping config sync")
         return
 
-    import nisyscfg  # Windows-only; caller guards with platform check
-
     log("Importing NI MAX config ...")
-    with nisyscfg.Session() as session:
-        detailed_result = ctypes.POINTER(ctypes.c_char)()
-        status = session._library.ImportConfiguration(
-            session._session,
-            str(_NI_MAX_CONFIG).encode(),
-            b"",
-            nisyscfg.enums.ImportMode.MERGE_ITEMS,
-            ctypes.byref(detailed_result),
-        )
-    if status != 0:
-        raise RuntimeError(f"NISysCfgImportConfiguration failed with status {status}")
+    with ni_syscfg.Session() as session:
+        session.import_config(str(_NI_MAX_CONFIG))
     log("NI MAX config imported successfully")
 
 
@@ -89,7 +78,7 @@ def retrieve_present_device(client: sy.Synnax, location: str) -> sy.Device:
     return device
 
 
-class _NITaskMixin(TaskCase[TaskT]):
+class _NITaskMixin[TaskT: Task](TaskCase[TaskT]):
     """Shared setup for all NI task tests.
 
     Skips on non-Windows platforms. The NI driver scanner discovers devices and
@@ -118,7 +107,7 @@ class _NITaskMixin(TaskCase[TaskT]):
 
     def setup(self) -> None:
         if platform.system().lower() != "windows":
-            self.skip("Windows DAQmx drivers required")
+            self.skip("Windows NI-DAQmx drivers required")
         if self.simulated:
             _ensure_ni_max_config(self.log)
         # The NI scanner registers devices with location = NI MAX alias.
@@ -135,7 +124,9 @@ class _NITaskMixin(TaskCase[TaskT]):
         return self.devices[self.device_locations[0]]
 
 
-class _NIReadTaskBase(_NITaskMixin[ReadTaskT], ReadTaskCase[ReadTaskT]):
+class _NIReadTaskBase[ReadTaskT: ReadTask](
+    _NITaskMixin[ReadTaskT], ReadTaskCase[ReadTaskT]
+):
     """Shared create() for all NI read task types.
 
     Subclasses set ``_task_class`` to the concrete sy.ni task type and
@@ -168,7 +159,7 @@ class _NIReadTaskBase(_NITaskMixin[ReadTaskT], ReadTaskCase[ReadTaskT]):
         )
 
 
-class _NIWriteTaskBase(_NITaskMixin[TaskT], WriteTaskCase[TaskT]):
+class _NIWriteTaskBase[TaskT: Task](_NITaskMixin[TaskT], WriteTaskCase[TaskT]):
     """Shared create() for all NI write task types.
 
     Subclasses set ``_task_class`` to the concrete sy.ni task type and

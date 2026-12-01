@@ -12,6 +12,8 @@
 package kv
 
 import (
+	"context"
+
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 )
@@ -36,6 +38,17 @@ func newIndexes() indexes {
 			Kind:     gorp.Place,
 			Targets: func(e *Pair) []ranger.Key {
 				return []ranger.Key{e.Range}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Pair,
+				to map[ranger.Key]ranger.Key,
+			) error {
+				if t, ok := to[e.Range]; ok {
+					e.Range = t
+				}
+				return nil
 			},
 		}),
 	}

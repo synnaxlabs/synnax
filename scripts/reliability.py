@@ -70,6 +70,7 @@ JOBS: dict[str, tuple[str, str, list[str]]] = {
     "alamos-go": ("core", "go", ["alamos/go"]),
     "arc-go": ("arc", "go", ["arc/go"]),
     "arc-cpp": ("arc", "cpp", ["arc/cpp"]),
+    "arc-ts": ("arc", "ts", ["arc/ts"]),
     "driver": ("driver", "cpp", ["driver"]),
     "x-cpp": ("driver", "cpp", ["x/cpp"]),
     "freighter-cpp": ("driver", "cpp", ["freighter/cpp"]),
@@ -112,6 +113,7 @@ UNLISTED = {
     "portal",
     "protobuf",
     "site-common",
+    "studio",
     "www",
 }
 
@@ -393,10 +395,10 @@ class Cases:
                             skipped.setdefault(os_name, reason)
         tags = [
             "playwright" if "ConsoleCase" in names else "headless",
-            # Simulated devices connect through the Driver, a cRIO case starts one on
-            # the cRIO, and a configured task runs on one.
+            # Simulated devices connect through the Driver, a remote Driver case starts
+            # one on another machine, and a configured task runs on one.
             "driver"
-            if {"SimulatorCase", "CRIOCase"} & names
+            if {"SimulatorCase", "RemoteDriverCase"} & names
             or any(p in self.configures for p, _ in chain)
             else "no-driver",
         ]

@@ -8,9 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import type * as Monaco from "@codingame/monaco-vscode-editor-api";
-import { type Synnax } from "@synnaxlabs/client";
+import type { Synnax } from "@synnaxlabs/client";
 
-import { type LSPStream } from "@/code/lsp";
+import type { LSPStream } from "@/code/lsp";
 
 /** EditorExtension attaches language-specific behavior to a Monaco editor instance,
  * returning a disposable that detaches it when the editor is torn down. */
@@ -75,7 +75,8 @@ export interface Language {
   languageServer?: (client: Synnax) => Promise<LSPStream>;
 }
 
-const toDataURL = (raw: string): string => `data:application/json;base64,${btoa(raw)}`;
+const toDataURL = (raw: string): string =>
+  `data:application/json,${encodeURIComponent(raw)}`;
 
 const applyTheme = async (theme: LanguageTheme): Promise<void> => {
   try {

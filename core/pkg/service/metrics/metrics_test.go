@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/node"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -39,7 +40,7 @@ var _ = Describe("Metrics", func() {
 				DB:                 dist.DB,
 				HostKey:            dist.Identity.HostKey,
 				Storage:            dist.Storage,
-				CollectionInterval: 5 * time.Second,
+				CollectionInterval: 100 * time.Millisecond,
 			}))
 			Expect(svc.Close()).To(Succeed())
 		})
@@ -71,7 +72,7 @@ var _ = Describe("Metrics", func() {
 				HostKey: dist.Identity.HostKey,
 			})).Error().To(MatchError(ContainSubstring("storage: must be non-nil")))
 		})
-		It("Should apply default collection interval", func(ctx SpecContext) {
+		It("Should apply default collection interval", func() {
 			cfg := metrics.DefaultServiceConfig.Override(metrics.ServiceConfig{
 				Channel: channelSvc,
 				Framer:  framerSvc,
@@ -262,9 +263,109 @@ var _ = Describe("Metrics", func() {
 			Expect(svc.Close()).To(Succeed())
 		})
 	})
+	Describe("Run", func() {
+		var svc *metrics.Service
+		BeforeEach(func(ctx SpecContext) {
+			svc = MustSucceed(metrics.OpenService(ctx, metrics.ServiceConfig{
+				Channel:            channelSvc,
+				Group:              groupSvc,
+				Framer:             framerSvc,
+				HostKey:            dist.Identity.HostKey,
+				DB:                 dist.DB,
+				Storage:            dist.Storage,
+				CollectionInterval: 10 * time.Millisecond,
+			}))
+		})
+		It("Should return an error when called twice", func(ctx SpecContext) {
+			stop := StartRun(svc.Run)
+			Expect(svc.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
+			stop()
+			Expect(svc.Close()).To(Succeed())
+		})
+		It("Should return an error when called after Close", func(ctx SpecContext) {
+			Expect(svc.Close()).To(Succeed())
+			Expect(svc.Run(ctx)).
+				To(MatchError(ContainSubstring("run called after close")))
+		})
+		It("Should keep the metrics it wrote after Close", func(ctx SpecContext) {
+			var idx channel.Channel
+			Expect(channelSvc.NewRetrieve().
+				Where(channel.MatchNames(getNames(dist.Identity.HostKey)[0])).
+				Entry(&idx).
+				Exec(ctx, dist.DB)).To(Succeed())
+			tr := telem.TimeRange{Start: telem.Now(), End: telem.TimeStampMax}
+			read := func() int64 {
+				return MustSucceed(
+					dist.Storage.TS.Read(ctx, tr, uint32(idx.Key())),
+				).Len()
+			}
+			errs := make(chan error, 1)
+			go func() { errs <- svc.Run(ctx) }()
+			Eventually(read).Should(BeNumerically(">", 0))
+			Expect(svc.Close()).To(Succeed())
+			Eventually(errs).Should(Receive(BeNil()))
+			Expect(read()).To(BeNumerically(">", 0))
+		})
+		It("Should return nil when ctx ends before it starts", func(ctx SpecContext) {
+			runCtx, cancel := context.WithCancel(ctx)
+			cancel()
+			Expect(svc.Run(runCtx)).To(Succeed())
+			Expect(svc.Close()).To(Succeed())
+		})
+	})
+	Describe("Close", func() {
+		It(
+			"Should write each collected frame before Close returns",
+			func(ctx SpecContext) {
+				ticks := make(chan time.Time)
+				svc := MustSucceed(metrics.OpenService(ctx, metrics.ServiceConfig{
+					Channel:            channelSvc,
+					Group:              groupSvc,
+					Framer:             framerSvc,
+					HostKey:            dist.Identity.HostKey,
+					DB:                 dist.DB,
+					Storage:            dist.Storage,
+					CollectionInterval: 10 * time.Millisecond,
+					NewTicker: func(time.Duration) (<-chan time.Time, func()) {
+						return ticks, func() {}
+					},
+				}))
+				var idx channel.Channel
+				Expect(channelSvc.NewRetrieve().
+					Where(channel.MatchNames(getNames(dist.Identity.HostKey)[0])).
+					Entry(&idx).
+					Exec(ctx, dist.DB)).To(Succeed())
+				tr := telem.TimeRange{Start: telem.Now(), End: telem.TimeStampMax}
+				errs := make(chan error, 1)
+				go func() { errs <- svc.Run(ctx) }()
+				const count = 5
+				for range count {
+					ticks <- time.Time{}
+				}
+				Expect(svc.Close()).To(Succeed())
+				Eventually(errs).Should(Receive(BeNil()))
+				Expect(
+					MustSucceed(dist.Storage.TS.Read(ctx, tr, uint32(idx.Key()))).Len(),
+				).
+					To(BeEquivalentTo(count))
+			},
+		)
+	})
 	Describe("Writer Control Subject", func() {
-		It("Should name the writer after the host node", func(ctx SpecContext) {
-			MustOpen(metrics.OpenService(ctx, metrics.ServiceConfig{
+		var (
+			svc    *metrics.Service
+			holder string
+		)
+		holders := func() []string {
+			states := dist.Storage.TS.ControlStates()
+			names := make([]string, 0, len(states.Transfers))
+			for _, t := range states.Transfers {
+				names = append(names, t.To.Subject.Name)
+			}
+			return names
+		}
+		BeforeEach(func(ctx SpecContext) {
+			svc = MustOpen(metrics.OpenService(ctx, metrics.ServiceConfig{
 				Channel:            channelSvc,
 				Group:              groupSvc,
 				Framer:             framerSvc,
@@ -273,18 +374,26 @@ var _ = Describe("Metrics", func() {
 				Storage:            dist.Storage,
 				CollectionInterval: 100 * time.Millisecond,
 			}))
-			Eventually(func() []string {
-				states := dist.Storage.TS.ControlStates()
-				holders := make([]string, 0, len(states.Transfers))
-				for _, t := range states.Transfers {
-					if t.To != nil {
-						holders = append(holders, t.To.Subject.Name)
-					}
-				}
-				return holders
-			}).Should(ContainElement(fmt.Sprintf(
-				"Node %v Metrics Writer", dist.Identity.HostKey,
-			)))
+			holder = fmt.Sprintf("Node %v Metrics Writer", dist.Identity.HostKey)
+		})
+		It("Should name the writer after the host node", func() {
+			StartRun(svc.Run)
+			Eventually(holders).Should(ContainElement(holder))
+		})
+		It("Should hold control only while Run runs", func() {
+			Expect(holders()).ToNot(ContainElement(holder))
+			stop := StartRun(svc.Run)
+			Eventually(holders).Should(ContainElement(holder))
+			stop()
+			Expect(holders()).ToNot(ContainElement(holder))
+		})
+		It("Should stop Run and release control on Close", func(ctx SpecContext) {
+			errs := make(chan error, 1)
+			go func() { errs <- svc.Run(ctx) }()
+			Eventually(holders).Should(ContainElement(holder))
+			Expect(svc.Close()).To(Succeed())
+			Eventually(errs).Should(Receive(BeNil()))
+			Expect(holders()).ToNot(ContainElement(holder))
 		})
 	})
 	Describe("Metric Collection", func() {
@@ -319,8 +428,9 @@ var _ = Describe("Metrics", func() {
 				)
 			})).To(Succeed())
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Start: telem.Now(),
-				Keys:  []channel.Key{indexCh.Key(), dataCh.Key()},
+				Start:          telem.Now(),
+				Keys:           []channel.Key{indexCh.Key(), dataCh.Key()},
+				ControlSubject: testSubject,
 			}))
 			now := telem.Now()
 			fr := frame.NewUnary(indexCh.Key(), telem.NewSeriesV(now, now+telem.MillisecondTS, now+2*telem.MillisecondTS)).
@@ -328,7 +438,7 @@ var _ = Describe("Metrics", func() {
 			MustSucceed(w.Write(fr))
 			Expect(w.Close()).To(Succeed())
 
-			MustOpen(metrics.OpenService(ctx, metrics.ServiceConfig{
+			svc := MustOpen(metrics.OpenService(ctx, metrics.ServiceConfig{
 				Channel:            channelSvc,
 				Group:              groupSvc,
 				DB:                 dist.DB,
@@ -337,6 +447,7 @@ var _ = Describe("Metrics", func() {
 				Storage:            dist.Storage,
 				CollectionInterval: 50 * time.Millisecond,
 			}))
+			StartRun(svc.Run)
 			var channels []channel.Channel
 			names := getNames(dist.Identity.HostKey)
 			Expect(channelSvc.NewRetrieve().
@@ -348,11 +459,12 @@ var _ = Describe("Metrics", func() {
 			streamer = MustSucceed(framerSvc.NewStreamer(ctx, framer.StreamerConfig{
 				Keys: channel.KeysFromChannels(channels),
 			}))
-			sCtx := signal.Wrap(ctx)
-			requests, responses = confluence.Attach(streamer)
+			sCtx, cancel := signal.WithCancel(ctx)
+			DeferCleanup(cancel)
+			requests, responses = confluencetestutil.Attach(streamer)
 			streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 		})
-		AfterEach(func(ctx SpecContext) {
+		AfterEach(func() {
 			requests.Close()
 			Eventually(responses.Outlet()).Should(BeClosed())
 		})

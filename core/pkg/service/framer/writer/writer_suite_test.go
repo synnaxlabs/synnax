@@ -19,13 +19,18 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestWriter(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service Framer Writer Suite", SuiteConfig())
 }
+
+var testSubject = control.Subject{Name: "test_writer"}
 
 var (
 	mockNode   testutil.Node
@@ -45,6 +50,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: mockNode.Channel,
+		TS:      mockNode.Storage.TS,
 		DB:      mockNode.DB,
 		HostKey: mockNode.Identity.HostKey,
 		Status:  statusSvc,

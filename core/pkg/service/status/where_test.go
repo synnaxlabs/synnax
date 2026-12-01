@@ -42,6 +42,7 @@ var _ = Describe("Where", Ordered, func() {
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		db := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
 		MustOpen(group.OpenService(
 			ctx,
 			group.ServiceConfig{DB: db},
@@ -57,7 +58,7 @@ var _ = Describe("Where", Ordered, func() {
 			lo.Values(v.Records),
 			func(s status.Status[any], _ int) []label.Key { return s.Labels },
 		)) {
-			l := label.Label{Key: k, Name: k.String()}
+			l := label.Label{Key: k, Name: k.String(), Color: labelColor}
 			Expect(labelSvc.NewWriter(tx).Create(ctx, &l)).To(Succeed())
 		}
 		for _, s := range v.Records {

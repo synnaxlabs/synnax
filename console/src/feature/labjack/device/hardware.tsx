@@ -9,11 +9,25 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 
-import { INTEGRATION_KEY, MAKE, ZERO_PROPERTIES } from "@/feature/labjack/device/types";
-import { SCAN_TYPE } from "@/feature/labjack/task/types";
+import { suggestIdentifiers } from "@/feature/labjack/device/identifier";
+import {
+  INTEGRATION_KEY,
+  MAKE,
+  SCAN_TYPE,
+  SCHEMAS,
+  ZERO_PROPERTIES,
+} from "@/feature/labjack/device/types";
 import { Device } from "@/platform/device";
 
 const ICON = <Icon.Logo.LabJack />;
+
+/** Binds the configure form and menu items to the generic device table. */
+export const ADAPTER = Device.createLegacyAdapter({
+  make: MAKE,
+  zeroProperties: ZERO_PROPERTIES,
+  schemas: SCHEMAS,
+  suggestIdentifiers,
+});
 
 export const HARDWARE: Device.Hardware = {
   key: INTEGRATION_KEY,
@@ -24,7 +38,7 @@ export const HARDWARE: Device.Hardware = {
   make: MAKE,
   scanType: SCAN_TYPE,
   location: { shape: "plain" },
-  Configure: Device.createConfigure({ icon: ICON, zeroProperties: ZERO_PROPERTIES }),
+  Configure: Device.createConfigure({ icon: ICON, adapter: ADAPTER }),
   checks: [
     "LJM is installed on that computer. LabJack hardware needs Windows or macOS.",
     "Kipling and other LabJack programs are closed, because they hold the device.",

@@ -19,9 +19,17 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Errors, type Flux, Mosaic, Panel, Synnax } from "@synnaxlabs/pluto";
+import {
+  Access,
+  Color,
+  Errors,
+  type Flux,
+  Mosaic,
+  Panel,
+  Synnax,
+} from "@synnaxlabs/pluto";
 import { array } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
+import { type DragEvent, type ReactElement, useState } from "react";
 import { useDispatch } from "react-redux";
 
 import {
@@ -46,8 +54,10 @@ import { Session } from "@/session";
 
 const ContextMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement | null => {
   const ids = panel.resourceID(keys);
-  const hasUpdatePermission = Access.useUpdateGranted(ids);
-  const hasDeletePermission = Access.useDeleteGranted(ids);
+  // The owner of a draft can change it with no access on it.
+  const owned = Panel.useOwned({ key: keys.length === 1 ? keys[0] : null });
+  const canUpdate = Access.useUpdateGranted(ids) || owned;
+  const canDelete = Access.useDeleteGranted(ids) || owned;
   const confirm = Modals.useConfirmDelete({ type: "Panel" });
   const dispatch = useDispatch();
   const client = Synnax.use();
@@ -72,10 +82,10 @@ const ContextMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement | null =
   const [key] = keys;
   return (
     <CMenu.Menu>
-      {hasUpdatePermission && keys.length === 1 && (
+      {canUpdate && keys.length === 1 && (
         <CMenu.RenameItem onClick={() => Text.edit(PCSS.B(`tab-${key}`))} />
       )}
-      {hasUpdatePermission && keys.length === 1 && (
+      {canUpdate && keys.length === 1 && (
         <Menu.Item itemKey="change-icon" onClick={() => openIconPicker(key)}>
           <Icon.FillColor />
           Change icon
@@ -93,7 +103,7 @@ const ContextMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement | null =
         </Menu.Item>
       )}
       <Menu.Divider />
-      {hasDeletePermission && <CMenu.DeleteItem onClick={() => del(keys)} />}
+      {canDelete && <CMenu.DeleteItem onClick={() => del(keys)} />}
       <Menu.Divider />
       <CMenu.ReloadConsoleItem />
     </CMenu.Menu>
@@ -169,13 +179,21 @@ const TabContent = ({ tabKey, dwell, onAnchorChange }: TabProps): ReactElement =
   Panel.useEnsure({ key: tabKey });
   const name = Panel.useName({ key: tabKey });
   const icon = Panel.useIcon({ key: tabKey });
-  const color = Panel.useColor({ key: tabKey });
+  const resolve = Color.useResolve();
+  const ref = Panel.useColor({ key: tabKey });
+  const color = resolve(ref);
   const draft = Panel.useDraft({ key: tabKey });
   const canEdit = Panel.useCanEdit({ key: tabKey });
   const { update: rename } = Panel.useRename();
   const handleChange = (name: string) => rename({ key: tabKey, name });
   const { startDrag, onDragEnd } = Haul.useDrag({ type: "PanelSelector" });
-  const handleDragStart = () => startDrag([createPillHaulItem(tabKey)]);
+  const handleDragStart = (event: DragEvent<HTMLDivElement>) =>
+    startDrag({
+      event,
+      items: [createPillHaulItem(tabKey)],
+      preview: <Haul.Copy of={event.currentTarget} />,
+      anchor: "grab",
+    });
   const moveTab = useMoveTab();
   const handleMove = (origin: TabOrigin) => moveTab(origin, tabKey);
   const handleDwell = () => dwell.enter(tabKey);

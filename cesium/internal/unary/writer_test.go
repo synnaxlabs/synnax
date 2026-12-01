@@ -21,7 +21,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	. "github.com/synnaxlabs/alamos/testutil"
-	"github.com/synnaxlabs/cesium/internal/alignment"
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/domain"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
@@ -31,6 +30,7 @@ import (
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -68,18 +68,18 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 				Specify("Happy Path", func(ctx SpecContext) {
 					w, t := MustSucceed2(db.OpenWriter(ctx, unary.WriterConfig{
 						Start:   10 * telem.SecondTS,
-						Subject: control.Subject{Key: "foo"},
+						Subject: control.Subject{Key: "foo", Name: "foo"},
 					}))
 					Expect(t.Occurred()).To(BeTrue())
 					v := MustSucceed(
 						w.Write(telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15)),
 					)
-					Expect(v).To(Equal(alignment.Leading(1, 0)))
+					Expect(v).To(Equal(telem.NewAlignment(telem.LeadingDomain+1, 0)))
 					Expect(
 						MustSucceed(
 							w.Write(telem.NewSeriesSecondsTSV(16, 17, 18, 19, 20, 21)),
 						),
-					).To(Equal(alignment.Leading(1, 6)))
+					).To(Equal(telem.NewAlignment(telem.LeadingDomain+1, 6)))
 					Expect(MustSucceed(w.Commit(ctx))).To(Equal(21*telem.SecondTS + 1))
 					t = MustSucceed(w.Close())
 					Expect(t.Occurred()).To(BeTrue())
@@ -89,25 +89,29 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					By(
 						"Reserving a fresh leading domain when nothing controls the channel",
 					)
-					Expect(db.WriteCursor(0)).To(Equal(alignment.Leading(1, 0)))
-					Expect(db.WriteCursor(0)).To(Equal(alignment.Leading(2, 0)))
+					Expect(
+						db.WriteCursor(0),
+					).To(Equal(telem.NewAlignment(telem.LeadingDomain+1, 0)))
+					Expect(
+						db.WriteCursor(0),
+					).To(Equal(telem.NewAlignment(telem.LeadingDomain+2, 0)))
 					w, t := MustSucceed2(db.OpenWriter(ctx, unary.WriterConfig{
 						Start:   10 * telem.SecondTS,
-						Subject: control.Subject{Key: "leading"},
+						Subject: control.Subject{Key: "leading", Name: "leading"},
 					}))
 					Expect(t.Occurred()).To(BeTrue())
 
 					By("Tracking the controlling writer's next write position")
 					Expect(MustSucceed(w.Write(telem.NewSeriesSecondsTSV(10)))).
-						To(Equal(alignment.Leading(3, 0)))
+						To(Equal(telem.NewAlignment(telem.LeadingDomain+3, 0)))
 					Expect(
 						db.WriteCursor(10 * telem.SecondTS),
-					).To(Equal(alignment.Leading(3, 1)))
+					).To(Equal(telem.NewAlignment(telem.LeadingDomain+3, 1)))
 					Expect(MustSucceed(w.Write(telem.NewSeriesSecondsTSV(11, 12)))).
-						To(Equal(alignment.Leading(3, 1)))
+						To(Equal(telem.NewAlignment(telem.LeadingDomain+3, 1)))
 					Expect(
 						db.WriteCursor(10 * telem.SecondTS),
-					).To(Equal(alignment.Leading(3, 3)))
+					).To(Equal(telem.NewAlignment(telem.LeadingDomain+3, 3)))
 
 					t = MustSucceed(w.Close())
 					Expect(t.Occurred()).To(BeTrue())
@@ -118,7 +122,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						w, t := MustSucceed2(db.OpenWriter(ctx, unary.WriterConfig{
 							Start:   10 * telem.SecondTS,
 							End:     15 * telem.SecondTS,
-							Subject: control.Subject{Key: "bounded"},
+							Subject: control.Subject{Key: "bounded", Name: "bounded"},
 						}))
 						Expect(t.Occurred()).To(BeTrue())
 						MustSucceed(w.Write(telem.NewSeriesSecondsTSV(10, 11, 12)))
@@ -126,18 +130,138 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						By("Tracking the bounded region for a timestamp inside it")
 						Expect(
 							db.WriteCursor(11 * telem.SecondTS),
-						).To(Equal(alignment.Leading(1, 3)))
+						).To(Equal(telem.NewAlignment(telem.LeadingDomain+1, 3)))
 
 						By(
 							"Reserving a fresh domain for a timestamp the region does not cover",
 						)
 						Expect(
 							db.WriteCursor(20 * telem.SecondTS),
-						).To(Equal(alignment.Leading(2, 0)))
+						).To(Equal(telem.NewAlignment(telem.LeadingDomain+2, 0)))
 						t = MustSucceed(w.Close())
 						Expect(t.Occurred()).To(BeTrue())
 					},
 				)
+				Describe("Order", func() {
+					open := func(
+						ctx SpecContext,
+						cfg unary.WriterConfig,
+					) *unary.Writer {
+						GinkgoHelper()
+						w, _ := MustSucceed2(db.OpenWriter(ctx, cfg))
+						return w
+					}
+					config := func(
+						start telem.TimeStamp,
+						key string,
+						authority control.Authority,
+					) unary.WriterConfig {
+						return unary.WriterConfig{
+							Start:     start,
+							Subject:   control.Subject{Key: key, Name: "test_writer"},
+							Authority: authority,
+						}
+					}
+					outOfOrder := SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring("index out of order")),
+					)
+					expectStored := func(ctx SpecContext, s telem.Series) {
+						GinkgoHelper()
+						f := MustSucceed(ReadUnary(ctx, db, telem.TimeRangeMax))
+						Expect(f.SeriesAt(0)).To(MatchSeriesData(s))
+					}
+					DescribeTable(
+						"Should reject an index series that goes back",
+						func(ctx SpecContext, prior, rejected telem.Series) {
+							w := open(ctx, config(10*telem.SecondTS, "foo", 1))
+							if prior.Len() > 0 {
+								MustSucceed(w.Write(prior))
+								MustSucceed(w.Commit(ctx))
+							}
+							Expect(w.Write(rejected)).Error().To(outOfOrder)
+							MustSucceed(w.Write(telem.NewSeriesSecondsTSV(20)))
+							Expect(MustSucceed(w.Commit(ctx))).
+								To(Equal(20*telem.SecondTS + 1))
+							MustSucceed(w.Close())
+							expectStored(ctx, telem.NewSeriesV(append(
+								prior.Unmarshal[telem.TimeStamp](),
+								20*telem.SecondTS,
+							)...))
+						},
+						Entry(
+							"inside one series",
+							telem.Series{DataType: telem.TimestampT},
+							telem.NewSeriesSecondsTSV(10, 12, 11),
+						),
+						Entry(
+							"behind the last sample written",
+							telem.NewSeriesSecondsTSV(10, 11),
+							telem.NewSeriesSecondsTSV(5, 12),
+						),
+					)
+					It("Should allow equal timestamps", func(ctx SpecContext) {
+						w := open(ctx, config(10*telem.SecondTS, "foo", 1))
+						MustSucceed(w.Write(telem.NewSeriesSecondsTSV(10, 10)))
+						MustSucceed(w.Write(telem.NewSeriesSecondsTSV(10, 11)))
+						Expect(MustSucceed(w.Commit(ctx))).
+							To(Equal(11*telem.SecondTS + 1))
+						MustSucceed(w.Close())
+						expectStored(ctx, telem.NewSeriesSecondsTSV(10, 10, 10, 11))
+					})
+					It(
+						"Should not check the order of stream only writes",
+						func(ctx SpecContext) {
+							live := open(ctx, config(10*telem.SecondTS, "live", 1))
+							MustSucceed(live.Write(telem.NewSeriesSecondsTSV(10)))
+							MustSucceed(live.Commit(ctx))
+							cfg := config(10*telem.SecondTS, "stream", 2)
+							cfg.Persist = new(false)
+							stream := open(ctx, cfg)
+							MustSucceed(stream.Write(telem.NewSeriesSecondsTSV(100)))
+							MustSucceed(stream.Write(telem.NewSeriesSecondsTSV(99)))
+							MustSucceed(stream.Close())
+							MustSucceed(live.Write(telem.NewSeriesSecondsTSV(11)))
+							Expect(MustSucceed(live.Commit(ctx))).
+								To(Equal(11*telem.SecondTS + 1))
+							MustSucceed(live.Close())
+							expectStored(ctx, telem.NewSeriesSecondsTSV(10, 11))
+						},
+					)
+					It(
+						"Should reject a writer that writes behind the data of another",
+						func(ctx SpecContext) {
+							live := open(ctx, config(100*telem.SecondTS, "live", 1))
+							MustSucceed(live.Write(telem.NewSeriesSecondsTSV(100, 101)))
+							MustSucceed(live.Commit(ctx))
+							high := open(ctx, config(10*telem.SecondTS, "high", 2))
+							Expect(high.Write(telem.NewSeriesSecondsTSV(10, 11))).
+								Error().To(outOfOrder)
+							MustSucceed(high.Close())
+							MustSucceed(live.Write(telem.NewSeriesSecondsTSV(102, 103)))
+							Expect(MustSucceed(live.Commit(ctx))).
+								To(Equal(103*telem.SecondTS + 1))
+							MustSucceed(live.Close())
+							expectStored(
+								ctx,
+								telem.NewSeriesSecondsTSV(100, 101, 102, 103),
+							)
+						},
+					)
+					It(
+						"Should commit to the last sample of any writer after a handoff",
+						func(ctx SpecContext) {
+							live := open(ctx, config(10*telem.SecondTS, "live", 1))
+							MustSucceed(live.Write(telem.NewSeriesSecondsTSV(10, 11)))
+							high := open(ctx, config(10*telem.SecondTS, "high", 2))
+							Expect(MustSucceed(high.Commit(ctx))).
+								To(Equal(11*telem.SecondTS + 1))
+							MustSucceed(high.Close())
+							MustSucceed(live.Close())
+							expectStored(ctx, telem.NewSeriesSecondsTSV(10, 11))
+						},
+					)
+				})
 				Describe("EndDomain", func() {
 					open := func(
 						ctx SpecContext,
@@ -147,15 +271,18 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						GinkgoHelper()
 						w, _ := MustSucceed2(db.OpenWriter(ctx, unary.WriterConfig{
 							Start:     10 * telem.SecondTS,
-							Subject:   control.Subject{Key: key},
+							Subject:   control.Subject{Key: key, Name: "test_writer"},
 							Authority: authority,
 						}))
 						return w
 					}
 					boundedConfig := func(start telem.TimeStamp) unary.WriterConfig {
 						return unary.WriterConfig{
-							Start:     start,
-							Subject:   control.Subject{Key: "backfill"},
+							Start: start,
+							Subject: control.Subject{
+								Key:  "backfill",
+								Name: "backfill",
+							},
 							Authority: 1,
 							Bounded:   new(true),
 						}
@@ -182,8 +309,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(MustSucceed(w.Commit(ctx))).
 								To(Equal(21*telem.SecondTS + 1))
 							MustSucceed(w.Close())
-							Expect(MustSucceed(db.HasDataFor(
+							Expect(MustSucceed(hasDataFor(
 								ctx,
+								db,
 								(12 * telem.SecondTS).Range(20*telem.SecondTS),
 							))).To(BeFalse())
 						},
@@ -231,7 +359,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							w := open(ctx, "live", 2)
 							Expect(w.EndDomain(ctx)).To(Succeed())
 							Expect(db.WriteCursor(10 * telem.SecondTS)).
-								To(Equal(alignment.Leading(1, 0)))
+								To(Equal(telem.NewAlignment(telem.LeadingDomain+1, 0)))
 							MustSucceed(w.Write(telem.NewSeriesSecondsTSV(10, 11)))
 							MustSucceed(w.Commit(ctx))
 							MustSucceed(w.Close())
@@ -270,17 +398,19 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						func(ctx SpecContext) {
 							w, _ := MustSucceed2(db.OpenWriter(ctx, unary.WriterConfig{
 								Start:     10 * telem.SecondTS,
-								Subject:   control.Subject{Key: "live"},
+								Subject:   control.Subject{Key: "live", Name: "live"},
 								Authority: 2,
 							}))
 							w.SetDomainStart(20 * telem.SecondTS)
 							MustSucceed(w.Write(telem.NewSeriesSecondsTSV(20)))
-							Expect(db.Delete(
+							Expect(deleteRange(
 								ctx,
+								db,
 								(12 * telem.SecondTS).Range(15*telem.SecondTS),
 							)).To(Succeed())
-							Expect(db.Delete(
+							Expect(deleteRange(
 								ctx,
+								db,
 								(20 * telem.SecondTS).Range(21*telem.SecondTS),
 							)).To(MatchError(control.ErrUnauthorized))
 							MustSucceed(w.Close())
@@ -292,7 +422,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							low, _ := MustSucceed2(
 								db.OpenWriter(ctx, unary.WriterConfig{
 									Start:     10 * telem.SecondTS,
-									Subject:   control.Subject{Key: "lo"},
+									Subject:   control.Subject{Key: "lo", Name: "lo"},
 									Authority: 2,
 								}),
 							)
@@ -300,14 +430,15 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							high, _ := MustSucceed2(
 								db.OpenWriter(ctx, unary.WriterConfig{
 									Start:     10 * telem.SecondTS,
-									Subject:   control.Subject{Key: "hi"},
+									Subject:   control.Subject{Key: "hi", Name: "hi"},
 									Authority: 3,
 								}),
 							)
 							high.SetDomainStart(20 * telem.SecondTS)
 							MustSucceed(high.Write(telem.NewSeriesSecondsTSV(20)))
-							Expect(db.Delete(
+							Expect(deleteRange(
 								ctx,
+								db,
 								(10 * telem.SecondTS).Range(11*telem.SecondTS),
 							)).To(MatchError(control.ErrUnauthorized))
 							MustSucceed(high.Close())
@@ -325,15 +456,18 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						GinkgoHelper()
 						w, _ := MustSucceed2(db.OpenWriter(ctx, unary.WriterConfig{
 							Start:     start,
-							Subject:   control.Subject{Key: "live"},
+							Subject:   control.Subject{Key: "live", Name: "live"},
 							Authority: authority,
 						}))
 						return w
 					}
 					boundedConfig := func(start telem.TimeStamp) unary.WriterConfig {
 						return unary.WriterConfig{
-							Start:     start,
-							Subject:   control.Subject{Key: "backfill"},
+							Start: start,
+							Subject: control.Subject{
+								Key:  "backfill",
+								Name: "backfill",
+							},
 							Authority: 1,
 							Bounded:   new(true),
 						}
@@ -360,8 +494,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							To(Equal(12*telem.SecondTS + 1))
 						MustSucceed(w.Close())
 						MustSucceed(live.Close())
-						Expect(MustSucceed(db.HasDataFor(
+						Expect(MustSucceed(hasDataFor(
 							ctx,
+							db,
 							(1 * telem.SecondTS).Range(3*telem.SecondTS),
 						))).To(BeTrue())
 					})
@@ -449,10 +584,28 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							w := openBounded(ctx, 1*telem.SecondTS)
 							MustSucceed(w.Write(telem.NewSeriesSecondsTSV(1)))
 							Expect(
-								w.CommitWithEnd(ctx, 10*telem.SecondTS),
+								w.CommitWithEnd(ctx, 10*telem.SecondTS, nil),
 							).To(Succeed())
 							MustSucceed(w.Close())
 							MustSucceed(live.Close())
+						},
+					)
+					It(
+						"Should hide a commit in a group until the group publishes",
+						func(ctx SpecContext) {
+							var g domain.Group
+							w := openBounded(ctx, 1*telem.SecondTS)
+							MustSucceed(w.Write(telem.NewSeriesSecondsTSV(1)))
+							Expect(
+								w.CommitWithEnd(ctx, 2*telem.SecondTS, &g),
+							).To(Succeed())
+							it := DeferClose(MustSucceed(db.OpenIterator(
+								unary.IterRange(telem.TimeRangeMax),
+							)))
+							Expect(it.SeekFirst(ctx)).To(BeFalse())
+							g.Publish()
+							Expect(it.SeekFirst(ctx)).To(BeTrue())
+							MustSucceed(w.Close())
 						},
 					)
 					It(
@@ -513,13 +666,15 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							w := openBounded(ctx, 1*telem.SecondTS)
 							MustSucceed(w.Write(telem.NewSeriesSecondsTSV(1, 2, 3)))
 							MustSucceed(w.Commit(ctx))
-							Expect(db.Delete(
+							Expect(deleteRange(
 								ctx,
+								db,
 								(2 * telem.SecondTS).Range(3*telem.SecondTS),
 							)).To(MatchError(control.ErrUnauthorized))
 							MustSucceed(w.Close())
-							Expect(db.Delete(
+							Expect(deleteRange(
 								ctx,
+								db,
 								(2 * telem.SecondTS).Range(3*telem.SecondTS),
 							)).To(Succeed())
 						},
@@ -559,10 +714,11 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								telem.NewSeriesSecondsTSV(1, 2, 3),
 							)).To(Succeed())
 							w, _ := MustSucceed2(db.OpenWriter(ctx, unary.WriterConfig{
-								Subject: control.Subject{Key: "foo"},
+								Subject: control.Subject{Key: "foo", Name: "foo"},
 							}))
-							Expect(db.Delete(
+							Expect(deleteRange(
 								ctx,
+								db,
 								(1 * telem.SecondTS).Range(4*telem.SecondTS),
 							)).To(Succeed())
 							MustSucceed(w.Close())
@@ -582,7 +738,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								),
 							)).To(Succeed())
 							w, _ := MustSucceed2(db.OpenWriter(ctx, unary.WriterConfig{
-								Subject: control.Subject{Key: "foo"},
+								Subject: control.Subject{Key: "foo", Name: "foo"},
 							}))
 							first := now.Add(2 * telem.Hour)
 							w.SetDomainStart(first)
@@ -597,11 +753,11 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							w1, _ := MustSucceed2(db.OpenWriter(ctx, unary.WriterConfig{
 								Start:   1 * telem.SecondTS,
 								End:     3 * telem.SecondTS,
-								Subject: control.Subject{Key: "foo"},
+								Subject: control.Subject{Key: "foo", Name: "foo"},
 							}))
 							w2, _ := MustSucceed2(db.OpenWriter(ctx, unary.WriterConfig{
 								Start:   10 * telem.SecondTS,
-								Subject: control.Subject{Key: "bar"},
+								Subject: control.Subject{Key: "bar", Name: "bar"},
 							}))
 							w2.SetDomainStart(2 * telem.SecondTS)
 							Expect(
@@ -621,22 +777,25 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						func(ctx SpecContext) {
 							w, _ := MustSucceed2(db.OpenWriter(ctx, unary.WriterConfig{
 								Start:   10 * telem.SecondTS,
-								Subject: control.Subject{Key: "foo"},
+								Subject: control.Subject{Key: "foo", Name: "foo"},
 							}))
 							w.SetDomainStart(5 * telem.SecondTS)
 							MustSucceed(w.Write(telem.NewSeriesSecondsTSV(5, 6, 7)))
 							MustSucceed(w.Commit(ctx))
-							Expect(db.Delete(
+							Expect(deleteRange(
 								ctx,
+								db,
 								(5 * telem.SecondTS).Range(7*telem.SecondTS),
 							)).To(MatchError(control.ErrUnauthorized))
-							Expect(db.Delete(
+							Expect(deleteRange(
 								ctx,
+								db,
 								(1 * telem.SecondTS).Range(5*telem.SecondTS),
 							)).To(Succeed())
 							MustSucceed(w.Close())
-							Expect(db.Delete(
+							Expect(deleteRange(
 								ctx,
+								db,
 								(5 * telem.SecondTS).Range(7*telem.SecondTS),
 							)).To(Succeed())
 						},
@@ -646,7 +805,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						func(ctx SpecContext) {
 							w, _ := MustSucceed2(db.OpenWriter(ctx, unary.WriterConfig{
 								Start:   10 * telem.SecondTS,
-								Subject: control.Subject{Key: "foo"},
+								Subject: control.Subject{Key: "foo", Name: "foo"},
 							}))
 							w.SetDomainStart(5 * telem.SecondTS)
 							MustSucceed(w.Write(telem.NewSeriesSecondsTSV(5, 6, 7)))
@@ -654,8 +813,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								MustSucceed(w.Commit(ctx)),
 							).To(Equal(7*telem.SecondTS + 1))
 							MustSucceed(w.Close())
-							Expect(MustSucceed(db.HasDataFor(
+							Expect(MustSucceed(hasDataFor(
 								ctx,
+								db,
 								(5 * telem.SecondTS).Range(6*telem.SecondTS),
 							))).To(BeTrue())
 						},
@@ -671,7 +831,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							)).To(Succeed())
 							w, _ := MustSucceed2(db.OpenWriter(ctx, unary.WriterConfig{
 								Start:   20 * telem.SecondTS,
-								Subject: control.Subject{Key: "foo"},
+								Subject: control.Subject{Key: "foo", Name: "foo"},
 							}))
 							w.SetDomainStart(12 * telem.SecondTS)
 							Expect(
@@ -693,7 +853,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								unary.WriterConfig{
 									Start:   10,
 									End:     3,
-									Subject: control.Subject{Key: "foo"},
+									Subject: control.Subject{Key: "foo", Name: "foo"},
 								},
 							)).Error().To(MatchError(ContainSubstring("end timestamp must be after")))
 						},
@@ -776,12 +936,12 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					).To(Succeed())
 					w, t := MustSucceed2(dataDB.OpenWriter(ctx, unary.WriterConfig{
 						Start:   10 * telem.SecondTS,
-						Subject: control.Subject{Key: "foo"},
+						Subject: control.Subject{Key: "foo", Name: "foo"},
 					}))
 					By("Taking control of the DB")
 					Expect(
 						dataDB.LeadingControlState().Subject,
-					).To(Equal(control.Subject{Key: "foo"}))
+					).To(Equal(control.Subject{Key: "foo", Name: "foo"}))
 					Expect(t.Occurred()).To(BeTrue())
 					Expect(
 						MustSucceed(
@@ -791,7 +951,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								),
 							),
 						),
-					).To(Equal(alignment.Leading(1, 0)))
+					).To(Equal(telem.NewAlignment(telem.LeadingDomain+1, 0)))
 					Expect(MustSucceed(w.Commit(ctx))).To(Equal(20*telem.SecondTS + 1))
 					t = MustSucceed(w.Close())
 					Expect(t.Occurred()).To(BeTrue())
@@ -810,7 +970,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						w1, _ := MustSucceed2(dataDB.OpenWriter(ctx, unary.WriterConfig{
 							Start:     10 * telem.SecondTS,
 							Authority: control.AuthorityAbsolute - 1,
-							Subject:   control.Subject{Key: "foo"},
+							Subject:   control.Subject{Key: "foo", Name: "foo"},
 						}))
 						MustSucceed(w1.Write(telem.NewSeries([]int64{0, 1})))
 						Expect(
@@ -819,7 +979,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						w2, _ := MustSucceed2(dataDB.OpenWriter(ctx, unary.WriterConfig{
 							Start:     12 * telem.SecondTS,
 							Authority: control.AuthorityAbsolute,
-							Subject:   control.Subject{Key: "bar"},
+							Subject:   control.Subject{Key: "bar", Name: "bar"},
 						}))
 						MustSucceed(w2.Write(telem.NewSeries([]int64{2, 3})))
 						Expect(
@@ -852,17 +1012,17 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					).To(Succeed())
 					w, _ := MustSucceed2(dataDB.OpenWriter(ctx, unary.WriterConfig{
 						Start:   10 * telem.SecondTS,
-						Subject: control.Subject{Key: "foo"},
+						Subject: control.Subject{Key: "foo", Name: "foo"},
 					}))
 					Expect(
 						MustSucceed(w.Write(telem.NewSeries([]int64{0, 1, 2, 3, 4}))),
-					).To(Equal(alignment.Leading(1, 0)))
+					).To(Equal(telem.NewAlignment(telem.LeadingDomain+1, 0)))
 					Expect(MustSucceed(w.Commit(ctx))).To(Equal(14*telem.SecondTS + 1))
 					MustSucceed(w.Close())
 
 					Expect(dataDB.OpenWriter(ctx, unary.WriterConfig{
 						Start:   12 * telem.SecondTS,
-						Subject: control.Subject{Key: "foo"},
+						Subject: control.Subject{Key: "foo", Name: "foo"},
 					})).Error().To(And(
 						MatchError(ContainSubstring("channel [Maxwell]<%d>", data)),
 						MatchError(ContainSubstring("overlaps")),
@@ -876,8 +1036,11 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								indexDB.OpenWriter(
 									ctx,
 									unary.WriterConfig{
-										Start:   10 * telem.SecondTS,
-										Subject: control.Subject{Key: "foo"},
+										Start: 10 * telem.SecondTS,
+										Subject: control.Subject{
+											Key:  "foo",
+											Name: "foo",
+										},
 									},
 								),
 							)
@@ -885,8 +1048,11 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								dataDB.OpenWriter(
 									ctx,
 									unary.WriterConfig{
-										Start:   10 * telem.SecondTS,
-										Subject: control.Subject{Key: "moo"},
+										Start: 10 * telem.SecondTS,
+										Subject: control.Subject{
+											Key:  "moo",
+											Name: "moo",
+										},
 									},
 								),
 							)
@@ -1002,13 +1168,13 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								f := i.Value()
 								Expect(
 									f.SeriesAt(0),
-								).To(telem.MatchSeriesDataV[int64](100, 101, 103, 104, 105, 106, 107))
+								).To(MatchSeriesDataV[int64](100, 101, 103, 104, 105, 106, 107))
 								Expect(
 									f.SeriesAt(0).TimeRange,
 								).To(Equal((10 * telem.SecondTS).Range(17*telem.SecondTS + 1)))
 								Expect(
 									f.SeriesAt(1),
-								).To(telem.MatchSeriesDataV[int64](203, 209, 301, 307, 401, 403))
+								).To(MatchSeriesDataV[int64](203, 209, 301, 307, 401, 403))
 								Expect(
 									f.SeriesAt(1).TimeRange,
 								).To(Equal((17*telem.SecondTS + 1).Range(43*telem.SecondTS + 1)))
@@ -1023,8 +1189,11 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								indexDB.OpenWriter(
 									ctx,
 									unary.WriterConfig{
-										Start:   10 * telem.SecondTS,
-										Subject: control.Subject{Key: "foo"},
+										Start: 10 * telem.SecondTS,
+										Subject: control.Subject{
+											Key:  "foo",
+											Name: "foo",
+										},
 									},
 								),
 							)
@@ -1032,8 +1201,11 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								dataDB.OpenWriter(
 									ctx,
 									unary.WriterConfig{
-										Start:   10 * telem.SecondTS,
-										Subject: control.Subject{Key: "moo"},
+										Start: 10 * telem.SecondTS,
+										Subject: control.Subject{
+											Key:  "moo",
+											Name: "moo",
+										},
 									},
 								),
 							)
@@ -1169,9 +1341,12 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								indexDB.OpenWriter(
 									ctx,
 									unary.WriterConfig{
-										Start:   10 * telem.SecondTS,
-										End:     100 * telem.SecondTS,
-										Subject: control.Subject{Key: "foo"},
+										Start: 10 * telem.SecondTS,
+										End:   100 * telem.SecondTS,
+										Subject: control.Subject{
+											Key:  "foo",
+											Name: "foo",
+										},
 									},
 								),
 							)
@@ -1179,9 +1354,12 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								dataDB.OpenWriter(
 									ctx,
 									unary.WriterConfig{
-										Start:   10 * telem.SecondTS,
-										End:     100 * telem.SecondTS,
-										Subject: control.Subject{Key: "moo"},
+										Start: 10 * telem.SecondTS,
+										End:   100 * telem.SecondTS,
+										Subject: control.Subject{
+											Key:  "moo",
+											Name: "moo",
+										},
 									},
 								),
 							)
@@ -1288,7 +1466,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								unary.WriterConfig{
 									Start:   10 * telem.SecondTS,
 									End:     100 * telem.SecondTS,
-									Subject: control.Subject{Key: "foo"},
+									Subject: control.Subject{Key: "foo", Name: "foo"},
 								},
 							),
 						)
@@ -1298,7 +1476,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								unary.WriterConfig{
 									Start:   10 * telem.SecondTS,
 									End:     100 * telem.SecondTS,
-									Subject: control.Subject{Key: "moo"},
+									Subject: control.Subject{Key: "moo", Name: "moo"},
 								},
 							),
 						)
@@ -1407,25 +1585,25 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						w1, t := MustSucceed2(db.OpenWriter(ctx, unary.WriterConfig{
 							Start:     10 * telem.SecondTS,
 							Authority: control.AuthorityAbsolute - 1,
-							Subject:   control.Subject{Key: "foo"},
+							Subject:   control.Subject{Key: "foo", Name: "foo"},
 						}))
 						Expect(t.Occurred()).To(BeTrue())
 						Expect(
 							MustSucceed(
 								w1.Write(telem.NewSeriesSecondsTSV(0, 1, 2, 3, 4, 5)),
 							),
-						).To(Equal(alignment.Leading(1, 0)))
+						).To(Equal(telem.NewAlignment(telem.LeadingDomain+1, 0)))
 						w2, t := MustSucceed2(db.OpenWriter(ctx, unary.WriterConfig{
 							Start:     10 * telem.SecondTS,
 							Authority: control.AuthorityAbsolute,
-							Subject:   control.Subject{Key: "bar"},
+							Subject:   control.Subject{Key: "bar", Name: "bar"},
 						}))
 						Expect(t.Occurred()).To(BeTrue())
 						Expect(
 							MustSucceed(
 								w2.Write(telem.NewSeriesSecondsTSV(6, 7, 8, 9, 10, 11)),
 							),
-						).To(Equal(alignment.Leading(1, 6)))
+						).To(Equal(telem.NewAlignment(telem.LeadingDomain+1, 6)))
 						a, err := w1.Write(
 							telem.NewSeriesSecondsTSV(12, 13, 14, 15, 16, 17),
 						)
@@ -1443,7 +1621,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 									telem.NewSeriesSecondsTSV(12, 13, 14, 15, 16, 17),
 								),
 							),
-						).To(Equal(alignment.Leading(1, 12)))
+						).To(Equal(telem.NewAlignment(telem.LeadingDomain+1, 12)))
 						Expect(
 							MustSucceed(w1.Commit(ctx)),
 						).To(Equal(17*telem.SecondTS + 1))
@@ -1457,7 +1635,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							w1, _ := MustSucceed2(db.OpenWriter(ctx, unary.WriterConfig{
 								Start:     10 * telem.SecondTS,
 								Authority: control.AuthorityAbsolute - 1,
-								Subject:   control.Subject{Key: "foo"},
+								Subject:   control.Subject{Key: "foo", Name: "foo"},
 							}))
 							started := make(chan struct{})
 							stopped := make(chan struct{})
@@ -1491,7 +1669,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							w2, t := MustSucceed2(db.OpenWriter(ctx, unary.WriterConfig{
 								Start:     20 * telem.SecondTS,
 								Authority: control.AuthorityAbsolute,
-								Subject:   control.Subject{Key: "bar"},
+								Subject:   control.Subject{Key: "bar", Name: "bar"},
 							}))
 							Expect(t.From).ToNot(BeNil())
 							Expect(t.To).ToNot(BeNil())
@@ -1513,13 +1691,13 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							w1, _ := MustSucceed2(db.OpenWriter(ctx, unary.WriterConfig{
 								Start:     10 * telem.SecondTS,
 								Authority: control.AuthorityAbsolute - 1,
-								Subject:   control.Subject{Key: "foo"},
+								Subject:   control.Subject{Key: "foo", Name: "foo"},
 							}))
 							MustSucceed(w1.Write(telem.NewSeriesSecondsTSV(10, 11)))
 							w2, _ := MustSucceed2(db.OpenWriter(ctx, unary.WriterConfig{
 								Start:     20 * telem.SecondTS,
 								Authority: control.AuthorityAbsolute,
-								Subject:   control.Subject{Key: "bar"},
+								Subject:   control.Subject{Key: "bar", Name: "bar"},
 							}))
 							w2.SetDomainStart(20 * telem.SecondTS)
 							MustSucceed(w2.Write(telem.NewSeriesSecondsTSV(12, 13)))
@@ -1528,8 +1706,9 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							).To(Equal(13*telem.SecondTS + 1))
 							MustSucceed(w2.Close())
 							MustSucceed(w1.Close())
-							Expect(MustSucceed(db.HasDataFor(
+							Expect(MustSucceed(hasDataFor(
 								ctx,
+								db,
 								(10 * telem.SecondTS).Range(11*telem.SecondTS),
 							))).To(BeTrue())
 						},
@@ -1544,9 +1723,12 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						GinkgoHelper()
 						start := telem.TimeStamp(i+1) * telem.SecondTS
 						w, _ := MustSucceed2(db.OpenWriter(ctx, unary.WriterConfig{
-							Start:   start,
-							End:     start + telem.SecondTS,
-							Subject: control.Subject{Key: strconv.Itoa(i)},
+							Start: start,
+							End:   start + telem.SecondTS,
+							Subject: control.Subject{
+								Key:  strconv.Itoa(i),
+								Name: "test_writer",
+							},
 						}))
 						return w
 					}
@@ -1596,7 +1778,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						MustSucceed(writers[0].Close())
 						Eventually(
 							cursor,
-						).Should(Receive(Equal(alignment.Leading(101, 0))))
+						).Should(Receive(Equal(telem.NewAlignment(telem.LeadingDomain+101, 0))))
 						closeWriters()
 					})
 				})
@@ -1605,16 +1787,22 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						"Should return an error if the write does not acquire control",
 						func(ctx SpecContext) {
 							w1, t := MustSucceed2(db.OpenWriter(ctx, unary.WriterConfig{
-								Start:                 10 * telem.SecondTS,
-								Authority:             control.AuthorityAbsolute,
-								Subject:               control.Subject{Key: "foo"},
+								Start:     10 * telem.SecondTS,
+								Authority: control.AuthorityAbsolute,
+								Subject: control.Subject{
+									Key:  "foo",
+									Name: "foo",
+								},
 								ErrOnUnauthorizedOpen: new(true),
 							}))
 							Expect(t.Occurred()).To(BeTrue())
 							w2, t, err := db.OpenWriter(ctx, unary.WriterConfig{
-								Start:                 10 * telem.SecondTS,
-								Authority:             control.AuthorityAbsolute - 1,
-								Subject:               control.Subject{Key: "bar"},
+								Start:     10 * telem.SecondTS,
+								Authority: control.AuthorityAbsolute - 1,
+								Subject: control.Subject{
+									Key:  "bar",
+									Name: "bar",
+								},
 								ErrOnUnauthorizedOpen: new(true),
 							})
 							Expect(t.Occurred()).To(BeFalse())
@@ -1632,12 +1820,12 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						func(ctx SpecContext) {
 							w1, t := MustSucceed2(db.OpenWriter(ctx, unary.WriterConfig{
 								Start:   10 * telem.SecondTS,
-								Subject: control.Subject{Key: "foo"},
+								Subject: control.Subject{Key: "foo", Name: "foo"},
 							}))
 							Expect(t.Occurred()).To(BeTrue())
 							w2, t, err := db.OpenWriter(ctx, unary.WriterConfig{
 								Start:   10 * telem.SecondTS,
-								Subject: control.Subject{Key: "foo"},
+								Subject: control.Subject{Key: "foo", Name: "foo"},
 							})
 							Expect(t.Occurred()).To(BeFalse())
 							Expect(
@@ -1675,7 +1863,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					func(ctx SpecContext) {
 						w, t := MustSucceed2(db.OpenWriter(ctx, unary.WriterConfig{
 							Start:   10 * telem.SecondTS,
-							Subject: control.Subject{Key: "foo"},
+							Subject: control.Subject{Key: "foo", Name: "foo"},
 						},
 						))
 						Expect(t.Occurred()).To(BeTrue())
@@ -1687,6 +1875,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						)
 						Expect(w.Write(telem.Series{Data: []byte{1, 2, 3}})).
 							Error().To(MatchError(unary.ErrWriterClosed))
+						Expect(w.Persist()).To(MatchError(unary.ErrWriterClosed))
 						MustSucceed(w.Close())
 					},
 				)
@@ -1696,7 +1885,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						Expect(db.Close()).To(Succeed())
 						_, _, err := db.OpenWriter(ctx, unary.WriterConfig{
 							Start:   10 * telem.SecondTS,
-							Subject: control.Subject{Key: "foo"},
+							Subject: control.Subject{Key: "foo", Name: "foo"},
 						},
 						)
 						Expect(err).To(MatchError(unary.ErrDBClosed))
@@ -1714,4 +1903,103 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 			})
 		})
 	}
+})
+
+var _ = Describe("Writer Persist", func() {
+	It("Should write the index, so that a DB opened on the files sees each commit "+
+		"before it", func(ctx SpecContext) {
+		mem := MustSucceed(fs.NewMem().Sub("persist"))
+		ch := channel.Channel{
+			Key:      GenerateChannelKey(),
+			Name:     "Mawson",
+			DataType: telem.TimestampT,
+			IsIndex:  true,
+		}
+		open := func() *unary.DB {
+			GinkgoHelper()
+			return MustSucceed(unary.Open(ctx, unary.Config{
+				FS:              mem,
+				MetaCodec:       json.Codec,
+				Channel:         ch,
+				Instrumentation: PanicLogger(),
+			}))
+		}
+		stored := func() telem.Series {
+			GinkgoHelper()
+			db := open()
+			defer func() { Expect(db.Close()).To(Succeed()) }()
+			return MustSucceed(ReadUnary(ctx, db, telem.TimeRangeMax)).
+				Get(ch.Key).Series[0]
+		}
+		db := open()
+		w, _ := MustSucceed2(db.OpenWriter(ctx, unary.WriterConfig{
+			Start:                    10 * telem.SecondTS,
+			Subject:                  control.Subject{Key: "persist", Name: "persist"},
+			EnableAutoCommit:         new(true),
+			AutoIndexPersistInterval: telem.Hour,
+		}))
+		MustSucceed(w.Write(telem.NewSeriesSecondsTSV(10, 11, 12)))
+		MustSucceed(w.Commit(ctx))
+		Expect(w.Persist()).To(Succeed())
+		Expect(stored().Unmarshal[telem.TimeStamp]()).To(Equal(
+			[]telem.TimeStamp{
+				10 * telem.SecondTS,
+				11 * telem.SecondTS,
+				12 * telem.SecondTS,
+			},
+		))
+		MustSucceed(w.Close())
+		Expect(db.Close()).To(Succeed())
+	})
+})
+
+var _ = Describe("DB Persist", func() {
+	It(
+		"Should write the commits of a writer that it does not hold, so that a DB opened "+
+			"on the files sees them",
+		func(ctx SpecContext) {
+			mem := MustSucceed(fs.NewMem().Sub("persist"))
+			ch := channel.Channel{
+				Key:      GenerateChannelKey(),
+				Name:     "Scott",
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+			}
+			open := func() *unary.DB {
+				GinkgoHelper()
+				return MustSucceed(unary.Open(ctx, unary.Config{
+					FS:              mem,
+					MetaCodec:       json.Codec,
+					Channel:         ch,
+					Instrumentation: PanicLogger(),
+				}))
+			}
+			stored := func() int64 {
+				GinkgoHelper()
+				db := open()
+				defer func() { Expect(db.Close()).To(Succeed()) }()
+				return MustSucceed(
+					ReadUnary(ctx, db, telem.TimeRangeMax),
+				).Get(ch.Key).
+					Len()
+			}
+			db := open()
+			w, _ := MustSucceed2(db.OpenWriter(ctx, unary.WriterConfig{
+				Start: 10 * telem.SecondTS,
+				Subject: control.Subject{
+					Key:  "persist",
+					Name: "persist",
+				},
+				EnableAutoCommit:         new(true),
+				AutoIndexPersistInterval: telem.Hour,
+			}))
+			MustSucceed(w.Write(telem.NewSeriesSecondsTSV(10, 11, 12)))
+			MustSucceed(w.Commit(ctx))
+			Expect(stored()).To(BeZero())
+			Expect(db.Persist()).To(Succeed())
+			Expect(stored()).To(Equal(int64(3)))
+			MustSucceed(w.Close())
+			Expect(db.Close()).To(Succeed())
+		},
+	)
 })

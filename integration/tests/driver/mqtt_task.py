@@ -9,7 +9,6 @@
 
 """MQTT-specific task test cases."""
 
-import os
 from abc import abstractmethod
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -18,13 +17,79 @@ from examples.mqtt_sim import MQTTSim
 
 import synnax as sy
 from synnax import mqtt
-from tests.driver.simulator_case import SimulatorCase
+from tests.driver.simulator_case import CORE_RACK_NAME, SimulatorCase
 from tests.driver.task import ReadTaskCase, WriteTaskCase
 from x.telem import SampleValue, to_float
 
-# MQTT tasks run on the driver inside the Core, which has its own rack.
-CORE_RACK_NAME = os.environ.get("SYNNAX_CORE_RACK", "Node 1")
 WRITE_TIMEOUT = 20 * sy.TimeSpan.SECOND
+
+
+def create_plain_entry(
+    client: sy.Synnax,
+    *,
+    topic: str,
+    bindings: list[tuple[sy.icd.JSONField, int]],
+    index: sy.icd.JSONField | None = None,
+    qos: mqtt.QoS = "at_most_once",
+    retained_ignored: bool = False,
+) -> mqtt.PlainReadEntry:
+    """Create an ICD with one JSON message, named after topic, that holds the fields of
+    bindings. Return a plain entry that reads topic as that message.
+
+    :param bindings: Each field of the message, with the channel it writes to.
+    :param index: The field of bindings whose channel indexes the others. None stamps
+        each sample with its arrival time.
+    """
+    message = sy.icd.Message(
+        name=topic, payload=sy.icd.JSONPayload(fields=[f for f, _ in bindings])
+    )
+    ic = client.icds.create(name=topic, messages=[message])
+    return mqtt.PlainReadEntry(
+        topic=topic,
+        qos=qos,
+        retained_ignored=retained_ignored,
+        icd=ic.key,
+        messages=[
+            sy.icd.ReadMessage(
+                message=message.key,
+                index=None if index is None else index.key,
+                bindings=[
+                    sy.icd.ReadBinding(field=f.key, channel=ch) for f, ch in bindings
+                ],
+            )
+        ],
+    )
+
+
+def create_plain_target(
+    client: sy.Synnax,
+    *,
+    topic: str,
+    bindings: list[tuple[sy.icd.JSONField, int]],
+    fields: list[sy.icd.JSONField] | None = None,
+) -> mqtt.PlainWriteTarget:
+    """Create an ICD with one JSON message, named after topic, that holds the fields of
+    bindings and fields. Return a plain target that sends that message to topic.
+
+    :param bindings: Each field that a command channel fills, with the channel.
+    :param fields: The other fields of the message. Each sends its default.
+    """
+    message = sy.icd.Message(
+        name=topic,
+        payload=sy.icd.JSONPayload(fields=[f for f, _ in bindings] + (fields or [])),
+    )
+    ic = client.icds.create(name=topic, messages=[message])
+    return mqtt.PlainWriteTarget(
+        topic=topic,
+        icd=ic.key,
+        message=sy.icd.WriteMessage(
+            message=message.key,
+            bindings=[
+                sy.icd.ChannelWriteBinding(field=f.key, channel=ch)
+                for f, ch in bindings
+            ],
+        ),
+    )
 
 
 @contextmanager
@@ -133,7 +198,9 @@ class MQTTReadTaskCase(SimulatorCase, ReadTaskCase[mqtt.ReadTask]):
             if isinstance(entry, mqtt.SparkplugReadEntry):
                 keys.append(entry.channel)
                 continue
-            keys.extend(f.channel for f in entry.fields if f.channel != 0)
+            keys.extend(
+                b.channel for m in entry.messages for b in m.bindings if b.channel != 0
+            )
         return keys
 
 
@@ -164,7 +231,14 @@ class MQTTWriteTaskCase(SimulatorCase, WriteTaskCase[mqtt.WriteTask]):
         )
 
     def _channel_keys(self, task: mqtt.WriteTask) -> list[int]:
-        return [
-            t.channel if isinstance(t, mqtt.SparkplugWriteTarget) else t.channel.channel
-            for t in task.config.targets
-        ]
+        keys: list[int] = []
+        for t in task.config.targets:
+            if isinstance(t, mqtt.SparkplugWriteTarget):
+                keys.append(t.channel)
+            else:
+                keys.extend(
+                    b.channel
+                    for b in t.message.bindings
+                    if isinstance(b, sy.icd.ChannelWriteBinding) and b.channel != 0
+                )
+        return keys

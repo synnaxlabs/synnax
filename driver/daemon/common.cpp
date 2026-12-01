@@ -77,7 +77,6 @@ x::errors::Error install_binary(
     if (dir.fd < 0) return errno_error("failed to open binary directory");
     FD in{open(src.c_str(), O_RDONLY | O_CLOEXEC)};
     if (in.fd < 0) return errno_error("failed to open binary");
-    // The service user may own the directory, so root never follows a link in it.
     // Renaming a complete copy over the old binary keeps it in place if the copy fails,
     // and avoids ETXTBSY when a process still runs the old binary.
     const auto name = dst.filename().string();

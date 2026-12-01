@@ -55,7 +55,8 @@ var _ = Describe("Certificate", func() {
 			Expect(MustBeOk(stored.Details())).To(Equal(details))
 		})
 		It("Should return the details of a file certificate that has them", func() {
-			variant := file.Variant.(v0.FileCertificate)
+			variant, ok := file.Variant.(v0.FileCertificate)
+			Expect(ok).To(BeTrue())
 			variant.Details = &details
 			Expect(MustBeOk(v0.Certificate{Variant: variant}.Details())).
 				To(Equal(details))
@@ -71,12 +72,6 @@ var _ = Describe("Certificate", func() {
 	Describe("GorpKey", func() {
 		It("Should return the key of the certificate", func() {
 			Expect(stored.GorpKey()).To(Equal(key))
-		})
-	})
-
-	Describe("SetOptions", func() {
-		It("Should return no options", func() {
-			Expect(stored.SetOptions()).To(BeNil())
 		})
 	})
 

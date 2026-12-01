@@ -37,7 +37,7 @@ type Migration interface {
 type MigrateConfig struct {
 	// Instrumentation is used for migration logging.
 	alamos.Instrumentation
-	// DB is the gorp DB to migrate.
+	// DB is the Gorp DB to migrate.
 	DB *DB
 	// Namespace scopes the applied-migrations record key. Must be stable across runs so
 	// previously applied migrations are not re-run.
@@ -53,7 +53,7 @@ type MigrateConfig struct {
 func Migrate(ctx context.Context, cfg MigrateConfig) (err error) {
 	tx := cfg.DB.OpenTx()
 	defer func() { err = errors.Combine(err, tx.Close()) }()
-	applied, err := readAppliedMigrations(ctx, tx, cfg.Namespace)
+	applied, err := readAppliedMigrations(tx, cfg.Namespace)
 	if err != nil {
 		return err
 	}
@@ -86,6 +86,12 @@ func Migrate(ctx context.Context, cfg MigrateConfig) (err error) {
 	return tx.Commit(ctx)
 }
 
+// Applied returns true when s records the migration with key as applied in namespace.
+func Applied(s Snapshot, namespace, key string) (bool, error) {
+	applied, err := readAppliedMigrations(s, namespace)
+	return err == nil && applied.Contains(key), err
+}
+
 // MovedMigration returns m for a namespace other than from, the namespace that ran m
 // before. It skips m on a DB that recorded m as applied in from.
 func MovedMigration(from string, m Migration) Migration {
@@ -103,7 +109,7 @@ func (m movedMigration) Run(
 	tx Tx,
 	ins alamos.Instrumentation,
 ) error {
-	applied, err := readAppliedMigrations(ctx, tx, m.from)
+	applied, err := readAppliedMigrations(tx, m.from)
 	if err != nil || applied.Contains(m.Key()) {
 		return err
 	}
@@ -143,11 +149,10 @@ func migrationKeys(migrations []Migration) []string {
 // readAppliedMigrations reads the set of applied migration names from the KV store.
 // Names are stored as a JSON string array.
 func readAppliedMigrations(
-	ctx context.Context,
-	tx Tx,
+	tx Snapshot,
 	namespace string,
 ) (applied set.Set[string], err error) {
-	b, closer, err := tx.Get(ctx, key.Migrations(namespace))
+	b, closer, err := tx.Get(key.Migrations(namespace))
 	if err != nil {
 		if errors.Is(err, query.ErrNotFound) {
 			return make(set.Set[string]), nil

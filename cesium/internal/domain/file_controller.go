@@ -102,7 +102,7 @@ func (fc *fileController) scanUnopenedFiles() (set.Set[uint16], error) {
 	for i := 1; i <= int(fc.counter.Value()); i++ {
 		e, err := fc.FS.Exists(fileKeyToName(uint16(i)))
 		if err != nil {
-			return unopened, err
+			return nil, err
 		}
 		if !e {
 			continue
@@ -110,7 +110,7 @@ func (fc *fileController) scanUnopenedFiles() (set.Set[uint16], error) {
 
 		s, err := fc.FS.Stat(fileKeyToName(uint16(i)))
 		if err != nil {
-			return unopened, err
+			return nil, err
 		}
 		if s.Size() < int64(fc.FileSize) {
 			unopened.Add(uint16(i))
@@ -166,7 +166,7 @@ func (fc *fileController) tryAcquireWriter(
 		}
 		return w.fileKey, size, w, true, nil
 	}
-	if _, err := fc.gcWriters(); err != nil {
+	if err := fc.gcWriters(); err != nil {
 		return 0, 0, nil, false, err
 	}
 	_, err := fc.gcReaders()
@@ -304,7 +304,10 @@ func (fc *fileController) acquireReader(
 		r, err = fc.tryAcquireReader(ctx, key)
 		return r != nil, err
 	})
-	return r, err
+	if err != nil {
+		return nil, err
+	}
+	return r, nil
 }
 
 func (fc *fileController) tryAcquireReader(
@@ -345,6 +348,10 @@ func (fc *fileController) newReader(
 			fc.freeDescriptor()
 		}
 	}()
+	// GC holds readers across its copy and swap, so the open waits for a swap and then
+	// opens the current file.
+	fc.readers.Lock()
+	defer fc.readers.Unlock()
 	file, err := fc.FS.Open(
 		fileKeyToName(key),
 		os.O_RDONLY,
@@ -357,7 +364,6 @@ func (fc *fileController) newReader(
 		ReaderAtCloser:  file,
 		controllerEntry: newPoolEntry(key, fc),
 	}
-	fc.readers.Lock()
 	f, ok := fc.readers.files[key]
 	if !ok {
 		fc.readers.files[key] = &fileReaders{open: []controlledReader{r}}
@@ -366,8 +372,7 @@ func (fc *fileController) newReader(
 		fc.readers.files[key].open = append(fc.readers.files[key].open, r)
 		f.Unlock()
 	}
-	fc.readers.Unlock()
-	return &r, err
+	return &r, nil
 }
 
 func (fc *fileController) gcReaders() (successful bool, err error) {
@@ -396,26 +401,23 @@ func (fc *fileController) gcReaders() (successful bool, err error) {
 }
 
 // gcWriters closes all open writers to oversize files.
-func (fc *fileController) gcWriters() (bool, error) {
+func (fc *fileController) gcWriters() error {
 	fc.writers.Lock()
 	defer fc.writers.Unlock()
-	collected := false
 	for k, w := range fc.writers.open {
 		s, err := fc.FS.Stat(fileKeyToName(k))
 		if err != nil {
-			return collected, err
+			return err
 		}
-
 		if s.Size() >= int64(fc.FileSize) && w.tryAcquire() {
 			err = w.HardClose()
 			delete(fc.writers.open, k)
-			collected = true
 			if err != nil {
-				return collected, err
+				return err
 			}
 		}
 	}
-	return collected, nil
+	return nil
 }
 
 // closeIdleWriter closes one idle writer handle so that a reader can use its place. A

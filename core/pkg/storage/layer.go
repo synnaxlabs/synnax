@@ -16,8 +16,7 @@
 //
 //  1. A key-value store (implementing the kv.DB interface) for storing cluster wide
 //     metadata.
-//  2. A time-series engine (implementing the ts.TS interface) for writing frames of
-//     telemetry.
+//  2. A time-series engine (Cesium) for writing frames of telemetry.
 //
 // It's important to note that the storage package does NOT manage any sort of
 // distributed storage implementation.
@@ -27,8 +26,7 @@ import (
 	"context"
 	"io"
 	"io/fs"
-	"os"
-	"path/filepath"
+	"path"
 
 	"github.com/cockroachdb/pebble/v2"
 	"github.com/cockroachdb/pebble/v2/bloom"
@@ -36,9 +34,12 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/synnax/pkg/storage/ts"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/encoding"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -49,6 +50,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
+	"golang.org/x/sync/errgroup"
 )
 
 type (
@@ -60,7 +62,7 @@ type (
 	TSEngine uint8
 )
 
-//go:generate stringer -type=KVEngine
+//go:generate go tool stringer -type=KVEngine
 const (
 	// KVEnginePebble uses CockroachDB's pebble key-value store.
 	KVEnginePebble KVEngine = iota + 1
@@ -68,7 +70,7 @@ const (
 
 var kvEngines = []KVEngine{KVEnginePebble}
 
-//go:generate stringer -type=TSEngine
+//go:generate go tool stringer -type=TSEngine
 const (
 	// TSEngineCesium uses Synnax's Cesium time-series engine.
 	TSEngineCesium TSEngine = iota + 1
@@ -104,6 +106,14 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to CesiumTS
 	TSEngine TSEngine
+	// KVFS is the file system of the key-value store and the directory lock.
+	//
+	// [OPTIONAL] - Defaults to the OS file system, or to memory when InMemory is true.
+	KVFS vfs.FS
+	// TSFS is the file system of the time-series engine.
+	//
+	// [OPTIONAL] - Defaults to the OS file system, or to memory when InMemory is true.
+	TSFS xfs.FS
 	// Version is the semantic version of the Core, without a "v" prefix. Open checks it
 	// against the version recorded in the data directory, unless it is a 0.0 version.
 	//
@@ -116,17 +126,17 @@ type LayerConfig struct {
 	UpdateBackupDisabled *bool
 }
 
-var (
-	_ config.Config[LayerConfig] = LayerConfig{}
-	// DefaultLayerConfig returns the default configuration for the storage layer.
-	DefaultLayerConfig = LayerConfig{
+var _ config.Config[LayerConfig] = LayerConfig{}
+
+func defaultLayerConfig() LayerConfig {
+	return LayerConfig{
 		Perm:                 xfs.UserRWX,
 		InMemory:             new(false),
 		KVEngine:             KVEnginePebble,
 		TSEngine:             TSEngineCesium,
 		UpdateBackupDisabled: new(false),
 	}
-)
+}
 
 // Override implements LayerConfig.
 func (cfg LayerConfig) Override(other LayerConfig) LayerConfig {
@@ -136,6 +146,8 @@ func (cfg LayerConfig) Override(other LayerConfig) LayerConfig {
 	cfg.InMemory = override.Nil(cfg.InMemory, other.InMemory)
 	cfg.KVEngine = override.Numeric(cfg.KVEngine, other.KVEngine)
 	cfg.TSEngine = override.Numeric(cfg.TSEngine, other.TSEngine)
+	cfg.KVFS = override.Nil(cfg.KVFS, other.KVFS)
+	cfg.TSFS = override.Nil(cfg.TSFS, other.TSFS)
 	cfg.Version = override.String(cfg.Version, other.Version)
 	cfg.UpdateBackupDisabled = override.Nil(
 		cfg.UpdateBackupDisabled,
@@ -197,6 +209,8 @@ type Layer struct {
 	KV kv.DB
 	// TS is the time-series engine for the node.
 	TS *cesium.DB
+	// Gorp is the metadata DB of the node, stored in KV.
+	Gorp *gorp.DB
 	// Update is the update of the data that OpenLayer started, or nil when it started
 	// none. The caller commits it before the Core serves clients. If the Core fails
 	// before that, the caller closes the Layer, then undoes the update.
@@ -205,25 +219,25 @@ type Layer struct {
 	closer xio.MultiCloser
 }
 
-// Open opens a new storage Layer with the given configuration(s). Specified fields in
-// later configurations override those in previous configurations. If the configuration
-// is invalid, Open returns a nil Layer and the configuration error.
+// OpenLayer opens a new storage Layer with the given configuration(s). Specified fields
+// in later configurations override those in previous configurations. If the
+// configuration is invalid, OpenLayer returns a nil Layer and the configuration error.
 //
-// When LayerConfig.InMemory is false, Open acquires an exclusive lock on the directory
-// specified in LayerConfig.Dirname. If the lock cannot be acquired (commonly due to
-// another storage layer or unrelated process accessing it), then Open will return a nil
-// Layer and an error. Open then undoes an update that an earlier open did not commit,
-// and checks the version recorded in the directory against LayerConfig.Version. Before
-// a newer Core first opens the directory, Open backs up the metadata and starts a
-// Layer.Update, which it undoes if it fails after that. It returns an error when a
-// newer Core last opened the directory, when a Restore on it did not finish, or when an
-// update to LayerConfig.Version failed before.
+// When LayerConfig.InMemory is false, OpenLayer acquires an exclusive lock on the
+// directory specified in LayerConfig.Dirname. If the lock cannot be acquired (commonly
+// due to another storage layer or unrelated process accessing it), then OpenLayer will
+// return a nil Layer and an error. OpenLayer then undoes an update that an earlier open
+// did not commit, and checks the version recorded in the directory against
+// LayerConfig.Version. Before a newer Core first opens the directory, OpenLayer backs
+// up the metadata and starts a Layer.Update, which it undoes if it fails after that. It
+// returns an error when a newer Core last opened the directory, when a Restore on it
+// did not finish, or when an update to LayerConfig.Version failed before.
 //
 // If the returned error is nil, then the Layer must be closed after use. None of the
 // services in the Layer should be used after Close is called. It is the caller's
 // responsibility to ensure that the Layer is not accessed after it is closed.
 func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
-	cfg, err := config.New(DefaultLayerConfig, cfgs...)
+	cfg, err := config.New(defaultLayerConfig(), cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -249,7 +263,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	kvFS, tsFS := openFileSystems(cfg)
 
 	// Configure our storage directory with the correct permissions.
-	if err = configureStorageDir(cfg, kvFS); !ok(err, nil) {
+	if err = configureStorageDir(cfg, kvFS, tsFS); !ok(err, nil) {
 		return nil, err
 	}
 
@@ -275,19 +289,38 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.KV, err = openKV(cfg, kvFS, cache); !ok(err, l.KV) {
 		return nil, err
 	}
+	l.Gorp = gorp.Wrap(
+		l.KV,
+		gorp.WithCodec(encoding.NewDecodeFallbackCodec(orc.Codec, msgpack.Codec)),
+		gorp.WithInstrumentation(cfg.Child("gorp")),
+	)
 
 	// Open the time-series engine.
 	if l.TS, err = openTS(ctx, cfg, tsFS); !ok(err, l.TS) {
 		return nil, err
 	}
+	// Neither store syncs the path to the storage directory, nor Cesium's entry in it.
+	syncStorageDir(cfg, tsFS)
 	l.Update = update
 	return l, nil
 }
 
+// Run runs the time-series engine and the Gorp DB until ctx ends or one of them fails,
+// then waits for both to stop and returns the first error. Writes to the engine, its
+// streamers, and the opening of Gorp tables with indexes or references need Run to
+// run. Call Run once.
+func (s *Layer) Run(ctx context.Context) error {
+	g, ctx := errgroup.WithContext(ctx)
+	g.Go(func() error { return s.TS.Run(ctx) })
+	g.Go(func() error { return s.Gorp.Run(ctx) })
+	return g.Wait()
+}
+
 // Close closes the Layer, releasing the lock on the storage directory. Close
-// must be called when the Layer is no longer in use. The caller must ensure that
-// all routines interacting with the Layer have finished before calling Close.
-func (s *Layer) Close() error {
+// must be called when the Layer is no longer in use, and after Run returns. The caller
+// must ensure that all routines interacting with the Layer have finished before calling
+// Close.
+func (s *Layer) Close(context.Context) error {
 	return s.closer.Close()
 }
 
@@ -301,21 +334,57 @@ func (s *Layer) TSSize() telem.Size { return s.TS.Metrics().DiskSize }
 func (s *Layer) Size() telem.Size { return s.KVSize() + s.TSSize() }
 
 func openFileSystems(cfg LayerConfig) (vfs.FS, xfs.FS) {
-	if *cfg.InMemory {
-		return vfs.NewMem(), xfs.NewMem()
-	} else {
-		return vfs.Default, xfs.Default
+	kvFS, tsFS := cfg.KVFS, cfg.TSFS
+	if kvFS == nil {
+		kvFS = vfs.Default
+		if *cfg.InMemory {
+			kvFS = vfs.NewMem()
+		}
 	}
+	if tsFS == nil {
+		tsFS = xfs.Default
+		if *cfg.InMemory {
+			tsFS = xfs.NewMem()
+		}
+	}
+	return kvFS, tsFS
 }
 
-func configureStorageDir(cfg LayerConfig, vfs vfs.FS) error {
+func configureStorageDir(cfg LayerConfig, vfs vfs.FS, tsFS xfs.FS) error {
 	if err := vfs.MkdirAll(cfg.Dirname, cfg.Perm); err != nil {
 		return errors.Wrapf(err, "failed to create storage directory %s", cfg.Dirname)
 	}
+	// The two file systems are one on disk, but an injected pair needs the directory in
+	// each.
+	if _, err := tsFS.Sub(cfg.Dirname); err != nil {
+		return errors.Wrapf(err, "failed to create storage directory %s", cfg.Dirname)
+	}
 	if !*cfg.InMemory {
-		return validateSufficientDirPermissions(cfg)
+		return validateSufficientDirPermissions(cfg, vfs)
 	}
 	return nil
+}
+
+// syncStorageDir makes durable the entries of the storage directory and of each of its
+// parents, on every open, so a directory that an earlier open made is covered too. The
+// two file systems are one on disk, so the syncs on tsFS cover both stores. A failed
+// sync is logged, since it leaves the entries no less durable than no sync.
+func syncStorageDir(cfg LayerConfig, tsFS xfs.FS) {
+	if *cfg.InMemory {
+		return
+	}
+	for dir := cfg.Dirname; ; dir = path.Dir(dir) {
+		if err := tsFS.SyncDir(dir); err != nil {
+			cfg.L.Warn(
+				"failed to sync storage directory",
+				zap.String("dir", dir),
+				zap.Error(err),
+			)
+		}
+		if path.Dir(dir) == dir {
+			return
+		}
+	}
 }
 
 const insufficientDirPermissions = `
@@ -334,8 +403,8 @@ Synnax requires the storage directory to have at least
 permissions.
 `
 
-func validateSufficientDirPermissions(cfg LayerConfig) error {
-	stat, err := os.Stat(cfg.Dirname)
+func validateSufficientDirPermissions(cfg LayerConfig, fs vfs.FS) error {
+	stat, err := fs.Stat(cfg.Dirname)
 	if err != nil {
 		return err
 	}
@@ -386,7 +455,7 @@ func checkData(cfg LayerConfig, lockFS vfs.FS, fs xfs.FS) (*Update, error) {
 var ErrLocked = errors.New("data locked")
 
 func acquireLock(dirname string, fs vfs.FS) (io.Closer, error) {
-	fName := filepath.Join(dirname, "LOCK")
+	fName := fs.PathJoin(dirname, "LOCK")
 	release, err := fs.Lock(fName)
 	if err == nil {
 		return release, nil
@@ -394,7 +463,7 @@ func acquireLock(dirname string, fs vfs.FS) (io.Closer, error) {
 	if heldByOtherProcess(err) {
 		err = errors.Mark(err, ErrLocked)
 	}
-	return release, errors.Wrapf(err, failedToAcquireLockMsg, dirname)
+	return nil, errors.Wrapf(err, failedToAcquireLockMsg, dirname)
 }
 
 func openPebbleCache(cfg LayerConfig) (*pebble.Cache, io.Closer, error) {
@@ -425,7 +494,7 @@ func openKV(cfg LayerConfig, fs vfs.FS, cache *pebble.Cache) (kv.DB, error) {
 		)
 	}
 	ins := cfg.Child("kv")
-	dirname := filepath.Join(cfg.Dirname, kvDir)
+	dirname := fs.PathJoin(cfg.Dirname, kvDir)
 	requiresMigration, err := pebblekv.RequiresMigration(dirname, fs)
 	if err != nil {
 		return nil, err
@@ -440,9 +509,28 @@ func openKV(cfg LayerConfig, fs vfs.FS, cache *pebble.Cache) (kv.DB, error) {
 	}
 
 	logger := pebblekv.NewLogger(ins)
-	ev := pebble.MakeLoggingEventListener(logger)
+	db, err := pebble.Open(dirname, pebbleOptions(fs, cache, logger))
+	if err != nil {
+		return nil, errors.Wrapf(
+			err,
+			"[storage] - failed to open key-value store in %s",
+			dirname,
+		)
+	}
+	if err = deleteAspenKeys(db); err != nil {
+		err = errors.Wrap(err, "failed to delete the Aspen digest and version keys")
+		return nil, errors.Combine(err, db.Close())
+	}
+	return pebblekv.Wrap(db, logger), nil
+}
 
-	// Create optimized options for read-heavy workloads
+// pebbleOptions returns options tuned for read-heavy workloads.
+func pebbleOptions(
+	fs vfs.FS,
+	cache *pebble.Cache,
+	logger pebble.Logger,
+) *pebble.Options {
+	ev := pebble.MakeLoggingEventListener(logger)
 	opts := &pebble.Options{
 		FS:                 fs,
 		FormatMajorVersion: pebble.FormatNewest,
@@ -477,32 +565,20 @@ func openKV(cfg LayerConfig, fs vfs.FS, cache *pebble.Cache) (kv.DB, error) {
 	for i := 1; i < len(opts.TargetFileSizes); i++ {
 		opts.TargetFileSizes[i] = opts.TargetFileSizes[i-1] * 10 // 10x growth per level
 	}
-
-	db, err := pebble.Open(dirname, opts)
-	if err != nil {
-		return nil, errors.Wrapf(
-			err,
-			"[storage] - failed to open key-value store in %s",
-			dirname,
-		)
-	}
-	if err = deleteAspenKeys(db); err != nil {
-		err = errors.Wrap(err, "failed to delete the Aspen digest and version keys")
-		return nil, errors.Combine(err, db.Close())
-	}
-	return pebblekv.Wrap(db, logger), nil
+	return opts
 }
 
-func openTS(ctx context.Context, cfg LayerConfig, fs xfs.FS) (*ts.DB, error) {
+func openTS(ctx context.Context, cfg LayerConfig, fs xfs.FS) (*cesium.DB, error) {
 	if cfg.TSEngine != TSEngineCesium {
 		return nil, errors.Newf(
 			"[storage] - unsupported time-series engine: %s",
 			cfg.TSEngine,
 		)
 	}
-	return ts.Open(ctx, ts.Config{
-		Instrumentation: cfg.Child("ts"),
-		Dirname:         filepath.Join(cfg.Dirname, cesiumDir),
-		FS:              fs,
-	})
+	return cesium.Open(
+		ctx,
+		path.Join(cfg.Dirname, cesiumDir),
+		cesium.WithFS(fs),
+		cesium.WithInstrumentation(cfg.Child("ts")),
+	)
 }

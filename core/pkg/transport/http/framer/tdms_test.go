@@ -15,6 +15,7 @@ import (
 	"math"
 	"math/bits"
 	"slices"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -70,41 +71,8 @@ func parseTDMS(b []byte) []tdmsSegment {
 		n := le.Uint32(meta)
 		meta = meta[4:]
 		for range n {
-			size := le.Uint32(meta)
-			o := tdmsObject{path: string(meta[4 : 4+size])}
-			meta = meta[4+size:]
-			index := le.Uint32(meta)
-			meta = meta[4:]
-			if index != 0xFFFFFFFF {
-				o.dataType = le.Uint32(meta)
-				Expect(le.Uint32(meta[4:])).To(Equal(uint32(1)))
-				o.count = le.Uint64(meta[8:])
-				meta = meta[16:]
-				var size uint64
-				if o.dataType == 0x20 {
-					Expect(index).To(Equal(uint32(28)))
-					size = le.Uint64(meta)
-					meta = meta[8:]
-				} else {
-					Expect(index).To(Equal(uint32(20)))
-					size = o.count * tdmsSampleSizes[o.dataType]
-				}
-				o.data, raw = raw[:size], raw[size:]
-			}
-			properties := le.Uint32(meta)
-			meta = meta[4:]
-			for range properties {
-				if o.properties == nil {
-					o.properties = map[string]string{}
-				}
-				size := le.Uint32(meta)
-				name := string(meta[4 : 4+size])
-				meta = meta[4+size:]
-				Expect(le.Uint32(meta)).To(Equal(uint32(0x20)))
-				size = le.Uint32(meta[4:])
-				o.properties[name] = string(meta[8 : 8+size])
-				meta = meta[8+size:]
-			}
+			var o tdmsObject
+			o, meta, raw = parseTDMSObject(meta, raw)
 			seg.objects = append(seg.objects, o)
 		}
 		Expect(meta).To(BeEmpty())
@@ -112,6 +80,59 @@ func parseTDMS(b []byte) []tdmsSegment {
 		segments = append(segments, seg)
 	}
 	return segments
+}
+
+// parseTDMSObject parses the object at the start of meta, taking its data from the
+// start of raw. It returns the rest of meta and raw.
+func parseTDMSObject(meta, raw []byte) (tdmsObject, []byte, []byte) {
+	GinkgoHelper()
+	le := telem.ByteOrder
+	size := le.Uint32(meta)
+	o := tdmsObject{path: string(meta[4 : 4+size])}
+	meta = meta[4+size:]
+	index := le.Uint32(meta)
+	meta = meta[4:]
+	if index != 0xFFFFFFFF {
+		o.dataType = le.Uint32(meta)
+		Expect(le.Uint32(meta[4:])).To(Equal(uint32(1)))
+		o.count = le.Uint64(meta[8:])
+		meta = meta[16:]
+		var size uint64
+		if o.dataType == 0x20 {
+			Expect(index).To(Equal(uint32(28)))
+			size = le.Uint64(meta)
+			meta = meta[8:]
+		} else {
+			Expect(index).To(Equal(uint32(20)))
+			size = o.count * tdmsSampleSizes[o.dataType]
+		}
+		o.data, raw = raw[:size], raw[size:]
+	}
+	o.properties, meta = parseTDMSProperties(meta)
+	return o, meta, raw
+}
+
+// parseTDMSProperties parses the string properties at the start of meta. It returns
+// nil properties when there are none, and the rest of meta.
+func parseTDMSProperties(meta []byte) (map[string]string, []byte) {
+	GinkgoHelper()
+	le := telem.ByteOrder
+	n := le.Uint32(meta)
+	meta = meta[4:]
+	var properties map[string]string
+	for range n {
+		if properties == nil {
+			properties = map[string]string{}
+		}
+		size := le.Uint32(meta)
+		name := string(meta[4 : 4+size])
+		meta = meta[4+size:]
+		Expect(le.Uint32(meta)).To(Equal(uint32(0x20)))
+		size = le.Uint32(meta[4:])
+		properties[name] = string(meta[8 : 8+size])
+		meta = meta[8+size:]
+	}
+	return properties, meta
 }
 
 // tdmsStrings decodes the raw data of a string object.
@@ -178,11 +199,11 @@ func decodeTDMSTimeStamps(o tdmsObject) []telem.TimeStamp {
 }
 
 func tdmsPath(names ...string) string {
-	path := ""
+	var path strings.Builder
 	for _, name := range names {
-		path += fmt.Sprintf("/'%s'", name)
+		path.WriteString("/'" + name + "'")
 	}
-	return path
+	return path.String()
 }
 
 // tdmsObjectAt returns the object at path in seg.
@@ -267,10 +288,11 @@ var _ = Describe("TDMS", func() {
 			segments := parseTDMS(b)
 			Expect(segments).To(HaveLen(2))
 			Expect(segments[1].toc).To(Equal(tdmsTocData))
-			times := []byte(nil)
-			for _, secs := range []int64{1, 2, 3} {
-				times = append(times, tdmsTimeStamp(0, 2082844800+secs)...)
-			}
+			times := slices.Concat(
+				tdmsTimeStamp(0, 2082844800+1),
+				tdmsTimeStamp(0, 2082844800+2),
+				tdmsTimeStamp(0, 2082844800+3),
+			)
 			Expect(segments[1].objects).To(Equal([]tdmsObject{
 				{
 					path:     tdmsPath(index.Name, index.Name),
@@ -621,6 +643,49 @@ var _ = Describe("TDMS", func() {
 			}))
 		})
 
+		It("Should write the samples of each time range in time order", func(
+			ctx SpecContext,
+		) {
+			index, channels := createIndexed(ctx, telem.Float64T, telem.Int32T)
+			write(
+				ctx,
+				index,
+				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5, 6, 7, 8),
+				channels,
+				telem.NewSeriesV[float64](1, 2, 3, 4, 5, 6, 7, 8),
+				telem.NewSeriesV[int32](1, 2, 3, 4, 5, 6, 7, 8),
+			)
+			res := read(ctx, index, channels...)
+			res.TimeRanges = splitRanges
+			segments := parseTDMS(MustSucceed(framer.NewTDMSEncoder(ctx).Encode(res)))
+			Expect(segments[0].toc).To(Equal(tdmsTocHeader))
+			for _, seg := range segments[1:] {
+				Expect(seg.toc).To(Equal(tdmsTocData))
+			}
+			stamps := []telem.TimeStamp{
+				telem.SecondTS,
+				telem.SecondTS * 2,
+				telem.SecondTS * 6,
+				telem.SecondTS * 7,
+			}
+			Expect(decodeTDMSTimeStamps(tdmsChannelData(
+				segments,
+				tdmsPath(index.Name, index.Name),
+			))).To(Equal(stamps))
+			Expect(decodeFloat64s(tdmsChannelData(
+				segments,
+				tdmsPath(index.Name, channels[0].Name),
+			))).To(Equal([]float64{1, 2, 6, 7}))
+			Expect(decodeTDMSTimeStamps(tdmsChannelData(
+				segments,
+				tdmsPath(channels[1].Name, index.Name),
+			))).To(Equal(stamps))
+			Expect(tdmsChannelData(
+				segments,
+				tdmsPath(channels[1].Name, channels[1].Name),
+			).data).To(Equal(telem.NewSeriesV[int32](1, 2, 6, 7).Data))
+		})
+
 		It("Should write the timestamp of each sample of a channel in its own group",
 			func(ctx SpecContext) {
 				index, channels := createIndexed(
@@ -767,7 +832,7 @@ var _ = Describe("TDMS", func() {
 			).data).To(Equal(telem.NewSeriesV[int16](3, 5).Data))
 		})
 
-		It("Should return an error when a sample has no index sample", func(
+		It("Should return an error when a channel's samples are on another clock", func(
 			ctx SpecContext,
 		) {
 			index, _ := createIndexed(ctx)
@@ -795,10 +860,149 @@ var _ = Describe("TDMS", func() {
 					svcframer.IteratorConfig{},
 				),
 			)).Error().To(MatchError(fmt.Sprintf(
-				"[api.Read] channel %s has a sample at alignment 0-5 with no "+
-					"index sample",
+				"[api.Read] channel %s has samples that do not pair with the time of its "+
+					"index channel %s",
 				misindexed.Name,
+				index.Name,
 			)))
+		})
+
+		Describe("Data types", func() {
+			// createRetyped returns an index and an int16 channel with two samples,
+			// whose record declares float64, a type that no stored sample has.
+			createRetyped := func(ctx SpecContext) (svcchannel.Channel, svcchannel.Channel) {
+				GinkgoHelper()
+				index, channels := createIndexed(ctx, telem.Int16T)
+				write(
+					ctx,
+					index,
+					telem.NewSeriesSecondsTSV(1, 2),
+					channels,
+					telem.NewSeriesV[int16](-1, 300),
+				)
+				declared := channels[0]
+				declared.DataType = telem.Float64T
+				return index, declared
+			}
+
+			It(
+				"Should give a channel with no sample of its declared type only typed columns",
+				func(ctx SpecContext) {
+					index, declared := createRetyped(ctx)
+					segments := parseTDMS(MustSucceed(
+						framer.NewTDMSEncoder(ctx).Encode(read(ctx, index, declared)),
+					))
+					var paths []string
+					for _, seg := range segments {
+						for _, o := range seg.objects {
+							paths = append(paths, o.path)
+						}
+					}
+					Expect(
+						paths,
+					).ToNot(ContainElement(tdmsPath(index.Name, declared.Name)))
+					typed := declared.Name + " (int16)"
+					Expect(tdmsObjectAt(segments[1], tdmsPath(typed))).
+						To(Equal(tdmsGroup(typed)))
+					Expect(decodeTDMSTimeStamps(tdmsChannelData(
+						segments,
+						tdmsPath(typed, index.Name),
+					))).To(Equal([]telem.TimeStamp{telem.SecondTS, telem.SecondTS * 2}))
+					Expect(tdmsChannelData(segments, tdmsPath(typed, typed)).data).
+						To(Equal(telem.NewSeriesV[int16](-1, 300).Data))
+				},
+			)
+
+			It(
+				"Should give its key to a channel named as another channel and a type",
+				func(ctx SpecContext) {
+					index, channels := createIndexed(
+						ctx,
+						telem.Float32T,
+						telem.Float32T,
+					)
+					write(
+						ctx,
+						index,
+						telem.NewSeriesSecondsTSV(1, 2),
+						channels,
+						telem.NewSeriesV[float32](1, 2),
+						telem.NewSeriesV[float32](3, 4),
+					)
+					channels[1].Name = channels[0].Name + " (int16)"
+					segments := parseTDMS(MustSucceed(framer.NewTDMSEncoder(ctx).Encode(
+						read(ctx, index, channels...),
+					)))
+					keyed := fmt.Sprintf("%s (%s)", channels[1].Name, channels[1].Key())
+					paths := make([]string, 0, len(segments[0].objects))
+					for _, o := range segments[0].objects {
+						paths = append(paths, o.path)
+					}
+					Expect(paths).To(ContainElements(
+						tdmsPath(index.Name, channels[0].Name),
+						tdmsPath(index.Name, keyed),
+					))
+				},
+			)
+
+			It(
+				"Should give its key to a channel whose name a typed column takes",
+				func(ctx SpecContext) {
+					index, channels := createIndexed(ctx, telem.Int16T, telem.Float32T)
+					write(
+						ctx,
+						index,
+						telem.NewSeriesSecondsTSV(1),
+						channels[:1],
+						telem.NewSeriesV[int16](1),
+					)
+					channels[0].DataType = telem.Float64T
+					channels[1].Name = channels[0].Name + " (int16)"
+					segments := parseTDMS(MustSucceed(framer.NewTDMSEncoder(ctx).Encode(
+						read(ctx, index, channels...),
+					)))
+					var paths []string
+					for _, seg := range segments {
+						for _, o := range seg.objects {
+							paths = append(paths, o.path)
+						}
+					}
+					typed := channels[1].Name
+					keyed := fmt.Sprintf("%s (%s)", typed, channels[1].Key())
+					Expect(paths).To(ContainElements(
+						tdmsPath(typed, typed),
+						tdmsPath(index.Name, keyed),
+					))
+					Expect(paths).ToNot(ContainElement(tdmsPath(index.Name, typed)))
+				},
+			)
+
+			It(
+				"Should fail a read where a channel takes the name of a typed column of "+
+					"a channel that took its key",
+				func(ctx SpecContext) {
+					index, channels := createIndexed(
+						ctx,
+						telem.Float32T,
+						telem.Float32T,
+						telem.Float32T,
+					)
+					channels[1].Name = channels[0].Name + " (int16)"
+					keyed := fmt.Sprintf("%s (%s)", channels[1].Name, channels[1].Key())
+					channels[2].Name = keyed + " (float32)"
+					Expect(framer.NewTDMSEncoder(ctx).Encode(
+						read(ctx, index, channels...),
+					)).Error().To(And(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring(fmt.Sprintf(
+							"channels %s and %s both take the name %s in a TDMS file",
+							channels[1].Key(),
+							channels[2].Key(),
+							channels[2].Name,
+						))),
+					))
+				},
+			)
 		})
 
 		It("Should write an index requested on its own", func(ctx SpecContext) {
@@ -1024,7 +1228,7 @@ var _ = Describe("TDMS", func() {
 			ctx SpecContext,
 		) {
 			index, channels := createIndexed(ctx, telem.Float32T)
-			channels[0].DataType = telem.UnknownT
+			channels[0].DataType = "custom"
 			Expect(framer.NewTDMSEncoder(ctx).Encode(read(ctx, index, channels...))).
 				Error().To(MatchError(ContainSubstring("has no TDMS form")))
 		})

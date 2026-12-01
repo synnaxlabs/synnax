@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { compare, type destructor, TimeSpan, TimeStamp, xy } from "@synnaxlabs/x";
+import { array, type destructor, TimeSpan, TimeStamp, xy } from "@synnaxlabs/x";
 import { type PropsWithChildren, type ReactElement, useEffect, useRef } from "react";
 
 import { context } from "@/context";
-import { useStateRef } from "@/hooks/ref";
+import { useStateRef } from "@/hooks";
 import {
   type Callback,
   eventKey,
@@ -24,7 +24,7 @@ import {
   type MouseKey,
   type Trigger,
 } from "@/triggers/triggers";
-import { isInputOrContentEditable } from "@/util/event";
+import { isInputOrContentEditable } from "@/util";
 
 /** Subscribes to every trigger event, returning the unsubscribe. */
 export interface Listen {
@@ -45,9 +45,7 @@ export { useContext };
 
 /** @returns whether the host keeps trigger for itself, so no hint should show it. */
 export const useReserved = (trigger: Trigger): boolean =>
-  useContext().reserved.some(
-    (r) => compare.unorderedPrimitiveArrays(r, trigger) === compare.EQUAL,
-  );
+  useContext().reserved.some((r) => array.equalUnordered(r, trigger));
 
 interface RefState {
   next: Trigger;
@@ -150,7 +148,7 @@ export const Provider = ({
       const nextState: RefState = {
         next,
         prev: prev.next,
-        last: new TimeStamp(),
+        last: TimeStamp.now(),
       };
       if (shouldPreventDefault(next, preventDefaultOn, preventDefaultOptions))
         e.preventDefault();

@@ -16,7 +16,7 @@ import {
   type Synnax,
   UnexpectedError,
 } from "@synnaxlabs/client";
-import { array, deep, type record, verbs } from "@synnaxlabs/x";
+import { array, deep, record, verbs } from "@synnaxlabs/x";
 import type z from "zod";
 
 import { Flux } from "@/flux";
@@ -27,7 +27,7 @@ export type RetrieveQuery = {
   key: project.Key;
 };
 
-export const { use } = Flux.createRetrieve<RetrieveQuery, project.Project>({
+export const { use, useResult } = Flux.createRetrieve<RetrieveQuery, project.Project>({
   name: RESOURCE_NAME,
   retrieve: async ({ client, query }) => await client.projects.retrieve(query),
   onChange: ({ client, query }, handler) =>
@@ -112,7 +112,7 @@ export interface VisualizationClient {
   retrieve(query: VisualizationQuery): Promise<Visualization[]>;
   watch(
     query: VisualizationQuery & { order?: { field: "name" } },
-  ): query.List<Visualization, unknown>;
+  ): query.list.List<Visualization, unknown>;
   readonly setProjectRequest: project.MoveRequest<string>;
 }
 
@@ -128,7 +128,7 @@ export const VISUALIZATIONS: Record<
   panel: (client) => client.panels,
 };
 
-export const VISUALIZATION_TYPES = Object.keys(VISUALIZATIONS) as VisualizationType[];
+export const VISUALIZATION_TYPES = record.keys(VISUALIZATIONS);
 
 export const isVisualizationType = (type: resource.Type): type is VisualizationType =>
   type in VISUALIZATIONS;

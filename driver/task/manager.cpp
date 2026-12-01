@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <ranges>
 #include <thread>
 #include <utility>
 
@@ -20,6 +21,27 @@
 #include "driver/task/task.h"
 
 namespace driver::task {
+namespace {
+/// @brief the most times that one deploy configures a task whose config hash moves.
+constexpr int MAX_CONFIGURES = 3;
+
+/// @returns the status that tells a command that a stop cancelled the start of task.
+synnax::task::Status cancelled_start_status(
+    const synnax::task::Key &task,
+    const std::string &name,
+    const std::string &config_hash
+) {
+    synnax::task::Status status;
+    status.owner = synnax::task::resource_id(task);
+    status.name = name;
+    status.variant = synnax::status::VARIANT_SUCCESS;
+    status.message = "Stopped task";
+    status.description = "The stop cancelled the start.";
+    status.details.running = false;
+    status.details.config_hash = config_hash;
+    return status;
+}
+}
 
 x::errors::Error Manager::open_streamer() {
     VLOG(1) << "opening streamer";
@@ -56,13 +78,15 @@ x::errors::Error Manager::open_streamer() {
     // monitor, and stop() all contend on mu.
     auto [s, open_err] = this->ctx->client->telem.open_streamer(
         synnax::framer::StreamerConfig{
-            .channels = {
-                this->channels.task_set.key,
-                this->channels.task_delete.key,
-                this->channels.task_cmd.key,
-                this->channels.control_state.key,
-                this->channels.rack_set.key,
-            }
+            .channels =
+                {
+                    this->channels.task_set.key,
+                    this->channels.task_delete.key,
+                    this->channels.task_cmd.key,
+                    this->channels.control_state.key,
+                    this->channels.rack_set.key,
+                },
+            .on_missed = [this] { this->missed = true; },
         }
     );
     if (open_err) return open_err;
@@ -83,46 +107,59 @@ std::shared_ptr<Manager::Entry> Manager::entry_for(const synnax::task::Key &key)
     return entry;
 }
 
-void Manager::remove(const synnax::task::Key &key, const bool even_if_processing) {
+bool Manager::remove(const synnax::task::Key &key, const bool even_if_processing) {
     const auto it = this->entries.find(key);
-    if (it == this->entries.end()) return;
+    if (it == this->entries.end()) return false;
     // A claimed entry stays: its worker may act on a stale fetch and install a
     // running instance, which the not-ours start path releases later. This also
     // keeps relevant()'s instance read claim-free.
-    if (!even_if_processing && it->second->processing) return;
-    if (it->second->relevant(this->rack.key)) return;
-    this->statuses->drop(key);
+    if (!even_if_processing && it->second->processing) return false;
+    if (it->second->relevant(this->rack.key)) return false;
     this->entries.erase(it);
+    return true;
 }
 
-x::errors::Error Manager::configure_initial_tasks() {
-    VLOG(1) << "configuring initial tasks";
+void Manager::discard(const synnax::task::Key &key, const bool even_if_processing) {
+    bool removed = false;
+    {
+        std::lock_guard lock{this->mu};
+        removed = this->remove(key, even_if_processing);
+    }
+    if (removed) this->statuses->drop(key);
+}
+
+x::errors::Error Manager::sync_tasks(const bool known_kept) {
     auto [tasks, tasks_err] = this->rack.tasks.retrieve(
         synnax::task::Where{},
         synnax::task::RetrieveOptions{.include_status = true}
     );
     if (tasks_err) return tasks_err;
     VLOG(1) << "retrieved " << tasks.size() << " tasks from cluster";
-    for (const auto &task: tasks)
-        this->fail_interrupted_start(task);
     size_t queued = 0;
+    std::vector<synnax::task::Key> gone;
     {
         std::lock_guard<std::mutex> lock(this->mu);
-        // The ops of an earlier run are for its stuck workers. This run's deploys and
-        // removes stop their instances instead, and a remove does it silently.
-        this->op_queue.clear();
-        // An entry left by a worker of an earlier run that is still stuck holds a task
-        // that may have left this Driver. Its removal waits for that worker, and the
-        // statuses that the worker sends are dropped now.
+        // A task deleted or moved during a Core outage sent no event here. Its remove
+        // waits for a worker still on it, and the statuses of that worker drop now.
+        // Its ops that an earlier run queued, such as a deploy, must never run.
         for (const auto &[key, _]: this->entries) {
             if (std::ranges::any_of(tasks, [&](const auto &t) { return t.key == key; }))
                 continue;
-            this->statuses->drop(key);
+            gone.push_back(key);
+            std::erase_if(this->op_queue, [&](const Op &op) {
+                return op.task_key == key;
+            });
             this->op_queue.push_back(Op{Op::Type::REMOVE, key, {}, {}});
         }
         for (const auto &task: tasks) {
-            VLOG(1) << "queuing configure for task " << task;
+            const bool known = this->entries.contains(task.key);
             const auto entry = this->entry_for(task.key);
+            if (known && known_kept) {
+                std::lock_guard entry_lock{entry->mu};
+                entry->row = task;
+                continue;
+            }
+            VLOG(1) << "queuing configure for task " << task;
             {
                 std::lock_guard entry_lock{entry->mu};
                 entry->row = task;
@@ -131,7 +168,16 @@ x::errors::Error Manager::configure_initial_tasks() {
             queued++;
         }
     }
-    if (queued > 0) this->cv.notify_all();
+    this->cv.notify_all();
+    for (const auto &key: gone)
+        this->statuses->drop(key);
+    VLOG(1) << "queued " << queued << " tasks";
+    return x::errors::NIL;
+}
+
+x::errors::Error Manager::configure_initial_tasks() {
+    VLOG(1) << "configuring initial tasks";
+    if (const auto err = this->sync_tasks(false)) return err;
     VLOG(1) << "configuring initial tasks from factories";
     auto initial_tasks = this->factory->configure_initial_tasks(
         this->ctx,
@@ -151,7 +197,6 @@ x::errors::Error Manager::configure_initial_tasks() {
             entry->deployed_hash = sy_task.config_hash;
         }
     }
-    VLOG(1) << "queued " << queued << " initial tasks";
     return x::errors::NIL;
 }
 
@@ -161,23 +206,27 @@ void Manager::stop() {
     // Very important that we do NOT set the streamer to a nullptr here, as the run()
     // method still needs access before shutting down.
     if (this->streamer != nullptr) this->streamer->close_send();
+    this->stopped.notify_all();
 }
 
 x::errors::Error Manager::run(const std::function<void()> &on_started) {
-    if (this->exit_early) {
-        VLOG(1) << "exiting early";
-        return x::errors::NIL;
+    x::errors::Error err = x::errors::NIL;
+    if (!this->exit_early) {
+        ++this->runs;
+        if (!this->breaker.running()) this->start_workers();
+        err = this->serve(on_started);
     }
-    this->start_workers();
-    const auto err = this->serve(on_started);
-    // Workers run the shutdown of each task, so they stop last. The next run starts
-    // with no statuses and no control states, so it trusts nothing from before the
-    // outage, such as the status of a task deleted during it.
+    // Only stop ends the Driver. Any other end of serve is a lost Core connection, and
+    // the tasks run on until the next run reconciles them.
+    if (this->exit_early) this->close();
+    return err;
+}
+
+void Manager::close() {
+    if (!this->breaker.running()) return;
+    // Workers run the shutdown of each task, so they stop last.
     this->stop_all_tasks();
     this->stop_workers();
-    this->statuses->clear();
-    this->control_states->set({});
-    return err;
 }
 
 x::errors::Error Manager::serve(const std::function<void()> &on_started) {
@@ -189,12 +238,21 @@ x::errors::Error Manager::serve(const std::function<void()> &on_started) {
     if (const auto err = this->open_streamer()) return err;
     // A nil error with no streamer means stop() won a race with the open.
     if (this->streamer == nullptr) return x::errors::NIL;
+    if (this->boot_run == 0) this->boot_run = this->runs.load();
+    // An earlier run may have failed to write statuses, and the Core marks the tasks
+    // of a silent rack as stopped, which is false for the tasks that ran on.
+    if (this->runs > 1)
+        if (const auto err = this->statuses->resend())
+            LOG(WARNING) << "failed to send task statuses again: " << err;
     // Read after the streamer opens so a transfer arriving during the read is held by
     // the stream instead of lost; the read loop then applies it on top.
-    this->retrieve_initial_control_states();
+    // A read from an earlier run can miss the transfers made while no stream ran.
+    this->control_states->outdate_reads();
+    this->read_control_states_or_retry();
     this->retrieve_rack_name();
     LOG(INFO) << x::log::GREEN() << "started successfully" << x::log::RESET();
     if (on_started) on_started();
+    bool sync_failed = false;
     do {
         auto [frame, read_err] = this->streamer->read();
         if (read_err) break;
@@ -212,23 +270,67 @@ x::errors::Error Manager::serve(const std::function<void()> &on_started) {
             else if (key == this->channels.rack_set.key)
                 this->process_rack_set(series);
         }
+        // The stream stays open, so the frames after the drop still apply.
+        if (this->missed) {
+            this->missed = false;
+            LOG(WARNING) << "the Core dropped task changes because the Driver fell "
+                            "behind. Reading the tasks, control state, and rack name "
+                            "again.";
+            // The bus filters local writes with the control mirror, so it holds them
+            // while the mirror is read first. A failed read keeps the last mirror
+            // and leaves the read to the monitor loop. A failed sync ends the run with
+            // no error, so the rack starts the next run and never stops the Driver.
+            // Transfers that the stream delivers after a read apply on top.
+            this->control_states->hold();
+            this->read_control_states_or_retry();
+            this->retrieve_rack_name();
+            if (const auto err = this->sync_tasks(true)) {
+                LOG(WARNING) << "failed to sync tasks after a miss: " << err;
+                sync_failed = true;
+                break;
+            }
+        }
     } while (true);
-    std::lock_guard<std::mutex> lock{this->mu};
-    const auto c_err = this->streamer->close();
-    this->streamer = nullptr;
+    x::errors::Error c_err;
+    {
+        std::lock_guard<std::mutex> lock{this->mu};
+        c_err = this->streamer->close();
+        this->streamer = nullptr;
+    }
+    // The rack starts the next run at once, so a sync that keeps failing would spin.
+    if (sync_failed) {
+        std::unique_lock lock{this->mu};
+        this->stopped.wait_for(lock, this->poll_interval.chrono(), [this] {
+            return this->exit_early.load();
+        });
+    }
     return c_err;
 }
 
-void Manager::retrieve_initial_control_states() {
-    auto [states, err] = this->ctx->client->control.retrieve();
+namespace {
+/// @brief reads the cluster's control state into states.
+/// @returns whether the read replaced the mirror, which it does not when a hold, a
+/// stream restart, or a full log outdated it, and the error of a failed read.
+std::pair<bool, x::errors::Error>
+read_control(const synnax::Synnax &client, control::States &states) {
+    const auto read = states.begin_read();
+    auto [next, err] = client.control.retrieve();
     if (err) {
-        // The mirror treats an absent entry as uncontrolled and the Core arbitrates
-        // every write, so a Driver with an empty mirror starts optimistic and
-        // converges as transfers arrive on the stream.
-        LOG(WARNING) << "failed to retrieve initial control state: " << err;
-        return;
+        states.abandon(read);
+        return {false, err};
     }
-    this->control_states->set(states);
+    return {states.set(next, read), x::errors::NIL};
+}
+}
+
+void Manager::read_control_states_or_retry() {
+    // Only this thread outdates reads, so a read here fails or applies.
+    const auto err = read_control(*this->ctx->client, *this->control_states).second;
+    if (!err) return;
+    this->control_states->release();
+    LOG(WARNING) << "failed to read control state, so the local bus uses the last "
+                    "one read until a read succeeds: "
+                 << err;
 }
 
 void Manager::retrieve_rack_name() {
@@ -266,11 +368,12 @@ void Manager::process_task_set(const x::telem::Series &series) {
                          << parser.error_json().dump();
             continue;
         }
-        std::lock_guard<std::mutex> lock(this->mu);
-        // An untracked task becomes ours only when its row lands on this rack.
-        if (!this->entries.contains(task_key) && rack_key != this->rack.key) continue;
-        const auto entry = this->entry_for(task_key);
         {
+            std::lock_guard<std::mutex> lock(this->mu);
+            // An untracked task becomes ours only when its row lands on this rack.
+            if (!this->entries.contains(task_key) && rack_key != this->rack.key)
+                continue;
+            const auto entry = this->entry_for(task_key);
             std::lock_guard entry_lock{entry->mu};
             entry->row.key = task_key;
             entry->row.rack = rack_key;
@@ -278,7 +381,7 @@ void Manager::process_task_set(const x::telem::Series &series) {
             entry->row.type = type;
             entry->row.config_hash = config_hash;
         }
-        this->remove(task_key);
+        this->discard(task_key);
     }
 }
 
@@ -295,6 +398,10 @@ void Manager::process_task_cmd(const x::telem::Series &series) {
             this->process_start(cmd);
             continue;
         }
+        if (cmd.type == synnax::task::STOP_CMD_TYPE) {
+            this->process_stop(cmd);
+            continue;
+        }
         // Non-start commands go to whichever driver holds the live instance, even
         // when the stored row has moved to another rack.
         std::lock_guard<std::mutex> lock(this->mu);
@@ -303,6 +410,62 @@ void Manager::process_task_cmd(const x::telem::Series &series) {
         this->op_queue.push_back(Op{Op::Type::COMMAND, cmd.task, {}, cmd});
         this->cv.notify_one();
     }
+}
+
+void Manager::process_stop(const synnax::task::Command &cmd) {
+    std::vector<synnax::task::Status> answers;
+    {
+        std::lock_guard<std::mutex> lock(this->mu);
+        const auto it = this->entries.find(cmd.task);
+        if (it == this->entries.end()) return;
+        const auto &entry = it->second;
+        const auto &running = entry->op;
+        std::shared_ptr<Operation> cancelled;
+        if (running != nullptr &&
+            (running->cmd.type == synnax::task::START_CMD_TYPE || entry->booting) &&
+            running->cancel(cmd))
+            cancelled = running;
+        bool ours = false;
+        std::string name, hash;
+        {
+            std::lock_guard entry_lock{entry->mu};
+            ours = entry->row.rack == this->rack.key;
+            name = entry->row.name;
+            hash = entry->deployed_hash;
+        }
+        // Every Driver queues a fetch for a start of a task it does not know.
+        if (ours)
+            std::erase_if(this->op_queue, [&](const Op &op) {
+                if (op.task_key != cmd.task ||
+                    op.cmd.type != synnax::task::START_CMD_TYPE)
+                    return false;
+                auto status = cancelled_start_status(cmd.task, name, hash);
+                status.details.cmd = op.cmd.key;
+                answers.push_back(std::move(status));
+                return true;
+            });
+        // A queued deploy with no command, such as the boot deploy, can still start the
+        // task, so the stop runs after it.
+        const bool queued = std::ranges::any_of(this->op_queue, [&](const Op &op) {
+            return op.task_key == cmd.task;
+        });
+        // No worker holds the entry, so its instance is safe to read.
+        if (!answers.empty() && !queued && running == nullptr &&
+            entry->instance == nullptr) {
+            auto status = cancelled_start_status(cmd.task, name, hash);
+            status.details.cmd = cmd.key;
+            answers.push_back(std::move(status));
+        } else {
+            VLOG(1) << "queuing stop command for task " << cmd.task;
+            this->op_queue.push_back(
+                Op{Op::Type::COMMAND, cmd.task, {}, cmd, cancelled}
+            );
+            this->cv.notify_one();
+        }
+    }
+    // Written here and not by a worker, because every worker may be busy.
+    for (auto &status: answers)
+        this->ctx->set_status(status);
 }
 
 void Manager::process_start(const synnax::task::Command &cmd) {
@@ -317,11 +480,19 @@ void Manager::process_start(const synnax::task::Command &cmd) {
             deployed = entry->deployed_hash;
             // The sender's hash can force a deploy but never confirm a match: a sender
             // that disagrees with our copy may have seen a revision whose set event has
-            // not landed here yet. A pinned start always fetches, because only the
-            // fetch can refuse it.
+            // not landed here yet. A pinned start fetches, because only the fetch can
+            // refuse it.
             wanted = entry->row.config_hash;
             if (cmd.pinned || (!cmd.config_hash.empty() && cmd.config_hash != wanted))
                 wanted.clear();
+        }
+        // A pinned start joins a running start only of the config its sender saw.
+        const auto &join_hash = cmd.pinned ? cmd.config_hash : wanted;
+        if (ours && entry->op != nullptr && !join_hash.empty() &&
+            entry->op->join(cmd, join_hash)) {
+            VLOG(1) << "joined start " << cmd.key << " to the running start of task "
+                    << cmd.task;
+            return;
         }
         if (!ours) {
             // The start deploys the task on its new rack and doubles as the
@@ -353,6 +524,7 @@ void Manager::stop_all_tasks() {
         this->op_queue.clear();
         for (auto &[key, entry]: this->entries) {
             if (!entry) continue;
+            if (entry->op != nullptr) entry->op->cancel("The Driver stopped");
             this->op_queue.push_back(Op{Op::Type::SHUTDOWN, key, {}, {}});
         }
     }
@@ -374,8 +546,6 @@ void Manager::stop_all_tasks() {
         }
         std::this_thread::sleep_for((50 * x::telem::MILLISECOND).chrono());
     }
-    // The entry of a worker stuck past the deadline stays, so the next run waits for
-    // that worker before it deploys or removes the task.
     std::lock_guard<std::mutex> lock(this->mu);
     std::erase_if(this->entries, [](const auto &e) { return !e.second->processing; });
 }
@@ -391,12 +561,11 @@ void Manager::process_task_delete(const x::telem::Series &series) {
 
 void Manager::start_workers() {
     this->breaker.start();
-    const auto run = ++this->runs;
     for (size_t i = 0; i < this->worker_count; i++) {
         auto done = std::make_shared<std::atomic<bool>>(false);
         this->workers.push_back(
-            {std::thread([this, done, run] {
-                 this->worker_loop(run);
+            {std::thread([this, done] {
+                 this->worker_loop();
                  *done = true;
              }),
              done}
@@ -417,21 +586,18 @@ void Manager::stop_workers() {
             w.thread.join();
         else {
             // C++ cannot kill a thread, and waiting forever would hang shutdown. The
-            // worker keeps using this Manager, which must outlive it: the Rack keeps
-            // one Manager until the process exits.
+            // worker keeps using this Manager, which must outlive it.
             LOG(WARNING) << "worker thread did not finish in time, detaching";
             w.thread.detach();
+            this->detached = true;
         }
     }
     this->workers.clear();
     if (this->monitor_thread.joinable()) this->monitor_thread.join();
 }
 
-void Manager::worker_loop(const uint64_t run) {
-    // A worker detached by an earlier run exits once its op returns.
-    const auto serving = [this, run] {
-        return this->breaker.running() && this->runs == run;
-    };
+void Manager::worker_loop() {
+    const auto serving = [this] { return this->breaker.running(); };
     while (serving()) {
         std::unique_lock<std::mutex> lock(this->mu);
         // Wait until there's work we can actually process - not just ops in the queue,
@@ -470,18 +636,34 @@ void Manager::worker_loop(const uint64_t run) {
 
         {
             std::lock_guard entry_lock{entry->mu};
-            entry->op_cmd = op.cmd.key;
-            entry->op_config_hash = op.task.config_hash.empty() ? entry->deployed_hash
-                                                                : op.task.config_hash;
+            entry->op = this->ctx->begin(
+                op.task_key,
+                entry->row.name,
+                op.cmd,
+                op.task.config_hash.empty() ? entry->deployed_hash
+                                            : op.task.config_hash,
+                this->op_timeout
+            );
         }
-        entry->timed_out = false;
-        entry->op_started = x::telem::TimeStamp::now();
+        entry->booting = op.type == Op::Type::DEPLOY && !op.task.key.is_nil();
+        const auto operation = entry->op;
         lock.unlock();
-        this->execute_op(op, entry);
-        entry->op_started = x::telem::TimeStamp(0);
+        this->execute_op(op, entry, *operation);
+        std::string deployed;
+        {
+            std::lock_guard entry_lock{entry->mu};
+            deployed = entry->deployed_hash;
+        }
+        const auto unanswered = this->ctx->end(operation, deployed);
         // The flag flips under mu so a waiter mid-predicate cannot miss the
         // notify and sleep past a claimable op.
         lock.lock();
+        // A start that answers after exec returns leaves its joined starts with no
+        // answer. They run next, before the commands that came after them.
+        for (const auto &start: std::views::reverse(unanswered))
+            this->op_queue.push_front(Op{Op::Type::COMMAND, op.task_key, {}, start});
+        entry->op = nullptr;
+        entry->booting = false;
         entry->processing = false;
         lock.unlock();
         this->cv.notify_all();
@@ -492,72 +674,74 @@ void Manager::monitor_loop() {
     while (this->breaker.running()) {
         this->breaker.wait_for(this->poll_interval);
         if (!this->breaker.running()) break;
-        // Statuses are sent after the lock is released: the write blocks on the
-        // network, and a stuck Core is exactly when timeouts fire.
-        std::vector<synnax::task::Status> timed_out;
+        // The read runs on its own thread, so a hung Core never delays the checks
+        // below or a close. It holds what it uses, so it can outlive the manager.
+        if (this->control_states->stale() && !this->control_reading->exchange(true))
+            std::thread([client = this->ctx->client,
+                         states = this->control_states,
+                         reading = this->control_reading] {
+                if (read_control(*client, *states).first)
+                    LOG(INFO) << "read control state again for the local bus";
+                reading->store(false);
+            }).detach();
+        // Checked after the lock is released: a warning blocks on the network, and a
+        // stuck Core is exactly when steps run late.
+        std::vector<std::shared_ptr<Operation>> running;
         {
             std::lock_guard<std::mutex> lock(this->mu);
-            for (auto &[key, entry]: this->entries) {
-                if (!entry->processing) continue;
-                auto started = entry->op_started.load();
-                if (started.nanoseconds() == 0) continue;
-                if (x::telem::TimeStamp::now() - started > this->op_timeout) {
-                    if (entry->timed_out.exchange(true)) continue;
-                    LOG(ERROR) << "task " << key << " operation timed out";
-                    synnax::task::Status status;
-                    status.owner = synnax::task::resource_id(key);
-                    status.variant = synnax::status::VARIANT_ERROR;
-                    status.message = "Failed to complete task operation";
-                    status.description = "The operation did not finish within " +
-                                         this->op_timeout.to_string() + ".";
-                    {
-                        std::lock_guard entry_lock{entry->mu};
-                        status.name = entry->row.name;
-                        status.details.config_hash = entry->op_config_hash;
-                        // running is left false: the operation is stuck, and the
-                        // instance belongs to the claiming worker while
-                        // processing.
-                        status.details.cmd = entry->op_cmd;
-                    }
-                    timed_out.push_back(std::move(status));
-                }
+            for (const auto &[_, entry]: this->entries) {
+                if (entry->op == nullptr) continue;
+                std::lock_guard entry_lock{entry->mu};
+                // The status of a task on another rack belongs to the Driver of that
+                // rack, which may be running it.
+                if (entry->row.rack == this->rack.key) running.push_back(entry->op);
             }
         }
-        for (auto &status: timed_out)
-            this->ctx->set_status(status);
+        const auto now = x::telem::TimeStamp::now();
+        for (const auto &operation: running)
+            operation->check(now);
     }
 }
 
-void Manager::execute_op(const Op &op, const std::shared_ptr<Entry> &entry) {
+void Manager::execute_op(
+    const Op &op,
+    const std::shared_ptr<Entry> &entry,
+    Operation &operation
+) {
     switch (op.type) {
         case Op::Type::DEPLOY: {
             this->statuses->claim(op.task_key);
             auto tsk = op.task;
+            auto cmd_key = op.cmd.key;
+            // A start follows a deploy for a command, so the instance it replaces stops
+            // silently.
+            bool silent = true;
+            bool replaced_running = false;
             // An op without the task body needs the fetch, done here to keep
             // the streamer loop off the network.
             if (tsk.key.is_nil()) {
                 auto [fetched, err] = this->rack.tasks.retrieve(op.task_key);
                 if (err) {
                     LOG(WARNING) << "failed to retrieve task for start: " << err;
-                    // A not-found task was deleted: a status written now would
-                    // recreate the one the delete removed. Other errors answer
-                    // the start so the sender does not wait forever.
-                    if (!err.matches(x::errors::NOT_FOUND)) {
+                    // A not-found task was deleted: a status written now would recreate
+                    // the one the delete removed. Other errors answer the start so the
+                    // sender does not wait forever, but only on the rack of the task:
+                    // every Driver fetches a task it does not know.
+                    bool ours = false;
+                    {
+                        std::lock_guard entry_lock{entry->mu};
+                        ours = entry->row.rack == this->rack.key;
+                    }
+                    if (ours && !err.matches(x::errors::NOT_FOUND)) {
                         synnax::task::Status status;
                         status.owner = synnax::task::resource_id(op.task_key);
+                        status.name = operation.task_info().first;
                         status.variant = synnax::status::VARIANT_ERROR;
                         status.message = "Failed to start task";
-                        status.description = err.data;
-                        status.details.cmd = op.cmd.key;
-                        {
-                            std::lock_guard entry_lock{entry->mu};
-                            status.name = entry->row.name;
-                            status.details.config_hash = entry->op_config_hash;
-                        }
-                        this->ctx->set_status(status);
+                        status.description = err.data();
+                        operation.answer(status);
                     }
-                    std::lock_guard lock{this->mu};
-                    this->remove(op.task_key, true);
+                    this->discard(op.task_key, true);
                     break;
                 }
                 tsk = std::move(fetched);
@@ -572,15 +756,15 @@ void Manager::execute_op(const Op &op, const std::shared_ptr<Entry> &entry) {
                     }
                     this->clear_deploy(entry);
                     this->statuses->drop(op.task_key);
-                    std::lock_guard lock{this->mu};
-                    this->remove(op.task_key, true);
+                    this->discard(op.task_key, true);
                     break;
                 }
+                operation.set_task(tsk.name, tsk.config_hash);
                 if (op.cmd.pinned && op.cmd.config_hash != tsk.config_hash) {
-                    this->refuse_pinned_start(tsk, op.cmd);
+                    this->refuse_pinned_start(tsk, operation);
                     break;
                 }
-                this->announce_start(tsk.key, tsk.name, tsk.config_hash, op.cmd);
+                this->announce_start(tsk.key, operation);
                 std::string deployed;
                 {
                     std::lock_guard entry_lock{entry->mu};
@@ -588,7 +772,6 @@ void Manager::execute_op(const Op &op, const std::shared_ptr<Entry> &entry) {
                     // save must not regress it. The fetch fills it only for a
                     // placeholder created for an unknown task.
                     if (entry->row.config_hash.empty()) entry->row = tsk;
-                    entry->op_config_hash = tsk.config_hash;
                     deployed = entry->deployed_hash;
                 }
                 // The fetch is authoritative: a live instance already built
@@ -599,35 +782,75 @@ void Manager::execute_op(const Op &op, const std::shared_ptr<Entry> &entry) {
                     auto cmd = op.cmd;
                     LOG(INFO) << "executing command " << cmd << " on task "
                               << entry->instance->name();
-                    entry->instance->exec(cmd, this->breaker);
+                    entry->instance->exec(cmd, operation.token());
                     break;
                 }
-            } else
-                this->announce_start(tsk.key, tsk.name, tsk.config_hash, op.cmd);
-            if (entry->instance != nullptr) {
-                entry->instance->stop(true);
-                entry->instance = nullptr;
+            } else {
+                std::string deployed;
+                {
+                    std::lock_guard entry_lock{entry->mu};
+                    deployed = entry->deployed_hash;
+                }
+                // An instance that lived through a lost Core connection keeps its
+                // status too. One whose task failed on its own, such as a pipeline
+                // that gave up, deploys again. A failed command, such as a manual
+                // scan, leaves its task running.
+                const auto latest = this->statuses->latest(tsk.key);
+                const bool failed = latest.has_value() &&
+                                    latest->variant == synnax::status::VARIANT_ERROR &&
+                                    !latest->details.running;
+                if (entry->instance != nullptr && deployed == tsk.config_hash &&
+                    !failed)
+                    return;
+                operation.set_task(tsk.name, tsk.config_hash);
+                this->announce_start(tsk.key, operation);
+                if (entry->instance != nullptr && failed) {
+                    // A failed instance runs nothing, and keeps the error that says
+                    // why.
+                    entry->instance->stop(true);
+                    entry->instance = nullptr;
+                } else if (entry->instance != nullptr) {
+                    // The config changed during a Core outage. The replacement starts
+                    // only if the instance ran, and one that did not reports its stop.
+                    cmd_key = REDEPLOY;
+                    replaced_running = latest.has_value() && latest->details.running;
+                    silent = replaced_running;
+                }
             }
-            LOG(INFO) << "configuring task " << tsk;
-            auto [driver_task, handled] = this->factory->configure_task(
-                this->ctx,
+            // A live instance runs until its replacement builds, and runs on if the
+            // build fails.
+            auto [driver_task, handled] = this->configure(
                 tsk,
-                op.cmd.key,
-                this->breaker
+                op,
+                cmd_key,
+                entry,
+                operation
             );
-            {
-                std::lock_guard entry_lock{entry->mu};
-                entry->deployed_hash = driver_task != nullptr ? tsk.config_hash : "";
-            }
             if (driver_task != nullptr) {
+                if (entry->instance != nullptr) entry->instance->stop(silent);
                 entry->instance = std::move(driver_task);
+                {
+                    std::lock_guard entry_lock{entry->mu};
+                    entry->deployed_hash = tsk.config_hash;
+                }
                 if (!op.cmd.type.empty()) {
                     auto cmd = op.cmd;
                     LOG(INFO) << "executing command " << cmd << " on task "
                               << entry->instance->name();
-                    entry->instance->exec(cmd, this->breaker);
+                    entry->instance->exec(cmd, operation.token());
+                } else if (replaced_running) {
+                    synnax::task::Command cmd{
+                        .task = tsk.key,
+                        .type = synnax::task::START_CMD_TYPE,
+                    };
+                    LOG(INFO) << "starting replaced task " << entry->instance->name();
+                    entry->instance->exec(cmd, operation.token());
                 }
                 break;
+            }
+            if (entry->instance == nullptr) {
+                std::lock_guard entry_lock{entry->mu};
+                entry->deployed_hash.clear();
             }
             if (!handled) {
                 LOG(WARNING) << "failed to find integration to handle task" << tsk;
@@ -642,9 +865,7 @@ void Manager::execute_op(const Op &op, const std::shared_ptr<Entry> &entry) {
                                          "' tasks. Check that the Driver and the "
                                          "Core run the same version.";
                     status.details.running = false;
-                    status.details.cmd = op.cmd.key;
-                    status.details.config_hash = tsk.config_hash;
-                    this->ctx->set_status(status);
+                    operation.answer(status);
                 }
             }
             VLOG(1) << "failed to configure task: " << tsk;
@@ -653,20 +874,23 @@ void Manager::execute_op(const Op &op, const std::shared_ptr<Entry> &entry) {
         case Op::Type::COMMAND: {
             if (entry->instance == nullptr) {
                 LOG(WARNING) << "no task for command " << op.task_key;
-                if (!op.cmd.key.empty()) this->refuse_command(op);
+                // A start that failed on its own keeps its error, which says what to
+                // fix. A boot deploy is the first op of its task in a run, and a
+                // cancelled one gets no cleanup, so an error status now is its own.
+                const auto latest = this->statuses->latest(op.task_key);
+                const bool failed = latest.has_value() &&
+                                    latest->variant == synnax::status::VARIANT_ERROR;
+                if (op.cancelled != nullptr && op.cancelled->ended_by_stop() && !failed)
+                    this->answer_cancelled_start(op.task_key, operation);
+                else if (!op.cmd.key.empty())
+                    this->refuse_command(op.task_key, operation);
                 return;
             }
-            {
-                std::unique_lock entry_lock{entry->mu};
-                const auto name = entry->row.name;
-                const auto hash = entry->deployed_hash;
-                entry_lock.unlock();
-                this->announce_start(op.task_key, name, hash, op.cmd);
-            }
+            this->announce_start(op.task_key, operation);
             auto cmd = op.cmd;
             LOG(INFO) << "executing command " << cmd << " on task "
                       << entry->instance->name();
-            entry->instance->exec(cmd, this->breaker);
+            entry->instance->exec(cmd, operation.token());
             break;
         }
         case Op::Type::SHUTDOWN: {
@@ -685,6 +909,7 @@ void Manager::execute_op(const Op &op, const std::shared_ptr<Entry> &entry) {
             }
             this->clear_deploy(entry);
             this->statuses->drop(op.task_key);
+            this->ctx->forget(op.task_key);
             // The row is gone from the cluster, so the entry goes unconditionally.
             std::lock_guard lock{this->mu};
             this->entries.erase(op.task_key);
@@ -706,49 +931,180 @@ void Manager::execute_op(const Op &op, const std::shared_ptr<Entry> &entry) {
             break;
         }
     }
+    // Only a boot deploy carries the stored task, and with it the stored status. A
+    // cancelled one is answered by the stop that cancelled it, or by the next run.
+    if (op.type == Op::Type::DEPLOY && !op.task.key.is_nil() &&
+        operation.token().running()) {
+        std::string deployed;
+        {
+            std::lock_guard entry_lock{entry->mu};
+            deployed = entry->deployed_hash;
+        }
+        this->replace_interrupted_status(op.task, deployed);
+    }
 }
 
-void Manager::announce_start(
-    const synnax::task::Key &key,
-    const std::string &name,
-    const std::string &config_hash,
-    const synnax::task::Command &cmd
-) {
-    if (cmd.type != synnax::task::START_CMD_TYPE || cmd.key.empty()) return;
+void Manager::announce_start(const synnax::task::Key &key, Operation &operation) {
+    if (operation.cmd.type != synnax::task::START_CMD_TYPE || operation.cmd.key.empty())
+        return;
+    const auto [name, hash] = operation.task_info();
     synnax::task::Status status;
     status.owner = synnax::task::resource_id(key);
     status.name = name;
     status.variant = synnax::status::VARIANT_LOADING;
     status.message = "Starting task";
     status.details.running = false;
-    status.details.cmd = cmd.key;
-    status.details.config_hash = config_hash;
-    this->ctx->set_status(status);
+    status.details.config_hash = hash;
+    // A running task runs on until the start replaces it.
+    if (const auto latest = this->statuses->latest(key);
+        latest.has_value() && latest->details.running) {
+        status.details.running = true;
+        status.details.config_hash = latest->details.config_hash;
+    }
+    operation.step(status, this->op_timeout);
 }
 
-void Manager::fail_interrupted_start(const synnax::task::Task &tsk) {
-    if (!tsk.status.has_value() ||
-        tsk.status->variant != synnax::status::VARIANT_LOADING)
-        return;
+void Manager::replace_interrupted_status(
+    const synnax::task::Task &tsk,
+    const std::string &deployed_hash
+) {
+    // A task that answered its own deploy, such as with an auto-start, owns its status.
+    if (!tsk.status.has_value() || this->statuses->latest(tsk.key).has_value()) return;
+    // A task moved here runs on its old Driver until a start arrives.
+    if (tsk.status->details.rack != this->rack.key) return;
     // A Driver that stops mid-start leaves "Starting task" stored, and the Console
-    // disables Start and Stop while a start is loading.
+    // disables Start and Stop while a start is loading. One that stops a running task
+    // leaves it shown as running, with no data.
+    const bool loading = tsk.status->variant == synnax::status::VARIANT_LOADING;
+    // The Core marks a running task as stopped responding while its Driver is down.
+    const bool running = tsk.status->details.running ||
+                         tsk.status->message == STOPPED_RESPONDING_MESSAGE;
+    if (!loading && !running) return;
     auto status = *tsk.status;
     status.time = x::telem::TimeStamp::now();
-    status.variant = synnax::status::VARIANT_ERROR;
-    status.message = "Failed to start task";
-    status.description = this->runs == 1
-                           ? "The Driver restarted while the task was starting. "
-                             "Start the task again."
-                           : "The Driver lost its connection to the Core while the "
-                             "task was starting. Start the task again.";
     status.details.running = false;
+    status.details.config_hash = deployed_hash;
+    const std::string cause = this->boot_run == 0 || this->runs == this->boot_run
+                                ? "The Driver restarted"
+                                : "The Driver lost its connection to the Core";
+    if (loading && status.message == STOPPING_MESSAGE) {
+        status.variant = synnax::status::VARIANT_SUCCESS;
+        status.message = "Stopped task";
+        status.description = cause + " while the task was stopping.";
+    } else if (loading) {
+        status.variant = synnax::status::VARIANT_ERROR;
+        status.message = "Failed to start task";
+        status.description = cause +
+                             " while the task was starting. Start the task again.";
+    } else {
+        status.variant = synnax::status::VARIANT_WARNING;
+        status.message = "Task stopped";
+        status.description = cause +
+                             " while the task was running. Start the task again.";
+    }
     this->ctx->set_status(status);
 }
 
-void Manager::refuse_pinned_start(
-    const synnax::task::Task &tsk,
-    const synnax::task::Command &cmd
+std::pair<std::unique_ptr<Task>, bool> Manager::configure(
+    synnax::task::Task &tsk,
+    const Op &op,
+    const std::string &cmd_key,
+    const std::shared_ptr<Entry> &entry,
+    Operation &operation
 ) {
+    const auto fail = [&](const std::string &variant,
+                          const std::string &message,
+                          const std::string &description) {
+        // A boot deploy has no command to answer. After a failed read, the next run
+        // deploys the task again.
+        if (op.cmd.key.empty()) return;
+        synnax::task::Status status;
+        status.owner = synnax::task::resource_id(tsk.key);
+        status.name = tsk.name;
+        status.variant = variant;
+        status.message = message;
+        status.description = description;
+        status.details.running = false;
+        // A live instance runs on with its last deployed config.
+        const auto latest = this->statuses->latest(tsk.key);
+        if (entry->instance != nullptr && latest.has_value() &&
+            latest->details.running) {
+            status.details.running = true;
+            status.details.config_hash = latest->details.config_hash;
+        }
+        operation.answer(status);
+    };
+    for (int attempt = 1;; attempt++) {
+        LOG(INFO) << "configuring task " << tsk;
+        auto [built, handled] = this->factory->configure_task(
+            this->ctx,
+            tsk,
+            cmd_key,
+            operation.token()
+        );
+        if (built == nullptr) return {nullptr, handled};
+        // Read on every rack, since the rack client finds no task moved off its rack.
+        auto [stored, err] = this->ctx->client->tasks.retrieve(tsk.key);
+        if (!err && stored.config_hash == tsk.config_hash)
+            return {std::move(built), true};
+        built->stop(true);
+        // A REMOVE op follows the delete of the task.
+        if (err.matches(x::errors::NOT_FOUND)) return {nullptr, true};
+        if (err) {
+            LOG(WARNING) << "failed to check the config hash of task " << tsk << ": "
+                         << err;
+            fail(synnax::status::VARIANT_ERROR, "Failed to configure task", err.data());
+            return {nullptr, true};
+        }
+        if (stored.rack != this->rack.key) {
+            // The Driver of the new rack dropped the start, since it read the task
+            // before the move.
+            LOG(INFO) << "releasing task moved to another rack: " << tsk;
+            if (entry->instance != nullptr) {
+                entry->instance->stop(true);
+                entry->instance = nullptr;
+            }
+            fail(
+                synnax::status::VARIANT_WARNING,
+                "Task moved to another rack",
+                "A save moved the task to another rack while the Driver configured it. "
+                "Start the task again."
+            );
+            this->clear_deploy(entry);
+            this->statuses->drop(tsk.key);
+            this->discard(tsk.key, true);
+            return {nullptr, true};
+        }
+        LOG(INFO) << "config of task " << tsk << " changed while it was configured";
+        tsk = std::move(stored);
+        const auto released = operation.change_config(tsk.name, tsk.config_hash);
+        if (!released.empty()) {
+            // Each start fetches the task again, which refuses a start pinned to the
+            // older config.
+            std::lock_guard lock{this->mu};
+            for (const auto &start: std::views::reverse(released))
+                this->op_queue.push_front(Op{Op::Type::DEPLOY, tsk.key, {}, start});
+        }
+        if (!op.cmd.pinned && attempt < MAX_CONFIGURES) continue;
+        if (op.cmd.pinned)
+            fail(
+                synnax::status::VARIANT_WARNING,
+                "Config changed",
+                "The task config changed while the Driver configured it. Review the "
+                "task, then start it again."
+            );
+        else
+            fail(
+                synnax::status::VARIANT_ERROR,
+                "Failed to configure task",
+                "The task config kept changing while the Driver configured it. Start "
+                "the task again."
+            );
+        return {nullptr, true};
+    }
+}
+
+void Manager::refuse_pinned_start(const synnax::task::Task &tsk, Operation &operation) {
     LOG(INFO) << "refusing start pinned to a stale config for task " << tsk;
     synnax::task::Status status;
     status.owner = synnax::task::resource_id(tsk.key);
@@ -757,28 +1113,26 @@ void Manager::refuse_pinned_start(
     status.message = "Config changed";
     status.description = "The task config changed after you saw it. Review the task, "
                          "then start it again.";
-    status.details.cmd = cmd.key;
     // The live instance runs on as it was, so the status keeps the stored running state
     // and config hash.
     auto [stored, err] = this->ctx->client->statuses
                              .retrieve_by_owner<synnax::task::StatusDetails>(
                                  *status.owner
                              );
-    if (err && !err.matches(x::errors::NOT_FOUND)) {
+    // A failed read claims neither, as a task with no stored status does.
+    if (err && !err.matches(x::errors::NOT_FOUND))
         LOG(ERROR) << "failed to retrieve status of task " << tsk << ": " << err;
-        return;
-    }
-    if (!err) {
+    else if (!err) {
         status.details.running = stored.details.running;
         status.details.config_hash = stored.details.config_hash;
     }
-    this->ctx->set_status(status);
+    operation.answer(status);
 }
 
-void Manager::refuse_command(const Op &op) {
+void Manager::refuse_command(const synnax::task::Key &key, Operation &operation) {
     // Only a Driver that tried to deploy the task holds a status for it. After a rack
     // move, another Driver may still run the task and answer.
-    auto latest = this->statuses->latest(op.task_key);
+    auto latest = this->statuses->latest(key);
     if (!latest.has_value()) return;
     auto status = std::move(*latest);
     // A latest error, such as a failed configure, says why the task is not running.
@@ -790,8 +1144,15 @@ void Manager::refuse_command(const Op &op) {
     }
     status.time = x::telem::TimeStamp::now();
     status.details.running = false;
-    status.details.cmd = op.cmd.key;
-    this->ctx->set_status(status);
+    operation.answer(status);
+}
+
+void Manager::answer_cancelled_start(
+    const synnax::task::Key &key,
+    Operation &operation
+) {
+    const auto [name, hash] = operation.task_info();
+    operation.answer(cancelled_start_status(key, name, hash));
 }
 
 void Manager::clear_deploy(const std::shared_ptr<Entry> &entry) {

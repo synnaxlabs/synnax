@@ -15,13 +15,18 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var (
@@ -31,6 +36,7 @@ var (
 
 func TestChannel(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service Channel Suite", SuiteConfig())
 }
 
@@ -56,13 +62,14 @@ func serviceConfig(
 	}))
 	return channel.ServiceConfig{
 		Channel: node.Channel,
+		TS:      node.Storage.TS,
 		DB:      db,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
 	}, groupSvc
 }
 
-// openService opens a channel service for the node and creates the node's internal
+// openService opens a channel service for the node and creates the node's built-in
 // control channel, mirroring what the service layer's OpenLayer does in production.
 // Tests rely on the control channel for their local-key and channel-count expectations.
 // Extra configs override the derived distribution-layer fields.
@@ -79,9 +86,24 @@ func openService(
 	))
 }
 
+// createStored writes channels in their current shape straight to the channel table of
+// db, after the stored channel migrations, so a service that opens later reads them.
+func createStored(ctx context.Context, db *gorp.DB, channels ...channel.Channel) {
+	GinkgoHelper()
+	Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+		DB:         db,
+		Namespace:  types.Name[channel.Channel](),
+		Migrations: versions.NewMigrations(1, parser.Config{}),
+	})).To(Succeed())
+	Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(ctx, channels...)).
+		To(Succeed())
+}
+
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
 	svc = openService(ctx, node)
 })
+
+var testSubject = control.Subject{Name: "test_writer"}

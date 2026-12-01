@@ -20,12 +20,25 @@ import (
 	"go.uber.org/zap"
 )
 
-// CreateChannel creates a channel in the database.
+// CreateChannel creates a channel in the database. It waits for a DeleteTimeRange on
+// the index of a channel in ch to return, and returns ctx.Err() if ctx ends first.
 func (db *DB) CreateChannel(ctx context.Context, ch ...Channel) error {
 	if db.closed.Load() {
 		return ErrDBClosed
 	}
-	db.mu.Lock()
+	for {
+		db.mu.Lock()
+		done := db.indexDeleteDone(ch)
+		if done == nil {
+			break
+		}
+		db.mu.Unlock()
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 	defer db.mu.Unlock()
 	for _, c := range ch {
 		if err := db.createChannel(ctx, c); err != nil {
@@ -48,7 +61,7 @@ func (db *DB) RetrieveChannels(
 	defer db.mu.RUnlock()
 	chs := make([]Channel, 0, len(keys))
 	for _, key := range keys {
-		ch, err := db.retrieveChannel(ctx, key)
+		ch, err := db.retrieveChannel(key)
 		if err != nil {
 			return nil, err
 		}
@@ -64,12 +77,12 @@ func (db *DB) RetrieveChannel(ctx context.Context, key ChannelKey) (Channel, err
 	}
 	db.mu.RLock()
 	defer db.mu.RUnlock()
-	return db.retrieveChannel(ctx, key)
+	return db.retrieveChannel(key)
 }
 
 // retrieveChannel retrieves a channel from the database. This method is not safe for
 // concurrent use, and the db must be locked before calling.
-func (db *DB) retrieveChannel(_ context.Context, key ChannelKey) (Channel, error) {
+func (db *DB) retrieveChannel(key ChannelKey) (Channel, error) {
 	if u, ok := db.mu.dbs.unary[key]; ok {
 		return u.Channel(), nil
 	}

@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -74,7 +75,7 @@ var _ = Describe("OP", func() {
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 			Expect(diagnostics.Ok()).To(BeTrue())
-			s := node.New(analyzed)
+			s := MustSucceed(node.New(analyzed))
 			lhsNode := s.Node("lhs")
 			rhsNode := s.Node("rhs")
 			*lhsNode.Output(0) = lhs
@@ -92,8 +93,8 @@ var _ = Describe("OP", func() {
 				node.Context{Context: ctx, MarkChanged: func(i int) { changed.Add(i) }},
 			)
 			Expect(changed.Contains(0)).To(BeTrue())
-			Expect(*s.Node("op").Output(0)).To(telem.MatchSeries(output))
-			Expect(*s.Node("op").OutputTime(0)).To(telem.MatchSeries(outputTime))
+			Expect(*s.Node("op").Output(0)).To(MatchSeries(output))
+			Expect(*s.Node("op").OutputTime(0)).To(MatchSeries(outputTime))
 		},
 		Entry(
 			"Broadcasts the rhs and takes its time when the rhs is longer",
@@ -104,6 +105,66 @@ var _ = Describe("OP", func() {
 			telem.NewSeriesSecondsTSV(7, 8, 9),
 			telem.NewSeriesV[bool](true, false, false),
 			telem.NewSeriesSecondsTSV(7, 8, 9),
+		),
+		Entry(
+			"Timestamp GT",
+			"gt",
+			telem.NewSeriesSecondsTSV(1, 5),
+			telem.NewSeriesSecondsTSV(1, 2),
+			telem.NewSeriesSecondsTSV(3, 3),
+			telem.NewSeriesSecondsTSV(1, 2),
+			telem.NewSeriesV[bool](false, true),
+			telem.NewSeriesSecondsTSV(1, 2),
+		),
+		Entry(
+			"Timestamp GE",
+			"ge",
+			telem.NewSeriesSecondsTSV(5, 3, 1),
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+			telem.NewSeriesSecondsTSV(3, 3, 3),
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+			telem.NewSeriesV[bool](true, true, false),
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+		),
+		Entry(
+			"Timestamp LT",
+			"lt",
+			telem.NewSeriesSecondsTSV(5, 3, 1),
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+			telem.NewSeriesSecondsTSV(3, 3, 3),
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+			telem.NewSeriesV[bool](false, false, true),
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+		),
+		Entry(
+			"Timestamp LE",
+			"le",
+			telem.NewSeriesSecondsTSV(5, 3, 1),
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+			telem.NewSeriesSecondsTSV(3, 3, 3),
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+			telem.NewSeriesV[bool](false, true, true),
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+		),
+		Entry(
+			"Timestamp EQ",
+			"eq",
+			telem.NewSeriesSecondsTSV(5, 3, 1),
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+			telem.NewSeriesSecondsTSV(3, 3, 3),
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+			telem.NewSeriesV[bool](false, true, false),
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+		),
+		Entry(
+			"Timestamp NE",
+			"ne",
+			telem.NewSeriesSecondsTSV(5, 3, 1),
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+			telem.NewSeriesSecondsTSV(3, 3, 3),
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+			telem.NewSeriesV[bool](true, false, true),
+			telem.NewSeriesSecondsTSV(1, 2, 3),
 		),
 		Entry(
 			"Keeps the lhs time when both inputs are the same length",
@@ -440,7 +501,7 @@ var _ = Describe("OP", func() {
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 			Expect(diagnostics.Ok()).To(BeTrue())
-			s := node.New(analyzed)
+			s := MustSucceed(node.New(analyzed))
 			inputNode := s.Node("input")
 			*inputNode.Output(0) = input
 			*inputNode.OutputTime(0) = inputTime
@@ -454,8 +515,8 @@ var _ = Describe("OP", func() {
 				node.Context{Context: ctx, MarkChanged: func(i int) { changed.Add(i) }},
 			)
 			Expect(changed.Contains(0)).To(BeTrue())
-			Expect(*s.Node("op").Output(0)).To(telem.MatchSeries(output))
-			Expect(*s.Node("op").OutputTime(0)).To(telem.MatchSeries(outputTime))
+			Expect(*s.Node("op").Output(0)).To(MatchSeries(output))
+			Expect(*s.Node("op").OutputTime(0)).To(MatchSeries(outputTime))
 		},
 		Entry(
 			"Bool NOT - all false",
@@ -522,7 +583,7 @@ var _ = Describe("OP", func() {
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 			Expect(diagnostics.Ok()).To(BeTrue())
-			s := node.New(analyzed)
+			s := MustSucceed(node.New(analyzed))
 			lhsNode := s.Node("lhs")
 			rhsNode := s.Node("rhs")
 			*lhsNode.Output(0) = telem.NewSeriesV[float32](1, 2, 3, 4, 5, 6, 7)
@@ -582,7 +643,7 @@ var _ = Describe("OP", func() {
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 			Expect(diagnostics.Ok()).To(BeTrue())
-			s := node.New(analyzed)
+			s := MustSucceed(node.New(analyzed))
 			lhsNode := s.Node("lhs")
 			rhsNode := s.Node("rhs")
 			*lhsNode.Output(0) = telem.NewSeriesV[int16](10, 20)
@@ -643,7 +704,7 @@ var _ = Describe("OP", func() {
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 			Expect(diagnostics.Ok()).To(BeTrue())
-			s := node.New(analyzed)
+			s := MustSucceed(node.New(analyzed))
 			lhsNode := s.Node("lhs")
 			rhsNode := s.Node("rhs")
 			*lhsNode.Output(0) = telem.NewSeriesV[bool](false, true, false, true, true)
@@ -704,7 +765,7 @@ var _ = Describe("OP", func() {
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 			Expect(diagnostics.Ok()).To(BeTrue())
-			s := node.New(analyzed)
+			s := MustSucceed(node.New(analyzed))
 			lhsNode := s.Node("lhs")
 			rhsNode := s.Node("rhs")
 			*lhsNode.Output(0) = telem.NewSeriesV[bool](true, true)
@@ -765,7 +826,7 @@ var _ = Describe("OP", func() {
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 			Expect(diagnostics.Ok()).To(BeTrue())
-			s := node.New(analyzed)
+			s := MustSucceed(node.New(analyzed))
 			lhsNode := s.Node("lhs")
 			rhsNode := s.Node("rhs")
 			*lhsNode.Output(0) = telem.NewSeriesV[bool](false)
@@ -785,7 +846,7 @@ var _ = Describe("OP", func() {
 			Expect(changed.Contains(0)).To(BeTrue())
 			Expect(
 				*s.Node("op").Output(0),
-			).To(telem.MatchSeries(telem.NewSeriesV[bool](true)))
+			).To(MatchSeries(telem.NewSeriesV[bool](true)))
 		})
 
 		It("Should handle logical AND with single values", func(ctx SpecContext) {
@@ -827,7 +888,7 @@ var _ = Describe("OP", func() {
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 			Expect(diagnostics.Ok()).To(BeTrue())
-			s := node.New(analyzed)
+			s := MustSucceed(node.New(analyzed))
 			lhsNode := s.Node("lhs")
 			rhsNode := s.Node("rhs")
 			*lhsNode.Output(0) = telem.NewSeriesV[bool](true)
@@ -847,7 +908,7 @@ var _ = Describe("OP", func() {
 			Expect(changed.Contains(0)).To(BeTrue())
 			Expect(
 				*s.Node("op").Output(0),
-			).To(telem.MatchSeries(telem.NewSeriesV[bool](true)))
+			).To(MatchSeries(telem.NewSeriesV[bool](true)))
 		})
 	})
 })
@@ -877,7 +938,7 @@ var _ = Describe("Literal inputs", func() {
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-			s := node.New(analyzed)
+			s := MustSucceed(node.New(analyzed))
 			rhsNode := s.Node("rhs")
 			*rhsNode.Output(0) = telem.NewSeriesV[float64](1)
 			*rhsNode.OutputTime(0) = telem.NewSeriesSecondsTSV(777)
@@ -892,7 +953,7 @@ var _ = Describe("Literal inputs", func() {
 				MarkChanged: func(int) {},
 			})
 			Expect(*s.Node("op").OutputTime(0)).
-				To(telem.MatchSeries(telem.NewSeriesSecondsTSV(777)))
+				To(MatchSeries(telem.NewSeriesSecondsTSV(777)))
 		},
 	)
 
@@ -906,7 +967,7 @@ var _ = Describe("Literal inputs", func() {
 			},
 			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.U8()}},
 		}}}
-		s := node.New(prog)
+		s := MustSucceed(node.New(prog))
 		c := MustSucceed(op.NewHost().Create(node.Config{
 			Node:  prog.Nodes[0],
 			State: s.Node("op"),
@@ -917,7 +978,7 @@ var _ = Describe("Literal inputs", func() {
 			MarkChanged: func(int) {},
 		})
 		Expect(*s.Node("op").OutputTime(0)).
-			To(telem.MatchSeries(telem.NewSeriesSecondsTSV(1234)))
+			To(MatchSeries(telem.NewSeriesSecondsTSV(1234)))
 	})
 
 	It("Should stamp the cycle when a unary input is a literal", func(ctx SpecContext) {
@@ -929,7 +990,7 @@ var _ = Describe("Literal inputs", func() {
 			},
 			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.U8()}},
 		}}}
-		s := node.New(prog)
+		s := MustSucceed(node.New(prog))
 		c := MustSucceed(op.NewHost().Create(node.Config{
 			Node:  prog.Nodes[0],
 			State: s.Node("op"),
@@ -940,19 +1001,19 @@ var _ = Describe("Literal inputs", func() {
 			MarkChanged: func(int) {},
 		})
 		Expect(*s.Node("op").OutputTime(0)).
-			To(telem.MatchSeries(telem.NewSeriesSecondsTSV(1234)))
+			To(MatchSeries(telem.NewSeriesSecondsTSV(1234)))
 	})
 })
 
 var _ = Describe("Construction validation", func() {
 	DescribeTable("Should error at construction when an input param is missing",
-		func(ctx SpecContext, nodeType string) {
+		func(nodeType string) {
 			prog := ir.IR{Nodes: ir.Nodes{{
 				Key:     "op",
 				Type:    nodeType,
 				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F32()}},
 			}}}
-			s := node.New(prog)
+			s := MustSucceed(node.New(prog))
 			cfg := node.Config{Node: prog.Nodes[0], State: s.Node("op")}
 			Expect(op.NewHost().Create(cfg)).Error().
 				To(MatchError(node.ErrInputNotFound))

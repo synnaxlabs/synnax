@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package fs defines a file system interface with an OS implementation and an in-memory
+// implementation. Storage code such as Cesium takes an FS, so tests can run in memory.
 package fs
 
 import (
@@ -34,7 +36,7 @@ type File interface {
 	//
 	// In addition, the Windows implementation of FS allows a file without write
 	// permissions to be truncated whereas Unix and our memFS implementation do not.
-	Truncate(int64) error
+	Truncate(size int64) error
 	Stat() (FileInfo, error)
 	Sync() error
 }
@@ -49,19 +51,25 @@ type FS interface {
 	Open(name string, flag int) (File, error)
 	// Sub returns a new FS rooted at the given directory. It creates the directory and
 	// its parents when they do not exist.
-	Sub(string) (FS, error)
+	Sub(name string) (FS, error)
 	// List returns a list of files in the directory SORTED by file name.
-	List(string) ([]FileInfo, error)
+	List(name string) ([]FileInfo, error)
 	// Exists returns true if the file exists, false otherwise.
-	Exists(string) (bool, error)
+	Exists(name string) (bool, error)
 	// Remove removes a file or directory recursively. It returns nil if the name does
 	// not exist.
-	Remove(string) error
+	Remove(name string) error
 	// Rename renames a file or directory. It returns an error if the target does not
 	// exist.
 	Rename(oldPath, newPath string) error
 	// Stat returns a FileInfo interface.
-	Stat(string) (FileInfo, error)
+	Stat(name string) (FileInfo, error)
+	// SyncDir makes the entries of the directory name durable, so a file created in,
+	// renamed in, or removed from name stays that way after a power loss. An empty name
+	// is the root of the FS. Windows has no directory sync, so there SyncDir only
+	// checks name. The error matches os.ErrNotExist when name does not exist and
+	// syscall.ENOTDIR when name is not a directory.
+	SyncDir(name string) error
 }
 
 type subFS struct {
@@ -91,6 +99,10 @@ func (s *subFS) Rename(oldName, newName string) error {
 
 func (s *subFS) Stat(name string) (FileInfo, error) {
 	return s.FS.Stat(path.Join(s.dir, name))
+}
+
+func (s *subFS) SyncDir(name string) error {
+	return s.FS.SyncDir(path.Join(s.dir, name))
 }
 
 // CopyFile copies the file name in src to the same name in dst, replaces any file

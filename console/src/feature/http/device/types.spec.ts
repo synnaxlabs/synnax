@@ -17,6 +17,22 @@ describe("HTTP Device Properties", () => {
       HTTP.Device.propertiesZ.parse(HTTP.Device.ZERO_PROPERTIES);
     });
 
+    it("should drop the stored health check rows that have no name", () => {
+      const result = HTTP.Device.propertiesZ.parse({
+        ...HTTP.Device.ZERO_PROPERTIES,
+        healthCheck: {
+          ...HTTP.Device.ZERO_PROPERTIES.healthCheck,
+          headers: [
+            { name: "", value: "x" },
+            { name: "Accept", value: "json" },
+          ],
+          queryParams: [{ parameter: "", value: "1" }],
+        },
+      });
+      expect(result.healthCheck.headers).toEqual([{ name: "Accept", value: "json" }]);
+      expect(result.healthCheck.queryParams).toEqual([]);
+    });
+
     it("should validate a v1 config with none auth", () => {
       const config: HTTP.Device.Properties = {
         secure: true,
@@ -31,6 +47,14 @@ describe("HTTP Device Properties", () => {
       };
       const result = HTTP.Device.propertiesZ.parse(config);
       expect(result.auth.type).toBe("none");
+    });
+
+    it("should keep a max response size set by hand", () => {
+      const result = HTTP.Device.propertiesZ.parse({
+        ...HTTP.Device.ZERO_PROPERTIES,
+        maxResponseSize: 1024,
+      });
+      expect(result.maxResponseSize).toBe(1024);
     });
 
     it("should validate a v1 config with bearer auth", () => {
@@ -367,6 +391,22 @@ describe("HTTP Device Properties", () => {
       expect(result.healthCheck.path).toBe("/health");
     });
 
+    it("should drop a stored health check header with an empty name", () => {
+      const result = HTTP.Device.propertiesZ.parse({
+        ...HTTP.Device.ZERO_PROPERTIES,
+        healthCheck: {
+          method: "GET",
+          path: "/health",
+          headers: [
+            { name: "X-Key", value: "" },
+            { name: "", value: "abc" },
+          ],
+          validateResponse: false,
+        },
+      });
+      expect(result.healthCheck.headers).toEqual([{ name: "X-Key", value: "" }]);
+    });
+
     it("should reject validateResponse true without response field", () => {
       const result = HTTP.Device.healthCheckZ.safeParse({
         method: "GET",
@@ -656,9 +696,10 @@ describe("HTTP Device Properties", () => {
       expect(result.success).toBe(true);
     });
 
-    it("should default a missing header name to empty", () => {
-      const result = HTTP.Device.headersZ.parse([{ value: "text/html" }]);
-      expect(result).toEqual([{ name: "", value: "text/html" }]);
+    it("should reject a header with no name", () => {
+      expect(HTTP.Device.headersZ.safeParse([{ value: "text/html" }]).success).toBe(
+        false,
+      );
     });
 
     it("should default a missing header value to empty", () => {
@@ -675,9 +716,8 @@ describe("HTTP Device Properties", () => {
       expect(result.success).toBe(true);
     });
 
-    it("should default a missing parameter to empty", () => {
-      const result = HTTP.Device.queryParamsZ.parse([{ value: "10" }]);
-      expect(result).toEqual([{ parameter: "", value: "10" }]);
+    it("should reject a query parameter with no name", () => {
+      expect(HTTP.Device.queryParamsZ.safeParse([{ value: "10" }]).success).toBe(false);
     });
 
     it("should default a missing value to empty", () => {
@@ -708,7 +748,9 @@ describe("HTTP Device Properties", () => {
         { name: "Accept", value: "text/plain" },
         { name: "Accept", value: "application/json" },
       ]);
-      expect(result.success).toBe(false);
+      expect(result.error?.issues).toMatchObject([
+        { message: 'Duplicate header "Accept"', path: [1, "name"] },
+      ]);
     });
 
     it("should accept an empty array", () => {
@@ -716,12 +758,20 @@ describe("HTTP Device Properties", () => {
       expect(result).toEqual([]);
     });
 
-    it("should skip duplicate check for empty name", () => {
+    it("should reject an empty header name", () => {
+      const result = HTTP.Device.headersZ.safeParse([{ name: "", value: "a" }]);
+      expect(result.success).toBe(false);
+    });
+
+    it("should report only the required name of each blank header", () => {
       const result = HTTP.Device.headersZ.safeParse([
         { name: "", value: "a" },
         { name: "", value: "b" },
       ]);
-      expect(result.success).toBe(true);
+      expect(result.error?.issues).toMatchObject([
+        { message: "Name is required", path: [0, "name"] },
+        { message: "Name is required", path: [1, "name"] },
+      ]);
     });
   });
 
@@ -744,7 +794,9 @@ describe("HTTP Device Properties", () => {
         { parameter: "limit", value: "10" },
         { parameter: "limit", value: "20" },
       ]);
-      expect(result.success).toBe(false);
+      expect(result.error?.issues).toMatchObject([
+        { message: 'Duplicate query parameter "limit"', path: [1, "parameter"] },
+      ]);
     });
 
     it("should accept an empty array", () => {
@@ -752,34 +804,22 @@ describe("HTTP Device Properties", () => {
       expect(result).toEqual([]);
     });
 
-    it("should skip duplicate check for empty parameter", () => {
+    it("should reject an empty parameter name", () => {
+      const result = HTTP.Device.queryParamsZ.safeParse([
+        { parameter: "", value: "a" },
+      ]);
+      expect(result.success).toBe(false);
+    });
+
+    it("should report only the required name of each blank parameter", () => {
       const result = HTTP.Device.queryParamsZ.safeParse([
         { parameter: "", value: "a" },
         { parameter: "", value: "b" },
       ]);
-      expect(result.success).toBe(true);
-    });
-  });
-
-  describe("checkDuplicateKeys", () => {
-    it("should add an issue for duplicate keys", () => {
-      const issues: unknown[] = [];
-      const value = [{ name: "a" }, { name: "a" }];
-      HTTP.Device.checkDuplicateKeys("name", "header")({ value, issues });
-      expect(issues).toHaveLength(1);
-    });
-
-    it("should not add issues when keys are unique", () => {
-      const issues: unknown[] = [];
-      const value = [{ name: "a" }, { name: "b" }];
-      HTTP.Device.checkDuplicateKeys("name", "header")({ value, issues });
-      expect(issues).toHaveLength(0);
-    });
-
-    it("should handle undefined value", () => {
-      const issues: unknown[] = [];
-      HTTP.Device.checkDuplicateKeys("name", "header")({ value: undefined, issues });
-      expect(issues).toHaveLength(0);
+      expect(result.error?.issues).toMatchObject([
+        { message: "Parameter is required", path: [0, "parameter"] },
+        { message: "Parameter is required", path: [1, "parameter"] },
+      ]);
     });
   });
 });

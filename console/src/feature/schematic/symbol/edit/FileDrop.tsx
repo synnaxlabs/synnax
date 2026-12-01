@@ -9,12 +9,13 @@
 
 import "@/feature/schematic/symbol/edit/Edit.css";
 
+import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { caseconv } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
+import { strings } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
 import { FS } from "@/platform/fs";
@@ -41,7 +42,7 @@ export const FileDrop = ({
       addStatus({
         variant: "error",
         name,
-        message: "Failed to load symbol",
+        message: "Failed to read file",
         description: "The file is not an SVG.",
       });
       return;
@@ -51,10 +52,10 @@ export const FileDrop = ({
         const contents = await read();
         const nameWithoutExt = name.replace(/\.svg$/i, "");
         const properName =
-          nameWithoutExt === "" ? undefined : caseconv.toProperNoun(nameWithoutExt);
+          nameWithoutExt === "" ? undefined : strings.toProperNoun(nameWithoutExt);
         onContentsChange(contents, properName);
       },
-      { message: "Failed to load symbol", name },
+      { message: "Failed to read file", name },
     );
   };
 
@@ -88,7 +89,6 @@ export const FileDrop = ({
         enabled && CSS.M("enabled"),
       )}
       onDrop={handleDrop}
-      onClick={enabled ? handleFileSelect : undefined}
       {...rest}
     >
       {enabled && (
@@ -98,12 +98,27 @@ export const FileDrop = ({
           center
           className={CSS.B("schematic-file-drop-overlay")}
         >
-          <Text.Text level="h1" color={9}>
-            <Icon.Import />
-          </Text.Text>
-          <Text.Text level="p" color={9}>
-            Click to select an SVG file or drag and drop it here
-          </Text.Text>
+          <Flex.Box
+            y
+            align="center"
+            gap="large"
+            className={CSS.BE("file-drop", "card")}
+          >
+            <Icon.Tile size="huge">
+              <Icon.Import />
+            </Icon.Tile>
+            <Flex.Box y align="center" gap="small">
+              <Text.Text level="h4" weight={500}>
+                Add a drawing
+              </Text.Text>
+              <Text.Text level="small" color={9}>
+                Drop an SVG file here, or choose one from your computer.
+              </Text.Text>
+            </Flex.Box>
+            <Button.Button variant="outlined" size="small" onClick={handleFileSelect}>
+              Select file
+            </Button.Button>
+          </Flex.Box>
         </Flex.Box>
       )}
       {children}

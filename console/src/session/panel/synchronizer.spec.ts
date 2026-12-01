@@ -19,17 +19,13 @@ import {
 import { Drift } from "@synnaxlabs/drift";
 import { Status } from "@synnaxlabs/lyra/status";
 import { uuid } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, waitFor } from "@testing-library/react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { Session } from "@/session";
 import { pickSynchronizer } from "@/session/synchronizer/testutil";
-import {
-  createTestStore,
-  renderHookWithConsole,
-  type TestStore,
-  uniqueName,
-} from "@/testutil";
+import { createTestStore, renderHookWithConsole, type TestStore } from "@/testutil";
 
 const client = createTestClient();
 
@@ -307,6 +303,31 @@ describe("reconcile panel order and selection", () => {
     await waitFor(() => expect(selectedPanel(store)).toEqual(panB.key));
   });
 
+  it("drops a repair whose client closes while it runs", async () => {
+    const [projA, projB] = [await createProject(), await createProject()];
+    const panA = await createProjectPanel(projA.key);
+    await createProjectPanel(projB.key);
+    const store = await createStoreWithProject(projA.key, panA.key);
+    const closing = createTestClient();
+    await renderHookWithConsole(
+      () =>
+        Session.Synchronizer.use(
+          pickSynchronizer(
+            Session.Panel.WINDOW_SYNCHRONIZERS,
+            "reconcile panel order and selection",
+          ),
+        ),
+      { client: closing, store },
+    );
+    await waitFor(() => expect(stripOrder(store)).toEqual([panA.key]));
+    await act(async () => {
+      store.dispatch(Session.Project.select(projB.key));
+      await closing.close();
+      await client.panels.retrieve({ projects: [projB.key] });
+    });
+    expect(selectedPanel(store)).toEqual(panA.key);
+  });
+
   // The membership answer arrives in UUID order, so the keys are minted sorted
   // and named in the opposite order: a name-sorted result cannot pass by luck.
   const opposedPanels = async (
@@ -349,8 +370,6 @@ describe("reconcile panel order and selection", () => {
     const me = (await client.users.current.retrieve()).key;
     const role = await createEmptyRole(client);
     const other = await client.users.create({
-      username: uuid.create(),
-      password: "test",
       name: "other",
       role: role.key,
     });
@@ -418,8 +437,11 @@ describe("reconcile panel order and selection", () => {
     await waitFor(() =>
       expect(stripOrder(store)).toEqual([alpha.key, mike.key, zulu.key]),
     );
-    await expect(client.panels.retrieve({ key: draft.key })).rejects.toThrow(
-      NotFoundError,
+    await waitFor(
+      async () =>
+        await expect(client.panels.retrieve({ key: draft.key })).rejects.toThrow(
+          NotFoundError,
+        ),
     );
   });
 
@@ -476,7 +498,7 @@ describe("reconcile panel order and selection", () => {
   it("keeps an emptied draft and deletes it once when the Core rejects it", async () => {
     const proj = await createProject();
     const editor = await createTestClientWithPolicy(client, {
-      name: "edit panels without delete",
+      name: "edit panels without group access",
       objects: [
         panel.TYPE_RESOURCE_ID,
         project.TYPE_RESOURCE_ID,
@@ -486,10 +508,16 @@ describe("reconcile panel order and selection", () => {
     });
     const editorKey = (await editor.users.current.retrieve()).key;
     const tab = uuid.create();
+    // The editor cannot update the group, so the Core refuses to take the draft out.
+    const grp = await client.groups.create({
+      parent: project.resourceID(proj.key),
+      name: uniqueName("group"),
+    });
     const draft = await client.panels.create({
       name: uniqueName("draft"),
       owner: editorKey,
       project: proj.key,
+      group: grp.key,
       root: leaf(tab),
     });
     const store = await createStoreWithProject(proj.key, draft.key);

@@ -28,14 +28,13 @@ func NewTrackedWriteCloser(f fs.File) (TrackedWriteCloser, error) {
 	if err != nil {
 		return nil, err
 	}
-	offset := info.Size()
-	return &trackedWriteCloser{File: f, offset: offset}, err
+	return &trackedWriteCloser{File: f, offset: info.Size()}, nil
 }
 
 // Reset resets the tracked writer to the end of the file, setting Len() to zero and
 // offset to the current end of the file.
 func (o *trackedWriteCloser) Reset() {
-	o.offset = o.offset + o.len
+	o.offset += o.len
 	o.len = 0
 }
 

@@ -109,12 +109,12 @@ var _ = Describe("Factory", func() {
 			})).Error().To(MatchError(ContainSubstring("status")))
 		})
 
-		It("Should use the default event sender when Sender is nil", func() {
+		It("Should fail when Sender is nil", func() {
 			Expect(pd.NewFactory(pd.FactoryConfig{
 				DB:     db,
 				Status: statusSvc,
 				Secret: secretSvc,
-			})).ToNot(BeNil())
+			})).Error().To(MatchError(ContainSubstring("sender")))
 		})
 	})
 
@@ -225,19 +225,19 @@ var _ = Describe("Factory", func() {
 					Expect(statusSvc.NewRetrieve[task.StatusDetails]().
 						Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
 						Entry(&stat).Exec(ctx, db)).To(MatchError(query.ErrNotFound))
-					Expect(tsk.Stop(true)).To(Succeed())
+					Expect(tsk.Stop()).To(Succeed())
 				},
 				Entry("driven by a start command", "cmd-1"),
 				Entry("at boot", driver.NoCommand),
 			)
 
-			It("Should configure and auto-start a task", func(ctx context.Context) {
+			It("Should auto-start a task at boot", func(ctx context.Context) {
 				t := storeTask(ctx, "PagerDuty Test", pd.TaskConfig{
 					AutoStart:  true,
 					RoutingKey: &routingKey,
 					Alerts:     []pd.Alert{{Status: "test-status"}},
 				})
-				tsk := MustSucceed(factory.ConfigureTask(ctx, t, "cmd-1"))
+				tsk := MustSucceed(factory.ConfigureTask(ctx, t, driver.NoCommand))
 				Expect(tsk).ToNot(BeNil())
 				var stat task.Status
 				Expect(statusSvc.NewRetrieve[task.StatusDetails]().
@@ -246,10 +246,26 @@ var _ = Describe("Factory", func() {
 				Expect(stat.Variant).To(BeEquivalentTo("success"))
 				Expect(stat.Message).To(Equal("Started task"))
 				Expect(stat.Details.Running).To(BeTrue())
-				Expect(tsk.Stop(true)).To(Succeed())
+				Expect(tsk.Stop()).To(Succeed())
 			})
 
-			It("Should answer the start command when an auto-start fails",
+			It("Should leave the start to the start command of a deploy",
+				func(ctx context.Context) {
+					t := storeTask(ctx, "PagerDuty Test", pd.TaskConfig{
+						AutoStart:  true,
+						RoutingKey: &routingKey,
+						Alerts:     []pd.Alert{{Status: "test-status"}},
+					})
+					tsk := MustSucceed(factory.ConfigureTask(ctx, t, "cmd-1"))
+					Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+						Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
+						Entry(&task.Status{}).
+						Exec(ctx, db)).To(MatchError(query.ErrNotFound))
+					Expect(tsk.Stop()).To(Succeed())
+				},
+			)
+
+			It("Should report an auto-start that fails at boot",
 				func(ctx context.Context) {
 					short := createRoutingKey(ctx, "tooshort")
 					t := storeTask(ctx, "PagerDuty Test", pd.TaskConfig{
@@ -257,7 +273,7 @@ var _ = Describe("Factory", func() {
 						RoutingKey: &short,
 						Alerts:     []pd.Alert{{Status: "test-status"}},
 					})
-					Expect(factory.ConfigureTask(ctx, t, "cmd-1")).Error().
+					Expect(factory.ConfigureTask(ctx, t, driver.NoCommand)).Error().
 						To(MatchError(ContainSubstring(
 							"routing_key: must be exactly 32 characters",
 						)))
@@ -267,12 +283,11 @@ var _ = Describe("Factory", func() {
 						Entry(&stat).Exec(ctx, db)).To(Succeed())
 					Expect(stat.Variant).To(BeEquivalentTo("error"))
 					Expect(stat.Message).To(Equal("Failed to start task"))
-					Expect(stat.Details.Cmd).To(Equal("cmd-1"))
 					Expect(stat.Details.Running).To(BeFalse())
 				},
 			)
 
-			It("Should not write a status for an invalid config at boot",
+			It("Should write an error status for an invalid config at boot",
 				func(ctx context.Context) {
 					cfg := encodeConfig(pd.TaskConfig{
 						Alerts: []pd.Alert{{Status: "test-status"}},
@@ -286,7 +301,9 @@ var _ = Describe("Factory", func() {
 					var stat task.Status
 					Expect(statusSvc.NewRetrieve[task.StatusDetails]().
 						Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
-						Entry(&stat).Exec(ctx, db)).To(MatchError(query.ErrNotFound))
+						Entry(&stat).Exec(ctx, db)).To(Succeed())
+					Expect(stat.Variant).To(BeEquivalentTo("error"))
+					Expect(stat.Message).To(Equal("Failed to configure task"))
 				},
 			)
 
@@ -328,7 +345,7 @@ var _ = Describe("Factory", func() {
 					Expect(stat.Variant).To(BeEquivalentTo("success"))
 					Expect(stat.Message).To(Equal("Started task"))
 					Expect(stat.Details.Running).To(BeTrue())
-					Expect(tsk.Stop(true)).To(Succeed())
+					Expect(tsk.Stop()).To(Succeed())
 				},
 			)
 		})

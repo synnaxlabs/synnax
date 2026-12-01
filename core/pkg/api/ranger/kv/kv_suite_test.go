@@ -28,11 +28,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPIKV(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API KV Suite", SuiteConfig())
 }
 
@@ -41,18 +43,18 @@ var _ = ShouldNotLeakGoroutinesPerSpec()
 var (
 	db  *gorp.DB
 	svc *service.Layer
-	// set, dispatch, del, and get run their routes as the API layer binds them.
-	set      freighter.UnaryHandler[apikv.SetRequest, struct{}]
+	// The handlers run their routes as the API layer binds them.
+	create   freighter.UnaryHandler[apikv.CreateRequest, apikv.CreateResponse]
+	retrieve freighter.UnaryHandler[apikv.RetrieveRequest, apikv.RetrieveResponse]
 	dispatch freighter.UnaryHandler[apikv.DispatchRequest, struct{}]
 	del      freighter.UnaryHandler[apikv.DeleteRequest, struct{}]
-	get      freighter.UnaryHandler[apikv.GetRequest, apikv.GetResponse]
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	svc = MustOpen(svctestutil.OpenLayer(ctx, node))
+	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 	apiSvc := MustSucceed(apikv.NewService(apikv.ServiceConfig{
 		KV: svc.KV,
 	}))
@@ -61,10 +63,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		RBAC: svc.RBAC,
 		Held: apiauth.HeldTables(),
 	}))
-	set = bind.Write(binder, apiSvc.Set)
+	create = bind.Write(binder, apiSvc.Create)
+	retrieve = bind.Read(binder, apiSvc.Retrieve)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	del = bind.Write(binder, apiSvc.Delete)
-	get = bind.Read(binder, apiSvc.Get)
 })
 
 // createUser creates a user that can do nothing.

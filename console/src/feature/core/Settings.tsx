@@ -13,21 +13,23 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Synnax } from "@synnaxlabs/pluto";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import { Connection } from "@/platform/connection";
 import { CSS } from "@/platform/css";
+import { Page } from "@/platform/page";
 import { Settings as PlatformSettings } from "@/platform/settings";
 import { Session } from "@/session";
 
 /** The connected Core: its address, connection status, and version. */
 export const Settings = (): ReactElement | null => {
-  const { variant, details } = Synnax.useConnectionStatus();
+  const status = Synnax.useConnectionStatus();
+  const { variant, details } = status;
   const core = Session.Core.useSelectSelected();
   if (core == null) return null;
   const address = `${core.host}:${core.port}`;
   return (
-    <PlatformSettings.Card title="Core">
+    <Page.Card title="Core">
       <PlatformSettings.Entry label="Address">
         <Flex.Box x align="center" gap="small">
           <Text.Text color={10} className={CSS.BE("core-settings", "value")}>
@@ -42,7 +44,7 @@ export const Settings = (): ReactElement | null => {
         </Flex.Box>
       </PlatformSettings.Entry>
       <PlatformSettings.Entry label="Status">
-        <Text.Text status={variant}>{Connection.STATUS_LABELS[variant]}</Text.Text>
+        <Text.Text status={variant}>{Connection.label(status)}</Text.Text>
       </PlatformSettings.Entry>
       {details.nodeVersion != null && (
         <PlatformSettings.Entry label="Version">
@@ -51,6 +53,6 @@ export const Settings = (): ReactElement | null => {
           </Text.Text>
         </PlatformSettings.Entry>
       )}
-    </PlatformSettings.Card>
+    </Page.Card>
   );
 };

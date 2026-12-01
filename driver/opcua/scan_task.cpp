@@ -48,8 +48,8 @@ std::string failure_message(
     if (err.matches(errors::SERVER_CERTIFICATE_TIME_INVALID))
         return "Server certificate expired";
     if (err.matches(errors::CLIENT_CERTIFICATE_REJECTED))
-        return cfg.uses_files() ? "Server rejected the client certificate"
-                                : "Server rejected the Driver certificate";
+        return cfg.uses_client_certificate() ? "Server rejected the client certificate"
+                                             : "Server rejected the Driver certificate";
     if (err.matches(errors::CLIENT_CERTIFICATE_INVALID))
         return "Failed to read client certificate";
     if (err.matches(errors::DRIVER_CERTIFICATE_FAILED))
@@ -64,6 +64,38 @@ bool server_answered(const x::errors::Error &err) {
            err.matches(errors::SERVER_CERTIFICATE_UNTRUSTED) ||
            err.matches(errors::SERVER_CERTIFICATE_TIME_INVALID) ||
            err.matches(errors::CLIENT_CERTIFICATE_REJECTED);
+}
+
+/// @brief reads the password and certificates of a connection that a command sends.
+/// Only a grant may give the password, the client certificate, or the login
+/// certificate, so a command cannot send a saved credential to a server of its choice.
+x::errors::Error read_sent_items(
+    connection::Config &cfg,
+    const secret::Reader &reader,
+    const std::optional<synnax::secret::Grant> &grant
+) {
+    if (!grant.has_value()) {
+        if (!cfg.password_secret.is_nil())
+            return x::errors::Error(
+                x::errors::VALIDATION,
+                "The command sends a connection with a password, so it must carry a "
+                "grant."
+            );
+        if (cfg.uses_client_certificate())
+            return x::errors::Error(
+                x::errors::VALIDATION,
+                "The command sends a connection with a client certificate, so it must "
+                "carry a grant."
+            );
+        if (!cfg.login_certificate_item.is_nil())
+            return x::errors::Error(
+                x::errors::VALIDATION,
+                "The command sends a connection with a login certificate, so it must "
+                "carry a grant."
+            );
+    }
+    if (const auto err = connection::read_password(cfg, reader, grant)) return err;
+    return connection::read_certificates(cfg, reader, grant);
 }
 
 /// @returns an error status for the reply to cmd, which each handler fills in.
@@ -87,12 +119,15 @@ Scanner::Scanner(
     std::shared_ptr<task::Context> ctx,
     synnax::task::Task task,
     std::shared_ptr<connection::Pool> conn_pool,
-    std::shared_ptr<certificate::Store> store
+    std::shared_ptr<certificate::Store> store,
+    std::shared_ptr<secret::Reader> reader
 ):
     ctx(std::move(ctx)),
     task(std::move(task)),
     conn_pool(std::move(conn_pool)),
-    store(std::move(store)) {}
+    store(std::move(store)),
+    reader(std::move(reader)),
+    records(this->store, this->ctx->client, this->task.rack) {}
 
 common::ScannerConfig Scanner::config() const {
     return common::ScannerConfig{
@@ -108,6 +143,7 @@ Scanner::scan(const common::ScannerContext &scan_ctx) {
     for (const auto &dev: *scan_ctx.devices | std::views::values)
         devices.push_back(dev);
     const auto renew_err = this->renew_certificate(devices);
+    const auto records_err = this->records.sync(this->ctx->rack_name());
     for (auto &dev: devices)
         if (const auto err = this->check_device_health(dev); err)
             LOG(WARNING) << SCAN_LOG_PREFIX << "health check failed for " << dev.name
@@ -117,7 +153,16 @@ Scanner::scan(const common::ScannerContext &scan_ctx) {
             devices,
             x::errors::Error(
                 common::PARTIAL_SCAN_ERROR,
-                "Failed to renew the Driver certificate: " + renew_err.data
+                "Failed to renew the Driver certificate: " + renew_err.data()
+            )
+        };
+    if (records_err)
+        return {
+            devices,
+            x::errors::Error(
+                common::PARTIAL_SCAN_ERROR,
+                "Failed to save the Driver certificate in the Core: " +
+                    records_err.data()
             )
         };
     return {devices, x::errors::NIL};
@@ -128,20 +173,36 @@ bool Scanner::exec(
     const synnax::task::Task &,
     const std::shared_ptr<task::Context> &
 ) {
+    auto [grant, err] = this->reader->spend(cmd);
+    if (err) {
+        auto status = command_status(this->task, cmd);
+        status.message = "Failed to spend grant";
+        status.description = err.data();
+        ctx->set_status(status);
+        return true;
+    }
+    if (!grant.has_value()) return this->run(cmd, std::nullopt);
+    return this->run(grant->command, grant);
+}
+
+bool Scanner::run(
+    const synnax::task::Command &cmd,
+    const std::optional<synnax::secret::Grant> &grant
+) const {
     if (cmd.type == BROWSE_CMD_TYPE) {
-        this->browse_nodes(cmd);
+        this->browse_nodes(cmd, grant);
         return true;
     }
     if (cmd.type == BROWSE_VARIABLES_CMD_TYPE) {
-        this->browse_variables(cmd);
+        this->browse_variables(cmd, grant);
         return true;
     }
     if (cmd.type == READ_NODE_CMD_TYPE) {
-        this->read_node(cmd);
+        this->read_node(cmd, grant);
         return true;
     }
     if (cmd.type == TEST_CONNECTION_CMD_TYPE) {
-        this->test_connection(cmd);
+        this->test_connection(cmd, grant);
         return true;
     }
     if (cmd.type == GET_ENDPOINTS_CMD_TYPE) {
@@ -179,7 +240,23 @@ x::errors::Error Scanner::check_device_health(synnax::device::Device &dev) {
         dev.status = status;
         return parser.error();
     }
-    const auto &cfg = props.connection;
+    auto cfg = props.connection;
+    if (const auto err = connection::read_password(cfg, *this->reader)) {
+        status.variant = synnax::status::VARIANT_WARNING;
+        status.message = "Failed to read password";
+        status.description = err.data();
+        status.details.connected = false;
+        dev.status = status;
+        return err;
+    }
+    if (const auto err = connection::read_certificates(cfg, *this->reader)) {
+        status.variant = synnax::status::VARIANT_WARNING;
+        status.message = failure_message(err, cfg, "Failed to read certificate");
+        status.description = err.data();
+        status.details.connected = false;
+        dev.status = status;
+        return err;
+    }
     const auto previous = this->checked[dev.key];
     const bool pin = cfg.secured() && !cfg.certificate_validation_disabled &&
                      !cfg.server_certificate.has_value();
@@ -192,7 +269,7 @@ x::errors::Error Scanner::check_device_health(synnax::device::Device &dev) {
             status.variant = conn_err.matches(errors::SECURITY)
                                ? synnax::status::VARIANT_ERROR
                                : synnax::status::VARIANT_WARNING;
-            status.description = conn_err.data;
+            status.description = conn_err.data();
             status.details.connected = server_answered(conn_err);
             dev.status = status;
             return x::errors::NIL;
@@ -201,7 +278,20 @@ x::errors::Error Scanner::check_device_health(synnax::device::Device &dev) {
             if (const auto cert = connection::server_certificate(conn.get())) {
                 LOG(INFO) << SCAN_LOG_PREFIX << "trusting server certificate "
                           << cert->thumbprint() << " for " << dev.name;
-                dev.properties["connection"]["server_certificate"] = cert->pem();
+                synnax::certificate::Certificate
+                    pinned = synnax::certificate::StoredCertificate{};
+                auto &stored = std::get<synnax::certificate::StoredCertificate>(pinned);
+                stored.name = dev.name + " server certificate";
+                stored.pem = cert->pem();
+                if (const auto err = this->ctx->client->certificates.create(pinned)) {
+                    status.variant = synnax::status::VARIANT_WARNING;
+                    status.message = "Failed to save server certificate";
+                    status.description = err.data();
+                    dev.status = status;
+                    return err;
+                }
+                dev.properties["connection"]["server_certificate"] = stored.key
+                                                                         .to_string();
             }
     } else
         this->checked[dev.key] = x::telem::TimeStamp::now();
@@ -251,14 +341,19 @@ Scanner::renew_certificate(const std::vector<synnax::device::Device> &devices) {
         const auto parser = x::json::Parser(dev.properties);
         const auto props = device::Properties(parser);
         if (parser.error() || !props.connection.secured() ||
-            props.connection.uses_files())
+            props.connection.uses_client_certificate())
             continue;
+        auto cfg = props.connection;
+        if (connection::read_password(cfg, *this->reader) ||
+            connection::read_certificates(cfg, *this->reader)) {
+            all_accepted = false;
+            continue;
+        }
         const connection::Security sec{
             .identity = next,
             .first_certificate_trusted = true,
         };
-        const auto err = connection::connect(props.connection, sec, SCAN_LOG_PREFIX)
-                             .second;
+        const auto err = connection::connect(cfg, sec, SCAN_LOG_PREFIX).second;
         if (err && !err.matches(errors::CLIENT_CERTIFICATE_REJECTED)) {
             all_accepted = false;
             continue;
@@ -286,12 +381,14 @@ void Scanner::certificates(
     if (err) {
         status.message = regenerate ? "Failed to regenerate the Driver certificate"
                                     : "Failed to load the Driver certificate";
-        status.description = err.data;
+        status.description = err.data();
         ctx->set_status(status);
         return;
     }
-    x::json::json data = {{"current", current.certificate.info().to_json()}};
-    if (next.has_value()) data["next"] = next->certificate.info().to_json();
+    x::json::json data = {
+        {"current", certificate::info(current.certificate).to_json()}
+    };
+    if (next.has_value()) data["next"] = certificate::info(next->certificate).to_json();
     status.variant = synnax::status::VARIANT_SUCCESS;
     status.message = regenerate ? "Regenerated the Driver certificate"
                                 : "Retrieved the Driver certificate";
@@ -314,7 +411,7 @@ std::optional<T> scalar(const UA_DataValue &result, const UA_DataType &type) {
 
 /// @brief the data type of a variable and whether it holds an array.
 struct VariableType {
-    x::telem::DataType data_type = x::telem::UNKNOWN_T;
+    std::optional<x::telem::DataType> data_type;
     bool is_array = false;
 };
 
@@ -333,9 +430,9 @@ std::pair<VariableType, bool> variable_type(
     const auto rank = scalar<UA_Int32>(value_rank, UA_TYPES[UA_TYPES_INT32]);
     const bool rank_known = rank.has_value() && *rank >= UA_VALUERANK_SCALAR;
     type.is_array = rank_known && *rank != UA_VALUERANK_SCALAR;
-    const bool declared = type.data_type != x::telem::UNKNOWN_T && rank_known;
+    const bool declared = type.data_type.has_value() && rank_known;
     if (value == nullptr || !value->hasValue) return {type, declared};
-    if (type.data_type == x::telem::UNKNOWN_T)
+    if (!type.data_type.has_value())
         type.data_type = telem::to_data_type(value->value.type);
     if (!rank_known) type.is_array = !UA_Variant_isScalar(&value->value);
     return {type, declared};
@@ -547,7 +644,7 @@ std::pair<Search, x::errors::Error> find_variables(
             if (const auto &browse_err = results[i].err) {
                 search.skipped.emplace_back(
                     browse_err,
-                    objects[head + i].node.to_string() + ": " + browse_err.data
+                    objects[head + i].node.to_string() + ": " + browse_err.data()
                 );
                 continue;
             }
@@ -591,13 +688,16 @@ std::optional<std::string> date_text(const UA_DateTime time) {
 
 /// @returns the name of the data type, reading its BrowseName when the client does not
 /// know it.
-std::pair<std::string, x::errors::Error>
-type_name(const connection::Pool::Connection &conn, const UA_NodeId &data_type) {
+std::pair<std::string, x::errors::Error> type_name(
+    const connection::Pool::Connection &conn,
+    const UA_NodeId &data_type,
+    const std::chrono::steady_clock::time_point deadline
+) {
     if (const auto *type = UA_findDataType(&data_type))
         return {type->typeName, x::errors::NIL};
     types::ReadRequestBuilder req;
     req.add_node(data_type, UA_ATTRIBUTEID_BROWSENAME);
-    auto [res, err] = conn.read(req.build());
+    auto [res, err] = conn.read(req.build(), deadline);
     if (err) return {"", err};
     const auto name = scalar<UA_QualifiedName>(
         res.get().results[0],
@@ -609,11 +709,13 @@ type_name(const connection::Pool::Connection &conn, const UA_NodeId &data_type) 
 
 /// @returns the attributes and current value of a node as the reply to a read node
 /// command. A field reads a member of the structure value of the node.
-/// @returns x::errors::VALIDATION if field does not name a member of the node's value.
+/// @returns x::errors::VALIDATION if field does not name a member of the node's value,
+/// or errors::DEADLINE_EXCEEDED if deadline stops the reads.
 std::pair<x::json::json, x::errors::Error> read_details(
     const connection::Pool::Connection &conn,
     const UA_NodeId &id,
-    const structure::Path &field
+    const structure::Path &field,
+    const std::chrono::steady_clock::time_point deadline
 ) {
     constexpr std::array attributes{
         UA_ATTRIBUTEID_NODECLASS,
@@ -633,7 +735,7 @@ std::pair<x::json::json, x::errors::Error> read_details(
         req.add_node(id, attribute);
     auto raw_req = req.build();
     raw_req.timestampsToReturn = UA_TIMESTAMPSTORETURN_BOTH;
-    auto [res, read_err] = conn.read(raw_req);
+    auto [res, read_err] = conn.read(raw_req, deadline);
     if (read_err) return {{}, read_err};
     const auto *r = res.get().results;
     if (const auto node_err = errors::parse(r[0].status)) return {{}, node_err};
@@ -660,7 +762,7 @@ std::pair<x::json::json, x::errors::Error> read_details(
         const auto type_id = scalar<UA_NodeId>(r[4], UA_TYPES[UA_TYPES_NODEID]);
         const auto rank = scalar<UA_Int32>(r[5], UA_TYPES[UA_TYPES_INT32]);
         if (type_id.has_value()) {
-            auto [type_text, name_err] = type_name(conn, *type_id);
+            auto [type_text, name_err] = type_name(conn, *type_id, deadline);
             if (name_err) return {{}, name_err};
             out["type_name"] = type_text;
         }
@@ -695,7 +797,11 @@ std::pair<x::json::json, x::errors::Error> read_details(
             (!field.empty() ||
              (value.value.type != nullptr &&
               value.value.type->typeKind == UA_DATATYPEKIND_EXTENSIONOBJECT))) {
-            auto [read_types, types_err] = structure::Types::read(conn, {*type_id});
+            auto [read_types, types_err] = structure::Types::read(
+                conn,
+                {*type_id},
+                deadline
+            );
             if (types_err) return {{}, types_err};
             types = std::move(read_types);
         }
@@ -739,11 +845,25 @@ std::pair<x::json::json, x::errors::Error> read_details(
 }
 }
 
+std::pair<connection::Config, x::errors::Error> Scanner::connection_of(
+    const ScanCommandArgs &args,
+    const std::optional<synnax::secret::Grant> &grant
+) const {
+    if (!args.device.empty())
+        return device::read_connection(*this->ctx->client, *this->reader, args.device);
+    auto cfg = args.connection;
+    auto err = read_sent_items(cfg, *this->reader, grant);
+    return {std::move(cfg), err};
+}
+
 std::optional<std::pair<connection::Pool::Connection, UA_NodeId>> Scanner::target(
     const x::json::Parser &parser,
     const ScanCommandArgs &args,
+    const std::optional<synnax::secret::Grant> &grant,
     synnax::task::Status &status,
-    const std::string &failure
+    const std::string &failure,
+    const std::function<
+        std::chrono::steady_clock::time_point(const connection::Config &)> &deadline_of
 ) const {
     if (!parser.ok()) {
         status.message = "Failed to parse scan command";
@@ -752,10 +872,18 @@ std::optional<std::pair<connection::Pool::Connection, UA_NodeId>> Scanner::targe
         ctx->set_status(status);
         return std::nullopt;
     }
-    auto [connection, err] = conn_pool->acquire(args.connection, SCAN_LOG_PREFIX);
+    auto [cfg, cfg_err] = this->connection_of(args, grant);
+    if (cfg_err) {
+        status.message = "Failed to connect to server";
+        status.description = cfg_err.data();
+        ctx->set_status(status);
+        return std::nullopt;
+    }
+    const auto deadline = deadline_of(cfg);
+    auto [connection, err] = conn_pool->acquire(cfg, SCAN_LOG_PREFIX, deadline);
     if (err) {
         status.message = "Failed to connect to server";
-        status.description = err.data;
+        status.description = err.data();
         ctx->set_status(status);
         return std::nullopt;
     }
@@ -763,11 +891,11 @@ std::optional<std::pair<connection::Pool::Connection, UA_NodeId>> Scanner::targe
     // index, which a restart can move.
     types::ReadRequestBuilder ns_req;
     ns_req.add_node(UA_NODEID_NUMERIC(0, UA_NS0ID_SERVER_NAMESPACEARRAY));
-    auto [ns_res, ns_err] = connection.read(ns_req.build());
+    auto [ns_res, ns_err] = connection.read(ns_req.build(), deadline);
     if (!ns_err) ns_err = connection.update_namespaces(ns_res.get().results[0]).second;
     if (ns_err) {
         status.message = failure;
-        status.description = ns_err.data;
+        status.description = ns_err.data();
         ctx->set_status(status);
         return std::nullopt;
     }
@@ -782,12 +910,22 @@ std::optional<std::pair<connection::Pool::Connection, UA_NodeId>> Scanner::targe
     return std::pair{std::move(connection), node.value()};
 }
 
-void Scanner::browse_nodes(const synnax::task::Command &cmd) const {
+void Scanner::browse_nodes(
+    const synnax::task::Command &cmd,
+    const std::optional<synnax::secret::Grant> &grant
+) const {
     const auto deadline = std::chrono::steady_clock::now() + BROWSE_DEADLINE;
     x::json::Parser parser(cmd.args);
     const ScanCommandArgs args(parser);
     auto status = command_status(this->task, cmd);
-    auto target = this->target(parser, args, status, "Failed to browse nodes");
+    auto target = this->target(
+        parser,
+        args,
+        grant,
+        status,
+        "Failed to browse nodes",
+        [deadline](const connection::Config &) { return deadline; }
+    );
     if (!target.has_value()) return;
     auto &[connection, start] = *target;
 
@@ -821,7 +959,7 @@ void Scanner::browse_nodes(const synnax::task::Command &cmd) const {
     }
     if (err) {
         status.message = "Failed to browse nodes";
-        status.description = err.data;
+        status.description = err.data();
         ctx->set_status(status);
         return;
     }
@@ -834,18 +972,28 @@ void Scanner::browse_nodes(const synnax::task::Command &cmd) const {
     if (members_err) {
         status.message = "Failed to list structure members";
         status.variant = synnax::status::VARIANT_WARNING;
-        status.description = members_err.data;
+        status.description = members_err.data();
     }
     status.details.data = {{"channels", channels}, {"truncated", truncated}};
     ctx->set_status(status);
 }
 
-void Scanner::browse_variables(const synnax::task::Command &cmd) const {
+void Scanner::browse_variables(
+    const synnax::task::Command &cmd,
+    const std::optional<synnax::secret::Grant> &grant
+) const {
     const auto deadline = std::chrono::steady_clock::now() + SEARCH_DEADLINE;
     x::json::Parser parser(cmd.args);
     const ScanCommandArgs args(parser);
     auto status = command_status(this->task, cmd);
-    auto target = this->target(parser, args, status, "Failed to find variables");
+    auto target = this->target(
+        parser,
+        args,
+        grant,
+        status,
+        "Failed to find variables",
+        [deadline](const connection::Config &) { return deadline; }
+    );
     if (!target.has_value()) return;
     auto &[connection, start] = *target;
     auto [search, search_err] = find_variables(connection, start, deadline);
@@ -858,13 +1006,13 @@ void Scanner::browse_variables(const synnax::task::Command &cmd) const {
     if (!err) std::tie(nodes, err) = to_nodes(connection, refs, deadline);
     if (err) {
         status.message = "Failed to find variables";
-        status.description = err.data;
+        status.description = err.data();
         ctx->set_status(status);
         return;
     }
     x::json::json skipped = x::json::json::array();
     for (const auto &skip_err: search.skipped)
-        skipped.push_back(skip_err.data);
+        skipped.push_back(skip_err.data());
     x::json::json channels = x::json::json::array();
     for (size_t i = 0; i < nodes.size(); ++i) {
         auto node = nodes[i].to_json();
@@ -881,17 +1029,35 @@ void Scanner::browse_variables(const synnax::task::Command &cmd) const {
     ctx->set_status(status);
 }
 
-void Scanner::read_node(const synnax::task::Command &cmd) const {
+void Scanner::read_node(
+    const synnax::task::Command &cmd,
+    const std::optional<synnax::secret::Grant> &grant
+) const {
+    const auto start = std::chrono::steady_clock::now();
+    std::chrono::steady_clock::time_point deadline;
     x::json::Parser parser(cmd.args);
     const ScanCommandArgs args(parser);
     auto status = command_status(this->task, cmd);
-    auto target = this->target(parser, args, status, "Failed to read node");
+    auto target = this->target(
+        parser,
+        args,
+        grant,
+        status,
+        "Failed to read node",
+        [&](const connection::Config &cfg) {
+            deadline = start +
+                       std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                           cfg.read_node_timeout.chrono()
+                       );
+            return deadline;
+        }
+    );
     if (!target.has_value()) return;
     auto &[connection, id] = *target;
-    auto [data, details_err] = read_details(connection, id, args.field);
+    auto [data, details_err] = read_details(connection, id, args.field, deadline);
     if (details_err) {
         status.message = "Failed to read node";
-        status.description = details_err.data;
+        status.description = details_err.data();
         ctx->set_status(status);
         return;
     }
@@ -901,9 +1067,12 @@ void Scanner::read_node(const synnax::task::Command &cmd) const {
     ctx->set_status(status);
 }
 
-void Scanner::test_connection(const synnax::task::Command &cmd) const {
+void Scanner::test_connection(
+    const synnax::task::Command &cmd,
+    const std::optional<synnax::secret::Grant> &grant
+) const {
     x::json::Parser parser(cmd.args);
-    const ScanCommandArgs args(parser);
+    auto cfg = connection::from_command(parser);
     auto status = command_status(this->task, cmd);
     if (!parser.ok()) {
         status.message = "Failed to parse test command";
@@ -912,28 +1081,28 @@ void Scanner::test_connection(const synnax::task::Command &cmd) const {
         ctx->set_status(status);
         return;
     }
-    auto [sec, sec_err] = connection::resolve_security(args.connection, *this->store);
-    if (sec_err) {
-        status.message = failure_message(
-            sec_err,
-            args.connection,
-            "Failed to connect to server"
-        );
-        status.description = sec_err.data;
+    if (const auto err = read_sent_items(cfg, *this->reader, grant)) {
+        status.message = "Failed to connect to server";
+        status.description = err.data();
         ctx->set_status(status);
         return;
     }
-    auto [client, err] = connection::connect(args.connection, sec, SCAN_LOG_PREFIX);
+    auto [sec, sec_err] = connection::resolve_security(cfg, *this->store);
+    if (sec_err) {
+        status.message = failure_message(sec_err, cfg, "Failed to connect to server");
+        status.description = sec_err.data();
+        ctx->set_status(status);
+        return;
+    }
+    auto [client, err] = connection::connect(cfg, sec, SCAN_LOG_PREFIX);
     if (err) {
-        status.message = failure_message(
-            err,
-            args.connection,
-            "Failed to connect to server"
-        );
-        status.description = err.data;
+        status.message = failure_message(err, cfg, "Failed to connect to server");
+        status.description = err.data();
         if (err.matches(errors::SERVER_CERTIFICATE_UNTRUSTED))
             if (const auto cert = connection::server_certificate(client.get()))
-                status.details.data = {{"server_certificate", cert->info().to_json()}};
+                status.details.data = {
+                    {"server_certificate", certificate::info(*cert).to_json()}
+                };
         if (err.matches(errors::CLIENT_CERTIFICATE_REJECTED))
             status.details.data = {{"client_certificate_rejected", true}};
         ctx->set_status(status);
@@ -946,7 +1115,7 @@ void Scanner::test_connection(const synnax::task::Command &cmd) const {
 
 void Scanner::endpoints(const synnax::task::Command &cmd) const {
     x::json::Parser parser(cmd.args);
-    const connection::Config cfg(parser.child("connection"));
+    const auto cfg = connection::from_command(parser);
     auto status = command_status(this->task, cmd);
     if (!parser.ok()) {
         status.message = "Failed to parse endpoints command";
@@ -958,7 +1127,7 @@ void Scanner::endpoints(const synnax::task::Command &cmd) const {
     auto [endpoints, err] = connection::endpoints(cfg);
     if (err) {
         status.message = "Failed to get endpoints";
-        status.description = err.data;
+        status.description = err.data();
         ctx->set_status(status);
         return;
     }

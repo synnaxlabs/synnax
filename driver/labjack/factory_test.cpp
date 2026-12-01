@@ -14,6 +14,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/labjack/device/mock.h"
@@ -151,20 +152,23 @@ TEST_F(FactoryTest, ScannerWarnsUntilLJMLoads) {
     );
     ASSERT_TRUE(handled);
     ASSERT_NE(scan_task, nullptr);
+    x::defer::defer stop([&] { scan_task->stop(false); });
     ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
         this->ctx->snapshot().size(),
-        3,
+        4,
         std::chrono::seconds(5),
         std::chrono::milliseconds(10)
     );
     scan_task->stop(false);
     const auto statuses = this->ctx->snapshot();
-    EXPECT_EQ(statuses[0].variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(statuses[0].message, "Started scan task");
-    EXPECT_EQ(statuses[1].variant, synnax::status::VARIANT_WARNING);
-    EXPECT_EQ(statuses[1].message, "Failed to scan for devices");
-    EXPECT_EQ(statuses[1].description, LJM_MISSING);
-    EXPECT_EQ(statuses[2].variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(statuses[2].message, "Scan task running");
+    EXPECT_EQ(statuses[0].variant, synnax::status::VARIANT_LOADING);
+    EXPECT_EQ(statuses[0].message, "Starting task");
+    EXPECT_EQ(statuses[1].variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(statuses[1].message, "Started scan task");
+    EXPECT_EQ(statuses[2].variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(statuses[2].message, "Failed to scan for devices");
+    EXPECT_EQ(statuses[2].description, LJM_MISSING);
+    EXPECT_EQ(statuses[3].variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(statuses[3].message, "Scan task running");
 }
 }

@@ -20,6 +20,12 @@ TEST(ErrorTest, testParseErrorGood) {
     ASSERT_NIL(parse(UA_STATUSCODE_GOOD));
 }
 
+/// @brief it should return nil error for a good status that carries information, such
+/// as the one a Browse returns when it cannot follow a reference to another server.
+TEST(ErrorTest, ParseErrorGoodWithInformation) {
+    ASSERT_NIL(parse(UA_STATUSCODE_GOODRESULTSMAYBEINCOMPLETE));
+}
+
 /// @brief it should map timeout status to unreachable error.
 TEST(ErrorTest, testParseErrorConnectionTimeout) {
     ASSERT_OCCURRED_AS(parse(UA_STATUSCODE_BADTIMEOUT), UNREACHABLE);
@@ -139,7 +145,7 @@ TEST(ErrorTest, testParseErrorAccessDenied) {
 /// @brief it should describe a status code by its condition when flag bits are set.
 TEST(ErrorTest, ParseErrorDescribesCodeWithFlags) {
     EXPECT_EQ(
-        parse(UA_STATUSCODE_BADTIMEOUT | 0x0400).data,
+        parse(UA_STATUSCODE_BADTIMEOUT | 0x0400).data(),
         "The operation timed out."
     );
 }
@@ -147,7 +153,7 @@ TEST(ErrorTest, ParseErrorDescribesCodeWithFlags) {
 /// @brief it should describe an unknown status code by its name and hex value.
 TEST(ErrorTest, ParseErrorDescribesUnknownCode) {
     EXPECT_EQ(
-        parse(0x80FF0000).data,
+        parse(0x80FF0000).data(),
         "The server returned Unknown StatusCode (0x80FF0000)."
     );
 }

@@ -39,28 +39,31 @@ const (
 type OperationType int32
 
 const (
-	OperationType_OPERATION_TYPE_MIN        OperationType = 0
-	OperationType_OPERATION_TYPE_MAX        OperationType = 1
-	OperationType_OPERATION_TYPE_AVG        OperationType = 2
-	OperationType_OPERATION_TYPE_NONE       OperationType = 3
-	OperationType_OPERATION_TYPE_DERIVATIVE OperationType = 4
+	OperationType_OPERATION_TYPE_UNSPECIFIED OperationType = 0
+	OperationType_OPERATION_TYPE_MIN         OperationType = 1
+	OperationType_OPERATION_TYPE_MAX         OperationType = 2
+	OperationType_OPERATION_TYPE_AVG         OperationType = 3
+	OperationType_OPERATION_TYPE_NONE        OperationType = 4
+	OperationType_OPERATION_TYPE_DERIVATIVE  OperationType = 5
 )
 
 // Enum value maps for OperationType.
 var (
 	OperationType_name = map[int32]string{
-		0: "OPERATION_TYPE_MIN",
-		1: "OPERATION_TYPE_MAX",
-		2: "OPERATION_TYPE_AVG",
-		3: "OPERATION_TYPE_NONE",
-		4: "OPERATION_TYPE_DERIVATIVE",
+		0: "OPERATION_TYPE_UNSPECIFIED",
+		1: "OPERATION_TYPE_MIN",
+		2: "OPERATION_TYPE_MAX",
+		3: "OPERATION_TYPE_AVG",
+		4: "OPERATION_TYPE_NONE",
+		5: "OPERATION_TYPE_DERIVATIVE",
 	}
 	OperationType_value = map[string]int32{
-		"OPERATION_TYPE_MIN":        0,
-		"OPERATION_TYPE_MAX":        1,
-		"OPERATION_TYPE_AVG":        2,
-		"OPERATION_TYPE_NONE":       3,
-		"OPERATION_TYPE_DERIVATIVE": 4,
+		"OPERATION_TYPE_UNSPECIFIED": 0,
+		"OPERATION_TYPE_MIN":         1,
+		"OPERATION_TYPE_MAX":         2,
+		"OPERATION_TYPE_AVG":         3,
+		"OPERATION_TYPE_NONE":        4,
+		"OPERATION_TYPE_DERIVATIVE":  5,
 	}
 )
 
@@ -142,7 +145,7 @@ func (x *Operation) GetType() OperationType {
 	if x != nil {
 		return x.Type
 	}
-	return OperationType_OPERATION_TYPE_MIN
+	return OperationType_OPERATION_TYPE_UNSPECIFIED
 }
 
 func (x *Operation) GetResetChannel() uint32 {
@@ -185,15 +188,13 @@ type Channel struct {
 	// concurrency sets the policy for concurrent writes to the channel's data. Only
 	// virtual channels can have a policy of shared concurrency.
 	Concurrency pb.Concurrency `protobuf:"varint,8,opt,name=concurrency,proto3,enum=x.control.pb.Concurrency" json:"concurrency,omitempty"`
-	// internal is true if this is a system channel hidden from normal user queries.
-	Internal bool `protobuf:"varint,9,opt,name=internal,proto3" json:"internal,omitempty"`
 	// operations contains aggregation operations applied to this channel's data.
-	Operations []*Operation `protobuf:"bytes,10,rep,name=operations,proto3" json:"operations,omitempty"`
+	Operations []*Operation `protobuf:"bytes,9,rep,name=operations,proto3" json:"operations,omitempty"`
 	// expression is an Arc expression for calculated channels. If set, the channel is
 	// automatically configured as virtual.
-	Expression string `protobuf:"bytes,11,opt,name=expression,proto3" json:"expression,omitempty"`
+	Expression string `protobuf:"bytes,10,opt,name=expression,proto3" json:"expression,omitempty"`
 	// group is the group the channel sits in, if any.
-	Group         *string `protobuf:"bytes,12,opt,name=group,proto3,oneof" json:"group,omitempty"`
+	Group         *string `protobuf:"bytes,11,opt,name=group,proto3,oneof" json:"group,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -282,13 +283,6 @@ func (x *Channel) GetConcurrency() pb.Concurrency {
 		return x.Concurrency
 	}
 	return pb.Concurrency(0)
-}
-
-func (x *Channel) GetInternal() bool {
-	if x != nil {
-		return x.Internal
-	}
-	return false
 }
 
 func (x *Channel) GetOperations() []*Operation {
@@ -719,8 +713,8 @@ type Where struct {
 	DataType *TelemDataTypeSet `protobuf:"bytes,7,opt,name=data_type,json=dataType,proto3,oneof" json:"data_type,omitempty"`
 	// is_index selects by is_index.
 	IsIndex *pb1.Bool `protobuf:"bytes,8,opt,name=is_index,json=isIndex,proto3,oneof" json:"is_index,omitempty"`
-	// internal selects by internal.
-	Internal *pb1.Bool `protobuf:"bytes,9,opt,name=internal,proto3,oneof" json:"internal,omitempty"`
+	// built_in matches the built-in channels, or every other channel when false.
+	BuiltIn *pb1.Bool `protobuf:"bytes,9,opt,name=built_in,json=builtIn,proto3,oneof" json:"built_in,omitempty"`
 	// virtual matches virtual channels that are not calculated, or every other channel
 	// when false.
 	Virtual *bool `protobuf:"varint,10,opt,name=virtual,proto3,oneof" json:"virtual,omitempty"`
@@ -818,9 +812,9 @@ func (x *Where) GetIsIndex() *pb1.Bool {
 	return nil
 }
 
-func (x *Where) GetInternal() *pb1.Bool {
+func (x *Where) GetBuiltIn() *pb1.Bool {
 	if x != nil {
-		return x.Internal
+		return x.BuiltIn
 	}
 	return nil
 }
@@ -854,7 +848,7 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"\tOperation\x125\n" +
 	"\x04type\x18\x01 \x01(\x0e2!.service.channel.pb.OperationTypeR\x04type\x12#\n" +
 	"\rreset_channel\x18\x02 \x01(\rR\fresetChannel\x12\x1a\n" +
-	"\bduration\x18\x03 \x01(\x03R\bduration\"\xac\x03\n" +
+	"\bduration\x18\x03 \x01(\x03R\bduration\"\x90\x03\n" +
 	"\aChannel\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vleaseholder\x18\x02 \x01(\rR\vleaseholder\x12\x1b\n" +
@@ -864,16 +858,15 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"\vlocal_index\x18\x06 \x01(\rR\n" +
 	"localIndex\x12\x18\n" +
 	"\avirtual\x18\a \x01(\bR\avirtual\x12;\n" +
-	"\vconcurrency\x18\b \x01(\x0e2\x19.x.control.pb.ConcurrencyR\vconcurrency\x12\x1a\n" +
-	"\binternal\x18\t \x01(\bR\binternal\x12=\n" +
+	"\vconcurrency\x18\b \x01(\x0e2\x19.x.control.pb.ConcurrencyR\vconcurrency\x12=\n" +
 	"\n" +
-	"operations\x18\n" +
-	" \x03(\v2\x1d.service.channel.pb.OperationR\n" +
+	"operations\x18\t \x03(\v2\x1d.service.channel.pb.OperationR\n" +
 	"operations\x12\x1e\n" +
 	"\n" +
-	"expression\x18\v \x01(\tR\n" +
+	"expression\x18\n" +
+	" \x01(\tR\n" +
 	"expression\x12\x19\n" +
-	"\x05group\x18\f \x01(\tH\x00R\x05group\x88\x01\x01B\b\n" +
+	"\x05group\x18\v \x01(\tH\x00R\x05group\x88\x01\x01B\b\n" +
 	"\x06_group\">\n" +
 	"\tWhereList\x121\n" +
 	"\x06values\x18\x01 \x03(\v2\x19.service.channel.pb.WhereR\x06values\"!\n" +
@@ -897,7 +890,7 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"\x02in\x18\x02 \x01(\v2%.service.channel.pb.TelemDataTypeListR\x02inB\x05\n" +
 	"\x03_eq\"&\n" +
 	"\fGroupKeyList\x12\x16\n" +
-	"\x06values\x18\x01 \x03(\tR\x06values\"\xd1\x05\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\xd0\x05\n" +
 	"\x05Where\x12/\n" +
 	"\x03and\x18\x01 \x01(\v2\x1d.service.channel.pb.WhereListR\x03and\x12-\n" +
 	"\x02or\x18\x02 \x01(\v2\x1d.service.channel.pb.WhereListR\x02or\x120\n" +
@@ -906,8 +899,8 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"\x04name\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x04name\x88\x01\x01\x12E\n" +
 	"\vleaseholder\x18\x06 \x01(\v2\x1e.service.channel.pb.NodeKeySetH\x03R\vleaseholder\x88\x01\x01\x12F\n" +
 	"\tdata_type\x18\a \x01(\v2$.service.channel.pb.TelemDataTypeSetH\x04R\bdataType\x88\x01\x01\x121\n" +
-	"\bis_index\x18\b \x01(\v2\x11.x.filter.pb.BoolH\x05R\aisIndex\x88\x01\x01\x122\n" +
-	"\binternal\x18\t \x01(\v2\x11.x.filter.pb.BoolH\x06R\binternal\x88\x01\x01\x12\x1d\n" +
+	"\bis_index\x18\b \x01(\v2\x11.x.filter.pb.BoolH\x05R\aisIndex\x88\x01\x01\x121\n" +
+	"\bbuilt_in\x18\t \x01(\v2\x11.x.filter.pb.BoolH\x06R\abuiltIn\x88\x01\x01\x12\x1d\n" +
 	"\avirtual\x18\n" +
 	" \x01(\bH\aR\avirtual\x88\x01\x01\x128\n" +
 	"\x06groups\x18\v \x01(\v2 .service.channel.pb.GroupKeyListR\x06groups\x12\x1d\n" +
@@ -919,17 +912,18 @@ const file_core_pkg_service_channel_pb_channel_proto_rawDesc = "" +
 	"\n" +
 	"_data_typeB\v\n" +
 	"\t_is_indexB\v\n" +
-	"\t_internalB\n" +
+	"\t_built_inB\n" +
 	"\n" +
 	"\b_virtualB\n" +
 	"\n" +
-	"\b_grouped*\x8f\x01\n" +
-	"\rOperationType\x12\x16\n" +
-	"\x12OPERATION_TYPE_MIN\x10\x00\x12\x16\n" +
-	"\x12OPERATION_TYPE_MAX\x10\x01\x12\x16\n" +
-	"\x12OPERATION_TYPE_AVG\x10\x02\x12\x17\n" +
-	"\x13OPERATION_TYPE_NONE\x10\x03\x12\x1d\n" +
-	"\x19OPERATION_TYPE_DERIVATIVE\x10\x04B\xc5\x01\n" +
+	"\b_grouped*\xaf\x01\n" +
+	"\rOperationType\x12\x1e\n" +
+	"\x1aOPERATION_TYPE_UNSPECIFIED\x10\x00\x12\x16\n" +
+	"\x12OPERATION_TYPE_MIN\x10\x01\x12\x16\n" +
+	"\x12OPERATION_TYPE_MAX\x10\x02\x12\x16\n" +
+	"\x12OPERATION_TYPE_AVG\x10\x03\x12\x17\n" +
+	"\x13OPERATION_TYPE_NONE\x10\x04\x12\x1d\n" +
+	"\x19OPERATION_TYPE_DERIVATIVE\x10\x05B\xc5\x01\n" +
 	"\x16com.service.channel.pbB\fChannelProtoP\x01Z3github.com/synnaxlabs/synnax/pkg/service/channel/pb\xa2\x02\x03SCP\xaa\x02\x12Service.Channel.Pb\xca\x02\x12Service\\Channel\\Pb\xe2\x02\x1eService\\Channel\\Pb\\GPBMetadata\xea\x02\x14Service::Channel::Pbb\x06proto3"
 
 var (
@@ -979,7 +973,7 @@ var file_core_pkg_service_channel_pb_channel_proto_depIdxs = []int32{
 	7,  // 12: service.channel.pb.Where.leaseholder:type_name -> service.channel.pb.NodeKeySet
 	9,  // 13: service.channel.pb.Where.data_type:type_name -> service.channel.pb.TelemDataTypeSet
 	14, // 14: service.channel.pb.Where.is_index:type_name -> x.filter.pb.Bool
-	14, // 15: service.channel.pb.Where.internal:type_name -> x.filter.pb.Bool
+	14, // 15: service.channel.pb.Where.built_in:type_name -> x.filter.pb.Bool
 	10, // 16: service.channel.pb.Where.groups:type_name -> service.channel.pb.GroupKeyList
 	17, // [17:17] is the sub-list for method output_type
 	17, // [17:17] is the sub-list for method input_type

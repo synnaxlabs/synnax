@@ -5,42 +5,7 @@
   "endpoints": [
     {
       "body": "",
-      "fields": [
-        {
-          "channel": 10110,
-          "data_type": "timestamp",
-          "disabled": false,
-          "enum_values": [],
-          "key": "fld-list-ts",
-          "name": "fixture_http_list_timestamp",
-          "optional": false,
-          "pointer": "/data/timestamp",
-          "time_format": "iso8601"
-        },
-        {
-          "channel": 10120,
-          "data_type": "uint8",
-          "disabled": false,
-          "enum_values": [
-            {
-              "label": "idle",
-              "value": 1
-            },
-            {
-              "label": "running",
-              "value": 2
-            },
-            {
-              "label": "faulted",
-              "value": 3
-            }
-          ],
-          "key": "fld-list-mode",
-          "name": "fixture_http_list_mode",
-          "optional": false,
-          "pointer": "/data/modeLabel"
-        }
-      ],
+      "disabled": false,
       "headers": [
         {
           "name": "Content-Type",
@@ -51,8 +16,23 @@
           "value": "fixture-api-key-456"
         }
       ],
-      "index": "fixture_http_list_index",
+      "icd": "http_read_list",
       "key": "ep-list-get",
+      "messages": [
+        {
+          "bindings": [
+            {
+              "channel": 10110,
+              "field": "fixture_http_list_timestamp"
+            },
+            {
+              "channel": 10120,
+              "field": "fixture_http_list_mode"
+            }
+          ],
+          "message": "GET /api/v1/fixtureListTelemetry"
+        }
+      ],
       "method": "GET",
       "path": "/api/v1/fixtureListTelemetry",
       "query_params": [
@@ -68,26 +48,21 @@
     },
     {
       "body": "{\"deviceId\": \"fixture-43\"}",
-      "fields": [
-        {
-          "channel": 10140,
-          "data_type": "float64",
-          "disabled": true,
-          "enum_values": [],
-          "key": "fld-list-temp",
-          "name": "fixture_http_list_temperature",
-          "optional": false,
-          "pointer": "/results/0/tempC"
-        }
-      ],
+      "disabled": true,
       "headers": [
         {
           "name": "X-Request-Source",
           "value": "fixture"
         }
       ],
-      "index": "",
+      "icd": "http_read_list",
       "key": "ep-list-post",
+      "messages": [
+        {
+          "bindings": [],
+          "message": "POST /api/v1/fixtureListQuery"
+        }
+      ],
       "method": "POST",
       "path": "/api/v1/fixtureListQuery",
       "query_params": [

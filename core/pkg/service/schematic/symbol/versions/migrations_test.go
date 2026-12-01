@@ -23,14 +23,16 @@ var _ = Describe("Migrations", func() {
 	// verbatim; extend it for a new version, never edit shipped entries.
 	It("Should pin the migration chain keys in order", func() {
 		Expect(lo.Map(
-			versions.Migrations,
+			versions.NewMigrations(versions.MigrationsConfig{}),
 			func(m gorp.Migration, _ int) string { return m.Key() },
 		)).To(Equal([]string{
 			"normalize_keys",
 			"v2_typed_symbol",
 			"v61_add_group",
 			"v61_schematic_symbol_group_membership",
-			"v61_color_alpha_byte",
+			"v62_color_alpha_byte",
+			"v62_require_name",
+			"v63_symbol_model",
 		}))
 	})
 })

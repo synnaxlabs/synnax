@@ -74,7 +74,7 @@ Channel struct {
 		)
 		table := resolution.NewTable()
 		diag := analyzer.AnalyzeSeeded(
-			GinkgoT().Context(), chainLiveSource,
+			chainLiveSource,
 			"schemas/synnax/channel.oracle", "channel",
 			analyzer.NewStandardFileLoader(root), table,
 		)
@@ -159,7 +159,7 @@ Proof union on method Method {
 		)
 		table := resolution.NewTable()
 		diag := analyzer.AnalyzeSeeded(
-			GinkgoT().Context(), `@go output "core/pkg/service/auth"`+"\n"+`
+			`@go output "core/pkg/service/auth"`+"\n"+`
 Method enum {
 	password = "password"
 	api_key  = "api_key"
@@ -221,7 +221,7 @@ Thing struct {
 		)
 		table := resolution.NewTable()
 		diag := analyzer.AnalyzeSeeded(
-			GinkgoT().Context(), `
+			`
 @go output "core/thing"
 
 Thing struct {
@@ -314,9 +314,9 @@ Log struct {
 		chains := MustSucceed(versions.Discover(root))
 		loader := analyzer.NewStandardFileLoader(root)
 		table, diag := analyzer.Analyze(
-			GinkgoT().Context(),
 			[]string{"schemas/synnax/channel", "schemas/synnax/log"},
 			loader,
+			nil,
 		)
 		Expect(diag.Ok()).To(BeTrue(), diag.String())
 		req = &plugin.Request{
@@ -338,6 +338,79 @@ Log struct {
 		}
 		Expect(frozen).To(ContainSubstring(`service/channel/versions/v0"`))
 		Expect(frozen).ToNot(ContainSubstring(`service/channel"`))
+	})
+})
+
+var _ = Describe("Frozen alias of a hand-written definer", func() {
+	It("Should keep the alias when a later version freezes the alias", func() {
+		root := GinkgoT().TempDir()
+		write := func(rel, content string) {
+			GinkgoHelper()
+			full := filepath.Join(root, rel)
+			Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
+			Expect(os.WriteFile(full, []byte(content), 0o644)).To(Succeed())
+		}
+		write("schemas/synnax/versions/channel/v0.oracle", `
+Key uint32 {
+	@go hand
+}
+
+Channel struct {
+	local Key
+	name string
+
+	@go marshal
+}
+`)
+		write("schemas/synnax/versions/channel/v1.oracle", `
+Key = v0.Key
+
+Channel struct {
+	local Key
+	name string
+	internal bool
+
+	@go marshal
+}
+`)
+		write("schemas/synnax/versions/channel/v2.oracle", `
+Key = v1.Key
+
+Channel struct extends v1.Channel {
+	-internal
+}
+`)
+		write("schemas/synnax/channel.oracle", `
+@go output "core/pkg/service/channel"
+
+Key uint32
+
+Channel struct {
+	local Key
+	name string
+}
+`)
+		chains := MustSucceed(versions.Discover(root))
+		loader := analyzer.NewStandardFileLoader(root)
+		table, diag := analyzer.Analyze([]string{"schemas/synnax/channel"}, loader, nil)
+		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		req := &plugin.Request{
+			Resolutions: table,
+			RepoRoot:    root,
+			Versions:    versions.NewResolver(chains, loader),
+		}
+		resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(req))
+		contents := make(map[string]string)
+		for _, f := range resp.Files {
+			contents[f.Path] = string(f.Content)
+		}
+		frozen := contents["core/pkg/service/channel/versions/v1/types.gen.go"]
+		Expect(frozen).To(ContainSubstring("type Key = v0.Key"))
+		Expect(frozen).To(ContainSubstring("Local Key"))
+		Expect(contents["core/pkg/service/channel/versions/v2/types.gen.go"]).
+			To(ContainSubstring("type Key = v1.Key"))
+		Expect(contents["core/pkg/service/channel/versions/v0/types.gen.go"]).
+			ToNot(ContainSubstring("type Key"))
 	})
 })
 
@@ -386,7 +459,7 @@ Doc struct {
 		resolver := versions.NewResolver(chains, analyzer.NewStandardFileLoader(root))
 		table := resolution.NewTable()
 		diag := analyzer.AnalyzeSeeded(
-			GinkgoT().Context(), liveSource, "schemas/synnax/doc.oracle", "doc",
+			liveSource, "schemas/synnax/doc.oracle", "doc",
 			analyzer.NewStandardFileLoader(root), table,
 		)
 		Expect(diag.Ok()).To(BeTrue(), diag.String())
@@ -498,7 +571,7 @@ Doc struct {
 		resolver := versions.NewResolver(chains, analyzer.NewStandardFileLoader(root))
 		table := resolution.NewTable()
 		diag := analyzer.AnalyzeSeeded(
-			GinkgoT().Context(), liveSource, "schemas/synnax/doc.oracle", "doc",
+			liveSource, "schemas/synnax/doc.oracle", "doc",
 			analyzer.NewStandardFileLoader(root), table,
 		)
 		Expect(diag.Ok()).To(BeTrue(), diag.String())
@@ -565,10 +638,9 @@ Doc struct {
 
 var _ = Describe("Live to_any on a frozen definer", func() {
 	const livePath = "schemas/synnax/box.oracle"
-	generate := func(ctx SpecContext, v1 string) map[string]string {
+	generate := func(v1 string) map[string]string {
 		GinkgoHelper()
 		resp := chainGenerate(
-			ctx,
 			gotypes.New(gotypes.DefaultOptions()),
 			map[string]string{
 				livePath: `
@@ -605,8 +677,8 @@ Box struct<T> {
 
 	It(
 		"Should keep a live to_any out of a frozen definer the current version aliases",
-		func(ctx SpecContext) {
-			files := generate(ctx, `
+		func() {
+			files := generate(`
 Box = v0.Box
 `)
 			Expect(files["core/box/versions/v0/types.gen.go"]).ToNot(ContainSubstring(
@@ -620,8 +692,8 @@ Box = v0.Box
 
 	It(
 		"Should leave a frozen definer unconverted once a later version redeclares it",
-		func(ctx SpecContext) {
-			files := generate(ctx, `
+		func() {
+			files := generate(`
 Box struct<T> {
 	key uuid @key
 	value T
@@ -703,7 +775,7 @@ Doc struct {
 		resolver := versions.NewResolver(chains, analyzer.NewStandardFileLoader(root))
 		table := resolution.NewTable()
 		diag := analyzer.AnalyzeSeeded(
-			GinkgoT().Context(), liveSource, "schemas/synnax/doc.oracle", "doc",
+			liveSource, "schemas/synnax/doc.oracle", "doc",
 			analyzer.NewStandardFileLoader(root), table,
 		)
 		Expect(diag.Ok()).To(BeTrue(), diag.String())
@@ -825,9 +897,9 @@ Log struct {
 		chains := MustSucceed(versions.Discover(root))
 		loader := analyzer.NewStandardFileLoader(root)
 		table, diag := analyzer.Analyze(
-			GinkgoT().Context(),
 			[]string{"schemas/x/color", "schemas/synnax/log"},
 			loader,
+			nil,
 		)
 		Expect(diag.Ok()).To(BeTrue(), diag.String())
 		req = &plugin.Request{
@@ -865,25 +937,16 @@ Log struct {
 	})
 })
 
-// writePinFixture writes a log whose v0 declares Note against color v0 and whose v1
-// declares Log against color v1, where color v1 only aliases v0's Color. With frozen
-// set, a log v2 aliases both, freezing v1.
-func writePinFixture(root string, frozen bool) {
-	GinkgoHelper()
-	write := func(rel, content string) {
-		GinkgoHelper()
-		full := filepath.Join(root, rel)
-		Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
-		Expect(os.WriteFile(full, []byte(content), 0o644)).To(Succeed())
-	}
-	write("schemas/x/versions/color/v0.oracle", `
+// The schemas of the fixture that writePinFixture writes.
+const (
+	pinColorV0 = `
 Color struct {
 	r uint8
 
 	@go marshal
 }
-`)
-	write("schemas/x/versions/color/v1.oracle", `
+`
+	pinColorV1 = `
 Color = v0.Color
 
 Band struct {
@@ -891,8 +954,8 @@ Band struct {
 
 	@go marshal
 }
-`)
-	write("schemas/x/color.oracle", `
+`
+	pinColor = `
 @go output "x/go/color"
 
 Color struct {
@@ -906,8 +969,8 @@ Band struct {
 
 	@go marshal
 }
-`)
-	write("schemas/synnax/versions/log/v0.oracle", `
+`
+	pinLogV0 = `
 import "schemas/x/versions/color/v0"
 
 Note struct {
@@ -922,8 +985,8 @@ Log struct {
 
 	@go marshal
 }
-`)
-	write("schemas/synnax/versions/log/v1.oracle", `
+`
+	pinLogV1 = `
 import "schemas/x/versions/color/v1"
 
 Note = v0.Note
@@ -936,15 +999,13 @@ Log struct {
 
 	@go marshal
 }
-`)
-	if frozen {
-		write("schemas/synnax/versions/log/v2.oracle", `
+`
+	pinLogV2 = `
 Note = v0.Note
 
 Log = v1.Log
-`)
-	}
-	write("schemas/synnax/log.oracle", `
+`
+	pinLog = `
 import "schemas/x/color"
 
 @go output "core/pkg/service/log"
@@ -963,7 +1024,29 @@ Log struct {
 
 	@go marshal
 }
-`)
+`
+)
+
+// writePinFixture writes a log whose v0 declares Note against color v0 and whose v1
+// declares Log against color v1, where color v1 only aliases v0's Color. With frozen
+// set, a log v2 aliases both, freezing v1.
+func writePinFixture(root string, frozen bool) {
+	GinkgoHelper()
+	write := func(rel, content string) {
+		GinkgoHelper()
+		full := filepath.Join(root, rel)
+		Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
+		Expect(os.WriteFile(full, []byte(content), 0o644)).To(Succeed())
+	}
+	write("schemas/x/versions/color/v0.oracle", pinColorV0)
+	write("schemas/x/versions/color/v1.oracle", pinColorV1)
+	write("schemas/x/color.oracle", pinColor)
+	write("schemas/synnax/versions/log/v0.oracle", pinLogV0)
+	write("schemas/synnax/versions/log/v1.oracle", pinLogV1)
+	if frozen {
+		write("schemas/synnax/versions/log/v2.oracle", pinLogV2)
+	}
+	write("schemas/synnax/log.oracle", pinLog)
 }
 
 // pinRequest analyzes the fixture writePinFixture writes.
@@ -974,9 +1057,9 @@ func pinRequest(frozen bool) *plugin.Request {
 	chains := MustSucceed(versions.Discover(root))
 	loader := analyzer.NewStandardFileLoader(root)
 	table, diag := analyzer.Analyze(
-		GinkgoT().Context(),
 		[]string{"schemas/x/color", "schemas/synnax/log"},
 		loader,
+		nil,
 	)
 	Expect(diag.Ok()).To(BeTrue(), diag.String())
 	return &plugin.Request{
@@ -1023,6 +1106,72 @@ var _ = Describe("Stored references through the importing version file", func() 
 	})
 })
 
+var _ = Describe("Enum member with a @go name", func() {
+	It("Should alias the member by its @go name in a later version", func() {
+		root := GinkgoT().TempDir()
+		for rel, content := range map[string]string{
+			"schemas/synnax/versions/doc/v0.oracle": `
+Stage enum {
+	to_do = "to_do" {
+		@go name "ToDo"
+	}
+}
+
+Doc struct {
+	key uuid @key
+	stage Stage
+
+	@go marshal
+}
+`,
+			"schemas/synnax/versions/doc/v1.oracle": `
+Stage = v0.Stage
+
+Doc struct {
+	key uuid @key
+	stage Stage
+	name string
+
+	@go marshal
+}
+`,
+			"schemas/synnax/doc.oracle": `
+@go output "core/pkg/service/doc"
+
+Stage enum {
+	to_do = "to_do" {
+		@go name "ToDo"
+	}
+}
+
+Doc struct {
+	key uuid @key
+	stage Stage
+	name string
+}
+`,
+		} {
+			full := filepath.Join(root, rel)
+			Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
+			Expect(os.WriteFile(full, []byte(content), 0o644)).To(Succeed())
+		}
+		chains := MustSucceed(versions.Discover(root))
+		loader := analyzer.NewStandardFileLoader(root)
+		table, diag := analyzer.Analyze([]string{"schemas/synnax/doc"}, loader, nil)
+		Expect(diag.Ok()).To(BeTrue(), diag.String())
+		resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(
+			&plugin.Request{
+				Resolutions: table,
+				RepoRoot:    root,
+				Versions:    versions.NewResolver(chains, loader),
+			},
+		))
+		v1 := generatedFile(resp, "core/pkg/service/doc/versions/v1/types.gen.go")
+		Expect(v1).To(ContainSubstring("StageToDo Stage = v0.StageToDo"))
+		Expect(v1).ToNot(ContainSubstring("StageToDO"))
+	})
+})
+
 var _ = Describe("Frozen enum that the live file omits", func() {
 	generate := func(v0, v1, live string) *plugin.Response {
 		GinkgoHelper()
@@ -1039,7 +1188,8 @@ var _ = Describe("Frozen enum that the live file omits", func() {
 		chains := MustSucceed(versions.Discover(root))
 		loader := analyzer.NewStandardFileLoader(root)
 		table, diag := analyzer.Analyze(
-			GinkgoT().Context(), []string{"schemas/synnax/doc"}, loader,
+			[]string{"schemas/synnax/doc"}, loader,
+			nil,
 		)
 		Expect(diag.Ok()).To(BeTrue(), diag.String())
 		return MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(
@@ -1152,7 +1302,8 @@ Doc struct {
 		chains := MustSucceed(versions.Discover(root))
 		loader := analyzer.NewStandardFileLoader(root)
 		table, diag := analyzer.Analyze(
-			GinkgoT().Context(), []string{"schemas/synnax/doc"}, loader,
+			[]string{"schemas/synnax/doc"}, loader,
+			nil,
 		)
 		Expect(diag.Ok()).To(BeTrue(), diag.String())
 		resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(
@@ -1265,9 +1416,9 @@ Job struct {
 			chains := MustSucceed(versions.Discover(root))
 			loader := analyzer.NewStandardFileLoader(root)
 			table, diag := analyzer.Analyze(
-				GinkgoT().Context(),
 				[]string{"schemas/synnax/doc", "schemas/synnax/job"},
 				loader,
+				nil,
 			)
 			Expect(diag.Ok()).To(BeTrue(), diag.String())
 			resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(
@@ -1422,9 +1573,9 @@ Doc struct {
 		chains := MustSucceed(versions.Discover(root))
 		loader := analyzer.NewStandardFileLoader(root)
 		table, diag := analyzer.Analyze(
-			GinkgoT().Context(),
 			[]string{"schemas/x/color", "schemas/synnax/doc"},
 			loader,
+			nil,
 		)
 		Expect(diag.Ok()).To(BeTrue(), diag.String())
 		resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(
@@ -1449,10 +1600,9 @@ Doc struct {
 var _ = Describe("Renamed predecessor aliases", func() {
 	It(
 		"Should alias the frozen names of a renamed enum and union",
-		func(ctx SpecContext) {
+		func() {
 			const livePath = "schemas/synnax/doc.oracle"
 			resp := chainGenerate(
-				ctx,
 				gotypes.New(gotypes.DefaultOptions()),
 				map[string]string{
 					"schemas/synnax/versions/doc/v0.oracle": `
@@ -1647,9 +1797,9 @@ Doc struct {
 		chains := MustSucceed(versions.Discover(root))
 		loader := analyzer.NewStandardFileLoader(root)
 		table, diag := analyzer.Analyze(
-			GinkgoT().Context(),
 			[]string{"schemas/x/color", "schemas/synnax/doc"},
 			loader,
+			nil,
 		)
 		Expect(diag.Ok()).To(BeTrue(), diag.String())
 		resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(
@@ -1748,9 +1898,9 @@ Doc struct {
 		chains := MustSucceed(versions.Discover(root))
 		loader := analyzer.NewStandardFileLoader(root)
 		table, diag := analyzer.Analyze(
-			GinkgoT().Context(),
 			[]string{"schemas/x/color", "schemas/synnax/doc"},
 			loader,
+			nil,
 		)
 		Expect(diag.Ok()).To(BeTrue(), diag.String())
 		return MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(
@@ -1908,9 +2058,9 @@ Doc struct {
 			chains := MustSucceed(versions.Discover(root))
 			loader := analyzer.NewStandardFileLoader(root)
 			table, diag := analyzer.Analyze(
-				GinkgoT().Context(),
 				[]string{"schemas/x/color", "schemas/synnax/doc"},
 				loader,
+				nil,
 			)
 			Expect(diag.Ok()).To(BeTrue(), diag.String())
 			resp := MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(
@@ -1955,7 +2105,7 @@ var _ = Describe("Minting on top of a version", func() {
 		}
 		chains := MustSucceed(versions.Discover(root))
 		loader := analyzer.NewStandardFileLoader(root)
-		table, diag := analyzer.Analyze(GinkgoT().Context(), live, loader)
+		table, diag := analyzer.Analyze(live, loader, nil)
 		Expect(diag.Ok()).To(BeTrue(), diag.String())
 		return MustSucceed(gotypes.New(gotypes.DefaultOptions()).Generate(
 			&plugin.Request{
@@ -2238,7 +2388,7 @@ Doc struct {
 var _ = Describe("Frozen type that only a frozen version embeds", func() {
 	It(
 		"Should give the frozen type defaults but no decode hooks",
-		func(ctx SpecContext) {
+		func() {
 			root := GinkgoT().TempDir()
 			write := func(rel, content string) {
 				GinkgoHelper()
@@ -2285,7 +2435,7 @@ Cfg struct {
 				analyzer.NewStandardFileLoader(root),
 			)
 			table := resolution.NewTable()
-			diag := analyzer.AnalyzeSeeded(ctx, `
+			diag := analyzer.AnalyzeSeeded(`
 @go output "core/pkg/service/cfg"
 
 Base struct {

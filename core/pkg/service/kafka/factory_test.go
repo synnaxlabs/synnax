@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -39,14 +40,98 @@ var _ = Describe("Factory", func() {
 	BeforeEach(func() { f = newFactory() })
 
 	Describe("NewFactory", func() {
-		It("Should reject a config without a DB", func() {
-			Expect(kafka.NewFactory(kafka.FactoryConfig{
-				Device:  deviceSvc,
-				Channel: channelSvc,
-				Framer:  framerSvc,
-				Status:  statusSvc,
-			})).Error().To(MatchError(ContainSubstring("db: must be non-nil")))
-		})
+		// services returns a config that holds every required service.
+		services := func() kafka.FactoryConfig {
+			return kafka.FactoryConfig{
+				DB:          db,
+				Device:      deviceSvc,
+				Clusters:    kafkaSvc.Clusters,
+				Secret:      secretSvc,
+				Certificate: certSvc,
+				Channel:     channelSvc,
+				Framer:      framerSvc,
+				Status:      statusSvc,
+				ICD:         icdSvc,
+			}
+		}
+
+		DescribeTable(
+			"Should reject a config with a missing service",
+			func(unset func(*kafka.FactoryConfig), msg string) {
+				cfg := services()
+				unset(&cfg)
+				Expect(kafka.NewFactory(cfg)).Error().To(MatchError(msg))
+			},
+			Entry(
+				"db",
+				func(c *kafka.FactoryConfig) { c.DB = nil },
+				"db: must be non-nil",
+			),
+			Entry(
+				"device",
+				func(c *kafka.FactoryConfig) { c.Device = nil },
+				"device: must be non-nil",
+			),
+			Entry(
+				"clusters",
+				func(c *kafka.FactoryConfig) { c.Clusters = nil },
+				"clusters: must be non-nil",
+			),
+			Entry(
+				"secret",
+				func(c *kafka.FactoryConfig) { c.Secret = nil },
+				"secret: must be non-nil",
+			),
+			Entry(
+				"certificate",
+				func(c *kafka.FactoryConfig) { c.Certificate = nil },
+				"certificate: must be non-nil",
+			),
+			Entry(
+				"channel",
+				func(c *kafka.FactoryConfig) { c.Channel = nil },
+				"channel: must be non-nil",
+			),
+			Entry(
+				"framer",
+				func(c *kafka.FactoryConfig) { c.Framer = nil },
+				"framer: must be non-nil",
+			),
+			Entry(
+				"status",
+				func(c *kafka.FactoryConfig) { c.Status = nil },
+				"status: must be non-nil",
+			),
+			Entry(
+				"icd",
+				func(c *kafka.FactoryConfig) { c.ICD = nil },
+				"icd: must be non-nil",
+			),
+		)
+
+		DescribeTable(
+			"Should reject a duration that is not positive",
+			func(set func(*kafka.FactoryConfig), msg string) {
+				cfg := services()
+				set(&cfg)
+				Expect(kafka.NewFactory(cfg)).Error().To(MatchError(msg))
+			},
+			Entry(
+				"ping timeout",
+				func(c *kafka.FactoryConfig) { c.PingTimeout = -telem.Second },
+				"ping_timeout: must be positive",
+			),
+			Entry(
+				"fetch max wait",
+				func(c *kafka.FactoryConfig) { c.FetchMaxWait = -telem.Second },
+				"fetch_max_wait: must be positive",
+			),
+			Entry(
+				"skip hold",
+				func(c *kafka.FactoryConfig) { c.SkipHold = -telem.Second },
+				"skip_hold: must be positive",
+			),
+		)
 	})
 
 	It("Should be named after the device make", func() {
@@ -54,7 +139,7 @@ var _ = Describe("Factory", func() {
 	})
 
 	Describe("InitialTasks", func() {
-		It("Should return the scan task", func(ctx SpecContext) {
+		It("Should return the scan task", func() {
 			tasks := f.InitialTasks()
 			Expect(tasks).To(HaveLen(1))
 			Expect(tasks[0].Type).To(Equal(kafka.ScanTaskType))
@@ -71,37 +156,55 @@ var _ = Describe("Factory", func() {
 		DescribeTable("Should reject a scan task with a rate that is not positive",
 			func(ctx SpecContext, rate float64) {
 				t := newTask(ctx, kafka.ScanTaskType, map[string]any{"rate": rate})
-				Expect(f.ConfigureTask(ctx, t, "cmd-1")).Error().
-					To(MatchError(validate.ErrValidation))
+				Expect(f.ConfigureTask(ctx, t, "cmd-1")).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError("rate: must be greater than 0"),
+				))
 			},
 			Entry("negative", -1.0),
 			Entry("an explicit zero", 0.0),
 		)
 
-		It("Should only log an invalid config when no command waits on it",
+		It("Should start a scan task at boot", func(ctx SpecContext) {
+			t := newTask(ctx, kafka.ScanTaskType, map[string]any{"rate": 2})
+			dt := MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
+			DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+			Expect(taskStatus(ctx, t).Details.Running).To(BeTrue())
+		})
+
+		It("Should leave the start of a scan task to the start command of a deploy",
 			func(ctx SpecContext) {
-				t := newTask(ctx, kafka.WriteTaskType, kafka.WriteConfig{})
-				Expect(f.ConfigureTask(ctx, t, driver.NoCommand)).Error().
-					To(MatchError(validate.ErrValidation))
-				var stat task.Status
+				t := newTask(ctx, kafka.ScanTaskType, map[string]any{"rate": 2})
+				dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
+				DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
 				Expect(statusSvc.NewRetrieve[task.StatusDetails]().
 					Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
-					Entry(&stat).
+					Entry(&task.Status{}).
 					Exec(ctx, db)).To(MatchError(query.ErrNotFound))
 			},
 		)
 
-		It("Should answer the command with an error status for an invalid config",
-			func(ctx SpecContext) {
-				t := newTask(ctx, kafka.WriteTaskType, kafka.WriteConfig{})
-				Expect(f.ConfigureTask(ctx, t, "cmd-1")).Error().
-					To(MatchError(validate.ErrValidation))
+		DescribeTable("Should write an error status for an invalid config",
+			func(ctx SpecContext, cmd string) {
+				dev := createDevice(ctx, clusterProperties())
+				t := newTask(
+					ctx,
+					kafka.WriteTaskType,
+					kafka.WriteConfig{Device: dev.Key},
+				)
+				const msg = "targets: the task has no enabled targets: validation error"
+				Expect(f.ConfigureTask(ctx, t, cmd)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(msg),
+				))
 				stat := taskStatus(ctx, t)
 				Expect(stat.Variant).To(Equal(status.VariantError))
 				Expect(stat.Message).To(Equal("Failed to configure task"))
-				Expect(stat.Description).To(ContainSubstring("topic"))
-				Expect(stat.Details.Cmd).To(Equal("cmd-1"))
+				Expect(stat.Description).To(Equal(msg))
+				Expect(stat.Details.Cmd).To(Equal(cmd))
 			},
+			Entry("at boot", driver.NoCommand),
+			Entry("in answer to a command", "cmd-1"),
 		)
 	})
 
@@ -110,43 +213,57 @@ var _ = Describe("Factory", func() {
 		GinkgoHelper()
 		_, data := createIndexed(ctx, telem.Float64T)
 		return kafka.ReadConfig{
-			AutoStart:   autoStart,
-			Device:      dev,
-			Topic:       uniqueTopic(),
+			AutoStart: autoStart,
+			Device:    dev,
+			Topics: oneTopic(uniqueTopic(), single(
+				ctx,
+				jsonMessage("Reading", nil, jsonField("v", "/v", icd.FloatJSONField{})),
+				data,
+			)),
 			StartOffset: kafka.StartOffsetEarliest,
-			Records: []kafka.ReadRecord{{
-				Key: "r",
-				Fields: []kafka.ReadField{{
-					Key:      "v",
-					Channel:  data.Key(),
-					Pointer:  "/v",
-					DataType: telem.Float64T,
-				}},
-			}},
 		}
 	}
 	writeConfig := func(ctx context.Context, dev device.Key, autoStart bool) any {
 		GinkgoHelper()
 		_, data := createIndexed(ctx, telem.Float64T)
+		m := jsonMessage(
+			"Setpoint", nil, jsonField("value", "/value", icd.FloatJSONField{}),
+		)
+		ic := createICD(ctx, m)
 		return kafka.WriteConfig{
 			AutoStart: autoStart,
 			Device:    dev,
-			Topic:     uniqueTopic(),
-			Channels:  []kafka.WriteChannel{{Key: "c1", Channel: data.Key()}},
+			Targets: []kafka.WriteTarget{
+				writeTarget(uniqueTopic(), ic, m, command(m, 0, data)),
+			},
 		}
 	}
 	type buildConfig = func(ctx context.Context, dev device.Key, autoStart bool) any
 
-	DescribeTable("Should answer the command when an auto-started task fails to start",
+	DescribeTable("Should report a task that fails to auto-start at boot",
 		func(ctx SpecContext, typ string, build buildConfig) {
 			dev := createDevice(ctx, kafka.Properties{Brokers: []string{"127.0.0.1:1"}})
 			t := newTask(ctx, typ, build(ctx, dev.Key, true))
-			Expect(f.ConfigureTask(ctx, t, "cmd-1")).Error().
+			Expect(f.ConfigureTask(ctx, t, driver.NoCommand)).Error().
 				To(MatchError(ContainSubstring("connecting to cluster")))
 			stat := taskStatus(ctx, t)
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Details.Running).To(BeFalse())
-			Expect(stat.Details.Cmd).To(Equal("cmd-1"))
+		},
+		Entry("read", kafka.ReadTaskType, readConfig),
+		Entry("write", kafka.WriteTaskType, writeConfig),
+	)
+
+	DescribeTable("Should leave the start to the start command of a deploy",
+		func(ctx SpecContext, typ string, build buildConfig) {
+			dev := createDevice(ctx, kafka.Properties{Brokers: []string{"127.0.0.1:1"}})
+			t := newTask(ctx, typ, build(ctx, dev.Key, true))
+			dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
+			Expect(dt.Stop()).To(Succeed())
+			Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+				Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
+				Entry(&task.Status{}).
+				Exec(ctx, db)).To(MatchError(query.ErrNotFound))
 		},
 		Entry("read", kafka.ReadTaskType, readConfig),
 		Entry("write", kafka.WriteTaskType, writeConfig),
@@ -157,7 +274,7 @@ var _ = Describe("Factory", func() {
 			dev := createDevice(ctx, clusterProperties())
 			t := newTask(ctx, typ, build(ctx, dev.Key, false))
 			dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
-			DeferCleanup(func() { Expect(dt.Stop(false)).To(Succeed()) })
+			DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
 			exec := func(cmd, key string) task.Status {
 				GinkgoHelper()
 				Expect(dt.Exec(ctx, task.Command{Task: t.Key, Type: cmd, Key: key})).
@@ -182,7 +299,7 @@ var _ = Describe("Factory", func() {
 			dev := createDevice(ctx, clusterProperties())
 			t := newTask(ctx, typ, build(ctx, dev.Key, false))
 			dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
-			DeferCleanup(func() { Expect(dt.Stop(false)).To(Succeed()) })
+			DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
 			Expect(dt.Exec(ctx, task.Command{Task: t.Key, Type: "bogus"})).
 				To(MatchError(driver.ErrUnsupportedCommand))
 		},
@@ -256,7 +373,7 @@ var _ = Describe("Factory", func() {
 		BeforeEach(func(ctx SpecContext) {
 			t = newTask(ctx, kafka.ScanTaskType, map[string]any{"rate": 2})
 			dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
-			DeferCleanup(func() { Expect(dt.Stop(false)).To(Succeed()) })
+			DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
 		})
 
 		// testConnection runs test_connection against props and returns the status
@@ -291,7 +408,11 @@ var _ = Describe("Factory", func() {
 		expectInvalid := func(stat task.Status, reason string) {
 			GinkgoHelper()
 			Expect(stat.Variant).To(Equal(status.VariantError))
-			Expect(stat.Message).To(ContainSubstring(reason))
+			Expect(stat.Message).To(Equal("Invalid cluster settings"))
+			Expect(stat.Description).To(And(
+				ContainSubstring(reason),
+				HaveSuffix(". Edit the cluster settings."),
+			))
 			Expect(stat.Details.Data).To(BeEmpty())
 		}
 
@@ -361,7 +482,7 @@ var _ = Describe("Factory", func() {
 					expectSuccess(
 						testConnection(ctx, kafka.Properties{
 							Brokers:       brokers,
-							TLS:           true,
+							Secure:        true,
 							CaCertificate: caPEM,
 						}),
 					)
@@ -373,7 +494,7 @@ var _ = Describe("Factory", func() {
 					expectFailure(
 						testConnection(
 							ctx,
-							kafka.Properties{Brokers: brokers, TLS: true},
+							kafka.Properties{Brokers: brokers, Secure: true},
 						),
 						"Certificate not trusted",
 					)
@@ -391,7 +512,7 @@ var _ = Describe("Factory", func() {
 				"Should fail the TLS stage of a broker without TLS",
 				func(ctx SpecContext) {
 					props := clusterProperties()
-					props.TLS = true
+					props.Secure = true
 					expectFailure(
 						testConnection(ctx, props),
 						"TLS handshake failed",
@@ -402,9 +523,9 @@ var _ = Describe("Factory", func() {
 			It("Should reject a CA certificate that is not PEM", func(ctx SpecContext) {
 				expectInvalid(testConnection(ctx, kafka.Properties{
 					Brokers:       brokers,
-					TLS:           true,
+					Secure:        true,
 					CaCertificate: "not a certificate",
-				}), "PEM-encoded certificate")
+				}), "ca_certificate: must contain a PEM-encoded certificate")
 			})
 		})
 
@@ -504,7 +625,8 @@ var _ = Describe("Factory", func() {
 				dead := createDevice(ctx, kafka.Properties{
 					Brokers: []string{"127.0.0.1:1"},
 				})
-				// A new device starts as a warning, so the wait matches the message.
+				// A new device starts with a default status, so the wait matches the
+				// message that the scan writes.
 				Eventually(func(g Gomega) {
 					g.Expect(deviceStatus(ctx, live).Message).
 						To(Equal("Device connected"))

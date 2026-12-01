@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v2 holds the frozen version 2 format of a table. Migrations read it to
+// upgrade stored and imported tables.
 package v2
 
 import (
@@ -15,6 +17,7 @@ import (
 
 	"github.com/synnaxlabs/gorp/migrate"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/table/versions/v1"
+	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 )
@@ -61,8 +64,8 @@ func migrateCell(c v1.Cell) CellConfig {
 	if err != nil {
 		cfg = CellConfig{Variant: TextCellConfig{}}
 	}
-	cfg.ApplyDefaults()
-	return cfg
+	// A v1 cell cannot tell an absent prop from a zero one.
+	return defaults.Fill(cfg)
 }
 
 // decodeCellConfig validates an opaque cell config payload against the cell config

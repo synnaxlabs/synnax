@@ -31,12 +31,18 @@ type Writer[K Key, E Entry[K]] struct {
 	indexes []Index[K, E]
 	// table checks the references of each entry Set writes. Nil means no checks.
 	table *Table[K, E]
+	// uniques are the unique indexes whose values Set checks.
+	uniques []checkedIndex[K, E]
 	// tableName names the table of each record in the change list of tx.
 	tableName string
 	// references are the references whose links the change list of tx records.
 	references []Reference[K, E]
-	// derived is true when the writes of the Writer are cascades or detaches.
+	// derived is true when the writes of the Writer are cascades, detaches, or
+	// retargets.
 	derived bool
+	// relationsDeferred is true when Set leaves the unique and acyclic checks of its
+	// references to the caller, which runs them once a batch of writes is in.
+	relationsDeferred bool
 	// exclusive is true when Set refuses an entry whose key exists.
 	exclusive bool
 }
@@ -44,7 +50,8 @@ type Writer[K Key, E Entry[K]] struct {
 // WrapWriter wraps the given Tx to provide a strongly typed Writer that checks no
 // references. The Writer keeps the indexes of each open Table of E on the DB of tx
 // current, and records its writes under the name of the table of E, with the links of
-// the references of each open Table of E.
+// the references of each open Table of E. It skips unique checks, so only a migration
+// may write through it to a table with a unique index.
 func WrapWriter[K Key, E Entry[K]](tx Tx) *Writer[K, E] {
 	w := wrapWriter[K, E](tx, "", nil, nil)
 	return &w
@@ -154,7 +161,7 @@ func (w *Writer[K, E]) set(ctx context.Context, entry E) error {
 	k := entry.GorpKey()
 	encoded := w.keyCodec.Encode(k)
 	changes := &w.tx.txIdentity().changes
-	s, err := w.find(ctx, changes, k, encoded)
+	s, err := w.find(changes, k, encoded)
 	if err != nil {
 		return err
 	}
@@ -166,8 +173,15 @@ func (w *Writer[K, E]) set(ctx context.Context, entry E) error {
 			key.Format(k),
 		)
 	}
+	var current bool
 	if w.table != nil {
-		if err := w.table.check(ctx, w.tx, &entry); err != nil {
+		current, err = w.table.check(ctx, w.tx, &entry, !w.relationsDeferred)
+		if err != nil {
+			return err
+		}
+	}
+	for _, u := range w.uniques {
+		if err = u.check(ctx, w.tx, &entry); err != nil {
 			return err
 		}
 	}
@@ -178,17 +192,34 @@ func (w *Writer[K, E]) set(ctx context.Context, entry E) error {
 	if err = w.tx.Set(ctx, encoded, data); err != nil {
 		return err
 	}
-	changes.set(s, data, w.links(&entry), w.derived)
 	for _, idx := range w.indexes {
-		idx.stageSet(w.tx, entry)
+		// The check found the index of each reference current.
+		if _, ok := idx.(Reference[K, E]); ok && current {
+			continue
+		}
+		idx.stageSet(w.tx, &entry)
 	}
-	return nil
+	links, indexed := s.indexedBefore()
+	if !current || !indexed {
+		links = w.links(k, &entry)
+	}
+	changes.set(s, data, links, w.derived)
+	db := txDB(w.tx)
+	if db == nil {
+		return nil
+	}
+	plan := db.registry.watchPlan(w.tableName)
+	if plan.refs == nil {
+		return nil
+	}
+	target := Target{Table: w.tableName, Key: key.Format(k)}
+	return db.registry.targetSet(ctx, w.tx, plan, target)
 }
 
 func (w *Writer[K, E]) delete(ctx context.Context, k K) error {
 	encoded := w.keyCodec.Encode(k)
 	changes := &w.tx.txIdentity().changes
-	s, err := w.find(ctx, changes, k, encoded)
+	s, err := w.find(changes, k, encoded)
 	if err != nil {
 		return err
 	}
@@ -205,38 +236,38 @@ func (w *Writer[K, E]) delete(ctx context.Context, k K) error {
 // find returns the slot in changes of a write to the record with key k, which encoded
 // stores.
 func (w *Writer[K, E]) find(
-	ctx context.Context,
 	changes *changeList,
 	k K,
 	encoded []byte,
 ) (slot, error) {
 	return changes.find(
-		ctx,
 		w.tx,
 		NewTarget(w.tableName, k),
 		encoded,
-		func(stored []byte) ([]Link, error) { return w.storedLinks(k, stored) },
+		func(stored []byte) ([]Link, bool, error) { return w.storedLinks(k, stored) },
 	)
 }
 
 // storedLinks returns the links that the record with key k holds at its first write in
-// tx. It reads them from the index of each reference that has loaded, and else from
-// stored, the encoded record. A record that cannot be decoded fails the write, so that
-// no change misses a removed link.
-func (w *Writer[K, E]) storedLinks(k K, stored []byte) ([]Link, error) {
+// tx, and whether the index of every reference gave them. It reads them from the index
+// of each reference that has loaded, and else from stored, the encoded record. A record
+// that cannot be decoded fails the write, so that no change misses a removed link.
+func (w *Writer[K, E]) storedLinks(k K, stored []byte) ([]Link, bool, error) {
 	var (
-		links []Link
-		known bool
-		e     *E
+		links   []Link
+		known   bool
+		indexed = true
+		e       *E
 	)
 	for _, r := range w.references {
 		if links, known = r.indexedLinks(links, w.tx, k); known {
 			continue
 		}
+		indexed = false
 		if e == nil {
 			e = new(E)
 			if err := w.tx.Decode(stored, e); err != nil {
-				return nil, errors.Wrapf(
+				return nil, false, errors.Wrapf(
 					err,
 					"[gorp] - read the links of %s %s",
 					w.tableName,
@@ -246,14 +277,21 @@ func (w *Writer[K, E]) storedLinks(k K, stored []byte) ([]Link, error) {
 		}
 		links = r.links(links, e)
 	}
-	return links, nil
+	return links, indexed, nil
 }
 
-// links returns the links that e holds.
-func (w *Writer[K, E]) links(e *E) []Link {
-	var links []Link
+// links returns the links that e, written with key k, holds. It reads them from the
+// index of each reference that has loaded, which holds the targets of e once the write
+// has staged them.
+func (w *Writer[K, E]) links(k K, e *E) []Link {
+	var (
+		links []Link
+		known bool
+	)
 	for _, r := range w.references {
-		links = r.links(links, e)
+		if links, known = r.indexedLinks(links, w.tx, k); !known {
+			links = r.links(links, e)
+		}
 	}
 	return links
 }

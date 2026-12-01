@@ -7,19 +7,23 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, type schematic } from "@synnaxlabs/client";
+import type { channel, schematic } from "@synnaxlabs/client";
 import { Form as Base } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { deep } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
 import { Form } from "@/schematic/node/common/form";
 import { Label } from "@/schematic/node/common/label";
-import { type ColorFallbacks, type FormProps } from "@/schematic/node/spec";
+import { Orientation } from "@/schematic/node/common/orientation";
+import type { ColorFallbacks, FormProps } from "@/schematic/node/spec";
 import { Properties } from "@/vis/properties";
 import { Staleness } from "@/vis/staleness";
+
+/** The name of the symbol. */
+export const NAME = "Select";
 
 const path = deep.path<schematic.SelectNodeConfig>();
 
@@ -41,12 +45,18 @@ const SelectTelemForm = (): ReactElement => {
 
   return (
     <Base.Sections x>
-      <Form.StateSection />
+      <Form.StateSection>
+        <Form.EnumerationField
+          path={path.enumeration}
+          label={path.label.label}
+          symbolName={NAME}
+        />
+      </Form.StateSection>
       <Base.Section title="Command">
         <Input.Item label="Channel" padHelpText={false}>
           <Channel.SelectSingle
             allowNone
-            value={value.commandChannel ?? 0}
+            value={value.commandChannel}
             onChange={handleSinkChange}
           />
         </Input.Item>
@@ -54,22 +64,19 @@ const SelectTelemForm = (): ReactElement => {
         <Form.ControlChipField />
       </Base.Section>
       <Base.Section title="Staleness">
-        <Staleness.Fields />
+        <Staleness.TimeoutField />
       </Base.Section>
     </Base.Sections>
   );
 };
 
 export const SelectForm = ({ tab, onTabChange }: FormProps): ReactElement => (
-  <Properties.Tabs
-    tabs={["control", "style", "options"]}
-    tab={tab}
-    onTabChange={onTabChange}
-  >
+  <Properties.Tabs tabs={["control", "style"]} tab={tab} onTabChange={onTabChange}>
     <Tabs.Content itemKey="style">
       <Base.Sections x>
         <Base.Section title="Label">
           <Label.Form path={path.label} />
+          <Orientation.Field path={path} hideInner label="Position" />
         </Base.Section>
         <Base.Section title="Appearance">
           <Form.FillField fallback={colorFallbacks.fillColor} />
@@ -85,9 +92,6 @@ export const SelectForm = ({ tab, onTabChange }: FormProps): ReactElement => (
     </Tabs.Content>
     <Tabs.Content itemKey="control">
       <SelectTelemForm />
-    </Tabs.Content>
-    <Tabs.Content itemKey="options">
-      <Form.StateMappingForm path={path.options} />
     </Tabs.Content>
   </Properties.Tabs>
 );

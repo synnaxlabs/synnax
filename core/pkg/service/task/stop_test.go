@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
@@ -73,9 +74,9 @@ var _ = Describe("Stopper", func() {
 		})
 		DescribeTable(
 			"Should fail when a field is missing",
-			func(clear func(*task.StopperConfig), msg string) {
+			func(unset func(*task.StopperConfig), msg string) {
 				cfg := full()
-				clear(&cfg)
+				unset(&cfg)
 				Expect(cfg.Validate()).To(MatchError(msg))
 				Expect(task.NewStopper(cfg)).Error().To(MatchError(msg))
 			},
@@ -114,7 +115,7 @@ var _ = Describe("Stopper", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			node = testutil.NewNode(ctx)
-			svc = MustOpen(svctestutil.OpenLayer(ctx, node))
+			svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 		})
 		withTimeout := func(timeout time.Duration) *task.Stopper {
 			GinkgoHelper()
@@ -168,6 +169,28 @@ var _ = Describe("Stopper", func() {
 			start := time.Now()
 			Expect(withTimeout(timeout).Stop(ctx, []task.Key{t.Key})).To(Succeed())
 			Expect(time.Since(start)).To(BeNumerically("<", 2*time.Second))
+		})
+		It("Should hold control of the command channel as Task stopper", func(
+			ctx SpecContext,
+		) {
+			holders := make(chan string, 10)
+			disconnect := node.Storage.TS.OnControlUpdate(func(u cesium.ControlUpdate) {
+				for _, t := range u.Transfers {
+					if t.To == nil {
+						continue
+					}
+					select {
+					case holders <- t.To.Subject.Name:
+					default:
+					}
+				}
+			})
+			defer disconnect()
+			t := createTask(ctx, true)
+			Expect(
+				withTimeout(100*time.Millisecond).Stop(ctx, []task.Key{t.Key}),
+			).To(Succeed())
+			Expect(holders).To(Receive(Equal("Task stopper")))
 		})
 		It("Should not wait for no keys", func(ctx SpecContext) {
 			start := time.Now()

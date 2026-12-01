@@ -41,7 +41,7 @@ class DriverNIDigitalWrite(Latency):
 
     def setup(self) -> None:
         if platform.system().lower() != "windows":
-            self.skip("Windows DAQmx drivers required")
+            self.skip("Windows NI-DAQmx drivers required")
         super().setup()
 
     def run(self) -> None:
@@ -133,7 +133,7 @@ class DriverNIDigitalWrite(Latency):
                     )
                     state_timestamp_loop = sy.TimeStamp.now()
 
-                    # Get the core timestamp from the last received value
+                    # Get the Core timestamp from the last received value
                     state_timestamp_core = sy.TimeStamp(int(ctrl[do_state_time.key]))
 
                     # Calculate latency
@@ -155,7 +155,7 @@ class DriverNIDigitalWrite(Latency):
 
         self.log(f"Total samples: {len(latencies_core)}")
 
-        # Convert to numpy arrays and milliseconds
+        # Convert to NumPy arrays and milliseconds
         latencies_core_ms = np.array(latencies_core)
         latencies_loop_ms = np.array(latencies_loop)
 
@@ -178,10 +178,10 @@ class DriverNIDigitalWrite(Latency):
         memory_info = get_memory_info()
         cpu_cores = get_cpu_cores()
 
-        latency_range.meta_data.set(
+        latency_range.meta_data.create(
             {
                 "machine": machine_name,
-                "memory": memory_info if memory_info else "",
+                "memory": memory_info or "",
                 "cpu_cores": f"{cpu_cores} cores",
                 "driver_mean_ms": round(stats_core["mean"], 3),
                 "driver_median_ms": round(stats_core["median"], 3),

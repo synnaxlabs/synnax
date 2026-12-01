@@ -11,25 +11,20 @@ import "@/feature/range/tree/Item.css";
 
 import { type label, ranger } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
-import { Color } from "@synnaxlabs/lyra/color";
 import { context } from "@synnaxlabs/lyra/context";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
-import { type position } from "@synnaxlabs/lyra/position";
+import type { position } from "@synnaxlabs/lyra/position";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Tag } from "@synnaxlabs/lyra/tag";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { Access, Label as PLabel, Ranger } from "@synnaxlabs/pluto";
-import { type TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import {
-  type CSSProperties,
-  type MouseEvent,
-  type ReactElement,
-  type ReactNode,
-} from "react";
+import { Tooltip } from "@synnaxlabs/lyra/tooltip";
+import { Access, Color, Label as PLabel, Ranger } from "@synnaxlabs/pluto";
+import { TimeSpan, type TimeStamp } from "@synnaxlabs/x";
+import type { CSSProperties, MouseEvent, ReactElement, ReactNode } from "react";
 
 import { useNode } from "@/feature/range/tree/tree";
 import { CSS } from "@/platform/css";
@@ -47,29 +42,6 @@ const [CaretlessContext, useCaretless] = context.create<boolean>({
 });
 
 export { CaretlessContext, HighlightContext };
-
-/** Whether the time range has a start, and so a time to show. */
-export const scheduled = (timeRange: TimeRange): boolean =>
-  !timeRange.makeValid().start.equals(TimeStamp.MAX);
-
-/** Starts a planned range now. It keeps an end that is still ahead. */
-export const useStart = (): ((range: ranger.Range) => void) => {
-  const { update } = Ranger.useSetTimeRange();
-  return (range) =>
-    update({
-      key: range.key,
-      timeRange: Ranger.moveToStage(range.timeRange.numeric, "in_progress"),
-    });
-};
-
-export const useStop = (): ((range: ranger.Range) => void) => {
-  const { update } = Ranger.useSetTimeRange();
-  return (range) =>
-    update({
-      key: range.key,
-      timeRange: Ranger.moveToStage(range.timeRange.numeric, "completed"),
-    });
-};
 
 interface CaretProps {
   range: ranger.Range;
@@ -165,14 +137,18 @@ const RIGHT_EDGE: position.LocationPreference = {
   dialogCorner: { x: "right" },
 };
 
+const LABELS: Tag.TagsProps["noun"] = { one: "label", other: "labels" };
+
 /** The labels of a range. Clicking them opens the label picker. */
 const Labels = ({ range, preview }: RangeProps): ReactElement | null => {
   const { update } = PLabel.useEditFor();
   if (preview)
     return range.labels.length === 0 ? null : (
-      <Tag.Tags variant="text" className={CSS.BE("range-item", "labels")}>
-        <PLabel.Tags keys={range.labels} size="tiny" />
-      </Tag.Tags>
+      <span className={CSS.BE("range-item", "labels")}>
+        <Tag.Tags variant="text" noun={LABELS} className={CSS.BE("range-item", "tags")}>
+          <PLabel.Tags keys={range.labels} size="tiny" />
+        </Tag.Tags>
+      </span>
     );
   const handleChange = (next: label.Key[]): void =>
     update({
@@ -181,13 +157,22 @@ const Labels = ({ range, preview }: RangeProps): ReactElement | null => {
       removed: range.labels.filter((key) => !next.includes(key)),
     });
   return (
-    <Field className={CSS.BE("range-item", "labels")}>
+    <Field
+      className={CSS.cls(
+        CSS.BE("range-item", "labels"),
+        CSS.BEM("range-item", "labels", "editable"),
+      )}
+    >
       <Label.SelectMultiple
-        zIndex={100}
         location={RIGHT_EDGE}
         value={range.labels}
         onChange={handleChange}
-        triggerProps={{ variant: "shadow", "aria-label": "Labels" }}
+        triggerProps={{
+          variant: "shadow",
+          size: "small",
+          className: CSS.BE("range-item", "tags"),
+          "aria-label": "Labels",
+        }}
       />
     </Field>
   );
@@ -239,12 +224,30 @@ export const Lead = ({
   );
 };
 
+// The start on a narrow list: "18:00" today, "Nov 4" this year, "Nov 4, 2025" before.
+const compactStart = (start: TimeStamp, now: TimeStamp): string => {
+  if (Telem.Text.describeDay(start, now) === "Today")
+    return Telem.Text.formatTime(start, TimeSpan.MINUTE);
+  return start.date().toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: start.localYear === now.localYear ? undefined : "numeric",
+  });
+};
+
+// Whether the start column of a time cell shows.
+const startShown = (when: HTMLElement): boolean => {
+  const start = when.querySelector(`.${CSS.BE("range-item", "start")}`);
+  return start != null && getComputedStyle(start).display !== "none";
+};
+
 /** The start of a range and how long it ran, or how long it has run so far. */
 const When = ({ range }: { range: ranger.Range }): ReactElement => {
   const now = Ranger.useClock(range.timeRange);
   const { start, end } = range.timeRange.makeValid();
   const stage = Ranger.getStage(range.timeRange, now);
   const day = Telem.Text.describeDay(start, now);
+  const full = `${day} ${Telem.Text.formatTime(start, TimeSpan.MINUTE)}`;
   let span: ReactElement;
   if (stage === "in_progress")
     span = (
@@ -278,26 +281,47 @@ const When = ({ range }: { range: ranger.Range }): ReactElement => {
     );
   else
     span = (
-      <Text.Text level="small" color={8} className={CSS.BE("range-item", "span")}>
+      <Text.Text
+        level="small"
+        color={8}
+        variant="numeric"
+        className={CSS.BE("range-item", "span")}
+      >
         {start.span(end).toString("semantic")}
       </Text.Text>
     );
+  const hasStart = Range.scheduled(range.timeRange);
   return (
-    <Flex.Box
-      x
-      align="center"
-      gap="small"
-      role="group"
-      aria-label="Time range"
-      className={CSS.BE("range-item", "when")}
-    >
-      {/* A range with no start keeps the empty column, so the columns line up. */}
-      <Text.Text level="small" color={9} className={CSS.BE("range-item", "start")}>
-        {scheduled(range.timeRange) &&
-          `${day} ${Telem.Text.formatTime(start, TimeSpan.MINUTE)}`}
-      </Text.Text>
-      {span}
-    </Flex.Box>
+    // Once the start column hides, the cell shows the start on hover.
+    <Tooltip.Dialog hide={(when) => !hasStart || startShown(when)}>
+      {`Starts ${full}`}
+      <Flex.Box
+        x
+        align="center"
+        gap="small"
+        role="group"
+        aria-label="Time range"
+        className={CSS.BE("range-item", "when")}
+      >
+        {/* A range with no start keeps the empty column, so the columns line up. */}
+        <Text.Text
+          level="small"
+          color={9}
+          variant="numeric"
+          className={CSS.BE("range-item", "start")}
+        >
+          {hasStart && (
+            <>
+              <span className={CSS.BE("range-item", "start-full")}>{full}</span>
+              <span className={CSS.BE("range-item", "start-compact")}>
+                {compactStart(start, now)}
+              </span>
+            </>
+          )}
+        </Text.Text>
+        {span}
+      </Flex.Box>
+    </Tooltip.Dialog>
   );
 };
 

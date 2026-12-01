@@ -20,10 +20,12 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/defaults"
 	. "github.com/synnaxlabs/x/testutil"
@@ -437,6 +439,7 @@ var _ = Describe("Writer in concurrent transactions", func() {
 		"Should keep the line plots of a group in its project during concurrent moves",
 		func(ctx SpecContext) {
 			moveDB := DeferClose(gorp.Wrap(memkv.New()))
+			StartRun(moveDB.Run)
 			var plots *lineplot.Service
 			groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
 				DB: moveDB,
@@ -452,9 +455,18 @@ var _ = Describe("Writer in concurrent transactions", func() {
 			projects := MustOpen(project.OpenService(ctx, project.ServiceConfig{
 				DB: moveDB,
 			}))
+			colors := MustOpen(color.OpenService(ctx, color.ServiceConfig{
+				DB:    moveDB,
+				Group: groups,
+			}))
 			plots = MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
-				DB:   moveDB,
-				ImEx: imex.NewService(),
+				DB:    moveDB,
+				ImEx:  imex.NewService(),
+				Color: colors,
+				Ranger: MustOpen(ranger.OpenService(ctx, ranger.ServiceConfig{
+					DB:    moveDB,
+					Group: groups,
+				})),
 			}))
 			tops := make([]resource.ID, 2)
 			for i := range tops {

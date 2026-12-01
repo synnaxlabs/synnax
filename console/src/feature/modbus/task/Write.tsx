@@ -12,16 +12,14 @@ import "@/feature/modbus/task/Task.css";
 import { channel, type modbus, NotFoundError, type Synnax } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
-import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { DataType, deep, errors, id, primitive } from "@synnaxlabs/x";
-import { type FC } from "react";
+import type { FC } from "react";
 
-import { useFromConfig } from "@/feature/modbus/device/queries";
-import { Select as SelectDevice } from "@/feature/modbus/device/Select";
-import { MAKE, SCHEMAS } from "@/feature/modbus/device/types";
+import { Device } from "@/feature/modbus/device";
 import { AddressField } from "@/feature/modbus/task/AddressField";
 import { ByteOrderField } from "@/feature/modbus/task/ByteOrder";
+import { getOpenWriteChannel } from "@/feature/modbus/task/create";
 import { DataTypeCell } from "@/feature/modbus/task/DataTypeCell";
 import { RegisterField } from "@/feature/modbus/task/Register";
 import {
@@ -31,22 +29,19 @@ import {
 } from "@/feature/modbus/task/RegisterMap";
 import {
   deployWriteConfigZ,
-  nextChannel,
   UNSUPPORTED_DATA_TYPES,
   WRITE_CHANNEL_SCHEMAS,
   WRITE_SCHEMAS,
-  WRITE_TYPE,
   type WriteChannel,
   type WriteChannelType,
   type WriteSchemas,
 } from "@/feature/modbus/task/types";
-import { Device } from "@/platform/device";
-import { type Selector } from "@/platform/selector";
+import { Device as PlatformDevice } from "@/platform/device";
 import { Task } from "@/platform/task";
 
 const path = deep.path<Task.Values<WriteSchemas>>();
 
-const Properties = () => <SelectDevice />;
+const Properties = () => <Device.Select />;
 
 const COLUMNS: List.Column[] = [
   { name: "Type", width: "30rem", field: true },
@@ -123,7 +118,7 @@ const commandDataType = (channel: WriteChannel): string =>
 const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
   const entry = path.config.channels[itemKey];
   const ch = PForm.useFieldValue(entry);
-  const dev = useFromConfig();
+  const dev = Device.useFromConfig();
   const overlapping = useOverlaps(path.config.channels, itemKey);
   return (
     <Task.Views.ListChannelItem
@@ -160,19 +155,6 @@ const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
   );
 };
 
-const getOpenChannel = (channels: WriteChannel[]): WriteChannel => {
-  if (channels.length === 0)
-    return {
-      ...WRITE_CHANNEL_SCHEMAS.coil.parse({ type: "coil" }),
-      key: id.create(),
-    };
-  return {
-    ...nextChannel(channels[channels.length - 1]),
-    ...Task.READ_CHANNEL_OVERRIDE,
-    key: id.create(),
-  };
-};
-
 const createMapChannel = (type: WriteChannelType, address: number): WriteChannel => ({
   ...WRITE_CHANNEL_SCHEMAS[type].parse({ type, address }),
   key: id.create(),
@@ -190,7 +172,7 @@ const map = ({ selected, onSelect }: Task.Views.PortsProps<WriteChannel>) => (
 );
 
 const Form: FC = () => {
-  const dev = useFromConfig();
+  const dev = Device.useFromConfig();
   const resolve = (c: WriteChannel) =>
     dev == null
       ? null
@@ -199,7 +181,7 @@ const Form: FC = () => {
     <RegisterMapProvider>
       <Task.Views.List
         path={path.config.channels}
-        createChannel={getOpenChannel}
+        createChannel={getOpenWriteChannel}
         contextMenuItems={Task.readChannelContextMenuItem}
         listItem={listItem}
         resolve={resolve}
@@ -211,20 +193,13 @@ const Form: FC = () => {
   );
 };
 
-const getInitialValues: Task.GetInitialValues<WriteSchemas> = ({ deviceKey }) => {
-  const config = WRITE_SCHEMAS.config.parse({});
-  if (deviceKey != null) config.device = deviceKey;
-  config.channels = [getOpenChannel([])];
-  return { name: "Modbus write task", type: WRITE_TYPE, config };
-};
-
 const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   client,
   config,
 ) => {
   const dev = await client.devices.retrieve({
     key: config.device,
-    schemas: SCHEMAS,
+    schemas: Device.SCHEMAS,
   });
   const before = deep.copy(dev.properties);
   const { channels } = dev.properties.write;
@@ -271,7 +246,7 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
     });
     changed = true;
   }
-  if (changed) await Device.setProperties(client, dev, before, SCHEMAS);
+  if (changed) await PlatformDevice.setProperties(client, dev, before, Device.SCHEMAS);
 
   config.channels = config.channels.map((c) => ({
     ...c,
@@ -289,16 +264,3 @@ export const Write = Task.wrapForm({
   type: "modbus_write",
   onConfigure,
 });
-
-export const useCreateWrite = Task.createUseCreate({
-  getInitialValues,
-  deviceMake: MAKE,
-});
-
-export const WriteSelectable: Selector.Selectable = {
-  type: WRITE_TYPE,
-  title: "Modbus write task",
-  label: "Write",
-  icon: <Icon.Logo.Modbus />,
-  useOnSelect: useCreateWrite,
-};

@@ -19,11 +19,14 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/memkv"
 	xtime "github.com/synnaxlabs/x/time"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -129,6 +132,8 @@ var _ = Describe("Service", func() {
 		authenticators map[auth.Method]auth.Authenticator
 		pw             *password.Service
 		clock          *timetestutil.Clock
+		idleTimeout    time.Duration
+		holdCheck      time.Duration
 		alice          resource.ID
 		username       string
 	)
@@ -139,6 +144,8 @@ var _ = Describe("Service", func() {
 	BeforeEach(func(ctx SpecContext) {
 		pw = MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
 		clock = timetestutil.NewClock(time.Unix(1_700_000_000, 0))
+		idleTimeout = idle
+		holdCheck = 30 * time.Second
 		authenticators = map[auth.Method]auth.Authenticator{auth.MethodPassword: pw}
 		alice = subject()
 		username = uuid.New().String()
@@ -148,10 +155,11 @@ var _ = Describe("Service", func() {
 	})
 	JustBeforeEach(func(ctx SpecContext) {
 		svc = MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
-			DB:             db,
-			Authenticators: authenticators,
-			IdleTimeout:    idle,
-			Clock:          clock,
+			DB:                db,
+			Authenticators:    authenticators,
+			IdleTimeout:       idleTimeout,
+			HoldCheckInterval: holdCheck,
+			Clock:             clock,
 		}))
 	})
 	Describe("OpenService", func() {
@@ -211,10 +219,70 @@ var _ = Describe("Service", func() {
 			})
 		})
 	})
+	Describe("Methods", func() {
+		BeforeEach(func() { authenticators[auth.MethodAPIKey] = pw })
+		It("Should list the accepted methods in order", func() {
+			Expect(svc.Methods()).To(Equal([]auth.Method{
+				auth.MethodAPIKey,
+				auth.MethodPassword,
+			}))
+		})
+	})
+	Describe("Accepts", func() {
+		It("Should accept a method with an authenticator", func() {
+			Expect(svc.Accepts(auth.MethodPassword)).To(Succeed())
+		})
+		It("Should refuse a method with no authenticator", func() {
+			Expect(svc.Accepts(auth.MethodAPIKey)).
+				To(MatchError(validate.ErrValidation))
+		})
+	})
 	Describe("Authenticate", func() {
 		It("Should return the session a token belongs to", func(ctx SpecContext) {
 			session, token := login(ctx)
 			Expect(svc.Authenticate(ctx, token)).To(Equal(session))
+		})
+		It("Should end a session whose method is turned off", func(ctx SpecContext) {
+			other := DeferClose(gorp.Wrap(memkv.New()))
+			StartRun(other.Run)
+			otherUsers := MustOpen(gorp.OpenTable(
+				ctx,
+				gorp.TableConfig[user.Key, user.User]{
+					DB:   other,
+					Name: string(resource.TypeUser),
+				},
+			))
+			u := user.User{Key: uuid.New(), Name: "subject"}
+			Expect(otherUsers.NewCreate().Entry(&u).Exec(ctx, other)).To(Succeed())
+			otherPw := MustOpen(password.OpenService(ctx, password.ServiceConfig{
+				DB: other,
+			}))
+			Expect(other.WithTx(ctx, func(tx gorp.Tx) error {
+				return otherPw.NewWriter(tx).
+					Set(ctx, u.ResourceID(), username, hash(otherPw, "secret"))
+			})).To(Succeed())
+			on := MustSucceed(auth.OpenService(ctx, auth.ServiceConfig{
+				DB: other,
+				Authenticators: map[auth.Method]auth.Authenticator{
+					auth.MethodPassword: otherPw,
+				},
+			}))
+			session, token := MustSucceed2(on.Login(ctx, proof(username, "secret")))
+			Expect(on.Close()).To(Succeed())
+			off := MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
+				DB: other,
+				Authenticators: map[auth.Method]auth.Authenticator{
+					auth.MethodAPIKey: MustOpen(apikey.OpenService(
+						ctx,
+						apikey.ServiceConfig{DB: other},
+					)),
+				},
+			}))
+			Expect(off.Authenticate(ctx, token)).Error().
+				To(MatchError(auth.ErrInvalidToken))
+			Expect(off.NewRetrieve().
+				Where(auth.MatchKeys(session.Key)).
+				Exec(ctx, other)).To(MatchError(query.ErrNotFound))
 		})
 		DescribeTable(
 			"Should reject a token that matches no session",
@@ -257,10 +325,10 @@ var _ = Describe("Service", func() {
 									Exec(ctx, tx); err != nil {
 									return err
 								}
-								if err := pw.NewWriter(tx).Apply(
+								if err := pw.NewWriter(tx).SetHash(
 									ctx,
 									alice,
-									password.NewSetHashAction(changed),
+									changed,
 								); err != nil {
 									return err
 								}
@@ -282,10 +350,10 @@ var _ = Describe("Service", func() {
 				session, token := login(ctx)
 				changed := hash(pw, "changed")
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					if err := pw.NewWriter(tx).Apply(
+					if err := pw.NewWriter(tx).SetHash(
 						ctx,
 						alice,
-						password.NewSetHashAction(changed),
+						changed,
 					); err != nil {
 						return err
 					}
@@ -404,14 +472,45 @@ var _ = Describe("Service", func() {
 				ended, release := MustSucceed2(svc.Hold(ctx, session.Key))
 				defer release()
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					changed := password.NewSetHashAction(hash(pw, "changed"))
-					return pw.NewWriter(tx).Apply(ctx, alice, changed)
+					changed := hash(pw, "changed")
+					return pw.NewWriter(tx).SetHash(ctx, alice, changed)
 				})).
 					To(Succeed())
 				Expect(svc.CheckHolds(ctx)).To(Succeed())
 				Eventually(ended).Should(BeClosed())
 			},
 		)
+		Context("With an API key that expires", func() {
+			var keys *apikey.Service
+			BeforeEach(func(ctx SpecContext) {
+				keys = MustOpen(apikey.OpenService(ctx, apikey.ServiceConfig{
+					DB:    db,
+					Clock: clock,
+				}))
+				authenticators[auth.MethodAPIKey] = keys
+			})
+			It("Should end its sessions once the key expires", func(ctx SpecContext) {
+				expires := telem.NewTimeStamp(clock.Now().Add(idle / 2))
+				var token string
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+					_, token, err = keys.NewWriter(tx).
+						Create(ctx, alice, "expiring", expires)
+					return err
+				})).To(Succeed())
+				session, sessionToken := MustSucceed2(svc.Login(ctx, auth.Proof{
+					Variant: auth.APIKeyProof{
+						APIKeyCredentials: auth.APIKeyCredentials{Key: token},
+					},
+				}))
+				ended, release := MustSucceed2(svc.Hold(ctx, session.Key))
+				defer release()
+				clock.Advance(idle / 2)
+				Expect(svc.CheckHolds(ctx)).To(Succeed())
+				Eventually(ended).Should(BeClosed())
+				Expect(svc.Authenticate(ctx, sessionToken)).Error().
+					To(MatchError(auth.ErrInvalidToken))
+			})
+		})
 		It("Should check holds when nothing is held", func(ctx SpecContext) {
 			Expect(svc.CheckHolds(ctx)).To(Succeed())
 		})
@@ -504,6 +603,50 @@ var _ = Describe("Service", func() {
 					To(MatchError(auth.ErrInvalidToken))
 			},
 		)
+	})
+	Describe("Run", func() {
+		BeforeEach(func() {
+			idleTimeout = 40 * time.Millisecond
+			holdCheck = 10 * time.Millisecond
+		})
+		It("Should sweep idle sessions until its context ends", func(ctx SpecContext) {
+			session, _ := login(ctx)
+			clock.Advance(time.Hour)
+			StartRun(svc.Run)
+			Eventually(func(g Gomega) {
+				g.Expect(svc.NewRetrieve().
+					Where(auth.MatchKeys(session.Key)).
+					Exists(ctx, db)).To(BeFalse())
+			}).Should(Succeed())
+		})
+		It("Should end a held session whose password changed", func(ctx SpecContext) {
+			session, _ := login(ctx)
+			ended, release := MustSucceed2(svc.Hold(ctx, session.Key))
+			defer release()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				changed := hash(pw, "changed")
+				return pw.NewWriter(tx).SetHash(ctx, alice, changed)
+			})).To(Succeed())
+			Consistently(ended).ShouldNot(BeClosed())
+			StartRun(svc.Run)
+			Eventually(ended).Should(BeClosed())
+		})
+		It("Should return an error when called twice", func(ctx SpecContext) {
+			StartRun(svc.Run)
+			Expect(svc.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
+		})
+		It("Should not close while Run runs", func() {
+			stop := StartRun(svc.Run)
+			Expect(svc.Close()).
+				To(MatchError(ContainSubstring("close called while Run runs")))
+			stop()
+			Expect(svc.Close()).To(Succeed())
+		})
+		It("Should return an error when called after Close", func(ctx SpecContext) {
+			Expect(svc.Close()).To(Succeed())
+			Expect(svc.Run(ctx)).
+				To(MatchError(ContainSubstring("run called after close")))
+		})
 	})
 	Describe("Sweep", func() {
 		It("Should store the activity this node saw instead of ending the session",
@@ -674,10 +817,10 @@ var _ = Describe("Service", func() {
 					)
 					changed := hash(pw, "changed")
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						if err := pw.NewWriter(tx).Apply(
+						if err := pw.NewWriter(tx).SetHash(
 							ctx,
 							alice,
-							password.NewSetHashAction(changed),
+							changed,
 						); err != nil {
 							return err
 						}

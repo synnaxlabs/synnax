@@ -13,6 +13,7 @@
 package json
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -40,7 +41,7 @@ func ParsePointer(text string) (Pointer, error) {
 	}
 	tokens := strings.Split(text[1:], "/")
 	for i, token := range tokens {
-		for j := 0; j < len(token); j++ {
+		for j := range len(token) {
 			if token[j] != '~' {
 				continue
 			}
@@ -70,6 +71,20 @@ func (p Pointer) String() string {
 	return b.String()
 }
 
+// HasPrefix returns true if p equals prefix or leads into the value at prefix.
+func (p Pointer) HasPrefix(prefix Pointer) bool {
+	return len(p) >= len(prefix) && slices.Equal(p[:len(prefix)], prefix)
+}
+
+// HasArrayIndex returns true if a token of p is an array index, which leads into an
+// element when it meets an array.
+func (p Pointer) HasArrayIndex() bool {
+	return slices.ContainsFunc(p, func(token string) bool {
+		_, ok := arrayIndex(token)
+		return ok
+	})
+}
+
 // MarshalText implements encoding.TextMarshaler.
 func (p Pointer) MarshalText() ([]byte, error) { return []byte(p.String()), nil }
 
@@ -84,7 +99,7 @@ func arrayIndex(token string) (int, bool) {
 	if token == "" || (len(token) > 1 && token[0] == '0') {
 		return 0, false
 	}
-	for i := 0; i < len(token); i++ {
+	for i := range len(token) {
 		if token[i] < '0' || token[i] > '9' {
 			return 0, false
 		}

@@ -67,6 +67,11 @@ export type HSVA = z.infer<typeof hsvaZ>;
  * https://www.w3.org/TR/css-color-4/#ok-lab
  */
 export type OKLCH = [number, number, number, number];
+/**
+ * A color in OKLab format: lightness 0-1, a and b about -0.4 to 0.4, alpha 0-1. See
+ * https://bottosson.github.io/posts/oklab/
+ */
+export type OKLab = [number, number, number, number];
 
 /** A zod schema for a crude color representation. */
 export const crudeZ = z.union([stringZ, rgbZ, rgbaZ]);
@@ -127,8 +132,15 @@ export const cssString = ((color?: Crude): string | undefined => {
  * of 255.
  * @throws {zod.ParseError} if the value is not a valid crude color.
  */
-export const construct = (color: Crude): Color =>
-  fromCrude(zod.parse(crudeZ, color, { label: "color" }));
+export const construct = (color: Crude): Color => {
+  if (isRGBA(color)) return [color[0], color[1], color[2], color[3]];
+  return fromCrude(zod.parse(crudeZ, color, { label: "color" }));
+};
+
+const isByte = (v: number): boolean => Number.isInteger(v) && v >= 0 && v <= 255;
+
+const isRGBA = (color: Crude): color is RGBA =>
+  Array.isArray(color) && color.length === 4 && color.every(isByte);
 
 const fromCrude = (parsed: z.output<typeof crudeZ>): Color =>
   parsed.length === 3 ? [...parsed, 255] : parsed;
@@ -175,21 +187,18 @@ export const rgbString = (color: Crude): string => {
  * given, so the property falls back to its default.
  * @example "255, 0, 0, 0.5"
  */
-export const rgbaString = (color?: Crude): string | undefined =>
-  color == null ? undefined : `${rgbString(color)}, ${opacity(color)}`;
+export const rgbaString = (color?: Crude): string | undefined => {
+  if (color == null) return undefined;
+  const [r, g, b, a] = construct(color);
+  return `${r}, ${g}, ${b}, ${a / 255}`;
+};
 
 /**
  * @returns the color as a tuple of four numbers between 0 and 1, as WebGL takes it.
  */
-export const rgba1 = (color: Crude): [number, number, number, number] => [
-  ...rgb1(color),
-  opacity(color),
-];
-
-/** @returns the color normalized as an RGB tuple between 0 and 1. */
-const rgb1 = (color: Crude): [number, number, number] => {
-  const [r, g, b] = construct(color);
-  return [r / 255, g / 255, b / 255];
+export const rgba1 = (color: Crude): [number, number, number, number] => {
+  const [r, g, b, a] = construct(color);
+  return [r / 255, g / 255, b / 255, a / 255];
 };
 
 /** @returns the opacity of the color, between 0 and 1. */
@@ -214,8 +223,8 @@ export const setOpacity = (color: Crude, opacity: number): Color => {
  * @see https://en.wikipedia.org/wiki/Relative_luminance for more information.
  */
 const luminance = (color: Crude): number => {
-  const [r, g, b] = construct(color).map(toLinear);
-  return Number((0.2126 * r + 0.7152 * g + 0.0722 * b).toFixed(3));
+  const [r, g, b] = construct(color);
+  return 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
 };
 
 /** Converts an sRGB byte to a linear-light 0-1 value. */
@@ -231,19 +240,78 @@ const fromLinear = (v: number): number => {
 };
 
 /**
+ * @returns the OKLab representation of the color: lightness 0-1, a, b, and alpha 0-1.
+ * Values are not rounded.
+ */
+export const oklab = (color: Crude): OKLab => {
+  const [r8, g8, b8, a] = construct(color);
+  const [r, g, b] = [toLinear(r8), toLinear(g8), toLinear(b8)];
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [
+    0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+    a / 255,
+  ];
+};
+
+/**
  * @returns the OKLCH representation of the color: lightness 0-1, chroma, hue in
  * degrees, and alpha 0-1. Values are not rounded.
  */
 export const oklch = (color: Crude): OKLCH => {
+  const [L, A, B, a] = oklab(color);
+  return [L, Math.hypot(A, B), (Math.atan2(B, A) * 180) / Math.PI, a];
+};
+
+/**
+ * @returns the perceptual distance between two colors: the Euclidean distance between
+ * them in OKLab. Alpha is ignored. Black and white are 1 apart.
+ */
+export const distance = (a: Crude, b: Crude): number => {
+  const [l1, a1, b1] = oklab(a);
+  const [l2, a2, b2] = oklab(b);
+  return Math.hypot(l1 - l2, a1 - a2, b1 - b2);
+};
+
+/** The color vision deficiencies that {@link simulate} can simulate. */
+export const DEFICIENCIES = ["protanopia", "deuteranopia", "tritanopia"] as const;
+/** A full (dichromatic) color vision deficiency. */
+export type Deficiency = (typeof DEFICIENCIES)[number];
+
+// Machado, Oliveira, and Fernandes (2009), Table 1, severity 1.0, for linear RGB.
+type Row = [number, number, number];
+
+const DEFICIENCY_MATRICES: Record<Deficiency, [Row, Row, Row]> = {
+  protanopia: [
+    [0.152286, 1.052583, -0.204868],
+    [0.114503, 0.786281, 0.099216],
+    [-0.003882, -0.048116, 1.051998],
+  ],
+  deuteranopia: [
+    [0.367322, 0.860646, -0.227968],
+    [0.280085, 0.672501, 0.047413],
+    [-0.01182, 0.04294, 0.968881],
+  ],
+  tritanopia: [
+    [1.255528, -0.076749, -0.178779],
+    [-0.078411, 0.930809, 0.147602],
+    [0.004733, 0.691367, 0.3039],
+  ],
+};
+
+/**
+ * @returns the color as a viewer with the given color vision deficiency sees it,
+ * clamped into the sRGB gamut. Alpha is kept.
+ */
+export const simulate = (color: Crude, deficiency: Deficiency): Color => {
   const [r8, g8, b8, a] = construct(color);
-  const [r, g, b] = [r8, g8, b8].map(toLinear);
-  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
-  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
-  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
-  const L = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s;
-  const A = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
-  const B = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
-  return [L, Math.hypot(A, B), (Math.atan2(B, A) * 180) / Math.PI, a / 255];
+  const [r, g, b] = [toLinear(r8), toLinear(g8), toLinear(b8)];
+  const project = ([x, y, z]: Row): number => fromLinear(x * r + y * g + z * b);
+  const [rRow, gRow, bRow] = DEFICIENCY_MATRICES[deficiency];
+  return [project(rRow), project(gRow), project(bRow), a];
 };
 
 /** @returns the color for an OKLCH tuple, clamped into the sRGB gamut. */
@@ -267,38 +335,32 @@ export const fromOKLCH = ([L, c, hDeg, a]: OKLCH): Color => {
  * @param opacity - The opacity of fg, between 0 and 1.
  */
 export const over = (fg: Crude, bg: Crude, opacity: number): Color => {
-  const f = construct(fg);
-  const b = construct(bg);
-  const mix = (i: number): number => Math.round(f[i] * opacity + b[i] * (1 - opacity));
-  return [mix(0), mix(1), mix(2), 255];
+  const [fr, fg_, fb] = construct(fg);
+  const [br, bg_, bb] = construct(bg);
+  const mix = (f: number, b: number): number =>
+    Math.round(f * opacity + b * (1 - opacity));
+  return [mix(fr, br), mix(fg_, bg_), mix(fb, bb), 255];
 };
 
 /**
- * @returns the contrast ratio between this color and the given color. The contrast
- * ratio is a number between 1 and 21, where 1 is the lowest contrast and 21 is the
- * highest.
- * @param a - The first color to compare.
- * @param b - The second color to compare.
- * @returns The contrast ratio between the two colors.
- *
+ * @returns the WCAG contrast ratio between two colors, from 1 for equal luminance to 21
+ * for black and white. The order of the colors does not matter.
  * @see https://www.accessibility-developer-guide.com/knowledge/colours-and-contrast/how-to-calculate/
  */
 export const contrast = (a: Crude, b: Crude): number => {
-  const a_ = construct(a);
-  const b_ = construct(b);
-  const l1 = luminance(a_);
-  const l2 = luminance(b_);
-  return (Math.max(l1, l2) + 0.5) / (Math.min(l1, l2) + 0.5);
+  const l1 = luminance(a);
+  const l2 = luminance(b);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
 };
 
 /**
  * @returns the color with the highest contrast ratio to the given colors.
  */
 export const pickByContrast = (source: Crude, ...colors: Crude[]): Color => {
-  if (colors.length === 0)
-    throw new Error("[Color.pickByContrast] - must provide at least one color");
   const source_ = construct(source);
   const [best] = colors.sort((a, b) => contrast(source_, b) - contrast(source_, a));
+  if (best == null)
+    throw new Error("[Color.pickByContrast] - must provide at least one color");
   return construct(best);
 };
 
@@ -324,9 +386,10 @@ const NUMBER_PATTERN = /^[+-]?(\d+\.?\d*|\.\d+)$/;
  */
 const parseString = (input: string): RGBA | undefined => {
   const s = input.trim().toLowerCase();
-  if (Object.hasOwn(NAMES, s)) return [...NAMES[s]];
-  const fn = s.match(FUNCTION_PATTERN);
-  if (fn != null) return parseFunction(fn[1], fn[2]);
+  const named = NAMES[s];
+  if (named != null && Object.hasOwn(NAMES, s)) return [...named];
+  const [, name, body] = s.match(FUNCTION_PATTERN) ?? [];
+  if (name != null && body != null) return parseFunction(name, body);
   return parseHex(s.startsWith("#") ? s.slice(1) : s);
 };
 
@@ -342,19 +405,21 @@ const parseHex = (digits: string): RGBA | undefined => {
 const parseFunction = (name: string, body: string): RGBA | undefined => {
   const args = splitArgs(body);
   if (args == null) return undefined;
-  const alpha = args.length === 4 ? parseNumber(args[3], 1) : 1;
+  const [first, second, third, alphaArg] = args;
+  const alpha = alphaArg == null ? 1 : parseNumber(alphaArg, 1);
   if (alpha == null || alpha < 0 || alpha > 1) return undefined;
   const a = Math.round(alpha * 255);
   if (name === "rgb") {
-    const channels = args.slice(0, 3).map((arg) => parseNumber(arg, 255));
-    if (channels.some((c) => c == null || c < 0 || c > 255)) return undefined;
-    const [r, g, b] = channels.map((c) => Math.round(c ?? 0));
+    const r = parseChannel(first);
+    const g = parseChannel(second);
+    const b = parseChannel(third);
+    if (r == null || g == null || b == null) return undefined;
     return [r, g, b, a];
   }
-  const hue = args[0].replace(/deg$/, "");
+  const hue = first.replace(/deg$/, "");
   const h = hue.endsWith("%") ? undefined : parseNumber(hue, 1);
-  const sat = parseNumber(args[1].replace(/%$/, ""), 100);
-  const light = parseNumber(args[2].replace(/%$/, ""), 100);
+  const sat = parseNumber(second.replace(/%$/, ""), 100);
+  const light = parseNumber(third.replace(/%$/, ""), 100);
   if (h == null || sat == null || light == null) return undefined;
   if (sat < 0 || sat > 100 || light < 0 || light > 100) return undefined;
   return hslToRGBA((((h % 360) + 360) % 360) / 360, sat / 100, light / 100, a);
@@ -364,24 +429,32 @@ const parseFunction = (name: string, body: string): RGBA | undefined => {
  * Splits the arguments of a color function in comma syntax, or in space syntax with an
  * optional slash before the alpha.
  */
-const splitArgs = (body: string): string[] | undefined => {
+const splitArgs = (body: string): Args | undefined => {
   if (body.includes(",")) {
     if (body.includes("/")) return undefined;
-    const args = body.split(",").map((a) => a.trim());
-    return args.length === 3 || args.length === 4 ? args : undefined;
+    return toArgs(body.split(",").map((a) => a.trim()));
   }
-  const [channels, ...rest] = body.split("/");
-  const args = channels
-    .trim()
-    .split(/\s+/)
-    .filter((a) => a.length > 0);
-  if (args.length !== 3 || rest.length > 1) return undefined;
-  if (rest.length === 0) return args;
-  const alpha = rest[0]
-    .trim()
-    .split(/\s+/)
-    .filter((a) => a.length > 0);
-  return alpha.length === 1 ? [...args, alpha[0]] : undefined;
+  const [channels, alpha, ...extra] = body.split("/").map((part) =>
+    part
+      .trim()
+      .split(/\s+/)
+      .filter((a) => a.length > 0),
+  );
+  if (channels?.length !== 3 || extra.length > 0) return undefined;
+  if (alpha == null) return toArgs(channels);
+  return alpha.length === 1 ? toArgs([...channels, ...alpha]) : undefined;
+};
+
+/** Three channel arguments and an optional alpha argument. */
+type Args = [string, string, string, string?];
+
+const toArgs = ([a, b, c, d, ...extra]: string[]): Args | undefined =>
+  a == null || b == null || c == null || extra.length > 0 ? undefined : [a, b, c, d];
+
+/** Parses an rgb() channel, which must be within 0-255. */
+const parseChannel = (arg: string): number | undefined => {
+  const c = parseNumber(arg, 255);
+  return c == null || c < 0 || c > 255 ? undefined : Math.round(c);
 };
 
 /** Parses a number, reading a percentage as a fraction of scale. */

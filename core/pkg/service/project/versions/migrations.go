@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package versions holds the stored formats of a project and the ordered migrations
+// that upgrade stored projects to the latest format.
 package versions
 
 import (
@@ -23,5 +25,10 @@ import (
 var Migrations = slices.Concat(
 	[]gorp.Migration{v0.NormalizeKeys, v0.Migration},
 	v1.Migrations,
-	[]gorp.Migration{v2.Migration, v3.Migration, v3.MembersMigration},
+	[]gorp.Migration{
+		v2.Migration,
+		v3.Migration,
+		v3.MembersMigration,
+		v3.NameMigration,
+	},
 )

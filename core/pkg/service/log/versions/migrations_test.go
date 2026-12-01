@@ -34,7 +34,9 @@ var _ = Describe("Migrations", func() {
 			"v61_log_owner",
 			"v62_log_delete_range_owned",
 			"v62_log_drop_range",
-			"v61_color_alpha_byte",
+			"v62_color_alpha_byte",
+			"v62_require_name",
+			"v63_color_ref",
 		}))
 	})
 })

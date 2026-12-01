@@ -46,6 +46,17 @@ func newIndexes() indexes {
 			Targets: func(e *APIKey) []gorp.Target {
 				return []gorp.Target{resourceTarget(e.Subject)}
 			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *APIKey,
+				to map[gorp.Target]gorp.Target,
+			) error {
+				if t, ok := to[gorp.Target{Table: string(e.Subject.Type), Key: e.Subject.Key}]; ok {
+					e.Subject.Key = t.Key
+				}
+				return nil
+			},
 		}),
 	}
 }

@@ -88,6 +88,21 @@ const x::errors::Error &startup_parameter_error(const uint32_t code) {
     return STARTUP_PARAMETER_REJECTED;
 }
 
+bool SDOFailure::permanent() const {
+    switch (this->kind) {
+        case Kind::NO_REPLY:
+        case Kind::UNEXPECTED_REPLY:
+            return false;
+        case Kind::ABORTED:
+            return std::ranges::find(TEMPORARY_ABORTS, this->abort_code) ==
+                   TEMPORARY_ABORTS.end();
+        case Kind::REPLY_TOO_LARGE:
+        case Kind::MAILBOX_ERROR:
+            return true;
+    }
+    std::unreachable();
+}
+
 std::string SDOFailure::reason() const {
     switch (this->kind) {
         case Kind::NO_REPLY:
@@ -95,11 +110,11 @@ std::string SDOFailure::reason() const {
         case Kind::ABORTED:
             return abort_reason(this->abort_code);
         case Kind::UNEXPECTED_REPLY:
-            return "the slave sent an unexpected reply";
+            return "the module sent an unexpected reply";
         case Kind::REPLY_TOO_LARGE:
             return "the reply is larger than the read allows";
         case Kind::MAILBOX_ERROR:
-            return "the slave refused the mailbox request";
+            return "the module refused the mailbox request";
     }
     std::unreachable();
 }

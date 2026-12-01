@@ -25,6 +25,15 @@ var _ = Describe("Parse", func() {
 		Expect(rules.Required).To(BeTrue())
 	})
 
+	It("should parse finite expression", func() {
+		domain := resolution.Domain{
+			Expressions: []resolution.Expression{{Name: "finite"}},
+		}
+		rules := validation.Parse(domain)
+		Expect(rules.Finite).To(BeTrue())
+		Expect(validation.IsEmpty(rules)).To(BeFalse())
+	})
+
 	It("should parse skip expression", func() {
 		domain := resolution.Domain{
 			Expressions: []resolution.Expression{{Name: "skip"}},
@@ -55,6 +64,46 @@ var _ = Describe("Parse", func() {
 		rules := validation.Parse(domain)
 		Expect(rules.MaxLength).NotTo(BeNil())
 		Expect(*rules.MaxLength).To(Equal(int64(100)))
+	})
+
+	It("should parse the max_bytes, unique, and multiple_of expressions", func() {
+		domain := resolution.Domain{Expressions: []resolution.Expression{
+			{Name: "max_bytes", Values: []resolution.ExpressionValue{{IntValue: 4096}}},
+			{Name: "unique", Values: []resolution.ExpressionValue{{
+				Kind:       resolution.ValueKindIdent,
+				IdentValue: "channel",
+			}}},
+			{Name: "unique", Values: []resolution.ExpressionValue{{
+				Kind:       resolution.ValueKindIdent,
+				IdentValue: "key",
+			}}},
+			{Name: "multiple_of", Values: []resolution.ExpressionValue{{
+				Kind:     resolution.ValueKindInt,
+				IntValue: 1_000_000_000,
+				Duration: "1s",
+			}}},
+		}}
+		rules := validation.Parse(domain)
+		Expect(*rules.MaxBytes).To(Equal(int64(4096)))
+		Expect(rules.Unique).To(Equal([]string{"channel", "key"}))
+		Expect(rules.MultipleOf.Int).To(Equal(int64(1_000_000_000)))
+		Expect(rules.MultipleOf.IsInt).To(BeTrue())
+	})
+
+	It("should parse a bare and a keyed increasing expression", func() {
+		bare := validation.Parse(resolution.Domain{Expressions: []resolution.Expression{
+			{Name: "increasing"},
+		}})
+		Expect(*bare.Increasing).To(BeEmpty())
+		keyed := validation.Parse(
+			resolution.Domain{Expressions: []resolution.Expression{
+				{Name: "increasing", Values: []resolution.ExpressionValue{{
+					Kind:       resolution.ValueKindIdent,
+					IdentValue: "x",
+				}}},
+			}},
+		)
+		Expect(*keyed.Increasing).To(Equal("x"))
 	})
 
 	It("should parse min expression with int", func() {
@@ -203,6 +252,143 @@ var _ = Describe("Parse", func() {
 	})
 })
 
+var _ = Describe("NonEmpty", func() {
+	required := map[string]resolution.Domain{
+		"validate": {Expressions: []resolution.Expression{{Name: "required"}}},
+	}
+	size := int64(3)
+	list := resolution.TypeRef{
+		Name:     "Array",
+		TypeArgs: []resolution.TypeRef{{Name: "string"}},
+	}
+	DescribeTable(
+		"should report whether a field must hold at least one element",
+		func(field resolution.Field, want bool) {
+			Expect(validation.NonEmpty(field)).To(Equal(want))
+		},
+		Entry("a required list", resolution.Field{Type: list, Domains: required}, true),
+		Entry("a list without a rule", resolution.Field{Type: list}, false),
+		Entry(
+			"a list with a positive min_length",
+			resolution.Field{Type: list, Domains: map[string]resolution.Domain{
+				"validate": {Expressions: []resolution.Expression{{
+					Name:   "min_length",
+					Values: []resolution.ExpressionValue{{IntValue: 2}},
+				}}},
+			}},
+			true,
+		),
+		Entry(
+			"an optional list",
+			resolution.Field{Type: list, Optional: true, Domains: required},
+			false,
+		),
+		Entry(
+			"a fixed-size array",
+			resolution.Field{
+				Type:    resolution.TypeRef{Name: "Array", ArraySize: &size},
+				Domains: required,
+			},
+			false,
+		),
+		Entry(
+			"a string",
+			resolution.Field{
+				Type:    resolution.TypeRef{Name: "string"},
+				Domains: required,
+			},
+			false,
+		),
+	)
+})
+
+var _ = Describe("IsList", func() {
+	size := int64(3)
+	DescribeTable(
+		"should report whether a type is written as T[]",
+		func(ref resolution.TypeRef, want bool) {
+			Expect(validation.IsList(ref)).To(Equal(want))
+		},
+		Entry("a T[]", resolution.TypeRef{Name: "Array"}, true),
+		Entry(
+			"a fixed-size array",
+			resolution.TypeRef{Name: "Array", ArraySize: &size},
+			false,
+		),
+		Entry("a map", resolution.TypeRef{Name: "Map"}, false),
+		Entry("a named type", resolution.TypeRef{Name: "test.Names"}, false),
+	)
+})
+
+var _ = Describe("LessThan", func() {
+	ident := func(name string) resolution.ExpressionValue {
+		return resolution.ExpressionValue{
+			Kind:       resolution.ValueKindIdent,
+			IdentValue: name,
+		}
+	}
+
+	It("should read the field to compare against", func() {
+		domains := map[string]resolution.Domain{
+			"go": rule("validate", ident("lt"), ident("max_val")),
+		}
+		Expect(validation.LessThan(domains, "go")).To(Equal(
+			&validation.Comparison{Field: "max_val"},
+		))
+	})
+
+	It("should read a message", func() {
+		message := resolution.ExpressionValue{
+			Kind:        resolution.ValueKindString,
+			StringValue: "Minimum must be less than maximum",
+		}
+		domains := map[string]resolution.Domain{
+			"go": rule("validate", ident("lt"), ident("max_val"), message),
+		}
+		Expect(validation.LessThan(domains, "go")).To(Equal(&validation.Comparison{
+			Field:   "max_val",
+			Message: "Minimum must be less than maximum",
+		}))
+	})
+
+	It("should only read the rule of the given language", func() {
+		domains := map[string]resolution.Domain{
+			"go": rule("validate", ident("lt"), ident("max_val")),
+		}
+		Expect(validation.LessThan(domains, "ts")).To(BeNil())
+	})
+})
+
+var _ = Describe("Matches", func() {
+	str := func(v string) resolution.ExpressionValue {
+		return resolution.ExpressionValue{
+			Kind:        resolution.ValueKindString,
+			StringValue: v,
+		}
+	}
+	pattern := resolution.ExpressionValue{
+		Kind:       resolution.ValueKindIdent,
+		IdentValue: "pattern",
+	}
+
+	It("should read the pattern and the message", func() {
+		domains := map[string]resolution.Domain{
+			"go": rule("validate", pattern, str("^[a-z]+$"), str("lowercase only")),
+		}
+		Expect(validation.Matches(domains, "go")).To(Equal(&validation.Match{
+			Pattern: "^[a-z]+$",
+			Message: "lowercase only",
+		}))
+	})
+
+	It("should only read the rule of the given language", func() {
+		domains := map[string]resolution.Domain{
+			"go": rule("validate", pattern, str("^[a-z]+$")),
+		}
+		Expect(validation.Matches(domains, "ts")).To(BeNil())
+	})
+})
+
 var _ = Describe("IsEmpty", func() {
 	It("should return true for nil", func() {
 		Expect(validation.IsEmpty(nil)).To(BeTrue())
@@ -214,6 +400,19 @@ var _ = Describe("IsEmpty", func() {
 
 	It("should return false when required is set", func() {
 		Expect(validation.IsEmpty(&validation.Rules{Required: true})).To(BeFalse())
+	})
+
+	It("should return false when a byte bound, a unique key, or a step is set", func() {
+		Expect(validation.IsEmpty(parse("max_bytes", intValue(4)))).To(BeFalse())
+		Expect(validation.IsEmpty(parse("unique", resolution.ExpressionValue{
+			Kind:       resolution.ValueKindIdent,
+			IdentValue: "channel",
+		}))).To(BeFalse())
+		Expect(validation.IsEmpty(parse("multiple_of", intValue(5)))).To(BeFalse())
+	})
+
+	It("should return false when only an increasing rule is set", func() {
+		Expect(validation.IsEmpty(&validation.Rules{Increasing: new("")})).To(BeFalse())
 	})
 
 	It("should return false when any field is set", func() {
@@ -343,6 +542,44 @@ var _ = Describe("TypeRules", func() {
 })
 
 var _ = Describe("Merge", func() {
+	It("should keep the lower byte bound", func() {
+		merged := validation.Merge(
+			parse("max_bytes", intValue(8)),
+			parse("max_bytes", intValue(4)),
+		)
+		Expect(*merged.MaxBytes).To(Equal(int64(4)))
+	})
+
+	It("should keep the unique keys of both sides once each", func() {
+		ident := func(name string) resolution.ExpressionValue {
+			return resolution.ExpressionValue{
+				Kind:       resolution.ValueKindIdent,
+				IdentValue: name,
+			}
+		}
+		channel := parse("unique", ident("channel"))
+		key := parse("unique", ident("key"))
+		Expect(validation.Merge(channel, &validation.Rules{}).Unique).
+			To(Equal([]string{"channel"}))
+		Expect(validation.Merge(key, channel).Unique).
+			To(Equal([]string{"channel", "key"}))
+		Expect(validation.Merge(channel, channel).Unique).
+			To(Equal([]string{"channel"}))
+	})
+
+	It("should keep an increasing rule from either side", func() {
+		x := &validation.Rules{Increasing: new("x")}
+		Expect(*validation.Merge(&validation.Rules{}, x).Increasing).To(Equal("x"))
+		Expect(*validation.Merge(x, &validation.Rules{}).Increasing).To(Equal("x"))
+	})
+
+	It("should keep a multiple_of step from either side", func() {
+		Expect(validation.Merge(parse("multiple_of", intValue(5)), &validation.Rules{}).
+			MultipleOf.Int).To(Equal(int64(5)))
+		Expect(validation.Merge(&validation.Rules{}, parse("multiple_of", intValue(5))).
+			MultipleOf.Int).To(Equal(int64(5)))
+	})
+
 	It("should keep the higher lower bound", func() {
 		merged := validation.Merge(parse("min", intValue(1)), parse("min", intValue(3)))
 		Expect(merged.Min.Int).To(Equal(int64(3)))
@@ -397,6 +634,13 @@ var _ = Describe("Merge", func() {
 		Expect(merged.Required).To(BeTrue())
 	})
 
+	It("should keep finite from either side", func() {
+		Expect(validation.Merge(parse("finite"), &validation.Rules{}).Finite).
+			To(BeTrue())
+		Expect(validation.Merge(&validation.Rules{}, parse("finite")).Finite).
+			To(BeTrue())
+	})
+
 	It("should take a pattern from the side that sets one", func() {
 		merged := validation.Merge(&validation.Rules{}, parse(
 			"pattern",
@@ -425,5 +669,21 @@ var _ = Describe("FieldRules", func() {
 			Domains: map[string]resolution.Domain{"validate": rule("skip")},
 		}
 		Expect(validation.FieldRules(field, newChainTable()).Skip).To(BeTrue())
+	})
+})
+
+var _ = Describe("Number", func() {
+	It("should compare integers past float precision exactly", func() {
+		big := validation.Number{Int: 9007199254740993, IsInt: true}
+		same := validation.Number{Int: 9007199254740993, IsInt: true}
+		less := validation.Number{Int: 9007199254740992, IsInt: true}
+		Expect(big.Compare(less)).To(Equal(1))
+		Expect(less.Compare(big)).To(Equal(-1))
+		Expect(big.Compare(same)).To(Equal(0))
+	})
+
+	It("should compare an integer with a float", func() {
+		one := validation.Number{Int: 1, IsInt: true}
+		Expect(one.Compare(validation.Number{Float: 0.5})).To(Equal(1))
 	})
 })

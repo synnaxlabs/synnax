@@ -77,6 +77,13 @@ type CallEdge struct {
 	ArgChannels map[int]ChannelMapping
 }
 
+// VarRead is a read of a computed top-level variable in the body of a func
+// declaration.
+type VarRead struct {
+	Var  *symbol.Symbol
+	Site parser.IPrimaryExpressionContext
+}
+
 // Context is a generic container for analysis state that flows through the semantic
 // analysis pipeline. It is parametrized over AST node types to provide type-safe
 // traversal of the parse tree.
@@ -105,6 +112,9 @@ type Context[AST antlr.ParserRuleContext] struct {
 	// CallEdges tracks function call relationships for post-analysis channel
 	// propagation.
 	CallEdges *[]CallEdge
+	// VarReads collects reads that a post-pass checks once each top-level variable
+	// has its final type.
+	VarReads *[]VarRead
 	// AST is the current AST node being analyzed.
 	AST AST
 	// TypeHint is the expected type from surrounding context for type inference.
@@ -165,19 +175,6 @@ func (c Context[AST]) WithConfig(cfg parser.Config) Context[AST] {
 	return c
 }
 
-// Resolve resolves a single (unqualified) name in the current scope. If the
-// resolved symbol is deprecated, a warning is added to diagnostics. Use this
-// for bare identifier resolution. For qualified names (e.g., `math.abs`) use
-// ResolveQualified so the head and tail are resolved as separate symbols.
-func (c Context[AST]) Resolve(name string) (*symbol.Symbol, error) {
-	result, err := c.Scope.Resolve(c, name)
-	if err != nil {
-		return result, err
-	}
-	c.warnIfDeprecated(name, result)
-	return result, nil
-}
-
 // ResolveQualified resolves a possibly-qualified name. head is the first
 // segment (always present); tail is the second segment, empty when the
 // reference is bare. When tail is non-empty, ResolveQualified follows
@@ -185,20 +182,27 @@ func (c Context[AST]) Resolve(name string) (*symbol.Symbol, error) {
 // dispatches to its Target inside Resolve. Deprecation warnings fire on
 // whichever segment resolved to the deprecated symbol.
 func (c Context[AST]) ResolveQualified(head, tail string) (*symbol.Symbol, error) {
-	headSym, err := c.Scope.Resolve(c, head)
+	sym, err := c.Scope.ResolveMember(c, head, tail)
 	if err != nil {
 		return nil, err
 	}
-	if tail == "" {
-		c.warnIfDeprecated(head, headSym)
-		return headSym, nil
+	name := head
+	if tail != "" {
+		name = head + "." + tail
 	}
-	tailSym, err := headSym.Resolve(c, tail)
+	c.warnIfDeprecated(name, sym)
+	return sym, nil
+}
+
+// ResolveName resolves n as Symbol.ResolveName does, and warns when the symbol it finds
+// is deprecated.
+func (c Context[AST]) ResolveName(n parser.Name) (*symbol.Symbol, error) {
+	sym, err := c.Scope.ResolveName(c, n)
 	if err != nil {
 		return nil, err
 	}
-	c.warnIfDeprecated(head+"."+tail, tailSym)
-	return tailSym, nil
+	c.warnIfDeprecated(n.String(), sym)
+	return sym, nil
 }
 
 // RejectTopLevel reports that name cannot be reassigned and returns true when sym is a
@@ -207,7 +211,7 @@ func (c Context[AST]) RejectTopLevel(sym *symbol.Symbol, name string) bool {
 	if !sym.IsValueVariable() || sym.Parent != sym.Root() {
 		return false
 	}
-	c.Diagnostics.Add(diagnostics.Errorf(c.AST,
+	c.Diagnostics.Add(codes.AssignmentTarget.Atf(c.AST,
 		"cannot reassign top-level variable '%s'", name))
 	return true
 }
@@ -219,12 +223,7 @@ func (c Context[AST]) FloatConstant(node antlr.Tree) (float64, bool) {
 	if primary == nil || primary.QualifiedIdentifier() == nil {
 		return 0, false
 	}
-	head, tail := parser.QualifiedNameParts(primary.QualifiedIdentifier())
-	headSym, err := c.Scope.Resolve(c, head)
-	if err != nil {
-		return 0, false
-	}
-	sym, err := headSym.Resolve(c, tail)
+	sym, err := c.Scope.ResolveName(c, parser.PrimaryName(primary))
 	if err != nil || sym.Kind != symbol.KindConstant {
 		return 0, false
 	}
@@ -239,7 +238,12 @@ func (c Context[AST]) warnIfDeprecated(name string, sym *symbol.Symbol) {
 	if sym == nil || sym.Deprecated == nil {
 		return
 	}
-	d := codes.DeprecatedSymbol.At(c.AST, name, sym.Deprecated.QualifiedName())
+	d := codes.DeprecatedSymbol.Atf(
+		c.AST,
+		"'%s' is deprecated, use '%s' instead",
+		name,
+		sym.Deprecated.QualifiedName(),
+	)
 	if token := bareIdentifier(c.AST, name); token != nil {
 		d = c.withReplacement(d, token, sym.Deprecated)
 	}
@@ -352,6 +356,7 @@ func NewRoot[ASTNode antlr.ParserRuleContext](
 		TypeMap:     make(map[antlr.ParserRuleContext]types.Type),
 		FmtStrings:  make(parser.FmtStrings),
 		CallEdges:   &[]CallEdge{},
+		VarReads:    &[]VarRead{},
 		AST:         ast,
 	}
 }
@@ -374,6 +379,7 @@ func (ctx Context[P]) Child[N antlr.ParserRuleContext](next N) Context[N] {
 		TypeMap:             ctx.TypeMap,
 		FmtStrings:          ctx.FmtStrings,
 		CallEdges:           ctx.CallEdges,
+		VarReads:            ctx.VarReads,
 		AST:                 next,
 		TypeHint:            ctx.TypeHint,
 		InTypeInferenceMode: ctx.InTypeInferenceMode,

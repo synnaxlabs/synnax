@@ -12,5 +12,5 @@
 #include "x/cpp/errors/errors.h"
 
 namespace arc::errors {
-const auto BASE = x::errors::Error("arc");
+inline const auto BASE = x::errors::Error("arc");
 }

@@ -16,13 +16,13 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	"github.com/synnaxlabs/synnax/pkg/storage/ts"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -42,8 +42,9 @@ var _ = Describe("Deleter", Ordered, func() {
 				var i *iterator.Iterator
 				BeforeEach(func(ctx SpecContext) {
 					w := MustSucceed(s.dist.Framer.OpenWriter(ctx, writer.Config{
-						Keys:  s.keys,
-						Start: 10 * telem.SecondTS,
+						Keys:           s.keys,
+						Start:          10 * telem.SecondTS,
+						ControlSubject: testSubject,
 					}))
 					Expect(w.Write(frame.NewMulti(
 						s.keys,
@@ -57,7 +58,7 @@ var _ = Describe("Deleter", Ordered, func() {
 					Expect(w.Close()).To(Succeed())
 					i = MustOpen(
 						s.dist.Framer.OpenIterator(
-							ctx,
+							GinkgoT().Context(),
 							iterator.Config{
 								Keys:   s.keys,
 								Bounds: telem.TimeRangeMax,
@@ -173,7 +174,7 @@ var _ = Describe("Deleter", Ordered, func() {
 						channel.Keys{10},
 						telem.TimeRangeMax,
 					),
-				).To(MatchError(ts.ErrChannelNotFound))
+				).To(MatchError(cesium.ErrChannelNotFound))
 			})
 		})
 	}
@@ -213,7 +214,7 @@ func newChannelSet() []channel.Channel {
 func storageScenario(ctx context.Context) scenario {
 	GinkgoHelper()
 	channels := newChannelSet()
-	dist := testutil.OpenNode(ctx)
+	dist := testutil.OpenNode(GinkgoT().Context())
 	channels = MustSucceed(dist.CreateChannels(ctx, channels))
 	keys := channel.KeysFromChannels(channels)
 	names := lo.Map(channels, func(ch channel.Channel, _ int) string { return ch.Name })

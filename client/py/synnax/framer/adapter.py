@@ -9,9 +9,7 @@
 
 import warnings
 from collections.abc import Mapping
-from typing import Any, cast
-
-from pandas import DataFrame
+from typing import Any
 
 import synnax.channel.payload as channel
 from synnax.channel.retrieve import (
@@ -20,8 +18,9 @@ from synnax.channel.retrieve import (
 )
 from synnax.exceptions import PathError, ValidationError
 from synnax.framer.codec import Codec
-from synnax.framer.frame import CrudeFrame, Frame, FramePayload, K
+from synnax.framer.frame import CrudeFrame, Frame, FramePayload, K, is_dataframe
 from synnax.telem import CrudeSeries, DataType, LimitReduction, Reduction, Series
+from x.telem import is_crude_series
 
 
 class ReadFrameAdapter:
@@ -30,7 +29,8 @@ class ReadFrameAdapter:
     _timestamps_included: bool
     _by_name: bool
     _names: dict[channel.Key, str]
-    _indexes: dict[channel.Key, channel.Key]
+    # _paired holds the channels whose samples pair with the time of their clock.
+    _paired: set[channel.Key]
     _rank: dict[channel.Key | str, int]
     retriever: Retriever
     keys: list[channel.Key]
@@ -58,7 +58,7 @@ class ReadFrameAdapter:
         self._timestamps_included = timestamps_included
         self._by_name = False
         self._names = {}
-        self._indexes = {}
+        self._paired = set()
         self._rank = {}
         self.keys = []
         self.codec = Codec()
@@ -76,11 +76,7 @@ class ReadFrameAdapter:
                 keys=new_keys, data_types=[ch.data_type for ch in fetched]
             )
         self._names = {ch.key: ch.name for ch in fetched}
-        self._indexes = {
-            ch.key: ch.key if ch.is_index else ch.index
-            for ch in fetched
-            if self._time_indexed(ch) and (ch.is_index or ch.index != 0)
-        }
+        self._paired = {ch.key for ch in fetched if self._time_indexed(ch)}
         self._by_name = isinstance(normal, channel.NormalizedNameResult)
         if isinstance(normal, channel.NormalizedKeyResult):
             self.keys = list(normal.channels)
@@ -112,8 +108,9 @@ class ReadFrameAdapter:
 
     def adapt(self, fr: Frame) -> Frame:
         """Sorts the frame's series into the order of the requested channels and
-        records the channel names and indexes in the frame. When the channels were
-        requested by name, the frame is keyed by name.
+        records the channel names in the frame, and the index of each channel: the
+        clock of its series. When the channels were requested by name, the frame is
+        keyed by name.
         """
         # The Core can send channels the client has not adapted yet, so purge them.
         items = sorted(
@@ -126,7 +123,17 @@ class ReadFrameAdapter:
         ]
         fr.series = [s for _, s in items]
         fr.names.update(self._names)
-        fr.indexes.update(self._indexes)
+        indexes: dict[channel.Key, int] = {}
+        for k, s in items:
+            if not isinstance(k, channel.Key) or k not in self._paired or s.clock == 0:
+                continue
+            held = indexes.setdefault(k, s.clock)
+            if held != s.clock:
+                raise ValueError(
+                    f"channel {k} has series on clocks {held} and {s.clock}, so its "
+                    "samples do not pair with one index"
+                )
+        fr.indexes.update(indexes)
         return fr
 
 
@@ -196,16 +203,22 @@ class WriteFrameAdapter:
         series: CrudeSeries | list[CrudeSeries] | None = None,
     ) -> Frame:
         frame = self._adapt(channels_or_data, series)
-        extra = set(frame.channels) - set(self.keys)
+        channels: list[channel.Payload] = []
+        extra: set[channel.Key | str] = set()
+        for col in frame.channels:
+            ch = self._channels.get(col) if isinstance(col, channel.Key) else None
+            if ch is None:
+                extra.add(col)
+            else:
+                channels.append(ch)
         if extra:
             raise PathError("keys", ValidationError(f"frame has extra keys {extra}"))
 
-        for i, (col, series) in enumerate(frame.items()):
-            ch = self._channels[cast(channel.Key, col)]
+        for i, (ch, series) in enumerate(zip(channels, frame.series, strict=True)):
             if series.data_type != ch.data_type:
                 if self._strict_data_types:
                     raise PathError(
-                        str(col),
+                        str(ch.key),
                         ValidationError(
                             f"Data type {ch.data_type} for channel {ch} does "
                             + f"not match series data type {series.data_type}.",
@@ -244,18 +257,15 @@ class WriteFrameAdapter:
                 but no data.
                 """
                 )
-            if isinstance(series, list) and len(series) > 1:
-                first = series[0]
-                if not isinstance(first, (float, int)):
-                    raise ValidationError(
-                        f"""
-                    Received a single channel {kind}
-                    but multiple series.
-                    """
-                    )
-
+            if not is_crude_series(series):
+                raise ValidationError(
+                    f"""
+                Received a single channel {kind}
+                but multiple series.
+                """
+                )
             key = self._adapt_to_key(channels_or_data)
-            return Frame([key], [Series(cast(CrudeSeries, series))])
+            return Frame([key], [Series(series)])
 
         if isinstance(channels_or_data, (list, tuple)):
             if series is None:
@@ -265,9 +275,7 @@ class WriteFrameAdapter:
                 """
                 )
             series_list: list[CrudeSeries] = (
-                [series]
-                if not isinstance(series, list)
-                else cast(list[CrudeSeries], series)
+                list(series) if isinstance(series, list) else [series]
             )
             channels: list[channel.Key] = []
             o_series: list[Series] = []
@@ -288,25 +296,27 @@ class WriteFrameAdapter:
         if isinstance(channels_or_data, FramePayload):
             channels_or_data = Frame(channels_or_data)
 
-        if isinstance(channels_or_data, (Frame, DataFrame)):
+        if isinstance(channels_or_data, Frame) or is_dataframe(channels_or_data):
             if isinstance(channels_or_data, Frame):
                 cols: list[channel.Key | str] = channels_or_data.channels
+                columns = channels_or_data.series
             else:
                 cols = list(channels_or_data.columns)
+                columns = [Series(channels_or_data[col]) for col in cols]
             if self._adapter is None:
                 return (
                     Frame(channels_or_data)
-                    if isinstance(channels_or_data, DataFrame)
+                    if is_dataframe(channels_or_data)
                     else channels_or_data
                 )
             adapted_channels: list[channel.Key] = []
             adapted_series: list[Series] = []
-            for col in cols:
+            for col, column in zip(cols, columns, strict=True):
                 try:
                     adapted_channels.append(
                         self._adapter[col] if isinstance(col, str) else col
                     )
-                    adapted_series.append(Series(channels_or_data[col]))
+                    adapted_series.append(column)
                 except KeyError as e:
                     if self._err_on_extra_chans:
                         raise ValidationError(

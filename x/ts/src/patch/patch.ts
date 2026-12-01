@@ -8,14 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import { narrow } from "@/narrow";
-import {
-  type Guard,
-  type Insert,
-  type Move,
-  type Remove,
-  type Set,
-} from "@/patch/types.gen";
-import { type record } from "@/record";
+import type { Guard, Insert, Move, Remove, Set } from "@/patch/types.gen";
+import type { record } from "@/record";
 
 /** A path action, tagged the way a document's action union tags its variants. */
 export type Action =
@@ -37,8 +31,9 @@ const identity = <T>(value: T): T => value;
 
 /**
  * Applies a path action to the document in place. A segment of a path into an object
- * names a field, and a segment into a list names the key of an entry. An action whose
- * guards fail, or whose path goes through a missing list entry, does nothing.
+ * names a field, and a segment into a list names the key of an entry: the string key of
+ * an object entry, or the string of a string entry. An action whose guards fail, or
+ * whose path goes through a missing list entry, does nothing.
  *
  * @returns the actions that undo this one, or an empty list when it did nothing.
  * @throws {Error} if the document cannot hold the action.
@@ -115,9 +110,7 @@ const applySet = (doc: record.Unknown, a: Set, snapshot: Snapshot): Action[] => 
     const i = entryIndex(node, last);
     if (i < 0) return [];
     if (keyOf(a.value) !== last)
-      throw new Error(
-        `${format(a.path)}: the entry must be an object with the key ${last}`,
-      );
+      throw new Error(`${format(a.path)}: the entry must have the key ${last}`);
     const prev = snapshot(node[i]);
     node[i] = structuredClone(a.value);
     return [set(a.path, prev, a.guards)];
@@ -162,15 +155,18 @@ const applyInsert = (doc: record.Unknown, a: Insert): Action[] => {
   const [parentPath, last] = split(a.path);
   if (!guardsHold(doc, a.guards)) return [];
   const key = keyOf(a.value);
-  if (key == null)
-    throw new Error(`${format(a.path)}: the entry must be an object with a string key`);
+  if (key == null || key === "")
+    throw new Error(
+      `${format(a.path)}: the entry must be a string or an object with a string key`,
+    );
   const found = descend(doc, parentPath, true);
   if (found == null) return [];
   const { node, created } = found;
   if (!narrow.isObject(node)) throw notList(a.path);
   let list = field(node, last);
-  const listCreated = list == null;
-  if (listCreated) {
+  const listCreated: Created | undefined =
+    list == null ? { depth: parentPath.length, wasNull: list === null } : undefined;
+  if (listCreated != null) {
     node[last] = [];
     list = node[last];
   }
@@ -178,7 +174,7 @@ const applyInsert = (doc: record.Unknown, a: Insert): Action[] => {
   if (entryIndex(list, key) >= 0) return [];
   list.splice(position(list, a.after), 0, structuredClone(a.value));
   if (created != null) return [undoCreate(a.path, created, a.guards)];
-  if (listCreated) return [remove(parentPath, last, a.guards)];
+  if (listCreated != null) return [undoCreate(a.path, listCreated, a.guards)];
   return [remove(a.path, key, a.guards)];
 };
 
@@ -220,8 +216,7 @@ const descend = (
 ): Found | null => {
   let node: unknown = doc;
   let created: Created | undefined;
-  for (let depth = 0; depth < path.length; depth++) {
-    const seg = path[depth];
+  for (const [depth, seg] of path.entries()) {
     if (Array.isArray(node)) {
       const i = entryIndex(node, seg);
       if (i < 0) return null;
@@ -257,7 +252,8 @@ const guardsHold = (doc: record.Unknown, guards: Guard[]): boolean =>
 const undoCreate = (path: string[], created: Created, guards: Guard[]): Action => {
   const createdPath = path.slice(0, created.depth + 1);
   if (created.wasNull) return set(createdPath, null, guards);
-  return remove(createdPath.slice(0, -1), createdPath[createdPath.length - 1], guards);
+  const [parentPath, key] = split(createdPath);
+  return remove(parentPath, key, guards);
 };
 
 // A write to this field changes a prototype, so JavaScript cannot hold it as data.
@@ -273,8 +269,9 @@ const field = (node: record.Unknown, name: string): unknown =>
   Object.hasOwn(node, name) ? node[name] : undefined;
 
 const split = (path: string[]): [string[], string] => {
-  if (path.length === 0) throw new Error("the path is empty");
-  return [path.slice(0, -1), path[path.length - 1]];
+  const last = path.at(-1);
+  if (last == null) throw new Error("the path is empty");
+  return [path.slice(0, -1), last];
 };
 
 const position = (list: unknown[], after: string | undefined): number => {
@@ -283,7 +280,9 @@ const position = (list: unknown[], after: string | undefined): number => {
   return i < 0 ? list.length : i + 1;
 };
 
+/** @returns the string key of an object entry, the string of a string entry. */
 const keyOf = (entry: unknown): string | undefined => {
+  if (typeof entry === "string") return entry;
   if (!narrow.isObject(entry)) return undefined;
   return typeof entry.key === "string" ? entry.key : undefined;
 };

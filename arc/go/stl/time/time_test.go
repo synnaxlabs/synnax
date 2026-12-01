@@ -422,6 +422,8 @@ var _ = Describe("Time", func() {
 					sundays++
 				case stdtime.Monday:
 					mondays++
+				case stdtime.Tuesday, stdtime.Wednesday, stdtime.Thursday,
+					stdtime.Friday, stdtime.Saturday:
 				}
 				if !swept(day, n) {
 					continue
@@ -649,7 +651,7 @@ var _ = Describe("Time", func() {
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 			Expect(diagnostics.Ok()).To(BeTrue())
-			s = node.New(analyzed)
+			s = MustSucceed(node.New(analyzed))
 		})
 		It("Should create node for interval type", func() {
 			cfg := node.Config{
@@ -704,6 +706,21 @@ var _ = Describe("Time", func() {
 								Type:  types.String(),
 								Value: "not-a-timespan",
 							},
+						},
+					},
+					State: s.Node("interval_1"),
+				}
+				Expect(factory.Create(cfg)).Error().To(BeAValidationPathError())
+			},
+		)
+		It(
+			"Should error at construction when the period has no value",
+			func() {
+				cfg := node.Config{
+					Node: ir.Node{
+						Type: "interval",
+						Inputs: types.Params{
+							{Name: "period", Type: types.TimeSpan()},
 						},
 					},
 					State: s.Node("interval_1"),
@@ -1067,7 +1084,7 @@ var _ = Describe("Time", func() {
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 			Expect(diagnostics.Ok()).To(BeTrue())
-			s = node.New(analyzed)
+			s = MustSucceed(node.New(analyzed))
 		})
 		It("Should create node for wait type", func() {
 			cfg := node.Config{
@@ -1726,10 +1743,9 @@ var _ = Describe("Time", func() {
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 			Expect(diagnostics.Ok()).To(BeTrue())
-			return node.New(analyzed)
+			return MustSucceed(node.New(analyzed))
 		}
 		newNode := func(
-			ctx context.Context,
 			s *node.ProgramState,
 			nodeKey, typ, param string,
 		) node.Node {
@@ -1775,7 +1791,7 @@ var _ = Describe("Time", func() {
 		})
 		It("Should park an interval and report the error once", func(ctx SpecContext) {
 			s := newState(ctx, "interval_1", "interval", "period", 0)
-			n := newNode(ctx, s, "interval_1", "interval", "period")
+			n := newNode(s, "interval_1", "interval", "period")
 			tick(ctx, n, 0)
 			tick(ctx, n, telem.Second)
 			Expect(changed).To(BeEmpty())
@@ -1792,7 +1808,7 @@ var _ = Describe("Time", func() {
 			"Should report an interval error again after a reset",
 			func(ctx SpecContext) {
 				s := newState(ctx, "interval_1", "interval", "period", 0)
-				n := newNode(ctx, s, "interval_1", "interval", "period")
+				n := newNode(s, "interval_1", "interval", "period")
 				tick(ctx, n, 0)
 				n.Reset(node.Context{})
 				tick(ctx, n, telem.Second)
@@ -1801,7 +1817,7 @@ var _ = Describe("Time", func() {
 		)
 		It("Should park a wait and report the error once", func(ctx SpecContext) {
 			s := newState(ctx, "wait_1", "wait", "duration", 0)
-			n := newNode(ctx, s, "wait_1", "wait", "duration")
+			n := newNode(s, "wait_1", "wait", "duration")
 			tick(ctx, n, 0)
 			tick(ctx, n, telem.Second)
 			Expect(changed).To(BeEmpty())
@@ -1816,7 +1832,7 @@ var _ = Describe("Time", func() {
 		})
 		It("Should park a wait with a negative duration", func(ctx SpecContext) {
 			s := newState(ctx, "wait_1", "wait", "duration", int64(-telem.Second))
-			n := newNode(ctx, s, "wait_1", "wait", "duration")
+			n := newNode(s, "wait_1", "wait", "duration")
 			tick(ctx, n, 0)
 			Expect(changed).To(BeEmpty())
 			Expect(deadlines).To(BeEmpty())
@@ -1851,6 +1867,16 @@ var _ = Describe("Time", func() {
 			Expect(sym.Name).To(Equal("now"))
 			Expect(sym.Deprecated).ToNot(BeNil())
 			Expect(sym.Deprecated.QualifiedName()).To(Equal("time.now"))
+		})
+		It("Should name period as the input of interval that takes a rate", func(
+			ctx SpecContext,
+		) {
+			Expect(timeM(ctx, "interval").ReciprocalInput).To(Equal("period"))
+			Expect(bare(ctx, "interval").ReciprocalInput).To(Equal("period"))
+		})
+		It("Should name no input of wait that takes a rate", func(ctx SpecContext) {
+			Expect(timeM(ctx, "wait").ReciprocalInput).To(BeEmpty())
+			Expect(bare(ctx, "wait").ReciprocalInput).To(BeEmpty())
 		})
 		It("Should mark bare interval as deprecated", func(ctx SpecContext) {
 			sym := bare(ctx, "interval")
@@ -1890,14 +1916,15 @@ var _ = Describe("Time", func() {
 				deadline telem.TimeSpan
 				fired    int
 			)
-			BeforeEach(func(ctx SpecContext) {
+			create := func(ctx context.Context, span telem.TimeSpan) {
+				GinkgoHelper()
 				factory := MustSucceed(time.NewHost(ctx, nil, nil, nil))
 				g := graph.Graph{
 					Nodes: []graph.Node{{Key: "interval_1"}},
 					Inputs: map[string]msgpack.EncodedJSON{
 						"interval_1": {
 							"type":   "interval",
-							"period": int64(period),
+							"period": int64(span),
 						},
 					},
 					Functions: []ir.Function{{
@@ -1912,12 +1939,12 @@ var _ = Describe("Time", func() {
 				}
 				analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 				Expect(diagnostics.Ok()).To(BeTrue())
-				s := node.New(analyzed)
+				s := MustSucceed(node.New(analyzed))
 				n = MustSucceed(factory.Create(node.Config{
 					Node: ir.Node{
 						Type: "interval",
 						Inputs: types.Params{
-							{Name: "period", Type: types.TimeSpan(), Value: period},
+							{Name: "period", Type: types.TimeSpan(), Value: span},
 						},
 					},
 					State: s.Node("interval_1"),
@@ -1926,7 +1953,8 @@ var _ = Describe("Time", func() {
 				*intervalNode.Output(0) = telem.NewSeriesV[uint8]()
 				*intervalNode.OutputTime(0) = telem.NewSeriesV[telem.TimeStamp]()
 				deadline, fired = 0, 0
-			})
+			}
+			BeforeEach(func(ctx SpecContext) { create(ctx, period) })
 			tick := func(ctx context.Context, elapsed telem.TimeSpan) {
 				n.Next(node.Context{
 					Context:         ctx,
@@ -1985,16 +2013,44 @@ var _ = Describe("Time", func() {
 				})
 				Expect(channelDeadline).To(Equal(period))
 			})
+			It("Should set no deadline for a period that overflows it", func(
+				ctx SpecContext,
+			) {
+				create(ctx, telem.TimeSpanMax)
+				tick(ctx, 5*telem.Second)
+				Expect(fired).To(Equal(1))
+				Expect(deadline).To(Equal(telem.TimeSpanMax))
+			})
+			It("Should fire a period that overflows after a channel input", func(
+				ctx SpecContext,
+			) {
+				create(ctx, telem.TimeSpanMax)
+				n.Next(node.Context{
+					Context:         ctx,
+					Elapsed:         5 * telem.Second,
+					Reason:          node.ReasonChannelInput,
+					MarkChanged:     func(int) {},
+					MarkSelfChanged: func() {},
+					SetDeadline:     func(d telem.TimeSpan) { deadline = d },
+				})
+				Expect(deadline).To(Equal(5 * telem.Second))
+				tick(ctx, 6*telem.Second)
+				Expect(fired).To(Equal(1))
+				Expect(deadline).To(Equal(telem.TimeSpanMax))
+			})
 		})
 		Describe("Wait", func() {
 			var factory *time.Host
 			var s *node.ProgramState
-			BeforeEach(func(ctx SpecContext) {
-				factory = MustSucceed(time.NewHost(ctx, nil, nil, nil))
+			newState := func(
+				ctx context.Context,
+				duration telem.TimeSpan,
+			) *node.ProgramState {
+				GinkgoHelper()
 				g := graph.Graph{
 					Nodes: []graph.Node{{Key: "wait_1"}},
 					Inputs: map[string]msgpack.EncodedJSON{
-						"wait_1": {"type": "wait", "duration": int64(telem.Second)},
+						"wait_1": {"type": "wait", "duration": int64(duration)},
 					},
 					Functions: []ir.Function{{
 						Key: "wait",
@@ -2008,7 +2064,11 @@ var _ = Describe("Time", func() {
 				}
 				analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 				Expect(diagnostics.Ok()).To(BeTrue())
-				s = node.New(analyzed)
+				return MustSucceed(node.New(analyzed))
+			}
+			BeforeEach(func(ctx SpecContext) {
+				factory = MustSucceed(time.NewHost(ctx, nil, nil, nil))
+				s = newState(ctx, telem.Second)
 			})
 			It("Should set deadline to startTime + duration", func(ctx SpecContext) {
 				cfg := node.Config{
@@ -2039,6 +2099,32 @@ var _ = Describe("Time", func() {
 					SetDeadline:     func(d telem.TimeSpan) { deadline = d },
 				})
 				Expect(deadline).To(Equal(6 * telem.Second))
+			})
+			It("Should set no deadline for a duration that overflows it", func(
+				ctx SpecContext,
+			) {
+				s = newState(ctx, telem.TimeSpanMax)
+				n := MustSucceed(factory.Create(node.Config{
+					Node: ir.Node{
+						Type: "wait",
+						Inputs: types.Params{{
+							Name:  "duration",
+							Type:  types.TimeSpan(),
+							Value: telem.TimeSpanMax,
+						}},
+					},
+					State: s.Node("wait_1"),
+				}))
+				var deadline telem.TimeSpan
+				n.Next(node.Context{
+					Context:         ctx,
+					Elapsed:         5 * telem.Second,
+					Reason:          node.ReasonTimerTick,
+					MarkChanged:     func(int) {},
+					MarkSelfChanged: func() {},
+					SetDeadline:     func(d telem.TimeSpan) { deadline = d },
+				})
+				Expect(deadline).To(Equal(telem.TimeSpanMax))
 			})
 			It("Should not set deadline after firing", func(ctx SpecContext) {
 				cfg := node.Config{
@@ -2212,7 +2298,7 @@ var _ = Describe("Time", func() {
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 			Expect(diagnostics.Ok()).To(BeTrue())
-			s = node.New(analyzed)
+			s = MustSucceed(node.New(analyzed))
 		})
 		It("Should create node for now type", func() {
 			cfg := node.Config{
@@ -2384,7 +2470,7 @@ var _ = Describe("Time", func() {
 					{Name: ir.DefaultOutputParam, Type: types.U8()},
 				},
 			}
-			state := node.New(ir.IR{Nodes: ir.Nodes{v, n}})
+			state := MustSucceed(node.New(ir.IR{Nodes: ir.Nodes{v, n}}))
 			set := func(span telem.TimeSpan) {
 				*state.Node("v").Output(0) = telem.NewSeriesV(int64(span))
 			}

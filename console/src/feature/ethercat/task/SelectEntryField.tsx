@@ -11,12 +11,11 @@ import { ethercat } from "@synnaxlabs/client";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { type deep, primitive } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
-import { type z } from "zod";
+import { deep, primitive } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
+import type { z } from "zod";
 
-import { useResultSlave } from "@/feature/ethercat/device/queries";
-import { onlyReaderOf } from "@/feature/ethercat/device/setup";
+import { Device } from "@/feature/ethercat/device";
 import {
   addressKey,
   type Channel,
@@ -28,10 +27,8 @@ import {
   type PDOType,
   usableEntries,
 } from "@/feature/ethercat/task/types";
-import {
-  CHANNELS_PATH,
-  useEntryProblem,
-} from "@/feature/ethercat/task/useEntryProblem";
+
+const CHANNELS_PATH = deep.path<{ config: { channels: Channel[] } }>().config.channels;
 
 export interface SelectEntryFieldProps {
   path: deep.Target<Channel>;
@@ -45,7 +42,7 @@ export const SelectEntryField = ({
   schema,
 }: SelectEntryFieldProps): ReactElement => {
   const ch = PForm.useFieldValue(path);
-  const { data: slave } = useResultSlave(
+  const { data: slave } = Device.useResultSlave(
     primitive.isZero(ch.device) ? null : { key: ch.device },
   );
   const entries = slave == null ? [] : usableEntries(slave.properties, pdoType);
@@ -55,14 +52,11 @@ export const SelectEntryField = ({
       ? null
       : (slave.properties.pdos[pdoType]
           .filter((e) => !used.has(addressKey(e)))
-          .map((e) => onlyReaderOf(slave.properties, e))
+          .map((e) => Device.Setup.onlyReaderOf(slave.properties, e))
           .find((r) => r != null) ?? null);
   let emptyContent = `This device has no ${DIRECTIONS[pdoType]} entries. Scan the network again.`;
   if (primitive.isZero(ch.device)) emptyContent = "Select a device first.";
   else if (reader != null) emptyContent = `Only ${reader} can use this device.`;
-  const problem = useEntryProblem(ch, slave, pdoType);
-  const problemProps =
-    problem == null ? {} : { status: "error" as const, helpText: problem };
   const channels = PForm.useFieldValue(CHANNELS_PATH);
   const inUse = new Set(
     channels
@@ -71,7 +65,7 @@ export const SelectEntryField = ({
       .map(addressKey),
   );
   return (
-    <PForm.Field path={path} label="Entry" grow {...problemProps}>
+    <PForm.Field path={path} label="Entry" grow>
       {({ value, onChange }) => (
         <Select.Simple<string>
           value={hasEntry(value) ? addressKey(value) : ""}

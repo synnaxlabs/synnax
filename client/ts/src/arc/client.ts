@@ -7,13 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type Stream,
-  type StreamClient,
-  type UnaryClient,
-} from "@synnaxlabs/freighter";
+import type { Stream, StreamClient, UnaryClient } from "@synnaxlabs/freighter";
 import { array, deep, type destructor, filter, zod } from "@synnaxlabs/x";
-import { z } from "zod/v4";
+import { z } from "zod";
 
 import { actions } from "@/actions";
 import { createOf, encode, isUndoable, kindOf, reduceAll } from "@/arc/actions";
@@ -26,8 +22,7 @@ import {
 } from "@/arc/actions.gen";
 import { directory } from "@/arc/directory";
 import { validateIdentifier } from "@/arc/identifier";
-import { arcKeyOf } from "@/arc/task/task";
-import { type Performance, performanceZ } from "@/arc/task/types.gen";
+import { task as arcTask } from "@/arc/task";
 import {
   type Arc,
   arcZ,
@@ -50,13 +45,13 @@ import {
   serverComputed,
   shortcutZ,
 } from "@/arc/where.gen";
-import { type batch } from "@/batch";
+import type { batch } from "@/batch";
 import { query } from "@/query";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
-import { type status } from "@/status";
+import type { status } from "@/status";
 import { task } from "@/task";
-import { checkForMultipleOrNoResults } from "@/util/retrieve";
+import { util } from "@/util";
 
 export const SET_CHANNEL_NAME = "sy_arc_set";
 export const DELETE_CHANNEL_NAME = "sy_arc_delete";
@@ -110,7 +105,7 @@ const singleQueryZ = z.union([
 const updateTaskReqZ = z.object({
   key: keyZ,
   rack: rack.keyZ.optional(),
-  performance: performanceZ.optional(),
+  performance: arcTask.performanceZ.optional(),
 });
 const updateTaskResZ = z.object({ task: task.payloadZ().nullish() });
 
@@ -122,7 +117,7 @@ export interface UpdateTaskParams {
    */
   rack?: rack.Key;
   /** Sets how closely the task's runtime holds timer deadlines. */
-  performance?: Performance;
+  performance?: arcTask.Performance;
 }
 
 export interface ClientConfig {
@@ -226,7 +221,7 @@ export class Client extends query.Retriever<
         return tsk == null ? [] : [tsk.key];
       },
       compose: (records) => records[0] ?? null,
-      matches: (t, q) => arcKeyOf(t) === q,
+      matches: (t, q) => arcTask.arcKeyOf(t) === q,
     });
     this.statusAnswers = cache.queries<
       Key,
@@ -352,8 +347,8 @@ export class Client extends query.Retriever<
 
   /**
    * Applies actions to the cached Arc and sends them to the server, recording an
-   * undoable entry. Returns false without side effects when the Arc isn't cached. Rolls
-   * back the local apply and rethrows on send failure.
+   * undoable entry. Rolls back the local apply and rethrows on send failure.
+   * @throws {NotCachedError} if the Arc isn't cached, before any change.
    */
   async dispatch(
     key: Key,
@@ -397,7 +392,10 @@ export class Client extends query.Retriever<
     return this.dispatcher.onUndoStateChange(callback, key);
   }
 
-  /** Stages actions committed atomically as one undoable entry. */
+  /**
+   * Stages actions committed atomically as one undoable entry.
+   * @throws {NotCachedError} if the document is not cached.
+   */
   beginTransaction(key: Key, kind?: string): actions.Transaction<Action> {
     return this.dispatcher.transaction(key, kind);
   }
@@ -410,9 +408,9 @@ export class Client extends query.Retriever<
   async retrieveChanges(key: Key): Promise<Change[]> {
     const where = { key: { eq: key } };
     const arcs = await this.execRetrieve({ where, includeChanges: true });
-    checkForMultipleOrNoResults("Arc", { where }, arcs, true);
+    util.checkForMultipleOrNoResults("Arc", { where }, arcs, true);
     const a = arcs[0];
-    return a.type === "automation" ? (a.changes ?? []) : [];
+    return a.type === "automation" ? a.changes : [];
   }
 
   private async execRetrieve(
@@ -433,7 +431,7 @@ export class Client extends query.Retriever<
   private async fetchSingle(q: SingleRetrieveParams): Promise<Arc> {
     const { where } = singleRetrieveParamsZ.parse(q);
     const arcs = await this.execRetrieve({ where });
-    checkForMultipleOrNoResults("Arc", { where }, arcs, true);
+    util.checkForMultipleOrNoResults("Arc", { where }, arcs, true);
     return this.hydrate(arcs[0]);
   }
 

@@ -7,16 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type schematic } from "@synnaxlabs/client";
-import { type theme } from "@synnaxlabs/lyra/theme";
-import { type color, type xy } from "@synnaxlabs/x";
-import { type FC, type ReactNode } from "react";
+import type { schematic } from "@synnaxlabs/client";
+import type { theme } from "@synnaxlabs/lyra/theme";
+import type { color, xy } from "@synnaxlabs/x";
+import type { FC } from "react";
 
-import { type Properties } from "@/vis/properties";
+import type { Properties } from "@/vis/properties";
 
 export interface FormProps extends Properties.SelectionProps {
-  /** actions render at the foot of the form's tab rail. */
-  actions?: ReactNode;
   schematicKey?: string;
 }
 
@@ -35,8 +33,11 @@ export type PreviewProps<P extends object = object> = P & {
 
 export type Node<Config extends object = object> = FC<NodeProps<Config>>;
 
-/** Resolves the color a symbol paints while one of its colors is absent. */
-export type ColorFallback = (theme: theme.Theme) => color.Color;
+/**
+ * Resolves the color a symbol paints while one of its colors is absent, from the theme
+ * and the series colors in palette order.
+ */
+export type ColorFallback = (theme: theme.Theme, series: color.Color[]) => color.Color;
 
 /** A color field that element forms edit with a per-variant fallback. */
 export type ColorKey = "fillColor" | "strokeColor" | "textColor";
@@ -56,6 +57,8 @@ export interface Spec<
   name: string;
   /** The text written into the symbol's label on creation. Defaults to name. */
   label?: string;
+  /** The text written into the symbol's value field on creation, if it has one. */
+  value?: string;
   Form: FC<FormProps>;
   Node: Node<Config>;
   Preview: FC<PreviewProps<Config>>;
@@ -63,4 +66,13 @@ export interface Spec<
   needsPosition?: boolean;
   /** Overrides the default fallback of each color field it lists. */
   colorFallbacks?: ColorFallbacks;
+  /** routing is how lines treat the symbol. Defaults to "around". */
+  routing?: Routing;
 }
+
+/**
+ * Routing is how lines treat a symbol. Lines route "around" its body and meet it at
+ * their handles, meet at its "center" from any side like a junction, or pass
+ * "through" it like a group frame.
+ */
+export type Routing = "around" | "center" | "through";

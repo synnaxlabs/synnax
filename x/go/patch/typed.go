@@ -13,12 +13,14 @@ import (
 	"bytes"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"fmt"
 	"math"
 	"slices"
 	"unicode/utf8"
 
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -248,9 +250,10 @@ func whole[T any](dst *T, c Cursor) error {
 		return decode(dst, c)
 	case kindRemove:
 		return zero(dst, c)
-	default:
+	case kindInsert, kindMove:
 		return c.notList()
 	}
+	panic(fmt.Sprintf("patch: invalid action kind %d", c.kind))
 }
 
 // zero leaves the zero value in a required field that the action empties, which only a
@@ -290,9 +293,10 @@ func optional[T any](dst **T, c Cursor) error {
 	case kindRemove:
 		*dst = nil
 		return nil
-	default:
+	case kindInsert, kindMove:
 		return c.notList()
 	}
+	panic(fmt.Sprintf("patch: invalid action kind %d", c.kind))
 }
 
 // decode stores the action's value in dst as a JSON round trip would. A strict cursor
@@ -405,7 +409,7 @@ func setExact[T any](dst *T, v any) bool {
 		return ok
 	case *float64:
 		f, ok := v.(float64)
-		if ok = ok && !math.IsInf(f, 0) && !math.IsNaN(f); ok {
+		if ok = ok && xmath.Finite(f); ok {
 			*d = f
 		}
 		return ok

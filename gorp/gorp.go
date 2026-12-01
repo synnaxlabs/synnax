@@ -11,6 +11,8 @@ package gorp
 
 import (
 	"context"
+	"io"
+	"runtime/pprof"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -19,11 +21,13 @@ import (
 	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
+	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/observe"
 	"go.uber.org/zap"
 )
 
-// Wrap wraps the provided key-value database in a DB.
+// Wrap wraps the provided key-value database in a DB. Wrap a key-value database in
+// one DB only: the indexes of a DB see no write made through another.
 func Wrap(
 	kv kv.DB,
 	opts ...Option,
@@ -34,6 +38,10 @@ func Wrap(
 		options:  o,
 		registry: newRegistry(),
 		delivery: delivery{observer: observe.New[Commit](), ins: o.Instrumentation},
+		run: runState{
+			populates: make(chan func(context.Context)),
+			stopped:   make(chan struct{}),
+		},
 	}
 }
 
@@ -56,6 +64,18 @@ type DB struct {
 	lock sync.RWMutex
 	// delivery delivers each commit to the readers of Observe.
 	delivery delivery
+	// run hands the index populates of tables to Run.
+	run runState
+}
+
+// runState is the state of DB.Run.
+type runState struct {
+	// guard orders the start of Run against Close.
+	guard lifetime.Guard
+	// populates receives the index populates of tables while Run runs.
+	populates chan func(context.Context)
+	// stopped closes when Run stops receiving populates.
+	stopped chan struct{}
 }
 
 var _ Tx = (*DB)(nil)
@@ -76,7 +96,9 @@ func (db *DB) OpenTx() Tx {
 			zap.Duration("wait", wait),
 		)
 	}
-	return &tx{Tx: db.DB.OpenTx(), options: db.options, db: db, unlock: db.lock.Unlock}
+	t := &tx{Tx: db.DB.OpenTx(), options: db.options, db: db, unlock: db.lock.Unlock}
+	t.state.cleanups = t.state.inline[:0]
+	return t
 }
 
 // Set sets key to value in a transaction of its own.
@@ -144,10 +166,64 @@ func (db *DB) WithSnapshot(_ context.Context, f func(Snapshot) error) error {
 	return f(snapshot{Reader: db.DB, Decoder: db.Codec})
 }
 
-// Close closes the underlying DB. Although embedded into the DB struct, Jetbrains
-// Goland complains of an ambiguous reference to the Close method if it is not
-// explicitly defined.
-func (db *DB) Close() error { return db.DB.Close() }
+// Run populates the indexes of the tables that open on the DB until ctx ends. It then
+// waits for the populates in progress to stop and returns nil. A populate that ctx ends
+// leaves its indexes invalid. OpenTable for a table with indexes or references waits
+// for Run to start and fails after Run stops. Commits to a table wait for its indexes
+// to populate. Call Run once, and Close only after Run returns. A second Run, or a Run
+// after Close, returns an error.
+func (db *DB) Run(ctx context.Context) error {
+	if err := db.run.guard.Begin(); err != nil {
+		return err
+	}
+	defer db.run.guard.End()
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	defer close(db.run.stopped)
+	for {
+		select {
+		case populate := <-db.run.populates:
+			wg.Go(func() {
+				pprof.Do(ctx, pprof.Labels("routine", "gorp_index_populate"), populate)
+			})
+		case <-ctx.Done():
+			return nil
+		}
+	}
+}
+
+// goPopulate hands populate to Run. It waits for Run to start, and returns an error
+// when Run has stopped or ctx ends first.
+func (db *DB) goPopulate(ctx context.Context, populate func(context.Context)) error {
+	warn := time.NewTimer(waitWarning)
+	defer warn.Stop()
+	for {
+		select {
+		case db.run.populates <- populate:
+			return nil
+		case <-db.run.stopped:
+			return errors.New(
+				"[gorp] - a table with indexes or references opened after DB.Run stopped",
+			)
+		case <-ctx.Done():
+			return errors.Wrap(
+				ctx.Err(),
+				"[gorp] - a table with indexes or references waited for DB.Run",
+			)
+		case <-warn.C:
+			db.Instrumentation.L.Warn("gorp table open waited long for DB.Run to start")
+		}
+	}
+}
+
+// Close closes the underlying DB. Call it only after Run returns: while Run runs, Close
+// returns an error and closes nothing.
+func (db *DB) Close() error {
+	if _, err := db.run.guard.Close(); err != nil {
+		return err
+	}
+	return db.DB.Close()
+}
 
 // KV returns the underlying key-value storage backing the DB.
 func (db *DB) KV() kv.DB { return db.DB }
@@ -163,6 +239,10 @@ func (db *DB) KV() kv.DB { return db.DB }
 // if they desire to do so, or simply use the DB directly otherwise.
 //
 // A Tx is a Snapshot that also sees its own writes. Tx is sealed through Snapshot.
+//
+// A transaction ends when its Commit returns, with any result, or its Close runs. Every
+// later read, write, and Commit through it fails, and Close does nothing. Commit and
+// Close must not run at the same time as other use of the transaction.
 type Tx interface {
 	Snapshot
 	kv.Tx
@@ -186,7 +266,7 @@ type Snapshot interface {
 }
 
 // Context is an extension of the built-in context.Context type that adds additional
-// fields useful in gorp callbacks.
+// fields useful in Gorp callbacks.
 type Context struct {
 	// Context is the underlying request-scoped context.
 	context.Context
@@ -211,6 +291,11 @@ type txState struct {
 	// cleanups is the list of hooks to invoke when the owning tx
 	// commits or closes, in registration order.
 	cleanups []func(committed bool)
+	// ended is true once the transaction ends: its Commit returned, or its Close ran.
+	ended atomic.Bool
+	// inline holds the first cleanups of a transaction, so that registering them
+	// allocates nothing.
+	inline [8]func(committed bool)
 	// committing is true during a commit attempt.
 	committing atomic.Bool
 	// changes is what the typed writes through the transaction changed. Only the
@@ -281,6 +366,8 @@ type tx struct {
 	db *DB
 	// ticket is the place of the commit in the delivery order of db.
 	ticket ticket
+	// closed is true once Close ran.
+	closed bool
 }
 
 // txDB returns the DB of tx, or nil when tx is neither a DB nor one of its
@@ -300,13 +387,62 @@ var _ Tx = (*tx)(nil)
 // txIdentity returns this tx's state handle.
 func (t *tx) txIdentity() *txState { return &t.state }
 
+// errTxEnded is the error of a read, a write, or a commit through a transaction that
+// has ended: its Commit returned, or its Close ran.
+var errTxEnded = errors.New("[gorp] - the transaction has ended")
+
+// checkOpen returns errTxEnded when snap is a transaction that has ended.
+func checkOpen(snap Snapshot) error {
+	if s := scopeOf(snap); s != nil && s.ended.Load() {
+		return errTxEnded
+	}
+	return nil
+}
+
+// Get implements kv.Reader. It fails with errTxEnded once the transaction ends.
+func (t *tx) Get(key []byte, opts ...any) ([]byte, io.Closer, error) {
+	if t.state.ended.Load() {
+		return nil, nil, errTxEnded
+	}
+	return t.Tx.Get(key, opts...)
+}
+
+// OpenIterator implements kv.Reader. It fails with errTxEnded once the transaction
+// ends.
+func (t *tx) OpenIterator(opts kv.IteratorOptions) (kv.Iterator, error) {
+	if t.state.ended.Load() {
+		return nil, errTxEnded
+	}
+	return t.Tx.OpenIterator(opts)
+}
+
+// Set implements kv.Writer. It fails with errTxEnded once the transaction ends.
+func (t *tx) Set(ctx context.Context, key, value []byte) error {
+	if t.state.ended.Load() {
+		return errTxEnded
+	}
+	return t.Tx.Set(ctx, key, value)
+}
+
+// Delete implements kv.Writer. It fails with errTxEnded once the transaction ends.
+func (t *tx) Delete(ctx context.Context, key []byte) error {
+	if t.state.ended.Load() {
+		return errTxEnded
+	}
+	return t.Tx.Delete(ctx, key)
+}
+
 // Commit runs the work of BeforeCommit, commits the transaction, and returns once the
 // store syncs its writes. An error from the work rolls the transaction back. The write
 // lock releases before the sync, once the writes are visible to reads. Hooks registered
 // via state.OnCleanup run before the release, with committed=true once the writes are
 // visible and committed=false otherwise. Then the readers of DB.Observe run. The
-// release comes before them, because a reader can open a transaction.
+// release comes before them, because a reader can open a transaction. Commit fails once
+// the transaction ends.
 func (t *tx) Commit(ctx context.Context, opts ...any) error {
+	if t.state.ended.Load() {
+		return errTxEnded
+	}
 	for _, work := range t.state.beforeCommit {
 		if err := work(ctx); err != nil {
 			t.end(false)
@@ -324,8 +460,12 @@ func (t *tx) Commit(ctx context.Context, opts ...any) error {
 
 // Close closes the transaction. When it has not committed, hooks registered via
 // state.OnCleanup run with committed=false, and the transaction releases the write
-// lock.
+// lock. A Close after the first does nothing.
 func (t *tx) Close() error {
+	if t.closed {
+		return nil
+	}
+	t.closed = true
 	err := t.Tx.Close()
 	t.end(false)
 	return err
@@ -337,6 +477,7 @@ func (t *tx) end(committed bool) {
 	if t.unlock == nil {
 		return
 	}
+	t.state.ended.Store(true)
 	t.state.runCleanups(committed)
 	if committed && (len(t.state.attached) > 0 || t.state.changes.changed()) {
 		t.ticket = t.db.delivery.take()

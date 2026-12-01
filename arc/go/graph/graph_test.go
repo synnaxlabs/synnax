@@ -53,6 +53,8 @@ func buildNodes(specs ...nodeSpec) (graph.Nodes, map[string]msgpack.EncodedJSON)
 	return nodes, inputs
 }
 
+const boolHint = "note: hint: compare the value to get a bool, such as value != 0"
+
 var _ = Describe("Graph", func() {
 	Describe("Parse", func() {
 		It("Should correctly parse a single stage", func() {
@@ -202,6 +204,42 @@ var _ = Describe("Graph", func() {
 			Expect(firstNode.Inputs).To(HaveLen(1))
 			Expect(firstNode.Channels.Read).To(HaveLen(1))
 		})
+
+		It(
+			"Should reject a channel parameter that is not a channel key",
+			func(ctx SpecContext) {
+				nodes, inputs := buildNodes(
+					nodeSpec{
+						key: "first",
+						typ: "on",
+						cfg: map[string]any{"channel": "dog"},
+					},
+				)
+				g := arc.Graph{
+					Functions: []ir.Function{
+						{
+							Key: "on",
+							Inputs: types.Params{
+								{Name: "channel", Type: types.Chan(types.F32())},
+							},
+							Outputs: types.Params{
+								{Name: ir.DefaultOutputParam, Type: types.F32()},
+							},
+						},
+					},
+					Nodes:  nodes,
+					Inputs: inputs,
+				}
+				root := symbol.NewRoot(nil, stl.NewSymbols())
+				symbol.AutoImportModules(root)
+				g = MustSucceed(graph.Parse(g))
+				_, diagnostics := graph.Analyze(ctx, g, root)
+				Expect(diagnostics.Ok()).To(BeFalse())
+				Expect(diagnostics.String()).To(ContainSubstring(
+					"node 'first' parameter 'channel' is not a channel key",
+				))
+			},
+		)
 
 		It("Should type the same call in two bodies apart", func(ctx SpecContext) {
 			check := func(key string, t types.Type) ir.Function {
@@ -740,7 +778,7 @@ var _ = Describe("Graph", func() {
 
 			DescribeTable(
 				"Should describe a mismatched edge into select",
-				func(ctx SpecContext, t types.Type) {
+				func(ctx SpecContext, t types.Type, note OmegaMatcher) {
 					nodes, inputs := buildNodes(
 						nodeSpec{
 							key: "on",
@@ -776,18 +814,20 @@ var _ = Describe("Graph", func() {
 						ctx, g, NewGraphRoot(nil, resolver...),
 					)
 					Expect(diagnostics.Ok()).To(BeFalse())
-					Expect(diagnostics.String()).To(HavePrefix("error: type mismatch"))
+					Expect(
+						diagnostics.String(),
+					).To(HavePrefix("error [E2001]: type mismatch"))
 					Expect(diagnostics.String()).To(ContainSubstring(
-						"type mismatch in edge from 'on' output 'output' " +
-							"to 'select' input 'output': " + t.String() +
-							" is not compatible with bool",
+						"type mismatch: " + t.String() + " is not compatible with bool " +
+							"in edge from 'on' output 'output' to 'select' input 'output'",
 					))
+					Expect(diagnostics.String()).To(note)
 				},
-				Entry("f32", types.F32()),
-				Entry("f64", types.F64()),
-				Entry("u8", types.U8()),
-				Entry("i32", types.I32()),
-				Entry("str", types.String()),
+				Entry("f32", types.F32(), ContainSubstring(boolHint)),
+				Entry("f64", types.F64(), ContainSubstring(boolHint)),
+				Entry("u8", types.U8(), ContainSubstring(boolHint)),
+				Entry("i32", types.I32(), ContainSubstring(boolHint)),
+				Entry("str", types.String(), Not(ContainSubstring("note:"))),
 			)
 
 			It("Should handle missing edge connections", func(ctx SpecContext) {
@@ -830,6 +870,32 @@ var _ = Describe("Graph", func() {
 					diagnostics.String(),
 				).To(ContainSubstring("edge target node 'nonexistent' not found"))
 			})
+
+			It(
+				"Should reject a node type qualified by a non-module head",
+				func(ctx SpecContext) {
+					nodes, inputs := buildNodes(
+						nodeSpec{key: "n", typ: "source.sink"},
+					)
+					g := MustSucceed(graph.Parse(graph.Graph{
+						Functions: []ir.Function{
+							{Key: "source"},
+							{
+								Key: "sink",
+								Inputs: types.Params{
+									{Name: ir.DefaultInputParam, Type: types.F32()},
+								},
+							},
+						},
+						Nodes:  nodes,
+						Inputs: inputs,
+					}))
+					_, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
+					Expect(
+						diagnostics.String(),
+					).To(ContainSubstring("undefined symbol: source.sink"))
+				},
+			)
 
 			It(
 				"Should handle invalid parameter references in edges",

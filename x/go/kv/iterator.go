@@ -43,19 +43,6 @@ type Iterator interface {
 	// is not pointing at a valid key. The caller must not modify the contents of the
 	// returned slice, as it may change on subsequent movements.
 	Value() []byte
-	// SeekLT moves the iterator to the last key-value pair whose key is less than
-	// the given key. Returns true if the Iterator is pointing at a valid entry and
-	// false otherwise.
-	SeekLT(key []byte) bool
-	// SeekGE moves the Iterator to the first key-value pair whose key is greater than
-	// or equal to the given key. Returns true if such a pair is found and false if
-	// otherwise.
-	SeekGE(key []byte) bool
-	// SetBounds sets the lower and upper bounds for the iterator. Once SetBounds
-	// returns, the caller is free to mutate the provided slices. The iterator will
-	// always be invalidated and must be repositioned with a call to SeekGE, SeekLT,
-	// First, or Last.
-	SetBounds(lower, upper []byte)
 	// Error returns any accumulated error.
 	Error() error
 	// Close closes the Iterator and returns any accumulated error.
@@ -71,7 +58,7 @@ func IterPrefix(prefix []byte) IteratorOptions {
 func prefixUpperBound(lower []byte) []byte {
 	upper := bytes.Clone(lower)
 	for i := len(upper) - 1; i >= 0; i-- {
-		upper[i] = upper[i] + 1
+		upper[i]++
 		if upper[i] != 0 {
 			return upper[:i+1]
 		}

@@ -83,6 +83,12 @@ inline State from_al_state(const uint16_t al_state) {
     }
 }
 
+/// @brief returns whether a slave in state is below PRE-OP, where a master reads
+/// nothing through its mailbox.
+inline bool starting(const State state) {
+    return state == State::INIT || state == State::BOOT || state == State::UNKNOWN;
+}
+
 /// @brief a CoE object the master writes to a slave in PRE-OP each time it moves the
 /// slave to SAFE-OP, including recovery after a fault.
 struct StartupParameter {
@@ -210,9 +216,8 @@ private:
 struct Config {
     /// @brief whether the slave joins cyclic exchange.
     bool enabled = true;
-    /// @brief the mode the user chose. With nullopt, the SOEM master runs the mode that
-    /// Properties::catalog_op_mode gives, else the one that dc::select picks, and the
-    /// IgH master sets up no DC sync.
+    /// @brief the mode the user chose. With nullopt, the master runs the mode that
+    /// Properties::catalog_op_mode gives, else the one that dc::select picks.
     std::optional<dc::Choice> op_mode;
     /// @brief CoE objects written to the slave before each move to SAFE-OP, unless
     /// another program sets up the slave.
@@ -251,7 +256,7 @@ struct Properties {
     /// @brief revision number for hardware/firmware versioning.
     uint32_t revision{};
     /// @brief serial number of the device (if available).
-    uint32_t serial{};
+    uint64_t serial{};
     /// @brief human-readable name of the slave device.
     std::string name;
     /// @brief discovered input PDOs (TxPDO, slave→master).
@@ -293,6 +298,15 @@ struct Properties {
         return this->settings->at("mode").value("shared", false);
     }
 
+    /// @brief returns the program that sets the slave up, or alone reads an input of
+    /// it, in the mode the card held at the scan, or an empty string.
+    [[nodiscard]] std::string shared_with() const {
+        if (!this->settings || !this->settings->contains("mode")) return "";
+        const auto &mode = this->settings->at("mode");
+        const auto program = mode.value("shared_with", "");
+        return program.empty() ? mode.value("only_read_by", "") : program;
+    }
+
     /// @brief returns the program that alone reads an input entry of the slave, or an
     /// empty string when Synnax can read each of them.
     [[nodiscard]] std::string only_reader() const {
@@ -321,7 +335,7 @@ struct Properties {
     /// @brief parses slave properties from JSON.
     static Properties parse(x::json::Parser &parser) {
         Properties props;
-        props.serial = parser.field<uint32_t>("serial");
+        props.serial = parser.field<uint64_t>("serial");
         props.vendor_id = parser.field<uint32_t>("vendor_id");
         props.product_code = parser.field<uint32_t>("product_code");
         props.revision = parser.field<uint32_t>("revision");
@@ -399,6 +413,9 @@ struct Status {
     /// @brief why the read of the serial number got no answer, or empty when the slave
     /// answered. The serial number of a slave with one is not known.
     std::string serial_error;
+    /// @brief whether the slave was below PRE-OP when the master read it. The master
+    /// then reads only its SII, such as its identity, PDOs, and sync modes.
+    bool starting = false;
 };
 
 /// @brief what to do about a slave that reports "Invalid DC SYNC configuration". A
@@ -474,6 +491,16 @@ struct Health {
 struct DiscoveryResult {
     Properties properties;
     Status status;
+    /// @brief when the Engine last saw the slave restart, or std::nullopt when its
+    /// master cannot see a restart. The first scan of the Engine counts as one.
+    std::optional<x::telem::TimeStamp> restarted_at;
+
+    /// @brief whether the serial number of the slave is not known: its SII serial
+    /// number is 0, and the master did not read its CoE serial number.
+    [[nodiscard]] bool serial_unread() const {
+        return this->properties.serial == 0 &&
+               (this->status.starting || !this->status.serial_error.empty());
+    }
 };
 
 /// @brief gives serial number 0 to each slave that has the vendor, product, and serial
@@ -501,7 +528,7 @@ struct Identity {
     /// @brief the product code of the slave.
     uint32_t product_code = 0;
     /// @brief the serial number, or 0 when the slave is known by position.
-    uint32_t serial = 0;
+    uint64_t serial = 0;
     /// @brief the name of the slave, for errors.
     std::string name;
 
@@ -512,6 +539,7 @@ struct Identity {
     }
 };
 
+namespace details {
 /// @brief returns the indices of saved in order of saved position, then name.
 inline std::vector<size_t> by_position(const std::vector<Identity> &saved) {
     std::vector<size_t> order(saved.size());
@@ -522,37 +550,41 @@ inline std::vector<size_t> by_position(const std::vector<Identity> &saved) {
     });
     return order;
 }
+}
 
 /// @brief finds each saved slave on bus. A slave with a serial number is the unit with
 /// its vendor, product, and serial number at any position. A unit at the saved
 /// position of a slave goes to that slave before a moved slave takes it. A slave with
-/// serial number 0 is the slave of its model at its saved position, unless a slave
-/// with a serial number found it. Several slaves with serial number 0 can find one
-/// slave on bus.
+/// serial number 0 is the slave of its model at its saved position, unless a slave with
+/// a serial number found it. So is a slave that found no unit, when the serial number
+/// of the slave at its saved position is unread. Several slaves can find one slave on
+/// bus this way.
 /// @returns the position on bus of saved[i] at index i, or nullopt when it is not on
 /// bus.
 [[nodiscard]] inline std::vector<std::optional<uint16_t>>
 locate(const std::vector<Identity> &saved, const std::vector<DiscoveryResult> &bus) {
     std::vector<std::optional<uint16_t>> found(saved.size());
-    const auto at = [&bus](const uint16_t position) -> const Properties * {
+    const auto at = [&bus](const uint16_t position) -> const DiscoveryResult * {
         const auto it = std::ranges::find(bus, position, [](const DiscoveryResult &d) {
             return d.properties.position;
         });
-        return it == bus.end() ? nullptr : &it->properties;
+        return it == bus.end() ? nullptr : &*it;
+    };
+    const auto known_unit = [](const Identity &s, const DiscoveryResult &live) {
+        return !live.serial_unread() && s.same_unit(live.properties);
     };
     std::set<uint16_t> units;
-    const auto order = by_position(saved);
+    const auto order = details::by_position(saved);
     for (const auto i: order)
         if (const auto *live = at(saved[i].position);
-            saved[i].serial != 0 && live != nullptr && saved[i].same_unit(*live)) {
-            found[i] = live->position;
-            units.insert(live->position);
+            saved[i].serial != 0 && live != nullptr && known_unit(saved[i], *live)) {
+            found[i] = saved[i].position;
+            units.insert(saved[i].position);
         }
     for (const auto i: order) {
         if (saved[i].serial == 0 || found[i]) continue;
         const auto it = std::ranges::find_if(bus, [&](const DiscoveryResult &d) {
-            return !units.contains(d.properties.position) &&
-                   saved[i].same_unit(d.properties);
+            return !units.contains(d.properties.position) && known_unit(saved[i], d);
         });
         if (it == bus.end()) continue;
         found[i] = it->properties.position;
@@ -560,11 +592,12 @@ locate(const std::vector<Identity> &saved, const std::vector<DiscoveryResult> &b
     }
     for (const auto i: order) {
         const auto &s = saved[i];
-        if (s.serial != 0 || units.contains(s.position)) continue;
-        if (const auto *live = at(s.position); live != nullptr &&
-                                               live->vendor_id == s.vendor_id &&
-                                               live->product_code == s.product_code)
-            found[i] = s.position;
+        const auto *live = at(s.position);
+        if (found[i] || units.contains(s.position) || live == nullptr ||
+            live->properties.vendor_id != s.vendor_id ||
+            live->properties.product_code != s.product_code)
+            continue;
+        if (s.serial == 0 || live->serial_unread()) found[i] = s.position;
     }
     return found;
 }
@@ -581,13 +614,13 @@ bind(const std::vector<Identity> &saved, const std::vector<DiscoveryResult> &bus
             x::errors::Error(errors::TOPOLOGY_MISMATCH, message)
         };
     };
-    const auto order = by_position(saved);
+    const auto order = details::by_position(saved);
     for (size_t i = 1; i < order.size(); ++i)
         if (const auto &a = saved[order[i - 1]], &b = saved[order[i]];
             a.position == b.position)
             return mismatch(
                 std::format(
-                    "{} and {} are both saved as slave {}.",
+                    "{} and {} are both saved as module {}.",
                     a.name,
                     b.name,
                     b.position
@@ -610,7 +643,7 @@ bind(const std::vector<Identity> &saved, const std::vector<DiscoveryResult> &bus
             const auto &other = saved[unit - found.begin()];
             return mismatch(
                 std::format(
-                    "Slave {} ({}) is not on the bus. Slave {} is {} (serial {}).",
+                    "Module {} ({}) is not on the bus. Module {} is {} (serial {}).",
                     s.position,
                     s.name,
                     s.position,
@@ -626,13 +659,13 @@ bind(const std::vector<Identity> &saved, const std::vector<DiscoveryResult> &bus
         );
         if (live == bus.end())
             return mismatch(
-                std::format("Slave {} ({}) is not on the bus.", s.position, s.name)
+                std::format("Module {} ({}) is not on the bus.", s.position, s.name)
             );
         const auto &props = live->properties;
         const bool vendor = props.vendor_id != s.vendor_id;
         return mismatch(
             std::format(
-                "Slave {} ({}): expected {} {:#010x}, found {:#010x}.",
+                "Module {} ({}): expected {} {:#010x}, found {:#010x}.",
                 s.position,
                 s.name,
                 vendor ? "vendor_id" : "product_code",

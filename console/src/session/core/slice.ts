@@ -9,16 +9,33 @@
 
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import { synnaxParamsZ } from "@synnaxlabs/client";
-import { array, uuid } from "@synnaxlabs/x";
+import { array, compare, uuid } from "@synnaxlabs/x";
 import { z } from "zod";
 
 // Picked rather than omitted: the client's params carry behavioral fields a session
 // has no business storing, and a new one must not reach the disk by default.
-export const coreZ = synnaxParamsZ.pick({ host: true, secure: true }).extend({
+export const coreZ = synnaxParamsZ.pick({ host: true }).extend({
+  // Not picked: a stored record must not change when the client default does.
+  secure: z.boolean().default(false),
   // A record holds no credentials until its first login, so the stored shape
   // accepts them empty where the login form does not.
   username: z.string(),
   password: z.string(),
+  /**
+   * An OpenID Connect code the person has just logged in with. It works once, so it
+   * never reaches the disk; the session it opens resumes from its token or cookie.
+   */
+  oidc: synnaxParamsZ.shape.oidc,
+  /**
+   * When a person last logged in to the Core on this machine. Each window connects
+   * again, and on desktop reads the keychain again, when it changes.
+   */
+  lastLogin: z.number().optional(),
+  /**
+   * When a window last saved a session token for the Core. A window whose session
+   * ended reads the saved token again when it changes.
+   */
+  lastTokenSave: z.number().optional(),
   key: z.string(),
   name: z.string().min(1, { message: "Name is required" }),
   // Coerced because the connect form's port field yields a string. One type reaches
@@ -29,14 +46,16 @@ export const coreZ = synnaxParamsZ.pick({ host: true, secure: true }).extend({
    * stored state before a connection is up; absent until the first connection.
    */
   clusterKey: z.string().optional(),
+  /**
+   * The display name of the user whose session last opened on the Core. It stays after
+   * a logout, so two records at one address show whose each one is.
+   */
+  user: z.string().optional(),
 });
 export interface Core extends z.infer<typeof coreZ> {}
 
 /** The local Core a desktop session starts with. */
 const LOCAL_KEY = "LOCAL";
-
-/** The public demo Core. */
-const DEMO_KEY = "DEMO";
 
 /**
  * The Core serving a browser Console. Stored state is scoped to the page's origin and a
@@ -60,21 +79,35 @@ const LOCAL: Core = {
   secure: false,
 };
 
-const DEMO: Core = {
-  key: DEMO_KEY,
-  name: "Demo",
-  host: "demo.synnaxlabs.com",
-  port: 9090,
-  username: "synnax",
-  password: "seldon",
-  secure: true,
-};
+// Releases through 0.61 shipped a default Core for a public demo deployment that no
+// longer exists. A user who repointed that record at their own Core keeps it.
+const RETIRED_DEMO_KEY = "DEMO";
+const RETIRED_DEMO_HOST = "demo.synnaxlabs.com";
 
-export const sliceStateZ = z.object({
-  version: z.literal(0).default(0),
-  selected: z.string().optional(),
-  cores: z.record(z.string(), coreZ).default({ [LOCAL_KEY]: LOCAL, [DEMO_KEY]: DEMO }),
-});
+export const sliceStateZ = z
+  .object({
+    version: z.literal(0).default(0),
+    selected: z.string().optional(),
+    cores: z.record(z.string(), coreZ).default({ [LOCAL_KEY]: LOCAL }),
+    /** The key of every Core in the order the list shows them. */
+    order: z.string().array().default([]),
+  })
+  .transform((state) => {
+    const { [RETIRED_DEMO_KEY]: demo, ...rest } = state.cores;
+    const retired = demo?.host === RETIRED_DEMO_HOST;
+    const cores = retired ? rest : state.cores;
+    const selected =
+      retired && state.selected === RETIRED_DEMO_KEY ? undefined : state.selected;
+    // Releases through 0.62 stored no order and an older Console drops this one, so a
+    // Core missing from it joins at the end, in name order.
+    const kept = state.order.filter((key) => key in cores);
+    const missing = Object.values(cores)
+      .filter(({ key }) => !kept.includes(key))
+      .sort(compare.by(({ name }) => name))
+      .map(({ key }) => key);
+    return { ...state, selected, cores, order: [...kept, ...missing] };
+  });
+
 export interface SliceState extends z.infer<typeof sliceStateZ> {}
 
 export const ZERO_SLICE_STATE = sliceStateZ.parse({});
@@ -85,7 +118,7 @@ export interface StoreState {
   [SLICE_NAME]: SliceState;
 }
 
-export interface SetPayload extends Omit<Core, "key" | "clusterKey"> {
+export interface SetPayload extends Omit<Core, "key" | "clusterKey" | "user"> {
   /** The key to store under. A Core the user has just added gets a generated one. */
   key?: string;
 }
@@ -97,6 +130,29 @@ export type RemovePayload = string | string[];
 export interface RenamePayload {
   key: string;
   name: string;
+}
+
+export interface ReorderPayload {
+  key: string;
+  /** The place in the order that the Core takes. */
+  index: number;
+}
+
+export interface SetUserPayload {
+  key: string;
+  user: string;
+}
+
+export interface RecordLoginPayload {
+  key: string;
+  /** When the login finished, in milliseconds since the Unix epoch. */
+  at: number;
+}
+
+export interface RecordTokenSavePayload {
+  key: string;
+  /** When the save finished, in milliseconds since the Unix epoch. */
+  at: number;
 }
 
 export interface SetClusterKeyPayload {
@@ -113,19 +169,23 @@ const { actions, reducer } = createSlice({
         payload: { ...core, key: key ?? uuid.create() },
       }),
       reducer: (state, { payload }: PayloadAction<Core>) => {
-        // The cached cluster is the last one this record reached, not a claim about
-        // where its current address points. A repointed record keeps it until a
-        // connection answers for the new address, so nothing drops that cluster's
-        // stored state on a guess.
+        // The cached cluster and user are the last ones this record reached, not a
+        // claim about where its current address points. A repointed record keeps them
+        // until a connection answers for the new address, so nothing drops that
+        // cluster's stored state on a guess.
+        const prev = state.cores[payload.key];
+        if (prev == null) state.order.push(payload.key);
         state.cores[payload.key] = {
           ...payload,
-          clusterKey: state.cores[payload.key]?.clusterKey,
+          clusterKey: prev?.clusterKey,
+          user: prev?.user,
         };
       },
     },
     remove: (state, { payload: keys }: PayloadAction<RemovePayload>) => {
       const removed = array.toArray(keys);
       removed.forEach((key) => delete state.cores[key]);
+      state.order = state.order.filter((key) => !removed.includes(key));
       if (state.selected != null && removed.includes(state.selected))
         state.selected = undefined;
     },
@@ -139,6 +199,36 @@ const { actions, reducer } = createSlice({
       const core = state.cores[key];
       if (core != null) core.name = name;
     },
+    reorder: (state, { payload: { key, index } }: PayloadAction<ReorderPayload>) => {
+      const from = state.order.indexOf(key);
+      if (from === -1) return;
+      state.order.splice(from, 1);
+      state.order.splice(index, 0, key);
+    },
+    // a removed Core stays removed; the record keeps any edit made during the login
+    recordLogin: (
+      state,
+      { payload: { key, at } }: PayloadAction<RecordLoginPayload>,
+    ) => {
+      const core = state.cores[key];
+      if (core == null) return;
+      core.username = "";
+      core.password = "";
+      core.oidc = undefined;
+      core.lastLogin = at;
+      state.selected = key;
+    },
+    recordTokenSave: (
+      state,
+      { payload: { key, at } }: PayloadAction<RecordTokenSavePayload>,
+    ) => {
+      const core = state.cores[key];
+      if (core != null) core.lastTokenSave = at;
+    },
+    setUser: (state, { payload: { key, user } }: PayloadAction<SetUserPayload>) => {
+      const core = state.cores[key];
+      if (core != null) core.user = user;
+    },
     setClusterKey: (
       state,
       { payload: { key, clusterKey } }: PayloadAction<SetClusterKeyPayload>,
@@ -149,14 +239,25 @@ const { actions, reducer } = createSlice({
   },
 });
 
-export const { set, select, clearSelected, remove, rename, setClusterKey } = actions;
+export const {
+  set,
+  select,
+  clearSelected,
+  remove,
+  rename,
+  reorder,
+  recordLogin,
+  recordTokenSave,
+  setClusterKey,
+  setUser,
+} = actions;
 
-const purgePasswords = <S extends StoreState>(state: S): S => ({
+const purgeSecrets = <S extends StoreState>(state: S): S => ({
   ...state,
   [SLICE_NAME]: {
     ...state[SLICE_NAME],
     cores: Object.fromEntries(
-      Object.entries(state[SLICE_NAME].cores).map(([key, core]) => [
+      Object.entries(state[SLICE_NAME].cores).map(([key, { oidc: _, ...core }]) => [
         key,
         { ...core, password: "" },
       ]),
@@ -164,8 +265,11 @@ const purgePasswords = <S extends StoreState>(state: S): S => ({
   },
 });
 
-/** Keeps every password out of the stored state; a session resumes from its token. */
-export const PERSIST_EXCLUDE = [purgePasswords];
+/**
+ * Keeps every password and OpenID Connect code out of the stored state; a session
+ * resumes from its token.
+ */
+export const PERSIST_EXCLUDE = [purgeSecrets];
 
 export { reducer };
 

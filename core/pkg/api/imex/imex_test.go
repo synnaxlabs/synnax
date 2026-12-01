@@ -116,6 +116,28 @@ var _ = Describe("Import", func() {
 		},
 	)
 
+	It("Should hand the importer what the subject can retrieve", func(ctx SpecContext) {
+		u := MustSucceed(rbactestutil.CreateUser(ctx, db, rbacSvc, userSvc, user.User{
+			Name: "importer-" + uuid.New().String(),
+		}))
+		seen := project.ResourceID(proj.Key)
+		hidden := project.ResourceID(uuid.New())
+		MustSucceed(rbactestutil.Grant(
+			ctx,
+			db,
+			rbacSvc,
+			userSvc,
+			u.Key,
+			[]access.Action{access.ActionRetrieve},
+			seen,
+		))
+		fctx := subjectCtx(ctx, u)
+		fctx.Set("params", `{"file_name":"Metrics Log.json"}`)
+		MustSucceed(importEnvelope(fctx, testEnvelope("retrievable")))
+		Expect(importer.opts.Retrievable(seen)).To(BeTrue())
+		Expect(importer.opts.Retrievable(hidden)).To(BeFalse())
+	})
+
 	It(
 		"Should resolve a typeless envelope through the registered matcher",
 		func(ctx SpecContext) {
@@ -360,7 +382,7 @@ var _ = Describe("Export", func() {
 })
 
 var _ = Describe("JSONCodec", func() {
-	It("Should write the same bytes for the same value", func(ctx SpecContext) {
+	It("Should write the same bytes for the same value", func() {
 		v := map[string]int{"z": 1, "a": 2, "m": 3, "b": 4, "q": 5}
 		first := MustSucceed(apiimex.JSONCodec.Encode(v))
 		for range 20 {
@@ -371,7 +393,7 @@ var _ = Describe("JSONCodec", func() {
 })
 
 var _ = Describe("ImportCodec", func() {
-	It("Should replace a lone surrogate with U+FFFD", func(ctx SpecContext) {
+	It("Should replace a lone surrogate with U+FFFD", func() {
 		var env imex.Envelope
 		Expect(apiimex.ImportCodec.Decode(
 			[]byte(`{"version":1,"name":"Tank \ud83d"}`), &env,
@@ -381,20 +403,18 @@ var _ = Describe("ImportCodec", func() {
 })
 
 var _ = Describe("ResolveEncoding", func() {
-	It("Should return a pretty JSON encoder for the JSON encoding", func(
-		ctx SpecContext,
-	) {
+	It("Should return a pretty JSON encoder for the JSON encoding", func() {
 		enc := MustSucceed(apiimex.ResolveEncoding(apiimex.EncodingJSON))
 		Expect(enc.Extension()).To(Equal(".json"))
 		b := MustSucceed(enc.Encode(map[string]int{"value": 1}))
 		Expect(string(b)).To(Equal("{\n  \"value\": 1\n}\n"))
 	})
-	It("Should write markup literally rather than escaped", func(ctx SpecContext) {
+	It("Should write markup literally rather than escaped", func() {
 		enc := MustSucceed(apiimex.ResolveEncoding(apiimex.EncodingJSON))
 		b := MustSucceed(enc.Encode(map[string]string{"svg": `<svg id="a"/>`}))
 		Expect(string(b)).To(ContainSubstring(`"<svg id=\"a\"/>"`))
 	})
-	It("Should write markup in an envelope body literally", func(ctx SpecContext) {
+	It("Should write markup in an envelope body literally", func() {
 		enc := MustSucceed(apiimex.ResolveEncoding(apiimex.EncodingJSON))
 		type symbol struct {
 			SVG string `json:"svg"`

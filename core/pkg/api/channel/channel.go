@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package channel exposes channels to clients of the Core API.
 package channel
 
 import (
@@ -22,16 +23,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
-	"github.com/synnaxlabs/synnax/pkg/service/node"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
-
-type Key = channel.Key
 
 // ServiceConfig is the configuration for the channel API service.
 type ServiceConfig struct {
@@ -54,11 +53,7 @@ type ServiceConfig struct {
 	Status *status.Service
 }
 
-var (
-	_ config.Config[ServiceConfig] = ServiceConfig{}
-	// DefaultServiceConfig is the default configuration for the channel API service.
-	DefaultServiceConfig = ServiceConfig{}
-)
+var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
@@ -88,7 +83,7 @@ type Service struct {
 }
 
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(DefaultServiceConfig, cfgs...)
+	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -146,14 +141,14 @@ func (s *Service) RetrieveName(ctx context.Context, key channel.Key) string {
 // CreateRequest is a request to create a Channel in the cluster.
 type CreateRequest struct {
 	// Channels is a template for the Channels to create.
-	Channels             []Channel `json:"channels"                msgpack:"channels"`
-	RetrieveIfNameExists bool      `json:"retrieve_if_name_exists" msgpack:"retrieve_if_name_exists"`
+	Channels             []Channel `json:"channels"`
+	RetrieveIfNameExists bool      `json:"retrieve_if_name_exists"`
 }
 
 // CreateResponse is the response returned after a set of channels have
 // successfully been created in the cluster.
 type CreateResponse struct {
-	Channels []Channel `json:"channels" msgpack:"channels"`
+	Channels []Channel `json:"channels"`
 }
 
 var _ bind.Returns = CreateResponse{}
@@ -172,13 +167,7 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	translated, err := translateChannelsBackward(req.Channels)
-	if err != nil {
-		return CreateResponse{}, err
-	}
-	for i := range translated {
-		translated[i].Internal = false
-	}
+	translated := translateChannelsBackward(req.Channels)
 	inputs, err := s.internal.CalculationInputs(ctx, tx, translated)
 	if err != nil {
 		return CreateResponse{}, err
@@ -198,7 +187,9 @@ func (s *Service) Create(
 		CreateMany(ctx, &translated, opts...); err != nil {
 		return CreateResponse{}, err
 	}
-	return CreateResponse{Channels: translateChannelsForward(translated)}, nil
+	return CreateResponse{
+		Channels: translateChannelsForward(translated, s.internal.IsBuiltIn),
+	}, nil
 }
 
 var _ bind.Named = RetrieveRequest{}
@@ -224,7 +215,9 @@ func (s *Service) Retrieve(
 	if err != nil {
 		return RetrieveResponse{}, err
 	}
-	res := RetrieveResponse{Channels: translateChannelsForward(resChannels)}
+	res := RetrieveResponse{
+		Channels: translateChannelsForward(resChannels, s.internal.IsBuiltIn),
+	}
 	if req.IncludeStatus {
 		statuses, err := s.status.Join[struct{}](
 			ctx,
@@ -238,7 +231,54 @@ func (s *Service) Retrieve(
 			res.Channels[i].Status = st
 		}
 	}
+	if req.IncludeUses {
+		if err = s.fillUses(ctx, snap, res.Channels); err != nil {
+			return RetrieveResponse{}, err
+		}
+	}
 	return res, nil
+}
+
+// fillUses sets the uses of each channel, leaving out the records the subject cannot
+// retrieve. A channel with no readable uses gets empty uses, so the response tells it
+// apart from a channel whose uses were not asked for.
+func (s *Service) fillUses(
+	ctx context.Context,
+	snap bind.Snapshot,
+	channels []Channel,
+) error {
+	keys := lo.Map(channels, func(ch Channel, _ int) channel.Key { return ch.Key })
+	uses, err := s.internal.Uses(ctx, snap, keys)
+	if err != nil {
+		return err
+	}
+	type holder struct {
+		id      resource.ID
+		allowed bool
+	}
+	holders := make(map[gorp.Target]holder)
+	total := 0
+	for _, u := range uses {
+		total += len(u)
+	}
+	// One array backs the uses of every channel.
+	backing := make([]Use, 0, total)
+	for i := range channels {
+		start := len(backing)
+		for _, u := range uses[i] {
+			h, ok := holders[u.Holder]
+			if !ok {
+				h.id = taskconfig.RecordOf(u.Holder)
+				h.allowed = snap.Allowed(h.id)
+				holders[u.Holder] = h
+			}
+			if h.allowed {
+				backing = append(backing, Use{ID: h.id, Direction: u.Direction})
+			}
+		}
+		channels[i].Uses = backing[start:len(backing):len(backing)]
+	}
+	return nil
 }
 
 func (s *Service) retrieve(
@@ -247,6 +287,10 @@ func (s *Service) retrieve(
 	req RetrieveRequest,
 ) ([]channel.Channel, error) {
 	var res []channel.Channel
+	if req.Where != nil {
+		where := channel.NormalizeWhere(*req.Where)
+		req.Where = &where
+	}
 	q, err := ApplyRetrieve(req, s.internal.NewRetrieve().Entries(&res))
 	if err != nil {
 		return nil, err
@@ -273,7 +317,10 @@ func namesByName(where *channel.Where) bool {
 		(where.Name.Eq != nil || len(where.Name.In) > 0)
 }
 
-func translateChannelsForward(channels []channel.Channel) []Channel {
+func translateChannelsForward(
+	channels []channel.Channel,
+	builtIn func(channel.Key) bool,
+) []Channel {
 	translated := make([]Channel, len(channels))
 	for i, ch := range channels {
 		translated[i] = Channel{
@@ -284,7 +331,8 @@ func translateChannelsForward(channels []channel.Channel) []Channel {
 			IsIndex:     ch.IsIndex,
 			Index:       ch.Index(),
 			Virtual:     ch.Virtual,
-			Internal:    ch.Internal,
+			Concurrency: ch.Concurrency,
+			BuiltIn:     builtIn(ch.Key()),
 			Expression:  ch.Expression,
 			Operations:  ch.Operations,
 			Group:       ch.Group,
@@ -295,20 +343,18 @@ func translateChannelsForward(channels []channel.Channel) []Channel {
 
 // translateChannelsBackward translates a slice of api channel structs to a
 // slice of internal channel structs.
-func translateChannelsBackward(
-	channels []Channel,
-) ([]channel.Channel, error) {
+func translateChannelsBackward(channels []Channel) []channel.Channel {
 	translated := make([]channel.Channel, len(channels))
 	for i, ch := range channels {
 		tCh := channel.Channel{
 			Name:        ch.Name,
-			Leaseholder: node.Key(ch.Leaseholder),
+			Leaseholder: ch.Leaseholder,
 			DataType:    ch.DataType,
 			IsIndex:     ch.IsIndex,
 			LocalIndex:  ch.Index.LocalKey(),
 			LocalKey:    ch.Key.LocalKey(),
 			Virtual:     ch.Virtual,
-			Internal:    ch.Internal,
+			Concurrency: ch.Concurrency,
 			Expression:  ch.Expression,
 			Operations:  ch.Operations,
 			Group:       ch.Group,
@@ -319,16 +365,38 @@ func translateChannelsBackward(
 
 		translated[i] = tCh
 	}
-	return translated, nil
+	return translated
+}
+
+// CountLimitedRequest is a request for the count of the channels that count against the
+// license channel limit.
+type CountLimitedRequest struct{}
+
+var _ bind.Named = CountLimitedRequest{}
+
+// Named implements bind.Named. The count covers every channel, so it names the channel
+// type.
+func (CountLimitedRequest) Named() []resource.ID {
+	return []resource.ID{{Type: resource.TypeChannel}}
+}
+
+// CountLimited returns how many channels count against the license channel limit (not
+// built-in, not virtual).
+func (s *Service) CountLimited(
+	context.Context,
+	bind.Snapshot,
+	CountLimitedRequest,
+) (CountLimitedResponse, error) {
+	return CountLimitedResponse{Count: s.internal.CountLimited()}, nil
 }
 
 type DeleteRequest struct {
-	Keys  channel.Keys `json:"keys"  msgpack:"keys"`
-	Names []string     `json:"names" msgpack:"names"`
+	Keys  channel.Keys `json:"keys"`
+	Names []string     `json:"names"`
 }
 
-// Delete deletes the channels that the request names by key or by name. Deleting an
-// internal channel is a validation error.
+// Delete deletes the channels that the request names by key or by name. Deleting a
+// built-in channel is a validation error.
 func (s *Service) Delete(
 	ctx context.Context,
 	tx gorp.Tx,

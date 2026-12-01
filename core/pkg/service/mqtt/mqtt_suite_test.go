@@ -12,7 +12,6 @@ package mqtt_test
 import (
 	"context"
 	"crypto/tls"
-	"io"
 	"log/slog"
 	"net"
 	"slices"
@@ -33,21 +32,29 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	calcgraph "github.com/synnaxlabs/synnax/pkg/service/channel/calculation/graph"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/types"
 )
 
 var (
@@ -58,12 +65,21 @@ var (
 	framerSvc  *framer.Service
 	statusSvc  *status.Service
 	taskSvc    *task.Service
+	icdSvc     *icd.Service
+	mqttSvc    *mqtt.Service
 	// host is the key of the Core that the services run on.
 	host node.Key
+	// limited makes channelSvc refuse each external channel that it retrieves, as past
+	// the channel limit.
+	limited atomic.Bool
 )
+
+// errChannelLimit is the error of a channel that limited refuses.
+var errChannelLimit = errors.New("channel limit exceeded")
 
 func TestMQTT(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service MQTT Suite", SuiteConfig())
 }
 
@@ -98,9 +114,16 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: core.Channel,
+		TS:      core.Storage.TS,
 		DB:      db,
 		HostKey: core.Identity.HostKey,
 		Status:  statusSvc,
+		Limit: func(types.Uint20) error {
+			if limited.Load() {
+				return errChannelLimit
+			}
+			return nil
+		},
 	}))
 	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 		DB:      db,
@@ -113,9 +136,33 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Channel:      channelSvc,
 		ChannelGraph: channelGraph,
 	}))
-	mqttSvc := MustOpen(mqtt.OpenService(ctx, mqtt.ServiceConfig{
+	icdSvc = MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
+		DB:   db,
+		ImEx: imex.NewService(),
+		Enumeration: MustOpen(enumeration.OpenService(
+			ctx,
+			enumeration.ServiceConfig{DB: db},
+		)),
+	}))
+	secrets := secrettestutil.OpenService(
+		ctx,
+		db,
+		secret.ServiceConfig{EncryptionKey: secret.NewEncryptionKey()},
+	)
+	mqttSvc = MustOpen(mqtt.OpenService(ctx, mqtt.ServiceConfig{
 		DB:      db,
 		Channel: channelSvc,
+		ICD:     icdSvc,
+		Status:  statusSvc,
+		Secret:  secrets,
+		Certificate: MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
+			DB:      db,
+			Secret:  secrets,
+			Status:  statusSvc,
+			Rack:    rackSvc.EmbeddedKey,
+			HostKey: 1,
+		})),
+		Rack: rackSvc,
 	}))
 	taskSvc = MustOpen(task.OpenService(ctx, task.ServiceConfig{
 		DB:      db,
@@ -196,6 +243,24 @@ func (h *openHook) OnConnectAuthenticate(*mochi.Client, packets.Packet) bool {
 
 func (h *openHook) OnACLCheck(_ *mochi.Client, topic string, write bool) bool {
 	return write || !slices.Contains(h.refused, topic)
+}
+
+// refusingHook answers each connect with reason and closes the connection.
+type refusingHook struct {
+	mochi.HookBase
+	broker *testBroker
+	reason packets.Code
+}
+
+func (h *refusingHook) ID() string { return "refusing" }
+
+func (h *refusingHook) Provides(b byte) bool { return b == mochi.OnConnect }
+
+func (h *refusingHook) OnConnect(cl *mochi.Client, _ packets.Packet) error {
+	if err := h.broker.server.SendConnack(cl, h.reason, false, nil); err != nil {
+		return err
+	}
+	return h.reason
 }
 
 // unackedHook leaves the publishes on topic unanswered, so that each stays in flight,
@@ -339,7 +404,21 @@ type brokerOptions struct {
 	username, password string
 	// refused holds the topic filters that an open broker refuses to subscribe to.
 	refused []string
+	// refusal, when set, is the reason with which the broker refuses each connect.
+	refusal packets.Code
 	port    int
+}
+
+// startSilentServer starts a TCP server on a free port that never answers, and returns
+// the port. The kernel completes connections in its backlog, so a dial succeeds and a
+// TLS handshake or an MQTT connect then waits. It stops at the end of the spec.
+func startSilentServer() int {
+	GinkgoHelper()
+	l := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
+	DeferCleanup(l.Close)
+	addr, ok := l.Addr().(*net.TCPAddr)
+	Expect(ok).To(BeTrue())
+	return addr.Port
 }
 
 // startBroker starts an open broker on port, or on a free port when port is zero. It
@@ -354,7 +433,7 @@ func startBrokerWith(opts brokerOptions) *testBroker {
 	b := &testBroker{}
 	b.server = mochi.New(&mochi.Options{
 		InlineClient: true,
-		Logger:       slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Logger:       slog.New(slog.DiscardHandler),
 	})
 	if opts.username == "" {
 		Expect(b.server.AddHook(&openHook{refused: opts.refused}, nil)).To(Succeed())
@@ -366,6 +445,11 @@ func startBrokerWith(opts brokerOptions) *testBroker {
 				Allow:    true,
 			}}},
 		})).To(Succeed())
+	}
+	if opts.refusal != (packets.Code{}) {
+		Expect(b.server.AddHook(
+			&refusingHook{broker: b, reason: opts.refusal}, nil,
+		)).To(Succeed())
 	}
 	Expect(b.server.AddHook(&connectHook{broker: b}, nil)).To(Succeed())
 	tcp := newTCPListener(listeners.Config{
@@ -501,9 +585,10 @@ func (b *testBroker) collected() []received {
 
 // retained returns the payloads of the retained messages that match filter.
 func (b *testBroker) retained(filter string) []string {
-	var out []string
-	for _, pk := range b.server.Topics.Messages(filter) {
-		out = append(out, string(pk.Payload))
+	messages := b.server.Topics.Messages(filter)
+	out := make([]string, len(messages))
+	for i, pk := range messages {
+		out[i] = string(pk.Payload)
 	}
 	return out
 }
@@ -523,3 +608,5 @@ func (b *testBroker) clientCount() int {
 func (b *testBroker) subscriptions() int {
 	return int(atomic.LoadInt64(&b.server.Info.Subscriptions))
 }
+
+var testSubject = control.Subject{Name: "test_writer"}

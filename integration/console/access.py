@@ -199,8 +199,6 @@ class AccessClient(ResourceClient):
         The page is gated on user update, so only an Owner sees it. Leaves
         Settings closed.
         """
-        if not self.layout.command_exists("Open settings"):
-            return False
         nav = self._open_settings()
         users = nav.get_by_role("menuitem", name="Users", exact=True)
         try:
@@ -259,6 +257,9 @@ class AccessClient(ResourceClient):
 
         if self.layout.check_for_errors("user"):
             raise AssertionError(f"Failed to register user {username!r}")
+
+        self.layout.page.get_by_text("No API keys").wait_for(state="visible")
+        self.layout.close_modal(self.layout.MODAL_SELECTOR)
 
     # -------------------------------------------------------------------------
     # Users page of Settings

@@ -1,4 +1,4 @@
-C++ development rules: @../docs/claude/toolchains/cpp.md
+C++ development rules: @../docs/agents/toolchains/cpp.md
 
 # Driver system
 
@@ -32,12 +32,12 @@ Shared task bases in `/driver/task/common/`: `sample_clock.h` (hardware/software
 - **LabJack** (`/driver/labjack/`) — LJM wrapper + device manager. ReadTask has two
   modes: `StreamSource` (high-performance LJM streaming) and `UnarySource` (polled T7
   thermocouples). The Driver converts thermocouples with `LJM_TCVoltsToTemp`.
-- **NI** (`/driver/ni/`) — DAQmx + NISysCfg wrappers. Analog/digital read/write +
+- **NI** (`/driver/ni/`) — NI-DAQmx + NISysCfg wrappers. Analog/digital read/write +
   scanner. Scanner discovers CompactDAQ chassis/modules via link properties
   (`ConnectsToLinkName`/`ProvidesLinkName`) in a two-pass algorithm (collect devices +
   build link-name→chassis map, then resolve module parents; chassis sorted before
   modules). Error codes: `DEVICE_DISCONNECTED`, `REQUIRES_RESTART`,
-  `APPLICATION_TOO_SLOW`. Windows/Linux/NI Linux RT. **Excluded on macOS.**
+  `APPLICATION_TOO_SLOW`. Windows/Linux/NI Linux Real-Time. **Excluded on macOS.**
 - **Modbus** (`/driver/modbus/`) — vendored libmodbus. `device::Device` (RAII around
   `modbus_t*`), `device::Manager` (connection pooling via weak_ptr cache), byte/word
   swap config. Readers: `RegisterReader` (holding/input registers), `BitReader`
@@ -46,6 +46,8 @@ Shared task bases in `/driver/task/common/`: `sample_clock.h` (hardware/software
 - **OPC UA** (`/driver/opcua/`) — vendored open62541 on BCR mbedtls.
   `util::ConnectionPool` shared clients; ReadTask modes for array vs scalar reads;
   NodeId-based writes; security policy support. Windows/Linux/macOS.
+- **EtherCAT** (`/driver/ethercat/`): SOEM and IgH masters. Read `ethercat/DEWESOFT.md`
+  before work on Dewesoft modules: it holds hardware facts the code does not show.
 
 ## Plugin pattern
 
@@ -66,7 +68,7 @@ expandability via make-based dispatch (`console/src/feature/device/make.tsx`, e.
 ## Tests
 
 Many driver tests (rack, http, task suites) connect to a live Core. See "Live-Core
-tests" in `docs/claude/testing.md`. The user runs bazel test invocations.
+tests" in `docs/agents/testing.md`. The user runs bazel test invocations.
 
 ## Gotchas
 

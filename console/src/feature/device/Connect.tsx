@@ -9,22 +9,23 @@
 
 import "@/feature/device/Connect.css";
 
-import { type device, type rack } from "@synnaxlabs/client";
+import type { device, rack } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Pane } from "@synnaxlabs/lyra/pane";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Rack } from "@synnaxlabs/pluto";
+import { Rack as PRack } from "@synnaxlabs/pluto";
 import { type ReactElement, useState } from "react";
 
 import { ConfigureHardware } from "@/feature/device/Configure";
-import { HARDWARE, type Hardware, NETWORK } from "@/feature/device/integrations";
+import { FIND_HARDWARE, type Hardware, NETWORK } from "@/feature/device/integrations";
 import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Modals } from "@/platform/modals";
-import { type Session } from "@/session";
+import { Rack } from "@/platform/rack";
+import type { Session } from "@/session";
 
 export interface ConnectModalParams {
   /** The integration to open at, instead of the picker. */
@@ -44,7 +45,9 @@ interface EntryProps {
 
 const Entry = ({ integration, reason, onSelect }: EntryProps): ReactElement => (
   <Pane.Button onClick={() => onSelect(integration.key)}>
-    <Icon.Tile>{integration.icon}</Icon.Tile>
+    <Icon.Tile>
+      <Icon.Colored>{integration.icon}</Icon.Colored>
+    </Icon.Tile>
     <Flex.Box y gap="tiny" grow align="start">
       <Text.Text level="p" weight={500} color={11}>
         {integration.title}
@@ -106,11 +109,11 @@ const Picker = ({ racks, rack: rackKey, onSelect }: PickerProps): ReactElement =
   const getReason = ({ key, name }: PlatformDevice.Integration): string | null =>
     racks == null
       ? null
-      : PlatformDevice.getBlockedReason(racks, {
+      : (Rack.getBlockedReason(racks, {
           integration: key,
           name,
           rack: rackKey,
-        });
+        })?.message ?? null);
   return (
     <PlatformDevice.ConnectFrame className={CSS.B("device-connect")}>
       <Modal.Header icon={<Icon.Device />}>Device.Connect</Modal.Header>
@@ -123,7 +126,7 @@ const Picker = ({ racks, rack: rackKey, onSelect }: PickerProps): ReactElement =
         />
         <Group
           title="Find hardware the Driver detects"
-          integrations={HARDWARE}
+          integrations={FIND_HARDWARE}
           getReason={getReason}
           onSelect={onSelect}
         />
@@ -152,7 +155,7 @@ const FindStep = ({ hardware, rack, close, onBack }: FindStepProps): ReactElemen
     );
   return (
     <ConfigureHardware
-      integration={hardware.key}
+      hardware={hardware}
       deviceKey={configuring}
       close={() => setConfiguring(null)}
       onBack={() => setConfiguring(null)}
@@ -166,7 +169,7 @@ const Connect = ({
   rack: rackKey,
   close,
 }: Session.Modals.ContentProps<ConnectModalParams, void>): ReactElement => {
-  const { data: racks, variant } = Rack.useResultMultiple({});
+  const { data: racks, variant } = PRack.useResultMultiple({});
   const [selected, setSelected] = useState<string | null>(integration ?? null);
   const network = NETWORK.find(({ key }) => key === selected);
   // A network form reads its default rack once, so it waits while the rack list loads.
@@ -177,13 +180,13 @@ const Connect = ({
     const { Connect: NetworkConnect } = network;
     return (
       <NetworkConnect
-        rack={rackKey ?? PlatformDevice.getDefaultRack(racks ?? [], network.key)}
+        rack={rackKey ?? Rack.getDefault(racks ?? [], network.key)}
         close={() => close()}
         onBack={back}
       />
     );
   }
-  const hardware = HARDWARE.find(({ key }) => key === selected);
+  const hardware = FIND_HARDWARE.find(({ key }) => key === selected);
   if (hardware == null) throw new Error(`No integration named ${selected}`);
   return <FindStep hardware={hardware} rack={rackKey} close={close} onBack={back} />;
 };
@@ -216,11 +219,11 @@ export const useEditConnectionModal = (): ((
   deviceKey: device.Key,
 ) => void) => {
   const prompt = useEditConnectionPrompt();
-  const { data: racks } = Rack.useResultMultiple({});
+  const { data: racks } = PRack.useResultMultiple({});
   return (integration, deviceKey) =>
     void prompt({
       integration,
       deviceKey,
-      rack: PlatformDevice.getDefaultRack(racks ?? [], integration),
+      rack: Rack.getDefault(racks ?? [], integration),
     });
 };

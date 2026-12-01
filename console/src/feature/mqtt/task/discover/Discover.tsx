@@ -9,151 +9,208 @@
 
 import "@/feature/mqtt/task/discover/Discover.css";
 
-import { Button } from "@synnaxlabs/lyra/button";
+import type { icd } from "@synnaxlabs/client";
+import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
-import { Nav } from "@synnaxlabs/lyra/nav";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
+import { math, payload } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 import { useState } from "react";
 
-import { type Device } from "@/feature/mqtt/device/types";
-import { Picker } from "@/feature/mqtt/task/discover/picker";
+import type { Device } from "@/feature/mqtt/device";
 import { TagPicker, type TagPicks } from "@/feature/mqtt/task/discover/Tags";
-import { TopicPicker, type TopicPicks } from "@/feature/mqtt/task/discover/Topics";
-import { type ReadEntry, type WriteTarget } from "@/feature/mqtt/task/types";
+import {
+  countOf,
+  TopicPicker,
+  type TopicPicks,
+} from "@/feature/mqtt/task/discover/Topics";
+import type { HeldEntry } from "@/feature/mqtt/task/types";
 import { CSS } from "@/platform/css";
+import { ICD } from "@/platform/icd";
 import { Modals } from "@/platform/modals";
 
 type Mode = "topics" | "sparkplug";
 
-type Entry = ReadEntry | WriteTarget;
+const FORMAT_HELP =
+  "Optional. A topic with no format gets one from the kind of message it sends most.";
+
+/** A message of an ICD. */
+export interface Format {
+  icd: icd.Key;
+  message: icd.Message;
+}
 
 /** The values picked from topics and the tags picked from edge nodes. */
 export interface Picks {
   topics: TopicPicks;
   tags: TagPicks;
+  /** The message that each entry from a topic sends, when the dialog picked one. */
+  format: Format | null;
 }
 
 /** What a dialog adds to a task: the entries of a read or the targets of a write. */
-export interface Kind<E extends Entry> {
+export interface Kind<E> {
   /** Names the dialog. */
   title: string;
-  /** Says what a pick becomes. It shows while nothing is picked. */
+  /** Says what a picked value of a topic becomes, under the title of each pane. */
   hint: string;
-  /** Names what one pick adds, such as "channel". */
+  /** Says what a picked tag becomes. Defaults to hint. */
+  tagHint?: string;
+  /** Names what one picked value of a topic adds, such as "field". */
   noun: string;
-  /** Each topic takes one value, and a topic that the task holds takes none. */
-  single?: boolean;
+  /** Names what one picked tag adds. Defaults to noun. */
+  tagNoun?: string;
+  /** Each pick is a whole topic, and a topic that the task holds takes none. */
+  whole?: boolean;
+  /** A pick of a topic that the task does not read takes its index too. */
+  indexed?: boolean;
+  /** Each entry from a topic sends a message that a field under the topics picks. */
+  formatPickable?: boolean;
   /** @returns what the picks add to a task that holds the entries. */
-  create: (picks: Picks, entries: E[]) => E[];
-  /** @returns what a topic added by name adds. */
-  createTopic: (topic: string) => E;
-  /** @returns what a tag added by name adds. */
-  createTag: () => E;
+  create: (picks: Picks, entries: HeldEntry[]) => E[];
+  /** Says why the list can miss a topic. Set, adding a topic by name comes first. */
+  unlistedHint?: string;
+  /** @returns what a topic added by name adds. Absent, the dialog lists no topics. */
+  createTopic?: (topic: string, picks: Picks) => E;
+  /** @returns what a tag added by name adds. Absent, the dialog lists no tags. */
+  createTag?: () => E;
 }
 
-interface Params<E extends Entry> {
-  device: Device;
+export interface Params<E> {
+  device: Device.Device;
   /** What the task holds now. */
-  entries: E[];
+  entries: HeldEntry[];
+  /**
+   * @returns why an add of additions cannot go ahead, or undefined when it can. A topic
+   * added by name that the user has not named yet is "".
+   */
+  addDisabledReason?: (additions: E[]) => string | undefined;
 }
 
-type DiscoverProps<E extends Entry> = Modals.ContentProps<Params<E>, E[]> & {
+export type DiscoverProps<E> = Modals.ContentProps<Params<E>, E[]> & {
   kind: Kind<E>;
 };
 
-const Discover = <E extends Entry>({
+export const Discover = <E,>({
   device,
   entries,
+  addDisabledReason,
   close,
   kind,
 }: DiscoverProps<E>) => {
-  const [mode, setMode] = useState<Mode>("topics");
+  const { createTopic, createTag, noun, tagNoun = noun, hint, tagHint = hint } = kind;
+  const [mode, setMode] = useState<Mode>(createTopic == null ? "sparkplug" : "topics");
   const [topicPicks, setTopicPicks] = useState<TopicPicks>(() => new Map());
   const [tagPicks, setTagPicks] = useState<TagPicks>(() => new Map());
+  const [format, setFormat] = useState<Format | null>(null);
+  const picks: Picks = { topics: topicPicks, tags: tagPicks, format };
 
-  const picked = (): E[] =>
-    kind.create({ topics: topicPicks, tags: tagPicks }, entries);
+  const add = (extra: () => E[]) => close([...kind.create(picks, entries), ...extra()]);
+  const disabledReasonOf = (extra: E[]) =>
+    addDisabledReason?.([...kind.create(picks, entries), ...extra]);
+  const promptTopic = Modals.useRename();
+  const handleError = Status.useErrorHandler();
+  // A topic added by name is named first, so a cancel creates no message.
+  const addTopic = (term: string, create: (topic: string, picks: Picks) => E) =>
+    handleError(async () => {
+      const topic =
+        term !== ""
+          ? term
+          : (
+              await promptTopic({
+                title: "Add topic",
+                label: "Topic",
+                action: "Add",
+                icon: <Icon.Logo.MQTT />,
+              })
+            )?.trim();
+      if (topic != null && topic !== "") add(() => [create(topic, picks)]);
+    }, "Failed to add topic");
 
-  const values = [...topicPicks.values()].reduce((n, p) => n + p.pointers.size, 0);
-  const count = values + tagPicks.size;
+  const entryCount =
+    kind.whole === true
+      ? topicPicks.size
+      : math.sum([...topicPicks.values()].map(countOf));
   const parts: string[] = [];
-  if (values > 0) {
-    const topics = pluralize("topic", topicPicks.size, true);
-    parts.push(`${pluralize("value", values, true)} from ${topics}`);
-  }
+  const topics = pluralize("topic", topicPicks.size, true);
+  if (kind.whole === true && entryCount > 0) parts.push(topics);
+  else if (entryCount > 0)
+    parts.push(`${pluralize("value", entryCount, true)} from ${topics}`);
   if (tagPicks.size > 0) parts.push(pluralize("Sparkplug B tag", tagPicks.size, true));
-  const summary = parts.length === 0 ? kind.hint : `${parts.join(" and ")} selected`;
+  const summary = parts.length === 0 ? null : `${parts.join(" and ")} selected`;
 
   return (
-    <Picker.Root value={mode}>
-      <Modal.Frame className={CSS.B("mqtt-discover")}>
-        <Modal.Header icon={<Icon.Logo.MQTT />}>
-          {[kind.title, device.name]}
-        </Modal.Header>
-        <Picker.Bar>
+    <ICD.Picker.Root value={mode} className={CSS.B("mqtt-discover")}>
+      <Modal.Header icon={<Icon.Logo.MQTT />}>{[kind.title, device.name]}</Modal.Header>
+      <ICD.Picker.Bar>
+        {createTopic != null && createTag != null && (
           <Select.Buttons<Mode> value={mode} onChange={setMode}>
-            <Select.Item<Mode> itemKey="topics">JSON topics</Select.Item>
+            <Select.Item<Mode> itemKey="topics">Topics</Select.Item>
             <Select.Item<Mode> itemKey="sparkplug">Sparkplug B</Select.Item>
           </Select.Buttons>
-        </Picker.Bar>
-        <Picker.Frame itemKey="topics">
+        )}
+      </ICD.Picker.Bar>
+      {createTopic != null && (
+        <ICD.Picker.Frame itemKey="topics" hint={hint}>
           <TopicPicker
             device={device}
             entries={entries}
-            single={kind.single}
+            addByNameDisabledReason={(topic) =>
+              disabledReasonOf([createTopic(topic, picks)])
+            }
+            whole={kind.whole}
+            indexed={kind.indexed}
+            unlistedHint={kind.unlistedHint}
             value={topicPicks}
             onChange={setTopicPicks}
-            onAddByName={(topic) => close([...picked(), kind.createTopic(topic)])}
-          />
-        </Picker.Frame>
-        <Picker.Frame itemKey="sparkplug">
+            onAddByName={(term) => addTopic(term, createTopic)}
+          >
+            {kind.formatPickable === true && (
+              <Flex.Box y empty className={CSS.BE("mqtt-discover", "format")}>
+                <ICD.MessageFormatField
+                  icdKey={format?.icd}
+                  message={format?.message.key}
+                  onChange={(icdKey, message) => setFormat({ icd: icdKey, message })}
+                  formats={payload.FORMATS}
+                  helpText={FORMAT_HELP}
+                  padHelpText
+                />
+              </Flex.Box>
+            )}
+          </TopicPicker>
+        </ICD.Picker.Frame>
+      )}
+      {createTag != null && (
+        <ICD.Picker.Frame itemKey="sparkplug" hint={tagHint}>
           <TagPicker
             device={device}
             entries={entries}
             value={tagPicks}
             onChange={setTagPicks}
-            onAddByName={() => close([...picked(), kind.createTag()])}
+            addByNameDisabledReason={disabledReasonOf([createTag()])}
+            onAddByName={() => add(() => [createTag()])}
           />
-        </Picker.Frame>
-        <Modal.Footer>
-          <Nav.Bar.Start>
-            <Text.Text level="small" color={count > 0 ? 10 : 9}>
-              {summary}
-            </Text.Text>
-          </Nav.Bar.Start>
-          <Nav.Bar.End x align="center" gap="small">
-            <Button.Button variant="outlined" onClick={() => close()}>
-              Cancel
-            </Button.Button>
-            <Button.Button
-              variant="filled"
-              disabled={count === 0}
-              onClick={() => close(picked())}
-            >
-              {count === 0
-                ? `Add ${pluralize(kind.noun)}`
-                : `Add ${pluralize(kind.noun, count, true)}`}
-            </Button.Button>
-          </Nav.Bar.End>
-        </Modal.Footer>
-      </Modal.Frame>
-    </Picker.Root>
+        </ICD.Picker.Frame>
+      )}
+      <ICD.Picker.Footer
+        counts={[
+          [noun, entryCount],
+          [tagNoun, tagPicks.size],
+        ]}
+        idle={mode === "sparkplug" ? tagNoun : noun}
+        disabledReason={disabledReasonOf([])}
+        onAdd={() => add(() => [])}
+        onCancel={() => close()}
+      >
+        {summary != null && (
+          <Text.Text level="small" color={10}>
+            {summary}
+          </Text.Text>
+        )}
+      </ICD.Picker.Footer>
+    </ICD.Picker.Root>
   );
-};
-
-/**
- * Creates a hook that opens a dialog listing what the broker publishes, so the user can
- * pick values. The dialog resolves with what the kind creates from the picks, or null
- * when the user closes it.
- */
-export const createDiscoverModal = <E extends Entry>(
-  kind: Kind<E>,
-): Modals.PromptHook<Params<E>, E[]> => {
-  const Content = (props: Modals.ContentProps<Params<E>, E[]>) => (
-    <Discover {...props} kind={kind} />
-  );
-  return Modals.createPrompt<E[], Params<E>>(Content);
 };

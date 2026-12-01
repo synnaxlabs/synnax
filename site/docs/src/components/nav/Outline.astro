@@ -9,15 +9,15 @@
 // included in the file licenses/APL.txt.
 
 import type { MarkdownHeading } from "astro";
-import { unescape } from "html-escaper";
+import { unescapeHTML } from "@/util/html";
 
-import { type Client } from "@/components/client/choice";
+import type { Client } from "@/components/client/choice";
 import { INFO as CLIENTS } from "@/components/client/Client";
-import { type Platform } from "@/components/platform/choice";
+import type { Platform } from "@/components/platform/choice";
 import { INFO as PLATFORMS } from "@/components/platform/Platform";
 import { Picker } from "@/components/tabs/Picker";
 import { InlineCode } from "@/components/text/InlineCode";
-import { type Entry } from "@/util/outline";
+import type { Entry } from "@/util/outline";
 
 interface Props {
     /** The headings to list, in page order. */
@@ -65,7 +65,7 @@ const {
                 <span class="on-this-page-step">{outline[text].step}</span>
             )}
             <span data-item-label>
-                <InlineCode text={outline[text]?.text ?? unescape(text)} />
+                <InlineCode text={outline[text]?.text ?? unescapeHTML(text)} />
             </span>
         </a>
     ))}

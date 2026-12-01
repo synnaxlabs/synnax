@@ -9,28 +9,13 @@
 
 from x.control import Authority, CrudeAuthority, Subject
 from x.telem.clock_skew import ClockSkewCalculator
-from x.telem.series import (
-    CrudeSample,
-    CrudeSeries,
-    MultiSeries,
-    SampleValue,
-    Series,
-    TypedCrudeSeries,
-    elapsed_seconds,
-    to_float,
-    to_int,
-)
-from x.telem.telem import (
-    Alignment,
-    Bounds,
-    CrudeAlignment,
-    CrudeDataType,
+from x.telem.code import code_of, data_type_of
+from x.telem.quantity import (
     CrudeDensity,
     CrudeRate,
     CrudeSize,
     CrudeTimeSpan,
     CrudeTimeStamp,
-    DataType,
     Density,
     Rate,
     Size,
@@ -39,12 +24,35 @@ from x.telem.telem import (
     TimeSpanUnits,
     TimeStamp,
     convert_time_units,
+)
+from x.telem.series import (
+    CrudeSample,
+    CrudeSeries,
+    MultiSeries,
+    SampleValue,
+    Series,
+    TypedCrudeSeries,
+    elapsed_seconds,
+    is_crude_series,
+    to_float,
+    to_int,
+)
+from x.telem.telem import (
+    Alignment,
+    Bounds,
+    CrudeAlignment,
+    CrudeDataType,
+    DataType,
     seconds_linspace,
 )
 from x.telem.types_gen import (
     Aggregation,
+    DataTypeCode,
+    DataTypeName,
     DynamicWindow,
+    FixedWidthDataType,
     LimitReduction,
+    NumericDataType,
     Reduction,
     StaticWindow,
     StrideReduction,
@@ -70,10 +78,14 @@ __all__ = [
     "CrudeTimeSpan",
     "CrudeTimeStamp",
     "DataType",
+    "DataTypeCode",
+    "DataTypeName",
     "Density",
     "DynamicWindow",
+    "FixedWidthDataType",
     "LimitReduction",
     "MultiSeries",
+    "NumericDataType",
     "Rate",
     "Reduction",
     "SampleValue",
@@ -90,8 +102,11 @@ __all__ = [
     "TimestampFormat",
     "TypedCrudeSeries",
     "Window",
+    "code_of",
     "convert_time_units",
+    "data_type_of",
     "elapsed_seconds",
+    "is_crude_series",
     "seconds_linspace",
     "to_float",
     "to_int",

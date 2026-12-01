@@ -18,8 +18,8 @@ import {
   createTestClient,
   expectDeleted,
   expectLive,
-  failRequests,
   FAST_RETRY,
+  requestsTo,
   spyOnSend,
   waitForStreamLive,
 } from "@/testutil";
@@ -42,6 +42,18 @@ describe("Channel", () => {
       expect(channel.leaseholder).toEqual(1);
       expect(channel.virtual).toBe(true);
       expect(channel.dataType).toEqual(DataType.FLOAT32);
+    });
+
+    test("leaves builtIn to the Core", async () => {
+      const crude: channel.New = {
+        name: id.create(),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        // @ts-expect-error - only the Core sets builtIn.
+        builtIn: true,
+      };
+      const ch = await client.channels.create(crude);
+      expect(ch.builtIn).toBe(false);
     });
 
     test("create calculated", async () => {
@@ -302,10 +314,7 @@ describe("Channel", () => {
       await expect(
         client.channels.retrieve({ where: { name: { eq: name } } }),
       ).rejects.toThrow(
-        new PathError(
-          ["where", "name"],
-          new ValidationError("no operator set: validation error"),
-        ),
+        new PathError(["where", "name"], new ValidationError("no operator set")),
       );
     });
     test("retrieve by name", async () => {
@@ -325,18 +334,22 @@ describe("Channel", () => {
         async () => await client.channels.retrieve("1-1000"),
       ).rejects.toThrow(NotFoundError);
     });
+    test("retrieve no channels for an empty array", async () => {
+      await client.channels.create({
+        name: id.create(),
+        virtual: true,
+        dataType: DataType.FLOAT32,
+      });
+      expect(await client.channels.retrieve([])).toEqual([]);
+    });
     test("retrieve by search term", async () => {
       const prefix = id.create();
       const names = [`${prefix}_1`, `${prefix}_2`];
       await client.channels.create(
         names.map((name) => ({ name, virtual: true, dataType: DataType.FLOAT32 })),
       );
-      await expect
-        .poll(async () => {
-          const results = await client.channels.retrieve({ searchTerm: prefix });
-          return results.map((c) => c.name).sort();
-        })
-        .toEqual(names);
+      const results = await client.channels.retrieve({ searchTerm: prefix });
+      expect(results.map((c) => c.name).sort()).toEqual(names);
     });
     test("retrieve by where", async () => {
       const prefix = `qry_${id.create()}`;
@@ -398,6 +411,19 @@ describe("Channel", () => {
     });
   });
 
+  describe("countLimited", () => {
+    it("should return the count from the Core", async () => {
+      // Other spec files create and delete channels on the same Core at once, so the
+      // exact count is pinned in the Core's specs.
+      await client.channels.create({
+        name: id.create(),
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+      });
+      expect(await client.channels.countLimited()).toBeGreaterThanOrEqual(1);
+    });
+  });
+
   describe("delete", async () => {
     test("delete by key", async () => {
       const channel = await client.channels.create({
@@ -450,8 +476,7 @@ describe("Channel", () => {
       });
       await expect(client.channels.delete(channel.key)).rejects.toThrow(
         new ValidationError(
-          `cannot delete channel ${channel.name} because task ${task.name} uses it: ` +
-            "validation error",
+          `cannot delete channel ${channel.name} because task ${task.name} uses it`,
         ),
       );
       await client.tasks.delete(task.key);
@@ -473,7 +498,7 @@ describe("Channel", () => {
       await expect(client.channels.delete(index.key)).rejects.toThrow(
         new ValidationError(
           `cannot delete channel ${index.name} because channel ${data.name} uses ` +
-            "it as its index: validation error",
+            "it as its index",
         ),
       );
       await client.channels.delete(data.key);
@@ -566,29 +591,6 @@ describe("Channel", () => {
       const cached = unstreamed.channels.store.get(ch.key);
       expect(cached?.expression).toEqual("return 1.5");
       expect(cached?.dataType).toEqual(DataType.FLOAT64);
-    });
-
-    it("should resolve and report a failed fetch after the send", async () => {
-      const onInternalError = vi.fn();
-      const local = createTestClient({ onInternalError });
-      const ch = await local.channels.create({
-        name: id.create(),
-        dataType: DataType.INT64,
-        virtual: true,
-        expression: "return 1",
-      });
-      const fetchError = new Error("fetch failed");
-      failRequests(local, "/channel/retrieve", fetchError);
-      await local.channels.dispatch(
-        ch.key,
-        channel.set({ path: ["expression"], value: "return 2" }),
-      );
-      expect(onInternalError).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: "failed to fetch a dispatched channel",
-          cause: fetchError,
-        }),
-      );
     });
 
     it("should keep the cached channel when the Core rejects the actions", async () => {
@@ -732,7 +734,7 @@ describe("cached reads", () => {
     it("coalesces concurrent single retrieves into one request", async () => {
       const created = [await createVirtual(), await createVirtual()];
       const local = createTestClient();
-      await local.connect();
+      await waitForStreamLive(local.connection);
       const send = spyOnSend(local);
       const res = await Promise.all(
         created.map(async ({ key }) => await local.channels.retrieve(key)),
@@ -774,7 +776,7 @@ describe("cached reads", () => {
         ),
       );
       const local = createTestClient();
-      await local.connect();
+      await waitForStreamLive(local.connection);
       const send = spyOnSend(local);
       const res = await Promise.all(
         created.map(async ({ key }) => await local.channels.retrieve(key)),
@@ -813,7 +815,11 @@ describe("cached reads", () => {
       try {
         const res = await client.channels.retrieve({ key: [ch.key] });
         expect(res.map(({ key }) => key)).toEqual([ch.key]);
-        expect(send).not.toHaveBeenCalled();
+        expect(requestsTo(send, "/channel/retrieve")).not.toContainEqual(
+          expect.objectContaining({
+            where: expect.objectContaining({ key: expect.anything() }),
+          }),
+        );
       } finally {
         send.mockRestore();
       }

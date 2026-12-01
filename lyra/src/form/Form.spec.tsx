@@ -7,18 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { deep, type record, TimeSpan } from "@synnaxlabs/x";
+import { compare, deep, type record } from "@synnaxlabs/x";
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
-import { type PropsWithChildren, type ReactElement } from "react";
+import type { PropsWithChildren, ReactElement } from "react";
 import { renderToString } from "react-dom/server";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { Form } from "@/form";
-import { createLocalStore } from "@/form/store";
+import { createLocalStore } from "@/form/testutil";
 import { Input } from "@/input";
-import { loadLanguage } from "@/input/time/suggest";
-import { mockBoundingClientRect } from "@/testutil/dom";
 
 const basicFormSchema = z
   .object({
@@ -245,6 +243,16 @@ describe("Form", () => {
           message: "Not John",
         });
       });
+      it("should word a check's issue that has no message by the field it checks", () => {
+        const { result } = renderHook(useBasicForm);
+        act(() => {
+          result.current.addCheck(path.age, z.number().lt(18));
+        });
+        expect(result.current.get(path.age).status).toMatchObject({
+          variant: "error",
+          message: "Age must be less than 18",
+        });
+      });
       it("should not make the form invalid", () => {
         const { result } = renderHook(useBasicForm);
         act(() => {
@@ -420,6 +428,96 @@ describe("Form", () => {
       unmount();
       expect(() => ctx.focus(path.name)).toThrow(NO_FOCUS);
       expect(handler).not.toHaveBeenCalled();
+    });
+    it("should run the nearest handler above the path with the path", () => {
+      const handler = vi.fn();
+      const { result } = renderHook(
+        () => {
+          Form.useFocusHandler(path.nested, handler);
+          return Form.useContext();
+        },
+        { wrapper },
+      );
+      expect(result.current.focus(path.nested.ssn)).toBe(true);
+      expect(handler).toHaveBeenCalledExactlyOnceWith("nested.ssn");
+    });
+    it("should not run a handler above the path when the call is exact", () => {
+      const handler = vi.fn();
+      const { result } = renderHook(
+        () => {
+          Form.useFocusHandler(path.nested, handler);
+          return Form.useContext();
+        },
+        { wrapper },
+      );
+      expect(
+        result.current.focus(path.nested.ssn, { optional: true, exact: true }),
+      ).toBe(false);
+      expect(handler).not.toHaveBeenCalled();
+    });
+    it("should take focus at a field that shows the path", () => {
+      const withField = ({ children }: PropsWithChildren): ReactElement => (
+        <FormContainer>
+          <Form.Field path={path.nested.ssn} />
+          {children}
+        </FormContainer>
+      );
+      const handler = vi.fn();
+      const { result } = renderHook(
+        () => {
+          Form.useFocusHandler(path.nested, handler);
+          return Form.useContext();
+        },
+        { wrapper: withField },
+      );
+      expect(result.current.focus(path.nested.ssn)).toBe(true);
+      expect(handler).not.toHaveBeenCalled();
+    });
+    it("should run a handler at the path before a field at the path", () => {
+      const withField = ({ children }: PropsWithChildren): ReactElement => (
+        <FormContainer>
+          <Form.Field path={path.name} />
+          {children}
+        </FormContainer>
+      );
+      const handler = vi.fn();
+      const { result } = renderHook(
+        () => {
+          Form.useFocusHandler(path.name, handler);
+          return Form.useContext();
+        },
+        { wrapper: withField },
+      );
+      result.current.focus(path.name);
+      expect(handler).toHaveBeenCalledExactlyOnceWith("name");
+    });
+    it("should not take focus at a hidden field", () => {
+      const withHidden = ({ children }: PropsWithChildren): ReactElement => (
+        <FormContainer>
+          <Form.Field path={path.name} visible={false} />
+          {children}
+        </FormContainer>
+      );
+      const { result } = renderHook(() => Form.useContext(), { wrapper: withHidden });
+      expect(() => result.current.focus(path.name)).toThrow(NO_FOCUS);
+    });
+    it("should return false when nothing takes an optional focus", () => {
+      const { result } = renderHook(() => Form.useContext(), { wrapper });
+      expect(result.current.focus(path.name, { optional: true })).toBe(false);
+    });
+    it("should take focus at a status display only while it is mounted", () => {
+      const { result, unmount } = renderHook(
+        () => {
+          Form.useStatusDisplay(path.nested);
+          return Form.useContext();
+        },
+        { wrapper },
+      );
+      const ctx = result.current;
+      expect(ctx.focus(path.nested, { optional: true })).toBe(true);
+      expect(ctx.focus(path.nested.ssn, { optional: true })).toBe(false);
+      unmount();
+      expect(ctx.focus(path.nested, { optional: true })).toBe(false);
     });
     it("should keep a newer handler when an older one is removed", () => {
       const { result } = renderHook(() => Form.useContext(), { wrapper });
@@ -681,6 +779,24 @@ describe("Form", () => {
       ]);
     });
 
+    it("should clear the status at one path and keep the others", () => {
+      const { result } = renderStatuses(path.nested);
+      act(() => {
+        result.current.ctx.setStatus(path.nested.ssn, {
+          variant: "error",
+          message: "A",
+        });
+        result.current.ctx.setStatus(path.nested.ein, {
+          variant: "error",
+          message: "B",
+        });
+      });
+      act(() => result.current.ctx.clearStatus(path.nested.ssn));
+      expect(result.current.statuses).toEqual([
+        { key: "nested.ein", variant: "error", message: "B" },
+      ]);
+    });
+
     it("should leave out success statuses", () => {
       const { result } = renderHook(
         () => {
@@ -836,70 +952,6 @@ describe("Form", () => {
       fireEvent.blur(input);
       // we're executing an async parse so we need to wait for the error to show up
       expect(c.findByText("You must be at least 5 years old.")).toBeTruthy();
-    });
-  });
-
-  describe("TimeSpanField", () => {
-    beforeAll(loadLanguage);
-    beforeAll(() => {
-      Element.prototype.getBoundingClientRect = mockBoundingClientRect(0, 0, 100, 100);
-    });
-    const spanSchema = z.object({
-      timeoutMs: z.number(),
-      keepAlive: z.number().optional(),
-    });
-    const span = deep.path<z.infer<typeof spanSchema>>();
-    const SpanForm = (props: PropsWithChildren): ReactElement => {
-      const methods = Form.use<typeof spanSchema>({
-        values: { timeoutMs: 1500, keepAlive: 30 },
-        schema: spanSchema,
-      });
-      return <Form.Form<typeof spanSchema> {...methods}>{props.children}</Form.Form>;
-    };
-    const edit = (input: HTMLElement, value: string): void => {
-      fireEvent.focus(input);
-      fireEvent.change(input, { target: { value } });
-      fireEvent.blur(input);
-    };
-
-    it("should show and store the number in its unit", () => {
-      const c = render(
-        <Form.TimeSpanField path={span.timeoutMs} unit={TimeSpan.MILLISECOND} />,
-        { wrapper: SpanForm },
-      );
-      const input = c.getByDisplayValue("1s 500ms");
-      edit(input, "250");
-      expect(c.getByDisplayValue("250ms")).toBeTruthy();
-    });
-
-    it("should name the bound a span crosses", () => {
-      const c = render(
-        <Form.TimeSpanField
-          path={span.timeoutMs}
-          label="Timeout"
-          unit={TimeSpan.MILLISECOND}
-          bounds={{ upper: TimeSpan.MINUTE }}
-        />,
-        { wrapper: SpanForm },
-      );
-      const input = c.getByDisplayValue("1s 500ms");
-      fireEvent.focus(input);
-      fireEvent.change(input, { target: { value: "5min" } });
-      expect(c.getByText("Timeout must be 1min or less")).toBeTruthy();
-    });
-
-    it("should store undefined when an emptiable field is emptied", () => {
-      const c = render(
-        <Form.TimeSpanField
-          path={span.keepAlive}
-          unit={TimeSpan.SECOND}
-          emptiable
-          inputProps={{ placeholder: "30s" }}
-        />,
-        { wrapper: SpanForm },
-      );
-      edit(c.getByDisplayValue("30s"), "");
-      expect(c.getByPlaceholderText("30s")).toHaveProperty("value", "");
     });
   });
 
@@ -1096,7 +1148,7 @@ describe("Form", () => {
         ]);
       });
       rerender();
-      act(() => result.current.utils.sort?.((a, b) => a.name.localeCompare(b.name)));
+      act(() => result.current.utils.sort?.(compare.by((v) => v.name)));
       rerender();
       expect(result.current.field?.[0].name).toBe("Alice");
       expect(result.current.field?.[1].name).toBe("John Doe");
@@ -1105,8 +1157,7 @@ describe("Form", () => {
   });
 
   describe("fieldListUtils over a store", () => {
-    const byName = (a: record.KeyedNamed, b: record.KeyedNamed) =>
-      a.name.localeCompare(b.name);
+    const byName = compare.by((v: record.KeyedNamed) => v.name);
     const renderOverStore = () => {
       const store = createLocalStore({
         ...deep.copy(initialFormValues),

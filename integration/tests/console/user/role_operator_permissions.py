@@ -71,8 +71,8 @@ class RoleOperatorPermissions(RoleCase):
     def owner_creates_pages(self) -> None:
         """As Owner: build the pages and leave their tabs open.
 
-        An Operator cannot open a tab, so anything they view has to already be
-        open in a panel an Engineer or Owner built.
+        An Operator cannot open a tab in a shared panel, so anything they view
+        has to already be open in a panel an Engineer or Owner built.
         """
         table = self.console.pages.create(Table, TABLE_NAME)
         self._cleanup_pages.append(table.page_name)
@@ -156,7 +156,9 @@ class RoleOperatorPermissions(RoleCase):
                 command_channel=VALVE_CHANNEL,
             )
         )
+        # The channel has no value yet, so the first click asks which command to send.
         valve.press()
+        valve.choose_command("Open")
         self.wait_for_eq(VALVE_CHANNEL, 1)
         valve.press()
         self.wait_for_eq(VALVE_CHANNEL, 0)

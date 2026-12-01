@@ -7,8 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/feature/sift/range/Uploads.css";
-
 import { type ranger, sift, type status } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
@@ -18,13 +16,12 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Device, Ranger, Status as PStatus } from "@synnaxlabs/pluto";
+import { Ranger, Status as PStatus } from "@synnaxlabs/pluto";
 import { bounds, TimeRange } from "@synnaxlabs/x";
 
-import { MAKE } from "@/feature/sift/device/types";
+import { Device } from "@/feature/sift/device";
 import { useList } from "@/feature/sift/range/list";
 import { useUploadModal } from "@/feature/sift/range/useUploadModal";
-import { CSS } from "@/platform/css";
 
 const { useResult: useUpload } = PStatus.createRetrieve(sift.uploadDetailsZ);
 
@@ -59,7 +56,7 @@ const UploadListItem = (props: List.ItemProps<status.Key>) => {
           <Text.Text weight={450}>{details.asset}</Text.Text>
           <Text.Text color={9}>{message}</Text.Text>
           {pending && (
-            <Text.Text color={9} className={CSS.BE("sift-uploads", "progress")}>
+            <Text.Text color={9} variant="numeric">
               {Math.floor(progress(details) * 100)}%
             </Text.Text>
           )}
@@ -84,8 +81,6 @@ const UploadListItem = (props: List.ItemProps<status.Key>) => {
 
 const uploadListItem = Component.renderProp(UploadListItem);
 
-const SIFT_DEVICE_QUERY = { where: { make: { eq: MAKE } }, limit: 1 };
-
 export interface UploadsProps {
   rangeKey: ranger.Key;
 }
@@ -97,12 +92,12 @@ export interface UploadsProps {
  */
 export const Uploads = ({ rangeKey }: UploadsProps) => {
   const rangeName = Ranger.useResult({ key: rangeKey }).data?.name ?? "";
-  const devices = Device.useResultMultiple(SIFT_DEVICE_QUERY).data ?? [];
+  const connected = Device.useConnected();
   const open = useUploadModal();
   const uploads = useList(rangeKey);
   const data = uploads.data ?? [];
   const failed = uploads.variant === "error";
-  if (!failed && data.length === 0 && devices.length === 0) return null;
+  if (!failed && data.length === 0 && !connected) return null;
   return (
     <Flex.Box y>
       <Header.Header level="h4" bordered borderColor={6}>

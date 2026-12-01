@@ -31,186 +31,6 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-type ClusterInfo struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ClusterKey    string                 `protobuf:"bytes,1,opt,name=cluster_key,json=clusterKey,proto3" json:"cluster_key,omitempty"`
-	NodeVersion   string                 `protobuf:"bytes,2,opt,name=node_version,json=nodeVersion,proto3" json:"node_version,omitempty"`
-	NodeKey       uint32                 `protobuf:"varint,3,opt,name=node_key,json=nodeKey,proto3" json:"node_key,omitempty"`
-	NodeTime      int64                  `protobuf:"varint,4,opt,name=node_time,json=nodeTime,proto3" json:"node_time,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ClusterInfo) Reset() {
-	*x = ClusterInfo{}
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[0]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ClusterInfo) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ClusterInfo) ProtoMessage() {}
-
-func (x *ClusterInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[0]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ClusterInfo.ProtoReflect.Descriptor instead.
-func (*ClusterInfo) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_auth_auth_proto_rawDescGZIP(), []int{0}
-}
-
-func (x *ClusterInfo) GetClusterKey() string {
-	if x != nil {
-		return x.ClusterKey
-	}
-	return ""
-}
-
-func (x *ClusterInfo) GetNodeVersion() string {
-	if x != nil {
-		return x.NodeVersion
-	}
-	return ""
-}
-
-func (x *ClusterInfo) GetNodeKey() uint32 {
-	if x != nil {
-		return x.NodeKey
-	}
-	return 0
-}
-
-func (x *ClusterInfo) GetNodeTime() int64 {
-	if x != nil {
-		return x.NodeTime
-	}
-	return 0
-}
-
-type LoginRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Username      string                 `protobuf:"bytes,1,opt,name=username,proto3" json:"username,omitempty"`
-	Password      string                 `protobuf:"bytes,2,opt,name=password,proto3" json:"password,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *LoginRequest) Reset() {
-	*x = LoginRequest{}
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[1]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *LoginRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*LoginRequest) ProtoMessage() {}
-
-func (x *LoginRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[1]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use LoginRequest.ProtoReflect.Descriptor instead.
-func (*LoginRequest) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_auth_auth_proto_rawDescGZIP(), []int{1}
-}
-
-func (x *LoginRequest) GetUsername() string {
-	if x != nil {
-		return x.Username
-	}
-	return ""
-}
-
-func (x *LoginRequest) GetPassword() string {
-	if x != nil {
-		return x.Password
-	}
-	return ""
-}
-
-type LoginResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Token         string                 `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`
-	User          *User                  `protobuf:"bytes,2,opt,name=user,proto3" json:"user,omitempty"`
-	ClusterInfo   *ClusterInfo           `protobuf:"bytes,3,opt,name=cluster_info,json=clusterInfo,proto3" json:"cluster_info,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *LoginResponse) Reset() {
-	*x = LoginResponse{}
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[2]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *LoginResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*LoginResponse) ProtoMessage() {}
-
-func (x *LoginResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[2]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use LoginResponse.ProtoReflect.Descriptor instead.
-func (*LoginResponse) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_auth_auth_proto_rawDescGZIP(), []int{2}
-}
-
-func (x *LoginResponse) GetToken() string {
-	if x != nil {
-		return x.Token
-	}
-	return ""
-}
-
-func (x *LoginResponse) GetUser() *User {
-	if x != nil {
-		return x.User
-	}
-	return nil
-}
-
-func (x *LoginResponse) GetClusterInfo() *ClusterInfo {
-	if x != nil {
-		return x.ClusterInfo
-	}
-	return nil
-}
-
 type User struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Key           string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
@@ -220,7 +40,7 @@ type User struct {
 
 func (x *User) Reset() {
 	*x = User{}
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[3]
+	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -232,7 +52,7 @@ func (x *User) String() string {
 func (*User) ProtoMessage() {}
 
 func (x *User) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[3]
+	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -245,7 +65,7 @@ func (x *User) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use User.ProtoReflect.Descriptor instead.
 func (*User) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_auth_auth_proto_rawDescGZIP(), []int{3}
+	return file_core_pkg_transport_grpc_auth_auth_proto_rawDescGZIP(), []int{0}
 }
 
 func (x *User) GetKey() string {
@@ -262,13 +82,17 @@ type Proof struct {
 	Username      string                 `protobuf:"bytes,2,opt,name=username,proto3" json:"username,omitempty"`
 	Password      string                 `protobuf:"bytes,3,opt,name=password,proto3" json:"password,omitempty"`
 	Key           string                 `protobuf:"bytes,4,opt,name=key,proto3" json:"key,omitempty"`
+	Provider      string                 `protobuf:"bytes,5,opt,name=provider,proto3" json:"provider,omitempty"`
+	Code          string                 `protobuf:"bytes,6,opt,name=code,proto3" json:"code,omitempty"`
+	Verifier      string                 `protobuf:"bytes,7,opt,name=verifier,proto3" json:"verifier,omitempty"`
+	RedirectUri   string                 `protobuf:"bytes,8,opt,name=redirect_uri,json=redirectUri,proto3" json:"redirect_uri,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Proof) Reset() {
 	*x = Proof{}
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[4]
+	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -280,7 +104,7 @@ func (x *Proof) String() string {
 func (*Proof) ProtoMessage() {}
 
 func (x *Proof) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[4]
+	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -293,7 +117,7 @@ func (x *Proof) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Proof.ProtoReflect.Descriptor instead.
 func (*Proof) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_auth_auth_proto_rawDescGZIP(), []int{4}
+	return file_core_pkg_transport_grpc_auth_auth_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *Proof) GetMethod() string {
@@ -324,6 +148,34 @@ func (x *Proof) GetKey() string {
 	return ""
 }
 
+func (x *Proof) GetProvider() string {
+	if x != nil {
+		return x.Provider
+	}
+	return ""
+}
+
+func (x *Proof) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+func (x *Proof) GetVerifier() string {
+	if x != nil {
+		return x.Verifier
+	}
+	return ""
+}
+
+func (x *Proof) GetRedirectUri() string {
+	if x != nil {
+		return x.RedirectUri
+	}
+	return ""
+}
+
 // Subject names the user or rack a session belongs to.
 type Subject struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -335,7 +187,7 @@ type Subject struct {
 
 func (x *Subject) Reset() {
 	*x = Subject{}
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[5]
+	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -347,7 +199,7 @@ func (x *Subject) String() string {
 func (*Subject) ProtoMessage() {}
 
 func (x *Subject) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[5]
+	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -360,7 +212,7 @@ func (x *Subject) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Subject.ProtoReflect.Descriptor instead.
 func (*Subject) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_auth_auth_proto_rawDescGZIP(), []int{5}
+	return file_core_pkg_transport_grpc_auth_auth_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *Subject) GetType() string {
@@ -389,7 +241,7 @@ type Session struct {
 
 func (x *Session) Reset() {
 	*x = Session{}
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[6]
+	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -401,7 +253,7 @@ func (x *Session) String() string {
 func (*Session) ProtoMessage() {}
 
 func (x *Session) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[6]
+	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -414,7 +266,7 @@ func (x *Session) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Session.ProtoReflect.Descriptor instead.
 func (*Session) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_auth_auth_proto_rawDescGZIP(), []int{6}
+	return file_core_pkg_transport_grpc_auth_auth_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *Session) GetKey() string {
@@ -454,7 +306,7 @@ type SessionCreateRequest struct {
 
 func (x *SessionCreateRequest) Reset() {
 	*x = SessionCreateRequest{}
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[7]
+	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -466,7 +318,7 @@ func (x *SessionCreateRequest) String() string {
 func (*SessionCreateRequest) ProtoMessage() {}
 
 func (x *SessionCreateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[7]
+	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -479,7 +331,7 @@ func (x *SessionCreateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionCreateRequest.ProtoReflect.Descriptor instead.
 func (*SessionCreateRequest) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_auth_auth_proto_rawDescGZIP(), []int{7}
+	return file_core_pkg_transport_grpc_auth_auth_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *SessionCreateRequest) GetProof() *Proof {
@@ -500,7 +352,7 @@ type SessionCreateResponse struct {
 
 func (x *SessionCreateResponse) Reset() {
 	*x = SessionCreateResponse{}
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[8]
+	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -512,7 +364,7 @@ func (x *SessionCreateResponse) String() string {
 func (*SessionCreateResponse) ProtoMessage() {}
 
 func (x *SessionCreateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[8]
+	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -525,7 +377,7 @@ func (x *SessionCreateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionCreateResponse.ProtoReflect.Descriptor instead.
 func (*SessionCreateResponse) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_auth_auth_proto_rawDescGZIP(), []int{8}
+	return file_core_pkg_transport_grpc_auth_auth_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *SessionCreateResponse) GetToken() string {
@@ -549,146 +401,6 @@ func (x *SessionCreateResponse) GetUser() *User {
 	return nil
 }
 
-type SessionRenewResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Session       *Session               `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
-	User          *User                  `protobuf:"bytes,2,opt,name=user,proto3,oneof" json:"user,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *SessionRenewResponse) Reset() {
-	*x = SessionRenewResponse{}
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[9]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *SessionRenewResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*SessionRenewResponse) ProtoMessage() {}
-
-func (x *SessionRenewResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[9]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use SessionRenewResponse.ProtoReflect.Descriptor instead.
-func (*SessionRenewResponse) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_auth_auth_proto_rawDescGZIP(), []int{9}
-}
-
-func (x *SessionRenewResponse) GetSession() *Session {
-	if x != nil {
-		return x.Session
-	}
-	return nil
-}
-
-func (x *SessionRenewResponse) GetUser() *User {
-	if x != nil {
-		return x.User
-	}
-	return nil
-}
-
-type SessionRetrieveRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Subjects      []*Subject             `protobuf:"bytes,1,rep,name=subjects,proto3" json:"subjects,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *SessionRetrieveRequest) Reset() {
-	*x = SessionRetrieveRequest{}
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[10]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *SessionRetrieveRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*SessionRetrieveRequest) ProtoMessage() {}
-
-func (x *SessionRetrieveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[10]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use SessionRetrieveRequest.ProtoReflect.Descriptor instead.
-func (*SessionRetrieveRequest) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_auth_auth_proto_rawDescGZIP(), []int{10}
-}
-
-func (x *SessionRetrieveRequest) GetSubjects() []*Subject {
-	if x != nil {
-		return x.Subjects
-	}
-	return nil
-}
-
-type SessionRetrieveResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Sessions      []*Session             `protobuf:"bytes,1,rep,name=sessions,proto3" json:"sessions,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *SessionRetrieveResponse) Reset() {
-	*x = SessionRetrieveResponse{}
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[11]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *SessionRetrieveResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*SessionRetrieveResponse) ProtoMessage() {}
-
-func (x *SessionRetrieveResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[11]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use SessionRetrieveResponse.ProtoReflect.Descriptor instead.
-func (*SessionRetrieveResponse) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_auth_auth_proto_rawDescGZIP(), []int{11}
-}
-
-func (x *SessionRetrieveResponse) GetSessions() []*Session {
-	if x != nil {
-		return x.Sessions
-	}
-	return nil
-}
-
 type SessionDeleteRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Keys          []string               `protobuf:"bytes,1,rep,name=keys,proto3" json:"keys,omitempty"`
@@ -698,7 +410,7 @@ type SessionDeleteRequest struct {
 
 func (x *SessionDeleteRequest) Reset() {
 	*x = SessionDeleteRequest{}
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[12]
+	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -710,7 +422,7 @@ func (x *SessionDeleteRequest) String() string {
 func (*SessionDeleteRequest) ProtoMessage() {}
 
 func (x *SessionDeleteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[12]
+	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -723,7 +435,7 @@ func (x *SessionDeleteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionDeleteRequest.ProtoReflect.Descriptor instead.
 func (*SessionDeleteRequest) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_auth_auth_proto_rawDescGZIP(), []int{12}
+	return file_core_pkg_transport_grpc_auth_auth_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *SessionDeleteRequest) GetKeys() []string {
@@ -739,13 +451,14 @@ type APIKey struct {
 	Subject       *Subject               `protobuf:"bytes,2,opt,name=subject,proto3" json:"subject,omitempty"`
 	Name          string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
 	Created       int64                  `protobuf:"varint,4,opt,name=created,proto3" json:"created,omitempty"`
+	Expires       int64                  `protobuf:"varint,5,opt,name=expires,proto3" json:"expires,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *APIKey) Reset() {
 	*x = APIKey{}
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[13]
+	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -757,7 +470,7 @@ func (x *APIKey) String() string {
 func (*APIKey) ProtoMessage() {}
 
 func (x *APIKey) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[13]
+	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -770,7 +483,7 @@ func (x *APIKey) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use APIKey.ProtoReflect.Descriptor instead.
 func (*APIKey) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_auth_auth_proto_rawDescGZIP(), []int{13}
+	return file_core_pkg_transport_grpc_auth_auth_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *APIKey) GetKey() string {
@@ -801,29 +514,37 @@ func (x *APIKey) GetCreated() int64 {
 	return 0
 }
 
-type KeyCreateRequest struct {
+func (x *APIKey) GetExpires() int64 {
+	if x != nil {
+		return x.Expires
+	}
+	return 0
+}
+
+type APIKeyCreateRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Subject       *Subject               `protobuf:"bytes,1,opt,name=subject,proto3" json:"subject,omitempty"`
 	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Expires       int64                  `protobuf:"varint,3,opt,name=expires,proto3" json:"expires,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *KeyCreateRequest) Reset() {
-	*x = KeyCreateRequest{}
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[14]
+func (x *APIKeyCreateRequest) Reset() {
+	*x = APIKeyCreateRequest{}
+	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *KeyCreateRequest) String() string {
+func (x *APIKeyCreateRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*KeyCreateRequest) ProtoMessage() {}
+func (*APIKeyCreateRequest) ProtoMessage() {}
 
-func (x *KeyCreateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[14]
+func (x *APIKeyCreateRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -834,26 +555,33 @@ func (x *KeyCreateRequest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use KeyCreateRequest.ProtoReflect.Descriptor instead.
-func (*KeyCreateRequest) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_auth_auth_proto_rawDescGZIP(), []int{14}
+// Deprecated: Use APIKeyCreateRequest.ProtoReflect.Descriptor instead.
+func (*APIKeyCreateRequest) Descriptor() ([]byte, []int) {
+	return file_core_pkg_transport_grpc_auth_auth_proto_rawDescGZIP(), []int{8}
 }
 
-func (x *KeyCreateRequest) GetSubject() *Subject {
+func (x *APIKeyCreateRequest) GetSubject() *Subject {
 	if x != nil {
 		return x.Subject
 	}
 	return nil
 }
 
-func (x *KeyCreateRequest) GetName() string {
+func (x *APIKeyCreateRequest) GetName() string {
 	if x != nil {
 		return x.Name
 	}
 	return ""
 }
 
-type KeyCreateResponse struct {
+func (x *APIKeyCreateRequest) GetExpires() int64 {
+	if x != nil {
+		return x.Expires
+	}
+	return 0
+}
+
+type APIKeyCreateResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Token         string                 `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`
 	Key           *APIKey                `protobuf:"bytes,2,opt,name=key,proto3" json:"key,omitempty"`
@@ -861,21 +589,21 @@ type KeyCreateResponse struct {
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *KeyCreateResponse) Reset() {
-	*x = KeyCreateResponse{}
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[15]
+func (x *APIKeyCreateResponse) Reset() {
+	*x = APIKeyCreateResponse{}
+	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *KeyCreateResponse) String() string {
+func (x *APIKeyCreateResponse) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*KeyCreateResponse) ProtoMessage() {}
+func (*APIKeyCreateResponse) ProtoMessage() {}
 
-func (x *KeyCreateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[15]
+func (x *APIKeyCreateResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -886,47 +614,47 @@ func (x *KeyCreateResponse) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use KeyCreateResponse.ProtoReflect.Descriptor instead.
-func (*KeyCreateResponse) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_auth_auth_proto_rawDescGZIP(), []int{15}
+// Deprecated: Use APIKeyCreateResponse.ProtoReflect.Descriptor instead.
+func (*APIKeyCreateResponse) Descriptor() ([]byte, []int) {
+	return file_core_pkg_transport_grpc_auth_auth_proto_rawDescGZIP(), []int{9}
 }
 
-func (x *KeyCreateResponse) GetToken() string {
+func (x *APIKeyCreateResponse) GetToken() string {
 	if x != nil {
 		return x.Token
 	}
 	return ""
 }
 
-func (x *KeyCreateResponse) GetKey() *APIKey {
+func (x *APIKeyCreateResponse) GetKey() *APIKey {
 	if x != nil {
 		return x.Key
 	}
 	return nil
 }
 
-type KeyRetrieveRequest struct {
+type APIKeyRetrieveRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Subjects      []*Subject             `protobuf:"bytes,1,rep,name=subjects,proto3" json:"subjects,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *KeyRetrieveRequest) Reset() {
-	*x = KeyRetrieveRequest{}
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[16]
+func (x *APIKeyRetrieveRequest) Reset() {
+	*x = APIKeyRetrieveRequest{}
+	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *KeyRetrieveRequest) String() string {
+func (x *APIKeyRetrieveRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*KeyRetrieveRequest) ProtoMessage() {}
+func (*APIKeyRetrieveRequest) ProtoMessage() {}
 
-func (x *KeyRetrieveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[16]
+func (x *APIKeyRetrieveRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -937,40 +665,40 @@ func (x *KeyRetrieveRequest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use KeyRetrieveRequest.ProtoReflect.Descriptor instead.
-func (*KeyRetrieveRequest) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_auth_auth_proto_rawDescGZIP(), []int{16}
+// Deprecated: Use APIKeyRetrieveRequest.ProtoReflect.Descriptor instead.
+func (*APIKeyRetrieveRequest) Descriptor() ([]byte, []int) {
+	return file_core_pkg_transport_grpc_auth_auth_proto_rawDescGZIP(), []int{10}
 }
 
-func (x *KeyRetrieveRequest) GetSubjects() []*Subject {
+func (x *APIKeyRetrieveRequest) GetSubjects() []*Subject {
 	if x != nil {
 		return x.Subjects
 	}
 	return nil
 }
 
-type KeyRetrieveResponse struct {
+type APIKeyRetrieveResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Keys          []*APIKey              `protobuf:"bytes,1,rep,name=keys,proto3" json:"keys,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *KeyRetrieveResponse) Reset() {
-	*x = KeyRetrieveResponse{}
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[17]
+func (x *APIKeyRetrieveResponse) Reset() {
+	*x = APIKeyRetrieveResponse{}
+	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *KeyRetrieveResponse) String() string {
+func (x *APIKeyRetrieveResponse) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*KeyRetrieveResponse) ProtoMessage() {}
+func (*APIKeyRetrieveResponse) ProtoMessage() {}
 
-func (x *KeyRetrieveResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[17]
+func (x *APIKeyRetrieveResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -981,40 +709,40 @@ func (x *KeyRetrieveResponse) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use KeyRetrieveResponse.ProtoReflect.Descriptor instead.
-func (*KeyRetrieveResponse) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_auth_auth_proto_rawDescGZIP(), []int{17}
+// Deprecated: Use APIKeyRetrieveResponse.ProtoReflect.Descriptor instead.
+func (*APIKeyRetrieveResponse) Descriptor() ([]byte, []int) {
+	return file_core_pkg_transport_grpc_auth_auth_proto_rawDescGZIP(), []int{11}
 }
 
-func (x *KeyRetrieveResponse) GetKeys() []*APIKey {
+func (x *APIKeyRetrieveResponse) GetKeys() []*APIKey {
 	if x != nil {
 		return x.Keys
 	}
 	return nil
 }
 
-type KeyDeleteRequest struct {
+type APIKeyDeleteRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Keys          []string               `protobuf:"bytes,1,rep,name=keys,proto3" json:"keys,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *KeyDeleteRequest) Reset() {
-	*x = KeyDeleteRequest{}
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[18]
+func (x *APIKeyDeleteRequest) Reset() {
+	*x = APIKeyDeleteRequest{}
+	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *KeyDeleteRequest) String() string {
+func (x *APIKeyDeleteRequest) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*KeyDeleteRequest) ProtoMessage() {}
+func (*APIKeyDeleteRequest) ProtoMessage() {}
 
-func (x *KeyDeleteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[18]
+func (x *APIKeyDeleteRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1025,12 +753,12 @@ func (x *KeyDeleteRequest) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use KeyDeleteRequest.ProtoReflect.Descriptor instead.
-func (*KeyDeleteRequest) Descriptor() ([]byte, []int) {
-	return file_core_pkg_transport_grpc_auth_auth_proto_rawDescGZIP(), []int{18}
+// Deprecated: Use APIKeyDeleteRequest.ProtoReflect.Descriptor instead.
+func (*APIKeyDeleteRequest) Descriptor() ([]byte, []int) {
+	return file_core_pkg_transport_grpc_auth_auth_proto_rawDescGZIP(), []int{12}
 }
 
-func (x *KeyDeleteRequest) GetKeys() []string {
+func (x *APIKeyDeleteRequest) GetKeys() []string {
 	if x != nil {
 		return x.Keys
 	}
@@ -1041,27 +769,18 @@ var File_core_pkg_transport_grpc_auth_auth_proto protoreflect.FileDescriptor
 
 const file_core_pkg_transport_grpc_auth_auth_proto_rawDesc = "" +
 	"\n" +
-	"'core/pkg/transport/grpc/auth/auth.proto\x12\tgrpc.auth\x1a\x1bgoogle/protobuf/empty.proto\"\x89\x01\n" +
-	"\vClusterInfo\x12\x1f\n" +
-	"\vcluster_key\x18\x01 \x01(\tR\n" +
-	"clusterKey\x12!\n" +
-	"\fnode_version\x18\x02 \x01(\tR\vnodeVersion\x12\x19\n" +
-	"\bnode_key\x18\x03 \x01(\rR\anodeKey\x12\x1b\n" +
-	"\tnode_time\x18\x04 \x01(\x03R\bnodeTime\"F\n" +
-	"\fLoginRequest\x12\x1a\n" +
-	"\busername\x18\x01 \x01(\tR\busername\x12\x1a\n" +
-	"\bpassword\x18\x02 \x01(\tR\bpassword\"\x85\x01\n" +
-	"\rLoginResponse\x12\x14\n" +
-	"\x05token\x18\x01 \x01(\tR\x05token\x12#\n" +
-	"\x04user\x18\x02 \x01(\v2\x0f.grpc.auth.UserR\x04user\x129\n" +
-	"\fcluster_info\x18\x03 \x01(\v2\x16.grpc.auth.ClusterInfoR\vclusterInfo\"(\n" +
+	"'core/pkg/transport/grpc/auth/auth.proto\x12\tgrpc.auth\x1a\x1bgoogle/protobuf/empty.proto\"(\n" +
 	"\x04User\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03keyJ\x04\b\x02\x10\x03R\busername\"i\n" +
+	"\x03key\x18\x01 \x01(\tR\x03keyJ\x04\b\x02\x10\x03R\busername\"\xd8\x01\n" +
 	"\x05Proof\x12\x16\n" +
 	"\x06method\x18\x01 \x01(\tR\x06method\x12\x1a\n" +
 	"\busername\x18\x02 \x01(\tR\busername\x12\x1a\n" +
 	"\bpassword\x18\x03 \x01(\tR\bpassword\x12\x10\n" +
-	"\x03key\x18\x04 \x01(\tR\x03key\"/\n" +
+	"\x03key\x18\x04 \x01(\tR\x03key\x12\x1a\n" +
+	"\bprovider\x18\x05 \x01(\tR\bprovider\x12\x12\n" +
+	"\x04code\x18\x06 \x01(\tR\x04code\x12\x1a\n" +
+	"\bverifier\x18\a \x01(\tR\bverifier\x12!\n" +
+	"\fredirect_uri\x18\b \x01(\tR\vredirectUri\"/\n" +
 	"\aSubject\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12\x10\n" +
 	"\x03key\x18\x02 \x01(\tR\x03key\"\x8a\x01\n" +
@@ -1079,50 +798,38 @@ const file_core_pkg_transport_grpc_auth_auth_proto_rawDesc = "" +
 	"\x05token\x18\x01 \x01(\tR\x05token\x12,\n" +
 	"\asession\x18\x02 \x01(\v2\x12.grpc.auth.SessionR\asession\x12(\n" +
 	"\x04user\x18\x03 \x01(\v2\x0f.grpc.auth.UserH\x00R\x04user\x88\x01\x01B\a\n" +
-	"\x05_userJ\x04\b\x04\x10\x05\"w\n" +
-	"\x14SessionRenewResponse\x12,\n" +
-	"\asession\x18\x01 \x01(\v2\x12.grpc.auth.SessionR\asession\x12(\n" +
-	"\x04user\x18\x02 \x01(\v2\x0f.grpc.auth.UserH\x00R\x04user\x88\x01\x01B\a\n" +
-	"\x05_user\"H\n" +
-	"\x16SessionRetrieveRequest\x12.\n" +
-	"\bsubjects\x18\x01 \x03(\v2\x12.grpc.auth.SubjectR\bsubjects\"I\n" +
-	"\x17SessionRetrieveResponse\x12.\n" +
-	"\bsessions\x18\x01 \x03(\v2\x12.grpc.auth.SessionR\bsessions\"*\n" +
+	"\x05_userJ\x04\b\x04\x10\x05\"*\n" +
 	"\x14SessionDeleteRequest\x12\x12\n" +
-	"\x04keys\x18\x01 \x03(\tR\x04keys\"v\n" +
+	"\x04keys\x18\x01 \x03(\tR\x04keys\"\x90\x01\n" +
 	"\x06APIKey\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12,\n" +
 	"\asubject\x18\x02 \x01(\v2\x12.grpc.auth.SubjectR\asubject\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12\x18\n" +
-	"\acreated\x18\x04 \x01(\x03R\acreated\"T\n" +
-	"\x10KeyCreateRequest\x12,\n" +
+	"\acreated\x18\x04 \x01(\x03R\acreated\x12\x18\n" +
+	"\aexpires\x18\x05 \x01(\x03R\aexpires\"q\n" +
+	"\x13APIKeyCreateRequest\x12,\n" +
 	"\asubject\x18\x01 \x01(\v2\x12.grpc.auth.SubjectR\asubject\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\"N\n" +
-	"\x11KeyCreateResponse\x12\x14\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x18\n" +
+	"\aexpires\x18\x03 \x01(\x03R\aexpires\"Q\n" +
+	"\x14APIKeyCreateResponse\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\tR\x05token\x12#\n" +
-	"\x03key\x18\x02 \x01(\v2\x11.grpc.auth.APIKeyR\x03key\"D\n" +
-	"\x12KeyRetrieveRequest\x12.\n" +
-	"\bsubjects\x18\x01 \x03(\v2\x12.grpc.auth.SubjectR\bsubjects\"<\n" +
-	"\x13KeyRetrieveResponse\x12%\n" +
-	"\x04keys\x18\x01 \x03(\v2\x11.grpc.auth.APIKeyR\x04keys\"&\n" +
-	"\x10KeyDeleteRequest\x12\x12\n" +
-	"\x04keys\x18\x01 \x03(\tR\x04keys2M\n" +
-	"\x10AuthLoginService\x129\n" +
-	"\x04Exec\x12\x17.grpc.auth.LoginRequest\x1a\x18.grpc.auth.LoginResponse2e\n" +
+	"\x03key\x18\x02 \x01(\v2\x11.grpc.auth.APIKeyR\x03key\"G\n" +
+	"\x15APIKeyRetrieveRequest\x12.\n" +
+	"\bsubjects\x18\x01 \x03(\v2\x12.grpc.auth.SubjectR\bsubjects\"?\n" +
+	"\x16APIKeyRetrieveResponse\x12%\n" +
+	"\x04keys\x18\x01 \x03(\v2\x11.grpc.auth.APIKeyR\x04keys\")\n" +
+	"\x13APIKeyDeleteRequest\x12\x12\n" +
+	"\x04keys\x18\x01 \x03(\tR\x04keys2e\n" +
 	"\x18AuthSessionCreateService\x12I\n" +
-	"\x04Exec\x12\x1f.grpc.auth.SessionCreateRequest\x1a .grpc.auth.SessionCreateResponse2Z\n" +
-	"\x17AuthSessionRenewService\x12?\n" +
-	"\x04Exec\x12\x16.google.protobuf.Empty\x1a\x1f.grpc.auth.SessionRenewResponse2k\n" +
-	"\x1aAuthSessionRetrieveService\x12M\n" +
-	"\x04Exec\x12!.grpc.auth.SessionRetrieveRequest\x1a\".grpc.auth.SessionRetrieveResponse2[\n" +
+	"\x04Exec\x12\x1f.grpc.auth.SessionCreateRequest\x1a .grpc.auth.SessionCreateResponse2[\n" +
 	"\x18AuthSessionDeleteService\x12?\n" +
-	"\x04Exec\x12\x1f.grpc.auth.SessionDeleteRequest\x1a\x16.google.protobuf.Empty2Y\n" +
-	"\x14AuthKeyCreateService\x12A\n" +
-	"\x04Exec\x12\x1b.grpc.auth.KeyCreateRequest\x1a\x1c.grpc.auth.KeyCreateResponse2_\n" +
-	"\x16AuthKeyRetrieveService\x12E\n" +
-	"\x04Exec\x12\x1d.grpc.auth.KeyRetrieveRequest\x1a\x1e.grpc.auth.KeyRetrieveResponse2S\n" +
-	"\x14AuthKeyDeleteService\x12;\n" +
-	"\x04Exec\x12\x1b.grpc.auth.KeyDeleteRequest\x1a\x16.google.protobuf.EmptyB\x95\x01\n" +
+	"\x04Exec\x12\x1f.grpc.auth.SessionDeleteRequest\x1a\x16.google.protobuf.Empty2b\n" +
+	"\x17AuthAPIKeyCreateService\x12G\n" +
+	"\x04Exec\x12\x1e.grpc.auth.APIKeyCreateRequest\x1a\x1f.grpc.auth.APIKeyCreateResponse2h\n" +
+	"\x19AuthAPIKeyRetrieveService\x12K\n" +
+	"\x04Exec\x12 .grpc.auth.APIKeyRetrieveRequest\x1a!.grpc.auth.APIKeyRetrieveResponse2Y\n" +
+	"\x17AuthAPIKeyDeleteService\x12>\n" +
+	"\x04Exec\x12\x1e.grpc.auth.APIKeyDeleteRequest\x1a\x16.google.protobuf.EmptyB\x95\x01\n" +
 	"\rcom.grpc.authB\tAuthProtoP\x01Z4github.com/synnaxlabs/synnax/pkg/transport/grpc/auth\xa2\x02\x03GAX\xaa\x02\tGrpc.Auth\xca\x02\tGrpc\\Auth\xe2\x02\x15Grpc\\Auth\\GPBMetadata\xea\x02\n" +
 	"Grpc::Authb\x06proto3"
 
@@ -1138,66 +845,48 @@ func file_core_pkg_transport_grpc_auth_auth_proto_rawDescGZIP() []byte {
 	return file_core_pkg_transport_grpc_auth_auth_proto_rawDescData
 }
 
-var file_core_pkg_transport_grpc_auth_auth_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
+var file_core_pkg_transport_grpc_auth_auth_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_core_pkg_transport_grpc_auth_auth_proto_goTypes = []any{
-	(*ClusterInfo)(nil),             // 0: grpc.auth.ClusterInfo
-	(*LoginRequest)(nil),            // 1: grpc.auth.LoginRequest
-	(*LoginResponse)(nil),           // 2: grpc.auth.LoginResponse
-	(*User)(nil),                    // 3: grpc.auth.User
-	(*Proof)(nil),                   // 4: grpc.auth.Proof
-	(*Subject)(nil),                 // 5: grpc.auth.Subject
-	(*Session)(nil),                 // 6: grpc.auth.Session
-	(*SessionCreateRequest)(nil),    // 7: grpc.auth.SessionCreateRequest
-	(*SessionCreateResponse)(nil),   // 8: grpc.auth.SessionCreateResponse
-	(*SessionRenewResponse)(nil),    // 9: grpc.auth.SessionRenewResponse
-	(*SessionRetrieveRequest)(nil),  // 10: grpc.auth.SessionRetrieveRequest
-	(*SessionRetrieveResponse)(nil), // 11: grpc.auth.SessionRetrieveResponse
-	(*SessionDeleteRequest)(nil),    // 12: grpc.auth.SessionDeleteRequest
-	(*APIKey)(nil),                  // 13: grpc.auth.APIKey
-	(*KeyCreateRequest)(nil),        // 14: grpc.auth.KeyCreateRequest
-	(*KeyCreateResponse)(nil),       // 15: grpc.auth.KeyCreateResponse
-	(*KeyRetrieveRequest)(nil),      // 16: grpc.auth.KeyRetrieveRequest
-	(*KeyRetrieveResponse)(nil),     // 17: grpc.auth.KeyRetrieveResponse
-	(*KeyDeleteRequest)(nil),        // 18: grpc.auth.KeyDeleteRequest
-	(*emptypb.Empty)(nil),           // 19: google.protobuf.Empty
+	(*User)(nil),                   // 0: grpc.auth.User
+	(*Proof)(nil),                  // 1: grpc.auth.Proof
+	(*Subject)(nil),                // 2: grpc.auth.Subject
+	(*Session)(nil),                // 3: grpc.auth.Session
+	(*SessionCreateRequest)(nil),   // 4: grpc.auth.SessionCreateRequest
+	(*SessionCreateResponse)(nil),  // 5: grpc.auth.SessionCreateResponse
+	(*SessionDeleteRequest)(nil),   // 6: grpc.auth.SessionDeleteRequest
+	(*APIKey)(nil),                 // 7: grpc.auth.APIKey
+	(*APIKeyCreateRequest)(nil),    // 8: grpc.auth.APIKeyCreateRequest
+	(*APIKeyCreateResponse)(nil),   // 9: grpc.auth.APIKeyCreateResponse
+	(*APIKeyRetrieveRequest)(nil),  // 10: grpc.auth.APIKeyRetrieveRequest
+	(*APIKeyRetrieveResponse)(nil), // 11: grpc.auth.APIKeyRetrieveResponse
+	(*APIKeyDeleteRequest)(nil),    // 12: grpc.auth.APIKeyDeleteRequest
+	(*emptypb.Empty)(nil),          // 13: google.protobuf.Empty
 }
 var file_core_pkg_transport_grpc_auth_auth_proto_depIdxs = []int32{
-	3,  // 0: grpc.auth.LoginResponse.user:type_name -> grpc.auth.User
-	0,  // 1: grpc.auth.LoginResponse.cluster_info:type_name -> grpc.auth.ClusterInfo
-	5,  // 2: grpc.auth.Session.subject:type_name -> grpc.auth.Subject
-	4,  // 3: grpc.auth.SessionCreateRequest.proof:type_name -> grpc.auth.Proof
-	6,  // 4: grpc.auth.SessionCreateResponse.session:type_name -> grpc.auth.Session
-	3,  // 5: grpc.auth.SessionCreateResponse.user:type_name -> grpc.auth.User
-	6,  // 6: grpc.auth.SessionRenewResponse.session:type_name -> grpc.auth.Session
-	3,  // 7: grpc.auth.SessionRenewResponse.user:type_name -> grpc.auth.User
-	5,  // 8: grpc.auth.SessionRetrieveRequest.subjects:type_name -> grpc.auth.Subject
-	6,  // 9: grpc.auth.SessionRetrieveResponse.sessions:type_name -> grpc.auth.Session
-	5,  // 10: grpc.auth.APIKey.subject:type_name -> grpc.auth.Subject
-	5,  // 11: grpc.auth.KeyCreateRequest.subject:type_name -> grpc.auth.Subject
-	13, // 12: grpc.auth.KeyCreateResponse.key:type_name -> grpc.auth.APIKey
-	5,  // 13: grpc.auth.KeyRetrieveRequest.subjects:type_name -> grpc.auth.Subject
-	13, // 14: grpc.auth.KeyRetrieveResponse.keys:type_name -> grpc.auth.APIKey
-	1,  // 15: grpc.auth.AuthLoginService.Exec:input_type -> grpc.auth.LoginRequest
-	7,  // 16: grpc.auth.AuthSessionCreateService.Exec:input_type -> grpc.auth.SessionCreateRequest
-	19, // 17: grpc.auth.AuthSessionRenewService.Exec:input_type -> google.protobuf.Empty
-	10, // 18: grpc.auth.AuthSessionRetrieveService.Exec:input_type -> grpc.auth.SessionRetrieveRequest
-	12, // 19: grpc.auth.AuthSessionDeleteService.Exec:input_type -> grpc.auth.SessionDeleteRequest
-	14, // 20: grpc.auth.AuthKeyCreateService.Exec:input_type -> grpc.auth.KeyCreateRequest
-	16, // 21: grpc.auth.AuthKeyRetrieveService.Exec:input_type -> grpc.auth.KeyRetrieveRequest
-	18, // 22: grpc.auth.AuthKeyDeleteService.Exec:input_type -> grpc.auth.KeyDeleteRequest
-	2,  // 23: grpc.auth.AuthLoginService.Exec:output_type -> grpc.auth.LoginResponse
-	8,  // 24: grpc.auth.AuthSessionCreateService.Exec:output_type -> grpc.auth.SessionCreateResponse
-	9,  // 25: grpc.auth.AuthSessionRenewService.Exec:output_type -> grpc.auth.SessionRenewResponse
-	11, // 26: grpc.auth.AuthSessionRetrieveService.Exec:output_type -> grpc.auth.SessionRetrieveResponse
-	19, // 27: grpc.auth.AuthSessionDeleteService.Exec:output_type -> google.protobuf.Empty
-	15, // 28: grpc.auth.AuthKeyCreateService.Exec:output_type -> grpc.auth.KeyCreateResponse
-	17, // 29: grpc.auth.AuthKeyRetrieveService.Exec:output_type -> grpc.auth.KeyRetrieveResponse
-	19, // 30: grpc.auth.AuthKeyDeleteService.Exec:output_type -> google.protobuf.Empty
-	23, // [23:31] is the sub-list for method output_type
-	15, // [15:23] is the sub-list for method input_type
-	15, // [15:15] is the sub-list for extension type_name
-	15, // [15:15] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	2,  // 0: grpc.auth.Session.subject:type_name -> grpc.auth.Subject
+	1,  // 1: grpc.auth.SessionCreateRequest.proof:type_name -> grpc.auth.Proof
+	3,  // 2: grpc.auth.SessionCreateResponse.session:type_name -> grpc.auth.Session
+	0,  // 3: grpc.auth.SessionCreateResponse.user:type_name -> grpc.auth.User
+	2,  // 4: grpc.auth.APIKey.subject:type_name -> grpc.auth.Subject
+	2,  // 5: grpc.auth.APIKeyCreateRequest.subject:type_name -> grpc.auth.Subject
+	7,  // 6: grpc.auth.APIKeyCreateResponse.key:type_name -> grpc.auth.APIKey
+	2,  // 7: grpc.auth.APIKeyRetrieveRequest.subjects:type_name -> grpc.auth.Subject
+	7,  // 8: grpc.auth.APIKeyRetrieveResponse.keys:type_name -> grpc.auth.APIKey
+	4,  // 9: grpc.auth.AuthSessionCreateService.Exec:input_type -> grpc.auth.SessionCreateRequest
+	6,  // 10: grpc.auth.AuthSessionDeleteService.Exec:input_type -> grpc.auth.SessionDeleteRequest
+	8,  // 11: grpc.auth.AuthAPIKeyCreateService.Exec:input_type -> grpc.auth.APIKeyCreateRequest
+	10, // 12: grpc.auth.AuthAPIKeyRetrieveService.Exec:input_type -> grpc.auth.APIKeyRetrieveRequest
+	12, // 13: grpc.auth.AuthAPIKeyDeleteService.Exec:input_type -> grpc.auth.APIKeyDeleteRequest
+	5,  // 14: grpc.auth.AuthSessionCreateService.Exec:output_type -> grpc.auth.SessionCreateResponse
+	13, // 15: grpc.auth.AuthSessionDeleteService.Exec:output_type -> google.protobuf.Empty
+	9,  // 16: grpc.auth.AuthAPIKeyCreateService.Exec:output_type -> grpc.auth.APIKeyCreateResponse
+	11, // 17: grpc.auth.AuthAPIKeyRetrieveService.Exec:output_type -> grpc.auth.APIKeyRetrieveResponse
+	13, // 18: grpc.auth.AuthAPIKeyDeleteService.Exec:output_type -> google.protobuf.Empty
+	14, // [14:19] is the sub-list for method output_type
+	9,  // [9:14] is the sub-list for method input_type
+	9,  // [9:9] is the sub-list for extension type_name
+	9,  // [9:9] is the sub-list for extension extendee
+	0,  // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_transport_grpc_auth_auth_proto_init() }
@@ -1205,17 +894,16 @@ func file_core_pkg_transport_grpc_auth_auth_proto_init() {
 	if File_core_pkg_transport_grpc_auth_auth_proto != nil {
 		return
 	}
-	file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[8].OneofWrappers = []any{}
-	file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[9].OneofWrappers = []any{}
+	file_core_pkg_transport_grpc_auth_auth_proto_msgTypes[5].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_transport_grpc_auth_auth_proto_rawDesc), len(file_core_pkg_transport_grpc_auth_auth_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   19,
+			NumMessages:   13,
 			NumExtensions: 0,
-			NumServices:   8,
+			NumServices:   5,
 		},
 		GoTypes:           file_core_pkg_transport_grpc_auth_auth_proto_goTypes,
 		DependencyIndexes: file_core_pkg_transport_grpc_auth_auth_proto_depIdxs,

@@ -27,11 +27,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPINIDevice(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API NI Device Suite", SuiteConfig())
 }
 
@@ -43,7 +45,8 @@ var (
 	apiSvc *apidevice.Service
 	// These handlers run their routes as the API layer binds them.
 	create   freighter.UnaryHandler[apidevice.CreateRequest, apidevice.CreateResponse]
-	update   freighter.UnaryHandler[apidevice.UpdateRequest, struct{}]
+	update   freighter.UnaryHandler[apidevice.UpdateRequest, apidevice.UpdateResponse]
+	dispatch freighter.UnaryHandler[apidevice.DispatchRequest, apidevice.DispatchResponse]
 	del      freighter.UnaryHandler[apidevice.DeleteRequest, struct{}]
 	retrieve freighter.UnaryHandler[
 		apidevice.RetrieveRequest,
@@ -55,7 +58,8 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	svc = MustOpen(svctestutil.OpenLayer(ctx, node))
+	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
+	StartRun(svc.Run)
 	apiSvc = MustSucceed(apidevice.NewService(apidevice.ServiceConfig{
 		Device: svc.NI.Devices,
 		Status: svc.Status,
@@ -67,6 +71,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	create = bind.Write(binder, apiSvc.Create)
 	update = bind.Write(binder, apiSvc.Update)
+	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	del = bind.Write(binder, apiSvc.Delete)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 })

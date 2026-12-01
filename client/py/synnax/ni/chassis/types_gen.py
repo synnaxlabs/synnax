@@ -20,6 +20,11 @@ from synnax import rack as rack_, status as status_
 from synnax.resource import ID
 from x import filter
 
+ORDER_FIELD_NAME: Literal["name"] = "name"
+
+
+OrderField = Literal["name"]
+
 Key: TypeAlias = UUID
 
 
@@ -34,10 +39,10 @@ class Identity(BaseModel):
         model: Is the product name of the chassis.
     """
 
-    rack: rack_.Key = Field(ge=0, le=4294967295)
+    rack: rack_.Key = Field(gt=0, le=4294967295)
     serial: str = ""
-    resource_name: str
-    model: str
+    resource_name: str = Field(min_length=1)
+    model: str = Field(min_length=1)
 
 
 class Configuration(BaseModel):
@@ -47,7 +52,19 @@ class Configuration(BaseModel):
         name: Is a human-readable name for the chassis.
     """
 
-    name: str
+    name: str = Field(min_length=1)
+
+
+class Order(BaseModel):
+    """Is a sort of chassis.
+
+    Attributes:
+        field: Is the field to sort by. Records with equal values sort by key.
+        descending: Sorts from the greatest value to the least.
+    """
+
+    field: OrderField
+    descending: bool = False
 
 
 class Where(BaseModel):
@@ -114,9 +131,11 @@ class Cursor(BaseModel):
 
     Attributes:
         key: Is the key of the chassis at the position.
+        name: Is the name of the chassis at the position, when the order sorts by it.
     """
 
     key: Key
+    name: str | None = None
 
 
 class IdentityUpdate(Identity):
@@ -148,6 +167,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the chassis to retrieve. An absent where selects all of them.
         search_term: Keeps the chassis that match the term, closest match first.
+        order: Sorts the chassis. An absent order sorts them by key.
         after: Starts the chassis strictly past this position in their order.
         limit: Is the most chassis to return.
         include_status: Includes the status of each record.
@@ -157,6 +177,7 @@ class RetrieveRequest(BaseModel):
 
     where: Where | None = None
     search_term: str = ""
+    order: Order | None = None
     after: Cursor | None = None
     limit: int | None = Field(default=None, ge=0, le=4294967295)
     include_status: bool = False
@@ -178,10 +199,10 @@ class Chassis(BaseModel):
 
     key: Key = Field(default_factory=uuid4)
     rack: rack_.Key = Field(ge=0, le=4294967295)
-    name: str
+    name: str = Field(min_length=1)
     serial: str = ""
-    resource_name: str
-    model: str
+    resource_name: str = Field(min_length=1)
+    model: str = Field(min_length=1)
     status: Status | None = None
 
     @_override

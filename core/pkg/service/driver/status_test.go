@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/testutil/hookkv"
 )
@@ -149,23 +148,16 @@ var _ = Describe("StatusHandler", func() {
 			Expect(stat.Variant).To(Equal(status.VariantSuccess))
 		})
 
-		It("should clear the data of a prior warning, which a later one cannot restore",
-			func(ctx SpecContext) {
-				Expect(handler.Warn(ctx, driver.Warning{
-					Message: "Skipped 1 of 1 record",
-					Data:    msgpack.EncodedJSON{"stats": "old"},
-				})).To(Succeed())
-				Expect(handler.Send(
-					ctx, "cmd-2", status.VariantSuccess, false, "Stopped task", "",
-				)).To(Succeed())
-				Expect(retrieve(ctx).Details.Data).To(BeEmpty())
-				Expect(handler.Warn(
-					ctx,
-					driver.Warning{Message: "Node failed", Description: "details"},
-				)).To(Succeed())
-				Expect(handler.ClearWarning(ctx)).To(Succeed())
-				Expect(retrieve(ctx).Details.Data).To(BeEmpty())
-			})
+		It("should clear the data of a prior warning", func(ctx SpecContext) {
+			Expect(handler.Warn(ctx, driver.Warning{
+				Message: "Skipped 1 of 1 record",
+				Data:    msgpack.EncodedJSON{"stats": "old"},
+			})).To(Succeed())
+			Expect(handler.Send(
+				ctx, "cmd-2", status.VariantSuccess, false, "Stopped task", "",
+			)).To(Succeed())
+			Expect(retrieve(ctx).Details.Data).To(BeEmpty())
+		})
 
 		It("should write the description it is given", func(ctx SpecContext) {
 			Expect(handler.Send(
@@ -313,83 +305,70 @@ var _ = Describe("StatusHandler", func() {
 		})
 	})
 
-	Describe("ClearWarning", func() {
-		It("should restore the status that the warning replaced",
+	Describe("SendRunning", func() {
+		data := msgpack.EncodedJSON{"scopes": []any{}}
+
+		It(
+			"should write the text and data of a running instance",
 			func(ctx SpecContext) {
 				Expect(handler.Send(
-					ctx,
-					"cmd-1",
-					status.VariantError,
-					true,
-					"Failed to send event",
-					"outage",
+					ctx, "cmd-1", status.VariantSuccess, true, "Started task", "",
 				)).To(Succeed())
-				Expect(
-					handler.Warn(
-						ctx,
-						driver.Warning{
-							Message:     "Broker unreachable",
-							Description: "dial timeout",
-						},
-					),
-				).
-					To(Succeed())
-				Expect(
-					handler.Warn(
-						ctx,
-						driver.Warning{
-							Message:     "Broker unreachable",
-							Description: "refused",
-						},
-					),
-				).
-					To(Succeed())
-				Expect(handler.ClearWarning(ctx)).To(Succeed())
-				stat := retrieve(ctx)
-				Expect(stat.Variant).To(Equal(status.VariantError))
-				Expect(stat.Message).To(Equal("Failed to send event"))
-				Expect(stat.Description).To(Equal("outage"))
-				Expect(stat.Details.Running).To(BeTrue())
-				Expect(stat.Details.Cmd).To(Equal(driver.NoCommand))
-			},
-		)
-		It(
-			"should clear a warning again after its write failed",
-			func(ctx SpecContext) {
-				Expect(
-					handler.Warn(
-						ctx,
-						driver.Warning{
-							Message:     "Broker unreachable",
-							Description: "dial timeout",
-						},
-					),
-				).
-					To(Succeed())
-				setUnreadable(ctx)
-				Expect(handler.ClearWarning(ctx)).
-					To(MatchError(ContainSubstring("failed to decode")))
-				deleteStored(ctx)
-				Expect(handler.ClearWarning(ctx)).To(Succeed())
+				Expect(handler.SendRunning(ctx, "Idle", "waits", data)).To(Succeed())
 				stat := retrieve(ctx)
 				Expect(stat.Variant).To(Equal(status.VariantSuccess))
-				Expect(stat.Message).To(Equal("Task configured"))
+				Expect(stat.Message).To(Equal("Idle"))
+				Expect(stat.Description).To(Equal("waits"))
+				Expect(stat.Details.Running).To(BeTrue())
+				Expect(stat.Details.Cmd).To(Equal(driver.NoCommand))
+				Expect(stat.Details.Data).To(HaveKey("scopes"))
 			},
 		)
-		It("should write nothing when no warning is active", func(ctx SpecContext) {
-			Expect(handler.Send(
-				ctx,
-				"cmd-1",
-				status.VariantError,
-				false,
-				"Failed to run task",
-				"boom",
-			)).To(Succeed())
-			Expect(handler.ClearWarning(ctx)).To(Succeed())
-			stat := retrieve(ctx)
-			Expect(stat.Variant).To(Equal(status.VariantError))
-			Expect(stat.Details.Cmd).To(Equal("cmd-1"))
-		})
+
+		It(
+			"should keep an active warning and take only the data",
+			func(ctx SpecContext) {
+				Expect(handler.Send(
+					ctx, "cmd-1", status.VariantSuccess, true, "Started task", "",
+				)).To(Succeed())
+				Expect(handler.Warn(ctx, driver.Warning{Message: "Node failed"})).
+					To(Succeed())
+				Expect(handler.SendRunning(ctx, "Idle", "", data)).To(Succeed())
+				stat := retrieve(ctx)
+				Expect(stat.Variant).To(Equal(status.VariantWarning))
+				Expect(stat.Message).To(Equal("Node failed"))
+				Expect(stat.Details.Data).To(HaveKey("scopes"))
+			},
+		)
+
+		DescribeTable("should write nothing",
+			func(ctx SpecContext, variant status.Variant, running bool) {
+				Expect(handler.Send(
+					ctx, "cmd-1", variant, running, "Before", "",
+				)).To(Succeed())
+				Expect(handler.SendRunning(ctx, "Idle", "", data)).To(Succeed())
+				stat := retrieve(ctx)
+				Expect(stat.Message).To(Equal("Before"))
+				Expect(stat.Details.Data).To(BeNil())
+			},
+			Entry("when the instance does not run", status.VariantSuccess, false),
+			Entry("when the instance reports an error", status.VariantError, true),
+		)
+
+		It(
+			"should leave the status as it was after a failed write",
+			func(ctx SpecContext) {
+				Expect(handler.Send(
+					ctx, "cmd-1", status.VariantSuccess, true, "Started task", "",
+				)).To(Succeed())
+				setUnreadable(ctx)
+				Expect(handler.SendRunning(ctx, "Idle", "", data)).
+					To(MatchError(ContainSubstring("failed to decode")))
+				deleteStored(ctx)
+				Expect(handler.Ack(ctx, "cmd-2", true)).To(Succeed())
+				Expect(retrieve(ctx).Message).To(Equal("Started task"))
+			},
+		)
 	})
 
 	Describe("Ack", func() {
@@ -551,32 +530,68 @@ var _ = Describe("StatusHandler", func() {
 			return driver.ConfigReporter{DB: db, Status: statusSvc}
 		}
 		It("should answer the command with an error status", func(ctx SpecContext) {
-			reporter().Report(ctx, t, "cmd-9", false, cfgErr)
+			reporter().Report(ctx, t, "cmd-9", cfgErr)
 			stat := retrieve(ctx)
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Message).To(Equal("Failed to configure task"))
 			Expect(stat.Description).To(Equal("bad config"))
 			Expect(stat.Details.Cmd).To(Equal("cmd-9"))
 			Expect(stat.Details.Running).To(BeFalse())
+			Expect(stat.Details.ConfigHash).To(BeEmpty())
 		})
-		It("should write an error status for a task that starts automatically",
-			func(ctx SpecContext) {
-				reporter().Report(ctx, t, driver.NoCommand, true, cfgErr)
-				stat := retrieve(ctx)
-				Expect(stat.Variant).To(Equal(status.VariantError))
-				Expect(stat.Message).To(Equal("Failed to configure task"))
-				Expect(stat.Description).To(Equal("bad config"))
-				Expect(stat.Details.Cmd).To(Equal(driver.NoCommand))
-			},
-		)
-		It("should write no status at boot for a task that does not start",
-			func(ctx SpecContext) {
-				reporter().Report(ctx, t, driver.NoCommand, false, cfgErr)
-				Expect(statusSvc.NewRetrieve[any]().
-					Where(status.MatchOwners[any](t.ResourceID())).
-					Entry(new(status.Status[any])).
-					Exec(ctx, db)).To(MatchError(query.ErrNotFound))
-			},
-		)
+		It("should write an error status at boot", func(ctx SpecContext) {
+			reporter().Report(ctx, t, driver.NoCommand, cfgErr)
+			stat := retrieve(ctx)
+			Expect(stat.Variant).To(Equal(status.VariantError))
+			Expect(stat.Message).To(Equal("Failed to configure task"))
+			Expect(stat.Description).To(Equal("bad config"))
+			Expect(stat.Details.Cmd).To(Equal(driver.NoCommand))
+			Expect(stat.Details.Running).To(BeFalse())
+		})
+		It("should keep a running task running on its last deployed config", func(
+			ctx SpecContext,
+		) {
+			Expect(sendFirst(ctx, handler)).To(Succeed())
+			changed := t
+			changed.ConfigHash = "hash-2"
+			reporter().Report(ctx, changed, "cmd-2", cfgErr)
+			stat := retrieve(ctx)
+			Expect(stat.Variant).To(Equal(status.VariantError))
+			Expect(stat.Message).To(Equal("Failed to deploy changes"))
+			Expect(stat.Description).To(Equal(
+				"The task still runs its last deployed config. bad config",
+			))
+			Expect(stat.Details.Cmd).To(Equal("cmd-2"))
+			Expect(stat.Details.Running).To(BeTrue())
+			Expect(stat.Details.ConfigHash).To(Equal("hash-1"))
+		})
+		It("should report a task that another rack ran as not configured", func(
+			ctx SpecContext,
+		) {
+			Expect(sendFirst(ctx, handler)).To(Succeed())
+			moved := t
+			moved.Rack = t.Rack + 1
+			moved.ConfigHash = "hash-2"
+			reporter().Report(ctx, moved, "cmd-2", cfgErr)
+			stat := retrieve(ctx)
+			Expect(stat.Message).To(Equal("Failed to configure task"))
+			Expect(stat.Details.Running).To(BeFalse())
+			Expect(stat.Details.Rack).To(Equal(moved.Rack))
+			Expect(stat.Details.ConfigHash).To(BeEmpty())
+		})
+		It("should report a stopped task as not configured", func(ctx SpecContext) {
+			Expect(sendFirst(ctx, handler)).To(Succeed())
+			Expect(stopSecond(ctx, handler)).To(Succeed())
+			changed := t
+			changed.ConfigHash = "hash-2"
+			reporter().Report(ctx, changed, "cmd-3", cfgErr)
+			stat := retrieve(ctx)
+			Expect(stat.Variant).To(Equal(status.VariantError))
+			Expect(stat.Message).To(Equal("Failed to configure task"))
+			Expect(stat.Description).To(Equal("bad config"))
+			Expect(stat.Details.Cmd).To(Equal("cmd-3"))
+			Expect(stat.Details.Running).To(BeFalse())
+			Expect(stat.Details.ConfigHash).To(BeEmpty())
+		})
 	})
 })

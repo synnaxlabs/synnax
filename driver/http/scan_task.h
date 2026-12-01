@@ -21,6 +21,7 @@
 #include "driver/http/device/device.h"
 #include "driver/http/http.h"
 #include "driver/http/processor/processor.h"
+#include "driver/http/types/types.h"
 #include "driver/task/task.h"
 
 namespace driver::http {
@@ -44,7 +45,9 @@ struct ExpectedResponseConfig {
 
     [[nodiscard]] explicit ExpectedResponseConfig(x::json::Parser parser):
         pointer(parser.field<std::string>("pointer")),
-        expected_value(parser.field<x::json::json>("expected_value")) {}
+        expected_value(parser.field<x::json::json>("expected_value")) {
+        validate_pointer(this->pointer, parser, "pointer");
+    }
 };
 
 /// @brief configurable health check request and optional response validation.
@@ -74,10 +77,13 @@ struct HealthCheckConfig {
             });
         if (parser.has("headers"))
             parser.iter("headers", [&](x::json::Parser &h) {
-                auto name = h.field<std::string>("name");
-                auto val = h.field<std::string>("value");
-                if (!name.empty() && !request.headers.emplace(name, val).second)
+                auto name = h.field<std::string>("name", "");
+                auto val = h.field<std::string>("value", "");
+                if (name.empty())
+                    h.field_err("name", "this field is required");
+                else if (!request.headers.emplace(name, val).second)
                     h.field_err("name", "duplicate header '" + name + "'");
+                if (val.empty()) h.field_err("value", "this field is required");
             });
         auto resp = parser.optional_child("response");
         if (resp.ok()) expected_response.emplace(ExpectedResponseConfig(resp));

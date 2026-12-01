@@ -7,27 +7,27 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from collections.abc import Mapping, Sequence
-from typing import TypeAlias, cast, overload
-
-import pandas as pd
+import asyncio
+import warnings
+from collections.abc import Callable, Mapping, Sequence
+from typing import TypeAlias, overload
 
 import synnax.channel.payload as channel
 from alamos import NOOP, Instrumentation
 from freighter import (
     AsyncStreamClient,
     FileTransport,
+    StreamClient,
     UnaryClient,
-    WebsocketClient,
 )
 from synnax.channel.retrieve import Retriever
 from synnax.exceptions import ValidationError
 from synnax.framer.adapter import ReadFrameAdapter, WriteFrameAdapter
 from synnax.framer.deleter import Deleter
-from synnax.framer.frame import CrudeFrame, Frame, FramePayload, K
+from synnax.framer.frame import CrudeFrame, Frame, FramePayload, K, is_dataframe
 from synnax.framer.iterator import AUTO_SPAN, Iterator
 from synnax.framer.reader import Reader
-from synnax.framer.streamer import DEFAULT_KEEP_ALIVE, AsyncStreamer, Streamer
+from synnax.framer.streamer import AsyncStreamer, Streamer
 from synnax.framer.writer import CrudeWriterMode, Writer, WriterMode
 from synnax.telem import (
     CrudeSeries,
@@ -60,7 +60,7 @@ class Client:
     directly, but rather used through the synnax.Synnax class.
     """
 
-    _stream_client: WebsocketClient
+    _stream_client: StreamClient
     _async_client: AsyncStreamClient
     _unary_client: UnaryClient
     _channels: Retriever
@@ -72,7 +72,7 @@ class Client:
     def __init__(
         self,
         *,
-        stream_client: WebsocketClient,
+        stream_client: StreamClient,
         async_client: AsyncStreamClient,
         unary_client: UnaryClient,
         file_transport: FileTransport,
@@ -121,7 +121,9 @@ class Client:
         authorities: The control authority to set for each channel on the writer.
         Defaults to absolute authority. If not working with concurrent control, it's
         best to leave this as the default.
-        :param name: The name of the writer used in control subject.
+        :param name: The name of the writer used in its control subject. Defaults to
+        "<owner> (<qualifier>)": the user or rack that logged in, and its API key name
+        or username.
         :param strict: Sets whether the writer will fail to write if the data for a
         particular channel does not exactly match this data type. When False, the
         default, the writer will automatically convert the data to the correct type if
@@ -191,6 +193,17 @@ class Client:
         :returns: An Iterator over the given channels within the provided time
         range. See the Iterator documentation for more.
         """
+        return self._open_iterator(tr, channels, chunk_size, reduction, untimed=False)
+
+    def _open_iterator(
+        self,
+        tr: TimeRange,
+        channels: channel.Params,
+        chunk_size: int,
+        reduction: Reduction | None,
+        *,
+        untimed: bool,
+    ) -> Iterator:
         adapter = ReadFrameAdapter(self._channels, reduction=reduction)
         adapter.update(channels)
         return Iterator(
@@ -200,6 +213,7 @@ class Client:
             chunk_size=chunk_size,
             reduction=reduction,
             instrumentation=self.instrumentation,
+            untimed=untimed,
         )
 
     @overload
@@ -231,13 +245,12 @@ class Client:
     ) -> None:
         parsed_channels: channel.Params
         if isinstance(channels, Mapping):
-            # normalize_params rejects a mix of keys and names
-            parsed_channels = cast(channel.Params, list(channels.keys()))
+            parsed_channels = _params(list(channels.keys()))
         elif isinstance(channels, Frame):
-            parsed_channels = cast(channel.Params, channels.channels)
+            parsed_channels = _params(channels.channels)
         elif isinstance(channels, FramePayload):
             parsed_channels = channels.keys
-        elif isinstance(channels, pd.DataFrame):
+        elif is_dataframe(channels):
             parsed_channels = list(channels.columns)
         else:
             parsed_channels = channels
@@ -249,7 +262,9 @@ class Client:
             err_on_unauthorized=True,
             auto_index_persist_interval=TimeSpan.MAX,
         ) as w:
-            if isinstance(channels, (Mapping, Frame, FramePayload, pd.DataFrame)):
+            if isinstance(channels, (Mapping, Frame, FramePayload)) or is_dataframe(
+                channels
+            ):
                 w.write(channels)
             elif series is None:
                 raise ValidationError(f"No series provided for channels {channels}")
@@ -259,7 +274,7 @@ class Client:
     @overload
     def read(
         self,
-        tr: TimeRange,
+        tr: TimeRange | Sequence[TimeRange],
         channels: channel.Key | str,
         *,
         reduction: Reduction | None = None,
@@ -268,7 +283,7 @@ class Client:
     @overload
     def read(
         self,
-        tr: TimeRange,
+        tr: TimeRange | Sequence[TimeRange],
         channels: _FrameParams,
         *,
         reduction: Reduction | None = None,
@@ -277,14 +292,15 @@ class Client:
     @deprecate_positional("reduction")
     def read(
         self,
-        tr: TimeRange,
+        tr: TimeRange | Sequence[TimeRange],
         channels: channel.Params,
         *,
         reduction: Reduction | None = None,
     ) -> MultiSeries | Frame:
         """Reads telemetry from the channels between the two timestamps.
 
-        :param tr: The time range to read from.
+        :param tr: The time range to read from, or a sequence of time ranges in any
+        order. The samples of every range arrive in time order.
         :param channels: A single channel key or name, or a sequence of channel keys or
         names.
         :param reduction: How the Core reduces the samples of each channel. A
@@ -297,7 +313,11 @@ class Client:
         """
         normal = channel.normalize_params(channels)
         frame = self._reader.read(
-            tr, channels, reduction=reduction, timestamps_included=not normal.single
+            tr,
+            channels,
+            reduction=reduction,
+            timestamps_included=not normal.single,
+            untimed=normal.single,
         )
         if not normal.single:
             return frame
@@ -306,7 +326,7 @@ class Client:
     @deprecate_positional("dest", "reduction")
     def read_csv(
         self,
-        tr: TimeRange,
+        tr: TimeRange | Sequence[TimeRange],
         channels: channel.Params,
         *,
         dest: FilePath,
@@ -316,7 +336,8 @@ class Client:
         Reads telemetry from the channels between the two timestamps into a CSV file.
         The Core writes the CSV, so the client never holds the whole export in memory.
 
-        :param tr: The time range to read from.
+        :param tr: The time range to read from, or a sequence of time ranges in any
+        order. The CSV has one header, then the rows of every range in time order.
         :param channels: The keys or names of the channels to read from.
         :param dest: The path of the CSV file to write. It must end in .csv.
         :param reduction: Keeps every factor-th sample of each channel. Defaults to
@@ -327,7 +348,7 @@ class Client:
     @deprecate_positional("dest", "reduction")
     def read_tdms(
         self,
-        tr: TimeRange,
+        tr: TimeRange | Sequence[TimeRange],
         channels: channel.Params,
         *,
         dest: FilePath,
@@ -338,7 +359,8 @@ class Client:
         file. The Core writes the file, so the client never holds the whole export in
         memory.
 
-        :param tr: The time range to read from.
+        :param tr: The time range to read from, or a sequence of time ranges in any
+        order. The file holds the samples of every range in time order.
         :param channels: The keys or names of the channels to read from.
         :param dest: The path of the TDMS file to write. It must end in .tdms.
         :param reduction: Keeps every factor-th sample of each channel. Defaults to
@@ -381,10 +403,8 @@ class Client:
         normal = channel.normalize_params(channels)
         aggregate = Frame()
         if n > 0:
-            with self.open_iterator(
-                tr=TimeRange.MAX,
-                channels=channels,
-                chunk_size=n,
+            with self._open_iterator(
+                TimeRange.MAX, channels, n, None, untimed=normal.single
             ) as i:
                 i.seek_last()
                 i.prev(AUTO_SPAN)
@@ -403,7 +423,8 @@ class Client:
         downsample_factor: int = 1,
         throttle_rate: float = 0,
         exclude_groups: list[int] | None = None,
-        keep_alive: CrudeTimeSpan = DEFAULT_KEEP_ALIVE,
+        keep_alive: CrudeTimeSpan | None = None,
+        on_missed: Callable[[], None] | None = None,
     ) -> Streamer:
         """Opens a new streamer on the given channels. The streamer will immediately
         being receiving frames of data from the given channels.
@@ -415,10 +436,12 @@ class Client:
         to the client. Defaults to 0 (no throttling).
         :param exclude_groups: Writer group IDs whose frames should be filtered out by
         the Core. Used for telemetry bypass deduplication.
-        :param keep_alive: Interval at which the Core sends keep-alive responses. A read
-        that stays silent for three intervals raises Unreachable. Zero disables
-        detection. Numbers are seconds.
+        :param keep_alive: Deprecated and ignored. Set keep_alive on the client.
+        :param on_missed: Called when the Core drops frames because the streamer fell
+        behind. Called once for each run of drops, after a logged warning. The stream
+        continues, and the dropped frames never arrive.
         """
+        _warn_streamer_keep_alive(keep_alive, stacklevel=4)
         adapter = ReadFrameAdapter(self._channels)
         adapter.update(channels)
         return Streamer(
@@ -427,7 +450,7 @@ class Client:
             downsample_factor=downsample_factor,
             throttle_rate=throttle_rate,
             exclude_groups=exclude_groups,
-            keep_alive=keep_alive,
+            on_missed=on_missed,
         )
 
     @deprecate_positional(
@@ -440,17 +463,20 @@ class Client:
         downsample_factor: int = 1,
         throttle_rate: float = 0,
         exclude_groups: list[int] | None = None,
-        keep_alive: CrudeTimeSpan = DEFAULT_KEEP_ALIVE,
+        keep_alive: CrudeTimeSpan | None = None,
+        on_missed: Callable[[], None] | None = None,
     ) -> AsyncStreamer:
+        _warn_streamer_keep_alive(keep_alive, stacklevel=3)
         adapter = ReadFrameAdapter(self._channels)
-        adapter.update(channels)
+        # The channel retrieve is a blocking request, so it runs off the event loop.
+        await asyncio.to_thread(adapter.update, channels)
         s = AsyncStreamer(
             adapter=adapter,
             client=self._async_client,
             downsample_factor=downsample_factor,
             throttle_rate=throttle_rate,
             exclude_groups=exclude_groups,
-            keep_alive=keep_alive,
+            on_missed=on_missed,
         )
         await s._open()
         return s
@@ -465,3 +491,30 @@ class Client:
         :param tr: time range to delete data from.
         """
         self._deleter.delete(channels, tr)
+
+
+def _params(
+    channels: Sequence[channel.Key | str | channel.Payload],
+) -> channel.Params:
+    keys = [c for c in channels if isinstance(c, channel.Key)]
+    if len(keys) == len(channels):
+        return keys
+    names = [c for c in channels if isinstance(c, str)]
+    if len(names) == len(channels):
+        return names
+    payloads = [c for c in channels if isinstance(c, channel.Payload)]
+    if len(payloads) == len(channels):
+        return payloads
+    raise TypeError("channel params must be all keys or all names, got a mix of both")
+
+
+def _warn_streamer_keep_alive(
+    keep_alive: CrudeTimeSpan | None, stacklevel: int
+) -> None:
+    if keep_alive is not None:
+        warnings.warn(
+            "the keep_alive argument of a streamer is deprecated and ignored: set "
+            "keep_alive on the Synnax client",
+            DeprecationWarning,
+            stacklevel=stacklevel,
+        )

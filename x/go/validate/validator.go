@@ -7,15 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package validate checks values against rules and collects each failure as an error at
+// the path of the field. Configuration and schema types use it in their Validate
+// methods.
 package validate
 
 import (
-	"math"
 	"reflect"
+	"strconv"
 	"unicode/utf8"
 
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/types"
 )
 
@@ -88,7 +93,7 @@ func (v *Validator) NotNil(field string, value any) bool {
 // Positive returns true and attaches an error to v if the value is not greater than
 // zero or is not finite.
 func (v *Validator) Positive[T types.Numeric](field string, value T) bool {
-	return v.Ternary(field, nonFinite(value) || value <= 0, "must be positive")
+	return v.Ternary(field, !math.Finite(value) || value <= 0, "must be positive")
 }
 
 // InBounds returns true and attaches an error to v if the value is outside the
@@ -99,7 +104,7 @@ func (v *Validator) InBounds[T types.Numeric](
 ) bool {
 	return v.Ternaryf(
 		field,
-		nonFinite(value) || value < lower || value >= upper,
+		!math.Finite(value) || value < lower || value >= upper,
 		"must be in bounds [%v, %v)",
 		lower,
 		upper,
@@ -115,7 +120,7 @@ func (v *Validator) GreaterThan[T types.Numeric](
 ) bool {
 	return v.Ternaryf(
 		field,
-		nonFinite(value) || value <= threshold,
+		!math.Finite(value) || value <= threshold,
 		"must be greater than %v",
 		threshold,
 	)
@@ -130,7 +135,7 @@ func (v *Validator) GreaterThanEq[T types.Numeric](
 ) bool {
 	return v.Ternaryf(
 		field,
-		nonFinite(value) || value < threshold,
+		!math.Finite(value) || value < threshold,
 		"must be greater than or equal to %v",
 		threshold,
 	)
@@ -145,15 +150,15 @@ func (v *Validator) LessThanEq[T types.Numeric](
 ) bool {
 	return v.Ternaryf(
 		field,
-		nonFinite(value) || value > threshold,
+		!math.Finite(value) || value > threshold,
 		"must be less than or equal to %v",
 		threshold,
 	)
 }
 
-func nonFinite[T types.Numeric](value T) bool {
-	f := float64(value)
-	return math.IsNaN(f) || math.IsInf(f, 0)
+// Finite returns true and attaches an error to v if the value is NaN or infinite.
+func (v *Validator) Finite[T types.Numeric](field string, value T) bool {
+	return v.Ternary(field, !math.Finite(value), "must be finite")
 }
 
 // NonZero returns true and attaches an error to v if the value is zero.
@@ -173,29 +178,111 @@ func (v *Validator) NotEmptySlice[T any](field string, value []T) bool {
 	return v.Ternary(field, len(value) == 0, "must be non-empty")
 }
 
+// MinItems returns true and attaches an error to v if the slice has fewer than minLen
+// items.
+func (v *Validator) MinItems[T any](field string, value []T, minLen int) bool {
+	return v.Ternaryf(
+		field, len(value) < minLen, "must hold at least %d items", minLen,
+	)
+}
+
 // NotEmptyString returns true and attaches an error to v if the string is empty.
 func (v *Validator) NotEmptyString[T ~string](field string, value T) bool {
 	return v.Ternary(field, value == "", "required")
 }
 
-// MinLength returns true and attaches an error to v if the string has fewer than min
+// MinLength returns true and attaches an error to v if the string has fewer than minLen
 // Unicode code points.
-func (v *Validator) MinLength[T ~string](field string, value T, min int) bool {
+func (v *Validator) MinLength[T ~string](field string, value T, minLen int) bool {
 	return v.Ternaryf(
 		field,
-		utf8.RuneCountInString(string(value)) < min,
+		utf8.RuneCountInString(string(value)) < minLen,
 		"must be at least %d characters long",
-		min,
+		minLen,
 	)
 }
 
-// MaxLength returns true and attaches an error to v if the string has more than max
+// MaxLength returns true and attaches an error to v if the string has more than maxLen
 // Unicode code points.
-func (v *Validator) MaxLength[T ~string](field string, value T, max int) bool {
+func (v *Validator) MaxLength[T ~string](field string, value T, maxLen int) bool {
 	return v.Ternaryf(
 		field,
-		utf8.RuneCountInString(string(value)) > max,
+		utf8.RuneCountInString(string(value)) > maxLen,
 		"must be at most %d characters long",
-		max,
+		maxLen,
 	)
+}
+
+// MinBytes returns true and attaches an error to v if value holds fewer than minLen
+// bytes.
+func (v *Validator) MinBytes[T ~[]byte](field string, value T, minLen int) bool {
+	return v.Ternaryf(
+		field,
+		len(value) < minLen,
+		"must be at least %d bytes long",
+		minLen,
+	)
+}
+
+// MaxBytes returns true and attaches an error to v if the UTF-8 encoding of the string
+// holds more than maxLen bytes.
+func (v *Validator) MaxBytes[T ~string](field string, value T, maxLen int) bool {
+	return v.Ternaryf(
+		field,
+		len(value) > maxLen,
+		"must be at most %d bytes long",
+		maxLen,
+	)
+}
+
+// Unique attaches an error to v at field.i.key for each item i of the n items whose key
+// an earlier item holds, and returns true if it attached any. keyOf returns the key of
+// item i, which must be comparable.
+func (v *Validator) Unique(field, key string, n int, keyOf func(i int) any) bool {
+	seen := make(set.Set[any], n)
+	for i := range n {
+		k := keyOf(i)
+		if seen.Contains(k) {
+			v.errs = append(v.errs, PathedError(
+				ruleError{errors.New("must be unique")},
+				field,
+				strconv.Itoa(i),
+				key,
+			))
+			continue
+		}
+		seen.Add(k)
+	}
+	return len(v.errs) > 0
+}
+
+// Increasing attaches an error to v at field.i.key, or at field.i when key is empty,
+// for each item i after the first of the n items that does not strictly increase on
+// item i-1, and returns true if it attached any. increases(i) reports whether item i
+// increases on item i-1.
+func (v *Validator) Increasing(
+	field, key string, n int, increases func(i int) bool,
+) bool {
+	attached := false
+	for i := 1; i < n; i++ {
+		if increases(i) {
+			continue
+		}
+		path := []string{field, strconv.Itoa(i)}
+		if key != "" {
+			path = append(path, key)
+		}
+		v.errs = append(v.errs, PathedError(
+			ruleError{errors.New("must be greater than the item before it")},
+			path...,
+		))
+		attached = true
+	}
+	return attached
+}
+
+// MultipleOf returns true and attaches an error to v if the integer value is not a
+// whole multiple of step. step must be positive.
+func (v *Validator) MultipleOf[T types.Integer](field string, value, step T) bool {
+	return v.Ternaryf(field, value%step != 0, "must be a multiple of %v", step)
 }

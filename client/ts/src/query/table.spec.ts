@@ -12,7 +12,15 @@ import { type record, sleep, TimeSpan } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import { AccessDeniedError, NotFoundError } from "@/index";
+import {
+  AccessDeniedError,
+  ExpiredTokenError,
+  InvalidCredentialsError,
+  InvalidTokenError,
+  MissingCredentialsError,
+  NotFoundError,
+  SessionEndedError,
+} from "@/index";
 import { query } from "@/query";
 
 const noopError = (_: Error) => {};
@@ -182,6 +190,7 @@ describe("Table", () => {
           variant: "set",
           key: "key1",
           value: { key: "key1", value: "replacement" },
+          origin: "fetch",
         });
       });
 
@@ -194,6 +203,8 @@ describe("Table", () => {
           variant: "set",
           key: "key1",
           value: { key: "key1", value: "value1" },
+          origin: "fetch",
+          added: true,
         });
       });
 
@@ -209,6 +220,7 @@ describe("Table", () => {
           variant: "set",
           key: "key1",
           value,
+          origin: "local",
         });
       });
 
@@ -225,6 +237,7 @@ describe("Table", () => {
           variant: "set",
           key: "key1",
           value,
+          origin: "local",
         });
       });
 
@@ -268,7 +281,9 @@ describe("Table", () => {
           variant: "set",
           key: "key2",
           value: { key: "key2", value: "value2" },
+          origin: "fetch",
           discovered: true,
+          added: true,
         });
       });
 
@@ -429,6 +444,7 @@ describe("Table", () => {
             variant: "set",
             key: "key1",
             value: "updated",
+            origin: "local",
           });
 
           listener.mockClear();
@@ -437,6 +453,7 @@ describe("Table", () => {
             variant: "set",
             key: "key1",
             value: "initial",
+            origin: "local",
           });
         });
       });
@@ -503,6 +520,8 @@ describe("Table", () => {
             variant: "set",
             key: "key1",
             value: "value1",
+            origin: "local",
+            added: true,
           });
         });
       });
@@ -877,7 +896,7 @@ describe("Table", () => {
         rollback();
         expect(events).toEqual([
           { variant: "delete", key: "b" },
-          { variant: "set", key: "a", value: { key: "a", value: 0 } },
+          { variant: "set", key: "a", value: { key: "a", value: 0 }, origin: "local" },
         ]);
         expect(table.get("a")).toEqual({ key: "a", value: 0 });
         expect(table.get("b")).toBeUndefined();
@@ -896,6 +915,8 @@ describe("Table", () => {
           variant: "set",
           key: "key1",
           value: "value1",
+          origin: "local",
+          added: true,
         });
       });
 
@@ -912,6 +933,8 @@ describe("Table", () => {
           variant: "set",
           key: "key1",
           value: "value1",
+          origin: "local",
+          added: true,
         });
         expect(listener2).not.toHaveBeenCalled();
 
@@ -920,6 +943,8 @@ describe("Table", () => {
           variant: "set",
           key: "key2",
           value: "value2",
+          origin: "local",
+          added: true,
         });
         expect(listener1).toHaveBeenCalledTimes(1);
       });
@@ -947,7 +972,13 @@ describe("Table", () => {
 
         table.set("key1", "value1");
 
-        const event = { variant: "set", key: "key1", value: "value1" };
+        const event = {
+          variant: "set",
+          key: "key1",
+          value: "value1",
+          origin: "local",
+          added: true,
+        };
         expect(listener1).toHaveBeenCalledWith(event);
         expect(listener2).toHaveBeenCalledWith(event);
       });
@@ -967,6 +998,8 @@ describe("Table", () => {
           variant: "set",
           key: "key1",
           value: { key: "key1" },
+          origin: "local",
+          added: true,
         });
       });
 
@@ -1002,7 +1035,13 @@ describe("Table", () => {
 
         table.set("key1", "value1");
 
-        const event = { variant: "set", key: "key1", value: "value1" };
+        const event = {
+          variant: "set",
+          key: "key1",
+          value: "value1",
+          origin: "local",
+          added: true,
+        };
         expect(listener1).toHaveBeenCalledWith(event);
         expect(listener2).toHaveBeenCalledWith(event);
         expect(listener3).toHaveBeenCalledWith(event);
@@ -1030,6 +1069,8 @@ describe("Table", () => {
           variant: "set",
           key: "key1",
           value: "value1",
+          origin: "local",
+          added: true,
         });
         expect(onError).toHaveBeenCalledTimes(2);
       });
@@ -1260,6 +1301,7 @@ describe("Table", () => {
           variant: "set",
           key: "key1",
           value: { name: "b" },
+          origin: "local",
         });
       });
 
@@ -1299,6 +1341,8 @@ describe("Table", () => {
           variant: "set",
           key: "key2",
           value: { key: "key2", value: "b" },
+          origin: "local",
+          added: true,
         });
       });
     });
@@ -1402,7 +1446,9 @@ describe("Table", () => {
         variant: "set",
         key: "a",
         value: item("a", "new"),
+        origin: "fetch",
         discovered: true,
+        added: true,
       });
     });
 
@@ -1416,6 +1462,8 @@ describe("Table", () => {
         variant: "set",
         key: "a",
         value: item("a", "new"),
+        origin: "fetch",
+        added: true,
       });
     });
 
@@ -1588,7 +1636,7 @@ describe("Table", () => {
       });
       const pending = [table.retrieve(["k0"])];
       for (let i = 1; i <= 5; i++) {
-        await new Promise((resolve) => setTimeout(resolve, 10));
+        await sleep.sleep(TimeSpan.milliseconds(10));
         pending.push(table.retrieve([`k${i}`]));
       }
       // A timer reset by each join would still be pending here.
@@ -1712,6 +1760,36 @@ describe("Table", () => {
   });
 });
 
+describe("renotify", () => {
+  interface Counter extends record.Keyed<string> {
+    key: string;
+    n: number;
+  }
+
+  it("should send the shown value of the key as a set and count it as a change", () => {
+    const table = new query.Table<string, Counter>({ onError: noopError });
+    table.set("a", { key: "a", n: 1 });
+    const listener = vi.fn();
+    table.subscribe(listener, "a");
+    const before = table.version();
+    table.renotify("a");
+    expect(setEvents(listener)).toEqual([
+      [{ variant: "set", key: "a", value: { key: "a", n: 1 }, origin: "local" }],
+    ]);
+    expect(table.version()).toBeGreaterThan(before);
+  });
+
+  it("should send nothing for a key that the table does not hold", () => {
+    const table = new query.Table<string, Counter>({ onError: noopError });
+    const listener = vi.fn();
+    table.subscribe(listener);
+    const before = table.version();
+    table.renotify("a");
+    expect(listener).not.toHaveBeenCalled();
+    expect(table.version()).toBe(before);
+  });
+});
+
 describe("intercept", () => {
   interface Counter extends record.Keyed<string> {
     key: string;
@@ -1728,6 +1806,7 @@ describe("intercept", () => {
         bases.set(key, value);
         return show(value);
       },
+      keys: () => bases.keys(),
     };
     return { bases, interceptor };
   };
@@ -1740,11 +1819,15 @@ describe("intercept", () => {
   };
 
   it.each([
-    ["set", (t: query.Table<string, Counter>) => t.set("a", counter(1)), {}],
+    [
+      "set",
+      (t: query.Table<string, Counter>) => t.set("a", counter(1)),
+      { origin: "local", added: true },
+    ],
     [
       "ingest",
       (t: query.Table<string, Counter>) => t.ingest(counter(1)),
-      { discovered: true },
+      { origin: "fetch", discovered: true, added: true },
     ],
   ])(
     "should store and notify the value the interceptor shows on %s",
@@ -1818,6 +1901,20 @@ describe("intercept", () => {
     },
   );
 
+  it("should list the keys that the interceptor shows over a base as overlaid", () => {
+    const { table, bases } = newTable((b) => ({ ...b, n: b.n + 10 }));
+    table.set("a", counter(1));
+    expect([...table.overlaid()]).toEqual(["a"]);
+    bases.delete("a");
+    expect([...table.overlaid()]).toEqual([]);
+  });
+
+  it("should list no overlaid keys without an interceptor", () => {
+    const table = new query.Table<string, Counter>({ onError: noopError });
+    table.set("a", counter(1));
+    expect([...table.overlaid()]).toEqual([]);
+  });
+
   it("should throw when the table already has an interceptor", () => {
     const { table } = newTable((b) => b);
     expect(() => table.intercept(createOverlay((b) => b).interceptor)).toThrow(
@@ -1876,10 +1973,34 @@ describe("delete rollback", () => {
       );
   });
 
-  it("should not report a fetch that cannot reach the Core", async () => {
+  it("should report a fetch that the Core denies", async () => {
+    const onError = vi.fn();
+    const table = newTable(async () => {
+      throw new AccessDeniedError("denied");
+    }, onError);
+    table.set("k1", doc("a"));
+    table.delete("k1")();
+    await expect
+      .poll(() => onError.mock.calls[0]?.[0])
+      .toEqual(
+        expect.objectContaining({
+          message: "failed to refetch entries",
+          cause: expect.objectContaining({ message: "denied" }),
+        }),
+      );
+  });
+
+  it.each([
+    ["cannot reach the Core", () => new Unreachable()],
+    ["runs after a logout", () => new MissingCredentialsError()],
+    ["runs with an invalid token", () => new InvalidTokenError()],
+    ["runs with an expired token", () => new ExpiredTokenError()],
+    ["runs after its session ended", () => new SessionEndedError()],
+    ["runs with rejected credentials", () => new InvalidCredentialsError()],
+  ])("should not report a fetch that %s", async (_, offline) => {
     const onError = vi.fn();
     const fetch = vi.fn(async (): Promise<Doc[]> => {
-      throw new Unreachable();
+      throw offline();
     });
     const table = newTable(fetch, onError);
     table.set("k1", doc("a"));
@@ -2220,6 +2341,49 @@ describe("mirror", () => {
     return table;
   };
 
+  it("should give a streamed set the stream origin", () => {
+    const table = newTable();
+    const subscriber = vi.fn();
+    table.subscribe(subscriber);
+    table.mirrorSet("k1", { key: "k1", name: "a" });
+    expect(subscriber).toHaveBeenCalledExactlyOnceWith({
+      variant: "set",
+      key: "k1",
+      value: { key: "k1", name: "a" },
+      origin: "stream",
+      added: true,
+    });
+  });
+
+  it("should give a streamed set the stream origin after a discovery", async () => {
+    const table = newTable();
+    await table.retrieve(["k1"]);
+    const subscriber = vi.fn();
+    table.subscribe(subscriber);
+    table.mirrorSet("k1", { key: "k1", name: "a" });
+    expect(subscriber).toHaveBeenCalledExactlyOnceWith({
+      variant: "set",
+      key: "k1",
+      value: { key: "k1", name: "a" },
+      origin: "stream",
+    });
+  });
+
+  it("should give a streamed set the stream origin after a refresh", async () => {
+    const table = newTable();
+    await table.retrieve(["k1"], { refresh: true });
+    const subscriber = vi.fn();
+    table.subscribe(subscriber);
+    table.mirrorSet("k1", { key: "k1", name: "a" });
+    table.mirrorSet("k1", { key: "k1", name: "a" });
+    expect(subscriber).toHaveBeenCalledExactlyOnceWith({
+      variant: "set",
+      key: "k1",
+      value: { key: "k1", name: "a" },
+      origin: "stream",
+    });
+  });
+
   it("should skip a streamed set for a locally deleted key", () => {
     const table = newDeleted();
     const subscriber = vi.fn();
@@ -2332,6 +2496,15 @@ describe("mirror", () => {
       expect(table.status("k1")).toBe("tombstoned");
       table.mirrorSet("k1", { key: "k1", name: "b" });
       expect(table.get("k1")).toEqual({ key: "k1", name: "b" });
+    });
+
+    it("should keep a key whose create is in flight", async () => {
+      const table = newHeld();
+      table.hold({ held: () => [], creating: () => ["k1"] });
+      await table.reconcile();
+      await table.retrieve(["k1"], { refresh: true });
+      await table.track(async (since) => table.ingestDeletes(["k1"], since));
+      expect(table.get("k1")).toEqual({ key: "k1", name: "a" });
     });
 
     it("should apply a streamed set to a key a reconcile found missing", async () => {
@@ -2495,6 +2668,18 @@ describe("trim", () => {
     expect(table.get("a")).toEqual({ key: "a", name: "old" });
   });
 
+  it("should forget a dropped entry's stamp with no trim after its fetch", async () => {
+    const table = newTable();
+    let stale = 0;
+    await table.track(async (since) => {
+      stale = since;
+      table.set({ key: "a", name: "new" });
+      table.drop(["a"]);
+    });
+    table.ingest([{ key: "a", name: "old" }], { since: stale });
+    expect(table.get("a")).toEqual({ key: "a", name: "old" });
+  });
+
   it("should forget a dropped entry's stamp once a failed fetch settles", async () => {
     const table = newTable();
     let stale = 0;
@@ -2533,5 +2718,130 @@ describe("trim", () => {
     const table = newTable();
     table.set([doc("a")]);
     expect(table.trim(1)).toEqual([]);
+  });
+});
+
+describe("drop", () => {
+  interface Doc extends record.Keyed<string> {
+    key: string;
+    name: string;
+  }
+  const doc = (key: string): Doc => ({ key, name: key });
+  const newTable = () => new query.Table<string, Doc>({ onError: noopError });
+
+  it("should drop the given entries silently and tell each holder", () => {
+    const table = newTable();
+    table.set([doc("a"), doc("b")]);
+    const subscriber = vi.fn();
+    table.subscribeBatch(subscriber);
+    const drop = vi.fn();
+    table.hold({ held: () => [], drop });
+    const version = table.version();
+    table.drop(["a"]);
+    expect(table.keys()).toEqual(["b"]);
+    expect(table.status("a")).toBe("unknown");
+    expect(subscriber).not.toHaveBeenCalled();
+    expect(table.version()).toBe(version);
+    expect(drop).toHaveBeenCalledWith(new Set(["a"]));
+  });
+
+  it("should skip a key the table does not hold", () => {
+    const table = newTable();
+    table.set([doc("a")]);
+    const drop = vi.fn();
+    table.hold({ held: () => [], drop });
+    table.drop(["a", "missing"]);
+    expect(drop).toHaveBeenCalledWith(new Set(["a"]));
+  });
+
+  it("should not tell the holders when nothing drops", () => {
+    const table = newTable();
+    table.set([doc("a")]);
+    const drop = vi.fn();
+    table.hold({ held: () => [], drop });
+    table.drop(["missing"]);
+    table.drop([]);
+    expect(drop).not.toHaveBeenCalled();
+    expect(table.keys()).toEqual(["a"]);
+  });
+
+  it("should not let an older fetch restore a dropped entry", async () => {
+    const table = newTable();
+    await table.track(async (since) => {
+      table.set({ key: "a", name: "new" });
+      table.drop(["a"]);
+      table.ingest([{ key: "a", name: "old" }], { since });
+    });
+    expect(table.get("a")).toBeUndefined();
+  });
+});
+
+describe("written", () => {
+  interface Doc extends record.Keyed<string> {
+    key: string;
+    name: string;
+  }
+  const doc = (key: string, name = key): Doc => ({ key, name });
+  const held = () => {
+    const table = new query.Table<string, Doc>({ onError: noopError });
+    const written = vi.fn();
+    const release = table.hold({ held: () => [], written });
+    return { table, written, release };
+  };
+
+  it("should tell each holder of a set", () => {
+    const { table, written } = held();
+    table.set("a", doc("a"));
+    table.set([doc("b"), doc("c")]);
+    expect(written.mock.calls).toEqual([["a"], ["b"], ["c"]]);
+  });
+
+  it("should tell each holder of a set that leaves the record as it was", () => {
+    const { table, written } = held();
+    table.set("a", doc("a"));
+    const subscriber = vi.fn();
+    table.subscribeBatch(subscriber);
+    written.mockClear();
+    table.set("a", doc("a"));
+    expect(subscriber).not.toHaveBeenCalled();
+    expect(written).toHaveBeenCalledExactlyOnceWith("a");
+  });
+
+  it("should tell each holder of a stamped write", () => {
+    const { table, written } = held();
+    table.set("a", doc("a"));
+    written.mockClear();
+    table.stampWrite("a");
+    expect(written).toHaveBeenCalledExactlyOnceWith("a");
+  });
+
+  it("should tell each holder of a delete rollback that restores a record", () => {
+    const { table, written } = held();
+    table.set("a", doc("a"));
+    const rollback = table.delete("a");
+    written.mockClear();
+    rollback();
+    expect(table.get("a")).toEqual(doc("a"));
+    expect(written).toHaveBeenCalledExactlyOnceWith("a");
+  });
+
+  it("should not tell the holders of a key the table does not hold", () => {
+    const { table, written } = held();
+    table.stampWrite("missing");
+    table.set("a", () => undefined);
+    expect(written).not.toHaveBeenCalled();
+  });
+
+  it("should not tell a released holder", () => {
+    const { table, written, release } = held();
+    release();
+    table.set("a", doc("a"));
+    expect(written).not.toHaveBeenCalled();
+  });
+
+  it("should not tell the holders of an ingest", () => {
+    const { table, written } = held();
+    table.ingest([doc("a")]);
+    expect(written).not.toHaveBeenCalled();
   });
 });

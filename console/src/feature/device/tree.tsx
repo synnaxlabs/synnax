@@ -7,15 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/feature/device/tree.css";
+import "@/platform/device/Row.css";
 
-import { device, type rack, status, type Synnax } from "@synnaxlabs/client";
+import { device, query, type rack, status, type Synnax } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
+import { Haul } from "@synnaxlabs/lyra/haul";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
-import { Access, Device } from "@synnaxlabs/pluto";
+import { Access, Device, Location, Status } from "@synnaxlabs/pluto";
 
 import { ContextMenuItems, getIcon, getIntegration } from "@/feature/device/make";
 import { ContextMenu } from "@/platform/context-menu";
@@ -39,6 +40,16 @@ const useRename = Tree.createUseRename({
 
 const retrieve: Tree.Retrieve = async (c, key) => await c.devices.retrieve({ key });
 
+/** @returns the make that every selected device shares, once all of them load. */
+const sharedMake = (
+  devices: device.Device[] | undefined,
+  count: number,
+): string | null => {
+  if (devices == null || devices.length !== count) return null;
+  const makes = new Set(devices.map(({ make }) => make));
+  return makes.size === 1 ? devices[0].make : null;
+};
+
 const TreeContextMenu: Tree.ContextMenu = (props) => {
   const {
     selection: { ids, rootID, parentID },
@@ -49,15 +60,17 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   const hasDeletePermission = Access.useDeleteGranted(resourceIDs);
   const singleResource = ids.length === 1;
   const first = Tree.useResource(state, ids[0]);
-  const { data: firstMake } = Device.useResultMake(
-    singleResource ? { key: ids[0].key } : null,
-  );
+  const { data: selected, variant } = Device.useResultMultiple({
+    where: { key: { in: ids.map((id) => id.key) } },
+  });
   const handleDelete = useDelete(props);
   const rename = useRename(props);
   const group = Group.useCreateFromSelection();
   const handleLink = Core.useCopyLinkToClipboard();
-  if (ids.length === 0) return null;
-  const integration = singleResource ? getIntegration(firstMake) : null;
+  // The menu stays empty and hidden until the devices load, so it opens with the items
+  // of their integration instead of growing when they arrive.
+  if (variant === "loading") return null;
+  const integration = getIntegration(sharedMake(selected, ids.length));
   const customMenuItems =
     integration == null ? null : (
       <ContextMenuItems {...props} integration={integration} />
@@ -109,10 +122,10 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
 
 const Content = ({ resource, className, icon: _icon, ...rest }: Tree.ContentProps) => {
   const { itemKey } = rest;
-  const query = { key: resource.id.key };
-  const { data: devStatus } = Device.useResultStatus(query);
-  const { data: make } = Device.useResultMake(query);
-  const { data: location = "" } = Device.useResultLocation(query);
+  const params = { key: resource.id.key };
+  const { data: devStatus } = Device.useResultStatus(params);
+  const { data: make } = Device.useResultMake(params);
+  const { data: location = "" } = Device.useResultLocation(params);
   const integration = getIntegration(make);
   const highlight = Tree.useHighlight();
   return (
@@ -131,14 +144,14 @@ const Content = ({ resource, className, icon: _icon, ...rest }: Tree.ContentProp
         />
         <Tree.MatchGroup id={resource.id} />
         {location !== "" && (
-          <Device.Location
+          <Location.Location
             value={location}
             format={integration?.location}
             className={CSS.B("device-location")}
           />
         )}
       </Flex.Box>
-      <Device.StatusIndicator status={devStatus} />
+      <Status.Indicator status={devStatus} />
     </PTree.Item>
   );
 };
@@ -174,9 +187,24 @@ const children: Tree.Children = ({ client, id }) => [
   ),
 ];
 
+const haulPreview: Tree.HaulPreview = ({ resource, client, count }) => {
+  const cached = client.devices.watch({ key: resource.id.key }).getCached();
+  const integration = getIntegration(query.isLive(cached) ? cached.make : undefined);
+  return (
+    <Haul.Preview
+      icon={getIcon(integration)}
+      name={resource.name}
+      facts={[integration?.title ?? "Device"]}
+      count={count}
+    />
+  );
+};
+
 const TreeItem = Tree.createItem({
   linkable: true,
+  typeName: "Device",
   children,
+  haulPreview,
   ContextMenu: TreeContextMenu,
   Content,
 });

@@ -12,34 +12,24 @@ package cmd
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
-	"charm.land/lipgloss/v2"
+	"github.com/synnaxlabs/oracle/internal/ansi"
 )
 
 var (
-	// Colors
-	purple  = lipgloss.Color("#9D4EDD")
-	pink    = lipgloss.Color("#FF6B9D")
-	cyan    = lipgloss.Color("#00D9FF")
-	green   = lipgloss.Color("#39FF14")
-	yellow  = lipgloss.Color("#FFE66D")
-	orange  = lipgloss.Color("#FF9F1C")
-	red     = lipgloss.Color("#FF4757")
-	dimGray = lipgloss.Color("#6B7280")
-
-	// Styles
-	successStyle = lipgloss.NewStyle().Bold(true).Foreground(green)
-	errorStyle   = lipgloss.NewStyle().Bold(true).Foreground(red)
-	infoStyle    = lipgloss.NewStyle().Foreground(cyan)
-	dimStyle     = lipgloss.NewStyle().Foreground(dimGray)
-	pluginStyle  = lipgloss.NewStyle().Foreground(pink)
-	fileStyle    = lipgloss.NewStyle().Foreground(orange)
-	countStyle   = lipgloss.NewStyle().Bold(true).Foreground(purple)
+	successStyle = ansi.Green.Bold()
+	errorStyle   = ansi.Red.Bold()
+	infoStyle    = ansi.Cyan
+	dimStyle     = ansi.DimGray
+	pluginStyle  = ansi.Pink
+	fileStyle    = ansi.Orange
+	countStyle   = ansi.Purple.Bold()
 )
 
-// Symbols for output
+// Symbols for output.
 const (
 	symbolSuccess = "✓"
 	symbolError   = "✗"
@@ -51,8 +41,8 @@ const (
 )
 
 func printBanner() {
-	banner := lipgloss.NewStyle().Bold(true).Foreground(purple).Render("oracle")
-	spark := lipgloss.NewStyle().Foreground(yellow).Render(symbolSpark)
+	banner := ansi.Purple.Bold().Render("oracle")
+	spark := ansi.Yellow.Render(symbolSpark)
 	fmt.Printf("%s %s\n\n", spark, banner)
 }
 
@@ -82,7 +72,7 @@ func printDim(msg string) {
 
 func printPluginDone(plugin string, fileCount int) {
 	p := pluginStyle.Render(plugin)
-	c := countStyle.Render(fmt.Sprintf("%d", fileCount))
+	c := countStyle.Render(strconv.Itoa(fileCount))
 	word := "file"
 	if fileCount != 1 {
 		word = "files"
@@ -103,7 +93,7 @@ func printFileWritten(plugin, path string) {
 }
 
 func printSchemaCount(count int) {
-	c := countStyle.Render(fmt.Sprintf("%d", count))
+	c := countStyle.Render(strconv.Itoa(count))
 	word := "schema"
 	if count != 1 {
 		word = "schemas"
@@ -120,7 +110,7 @@ func printSyncedCount(written, unchanged int) {
 		)
 		return
 	}
-	w := countStyle.Render(fmt.Sprintf("%d", written))
+	w := countStyle.Render(strconv.Itoa(written))
 	word := "file"
 	if written != 1 {
 		word = "files"
@@ -145,7 +135,7 @@ func printDiagnostics(diagnosticStr string) {
 }
 
 func printFormattingStart(count int) {
-	c := countStyle.Render(fmt.Sprintf("%d", count))
+	c := countStyle.Render(strconv.Itoa(count))
 	word := "schema"
 	if count != 1 {
 		word = "schemas"
@@ -162,7 +152,7 @@ func printFormattingDone(formatted int) {
 		)
 		return
 	}
-	c := countStyle.Render(fmt.Sprintf("%d", formatted))
+	c := countStyle.Render(strconv.Itoa(formatted))
 	word := "file"
 	if formatted != 1 {
 		word = "files"
@@ -270,7 +260,7 @@ func countWord(n int, singular string) string {
 	if n != 1 {
 		noun = singular + "s"
 	}
-	return countStyle.Render(fmt.Sprintf("%d", n)) + " " + noun
+	return countStyle.Render(strconv.Itoa(n)) + " " + noun
 }
 
 // fmtDuration renders a duration in a tight, human-friendly form: ms

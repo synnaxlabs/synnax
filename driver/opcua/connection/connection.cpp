@@ -123,18 +123,18 @@ UA_ByteString byte_string(const std::string &data) {
 /// @brief checks the certificate that the server presents when it opens a secure
 /// channel, and keeps it for server_certificate and the connection error.
 struct Verifier {
-    std::optional<certificate::Certificate> trusted;
+    std::optional<x::x509::Certificate> trusted;
     bool first_certificate_trusted = false;
     bool disabled = false;
     x::telem::NowFunc now;
     std::string client_thumbprint;
-    std::optional<certificate::Certificate> received;
+    std::optional<x::x509::Certificate> received;
     x::errors::Error rejection = x::errors::NIL;
 };
 
 x::errors::Error untrusted_error(
-    const std::optional<certificate::Certificate> &trusted,
-    const certificate::Certificate &received
+    const std::optional<x::x509::Certificate> &trusted,
+    const x::x509::Certificate &received
 ) {
     if (!trusted.has_value())
         return {
@@ -154,7 +154,7 @@ x::errors::Error untrusted_error(
 }
 
 x::errors::Error time_invalid_error(
-    const certificate::Certificate &received,
+    const x::x509::Certificate &received,
     const x::telem::TimeStamp now
 ) {
     return {
@@ -169,11 +169,11 @@ x::errors::Error time_invalid_error(
 
 UA_StatusCode verify_certificate(UA_CertificateGroup *cg, const UA_ByteString *data) {
     auto *v = static_cast<Verifier *>(cg->context);
-    auto [cert, err] = certificate::Certificate::parse(
+    auto [cert, err] = x::x509::Certificate::parse(
         std::string_view(reinterpret_cast<const char *>(data->data), data->length)
     );
     if (err) {
-        v->rejection = {errors::SERVER_CERTIFICATE_UNTRUSTED, err.data};
+        v->rejection = {errors::SERVER_CERTIFICATE_UNTRUSTED, err.data()};
         return UA_STATUSCODE_BADCERTIFICATEINVALID;
     }
     v->received = cert;
@@ -220,9 +220,8 @@ configure_encryption(const Config &cfg, const Security &sec, UA_ClientConfig *co
     config->privateKeyPasswordCallback = priv_key_pass_callback;
     const std::string uri = SECURITY_URI_BASE + cfg.security_policy;
     config->securityPolicyUri = UA_STRING_ALLOC(uri.c_str());
-    const auto &app_uri = id.certificate.application_uri().empty()
-                            ? FALLBACK_APPLICATION_URI
-                            : id.certificate.application_uri();
+    const auto &app_uri = id.certificate.uri().empty() ? FALLBACK_APPLICATION_URI
+                                                       : id.certificate.uri();
     UA_String_clear(&config->clientDescription.applicationUri);
     config->clientDescription.applicationUri = UA_STRING_ALLOC(app_uri.c_str());
 
@@ -305,17 +304,64 @@ x::errors::Error lost(UA_Client *client) {
     return {errors::NO_CONNECTION, "The connection to the server is lost."};
 }
 
+x::errors::Error read_password(
+    Config &cfg,
+    const secret::Reader &reader,
+    const std::optional<synnax::secret::Grant> &grant
+) {
+    if (cfg.password_secret.is_nil()) return x::errors::NIL;
+    auto [values, err] = reader.read({cfg.password_secret}, grant);
+    if (err) return err;
+    cfg.password = std::move(values.at(cfg.password_secret));
+    return x::errors::NIL;
+}
+
+x::errors::Error read_certificates(
+    Config &cfg,
+    const secret::Reader &reader,
+    const std::optional<synnax::secret::Grant> &grant
+) {
+    if (!cfg.server_certificate_item.is_nil()) {
+        auto [pem, err] = reader.read_chain(cfg.server_certificate_item);
+        if (err) return err;
+        auto [cert, parse_err] = x::x509::Certificate::parse(pem);
+        if (parse_err) return parse_err;
+        cfg.server_certificate = std::move(cert);
+    }
+    if (!cfg.login_certificate_item.is_nil()) {
+        auto [login, err] = reader.read_certificate(cfg.login_certificate_item, grant);
+        if (err) return err;
+        auto [id, id_err] = certificate::Identity::parse(login.pem, login.private_key);
+        if (id_err)
+            return x::errors::Error(
+                errors::LOGIN_CERTIFICATE_INVALID,
+                "The login certificate is invalid: " + id_err.data()
+            );
+        cfg.login_identity = std::move(id);
+    }
+    if (!cfg.uses_client_certificate()) return x::errors::NIL;
+    auto [client, err] = reader.read_certificate(cfg.client_certificate_item, grant);
+    if (err) return err;
+    auto [id, id_err] = certificate::Identity::parse(client.pem, client.private_key);
+    if (id_err) return id_err;
+    cfg.client_identity = std::move(id);
+    return x::errors::NIL;
+}
+
 std::pair<Security, x::errors::Error>
 resolve_security(const Config &cfg, certificate::Store &store) {
     Security sec;
     if (!cfg.secured()) return {sec, x::errors::NIL};
-    if (cfg.uses_files()) {
-        auto [id, err] = certificate::Identity::load(
-            cfg.client_cert,
-            cfg.client_private_key
-        );
-        if (err) return {sec, err};
-        sec.identity = std::move(id);
+    if (cfg.uses_client_certificate()) {
+        if (!cfg.client_identity.has_value())
+            return {
+                sec,
+                x::errors::Error(
+                    errors::CLIENT_CERTIFICATE_INVALID,
+                    "The Driver did not read the client certificate."
+                )
+            };
+        sec.identity = cfg.client_identity;
         return {sec, x::errors::NIL};
     }
     auto [id, err] = store.current();
@@ -348,6 +394,14 @@ connect(const Config &cfg, const Security &sec, std::string log_prefix) {
                 config,
                 cfg.username.c_str(),
                 cfg.password.c_str()
+            )))
+            return {nullptr, err};
+    }
+    if (cfg.login_identity.has_value()) {
+        if (const auto err = errors::parse(UA_ClientConfig_setAuthenticationCert(
+                config,
+                byte_string(cfg.login_identity->certificate.der()),
+                byte_string(cfg.login_identity->private_key)
             )))
             return {nullptr, err};
     }
@@ -412,13 +466,13 @@ reconnect(const std::shared_ptr<UA_Client> &client, const std::string &endpoint)
     return connect_client(client.get(), endpoint);
 }
 
-std::optional<certificate::Certificate> server_certificate(UA_Client *client) {
+std::optional<x::x509::Certificate> server_certificate(UA_Client *client) {
     const auto *v = verifier(client);
     if (v == nullptr) return std::nullopt;
     return v->received;
 }
 
-std::optional<certificate::Certificate> trusted_certificate(UA_Client *client) {
+std::optional<x::x509::Certificate> trusted_certificate(UA_Client *client) {
     const auto *v = verifier(client);
     if (v == nullptr) return std::nullopt;
     return v->trusted;

@@ -12,12 +12,10 @@ import "@/platform/multiedit/Sections.css";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Notation, Staleness } from "@synnaxlabs/pluto";
-import { type color, notation, TimeSpan } from "@synnaxlabs/x";
-import { type PropsWithChildren, type ReactElement } from "react";
+import { notation } from "@synnaxlabs/x";
+import type { PropsWithChildren, ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
-import { ColorField } from "@/platform/multiedit/Colors";
-import { type ColorValue } from "@/platform/multiedit/selection";
 
 /**
  * Holds the color controls of several elements. The label column keeps its width as
@@ -29,32 +27,26 @@ export const ColorsSection = ({ children }: PropsWithChildren): ReactElement => 
   </Form.Section>
 );
 
-const checkStalenessTimeout = (span: TimeSpan): string | null =>
-  span.lessThan(TimeSpan.SECOND) ? "Timeout must be 1s or more" : null;
-
-export interface StalenessSectionProps {
-  /** The staleness color of each element that has the field. */
-  colors: ColorValue[];
+export interface StalenessSectionProps extends PropsWithChildren {
+  /** The timeout in nanoseconds. */
   timeout?: number;
-  onColorChange: (value?: color.Color) => void;
   onTimeoutChange: (value: number) => void;
 }
 
-/** Edits the staleness color and timeout of several elements. */
+/** Edits the staleness timeout of several elements, below the fields in children. */
 export const StalenessSection = ({
-  colors,
-  timeout = Staleness.DEFAULT_TIMEOUT,
-  onColorChange,
+  children,
+  timeout,
   onTimeoutChange,
 }: StalenessSectionProps): ReactElement => (
   <Form.Section title="Staleness">
-    <ColorField label="Color" values={colors} onChange={onColorChange} />
+    {children}
     <Input.Item label="Timeout" align="start" padHelpText={false}>
       <Input.TimeSpan
         inline
-        value={Number(TimeSpan.seconds(timeout).valueOf())}
-        onChange={(ns) => onTimeoutChange(new TimeSpan(ns).seconds)}
-        check={checkStalenessTimeout}
+        value={timeout ?? Staleness.DEFAULT_TIMEOUT}
+        onChange={onTimeoutChange}
+        check={Staleness.checkTimeout}
       />
     </Input.Item>
   </Form.Section>

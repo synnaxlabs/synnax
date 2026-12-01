@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package lsp is the Oracle language server. It gives editors diagnostics, hover,
+// completion, semantic tokens, and formatting for schema files.
 package lsp
 
 import (
@@ -193,7 +195,7 @@ func (s *Server) publishDiagnostics(
 	filePath := strings.TrimPrefix(string(docURI), "file://")
 	table := resolution.NewTable()
 	analyzeDiag := analyzer.AnalyzeSeeded(
-		ctx, content, filePath, namespace, noopLoader{}, table,
+		content, filePath, namespace, noopLoader{}, table,
 	)
 	if analyzeDiag != nil {
 		flat := analyzeDiag.Flat()

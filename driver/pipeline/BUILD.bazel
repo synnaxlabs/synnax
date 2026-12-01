@@ -30,6 +30,7 @@ cc_library(
         "//x/cpp/breaker",
         "//x/cpp/errors",
         "//x/cpp/thread",
+        "@abseil-cpp//absl/log",
         "@nlohmann_json//:json",
     ],
 )
@@ -43,6 +44,7 @@ cc_test(
     ],
     deps = [
         "//client/cpp/errors",
+        "//driver/errors",
         "//driver/pipeline",
         "//driver/pipeline/testutil",
         "//x/cpp/defer",

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package lsp implements the Language Server Protocol for Arc. It gives editors
+// diagnostics, completion, hover, formatting, and rename.
 package lsp
 
 import (
@@ -14,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"time"
 
@@ -106,6 +109,11 @@ func (c Config) Override(other Config) Config {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.NewRoot = override.Nil(c.NewRoot, other.NewRoot)
 	c.OnRename = override.Nil(c.OnRename, other.OnRename)
+	c.AllowDashedNames = override.If(
+		c.AllowDashedNames,
+		other.AllowDashedNames,
+		other.AllowDashedNames,
+	)
 	c.OnExternalChange = override.Nil(c.OnExternalChange, other.OnExternalChange)
 	c.RepublishTimeout = override.Numeric(c.RepublishTimeout, other.RepublishTimeout)
 	c.DebounceDelay = override.Numeric(c.DebounceDelay, other.DebounceDelay)
@@ -120,12 +128,30 @@ func (c Config) Validate() error {
 	return v.Error()
 }
 
-const translateSource = "arc-analyzer"
+const (
+	translateSource = "arc-analyzer"
+	// errorsPage is the docs page with an entry for each diagnostic code.
+	errorsPage = "https://docs.synnaxlabs.com/reference/control/arc/reference/errors"
+)
+
+// translateDiagnostics converts diags to protocol diagnostics. Each one with a code
+// links to the entry of its code on the errors page.
+func translateDiagnostics(diags diagnostics.Diagnostics) []protocol.Diagnostic {
+	translated := lsp.TranslateDiagnostics(diags, translateSource)
+	for i, d := range diags {
+		if d.Code != "" {
+			translated[i].CodeDescription.Href = uri.URI(
+				errorsPage + "#" + strings.ToLower(string(d.Code)),
+			)
+		}
+	}
+	return translated
+}
 
 // ErrAnalysisPanic is returned by a request whose analysis panics.
 var ErrAnalysisPanic = errors.New("internal error while analyzing the program")
 
-// Server implements the Language Server Protocol for arc
+// Server implements the Language Server Protocol for arc.
 type Server struct {
 	protocol.UnimplementedServer
 	capabilities             protocol.ServerCapabilities
@@ -141,7 +167,7 @@ type Server struct {
 
 var _ protocol.Server = (*Server)(nil)
 
-// New creates a new LSP server
+// New creates a new LSP server.
 func New(cfgs ...Config) (*Server, error) {
 	cfg, err := config.New(defaultConfig, cfgs...)
 	if err != nil {
@@ -185,7 +211,35 @@ func New(cfgs ...Config) (*Server, error) {
 	}, nil
 }
 
-// SetClient sets the LSP client for sending notifications
+func (s *Server) parserConfig() parser.Config {
+	return parser.Config{AllowDashedNames: s.cfg.AllowDashedNames}
+}
+
+// wordChars marks the bytes of line that belong to a word. With dashed names on, a '-'
+// joins a name, as in the lexer, unless it starts "->" or "-=". A run of only digits
+// lexes as a number, so a '-' after it is a minus.
+func (s *Server) wordChars(line string) []bool {
+	marks := lsp.DefaultWordChars(line)
+	if !s.cfg.AllowDashedNames {
+		return marks
+	}
+	inName := false
+	for i := range len(line) {
+		c := line[i]
+		switch {
+		case marks[i]:
+			inName = inName || c < '0' || c > '9'
+		case c == '-' && inName &&
+			(i+1 == len(line) || (line[i+1] != '>' && line[i+1] != '=')):
+			marks[i] = true
+		default:
+			inName = false
+		}
+	}
+	return marks
+}
+
+// SetClient sets the LSP client for sending notifications.
 func (s *Server) SetClient(client protocol.Client) {
 	s.client = client
 	if s.cfg.OnExternalChange != nil {
@@ -227,7 +281,7 @@ func (s *Server) getDocument(docURI uri.URI) (*document, bool) {
 	return &snapshot, true
 }
 
-// Initialize handles the initialize request
+// Initialize handles the initialize request.
 func (s *Server) Initialize(
 	_ context.Context,
 	params *protocol.InitializeParams,
@@ -242,7 +296,7 @@ func (s *Server) Initialize(
 	}, nil
 }
 
-// Initialized handles the initialized notification
+// Initialized handles the initialized notification.
 func (s *Server) Initialized(context.Context, *protocol.InitializedParams) error {
 	s.cfg.L.Debug("Arc LSP initialized")
 	return nil
@@ -289,7 +343,7 @@ func (s *Server) Shutdown(context.Context) error {
 	return nil
 }
 
-// DidOpen handles opening a document
+// DidOpen handles opening a document.
 func (s *Server) DidOpen(
 	ctx context.Context,
 	params *protocol.DidOpenTextDocumentParams,
@@ -302,12 +356,14 @@ func (s *Server) DidOpen(
 		zap.Bool("hasMetadata", metadata != nil),
 		zap.Bool("isBlock", metadata != nil && metadata.isFunctionBlock))
 	doc := &document{
-		URI:      docURI,
-		Version:  params.TextDocument.Version,
-		Content:  params.TextDocument.Text,
-		metadata: metadata,
+		URI:       docURI,
+		Version:   params.TextDocument.Version,
+		Content:   params.TextDocument.Text,
+		metadata:  metadata,
+		wordChars: s.wordChars,
 	}
-	deb, err := debounce.New(debounce.Config{
+	// ctx ends when DidOpen returns, but analysis runs until the document closes.
+	deb, err := debounce.New(context.WithoutCancel(ctx), debounce.Config{
 		Delay:    s.cfg.DebounceDelay,
 		MaxDelay: s.cfg.MaxDebounceDelay,
 		Callback: func(ctx context.Context) { s.runAnalysis(ctx, doc, docURI) },
@@ -325,7 +381,7 @@ func (s *Server) DidOpen(
 	return nil
 }
 
-// DidChange handles document changes
+// DidChange handles document changes.
 func (s *Server) DidChange(
 	_ context.Context,
 	params *protocol.DidChangeTextDocumentParams,
@@ -371,7 +427,7 @@ func (s *Server) DidSave(
 	return nil
 }
 
-// DidClose handles closing a document
+// DidClose handles closing a document.
 func (s *Server) DidClose(
 	ctx context.Context,
 	params *protocol.DidCloseTextDocumentParams,
@@ -487,41 +543,55 @@ func (s *Server) analyze(
 			Severity: protocol.DiagnosticSeverityError,
 			Message:  err.Error(),
 		}}
-		pDiagnostics = lsp.TranslateDiagnostics(docDiag, translateSource)
+		pDiagnostics = translateDiagnostics(docDiag)
 	})
 	s.cfg.L.Debug("analyzing program")
-	cfg := parser.Config{AllowDashedNames: s.cfg.AllowDashedNames}
-
+	cfg := s.parserConfig()
 	if meta.isFunctionBlock {
-		wrappedContent := fmt.Sprintf("{%s}", content)
-		t, err := parser.ParseBlock(wrappedContent, cfg)
-		if err != nil {
-			pDiagnostics = lsp.TranslateDiagnostics(*err, translateSource)
-		} else {
-			aCtx := acontext.NewRoot(ctx, t, s.cfg.NewRoot()).WithConfig(cfg)
-			statement.AnalyzeFunctionBody(aCtx)
-			docIR = ir.IR{Symbols: aCtx.Scope}
-			docDiag = *aCtx.Diagnostics
-			pDiagnostics = lsp.TranslateDiagnostics(docDiag, translateSource)
-		}
-	} else {
-		t, diag := text.Parse(text.Text{Raw: content}, cfg)
-		if diag != nil {
-			pDiagnostics = lsp.TranslateDiagnostics(*diag, translateSource)
-		} else {
-			analyze := text.Analyze
-			if meta.isModule {
-				analyze = text.AnalyzeModule
-			}
-			analyzedIR, analysisDiag := analyze(ctx, t, s.cfg.NewRoot(), cfg)
-			docIR = analyzedIR
-			if analysisDiag != nil {
-				docDiag = *analysisDiag
-				pDiagnostics = lsp.TranslateDiagnostics(docDiag, translateSource)
-			}
-		}
+		return s.analyzeFunctionBlock(ctx, content, cfg)
 	}
-	return pDiagnostics, docIR, docDiag
+	return s.analyzeProgram(ctx, content, meta.isModule, cfg)
+}
+
+// analyzeFunctionBlock analyzes content as the body of a function block.
+func (s *Server) analyzeFunctionBlock(
+	ctx context.Context,
+	content string,
+	cfg parser.Config,
+) ([]protocol.Diagnostic, ir.IR, diagnostics.Diagnostics) {
+	t, err := parser.ParseBlock(fmt.Sprintf("{%s}", content), cfg)
+	if err != nil {
+		docDiag := unwrapDiagnostics(*err)
+		return translateDiagnostics(docDiag), ir.IR{}, nil
+	}
+	aCtx := acontext.NewRoot(ctx, t, s.cfg.NewRoot()).WithConfig(cfg)
+	statement.AnalyzeFunctionBody(aCtx)
+	docDiag := unwrapDiagnostics(*aCtx.Diagnostics)
+	pDiagnostics := translateDiagnostics(docDiag)
+	return pDiagnostics, ir.IR{Symbols: aCtx.Scope}, docDiag
+}
+
+// analyzeProgram analyzes content as a program, or as a module when module is true.
+func (s *Server) analyzeProgram(
+	ctx context.Context,
+	content string,
+	module bool,
+	cfg parser.Config,
+) ([]protocol.Diagnostic, ir.IR, diagnostics.Diagnostics) {
+	t, diag := text.Parse(text.Text{Raw: content}, cfg)
+	if diag != nil {
+		return translateDiagnostics(*diag), ir.IR{}, nil
+	}
+	analyze := text.Analyze
+	if module {
+		analyze = text.AnalyzeModule
+	}
+	docIR, analysisDiag := analyze(ctx, t, s.cfg.NewRoot(), cfg)
+	if analysisDiag == nil {
+		return nil, docIR, nil
+	}
+	pDiagnostics := translateDiagnostics(*analysisDiag)
+	return pDiagnostics, docIR, *analysisDiag
 }
 
 // publishDiagnostics synchronously parses and publishes diagnostics. Used for DidOpen,

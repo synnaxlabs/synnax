@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type patch } from "@synnaxlabs/x";
-import { type Draft } from "immer";
+import type { patch } from "@synnaxlabs/x";
+import type { Draft } from "immer";
 import { z } from "zod";
 
 import { actions } from "@/actions";
@@ -18,7 +18,7 @@ import {
   type HandlerResult,
   type Handlers,
 } from "@/secret/actions.gen";
-import { type Secret } from "@/secret/types.gen";
+import type { Secret } from "@/secret/types.gen";
 
 // The fields that path actions edit, checked for shape only. The Core validates them.
 const documentZ = z.object({ name: z.string() });
@@ -28,6 +28,12 @@ const applyPath = (state: Draft<Secret>, action: patch.Action): HandlerResult =>
 
 const handlers: Handlers = {
   create: (state, { secret }) => actions.replace(state, secret),
+  // The cache holds no value, and the Core echoes value_changed in place of this.
+  replaceValue: () => actions.NO_OP_RESULT,
+  valueChanged: (state, { updated }) => {
+    state.updated = updated;
+    return { inverse: [], targets: [String(state.key)] };
+  },
   ...actions.createPathHandlers(applyPath),
 };
 

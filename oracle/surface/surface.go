@@ -28,14 +28,17 @@ func Write(w io.Writer, table *resolution.Table) error {
 	slices.SortFunc(types, func(a, b resolution.Type) int {
 		return strings.Compare(a.QualifiedName, b.QualifiedName)
 	})
-	var lines []string
+	var b strings.Builder
 	for _, t := range types {
-		lines = append(lines, typeLines(t)...)
+		for _, line := range typeLines(t) {
+			b.WriteString(line)
+			b.WriteByte('\n')
+		}
 	}
-	if len(lines) == 0 {
+	if b.Len() == 0 {
 		return nil
 	}
-	_, err := io.WriteString(w, strings.Join(lines, "\n")+"\n")
+	_, err := io.WriteString(w, b.String())
 	return err
 }
 
@@ -54,7 +57,14 @@ func typeLines(t resolution.Type) []string {
 		lines = append(lines, fieldLines(qn+".", f.Fields)...)
 		return append(lines, actionLines(qn, f.Actions)...)
 	case resolution.EnumForm:
-		lines := []string{qn + " enum" + refs(" extends ", f.Extends)}
+		header := qn + " enum"
+		if f.Narrows() {
+			header += " of " + ref(f.Superset)
+			if f.Exclusion {
+				header += " omit"
+			}
+		}
+		lines := []string{header + refs(" extends ", f.Extends)}
 		for _, v := range f.Values {
 			lines = append(lines, fmt.Sprintf("%s.%s = %v", qn, v.Name, quote(v.Value)))
 		}

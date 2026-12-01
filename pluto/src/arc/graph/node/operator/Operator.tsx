@@ -11,7 +11,7 @@ import "@/arc/graph/node/operator/Operator.css";
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
-import { type FC } from "react";
+import type { FC } from "react";
 
 import { Minimal } from "@/arc/graph/node/Base";
 import { CSS } from "@/css";
@@ -32,12 +32,7 @@ const createOperator = (
       centerSources
       centerSinks={single}
     >
-      <Text.Text
-        level="h4"
-        variant="code"
-        color={10}
-        className={CSS.BE("arc", "operator-label")}
-      >
+      <Text.Text level="h4" color={10} className={CSS.BE("arc", "operator-label")}>
         {operator}
       </Text.Text>
     </Minimal>

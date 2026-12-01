@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { createSlice } from "@reduxjs/toolkit";
-import { type Drift } from "@synnaxlabs/drift";
+import type { Drift } from "@synnaxlabs/drift";
 import z from "zod";
 
 import { Window } from "@/session/window";
@@ -25,11 +25,21 @@ const bottomStateZ = baseStateZ
   .prefault({});
 export interface BottomState extends z.infer<typeof bottomStateZ> {}
 
-const settingsStateZ = z.object({ section: z.string().optional() }).prefault({});
+const pageStateZ = z
+  .object({ section: z.string().optional(), item: z.string().optional() })
+  .prefault({});
 
 const windowStateZ = z
-  .object({ left: leftStateZ, bottom: bottomStateZ, settings: settingsStateZ })
+  .object({
+    left: leftStateZ,
+    bottom: bottomStateZ,
+    settings: pageStateZ,
+    library: pageStateZ,
+  })
   .prefault({});
+
+/** A tab that shows a list of sections: Settings or the Library. */
+export type Page = "settings" | "library";
 
 export const ZERO_WINDOW_STATE = windowStateZ.parse({});
 
@@ -56,8 +66,11 @@ export interface ResizePayload extends Window.OptionalKeyParams {
   size: number;
 }
 
-export interface SettingsSectionPayload extends Window.OptionalKeyParams {
+export interface SectionPayload extends Window.OptionalKeyParams {
+  page: Page;
   section: string;
+  /** The key of an item for the section to select and show. */
+  item?: string;
 }
 
 const withKey = Window.createWithKeyHandler(windowStateZ);
@@ -154,9 +167,10 @@ const { actions, reducer } = createSlice({
       bottom.visible = false;
       bottom.hover = false;
     }),
-    selectSettingsSection: withKey<SettingsSectionPayload, SliceState>(
-      ({ settings }, { payload: { section } }) => {
-        settings.section = section;
+    selectSection: withKey<SectionPayload, SliceState>(
+      (state, { payload: { page, section, item } }) => {
+        state[page].section = section;
+        state[page].item = item;
       },
     ),
   },
@@ -179,7 +193,7 @@ export const {
   resizeBottom,
   collapseBottom,
   hideAll,
-  selectSettingsSection,
+  selectSection,
 } = actions;
 
 export { reducer };
@@ -203,6 +217,6 @@ export const MIDDLEWARE = [
     resizeBottom,
     collapseBottom,
     hideAll,
-    selectSettingsSection,
+    selectSection,
   ]),
 ];

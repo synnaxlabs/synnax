@@ -25,20 +25,29 @@ Outputs:
 --recipient, with report, keeps the report private on a public repository: it writes
 only the report encrypted to the GPG public key file KEY, as the `report` step output.
 The agent gets no GitHub token, and its stderr, CLI state, and output files are
-discarded.
+discarded. It uses the agent's login in place.
 
 The last stdout line is the PR URL for pr and comment, and is also written as `pr-url`
 to $GITHUB_OUTPUT when it is set. --dry-run runs the agent but pushes, comments, and
 opens nothing.
 
+When Claude Code stops at the usage limit of its login, the wrapper writes the reset
+time, in Unix seconds, as the `limited-until` step output and exits with LIMITED. When
+Claude rejects the token of its login, the wrapper writes the time the agent started, in
+Unix seconds, as the `login-broken` step output and exits with REJECTED.
+
 Environment: AGENT_DEFAULT picks the agent when --agent is absent. GH_TOKEN is the
 GitHub App installation token for `gh` and for Git pushes. AGENT_GIT_NAME and
-AGENT_GIT_EMAIL are the bot identity for commits. CLAUDE_CODE_OAUTH_TOKEN or a Codex
+AGENT_GIT_EMAIL are the bot identity for commits. BLOB_READ_WRITE_TOKEN stores
+screenshots in Vercel Blob, at VERCEL_BLOB_API_URL when set. A Claude Code or Codex
 login authenticates the CLI. pr and comment need a clean checkout.
 """
 
 import argparse
 import base64
+import hashlib
+import json
+import mimetypes
 import os
 import re
 import secrets
@@ -47,18 +56,25 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.error
 import urllib.parse
-from collections.abc import Sequence
+import urllib.request
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 AGENTS = ("claude", "codex")
 OUTPUTS = ("pr", "comment", "report")
 BASE = "main"
-ASSETS_BRANCH = "agent-assets"
+BLOB_API = "https://vercel.com/api/blob"
+BLOB_API_VERSION = "13"
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 TEMPLATE = Path(".github/pull_request_template.md")
 LINEAR_URL = "https://linear.app/synnax/issue/"
+LIMITED = 75
+REJECTED = 77
 # Claude Code otherwise appends a co-author trailer, which the repository rules forbid.
 CLAUDE_SETTINGS = '{"attribution":{"commit":"","pr":""}}'
 
@@ -150,11 +166,11 @@ def default_title(prompt: str) -> str:
 
 
 def skill_prompt(prompt: str, *, root: Path) -> str:
-    """Spells out a slash skill for Codex, which does not read `.claude/skills`."""
-    m = re.fullmatch(r"/([\w-]+)(?:\s+(.*))?", prompt, flags=re.S)
+    """Spells out a slash skill for Codex as an instruction to follow its `SKILL.md`."""
+    m = re.fullmatch(r"/([\w-]+)(?:\s+(.*))?", prompt, flags=re.DOTALL)
     if m is None:
         return prompt
-    skill = Path(".claude/skills") / m[1] / "SKILL.md"
+    skill = Path(".agents/skills") / m[1] / "SKILL.md"
     if not (root / skill).is_file():
         return prompt
     args = f" Arguments: {m[2]}" if m[2] else ""
@@ -196,7 +212,8 @@ def instructions(opts: Options, *, out: Path) -> str:
 
 def agent_command(opts: Options, *, prompt: str, out: Path) -> list[str]:
     if opts.agent == "claude":
-        cmd = [opts.bin or "claude", "-p", "--output-format", "text"]
+        cmd = [opts.bin or "claude", "-p", "--output-format", "stream-json"]
+        cmd += ["--verbose"]
         cmd += ["--dangerously-skip-permissions", "--settings", CLAUDE_SETTINGS]
         if opts.max_turns is not None:
             cmd += ["--max-turns", str(opts.max_turns)]
@@ -206,7 +223,6 @@ def agent_command(opts: Options, *, prompt: str, out: Path) -> list[str]:
             "exec",
             "--dangerously-bypass-approvals-and-sandbox",
         ]
-        cmd += ["-c", 'project_doc_fallback_filenames=["CLAUDE.md"]']
         cmd += ["--output-last-message", str(out / "last-message.md")]
     if opts.model:
         cmd += ["--model", opts.model]
@@ -216,7 +232,7 @@ def agent_command(opts: Options, *, prompt: str, out: Path) -> list[str]:
 def render_body(
     template: str, *, issue: str, description: str, labels: list[str]
 ) -> str:
-    body = re.sub(r"<!--.*?-->\n?", "", template, flags=re.S)
+    body = re.sub(r"<!--.*?-->\n?", "", template, flags=re.DOTALL)
     link = f"[{issue}]({LINEAR_URL}{issue})" if issue else "None"
     body = body.replace("[SY-####](<>)", link)
     body = body.replace("## Description\n", f"## Description\n\n{description}\n", 1)
@@ -225,13 +241,9 @@ def render_body(
     return re.sub(r"\n{3,}", "\n\n", body).strip() + "\n"
 
 
-def stored_names(paths: list[Path]) -> list[str]:
-    """Names images uniquely, since two paths can share a base name."""
-    return [f"{i + 1}-{re.sub(r'[^\w.-]', '_', p.name)}" for i, p in enumerate(paths)]
-
-
-def image_markdown(urls: dict[str, str]) -> str:
-    return "\n\n".join(f"![{name}]({url})" for name, url in urls.items())
+def image_markdown(paths: list[Path], urls: list[str]) -> str:
+    pairs = zip(paths, urls, strict=True)
+    return "\n\n".join(f"![{path.name}]({url})" for path, url in pairs)
 
 
 def read(path: Path) -> str:
@@ -254,15 +266,12 @@ class Runner:
         )
         return done.stdout.strip()
 
-    def ok(self, cmd: list[str]) -> bool:
-        return subprocess.run(cmd, env=self.env, capture_output=True).returncode == 0
-
 
 def run_agent(
     cmd: list[str], *, env: dict[str, str], seconds: float, quiet: bool = False
-) -> str:
-    """Runs the agent in its own process group and returns its stdout. quiet discards
-    its stderr.
+) -> tuple[int, str]:
+    """Runs the agent in its own process group and returns its exit code and stdout.
+    quiet discards its stderr.
 
     On a timeout or an interrupt, kills the whole group, so no build or server it
     started outlives it.
@@ -284,23 +293,110 @@ def run_agent(
             os.killpg(proc.pid, signal.SIGKILL)
         proc.communicate()
         raise
-    if proc.returncode != 0:
-        raise subprocess.CalledProcessError(proc.returncode, cmd[:1])
-    return stdout
+    return proc.returncode, stdout
+
+
+class UsageLimit(Exception):
+    """The agent stopped at the usage limit of its login, which resets at until, in
+    Unix seconds."""
+
+    def __init__(self, until: int) -> None:
+        super().__init__(f"usage limit until {until}")
+        self.until = until
+
+
+class LoginRejected(Exception):
+    """Claude rejected the token of the agent's login: it was revoked, expired, or is
+    invalid. The agent started at started, in Unix seconds."""
+
+    def __init__(self, message: str, *, started: int) -> None:
+        super().__init__(message)
+        self.started = started
+
+
+def refusal(events: Iterable[dict[str, Any]]) -> tuple[int | None, bool]:
+    """Returns the reset time of the usage limit that rejected a Claude Code
+    stream-json run, if any, and whether Claude rejected the token of its login."""
+    until, rejected = None, False
+    for event in events:
+        if event["type"] == "rate_limit_event":
+            info = event["rate_limit_info"]
+            until = info.get("resetsAt") if info["status"] == "rejected" else None
+        elif event["type"] == "assistant":
+            rejected |= event.get("error") == "authentication_failed"
+    return until, rejected
+
+
+def claude_result(stream: str) -> tuple[str, bool, int | None, bool]:
+    """Returns the final message of a Claude Code stream-json run, whether the run
+    failed, and its refusal."""
+    events = [json.loads(line) for line in stream.splitlines()]
+    message, failed = "", True
+    for event in events:
+        if event["type"] == "result":
+            message, failed = event.get("result", ""), event["is_error"]
+    return message, failed, *refusal(events)
+
+
+def run_cli(
+    opts: Options, cmd: list[str], *, env: dict[str, str], quiet: bool = False
+) -> str:
+    """Runs the agent CLI and returns its final message on stdout.
+
+    Raises UsageLimit when Claude Code fails at a usage limit, LoginRejected when
+    Claude rejects its token, and CalledProcessError on any other failure.
+    """
+    started = int(time.time())
+    code, stdout = run_agent(
+        cmd, env=env, seconds=opts.timeout_minutes * 60, quiet=quiet
+    )
+    if opts.agent != "claude":
+        if code != 0:
+            raise subprocess.CalledProcessError(code, cmd[:1])
+        return stdout
+    message, failed, until, rejected = claude_result(stdout)
+    if failed and until is not None:
+        raise UsageLimit(until)
+    if failed and rejected:
+        raise LoginRejected(message, started=started)
+    if code != 0 or failed:
+        raise subprocess.CalledProcessError(code, cmd[:1], output=message)
+    return message
 
 
 def private_env(env: dict[str, str], *, out: Path) -> dict[str, str]:
-    """Returns env with no GitHub token or step output files, and with the CLI state
-    of the agent in out, so no later job on the runner can read the session."""
-    codex = out / "codex"
+    """Returns env with no GitHub or Blob token or step output files, and with the CLI
+    state of the agent in out, so no later job on the runner can read the session. Both
+    CLIs use the seat's login in place, so a refresh by any job on the seat reaches
+    all."""
+    claude, codex = out / "claude", out / "codex"
+    claude.mkdir()
     codex.mkdir()
-    home = Path(env.get("CODEX_HOME") or Path.home() / ".codex")
-    for name in ("auth.json", "config.toml"):
-        if (home / name).is_file():
-            shutil.copy(home / name, codex / name)
-    hidden = {"GH_TOKEN", "GITHUB_TOKEN", "GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY"}
+    # Codex writes a refresh to the target of a linked login, under a lock beside it.
+    seat_codex = Path(env.get("CODEX_HOME") or Path.home() / ".codex")
+    if (seat_codex / "auth.json").is_file():
+        (codex / "auth.json").symlink_to(seat_codex / "auth.json")
+    if (seat_codex / "config.toml").is_file():
+        shutil.copy(seat_codex / "config.toml", codex / "config.toml")
+    # Claude Code keeps its login, and the lock that guards a refresh, in this store.
+    store = "CLAUDE_SECURESTORAGE_CONFIG_DIR"
+    seat_claude = (
+        env.get(store, env.get("CLAUDE_CONFIG_DIR")) or Path.home() / ".claude"
+    )
+    hidden = {
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+        "BLOB_READ_WRITE_TOKEN",
+        "GITHUB_OUTPUT",
+        "GITHUB_STEP_SUMMARY",
+    }
     kept = {k: v for k, v in env.items() if k not in hidden}
-    return {**kept, "CLAUDE_CONFIG_DIR": str(out / "claude"), "CODEX_HOME": str(codex)}
+    return {
+        **kept,
+        "CLAUDE_CONFIG_DIR": str(claude),
+        store: str(seat_claude),
+        "CODEX_HOME": str(codex),
+    }
 
 
 def encrypt(text: str, *, recipient: Path) -> str:
@@ -314,37 +410,54 @@ def encrypt(text: str, *, recipient: Path) -> str:
     return done.stdout
 
 
-def upload_images(
-    r: Runner, *, repo: str, prefix: str, paths: list[Path]
-) -> dict[str, str]:
-    """Commits images to the orphan assets branch and returns raw URLs by stored name.
+def upload(
+    paths: list[Path], *, prefix: str, token: str, api: str, backoff: float = 1
+) -> list[str]:
+    """Stores paths as public Vercel Blob objects under prefix and returns their URLs.
 
-    Uses a private index, so the working tree and the current branch stay untouched.
+    Names each object by the SHA-256 of its content, so a rerun rewrites the same bytes.
+    Retries a 5xx reply or a network error three times, after backoff seconds and then
+    double that each time. Raises HTTPError when the Blob API rejects an upload, and
+    URLError or TimeoutError when it stays unreachable.
     """
-    if not paths:
-        return {}
-    for _ in range(3):
-        index = Path(tempfile.mkdtemp()) / "index"
-        env = {**r.env, "GIT_INDEX_FILE": str(index)}
-        g = Runner(dry_run=r.dry_run, env=env)
-        ref = f"refs/heads/{ASSETS_BRANCH}"
-        parent: list[str] = []
-        if g.ok(["git", "ls-remote", "--exit-code", "origin", ref]):
-            g.run(["git", "fetch", "--quiet", "origin", ref])
-            g.run(["git", "read-tree", "FETCH_HEAD"])
-            parent = ["-p", "FETCH_HEAD"]
-        names = stored_names(paths)
-        for path, name in zip(paths, names, strict=True):
-            blob = g.run(["git", "hash-object", "-w", str(path)])
-            info = f"100644,{blob},{prefix}/{name}"
-            g.run(["git", "update-index", "--add", "--cacheinfo", info])
-        tree = g.run(["git", "write-tree"])
-        msg = f"Add images for {prefix}"
-        commit = g.run(["git", "commit-tree", tree, *parent, "-m", msg])
-        if r.dry_run or g.ok(["git", "push", "origin", f"{commit}:{ref}"]):
-            base = f"https://raw.githubusercontent.com/{repo}/{commit}/{prefix}"
-            return {n: f"{base}/{urllib.parse.quote(n)}" for n in names}
-    raise RuntimeError(f"failed to push images to {ASSETS_BRANCH} three times")
+    urls = []
+    for path in paths:
+        data = path.read_bytes()
+        name = f"{prefix}/{hashlib.sha256(data).hexdigest()}{path.suffix.lower()}"
+        kind = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        req = urllib.request.Request(
+            f"{api}/?{urllib.parse.urlencode({'pathname': name})}",
+            data=data,
+            method="PUT",
+            headers={
+                "authorization": f"Bearer {token}",
+                "x-api-version": BLOB_API_VERSION,
+                "x-vercel-blob-access": "public",
+                "x-content-type": kind,
+                "x-add-random-suffix": "0",
+                "x-allow-overwrite": "1",
+            },
+        )
+        urls.append(_put(req, backoff=backoff))
+    return urls
+
+
+def _put(req: urllib.request.Request, *, backoff: float, attempts: int = 4) -> str:
+    for attempt in range(attempts - 1):
+        try:
+            return _send(req)
+        except urllib.error.HTTPError as e:
+            if e.code < 500:
+                raise
+        except (urllib.error.URLError, TimeoutError):
+            pass
+        time.sleep(backoff * 2**attempt)
+    return _send(req)
+
+
+def _send(req: urllib.request.Request) -> str:
+    with urllib.request.urlopen(req, timeout=60) as res:
+        return str(json.load(res)["url"])
 
 
 def find_images(opts: Options, *, out: Path) -> list[Path]:
@@ -396,6 +509,19 @@ def git_auth(env: dict[str, str]) -> dict[str, str]:
 
 
 def main(argv: Sequence[str]) -> int:
+    try:
+        return deliver(argv)
+    except UsageLimit as e:
+        write_output(dict(os.environ), name="limited-until", value=str(e.until))
+        print(f"The agent reached the usage limit of its login: {e}", file=sys.stderr)
+        return LIMITED
+    except LoginRejected as e:
+        write_output(dict(os.environ), name="login-broken", value=str(e.started))
+        print(f"Claude rejected the token of the agent's login: {e}", file=sys.stderr)
+        return REJECTED
+
+
+def deliver(argv: Sequence[str]) -> int:
     env = git_identity(dict(os.environ))
     opts = parse(argv, env=env)
     pushes = opts.output != "report"
@@ -404,6 +530,8 @@ def main(argv: Sequence[str]) -> int:
             sys.exit("AGENT_GIT_NAME and AGENT_GIT_EMAIL must name the bot identity")
         if not env.get("GH_TOKEN"):
             sys.exit("GH_TOKEN must hold the GitHub App installation token")
+        if not env.get("BLOB_READ_WRITE_TOKEN"):
+            sys.exit("BLOB_READ_WRITE_TOKEN must hold the Vercel Blob read-write token")
     root = Path(
         subprocess.check_output(
             ["git", "rev-parse", "--show-toplevel"], text=True
@@ -449,10 +577,8 @@ def main(argv: Sequence[str]) -> int:
     cmd = agent_command(opts, prompt=prompt, out=out)
     if opts.recipient is not None:
         try:
-            env_private = {**private_env(env, out=out), "AGENT_OUT_DIR": str(out)}
-            stdout = run_agent(
-                cmd, env=env_private, seconds=opts.timeout_minutes * 60, quiet=True
-            )
+            agent_env = {**private_env(env, out=out), "AGENT_OUT_DIR": str(out)}
+            stdout = run_cli(opts, cmd, env=agent_env, quiet=True)
             message = read(out / "last-message.md") or stdout.strip()
             write_output(
                 env, name="report", value=encrypt(message, recipient=opts.recipient)
@@ -464,7 +590,7 @@ def main(argv: Sequence[str]) -> int:
     report = opts.output == "report" and not opts.dry_run
     agent_env = git_auth(env) if report else env
     agent_env = {**agent_env, "AGENT_OUT_DIR": str(out)}
-    stdout = run_agent(cmd, env=agent_env, seconds=opts.timeout_minutes * 60)
+    stdout = run_cli(opts, cmd, env=agent_env)
     message = read(out / "last-message.md") or stdout.strip()
 
     images = find_images(opts, out=out)
@@ -475,9 +601,6 @@ def main(argv: Sequence[str]) -> int:
         print(message)
         return 0
 
-    prefix = head.replace("/", "-") if head else f"run-{secrets.token_hex(4)}"
-    urls = upload_images(r, repo=repo, prefix=prefix, paths=images)
-    pictures = image_markdown(urls)
     footer = f"Agent: {opts.agent}. [Run]({run_url(env)})." if run_url(env) else ""
 
     if opts.output != "report":
@@ -491,6 +614,14 @@ def main(argv: Sequence[str]) -> int:
             return 0
         if changed:
             r.run(["git", "push", "origin", f"HEAD:refs/heads/{head}"], writes=True)
+
+    if opts.dry_run:
+        urls = [path.as_uri() for path in images]
+    else:
+        api = env.get("VERCEL_BLOB_API_URL", BLOB_API)
+        token = env["BLOB_READ_WRITE_TOKEN"]
+        urls = upload(images, prefix="agent", token=token, api=api)
+    pictures = image_markdown(images, urls)
 
     if opts.pr is not None:
         body = "\n\n".join(p for p in (message, pictures, footer) if p)

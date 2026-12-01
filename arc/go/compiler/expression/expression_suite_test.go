@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -192,7 +193,7 @@ func expectSeriesExpression(
 	Expect(bytecode).To(MatchOpcodes(expectedOpcodes...))
 }
 
-// seriesSymbol creates a symbol for a series variable
+// seriesSymbol creates a symbol for a series variable.
 func seriesSymbol(name string, elemType types.Type, id int) symbol.Symbol {
 	return symbol.Symbol{
 		Name: name,
@@ -276,6 +277,7 @@ func expectSeriesLiteralWithHint(
 
 func TestExpression(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Compiler Expression Suite", SuiteConfig())
 }
 

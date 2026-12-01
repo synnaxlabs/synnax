@@ -28,17 +28,17 @@ type Translator[I, O freighter.Payload] interface {
 // A server needs one only for its responses.
 type ForwardTranslator[I, O freighter.Payload] interface {
 	// Forward translates the given input into a transportable output.
-	Forward(context.Context, I) (O, error)
+	Forward(ctx context.Context, in I) (O, error)
 }
 
 // BackwardTranslator translates transportable payloads into application internal
 // ones. A server needs one only for its requests.
 type BackwardTranslator[I, O freighter.Payload] interface {
 	// Backward translates the given output into an application internal input.
-	Backward(context.Context, O) (I, error)
+	Backward(ctx context.Context, out O) (I, error)
 }
 
-// EmptyTranslator is a translator for an empty GRPC request.
+// EmptyTranslator is a translator for an empty gRPC request.
 type EmptyTranslator struct{}
 
 var _ Translator[struct{}, *emptypb.Empty] = EmptyTranslator{}
@@ -51,4 +51,13 @@ func (EmptyTranslator) Forward(context.Context, struct{}) (*emptypb.Empty, error
 // Backward implements Translator.
 func (EmptyTranslator) Backward(context.Context, *emptypb.Empty) (struct{}, error) {
 	return struct{}{}, nil
+}
+
+// DropTranslator forwards a response that the gRPC client does not read as an empty
+// message.
+type DropTranslator[T freighter.Payload] struct{}
+
+// Forward implements ForwardTranslator.
+func (DropTranslator[T]) Forward(context.Context, T) (*emptypb.Empty, error) {
+	return &emptypb.Empty{}, nil
 }

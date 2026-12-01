@@ -24,12 +24,15 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/kv"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -58,7 +61,6 @@ var _ = Describe("Change channels", func() {
 		GinkgoHelper()
 		return createUserGranted(
 			ctx,
-			access.ActionRetrieve,
 			append(svcframer.ResourceIDs(channel.Keys{ch.Key()}), granted...)...,
 		)
 	}
@@ -109,7 +111,29 @@ var _ = Describe("Change channels", func() {
 		})).To(Succeed())
 	}
 	newLabel := func() label.Label {
-		return label.Label{Key: uuid.New(), Name: "change-channel"}
+		return label.Label{Key: uuid.New(), Name: "change-channel", Color: labelColor}
+	}
+	createColors := func(ctx SpecContext, named ...color.Named) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Color.NewWriter(tx).CreateMany(ctx, named)
+		})).To(Succeed())
+	}
+	newColor := func() color.Named {
+		return color.Named{
+			Key:   uuid.New(),
+			Name:  "change-channel",
+			Light: MustSucceed(xcolor.Parse("#ff0000")),
+		}
+	}
+	createEnumerations := func(ctx SpecContext, enumerations ...enumeration.Enumeration) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Enumeration.NewWriter(tx).CreateMany(ctx, enumerations)
+		})).To(Succeed())
+	}
+	newEnumeration := func() enumeration.Enumeration {
+		return enumeration.Enumeration{Key: uuid.New(), Name: "change-channel"}
 	}
 	newRange := func(ctx SpecContext) ranger.Range {
 		GinkgoHelper()
@@ -190,6 +214,92 @@ var _ = Describe("Change channels", func() {
 			},
 		),
 		Entry(
+			"a named color set",
+			"sy_color_set",
+			func(SpecContext) (resource.ID, change) {
+				GinkgoHelper()
+				readable, denied := newColor(), newColor()
+				return color.ResourceID(readable.Key), func(ctx SpecContext) {
+					GinkgoHelper()
+					createColors(ctx, readable, denied)
+				}
+			},
+		),
+		Entry(
+			"a named color action",
+			"sy_color_action_set",
+			func(SpecContext) (resource.ID, change) {
+				GinkgoHelper()
+				readable, denied := newColor(), newColor()
+				return color.ResourceID(readable.Key), func(ctx SpecContext) {
+					GinkgoHelper()
+					createColors(ctx, readable, denied)
+				}
+			},
+		),
+		Entry(
+			"a named color delete",
+			"sy_color_delete",
+			func(ctx SpecContext) (resource.ID, change) {
+				GinkgoHelper()
+				readable, denied := newColor(), newColor()
+				createColors(ctx, readable, denied)
+				return color.ResourceID(readable.Key), func(ctx SpecContext) {
+					GinkgoHelper()
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.Color.NewWriter(tx).Delete(
+							ctx,
+							readable.Key,
+							denied.Key,
+						)
+					})).To(Succeed())
+				}
+			},
+		),
+		Entry(
+			"an enumeration set",
+			"sy_enumeration_set",
+			func(SpecContext) (resource.ID, change) {
+				GinkgoHelper()
+				readable, denied := newEnumeration(), newEnumeration()
+				return enumeration.ResourceID(readable.Key), func(ctx SpecContext) {
+					GinkgoHelper()
+					createEnumerations(ctx, readable, denied)
+				}
+			},
+		),
+		Entry(
+			"an enumeration action",
+			"sy_enumeration_action_set",
+			func(SpecContext) (resource.ID, change) {
+				GinkgoHelper()
+				readable, denied := newEnumeration(), newEnumeration()
+				return enumeration.ResourceID(readable.Key), func(ctx SpecContext) {
+					GinkgoHelper()
+					createEnumerations(ctx, readable, denied)
+				}
+			},
+		),
+		Entry(
+			"an enumeration delete",
+			"sy_enumeration_delete",
+			func(ctx SpecContext) (resource.ID, change) {
+				GinkgoHelper()
+				readable, denied := newEnumeration(), newEnumeration()
+				createEnumerations(ctx, readable, denied)
+				return enumeration.ResourceID(readable.Key), func(ctx SpecContext) {
+					GinkgoHelper()
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.Enumeration.NewWriter(tx).Delete(
+							ctx,
+							readable.Key,
+							denied.Key,
+						)
+					})).To(Succeed())
+				}
+			},
+		),
+		Entry(
 			"a range KV set",
 			"sy_range_kv_set",
 			func(ctx SpecContext) (resource.ID, change) {
@@ -198,9 +308,9 @@ var _ = Describe("Change channels", func() {
 				return ranger.ResourceID(readable.Key), func(ctx SpecContext) {
 					GinkgoHelper()
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.KV.NewWriter(tx).SetMany(
+						return svc.KV.NewWriter(tx).Create(
 							ctx,
-							pairs(readable, denied),
+							pairs(readable, denied)...,
 						)
 					})).To(Succeed())
 				}
@@ -213,9 +323,9 @@ var _ = Describe("Change channels", func() {
 				GinkgoHelper()
 				readable, denied := newRange(ctx), newRange(ctx)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.KV.NewWriter(tx).SetMany(
+					return svc.KV.NewWriter(tx).Create(
 						ctx,
-						pairs(readable, denied),
+						pairs(readable, denied)...,
 					)
 				})).To(Succeed())
 				return ranger.ResourceID(readable.Key), func(ctx SpecContext) {
@@ -335,6 +445,84 @@ var _ = Describe("Change channels", func() {
 		Expect(received()).To(Equal([]resource.ID{held.ResourceID()}))
 	}, SpecTimeout(10*time.Second))
 
+	It("Should carry a key update past a frame of records that it drops", func(
+		ctx SpecContext,
+	) {
+		readable := newLabel()
+		find(ctx, "sy_label_action_set")
+		createLabels(ctx, readable)
+		open(ctx, newUser(ctx, label.ResourceID(readable.Key)))
+		// With no keys, no frame of ch passes until the next key update applies. The
+		// ack shows that the relay applied the empty keys.
+		Expect(client.Send(apiframer.StreamerRequest{AckRequested: true})).To(Succeed())
+		Expect(MustSucceed(client.Receive()).Ack).To(BeTrue())
+		Expect(client.Send(apiframer.StreamerRequest{Keys: channel.Keys{ch.Key()}})).
+			To(Succeed())
+		responses := make(chan apiframer.StreamerResponse, 16)
+		c := client
+		go func() {
+			defer GinkgoRecover()
+			for {
+				res, err := c.Receive()
+				if err != nil {
+					close(responses)
+					return
+				}
+				responses <- res
+			}
+		}()
+		// The create of a label that the subject cannot retrieve leaves a frame with no
+		// record, which Send drops. The first frame of ch after the key update carries
+		// its Applied, so a dropped one passes it on.
+		for range 10 {
+			createLabels(ctx, newLabel())
+		}
+		var res apiframer.StreamerResponse
+		Eventually(func(g Gomega) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Label.NewWriter(tx).Apply(
+					ctx,
+					readable.Key,
+					label.NewSetAction(label.SetPayload{
+						Path:  []string{"name"},
+						Value: uuid.New().String(),
+					}),
+				)
+			})).To(Succeed())
+			g.Expect(responses).To(Receive(&res))
+		}).WithTimeout(10 * time.Second).WithPolling(20 * time.Millisecond).
+			Should(Succeed())
+		Expect(res.Applied).To(Equal(1))
+	}, SpecTimeout(15*time.Second))
+
+	It("Should send the records of a channel that a key update adds", func(
+		ctx SpecContext,
+	) {
+		find(ctx, "sy_label_delete")
+		deletes := ch
+		find(ctx, "sy_label_action_set")
+		readable := newLabel()
+		createLabels(ctx, readable)
+		open(ctx, newUser(
+			ctx,
+			label.ResourceID(readable.Key),
+			svcframer.ResourceIDs(channel.Keys{deletes.Key()})[0],
+		))
+		Expect(client.Send(apiframer.StreamerRequest{
+			Keys:         channel.Keys{ch.Key(), deletes.Key()},
+			AckRequested: true,
+		})).To(Succeed())
+		Expect(MustSucceed(client.Receive()).Ack).To(BeTrue())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Label.NewWriter(tx).Delete(ctx, readable.Key)
+		})).To(Succeed())
+		// The create of readable can reach the stream after the key update, so a frame
+		// of ch can come before the delete.
+		Eventually(func() []telem.Series {
+			return MustSucceed(client.Receive()).Frame.Get(deletes.Key()).Series
+		}).ShouldNot(BeEmpty())
+	}, SpecTimeout(10*time.Second))
+
 	It("Should stop sending a record once a policy no longer allows it", func(
 		ctx SpecContext,
 	) {
@@ -369,3 +557,6 @@ var _ = Describe("Change channels", func() {
 		Expect(received()).To(Equal([]resource.ID{label.ResourceID(granted.Key)}))
 	})
 })
+
+// labelColor is the color of the labels that the specs create.
+var labelColor = color.Ref{Variant: color.FixedRef{}}

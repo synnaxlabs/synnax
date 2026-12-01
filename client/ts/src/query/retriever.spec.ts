@@ -8,11 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { EOF } from "@synnaxlabs/freighter";
-import { type record, zod } from "@synnaxlabs/x";
+import { type record, sleep, TimeSpan, zod } from "@synnaxlabs/x";
 import { assert, describe, expect, it, vi } from "vitest";
 import z from "zod";
 
-import { type framer } from "@/framer";
+import type { framer } from "@/framer";
 import { MultipleFoundError, NotFoundError, ValidationError } from "@/index";
 import { query } from "@/query";
 
@@ -67,7 +67,7 @@ const silentStreamer = (): framer.Streamer => {
     },
     next: async () => {
       // Blocks until closed so the read loop stays alive like a real stream.
-      while (!closed) await new Promise((resolve) => setTimeout(resolve, 5));
+      while (!closed) await sleep.sleep(TimeSpan.milliseconds(5));
       return { done: true, value: undefined };
     },
     read: async () => {
@@ -75,6 +75,8 @@ const silentStreamer = (): framer.Streamer => {
       throw new EOF();
     },
     [Symbol.asyncIterator]: () => streamer,
+    [Symbol.dispose]: () => streamer.close(),
+    [Symbol.asyncDispose]: async () => streamer.close(),
   };
   return streamer;
 };
@@ -207,7 +209,9 @@ describe("Retriever", () => {
 
     it("serves a cached entry without a network fetch", async () => {
       const fetchKeys = vi.fn(async (keys: string[]) => keys.map((k) => thing(k)));
-      const client = new Client(newCache(), fetchKeys, async () => []);
+      const cache = newCache();
+      const client = new Client(cache, fetchKeys, async () => []);
+      await cache.ensureStreaming();
       client.store.set([thing("a")]);
       const result = await client.retrieve({ key: "a" });
       expect(result).toEqual(thing("a"));
@@ -342,7 +346,9 @@ describe("Retriever", () => {
       const fetchRequest = vi.fn(async (req: Request) =>
         [thing("a", 5), thing("b", 9)].filter((t) => t.size >= (req.minSize ?? 0)),
       );
-      const client = new Client(newCache(), async () => [], fetchRequest);
+      const cache = newCache();
+      const client = new Client(cache, async () => [], fetchRequest);
+      await cache.ensureStreaming();
       const results = await client.retrieve({ minSize: 6 });
       expect(results).toEqual([thing("b", 9)]);
       expect(client.store.get("b")).toEqual(thing("b", 9));
@@ -353,7 +359,9 @@ describe("Retriever", () => {
       const fetchRequest = vi.fn(
         async () => await new Promise<Thing[]>((resolve) => (release = resolve)),
       );
-      const client = new Client(newCache(), async () => [], fetchRequest);
+      const cache = newCache();
+      const client = new Client(cache, async () => [], fetchRequest);
+      await cache.ensureStreaming();
       const pending = client.retrieve({ minSize: 1 });
       await vi.waitFor(() => expect(fetchRequest).toHaveBeenCalledTimes(1));
       client.store.set([{ ...thing("a"), name: "renamed" }]);

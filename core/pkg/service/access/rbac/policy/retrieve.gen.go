@@ -51,6 +51,17 @@ func newIndexes() indexes {
 			Targets: func(e *Policy) []role.Key {
 				return []role.Key{e.Role}
 			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Policy,
+				to map[role.Key]role.Key,
+			) error {
+				if t, ok := to[e.Role]; ok {
+					e.Role = t
+				}
+				return nil
+			},
 		}),
 		search: gorp.NewSearchIndex[Key, Policy](
 			"search",

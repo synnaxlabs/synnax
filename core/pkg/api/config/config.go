@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package config holds the configuration that the Core uses to build its API layer.
 package config
 
 import (
@@ -14,6 +15,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -23,19 +25,19 @@ import (
 type LayerConfig struct {
 	Service      *service.Layer
 	Distribution *distribution.Layer
+	// Errors encodes the errors that the API sends to clients.
+	Errors *errors.Codec
 	alamos.Instrumentation
 }
 
-var (
-	_                  config.Config[LayerConfig] = LayerConfig{}
-	DefaultLayerConfig                            = LayerConfig{}
-)
+var _ config.Config[LayerConfig] = LayerConfig{}
 
 // Validate implements config.Config.
 func (c LayerConfig) Validate() error {
 	v := validate.New("api")
 	v.NotNil("service", c.Service)
 	v.NotNil("distribution", c.Distribution)
+	v.NotNil("errors", c.Errors)
 	return v.Error()
 }
 
@@ -44,5 +46,6 @@ func (c LayerConfig) Override(other LayerConfig) LayerConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.Service = override.Nil(c.Service, other.Service)
 	c.Distribution = override.Nil(c.Distribution, other.Distribution)
+	c.Errors = override.Nil(c.Errors, other.Errors)
 	return c
 }

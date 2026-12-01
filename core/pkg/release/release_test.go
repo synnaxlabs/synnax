@@ -11,6 +11,8 @@ package release_test
 
 import (
 	"context"
+	"encoding/base64"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -29,6 +31,12 @@ import (
 
 // tauriPublicKey checks the signature that the Tauri signer wrote in testdata.
 const tauriPublicKey = "RWRRsY/BPpfX8HpNVFnDOkch4FDlN5KF049Ajgsjg6NbCfFUaOgiGuxK"
+
+// testdataFile returns the file that the Tauri signer signed in testdata.
+func testdataFile() []byte {
+	GinkgoHelper()
+	return MustSucceed(fs.ReadFile(os.DirFS("testdata"), "synnax-v0.61.0-linux"))
+}
 
 var file = release.File{
 	Product:  release.Core,
@@ -55,7 +63,7 @@ var _ = DescribeTable(
 		"synnax-v0.61.0-windows.exe",
 	),
 	Entry(
-		"Driver on NI Linux RT",
+		"Driver on NI Linux Real-Time",
 		release.File{
 			Product:  release.Driver,
 			Version:  "0.61.0",
@@ -88,9 +96,37 @@ var _ = Describe("Config", func() {
 		},
 		Entry("no URL", func(c *release.Config) { c.URL = "" }, "url"),
 		Entry(
+			"no public keys",
+			func(c *release.Config) { c.PublicKeys = nil },
+			"public_keys",
+		),
+		Entry(
 			"invalid public key",
-			func(c *release.Config) { c.PublicKey = "not a key" },
-			"public_key",
+			func(c *release.Config) {
+				c.PublicKeys = []string{c.PublicKeys[0], "not a key"}
+			},
+			"public_keys.1",
+		),
+		Entry(
+			"public key of another algorithm",
+			func(c *release.Config) {
+				key := MustSucceed(base64.StdEncoding.DecodeString(c.PublicKeys[0]))
+				key[1] = 'D'
+				c.PublicKeys = []string{base64.StdEncoding.EncodeToString(key)}
+			},
+			"public_keys.0",
+		),
+		Entry(
+			"public key with a leading space",
+			func(c *release.Config) { c.PublicKeys = []string{" " + c.PublicKeys[0]} },
+			"public_keys.0",
+		),
+		Entry(
+			"public key after a line that is not an untrusted comment",
+			func(c *release.Config) {
+				c.PublicKeys = []string{"comment: key\n" + c.PublicKeys[0]}
+			},
+			"public_keys.0",
 		),
 		Entry(
 			"zero stall timeout",
@@ -104,17 +140,19 @@ var _ = Describe("Download", func() {
 	var (
 		files, dst string
 		signer     testutil.Signer
+		old        testutil.Signer
 		cfg        release.Config
 	)
 	BeforeEach(func() {
 		dir := GinkgoT().TempDir()
 		files = filepath.Join(dir, "files")
 		dst = filepath.Join(dir, "dst")
-		signer = testutil.NewSigner()
+		signer, old = testutil.NewSigner(), testutil.NewSigner()
 		server := httptest.NewServer(http.FileServer(http.Dir(files)))
 		DeferCleanup(server.Close)
 		cfg = release.DefaultConfig
-		cfg.URL, cfg.PublicKey = server.URL, signer.PublicKey
+		cfg.URL = server.URL
+		cfg.PublicKeys = []string{signer.PublicKey, old.PublicKey}
 	})
 
 	write := func(name string, data []byte) {
@@ -134,7 +172,7 @@ var _ = Describe("Download", func() {
 		write(name, []byte("core"))
 		write(name+".sig", signer.Sign(name, []byte("core")))
 		Expect(download(ctx)).To(Succeed())
-		Expect(os.ReadFile(dst)).To(Equal([]byte("core")))
+		Expect(os.ReadFile(filepath.Clean(dst))).To(Equal([]byte("core")))
 		mode := os.FileMode(0o600)
 		// Windows has no Unix permission bits, so Go reports a writable file as 0666.
 		if runtime.GOOS == "windows" {
@@ -143,15 +181,130 @@ var _ = Describe("Download", func() {
 		Expect(MustSucceed(os.Stat(dst)).Mode().Perm()).To(Equal(mode))
 	})
 
-	It("Should check a signature that the Tauri signer wrote", func(ctx SpecContext) {
-		write(name, MustSucceed(os.ReadFile(filepath.Join("testdata", name))))
-		write(
-			name+".sig",
-			MustSucceed(os.ReadFile(filepath.Join("testdata", name+".sig"))),
-		)
-		cfg.PublicKey = tauriPublicKey
+	It("Should download a file signed with any of its keys", func(ctx SpecContext) {
+		write(name, []byte("core"))
+		write(name+".sig", old.Sign(name, []byte("core")))
 		Expect(download(ctx)).To(Succeed())
+		Expect(os.ReadFile(filepath.Clean(dst))).To(Equal([]byte("core")))
 	})
+
+	DescribeTable(
+		"Should check a signature that the Tauri signer wrote",
+		func(ctx SpecContext, key string) {
+			write(name, testdataFile())
+			write(
+				name+".sig",
+				MustSucceed(fs.ReadFile(os.DirFS("testdata"), name+".sig")),
+			)
+			cfg.PublicKeys = []string{key}
+			Expect(download(ctx)).To(Succeed())
+		},
+		Entry("with a bare public key", tauriPublicKey),
+		Entry(
+			"with a public key after its untrusted comment",
+			"untrusted comment: minisign public key: 7B5E66A4F279E515\n"+tauriPublicKey,
+		),
+		Entry("with a public key that ends in CRLF", tauriPublicKey+"\r\n"),
+	)
+
+	// tauri returns the signature that the Tauri signer wrote in testdata, with its
+	// decoded lines changed by change.
+	tauri := func(change func(lines []string)) []byte {
+		GinkgoHelper()
+		encoded := MustSucceed(fs.ReadFile(os.DirFS("testdata"), name+".sig"))
+		text := MustSucceed(base64.StdEncoding.DecodeString(string(encoded)))
+		lines := strings.Split(string(text), "\n")
+		change(lines)
+		return []byte(
+			base64.StdEncoding.EncodeToString([]byte(strings.Join(lines, "\n"))),
+		)
+	}
+
+	// changeBase64 changes the decoded bytes of a base64 line.
+	changeBase64 := func(line *string, change func(b []byte)) {
+		GinkgoHelper()
+		b := MustSucceed(base64.StdEncoding.DecodeString(*line))
+		change(b)
+		*line = base64.StdEncoding.EncodeToString(b)
+	}
+
+	DescribeTable(
+		"Should reject a changed Tauri signature",
+		func(ctx SpecContext, data func() []byte, change func(lines []string)) {
+			write(name, data())
+			write(name+".sig", tauri(change))
+			cfg.PublicKeys = []string{tauriPublicKey}
+			Expect(download(ctx)).To(MatchError(release.ErrSignature))
+			Expect(dst).ToNot(BeAnExistingFile())
+		},
+		Entry(
+			"for a changed file",
+			func() []byte { return []byte("changed core") },
+			func([]string) {},
+		),
+		Entry(
+			"with a changed trusted comment",
+			testdataFile,
+			func(lines []string) {
+				lines[2] = strings.Replace(lines[2], "1794192853", "1794192854", 1)
+			},
+		),
+		Entry(
+			"with a changed file signature",
+			testdataFile,
+			func(lines []string) {
+				changeBase64(&lines[1], func(b []byte) { b[len(b)-1] ^= 1 })
+			},
+		),
+		Entry(
+			"with a changed global signature",
+			testdataFile,
+			func(lines []string) {
+				changeBase64(&lines[3], func(b []byte) { b[0] ^= 1 })
+			},
+		),
+		Entry(
+			"with the legacy algorithm, which signs the file and not its hash",
+			testdataFile,
+			func(lines []string) {
+				changeBase64(&lines[1], func(b []byte) { b[1] = 'd' })
+			},
+		),
+		Entry(
+			"with a space before the file signature",
+			testdataFile,
+			func(lines []string) { lines[1] = " " + lines[1] },
+		),
+		Entry(
+			"with a tab after the global signature",
+			testdataFile,
+			func(lines []string) { lines[3] += "\t" },
+		),
+		Entry(
+			"with no untrusted comment",
+			testdataFile,
+			func(lines []string) { lines[0] = "comment: signature" },
+		),
+	)
+
+	DescribeTable(
+		"Should reject a Tauri signature checked with another key",
+		func(ctx SpecContext, key func() string) {
+			write(name, testdataFile())
+			write(
+				name+".sig",
+				MustSucceed(fs.ReadFile(os.DirFS("testdata"), name+".sig")),
+			)
+			cfg.PublicKeys = []string{key()}
+			Expect(download(ctx)).To(MatchError(release.ErrSignature))
+		},
+		Entry("with another key ID", func() string { return signer.PublicKey }),
+		Entry("with the same key ID", func() string {
+			key := MustSucceed(base64.StdEncoding.DecodeString(tauriPublicKey))
+			key[len(key)-1] ^= 1
+			return base64.StdEncoding.EncodeToString(key)
+		}),
+	)
 
 	DescribeTable(
 		"Should reject a file that its signature does not check",
@@ -209,8 +362,8 @@ var _ = Describe("Download", func() {
 	)
 
 	It("Should return the error of an invalid config", func(ctx SpecContext) {
-		cfg.PublicKey = "not a key"
-		Expect(download(ctx)).To(MatchError(ContainSubstring("public_key")))
+		cfg.PublicKeys = []string{"not a key"}
+		Expect(download(ctx)).To(MatchError(ContainSubstring("public_keys")))
 	})
 
 	Describe("Stall", func() {
@@ -238,12 +391,14 @@ var _ = Describe("Download", func() {
 			serve(func(w http.ResponseWriter, _ *http.Request) {
 				for _, b := range data {
 					MustSucceed(w.Write([]byte{b}))
-					w.(http.Flusher).Flush()
+					flusher, ok := w.(http.Flusher)
+					Expect(ok).To(BeTrue())
+					flusher.Flush()
 					time.Sleep(50 * time.Millisecond)
 				}
 			})
 			Expect(download(ctx)).To(Succeed())
-			Expect(os.ReadFile(dst)).To(Equal(data))
+			Expect(os.ReadFile(filepath.Clean(dst))).To(Equal(data))
 		})
 
 		It("Should fail when the file sends no response", func(ctx SpecContext) {
@@ -256,7 +411,9 @@ var _ = Describe("Download", func() {
 			func(ctx SpecContext) {
 				serve(func(w http.ResponseWriter, r *http.Request) {
 					MustSucceed(w.Write(data[:1]))
-					w.(http.Flusher).Flush()
+					flusher, ok := w.(http.Flusher)
+					Expect(ok).To(BeTrue())
+					flusher.Flush()
 					<-r.Context().Done()
 				})
 				Expect(

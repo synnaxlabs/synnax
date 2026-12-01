@@ -85,6 +85,14 @@ var _ = Describe("DispatchResponse", func() {
 		Expect(json.Unmarshal(b, &decoded)).To(Succeed())
 		Expect(decoded).To(HaveKeyWithValue("actions", HaveLen(1)))
 	})
+	It("Should send an empty list when the Core added no actions", func() {
+		res := MustSucceed(actions.NoneAdded[testAction](nil))
+		Expect(string(MustSucceed(json.Marshal(res)))).To(Equal(`{"actions":[]}`))
+	})
+	It("Should return a zero response and the error of a failed dispatch", func() {
+		err := errors.New("failed")
+		Expect(actions.NoneAdded[testAction](err)).Error().To(MatchError(err))
+	})
 })
 
 var _ = Describe("State", func() {
@@ -95,6 +103,7 @@ var _ = Describe("State", func() {
 	)
 	BeforeEach(func() {
 		db = DeferClose(gorptestutil.OpenGorpMsgpackDB())
+		StartRun(db.Run)
 		state = actions.NewState[uuid.UUID, testAction](db)
 		rec = &Recorder[uuid.UUID, testAction]{}
 		DeferCleanup(state.OnChange(rec.Record))
@@ -250,6 +259,7 @@ var _ = Describe("Dispatcher", func() {
 	)
 	BeforeEach(func() {
 		db = DeferClose(gorptestutil.OpenGorpMsgpackDB())
+		StartRun(db.Run)
 		state = actions.NewState[uuid.UUID, testAction](db)
 		rec = &Recorder[uuid.UUID, testAction]{}
 		DeferCleanup(state.OnChange(rec.Record))

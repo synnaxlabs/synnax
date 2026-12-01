@@ -9,37 +9,20 @@
 
 import { NotFoundError, schematic } from "@synnaxlabs/client";
 import { deep, record } from "@synnaxlabs/x";
-import { type z } from "zod";
+import type { z } from "zod";
 
-import {
-  CUSTOM_ACTUATOR_VARIANT,
-  CUSTOM_STATIC_VARIANT,
-  customActuatorSpec,
-  customStaticSpec,
-} from "@/schematic/node/custom/configs";
-import { Fittings } from "@/schematic/node/fittings";
-import { Flowmeters } from "@/schematic/node/flowmeters";
+import { NAMES } from "@/schematic/node/builtIns";
 import { General } from "@/schematic/node/general";
 import { GroupBox } from "@/schematic/node/groupBox";
-import { Process } from "@/schematic/node/process";
-import { Pumps } from "@/schematic/node/pumps";
-import { Safety } from "@/schematic/node/safety";
-import { type Spec } from "@/schematic/node/spec";
-import { Valves } from "@/schematic/node/valves";
+import type { Routing, Spec } from "@/schematic/node/spec";
+import { SYMBOL_VARIANT, symbolSpec } from "@/schematic/node/symbol/spec";
 import { Vessels } from "@/schematic/node/vessels";
 
 export const REGISTRY = {
-  ...Fittings.REGISTRY,
-  ...Flowmeters.REGISTRY,
   ...General.REGISTRY,
-  ...Process.REGISTRY,
-  ...Pumps.REGISTRY,
-  ...Safety.REGISTRY,
-  ...Valves.REGISTRY,
   ...Vessels.REGISTRY,
-  custom_actuator: customActuatorSpec,
-  custom_static: customStaticSpec,
   group_box: GroupBox.spec,
+  symbol: symbolSpec,
 } as const satisfies Record<schematic.NodeConfigType, unknown>;
 
 export const variantZ = schematic.nodeConfigTypeZ;
@@ -70,7 +53,8 @@ export const isConfig = (config: schematic.ElementConfig): config is Config =>
 
 /**
  * Builds a fresh config from the schema input. Every unset value comes from the
- * schema, except the label, which names the symbol unless the input sets it.
+ * schema, except the label, which names the symbol unless the input sets it, and the
+ * value field, which takes the spec's value unless the input sets it.
  * @param input - The variant plus any fields to set on top of the schema defaults.
  * @throws {NotFoundError} if no spec is registered for the variant.
  */
@@ -80,47 +64,36 @@ export const createConfig = <V extends Variant>(input: Input<V>): ConfigOf<V> =>
   const labeled = input as { label?: { label?: string } };
   if ("label" in config && labeled.label?.label == null)
     config.label.label = spec.label ?? spec.name;
+  if ("value" in config && spec.value != null && !("value" in input))
+    config.value = spec.value;
   return config;
 };
 
-/// CustomVariant is the union of Variants that reference a user-defined
-/// symbol spec via specKey rather than rendering a hard-coded SVG.
-export type CustomVariant =
-  typeof CUSTOM_ACTUATOR_VARIANT | typeof CUSTOM_STATIC_VARIANT;
-export type CustomConfig = ConfigOf<CustomVariant>;
-
-/// CUSTOM_VARIANTS is the set form of CustomVariant. Prefer the isCustomVariant
-/// / isCustomConfig guards at call sites; expose the set for cases that need
-/// to iterate the membership directly (e.g. tests).
-export const CUSTOM_VARIANTS: ReadonlySet<Variant> = new Set<Variant>([
-  CUSTOM_ACTUATOR_VARIANT,
-  CUSTOM_STATIC_VARIANT,
-]);
-
-export const isCustomVariant = (
-  variant: string | undefined,
-): variant is CustomVariant =>
-  variant != null && CUSTOM_VARIANTS.has(variant as Variant);
-
-export const isCustomConfig = (config: Config): config is CustomConfig =>
-  isCustomVariant(config.variant);
-
-/** @returns the variant that draws the custom symbol. */
-export const customVariant = (symbol: schematic.symbol.Symbol): CustomVariant =>
-  symbol.data.variant === "static" || symbol.data.states.length === 1
-    ? CUSTOM_STATIC_VARIANT
-    : CUSTOM_ACTUATOR_VARIANT;
+/**
+ * @returns the key of the symbol the config draws: the key of a custom symbol, or the
+ * name of a built-in one.
+ */
+export const symbolKey = (config: Config): string => {
+  if (config.variant !== SYMBOL_VARIANT) return config.variant;
+  return config.spec.type === "builtin" ? config.spec.name : config.spec.key;
+};
 
 /**
- * @returns the key of the symbol the config draws: the spec key of a custom symbol, or
- * the variant of a built-in one.
+ * @returns the label that a node of the built-in symbol takes on creation, or undefined
+ * if no built-in has the name.
  */
-export const symbolKey = (config: Config): string =>
-  isCustomConfig(config) ? config.specKey : config.variant;
+export const builtInLabel = (name: string): string | undefined =>
+  NAMES.get(name)?.label;
+
+/**
+ * @returns the name that the symbols toolbar gives the built-in symbol, or undefined if
+ * no built-in has the name.
+ */
+export const builtInName = (name: string): string | undefined => NAMES.get(name)?.name;
 
 /**
  * Changes the config to the variant the input names. Each field the new variant
- * accepts keeps its value, except the spec key and state overrides of a custom symbol.
+ * accepts keeps its value, except the symbol that the config draws.
  * @param config - The config to change.
  * @param input - The variant to change to, plus any fields to set on top.
  * @throws {NotFoundError} if no spec is registered for the variant.
@@ -131,14 +104,16 @@ export const changeConfig = <V extends Variant>(
 ): ConfigOf<V> =>
   deep.overrideValidItems(
     createConfig(input),
-    record.omit(config as record.Unknown, "specKey", "stateOverrides"),
+    record.omit(config as record.Unknown, "spec"),
     schematic.NODE_CONFIG_SCHEMAS[input.variant],
   );
 
-/// STATIC_SPECS lists every Spec in the registry that is NOT a custom-symbol
-/// variant. Used by the symbols toolbar to render the built-in catalog.
-// groupBox is excluded by key: it is created only by grouping, and a spec-level
-// hidden flag is not worth the plumbing for one symbol.
-export const STATIC_SPECS: readonly Spec[] = (Object.values(REGISTRY) as Spec[]).filter(
-  (s) => !isCustomVariant(s.key) && s.key !== GroupBox.VARIANT,
-);
+/** @returns whether the config draws a junction, where lines meet at the center. */
+export const isJunction = (config: Config): config is schematic.SymbolNodeConfig =>
+  config.variant === SYMBOL_VARIANT &&
+  config.spec.type === "builtin" &&
+  Vessels.JUNCTIONS.has(config.spec.name);
+
+/** @returns how lines treat the symbol that the config draws. */
+export const routingOf = (config: Config): Routing =>
+  isJunction(config) ? "center" : (resolveSpec(config.variant).routing ?? "around");

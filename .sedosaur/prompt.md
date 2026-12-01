@@ -70,8 +70,8 @@ that causes it. Then judge how often a real deployment hits it:
   current caller makes.
 
 Report routine and uncommon bugs. Leave out a narrow bug, unless it loses or corrupts
-stored data. Report that one as a deferrable P2. A security hole is never narrow: an
-attacker can retry until a short window hits.
+stored data. Report that one as a P2. A security hole is never narrow: an attacker can
+retry until a short window hits.
 
 ## One review reports every finding
 
@@ -85,8 +85,11 @@ and the bar for a finding stays the same.
   traced in the one finding, so that the fix does not start the next finding.
 - On a later review, do each step for the changes since your last review and for the
   code that they affect. Earlier reviews did each step for the rest of the diff. There,
-  report again each earlier finding still open that still applies, with its title, and
   report only a P0 or a P1 that an earlier review missed.
+- Give a verdict on each earlier finding still open. When it still applies, report it
+  again with its title. When the code fixed it, put its `path` and `title` in `fixed`,
+  and in `reason` name the code that fixed it, in one sentence. The fix can be in a file
+  other than the finding's file. Do not use `@` mentions in `reason`.
 
 ## Severity
 
@@ -98,18 +101,6 @@ and the bar for a finding stays the same.
 
 Give the severity of the worst outcome that you traced. A narrow bug is a P2, even when
 it loses or corrupts stored data.
-
-## Deferrable findings
-
-Set `deferrable` on a finding that is real but can wait for a follow-up issue:
-
-- A narrow bug that "How likely it is" lets you report.
-- A bug with an uncommon trigger whose correct fix needs a new mechanism, such as a
-  lock, an owner, a version, a retry, or a state machine.
-
-A deferrable finding does not block merge or lower the score. Name the defect and its
-trigger so that the author can file the issue, but do not design the fix. Never set
-`deferrable` on a P0.
 
 ## Findings
 
@@ -125,7 +116,6 @@ trigger so that the author can file the issue, but do not design the fix. Never 
   sentences.
 - `suggestion` is the exact text that replaces lines `start_line` to `line`, with the
   same indentation. Give one only when the fix is that small and you are sure of it.
-- `deferrable` is true for a finding that can wait for a follow-up issue.
 
 ## Score
 
@@ -135,7 +125,7 @@ trigger so that the author can file the issue, but do not design the fix. Never 
 - 2: has a serious problem.
 - 1: must not merge.
 
-Deferrable findings do not count. With no other finding, the score is 5.
+With no finding, the score is 5.
 
 `verdict` is one sentence that tells whether the pull request is safe to merge.
 `summary` is two to five short bullets about what the pull request changes, for a reader

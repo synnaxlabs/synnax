@@ -54,7 +54,7 @@ class Group(BaseModel):
     """
 
     key: Key
-    name: str
+    name: str = Field(min_length=1)
     scope: resource.Type
     parent: resource.ID | None = None
 
@@ -75,6 +75,8 @@ class Where(BaseModel):
         scope: Selects by scope.
         parents: Matches the groups that sit in any of the given resources.
         nested: Matches the groups that sit in a parent, or the top groups when false.
+        ancestors_of: Matches every group above any of the given groups, leaving out the
+            given groups.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -87,8 +89,9 @@ class Where(BaseModel):
     scope: filter.Set[resource.Type] | None = None
     parents: list[resource.ID] | None = None
     nested: bool | None = None
+    ancestors_of: list[Key] | None = None
 
-    @field_validator("parents", mode="before")
+    @field_validator("parents", "ancestors_of", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -107,6 +110,7 @@ WhereInput = TypedDict(
         "scope": filter.SetInput[resource.Type],
         "parents": resource.ID | list[resource.ID],
         "nested": bool,
+        "ancestors_of": Key | list[Key],
     },
     total=False,
 )

@@ -241,13 +241,30 @@ func (s *Service) roleOf(
 			return uuid.Nil(), err
 		}
 		return r.Role, nil
-	default:
-		return uuid.Nil(), errors.Wrapf(
-			validate.ErrValidation,
-			"%s cannot hold roles",
-			subject,
-		)
+	case resource.TypeArc, resource.TypeBuiltin, resource.TypeChannel,
+		resource.TypeDevice, resource.TypeFramer, resource.TypeGroup,
+		resource.TypeLabel, resource.TypeLineplot, resource.TypeLog, resource.TypeNode,
+		resource.TypePanel, resource.TypePolicy, resource.TypeProject,
+		resource.TypeRange, resource.TypeRangeAlias, resource.TypeRole,
+		resource.TypeSchematic, resource.TypeSchematicSymbol, resource.TypeStatus,
+		resource.TypeTable, resource.TypeTask, resource.TypeView,
+		resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
+		resource.TypeHTTPServer, resource.TypeLabjackDevice, resource.TypeModbusServer,
+		resource.TypeNIChassis, resource.TypeNIDevice, resource.TypeOPCUAServer,
+		resource.TypeArcDirectory, resource.TypeSecret, resource.TypeCertificate,
+		resource.TypeSiftEnvironment,
+		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
+		resource.TypeMqttBroker,
+		resource.TypeKafkaCluster,
+		resource.TypeTCPServer,
+		resource.TypeUDPSocket,
+		resource.TypeSerialPort:
 	}
+	return uuid.Nil(), errors.Wrapf(
+		validate.ErrValidation,
+		"%s cannot hold roles",
+		subject,
+	)
 }
 
 // NewPolicyRetrieve opens a policy retrieve whose [policy.MatchSubjects] filters read

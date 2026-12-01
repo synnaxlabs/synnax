@@ -13,6 +13,7 @@ import synnax as sy
 from console.case import ConsoleCase
 from console.schematic import Button, Valve
 from console.schematic.schematic import Schematic
+from framework.utils import hold
 from x import random_name
 
 # Configured activation delay and the hold that must satisfy it. The hold is
@@ -128,7 +129,7 @@ class HoldToActuate(ConsoleCase):
         """An activation delay swallows a short click and fires after a hold."""
         self.log("Short-clicking the delayed button")
         self.delay_btn.press()
-        sy.sleep(1.0)  # noqa: TID251 hold: nothing may change
+        hold(1.0, reason="nothing may change")
         value = self.get_value(self.delay_ch)
         assert value is None, (
             f"a click shorter than the activation delay must not write, got {value}"
@@ -138,14 +139,16 @@ class HoldToActuate(ConsoleCase):
         self.wait_for_eq(self.delay_ch, 1)
 
     def test_delay_valve(self) -> None:
-        """A valve with an activation delay only actuates after a hold."""
+        """A valve with an activation delay only actuates after a hold. Its state
+        channel has no data, so the click asks which command to send."""
         self.log("Short-clicking the delayed valve")
         self.valve.press()
-        sy.sleep(1.0)  # noqa: TID251 hold: nothing may change
+        hold(1.0, reason="nothing may change")
         value = self.get_value(self.valve_cmd_ch)
         assert value is None, (
             f"a click shorter than the activation delay must not actuate, got {value}"
         )
         self.log("Holding the delayed valve past its activation delay")
         self.valve.press_and_hold(delay=HOLD)
+        self.valve.choose_command("Open")
         self.wait_for_eq(self.valve_cmd_ch, 1)

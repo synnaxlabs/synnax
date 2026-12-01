@@ -48,6 +48,7 @@ func NewFieldProcessor(
 		data: &templateData{
 			Namespace:       namespace,
 			OutputPath:      outputPath,
+			table:           table,
 			GeneratedModule: generatedModule(),
 			imports:         newImportManager(),
 			missingIncludes: make(set.Set[string]),
@@ -79,7 +80,7 @@ func (fp *FieldProcessor) AddPydantic(name string) { fp.data.imports.addPydantic
 
 // ProcessField returns the declaration of field, a field of a model in the module.
 func (fp *FieldProcessor) ProcessField(field resolution.Field) FieldData {
-	fd := processField(field, fp.table, fp.data, nil, nil)
+	fd := processField(field, fp.table, fp.data, nil)
 	fp.importNamespaceTypes(field.Type)
 	return fd
 }
@@ -94,7 +95,7 @@ func (fp *FieldProcessor) importNamespaceTypes(ref resolution.TypeRef) {
 		fp.importNamespaceTypes(arg)
 	}
 	resolved, ok := ref.Resolve(fp.table)
-	if !ok || resolved.Namespace != fp.data.Namespace ||
+	if !ok || !fp.data.declares(resolved) ||
 		omit.IsSkipped(resolved, "py") {
 		return
 	}

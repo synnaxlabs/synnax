@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v11"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v12"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v14"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v7"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v8"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v9"
@@ -26,7 +27,7 @@ import (
 
 // Latest is the portable schema version stamped on exported Schematic envelopes and the
 // highest version import accepts. It equals the resource's current schema version.
-const Latest = v13.Version
+const Latest = v14.Version
 
 // autoDecodeEnvelope decodes a server-exported envelope as its version's Schematic
 // shape and lifts it through the per-version migration chain to the current shape. A
@@ -34,7 +35,7 @@ const Latest = v13.Version
 func autoDecodeEnvelope(ctx context.Context, env imex.Envelope) (Schematic, error) {
 	switch env.Version {
 	case v7.Version:
-		t7, err := env.Decode[v7.Schematic](ctx)
+		t7, err := env.Decode[v7.Schematic]()
 		if err != nil {
 			return Schematic{}, err
 		}
@@ -62,9 +63,13 @@ func autoDecodeEnvelope(ctx context.Context, env imex.Envelope) (Schematic, erro
 		if err != nil {
 			return Schematic{}, err
 		}
-		return t13, nil
+		t14, err := v14.MigrateSchematic(ctx, t13)
+		if err != nil {
+			return Schematic{}, err
+		}
+		return t14, nil
 	case v8.Version:
-		t8, err := env.Decode[v8.Schematic](ctx)
+		t8, err := env.Decode[v8.Schematic]()
 		if err != nil {
 			return Schematic{}, err
 		}
@@ -88,9 +93,13 @@ func autoDecodeEnvelope(ctx context.Context, env imex.Envelope) (Schematic, erro
 		if err != nil {
 			return Schematic{}, err
 		}
-		return t13, nil
+		t14, err := v14.MigrateSchematic(ctx, t13)
+		if err != nil {
+			return Schematic{}, err
+		}
+		return t14, nil
 	case v9.Version:
-		t9, err := env.Decode[v9.Schematic](ctx)
+		t9, err := env.Decode[v9.Schematic]()
 		if err != nil {
 			return Schematic{}, err
 		}
@@ -110,9 +119,13 @@ func autoDecodeEnvelope(ctx context.Context, env imex.Envelope) (Schematic, erro
 		if err != nil {
 			return Schematic{}, err
 		}
-		return t13, nil
+		t14, err := v14.MigrateSchematic(ctx, t13)
+		if err != nil {
+			return Schematic{}, err
+		}
+		return t14, nil
 	case v10.Version:
-		t10, err := env.Decode[v10.Schematic](ctx)
+		t10, err := env.Decode[v10.Schematic]()
 		if err != nil {
 			return Schematic{}, err
 		}
@@ -128,9 +141,13 @@ func autoDecodeEnvelope(ctx context.Context, env imex.Envelope) (Schematic, erro
 		if err != nil {
 			return Schematic{}, err
 		}
-		return t13, nil
+		t14, err := v14.MigrateSchematic(ctx, t13)
+		if err != nil {
+			return Schematic{}, err
+		}
+		return t14, nil
 	case v11.Version:
-		t11, err := env.Decode[v11.Schematic](ctx)
+		t11, err := env.Decode[v11.Schematic]()
 		if err != nil {
 			return Schematic{}, err
 		}
@@ -142,9 +159,13 @@ func autoDecodeEnvelope(ctx context.Context, env imex.Envelope) (Schematic, erro
 		if err != nil {
 			return Schematic{}, err
 		}
-		return t13, nil
+		t14, err := v14.MigrateSchematic(ctx, t13)
+		if err != nil {
+			return Schematic{}, err
+		}
+		return t14, nil
 	case v12.Version:
-		t12, err := env.Decode[v12.Schematic](ctx)
+		t12, err := env.Decode[v12.Schematic]()
 		if err != nil {
 			return Schematic{}, err
 		}
@@ -152,9 +173,23 @@ func autoDecodeEnvelope(ctx context.Context, env imex.Envelope) (Schematic, erro
 		if err != nil {
 			return Schematic{}, err
 		}
-		return t13, nil
+		t14, err := v14.MigrateSchematic(ctx, t13)
+		if err != nil {
+			return Schematic{}, err
+		}
+		return t14, nil
 	case v13.Version:
-		return env.Decode[Schematic](ctx)
+		t13, err := env.Decode[v13.Schematic]()
+		if err != nil {
+			return Schematic{}, err
+		}
+		t14, err := v14.MigrateSchematic(ctx, t13)
+		if err != nil {
+			return Schematic{}, err
+		}
+		return t14, nil
+	case v14.Version:
+		return env.Decode[Schematic]()
 	}
 	return Schematic{}, imex.NewErrUnsupportedVersion(env.Type, env.Version, Latest)
 }
@@ -186,5 +221,9 @@ func liftFirst(ctx context.Context, t7 v7.Schematic) (Schematic, error) {
 	if err != nil {
 		return Schematic{}, err
 	}
-	return t13, nil
+	t14, err := v14.MigrateSchematic(ctx, t13)
+	if err != nil {
+		return Schematic{}, err
+	}
+	return t14, nil
 }

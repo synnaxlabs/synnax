@@ -10,8 +10,10 @@
 package cesium
 
 import (
+	"cmp"
 	"context"
 	"math/rand/v2"
+	"slices"
 	"strconv"
 	"time"
 
@@ -102,7 +104,7 @@ func (db *DB) DeleteChannels(chs []ChannelKey) error {
 		uDB, ok := db.mu.dbs.unary[ch]
 		return !ok || !uDB.Channel().IsIndex
 	})
-	chs = append(data, indexes...)
+	chs = slices.Concat(data, indexes)
 	deleting := set.New(chs...)
 	for i, ch := range chs {
 		if err := db.markClosed(ch, deleting); err != nil {
@@ -221,66 +223,205 @@ func (db *DB) removeDirs(names ...string) {
 // there are other channels depending on it in the time range. DeleteTimeRange is
 // idempotent, but when the channel does not exist, it returns ErrChannelNotFound. It
 // deletes nothing and returns ctx.Err() if ctx is already canceled.
+//
+// Writers that open on tr in a channel it deletes, or in a dependent of an index it
+// deletes, wait until it releases tr. So does CreateChannel of a new dependent. It
+// releases tr before it calls the history handlers, so a handler may call the DB.
 func (db *DB) DeleteTimeRange(
 	ctx context.Context,
 	chs []ChannelKey,
 	tr telem.TimeRange,
 ) error {
+	changes, err := db.deleteTimeRange(ctx, chs, tr)
+	for _, c := range changes {
+		db.historyChanges.Notify(ctx, c)
+	}
+	return err
+}
+
+// deleteTimeRange deletes as DeleteTimeRange does, and returns the history change of
+// each channel that it removed data from, also when it fails after a delete.
+func (db *DB) deleteTimeRange(
+	ctx context.Context,
+	chs []ChannelKey,
+	tr telem.TimeRange,
+) (changes []HistoryChange, err error) {
+	if err = ctx.Err(); err != nil {
+		return nil, err
+	}
+	targets, end, err := db.startTimeRangeDelete(chs)
+	if err != nil {
+		return nil, err
+	}
+	defer end()
+	dels, releases, err := openTimeRangeDeletes(ctx, targets, tr)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		for _, release := range releases {
+			release()
+		}
+	}()
+	for _, del := range dels {
+		trs, err := del.del(ctx)
+		for _, tr := range trs {
+			changes = append(changes, HistoryChange{Key: del.key, TimeRange: tr})
+		}
+		if err != nil {
+			return changes, err
+		}
+	}
+	return changes, nil
+}
+
+// openTimeRangeDeletes takes each target for a delete of tr, and returns the deletes
+// with their data channels first, since those resolve their offsets through the index.
+// It returns the release of each target it took. When it fails, it releases each
+// target it took and returns none.
+func openTimeRangeDeletes(
+	ctx context.Context,
+	targets []deleteTarget,
+	tr telem.TimeRange,
+) (dels []keyDelete, releases []func(), err error) {
+	var (
+		dataDels  = make([]keyDelete, 0, len(targets))
+		indexDels = make([]keyDelete, 0, len(targets))
+		held      = make([]func(), 0, len(targets))
+	)
+	defer func() {
+		if err != nil {
+			for _, release := range held {
+				release()
+			}
+		}
+	}()
+	// Take every channel before the first delete, so that a channel a writer controls
+	// refuses the call before it deletes anything. The key order keeps two deletes from
+	// waiting on each other.
+	for _, t := range targets {
+		if t.dependent {
+			hasData, release, err := t.db.OpenHold(ctx, tr)
+			if err != nil {
+				return nil, nil, err
+			}
+			held = append(held, release)
+			if hasData {
+				return nil, nil, errors.Newf(
+					"cannot delete index channel %v "+
+						"with channel %v depending on it on the time range %s",
+					t.index,
+					t.db.Channel(),
+					tr,
+				)
+			}
+			continue
+		}
+		del, release, err := t.db.OpenDelete(tr)
+		if err != nil {
+			return nil, nil, err
+		}
+		held = append(held, release)
+		kd := keyDelete{key: t.db.Channel().Key, del: del}
+		if t.db.Channel().IsIndex {
+			indexDels = append(indexDels, kd)
+		} else {
+			dataDels = append(dataDels, kd)
+		}
+	}
+	return slices.Concat(dataDels, indexDels), held, nil
+}
+
+// keyDelete is the delete of one channel that DeleteTimeRange opened.
+type keyDelete struct {
+	key ChannelKey
+	del func(context.Context) ([]telem.TimeRange, error)
+}
+
+// deleteTarget is a channel that DeleteTimeRange takes before it deletes.
+type deleteTarget struct {
+	db unary.DB
+	// index is the channel that db depends on, set when dependent is true.
+	index channel.Channel
+	// dependent is true when DeleteTimeRange only holds db to keep data out of the
+	// time range of an index it deletes.
+	dependent bool
+}
+
+// indexDelete records the index channels that a DeleteTimeRange deletes from. done
+// closes when the delete returns.
+type indexDelete struct {
+	indexes set.Set[ChannelKey]
+	done    chan struct{}
+}
+
+// startTimeRangeDelete returns the unary channels in chs and the dependents of the
+// index channels in chs, sorted by key. It records the index channels until end runs,
+// so that CreateChannel waits to add a dependent of one of them.
+func (db *DB) startTimeRangeDelete(
+	chs []ChannelKey,
+) (targets []deleteTarget, end func(), err error) {
 	db.mu.Lock()
 	defer db.mu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return err
-	}
 	var (
-		indexChannels = make([]ChannelKey, 0, len(chs))
-		dataChannels  = make([]ChannelKey, 0, len(chs))
+		deleted = make(set.Set[ChannelKey], len(chs))
+		indexes = make(set.Set[ChannelKey])
 	)
-
-	for _, ch := range chs {
+	for _, ch := range lo.Uniq(chs) {
 		if uDB, ok := db.mu.dbs.unary[ch]; ok {
+			deleted.Add(ch)
+			targets = append(targets, deleteTarget{db: uDB})
 			if uDB.Channel().IsIndex {
-				indexChannels = append(indexChannels, ch)
-			} else {
-				dataChannels = append(dataChannels, ch)
+				indexes.Add(ch)
 			}
 			continue
 		}
 		if _, ok := db.mu.dbs.virtual[ch]; ok {
 			continue
 		}
-		return channel.NewNotFoundError(ch)
+		return nil, nil, channel.NewNotFoundError(ch)
 	}
+	for key, uDB := range db.mu.dbs.unary {
+		idx := uDB.Channel().Index
+		if key == idx || !indexes.Contains(idx) || deleted.Contains(key) {
+			continue
+		}
+		idxDB := db.mu.dbs.unary[idx]
+		targets = append(targets, deleteTarget{
+			db:        uDB,
+			index:     idxDB.Channel(),
+			dependent: true,
+		})
+	}
+	slices.SortFunc(targets, func(a, b deleteTarget) int {
+		return cmp.Compare(a.db.Channel().Key, b.db.Channel().Key)
+	})
+	if len(indexes) == 0 {
+		return targets, func() {}, nil
+	}
+	del := &indexDelete{indexes: indexes, done: make(chan struct{})}
+	db.mu.indexDeletes = append(db.mu.indexDeletes, del)
+	return targets, func() {
+		db.mu.Lock()
+		defer db.mu.Unlock()
+		db.mu.indexDeletes = slices.DeleteFunc(
+			db.mu.indexDeletes,
+			func(d *indexDelete) bool { return d == del },
+		)
+		close(del.done)
+	}, nil
+}
 
-	for _, ch := range dataChannels {
-		if udb, ok := db.mu.dbs.unary[ch]; ok {
-			if err := udb.Delete(ctx, tr); err != nil {
-				return err
+// indexDeleteDone returns a channel that closes when a running DeleteTimeRange on the
+// index of a channel in chs returns, or nil if none runs. The caller must hold db.mu.
+func (db *DB) indexDeleteDone(chs []Channel) <-chan struct{} {
+	for _, del := range db.mu.indexDeletes {
+		for _, ch := range chs {
+			if !ch.IsIndex && del.indexes.Contains(ch.Index) {
+				return del.done
 			}
 		}
 	}
-
-	for _, ch := range indexChannels {
-		idxDB := db.mu.dbs.unary[ch]
-		for otherDBKey, otherDB := range db.mu.dbs.unary {
-			if otherDBKey == ch || otherDB.Channel().Index != ch {
-				continue
-			}
-			hasOverlap, err := otherDB.HasDataFor(ctx, tr)
-			if err != nil || hasOverlap {
-				return errors.Newf(
-					"cannot delete index channel %v "+
-						"with channel %v depending on it on the time range %s",
-					idxDB.Channel(),
-					otherDB.Channel(),
-					tr,
-				)
-			}
-		}
-		if err := idxDB.Delete(ctx, tr); err != nil {
-			return err
-		}
-	}
-
 	return nil
 }
 
@@ -300,8 +441,10 @@ func (db *DB) garbageCollect(ctx context.Context, maxGoRoutine uint) error {
 		sCtx.Go(func(ctx context.Context) error {
 			for uDB := range pending {
 				// A collection rewrites files and does not stop for ctx.
-				if ctx.Err() != nil {
+				select {
+				case <-ctx.Done():
 					return nil
+				default:
 				}
 				if err := uDB.GarbageCollect(ctx); err != nil {
 					return err
@@ -325,6 +468,7 @@ func (db *DB) startGC(sCtx signal.Context, opts *options) {
 			return nil
 		},
 		signal.WithRetryOnPanic(10),
+		signal.WithBaseRetryInterval(opts.restartInterval),
 		signal.RecoverWithoutErrOnPanic(),
 		signal.WithKey("gc-ticker"),
 	)

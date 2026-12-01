@@ -21,21 +21,21 @@ Covers multiple device types: analog read (cDAQ module), digital read
 
 import ctypes
 import os
+import platform
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-import nidaqmx.system
-import nisyscfg
-
 import synnax as sy
+from framework.utils import hold
+from tests.driver import ni_syscfg
 from tests.driver.ni_read import NIDigitalRead, NIReadCurrentVoltage
 from tests.driver.ni_task import retrieve_present_device
 from tests.driver.ni_write import NIDigitalWrite
 from tests.driver.task import (
+    ReadTask,
     ReadTaskCase,
-    ReadTaskT,
-    TaskT,
+    Task,
     WriteTaskCase,
     send_and_verify_commands,
 )
@@ -44,49 +44,49 @@ from tests.driver.task import (
 _STATUS_TIMEOUT = 30 * sy.TimeSpan.SECOND
 
 
+def _reset_device(name: str) -> None:
+    """Resets an NI-DAQmx device, as DAQmxResetDevice does.
+
+    :raises RuntimeError: If NI-DAQmx returns an error status.
+    """
+    windows = platform.system() == "Windows"
+    lib = ctypes.CDLL("nicaiu.dll" if windows else "libnidaqmx.so.1")
+    lib.DAQmxResetDevice.argtypes = [ctypes.c_char_p]
+    lib.DAQmxResetDevice.restype = ctypes.c_int32
+    status = lib.DAQmxResetDevice(name.encode())
+    if status >= 0:
+        return
+    lib.DAQmxGetExtendedErrorInfo.argtypes = [ctypes.c_char_p, ctypes.c_uint32]
+    lib.DAQmxGetExtendedErrorInfo.restype = ctypes.c_int32
+    # A zero buffer size returns the size the message needs.
+    size = lib.DAQmxGetExtendedErrorInfo(None, 0)
+    message = ctypes.create_string_buffer(size)
+    lib.DAQmxGetExtendedErrorInfo(message, len(message))
+    raise RuntimeError(
+        f"DAQmxResetDevice({name}) failed with status {status}: "
+        f"{message.value.decode(errors='replace')}"
+    )
+
+
 def _export_ni_config() -> str:
     """Export the full NI MAX config to a temp file, return the path."""
     fd, path = tempfile.mkstemp(suffix=".ini")
     os.close(fd)
-    with nisyscfg.Session() as session:
-        session._library.ExportConfiguration(
-            session._session,
-            path.encode(),
-            b"",
-            1,  # overwriteIfExists = True
-        )
+    with ni_syscfg.Session() as session:
+        session.export_config(path)
     return path
 
 
 def _import_ni_config(ini_path: str) -> None:
     """Import an NI MAX config from a file."""
-    with nisyscfg.Session() as session:
-        detailed_result = ctypes.POINTER(ctypes.c_char)()
-        status = session._library.ImportConfiguration(
-            session._session,
-            ini_path.encode(),
-            b"",
-            nisyscfg.enums.ImportMode.MERGE_ITEMS,
-            ctypes.byref(detailed_result),
-        )
-        if status != 0:
-            raise RuntimeError(
-                f"NISysCfgImportConfiguration failed with status {status}"
-            )
+    with ni_syscfg.Session() as session:
+        session.import_config(ini_path)
 
 
 def _delete_ni_device(device_name: str) -> None:
     """Delete a simulated device from NI MAX via NI System Configuration."""
-    with nisyscfg.Session() as session:
-        filt = session.create_filter()
-        filt.is_simulated = True
-        for resource in session.find_hardware(filt):
-            if resource.expert_user_alias[0] == device_name:
-                resource.delete(
-                    nisyscfg.enums.DeleteValidationMode.DELETE_ITEM_AND_ANY_DEPENDENCIES
-                )
-                return
-    raise RuntimeError(f"Simulated device '{device_name}' not found in NI MAX")
+    with ni_syscfg.Session() as session:
+        session.delete_simulated(device_name)
 
 
 @dataclass
@@ -223,7 +223,7 @@ def _delete_replaced_device(client: sy.Synnax, location: str, key: str) -> None:
         client.devices.delete([key])
 
 
-class _NIReadDisconnectMixin(ReadTaskCase[ReadTaskT]):
+class _NIReadDisconnectMixin[ReadTaskT: ReadTask](ReadTaskCase[ReadTaskT]):
     """Reset + remove/re-add disconnect test logic for read tasks.
 
     Subclasses set ``disconnect_device`` to the NI MAX alias of the device
@@ -258,7 +258,7 @@ class _NIReadDisconnectMixin(ReadTaskCase[ReadTaskT]):
         self.assert_sample_count(task=tsk)
 
         self.log(f"Test 2 - Reset {dev} via DAQmxResetDevice")
-        nidaqmx.system.Device(dev).reset_device()
+        _reset_device(dev)
 
         self.log("Test 3 - Assert samples resume after reset")
         self.assert_sample_count(task=tsk, strict=False)
@@ -290,7 +290,7 @@ class _NIReadDisconnectMixin(ReadTaskCase[ReadTaskT]):
     def _assert_no_samples_after_removal(self, tsk: ReadTaskT) -> None:
         self.log("Assert no new samples after removal")
         start = sy.TimeStamp.now()
-        sy.sleep(0.5)  # noqa: TID251 hold: checks that no sample arrives
+        hold(0.5, reason="checks that no sample arrives")
         end = sy.TimeStamp.now()
         tr = sy.TimeRange(start, end)
         for key in self._channel_keys(tsk):
@@ -327,7 +327,7 @@ class NIDigitalReadDisconnect(
     disconnect_device = "E102Mod3"
 
 
-class _NIWriteDisconnectMixin(WriteTaskCase[TaskT]):
+class _NIWriteDisconnectMixin[TaskT: Task](WriteTaskCase[TaskT]):
     """Reset + remove/re-add disconnect test logic for write tasks.
 
     Subclasses set ``disconnect_device`` to the NI MAX alias of the device
@@ -371,7 +371,7 @@ class _NIWriteDisconnectMixin(WriteTaskCase[TaskT]):
             )
 
         self.log(f"Test 2 - Reset {dev} via DAQmxResetDevice")
-        nidaqmx.system.Device(dev).reset_device()
+        _reset_device(dev)
 
         self.log("Test 3 - Send commands after reset")
         with tsk.run():

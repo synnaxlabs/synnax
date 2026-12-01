@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
@@ -32,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
 	xjson "github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/encoding/zip"
@@ -107,11 +109,11 @@ func createGroup(ctx SpecContext, name string, parent resource.ID) group.Group {
 	return g
 }
 
-func createTask(ctx SpecContext, name string) task.Task {
+func createTask(ctx SpecContext) task.Task {
 	GinkgoHelper()
 	t := task.Task{
 		Rack: testRack.Key,
-		Name: name,
+		Name: "Sequence",
 		Type: pagerduty.AlertTaskType,
 	}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -251,7 +253,8 @@ var _ = Describe("Export", func() {
 		Expect(decode(files["Metrics Log.json"])).To(HaveKeyWithValue("type", "log"))
 		panelBody := decode(files["Controls.json"])
 		Expect(panelBody).To(HaveKeyWithValue("type", "panel"))
-		root := panelBody["root"].(map[string]any)
+		root, ok := panelBody["root"].(map[string]any)
+		Expect(ok).To(BeTrue())
 		Expect(root["tabs"]).To(ConsistOf(
 			HaveKeyWithValue("resource", "Metrics Log.json"),
 		))
@@ -269,7 +272,8 @@ var _ = Describe("Export", func() {
 		)
 		files, members := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec))
 		Expect(files).To(HaveKey("Propulsion/Tanks/Pressure.json"))
-		root := decode(files["Controls.json"])["root"].(map[string]any)
+		root, ok := decode(files["Controls.json"])["root"].(map[string]any)
+		Expect(ok).To(BeTrue())
 		Expect(root["tabs"]).To(ConsistOf(
 			HaveKeyWithValue("resource", "Propulsion/Tanks/Pressure.json"),
 		))
@@ -320,7 +324,8 @@ var _ = Describe("Export", func() {
 		)
 		files, members := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec))
 		Expect(files).To(HaveLen(3))
-		root := decode(files["Controls.json"])["root"].(map[string]any)
+		root, ok := decode(files["Controls.json"])["root"].(map[string]any)
+		Expect(ok).To(BeTrue())
 		Expect(root["tabs"]).To(ConsistOf(HaveKeyWithValue("resource", "Kept.json")))
 		Expect(members).ToNot(ContainElement(lp.ResourceID()))
 	})
@@ -329,13 +334,14 @@ var _ = Describe("Export", func() {
 		ctx SpecContext,
 	) {
 		proj := createProject(ctx, "Panel Tasks")
-		t := createTask(ctx, "Sequence")
+		t := createTask(ctx)
 		p := createPanel(
 			ctx, "Controls", proj.Key, leaf(resourceTab(t.ResourceID())),
 		)
 		files, members := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec))
 		Expect(files).To(HaveKey("Sequence.json"))
-		root := decode(files["Controls.json"])["root"].(map[string]any)
+		root, ok := decode(files["Controls.json"])["root"].(map[string]any)
+		Expect(ok).To(BeTrue())
 		Expect(root["tabs"]).To(ConsistOf(
 			HaveKeyWithValue("resource", "Sequence.json"),
 		))
@@ -359,7 +365,8 @@ var _ = Describe("Export", func() {
 				"text": map[string]any{"raw": "x := 1"},
 			}),
 		))
-		root := decode(files["Controls.json"])["root"].(map[string]any)
+		root, ok := decode(files["Controls.json"])["root"].(map[string]any)
+		Expect(ok).To(BeTrue())
 		Expect(root["tabs"]).To(ConsistOf(
 			HaveKeyWithValue("resource", "Startup.json"),
 		))
@@ -368,7 +375,7 @@ var _ = Describe("Export", func() {
 
 	It("Should place a task referenced by two panels once", func(ctx SpecContext) {
 		proj := createProject(ctx, "Shared Task")
-		t := createTask(ctx, "Sequence")
+		t := createTask(ctx)
 		createPanel(
 			ctx, "First", proj.Key, leaf(resourceTab(t.ResourceID())),
 		)
@@ -379,7 +386,8 @@ var _ = Describe("Export", func() {
 		Expect(files).To(HaveLen(4))
 		Expect(files).To(HaveKey("Sequence.json"))
 		for _, name := range []string{"First.json", "Second.json"} {
-			root := decode(files[name])["root"].(map[string]any)
+			root, ok := decode(files[name])["root"].(map[string]any)
+			Expect(ok).To(BeTrue())
 			Expect(root["tabs"]).To(ConsistOf(
 				HaveKeyWithValue("resource", "Sequence.json"),
 			))
@@ -396,7 +404,8 @@ var _ = Describe("Export", func() {
 		createPanel(ctx, "Controls", proj.Key, leaf(resourceTab(dangling)))
 		files, _ := MustSucceed2(svc.Export(ctx, db, proj.Key, xjson.Codec))
 		Expect(files).To(HaveLen(2))
-		root := decode(files["Controls.json"])["root"].(map[string]any)
+		root, ok := decode(files["Controls.json"])["root"].(map[string]any)
+		Expect(ok).To(BeTrue())
 		Expect(root["tabs"]).To(BeEmpty())
 	})
 
@@ -795,9 +804,44 @@ var _ = Describe("Import", func() {
 			To(Equal(childOfType(deck, resource.TypeLog).ID))
 	})
 
+	DescribeTable("Should keep a panel's named color only when the Core holds it",
+		func(ctx SpecContext, held bool) {
+			c := color.Named{Name: "Fault", Light: xcolor.Color{R: 255, A: 255}}
+			if held {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return colorSvc.NewWriter(tx).Create(ctx, &c)
+				})).To(Succeed())
+			} else {
+				c.Key = uuid.New()
+			}
+			named := &color.Ref{Variant: color.NamedRef{Key: c.Key}}
+			member := MustSucceed(json.Marshal(map[string]any{
+				"version": 6,
+				"type":    "panel",
+				"name":    "Controls",
+				"root":    map[string]any{"variant": "leaf", "tabs": []any{}},
+				"color":   named,
+			}))
+			tx = DeferClose(db.OpenTx())
+			proj := importProject(ctx, zip.Files{
+				"manifest.json": bundleManifest("Colored"),
+				"Controls.json": member,
+			})
+			children := childrenOf(ctx, project.ResourceID(proj.Key))
+			p := retrievePanel(ctx, childOfType(children, resource.TypePanel).ID)
+			if held {
+				Expect(p.Color).To(Equal(named))
+			} else {
+				Expect(p.Color).To(BeNil())
+			}
+		},
+		Entry("a named color the Core holds", true),
+		Entry("a named color of another Core", false),
+	)
+
 	It("Should leave imported tasks under the rack", func(ctx SpecContext) {
 		src := createProject(ctx, "Panel Tasks")
-		t := createTask(ctx, "Sequence")
+		t := createTask(ctx)
 		createPanel(
 			ctx, "Controls", src.Key, leaf(resourceTab(t.ResourceID())),
 		)
@@ -1114,7 +1158,7 @@ var _ = Describe("Legacy import", func() {
 	It("Should import legacy task files through the leaf machinery", func(
 		ctx SpecContext,
 	) {
-		t := createTask(ctx, "Sequence")
+		t := createTask(ctx)
 		env := MustSucceed(imexSvc.Export(ctx, db, task.ResourceID(t.Key)))
 		tx = DeferClose(db.OpenTx())
 		proj := importLegacy(ctx, zip.Files{

@@ -96,7 +96,9 @@ class RoleViewerPermissions(RoleCase):
         self.wait_for_eq(F64_CHANNEL, 1.23)
 
         self.log("Testing: Owner opens valve")
+        # The channel has no value yet, so the first click asks which command to send.
         valve.press()
+        valve.choose_command("Open")
         self.wait_for_eq(VALVE_CHANNEL, 1)
         valve.press()
         self.wait_for_eq(VALVE_CHANNEL, 0)
@@ -168,3 +170,6 @@ class RoleViewerPermissions(RoleCase):
         )
         valve.press()
         self.wait_for_eq(VALVE_CHANNEL, 0, timeout=0)
+        assert not self.console.layout.check_for_errors("Failed to acquire control"), (
+            "a Viewer's press opened a writer that the Core denied"
+        )

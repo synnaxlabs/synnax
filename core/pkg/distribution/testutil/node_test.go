@@ -39,7 +39,7 @@ var _ = Describe("Node", func() {
 			Leaseholder: 1,
 		}}))[0]
 		Expect(ch.Key().Lease()).To(Equal(node.Key(1)))
-		chs := MustSucceed(n.Storage.TS.RetrieveChannels(ctx, ch.Key().StorageKey()))
+		chs := MustSucceed(n.Storage.TS.RetrieveChannels(ctx, uint32(ch.Key())))
 		Expect(chs).To(HaveLen(1))
 	})
 
@@ -61,8 +61,8 @@ var _ = Describe("Node", func() {
 
 	It("Should use the storage layer an override passes", func(ctx SpecContext) {
 		store := DeferClose(storagetestutil.OpenLayer(ctx))
-		n := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
-		Expect(n.Storage).To(BeIdenticalTo(store))
+		n := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store.Layer})
+		Expect(n.Storage).To(BeIdenticalTo(store.Layer))
 	})
 
 	It("Should close the distribution and storage layers", func(ctx SpecContext) {

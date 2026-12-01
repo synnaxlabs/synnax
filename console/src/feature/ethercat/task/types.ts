@@ -11,19 +11,11 @@ import { channel, ethercat, type task } from "@synnaxlabs/client";
 import { DataType, id, primitive } from "@synnaxlabs/x";
 import { z } from "zod";
 
-import { type Address, findInput } from "@/feature/ethercat/device/settings";
-import { onlyReaderOf } from "@/feature/ethercat/device/setup";
-import {
-  type ReadBinding,
-  type SlaveDevice,
-  type SlaveProperties,
-  type WriteBinding,
-} from "@/feature/ethercat/device/types";
+import { Device } from "@/feature/ethercat/device";
+import { READ_TYPE, WRITE_TYPE } from "@/feature/ethercat/types";
 import { Task } from "@/platform/task";
 
-export const PREFIX = "ethercat";
-
-export const SCAN_TYPE = `${PREFIX}_scan`;
+export { devicesOf, PREFIX, READ_TYPE, WRITE_TYPE } from "@/feature/ethercat/types";
 
 export type ReadChannel = ethercat.ReadChannel;
 
@@ -35,13 +27,27 @@ export const WRITE_CHANNEL_SCHEMAS = ethercat.WRITE_CHANNEL_SCHEMAS;
 
 export type Channel = ReadChannel | WriteChannel;
 
-export const READ_TYPE = `${PREFIX}_read`;
-
 const readConfigZ = ethercat.readConfigZ;
+
+/** Reports each enabled channel on a device that has no entry picked. */
+const validateEntries = ({ value: channels, issues }: z.core.ParsePayload<Channel[]>) =>
+  channels.forEach((ch, i) => {
+    if (ch.disabled || ch.device === "" || ch.type !== "entry" || hasEntry(ch)) return;
+    issues.push({
+      continue: true,
+      code: "custom",
+      message: "Entry is required",
+      path: [i],
+      input: channels,
+    });
+  });
 
 export const deployReadConfigZ = ethercat.readConfigZ
   .extend({
-    channels: ethercat.readConfigZ.shape.channels.check(Task.validateEnabledChannel),
+    channels: ethercat.readConfigZ.shape.channels
+      .check(Task.validateEnabledChannel)
+      .check(Task.validateChannelDevices)
+      .check(validateEntries),
     sampleRate: z.number().positive(),
     streamRate: z.number().positive(),
   })
@@ -64,12 +70,13 @@ export const READ_SCHEMAS = {
 
 export type ReadSchemas = typeof READ_SCHEMAS;
 
-export const WRITE_TYPE = `${PREFIX}_write`;
-
 const writeConfigZ = ethercat.writeConfigZ;
 
 export const deployWriteConfigZ = ethercat.writeConfigZ.extend({
-  channels: ethercat.writeConfigZ.shape.channels.check(Task.validateEnabledChannel),
+  channels: ethercat.writeConfigZ.shape.channels
+    .check(Task.validateEnabledChannel)
+    .check(Task.validateChannelDevices)
+    .check(validateEntries),
   stateRate: z.number().positive(),
   executionRate: z.number().positive(),
 });
@@ -91,6 +98,28 @@ export const WRITE_SCHEMAS = {
 
 export type WriteSchemas = typeof WRITE_SCHEMAS;
 
+/**
+ * @returns the keys of the Synnax channels that the read task config names, or none
+ * when the config fails its schema.
+ */
+export const readChannelsOf = (config: unknown): channel.Key[] => {
+  const parsed = READ_SCHEMAS.config.safeParse(config);
+  if (!parsed.success) return [];
+  return parsed.data.channels.map(({ channel }) => channel).filter(primitive.isNonZero);
+};
+
+/**
+ * @returns the keys of the Synnax channels that the write task config names, or none
+ * when the config fails its schema.
+ */
+export const writeChannelsOf = (config: unknown): channel.Key[] => {
+  const parsed = WRITE_SCHEMAS.config.safeParse(config);
+  if (!parsed.success) return [];
+  return parsed.data.channels
+    .flatMap(({ cmdChannel, stateChannel }) => [cmdChannel, stateChannel])
+    .filter(primitive.isNonZero);
+};
+
 export type EntryReadChannel = ethercat.EntryReadChannel;
 
 export type EntryWriteChannel = ethercat.EntryWriteChannel;
@@ -102,11 +131,17 @@ export type EntryChannel = EntryReadChannel | EntryWriteChannel;
  */
 export type PDOType = "inputs" | "outputs";
 
-const ZERO_ENTRY = { index: 0, subIndex: 0, dataType: "" } as const;
+/** Clears the entry of a copied channel, so the form requires a new pick. */
+const ZERO_ENTRY = { index: 0, subIndex: 0, dataType: undefined } as const;
+
+/** An entry channel with an entry picked, which sets its data type. */
+export type PickedEntry<C extends Channel> = Extract<C, EntryChannel> & {
+  dataType: string;
+};
 
 /** @returns whether the channel has an entry picked. */
-export const hasEntry = <C extends Channel>(ch: C): ch is Extract<C, EntryChannel> =>
-  ch.type === "entry" && ch.index !== 0;
+export const hasEntry = <C extends Channel>(ch: C): ch is PickedEntry<C> =>
+  ch.type === "entry" && ch.index !== 0 && ch.dataType != null;
 
 /** The word for the direction of each side of the process image. */
 export const DIRECTIONS: Record<PDOType, string> = {
@@ -115,12 +150,12 @@ export const DIRECTIONS: Record<PDOType, string> = {
 };
 
 /** @returns a key that is unique to the address among the entries of a slave. */
-export const addressKey = ({ index, subIndex }: Address): string =>
+export const addressKey = ({ index, subIndex }: Device.Settings.Address): string =>
   `${index}_${subIndex}`;
 
 const isAt =
-  ({ index, subIndex }: Address) =>
-  (b: Address): boolean =>
+  ({ index, subIndex }: Device.Settings.Address) =>
+  (b: Device.Settings.Address): boolean =>
     b.index === index && b.subIndex === subIndex;
 
 /** @returns whether the read channel scales its samples. */
@@ -131,19 +166,28 @@ const isScaled = (ch: EntryReadChannel): boolean => ch.scale.type !== "none";
  * physical values: the slave sends integers there, and its catalog calibrates them.
  */
 export const isCalibrated = (
-  { pdos, settings }: SlaveProperties,
-  address: Address,
+  { pdos, settings }: Device.SlaveProperties,
+  address: Device.Settings.Address,
 ): boolean => {
   const entry = entryAt(pdos.inputs, address);
   if (entry == null || !new DataType(entry.dataType).isInteger) return false;
   const at = isAt(address);
-  const input = findInput(settings, address);
+  const input = Device.Settings.findInput(settings, address);
   return input?.entries.some((e) => at(e) && e.calibration != null) === true;
+};
+
+/**
+ * @returns the data type of the entry of ch.
+ * @throws {Error} if ch has no entry picked, which deploy validation rules out.
+ */
+export const entryDataType = (ch: EntryChannel): string => {
+  if (ch.dataType == null) throw new Error(`Channel ${ch.key} has no entry picked`);
+  return ch.dataType;
 };
 
 /** @returns the data type of the read channel's Synnax channel. */
 export const readDataType = (ch: EntryReadChannel): string =>
-  isScaled(ch) || ch.calibrated ? "float64" : ch.dataType;
+  isScaled(ch) || ch.calibrated ? "float64" : entryDataType(ch);
 
 /**
  * The data type of each Synnax channel that a slave maps, keyed by the channel. A
@@ -155,7 +199,7 @@ export type DataTypes = Map<number, string>;
 const isReadBinding = (
   ch: EntryReadChannel,
   dataTypes: DataTypes,
-): ((b: ReadBinding) => boolean) => {
+): ((b: Device.ReadBinding) => boolean) => {
   const at = isAt(ch);
   const scaled = isScaled(ch);
   const dataType = readDataType(ch);
@@ -172,7 +216,7 @@ const isReadBinding = (
  * channel.
  */
 export const readChannelOf = (
-  slave: SlaveDevice,
+  slave: Device.SlaveDevice,
   ch: EntryReadChannel,
   dataTypes: DataTypes,
 ): number =>
@@ -184,7 +228,7 @@ export const readChannelOf = (
  * or a deleted one. Adds the data type of the channel to dataTypes.
  */
 export const bindReadChannel = (
-  slave: SlaveDevice,
+  slave: Device.SlaveDevice,
   ch: EntryReadChannel,
   key: number,
   dataTypes: DataTypes,
@@ -211,7 +255,7 @@ export const bindReadChannel = (
  * else nothing.
  */
 export const readNameSuffix = (
-  slave: SlaveDevice,
+  slave: Device.SlaveDevice,
   ch: EntryReadChannel,
   dataTypes: DataTypes,
 ): string => {
@@ -231,19 +275,19 @@ export const readNameSuffix = (
 };
 
 /** The Synnax channel of an output entry: its command or its state. */
-type WriteRole = keyof Pick<WriteBinding, "command" | "state">;
+type WriteRole = keyof Pick<Device.WriteBinding, "command" | "state">;
 
 /** @returns the channel that the slave maps for the role at the address, or 0. */
 export const writeChannelOf = (
-  slave: SlaveDevice,
-  address: Address,
+  slave: Device.SlaveDevice,
+  address: Device.Settings.Address,
   role: WriteRole,
 ): number => slave.properties.write.channels.find(isAt(address))?.[role] ?? 0;
 
 /** Maps the role at the address to the Synnax channel with the key on the slave. */
 export const bindWriteChannel = (
-  slave: SlaveDevice,
-  address: Address,
+  slave: Device.SlaveDevice,
+  address: Device.Settings.Address,
   role: WriteRole,
   key: number,
 ): void => {
@@ -264,7 +308,7 @@ export const bindWriteChannel = (
 /** @returns every Synnax channel that the slave maps. */
 export const mappedChannels = ({
   properties: { read, write },
-}: SlaveDevice): number[] =>
+}: Device.SlaveDevice): number[] =>
   [
     ...read.channels.map(({ channel }) => channel),
     ...write.channels.flatMap(({ command, state }) => [command, state]),
@@ -286,17 +330,17 @@ const uniqueEntries = (entries: ethercat.PDOEntry[]): ethercat.PDOEntry[] => {
  * the inputs that only another program reads.
  */
 export const usableEntries = (
-  props: SlaveProperties,
+  props: Device.SlaveProperties,
   pdoType: PDOType,
 ): ethercat.PDOEntry[] =>
   uniqueEntries(props.pdos[pdoType]).filter(
-    (e) => pdoType === "outputs" || onlyReaderOf(props, e) == null,
+    (e) => pdoType === "outputs" || Device.Setup.onlyReaderOf(props, e) == null,
   );
 
 /** @returns the entry at the address, or undefined if the slave has none there. */
 export const entryAt = (
   entries: ethercat.PDOEntry[],
-  address: Address,
+  address: Device.Settings.Address,
 ): ethercat.PDOEntry | undefined => entries.find(isAt(address));
 
 /** @returns the entry label, e.g. "Channel 2 › Input", or the name alone. */
@@ -309,14 +353,14 @@ export const getEntryLabel = ({ name, pdoName }: ethercat.PDOEntry): string =>
  */
 export const getUnresolvedMessage = (
   pdo: string,
-  { name, properties }: Pick<SlaveDevice, "name" | "properties">,
+  { name, properties }: Pick<Device.SlaveDevice, "name" | "properties">,
   pdoType: PDOType,
 ): string => {
   const direction = DIRECTIONS[pdoType];
   const matches = uniqueEntries(properties.pdos[pdoType])
     .filter((e) => e.name === pdo)
     .map(ethercat.formatEntry);
-  const slave = `on slave ${name}`;
+  const slave = `on module ${name}`;
   let found: string;
   if (matches.length === 0) found = `no ${direction} entry ${slave}`;
   else if (matches.length === 1) found = `${direction} entry ${matches[0]} ${slave}`;
@@ -324,9 +368,15 @@ export const getUnresolvedMessage = (
   return `'${pdo}' matches ${found}. Pick an entry.`;
 };
 
-/** Creates a new read channel, copying the slave of the last channel if available. */
-export const createReadChannel = (channels: ReadChannel[]): ReadChannel => {
-  const base = channels.length === 0 ? {} : channels[channels.length - 1];
+/**
+ * Creates a new read channel on the slave of the channel to copy, the last channel when
+ * none is given.
+ */
+export const createReadChannel = (
+  channels: ReadChannel[],
+  copy?: string,
+): ReadChannel => {
+  const base: Partial<ReadChannel> = Task.channelToCopy(channels, copy) ?? {};
   return READ_CHANNEL_SCHEMAS.entry.parse({
     ...base,
     ...Task.READ_CHANNEL_OVERRIDE,
@@ -362,9 +412,15 @@ export const createEntryWriteChannel = (
     dataType,
   });
 
-/** Creates a new write channel, copying the slave of the last channel if available. */
-export const createWriteChannel = (channels: WriteChannel[]): WriteChannel => {
-  const base = channels.length === 0 ? {} : channels[channels.length - 1];
+/**
+ * Creates a new write channel on the slave of the channel to copy, the last channel
+ * when none is given.
+ */
+export const createWriteChannel = (
+  channels: WriteChannel[],
+  copy?: string,
+): WriteChannel => {
+  const base: Partial<WriteChannel> = Task.channelToCopy(channels, copy) ?? {};
   return WRITE_CHANNEL_SCHEMAS.entry.parse({
     ...base,
     ...Task.WRITE_CHANNEL_OVERRIDE,
@@ -392,11 +448,11 @@ export const getPortLabel = (ch: Channel): string => {
 export const getEntryChannelName = (
   identifier: string,
   entries: ethercat.PDOEntry[],
-  address: Address,
+  address: Device.Settings.Address,
 ): string => {
   const entry = entryAt(entries, address);
   if (entry == null)
-    throw new Error(`The slave has no entry at ${ethercat.formatAddress(address)}`);
+    throw new Error(`The module has no entry at ${ethercat.formatAddress(address)}`);
   let part: string;
   if (uniqueEntries(entries).filter((e) => e.name === entry.name).length === 1)
     part = entry.name;
@@ -415,7 +471,7 @@ export const getEntryChannelName = (
  * readNameSuffix returns, unless it already ends in it.
  */
 export const readChannelName = (
-  slave: SlaveDevice,
+  slave: Device.SlaveDevice,
   ch: EntryReadChannel,
   dataTypes: DataTypes,
 ): string => {
@@ -433,7 +489,7 @@ export const readChannelName = (
 
 /** The names deploying the task gives a write channel's command and state channels. */
 export const writeChannelNames = (
-  slave: SlaveDevice,
+  slave: Device.SlaveDevice,
   ch: EntryWriteChannel,
 ): { cmd: string; state: string } => {
   const base = getEntryChannelName(

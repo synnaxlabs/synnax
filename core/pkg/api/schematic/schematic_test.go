@@ -27,12 +27,21 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/spatial"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/text"
 	"github.com/synnaxlabs/x/validate"
 )
+
+// tankConfig returns a tank node config with its schema defaults.
+func tankConfig() schematic.NodeConfig {
+	cfg := schematic.NodeConfig{Variant: schematic.TankNodeConfig{}}
+	cfg = defaults.Fill(cfg)
+	return cfg
+}
 
 // denied matches an error that denies u the action on object.
 func denied(u user.User, action access.Action, object resource.ID) types.GomegaMatcher {
@@ -183,6 +192,7 @@ var _ = Describe("Service", func() {
 										Node: schematic.Node{
 											Key:      "n1",
 											Position: spatial.XY{X: 1, Y: 2},
+											Config:   tankConfig(),
 										},
 									}),
 								},
@@ -243,12 +253,14 @@ var _ = Describe("Service", func() {
 										Node: schematic.Node{
 											Key:      "n1",
 											Position: spatial.XY{X: 1, Y: 2},
+											Config:   tankConfig(),
 										},
 									}),
 									schematic.NewSetNodeAction(schematic.SetNodePayload{
 										Node: schematic.Node{
 											Key:      "n2",
 											Position: spatial.XY{X: 3, Y: 4},
+											Config:   tankConfig(),
 										},
 									}),
 									schematic.NewAddEdgeAction(
@@ -261,6 +273,16 @@ var _ = Describe("Service", func() {
 											Target: schematic.Handle{
 												Node:  "n2",
 												Param: "in",
+											},
+											Config: schematic.EdgeConfig{
+												Variant: schematic.PipeEdgeConfig{
+													SegmentedEdgeConfig: schematic.SegmentedEdgeConfig{
+														StrokeWidth: 2,
+														Label: schematic.EdgeLabel{
+															Level: text.LevelSmall,
+														},
+													},
+												},
 											},
 										}},
 									),
@@ -329,7 +351,10 @@ var _ = Describe("Service", func() {
 								DispatchKey: "session-marker-xyz",
 								Actions: []schematic.Action{
 									schematic.NewSetNodeAction(schematic.SetNodePayload{
-										Node: schematic.Node{Key: "n1"},
+										Node: schematic.Node{
+											Key:    "n1",
+											Config: tankConfig(),
+										},
 									}),
 								},
 							},
@@ -515,56 +540,6 @@ var _ = Describe("Owner access", func() {
 			MatchError(ContainSubstring("schematic %s already exists", stored.Key)),
 		))
 		Expect(retrieveSchematic(ctx, stored.Key).Name).To(Equal("Stored"))
-	})
-
-	Describe("Copy", func() {
-		var (
-			u   user.User
-			src schematic.Schematic
-		)
-		BeforeEach(func(ctx SpecContext) {
-			u = newUser(ctx)
-			src = createSchematic(ctx, "Copy source")
-			grantOn(
-				ctx,
-				u.ResourceID(),
-				access.ActionCreate,
-				resource.ID{Type: resource.TypeSchematic},
-			)
-		})
-		copyAs := func(ctx SpecContext) (apischematic.CopyResponse, error) {
-			return copySchematic(AuthedCtx(ctx, u), apischematic.CopyRequest{
-				Key:  src.Key,
-				Name: "Copy",
-			})
-		}
-		It("Should refuse a copy without update on its owner", func(ctx SpecContext) {
-			grantOn(ctx, u.ResourceID(), access.ActionRetrieve, src.ResourceID())
-			Expect(copyAs(ctx)).Error().
-				To(denied(u, access.ActionUpdate, project.ResourceID(proj.Key)))
-		})
-		It(
-			"Should refuse a copy without retrieve on the source",
-			func(ctx SpecContext) {
-				grantUpdateOn(ctx, u.ResourceID(), project.ResourceID(proj.Key))
-				Expect(copyAs(ctx)).Error().
-					To(denied(u, access.ActionRetrieve, src.ResourceID()))
-			},
-		)
-		It("Should copy with update on its owner", func(ctx SpecContext) {
-			grantOn(ctx, u.ResourceID(), access.ActionRetrieve, src.ResourceID())
-			grantUpdateOn(ctx, u.ResourceID(), project.ResourceID(proj.Key))
-			res := MustSucceed(copyAs(ctx))
-			Expect(retrieveSchematic(ctx, res.Schematic.Key).Name).To(Equal("Copy"))
-		})
-	})
-})
-
-var _ = Describe("CopyRequest", func() {
-	It("Should name the schematic it copies as its source", func() {
-		key := uuid.New()
-		Expect(apischematic.CopyRequest{Key: key}.Sources()).
-			To(Equal([]resource.ID{schematic.ResourceID(key)}))
 	})
 })
 

@@ -1,7 +1,7 @@
 ---
 name: design
 description:
-  Process and hard rules for designing and planning complex new features, refactors, and
+  Process and rules for designing and planning complex new features, refactors, and
   re-architectures. Use whenever producing an RFC or implementation plan, evaluating
   whether to follow or break an existing pattern, deciding package boundaries or where a
   behavior lives, researching prior art or user workflows, or interviewing the user to
@@ -79,7 +79,7 @@ behavior), and downstream validators.
 Before designing, assemble the governing principles for the affected area from five
 sources:
 
-1. **Written law** -> root and component AGENTS.md files, `docs/claude/*`, and the
+1. **Written law** -> root and component AGENTS.md files, `docs/agents/*`, and the
    Principles and Resolved decisions sections of related RFCs. Resolved decisions
    especially: past designs already rejected alternatives this design may be about to
    re-propose.

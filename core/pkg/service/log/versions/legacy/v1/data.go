@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v1 holds the frozen wire format for Console log state at version 1.
+// Migrations read it to upgrade stored and imported logs.
 package v1
 
 import (
@@ -21,7 +23,7 @@ const Version imex.Version = 1
 
 // TimestampConfig is per-channel timestamp display configuration. v1 was originally
 // frozen without this struct; the field was added later by Console clients and
-// persisted through the types/v0 gorp blob without bumping the wire-format version, so
+// persisted through the types/v0 Gorp blob without bumping the wire-format version, so
 // v1 captures it here for round-trip fidelity.
 type TimestampConfig struct {
 	// Format is the timestamp display format.

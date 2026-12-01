@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/x/set"
@@ -201,7 +202,7 @@ var _ = Describe("Ranger", func() {
 			},
 		)
 		It("Should retrieve ranges that have a specific label", func(ctx SpecContext) {
-			l := &label.Label{Name: "TestLabel"}
+			l := &label.Label{Name: "TestLabel", Color: labelColor}
 			Expect(labelSvc.NewWriter(tx).Create(ctx, l)).To(Succeed())
 			r1 := &ranger.Range{
 				Name:      "LabeledRange",
@@ -214,7 +215,7 @@ var _ = Describe("Ranger", func() {
 			Expect(svc.NewWriter(tx).Create(ctx, r1)).To(Succeed())
 			Expect(svc.NewWriter(tx).Create(ctx, r2)).To(Succeed())
 			Expect(
-				svc.NewWriter(tx).AddLabels(ctx, r1.Key, []label.Key{l.Key}),
+				svc.NewWriter(tx).Apply(ctx, r1.Key, insertLabel(l.Key)),
 			).To(Succeed())
 			var results []ranger.Range
 			Expect(
@@ -229,7 +230,7 @@ var _ = Describe("Ranger", func() {
 		It(
 			"Should return empty when no ranges have the specified label",
 			func(ctx SpecContext) {
-				l := &label.Label{Name: "UnusedLabel"}
+				l := &label.Label{Name: "UnusedLabel", Color: labelColor}
 				Expect(labelSvc.NewWriter(tx).Create(ctx, l)).To(Succeed())
 				r := &ranger.Range{
 					Name:      "RangeWithoutLabels",
@@ -249,8 +250,8 @@ var _ = Describe("Ranger", func() {
 		It(
 			"Should match ranges that have any of multiple provided labels",
 			func(ctx SpecContext) {
-				la := &label.Label{Name: "LabelA"}
-				lb := &label.Label{Name: "LabelB"}
+				la := &label.Label{Name: "LabelA", Color: labelColor}
+				lb := &label.Label{Name: "LabelB", Color: labelColor}
 				Expect(labelSvc.NewWriter(tx).Create(ctx, la)).To(Succeed())
 				Expect(labelSvc.NewWriter(tx).Create(ctx, lb)).To(Succeed())
 				rA := &ranger.Range{
@@ -269,12 +270,10 @@ var _ = Describe("Ranger", func() {
 				Expect(svc.NewWriter(tx).Create(ctx, rB)).To(Succeed())
 				Expect(svc.NewWriter(tx).Create(ctx, rNone)).To(Succeed())
 				Expect(
-					svc.NewWriter(tx).
-						AddLabels(ctx, rA.Key, []label.Key{la.Key}),
+					svc.NewWriter(tx).Apply(ctx, rA.Key, insertLabel(la.Key)),
 				).To(Succeed())
 				Expect(
-					svc.NewWriter(tx).
-						AddLabels(ctx, rB.Key, []label.Key{lb.Key}),
+					svc.NewWriter(tx).Apply(ctx, rB.Key, insertLabel(lb.Key)),
 				).To(Succeed())
 				var results []ranger.Range
 				Expect(
@@ -291,7 +290,7 @@ var _ = Describe("Ranger", func() {
 		It(
 			"Should compose MatchOverlaps and MatchLabels under And via Where",
 			func(ctx SpecContext) {
-				l := &label.Label{Name: "AndLabel"}
+				l := &label.Label{Name: "AndLabel", Color: labelColor}
 				Expect(labelSvc.NewWriter(tx).Create(ctx, l)).To(Succeed())
 				rHit := &ranger.Range{
 					Name: "AndHit",
@@ -318,12 +317,10 @@ var _ = Describe("Ranger", func() {
 				Expect(svc.NewWriter(tx).Create(ctx, rWrongTime)).To(Succeed())
 				Expect(svc.NewWriter(tx).Create(ctx, rWrongLabel)).To(Succeed())
 				Expect(
-					svc.NewWriter(tx).
-						AddLabels(ctx, rHit.Key, []label.Key{l.Key}),
+					svc.NewWriter(tx).Apply(ctx, rHit.Key, insertLabel(l.Key)),
 				).To(Succeed())
 				Expect(
-					svc.NewWriter(tx).
-						AddLabels(ctx, rWrongTime.Key, []label.Key{l.Key}),
+					svc.NewWriter(tx).Apply(ctx, rWrongTime.Key, insertLabel(l.Key)),
 				).To(Succeed())
 				var results []ranger.Range
 				Expect(svc.NewRetrieve().Where(ranger.And(
@@ -382,7 +379,7 @@ var _ = Describe("Ranger", func() {
 			},
 		)
 		It("Should invert a filter with Not", func(ctx SpecContext) {
-			l := &label.Label{Name: "NotLabel"}
+			l := &label.Label{Name: "NotLabel", Color: labelColor}
 			Expect(labelSvc.NewWriter(tx).Create(ctx, l)).To(Succeed())
 			rLabeled := &ranger.Range{
 				Name:      "NotLabeled",
@@ -395,8 +392,7 @@ var _ = Describe("Ranger", func() {
 			Expect(svc.NewWriter(tx).Create(ctx, rLabeled)).To(Succeed())
 			Expect(svc.NewWriter(tx).Create(ctx, rPlain)).To(Succeed())
 			Expect(
-				svc.NewWriter(tx).
-					AddLabels(ctx, rLabeled.Key, []label.Key{l.Key}),
+				svc.NewWriter(tx).Apply(ctx, rLabeled.Key, insertLabel(l.Key)),
 			).To(Succeed())
 			var results []ranger.Range
 			Expect(svc.NewRetrieve().Where(
@@ -490,3 +486,14 @@ var _ = Describe("Ranger", func() {
 		})
 	})
 })
+
+// labelColor is the color of the labels that the specs create.
+var labelColor = servicecolor.Ref{Variant: servicecolor.FixedRef{}}
+
+// insertLabel returns the action that adds the label to a range.
+func insertLabel(l label.Key) ranger.Action {
+	return ranger.NewInsertAction(ranger.InsertPayload{
+		Path:  []string{"labels"},
+		Value: l.String(),
+	})
+}

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Middleware, type Store } from "@reduxjs/toolkit";
+import type { Middleware, Store } from "@reduxjs/toolkit";
 import { describe, expect, it, vi } from "vitest";
 
 import { Core } from "@/session/core";
@@ -49,6 +49,7 @@ const createStore = (
       [Core.SLICE_NAME]: {
         ...Core.ZERO_SLICE_STATE,
         cores: Object.fromEntries(cores.map((c) => [c.key, c])),
+        order: cores.map((c) => c.key),
       },
     },
     middleware: (getDefault) => getDefault().concat(recorder, ...Core.MIDDLEWARE),

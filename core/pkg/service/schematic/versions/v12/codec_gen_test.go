@@ -33,6 +33,15 @@ import (
 )
 
 var (
+	fullyPopulatedSegmentedEdgeConfig = v12.SegmentedEdgeConfig{
+		StrokeColor: new(color.Color{
+			R: 3,
+			G: 4,
+			B: 5,
+			A: 5.5,
+		}),
+		Segments: []v12.Segment{{Direction: spatial.Direction("x"), Length: 8.5}},
+	}
 	fullyPopulatedStaticSymbolConfig = v12.StaticSymbolConfig{
 		Label: v12.LabelConfig{
 			Label:         "test_2",
@@ -201,18 +210,29 @@ var (
 		}),
 		OnClickDelay: 24.5,
 	}
-	fullyPopulatedSegmentedEdgeConfig = v12.SegmentedEdgeConfig{
-		StrokeColor: new(color.Color{
-			R: 3,
-			G: 4,
-			B: 5,
-			A: 5.5,
-		}),
-		Segments: []v12.Segment{{Direction: spatial.Direction("x"), Length: 8.5}},
-	}
 )
 
 var _ = Describe("Codec", func() {
+	Describe("EdgeConfig", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v12.EdgeConfig) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v12.EdgeConfig
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("pipe variant", v12.EdgeConfig{Variant: v12.PipeEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}),
+			Entry("electric variant", v12.EdgeConfig{Variant: v12.ElectricEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}),
+			Entry("secondary variant", v12.EdgeConfig{Variant: v12.SecondaryEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}),
+			Entry("jacketed variant", v12.EdgeConfig{Variant: v12.JacketedEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}),
+			Entry("hydraulic variant", v12.EdgeConfig{Variant: v12.HydraulicEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}),
+			Entry("pneumatic variant", v12.EdgeConfig{Variant: v12.PneumaticEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}),
+			Entry("data variant", v12.EdgeConfig{Variant: v12.DataEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}),
+		)
+	})
 	Describe("ElementConfig", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v12.ElementConfig) {
@@ -232,8 +252,8 @@ var _ = Describe("Codec", func() {
 			Entry("heater_element variant", v12.ElementConfig{Variant: v12.HeaterElementElementConfig{
 				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
 			}}),
-			Entry("iso_cap variant", v12.ElementConfig{Variant: v12.IsoCapElementConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
-			Entry("iso_filter variant", v12.ElementConfig{Variant: v12.IsoFilterElementConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
+			Entry("iso_cap variant", v12.ElementConfig{Variant: v12.ISOCapElementConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
+			Entry("iso_filter variant", v12.ElementConfig{Variant: v12.ISOFilterElementConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
 			Entry("nozzle variant", v12.ElementConfig{Variant: v12.NozzleElementConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
 			Entry("orifice variant", v12.ElementConfig{Variant: v12.OrificeElementConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
 			Entry("orifice_plate variant", v12.ElementConfig{Variant: v12.OrificePlateElementConfig{
@@ -695,7 +715,7 @@ var _ = Describe("Codec", func() {
 			Entry("flame_arrestor_fire_res_detonation variant", v12.ElementConfig{Variant: v12.FlameArrestorFireResDetonationElementConfig{
 				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
 			}}),
-			Entry("iso_burst_disc variant", v12.ElementConfig{Variant: v12.IsoBurstDiscElementConfig{
+			Entry("iso_burst_disc variant", v12.ElementConfig{Variant: v12.ISOBurstDiscElementConfig{
 				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
 			}}),
 			Entry("angled_valve variant", v12.ElementConfig{Variant: v12.AngledValveElementConfig{
@@ -733,7 +753,7 @@ var _ = Describe("Codec", func() {
 				ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig,
 			}}),
 			Entry("gate_valve variant", v12.ElementConfig{Variant: v12.GateValveElementConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}),
-			Entry("iso_check_valve variant", v12.ElementConfig{Variant: v12.IsoCheckValveElementConfig{
+			Entry("iso_check_valve variant", v12.ElementConfig{Variant: v12.ISOCheckValveElementConfig{
 				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
 			}}),
 			Entry("manual_valve variant", v12.ElementConfig{Variant: v12.ManualValveElementConfig{
@@ -928,8 +948,8 @@ var _ = Describe("Codec", func() {
 			Entry("heater_element variant", v12.NodeConfig{Variant: v12.HeaterElementNodeConfig{
 				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
 			}}),
-			Entry("iso_cap variant", v12.NodeConfig{Variant: v12.IsoCapNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
-			Entry("iso_filter variant", v12.NodeConfig{Variant: v12.IsoFilterNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
+			Entry("iso_cap variant", v12.NodeConfig{Variant: v12.ISOCapNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
+			Entry("iso_filter variant", v12.NodeConfig{Variant: v12.ISOFilterNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
 			Entry("nozzle variant", v12.NodeConfig{Variant: v12.NozzleNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
 			Entry("orifice variant", v12.NodeConfig{Variant: v12.OrificeNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
 			Entry("orifice_plate variant", v12.NodeConfig{Variant: v12.OrificePlateNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
@@ -1373,7 +1393,7 @@ var _ = Describe("Codec", func() {
 			Entry("flame_arrestor_fire_res_detonation variant", v12.NodeConfig{Variant: v12.FlameArrestorFireResDetonationNodeConfig{
 				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
 			}}),
-			Entry("iso_burst_disc variant", v12.NodeConfig{Variant: v12.IsoBurstDiscNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
+			Entry("iso_burst_disc variant", v12.NodeConfig{Variant: v12.ISOBurstDiscNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
 			Entry("angled_valve variant", v12.NodeConfig{Variant: v12.AngledValveNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}),
 			Entry("angled_relief_valve variant", v12.NodeConfig{Variant: v12.AngledReliefValveNodeConfig{
 				DummyToggleSymbolConfig: fullyPopulatedDummyToggleSymbolConfig,
@@ -1403,7 +1423,7 @@ var _ = Describe("Codec", func() {
 			}}),
 			Entry("four_way_valve variant", v12.NodeConfig{Variant: v12.FourWayValveNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}),
 			Entry("gate_valve variant", v12.NodeConfig{Variant: v12.GateValveNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}),
-			Entry("iso_check_valve variant", v12.NodeConfig{Variant: v12.IsoCheckValveNodeConfig{
+			Entry("iso_check_valve variant", v12.NodeConfig{Variant: v12.ISOCheckValveNodeConfig{
 				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
 			}}),
 			Entry("manual_valve variant", v12.NodeConfig{Variant: v12.ManualValveNodeConfig{
@@ -1669,6 +1689,23 @@ var _ = Describe("Codec", func() {
 	})
 })
 
+func BenchmarkEncodeDecodeEdgeConfig(b *testing.B) {
+	seed := v12.EdgeConfig{Variant: v12.PipeEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v12.EdgeConfig
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkEncodeDecodeElementConfig(b *testing.B) {
 	seed := v12.ElementConfig{Variant: v12.CapElementConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}
 	w := orc.NewWriter(0)
@@ -1774,6 +1811,85 @@ func BenchmarkEncodeDecodeSchematic(b *testing.B) {
 	}
 }
 
+func FuzzDecodeEdgeConfig(f *testing.F) {
+	{
+		seed := v12.EdgeConfig{Variant: v12.PipeEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v12.EdgeConfig{Variant: v12.ElectricEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v12.EdgeConfig{Variant: v12.SecondaryEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v12.EdgeConfig{Variant: v12.JacketedEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v12.EdgeConfig{Variant: v12.HydraulicEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v12.EdgeConfig{Variant: v12.PneumaticEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v12.EdgeConfig{Variant: v12.DataEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v12.EdgeConfig
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v12.EdgeConfig
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
 func FuzzDecodeElementConfig(f *testing.F) {
 	{
 		seed := v12.ElementConfig{Variant: v12.CapElementConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}
@@ -1812,7 +1928,7 @@ func FuzzDecodeElementConfig(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v12.ElementConfig{Variant: v12.IsoCapElementConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}
+		seed := v12.ElementConfig{Variant: v12.ISOCapElementConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -1820,7 +1936,7 @@ func FuzzDecodeElementConfig(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v12.ElementConfig{Variant: v12.IsoFilterElementConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}
+		seed := v12.ElementConfig{Variant: v12.ISOFilterElementConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -2751,7 +2867,7 @@ func FuzzDecodeElementConfig(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v12.ElementConfig{Variant: v12.IsoBurstDiscElementConfig{
+		seed := v12.ElementConfig{Variant: v12.ISOBurstDiscElementConfig{
 			StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
 		}}
 		w := orc.NewWriter(0)
@@ -2887,7 +3003,7 @@ func FuzzDecodeElementConfig(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v12.ElementConfig{Variant: v12.IsoCheckValveElementConfig{
+		seed := v12.ElementConfig{Variant: v12.ISOCheckValveElementConfig{
 			StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
 		}}
 		w := orc.NewWriter(0)
@@ -3295,7 +3411,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v12.NodeConfig{Variant: v12.IsoCapNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}
+		seed := v12.NodeConfig{Variant: v12.ISOCapNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -3303,7 +3419,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v12.NodeConfig{Variant: v12.IsoFilterNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}
+		seed := v12.NodeConfig{Variant: v12.ISOFilterNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -4216,7 +4332,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v12.NodeConfig{Variant: v12.IsoBurstDiscNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}
+		seed := v12.NodeConfig{Variant: v12.ISOBurstDiscNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -4344,7 +4460,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v12.NodeConfig{Variant: v12.IsoCheckValveNodeConfig{
+		seed := v12.NodeConfig{Variant: v12.ISOCheckValveNodeConfig{
 			StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
 		}}
 		w := orc.NewWriter(0)

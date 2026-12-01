@@ -7,22 +7,72 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, DataType, project } from "@synnaxlabs/client";
+import { channel, DataType, project, type Synnax } from "@synnaxlabs/client";
 import {
+  builtInsFetches,
   createTestClient,
+  holdResponses,
+  isBuiltInsFetch,
   spyOnSend,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
 import { id, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { type FC, type PropsWithChildren } from "react";
+import type { FC, PropsWithChildren } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { Channel } from "@/channel";
-import { renderHookSuspended } from "@/testutil/render";
-import { createAsyncSynnaxWrapper } from "@/testutil/Synnax";
+import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
 
 const path = Channel.formPath;
+
+const SCROLL_COUNT = 1010;
+
+// Scrolls a channel list of fresh channels to its end, as a channel select does.
+const scrollToEnd = async (client: Synnax) => {
+  const prefix = `scroll_${id.create()}_`;
+  await createTestClient().channels.create(
+    Array.from({ length: SCROLL_COUNT }, (_, i) => ({
+      name: `${prefix}${i}`,
+      dataType: DataType.FLOAT32,
+      virtual: true,
+    })),
+  );
+  const wrapper = await createAsyncSynnaxWrapper({ client });
+  const { result } = renderHook(
+    () => Channel.useList({ query: { where: { name: { startsWith: prefix } } } }),
+    { wrapper },
+  );
+  for (
+    let i = 0;
+    i < 40 && !(result.current.answered && result.current.complete);
+    i++
+  ) {
+    act(() => result.current.more());
+    await waitFor(() => expect(result.current.variant).toBe("success"));
+  }
+  return { length: result.current.data.length, complete: result.current.complete };
+};
+
+describe("useList with the built-in keys", () => {
+  it("should scroll to the end once the built-in keys arrived", async () => {
+    const client = createTestClient();
+    const send = spyOnSend(client);
+    await client.connect();
+    await waitForStreamLive(client.connection);
+    await expect.poll(() => builtInsFetches(send).length).toBeGreaterThan(0);
+    await builtInsFetches(send)[0];
+    expect(await scrollToEnd(client)).toEqual({ length: SCROLL_COUNT, complete: true });
+  }, 60000);
+
+  it("should scroll to the end before the built-in keys arrive", async () => {
+    const client = createTestClient();
+    holdResponses(client, isBuiltInsFetch);
+    await client.connect();
+    await waitForStreamLive(client.connection);
+    expect(await scrollToEnd(client)).toEqual({ length: SCROLL_COUNT, complete: true });
+  }, 60000);
+});
 
 describe("queries", () => {
   let controller: AbortController;
@@ -39,7 +89,7 @@ describe("queries", () => {
   });
 
   describe("useList", () => {
-    it("should leave out internal channels unless the query sets where.internal", async () => {
+    it("should leave out built-in channels unless the query sets where.builtIn", async () => {
       const ch = await client.channels.create({
         name: id.create(),
         dataType: DataType.FLOAT32,
@@ -49,21 +99,52 @@ describe("queries", () => {
       const { result } = renderHook(
         () => ({
           visible: Channel.useList({ query: { where: { name } } }),
-          internal: Channel.useList({
-            query: { where: { name, internal: { eq: true } } },
+          builtIn: Channel.useList({
+            query: { where: { name, builtIn: { eq: true } } },
           }),
         }),
         { wrapper },
       );
       act(() => {
         result.current.visible.more();
-        result.current.internal.more();
+        result.current.builtIn.more();
       });
       await waitFor(() => {
         expect(result.current.visible.data).toEqual([ch.key]);
-        expect(result.current.internal.data.length).toBeGreaterThan(0);
+        expect(result.current.builtIn.data.length).toBeGreaterThan(0);
       });
-      expect(result.current.internal.data).not.toContain(ch.key);
+      expect(result.current.builtIn.data).not.toContain(ch.key);
+    });
+  });
+
+  describe("useResultCountLimited", () => {
+    // Other specs change channels on the same Core, so compare with a fresh count.
+    const expectCount = async (data: number | undefined) =>
+      expect(data).toBe(await client.channels.countLimited());
+
+    const createIndex = async () =>
+      await client.channels.create({
+        name: id.create(),
+        dataType: DataType.TIMESTAMP,
+        isIndex: true,
+      });
+
+    it("should fetch the count again when a channel is created or deleted", async () => {
+      const { result } = renderHook(() => Channel.useResultCountLimited(), { wrapper });
+      await waitFor(async () => await expectCount(result.current.data));
+      const ch = await createIndex();
+      await waitFor(async () => await expectCount(result.current.data));
+      await client.channels.delete(ch.key);
+      await waitFor(async () => await expectCount(result.current.data));
+    });
+
+    it("should fetch the count again on a new mount", async () => {
+      const first = renderHook(() => Channel.useResultCountLimited(), { wrapper });
+      await waitFor(async () => await expectCount(first.result.current.data));
+      first.unmount();
+      await createIndex();
+      const { result } = renderHook(() => Channel.useResultCountLimited(), { wrapper });
+      await waitFor(async () => await expectCount(result.current.data));
     });
   });
 
@@ -587,7 +668,7 @@ describe("queries", () => {
       await waitFor(() =>
         expect(result.current.kind.data).toEqual({
           icon: Channel.resolveIcon(ch.payload),
-          internal: false,
+          builtIn: false,
           virtual: true,
         }),
       );
@@ -603,7 +684,7 @@ describe("queries", () => {
 
   describe("useResultList", () => {
     it("should search channels and follow a new match", async () => {
-      const token = `rl${Math.random().toString(36).slice(2)}`;
+      const token = `rl${id.create()}`;
       const first = await client.channels.create({
         name: `${token}_a`,
         dataType: DataType.FLOAT32,
@@ -770,17 +851,17 @@ describe("queries", () => {
       });
     });
 
-    it("should fail to delete an internal channel", async () => {
-      const [internal] = await client.channels.retrieve({ internal: true });
+    it("should fail to delete a built-in channel", async () => {
+      const [builtIn] = await client.channels.retrieve({ builtIn: true });
       const { result } = renderHook(() => Channel.useDelete(), { wrapper });
       await act(async () => {
-        expect(await result.current.updateAsync(internal.key)).toBe(false);
+        expect(await result.current.updateAsync(builtIn.key)).toBe(false);
       });
       expect(result.current.variant).toEqual("error");
       expect(result.current.status.description).toContain(
-        `can't delete internal channel "${internal.name}"`,
+        `can't delete built-in channel "${builtIn.name}"`,
       );
-      await expect(client.channels.retrieve(internal.key)).resolves.toBeDefined();
+      await expect(client.channels.retrieve(builtIn.key)).resolves.toBeDefined();
     });
   });
 

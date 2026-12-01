@@ -15,15 +15,18 @@ import {
   Schematic as Base,
   Viewport,
 } from "@synnaxlabs/pluto";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import { Controller } from "@/feature/schematic/Controller";
 import { Controls } from "@/feature/schematic/Controls";
 import { Legend } from "@/feature/schematic/Legend";
-import { useHandleNodeClickAction } from "@/feature/schematic/navigate";
+import { Navigate } from "@/feature/schematic/navigate";
+import { SymbolMenuItems } from "@/feature/schematic/toolbar/selection";
 import { ContextMenu } from "@/platform/context-menu";
 import { Empty } from "@/platform/empty";
-import { type Panel } from "@/platform/panel";
+import { Framer } from "@/platform/framer";
+import type { Panel } from "@/platform/panel";
+import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 
 const EmptyContent = (): ReactElement => {
@@ -53,6 +56,7 @@ const Internal = (): ReactElement => {
   const tooltipsDisabled = Session.Schematic.useSelectTooltipsDisabled();
   const visible = Session.Panel.useSelectIsTabVisible();
   const { isCurrentlyEditable, canEdit } = Session.Schematic.useSelectEditable();
+  const canCommand = Framer.useCanCommand();
 
   const handleSelectionChange = (selected: string[]) =>
     dispatch(Session.Schematic.setSelected({ key, selected }));
@@ -75,7 +79,7 @@ const Internal = (): ReactElement => {
     if (isCurrentlyEditable) dispatch(Session.Nav.showBottom({}));
   };
 
-  const handleNodeClickAction = useHandleNodeClickAction(key);
+  const handleNodeClickAction = Navigate.useHandleNodeClick(key);
 
   const handleNodeClick = (_: React.MouseEvent, node: { id: string }) =>
     handleNodeClickAction(node.id, false);
@@ -85,8 +89,9 @@ const Internal = (): ReactElement => {
 
   const renderExtraMenuItems = (): ReactElement => (
     <>
+      {isCurrentlyEditable && <SymbolMenuItems />}
       {canEdit && <Diagram.Menu.ToggleEditItem />}
-      <Control.Menu.ToggleItem />
+      {canCommand && <Control.Menu.ToggleItem />}
       <Menu.Divider />
       <ContextMenu.ReloadConsoleItem />
     </>
@@ -126,8 +131,10 @@ const Internal = (): ReactElement => {
 export const Schematic: Panel.Content = () => {
   const { key } = PlutoPanel.useTabResource();
   return (
-    <Base.Suspended schematicKey={key}>
-      <Internal />
-    </Base.Suspended>
+    <Vis.GPUBoundary name="Schematics">
+      <Base.Suspended schematicKey={key}>
+        <Internal />
+      </Base.Suspended>
+    </Vis.GPUBoundary>
   );
 };

@@ -10,6 +10,8 @@
 package json_test
 
 import (
+	"strings"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/oracle/plugin/cpp/json"
@@ -46,9 +48,9 @@ var _ = Describe("C++ JSON Plugin", func() {
 	})
 
 	Describe("Generate", func() {
-		It("Should generate the recursive Where of a filter", func(ctx SpecContext) {
+		It("Should generate the recursive Where of a filter", func() {
 			AddFilterSchema(loader)
-			resp := MustGenerate(ctx, ThingFilter, "thing", loader, jsonPlugin)
+			resp := MustGenerate(ThingFilter, "thing", loader, jsonPlugin)
 			ExpectContent(resp, "thing/json.gen.h").ToContain(
 				`.and_ = parser.field<std::optional<std::vector<Where>>>("and"),`,
 				`.not_ = parser.field<x::mem::indirect<Where>>("not"),`,
@@ -59,7 +61,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 
 		It(
 			"Should serialize type parameter fields through x::json",
-			func(ctx SpecContext) {
+			func() {
 				source := `
 					@cpp output "x/cpp/thing"
 
@@ -70,7 +72,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						all   T[]
 					}
 				`
-				resp := MustGenerate(ctx, source, "thing", loader, jsonPlugin)
+				resp := MustGenerate(source, "thing", loader, jsonPlugin)
 				ExpectContent(resp, "json.gen.h").
 					ToContain(
 						`j["value"] = x::json::to_json(this->value);`,
@@ -82,8 +84,220 @@ var _ = Describe("C++ JSON Plugin", func() {
 			},
 		)
 
+		It("Should refuse a value that breaks an lt rule on parse", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Range struct {
+					lower float64 { @cpp validate lt upper }
+					upper float64
+				}
+
+				Band struct {
+					min float64 { @cpp validate lt max "min must be below max" }
+					max float64
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			ExpectContent(resp, "json.gen.h").ToContain(
+				`Range result{`,
+				"if (!(result.lower < result.upper))\n"+
+					`        parser.field_err("lower", "must be less than upper");`,
+				`parser.field_err("min", "min must be below max");`,
+				"    return result;\n}",
+			)
+		})
+
+		It("Should refuse a value that breaks a pattern rule on parse", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Device struct {
+					name string { @validate pattern "^[a-z]+$" "lowercase only" }
+					tag  string? { @validate pattern "^t" }
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			ExpectContent(resp, "json.gen.h").ToContain(
+				"#pragma GCC diagnostic ignored \"-Wmaybe-uninitialized\"\n"+
+					"#endif\n#include <regex>\n#if defined(__GNUC__)",
+				`Device result{`,
+				`static const std::regex name_pattern(R"re(^[a-z]+$)re");`,
+				`if (!parser.field_has_err("name") && `+
+					"!std::regex_search(result.name, name_pattern))\n"+
+					`        parser.field_err("name", "lowercase only");`,
+				"if (result.tag.has_value() && !parser.field_has_err(\"tag\") && "+
+					"!std::regex_search(*result.tag, tag_pattern))\n"+
+					`        parser.field_err("tag", "must match ^t");`,
+			)
+		})
+
+		It("Should check a pattern once, in the struct that declares it", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Base struct {
+					name string { @validate pattern "^b" }
+				}
+
+				Unit struct extends Base {
+					scale string { @validate pattern "^s" }
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			var content string
+			for _, f := range resp.Files {
+				if strings.HasSuffix(f.Path, "json.gen.h") {
+					content = string(f.Content)
+				}
+			}
+			Expect(
+				strings.Count(content, "std::regex_search(result.name,"),
+			).To(Equal(1))
+			Expect(
+				strings.Count(content, "std::regex_search(result.scale,"),
+			).To(Equal(1))
+			_, unit, found := strings.Cut(content, "Unit::parse")
+			Expect(found).To(BeTrue())
+			Expect(unit).To(ContainSubstring("Base::parse(parser);"))
+			Expect(
+				unit,
+			).To(ContainSubstring(`parser.field_err("scale", "must match ^s");`))
+		})
+
+		It("Should check a pattern under its JSON key", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Node struct {
+					nodeKey string { @validate pattern "^n" }
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			ExpectContent(resp, "json.gen.h").ToContain(
+				`!parser.field_has_err("node_key")`,
+				`parser.field_err("node_key", "must match ^n");`,
+			)
+		})
+
+		It("Should check a pattern on a field of an inline union variant", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Conn union on type {
+					tcp {
+						host string { @validate pattern "^h" }
+					}
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			ExpectContent(resp, "json.gen.h").ToContain(
+				`static const std::regex host_pattern(R"re(^h)re");`,
+				`parser.field_err("host", "must match ^h");`,
+			)
+		})
+
+		It("Should check a number rule on a field of an inline union variant", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Conn union on type {
+					tcp {
+						port uint16 { @validate min 1 }
+					}
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			ExpectContent(resp, "json.gen.h").ToContain(
+				`if (!parser.field_has_err("port") && result.port < 1)
+        parser.field_err("port", "must be greater than or equal to 1");`,
+			)
+		})
+
+		It("Should keep base rules on a restated flattened variant field", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Base struct {
+					rate float64 = 10 { @validate gt 0 }
+					label string
+				}
+
+				Conn union on type extends Base {
+					fast {
+						-label
+						rate float64 = 50 { @validate max 100 }
+					}
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			var content string
+			for _, f := range resp.Files {
+				if strings.HasSuffix(f.Path, "json.gen.h") {
+					content = string(f.Content)
+				}
+			}
+			_, fast, found := strings.Cut(content, "FastConn::parse")
+			Expect(found).To(BeTrue())
+			Expect(fast).To(ContainSubstring(
+				`if (!parser.field_has_err("rate") && result.rate <= 0)
+        parser.field_err("rate", "must be greater than 0");`,
+			))
+			Expect(fast).To(ContainSubstring(
+				`if (!parser.field_has_err("rate") && result.rate > 100)
+        parser.field_err("rate", "must be less than or equal to 100");`,
+			))
+		})
+
+		It("Should check an inherited generic field in the child", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Host = string { @validate pattern "^h" }
+
+				Tagged struct<T> {
+					value T
+				}
+
+				Device struct extends Tagged<Host> {
+					name string
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			var content string
+			for _, f := range resp.Files {
+				if strings.HasSuffix(f.Path, "json.gen.h") {
+					content = string(f.Content)
+				}
+			}
+			_, device, found := strings.Cut(content, "Device::parse")
+			Expect(found).To(BeTrue())
+			Expect(device).To(ContainSubstring(
+				"!std::regex_search(result.value, value_pattern)",
+			))
+			Expect(strings.Count(content, "regex_search")).To(Equal(1))
+		})
+
+		It("Should check a pattern in a generic struct", func() {
+			source := `
+				@cpp output "x/cpp/thing"
+
+				Tagged struct<T> {
+					tag   string { @validate pattern "^t" }
+					value T
+				}
+			`
+			resp := MustGenerate(source, "thing", loader, jsonPlugin)
+			ExpectContent(resp, "json.gen.h").ToContain(
+				"Tagged<T> result{",
+				`static const std::regex tag_pattern(R"re(^t)re");`,
+				`parser.field_err("tag", "must match ^t");`,
+				"    return result;\n}",
+			)
+		})
+
 		Context("field-level omit", func() {
-			It("Should leave out a field omitted in cpp", func(ctx SpecContext) {
+			It("Should leave out a field omitted in cpp", func() {
 				source := `
 					@go output "core/pkg/service/auth"
 					@cpp output "client/cpp/auth"
@@ -94,7 +308,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						subject string
 					}
 				`
-				resp := MustGenerate(ctx, source, "auth", loader, jsonPlugin)
+				resp := MustGenerate(source, "auth", loader, jsonPlugin)
 				ExpectContent(resp, "json.gen.h").
 					ToContain(`"subject"`).
 					ToNotContain("hash")
@@ -104,7 +318,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 		Context("field names ending in a digit", func() {
 			It(
 				"Should keep the schema name as the JSON key",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "client/cpp/types"
 
@@ -114,7 +328,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						axis_1 float64 = 0
 					}
 				`
-					resp := MustGenerate(ctx, source, "types", loader, jsonPlugin)
+					resp := MustGenerate(source, "types", loader, jsonPlugin)
 					ExpectContent(resp, "json.gen.h").
 						ToContain(
 							`parser.field<double>("r0", 0)`,
@@ -128,11 +342,11 @@ var _ = Describe("C++ JSON Plugin", func() {
 
 		DescribeTable(
 			"Should start the JSON of a struct as an object",
-			func(ctx SpecContext, decls string) {
+			func(decls string) {
 				source := `
 				@cpp output "client/cpp/types"
 			` + decls
-				resp := MustGenerate(ctx, source, "types", loader, jsonPlugin)
+				resp := MustGenerate(source, "types", loader, jsonPlugin)
 				ExpectContent(resp, "json.gen.h").
 					ToContain("x::json::json j = x::json::json::object();").
 					ToNotContain("x::json::json j;")
@@ -149,7 +363,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 		Context("array alias fields (e.g., Params -> Param[])", func() {
 			It(
 				"Should generate correct parsing for array alias fields",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "client/cpp/types"
 
@@ -165,7 +379,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						outputs Params
 					}
 				`
-					resp := MustGenerate(ctx, source, "types", loader, jsonPlugin)
+					resp := MustGenerate(source, "types", loader, jsonPlugin)
 					Expect(resp.Files).To(HaveLen(1))
 
 					ExpectContent(resp, "json.gen.h").
@@ -180,7 +394,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 
 			It(
 				"Should generate correct to_json for array alias fields",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "client/cpp/types"
 
@@ -196,7 +410,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						outputs Params
 					}
 				`
-					resp := MustGenerate(ctx, source, "types", loader, jsonPlugin)
+					resp := MustGenerate(source, "types", loader, jsonPlugin)
 
 					ExpectContent(resp, "json.gen.h").
 						ToContain(
@@ -207,7 +421,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 				},
 			)
 
-			It("Should handle optional array alias fields", func(ctx SpecContext) {
+			It("Should handle optional array alias fields", func() {
 				source := `
 					@cpp output "client/cpp/types"
 
@@ -223,7 +437,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						outputs Params?
 					}
 				`
-				resp := MustGenerate(ctx, source, "types", loader, jsonPlugin)
+				resp := MustGenerate(source, "types", loader, jsonPlugin)
 
 				ExpectContent(resp, "json.gen.h").
 					ToContain(
@@ -238,7 +452,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 		Context("self-referential types with indirect<T>", func() {
 			It(
 				"Should generate correct parsing for self-referential fields",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "client/cpp/types"
 
@@ -248,7 +462,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						right Node?
 					}
 				`
-					resp := MustGenerate(ctx, source, "types", loader, jsonPlugin)
+					resp := MustGenerate(source, "types", loader, jsonPlugin)
 					Expect(resp.Files).To(HaveLen(1))
 
 					ExpectContent(resp, "json.gen.h").
@@ -263,7 +477,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 
 			It(
 				"Should generate correct to_json for self-referential fields",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "client/cpp/types"
 
@@ -273,7 +487,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						right Node?
 					}
 				`
-					resp := MustGenerate(ctx, source, "types", loader, jsonPlugin)
+					resp := MustGenerate(source, "types", loader, jsonPlugin)
 
 					ExpectContent(resp, "json.gen.h").
 						ToContain(
@@ -284,7 +498,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 				},
 			)
 
-			It("Should handle mutually recursive types", func(ctx SpecContext) {
+			It("Should handle mutually recursive types", func() {
 				source := `
 					@cpp output "client/cpp/types"
 
@@ -295,7 +509,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						a A?
 					}
 				`
-				resp := MustGenerate(ctx, source, "types", loader, jsonPlugin)
+				resp := MustGenerate(source, "types", loader, jsonPlugin)
 
 				ExpectContent(resp, "json.gen.h").
 					ToContain(
@@ -308,7 +522,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 
 			It(
 				"Should handle cycles through a distinct struct wrapper",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "client/cpp/types"
 
@@ -320,7 +534,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 					}
 					BWrap B
 				`
-					resp := MustGenerate(ctx, source, "types", loader, jsonPlugin)
+					resp := MustGenerate(source, "types", loader, jsonPlugin)
 
 					ExpectContent(resp, "json.gen.h").
 						ToContain(
@@ -334,7 +548,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 
 			It(
 				"Should handle nested self-references via type arguments",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "arc/cpp/types"
 
@@ -345,7 +559,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						constraint Type?
 					}
 				`
-					resp := MustGenerate(ctx, source, "types", loader, jsonPlugin)
+					resp := MustGenerate(source, "types", loader, jsonPlugin)
 
 					ExpectContent(resp, "json.gen.h").
 						ToContain(
@@ -359,7 +573,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 		Context("optional struct fields (non-self-referential)", func() {
 			It(
 				"Should generate correct to_json for optional struct fields",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "client/cpp/types"
 
@@ -373,7 +587,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						unit Unit?
 					}
 				`
-					resp := MustGenerate(ctx, source, "types", loader, jsonPlugin)
+					resp := MustGenerate(source, "types", loader, jsonPlugin)
 
 					ExpectContent(resp, "json.gen.h").
 						ToContain(
@@ -385,7 +599,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 
 			It(
 				"Should generate correct parsing for optional struct fields",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "client/cpp/types"
 
@@ -399,7 +613,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						unit Unit?
 					}
 				`
-					resp := MustGenerate(ctx, source, "types", loader, jsonPlugin)
+					resp := MustGenerate(source, "types", loader, jsonPlugin)
 
 					ExpectContent(resp, "json.gen.h").
 						ToContain(
@@ -412,7 +626,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 		})
 
 		Context("empty composite defaults", func() {
-			It("Should fall back to an empty map", func(ctx SpecContext) {
+			It("Should fall back to an empty map", func() {
 				source := `
 					@cpp output "client/cpp/task"
 
@@ -420,12 +634,12 @@ var _ = Describe("C++ JSON Plugin", func() {
 						metadata map<string, string> = {}
 					}
 				`
-				resp := MustGenerate(ctx, source, "task", loader, jsonPlugin)
+				resp := MustGenerate(source, "task", loader, jsonPlugin)
 
 				ExpectContent(resp, "json.gen.h").
 					ToContain(`parser.field<std::unordered_map<std::string, std::string>>("metadata", std::unordered_map<std::string, std::string>{})`)
 			})
-			It("Should fall back to an empty struct", func(ctx SpecContext) {
+			It("Should fall back to an empty struct", func() {
 				source := `
 					@cpp output "client/cpp/task"
 
@@ -437,12 +651,12 @@ var _ = Describe("C++ JSON Plugin", func() {
 						ports Ports = {}
 					}
 				`
-				resp := MustGenerate(ctx, source, "task", loader, jsonPlugin)
+				resp := MustGenerate(source, "task", loader, jsonPlugin)
 
 				ExpectContent(resp, "json.gen.h").
 					ToContain(`parser.field<Ports>("ports", Ports{})`)
 			})
-			It("Should fall back to an empty struct alias", func(ctx SpecContext) {
+			It("Should fall back to an empty struct alias", func() {
 				source := `
 					@cpp output "client/cpp/task"
 
@@ -456,12 +670,12 @@ var _ = Describe("C++ JSON Plugin", func() {
 						inputs Inputs = {}
 					}
 				`
-				resp := MustGenerate(ctx, source, "task", loader, jsonPlugin)
+				resp := MustGenerate(source, "task", loader, jsonPlugin)
 
 				ExpectContent(resp, "json.gen.h").
 					ToContain(`parser.field<Inputs>("inputs", Inputs{})`)
 			})
-			It("Should fall back to an empty array wrapper", func(ctx SpecContext) {
+			It("Should fall back to an empty array wrapper", func() {
 				source := `
 					@cpp output "client/cpp/task"
 
@@ -475,12 +689,12 @@ var _ = Describe("C++ JSON Plugin", func() {
 						params Params = []
 					}
 				`
-				resp := MustGenerate(ctx, source, "task", loader, jsonPlugin)
+				resp := MustGenerate(source, "task", loader, jsonPlugin)
 
 				ExpectContent(resp, "json.gen.h").
 					ToContain(`parser.field<Params>("params", Params{})`)
 			})
-			It("Should fall back to a non-empty struct", func(ctx SpecContext) {
+			It("Should fall back to a non-empty struct", func() {
 				source := `
 					@cpp output "client/cpp/task"
 
@@ -493,13 +707,26 @@ var _ = Describe("C++ JSON Plugin", func() {
 						ports Ports = { rate = 2, index = 1 }
 					}
 				`
-				resp := MustGenerate(ctx, source, "task", loader, jsonPlugin)
+				resp := MustGenerate(source, "task", loader, jsonPlugin)
 
 				ExpectContent(resp, "json.gen.h").ToContain(
 					`parser.field<Ports>("ports", Ports{.index = 1, .rate = 2})`,
 				)
 			})
-			It("Should fall back to an int enum variant", func(ctx SpecContext) {
+			It("Should keep a small float fallback exact", func() {
+				source := `
+					@cpp output "out"
+
+					Task struct {
+						tolerance float64 = 0.0000001
+					}
+				`
+				resp := MustGenerate(source, "task", loader, jsonPlugin)
+				ExpectContent(resp, "json.gen.h").ToContain(
+					`parser.field<double>("tolerance", 1e-07)`,
+				)
+			})
+			It("Should fall back to an int enum variant", func() {
 				source := `
 					@cpp output "client/cpp/task"
 
@@ -512,12 +739,12 @@ var _ = Describe("C++ JSON Plugin", func() {
 						mode Mode = off
 					}
 				`
-				resp := MustGenerate(ctx, source, "task", loader, jsonPlugin)
+				resp := MustGenerate(source, "task", loader, jsonPlugin)
 
 				ExpectContent(resp, "json.gen.h").
 					ToContain(`parser.field<Mode>("mode", Mode::Off)`)
 			})
-			It("Should fall back to the current time", func(ctx SpecContext) {
+			It("Should fall back to the current time", func() {
 				loader.Add("schemas/telem", `
 					@cpp output "x/cpp/telem"
 
@@ -534,7 +761,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						time telem.TimeStamp = now
 					}
 				`
-				resp := MustGenerate(ctx, source, "task", loader, jsonPlugin)
+				resp := MustGenerate(source, "task", loader, jsonPlugin)
 
 				ExpectContent(resp, "json.gen.h").ToContain(
 					`"time", x::telem::TimeStamp::now()`,
@@ -545,7 +772,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 		Context("map type handling", func() {
 			It(
 				"Should use std::unordered_map for Map types in json serialization",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "client/cpp/task"
 
@@ -554,7 +781,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						metadata map<string, string>
 					}
 				`
-					resp := MustGenerate(ctx, source, "task", loader, jsonPlugin)
+					resp := MustGenerate(source, "task", loader, jsonPlugin)
 
 					ExpectContent(resp, "json.gen.h").
 						ToContain(
@@ -564,7 +791,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 			)
 			It(
 				"Should serialize each value of a map of structs",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "client/cpp/task"
 
@@ -576,7 +803,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						pairs map<string, Pair>
 					}
 				`
-					resp := MustGenerate(ctx, source, "task", loader, jsonPlugin)
+					resp := MustGenerate(source, "task", loader, jsonPlugin)
 
 					ExpectContent(resp, "json.gen.h").
 						ToContain(
@@ -587,7 +814,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 			)
 			It(
 				"Should unwrap an optional map of structs",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "client/cpp/task"
 
@@ -599,7 +826,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						pairs map<string, Pair>?
 					}
 				`
-					resp := MustGenerate(ctx, source, "task", loader, jsonPlugin)
+					resp := MustGenerate(source, "task", loader, jsonPlugin)
 
 					ExpectContent(resp, "json.gen.h").
 						ToContain(
@@ -610,7 +837,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 			)
 			It(
 				"Should stringify the numeric keys of a map of structs",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "client/cpp/task"
 
@@ -622,7 +849,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						pairs map<uint32, Pair>
 					}
 				`
-					resp := MustGenerate(ctx, source, "task", loader, jsonPlugin)
+					resp := MustGenerate(source, "task", loader, jsonPlugin)
 
 					ExpectContent(resp, "json.gen.h").
 						ToContain(`obj[std::to_string(key)] = item.to_json();`)
@@ -630,7 +857,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 			)
 			It(
 				"Should write the UUID keys of a map of structs as strings",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "client/cpp/task"
 
@@ -642,7 +869,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						pairs map<uuid, Pair>
 					}
 				`
-					resp := MustGenerate(ctx, source, "task", loader, jsonPlugin)
+					resp := MustGenerate(source, "task", loader, jsonPlugin)
 
 					ExpectContent(resp, "json.gen.h").
 						ToContain(`obj[key.to_string()] = item.to_json();`)
@@ -650,7 +877,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 			)
 			It(
 				"Should assign a map of scalars with string keys directly",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "client/cpp/task"
 
@@ -658,7 +885,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						metadata map<string, uint32>
 					}
 				`
-					resp := MustGenerate(ctx, source, "task", loader, jsonPlugin)
+					resp := MustGenerate(source, "task", loader, jsonPlugin)
 
 					ExpectContent(resp, "json.gen.h").
 						ToContain(`j["metadata"] = this->metadata;`)
@@ -666,7 +893,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 			)
 			It(
 				"Should write a map of scalars with integer keys as an object",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "client/cpp/task"
 
@@ -674,7 +901,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						names map<uint32, string>
 					}
 				`
-					resp := MustGenerate(ctx, source, "task", loader, jsonPlugin)
+					resp := MustGenerate(source, "task", loader, jsonPlugin)
 
 					ExpectContent(resp, "json.gen.h").
 						ToContain(
@@ -687,7 +914,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 			)
 			It(
 				"Should unwrap an optional map of scalars with integer keys",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "client/cpp/task"
 
@@ -695,7 +922,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						names map<uint16, uint8>?
 					}
 				`
-					resp := MustGenerate(ctx, source, "task", loader, jsonPlugin)
+					resp := MustGenerate(source, "task", loader, jsonPlugin)
 
 					ExpectContent(resp, "json.gen.h").
 						ToContain(
@@ -705,8 +932,131 @@ var _ = Describe("C++ JSON Plugin", func() {
 				},
 			)
 			It(
+				"Should write the keys of a map keyed by a string enum as they are",
+				func() {
+					source := `
+					@cpp output "client/cpp/task"
+
+					Port enum {
+						ain0 = "AIN0"
+					}
+
+					Pair struct {
+						command uint32
+					}
+
+					Task struct {
+						channels map<Port, uint32>
+						pairs    map<Port, Pair>
+					}
+				`
+					resp := MustGenerate(source, "task", loader, jsonPlugin)
+
+					ExpectContent(resp, "json.gen.h").
+						ToContain(
+							`j["channels"] = this->channels;`,
+							`for (const auto& [key, item] : this->pairs) obj[key] = item.to_json();`,
+							`parser.field<std::unordered_map<std::string, std::uint32_t>>("channels")`,
+						)
+				},
+			)
+			It("Should require a list with a positive min_length", func() {
+				source := `
+					@cpp output "client/cpp/task"
+
+					Table struct {
+						points float64[] @validate min_length 2
+						extra  float64[]
+					}
+				`
+				resp := MustGenerate(source, "task", loader, jsonPlugin)
+				ExpectContent(resp, "json.gen.h").ToContain(
+					`.points = parser.required_field<std::vector<double>>("points"),`,
+					`.extra = parser.field<std::vector<double>>("extra", std::vector<double>{}),`,
+				)
+			})
+			It(
+				"Should refuse the zero value of a required string or number",
+				func() {
+					source := `
+					@cpp output "client/cpp/task"
+
+					Serial = uint32
+					Name = string {
+						@validate required
+					}
+
+					Device struct {
+						key      uint32 {
+							@key
+							@validate required
+						}
+						name     string @validate required
+						serial   Serial @validate required
+						alias    Name
+						label    string?
+						identity string = ""
+					}
+				`
+					resp := MustGenerate(source, "task", loader, jsonPlugin)
+					ExpectContent(resp, "json.gen.h").
+						ToContain(
+							`.key = parser.field<std::uint32_t>("key"),`,
+							`.name = parser.required_field<std::string>("name"),`,
+							`.serial = parser.required_field<Serial>("serial"),`,
+							`.alias = parser.required_field<Name>("alias"),`,
+							`.label = parser.field<std::optional<std::string>>("label"),`,
+							`.identity = parser.field<std::string>("identity", ""),`,
+						)
+				},
+			)
+			It("Should require a field typed by a defaulted type parameter", func() {
+				source := `
+					@cpp output "client/cpp/task"
+
+					Range struct<T extends numeric = float64> {
+						lower T @validate required
+					}
+				`
+				resp := MustGenerate(source, "task", loader, jsonPlugin)
+				ExpectContent(resp, "json.gen.h").
+					ToContain(`.lower = parser.required_field<double>("lower"),`)
+			})
+			It("Should refuse an empty required list", func() {
+				source := `
+					@cpp output "client/cpp/task"
+
+					Broker struct {
+						host string
+					}
+					Plain struct { port uint16 }
+					Tls struct { host string }
+
+					Transport union on type {
+						plain Plain
+						tls   Tls
+					}
+
+					Cluster struct {
+						hosts      string[] @validate required
+						brokers    Broker[] @validate required
+						transports Transport[] @validate required
+						tags       string[]
+					}
+				`
+				resp := MustGenerate(source, "task", loader, jsonPlugin)
+				ExpectContent(resp, "json.gen.h").
+					ToContain(
+						`.hosts = parser.required_field<std::vector<std::string>>("hosts"),`,
+						`.brokers = parser.required_field<std::vector<Broker>>("brokers"),`,
+						`const auto before = parser.errors == nullptr ? 0 : parser.errors->size();`,
+						`parser.field_err("transports", "This field is required");`,
+						`.tags = parser.field<std::vector<std::string>>("tags", std::vector<std::string>{}),`,
+					)
+			})
+			It(
 				"Should write the UUID keys of a map of scalars as strings",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "client/cpp/task"
 
@@ -714,7 +1064,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						names map<uuid, string>
 					}
 				`
-					resp := MustGenerate(ctx, source, "task", loader, jsonPlugin)
+					resp := MustGenerate(source, "task", loader, jsonPlugin)
 
 					ExpectContent(resp, "json.gen.h").
 						ToContain(`obj[key.to_string()] = item;`)
@@ -722,7 +1072,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 			)
 			It(
 				"Should write a generic map of scalars as an object",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "client/cpp/task"
 
@@ -730,7 +1080,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						values map<K, uint32>
 					}
 				`
-					resp := MustGenerate(ctx, source, "task", loader, jsonPlugin)
+					resp := MustGenerate(source, "task", loader, jsonPlugin)
 
 					ExpectContent(resp, "json.gen.h").
 						ToContain(`obj[x::json::map_key(key)] = item;`)
@@ -738,7 +1088,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 			)
 			It(
 				"Should defer the key check of a generic map of structs",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "client/cpp/task"
 
@@ -750,15 +1100,15 @@ var _ = Describe("C++ JSON Plugin", func() {
 						values map<K, Pair>
 					}
 				`
-					resp := MustGenerate(ctx, source, "task", loader, jsonPlugin)
+					resp := MustGenerate(source, "task", loader, jsonPlugin)
 
 					ExpectContent(resp, "json.gen.h").
 						ToContain(`obj[x::json::map_key(key)] = item.to_json();`)
 				},
 			)
 			DescribeTable("Should reject a map with an unsupported key",
-				func(ctx SpecContext, key, value string) {
-					req := MustGenerateRequest(ctx, `
+				func(key, value string) {
+					req := MustGenerateRequest(`
 					@cpp output "client/cpp/task"
 
 					Units enum {
@@ -778,14 +1128,12 @@ var _ = Describe("C++ JSON Plugin", func() {
 						MatchError(validate.ErrValidation),
 					))
 				},
-				Entry("string enum with struct values", "Units", "Pair"),
 				Entry("float with struct values", "float64", "Pair"),
-				Entry("string enum with scalar values", "Units", "uint32"),
 				Entry("float with scalar values", "float64", "uint32"),
 			)
 			It(
 				"Should serialize a map of structs declared through an alias",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "client/cpp/task"
 
@@ -799,7 +1147,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						pairs Pairs
 					}
 				`
-					resp := MustGenerate(ctx, source, "task", loader, jsonPlugin)
+					resp := MustGenerate(source, "task", loader, jsonPlugin)
 
 					ExpectContent(resp, "json.gen.h").
 						ToContain(
@@ -809,7 +1157,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 			)
 			It(
 				"Should merge a parent into a child without iterating a temporary",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "client/cpp/task"
 
@@ -821,7 +1169,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						right uint32
 					}
 				`
-					resp := MustGenerate(ctx, source, "task", loader, jsonPlugin)
+					resp := MustGenerate(source, "task", loader, jsonPlugin)
 
 					ExpectContent(resp, "json.gen.h").
 						ToContain(`if (const auto parent = Base::to_json(); parent.is_object()) j.update(parent);`)
@@ -829,7 +1177,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 			)
 			It(
 				"Should assign a map of primitives directly",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "client/cpp/task"
 
@@ -837,7 +1185,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						metadata map<string, string>
 					}
 				`
-					resp := MustGenerate(ctx, source, "task", loader, jsonPlugin)
+					resp := MustGenerate(source, "task", loader, jsonPlugin)
 
 					ExpectContent(resp, "json.gen.h").
 						ToContain(`j["metadata"] = this->metadata;`)
@@ -848,7 +1196,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 		Context("complex type structure from arc/types", func() {
 			It(
 				"Should handle the complete Type structure with FunctionProperties",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "arc/cpp/types"
 
@@ -872,7 +1220,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						constraint Type?
 					}
 				`
-					resp := MustGenerate(ctx, source, "types", loader, jsonPlugin)
+					resp := MustGenerate(source, "types", loader, jsonPlugin)
 					Expect(resp.Files).To(HaveLen(1))
 
 					ExpectContent(resp, "json.gen.h").
@@ -892,7 +1240,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 		Context("primitive array handling", func() {
 			It(
 				"Should generate simple assignment for primitive arrays",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "client/cpp/types"
 
@@ -901,7 +1249,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						names string[]
 					}
 				`
-					resp := MustGenerate(ctx, source, "types", loader, jsonPlugin)
+					resp := MustGenerate(source, "types", loader, jsonPlugin)
 
 					ExpectContent(resp, "json.gen.h").
 						ToContain(
@@ -916,7 +1264,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 
 			It(
 				"Should serialize uuid arrays element by element",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "client/cpp/types"
 
@@ -926,7 +1274,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						keys Key[]
 					}
 				`
-					resp := MustGenerate(ctx, source, "types", loader, jsonPlugin)
+					resp := MustGenerate(source, "types", loader, jsonPlugin)
 					ExpectContent(resp, "json.gen.h").
 						ToContain("for (const auto& item : this->keys) arr.push_back(item.to_json());")
 				},
@@ -936,7 +1284,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 		Context("struct arrays without alias", func() {
 			It(
 				"Should use to_array helper for struct array elements",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "client/cpp/types"
 
@@ -949,7 +1297,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						items Item[]
 					}
 				`
-					resp := MustGenerate(ctx, source, "types", loader, jsonPlugin)
+					resp := MustGenerate(source, "types", loader, jsonPlugin)
 
 					ExpectContent(resp, "json.gen.h").
 						ToContain(
@@ -963,13 +1311,13 @@ var _ = Describe("C++ JSON Plugin", func() {
 		Context("array wrapper distinct types", func() {
 			It(
 				"Should generate parse/to_json for array wrappers with primitive elements",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "arc/cpp/types"
 
 					Channels uint32[]
 				`
-					resp := MustGenerate(ctx, source, "types", loader, jsonPlugin)
+					resp := MustGenerate(source, "types", loader, jsonPlugin)
 
 					ExpectContent(resp, "json.gen.h").
 						ToContain(
@@ -986,7 +1334,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 
 			It(
 				"Should generate parse/to_json for array wrappers with struct elements",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "arc/cpp/types"
 
@@ -996,7 +1344,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 
 					Params Param[]
 				`
-					resp := MustGenerate(ctx, source, "types", loader, jsonPlugin)
+					resp := MustGenerate(source, "types", loader, jsonPlugin)
 
 					ExpectContent(resp, "json.gen.h").
 						ToContain(
@@ -1013,11 +1361,11 @@ var _ = Describe("C++ JSON Plugin", func() {
 
 			DescribeTable(
 				"Should generate parse/to_json for fixed-size array wrappers",
-				func(ctx SpecContext, decls string) {
+				func(decls string) {
 					source := `
 					@cpp output "arc/cpp/types"
 				` + decls
-					resp := MustGenerate(ctx, source, "types", loader, jsonPlugin)
+					resp := MustGenerate(source, "types", loader, jsonPlugin)
 
 					ExpectContent(resp, "json.gen.h").
 						ToContain(
@@ -1038,13 +1386,13 @@ var _ = Describe("C++ JSON Plugin", func() {
 
 			It(
 				"Should leave a fixed-size uint8 array to its hand-written header",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "arc/cpp/types"
 
 					Hash uint8[32]
 				`
-					resp := MustGenerate(ctx, source, "types", loader, jsonPlugin)
+					resp := MustGenerate(source, "types", loader, jsonPlugin)
 					Expect(resp.Files).To(BeEmpty())
 				},
 			)
@@ -1053,7 +1401,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 		Context("generic struct field type args", func() {
 			It(
 				"Should propagate type args to fields referencing generic structs",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "x/cpp/control"
 
@@ -1070,7 +1418,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						transfers Transfer<R>[]
 					}
 				`
-					resp := MustGenerate(ctx, source, "control", loader, jsonPlugin)
+					resp := MustGenerate(source, "control", loader, jsonPlugin)
 
 					ExpectContent(resp, "json.gen.h").
 						ToContain(
@@ -1083,7 +1431,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 
 			It(
 				"Should skip defaulted type args for non-generic structs",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "x/cpp/task"
 
@@ -1095,7 +1443,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						details Details
 					}
 				`
-					resp := MustGenerate(ctx, source, "task", loader, jsonPlugin)
+					resp := MustGenerate(source, "task", loader, jsonPlugin)
 
 					ExpectContent(resp, "json.gen.h").
 						ToContain(`parser.field<Details>("details")`).
@@ -1107,7 +1455,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 		Context("optional primitive defaults", func() {
 			It(
 				"Should parse optional primitives as std::optional",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "client/cpp/types"
 
@@ -1118,7 +1466,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						label    string?
 					}
 				`
-					resp := MustGenerate(ctx, source, "types", loader, jsonPlugin)
+					resp := MustGenerate(source, "types", loader, jsonPlugin)
 
 					ExpectContent(resp, "json.gen.h").
 						ToContain(
@@ -1132,7 +1480,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 
 			It(
 				"Should leave empty optional fields out of the JSON",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "client/cpp/types"
 
@@ -1150,7 +1498,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						metadata map<string, string>?
 					}
 				`
-					resp := MustGenerate(ctx, source, "types", loader, jsonPlugin)
+					resp := MustGenerate(source, "types", loader, jsonPlugin)
 
 					ExpectContent(resp, "json.gen.h").
 						ToContain(
@@ -1166,7 +1514,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 
 			It(
 				"Should wrap telem-typed numeric defaults in their constructors",
-				func(ctx SpecContext) {
+				func() {
 					loader.Add("schemas/telem", `
 					@cpp output "x/cpp/telem"
 
@@ -1188,7 +1536,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						duration    telem.TimeSpan = 0
 					}
 				`
-					resp := MustGenerate(ctx, source, "config", loader, jsonPlugin)
+					resp := MustGenerate(source, "config", loader, jsonPlugin)
 					ExpectContent(resp, "out/json.gen.h").
 						ToContain(
 							`parser.field<::x::telem::Rate>("stream_rate", ::x::telem::Rate(5))`,
@@ -1197,9 +1545,145 @@ var _ = Describe("C++ JSON Plugin", func() {
 				},
 			)
 
+			It("Should check the number rules of each field", func() {
+				loader.Add("schemas/telem", `
+					@cpp output "x/cpp/telem"
+
+					TimeSpan int64 {
+						@cpp hand
+					}
+
+					Rate float64 {
+						@cpp hand
+					}
+				`)
+				source := `
+					import "schemas/telem"
+
+					@cpp output "out"
+
+					Config struct {
+						gain float64 {
+							@validate gt 0
+							@validate max 10
+							@validate finite
+						}
+						port uint32? @validate min 1
+						period telem.TimeSpan {
+							@validate min 1s
+							@validate max 3600s
+							@validate multiple_of 1ms
+						}
+						rate telem.Rate {
+							@validate gt 0
+							@validate max 1000000000
+						}
+					}
+				`
+				resp := MustGenerate(source, "config", loader, jsonPlugin)
+				ExpectContent(resp, "out/json.gen.h").ToContain(
+					"#include <cmath>",
+					`if (!parser.field_has_err("gain") && result.gain <= 0)
+        parser.field_err("gain", "must be greater than 0");`,
+					`if (!parser.field_has_err("gain") && result.gain > 10)
+        parser.field_err("gain", "must be less than or equal to 10");`,
+					`if (!parser.field_has_err("gain") && !std::isfinite(result.gain))
+        parser.field_err("gain", "must be finite");`,
+					`if (result.port.has_value() && !parser.field_has_err("port") && *result.port < 1)`,
+					`if (!parser.field_has_err("period") && result.period.nanoseconds() < 1000000000)
+        parser.field_err("period", "must be greater than or equal to 1s");`,
+					`if (!parser.field_has_err("period") && result.period.nanoseconds() % 1000000 != 0)
+        parser.field_err("period", "must be a multiple of 1ms");`,
+					`if (!parser.field_has_err("rate") && result.rate.hz() <= 0)
+        parser.field_err("rate", "must be greater than 0");`,
+					`parser.field_err("period", "must be less than or equal to 1h");`,
+					`parser.field_err("rate", "must be less than or equal to 1e+09");`,
+				)
+			})
+
+			It("Should check the list rules of each field", func() {
+				source := `
+					@cpp output "out"
+
+					Read struct {
+						key string
+						channel uint32
+					}
+
+					Config struct {
+						reads Read[] {
+							@validate min_length 2
+							@validate unique channel
+							@validate unique key
+						}
+						points float64[]? @validate increasing
+						steps Read[] @validate increasing channel
+					}
+				`
+				resp := MustGenerate(source, "config", loader, jsonPlugin)
+				ExpectContent(resp, "out/json.gen.h").ToContain(
+					`if (!parser.field_has_err("reads") && result.reads.size() < 2)
+        parser.field_err("reads", "must hold at least 2 items");`,
+					`if (!parser.field_has_err("reads"))
+        x::json::check_unique(parser, "reads", "channel", result.reads, [](const auto &item) { return item.channel; });`,
+					`x::json::check_unique(parser, "reads", "key", result.reads, [](const auto &item) { return item.key; });`,
+					`if (result.points.has_value() && !parser.field_has_err("points"))
+        x::json::check_increasing(parser, "points", "", *result.points, [](const auto &item) { return item; });`,
+					`x::json::check_increasing(parser, "steps", "channel", result.steps, [](const auto &item) { return item.channel; });`,
+				)
+			})
+
+			It("Should check the length rules of each field", func() {
+				loader.Add("schemas/telem", `
+					@cpp output "x/cpp/telem"
+
+					DataType string {
+						@cpp hand
+					}
+				`)
+				source := `
+					import "schemas/telem"
+
+					@cpp output "out"
+
+					Config struct {
+						name string {
+							@validate min_length 3
+							@validate max_length 8
+							@validate max_bytes 16
+						}
+						label string? @validate min_length 1
+						host string {
+							@validate required
+							@validate min_length 1
+						}
+						data_type telem.DataType @validate max_length 12
+						fallback telem.DataType? @validate min_length 1
+						key bytes @validate min_length 32
+					}
+				`
+				resp := MustGenerate(source, "config", loader, jsonPlugin)
+				content := ExpectContent(resp, "out/json.gen.h")
+				content.ToContain(
+					`if (!parser.field_has_err("name") && x::json::code_points(result.name) < 3)
+        parser.field_err("name", "must be at least 3 characters long");`,
+					`if (!parser.field_has_err("name") && x::json::code_points(result.name) > 8)
+        parser.field_err("name", "must be at most 8 characters long");`,
+					`if (!parser.field_has_err("name") && result.name.size() > 16)
+        parser.field_err("name", "must be at most 16 bytes long");`,
+					`if (result.label.has_value() && !parser.field_has_err("label") && result.label->empty())
+        parser.field_err("label", "This field is required");`,
+					`x::json::code_points(result.data_type.name()) > 12`,
+					`if (result.fallback.has_value() && !parser.field_has_err("fallback") && result.fallback->name().empty())`,
+					`if (!parser.field_has_err("key") && result.key.size() < 32)
+        parser.field_err("key", "must be at least 32 bytes long");`,
+				)
+				content.ToNotContain("result.host.empty()")
+			})
+
 			It(
 				"Should wrap distinct string defaults in their constructors",
-				func(ctx SpecContext) {
+				func() {
 					loader.Add("schemas/telem", `
 					@cpp output "x/cpp/telem"
 
@@ -1217,7 +1701,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						label     string = "dflt"
 					}
 				`
-					resp := MustGenerate(ctx, source, "config", loader, jsonPlugin)
+					resp := MustGenerate(source, "config", loader, jsonPlugin)
 					ExpectContent(resp, "out/json.gen.h").
 						ToContain(
 							`parser.field<::x::telem::DataType>("data_type", ::x::telem::DataType("float32"))`,
@@ -1228,7 +1712,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 
 			It(
 				"Should wrap distinct numeric defaults in their constructors",
-				func(ctx SpecContext) {
+				func() {
 					loader.Add("schemas/telem", `
 					@cpp output "x/cpp/telem"
 
@@ -1251,7 +1735,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						count     int32 = 7
 					}
 				`
-					resp := MustGenerate(ctx, source, "config", loader, jsonPlugin)
+					resp := MustGenerate(source, "config", loader, jsonPlugin)
 					ExpectContent(resp, "out/json.gen.h").
 						ToContain(
 							`parser.field<::x::telem::Size>("threshold", ::x::telem::Size(1024))`,
@@ -1263,7 +1747,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 
 			It(
 				"Should parse optional uuid fields as std::optional",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "client/cpp/types"
 
@@ -1271,7 +1755,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						owner uuid?
 					}
 				`
-					resp := MustGenerate(ctx, source, "types", loader, jsonPlugin)
+					resp := MustGenerate(source, "types", loader, jsonPlugin)
 
 					ExpectContent(resp, "json.gen.h").
 						ToContain(`parser.field<std::optional<x::uuid::UUID>>("owner")`)
@@ -1280,7 +1764,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 
 			It(
 				"Should parse optional signed integer fields as std::optional",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "client/cpp/types"
 
@@ -1290,7 +1774,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						delta_big   int64?
 					}
 				`
-					resp := MustGenerate(ctx, source, "types", loader, jsonPlugin)
+					resp := MustGenerate(source, "types", loader, jsonPlugin)
 
 					ExpectContent(resp, "json.gen.h").
 						ToContain(
@@ -1302,10 +1786,32 @@ var _ = Describe("C++ JSON Plugin", func() {
 			)
 		})
 
+		Context("bytes", func() {
+			It("Should write each bytes value through x::json::to_json", func() {
+				source := `
+					@cpp output "client/cpp/types"
+
+					Entity struct {
+						data     bytes
+						maybe    bytes?
+						list     bytes[]
+						by_name  map<string, bytes>
+					}
+				`
+				resp := MustGenerate(source, "types", loader, jsonPlugin)
+				ExpectContent(resp, "json.gen.h").ToContain(
+					`j["data"] = x::json::to_json(this->data);`,
+					`if (this->maybe.has_value()) j["maybe"] = x::json::to_json(*this->maybe);`,
+					`j["list"] = x::json::to_array(this->list);`,
+					`obj[key] = x::json::to_json(item);`,
+				)
+			})
+		})
+
 		Context("uuid detection through distinct and alias chains", func() {
 			It(
 				"Should detect a distinct type wrapping uuid and call to_json()",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "client/cpp/types"
 
@@ -1315,7 +1821,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						id Key
 					}
 				`
-					resp := MustGenerate(ctx, source, "types", loader, jsonPlugin)
+					resp := MustGenerate(source, "types", loader, jsonPlugin)
 
 					ExpectContent(resp, "json.gen.h").
 						ToContain(`j["id"] = this->id.to_json();`)
@@ -1324,7 +1830,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 
 			It(
 				"Should detect a uuid via an alias chain and call to_json()",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "client/cpp/types"
 
@@ -1335,7 +1841,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						id KeyRef
 					}
 				`
-					resp := MustGenerate(ctx, source, "types", loader, jsonPlugin)
+					resp := MustGenerate(source, "types", loader, jsonPlugin)
 
 					ExpectContent(resp, "json.gen.h").
 						ToContain(`j["id"] = this->id.to_json();`)
@@ -1346,7 +1852,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 		Context("fixed-size uint8 array from another namespace", func() {
 			It(
 				"Should include the distinct-type-specific header, not json.gen.h, for a cross-namespace reference",
-				func(ctx SpecContext) {
+				func() {
 					loader.Add("schemas/crypto", `
 					@cpp output "x/cpp/crypto"
 
@@ -1362,7 +1868,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						hash crypto.Hash
 					}
 				`
-					resp := MustGenerate(ctx, source, "types", loader, jsonPlugin)
+					resp := MustGenerate(source, "types", loader, jsonPlugin)
 
 					ExpectContent(resp, "json.gen.h").
 						ToContain(
@@ -1382,7 +1888,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 		Context("cross-namespace struct extension", func() {
 			It(
 				"Should qualify the base type by namespace and include the base's json header",
-				func(ctx SpecContext) {
+				func() {
 					loader.Add("schemas/base", `
 					@cpp output "x/cpp/base"
 
@@ -1400,7 +1906,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						name string
 					}
 				`
-					resp := MustGenerate(ctx, source, "derived", loader, jsonPlugin)
+					resp := MustGenerate(source, "derived", loader, jsonPlugin)
 
 					ExpectContent(resp, "derived/json.gen.h").
 						ToContain(
@@ -1413,10 +1919,40 @@ var _ = Describe("C++ JSON Plugin", func() {
 			)
 		})
 
+		Context("schemas with the same file name", func() {
+			It("Should qualify the codecs of a schema with the same file name", func() {
+				loader.Add("schemas/x/color", `
+					@cpp output "x/cpp/color"
+
+					Base struct { key string }
+					Solid struct { hex string }
+
+					Fill union on type {
+						solid Solid
+					}
+				`)
+				loader.Add("schemas/synnax/color", `
+					import "schemas/x/color"
+
+					@cpp output "client/cpp/color"
+
+					Named struct extends color.Base {
+						fill color.Fill
+					}
+				`)
+				resp := MustGenerateMulti(loader, jsonPlugin)
+				ExpectContent(resp, "client/cpp/color/json.gen.h").
+					ToContain(
+						`#include "x/cpp/color/json.gen.h"`,
+						"= ::x::color::Base::parse(parser);",
+						`::x::color::parse_fill(parser.child("fill"))`,
+						`j["fill"] = ::x::color::to_json(this->fill);`,
+					)
+			})
+		})
+
 		Context("parent omitted in C++", func() {
-			It("Should serialize an inline variant's inherited fields", func(
-				ctx SpecContext,
-			) {
+			It("Should serialize an inline variant's inherited fields", func() {
 				source := `
 					@go output "core/pkg/service/auth"
 					@cpp output "client/cpp/auth"
@@ -1437,13 +1973,13 @@ var _ = Describe("C++ JSON Plugin", func() {
 						}
 					}
 				`
-				resp := MustGenerate(ctx, source, "auth", loader, jsonPlugin)
+				resp := MustGenerate(source, "auth", loader, jsonPlugin)
 				ExpectContent(resp, "auth/json.gen.h").
 					ToContain(`"key"`, `"name"`, `"rate"`).
 					ToNotContain("Record")
 			})
 
-			It("Should serialize the inherited fields", func(ctx SpecContext) {
+			It("Should serialize the inherited fields", func() {
 				source := `
 					@go output "core/pkg/service/auth"
 					@cpp output "client/cpp/auth"
@@ -1459,7 +1995,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						-secret
 					}
 				`
-				resp := MustGenerate(ctx, source, "auth", loader, jsonPlugin)
+				resp := MustGenerate(source, "auth", loader, jsonPlugin)
 				ExpectContent(resp, "auth/json.gen.h").
 					ToContain(`"key"`, `"name"`).
 					ToNotContain("secret", "Record")
@@ -1469,7 +2005,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 		Context("package with nothing to serialize", func() {
 			It(
 				"Should request deletion of json.gen.h instead of emitting a file",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "client/cpp/node"
 
@@ -1477,7 +2013,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						@doc value "is a 12-bit unsigned integer identifying a node."
 					}
 				`
-					resp := MustGenerate(ctx, source, "node", loader, jsonPlugin)
+					resp := MustGenerate(source, "node", loader, jsonPlugin)
 
 					Expect(resp.Files).To(BeEmpty())
 					Expect(resp.Deletions).To(ConsistOf("client/cpp/node/json.gen.h"))
@@ -1486,7 +2022,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 
 			It(
 				"Should request deletion for packages whose types are all omitted",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					@cpp output "x/cpp/telem"
 
@@ -1497,7 +2033,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						@cpp hand
 					}
 				`
-					resp := MustGenerate(ctx, source, "telem", loader, jsonPlugin)
+					resp := MustGenerate(source, "telem", loader, jsonPlugin)
 
 					Expect(resp.Files).To(BeEmpty())
 					Expect(resp.Deletions).To(ConsistOf("x/cpp/telem/json.gen.h"))
@@ -1506,7 +2042,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 
 			It(
 				"Should include types.gen.h for references into scalar-only packages",
-				func(ctx SpecContext) {
+				func() {
 					loader.Add("schemas/node", `
 					@cpp output "client/cpp/node"
 
@@ -1522,7 +2058,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						leaseholder node.Key
 					}
 				`
-					resp := MustGenerate(ctx, source, "channel", loader, jsonPlugin)
+					resp := MustGenerate(source, "channel", loader, jsonPlugin)
 
 					ExpectContent(resp, "channel/json.gen.h").
 						ToContain(`#include "client/cpp/node/types.gen.h"`).
@@ -1532,7 +2068,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 
 			It(
 				"Should include the header declared by @cpp include on a reference",
-				func(ctx SpecContext) {
+				func() {
 					loader.Add("schemas/node", `
 					@cpp output "client/cpp/node"
 
@@ -1550,7 +2086,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						leaseholder node.Key
 					}
 				`
-					resp := MustGenerate(ctx, source, "channel", loader, jsonPlugin)
+					resp := MustGenerate(source, "channel", loader, jsonPlugin)
 
 					ExpectContent(resp, "channel/json.gen.h").
 						ToContain(`#include "client/cpp/node/key.h"`).
@@ -1576,7 +2112,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 
 			It(
 				"Should qualify parse and to_json for a cross-namespace union field",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					import "schemas/scales"
 
@@ -1586,7 +2122,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						custom_scale scales.Scale
 					}
 				`
-					resp := MustGenerate(ctx, source, "channel", loader, jsonPlugin)
+					resp := MustGenerate(source, "channel", loader, jsonPlugin)
 
 					ExpectContent(resp, "channel/json.gen.h").
 						ToContain(
@@ -1599,7 +2135,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 
 			It(
 				"Should qualify parse and to_json for arrays of a cross-namespace union",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					import "schemas/scales"
 
@@ -1609,7 +2145,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						all scales.Scale[]
 					}
 				`
-					resp := MustGenerate(ctx, source, "channel", loader, jsonPlugin)
+					resp := MustGenerate(source, "channel", loader, jsonPlugin)
 
 					ExpectContent(resp, "channel/json.gen.h").
 						ToContain(
@@ -1622,7 +2158,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 
 			It(
 				"Should derive the namespace from the union in a union-only package",
-				func(ctx SpecContext) {
+				func() {
 					source := `
 					import "schemas/scales"
 
@@ -1633,7 +2169,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						none scales.NoneParams
 					}
 				`
-					resp := MustGenerate(ctx, source, "task", loader, jsonPlugin)
+					resp := MustGenerate(source, "task", loader, jsonPlugin)
 
 					ExpectContent(resp, "task/json.gen.h").
 						ToContain(`parse_config(x::json::Parser parser) {`)
@@ -1644,7 +2180,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 		Context("cross-namespace alias targets", func() {
 			It(
 				"Should include the target's json header for an alias to a cross-namespace struct",
-				func(ctx SpecContext) {
+				func() {
 					loader.Add("schemas/common", `
 					@cpp output "client/cpp/common"
 
@@ -1663,7 +2199,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						info InfoRef
 					}
 				`
-					resp := MustGenerate(ctx, source, "task", loader, jsonPlugin)
+					resp := MustGenerate(source, "task", loader, jsonPlugin)
 
 					ExpectContent(resp, "task/json.gen.h").
 						ToContain(`#include "client/cpp/common/json.gen.h"`)
@@ -1674,8 +2210,8 @@ var _ = Describe("C++ JSON Plugin", func() {
 		Context("invalid output paths", func() {
 			It(
 				"Should error when a struct's output path escapes the repository",
-				func(ctx SpecContext) {
-					req := MustGenerateRequest(ctx, `
+				func() {
+					req := MustGenerateRequest(`
 					@cpp output "../escape"
 
 					Bad struct { name string }
@@ -1687,8 +2223,8 @@ var _ = Describe("C++ JSON Plugin", func() {
 
 			It(
 				"Should error when a distinct type's output path escapes the repository",
-				func(ctx SpecContext) {
-					req := MustGenerateRequest(ctx, `
+				func() {
+					req := MustGenerateRequest(`
 					@cpp output "../escape"
 
 					Key uint32
@@ -1700,14 +2236,14 @@ var _ = Describe("C++ JSON Plugin", func() {
 
 			It(
 				"Should error when a union's output path escapes the repository",
-				func(ctx SpecContext) {
+				func() {
 					loader.Add("schemas/scales", `
 					@cpp output "x/cpp/scales"
 
 					LinearParams struct { slope float64 }
 					NoneParams struct {}
 				`)
-					req := MustGenerateRequest(ctx, `
+					req := MustGenerateRequest(`
 					import "schemas/scales"
 
 					@cpp output "../escape"
@@ -1724,8 +2260,8 @@ var _ = Describe("C++ JSON Plugin", func() {
 
 			It(
 				"Should return the paths with JSON content from ContentPaths",
-				func(ctx SpecContext) {
-					req := MustGenerateRequest(ctx, `
+				func() {
+					req := MustGenerateRequest(`
 					@cpp output "client/cpp/types"
 
 					Item struct { name string }
@@ -1737,8 +2273,8 @@ var _ = Describe("C++ JSON Plugin", func() {
 
 			It(
 				"Should propagate collection errors from ContentPaths",
-				func(ctx SpecContext) {
-					req := MustGenerateRequest(ctx, `
+				func() {
+					req := MustGenerateRequest(`
 					@cpp output "../escape"
 
 					Bad struct { name string }
@@ -1750,7 +2286,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 
 			It(
 				"Should skip deletions for output paths outside the repository",
-				func(ctx SpecContext) {
+				func() {
 					loader.Add("schemas/outside", `
 					@cpp output "../outside"
 
@@ -1769,7 +2305,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 						time_range outside.TimeRange
 					}
 				`
-					resp := MustGenerate(ctx, source, "channel", loader, jsonPlugin)
+					resp := MustGenerate(source, "channel", loader, jsonPlugin)
 
 					Expect(resp.Deletions).To(BeEmpty())
 				},
@@ -1798,7 +2334,7 @@ var _ = Describe("C++ JSON Union Generation", func() {
 
 	It(
 		"Should generate a parse dispatch and to_json overload for the union",
-		func(ctx SpecContext) {
+		func() {
 			source := `
 			@cpp output "out"
 
@@ -1810,7 +2346,7 @@ var _ = Describe("C++ JSON Union Generation", func() {
 				none NoneParams
 			}
 		`
-			resp := MustGenerate(ctx, source, "ni", loader, jsonPlugin)
+			resp := MustGenerate(source, "ni", loader, jsonPlugin)
 			ExpectContent(resp, "json.gen.h").
 				ToContain(
 					`inline Scale parse_scale(x::json::Parser parser) {`,
@@ -1827,7 +2363,7 @@ var _ = Describe("C++ JSON Union Generation", func() {
 
 	It(
 		"Should fall back to the defaulted variant when the field is absent",
-		func(ctx SpecContext) {
+		func() {
 			source := `
 			@cpp output "out"
 
@@ -1841,7 +2377,7 @@ var _ = Describe("C++ JSON Union Generation", func() {
 
 			Item struct { scale Scale = none }
 		`
-			resp := MustGenerate(ctx, source, "ni", loader, jsonPlugin)
+			resp := MustGenerate(source, "ni", loader, jsonPlugin)
 			ExpectContent(resp, "json.gen.h").ToContain(
 				`parser.has("scale") ? parse_scale(parser.child("scale")) ` +
 					`: Scale{NoneScale{}}`,
@@ -1851,7 +2387,7 @@ var _ = Describe("C++ JSON Union Generation", func() {
 
 	It(
 		"Should parse inline variant fields directly on the variant struct",
-		func(ctx SpecContext) {
+		func() {
 			source := `
 			@cpp output "out"
 
@@ -1864,7 +2400,7 @@ var _ = Describe("C++ JSON Union Generation", func() {
 				empty {}
 			}
 		`
-			resp := MustGenerate(ctx, source, "panel", loader, jsonPlugin)
+			resp := MustGenerate(source, "panel", loader, jsonPlugin)
 			content := ExpectContent(resp, "json.gen.h")
 			content.ToContain(
 				`if (discriminator == "view") return ViewTab::parse(parser);`,
@@ -1874,7 +2410,7 @@ var _ = Describe("C++ JSON Union Generation", func() {
 		},
 	)
 
-	It("Should generate per-variant parse/to_json bodies", func(ctx SpecContext) {
+	It("Should generate per-variant parse/to_json bodies", func() {
 		source := `
 			@cpp output "out"
 
@@ -1886,7 +2422,7 @@ var _ = Describe("C++ JSON Union Generation", func() {
 				none NoneParams
 			}
 		`
-		resp := MustGenerate(ctx, source, "ni", loader, jsonPlugin)
+		resp := MustGenerate(source, "ni", loader, jsonPlugin)
 		ExpectContent(resp, "json.gen.h").
 			ToContain(
 				`inline LinearScale LinearScale::parse(x::json::Parser parser) {`,
@@ -1900,7 +2436,7 @@ var _ = Describe("C++ JSON Union Generation", func() {
 
 	It(
 		"Should parse through a union base struct from another namespace",
-		func(ctx SpecContext) {
+		func() {
 			loader.Add("schemas/common", `
 			@cpp output "x/cpp/common"
 
@@ -1917,7 +2453,7 @@ var _ = Describe("C++ JSON Union Generation", func() {
 				ai_voltage VoltageFields
 			}
 		`
-			resp := MustGenerate(ctx, source, "ni", loader, jsonPlugin)
+			resp := MustGenerate(source, "ni", loader, jsonPlugin)
 			ExpectContent(resp, "ni/json.gen.h").
 				ToContain(
 					`#include "x/cpp/common/json.gen.h"`,
@@ -1930,7 +2466,7 @@ var _ = Describe("C++ JSON Union Generation", func() {
 
 	It(
 		"Should dispatch a union-typed field through the free functions",
-		func(ctx SpecContext) {
+		func() {
 			source := `
 			@cpp output "out"
 
@@ -1946,7 +2482,7 @@ var _ = Describe("C++ JSON Union Generation", func() {
 				customScale Scale
 			}
 		`
-			resp := MustGenerate(ctx, source, "ni", loader, jsonPlugin)
+			resp := MustGenerate(source, "ni", loader, jsonPlugin)
 			ExpectContent(resp, "json.gen.h").
 				ToContain(
 					`.custom_scale = parse_scale(parser.child("custom_scale")),`,
@@ -1957,7 +2493,7 @@ var _ = Describe("C++ JSON Union Generation", func() {
 
 	It(
 		"Should parse an optional union-typed field as std::optional",
-		func(ctx SpecContext) {
+		func() {
 			source := `
 			@cpp output "out"
 
@@ -1973,7 +2509,7 @@ var _ = Describe("C++ JSON Union Generation", func() {
 				customScale Scale?
 			}
 		`
-			resp := MustGenerate(ctx, source, "ni", loader, jsonPlugin)
+			resp := MustGenerate(source, "ni", loader, jsonPlugin)
 			ExpectContent(resp, "json.gen.h").
 				ToContain(
 					`parser.has("custom_scale") ? std::optional<Scale>(parse_scale(parser.child("custom_scale"))) : std::nullopt`,
@@ -1983,7 +2519,7 @@ var _ = Describe("C++ JSON Union Generation", func() {
 
 	It(
 		"Should parse defaulted fields with their schema defaults",
-		func(ctx SpecContext) {
+		func() {
 			source := `
 			@cpp output "out"
 
@@ -1998,7 +2534,7 @@ var _ = Describe("C++ JSON Union Generation", func() {
 				label   string = ""
 			}
 		`
-			resp := MustGenerate(ctx, source, "config", loader, jsonPlugin)
+			resp := MustGenerate(source, "config", loader, jsonPlugin)
 			ExpectContent(resp, "json.gen.h").
 				ToContain(
 					`.enabled = parser.field<bool>("enabled", false),`,
@@ -2010,7 +2546,7 @@ var _ = Describe("C++ JSON Union Generation", func() {
 
 	It(
 		"Should parse record fields with an empty default as an empty object",
-		func(ctx SpecContext) {
+		func() {
 			source := `
 			@cpp output "out"
 
@@ -2019,7 +2555,7 @@ var _ = Describe("C++ JSON Union Generation", func() {
 				args record = {}
 			}
 		`
-			resp := MustGenerate(ctx, source, "config", loader, jsonPlugin)
+			resp := MustGenerate(source, "config", loader, jsonPlugin)
 			ExpectContent(resp, "json.gen.h").
 				ToContain(
 					`.args = parser.field<x::json::json::object_t>("args", x::json::json::object_t{}),`,
@@ -2029,7 +2565,7 @@ var _ = Describe("C++ JSON Union Generation", func() {
 
 	It(
 		"Should parse defaulted distinct-typed fields with their schema defaults",
-		func(ctx SpecContext) {
+		func() {
 			source := `
 			@cpp output "out"
 
@@ -2039,7 +2575,7 @@ var _ = Describe("C++ JSON Union Generation", func() {
 				device Key = ""
 			}
 		`
-			resp := MustGenerate(ctx, source, "config", loader, jsonPlugin)
+			resp := MustGenerate(source, "config", loader, jsonPlugin)
 			ExpectContent(resp, "json.gen.h").
 				ToContain(`.device = parser.field<Key>("device", Key("")),`)
 		},
@@ -2047,7 +2583,7 @@ var _ = Describe("C++ JSON Union Generation", func() {
 
 	It(
 		"Should wrap telem-typed numeric defaults in their constructors",
-		func(ctx SpecContext) {
+		func() {
 			loader.Add("schemas/telem", `
 			@cpp output "x/cpp/telem"
 
@@ -2064,13 +2600,13 @@ var _ = Describe("C++ JSON Union Generation", func() {
 				duration telem.TimeSpan = 0
 			}
 		`
-			resp := MustGenerate(ctx, source, "config", loader, jsonPlugin)
+			resp := MustGenerate(source, "config", loader, jsonPlugin)
 			ExpectContent(resp, "out/json.gen.h").
 				ToContain(`.duration = parser.field<::x::telem::TimeSpan>("duration", ::x::telem::TimeSpan(0)),`)
 		},
 	)
 
-	It("Should mint an id for create-defaulted string fields", func(ctx SpecContext) {
+	It("Should mint an id for create-defaulted string fields", func() {
 		source := `
 			@cpp output "out"
 
@@ -2079,7 +2615,7 @@ var _ = Describe("C++ JSON Union Generation", func() {
 				name string = ""
 			}
 		`
-		resp := MustGenerate(ctx, source, "config", loader, jsonPlugin)
+		resp := MustGenerate(source, "config", loader, jsonPlugin)
 		ExpectContent(resp, "json.gen.h").
 			ToContain(
 				`#include "x/cpp/uuid/uuid.h"`,
@@ -2088,7 +2624,7 @@ var _ = Describe("C++ JSON Union Generation", func() {
 			)
 	})
 
-	It("Should mint a UUID for create-defaulted uuid fields", func(ctx SpecContext) {
+	It("Should mint a UUID for create-defaulted uuid fields", func() {
 		source := `
 			@cpp output "out"
 
@@ -2099,7 +2635,7 @@ var _ = Describe("C++ JSON Union Generation", func() {
 				parent Key = create
 			}
 		`
-		resp := MustGenerate(ctx, source, "config", loader, jsonPlugin)
+		resp := MustGenerate(source, "config", loader, jsonPlugin)
 		ExpectContent(resp, "json.gen.h").
 			ToContain(
 				`.key = parser.field<x::uuid::UUID>("key", x::uuid::create()),`,
@@ -2119,7 +2655,7 @@ var _ = Describe("C++ JSON Union Array Fields", func() {
 		jsonPlugin = json.New(json.Options{FileNamePattern: "json.gen.h"})
 	})
 
-	It("Should dispatch an array of unions element-by-element", func(ctx SpecContext) {
+	It("Should dispatch an array of unions element-by-element", func() {
 		source := `
 			@cpp output "out"
 
@@ -2135,7 +2671,7 @@ var _ = Describe("C++ JSON Union Array Fields", func() {
 				scales Scale[]
 			}
 		`
-		resp := MustGenerate(ctx, source, "ni", loader, jsonPlugin)
+		resp := MustGenerate(source, "ni", loader, jsonPlugin)
 		ExpectContent(resp, "json.gen.h").
 			ToContain(
 				`if (parser.has("scales"))`,

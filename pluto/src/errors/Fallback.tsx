@@ -22,7 +22,7 @@ import { type PropsWithChildren, type ReactElement, useEffect, useState } from "
 import { z } from "zod";
 
 import { CSS } from "@/css";
-import { type ResolvedStack, resolveStack } from "@/errors/resolveStack";
+import { stack } from "@/errors/stack";
 
 /** Props for the error fallback component. */
 export interface FallbackProps extends PropsWithChildren {
@@ -39,27 +39,20 @@ export interface FallbackProps extends PropsWithChildren {
   extraInfo?: record.Unknown;
 }
 
-/** Longest chain of causes a report walks, in case one links back to itself. */
+/** Longest chain of causes a report walks. */
 const MAX_CAUSE_DEPTH = 10;
 
 /**
  * @returns one line per `cause` beneath err, outermost first. A wrapper carries only
  * its own message, so the reason the report is about is the last line.
  */
-const causeChain = (err: Error): string[] => {
-  const lines: string[] = [];
-  let cause = err.cause;
-  while (cause != null && lines.length < MAX_CAUSE_DEPTH) {
+const causeChain = (err: Error): string[] =>
+  Array.from(errors.causes(err, MAX_CAUSE_DEPTH), (cause) => {
     const asError = errors.fromUnknown(cause);
-    lines.push(
-      asError instanceof z.core.$ZodError
-        ? z.prettifyError(asError)
-        : `${asError.name}: ${asError.message}`,
-    );
-    cause = cause instanceof Error ? cause.cause : null;
-  }
-  return lines;
-};
+    return asError instanceof z.core.$ZodError
+      ? z.prettifyError(asError)
+      : `${asError.name}: ${asError.message}`;
+  });
 
 /**
  * Default error fallback component. Can be used standalone or with ErrorBoundary.
@@ -82,10 +75,11 @@ export const Fallback = ({
   children,
   extraInfo,
 }: FallbackProps): ReactElement => {
-  const [resolved, setResolved] = useState<ResolvedStack | null>(null);
+  const [resolved, setResolved] = useState<stack.Resolved | null>(null);
   useEffect(() => {
     let cancelled = false;
-    resolveStack(error, componentStack ?? null)
+    stack
+      .resolve(error, componentStack ?? null)
       .then((r) => {
         if (!cancelled) setResolved(r);
       })

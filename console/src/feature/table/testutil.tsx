@@ -15,6 +15,7 @@ import {
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { Panel as PlutoPanel, Table as PTable } from "@synnaxlabs/pluto";
+import type { aether } from "@synnaxlabs/pluto/ether";
 import { id } from "@synnaxlabs/x";
 import { act, render, within } from "@testing-library/react";
 import {
@@ -24,7 +25,10 @@ import {
   type ReactElement,
   Suspense,
 } from "react";
+import { beforeAll } from "vitest";
+import type { z } from "zod";
 
+import { Table } from "@/feature/table";
 import { Modals } from "@/platform/modals";
 import { createResourceTab, primePanel } from "@/platform/panel/testutil";
 import { Session } from "@/session";
@@ -32,21 +36,60 @@ import { type ConsolePreloadedState, createConsoleWrapper } from "@/testutil";
 
 export const client = createTestClient();
 
+const TAB = Table.TABS[clientTable.TYPE_RESOURCE_ID.type];
+
+/** The lazily loaded toolbar of a table tab. */
+export const TabToolbar = TAB.Toolbar;
+
+/** Loads the lazy tab content and toolbar before the specs of a file run. */
+export const preloadTab = (): void =>
+  beforeAll(async () => {
+    await Promise.all([TAB.Content.preload(), TAB.Toolbar.preload()]);
+  });
+
 let projectKey: string | undefined;
 export const project = async (): Promise<string> =>
   (projectKey ??= (await client.projects.create({ name: id.create() })).key);
 
-// createCellGrid builds a two-cell text table body: cells "a" and "b" in one row.
-export const createCellGrid = (): Pick<table.New, "rows" | "columns" | "cells"> => ({
-  rows: [{ size: 36, cells: ["a", "b"] }],
-  columns: [{ size: 72 }, { size: 72 }],
-  cells: {
-    a: { variant: "text", value: "Cell A", level: "h5", fillColor: "#ff0000ff" },
-    b: { variant: "text", value: "Cell B", level: "h5", fillColor: "#00ff00ff" },
-  },
-});
+type CellInput = z.input<typeof clientTable.cellConfigZ>;
 
-// loadTable primes key's flux cache through the production retrieve path. The
+/** The key of the row that createCellRow builds. */
+export const ROW_KEY = "r0";
+
+// createCellRow builds a table body with one row that holds a cell per entry of
+// configs, keyed by the entry key, and a column per cell.
+export const createCellRow = (
+  configs: Record<string, CellInput>,
+): Pick<table.New, "rows" | "columns"> => {
+  const cells = Object.entries(configs).map(([key, config]) => ({ key, config }));
+  return {
+    rows: [{ key: ROW_KEY, size: 36, cells }],
+    columns: cells.map(() => ({ size: 72 })),
+  };
+};
+
+// createCellGrid builds a two-cell text table body: cells "a" and "b" in one row.
+export const createCellGrid = (): Pick<table.New, "rows" | "columns"> =>
+  createCellRow({
+    a: {
+      variant: "text",
+      value: "Cell A",
+      level: "h5",
+      fillColor: { type: "fixed", value: "#ff0000ff" },
+    },
+    b: {
+      variant: "text",
+      value: "Cell B",
+      level: "h5",
+      fillColor: { type: "fixed", value: "#00ff00ff" },
+    },
+  });
+
+/** @returns the config of the cell with the key, or undefined when no row holds it. */
+export const configOf = (t: table.Table, key: string): table.CellConfig | undefined =>
+  t.rows.flatMap((r) => r.cells).find((c) => c.key === key)?.config;
+
+// loadTable primes key's Flux cache through the production retrieve path. The
 // single-hook bootstrap keeps the suspending useEnsure from being followed by
 // other hooks, a shape that trips a React 19 concurrent-replay error.
 const loadTable = async (
@@ -86,15 +129,22 @@ export interface RenderTableOptions {
   preloadedState?: (key: string) => ConsolePreloadedState;
   /** The client the component renders against; defaults to the root client. */
   as?: Client;
+  /** Extra Aether components, for a component that needs the worker. */
+  additionalRegistry?: aether.ComponentRegistry;
 }
 
 // renderTable creates a table on the server, mounts Component inside the panel and tab
 // scopes of a seeded resource tab (the way the mosaic renders a tab) with the table
-// loaded into the flux cache and a live Modals.Stack, and returns the render result
+// loaded into the Flux cache and a live Modals.Stack, and returns the render result
 // plus the Redux store and table key.
 export const renderTable = async (
   Component: ComponentType,
-  { table: overrides, preloadedState, as = client }: RenderTableOptions = {},
+  {
+    table: overrides,
+    preloadedState,
+    as = client,
+    additionalRegistry,
+  }: RenderTableOptions = {},
 ) => {
   const created = await client.tables.create({
     project: await project(),
@@ -104,6 +154,7 @@ export const renderTable = async (
   const { wrapper: Wrapper, store } = await createConsoleWrapper({
     client: as,
     preloadedState: preloadedState?.(created.key),
+    additionalRegistry,
   });
   await loadTable(Wrapper, created.key);
   const { panelKey, tabKey } = await createResourceTab(

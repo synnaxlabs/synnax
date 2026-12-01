@@ -14,12 +14,10 @@ import (
 	"sync"
 
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
 	"github.com/synnaxlabs/x/confluence"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -27,7 +25,7 @@ import (
 // index channel and each free channel with no index, shared across every writer opened
 // on the service.
 type freeWriteAlignments struct {
-	counters map[channel.Key]*cesium.AlignmentCounter
+	counters map[channel.Key]*telem.AlignmentCounter
 	mu       sync.Mutex
 }
 
@@ -50,7 +48,7 @@ func (f *freeWriteAlignments) reserve(
 		}
 		c, ok := f.counters[idx]
 		if !ok {
-			c = cesium.NewAlignmentCounter()
+			c = telem.NewAlignmentCounter(telem.LeadingDomain)
 			f.counters[idx] = c
 		}
 		a, err := c.Next()
@@ -78,13 +76,14 @@ func (s *Service) newFree(
 		return !indexed
 	})
 	w := &freeWriter{
-		freeWrites: s.cfg.FreeWrites,
-		mode:       mode,
-		sync:       sync,
-		group:      group,
-		indexes:    freeIndexes,
-		alignments: alignments,
-		stamper:    newUnindexedStamper(unindexed),
+		writes:       s.cfg.Writes,
+		relayStopped: s.cfg.RelayStopped,
+		mode:         mode,
+		sync:         sync,
+		group:        group,
+		indexes:      freeIndexes,
+		alignments:   alignments,
+		stamper:      newUnindexedStamper(unindexed),
 	}
 	w.Transform = w.transform
 	return w
@@ -99,8 +98,9 @@ type freeWriter struct {
 	alignments map[channel.Key]telem.Alignment
 	stamper    *unindexedStamper[channel.Key]
 	confluence.LinearTransform[Request, Response]
-	// freeWrites is the inlet for communicating free frames to the relay
-	freeWrites confluence.Inlet[relay.Response]
+	// writes is where the writer sends its frames for the relay to stream.
+	writes       confluence.Inlet[relay.Response]
+	relayStopped <-chan struct{}
 	// mode is the mode of the writer.
 	mode Mode
 	// sync is true if the writer should receive acknowledgments for all requests,
@@ -148,12 +148,19 @@ func (w *freeWriter) transform(
 	ctx context.Context,
 	req Request,
 ) (res Response, ok bool, err error) {
-	if req.Command == CommandWrite && w.mode.Stream() {
-		if err = signal.SendUnderContext(
-			ctx, w.freeWrites.Inlet(),
-			relay.Response{Frame: w.alignFrame(req.Frame), Group: w.group},
-		); err != nil || !w.sync {
-			return res, ok, err
+	if req.Command == CommandWrite {
+		if w.mode.Stream() {
+			if err = sendWrite(
+				ctx,
+				w.writes,
+				w.relayStopped,
+				relay.Response{Frame: w.alignFrame(req.Frame), Group: w.group},
+			); err != nil {
+				return res, false, err
+			}
+		}
+		if !w.sync {
+			return res, false, nil
 		}
 	}
 	return Response{

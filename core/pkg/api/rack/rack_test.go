@@ -18,13 +18,14 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
-	fgorp "github.com/synnaxlabs/freighter/gorp"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apirack "github.com/synnaxlabs/synnax/pkg/api/rack"
 	apistatus "github.com/synnaxlabs/synnax/pkg/api/status"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
@@ -124,6 +125,22 @@ func createRackWithStatus(ctx SpecContext, name string) rack.Rack {
 }
 
 var _ = Describe("Create", func() {
+	It(
+		"Should stamp the dispatch key onto the create broadcast",
+		func(ctx SpecContext) {
+			u := createUser(ctx)
+			grantAll(ctx, u, newRackNeeds(rackType)...)
+			rec := &Recorder[rack.Key, rack.Action]{}
+			DeferCleanup(svc.Rack.Actions().OnChange(rec.Record))
+			MustSucceed(create(AuthedCtx(ctx, u), apirack.CreateRequest{
+				Racks:       []rack.Rack{{Name: "New"}},
+				DispatchKey: "dk-create",
+			}))
+			frames := rec.Snapshot()
+			Expect(frames).To(HaveLen(1))
+			Expect(frames[0].DispatchKey).To(Equal("dk-create"))
+		},
+	)
 	It("Should reply with the status of a new rack", func(ctx SpecContext) {
 		u := createUser(ctx)
 		grantAll(ctx, u, newRackNeeds(rackType)...)
@@ -247,7 +264,7 @@ var _ = Describe("Dispatch", func() {
 		u user.User,
 		r rack.Rack,
 		g group.Group,
-	) (struct{}, error) {
+	) (apirack.DispatchResponse, error) {
 		return dispatch(AuthedCtx(ctx, u), apirack.DispatchRequest{
 			Key:         r.Key,
 			DispatchKey: "dk",
@@ -477,7 +494,7 @@ var _ = Describe("Retrieve", func() {
 			grant(ctx, access.ActionCreate, u.ResourceID(), statusType)
 			grant(ctx, access.ActionUpdate, u.ResourceID(), r.ResourceID())
 			grant(ctx, access.ActionRetrieve, u.ResourceID(), r.ResourceID())
-			Expect(fgorp.CreateWriteUnaryHandler(db, statusAPI.Set)(
+			Expect(bind.WriteUnchecked(db, statusAPI.Set)(
 				AuthedCtx(ctx, u),
 				apistatus.SetRequest{Statuses: []status.Status[any]{{
 					Owner:   new(r.ResourceID()),
@@ -535,7 +552,8 @@ var _ = Describe("Delete", func() {
 		})).To(Succeed())
 		var key string
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-			_, key, err = svc.APIKey.NewWriter(tx).Create(ctx, r.ResourceID(), "driver")
+			_, key, err = svc.APIKey.NewWriter(tx).
+				Create(ctx, r.ResourceID(), "driver", 0)
 			return err
 		})).To(Succeed())
 		_, token := MustSucceed2(svc.Auth.Login(ctx, auth.Proof{
@@ -695,7 +713,7 @@ var _ = Describe("Dispatch group move", func() {
 		u user.User,
 		g group.Group,
 		r rack.Rack,
-	) (struct{}, error) {
+	) (apirack.DispatchResponse, error) {
 		return dispatch(AuthedCtx(ctx, u), apirack.DispatchRequest{
 			Key: r.Key,
 			Actions: []rack.Action{rack.NewSetAction(rack.SetPayload{

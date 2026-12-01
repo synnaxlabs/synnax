@@ -11,9 +11,6 @@
 #include "driver/arc/arc.h"
 
 #ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
 #include <windows.h>
 #include <winsock2.h>
 #endif
@@ -42,17 +39,23 @@
 
 #include "driver/common/sample_clock.h"
 #include "driver/ethercat/ethercat.h"
+#include "driver/file/file.h"
 #include "driver/http/http.h"
 #include "driver/opcua/opcua.h"
+#include "driver/serial/serial.h"
 #include "driver/task/task.h"
+#include "driver/tcp/tcp.h"
+#include "driver/udp/udp.h"
 
 namespace driver::rack {
 /// @brief the persisted state file or its directory cannot be used safely, such as
 /// when either is a symbolic link.
-const x::errors::Error STATE_ERROR = x::errors::SY.sub("driver").sub("state");
+inline const x::errors::Error STATE_ERROR = x::errors::SY.sub("driver").sub("state");
 /// @brief the Core is now another cluster, or became compatible or incompatible with
 /// this Driver. The Driver must start again to load it.
-const x::errors::Error CORE_CHANGED = x::errors::SY.sub("driver").sub("core_changed");
+inline const x::errors::Error CORE_CHANGED = x::errors::SY.sub("driver").sub(
+    "core_changed"
+);
 
 /// @brief the directory in the state directory that holds OPC UA certificates. The
 /// Linux service user owns it.
@@ -91,19 +94,32 @@ struct RemoteInfo {
 /// build has. Each platform defines it in its own source.
 std::vector<std::string> platform_integrations();
 
-/// @brief returns the integrations that this build runs. A config enables all of them
-/// unless it names its own.
+/// @brief returns the integrations that this build runs.
 inline std::vector<std::string> built_integrations() {
     std::vector<std::string> integrations = {
         opcua::INTEGRATION_NAME,
         arc::INTEGRATION_NAME,
         ethercat::INTEGRATION_NAME,
-        http::INTEGRATION_NAME
+        http::INTEGRATION_NAME,
+        file::INTEGRATION_NAME,
+        serial::INTEGRATION_NAME,
+        tcp::INTEGRATION_NAME,
+        udp::INTEGRATION_NAME
     };
     std::ranges::copy(platform_integrations(), std::back_inserter(integrations));
 #ifndef SYNNAX_NILINUXRT
     integrations.push_back(modbus::INTEGRATION_NAME);
 #endif
+    return integrations;
+}
+
+/// @brief returns the integrations that a config runs unless it names its own: each
+/// built integration except serial, TCP, and UDP, which ship dark.
+inline std::vector<std::string> default_integrations() {
+    auto integrations = built_integrations();
+    std::erase(integrations, serial::INTEGRATION_NAME);
+    std::erase(integrations, tcp::INTEGRATION_NAME);
+    std::erase(integrations, udp::INTEGRATION_NAME);
     return integrations;
 }
 
@@ -133,9 +149,12 @@ struct Config {
     synnax::Config connection;
     /// @brief the list of integrations enabled for the driver.
     std::vector<std::string> integrations;
-    /// @brief the directory that holds the persisted state file. Integrations keep
-    /// their own files, such as certificates, inside it.
+    /// @brief the state directory of the Driver. Integrations keep their own files,
+    /// such as certificates, inside it.
     std::filesystem::path state_dir;
+    /// @brief the folder of the rack's file secrets and certificate keys. Empty when
+    /// none is set. The file browser gives only the names of what it holds.
+    std::filesystem::path secrets_dir;
     /// @brief the version of the Core when it runs another minor than this Driver. The
     /// Driver then starts no tasks. Set by load_remote.
     std::optional<std::string> incompatible_core_version;
@@ -184,7 +203,7 @@ struct Config {
                     .username = "",
                     .password = "",
                 },
-            .integrations = built_integrations(),
+            .integrations = default_integrations(),
         };
         VLOG(1) << "loading configuration from persisted state";
         if (const auto err = cfg.load_persisted_state(parser)) return {cfg, err};
@@ -224,7 +243,7 @@ struct Config {
             err = cfg.enroll();
             if (err && cfg.rack.key != 0 &&
                 err.matches(synnax::auth::ERR_ACCESS_DENIED))
-                LOG(WARNING) << "Failed to enroll Driver. " << err.data
+                LOG(WARNING) << "Failed to enroll Driver. " << err.data()
                              << " Until then, the Driver logs in with the password.";
             else if (err)
                 return {cfg, err};
@@ -250,18 +269,6 @@ struct Config {
         return {cfg, err};
     }
 
-    void override_integrations(
-        const std::vector<std::string> &enable,
-        const std::vector<std::string> &disable
-    ) {
-        std::set i_set(this->integrations.begin(), this->integrations.end());
-        for (const auto &integration: disable)
-            i_set.erase(integration);
-        for (const auto &integration: enable)
-            i_set.insert(integration);
-        this->integrations = std::vector(i_set.begin(), i_set.end());
-    }
-
     /// @brief permanently saves connection parameters to the persisted state file.
     static x::errors::Error
     save_conn_params(x::args::Parser &args, const synnax::Config &conn_params);
@@ -277,11 +284,13 @@ struct Config {
 
     static x::errors::Error clear_persisted_state(x::args::Parser &args);
 
-    /// @brief applies the persisted state ownership and modes without opening the
-    /// state. Run as root once the Linux service user exists, it gives that user the
-    /// state that an earlier login left to root. Skips state that does not exist. On
-    /// Windows, it creates the state directory of the computer for LocalSystem and the
-    /// administrators alone, and returns an error when another user owns it.
+    /// @brief sets the owner and mode of the persisted state without opening it. Only
+    /// root commands call it. First, on Linux, it moves the state file from the path of
+    /// older Drivers. Without root, it changes no owner or mode. As root on Linux, it
+    /// gives the state to the service user. With a --state-file, it changes only that
+    /// file. Skips state that does not exist. On Windows, it creates the state
+    /// directory for LocalSystem and the administrators alone, and returns an error
+    /// when another user owns it.
     static x::errors::Error secure_persisted_state(x::args::Parser &args);
 
     /// @brief moves the state and OPC UA certificates of the user to the state of the
@@ -337,25 +346,37 @@ class Rack {
     /// @brief guards task_manager.
     std::mutex mu;
     std::unique_ptr<task::Manager> task_manager;
-    x::breaker::Breaker breaker = x::breaker::Breaker({
-        .name = "driver",
-        .base_interval = x::telem::SECOND,
-        .max_retries = 200,
-        .scale = 1.1f,
-        .max_interval = x::telem::MINUTE,
-    });
+    x::breaker::Breaker breaker;
     x::errors::Error run_err = x::errors::NIL;
 
     /// @brief returns true if the error cannot be recovered from and the rack
     /// should stop operations and shut down. Calls on_shutdown unless a stop caused
-    /// the exit.
-    bool
-    should_exit(const x::errors::Error &err, const std::function<void()> &on_shutdown);
+    /// the exit. While reconnecting, it waits for an unreachable Core with no limit.
+    bool should_exit(
+        const x::errors::Error &err,
+        const std::function<void()> &on_shutdown,
+        bool reconnecting = false
+    );
 
     /// @brief starts the main loop for the rack.
     void run(x::args::Parser &args, const std::function<void()> &on_shutdown);
 
 public:
+    /// @brief creates a rack that backs off from Core errors with breaker_config. After
+    /// its first run, it waits for an unreachable Core with no retry limit. It waits
+    /// for any other temporarily unavailable error within max_retries.
+    explicit Rack(
+        const x::breaker::Config &breaker_config =
+            {
+                .name = "driver",
+                .base_interval = x::telem::SECOND,
+                .max_retries = 200,
+                .scale = 1.1f,
+                .max_interval = x::telem::MINUTE,
+            }
+    ):
+        breaker(breaker_config) {}
+
     /// @brief destructor ensures thread is properly joined
     ~Rack();
 

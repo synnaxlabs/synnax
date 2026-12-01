@@ -28,6 +28,7 @@ from tests.driver.task import (
     create_index,
     run_and_expect_rejection,
 )
+from x import spatial
 
 
 class NIInvalidConfig(TestCase):
@@ -46,7 +47,7 @@ class NIInvalidConfig(TestCase):
 
     def setup(self) -> None:
         if platform.system().lower() != "windows":
-            self.skip("Windows DAQmx drivers required")
+            self.skip("Windows NI-DAQmx drivers required")
         self.devices = {"E101Mod4": retrieve_present_device(self.client, "E101Mod4")}
 
     def run(self) -> None:
@@ -74,8 +75,7 @@ class NIInvalidConfig(TestCase):
                         index=idx.key,
                     ),
                     terminal_config="Cfg_Default",
-                    min_val=-10.0,
-                    max_val=10.0,
+                    range=spatial.ClosedBounds(lower=-10.0, upper=10.0),
                 ),
             ],
         )
@@ -105,8 +105,7 @@ class NIInvalidConfig(TestCase):
                     current_excit_source="Internal",
                     current_excit_val=0.001,
                     r0=100.0,
-                    min_val=0.0,
-                    max_val=100.0,
+                    range=spatial.ClosedBounds(lower=0.0, upper=100.0),
                 ),
             ],
         )
@@ -131,8 +130,7 @@ class NIInvalidConfig(TestCase):
                         index=idx.key,
                     ),
                     terminal_config="Cfg_Default",
-                    min_val=-1000.0,
-                    max_val=1000.0,
+                    range=spatial.ClosedBounds(lower=-1000.0, upper=1000.0),
                 ),
             ],
         )
@@ -160,8 +158,7 @@ class NIInvalidConfig(TestCase):
                         port=0,
                         channel=shared_ch_key,
                         terminal_config="Cfg_Default",
-                        min_val=-10.0,
-                        max_val=10.0,
+                        range=spatial.ClosedBounds(lower=-10.0, upper=10.0),
                     ),
                 ],
             )
@@ -200,7 +197,7 @@ class NIInvalidConfig(TestCase):
 
 
 class NIMissingLibraries(HardwareCase):
-    """Verify the driver rejects NI tasks when DAQmx libraries are not installed.
+    """Verify the driver rejects NI tasks when NI-DAQmx libraries are not installed.
 
     Only runs on non-Windows platforms where NI-DAQmx is unavailable.
     """
@@ -210,7 +207,7 @@ class NIMissingLibraries(HardwareCase):
             self.skip("NI-DAQmx is available on Windows")
 
     def run(self) -> None:
-        self.log("Testing: NI task on machine without DAQmx libraries")
+        self.log("Testing: NI task on machine without NI-DAQmx libraries")
         rack = self.client.racks.retrieve(name=self.options.driver_rack)
         [device] = self.create_test_devices(
             [
@@ -240,13 +237,12 @@ class NIMissingLibraries(HardwareCase):
                     port=0,
                     channel=ch_key,
                     terminal_config="Cfg_Default",
-                    min_val=-10.0,
-                    max_val=10.0,
+                    range=spatial.ClosedBounds(lower=-10.0, upper=10.0),
                 ),
             ],
         )
         message = assert_start_rejected(
-            self.client, task, "NI task without DAQmx libraries"
+            self.client, task, "NI task without NI-DAQmx libraries"
         )
         expected = (
             "Failed to configure task: National Instruments NI-DAQmx shared library "

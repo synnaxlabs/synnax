@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
@@ -29,17 +30,20 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPIChannel(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Channel Suite", SuiteConfig())
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var (
+	layer      *service.Layer
 	db         *gorp.DB
 	channelSvc *channel.Service
 	groupSvc   *group.Service
@@ -62,6 +66,10 @@ var (
 		apichannel.RetrieveRequest,
 		apichannel.RetrieveResponse,
 	]
+	countLimited freighter.UnaryHandler[
+		apichannel.CountLimitedRequest,
+		apichannel.CountLimitedResponse,
+	]
 	author user.User
 )
 
@@ -69,9 +77,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	dist = testutil.NewNode(ctx)
 	db = dist.DB
-	svc := MustOpen(svctestutil.OpenLayer(ctx, dist))
-	channelSvc, groupSvc, statusSvc, rbacSvc = svc.Channel, svc.Group, svc.Status, svc.RBAC
-	userSvc = svc.User
+	layer = MustOpenContext(svctestutil.OpenLayer(ctx, dist))
+	channelSvc, groupSvc, statusSvc, rbacSvc = layer.Channel, layer.Group, layer.Status,
+		layer.RBAC
+	userSvc = layer.User
 	apiSvc = MustSucceed(apichannel.NewService(apichannel.ServiceConfig{
 		DB:      db,
 		RBAC:    rbacSvc,
@@ -89,6 +98,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	deleteChannels = bind.Write(binder, apiSvc.Delete)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	retrieveChannels = bind.Read(binder, apiSvc.Retrieve)
+	countLimited = bind.Read(binder, apiSvc.CountLimited)
 	author = MustSucceed(
 		rbactestutil.CreateUser(ctx, db, rbacSvc, userSvc, user.User{Name: "test"}),
 	)

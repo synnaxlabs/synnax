@@ -47,7 +47,8 @@ type region[R Resource] struct {
 	counter uint
 	// opening is non-nil from when the region is created until its resource opens or
 	// fails to, and closes at that point. A region that is opening has no gates and no
-	// resource. Guarded by controller.mu.
+	// resource, except an exclusive region, which stays opening with its one gate until
+	// that gate releases. Guarded by controller.mu.
 	opening chan struct{}
 	// use serializes access to resource by authorized gates.
 	use sync.Mutex
@@ -88,9 +89,6 @@ func (r *region[R]) open(cfg GateConfig[R]) (g *Gate[R], t Transfer, err error) 
 		position:  r.counter,
 	}
 
-	// Expand the time range to include the new gate's time range.
-	r.timeRange = r.timeRange.Union(cfg.TimeRange)
-
 	// If no one is in control or this gate has a higher authority, take control.
 	if r.curr == nil || g.authority > r.curr.authority {
 		if r.curr != nil {
@@ -108,17 +106,27 @@ func (r *region[R]) open(cfg GateConfig[R]) (g *Gate[R], t Transfer, err error) 
 		g = nil
 		return g, t, err
 	}
+	r.timeRange = r.timeRange.Union(cfg.TimeRange)
 	r.gates.Add(g)
 	r.counter++
 	return g, t, nil
 }
 
+// unsafeFinishOpening wakes the gates that wait for r to open. The caller must hold
+// controller.mu.
+func (r *region[R]) unsafeFinishOpening() {
+	if r.opening != nil {
+		close(r.opening)
+		r.opening = nil
+	}
+}
+
 // state returns the control State of the gate in control, or nil when the region is
-// bounded or still opening.
+// bounded or still opening. The caller must hold controller.mu.
 func (r *region[R]) state() *State {
 	r.RLock()
 	defer r.RUnlock()
-	if r.bounded || r.curr == nil {
+	if r.bounded || r.opening != nil || r.curr == nil {
 		return nil
 	}
 	return r.curr.state()
@@ -174,6 +182,7 @@ func (r *region[R]) release(g *Gate[R]) (res R, transfer Transfer) {
 	}
 	if transfer.IsRelease() {
 		r.controller.unsafeRemove(r)
+		r.unsafeFinishOpening()
 	}
 	return r.resource, transfer
 }
@@ -182,6 +191,9 @@ func (r *region[R]) release(g *Gate[R]) (res R, transfer Transfer) {
 func (r *region[R]) update(g *Gate[R], auth control.Authority) (t Transfer) {
 	r.Lock()
 	defer r.Unlock()
+	if !r.gates.Contains(g) {
+		return t
+	}
 	prevAuth := g.authority
 	g.authority = auth
 

@@ -125,16 +125,6 @@ func (r *RangeView) SetDefaults() {
 	r.Layout = RangeLayoutTree
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (r *RangeView) ApplyDefaults() {
-	if r.Sort == "" {
-		r.Sort = RangeSortNewest
-	}
-	if r.Layout == "" {
-		r.Layout = RangeLayoutTree
-	}
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RangeView) Validate() error {
@@ -251,26 +241,18 @@ func (u View) Type() Type {
 	return ""
 }
 
-// ApplyDefaults fills the active variant's zero-valued fields with their
-// schema-declared defaults.
-func (u *View) ApplyDefaults() {
-	switch variant := u.Variant.(type) {
-	case RangeView:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	}
-}
-
-// Validate returns an error wrapping validate.ErrValidation if the active variant
-// violates its schema constraints.
+// Validate returns an error wrapping validate.ErrValidation if no variant is active or
+// the active variant violates its schema constraints.
 func (u View) Validate() error {
+	v := validate.New("View")
+	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case RangeView:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case StatusView:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	}
-	return nil
+	return v.Error()
 }
 
 // Base returns the fields every variant shares, or the zero value if Variant is nil.

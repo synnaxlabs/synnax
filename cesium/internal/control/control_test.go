@@ -327,6 +327,28 @@ var _ = Describe("Control", func() {
 						Expect(err).To(MatchError(xcontrol.ErrUnauthorized))
 					},
 				)
+
+				It("Should not grow the region when the gate fails to open", func() {
+					cfg1, _ := baseConfig(1)
+					cfg1.Subject.Key = "g1"
+					cfg1.TimeRange = telem.NewRangeSeconds(10, 20)
+					MustSucceed2(c.OpenGate(cfg1))
+
+					cfg2, _ := baseConfig(1)
+					cfg2.Subject.Key = "g2"
+					cfg2.TimeRange = telem.NewRangeSeconds(15, 100)
+					cfg2.Authority = xcontrol.AuthorityAbsolute - 1
+					cfg2.ErrOnUnauthorizedOpen = new(true)
+					Expect(c.OpenGate(cfg2)).Error().
+						To(MatchError(xcontrol.ErrUnauthorized))
+
+					cfg3, _ := baseConfig(1)
+					cfg3.Subject.Key = "g3"
+					cfg3.TimeRange = telem.NewRangeSeconds(50, 60)
+					cfg3.Bounded = new(true)
+					g3, _ := MustSucceed2(c.OpenGate(cfg3))
+					g3.Release()
+				})
 			})
 		})
 
@@ -1049,6 +1071,31 @@ var _ = Describe("Control", func() {
 							Expect(v.value).To(Equal(1))
 						})
 					})
+
+					Context("Set the authority of a released gate", func() {
+						It("Should not transfer control to the released gate", func() {
+							cfg1, _ := baseConfig(1)
+							cfg1.Subject.Key = "g1"
+							g1, _ := MustSucceed2(c.OpenGate(cfg1))
+
+							cfg2, _ := baseConfig(1)
+							cfg2.Subject.Key = "g2"
+							cfg2.Authority = xcontrol.AuthorityAbsolute - 1
+							g2, _ := MustSucceed2(c.OpenGate(cfg2))
+
+							g1.Release()
+							t := g1.SetAuthority(xcontrol.AuthorityAbsolute)
+							Expect(t.Occurred()).To(BeFalse())
+							MustSucceed(authorize(g2))
+						})
+
+						It("Should do nothing when the gate was the last", func() {
+							cfg, _ := baseConfig(1)
+							g, _ := MustSucceed2(c.OpenGate(cfg))
+							g.Release()
+							Expect(g.SetAuthority(1).Occurred()).To(BeFalse())
+						})
+					})
 				})
 			})
 
@@ -1527,7 +1574,7 @@ var _ = Describe("Control", func() {
 				r *hookedResource,
 			) control.GateConfig[*hookedResource] {
 				return control.GateConfig[*hookedResource]{
-					Subject:      xcontrol.Subject{Key: key},
+					Subject:      xcontrol.Subject{Key: key, Name: "test_writer"},
 					TimeRange:    telem.TimeRangeMax,
 					Authority:    xcontrol.AuthorityAbsolute,
 					OpenResource: func() (*hookedResource, error) { return r, nil },
@@ -1794,6 +1841,60 @@ var _ = Describe("Control", func() {
 					MatchError(ContainSubstring("a writer that is opening")),
 				))
 			})
+		})
+	})
+
+	Describe("Exclusive gates", func() {
+		exclusive := func(key string, value int) control.GateConfig[testResource] {
+			cfg, _ := baseConfig(value)
+			cfg.Subject.Key = key
+			cfg.Exclusive = new(true)
+			return cfg
+		}
+
+		It("Should make a gate wait until the exclusive gate releases", func() {
+			held, _ := MustSucceed2(c.OpenGate(exclusive("held", 1)))
+			cfg, _ := baseConfig(2)
+			cfg.Subject.Key = "waiting"
+			cfg.Authority = xcontrol.AuthorityAbsolute - 1
+			waiting := make(chan *control.Gate[testResource], 1)
+			go func() {
+				defer GinkgoRecover()
+				g, _ := MustSucceed2(c.OpenGate(cfg))
+				waiting <- g
+			}()
+			Consistently(waiting, 50*time.Millisecond).ShouldNot(Receive())
+			held.Release()
+			var g *control.Gate[testResource]
+			Eventually(waiting).Should(Receive(&g))
+			Expect(g.PeekResource()).To(Equal(testResource{value: 2}))
+			g.Release()
+		})
+
+		It("Should make ResourceAt wait until the exclusive gate releases", func() {
+			held, _ := MustSucceed2(c.OpenGate(exclusive("held", 1)))
+			found := make(chan bool, 1)
+			go func() {
+				_, ok := c.ResourceAt(telem.TimeRangeMax)
+				found <- ok
+			}()
+			Consistently(found, 50*time.Millisecond).ShouldNot(Receive())
+			held.Release()
+			Eventually(found).Should(Receive(BeFalse()))
+		})
+
+		It("Should hide the region from LeadingState", func() {
+			held, _ := MustSucceed2(c.OpenGate(exclusive("held", 1)))
+			Expect(c.LeadingState()).To(BeNil())
+			held.Release()
+		})
+
+		It("Should fail to open where another gate has control", func() {
+			cfg, _ := baseConfig(1)
+			g, _ := MustSucceed2(c.OpenGate(cfg))
+			Expect(c.OpenGate(exclusive("exclusive", 2))).Error().
+				To(MatchError(xcontrol.ErrUnauthorized))
+			g.Release()
 		})
 	})
 

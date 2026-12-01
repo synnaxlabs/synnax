@@ -11,14 +11,9 @@ import { theme } from "@synnaxlabs/lyra/theme";
 import { box, TimeStamp } from "@synnaxlabs/x";
 import { type Bench, test } from "vitest";
 
-import { Log, logStateZ } from "@/log/aether/Log";
-import {
-  MockLogSource,
-  mockLogSourceSpec,
-  registerMockLogSource,
-} from "@/log/aether/telem/mock";
-import { type LogEntry } from "@/log/aether/telem/types";
-import { renderAether } from "@/testutil/renderAether";
+import { log, type LogEntry } from "@/log/aether";
+import { logTest } from "@/log/aether/testutil";
+import { renderAether } from "@/testutil/internal";
 import { canvasTest } from "@/vis/render/testutil";
 
 // Times the CPU side of one redraw of a full log, through a recording canvas.
@@ -51,20 +46,20 @@ let mounted = 0;
 // Mounts a log that holds more entries than it shows, and returns its redraw.
 const mount = (rows: number, value: Value): (() => void) => {
   const id = `log-bench-${++mounted}`;
-  const source = new MockLogSource();
-  registerMockLogSource(id, source);
+  const source = new logTest.MockSource();
+  logTest.registerMockSource(id, source);
   const recorder = canvasTest.record();
   recorder.lower2d.measureText = () => TEXT_METRICS;
-  const state = logStateZ.parse({
+  const state = log.logStateZ.parse({
     // One more line of height holds the padding around the rows.
     region: box.construct(0, 0, WIDTH, (rows + 1) * LINE_HEIGHT),
     wheelPos: 0,
     scrolling: false,
     empty: true,
     visible: true,
-    telem: mockLogSourceSpec(id),
+    telem: logTest.mockSourceSpec(id),
   });
-  const handle = renderAether(Log, {
+  const handle = renderAether(log.Log, {
     state,
     theming: { theme: THEME, fontURLs: [] },
     render: recorder,
@@ -77,14 +72,14 @@ const mount = (rows: number, value: Value): (() => void) => {
   source.push(...entries);
   // The log reads its source only on an update.
   handle.setState(() => state);
-  const log = handle.component;
+  const leaf = handle.component;
   // The first redraw sends the rows and the links to the main thread.
-  log.render();
-  const shown = log.state.rowEntries.length;
+  leaf.render();
+  const shown = leaf.state.rowEntries.length;
   if (shown < rows) throw new Error(`log shows ${shown} rows of ${rows}`);
   return () => {
     recorder.clear();
-    log.render();
+    leaf.render();
   };
 };
 

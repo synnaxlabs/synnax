@@ -11,6 +11,7 @@
 
 #include <atomic>
 #include <future>
+#include <mutex>
 #include <vector>
 
 #include "client/cpp/synnax.h"
@@ -51,6 +52,7 @@ public:
         if (current_read >= config.reads->size()) {
             // block "indefinitely"
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            std::lock_guard lock(this->read_errors_mu);
             if (this->config.read_errors != nullptr &&
                 !this->config.read_errors->empty())
                 return {x::telem::Frame{}, this->config.read_errors->at(0)};
@@ -58,8 +60,12 @@ public:
         }
         auto fr = std::move(config.reads->at(current_read));
         auto err = x::errors::NIL;
-        if (config.read_errors != nullptr && config.read_errors->size() > current_read)
-            err = config.read_errors->at(current_read);
+        {
+            std::lock_guard lock(this->read_errors_mu);
+            if (config.read_errors != nullptr &&
+                config.read_errors->size() > current_read)
+                err = config.read_errors->at(current_read);
+        }
         current_read++;
         return {std::move(fr), err};
     }
@@ -67,11 +73,16 @@ public:
     x::errors::Error close() override { return config.close_err; }
 
     void close_send() override {
+        std::lock_guard lock(this->read_errors_mu);
         if (this->config.read_errors == nullptr)
             this->config
                 .read_errors = std::make_shared<std::vector<x::errors::Error>>();
         this->config.read_errors->push_back(freighter::STREAM_CLOSED);
     }
+
+private:
+    // Guards config.read_errors, which close_send() changes while read() runs.
+    std::mutex read_errors_mu;
 };
 
 // Factory for creating mock Streamers with configurable behavior.
@@ -336,6 +347,9 @@ public:
     // Counts how many times the pipeline reported an open streamer.
     std::atomic<int> opens{0};
 
+    // Counts how many times the pipeline reported missed commands.
+    std::atomic<int> misses{0};
+
     Sink():
         writes(std::make_shared<x::sync::List<x::telem::Frame>>()),
         write_errors(std::make_shared<std::vector<x::errors::Error>>()) {}
@@ -345,6 +359,8 @@ public:
         const std::shared_ptr<std::vector<x::errors::Error>> &write_errors
     ):
         writes(writes), write_errors(write_errors) {}
+
+    void missed() override { ++this->misses; }
 
     x::errors::Error write(x::telem::Frame &frame) override {
         if (frame.empty()) return x::errors::NIL;

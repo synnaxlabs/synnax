@@ -14,33 +14,26 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
-import { type ReactElement } from "react";
+import { unique } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 
-import {
-  AI_PORT_TYPE,
-  AO_PORT_TYPE,
-  DI_PORT_TYPE,
-  DO_PORT_TYPE,
-  type Model,
-  type Port,
-  type PortType,
-} from "@/feature/labjack/device/types";
+import { Device } from "@/feature/labjack/device";
 import { PortBanks } from "@/feature/labjack/task/PortBanks";
 import { claims, terminal } from "@/feature/labjack/task/ports";
-import { type Channel } from "@/feature/labjack/task/types";
+import type { Channel } from "@/feature/labjack/task/types";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Task } from "@/platform/task";
 
-const TITLES: Record<PortType, string> = {
-  [AI_PORT_TYPE]: "Analog inputs",
-  [AO_PORT_TYPE]: "Analog outputs",
-  [DI_PORT_TYPE]: "Digital inputs",
-  [DO_PORT_TYPE]: "Digital outputs",
+const TITLES: Record<Device.PortType, string> = {
+  [Device.AI_PORT_TYPE]: "Analog inputs",
+  [Device.AO_PORT_TYPE]: "Analog outputs",
+  [Device.DI_PORT_TYPE]: "Digital inputs",
+  [Device.DO_PORT_TYPE]: "Digital outputs",
 };
 
-interface SectionProps<P extends Port> {
-  type: PortType;
+interface SectionProps<P extends Device.Port> {
+  type: Device.PortType;
   ports: P[];
   claims: Task.Port.Claims;
   selected: string[];
@@ -55,7 +48,7 @@ interface SectionProps<P extends Port> {
  * The ports of one type and how many hold channels, over their banks. A right click on
  * a free port offers "Add channel", and one on the title adds on the lowest free port.
  */
-const Section = <P extends Port>({
+const Section = <P extends Device.Port>({
   type,
   ports,
   claims,
@@ -109,11 +102,7 @@ const Section = <P extends Port>({
           >
             {TITLES[type]}
           </Text.Text>
-          <Text.Text
-            level="small"
-            color={9}
-            className={CSS.BE("labjack-ports", "usage")}
-          >
+          <Text.Text level="small" color={9} variant="numeric">
             {`${Task.Port.usedCount(ports.map(terminal), claims)} of ${ports.length} ports used`}
           </Text.Text>
         </Flex.Box>
@@ -132,9 +121,9 @@ const Section = <P extends Port>({
   );
 };
 
-export interface PortsViewProps<C extends Channel, P extends Port> extends Task.Views
-  .PortsProps<C> {
-  model: Model;
+export interface PortsViewProps<C extends Channel, P extends Device.Port> extends Task
+  .Views.PortsProps<C> {
+  model: Device.Model;
   /** The ports the task's channels can use. Each type shows in a section of its own. */
   ports: P[];
   create: (channels: C[], port: P) => C;
@@ -149,7 +138,7 @@ export interface PortsViewProps<C extends Channel, P extends Port> extends Task.
  * ports by bank. A click on a used port selects its channel, and a click on a free port
  * adds a channel on it.
  */
-export const PortsView = <C extends Channel, P extends Port>({
+export const PortsView = <C extends Channel, P extends Device.Port>({
   path,
   model,
   ports,
@@ -164,7 +153,7 @@ export const PortsView = <C extends Channel, P extends Port>({
   const channels = Form.useFieldValue(path);
   const editable = !Task.useIsPreview();
   const portClaims = claims(channels, model);
-  const types = [...new Set(ports.map(({ type }) => type))];
+  const types = unique.unique(ports.map(({ type }) => type));
   const add = (port: P) => {
     const channel = create(get(path).value, port);
     push(channel);

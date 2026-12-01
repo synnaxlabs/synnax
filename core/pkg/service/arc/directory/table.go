@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package directory stores the directories that organize Arcs below the Arcs root.
 package directory
 
 import (
@@ -94,11 +95,8 @@ func (t *Table) NewWriter(tx gorp.Tx) Writer {
 }
 
 // Changes returns the changes that c made to directories.
-func (t *Table) Changes(
-	ctx context.Context,
-	c gorp.Commit,
-) gorp.TxReader[Key, Directory] {
-	return t.table.Changes(ctx, c)
+func (t *Table) Changes(c gorp.Commit) gorp.TxReader[Key, Directory] {
+	return t.table.Changes(c)
 }
 
 // Observe returns an observable of the changes to directories.

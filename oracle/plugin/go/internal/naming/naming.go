@@ -14,7 +14,6 @@ package naming
 import (
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"unicode"
 
@@ -22,7 +21,6 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/go/keywords"
 	"github.com/synnaxlabs/oracle/resolution"
-	"github.com/synnaxlabs/x/set"
 )
 
 func isScreamingCase(s string) bool {
@@ -43,38 +41,18 @@ func isScreamingCase(s string) bool {
 	return hasLetter
 }
 
-// goAcronyms lists common Go acronyms that should remain fully uppercased in PascalCase
-// identifiers (e.g., "Xy" → "XY", "Id" → "ID").
-var goAcronyms = []string{
-	"Acl", "Api", "Ascii", "Cpu", "Css", "Dns", "Eof", "Guid", "Html", "Http",
-	"Https", "Id", "Io", "Ip", "Iso", "Json", "Lhs", "Qps", "Ram", "Rhs",
-	"Rpc", "Sla", "Smtp", "Sql", "Ssh", "Svg", "Tcp", "Tls", "Ttl", "Udp",
-	"Ui", "Uid", "Uri", "Url", "Utc", "Utf", "Uuid", "Vm", "Xml", "Xmpp",
-	"Xss", "Xy",
-}
-
 // pascalWord matches one word of a PascalCase identifier.
 var pascalWord = regexp.MustCompile(`[A-Z][a-z]*`)
 
-// ToPascalCase converts a name to PascalCase, preserving Go acronym conventions for
-// whole words (e.g. "id" → "ID", "sticky_xy" → "StickyXY", "slave" → "Slave"). Routes
-// through casing.TypePascal so PascalCase inputs with adjacent capitals (SetXChannel,
-// URLValue) keep their boundaries instead of collapsing to SetXchannel / Urlvalue.
+// ToPascalCase converts a name to PascalCase, spelling each whole word with
+// casing.Spell (e.g. "id" → "ID", "ai_min_rate" → "AIMinRate", "nan_fill" →
+// "NaNFill"). Routes through casing.TypePascal so PascalCase inputs with adjacent
+// capitals (SetXChannel, URLValue) keep their boundaries.
 func ToPascalCase(s string) string {
 	if isScreamingCase(s) {
 		return s
 	}
-	result := casing.TypePascal(s)
-	return pascalWord.ReplaceAllStringFunc(result, func(word string) string {
-		if slices.Contains(goAcronyms, word) {
-			return strings.ToUpper(word)
-		}
-		if singular, ok := strings.CutSuffix(word, "s"); ok &&
-			slices.Contains(goAcronyms, singular) {
-			return strings.ToUpper(singular) + "s"
-		}
-		return word
-	})
+	return pascalWord.ReplaceAllStringFunc(casing.TypePascal(s), casing.Spell)
 }
 
 // GetFieldName returns the Go field name for a schema field. It checks for a @go name
@@ -84,6 +62,15 @@ func GetFieldName(f resolution.Field) string {
 		return override
 	}
 	return ToPascalCase(f.Name)
+}
+
+// GetEnumValueName returns the suffix of an enum member's Go constant: its @go name
+// override, or else ToPascalCase of the member name.
+func GetEnumValueName(v resolution.EnumValue) string {
+	if override := domain.GetStringFromEnumValue(v, "go", "name"); override != "" {
+		return override
+	}
+	return ToPascalCase(v.Name)
 }
 
 // GetGoName returns the Go name for a type. It checks for a @go name override first,
@@ -113,14 +100,15 @@ func LowerFirst(s string) string {
 	if i == 0 {
 		return s
 	}
-	if i == 1 {
+	switch {
+	case i == 1:
 		runes[0] = unicode.ToLower(runes[0])
-	} else if i == len(runes) {
+	case i == len(runes):
 		for j := range runes {
 			runes[j] = unicode.ToLower(runes[j])
 		}
-	} else {
-		for j := 0; j < i-1; j++ {
+	default:
+		for j := range i - 1 {
 			runes[j] = unicode.ToLower(runes[j])
 		}
 	}
@@ -128,7 +116,7 @@ func LowerFirst(s string) string {
 }
 
 // DerivePackageName extracts the package name from an output path. Example:
-// "core/pkg/service/user" -> "user"
+// "core/pkg/service/user" -> "user".
 func DerivePackageName(outputPath string) string { return filepath.Base(outputPath) }
 
 // majorVersion matches a module major-version path segment ("v2", "v12").
@@ -181,23 +169,24 @@ func DeriveVersionedAlias(outputPath, currentPackage string) string {
 	return base
 }
 
-// VersionAliases returns the import aliases for the version packages
-// (".../<resource>/versions/vN") among the import paths of one generated file, keyed by
-// path. When a file imports more than one version of a resource, the newest takes the
-// bare resource name and each older one takes the version-suffixed name ("irv0"). When
-// another import in the file is a non-version package with the resource's name, such as
-// the resource's root, every version takes the suffixed name. When two imported
-// resources share a name, both prefix it with their parent directory ("arctask",
-// "arctaskv0"). The result leaves out a resource imported at one version with no name
-// clash, and the versions of the file's own resource that sit beside currentPath.
-func VersionAliases(paths []string, currentPath string) map[string]string {
+// ImportAliases returns the import aliases among the import paths of one generated
+// file, keyed by path. Two packages with one name both prefix it with their parent
+// directory ("xcolor", "servicecolor"), as do two resources with one name ("arctask",
+// "arctaskv0"). When a file imports more than one version of a resource
+// (".../<resource>/versions/vN"), the newest takes the bare resource name and each
+// older one takes the version-suffixed name ("irv0"). When another import in the file
+// is a package with the resource's name, every version takes the suffixed name. The
+// result leaves out each package and resource with no name clash, and the versions of
+// the file's own resource that sit beside currentPath.
+func ImportAliases(paths []string, currentPath string) map[string]string {
 	byResource := make(map[string][]string)
-	plainNames := make(set.Set[string])
+	plainByName := make(map[string][]string)
 	for _, p := range paths {
 		dir := filepath.Dir(p)
 		if filepath.Base(dir) != "versions" ||
 			!majorVersion.MatchString(filepath.Base(p)) {
-			plainNames.Add(filepath.Base(p))
+			name := filepath.Base(p)
+			plainByName[name] = append(plainByName[name], p)
 			continue
 		}
 		if dir == filepath.Dir(currentPath) {
@@ -211,13 +200,21 @@ func VersionAliases(paths []string, currentPath string) map[string]string {
 		rootsByName[filepath.Base(root)]++
 	}
 	aliases := make(map[string]string)
+	for name, plain := range plainByName {
+		if len(plain) < 2 {
+			continue
+		}
+		for _, p := range plain {
+			aliases[p] = keywords.Escape(filepath.Base(filepath.Dir(p)) + name)
+		}
+	}
 	for root, versions := range byResource {
 		resource := filepath.Base(root)
 		shared := rootsByName[resource] > 1
 		if shared {
 			resource = filepath.Base(filepath.Dir(root)) + resource
 		}
-		bareTaken := plainNames.Contains(resource)
+		_, bareTaken := plainByName[resource]
 		if len(versions) < 2 && !bareTaken && !shared {
 			continue
 		}

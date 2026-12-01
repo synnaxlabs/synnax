@@ -13,7 +13,7 @@ from typing import Any, Literal, overload, override
 
 from pydantic import PrivateAttr
 
-from freighter import UnaryClient
+from freighter import Empty, UnaryClient
 from synnax import framer, group as group_, node
 from synnax.channel.payload import (
     Key,
@@ -22,12 +22,15 @@ from synnax.channel.payload import (
 )
 from synnax.channel.retrieve import Retriever, params_where
 from synnax.channel.types_gen import (
+    CountLimitedResponse,
     Cursor,
+    New,
     Operation,
     Order,
     Payload,
     RetrieveRequest,
     Status,
+    Use,
     Where,
     WhereInput,
     resource_id,
@@ -67,12 +70,12 @@ class Channel(Payload):
         leaseholder: node.Key = 0,
         key: Key = 0,
         virtual: bool | None = None,
-        internal: bool = False,
         expression: str = "",
         operations: list[Operation] | None = None,
         concurrency: control.Concurrency = control.Concurrency.exclusive,
         status: Status | None = None,
         group: group_.Key | None = None,
+        uses: list[Use] | None = None,
         _frame_client: framer.Client | None = None,
         _client: Client | None = None,
     ) -> None:
@@ -93,12 +96,12 @@ class Channel(Payload):
         :param expression: An optional Lua expression that defines the channel as a
         calculation of another channel. If this is set, the channel will be
         automatically configured as virtual.
-        :param internal: Boolean indicating whether the channel is internal. Internal
-        channels are not visible to the user and are used for internal purposes only.
         :param operations: A list of operations to apply to the channel. Operations
         include aggregations like min, max, avg over a time duration or triggered by
         a reset channel.
         :param group: The group the channel sits in, if any.
+        :param uses: The records that read or write the channel, set only when a
+            retrieve asks for them.
         :returns: The created channel.
         :param _frame_client: The backing client for reading and writing data to and
         from the channel. This is provided by the Synnax py during calls to
@@ -115,13 +118,13 @@ class Channel(Payload):
             key=key,
             is_index=is_index,
             index=index,
-            internal=internal,
             virtual=virtual,
             expression=expression,
             operations=operations,
             concurrency=concurrency,
             status=status,
             group=group,
+            uses=uses,
         )
         self._cached_frame_client = _frame_client
         self._client = _client
@@ -207,11 +210,15 @@ class Channel(Payload):
             index=self.index,
             is_index=self.is_index,
             virtual=self.virtual,
-            internal=self.internal,
+            built_in=self.built_in,
             expression=self.expression,
             operations=self.operations,
+            concurrency=self.concurrency,
             group=self.group,
         )
+
+    def _to_new(self) -> New:
+        return New.model_validate(self.to_payload(), from_attributes=True)
 
 
 class Client:
@@ -239,11 +246,22 @@ class Client:
         """Deletes on or more channels from the cluster"""
         self._creator.delete(channels)
 
+    def count_limited(self) -> int:
+        """Retrieves how many channels count against the license channel limit (not
+        built-in, not virtual).
+
+        :returns: The number of channels.
+        :raises AccessDenied: If the caller cannot retrieve every channel.
+        """
+        return self._client.send(
+            "/channel/count-limited", Empty(), CountLimitedResponse
+        ).count
+
     @overload
     def create(
         self,
         *,
-        data_type: CrudeDataType = DataType.UNKNOWN,
+        data_type: CrudeDataType | None = None,
         name: str = "",
         index: Key = 0,
         is_index: bool = False,
@@ -269,7 +287,7 @@ class Client:
         self,
         channels: Channel | list[Channel] | None = None,
         *,
-        data_type: CrudeDataType = DataType.UNKNOWN,
+        data_type: CrudeDataType | None = None,
         name: str = "",
         is_index: bool = False,
         index: Key = 0,
@@ -284,7 +302,8 @@ class Client:
 
         Overload 1:
         :param data_type: The data type of the samples in the channel. For example,
-            `"float32"`.
+            `"float32"`. An index channel defaults to synnax.TIMESTAMP. A calculated
+            channel leaves it out, and the Core derives it from the expression.
         :param name: A name for the channel.
         :param is_index: Boolean indicating whether the channel is an index. Index
         channels should have a data type of synnax.TIMESTAMP.
@@ -318,17 +337,17 @@ class Client:
         :returns: The created channels.
         """
 
-        _channels: list[Payload]
+        _channels: list[New]
         if channels is None:
-            if is_index and data_type == DataType.UNKNOWN:
+            if is_index and data_type is None:
                 data_type = DataType.TIMESTAMP
             if operations is None:
                 operations = []
             _channels = [
-                Payload(
+                New(
                     name=name,
                     leaseholder=leaseholder,
-                    data_type=DataType(data_type),
+                    data_type=None if data_type is None else DataType(data_type),
                     index=index,
                     is_index=is_index,
                     virtual=virtual if virtual is not None else len(expression) > 0,
@@ -338,9 +357,9 @@ class Client:
                 )
             ]
         elif isinstance(channels, Channel):
-            _channels = [channels.to_payload()]
+            _channels = [channels._to_new()]
         else:
-            _channels = [c.to_payload() for c in channels]
+            _channels = [c._to_new() for c in channels]
 
         created = self._sugar(self._creator.create(_channels, retrieve_if_name_exists))
         return created if isinstance(channels, list) else created[0]
@@ -353,7 +372,7 @@ class Client:
         leaseholder: filter.SetInput[node.Key] = ...,
         data_type: filter.SetInput[DataType] = ...,
         is_index: filter.BoolInput = ...,
-        internal: filter.BoolInput = ...,
+        built_in: filter.BoolInput = ...,
         virtual: bool = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -366,6 +385,7 @@ class Client:
         node_key: node.Key | None = ...,
         search_term: str = ...,
         include_status: bool = ...,
+        include_uses: bool = ...,
         one: bool = ...,
     ) -> Channel: ...
 
@@ -378,7 +398,7 @@ class Client:
         leaseholder: filter.SetInput[node.Key] = ...,
         data_type: filter.SetInput[DataType] = ...,
         is_index: filter.BoolInput = ...,
-        internal: filter.BoolInput = ...,
+        built_in: filter.BoolInput = ...,
         virtual: bool = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -388,6 +408,7 @@ class Client:
         where: Where | None = ...,
         search_term: str = ...,
         include_status: bool = ...,
+        include_uses: bool = ...,
         one: bool = ...,
     ) -> Channel: ...
 
@@ -400,7 +421,7 @@ class Client:
         leaseholder: filter.SetInput[node.Key] = ...,
         data_type: filter.SetInput[DataType] = ...,
         is_index: filter.BoolInput = ...,
-        internal: filter.BoolInput = ...,
+        built_in: filter.BoolInput = ...,
         virtual: bool = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -410,6 +431,7 @@ class Client:
         where: Where | None = ...,
         search_term: str = ...,
         include_status: bool = ...,
+        include_uses: bool = ...,
         one: bool = ...,
     ) -> Channel: ...
 
@@ -423,7 +445,7 @@ class Client:
         leaseholder: filter.SetInput[node.Key] = ...,
         data_type: filter.SetInput[DataType] = ...,
         is_index: filter.BoolInput = ...,
-        internal: filter.BoolInput = ...,
+        built_in: filter.BoolInput = ...,
         virtual: bool = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -436,6 +458,7 @@ class Client:
         node_key: node.Key | None = ...,
         search_term: str = ...,
         include_status: bool = ...,
+        include_uses: bool = ...,
         one: Literal[True],
     ) -> Channel: ...
 
@@ -449,7 +472,7 @@ class Client:
         leaseholder: filter.SetInput[node.Key] = ...,
         data_type: filter.SetInput[DataType] = ...,
         is_index: filter.BoolInput = ...,
-        internal: filter.BoolInput = ...,
+        built_in: filter.BoolInput = ...,
         virtual: bool = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
@@ -465,6 +488,7 @@ class Client:
         order: Order | None = ...,
         after: Cursor | None = ...,
         include_status: bool = ...,
+        include_uses: bool = ...,
         one: Literal[False] = ...,
     ) -> list[Channel]: ...
 
@@ -481,6 +505,7 @@ class Client:
         order: Order | None = None,
         after: Cursor | None = None,
         include_status: bool = False,
+        include_uses: bool = False,
         one: bool = False,
         **fields: Any,
     ) -> Channel | list[Channel]:
@@ -492,13 +517,15 @@ class Client:
         or name as ``channel``, returns one channel.
 
         :param channel: The key or name of one channel, or a list of keys or names. A
-            name matches exactly. To match a pattern, use where with a name regex.
+            name matches exactly. To match a pattern, use where with a name regex. An
+            empty list retrieves no channels. To retrieve every channel, leave out
+            channel.
         :param key: Keeps channels with this key.
         :param name: Keeps channels with this name.
         :param leaseholder: Keeps channels whose leaseholder is this node.
         :param data_type: Keeps channels with this data type.
         :param is_index: Keeps only index or only non-index channels.
-        :param internal: Keeps only internal or only non-internal channels.
+        :param built_in: Keeps only built-in or only other channels.
         :param virtual: Keeps only virtual channels that are not calculated, or only
             the other channels.
         :param groups: Keeps channels in any of these groups.
@@ -518,6 +545,8 @@ class Client:
             the last channel of the page before, and its value of the order field.
         :param include_status: Attaches each channel's status. A channel with no
             status gets None.
+        :param include_uses: Attaches the records that read or write each channel
+            and that the caller can retrieve. A task config shows as its task.
         :param one: Returns one channel for any filter.
         :returns: One channel when one is wanted, otherwise a list of channels. The
             list leaves out keys that do not exist.
@@ -559,6 +588,7 @@ class Client:
             order=order,
             after=after,
             include_status=include_status,
+            include_uses=include_uses,
         )
         res = self._retriever.filter(req)
         sug = self._sugar(res)
@@ -621,10 +651,15 @@ class Client:
         self._creator.set_expression(key, expression)
 
     def _sugar(self, channels: list[Payload]) -> list[Channel]:
-        return [
-            Channel(**c.model_dump(), _frame_client=self._frame_client)
-            for c in channels
-        ]
+        sugared: list[Channel] = []
+        for c in channels:
+            ch = Channel(
+                **c.model_dump(exclude={"built_in"}), _frame_client=self._frame_client
+            )
+            # Only the Core sets built_in, so the Channel constructor leaves it out.
+            ch.built_in = c.built_in
+            sugared.append(ch)
+        return sugared
 
 
 def _data_types(data_types: list[CrudeDataType]) -> list[DataType]:

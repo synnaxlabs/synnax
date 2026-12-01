@@ -14,8 +14,11 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/errors/errors.h"
+#include "x/cpp/defer/defer.h"
+#include "x/cpp/sync/list.h"
 #include "x/cpp/testutil/testutil.h"
 
+#include "driver/errors/errors.h"
 #include "driver/pipeline/control.h"
 #include "driver/pipeline/testutil/pipeline.h"
 
@@ -50,8 +53,38 @@ TEST(ControlPipeline, testHappyPath) {
         x::breaker::Config{}
     );
     control.start();
+    x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(sink->writes->size(), 2);
-    control.stop();
+}
+
+/// @brief it should report missed commands to the sink and keep running.
+TEST(ControlPipeline, ReportsMissedCommands) {
+    const auto streamer_factory = std::make_shared<testutil::StreamerFactory>(
+        std::vector<x::errors::Error>{},
+        std::make_shared<std::vector<testutil::StreamerConfig>>(
+            std::vector{testutil::StreamerConfig{
+                std::make_shared<std::vector<x::telem::Frame>>(),
+                nullptr,
+                x::errors::NIL
+            }}
+        )
+    );
+    const auto sink = std::make_shared<testutil::Sink>();
+    auto control = Control(
+        streamer_factory,
+        synnax::framer::StreamerConfig{.channels = {1}},
+        sink,
+        x::breaker::Config{}
+    );
+    control.start();
+    x::defer::defer stop([&] { control.stop(); });
+    ASSERT_EVENTUALLY_GE(
+        streamer_factory->streamer_opens.load(std::memory_order_acquire),
+        1
+    );
+    streamer_factory->config.on_missed();
+    ASSERT_EQ(sink->misses, 1);
+    ASSERT_NIL(sink->stop_err);
 }
 
 /// @brief it should stop and report error when streamer open fails with unknown error.
@@ -68,6 +101,7 @@ TEST(ControlPipeline, testUnknownErrOnOpen) {
         x::breaker::Config{}
     );
     control.start();
+    x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(sink->writes->size(), 0);
     control.stop();
     ASSERT_MATCHES(sink->stop_err, x::errors::UNKNOWN);
@@ -119,12 +153,12 @@ void assert_open_retries(const x::errors::Error &open_err) {
     );
 
     control.start();
+    x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(
         streamer_factory->streamer_opens.load(std::memory_order_acquire),
         3
     );
     ASSERT_EVENTUALLY_EQ(sink->writes->size(), 2);
-    control.stop();
 }
 }
 
@@ -153,11 +187,11 @@ TEST(ControlPipeline, OpenedFollowsStreamerOpen) {
         x::breaker::Config{}
     );
     ASSERT_TRUE(control.start());
+    x::defer::defer stop([&] { control.stop(); });
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
     EXPECT_EQ(sink->opens.load(), 0);
     release.set_value();
     ASSERT_EVENTUALLY_EQ(sink->opens.load(), 1);
-    control.stop();
 }
 
 /// @brief it should not tell the sink the streamer is open when it fails to open.
@@ -174,6 +208,7 @@ TEST(ControlPipeline, OpenedSkippedOnOpenFailure) {
         x::breaker::Config{}
     );
     ASSERT_TRUE(control.start());
+    x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(factory->streamer_opens.load(), 1);
     control.stop();
     ASSERT_MATCHES(sink->stop_err, x::errors::UNKNOWN);
@@ -198,8 +233,8 @@ public:
 };
 }
 
-/// @brief it should open the streamer again while the Core is unreachable, and stop on
-/// another error.
+/// @brief it should open the streamer again while the Core is unreachable, past the
+/// retry limit of the breaker, and stop on another error.
 TEST(ControlPipeline, RetriesOpenWhileCoreUnreachable) {
     const auto factory = std::make_shared<ScriptedStreamerFactory>(std::vector{
         freighter::UNREACHABLE,
@@ -214,12 +249,77 @@ TEST(ControlPipeline, RetriesOpenWhileCoreUnreachable) {
         sink,
         x::breaker::Config{
             .base_interval = x::telem::MICROSECOND * 10,
-            .max_retries = 5,
+            .max_retries = 1,
         }
     );
     ASSERT_TRUE(control.start());
+    x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(factory->opens.load(), 4);
     control.stop();
     ASSERT_MATCHES(sink->stop_err, x::errors::UNKNOWN);
+}
+
+/// @brief it should retry a hardware error right after the Core comes back from an
+/// outage longer than the retry limit of the breaker.
+TEST(ControlPipeline, RetriesHardwareErrorAfterCoreOutage) {
+    auto fr_1 = x::telem::Frame(1);
+    fr_1.emplace(1, x::telem::Series(1.0));
+    auto fr_2 = x::telem::Frame(1);
+    fr_2.emplace(1, x::telem::Series(2.0));
+    const auto reads = std::make_shared<std::vector<x::telem::Frame>>();
+    reads->push_back(std::move(fr_1));
+    reads->push_back(std::move(fr_2));
+    const auto factory = std::make_shared<testutil::StreamerFactory>(
+        std::vector{freighter::UNREACHABLE, freighter::UNREACHABLE, x::errors::NIL},
+        std::make_shared<std::vector<testutil::StreamerConfig>>(
+            std::vector{testutil::StreamerConfig{reads, nullptr, x::errors::NIL}}
+        )
+    );
+    const auto sink = std::make_shared<testutil::Sink>(
+        std::make_shared<x::sync::List<x::telem::Frame>>(),
+        std::make_shared<std::vector<x::errors::Error>>(
+            std::vector{x::errors::Error(errors::TEMPORARY_HARDWARE_ERROR)}
+        )
+    );
+    auto control = Control(
+        factory,
+        synnax::framer::StreamerConfig{.channels = {1}},
+        sink,
+        x::breaker::Config{
+            .base_interval = x::telem::MICROSECOND * 10,
+            .max_retries = 1,
+        }
+    );
+    ASSERT_TRUE(control.start());
+    x::defer::defer stop([&] { control.stop(); });
+    ASSERT_EVENTUALLY_EQ(sink->writes->size(), 2);
+    control.stop();
+    ASSERT_NIL(sink->stop_err);
+}
+
+/// @brief it should stop with the license error when the Core stays unlicensed past
+/// the retry limit of the breaker.
+TEST(ControlPipeline, StopsOnLicenseErrorPastLimit) {
+    const auto factory = std::make_shared<ScriptedStreamerFactory>(std::vector{
+        synnax::errors::LICENSE_MISSING,
+        synnax::errors::LICENSE_MISSING,
+        x::errors::UNKNOWN,
+    });
+    const auto sink = std::make_shared<testutil::Sink>();
+    auto control = Control(
+        factory,
+        synnax::framer::StreamerConfig{},
+        sink,
+        x::breaker::Config{
+            .base_interval = x::telem::MICROSECOND * 10,
+            .max_retries = 1,
+        }
+    );
+    ASSERT_TRUE(control.start());
+    x::defer::defer stop([&] { control.stop(); });
+    ASSERT_EVENTUALLY_FALSE(control.running());
+    control.stop();
+    ASSERT_EQ(factory->opens.load(), 2);
+    ASSERT_MATCHES(sink->stop_err, synnax::errors::LICENSE_MISSING);
 }
 }

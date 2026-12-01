@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v3 holds the frozen version 3 format of a stored range. Its migration stores
+// each color alpha as a byte.
 package v3
 
 import (
@@ -23,7 +25,7 @@ func MigrateRange(ctx context.Context, old v2.Range) (Range, error) {
 }
 
 // Migration lifts stored ranges from v2 to v3.
-var Migration = migrate.NewEntry("v61_color_alpha_byte", MigrateRange)
+var Migration = migrate.NewEntry("v62_color_alpha_byte", MigrateRange)
 
 // MigrateWhere lifts a v2 range filter to v3. A v2 filter sets none of the lines that
 // v3 adds.

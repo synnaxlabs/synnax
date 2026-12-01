@@ -15,19 +15,27 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
-var db *gorp.DB
+var (
+	db   *gorp.DB
+	node testutil.Node
+)
 
-var _ = BeforeSuite(func() {
+var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
+	node = testutil.NewNode(ctx)
 	db = DeferClose(gorp.Wrap(memkv.New()))
+	StartRun(db.Run)
 })
 
 func TestEthercat(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service EtherCAT Suite", SuiteConfig())
 }
 

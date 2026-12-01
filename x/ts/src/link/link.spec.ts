@@ -9,80 +9,80 @@
 
 import { describe, expect, it } from "vitest";
 
-import { find, is } from "@/link/link";
+import { link } from "@/link";
 
 describe("is", () => {
   it("should return true for a simple HTTP URL", () => {
-    expect(is("http://example.com")).toBe(true);
+    expect(link.is("http://example.com")).toBe(true);
   });
 
   it("should return true for an HTTP URL with a port", () => {
-    expect(is("http://example.com:8080")).toBe(true);
+    expect(link.is("http://example.com:8080")).toBe(true);
   });
 
   it("should return true for an HTTPS URL with path, query, and fragment", () => {
-    expect(is("https://example.com/path?query=param#fragment")).toBe(true);
+    expect(link.is("https://example.com/path?query=param#fragment")).toBe(true);
   });
 
   it("should return true for an IRI with IPv4", () => {
-    expect(is("http://192.168.1.1")).toBe(true);
+    expect(link.is("http://192.168.1.1")).toBe(true);
   });
 
   it("should return true for an IRI with percent-encoded spaces", () => {
-    expect(is("http://example.com/path%20with%20spaces")).toBe(true);
+    expect(link.is("http://example.com/path%20with%20spaces")).toBe(true);
   });
 
   it("should return true for an IRI with query and fragment", () => {
-    expect(is("http://example.com/path?query=123#section")).toBe(true);
+    expect(link.is("http://example.com/path?query=123#section")).toBe(true);
   });
 
   it("should return false for a URL with invalid characters", () => {
-    expect(is("http://example.com/invalid|character")).toBe(false);
+    expect(link.is("http://example.com/invalid|character")).toBe(false);
   });
 
   it("should return false for a scheme with spaces", () => {
-    expect(is("ht tp://example.com")).toBe(false);
+    expect(link.is("ht tp://example.com")).toBe(false);
   });
 
   it("should return false for a URL with a missing host", () => {
-    expect(is("http://")).toBe(false);
+    expect(link.is("http://")).toBe(false);
   });
 
   it("should return false for a URL with an unsupported scheme", () => {
-    expect(is("xyz://example.com")).toBe(false);
+    expect(link.is("xyz://example.com")).toBe(false);
   });
 
   it("should return false for an IPv6 with double colons", () => {
-    expect(is("http://[2001:db8:::1]")).toBe(false);
+    expect(link.is("http://[2001:db8:::1]")).toBe(false);
   });
 
   it("should return false for a scheme with a trailing colon", () => {
-    expect(is("http:/example.com")).toBe(false);
+    expect(link.is("http:/example.com")).toBe(false);
   });
 
   it("should return false for a fragment with spaces", () => {
-    expect(is("http://example.com#invalid fragment")).toBe(false);
+    expect(link.is("http://example.com#invalid fragment")).toBe(false);
   });
 });
 
 describe("find", () => {
   // Returns each link as its text and its target.
   const links = (text: string): [string, string][] =>
-    find(text).map(({ start, end, target }) => [text.slice(start, end), target]);
+    link.find(text).map(({ start, end, target }) => [text.slice(start, end), target]);
 
   it("should find no links in a text that holds none", () => {
-    expect(find("valve opened at 14 psi")).toEqual([]);
+    expect(link.find("valve opened at 14 psi")).toEqual([]);
   });
 
   it("should give the place of a link in the text", () => {
-    expect(find("see https://example.com now")).toEqual([
+    expect(link.find("see https://example.com now")).toEqual([
       { start: 4, end: 23, kind: "url", target: "https://example.com" },
     ]);
   });
 
   it("should find each kind of link in one text", () => {
     const raw = "10.0.0.1 wrote /var/log/run.log, see https://example.com/run";
-    expect(find(raw).map(({ kind, target }) => [kind, target])).toEqual([
+    expect(link.find(raw).map(({ kind, target }) => [kind, target])).toEqual([
       ["url", "http://10.0.0.1"],
       ["path", "/var/log/run.log"],
       ["url", "https://example.com/run"],
@@ -147,7 +147,7 @@ describe("find", () => {
       ["a URL of another scheme", "ftp://example.com/file"],
       ["a domain with no scheme", "example.com"],
     ])("should not link %s", (_, text) => {
-      expect(find(`get ${text} now`)).toEqual([]);
+      expect(link.find(`get ${text} now`)).toEqual([]);
     });
   });
 
@@ -164,7 +164,7 @@ describe("find", () => {
     });
 
     it("should link an address that starts the text", () => {
-      expect(find("10.0.0.1 is up")).toMatchObject([{ start: 0, end: 8 }]);
+      expect(link.find("10.0.0.1 is up")).toMatchObject([{ start: 0, end: 8 }]);
     });
 
     it("should leave the period of a sentence out of the link", () => {
@@ -179,7 +179,7 @@ describe("find", () => {
       ["a subnet", "10.0.0.0/24"],
       ["an address of another scheme", "tcp://10.0.0.1:502"],
     ])("should not link %s", (_, text) => {
-      expect(find(`found ${text} here`)).toEqual([]);
+      expect(link.find(`found ${text} here`)).toEqual([]);
     });
   });
 
@@ -190,13 +190,13 @@ describe("find", () => {
       ["a Windows path", "C:\\Users\\synnax\\run-1.log"],
       ["a Windows path with forward slashes", "C:/Users/synnax/run-1.log"],
     ])("should link %s", (_, path) => {
-      expect(find(`wrote ${path} to disk`)).toEqual([
+      expect(link.find(`wrote ${path} to disk`)).toEqual([
         { start: 6, end: 6 + path.length, kind: "path", target: path },
       ]);
     });
 
     it("should link a path that starts the text", () => {
-      expect(find("/var/log/run.log is full")).toMatchObject([
+      expect(link.find("/var/log/run.log is full")).toMatchObject([
         { start: 0, end: 16, kind: "path" },
       ]);
     });
@@ -237,7 +237,7 @@ describe("find", () => {
       ["a lone slash", "a / b"],
       ["a relative path", "logs/run.log"],
     ])("should not link %s", (_, text) => {
-      expect(find(`with ${text} here`)).toEqual([]);
+      expect(link.find(`with ${text} here`)).toEqual([]);
     });
 
     // To open a UNC path sends the login of the user to its host.
@@ -245,7 +245,7 @@ describe("find", () => {
       ["with backslashes", "\\\\server\\share\\run.log"],
       ["with forward slashes", "//server/share/run.log"],
     ])("should not link a UNC path %s", (_, path) => {
-      expect(find(`open ${path} now`)).toEqual([]);
+      expect(link.find(`open ${path} now`)).toEqual([]);
     });
   });
 });

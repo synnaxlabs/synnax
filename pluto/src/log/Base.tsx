@@ -10,8 +10,9 @@
 import "@/log/Log.css";
 
 import { clipboard } from "@synnaxlabs/lyra/clipboard";
-import { type Flex } from "@synnaxlabs/lyra/flex";
-import { useCombinedRefs } from "@synnaxlabs/lyra/hooks";
+import { context } from "@synnaxlabs/lyra/context";
+import type { Flex } from "@synnaxlabs/lyra/flex";
+import { useCombinedRefs, useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Status } from "@synnaxlabs/lyra/status";
@@ -19,7 +20,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { box, deep, type link, runtime, strings, xy } from "@synnaxlabs/x";
-import { type ReactElement, type ReactNode, useRef, useState } from "react";
+import { type ReactElement, type ReactNode, useEffect, useRef, useState } from "react";
 
 import { CSS } from "@/css";
 import { log } from "@/log/aether";
@@ -44,6 +45,16 @@ const FLATTENED_TRIGGERS = Triggers.flattenConfig(TRIGGER_CONFIG);
 
 // Control with a click opens the context menu on macOS, so Meta opens a link there.
 const LINK_KEY = runtime.getOS() === "macOS" ? "metaKey" : "ctrlKey";
+
+// Pixels the log scrolls per frame for each pixel a selection drag is past its edge.
+const EDGE_SCROLL_RATE = 0.2;
+
+// Holds the count of lines that streamed in since the enclosing log paused.
+const [NewLinesContext, useNewLines] = context.create({
+  defaultValue: 0,
+  displayName: "Log.NewLines",
+});
+export { useNewLines };
 
 const toText = (lines: log.Line[]): string => lines.map((l) => l.text).join("\n");
 
@@ -159,11 +170,10 @@ export const Base = ({
     blank,
     selectionStart,
     selectionEnd,
-    region,
-    visibleStart,
-    computedLineHeight,
     rowEntries,
+    region,
     links,
+    newLines,
   } = state;
 
   const setHold = (hold: boolean) => {
@@ -175,7 +185,11 @@ export const Base = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const combinedRef = useCombinedRefs(resizeRef, containerRef);
 
-  const draggingRef = useRef(false);
+  const stateRef = useSyncedRef(state);
+  const pointerYRef = useRef(0);
+  const frameRef = useRef<number | null>(null);
+  const detachDragRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => detachDragRef.current?.(), []);
   const [hovered, setHovered] = useState<(typeof links)[number]>();
   const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
@@ -183,12 +197,69 @@ export const Base = ({
   // A link that moved since the hover can sit over other text now.
   const hoveredLink = links.find((l) => deep.equal(l, hovered));
 
-  const mouseYToEntryIndex = (clientY: number): number => {
+  // The row of the view at the pointer, counted from the top.
+  const rowAt = (clientY: number): number => {
+    const { computedLineHeight, region } = stateRef.current;
     if (computedLineHeight <= 0) return 0;
-    const localY = clientY - box.top(region);
-    const lineIndex = Math.floor((localY - 6) / computedLineHeight);
-    if (rowEntries.length === 0) return Math.max(0, visibleStart + lineIndex);
-    return rowEntries[Math.min(Math.max(0, lineIndex), rowEntries.length - 1)];
+    return Math.max(
+      0,
+      Math.floor((clientY - box.top(region) - 6) / computedLineHeight),
+    );
+  };
+
+  const mouseYToEntryIndex = (clientY: number): number => {
+    const { rowEntries, visibleStart } = stateRef.current;
+    const row = rowAt(clientY);
+    if (rowEntries.length === 0) return visibleStart + row;
+    return rowEntries[Math.min(row, rowEntries.length - 1)];
+  };
+
+  const scrollPastEdge = () => {
+    frameRef.current = null;
+    const y = pointerYRef.current;
+    const { region, scrolling } = stateRef.current;
+    const past = Math.min(0, y - box.top(region)) + Math.max(0, y - box.bottom(region));
+    if (past === 0) return;
+    if (past < 0 && !scrolling) setHold(true);
+    setState((s) => ({
+      ...s,
+      wheelPos: s.wheelPos - past * EDGE_SCROLL_RATE,
+      selectionEnd: log.selectRow(rowAt(y)),
+    }));
+    frameRef.current = requestAnimationFrame(scrollPastEdge);
+  };
+
+  const startDrag = (clientY: number) => {
+    pointerYRef.current = clientY;
+    const handleMove = (e: MouseEvent) => {
+      // A release outside the window sends no mouseup.
+      if ((e.buttons & 1) === 0) {
+        stop();
+        return;
+      }
+      pointerYRef.current = e.clientY;
+      setState((s) => ({ ...s, selectionEnd: log.selectRow(rowAt(e.clientY)) }));
+      if (frameRef.current == null)
+        frameRef.current = requestAnimationFrame(scrollPastEdge);
+    };
+    const detach = () => {
+      window.removeEventListener("mousemove", handleMove);
+      window.removeEventListener("mouseup", stop);
+      window.removeEventListener("blur", stop);
+      if (frameRef.current != null) cancelAnimationFrame(frameRef.current);
+      frameRef.current = null;
+      detachDragRef.current = null;
+    };
+    const stop = () => {
+      detach();
+      setState((s) => ({ ...s, selecting: false }));
+    };
+    detachDragRef.current?.();
+    detachDragRef.current = detach;
+    setState((s) => ({ ...s, selecting: true }));
+    window.addEventListener("mousemove", handleMove);
+    window.addEventListener("mouseup", stop);
+    window.addEventListener("blur", stop);
   };
 
   const linkAt = ({ clientX: x, clientY: y }: React.MouseEvent) =>
@@ -203,7 +274,7 @@ export const Base = ({
         "Failed to open link",
       );
     const idx = mouseYToEntryIndex(e.clientY);
-    draggingRef.current = true;
+    startDrag(e.clientY);
     if (e.shiftKey) setState((s) => ({ ...s, selectionEnd: idx }));
     else
       setState((s) => {
@@ -211,17 +282,6 @@ export const Base = ({
           return { ...s, selectionStart: -1, selectionEnd: -1 };
         return { ...s, selectionStart: idx, selectionEnd: idx };
       });
-  };
-
-  const handleMouseMove = (e: React.MouseEvent) => {
-    setHovered(linkAt(e));
-    if (!draggingRef.current) return;
-    const idx = mouseYToEntryIndex(e.clientY);
-    setState((s) => ({ ...s, selectionEnd: idx }));
-  };
-
-  const handleMouseUp = () => {
-    draggingRef.current = false;
   };
 
   // The worker formats the lines only now, so a large selection costs nothing until a
@@ -242,7 +302,7 @@ export const Base = ({
           }),
         ]);
       const { length } = await lines;
-      const message = `Copied ${length} ${length === 1 ? "line" : "lines"} to clipboard`;
+      const message = `Copied ${strings.count(length, "line")} to clipboard`;
       if ((await selection).partial)
         addStatus({ variant: "warning", message, description: PARTIAL_DESCRIPTION });
       else addStatus({ variant: "success", message });
@@ -317,8 +377,7 @@ export const Base = ({
           setState((s) => ({ ...s, wheelPos: s.wheelPos - e.deltaY }));
         }}
         onMouseDown={handleMouseDown}
-        onMouseMove={handleMouseMove}
-        onMouseUp={handleMouseUp}
+        onMouseMove={(e) => setHovered(linkAt(e))}
         onMouseLeave={() => setHovered(undefined)}
         onCopy={(e) => {
           if (!hasSelection) return;
@@ -339,7 +398,9 @@ export const Base = ({
         {loading && !blank && (
           <Icon.Loading aria-label="Loading" className={CSS.BE("log", "loading")} />
         )}
-        {empty ? emptyContent : children}
+        <NewLinesContext value={newLines}>
+          {empty ? emptyContent : children}
+        </NewLinesContext>
         {hoveredLink != null && (
           <Target
             regions={hoveredLink.regions.map((r) =>

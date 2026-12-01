@@ -11,13 +11,15 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
+import pydantic
 import pytest
 
 import synnax as sy
-from x import filter
+from synnax import schematic
+from x import control, filter, spatial
 from x.strings import random_name
 from x.telem import seconds_linspace
-from x.testutil import assert_eventually
+from x.testutil import assert_eventually, untyped
 
 
 def channel_name() -> str:
@@ -60,7 +62,7 @@ class TestChannel:
         """Should raise a validation error when creating an index channel without a
         name
         """
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(pydantic.ValidationError):
             client.channels.create(data_type=sy.DataType.TIMESTAMP, is_index=True)
 
     def test_create_indexed_pair(self, client: sy.Synnax) -> None:
@@ -92,7 +94,7 @@ class TestChannel:
         idx = client.channels.create(
             name=channel_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
         )
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(pydantic.ValidationError):
             client.channels.create(data_type=sy.DataType.FLOAT64, index=idx.key)
 
     def test_create_indexed_pair_no_data_type(self, client: sy.Synnax) -> None:
@@ -249,6 +251,21 @@ class TestChannel:
         )
         res = client.channels.retrieve(channel.key)
         assert res.expression == "return 1 + 1"
+
+    def test_create_calculation_without_data_type(self, client: sy.Synnax) -> None:
+        """Should derive the data type of a calculated channel created without one."""
+        channel = client.channels.create(
+            name=channel_name(), expression="return 1.5 * 2.0"
+        )
+        assert channel.data_type == sy.DataType.FLOAT64
+        res = client.channels.retrieve(channel.key)
+        assert res.data_type == sy.DataType.FLOAT64
+
+    def test_create_index_without_data_type(self, client: sy.Synnax) -> None:
+        """Should default an index channel created without a data type to a
+        timestamp."""
+        channel = client.channels.create(name=channel_name(), is_index=True)
+        assert channel.data_type == sy.DataType.TIMESTAMP
 
     def test_set_expression(self, client: sy.Synnax) -> None:
         """Should set the expression of a calculated channel and infer its new data
@@ -412,6 +429,21 @@ class TestChannel:
         )
         assert [ch.key for ch in res] == [a.key]
 
+    def test_count_limited(self, client: sy.Synnax) -> None:
+        """Should count a stored channel toward the channel limit and leave out a
+        virtual one.
+        """
+        before = client.channels.count_limited()
+        index = client.channels.create(
+            name=channel_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
+        )
+        client.channels.create(
+            name=channel_name(), virtual=True, data_type=sy.DataType.FLOAT64
+        )
+        assert client.channels.count_limited() == before + 1
+        client.channels.delete(index.key)
+        assert client.channels.count_limited() == before
+
     def test_delete_by_key(self, client: sy.Synnax) -> None:
         """Should delete channels using a list of keys"""
         channels = client.channels.create(
@@ -471,6 +503,7 @@ class TestChannel:
         task = client.tasks.create(
             name="read",
             type="modbus_read",
+            rack=rack.key,
             config={
                 "device": device.key,
                 "channels": [
@@ -594,7 +627,6 @@ class TestChannel:
                 name=f"sensor_{i + 1}_{channel_name()}",
                 virtual=True,
                 data_type=sy.DataType.FLOAT64,
-                internal=True,
             )
             for i in range(100)
         ]
@@ -866,15 +898,15 @@ class TestChannelRetrieveFilters:
             create_channels[2].key,
         }
 
-    def test_internal(
+    def test_built_in(
         self,
         client: sy.Synnax,
         create_channels: tuple[sy.Channel, sy.Channel, sy.Channel],
     ) -> None:
-        """Should keep only internal or only non-internal channels"""
+        """Should keep only built-in or only other channels"""
         names = self.names(create_channels)
-        assert client.channels.retrieve(names, internal=True) == []
-        assert len(client.channels.retrieve(names, internal=False)) == 3
+        assert client.channels.retrieve(names, built_in=True) == []
+        assert len(client.channels.retrieve(names, built_in=False)) == 3
 
     def test_node_key(
         self,
@@ -961,14 +993,14 @@ class TestChannelRetrieveFilters:
         """Should reject a single key beside a limit, since a page could hide a
         match"""
         with pytest.raises(sy.ValidationError, match="cannot set a limit"):
-            client.channels.retrieve(create_channels[0].key, limit=1)  # type: ignore[call-overload]
+            untyped(client.channels.retrieve)(create_channels[0].key, limit=1)
 
     def test_none_field(self, client: sy.Synnax) -> None:
         """Should reject a field set to None, even beside an empty list of keys"""
         with pytest.raises(sy.ValidationError, match="virtual is None"):
-            client.channels.retrieve(virtual=None)  # type: ignore[call-overload]
+            untyped(client.channels.retrieve)(virtual=None)
         with pytest.raises(sy.ValidationError, match="virtual is None"):
-            client.channels.retrieve([], virtual=None)  # type: ignore[call-overload]
+            untyped(client.channels.retrieve)([], virtual=None)
 
     def test_no_params(self, client: sy.Synnax) -> None:
         """Should retrieve a list of channels when no key or name is given"""
@@ -1087,3 +1119,77 @@ class TestChannelGroup:
         assert client.channels.retrieve(ch.key).group == g.key
         client.channels.set_group(ch.key)
         assert client.channels.retrieve(ch.key).group is None
+
+
+@pytest.mark.channel
+class TestChannelUses:
+    def test_include_uses(self, client: sy.Synnax) -> None:
+        """Should list a schematic that reads the channel."""
+        ch = client.channels.create(
+            name=channel_name(), virtual=True, data_type=sy.DataType.FLOAT32
+        )
+        project = client.projects.create(name=f"uses-{channel_name()}")
+        diagram = client.schematics.create(
+            sy.Schematic(
+                project=project.key,
+                name="Uses",
+                nodes=[
+                    schematic.Node(
+                        key="value",
+                        position=spatial.XY(x=0, y=0),
+                        config=schematic.ValueNodeConfig(channel=ch.key),
+                    )
+                ],
+            )
+        )
+        res = client.channels.retrieve(ch.key, include_uses=True)
+        assert res.uses is not None
+        assert [(u.id.type, u.id.key, u.direction) for u in res.uses] == [
+            ("schematic", str(diagram.key), "read")
+        ]
+
+    def test_uses_empty(self, client: sy.Synnax) -> None:
+        """Should return empty uses for a channel that nothing uses."""
+        ch = client.channels.create(
+            name=channel_name(), virtual=True, data_type=sy.DataType.FLOAT32
+        )
+        assert client.channels.retrieve(ch.key, include_uses=True).uses == []
+
+    def test_uses_not_asked(self, client: sy.Synnax) -> None:
+        """Should leave uses out when the retrieve does not ask for them."""
+        ch = client.channels.create(
+            name=channel_name(), virtual=True, data_type=sy.DataType.FLOAT32
+        )
+        assert client.channels.retrieve(ch.key).uses is None
+
+    def test_retrieved_channel_reads_built_in(self, client: sy.Synnax) -> None:
+        """Should read the built-in flag on each channel that a retrieve returns."""
+        assert client.channels.retrieve("sy_task_cmd").built_in is True
+        made = client.channels.create(
+            name=channel_name(), virtual=True, data_type=sy.DataType.FLOAT32
+        )
+        assert client.channels.retrieve(made.key).built_in is False
+
+    def test_retrieve_built_in(self, client: sy.Synnax) -> None:
+        """Should retrieve the built-in channels through the built-in filter."""
+        cmd = client.channels.retrieve("sy_task_cmd")
+        plain = client.channels.create(
+            name=channel_name(), virtual=True, data_type=sy.DataType.FLOAT32
+        )
+        keys = [ch.key for ch in client.channels.retrieve(built_in=True)]
+        assert cmd.key in keys
+        assert plain.key not in keys
+
+
+class TestChannelPayload:
+    """Tests the conversion of a channel to its payload."""
+
+    def test_keeps_concurrency(self) -> None:
+        """Should keep the concurrency policy of the channel in its payload."""
+        ch = sy.Channel(
+            name=channel_name(),
+            data_type=sy.DataType.FLOAT32,
+            virtual=True,
+            concurrency=control.Concurrency.shared,
+        )
+        assert ch.to_payload().concurrency == control.Concurrency.shared

@@ -1,21 +1,21 @@
 # Docs Video Shot List
 
-Complete inventory of every `<Video id="..." />` under `site/docs/src/pages`.
+Complete inventory of every `<Video id="..." />` under `site/docs/src/docs`.
 
 **Total: 64 unique ids** under `reference/` (the docs-site tutorial set), plus the
 legacy clips under `releases/` (release-notes demos, listed in an addendum at the
 bottom). Shot descriptions marked "(inferred)" come from thin prose; the flow was
 reconstructed from the section heading and neighboring steps. Source paths are relative
-to `site/docs/src/pages/`, and release notes to `site/docs/src/`.
+to `site/docs/src/docs/`, and release notes to `site/docs/src/`.
 
 ## Prerequisites legend
 
-- **Live telemetry** (a channel actively streaming data, e.g. the demo core or a sim
-  writer): `console/ranges/plot-create`, all `console/line-plots/*`,
-  `console/logs/example`, `console/calculated-channels/create`,
-  `console/calculated-channels/edit`, `console/schematics/value`,
-  `console/schematics/valve`, all `client/resources/build-device-driver/*`, every
-  `device-drivers/*/read-task/*` and `device-drivers/task/task-basic`.
+- **Live telemetry** (a channel actively streaming data, e.g. a sim writer):
+  `console/ranges/plot-create`, all `console/line-plots/*`, `console/logs/example`,
+  `console/calculated-channels/create`, `console/calculated-channels/edit`,
+  `console/schematics/value`, `console/schematics/valve`, all
+  `client/resources/build-device-driver/*`, every `device-drivers/*/read-task/*` and
+  `device-drivers/task/task-basic`.
 - **Pre-seeded ranges**: `console/ui-overview/palette-search`,
   `console/ranges/resources`, `console/ranges/palette`, `console/ranges/create-child`,
   `console/ranges/add-meta-data`, `console/ranges/add-label`.
@@ -40,7 +40,7 @@ to `site/docs/src/pages/`, and release notes to `site/docs/src/`.
     `device-drivers/labjack/*`; an EtherCAT network for `device-drivers/ethercat/*`; a
     PagerDuty account + Events API key for `device-drivers/pagerduty/alert-task/create`;
     an Arduino on a serial port for `client/resources/build-device-driver/*`.
-- **Running driver (rack connected to the core)**: every `device-drivers/*` id.
+- **Running Driver (rack connected to the Core)**: every `device-drivers/*` id.
 - **Synnax Desktop** (the script exports `desktop`): all `get-started/sample-project/*`,
   `get-started/first-run`, `control/arc/get-started/first-stages`,
   `control/arc/get-started/abort`.
@@ -82,7 +82,7 @@ All on reference/get-started/sample-project.mdx.
   button in the Core Selector -> fill host/port/username/password (optionally Secure) in
   the connection dialog -> submit -> the new core appears in the list, becomes active,
   and the connection status indicator in the top-right turns connected -> requires a
-  reachable core (localhost or demo.synnaxlabs.com).
+  reachable core (localhost).
 
 ## console/workspaces
 
@@ -97,8 +97,8 @@ All on reference/get-started/sample-project.mdx.
 ## console/users
 
 - `console/users/register` (reference/enterprise/users.mdx) -> on the Users page of
-  Settings, click "Create user" -> fill name, username, and password and pick a role in
-  the dialog -> submit -> the new user appears in the table.
+  Settings, click "Register user" -> fill name, username, and password and pick a role
+  in the dialog -> submit -> the new user appears in the table.
 - `console/users/modal-change-role` (reference/enterprise/users.mdx) -> on the Users
   page of Settings, open the role select of an existing user -> pick a new role -> the
   select shows it -> requires a pre-seeded non-root user.
@@ -159,6 +159,9 @@ All shots require channels with data (live streaming for the rolling-range ones)
 - `console/line-plots/slope` (reference/visualize/line-plots.mdx) -> click the slope
   button -> click a first point, then press `2` and click a second point -> the overlay
   shows slope and x/y deltas between the two points.
+- `console/line-plots/compare` (reference/visualize/line-plots.mdx) -> with a plot of
+  three ranges on three days, click Relative on the Data tab -> the ranges draw from one
+  zero in three colors -> hover a range name in the legend to dim the others.
 
 ## console/tables
 

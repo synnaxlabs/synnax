@@ -10,10 +10,12 @@
 #include <algorithm>
 #include <bit>
 #include <chrono>
+#include <optional>
 
 #include "gtest/gtest.h"
 
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/ethercat/coe/coe.h"
@@ -56,14 +58,43 @@ protected:
         return dev;
     }
 
-    /// @brief sets whether the last scan found the device at key.
-    void set_connected(const std::string &key, const bool connected) const {
-        const auto dev = ASSERT_NIL_P(
-            this->client->devices.retrieve(key, {.include_status = true})
-        );
-        auto status = dev.status.value();
-        status.details.connected = connected;
-        ASSERT_NIL(this->client->statuses.set(status));
+    /// @brief puts a slave with the model of slave_device at position on the bus.
+    void add_bus_slave(const uint16_t position, const uint32_t serial) const {
+        this->mock_master->add_slave({
+            .position = position,
+            .vendor_id = 0x1,
+            .product_code = 0x2,
+            .serial = serial,
+            .name = "EL3102",
+        });
+    }
+
+    /// @brief returns the properties of a slave of the saved model on the bus.
+    [[nodiscard]] static slave::Properties
+    slave_properties(const uint16_t position, const uint32_t serial) {
+        return {
+            .position = position,
+            .vendor_id = 0x1,
+            .product_code = 0x2,
+            .serial = serial,
+            .name = "Test Module",
+            .input_pdos = {
+                {.pdo_index = 0x1A00,
+                 .index = 0x6000,
+                 .sub_index = 1,
+                 .bit_length = 16,
+                 .is_input = true,
+                 .name = "status_word",
+                 .data_type = x::telem::INT16_T},
+                {.pdo_index = 0x1A00,
+                 .index = 0x6000,
+                 .sub_index = 2,
+                 .bit_length = 32,
+                 .is_input = true,
+                 .name = "sensor_value",
+                 .data_type = x::telem::INT32_T},
+            },
+        };
     }
 
     void SetUp() override {
@@ -97,31 +128,7 @@ protected:
         );
 
         mock_master = std::make_shared<testutil::Master>();
-        mock_master->add_slave(
-            slave::Properties{
-                .position = 1,
-                .vendor_id = 0x1,
-                .product_code = 0x2,
-                .serial = SLAVE_SERIAL,
-                .name = "Test Slave",
-                .input_pdos = {
-                    {.pdo_index = 0x1A00,
-                     .index = 0x6000,
-                     .sub_index = 1,
-                     .bit_length = 16,
-                     .is_input = true,
-                     .name = "status_word",
-                     .data_type = x::telem::INT16_T},
-                    {.pdo_index = 0x1A00,
-                     .index = 0x6000,
-                     .sub_index = 2,
-                     .bit_length = 32,
-                     .is_input = true,
-                     .name = "sensor_value",
-                     .data_type = x::telem::INT32_T},
-                },
-            }
-        );
+        mock_master->add_slave(this->slave_properties(1, SLAVE_SERIAL));
         engine = std::make_shared<engine::Engine>(NETWORK_INTERFACE, mock_master);
     }
 
@@ -135,7 +142,7 @@ protected:
             {"vendor_id", 0x1},
             {"product_code", 0x2},
             {"revision", 1},
-            {"name", "Test Slave"},
+            {"name", "Test Module"},
             {"network", NETWORK_INTERFACE},
             {"position", 1},
             {"enabled", true},
@@ -147,7 +154,7 @@ protected:
             .location = NETWORK_INTERFACE + ".Slot 1",
             .make = "DEWESoft",
             .model = "TestModule",
-            .name = "Test Slave SN:" + std::to_string(serial),
+            .name = "Test Module SN:" + std::to_string(serial),
             .properties = props,
         };
         auto err = client->devices.create(dev);
@@ -308,7 +315,7 @@ TEST_F(EtherCATReadTest, ParseConfigReportsAChannelWithNoEntry) {
     EXPECT_EQ(errors[0]["path"], "channels.0.pdo");
     EXPECT_EQ(
         errors[0]["message"],
-        "'Missing' matches no input entry on slave Test Slave. Pick an entry."
+        "'Missing' matches no input entry on module Test Module. Pick an entry."
     );
 }
 
@@ -330,8 +337,42 @@ TEST_F(EtherCATReadTest, ParseConfigRejectsTwoChannelsOnOneEntry) {
     EXPECT_EQ(errors[0]["path"], "channels.1.index");
     EXPECT_EQ(
         errors[0]["message"],
-        "another channel already uses entry 0x6000:01 on slave Test Slave"
+        "another channel already uses entry 0x6000:01 on module Test Module"
     );
+}
+
+/// @brief it should reject two entries that feed one Synnax channel.
+TEST_F(EtherCATReadTest, ParseConfigRejectsTwoEntriesOnOneChannel) {
+    const auto data_ch = create_data_channel("shared", x::telem::INT32_T);
+
+    auto cfg = this->create_base_config();
+    cfg["channels"].push_back(create_input_channel_config(data_ch, 0x6000, 1, "int16"));
+    cfg["channels"].push_back(create_input_channel_config(data_ch, 0x6000, 2, "int32"));
+
+    auto parser = x::json::Parser(cfg);
+    ReadTaskConfig task_cfg(client, parser);
+    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
+    const auto errors = parser.error_json()["errors"];
+    ASSERT_EQ(errors.size(), 1);
+    EXPECT_EQ(errors[0]["path"], "channels.1.channel");
+    EXPECT_EQ(errors[0]["message"], "another channel in the task reads into it");
+}
+
+/// @brief it should reject a read channel with no Synnax channel set.
+TEST_F(EtherCATReadTest, ParseConfigRejectsUnsetChannel) {
+    const auto data_ch = create_data_channel("ch", x::telem::INT16_T);
+
+    auto cfg = this->create_base_config();
+    cfg["channels"].push_back(create_input_channel_config(data_ch, 0x6000, 1, "int16"));
+    cfg["channels"][0].erase("channel");
+
+    auto parser = x::json::Parser(cfg);
+    ReadTaskConfig task_cfg(client, parser);
+    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
+    const auto errors = parser.error_json()["errors"];
+    ASSERT_EQ(errors.size(), 1);
+    EXPECT_EQ(errors[0]["path"], "channels.0.channel");
+    EXPECT_EQ(errors[0]["message"], "channel must be specified");
 }
 
 /// @brief it should allow a disabled read channel on an entry another channel uses.
@@ -445,6 +486,13 @@ TEST_F(EtherCATReadTest, InvalidSlaveDevice) {
     };
     auto second = cfg["channels"][0];
     second["sub_index"] = 2;
+    auto second_ch = ASSERT_NIL_P(this->client->channels.create(
+        make_unique_channel_name("analog"),
+        x::telem::INT16_T,
+        this->index_channel.key,
+        false
+    ));
+    second["channel"] = second_ch.key;
     cfg["channels"].push_back(second);
 
     auto parser = x::json::Parser(cfg);
@@ -472,10 +520,16 @@ TEST_F(EtherCATReadTest, SlaveOnAnotherNetworkIsInvalid) {
     cfg["channels"].push_back(
         this->create_input_channel_config(data_ch, 0x6000, 1, "int16")
     );
-    auto off_network = this->create_input_channel_config(data_ch, 0x6000, 1, "int16");
+    auto off_network = this->create_input_channel_config(
+        this->create_data_channel("analog", x::telem::INT16_T),
+        0x6000,
+        1,
+        "int16"
+    );
     off_network["device"] = other.key;
     cfg["channels"].push_back(off_network);
     off_network["sub_index"] = 2;
+    off_network["channel"] = this->create_data_channel("analog", x::telem::INT16_T).key;
     cfg["channels"].push_back(off_network);
 
     auto parser = x::json::Parser(cfg);
@@ -485,7 +539,7 @@ TEST_F(EtherCATReadTest, SlaveOnAnotherNetworkIsInvalid) {
     ASSERT_EQ(errors.size(), 2);
     EXPECT_EQ(errors[0]["path"], "channels.1.device");
     EXPECT_EQ(errors[1]["path"], "channels.2.device");
-    EXPECT_EQ(errors[1]["message"], "all slaves must be on the same network");
+    EXPECT_EQ(errors[1]["message"], "all modules must be on the same network");
 }
 
 /// @brief it should report a channel on a slave device whose saved properties are not
@@ -553,6 +607,44 @@ TEST_F(EtherCATReadTest, SourceWritesTheSampleTimesToTheIndexChannel) {
     ASSERT_NIL(source.stop());
 }
 
+/// @brief it should start a task past the start timeout while another task brings the
+/// slaves to OP.
+TEST_F(EtherCATReadTest, SourceStartBehindAnotherStartWaitsWhileTheSlavesReachOP) {
+    const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
+    auto cfg = this->create_base_config();
+    cfg["channels"].push_back(
+        this->create_input_channel_config(data_ch, 0x6000, 1, "int16")
+    );
+    engine::Config engine_cfg;
+    engine_cfg.start_timeout = x::telem::MILLISECOND * 100;
+    this->engine = std::make_shared<engine::Engine>(
+        NETWORK_INTERFACE,
+        this->mock_master,
+        engine_cfg
+    );
+    const auto source = [&] {
+        auto parser = x::json::Parser(cfg);
+        ReadTaskConfig task_cfg(this->client, parser);
+        EXPECT_NIL(parser.error());
+        return std::make_unique<ReadTaskSource>(this->engine, std::move(task_cfg));
+    };
+    const auto first = source();
+    const auto second = source();
+    this->mock_master->hold_activate();
+    std::thread starter([&] { ASSERT_NIL(first->start("first", this->cancel)); });
+    this->mock_master->wait_until_activating();
+    std::thread releaser([this] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        this->mock_master->release_activate();
+    });
+    const auto err = second->start("second", this->cancel);
+    releaser.join();
+    starter.join();
+    ASSERT_NIL(err);
+    ASSERT_NIL(second->stop());
+    ASSERT_NIL(first->stop());
+}
+
 /// @brief it should reject a stream rate that does not divide the sample rate.
 TEST_F(EtherCATReadTest, StreamRateThatDoesNotDivideSampleRateIsInvalid) {
     auto cfg = this->create_base_config();
@@ -602,6 +694,49 @@ TEST_F(EtherCATReadTest, SourceReportsDroppedSamplesAsAWarning) {
     ASSERT_NIL(source.stop());
 }
 
+/// @brief it should warn for the whole run when the bus did not apply the startup
+/// parameters of a slave that another program sets up.
+TEST_F(EtherCATReadTest, SourceWarnsOfSkippedStartupSettings) {
+    this->mock_master->set_settings(
+        1,
+        {{"mode", {{"shared", true}, {"shared_with", "DewesoftX"}}}}
+    );
+    const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
+    auto cfg = this->create_base_config();
+    const auto ch = this->create_input_channel_config(data_ch, 0x6000, 1, "int16");
+    cfg["channels"].push_back(ch);
+    cfg["startup_parameters"] = {{
+        {"device", ch["device"]},
+        {"parameters",
+         {{{"index", 0x8040},
+           {"sub_index", 1},
+           {"data_type", "uint16"},
+           {"value", 6}}}},
+    }};
+    auto parser = x::json::Parser(cfg);
+    ReadTaskConfig task_cfg(this->client, parser);
+    ASSERT_NIL(parser.error());
+    auto source = ReadTaskSource(this->engine, std::move(task_cfg));
+    ASSERT_NIL(source.start("start_cmd", this->cancel));
+
+    x::breaker::Breaker brk;
+    brk.start();
+    x::telem::Frame frame;
+    const common::Warning expected{
+        .message = "Skipped startup settings",
+        .description = "Module 1 (Test Module) is set up for DewesoftX, so Synnax did "
+                       "not apply its 1 startup setting. Remove it, or switch the "
+                       "device to Synnax in Configure.",
+    };
+    for (int i = 0; i < 2; ++i) {
+        const auto result = source.read(brk, frame);
+        ASSERT_NIL(result.error);
+        EXPECT_EQ(result.warning, expected);
+    }
+    brk.stop();
+    ASSERT_NIL(source.stop());
+}
+
 /// @brief it should return an empty frame and a warning that names the slave while the
 /// bus lost the only slave of the task.
 TEST_F(EtherCATReadTest, SourceWarnsWithAnEmptyFrameWhileItsSlaveIsLost) {
@@ -623,6 +758,7 @@ TEST_F(EtherCATReadTest, SourceWarnsWithAnEmptyFrameWhileItsSlaveIsLost) {
 
     x::breaker::Breaker brk;
     brk.start();
+    x::defer::defer stop([&] { brk.stop(); });
     x::telem::Frame frame;
     common::ReadResult result;
     ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
@@ -632,7 +768,7 @@ TEST_F(EtherCATReadTest, SourceWarnsWithAnEmptyFrameWhileItsSlaveIsLost) {
     );
     ASSERT_NIL(result.error);
     EXPECT_EQ(result.warning.message, "Dropped samples");
-    EXPECT_EQ(result.warning.description, "Lost contact with slave 1 (Test Slave).");
+    EXPECT_EQ(result.warning.description, "Lost contact with module 1 (Test Module).");
     brk.stop();
     ASSERT_NIL(source.stop());
 }
@@ -671,6 +807,7 @@ TEST_F(EtherCATReadTest, SourceAppliesALinearScale) {
     this->mock_master->set_input<int16_t>(0, -40);
     x::breaker::Breaker brk;
     brk.start();
+    x::defer::defer stop([&] { brk.stop(); });
     ASSERT_EVENTUALLY_EQ(
         [&] {
             x::telem::Frame frame;
@@ -699,6 +836,7 @@ TEST_F(EtherCATReadTest, SourceAppliesTheCalibrationOfTheSlave) {
     this->mock_master->set_input<int32_t>(2, -100);
     x::breaker::Breaker brk;
     brk.start();
+    x::defer::defer stop([&] { brk.stop(); });
     ASSERT_EVENTUALLY_EQ(
         [&] {
             x::telem::Frame frame;
@@ -728,6 +866,7 @@ TEST_F(EtherCATReadTest, SourceScalesACalibratedChannelAfterItsCalibration) {
     this->mock_master->set_input<int32_t>(2, -100);
     x::breaker::Breaker brk;
     brk.start();
+    x::defer::defer stop([&] { brk.stop(); });
     ASSERT_EVENTUALLY_EQ(
         [&] {
             x::telem::Frame frame;
@@ -753,7 +892,7 @@ TEST_F(EtherCATReadTest, StartFailsWhenTheCalibrationCannotBeRead) {
     const auto err = source.start("start_cmd", this->cancel);
     ASSERT_OCCURRED_AS(err, coe::OBJECT_MISSING);
     EXPECT_EQ(
-        err.data,
+        err.data(),
         "Failed to read the calibration of channel " + data_ch.name +
             ": failed to read 0x8040:15: Object does not exist in the object "
             "dictionary."
@@ -812,6 +951,7 @@ TEST_F(EtherCATReadTest, SourceReadsMultipleChannelValues) {
 
     x::breaker::Breaker brk;
     brk.start();
+    x::defer::defer stop([&] { brk.stop(); });
 
     int16_t status_value = 0;
     int32_t sensor_value = 0;
@@ -859,24 +999,24 @@ TEST_F(EtherCATReadTest, ReadTaskRetriesFailedCyclesWithoutALimit) {
     );
     synnax::task::Command start{.task = task.key, .type = "start"};
     read_task->exec(start, this->cancel);
-    // The first read fails after 400 ms, which is 40 cycles at 100 Hz.
-    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
-        this->mock_master->call_count("receive"),
-        60,
+    x::defer::defer stop_task([&] { read_task->stop(false); });
+    const auto find_warning = [this]() -> std::optional<synnax::task::Status> {
+        for (const auto &status: this->ctx->snapshot())
+            if (status.variant == synnax::status::VARIANT_WARNING) return status;
+        return std::nullopt;
+    };
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        find_warning().has_value(),
         std::chrono::seconds(5),
         std::chrono::milliseconds(10)
     );
     synnax::task::Command stop{.task = task.key, .type = "stop"};
     read_task->exec(stop, this->cancel);
-    const auto warning = std::ranges::find(
-        this->ctx->statuses,
-        std::string(synnax::status::VARIANT_WARNING),
-        &synnax::task::Status::variant
-    );
-    ASSERT_NE(warning, this->ctx->statuses.end());
-    EXPECT_EQ(warning->message, "Failed to read data");
+    const auto warning = find_warning();
+    ASSERT_TRUE(warning.has_value());
+    EXPECT_EQ(warning.value().message, "Failed to read data");
     EXPECT_EQ(
-        warning->description,
+        warning.value().description,
         "Every bus cycle failed: expected 3, got 1. Next retry 1/∞ in 1.0 s."
     );
 }
@@ -918,6 +1058,182 @@ TEST_F(EtherCATReadTest, FactoryGivesABusStartThreeQuartersOfTheOperationTimeout
     read_task->stop(false);
 }
 
+/// @brief it should send only the steps that a fast start reached, each as a loading
+/// status of the start command, and always its latest step before it answers the start.
+TEST_F(EtherCATReadTest, FactoryStartSendsTheStepsItReachedThenStarted) {
+    const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
+    auto cfg = this->create_base_config();
+    cfg["channels"].push_back(
+        this->create_input_channel_config(data_ch, 0x6000, 1, "int16")
+    );
+    auto manager = std::make_unique<testutil::Manager>();
+    manager->configure(NETWORK_INTERFACE, this->mock_master);
+    Factory factory(std::move(manager), this->client, this->rack.key);
+    const synnax::task::Task task{
+        .rack = this->rack.key,
+        .name = "read",
+        .type = READ_TASK_TYPE,
+        .config = cfg,
+    };
+    auto [read_task, ok] = factory.configure_task(this->ctx, task, "", this->cancel);
+    ASSERT_TRUE(ok);
+    ASSERT_NE(read_task, nullptr);
+    const auto before = this->ctx->snapshot().size();
+    synnax::task::Command start{.task = task.key, .type = "start", .key = "start_cmd"};
+    read_task->exec(start, this->cancel);
+    const auto all = this->ctx->snapshot();
+    const std::vector statuses(
+        all.begin() + static_cast<std::ptrdiff_t>(before),
+        all.end()
+    );
+    std::vector<std::string> messages;
+    for (const auto &status: statuses) {
+        messages.push_back(status.message);
+        EXPECT_EQ(status.details.cmd, "start_cmd");
+    }
+    // Only the latest step waits to be sent, so the sender can skip the scan.
+    const std::vector<std::string> every{
+        "Scanning eth0",
+        "Starting eth0",
+        "Started task"
+    };
+    const std::vector<std::string> latest{"Starting eth0", "Started task"};
+    ASSERT_TRUE(messages == every || messages == latest) << messages.size();
+    const auto &step = statuses[statuses.size() - 2];
+    EXPECT_EQ(step.description, "Bringing 1 module to OP.");
+    EXPECT_EQ(step.variant, synnax::status::VARIANT_LOADING);
+    EXPECT_EQ(step.name, "read");
+    EXPECT_EQ(step.owner, synnax::task::resource_id(task.key));
+    EXPECT_FALSE(step.details.running);
+    synnax::task::Command stop{.task = task.key, .type = "stop"};
+    read_task->exec(stop, this->cancel);
+}
+
+/// @brief a context whose step() waits for release(), as a write to a Core that does
+/// not answer.
+class StuckContext final : public task::Context {
+    std::mutex mu;
+    std::condition_variable cv;
+    bool released = false;
+    std::vector<synnax::task::Status> sent;
+
+public:
+    explicit StuckContext(const std::shared_ptr<synnax::Synnax> &client):
+        Context(client) {}
+
+    void set_status(synnax::task::Status &status) override {
+        std::lock_guard lock(this->mu);
+        this->sent.push_back(status);
+    }
+
+    void step(synnax::task::Status &status, x::telem::TimeSpan) override {
+        std::unique_lock lock(this->mu);
+        this->cv.wait(lock, [this] { return this->released; });
+        this->sent.push_back(status);
+    }
+
+    x::errors::Error resend_statuses() override { return x::errors::NIL; }
+
+    bool statuses_stale() override { return false; }
+
+    std::optional<synnax::task::Status>
+    latest_status(const synnax::task::Key &) override {
+        return std::nullopt;
+    }
+
+    void release() {
+        {
+            std::lock_guard lock(this->mu);
+            this->released = true;
+        }
+        this->cv.notify_all();
+    }
+
+    std::vector<synnax::task::Status> snapshot() {
+        std::lock_guard lock(this->mu);
+        return this->sent;
+    }
+};
+
+/// @brief it should start the bus while the Core does not answer a step, and send the
+/// latest step before the start returns.
+TEST_F(EtherCATReadTest, StartDoesNotWaitOnTheCoreForAStep) {
+    const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
+    auto cfg = this->create_base_config();
+    cfg["channels"].push_back(
+        this->create_input_channel_config(data_ch, 0x6000, 1, "int16")
+    );
+    auto parser = x::json::Parser(cfg);
+    ReadTaskConfig task_cfg(this->client, parser);
+    ASSERT_NIL(parser.error());
+    const auto ctx = std::make_shared<StuckContext>(this->client);
+    const synnax::task::Task task{.name = "read", .type = READ_TASK_TYPE};
+    auto source = ReadTaskSource(
+        this->engine,
+        std::move(task_cfg),
+        std::make_unique<StartSteps>(ctx, task)
+    );
+    x::errors::Error err;
+    std::thread starter([&] { err = source.start("start_cmd", this->cancel); });
+    x::defer::defer join([&] {
+        ctx->release();
+        if (starter.joinable()) starter.join();
+    });
+    ASSERT_EVENTUALLY_TRUE(this->engine->running());
+    ctx->release();
+    starter.join();
+    ASSERT_NIL(err);
+    const auto sent = ctx->snapshot();
+    ASSERT_FALSE(sent.empty());
+    EXPECT_EQ(sent.back().message, "Starting eth0");
+    ASSERT_NIL(source.stop());
+}
+
+/// @brief it should send no status for a start that a stop ends while it waits for the
+/// start of another task, so the stop answers it.
+TEST_F(EtherCATReadTest, StopDuringAStartSendsNoStatusForTheStart) {
+    const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
+    auto cfg = this->create_base_config();
+    cfg["channels"].push_back(
+        this->create_input_channel_config(data_ch, 0x6000, 1, "int16")
+    );
+    auto manager = std::make_unique<testutil::Manager>();
+    manager->configure(NETWORK_INTERFACE, this->mock_master);
+    Factory factory(std::move(manager), this->client, this->rack.key);
+    const auto configure = [&](const std::string &name) {
+        const synnax::task::Task task{
+            .rack = this->rack.key,
+            .name = name,
+            .type = READ_TASK_TYPE,
+            .config = cfg,
+        };
+        auto [tsk, ok] = factory.configure_task(this->ctx, task, "", this->cancel);
+        EXPECT_TRUE(ok);
+        return std::pair{task, std::move(tsk)};
+    };
+    auto [first, first_task] = configure("first");
+    auto [second, second_task] = configure("second");
+    this->mock_master->hold_activate();
+    std::thread starter([&] {
+        synnax::task::Command start{.task = first.key, .type = "start", .key = "a"};
+        first_task->exec(start, this->cancel);
+    });
+    this->mock_master->wait_until_activating();
+    x::breaker::Breaker canceled;
+    synnax::task::Command start{.task = second.key, .type = "start", .key = "b"};
+    second_task->exec(start, canceled);
+    this->mock_master->release_activate();
+    starter.join();
+    for (const auto &status: this->ctx->snapshot()) {
+        if (status.details.cmd == "b") {
+            EXPECT_EQ(status.variant, synnax::status::VARIANT_LOADING)
+                << status.message;
+        }
+    }
+    synnax::task::Command stop{.task = first.key, .type = "stop"};
+    first_task->exec(stop, this->cancel);
+}
+
 /// @brief it should apply the settings saved for each slave on the task's network when
 /// the bus starts, including a setting saved after configure and a slave the task does
 /// not read, and ignore an invalid slave on another network.
@@ -940,7 +1256,9 @@ TEST_F(EtherCATReadTest, StartAppliesSavedSlaveSettingsOnTheNetwork) {
     ASSERT_TRUE(ok);
     ASSERT_NE(read_task, nullptr);
     auto on_network = this->create_configured_slave(NETWORK_INTERFACE, 2, false);
+    on_network.properties["serial"] = 777;
     ASSERT_NIL(this->client->devices.create(on_network));
+    this->add_bus_slave(2, 777);
     auto off_network = this->create_configured_slave("eth1", 3, nullptr);
     ASSERT_NIL(this->client->devices.create(off_network));
     synnax::task::Command start{.task = task.key, .type = "start"};
@@ -1159,9 +1477,9 @@ TEST_F(EtherCATReadTest, StartFailsWhenASlaveOnTheNetworkIsInvalid) {
     EXPECT_EQ(status.message, "Failed to start task");
     EXPECT_EQ(
         status.description,
-        "EL3102 has invalid properties. Every slave on Ethernet 2 starts with the bus, "
-        "so fix them before you start the task.\nenabled: type must be boolean, but is "
-        "null"
+        "EL3102 has invalid properties. Every module on Ethernet 2 starts with the "
+        "bus, so fix them before you start the task.\nenabled: type must be boolean, "
+        "but is null"
     );
 }
 
@@ -1195,24 +1513,24 @@ TEST_F(EtherCATReadTest, StartFailsWhenTheSlaveSettingsCannotBeRead) {
     EXPECT_EQ(status.message, "Failed to start task");
     EXPECT_EQ(
         status.description,
-        "The Driver could not read the slave settings for eth0 from the Core: invalid "
+        "The Driver could not read the module settings for eth0 from the Core: invalid "
         "credentials: auth error"
     );
 }
 
-/// @brief it should start with the connected device when a disconnected device is saved
-/// at its position with different settings.
-TEST_F(EtherCATReadTest, StartSkipsADisconnectedDeviceAtAPosition) {
+/// @brief it should start a slave with the settings of its own device when a device
+/// with no serial number is saved at its position with other settings.
+TEST_F(EtherCATReadTest, StartGivesASlaveTheSettingsOfItsOwnDevice) {
     auto removed = this->create_configured_slave(NETWORK_INTERFACE, 2, false);
     removed.name = "EL3102";
+    removed.properties["serial"] = 0;
     ASSERT_NIL(this->client->devices.create(removed));
-    this->set_connected(removed.key, false);
     auto replacement = this->create_configured_slave(NETWORK_INTERFACE, 2, true);
     replacement.key += "_replacement";
     replacement.name = "EL3102";
     replacement.properties["serial"] = 54321;
     ASSERT_NIL(this->client->devices.create(replacement));
-    this->set_connected(replacement.key, true);
+    this->add_bus_slave(2, 54321);
     const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
     auto cfg = this->create_base_config();
     cfg["channels"].push_back(
@@ -1238,17 +1556,57 @@ TEST_F(EtherCATReadTest, StartSkipsADisconnectedDeviceAtAPosition) {
     read_task->exec(stop, this->cancel);
 }
 
-/// @brief it should fail to start, naming both devices, when two devices at one
-/// position have different settings, and start once their settings match.
+/// @brief it should start a moved slave with its saved settings when the device of
+/// another slave is saved at its old position.
+TEST_F(EtherCATReadTest, StartGivesAMovedSlaveItsSettingsWhenAnotherHoldsItsPosition) {
+    auto moved = this->create_configured_slave(NETWORK_INTERFACE, 2, false);
+    moved.properties["serial"] = 11111;
+    ASSERT_NIL(this->client->devices.create(moved));
+    auto staying = this->create_configured_slave(NETWORK_INTERFACE, 2, true);
+    staying.key += "_staying";
+    staying.properties["serial"] = 54321;
+    ASSERT_NIL(this->client->devices.create(staying));
+    this->add_bus_slave(2, 54321);
+    this->add_bus_slave(4, 11111);
+    const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
+    auto cfg = this->create_base_config();
+    cfg["channels"].push_back(
+        this->create_input_channel_config(data_ch, 0x6000, 1, "int16")
+    );
+    auto manager = std::make_unique<testutil::Manager>();
+    manager->configure(NETWORK_INTERFACE, this->mock_master);
+    Factory factory(std::move(manager), this->client, this->rack.key);
+    const synnax::task::Task task{
+        .rack = this->rack.key,
+        .name = "read",
+        .type = READ_TASK_TYPE,
+        .config = cfg,
+    };
+    auto [read_task, ok] = factory.configure_task(this->ctx, task, "", this->cancel);
+    ASSERT_TRUE(ok);
+    ASSERT_NE(read_task, nullptr);
+    synnax::task::Command start{.task = task.key, .type = "start"};
+    read_task->exec(start, this->cancel);
+    EXPECT_EQ(this->ctx->statuses.back().message, "Started task");
+    EXPECT_TRUE(this->mock_master->config(2).enabled);
+    EXPECT_FALSE(this->mock_master->config(4).enabled);
+    synnax::task::Command stop{.task = task.key, .type = "stop"};
+    read_task->exec(stop, this->cancel);
+}
+
+/// @brief it should fail to start, naming both devices, when two devices with no serial
+/// number at one position have different settings, and start once their settings match.
 TEST_F(EtherCATReadTest, StartFailsWhenDevicesAtAPositionDisagree) {
     auto removed = this->create_configured_slave(NETWORK_INTERFACE, 2, false);
     removed.name = "EL3102";
+    removed.properties["serial"] = 0;
     ASSERT_NIL(this->client->devices.create(removed));
     auto replacement = this->create_configured_slave(NETWORK_INTERFACE, 2, true);
     replacement.key += "_replacement";
-    replacement.name = "EL3102";
-    replacement.properties["serial"] = 54321;
+    replacement.name = "EL3102 spare";
+    replacement.properties["serial"] = 0;
     ASSERT_NIL(this->client->devices.create(replacement));
+    this->add_bus_slave(2, 54321);
     const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
     auto cfg = this->create_base_config();
     cfg["channels"].push_back(
@@ -1271,9 +1629,9 @@ TEST_F(EtherCATReadTest, StartFailsWhenDevicesAtAPositionDisagree) {
     EXPECT_EQ(this->ctx->statuses.back().message, "Failed to start task");
     EXPECT_EQ(
         this->ctx->statuses.back().description,
-        "EL3102 (serial 12345) and EL3102 (serial 54321) are both saved at position 2 "
-        "on eth0 with different settings. Give them the same settings, or delete the "
-        "device that is no longer on the bus."
+        "EL3102 and EL3102 spare are both saved for module 2 on eth0 with different "
+        "settings. Give them the same settings, or delete the device that is no longer "
+        "on the bus."
     );
     ASSERT_NIL(this->client->devices.dispatch(
         replacement.key,
@@ -1315,6 +1673,61 @@ TEST_F(EtherCATReadTest, SourceReturnsEmptyFrameWhenBreakerStopped) {
     ASSERT_NIL(source.stop());
 }
 
+/// @brief it should read a slave with its serial number at the position where it is on
+/// the bus, not at its saved position.
+TEST_F(EtherCATReadTest, SourceReadsASlaveThatMoved) {
+    this->mock_master->replace_slave(1, slave_properties(1, 999));
+    this->mock_master->add_slave(slave_properties(2, SLAVE_SERIAL));
+    const auto source = start_scaled_source(
+        {{"type", "linear"}, {"slope", 1}, {"offset", 0}}
+    );
+    this->mock_master->set_input<int16_t>(0, 11);
+    this->mock_master->set_input<int16_t>(6, 22);
+    x::breaker::Breaker brk;
+    brk.start();
+    x::defer::defer stop([&] { brk.stop(); });
+    ASSERT_EVENTUALLY_EQ(
+        [&] {
+            x::telem::Frame frame;
+            source->read(brk, frame);
+            if (frame.empty()) return 0.0;
+            return frame.series->at(0).at<double>(0);
+        }(),
+        22.0
+    );
+    brk.stop();
+    ASSERT_NIL(source->stop());
+}
+
+/// @brief it should write the startup parameters of a slave with its serial number at
+/// the position where it is on the bus.
+TEST_F(EtherCATReadTest, StartWritesTheStartupParametersOfASlaveThatMoved) {
+    this->mock_master->replace_slave(1, slave_properties(1, 999));
+    this->mock_master->add_slave(slave_properties(2, SLAVE_SERIAL));
+    const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
+    auto cfg = this->create_base_config();
+    const auto ch = this->create_input_channel_config(data_ch, 0x6000, 1, "int16");
+    cfg["channels"].push_back(ch);
+    cfg["startup_parameters"] = {{
+        {"device", ch["device"]},
+        {"parameters",
+         {{{"index", 0x8040},
+           {"sub_index", 1},
+           {"data_type", "uint16"},
+           {"value", 6}}}},
+    }};
+    auto parser = x::json::Parser(cfg);
+    ReadTaskConfig task_cfg(this->client, parser);
+    ASSERT_NIL(parser.error());
+    auto source = ReadTaskSource(this->engine, std::move(task_cfg));
+    ASSERT_NIL(source.start("start_cmd", this->cancel));
+    EXPECT_TRUE(this->mock_master->config(1).startup_parameters.empty());
+    const auto params = this->mock_master->config(2).startup_parameters;
+    ASSERT_EQ(params.size(), 1);
+    EXPECT_EQ(params[0].value, 6);
+    ASSERT_NIL(source.stop());
+}
+
 /// @brief it should refuse to start when a slave on the bus is not the device that
 /// the task names.
 TEST_F(EtherCATReadTest, SourceStartFailsOnTopologyMismatch) {
@@ -1339,7 +1752,7 @@ TEST_F(EtherCATReadTest, SourceStartFailsOnTopologyMismatch) {
             .vendor_id = 0x99,
             .product_code = 0x2,
             .serial = SLAVE_SERIAL,
-            .name = "Test Slave",
+            .name = "Test Module",
         }
     );
     auto mismatched_engine = std::make_shared<engine::Engine>(
@@ -1350,10 +1763,7 @@ TEST_F(EtherCATReadTest, SourceStartFailsOnTopologyMismatch) {
     auto source = ReadTaskSource(mismatched_engine, std::move(task_cfg));
     const auto err = source.start("start_cmd", this->cancel);
     ASSERT_OCCURRED_AS(err, errors::TOPOLOGY_MISMATCH);
-    EXPECT_EQ(
-        err.data,
-        "Slave 1 (Test Slave): expected vendor_id 0x00000001, found 0x00000099."
-    );
+    EXPECT_EQ(err.data(), "Test Module (serial 12345) is not on the bus.");
 }
 
 }

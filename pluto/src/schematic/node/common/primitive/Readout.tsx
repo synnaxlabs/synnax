@@ -9,8 +9,8 @@
 
 import { Component } from "@synnaxlabs/lyra/component";
 import { Text } from "@synnaxlabs/lyra/text";
-import { type color, text } from "@synnaxlabs/x";
-import { type ReactElement, type ReactNode, type Ref } from "react";
+import type { text } from "@synnaxlabs/x";
+import type { ReactElement, ReactNode, Ref } from "react";
 
 import { CSS } from "@/css";
 
@@ -20,15 +20,22 @@ const HEIGHT_RATIO = 0.72;
 export const readoutHeight = (size: Component.Size): number =>
   Math.round(Component.HEIGHTS[size] * HEIGHT_RATIO);
 
-/** @returns the text level of a readout under a field of the given size. */
-export const readoutLevel = (size: Component.Size): text.Level =>
-  text.downLevel(Component.SIZE_TEXT_LEVELS[size]);
+/**
+ * The text level of a readout under a field of each size: the largest level whose line
+ * height fits the readout.
+ */
+export const READOUT_LEVELS: Record<Component.Size, text.Level> = {
+  tiny: "tiny",
+  small: "small",
+  medium: "p",
+  large: "h4",
+  huge: "h3",
+};
 
 export interface ReadoutProps {
   size: Component.Size;
   value?: ReactNode;
   units?: string;
-  color?: color.Color;
   /** valueRef receives the value cell, so a value drawn on the canvas can fit it. */
   valueRef?: Ref<HTMLParagraphElement>;
 }
@@ -41,10 +48,9 @@ export const Readout = ({
   size,
   value,
   units,
-  color,
   valueRef,
 }: ReadoutProps): ReactElement => {
-  const level = readoutLevel(size);
+  const level = READOUT_LEVELS[size];
   return (
     <div
       className={CSS.BE("symbol-field", "readout")}
@@ -53,7 +59,7 @@ export const Readout = ({
       <Text.Text
         ref={valueRef}
         level={level}
-        color={color}
+        variant="numeric"
         overflow="fade"
         className={CSS.BE("symbol-field", "readout-value")}
       >

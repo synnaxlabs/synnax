@@ -16,15 +16,8 @@ export {
 export { Deleted } from "@/query/deleted";
 export { type DeriveTrigger, deriveTrigger } from "@/query/derived";
 export { LookupIndex } from "@/query/indexes";
-export {
-  type List,
-  type ListQuery,
-  type Lists,
-  type ListsConfig,
-  MAX_SEARCH_LIMIT,
-  type Window,
-  type WindowHandler,
-} from "@/query/list";
+export { list } from "@/query/list";
+export { isOffline } from "@/query/offline";
 export {
   type Cached,
   type ChangeHandler,
@@ -33,8 +26,6 @@ export {
   type Live,
   requireCorpse,
   type Retrieves,
-  type Space,
-  type SpaceConfig,
   type Trigger,
   trigger,
 } from "@/query/query";
@@ -49,7 +40,8 @@ export {
   Retriever,
   type RetrieverParams,
 } from "@/query/retriever";
-export { type Listener } from "@/query/streamer";
+export type { space } from "@/query/space";
+export type { Listener } from "@/query/streamer";
 export {
   createDeleteListener,
   createFetchListener,
@@ -58,19 +50,18 @@ export {
   type HydrateMode,
   type IngestOptions,
   type Interceptor,
+  isChange,
   type Keyed,
+  keyedZ,
   type ListenerSpec,
   partialUpdate,
+  type SetOrigin,
   type Stamp,
   Table,
   type TableEvent,
   type TableParams,
   type TableSubscriber,
 } from "@/query/table";
-export {
-  type Data,
-  type FetchOptions,
-  type Params,
-  type WriteOptions,
-} from "@/query/types";
+export type { Data, FetchOptions, Params, WriteOptions } from "@/query/types";
+export { Uses, type UsesConfig } from "@/query/uses";
 export { optimistic, type OptimisticParams } from "@/query/write";

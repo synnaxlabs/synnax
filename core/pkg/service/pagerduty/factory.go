@@ -37,9 +37,9 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	Secret *secret.Service
-	// Sender is an optional EventSender for testability.
+	// Sender sends events to PagerDuty, such as an HTTPSender.
 	//
-	// [OPTIONAL] - Defaults to the real PagerDuty API.
+	// [REQUIRED]
 	Sender EventSender
 	alamos.Instrumentation
 }
@@ -75,7 +75,7 @@ var _ driver.Factory = (*factory)(nil)
 
 // NewFactory creates a new PagerDuty factory.
 func NewFactory(cfgs ...FactoryConfig) (driver.Factory, error) {
-	cfg, err := config.New(FactoryConfig{Sender: defaultEventSender}, cfgs...)
+	cfg, err := config.New(FactoryConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -99,11 +99,11 @@ func (f *factory) ConfigureTask(
 	}
 	var cfg TaskConfig
 	if err := t.Config.Unmarshal(&cfg); err != nil {
-		f.reporter.Report(ctx, t, cmdKey, false, err)
+		f.reporter.Report(ctx, t, cmdKey, err)
 		return nil, err
 	}
 	if err := validateConfig(cfg); err != nil {
-		f.reporter.Report(ctx, t, cmdKey, cfg.AutoStart, err)
+		f.reporter.Report(ctx, t, cmdKey, err)
 		return nil, err
 	}
 	pdTask, err := newAlertTask(f.cfg, t, cfg)
@@ -111,9 +111,8 @@ func (f *factory) ConfigureTask(
 		return nil, err
 	}
 	// A successful configure writes no status: the start that follows it answers the
-	// command, and a "configured" status would answer it first with running false. An
-	// auto-start answers the command too, since no start follows a failed one.
-	if cfg.AutoStart {
+	// command, and a "configured" status would answer it first with running false.
+	if cfg.AutoStart && cmdKey == driver.NoCommand {
 		if err := pdTask.Start(ctx, cmdKey); err != nil {
 			return nil, err
 		}

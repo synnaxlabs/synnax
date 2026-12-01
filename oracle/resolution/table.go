@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package resolution holds the resolved form of Oracle schemas: types, fields, domains,
+// and the table that looks up types by qualified name. The analyzer fills the table and
+// the plugins read it.
 package resolution
 
 import (
@@ -18,14 +21,16 @@ import (
 )
 
 type Table struct {
-	Imports set.Set[string]
-	Types   []Type
+	Imports   set.Set[string]
+	redirects map[string]string
+	Types     []Type
 }
 
 func NewTable() *Table {
 	t := &Table{
-		Types:   make([]Type, 0),
-		Imports: make(set.Set[string]),
+		Types:     make([]Type, 0),
+		Imports:   make(set.Set[string]),
+		redirects: make(map[string]string),
 	}
 	t.registerBuiltins()
 	return t
@@ -80,14 +85,21 @@ func (t *Table) Add(typ Type) error {
 	return nil
 }
 
+// Redirect makes Lookup resolve the qualified name from, which the table holds no type
+// for, to the type named to.
+func (t *Table) Redirect(from, to string) { t.redirects[from] = to }
+
+// Lookup returns the type that namespace declares or redirects under name, or the
+// built-in type of that name. It never binds a type that another namespace declares.
 func (t *Table) Lookup(namespace, name string) (Type, bool) {
 	qname := namespace + "." + name
 	if typ, ok := t.Get(qname); ok {
 		return typ, true
 	}
-	return lo.Find(t.Types, func(typ Type) bool {
-		return typ.Name == name
-	})
+	if to, ok := t.redirects[qname]; ok {
+		return t.Get(to)
+	}
+	return t.Get(name)
 }
 
 func (t *Table) TypesInNamespace(ns string) []Type {
@@ -273,7 +285,7 @@ func (t *Table) collectDependencies(typ Type) []string {
 		for _, extendsRef := range form.Extends {
 			addDep(extendsRef)
 		}
-		for _, field := range form.Fields {
+		for _, field := range UnifiedFields(typ, t) {
 			addDep(field.Type)
 		}
 	case AliasForm:
@@ -315,6 +327,9 @@ func (t *Table) collectDependencies(typ Type) []string {
 	case EnumForm:
 		for _, extendsRef := range form.Extends {
 			addDep(extendsRef)
+		}
+		if form.Narrows() {
+			addDep(form.Superset)
 		}
 	}
 

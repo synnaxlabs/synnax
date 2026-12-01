@@ -9,10 +9,8 @@
 
 import { resource, schematic } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Text } from "@synnaxlabs/lyra/text";
-import { Access, type Flux, Mosaic, Schematic as Base } from "@synnaxlabs/pluto";
+import { Access, Mosaic, Schematic as Base } from "@synnaxlabs/pluto";
 import { array } from "@synnaxlabs/x";
 
 import { ContextMenu } from "@/platform/context-menu";
@@ -34,29 +32,6 @@ const useDelete = Tree.createUseDelete({
   },
 });
 
-const useDuplicate = (props: Tree.ContextMenuProps): (() => void) => {
-  const {
-    selection: { ids },
-    state: { getResource },
-  } = props;
-  const rename = Base.useRename();
-  const copy = Base.useCopy({
-    afterSuccess: async ({ data }: Flux.AfterSuccessParams<schematic.Schematic>) => {
-      const id = schematic.resourceID(data.key);
-      const [name, renamed] = await Text.asyncEdit(
-        List.itemNameID(resource.idToString(id)),
-      );
-      if (!renamed) return;
-      await rename.updateAsync({ key: data.key, name });
-    },
-  });
-  return () =>
-    ids.map((id) => {
-      const name = `${getResource(id).name} (copy)`;
-      copy.update({ key: id.key, name });
-    });
-};
-
 const useRename = Tree.createUseRename({
   useUpdate: Base.useRename,
   resourceID: schematic.resourceID,
@@ -70,11 +45,9 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
     selection: { ids, rootID, parentID },
     state,
   } = props;
-  const hasCreatePermission = Access.useCreateGranted(schematic.TYPE_RESOURCE_ID);
   const hasDeletePermission = Access.useDeleteGranted(ids);
   const handleDelete = useDelete(props);
   const hasUpdatePermission = Access.useUpdateGranted(ids);
-  const handleDuplicate = useDuplicate(props);
   const handleExport = Export.useResource();
   const handleLink = Core.useCopyLinkToClipboard();
   const rename = useRename(props);
@@ -96,13 +69,6 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
             onClick={() => group(props)}
           />
         </>
-      )}
-      <Menu.Divider />
-      {hasCreatePermission && (
-        <Menu.Item itemKey="duplicate" onClick={handleDuplicate}>
-          <Icon.Copy />
-          Duplicate
-        </Menu.Item>
       )}
       <Menu.Divider />
       <Tree.CopyContextMenuItem {...props} />
@@ -137,6 +103,7 @@ export const GROUP_MEMBER: Group.Member = {
 const TreeItem = Tree.createItem({
   linkable: true,
   icon: <Icon.Schematic />,
+  typeName: "Schematic",
   useOnSelect: Panel.useOpenResource,
   haulItems: ({ id }) => [Mosaic.createTabCreateHaulItem(resource.idToString(id))],
   ContextMenu: TreeContextMenu,

@@ -205,15 +205,15 @@ func (g *gain) DefaultGroups() {
 	}
 }
 
-func (gv *gain) Patch(c patch.Cursor) error {
+func (g *gain) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "factor":
-		return patch.Defaulted(&gv.Factor, c.Next(), func(def *gain) {
-			gv.Factor = def.Factor
+		return patch.Defaulted(&g.Factor, c.Next(), func(def *gain) {
+			g.Factor = def.Factor
 		})
 	case "upper":
-		return patch.Defaulted(&gv.Upper, c.Next(), func(def *gain) {
-			gv.Upper = def.Upper
+		return patch.Defaulted(&g.Upper, c.Next(), func(def *gain) {
+			g.Upper = def.Upper
 		})
 	default:
 		return c.UnknownField()
@@ -341,7 +341,7 @@ var _ = Describe("Patch", func() {
 					"s", "b", "f", "f32", "i", "i8", "i16", "i32", "i64", "u", "u8",
 					"u16", "u32", "u64",
 				}
-				var entries []TableEntry
+				entries := make([]TableEntry, 0, len(fields)*len(values))
 				for _, f := range fields {
 					for _, v := range values {
 						entries = append(

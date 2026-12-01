@@ -25,7 +25,7 @@ export const installPortalRoot = (): void => {
 
 /**
  * Right-clicks the element with the given text, or the element that find returns, and
- * waits for the context menu to open. Retries with a fresh query: async flux
+ * waits for the context menu to open. Retries with a fresh query: async Flux
  * resolutions (permissions, labels) can replace the target node between lookup and
  * dispatch, detaching the first match.
  */
@@ -42,6 +42,16 @@ export const openContextMenu = async (
 };
 
 /**
+ * Clicks the menu item that opens the named submenu.
+ *
+ * @returns the content of the submenu.
+ */
+export const openSubmenu = async (name: string): Promise<HTMLElement> => {
+  fireEvent.click(await screen.findByRole("menuitem", { name }));
+  return await screen.findByRole("dialog", { name });
+};
+
+/**
  * Clicks the element with the given text inside an awaited act. Content that suspends
  * inside a synchronous act scope is discarded, so a click that mounts a suspending
  * subtree (a modal, a tab) needs this instead of a bare fireEvent.
@@ -53,17 +63,17 @@ export const clickAndSettle = async (text: string): Promise<void> => {
   });
 };
 
-/** Queries container for a rendered pluto icon by its name, or null. */
+/** Queries container for a rendered Pluto icon by its name, or null. */
 export const queryIcon = (container: ParentNode, icon: string): Element | null =>
   container.querySelector(`.lyra-icon--${icon}`);
 
-/** Returns the closest button wrapping the given pluto icon, or null. */
+/** Returns the closest button wrapping the given Pluto icon, or null. */
 export const queryIconButton = (
   container: ParentNode,
   icon: string,
 ): HTMLButtonElement | null => queryIcon(container, icon)?.closest("button") ?? null;
 
-/** Returns every button wrapping the given pluto icon, in document order. */
+/** Returns every button wrapping the given Pluto icon, in document order. */
 export const getIconButtons = (
   container: ParentNode,
   icon: string,
@@ -99,7 +109,7 @@ export const getBySelector = <E extends Element = Element>(
   return el;
 };
 
-/** Finds the pluto input item element labeled with labelText in the document. */
+/** Finds the Pluto input item element labeled with labelText in the document. */
 export const getInputItem = (labelText: string): HTMLElement => {
   const item = screen.getByText(labelText).closest<HTMLElement>(".lyra-input__item");
   if (item == null) throw new Error(`no input item wraps label ${labelText}`);
@@ -107,7 +117,7 @@ export const getInputItem = (labelText: string): HTMLElement => {
 };
 
 /**
- * Finds the input element of the pluto input item labeled with labelText. Pluto input
+ * Finds the input element of the Pluto input item labeled with labelText. Pluto input
  * labels are sibling elements, so role/label queries cannot reach the input.
  */
 export const getLabeledInput = (labelText: string): HTMLInputElement =>
@@ -123,10 +133,11 @@ export const collapseSelectTrigger = (trigger: HTMLElement): void => {
 
 /**
  * Waits for the live dialog trigger of the mounted select whose current value renders
- * as text. Select triggers expose no accessible name, so this matches on the shown
- * value. A preview trigger opens nothing and so carries no popup, which also keeps it
- * out of this query: one holding no value renders the literal word "None", colliding
- * with a real selection of the same name while the form waits on its permission query.
+ * as text. Select triggers expose no accessible name, so this matches on the whole
+ * shown value: "rig" does not match a trigger that shows "sift_x8rigo". A preview
+ * trigger opens nothing and so carries no popup, which also keeps it out of this query:
+ * one holding no value renders the literal word "None", colliding with a real
+ * selection of the same name while the form waits on its permission query.
  */
 export const findDialogTriggerByText = async (text: string): Promise<HTMLElement> =>
   await waitFor(() => {
@@ -134,21 +145,22 @@ export const findDialogTriggerByText = async (text: string): Promise<HTMLElement
       .getAllByRole("button")
       .find(
         (b) =>
-          b.getAttribute("aria-haspopup") === "dialog" && b.textContent?.includes(text),
+          b.getAttribute("aria-haspopup") === "dialog" &&
+          within(b).queryAllByText(text).length > 0,
       );
     if (match == null) throw new Error(`dialog trigger showing "${text}" not found`);
     return match;
   });
 
 /**
- * Reports whether a pluto element is rendered in its disabled state. Pluto marks
+ * Reports whether a Pluto element is rendered in its disabled state. Pluto marks
  * disabled buttons with a class rather than the disabled attribute.
  */
 export const isPlutoDisabled = (el: Element): boolean =>
   el.classList.contains("lyra--disabled");
 
 /**
- * Finds the input nested inside the pluto input item with the given label text,
+ * Finds the input nested inside the Pluto input item with the given label text,
  * preferring an exact label match over a substring one.
  */
 export const getInputByItemLabel = (
@@ -168,29 +180,7 @@ export const getInputByItemLabel = (
   return input;
 };
 
-/**
- * Finds the button whose subtree renders every one of the given pluto icons, for
- * icon-only composite buttons (e.g. group + add) with no accessible text.
- */
-export const getCompositeIconButton = (
-  container: ParentNode,
-  icons: string[],
-): HTMLButtonElement => {
-  const [btn] = getCompositeIconButtons(container, icons);
-  if (btn == null) throw new Error(`no button with icons ${icons.join(", ")}`);
-  return btn;
-};
-
-/** Like getCompositeIconButton, but returns every match instead of throwing on none. */
-export const getCompositeIconButtons = (
-  container: ParentNode,
-  icons: string[],
-): HTMLButtonElement[] =>
-  Array.from(container.querySelectorAll("button")).filter((b) =>
-    icons.every((i) => b.querySelector(`.lyra-icon--${i}`) != null),
-  );
-
-/** A handle on the pluto input table inside an input item. */
+/** A handle on the Pluto input table inside an input item. */
 export interface InputTable {
   /** The button that appends a row. */
   add: HTMLButtonElement;
@@ -200,7 +190,7 @@ export interface InputTable {
   cell: (row: number, col?: number) => HTMLInputElement;
 }
 
-/** Finds the pluto input table inside the input item labeled with labelText. */
+/** Finds the Pluto input table inside the input item labeled with labelText. */
 export const getInputTable = (labelText: string): InputTable => {
   const table = getBySelector<HTMLElement>(
     getInputItem(labelText),
@@ -216,26 +206,11 @@ export const getInputTable = (labelText: string): InputTable => {
 };
 
 /**
- * Finds the checkbox input of the pluto switch field labeled with labelText. Pluto
+ * Finds the checkbox input of the Pluto switch field labeled with labelText. Pluto
  * switch labels are sibling elements, so role/label queries cannot reach the input.
  */
 export const getSwitchInput = (labelText: string): HTMLInputElement =>
   getBySelector<HTMLInputElement>(getInputItem(labelText), "input[type='checkbox']");
-
-/**
- * Finds the icon-only action button inside the pluto header titled title. Task form
- * headers stack multiple icon buttons with no accessible names.
- */
-export const getHeaderIconButton = (
-  title: string,
-  icon: string = "add",
-): HTMLButtonElement => {
-  const header = screen
-    .getByText(title)
-    .closest(".lyra-header, .lyra-form-section__header");
-  if (header == null) throw new Error(`no header titled ${title}`);
-  return getIconButton(header, icon);
-};
 
 /**
  * Reports whether the pluto select button showing `label` is currently selected.
@@ -255,4 +230,29 @@ export const withControlHeld = (run: () => void): void => {
   } finally {
     fireEvent.keyUp(window, { key: "Control", code: "ControlLeft" });
   }
+};
+
+/** Drags one element onto another, with one DataTransfer carried through the drag. */
+export const dragOnto = (from: HTMLElement, to: HTMLElement): void => {
+  const dataTransfer = new DataTransfer();
+  fireEvent.dragStart(from, { dataTransfer });
+  fireEvent.dragOver(to, { dataTransfer });
+  fireEvent.drop(to, { dataTransfer });
+  fireEvent.dragEnd(from, { dataTransfer });
+};
+
+/**
+ * Makes each canvas transfer to an offscreen canvas that gives no WebGL context, the
+ * way a machine without a GPU does. Call it inside the describe block that needs it.
+ */
+export const installMissingGPU = (): void => {
+  beforeEach(() => {
+    Object.defineProperty(HTMLCanvasElement.prototype, "transferControlToOffscreen", {
+      configurable: true,
+      value: () => ({ getContext: () => null }),
+    });
+  });
+  afterEach(() => {
+    Reflect.deleteProperty(HTMLCanvasElement.prototype, "transferControlToOffscreen");
+  });
 };

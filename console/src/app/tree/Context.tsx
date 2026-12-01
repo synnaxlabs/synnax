@@ -7,21 +7,29 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type PropsWithChildren, type ReactElement } from "react";
+import type { PropsWithChildren, ReactElement } from "react";
 
 import { Arc } from "@/feature/arc";
 import { Channel } from "@/feature/channel";
 import { Device } from "@/feature/device";
+import { EtherCAT } from "@/feature/ethercat";
 import { Group } from "@/feature/group";
+import { HTTP } from "@/feature/http";
+import { Kafka } from "@/feature/kafka";
 import { LinePlot } from "@/feature/lineplot";
 import { Log } from "@/feature/log";
+import { MQTT } from "@/feature/mqtt";
+import { NI } from "@/feature/ni";
+import { OPCUA } from "@/feature/opcua";
 import { Panel } from "@/feature/panel";
 import { Project } from "@/feature/project";
 import { Rack } from "@/feature/rack";
 import { Schematic } from "@/feature/schematic";
 import { Secret } from "@/feature/secret";
+import { Sift } from "@/feature/sift";
 import { Table } from "@/feature/table";
 import { Task } from "@/feature/task";
+import { FLAGS } from "@/flags";
 import { Group as PlatformGroup } from "@/platform/group";
 import { Tree } from "@/platform/tree";
 
@@ -42,6 +50,15 @@ const TREE_ITEMS: Tree.Items = {
   ...Arc.TREE_ITEMS,
   ...Channel.TREE_ITEMS,
   ...Device.TREE_ITEMS,
+  ...(FLAGS.typedNIDevices
+    ? { ...NI.Chassis.TREE_ITEMS, ...NI.Device.TREE_ITEMS }
+    : {}),
+  ...(FLAGS.typedOPCUAServers ? OPCUA.Server.TREE_ITEMS : {}),
+  ...(FLAGS.typedMQTTBrokers ? MQTT.Broker.TREE_ITEMS : {}),
+  ...(FLAGS.typedKafkaClusters ? Kafka.Cluster.TREE_ITEMS : {}),
+  ...(FLAGS.typedSiftEnvironments ? Sift.Environment.TREE_ITEMS : {}),
+  ...(FLAGS.typedHTTPServers ? HTTP.Server.TREE_ITEMS : {}),
+  ...(FLAGS.typedEtherCATDevices ? EtherCAT.Master.TREE_ITEMS : {}),
   ...Group.createTreeItems(GROUP_MEMBERS),
   ...LinePlot.TREE_ITEMS,
   ...Log.TREE_ITEMS,

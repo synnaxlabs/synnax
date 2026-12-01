@@ -55,7 +55,7 @@ var _ = Describe("Retrieve", func() {
 		msg := ranger.RetrieveRequest{
 			Where: &svcranger.Where{
 				Or: []svcranger.Where{
-					{Key: &filter.Set[ranger.Key]{In: []ranger.Key{key}}},
+					{Key: &filter.Set[svcranger.Key]{In: []svcranger.Key{key}}},
 					{
 						Not: &svcranger.Where{
 							Name: &filter.String{Eq: new("Cold flow")},
@@ -63,7 +63,7 @@ var _ = Describe("Retrieve", func() {
 					},
 				},
 				Overlaps: &telem.TimeRange{Start: 1, End: 2},
-				Parents:  []ranger.Key{key},
+				Parents:  []svcranger.Key{key},
 			},
 			Limit: new(uint32(10)),
 		}
@@ -110,9 +110,9 @@ var _ = Describe("Dispatch", func() {
 		transport.RangeDispatch.BindHandler(func(
 			_ context.Context,
 			req ranger.DispatchRequest,
-		) (struct{}, error) {
+		) (ranger.DispatchResponse, error) {
 			received = req
-			return struct{}{}, nil
+			return ranger.DispatchResponse{}, nil
 		})
 	})
 
@@ -149,15 +149,18 @@ var _ = Describe("Dispatch", func() {
 	It("Should encode each action as JSON that decodes to the same action", func(
 		ctx SpecContext,
 	) {
-		translator := transport.RangeDispatch.(*fgrpc.UnaryServer[
+		server, ok := transport.RangeDispatch.(*fgrpc.UnaryServer[
 			ranger.DispatchRequest,
 			*grpcranger.DispatchRequest,
-			struct{},
+			ranger.DispatchResponse,
 			*emptypb.Empty,
-		]).RequestTranslator.(fgrpc.Translator[
+		])
+		Expect(ok).To(BeTrue())
+		translator, ok := server.RequestTranslator.(fgrpc.Translator[
 			ranger.DispatchRequest,
 			*grpcranger.DispatchRequest,
 		])
+		Expect(ok).To(BeTrue())
 		req := ranger.DispatchRequest{
 			Key:         uuid.New(),
 			DispatchKey: "dk",
@@ -175,6 +178,7 @@ var _ = Describe("Dispatch", func() {
 var _ = Describe("Dispatch to a range", func() {
 	It("Should store a time range end above 2^53 exactly", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
 		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: db}))
 		svc := MustOpen(svcranger.OpenService(ctx, svcranger.ServiceConfig{
 			DB:    db,
@@ -190,8 +194,8 @@ var _ = Describe("Dispatch to a range", func() {
 		transport.RangeDispatch.BindHandler(func(
 			ctx context.Context,
 			req ranger.DispatchRequest,
-		) (struct{}, error) {
-			return struct{}{}, db.WithTx(ctx, func(tx gorp.Tx) error {
+		) (ranger.DispatchResponse, error) {
+			return ranger.DispatchResponse{}, db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).
 					WithDispatchKey(req.DispatchKey).
 					Apply(ctx, req.Key, req.Actions...)

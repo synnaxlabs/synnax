@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v3 holds the frozen version 3 format of a log. Migrations read it to upgrade
+// stored and imported logs.
 package v3
 
 import (
@@ -20,6 +22,7 @@ import (
 	v2 "github.com/synnaxlabs/synnax/pkg/service/log/versions/v2"
 	projectv3 "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/defaults"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 )
 
@@ -64,8 +67,7 @@ func MigrateChannelEntry(
 		Format:   old.Timestamp.Format,
 		TimeZone: old.Timestamp.Tz,
 	}
-	out.ApplyDefaults()
-	return out, nil
+	return defaults.Fill(out), nil
 }
 
 func cutToCharacters(s string, n int) string {

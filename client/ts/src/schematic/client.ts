@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type FileTransport, type UnaryClient } from "@synnaxlabs/freighter";
+import type { FileTransport, UnaryClient } from "@synnaxlabs/freighter";
 import { array, type destructor, filter, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
@@ -23,6 +23,7 @@ import {
   scopedActionZ,
   set,
 } from "@/schematic/actions.gen";
+import type { ElementConfig } from "@/schematic/element";
 import { symbol } from "@/schematic/symbol";
 import {
   type Key,
@@ -49,8 +50,6 @@ export const DELETE_CHANNEL_NAME = "sy_schematic_delete";
 
 const deleteReqZ = z.object({ keys: keyZ.array() });
 
-const copyReqZ = z.object({ key: keyZ, name: z.string() });
-
 const LINES: Lines = { ...group.MEMBER_LINES, ...project.MEMBER_LINES };
 
 const retrieveMultiParamsZ = z.union([
@@ -64,7 +63,6 @@ const retrieveMultiParamsZ = z.union([
 export type RetrieveParams = RetrieveSingleParams | RetrieveMultipleParams;
 export type RetrieveSingleParams = { key: Key };
 export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiParamsZ>;
-export type CopyParams = z.input<typeof copyReqZ>;
 
 const createReqZ = z.object({
   dispatchKey: z.string(),
@@ -72,7 +70,6 @@ const createReqZ = z.object({
 });
 const createResZ = z.object({ schematics: schematicZ.array() });
 
-const copyResZ = z.object({ schematic: schematicZ });
 const emptyResZ = z.object({});
 
 export interface ClientConfig {
@@ -98,6 +95,7 @@ export class Client extends query.Retriever<
   /** Builds requests that move schematics out of their group and into a project. */
   readonly setProjectRequest: project.MoveRequest<Key>;
   private readonly dispatcher: actions.Controller<Key, Schematic, Action>;
+  private readonly configs = new WeakMap<Schematic, Record<string, ElementConfig>>();
 
   constructor(cfg: ClientConfig) {
     const { cache } = cfg;
@@ -139,19 +137,31 @@ export class Client extends query.Retriever<
       },
     });
     this.cfg = cfg;
-    this.symbols = new symbol.Client(cfg);
+    this.symbols = new symbol.Client({
+      ...cfg,
+      usesChannels: [SET_CHANNEL_NAME, DELETE_CHANNEL_NAME],
+    });
     this.store = store;
-    this.setGroupRequest = project.createGroupMoveRequest(
-      "/schematic/dispatch",
-      store,
-      dispatchResZ,
-      reduceAll,
-    );
-    this.setProjectRequest = project.createMoveRequest(
-      "/schematic/dispatch",
-      (keys, to) => project.moveCached(store, keys, to),
-    );
+    const build: group.EntryBuilder<Key> = (key, acts) =>
+      dispatcher.request("/schematic/dispatch", key, acts, dispatchResZ);
+    this.setGroupRequest = group.createMoveRequest(build);
+    this.setProjectRequest = project.createMoveRequest(build);
     this.dispatcher = dispatcher;
+  }
+
+  /**
+   * @returns the config of every node and edge of the schematic, by element key. Calls
+   * with the same schematic object return the same record.
+   */
+  configsOf(schematic: Schematic): Record<string, ElementConfig> {
+    let configs = this.configs.get(schematic);
+    if (configs == null) {
+      configs = {};
+      for (const n of schematic.nodes) configs[n.key] = n.config;
+      for (const e of schematic.edges) configs[e.key] = e.config;
+      this.configs.set(schematic, configs);
+    }
+    return configs;
   }
 
   async create(
@@ -195,8 +205,8 @@ export class Client extends query.Retriever<
 
   /**
    * Applies actions to the cached document and sends them to the server, recording an
-   * undoable entry. Returns false without side effects when the document isn't cached.
-   * Rolls back the local apply and rethrows on send failure.
+   * undoable entry. Rolls back the local apply and rethrows on send failure.
+   * @throws {NotCachedError} if the document isn't cached, before any change.
    */
   async dispatch(
     key: Key,
@@ -240,7 +250,10 @@ export class Client extends query.Retriever<
     return this.dispatcher.onUndoStateChange(callback, key);
   }
 
-  /** Stages actions committed atomically as one undoable entry. */
+  /**
+   * Stages actions committed atomically as one undoable entry.
+   * @throws {NotCachedError} if the document is not cached.
+   */
   beginTransaction(key: Key, kind?: string): actions.Transaction<Action> {
     return this.dispatcher.transaction(key, kind);
   }
@@ -267,17 +280,6 @@ export class Client extends query.Retriever<
     return this.store.subscribe((event) => {
       if (event.variant === "delete") handler(event.key);
     });
-  }
-
-  async copy(params: CopyParams): Promise<Schematic> {
-    const res = await this.cfg.unary.send(
-      "/schematic/copy",
-      params,
-      copyReqZ,
-      copyResZ,
-    );
-    this.store.set(res.schematic);
-    return res.schematic;
   }
 
   private async execRetrieve(params: RetrieveRequest): Promise<Schematic[]> {

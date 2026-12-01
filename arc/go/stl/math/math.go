@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package math defines the Arc math module: pow, avg, min, max, derivative, and the
+// checks for NaN and infinite values.
 package math
 
 import (
@@ -49,6 +51,7 @@ var (
 
 type (
 	reductionFn  = func(telem.Series, int64, *telem.Series) int64
+	avgFn        = func(telem.Series, int64, *op.Mean, *telem.Series) int64
 	derivativeFn = func(
 		telem.Series,
 		telem.Series,
@@ -266,15 +269,15 @@ const name = "math"
 // them (e.g. apply type substitutions) without corrupting other analyses.
 func NewSymbols() []*symbol.Symbol {
 	avg := createBaseSymbol(avgSymbolName, avgDoc)
-	min := createBaseSymbol(minSymbolName, minDoc)
-	max := createBaseSymbol(maxSymbolName, maxDoc)
+	minSym := createBaseSymbol(minSymbolName, minDoc)
+	maxSym := createBaseSymbol(maxSymbolName, maxDoc)
 	derivative := newDerivativeSymbol()
 	mod := &symbol.Symbol{Name: name, Kind: symbol.KindModule, Doc: moduleDoc}
 	mod.AddChild(
 		newPowSymbol(),
 		avg,
-		min,
-		max,
+		minSym,
+		maxSym,
 		derivative,
 		newFloatCheckSymbol(isNaNSymbolName, isNaNDoc),
 		newFloatCheckSymbol(isInfiniteSymbolName, isInfiniteDoc),
@@ -284,10 +287,10 @@ func NewSymbols() []*symbol.Symbol {
 	)
 	avgBare := *avg
 	avgBare.Deprecated = avg
-	minBare := *min
-	minBare.Deprecated = min
-	maxBare := *max
-	maxBare.Deprecated = max
+	minBare := *minSym
+	minBare.Deprecated = minSym
+	maxBare := *maxSym
+	maxBare.Deprecated = maxSym
 	derivativeBare := *derivative
 	derivativeBare.Deprecated = derivative
 	return []*symbol.Symbol{mod, &avgBare, &minBare, &maxBare, &derivativeBare}
@@ -342,15 +345,19 @@ func (*Host) Create(nodeCfg node.Config) (node.Node, error) {
 	if nodeCfg.Node.Type == derivativeSymbolName {
 		return createDerivative(nodeCfg)
 	}
-	reductionMap, ok := ops[nodeCfg.Node.Type]
-	if !ok {
+	nodeType := nodeCfg.Node.Type
+	if _, ok := ops[nodeType]; !ok && nodeType != avgSymbolName {
 		return nil, query.ErrNotFound
 	}
 	inputIdx, err := nodeCfg.State.ResolveInput(ir.DefaultInputParam)
 	if err != nil {
 		return nil, err
 	}
-	reductionFn := reductionMap[nodeCfg.State.Input(inputIdx).DataType]
+	dataType := nodeCfg.State.Input(inputIdx).DataType
+	reductionFn := ops[nodeType][dataType]
+	if nodeType == avgSymbolName {
+		reductionFn = withMean(avgOps[dataType])
+	}
 	resetIdx := -1
 	if _, found := nodeCfg.Program.Edges.FindByTarget(ir.Handle{
 		Node:  nodeCfg.Node.Key,
@@ -383,8 +390,8 @@ func (*Host) Create(nodeCfg node.Config) (node.Node, error) {
 }
 
 type windowInputs struct {
-	Duration telem.TimeSpan `json:"duration" msgpack:"duration"`
-	Count    int64          `json:"count"    msgpack:"count"`
+	Duration telem.TimeSpan `json:"duration"`
+	Count    int64          `json:"count"`
 }
 
 var windowInputsSchema = zyn.Object(map[string]zyn.Schema{
@@ -421,22 +428,7 @@ func (r *avgNode) Next(ctx node.Context) {
 		r.startTime = inputTime.ValueAt[telem.TimeStamp](0)
 	}
 
-	shouldReset := false
-
-	if r.resetIdx >= 0 {
-		resetData := r.Input(r.resetIdx)
-		resetTime := r.InputTime(r.resetIdx)
-		for i := int64(0); i < resetData.Len(); i++ {
-			ts := resetTime.ValueAt[telem.TimeStamp](int(i))
-			if ts > r.lastResetTime && resetData.ValueAt[bool](int(i)) {
-				shouldReset = true
-				break
-			}
-		}
-		if resetTime.Len() > 0 {
-			r.lastResetTime = resetTime.ValueAt[telem.TimeStamp](-1)
-		}
-	}
+	shouldReset := r.resetSignaled()
 
 	duration := telem.TimeSpan(r.NumericInput[int64](durationInputParam))
 	if duration > 0 && inputTime.Len() > 0 {
@@ -454,7 +446,8 @@ func (r *avgNode) Next(ctx node.Context) {
 
 	if shouldReset {
 		r.sampleCount = 0
-		r.Output(0).Resize(0)
+		out := r.Output(0)
+		*out = out.Resized(0)
 	}
 	inputData := r.Input(r.inputIdx)
 	if inputData.Len() == 0 {
@@ -466,6 +459,41 @@ func (r *avgNode) Next(ctx node.Context) {
 	} else {
 		r.StampCycle(ctx, 0)
 	}
+	alignment, timeRange := r.outputBounds(inputData)
+	r.Output(0).Alignment = alignment
+	r.Output(0).TimeRange = timeRange
+	r.OutputTime(0).Alignment = alignment
+	r.OutputTime(0).TimeRange = timeRange
+	r.Emit(ctx, 0)
+}
+
+// resetSignaled reports whether the reset input holds a true sample newer than the last
+// reset, and moves the last reset time to its newest sample.
+func (r *avgNode) resetSignaled() bool {
+	if r.resetIdx < 0 {
+		return false
+	}
+	signaled := false
+	resetData := r.Input(r.resetIdx)
+	resetTime := r.InputTime(r.resetIdx)
+	for i := range resetData.Len() {
+		ts := resetTime.ValueAt[telem.TimeStamp](int(i))
+		if ts > r.lastResetTime && resetData.ValueAt[bool](int(i)) {
+			signaled = true
+			break
+		}
+	}
+	if resetTime.Len() > 0 {
+		r.lastResetTime = resetTime.ValueAt[telem.TimeStamp](-1)
+	}
+	return signaled
+}
+
+// outputBounds returns the alignment and time range of the output for inputData,
+// widened to cover the reset input.
+func (r *avgNode) outputBounds(
+	inputData telem.Series,
+) (telem.Alignment, telem.TimeRange) {
 	alignment := inputData.Alignment
 	timeRange := inputData.TimeRange
 	if r.resetIdx >= 0 {
@@ -479,50 +507,58 @@ func (r *avgNode) Next(ctx node.Context) {
 			timeRange.End = resetData.TimeRange.End
 		}
 	}
-	r.Output(0).Alignment = alignment
-	r.Output(0).TimeRange = timeRange
-	r.OutputTime(0).Alignment = alignment
-	r.OutputTime(0).TimeRange = timeRange
-	r.Emit(ctx, 0)
+	return alignment, timeRange
+}
+
+// withMean gives an Avg reduction its own running state. Avg clears the state when
+// the count restarts, so every reset path clears it.
+func withMean(avg avgFn) reductionFn {
+	var mean op.Mean
+	return func(input telem.Series, prevCount int64, output *telem.Series) int64 {
+		return avg(input, prevCount, &mean, output)
+	}
 }
 
 var (
+	avgOps = map[telem.DataType]avgFn{
+		telem.Float64T:   op.AvgF64,
+		telem.Float32T:   op.AvgF32,
+		telem.Int64T:     op.AvgI64,
+		telem.TimestampT: op.AvgI64,
+		telem.Int32T:     op.AvgI32,
+		telem.Int16T:     op.AvgI16,
+		telem.Int8T:      op.AvgI8,
+		telem.Uint64T:    op.AvgU64,
+		telem.Uint32T:    op.AvgU32,
+		telem.Uint16T:    op.AvgU16,
+		telem.Uint8T:     op.AvgU8,
+	}
 	ops = map[string]map[telem.DataType]reductionFn{
-		avgSymbolName: {
-			telem.Float64T: op.AvgF64,
-			telem.Float32T: op.AvgF32,
-			telem.Int64T:   op.AvgI64,
-			telem.Int32T:   op.AvgI32,
-			telem.Int16T:   op.AvgI16,
-			telem.Int8T:    op.AvgI8,
-			telem.Uint64T:  op.AvgU64,
-			telem.Uint32T:  op.AvgU32,
-			telem.Uint16T:  op.AvgU16,
-			telem.Uint8T:   op.AvgU8,
-		},
 		minSymbolName: {
-			telem.Float64T: op.MinF64,
-			telem.Float32T: op.MinF32,
-			telem.Int64T:   op.MinI64,
-			telem.Int32T:   op.MinI32,
-			telem.Int16T:   op.MinI16,
-			telem.Int8T:    op.MinI8,
-			telem.Uint64T:  op.MinU64,
-			telem.Uint32T:  op.MinU32,
-			telem.Uint16T:  op.MinU16,
-			telem.Uint8T:   op.MinU8,
+			telem.Float64T:   op.MinF64,
+			telem.Float32T:   op.MinF32,
+			telem.Int64T:     op.MinI64,
+			telem.TimestampT: op.MinI64,
+			telem.Int32T:     op.MinI32,
+			telem.Int16T:     op.MinI16,
+			telem.Int8T:      op.MinI8,
+			telem.Uint64T:    op.MinU64,
+			telem.Uint32T:    op.MinU32,
+			telem.Uint16T:    op.MinU16,
+			telem.Uint8T:     op.MinU8,
 		},
 		maxSymbolName: {
-			telem.Float64T: op.MaxF64,
-			telem.Float32T: op.MaxF32,
-			telem.Int64T:   op.MaxI64,
-			telem.Int32T:   op.MaxI32,
-			telem.Int16T:   op.MaxI16,
-			telem.Int8T:    op.MaxI8,
-			telem.Uint64T:  op.MaxU64,
-			telem.Uint32T:  op.MaxU32,
-			telem.Uint16T:  op.MaxU16,
-			telem.Uint8T:   op.MaxU8,
+			telem.Float64T:   op.MaxF64,
+			telem.Float32T:   op.MaxF32,
+			telem.Int64T:     op.MaxI64,
+			telem.TimestampT: op.MaxI64,
+			telem.Int32T:     op.MaxI32,
+			telem.Int16T:     op.MaxI16,
+			telem.Int8T:      op.MaxI8,
+			telem.Uint64T:    op.MaxU64,
+			telem.Uint32T:    op.MaxU32,
+			telem.Uint16T:    op.MaxU16,
+			telem.Uint8T:     op.MaxU8,
 		},
 	}
 	derivOps = map[telem.DataType]derivativeFn{

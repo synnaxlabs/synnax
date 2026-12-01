@@ -17,6 +17,7 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/invariants"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -26,6 +27,14 @@ type index struct {
 	alamos.Instrumentation
 	mu struct {
 		pointers []pointer
+		// staged holds the domains that a commit in a Group changed and that readers do
+		// not see yet. It is empty outside of a commit, and holds one domain for each
+		// writer that is in one.
+		staged []staged
+		// lastID is the last pointer id handed out.
+		lastID uint64
+		// rewrites counts the GC rewrites of each file.
+		rewrites map[uint16]uint64
 		sync.RWMutex
 	}
 	// persistHead is the position of the first pointer that the index file may not
@@ -35,12 +44,149 @@ type index struct {
 	totalSize   *atomic.Int64
 }
 
-// insert adds a new pointer to the index. When persist is true, the caller must persist
-// the returned write.
+// unprotectedStage records the domain at p.Start as readers see it until g publishes,
+// with the history change of the commit. old is the pointer that the commit replaced,
+// and is not set for an insert. A nil g makes the domain visible at once. It returns
+// the history change to report now.
+func (idx *index) unprotectedStage(
+	p pointer,
+	old *pointer,
+	g *Group,
+	change historyChange,
+) historyChange {
+	if g == nil {
+		return idx.unprotectedReveal(p.Start).then(change)
+	}
+	s := staged{
+		start:    p.Start,
+		group:    g,
+		publish:  g.published.Load() + 1,
+		inserted: old == nil,
+		change:   change,
+	}
+	if old != nil {
+		s.end, s.size = old.End, old.size
+	}
+	g.commits = append(g.commits, stagedDomain{idx: idx, start: p.Start})
+	i := idx.unprotectedStaged(p.Start)
+	if i < 0 {
+		idx.mu.staged = append(idx.mu.staged, s)
+		return historyChange{}
+	}
+	prev := idx.mu.staged[i]
+	s.change = prev.change.then(change)
+	// Readers still see the domain as it was before an earlier unpublished commit.
+	if old != nil && !prev.visible() {
+		s.inserted, s.end, s.size = prev.inserted, prev.end, prev.size
+	}
+	idx.mu.staged[i] = s
+	return historyChange{}
+}
+
+// unprotectedStaged returns the position in staged of the domain that starts at start,
+// or -1.
+func (idx *index) unprotectedStaged(start telem.TimeStamp) int {
+	for i := range idx.mu.staged {
+		if idx.mu.staged[i].start == start {
+			return i
+		}
+	}
+	return -1
+}
+
+// unprotectedReveal makes the domain that starts at start visible to readers as the
+// index holds it. It returns the history change that waited for that, which the caller
+// must report.
+func (idx *index) unprotectedReveal(start telem.TimeStamp) historyChange {
+	i := idx.unprotectedStaged(start)
+	if i < 0 {
+		return historyChange{}
+	}
+	change := idx.mu.staged[i].change
+	last := len(idx.mu.staged) - 1
+	idx.mu.staged[i] = idx.mu.staged[last]
+	idx.mu.staged[last] = staged{}
+	idx.mu.staged = idx.mu.staged[:last]
+	return change
+}
+
+// reveal is unprotectedReveal for a caller that does not hold mu. It reports the
+// history change.
+func (idx *index) reveal(start telem.TimeStamp) {
+	idx.mu.Lock()
+	change := idx.unprotectedReveal(start)
+	idx.mu.Unlock()
+	idx.report(change)
+}
+
+// revealPublished is reveal for a domain that g published. It leaves a domain that
+// another Group staged since.
+func (idx *index) revealPublished(start telem.TimeStamp, g *Group) {
+	var change historyChange
+	idx.mu.Lock()
+	if i := idx.unprotectedStaged(start); i >= 0 && idx.mu.staged[i].group == g &&
+		idx.mu.staged[i].visible() {
+		change = idx.unprotectedReveal(start)
+	}
+	idx.mu.Unlock()
+	idx.report(change)
+}
+
+func (idx *index) report(change historyChange) {
+	if change.ctx != nil {
+		idx.notifyHistoryChange(change.ctx, change.tr)
+	}
+}
+
+// unprotectedVisible returns the first domain that readers see, from position i in the
+// direction of step, as readers see it, and the GC rewrite count of its file.
+func (idx *index) unprotectedVisible(i, step int) (int, pointer, uint64, bool) {
+	for ; i >= 0 && i < len(idx.mu.pointers); i += step {
+		ptr := idx.mu.pointers[i]
+		rewrites := idx.mu.rewrites[ptr.fileKey]
+		if len(idx.mu.staged) == 0 {
+			return i, ptr, rewrites, true
+		}
+		j := idx.unprotectedStaged(ptr.Start)
+		if j < 0 || idx.mu.staged[j].visible() {
+			return i, ptr, rewrites, true
+		}
+		if s := idx.mu.staged[j]; !s.inserted {
+			ptr.End, ptr.size = s.end, s.size
+			return i, ptr, rewrites, true
+		}
+	}
+	return i, pointer{}, 0, false
+}
+
+// locate returns the domain in the index that is ptr, and the GC rewrite count of its
+// file. found is false if a delete removed the domain or cut any bytes of ptr from it.
+func (idx *index) locate(ptr pointer) (current pointer, rewrites uint64, found bool) {
+	idx.read(func() {
+		rewrites = idx.mu.rewrites[ptr.fileKey]
+		i, exact := idx.unprotectedSearch(ptr.Start.SpanRange(0))
+		if !exact {
+			return
+		}
+		if p := idx.mu.pointers[i]; p.id == ptr.id && p.size >= ptr.size {
+			current, found = p, true
+		}
+	})
+	return current, rewrites, found
+}
+
+func (idx *index) unprotectedNextID() uint64 {
+	idx.mu.lastID++
+	return idx.mu.lastID
+}
+
+// insert adds a new pointer to the index, in g when g is not nil. When persist is true,
+// the caller must persist the returned write.
 func (idx *index) insert(
 	ctx context.Context,
 	p pointer,
 	persist bool,
+	g *Group,
 ) (preparedWrite, error) {
 	_, span := idx.T.Bench(ctx, "domain/index.insert")
 	idx.mu.Lock()
@@ -73,15 +219,23 @@ func (idx *index) insert(
 		}
 	}
 
+	p.id = idx.unprotectedNextID()
 	appended := insertAt == len(idx.mu.pointers)
-	if insertAt == 0 {
+	switch {
+	case insertAt == 0:
 		idx.mu.pointers = append([]pointer{p}, idx.mu.pointers...)
-	} else if insertAt == len(idx.mu.pointers) {
+	case insertAt == len(idx.mu.pointers):
 		idx.mu.pointers = append(idx.mu.pointers, p)
-	} else {
+	default:
 		idx.mu.pointers = slices.Insert(idx.mu.pointers, insertAt, p)
 	}
 
+	var change historyChange
+	// The live stream carries domains added at the end.
+	if !appended {
+		change = historyChange{ctx: ctx, tr: p.TimeRange}
+	}
+	change = idx.unprotectedStage(p, nil, g, change)
 	idx.totalSize.Add(int64(p.size))
 	idx.persistHead = min(idx.persistHead, insertAt)
 	var write preparedWrite
@@ -89,11 +243,37 @@ func (idx *index) insert(
 		write = idx.indexPersist.prepare(idx.persistHead)
 	}
 	idx.mu.Unlock()
-	// The live stream carries domains added at the end.
-	if !appended {
-		idx.notifyHistoryChange(ctx, p.TimeRange)
-	}
+	idx.report(change)
 	return write, nil
+}
+
+// checkApart panics when a pointer from i to j ends before it starts, or when a pointer
+// from i to j+1 starts before the one before it ends. A splice that wrote the pointers
+// from i to j calls it. It checks only in a build with the invariants or race tag. The
+// caller must hold idx.mu.
+func (idx *index) checkApart(i, j int) {
+	if !invariants.Enabled {
+		return
+	}
+	ptrs := idx.mu.pointers
+	for k := i; k <= j; k++ {
+		if ptrs[k].End < ptrs[k].Start {
+			panic(
+				errors.Newf("domain pointer %d ends before it starts: %v", k, ptrs[k]),
+			)
+		}
+	}
+	for k := max(i, 1); k <= min(j+1, len(ptrs)-1); k++ {
+		if ptrs[k-1].End > ptrs[k].Start {
+			panic(errors.Newf(
+				"domain pointers %d and %d are not sorted and apart: %v and %v",
+				k-1,
+				k,
+				ptrs[k-1].TimeRange,
+				ptrs[k].TimeRange,
+			))
+		}
+	}
 }
 
 // persist writes the pointers that the index file may not hold. The caller must not
@@ -134,12 +314,13 @@ func (idx *index) timeRange() telem.TimeRange {
 	return idx.mu.pointers[0].Start.Range(idx.mu.pointers[len(idx.mu.pointers)-1].End)
 }
 
-// update replaces the pointer that starts at p.Start. When persist is true, the caller
-// must persist the returned write.
+// update replaces the pointer that starts at p.Start, in g when g is not nil. When
+// persist is true, the caller must persist the returned write.
 func (idx *index) update(
 	ctx context.Context,
 	p pointer,
 	persist bool,
+	g *Group,
 ) (preparedWrite, error) {
 	_, span := idx.T.Bench(ctx, "domain/index.update")
 	idx.mu.Lock()
@@ -181,11 +362,17 @@ func (idx *index) update(
 		err := NewRangeWriteConflictError(p.TimeRange, ptrs[updateAt+1].TimeRange)
 		idx.mu.Unlock()
 		return preparedWrite{}, span.Error(err)
-	} else {
-		sizeDelta := int64(p.size) - int64(oldP.size)
-		idx.mu.pointers[updateAt] = p
-		idx.totalSize.Add(sizeDelta)
 	}
+	sizeDelta := int64(p.size) - int64(oldP.size)
+	p.id = oldP.id
+	idx.mu.pointers[updateAt] = p
+	idx.totalSize.Add(sizeDelta)
+	var change historyChange
+	// The live stream carries commits to the last domain.
+	if updateAt != lastI {
+		change = historyChange{ctx: ctx, tr: oldP.End.Range(p.End)}
+	}
+	change = idx.unprotectedStage(p, &oldP, g, change)
 
 	idx.persistHead = min(idx.persistHead, updateAt)
 	var write preparedWrite
@@ -193,10 +380,7 @@ func (idx *index) update(
 		write = idx.indexPersist.prepare(idx.persistHead)
 	}
 	idx.mu.Unlock()
-	// The live stream carries commits to the last domain.
-	if updateAt != lastI {
-		idx.notifyHistoryChange(ctx, oldP.End.Range(p.End))
-	}
+	idx.report(change)
 	return write, nil
 }
 
@@ -220,21 +404,21 @@ func (idx *index) beforeFirst(ts telem.TimeStamp) bool {
 func (idx *index) searchLE(
 	ctx context.Context,
 	ts telem.TimeStamp,
-) (i int, ptr pointer, ok bool) {
+) (i int, ptr pointer, rewrites uint64, ok bool) {
 	_, span := idx.T.Bench(ctx, "domain/index.searchLE")
 	idx.read(func() {
 		i, _ = idx.unprotectedSearch(ts.SpanRange(0))
-		ptr, ok = idx.unprotectedGet(i)
+		i, ptr, rewrites, ok = idx.unprotectedVisible(i, -1)
 	})
 	span.End()
-	return i, ptr, ok
+	return i, ptr, rewrites, ok
 }
 
 // searchGE is searchLE for the closest domain after ts.
 func (idx *index) searchGE(
 	ctx context.Context,
 	ts telem.TimeStamp,
-) (i int, ptr pointer, ok bool) {
+) (i int, ptr pointer, rewrites uint64, ok bool) {
 	_, span := idx.T.Bench(ctx, "domain/index.searchGE")
 	idx.read(func() {
 		var exact bool
@@ -246,10 +430,15 @@ func (idx *index) searchGE(
 				i += 1
 			}
 		}
-		ptr, ok = idx.unprotectedGet(i)
+		at := i
+		i, ptr, rewrites, ok = idx.unprotectedVisible(i, 1)
+		// Readers do not see the part of the domain that holds ts yet.
+		if ok && exact && i == at && !ptr.End.After(ts) {
+			i, ptr, rewrites, ok = idx.unprotectedVisible(i+1, 1)
+		}
 	})
 	span.End()
-	return i, ptr, ok
+	return i, ptr, rewrites, ok
 }
 
 // unprotectedSearch returns the position in the index of a domain that overlaps with
@@ -278,41 +467,115 @@ func (idx *index) unprotectedSearch(tr telem.TimeRange) (int, bool) {
 	return end, false
 }
 
-// next returns the first domain that starts at or after end, the end of the current
-// domain, and its position. It finds both under one lock, so a concurrent insert
-// cannot shift one off the other. A delete can trim the start of the current domain but
-// not its end.
-func (idx *index) next(end telem.TimeStamp) (i int, ptr pointer, ok bool) {
+// next returns the next domain after cur, a domain the caller has seen, and its
+// position. While a domain that overlaps cur has the id of cur, next returns the first
+// domain that starts at or after the start of cur and skips each such domain: cur after
+// it grows, and what a delete left of it. Once a delete removed all of cur, next
+// returns the first domain that overlaps cur or comes after it. It finds both under one
+// lock, so a concurrent insert cannot shift one off the other. After next returns a
+// domain written inside cur, the next step can return what remains of cur, which the
+// caller has read.
+func (idx *index) next(
+	cur pointer,
+) (i int, ptr pointer, rewrites uint64, ok bool) {
 	idx.read(func() {
-		var exact bool
-		i, exact = idx.unprotectedSearch(end.SpanRange(0))
-		if !exact || idx.mu.pointers[i].Start != end {
-			i++
+		lo := idx.unprotectedFirstEndAfter(cur.Start)
+		if idx.unprotectedUnchanged(lo, cur) {
+			i = lo + 1
+		} else if _, remains := idx.unprotectedOverlap(lo, cur); remains {
+			i, _ = slices.BinarySearchFunc(
+				idx.mu.pointers,
+				cur.Start,
+				func(p pointer, start telem.TimeStamp) int {
+					if p.Start >= start {
+						return 1
+					}
+					return -1
+				},
+			)
+		} else {
+			i = lo
 		}
-		ptr, ok = idx.unprotectedGet(i)
+		i, ptr, rewrites, ok = idx.unprotectedVisible(i, 1)
+		for ok && ptr.Start < cur.End && ptr.id == cur.id {
+			i, ptr, rewrites, ok = idx.unprotectedVisible(i+1, 1)
+		}
 	})
-	return i, ptr, ok
+	return i, ptr, rewrites, ok
 }
 
-// prev returns the last domain that starts before start, the start of the current
-// domain, and its position. A delete can trim the end of the current domain but not its
-// start.
-func (idx *index) prev(start telem.TimeStamp) (i int, ptr pointer, ok bool) {
+// prev returns the previous domain before cur, a domain the caller has seen, and its
+// position. While a domain that overlaps cur has the id of cur, prev returns the last
+// domain that ends at or before the end of cur and skips each such domain. Once a
+// delete removed all of cur, prev returns the last domain that overlaps cur or comes
+// before it. After prev returns a domain written inside cur, the next step can return
+// what remains of cur, which the caller has read.
+func (idx *index) prev(
+	cur pointer,
+) (i int, ptr pointer, rewrites uint64, ok bool) {
 	idx.read(func() {
-		var exact bool
-		if i, exact = idx.unprotectedSearch(start.SpanRange(0)); exact {
-			i--
+		lo := idx.unprotectedFirstEndAfter(cur.Start)
+		if idx.unprotectedUnchanged(lo, cur) {
+			i = lo
+		} else if hi, remains := idx.unprotectedOverlap(lo, cur); remains {
+			i, _ = slices.BinarySearchFunc(
+				idx.mu.pointers,
+				cur.End,
+				func(p pointer, end telem.TimeStamp) int {
+					if p.End > end {
+						return 1
+					}
+					return -1
+				},
+			)
+		} else {
+			i = hi
 		}
-		ptr, ok = idx.unprotectedGet(i)
+		i, ptr, rewrites, ok = idx.unprotectedVisible(i-1, -1)
+		for ok && ptr.End > cur.Start && ptr.id == cur.id {
+			i, ptr, rewrites, ok = idx.unprotectedVisible(i-1, -1)
+		}
 	})
-	return i, ptr, ok
+	return i, ptr, rewrites, ok
 }
 
-func (idx *index) unprotectedGet(i int) (pointer, bool) {
-	if i < 0 || i >= len(idx.mu.pointers) {
-		return pointer{}, false
+// unprotectedFirstEndAfter returns the position of the first domain that ends after ts.
+// The caller must hold idx.mu.
+func (idx *index) unprotectedFirstEndAfter(ts telem.TimeStamp) int {
+	i, _ := slices.BinarySearchFunc(
+		idx.mu.pointers,
+		ts,
+		func(p pointer, ts telem.TimeStamp) int {
+			if p.End > ts {
+				return 1
+			}
+			return -1
+		},
+	)
+	return i
+}
+
+// unprotectedUnchanged returns whether the domain at i is cur with the same bounds. The
+// caller must hold idx.mu.
+func (idx *index) unprotectedUnchanged(i int, cur pointer) bool {
+	if i >= len(idx.mu.pointers) {
+		return false
 	}
-	return idx.mu.pointers[i], true
+	p := idx.mu.pointers[i]
+	return p.id == cur.id && p.TimeRange == cur.TimeRange
+}
+
+// unprotectedOverlap scans the domains that overlap cur from lo, the first of them. It
+// returns whether one of them has the id of cur, and else the position after the last
+// of them. The caller must hold idx.mu.
+func (idx *index) unprotectedOverlap(lo int, cur pointer) (hi int, remains bool) {
+	ptrs := idx.mu.pointers
+	for hi = lo; hi < len(ptrs) && ptrs[hi].Start < cur.End; hi++ {
+		if ptrs[hi].id == cur.id {
+			return hi, true
+		}
+	}
+	return hi, false
 }
 
 func (idx *index) read(f func()) {
@@ -326,5 +589,6 @@ func (idx *index) close() error {
 	defer idx.mu.Unlock()
 
 	idx.mu.pointers = nil
+	idx.mu.staged = nil
 	return idx.indexPersist.Close()
 }

@@ -36,10 +36,7 @@ const addressPattern =
 // A path is absolute and starts a word, so and/or holds none.
 const pathStartPattern = /(?:~?\/(?=[\w.~-])|[A-Za-z]:[\\/])/.source;
 const pathPattern = `(^|[\\s("'=[])(${pathStartPattern}${tailPattern})`;
-const embeddedRegex = new RegExp(
-  `(${urlPattern})|${addressPattern}|${pathPattern}`,
-  "g",
-);
+const embeddedRegex = new RegExp(`${urlPattern}|${addressPattern}|${pathPattern}`, "g");
 
 export const linkZ = z.object({ kind: z.enum(["url", "path"]), target: z.string() });
 
@@ -64,9 +61,9 @@ const positionRegex = /(?::\d+){1,2}$/;
  */
 export const find = (text: string): Span[] =>
   Array.from(text.matchAll(embeddedRegex), (match) => {
-    const { 1: url, 2: addressLead, 3: address, 4: pathLead, 5: path, index } = match;
+    const { 0: whole, 1: addressLead, 2: address, 3: pathLead, 4: path, index } = match;
     const start = index + (addressLead ?? pathLead ?? "").length;
-    const raw = url ?? address ?? path;
+    const raw = whole.slice(start - index);
     let target = raw;
     if (address != null) target = `http://${raw}`;
     else if (path != null) target = raw.replace(positionRegex, "");

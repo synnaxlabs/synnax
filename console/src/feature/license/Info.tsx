@@ -16,13 +16,15 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Tag } from "@synnaxlabs/lyra/tag";
 import { Text } from "@synnaxlabs/lyra/text";
 import { License as PLicense, Synnax } from "@synnaxlabs/pluto";
-import { caseconv, TimeStamp } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
+import { strings } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 
 import { Handoff } from "@/feature/license/Handoff";
 import { KeyInput } from "@/feature/license/KeyInput";
 import { CSS } from "@/platform/css";
 import { License } from "@/platform/license";
+import { Page } from "@/platform/page";
+import { Portal } from "@/platform/portal";
 import { Session } from "@/session";
 
 interface Standing {
@@ -50,21 +52,31 @@ interface StatProps {
   captionStatus?: status.Variant;
 }
 
-const Stat = ({ label, value, caption, captionStatus }: StatProps): ReactElement => (
-  <Flex.Box y gap="tiny" className={CSS.BE("license-info", "stat")}>
-    <Text.Text level="small" color={9}>
-      {label}
-    </Text.Text>
-    <Text.Text level="h3" weight={500} overflow="nowrap">
-      {value}
-    </Text.Text>
-    {caption != null && (
-      <Text.Text level="small" color={9} status={captionStatus}>
-        {caption}
+const Stat = ({ label, value, caption, captionStatus }: StatProps): ReactElement => {
+  const background = Page.useCardBackground();
+  return (
+    <Flex.Box
+      y
+      gap="tiny"
+      bordered
+      rounded
+      background={background}
+      className={CSS.BE("license-info", "stat")}
+    >
+      <Text.Text level="small" color={9}>
+        {label}
       </Text.Text>
-    )}
-  </Flex.Box>
-);
+      <Text.Text level="h3" weight={500} overflow="nowrap">
+        {value}
+      </Text.Text>
+      {caption != null && (
+        <Text.Text level="small" color={9} status={captionStatus}>
+          {caption}
+        </Text.Text>
+      )}
+    </Flex.Box>
+  );
+};
 
 interface StatsProps {
   license: license.License;
@@ -83,18 +95,14 @@ const Stats = ({ license: lic, fingerprint }: StatsProps): ReactElement => {
       />
       <Stat
         label="Channels"
-        value={lic.channels === 0 ? "Unlimited" : lic.channels.toLocaleString()}
-        caption={lic.channels === 0 ? undefined : "Per Core"}
+        value={
+          License.channelsUnlimited(lic) ? "Unlimited" : lic.channels.toLocaleString()
+        }
+        caption={License.channelsUnlimited(lic) ? undefined : "Per Core"}
       />
       <Stat
         label={lic.exp == null ? "Term" : "Expires"}
-        value={
-          lic.exp == null
-            ? "Perpetual"
-            : TimeStamp.seconds(lic.exp)
-                .date()
-                .toLocaleDateString(undefined, { dateStyle: "medium" })
-        }
+        value={lic.exp == null ? "Perpetual" : License.formatExpiry(lic.exp)}
         caption={
           lic.maxVersion == null ? undefined : `Versions up to ${lic.maxVersion}`
         }
@@ -112,7 +120,7 @@ const Headline = ({ info }: HeadlineProps): ReactElement => {
   const lic = info.license;
   const description =
     info.warning !== ""
-      ? caseconv.capitalize(info.warning)
+      ? strings.capitalize(info.warning)
       : lic == null
         ? license.STATE_MESSAGES[info.state]
         : undefined;
@@ -194,7 +202,6 @@ export const Info = (): ReactElement => {
             <>
               <Text.Text
                 level="small"
-                variant="code"
                 color={9}
                 className={CSS.BE("license-info", "detail")}
               >
@@ -202,7 +209,6 @@ export const Info = (): ReactElement => {
               </Text.Text>
               <Text.Text
                 level="small"
-                variant="code"
                 color={9}
                 className={CSS.BE("license-info", "detail")}
               >
@@ -212,7 +218,6 @@ export const Info = (): ReactElement => {
           )}
           <Text.Text
             level="small"
-            variant="code"
             color={9}
             className={CSS.BE("license-info", "detail")}
           >
@@ -229,7 +234,7 @@ export const Info = (): ReactElement => {
             variant="text"
             size="small"
             disabled={fingerprint.length === 0}
-            text={() => License.joinFingerprint(fingerprint)}
+            text={() => Portal.joinFingerprint(fingerprint)}
           >
             Copy fingerprint
           </Button.Copy>

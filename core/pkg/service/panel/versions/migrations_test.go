@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color/versions/v0"
 	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/panel/versions"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/panel/versions/v0"
@@ -26,6 +27,7 @@ import (
 	v3 "github.com/synnaxlabs/synnax/pkg/service/panel/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/panel/versions/v4"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/panel/versions/v5"
+	v6 "github.com/synnaxlabs/synnax/pkg/service/panel/versions/v6"
 	project "github.com/synnaxlabs/synnax/pkg/service/project/versions/v1"
 	projectv3 "github.com/synnaxlabs/synnax/pkg/service/project/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -45,6 +47,7 @@ var _ = Describe("Migrations", func() {
 	BeforeEach(func(sCtx SpecContext) {
 		ctx = sCtx
 		db = DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
 	})
 	// recordComposition marks the given migrations as run by the composition pass.
 	recordComposition := func(migrations ...gorp.Migration) {
@@ -129,9 +132,10 @@ var _ = Describe("Migrations", func() {
 			p3 := MustSucceed(
 				v3.MigratePanel(ctx, MustSucceed(v2.MigratePanel(ctx, p1))),
 			)
-			want := MustSucceed(
+			p5 := MustSucceed(
 				v5.MigratePanel(ctx, MustSucceed(v4.MigratePanel(ctx, p3))),
 			)
+			want := MustSucceed(v6.MigratePanel(ctx, p5))
 			want.Project = &owner
 			Expect(retrieve(old.Key)).To(Equal(want))
 		})
@@ -163,16 +167,19 @@ var _ = Describe("Migrations", func() {
 				To(Succeed())
 			owner := own(stored.Key)
 			openTable()
-			want := MustSucceed(v5.MigratePanel(
+			p5 := MustSucceed(v5.MigratePanel(
 				ctx,
 				MustSucceed(
 					v4.MigratePanel(ctx, MustSucceed(v3.MigratePanel(ctx, stored))),
 				),
 			))
+			want := MustSucceed(v6.MigratePanel(ctx, p5))
 			want.Project = &owner
 			got := retrieve(stored.Key)
 			Expect(got).To(Equal(want))
-			Expect(got.Color).To(HaveValue(Equal(colorv2.Color{R: 1, A: 128})))
+			Expect(got.Color).To(Equal(&servicecolor.Ref{
+				Variant: servicecolor.FixedRef{Value: colorv2.Color{R: 1, A: 128}},
+			}))
 		})
 
 		It("Should remove the Arc explorer tabs of a v0.58 Core", func() {
@@ -193,9 +200,12 @@ var _ = Describe("Migrations", func() {
 			own(old.Key)
 			recordComposition(v0.ResourceTabTypesMigration)
 			openTable()
-			tabs := retrieve(old.Key).Root.Variant.(versions.LeafNode).Tabs
-			Expect(tabs).To(HaveLen(1))
-			Expect(tabs[0].Variant.(versions.ViewTab).Key).To(Equal(docs))
+			lf, ok := retrieve(old.Key).Root.Variant.(versions.LeafNode)
+			Expect(ok).To(BeTrue())
+			Expect(lf.Tabs).To(HaveLen(1))
+			view, ok := lf.Tabs[0].Variant.(versions.ViewTab)
+			Expect(ok).To(BeTrue())
+			Expect(view.Key).To(Equal(docs))
 		})
 
 		It("Should remove the Arc explorer tabs of a v0.60 Core", func() {
@@ -231,10 +241,14 @@ var _ = Describe("Migrations", func() {
 				To(Succeed())
 			own(stored.Key)
 			openTable()
-			root := retrieve(stored.Key).Root.Variant.(versions.SplitNode)
-			Expect(root.First.Variant.(versions.LeafNode).Tabs).To(BeEmpty())
-			Expect(root.Last.Variant.(versions.LeafNode).Tabs).
-				To(Equal([]versions.Tab{docs}))
+			root, ok := retrieve(stored.Key).Root.Variant.(versions.SplitNode)
+			Expect(ok).To(BeTrue())
+			first, ok := root.First.Variant.(versions.LeafNode)
+			Expect(ok).To(BeTrue())
+			Expect(first.Tabs).To(BeEmpty())
+			last, ok := root.Last.Variant.(versions.LeafNode)
+			Expect(ok).To(BeTrue())
+			Expect(last.Tabs).To(Equal([]versions.Tab{docs}))
 		})
 	})
 
@@ -265,9 +279,12 @@ var _ = Describe("Migrations", func() {
 			var panels []versions.Panel
 			Expect(table.NewRetrieve().Entries(&panels).Exec(ctx, db)).To(Succeed())
 			Expect(panels).To(HaveLen(1))
-			lf := panels[0].Root.Variant.(versions.LeafNode)
+			lf, ok := panels[0].Root.Variant.(versions.LeafNode)
+			Expect(ok).To(BeTrue())
 			Expect(lf.Tabs).To(HaveLen(1))
-			Expect(lf.Tabs[0].Variant.(versions.ResourceTab).Resource).To(Equal(lpID))
+			tab, ok := lf.Tabs[0].Variant.(versions.ResourceTab)
+			Expect(ok).To(BeTrue())
+			Expect(tab.Resource).To(Equal(lpID))
 			Expect(panels[0].Project).To(Equal(&projectKey))
 		})
 	})
@@ -290,7 +307,9 @@ var _ = Describe("Migrations", func() {
 			"v61_strip_arc_explorer_tabs",
 			"v62_panel_delete_range_owned",
 			"v62_panel_drop_range",
-			"v61_color_alpha_byte",
+			"v62_color_alpha_byte",
+			"v62_require_name",
+			"v63_color_ref",
 		}))
 	})
 })

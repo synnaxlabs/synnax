@@ -13,17 +13,15 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/deleter"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
-	"github.com/synnaxlabs/synnax/pkg/storage/ts"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
-	"github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
-	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -33,11 +31,10 @@ import (
 // for writing data, iterators for reading historical data, and streamers for consuming
 // real-time data.
 //
-// To create a new service, call Open with a valid ServiceConfig. The framer service
-// must be closed after used.
+// To create a new service, call OpenService with a valid ServiceConfig. Streamers
+// need Run to run.
 type Service struct {
 	relay    *relay.Relay
-	closer   io.MultiCloser
 	writer   *writer.Service
 	iterator *iterator.Service
 	deleter  *deleter.Service
@@ -50,7 +47,7 @@ type ServiceConfig struct {
 	// telemetry.
 	//
 	// [REQUIRED]
-	TS *ts.DB
+	TS *cesium.DB
 	// Instrumentation is used for logging, tracing, etc.
 	//
 	// [OPTIONAL]
@@ -73,7 +70,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	return c
 }
 
-const freeWritePipelineBuffer = 4000
+const writePipelineBuffer = 4000
 
 // OpenService opens a new service using the provided configuration(s). Fields defined
 // in each subsequent configuration override those in previous configurations. See the
@@ -81,44 +78,48 @@ const freeWritePipelineBuffer = 4000
 //
 // Returns the Service and a nil error if opened successfully, and a nil Service and
 // non-nil error if the configuration is invalid or another error occurs.
-//
-// The Service must be closed after use.
-func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
+func OpenService(cfgs ...ServiceConfig) (*Service, error) {
 	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
-	s = &Service{cfg: cfg}
-	cleanup, ok := service.NewOpener(ctx, &s.closer)
-	defer func() { err = cleanup(err) }()
+	s := &Service{cfg: cfg}
 	if s.iterator, err = iterator.NewService(iterator.ServiceConfig{
 		Instrumentation: cfg.Child("iterator"),
 		TS:              cfg.TS,
-	}); !ok(err, nil) {
+	}); err != nil {
 		return nil, err
 	}
-	freeWrites := confluence.NewStream[relay.Response](freeWritePipelineBuffer)
+	writes := confluence.NewStream[relay.Response](writePipelineBuffer)
 	if s.relay, err = relay.Open(relay.Config{
 		Instrumentation: cfg.Child("relay"),
-		TS:              cfg.TS,
-		FreeWrites:      freeWrites,
-	}); !ok(err, s.relay) {
+		Writes:          writes,
+	}); err != nil {
 		return nil, err
 	}
 	if s.writer, err = writer.NewService(writer.ServiceConfig{
 		Instrumentation: cfg.Child("writer"),
 		TS:              cfg.TS,
-		FreeWrites:      freeWrites,
-	}); !ok(err, nil) {
+		Writes:          writes,
+		RelayStopped:    s.relay.Stopped(),
+	}); err != nil {
 		return nil, err
 	}
 	if s.deleter, err = deleter.NewService(deleter.ServiceConfig{
 		TS: cfg.TS,
-	}); !ok(err, nil) {
+	}); err != nil {
 		return nil, err
 	}
 	return s, nil
 }
+
+// Run runs the relay that streamers read from until ctx ends, then stops every
+// streamer and returns. A second Run returns an error.
+func (s *Service) Run(ctx context.Context) error { return s.relay.Run(ctx) }
+
+// Close fails streamers that wait for a Run that has not started, and makes a later
+// Run fail. Close while Run runs returns an error.
+func (s *Service) Close() error { return s.relay.Close() }
 
 // OpenIterator opens a new iterator for reading historical data from channels. If the
 // returned error is nil, the iterator must be closed after use. For information on
@@ -187,6 +188,3 @@ func (s *Service) DeleteTimeRange(
 ) error {
 	return s.deleter.DeleteTimeRange(ctx, keys, tr)
 }
-
-// Close closes the Service.
-func (s *Service) Close() error { return s.closer.Close() }

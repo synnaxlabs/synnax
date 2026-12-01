@@ -10,15 +10,14 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import cast, override
+from typing import override
 
 from pydantic import BaseModel
 
 import synnax.channel.payload as channel
 from alamos import NOOP, Instrumentation
-from freighter import EOF, ExceptionPayload, Stream, WebsocketClient
+from freighter import EOF, ExceptionPayload, Stream, StreamClient
 from freighter.transport import P
-from freighter.websocket import Message
 from synnax.framer.adapter import ReadFrameAdapter
 from synnax.framer.codec import LOW_PERF_SPECIAL_CHAR, WSCodec
 from synnax.framer.frame import Frame, FramePayload
@@ -51,6 +50,7 @@ class _Request(BaseModel):
     bounds: TimeRange | None = None
     stamp: TimeStamp | None = None
     keys: list[channel.Key] | None = None
+    untimed_keys: list[channel.Key] | None = None
     chunk_size: int | None = None
     reduction: Reduction | None = None
 
@@ -73,17 +73,14 @@ class _WSIteratorCodec(WSCodec):
         if data[0] == LOW_PERF_SPECIAL_CHAR:
             return self.lower_perf_codec.decode(data[1:], pld_t)
         frame = self.codec.decode(data, offset=1)
-        return cast(
-            P,
-            Message(
-                type="data",
-                payload=_Response(
-                    variant=_ResponseVariant.DATA,
-                    command=_Command(0),
-                    ack=False,
-                    error=None,
-                    frame=frame,
-                ),
+        return pld_t(
+            type="data",
+            payload=_Response(
+                variant=_ResponseVariant.DATA,
+                command=_Command(0),
+                ack=False,
+                error=None,
+                frame=frame,
             ),
         )
 
@@ -106,16 +103,18 @@ class Iterator:
     value: Frame
     _chunk_size: int
     _reduction: Reduction | None
+    _untimed: bool
 
     def __init__(
         self,
         *,
         tr: TimeRange,
-        client: WebsocketClient,
+        client: StreamClient,
         adapter: ReadFrameAdapter,
         chunk_size: int = 100000,
         reduction: Reduction | None = None,
         instrumentation: Instrumentation = NOOP,
+        untimed: bool = False,
     ) -> None:
         self.tr = tr
         self.instrumentation = instrumentation
@@ -124,6 +123,7 @@ class Iterator:
         self._stream = client.stream("/frame/iterate", _Request, _Response)
         self._chunk_size = chunk_size
         self._reduction = reduction
+        self._untimed = untimed
         self._open()
 
     def _open(self) -> None:
@@ -138,6 +138,7 @@ class Iterator:
                 command=_Command.OPEN,
                 bounds=self.tr,
                 keys=self._adapter.keys,
+                untimed_keys=self._adapter.keys if self._untimed else None,
                 chunk_size=self._chunk_size,
                 reduction=self._reduction,
             )
@@ -245,7 +246,7 @@ class Iterator:
     def __enter__(self) -> Iterator:
         return self
 
-    def __exit__(self, exc_type: object, exc_value: object, traceback: object) -> None:
+    def __exit__(self, *_: object) -> None:
         self.close()
 
     def _exec(self, req: _Request) -> bool:

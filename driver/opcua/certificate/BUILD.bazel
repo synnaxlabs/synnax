@@ -24,15 +24,42 @@ cc_library(
     deps = [
         "//driver/opcua/errors",
         "//vendor/open62541",
-        "//x/cpp/date",
-        "//x/cpp/defer",
         "//x/cpp/errors",
         "//x/cpp/fs",
+        "//x/cpp/fs:file",
         "//x/cpp/json",
         "//x/cpp/telem",
         "//x/cpp/uuid",
+        "//x/cpp/x509",
         "@abseil-cpp//absl/log",
-        "@mbedtls",
+    ],
+)
+
+cc_library(
+    name = "records",
+    srcs = ["records.cpp"],
+    hdrs = ["records.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":certificate",
+        "//client/cpp:synnax",
+        "//x/cpp/errors",
+        "//x/cpp/x509",
+    ],
+)
+
+cc_test(
+    name = "records_test",
+    srcs = ["records_test.cpp"],
+    tags = ["requires-core"],
+    deps = [
+        ":certificate",
+        ":records",
+        "//client/cpp:synnax",
+        "//client/cpp/testutil",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
     ],
 )
 

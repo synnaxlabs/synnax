@@ -14,7 +14,6 @@ import (
 	"sync/atomic"
 
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/cesium/internal/alignment"
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/control"
 	"github.com/synnaxlabs/cesium/internal/meta"
@@ -54,7 +53,7 @@ type DB struct {
 	controller       *control.Controller[*controlResource]
 	wrapError        func(error) error
 	closed           *atomic.Bool
-	leadingAlignment *alignment.Counter
+	leadingAlignment *telem.AlignmentCounter
 	openWriters      *atomic.Int32
 	cfg              Config
 }
@@ -70,9 +69,11 @@ var (
 type Config struct {
 	alamos.Instrumentation
 	// MetaCodec is used to encode and decode the channel metadata.
+	//
 	// [REQUIRED]
 	MetaCodec encoding.Codec
 	// FS is the filesystem that the DB will use to store metadata about the channel.
+	//
 	// [REQUIRED]
 	FS fs.FS
 	// Channel that the database will operate on. This only needs to be set when
@@ -81,10 +82,7 @@ type Config struct {
 	Channel channel.Channel
 }
 
-var (
-	_             config.Config[Config] = Config{}
-	defaultConfig                       = Config{}
-)
+var _ config.Config[Config] = Config{}
 
 // Validate implements config.Config.
 func (cfg Config) Validate() error {
@@ -106,7 +104,7 @@ func (cfg Config) Override(other Config) Config {
 }
 
 func Open(ctx context.Context, configs ...Config) (*DB, error) {
-	cfg, err := config.New(defaultConfig, configs...)
+	cfg, err := config.New(Config{}, configs...)
 	if err != nil {
 		return nil, err
 	}
@@ -130,7 +128,7 @@ func Open(ctx context.Context, configs ...Config) (*DB, error) {
 		controller:       c,
 		wrapError:        wrapError,
 		closed:           &atomic.Bool{},
-		leadingAlignment: alignment.NewCounter(alignment.ZeroLeading),
+		leadingAlignment: telem.NewAlignmentCounter(telem.LeadingDomain),
 		openWriters:      &atomic.Int32{},
 	}
 	return db, nil

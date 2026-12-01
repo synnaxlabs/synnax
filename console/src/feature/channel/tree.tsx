@@ -10,6 +10,7 @@
 import "@/feature/channel/tree.css";
 
 import { channel, isCalculated, query, status, type Synnax } from "@synnaxlabs/client";
+import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
@@ -24,7 +25,7 @@ import {
 } from "@synnaxlabs/pluto";
 import { id } from "@synnaxlabs/x";
 
-import { useOpen } from "@/feature/channel/useOpen";
+import { Open } from "@/feature/channel/open";
 import { Channel } from "@/platform/channel";
 import { ContextMenu } from "@/platform/context-menu";
 import { Core } from "@/platform/core";
@@ -35,13 +36,30 @@ import { Tree } from "@/platform/tree";
 
 const haulItems: Tree.HaulItems = ({ name, id: { key } }, client) => {
   const ch = client.channels.watch(Number(key)).getCached();
-  if (!query.isLive(ch) || !ch.internal) return [PChannel.createHaulItem(Number(key))];
+  if (!query.isLive(ch) || !ch.builtIn) return [PChannel.createHaulItem(Number(key))];
   return [
     PSchematic.createHaulItem({
       key: id.create(),
       config: { variant: "value", label: { label: name }, channel: Number(key) },
     }),
   ];
+};
+
+const FACTS = ["Channel"];
+
+const haulPreview: Tree.HaulPreview = ({ resource, client, count }) => {
+  const ch = client.channels.watch(Number(resource.id.key)).getCached();
+  if (!query.isLive(ch))
+    return (
+      <Haul.Preview
+        icon={<Icon.Channel />}
+        name={resource.name}
+        facts={FACTS}
+        count={count}
+      />
+    );
+  const index = PChannel.getCachedIndex(client, ch.payload);
+  return <PChannel.HaulPreview channel={ch.payload} index={index} count={count} />;
 };
 
 const useDelete = Tree.createUseDelete({
@@ -94,7 +112,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   const firstChannel = channels.find(({ key }) => key === channelKeys[0]);
   const isCalc =
     singleResource && firstChannel != null && isCalculated(firstChannel.payload);
-  const renamable = firstChannel?.internal !== true;
+  const renamable = firstChannel?.builtIn !== true;
 
   return (
     <ContextMenu.Menu>
@@ -152,7 +170,7 @@ const Content = ({ resource, icon: _, ...rest }: Tree.ContentProps) => {
         overflow="fade"
         className={CSS.BE("channel-tree-item", "name")}
         grow
-        disabled={kind?.internal === true}
+        disabled={kind?.builtIn === true}
         onChange
         highlight={highlight}
       />
@@ -189,7 +207,7 @@ export const listTreeRoot = (client: Synnax): Tree.Source[] => [
   ),
   Tree.createSource(
     client.channels,
-    { where: { grouped: false, internal: { eq: false } } },
+    { where: { grouped: false, builtIn: { eq: false } } },
     toResource,
   ),
 ];
@@ -197,8 +215,10 @@ export const listTreeRoot = (client: Synnax): Tree.Source[] => [
 const TreeItem = Tree.createItem({
   linkable: true,
   icon: <Icon.Channel />,
-  useOnSelect: useOpen,
+  typeName: "Channel",
+  useOnSelect: Open.use,
   haulItems,
+  haulPreview,
   Content,
   ContextMenu: TreeContextMenu,
 });

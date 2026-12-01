@@ -11,7 +11,7 @@ import asyncio
 import threading
 import time
 from collections.abc import Iterator
-from typing import override
+from typing import Literal, override
 from uuid import uuid4
 
 import pytest
@@ -79,7 +79,7 @@ def unary_client(endpoint: URL) -> HTTPClient:
 
 
 @pytest.fixture
-def errorless_close_endpoint() -> Iterator[URL]:
+def errorless_close_endpoint(host: str) -> Iterator[URL]:
     """Serves a stream that acks the open, then closes without an error."""
     codec = JSONCodec()
 
@@ -89,10 +89,10 @@ def errorless_close_endpoint() -> Iterator[URL]:
         for _ in ws:
             pass
 
-    with serve(handler, "localhost", 0) as server:
+    with serve(handler, host, 0) as server:
         thread = threading.Thread(target=server.serve_forever)
         thread.start()
-        yield URL(host="localhost", port=server.socket.getsockname()[1])
+        yield URL(host=host, port=server.socket.getsockname()[1])
         server.shutdown()
         thread.join()
 
@@ -127,7 +127,7 @@ class TestServerCloseWithoutError:
 
 
 @pytest.fixture
-def server_close_endpoint() -> Iterator[tuple[URL, threading.Event]]:
+def server_close_endpoint(host: str) -> Iterator[tuple[URL, threading.Event]]:
     """Serves a stream that acks the open, then closes the connection. Sets the event
     once the close handshake completes."""
     codec = JSONCodec()
@@ -138,10 +138,10 @@ def server_close_endpoint() -> Iterator[tuple[URL, threading.Event]]:
         ws.close()
         closed.set()
 
-    with serve(handler, "localhost", 0) as server:
+    with serve(handler, host, 0) as server:
         thread = threading.Thread(target=server.serve_forever)
         thread.start()
-        yield URL(host="localhost", port=server.socket.getsockname()[1]), closed
+        yield URL(host=host, port=server.socket.getsockname()[1]), closed
         server.shutdown()
         thread.join()
 
@@ -176,7 +176,7 @@ class TestAsyncServerCloseConnection:
 
 
 @pytest.fixture
-def failed_open_endpoint() -> Iterator[tuple[URL, threading.Event]]:
+def failed_open_endpoint(host: str) -> Iterator[tuple[URL, threading.Event]]:
     """Serves a stream that answers the open with a data message instead of an ack.
     Sets the event once the client closes the connection."""
     codec = JSONCodec()
@@ -188,10 +188,10 @@ def failed_open_endpoint() -> Iterator[tuple[URL, threading.Event]]:
             pass
         closed.set()
 
-    with serve(handler, "localhost", 0) as server:
+    with serve(handler, host, 0) as server:
         thread = threading.Thread(target=server.serve_forever)
         thread.start()
-        yield URL(host="localhost", port=server.socket.getsockname()[1]), closed
+        yield URL(host=host, port=server.socket.getsockname()[1]), closed
         server.shutdown()
         thread.join()
 
@@ -246,9 +246,111 @@ class TestWithCodec:
             client.stream("/", Empty, Empty)
 
 
+_PART_SIZE = 64
+_LONG = "x" * 1000
+
+
+@pytest.fixture
+def parts_endpoint(host: str) -> Iterator[tuple[URL, threading.Event]]:
+    """Serves a stream that sends a message in parts, then a whole message. The
+    server sends the first part marker, then waits for the event before the rest."""
+    codec = JSONCodec()
+    resume = threading.Event()
+
+    def encode(type_: Literal["data", "open"], id_: int, message: str) -> bytes:
+        msg = Message(id=id_, message=message)
+        return codec.encode(WebsocketMessage[Message](type=type_, payload=msg))
+
+    def handler(ws: ServerConnection) -> None:
+        ws.send(encode("open", 0, ""))
+        encoded = encode("data", 1, _LONG)
+        for start in range(0, len(encoded), _PART_SIZE):
+            end = start + _PART_SIZE
+            if end < len(encoded):
+                ws.send('{"type":"part"}')
+            resume.wait(5)
+            ws.send(encoded[start:end])
+        ws.send(encode("data", 2, "done"))
+        for _ in ws:
+            pass
+
+    with serve(handler, host, 0) as server:
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        yield URL(host=host, port=server.socket.getsockname()[1]), resume
+        resume.set()
+        server.shutdown()
+        thread.join()
+
+
+class TestParts:
+    @pytest.mark.asyncio
+    async def test_async(self, parts_endpoint: tuple[URL, threading.Event]) -> None:
+        """Should join the parts of a message."""
+        url, resume = parts_endpoint
+        resume.set()
+        client = AsyncWebsocketClient(
+            encoder=JSONCodec(), registry=create_registry(), base_url=url
+        )
+        stream = await client.stream("/", Message, Message)
+        assert await stream.receive() == Message(id=1, message=_LONG)
+        assert await stream.receive() == Message(id=2, message="done")
+        await stream.close()
+
+    @pytest.mark.asyncio
+    async def test_async_canceled(
+        self, parts_endpoint: tuple[URL, threading.Event]
+    ) -> None:
+        """Should keep the parts of a message across a canceled receive."""
+        url, resume = parts_endpoint
+        client = AsyncWebsocketClient(
+            encoder=JSONCodec(), registry=create_registry(), base_url=url
+        )
+        stream = await client.stream("/", Message, Message)
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(stream.receive(), 0.1)
+        resume.set()
+        assert await stream.receive() == Message(id=1, message=_LONG)
+        assert await stream.receive() == Message(id=2, message="done")
+        await stream.close()
+
+    def test_sync(self, parts_endpoint: tuple[URL, threading.Event]) -> None:
+        """Should join the parts of a message."""
+        url, resume = parts_endpoint
+        resume.set()
+        client = WebsocketClient(
+            encoder=JSONCodec(), registry=create_registry(), base_url=url
+        )
+        stream = client.stream("/", Message, Message)
+        assert stream.receive(timeout=5) == Message(id=1, message=_LONG)
+        assert stream.receive() == Message(id=2, message="done")
+        stream.close()
+
+    def test_sync_timeout(self, parts_endpoint: tuple[URL, threading.Event]) -> None:
+        """Should keep the parts of a message across a receive that times out."""
+        url, resume = parts_endpoint
+        client = WebsocketClient(
+            encoder=JSONCodec(), registry=create_registry(), base_url=url
+        )
+        stream = client.stream("/", Message, Message)
+        with pytest.raises(TimeoutError):
+            stream.receive(timeout=0.1)
+        resume.set()
+        assert stream.receive(timeout=5) == Message(id=1, message=_LONG)
+        assert stream.receive() == Message(id=2, message="done")
+        stream.close()
+
+
 @pytest.mark.ws
 @pytest.mark.asyncio
 class TestAsyncWebsocket:
+    async def test_close(self, async_client: AsyncWebsocketClient) -> None:
+        """Should close the connection without waiting for the server."""
+        stream = await async_client.stream("/echo", Message, Message)
+        await stream.close()
+        with pytest.raises(freighter.EOF):
+            await stream.send(Message(id=1, message="hello"))
+
     async def test_basic_exchange(self, async_client: AsyncWebsocketClient) -> None:
         """Should exchange ten echo messages that increment the ID."""
         stream = await async_client.stream("/echo", Message, Message)
@@ -338,6 +440,13 @@ class TestAsyncWebsocket:
 
 @pytest.mark.ws
 class TestSyncWebsocket:
+    def test_close(self, sync_client: WebsocketClient) -> None:
+        """Should close the connection without waiting for the server."""
+        stream = sync_client.stream("/echo", Message, Message)
+        stream.close()
+        with pytest.raises(freighter.EOF):
+            stream.send(Message(id=1, message="hello"))
+
     def test_basic_exchange(self, sync_client: WebsocketClient) -> None:
         stream = sync_client.stream("/echo", Message, Message)
         for i in range(10):

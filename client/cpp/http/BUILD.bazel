@@ -19,7 +19,9 @@ cc_library(
     deps = [
         "//client/cpp/channel",
         "//client/cpp/device",
+        "//client/cpp/icd",
         "//client/cpp/task",
+        "//x/cpp/http",
         "//x/cpp/json",
         "//x/cpp/payload",
         "//x/cpp/telem",

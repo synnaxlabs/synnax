@@ -15,7 +15,6 @@ import (
 	"uuid"
 
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/cesium/internal/alignment"
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/control"
 	"github.com/synnaxlabs/cesium/internal/domain"
@@ -32,12 +31,14 @@ import (
 type WriterConfig struct {
 	// Persist denotes whether the writer writes its data to FS. If Persist is off, no
 	// data is written.
+	//
 	// [OPTIONAL] - Defaults to true
 	Persist *bool
 	// Bounded limits the writer's control region to the time it has committed, so that
 	// it can write behind another writer. The writer fails to open when another writer
 	// holds its start, and a commit fails when it reaches another region. A bounded
 	// region reports no control transfers.
+	//
 	// [OPTIONAL] - Defaults to false
 	Bounded *bool
 	// EnableAutoCommit denotes whether each write is committed.
@@ -46,43 +47,44 @@ type WriterConfig struct {
 	EnableAutoCommit *bool
 	// ErrOnUnauthorizedOpen controls whether the writer will return an error on open
 	// when attempting to write to a channel that is does not have authority over.
+	//
 	// [OPTIONAL] - Defaults to false
 	ErrOnUnauthorizedOpen *bool
 	// Subject is the control subject held by the writer.
+	//
 	// [REQUIRED]
 	Subject xcontrol.Subject
 	// Start marks the start of the writer's control region and, unless
 	// Writer.SetDomainStart sets another, of the domain it writes. A zero Start means
 	// the time the writer opens. A non-zero Start fails the open when stored data holds
 	// it.
+	//
 	// [OPTIONAL]
 	Start telem.TimeStamp
 	// End is an optional parameter that marks the ending bound of the domain. Defining
 	// this parameter will allow the writer to write data to the domain without needing
 	// to validate each call to Commit. If this parameter is not defined, Commit must be
 	// called with a strictly increasing timestamp.
+	//
 	// [OPTIONAL]
 	End telem.TimeStamp
 	// AutoIndexPersistInterval is the frequency at which the changes to index are
 	// persisted to the disk.
+	//
 	// [OPTIONAL] - Defaults to 1s.
 	AutoIndexPersistInterval telem.TimeSpan
 	// Authority is the control authority held by the writer: higher authority entities
 	// have priority access to the region.
+	//
 	// [OPTIONAL]
 	Authority xcontrol.Authority
 }
 
 var (
-	_                   config.Config[WriterConfig] = WriterConfig{}
-	defaultWriterConfig                             = WriterConfig{
-		Persist:                  new(true),
-		Bounded:                  new(false),
-		EnableAutoCommit:         new(true),
-		AutoIndexPersistInterval: 1 * telem.Second,
-		ErrOnUnauthorizedOpen:    new(false),
-	}
-	ErrWriterClosed = resource.NewClosedError("unary.writer")
+	_               config.Config[WriterConfig] = WriterConfig{}
+	ErrWriterClosed                             = resource.NewClosedError(
+		"unary.writer",
+	)
 )
 
 // Validate implements config.Config.
@@ -160,11 +162,14 @@ type controlledWriter struct {
 	// and the current domain start remain consistent across owners. Reset on rollover
 	// via the domain.Writer's OnRollover hook.
 	tracker *offsetTracker
+	// highWaterMark is the last index timestamp that any owner persisted. Only valid
+	// for index channels.
+	highWaterMark telem.TimeStamp
 	// sessionStart is the start of the resource's first domain since it last ended one.
 	// Commits that resolve their end from the session sample count anchor on it.
 	sessionStart telem.TimeStamp
 	// alignments reserves the alignment domain of each domain after the first.
-	alignments *alignment.Counter
+	alignments *telem.AlignmentCounter
 }
 
 var _ control.Resource = &controlledWriter{}
@@ -220,10 +225,6 @@ type Writer struct {
 	// domainStart is where the domain starts if this writer persists its first
 	// sample. Defaults to cfg.Start, or to the open time when cfg.Start is zero.
 	domainStart telem.TimeStamp
-	// highWaterMark is a hot-path optimization when writing to an index channel. We can
-	// avoid unnecessary index lookups by keeping track of the highest timestamp
-	// written. Only valid when Channel.IsIndex is true.
-	highWaterMark telem.TimeStamp
 	// closed stores whether the writer is closed. Operations like Write and Commit do
 	// not succeed on closed writers.
 	closed bool
@@ -234,10 +235,18 @@ func (db *DB) OpenWriter(ctx context.Context, cfgs ...WriterConfig) (
 	transfer control.Transfer,
 	err error,
 ) {
+	db.pending.Add(1)
+	defer db.pending.Add(-1)
 	if db.closed.Load() {
 		return nil, transfer, db.wrapError(ErrDBClosed)
 	}
-	cfg, err := config.New(defaultWriterConfig, cfgs...)
+	cfg, err := config.New(WriterConfig{
+		Persist:                  new(true),
+		Bounded:                  new(false),
+		EnableAutoCommit:         new(true),
+		AutoIndexPersistInterval: 1 * telem.Second,
+		ErrOnUnauthorizedOpen:    new(false),
+	}, cfgs...)
 	if err != nil {
 		return nil, transfer, err
 	}
@@ -273,9 +282,10 @@ func (db *DB) OpenWriter(ctx context.Context, cfgs ...WriterConfig) (
 				cw.storeAlignment(a)
 				domainCfg := cfg.domain()
 				domainCfg.OnRollover = cw.tracker.rollover
-				dw, err := db.domain.OpenWriter(ctx, domainCfg)
-				cw.Writer = dw
-				return cw, err
+				if cw.Writer, err = db.domain.OpenWriter(ctx, domainCfg); err != nil {
+					return nil, err
+				}
+				return cw, nil
 			},
 		},
 	); err != nil {
@@ -294,7 +304,7 @@ func Write(
 	w, _, err := db.OpenWriter(ctx, WriterConfig{
 		Start:     start,
 		Authority: xcontrol.AuthorityAbsolute,
-		Subject:   xcontrol.Subject{Key: uuid.New().String()},
+		Subject:   xcontrol.Subject{Key: uuid.New().String(), Name: "write"},
 	})
 	if err != nil {
 		return db.wrapError(err)
@@ -341,6 +351,13 @@ func (w *Writer) write(
 		return 0, w.wrapError(err)
 	}
 	err := w.control.Authorize(func(dw *controlledWriter) error {
+		mark := dw.highWaterMark
+		if w.Channel.IsIndex && *w.cfg.Persist {
+			var err error
+			if mark, err = checkOrder(mark, series); err != nil {
+				return err
+			}
+		}
 		if *w.cfg.Persist && dw.Len() == 0 {
 			// Move first, so that no delete can reach the domain setStart checks.
 			if err := w.control.MoveStart(w.domainStart); err != nil {
@@ -349,9 +366,6 @@ func (w *Writer) write(
 			if err := dw.setStart(w.domainStart); err != nil {
 				return err
 			}
-		}
-		if w.Channel.IsIndex {
-			w.updateHwm(series)
 		}
 		if derive {
 			// The tracker is only fed when persisting, so in stream-only mode the
@@ -369,13 +383,15 @@ func (w *Writer) write(
 		// resolving its alignment against this one reserves the slot after this write
 		// instead of colliding with it.
 		dw.storeAlignment(a.AddSamples(uint32(series.Len())))
-		if !*w.cfg.Persist {
-			return nil
+		if *w.cfg.Persist {
+			baseOffset := uint32(dw.tracker.domainBytes)
+			dw.tracker.record(series.Data, baseOffset)
+			if _, err := dw.Write(series.Data); err != nil {
+				return err
+			}
+			dw.highWaterMark = mark
 		}
-		baseOffset := uint32(dw.tracker.domainBytes)
-		dw.tracker.record(series.Data, baseOffset)
-		_, err := dw.Write(series.Data)
-		return err
+		return nil
 	})
 	if err != nil {
 		return 0, w.wrapError(err)
@@ -414,10 +430,32 @@ func (w *Writer) visible(t control.Transfer) control.Transfer {
 	return t
 }
 
-func (w *Writer) updateHwm(series telem.Series) {
-	if series.Len() != 0 {
-		w.highWaterMark = series.ValueAt[telem.TimeStamp](-1)
+// checkOrder returns the last timestamp in series, or mark if series is empty. It
+// returns a validation error if a timestamp is before mark or before the one that
+// precedes it.
+func checkOrder(mark telem.TimeStamp, series telem.Series) (telem.TimeStamp, error) {
+	for i, ts := range series.Unmarshal[telem.TimeStamp]() {
+		if ts < mark {
+			return 0, errors.Wrapf(
+				validate.ErrValidation,
+				"index out of order: timestamp %s at sample %d must not be before %s",
+				ts,
+				i,
+				mark,
+			)
+		}
+		mark = ts
 	}
+	return mark, nil
+}
+
+// Persist writes the index of the channel's domains to disk, so that a reopen of the DB
+// sees every commit made before the call. It needs no control of the channel.
+func (w *Writer) Persist() error {
+	if w.closed {
+		return w.wrapError(ErrWriterClosed)
+	}
+	return w.wrapError(w.control.PeekResource().Persist())
 }
 
 // Commit commits the written series to the database.
@@ -425,35 +463,36 @@ func (w *Writer) Commit(ctx context.Context) (telem.TimeStamp, error) {
 	if w.closed {
 		return 0, w.wrapError(ErrWriterClosed)
 	}
-
-	if w.Channel.IsIndex {
-		ts, err := w.commitWithEnd(ctx, w.highWaterMark+1)
-		if err != nil {
-			return 0, w.wrapError(err)
-		}
-		return ts, nil
-	}
-	ts, err := w.commitWithEnd(ctx, telem.TimeStamp(0))
+	ts, err := w.commitWithEnd(ctx, telem.TimeStamp(0), nil)
 	if err != nil {
 		return 0, w.wrapError(err)
 	}
 	return ts, nil
 }
 
-func (w *Writer) CommitWithEnd(ctx context.Context, end telem.TimeStamp) (err error) {
+// CommitWithEnd commits the written series with end as the end of the domain. When g is
+// not nil, readers see the commit only once g publishes.
+func (w *Writer) CommitWithEnd(
+	ctx context.Context,
+	end telem.TimeStamp,
+	g *domain.Group,
+) (err error) {
 	if w.closed {
 		return w.wrapError(ErrWriterClosed)
 	}
-	_, err = w.commitWithEnd(ctx, end)
+	_, err = w.commitWithEnd(ctx, end, g)
 	return w.wrapError(err)
 }
 
 func (w *Writer) commitWithEnd(
 	ctx context.Context,
 	end telem.TimeStamp,
+	g *domain.Group,
 ) (telem.TimeStamp, error) {
 	err := w.control.Authorize(func(dw *controlledWriter) error {
-		if end.IsZero() {
+		if end.IsZero() && w.Channel.IsIndex {
+			end = dw.highWaterMark + 1
+		} else if end.IsZero() {
 			// Subtract 1 because we want the timestamp of the last written sample.
 			// Anchor on the session start with the cumulative session sample count,
 			// since after a rollover the per-domain start is "previous commit end +
@@ -478,7 +517,7 @@ func (w *Writer) commitWithEnd(
 				return err
 			}
 		}
-		if err := dw.Commit(ctx, end); err != nil {
+		if err := dw.Commit(ctx, end, g); err != nil {
 			return err
 		}
 		dw.tracker.publish(end)

@@ -7,29 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type panel,
-  type project,
-  type resource,
-  type Synnax,
-} from "@synnaxlabs/client";
+import type { panel, project, resource, Synnax } from "@synnaxlabs/client";
 import { createPanelProject } from "@synnaxlabs/client/testutil";
 import { Panel as PPanel } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { renderHook, waitFor } from "@testing-library/react";
-import {
-  type FC,
-  type PropsWithChildren,
-  type ReactElement,
-  type ReactNode,
-} from "react";
+import type { FC, PropsWithChildren, ReactElement, ReactNode } from "react";
 
 import { Session } from "@/session";
 import {
   createConsoleWrapper,
+  type CreateConsoleWrapperParams,
   getBySelector,
   type TestStore,
-  uniqueName,
 } from "@/testutil";
 
 /** The rendered mosaic leaf: the drop target for both tabs and OS files. */
@@ -74,7 +65,10 @@ export const createResourceTab = async (
   return { panelKey, tabKey };
 };
 
-export interface PanelWrapperParams {
+export interface PanelWrapperParams extends Pick<
+  CreateConsoleWrapperParams,
+  "skipPermissionLoad"
+> {
   client: Synnax;
   store?: TestStore;
   panelKey?: panel.Key;
@@ -84,8 +78,8 @@ export interface PanelWrapperParams {
 }
 
 /**
- * Builds a console wrapper nested in the Panel (and optional Tab) scope, with a project
- * selected so panel creation can parent to it. The flux store is shared across every
+ * Builds a Console wrapper nested in the Panel (and optional Tab) scope, with a project
+ * selected so panel creation can parent to it. The Flux store is shared across every
  * mount of the returned wrapper, so callers prime a panel into the cache with
  * {@link primePanel} before rendering scope-reading components.
  */
@@ -95,6 +89,7 @@ export const createPanelWrapper = async ({
   panelKey,
   tabKey,
   project,
+  skipPermissionLoad,
 }: PanelWrapperParams): Promise<{
   wrapper: FC<PropsWithChildren>;
   store: TestStore;
@@ -102,6 +97,7 @@ export const createPanelWrapper = async ({
   const { wrapper: Console, store: resolvedStore } = await createConsoleWrapper({
     client,
     store,
+    skipPermissionLoad,
   });
   const projectKey =
     project ?? (await client.projects.create({ name: uniqueName("project") })).key;
@@ -131,7 +127,7 @@ export const createPanelWrapper = async ({
 };
 
 /**
- * Retrieves the panel into the shared flux cache through the production query path, so
+ * Retrieves the panel into the shared Flux cache through the production query path, so
  * scope-reading selectors resolve it without a cache miss on their first render. The
  * cached document outlives the prime mount, so callers may unmount and render the unit
  * under test in a fresh mount of the same wrapper.

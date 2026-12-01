@@ -7,19 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type schematic } from "@synnaxlabs/client";
+import type { schematic } from "@synnaxlabs/client";
 import { Form as Base } from "@synnaxlabs/lyra/form";
-import { type Input } from "@synnaxlabs/lyra/input";
+import type { Input } from "@synnaxlabs/lyra/input";
 import { deep } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import { Form } from "@/schematic/node/common/form";
 
 const path = deep.path<schematic.LineNodeConfig>();
 
-const WIDTH_INPUT_PROPS: Partial<Input.NumericProps> = {
+const STROKE_WIDTH_INPUT_PROPS: Partial<Input.NumericProps> = {
   ...Form.STROKE_WIDTH_INPUT_PROPS,
-  bounds: { lower: 1, upper: 21 },
+  bounds: { lower: 1, upper: 20 },
 };
 
 export const LineForm = (): ReactElement => (
@@ -30,7 +30,7 @@ export const LineForm = (): ReactElement => (
         path={path.strokeWidth}
         label="Stroke width"
         padHelpText={false}
-        inputProps={WIDTH_INPUT_PROPS}
+        inputProps={STROKE_WIDTH_INPUT_PROPS}
       />
     </Base.Section>
   </Base.Sections>

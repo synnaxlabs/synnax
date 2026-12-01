@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -308,20 +309,23 @@ var _ = Describe("Channel", Ordered, func() {
 							db.OpenWriter(
 								ctx,
 								cesium.WriterConfig{
-									Start:    0,
-									Channels: []cesium.ChannelKey{key},
+									Start:          0,
+									Channels:       []cesium.ChannelKey{key},
+									ControlSubject: testSubject,
 								},
 							),
 						)
 						series1 := telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14)
 						MustSucceed(
 							w.Write(
+								ctx,
 								telem.MultiFrame(
 									[]cesium.ChannelKey{key},
 									[]telem.Series{series1},
 								),
 							),
 						)
+						MustSucceed(w.Commit(ctx))
 
 						Expect(
 							db.RenameChannels(
@@ -332,12 +336,14 @@ var _ = Describe("Channel", Ordered, func() {
 						series2 := telem.NewSeriesSecondsTSV(20, 21, 22)
 						MustSucceed(
 							w.Write(
+								ctx,
 								telem.MultiFrame(
 									[]cesium.ChannelKey{key},
 									[]telem.Series{series2},
 								),
 							),
 						)
+						MustSucceed(w.Commit(ctx))
 						Expect(w.Close()).To(Succeed())
 
 						ch := MustSucceed(db.RetrieveChannel(ctx, key))
@@ -346,7 +352,7 @@ var _ = Describe("Channel", Ordered, func() {
 						Expect(f.Count()).To(Equal(1))
 						Expect(
 							f.SeriesAt(0),
-						).To(telem.MatchWrittenSeries(telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 20, 21, 22)))
+						).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 20, 21, 22)))
 
 						var (
 							subFS = MustSucceed(fs.Sub(strconv.Itoa(int(key))))

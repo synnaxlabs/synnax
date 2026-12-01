@@ -16,9 +16,7 @@ import (
 )
 
 var _ = Describe("Transient", func() {
-	It("Should mark members reachable only through omitted fields", func(
-		ctx SpecContext,
-	) {
+	It("Should mark members reachable only through omitted fields", func() {
 		r := resolverFor(map[string]string{
 			"schemas/synnax/versions/task/v0.oracle": `
 Task struct {
@@ -62,16 +60,40 @@ Span int64
 Ref = A
 `,
 		})
-		f := MustSucceed(r.File(ctx, "schemas/synnax/task", 0))
+		f := MustSucceed(r.File("schemas/synnax/task", 0))
 		transient := f.Transient()
 		Expect(transient.Slice()).To(ConsistOf(
 			"Details", "State", "Payload", "A", "B", "Span", "Ref",
 		))
 	})
 
-	It("Should report nothing for a file without marshal declarations", func(
-		ctx SpecContext,
-	) {
+	It("Should mark the superset of a transient subset transient", func() {
+		r := resolverFor(map[string]string{
+			"schemas/synnax/versions/task/v0.oracle": `
+Task struct {
+	key uuid @key
+	status Kept {
+		@go marshal omit
+	}
+
+	@go marshal
+}
+
+State enum {
+	ok = "ok"
+	failed = "failed"
+}
+
+Kept enum of State {
+	ok
+}
+`,
+		})
+		f := MustSucceed(r.File("schemas/synnax/task", 0))
+		Expect(f.Transient().Slice()).To(ConsistOf("Kept", "State"))
+	})
+
+	It("Should report nothing for a file without marshal declarations", func() {
 		r := resolverFor(map[string]string{
 			"schemas/synnax/versions/task/v0.oracle": `
 Task struct {
@@ -86,13 +108,11 @@ Details struct {
 }
 `,
 		})
-		f := MustSucceed(r.File(ctx, "schemas/synnax/task", 0))
+		f := MustSucceed(r.File("schemas/synnax/task", 0))
 		Expect(f.Transient()).To(BeEmpty())
 	})
 
-	It("Should keep members reachable through a persisted path stored", func(
-		ctx SpecContext,
-	) {
+	It("Should keep members reachable through a persisted path stored", func() {
 		r := resolverFor(map[string]string{
 			"schemas/synnax/versions/task/v0.oracle": `
 Task struct {
@@ -110,7 +130,32 @@ Details struct {
 }
 `,
 		})
-		f := MustSucceed(r.File(ctx, "schemas/synnax/task", 0))
+		f := MustSucceed(r.File("schemas/synnax/task", 0))
 		Expect(f.Transient()).To(BeEmpty())
+	})
+
+	It("Should not resolve a dependency that shares the resource name locally", func() {
+		r := resolverFor(map[string]string{
+			"schemas/x/versions/task/v0.oracle": "Details struct {\n\tcode int64\n}\n",
+			"schemas/synnax/versions/task/v0.oracle": `
+import "schemas/x/versions/task/v0"
+
+Task struct {
+	key uuid @key
+	stored task.Details
+	cached Details {
+		@go marshal omit
+	}
+
+	@go marshal
+}
+
+Details struct {
+	running bool
+}
+`,
+		})
+		f := MustSucceed(r.File("schemas/synnax/task", 0))
+		Expect(f.Transient().Slice()).To(ConsistOf("Details"))
 	})
 })

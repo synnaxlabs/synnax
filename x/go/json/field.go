@@ -13,11 +13,14 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json/jsontext"
+	"fmt"
 	"math"
 	"strconv"
 	"uuid"
 
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/payload"
+	xstrconv "github.com/synnaxlabs/x/strconv"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -34,9 +37,9 @@ const (
 	Boolean
 )
 
-// ParseType parses the config form of a Type: "number", "string", or "boolean". It
+// parseType parses the config form of a Type: "number", "string", or "boolean". It
 // returns an error wrapping validate.ErrValidation for any other text.
-func ParseType(text string) (Type, error) {
+func parseType(text string) (Type, error) {
 	switch text {
 	case "number":
 		return Number, nil
@@ -59,8 +62,10 @@ func (t Type) String() string {
 		return "string"
 	case Boolean:
 		return "boolean"
+	case Number:
+		return "number"
 	}
-	return "number"
+	panic(fmt.Sprintf("json: invalid type %d", t))
 }
 
 // MarshalText implements encoding.TextMarshaler.
@@ -68,7 +73,7 @@ func (t Type) MarshalText() ([]byte, error) { return []byte(t.String()), nil }
 
 // UnmarshalText implements encoding.TextUnmarshaler.
 func (t *Type) UnmarshalText(text []byte) (err error) {
-	*t, err = ParseType(string(text))
+	*t, err = parseType(string(text))
 	return err
 }
 
@@ -130,8 +135,9 @@ func encodeEnum(en Enum, dt telem.DataType) ([]byte, error) {
 type Field struct {
 	// DataType is the data type of the samples.
 	DataType telem.DataType
-	// TimeFormat encodes timestamp samples.
-	TimeFormat TimeFormat
+	// TimeFormat encodes timestamp samples. A Decoder and an Encoder of a timestamp
+	// data type need one.
+	TimeFormat payload.TimeFormat
 	// Type is the JSON type an Encoder writes a sample as. Timestamp samples take
 	// TimeFormat instead.
 	Type Type
@@ -140,6 +146,9 @@ type Field struct {
 	// entry that matches it, whatever the Type. Floats match by value, and a NaN entry
 	// matches any NaN.
 	Enums []Enum
+	// Range is an optional integer data type. When set, a Decoder rejects a JSON number
+	// that Range does not hold exactly, such as 1.5 or -1 for Uint64T.
+	Range *telem.DataType
 }
 
 // variablePrefix is the size of the length prefix of a variable-density sample.
@@ -155,15 +164,17 @@ var rejectDuplicateNames = []jsontext.Options{jsontext.AllowDuplicateNames(false
 // Decoder converts the JSON values of a Field into samples without allocating. It is
 // not safe for concurrent use.
 type Decoder struct {
-	field Field
-	enums []Enum
+	field      Field
+	timeFormat timeFormat
+	enums      []Enum
 	// text is scratch space for a string that is not stored as text.
 	text []byte
 }
 
 // NewDecoder returns a Decoder for f. It returns an error wrapping
-// validate.ErrValidation when no JSON value converts to f.DataType, or an enum value
-// does not convert to it.
+// validate.ErrValidation when no JSON value converts to f.DataType, an enum value does
+// not convert to it, f.Range is not an integer data type, or a timestamp f has no
+// valid TimeFormat.
 func NewDecoder(f Field) (*Decoder, error) {
 	switch dt := f.DataType; {
 	case dt == telem.TimestampT, dt == telem.StringT, dt == telem.JSONT,
@@ -173,23 +184,38 @@ func NewDecoder(f Field) (*Decoder, error) {
 			validate.ErrValidation, "cannot convert a JSON value to %s", dt,
 		)
 	}
+	if f.Range != nil {
+		if _, _, ok := integerBounds(*f.Range); !ok {
+			return nil, errors.Wrapf(
+				validate.ErrValidation,
+				"range %s is not an integer data type",
+				*f.Range,
+			)
+		}
+	}
+	format, err := timeFormatOfField(f)
+	if err != nil {
+		return nil, err
+	}
 	enums, err := encodeEnums(f.Enums, f.DataType)
 	if err != nil {
 		return nil, err
 	}
-	return &Decoder{field: f, enums: enums}, nil
+	return &Decoder{field: f, timeFormat: format, enums: enums}, nil
 }
 
 // Append appends the sample of raw, one JSON value, to dst. A variable-density sample
 // starts with its length.
-//   - A timestamp takes a string in ISO8601 format, and a number or a string holding
-//     one in a Unix format.
-//   - A string takes a string, or the label of an enum. JSON takes any value,
-//     compacted but spelled as raw.
+//   - A timestamp takes a string in ISO8601 format. A Unix format takes a number, or a
+//     string that C's strtod reads whole as one after trimming whitespace from each
+//     end, and drops what is below a nanosecond.
+//   - A string takes a string, or the label of an enum. Any other value writes its
+//     JSON text, as for JSON. JSON takes any value, compacted but spelled as raw.
 //   - A UUID takes its string form.
 //   - Bytes take a string of standard, padded base64.
 //   - A numeric or boolean sample takes a number that it can hold exactly, a boolean
-//     as 0 or 1, or the label of an enum.
+//     as 0 or 1, the label of an enum, or a string that C's strtod reads whole as such
+//     a number, after trimming whitespace from each end.
 //
 // When raw does not convert, Append returns an error wrapping validate.ErrValidation.
 func (d *Decoder) Append(dst []byte, raw jsontext.Value) ([]byte, error) {
@@ -201,93 +227,168 @@ func (d *Decoder) Append(dst []byte, raw jsontext.Value) ([]byte, error) {
 		}
 		return telem.ByteOrder.AppendUint64(dst, uint64(ts)), nil
 	case telem.StringT:
-		if raw.Kind() != '"' {
-			return nil, errors.Wrapf(
-				validate.ErrValidation, "expected a string, got %s", kindName(raw),
-			)
-		}
-		if len(d.enums) > 0 {
-			if err := d.unquote(raw); err != nil {
-				return nil, err
-			}
-			if sample, ok := d.enum(); ok {
-				dst = telem.ByteOrder.AppendUint32(dst, uint32(len(sample)))
-				return append(dst, sample...), nil
-			}
-		}
-		start := len(dst)
-		dst = append(dst, make([]byte, variablePrefix)...)
-		var err error
-		if dst, err = jsontext.AppendUnquote(dst, raw); err != nil {
-			return nil, errors.Wrap(validate.ErrValidation, err.Error())
-		}
-		return endVariable(dst, start), nil
+		return d.appendString(dst, raw)
 	case telem.JSONT:
-		start := len(dst)
-		dst = append(dst, make([]byte, variablePrefix)...)
-		dst = append(dst, raw...)
-		if kind := raw.Kind(); kind == '{' || kind == '[' {
-			v := jsontext.Value(dst[start+variablePrefix:])
-			if err := v.Compact(rejectDuplicateNames...); err != nil {
-				return nil, errors.Wrap(validate.ErrValidation, err.Error())
-			}
-			dst = dst[:start+variablePrefix+len(v)]
-		}
-		return endVariable(dst, start), nil
+		return appendJSON(dst, raw)
 	case telem.UUIDT:
-		if raw.Kind() != '"' {
-			return nil, errors.Wrapf(
-				validate.ErrValidation,
-				"expected a UUID string, got %s",
-				kindName(raw),
-			)
-		}
-		if err := d.unquote(raw); err != nil {
-			return nil, err
-		}
-		var id uuid.UUID
-		if err := id.UnmarshalText(d.text); err != nil {
-			return nil, errors.Wrapf(validate.ErrValidation, "invalid UUID %q", d.text)
-		}
-		return append(dst, id[:]...), nil
+		return d.appendUUID(dst, raw)
 	case telem.BytesT:
-		if raw.Kind() != '"' {
-			return nil, errors.Wrapf(
-				validate.ErrValidation,
-				"expected a base64 string, got %s",
-				kindName(raw),
-			)
-		}
+		return d.appendBytes(dst, raw)
+	case telem.Float64T, telem.Float32T, telem.BooleanT,
+		telem.Int64T, telem.Int32T, telem.Int16T, telem.Int8T,
+		telem.Uint64T, telem.Uint32T, telem.Uint16T, telem.Uint8T:
+		return d.appendNumeric(dst, raw)
+	}
+	panic(fmt.Sprintf("json: no decoder for data type %q", d.field.DataType))
+}
+
+func (d *Decoder) appendString(dst []byte, raw jsontext.Value) ([]byte, error) {
+	if raw.Kind() != '"' {
+		return appendJSON(dst, raw)
+	}
+	if len(d.enums) > 0 {
 		if err := d.unquote(raw); err != nil {
 			return nil, err
 		}
-		if bytes.ContainsAny(d.text, "\r\n") {
-			return nil, errors.Wrap(
-				validate.ErrValidation, "base64 must not hold a line break",
-			)
+		if sample, ok := d.enum(); ok {
+			dst = telem.ByteOrder.AppendUint32(dst, uint32(len(sample)))
+			return append(dst, sample...), nil
 		}
-		start := len(dst)
-		dst = append(dst, make([]byte, variablePrefix)...)
-		var err error
-		if dst, err = strictBase64.AppendDecode(dst, d.text); err != nil {
+	}
+	start := len(dst)
+	dst = append(dst, make([]byte, variablePrefix)...)
+	var err error
+	if dst, err = jsontext.AppendUnquote(dst, raw); err != nil {
+		return nil, errors.Wrap(validate.ErrValidation, err.Error())
+	}
+	return endVariable(dst, start), nil
+}
+
+func appendJSON(dst []byte, raw jsontext.Value) ([]byte, error) {
+	start := len(dst)
+	dst = append(dst, make([]byte, variablePrefix)...)
+	dst = append(dst, raw...)
+	if kind := raw.Kind(); kind == '{' || kind == '[' {
+		v := jsontext.Value(dst[start+variablePrefix:])
+		if err := v.Compact(rejectDuplicateNames...); err != nil {
 			return nil, errors.Wrap(validate.ErrValidation, err.Error())
 		}
-		return endVariable(dst, start), nil
+		dst = dst[:start+variablePrefix+len(v)]
 	}
+	return endVariable(dst, start), nil
+}
+
+func (d *Decoder) appendUUID(dst []byte, raw jsontext.Value) ([]byte, error) {
+	if raw.Kind() != '"' {
+		return nil, errors.Wrapf(
+			validate.ErrValidation,
+			"expected a UUID string, got %s",
+			kindName(raw),
+		)
+	}
+	if err := d.unquote(raw); err != nil {
+		return nil, err
+	}
+	var id uuid.UUID
+	if err := id.UnmarshalText(d.text); err != nil {
+		return nil, errors.Wrapf(validate.ErrValidation, "invalid UUID %q", d.text)
+	}
+	return append(dst, id[:]...), nil
+}
+
+func (d *Decoder) appendBytes(dst []byte, raw jsontext.Value) ([]byte, error) {
+	if raw.Kind() != '"' {
+		return nil, errors.Wrapf(
+			validate.ErrValidation,
+			"expected a base64 string, got %s",
+			kindName(raw),
+		)
+	}
+	if err := d.unquote(raw); err != nil {
+		return nil, err
+	}
+	start := len(dst)
+	dst, err := appendBase64(append(dst, make([]byte, variablePrefix)...), d.text)
+	if err != nil {
+		return nil, err
+	}
+	return endVariable(dst, start), nil
+}
+
+// DecodeBase64 returns the bytes of text. It returns a validation error unless text is
+// standard, padded base64 with zero padding bits and no line break.
+func DecodeBase64(text string) ([]byte, error) {
+	return appendBase64(nil, []byte(text))
+}
+
+func appendBase64(dst, text []byte) ([]byte, error) {
+	if bytes.ContainsAny(text, "\r\n") {
+		return nil, errors.Wrap(
+			validate.ErrValidation, "base64 must not hold a line break",
+		)
+	}
+	dst, err := strictBase64.AppendDecode(dst, text)
+	if err != nil {
+		return nil, errors.Wrap(validate.ErrValidation, "not canonical base64")
+	}
+	return dst, nil
+}
+
+func (d *Decoder) appendNumeric(dst []byte, raw jsontext.Value) ([]byte, error) {
+	var (
+		n   number
+		err error
+	)
 	if raw.Kind() == '"' {
-		if err := d.unquote(raw); err != nil {
+		if err = d.unquote(raw); err != nil {
 			return nil, err
 		}
 		if sample, ok := d.enum(); ok {
 			return append(dst, sample...), nil
 		}
-		return nil, errors.Wrapf(
-			validate.ErrValidation, "unknown enum label %q", d.text,
-		)
+		if n, err = parseQuoted(d.text); err != nil && len(d.enums) > 0 {
+			return nil, errors.Wrapf(
+				validate.ErrValidation, "unknown enum label %q", d.text,
+			)
+		}
+	} else {
+		n, err = d.number(raw)
 	}
-	n, err := d.number(raw)
 	if err != nil {
 		return nil, err
+	}
+	return d.appendNumber(dst, n)
+}
+
+// Labeled reports whether raw is a JSON string that is the label of an enum of the
+// field.
+func (d *Decoder) Labeled(raw jsontext.Value) bool {
+	if len(d.enums) == 0 || raw.Kind() != '"' || d.unquote(raw) != nil {
+		return false
+	}
+	_, ok := d.enum()
+	return ok
+}
+
+// AppendFloat appends the sample of v to dst, as Append does for a JSON number equal to
+// v. A float data type takes any float, NaN and infinity included. It returns an error
+// wrapping validate.ErrValidation when the data type is not numeric or v does not
+// convert to it.
+func (d *Decoder) AppendFloat(dst []byte, v float64) ([]byte, error) {
+	n := number{kind: floatNumber, f: v}
+	if dt := d.field.DataType; !numeric(dt) {
+		return nil, errors.Wrapf(
+			validate.ErrValidation, "cannot convert a float to %s", dt,
+		)
+	}
+	return d.appendNumber(dst, n)
+}
+
+func (d *Decoder) appendNumber(dst []byte, n number) ([]byte, error) {
+	if d.field.Range != nil {
+		if err := checkFits(n, *d.field.Range); err != nil {
+			return nil, err
+		}
 	}
 	if err := checkFits(n, d.field.DataType); err != nil {
 		return nil, err
@@ -328,8 +429,8 @@ func (d *Decoder) enum() ([]byte, bool) {
 }
 
 func (d *Decoder) timeStamp(raw jsontext.Value) (telem.TimeStamp, error) {
-	format := d.field.TimeFormat
-	if format == ISO8601 {
+	format := d.timeFormat
+	if format == iso8601 {
 		if raw.Kind() != '"' {
 			return 0, errors.Wrapf(
 				validate.ErrValidation,
@@ -385,14 +486,15 @@ func kindName(raw jsontext.Value) string {
 // Encoder converts the samples of a Field into JSON values without allocating. It is
 // safe for concurrent use.
 type Encoder struct {
-	field Field
+	field      Field
+	timeFormat timeFormat
 	// enums hold each label as a JSON string.
 	enums []Enum
 }
 
 // NewEncoder returns an Encoder for f. It returns an error wrapping
-// validate.ErrValidation when f.Type cannot hold a sample of f.DataType, or an enum
-// value does not convert to f.DataType.
+// validate.ErrValidation when f.Type cannot hold a sample of f.DataType, an enum value
+// does not convert to f.DataType, or a timestamp f has no valid TimeFormat.
 func NewEncoder(f Field) (*Encoder, error) {
 	dt := f.DataType
 	if dt != telem.TimestampT && !numeric(dt) && f.Type != String {
@@ -412,7 +514,11 @@ func NewEncoder(f Field) (*Encoder, error) {
 		}
 		enums[i].label = string(quoted)
 	}
-	return &Encoder{field: f, enums: enums}, nil
+	format, err := timeFormatOfField(f)
+	if err != nil {
+		return nil, err
+	}
+	return &Encoder{field: f, timeFormat: format, enums: enums}, nil
 }
 
 // Append appends the JSON value of sample to dst. A variable-density sample is its data
@@ -430,7 +536,7 @@ func (e *Encoder) Append(dst, sample []byte) ([]byte, error) {
 	switch {
 	case dt == telem.TimestampT:
 		ts := telem.TimeStamp(telem.ByteOrder.Uint64(sample))
-		return AppendTimeStamp(dst, ts, e.field.TimeFormat), nil
+		return appendTimeStamp(dst, ts, e.timeFormat), nil
 	case dt == telem.UUIDT:
 		dst = append(dst, '"')
 		var err error
@@ -453,10 +559,34 @@ func (e *Encoder) Append(dst, sample []byte) ([]byte, error) {
 		return strconv.AppendBool(dst, n.float() != 0), nil
 	case String:
 		dst = append(dst, '"')
-		return append(n.appendText(dst), '"'), nil
-	default:
+		if dt == telem.Float32T {
+			dst = xstrconv.AppendFloat(dst, n.f, 32)
+		} else {
+			dst = n.appendText(dst)
+		}
+		return append(dst, '"'), nil
+	case Number:
 		return appendJSONNumber(dst, n)
 	}
+	panic(fmt.Sprintf("json: invalid type %d", e.field.Type))
+}
+
+// Number returns sample as a number. ok is false when sample matches an enum, whose
+// label Append writes instead. It returns an error wrapping validate.ErrValidation when
+// sample is NaN or infinite. It panics when the data type of the field does not hold
+// numbers.
+func (e *Encoder) Number(sample []byte) (n ParsedNumber, ok bool, err error) {
+	dt := e.field.DataType
+	for _, en := range e.enums {
+		if matches(dt, en.sample, sample) {
+			return ParsedNumber{}, false, nil
+		}
+	}
+	v := sampleNumber(dt, sample)
+	if err = checkFinite(v); err != nil {
+		return ParsedNumber{}, false, err
+	}
+	return ParsedNumber{n: v}, true, nil
 }
 
 // matches reports whether a and b, samples of dt, are equal. Floats are equal by value,
@@ -468,7 +598,9 @@ func matches(dt telem.DataType, a, b []byte) bool {
 		return x == y || (math.IsNaN(x) && math.IsNaN(y))
 	case telem.BooleanT:
 		return (a[0] != 0) == (b[0] != 0)
-	default:
-		return bytes.Equal(a, b)
+	case telem.Int64T, telem.Int32T, telem.Int16T, telem.Int8T,
+		telem.Uint64T, telem.Uint32T, telem.Uint16T, telem.Uint8T, telem.TimestampT,
+		telem.UUIDT, telem.StringT, telem.BytesT, telem.JSONT:
 	}
+	return bytes.Equal(a, b)
 }

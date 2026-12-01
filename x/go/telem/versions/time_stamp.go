@@ -7,14 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package versions aliases the current format of the telemetry types for package telem.
 package versions
 
 import v0 "github.com/synnaxlabs/x/telem/versions/v0"
 
 const (
-	// TimeStampMin represents the minimum value for a TimeStamp
+	// TimeStampMin represents the minimum value for a TimeStamp.
 	TimeStampMin TimeStamp = v0.TimeStampMin
-	// TimeStampMax represents the maximum value for a TimeStamp
+	// TimeStampMax represents the maximum value for a TimeStamp.
 	TimeStampMax TimeStamp = v0.TimeStampMax
 	// NanosecondTS is a TimeStamp 1 nanosecond after the unix epoch.
 	NanosecondTS TimeStamp = v0.NanosecondTS

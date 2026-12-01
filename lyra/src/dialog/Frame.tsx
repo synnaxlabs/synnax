@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { box, location, type state as xstate } from "@synnaxlabs/x";
+import { box, location, type state as xstate, type xy } from "@synnaxlabs/x";
 import {
   type CSSProperties,
   type ReactElement,
@@ -19,10 +19,9 @@ import {
   useState,
 } from "react";
 
-import { type Component } from "@/component";
+import type { Component } from "@/component";
 import { context } from "@/context";
 import { CSS } from "@/css";
-import { BACKGROUND_CLASS, inTopModal } from "@/dialog/Background";
 import { contains, PORTAL_ID_ATTR, useClickOutside } from "@/dialog/useClickOutside";
 import { Flex } from "@/flex";
 import { useCombinedRefs, useResize, useSyncedRef, useWindowResize } from "@/hooks";
@@ -56,9 +55,13 @@ export interface FrameProps extends Omit<
   onVisibleChange?: xstate.Setter<boolean>;
   /** Pins the dialog to one corner pairing instead of choosing one that fits. */
   location?: position.LocationPreference;
+  /**
+   * @returns how far the dialog moves out past each edge it aligns with on the target,
+   * read from the open dialog each time the frame places it.
+   */
+  alignOffset?: (dialog: HTMLElement) => xy.Crude;
   variant?: Variant;
   maxHeight?: Component.Size | number;
-  zIndex?: number;
   modalPosition?: ModalPosition;
   /**
    * Places the dialog against this element instead of the frame's own box, for a dialog
@@ -86,7 +89,15 @@ export interface ContextValue {
   close: () => void;
   open: () => void;
   toggle: () => void;
+  /**
+   * Opens the dialog at `target`, a part of the trigger such as a tag, or closes it if
+   * it is open there. While open, the dialog keeps its first x until the window
+   * resizes, so a change to the tags never moves it sideways.
+   */
+  toggleAt: (target: HTMLElement) => void;
   visible: boolean;
+  /** Whether the dialog is open and placed, at the height it shows at. */
+  placed: boolean;
   variant: Variant;
   /** The corner of the trigger the dialog opens from. */
   location: location.XY;
@@ -103,8 +114,10 @@ const [Context, useContext] = context.create<ContextValue>({
     location: location.BOTTOM_LEFT,
     open: () => {},
     toggle: () => {},
+    toggleAt: () => {},
     variant: "floating",
     visible: false,
+    placed: false,
     triggerRef: () => {},
   },
   displayName: "Dialog.Context",
@@ -120,6 +133,8 @@ interface InternalContextValue extends Pick<
   id: string;
   /** The element that `triggerRef` holds. */
   trigger: RefObject<HTMLElement | null>;
+  /** Handles a `cancel` event of a modal, which the browser sends on Escape. */
+  cancel: () => void;
 }
 
 const [InternalContext, useInternalContext] = context.create<InternalContextValue>({
@@ -132,6 +147,7 @@ export { useInternalContext };
 const ESCAPE_TRIGGERS: Triggers.Trigger[] = [Triggers.ESCAPE];
 
 const FRAME_CLASS = CSS.BE("dialog", "frame");
+export const SURFACE_CLASS = CSS.BE("dialog", "dialog");
 const OPEN_EVENT_NAME = "open-dialog";
 
 /**
@@ -223,11 +239,11 @@ const selectModalPosition = (
 export const Frame = ({
   children,
   location: propsLocation,
+  alignOffset,
   onPointerEnter,
   className,
   variant = "floating",
   maxHeight,
-  zIndex,
   initialVisible = false,
   visible: propsVisible,
   onVisibleChange: propsOnVisibleChange,
@@ -243,14 +259,33 @@ export const Frame = ({
   // Read through a ref, so a caller's onVisibleChange can change identity without
   // re-subscribing the outside-click and Escape listeners below.
   const setVisibleRef = useSyncedRef(setVisible);
+  // The part of the trigger the dialog opened against, if not the whole frame.
+  const [openedAt, setOpenedAt] = useState<HTMLElement | null>(null);
+  // The x a dialog opened at a tag keeps, and the tag's last box for when it goes.
+  const heldLeft = useRef<number | null>(null);
+  const openedAtBox = useRef<box.Box>(box.ZERO);
+  const prevLocationPreference = useRef<position.Preference | undefined>(undefined);
   const close = () => setVisibleRef.current(false);
-  const open = () => setVisibleRef.current(true);
-  const toggle = () => setVisibleRef.current((prev) => !prev);
+  const open = () => {
+    setOpenedAt(null);
+    setVisibleRef.current(true);
+  };
+  const toggle = () => {
+    setOpenedAt(null);
+    setVisibleRef.current((prev) => !prev);
+  };
+  const toggleAt = (target: HTMLElement) => {
+    if (visible && openedAt === target) return close();
+    heldLeft.current = null;
+    prevLocationPreference.current = undefined;
+    setOpenedAt(target);
+    setVisibleRef.current(true);
+  };
+  const anchorEl = anchor ?? openedAt;
 
   const id = useId();
   const visibleRef = useSyncedRef(visible);
   const targetRef = useRef<HTMLDivElement>(null);
-  const prevLocationPreference = useRef<position.Preference | undefined>(undefined);
   const prevBox = useRef<box.Box | undefined>(undefined);
   const prevWindowBox = useRef<box.Box | undefined>(undefined);
   const prevAvailableHeight = useRef<number | undefined>(undefined);
@@ -264,10 +299,14 @@ export const Frame = ({
     useState<State>({ ...ZERO_STATE, modalPosition: propsModalPosition });
 
   const calculatePosition = () => {
-    const targetEl = anchor ?? targetRef.current;
+    const targetEl = anchorEl ?? targetRef.current;
     if (targetEl == null || dialogRef.current == null || !visibleRef.current) return;
-    const target = box.construct(targetEl);
-    if (box.areaIsZero(target) && variant !== "modal") return close();
+    let target = box.construct(targetEl);
+    const atTag = targetEl === openedAt;
+    // The tag can go or fold into the count as the dialog changes the value.
+    if (atTag && box.areaIsZero(target)) target = openedAtBox.current;
+    else if (atTag) openedAtBox.current = target;
+    else if (box.areaIsZero(target) && variant !== "modal") return close();
 
     // Layout size, not the painted box: the entrance animation scales the dialog.
     const { offsetWidth, offsetHeight } = dialogRef.current;
@@ -312,10 +351,16 @@ export const Frame = ({
       prefer,
       initial: propsLocation,
       offset: 3,
+      alignOffset: alignOffset?.(dialogRef.current),
     });
     prevLocationPreference.current = locations;
     const { targetCorner, dialogCorner } = locations;
-    const roundedDialog = box.round(adjustedDialog);
+    let roundedDialog = box.round(adjustedDialog);
+    if (atTag) {
+      const left = heldLeft.current ?? box.left(roundedDialog);
+      heldLeft.current = left;
+      roundedDialog = box.translate(roundedDialog, "x", left - box.left(roundedDialog));
+    }
     if (
       positionsEqual(roundedDialog, prevBox.current) &&
       prevWindowBox.current != null &&
@@ -351,9 +396,19 @@ export const Frame = ({
     if (variant === "connected") style.width = box.width(roundedDialog);
     if (typeof maxHeight === "number")
       style[CSS.variable("dialog-max-height")] = `${maxHeight}px`;
-    if (visible) style.zIndex = zIndex;
     setState((prev) => ({ ...prev, targetCorner, dialogCorner, style }));
   };
+
+  // A closed dialog drops its placement, so it opens again hidden until it is placed,
+  // and picks its side again. An update that changes nothing can still render the
+  // dialog, so none is queued.
+  const hasPlacement = Object.keys(style).length > 0;
+  useEffect(() => {
+    if (visible) return;
+    prevBox.current = undefined;
+    prevLocationPreference.current = undefined;
+    if (hasPlacement) setState((prev) => ({ ...prev, style: {} }));
+  }, [visible, hasPlacement]);
 
   const resizeDialogRef = useResize(calculatePosition, { enabled: visible });
   const combinedDialogRef = useCombinedRefs(dialogRef, resizeDialogRef);
@@ -362,7 +417,7 @@ export const Frame = ({
   const combinedTargetRef = useCombinedRefs(targetRef, resizeTargetRef);
 
   const resizeAnchorRef = useResize(calculatePosition, { enabled: visible });
-  useEffect(() => resizeAnchorRef(anchor ?? null), [anchor, resizeAnchorRef]);
+  useEffect(() => resizeAnchorRef(anchorEl), [anchorEl, resizeAnchorRef]);
 
   useEffect(() => {
     const frame = targetRef.current;
@@ -371,7 +426,13 @@ export const Frame = ({
     return () => frame.removeEventListener(OPEN_EVENT_NAME, open);
   }, [open]);
 
-  useWindowResize(calculatePosition);
+  // The kept side stops the dialog from jumping as its own size changes. A new window
+  // size can free the side it had before, so the side is picked again.
+  useWindowResize(() => {
+    heldLeft.current = null;
+    prevLocationPreference.current = undefined;
+    calculatePosition();
+  });
 
   const exclude = (e: MouseEvent) => {
     if (!visibleRef.current || dialogRef.current == null || targetRef.current == null)
@@ -389,30 +450,48 @@ export const Frame = ({
       if (!exclude) e.stopImmediatePropagation();
       return exclude;
     }
-    if (!(e.target instanceof HTMLElement)) return true;
-    let dialog = e.target;
-    if (dialog.className.includes(BACKGROUND_CLASS))
-      dialog = dialog.children[0] as HTMLElement;
-    return dialog !== dialogRef.current;
+    // Only a click on the native dialog around the surface, which is the backdrop.
+    return e.target !== dialogRef.current.parentElement;
   };
 
-  const handleEscape = ({ stage, stopPropagation }: Triggers.UseEvent) => {
-    if (stage !== "start" || visibleRef.current === false || dialogRef.current == null)
-      return;
-    const dialogEl = dialogRef.current;
-    // A dialog with an open child dialog leaves Escape to the child.
-    if (dialogEl.querySelector(`.${FRAME_CLASS}.${CSS.visible(true)}`) != null) return;
-    // A context menu over the dialog closes first, unless the dialog opened in it.
-    if (contextMenus().some((menu) => !contains(menu, targetRef.current))) return;
-    if (variant !== "modal") {
-      close();
+  // Whether an overlay over the dialog takes Escape: a child dialog, or a context menu
+  // that the dialog did not open in.
+  const overlayOpen = (dialog: HTMLElement): boolean =>
+    dialog.querySelector(`.${FRAME_CLASS}.${CSS.visible(true)}`) != null ||
+    contextMenus().some((menu) => !contains(menu, targetRef.current));
+
+  // A modal closes on an Escape that reaches Triggers from inside it. The browser then
+  // sends cancel to the top modal unless the page prevented the key, so cancel closes
+  // the modal only for an Escape that Triggers saw from outside every modal, such as
+  // the body after the focused element went away.
+  const closeOnCancel = useRef(false);
+  useEffect(() => {
+    if (!visible || variant !== "modal") return;
+    const handleKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === "Escape") closeOnCancel.current = false;
+    };
+    window.addEventListener("keydown", handleKeyDown, { capture: true });
+    return () =>
+      window.removeEventListener("keydown", handleKeyDown, { capture: true });
+  }, [visible, variant]);
+
+  const handleEscape = ({ stage, target, stopPropagation }: Triggers.UseEvent) => {
+    const dialog = dialogRef.current;
+    if (stage !== "start" || visibleRef.current === false || dialog == null) return;
+    if (overlayOpen(dialog)) return;
+    // Triggers also hears a key dispatched on the window, which is no node.
+    const inModal = target instanceof Node && dialog.parentElement?.contains(target);
+    if (variant === "modal" && inModal !== true) {
+      closeOnCancel.current = true;
       stopPropagation();
       return;
     }
-    if (inTopModal(dialogEl)) {
-      close();
-      stopPropagation();
-    }
+    close();
+    stopPropagation();
+  };
+
+  const cancel = (): void => {
+    if (closeOnCancel.current) close();
   };
 
   useClickOutside({ ref: dialogRef, exclude, onClickOutside: close });
@@ -432,7 +511,10 @@ export const Frame = ({
         contains(frame, target) ||
         anchor?.contains(target) === true ||
         // A context menu opened over the dialog acts on it, and so do its submenus.
-        inContextMenu(target)
+        inContextMenu(target) ||
+        // A dialog in a context menu closes with the menu, since a chosen item gives
+        // the focus back before it acts.
+        inContextMenu(frame)
       )
         return;
       close();
@@ -452,6 +534,7 @@ export const Frame = ({
     ref: combinedDialogRef,
     id,
     trigger,
+    cancel,
     targetCorner,
     dialogCorner,
     style,
@@ -462,7 +545,9 @@ export const Frame = ({
     close,
     open,
     toggle,
+    toggleAt,
     visible,
+    placed: visible && (variant === "modal" || hasPlacement),
     onPointerEnter,
     variant,
     location: targetCorner,

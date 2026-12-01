@@ -28,6 +28,7 @@ cc_library(
         "persist.cpp",
         "rack.cpp",
         "remote.cpp",
+        "state.cpp",
         "state.h",
         "unavailable.h",
         "//driver/version",
@@ -63,21 +64,26 @@ cc_library(
         "//driver/common",
         "//driver/errors",
         "//driver/ethercat",
+        "//driver/file",
         "//driver/http",
         "//driver/labjack:names",
         "//driver/modbus:names",
         "//driver/ni:names",
         "//driver/opcua",
         "//driver/rack/status",
+        "//driver/secret",
+        "//driver/serial:tasks",
         "//driver/task",
+        "//driver/tcp:tasks",
+        "//driver/udp:tasks",
         "//x/cpp/args",
         "//x/cpp/defer",
         "//x/cpp/env",
+        "//x/cpp/fs:file",
         "//x/cpp/kv",
         "//x/cpp/log",
         "//x/cpp/os",
         "//x/cpp/path",
-        "//x/cpp/profile",
         "//x/cpp/thread",
         "//x/cpp/thread/rt",
         "//x/cpp/uuid",
@@ -95,16 +101,32 @@ cc_library(
 )
 
 cc_test(
+    name = "args_test",
+    srcs = ["args_test.cpp"],
+    deps = [
+        "//driver/rack",
+        "//x/cpp/args",
+        "//x/cpp/errors",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "factories_test",
     srcs = [
         "factories_test.cpp",
         "//driver/version",
     ],
     deps = [
+        "//driver/http",
         "//driver/labjack:names",
         "//driver/ni:names",
         "//driver/rack",
+        "//driver/serial:tasks",
         "//driver/task",
+        "//driver/tcp:tasks",
+        "//driver/udp:tasks",
         "@googletest//:gtest_main",
     ],
 )
@@ -162,8 +184,10 @@ cc_test(
     tags = ["requires-core"],
     deps = [
         "//client/cpp/testutil",
+        "//driver/http",
         "//driver/rack",
         "//driver/rack/status",
+        "//x/cpp/kv",
         "@googletest//:gtest_main",
     ],
 )

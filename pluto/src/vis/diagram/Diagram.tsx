@@ -10,13 +10,14 @@
 import "@/vis/diagram/Diagram.css";
 import "@xyflow/react/dist/base.css";
 
-import { type Component } from "@synnaxlabs/lyra/component";
+import type { Component } from "@synnaxlabs/lyra/component";
 import {
   useCombinedRefs,
   useDebouncedCallback,
   useSyncedRef,
 } from "@synnaxlabs/lyra/hooks";
-import { useMemoCompare } from "@synnaxlabs/lyra/memo";
+import { useMemoCompare, useMemoEach } from "@synnaxlabs/lyra/memo";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { blockActivation, isInputOrContentEditable } from "@synnaxlabs/lyra/util";
 import { box, type dimensions, TimeSpan, xy } from "@synnaxlabs/x";
@@ -26,9 +27,12 @@ import {
   ConnectionMode,
   type Edge as RFEdge,
   type EdgeChange as RFEdgeChange,
+  type EdgeChangeset,
   type EdgeProps as RFEdgeProps,
   type IsValidConnection,
+  type Node as RFNode,
   type NodeChange as RFNodeChange,
+  type NodeChangeset,
   type NodeProps as RFNodeProps,
   type ProOptions,
   ReactFlow,
@@ -51,34 +55,25 @@ import {
   useRef,
   useState,
 } from "react";
-import { type z } from "zod";
+import type { z } from "zod";
 
 import { Aether } from "@/aether";
 import { CSS } from "@/css";
 import { Viewport as BaseViewport } from "@/viewport";
 import { Canvas } from "@/vis/canvas";
 import { diagram } from "@/vis/diagram/aether";
-import {
-  type Edge,
-  type EdgeChange,
-  type Node,
-  type NodeChange,
-  translateEdgeChangeForward,
-  translateEdgesForward,
-  translateNodeChangeForward,
-  translateNodesForward,
-  translateViewportBackward,
-  translateViewportForward,
-  type Viewport,
-} from "@/vis/diagram/aether/types";
+import type { SelectionKeys } from "@/vis/diagram/clipboard";
 import { Context } from "@/vis/diagram/Context";
-import { useFitView, useInitialFitView } from "@/vis/diagram/useFitView";
-import { useOnViewportChange } from "@/vis/diagram/useOnViewportChange";
 import {
   calculateCursorPosition,
   internalNodeBox,
   partitionNodeChanges,
 } from "@/vis/diagram/util";
+import { View } from "@/vis/diagram/view";
+
+const idOf = (item: { id: string }): string => item.id;
+
+const itself = <T,>(item: T): T => item;
 
 export interface NodeProps {
   nodeKey: string;
@@ -106,7 +101,7 @@ const EDITABLE_PROPS: ReactFlowProps = {
   elementsSelectable: true,
   nodesFocusable: true,
   zoomOnDoubleClick: false,
-  nodeClickDistance: 5,
+  nodeDragThreshold: 5,
   reconnectRadius: 15,
   connectionRadius: 30,
 };
@@ -168,17 +163,18 @@ export interface DiagramProps
       | "onNodeMouseLeave"
       | "onNodeDragStart"
       | "edgesReconnectable"
+      | "isValidConnection"
     > {
-  edges: Edge[];
-  nodes: Node[];
-  onNodesChange: (changes: NodeChange[]) => void;
-  onEdgesChange: (changes: EdgeChange[]) => void;
+  edges: diagram.Edge[];
+  nodes: diagram.Node[];
+  onNodesChange: (changes: diagram.NodeChange[]) => void;
+  onEdgesChange: (changes: diagram.EdgeChange[]) => void;
   selected?: string[];
   onSelectionChange?: (selected: string[]) => void;
   editable: boolean;
   onEditableChange: (v: boolean) => void;
-  onViewportChange: (vp: Viewport) => void;
-  viewport: Viewport;
+  onViewportChange: (vp: diagram.Viewport) => void;
+  viewport: diagram.Viewport;
   fitViewOnResize: boolean;
   setFitViewOnResize: (v: boolean) => void;
   viewportMode: BaseViewport.Mode;
@@ -200,9 +196,15 @@ export interface DiagramProps
   /**
    * Called when a paste event fires on the diagram. The second argument is the
    * cursor position in diagram space at the moment of the paste, derived from
-   * the most recent mousemove over the diagram.
+   * the most recent mousemove over the diagram. Ignored when not editable.
    */
   onPaste?: ClipboardHandler;
+  /**
+   * Called when a person deletes the selection, in place of a remove change for each
+   * item. It lists the removed nodes and the selected edges, but not the edges joined
+   * to a removed node, which go with that node. One delete is then one change.
+   */
+  onDelete?: (keys: SelectionKeys) => void;
 }
 
 const DELETE_KEY_CODES: Triggers.Trigger = ["Backspace", "Delete"];
@@ -259,18 +261,15 @@ export const create = ({
 
   const edgeTypes = edgeRenderer != null ? { default: EdgeWrapper } : undefined;
 
-  const ConnectionLine =
-    connectionLineRenderer != null
-      ? (rf: RFConnectionLineProps): ReactElement =>
-          connectionLineRenderer({
-            source: diagram.createEndpoint(rf.fromX, rf.fromY, rf.fromPosition),
-            target: diagram.createEndpoint(rf.toX, rf.toY, rf.toPosition),
-            sourceBox: internalNodeBox(rf.fromNode),
-            targetBox: internalNodeBox(rf.toNode),
-            status: rf.connectionStatus,
-            style: rf.connectionLineStyle ?? {},
-          })
-      : undefined;
+  const ConnectionLine = (rf: RFConnectionLineProps): ReactElement =>
+    connectionLineRenderer!({
+      source: diagram.createEndpoint(rf.fromX, rf.fromY, rf.fromPosition),
+      target: diagram.createEndpoint(rf.toX, rf.toY, rf.toPosition),
+      sourceBox: internalNodeBox(rf.fromNode),
+      targetBox: internalNodeBox(rf.toNode),
+      status: rf.connectionStatus,
+      style: rf.connectionLineStyle ?? {},
+    });
 
   const defaultEdgeOptions = {
     type: edgeRenderer != null ? "default" : "smoothstep",
@@ -304,6 +303,7 @@ export const create = ({
     onCopy,
     onCut,
     onPaste,
+    onDelete,
     onMouseMove,
     onContextMenu,
     ...rest
@@ -325,7 +325,7 @@ export const create = ({
       [visible, autoRenderInterval],
     );
 
-    const fitView = useFitView();
+    const fitView = View.useFit();
     const debouncedFitView = useDebouncedCallback(
       (args: diagram.FitViewOptions) => fitView(args),
       FIT_VIEW_DEBOUNCE,
@@ -342,7 +342,7 @@ export const create = ({
       setState((prev) => ({ ...prev, region }));
     });
 
-    useInitialFitView(visible && isSized, fitViewOptions);
+    View.useInitialFit(visible && isSized, fitViewOptions);
 
     const triggers = useMemoCompare(
       () => pTriggers ?? BaseViewport.DEFAULT_TRIGGERS.zoom,
@@ -362,27 +362,36 @@ export const create = ({
       viewportRef.current = vp;
       if (isNaN(vp.x) || isNaN(vp.y) || isNaN(vp.zoom)) return;
       setState((prev) => ({ ...prev, position: vp, zoom: vp.zoom }));
-      onViewportChange(translateViewportBackward(vp));
+      onViewportChange(diagram.translateViewportBackward(vp));
     };
-    useOnViewportChange(handleViewportChange);
+    View.useOnChange(handleViewportChange);
 
     const selectedSet = new Set(selected);
     const selectedRef = useSyncedRef(selectedSet);
 
-    const rfEdges = translateEdgesForward(edges, selectedSet);
+    // React Flow draws an item again only when its object changes, so a drag draws only
+    // what moved.
+    const rfEdges = useMemoEach(
+      diagram.translateEdgesForward(edges, selectedSet),
+      idOf,
+      diagram.sameEdge,
+      itself,
+    );
     const [measured, setMeasured] = useState<Record<string, dimensions.Dimensions>>({});
-    const rfNodes = translateNodesForward(nodes, selectedSet, dragHandleSelector).map(
-      (node) => ({
-        ...node,
-        measured: measured[node.id],
-      }),
+    const rfNodes = useMemoEach(
+      diagram
+        .translateNodesForward(nodes, selectedSet, dragHandleSelector)
+        .map((node) => ({ ...node, measured: measured[node.id] })),
+      idOf,
+      diagram.sameNode,
+      itself,
     );
 
     const processChanges = <
       RFChange extends RFEdgeChange | RFNodeChange,
-      Change extends EdgeChange | NodeChange,
+      Change extends diagram.EdgeChange | diagram.NodeChange,
     >(
-      rfChanges: RFChange[],
+      rfChanges: Iterable<RFChange>,
       translate: (c: RFChange) => Change | null,
       onMutations: (changes: Change[]) => void,
     ): void => {
@@ -410,7 +419,7 @@ export const create = ({
       if (mutations.length > 0) onMutations(mutations);
     };
 
-    const handleNodesChange = (changes: RFNodeChange[]) => {
+    const handleNodesChange = (changes: NodeChangeset) => {
       const { passthrough, sizes, removed } = partitionNodeChanges(changes);
       if (sizes.length > 0 || removed.length > 0)
         setMeasured((prev) => {
@@ -420,11 +429,27 @@ export const create = ({
           return next;
         });
       if (passthrough.length > 0)
-        processChanges(passthrough, translateNodeChangeForward, onNodesChange);
+        processChanges(passthrough, diagram.translateNodeChangeForward, onNodesChange);
     };
 
-    const handleEdgesChange = (changes: RFEdgeChange[]) =>
-      processChanges(changes, translateEdgeChangeForward, onEdgesChange);
+    const handleEdgesChange = (changes: EdgeChangeset) =>
+      processChanges(changes, diagram.translateEdgeChangeForward, onEdgesChange);
+
+    const handleBeforeDelete = async (removed: {
+      nodes: RFNode[];
+      edges: RFEdge[];
+    }): Promise<boolean> => {
+      if (onDelete == null) return true;
+      onDelete({
+        nodes: removed.nodes.map((n) => n.id),
+        edges: removed.edges.filter((e) => e.selected === true).map((e) => e.id),
+      });
+      const gone = new Set([...removed.nodes, ...removed.edges].map((el) => el.id));
+      const next = new Set([...selectedRef.current].filter((k) => !gone.has(k)));
+      selectedRef.current = next;
+      onSelectionChange?.([...next]);
+      return false;
+    };
 
     const handleConnect = (conn: RFConnection) =>
       onEdgesChange([{ type: "add", edge: diagram.createEdgeFromConnection(conn) }]);
@@ -433,6 +458,7 @@ export const create = ({
       onEdgesChange([diagram.createReconnect(oldEdge.id, conn)]);
 
     const editableProps = editable ? EDITABLE_PROPS : NOT_EDITABLE_PROPS;
+    const { dark } = Theming.use();
 
     Triggers.use({
       triggers: triggers.modes.zoomReset,
@@ -467,9 +493,10 @@ export const create = ({
       fitViewOptions,
       viewportMode,
       onViewportModeChange,
+      triggers,
     };
 
-    const defautlViewport = translateViewportForward(viewport);
+    const defautlViewport = diagram.translateViewportForward(viewport);
 
     const viewportSyncRef = useSyncedRef(viewport);
     const cursorRef = useRef<xy.XY>(xy.ZERO);
@@ -496,6 +523,7 @@ export const create = ({
     };
 
     const handlePaste = (e: ReactClipboardEvent<HTMLDivElement>): void => {
+      if (!editable) return;
       onPaste?.(e, cursorInDiagramSpace(e.currentTarget));
     };
 
@@ -540,9 +568,12 @@ export const create = ({
                 ref={triggerRef}
                 onNodesChange={handleNodesChange}
                 onEdgesChange={handleEdgesChange}
+                onBeforeDelete={handleBeforeDelete}
                 onConnect={handleConnect}
                 onReconnect={handleReconnect}
-                connectionLineComponent={ConnectionLine}
+                connectionLineComponent={
+                  connectionLineRenderer != null ? ConnectionLine : undefined
+                }
                 defaultViewport={defautlViewport}
                 elevateEdgesOnSelect
                 defaultEdgeOptions={defaultEdgeOptions}
@@ -555,6 +586,7 @@ export const create = ({
                 proOptions={PRO_OPTIONS}
                 deleteKeyCode={DELETE_KEY_CODES}
                 snapToGrid={snapToGrid}
+                forceColorMode={dark ? "dark" : "light"}
                 {...rest}
                 {...editableProps}
                 nodesDraggable={editable}
@@ -574,5 +606,5 @@ export const create = ({
     </ReactFlowProvider>
   );
 
-  return memo(Diagram);
+  return Diagram;
 };

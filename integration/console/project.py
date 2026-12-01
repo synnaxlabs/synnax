@@ -17,6 +17,7 @@ from playwright.sync_api import Locator, TimeoutError as PlaywrightTimeoutError,
 
 from console.base import ResourceClient
 from console.layout import LayoutClient
+from console.notifications import click_past
 
 
 class ProjectClient(ResourceClient):
@@ -74,7 +75,7 @@ class ProjectClient(ResourceClient):
         try:
             self.layout.show_resource_toolbar("Projects")
         except PlaywrightTimeoutError:
-            # Deleting the active project drops the console to the Splash screen, and
+            # Deleting the active project drops the Console to the Splash screen, and
             # that transition can land after the check above, taking the nav with it.
             if self.on_splash():
                 return
@@ -158,7 +159,7 @@ class ProjectClient(ResourceClient):
         else:
             self.layout.close_left_toolbar()
             self._selector_trigger().click(timeout=5000)
-            self.layout.page.locator("button.console-create-list-item").filter(
+            self.layout.page.locator("button.lyra-create-list-item").filter(
                 has_text="New project"
             ).click(timeout=5000)
 
@@ -266,9 +267,7 @@ class ProjectClient(ResourceClient):
 
         delete_btn = self.layout.page.get_by_role("button", name="Delete", exact=True)
         delete_btn.wait_for(state="visible", timeout=5000)
-        # Notifications stack over the confirmation dialog and swallow the click.
-        self.notifications.close_all()
-        delete_btn.click(timeout=5000)
+        click_past(delete_btn)
         self.wait_for_removed(name)
         if self._active_project == name:
             self._active_project = None
@@ -359,7 +358,7 @@ class ProjectClient(ResourceClient):
     def _create_from_splash(self, name: str) -> None:
         """Create ``name`` via the Splash New Project action."""
         self.layout.page.locator(
-            ".console-project-splash button.console-create-list-item"
+            ".console-project-splash button.lyra-create-list-item"
         ).click(timeout=5000)
         name_input = self.layout.page.locator(
             ".lyra-modal input[placeholder='Project name']"

@@ -8,17 +8,18 @@
 // included in the file licenses/APL.txt.
 
 import {
+  type color,
   label,
   query as clientQuery,
   ranger,
   type Synnax as SynnaxClient,
 } from "@synnaxlabs/client";
 import {
-  color,
+  type CrudeTimeRange,
   deep,
   destructor,
-  type NumericTimeRange,
   primitive,
+  TimeRange,
   unique,
   verbs,
 } from "@synnaxlabs/x";
@@ -26,6 +27,7 @@ import { useEffect } from "react";
 import { z } from "zod";
 
 import { Flux } from "@/flux";
+import { flux } from "@/flux/aether";
 import { Label } from "@/label";
 import { Synnax } from "@/synnax";
 
@@ -142,6 +144,15 @@ export const { use: useMultiple, useResult: useResultMultiple } = Flux.createRet
   getCached: ({ client, query: { keys } }) => client.ranges.watch(keys).getCached(),
 });
 
+/** The ranges that match the params. A change to a range updates the answer. */
+export const { useResult: useResultList } = Flux.createRetrieve<
+  ranger.RetrieveMultipleParams,
+  ranger.Range[]
+>({
+  name: PLURAL_RESOURCE_NAME,
+  ...flux.listReads(({ client, query }) => client.ranges.watch(query)),
+});
+
 const timeRangeZ = z
   .object({ start: z.number(), end: z.number() })
   .refine(({ start, end }) => end >= start, {
@@ -242,7 +253,7 @@ const ZERO_KV_PAIR_FORM_VALUES: z.infer<typeof kvPairFormSchema> = {
   range: "",
 };
 
-/** A form that sets a new metadata pair on a range when it saves. */
+/** A form that creates a metadata pair on a range when it saves. */
 export const useCreateKVPairForm = Flux.createForm<null, typeof kvPairFormSchema>({
   name: KV_RESOURCE_NAME,
   schema: kvPairFormSchema,
@@ -250,7 +261,7 @@ export const useCreateKVPairForm = Flux.createForm<null, typeof kvPairFormSchema
   update: async ({ client, value: getPair }) => {
     // The form holds the text as typed, so the schema trims it.
     const { key, value, range } = kvPairFormSchema.parse(getPair());
-    await client.ranges.getKV(range).set(key, value);
+    await client.ranges.getKV(range).create(key, value);
   },
 });
 
@@ -317,18 +328,17 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
 
 export interface SetTimeRangeParams {
   key: ranger.Key;
-  timeRange: NumericTimeRange;
+  timeRange: CrudeTimeRange;
 }
 
 export const { useUpdate: useSetTimeRange } = Flux.createUpdate<SetTimeRangeParams>({
   name: RESOURCE_NAME,
   verbs: verbs.UPDATE,
   update: async ({ client, data }) => {
-    const { key, timeRange } = data;
-    await client.ranges.dispatch(
-      key,
-      ranger.set({ path: ["timeRange"], value: timeRange }),
-    );
+    const { start, end } = new TimeRange(data.timeRange);
+    // Bigints keep each stamp exact. A number rounds it by up to 128 ns.
+    const value = { start: start.valueOf(), end: end.valueOf() };
+    await client.ranges.dispatch(data.key, ranger.set({ path: ["timeRange"], value }));
     return data;
   },
 });
@@ -336,7 +346,7 @@ export const { useUpdate: useSetTimeRange } = Flux.createUpdate<SetTimeRangePara
 export interface SetColorParams {
   key: ranger.Key;
   /** The color of the range. Undefined clears it. */
-  color?: color.Color;
+  color?: color.Ref;
 }
 
 export const { useUpdate: useSetColor } = Flux.createUpdate<SetColorParams>({
@@ -346,8 +356,24 @@ export const { useUpdate: useSetColor } = Flux.createUpdate<SetColorParams>({
     const { key, color: value } = data;
     await client.ranges.dispatch(
       key,
-      ranger.set({ path: ["color"], value: value == null ? null : color.hex(value) }),
+      ranger.set({ path: ["color"], value: value ?? null }),
     );
+    return data;
+  },
+});
+
+export interface SetParentParams {
+  key: ranger.Key;
+  /** The key of the new parent. Null makes the range a top-level range. */
+  parent: ranger.Key | null;
+}
+
+export const { useUpdate: useSetParent } = Flux.createUpdate<SetParentParams>({
+  name: RESOURCE_NAME,
+  verbs: verbs.UPDATE,
+  update: async ({ client, data }) => {
+    const { key, parent } = data;
+    await client.ranges.dispatch(key, ranger.set({ path: ["parent"], value: parent }));
     return data;
   },
 });

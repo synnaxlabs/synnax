@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type secret } from "@synnaxlabs/client";
+import type { secret } from "@synnaxlabs/client";
 import { CERTIFICATE, createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { type FC, type PropsWithChildren, type ReactElement } from "react";
+import type { FC, PropsWithChildren, ReactElement } from "react";
 import { assert, beforeAll, describe, expect, it } from "vitest";
 
 import { Errors } from "@/errors";
@@ -22,7 +22,7 @@ import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
 const client = createTestClient();
 
 const createSecret = async (name: string): Promise<secret.Secret> =>
-  await client.secrets.set({ name, source: "stored", value: "hunter2" });
+  await client.secrets.create({ name, source: "stored", value: "hunter2" });
 
 describe("queries", () => {
   let wrapper: FC<PropsWithChildren>;
@@ -88,7 +88,7 @@ describe("queries", () => {
     });
 
     it("should retrieve the resources that use a secret", async () => {
-      const cert = await client.certificates.set({
+      const cert = await client.certificates.create({
         name: "Uses certificate",
         source: "stored",
         pem: CERTIFICATE.pem,
@@ -149,7 +149,7 @@ describe("queries", () => {
 
   describe("useMultiple", () => {
     it("should retrieve the uses of several secrets in one read", async () => {
-      const cert = await client.certificates.set({
+      const cert = await client.certificates.create({
         name: "Multiple uses certificate",
         source: "stored",
         pem: CERTIFICATE.pem,
@@ -208,7 +208,7 @@ describe("queries", () => {
 
   describe("useMultiple without keys", () => {
     it("should read the uses of every secret and track additions and deletions", async () => {
-      const cert = await client.certificates.set({
+      const cert = await client.certificates.create({
         name: "All uses certificate",
         source: "stored",
         pem: CERTIFICATE.pem,
@@ -258,29 +258,35 @@ describe("queries", () => {
       expect(await client.secrets.retrieve(created.key)).toEqual(created);
     });
 
-    it("should replace the value of an existing secret", async () => {
-      const original = await createSecret("replace");
-      let replaced: secret.Secret | undefined;
-      const { result } = renderHook(
-        () =>
-          Secret.useCreate({
-            afterSuccess: ({ data }) => {
-              replaced = data;
-            },
-          }),
-        { wrapper },
-      );
+    it("should refuse a key that exists", async () => {
+      const original = await createSecret("existing");
+      const { result } = renderHook(() => Secret.useCreate(), { wrapper });
       await act(async () => {
         await result.current.updateAsync({
           key: original.key,
-          name: original.name,
+          name: "renamed",
           source: "stored",
           value: "correct horse",
         });
       });
-      assert(replaced != null);
-      expect(replaced.key).toEqual(original.key);
-      expect(replaced.updated.after(original.updated)).toBe(true);
+      expect(result.current.variant).toEqual("error");
+      expect(await client.secrets.retrieve(original.key)).toMatchObject({
+        name: original.name,
+      });
+    });
+  });
+
+  describe("useReplaceValue", () => {
+    it("should replace the value of a stored secret", async () => {
+      const original = await createSecret("replace value");
+      const { result } = renderHook(() => Secret.useReplaceValue(), { wrapper });
+      await act(async () => {
+        await result.current.updateAsync({ key: original.key, value: "hunter3" });
+      });
+      expect(result.current.variant).toEqual("success");
+      const retrieved = await createTestClient().secrets.retrieve(original.key);
+      expect(retrieved.name).toEqual(original.name);
+      expect(retrieved.updated.after(original.updated)).toBe(true);
     });
   });
 

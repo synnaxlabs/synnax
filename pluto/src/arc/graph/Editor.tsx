@@ -9,20 +9,17 @@
 
 import "@/arc/graph/Editor.css";
 
-import { type Component } from "@synnaxlabs/lyra/component";
+import type { Component } from "@synnaxlabs/lyra/component";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { type Triggers } from "@synnaxlabs/lyra/triggers";
+import type { Triggers } from "@synnaxlabs/lyra/triggers";
 import { box, id, xy } from "@synnaxlabs/x";
 import { type ReactElement, useRef } from "react";
 
-import { useClipboard } from "@/arc/graph/clipboard";
-import {
-  Diagram,
-  edgeChangesToActions,
-  nodeChangesToActions,
-} from "@/arc/graph/Diagram";
+import { Clipboard } from "@/arc/graph/clipboard";
+import { Diagram } from "@/arc/graph/Diagram";
+import { gesture } from "@/arc/graph/gesture";
 import { canDropHaulItem, filterHaulItems } from "@/arc/haul";
 import {
   useAddNode,
@@ -40,7 +37,7 @@ import { Diagram as BaseDiagram } from "@/vis/diagram";
 const FIT_VIEW_OPTIONS: BaseDiagram.FitViewOptions = {
   minZoom: 0.5,
   maxZoom: 0.9,
-  padding: 0.1,
+  padding: "4.5%",
 };
 
 const SNAP_GRID: xy.Couple = [2, 2];
@@ -72,9 +69,9 @@ export const Editor = ({
   const dispatch = useSingleDispatch();
 
   const handleNodesChange = (changes: BaseDiagram.NodeChange[]) =>
-    dispatch(nodeChangesToActions(changes));
+    dispatch(gesture.nodeChangesToActions(changes));
   const handleEdgesChange = (changes: BaseDiagram.EdgeChange[]) =>
-    dispatch(edgeChangesToActions(changes));
+    dispatch(gesture.edgeChangesToActions(changes));
 
   const handleAddNode = useAddNode();
   const ref = useRef<HTMLDivElement>(null);
@@ -114,7 +111,7 @@ export const Editor = ({
   const { undo, canUndo } = useUndo();
   const { redo, canRedo } = useRedo();
 
-  const { onCopy, onCut, onPaste, copy, cut, paste } = useClipboard({
+  const { onCopy, onCut, onPaste, copy, cut, paste } = Clipboard.use({
     key,
     selected,
     onCut: onSelectionChange,

@@ -8,12 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
-import { type record, uuid, xy } from "@synnaxlabs/x";
+import { type record, strings, uuid, xy } from "@synnaxlabs/x";
 import { type ClipboardEvent, type RefObject, useRef } from "react";
 
-import { type ClipboardHandler } from "@/vis/diagram/Diagram";
+import type { ClipboardHandler } from "@/vis/diagram/Diagram";
 
-const VERSION = 1;
+const VERSION = 2;
 
 interface Payload<N, E, C> {
   version: number;
@@ -73,6 +73,8 @@ export interface PasteResult<
   edges: PastedEdge<E, C>[];
   /** remap maps copied node keys to their fresh replacements. */
   remap: Record<string, string>;
+  /** offset is how far the paste moved every copied position. */
+  offset: xy.XY;
 }
 
 /** SelectionKeys identifies clipboard items by key, split by kind. */
@@ -129,8 +131,7 @@ export interface UseClipboardReturn {
 }
 
 const describe = (nodeCount: number, edgeCount: number): string =>
-  `${nodeCount} node${nodeCount === 1 ? "" : "s"}, ` +
-  `${edgeCount} edge${edgeCount === 1 ? "" : "s"}`;
+  `${strings.count(nodeCount, "node")}, ${strings.count(edgeCount, "edge")}`;
 
 const centroid = (nodes: ClipboardNode[]): xy.XY => {
   if (nodes.length === 0) return xy.ZERO;
@@ -269,7 +270,7 @@ export const useClipboard = <N extends ClipboardNode, E extends ClipboardEdge, C
     const payload = parsePayload<N, E, C>(raw);
     if (payload == null || payload.version !== VERSION) return;
     e.preventDefault();
-    const offset = xy.translation(payload.anchor, cursor);
+    const offset = xy.sub(cursor, payload.anchor);
     const remap: Record<string, string> = {};
     const nodes: PastedNode<N, C>[] = payload.nodes.map((node) => {
       const newKey = uuid.create();
@@ -294,7 +295,7 @@ export const useClipboard = <N extends ClipboardNode, E extends ClipboardEdge, C
       });
     }
     if (nodes.length === 0 && edges.length === 0) return;
-    apply({ nodes, edges, remap });
+    apply({ nodes, edges, remap, offset });
   };
 
   return { onCopy, onCut, onPaste, copy, cut, paste };

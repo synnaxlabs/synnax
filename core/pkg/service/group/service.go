@@ -7,11 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package group stores groups, the named folders that organize other records in a tree.
+// The scope of a group sets which types of record it can hold.
 package group
 
 import (
 	"context"
 	"io"
+	"slices"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -137,11 +140,8 @@ func (s *Service) CreateOrRetrieve(
 }
 
 // Changes returns the changes that c made to groups.
-func (s *Service) Changes(
-	ctx context.Context,
-	c gorp.Commit,
-) gorp.TxReader[Key, Group] {
-	return s.table.Changes(ctx, c)
+func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, Group] {
+	return s.table.Changes(c)
 }
 
 // Actions returns the action batches that Writer attaches to its transactions.
@@ -163,61 +163,20 @@ func (s *Service) NewRetrieve() Retrieve {
 	}
 }
 
-// Ancestors returns every group above the groups with keys that is not one of them,
-// each once. The walk stops at a parent that is not a group.
-func (s *Service) Ancestors(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	keys ...Key,
-) ([]Group, error) {
-	var (
-		out     []Group
-		level   []Group
-		visited = set.New(keys...)
-	)
-	if err := s.NewRetrieve().
-		Where(MatchKeys(keys...)).
-		Entries(&level).
-		Exec(ctx, snap); err != nil {
-		return nil, err
-	}
-	for {
-		var parents []Key
-		for _, g := range level {
-			if g.Parent == nil || g.Parent.Type != resource.TypeGroup {
-				continue
-			}
-			key, err := KeyFromResourceID(*g.Parent)
-			if err != nil {
-				return nil, err
-			}
-			if !visited.Contains(key) {
-				visited.Add(key)
-				parents = append(parents, key)
-			}
-		}
-		if len(parents) == 0 {
-			return out, nil
-		}
-		level = nil
-		if err := s.NewRetrieve().
-			Where(MatchKeys(parents...)).
-			Entries(&level).
-			Exec(ctx, snap); err != nil {
-			return nil, err
-		}
-		out = append(out, level...)
-	}
-}
-
 // Children returns the ID of every record and group that sits in the group with key, as
-// seen by snap.
+// seen by snap. It lists only records of a resource type.
 func (s *Service) Children(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key Key,
 ) ([]resource.ID, error) {
-	return resource.Dependents(ctx, snap, s.table, key)
+	ids, err := resource.Dependents(ctx, snap, s.table, key)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(ids, func(id resource.ID) bool {
+		return !id.Type.IsValid()
+	}), nil
 }
 
 func (s *Service) Close() error {
@@ -366,6 +325,23 @@ func (w Writer) parentScope(
 			return "", err
 		}
 		return p.Scope, nil
+	case resource.TypeArc, resource.TypeBuiltin, resource.TypeChannel,
+		resource.TypeDevice, resource.TypeFramer, resource.TypeLabel,
+		resource.TypeLineplot, resource.TypeLog, resource.TypeNode, resource.TypePanel,
+		resource.TypePolicy, resource.TypeRange, resource.TypeRangeAlias,
+		resource.TypeRole, resource.TypeSchematic, resource.TypeSchematicSymbol,
+		resource.TypeStatus, resource.TypeTable, resource.TypeTask, resource.TypeUser,
+		resource.TypeView, resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
+		resource.TypeHTTPServer, resource.TypeLabjackDevice, resource.TypeModbusServer,
+		resource.TypeNIChassis, resource.TypeNIDevice, resource.TypeOPCUAServer,
+		resource.TypeArcDirectory, resource.TypeSecret, resource.TypeCertificate,
+		resource.TypeSiftEnvironment,
+		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
+		resource.TypeMqttBroker,
+		resource.TypeKafkaCluster,
+		resource.TypeTCPServer,
+		resource.TypeUDPSocket,
+		resource.TypeSerialPort:
 	}
 	return "", validate.PathedError(errors.Wrapf(
 		validate.ErrValidation,
@@ -400,7 +376,8 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 				return err
 			}
 			for _, d := range deps {
-				if d.Table == string(resource.TypeGroup) && named.Contains(d.Key) {
+				if d.Holder.Table == string(resource.TypeGroup) &&
+					named.Contains(d.Holder.Key) {
 					continue
 				}
 				return errors.Wrapf(

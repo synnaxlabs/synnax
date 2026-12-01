@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type ComponentType } from "react";
+import type { ComponentType } from "react";
 
 import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
@@ -17,9 +17,13 @@ import { Modbus } from "@/feature/modbus";
 import { MQTT } from "@/feature/mqtt";
 import { NI } from "@/feature/ni";
 import { OPCUA } from "@/feature/opcua";
+import { Serial } from "@/feature/serial";
 import { Sift } from "@/feature/sift";
-import { type Device as PlatformDevice } from "@/platform/device";
-import { type Task } from "@/platform/task";
+import { TCP } from "@/feature/tcp";
+import { UDP } from "@/feature/udp";
+import { FLAGS } from "@/flags";
+import type { Device as PlatformDevice } from "@/platform/device";
+import type { Task } from "@/platform/task";
 
 /**
  * The menu items of an integration. Its device items call its tasks, whose forms use
@@ -44,35 +48,54 @@ export type Integration = Network | Hardware;
 
 export const NETWORK: Network[] = [
   {
-    ...OPCUA.Device.NETWORK,
-    ContextMenuItems: OPCUA.Device.ContextMenuItems,
+    ...(FLAGS.typedOPCUAServers ? OPCUA.Server.NETWORK : OPCUA.Device.NETWORK),
+    ContextMenuItems: OPCUA.ContextMenuItems,
     RackMenuItems: OPCUA.Device.RackMenuItems,
   },
-  { ...Modbus.Device.NETWORK, ContextMenuItems: Modbus.Device.ContextMenuItems },
-  { ...HTTP.Device.NETWORK, ContextMenuItems: HTTP.Device.ContextMenuItems },
-  { ...Kafka.Device.NETWORK, ContextMenuItems: Kafka.Device.ContextMenuItems },
-  { ...MQTT.Device.NETWORK, ContextMenuItems: MQTT.Device.ContextMenuItems },
-  { ...Sift.Device.NETWORK, ContextMenuItems: Sift.Device.ContextMenuItems },
+  { ...Modbus.Device.NETWORK, ContextMenuItems: Modbus.ContextMenuItems },
+  { ...HTTP.Device.NETWORK, ContextMenuItems: HTTP.ContextMenuItems },
+  { ...Kafka.Device.NETWORK, ContextMenuItems: Kafka.ContextMenuItems },
+  { ...MQTT.Device.NETWORK, ContextMenuItems: MQTT.ContextMenuItems },
+  { ...Sift.Device.NETWORK, ContextMenuItems: Sift.ContextMenuItems },
+  ...(FLAGS.bus
+    ? [
+        { ...Serial.Device.NETWORK, ContextMenuItems: Serial.ContextMenuItems },
+        { ...TCP.Device.NETWORK, ContextMenuItems: TCP.ContextMenuItems },
+        { ...UDP.Device.NETWORK, ContextMenuItems: UDP.ContextMenuItems },
+      ]
+    : []),
 ];
 
+const withNIMenus = (hardware: PlatformDevice.Hardware): Hardware => ({
+  ...hardware,
+  ContextMenuItems: NI.ContextMenuItems,
+  RackMenuItems: NI.RackMenuItems,
+  useCreateRead: NI.Task.useCreateAnalogRead,
+});
+
+const NI_HARDWARE = withNIMenus(NI.Device.HARDWARE);
+
 export const HARDWARE: Hardware[] = [
-  {
-    ...NI.Device.HARDWARE,
-    ContextMenuItems: NI.Device.ContextMenuItems,
-    RackMenuItems: NI.Device.RackMenuItems,
-    useCreateRead: NI.Task.useCreateAnalogRead,
-  },
+  NI_HARDWARE,
   {
     ...LabJack.Device.HARDWARE,
-    ContextMenuItems: LabJack.Device.ContextMenuItems,
+    ContextMenuItems: LabJack.ContextMenuItems,
     useCreateRead: LabJack.Task.useCreateRead,
   },
   {
     ...EtherCAT.Device.HARDWARE,
-    ContextMenuItems: EtherCAT.Device.ContextMenuItems,
+    ContextMenuItems: EtherCAT.ContextMenuItems,
     useCreateRead: EtherCAT.Task.useCreateRead,
     useCreateWrite: EtherCAT.Task.useCreateWrite,
   },
 ];
 
 export const INTEGRATIONS: Integration[] = [...NETWORK, ...HARDWARE];
+
+/**
+ * The hardware that the connect picker finds and configures. With `typedNIDevices` on,
+ * NI lists and configures the typed device table.
+ */
+export const FIND_HARDWARE: Hardware[] = FLAGS.typedNIDevices
+  ? HARDWARE.map((h) => (h === NI_HARDWARE ? withNIMenus(NI.Device.TYPED_HARDWARE) : h))
+  : HARDWARE;

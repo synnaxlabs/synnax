@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v1 holds the frozen version 1 format of a label. Migrations read it to
+// upgrade stored labels to version 2.
 package v1
 
 import (
@@ -23,4 +25,4 @@ func MigrateLabel(ctx context.Context, old v0.Label) (Label, error) {
 }
 
 // Migration lifts stored labels from v0 to v1.
-var Migration = migrate.NewEntry("v61_color_alpha_byte", MigrateLabel)
+var Migration = migrate.NewEntry("v62_color_alpha_byte", MigrateLabel)

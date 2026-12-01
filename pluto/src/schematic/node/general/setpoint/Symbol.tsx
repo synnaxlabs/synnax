@@ -7,49 +7,53 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, type schematic } from "@synnaxlabs/client";
+import type { channel, schematic } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { useResize } from "@synnaxlabs/lyra/hooks";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { box, type color, xy } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
+import { box, xy } from "@synnaxlabs/x";
+import { type ReactElement, type RefCallback, useState } from "react";
 
+import { Color } from "@/color";
 import { Control } from "@/schematic/node/common/control";
+import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
 import { Label } from "@/schematic/node/common/label";
-import { Primitive } from "@/schematic/node/common/primitive";
+import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Telem } from "@/schematic/node/common/telem";
-import { Setpoint } from "@/schematic/node/general/setpoint/Primitive";
-import { type NodeProps } from "@/schematic/node/spec";
+import { Primitive } from "@/schematic/node/general/setpoint/primitive";
+import type { NodeProps } from "@/schematic/node/spec";
 import { Setpoint as BaseSetpoint } from "@/vis/setpoint";
+import { Staleness } from "@/vis/staleness";
 import { Value as BaseValue } from "@/vis/value";
 
 // READOUT_INSET is the readout's margin, border, and padding.
 const READOUT_INSET = 10;
 
-interface ReadbackProps {
+interface UseReadbackProps {
   nodeKey: string;
   position?: xy.XY;
   channel: channel.Key;
   size: Component.Size;
-  units?: string;
-  stalenessColor?: color.Color;
   stalenessTimeout?: number;
 }
 
-// Readback draws the actual value on the canvas, so samples never re-render React. The
-// offset moves the canvas text inset onto the readout's padding, under the field.
-const Readback = ({
+interface UseReadbackReturn {
+  stale: boolean;
+  valueRef: RefCallback<HTMLParagraphElement>;
+}
+
+// useReadback draws the actual value on the canvas, so samples never re-render React.
+// The offset moves the canvas text inset onto the readout's padding, under the field.
+const useReadback = ({
   nodeKey,
   position,
   channel,
   size,
-  units,
-  stalenessColor,
   stalenessTimeout,
-}: ReadbackProps): ReactElement => {
+}: UseReadbackProps): UseReadbackReturn => {
   const theme = Theming.use();
-  const level = Primitive.readoutLevel(size);
+  const level = BasePrimitive.READOUT_LEVELS[size];
   const fontHeight = theme.typography[level].size * theme.sizes.base;
   const textInset = 6 + fontHeight * 0.75;
   const offset = xy.construct(READOUT_INSET - textInset, Component.HEIGHTS[size]);
@@ -59,23 +63,22 @@ const Readback = ({
     setCellWidth(el.offsetWidth),
   );
   const telem = BaseValue.stringSource({ channel });
-  BaseValue.use({
+  const { stale } = BaseValue.use({
     aetherKey: `${nodeKey}-readback`,
     level,
     color: theme.colors.gray.l10,
     // The box ends at the value cell's right edge, and the clip keeps a long value
     // inside it.
     box: box.construct(xy.translate(position ?? xy.ZERO, offset), {
-      height: Primitive.readoutHeight(size),
+      height: BasePrimitive.readoutHeight(size),
       width: textInset + cellWidth,
     }),
     clip: true,
     telem,
     minWidth: 0,
-    stalenessColor,
     stalenessTimeout,
   });
-  return <Primitive.Readout size={size} units={units} valueRef={valueRef} />;
+  return { stale, valueRef };
 };
 
 export const Symbol = ({
@@ -90,7 +93,6 @@ export const Symbol = ({
     units,
     commandChannel,
     stateChannel,
-    stalenessColor,
     stalenessTimeout,
     fillColor,
     size,
@@ -99,9 +101,18 @@ export const Symbol = ({
     inlineSize,
   },
 }: NodeProps<schematic.SetpointNodeConfig>): ReactElement => {
+  const resolve = Color.useResolve();
   const sink = Telem.numberSink(commandChannel);
   const source = Telem.numberSource(commandChannel);
   const { set, value } = BaseSetpoint.use({ aetherKey: nodeKey, sink, source });
+  const deleted = Deleted.useEither(stateChannel, commandChannel);
+  const { stale, valueRef } = useReadback({
+    nodeKey,
+    position,
+    channel: stateChannel,
+    size,
+    stalenessTimeout,
+  });
   const resize = Grid.useInlineResize(inlineSize, (inlineSize) =>
     onConfigChange({ inlineSize }),
   );
@@ -109,32 +120,27 @@ export const Symbol = ({
     <Grid.Grid nodeKey={nodeKey} allowRotate={false} editable={selected} {...resize}>
       <Control.State
         config={control}
-        channel={commandChannel}
+        channels={[commandChannel]}
         onChange={onConfigChange}
-      />
+        deleted={deleted}
+      >
+        {stale ? <Staleness.Badge /> : null}
+      </Control.State>
+      {deleted && <Deleted.Item />}
       <Label.Label config={label} onChange={onConfigChange} />
-      <Setpoint
+      <Primitive.Setpoint
         onSend={set}
         value={value}
         units={units}
-        fillColor={fillColor}
+        fillColor={resolve(fillColor)}
         orientation={orientation}
-        disabled={disabled}
+        disabled={disabled || deleted}
         size={size}
         onClickDelay={onClickDelay}
         inlineSize={inlineSize}
         readback={
-          stateChannel != null &&
           stateChannel !== 0 && (
-            <Readback
-              nodeKey={nodeKey}
-              position={position}
-              channel={stateChannel}
-              size={size}
-              units={units}
-              stalenessColor={stalenessColor}
-              stalenessTimeout={stalenessTimeout}
-            />
+            <BasePrimitive.Readout size={size} units={units} valueRef={valueRef} />
           )
         }
       />

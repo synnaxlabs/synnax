@@ -14,9 +14,10 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
-	"github.com/synnaxlabs/x/color"
+	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -68,17 +69,18 @@ var _ = Describe("Actions", func() {
 			Expect(res.TimeRange).To(Equal(telem.NewRangeSeconds(1, 9)))
 		})
 		It("Should set a color the range does not have", func() {
-			res := MustSucceed(ranger.Reduce(base, set([]string{"color"}, "#ff0000")))
-			Expect(res.Color).To(Equal(new(MustSucceed(color.Parse("#ff0000")))))
+			res := MustSucceed(ranger.Reduce(base, set(
+				[]string{"color"},
+				map[string]any{"type": "fixed", "value": "#ff0000"},
+			)))
+			Expect(res.Color).To(Equal(fixed("#ff0000")))
 		})
-		It("Should reject a path into the color", func() {
-			base.Color = new(MustSucceed(color.Parse("#00ff00")))
-			act := set([]string{"color", "a"}, 128)
+		It("Should reject a change of the color type in place", func() {
+			base.Color = fixed("#00ff00")
+			act := set([]string{"color", "type"}, "named")
 			Expect(ranger.Reduce(base, act)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(
-					ContainSubstring("[color]: the value takes only a whole set"),
-				),
+				MatchError(ContainSubstring("[color]: decoding value")),
 			))
 		})
 		It("Should set the parent", func() {
@@ -88,6 +90,14 @@ var _ = Describe("Actions", func() {
 				set([]string{"parent"}, parent.String()),
 			))
 			Expect(res.Parent).To(HaveValue(Equal(parent)))
+		})
+		It("Should set the labels", func() {
+			l := uuid.New()
+			res := MustSucceed(ranger.Reduce(
+				base,
+				set([]string{"labels"}, []string{l.String()}),
+			))
+			Expect(res.Labels).To(Equal([]label.Key{l}))
 		})
 		It("Should keep the key, labels, and parent", func() {
 			base.Labels = []label.Key{uuid.New()}
@@ -110,34 +120,40 @@ var _ = Describe("Actions", func() {
 				"[key]: the path names no editable field",
 			),
 			Entry(
-				"a set of the labels",
-				[]string{"labels"},
-				[]string{uuid.New().String()},
-				"[labels]: the path names no editable field",
-			),
-			Entry(
 				"a value the time range cannot hold",
 				[]string{"time_range", "end"},
 				"soon",
 				"[time_range, end]: decoding value",
 			),
 			Entry(
-				"a legacy object color",
+				"a bare hex color",
 				[]string{"color"},
-				map[string]any{"r": 255, "g": 0, "b": 0, "a": 0.5},
-				"color is not a hex string",
+				"#ff0000",
+				"[color]: decoding value",
 			),
 		)
 	})
 
 	Describe("RemovePayload", func() {
 		It("Should remove the color", func() {
-			base.Color = new(MustSucceed(color.Parse("#00ff00")))
+			base.Color = fixed("#00ff00")
 			res := MustSucceed(ranger.Reduce(
 				base,
 				ranger.NewRemoveAction(ranger.RemovePayload{Key: "color"}),
 			))
 			Expect(res.Color).To(BeNil())
+		})
+		It("Should remove a label and keep the others", func() {
+			a, b := uuid.New(), uuid.New()
+			base.Labels = []label.Key{a, b}
+			res := MustSucceed(ranger.Reduce(
+				base,
+				ranger.NewRemoveAction(ranger.RemovePayload{
+					Path: []string{"labels"},
+					Key:  a.String(),
+				}),
+			))
+			Expect(res.Labels).To(Equal([]label.Key{b}))
 		})
 		It("Should remove the parent", func() {
 			base.Parent = new(uuid.New())
@@ -175,6 +191,18 @@ var _ = Describe("Actions", func() {
 	})
 
 	Describe("InsertPayload", func() {
+		It("Should add a label and keep the others", func() {
+			a, b := uuid.New(), uuid.New()
+			base.Labels = []label.Key{a}
+			res := MustSucceed(ranger.Reduce(
+				base,
+				ranger.NewInsertAction(ranger.InsertPayload{
+					Path:  []string{"labels"},
+					Value: b.String(),
+				}),
+			))
+			Expect(res.Labels).To(ConsistOf(a, b))
+		})
 		It("Should reject a list the range does not declare", func() {
 			Expect(ranger.Reduce(
 				base,
@@ -205,3 +233,8 @@ var _ = Describe("Actions", func() {
 		})
 	})
 })
+
+func fixed(hex string) *color.Ref {
+	GinkgoHelper()
+	return &color.Ref{Variant: color.FixedRef{Value: MustSucceed(xcolor.Parse(hex))}}
+}

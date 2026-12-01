@@ -27,12 +27,13 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
-const apiKey = "sift-api-key"
+const fakeKey = "sift-api-key"
 
 // failingKV fails every commit, so that no status write lands.
 type failingKV struct{ kv.DB }
@@ -55,9 +56,9 @@ var _ = Describe("Factory", func() {
 	Describe("OpenFactory", func() {
 		DescribeTable(
 			"Should require each service",
-			func(field string, clear func(*sift.FactoryConfig)) {
+			func(field string, unset func(*sift.FactoryConfig)) {
 				cfg := factoryConfig()
-				clear(&cfg)
+				unset(&cfg)
 				Expect(sift.OpenFactory(cfg)).Error().To(And(
 					MatchError(validate.ErrValidation),
 					MatchError(field+": must be non-nil"),
@@ -67,6 +68,16 @@ var _ = Describe("Factory", func() {
 			Entry("device", "device", func(c *sift.FactoryConfig) { c.Device = nil }),
 			Entry("status", "status", func(c *sift.FactoryConfig) { c.Status = nil }),
 			Entry("secret", "secret", func(c *sift.FactoryConfig) { c.Secret = nil }),
+			Entry(
+				"environments",
+				"environments",
+				func(c *sift.FactoryConfig) { c.Environments = nil },
+			),
+			Entry(
+				"certificate",
+				"certificate",
+				func(c *sift.FactoryConfig) { c.Certificate = nil },
+			),
 			Entry("ranger", "ranger", func(c *sift.FactoryConfig) { c.Ranger = nil }),
 			Entry(
 				"channel",
@@ -148,13 +159,42 @@ var _ = Describe("Factory", func() {
 				MatchError(ContainSubstring("the rack already has a Sift scan task")),
 			))
 			By("Reconfiguring the scan task that runs")
-			Expect(dt.Stop(false)).To(Succeed())
+			Expect(dt.Stop()).To(Succeed())
 			dt = MustSucceed(f.ConfigureTask(ctx, first, driver.NoCommand))
-			Expect(dt.Stop(false)).To(Succeed())
+			Expect(dt.Stop()).To(Succeed())
 			By("Running the other scan task once the first stops")
 			dt = MustSucceed(f.ConfigureTask(ctx, second, driver.NoCommand))
-			Expect(dt.Stop(false)).To(Succeed())
+			Expect(dt.Stop()).To(Succeed())
 		})
+
+		DescribeTable("Should start a scan task only at boot",
+			func(ctx SpecContext, cmdKey string, running bool) {
+				t := newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"rate": 50})
+				dt := MustSucceed(f.ConfigureTask(ctx, t, cmdKey))
+				DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+				stat, err := taskStatus(ctx, t)
+				Expect(errors.Skip(err, query.ErrNotFound)).To(Succeed())
+				Expect(stat.Details.Running).To(Equal(running))
+			},
+			Entry("at boot", driver.NoCommand, true),
+			Entry("for a start command", "cmd-1", false),
+		)
+
+		It("Should keep the rack for a scan task built while it still runs",
+			func(ctx SpecContext) {
+				cfg := msgpack.EncodedJSON{"rate": 50}
+				first := newTask(ctx, sift.ScanTaskType, cfg)
+				second := newTask(ctx, sift.ScanTaskType, cfg)
+				old := MustSucceed(f.ConfigureTask(ctx, first, driver.NoCommand))
+				built := MustSucceed(f.ConfigureTask(ctx, first, driver.NoCommand))
+				Expect(old.Stop()).To(Succeed())
+				Expect(f.ConfigureTask(ctx, second, driver.NoCommand)).Error().
+					To(MatchError(ContainSubstring("the rack already has a Sift scan task")))
+				Expect(built.Stop()).To(Succeed())
+				By("Releasing the rack when the last instance stops")
+				dt := MustSucceed(f.ConfigureTask(ctx, second, driver.NoCommand))
+				Expect(dt.Stop()).To(Succeed())
+			})
 	})
 
 	Describe("Scan task", func() {
@@ -166,12 +206,12 @@ var _ = Describe("Factory", func() {
 
 		BeforeEach(func(ctx SpecContext) {
 			server = MustOpen(fake.Open(fake.Config{
-				APIKey: apiKey,
+				APIKey: fakeKey,
 				Assets: []string{"stand", "pad"},
 			}))
 			t = newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"rate": 50})
 			dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
-			DeferCleanup(func() { Expect(dt.Stop(false)).To(Succeed()) })
+			DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
 		})
 
 		exec := func(ctx context.Context, typ string, args any) task.Status {
@@ -184,7 +224,7 @@ var _ = Describe("Factory", func() {
 				func(ctx SpecContext) {
 					dev := createDevice(ctx, sift.Properties{
 						URI:    server.Address(),
-						APIKey: createAPIKey(ctx, apiKey),
+						APIKey: createAPIKey(ctx, fakeKey),
 					})
 					Eventually(func() device.Status {
 						return deviceStatus(ctx, dev)
@@ -223,26 +263,70 @@ var _ = Describe("Factory", func() {
 		})
 
 		Describe("test_connection", func() {
+			testConnection := func(ctx context.Context, conn sift.Properties) task.Status {
+				GinkgoHelper()
+				return exec(ctx, "test_connection", map[string]any{
+					"grant": grantConnectionTest(ctx, t.Key, conn, conn.APIKey),
+				})
+			}
+
 			It("Should connect with an API key the grant names",
 				func(ctx SpecContext) {
-					key := createAPIKey(ctx, apiKey)
-					g := grantToRack(ctx, key)
-					stat := exec(ctx, "test_connection", map[string]any{
-						"connection": sift.Properties{
-							URI:    server.Address(),
-							APIKey: key,
-						},
-						"grant": g,
+					stat := testConnection(ctx, sift.Properties{
+						URI:    server.Address(),
+						APIKey: createAPIKey(ctx, fakeKey),
 					})
 					Expect(stat.Variant).To(Equal(status.VariantSuccess))
 				})
 
-			It("Should fail for an API key that Sift rejects", func(ctx SpecContext) {
-				key := createAPIKey(ctx, "wrong")
-				g := grantToRack(ctx, key)
+			It(
+				"Should test the connection the grant stores, not the one in the command",
+				func(ctx SpecContext) {
+					key := createAPIKey(ctx, fakeKey)
+					stored := sift.Properties{URI: server.Address(), APIKey: key}
+					stat := exec(ctx, "test_connection", map[string]any{
+						"connection": sift.Properties{URI: "127.0.0.1:1", APIKey: key},
+						"grant":      grantConnectionTest(ctx, t.Key, stored, key),
+					})
+					Expect(stat.Variant).To(Equal(status.VariantSuccess))
+				},
+			)
+
+			It("Should fail for a grant to another task", func(ctx SpecContext) {
+				key := createAPIKey(ctx, fakeKey)
+				conn := sift.Properties{URI: server.Address(), APIKey: key}
 				stat := exec(ctx, "test_connection", map[string]any{
-					"connection": sift.Properties{URI: server.Address(), APIKey: key},
-					"grant":      g,
+					"grant": grantConnectionTest(ctx, uuid.New(), conn, key),
+				})
+				Expect(stat.Variant).To(Equal(status.VariantError))
+				Expect(stat.Description).To(ContainSubstring(
+					"grant is not for task " + t.Key.String(),
+				))
+			})
+
+			It("Should fail for an API key that the grant does not hold",
+				func(ctx SpecContext) {
+					key := createAPIKey(ctx, fakeKey)
+					conn := sift.Properties{URI: server.Address(), APIKey: key}
+					stat := exec(ctx, "test_connection", map[string]any{
+						"grant": grantConnectionTest(
+							ctx,
+							t.Key,
+							conn,
+							createAPIKey(ctx, fakeKey),
+						),
+					})
+					Expect(stat.Variant).To(Equal(status.VariantError))
+					Expect(stat.Description).To(Equal(
+						"grant does not hold API key " + key.String() + ": access denied: " +
+							"auth error",
+					))
+				})
+
+			It("Should fail for an API key that Sift rejects", func(ctx SpecContext) {
+				stat := testConnection(ctx, sift.Properties{
+					URI:    server.Address(),
+					APIKey: createAPIKey(ctx, "wrong"),
 				})
 				Expect(stat.Variant).To(Equal(status.VariantError))
 				Expect(stat.Message).To(Equal("Authentication failed"))
@@ -251,13 +335,9 @@ var _ = Describe("Factory", func() {
 
 			DescribeTable("Should connect through a URI copied from a browser",
 				func(ctx SpecContext, format string) {
-					key := createAPIKey(ctx, apiKey)
-					stat := exec(ctx, "test_connection", map[string]any{
-						"connection": sift.Properties{
-							URI:    fmt.Sprintf(format, server.Address()),
-							APIKey: key,
-						},
-						"grant": grantToRack(ctx, key),
+					stat := testConnection(ctx, sift.Properties{
+						URI:    fmt.Sprintf(format, server.Address()),
+						APIKey: createAPIKey(ctx, fakeKey),
 					})
 					Expect(stat.Variant).To(Equal(status.VariantSuccess))
 				},
@@ -268,10 +348,9 @@ var _ = Describe("Factory", func() {
 
 			It("Should say that a closed port refused the connection",
 				func(ctx SpecContext) {
-					key := createAPIKey(ctx, apiKey)
-					stat := exec(ctx, "test_connection", map[string]any{
-						"connection": sift.Properties{URI: "127.0.0.1:1", APIKey: key},
-						"grant":      grantToRack(ctx, key),
+					stat := testConnection(ctx, sift.Properties{
+						URI:    "127.0.0.1:1",
+						APIKey: createAPIKey(ctx, fakeKey),
 					})
 					Expect(stat.Variant).To(Equal(status.VariantError))
 					Expect(stat.Message).To(Equal("Failed to reach Sift"))
@@ -283,7 +362,7 @@ var _ = Describe("Factory", func() {
 
 			It("Should fail without a grant, even for the key of a saved device",
 				func(ctx SpecContext) {
-					key := createAPIKey(ctx, apiKey)
+					key := createAPIKey(ctx, fakeKey)
 					createDevice(
 						ctx,
 						sift.Properties{URI: server.Address(), APIKey: key},
@@ -296,16 +375,16 @@ var _ = Describe("Factory", func() {
 					})
 					Expect(stat.Variant).To(Equal(status.VariantError))
 					Expect(
-						stat.Message,
+						stat.Description,
 					).To(ContainSubstring("has ended or does not exist"))
 				})
 
 			It("Should fail for a connection with no address", func(ctx SpecContext) {
-				stat := exec(ctx, "test_connection", map[string]any{
-					"connection": sift.Properties{APIKey: createAPIKey(ctx, apiKey)},
+				stat := testConnection(ctx, sift.Properties{
+					APIKey: createAPIKey(ctx, fakeKey),
 				})
 				Expect(stat.Variant).To(Equal(status.VariantError))
-				Expect(stat.Message).To(ContainSubstring("uri"))
+				Expect(stat.Description).To(ContainSubstring("uri"))
 			})
 		})
 
@@ -316,10 +395,12 @@ var _ = Describe("Factory", func() {
 				for i := range names {
 					names[i] = fmt.Sprintf("asset-%04d", i)
 				}
-				paged := MustOpen(fake.Open(fake.Config{APIKey: apiKey, Assets: names}))
+				paged := MustOpen(
+					fake.Open(fake.Config{APIKey: fakeKey, Assets: names}),
+				)
 				dev := createDevice(ctx, sift.Properties{
 					URI:    paged.Address(),
-					APIKey: createAPIKey(ctx, apiKey),
+					APIKey: createAPIKey(ctx, fakeKey),
 				})
 				stat := exec(ctx, "list_assets", map[string]any{"device": dev.Key})
 				Expect(stat.Variant).To(Equal(status.VariantSuccess))
@@ -332,7 +413,7 @@ var _ = Describe("Factory", func() {
 			It("Should list the assets the device can see", func(ctx SpecContext) {
 				dev := createDevice(ctx, sift.Properties{
 					URI:    server.Address(),
-					APIKey: createAPIKey(ctx, apiKey),
+					APIKey: createAPIKey(ctx, fakeKey),
 				})
 				stat := exec(ctx, "list_assets", map[string]any{"device": dev.Key})
 				Expect(stat.Variant).To(Equal(status.VariantSuccess))
@@ -346,7 +427,7 @@ var _ = Describe("Factory", func() {
 				func(ctx SpecContext) {
 					dev := createDevice(ctx, sift.Properties{
 						URI:    server.Address(),
-						APIKey: createAPIKey(ctx, apiKey),
+						APIKey: createAPIKey(ctx, fakeKey),
 					})
 					record := func(device, asset string) {
 						GinkgoHelper()
@@ -416,7 +497,7 @@ var _ = Describe("Factory", func() {
 				record(ctx, nil)
 				stat := exec(ctx, "list_uploads", map[string]any{})
 				Expect(stat.Variant).To(Equal(status.VariantError))
-				Expect(stat.Message).To(Equal("range: required"))
+				Expect(stat.Description).To(Equal("range: required"))
 			})
 		})
 	})

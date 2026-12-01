@@ -102,20 +102,15 @@ public:
         ctx(ctx),
         health(std::move(health)) {}
 
-    void run() override {
-        synnax::task::Status stat{
-            .name = this->task.name,
-            .variant = ::synnax::status::VARIANT_SUCCESS,
-            .message = "Started",
-            .time = x::telem::TimeStamp::now(),
-            .details =
-                synnax::task::StatusDetails{
-                    .running = true,
-                    .config_hash = this->task.config_hash,
-                },
-            .owner = synnax::task::resource_id(this->task.key),
-        };
+    /// @brief writes the started status, then starts the heartbeat. The status is in
+    /// place when this returns, so a status that the last run left is never kept.
+    bool start() override {
+        auto stat = this->task_status("Started", true);
         this->ctx->set_status(stat);
+        return Base::start();
+    }
+
+    void run() override {
         bool resend_pending = false;
         auto last_beat = x::telem::TimeStamp::now();
         while (breaker.running()) {
@@ -153,9 +148,7 @@ public:
             }
             resend_pending = false;
         }
-        stat.message = "Stopped";
-        stat.time = x::telem::TimeStamp::now();
-        stat.details.running = false;
+        auto stat = this->task_status("Stopped", false);
         this->ctx->set_status(stat);
     };
 
@@ -164,7 +157,7 @@ public:
             .name = this->task.name,
             .variant = ::synnax::status::VARIANT_ERROR,
             .message = "Failed to report Driver status",
-            .description = err.data,
+            .description = err.data(),
             .time = x::telem::TimeStamp::now(),
             .details =
                 synnax::task::StatusDetails{
@@ -175,10 +168,27 @@ public:
         };
         this->ctx->set_status(stat);
     }
+
+private:
+    [[nodiscard]] synnax::task::Status
+    task_status(const std::string &message, const bool running) const {
+        return synnax::task::Status{
+            .name = this->task.name,
+            .variant = ::synnax::status::VARIANT_SUCCESS,
+            .message = message,
+            .time = x::telem::TimeStamp::now(),
+            .details =
+                synnax::task::StatusDetails{
+                    .running = running,
+                    .config_hash = this->task.config_hash,
+                },
+            .owner = synnax::task::resource_id(this->task.key),
+        };
+    }
 };
 
 /// @brief a task that periodically
-/// to indicate that the driver is still alive.
+/// to indicate that the Driver is still alive.
 class Task final : public driver::task::Task {
     Source pipe;
 
@@ -212,7 +222,7 @@ public:
                 .name = TASK_NAME,
                 .variant = ::synnax::status::VARIANT_ERROR,
                 .message = "Failed to retrieve rack for status task",
-                .description = rack_err.data,
+                .description = rack_err.data(),
                 .owner = synnax::task::resource_id(task.key),
             };
             ctx->set_status(stat);

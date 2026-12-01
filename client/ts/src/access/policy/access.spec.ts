@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { id, uuid } from "@synnaxlabs/x";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 import { policy } from "@/access/policy";
 import { role } from "@/access/role";
@@ -40,8 +40,7 @@ describe("policy", () => {
         { role: owner.key, name: "other", objects: [], actions: ["retrieve"] },
       ]);
       const u = await client.users.create({
-        username: id.create(),
-        password: "test",
+        name: "test",
         role: r.key,
       });
       const subjects = [user.resourceID(u.key)];
@@ -101,28 +100,6 @@ describe("policy", () => {
           actions: ["retrieve"],
         }),
       ).rejects.toThrow("does not exist");
-    });
-  });
-
-  describe("rename", () => {
-    it("should rename the policy", async () => {
-      const p = await createPolicy();
-      const name = `renamed-${id.create()}`;
-      await client.access.policies.rename(p.key, name);
-      const stored = await createTestClient().access.policies.retrieve(p.key);
-      expect(stored.name).toBe(name);
-    });
-  });
-
-  describe("dispatch", () => {
-    it("should apply the action to the policy", async () => {
-      const p = await createPolicy();
-      await client.access.policies.dispatch(
-        p.key,
-        policy.set({ path: ["actions"], value: ["retrieve", "update"] }),
-      );
-      const stored = await createTestClient().access.policies.retrieve(p.key);
-      expect(stored.actions).toEqual(["retrieve", "update"]);
     });
   });
 
@@ -254,19 +231,6 @@ describe("cached reads", () => {
   beforeAll(async () => await client.connect());
 
   describe("retrieve", () => {
-    it("reflects remote changes on an unsubscribed repeat retrieve", async () => {
-      const p = await createPolicy();
-      const first = await client.access.policies.retrieve(p.key);
-      expect(first.name).toEqual(p.name);
-      const renamed = `qry-renamed-${id.create()}`;
-      await remote.access.policies.rename(p.key, renamed);
-      // Unsubscribed queries hold no frozen answer: repeat retrieves refetch
-      // and converge on the remote change once it streams in.
-      await expect
-        .poll(async () => (await client.access.policies.retrieve(p.key)).name)
-        .toBe(renamed);
-    });
-
     it("preserves key order across cached and fetched entries", async () => {
       const a = await createPolicy();
       const b = await createPolicy();
@@ -285,32 +249,11 @@ describe("cached reads", () => {
   });
 
   describe("onChange", () => {
-    it("delivers a remote rename to a subscribed single query", async () => {
-      const p = await createPolicy();
-      const handler = vi.fn();
-      const off = client.access.policies.watch(p.key).onChange(handler);
-      try {
-        await client.access.policies.retrieve(p.key);
-        const renamed = `qry-renamed-${id.create()}`;
-        await remote.access.policies.rename(p.key, renamed);
-        await expect
-          .poll(() => {
-            const cached = client.access.policies.watch(p.key).getCached();
-            return query.isLive(cached) && cached.name === renamed;
-          })
-          .toBe(true);
-        expect(handler).toHaveBeenCalled();
-      } finally {
-        off();
-      }
-    });
-
     it("refetches the policies of a user whose role changes", async () => {
       const p = await createPolicy();
       const empty = await createEmptyRole(client);
       const u = await client.users.create({
-        username: id.create(),
-        password: "test",
+        name: "test",
         role: empty.key,
       });
       const subject = user.resourceID(u.key);

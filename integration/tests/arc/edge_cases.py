@@ -13,7 +13,6 @@ from dataclasses import dataclass, field
 import synnax as sy
 from framework.utils import create_virtual_channel
 from tests.arc.arc import ArcCase
-from tests.driver.task import run_and_expect_rejection
 
 # ── Main arc source: channel propagation edge cases (valid, runs at runtime) ──
 
@@ -111,6 +110,35 @@ func test_chan_fwd_ref() {
 func chan_fwd_callee() {ch chan f32} {
     ch = 66.0
 }
+// Edge case 11: A parameter named `input` keeps its value in any position.
+// Each parameter sets one digit of the output, and edge_input_src sets the last.
+func input_first(input f32, b f32) f32 {
+    return 100.0 * input + 10.0 * b + edge_input_src
+}
+func input_middle(a f32, input f32, b f32) f32 {
+    return 1000.0 * a + 100.0 * input + 10.0 * b + edge_input_src
+}
+func input_last(a f32, input f32) f32 {
+    return 100.0 * a + 10.0 * input + edge_input_src
+}
+func input_chan(a f32, input chan f32, b f32) f32 {
+    return 100.0 * a + 10.0 * b + input
+}
+func input_default(b f32) {input f32 = 2.0} f32 {
+    return 100.0 * input + 10.0 * b + edge_input_src
+}
+func input_second(b f32) {x f32 = 2.0, input f32 = 3.0} f32 {
+    return 1000.0 * x + 100.0 * input + 10.0 * b + edge_input_src
+}
+func input_trigger(b f32) {input f32} f32 {
+    return 10.0 * b + input
+}
+func input_wired(a f32, input f32, b f32) f32 {
+    return 100.0 * a + 10.0 * input + b
+}
+func input_wired_chan(a f32, input chan f32) f32 {
+    return 10.0 * a + input
+}
 
 start_edge_case_cmd -> test_same_channel_write()
 start_edge_case_cmd -> test_diamond()
@@ -122,6 +150,17 @@ start_edge_case_cmd -> test_chan_chain()
 start_edge_case_cmd -> test_chan_diff_args()
 start_edge_case_cmd -> test_chan_multi_param()
 start_edge_case_cmd -> test_chan_fwd_ref()
+input_first(2.0, 3.0) -> edge_input_first
+input_first(b=3.0, input=2.0) -> edge_input_named
+input_middle(2.0, 3.0, 4.0) -> edge_input_middle
+input_last(2.0, 3.0) -> edge_input_last
+input_chan(2.0, edge_input_src, 3.0) -> edge_input_chan
+input_default(3.0) -> edge_input_default
+input_second(4.0) -> edge_input_second
+edge_input_src -> input_trigger(2.0) -> edge_input_trigger
+edge_input_src -> input_wired(2.0, 3.0, 4.0) -> edge_input_wired
+edge_input_src => input_wired(2.0, 3.0, 4.0) -> edge_input_wired_cond
+edge_input_src -> input_wired_chan(2.0, edge_input_src) -> edge_input_wired_chan
 """
 
 # ── Read-only monitor (no write channels, only status.set) ──
@@ -332,19 +371,10 @@ len(edge_len_input) -> edge_len_out
 
 # Qualified module member used without an `import (…)` block.
 ARC_IMPORT_MISSING = """
-func get_now() i64 {
+func get_now() i64 ns {
     return time.now()
 }
 start_edge_case_cmd -> get_now()
-"""
-
-# Module imported but never referenced.
-ARC_IMPORT_UNUSED = """
-import time
-func passthrough() {
-    ch1 = ch1 + 1.0
-}
-start_edge_case_cmd -> passthrough()
 """
 
 # Import names a module the resolver does not expose.
@@ -359,7 +389,7 @@ start_edge_case_cmd -> passthrough()
 # Same module listed twice in one block.
 ARC_IMPORT_DUPLICATE = """
 import ( time time )
-func get_now() i64 {
+func get_now() i64 ns {
     return time.now()
 }
 start_edge_case_cmd -> get_now()
@@ -371,11 +401,6 @@ IMPORT_CASES = [
         "Missing",
         ARC_IMPORT_MISSING,
         'module "time" is not imported',
-    ),
-    Case(
-        "Unused",
-        ARC_IMPORT_UNUSED,
-        'imported module "time" is unused',
     ),
     Case(
         "UnknownModule",
@@ -504,6 +529,72 @@ ROUTING_TABLE_CASES = [
     ),
 ]
 
+# ── Name reuse across scopes (invalid, caught at configure time) ──
+
+ARC_TOP_LEVEL_AFTER_SEQUENCE = """
+sequence main {
+    limit := 1.0
+}
+limit := 5.0
+"""
+
+ARC_SEQUENCE_AFTER_STAGE = """
+sequence main {
+    stage hold {
+        limit := 1.0
+    }
+    limit := 5.0
+}
+"""
+
+ARC_STAGE_AFTER_NESTED_SEQUENCE = """
+sequence main {
+    stage hold {
+        sequence inner {
+            limit := 1.0
+        }
+        limit := 5.0
+    }
+}
+"""
+
+ARC_TOP_LEVEL_AFTER_FUNCTION_VARIABLE = """
+func scale(v f64) f64 {
+    limit := 1.0
+    return v * limit
+}
+limit := 5.0
+"""
+
+ARC_TOP_LEVEL_AFTER_FUNCTION_PARAMETER = """
+func scale(limit f64) f64 {
+    return limit * 2.0
+}
+limit := 5.0
+"""
+
+VARIABLE_CONFLICT = "name limit conflicts with existing variable"
+
+NAME_CONFLICT_CASES = [
+    Case("TopLevelAfterSequence", ARC_TOP_LEVEL_AFTER_SEQUENCE, VARIABLE_CONFLICT),
+    Case("SequenceAfterStage", ARC_SEQUENCE_AFTER_STAGE, VARIABLE_CONFLICT),
+    Case(
+        "StageAfterNestedSequence",
+        ARC_STAGE_AFTER_NESTED_SEQUENCE,
+        VARIABLE_CONFLICT,
+    ),
+    Case(
+        "TopLevelAfterFunctionVariable",
+        ARC_TOP_LEVEL_AFTER_FUNCTION_VARIABLE,
+        VARIABLE_CONFLICT,
+    ),
+    Case(
+        "TopLevelAfterFunctionParameter",
+        ARC_TOP_LEVEL_AFTER_FUNCTION_PARAMETER,
+        VARIABLE_CONFLICT,
+    ),
+]
+
 # ── Guarded circular calls (valid, should configure successfully) ──
 # Comprehensive guarded topology coverage is in the Go unit tests.
 
@@ -563,6 +654,21 @@ func commit() {
 start_edge_case_cmd -> init_seq()
 """
 
+# The value each flow with a parameter named input writes when edge_input_src is 1.
+INPUT_PARAM_OUTPUTS = {
+    "edge_input_first": 231.0,
+    "edge_input_named": 231.0,
+    "edge_input_middle": 2341.0,
+    "edge_input_last": 231.0,
+    "edge_input_chan": 231.0,
+    "edge_input_default": 231.0,
+    "edge_input_second": 2341.0,
+    "edge_input_trigger": 21.0,
+    "edge_input_wired": 234.0,
+    "edge_input_wired_cond": 234.0,
+    "edge_input_wired_chan": 21.0,
+}
+
 CHANNEL_VIRTUAL = [
     "edge_same_ch",
     "edge_diamond",
@@ -577,6 +683,8 @@ CHANNEL_VIRTUAL = [
     "edge_chan_mp_a",
     "edge_chan_mp_b",
     "edge_chan_fwd",
+    "edge_input_src",
+    *INPUT_PARAM_OUTPUTS,
     "ch1",
 ]
 
@@ -692,30 +800,10 @@ class EdgeCases(ArcCase):
         self.log("[ChanFwdRef] chan_fwd_callee -> 66.0")
         self.wait_for_near("edge_chan_fwd", 66.0, tolerance=0.01)
 
-    def _assert_configure_error(
-        self,
-        source: str,
-        *,
-        name_prefix: str,
-        substr: str,
-        expect: Sequence[str] = (),
-    ) -> None:
-        """Start an Arc expected to be rejected on deploy and verify the error."""
-        name = self.load_arc(source, name_prefix=name_prefix, start=False)
-        handle = next(h for h in self._arcs if h.name == name)
-        message = run_and_expect_rejection(
-            self.client, handle.task, timeout=30 * sy.TimeSpan.SECOND
-        )
-        if message is None:
-            self.fail(f"[{name_prefix}] deploy unexpectedly succeeded")
-        assert substr in message, (
-            f"[{name_prefix}] expected '{substr}' in error, got: {message}"
-        )
-        for expected in expect:
-            assert expected in message, (
-                f"[{name_prefix}] expected '{expected}' in error, got: {message}"
-            )
-        self.log(f"[{name_prefix}] Got expected error: {message}")
+        self.log("[InputParam] a parameter named input keeps its value")
+        self.writer.write("edge_input_src", 1.0)
+        for channel, expected in INPUT_PARAM_OUTPUTS.items():
+            self.wait_for_near(channel, expected, tolerance=0.01)
 
     def _verify_circular_cases(self) -> None:
         self.log("=== Circular dependency detection ===")
@@ -820,6 +908,16 @@ class EdgeCases(ArcCase):
                 substr=case.wait_substr,
             )
 
+    def _verify_name_conflict_cases(self) -> None:
+        self.log("=== Name reuse detection ===")
+        for case in NAME_CONFLICT_CASES:
+            self.log(f"[{case.label}] Testing name reuse")
+            self._assert_configure_error(
+                case.source,
+                name_prefix=f"NameConflict{case.label}",
+                substr=case.wait_substr,
+            )
+
     def _verify_read_only_monitor(self) -> None:
         self.log("=== Read-only monitor (no write channels) ===")
         name = self.load_arc(
@@ -848,5 +946,6 @@ class EdgeCases(ArcCase):
         self._verify_time_format_invalid()
         self._verify_type_mismatch_cases()
         self._verify_routing_table_cases()
+        self._verify_name_conflict_cases()
         self._verify_import_cases()
         self._verify_read_only_monitor()

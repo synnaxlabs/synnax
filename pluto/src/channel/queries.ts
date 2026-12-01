@@ -8,7 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import { actions, channel, DataType, query } from "@synnaxlabs/client";
-import { control, deep, primitive, TimeSpan, verbs } from "@synnaxlabs/x";
+import { control, deep, primitive, scheduler, TimeSpan, verbs } from "@synnaxlabs/x";
+import { useEffect } from "react";
 import { z } from "zod";
 
 import {
@@ -22,6 +23,7 @@ import {
 import { resolveIcon } from "@/channel/resolveIcon";
 import { Flux } from "@/flux";
 import { flux } from "@/flux/aether";
+import { Synnax } from "@/synnax";
 
 export const formSchema = channel.payloadZ
   .required({ expression: true })
@@ -68,10 +70,7 @@ const channelToFormValues = (ch: channel.Channel) => ({
   operations: ch.operations.length > 0 ? ch.operations : [ZERO_OPERATION],
 });
 
-export {
-  type RetrieveMultipleQuery,
-  type RetrieveQuery,
-} from "@/channel/aether/queries";
+export type { RetrieveMultipleQuery, RetrieveQuery } from "@/channel/aether/queries";
 
 export const ZERO_FORM_VALUES: z.infer<
   typeof formSchema | typeof calculatedFormSchema
@@ -80,7 +79,7 @@ export const ZERO_FORM_VALUES: z.infer<
   name: "",
   index: 0,
   dataType: DataType.FLOAT32.toString(),
-  internal: false,
+  builtIn: false,
   isIndex: false,
   leaseholder: 0,
   virtual: false,
@@ -111,22 +110,54 @@ export const useResultDataType = createResultSelector(
 );
 
 /**
- * The icon of the channel, and whether it is internal or virtual. Compared by value: a
+ * The icon of the channel, and whether it is built-in or virtual. Compared by value: a
  * status heartbeat is silenced.
  */
 export const useResultKind = createResultSelector(
   (ch) => ({
     icon: resolveIcon(ch.payload),
-    internal: ch.internal,
+    builtIn: ch.builtIn,
     virtual: ch.virtual,
   }),
-  (a, b) => a.icon === b.icon && a.internal === b.internal && a.virtual === b.virtual,
+  (a, b) => a.icon === b.icon && a.builtIn === b.builtIn && a.virtual === b.virtual,
 );
 
 export const { use: useMultiple, useResult: useResultMultiple } = Flux.createRetrieve<
   RetrieveMultipleQuery,
   channel.Channel[]
 >(retrieveMultipleDefinition);
+
+const { useResult: useResultCountLimitedQuery, useRefresh: useRefreshCountLimited } =
+  Flux.createRetrieve<Record<string, never>, number>({
+    name: "channel count",
+    retrieve: async ({ client }) => await client.channels.countLimited(),
+    retryUnreachable: true,
+  });
+
+const COUNT_REFRESH_DEBOUNCE = TimeSpan.milliseconds(100);
+
+/**
+ * @returns how many channels count against the license channel limit, fetched again
+ * after channel changes.
+ */
+export const useResultCountLimited = (): Flux.Result<number> => {
+  const client = Synnax.use();
+  const refresh = useRefreshCountLimited();
+  useEffect(() => {
+    if (client == null) return;
+    // The cache keeps the count of an earlier mount, which missed the changes since.
+    refresh({});
+    const debounced = scheduler.debounce(() => refresh({}), COUNT_REFRESH_DEBOUNCE);
+    const release = client.channels.store.subscribeBatch((events) => {
+      if (events.some(query.isChange)) debounced();
+    });
+    return () => {
+      debounced.cancel();
+      release();
+    };
+  }, [client, refresh]);
+  return useResultCountLimitedQuery({});
+};
 
 const retrieveInitialFormValues = async ({
   query: { key },
@@ -201,10 +232,10 @@ export type ListQuery = channel.RetrieveMultipleParams;
 
 const normalizeListQuery = <Q extends ListQuery>(query: Q): Q => ({
   ...query,
-  where: { internal: { eq: false }, ...query.where },
+  where: { builtIn: { eq: false }, ...query.where },
 });
 
-/** Lists the channels that are not internal, unless the query sets `where.internal`. */
+/** Lists the channels that are not built-in, unless the query sets `where.builtIn`. */
 export const useList = ({
   query,
   ...rest

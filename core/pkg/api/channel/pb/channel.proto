@@ -21,13 +21,15 @@ option go_package = "github.com/synnaxlabs/synnax/pkg/api/channel/pb";
 
 // OrderField is a field that channels can be sorted by.
 enum OrderField {
-  ORDER_FIELD_NAME = 0;
+  ORDER_FIELD_UNSPECIFIED = 0;
+  ORDER_FIELD_NAME = 1;
 }
 
 // Channel is a logical collection of samples emitted by or representing values from a
 // single source. Channels are the fundamental unit of telemetry storage and streaming
 // in Synnax.
 message Channel {
+  reserved 14;
   // key is the unique identifier for this channel, automatically assigned by Synnax.
   uint32 key = 1;
   // name is the human-readable channel name.
@@ -48,8 +50,8 @@ message Channel {
   // virtual is true if this channel does not store data in the database but can still
   // be used for streaming purposes.
   bool virtual = 7;
-  // internal is true if this is a system channel hidden from normal user queries.
-  bool internal = 8;
+  // built_in is true for a channel that a Core service makes for its own work.
+  bool built_in = 8;
   // expression is an Arc expression for calculated channels. If set, the channel is
   // automatically configured as virtual.
   string expression = 9;
@@ -84,6 +86,7 @@ message Order {
 
 // RetrieveRequest is a request to retrieve channels.
 message RetrieveRequest {
+  reserved 7;
   // where selects the channels to retrieve. An absent where selects all of them.
   optional .service.channel.pb.Where where = 1;
   // search_term keeps the channels that match the term, closest match first.

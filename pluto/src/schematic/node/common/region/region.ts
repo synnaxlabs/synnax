@@ -7,20 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type schematic, ValidationError } from "@synnaxlabs/client";
-import { color, id } from "@synnaxlabs/x";
+import { ValidationError } from "@synnaxlabs/client";
+import { color, type dimensions, map, unique } from "@synnaxlabs/x";
 import DOMPurify from "dompurify";
 
 const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 const LINK_ATTRIBUTES = new Set(["href", "xlink:href"]);
 
 /**
- * Parses svg into an inert element safe to mount in the document. It removes scripts,
- * event handlers, foreignObject, and links to anything outside the markup.
+ * Parses svg without the sanitizer of {@link parseSVG}, at a small part of its cost.
+ * Use it only for markup that ships with Pluto.
  * @returns the root svg element, or null when the markup is empty, malformed, or not
  * rooted in an svg element.
  */
-export const parseSVG = (svg: string): SVGSVGElement | null => {
+export const parseTrusted = (svg: string): SVGSVGElement | null => {
   if (svg.length === 0) return null;
   const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
   const root = doc.documentElement;
@@ -30,6 +30,39 @@ export const parseSVG = (svg: string): SVGSVGElement | null => {
     doc.querySelector("parsererror") != null
   )
     return null;
+  return root as unknown as SVGSVGElement;
+};
+
+/**
+ * @returns the size of the view box of svg, or null when the markup is empty,
+ * malformed, or not rooted in an svg element. It does not sanitize the markup, so it
+ * costs a small part of {@link parseSVG}.
+ */
+export const measure = (svg: string): dimensions.Dimensions | null => {
+  const root = parseTrusted(svg);
+  if (root == null) return null;
+  const viewBox = root.getAttribute("viewBox");
+  if (viewBox) {
+    const [, , width, height] = viewBox
+      .trim()
+      .split(/[\s,]+/)
+      .map(Number);
+    return { width, height };
+  }
+  if (root.viewBox?.baseVal)
+    return { width: root.viewBox.baseVal.width, height: root.viewBox.baseVal.height };
+  return { width: 100, height: 100 };
+};
+
+/**
+ * Parses svg into an inert element safe to mount in the document. It removes scripts,
+ * event handlers, foreignObject, and links to anything outside the markup.
+ * @returns the root svg element, or null when the markup is empty, malformed, or not
+ * rooted in an svg element.
+ */
+export const parseSVG = (svg: string): SVGSVGElement | null => {
+  const root = parseTrusted(svg);
+  if (root == null) return null;
   // A fresh instance keeps the hook off the shared default one.
   const purify = DOMPurify(window);
   purify.addHook("uponSanitizeAttribute", (_, attr) => {
@@ -44,7 +77,7 @@ export const parseSVG = (svg: string): SVGSVGElement | null => {
     // document, and the SVG profile allows none.
     SANITIZE_DOM: false,
   });
-  return root as unknown as SVGSVGElement;
+  return root;
 };
 
 /// VISUAL_ELEMENTS are the SVG tags that carry paint (fill/stroke) and therefore
@@ -81,7 +114,7 @@ const isRendered = (el: Element): boolean => {
 
 /// collectVisualElements returns every painted shape in the tree, skipping shapes that
 /// live inside non-rendering containers (defs, clipPath, mask, ...).
-const collectVisualElements = (svg: Element): SVGElement[] =>
+export const collectVisualElements = (svg: Element): SVGElement[] =>
   VISUAL_ELEMENTS.flatMap((tag) =>
     Array.from(svg.querySelectorAll<SVGElement>(tag)),
   ).filter(isRendered);
@@ -120,12 +153,18 @@ const getElementColors = (element: SVGElement): ColorPair => {
 const getColorPairKey = (colorPair: ColorPair): string =>
   `${color.hex(colorPair.stroke)}|${color.hex(colorPair.fill)}`;
 
-const generateSelector = (element: SVGElement): string => {
-  if (element.id) return `#${element.id}`;
-  const dataRegionId = element.getAttribute("data-region-id");
-  if (dataRegionId) return `[data-region-id="${dataRegionId}"]`;
+const REGION_ID_ATTRIBUTE = "data-region-id";
+
+const hasName = (el: Element): boolean =>
+  el.id.length > 0 || (el.getAttribute(REGION_ID_ATTRIBUTE) ?? "") !== "";
+
+/** Returns a CSS selector that matches the element within its SVG. */
+export const selector = (element: Element): string => {
+  if (element.id) return `#${CSS.escape(element.id)}`;
+  const dataRegionId = element.getAttribute(REGION_ID_ATTRIBUTE);
+  if (dataRegionId) return `[data-region-id="${CSS.escape(dataRegionId)}"]`;
   if (element.classList.length > 0)
-    return `.${Array.from(element.classList).join(".")}`;
+    return `.${Array.from(element.classList, CSS.escape).join(".")}`;
   const tagName = element.tagName.toLowerCase();
   const parent = element.parentElement;
   if (!parent) return tagName;
@@ -139,58 +178,79 @@ const generateSelector = (element: SVGElement): string => {
     parent.tagName.toLowerCase() === "svg"
       ? ""
       : parent instanceof SVGElement
-        ? `${generateSelector(parent)} > `
+        ? `${selector(parent)} > `
         : "";
   return `${parentSelector}${tagName}:nth-of-type(${index})`;
 };
 
-export const extract = (svgElement: SVGElement): schematic.symbol.Region[] => {
+/** Region is a part of a drawing whose elements share one stroke and fill color. */
+export interface Region {
+  key: string;
+  name: string;
+  selectors: string[];
+  strokeColor: color.Color;
+  fillColor: color.Color;
+}
+
+export const extract = (svgElement: SVGElement): Region[] => {
   const visualElements = collectVisualElements(svgElement);
   const groups = new Map<string, ElementGroup>();
   visualElements.forEach((element) => {
     const colorPair = getElementColors(element);
     const key = getColorPairKey(colorPair);
-    if (!groups.has(key))
-      groups.set(key, {
-        elements: [],
-        colorPair,
-      });
-    groups.get(key)!.elements.push(element);
+    map
+      .getOrInsert(groups, key, () => ({ elements: [], colorPair }))
+      .elements.push(element);
   });
   return Array.from(groups.values()).map((group, index) => {
-    const selectors = group.elements.map(generateSelector);
-    const uniqueSelectors = Array.from(new Set(selectors));
+    const selectors = group.elements.map(selector);
+    const uniqueSelectors = unique.unique(selectors);
     const regionIndex = index + 1;
-    const region: schematic.symbol.Region = {
+    return {
       key: `region-${regionIndex}`,
-      name: `Region ${regionIndex}`,
+      name: `Part ${regionIndex}`,
       selectors: uniqueSelectors,
+      strokeColor: group.colorPair.stroke,
+      fillColor: group.colorPair.fill,
     };
-    region.strokeColor = group.colorPair.stroke;
-    region.fillColor = group.colorPair.fill;
-    return region;
   });
 };
+
+// GRAPHICS selects each SVG element that draws.
+const GRAPHICS = [...VISUAL_ELEMENTS, "use", "image"].join(",");
+
+/** @returns each element inside root that draws, in document order. */
+export const allGraphics = (root: Element): SVGElement[] =>
+  Array.from(root.querySelectorAll<SVGElement>(GRAPHICS)).filter(isRendered);
+
+/**
+ * @returns the elements that selectors match in root, in selector order. A selector
+ * that matches a group stands for each element inside it that draws, in document order.
+ */
+export const graphics = (root: Element, selectors: string[]): SVGElement[] =>
+  selectors.flatMap((s) =>
+    Array.from(root.querySelectorAll<SVGElement>(s)).flatMap((el) =>
+      el.tagName === "g" ? allGraphics(el) : [el],
+    ),
+  );
 
 /**
  * Returns the colors a normalized SVG paints a region with when the region sets none:
- * the stroke and fill attributes of the first element the selectors match. A missing
- * element or attribute reads as transparent.
+ * the stroke and fill attributes of the first element that {@link graphics} returns,
+ * skipping each use and image inside a group. A missing element or attribute reads as
+ * transparent.
  */
 export const paint = (svg: string, selectors: string[]): ColorPair => {
   const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
-  for (const selector of selectors) {
-    const el = doc.querySelector(selector);
-    if (el != null)
-      return {
-        stroke: normalizeColor(el.getAttribute("stroke")),
-        fill: normalizeColor(el.getAttribute("fill")),
-      };
-  }
-  return { stroke: color.TRANSPARENT, fill: color.TRANSPARENT };
+  const [el] = graphics(doc.documentElement, selectors).filter(
+    (g) => VISUAL_ELEMENTS.includes(g.tagName) || selectors.some((s) => g.matches(s)),
+  );
+  if (el == null) return { stroke: color.TRANSPARENT, fill: color.TRANSPARENT };
+  return {
+    stroke: normalizeColor(el.getAttribute("stroke")),
+    fill: normalizeColor(el.getAttribute("fill")),
+  };
 };
-
-const REGION_ID_ATTRIBUTE = "data-region-id";
 
 /// SymbolColors holds an element's resolved fill and stroke, each expressed as the
 /// value to write to the corresponding presentation attribute. A null value leaves
@@ -214,11 +274,54 @@ const setPaint = (el: SVGElement, attr: "fill" | "stroke", value: string | null)
   if (el.getAttribute("style") === "") el.removeAttribute("style");
 };
 
-const addRegionIDs = (el: Element) => {
-  if (!(el instanceof SVGElement) || el.tagName === "svg") return;
-  if (el.id.length === 0 && el.getAttribute(REGION_ID_ATTRIBUTE) == null)
-    el.setAttribute(REGION_ID_ATTRIBUTE, `region-${id.create()}`);
-  Array.from(el.children).forEach(addRegionIDs);
+const takenRegionIDs = (root: Element): Set<string> =>
+  new Set(
+    Array.from(
+      root.querySelectorAll(`[${REGION_ID_ATTRIBUTE}]`),
+      (el) => el.getAttribute(REGION_ID_ATTRIBUTE) ?? "",
+    ),
+  );
+
+// addRegionID gives an unnamed el region-N, with the smallest N that no shape takes,
+// and returns whether it did. The Core's symbol migration names shapes the same way.
+const addRegionID = (el: Element, taken: Set<string>): boolean => {
+  if (el.tagName === "svg" || hasName(el)) return false;
+  for (let n = 1; ; n++) {
+    const regionID = `region-${n}`;
+    if (taken.has(regionID)) continue;
+    taken.add(regionID);
+    el.setAttribute(REGION_ID_ATTRIBUTE, regionID);
+    return true;
+  }
+};
+
+// addRegionIDs names el and each shape inside it, and returns whether it named any.
+const addRegionIDs = (el: Element, taken: Set<string>): boolean => {
+  if (!(el instanceof SVGElement)) return false;
+  let named = addRegionID(el, taken);
+  for (const child of el.children) named = addRegionIDs(child, taken) || named;
+  return named;
+};
+
+/**
+ * Gives a data-region-id to each shape and group of markup that has no name, as
+ * {@link normalizeSVG} does.
+ * @returns markup with the new names, or markup as given when every shape has a name
+ * or markup does not parse.
+ */
+export const nameAll = (markup: string): string => {
+  const root = parseSVG(markup);
+  if (root == null || !addRegionIDs(root, takenRegionIDs(root))) return markup;
+  return new XMLSerializer().serializeToString(root);
+};
+
+/**
+ * @returns the selector of the id or data-region-id of shape.
+ * @throws if shape has neither. {@link nameAll} gives one to every shape.
+ */
+export const nameOf = (shape: Element): string => {
+  if (!hasName(shape)) throw new Error(`the ${shape.localName} has no name`);
+  return selector(shape);
 };
 
 /// normalizeElement rewrites an SVG in place into the canonical symbol form: every
@@ -243,7 +346,7 @@ export const normalizeElement = (
     setPaint(el, "stroke", stroke);
   });
   svg.querySelectorAll("style").forEach((styleEl) => styleEl.remove());
-  Array.from(svg.children).forEach(addRegionIDs);
+  addRegionIDs(svg, takenRegionIDs(svg));
 };
 
 const paintToAttribute = (computed: string): string | null => {

@@ -39,16 +39,12 @@ cc_library(
     }),
     hdrs = ["daemon.h"],
     linkopts = select({
-        ":nilinuxrt": [],
-        "@platforms//os:linux": [
-            "-lsystemd",
-        ],
-        "@platforms//os:macos": [],
         "@platforms//os:windows": [
             "/DEFAULTLIB:advapi32.lib",
             "/DEFAULTLIB:ole32.lib",
             "/DEFAULTLIB:shell32.lib",
         ],
+        "//conditions:default": [],
     }),
     visibility = ["//visibility:public"],
     deps = [
@@ -61,7 +57,7 @@ cc_library(
 )
 
 # Exercises the systemd sd_notify protocol, so it only runs where daemon_linux.cpp is
-# the selected implementation: Linux, excluding the NI Linux RT configuration.
+# the selected implementation: Linux, excluding the NI Linux Real-Time configuration.
 cc_test(
     name = "daemon_test",
     size = "small",

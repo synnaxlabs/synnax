@@ -54,14 +54,14 @@ Thing struct {
 	labels    filter.Set<map<string, Detail>>
 	direction filter.Ordered<order.Direction>
 	name      filter.String
-	box       Box<int32>
-	pair      Pair<int32, int64>
+	box       Box
+	pair      Pair<int32>
 }
 `
 
 var _ = Describe("Of", func() {
 	var table *resolution.Table
-	BeforeEach(func(ctx SpecContext) {
+	BeforeEach(func() {
 		loader := testutil.NewMockFileLoader()
 		testutil.AddFilterSchema(loader)
 		loader.Add("schemas/x/order", `
@@ -73,13 +73,15 @@ Direction enum {
 	desc = "desc"
 }
 `)
-		table = testutil.MustGenerateRequest(ctx, source, "thing", loader).Resolutions
+		table = testutil.MustGenerateRequest(source, "thing", loader).Resolutions
 	})
 	fieldOf := func(typeName, fieldName string) resolution.Field {
 		GinkgoHelper()
 		typ := MustBeOk(table.Get(typeName))
+		form, ok := typ.Form.(resolution.StructForm)
+		Expect(ok).To(BeTrue())
 		return MustBeOk(lo.Find(
-			typ.Form.(resolution.StructForm).Fields,
+			form.Fields,
 			func(f resolution.Field) bool { return f.Name == fieldName },
 		))
 	}
@@ -167,7 +169,7 @@ Direction enum {
 	})
 
 	It(
-		"Should leave a use that only overrides defaults to the generic struct's message",
+		"Should leave a use of defaulted parameters to the generic struct's message",
 		func() {
 			_, ok := instance.Of(fieldOf("thing.Thing", "box").Type, "thing", table)
 			Expect(ok).To(BeFalse())

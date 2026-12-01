@@ -27,10 +27,12 @@
 #include "absl/log/log.h"
 #include "open62541/plugin/accesscontrol_default.h"
 #include "open62541/plugin/certificategroup_default.h"
+#include "open62541/plugin/log_stdout.h"
 #include "open62541/server.h"
 #include "open62541/server_config_default.h"
 
 #include "x/cpp/telem/telem.h"
+#include "x/cpp/x509/x509.h"
 
 #include "driver/opcua/certificate/certificate.h"
 #include "driver/opcua/types/types.h"
@@ -327,7 +329,7 @@ struct ServerConfig {
     std::optional<certificate::Identity> identity;
     /// @brief the client certificates that the server trusts. Empty trusts every
     /// client.
-    std::vector<certificate::Certificate> trusted_clients;
+    std::vector<x::x509::Certificate> trusted_clients;
     /// @brief the namespace URIs that the server adds after its own, in order. The
     /// first gets index 2.
     std::vector<std::string> namespaces;
@@ -360,6 +362,8 @@ struct ServerConfig {
     /// @brief the usernames and passwords that the server accepts besides anonymous
     /// logins. The server accepts a password only on an encrypted channel.
     std::vector<std::pair<std::string, std::string>> users;
+    /// @brief whether the server refuses anonymous logins.
+    bool anonymous_disabled = false;
 
     // Create default test nodes for comprehensive testing
     static ServerConfig create_default() {
@@ -612,19 +616,12 @@ public:
         thread = std::thread(&Server::run, this);
     }
 
-    /// @brief blocks until the server is ready to accept connections or timeout
-    /// expires.
-    /// @param timeout maximum time to wait for server readiness.
-    /// @return true if server is ready, false if timeout expired.
-    [[nodiscard]] bool wait_until_ready(
-        std::chrono::milliseconds timeout = std::chrono::milliseconds(5000)
-    ) const {
-        const auto start = std::chrono::steady_clock::now();
-        while (!ready.load() && running.load()) {
-            if (std::chrono::steady_clock::now() - start >= timeout) return false;
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        }
-        return ready.load();
+    /// @brief blocks until the server accepts connections or fails to start.
+    /// @return true if the server is ready, false if it failed to start.
+    [[nodiscard]] bool wait_until_ready() const {
+        std::unique_lock lock(this->state_mu);
+        this->state_cv.wait(lock, [this] { return this->ready || this->exited; });
+        return this->ready;
     }
 
     void stop() {
@@ -904,11 +901,18 @@ private:
 public:
     void run() {
         serve();
-        exited = true;
+        {
+            std::lock_guard lock(this->state_mu);
+            exited = true;
+        }
+        this->state_cv.notify_all();
     }
 
 private:
     std::atomic<bool> exited{false};
+    /// @brief guards the ready and exited transitions that wait_until_ready waits on.
+    mutable std::mutex state_mu;
+    mutable std::condition_variable state_cv;
     /// @brief guards loop, which stop() cancels from another thread.
     std::mutex loop_mu;
     /// @brief the running server's event loop, or nullptr when there is none.
@@ -920,7 +924,17 @@ private:
     }
 
     void serve() {
-        UA_Server *server = UA_Server_new();
+        UA_ServerConfig initial{};
+        // Info logs push test output past the Bazel limit, which hides failures.
+        initial.logging = UA_Log_Stdout_new(UA_LOGLEVEL_WARNING);
+        if (const auto status = UA_ServerConfig_setDefault(&initial);
+            status != UA_STATUSCODE_GOOD) {
+            LOG(WARNING) << "Mock OPC UA server failed to configure: "
+                         << UA_StatusCode_name(status);
+            UA_ServerConfig_clear(&initial);
+            return;
+        }
+        UA_Server *server = UA_Server_newWithConfig(&initial);
         auto *server_config = UA_Server_getConfig(server);
         if (cfg.identity.has_value()) {
             const auto bytes = [](const std::string &data) {
@@ -1005,7 +1019,7 @@ private:
             add_broken_node(server, structures.broken(), *cfg.broken);
         if (cfg.sensor.has_value())
             add_sensor_node(server, structures.sensor(), *cfg.sensor);
-        if (!cfg.users.empty()) {
+        if (!cfg.users.empty() || cfg.anonymous_disabled) {
             std::vector<UA_UsernamePasswordLogin> logins;
             logins.reserve(cfg.users.size());
             for (const auto &[username, password]: cfg.users)
@@ -1015,7 +1029,7 @@ private:
                 });
             UA_AccessControl_default(
                 server_config,
-                true,
+                !cfg.anonymous_disabled,
                 nullptr,
                 logins.size(),
                 logins.data()
@@ -1040,7 +1054,11 @@ private:
             std::lock_guard lock(loop_mu);
             loop = server_config->eventLoop;
         }
-        ready = true;
+        {
+            std::lock_guard lock(this->state_mu);
+            ready = true;
+        }
+        this->state_cv.notify_all();
 
         while (running.load()) {
             if (const auto delay = probe_delay.load(); delay.nanoseconds() > 0)

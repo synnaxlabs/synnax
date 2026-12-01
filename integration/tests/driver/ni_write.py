@@ -17,6 +17,7 @@ from tests.driver.task import (
     create_channel,
     create_index,
 )
+from x import spatial
 from x.telem import to_float
 
 
@@ -79,21 +80,18 @@ def _assert_driver_rejects_value(
     index_keys = list({ch.index for ch in channels if ch.index != 0})
 
     with client.open_streamer(["sy_status_set"]) as streamer:
-        writer = client.open_writer(
+        with client.open_writer(
             start=sy.TimeStamp.now(),
             channels=cmd_keys + index_keys,
             name=writer_name,
             enable_auto_commit=True,
-        )
-        try:
+        ) as writer:
             writer.write(
                 {
                     **dict.fromkeys(cmd_keys, value),
                     **{k: sy.TimeStamp.now() for k in index_keys},
                 }
             )
-        finally:
-            writer.close()
 
         timer = sy.Timer()
         while timer.elapsed() < timeout:
@@ -180,8 +178,7 @@ def _ao_voltage_channels(
             index=state_idx.key,
         ),
         port=0,
-        min_val=0,
-        max_val=100,
+        range=spatial.ClosedBounds(lower=0, upper=100),
         custom_scale=map_scale,
     )
     nominal = sy.ni.AOVoltageChannel(
@@ -198,8 +195,7 @@ def _ao_voltage_channels(
             index=state_idx.key,
         ),
         port=1,
-        min_val=-10,
-        max_val=10,
+        range=spatial.ClosedBounds(lower=-10, upper=10),
     )
     lin_scaled = sy.ni.AOVoltageChannel(
         cmd_channel=create_channel(
@@ -215,8 +211,7 @@ def _ao_voltage_channels(
             index=state_idx.key,
         ),
         port=2,
-        min_val=0,
-        max_val=100,
+        range=spatial.ClosedBounds(lower=0, upper=100),
         custom_scale=lin_scale,
     )
     return [map_scaled, nominal, lin_scaled]
@@ -261,8 +256,7 @@ def _ao_current_channels(
             index=state_idx.key,
         ),
         port=0,
-        min_val=0,
-        max_val=100,
+        range=spatial.ClosedBounds(lower=0, upper=100),
         custom_scale=map_scale,
     )
     nominal = sy.ni.AOCurrentChannel(
@@ -279,8 +273,7 @@ def _ao_current_channels(
             index=state_idx.key,
         ),
         port=1,
-        min_val=0.004,
-        max_val=0.020,
+        range=spatial.ClosedBounds(lower=0.004, upper=0.020),
     )
     lin_scaled = sy.ni.AOCurrentChannel(
         cmd_channel=create_channel(
@@ -296,8 +289,7 @@ def _ao_current_channels(
             index=state_idx.key,
         ),
         port=2,
-        min_val=0,
-        max_val=100,
+        range=spatial.ClosedBounds(lower=0, upper=100),
         custom_scale=lin_scale,
     )
     return [map_scaled, nominal, lin_scaled]
@@ -374,13 +366,12 @@ def _send_oob_and_assert_state_clamped(
     all_writer_keys = cmd_keys + index_keys
 
     with client.open_streamer(state_keys) as streamer:
-        writer = client.open_writer(
+        with client.open_writer(
             start=sy.TimeStamp.now(),
             channels=all_writer_keys,
             name=f"{task_name}_oob_writer",
             enable_auto_commit=True,
-        )
-        try:
+        ) as writer:
             cmd_frame = {
                 key: float(v) for key, v in zip(cmd_keys, oob_values, strict=True)
             }
@@ -414,8 +405,6 @@ def _send_oob_and_assert_state_clamped(
                         f"matches OOB command {oob_val} — expected "
                         f"clamped value"
                     )
-        finally:
-            writer.close()
 
 
 class _NIAnalogWriteOOBBase(NIAnalogWriteTaskCase):

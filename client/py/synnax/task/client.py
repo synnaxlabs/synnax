@@ -13,7 +13,6 @@ import warnings
 from collections.abc import Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from typing import (
-    TYPE_CHECKING,
     Any,
     Literal,
     Protocol as BaseProtocol,
@@ -28,7 +27,7 @@ from pydantic_core import to_jsonable_python
 
 from alamos import NOOP, Instrumentation
 from freighter import Empty, UnaryClient
-from synnax import device as device_, exceptions, framer, rack as rack_
+from synnax import device as device_, framer, rack as rack_
 from synnax.resource import ID
 from synnax.status import VARIANT_ERROR, VARIANT_LOADING
 from synnax.task import actions_gen
@@ -47,13 +46,8 @@ from synnax.task.types_gen import (
 )
 from synnax.telem import CrudeTimeSpan, TimeSpan
 from synnax.util import request_where, returns_one, sole
-from x import filter
+from x import filter, timer as timer_
 from x.params import deprecate_positional
-from x.timing import Timer
-
-# synnax.arc imports synnax.task at load time.
-if TYPE_CHECKING:
-    from synnax import arc
 
 
 class _CreateRequest(BaseModel):
@@ -73,19 +67,7 @@ class _DeleteRequest(BaseModel):
     keys: list[Key]
 
 
-class _CopyRequest(BaseModel):
-    key: Key
-    name: str
-
-
-class _CopyResponse(BaseModel):
-    task: Payload
-
-
-_CREATE_ENDPOINT = "/task/create"
-_DELETE_ENDPOINT = "/task/delete"
 _RETRIEVE_ENDPOINT = "/task/retrieve"
-_COPY_ENDPOINT = "/task/copy"
 
 _TASK_STATE_CHANNEL = "sy_status_set"
 _TASK_CMD_CHANNEL = "sy_task_cmd"
@@ -216,6 +198,7 @@ class Task:
         *,
         args: Mapping[str, object] | None = None,
         timeout: CrudeTimeSpan = 5,
+        timer: timer_.Start = timer_.start,
     ) -> Status:
         """Executes a command on the task and waits for the final status that the
         driver sends for it. A loading status acknowledges the command, and the wait
@@ -226,21 +209,24 @@ class Task:
         :param timeout: How long to wait for the driver to acknowledge the command.
         Once it does, each loading status restarts the wait for the next status, which
         lasts two minutes or the timeout, whichever is longer.
+        :param timer: Starts each wait for a status. Defaults to a timer on the system
+        clock.
         :raises TimeoutError: If the driver does not acknowledge the command or send
         its final status in time.
         :raises RuntimeError: If the rack of the task reports that its driver is down
         while the command waits.
         """
         span = TimeSpan.from_seconds(timeout)
+        final_span = max(span, _FINAL_STATUS_TIMEOUT)
         rack_id = rack_.resource_id(self.rack) if self.rack != 0 else None
         with self._frame_client.open_streamer([_TASK_STATE_CHANNEL]) as s:
             key = self.execute_command(type_, args=args)
-            timer = Timer()
+            wait = timer(span)
             acknowledged = False
             while True:
                 # The channel carries every status in the cluster, so the wait is a
                 # deadline: a frame answering some other command must not renew it.
-                remaining = span - timer.elapsed()
+                remaining = wait.remaining()
                 frame = s.read(timeout=remaining) if remaining > TimeSpan.ZERO else None
                 if frame is None:
                     step = "finish" if acknowledged else "acknowledge"
@@ -266,12 +252,10 @@ class Task:
                     if status.details is not None and status.details.cmd == key:
                         if status.variant != VARIANT_LOADING:
                             return status
-                        # A loading status shows the driver still works on the
+                        # A loading status shows the Driver still works on the
                         # command, so the wait starts again.
-                        if not acknowledged:
-                            acknowledged = True
-                            span = max(span, _FINAL_STATUS_TIMEOUT)
-                        timer = Timer()
+                        acknowledged = True
+                        wait = timer(final_span)
 
 
 def _config_devices(config: Mapping[str, Any]) -> list[str]:
@@ -370,7 +354,7 @@ class StarterStopperMixin:
 
     @deprecate_positional("timeout")
     @contextmanager
-    def run(self, *, timeout: CrudeTimeSpan = 5) -> Generator[None, None, None]:
+    def run(self, *, timeout: CrudeTimeSpan = 5) -> Generator[None]:
         """Context manager that starts the task before entering the block and stops the
         task after exiting the block. This is useful for ensuring that the task is
         properly stopped even if an exception occurs during execution.
@@ -412,7 +396,6 @@ class JSONConfigMixin[C: BaseModel](Protocol):
 class Client:
     _client: UnaryClient
     _frame_client: framer.Client
-    _default_rack: rack_.Rack | None
     _racks: rack_.Client
     _device_client: device_.Client
     instrumentation: Instrumentation = NOOP
@@ -430,7 +413,6 @@ class Client:
         self._frame_client = frame_client
         self._racks = rack_client
         self._device_client = device_client
-        self._default_rack = None
         self.instrumentation = instrumentation
 
     @overload
@@ -493,9 +475,8 @@ class Client:
         if pld.rack != 0:
             return pld
         if rack == 0:
-            if self._default_rack is None:
-                self._default_rack = self._racks.retrieve_embedded_rack()
-            rack = self._default_rack.key
+            integration = pld.type.split("_", 1)[0]
+            rack = self._racks.retrieve_embedded_rack(integration).key
         pld.rack = rack
         return pld
 
@@ -503,28 +484,25 @@ class Client:
         """Saves the task's configuration to the cluster. The config is deployed
         to the driver on the next start command. A task that names devices, in its
         config or its channels, goes on their rack, whatever rack it holds. A task
-        that names no device goes on its rack, or on the embedded rack when it has
-        none. Configure creates a task that does not exist yet, and sets the name,
-        rack, and config of a task that does.
+        that names no device goes on its rack, or, when it has none, on the
+        embedded rack that runs its integration: the start of its type, before the
+        first underscore. Configure creates a task that does not exist yet, and sets
+        the name, rack, and config of a task that does.
 
         :param task: The task to save.
         :returns: The saved task with its key and rack populated.
-        :raises NotFoundError: If the config names a device that does not exist.
-        :raises ValidationError: If the devices are on different racks, or if the task
-            exists and the config has a field that its type does not declare.
+        :raises NotFoundError: If a task that updates device properties names a device
+            that does not exist, or if the task needs an embedded rack and none runs
+            its integration.
+        :raises ValidationError: If any other config names a device that does not
+            exist, if the devices are on different racks, or if the task exists and
+            the config has a field that its type does not declare.
         """
         task.update_device_properties(self._device_client)
         pld = task.to_payload()
         stored = self.retrieve(keys=[pld.key])
-        if devices := _config_devices(pld.config):
-            racks = {self._device_client.retrieve(key=d).rack for d in devices}
-            if len(racks) > 1:
-                raise exceptions.ValidationError(
-                    f"The devices {devices} of task {pld.name} must be on one rack, "
-                    f"but they are on the racks {sorted(racks)}"
-                )
-            pld.rack = racks.pop()
-        pld = self.maybe_assign_def_rack(pld)
+        if not _config_devices(pld.config):
+            pld = self.maybe_assign_def_rack(pld)
         if not stored:
             created = self._exec_create(_CreateRequest(tasks=[pld]))
             task.set_internal(self.sugar(created)[0])
@@ -566,7 +544,8 @@ class Client:
         type: filter.StringInput = ...,
         rack: filter.SetInput[rack_.Key] = ...,
         internal: filter.BoolInput = ...,
-        arcs: arc.Key | list[arc.Key] = ...,
+        arcs: UUID | list[UUID] = ...,
+        icds: UUID | list[UUID] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -585,7 +564,8 @@ class Client:
         type: filter.StringInput = ...,
         rack: filter.SetInput[rack_.Key] = ...,
         internal: filter.BoolInput = ...,
-        arcs: arc.Key | list[arc.Key] = ...,
+        arcs: UUID | list[UUID] = ...,
+        icds: UUID | list[UUID] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -604,7 +584,8 @@ class Client:
         type: filter.StringInput = ...,
         rack: filter.SetInput[rack_.Key] = ...,
         internal: filter.BoolInput = ...,
-        arcs: arc.Key | list[arc.Key] = ...,
+        arcs: UUID | list[UUID] = ...,
+        icds: UUID | list[UUID] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -626,7 +607,8 @@ class Client:
         type: filter.StringInput = ...,
         rack: filter.SetInput[rack_.Key] = ...,
         internal: filter.BoolInput = ...,
-        arcs: arc.Key | list[arc.Key] = ...,
+        arcs: UUID | list[UUID] = ...,
+        icds: UUID | list[UUID] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -671,6 +653,7 @@ class Client:
         :param internal: Keeps only internal tasks when true, or only user tasks when
             false.
         :param arcs: Keeps the tasks that run any of these Arcs.
+        :param icds: Keeps the tasks whose config uses any of these ICDs.
         :param and_: Keeps tasks that match every filter in the list.
         :param or_: Keeps tasks that match any filter in the list.
         :param not_: Keeps tasks that do not match the filter.
@@ -731,25 +714,13 @@ class Client:
 
     def list(self, rack: rack_.Key | None = None) -> list[Task]:
         """Lists all tasks on a rack. If no rack is specified, lists all tasks on the
-        default rack. Excludes internal system tasks (scanner tasks and rack state).
+        racks embedded in the Core. Excludes internal system tasks (scanner tasks and
+        rack state).
 
-        :param rack: The rack key to list tasks from. If None, uses the default rack.
+        :param rack: The rack key to list tasks from. If None, uses the embedded racks.
         :returns: A list of all user-created tasks on the specified rack.
         """
         if rack is None:
-            if self._default_rack is None:
-                self._default_rack = self._racks.retrieve_embedded_rack()
-            rack = self._default_rack.key
-
+            embedded = self._racks.retrieve(embedded=True)
+            return self.retrieve(rack=[r.key for r in embedded], internal=False)
         return self.retrieve(rack=rack, internal=False)
-
-    def copy(self, key: Key, name: str) -> Task:
-        """Copies an existing task with a new name.
-
-        :param key: The key of the task to copy.
-        :param name: The name for the new task.
-        :returns: The newly created task.
-        """
-        req = _CopyRequest(key=key, name=name)
-        res = self._client.send(_COPY_ENDPOINT, req, _CopyResponse)
-        return self.sugar([res.task])[0]

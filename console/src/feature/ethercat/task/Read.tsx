@@ -7,44 +7,40 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, type ethercat, query } from "@synnaxlabs/client";
+import { type channel, query } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
-import { Icon } from "@synnaxlabs/lyra/icon";
 import { Channel } from "@synnaxlabs/pluto";
 import { deep, primitive, unique } from "@synnaxlabs/x";
-import { type FC } from "react";
+import type { FC } from "react";
 
-import { useResultSlave, useSlavesByKeys } from "@/feature/ethercat/device/queries";
-import { SLAVE_SCHEMAS, type SlaveDevice } from "@/feature/ethercat/device/types";
+import { Device } from "@/feature/ethercat/device";
 import { AddSlaveEntriesItem } from "@/feature/ethercat/task/AddSlaveEntriesItem";
 import {
   ReadChannelDetails,
   ReadDetailsTitle,
 } from "@/feature/ethercat/task/ChannelDetails";
+import { ChannelUsage } from "@/feature/ethercat/task/ChannelUsage";
+import { slavesZ } from "@/feature/ethercat/task/checks";
 import {
   bindOrphanedChannels,
   checkOrCreateIndex,
-  createSlaveChannels,
   fillStartupParameters,
-  retrieveAndValidateSlaves,
-  settingProblem,
+  retrieveSlaves,
 } from "@/feature/ethercat/task/configure";
+import { createSlaveReadChannel } from "@/feature/ethercat/task/create";
 import { PortLabel } from "@/feature/ethercat/task/PortLabel";
 import {
   bindReadChannel,
-  createEntryReadChannel,
   createReadChannel,
   type DataTypes,
   deployReadConfigZ,
   entryAt,
   type EntryReadChannel,
   hasEntry,
-  isCalibrated,
   mappedChannels,
   READ_SCHEMAS,
-  READ_TYPE,
   type ReadChannel,
   readChannelName,
   readChannelOf,
@@ -52,9 +48,7 @@ import {
   readNameSuffix,
   type ReadSchemas,
 } from "@/feature/ethercat/task/types";
-import { useEntryProblem } from "@/feature/ethercat/task/useEntryProblem";
-import { Device } from "@/platform/device";
-import { type Selector } from "@/platform/selector";
+import { Device as PlatformDevice } from "@/platform/device";
 import { Task } from "@/platform/task";
 
 const path = deep.path<Task.Values<ReadSchemas>>();
@@ -69,7 +63,7 @@ const Properties = () => (
 const toDataTypes = (channels: channel.Channel[]): DataTypes =>
   new Map(channels.map((c) => [c.key, c.dataType.toString()]));
 
-const readChannelKeys = (slaves: SlaveDevice[]): number[] =>
+const readChannelKeys = (slaves: Device.SlaveDevice[]): number[] =>
   unique.unique(
     slaves.flatMap((s) => s.properties.read.channels.map(({ channel }) => channel)),
   );
@@ -78,7 +72,7 @@ const readChannelKeys = (slaves: SlaveDevice[]): number[] =>
  * @returns the data types of the read channels that the slaves map, or undefined while
  * they load.
  */
-const useDataTypes = (slaves: SlaveDevice[]): DataTypes | undefined => {
+const useDataTypes = (slaves: Device.SlaveDevice[]): DataTypes | undefined => {
   const keys = readChannelKeys(slaves);
   const { data } = Channel.useResultMultiple(
     keys.length === 0 ? null : query.keysRequest(keys),
@@ -91,18 +85,12 @@ const ChannelListItem = (props: Task.ChannelListItemProps) => {
   const { itemKey } = props;
   const entry = path.config.channels[itemKey];
   const ch = PForm.useFieldValue(entry);
-  const { data: slave } = useResultSlave(
+  const { data: slave } = Device.useResultSlave(
     primitive.isZero(ch.device) ? null : { key: ch.device },
   );
   const dataTypes = useDataTypes(slave == null ? [] : [slave]);
-  const held = PForm.useFieldValue(path.config.startupParameters);
-  const problem =
-    useEntryProblem(ch, slave, "inputs") ??
-    (slave != null && hasEntry(ch) && !ch.disabled
-      ? settingProblem(slave, ch, held)
-      : null);
   const named =
-    slave != null &&
+    slave?.configured === true &&
     dataTypes != null &&
     hasEntry(ch) &&
     entryAt(slave.properties.pdos.inputs, ch) != null;
@@ -111,14 +99,12 @@ const ChannelListItem = (props: Task.ChannelListItemProps) => {
       {...props}
       nameDirection="y"
       port={<PortLabel ch={ch} entries={slave?.properties.pdos.inputs ?? []} />}
-      status={problem == null ? undefined : "error"}
       path={entry}
       channel={ch.channel}
       defaultName={named ? readChannelName(slave, ch, dataTypes) : undefined}
       suffix={named ? readNameSuffix(slave, ch, dataTypes) : undefined}
       skipped={ch.disabled}
-      hasTareButton={false}
-      canTare={false}
+      warned={!ch.disabled && slave != null && Device.needsSetup(slave)}
       portMaxChars={20}
     />
   );
@@ -129,15 +115,6 @@ const channelDetails = Component.renderProp(ReadChannelDetails);
 const detailsTitle = Component.renderProp(ReadDetailsTitle);
 
 const listItem = Component.renderProp(ChannelListItem);
-
-/** @returns a channel on the entry, calibrated when the Driver calibrates the entry. */
-const createSlaveReadChannel = (
-  { key, properties }: SlaveDevice,
-  entry: ethercat.PDOEntry,
-): EntryReadChannel => ({
-  ...createEntryReadChannel(key, entry),
-  calibrated: isCalibrated(properties, entry),
-});
 
 const ContextMenuItems = (props: Task.ContextMenuItemProps<ReadChannel>) => (
   <>
@@ -154,7 +131,12 @@ const ContextMenuItems = (props: Task.ContextMenuItemProps<ReadChannel>) => (
 const contextMenuItems = Component.renderProp(ContextMenuItems);
 
 const Form: FC = () => {
-  const slaves = useSlavesByKeys(Task.useChannelDeviceKeys(path.config.channels));
+  const slaveResult = Device.useResultSlavesByKeys(
+    Task.useChannelDeviceKeys(path.config.channels),
+  );
+  const slaves = slaveResult.data;
+  const onRack = Device.useSlavesOnRack(slaves?.[0]?.rack);
+  PForm.useCheck(path.config, slavesZ("inputs", slaves ?? [], onRack ?? []));
   const dataTypes = useDataTypes(slaves ?? []);
   const resolve = (ch: ReadChannel) => {
     const slave = slaves?.find(({ key }) => key === ch.device);
@@ -162,36 +144,26 @@ const Form: FC = () => {
     return { channel: readChannelOf(slave, ch, dataTypes) };
   };
   return (
-    <Task.Views.ListAndDetails<ReadChannel>
-      path={path.config.channels}
-      listItem={listItem}
-      details={channelDetails}
-      detailsTitle={detailsTitle}
-      createChannel={createReadChannel}
-      contextMenuItems={contextMenuItems}
-      resolve={resolve}
-    />
+    <Flex.Box y grow empty>
+      <Task.Views.ListAndDetails<ReadChannel>
+        path={path.config.channels}
+        listItem={listItem}
+        details={channelDetails}
+        detailsTitle={detailsTitle}
+        createChannel={createReadChannel}
+        contextMenuItems={contextMenuItems}
+        resolve={resolve}
+        tareable
+      />
+      <ChannelUsage
+        indexOptions={READ_INDEX_OPTIONS}
+        pdoType="inputs"
+        path={path.config.channels}
+        slaves={slaves}
+        slavesFailed={slaveResult.variant === "error"}
+      />
+    </Flex.Box>
   );
-};
-
-const getInitialValues: Task.GetInitialValues<ReadSchemas> = async ({
-  client,
-  deviceKey,
-  config,
-}) => {
-  const cfg = READ_SCHEMAS.config.parse(config ?? {});
-  if (config == null)
-    cfg.channels =
-      deviceKey == null
-        ? [createReadChannel([])]
-        : await createSlaveChannels(
-            client,
-            deviceKey,
-            "inputs",
-            createSlaveReadChannel,
-            createReadChannel([]),
-          );
-  return { name: "EtherCAT read task", type: READ_TYPE, config: cfg };
 };
 
 const READ_INDEX_OPTIONS = {
@@ -211,11 +183,13 @@ const checkNamesUnique = (names: string[]): void => {
 };
 
 const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, config) => {
-  const { slaves, rack, channelsBySlaveKey } =
-    await retrieveAndValidateSlaves<ReadChannel>(client, config.channels, "inputs");
+  const { slaves, rack, channelsBySlaveKey } = await retrieveSlaves<ReadChannel>(
+    client,
+    "inputs",
+    config,
+  );
 
-  // The settings and name checks run before any create, so their failure leaves
-  // nothing behind.
+  // The checks run before any create, so their failure leaves nothing behind.
   config.startupParameters = fillStartupParameters(
     slaves,
     config.channels,
@@ -265,7 +239,8 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
       created.forEach((c, i) => bindReadChannel(slave, toCreate[i], c.key, dataTypes));
     }
 
-    if (modified) await Device.setProperties(client, slave, before, SLAVE_SCHEMAS);
+    if (modified)
+      await PlatformDevice.setProperties(client, slave, before, Device.SLAVE_SCHEMAS);
 
     channels.forEach((ch) => {
       ch.channel = readChannelOf(slave, ch, dataTypes);
@@ -283,15 +258,3 @@ export const Read = Task.wrapForm({
   type: "ethercat_read",
   onConfigure,
 });
-
-export const useCreateRead = Task.createUseCreate({
-  getInitialValues,
-});
-
-export const ReadSelectable: Selector.Selectable = {
-  type: READ_TYPE,
-  title: "EtherCAT read task",
-  label: "Read",
-  icon: <Icon.Logo.EtherCAT />,
-  useOnSelect: useCreateRead,
-};

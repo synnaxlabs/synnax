@@ -82,19 +82,19 @@ func (s SegmentedEdgeConfig) Validate() error {
 type EdgeConfigType string
 
 const (
-	// PipeEdgeConfigType selects the PipeEdgeConfig variant.
+	// PipeEdgeConfigType is the configuration for pipe edges.
 	PipeEdgeConfigType EdgeConfigType = "pipe"
-	// ElectricEdgeConfigType selects the ElectricEdgeConfig variant.
+	// ElectricEdgeConfigType is the configuration for electrical edges.
 	ElectricEdgeConfigType EdgeConfigType = "electric"
-	// SecondaryEdgeConfigType selects the SecondaryEdgeConfig variant.
+	// SecondaryEdgeConfigType is the configuration for secondary edges.
 	SecondaryEdgeConfigType EdgeConfigType = "secondary"
-	// JacketedEdgeConfigType selects the JacketedEdgeConfig variant.
+	// JacketedEdgeConfigType is the configuration for jacketed edges.
 	JacketedEdgeConfigType EdgeConfigType = "jacketed"
-	// HydraulicEdgeConfigType selects the HydraulicEdgeConfig variant.
+	// HydraulicEdgeConfigType is the configuration for hydraulic edges.
 	HydraulicEdgeConfigType EdgeConfigType = "hydraulic"
-	// PneumaticEdgeConfigType selects the PneumaticEdgeConfig variant.
+	// PneumaticEdgeConfigType is the configuration for pneumatic edges.
 	PneumaticEdgeConfigType EdgeConfigType = "pneumatic"
-	// DataEdgeConfigType selects the DataEdgeConfig variant.
+	// DataEdgeConfigType is the configuration for data edges.
 	DataEdgeConfigType EdgeConfigType = "data"
 )
 
@@ -103,6 +103,7 @@ type EdgeConfigVariant interface {
 	isEdgeConfigVariant()
 }
 
+// PipeEdgeConfig is the configuration for pipe edges.
 type PipeEdgeConfig struct {
 	SegmentedEdgeConfig
 }
@@ -117,6 +118,7 @@ func (p PipeEdgeConfig) Validate() error {
 	return v.Error()
 }
 
+// ElectricEdgeConfig is the configuration for electrical edges.
 type ElectricEdgeConfig struct {
 	SegmentedEdgeConfig
 }
@@ -131,6 +133,7 @@ func (e ElectricEdgeConfig) Validate() error {
 	return v.Error()
 }
 
+// SecondaryEdgeConfig is the configuration for secondary edges.
 type SecondaryEdgeConfig struct {
 	SegmentedEdgeConfig
 }
@@ -145,6 +148,7 @@ func (s SecondaryEdgeConfig) Validate() error {
 	return v.Error()
 }
 
+// JacketedEdgeConfig is the configuration for jacketed edges.
 type JacketedEdgeConfig struct {
 	SegmentedEdgeConfig
 }
@@ -159,6 +163,7 @@ func (j JacketedEdgeConfig) Validate() error {
 	return v.Error()
 }
 
+// HydraulicEdgeConfig is the configuration for hydraulic edges.
 type HydraulicEdgeConfig struct {
 	SegmentedEdgeConfig
 }
@@ -173,6 +178,7 @@ func (h HydraulicEdgeConfig) Validate() error {
 	return v.Error()
 }
 
+// PneumaticEdgeConfig is the configuration for pneumatic edges.
 type PneumaticEdgeConfig struct {
 	SegmentedEdgeConfig
 }
@@ -187,6 +193,7 @@ func (p PneumaticEdgeConfig) Validate() error {
 	return v.Error()
 }
 
+// DataEdgeConfig is the configuration for data edges.
 type DataEdgeConfig struct {
 	SegmentedEdgeConfig
 }
@@ -201,8 +208,8 @@ func (d DataEdgeConfig) Validate() error {
 	return v.Error()
 }
 
-// EdgeConfig is the per-edge configuration stored in the schematic configs map. The
-// variant selects the visual style of the connection.
+// EdgeConfig is the configuration of one edge. The variant selects the visual style of
+// the connection.
 type EdgeConfig struct {
 	Variant EdgeConfigVariant
 }
@@ -345,26 +352,28 @@ func (u *EdgeConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return nil
 }
 
-// Validate returns an error wrapping validate.ErrValidation if the active variant
-// violates its schema constraints.
+// Validate returns an error wrapping validate.ErrValidation if no variant is active or
+// the active variant violates its schema constraints.
 func (u EdgeConfig) Validate() error {
+	v := validate.New("EdgeConfig")
+	v.Ternary("variant", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case PipeEdgeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case ElectricEdgeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case SecondaryEdgeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case JacketedEdgeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case HydraulicEdgeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case PneumaticEdgeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case DataEdgeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	}
-	return nil
+	return v.Error()
 }
 
 // FlexAlignment is a flex alignment for laid-out content.
@@ -459,25 +468,6 @@ type LabelConfig struct {
 	Align FlexAlignment `json:"align" msgpack:"align"`
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (l *LabelConfig) ApplyDefaults() {
-	if l.Level == "" {
-		l.Level = text.LevelH5
-	}
-	if l.Orientation == "" {
-		l.Orientation = spatial.LocationTop
-	}
-	if l.Direction == "" {
-		l.Direction = spatial.DirectionX
-	}
-	if l.MaxInlineSize == 0 {
-		l.MaxInlineSize = 150
-	}
-	if l.Align == "" {
-		l.Align = FlexAlignmentCenter
-	}
-}
-
 // SetDefaults sets every field that has a schema default to that default.
 func (l *LabelConfig) SetDefaults() {
 	l.Level = text.LevelH5
@@ -525,14 +515,6 @@ type LabeledConfig struct {
 	Orientation spatial.OuterLocation `json:"orientation" msgpack:"orientation"`
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (l *LabeledConfig) ApplyDefaults() {
-	if l.Orientation == "" {
-		l.Orientation = spatial.OuterLocationLeft
-	}
-	l.Label.ApplyDefaults()
-}
-
 // SetDefaults sets every field that has a schema default to that default.
 func (l *LabeledConfig) SetDefaults() {
 	l.Label.SetDefaults()
@@ -554,16 +536,17 @@ type ScaledConfig struct {
 	Scale float64 `json:"scale" msgpack:"scale"`
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (s *ScaledConfig) ApplyDefaults() {
-	if s.Scale == 0 {
-		s.Scale = 1
-	}
-}
-
 // SetDefaults sets every field that has a schema default to that default.
 func (s *ScaledConfig) SetDefaults() {
 	s.Scale = 1
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (s ScaledConfig) Validate() error {
+	v := validate.New("ScaledConfig")
+	v.GreaterThan("scale", s.Scale, 0)
+	return v.Error()
 }
 
 // StalenessConfig is the staleness detection shared by every symbol that reads a
@@ -574,13 +557,6 @@ type StalenessConfig struct {
 	StalenessTimeout float64 `json:"staleness_timeout" msgpack:"staleness_timeout"`
 	// StalenessColor is the color applied when the value is stale.
 	StalenessColor *color.Color `json:"staleness_color,omitzero" msgpack:"staleness_color,omitempty"`
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (s *StalenessConfig) ApplyDefaults() {
-	if s.StalenessTimeout == 0 {
-		s.StalenessTimeout = 5
-	}
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -599,16 +575,6 @@ type NumericTelemConfig struct {
 	Precision float64 `json:"precision" msgpack:"precision"`
 	// Notation is the numeric notation used to format the value.
 	Notation notation.Notation `json:"notation" msgpack:"notation"`
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (n *NumericTelemConfig) ApplyDefaults() {
-	if n.Precision == 0 {
-		n.Precision = 2
-	}
-	if n.Notation == "" {
-		n.Notation = "standard"
-	}
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -639,13 +605,6 @@ type ControlStateConfig struct {
 	IndicatorHidden bool `json:"indicator_hidden" msgpack:"indicator_hidden"`
 	// Orientation is the placement of the control state widget relative to the symbol.
 	Orientation spatial.Location `json:"orientation" msgpack:"orientation"`
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (c *ControlStateConfig) ApplyDefaults() {
-	if c.Orientation == "" {
-		c.Orientation = spatial.LocationBottom
-	}
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -696,16 +655,6 @@ type ToggleConfig struct {
 	OnClickDelay float64 `json:"on_click_delay" msgpack:"on_click_delay"`
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (t *ToggleConfig) ApplyDefaults() {
-	t.LabeledConfig.ApplyDefaults()
-	t.ScaledConfig.ApplyDefaults()
-	t.StalenessConfig.ApplyDefaults()
-	if t.Control != nil {
-		t.Control.ApplyDefaults()
-	}
-}
-
 // SetDefaults sets every field that has a schema default to that default.
 func (t *ToggleConfig) SetDefaults() {
 	t.LabeledConfig.SetDefaults()
@@ -718,6 +667,7 @@ func (t *ToggleConfig) SetDefaults() {
 func (t ToggleConfig) Validate() error {
 	v := validate.New("ToggleConfig")
 	v.Exec(t.LabeledConfig.Validate)
+	v.Exec(t.ScaledConfig.Validate)
 	if t.Control != nil {
 		v.Exec(func() error { return validate.PathedError(t.Control.Validate(), "control") })
 	}
@@ -732,12 +682,6 @@ type StaticSymbolConfig struct {
 	StrokeColor *color.Color `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (s *StaticSymbolConfig) ApplyDefaults() {
-	s.LabeledConfig.ApplyDefaults()
-	s.ScaledConfig.ApplyDefaults()
-}
-
 // SetDefaults sets every field that has a schema default to that default.
 func (s *StaticSymbolConfig) SetDefaults() {
 	s.LabeledConfig.SetDefaults()
@@ -749,6 +693,7 @@ func (s *StaticSymbolConfig) SetDefaults() {
 func (s StaticSymbolConfig) Validate() error {
 	v := validate.New("StaticSymbolConfig")
 	v.Exec(s.LabeledConfig.Validate)
+	v.Exec(s.ScaledConfig.Validate)
 	return v.Error()
 }
 
@@ -758,11 +703,6 @@ type ToggleSymbolConfig struct {
 	// StrokeColor is the stroke color of the symbol, which also fills it while it is
 	// active.
 	StrokeColor *color.Color `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (t *ToggleSymbolConfig) ApplyDefaults() {
-	t.ToggleConfig.ApplyDefaults()
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -792,12 +732,6 @@ type DummyToggleSymbolConfig struct {
 	StrokeColor *color.Color `json:"stroke_color,omitzero" msgpack:"stroke_color,omitempty"`
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (d *DummyToggleSymbolConfig) ApplyDefaults() {
-	d.LabeledConfig.ApplyDefaults()
-	d.ScaledConfig.ApplyDefaults()
-}
-
 // SetDefaults sets every field that has a schema default to that default.
 func (d *DummyToggleSymbolConfig) SetDefaults() {
 	d.LabeledConfig.SetDefaults()
@@ -809,6 +743,7 @@ func (d *DummyToggleSymbolConfig) SetDefaults() {
 func (d DummyToggleSymbolConfig) Validate() error {
 	v := validate.New("DummyToggleSymbolConfig")
 	v.Exec(d.LabeledConfig.Validate)
+	v.Exec(d.ScaledConfig.Validate)
 	return v.Error()
 }
 
@@ -840,24 +775,6 @@ type ScaleIndicatorConfig struct {
 	CaretSide spatial.OuterLocation `json:"caret_side" msgpack:"caret_side"`
 	// Level is the typography level of the tick labels.
 	Level text.Level `json:"level" msgpack:"level"`
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (s *ScaleIndicatorConfig) ApplyDefaults() {
-	if s.Bounds.Upper == 0 {
-		s.Bounds.Upper = 100
-	}
-	if s.Side == "" {
-		s.Side = spatial.OuterLocationRight
-	}
-	if s.CaretSide == "" {
-		s.CaretSide = spatial.OuterLocationRight
-	}
-	if s.Level == "" {
-		s.Level = text.LevelSmall
-	}
-	s.NumericTelemConfig.ApplyDefaults()
-	s.StalenessConfig.ApplyDefaults()
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -938,60 +855,66 @@ func (p Page) Validate() error {
 type NodeConfigType string
 
 const (
-	// CapNodeConfigType selects the CapNodeConfig variant.
+	// CapNodeConfigType is the configuration for cap symbols.
 	CapNodeConfigType NodeConfigType = "cap"
-	// FilterNodeConfigType selects the FilterNodeConfig variant.
+	// FilterNodeConfigType is the configuration for filter symbols.
 	FilterNodeConfigType NodeConfigType = "filter"
-	// FlowStraightenerNodeConfigType selects the FlowStraightenerNodeConfig variant.
+	// FlowStraightenerNodeConfigType is the configuration for flow straightener
+	// symbols.
 	FlowStraightenerNodeConfigType NodeConfigType = "flow_straightener"
-	// HeaterElementNodeConfigType selects the HeaterElementNodeConfig variant.
+	// HeaterElementNodeConfigType is the configuration for heater element symbols.
 	HeaterElementNodeConfigType NodeConfigType = "heater_element"
-	// IsoCapNodeConfigType selects the IsoCapNodeConfig variant.
-	IsoCapNodeConfigType NodeConfigType = "iso_cap"
-	// IsoFilterNodeConfigType selects the IsoFilterNodeConfig variant.
-	IsoFilterNodeConfigType NodeConfigType = "iso_filter"
-	// NozzleNodeConfigType selects the NozzleNodeConfig variant.
+	// ISOCapNodeConfigType is the configuration for ISO cap symbols.
+	ISOCapNodeConfigType NodeConfigType = "iso_cap"
+	// ISOFilterNodeConfigType is the configuration for ISO filter symbols.
+	ISOFilterNodeConfigType NodeConfigType = "iso_filter"
+	// NozzleNodeConfigType is the configuration for nozzle symbols.
 	NozzleNodeConfigType NodeConfigType = "nozzle"
-	// OrificeNodeConfigType selects the OrificeNodeConfig variant.
+	// OrificeNodeConfigType is the configuration for orifice symbols.
 	OrificeNodeConfigType NodeConfigType = "orifice"
-	// OrificePlateNodeConfigType selects the OrificePlateNodeConfig variant.
+	// OrificePlateNodeConfigType is the configuration for orifice plate symbols.
 	OrificePlateNodeConfigType NodeConfigType = "orifice_plate"
-	// StrainerNodeConfigType selects the StrainerNodeConfig variant.
+	// StrainerNodeConfigType is the configuration for strainer symbols.
 	StrainerNodeConfigType NodeConfigType = "strainer"
-	// StrainerConeNodeConfigType selects the StrainerConeNodeConfig variant.
+	// StrainerConeNodeConfigType is the configuration for strainer cone symbols.
 	StrainerConeNodeConfigType NodeConfigType = "strainer_cone"
-	// ThrusterNodeConfigType selects the ThrusterNodeConfig variant.
+	// ThrusterNodeConfigType is the configuration for thruster symbols.
 	ThrusterNodeConfigType NodeConfigType = "thruster"
-	// VentNodeConfigType selects the VentNodeConfig variant.
+	// VentNodeConfigType is the configuration for vent symbols.
 	VentNodeConfigType NodeConfigType = "vent"
-	// FlowmeterGeneralNodeConfigType selects the FlowmeterGeneralNodeConfig variant.
+	// FlowmeterGeneralNodeConfigType is the configuration for general flowmeter
+	// symbols.
 	FlowmeterGeneralNodeConfigType NodeConfigType = "flowmeter_general"
-	// FlowmeterElectromagneticNodeConfigType selects the
-	// FlowmeterElectromagneticNodeConfig variant.
+	// FlowmeterElectromagneticNodeConfigType is the configuration for electromagnetic
+	// flowmeter symbols.
 	FlowmeterElectromagneticNodeConfigType NodeConfigType = "flowmeter_electromagnetic"
-	// FlowmeterVariableAreaNodeConfigType selects the FlowmeterVariableAreaNodeConfig
-	// variant.
+	// FlowmeterVariableAreaNodeConfigType is the configuration for variable area
+	// flowmeter symbols.
 	FlowmeterVariableAreaNodeConfigType NodeConfigType = "flowmeter_variable_area"
-	// FlowmeterCoriolisNodeConfigType selects the FlowmeterCoriolisNodeConfig variant.
+	// FlowmeterCoriolisNodeConfigType is the configuration for Coriolis flowmeter
+	// symbols.
 	FlowmeterCoriolisNodeConfigType NodeConfigType = "flowmeter_coriolis"
-	// FlowmeterNozzleNodeConfigType selects the FlowmeterNozzleNodeConfig variant.
+	// FlowmeterNozzleNodeConfigType is the configuration for nozzle flowmeter symbols.
 	FlowmeterNozzleNodeConfigType NodeConfigType = "flowmeter_nozzle"
-	// FlowmeterVenturiNodeConfigType selects the FlowmeterVenturiNodeConfig variant.
+	// FlowmeterVenturiNodeConfigType is the configuration for venturi flowmeter
+	// symbols.
 	FlowmeterVenturiNodeConfigType NodeConfigType = "flowmeter_venturi"
-	// FlowmeterRingPistonNodeConfigType selects the FlowmeterRingPistonNodeConfig
-	// variant.
+	// FlowmeterRingPistonNodeConfigType is the configuration for ring piston flowmeter
+	// symbols.
 	FlowmeterRingPistonNodeConfigType NodeConfigType = "flowmeter_ring_piston"
-	// FlowmeterPositiveDisplacementNodeConfigType selects the
-	// FlowmeterPositiveDisplacementNodeConfig variant.
+	// FlowmeterPositiveDisplacementNodeConfigType is the configuration for positive
+	// displacement flowmeter symbols.
 	FlowmeterPositiveDisplacementNodeConfigType NodeConfigType = "flowmeter_positive_displacement"
-	// FlowmeterTurbineNodeConfigType selects the FlowmeterTurbineNodeConfig variant.
+	// FlowmeterTurbineNodeConfigType is the configuration for turbine flowmeter
+	// symbols.
 	FlowmeterTurbineNodeConfigType NodeConfigType = "flowmeter_turbine"
-	// FlowmeterPulseNodeConfigType selects the FlowmeterPulseNodeConfig variant.
+	// FlowmeterPulseNodeConfigType is the configuration for pulse flowmeter symbols.
 	FlowmeterPulseNodeConfigType NodeConfigType = "flowmeter_pulse"
-	// FlowmeterFloatSensorNodeConfigType selects the FlowmeterFloatSensorNodeConfig
-	// variant.
+	// FlowmeterFloatSensorNodeConfigType is the configuration for float sensor
+	// flowmeter symbols.
 	FlowmeterFloatSensorNodeConfigType NodeConfigType = "flowmeter_float_sensor"
-	// FlowmeterOrificeNodeConfigType selects the FlowmeterOrificeNodeConfig variant.
+	// FlowmeterOrificeNodeConfigType is the configuration for orifice flowmeter
+	// symbols.
 	FlowmeterOrificeNodeConfigType NodeConfigType = "flowmeter_orifice"
 	// BoxNodeConfigType is the configuration for box annotation symbols.
 	BoxNodeConfigType NodeConfigType = "box"
@@ -1023,142 +946,152 @@ const (
 	StateIndicatorNodeConfigType NodeConfigType = "state_indicator"
 	// StringDisplayNodeConfigType is the configuration for live string display symbols.
 	StringDisplayNodeConfigType NodeConfigType = "string_display"
-	// SwitchNodeConfigType selects the SwitchNodeConfig variant.
+	// SwitchNodeConfigType is the configuration for switch symbols.
 	SwitchNodeConfigType NodeConfigType = "switch"
 	// TextBoxNodeConfigType is the configuration for text box annotation symbols.
 	TextBoxNodeConfigType NodeConfigType = "text_box"
 	// ValueNodeConfigType is the configuration for live telemetry value symbols.
 	ValueNodeConfigType NodeConfigType = "value"
-	// AgitatorNodeConfigType selects the AgitatorNodeConfig variant.
+	// AgitatorNodeConfigType is the configuration for agitator symbols.
 	AgitatorNodeConfigType NodeConfigType = "agitator"
-	// CrossBeamAgitatorNodeConfigType selects the CrossBeamAgitatorNodeConfig variant.
+	// CrossBeamAgitatorNodeConfigType is the configuration for cross beam agitator
+	// symbols.
 	CrossBeamAgitatorNodeConfigType NodeConfigType = "cross_beam_agitator"
-	// FlatBladeAgitatorNodeConfigType selects the FlatBladeAgitatorNodeConfig variant.
+	// FlatBladeAgitatorNodeConfigType is the configuration for flat blade agitator
+	// symbols.
 	FlatBladeAgitatorNodeConfigType NodeConfigType = "flat_blade_agitator"
-	// HeatExchangerGeneralNodeConfigType selects the HeatExchangerGeneralNodeConfig
-	// variant.
+	// HeatExchangerGeneralNodeConfigType is the configuration for general heat
+	// exchanger symbols.
 	HeatExchangerGeneralNodeConfigType NodeConfigType = "heat_exchanger_general"
-	// HeatExchangerMNodeConfigType selects the HeatExchangerMNodeConfig variant.
+	// HeatExchangerMNodeConfigType is the configuration for M-type heat exchanger
+	// symbols.
 	HeatExchangerMNodeConfigType NodeConfigType = "heat_exchanger_m"
-	// HeatExchangerStraightTubeNodeConfigType selects the
-	// HeatExchangerStraightTubeNodeConfig variant.
+	// HeatExchangerStraightTubeNodeConfigType is the configuration for straight tube
+	// heat exchanger symbols.
 	HeatExchangerStraightTubeNodeConfigType NodeConfigType = "heat_exchanger_straight_tube"
-	// HelicalAgitatorNodeConfigType selects the HelicalAgitatorNodeConfig variant.
+	// HelicalAgitatorNodeConfigType is the configuration for helical agitator symbols.
 	HelicalAgitatorNodeConfigType NodeConfigType = "helical_agitator"
-	// PaddleAgitatorNodeConfigType selects the PaddleAgitatorNodeConfig variant.
+	// PaddleAgitatorNodeConfigType is the configuration for paddle agitator symbols.
 	PaddleAgitatorNodeConfigType NodeConfigType = "paddle_agitator"
-	// PropellerAgitatorNodeConfigType selects the PropellerAgitatorNodeConfig variant.
+	// PropellerAgitatorNodeConfigType is the configuration for propeller agitator
+	// symbols.
 	PropellerAgitatorNodeConfigType NodeConfigType = "propeller_agitator"
-	// RotaryMixerNodeConfigType selects the RotaryMixerNodeConfig variant.
+	// RotaryMixerNodeConfigType is the configuration for rotary mixer symbols.
 	RotaryMixerNodeConfigType NodeConfigType = "rotary_mixer"
-	// StaticMixerNodeConfigType selects the StaticMixerNodeConfig variant.
+	// StaticMixerNodeConfigType is the configuration for static mixer symbols.
 	StaticMixerNodeConfigType NodeConfigType = "static_mixer"
-	// CavityPumpNodeConfigType selects the CavityPumpNodeConfig variant.
+	// CavityPumpNodeConfigType is the configuration for cavity pump symbols.
 	CavityPumpNodeConfigType NodeConfigType = "cavity_pump"
-	// CentrifugalCompressorNodeConfigType selects the CentrifugalCompressorNodeConfig
-	// variant.
+	// CentrifugalCompressorNodeConfigType is the configuration for centrifugal
+	// compressor symbols.
 	CentrifugalCompressorNodeConfigType NodeConfigType = "centrifugal_compressor"
-	// CompressorNodeConfigType selects the CompressorNodeConfig variant.
+	// CompressorNodeConfigType is the configuration for compressor symbols.
 	CompressorNodeConfigType NodeConfigType = "compressor"
-	// DiaphragmPumpNodeConfigType selects the DiaphragmPumpNodeConfig variant.
+	// DiaphragmPumpNodeConfigType is the configuration for diaphragm pump symbols.
 	DiaphragmPumpNodeConfigType NodeConfigType = "diaphragm_pump"
-	// EjectionPumpNodeConfigType selects the EjectionPumpNodeConfig variant.
+	// EjectionPumpNodeConfigType is the configuration for ejection pump symbols.
 	EjectionPumpNodeConfigType NodeConfigType = "ejection_pump"
-	// EjectorCompressorNodeConfigType selects the EjectorCompressorNodeConfig variant.
+	// EjectorCompressorNodeConfigType is the configuration for ejector compressor
+	// symbols.
 	EjectorCompressorNodeConfigType NodeConfigType = "ejector_compressor"
-	// LiquidRingCompressorNodeConfigType selects the LiquidRingCompressorNodeConfig
-	// variant.
+	// LiquidRingCompressorNodeConfigType is the configuration for liquid ring
+	// compressor symbols.
 	LiquidRingCompressorNodeConfigType NodeConfigType = "liquid_ring_compressor"
-	// PistonPumpNodeConfigType selects the PistonPumpNodeConfig variant.
+	// PistonPumpNodeConfigType is the configuration for piston pump symbols.
 	PistonPumpNodeConfigType NodeConfigType = "piston_pump"
-	// PumpNodeConfigType selects the PumpNodeConfig variant.
+	// PumpNodeConfigType is the configuration for pump symbols.
 	PumpNodeConfigType NodeConfigType = "pump"
-	// RollerVaneCompressorNodeConfigType selects the RollerVaneCompressorNodeConfig
-	// variant.
+	// RollerVaneCompressorNodeConfigType is the configuration for roller vane
+	// compressor symbols.
 	RollerVaneCompressorNodeConfigType NodeConfigType = "roller_vane_compressor"
-	// ScrewPumpNodeConfigType selects the ScrewPumpNodeConfig variant.
+	// ScrewPumpNodeConfigType is the configuration for screw pump symbols.
 	ScrewPumpNodeConfigType NodeConfigType = "screw_pump"
-	// TurboCompressorNodeConfigType selects the TurboCompressorNodeConfig variant.
+	// TurboCompressorNodeConfigType is the configuration for turbo compressor symbols.
 	TurboCompressorNodeConfigType NodeConfigType = "turbo_compressor"
-	// VacuumPumpNodeConfigType selects the VacuumPumpNodeConfig variant.
+	// VacuumPumpNodeConfigType is the configuration for vacuum pump symbols.
 	VacuumPumpNodeConfigType NodeConfigType = "vacuum_pump"
-	// BurstDiscNodeConfigType selects the BurstDiscNodeConfig variant.
+	// BurstDiscNodeConfigType is the configuration for burst disc symbols.
 	BurstDiscNodeConfigType NodeConfigType = "burst_disc"
-	// FlameArrestorNodeConfigType selects the FlameArrestorNodeConfig variant.
+	// FlameArrestorNodeConfigType is the configuration for flame arrestor symbols.
 	FlameArrestorNodeConfigType NodeConfigType = "flame_arrestor"
-	// FlameArrestorDetonationNodeConfigType selects the
-	// FlameArrestorDetonationNodeConfig variant.
+	// FlameArrestorDetonationNodeConfigType is the configuration for detonation-proof
+	// flame arrestor symbols.
 	FlameArrestorDetonationNodeConfigType NodeConfigType = "flame_arrestor_detonation"
-	// FlameArrestorExplosionNodeConfigType selects the FlameArrestorExplosionNodeConfig
-	// variant.
+	// FlameArrestorExplosionNodeConfigType is the configuration for explosion-proof
+	// flame arrestor symbols.
 	FlameArrestorExplosionNodeConfigType NodeConfigType = "flame_arrestor_explosion"
-	// FlameArrestorFireResNodeConfigType selects the FlameArrestorFireResNodeConfig
-	// variant.
+	// FlameArrestorFireResNodeConfigType is the configuration for fire resistant flame
+	// arrestor symbols.
 	FlameArrestorFireResNodeConfigType NodeConfigType = "flame_arrestor_fire_res"
-	// FlameArrestorFireResDetonationNodeConfigType selects the
-	// FlameArrestorFireResDetonationNodeConfig variant.
+	// FlameArrestorFireResDetonationNodeConfigType is the configuration for fire
+	// resistant and detonation-proof flame arrestor symbols.
 	FlameArrestorFireResDetonationNodeConfigType NodeConfigType = "flame_arrestor_fire_res_detonation"
-	// IsoBurstDiscNodeConfigType selects the IsoBurstDiscNodeConfig variant.
-	IsoBurstDiscNodeConfigType NodeConfigType = "iso_burst_disc"
-	// AngledValveNodeConfigType selects the AngledValveNodeConfig variant.
+	// ISOBurstDiscNodeConfigType is the configuration for ISO burst disc symbols.
+	ISOBurstDiscNodeConfigType NodeConfigType = "iso_burst_disc"
+	// AngledValveNodeConfigType is the configuration for angled valve symbols.
 	AngledValveNodeConfigType NodeConfigType = "angled_valve"
-	// AngledReliefValveNodeConfigType selects the AngledReliefValveNodeConfig variant.
+	// AngledReliefValveNodeConfigType is the configuration for angled relief valve
+	// symbols.
 	AngledReliefValveNodeConfigType NodeConfigType = "angled_relief_valve"
-	// AngledSpringLoadedReliefValveNodeConfigType selects the
-	// AngledSpringLoadedReliefValveNodeConfig variant.
+	// AngledSpringLoadedReliefValveNodeConfigType is the configuration for angled
+	// spring loaded relief valve symbols.
 	AngledSpringLoadedReliefValveNodeConfigType NodeConfigType = "angled_spring_loaded_relief_valve"
-	// BallValveNodeConfigType selects the BallValveNodeConfig variant.
+	// BallValveNodeConfigType is the configuration for ball valve symbols.
 	BallValveNodeConfigType NodeConfigType = "ball_valve"
-	// BreatherValveNodeConfigType selects the BreatherValveNodeConfig variant.
+	// BreatherValveNodeConfigType is the configuration for breather valve symbols.
 	BreatherValveNodeConfigType NodeConfigType = "breather_valve"
-	// ButterflyValveOneNodeConfigType selects the ButterflyValveOneNodeConfig variant.
+	// ButterflyValveOneNodeConfigType is the configuration for remote butterfly valve
+	// symbols.
 	ButterflyValveOneNodeConfigType NodeConfigType = "butterfly_valve_one"
-	// ButterflyValveTwoNodeConfigType selects the ButterflyValveTwoNodeConfig variant.
+	// ButterflyValveTwoNodeConfigType is the configuration for manual butterfly valve
+	// symbols.
 	ButterflyValveTwoNodeConfigType NodeConfigType = "butterfly_valve_two"
-	// CheckValveNodeConfigType selects the CheckValveNodeConfig variant.
+	// CheckValveNodeConfigType is the configuration for check valve symbols.
 	CheckValveNodeConfigType NodeConfigType = "check_valve"
-	// CheckValveWithArrowNodeConfigType selects the CheckValveWithArrowNodeConfig
-	// variant.
+	// CheckValveWithArrowNodeConfigType is the configuration for check valve symbols
+	// drawn with an arrow.
 	CheckValveWithArrowNodeConfigType NodeConfigType = "check_valve_with_arrow"
-	// ElectricRegulatorNodeConfigType selects the ElectricRegulatorNodeConfig variant.
+	// ElectricRegulatorNodeConfigType is the configuration for electric regulator
+	// symbols.
 	ElectricRegulatorNodeConfigType NodeConfigType = "electric_regulator"
-	// ElectricRegulatorMotorizedNodeConfigType selects the
-	// ElectricRegulatorMotorizedNodeConfig variant.
+	// ElectricRegulatorMotorizedNodeConfigType is the configuration for motorized
+	// electric regulator symbols.
 	ElectricRegulatorMotorizedNodeConfigType NodeConfigType = "electric_regulator_motorized"
-	// FourWayValveNodeConfigType selects the FourWayValveNodeConfig variant.
+	// FourWayValveNodeConfigType is the configuration for four way valve symbols.
 	FourWayValveNodeConfigType NodeConfigType = "four_way_valve"
-	// GateValveNodeConfigType selects the GateValveNodeConfig variant.
+	// GateValveNodeConfigType is the configuration for gate valve symbols.
 	GateValveNodeConfigType NodeConfigType = "gate_valve"
-	// IsoCheckValveNodeConfigType selects the IsoCheckValveNodeConfig variant.
-	IsoCheckValveNodeConfigType NodeConfigType = "iso_check_valve"
-	// ManualValveNodeConfigType selects the ManualValveNodeConfig variant.
+	// ISOCheckValveNodeConfigType is the configuration for ISO check valve symbols.
+	ISOCheckValveNodeConfigType NodeConfigType = "iso_check_valve"
+	// ManualValveNodeConfigType is the configuration for manual valve symbols.
 	ManualValveNodeConfigType NodeConfigType = "manual_valve"
-	// NeedleValveNodeConfigType selects the NeedleValveNodeConfig variant.
+	// NeedleValveNodeConfigType is the configuration for needle valve symbols.
 	NeedleValveNodeConfigType NodeConfigType = "needle_valve"
-	// RegulatorNodeConfigType selects the RegulatorNodeConfig variant.
+	// RegulatorNodeConfigType is the configuration for regulator symbols.
 	RegulatorNodeConfigType NodeConfigType = "regulator"
-	// RegulatorManualNodeConfigType selects the RegulatorManualNodeConfig variant.
+	// RegulatorManualNodeConfigType is the configuration for manual regulator symbols.
 	RegulatorManualNodeConfigType NodeConfigType = "regulator_manual"
-	// ReliefValveNodeConfigType selects the ReliefValveNodeConfig variant.
+	// ReliefValveNodeConfigType is the configuration for relief valve symbols.
 	ReliefValveNodeConfigType NodeConfigType = "relief_valve"
 	// SolenoidValveNodeConfigType is the configuration for solenoid valve symbols.
 	SolenoidValveNodeConfigType NodeConfigType = "solenoid_valve"
-	// SpringLoadedReliefValveNodeConfigType selects the
-	// SpringLoadedReliefValveNodeConfig variant.
+	// SpringLoadedReliefValveNodeConfigType is the configuration for spring loaded
+	// relief valve symbols.
 	SpringLoadedReliefValveNodeConfigType NodeConfigType = "spring_loaded_relief_valve"
-	// ThreeWayValveNodeConfigType selects the ThreeWayValveNodeConfig variant.
+	// ThreeWayValveNodeConfigType is the configuration for three way valve symbols.
 	ThreeWayValveNodeConfigType NodeConfigType = "three_way_valve"
-	// ThreeWayBallValveNodeConfigType selects the ThreeWayBallValveNodeConfig variant.
+	// ThreeWayBallValveNodeConfigType is the configuration for three-way ball valve
+	// symbols.
 	ThreeWayBallValveNodeConfigType NodeConfigType = "three_way_ball_valve"
-	// ValveNodeConfigType selects the ValveNodeConfig variant.
+	// ValveNodeConfigType is the configuration for generic valve symbols.
 	ValveNodeConfigType NodeConfigType = "valve"
-	// CrossJunctionNodeConfigType selects the CrossJunctionNodeConfig variant.
+	// CrossJunctionNodeConfigType is the configuration for cross junction symbols.
 	CrossJunctionNodeConfigType NodeConfigType = "cross_junction"
 	// CylinderNodeConfigType is the configuration for cylinder vessel symbols.
 	CylinderNodeConfigType NodeConfigType = "cylinder"
 	// TankNodeConfigType is the configuration for tank vessel symbols.
 	TankNodeConfigType NodeConfigType = "tank"
-	// TJunctionNodeConfigType selects the TJunctionNodeConfig variant.
+	// TJunctionNodeConfigType is the configuration for T junction symbols.
 	TJunctionNodeConfigType NodeConfigType = "t_junction"
 	// CustomActuatorNodeConfigType is the configuration for user-defined actuator
 	// symbols.
@@ -1175,6 +1108,7 @@ type NodeConfigVariant interface {
 	isNodeConfigVariant()
 }
 
+// CapNodeConfig is the configuration for cap symbols.
 type CapNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -1186,11 +1120,6 @@ func (c *CapNodeConfig) SetDefaults() {
 	c.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (c *CapNodeConfig) ApplyDefaults() {
-	c.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CapNodeConfig) Validate() error {
@@ -1199,6 +1128,7 @@ func (c CapNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// FilterNodeConfig is the configuration for filter symbols.
 type FilterNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -1210,11 +1140,6 @@ func (f *FilterNodeConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FilterNodeConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FilterNodeConfig) Validate() error {
@@ -1223,6 +1148,7 @@ func (f FilterNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// FlowStraightenerNodeConfig is the configuration for flow straightener symbols.
 type FlowStraightenerNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -1234,11 +1160,6 @@ func (f *FlowStraightenerNodeConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlowStraightenerNodeConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowStraightenerNodeConfig) Validate() error {
@@ -1247,6 +1168,7 @@ func (f FlowStraightenerNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// HeaterElementNodeConfig is the configuration for heater element symbols.
 type HeaterElementNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -1258,11 +1180,6 @@ func (h *HeaterElementNodeConfig) SetDefaults() {
 	h.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (h *HeaterElementNodeConfig) ApplyDefaults() {
-	h.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (h HeaterElementNodeConfig) Validate() error {
@@ -1271,54 +1188,47 @@ func (h HeaterElementNodeConfig) Validate() error {
 	return v.Error()
 }
 
-type IsoCapNodeConfig struct {
+// ISOCapNodeConfig is the configuration for ISO cap symbols.
+type ISOCapNodeConfig struct {
 	StaticSymbolConfig
 }
 
-func (IsoCapNodeConfig) isNodeConfigVariant() {}
+func (ISOCapNodeConfig) isNodeConfigVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
-func (i *IsoCapNodeConfig) SetDefaults() {
+func (i *ISOCapNodeConfig) SetDefaults() {
 	i.StaticSymbolConfig.SetDefaults()
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (i *IsoCapNodeConfig) ApplyDefaults() {
-	i.StaticSymbolConfig.ApplyDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
-func (i IsoCapNodeConfig) Validate() error {
-	v := validate.New("IsoCapNodeConfig")
+func (i ISOCapNodeConfig) Validate() error {
+	v := validate.New("ISOCapNodeConfig")
 	v.Exec(i.StaticSymbolConfig.Validate)
 	return v.Error()
 }
 
-type IsoFilterNodeConfig struct {
+// ISOFilterNodeConfig is the configuration for ISO filter symbols.
+type ISOFilterNodeConfig struct {
 	StaticSymbolConfig
 }
 
-func (IsoFilterNodeConfig) isNodeConfigVariant() {}
+func (ISOFilterNodeConfig) isNodeConfigVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
-func (i *IsoFilterNodeConfig) SetDefaults() {
+func (i *ISOFilterNodeConfig) SetDefaults() {
 	i.StaticSymbolConfig.SetDefaults()
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (i *IsoFilterNodeConfig) ApplyDefaults() {
-	i.StaticSymbolConfig.ApplyDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
-func (i IsoFilterNodeConfig) Validate() error {
-	v := validate.New("IsoFilterNodeConfig")
+func (i ISOFilterNodeConfig) Validate() error {
+	v := validate.New("ISOFilterNodeConfig")
 	v.Exec(i.StaticSymbolConfig.Validate)
 	return v.Error()
 }
 
+// NozzleNodeConfig is the configuration for nozzle symbols.
 type NozzleNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -1330,11 +1240,6 @@ func (n *NozzleNodeConfig) SetDefaults() {
 	n.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (n *NozzleNodeConfig) ApplyDefaults() {
-	n.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (n NozzleNodeConfig) Validate() error {
@@ -1343,6 +1248,7 @@ func (n NozzleNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// OrificeNodeConfig is the configuration for orifice symbols.
 type OrificeNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -1354,11 +1260,6 @@ func (o *OrificeNodeConfig) SetDefaults() {
 	o.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (o *OrificeNodeConfig) ApplyDefaults() {
-	o.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (o OrificeNodeConfig) Validate() error {
@@ -1367,6 +1268,7 @@ func (o OrificeNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// OrificePlateNodeConfig is the configuration for orifice plate symbols.
 type OrificePlateNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -1378,11 +1280,6 @@ func (o *OrificePlateNodeConfig) SetDefaults() {
 	o.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (o *OrificePlateNodeConfig) ApplyDefaults() {
-	o.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (o OrificePlateNodeConfig) Validate() error {
@@ -1391,6 +1288,7 @@ func (o OrificePlateNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// StrainerNodeConfig is the configuration for strainer symbols.
 type StrainerNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -1402,11 +1300,6 @@ func (s *StrainerNodeConfig) SetDefaults() {
 	s.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (s *StrainerNodeConfig) ApplyDefaults() {
-	s.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s StrainerNodeConfig) Validate() error {
@@ -1415,6 +1308,7 @@ func (s StrainerNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// StrainerConeNodeConfig is the configuration for strainer cone symbols.
 type StrainerConeNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -1426,11 +1320,6 @@ func (s *StrainerConeNodeConfig) SetDefaults() {
 	s.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (s *StrainerConeNodeConfig) ApplyDefaults() {
-	s.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s StrainerConeNodeConfig) Validate() error {
@@ -1439,6 +1328,7 @@ func (s StrainerConeNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// ThrusterNodeConfig is the configuration for thruster symbols.
 type ThrusterNodeConfig struct {
 	ToggleSymbolConfig
 }
@@ -1450,11 +1340,6 @@ func (t *ThrusterNodeConfig) SetDefaults() {
 	t.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (t *ThrusterNodeConfig) ApplyDefaults() {
-	t.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t ThrusterNodeConfig) Validate() error {
@@ -1463,6 +1348,7 @@ func (t ThrusterNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// VentNodeConfig is the configuration for vent symbols.
 type VentNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -1474,11 +1360,6 @@ func (ve *VentNodeConfig) SetDefaults() {
 	ve.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (ve *VentNodeConfig) ApplyDefaults() {
-	ve.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (ve VentNodeConfig) Validate() error {
@@ -1487,6 +1368,7 @@ func (ve VentNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// FlowmeterGeneralNodeConfig is the configuration for general flowmeter symbols.
 type FlowmeterGeneralNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -1498,11 +1380,6 @@ func (f *FlowmeterGeneralNodeConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlowmeterGeneralNodeConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowmeterGeneralNodeConfig) Validate() error {
@@ -1511,6 +1388,8 @@ func (f FlowmeterGeneralNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// FlowmeterElectromagneticNodeConfig is the configuration for electromagnetic flowmeter
+// symbols.
 type FlowmeterElectromagneticNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -1522,11 +1401,6 @@ func (f *FlowmeterElectromagneticNodeConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlowmeterElectromagneticNodeConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowmeterElectromagneticNodeConfig) Validate() error {
@@ -1535,6 +1409,8 @@ func (f FlowmeterElectromagneticNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// FlowmeterVariableAreaNodeConfig is the configuration for variable area flowmeter
+// symbols.
 type FlowmeterVariableAreaNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -1546,11 +1422,6 @@ func (f *FlowmeterVariableAreaNodeConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlowmeterVariableAreaNodeConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowmeterVariableAreaNodeConfig) Validate() error {
@@ -1559,6 +1430,7 @@ func (f FlowmeterVariableAreaNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// FlowmeterCoriolisNodeConfig is the configuration for Coriolis flowmeter symbols.
 type FlowmeterCoriolisNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -1570,11 +1442,6 @@ func (f *FlowmeterCoriolisNodeConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlowmeterCoriolisNodeConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowmeterCoriolisNodeConfig) Validate() error {
@@ -1583,6 +1450,7 @@ func (f FlowmeterCoriolisNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// FlowmeterNozzleNodeConfig is the configuration for nozzle flowmeter symbols.
 type FlowmeterNozzleNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -1594,11 +1462,6 @@ func (f *FlowmeterNozzleNodeConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlowmeterNozzleNodeConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowmeterNozzleNodeConfig) Validate() error {
@@ -1607,6 +1470,7 @@ func (f FlowmeterNozzleNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// FlowmeterVenturiNodeConfig is the configuration for venturi flowmeter symbols.
 type FlowmeterVenturiNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -1618,11 +1482,6 @@ func (f *FlowmeterVenturiNodeConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlowmeterVenturiNodeConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowmeterVenturiNodeConfig) Validate() error {
@@ -1631,6 +1490,7 @@ func (f FlowmeterVenturiNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// FlowmeterRingPistonNodeConfig is the configuration for ring piston flowmeter symbols.
 type FlowmeterRingPistonNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -1642,11 +1502,6 @@ func (f *FlowmeterRingPistonNodeConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlowmeterRingPistonNodeConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowmeterRingPistonNodeConfig) Validate() error {
@@ -1655,6 +1510,8 @@ func (f FlowmeterRingPistonNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// FlowmeterPositiveDisplacementNodeConfig is the configuration for positive
+// displacement flowmeter symbols.
 type FlowmeterPositiveDisplacementNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -1666,11 +1523,6 @@ func (f *FlowmeterPositiveDisplacementNodeConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlowmeterPositiveDisplacementNodeConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowmeterPositiveDisplacementNodeConfig) Validate() error {
@@ -1679,6 +1531,7 @@ func (f FlowmeterPositiveDisplacementNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// FlowmeterTurbineNodeConfig is the configuration for turbine flowmeter symbols.
 type FlowmeterTurbineNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -1690,11 +1543,6 @@ func (f *FlowmeterTurbineNodeConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlowmeterTurbineNodeConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowmeterTurbineNodeConfig) Validate() error {
@@ -1703,6 +1551,7 @@ func (f FlowmeterTurbineNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// FlowmeterPulseNodeConfig is the configuration for pulse flowmeter symbols.
 type FlowmeterPulseNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -1714,11 +1563,6 @@ func (f *FlowmeterPulseNodeConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlowmeterPulseNodeConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowmeterPulseNodeConfig) Validate() error {
@@ -1727,6 +1571,8 @@ func (f FlowmeterPulseNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// FlowmeterFloatSensorNodeConfig is the configuration for float sensor flowmeter
+// symbols.
 type FlowmeterFloatSensorNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -1738,11 +1584,6 @@ func (f *FlowmeterFloatSensorNodeConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlowmeterFloatSensorNodeConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowmeterFloatSensorNodeConfig) Validate() error {
@@ -1751,6 +1592,7 @@ func (f FlowmeterFloatSensorNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// FlowmeterOrificeNodeConfig is the configuration for orifice flowmeter symbols.
 type FlowmeterOrificeNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -1760,11 +1602,6 @@ func (FlowmeterOrificeNodeConfig) isNodeConfigVariant() {}
 // SetDefaults sets every field that has a schema default to that default.
 func (f *FlowmeterOrificeNodeConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlowmeterOrificeNodeConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -1799,23 +1636,6 @@ func (b *BoxNodeConfig) SetDefaults() {
 	b.Dimensions.Height = 200
 	b.BorderRadius = 3
 	b.StrokeWidth = 2
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (b *BoxNodeConfig) ApplyDefaults() {
-	if b.Dimensions.Width == 0 {
-		b.Dimensions.Width = 125
-	}
-	if b.Dimensions.Height == 0 {
-		b.Dimensions.Height = 200
-	}
-	if b.BorderRadius == 0 {
-		b.BorderRadius = 3
-	}
-	if b.StrokeWidth == 0 {
-		b.StrokeWidth = 2
-	}
-	b.LabeledConfig.ApplyDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -1854,20 +1674,6 @@ func (b *ButtonNodeConfig) SetDefaults() {
 	b.Mode = ButtonModeFire
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (b *ButtonNodeConfig) ApplyDefaults() {
-	if b.Size == "" {
-		b.Size = ComponentSizeMedium
-	}
-	if b.Mode == "" {
-		b.Mode = ButtonModeFire
-	}
-	b.LabeledConfig.ApplyDefaults()
-	if b.Control != nil {
-		b.Control.ApplyDefaults()
-	}
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b ButtonNodeConfig) Validate() error {
@@ -1904,17 +1710,6 @@ func (c *CircleNodeConfig) SetDefaults() {
 	c.LabeledConfig.SetDefaults()
 	c.Radius = 20
 	c.StrokeWidth = 2
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (c *CircleNodeConfig) ApplyDefaults() {
-	if c.Radius == 0 {
-		c.Radius = 20
-	}
-	if c.StrokeWidth == 0 {
-		c.StrokeWidth = 2
-	}
-	c.LabeledConfig.ApplyDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -1961,31 +1756,6 @@ func (g *GaugeNodeConfig) SetDefaults() {
 	g.Level = text.LevelH5
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (g *GaugeNodeConfig) ApplyDefaults() {
-	if g.Bounds.Upper == 0 {
-		g.Bounds.Upper = 100
-	}
-	if g.BarWidth == 0 {
-		g.BarWidth = 10
-	}
-	if g.Location.X == "" {
-		g.Location.X = spatial.XCenterLocationLeft
-	}
-	if g.Location.Y == "" {
-		g.Location.Y = spatial.YCenterLocationCenter
-	}
-	if g.Units == "" {
-		g.Units = "RPM"
-	}
-	if g.Level == "" {
-		g.Level = text.LevelH5
-	}
-	g.LabeledConfig.ApplyDefaults()
-	g.NumericTelemConfig.ApplyDefaults()
-	g.StalenessConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (g GaugeNodeConfig) Validate() error {
@@ -2024,17 +1794,6 @@ func (i *InputNodeConfig) SetDefaults() {
 	i.Size = ComponentSizeMedium
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (i *InputNodeConfig) ApplyDefaults() {
-	if i.Size == "" {
-		i.Size = ComponentSizeMedium
-	}
-	i.LabeledConfig.ApplyDefaults()
-	if i.Control != nil {
-		i.Control.ApplyDefaults()
-	}
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (i InputNodeConfig) Validate() error {
@@ -2071,18 +1830,12 @@ func (l *LightNodeConfig) SetDefaults() {
 	l.StalenessConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (l *LightNodeConfig) ApplyDefaults() {
-	l.LabeledConfig.ApplyDefaults()
-	l.ScaledConfig.ApplyDefaults()
-	l.StalenessConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (l LightNodeConfig) Validate() error {
 	v := validate.New("LightNodeConfig")
 	v.Exec(l.LabeledConfig.Validate)
+	v.Exec(l.ScaledConfig.Validate)
 	return v.Error()
 }
 
@@ -2106,16 +1859,6 @@ func (l *LineNodeConfig) SetDefaults() {
 	l.StrokeWidth = 2
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (l *LineNodeConfig) ApplyDefaults() {
-	if l.End.X == 0 {
-		l.End.X = 100
-	}
-	if l.StrokeWidth == 0 {
-		l.StrokeWidth = 2
-	}
-}
-
 // OffPageReferenceNodeConfig is the configuration for off-page reference symbols.
 type OffPageReferenceNodeConfig struct {
 	LabeledConfig
@@ -2134,14 +1877,6 @@ func (OffPageReferenceNodeConfig) isNodeConfigVariant() {}
 func (o *OffPageReferenceNodeConfig) SetDefaults() {
 	o.LabeledConfig.SetDefaults()
 	o.Orientation = spatial.OuterLocationRight
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (o *OffPageReferenceNodeConfig) ApplyDefaults() {
-	if o.Orientation == "" {
-		o.Orientation = spatial.OuterLocationRight
-	}
-	o.LabeledConfig.ApplyDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -2185,20 +1920,6 @@ func (p *PolygonNodeConfig) SetDefaults() {
 	p.StrokeWidth = 2
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (p *PolygonNodeConfig) ApplyDefaults() {
-	if p.NumSides == 0 {
-		p.NumSides = 6
-	}
-	if p.SideLength == 0 {
-		p.SideLength = 20
-	}
-	if p.StrokeWidth == 0 {
-		p.StrokeWidth = 2
-	}
-	p.LabeledConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PolygonNodeConfig) Validate() error {
@@ -2237,20 +1958,6 @@ func (s *SelectNodeConfig) SetDefaults() {
 	s.InlineSize = 100
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (s *SelectNodeConfig) ApplyDefaults() {
-	if s.Size == "" {
-		s.Size = ComponentSizeMedium
-	}
-	if s.InlineSize == 0 {
-		s.InlineSize = 100
-	}
-	s.LabeledConfig.ApplyDefaults()
-	if s.Control != nil {
-		s.Control.ApplyDefaults()
-	}
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SelectNodeConfig) Validate() error {
@@ -2283,21 +1990,6 @@ func (s *ScaleNodeConfig) SetDefaults() {
 	s.Orientation = spatial.OuterLocationTop
 	s.Dimensions.Width = 34
 	s.Dimensions.Height = 160
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (s *ScaleNodeConfig) ApplyDefaults() {
-	if s.Orientation == "" {
-		s.Orientation = spatial.OuterLocationTop
-	}
-	if s.Dimensions.Width == 0 {
-		s.Dimensions.Width = 34
-	}
-	if s.Dimensions.Height == 0 {
-		s.Dimensions.Height = 160
-	}
-	s.LabeledConfig.ApplyDefaults()
-	s.ScaleIndicatorConfig.ApplyDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -2340,20 +2032,6 @@ func (s *SetpointNodeConfig) SetDefaults() {
 	s.Units = "mV"
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (s *SetpointNodeConfig) ApplyDefaults() {
-	if s.Size == "" {
-		s.Size = ComponentSizeMedium
-	}
-	if s.Units == "" {
-		s.Units = "mV"
-	}
-	s.LabeledConfig.ApplyDefaults()
-	if s.Control != nil {
-		s.Control.ApplyDefaults()
-	}
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SetpointNodeConfig) Validate() error {
@@ -2390,18 +2068,6 @@ func (s *StateIndicatorNodeConfig) SetDefaults() {
 	s.StalenessConfig.SetDefaults()
 	s.InlineSize = 100
 	s.Size = ComponentSizeMedium
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (s *StateIndicatorNodeConfig) ApplyDefaults() {
-	if s.InlineSize == 0 {
-		s.InlineSize = 100
-	}
-	if s.Size == "" {
-		s.Size = ComponentSizeMedium
-	}
-	s.LabeledConfig.ApplyDefaults()
-	s.StalenessConfig.ApplyDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -2441,18 +2107,6 @@ func (s *StringDisplayNodeConfig) SetDefaults() {
 	s.Level = text.LevelH4
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (s *StringDisplayNodeConfig) ApplyDefaults() {
-	if s.InlineSize == 0 {
-		s.InlineSize = 100
-	}
-	if s.Level == "" {
-		s.Level = text.LevelH4
-	}
-	s.LabeledConfig.ApplyDefaults()
-	s.StalenessConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s StringDisplayNodeConfig) Validate() error {
@@ -2462,6 +2116,7 @@ func (s StringDisplayNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// SwitchNodeConfig is the configuration for switch symbols.
 type SwitchNodeConfig struct {
 	ToggleSymbolConfig
 }
@@ -2471,11 +2126,6 @@ func (SwitchNodeConfig) isNodeConfigVariant() {}
 // SetDefaults sets every field that has a schema default to that default.
 func (s *SwitchNodeConfig) SetDefaults() {
 	s.ToggleSymbolConfig.SetDefaults()
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (s *SwitchNodeConfig) ApplyDefaults() {
-	s.ToggleSymbolConfig.ApplyDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -2512,23 +2162,6 @@ func (t *TextBoxNodeConfig) SetDefaults() {
 	t.Align = FlexAlignmentCenter
 	t.Level = text.LevelP
 	t.Value = "Text box"
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (t *TextBoxNodeConfig) ApplyDefaults() {
-	if t.Width == 0 {
-		t.Width = 75
-	}
-	if t.Align == "" {
-		t.Align = FlexAlignmentCenter
-	}
-	if t.Level == "" {
-		t.Level = text.LevelP
-	}
-	if t.Value == "" {
-		t.Value = "Text box"
-	}
-	t.LabeledConfig.ApplyDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -2583,28 +2216,6 @@ func (va *ValueNodeConfig) SetDefaults() {
 	va.Location.Y = spatial.YCenterLocationCenter
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (va *ValueNodeConfig) ApplyDefaults() {
-	if va.Units == "" {
-		va.Units = "psi"
-	}
-	if va.InlineSize == 0 {
-		va.InlineSize = 70
-	}
-	if va.Level == "" {
-		va.Level = text.LevelH4
-	}
-	if va.Location.X == "" {
-		va.Location.X = spatial.XCenterLocationLeft
-	}
-	if va.Location.Y == "" {
-		va.Location.Y = spatial.YCenterLocationCenter
-	}
-	va.LabeledConfig.ApplyDefaults()
-	va.NumericTelemConfig.ApplyDefaults()
-	va.StalenessConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (va ValueNodeConfig) Validate() error {
@@ -2616,6 +2227,7 @@ func (va ValueNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// AgitatorNodeConfig is the configuration for agitator symbols.
 type AgitatorNodeConfig struct {
 	ToggleSymbolConfig
 }
@@ -2627,11 +2239,6 @@ func (a *AgitatorNodeConfig) SetDefaults() {
 	a.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (a *AgitatorNodeConfig) ApplyDefaults() {
-	a.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AgitatorNodeConfig) Validate() error {
@@ -2640,6 +2247,7 @@ func (a AgitatorNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// CrossBeamAgitatorNodeConfig is the configuration for cross beam agitator symbols.
 type CrossBeamAgitatorNodeConfig struct {
 	ToggleSymbolConfig
 }
@@ -2651,11 +2259,6 @@ func (c *CrossBeamAgitatorNodeConfig) SetDefaults() {
 	c.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (c *CrossBeamAgitatorNodeConfig) ApplyDefaults() {
-	c.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CrossBeamAgitatorNodeConfig) Validate() error {
@@ -2664,6 +2267,7 @@ func (c CrossBeamAgitatorNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// FlatBladeAgitatorNodeConfig is the configuration for flat blade agitator symbols.
 type FlatBladeAgitatorNodeConfig struct {
 	ToggleSymbolConfig
 }
@@ -2675,11 +2279,6 @@ func (f *FlatBladeAgitatorNodeConfig) SetDefaults() {
 	f.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlatBladeAgitatorNodeConfig) ApplyDefaults() {
-	f.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlatBladeAgitatorNodeConfig) Validate() error {
@@ -2688,6 +2287,8 @@ func (f FlatBladeAgitatorNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// HeatExchangerGeneralNodeConfig is the configuration for general heat exchanger
+// symbols.
 type HeatExchangerGeneralNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -2699,11 +2300,6 @@ func (h *HeatExchangerGeneralNodeConfig) SetDefaults() {
 	h.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (h *HeatExchangerGeneralNodeConfig) ApplyDefaults() {
-	h.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (h HeatExchangerGeneralNodeConfig) Validate() error {
@@ -2712,6 +2308,7 @@ func (h HeatExchangerGeneralNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// HeatExchangerMNodeConfig is the configuration for M-type heat exchanger symbols.
 type HeatExchangerMNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -2723,11 +2320,6 @@ func (h *HeatExchangerMNodeConfig) SetDefaults() {
 	h.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (h *HeatExchangerMNodeConfig) ApplyDefaults() {
-	h.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (h HeatExchangerMNodeConfig) Validate() error {
@@ -2736,6 +2328,8 @@ func (h HeatExchangerMNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// HeatExchangerStraightTubeNodeConfig is the configuration for straight tube heat
+// exchanger symbols.
 type HeatExchangerStraightTubeNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -2747,11 +2341,6 @@ func (h *HeatExchangerStraightTubeNodeConfig) SetDefaults() {
 	h.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (h *HeatExchangerStraightTubeNodeConfig) ApplyDefaults() {
-	h.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (h HeatExchangerStraightTubeNodeConfig) Validate() error {
@@ -2760,6 +2349,7 @@ func (h HeatExchangerStraightTubeNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// HelicalAgitatorNodeConfig is the configuration for helical agitator symbols.
 type HelicalAgitatorNodeConfig struct {
 	ToggleSymbolConfig
 }
@@ -2771,11 +2361,6 @@ func (h *HelicalAgitatorNodeConfig) SetDefaults() {
 	h.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (h *HelicalAgitatorNodeConfig) ApplyDefaults() {
-	h.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (h HelicalAgitatorNodeConfig) Validate() error {
@@ -2784,6 +2369,7 @@ func (h HelicalAgitatorNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// PaddleAgitatorNodeConfig is the configuration for paddle agitator symbols.
 type PaddleAgitatorNodeConfig struct {
 	ToggleSymbolConfig
 }
@@ -2795,11 +2381,6 @@ func (p *PaddleAgitatorNodeConfig) SetDefaults() {
 	p.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (p *PaddleAgitatorNodeConfig) ApplyDefaults() {
-	p.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PaddleAgitatorNodeConfig) Validate() error {
@@ -2808,6 +2389,7 @@ func (p PaddleAgitatorNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// PropellerAgitatorNodeConfig is the configuration for propeller agitator symbols.
 type PropellerAgitatorNodeConfig struct {
 	ToggleSymbolConfig
 }
@@ -2819,11 +2401,6 @@ func (p *PropellerAgitatorNodeConfig) SetDefaults() {
 	p.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (p *PropellerAgitatorNodeConfig) ApplyDefaults() {
-	p.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PropellerAgitatorNodeConfig) Validate() error {
@@ -2832,6 +2409,7 @@ func (p PropellerAgitatorNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// RotaryMixerNodeConfig is the configuration for rotary mixer symbols.
 type RotaryMixerNodeConfig struct {
 	ToggleSymbolConfig
 }
@@ -2843,11 +2421,6 @@ func (r *RotaryMixerNodeConfig) SetDefaults() {
 	r.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (r *RotaryMixerNodeConfig) ApplyDefaults() {
-	r.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RotaryMixerNodeConfig) Validate() error {
@@ -2856,6 +2429,7 @@ func (r RotaryMixerNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// StaticMixerNodeConfig is the configuration for static mixer symbols.
 type StaticMixerNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -2867,11 +2441,6 @@ func (s *StaticMixerNodeConfig) SetDefaults() {
 	s.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (s *StaticMixerNodeConfig) ApplyDefaults() {
-	s.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s StaticMixerNodeConfig) Validate() error {
@@ -2880,6 +2449,7 @@ func (s StaticMixerNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// CavityPumpNodeConfig is the configuration for cavity pump symbols.
 type CavityPumpNodeConfig struct {
 	ToggleSymbolConfig
 }
@@ -2891,11 +2461,6 @@ func (c *CavityPumpNodeConfig) SetDefaults() {
 	c.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (c *CavityPumpNodeConfig) ApplyDefaults() {
-	c.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CavityPumpNodeConfig) Validate() error {
@@ -2904,6 +2469,8 @@ func (c CavityPumpNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// CentrifugalCompressorNodeConfig is the configuration for centrifugal compressor
+// symbols.
 type CentrifugalCompressorNodeConfig struct {
 	ToggleSymbolConfig
 }
@@ -2915,11 +2482,6 @@ func (c *CentrifugalCompressorNodeConfig) SetDefaults() {
 	c.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (c *CentrifugalCompressorNodeConfig) ApplyDefaults() {
-	c.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CentrifugalCompressorNodeConfig) Validate() error {
@@ -2928,6 +2490,7 @@ func (c CentrifugalCompressorNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// CompressorNodeConfig is the configuration for compressor symbols.
 type CompressorNodeConfig struct {
 	ToggleSymbolConfig
 }
@@ -2939,11 +2502,6 @@ func (c *CompressorNodeConfig) SetDefaults() {
 	c.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (c *CompressorNodeConfig) ApplyDefaults() {
-	c.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CompressorNodeConfig) Validate() error {
@@ -2952,6 +2510,7 @@ func (c CompressorNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// DiaphragmPumpNodeConfig is the configuration for diaphragm pump symbols.
 type DiaphragmPumpNodeConfig struct {
 	ToggleSymbolConfig
 }
@@ -2963,11 +2522,6 @@ func (d *DiaphragmPumpNodeConfig) SetDefaults() {
 	d.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (d *DiaphragmPumpNodeConfig) ApplyDefaults() {
-	d.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (d DiaphragmPumpNodeConfig) Validate() error {
@@ -2976,6 +2530,7 @@ func (d DiaphragmPumpNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// EjectionPumpNodeConfig is the configuration for ejection pump symbols.
 type EjectionPumpNodeConfig struct {
 	ToggleSymbolConfig
 }
@@ -2987,11 +2542,6 @@ func (e *EjectionPumpNodeConfig) SetDefaults() {
 	e.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (e *EjectionPumpNodeConfig) ApplyDefaults() {
-	e.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e EjectionPumpNodeConfig) Validate() error {
@@ -3000,6 +2550,7 @@ func (e EjectionPumpNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// EjectorCompressorNodeConfig is the configuration for ejector compressor symbols.
 type EjectorCompressorNodeConfig struct {
 	ToggleSymbolConfig
 }
@@ -3011,11 +2562,6 @@ func (e *EjectorCompressorNodeConfig) SetDefaults() {
 	e.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (e *EjectorCompressorNodeConfig) ApplyDefaults() {
-	e.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e EjectorCompressorNodeConfig) Validate() error {
@@ -3024,6 +2570,8 @@ func (e EjectorCompressorNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// LiquidRingCompressorNodeConfig is the configuration for liquid ring compressor
+// symbols.
 type LiquidRingCompressorNodeConfig struct {
 	ToggleSymbolConfig
 }
@@ -3035,11 +2583,6 @@ func (l *LiquidRingCompressorNodeConfig) SetDefaults() {
 	l.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (l *LiquidRingCompressorNodeConfig) ApplyDefaults() {
-	l.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (l LiquidRingCompressorNodeConfig) Validate() error {
@@ -3048,6 +2591,7 @@ func (l LiquidRingCompressorNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// PistonPumpNodeConfig is the configuration for piston pump symbols.
 type PistonPumpNodeConfig struct {
 	ToggleSymbolConfig
 }
@@ -3059,11 +2603,6 @@ func (p *PistonPumpNodeConfig) SetDefaults() {
 	p.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (p *PistonPumpNodeConfig) ApplyDefaults() {
-	p.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PistonPumpNodeConfig) Validate() error {
@@ -3072,6 +2611,7 @@ func (p PistonPumpNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// PumpNodeConfig is the configuration for pump symbols.
 type PumpNodeConfig struct {
 	ToggleSymbolConfig
 }
@@ -3083,11 +2623,6 @@ func (p *PumpNodeConfig) SetDefaults() {
 	p.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (p *PumpNodeConfig) ApplyDefaults() {
-	p.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PumpNodeConfig) Validate() error {
@@ -3096,6 +2631,8 @@ func (p PumpNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// RollerVaneCompressorNodeConfig is the configuration for roller vane compressor
+// symbols.
 type RollerVaneCompressorNodeConfig struct {
 	ToggleSymbolConfig
 }
@@ -3107,11 +2644,6 @@ func (r *RollerVaneCompressorNodeConfig) SetDefaults() {
 	r.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (r *RollerVaneCompressorNodeConfig) ApplyDefaults() {
-	r.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RollerVaneCompressorNodeConfig) Validate() error {
@@ -3120,6 +2652,7 @@ func (r RollerVaneCompressorNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// ScrewPumpNodeConfig is the configuration for screw pump symbols.
 type ScrewPumpNodeConfig struct {
 	ToggleSymbolConfig
 }
@@ -3131,11 +2664,6 @@ func (s *ScrewPumpNodeConfig) SetDefaults() {
 	s.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (s *ScrewPumpNodeConfig) ApplyDefaults() {
-	s.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s ScrewPumpNodeConfig) Validate() error {
@@ -3144,6 +2672,7 @@ func (s ScrewPumpNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// TurboCompressorNodeConfig is the configuration for turbo compressor symbols.
 type TurboCompressorNodeConfig struct {
 	ToggleSymbolConfig
 }
@@ -3155,11 +2684,6 @@ func (t *TurboCompressorNodeConfig) SetDefaults() {
 	t.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (t *TurboCompressorNodeConfig) ApplyDefaults() {
-	t.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t TurboCompressorNodeConfig) Validate() error {
@@ -3168,6 +2692,7 @@ func (t TurboCompressorNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// VacuumPumpNodeConfig is the configuration for vacuum pump symbols.
 type VacuumPumpNodeConfig struct {
 	ToggleSymbolConfig
 }
@@ -3179,11 +2704,6 @@ func (va *VacuumPumpNodeConfig) SetDefaults() {
 	va.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (va *VacuumPumpNodeConfig) ApplyDefaults() {
-	va.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (va VacuumPumpNodeConfig) Validate() error {
@@ -3192,6 +2712,7 @@ func (va VacuumPumpNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// BurstDiscNodeConfig is the configuration for burst disc symbols.
 type BurstDiscNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -3203,11 +2724,6 @@ func (b *BurstDiscNodeConfig) SetDefaults() {
 	b.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (b *BurstDiscNodeConfig) ApplyDefaults() {
-	b.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b BurstDiscNodeConfig) Validate() error {
@@ -3216,6 +2732,7 @@ func (b BurstDiscNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// FlameArrestorNodeConfig is the configuration for flame arrestor symbols.
 type FlameArrestorNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -3227,11 +2744,6 @@ func (f *FlameArrestorNodeConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlameArrestorNodeConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlameArrestorNodeConfig) Validate() error {
@@ -3240,6 +2752,8 @@ func (f FlameArrestorNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// FlameArrestorDetonationNodeConfig is the configuration for detonation-proof flame
+// arrestor symbols.
 type FlameArrestorDetonationNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -3251,11 +2765,6 @@ func (f *FlameArrestorDetonationNodeConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlameArrestorDetonationNodeConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlameArrestorDetonationNodeConfig) Validate() error {
@@ -3264,6 +2773,8 @@ func (f FlameArrestorDetonationNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// FlameArrestorExplosionNodeConfig is the configuration for explosion-proof flame
+// arrestor symbols.
 type FlameArrestorExplosionNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -3275,11 +2786,6 @@ func (f *FlameArrestorExplosionNodeConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlameArrestorExplosionNodeConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlameArrestorExplosionNodeConfig) Validate() error {
@@ -3288,6 +2794,8 @@ func (f FlameArrestorExplosionNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// FlameArrestorFireResNodeConfig is the configuration for fire resistant flame arrestor
+// symbols.
 type FlameArrestorFireResNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -3299,11 +2807,6 @@ func (f *FlameArrestorFireResNodeConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlameArrestorFireResNodeConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlameArrestorFireResNodeConfig) Validate() error {
@@ -3312,6 +2815,8 @@ func (f FlameArrestorFireResNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// FlameArrestorFireResDetonationNodeConfig is the configuration for fire resistant and
+// detonation-proof flame arrestor symbols.
 type FlameArrestorFireResDetonationNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -3323,11 +2828,6 @@ func (f *FlameArrestorFireResDetonationNodeConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlameArrestorFireResDetonationNodeConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlameArrestorFireResDetonationNodeConfig) Validate() error {
@@ -3336,30 +2836,27 @@ func (f FlameArrestorFireResDetonationNodeConfig) Validate() error {
 	return v.Error()
 }
 
-type IsoBurstDiscNodeConfig struct {
+// ISOBurstDiscNodeConfig is the configuration for ISO burst disc symbols.
+type ISOBurstDiscNodeConfig struct {
 	StaticSymbolConfig
 }
 
-func (IsoBurstDiscNodeConfig) isNodeConfigVariant() {}
+func (ISOBurstDiscNodeConfig) isNodeConfigVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
-func (i *IsoBurstDiscNodeConfig) SetDefaults() {
+func (i *ISOBurstDiscNodeConfig) SetDefaults() {
 	i.StaticSymbolConfig.SetDefaults()
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (i *IsoBurstDiscNodeConfig) ApplyDefaults() {
-	i.StaticSymbolConfig.ApplyDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
-func (i IsoBurstDiscNodeConfig) Validate() error {
-	v := validate.New("IsoBurstDiscNodeConfig")
+func (i ISOBurstDiscNodeConfig) Validate() error {
+	v := validate.New("ISOBurstDiscNodeConfig")
 	v.Exec(i.StaticSymbolConfig.Validate)
 	return v.Error()
 }
 
+// AngledValveNodeConfig is the configuration for angled valve symbols.
 type AngledValveNodeConfig struct {
 	ToggleSymbolConfig
 }
@@ -3371,11 +2868,6 @@ func (a *AngledValveNodeConfig) SetDefaults() {
 	a.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (a *AngledValveNodeConfig) ApplyDefaults() {
-	a.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AngledValveNodeConfig) Validate() error {
@@ -3384,6 +2876,7 @@ func (a AngledValveNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// AngledReliefValveNodeConfig is the configuration for angled relief valve symbols.
 type AngledReliefValveNodeConfig struct {
 	DummyToggleSymbolConfig
 }
@@ -3395,11 +2888,6 @@ func (a *AngledReliefValveNodeConfig) SetDefaults() {
 	a.DummyToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (a *AngledReliefValveNodeConfig) ApplyDefaults() {
-	a.DummyToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AngledReliefValveNodeConfig) Validate() error {
@@ -3408,6 +2896,8 @@ func (a AngledReliefValveNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// AngledSpringLoadedReliefValveNodeConfig is the configuration for angled spring loaded
+// relief valve symbols.
 type AngledSpringLoadedReliefValveNodeConfig struct {
 	DummyToggleSymbolConfig
 }
@@ -3419,11 +2909,6 @@ func (a *AngledSpringLoadedReliefValveNodeConfig) SetDefaults() {
 	a.DummyToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (a *AngledSpringLoadedReliefValveNodeConfig) ApplyDefaults() {
-	a.DummyToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AngledSpringLoadedReliefValveNodeConfig) Validate() error {
@@ -3432,6 +2917,7 @@ func (a AngledSpringLoadedReliefValveNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// BallValveNodeConfig is the configuration for ball valve symbols.
 type BallValveNodeConfig struct {
 	ToggleSymbolConfig
 }
@@ -3443,11 +2929,6 @@ func (b *BallValveNodeConfig) SetDefaults() {
 	b.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (b *BallValveNodeConfig) ApplyDefaults() {
-	b.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b BallValveNodeConfig) Validate() error {
@@ -3456,6 +2937,7 @@ func (b BallValveNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// BreatherValveNodeConfig is the configuration for breather valve symbols.
 type BreatherValveNodeConfig struct {
 	DummyToggleSymbolConfig
 }
@@ -3467,11 +2949,6 @@ func (b *BreatherValveNodeConfig) SetDefaults() {
 	b.DummyToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (b *BreatherValveNodeConfig) ApplyDefaults() {
-	b.DummyToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b BreatherValveNodeConfig) Validate() error {
@@ -3480,6 +2957,7 @@ func (b BreatherValveNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// ButterflyValveOneNodeConfig is the configuration for remote butterfly valve symbols.
 type ButterflyValveOneNodeConfig struct {
 	ToggleSymbolConfig
 }
@@ -3491,11 +2969,6 @@ func (b *ButterflyValveOneNodeConfig) SetDefaults() {
 	b.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (b *ButterflyValveOneNodeConfig) ApplyDefaults() {
-	b.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b ButterflyValveOneNodeConfig) Validate() error {
@@ -3504,6 +2977,7 @@ func (b ButterflyValveOneNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// ButterflyValveTwoNodeConfig is the configuration for manual butterfly valve symbols.
 type ButterflyValveTwoNodeConfig struct {
 	ToggleSymbolConfig
 }
@@ -3515,11 +2989,6 @@ func (b *ButterflyValveTwoNodeConfig) SetDefaults() {
 	b.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (b *ButterflyValveTwoNodeConfig) ApplyDefaults() {
-	b.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b ButterflyValveTwoNodeConfig) Validate() error {
@@ -3528,6 +2997,7 @@ func (b ButterflyValveTwoNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// CheckValveNodeConfig is the configuration for check valve symbols.
 type CheckValveNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -3539,11 +3009,6 @@ func (c *CheckValveNodeConfig) SetDefaults() {
 	c.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (c *CheckValveNodeConfig) ApplyDefaults() {
-	c.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CheckValveNodeConfig) Validate() error {
@@ -3552,6 +3017,8 @@ func (c CheckValveNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// CheckValveWithArrowNodeConfig is the configuration for check valve symbols drawn with
+// an arrow.
 type CheckValveWithArrowNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -3563,11 +3030,6 @@ func (c *CheckValveWithArrowNodeConfig) SetDefaults() {
 	c.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (c *CheckValveWithArrowNodeConfig) ApplyDefaults() {
-	c.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CheckValveWithArrowNodeConfig) Validate() error {
@@ -3576,6 +3038,7 @@ func (c CheckValveWithArrowNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// ElectricRegulatorNodeConfig is the configuration for electric regulator symbols.
 type ElectricRegulatorNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -3587,11 +3050,6 @@ func (e *ElectricRegulatorNodeConfig) SetDefaults() {
 	e.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (e *ElectricRegulatorNodeConfig) ApplyDefaults() {
-	e.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e ElectricRegulatorNodeConfig) Validate() error {
@@ -3600,6 +3058,8 @@ func (e ElectricRegulatorNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// ElectricRegulatorMotorizedNodeConfig is the configuration for motorized electric
+// regulator symbols.
 type ElectricRegulatorMotorizedNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -3611,11 +3071,6 @@ func (e *ElectricRegulatorMotorizedNodeConfig) SetDefaults() {
 	e.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (e *ElectricRegulatorMotorizedNodeConfig) ApplyDefaults() {
-	e.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e ElectricRegulatorMotorizedNodeConfig) Validate() error {
@@ -3624,6 +3079,7 @@ func (e ElectricRegulatorMotorizedNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// FourWayValveNodeConfig is the configuration for four way valve symbols.
 type FourWayValveNodeConfig struct {
 	ToggleSymbolConfig
 }
@@ -3635,11 +3091,6 @@ func (f *FourWayValveNodeConfig) SetDefaults() {
 	f.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FourWayValveNodeConfig) ApplyDefaults() {
-	f.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FourWayValveNodeConfig) Validate() error {
@@ -3648,6 +3099,7 @@ func (f FourWayValveNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// GateValveNodeConfig is the configuration for gate valve symbols.
 type GateValveNodeConfig struct {
 	ToggleSymbolConfig
 }
@@ -3659,11 +3111,6 @@ func (g *GateValveNodeConfig) SetDefaults() {
 	g.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (g *GateValveNodeConfig) ApplyDefaults() {
-	g.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (g GateValveNodeConfig) Validate() error {
@@ -3672,30 +3119,27 @@ func (g GateValveNodeConfig) Validate() error {
 	return v.Error()
 }
 
-type IsoCheckValveNodeConfig struct {
+// ISOCheckValveNodeConfig is the configuration for ISO check valve symbols.
+type ISOCheckValveNodeConfig struct {
 	StaticSymbolConfig
 }
 
-func (IsoCheckValveNodeConfig) isNodeConfigVariant() {}
+func (ISOCheckValveNodeConfig) isNodeConfigVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
-func (i *IsoCheckValveNodeConfig) SetDefaults() {
+func (i *ISOCheckValveNodeConfig) SetDefaults() {
 	i.StaticSymbolConfig.SetDefaults()
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (i *IsoCheckValveNodeConfig) ApplyDefaults() {
-	i.StaticSymbolConfig.ApplyDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
-func (i IsoCheckValveNodeConfig) Validate() error {
-	v := validate.New("IsoCheckValveNodeConfig")
+func (i ISOCheckValveNodeConfig) Validate() error {
+	v := validate.New("ISOCheckValveNodeConfig")
 	v.Exec(i.StaticSymbolConfig.Validate)
 	return v.Error()
 }
 
+// ManualValveNodeConfig is the configuration for manual valve symbols.
 type ManualValveNodeConfig struct {
 	DummyToggleSymbolConfig
 }
@@ -3707,11 +3151,6 @@ func (m *ManualValveNodeConfig) SetDefaults() {
 	m.DummyToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (m *ManualValveNodeConfig) ApplyDefaults() {
-	m.DummyToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (m ManualValveNodeConfig) Validate() error {
@@ -3720,6 +3159,7 @@ func (m ManualValveNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// NeedleValveNodeConfig is the configuration for needle valve symbols.
 type NeedleValveNodeConfig struct {
 	DummyToggleSymbolConfig
 }
@@ -3731,11 +3171,6 @@ func (n *NeedleValveNodeConfig) SetDefaults() {
 	n.DummyToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (n *NeedleValveNodeConfig) ApplyDefaults() {
-	n.DummyToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (n NeedleValveNodeConfig) Validate() error {
@@ -3744,6 +3179,7 @@ func (n NeedleValveNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// RegulatorNodeConfig is the configuration for regulator symbols.
 type RegulatorNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -3755,11 +3191,6 @@ func (r *RegulatorNodeConfig) SetDefaults() {
 	r.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (r *RegulatorNodeConfig) ApplyDefaults() {
-	r.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RegulatorNodeConfig) Validate() error {
@@ -3768,6 +3199,7 @@ func (r RegulatorNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// RegulatorManualNodeConfig is the configuration for manual regulator symbols.
 type RegulatorManualNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -3779,11 +3211,6 @@ func (r *RegulatorManualNodeConfig) SetDefaults() {
 	r.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (r *RegulatorManualNodeConfig) ApplyDefaults() {
-	r.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RegulatorManualNodeConfig) Validate() error {
@@ -3792,6 +3219,7 @@ func (r RegulatorManualNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// ReliefValveNodeConfig is the configuration for relief valve symbols.
 type ReliefValveNodeConfig struct {
 	DummyToggleSymbolConfig
 }
@@ -3801,11 +3229,6 @@ func (ReliefValveNodeConfig) isNodeConfigVariant() {}
 // SetDefaults sets every field that has a schema default to that default.
 func (r *ReliefValveNodeConfig) SetDefaults() {
 	r.DummyToggleSymbolConfig.SetDefaults()
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (r *ReliefValveNodeConfig) ApplyDefaults() {
-	r.DummyToggleSymbolConfig.ApplyDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -3830,11 +3253,6 @@ func (s *SolenoidValveNodeConfig) SetDefaults() {
 	s.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (s *SolenoidValveNodeConfig) ApplyDefaults() {
-	s.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SolenoidValveNodeConfig) Validate() error {
@@ -3843,6 +3261,8 @@ func (s SolenoidValveNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// SpringLoadedReliefValveNodeConfig is the configuration for spring loaded relief valve
+// symbols.
 type SpringLoadedReliefValveNodeConfig struct {
 	DummyToggleSymbolConfig
 }
@@ -3854,11 +3274,6 @@ func (s *SpringLoadedReliefValveNodeConfig) SetDefaults() {
 	s.DummyToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (s *SpringLoadedReliefValveNodeConfig) ApplyDefaults() {
-	s.DummyToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SpringLoadedReliefValveNodeConfig) Validate() error {
@@ -3867,6 +3282,7 @@ func (s SpringLoadedReliefValveNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// ThreeWayValveNodeConfig is the configuration for three way valve symbols.
 type ThreeWayValveNodeConfig struct {
 	ToggleSymbolConfig
 }
@@ -3878,11 +3294,6 @@ func (t *ThreeWayValveNodeConfig) SetDefaults() {
 	t.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (t *ThreeWayValveNodeConfig) ApplyDefaults() {
-	t.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t ThreeWayValveNodeConfig) Validate() error {
@@ -3891,6 +3302,7 @@ func (t ThreeWayValveNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// ThreeWayBallValveNodeConfig is the configuration for three-way ball valve symbols.
 type ThreeWayBallValveNodeConfig struct {
 	ToggleSymbolConfig
 }
@@ -3902,11 +3314,6 @@ func (t *ThreeWayBallValveNodeConfig) SetDefaults() {
 	t.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (t *ThreeWayBallValveNodeConfig) ApplyDefaults() {
-	t.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t ThreeWayBallValveNodeConfig) Validate() error {
@@ -3915,6 +3322,7 @@ func (t ThreeWayBallValveNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// ValveNodeConfig is the configuration for generic valve symbols.
 type ValveNodeConfig struct {
 	ToggleSymbolConfig
 }
@@ -3926,11 +3334,6 @@ func (va *ValveNodeConfig) SetDefaults() {
 	va.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (va *ValveNodeConfig) ApplyDefaults() {
-	va.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (va ValveNodeConfig) Validate() error {
@@ -3939,6 +3342,7 @@ func (va ValveNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// CrossJunctionNodeConfig is the configuration for cross junction symbols.
 type CrossJunctionNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -3948,11 +3352,6 @@ func (CrossJunctionNodeConfig) isNodeConfigVariant() {}
 // SetDefaults sets every field that has a schema default to that default.
 func (c *CrossJunctionNodeConfig) SetDefaults() {
 	c.StaticSymbolConfig.SetDefaults()
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (c *CrossJunctionNodeConfig) ApplyDefaults() {
-	c.StaticSymbolConfig.ApplyDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -3987,23 +3386,12 @@ func (c *CylinderNodeConfig) SetDefaults() {
 	c.Dimensions.Height = 181
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (c *CylinderNodeConfig) ApplyDefaults() {
-	if c.Dimensions.Width == 0 {
-		c.Dimensions.Width = 66
-	}
-	if c.Dimensions.Height == 0 {
-		c.Dimensions.Height = 181
-	}
-	c.LabeledConfig.ApplyDefaults()
-	c.ScaledConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CylinderNodeConfig) Validate() error {
 	v := validate.New("CylinderNodeConfig")
 	v.Exec(c.LabeledConfig.Validate)
+	v.Exec(c.ScaledConfig.Validate)
 	return v.Error()
 }
 
@@ -4082,62 +3470,6 @@ func (t *TankNodeConfig) SetDefaults() {
 	t.Side = spatial.OuterLocationLeft
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (t *TankNodeConfig) ApplyDefaults() {
-	if t.Precision == 0 {
-		t.Precision = 2
-	}
-	if t.Notation == "" {
-		t.Notation = "standard"
-	}
-	if t.StalenessTimeout == 0 {
-		t.StalenessTimeout = 5
-	}
-	if t.Bounds.Upper == 0 {
-		t.Bounds.Upper = 100
-	}
-	if t.CaretSide == "" {
-		t.CaretSide = spatial.OuterLocationRight
-	}
-	if t.Level == "" {
-		t.Level = text.LevelSmall
-	}
-	if t.Dimensions.Width == 0 {
-		t.Dimensions.Width = 125
-	}
-	if t.Dimensions.Height == 0 {
-		t.Dimensions.Height = 200
-	}
-	if t.BorderRadius.TopLeft.X == 0 {
-		t.BorderRadius.TopLeft.X = 50
-	}
-	if t.BorderRadius.TopLeft.Y == 0 {
-		t.BorderRadius.TopLeft.Y = 10
-	}
-	if t.BorderRadius.TopRight.X == 0 {
-		t.BorderRadius.TopRight.X = 50
-	}
-	if t.BorderRadius.TopRight.Y == 0 {
-		t.BorderRadius.TopRight.Y = 10
-	}
-	if t.BorderRadius.BottomLeft.X == 0 {
-		t.BorderRadius.BottomLeft.X = 50
-	}
-	if t.BorderRadius.BottomLeft.Y == 0 {
-		t.BorderRadius.BottomLeft.Y = 10
-	}
-	if t.BorderRadius.BottomRight.X == 0 {
-		t.BorderRadius.BottomRight.X = 50
-	}
-	if t.BorderRadius.BottomRight.Y == 0 {
-		t.BorderRadius.BottomRight.Y = 10
-	}
-	if t.Side == "" {
-		t.Side = spatial.OuterLocationLeft
-	}
-	t.LabeledConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t TankNodeConfig) Validate() error {
@@ -4150,6 +3482,7 @@ func (t TankNodeConfig) Validate() error {
 	return v.Error()
 }
 
+// TJunctionNodeConfig is the configuration for T junction symbols.
 type TJunctionNodeConfig struct {
 	StaticSymbolConfig
 }
@@ -4159,11 +3492,6 @@ func (TJunctionNodeConfig) isNodeConfigVariant() {}
 // SetDefaults sets every field that has a schema default to that default.
 func (t *TJunctionNodeConfig) SetDefaults() {
 	t.StaticSymbolConfig.SetDefaults()
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (t *TJunctionNodeConfig) ApplyDefaults() {
-	t.StaticSymbolConfig.ApplyDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -4189,11 +3517,6 @@ func (CustomActuatorNodeConfig) isNodeConfigVariant() {}
 // SetDefaults sets every field that has a schema default to that default.
 func (c *CustomActuatorNodeConfig) SetDefaults() {
 	c.ToggleConfig.SetDefaults()
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (c *CustomActuatorNodeConfig) ApplyDefaults() {
-	c.ToggleConfig.ApplyDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -4223,17 +3546,12 @@ func (c *CustomStaticNodeConfig) SetDefaults() {
 	c.ScaledConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (c *CustomStaticNodeConfig) ApplyDefaults() {
-	c.LabeledConfig.ApplyDefaults()
-	c.ScaledConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CustomStaticNodeConfig) Validate() error {
 	v := validate.New("CustomStaticNodeConfig")
 	v.Exec(c.LabeledConfig.Validate)
+	v.Exec(c.ScaledConfig.Validate)
 	return v.Error()
 }
 
@@ -4248,8 +3566,8 @@ type GroupBoxNodeConfig struct {
 
 func (GroupBoxNodeConfig) isNodeConfigVariant() {}
 
-// NodeConfig is the per-node configuration stored in the schematic configs map. The
-// variant selects the symbol rendered for the node and the fields that accompany it.
+// NodeConfig is the configuration of one node. The variant selects the symbol rendered
+// for the node and the fields that accompany it.
 type NodeConfig struct {
 	Variant NodeConfigVariant
 }
@@ -4279,16 +3597,16 @@ func (u NodeConfig) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type NodeConfigType `json:"variant"`
 			HeaterElementNodeConfig
 		}{Type: HeaterElementNodeConfigType, HeaterElementNodeConfig: v})
-	case IsoCapNodeConfig:
+	case ISOCapNodeConfig:
 		return json.MarshalEncode(enc, struct {
 			Type NodeConfigType `json:"variant"`
-			IsoCapNodeConfig
-		}{Type: IsoCapNodeConfigType, IsoCapNodeConfig: v})
-	case IsoFilterNodeConfig:
+			ISOCapNodeConfig
+		}{Type: ISOCapNodeConfigType, ISOCapNodeConfig: v})
+	case ISOFilterNodeConfig:
 		return json.MarshalEncode(enc, struct {
 			Type NodeConfigType `json:"variant"`
-			IsoFilterNodeConfig
-		}{Type: IsoFilterNodeConfigType, IsoFilterNodeConfig: v})
+			ISOFilterNodeConfig
+		}{Type: ISOFilterNodeConfigType, ISOFilterNodeConfig: v})
 	case NozzleNodeConfig:
 		return json.MarshalEncode(enc, struct {
 			Type NodeConfigType `json:"variant"`
@@ -4619,11 +3937,11 @@ func (u NodeConfig) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type NodeConfigType `json:"variant"`
 			FlameArrestorFireResDetonationNodeConfig
 		}{Type: FlameArrestorFireResDetonationNodeConfigType, FlameArrestorFireResDetonationNodeConfig: v})
-	case IsoBurstDiscNodeConfig:
+	case ISOBurstDiscNodeConfig:
 		return json.MarshalEncode(enc, struct {
 			Type NodeConfigType `json:"variant"`
-			IsoBurstDiscNodeConfig
-		}{Type: IsoBurstDiscNodeConfigType, IsoBurstDiscNodeConfig: v})
+			ISOBurstDiscNodeConfig
+		}{Type: ISOBurstDiscNodeConfigType, ISOBurstDiscNodeConfig: v})
 	case AngledValveNodeConfig:
 		return json.MarshalEncode(enc, struct {
 			Type NodeConfigType `json:"variant"`
@@ -4689,11 +4007,11 @@ func (u NodeConfig) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type NodeConfigType `json:"variant"`
 			GateValveNodeConfig
 		}{Type: GateValveNodeConfigType, GateValveNodeConfig: v})
-	case IsoCheckValveNodeConfig:
+	case ISOCheckValveNodeConfig:
 		return json.MarshalEncode(enc, struct {
 			Type NodeConfigType `json:"variant"`
-			IsoCheckValveNodeConfig
-		}{Type: IsoCheckValveNodeConfigType, IsoCheckValveNodeConfig: v})
+			ISOCheckValveNodeConfig
+		}{Type: ISOCheckValveNodeConfigType, ISOCheckValveNodeConfig: v})
 	case ManualValveNodeConfig:
 		return json.MarshalEncode(enc, struct {
 			Type NodeConfigType `json:"variant"`
@@ -4844,26 +4162,26 @@ func (u *NodeConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.HeaterElementNodeConfig
-	case IsoCapNodeConfigType:
+	case ISOCapNodeConfigType:
 		var v struct {
 			Type NodeConfigType `json:"variant"`
-			IsoCapNodeConfig
+			ISOCapNodeConfig
 		}
-		v.IsoCapNodeConfig.SetDefaults()
+		v.ISOCapNodeConfig.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		u.Variant = v.IsoCapNodeConfig
-	case IsoFilterNodeConfigType:
+		u.Variant = v.ISOCapNodeConfig
+	case ISOFilterNodeConfigType:
 		var v struct {
 			Type NodeConfigType `json:"variant"`
-			IsoFilterNodeConfig
+			ISOFilterNodeConfig
 		}
-		v.IsoFilterNodeConfig.SetDefaults()
+		v.ISOFilterNodeConfig.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		u.Variant = v.IsoFilterNodeConfig
+		u.Variant = v.ISOFilterNodeConfig
 	case NozzleNodeConfigType:
 		var v struct {
 			Type NodeConfigType `json:"variant"`
@@ -5524,16 +4842,16 @@ func (u *NodeConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.FlameArrestorFireResDetonationNodeConfig
-	case IsoBurstDiscNodeConfigType:
+	case ISOBurstDiscNodeConfigType:
 		var v struct {
 			Type NodeConfigType `json:"variant"`
-			IsoBurstDiscNodeConfig
+			ISOBurstDiscNodeConfig
 		}
-		v.IsoBurstDiscNodeConfig.SetDefaults()
+		v.ISOBurstDiscNodeConfig.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		u.Variant = v.IsoBurstDiscNodeConfig
+		u.Variant = v.ISOBurstDiscNodeConfig
 	case AngledValveNodeConfigType:
 		var v struct {
 			Type NodeConfigType `json:"variant"`
@@ -5664,16 +4982,16 @@ func (u *NodeConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.GateValveNodeConfig
-	case IsoCheckValveNodeConfigType:
+	case ISOCheckValveNodeConfigType:
 		var v struct {
 			Type NodeConfigType `json:"variant"`
-			IsoCheckValveNodeConfig
+			ISOCheckValveNodeConfig
 		}
-		v.IsoCheckValveNodeConfig.SetDefaults()
+		v.ISOCheckValveNodeConfig.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		u.Variant = v.IsoCheckValveNodeConfig
+		u.Variant = v.ISOCheckValveNodeConfig
 	case ManualValveNodeConfigType:
 		var v struct {
 			Type NodeConfigType `json:"variant"`
@@ -5853,599 +5171,285 @@ func (u *NodeConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return nil
 }
 
-// ApplyDefaults fills the active variant's zero-valued fields with their
-// schema-declared defaults.
-func (u *NodeConfig) ApplyDefaults() {
-	switch variant := u.Variant.(type) {
-	case CapNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FilterNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlowStraightenerNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case HeaterElementNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case IsoCapNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case IsoFilterNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case NozzleNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case OrificeNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case OrificePlateNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case StrainerNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case StrainerConeNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case ThrusterNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case VentNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlowmeterGeneralNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlowmeterElectromagneticNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlowmeterVariableAreaNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlowmeterCoriolisNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlowmeterNozzleNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlowmeterVenturiNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlowmeterRingPistonNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlowmeterPositiveDisplacementNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlowmeterTurbineNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlowmeterPulseNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlowmeterFloatSensorNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlowmeterOrificeNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case BoxNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case ButtonNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case CircleNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case GaugeNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case InputNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case LightNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case LineNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case OffPageReferenceNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case PolygonNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case SelectNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case ScaleNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case SetpointNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case StateIndicatorNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case StringDisplayNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case SwitchNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case TextBoxNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case ValueNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case AgitatorNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case CrossBeamAgitatorNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlatBladeAgitatorNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case HeatExchangerGeneralNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case HeatExchangerMNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case HeatExchangerStraightTubeNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case HelicalAgitatorNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case PaddleAgitatorNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case PropellerAgitatorNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case RotaryMixerNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case StaticMixerNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case CavityPumpNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case CentrifugalCompressorNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case CompressorNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case DiaphragmPumpNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case EjectionPumpNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case EjectorCompressorNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case LiquidRingCompressorNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case PistonPumpNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case PumpNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case RollerVaneCompressorNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case ScrewPumpNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case TurboCompressorNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case VacuumPumpNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case BurstDiscNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlameArrestorNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlameArrestorDetonationNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlameArrestorExplosionNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlameArrestorFireResNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlameArrestorFireResDetonationNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case IsoBurstDiscNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case AngledValveNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case AngledReliefValveNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case AngledSpringLoadedReliefValveNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case BallValveNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case BreatherValveNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case ButterflyValveOneNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case ButterflyValveTwoNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case CheckValveNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case CheckValveWithArrowNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case ElectricRegulatorNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case ElectricRegulatorMotorizedNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FourWayValveNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case GateValveNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case IsoCheckValveNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case ManualValveNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case NeedleValveNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case RegulatorNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case RegulatorManualNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case ReliefValveNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case SolenoidValveNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case SpringLoadedReliefValveNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case ThreeWayValveNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case ThreeWayBallValveNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case ValveNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case CrossJunctionNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case CylinderNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case TankNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case TJunctionNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case CustomActuatorNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case CustomStaticNodeConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	}
-}
-
-// Validate returns an error wrapping validate.ErrValidation if the active variant
-// violates its schema constraints.
+// Validate returns an error wrapping validate.ErrValidation if no variant is active or
+// the active variant violates its schema constraints.
 func (u NodeConfig) Validate() error {
+	v := validate.New("NodeConfig")
+	v.Ternary("variant", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case CapNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FilterNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlowStraightenerNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case HeaterElementNodeConfig:
-		return variant.Validate()
-	case IsoCapNodeConfig:
-		return variant.Validate()
-	case IsoFilterNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
+	case ISOCapNodeConfig:
+		v.Exec(variant.Validate)
+	case ISOFilterNodeConfig:
+		v.Exec(variant.Validate)
 	case NozzleNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case OrificeNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case OrificePlateNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case StrainerNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case StrainerConeNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case ThrusterNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case VentNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlowmeterGeneralNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlowmeterElectromagneticNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlowmeterVariableAreaNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlowmeterCoriolisNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlowmeterNozzleNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlowmeterVenturiNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlowmeterRingPistonNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlowmeterPositiveDisplacementNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlowmeterTurbineNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlowmeterPulseNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlowmeterFloatSensorNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlowmeterOrificeNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case BoxNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case ButtonNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case CircleNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case GaugeNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case InputNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case LightNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case OffPageReferenceNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case PolygonNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case SelectNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case ScaleNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case SetpointNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case StateIndicatorNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case StringDisplayNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case SwitchNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case TextBoxNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case ValueNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case AgitatorNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case CrossBeamAgitatorNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlatBladeAgitatorNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case HeatExchangerGeneralNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case HeatExchangerMNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case HeatExchangerStraightTubeNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case HelicalAgitatorNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case PaddleAgitatorNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case PropellerAgitatorNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case RotaryMixerNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case StaticMixerNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case CavityPumpNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case CentrifugalCompressorNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case CompressorNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case DiaphragmPumpNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case EjectionPumpNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case EjectorCompressorNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case LiquidRingCompressorNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case PistonPumpNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case PumpNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case RollerVaneCompressorNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case ScrewPumpNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case TurboCompressorNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case VacuumPumpNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case BurstDiscNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlameArrestorNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlameArrestorDetonationNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlameArrestorExplosionNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlameArrestorFireResNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlameArrestorFireResDetonationNodeConfig:
-		return variant.Validate()
-	case IsoBurstDiscNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
+	case ISOBurstDiscNodeConfig:
+		v.Exec(variant.Validate)
 	case AngledValveNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case AngledReliefValveNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case AngledSpringLoadedReliefValveNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case BallValveNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case BreatherValveNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case ButterflyValveOneNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case ButterflyValveTwoNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case CheckValveNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case CheckValveWithArrowNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case ElectricRegulatorNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case ElectricRegulatorMotorizedNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FourWayValveNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case GateValveNodeConfig:
-		return variant.Validate()
-	case IsoCheckValveNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
+	case ISOCheckValveNodeConfig:
+		v.Exec(variant.Validate)
 	case ManualValveNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case NeedleValveNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case RegulatorNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case RegulatorManualNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case ReliefValveNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case SolenoidValveNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case SpringLoadedReliefValveNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case ThreeWayValveNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case ThreeWayBallValveNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case ValveNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case CrossJunctionNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case CylinderNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case TankNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case TJunctionNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case CustomActuatorNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case CustomStaticNodeConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	}
-	return nil
+	return v.Error()
 }
 
 // ElementConfigType is the "variant" value that selects a variant of ElementConfig.
 type ElementConfigType string
 
 const (
-	// CapElementConfigType selects the CapElementConfig variant.
+	// CapElementConfigType is the configuration for cap symbols.
 	CapElementConfigType ElementConfigType = "cap"
-	// FilterElementConfigType selects the FilterElementConfig variant.
+	// FilterElementConfigType is the configuration for filter symbols.
 	FilterElementConfigType ElementConfigType = "filter"
-	// FlowStraightenerElementConfigType selects the FlowStraightenerElementConfig
-	// variant.
+	// FlowStraightenerElementConfigType is the configuration for flow straightener
+	// symbols.
 	FlowStraightenerElementConfigType ElementConfigType = "flow_straightener"
-	// HeaterElementElementConfigType selects the HeaterElementElementConfig variant.
+	// HeaterElementElementConfigType is the configuration for heater element symbols.
 	HeaterElementElementConfigType ElementConfigType = "heater_element"
-	// IsoCapElementConfigType selects the IsoCapElementConfig variant.
-	IsoCapElementConfigType ElementConfigType = "iso_cap"
-	// IsoFilterElementConfigType selects the IsoFilterElementConfig variant.
-	IsoFilterElementConfigType ElementConfigType = "iso_filter"
-	// NozzleElementConfigType selects the NozzleElementConfig variant.
+	// ISOCapElementConfigType is the configuration for ISO cap symbols.
+	ISOCapElementConfigType ElementConfigType = "iso_cap"
+	// ISOFilterElementConfigType is the configuration for ISO filter symbols.
+	ISOFilterElementConfigType ElementConfigType = "iso_filter"
+	// NozzleElementConfigType is the configuration for nozzle symbols.
 	NozzleElementConfigType ElementConfigType = "nozzle"
-	// OrificeElementConfigType selects the OrificeElementConfig variant.
+	// OrificeElementConfigType is the configuration for orifice symbols.
 	OrificeElementConfigType ElementConfigType = "orifice"
-	// OrificePlateElementConfigType selects the OrificePlateElementConfig variant.
+	// OrificePlateElementConfigType is the configuration for orifice plate symbols.
 	OrificePlateElementConfigType ElementConfigType = "orifice_plate"
-	// StrainerElementConfigType selects the StrainerElementConfig variant.
+	// StrainerElementConfigType is the configuration for strainer symbols.
 	StrainerElementConfigType ElementConfigType = "strainer"
-	// StrainerConeElementConfigType selects the StrainerConeElementConfig variant.
+	// StrainerConeElementConfigType is the configuration for strainer cone symbols.
 	StrainerConeElementConfigType ElementConfigType = "strainer_cone"
-	// ThrusterElementConfigType selects the ThrusterElementConfig variant.
+	// ThrusterElementConfigType is the configuration for thruster symbols.
 	ThrusterElementConfigType ElementConfigType = "thruster"
-	// VentElementConfigType selects the VentElementConfig variant.
+	// VentElementConfigType is the configuration for vent symbols.
 	VentElementConfigType ElementConfigType = "vent"
-	// FlowmeterGeneralElementConfigType selects the FlowmeterGeneralElementConfig
-	// variant.
+	// FlowmeterGeneralElementConfigType is the configuration for general flowmeter
+	// symbols.
 	FlowmeterGeneralElementConfigType ElementConfigType = "flowmeter_general"
-	// FlowmeterElectromagneticElementConfigType selects the
-	// FlowmeterElectromagneticElementConfig variant.
+	// FlowmeterElectromagneticElementConfigType is the configuration for
+	// electromagnetic flowmeter symbols.
 	FlowmeterElectromagneticElementConfigType ElementConfigType = "flowmeter_electromagnetic"
-	// FlowmeterVariableAreaElementConfigType selects the
-	// FlowmeterVariableAreaElementConfig variant.
+	// FlowmeterVariableAreaElementConfigType is the configuration for variable area
+	// flowmeter symbols.
 	FlowmeterVariableAreaElementConfigType ElementConfigType = "flowmeter_variable_area"
-	// FlowmeterCoriolisElementConfigType selects the FlowmeterCoriolisElementConfig
-	// variant.
+	// FlowmeterCoriolisElementConfigType is the configuration for Coriolis flowmeter
+	// symbols.
 	FlowmeterCoriolisElementConfigType ElementConfigType = "flowmeter_coriolis"
-	// FlowmeterNozzleElementConfigType selects the FlowmeterNozzleElementConfig
-	// variant.
+	// FlowmeterNozzleElementConfigType is the configuration for nozzle flowmeter
+	// symbols.
 	FlowmeterNozzleElementConfigType ElementConfigType = "flowmeter_nozzle"
-	// FlowmeterVenturiElementConfigType selects the FlowmeterVenturiElementConfig
-	// variant.
+	// FlowmeterVenturiElementConfigType is the configuration for venturi flowmeter
+	// symbols.
 	FlowmeterVenturiElementConfigType ElementConfigType = "flowmeter_venturi"
-	// FlowmeterRingPistonElementConfigType selects the FlowmeterRingPistonElementConfig
-	// variant.
+	// FlowmeterRingPistonElementConfigType is the configuration for ring piston
+	// flowmeter symbols.
 	FlowmeterRingPistonElementConfigType ElementConfigType = "flowmeter_ring_piston"
-	// FlowmeterPositiveDisplacementElementConfigType selects the
-	// FlowmeterPositiveDisplacementElementConfig variant.
+	// FlowmeterPositiveDisplacementElementConfigType is the configuration for positive
+	// displacement flowmeter symbols.
 	FlowmeterPositiveDisplacementElementConfigType ElementConfigType = "flowmeter_positive_displacement"
-	// FlowmeterTurbineElementConfigType selects the FlowmeterTurbineElementConfig
-	// variant.
+	// FlowmeterTurbineElementConfigType is the configuration for turbine flowmeter
+	// symbols.
 	FlowmeterTurbineElementConfigType ElementConfigType = "flowmeter_turbine"
-	// FlowmeterPulseElementConfigType selects the FlowmeterPulseElementConfig variant.
+	// FlowmeterPulseElementConfigType is the configuration for pulse flowmeter symbols.
 	FlowmeterPulseElementConfigType ElementConfigType = "flowmeter_pulse"
-	// FlowmeterFloatSensorElementConfigType selects the
-	// FlowmeterFloatSensorElementConfig variant.
+	// FlowmeterFloatSensorElementConfigType is the configuration for float sensor
+	// flowmeter symbols.
 	FlowmeterFloatSensorElementConfigType ElementConfigType = "flowmeter_float_sensor"
-	// FlowmeterOrificeElementConfigType selects the FlowmeterOrificeElementConfig
-	// variant.
+	// FlowmeterOrificeElementConfigType is the configuration for orifice flowmeter
+	// symbols.
 	FlowmeterOrificeElementConfigType ElementConfigType = "flowmeter_orifice"
 	// BoxElementConfigType is the configuration for box annotation symbols.
 	BoxElementConfigType ElementConfigType = "box"
@@ -6478,154 +5482,155 @@ const (
 	// StringDisplayElementConfigType is the configuration for live string display
 	// symbols.
 	StringDisplayElementConfigType ElementConfigType = "string_display"
-	// SwitchElementConfigType selects the SwitchElementConfig variant.
+	// SwitchElementConfigType is the configuration for switch symbols.
 	SwitchElementConfigType ElementConfigType = "switch"
 	// TextBoxElementConfigType is the configuration for text box annotation symbols.
 	TextBoxElementConfigType ElementConfigType = "text_box"
 	// ValueElementConfigType is the configuration for live telemetry value symbols.
 	ValueElementConfigType ElementConfigType = "value"
-	// AgitatorElementConfigType selects the AgitatorElementConfig variant.
+	// AgitatorElementConfigType is the configuration for agitator symbols.
 	AgitatorElementConfigType ElementConfigType = "agitator"
-	// CrossBeamAgitatorElementConfigType selects the CrossBeamAgitatorElementConfig
-	// variant.
+	// CrossBeamAgitatorElementConfigType is the configuration for cross beam agitator
+	// symbols.
 	CrossBeamAgitatorElementConfigType ElementConfigType = "cross_beam_agitator"
-	// FlatBladeAgitatorElementConfigType selects the FlatBladeAgitatorElementConfig
-	// variant.
+	// FlatBladeAgitatorElementConfigType is the configuration for flat blade agitator
+	// symbols.
 	FlatBladeAgitatorElementConfigType ElementConfigType = "flat_blade_agitator"
-	// HeatExchangerGeneralElementConfigType selects the
-	// HeatExchangerGeneralElementConfig variant.
+	// HeatExchangerGeneralElementConfigType is the configuration for general heat
+	// exchanger symbols.
 	HeatExchangerGeneralElementConfigType ElementConfigType = "heat_exchanger_general"
-	// HeatExchangerMElementConfigType selects the HeatExchangerMElementConfig variant.
+	// HeatExchangerMElementConfigType is the configuration for M-type heat exchanger
+	// symbols.
 	HeatExchangerMElementConfigType ElementConfigType = "heat_exchanger_m"
-	// HeatExchangerStraightTubeElementConfigType selects the
-	// HeatExchangerStraightTubeElementConfig variant.
+	// HeatExchangerStraightTubeElementConfigType is the configuration for straight tube
+	// heat exchanger symbols.
 	HeatExchangerStraightTubeElementConfigType ElementConfigType = "heat_exchanger_straight_tube"
-	// HelicalAgitatorElementConfigType selects the HelicalAgitatorElementConfig
-	// variant.
+	// HelicalAgitatorElementConfigType is the configuration for helical agitator
+	// symbols.
 	HelicalAgitatorElementConfigType ElementConfigType = "helical_agitator"
-	// PaddleAgitatorElementConfigType selects the PaddleAgitatorElementConfig variant.
+	// PaddleAgitatorElementConfigType is the configuration for paddle agitator symbols.
 	PaddleAgitatorElementConfigType ElementConfigType = "paddle_agitator"
-	// PropellerAgitatorElementConfigType selects the PropellerAgitatorElementConfig
-	// variant.
+	// PropellerAgitatorElementConfigType is the configuration for propeller agitator
+	// symbols.
 	PropellerAgitatorElementConfigType ElementConfigType = "propeller_agitator"
-	// RotaryMixerElementConfigType selects the RotaryMixerElementConfig variant.
+	// RotaryMixerElementConfigType is the configuration for rotary mixer symbols.
 	RotaryMixerElementConfigType ElementConfigType = "rotary_mixer"
-	// StaticMixerElementConfigType selects the StaticMixerElementConfig variant.
+	// StaticMixerElementConfigType is the configuration for static mixer symbols.
 	StaticMixerElementConfigType ElementConfigType = "static_mixer"
-	// CavityPumpElementConfigType selects the CavityPumpElementConfig variant.
+	// CavityPumpElementConfigType is the configuration for cavity pump symbols.
 	CavityPumpElementConfigType ElementConfigType = "cavity_pump"
-	// CentrifugalCompressorElementConfigType selects the
-	// CentrifugalCompressorElementConfig variant.
+	// CentrifugalCompressorElementConfigType is the configuration for centrifugal
+	// compressor symbols.
 	CentrifugalCompressorElementConfigType ElementConfigType = "centrifugal_compressor"
-	// CompressorElementConfigType selects the CompressorElementConfig variant.
+	// CompressorElementConfigType is the configuration for compressor symbols.
 	CompressorElementConfigType ElementConfigType = "compressor"
-	// DiaphragmPumpElementConfigType selects the DiaphragmPumpElementConfig variant.
+	// DiaphragmPumpElementConfigType is the configuration for diaphragm pump symbols.
 	DiaphragmPumpElementConfigType ElementConfigType = "diaphragm_pump"
-	// EjectionPumpElementConfigType selects the EjectionPumpElementConfig variant.
+	// EjectionPumpElementConfigType is the configuration for ejection pump symbols.
 	EjectionPumpElementConfigType ElementConfigType = "ejection_pump"
-	// EjectorCompressorElementConfigType selects the EjectorCompressorElementConfig
-	// variant.
+	// EjectorCompressorElementConfigType is the configuration for ejector compressor
+	// symbols.
 	EjectorCompressorElementConfigType ElementConfigType = "ejector_compressor"
-	// LiquidRingCompressorElementConfigType selects the
-	// LiquidRingCompressorElementConfig variant.
+	// LiquidRingCompressorElementConfigType is the configuration for liquid ring
+	// compressor symbols.
 	LiquidRingCompressorElementConfigType ElementConfigType = "liquid_ring_compressor"
-	// PistonPumpElementConfigType selects the PistonPumpElementConfig variant.
+	// PistonPumpElementConfigType is the configuration for piston pump symbols.
 	PistonPumpElementConfigType ElementConfigType = "piston_pump"
-	// PumpElementConfigType selects the PumpElementConfig variant.
+	// PumpElementConfigType is the configuration for pump symbols.
 	PumpElementConfigType ElementConfigType = "pump"
-	// RollerVaneCompressorElementConfigType selects the
-	// RollerVaneCompressorElementConfig variant.
+	// RollerVaneCompressorElementConfigType is the configuration for roller vane
+	// compressor symbols.
 	RollerVaneCompressorElementConfigType ElementConfigType = "roller_vane_compressor"
-	// ScrewPumpElementConfigType selects the ScrewPumpElementConfig variant.
+	// ScrewPumpElementConfigType is the configuration for screw pump symbols.
 	ScrewPumpElementConfigType ElementConfigType = "screw_pump"
-	// TurboCompressorElementConfigType selects the TurboCompressorElementConfig
-	// variant.
+	// TurboCompressorElementConfigType is the configuration for turbo compressor
+	// symbols.
 	TurboCompressorElementConfigType ElementConfigType = "turbo_compressor"
-	// VacuumPumpElementConfigType selects the VacuumPumpElementConfig variant.
+	// VacuumPumpElementConfigType is the configuration for vacuum pump symbols.
 	VacuumPumpElementConfigType ElementConfigType = "vacuum_pump"
-	// BurstDiscElementConfigType selects the BurstDiscElementConfig variant.
+	// BurstDiscElementConfigType is the configuration for burst disc symbols.
 	BurstDiscElementConfigType ElementConfigType = "burst_disc"
-	// FlameArrestorElementConfigType selects the FlameArrestorElementConfig variant.
+	// FlameArrestorElementConfigType is the configuration for flame arrestor symbols.
 	FlameArrestorElementConfigType ElementConfigType = "flame_arrestor"
-	// FlameArrestorDetonationElementConfigType selects the
-	// FlameArrestorDetonationElementConfig variant.
+	// FlameArrestorDetonationElementConfigType is the configuration for
+	// detonation-proof flame arrestor symbols.
 	FlameArrestorDetonationElementConfigType ElementConfigType = "flame_arrestor_detonation"
-	// FlameArrestorExplosionElementConfigType selects the
-	// FlameArrestorExplosionElementConfig variant.
+	// FlameArrestorExplosionElementConfigType is the configuration for explosion-proof
+	// flame arrestor symbols.
 	FlameArrestorExplosionElementConfigType ElementConfigType = "flame_arrestor_explosion"
-	// FlameArrestorFireResElementConfigType selects the
-	// FlameArrestorFireResElementConfig variant.
+	// FlameArrestorFireResElementConfigType is the configuration for fire resistant
+	// flame arrestor symbols.
 	FlameArrestorFireResElementConfigType ElementConfigType = "flame_arrestor_fire_res"
-	// FlameArrestorFireResDetonationElementConfigType selects the
-	// FlameArrestorFireResDetonationElementConfig variant.
+	// FlameArrestorFireResDetonationElementConfigType is the configuration for fire
+	// resistant and detonation-proof flame arrestor symbols.
 	FlameArrestorFireResDetonationElementConfigType ElementConfigType = "flame_arrestor_fire_res_detonation"
-	// IsoBurstDiscElementConfigType selects the IsoBurstDiscElementConfig variant.
-	IsoBurstDiscElementConfigType ElementConfigType = "iso_burst_disc"
-	// AngledValveElementConfigType selects the AngledValveElementConfig variant.
+	// ISOBurstDiscElementConfigType is the configuration for ISO burst disc symbols.
+	ISOBurstDiscElementConfigType ElementConfigType = "iso_burst_disc"
+	// AngledValveElementConfigType is the configuration for angled valve symbols.
 	AngledValveElementConfigType ElementConfigType = "angled_valve"
-	// AngledReliefValveElementConfigType selects the AngledReliefValveElementConfig
-	// variant.
+	// AngledReliefValveElementConfigType is the configuration for angled relief valve
+	// symbols.
 	AngledReliefValveElementConfigType ElementConfigType = "angled_relief_valve"
-	// AngledSpringLoadedReliefValveElementConfigType selects the
-	// AngledSpringLoadedReliefValveElementConfig variant.
+	// AngledSpringLoadedReliefValveElementConfigType is the configuration for angled
+	// spring loaded relief valve symbols.
 	AngledSpringLoadedReliefValveElementConfigType ElementConfigType = "angled_spring_loaded_relief_valve"
-	// BallValveElementConfigType selects the BallValveElementConfig variant.
+	// BallValveElementConfigType is the configuration for ball valve symbols.
 	BallValveElementConfigType ElementConfigType = "ball_valve"
-	// BreatherValveElementConfigType selects the BreatherValveElementConfig variant.
+	// BreatherValveElementConfigType is the configuration for breather valve symbols.
 	BreatherValveElementConfigType ElementConfigType = "breather_valve"
-	// ButterflyValveOneElementConfigType selects the ButterflyValveOneElementConfig
-	// variant.
+	// ButterflyValveOneElementConfigType is the configuration for remote butterfly
+	// valve symbols.
 	ButterflyValveOneElementConfigType ElementConfigType = "butterfly_valve_one"
-	// ButterflyValveTwoElementConfigType selects the ButterflyValveTwoElementConfig
-	// variant.
+	// ButterflyValveTwoElementConfigType is the configuration for manual butterfly
+	// valve symbols.
 	ButterflyValveTwoElementConfigType ElementConfigType = "butterfly_valve_two"
-	// CheckValveElementConfigType selects the CheckValveElementConfig variant.
+	// CheckValveElementConfigType is the configuration for check valve symbols.
 	CheckValveElementConfigType ElementConfigType = "check_valve"
-	// CheckValveWithArrowElementConfigType selects the CheckValveWithArrowElementConfig
-	// variant.
+	// CheckValveWithArrowElementConfigType is the configuration for check valve symbols
+	// drawn with an arrow.
 	CheckValveWithArrowElementConfigType ElementConfigType = "check_valve_with_arrow"
-	// ElectricRegulatorElementConfigType selects the ElectricRegulatorElementConfig
-	// variant.
+	// ElectricRegulatorElementConfigType is the configuration for electric regulator
+	// symbols.
 	ElectricRegulatorElementConfigType ElementConfigType = "electric_regulator"
-	// ElectricRegulatorMotorizedElementConfigType selects the
-	// ElectricRegulatorMotorizedElementConfig variant.
+	// ElectricRegulatorMotorizedElementConfigType is the configuration for motorized
+	// electric regulator symbols.
 	ElectricRegulatorMotorizedElementConfigType ElementConfigType = "electric_regulator_motorized"
-	// FourWayValveElementConfigType selects the FourWayValveElementConfig variant.
+	// FourWayValveElementConfigType is the configuration for four way valve symbols.
 	FourWayValveElementConfigType ElementConfigType = "four_way_valve"
-	// GateValveElementConfigType selects the GateValveElementConfig variant.
+	// GateValveElementConfigType is the configuration for gate valve symbols.
 	GateValveElementConfigType ElementConfigType = "gate_valve"
-	// IsoCheckValveElementConfigType selects the IsoCheckValveElementConfig variant.
-	IsoCheckValveElementConfigType ElementConfigType = "iso_check_valve"
-	// ManualValveElementConfigType selects the ManualValveElementConfig variant.
+	// ISOCheckValveElementConfigType is the configuration for ISO check valve symbols.
+	ISOCheckValveElementConfigType ElementConfigType = "iso_check_valve"
+	// ManualValveElementConfigType is the configuration for manual valve symbols.
 	ManualValveElementConfigType ElementConfigType = "manual_valve"
-	// NeedleValveElementConfigType selects the NeedleValveElementConfig variant.
+	// NeedleValveElementConfigType is the configuration for needle valve symbols.
 	NeedleValveElementConfigType ElementConfigType = "needle_valve"
-	// RegulatorElementConfigType selects the RegulatorElementConfig variant.
+	// RegulatorElementConfigType is the configuration for regulator symbols.
 	RegulatorElementConfigType ElementConfigType = "regulator"
-	// RegulatorManualElementConfigType selects the RegulatorManualElementConfig
-	// variant.
+	// RegulatorManualElementConfigType is the configuration for manual regulator
+	// symbols.
 	RegulatorManualElementConfigType ElementConfigType = "regulator_manual"
-	// ReliefValveElementConfigType selects the ReliefValveElementConfig variant.
+	// ReliefValveElementConfigType is the configuration for relief valve symbols.
 	ReliefValveElementConfigType ElementConfigType = "relief_valve"
 	// SolenoidValveElementConfigType is the configuration for solenoid valve symbols.
 	SolenoidValveElementConfigType ElementConfigType = "solenoid_valve"
-	// SpringLoadedReliefValveElementConfigType selects the
-	// SpringLoadedReliefValveElementConfig variant.
+	// SpringLoadedReliefValveElementConfigType is the configuration for spring loaded
+	// relief valve symbols.
 	SpringLoadedReliefValveElementConfigType ElementConfigType = "spring_loaded_relief_valve"
-	// ThreeWayValveElementConfigType selects the ThreeWayValveElementConfig variant.
+	// ThreeWayValveElementConfigType is the configuration for three way valve symbols.
 	ThreeWayValveElementConfigType ElementConfigType = "three_way_valve"
-	// ThreeWayBallValveElementConfigType selects the ThreeWayBallValveElementConfig
-	// variant.
+	// ThreeWayBallValveElementConfigType is the configuration for three-way ball valve
+	// symbols.
 	ThreeWayBallValveElementConfigType ElementConfigType = "three_way_ball_valve"
-	// ValveElementConfigType selects the ValveElementConfig variant.
+	// ValveElementConfigType is the configuration for generic valve symbols.
 	ValveElementConfigType ElementConfigType = "valve"
-	// CrossJunctionElementConfigType selects the CrossJunctionElementConfig variant.
+	// CrossJunctionElementConfigType is the configuration for cross junction symbols.
 	CrossJunctionElementConfigType ElementConfigType = "cross_junction"
 	// CylinderElementConfigType is the configuration for cylinder vessel symbols.
 	CylinderElementConfigType ElementConfigType = "cylinder"
 	// TankElementConfigType is the configuration for tank vessel symbols.
 	TankElementConfigType ElementConfigType = "tank"
-	// TJunctionElementConfigType selects the TJunctionElementConfig variant.
+	// TJunctionElementConfigType is the configuration for T junction symbols.
 	TJunctionElementConfigType ElementConfigType = "t_junction"
 	// CustomActuatorElementConfigType is the configuration for user-defined actuator
 	// symbols.
@@ -6636,19 +5641,19 @@ const (
 	// GroupBoxElementConfigType is the configuration for a group box, the symbol that
 	// bounds a set of grouped symbols. Groups nest: a member may itself be a group.
 	GroupBoxElementConfigType ElementConfigType = "group_box"
-	// PipeElementConfigType selects the PipeElementConfig variant.
+	// PipeElementConfigType is the configuration for pipe edges.
 	PipeElementConfigType ElementConfigType = "pipe"
-	// ElectricElementConfigType selects the ElectricElementConfig variant.
+	// ElectricElementConfigType is the configuration for electrical edges.
 	ElectricElementConfigType ElementConfigType = "electric"
-	// SecondaryElementConfigType selects the SecondaryElementConfig variant.
+	// SecondaryElementConfigType is the configuration for secondary edges.
 	SecondaryElementConfigType ElementConfigType = "secondary"
-	// JacketedElementConfigType selects the JacketedElementConfig variant.
+	// JacketedElementConfigType is the configuration for jacketed edges.
 	JacketedElementConfigType ElementConfigType = "jacketed"
-	// HydraulicElementConfigType selects the HydraulicElementConfig variant.
+	// HydraulicElementConfigType is the configuration for hydraulic edges.
 	HydraulicElementConfigType ElementConfigType = "hydraulic"
-	// PneumaticElementConfigType selects the PneumaticElementConfig variant.
+	// PneumaticElementConfigType is the configuration for pneumatic edges.
 	PneumaticElementConfigType ElementConfigType = "pneumatic"
-	// DataElementConfigType selects the DataElementConfig variant.
+	// DataElementConfigType is the configuration for data edges.
 	DataElementConfigType ElementConfigType = "data"
 )
 
@@ -6657,6 +5662,7 @@ type ElementConfigVariant interface {
 	isElementConfigVariant()
 }
 
+// CapElementConfig is the configuration for cap symbols.
 type CapElementConfig struct {
 	StaticSymbolConfig
 }
@@ -6668,11 +5674,6 @@ func (c *CapElementConfig) SetDefaults() {
 	c.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (c *CapElementConfig) ApplyDefaults() {
-	c.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CapElementConfig) Validate() error {
@@ -6681,6 +5682,7 @@ func (c CapElementConfig) Validate() error {
 	return v.Error()
 }
 
+// FilterElementConfig is the configuration for filter symbols.
 type FilterElementConfig struct {
 	StaticSymbolConfig
 }
@@ -6692,11 +5694,6 @@ func (f *FilterElementConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FilterElementConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FilterElementConfig) Validate() error {
@@ -6705,6 +5702,7 @@ func (f FilterElementConfig) Validate() error {
 	return v.Error()
 }
 
+// FlowStraightenerElementConfig is the configuration for flow straightener symbols.
 type FlowStraightenerElementConfig struct {
 	StaticSymbolConfig
 }
@@ -6716,11 +5714,6 @@ func (f *FlowStraightenerElementConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlowStraightenerElementConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowStraightenerElementConfig) Validate() error {
@@ -6729,6 +5722,7 @@ func (f FlowStraightenerElementConfig) Validate() error {
 	return v.Error()
 }
 
+// HeaterElementElementConfig is the configuration for heater element symbols.
 type HeaterElementElementConfig struct {
 	StaticSymbolConfig
 }
@@ -6740,11 +5734,6 @@ func (h *HeaterElementElementConfig) SetDefaults() {
 	h.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (h *HeaterElementElementConfig) ApplyDefaults() {
-	h.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (h HeaterElementElementConfig) Validate() error {
@@ -6753,54 +5742,47 @@ func (h HeaterElementElementConfig) Validate() error {
 	return v.Error()
 }
 
-type IsoCapElementConfig struct {
+// ISOCapElementConfig is the configuration for ISO cap symbols.
+type ISOCapElementConfig struct {
 	StaticSymbolConfig
 }
 
-func (IsoCapElementConfig) isElementConfigVariant() {}
+func (ISOCapElementConfig) isElementConfigVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
-func (i *IsoCapElementConfig) SetDefaults() {
+func (i *ISOCapElementConfig) SetDefaults() {
 	i.StaticSymbolConfig.SetDefaults()
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (i *IsoCapElementConfig) ApplyDefaults() {
-	i.StaticSymbolConfig.ApplyDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
-func (i IsoCapElementConfig) Validate() error {
-	v := validate.New("IsoCapElementConfig")
+func (i ISOCapElementConfig) Validate() error {
+	v := validate.New("ISOCapElementConfig")
 	v.Exec(i.StaticSymbolConfig.Validate)
 	return v.Error()
 }
 
-type IsoFilterElementConfig struct {
+// ISOFilterElementConfig is the configuration for ISO filter symbols.
+type ISOFilterElementConfig struct {
 	StaticSymbolConfig
 }
 
-func (IsoFilterElementConfig) isElementConfigVariant() {}
+func (ISOFilterElementConfig) isElementConfigVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
-func (i *IsoFilterElementConfig) SetDefaults() {
+func (i *ISOFilterElementConfig) SetDefaults() {
 	i.StaticSymbolConfig.SetDefaults()
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (i *IsoFilterElementConfig) ApplyDefaults() {
-	i.StaticSymbolConfig.ApplyDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
-func (i IsoFilterElementConfig) Validate() error {
-	v := validate.New("IsoFilterElementConfig")
+func (i ISOFilterElementConfig) Validate() error {
+	v := validate.New("ISOFilterElementConfig")
 	v.Exec(i.StaticSymbolConfig.Validate)
 	return v.Error()
 }
 
+// NozzleElementConfig is the configuration for nozzle symbols.
 type NozzleElementConfig struct {
 	StaticSymbolConfig
 }
@@ -6812,11 +5794,6 @@ func (n *NozzleElementConfig) SetDefaults() {
 	n.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (n *NozzleElementConfig) ApplyDefaults() {
-	n.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (n NozzleElementConfig) Validate() error {
@@ -6825,6 +5802,7 @@ func (n NozzleElementConfig) Validate() error {
 	return v.Error()
 }
 
+// OrificeElementConfig is the configuration for orifice symbols.
 type OrificeElementConfig struct {
 	StaticSymbolConfig
 }
@@ -6836,11 +5814,6 @@ func (o *OrificeElementConfig) SetDefaults() {
 	o.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (o *OrificeElementConfig) ApplyDefaults() {
-	o.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (o OrificeElementConfig) Validate() error {
@@ -6849,6 +5822,7 @@ func (o OrificeElementConfig) Validate() error {
 	return v.Error()
 }
 
+// OrificePlateElementConfig is the configuration for orifice plate symbols.
 type OrificePlateElementConfig struct {
 	StaticSymbolConfig
 }
@@ -6860,11 +5834,6 @@ func (o *OrificePlateElementConfig) SetDefaults() {
 	o.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (o *OrificePlateElementConfig) ApplyDefaults() {
-	o.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (o OrificePlateElementConfig) Validate() error {
@@ -6873,6 +5842,7 @@ func (o OrificePlateElementConfig) Validate() error {
 	return v.Error()
 }
 
+// StrainerElementConfig is the configuration for strainer symbols.
 type StrainerElementConfig struct {
 	StaticSymbolConfig
 }
@@ -6884,11 +5854,6 @@ func (s *StrainerElementConfig) SetDefaults() {
 	s.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (s *StrainerElementConfig) ApplyDefaults() {
-	s.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s StrainerElementConfig) Validate() error {
@@ -6897,6 +5862,7 @@ func (s StrainerElementConfig) Validate() error {
 	return v.Error()
 }
 
+// StrainerConeElementConfig is the configuration for strainer cone symbols.
 type StrainerConeElementConfig struct {
 	StaticSymbolConfig
 }
@@ -6908,11 +5874,6 @@ func (s *StrainerConeElementConfig) SetDefaults() {
 	s.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (s *StrainerConeElementConfig) ApplyDefaults() {
-	s.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s StrainerConeElementConfig) Validate() error {
@@ -6921,6 +5882,7 @@ func (s StrainerConeElementConfig) Validate() error {
 	return v.Error()
 }
 
+// ThrusterElementConfig is the configuration for thruster symbols.
 type ThrusterElementConfig struct {
 	ToggleSymbolConfig
 }
@@ -6932,11 +5894,6 @@ func (t *ThrusterElementConfig) SetDefaults() {
 	t.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (t *ThrusterElementConfig) ApplyDefaults() {
-	t.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t ThrusterElementConfig) Validate() error {
@@ -6945,6 +5902,7 @@ func (t ThrusterElementConfig) Validate() error {
 	return v.Error()
 }
 
+// VentElementConfig is the configuration for vent symbols.
 type VentElementConfig struct {
 	StaticSymbolConfig
 }
@@ -6956,11 +5914,6 @@ func (ve *VentElementConfig) SetDefaults() {
 	ve.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (ve *VentElementConfig) ApplyDefaults() {
-	ve.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (ve VentElementConfig) Validate() error {
@@ -6969,6 +5922,7 @@ func (ve VentElementConfig) Validate() error {
 	return v.Error()
 }
 
+// FlowmeterGeneralElementConfig is the configuration for general flowmeter symbols.
 type FlowmeterGeneralElementConfig struct {
 	StaticSymbolConfig
 }
@@ -6980,11 +5934,6 @@ func (f *FlowmeterGeneralElementConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlowmeterGeneralElementConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowmeterGeneralElementConfig) Validate() error {
@@ -6993,6 +5942,8 @@ func (f FlowmeterGeneralElementConfig) Validate() error {
 	return v.Error()
 }
 
+// FlowmeterElectromagneticElementConfig is the configuration for electromagnetic
+// flowmeter symbols.
 type FlowmeterElectromagneticElementConfig struct {
 	StaticSymbolConfig
 }
@@ -7004,11 +5955,6 @@ func (f *FlowmeterElectromagneticElementConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlowmeterElectromagneticElementConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowmeterElectromagneticElementConfig) Validate() error {
@@ -7017,6 +5963,8 @@ func (f FlowmeterElectromagneticElementConfig) Validate() error {
 	return v.Error()
 }
 
+// FlowmeterVariableAreaElementConfig is the configuration for variable area flowmeter
+// symbols.
 type FlowmeterVariableAreaElementConfig struct {
 	StaticSymbolConfig
 }
@@ -7028,11 +5976,6 @@ func (f *FlowmeterVariableAreaElementConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlowmeterVariableAreaElementConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowmeterVariableAreaElementConfig) Validate() error {
@@ -7041,6 +5984,7 @@ func (f FlowmeterVariableAreaElementConfig) Validate() error {
 	return v.Error()
 }
 
+// FlowmeterCoriolisElementConfig is the configuration for Coriolis flowmeter symbols.
 type FlowmeterCoriolisElementConfig struct {
 	StaticSymbolConfig
 }
@@ -7052,11 +5996,6 @@ func (f *FlowmeterCoriolisElementConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlowmeterCoriolisElementConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowmeterCoriolisElementConfig) Validate() error {
@@ -7065,6 +6004,7 @@ func (f FlowmeterCoriolisElementConfig) Validate() error {
 	return v.Error()
 }
 
+// FlowmeterNozzleElementConfig is the configuration for nozzle flowmeter symbols.
 type FlowmeterNozzleElementConfig struct {
 	StaticSymbolConfig
 }
@@ -7076,11 +6016,6 @@ func (f *FlowmeterNozzleElementConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlowmeterNozzleElementConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowmeterNozzleElementConfig) Validate() error {
@@ -7089,6 +6024,7 @@ func (f FlowmeterNozzleElementConfig) Validate() error {
 	return v.Error()
 }
 
+// FlowmeterVenturiElementConfig is the configuration for venturi flowmeter symbols.
 type FlowmeterVenturiElementConfig struct {
 	StaticSymbolConfig
 }
@@ -7100,11 +6036,6 @@ func (f *FlowmeterVenturiElementConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlowmeterVenturiElementConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowmeterVenturiElementConfig) Validate() error {
@@ -7113,6 +6044,8 @@ func (f FlowmeterVenturiElementConfig) Validate() error {
 	return v.Error()
 }
 
+// FlowmeterRingPistonElementConfig is the configuration for ring piston flowmeter
+// symbols.
 type FlowmeterRingPistonElementConfig struct {
 	StaticSymbolConfig
 }
@@ -7124,11 +6057,6 @@ func (f *FlowmeterRingPistonElementConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlowmeterRingPistonElementConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowmeterRingPistonElementConfig) Validate() error {
@@ -7137,6 +6065,8 @@ func (f FlowmeterRingPistonElementConfig) Validate() error {
 	return v.Error()
 }
 
+// FlowmeterPositiveDisplacementElementConfig is the configuration for positive
+// displacement flowmeter symbols.
 type FlowmeterPositiveDisplacementElementConfig struct {
 	StaticSymbolConfig
 }
@@ -7148,11 +6078,6 @@ func (f *FlowmeterPositiveDisplacementElementConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlowmeterPositiveDisplacementElementConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowmeterPositiveDisplacementElementConfig) Validate() error {
@@ -7161,6 +6086,7 @@ func (f FlowmeterPositiveDisplacementElementConfig) Validate() error {
 	return v.Error()
 }
 
+// FlowmeterTurbineElementConfig is the configuration for turbine flowmeter symbols.
 type FlowmeterTurbineElementConfig struct {
 	StaticSymbolConfig
 }
@@ -7172,11 +6098,6 @@ func (f *FlowmeterTurbineElementConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlowmeterTurbineElementConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowmeterTurbineElementConfig) Validate() error {
@@ -7185,6 +6106,7 @@ func (f FlowmeterTurbineElementConfig) Validate() error {
 	return v.Error()
 }
 
+// FlowmeterPulseElementConfig is the configuration for pulse flowmeter symbols.
 type FlowmeterPulseElementConfig struct {
 	StaticSymbolConfig
 }
@@ -7196,11 +6118,6 @@ func (f *FlowmeterPulseElementConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlowmeterPulseElementConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowmeterPulseElementConfig) Validate() error {
@@ -7209,6 +6126,8 @@ func (f FlowmeterPulseElementConfig) Validate() error {
 	return v.Error()
 }
 
+// FlowmeterFloatSensorElementConfig is the configuration for float sensor flowmeter
+// symbols.
 type FlowmeterFloatSensorElementConfig struct {
 	StaticSymbolConfig
 }
@@ -7220,11 +6139,6 @@ func (f *FlowmeterFloatSensorElementConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlowmeterFloatSensorElementConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlowmeterFloatSensorElementConfig) Validate() error {
@@ -7233,6 +6147,7 @@ func (f FlowmeterFloatSensorElementConfig) Validate() error {
 	return v.Error()
 }
 
+// FlowmeterOrificeElementConfig is the configuration for orifice flowmeter symbols.
 type FlowmeterOrificeElementConfig struct {
 	StaticSymbolConfig
 }
@@ -7242,11 +6157,6 @@ func (FlowmeterOrificeElementConfig) isElementConfigVariant() {}
 // SetDefaults sets every field that has a schema default to that default.
 func (f *FlowmeterOrificeElementConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlowmeterOrificeElementConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -7281,23 +6191,6 @@ func (b *BoxElementConfig) SetDefaults() {
 	b.Dimensions.Height = 200
 	b.BorderRadius = 3
 	b.StrokeWidth = 2
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (b *BoxElementConfig) ApplyDefaults() {
-	if b.Dimensions.Width == 0 {
-		b.Dimensions.Width = 125
-	}
-	if b.Dimensions.Height == 0 {
-		b.Dimensions.Height = 200
-	}
-	if b.BorderRadius == 0 {
-		b.BorderRadius = 3
-	}
-	if b.StrokeWidth == 0 {
-		b.StrokeWidth = 2
-	}
-	b.LabeledConfig.ApplyDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -7336,20 +6229,6 @@ func (b *ButtonElementConfig) SetDefaults() {
 	b.Mode = ButtonModeFire
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (b *ButtonElementConfig) ApplyDefaults() {
-	if b.Size == "" {
-		b.Size = ComponentSizeMedium
-	}
-	if b.Mode == "" {
-		b.Mode = ButtonModeFire
-	}
-	b.LabeledConfig.ApplyDefaults()
-	if b.Control != nil {
-		b.Control.ApplyDefaults()
-	}
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b ButtonElementConfig) Validate() error {
@@ -7386,17 +6265,6 @@ func (c *CircleElementConfig) SetDefaults() {
 	c.LabeledConfig.SetDefaults()
 	c.Radius = 20
 	c.StrokeWidth = 2
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (c *CircleElementConfig) ApplyDefaults() {
-	if c.Radius == 0 {
-		c.Radius = 20
-	}
-	if c.StrokeWidth == 0 {
-		c.StrokeWidth = 2
-	}
-	c.LabeledConfig.ApplyDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -7443,31 +6311,6 @@ func (g *GaugeElementConfig) SetDefaults() {
 	g.Level = text.LevelH5
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (g *GaugeElementConfig) ApplyDefaults() {
-	if g.Bounds.Upper == 0 {
-		g.Bounds.Upper = 100
-	}
-	if g.BarWidth == 0 {
-		g.BarWidth = 10
-	}
-	if g.Location.X == "" {
-		g.Location.X = spatial.XCenterLocationLeft
-	}
-	if g.Location.Y == "" {
-		g.Location.Y = spatial.YCenterLocationCenter
-	}
-	if g.Units == "" {
-		g.Units = "RPM"
-	}
-	if g.Level == "" {
-		g.Level = text.LevelH5
-	}
-	g.LabeledConfig.ApplyDefaults()
-	g.NumericTelemConfig.ApplyDefaults()
-	g.StalenessConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (g GaugeElementConfig) Validate() error {
@@ -7506,17 +6349,6 @@ func (i *InputElementConfig) SetDefaults() {
 	i.Size = ComponentSizeMedium
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (i *InputElementConfig) ApplyDefaults() {
-	if i.Size == "" {
-		i.Size = ComponentSizeMedium
-	}
-	i.LabeledConfig.ApplyDefaults()
-	if i.Control != nil {
-		i.Control.ApplyDefaults()
-	}
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (i InputElementConfig) Validate() error {
@@ -7553,18 +6385,12 @@ func (l *LightElementConfig) SetDefaults() {
 	l.StalenessConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (l *LightElementConfig) ApplyDefaults() {
-	l.LabeledConfig.ApplyDefaults()
-	l.ScaledConfig.ApplyDefaults()
-	l.StalenessConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (l LightElementConfig) Validate() error {
 	v := validate.New("LightElementConfig")
 	v.Exec(l.LabeledConfig.Validate)
+	v.Exec(l.ScaledConfig.Validate)
 	return v.Error()
 }
 
@@ -7588,16 +6414,6 @@ func (l *LineElementConfig) SetDefaults() {
 	l.StrokeWidth = 2
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (l *LineElementConfig) ApplyDefaults() {
-	if l.End.X == 0 {
-		l.End.X = 100
-	}
-	if l.StrokeWidth == 0 {
-		l.StrokeWidth = 2
-	}
-}
-
 // OffPageReferenceElementConfig is the configuration for off-page reference symbols.
 type OffPageReferenceElementConfig struct {
 	LabeledConfig
@@ -7616,14 +6432,6 @@ func (OffPageReferenceElementConfig) isElementConfigVariant() {}
 func (o *OffPageReferenceElementConfig) SetDefaults() {
 	o.LabeledConfig.SetDefaults()
 	o.Orientation = spatial.OuterLocationRight
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (o *OffPageReferenceElementConfig) ApplyDefaults() {
-	if o.Orientation == "" {
-		o.Orientation = spatial.OuterLocationRight
-	}
-	o.LabeledConfig.ApplyDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -7667,20 +6475,6 @@ func (p *PolygonElementConfig) SetDefaults() {
 	p.StrokeWidth = 2
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (p *PolygonElementConfig) ApplyDefaults() {
-	if p.NumSides == 0 {
-		p.NumSides = 6
-	}
-	if p.SideLength == 0 {
-		p.SideLength = 20
-	}
-	if p.StrokeWidth == 0 {
-		p.StrokeWidth = 2
-	}
-	p.LabeledConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PolygonElementConfig) Validate() error {
@@ -7719,20 +6513,6 @@ func (s *SelectElementConfig) SetDefaults() {
 	s.InlineSize = 100
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (s *SelectElementConfig) ApplyDefaults() {
-	if s.Size == "" {
-		s.Size = ComponentSizeMedium
-	}
-	if s.InlineSize == 0 {
-		s.InlineSize = 100
-	}
-	s.LabeledConfig.ApplyDefaults()
-	if s.Control != nil {
-		s.Control.ApplyDefaults()
-	}
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SelectElementConfig) Validate() error {
@@ -7765,21 +6545,6 @@ func (s *ScaleElementConfig) SetDefaults() {
 	s.Orientation = spatial.OuterLocationTop
 	s.Dimensions.Width = 34
 	s.Dimensions.Height = 160
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (s *ScaleElementConfig) ApplyDefaults() {
-	if s.Orientation == "" {
-		s.Orientation = spatial.OuterLocationTop
-	}
-	if s.Dimensions.Width == 0 {
-		s.Dimensions.Width = 34
-	}
-	if s.Dimensions.Height == 0 {
-		s.Dimensions.Height = 160
-	}
-	s.LabeledConfig.ApplyDefaults()
-	s.ScaleIndicatorConfig.ApplyDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -7822,20 +6587,6 @@ func (s *SetpointElementConfig) SetDefaults() {
 	s.Units = "mV"
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (s *SetpointElementConfig) ApplyDefaults() {
-	if s.Size == "" {
-		s.Size = ComponentSizeMedium
-	}
-	if s.Units == "" {
-		s.Units = "mV"
-	}
-	s.LabeledConfig.ApplyDefaults()
-	if s.Control != nil {
-		s.Control.ApplyDefaults()
-	}
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SetpointElementConfig) Validate() error {
@@ -7872,18 +6623,6 @@ func (s *StateIndicatorElementConfig) SetDefaults() {
 	s.StalenessConfig.SetDefaults()
 	s.InlineSize = 100
 	s.Size = ComponentSizeMedium
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (s *StateIndicatorElementConfig) ApplyDefaults() {
-	if s.InlineSize == 0 {
-		s.InlineSize = 100
-	}
-	if s.Size == "" {
-		s.Size = ComponentSizeMedium
-	}
-	s.LabeledConfig.ApplyDefaults()
-	s.StalenessConfig.ApplyDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -7923,18 +6662,6 @@ func (s *StringDisplayElementConfig) SetDefaults() {
 	s.Level = text.LevelH4
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (s *StringDisplayElementConfig) ApplyDefaults() {
-	if s.InlineSize == 0 {
-		s.InlineSize = 100
-	}
-	if s.Level == "" {
-		s.Level = text.LevelH4
-	}
-	s.LabeledConfig.ApplyDefaults()
-	s.StalenessConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s StringDisplayElementConfig) Validate() error {
@@ -7944,6 +6671,7 @@ func (s StringDisplayElementConfig) Validate() error {
 	return v.Error()
 }
 
+// SwitchElementConfig is the configuration for switch symbols.
 type SwitchElementConfig struct {
 	ToggleSymbolConfig
 }
@@ -7953,11 +6681,6 @@ func (SwitchElementConfig) isElementConfigVariant() {}
 // SetDefaults sets every field that has a schema default to that default.
 func (s *SwitchElementConfig) SetDefaults() {
 	s.ToggleSymbolConfig.SetDefaults()
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (s *SwitchElementConfig) ApplyDefaults() {
-	s.ToggleSymbolConfig.ApplyDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -7994,23 +6717,6 @@ func (t *TextBoxElementConfig) SetDefaults() {
 	t.Align = FlexAlignmentCenter
 	t.Level = text.LevelP
 	t.Value = "Text box"
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (t *TextBoxElementConfig) ApplyDefaults() {
-	if t.Width == 0 {
-		t.Width = 75
-	}
-	if t.Align == "" {
-		t.Align = FlexAlignmentCenter
-	}
-	if t.Level == "" {
-		t.Level = text.LevelP
-	}
-	if t.Value == "" {
-		t.Value = "Text box"
-	}
-	t.LabeledConfig.ApplyDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -8065,28 +6771,6 @@ func (va *ValueElementConfig) SetDefaults() {
 	va.Location.Y = spatial.YCenterLocationCenter
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (va *ValueElementConfig) ApplyDefaults() {
-	if va.Units == "" {
-		va.Units = "psi"
-	}
-	if va.InlineSize == 0 {
-		va.InlineSize = 70
-	}
-	if va.Level == "" {
-		va.Level = text.LevelH4
-	}
-	if va.Location.X == "" {
-		va.Location.X = spatial.XCenterLocationLeft
-	}
-	if va.Location.Y == "" {
-		va.Location.Y = spatial.YCenterLocationCenter
-	}
-	va.LabeledConfig.ApplyDefaults()
-	va.NumericTelemConfig.ApplyDefaults()
-	va.StalenessConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (va ValueElementConfig) Validate() error {
@@ -8098,6 +6782,7 @@ func (va ValueElementConfig) Validate() error {
 	return v.Error()
 }
 
+// AgitatorElementConfig is the configuration for agitator symbols.
 type AgitatorElementConfig struct {
 	ToggleSymbolConfig
 }
@@ -8109,11 +6794,6 @@ func (a *AgitatorElementConfig) SetDefaults() {
 	a.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (a *AgitatorElementConfig) ApplyDefaults() {
-	a.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AgitatorElementConfig) Validate() error {
@@ -8122,6 +6802,7 @@ func (a AgitatorElementConfig) Validate() error {
 	return v.Error()
 }
 
+// CrossBeamAgitatorElementConfig is the configuration for cross beam agitator symbols.
 type CrossBeamAgitatorElementConfig struct {
 	ToggleSymbolConfig
 }
@@ -8133,11 +6814,6 @@ func (c *CrossBeamAgitatorElementConfig) SetDefaults() {
 	c.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (c *CrossBeamAgitatorElementConfig) ApplyDefaults() {
-	c.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CrossBeamAgitatorElementConfig) Validate() error {
@@ -8146,6 +6822,7 @@ func (c CrossBeamAgitatorElementConfig) Validate() error {
 	return v.Error()
 }
 
+// FlatBladeAgitatorElementConfig is the configuration for flat blade agitator symbols.
 type FlatBladeAgitatorElementConfig struct {
 	ToggleSymbolConfig
 }
@@ -8157,11 +6834,6 @@ func (f *FlatBladeAgitatorElementConfig) SetDefaults() {
 	f.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlatBladeAgitatorElementConfig) ApplyDefaults() {
-	f.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlatBladeAgitatorElementConfig) Validate() error {
@@ -8170,6 +6842,8 @@ func (f FlatBladeAgitatorElementConfig) Validate() error {
 	return v.Error()
 }
 
+// HeatExchangerGeneralElementConfig is the configuration for general heat exchanger
+// symbols.
 type HeatExchangerGeneralElementConfig struct {
 	StaticSymbolConfig
 }
@@ -8181,11 +6855,6 @@ func (h *HeatExchangerGeneralElementConfig) SetDefaults() {
 	h.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (h *HeatExchangerGeneralElementConfig) ApplyDefaults() {
-	h.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (h HeatExchangerGeneralElementConfig) Validate() error {
@@ -8194,6 +6863,7 @@ func (h HeatExchangerGeneralElementConfig) Validate() error {
 	return v.Error()
 }
 
+// HeatExchangerMElementConfig is the configuration for M-type heat exchanger symbols.
 type HeatExchangerMElementConfig struct {
 	StaticSymbolConfig
 }
@@ -8205,11 +6875,6 @@ func (h *HeatExchangerMElementConfig) SetDefaults() {
 	h.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (h *HeatExchangerMElementConfig) ApplyDefaults() {
-	h.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (h HeatExchangerMElementConfig) Validate() error {
@@ -8218,6 +6883,8 @@ func (h HeatExchangerMElementConfig) Validate() error {
 	return v.Error()
 }
 
+// HeatExchangerStraightTubeElementConfig is the configuration for straight tube heat
+// exchanger symbols.
 type HeatExchangerStraightTubeElementConfig struct {
 	StaticSymbolConfig
 }
@@ -8229,11 +6896,6 @@ func (h *HeatExchangerStraightTubeElementConfig) SetDefaults() {
 	h.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (h *HeatExchangerStraightTubeElementConfig) ApplyDefaults() {
-	h.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (h HeatExchangerStraightTubeElementConfig) Validate() error {
@@ -8242,6 +6904,7 @@ func (h HeatExchangerStraightTubeElementConfig) Validate() error {
 	return v.Error()
 }
 
+// HelicalAgitatorElementConfig is the configuration for helical agitator symbols.
 type HelicalAgitatorElementConfig struct {
 	ToggleSymbolConfig
 }
@@ -8253,11 +6916,6 @@ func (h *HelicalAgitatorElementConfig) SetDefaults() {
 	h.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (h *HelicalAgitatorElementConfig) ApplyDefaults() {
-	h.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (h HelicalAgitatorElementConfig) Validate() error {
@@ -8266,6 +6924,7 @@ func (h HelicalAgitatorElementConfig) Validate() error {
 	return v.Error()
 }
 
+// PaddleAgitatorElementConfig is the configuration for paddle agitator symbols.
 type PaddleAgitatorElementConfig struct {
 	ToggleSymbolConfig
 }
@@ -8277,11 +6936,6 @@ func (p *PaddleAgitatorElementConfig) SetDefaults() {
 	p.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (p *PaddleAgitatorElementConfig) ApplyDefaults() {
-	p.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PaddleAgitatorElementConfig) Validate() error {
@@ -8290,6 +6944,7 @@ func (p PaddleAgitatorElementConfig) Validate() error {
 	return v.Error()
 }
 
+// PropellerAgitatorElementConfig is the configuration for propeller agitator symbols.
 type PropellerAgitatorElementConfig struct {
 	ToggleSymbolConfig
 }
@@ -8301,11 +6956,6 @@ func (p *PropellerAgitatorElementConfig) SetDefaults() {
 	p.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (p *PropellerAgitatorElementConfig) ApplyDefaults() {
-	p.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PropellerAgitatorElementConfig) Validate() error {
@@ -8314,6 +6964,7 @@ func (p PropellerAgitatorElementConfig) Validate() error {
 	return v.Error()
 }
 
+// RotaryMixerElementConfig is the configuration for rotary mixer symbols.
 type RotaryMixerElementConfig struct {
 	ToggleSymbolConfig
 }
@@ -8325,11 +6976,6 @@ func (r *RotaryMixerElementConfig) SetDefaults() {
 	r.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (r *RotaryMixerElementConfig) ApplyDefaults() {
-	r.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RotaryMixerElementConfig) Validate() error {
@@ -8338,6 +6984,7 @@ func (r RotaryMixerElementConfig) Validate() error {
 	return v.Error()
 }
 
+// StaticMixerElementConfig is the configuration for static mixer symbols.
 type StaticMixerElementConfig struct {
 	StaticSymbolConfig
 }
@@ -8349,11 +6996,6 @@ func (s *StaticMixerElementConfig) SetDefaults() {
 	s.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (s *StaticMixerElementConfig) ApplyDefaults() {
-	s.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s StaticMixerElementConfig) Validate() error {
@@ -8362,6 +7004,7 @@ func (s StaticMixerElementConfig) Validate() error {
 	return v.Error()
 }
 
+// CavityPumpElementConfig is the configuration for cavity pump symbols.
 type CavityPumpElementConfig struct {
 	ToggleSymbolConfig
 }
@@ -8373,11 +7016,6 @@ func (c *CavityPumpElementConfig) SetDefaults() {
 	c.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (c *CavityPumpElementConfig) ApplyDefaults() {
-	c.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CavityPumpElementConfig) Validate() error {
@@ -8386,6 +7024,8 @@ func (c CavityPumpElementConfig) Validate() error {
 	return v.Error()
 }
 
+// CentrifugalCompressorElementConfig is the configuration for centrifugal compressor
+// symbols.
 type CentrifugalCompressorElementConfig struct {
 	ToggleSymbolConfig
 }
@@ -8397,11 +7037,6 @@ func (c *CentrifugalCompressorElementConfig) SetDefaults() {
 	c.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (c *CentrifugalCompressorElementConfig) ApplyDefaults() {
-	c.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CentrifugalCompressorElementConfig) Validate() error {
@@ -8410,6 +7045,7 @@ func (c CentrifugalCompressorElementConfig) Validate() error {
 	return v.Error()
 }
 
+// CompressorElementConfig is the configuration for compressor symbols.
 type CompressorElementConfig struct {
 	ToggleSymbolConfig
 }
@@ -8421,11 +7057,6 @@ func (c *CompressorElementConfig) SetDefaults() {
 	c.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (c *CompressorElementConfig) ApplyDefaults() {
-	c.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CompressorElementConfig) Validate() error {
@@ -8434,6 +7065,7 @@ func (c CompressorElementConfig) Validate() error {
 	return v.Error()
 }
 
+// DiaphragmPumpElementConfig is the configuration for diaphragm pump symbols.
 type DiaphragmPumpElementConfig struct {
 	ToggleSymbolConfig
 }
@@ -8445,11 +7077,6 @@ func (d *DiaphragmPumpElementConfig) SetDefaults() {
 	d.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (d *DiaphragmPumpElementConfig) ApplyDefaults() {
-	d.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (d DiaphragmPumpElementConfig) Validate() error {
@@ -8458,6 +7085,7 @@ func (d DiaphragmPumpElementConfig) Validate() error {
 	return v.Error()
 }
 
+// EjectionPumpElementConfig is the configuration for ejection pump symbols.
 type EjectionPumpElementConfig struct {
 	ToggleSymbolConfig
 }
@@ -8469,11 +7097,6 @@ func (e *EjectionPumpElementConfig) SetDefaults() {
 	e.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (e *EjectionPumpElementConfig) ApplyDefaults() {
-	e.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e EjectionPumpElementConfig) Validate() error {
@@ -8482,6 +7105,7 @@ func (e EjectionPumpElementConfig) Validate() error {
 	return v.Error()
 }
 
+// EjectorCompressorElementConfig is the configuration for ejector compressor symbols.
 type EjectorCompressorElementConfig struct {
 	ToggleSymbolConfig
 }
@@ -8493,11 +7117,6 @@ func (e *EjectorCompressorElementConfig) SetDefaults() {
 	e.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (e *EjectorCompressorElementConfig) ApplyDefaults() {
-	e.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e EjectorCompressorElementConfig) Validate() error {
@@ -8506,6 +7125,8 @@ func (e EjectorCompressorElementConfig) Validate() error {
 	return v.Error()
 }
 
+// LiquidRingCompressorElementConfig is the configuration for liquid ring compressor
+// symbols.
 type LiquidRingCompressorElementConfig struct {
 	ToggleSymbolConfig
 }
@@ -8517,11 +7138,6 @@ func (l *LiquidRingCompressorElementConfig) SetDefaults() {
 	l.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (l *LiquidRingCompressorElementConfig) ApplyDefaults() {
-	l.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (l LiquidRingCompressorElementConfig) Validate() error {
@@ -8530,6 +7146,7 @@ func (l LiquidRingCompressorElementConfig) Validate() error {
 	return v.Error()
 }
 
+// PistonPumpElementConfig is the configuration for piston pump symbols.
 type PistonPumpElementConfig struct {
 	ToggleSymbolConfig
 }
@@ -8541,11 +7158,6 @@ func (p *PistonPumpElementConfig) SetDefaults() {
 	p.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (p *PistonPumpElementConfig) ApplyDefaults() {
-	p.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PistonPumpElementConfig) Validate() error {
@@ -8554,6 +7166,7 @@ func (p PistonPumpElementConfig) Validate() error {
 	return v.Error()
 }
 
+// PumpElementConfig is the configuration for pump symbols.
 type PumpElementConfig struct {
 	ToggleSymbolConfig
 }
@@ -8565,11 +7178,6 @@ func (p *PumpElementConfig) SetDefaults() {
 	p.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (p *PumpElementConfig) ApplyDefaults() {
-	p.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (p PumpElementConfig) Validate() error {
@@ -8578,6 +7186,8 @@ func (p PumpElementConfig) Validate() error {
 	return v.Error()
 }
 
+// RollerVaneCompressorElementConfig is the configuration for roller vane compressor
+// symbols.
 type RollerVaneCompressorElementConfig struct {
 	ToggleSymbolConfig
 }
@@ -8589,11 +7199,6 @@ func (r *RollerVaneCompressorElementConfig) SetDefaults() {
 	r.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (r *RollerVaneCompressorElementConfig) ApplyDefaults() {
-	r.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RollerVaneCompressorElementConfig) Validate() error {
@@ -8602,6 +7207,7 @@ func (r RollerVaneCompressorElementConfig) Validate() error {
 	return v.Error()
 }
 
+// ScrewPumpElementConfig is the configuration for screw pump symbols.
 type ScrewPumpElementConfig struct {
 	ToggleSymbolConfig
 }
@@ -8613,11 +7219,6 @@ func (s *ScrewPumpElementConfig) SetDefaults() {
 	s.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (s *ScrewPumpElementConfig) ApplyDefaults() {
-	s.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s ScrewPumpElementConfig) Validate() error {
@@ -8626,6 +7227,7 @@ func (s ScrewPumpElementConfig) Validate() error {
 	return v.Error()
 }
 
+// TurboCompressorElementConfig is the configuration for turbo compressor symbols.
 type TurboCompressorElementConfig struct {
 	ToggleSymbolConfig
 }
@@ -8637,11 +7239,6 @@ func (t *TurboCompressorElementConfig) SetDefaults() {
 	t.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (t *TurboCompressorElementConfig) ApplyDefaults() {
-	t.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t TurboCompressorElementConfig) Validate() error {
@@ -8650,6 +7247,7 @@ func (t TurboCompressorElementConfig) Validate() error {
 	return v.Error()
 }
 
+// VacuumPumpElementConfig is the configuration for vacuum pump symbols.
 type VacuumPumpElementConfig struct {
 	ToggleSymbolConfig
 }
@@ -8661,11 +7259,6 @@ func (va *VacuumPumpElementConfig) SetDefaults() {
 	va.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (va *VacuumPumpElementConfig) ApplyDefaults() {
-	va.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (va VacuumPumpElementConfig) Validate() error {
@@ -8674,6 +7267,7 @@ func (va VacuumPumpElementConfig) Validate() error {
 	return v.Error()
 }
 
+// BurstDiscElementConfig is the configuration for burst disc symbols.
 type BurstDiscElementConfig struct {
 	StaticSymbolConfig
 }
@@ -8685,11 +7279,6 @@ func (b *BurstDiscElementConfig) SetDefaults() {
 	b.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (b *BurstDiscElementConfig) ApplyDefaults() {
-	b.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b BurstDiscElementConfig) Validate() error {
@@ -8698,6 +7287,7 @@ func (b BurstDiscElementConfig) Validate() error {
 	return v.Error()
 }
 
+// FlameArrestorElementConfig is the configuration for flame arrestor symbols.
 type FlameArrestorElementConfig struct {
 	StaticSymbolConfig
 }
@@ -8709,11 +7299,6 @@ func (f *FlameArrestorElementConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlameArrestorElementConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlameArrestorElementConfig) Validate() error {
@@ -8722,6 +7307,8 @@ func (f FlameArrestorElementConfig) Validate() error {
 	return v.Error()
 }
 
+// FlameArrestorDetonationElementConfig is the configuration for detonation-proof flame
+// arrestor symbols.
 type FlameArrestorDetonationElementConfig struct {
 	StaticSymbolConfig
 }
@@ -8733,11 +7320,6 @@ func (f *FlameArrestorDetonationElementConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlameArrestorDetonationElementConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlameArrestorDetonationElementConfig) Validate() error {
@@ -8746,6 +7328,8 @@ func (f FlameArrestorDetonationElementConfig) Validate() error {
 	return v.Error()
 }
 
+// FlameArrestorExplosionElementConfig is the configuration for explosion-proof flame
+// arrestor symbols.
 type FlameArrestorExplosionElementConfig struct {
 	StaticSymbolConfig
 }
@@ -8757,11 +7341,6 @@ func (f *FlameArrestorExplosionElementConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlameArrestorExplosionElementConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlameArrestorExplosionElementConfig) Validate() error {
@@ -8770,6 +7349,8 @@ func (f FlameArrestorExplosionElementConfig) Validate() error {
 	return v.Error()
 }
 
+// FlameArrestorFireResElementConfig is the configuration for fire resistant flame
+// arrestor symbols.
 type FlameArrestorFireResElementConfig struct {
 	StaticSymbolConfig
 }
@@ -8781,11 +7362,6 @@ func (f *FlameArrestorFireResElementConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlameArrestorFireResElementConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlameArrestorFireResElementConfig) Validate() error {
@@ -8794,6 +7370,8 @@ func (f FlameArrestorFireResElementConfig) Validate() error {
 	return v.Error()
 }
 
+// FlameArrestorFireResDetonationElementConfig is the configuration for fire resistant
+// and detonation-proof flame arrestor symbols.
 type FlameArrestorFireResDetonationElementConfig struct {
 	StaticSymbolConfig
 }
@@ -8805,11 +7383,6 @@ func (f *FlameArrestorFireResDetonationElementConfig) SetDefaults() {
 	f.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FlameArrestorFireResDetonationElementConfig) ApplyDefaults() {
-	f.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FlameArrestorFireResDetonationElementConfig) Validate() error {
@@ -8818,30 +7391,27 @@ func (f FlameArrestorFireResDetonationElementConfig) Validate() error {
 	return v.Error()
 }
 
-type IsoBurstDiscElementConfig struct {
+// ISOBurstDiscElementConfig is the configuration for ISO burst disc symbols.
+type ISOBurstDiscElementConfig struct {
 	StaticSymbolConfig
 }
 
-func (IsoBurstDiscElementConfig) isElementConfigVariant() {}
+func (ISOBurstDiscElementConfig) isElementConfigVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
-func (i *IsoBurstDiscElementConfig) SetDefaults() {
+func (i *ISOBurstDiscElementConfig) SetDefaults() {
 	i.StaticSymbolConfig.SetDefaults()
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (i *IsoBurstDiscElementConfig) ApplyDefaults() {
-	i.StaticSymbolConfig.ApplyDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
-func (i IsoBurstDiscElementConfig) Validate() error {
-	v := validate.New("IsoBurstDiscElementConfig")
+func (i ISOBurstDiscElementConfig) Validate() error {
+	v := validate.New("ISOBurstDiscElementConfig")
 	v.Exec(i.StaticSymbolConfig.Validate)
 	return v.Error()
 }
 
+// AngledValveElementConfig is the configuration for angled valve symbols.
 type AngledValveElementConfig struct {
 	ToggleSymbolConfig
 }
@@ -8853,11 +7423,6 @@ func (a *AngledValveElementConfig) SetDefaults() {
 	a.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (a *AngledValveElementConfig) ApplyDefaults() {
-	a.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AngledValveElementConfig) Validate() error {
@@ -8866,6 +7431,7 @@ func (a AngledValveElementConfig) Validate() error {
 	return v.Error()
 }
 
+// AngledReliefValveElementConfig is the configuration for angled relief valve symbols.
 type AngledReliefValveElementConfig struct {
 	DummyToggleSymbolConfig
 }
@@ -8877,11 +7443,6 @@ func (a *AngledReliefValveElementConfig) SetDefaults() {
 	a.DummyToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (a *AngledReliefValveElementConfig) ApplyDefaults() {
-	a.DummyToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AngledReliefValveElementConfig) Validate() error {
@@ -8890,6 +7451,8 @@ func (a AngledReliefValveElementConfig) Validate() error {
 	return v.Error()
 }
 
+// AngledSpringLoadedReliefValveElementConfig is the configuration for angled spring
+// loaded relief valve symbols.
 type AngledSpringLoadedReliefValveElementConfig struct {
 	DummyToggleSymbolConfig
 }
@@ -8901,11 +7464,6 @@ func (a *AngledSpringLoadedReliefValveElementConfig) SetDefaults() {
 	a.DummyToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (a *AngledSpringLoadedReliefValveElementConfig) ApplyDefaults() {
-	a.DummyToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a AngledSpringLoadedReliefValveElementConfig) Validate() error {
@@ -8914,6 +7472,7 @@ func (a AngledSpringLoadedReliefValveElementConfig) Validate() error {
 	return v.Error()
 }
 
+// BallValveElementConfig is the configuration for ball valve symbols.
 type BallValveElementConfig struct {
 	ToggleSymbolConfig
 }
@@ -8925,11 +7484,6 @@ func (b *BallValveElementConfig) SetDefaults() {
 	b.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (b *BallValveElementConfig) ApplyDefaults() {
-	b.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b BallValveElementConfig) Validate() error {
@@ -8938,6 +7492,7 @@ func (b BallValveElementConfig) Validate() error {
 	return v.Error()
 }
 
+// BreatherValveElementConfig is the configuration for breather valve symbols.
 type BreatherValveElementConfig struct {
 	DummyToggleSymbolConfig
 }
@@ -8949,11 +7504,6 @@ func (b *BreatherValveElementConfig) SetDefaults() {
 	b.DummyToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (b *BreatherValveElementConfig) ApplyDefaults() {
-	b.DummyToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b BreatherValveElementConfig) Validate() error {
@@ -8962,6 +7512,8 @@ func (b BreatherValveElementConfig) Validate() error {
 	return v.Error()
 }
 
+// ButterflyValveOneElementConfig is the configuration for remote butterfly valve
+// symbols.
 type ButterflyValveOneElementConfig struct {
 	ToggleSymbolConfig
 }
@@ -8973,11 +7525,6 @@ func (b *ButterflyValveOneElementConfig) SetDefaults() {
 	b.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (b *ButterflyValveOneElementConfig) ApplyDefaults() {
-	b.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b ButterflyValveOneElementConfig) Validate() error {
@@ -8986,6 +7533,8 @@ func (b ButterflyValveOneElementConfig) Validate() error {
 	return v.Error()
 }
 
+// ButterflyValveTwoElementConfig is the configuration for manual butterfly valve
+// symbols.
 type ButterflyValveTwoElementConfig struct {
 	ToggleSymbolConfig
 }
@@ -8997,11 +7546,6 @@ func (b *ButterflyValveTwoElementConfig) SetDefaults() {
 	b.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (b *ButterflyValveTwoElementConfig) ApplyDefaults() {
-	b.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (b ButterflyValveTwoElementConfig) Validate() error {
@@ -9010,6 +7554,7 @@ func (b ButterflyValveTwoElementConfig) Validate() error {
 	return v.Error()
 }
 
+// CheckValveElementConfig is the configuration for check valve symbols.
 type CheckValveElementConfig struct {
 	StaticSymbolConfig
 }
@@ -9021,11 +7566,6 @@ func (c *CheckValveElementConfig) SetDefaults() {
 	c.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (c *CheckValveElementConfig) ApplyDefaults() {
-	c.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CheckValveElementConfig) Validate() error {
@@ -9034,6 +7574,8 @@ func (c CheckValveElementConfig) Validate() error {
 	return v.Error()
 }
 
+// CheckValveWithArrowElementConfig is the configuration for check valve symbols drawn
+// with an arrow.
 type CheckValveWithArrowElementConfig struct {
 	StaticSymbolConfig
 }
@@ -9045,11 +7587,6 @@ func (c *CheckValveWithArrowElementConfig) SetDefaults() {
 	c.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (c *CheckValveWithArrowElementConfig) ApplyDefaults() {
-	c.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CheckValveWithArrowElementConfig) Validate() error {
@@ -9058,6 +7595,7 @@ func (c CheckValveWithArrowElementConfig) Validate() error {
 	return v.Error()
 }
 
+// ElectricRegulatorElementConfig is the configuration for electric regulator symbols.
 type ElectricRegulatorElementConfig struct {
 	StaticSymbolConfig
 }
@@ -9069,11 +7607,6 @@ func (e *ElectricRegulatorElementConfig) SetDefaults() {
 	e.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (e *ElectricRegulatorElementConfig) ApplyDefaults() {
-	e.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e ElectricRegulatorElementConfig) Validate() error {
@@ -9082,6 +7615,8 @@ func (e ElectricRegulatorElementConfig) Validate() error {
 	return v.Error()
 }
 
+// ElectricRegulatorMotorizedElementConfig is the configuration for motorized electric
+// regulator symbols.
 type ElectricRegulatorMotorizedElementConfig struct {
 	StaticSymbolConfig
 }
@@ -9093,11 +7628,6 @@ func (e *ElectricRegulatorMotorizedElementConfig) SetDefaults() {
 	e.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (e *ElectricRegulatorMotorizedElementConfig) ApplyDefaults() {
-	e.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (e ElectricRegulatorMotorizedElementConfig) Validate() error {
@@ -9106,6 +7636,7 @@ func (e ElectricRegulatorMotorizedElementConfig) Validate() error {
 	return v.Error()
 }
 
+// FourWayValveElementConfig is the configuration for four way valve symbols.
 type FourWayValveElementConfig struct {
 	ToggleSymbolConfig
 }
@@ -9117,11 +7648,6 @@ func (f *FourWayValveElementConfig) SetDefaults() {
 	f.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (f *FourWayValveElementConfig) ApplyDefaults() {
-	f.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (f FourWayValveElementConfig) Validate() error {
@@ -9130,6 +7656,7 @@ func (f FourWayValveElementConfig) Validate() error {
 	return v.Error()
 }
 
+// GateValveElementConfig is the configuration for gate valve symbols.
 type GateValveElementConfig struct {
 	ToggleSymbolConfig
 }
@@ -9141,11 +7668,6 @@ func (g *GateValveElementConfig) SetDefaults() {
 	g.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (g *GateValveElementConfig) ApplyDefaults() {
-	g.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (g GateValveElementConfig) Validate() error {
@@ -9154,30 +7676,27 @@ func (g GateValveElementConfig) Validate() error {
 	return v.Error()
 }
 
-type IsoCheckValveElementConfig struct {
+// ISOCheckValveElementConfig is the configuration for ISO check valve symbols.
+type ISOCheckValveElementConfig struct {
 	StaticSymbolConfig
 }
 
-func (IsoCheckValveElementConfig) isElementConfigVariant() {}
+func (ISOCheckValveElementConfig) isElementConfigVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
-func (i *IsoCheckValveElementConfig) SetDefaults() {
+func (i *ISOCheckValveElementConfig) SetDefaults() {
 	i.StaticSymbolConfig.SetDefaults()
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (i *IsoCheckValveElementConfig) ApplyDefaults() {
-	i.StaticSymbolConfig.ApplyDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
-func (i IsoCheckValveElementConfig) Validate() error {
-	v := validate.New("IsoCheckValveElementConfig")
+func (i ISOCheckValveElementConfig) Validate() error {
+	v := validate.New("ISOCheckValveElementConfig")
 	v.Exec(i.StaticSymbolConfig.Validate)
 	return v.Error()
 }
 
+// ManualValveElementConfig is the configuration for manual valve symbols.
 type ManualValveElementConfig struct {
 	DummyToggleSymbolConfig
 }
@@ -9189,11 +7708,6 @@ func (m *ManualValveElementConfig) SetDefaults() {
 	m.DummyToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (m *ManualValveElementConfig) ApplyDefaults() {
-	m.DummyToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (m ManualValveElementConfig) Validate() error {
@@ -9202,6 +7716,7 @@ func (m ManualValveElementConfig) Validate() error {
 	return v.Error()
 }
 
+// NeedleValveElementConfig is the configuration for needle valve symbols.
 type NeedleValveElementConfig struct {
 	DummyToggleSymbolConfig
 }
@@ -9213,11 +7728,6 @@ func (n *NeedleValveElementConfig) SetDefaults() {
 	n.DummyToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (n *NeedleValveElementConfig) ApplyDefaults() {
-	n.DummyToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (n NeedleValveElementConfig) Validate() error {
@@ -9226,6 +7736,7 @@ func (n NeedleValveElementConfig) Validate() error {
 	return v.Error()
 }
 
+// RegulatorElementConfig is the configuration for regulator symbols.
 type RegulatorElementConfig struct {
 	StaticSymbolConfig
 }
@@ -9237,11 +7748,6 @@ func (r *RegulatorElementConfig) SetDefaults() {
 	r.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (r *RegulatorElementConfig) ApplyDefaults() {
-	r.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RegulatorElementConfig) Validate() error {
@@ -9250,6 +7756,7 @@ func (r RegulatorElementConfig) Validate() error {
 	return v.Error()
 }
 
+// RegulatorManualElementConfig is the configuration for manual regulator symbols.
 type RegulatorManualElementConfig struct {
 	StaticSymbolConfig
 }
@@ -9261,11 +7768,6 @@ func (r *RegulatorManualElementConfig) SetDefaults() {
 	r.StaticSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (r *RegulatorManualElementConfig) ApplyDefaults() {
-	r.StaticSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (r RegulatorManualElementConfig) Validate() error {
@@ -9274,6 +7776,7 @@ func (r RegulatorManualElementConfig) Validate() error {
 	return v.Error()
 }
 
+// ReliefValveElementConfig is the configuration for relief valve symbols.
 type ReliefValveElementConfig struct {
 	DummyToggleSymbolConfig
 }
@@ -9283,11 +7786,6 @@ func (ReliefValveElementConfig) isElementConfigVariant() {}
 // SetDefaults sets every field that has a schema default to that default.
 func (r *ReliefValveElementConfig) SetDefaults() {
 	r.DummyToggleSymbolConfig.SetDefaults()
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (r *ReliefValveElementConfig) ApplyDefaults() {
-	r.DummyToggleSymbolConfig.ApplyDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -9312,11 +7810,6 @@ func (s *SolenoidValveElementConfig) SetDefaults() {
 	s.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (s *SolenoidValveElementConfig) ApplyDefaults() {
-	s.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SolenoidValveElementConfig) Validate() error {
@@ -9325,6 +7818,8 @@ func (s SolenoidValveElementConfig) Validate() error {
 	return v.Error()
 }
 
+// SpringLoadedReliefValveElementConfig is the configuration for spring loaded relief
+// valve symbols.
 type SpringLoadedReliefValveElementConfig struct {
 	DummyToggleSymbolConfig
 }
@@ -9336,11 +7831,6 @@ func (s *SpringLoadedReliefValveElementConfig) SetDefaults() {
 	s.DummyToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (s *SpringLoadedReliefValveElementConfig) ApplyDefaults() {
-	s.DummyToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s SpringLoadedReliefValveElementConfig) Validate() error {
@@ -9349,6 +7839,7 @@ func (s SpringLoadedReliefValveElementConfig) Validate() error {
 	return v.Error()
 }
 
+// ThreeWayValveElementConfig is the configuration for three way valve symbols.
 type ThreeWayValveElementConfig struct {
 	ToggleSymbolConfig
 }
@@ -9360,11 +7851,6 @@ func (t *ThreeWayValveElementConfig) SetDefaults() {
 	t.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (t *ThreeWayValveElementConfig) ApplyDefaults() {
-	t.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t ThreeWayValveElementConfig) Validate() error {
@@ -9373,6 +7859,7 @@ func (t ThreeWayValveElementConfig) Validate() error {
 	return v.Error()
 }
 
+// ThreeWayBallValveElementConfig is the configuration for three-way ball valve symbols.
 type ThreeWayBallValveElementConfig struct {
 	ToggleSymbolConfig
 }
@@ -9384,11 +7871,6 @@ func (t *ThreeWayBallValveElementConfig) SetDefaults() {
 	t.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (t *ThreeWayBallValveElementConfig) ApplyDefaults() {
-	t.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t ThreeWayBallValveElementConfig) Validate() error {
@@ -9397,6 +7879,7 @@ func (t ThreeWayBallValveElementConfig) Validate() error {
 	return v.Error()
 }
 
+// ValveElementConfig is the configuration for generic valve symbols.
 type ValveElementConfig struct {
 	ToggleSymbolConfig
 }
@@ -9408,11 +7891,6 @@ func (va *ValveElementConfig) SetDefaults() {
 	va.ToggleSymbolConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (va *ValveElementConfig) ApplyDefaults() {
-	va.ToggleSymbolConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (va ValveElementConfig) Validate() error {
@@ -9421,6 +7899,7 @@ func (va ValveElementConfig) Validate() error {
 	return v.Error()
 }
 
+// CrossJunctionElementConfig is the configuration for cross junction symbols.
 type CrossJunctionElementConfig struct {
 	StaticSymbolConfig
 }
@@ -9430,11 +7909,6 @@ func (CrossJunctionElementConfig) isElementConfigVariant() {}
 // SetDefaults sets every field that has a schema default to that default.
 func (c *CrossJunctionElementConfig) SetDefaults() {
 	c.StaticSymbolConfig.SetDefaults()
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (c *CrossJunctionElementConfig) ApplyDefaults() {
-	c.StaticSymbolConfig.ApplyDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -9469,23 +7943,12 @@ func (c *CylinderElementConfig) SetDefaults() {
 	c.Dimensions.Height = 181
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (c *CylinderElementConfig) ApplyDefaults() {
-	if c.Dimensions.Width == 0 {
-		c.Dimensions.Width = 66
-	}
-	if c.Dimensions.Height == 0 {
-		c.Dimensions.Height = 181
-	}
-	c.LabeledConfig.ApplyDefaults()
-	c.ScaledConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CylinderElementConfig) Validate() error {
 	v := validate.New("CylinderElementConfig")
 	v.Exec(c.LabeledConfig.Validate)
+	v.Exec(c.ScaledConfig.Validate)
 	return v.Error()
 }
 
@@ -9564,62 +8027,6 @@ func (t *TankElementConfig) SetDefaults() {
 	t.Side = spatial.OuterLocationLeft
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (t *TankElementConfig) ApplyDefaults() {
-	if t.Precision == 0 {
-		t.Precision = 2
-	}
-	if t.Notation == "" {
-		t.Notation = "standard"
-	}
-	if t.StalenessTimeout == 0 {
-		t.StalenessTimeout = 5
-	}
-	if t.Bounds.Upper == 0 {
-		t.Bounds.Upper = 100
-	}
-	if t.CaretSide == "" {
-		t.CaretSide = spatial.OuterLocationRight
-	}
-	if t.Level == "" {
-		t.Level = text.LevelSmall
-	}
-	if t.Dimensions.Width == 0 {
-		t.Dimensions.Width = 125
-	}
-	if t.Dimensions.Height == 0 {
-		t.Dimensions.Height = 200
-	}
-	if t.BorderRadius.TopLeft.X == 0 {
-		t.BorderRadius.TopLeft.X = 50
-	}
-	if t.BorderRadius.TopLeft.Y == 0 {
-		t.BorderRadius.TopLeft.Y = 10
-	}
-	if t.BorderRadius.TopRight.X == 0 {
-		t.BorderRadius.TopRight.X = 50
-	}
-	if t.BorderRadius.TopRight.Y == 0 {
-		t.BorderRadius.TopRight.Y = 10
-	}
-	if t.BorderRadius.BottomLeft.X == 0 {
-		t.BorderRadius.BottomLeft.X = 50
-	}
-	if t.BorderRadius.BottomLeft.Y == 0 {
-		t.BorderRadius.BottomLeft.Y = 10
-	}
-	if t.BorderRadius.BottomRight.X == 0 {
-		t.BorderRadius.BottomRight.X = 50
-	}
-	if t.BorderRadius.BottomRight.Y == 0 {
-		t.BorderRadius.BottomRight.Y = 10
-	}
-	if t.Side == "" {
-		t.Side = spatial.OuterLocationLeft
-	}
-	t.LabeledConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (t TankElementConfig) Validate() error {
@@ -9632,6 +8039,7 @@ func (t TankElementConfig) Validate() error {
 	return v.Error()
 }
 
+// TJunctionElementConfig is the configuration for T junction symbols.
 type TJunctionElementConfig struct {
 	StaticSymbolConfig
 }
@@ -9641,11 +8049,6 @@ func (TJunctionElementConfig) isElementConfigVariant() {}
 // SetDefaults sets every field that has a schema default to that default.
 func (t *TJunctionElementConfig) SetDefaults() {
 	t.StaticSymbolConfig.SetDefaults()
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (t *TJunctionElementConfig) ApplyDefaults() {
-	t.StaticSymbolConfig.ApplyDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -9671,11 +8074,6 @@ func (CustomActuatorElementConfig) isElementConfigVariant() {}
 // SetDefaults sets every field that has a schema default to that default.
 func (c *CustomActuatorElementConfig) SetDefaults() {
 	c.ToggleConfig.SetDefaults()
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (c *CustomActuatorElementConfig) ApplyDefaults() {
-	c.ToggleConfig.ApplyDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -9705,17 +8103,12 @@ func (c *CustomStaticElementConfig) SetDefaults() {
 	c.ScaledConfig.SetDefaults()
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (c *CustomStaticElementConfig) ApplyDefaults() {
-	c.LabeledConfig.ApplyDefaults()
-	c.ScaledConfig.ApplyDefaults()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (c CustomStaticElementConfig) Validate() error {
 	v := validate.New("CustomStaticElementConfig")
 	v.Exec(c.LabeledConfig.Validate)
+	v.Exec(c.ScaledConfig.Validate)
 	return v.Error()
 }
 
@@ -9730,6 +8123,7 @@ type GroupBoxElementConfig struct {
 
 func (GroupBoxElementConfig) isElementConfigVariant() {}
 
+// PipeElementConfig is the configuration for pipe edges.
 type PipeElementConfig struct {
 	SegmentedEdgeConfig
 }
@@ -9744,6 +8138,7 @@ func (p PipeElementConfig) Validate() error {
 	return v.Error()
 }
 
+// ElectricElementConfig is the configuration for electrical edges.
 type ElectricElementConfig struct {
 	SegmentedEdgeConfig
 }
@@ -9758,6 +8153,7 @@ func (e ElectricElementConfig) Validate() error {
 	return v.Error()
 }
 
+// SecondaryElementConfig is the configuration for secondary edges.
 type SecondaryElementConfig struct {
 	SegmentedEdgeConfig
 }
@@ -9772,6 +8168,7 @@ func (s SecondaryElementConfig) Validate() error {
 	return v.Error()
 }
 
+// JacketedElementConfig is the configuration for jacketed edges.
 type JacketedElementConfig struct {
 	SegmentedEdgeConfig
 }
@@ -9786,6 +8183,7 @@ func (j JacketedElementConfig) Validate() error {
 	return v.Error()
 }
 
+// HydraulicElementConfig is the configuration for hydraulic edges.
 type HydraulicElementConfig struct {
 	SegmentedEdgeConfig
 }
@@ -9800,6 +8198,7 @@ func (h HydraulicElementConfig) Validate() error {
 	return v.Error()
 }
 
+// PneumaticElementConfig is the configuration for pneumatic edges.
 type PneumaticElementConfig struct {
 	SegmentedEdgeConfig
 }
@@ -9814,6 +8213,7 @@ func (p PneumaticElementConfig) Validate() error {
 	return v.Error()
 }
 
+// DataElementConfig is the configuration for data edges.
 type DataElementConfig struct {
 	SegmentedEdgeConfig
 }
@@ -9859,16 +8259,16 @@ func (u ElementConfig) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type ElementConfigType `json:"variant"`
 			HeaterElementElementConfig
 		}{Type: HeaterElementElementConfigType, HeaterElementElementConfig: v})
-	case IsoCapElementConfig:
+	case ISOCapElementConfig:
 		return json.MarshalEncode(enc, struct {
 			Type ElementConfigType `json:"variant"`
-			IsoCapElementConfig
-		}{Type: IsoCapElementConfigType, IsoCapElementConfig: v})
-	case IsoFilterElementConfig:
+			ISOCapElementConfig
+		}{Type: ISOCapElementConfigType, ISOCapElementConfig: v})
+	case ISOFilterElementConfig:
 		return json.MarshalEncode(enc, struct {
 			Type ElementConfigType `json:"variant"`
-			IsoFilterElementConfig
-		}{Type: IsoFilterElementConfigType, IsoFilterElementConfig: v})
+			ISOFilterElementConfig
+		}{Type: ISOFilterElementConfigType, ISOFilterElementConfig: v})
 	case NozzleElementConfig:
 		return json.MarshalEncode(enc, struct {
 			Type ElementConfigType `json:"variant"`
@@ -10199,11 +8599,11 @@ func (u ElementConfig) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type ElementConfigType `json:"variant"`
 			FlameArrestorFireResDetonationElementConfig
 		}{Type: FlameArrestorFireResDetonationElementConfigType, FlameArrestorFireResDetonationElementConfig: v})
-	case IsoBurstDiscElementConfig:
+	case ISOBurstDiscElementConfig:
 		return json.MarshalEncode(enc, struct {
 			Type ElementConfigType `json:"variant"`
-			IsoBurstDiscElementConfig
-		}{Type: IsoBurstDiscElementConfigType, IsoBurstDiscElementConfig: v})
+			ISOBurstDiscElementConfig
+		}{Type: ISOBurstDiscElementConfigType, ISOBurstDiscElementConfig: v})
 	case AngledValveElementConfig:
 		return json.MarshalEncode(enc, struct {
 			Type ElementConfigType `json:"variant"`
@@ -10269,11 +8669,11 @@ func (u ElementConfig) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type ElementConfigType `json:"variant"`
 			GateValveElementConfig
 		}{Type: GateValveElementConfigType, GateValveElementConfig: v})
-	case IsoCheckValveElementConfig:
+	case ISOCheckValveElementConfig:
 		return json.MarshalEncode(enc, struct {
 			Type ElementConfigType `json:"variant"`
-			IsoCheckValveElementConfig
-		}{Type: IsoCheckValveElementConfigType, IsoCheckValveElementConfig: v})
+			ISOCheckValveElementConfig
+		}{Type: ISOCheckValveElementConfigType, ISOCheckValveElementConfig: v})
 	case ManualValveElementConfig:
 		return json.MarshalEncode(enc, struct {
 			Type ElementConfigType `json:"variant"`
@@ -10459,26 +8859,26 @@ func (u *ElementConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.HeaterElementElementConfig
-	case IsoCapElementConfigType:
+	case ISOCapElementConfigType:
 		var v struct {
 			Type ElementConfigType `json:"variant"`
-			IsoCapElementConfig
+			ISOCapElementConfig
 		}
-		v.IsoCapElementConfig.SetDefaults()
+		v.ISOCapElementConfig.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		u.Variant = v.IsoCapElementConfig
-	case IsoFilterElementConfigType:
+		u.Variant = v.ISOCapElementConfig
+	case ISOFilterElementConfigType:
 		var v struct {
 			Type ElementConfigType `json:"variant"`
-			IsoFilterElementConfig
+			ISOFilterElementConfig
 		}
-		v.IsoFilterElementConfig.SetDefaults()
+		v.ISOFilterElementConfig.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		u.Variant = v.IsoFilterElementConfig
+		u.Variant = v.ISOFilterElementConfig
 	case NozzleElementConfigType:
 		var v struct {
 			Type ElementConfigType `json:"variant"`
@@ -11139,16 +9539,16 @@ func (u *ElementConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.FlameArrestorFireResDetonationElementConfig
-	case IsoBurstDiscElementConfigType:
+	case ISOBurstDiscElementConfigType:
 		var v struct {
 			Type ElementConfigType `json:"variant"`
-			IsoBurstDiscElementConfig
+			ISOBurstDiscElementConfig
 		}
-		v.IsoBurstDiscElementConfig.SetDefaults()
+		v.ISOBurstDiscElementConfig.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		u.Variant = v.IsoBurstDiscElementConfig
+		u.Variant = v.ISOBurstDiscElementConfig
 	case AngledValveElementConfigType:
 		var v struct {
 			Type ElementConfigType `json:"variant"`
@@ -11279,16 +9679,16 @@ func (u *ElementConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.GateValveElementConfig
-	case IsoCheckValveElementConfigType:
+	case ISOCheckValveElementConfigType:
 		var v struct {
 			Type ElementConfigType `json:"variant"`
-			IsoCheckValveElementConfig
+			ISOCheckValveElementConfig
 		}
-		v.IsoCheckValveElementConfig.SetDefaults()
+		v.ISOCheckValveElementConfig.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		u.Variant = v.IsoCheckValveElementConfig
+		u.Variant = v.ISOCheckValveElementConfig
 	case ManualValveElementConfigType:
 		var v struct {
 			Type ElementConfigType `json:"variant"`
@@ -11531,546 +9931,232 @@ func (u *ElementConfig) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return nil
 }
 
-// ApplyDefaults fills the active variant's zero-valued fields with their
-// schema-declared defaults.
-func (u *ElementConfig) ApplyDefaults() {
-	switch variant := u.Variant.(type) {
-	case CapElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FilterElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlowStraightenerElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case HeaterElementElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case IsoCapElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case IsoFilterElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case NozzleElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case OrificeElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case OrificePlateElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case StrainerElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case StrainerConeElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case ThrusterElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case VentElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlowmeterGeneralElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlowmeterElectromagneticElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlowmeterVariableAreaElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlowmeterCoriolisElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlowmeterNozzleElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlowmeterVenturiElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlowmeterRingPistonElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlowmeterPositiveDisplacementElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlowmeterTurbineElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlowmeterPulseElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlowmeterFloatSensorElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlowmeterOrificeElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case BoxElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case ButtonElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case CircleElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case GaugeElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case InputElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case LightElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case LineElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case OffPageReferenceElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case PolygonElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case SelectElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case ScaleElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case SetpointElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case StateIndicatorElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case StringDisplayElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case SwitchElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case TextBoxElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case ValueElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case AgitatorElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case CrossBeamAgitatorElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlatBladeAgitatorElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case HeatExchangerGeneralElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case HeatExchangerMElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case HeatExchangerStraightTubeElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case HelicalAgitatorElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case PaddleAgitatorElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case PropellerAgitatorElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case RotaryMixerElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case StaticMixerElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case CavityPumpElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case CentrifugalCompressorElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case CompressorElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case DiaphragmPumpElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case EjectionPumpElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case EjectorCompressorElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case LiquidRingCompressorElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case PistonPumpElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case PumpElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case RollerVaneCompressorElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case ScrewPumpElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case TurboCompressorElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case VacuumPumpElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case BurstDiscElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlameArrestorElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlameArrestorDetonationElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlameArrestorExplosionElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlameArrestorFireResElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FlameArrestorFireResDetonationElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case IsoBurstDiscElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case AngledValveElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case AngledReliefValveElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case AngledSpringLoadedReliefValveElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case BallValveElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case BreatherValveElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case ButterflyValveOneElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case ButterflyValveTwoElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case CheckValveElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case CheckValveWithArrowElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case ElectricRegulatorElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case ElectricRegulatorMotorizedElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case FourWayValveElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case GateValveElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case IsoCheckValveElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case ManualValveElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case NeedleValveElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case RegulatorElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case RegulatorManualElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case ReliefValveElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case SolenoidValveElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case SpringLoadedReliefValveElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case ThreeWayValveElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case ThreeWayBallValveElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case ValveElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case CrossJunctionElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case CylinderElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case TankElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case TJunctionElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case CustomActuatorElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case CustomStaticElementConfig:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	}
-}
-
-// Validate returns an error wrapping validate.ErrValidation if the active variant
-// violates its schema constraints.
+// Validate returns an error wrapping validate.ErrValidation if no variant is active or
+// the active variant violates its schema constraints.
 func (u ElementConfig) Validate() error {
+	v := validate.New("ElementConfig")
+	v.Ternary("variant", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case CapElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FilterElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlowStraightenerElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case HeaterElementElementConfig:
-		return variant.Validate()
-	case IsoCapElementConfig:
-		return variant.Validate()
-	case IsoFilterElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
+	case ISOCapElementConfig:
+		v.Exec(variant.Validate)
+	case ISOFilterElementConfig:
+		v.Exec(variant.Validate)
 	case NozzleElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case OrificeElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case OrificePlateElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case StrainerElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case StrainerConeElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case ThrusterElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case VentElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlowmeterGeneralElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlowmeterElectromagneticElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlowmeterVariableAreaElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlowmeterCoriolisElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlowmeterNozzleElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlowmeterVenturiElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlowmeterRingPistonElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlowmeterPositiveDisplacementElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlowmeterTurbineElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlowmeterPulseElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlowmeterFloatSensorElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlowmeterOrificeElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case BoxElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case ButtonElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case CircleElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case GaugeElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case InputElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case LightElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case OffPageReferenceElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case PolygonElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case SelectElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case ScaleElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case SetpointElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case StateIndicatorElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case StringDisplayElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case SwitchElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case TextBoxElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case ValueElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case AgitatorElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case CrossBeamAgitatorElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlatBladeAgitatorElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case HeatExchangerGeneralElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case HeatExchangerMElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case HeatExchangerStraightTubeElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case HelicalAgitatorElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case PaddleAgitatorElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case PropellerAgitatorElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case RotaryMixerElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case StaticMixerElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case CavityPumpElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case CentrifugalCompressorElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case CompressorElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case DiaphragmPumpElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case EjectionPumpElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case EjectorCompressorElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case LiquidRingCompressorElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case PistonPumpElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case PumpElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case RollerVaneCompressorElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case ScrewPumpElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case TurboCompressorElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case VacuumPumpElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case BurstDiscElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlameArrestorElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlameArrestorDetonationElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlameArrestorExplosionElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlameArrestorFireResElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FlameArrestorFireResDetonationElementConfig:
-		return variant.Validate()
-	case IsoBurstDiscElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
+	case ISOBurstDiscElementConfig:
+		v.Exec(variant.Validate)
 	case AngledValveElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case AngledReliefValveElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case AngledSpringLoadedReliefValveElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case BallValveElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case BreatherValveElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case ButterflyValveOneElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case ButterflyValveTwoElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case CheckValveElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case CheckValveWithArrowElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case ElectricRegulatorElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case ElectricRegulatorMotorizedElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case FourWayValveElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case GateValveElementConfig:
-		return variant.Validate()
-	case IsoCheckValveElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
+	case ISOCheckValveElementConfig:
+		v.Exec(variant.Validate)
 	case ManualValveElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case NeedleValveElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case RegulatorElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case RegulatorManualElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case ReliefValveElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case SolenoidValveElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case SpringLoadedReliefValveElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case ThreeWayValveElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case ThreeWayBallValveElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case ValveElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case CrossJunctionElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case CylinderElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case TankElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case TJunctionElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case CustomActuatorElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case CustomStaticElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case PipeElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case ElectricElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case SecondaryElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case JacketedElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case HydraulicElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case PneumaticElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case DataElementConfig:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	}
-	return nil
+	return v.Error()
 }
 
 // Schematic is a visual diagram editor component for drawing system schematics, control
@@ -12090,14 +10176,6 @@ type Schematic struct {
 	// Configs contains per-element configuration keyed by node or edge key. The variant
 	// of each value selects the symbol or edge style it configures.
 	Configs map[string]ElementConfig `json:"configs" msgpack:"configs"`
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (s *Schematic) ApplyDefaults() {
-	for key, value := range s.Configs {
-		value.ApplyDefaults()
-		s.Configs[key] = value
-	}
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

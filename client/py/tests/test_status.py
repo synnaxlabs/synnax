@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 import pytest
 
 import synnax as sy
-from x.testutil import assert_eventually
+from x.testutil import assert_eventually, untyped
 
 
 @pytest.mark.status
@@ -95,6 +95,66 @@ class TestStatusClient:
         renamed = client.statuses.retrieve(key=created.key)
         assert renamed.name == "After Rename"
         assert renamed.message == "Renamed status"
+
+    def test_dispatch_labels(self, client: sy.Synnax) -> None:
+        """Should set the labels of a status through a dispatch."""
+        created = client.statuses.set(
+            sy.Status(variant=sy.status.VARIANT_INFO, message="Labeled status")
+        )
+        lbl = client.labels.create(name=str(uuid4()), color="#FF0000")
+        client.statuses.dispatch(
+            created.key,
+            sy.status.set(sy.status.SetPayload(path=["labels"], value=[str(lbl.key)])),
+        )
+        assert client.statuses.retrieve(key=created.key).labels == [lbl.key]
+
+    def test_edit_labels_add(self, client: sy.Synnax) -> None:
+        """Should add labels and keep the ones the status holds."""
+        a = client.labels.create(name=str(uuid4()), color="#FF0000")
+        b = client.labels.create(name=str(uuid4()), color="#FF0000")
+        created = client.statuses.set(
+            sy.Status(variant=sy.status.VARIANT_INFO, message="Labeled", labels=[a.key])
+        )
+        client.statuses.edit_labels(created.key, added=[b.key])
+        labels = client.statuses.retrieve(key=created.key).labels
+        assert set(labels) == {a.key, b.key}
+
+    def test_edit_labels_remove(self, client: sy.Synnax) -> None:
+        """Should remove labels and keep the others."""
+        a = client.labels.create(name=str(uuid4()), color="#FF0000")
+        b = client.labels.create(name=str(uuid4()), color="#FF0000")
+        created = client.statuses.set(
+            sy.Status(
+                variant=sy.status.VARIANT_INFO, message="Labeled", labels=[a.key, b.key]
+            )
+        )
+        client.statuses.edit_labels(created.key, removed=[a.key])
+        assert client.statuses.retrieve(key=created.key).labels == [b.key]
+
+    def test_edit_labels_add_and_remove(self, client: sy.Synnax) -> None:
+        """Should add and remove labels in one edit."""
+        a = client.labels.create(name=str(uuid4()), color="#FF0000")
+        b = client.labels.create(name=str(uuid4()), color="#FF0000")
+        created = client.statuses.set(
+            sy.Status(variant=sy.status.VARIANT_INFO, message="Labeled", labels=[a.key])
+        )
+        client.statuses.edit_labels(created.key, added=[b.key], removed=[a.key])
+        assert client.statuses.retrieve(key=created.key).labels == [b.key]
+
+    def test_edit_labels_empty(self, client: sy.Synnax) -> None:
+        """Should send nothing for an empty edit."""
+        client.statuses.edit_labels(str(uuid4()))
+
+    def test_dispatch_unpatched_path(self, client: sy.Synnax) -> None:
+        """Should reject a set on a field that a dispatch cannot change."""
+        created = client.statuses.set(
+            sy.Status(variant=sy.status.VARIANT_INFO, message="Kept")
+        )
+        with pytest.raises(sy.ValidationError):
+            client.statuses.dispatch(
+                created.key,
+                sy.status.set(sy.status.SetPayload(path=["message"], value="New")),
+            )
 
     def test_retrieve_multiple_by_keys(self, client: sy.Synnax) -> None:
         """Should retrieve multiple statuses by keys."""
@@ -293,7 +353,7 @@ class TestStatusClient:
                 sy.Status(variant=sy.status.VARIANT_INFO, message="Unlabeled"),
             ]
         )
-        client.labels.label(sy.status.resource_id(created[0].key), lbl.key)
+        client.statuses.edit_labels(created[0].key, added=[lbl.key])
         res = client.statuses.retrieve(labels=lbl.key)
         assert [s.key for s in res] == [created[0].key]
 
@@ -325,12 +385,12 @@ class TestStatusClient:
     def test_one_with_limit(self, client: sy.Synnax) -> None:
         """Should reject one beside a limit, since a page could hide a match."""
         with pytest.raises(sy.ValidationError, match="cannot set a limit"):
-            client.statuses.retrieve(key="a", limit=1)  # type: ignore[call-overload]
+            untyped(client.statuses.retrieve)(key="a", limit=1)
 
     def test_none_field(self, client: sy.Synnax) -> None:
         """Should reject a field set to None, since it would select every status."""
         with pytest.raises(sy.ValidationError, match="variant is None"):
-            client.statuses.retrieve(variant=None)  # type: ignore[call-overload]
+            untyped(client.statuses.retrieve)(variant=None)
 
     def test_retrieve_with_no_matching_variants(self, client: sy.Synnax) -> None:
         """Should return empty when no statuses match the variant filter."""

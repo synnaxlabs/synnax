@@ -55,12 +55,44 @@ public:
     }
 };
 
+/// @brief it should give a connection that names no read node timeout one of 20 s.
+TEST(ConfigTest, testReadNodeTimeoutDefault) {
+    x::json::Parser parser(x::json::json{{"endpoint", "opc.tcp://localhost:4840"}});
+    const Config cfg(parser);
+    ASSERT_NIL(parser.error());
+    EXPECT_EQ(cfg.read_node_timeout, 20 * x::telem::SECOND);
+}
+
+/// @brief it should read the read node timeout of a connection in nanoseconds.
+TEST(ConfigTest, testReadNodeTimeout) {
+    x::json::Parser parser(
+        x::json::json{
+            {"endpoint", "opc.tcp://localhost:4840"},
+            {"read_node_timeout", "45000000000"},
+        }
+    );
+    const Config cfg(parser);
+    ASSERT_NIL(parser.error());
+    EXPECT_EQ(cfg.read_node_timeout, 45 * x::telem::SECOND);
+}
+
+/// @brief it should refuse a read node timeout that is not positive.
+TEST(ConfigTest, testReadNodeTimeoutNotPositive) {
+    x::json::Parser parser(
+        x::json::json{
+            {"endpoint", "opc.tcp://localhost:4840"},
+            {"read_node_timeout", 0},
+        }
+    );
+    const Config cfg(parser);
+    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
+}
+
 /// @brief it should establish basic connection and read node value.
 TEST(ConnectionTest, testBasicConn) {
-    UA_Variant float_val;
-    UA_Variant_init(&float_val);
+    types::Variant float_val;
     UA_Float float_data = 5.0f;
-    UA_Variant_setScalarCopy(&float_val, &float_data, &UA_TYPES[UA_TYPES_FLOAT]);
+    UA_Variant_setScalarCopy(float_val.ptr(), &float_data, &UA_TYPES[UA_TYPES_FLOAT]);
 
     testutil::TestNode
         node(1, "test", &UA_TYPES[UA_TYPES_FLOAT], float_val, "Test Float Node");
@@ -86,8 +118,6 @@ TEST(ConnectionTest, testBasicConn) {
     ASSERT_EQ(ser.at<float>(0), 5.0f);
 
     server.stop();
-
-    UA_Variant_clear(&float_val);
 }
 
 /// @brief it should log open62541 messages with their UA_String arguments formatted.
@@ -454,20 +484,18 @@ TEST(ConnectionTest, CustomSessionAndChannelTimeouts) {
     server.stop();
 }
 
-/// @brief it should read the configured certificate files instead of the Driver
-/// certificate, and report a file that is missing.
-TEST(ConnectionTest, resolveSecurityMissingFiles) {
+/// @brief it should refuse a client certificate that read_certificates did not read,
+/// instead of presenting the Driver certificate.
+TEST(ConnectionTest, resolveSecurityUnreadClientCertificate) {
     const auto store = testutil::create_store();
     Config cfg;
     cfg.endpoint = "opc.tcp://localhost:4848";
     cfg.security_mode = "Sign";
     cfg.security_policy = "Basic256";
-    cfg.client_cert = "/nonexistent/cert.pem";
-    cfg.client_private_key = "/nonexistent/key.pem";
-    ASSERT_OCCURRED_AS_P(
-        resolve_security(cfg, *store),
-        opcua::errors::CLIENT_CERTIFICATE_INVALID
-    );
+    cfg.client_certificate_item = x::uuid::create();
+    const auto err = resolve_security(cfg, *store).second;
+    ASSERT_MATCHES(err, opcua::errors::CLIENT_CERTIFICATE_INVALID);
+    ASSERT_EQ(err.data(), "The Driver did not read the client certificate.");
 }
 
 /// @brief it should leave the identity empty for an unsecured connection without
@@ -493,5 +521,90 @@ TEST(ConnectionTest, securedWithoutIdentity) {
         connect(cfg, {}, "test"),
         opcua::errors::ENCRYPTION_CONFIG_FAILED
     );
+}
+
+/// @brief it should parse the password as the key of the secret that holds it.
+TEST(ConnectionTest, parsesPasswordSecret) {
+    const auto key = x::uuid::create();
+    auto p = x::json::Parser(
+        x::json::json{
+            {"endpoint", "opc.tcp://localhost:4848"},
+            {"password", key.to_string()}
+        }
+    );
+    const Config cfg(p);
+    ASSERT_NIL(p.error());
+    ASSERT_EQ(cfg.password_secret, key);
+    ASSERT_TRUE(cfg.password.empty());
+}
+
+/// @brief it should parse an empty password as no secret.
+TEST(ConnectionTest, parsesEmptyPassword) {
+    auto p = x::json::Parser(
+        x::json::json{{"endpoint", "opc.tcp://localhost:4848"}, {"password", ""}}
+    );
+    const Config cfg(p);
+    ASSERT_NIL(p.error());
+    ASSERT_TRUE(cfg.password_secret.is_nil());
+}
+
+/// @brief it should refuse a password that is not the key of a secret.
+TEST(ConnectionTest, refusesPlainPassword) {
+    auto p = x::json::Parser(
+        x::json::json{{"endpoint", "opc.tcp://localhost:4848"}, {"password", "hunter2"}}
+    );
+    const Config cfg(p);
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    const auto errs = p.error_json()["errors"];
+    ASSERT_EQ(errs.size(), 1);
+    EXPECT_EQ(errs[0]["path"], "password");
+    EXPECT_EQ(errs[0]["message"], "must be the key of a secret");
+}
+
+/// @brief it should parse the client and server certificates as the keys of items, and
+/// an empty client certificate as the Driver certificate.
+TEST(ConnectionTest, parsesCertificateItems) {
+    const auto server = x::uuid::create();
+    auto p = x::json::Parser(
+        x::json::json{
+            {"endpoint", "opc.tcp://localhost:4848"},
+            {"client_certificate", ""},
+            {"server_certificate", server.to_string()}
+        }
+    );
+    const Config cfg(p);
+    ASSERT_NIL(p.error());
+    ASSERT_FALSE(cfg.uses_client_certificate());
+    ASSERT_EQ(cfg.server_certificate_item, server);
+    ASSERT_FALSE(cfg.server_certificate.has_value());
+}
+
+/// @brief it should present the client certificate that a connection names only when
+/// the connection is secured, since an unsecured connection presents none.
+TEST(ConnectionTest, usesClientCertificateOnlyWhenSecured) {
+    Config cfg;
+    cfg.endpoint = "opc.tcp://localhost:4848";
+    cfg.client_certificate_item = x::uuid::create();
+    ASSERT_FALSE(cfg.uses_client_certificate());
+    cfg.security_mode = "Sign";
+    cfg.security_policy = "Basic256Sha256";
+    ASSERT_TRUE(cfg.uses_client_certificate());
+}
+
+/// @brief it should refuse a certificate field that is not the key of a certificate,
+/// such as a path from an earlier release.
+TEST(ConnectionTest, refusesCertificatePath) {
+    auto p = x::json::Parser(
+        x::json::json{
+            {"endpoint", "opc.tcp://localhost:4848"},
+            {"client_certificate", "/pki/own/certs/client.der"}
+        }
+    );
+    const Config cfg(p);
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    const auto errs = p.error_json()["errors"];
+    ASSERT_EQ(errs.size(), 1);
+    EXPECT_EQ(errs[0]["path"], "client_certificate");
+    EXPECT_EQ(errs[0]["message"], "must be the key of a certificate");
 }
 }

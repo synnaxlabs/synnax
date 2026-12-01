@@ -15,7 +15,7 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Channel } from "@synnaxlabs/pluto";
 import { type deep, type optional, primitive } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
 import {
@@ -45,18 +45,14 @@ export interface ChannelNameProps extends optional.Optional<
   suffix?: string;
   /**
    * Holds the name deploying the task gives the channel, shown until the channel
-   * resolves. Required while the channel is 0, unless the channel is picked.
+   * resolves. Without it, a channel of 0 shows the default name, read only. One of the
+   * two is required while the channel is 0.
    */
   namePath?: deep.Target<string | undefined>;
   /** Leads the name. A new or missing channel shows its state icon in its place. */
   icon?: ReactElement;
   /** Deploying the task does not create the channel, because it is disabled. */
   skipped?: boolean;
-  /**
-   * The form picks an existing channel, so deploying the task never creates one, and
-   * the name is read only.
-   */
-  picked?: boolean;
 }
 
 const NO_CHANNEL = "No channel";
@@ -67,7 +63,7 @@ export const withSuffix = (name: string, suffix: string): string =>
 
 interface NameProps extends Omit<
   ChannelNameProps,
-  "channel" | "defaultName" | "suffix" | "namePath" | "icon" | "skipped" | "picked"
+  "channel" | "defaultName" | "suffix" | "namePath" | "icon" | "skipped"
 > {
   name: string;
   /** Takes a rename. Without it, the name is read only. */
@@ -144,7 +140,7 @@ const lead = (icon: ReactElement | undefined, name: Anchor): Anchor =>
     </Flex.Box>
   );
 
-interface ResolvedProps extends Omit<ChannelNameProps, "skipped" | "picked"> {
+interface ResolvedProps extends Omit<ChannelNameProps, "skipped"> {
   deploy: Deploy;
 }
 
@@ -161,10 +157,9 @@ const Resolved = ({
   const { update } = Channel.useRename();
   const result = Channel.useResultName({ key: channel });
   if (result.variant === "success") {
-    const handleRename =
-      deploy === "never" || !canRename
-        ? undefined
-        : (name: string) => update({ key: channel, name });
+    const handleRename = canRename
+      ? (name: string) => update({ key: channel, name })
+      : undefined;
     return lead(icon, <Name {...rest} name={result.data} onRename={handleRename} />);
   }
   const unresolved = { ...rest, namePath, defaultName, suffix };
@@ -175,14 +170,7 @@ const Resolved = ({
         message={STATE_MESSAGES.missing}
         description={MISSING_DESCRIPTIONS[deploy]}
       >
-        {lead(
-          <StateIcon state="missing" />,
-          <Unresolved
-            {...unresolved}
-            defaultName={deploy === "never" ? STATE_MESSAGES.missing : defaultName}
-            color={8}
-          />,
-        )}
+        {lead(<StateIcon state="missing" />, <Unresolved {...unresolved} color={8} />)}
       </Message>
     );
   if (result.variant !== "error")
@@ -217,28 +205,30 @@ const Unbound = ({ namePath, defaultName, icon, skipped, ...rest }: UnboundProps
         {lead(icon, <Stored {...rest} namePath={namePath} color={8} />)}
       </Message>
     );
-  const name = <Stored {...rest} namePath={namePath} defaultName={defaultName} />;
-  if (skipped)
-    return (
-      <Message
-        variant="info"
-        message="Skipped channel"
-        description={SKIPPED_DESCRIPTION}
-      >
-        {lead(icon, name)}
-      </Message>
-    );
   return (
-    <Message variant="info" message={STATE_MESSAGES.new} description={NEW_DESCRIPTION}>
-      {lead(<StateIcon state="new" />, name)}
-    </Message>
+    <Pending icon={icon} skipped={skipped}>
+      <Stored {...rest} namePath={namePath} defaultName={defaultName} />
+    </Pending>
   );
 };
 
-const deployOf = (skipped: boolean, picked: boolean): Deploy => {
-  if (picked) return "never";
-  return skipped ? "skips" : "creates";
-};
+interface PendingProps {
+  icon?: ReactElement;
+  skipped: boolean;
+  children: Anchor;
+}
+
+/** Marks the name of a channel that deploying creates, or skips. */
+const Pending = ({ icon, skipped, children }: PendingProps) =>
+  skipped ? (
+    <Message variant="info" message="Skipped channel" description={SKIPPED_DESCRIPTION}>
+      {lead(icon, children)}
+    </Message>
+  ) : (
+    <Message variant="info" message={STATE_MESSAGES.new} description={NEW_DESCRIPTION}>
+      {lead(<StateIcon state="new" />, children)}
+    </Message>
+  );
 
 export const ChannelName = ({
   channel,
@@ -247,13 +237,20 @@ export const ChannelName = ({
   suffix,
   icon,
   skipped = false,
-  picked = false,
   ...rest
 }: ChannelNameProps): ReactElement => {
   const named = { ...rest, namePath, defaultName, suffix, icon };
   if (channel !== 0)
-    return <Resolved {...named} channel={channel} deploy={deployOf(skipped, picked)} />;
-  if (picked) return lead(icon, <Name {...rest} name={NO_CHANNEL} color={8} />);
-  if (namePath == null) throw new Error("ChannelName needs a namePath for channel 0");
-  return <Unbound {...named} namePath={namePath} skipped={skipped} />;
+    return (
+      <Resolved {...named} channel={channel} deploy={skipped ? "skips" : "creates"} />
+    );
+  if (namePath != null)
+    return <Unbound {...named} namePath={namePath} skipped={skipped} />;
+  if (defaultName == null)
+    throw new Error("ChannelName needs a namePath or a defaultName for channel 0");
+  return (
+    <Pending icon={icon} skipped={skipped}>
+      <Name {...rest} name={defaultName} />
+    </Pending>
+  );
 };

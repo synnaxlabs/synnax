@@ -218,11 +218,16 @@ public:
                         err,
                         "WASM execution failed in node " + this->ir.key +
                             " at sample " + std::to_string(i) + "/" +
-                            std::to_string(max_length) + ": " + err.data
+                            std::to_string(max_length) + ": " + err.data()
                     )
                 );
+                // A trap drops the cycle, so output never depends on where it landed.
+                for (auto &offset: this->offsets)
+                    offset = 0;
+                for (auto &strings: string_results)
+                    strings.clear();
                 trapped = true;
-                continue;
+                break;
             }
 
             x::telem::TimeStamp ts{};

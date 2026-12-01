@@ -1,0 +1,65 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
+
+cc_library(
+    name = "device",
+    srcs = ["device.cpp"],
+    hdrs = [
+        "actions.gen.h",
+        "device.h",
+        "json.gen.h",
+        "proto.gen.h",
+        "types.gen.h",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//client/cpp/channel",
+        "//client/cpp/errors",
+        "//client/cpp/rack:key",
+        "//client/cpp/resource",
+        "//client/cpp/status",
+        "//core/pkg/api/labjack/device:device_grpc",
+        "//core/pkg/service/labjack/device:device_grpc",
+        "//core/pkg/transport/grpc:api_grpc",
+        "//freighter/cpp:freighter",
+        "//x/cpp/errors",
+        "//x/cpp/filter",
+        "//x/cpp/json",
+        "//x/cpp/mem",
+        "//x/cpp/patch",
+        "//x/cpp/pb",
+        "//x/cpp/uuid",
+    ],
+)
+
+cc_test(
+    name = "device_test",
+    srcs = ["device_test.cpp"],
+    deps = [
+        ":device",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "client_test",
+    srcs = ["client_test.cpp"],
+    tags = ["requires-core"],
+    deps = [
+        ":device",
+        "//client/cpp:synnax",
+        "//client/cpp/testutil",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)

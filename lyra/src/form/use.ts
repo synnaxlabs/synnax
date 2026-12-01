@@ -7,24 +7,24 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { deep, type destructor, errors } from "@synnaxlabs/x";
+import { deep, type destructor, errors, map } from "@synnaxlabs/x";
 import { useLayoutEffect, useRef } from "react";
-import { type z } from "zod";
+import type { z } from "zod";
 
-import {
-  type BindFunc,
-  type ContextValue,
-  type GetFunc,
-  type InsertFunc,
-  type Listener,
-  type Mode,
-  type MoveFunc,
-  type RemoveFunc,
-  type SetFunc,
+import type {
+  BindFunc,
+  ContextValue,
+  GetFunc,
+  InsertFunc,
+  Listener,
+  Mode,
+  MoveFunc,
+  RemoveFunc,
+  SetFunc,
 } from "@/form/Context";
 import { type GetOptions, State } from "@/form/state";
 import { createLocalStore, type Store } from "@/form/store";
-import { useInitializerRef, useSyncedRef } from "@/hooks/ref";
+import { useInitializerRef, useSyncedRef } from "@/hooks";
 import { Status } from "@/status";
 
 export interface OnChangeParams<Z extends z.ZodType> {
@@ -78,11 +78,7 @@ export interface UseReturn<Z extends z.ZodType> extends ContextValue<Z> {}
 export const use = <Z extends z.ZodType>(params: UseParams<Z>): UseReturn<Z> => {
   const { schema, mode = "normal", onChange, onHasTouched, store } = params;
   const ref = useInitializerRef<State<Z>>(
-    () =>
-      new State<Z>(
-        params.store !== undefined ? params.store : createLocalStore(params.values),
-        schema,
-      ),
+    () => new State<Z>(params.store ?? createLocalStore(params.values), schema),
   );
   const onChangeRef = useSyncedRef(onChange);
   const handleError = Status.useErrorHandler();
@@ -116,7 +112,7 @@ export const use = <Z extends z.ZodType>(params: UseParams<Z>): UseReturn<Z> => 
   const commit = (path: string, write: () => void, silent = false) => {
     const change = {
       path,
-      prev: deep.get(ref.current.values, path, { optional: true }),
+      prev: deep.get(ref.current.values, path),
       silent,
     };
     const pending = batchRef.current;
@@ -228,18 +224,48 @@ export const use = <Z extends z.ZodType>(params: UseParams<Z>): UseReturn<Z> => 
     if (hasTouched !== prevHasTouched) onHasTouchedRef.current?.(hasTouched);
   };
 
+  const clearStatus: ContextValue["clearStatus"] = (path) => {
+    ref.current.clearStatus(String(path));
+    ref.current.notify();
+  };
+
   const clearStatuses = () => {
     ref.current.clearStatus();
     ref.current.notify();
   };
 
-  const focusHandlersRef = useInitializerRef(() => new Map<string, () => void>());
+  const focusHandlersRef = useInitializerRef(
+    () => new Map<string, (path: string) => void>(),
+  );
+  const statusDisplaysRef = useInitializerRef(() => new Map<string, number>());
 
-  const focus: ContextValue["focus"] = (target) => {
+  const focus: ContextValue["focus"] = (target, opts) => {
     const path = String(target);
-    const handler = focusHandlersRef.current.get(path);
-    if (handler == null) throw new Error(`Field ${path} does not take focus`);
-    handler();
+    const handlers = focusHandlersRef.current;
+    const parts = path.split(".");
+    for (let n = parts.length; n > 0; n--) {
+      const handler = handlers.get(parts.slice(0, n).join("."));
+      if (handler != null) {
+        handler(path);
+        return true;
+      }
+      // A status display shows only the status at its own path.
+      if (n === parts.length && statusDisplaysRef.current.has(path)) return true;
+      if (opts?.exact === true) break;
+    }
+    if (opts?.optional === true) return false;
+    throw new Error(`Field ${path} does not take focus`);
+  };
+
+  const addStatusDisplay: ContextValue["addStatusDisplay"] = (target) => {
+    const path = String(target);
+    const displays = statusDisplaysRef.current;
+    map.increment(displays, path);
+    return () => {
+      const count = (displays.get(path) ?? 1) - 1;
+      if (count === 0) displays.delete(path);
+      else displays.set(path, count);
+    };
   };
 
   const addFocusHandler: ContextValue["addFocusHandler"] = (target, handler) => {
@@ -285,10 +311,12 @@ export const use = <Z extends z.ZodType>(params: UseParams<Z>): UseReturn<Z> => 
     move,
     batch,
     setStatus,
+    clearStatus,
     clearStatuses,
     addCheck,
     focus,
     addFocusHandler,
+    addStatusDisplay,
     reset,
     setCurrentStateAsInitialValues,
     getStatuses: () => ref.current.getStatuses(),

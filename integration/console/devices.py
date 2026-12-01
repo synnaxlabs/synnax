@@ -15,13 +15,12 @@ from playwright.sync_api import Locator
 import synnax as sy
 from console.base import ResourceClient
 from console.layout import LayoutClient
-from console.notifications import NotificationsClient
+from console.notifications import click_past
 
 
 def fill_configure(
     modal: Locator,
     *,
-    notifications: NotificationsClient,
     name: str,
     identifier: str,
     action: str = "Save",
@@ -29,7 +28,6 @@ def fill_configure(
     """Fill the open configure form of a device and submit it.
 
     :param modal: The modal that shows the form.
-    :param notifications: The notifications of the page that shows the modal.
     :param name: Name of the device.
     :param identifier: Prefix for the channels of the device.
     :param action: The submit button, "Save" or "Save and create read task".
@@ -37,7 +35,7 @@ def fill_configure(
     # A required field's label ends in an asterisk.
     modal.get_by_label(re.compile(r"^Name\b")).fill(name)
     modal.get_by_label(re.compile(r"^Identifier\b")).fill(identifier)
-    notifications.clear_and_click(modal.get_by_role("button", name=action, exact=True))
+    click_past(modal.get_by_role("button", name=action, exact=True))
 
 
 class DevicesClient(ResourceClient):
@@ -200,12 +198,13 @@ class DevicesClient(ResourceClient):
         self.show_toolbar()
         self.tree.wait_for_removal(self.DEVICE_PREFIX, name, exact=False)
 
-    # Map CSS color variables to status variants.
+    # The theme color of each status variant, as in lyra/src/status/colors.ts.
     _COLOR_TO_VARIANT: ClassVar[dict[str, sy.status.Variant]] = {
         "--pluto-primary-z": "success",
-        "--pluto-gray-l8": "disabled",
+        "--pluto-text-disabled": "disabled",
         "--pluto-warning-m1": "warning",
-        "--pluto-error-m1": "error",
+        "--pluto-error-z": "error",
+        "--pluto-text-color": "info",
     }
 
     def get_status(self, name: str) -> sy.Status:
@@ -221,7 +220,7 @@ class DevicesClient(ResourceClient):
         is_device = item is not None
         if is_device:
             item = self.get(name)
-            status_icon = item.locator("svg.pluto-device__status-indicator").first
+            status_icon = item.locator("svg.pluto-status__indicator").first
         else:
             item = self._get_item(self.RACK_PREFIX, name)
             status_icon = item.locator("svg.pluto-rack__heartbeat")
@@ -234,11 +233,19 @@ class DevicesClient(ResourceClient):
         message = tooltip.inner_text().strip()
         variant: sy.status.Variant = "disabled"
         if is_device:
-            color_attr = status_icon.get_attribute("color") or ""
-            for css_var, v in self._COLOR_TO_VARIANT.items():
-                if css_var in color_attr:
-                    variant = v
-                    break
+            # Loading shows as an icon. Other variants set their color in the style.
+            # One read takes both from the same element, as the icon can re-render.
+            style, loading = status_icon.evaluate(
+                "(e) => [e.getAttribute('style') ?? '', "
+                "e.querySelector('.lyra-loading__orbit') != null]"
+            )
+            matched = [v for c, v in self._COLOR_TO_VARIANT.items() if c in style]
+            if loading:
+                variant = "loading"
+            elif len(matched) == 1:
+                variant = matched[0]
+            else:
+                raise AssertionError(f"No status color in the style of {name}: {style}")
         else:
             class_attr = status_icon.get_attribute("class") or ""
             if "pluto-rack__heartbeat--beat" in class_attr:
@@ -379,7 +386,6 @@ class DevicesClient(ResourceClient):
         self.modal.wait_for(state="visible", timeout=5000)
         fill_configure(
             self.modal,
-            notifications=self.layout.notifications,
             name=device_name,
             identifier=identifier,
         )
@@ -415,17 +421,13 @@ class DevicesClient(ResourceClient):
         self.modal.get_by_label("Name", exact=True).fill(name)
         self.modal.get_by_label(re.compile(r"^Host\b")).fill(host)
         self.modal.get_by_label(re.compile(r"^Port\b")).fill(str(port))
-        self.layout.notifications.clear_and_click(
-            self.modal.get_by_role("button", name="Connect", exact=True)
-        )
+        click_past(self.modal.get_by_role("button", name="Connect", exact=True))
 
     def fill_connect_serial(self, *, name: str, serial_port: str) -> None:
         """Fill the open connect form of a serial device and click Connect."""
         self.modal.get_by_label("Name", exact=True).fill(name)
         self.modal.get_by_label(re.compile(r"^Serial port\b")).fill(serial_port)
-        self.layout.notifications.clear_and_click(
-            self.modal.get_by_role("button", name="Connect", exact=True)
-        )
+        click_past(self.modal.get_by_role("button", name="Connect", exact=True))
 
     def found(self, name: str) -> Locator:
         """The item of a device in the open find view."""
@@ -441,12 +443,9 @@ class DevicesClient(ResourceClient):
         :param identifier: Prefix for the channels of the device.
         :param action: The submit button, "Save" or "Save and create read task".
         """
-        self.layout.notifications.clear_and_click(
-            self.found(name).get_by_role("button", name="Configure", exact=True)
-        )
+        click_past(self.found(name).get_by_role("button", name="Configure", exact=True))
         fill_configure(
             self.modal,
-            notifications=self.layout.notifications,
             name=device_name,
             identifier=identifier,
             action=action,

@@ -8,13 +8,26 @@
 // included in the file licenses/APL.txt.
 
 // Command exports prints the exported Go identifiers that no other package uses and
-// exits with status 1 when it finds any.
+// exits with status 1 when it finds any. With -base, it prints only the findings that
+// the same module directories under the base checkout lack, and every finding of the
+// modules and usages that the -gates file lists. -workspace adds modules that the
+// checked modules depend on, without checking them.
 //
-//	go run ./cmd/exports [-goos linux,windows] <module dir>...
+//	go run ./cmd/exports [-goos linux] [-base dir] [-gates file] [-workspace a,b] \
+//	  <module dir>...
+//
+// The gates file holds {"gated": [{"module": "core", "usage": "unused"}, ...]}, where
+// usage is "unused" or "tests-only". Its "pending" list holds identifiers whose first
+// caller is in an open pull request: {"module", "package", "receiver" (for a method),
+// "name", "caller" (the pull request URL)}. With -base, the command drops their
+// findings and fails on an entry of a checked module that matches no finding, so delete
+// the entry when its caller lands. The nightly "Check - Go exports" workflow passes
+// neither -base nor -gates, so it still reports each pending identifier.
 package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -28,14 +41,46 @@ func main() {
 	goos := flag.String(
 		"goos", "darwin,linux,windows", "comma-separated GOOS values to load",
 	)
+	base := flag.String(
+		"base", "", "checkout to compare with; print only the findings it lacks",
+	)
+	gates := flag.String("gates", "", "JSON file of the gated modules and usages")
+	workspace := flag.String(
+		"workspace", "", "comma-separated modules to add to the workspace",
+	)
 	flag.Parse()
-	findings, err := exports.Check(context.Background(), exports.Config{
+	cfg := exports.Config{
 		Modules: flag.Args(),
 		GOOS:    strings.Split(*goos, ","),
-	})
+		Base:    *base,
+	}
+	if *workspace != "" {
+		cfg.Workspace = strings.Split(*workspace, ",")
+	}
+	if *gates != "" {
+		data, err := os.ReadFile(*gates)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+		var file struct {
+			Gated   []exports.Gate
+			Pending []exports.Pending
+		}
+		if err := json.Unmarshal(data, &file); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+		cfg.Gated, cfg.Pending = file.Gated, file.Pending
+	}
+	findings, err := exports.Check(context.Background(), cfg)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
+	}
+	summary := "%d exported identifiers no other package uses\n"
+	if *base != "" {
+		summary = "%d new or gated exported identifiers no other package uses\n"
 	}
 	wd, err := os.Getwd()
 	if err != nil {
@@ -49,11 +94,7 @@ func main() {
 		fmt.Println(f)
 	}
 	if len(findings) > 0 {
-		fmt.Fprintf(
-			os.Stderr,
-			"%d exported identifiers no other package uses\n",
-			len(findings),
-		)
+		fmt.Fprintf(os.Stderr, summary, len(findings))
 		os.Exit(1)
 	}
 }

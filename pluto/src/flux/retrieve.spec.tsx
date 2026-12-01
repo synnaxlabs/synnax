@@ -17,9 +17,9 @@ import {
 import {
   createSeverableProxy,
   createTestClient,
-  TEST_CLIENT_PARAMS,
+  testClientParams,
 } from "@synnaxlabs/client/testutil";
-import { color, id, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { array, color, id, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import {
   act,
   cleanup,
@@ -44,8 +44,7 @@ import { Status } from "@/status";
 import { status } from "@/status/aether";
 import { Synnax } from "@/synnax";
 import { synnax } from "@/synnax/aether";
-import { createAetherProvider } from "@/testutil/Aether";
-import { createSynnaxWrapper } from "@/testutil/Synnax";
+import { createAetherProvider, createSynnaxWrapper } from "@/testutil";
 
 const client = createTestClient();
 const Wrapper = createSynnaxWrapper({ client });
@@ -66,7 +65,7 @@ const createLiveWrapper = (port: number): FC<PropsWithChildren> => {
     ...status.REGISTRY,
   });
   const connParams = {
-    ...TEST_CLIENT_PARAMS,
+    ...testClientParams(),
     // The proxy listens on this machine, even when the Core runs on another.
     host: "localhost",
     port,
@@ -556,9 +555,6 @@ describe("use", () => {
   });
 
   describe("equal", () => {
-    const sameNumbers = (a: number[], b: number[]): boolean =>
-      a.length === b.length && a.every((v, i) => v === b[i]);
-
     interface Harness {
       utils: ReturnType<typeof render>;
       seen: number[][];
@@ -579,7 +575,7 @@ describe("use", () => {
           return () => {};
         },
         getCached: () => [...source],
-        equal: sameNumbers,
+        equal: array.equal,
       });
 
       const seen: number[][] = [];
@@ -627,23 +623,23 @@ describe("use", () => {
 
     it("hands back the previous answer when the next one compares equal", async () => {
       const { utils, seen, push } = await renderProjection("equal-hold");
-      const before = seen[seen.length - 1];
+      const before = seen.at(-1);
       const renders = seen.length;
 
       await push([1, 2]);
 
       expect(utils.queryByTestId("error")).toBeNull();
       expect(seen.length).toEqual(renders);
-      expect(seen[seen.length - 1]).toBe(before);
+      expect(seen.at(-1)).toBe(before);
     });
 
     it("hands back the next answer when it compares unequal", async () => {
       const { utils, seen, push } = await renderProjection("equal-change");
-      const before = seen[seen.length - 1];
+      const before = seen.at(-1);
 
       await push([1, 2, 3]);
 
-      expect(seen[seen.length - 1]).not.toBe(before);
+      expect(seen.at(-1)).not.toBe(before);
       expect(utils.queryByTestId("value")?.textContent).toEqual("1,2,3");
     });
 
@@ -654,7 +650,7 @@ describe("use", () => {
         retrieve: async () => [1, 2],
         onChange: () => () => {},
         getCached: () => tombstone,
-        equal: sameNumbers,
+        equal: array.equal,
       });
 
       const Display = (): ReactElement => {
@@ -697,7 +693,7 @@ describe("use", () => {
           return () => {};
         },
         getCached: () => cached,
-        equal: sameNumbers,
+        equal: array.equal,
       });
 
       const Display = (): ReactElement => {
@@ -756,7 +752,7 @@ describe("use", () => {
       });
 
       expect(utils.queryByTestId("value")?.textContent).toEqual("4,5");
-      expect(seen[seen.length - 1]).toBe(cached);
+      expect(seen.at(-1)).toBe(cached);
     });
 
     it("settles a composed answer when no comparator is given", async () => {
@@ -788,7 +784,7 @@ describe("use", () => {
 
       expect(utils.queryByTestId("value")?.textContent).toEqual("4,5");
       expect(seen.length).toBeLessThan(10);
-      expect(seen[seen.length - 1]).toBe(seen[0]);
+      expect(seen.at(-1)).toBe(seen[0]);
     });
   });
 
@@ -840,7 +836,7 @@ describe("use", () => {
     };
 
     it("resolves once a retry reaches the Core", async () => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       try {
         const { utils, retrieve } = await renderUnreachable("retry-reached", 2);
         expect(utils.queryByText("waiting")).toBeTruthy();
@@ -857,7 +853,7 @@ describe("use", () => {
     });
 
     it("settles the failure once the attempts run out", async () => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       try {
         const { utils, retrieve } = await renderUnreachable("retry-exhausted", 10);
 
@@ -964,7 +960,7 @@ describe("use", () => {
     });
 
     it("rejects with the not-found error after the wait expires, without refetching", async () => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       try {
         const { utils, retrieve } = await renderNotFound("nf-timeout");
         expect(utils.queryByText("waiting")).toBeTruthy();
@@ -1016,7 +1012,7 @@ describe("use", () => {
         );
       };
       let utils!: ReturnType<typeof render>;
-      vi.useFakeTimers();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       try {
         await act(async () => {
           utils = render(
@@ -1051,7 +1047,7 @@ describe("use", () => {
     });
 
     it("stays on the settled not-found when the boundary resets without invalidating", async () => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       let utils!: ReturnType<typeof render>;
       let retrieve!: ReturnType<typeof vi.fn>;
       try {
@@ -1227,8 +1223,8 @@ describe("use", () => {
     let mounted: ReturnType<typeof render> | undefined;
     try {
       const [first, second] = await client.labels.create([
-        { name: `first-${id.create()}`, color: "#000000" },
-        { name: `second-${id.create()}`, color: "#000000" },
+        { name: `first-${id.create()}`, color: { type: "fixed", value: "#000000" } },
+        { name: `second-${id.create()}`, color: { type: "fixed", value: "#000000" } },
       ]);
       const { use } = Flux.createRetrieve<{ key: string }, string>({
         name: "Label",
@@ -1395,7 +1391,7 @@ describe("useTombstone", () => {
   it("reads a deletion as a value and clears it once the record returns", async () => {
     const lbl = await client.labels.create({
       name: "Tombstone Label",
-      color: color.construct("#000000"),
+      color: { type: "fixed", value: color.construct("#000000") },
     });
     let cached: query.Cached<label.Label> | undefined = lbl;
     let handler: query.ChangeHandler<label.Label> | null = null;
@@ -1563,10 +1559,7 @@ describe("createSelector", () => {
 
   it("keeps the previous identity when the selected slice is equal", () => {
     const harness = createHarness({ name: "same", value: 1 });
-    const useNames = harness.createSelector(
-      (data) => [data.name],
-      (a, b) => a.length === b.length && a.every((v, i) => v === b[i]),
-    );
+    const useNames = harness.createSelector((data) => [data.name], array.equal);
     const { result } = renderHook(() => useNames({ key: "a" }), { wrapper: Wrapper });
     const first = result.current;
     act(() => harness.set({ name: "same", value: 2 }));
@@ -1635,6 +1628,34 @@ describe("createSelector", () => {
     expect(result.current).toEqual("alpha");
     rerender({ index: 1 });
     expect(result.current).toEqual("beta");
+  });
+
+  it("passes the connected client to the projection", () => {
+    const harness = createHarness({ name: "cached", value: 1 });
+    const useName = harness.createSelector((data, _, c) =>
+      c === client ? data.name : "other client",
+    );
+    const { result } = renderHook(() => useName({ key: "a" }), { wrapper: Wrapper });
+    expect(result.current).toEqual("cached");
+  });
+
+  it("projects again for a new client on the same answer", () => {
+    const harness = createHarness({ name: "cached", value: 1 });
+    const useOwner = harness.createSelector((_, __, c) =>
+      c === client ? "first" : "second",
+    );
+    let current = client;
+    const { result, rerender } = renderHook(() => useOwner({ key: "a" }), {
+      wrapper: ({ children }) => (
+        <Wrapper>
+          <Synnax.TestProvider client={current}>{children}</Synnax.TestProvider>
+        </Wrapper>
+      ),
+    });
+    expect(result.current).toEqual("first");
+    current = createTestClient();
+    rerender();
+    expect(result.current).toEqual("second");
   });
 
   it("refuses to mint when the definition has no cache read", () => {
@@ -1776,11 +1797,20 @@ describe("createResultSelector", () => {
     expect(result.current).toBe(first);
   });
 
+  it("passes the connected client to the projection", () => {
+    const harness = createHarness({ name: "cached", value: 1 });
+    const useName = harness.createResultSelector((data, _, c) =>
+      c === client ? data.name : "other client",
+    );
+    const { result } = renderHook(() => useName({ key: "a" }), { wrapper: Wrapper });
+    expect(result.current.data).toEqual("cached");
+  });
+
   it("compares slices with the provided equality", () => {
     const harness = createHarness({ name: "a,b", value: 1 });
     const useParts = harness.createResultSelector(
       (data) => data.name.split(","),
-      (a, b) => a.length === b.length && a.every((v, i) => v === b[i]),
+      array.equal,
     );
     const { result } = renderHook(() => useParts({ key: "a" }), { wrapper: Wrapper });
     const first = result.current;
@@ -1912,8 +1942,8 @@ describe("useResult", () => {
 
   it("serves an all-cached keys query on the first render without a fetch", async () => {
     const [first, second] = await client.labels.create([
-      { name: `keys-a-${id.create()}`, color: "#000000" },
-      { name: `keys-b-${id.create()}`, color: "#000000" },
+      { name: `keys-a-${id.create()}`, color: { type: "fixed", value: "#000000" } },
+      { name: `keys-b-${id.create()}`, color: { type: "fixed", value: "#000000" } },
     ]);
     await client.labels.retrieve(first.key);
     await client.labels.retrieve(second.key);
@@ -1941,8 +1971,8 @@ describe("useResult", () => {
 
   it("re-renders a composed keys answer when a member changes", async () => {
     const [first, second] = await client.labels.create([
-      { name: `live-a-${id.create()}`, color: "#000000" },
-      { name: `live-b-${id.create()}`, color: "#000000" },
+      { name: `live-a-${id.create()}`, color: { type: "fixed", value: "#000000" } },
+      { name: `live-b-${id.create()}`, color: { type: "fixed", value: "#000000" } },
     ]);
     await client.labels.retrieve(first.key);
     await client.labels.retrieve(second.key);

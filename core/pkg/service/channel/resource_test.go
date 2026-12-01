@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/search"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -25,15 +26,13 @@ import (
 )
 
 var _ = Describe("Resources", func() {
-	create := func(ctx SpecContext, name string, internal bool) channel.Channel {
+	create := func(ctx SpecContext, name string, builtIn bool) channel.Channel {
 		GinkgoHelper()
-		ch := channel.Channel{
-			Name:     name,
-			DataType: telem.Float32T,
-			Virtual:  true,
-			Internal: internal,
-		}
+		ch := channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if builtIn {
+				return svc.NewWriter(tx).Declare(ctx, &ch)
+			}
 			return svc.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
 		DeferCleanup(func(ctx SpecContext) {
@@ -44,7 +43,7 @@ var _ = Describe("Resources", func() {
 		return ch
 	}
 
-	It("Should leave internal channels out of a search", func(ctx SpecContext) {
+	It("Should leave built-in channels out of a search", func(ctx SpecContext) {
 		create(ctx, "hydrazine", true)
 		tank := create(ctx, "hydrazine_tank", false)
 		Expect(MustSucceed(svc.Resources().Search(
@@ -54,7 +53,7 @@ var _ = Describe("Resources", func() {
 		)).Keys).To(Equal([]resource.ID{tank.ResourceID()}))
 	})
 
-	It("Should leave internal channels out of a list", func(ctx SpecContext) {
+	It("Should leave built-in channels out of a list", func(ctx SpecContext) {
 		hidden := create(ctx, "hydrazine", true)
 		tank := create(ctx, "hydrazine_tank", false)
 		ids := lo.Map(
@@ -192,6 +191,16 @@ var _ = Describe("Resource", Ordered, func() {
 				Operations: []channel.Operation{{Type: channel.OperationTypeAvg}},
 			}
 			Expect(ch.ToPayload()).To(HaveKeyWithValue("operations", ch.Operations))
+		})
+		It("Should include the concurrency of the channel", func() {
+			ch := channel.Channel{
+				Name:        "shared",
+				DataType:    telem.Float64T,
+				Virtual:     true,
+				Concurrency: control.ConcurrencyShared,
+			}
+			Expect(ch.ToPayload()).
+				To(HaveKeyWithValue("concurrency", control.ConcurrencyShared))
 		})
 		It("Should omit the operations key when the channel has no operations", func() {
 			ch := channel.Channel{Name: "no_ops", DataType: telem.Float64T}

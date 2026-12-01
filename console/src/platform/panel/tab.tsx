@@ -9,16 +9,17 @@
 
 import {
   NotFoundError,
+  type panel,
   type project,
   type resource,
   type Synnax,
 } from "@synnaxlabs/client";
 import { context } from "@synnaxlabs/lyra/context";
-import { type Icon } from "@synnaxlabs/lyra/icon";
+import type { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
-import { type Triggers } from "@synnaxlabs/lyra/triggers";
+import type { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Access, type Flux, Panel } from "@synnaxlabs/pluto";
-import { type record } from "@synnaxlabs/x";
+import type { record } from "@synnaxlabs/x";
 import { type FC, lazy, type LazyExoticComponent, type ReactElement } from "react";
 
 export interface TabNameProps extends Pick<
@@ -53,6 +54,8 @@ export interface Tab {
   /** Represents the tab as a glyph alone, e.g. on the bottom toolbar button.
    * Rendered inside the tab's panel and tab scope. */
   Icon: TabIcon;
+  /** Key of the pickable icon that a panel created to hold the tab takes. */
+  iconKey?: string;
   Toolbar?: Toolbar | LazyExoticComponent<Toolbar>;
   /**
    * Re-creates the tab's deleted resource from the corpse held by the client's
@@ -70,15 +73,37 @@ export interface Tab {
 
 export interface Tabs extends Record<string, Tab> {}
 
+/** A lazy component that specs can load before it first renders. */
+export interface LazyComponent<
+  P extends object = record.Empty,
+> extends LazyExoticComponent<FC<P>> {
+  /** Loads the module ahead of the first render. The module loads only once. */
+  preload: () => Promise<void>;
+}
+
 /**
  * Returns a component that loads the export `name` of `load`'s module on first render,
  * keeping that module out of the startup bundle. Tabs render it inside a Suspense
  * boundary.
  */
-export const lazyComponent = <K extends string, C extends FC<record.Empty>>(
-  load: () => Promise<Record<K, C>>,
+export const lazyComponent = <K extends string, P extends object = record.Empty>(
+  load: () => Promise<Record<K, FC<P>>>,
   name: K,
-): LazyExoticComponent<C> => lazy(async () => ({ default: (await load())[name] }));
+): LazyComponent<P> => {
+  let loaded: Promise<FC<P>> | undefined;
+  const loadComponent = async (): Promise<FC<P>> => {
+    loaded ??= load().then((module) => module[name]);
+    return await loaded;
+  };
+  return Object.assign(
+    lazy(async () => ({ default: await loadComponent() })),
+    {
+      preload: async () => {
+        await loadComponent();
+      },
+    },
+  );
+};
 
 const [RendererContext, useRendererContext] = context.create<Tabs>({
   defaultValue: {},
@@ -94,6 +119,13 @@ export const useTab = (): Tab => {
   const renderer = useRendererContext()[type];
   if (renderer == null) throw new NotFoundError(`no renderer for tab type ${type}`);
   return renderer;
+};
+
+/** Returns a function giving the {@link Tab.iconKey} registered for a tab's type. */
+export const useGetIconKey = (): ((tab: panel.Tab) => string | undefined) => {
+  const tabs = useRendererContext();
+  return (tab) =>
+    tabs[tab.variant === "resource" ? tab.resource.type : tab.type]?.iconKey;
 };
 
 export interface TombstoneService {

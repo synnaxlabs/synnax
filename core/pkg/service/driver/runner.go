@@ -120,7 +120,7 @@ func (r *Runner) Exec(ctx context.Context, cmd task.Command) error {
 	case startCommandType:
 		err, answerErr = r.start(ctx, cmd.Key)
 	case stopCommandType:
-		err, answerErr = r.stop(ctx, cmd.Key, true)
+		err, answerErr = r.stop(ctx, cmd.Key)
 	default:
 		return ErrUnsupportedCommand
 	}
@@ -137,8 +137,20 @@ func (r *Runner) Exec(ctx context.Context, cmd task.Command) error {
 }
 
 // Stop implements Task.
-func (r *Runner) Stop(sendStatus bool) error {
-	return errors.Combine(r.stop(context.TODO(), NoCommand, sendStatus))
+func (r *Runner) Stop() error {
+	r.lifecycle.Lock()
+	defer r.lifecycle.Unlock()
+	active := r.current()
+	if !r.release(active) {
+		return nil
+	}
+	return halt(active)
+}
+
+// halt cancels active, which the caller released, and returns the error that ended it.
+func halt(active *activeRun) error {
+	active.cancel()
+	return errors.Skip(active.sCtx.Wait(), context.Canceled)
 }
 
 // release forgets active and reports whether it was still the current run. The
@@ -181,9 +193,9 @@ func (r *Runner) current() *activeRun {
 	return r.mu.active
 }
 
-// Start opens and starts a run, and answers cmdKey. A factory calls it with NoCommand
-// for a task that starts automatically. It returns an error when the run did not start
-// or its status was not written.
+// Start opens and starts a run, and answers cmdKey. A factory that starts a task on its
+// own passes the cmdKey of its ConfigureTask. It returns an error when the run did not
+// start or its status was not written.
 func (r *Runner) Start(ctx context.Context, cmdKey string) error {
 	return errors.Combine(r.start(ctx, cmdKey))
 }
@@ -270,29 +282,14 @@ func (r *Runner) runRecovered(
 
 // stop returns the error that ended the run, and the error of the status write that
 // answers cmdKey.
-func (r *Runner) stop(
-	ctx context.Context,
-	cmdKey string,
-	sendStatus bool,
-) (err, answerErr error) {
+func (r *Runner) stop(ctx context.Context, cmdKey string) (err, answerErr error) {
 	r.lifecycle.Lock()
 	defer r.lifecycle.Unlock()
 	active := r.current()
 	if !r.release(active) {
-		if sendStatus {
-			return nil, r.status.Ack(ctx, cmdKey, false)
-		}
-		return nil, nil
+		return nil, r.status.Ack(ctx, cmdKey, false)
 	}
-	active.cancel()
-	err = active.sCtx.Wait()
-	if errors.Is(err, context.Canceled) {
-		err = nil
-	}
-	if !sendStatus {
-		return err, nil
-	}
-	if err != nil {
+	if err = halt(active); err != nil {
 		return err, r.status.Send(
 			ctx, cmdKey, status.VariantError, false, "Failed to stop task", err.Error(),
 		)
@@ -312,7 +309,7 @@ func (r *Runner) Report(ctx context.Context, message string, err error) {
 	)
 	switch {
 	case err == nil:
-		sErr = r.status.ClearWarning(ctx)
+		sErr = r.status.clearWarning(ctx)
 	case errors.As(err, &w):
 		sErr = r.status.Warn(ctx, w.warning)
 	default:

@@ -11,11 +11,9 @@ package pagerduty
 
 import (
 	"context"
-	"fmt"
 	"sync"
 	"time"
 
-	"github.com/PagerDuty/go-pagerduty"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -178,29 +176,28 @@ func (t *alertTask) sendStatusEvent(
 		t.sendEvent(ctx, t.buildTriggerEvent(s, t.alertsByStatus[s.Key]), routingKey)
 	case status.VariantSuccess:
 		t.sendEvent(ctx, t.buildResolveEvent(s.Key), routingKey)
-	default:
-		// Loading and disabled statuses send no event.
+	case status.VariantLoading, status.VariantDisabled:
 	}
 }
 
 func (t *alertTask) buildTriggerEvent(
 	s status.Status[any],
 	alertCfg Alert,
-) pagerduty.V2Event {
+) Event {
 	summary := s.Message
 	if s.Description != "" {
-		summary += fmt.Sprintf(": %s", s.Description)
+		summary += ": " + s.Description
 	}
 	// PagerDuty requires a source, which an unnamed status lacks.
 	source := s.Name
 	if source == "" {
 		source = s.Key
 	}
-	return pagerduty.V2Event{
+	return Event{
 		Action:   "trigger",
 		DedupKey: s.Key,
 		Client:   "Synnax",
-		Payload: &pagerduty.V2Payload{
+		Payload: &Payload{
 			Summary:   summary,
 			Source:    source,
 			Severity:  mapSeverity(s.Variant, alertCfg.ErrorsCritical),
@@ -213,8 +210,8 @@ func (t *alertTask) buildTriggerEvent(
 	}
 }
 
-func (t *alertTask) buildResolveEvent(statusKey status.Key) pagerduty.V2Event {
-	return pagerduty.V2Event{Action: "resolve", DedupKey: statusKey}
+func (t *alertTask) buildResolveEvent(statusKey status.Key) Event {
+	return Event{Action: "resolve", DedupKey: statusKey}
 }
 
 func mapSeverity(variant status.Variant, errorsCritical bool) string {
@@ -228,22 +225,26 @@ func mapSeverity(variant status.Variant, errorsCritical bool) string {
 		return "warning"
 	case status.VariantInfo:
 		return "info"
-	default:
-		return "info"
+	case status.VariantSuccess, status.VariantLoading, status.VariantDisabled:
 	}
+	panic("no PagerDuty severity for variant " + string(variant))
 }
 
 // sendEvent sends event with routingKey. A failed send sets an error status on the
 // task that stays until the next start or stop.
 func (t *alertTask) sendEvent(
 	ctx context.Context,
-	event pagerduty.V2Event,
+	event Event,
 	routingKey string,
 ) {
 	// The logs below carry event, which holds no routing key.
 	sent := event
 	sent.RoutingKey = routingKey
 	resp, err := t.factoryCfg.Sender.SendEvent(ctx, sent)
+	// A send that a stop cancels did not fail.
+	if ctx.Err() != nil {
+		return
+	}
 	if err != nil {
 		t.factoryCfg.L.Error(
 			"failed to send PagerDuty event",

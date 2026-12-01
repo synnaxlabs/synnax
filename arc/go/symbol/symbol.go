@@ -34,6 +34,8 @@ import (
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/arc/analyzer/codes"
+	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/errors"
@@ -85,7 +87,7 @@ func (e ExecContext) Compatible(target ExecContext) bool {
 // Kind categorizes symbols by their role in the Arc program.
 type Kind int
 
-//go:generate stringer -type=Kind
+//go:generate go tool stringer -type=Kind
 const (
 	// KindVariable represents a regular variable within a function or block scope.
 	KindVariable Kind = iota
@@ -225,6 +227,8 @@ type Symbol struct {
 	Exec ExecContext
 	// AnalyzeArguments runs optional symbol-specific argument validation.
 	AnalyzeArguments ArgumentsHook
+	// ReciprocalInput names the input that takes a value in the reciprocal unit.
+	ReciprocalInput string
 	// Trigger names the param an upstream wire binds to in flow context; the
 	// zero value (TriggerOnly) means pure activation.
 	Trigger TriggerBinding
@@ -405,14 +409,7 @@ func (s *Symbol) Add(ctx context.Context, sym Symbol) (*Symbol, error) {
 			return nil, err
 		}
 		if err == nil && existing.AST != nil {
-			tok := existing.AST.GetStart()
-			return nil, errors.Newf(
-				"name %s conflicts with existing %s at line %d, col %d",
-				sym.Name,
-				existing.Kind.noun(),
-				tok.GetLine(),
-				tok.GetColumn(),
-			)
+			return nil, existing.NameConflict()
 		}
 	}
 	child := &Symbol{}
@@ -429,7 +426,7 @@ func (s *Symbol) Add(ctx context.Context, sym Symbol) (*Symbol, error) {
 		if _, err := s.ClosestAncestorOfKind(KindFunction); err != nil {
 			child.ID = s.Root().addIndex()
 			if child.ID >= maxProgramLocalChannelKey {
-				return nil, errors.Newf(
+				return nil, codes.ChannelLimit.Errorf(
 					"program exceeds the maximum of %d program-local channels",
 					maxProgramLocalChannelKey,
 				)
@@ -439,9 +436,51 @@ func (s *Symbol) Add(ctx context.Context, sym Symbol) (*Symbol, error) {
 		}
 	case KindInput, KindOutput, KindLoopVariable:
 		child.ID = s.addIndex()
+	case KindChannel, KindFunction, KindBlock, KindSequence, KindStage, KindConstant,
+		KindLoop, KindModule, KindModuleAlias, KindAmbient:
 	}
 	s.children = append(s.children, child)
 	return child, nil
+}
+
+// NameConflict returns the error for a declaration that reuses the name of s.
+func (s *Symbol) NameConflict() error {
+	tok := s.AST.GetStart()
+	return codes.SymbolRedefined.Errorf(
+		"name %s conflicts with existing %s at line %d, col %d",
+		s.Name,
+		s.Kind.noun(),
+		tok.GetLine(),
+		tok.GetColumn(),
+	)
+}
+
+// Shadowers returns the nested declarations that reuse the name of s.
+func (s *Symbol) Shadowers() []*Symbol {
+	var shadowers []*Symbol
+	for _, sibling := range s.Parent.children {
+		shadowers = sibling.appendValues(s.Name, shadowers)
+	}
+	return shadowers
+}
+
+func (s *Symbol) appendValues(name string, values []*Symbol) []*Symbol {
+	for _, child := range s.children {
+		switch child.Kind {
+		case KindVariable,
+			KindStatefulVariable,
+			KindLoopVariable,
+			KindInput,
+			KindOutput:
+			if child.Name == name && child.AST != nil && !child.Internal {
+				values = append(values, child)
+			}
+		case KindChannel, KindFunction, KindBlock, KindSequence, KindStage,
+			KindConstant, KindLoop, KindModule, KindModuleAlias, KindAmbient:
+		}
+		values = child.appendValues(name, values)
+	}
+	return values
 }
 
 // noun returns a human-readable noun for k, used in diagnostics so a
@@ -466,9 +505,9 @@ func (k Kind) noun() string {
 		return "constant"
 	case KindModule, KindModuleAlias:
 		return "import"
-	default:
-		return "symbol"
+	case KindBlock, KindLoop, KindAmbient:
 	}
+	return "symbol"
 }
 
 // AddChild appends each already-constructed child to s.children and sets
@@ -622,17 +661,36 @@ func (s *Symbol) Resolve(
 }
 
 // ResolveMember resolves head, then tail as a member of head when tail is not empty.
-// options apply to head only, so a module member stays subject to export.
+// options apply to head only, so a module member stays subject to export. Only a
+// module head has members: any other head returns an UndefinedSymbolError.
 func (s *Symbol) ResolveMember(
 	ctx context.Context,
 	head, tail string,
 	options ...ResolveOption,
 ) (*Symbol, error) {
 	sym, err := s.Resolve(ctx, head, options...)
-	if err != nil || tail == "" {
-		return sym, err
+	if err != nil {
+		return nil, err
+	}
+	if tail == "" {
+		return sym, nil
+	}
+	if sym.Kind != KindModule && sym.Kind != KindModuleAlias {
+		return nil, codes.SymbolUndefined.Mark(
+			&UndefinedSymbolError{ctx: ctx, Name: head + "." + tail, scope: s},
+		)
 	}
 	return sym.Resolve(ctx, tail)
+}
+
+// ResolveName resolves the name that a value site in Arc source holds: a variable, a
+// channel, a constant, or the member of a module.
+func (s *Symbol) ResolveName(
+	ctx context.Context,
+	n parser.Name,
+	options ...ResolveOption,
+) (*Symbol, error) {
+	return s.ResolveMember(ctx, n.Head, n.Tail, options...)
 }
 
 // resolve does the actual lexical walk. origin is the scope the caller
@@ -679,10 +737,14 @@ func (s *Symbol) resolveMember(
 ) (*Symbol, error) {
 	child := s.FindChild(name)
 	if child == nil || (!opts.includeInternal && child.Internal) {
-		return nil, &UndefinedSymbolError{ctx: ctx, Name: name, scope: s}
+		return nil, codes.SymbolUndefined.Mark(
+			&UndefinedSymbolError{ctx: ctx, Name: name, scope: s},
+		)
 	}
 	if !opts.includeInternal && s.UserDefined && !child.Exported {
-		return nil, &notExportedError{Name: name, Module: s.Name}
+		return nil, codes.NotExported.Mark(
+			&notExportedError{Name: name, Module: s.Name},
+		)
 	}
 	return child, nil
 }
@@ -717,7 +779,9 @@ func (s *Symbol) resolveLexical(
 	if s.Parent != nil {
 		return s.Parent.resolveLexical(ctx, name, opts, origin)
 	}
-	return nil, &UndefinedSymbolError{ctx: ctx, Name: name, scope: origin}
+	return nil, codes.SymbolUndefined.Mark(
+		&UndefinedSymbolError{ctx: ctx, Name: name, scope: origin},
+	)
 }
 
 // Search returns symbols matching the given prefix or fuzzy term using the

@@ -11,14 +11,20 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal, TypeAlias, TypedDict, override as _override
+from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import channel, group as group_, project as project_, ranger
+from synnax import (
+    channel,
+    color as color_,
+    group as group_,
+    project as project_,
+    ranger,
+)
 from synnax.resource import ID
-from x import color as color_, filter, spatial, text
+from x import filter, spatial, text
 from x.filter import shorthand
 
 AXIS_KEY_X1: Literal["x1"] = "x1"
@@ -42,6 +48,13 @@ TICK_TYPE_TIME: Literal["time"] = "time"
 
 
 TickType = Literal["linear", "time"]
+
+TIME_MODE_ABSOLUTE: Literal["absolute"] = "absolute"
+
+TIME_MODE_RELATIVE: Literal["relative"] = "relative"
+
+
+TimeMode = Literal["absolute", "relative"]
 
 Y_AXIS_KEY_Y1: Literal["y1"] = "y1"
 
@@ -132,10 +145,18 @@ class Channels(BaseModel):
 
     x1: channel.Key = Field(default=channel.Key(0), ge=0, le=4294967295)
     x2: channel.Key = Field(default=channel.Key(0), ge=0, le=4294967295)
-    y1: list[channel.Key] = Field(default_factory=list)
-    y2: list[channel.Key] = Field(default_factory=list)
-    y3: list[channel.Key] = Field(default_factory=list)
-    y4: list[channel.Key] = Field(default_factory=list)
+    y1: list[Annotated[channel.Key, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=list
+    )
+    y2: list[Annotated[channel.Key, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=list
+    )
+    y3: list[Annotated[channel.Key, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=list
+    )
+    y4: list[Annotated[channel.Key, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=list
+    )
 
 
 class ManualBounds(BaseModel):
@@ -167,8 +188,9 @@ class Line(BaseModel):
         x_channel: Is the channel plotted on the x-axis, or 0 to plot against time.
         label: Is the user-specified line label. Null means derive from the channel name
             at render time; non-null is an override.
-        color: Is the line color. When null, the Console assigns one from the
-            visualization palette at render time.
+        color: Is the line color, a named color or a fixed color. A write with no color
+            gets the series color that the fewest other lines use, and a tie goes to the
+            first.
         stroke_width: Is the line stroke width in pixels.
         aggregation: Selects how the line reduces the samples of one pixel group.
         detail: Selects how many sample groups the line draws per pixel column.
@@ -179,7 +201,7 @@ class Line(BaseModel):
     y_channel: channel.Key = Field(ge=0, le=4294967295)
     x_channel: channel.Key = Field(default=channel.Key(0), ge=0, le=4294967295)
     label: str | None = None
-    color: color_.Color | None = None
+    color: color_.Ref | None = None
     stroke_width: float = Field(default=2, ge=1, allow_inf_nan=False)
     aggregation: Aggregation = "min_max"
     detail: Detail = "medium"
@@ -191,8 +213,9 @@ class Rule(BaseModel):
     Attributes:
         key: Is the unique rule identifier within the line plot.
         label: Is the human-readable label rendered alongside the rule.
-        color: Is the display color of the rule. When null, the Console assigns a
-            default at render time.
+        color: Is the display color of the rule, a named color or a fixed color. A write
+            with no color gets the series color that the fewest other rules use, and a
+            tie goes to the first.
         axis: Is the axis the rule is anchored to.
         line_width: Is the rule line width in pixels.
         line_dash: Is the dash length in pixels; 0 renders a solid line.
@@ -202,7 +225,7 @@ class Rule(BaseModel):
 
     key: str
     label: str
-    color: color_.Color | None = None
+    color: color_.Ref | None = None
     axis: AxisKey
     line_width: float = 1
     line_dash: float = 0
@@ -289,25 +312,25 @@ class Axis(BaseModel):
         label: Is the human-readable label rendered along the axis.
         label_direction: Is the orientation in which the label text is laid out.
         label_level: Is the typography level of the label.
-        bounds: Is the value-space window of the axis. When the matching entry in
-            manual_bounds is false the field is overwritten locally on every render;
-            otherwise it is the user-set fixed bound.
+        bounds: Is the value-space window of the axis. Absent while both edges are auto.
+            An edge whose matching entry in manual_bounds is false is overwritten
+            locally on every render; a manual edge is the user-set bound.
         manual_bounds: Controls per-edge manual bound override.
         tick_spacing: Is the target pixel distance between adjacent tick marks.
         type: Selects the tick label style. Null means default (linear). X-axes
             typically carry "time" when bound to a timestamp channel.
+        time_mode: Selects where an x axis draws the ranges. Null is absolute.
     """
 
     key: AxisKey
     label: str = ""
     label_direction: spatial.Direction = "x"
     label_level: text.Level = "small"
-    bounds: spatial.Bounds = Field(
-        default_factory=lambda: spatial.Bounds(lower=0, upper=0)
-    )
+    bounds: spatial.ClosedBounds | None = None
     manual_bounds: ManualBounds = Field(default_factory=lambda: ManualBounds())
     tick_spacing: float = 75
     type: TickType | None = None
+    time_mode: TimeMode | None = None
 
 
 class RetrieveRequest(BaseModel):
@@ -372,7 +395,7 @@ class LinePlot(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
-    name: str
+    name: str = Field(min_length=1)
     title: Title = Field(default_factory=lambda: Title())
     legend: Legend = Field(default_factory=lambda: Legend())
     channels: Channels = Field(default_factory=lambda: Channels())

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v5 holds the frozen version 5 format of a log. Migrations read it to upgrade
+// stored and imported logs.
 package v5
 
 import (
@@ -24,7 +26,7 @@ func MigrateLog(ctx context.Context, old v4.Log) (Log, error) {
 }
 
 // Migration lifts stored logs from v4 to v5.
-var Migration = migrate.NewEntry("v61_color_alpha_byte", MigrateLog)
+var Migration = migrate.NewEntry("v62_color_alpha_byte", MigrateLog)
 
 // MigrateChannelEntry lifts a v4 channel entry to v5. A zero color becomes absent, as
 // v4 stored the zero color to mean no color.
@@ -46,3 +48,15 @@ func MigrateChannelEntry(
 	entry.Color = &c
 	return entry, nil
 }
+
+// NameMigration names each stored log that has an empty name "Log <key>", where <key>
+// is the first eight characters of its key.
+var NameMigration = migrate.NewEntry(
+	"v62_require_name",
+	func(_ context.Context, l Log) (Log, error) {
+		if l.Name == "" {
+			l.Name = "Log " + l.Key.String()[:8]
+		}
+		return l, nil
+	},
+)

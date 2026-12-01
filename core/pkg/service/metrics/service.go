@@ -12,7 +12,8 @@ package metrics
 import (
 	"context"
 	"fmt"
-	"io"
+	"runtime/pprof"
+	"sync"
 	"time"
 
 	"github.com/samber/lo"
@@ -29,6 +30,8 @@ import (
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/confluence/plumber"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -68,13 +71,26 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 2s
 	CollectionInterval time.Duration
+	// NewTicker returns a channel that delivers a tick on each interval and a function
+	// that stops it.
+	//
+	// [OPTIONAL] - Defaults to a wrapper of time.NewTicker
+	NewTicker func(interval time.Duration) (ticks <-chan time.Time, stop func())
 }
 
 var (
 	_ config.Config[ServiceConfig] = ServiceConfig{}
 	// DefaultServiceConfig is the default configuration for a metrics service.
-	DefaultServiceConfig = ServiceConfig{CollectionInterval: 2 * time.Second}
+	DefaultServiceConfig = ServiceConfig{
+		CollectionInterval: 2 * time.Second,
+		NewTicker:          newTicker,
+	}
 )
+
+func newTicker(interval time.Duration) (<-chan time.Time, func()) {
+	t := time.NewTicker(interval)
+	return t.C, t.Stop
+}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
@@ -89,6 +105,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	)
 	c.Storage = override.Nil(c.Storage, other.Storage)
 	c.Group = override.Nil(c.Group, other.Group)
+	c.NewTicker = override.Nil(c.NewTicker, other.NewTicker)
 	return c
 }
 
@@ -108,10 +125,20 @@ func (c ServiceConfig) Validate() error {
 // Service is used to collect metrics from the host machine (cpu, memory, disk) and
 // write them to channels.
 type Service struct {
-	shutdown      io.Closer
-	stopCollector chan struct{}
-	cfg           ServiceConfig
-	group         group.Group
+	cfg      ServiceConfig
+	group    group.Group
+	metrics  []metric
+	channels []channel.Channel
+	// guard orders Run against Close.
+	guard lifetime.Guard
+	mu    struct {
+		sync.Mutex
+		closed bool
+		// stop cancels the ctx of a running Run.
+		stop context.CancelCauseFunc
+		// running counts the Run that Close waits for.
+		running sync.WaitGroup
+	}
 }
 
 const (
@@ -130,40 +157,55 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{cfg: cfg, stopCollector: make(chan struct{})}
+	s := &Service{cfg: cfg}
 	if s.group, err = cfg.Group.CreateOrRetrieve(
 		ctx, "Metrics", resource.TypeChannel,
 	); err != nil {
 		return nil, err
 	}
 	namePrefix := fmt.Sprintf("sy_node_%s_metrics_", cfg.HostKey)
-	c := &collector{
-		ins:      cfg.Child("collector"),
-		interval: cfg.CollectionInterval,
-		stop:     s.stopCollector,
+	if s.metrics, s.channels, err = s.createChannels(ctx, namePrefix); err != nil {
+		return nil, err
 	}
+	// Do this in a separate transaction otherwise the Arc analyzer won't parse the
+	// calculated channel expressions.
+	if err = s.createCalculatedChannels(ctx, namePrefix); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// createChannels creates the index and metric channels, retrieving any that already
+// exist by name. It returns the metrics bound to their stored channels.
+func (s *Service) createChannels(
+	ctx context.Context,
+	namePrefix string,
+) ([]metric, []channel.Channel, error) {
 	idx := channel.Channel{
 		Name:     namePrefix + "time",
 		DataType: telem.TimestampT,
 		IsIndex:  true,
 		Group:    &s.group.Key,
 	}
-	var metricsChannels []channel.Channel
-	if err = cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		chWriter := cfg.Channel.NewWriter(tx)
-		if err = chWriter.Create(
+	var (
+		metrics         []metric
+		metricsChannels []channel.Channel
+	)
+	if err := s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		chWriter := s.cfg.Channel.NewWriter(tx)
+		if err := chWriter.Create(
 			ctx,
 			&idx,
 			channel.RetrieveIfNameExists(),
 		); err != nil {
 			return err
 		}
-		metrics := s.createMetrics(namePrefix, idx.LocalKey)
+		metrics = s.createMetrics(namePrefix, idx.LocalKey)
 		metricsChannels = lo.Map(metrics, func(m metric, _ int) channel.Channel {
 			m.ch.Group = &s.group.Key
 			return m.ch
 		})
-		if err = chWriter.CreateMany(
+		if err := chWriter.CreateMany(
 			ctx,
 			&metricsChannels,
 			channel.RetrieveIfNameExists(),
@@ -173,58 +215,115 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		for i, ch := range metricsChannels {
 			metrics[i].ch = ch
 		}
-		c.metrics = metrics
 		return nil
 	}); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	// Do this in a separate transaction otherwise the Arc analyzer won't parse the
-	// calculated channel expressions.
-	if err = cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+	return metrics, metricsChannels, nil
+}
+
+func (s *Service) createCalculatedChannels(
+	ctx context.Context,
+	namePrefix string,
+) error {
+	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		calculatedChannels := createCalculatedMetrics(namePrefix)
 		for i := range calculatedChannels {
 			calculatedChannels[i].Group = &s.group.Key
 		}
-		return cfg.Channel.NewWriter(tx).CreateMany(
+		return s.cfg.Channel.NewWriter(tx).CreateMany(
 			ctx,
 			&calculatedChannels,
 			channel.RetrieveIfNameExists(),
 		)
-	}); err != nil {
-		return nil, err
+	})
+}
+
+// Run writes the host metrics on each CollectionInterval until Close or until ctx ends.
+// On Close, Run flushes the metrics it collected and returns nil. When ctx ends first,
+// Run drops them. A second Run, or a Run after Close, returns an error.
+func (s *Service) Run(ctx context.Context) (err error) {
+	runCtx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	s.mu.Lock()
+	if s.mu.closed {
+		s.mu.Unlock()
+		return errors.New("run called after close")
 	}
-	w, err := cfg.Framer.NewStreamWriter(
+	if err = s.guard.Begin(); err != nil {
+		s.mu.Unlock()
+		return err
+	}
+	s.mu.stop = stop
+	s.mu.running.Add(1)
+	s.mu.Unlock()
+	defer s.mu.running.Done()
+	defer s.guard.End()
+	pprof.Do(ctx, pprof.Labels("routine", "metrics"), func(ctx context.Context) {
+		err = s.run(ctx, runCtx)
+	})
+	return err
+}
+
+// run collects metrics until runCtx ends. The writer runs on ctx, so that it writes the
+// last metrics while ctx is live.
+func (s *Service) run(ctx, runCtx context.Context) error {
+	sCtx, cancel := signal.WithCancel(
 		ctx,
+		signal.WithInstrumentation(s.cfg.Instrumentation),
+	)
+	defer cancel()
+	w, err := s.cfg.Framer.NewStreamWriter(
+		sCtx,
 		framer.WriterConfig{
 			ControlSubject: control.Subject{
-				Name: fmt.Sprintf("Node %v Metrics Writer", cfg.HostKey),
+				Name: fmt.Sprintf("Node %v Metrics Writer", s.cfg.HostKey),
 			},
-			Keys:                     channel.KeysFromChannels(metricsChannels),
+			Keys:                     channel.KeysFromChannels(s.channels),
 			AutoIndex:                new(true),
 			AutoIndexPersistInterval: telem.Second * 30,
 		},
 	)
 	if err != nil {
-		return nil, err
+		return err
 	}
-
-	sCtx, cancel := signal.Isolated(signal.WithInstrumentation(cfg.Instrumentation))
+	c := &collector{
+		ins:       s.cfg.Child("collector"),
+		interval:  s.cfg.CollectionInterval,
+		newTicker: s.cfg.NewTicker,
+		metrics:   s.metrics,
+		stop:      runCtx.Done(),
+	}
 	p := plumber.New()
 	p.SetSegment[framer.WriterRequest, framer.WriterResponse](writerAddr, w)
 	p.SetSource[framer.WriterRequest](collectorAddr, c)
 	o := confluence.NewObservableSubscriber[framer.WriterResponse]()
 	o.OnChange(func(_ context.Context, response framer.WriterResponse) {
 		if response.Err != nil {
-			cfg.L.Error("failed to write metrics to node", zap.Error(response.Err))
+			s.cfg.L.Error("failed to write metrics to node", zap.Error(response.Err))
 		}
 	})
 	p.SetSink[framer.WriterResponse](loggerAddr, o)
 	p.MustConnect[framer.WriterRequest](collectorAddr, writerAddr, channelBufferSize)
 	p.MustConnect[framer.WriterResponse](writerAddr, loggerAddr, channelBufferSize)
-	s.shutdown = signal.NewGracefulShutdown(sCtx, cancel)
 	p.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-	return s, nil
+	err = sCtx.Wait()
+	if ctx.Err() != nil && errors.Is(err, context.Canceled) {
+		return nil
+	}
+	return err
 }
 
-// Close gracefully stops the service, waiting for all internal goroutines to exit.
-func (s *Service) Close() error { close(s.stopCollector); return s.shutdown.Close() }
+// Close makes a running Run flush the metrics it collected and return, and waits for
+// it. Close is safe to call concurrently with Run.
+func (s *Service) Close() error {
+	s.mu.Lock()
+	s.mu.closed = true
+	if s.mu.stop != nil {
+		s.mu.stop(errors.New("metrics service closed"))
+	}
+	s.mu.Unlock()
+	s.mu.running.Wait()
+	_, err := s.guard.Close()
+	return err
+}
