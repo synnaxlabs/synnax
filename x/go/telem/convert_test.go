@@ -273,7 +273,7 @@ var _ = Describe("Convert", func() {
 			Expect(testing.AllocsPerRun(100, func() {
 				_, err = telem.ValueAs[float64](s, -1)
 			})).To(BeZero())
-			Expect(err).To(Succeed())
+			Expect(err).ToNot(HaveOccurred())
 		})
 	})
 
@@ -303,7 +303,7 @@ var _ = Describe("Convert", func() {
 			Expect(testing.AllocsPerRun(100, func() {
 				_, err = telem.ValueAsBool(s, -1)
 			})).To(BeZero())
-			Expect(err).To(Succeed())
+			Expect(err).ToNot(HaveOccurred())
 		})
 	})
 })
