@@ -17,6 +17,7 @@ import "schemas/x/telem"
 
 @cpp output "client/cpp/ethercat/slave"
 @go output  "core/pkg/service/ethercat/slave"
+@pb
 @py output  "client/py/synnax/ethercat/slave"
 @ts output  "client/ts/src/ethercat/slave"
 

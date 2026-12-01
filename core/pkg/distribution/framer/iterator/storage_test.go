@@ -242,7 +242,7 @@ var _ = Describe("Storage stream read failures", func() {
 		}))
 		stop := GoRun(GinkgoT().Context(), layer.Run)
 		DeferCleanup(
-			func() { Expect(errors.Join(stop(), layer.Close())).To(Succeed()) },
+			func(ctx SpecContext) { Expect(errors.Join(stop(), layer.Close(ctx))).To(Succeed()) },
 		)
 		dist = testutil.NewNode(ctx, distribution.LayerConfig{Storage: layer})
 		idx := MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{

@@ -49,10 +49,10 @@ const SHA1 = "c67f3f9384d557875ab3dc59bea3d9e11239ea73";
 const SHA256 = "20637df2df608327ed9cd031811c822513256444225a7bf655559f0baee4a970";
 
 describe("Certificate", () => {
-  describe("set", () => {
+  describe("create", () => {
     it("should read the details of a stored certificate", async () => {
       const client = createTestClient();
-      const c = await client.certificates.set({
+      const c = await client.certificates.create({
         name: "Broker CA",
         source: "stored",
         pem: PEM,
@@ -69,7 +69,7 @@ describe("Certificate", () => {
 
     it("should save a private key as a secret", async () => {
       const client = createTestClient();
-      const c = await client.certificates.set({
+      const c = await client.certificates.create({
         name: "Client certificate",
         source: "stored",
         pem: PEM,
@@ -82,7 +82,7 @@ describe("Certificate", () => {
 
     it("should be a use of its private key secret", async () => {
       const client = createTestClient();
-      const c = await client.certificates.set({
+      const c = await client.certificates.create({
         name: "Used key",
         source: "stored",
         pem: PEM,
@@ -101,7 +101,7 @@ describe("Certificate", () => {
 
     it("should be a use of its private key secret retrieved by key", async () => {
       const client = createTestClient();
-      const c = await client.certificates.set({
+      const c = await client.certificates.create({
         name: "Used key by key",
         source: "stored",
         pem: PEM,
@@ -114,25 +114,24 @@ describe("Certificate", () => {
       expect((await client.secrets.retrieve(privateKey)).uses).toBeUndefined();
     });
 
-    it("should keep the private key of a retrieved certificate saved again", async () => {
+    it("should refuse a key that exists", async () => {
       const client = createTestClient();
-      const c = await client.certificates.set({
+      const c = await client.certificates.create({
         name: "Before",
         source: "stored",
         pem: PEM,
-        privateKeyPem: PRIVATE_KEY,
       });
-      assert(c.source === "stored" && c.privateKey != null);
-      const renamed = await client.certificates.set({ ...c, name: "After" });
-      assert(renamed.source === "stored");
-      expect(renamed.privateKey).toBe(c.privateKey);
-      const key = await client.secrets.retrieve(c.privateKey);
-      expect(key.name).toBe("After private key");
+      await expect(client.certificates.create({ ...c, name: "After" })).rejects.toThrow(
+        ValidationError,
+      );
+      expect((await createTestClient().certificates.retrieve(c.key)).name).toBe(
+        "Before",
+      );
     });
 
     it("should reject a private key that does not match the certificate", async () => {
       const client = createTestClient();
-      const create = client.certificates.set({
+      const create = client.certificates.create({
         name: "Mismatched",
         source: "stored",
         pem: PEM,
@@ -144,25 +143,10 @@ describe("Certificate", () => {
       );
     });
 
-    it("should refuse to add a private key to a certificate saved without one", async () => {
-      const client = createTestClient();
-      const c = await client.certificates.set({
-        name: "Keyless",
-        source: "stored",
-        pem: PEM,
-      });
-      assert(c.source === "stored");
-      const replace = client.certificates.set({ ...c, privateKeyPem: PRIVATE_KEY });
-      await expect(replace).rejects.toThrow(PathError);
-      await expect(replace).rejects.toThrow(
-        "private_key_pem: must be empty for a certificate saved without a private key",
-      );
-    });
-
     it("should create a file certificate", async () => {
       const client = createTestClient();
       const r = await client.racks.create({ name: "File certificate" });
-      const c = await client.certificates.set({
+      const c = await client.certificates.create({
         name: "On disk",
         source: "file",
         certificatePath: "/etc/synnax/client.crt",
@@ -183,7 +167,7 @@ describe("Certificate", () => {
     it("should retrieve certificates by key", async () => {
       const client = createTestClient();
       const r = await client.racks.create({ name: "Retrieve" });
-      const created = await client.certificates.set([
+      const created = await client.certificates.create([
         { name: "Retrieve 1", source: "stored", pem: PEM },
         {
           name: "Retrieve 2",
@@ -202,7 +186,7 @@ describe("Certificate", () => {
 
     it("should retrieve the current uses past the cache", async () => {
       const client = createTestClient();
-      const c = await client.certificates.set({
+      const c = await client.certificates.create({
         name: "Server",
         source: "stored",
         pem: PEM,
@@ -236,7 +220,7 @@ describe("Certificate", () => {
     it("should leave out a key that no certificate has in a filter", async () => {
       const client = createTestClient();
       const r = await client.racks.create({ name: "Kept" });
-      const c = await client.certificates.set({
+      const c = await client.certificates.create({
         name: "Kept",
         source: "file",
         certificatePath: "/tmp/kept.crt",
@@ -254,7 +238,7 @@ describe("Certificate", () => {
         client.racks.create({ name: "Filtered" }),
         client.racks.create({ name: "Other" }),
       ]);
-      const [kept] = await client.certificates.set([
+      const [kept] = await client.certificates.create([
         { name: "On rack", source: "file", certificatePath: "/a.crt", rack: r.key },
         {
           name: "On other rack",
@@ -279,7 +263,7 @@ describe("Certificate", () => {
       const off = list.onChange(() => {});
       try {
         expect((await list.retrieve()).records).toEqual([]);
-        const [added] = await client.certificates.set([
+        const [added] = await client.certificates.create([
           { name: "Watched", source: "file", certificatePath: "/a.crt", rack: r.key },
           {
             name: "Unwatched",
@@ -299,7 +283,7 @@ describe("Certificate", () => {
     it("should retrieve the certificates with or without a private key", async () => {
       const client = createTestClient();
       const r = await client.racks.create({ name: "Keyed" });
-      const created = await client.certificates.set([
+      const created = await client.certificates.create([
         { name: "Keyed", source: "stored", pem: PEM, privateKeyPem: PRIVATE_KEY },
         { name: "Bare", source: "stored", pem: PEM },
         {
@@ -330,7 +314,7 @@ describe("Certificate", () => {
       const off = list.onChange(() => {});
       try {
         expect((await list.retrieve()).records).toEqual([]);
-        await client.certificates.set([
+        await client.certificates.create([
           {
             key: key[0],
             name: "Keyed",
@@ -368,7 +352,7 @@ describe("Certificate", () => {
     it("should search for certificates by name", async () => {
       const client = createTestClient();
       const name = `${id.create()} CA`;
-      const created = await client.certificates.set({
+      const created = await client.certificates.create({
         name,
         source: "stored",
         pem: PEM,
@@ -380,7 +364,7 @@ describe("Certificate", () => {
 
     it("should retrieve a certificate by name", async () => {
       const name = `${id.create()} root`;
-      const created = await createTestClient().certificates.set({
+      const created = await createTestClient().certificates.create({
         name,
         source: "stored",
         pem: PEM,
@@ -390,7 +374,7 @@ describe("Certificate", () => {
 
     it("should page certificates in name order with a cursor", async () => {
       const prefix = id.create();
-      const created = await createTestClient().certificates.set(
+      const created = await createTestClient().certificates.create(
         ["C", "A", "B"].map((n) => ({
           name: `${prefix} ${n}`,
           source: "stored" as const,
@@ -415,7 +399,7 @@ describe("Certificate", () => {
   describe("rename", () => {
     it("should rename a certificate", async () => {
       const client = createTestClient();
-      const c = await client.certificates.set({
+      const c = await client.certificates.create({
         name: "Before",
         source: "stored",
         pem: PEM,
@@ -428,7 +412,7 @@ describe("Certificate", () => {
     it("should update the cache of another client", async () => {
       const client = createTestClient();
       const remote = createTestClient();
-      const c = await client.certificates.set({
+      const c = await client.certificates.create({
         name: "Remote",
         source: "stored",
         pem: PEM,
@@ -446,7 +430,7 @@ describe("Certificate", () => {
   describe("dispatch", () => {
     it("should refuse a set of the PEM before it sends", async () => {
       const client = createTestClient();
-      const c = await client.certificates.set({
+      const c = await client.certificates.create({
         name: "Fixed",
         source: "stored",
         pem: PEM,
@@ -466,7 +450,7 @@ describe("Certificate", () => {
     it("should update the PEM and details in the cache of each client", async () => {
       const client = createTestClient();
       const remote = createTestClient();
-      const c = await client.certificates.set({
+      const c = await client.certificates.create({
         name: "Replaced",
         source: "stored",
         pem: PEM,
@@ -485,7 +469,7 @@ describe("Certificate", () => {
 
     it("should reject a PEM that does not match the private key", async () => {
       const client = createTestClient();
-      const c = await client.certificates.set({
+      const c = await client.certificates.create({
         name: "Keyed",
         source: "stored",
         pem: PEM,
@@ -503,7 +487,7 @@ describe("Certificate", () => {
   describe("delete", () => {
     it("should delete a certificate", async () => {
       const client = createTestClient();
-      const c = await client.certificates.set({
+      const c = await client.certificates.create({
         name: "Delete",
         source: "stored",
         pem: PEM,
@@ -516,7 +500,7 @@ describe("Certificate", () => {
 
     it("should drop its private key from the secrets cache", async () => {
       const client = createTestClient();
-      const c = await client.certificates.set({
+      const c = await client.certificates.create({
         name: "Cached key",
         source: "stored",
         pem: PEM,
@@ -541,7 +525,7 @@ describe("Certificate", () => {
 
     it("should refuse to delete a private key that a certificate uses", async () => {
       const client = createTestClient();
-      const c = await client.certificates.set({
+      const c = await client.certificates.create({
         name: "In use",
         source: "stored",
         pem: PEM,
@@ -564,7 +548,7 @@ describe("Certificate", () => {
     it("should grant a rack the private key of a certificate", async () => {
       const client = createTestClient();
       const r = await client.racks.create({ name: "Grant rack" });
-      const c = await client.certificates.set({
+      const c = await client.certificates.create({
         name: "Grant",
         source: "stored",
         pem: PEM,

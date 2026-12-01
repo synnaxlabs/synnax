@@ -20,7 +20,7 @@ func (s *Service) Resources() *resource.TableProvider[Key, Range] {
 		Table:  s.table,
 		Search: s.indexes.search,
 		ID:     ResourceID,
-		Key:    KeyFromResourceID,
+		Key:    keyFromResourceID,
 		Name:   func(r *Range) string { return r.Name },
 	})
 }
@@ -30,14 +30,12 @@ func ResourceID(key Key) resource.ID {
 	return resource.ID{Type: resource.TypeRange, Key: key.String()}
 }
 
-// KeyFromResourceID returns the key of the range that id names. A malformed key is a
-// validation error.
-func KeyFromResourceID(id resource.ID) (Key, error) { return resource.ParseUUIDKey(id) }
+func keyFromResourceID(id resource.ID) (Key, error) { return resource.ParseUUIDKey(id) }
 
 // KeysFromResourceIDs converts a slice of resource IDs to a slice of keys, returning an
 // error if any of the IDs are invalid.
 func KeysFromResourceIDs(ids []resource.ID) ([]Key, error) {
 	return lo.MapErr(ids, func(id resource.ID, _ int) (Key, error) {
-		return KeyFromResourceID(id)
+		return keyFromResourceID(id)
 	})
 }
