@@ -90,6 +90,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	defer func() { err = cleanup(err) }()
 	migrations := append(
 		slices.Clone(versions.Migrations),
+		newSerialMigration(cfg.Status),
 		gorp.DanglingMigration("v63_ni_device_dangling_channels"),
 	)
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Device]{

@@ -126,5 +126,5 @@ export const createTypedBroker = async (
   await client.mqtt.brokers.create({
     rack,
     name: uniqueName("mqtt_broker"),
-    host: "mqtt.example.com",
+    address: { host: "mqtt.example.com" },
   });

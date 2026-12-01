@@ -96,8 +96,8 @@ message Device {
   uint32 rack = 2;
   // name is a human-readable name for the device.
   string name = 3;
-  // serial is the serial number of the device. Empty on simulated hardware.
-  string serial = 4;
+  // serial is the serial number of the device. Absent on simulated hardware.
+  optional string serial = 4;
   // resource_name is the NI-MAX resource name of the device, a GUID that survives
   // renames.
   string resource_name = 5;
@@ -245,8 +245,8 @@ message StatusDetails {
 message Identity {
   // rack is the key of the rack the device is connected to.
   uint32 rack = 1;
-  // serial is the serial number of the device. Empty on simulated hardware.
-  string serial = 2;
+  // serial is the serial number of the device. Absent on simulated hardware.
+  optional string serial = 2;
   // resource_name is the NI-MAX resource name of the device, a GUID that survives
   // renames.
   string resource_name = 3;

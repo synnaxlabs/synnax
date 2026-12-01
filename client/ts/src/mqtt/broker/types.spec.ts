@@ -16,7 +16,7 @@ const BROKER = {
   key: "22222222-2222-4222-8222-222222222222",
   rack: 1,
   name: "Plant Broker",
-  host: "mqtt.example.com",
+  address: { host: "mqtt.example.com" },
 } as const;
 
 const SECRET = "33333333-3333-4333-8333-333333333333";
@@ -24,8 +24,8 @@ const SECRET = "33333333-3333-4333-8333-333333333333";
 describe("brokerZ", () => {
   it("should parse a broker and apply the defaults", () => {
     const broker = mqtt.broker.brokerZ.parse(BROKER);
-    expect(broker.port).toBeUndefined();
-    expect(broker.transport).toEqual({ type: "tcp" });
+    expect(broker.address.port).toBeUndefined();
+    expect(broker.transport).toEqual({ type: "plaintext" });
     expect(broker.auth).toEqual({ type: "none" });
     expect(broker.clientId).toBeUndefined();
     expect(broker.keepAlive).toEqual(TimeSpan.seconds(30).nanoseconds);
@@ -52,7 +52,7 @@ describe("brokerZ", () => {
     });
     expect(broker.transport).toEqual({
       type: "tls",
-      certificateValidationDisabled: false,
+      serverTrust: { type: "system_roots" },
     });
     expect(broker.reads[0]).toMatchObject({ device: "" });
   });
@@ -71,9 +71,9 @@ describe("brokerZ", () => {
 
   const INVALID: [string, Record<string, unknown>][] = [
     ["an empty name", { name: "" }],
-    ["an empty host", { host: "" }],
+    ["an empty host", { address: { host: "" } }],
     ["an unknown transport", { transport: { type: "websocket" } }],
-    ["port 0", { port: 0 }],
+    ["port 0", { address: { host: "mqtt.example.com", port: 0 } }],
     ["an empty client ID", { clientId: "" }],
     ["a keep alive under 1 s", { keepAlive: TimeSpan.milliseconds(999).nanoseconds }],
     ["a keep alive over 65535 s", { keepAlive: TimeSpan.seconds(65536).nanoseconds }],

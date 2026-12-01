@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { compare, id, uuid } from "@synnaxlabs/x";
+import { compare, id, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { ni } from "@/ni";
@@ -21,6 +21,7 @@ describe("Where", () => {
       const client = createTestClient();
       let racks = new Map<number, number>();
       const keys = new Map<string, string>();
+      const serials = new Map<string, string>();
       return {
         client,
         target: "/ni/device/retrieve",
@@ -30,11 +31,17 @@ describe("Where", () => {
             records.map(([, d]) => d.rack),
           );
           records.forEach(([, d]) => keys.set(d.key, uuid.create()));
+          // Serials are unique on a Core, so each run appends digits, which keep the
+          // vector prefixes and add no letters for a contains case to match.
+          const run = TimeStamp.now().valueOf().toString();
+          records.forEach(([, { serial }]) => {
+            if (serial != null) serials.set(serial, `${serial}_${run}`);
+          });
           return {
             keys: new Map(
               records.map(([alias, d]) => [alias, keys.get(d.key) ?? d.key]),
             ),
-            values: new Map<unknown, unknown>([...racks, ...keys]),
+            values: new Map<unknown, unknown>([...racks, ...keys, ...serials]),
           };
         },
         write: async (records) => {
@@ -43,6 +50,7 @@ describe("Where", () => {
               ...d,
               key: keys.get(d.key),
               rack: racks.get(d.rack) ?? d.rack,
+              ...(d.serial != null && { serial: serials.get(d.serial) }),
             })),
           );
         },

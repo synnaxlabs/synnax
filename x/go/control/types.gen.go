@@ -11,7 +11,10 @@
 
 package control
 
-import "github.com/synnaxlabs/x/control/versions"
+import (
+	"github.com/synnaxlabs/x/control/versions"
+	"github.com/synnaxlabs/x/validate"
+)
 
 // Concurrency defines whether a resource can have multiple subjects acting on it at
 // once.
@@ -39,6 +42,15 @@ type Subject struct {
 	// Group is an optional identifier shared by subjects from the same logical group
 	// (e.g., all writers from the same Driver rack).
 	Group uint32 `json:"group" msgpack:"group"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (s Subject) Validate() error {
+	v := validate.New("Subject")
+	v.NotEmptyString("key", s.Key)
+	v.NotEmptyString("name", s.Name)
+	return v.Error()
 }
 
 // State represents the state of control over a resource at a point in time, capturing

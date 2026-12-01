@@ -15,6 +15,7 @@ from synnax.opcua.server.actions_gen import (
     PinPayload,
     RemovePayload,
     ResetTrustPayload,
+    ResolvePayload,
     SetPayload,
     disable_validation,
     insert,
@@ -22,6 +23,7 @@ from synnax.opcua.server.actions_gen import (
     pin,
     remove,
     reset_trust,
+    resolve,
     set,
 )
 from synnax.opcua.server.client import Client
@@ -90,6 +92,7 @@ __all__ = [
     "ReadUnresolved",
     "RemovePayload",
     "ResetTrustPayload",
+    "ResolvePayload",
     "SecuredChannel",
     "Security",
     "SecurityPolicy",
@@ -113,6 +116,7 @@ __all__ = [
     "pin",
     "remove",
     "reset_trust",
+    "resolve",
     "resource_id",
     "set",
 ]
