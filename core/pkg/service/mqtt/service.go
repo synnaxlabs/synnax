@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package mqtt stores MQTT brokers and the configs of MQTT read, write, scan, and
+// Sparkplug edge tasks. It also runs those tasks in the Core.
 package mqtt
 
 import (

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package http stores HTTP servers and the configs of HTTP read, write, and scan tasks.
+// It also migrates stored configs and moves their inline fields into ICDs.
 package http
 
 import (
