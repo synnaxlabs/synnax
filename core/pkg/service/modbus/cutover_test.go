@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
+	v1 "github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -45,8 +46,12 @@ var _ = Describe("Cutover", func() {
 		statuses *status.Service
 		devices  *device.Service
 		channels *svcchannel.Service
+		// released is true when the config tables migrate before the cut, as on a
+		// released Core.
+		released bool
 	)
 	BeforeEach(func(ctx SpecContext) {
+		released = true
 		cdb = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(cdb.Run)
 		statuses = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: cdb}))
@@ -71,11 +76,14 @@ var _ = Describe("Cutover", func() {
 			Status: statuses,
 			Rack:   racks,
 		}))
-		// A released Core has migrated its config tables before the cut.
-		Expect(MustSucceed(modbus.OpenService(ctx, modbus.ServiceConfig{
-			DB:     cdb,
-			Status: statuses,
-		})).Close()).To(Succeed())
+	})
+	JustBeforeEach(func(ctx SpecContext) {
+		if released {
+			Expect(MustSucceed(modbus.OpenService(ctx, modbus.ServiceConfig{
+				DB:     cdb,
+				Status: statuses,
+			})).Close()).To(Succeed())
+		}
 	})
 
 	open := func(ctx SpecContext) *modbus.Service {
@@ -265,7 +273,7 @@ var _ = Describe("Cutover", func() {
 	})
 
 	Describe("Bindings", func() {
-		var index, temp, flag, valve svcchannel.Channel
+		var index, temp, flag, valve, text svcchannel.Channel
 		BeforeEach(func(ctx SpecContext) {
 			index = svcchannel.Channel{
 				Name:     channeltestutil.UniqueChannelName(),
@@ -290,9 +298,16 @@ var _ = Describe("Cutover", func() {
 				DataType: telem.Uint16T,
 				Virtual:  true,
 			}
+			text = svcchannel.Channel{
+				Name:       channeltestutil.UniqueChannelName(),
+				DataType:   telem.StringT,
+				LocalIndex: index.LocalKey,
+			}
 			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
 				w := channels.NewWriter(tx)
-				for _, ch := range []*svcchannel.Channel{&temp, &flag, &valve} {
+				for _, ch := range []*svcchannel.Channel{
+					&temp, &flag, &valve, &text,
+				} {
 					if err := w.Create(ctx, ch); err != nil {
 						return err
 					}
@@ -475,37 +490,60 @@ var _ = Describe("Cutover", func() {
 			Expect(v.BytesSwapped).To(BeNil())
 		})
 
-		It("Should take the length of a string from its task channel", func(
+		It("Should take the swaps of a write task channel", func(ctx SpecContext) {
+			write := modbus.WriteConfig{Channels: []modbus.WriteChannel{{
+				Variant: modbus.HoldingRegisterWriteChannel{
+					BaseWriteChannel: modbus.BaseWriteChannel{Key: "a", Address: 2},
+					RegisterValue: modbus.RegisterValue{
+						DataType:     telem.Uint16T,
+						BytesSwapped: new(true),
+					},
+				},
+			}}}
+			s := bind(ctx,
+				nil,
+				map[string]any{"holding-register-output-2-uint16": valve.Key()},
+				write,
+			)
+			w := variant[server.HoldingRegisterWriteLocation](
+				s.Writes[0].Location.Variant,
+			)
+			v := variant[server.WholeWriteValue](w.Value.Variant)
+			Expect(v.BytesSwapped).To(Equal(new(true)))
+			Expect(v.WordsSwapped).To(BeNil())
+		})
+
+		DescribeTable("Should take the length of a string from its task channel", func(
 			ctx SpecContext,
+			disabled bool,
 		) {
-			text := svcchannel.Channel{
-				Name:       channeltestutil.UniqueChannelName(),
-				DataType:   telem.StringT,
-				LocalIndex: index.LocalKey,
+			ch := modbus.HoldingRegisterStringReadChannel{
+				BaseReadChannel: base(6),
+				RegisterString:  modbus.RegisterString{Length: 8},
 			}
-			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
-				return channels.NewWriter(tx).Create(ctx, &text)
-			})).To(Succeed())
+			ch.Disabled = disabled
 			s := bind(ctx,
 				map[string]any{"holding-register-input-6-string": text.Key()},
 				nil,
-				readCfg(modbus.HoldingRegisterStringReadChannel{
-					BaseReadChannel: base(6),
-					RegisterString:  modbus.RegisterString{Length: 8},
-				}),
+				readCfg(ch),
 			)
 			r := variant[server.HoldingRegisterLocation](s.Reads[0].Location.Variant)
 			Expect(r.Value.Variant).To(Equal(server.StringValue{Length: 8}))
-		})
-
-		DescribeTable("Should drop a binding", func(
-			ctx SpecContext,
-			read func() map[string]any,
-			cfgs ...any,
-		) {
-			s := bind(ctx, read(), nil, cfgs...)
-			Expect(s.Reads).To(BeEmpty())
 		},
+			Entry("that is enabled", false),
+			Entry("that is disabled", true),
+		)
+
+		DescribeTable(
+			"Should drop a binding",
+			func(
+				ctx SpecContext,
+				read func() map[string]any,
+				cfgs ...any,
+			) {
+				s := bind(ctx, read(), nil, cfgs...)
+				Expect(s.Reads).To(BeEmpty())
+			},
 			Entry("whose key does not parse", func() map[string]any {
 				return map[string]any{"coil-input-x": flag.Key()}
 			}),
@@ -518,6 +556,12 @@ var _ = Describe("Cutover", func() {
 			Entry("for a string with no task channel", func() map[string]any {
 				return map[string]any{"holding-register-input-1-string": flag.Key()}
 			}),
+			Entry(
+				"with no data type to a channel that does not hold numbers",
+				func() map[string]any {
+					return map[string]any{"holding-register-input-6": text.Key()}
+				},
+			),
 		)
 
 		It("Should drop a value whose task channels disagree", func(ctx SpecContext) {
@@ -539,7 +583,9 @@ var _ = Describe("Cutover", func() {
 			Expect(s.Reads).To(BeEmpty())
 		})
 
-		It("Should skip a disabled task channel", func(ctx SpecContext) {
+		It("Should prefer an enabled task channel over a disabled one", func(
+			ctx SpecContext,
+		) {
 			stale := modbus.HoldingRegisterReadChannel{
 				BaseReadChannel: base(4),
 				RegisterValue: modbus.RegisterValue{
@@ -560,6 +606,64 @@ var _ = Describe("Cutover", func() {
 			r := variant[server.HoldingRegisterLocation](s.Reads[0].Location.Variant)
 			v := variant[server.WholeValue](r.Value.Variant)
 			Expect(v.BytesSwapped).To(Equal(new(true)))
+		})
+
+		It("Should take the swaps of a disabled task channel", func(ctx SpecContext) {
+			ch := modbus.InputRegisterReadChannel{
+				BaseReadChannel: base(4),
+				RegisterValue: modbus.RegisterValue{
+					DataType:     telem.Float32T,
+					WordsSwapped: new(true),
+				},
+			}
+			ch.Disabled = true
+			s := bind(ctx,
+				map[string]any{"register-input-4-float32": temp.Key()},
+				nil,
+				readCfg(ch),
+			)
+			r := variant[server.InputRegisterLocation](s.Reads[0].Location.Variant)
+			v := variant[server.WholeValue](r.Value.Variant)
+			Expect(v.WordsSwapped).To(Equal(new(true)))
+		})
+
+		Describe("Before the config tables migrate", func() {
+			BeforeEach(func() { released = false })
+
+			It("Should migrate an old read config before it moves", func(
+				ctx SpecContext,
+			) {
+				dev := create(ctx, "Modbus", map[string]any{
+					"connection": map[string]any{"host": "10.0.0.5", "port": 502},
+					"read": map[string]any{"channels": map[string]any{
+						"holding-register-input-6-string": text.Key(),
+					}},
+				})
+				old := v1.ReadConfig{
+					Device: dev.Key,
+					Channels: []v1.ReadChannel{{Variant: v1.HoldingRegisterReadChannel{
+						BaseReadChannel: v1.BaseReadChannel{Key: "a", Address: 6},
+						RegisterValue: v1.RegisterValue{
+							DataType:     "string",
+							BytesSwapped: true,
+						},
+						StringLength: 8,
+					}}},
+				}
+				old.Key = uuid.New()
+				Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
+					return gorp.NewCreate[uuid.UUID, v1.ReadConfig]().
+						Entry(&old).Exec(ctx, tx)
+				})).To(Succeed())
+				s := retrieve(ctx, open(ctx), dev)
+				r := variant[server.HoldingRegisterLocation](
+					s.Reads[0].Location.Variant,
+				)
+				Expect(r.Value.Variant).To(Equal(server.StringValue{
+					Length:       8,
+					BytesSwapped: new(true),
+				}))
+			})
 		})
 
 		It("Should drop a second binding to one channel", func(ctx SpecContext) {

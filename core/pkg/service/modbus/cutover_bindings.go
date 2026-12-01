@@ -126,12 +126,24 @@ func parseKey(key string, write bool) (loc location, typed, ok bool) {
 	return loc, false, false
 }
 
-// taskOverrides returns the overrides that each enabled Modbus read and write task
-// channel gives its value, by device and location.
+// overrideSet holds the overrides that the task channels of one value give it.
+type overrideSet struct{ enabled, disabled []taskOverride }
+
+// used returns the overrides of the enabled task channels, or of the disabled ones when
+// no enabled channel names the value.
+func (s overrideSet) used() []taskOverride {
+	if len(s.enabled) > 0 {
+		return s.enabled
+	}
+	return s.disabled
+}
+
+// taskOverrides returns the overrides that each Modbus read and write task channel
+// gives its value, by device and location.
 func taskOverrides(
 	ctx context.Context,
 	tx gorp.Tx,
-) (map[device.Key]map[location][]taskOverride, error) {
+) (map[device.Key]map[location]overrideSet, error) {
 	var reads []ReadConfig
 	if err := gorp.NewRetrieve[uuid.UUID, ReadConfig]().
 		Entries(&reads).
@@ -144,24 +156,29 @@ func taskOverrides(
 		Exec(ctx, tx); err != nil {
 		return nil, err
 	}
-	out := make(map[device.Key]map[location][]taskOverride)
-	add := func(dev device.Key, loc location, o taskOverride) {
+	out := make(map[device.Key]map[location]overrideSet)
+	add := func(dev device.Key, loc location, o taskOverride, disabled bool) {
 		if out[dev] == nil {
-			out[dev] = make(map[location][]taskOverride)
+			out[dev] = make(map[location]overrideSet)
 		}
-		out[dev][loc] = append(out[dev][loc], o)
+		s := out[dev][loc]
+		if disabled {
+			s.disabled = append(s.disabled, o)
+		} else {
+			s.enabled = append(s.enabled, o)
+		}
+		out[dev][loc] = s
 	}
 	for _, cfg := range reads {
 		for _, ch := range cfg.Channels {
-			loc, o, ok := readOverride(ch)
-			if ok {
-				add(cfg.Device, loc, o)
+			if loc, o, disabled, ok := readOverride(ch); ok {
+				add(cfg.Device, loc, o, disabled)
 			}
 		}
 	}
 	for _, cfg := range writes {
 		for _, ch := range cfg.Channels {
-			if v, ok := ch.Variant.(HoldingRegisterWriteChannel); ok && !v.Disabled {
+			if v, ok := ch.Variant.(HoldingRegisterWriteChannel); ok {
 				loc := wholeLocation(
 					server.HoldingRegisterLocationType,
 					v.Address,
@@ -171,7 +188,7 @@ func taskOverrides(
 				add(cfg.Device, loc, taskOverride{
 					bytesSwapped: v.BytesSwapped,
 					wordsSwapped: v.WordsSwapped,
-				})
+				}, v.Disabled)
 			}
 		}
 	}
@@ -187,39 +204,29 @@ func wholeLocation(t server.LocationType, addr uint16, v RegisterValue) location
 	}
 }
 
-func readOverride(ch ReadChannel) (location, taskOverride, bool) {
+func readOverride(ch ReadChannel) (loc location, o taskOverride, disabled, ok bool) {
 	str := func(t server.LocationType, addr uint16) location {
 		return location{table: t, address: addr, value: server.StringValueType}
 	}
 	switch v := ch.Variant.(type) {
 	case HoldingRegisterReadChannel:
-		return wholeLocation(
-				server.HoldingRegisterLocationType,
-				v.Address,
-				v.RegisterValue,
-			),
-			taskOverride{
-				bytesSwapped: v.BytesSwapped,
-				wordsSwapped: v.WordsSwapped,
-			}, !v.Disabled
+		return wholeLocation(holding, v.Address, v.RegisterValue),
+			taskOverride{bytesSwapped: v.BytesSwapped, wordsSwapped: v.WordsSwapped},
+			v.Disabled, true
 	case InputRegisterReadChannel:
-		return wholeLocation(
-				server.InputRegisterLocationType,
-				v.Address,
-				v.RegisterValue,
-			),
-			taskOverride{
-				bytesSwapped: v.BytesSwapped,
-				wordsSwapped: v.WordsSwapped,
-			}, !v.Disabled
+		return wholeLocation(input, v.Address, v.RegisterValue),
+			taskOverride{bytesSwapped: v.BytesSwapped, wordsSwapped: v.WordsSwapped},
+			v.Disabled, true
 	case HoldingRegisterStringReadChannel:
-		return str(server.HoldingRegisterLocationType, v.Address),
-			taskOverride{bytesSwapped: v.BytesSwapped, length: v.Length}, !v.Disabled
+		return str(holding, v.Address),
+			taskOverride{bytesSwapped: v.BytesSwapped, length: v.Length},
+			v.Disabled, true
 	case InputRegisterStringReadChannel:
-		return str(server.InputRegisterLocationType, v.Address),
-			taskOverride{bytesSwapped: v.BytesSwapped, length: v.Length}, !v.Disabled
+		return str(input, v.Address),
+			taskOverride{bytesSwapped: v.BytesSwapped, length: v.Length},
+			v.Disabled, true
 	}
-	return location{}, taskOverride{}, false
+	return loc, o, false, false
 }
 
 // binding is a channel map entry of a legacy device.
@@ -315,10 +322,10 @@ func (m move) bind(
 }
 
 // rank orders the keys that name one slot. A key whose value a task channel names wins,
-// then a key with a data type.
+// enabled or not, then a key with a data type.
 func (m move) rank(dev device.Key, b binding) int {
 	r := 0
-	if len(m.overrides[dev][b.loc]) > 0 {
+	if len(m.overrides[dev][b.loc].used()) > 0 {
 		r += 2
 	}
 	if b.typed {
@@ -358,7 +365,7 @@ func (m move) add(
 	index channel.Key,
 ) (server.Configuration, string) {
 	var o taskOverride
-	overrides := m.overrides[dev][b.loc]
+	overrides := m.overrides[dev][b.loc].used()
 	disagree := len(overrides) > 0 && slices.ContainsFunc(
 		overrides[1:],
 		func(x taskOverride) bool { return !x.equal(overrides[0]) },
