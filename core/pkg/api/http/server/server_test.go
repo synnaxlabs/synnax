@@ -408,27 +408,23 @@ var _ = Describe("Service", func() {
 		})
 	})
 
-	Describe("Update", func() {
-		rename := func(s server.Server) apiserver.UpdateRequest {
-			return apiserver.UpdateRequest{
-				Key: s.Key,
-				Update: server.Update{Variant: server.IdentityUpdate{
-					Identity: server.Identity{
-						Rack:                  s.Rack,
-						Name:                  "Renamed",
-						Transport:             s.Transport,
-						Address:               s.Address,
-						BasePath:              s.BasePath,
-						Timeout:               s.Timeout,
-						MaxConcurrentRequests: s.MaxConcurrentRequests,
-						Auth:                  s.Auth,
-						HealthCheck:           s.HealthCheck,
-					},
-				}},
+	Describe("Dispatch", func() {
+		set := func(
+			s server.Server,
+			value any,
+			path ...string,
+		) apiserver.DispatchRequest {
+			return apiserver.DispatchRequest{
+				Key:         s.Key,
+				DispatchKey: "dk",
+				Actions: []server.Action{server.NewSetAction(server.SetPayload{
+					Path:  path,
+					Value: value,
+				})},
 			}
 		}
 
-		It("Should write only the identity group", func(ctx SpecContext) {
+		It("Should rename the server and keep its reads", func(ctx SpecContext) {
 			chs := createChannels(ctx, 2)
 			s := createServer(ctx, func(s *server.Server) {
 				s.Reads = []server.Read{
@@ -445,45 +441,42 @@ var _ = Describe("Service", func() {
 				}
 			})
 			grantWrites(ctx, s.Rack)
-			MustSucceed(update(testutil.AuthedCtx(ctx, u), rename(s)))
+			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), set(s, "Renamed", "name")))
 			got := retrieveServer(ctx, s.Key)
 			Expect(got.Name).To(Equal("Renamed"))
 			Expect(got.Reads).To(Equal(s.Reads))
 		})
 
-		It("Should write only the configuration group", func(ctx SpecContext) {
-			ch := createChannels(ctx, 1)[0]
-			s := createServer(ctx)
-			grantWrites(ctx, s.Rack)
-			grant(
-				ctx,
-				u,
-				[]access.Action{access.ActionRetrieve},
-				channel.ResourceID(ch),
-			)
-			MustSucceed(update(
-				testutil.AuthedCtx(ctx, u),
-				apiserver.UpdateRequest{
-					Key: s.Key,
-					Update: server.Update{Variant: server.ConfigurationUpdate{
-						Configuration: server.Configuration{
-							Writes: []server.Write{{
-								Key: "valve",
-								Request: server.Request{
-									Method: http.MethodPost,
-									Path:   "/valve",
-								},
-								Channel: ch,
-							}},
-						},
-					}},
-				},
-			))
-			got := retrieveServer(ctx, s.Key)
-			Expect(got.Writes).To(HaveLen(1))
-			Expect(got.Writes[0].Channel).To(Equal(ch))
-			Expect(got.Name).To(Equal(s.Name))
-		})
+		It(
+			"Should set the writes and return the normalized requests",
+			func(ctx SpecContext) {
+				ch := createChannels(ctx, 1)[0]
+				s := createServer(ctx)
+				grantWrites(ctx, s.Rack)
+				grant(
+					ctx,
+					u,
+					[]access.Action{access.ActionRetrieve},
+					channel.ResourceID(ch),
+				)
+				writes := []server.Write{{
+					Key:     "valve",
+					Request: server.Request{Method: http.MethodPost, Path: "valve"},
+					Channel: ch,
+				}}
+				res := MustSucceed(
+					dispatch(testutil.AuthedCtx(ctx, u), set(s, writes, "writes")),
+				)
+				got := retrieveServer(ctx, s.Key)
+				Expect(got.Writes).To(HaveLen(1))
+				Expect(got.Writes[0].Channel).To(Equal(ch))
+				Expect(got.Writes[0].Request.Path).To(Equal("/valve"))
+				Expect(got.Name).To(Equal(s.Name))
+				Expect(res.Actions).To(HaveLen(1))
+				Expect(res.Actions[0].Set.Path).
+					To(Equal([]string{"writes", "valve", "request"}))
+			},
+		)
 
 		It("Should move a server only with update access on the new rack", func(
 			ctx SpecContext,
@@ -498,44 +491,27 @@ var _ = Describe("Service", func() {
 				})).To(Succeed())
 			})
 			s := createServer(ctx)
-			move := apiserver.UpdateRequest{
-				Key: s.Key,
-				Update: server.Update{Variant: server.IdentityUpdate{
-					Identity: server.Identity{
-						Rack:                  other.Key,
-						Name:                  s.Name,
-						Transport:             s.Transport,
-						Address:               s.Address,
-						BasePath:              s.BasePath,
-						Timeout:               s.Timeout,
-						MaxConcurrentRequests: s.MaxConcurrentRequests,
-						Auth:                  s.Auth,
-						HealthCheck:           s.HealthCheck,
-					},
-				}},
-			}
+			move := set(s, other.Key, "rack")
 			grantWrites(ctx, s.Rack)
-			Expect(update(testutil.AuthedCtx(ctx, u), move)).
+			Expect(dispatch(testutil.AuthedCtx(ctx, u), move)).
 				Error().To(MatchError(access.ErrDenied))
 			grant(ctx, u, []access.Action{access.ActionUpdate}, other.ResourceID())
-			MustSucceed(update(testutil.AuthedCtx(ctx, u), move))
+			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), move))
 			Expect(retrieveServer(ctx, s.Key).Rack).To(Equal(other.Key))
 		})
 
-		It("Should reject a request with no group", func(ctx SpecContext) {
+		It("Should reject an invalid result", func(ctx SpecContext) {
 			s := createServer(ctx)
 			grantWrites(ctx, s.Rack)
-			Expect(update(
-				testutil.AuthedCtx(ctx, u),
-				apiserver.UpdateRequest{Key: s.Key},
-			)).Error().To(MatchError(validate.ErrValidation))
+			Expect(dispatch(testutil.AuthedCtx(ctx, u), set(s, "", "name"))).
+				Error().To(MatchError(validate.ErrValidation))
 		})
 
 		It("Should reject the request when update is not granted", func(
 			ctx SpecContext,
 		) {
 			s := createServer(ctx)
-			Expect(update(testutil.AuthedCtx(ctx, u), rename(s))).
+			Expect(dispatch(testutil.AuthedCtx(ctx, u), set(s, "Renamed", "name"))).
 				Error().To(MatchError(access.ErrDenied))
 			Expect(retrieveServer(ctx, s.Key).Name).To(Equal(s.Name))
 		})

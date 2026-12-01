@@ -294,7 +294,10 @@ type Transport struct {
 		httpserver.RetrieveRequest,
 		httpserver.RetrieveResponse,
 	]
-	HTTPServerUpdate freighter.UnaryServer[httpserver.UpdateRequest, struct{}]
+	HTTPServerDispatch freighter.UnaryServer[
+		httpserver.DispatchRequest,
+		httpserver.DispatchResponse,
+	]
 	HTTPServerDelete freighter.UnaryServer[httpserver.DeleteRequest, struct{}]
 
 	// LABJACK DEVICE
@@ -718,7 +721,7 @@ func (l *Layer) BindTo(t Transport) {
 		// HTTP SERVER
 		t.HTTPServerCreate,
 		t.HTTPServerRetrieve,
-		t.HTTPServerUpdate,
+		t.HTTPServerDispatch,
 		t.HTTPServerDelete,
 
 		// LABJACK DEVICE
@@ -1065,7 +1068,7 @@ func (l *Layer) BindTo(t Transport) {
 	// HTTP SERVER
 	t.HTTPServerCreate.BindHandler(bind.Write(l.binder, l.HTTPServer.Create))
 	t.HTTPServerRetrieve.BindHandler(bind.Read(l.binder, l.HTTPServer.Retrieve))
-	t.HTTPServerUpdate.BindHandler(bind.Write(l.binder, l.HTTPServer.Update))
+	t.HTTPServerDispatch.BindHandler(bind.Write(l.binder, l.HTTPServer.Dispatch))
 	t.HTTPServerDelete.BindHandler(bind.Write(l.binder, l.HTTPServer.Delete))
 
 	// LABJACK DEVICE
