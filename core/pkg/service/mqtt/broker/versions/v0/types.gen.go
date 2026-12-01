@@ -83,7 +83,9 @@ func (UsernameAuth) isAuthVariant() {}
 func (u UsernameAuth) Validate() error {
 	v := validate.New("UsernameAuth")
 	v.NotEmptyString("username", u.Username)
-	v.Ternary("username", !validatePattern0.MatchString(string(u.Username)), "User name must not be empty or hold NUL")
+	if u.Username != "" {
+		v.Ternary("username", !validatePattern0.MatchString(string(u.Username)), "User name must not be empty or hold NUL")
+	}
 	return v.Error()
 }
 
@@ -217,7 +219,9 @@ func (PrimarySparkplugMode) isSparkplugModeVariant() {}
 func (p PrimarySparkplugMode) Validate() error {
 	v := validate.New("PrimarySparkplugMode")
 	v.NotEmptyString("host_id", p.HostID)
-	v.Ternary("host_id", !validatePattern1.MatchString(string(p.HostID)), "Host ID must not be empty or hold /, +, #, or NUL")
+	if p.HostID != "" {
+		v.Ternary("host_id", !validatePattern1.MatchString(string(p.HostID)), "Host ID must not be empty or hold /, +, #, or NUL")
+	}
 	return v.Error()
 }
 
@@ -393,7 +397,9 @@ func (PlainRead) isReadVariant() {}
 func (p PlainRead) Validate() error {
 	v := validate.New("PlainRead")
 	v.NotEmptyString("topic", p.Topic)
-	v.Ternary("topic", !validatePattern2.MatchString(string(p.Topic)), "Topic must not be empty or hold +, #, or NUL")
+	if p.Topic != "" {
+		v.Ternary("topic", !validatePattern2.MatchString(string(p.Topic)), "Topic must not be empty or hold +, #, or NUL")
+	}
 	v.NonZero("message", p.Message)
 	v.Ternary("pointer", !validatePattern3.MatchString(string(p.Pointer)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
 	v.NonZero("index", p.Index)
@@ -424,12 +430,18 @@ func (SparkplugRead) isReadVariant() {}
 func (s SparkplugRead) Validate() error {
 	v := validate.New("SparkplugRead")
 	v.NotEmptyString("group", s.Group)
-	v.Ternary("group", !validatePattern1.MatchString(string(s.Group)), "Group must not be empty or hold /, +, #, or NUL")
+	if s.Group != "" {
+		v.Ternary("group", !validatePattern1.MatchString(string(s.Group)), "Group must not be empty or hold /, +, #, or NUL")
+	}
 	v.NotEmptyString("edge_node", s.EdgeNode)
-	v.Ternary("edge_node", !validatePattern1.MatchString(string(s.EdgeNode)), "Edge node must not be empty or hold /, +, #, or NUL")
+	if s.EdgeNode != "" {
+		v.Ternary("edge_node", !validatePattern1.MatchString(string(s.EdgeNode)), "Edge node must not be empty or hold /, +, #, or NUL")
+	}
 	v.Ternary("device", !validatePattern4.MatchString(string(s.Device)), "Device must not hold /, +, #, or NUL")
 	v.NotEmptyString("tag", s.Tag)
-	v.Ternary("tag", !validatePattern0.MatchString(string(s.Tag)), "Tag must not be empty or hold NUL")
+	if s.Tag != "" {
+		v.Ternary("tag", !validatePattern0.MatchString(string(s.Tag)), "Tag must not be empty or hold NUL")
+	}
 	v.NonZero("index", s.Index)
 	v.NonZero("channel", s.Channel)
 	return v.Error()
@@ -566,7 +578,9 @@ func (PlainWrite) isWriteVariant() {}
 func (p PlainWrite) Validate() error {
 	v := validate.New("PlainWrite")
 	v.NotEmptyString("topic", p.Topic)
-	v.Ternary("topic", !validatePattern5.MatchString(string(p.Topic)), "Topic must not be empty, start with $, or hold +, #, or NUL")
+	if p.Topic != "" {
+		v.Ternary("topic", !validatePattern5.MatchString(string(p.Topic)), "Topic must not be empty, start with $, or hold +, #, or NUL")
+	}
 	v.NonZero("field", p.Field)
 	v.NonZero("channel", p.Channel)
 	return v.Error()
@@ -593,12 +607,18 @@ func (SparkplugWrite) isWriteVariant() {}
 func (s SparkplugWrite) Validate() error {
 	v := validate.New("SparkplugWrite")
 	v.NotEmptyString("group", s.Group)
-	v.Ternary("group", !validatePattern1.MatchString(string(s.Group)), "Group must not be empty or hold /, +, #, or NUL")
+	if s.Group != "" {
+		v.Ternary("group", !validatePattern1.MatchString(string(s.Group)), "Group must not be empty or hold /, +, #, or NUL")
+	}
 	v.NotEmptyString("edge_node", s.EdgeNode)
-	v.Ternary("edge_node", !validatePattern1.MatchString(string(s.EdgeNode)), "Edge node must not be empty or hold /, +, #, or NUL")
+	if s.EdgeNode != "" {
+		v.Ternary("edge_node", !validatePattern1.MatchString(string(s.EdgeNode)), "Edge node must not be empty or hold /, +, #, or NUL")
+	}
 	v.Ternary("device", !validatePattern4.MatchString(string(s.Device)), "Device must not hold /, +, #, or NUL")
 	v.NotEmptyString("tag", s.Tag)
-	v.Ternary("tag", !validatePattern0.MatchString(string(s.Tag)), "Tag must not be empty or hold NUL")
+	if s.Tag != "" {
+		v.Ternary("tag", !validatePattern0.MatchString(string(s.Tag)), "Tag must not be empty or hold NUL")
+	}
 	v.NonZero("channel", s.Channel)
 	return v.Error()
 }
@@ -719,11 +739,17 @@ type EdgeCommand struct {
 func (e EdgeCommand) Validate() error {
 	v := validate.New("EdgeCommand")
 	v.NotEmptyString("group", e.Group)
-	v.Ternary("group", !validatePattern1.MatchString(string(e.Group)), "Group must not be empty or hold /, +, #, or NUL")
+	if e.Group != "" {
+		v.Ternary("group", !validatePattern1.MatchString(string(e.Group)), "Group must not be empty or hold /, +, #, or NUL")
+	}
 	v.NotEmptyString("edge_node", e.EdgeNode)
-	v.Ternary("edge_node", !validatePattern1.MatchString(string(e.EdgeNode)), "Edge node must not be empty or hold /, +, #, or NUL")
+	if e.EdgeNode != "" {
+		v.Ternary("edge_node", !validatePattern1.MatchString(string(e.EdgeNode)), "Edge node must not be empty or hold /, +, #, or NUL")
+	}
 	v.NotEmptyString("tag", e.Tag)
-	v.Ternary("tag", !validatePattern0.MatchString(string(e.Tag)), "Tag must not be empty or hold NUL")
+	if e.Tag != "" {
+		v.Ternary("tag", !validatePattern0.MatchString(string(e.Tag)), "Tag must not be empty or hold NUL")
+	}
 	v.NonZero("channel", e.Channel)
 	return v.Error()
 }
