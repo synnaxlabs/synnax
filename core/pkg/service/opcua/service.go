@@ -50,8 +50,8 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL]
 	Signals *signals.Provider
-	// Legacy holds the devices that open moves into the server table, before the config
-	// migrations run. Nil leaves the legacy devices in place.
+	// Legacy holds the devices that open moves into the server table, before the task
+	// config tables open. Nil leaves the legacy devices in place.
 	//
 	// [OPTIONAL]
 	Legacy *legacydevice.Service
