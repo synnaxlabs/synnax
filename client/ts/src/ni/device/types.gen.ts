@@ -367,8 +367,8 @@ export interface Configuration extends z.infer<typeof configurationZ> {}
 export const identityZ = z.object({
   /** rack is the key of the rack the device is connected to. */
   rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
-  /** serial is the serial number of the device. Empty on simulated hardware. */
-  serial: z.string().default(""),
+  /** serial is the serial number of the device. Absent on simulated hardware. */
+  serial: z.string().min(1).optional(),
   /**
    * resourceName is the NI-MAX resource name of the device, a GUID that survives
    * renames.
@@ -449,8 +449,8 @@ export const deviceZ = z.object({
   rack: rack.keyZ,
   /** name is a human-readable name for the device. */
   name: z.string().min(1, "Name is required"),
-  /** serial is the serial number of the device. Empty on simulated hardware. */
-  serial: z.string().default(""),
+  /** serial is the serial number of the device. Absent on simulated hardware. */
+  serial: z.string().min(1).optional(),
   /**
    * resourceName is the NI-MAX resource name of the device, a GUID that survives
    * renames.

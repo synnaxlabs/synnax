@@ -12,13 +12,7 @@ import { array, filter, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { createOf, reduceAll } from "@/access/role/actions";
-import {
-  type Action,
-  dispatchReqZ,
-  dispatchResZ,
-  scopedActionZ,
-  set,
-} from "@/access/role/actions.gen";
+import { type Action, scopedActionZ } from "@/access/role/actions.gen";
 import {
   type Key,
   keyZ,
@@ -96,12 +90,6 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Ro
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
-      send: actions.sender(
-        cfg.unary,
-        "/access/role/dispatch",
-        dispatchReqZ,
-        dispatchResZ,
-      ),
       reduce: reduceAll,
       createOf,
     });
@@ -158,22 +146,6 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Ro
         ),
     });
     drop();
-  }
-
-  async rename(key: Key, name: string): Promise<void> {
-    await this.dispatch(key, set({ path: ["name"], value: name }));
-  }
-
-  /**
-   * Applies the actions to the cached role until the Core echoes them, and sends them
-   * to the Core to apply in one transaction. Actions hold the snake_case form that the
-   * Core stores. A refused send drops the actions from the cached role.
-   * @throws {Error} if the cached role cannot hold an action, before any send.
-   * @throws {ValidationError} if the role cannot hold an action.
-   * @throws {NotFoundError} if the role does not exist.
-   */
-  async dispatch(key: Key, actions: Action | Action[]): Promise<void> {
-    await this.dispatcher.send(key, array.toArray(actions));
   }
 
   private async execRetrieve(params: RetrieveRequest): Promise<Role[]> {

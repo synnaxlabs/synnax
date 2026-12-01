@@ -85,12 +85,18 @@ func newIndexes() indexes {
 				return []group.Key{*e.Group}
 			},
 			Detach: func(e *Schematic, _ group.Key) { e.Group = nil },
-			Retarget: func(e *Schematic, to map[group.Key]group.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[group.Key]group.Key,
+			) error {
 				if e.Group != nil {
 					if t, ok := to[*e.Group]; ok {
 						*e.Group = t
 					}
 				}
+				return nil
 			},
 		}),
 		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, project.Key]{
@@ -104,12 +110,18 @@ func newIndexes() indexes {
 				}
 				return []project.Key{*e.Project}
 			},
-			Retarget: func(e *Schematic, to map[project.Key]project.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[project.Key]project.Key,
+			) error {
 				if e.Project != nil {
 					if t, ok := to[*e.Project]; ok {
 						*e.Project = t
 					}
 				}
+				return nil
 			},
 		}),
 		nodesConfigStrokeColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, color.Key]{
@@ -398,7 +410,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Schematic, to map[color.Key]color.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[color.Key]color.Key,
+			) error {
 				for i37 := range e.Nodes {
 					switch v38 := e.Nodes[i37].Config.Variant.(type) {
 					case BoxNodeConfig:
@@ -513,6 +530,7 @@ func newIndexes() indexes {
 						e.Nodes[i37].Config.Variant = v38
 					}
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,
@@ -916,7 +934,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Schematic, to map[color.Key]color.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[color.Key]color.Key,
+			) error {
 				for i40 := range e.Nodes {
 					switch v41 := e.Nodes[i40].Config.Variant.(type) {
 					case BoxNodeConfig:
@@ -1042,6 +1065,7 @@ func newIndexes() indexes {
 						e.Nodes[i40].Config.Variant = v41
 					}
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,
@@ -1573,7 +1597,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Schematic, to map[enumeration.Key]enumeration.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[enumeration.Key]enumeration.Key,
+			) error {
 				for i5 := range e.Nodes {
 					switch v6 := e.Nodes[i5].Config.Variant.(type) {
 					case SelectNodeConfig:
@@ -1592,6 +1621,7 @@ func newIndexes() indexes {
 						e.Nodes[i5].Config.Variant = v6
 					}
 				}
+				return nil
 			},
 		}),
 		nodesConfigLevelColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, color.Key]{
@@ -1672,7 +1702,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Schematic, to map[color.Key]color.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[color.Key]color.Key,
+			) error {
 				for i13 := range e.Nodes {
 					switch v14 := e.Nodes[i13].Config.Variant.(type) {
 					case ScaleNodeConfig:
@@ -1699,6 +1734,7 @@ func newIndexes() indexes {
 						e.Nodes[i13].Config.Variant = v14
 					}
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,
@@ -1812,7 +1848,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Schematic, to map[color.Key]color.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[color.Key]color.Key,
+			) error {
 				for i13 := range e.Nodes {
 					switch v14 := e.Nodes[i13].Config.Variant.(type) {
 					case ScaleNodeConfig:
@@ -1839,6 +1880,7 @@ func newIndexes() indexes {
 						e.Nodes[i13].Config.Variant = v14
 					}
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,
@@ -2030,7 +2072,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Schematic, to map[color.Key]color.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[color.Key]color.Key,
+			) error {
 				for i22 := range e.Nodes {
 					switch v23 := e.Nodes[i22].Config.Variant.(type) {
 					case ScaleNodeConfig:
@@ -2090,6 +2137,7 @@ func newIndexes() indexes {
 						e.Nodes[i22].Config.Variant = v23
 					}
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,
@@ -2195,7 +2243,12 @@ func newIndexes() indexes {
 					return false
 				})
 			},
-			Retarget: func(e *Schematic, to map[symbol.Key]symbol.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[symbol.Key]symbol.Key,
+			) error {
 				for i7 := range e.Nodes {
 					switch v8 := e.Nodes[i7].Config.Variant.(type) {
 					case SymbolNodeConfig:
@@ -2209,6 +2262,7 @@ func newIndexes() indexes {
 						e.Nodes[i7].Config.Variant = v8
 					}
 				}
+				return nil
 			},
 		}),
 		nodesConfigColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, color.Key]{
@@ -2263,7 +2317,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Schematic, to map[color.Key]color.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[color.Key]color.Key,
+			) error {
 				for i10 := range e.Nodes {
 					switch v11 := e.Nodes[i10].Config.Variant.(type) {
 					case SymbolNodeConfig:
@@ -2279,6 +2338,7 @@ func newIndexes() indexes {
 						e.Nodes[i10].Config.Variant = v11
 					}
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,
@@ -2529,7 +2589,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Schematic, to map[enumeration.Key]enumeration.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[enumeration.Key]enumeration.Key,
+			) error {
 				for i7 := range e.Nodes {
 					switch v8 := e.Nodes[i7].Config.Variant.(type) {
 					case SymbolNodeConfig:
@@ -2543,6 +2608,7 @@ func newIndexes() indexes {
 						e.Nodes[i7].Config.Variant = v8
 					}
 				}
+				return nil
 			},
 		}),
 		nodesConfigCommandsChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Schematic, channel.Key]{
@@ -2867,7 +2933,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Schematic, to map[color.Key]color.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Schematic,
+				to map[color.Key]color.Key,
+			) error {
 				for i34 := range e.Edges {
 					switch v35 := e.Edges[i34].Config.Variant.(type) {
 					case PipeEdgeConfig:
@@ -2971,6 +3042,7 @@ func newIndexes() indexes {
 						e.Edges[i34].Config.Variant = v35
 					}
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,

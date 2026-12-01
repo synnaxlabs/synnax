@@ -70,7 +70,8 @@ effect itself. `app/nav/bar/Top.spec.tsx` is the pattern.
 Main window holds authoritative Redux state; child windows request initial state on
 startup. Every action is applied locally then emitted to all windows via Tauri IPC
 (`drift://action`), so all stores stay identical. Actions carry an `emitter` to prevent
-circular propagation; `async-mutex` serializes window operations.
+circular propagation; a mutex from `sync.createMutex` in `x` serializes window
+operations.
 
 Windows are managed declaratively via Redux: `Drift.createWindow({key, ...})`,
 `Drift.closeWindow`, `Drift.setWindowProps`. Keys must be unique, and `useOpenWindow`

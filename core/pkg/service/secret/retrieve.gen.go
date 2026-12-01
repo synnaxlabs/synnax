@@ -63,7 +63,12 @@ func newIndexes() indexes {
 				}
 				return targets
 			},
-			Retarget: func(e *Secret, to map[rack.Key]rack.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Secret,
+				to map[rack.Key]rack.Key,
+			) error {
 				switch v2 := e.Variant.(type) {
 				case FileSecret:
 					if t, ok := to[v2.Rack]; ok {
@@ -71,6 +76,7 @@ func newIndexes() indexes {
 					}
 					e.Variant = v2
 				}
+				return nil
 			},
 		}),
 		search: gorp.NewSearchIndex[Key, Secret](

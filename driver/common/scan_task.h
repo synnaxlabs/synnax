@@ -73,7 +73,7 @@ struct ScanTaskConfig : ::synnax::task::ScanConfig {
 
 /// @brief returned by a scanner whose scan failed in part, together with the devices it
 /// found. The scan task keeps the devices and reports the error as a warning.
-const x::errors::Error PARTIAL_SCAN_ERROR = driver::errors::BASE_ERROR.sub(
+inline const x::errors::Error PARTIAL_SCAN_ERROR = driver::errors::BASE_ERROR.sub(
     "partial_scan"
 );
 
