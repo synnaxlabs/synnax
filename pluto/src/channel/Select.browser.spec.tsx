@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, DataType, group } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, holdRequests } from "@synnaxlabs/client/testutil";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { id } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
@@ -130,7 +130,25 @@ describe("Channel select", () => {
       const triggerText = () =>
         c.container.querySelector(`.${TRIGGER_CLASS}`)?.textContent ?? "";
       await expect.poll(triggerText).toContain(ch.name);
-      expect(triggerText()).toContain(folder.name);
+      await expect.poll(triggerText).toContain(folder.name);
+    });
+
+    it("should show a cached channel in the trigger at once and its folders when its path arrives", async () => {
+      const folder = await createFolder();
+      const ch = await createChannel(folder);
+      const local = createTestClient();
+      await local.channels.retrieve(ch.key);
+      const { release } = holdRequests(local, "/channel/retrieve");
+      const c = await render(
+        <Channel.SelectSingle value={ch.key} onChange={vi.fn()} />,
+        { wrapper: createSynnaxWrapper({ client: local }) },
+      );
+      const triggerText = () =>
+        c.container.querySelector(`.${TRIGGER_CLASS}`)?.textContent ?? "";
+      await expect.poll(triggerText).toContain(ch.name);
+      expect(triggerText()).not.toContain(folder.name);
+      release();
+      await expect.poll(triggerText).toContain(folder.name);
     });
 
     it("should fade the folders before the name in a narrow trigger", async () => {

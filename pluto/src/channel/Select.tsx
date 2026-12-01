@@ -18,7 +18,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import type { ReactElement, ReactNode } from "react";
 
 import { getCachedIndex, HaulPreview } from "@/channel/HaulPreview";
-import { type ListQuery, useList } from "@/channel/queries";
+import { type ListQuery, useList, useResult } from "@/channel/queries";
 import { resolveIcon } from "@/channel/resolveIcon";
 import { HAUL_TYPE } from "@/channel/types";
 import { CSS } from "@/css";
@@ -84,8 +84,17 @@ const renderTriggerIcon = (entry: unknown): Icon.ReactElement | undefined => {
   return <Resolved />;
 };
 
+/**
+ * Shows the folders of the selected channel. The trigger shows a cached channel at
+ * once, and its folders once its path arrives.
+ */
+const TriggerFolder = ({ channel: ch }: { channel: channel.Channel }): ReactElement => {
+  const { data } = useResult({ key: ch.key, includePath: true });
+  return <Folder channel={data ?? ch} />;
+};
+
 const renderTriggerFolder = (entry: unknown): ReactNode =>
-  isChannel(entry) ? <Folder channel={entry} /> : undefined;
+  isChannel(entry) ? <TriggerFolder channel={entry} /> : undefined;
 
 /** Lists the channels with their paths. */
 const withPaths = (query: ListQuery | null | undefined): ListQuery | null =>
