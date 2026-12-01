@@ -115,15 +115,23 @@ func revealed(
 	}
 }
 
-// granted returns the passwords in values, which a grant holds. A password that the
-// grant does not hold is access.ErrDenied, as is every password when there is no grant.
-func granted(values map[secret.Key][]byte) passwords {
+// granted returns the passwords in values, which g holds. A password that g does not
+// name is access.ErrDenied, as is every password when there is no grant. A password
+// that g names with no value, such as a file of another rack, is a validation error.
+func granted(g grant.Grant, values map[secret.Key][]byte) passwords {
 	return func(key secret.Key) ([]byte, error) {
-		value, ok := values[key]
-		if !ok {
+		if !slices.Contains(g.Secrets, key) {
 			return nil, errors.Wrapf(
 				access.ErrDenied,
 				"grant does not hold password %s",
+				key,
+			)
+		}
+		value, ok := values[key]
+		if !ok {
+			return nil, errors.Wrapf(
+				validate.ErrValidation,
+				"the Core cannot read password %s",
 				key,
 			)
 		}
@@ -357,7 +365,7 @@ func (s clusterScanner) testConnection(ctx context.Context, cmd task.Command) er
 	conn, err := s.connection(
 		ctx,
 		func(gorp.Snapshot) (cluster.Cluster, error) { return args.Cluster, nil },
-		func(gorp.Snapshot) passwords { return granted(values) },
+		func(gorp.Snapshot) passwords { return granted(g, values) },
 	)
 	if err != nil {
 		return err

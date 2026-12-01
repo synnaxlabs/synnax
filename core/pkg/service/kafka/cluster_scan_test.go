@@ -425,6 +425,26 @@ var _ = Describe("Typed cluster scan", func() {
 			Expect(stat.Description).To(ContainSubstring("grant does not hold"))
 		})
 
+		It("Should refuse a granted password that the Core cannot read", func(
+			ctx SpecContext,
+		) {
+			password := secret.Secret{Variant: secret.FileSecret{
+				Base:     secret.Base{Name: "Cluster password file"},
+				FileName: "password.txt",
+				Rack:     rackKey,
+			}}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return secretSvc.NewWriter(tx).Set(ctx, &password, nil)
+			})).To(Succeed())
+			c := newCluster(brokers(cluster))
+			c.Auth = kcluster.Auth{Variant: kcluster.PlainAuth{
+				Credentials: creds(password.Base().Key),
+			}}
+			args := grantTest(ctx, c, password.Base().Key)
+			stat := command(ctx, start(ctx), "test_connection", args, nil)
+			expectSettingsFailure(stat, "cannot read password")
+		})
+
 		Describe("Client certificates", func() {
 			// clientCluster returns a cluster on a TLS broker that presents a stored
 			// client certificate, and the secret that holds the private key.
