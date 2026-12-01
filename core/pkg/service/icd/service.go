@@ -73,10 +73,11 @@ func (c ServiceConfig) Validate() error {
 
 // Service creates, edits, retrieves, and deletes ICDs.
 type Service struct {
-	table   *gorp.Table[Key, ICD]
-	indexes indexes
-	state   *actions.State[Key, Action]
-	closer  xio.MultiCloser
+	table        *gorp.Table[Key, ICD]
+	indexes      indexes
+	state        *actions.State[Key, Action]
+	enumerations *enumeration.Service
+	closer       xio.MultiCloser
 }
 
 // OpenService opens a Service with the provided configuration. The service must be
@@ -87,8 +88,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	s = &Service{
-		indexes: newIndexes(),
-		state:   actions.NewState[Key, Action](cfg.DB),
+		indexes:      newIndexes(),
+		state:        actions.NewState[Key, Action](cfg.DB),
+		enumerations: cfg.Enumeration,
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v2 holds the frozen version 2 format of a table. Migrations read it to
+// upgrade stored and imported tables.
 package v2
 
 import (

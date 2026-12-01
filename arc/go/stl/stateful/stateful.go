@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package stateful defines the host functions that load and store stateful variables.
+// They keep the value of a variable across executions of a node.
 package stateful
 
 import (

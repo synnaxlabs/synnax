@@ -64,15 +64,17 @@ func openExport(b *testing.B, samples int) (apiframer.ReadResponse, func()) {
 			ctx context.Context,
 			keys svcchannel.Keys,
 			bounds telem.TimeRange,
+			untimed svcchannel.Keys,
 		) (*svcframer.Iterator, error) {
 			return layer.Framer.OpenIterator(ctx, svcframer.IteratorConfig{
-				Keys:   keys,
-				Bounds: bounds,
+				Keys:        keys,
+				UntimedKeys: untimed,
+				Bounds:      bounds,
 			})
 		},
 	}
 	return res, func() {
-		if err := layer.Close(); err != nil {
+		if err := layer.Close(ctx); err != nil {
 			b.Error(err)
 		}
 		if err := node.Close(); err != nil {

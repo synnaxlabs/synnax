@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package view exposes views to clients of the Core API. A view is a saved, named
+// filter over a list of resources.
 package view
 
 import (

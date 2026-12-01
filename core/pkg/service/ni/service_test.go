@@ -427,9 +427,9 @@ var _ = Describe("Service", func() {
 				wantMin, wantMax float64,
 			) {
 				out := MustSucceed(
-					store().Normalize(ctx, db, version, msgpack.EncodedJSON{
+					MustSucceed(store().Decode(ctx, version, msgpack.EncodedJSON{
 						"channels": []any{ch},
-					}),
+					})).Normalize(ctx, db),
 				)
 				MustSucceed(store().Prepare(ctx, db, uuid.New(), "", out))
 				Expect(channel(out)).To(HaveKeyWithValue("range", SatisfyAll(
@@ -501,13 +501,13 @@ var _ = Describe("Service", func() {
 		It("Should give a v2 divisor of 0 the default on import", func(
 			ctx SpecContext,
 		) {
-			out := MustSucceed(svc.CounterRead.Normalize(ctx, db, v2.Version,
+			out := MustSucceed(MustSucceed(svc.CounterRead.Decode(ctx, v2.Version,
 				msgpack.EncodedJSON{"channels": []any{map[string]any{
 					"type":    "ci_frequency",
 					"key":     "ci",
 					"divisor": 0,
 				}}},
-			))
+			)).Normalize(ctx, db))
 			Expect(channel(out)).To(HaveKeyWithValue("divisor", BeNumerically("==", 4)))
 		})
 

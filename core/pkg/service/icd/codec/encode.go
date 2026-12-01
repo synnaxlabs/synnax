@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"uuid"
 
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/x/errors"
 	xjson "github.com/synnaxlabs/x/json"
@@ -58,7 +59,8 @@ type generator func(dst []byte) ([]byte, error)
 type fieldDefault struct {
 	literal  []byte
 	generate generator
-	// err is why JSON cannot hold the default, such as NaN.
+	// err is why the field cannot send the default, such as NaN, or a value that no
+	// word has.
 	err error
 }
 
@@ -96,6 +98,8 @@ type encodeField struct {
 	// narrow is true for float32 samples, which check against each limit at float32
 	// precision, so a command at a limit passes.
 	narrow bool
+	// worded is true when the field has words, so it writes only the word of a value.
+	worded bool
 	// sample is the last sample that Check passed, and text is its JSON text, which
 	// encode writes again for an equal sample. cached is false before the first.
 	sample, text []byte
@@ -233,7 +237,7 @@ func (e *JSONEncoder) templateField(
 	if f.Variant == nil {
 		return xjson.TemplateField{}, 0, nil, errUntyped
 	}
-	def, err := defaultOf(f)
+	def, err := defaultOf(f, m.Enumerations)
 	if err != nil {
 		return xjson.TemplateField{}, 0, nil, errors.Wrap(err, "default")
 	}
@@ -250,7 +254,7 @@ func (e *JSONEncoder) templateField(
 		tf.Literal = def.literal
 		return tf, -1, def.generate, nil
 	}
-	ef, err := newEncodeField(f, m.Bindings[binding].DataType)
+	ef, err := newEncodeField(f, m.Bindings[binding].DataType, m.Enumerations)
 	if err != nil {
 		return xjson.TemplateField{}, 0, nil, err
 	}
@@ -313,7 +317,11 @@ func numeric(k payload.Kind) bool {
 	return false
 }
 
-func newEncodeField(jf icd.JSONField, dt telem.DataType) (encodeField, error) {
+func newEncodeField(
+	jf icd.JSONField,
+	dt telem.DataType,
+	enumerations map[enumeration.Key]enumeration.Enumeration,
+) (encodeField, error) {
 	b := jf.Base()
 	if err := icd.CheckScale(b.Scale); err != nil {
 		return encodeField{}, errors.Wrap(validate.ErrValidation, err.Error())
@@ -327,11 +335,15 @@ func newEncodeField(jf icd.JSONField, dt telem.DataType) (encodeField, error) {
 		narrow: dt == telem.Float32T,
 	}
 	kind := jf.Type()
-	sample := sampleField(jf, dt)
-	err := checkWrite(kind, f.scaled, dt)
+	sample, err := sampleField(jf, dt, enumerations)
 	if err != nil {
 		return encodeField{}, err
 	}
+	if err = checkWrite(kind, f.scaled, dt); err != nil {
+		return encodeField{}, err
+	}
+	st := icd.StatesOf(jf)
+	f.worded = st != nil && len(st.Words) > 0
 	bounded := b.Min != nil || b.Max != nil
 	f.kind, f.converted = kind, converted(kind, dt, f.scaled, bounded)
 	if kind == payload.KindBoolean && f.converted {
@@ -345,9 +357,18 @@ func newEncodeField(jf icd.JSONField, dt telem.DataType) (encodeField, error) {
 	return f, nil
 }
 
-// sampleField returns the xjson field that writes a sample of dt as a value of jf.
-func sampleField(jf icd.JSONField, dt telem.DataType) xjson.Field {
-	f := xjson.Field{DataType: dt, Enums: enumsOf(jf), Type: xjson.Number}
+// sampleField returns the xjson field that writes a sample of dt as a value of jf. It
+// returns the error of enumsOf.
+func sampleField(
+	jf icd.JSONField,
+	dt telem.DataType,
+	enumerations map[enumeration.Key]enumeration.Enumeration,
+) (xjson.Field, error) {
+	enums, err := enumsOf(jf, enumerations)
+	if err != nil {
+		return xjson.Field{}, err
+	}
+	f := xjson.Field{DataType: dt, Enums: enums, Type: xjson.Number}
 	switch v := jf.Variant.(type) {
 	case icd.StringJSONField, icd.UUIDJSONField, icd.BytesJSONField:
 		f.Type = xjson.String
@@ -356,7 +377,7 @@ func sampleField(jf icd.JSONField, dt telem.DataType) xjson.Field {
 	case icd.TimestampJSONField:
 		f.TimeFormat = v.TimeFormat
 	}
-	return f
+	return f, nil
 }
 
 // converted reports whether a field of kind k changes or checks the number that an
@@ -420,10 +441,14 @@ func matchLiteral(m icd.JSONMatch) (xjson.TemplateField, error) {
 }
 
 // CheckDefault returns a validation error when f cannot send its default, such as NaN,
-// JSON text that is not valid, or a number that decodes outside the min and max of f.
-// The error does not name the default, so the caller adds the path of the value.
-func CheckDefault(f icd.JSONField) error {
-	d, err := defaultOf(f)
+// JSON text that is not valid, a number that decodes outside the min and max of f, or a
+// value that no word of f has. enumerations holds the enumeration that f links. The
+// error does not name the default, so the caller adds the path of the value.
+func CheckDefault(
+	f icd.JSONField,
+	enumerations map[enumeration.Key]enumeration.Enumeration,
+) error {
+	d, err := defaultOf(f, enumerations)
 	if err != nil {
 		return err
 	}
@@ -431,9 +456,13 @@ func CheckDefault(f icd.JSONField) error {
 }
 
 // defaultOf returns the default of jf, or the zero fieldDefault when jf has none. A
-// default that JSON cannot hold returns no error, and the fieldDefault holds it. Its
-// errors do not name the default.
-func defaultOf(jf icd.JSONField) (fieldDefault, error) {
+// field with words sends the first word whose entry has the default's value, read from
+// enumerations. A default that the field cannot send returns no error, and the
+// fieldDefault holds it. Its errors do not name the default.
+func defaultOf(
+	jf icd.JSONField,
+	enumerations map[enumeration.Key]enumeration.Enumeration,
+) (fieldDefault, error) {
 	if err := icd.CheckDefault(jf); err != nil {
 		return fieldDefault{}, err
 	}
@@ -462,7 +491,33 @@ func defaultOf(jf icd.JSONField) (fieldDefault, error) {
 	if err != nil {
 		return fieldDefault{}, err
 	}
+	if st := icd.StatesOf(jf); st != nil && len(st.Words) > 0 && d.err == nil {
+		if v, ok := icd.NumberDefault(jf); ok {
+			d.literal, d.err = defaultWord(*st, v, enumerations)
+		}
+	}
 	return d, nil
+}
+
+// defaultWord returns the JSON text of the first word of st whose entry has value v.
+func defaultWord(
+	st icd.States,
+	v float64,
+	enumerations map[enumeration.Key]enumeration.Enumeration,
+) ([]byte, error) {
+	values, err := icd.WordValues(st, enumerations)
+	if err != nil {
+		return nil, errors.Wrap(err, "states")
+	}
+	i := slices.Index(values, v)
+	if i < 0 {
+		return nil, errors.Wrapf(
+			validate.ErrValidation,
+			"no word has the value %s",
+			xstrconv.FormatFloat(v, 64),
+		)
+	}
+	return quote(st.Words[i].Text)
 }
 
 // defaultText returns the JSON text of the default of an integer, unsigned, boolean,
@@ -623,6 +678,9 @@ func (f *encodeField) encode(dst, sample []byte) ([]byte, error) {
 		}
 		return append(dst, sample...), nil
 	}
+	if f.worded {
+		return f.appendWord(dst, sample)
+	}
 	if !f.converted {
 		return f.encoder.Append(dst, sample)
 	}
@@ -651,6 +709,23 @@ func (f *encodeField) encode(dst, sample []byte) ([]byte, error) {
 		payload.KindTimestamp, payload.KindJSON, payload.KindUUID, payload.KindBytes:
 	}
 	panic(fmt.Sprintf("codec: %s fields are never converted", f.kind))
+}
+
+// appendWord appends the word of sample to dst. It returns a validation error when no
+// word has the value of sample, as a device that sends words misreads a bare number.
+func (f *encodeField) appendWord(dst, sample []byte) ([]byte, error) {
+	n, bare, err := f.encoder.Number(sample)
+	if err != nil {
+		return nil, err
+	}
+	if bare {
+		return nil, errors.Wrapf(
+			validate.ErrValidation,
+			"no word has the value %s",
+			xstrconv.FormatFloat(n.Float64(), 64),
+		)
+	}
+	return f.encoder.Append(dst, sample)
 }
 
 // appendBoolean appends v to dst as a JSON boolean when v is 0 or 1.

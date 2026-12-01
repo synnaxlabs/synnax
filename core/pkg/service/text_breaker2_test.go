@@ -45,7 +45,7 @@ var _ = Describe("Folder text upgrade breaker", func() {
 				stand,
 				folder(channelv1.MetricsFolder),
 			)
-			MustOpen(svctestutil.OpenLayer(ctx, n))
+			MustOpenContext(svctestutil.OpenLayer(ctx, n))
 			names := namesOf(ctx, n, stored)
 			Expect(names[stored[1].Key()]).To(Equal("pt_2"))
 			Expect(names[stored[2].Key()]).To(Equal("Metrics_2"))
@@ -83,7 +83,7 @@ var _ = Describe("Folder text upgrade breaker", func() {
 			plant,
 		)
 		arcs := storeArcs(ctx, n, []string{"x := pt"}, []string{"{ return pt }"})
-		MustOpen(svctestutil.OpenLayer(ctx, n))
+		MustOpenContext(svctestutil.OpenLayer(ctx, n))
 		Expect(namesOf(ctx, n, stored)[stored[1].Key()]).To(Equal("pt_2"))
 		Expect(expressionOf(ctx, n, stored[2].Key())).To(Equal("return pt_2 * 2"))
 		Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := pt_2"))
@@ -111,7 +111,7 @@ var _ = Describe("Folder text upgrade breaker", func() {
 		go func() {
 			l, err := svctestutil.OpenLayer(ctx, n)
 			if err == nil {
-				err = l.Close()
+				err = l.Close(ctx)
 			}
 			done <- err
 		}()
