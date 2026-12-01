@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package driver runs tasks inside the Core, on the rack of the Core. Integrations such
+// as Sift, PagerDuty, and files give it factories that build their tasks.
 package driver
 
 import (

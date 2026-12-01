@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package device stores the LabJack devices, with their model, connection, and ports.
+// LabJack tasks read and write the ports of these devices.
 package device
 
 import (
