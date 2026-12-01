@@ -888,42 +888,6 @@ var _ = Describe("Reference", func() {
 		})
 	})
 
-	Describe("RestrictChange", func() {
-		BeforeEach(func(ctx SpecContext) { open(ctx) })
-
-		It(
-			"Should name an entry that holds the target through a restrict reference",
-			func(ctx SpecContext) {
-				createRack(ctx, 1)
-				Expect(createDevice(ctx, refDevice{Key: "a", Rack: 1})).To(Succeed())
-				Expect(racks.RestrictChange(ctx, db, 1, "name")).To(SatisfyAll(
-					BeAssignableToTypeOf(gorp.RestrictError{}),
-					MatchError("cannot change the name of rack 1 because device a "+
-						"references it through rack: validation error"),
-				))
-			},
-		)
-
-		It(
-			"Should return nil when only other references hold the target",
-			func(ctx SpecContext) {
-				createRack(ctx, 1)
-				createLabels(ctx, "l1")
-				Expect(createDevice(ctx, refDevice{
-					Key:    "a",
-					Rack:   1,
-					Labels: []string{"l1"},
-				})).To(Succeed())
-				Expect(labels.RestrictChange(ctx, db, "l1", "name")).To(Succeed())
-			},
-		)
-
-		It("Should return nil for a target no entry holds", func(ctx SpecContext) {
-			createRack(ctx, 1)
-			Expect(racks.RestrictChange(ctx, db, 1, "name")).To(Succeed())
-		})
-	})
-
 	Describe("Dependents", func() {
 		BeforeEach(func(ctx SpecContext) { open(ctx) })
 

@@ -667,7 +667,7 @@ func scalarFill(
 		if !ok {
 			return defaultFillData{}, false
 		}
-		form, _ := ev.Type.Form.(resolution.EnumForm)
+		form := resolution.MustForm[resolution.EnumForm](ev.Type)
 		if form.IsIntEnum && ev.Variant.IntValue() == 0 {
 			return defaultFillData{}, false
 		}
@@ -1676,10 +1676,13 @@ func variantSetsDefaults(
 			return true
 		}
 	}
-	pform, _ := payload.Form.(resolution.StructForm)
+	fields := declared
+	if pform, ok := payload.Form.(resolution.StructForm); ok {
+		fields = slices.Concat(declared, pform.Fields)
+	}
 	probe := probeData(data)
 	return lo.SomeBy(
-		slices.Concat(declared, pform.Fields),
+		fields,
 		func(f resolution.Field) bool {
 			return defaultsHasOwn(f, probe) ||
 				(!f.Optional && typeSetsDefaults(f.Type, data, set.New[string]()))
@@ -1770,10 +1773,13 @@ func variantHasGroups(
 	if lo.SomeBy(inherited, hasGroups) {
 		return true
 	}
-	pform, _ := payload.Form.(resolution.StructForm)
+	fields := declared
+	if pform, ok := payload.Form.(resolution.StructForm); ok {
+		fields = slices.Concat(declared, pform.Fields)
+	}
 	probe := probeData(data)
 	return lo.SomeBy(
-		slices.Concat(declared, pform.Fields),
+		fields,
 		func(f resolution.Field) bool {
 			return (defaultGroupName(f) != "" && defaultsHasOwn(f, probe)) ||
 				(!f.Optional && hasGroups(f.Type))
