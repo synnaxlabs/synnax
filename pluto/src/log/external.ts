@@ -9,6 +9,7 @@
 
 export { streamMultiChannelLog } from "@/log/aether";
 export * from "@/log/Base";
+export * from "@/log/channels";
 export * from "@/log/Icons";
 export * from "@/log/Log";
 export * from "@/log/queries";

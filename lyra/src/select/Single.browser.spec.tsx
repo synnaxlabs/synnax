@@ -707,6 +707,28 @@ describe("Select.Single", () => {
       expect(dropHighlight(source)).toBe("none");
     });
 
+    it("should take only the drags that its trigger's canDrop accepts", async () => {
+      const onDrop = vi.fn(({ items }: Haul.OnDropProps) => items);
+      const { source, mixed } = await renderPair({
+        triggerProps: { canDrop: () => false, onDrop },
+      });
+      fireEvent.dragStart(mixed, { dataTransfer: new DataTransfer() });
+      expect(dropHighlight(source)).toBe("none");
+      fireEvent.drop(source, { dataTransfer: new DataTransfer() });
+      expect(onDrop).not.toHaveBeenCalled();
+    });
+
+    it("should pass a drop to its trigger's onDrop", async () => {
+      const onDrop = vi.fn(({ items }: Haul.OnDropProps) => items);
+      const { source, mixed, onSingleChange } = await renderPair({
+        triggerProps: { canDrop: () => true, onDrop },
+      });
+      fireEvent.dragStart(mixed, { dataTransfer: new DataTransfer() });
+      fireEvent.drop(source, { dataTransfer: new DataTransfer() });
+      expect(onDrop).toHaveBeenCalledOnce();
+      expect(onSingleChange).not.toHaveBeenCalled();
+    });
+
     it("should not be draggable while disabled", async () => {
       const { source } = await renderPair({ disabled: true });
       expect(source.draggable).toBe(false);
@@ -728,6 +750,24 @@ describe("Select.Single", () => {
       fireEvent.dragStart(source, { dataTransfer: new DataTransfer() });
       const layer = document.querySelector(".lyra-haul__layer");
       expect(layer?.textContent).toBe("Custom Second Item");
+    });
+
+    it("should drag the item that its trigger builds", async () => {
+      const { source, target, onMultipleChange } = await renderPair({
+        triggerProps: { createHaulItem: () => ({ type: HAUL_TYPE, key: "3" }) },
+      });
+      fireEvent.dragStart(source, { dataTransfer: new DataTransfer() });
+      fireEvent.drop(target, { dataTransfer: new DataTransfer() });
+      expect(onMultipleChange).toHaveBeenCalledWith(["3"], expect.anything());
+    });
+
+    it("should not drag an entry that its trigger builds no item for", async () => {
+      const { source, target, onMultipleChange } = await renderPair({
+        triggerProps: { createHaulItem: () => undefined },
+      });
+      fireEvent.dragStart(source, { dataTransfer: new DataTransfer() });
+      fireEvent.drop(target, { dataTransfer: new DataTransfer() });
+      expect(onMultipleChange).not.toHaveBeenCalled();
     });
 
     it("should not drag a selected key with no entry", async () => {

@@ -9,8 +9,13 @@
 
 import { type channel, DataType, log, type Synnax as Client } from "@synnaxlabs/client";
 import { RoleClients } from "@synnaxlabs/client/testutil";
+import { Haul } from "@synnaxlabs/lyra/haul";
+import { dropHighlight } from "@synnaxlabs/lyra/styletest";
+import { Channel } from "@synnaxlabs/pluto";
 import { color, id } from "@synnaxlabs/x";
+import { assertDefined, expectAlways } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { createElement, type DragEvent, type ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Toolbar } from "@/feature/log/toolbar";
@@ -169,6 +174,133 @@ describe("Log toolbar channels tab", () => {
     expect(
       screen.queryByRole("option", { name: new RegExp(`${prefix}_other`) }),
     ).toBeNull();
+  });
+
+  it("omits a channel already in the log from the add row's select", async () => {
+    const prefix = id.create();
+    const row = await createChannel(DataType.FLOAT32, `${prefix}_row`);
+    await createChannel(DataType.FLOAT32, `${prefix}_free`);
+    await renderChannels([entry(row)]);
+    await screen.findByLabelText(`Clear ${prefix}_row`);
+    fireEvent.click(screen.getByText("Add channel"));
+    const search = await screen.findByPlaceholderText("Search channels...");
+    fireEvent.change(search, { target: { value: prefix } });
+    await screen.findByRole("option", { name: new RegExp(`${prefix}_free`) });
+    expect(
+      screen.queryByRole("option", { name: new RegExp(`${prefix}_row`) }),
+    ).toBeNull();
+  });
+
+  describe("drop on a row's select", () => {
+    const DRAG = { dataTransfer: new DataTransfer() };
+
+    const renderWithSource = async (held: channel.Key[], dragged: channel.Key) => {
+      const Source = (): ReactElement => {
+        const { startDrag } = Haul.useDrag({ type: "test-source" });
+        return createElement("button", {
+          "aria-label": "Drag channel",
+          onDragStart: (event: DragEvent) =>
+            startDrag({
+              event,
+              items: [Channel.createHaulItem(dragged)],
+              preview: null,
+            }),
+        });
+      };
+      const WithSource = (): ReactElement =>
+        createElement(
+          Haul.Provider,
+          null,
+          createElement(Source),
+          createElement(Toolbar),
+        );
+      return await renderLog(WithSource, {
+        log: { channels: held.map((k) => entry(k)) },
+      });
+    };
+
+    const selectOf = async (name: string): Promise<HTMLElement> => {
+      await screen.findByLabelText(`Clear ${name}`);
+      const trigger = screen.getAllByText(name)[0].closest("button");
+      assertDefined(trigger);
+      return trigger;
+    };
+
+    it("should highlight another row's select for a channel not in the log", async () => {
+      const [a, b, free] = await Promise.all([
+        createChannel(),
+        createChannel(),
+        createChannel(),
+      ]);
+      await renderWithSource([a, b], free);
+      const [bCh] = await client.channels.retrieve([b]);
+      const target = await selectOf(bCh.name);
+      fireEvent.dragStart(screen.getByRole("button", { name: "Drag channel" }), DRAG);
+      expect(dropHighlight(target)).toBe("light");
+      fireEvent.dragEnter(target, DRAG);
+      expect(dropHighlight(target)).toBe("strong");
+    });
+
+    const channelsOf = async (key: log.Key): Promise<channel.Key[]> =>
+      (await client.logs.retrieve(key)).channels.map((e) => e.channel);
+
+    const addRowSelect = (): HTMLElement => {
+      const trigger = screen.getByText("Add channel").closest("button");
+      assertDefined(trigger);
+      return trigger;
+    };
+
+    const dropOn = (target: HTMLElement): void => {
+      fireEvent.dragStart(screen.getByRole("button", { name: "Drag channel" }), DRAG);
+      fireEvent.drop(target, DRAG);
+    };
+
+    it("should swap a row's channel for a free channel dropped on its select", async () => {
+      const [a, b, free] = await Promise.all([
+        createChannel(),
+        createChannel(),
+        createChannel(),
+      ]);
+      const { key } = await renderWithSource([a, b], free);
+      const [bCh] = await client.channels.retrieve([b]);
+      dropOn(await selectOf(bCh.name));
+      await waitFor(async () => expect(await channelsOf(key)).toEqual([a, free]));
+    });
+
+    it("should add a free channel dropped on the add row", async () => {
+      const [a, free] = await Promise.all([createChannel(), createChannel()]);
+      const { key } = await renderWithSource([a], free);
+      const [aCh] = await client.channels.retrieve([a]);
+      await selectOf(aCh.name);
+      dropOn(addRowSelect());
+      await waitFor(async () => expect(await channelsOf(key)).toEqual([a, free]));
+    });
+
+    it("should not add a channel in the log dropped on the add row", async () => {
+      const a = await createChannel();
+      const { key } = await renderWithSource([a], a);
+      const [aCh] = await client.channels.retrieve([a]);
+      await selectOf(aCh.name);
+      fireEvent.dragStart(screen.getByRole("button", { name: "Drag channel" }), DRAG);
+      expect(dropHighlight(addRowSelect())).toBe("none");
+      fireEvent.drop(addRowSelect(), DRAG);
+      await expectAlways(async () => expect(await channelsOf(key)).toEqual([a]));
+    });
+
+    it("should not take a channel in the log on another row's select", async () => {
+      const [a, b] = await Promise.all([createChannel(), createChannel()]);
+      const { key } = await renderWithSource([a, b], a);
+      const [bCh] = await client.channels.retrieve([b]);
+      const target = await selectOf(bCh.name);
+      fireEvent.dragStart(screen.getByRole("button", { name: "Drag channel" }), DRAG);
+      fireEvent.dragEnter(target, DRAG);
+      expect(dropHighlight(target)).toBe("none");
+      fireEvent.drop(target, DRAG);
+      await expectAlways(async () => {
+        const { channels } = await client.logs.retrieve(key);
+        expect(channels.map((e) => e.channel)).toEqual([a, b]);
+      });
+    });
   });
 
   it("offers a free channel past a page of channels in the log", async () => {
