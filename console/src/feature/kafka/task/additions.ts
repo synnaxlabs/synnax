@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { icd, kafka } from "@synnaxlabs/client";
+import { type enumeration, icd, kafka } from "@synnaxlabs/client";
 import { json, map, unique, uuid } from "@synnaxlabs/x";
 
 import type { ReadRecord } from "@/feature/kafka/task/types";
@@ -26,12 +26,22 @@ export type FieldDefaults = Map<string, Map<string, string>>;
  */
 export type Inputs = Map<string, Map<string, string | undefined>>;
 
+/** The new enumerations that the fields an add creates link, by key. */
+export type Enumerations = Map<enumeration.Key, ICD.UnnamedEnumeration>;
+
+/** @returns read, after it adds its new enumeration, if any, to enumerations. */
+const collect = (read: ICD.ReadField, enumerations: Enumerations): ICD.ReadField => {
+  if (read.enumeration != null)
+    enumerations.set(read.enumeration.key, read.enumeration);
+  return read;
+};
+
 /**
  * @returns field with the default that the Default input of f in shape spells, or
  * field as it is when the text spells none. Adds the input to inputs.
  */
 const withInput = (
-  field: icd.JSONField,
+  { field, enumeration }: ICD.ReadField,
   f: json.InferredField,
   shape: json.Shape,
   defaults: FieldDefaults,
@@ -42,7 +52,7 @@ const withInput = (
   const shown = map.getOrInsert(inputs, key, () => new Map());
   // One input can give its text to fields of both passes. The first problem stays.
   try {
-    const parsed = ICD.parseDefault(field, text);
+    const parsed = ICD.parseDefault(field, text, enumeration?.entries);
     if (!shown.has(f.pointer)) shown.set(f.pointer, undefined);
     return parsed;
   } catch (e) {
@@ -69,9 +79,12 @@ const createField = (
   shape: json.Shape,
   defaults: FieldDefaults,
   inputs: Inputs,
+  enumerations: Enumerations,
 ): icd.JSONField => {
-  const field = ICD.createReadField(f, name);
-  return takesDefault(shape, f) ? withInput(field, f, shape, defaults, inputs) : field;
+  const read = collect(ICD.createReadField(f, name), enumerations);
+  return takesDefault(shape, f)
+    ? withInput(read, f, shape, defaults, inputs)
+    : read.field;
 };
 
 /** A message that new records read, and those records. */
@@ -387,6 +400,7 @@ const reuse = (
   appends: Appends,
   defaults: FieldDefaults,
   inputs: Inputs,
+  enumerations: Enumerations,
 ): Addition => {
   const gained = map.getOrInsert(appends, message.key, () => []);
   const stamp = shape.fields.find(({ pointer }) => pointer === shape.index);
@@ -402,8 +416,8 @@ const reuse = (
   const appended = lacking.map((f, i) => {
     const field = carried.get(f.pointer);
     if (field != null) return { ...field, key: uuid.create() };
-    const created = ICD.createReadField(f, names[i]);
-    return f === stamp ? created : withInput(created, f, shape, defaults, inputs);
+    const read = collect(ICD.createReadField(f, names[i]), enumerations);
+    return f === stamp ? read.field : withInput(read, f, shape, defaults, inputs);
   });
   gained.push(...appended);
   const fields = holds();
@@ -455,6 +469,7 @@ export const createAdditions = (
   picks: Picks,
   defaults: FieldDefaults,
   inputs: Inputs,
+  enumerations: Enumerations,
   reads: Reads,
   heldIn: (icdKey?: icd.Key) => icd.Message[],
   nameOf: (recordKey: string) => string,
@@ -488,6 +503,7 @@ export const createAdditions = (
               appends,
               defaults,
               inputs,
+              enumerations,
             ),
           },
         ];
@@ -501,7 +517,10 @@ export const createAdditions = (
       [...carried.values()].map(({ name }) => name),
     );
     const named = new Map(
-      picked.map((f, i) => [f, createField(f, names[i], shape, defaults, inputs)]),
+      picked.map((f, i) => [
+        f,
+        createField(f, names[i], shape, defaults, inputs, enumerations),
+      ]),
     );
     const fields = shape.fields.flatMap((f): icd.JSONField[] => {
       const field = carried.get(f.pointer);
@@ -643,7 +662,7 @@ const readHeld = (
   );
   draft.added.push(
     ...lacking.map((f, i) => ({
-      field: ICD.createReadField(f, names[i]),
+      field: ICD.createReadField(f, names[i]).field,
       picks: [{ f, shape }],
     })),
   );
@@ -673,6 +692,7 @@ export const createExtensions = (
   picks: Picks,
   defaults: FieldDefaults,
   inputs: Inputs,
+  enumerations: Enumerations,
   records: ReadRecord[],
   messagesOf: MessagesOf,
   nameOf: (recordKey: string) => string,
@@ -721,6 +741,7 @@ export const createExtensions = (
             nameOf,
             defaults,
             inputs,
+            enumerations,
           );
         });
         kind.records.push(record.key);
@@ -750,7 +771,7 @@ export const createExtensions = (
         missing.map(({ pointer }) => pointer),
         holds.map(({ name }) => name),
       );
-      const added = missing.map((f, i) => ICD.createReadField(f, names[i]));
+      const added = missing.map((f, i) => ICD.createReadField(f, names[i]).field);
       draft.added.push(
         ...added.map((field, i) => ({ field, picks: [{ f: missing[i], shape }] })),
       );
@@ -767,10 +788,11 @@ export const createExtensions = (
     // The first pick that takes a default gives the merged field its input.
     fields: added.map(({ field, picks }) => {
       const [merged] = ICD.mergeFields(picks.map(({ f }) => f));
-      const built = { ...ICD.createReadField(merged, field.name), key: field.key };
+      const read = collect(ICD.createReadField(merged, field.name), enumerations);
+      const built = { ...read, field: { ...read.field, key: field.key } };
       const input = picks.find(({ f, shape }) => takesDefault(shape, f));
       return input == null
-        ? built
+        ? built.field
         : withInput(built, input.f, input.shape, defaults, inputs);
     }),
   }));
@@ -786,12 +808,15 @@ const createKindMessage = (
   nameOf: (recordKey: string) => string,
   defaults: FieldDefaults,
   inputs: Inputs,
+  enumerations: Enumerations,
 ): KindMessage => {
   const kept = shape.fields.filter(
     (f) => f.pointer === shape.index || picked.includes(f),
   );
   const names = ICD.fieldNames(kept.map(({ pointer }) => pointer));
-  const fields = kept.map((f, i) => createField(f, names[i], shape, defaults, inputs));
+  const fields = kept.map((f, i) =>
+    createField(f, names[i], shape, defaults, inputs, enumerations),
+  );
   const message: icd.Message = {
     key: uuid.create(),
     name: uniqueName(ICD.kindName(nameOf(record.recordKey), shape.present), taken),

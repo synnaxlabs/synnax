@@ -20,6 +20,8 @@
 #include "gtest/gtest.h"
 #include "nlohmann/json.hpp"
 
+#include "driver/codec/json.h"
+
 namespace driver::codec::testutil {
 /// @brief returns the text of the value at pointer in doc, or nothing when there is
 /// none. The fixtures hold numbers such as 1e999 that nlohmann rejects, so it reads
@@ -54,6 +56,10 @@ std::string error_data(const std::string &go);
 /// rules refuse, so that a fixture can test the codec's own check of it.
 template<typename Message>
 Message parse_message(const nlohmann::json &m);
+
+/// @brief returns the enumerations of the list at /enumerations in doc, which each JSON
+/// message of the fixture holds, or none when doc has no list.
+Enumerations enumerations_of(const std::string &doc);
 
 /// @brief returns the text of the fixture at path.
 std::string read_fixture(const std::filesystem::path &path);
