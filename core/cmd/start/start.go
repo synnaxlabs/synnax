@@ -379,7 +379,7 @@ func BootupCore(
 			root,
 			"storage",
 			storageLayer.Run,
-			func(context.Context) error { return storageLayer.Close() },
+			storageLayer.Close,
 		)
 	}
 	if !ok(err, nil) {
@@ -397,7 +397,7 @@ func BootupCore(
 			storageLife,
 			"distribution",
 			distributionLayer.Run,
-			func(context.Context) error { return distributionLayer.Close() },
+			distributionLayer.Close,
 		)
 	}
 	if !ok(err, nil) {
