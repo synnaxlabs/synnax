@@ -473,11 +473,16 @@
         height: 2rem;
         border-radius: var(--pluto-border-radius-tiny);
         border: var(--pluto-border-width) solid var(--pluto-gray-l6);
-        background: repeating-conic-gradient(
-                var(--pluto-gray-l3) 0 25%,
-                var(--pluto-gray-l6) 0 50%
-            )
-            50% / 1rem 1rem;
+
+        /* A swatch with no color shows a checkerboard. */
+        background: var(
+            --console-symbol-editor-swatch,
+            repeating-conic-gradient(
+                    var(--pluto-gray-l3) 0 25%,
+                    var(--pluto-gray-l6) 0 50%
+                )
+                50% / 1rem 1rem
+        );
     }
 }
 

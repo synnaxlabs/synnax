@@ -119,7 +119,8 @@ const Editor = ({
   const [selection, setSelection] = useState<Selection>(WHOLE);
   const [tab, setTab] = useState<Tab>("drawing");
   const [hoveredPart, setHoveredPart] = useState<string | undefined>(undefined);
-  // The shape row under the pointer, and the shape under the pointer on the canvas.
+  // The shape item of the tree under the pointer, and the shape under the pointer
+  // on the canvas.
   const [hoveredShape, setHoveredShape] = useState<string | undefined>(undefined);
   const [canvasHover, setCanvasHover] = useState<string | undefined>(undefined);
   const select = (members: Spec.Members) => {

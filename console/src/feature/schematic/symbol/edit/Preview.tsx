@@ -122,8 +122,10 @@ interface PreviewProps {
   selected?: string;
   /** hovered is a selector list of shapes that a list hover lights. */
   hovered?: string;
-  /** onShapeHover receives the selector of the part that holds the shape under the
-   * pointer, or undefined. */
+  /**
+   * onShapeHover receives the selector of the part that holds the shape under the
+   * pointer, or undefined.
+   */
   onShapeHover?: (selector?: string) => void;
   /** onBackgroundClick receives a click on the canvas outside the drawing. */
   onBackgroundClick?: (click: Click) => void;
@@ -453,11 +455,10 @@ export const Preview = ({
     onBackgroundClick?.(clickOf(e));
   };
 
-  const handleContextMenu = (e: React.MouseEvent) =>
-    onShapeContextMenu?.(
-      pointed == null ? null : Schematic.Node.Region.nameOf(pointed),
-      e,
-    );
+  const handleContextMenu = (e: React.MouseEvent) => {
+    const shape = shapeAt(e.target as Element);
+    onShapeContextMenu?.(shape == null ? null : Schematic.Node.Region.nameOf(shape), e);
+  };
 
   // A schematic node gives the node color, so the preview draws a sample of it.
   const nodeColor = colors.primary.z;

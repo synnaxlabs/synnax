@@ -20,7 +20,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Color } from "@synnaxlabs/pluto";
 import { color } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import type { CSSProperties, ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
 
@@ -144,7 +144,13 @@ export const Paint = ({
         {(shown == null ? TRIGGER_ICONS[kind] : undefined) ?? (
           <span
             className={CSS.BE("symbol-editor", "swatch")}
-            style={shown == null ? undefined : { background: color.cssString(shown) }}
+            style={
+              shown == null
+                ? undefined
+                : ({
+                    "--console-symbol-editor-swatch": color.cssString(shown),
+                  } as CSSProperties)
+            }
           />
         )}
         {text}

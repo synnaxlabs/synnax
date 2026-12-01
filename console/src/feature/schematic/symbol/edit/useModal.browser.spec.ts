@@ -102,7 +102,7 @@ const pickFile = async (
   fileName: string,
   contents: string,
 ) => {
-  fireEvent.click(await screen.findByText(SYMBOL_FILE_DROP_PROMPT));
+  fireEvent.click(await screen.findByRole("button", { name: "Select file" }));
   await waitFor(() => expect(picker.lastInput()).toBeDefined());
   picker.selectFiles([fakePickedFile(fileName, contents)]);
 };
