@@ -25,6 +25,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
+	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -339,6 +342,10 @@ var _ = Describe("Cutover", func() {
 						c.Key, c.Device = uuid.New(), dev.Key
 						err = gorp.NewCreate[uuid.UUID, modbus.WriteConfig]().
 							Entry(&c).Exec(ctx, tx)
+					case taskv2.Task:
+						c.Key, c.Config["device"] = uuid.New(), dev.Key
+						err = gorp.NewCreate[taskv2.Key, taskv2.Task]().
+							Entry(&c).Exec(ctx, tx)
 					}
 					if err != nil {
 						return err
@@ -496,6 +503,65 @@ var _ = Describe("Cutover", func() {
 				Expect(s.Writes[0].Channel).To(Equal(valve.Key()))
 			},
 		)
+
+		It("Should apply the write key of a task channel before one it overlaps", func(
+			ctx SpecContext,
+		) {
+			other := svcchannel.Channel{
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Float32T,
+				Virtual:  true,
+			}
+			Expect(cdb.WithTx(ctx, func(tx gorp.Tx) error {
+				return channels.NewWriter(tx).Create(ctx, &other)
+			})).To(Succeed())
+			write := modbus.WriteConfig{Channels: []modbus.WriteChannel{{
+				Variant: modbus.HoldingRegisterWriteChannel{
+					BaseWriteChannel: modbus.BaseWriteChannel{Key: "a", Address: 3},
+					RegisterValue:    modbus.RegisterValue{DataType: telem.Float32T},
+				},
+			}}}
+			s := bind(ctx, nil, map[string]any{
+				"holding-register-output-2-float32": valve.Key(),
+				"holding-register-output-3-float32": other.Key(),
+			}, write)
+			Expect(s.Writes).To(HaveLen(1))
+			Expect(s.Writes[0].Channel).To(Equal(other.Key()))
+		})
+
+		It("Should take the swaps of a config that a task holds inline", func(
+			ctx SpecContext,
+		) {
+			Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+				DB:        cdb,
+				Namespace: "Task",
+				Migrations: taskversions.NewInlineMigrations(
+					taskversions.MigrationsConfig{Status: statuses},
+				),
+			})).To(Succeed())
+			s := bind(ctx,
+				nil,
+				map[string]any{"holding-register-output-2-uint16": valve.Key()},
+				taskv2.Task{
+					Name: "Valve write",
+					Type: "modbus_write",
+					Config: msgpack.EncodedJSON{"channels": []any{map[string]any{
+						"type":      "holding_register_output",
+						"key":       "a",
+						"address":   2,
+						"dataType":  "uint16",
+						"swapBytes": true,
+						"channel":   valve.Key(),
+						"enabled":   true,
+					}}},
+				},
+			)
+			w := variant[server.HoldingRegisterWriteLocation](
+				s.Writes[0].Location.Variant,
+			)
+			v := variant[server.WholeWriteValue](w.Value.Variant)
+			Expect(v.BytesSwapped).To(Equal(new(true)))
+		})
 
 		It("Should require a channel service when it moves legacy devices", func(
 			ctx SpecContext,
