@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package status stores status messages that report the state of resources across
+// Synnax. Each status has a severity variant and can name the resource that owns it.
 package status
 
 import (
