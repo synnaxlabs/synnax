@@ -222,13 +222,20 @@ func (w *idxWriter) write(
 		}
 		fr.SetRawSeriesAt(i, series)
 	}
-	if errors.Is(accumulatedErr, xcontrol.ErrUnauthorized) {
-		if idx.unauthorized && w.hasUncommittedData {
-			w.dataPending = true
-		}
-		w.hasUncommittedData = false
-	}
+	w.noteRefused(idx, accumulatedErr)
 	return fr, accumulatedErr
+}
+
+// noteRefused records a write that err refused for lack of control: the data that a
+// refused index write held back waits for the next Commit.
+func (w *idxWriter) noteRefused(idx indexWrite, err error) {
+	if !errors.Is(err, xcontrol.ErrUnauthorized) {
+		return
+	}
+	if idx.unauthorized && w.hasUncommittedData {
+		w.dataPending = true
+	}
+	w.hasUncommittedData = false
 }
 
 // dataSeries returns the series at raw position i of fr and the writer of its data
