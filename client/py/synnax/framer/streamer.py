@@ -226,7 +226,7 @@ class Streamer:
         """Reads the next frame of telemetry from the streamer."""
         return self.read()
 
-    def __exit__(self, exc_type: object, exc_val: object, exc_tb: object) -> None:
+    def __exit__(self, *_: object) -> None:
         self.close()
 
 
@@ -336,8 +336,6 @@ class AsyncStreamer:
         except EOF:
             raise StopAsyncIteration from None
 
-    async def __aexit__(
-        self, exc_type: object, exc_val: object, exc_tb: object
-    ) -> None:
+    async def __aexit__(self, *_: object) -> None:
         """Closes the streamer when used as an async context manager"""
         await self.close()

@@ -78,10 +78,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 	csvEncoder := framer.NewCSVEncoder(ctx)
 	layer.BindTo(api.Transport{
 		// AUTH
-		AuthLogin: unary[session.LoginRequest, session.LoginResponse](
-			router,
-			"/api/v1/auth/login",
-		),
 		AuthMethods: unary[struct{}, auth.MethodsResponse](
 			router,
 			"/api/v1/auth/methods",
@@ -846,14 +842,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/access/role/retrieve",
 		),
-		AccessDispatchPolicy: unary[policy.DispatchRequest, policy.DispatchResponse](
-			router,
-			"/api/v1"+api.PathPolicyDispatch,
-		),
-		AccessDispatchRole: unary[role.DispatchRequest, role.DispatchResponse](
-			router,
-			"/api/v1"+api.PathRoleDispatch,
-		),
 
 		// ARC
 		ArcCreate: unary[arc.CreateRequest, arc.CreateResponse](
@@ -911,9 +899,9 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/status/set-by-key-or-name",
 		),
-		StatusRename: unary[status.RenameRequest, struct{}](
+		StatusDispatch: unary[status.DispatchRequest, status.DispatchResponse](
 			router,
-			"/api/v1/status/rename",
+			"/api/v1"+api.PathStatusDispatch,
 		),
 
 		// VIEW

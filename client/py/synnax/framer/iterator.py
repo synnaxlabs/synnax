@@ -246,7 +246,7 @@ class Iterator:
     def __enter__(self) -> Iterator:
         return self
 
-    def __exit__(self, exc_type: object, exc_value: object, traceback: object) -> None:
+    def __exit__(self, *_: object) -> None:
         self.close()
 
     def _exec(self, req: _Request) -> bool:

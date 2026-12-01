@@ -16,63 +16,6 @@ import (
 )
 
 var (
-	_ msgpack.CustomEncoder = Transport{}
-	_ msgpack.CustomDecoder = (*Transport)(nil)
-)
-
-// EncodeMsgpack implements msgpack.CustomEncoder. It writes the active variant's fields
-// with its type under "type", the same shape as the JSON encoding.
-func (u Transport) EncodeMsgpack(enc *msgpack.Encoder) error {
-	switch v := u.Variant.(type) {
-	case nil:
-		return enc.EncodeNil()
-	case TCPTransport:
-		return enc.Encode(struct {
-			Type TransportType `msgpack:"type"`
-		}{Type: TCPTransportType})
-	case TLSTransport:
-		return enc.Encode(struct {
-			Type TransportType `msgpack:"type"`
-			TLSTransport
-		}{Type: TLSTransportType, TLSTransport: v})
-	default:
-		return errors.Newf("Transport: unknown variant %T", v)
-	}
-}
-
-// DecodeMsgpack implements msgpack.CustomDecoder. An omitted field takes its default,
-// as in the JSON encoding. It returns a validation error for an unknown type.
-func (u *Transport) DecodeMsgpack(dec *msgpack.Decoder) error {
-	raw, err := dec.DecodeRaw()
-	if err != nil {
-		return err
-	}
-	var disc struct {
-		Type TransportType `msgpack:"type"`
-	}
-	if err = msgpack.Unmarshal(raw, &disc); err != nil {
-		return err
-	}
-	switch disc.Type {
-	case TCPTransportType:
-		u.Variant = TCPTransport{}
-	case TLSTransportType:
-		var v TLSTransport
-		if err = msgpack.Unmarshal(raw, &v); err != nil {
-			return err
-		}
-		u.Variant = v
-	default:
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"unknown transport type %q",
-			disc.Type,
-		)
-	}
-	return nil
-}
-
-var (
 	_ msgpack.CustomEncoder = Auth{}
 	_ msgpack.CustomDecoder = (*Auth)(nil)
 )

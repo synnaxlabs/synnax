@@ -40,7 +40,6 @@
     "@synnaxlabs/lyra": "catalog:",
     "@synnaxlabs/vite-plugin": "catalog:",
     "astro": "catalog:",
-    "astro-seo": "catalog:",
     "shiki": "catalog:"
   },
   "devDependencies": {
