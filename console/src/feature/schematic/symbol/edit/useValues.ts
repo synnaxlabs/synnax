@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { schematic } from "@synnaxlabs/client";
+import type { enumeration, schematic } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Color, Enumeration, Schematic } from "@synnaxlabs/pluto";
 import type { color } from "@synnaxlabs/x";
@@ -24,6 +24,8 @@ export interface Values {
   list: Schematic.Node.Custom.Value[];
   /** entryState is the key of the state when it has an enumeration to color it. */
   entryState?: string;
+  /** entries are the entries of the enumeration of the state, when it has one. */
+  entries: enumeration.Entry[];
 }
 
 /**
@@ -42,13 +44,13 @@ export const useValues = (key: string): Values => {
   const res = Enumeration.useResult(
     state?.enumeration == null ? null : { key: state.enumeration },
   );
-  const entries = res.variant === "success" ? res.data.entries : undefined;
+  const entries = res.variant === "success" ? res.data.entries : [];
   const listOther = (): Schematic.Node.Custom.Value[] => {
     if (state?.enumeration != null && res.variant === "loading") return [];
     const listed =
       state?.enumeration == null
         ? Schematic.Node.Custom.UNNAMED_VALUES
-        : (entries ?? []).map(({ key, value, name }) => ({ key, value, name }));
+        : entries.map(({ key, value, name }) => ({ key, value, name }));
     const named = looks.flatMap((l) => (l.when?.state === key ? l.when.values : []));
     const extra = [...new Set(named)]
       .filter((v) => !listed.some((l) => l.value === v))
@@ -61,6 +63,7 @@ export const useValues = (key: string): Values => {
     states,
     list,
     entryState: state?.enumeration == null ? undefined : key,
+    entries,
   };
 };
 

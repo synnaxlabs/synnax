@@ -163,7 +163,7 @@ var _ = Describe("Service", func() {
 				SendOpenAck: true,
 			}))
 			requests, responses := confluencetestutil.Attach(streamer, 2)
-			sCtx, cancel := signal.Isolated()
+			sCtx, cancel := signal.WithCancel(ctx)
 			shutdown := signal.NewHardShutdown(sCtx, cancel)
 			streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			DeferCleanup(func() {

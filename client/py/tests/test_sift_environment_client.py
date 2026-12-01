@@ -26,7 +26,7 @@ def rack(client: sy.Synnax) -> sy.Rack:
 
 @pytest.fixture
 def api_key(client: sy.Synnax) -> secret.Secret:
-    return client.secrets.set(name="Sift API key", value="sift-key")
+    return client.secrets.create(name="Sift API key", value="sift-key")
 
 
 def _create(

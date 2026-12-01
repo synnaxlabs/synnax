@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
@@ -36,6 +37,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	ImEx *imex.Service
+	// Enumeration holds the enumerations that ICD fields link. An enumeration cannot be
+	// deleted while an ICD links it.
+	//
+	// [REQUIRED]
+	Enumeration *enumeration.Service
 	// Signals publishes the actions that edit ICDs on sy_icd_action_set and ICD deletes
 	// on sy_icd_delete.
 	//
@@ -51,6 +57,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.DB = override.Nil(c.DB, other.DB)
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
+	c.Enumeration = override.Nil(c.Enumeration, other.Enumeration)
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	return c
 }
@@ -60,6 +67,7 @@ func (c ServiceConfig) Validate() error {
 	v := validate.New("icd")
 	v.NotNil("db", c.DB)
 	v.NotNil("imex", c.ImEx)
+	v.NotNil("enumeration", c.Enumeration)
 	return v.Error()
 }
 
@@ -85,9 +93,22 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, ICD]{
-		DB:              cfg.DB,
-		Name:            tableName,
-		Indexes:         s.indexes.all(),
+		DB:      cfg.DB,
+		Name:    tableName,
+		Indexes: s.indexes.all(),
+		References: []gorp.Reference[Key, ICD]{
+			newEnumerationReference(cfg.Enumeration),
+		},
+		OnTargetSet: map[string]func(context.Context, gorp.Tx, ICD) error{
+			"enumeration": s.dropRemovedWords(cfg.Enumeration),
+		},
+		// An enumeration replace rewrites the ICD outside any ICD write, so the service
+		// sends it as a create.
+		OnRewrite: func(_ context.Context, tx gorp.Tx, ic ICD) error {
+			s.state.Dispatcher().
+				Attach(tx, ic.Key, NewCreateAction(CreatePayload{ICD: ic}))
+			return nil
+		},
 		Migrations:      versions.Migrations,
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {

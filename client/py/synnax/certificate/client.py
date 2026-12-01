@@ -29,11 +29,11 @@ from x import filter
 from x.lists import normalize
 
 
-class _SetRequest(BaseModel):
+class _CreateRequest(BaseModel):
     certificates: list[New]
 
 
-class _SetResponse(BaseModel):
+class _CreateResponse(BaseModel):
     certificates: list[Certificate]
 
 
@@ -54,26 +54,25 @@ class Client:
         self._client = client
 
     @overload
-    def set(self, certificates: New) -> Certificate: ...
+    def create(self, certificates: New) -> Certificate: ...
 
     @overload
-    def set(self, certificates: list[New]) -> list[Certificate]: ...
+    def create(self, certificates: list[New]) -> list[Certificate]: ...
 
-    def set(self, certificates: New | list[New]) -> Certificate | list[Certificate]:
-        """Creates certificates, or replaces the certificates whose keys exist.
+    def create(self, certificates: New | list[New]) -> Certificate | list[Certificate]:
+        """Creates certificates.
 
-        :param certificates: The certificates to create or replace.
-        :returns: The saved certificates.
-        :raises PathError: If a certificate has no name, a PEM does not parse, a
-            private key does not match its certificate, or a replace adds a private key
-            to a certificate saved without one.
-        :raises AccessDenied: If the caller may not create certificates, create secrets
-            for private keys, or update a certificate it replaces and the secret of its
-            private key.
+        :param certificates: The certificates to create.
+        :returns: The created certificates.
+        :raises PathError: If a certificate has no name, a PEM does not parse, or a
+            private key does not match its certificate.
+        :raises ValidationError: If a certificate with one of the keys exists.
+        :raises AccessDenied: If the caller may not create certificates, or create
+            secrets for private keys.
         """
         is_single = not isinstance(certificates, list)
-        req = _SetRequest(certificates=normalize(certificates))
-        res = self._client.send("/certificate/set", req, _SetResponse)
+        req = _CreateRequest(certificates=normalize(certificates))
+        res = self._client.send("/certificate/create", req, _CreateResponse)
         return res.certificates[0] if is_single else res.certificates
 
     def delete(self, keys: Key | list[Key]) -> None:

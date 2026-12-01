@@ -330,7 +330,7 @@ func (d *Driver) handleStart(ctx context.Context, cmd task.Command) {
 		// The task moved racks: the start deploys it on the new rack, and doubles
 		// as the teardown signal for the instance this Driver still holds. The
 		// teardown is silent: the new rack's Driver owns status reporting.
-		if d.release(cmd.Task, false) {
+		if d.release(cmd.Task) {
 			d.cfg.L.Info("stopped task moved to another rack",
 				zap.Stringer("task", cmd.Task),
 			)
@@ -710,10 +710,10 @@ func (d *Driver) deploy(ctx context.Context, t task.Task, cmdKey string) error {
 		}
 		d.mu.Unlock()
 		if err != nil || !exists {
-			return errors.Combine(err, newTask.Stop(false))
+			return errors.Combine(err, newTask.Stop())
 		}
 		if replaced {
-			if err := old.task.Stop(false); err != nil {
+			if err := old.task.Stop(); err != nil {
 				d.cfg.L.Error("failed to stop replaced task",
 					zap.Stringer("task", t),
 					zap.Error(err),
@@ -760,7 +760,7 @@ func (d *Driver) stopDeleted() {
 	}
 	d.mu.Unlock()
 	for key, t := range stops {
-		err := t.Stop(false)
+		err := t.Stop()
 		d.mu.Lock()
 		close(d.mu.stopping[key])
 		delete(d.mu.stopping, key)
@@ -779,7 +779,7 @@ func (d *Driver) stopDeleted() {
 
 // release stops and forgets the live instance for key, reporting whether one existed.
 // It also forgets a failed deploy of key.
-func (d *Driver) release(key task.Key, sendStatus bool) bool {
+func (d *Driver) release(key task.Key) bool {
 	d.mu.Lock()
 	inst, ok := d.mu.instances[key]
 	delete(d.mu.instances, key)
@@ -788,7 +788,7 @@ func (d *Driver) release(key task.Key, sendStatus bool) bool {
 	if !ok {
 		return false
 	}
-	if err := inst.task.Stop(sendStatus); err != nil {
+	if err := inst.task.Stop(); err != nil {
 		d.cfg.L.Error(
 			"failed to stop task",
 			zap.Stringer("task", key),
@@ -808,7 +808,7 @@ func (d *Driver) Close() error {
 	d.mu.instances = make(map[task.Key]instance)
 	d.mu.Unlock()
 	for key, inst := range instances {
-		if err := inst.task.Stop(false); err != nil {
+		if err := inst.task.Stop(); err != nil {
 			d.cfg.L.Error(
 				"failed to stop task during shutdown",
 				zap.Stringer("task", key),

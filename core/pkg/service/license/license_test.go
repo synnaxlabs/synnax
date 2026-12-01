@@ -64,7 +64,10 @@ func (p *pausedDB) OpenIterator(opts kv.IteratorOptions) (kv.Iterator, error) {
 		close(p.paused)
 		<-p.resume
 	}
-	return iter, err
+	if err != nil {
+		return nil, err
+	}
+	return iter, nil
 }
 
 var errFault = errors.New("fault")
@@ -106,7 +109,10 @@ func (f *faultyDB) OpenIterator(opts kv.IteratorOptions) (kv.Iterator, error) {
 		return nil, errFault
 	case "close":
 		iter, err := f.DB.OpenIterator(opts)
-		return faultyIterator{Iterator: iter}, err
+		if err != nil {
+			return nil, err
+		}
+		return faultyIterator{Iterator: iter}, nil
 	}
 	return f.DB.OpenIterator(opts)
 }
