@@ -158,6 +158,7 @@ protected:
                 {0},
                 {ic},
                 channels,
+                {},
                 false
             )
         );
@@ -229,6 +230,7 @@ TEST_F(UDPTasks, SendsCommandedMessage) {
             {{.icd = ic.key, .message = {.message = m.key, .bindings = {b}}}},
             {ic},
             {{2, channel(2, x::telem::FLOAT64_T, 0)}},
+            {},
             false
         )
     );
@@ -281,6 +283,7 @@ TEST_F(UDPTasks, ReadKeepsDatagramsAfterTooLargeWrite) {
             {{.icd = ic.key, .message = {.message = m.key, .bindings = {b}}}},
             {ic},
             {{3, channel(3, x::telem::STRING_T, 0)}},
+            {},
             true
         )
     );
