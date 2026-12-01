@@ -24,6 +24,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/channel/types.gen.h"
+#include "client/cpp/enumeration/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/frame.h"
@@ -576,6 +577,41 @@ TEST(Receiver, WarnsAboutFrameItCannotDecode) {
     ASSERT_EQ(res.warning.message, "Failed to decode message");
     ASSERT_EQ(res.warning.description, "field v: no value at position 1");
     ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{21.5}));
+}
+
+/// @brief it should read the word of a field as the value of its entry.
+TEST(Receiver, ReadsWordAsValueOfEntry) {
+    const synnax::enumeration::Enumeration valve{
+        .key = x::uuid::create(),
+        .name = "Valve",
+        .entries = {{.key = "open", .value = 1, .name = "Open"}},
+    };
+    Config cfg{synnax::icd::JSONPayload{}, synnax::icd::DelimitedFraming{}};
+    synnax::icd::FloatJSONField pos;
+    pos.name = "pos";
+    pos.pointer = "/pos";
+    pos.states = synnax::icd::States{
+        .enumeration = valve.key,
+        .words = {{.text = "OPEN", .entry = "open"}},
+    };
+    cfg.bind<synnax::icd::JSONPayload>(pos, 2);
+    auto r = ASSERT_NIL_P(
+        Receiver::create(
+            {cfg.entry()},
+            {0},
+            {cfg.ic},
+            cfg.channels,
+            {{valve.key, valve}},
+            false
+        )
+    );
+    Memory t;
+    t.push(std::string(R"({"pos": "OPEN"})") + "\n");
+    x::telem::Frame fr;
+    const auto res = r.read(t, fr);
+    ASSERT_NIL(res.error);
+    ASSERT_TRUE(res.warning.empty());
+    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{1.0}));
 }
 
 /// @brief it should write the other index groups of a frame with a field that does not

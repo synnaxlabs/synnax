@@ -18,6 +18,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/channel/types.gen.h"
+#include "client/cpp/enumeration/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/payload/number.h"
@@ -368,6 +369,27 @@ TEST(Reader, ReadsStringField) {
         fr.series->at(1).strings(),
         (std::vector<std::string>{"outlet valve open"})
     );
+}
+
+/// @brief it should read the word of a field as the value of its entry.
+TEST(Reader, ReadsWordAsValueOfEntry) {
+    const synnax::enumeration::Enumeration valve{
+        .key = x::uuid::create(),
+        .name = "Valve",
+        .entries = {{.key = "open", .value = 1, .name = "Open"}},
+    };
+    auto e = message("reading", synnax::icd::JSONPayload{});
+    auto f = float_field("pos");
+    f.states = synnax::icd::States{
+        .enumeration = valve.key,
+        .words = {{.text = "OPEN", .entry = "open"}},
+    };
+    e.bind(f, channel(2, x::telem::FLOAT64_T));
+    e.enumerations = {{valve.key, valve}};
+    auto r = ASSERT_NIL_P(e.create());
+    x::telem::Frame fr(2);
+    ASSERT_NIL_P(r.read(bytes(R"({"pos": "OPEN"})"), RECEIVED, fr));
+    ASSERT_EQ(fr.series->at(1).values<double>(), (std::vector{1.0}));
 }
 
 /// @brief it should add the samples of a read to the series that the frame holds.

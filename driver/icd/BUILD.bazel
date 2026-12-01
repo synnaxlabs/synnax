@@ -147,6 +147,7 @@ cc_test(
         ":icd",
         ":receiver",
         "//client/cpp/channel",
+        "//client/cpp/enumeration",
         "//client/cpp/icd",
         "//driver/codec/framing",
         "//driver/errors",
@@ -183,6 +184,8 @@ cc_test(
     deps = [
         ":sender",
         "//client/cpp/channel",
+        "//client/cpp/enumeration",
+        "//driver/codec",
         "//client/cpp/icd",
         "//driver/errors",
         "//driver/transport",
