@@ -176,7 +176,7 @@ var _ = Describe("Signal", func() {
 				v <- 2
 				Eventually(c.Load).Should(Equal(int32(2)))
 				close(v)
-				Expect(ctx.Wait()).ToNot(HaveOccurred())
+				Expect(ctx.Wait()).To(Succeed())
 				Eventually(ctx.Stopped()).Should(BeClosed())
 			})
 
@@ -233,7 +233,7 @@ var _ = Describe("Signal", func() {
 					c.Add(1)
 				}))
 				Eventually(c.Load).Should(Equal(int32(1)))
-				Expect(ctx.Wait()).ToNot(HaveOccurred())
+				Expect(ctx.Wait()).To(Succeed())
 				Eventually(ctx.Stopped()).Should(BeClosed())
 			})
 		})
@@ -259,7 +259,7 @@ var _ = Describe("Signal", func() {
 			ctx, cancel := signal.Isolated()
 			defer cancel()
 			ctx.Go(immediatelyReturnNil)
-			Expect(ctx.Wait()).ToNot(HaveOccurred())
+			Expect(ctx.Wait()).To(Succeed())
 			Expect(ctx.Routines()).To(HaveLen(1))
 		})
 	})
@@ -374,7 +374,7 @@ var _ = Describe("Signal", func() {
 					signal.RecoverWithoutErrOnPanic(),
 				)
 
-				Expect(ctx.Wait()).ToNot(HaveOccurred())
+				Expect(ctx.Wait()).To(Succeed())
 				Expect(counter).To(Equal(101))
 			},
 		)

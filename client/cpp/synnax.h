@@ -28,6 +28,7 @@
 #include "client/cpp/icd/icd.h"
 #include "client/cpp/labjack/client.h"
 #include "client/cpp/ni/client.h"
+#include "client/cpp/opcua/client.h"
 #include "client/cpp/rack/rack.h"
 #include "client/cpp/ranger/ranger.h"
 #include "client/cpp/secret/secret.h"
@@ -220,6 +221,8 @@ public:
     ::synnax::ni::Client ni;
     /// @brief Clients for managing EtherCAT masters and slaves.
     ::synnax::ethercat::Client ethercat;
+    /// @brief Clients for managing OPC UA servers.
+    ::synnax::opcua::Client opcua;
     /// @brief Client for managing statuses.
     status::Client statuses;
     /// @brief Client for reading secrets.
@@ -332,6 +335,11 @@ public:
                 std::move(this->t.ethercat_slave_delete)
             ),
         },
+        opcua{
+            .servers = ::synnax::opcua::server::Client(
+                std::move(this->t.opcua_server_retrieve)
+            ),
+        },
         statuses(
             this->t.status_retrieve,
             this->t.status_set,
@@ -341,8 +349,9 @@ public:
         secrets(this->t.secret_retrieve, this->t.secret_resolve),
         certificates(
             this->t.certificate_retrieve,
-            this->t.certificate_set,
+            this->t.certificate_create,
             this->t.certificate_refresh,
+            this->t.certificate_dispatch,
             this->t.certificate_delete
         ),
         arcs(this->t.arc_retrieve, this->t.arc_create),

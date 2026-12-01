@@ -21,6 +21,7 @@ import {
   renderNITaskForm,
 } from "@/feature/ni/task/testutil";
 import {
+  commitFieldInput,
   createWithHook,
   deployAndAwaitTask,
   findChannelListItem,
@@ -571,5 +572,43 @@ describe("AnalogWrite disabled channels", () => {
     first.unmount();
     const second = await renderAnalogWrite(config);
     await deployAndAwaitTask(client, second.container, second.draft.key);
+  });
+});
+
+describe("AnalogWrite range units", () => {
+  const PSI_SCALE: NI.Task.Scale = {
+    type: "linear",
+    slope: 10,
+    yIntercept: 0,
+    preScaledUnits: "Volts",
+    scaledUnits: "psi",
+  };
+
+  it.each([
+    ["ao_voltage", "V"],
+    ["ao_current", "A"],
+  ] as const)("should show a %s range in %s", async (type, unit) => {
+    await renderAnalogWrite(createConfig([createChannel(type, 0)]));
+    fireEvent.click(await findChannelListItem(`cmd_${type}_0`));
+    await waitFor(() => expect(screen.getAllByText(unit)).toHaveLength(2));
+  });
+
+  it("should convert a voltage range typed in another unit", async () => {
+    await renderAnalogWrite(createConfig([createChannel("ao_voltage", 0)]));
+    fireEvent.click(await findChannelListItem("cmd_ao_voltage_0"));
+    const min = await screen.findByLabelText<HTMLInputElement>("Minimum value");
+    commitFieldInput(min, "500 mV");
+    await waitFor(() => expect(min.value).toBe("0.5"));
+  });
+
+  it("should show a scaled range in the scaled units and revert a typed unit", async () => {
+    await renderAnalogWrite(
+      createConfig([createChannel("ao_voltage", 0, { customScale: PSI_SCALE })]),
+    );
+    fireEvent.click(await findChannelListItem("cmd_ao_voltage_0"));
+    const min = await screen.findByLabelText<HTMLInputElement>("Minimum value");
+    await waitFor(() => expect(screen.getAllByText("psi")).toHaveLength(2));
+    commitFieldInput(min, "500 mV");
+    await waitFor(() => expect(min.value).toBe("0"));
   });
 });

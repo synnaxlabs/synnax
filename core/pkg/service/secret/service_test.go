@@ -335,7 +335,7 @@ var _ = Describe("Service", func() {
 					Variant: secret.StoredSecret{Base: secret.Base{Name: "Created"}},
 				}
 				Expect(e.write(ctx, func(w secret.Writer) error {
-					if err := w.Set(ctx, &created, []byte("c")); err != nil {
+					if err := w.Create(ctx, &created, []byte("c")); err != nil {
 						return err
 					}
 					if err := w.Rename(ctx, renamed.Base().Key, "After"); err != nil {

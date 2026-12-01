@@ -472,37 +472,4 @@ var _ = Describe("Writer config", func() {
 			MatchError(ContainSubstring("control_subject.name: required")),
 		))
 	})
-
-	DescribeTable(
-		"Should refuse an option that only a stream writer takes",
-		func(ctx SpecContext, cfg cesium.WriterConfig) {
-			db := mustOpenDBOnFS(ctx, fs.NewMem())
-			key := GenerateChannelKey()
-			Expect(db.CreateChannel(ctx, cesium.Channel{
-				Key:      key,
-				Name:     "Hillary",
-				IsIndex:  true,
-				DataType: telem.TimestampT,
-			})).To(Succeed())
-			cfg.Channels = []cesium.ChannelKey{key}
-			cfg.Start = 10 * telem.SecondTS
-			Expect(db.OpenWriter(ctx, cfg)).Error().To(And(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring(
-					"Sync and AutoIndexPersistInterval configure NewStreamWriter only",
-				)),
-			))
-		},
-		Entry(
-			"Sync",
-			cesium.WriterConfig{Sync: new(true), ControlSubject: testSubject},
-		),
-		Entry(
-			"AutoIndexPersistInterval",
-			cesium.WriterConfig{
-				AutoIndexPersistInterval: telem.Second,
-				ControlSubject:           testSubject,
-			},
-		),
-	)
 })

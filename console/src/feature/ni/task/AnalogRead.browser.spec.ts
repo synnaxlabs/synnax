@@ -248,6 +248,41 @@ describe("AnalogRead", () => {
     await waitFor(() => expect(screen.getAllByText("V/V")).toHaveLength(2));
   });
 
+  it("should convert a voltage range typed in another unit", async () => {
+    await renderAnalogRead({
+      ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
+      channels: [createChannel("ai_voltage", 0, { name: "chan_volts" })],
+    });
+    fireEvent.click(await findChannelListItem("chan_volts"));
+    const min = await screen.findByLabelText<HTMLInputElement>("Minimum value");
+    await waitFor(() => expect(screen.getAllByText("V")).toHaveLength(2));
+    commitFieldInput(min, "500 mV");
+    await waitFor(() => expect(min.value).toBe("0.5"));
+  });
+
+  it("should revert a unit typed into a range in a custom scale's units", async () => {
+    await renderAnalogRead({
+      ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({}),
+      channels: [
+        createChannel("ai_voltage", 0, {
+          name: "chan_scaled",
+          customScale: {
+            type: "linear",
+            slope: 10,
+            yIntercept: 0,
+            preScaledUnits: "Volts",
+            scaledUnits: "psi",
+          },
+        }),
+      ],
+    });
+    fireEvent.click(await findChannelListItem("chan_scaled"));
+    const min = await screen.findByLabelText<HTMLInputElement>("Minimum value");
+    const before = min.value;
+    commitFieldInput(min, "500 mV");
+    await waitFor(() => expect(min.value).toBe(before));
+  });
+
   it("should render the scale form matching each channel's custom scale", async () => {
     const cases = [
       ["linear", "Slope"],

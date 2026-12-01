@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/telem"
 )
 
 // Writer creates, updates, and deletes MQTT brokers in the transaction given to
@@ -61,13 +60,7 @@ func (w Writer) setStatus(ctx context.Context, b Broker) error {
 		Entry(&st).
 		Exec(ctx, w.tx)
 	if errors.Is(err, query.ErrNotFound) {
-		st = Status{
-			Owner:   new(b.ResourceID()),
-			Time:    telem.Now(),
-			Variant: status.VariantWarning,
-			Message: "Status unknown",
-			Details: StatusDetails{Broker: b.Key},
-		}
+		st = status.Pending(b.ResourceID(), StatusDetails{Broker: b.Key})
 	} else if err != nil {
 		return err
 	}
@@ -76,7 +69,7 @@ func (w Writer) setStatus(ctx context.Context, b Broker) error {
 	return w.status.Set(ctx, &st)
 }
 
-// Create stores b and writes its unknown status. A broker with a nil key gets a new
+// Create stores b and writes its pending status. A broker with a nil key gets a new
 // one. It returns a validation error when a broker is stored under the key of b, when b
 // fails ValidateWrite, or when b names a rack that does not run MQTT, a missing client
 // certificate or one with no private key, or a file certificate or secret of another

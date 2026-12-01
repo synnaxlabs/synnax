@@ -65,7 +65,7 @@ class Client:
     def create(self, servers: list[Server]) -> list[Server]: ...
 
     def create(self, servers: Server | list[Server]) -> Server | list[Server]:
-        """Creates servers. The Core gives each one an unknown status.
+        """Creates servers. The Core gives each one a pending status.
 
         :param servers: The servers to create.
         :returns: The stored servers, without their statuses.
