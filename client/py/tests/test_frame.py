@@ -1462,8 +1462,8 @@ class TestFrameTime:
         """Should fail on "time" when no channel of the frame takes that name."""
         fr = _read([3], sy.Frame([3, 1], [_values([1.0], 0, 1), _stamps([5], 0, 1)]))
         message = (
-            r'^"time" is not a channel\. Writes take time under "time", and '
-            r"frame\.time\(channel\) gives a channel's time$"
+            r'^"time" is not a channel\. frame\.time\(channel\) gives the time of a '
+            r"channel$"
         )
         with pytest.raises(sy.ValidationError, match=message):
             fr["time"]
@@ -1485,84 +1485,6 @@ class TestFrameTime:
         assert df.index.name == "time"
         assert list(df.index.astype("int64")) == [5, 6]
         assert list(df.columns) == ["d"]
-
-
-_NAMED_TIME = ChannelPayload(
-    key=5, name="time", data_type=sy.DataType.FLOAT64, virtual=True
-)
-"""A stored channel that takes the name time."""
-
-
-def _writer_adapter(
-    names: list[str], clocks: list[int], *, strict: bool = False
-) -> WriteFrameAdapter:
-    """Opens a write adapter on the channels of names, whose writer lists clocks."""
-    channels = [c for c in (_A, _D, _NAMED_TIME) if c.name in names]
-    client = MockUnaryClient(responses=[RetrieveResponse(channels=channels)])
-    adapter = WriteFrameAdapter(
-        retriever=Retriever(client=client), strict_data_types=strict
-    )
-    adapter.update(names)
-    adapter.clocks = clocks
-    return adapter
-
-
-@pytest.mark.framer
-class TestWriteFrameAdapterTime:
-    def test_time_beside_a_channel_named_time(self) -> None:
-        """Should take "time" as the write's time, beside a channel named time."""
-        adapter = _writer_adapter(["d", "time"], [1])
-        frame = adapter.adapt({"time": [5], "d": [1.0]})
-        assert frame.channels == [3, 1]
-
-    def test_channel_named_time_by_key(self) -> None:
-        """Should write a channel named time by its key."""
-        adapter = _writer_adapter(["d", "time"], [1])
-        assert adapter.adapt({5: [1.5]}).channels == [5]
-
-    def test_index_beside_time(self) -> None:
-        """Should name the index channel that a write holds beside "time"."""
-        adapter = _writer_adapter(["d", "a_time"], [1])
-        with pytest.raises(
-            sy.ValidationError,
-            match=(
-                r'^The write holds "time" and the index channel a_time, which both '
-                r"give the time of one group$"
-            ),
-        ):
-            adapter.adapt({"time": [5], "d": [1.0], "a_time": [5]})
-
-    def test_float_time(self) -> None:
-        """Should convert a float "time" to timestamps, as an index write converts."""
-        adapter = _writer_adapter(["d"], [1])
-        frame = adapter.adapt({"time": [1.5, 2.5], "d": [1.0, 2.0]})
-        expected = sy.Series([1.5, 2.5]).astype(sy.DataType.TIMESTAMP)
-        assert frame[1].series[0].data_type == sy.DataType.TIMESTAMP
-        assert list(frame[1].series[0]) == list(expected)
-
-    def test_float_time_strict(self) -> None:
-        """Should refuse a float "time" in a writer that takes strict data types."""
-        adapter = _writer_adapter(["d"], [1], strict=True)
-        with pytest.raises(
-            sy.ValidationError,
-            match=(
-                r'Data type timestamp for channel "time" does not match series data '
-                r"type float64\.$"
-            ),
-        ):
-            adapter.adapt({"time": [1.5, 2.5], "d": [1.0, 2.0]})
-
-    def test_no_clock_for_time(self) -> None:
-        """Should name both causes when a channel cannot take "time"."""
-        adapter = _writer_adapter(["d"], [])
-        with pytest.raises(
-            sy.ValidationError,
-            match=(
-                r'^d cannot take "time": its index already stores stamps from the '
-                r"writer's start, or the writer may not write its index$"
-            ),
-        ):
-            adapter.adapt({"time": [5], "d": [1.0]})
 
 
 @pytest.mark.framer

@@ -61,6 +61,16 @@ export type CrudeFrame =
   | Map<channel.Key | channel.Name, Series[] | Series>
   | Record<channel.Key | channel.Name, Series[] | Series>;
 
+const TIME_IS_NOT_A_CHANNEL =
+  '"time" is not a channel. frame.time(channel) gives the time of a channel';
+
+/**
+ * Adds series to the time of its clock in frame. A read adds the time of the channels
+ * it reads, and a time series is never a channel of the frame. The framer does not
+ * export it.
+ */
+export let addTime: (frame: Frame, series: Series) => void;
+
 /**
  * A frame is a collection of series mapped to a particular channel. Frames
  * can be keyed by channel name or channel key, but not both.
@@ -96,17 +106,6 @@ export type CrudeFrame =
  * - Square frames are both horizontal and vertical. Only a frame with a single channel
  * and array can be square.
  */
-const TIME_IS_NOT_A_CHANNEL =
-  '"time" is not a channel. Writes take time under "time", and ' +
-  "frame.time(channel) gives a channel's time";
-
-/**
- * Adds series to the time of its clock in frame. A read adds the time of the channels
- * it reads, and a time series is never a channel of the frame. The framer does not
- * export it.
- */
-export let addTime: (frame: Frame, series: Series) => void;
-
 export class Frame {
   readonly columns: channel.Key[] | channel.Name[] = [];
   readonly series: Series[] = [];

@@ -385,8 +385,7 @@ class Frame:
 
 
 _TIME_IS_NOT_A_CHANNEL = (
-    '"time" is not a channel. Writes take time under "time", and '
-    "frame.time(channel) gives a channel's time"
+    '"time" is not a channel. frame.time(channel) gives the time of a channel'
 )
 
 

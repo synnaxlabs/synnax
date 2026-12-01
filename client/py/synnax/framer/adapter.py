@@ -166,22 +166,7 @@ class ReadFrameAdapter:
         return calculated - recorded
 
 
-# _TIME marks the series of a write's "time" key, which names no channel of the writer.
-_TIME = channel.Key(0)
-
-_TIME_AND_NO_CHANNELS = (
-    'The write holds "time" and no channels. An empty series, time or data, makes '
-    "nothing present"
-)
-
-
 class WriteFrameAdapter:
-    """
-    :ivar clocks: The index channel of each group of the writer's channels, from the
-        writer's open response. A write's "time" goes to the clock of each group that
-        has a channel in the write.
-    """
-
     _adapter: dict[str, channel.Key] | None
     _channels: dict[channel.Key, channel.Payload]
     _keys: list[channel.Key]
@@ -191,7 +176,6 @@ class WriteFrameAdapter:
 
     retriever: Retriever
     codec: Codec
-    clocks: list[channel.Key]
 
     def __init__(
         self,
@@ -209,7 +193,6 @@ class WriteFrameAdapter:
         self._strict_data_types = strict_data_types
         self._suppress_warnings = suppress_warnings
         self.codec = Codec()
-        self.clocks = []
 
     def update(self, channels: channel.Params) -> None:
         results = retrieve_required_channel(self.retriever, channels)
@@ -238,17 +221,8 @@ class WriteFrameAdapter:
             return ch
         if isinstance(ch, channel.Payload):
             return ch.key
-        if ch == "time":
-            return _TIME
         key = None if self._adapter is None else self._adapter.get(ch)
         return key if key is not None else self.retriever.retrieve_one(ch).key
-
-    def _adapt_name(self, name: str) -> channel.Key:
-        if name == "time":
-            return _TIME
-        if self._adapter is not None and name in self._adapter:
-            return self._adapter[name]
-        raise KeyError(name)
 
     def adapt(
         self,
@@ -258,7 +232,6 @@ class WriteFrameAdapter:
         series: CrudeSeries | list[CrudeSeries] | None = None,
     ) -> Frame:
         frame = self._adapt(channels_or_data, series)
-        time = self._take_time(frame)
         channels: list[channel.Payload] = []
         extra: set[channel.Key | str] = set()
         for col in frame.channels:
@@ -271,87 +244,31 @@ class WriteFrameAdapter:
             raise PathError("keys", ValidationError(f"frame has extra keys {extra}"))
 
         for i, (ch, series) in enumerate(zip(channels, frame.series, strict=True)):
-            frame.series[i] = self._convert(
-                str(ch.key), str(ch), ch.name, series, ch.data_type
-            )
-        if time is not None:
-            time = self._convert("time", '"time"', "time", time, DataType.TIMESTAMP)
-            self._place_time(frame, time)
+            if series.data_type != ch.data_type:
+                if self._strict_data_types:
+                    raise PathError(
+                        str(ch.key),
+                        ValidationError(
+                            f"Data type {ch.data_type} for channel {ch} does "
+                            + f"not match series data type {series.data_type}.",
+                        ),
+                    )
+                if not self._suppress_warnings and not (
+                    ch.data_type == DataType.TIMESTAMP
+                    and series.data_type == DataType.INT64
+                ):
+                    warnings.warn(
+                        f"""Series for channel {ch.name} has type {series.data_type} but
+                        channel expects type {ch.data_type}. We can safely convert
+                        between the two, but this can cause performance degradations
+                        and is not recommended. To suppress this warning,
+                        set suppress_warnings=True when constructing the writer. To
+                        raise an error instead, set strict=True when constructing
+                        the writer.""",
+                        stacklevel=3,
+                    )
+                frame.series[i] = series.astype(ch.data_type)
         return frame
-
-    def _convert(
-        self, path: str, label: str, name: str, series: Series, data_type: DataType
-    ) -> Series:
-        """Returns series as data_type. It warns of the conversion, or fails when the
-        writer takes strict data types.
-        """
-        if series.data_type == data_type:
-            return series
-        if self._strict_data_types:
-            raise PathError(
-                path,
-                ValidationError(
-                    f"Data type {data_type} for channel {label} does "
-                    + f"not match series data type {series.data_type}.",
-                ),
-            )
-        if not self._suppress_warnings and not (
-            data_type == DataType.TIMESTAMP and series.data_type == DataType.INT64
-        ):
-            warnings.warn(
-                f"""Series for channel {name} has type {series.data_type} but
-                channel expects type {data_type}. We can safely convert
-                between the two, but this can cause performance degradations
-                and is not recommended. To suppress this warning,
-                set suppress_warnings=True when constructing the writer. To
-                raise an error instead, set strict=True when constructing
-                the writer.""",
-                stacklevel=4,
-            )
-        return series.astype(data_type)
-
-    def _take_time(self, frame: Frame) -> Series | None:
-        """Removes the series of the write's "time" key from frame and returns it."""
-        if _TIME not in frame.channels:
-            return None
-        i = frame.channels.index(_TIME)
-        del frame.channels[i]
-        return frame.series.pop(i)
-
-    def _place_time(self, frame: Frame, time: Series) -> None:
-        """Adds time to frame under the clock of each group that has a channel in it,
-        and sets the clock of each series on it.
-        """
-        if len(frame.channels) == 0:
-            raise ValidationError(_TIME_AND_NO_CHANNELS)
-        placed: list[channel.Key] = []
-        for col, s in frame.items():
-            if not isinstance(col, channel.Key):
-                continue
-            ch = self._channels[col]
-            index = ch.index
-            if ch.virtual or index == 0:
-                continue
-            if index not in self.clocks:
-                raise ValidationError(
-                    f'{ch.name} cannot take "time": its index already stores stamps '
-                    "from the writer's start, or the writer may not write its index"
-                )
-            if index in frame.channels:
-                raise ValidationError(
-                    'The write holds "time" and the index channel '
-                    f"{self._channels[index].name}, which both give the time of one "
-                    "group"
-                )
-            s.clock = index
-            if index not in placed:
-                placed.append(index)
-        if len(placed) == 0:
-            raise ValidationError(
-                'The write holds "time" and no channel that stores it'
-            )
-        for index in placed:
-            frame.append(index, Series(time, data_type=DataType.TIMESTAMP, clock=index))
 
     def _adapt(
         self,
@@ -426,7 +343,7 @@ class WriteFrameAdapter:
             for col, column in zip(cols, columns, strict=True):
                 try:
                     adapted_channels.append(
-                        self._adapt_name(col) if isinstance(col, str) else col
+                        self._adapter[col] if isinstance(col, str) else col
                     )
                     adapted_series.append(column)
                 except KeyError as e:
