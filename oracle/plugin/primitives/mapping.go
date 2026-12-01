@@ -27,25 +27,20 @@ type Mapping struct {
 	Imports    []Import
 }
 
-// Mapper provides language-specific primitive type mappings.
-// Each language plugin implements this interface with its own mappings.
-type Mapper interface {
-	// Map returns the language-specific mapping for a primitive.
-	Map(name string) Mapping
-}
-
-// tableMapper implements Mapper using a lookup table.
-type tableMapper struct {
+// Mapper maps primitives to the types of one target language through a lookup table.
+type Mapper struct {
 	mappings     map[string]Mapping
 	fallbackType string
 }
 
 // NewMapper creates a Mapper from a mapping table and fallback type.
-func NewMapper(mappings map[string]Mapping, fallbackType string) Mapper {
-	return &tableMapper{mappings: mappings, fallbackType: fallbackType}
+func NewMapper(mappings map[string]Mapping, fallbackType string) *Mapper {
+	return &Mapper{mappings: mappings, fallbackType: fallbackType}
 }
 
-func (m *tableMapper) Map(name string) Mapping {
+// Map returns the mapping for the named primitive, or the fallback type if the table
+// has no entry for it.
+func (m *Mapper) Map(name string) Mapping {
 	if mapping, ok := m.mappings[name]; ok {
 		return mapping
 	}

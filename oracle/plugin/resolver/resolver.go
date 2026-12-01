@@ -55,7 +55,7 @@ type Resolver struct {
 	Formatter       TypeFormatter
 	ImportResolver  ImportResolver
 	ImportAdder     ImportAdder
-	PrimitiveMapper primitives.Mapper
+	PrimitiveMapper *primitives.Mapper
 }
 
 // ResolveTypeRef converts a TypeRef to a language-specific type string.

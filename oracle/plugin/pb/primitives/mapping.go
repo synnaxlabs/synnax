@@ -40,6 +40,6 @@ var mappings = map[string]primitives.Mapping{
 }
 
 // Mapper returns a primitives.Mapper for Protocol Buffers code generation.
-func Mapper() primitives.Mapper {
+func Mapper() *primitives.Mapper {
 	return primitives.NewMapper(mappings, "bytes")
 }

@@ -92,30 +92,6 @@ func (m *MockImportResolver) ResolveImport(
 	return m.ImportPath, m.Qualifier, m.ShouldImport
 }
 
-// MockPrimitiveMapper implements primitives.Mapper for testing.
-type MockPrimitiveMapper struct{}
-
-func (m *MockPrimitiveMapper) Map(name string) primitives.Mapping {
-	// Return simple Go-like mappings for testing
-	switch name {
-	case "string":
-		return primitives.Mapping{TargetType: "string"}
-	case "int32":
-		return primitives.Mapping{TargetType: "int32"}
-	case "bool":
-		return primitives.Mapping{TargetType: "bool"}
-	case "uuid":
-		return primitives.Mapping{
-			TargetType: "uuid.UUID",
-			Imports: []primitives.Import{
-				{Category: "external", Path: "uuid"},
-			},
-		}
-	default:
-		return primitives.Mapping{TargetType: "any"}
-	}
-}
-
 var _ = Describe("Resolver", func() {
 	var (
 		r     *resolver.Resolver
@@ -135,10 +111,20 @@ var _ = Describe("Resolver", func() {
 			DomainName: "go",
 		}
 		r = &resolver.Resolver{
-			Formatter:       &MockTypeFormatter{},
-			ImportResolver:  &MockImportResolver{ShouldImport: false},
-			ImportAdder:     adder,
-			PrimitiveMapper: &MockPrimitiveMapper{},
+			Formatter:      &MockTypeFormatter{},
+			ImportResolver: &MockImportResolver{ShouldImport: false},
+			ImportAdder:    adder,
+			PrimitiveMapper: primitives.NewMapper(map[string]primitives.Mapping{
+				"string": {TargetType: "string"},
+				"int32":  {TargetType: "int32"},
+				"bool":   {TargetType: "bool"},
+				"uuid": {
+					TargetType: "uuid.UUID",
+					Imports: []primitives.Import{
+						{Category: "external", Path: "uuid"},
+					},
+				},
+			}, "any"),
 		}
 	})
 
