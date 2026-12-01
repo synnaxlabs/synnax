@@ -197,6 +197,25 @@ describe("Symbol queries", () => {
       expect(stored.data.drawing.markup).toBe("<svg>remote</svg>");
     });
 
+    it("should load the drawing with a name on each shape", async () => {
+      const symbol = await client.schematics.symbols.create({
+        name: "unnamed-shapes",
+        data: {
+          drawing: { type: "svg", markup: "<svg><g><rect/></g></svg>" },
+          states: [],
+          handles: [],
+        },
+      });
+      const { result } = await renderHookSuspended(
+        () => Symbol.useForm({ query: { key: symbol.key } }),
+        { wrapper },
+      );
+      const markup = result.current.form.get(path.data.drawing.markup).value;
+      const root = new DOMParser().parseFromString(markup, "image/svg+xml");
+      for (const el of root.querySelectorAll("g, rect"))
+        expect(el.getAttribute("data-region-id")).toMatch(/^region-\d+$/);
+    });
+
     it("should keep typed values and show the error on a refused save", async () => {
       const parent = await client.groups.create({
         scope: "schematic_symbol",

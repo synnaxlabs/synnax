@@ -18,6 +18,7 @@ import { deep, verbs } from "@synnaxlabs/x";
 import type z from "zod";
 
 import { Flux } from "@/flux";
+import { Region } from "@/schematic/node/common/region";
 
 const RESOURCE_NAME = "schematic symbol";
 const GROUP_RESOURCE_NAME = "schematic symbol group";
@@ -92,6 +93,19 @@ export const formSchema = schematic.symbol.symbolZ.partial({ key: true });
 
 export const formPath = deep.path<z.infer<typeof formSchema>>();
 
+// named returns symbol with a name on each shape, so the editor picks shapes by name
+// and a click never edits the drawing.
+const named = (symbol: schematic.symbol.Symbol): schematic.symbol.Symbol => {
+  const { drawing } = symbol.data;
+  return {
+    ...symbol,
+    data: {
+      ...symbol.data,
+      drawing: { ...drawing, markup: Region.nameAll(drawing.markup) },
+    },
+  };
+};
+
 export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
   name: RESOURCE_NAME,
   initialValues: {
@@ -111,10 +125,10 @@ export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
   },
   schema: formSchema,
   retrieve: async ({ client, query: { key } }) =>
-    await client.schematics.symbols.retrieve(key),
+    named(await client.schematics.symbols.retrieve(key)),
   getCached: ({ client, query: { key } }) => {
     const symbol = client.schematics.symbols.watch(key).getCached();
-    return query.isLive(symbol) ? symbol : undefined;
+    return query.isLive(symbol) ? named(symbol) : undefined;
   },
   // A caller can set the key of a new symbol, so the form creates until it stores one.
   update: async ({ client, value, reset, stored }) => {
@@ -128,7 +142,7 @@ export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
   },
   mountListeners: ({ client, query: { key }, reset }) =>
     client.schematics.symbols.watch(key).onChange((result) => {
-      if (query.isLive(result)) reset(result);
+      if (query.isLive(result)) reset(named(result));
     }),
 });
 
