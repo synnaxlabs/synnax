@@ -32,7 +32,7 @@ const std::array<tcflag_t, 4> SIZES{CS5, CS6, CS7, CS8};
 namespace line {
 x::errors::Error apply(const synnax::serial::Properties &props, Settings &settings) {
     if (auto err = check(props)) return err;
-    if (props.stop_bits == synnax::serial::STOP_BITS_ONE_AND_HALF)
+    if (props.stop_bits == synnax::serial::port::STOP_BITS_ONE_AND_HALF)
         return {transport::CONFIG_ERROR, "Linux does not support 1.5 stop bits"};
     // The port moves raw bytes, with no line editing, echo, signals, or output
     // processing.
@@ -54,21 +54,22 @@ x::errors::Error apply(const synnax::serial::Properties &props, Settings &settin
     settings.c_cflag |= SIZES.at(props.data_bits - 5);
     settings.c_cflag &= ~(PARENB | PARODD | CMSPAR);
     const auto &parity = props.parity;
-    if (parity != synnax::serial::PARITY_NONE_) settings.c_cflag |= PARENB;
-    if (parity == synnax::serial::PARITY_ODD_ || parity == synnax::serial::PARITY_MARK_)
+    if (parity != synnax::serial::port::PARITY_NONE_) settings.c_cflag |= PARENB;
+    if (parity == synnax::serial::port::PARITY_ODD_ ||
+        parity == synnax::serial::port::PARITY_MARK_)
         settings.c_cflag |= PARODD;
-    if (parity == synnax::serial::PARITY_MARK_ ||
-        parity == synnax::serial::PARITY_SPACE_)
+    if (parity == synnax::serial::port::PARITY_MARK_ ||
+        parity == synnax::serial::port::PARITY_SPACE_)
         settings.c_cflag |= CMSPAR;
-    if (props.stop_bits == synnax::serial::STOP_BITS_TWO)
+    if (props.stop_bits == synnax::serial::port::STOP_BITS_TWO)
         settings.c_cflag |= CSTOPB;
     else
         settings.c_cflag &= ~CSTOPB;
     settings.c_iflag &= ~(IXON | IXOFF);
     settings.c_cflag &= ~CRTSCTS;
-    if (props.flow_control == synnax::serial::FLOW_CONTROL_SOFTWARE)
+    if (props.flow_control == synnax::serial::port::FLOW_CONTROL_SOFTWARE)
         settings.c_iflag |= IXON | IXOFF;
-    if (props.flow_control == synnax::serial::FLOW_CONTROL_HARDWARE)
+    if (props.flow_control == synnax::serial::port::FLOW_CONTROL_HARDWARE)
         settings.c_cflag |= CRTSCTS;
     return x::errors::NIL;
 }

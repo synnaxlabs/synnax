@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, task } from "@synnaxlabs/client";
+import { device, labjack, task } from "@synnaxlabs/client";
 import { createTestClient, waitForStreamLive } from "@synnaxlabs/client/testutil";
 import { TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -167,6 +167,31 @@ describe("Notifications.useForward", () => {
     const dev = await createTestDevice(client);
     await renderForward();
     const message = await writeStatus(client, device.resourceID(dev.key), "warning");
+    await settleWrites(client);
+    expect(screen.queryByText(message)).toBeNull();
+    act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));
+    expect(await screen.findByText(message)).toBeTruthy();
+  });
+
+  it("should notify a LabJack device warning only after 5 s", async () => {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout"],
+      shouldAdvanceTime: true,
+    });
+    await renderForward();
+    const r = await client.racks.create({ name: uniqueName("rack") });
+    const dev = await client.labjack.devices.create({
+      rack: r.key,
+      name: uniqueName("device"),
+      serial: Math.floor(Math.random() * 0xfffffffe) + 1,
+      connection: "LJM_ctUSB",
+      model: "t7",
+      ports: { model: "t7" },
+    });
+    await settleWrites(client);
+    expect(screen.queryByText("Waiting for the Driver")).toBeNull();
+    const owner = labjack.device.resourceID(dev.key);
+    const message = await writeStatus(client, owner, "warning");
     await settleWrites(client);
     expect(screen.queryByText(message)).toBeNull();
     act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));
