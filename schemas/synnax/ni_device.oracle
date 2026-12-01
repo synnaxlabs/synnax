@@ -42,13 +42,12 @@ Device struct {
         @validate required
     }
     serial         string?                            {
-        @doc value           """
+        @doc value    """
             is the serial number of the device. Absent on simulated hardware.
         """
         @filter
         @index unique
         @patch
-        @validate min_length 1
     }
     resource_name  string                             {
         @doc value         """
