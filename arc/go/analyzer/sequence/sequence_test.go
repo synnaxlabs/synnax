@@ -917,6 +917,20 @@ var _ = Describe("Sequence Analyzer", func() {
 			},
 			Entry("literal", "valve = 1", "1 -> valve"),
 			Entry("expression", "valve = level + 1", "level + 1 -> valve"),
+			Entry("compound assignment", "valve += 1", "valve + 1 -> valve"),
+			Entry("compound with a call", "valve -= f(1)", "valve - f(1) -> valve"),
+			Entry("compound with an index", "valve %= a[0]", "valve % a[0] -> valve"),
+			Entry(
+				"compound with an expression",
+				"valve *= level + 1",
+				"valve * (level + 1) -> valve",
+			),
+			Entry("compound with a sign", "valve /= -2", "valve / (-2) -> valve"),
+			Entry(
+				"compound with parentheses",
+				"valve -= (level + 1)",
+				"valve - (level + 1) -> valve",
+			),
 		)
 
 		DescribeTable("Should give no fix",
@@ -925,9 +939,10 @@ var _ = Describe("Sequence Analyzer", func() {
 				Expect(diag).To(HaveLen(1))
 				Expect(diag[0].Fixes).To(BeEmpty())
 			},
-			Entry("compound assignment", "valve += 1", false),
 			Entry("indexed assignment", "valve[0] = 1", false),
+			Entry("indexed compound assignment", "valve[0] += 1", false),
 			Entry("assignment in a module", "valve = 1", true),
+			Entry("compound assignment in a module", "valve += 1", true),
 		)
 
 		It("Should give no fix at the top level of a module", func(bCtx SpecContext) {
@@ -976,6 +991,51 @@ var _ = Describe("Sequence Analyzer", func() {
 				"%s\n",
 				"pressure = 1.0",
 				"1.0 -> pressure",
+			),
+			Entry(
+				"compound assignment to a channel in a stage",
+				"sequence main {\n    stage s1 {\n        %s\n    }\n}\n",
+				"pressure += 1.0",
+				"pressure + 1.0 -> pressure",
+			),
+			Entry(
+				"compound assignment to a channel alias in a sequence",
+				"sequence main {\n    p := pressure\n    %s\n    stage s {\n    }\n}\n",
+				"p *= p + 1.0",
+				"p * (p + 1.0) -> p",
+			),
+			Entry(
+				"compound assignment to a channel at the top level",
+				"%s\n",
+				"pressure -= 1.0",
+				"pressure - 1.0 -> pressure",
+			),
+		)
+
+		DescribeTable(
+			"Should give no fix for a compound assignment in a reactive scope",
+			func(bCtx SpecContext, source string, module bool) {
+				ctx := context.NewRoot(
+					bCtx,
+					MustSucceed(parser.Parse(source)),
+					NewRoot(nil, resolver...),
+				).WithModule(module)
+				analyzer.AnalyzeProgram(ctx)
+				Expect(*ctx.Diagnostics).To(HaveLen(1))
+				Expect(
+					(*ctx.Diagnostics)[0].Code,
+				).To(Equal(codes.AssignmentTarget.Code))
+				Expect((*ctx.Diagnostics)[0].Fixes).To(BeEmpty())
+			},
+			Entry(
+				"variable",
+				"sequence main {\nv f64 := 1.0\nstage s {\nv += 1.0\n}\n}\n",
+				false,
+			),
+			Entry(
+				"channel in a module",
+				"sequence main {\nstage s {\npressure += 1.0\n}\n}\n",
+				true,
 			),
 		)
 	})
