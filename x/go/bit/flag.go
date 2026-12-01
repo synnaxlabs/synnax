@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package bit reads and sets single bit flags in a byte and bits in a fixed 128-bit
+// mask.
 package bit
 
 import "github.com/synnaxlabs/x/types"

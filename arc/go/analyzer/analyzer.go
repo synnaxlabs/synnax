@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package analyzer checks the semantics of a parsed Arc program. It resolves symbols,
+// infers types, and reports diagnostics before compilation.
 package analyzer
 
 import (

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package chassis stores the NI chassis that hold NI device modules, with their
+// statuses. The NI scanner fills in the hardware identity of each chassis.
 package chassis
 
 import (
