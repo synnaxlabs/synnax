@@ -217,7 +217,7 @@ var _ = Describe("DeviceMigration", func() {
 		Expect(h.Body).To(Equal("{}"))
 		Expect(h.Headers).To(Equal([]xhttp.Header{{Name: "A", Value: "b"}}))
 		Expect(h.Response.Variant).To(Equal(server.BooleanResponse{
-			BaseResponse:  server.BaseResponse{Pointer: "/ok"},
+			Pointer:       "/ok",
 			ExpectedValue: true,
 		}))
 	})
