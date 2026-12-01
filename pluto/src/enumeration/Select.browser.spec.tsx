@@ -143,6 +143,26 @@ describe("Enumeration select", () => {
     expect(entries.getBoundingClientRect().right).toBeLessThanOrEqual(right);
   });
 
+  it("should let the dialog grow taller than the cap of other selects", async () => {
+    const Wrapper = wrapper;
+    // The theme holds the 250 px cap of a select dialog that this one must beat.
+    await renderThemed(
+      <Wrapper>
+        <Enumeration.SelectSingle
+          value={undefined}
+          onChange={vi.fn()}
+          query={query()}
+        />
+      </Wrapper>,
+    );
+    await userEvent.click(page.getByRole("button", { name: "Enumeration" }));
+    const option = page.getByRole("option", { name: created[1].name });
+    await expect.element(option).toBeVisible();
+    const dialog = option.element().closest<HTMLElement>(".lyra-select__dialog");
+    if (dialog == null) throw new Error("expected the option in a select dialog");
+    await expect.poll(() => getComputedStyle(dialog).maxHeight).toBe("480px");
+  });
+
   it("should name the schematics that an edit changes", async () => {
     const e = await client.enumerations.create({ name: id.create(), entries: [] });
     const project = await client.projects.create({ name: id.create() });

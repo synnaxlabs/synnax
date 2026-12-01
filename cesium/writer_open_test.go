@@ -28,6 +28,7 @@ import (
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 const gateTimeout = 30 * time.Second
@@ -449,5 +450,26 @@ var _ = Describe("Writer open", func() {
 			MustSucceed(w.Commit(ctx))
 			Expect(w.Close()).To(Succeed())
 		})
+	})
+})
+
+var _ = Describe("Writer config", func() {
+	It("Should refuse a subject with no name", func(ctx SpecContext) {
+		db := mustOpenDBOnFS(ctx, fs.NewMem())
+		key := GenerateChannelKey()
+		Expect(db.CreateChannel(ctx, cesium.Channel{
+			Key:      key,
+			Name:     "Hillary",
+			IsIndex:  true,
+			DataType: telem.TimestampT,
+		})).To(Succeed())
+		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+			ControlSubject: control.Subject{Key: "unnamed"},
+			Channels:       []cesium.ChannelKey{key},
+			Start:          10 * telem.SecondTS,
+		})).Error().To(And(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("control_subject.name: required")),
+		))
 	})
 })
