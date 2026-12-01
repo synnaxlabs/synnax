@@ -16,6 +16,7 @@ classifiers = ["Private :: Do Not Upload"]
 dependencies = [
     "boto3>=1.44,<2",
     "certifi>=2026.10.23,<2027",
+    "cryptography>=50.0.2,<51",
     "mypy-boto3-ce>=1.44,<2",
     "mypy-boto3-cloudwatch>=1.44,<2",
     "mypy-boto3-ec2>=1.43,<2",
@@ -23,7 +24,6 @@ dependencies = [
     "mypy-boto3-secretsmanager>=1.44,<2",
     "mypy-boto3-ssm>=1.44,<2",
     "psutil>=7.2,<8",
-    "pyjwt[crypto]>=2.15,<3",
     "synnax>=0.62,<0.63",
 ]
 

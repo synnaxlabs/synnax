@@ -10,6 +10,7 @@
 """GitHub Actions API access as a GitHub App installation: runner status, runner
 removal, and the two job reads jobs.py builds on."""
 
+import base64
 import json
 import ssl
 import threading
@@ -20,7 +21,8 @@ from collections.abc import Callable
 from datetime import datetime
 
 import certifi
-import jwt
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 from common import BUSY, IDLE, OFFLINE
 
@@ -39,6 +41,27 @@ def send(req: urllib.request.Request) -> dict:
     with urllib.request.urlopen(req, timeout=10, context=SSL_CONTEXT) as resp:
         body = resp.read()
     return json.loads(body) if body else {}
+
+
+def _b64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def sign(claims: dict, pem: str) -> str:
+    """Encodes claims as a JWT signed with RS256: RSASSA-PKCS1-v1_5 and SHA-256.
+
+    :raises TypeError: If pem is not an RSA private key.
+    """
+    key = serialization.load_pem_private_key(pem.encode(), password=None)
+    if not isinstance(key, rsa.RSAPrivateKey):
+        raise TypeError("the GitHub App key is not an RSA private key")
+    header = {"alg": "RS256", "typ": "JWT"}
+    signed = ".".join(
+        _b64url(json.dumps(part, separators=(",", ":")).encode())
+        for part in (header, claims)
+    )
+    signature = key.sign(signed.encode(), padding.PKCS1v15(), hashes.SHA256())
+    return f"{signed}.{_b64url(signature)}"
 
 
 class GitHub:
@@ -87,10 +110,9 @@ class GitHub:
                 return self.token
             # iat sits a minute back and exp under GitHub's 10-minute cap, to allow for
             # clock drift.
-            app = jwt.encode(
+            app = sign(
                 {"iss": self.app_id, "iat": int(now) - 60, "exp": int(now) + 9 * 60},
                 self.key,
-                algorithm="RS256",
             )
             if self.installation is None:
                 url = f"{API}/repos/{REPO}/installation"
