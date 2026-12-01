@@ -84,6 +84,8 @@ func FirstChildOfKind(s *symbol.Symbol, kind symbol.Kind) (*symbol.Symbol, error
 // must not be imported from production packages.
 type StaticResolver []symbol.Symbol
 
+var _ symbol.Resolver = StaticResolver(nil)
+
 // With returns a copy of the resolver with s appended. It does not change r.
 func (r StaticResolver) With(s symbol.Symbol) StaticResolver {
 	return append(slices.Clip(r), s)

@@ -10,6 +10,7 @@
 package segment
 
 import (
+	"io"
 	"os"
 	"path"
 	"sync"
@@ -59,6 +60,8 @@ type Handle struct {
 	// prev and next link the handle in the idle ring of b while it is idle.
 	prev, next *Handle
 }
+
+var _ io.WriterAt = (*Handle)(nil)
 
 // acquire returns the open file of h and counts the caller as a user of it.
 func (h *Handle) acquire() (xfs.File, error) {

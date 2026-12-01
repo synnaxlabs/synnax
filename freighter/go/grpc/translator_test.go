@@ -38,8 +38,10 @@ type (
 )
 
 var (
-	_ grpc.Translator[testutil.Request, *v1.Request]   = requestTranslator{}
-	_ grpc.Translator[testutil.Response, *v1.Response] = responseTranslator{}
+	_ grpc.Translator[testutil.Request, *v1.Request]           = requestTranslator{}
+	_ grpc.Translator[testutil.Response, *v1.Response]         = responseTranslator{}
+	_ grpc.ForwardTranslator[testutil.Request, *v1.Request]    = requestForwardTranslator{}
+	_ grpc.BackwardTranslator[testutil.Response, *v1.Response] = responseBackwardTranslator{}
 )
 
 func (requestForwardTranslator) Forward(

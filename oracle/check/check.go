@@ -25,6 +25,7 @@ package check
 
 import (
 	"context"
+	"encoding"
 	"fmt"
 	"sort"
 
@@ -80,6 +81,8 @@ func (s Severity) String() string {
 	}
 }
 
+var _ encoding.TextMarshaler = Severity(0)
+
 // MarshalText serializes Severity as its lower-case string form so the JSON report is
 // consumable without an out-of-band enum table.
 func (s Severity) MarshalText() ([]byte, error) { return []byte(s.String()), nil }
@@ -108,6 +111,8 @@ func (s Status) String() string {
 		return "unknown"
 	}
 }
+
+var _ encoding.TextMarshaler = Status(0)
 
 // MarshalText serializes Status as its lower-case string form.
 func (s Status) MarshalText() ([]byte, error) { return []byte(s.String()), nil }
