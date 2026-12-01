@@ -41,6 +41,7 @@
 #include "core/pkg/transport/grpc/ni/chassis/chassis.pb.h"
 #include "core/pkg/transport/grpc/ni/device/device.grpc.pb.h"
 #include "core/pkg/transport/grpc/ni/device/device.pb.h"
+#include "core/pkg/transport/grpc/opcua/server/server.grpc.pb.h"
 #include "core/pkg/transport/grpc/rack/rack.grpc.pb.h"
 #include "core/pkg/transport/grpc/rack/rack.pb.h"
 #include "core/pkg/transport/grpc/ranger/ranger.grpc.pb.h"
@@ -243,6 +244,10 @@ Transport::Transport(
         grpc::ethercat_slave::DeleteRequest,
         google::protobuf::Empty,
         grpc::ethercat_slave::EtherCATSlaveDeleteService>>(pool, base_target);
+    this->opcua_server_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        ::api::opcua_server::pb::RetrieveRequest,
+        ::api::opcua_server::pb::RetrieveResponse,
+        grpc::opcua_server::OPCUAServerRetrieveService>>(pool, base_target);
     this->control_retrieve = std::make_shared<freighter::grpc::UnaryClient<
         grpc::control::RetrieveRequest,
         grpc::control::RetrieveResponse,
@@ -275,14 +280,18 @@ Transport::Transport(
         ::api::certificate::pb::RetrieveRequest,
         ::api::certificate::pb::RetrieveResponse,
         grpc::certificate::CertificateRetrieveService>>(pool, base_target);
-    this->certificate_set = std::make_shared<freighter::grpc::UnaryClient<
-        grpc::certificate::SetRequest,
-        grpc::certificate::SetResponse,
-        grpc::certificate::CertificateSetService>>(pool, base_target);
+    this->certificate_create = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::certificate::CreateRequest,
+        grpc::certificate::CreateResponse,
+        grpc::certificate::CertificateCreateService>>(pool, base_target);
     this->certificate_refresh = std::make_shared<freighter::grpc::UnaryClient<
         grpc::certificate::RefreshRequest,
         google::protobuf::Empty,
         grpc::certificate::CertificateRefreshService>>(pool, base_target);
+    this->certificate_dispatch = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::certificate::DispatchRequest,
+        google::protobuf::Empty,
+        grpc::certificate::CertificateDispatchService>>(pool, base_target);
     this->certificate_delete = std::make_shared<freighter::grpc::UnaryClient<
         grpc::certificate::DeleteRequest,
         google::protobuf::Empty,
@@ -358,6 +367,7 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     ethercat_slave_retrieve->use(mw);
     ethercat_slave_dispatch->use(mw);
     ethercat_slave_delete->use(mw);
+    opcua_server_retrieve->use(mw);
     control_retrieve->use(mw);
     status_retrieve->use(mw);
     status_set->use(mw);
@@ -366,8 +376,9 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     secret_retrieve->use(mw);
     secret_resolve->use(mw);
     certificate_retrieve->use(mw);
-    certificate_set->use(mw);
+    certificate_create->use(mw);
     certificate_refresh->use(mw);
+    certificate_dispatch->use(mw);
     certificate_delete->use(mw);
     arc_create->use(mw);
     arc_retrieve->use(mw);

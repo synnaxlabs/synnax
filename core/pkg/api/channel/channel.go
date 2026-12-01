@@ -341,7 +341,7 @@ func translateChannelsForward(
 			Index:       ch.Index(),
 			Virtual:     ch.Virtual,
 			Concurrency: ch.Concurrency,
-			Internal:    builtIn(ch.Key()),
+			BuiltIn:     builtIn(ch.Key()),
 			Expression:  ch.Expression,
 			Operations:  ch.Operations,
 			Group:       ch.Group,
@@ -390,7 +390,7 @@ func (CountLimitedRequest) Named() []resource.ID {
 }
 
 // CountLimited returns how many channels count against the license channel limit (not
-// internal, not virtual).
+// built-in, not virtual).
 func (s *Service) CountLimited(
 	context.Context,
 	bind.Snapshot,
@@ -406,7 +406,7 @@ type DeleteRequest struct {
 
 // Delete deletes the channels that the request names by key, then those it names by
 // name, in two impact deletes with the default of each record that holds them. A name
-// that no channel has deletes nothing. Deleting an internal channel is a validation
+// that no channel has deletes nothing. Deleting a built-in channel is a validation
 // error, and a task that uses a channel refuses the delete.
 func (s *Service) Delete(
 	ctx context.Context,

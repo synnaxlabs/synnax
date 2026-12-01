@@ -32,11 +32,11 @@ export * from "@/platform/device/external";
 export const COMMANDS: Command.Command[] = [
   ...CONNECT_COMMANDS,
   CREATE_RACK_COMMAND,
-  ...HTTP.Device.COMMANDS,
+  ...(FLAGS.typedHTTPServers ? HTTP.Server.COMMANDS : HTTP.Device.COMMANDS),
   ...Kafka.Device.COMMANDS,
   ...Modbus.Device.COMMANDS,
   ...MQTT.Device.COMMANDS,
-  ...OPCUA.Device.COMMANDS,
+  ...(FLAGS.typedOPCUAServers ? OPCUA.Server.COMMANDS : OPCUA.Device.COMMANDS),
   ...Sift.Device.COMMANDS,
   ...(FLAGS.bus
     ? [...Serial.Device.COMMANDS, ...TCP.Device.COMMANDS, ...UDP.Device.COMMANDS]

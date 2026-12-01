@@ -72,7 +72,6 @@ func run(cmd *cobra.Command) error {
 	cmd.SilenceErrors = true
 	ctx := cmd.Context()
 	ins := instrumentation.Configure()
-	defer instrumentation.Cleanup(ctx, ins)
 
 	// sigC holds two signals, so a second signal sent right after the first is kept.
 	sigC := make(chan os.Signal, 2)

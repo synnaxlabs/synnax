@@ -177,7 +177,7 @@ var _ = Describe("Check: a Reserve at each crash point", func() {
 				Expect(st.Close()).To(Succeed())
 				cancel()
 				wg.Wait()
-				Expect(errs.err()).ToNot(HaveOccurred())
+				Expect(errs.err()).To(Succeed())
 				mu.Lock()
 				Expect(len(images)).To(BeNumerically(">", 40))
 				for i, image := range images {

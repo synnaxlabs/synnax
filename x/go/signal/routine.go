@@ -328,7 +328,7 @@ func (r *routine) maybeRecover(panicReason any) error {
 	default:
 		msg := fmt.Sprintf("unknown panic policy %v", r.panicPolicy)
 		r.ctx.L.DPanic(msg)
-		return errors.Newf(msg)
+		return errors.New(msg)
 	}
 }
 
