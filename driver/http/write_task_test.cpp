@@ -172,7 +172,7 @@ testutil::ReceivedRequest send_once(const synnax::icd::ICD &ic) {
     EXPECT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
     WriteTaskConfig cfg;
-    cfg.device = "test-device";
+    cfg.device = x::uuid::create();
     cfg.endpoints = {endpoint("POST", "/api/control", 1, ic)};
     auto [sink, processor] = make_sink(cfg, server.base_url(), ic);
     x::telem::Frame frame;
@@ -186,7 +186,7 @@ testutil::ReceivedRequest send_once(const synnax::icd::ICD &ic) {
 /// @brief config for one POST endpoint at /api/control that sends channel 1.
 WriteTaskConfig single_endpoint_cfg() {
     WriteTaskConfig cfg;
-    cfg.device = "test-device";
+    cfg.device = x::uuid::create();
     cfg.endpoints = {endpoint("POST", "/api/control", 1)};
     return cfg;
 }
@@ -196,7 +196,7 @@ WriteTaskConfig single_endpoint_cfg() {
 TEST(HTTPWriteTask, ParseConfigEmptyEndpoints) {
     synnax::task::Task task;
     task.config = {
-        {"device", "dev-001"},
+        {"device", x::uuid::create().to_string()},
         {"endpoints", x::json::json::array()},
     };
     ASSERT_OCCURRED_AS_P(WriteTaskConfig::parse(task), x::errors::VALIDATION);
@@ -206,7 +206,7 @@ TEST(HTTPWriteTask, ParseConfigEmptyEndpoints) {
 TEST(HTTPWriteTask, ParseConfigAllEndpointsDisabled) {
     synnax::task::Task task;
     task.config = {
-        {"device", "dev-001"},
+        {"device", x::uuid::create().to_string()},
         {"endpoints",
          {{
              {"disabled", true},
@@ -221,7 +221,7 @@ TEST(HTTPWriteTask, ParseConfigAllEndpointsDisabled) {
 TEST(HTTPWriteTask, ParseConfigHeaderMissingNameErrors) {
     synnax::task::Task task;
     task.config = {
-        {"device", "dev-001"},
+        {"device", x::uuid::create().to_string()},
         {"endpoints",
          {{
              {"method", "POST"},
@@ -238,7 +238,7 @@ TEST(HTTPWriteTask, ParseConfigHeaderMissingNameErrors) {
 TEST(HTTPWriteTask, ParseConfigDuplicateHeaderErrors) {
     synnax::task::Task task;
     task.config = {
-        {"device", "dev-001"},
+        {"device", x::uuid::create().to_string()},
         {"endpoints",
          {{
              {"method", "POST"},
@@ -260,7 +260,7 @@ TEST(HTTPWriteTask, ParseConfigDuplicateHeaderErrors) {
 TEST(HTTPWriteTask, ParseConfigHeaderMissingValueErrors) {
     synnax::task::Task task;
     task.config = {
-        {"device", "dev-001"},
+        {"device", x::uuid::create().to_string()},
         {"endpoints",
          {{
              {"method", "POST"},
@@ -280,7 +280,7 @@ TEST(HTTPWriteTask, ParseConfigHeaderMissingValueErrors) {
 TEST(HTTPWriteTask, ParseConfigQueryParamMissingParameterErrors) {
     synnax::task::Task task;
     task.config = {
-        {"device", "dev-001"},
+        {"device", x::uuid::create().to_string()},
         {"endpoints",
          {{
              {"method", "POST"},
@@ -298,7 +298,7 @@ TEST(HTTPWriteTask, ParseConfigQueryParamMissingParameterErrors) {
 TEST(HTTPWriteTask, ParseConfigQueryParamMissingValueDefaultsEmpty) {
     synnax::task::Task task;
     task.config = {
-        {"device", "dev-001"},
+        {"device", x::uuid::create().to_string()},
         {"endpoints",
          {{
              {"method", "POST"},
@@ -316,7 +316,7 @@ TEST(HTTPWriteTask, ParseConfigQueryParamMissingValueDefaultsEmpty) {
 TEST(HTTPWriteTask, ParseConfigDuplicateQueryParamErrors) {
     synnax::task::Task task;
     task.config = {
-        {"device", "dev-001"},
+        {"device", x::uuid::create().to_string()},
         {"endpoints",
          {{
              {"method", "POST"},
@@ -349,7 +349,7 @@ TEST(HTTPWriteTask, POSTNumericValue) {
     x::defer::defer stop_server([&server] { server.stop(); });
 
     WriteTaskConfig cfg;
-    cfg.device = "test-device";
+    cfg.device = x::uuid::create();
     cfg.auto_start = false;
 
     auto ep = endpoint("POST", "/api/control", 1);
@@ -416,7 +416,7 @@ TEST(HTTPWriteTask, Error4xxResponse) {
     x::defer::defer stop_server([&server] { server.stop(); });
 
     WriteTaskConfig cfg;
-    cfg.device = "test-device";
+    cfg.device = x::uuid::create();
     cfg.auto_start = false;
 
     auto ep = endpoint("POST", "/api/control", 1);
@@ -453,7 +453,7 @@ TEST(HTTPWriteTask, Error5xxResponse) {
     x::defer::defer stop_server([&server] { server.stop(); });
 
     WriteTaskConfig cfg;
-    cfg.device = "test-device";
+    cfg.device = x::uuid::create();
     cfg.auto_start = false;
 
     auto ep = endpoint("POST", "/api/control", 1);
@@ -493,7 +493,7 @@ TEST(HTTPWriteTask, MultipleEndpointsFireIndependently) {
     x::defer::defer stop_server([&server] { server.stop(); });
 
     WriteTaskConfig cfg;
-    cfg.device = "test-device";
+    cfg.device = x::uuid::create();
     cfg.auto_start = false;
 
     auto ep1 = endpoint("POST", "/api/temp", 1);
@@ -549,7 +549,7 @@ TEST(HTTPWriteTask, ParallelMultipleEndpoints) {
     x::defer::defer stop_server([&server] { server.stop(); });
 
     WriteTaskConfig cfg;
-    cfg.device = "test-device";
+    cfg.device = x::uuid::create();
     cfg.auto_start = false;
 
     auto ep1 = endpoint("POST", "/api/temp", 1);
@@ -620,7 +620,7 @@ TEST(HTTPWriteTask, ParallelBatchPartialFailure) {
     x::defer::defer stop_server([&server] { server.stop(); });
 
     WriteTaskConfig cfg;
-    cfg.device = "test-device";
+    cfg.device = x::uuid::create();
     cfg.auto_start = false;
 
     auto ep1 = endpoint("POST", "/api/good", 1);
@@ -670,7 +670,7 @@ TEST(HTTPWriteTask, ParallelBatchAllFailures) {
     x::defer::defer stop_server([&server] { server.stop(); });
 
     WriteTaskConfig cfg;
-    cfg.device = "test-device";
+    cfg.device = x::uuid::create();
     cfg.auto_start = false;
 
     auto ep1 = endpoint("POST", "/api/client-err", 1);
@@ -714,7 +714,7 @@ TEST(HTTPWriteTask, OneRequestPerSampleInOrder) {
     x::defer::defer stop_server([&server] { server.stop(); });
 
     WriteTaskConfig cfg;
-    cfg.device = "test-device";
+    cfg.device = x::uuid::create();
     cfg.auto_start = false;
 
     auto ep = endpoint("POST", "/api/control", 1);
@@ -762,7 +762,7 @@ TEST(HTTPWriteTask, SequentialSends) {
     x::defer::defer stop_server([&server] { server.stop(); });
 
     WriteTaskConfig cfg;
-    cfg.device = "test-device";
+    cfg.device = x::uuid::create();
     cfg.auto_start = false;
 
     auto ep = endpoint("POST", "/api/control", 1);
@@ -804,7 +804,7 @@ TEST(HTTPWriteTask, RecoverFromError) {
     x::defer::defer stop_server([&server] { server.stop(); });
 
     WriteTaskConfig cfg;
-    cfg.device = "test-device";
+    cfg.device = x::uuid::create();
     cfg.auto_start = false;
 
     auto ep = endpoint("POST", "/api/control", 1);
@@ -984,7 +984,7 @@ TEST(HTTPWriteTask, DisabledEndpointSkipped) {
     x::defer::defer stop_server([&server] { server.stop(); });
 
     WriteTaskConfig cfg;
-    cfg.device = "test-device";
+    cfg.device = x::uuid::create();
     cfg.auto_start = false;
 
     auto ep1 = endpoint("POST", "/api/active", 1);
@@ -1026,7 +1026,7 @@ TEST(HTTPWriteTask, EndpointHeaders) {
     x::defer::defer stop_server([&server] { server.stop(); });
 
     WriteTaskConfig cfg;
-    cfg.device = "test-device";
+    cfg.device = x::uuid::create();
     cfg.auto_start = false;
 
     auto ep = endpoint("POST", "/api/control", 1);
@@ -1064,7 +1064,7 @@ TEST(HTTPWriteTask, EndpointQueryParams) {
     x::defer::defer stop_server([&server] { server.stop(); });
 
     WriteTaskConfig cfg;
-    cfg.device = "test-device";
+    cfg.device = x::uuid::create();
     cfg.auto_start = false;
 
     auto ep = endpoint("POST", "/api/control", 1);
@@ -1116,7 +1116,7 @@ TEST(HTTPWriteTask, FailingEndpointDropsItsLaterCommands) {
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
     WriteTaskConfig cfg;
-    cfg.device = "test-device";
+    cfg.device = x::uuid::create();
     cfg.endpoints = {
         endpoint("POST", "/api/good", 1),
         endpoint("POST", "/api/bad", 2),
@@ -1178,7 +1178,7 @@ TEST(HTTPWriteTask, TemporaryFailuresSendOnce) {
     x::defer::defer stop_server([&server] { server.stop(); });
 
     WriteTaskConfig cfg;
-    cfg.device = "test-device";
+    cfg.device = x::uuid::create();
     cfg.auto_start = false;
 
     auto ep1 = endpoint("POST", "/api/a", 1);
@@ -1225,7 +1225,7 @@ TEST(HTTPWriteTask, ClientErrorStopsTaskAfterOtherEndpoints) {
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
     WriteTaskConfig cfg;
-    cfg.device = "test-device";
+    cfg.device = x::uuid::create();
     cfg.endpoints = {
         endpoint("POST", "/api/rejected", 1),
         endpoint("POST", "/api/good", 2),
@@ -1307,7 +1307,7 @@ TEST(HTTPWriteTask, AllCriticalNoRetry) {
     x::defer::defer stop_server([&server] { server.stop(); });
 
     WriteTaskConfig cfg;
-    cfg.device = "test-device";
+    cfg.device = x::uuid::create();
     cfg.auto_start = false;
 
     auto ep1 = endpoint("POST", "/api/a", 1);
@@ -1441,7 +1441,7 @@ TEST(HTTPWriteTask, BuildWritersRejectsEndpointWithNoMessage) {
 TEST(HTTPWriteTask, ConfigureRejectsEndpointWithNoMessage) {
     synnax::task::Task task;
     task.config = {
-        {"device", "dev-001"},
+        {"device", x::uuid::create().to_string()},
         {"endpoints", {{{"method", "PUT"}, {"path", "/api/setpoint"}}}},
     };
     const auto ctx = std::make_shared<task::MockContext>(
