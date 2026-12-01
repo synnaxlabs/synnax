@@ -441,6 +441,47 @@ var _ = Describe("Cutover", func() {
 			Expect(v.DataType).To(Equal(telem.NumericDataTypeUint16))
 		})
 
+		It("Should give an untyped write key the data type of its task channel",
+			func(ctx SpecContext) {
+				write := modbus.WriteConfig{Channels: []modbus.WriteChannel{{
+					Variant: modbus.HoldingRegisterWriteChannel{
+						BaseWriteChannel: modbus.BaseWriteChannel{Key: "a", Address: 2},
+						RegisterValue: modbus.RegisterValue{
+							DataType:     telem.Float32T,
+							BytesSwapped: new(true),
+						},
+					},
+				}}}
+				s := bind(ctx,
+					nil,
+					map[string]any{"holding-register-output-2": valve.Key()},
+					write,
+				)
+				w := variant[server.HoldingRegisterWriteLocation](
+					s.Writes[0].Location.Variant,
+				)
+				v := variant[server.WholeWriteValue](w.Value.Variant)
+				Expect(v.DataType).To(Equal(telem.NumericDataTypeFloat32))
+				Expect(v.BytesSwapped).To(Equal(new(true)))
+			},
+		)
+
+		It("Should give an untyped read key the data type of its task channel",
+			func(ctx SpecContext) {
+				s := bind(ctx,
+					map[string]any{"register-input-4": temp.Key()},
+					nil,
+					readCfg(modbus.InputRegisterReadChannel{
+						BaseReadChannel: base(4),
+						DataType:        telem.Uint16T,
+					}),
+				)
+				r := variant[server.InputRegisterLocation](s.Reads[0].Location.Variant)
+				v := variant[server.WholeValue](r.Value.Variant)
+				Expect(v.DataType).To(Equal(telem.NumericDataTypeUint16))
+			},
+		)
+
 		It("Should prefer the key with a data type for one location", func(
 			ctx SpecContext,
 		) {

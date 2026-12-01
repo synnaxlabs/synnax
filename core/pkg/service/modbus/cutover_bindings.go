@@ -364,7 +364,10 @@ func (m move) slot(
 			continue
 		}
 		if !b.typed {
-			b.loc.dataType = telem.NumericDataType(ch.DataType)
+			b.loc.dataType = m.taskDataType(d.Key, b.loc)
+			if b.loc.dataType == "" {
+				b.loc.dataType = telem.NumericDataType(ch.DataType)
+			}
 			if !b.loc.dataType.IsValid() {
 				m.drop(d, b, "the channel does not hold numbers")
 				continue
@@ -427,6 +430,33 @@ func (m move) apply(
 		m.drop(d, b, reason)
 	}
 	return nil
+}
+
+// taskDataType returns the data type that the task channels at the table and address
+// of loc give it, enabled ones first. It returns "" when none do or they disagree.
+func (m move) taskDataType(dev device.Key, loc location) telem.NumericDataType {
+	enabled := set.Set[telem.NumericDataType]{}
+	disabled := set.Set[telem.NumericDataType]{}
+	for l, s := range m.overrides[dev] {
+		at := l
+		at.dataType = loc.dataType
+		if at != loc {
+			continue
+		}
+		if len(s.enabled) > 0 {
+			enabled.Add(l.dataType)
+		} else {
+			disabled.Add(l.dataType)
+		}
+	}
+	types := enabled
+	if len(types) == 0 {
+		types = disabled
+	}
+	if len(types) != 1 {
+		return ""
+	}
+	return slices.Collect(maps.Keys(types))[0]
 }
 
 // rank orders the keys that name one slot. A key whose value an enabled task channel
