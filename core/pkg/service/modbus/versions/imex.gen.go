@@ -18,13 +18,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v3"
+	"github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v4"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 )
 
 // Latest is the portable schema version stamped on exported bodies of every type in
 // this package and the highest version import accepts. It equals the current schema
 // version.
-const Latest = v3.Version
+const Latest = v4.Version
 
 // ReadConfigLadder decodes ReadConfig bodies stamped at any exported version and
 // migrates them to the current shape.
@@ -53,7 +54,11 @@ func decodeReadConfig(
 		if err != nil {
 			return ReadConfig{}, err
 		}
-		return t3, nil
+		t4, err := v4.MigrateReadConfig(ctx, t3)
+		if err != nil {
+			return ReadConfig{}, err
+		}
+		return t4, nil
 	case v2.Version:
 		t2, err := imex.DecodeBlob[v2.ReadConfig](data, "modbus.ReadConfig", version)
 		if err != nil {
@@ -63,8 +68,22 @@ func decodeReadConfig(
 		if err != nil {
 			return ReadConfig{}, err
 		}
-		return t3, nil
+		t4, err := v4.MigrateReadConfig(ctx, t3)
+		if err != nil {
+			return ReadConfig{}, err
+		}
+		return t4, nil
 	case v3.Version:
+		t3, err := imex.DecodeBlob[v3.ReadConfig](data, "modbus.ReadConfig", version)
+		if err != nil {
+			return ReadConfig{}, err
+		}
+		t4, err := v4.MigrateReadConfig(ctx, t3)
+		if err != nil {
+			return ReadConfig{}, err
+		}
+		return t4, nil
+	case v4.Version:
 		return imex.DecodeBlob[ReadConfig](data, "modbus.ReadConfig", version)
 	}
 	return ReadConfig{}, imex.NewErrUnsupportedVersion("modbus.ReadConfig", version, Latest)
@@ -97,7 +116,11 @@ func decodeWriteConfig(
 		if err != nil {
 			return WriteConfig{}, err
 		}
-		return t3, nil
+		t4, err := v4.MigrateWriteConfig(ctx, t3)
+		if err != nil {
+			return WriteConfig{}, err
+		}
+		return t4, nil
 	case v2.Version:
 		t2, err := imex.DecodeBlob[v2.WriteConfig](data, "modbus.WriteConfig", version)
 		if err != nil {
@@ -107,8 +130,22 @@ func decodeWriteConfig(
 		if err != nil {
 			return WriteConfig{}, err
 		}
-		return t3, nil
+		t4, err := v4.MigrateWriteConfig(ctx, t3)
+		if err != nil {
+			return WriteConfig{}, err
+		}
+		return t4, nil
 	case v3.Version:
+		t3, err := imex.DecodeBlob[v3.WriteConfig](data, "modbus.WriteConfig", version)
+		if err != nil {
+			return WriteConfig{}, err
+		}
+		t4, err := v4.MigrateWriteConfig(ctx, t3)
+		if err != nil {
+			return WriteConfig{}, err
+		}
+		return t4, nil
+	case v4.Version:
 		return imex.DecodeBlob[WriteConfig](data, "modbus.WriteConfig", version)
 	}
 	return WriteConfig{}, imex.NewErrUnsupportedVersion("modbus.WriteConfig", version, Latest)
@@ -141,6 +178,12 @@ func decodeScanConfig(
 		}
 		return t2, nil
 	case v3.Version:
+		t3, err := imex.DecodeBlob[v3.ScanConfig](data, "modbus.ScanConfig", version)
+		if err != nil {
+			return ScanConfig{}, err
+		}
+		return t3, nil
+	case v4.Version:
 		return imex.DecodeBlob[ScanConfig](data, "modbus.ScanConfig", version)
 	}
 	return ScanConfig{}, imex.NewErrUnsupportedVersion("modbus.ScanConfig", version, Latest)

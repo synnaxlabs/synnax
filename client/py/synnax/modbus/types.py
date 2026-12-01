@@ -15,6 +15,7 @@ from pydantic import JsonValue
 
 from synnax import device, rack as rack_, task
 from synnax.exceptions import PathError, ValidationError
+from synnax.modbus import server
 from synnax.modbus.types_gen import (
     ReadChannel,
     ReadConfig,
@@ -61,7 +62,7 @@ class ReadTask(
     Synnax cluster. For detailed information on configuring and operating a Modbus read
     task, see https://docs.synnaxlabs.com/reference/hardware/modbus/read-task
 
-    :param device: The key of the Synnax Modbus device to read from.
+    :param device: The key of the Modbus server to read from.
     :param name: A human-readable name for the task.
     :param sample_rate: The rate at which to sample data from the Modbus device.
     :param stream_rate: The rate at which acquired data will be streamed to the Synnax
@@ -83,7 +84,7 @@ class ReadTask(
         self,
         internal: task.Task | None = None,
         *,
-        device: device.Key = "",
+        device: server.Key | None = None,
         name: str = "",
         sample_rate: CrudeRate = 10,
         stream_rate: CrudeRate = 5,
@@ -116,7 +117,7 @@ class ReadTask(
         "{type}-{address}-{bit}" for register bit channels, with underscores replaced
         by hyphens.
         """
-        dev = device_client.retrieve(key=self.config.device)
+        dev = device_client.retrieve(key=str(self.config.device))
         props = dict(dev.properties)
         if "read" not in props:
             props["read"] = {"index": 0, "channels": {}}
@@ -145,7 +146,7 @@ class WriteTask(
     information on configuring and operating a Modbus write task, see
     https://docs.synnaxlabs.com/reference/hardware/modbus/write-task
 
-    :param device: The key of the Synnax Modbus device to write to.
+    :param device: The key of the Modbus server to write to.
     :param name: A human-readable name for the task.
     :param auto_start: Whether to start the task automatically when it is created.
     :param channels: The output channels to write to (WriteChannel variants:
@@ -160,7 +161,7 @@ class WriteTask(
         self,
         internal: task.Task | None = None,
         *,
-        device: device.Key = "",
+        device: server.Key | None = None,
         name: str = "",
         auto_start: bool = False,
         channels: Sequence[WriteChannel] | None = None,
@@ -186,7 +187,7 @@ class WriteTask(
         "{type}-{address}-{bit}" for register bits, with underscores replaced by
         hyphens.
         """
-        dev = device_client.retrieve(key=self.config.device)
+        dev = device_client.retrieve(key=str(self.config.device))
         props = dict(dev.properties)
         channels = device.ensure_object(props, "write", "channels")
         for ch in self.config.channels:

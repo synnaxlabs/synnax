@@ -42,6 +42,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
+	modbusserver "github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	"github.com/synnaxlabs/synnax/pkg/service/ni"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
@@ -55,6 +56,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -173,6 +175,10 @@ var legacyReimportErrors = map[string]string{
 	"ni_counter_read":    `unmarshal JSON string into Go float64 within "/meas_time"`,
 	"ni_counter_read_py": `unmarshal JSON string into Go float64 within "/meas_time"`,
 }
+
+// legacyRekeyed holds the task types whose import keys each device by its typed key.
+// An unversioned copy of an imported config would key the typed key again.
+var legacyRekeyed = set.New("modbus_read", "modbus_write")
 
 // legacyVariantDiscarded lists the keys a rewrite drops on purpose from one union
 // variant, keyed by the variant's type tag. It scopes a drop that legacyDiscarded
@@ -443,7 +449,7 @@ func createFixtureTargets(
 	db *gorp.DB,
 	channels *channel.Service,
 	targets *tasktestutil.Targets,
-) map[float64]float64 {
+) (map[float64]float64, set.Set[device.Key]) {
 	GinkgoHelper()
 	var (
 		fixtureChannels = make(set.Set[float64])
@@ -534,7 +540,7 @@ func createFixtureTargets(
 	for st := range statuses {
 		Expect(targets.CreateStatus(ctx, st)).To(Succeed())
 	}
-	return keys
+	return keys, devices
 }
 
 var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
@@ -606,7 +612,8 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			HostKey: node.Identity.HostKey,
 			Status:  statusSvc,
 		}))
-		toCreated = createFixtureTargets(
+		var devices set.Set[device.Key]
+		toCreated, devices = createFixtureTargets(
 			ctx,
 			db,
 			channelSvc,
@@ -630,6 +637,34 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			ImEx:        imex.NewService(),
 			Enumeration: enumerationSvc,
 		}))
+		modbusSvc := MustOpen(modbus.OpenService(ctx, modbus.ServiceConfig{
+			DB:     db,
+			Status: statusSvc,
+		}))
+		// Modbus configs key each server by its typed key, so the Modbus fixtures need
+		// the servers that the device cutover makes.
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := modbusSvc.Servers.NewWriter(tx)
+			for d := range devices {
+				srv := modbusserver.Server{
+					Key:  device.TypedKey(d),
+					Rack: rackSvc.EmbeddedKey,
+					Name: d,
+					Connection: modbusserver.Connection{
+						Variant: modbusserver.TCPConnection{
+							Timeout: telem.Second,
+							Address: net.Address{Host: "localhost"},
+							UnitID:  1,
+						},
+					},
+				}
+				srv.RequestPolicy.SetDefaults()
+				if err := w.Create(ctx, &srv); err != nil {
+					return err
+				}
+			}
+			return nil
+		})).To(Succeed())
 		stores := slices.Concat(
 			MustOpen(arctask.OpenService(ctx, arctask.ServiceConfig{DB: db})).Stores(),
 			MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
@@ -660,10 +695,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 				Status: statusSvc,
 				Device: deviceSvc,
 			})).Stores(),
-			MustOpen(modbus.OpenService(ctx, modbus.ServiceConfig{
-				DB:     db,
-				Status: statusSvc,
-			})).Stores(),
+			modbusSvc.Stores(),
 			MustOpen(ni.OpenService(ctx, ni.ServiceConfig{
 				DB:     db,
 				Status: statusSvc,
@@ -921,7 +953,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 					To(MatchError(ContainSubstring(reimportErr)))
 			}
 			_, moved := legacySecrets[env.Type]
-			if unreadable || moved || icds {
+			if unreadable || moved || icds || legacyRekeyed.Contains(env.Type) {
 				Expect(
 					MustSucceed(
 						store.Decode(ctx, store.Version(), imported.Config),

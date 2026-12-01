@@ -154,6 +154,7 @@ const Form: FC = () => {
 };
 
 const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, config) => {
+  if (config.device == null) throw new Error("Select a server for the task");
   const dev = await client.devices.retrieve({
     key: config.device,
     schemas: Device.SCHEMAS,

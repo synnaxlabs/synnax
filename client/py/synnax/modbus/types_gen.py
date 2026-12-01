@@ -16,7 +16,8 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
-from synnax import channel as channel_, device as device_, task
+from synnax import channel as channel_, task
+from synnax.modbus import server
 from x import telem
 
 
@@ -200,13 +201,15 @@ ReadChannel = Annotated[
 ]
 
 
-class WriteConfig(task.WriteConfig):
+class WriteConfig(task.PersistConfig):
     """Configures a Modbus write task.
 
     Attributes:
+        device: Is the key of the Modbus server the task writes to, if any.
         channels: Are the channels the task drives.
     """
 
+    device: server.Key | None = None
     channels: list[WriteChannel] = Field(default_factory=list)
 
     @_override
@@ -218,11 +221,11 @@ class ReadConfig(task.ReadConfig):
     """Configures a Modbus read task.
 
     Attributes:
-        device: Is the key of the device the task acquires from.
+        device: Is the key of the Modbus server the task reads from, if any.
         channels: Are the channels the task acquires.
     """
 
-    device: device_.Key = ""
+    device: server.Key | None = None
     channels: list[ReadChannel] = Field(default_factory=list)
 
     @_override

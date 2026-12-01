@@ -32,7 +32,7 @@ class TestModbusReadTask:
             {
                 "name": "basic_holding_register",
                 "data": {
-                    "device": "modbus-device-key",
+                    "device": "4f1c2a9e-8d3b-4c6a-9e2f-1b7d5a3c8e04",
                     "sample_rate": 10,
                     "stream_rate": 5,
                     "data_saving_disabled": True,
@@ -54,7 +54,7 @@ class TestModbusReadTask:
             {
                 "name": "input_register",
                 "data": {
-                    "device": "modbus-device-key",
+                    "device": "4f1c2a9e-8d3b-4c6a-9e2f-1b7d5a3c8e04",
                     "sample_rate": 100,
                     "stream_rate": 50,
                     "data_saving_disabled": False,
@@ -76,7 +76,7 @@ class TestModbusReadTask:
             {
                 "name": "coil_input",
                 "data": {
-                    "device": "modbus-device-key",
+                    "device": "4f1c2a9e-8d3b-4c6a-9e2f-1b7d5a3c8e04",
                     "sample_rate": 20,
                     "stream_rate": 10,
                     "data_saving_disabled": False,
@@ -95,7 +95,7 @@ class TestModbusReadTask:
             {
                 "name": "discrete_input",
                 "data": {
-                    "device": "modbus-device-key",
+                    "device": "4f1c2a9e-8d3b-4c6a-9e2f-1b7d5a3c8e04",
                     "sample_rate": 50,
                     "stream_rate": 25,
                     "data_saving_disabled": True,
@@ -114,7 +114,7 @@ class TestModbusReadTask:
             {
                 "name": "mixed_channels",
                 "data": {
-                    "device": "modbus-device-key",
+                    "device": "4f1c2a9e-8d3b-4c6a-9e2f-1b7d5a3c8e04",
                     "sample_rate": 100,
                     "stream_rate": 50,
                     "data_saving_disabled": False,
@@ -166,7 +166,7 @@ class TestModbusReadTask:
 
     def test_read_config_defaults(self) -> None:
         """Test that ReadConfig applies the shared task config defaults."""
-        config = sy.modbus.ReadConfig(device="test-device")
+        config = sy.modbus.ReadConfig(device="9b2e4c71-3a5d-4f8e-b6c2-7d1a0e9f3b25")
         assert config.sample_rate == sy.Rate(10)
         assert config.stream_rate == sy.Rate(5)
         assert config.data_saving_disabled is False
@@ -177,7 +177,7 @@ class TestModbusReadTask:
         """Test that the ReadTask assigns keys to channels missing one."""
         task = sy.modbus.ReadTask(
             name="test",
-            device="test-device",
+            device="9b2e4c71-3a5d-4f8e-b6c2-7d1a0e9f3b25",
             channels=[
                 sy.modbus.HoldingRegisterReadChannel(
                     type="holding_register",
@@ -265,7 +265,7 @@ class TestModbusReadTask:
         """
         task = sy.modbus.ReadTask(
             name="test-payload-serialization",
-            device="some-device-key",
+            device="c7a3e5f1-2b4d-4e6a-8c9f-0d1e2f3a4b56",
             sample_rate=50,
             stream_rate=10,
             data_saving_disabled=False,
@@ -288,7 +288,7 @@ class TestModbusReadTask:
         assert isinstance(payload.config, dict)
         assert payload.config["sample_rate"] == 50
         assert payload.config["stream_rate"] == 10
-        assert payload.config["device"] == "some-device-key"
+        assert payload.config["device"] == "c7a3e5f1-2b4d-4e6a-8c9f-0d1e2f3a4b56"
         assert payload.config["data_saving_disabled"] is False
         assert payload.config["auto_start"] is False
         channels = arr(payload.config, "channels")
@@ -302,7 +302,7 @@ class TestModbusReadTask:
         """Test that ReadTask can be created and retrieved from the database."""
         task = sy.modbus.ReadTask(
             name="test-modbus-read-task",
-            device="some-device-key",
+            device="c7a3e5f1-2b4d-4e6a-8c9f-0d1e2f3a4b56",
             sample_rate=10,
             stream_rate=5,
             data_saving_disabled=True,
@@ -343,7 +343,7 @@ class TestModbusWriteTask:
             {
                 "name": "basic_coil_output",
                 "data": {
-                    "device": "modbus-device-key",
+                    "device": "4f1c2a9e-8d3b-4c6a-9e2f-1b7d5a3c8e04",
                     "auto_start": True,
                     "channels": [
                         {
@@ -359,7 +359,7 @@ class TestModbusWriteTask:
             {
                 "name": "holding_register_output",
                 "data": {
-                    "device": "modbus-device-key",
+                    "device": "4f1c2a9e-8d3b-4c6a-9e2f-1b7d5a3c8e04",
                     "auto_start": False,
                     "channels": [
                         {
@@ -378,7 +378,7 @@ class TestModbusWriteTask:
             {
                 "name": "mixed_outputs",
                 "data": {
-                    "device": "modbus-device-key",
+                    "device": "4f1c2a9e-8d3b-4c6a-9e2f-1b7d5a3c8e04",
                     "auto_start": True,
                     "channels": [
                         {
@@ -428,7 +428,7 @@ class TestModbusWriteTask:
     def test_write_task_disabled_channels(self) -> None:
         """Test that disabled channels are handled correctly."""
         config = sy.modbus.WriteConfig(
-            device="test-device",
+            device="9b2e4c71-3a5d-4f8e-b6c2-7d1a0e9f3b25",
             auto_start=False,
             channels=[
                 sy.modbus.CoilWriteChannel(
@@ -455,7 +455,7 @@ class TestModbusWriteTask:
         """Test that the WriteTask assigns keys to channels missing one."""
         task = sy.modbus.WriteTask(
             name="test",
-            device="test-device",
+            device="9b2e4c71-3a5d-4f8e-b6c2-7d1a0e9f3b25",
             channels=[
                 sy.modbus.CoilWriteChannel(
                     type="coil",
@@ -476,7 +476,7 @@ class TestModbusWriteTask:
         """
         task = sy.modbus.WriteTask(
             name="test-payload-serialization",
-            device="some-device-key",
+            device="c7a3e5f1-2b4d-4e6a-8c9f-0d1e2f3a4b56",
             auto_start=False,
             channels=[
                 sy.modbus.CoilWriteChannel(
@@ -493,7 +493,7 @@ class TestModbusWriteTask:
         # Verify the config is properly serialized in the payload
         assert payload.config is not None
         assert isinstance(payload.config, dict)
-        assert payload.config["device"] == "some-device-key"
+        assert payload.config["device"] == "c7a3e5f1-2b4d-4e6a-8c9f-0d1e2f3a4b56"
         assert payload.config["auto_start"] is False
         channels = arr(payload.config, "channels")
         assert len(channels) == 1
@@ -505,7 +505,7 @@ class TestModbusWriteTask:
         """Test that WriteTask can be created and retrieved from the database."""
         task = sy.modbus.WriteTask(
             name="test-modbus-write-task",
-            device="some-device-key",
+            device="c7a3e5f1-2b4d-4e6a-8c9f-0d1e2f3a4b56",
             auto_start=False,
             channels=[
                 sy.modbus.CoilWriteChannel(
@@ -538,7 +538,7 @@ class TestModbusWriteTask:
         """Test that task can be serialized and deserialized correctly."""
         original_task = sy.modbus.WriteTask(
             name="test-round-trip",
-            device="some-device-key",
+            device="c7a3e5f1-2b4d-4e6a-8c9f-0d1e2f3a4b56",
             auto_start=False,
             channels=[
                 sy.modbus.CoilWriteChannel(
@@ -598,7 +598,7 @@ class TestModbusWriteTask:
         applies, while an explicit False survives as an override."""
         task = sy.modbus.WriteTask(
             name="test-swap-inherit",
-            device="some-device-key",
+            device="c7a3e5f1-2b4d-4e6a-8c9f-0d1e2f3a4b56",
             channels=[
                 sy.modbus.HoldingRegisterWriteChannel(
                     key="inherit",
