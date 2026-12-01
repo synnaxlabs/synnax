@@ -9,7 +9,7 @@
 
 import "@/feature/kafka/task/Task.css";
 
-import { channel, DisconnectedError, icd, kafka } from "@synnaxlabs/client";
+import { type batch, channel, DisconnectedError, icd, kafka } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -21,7 +21,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
-import { deep, payload, unique } from "@synnaxlabs/x";
+import { deep, payload, unique, uuid } from "@synnaxlabs/x";
 import {
   type Dispatch,
   type FC,
@@ -572,18 +572,40 @@ const Records: FC<RecordsProps> = ({
   };
 
   /**
-   * Makes an ICD named after the device for the new messages of additions that read no
-   * ICD, when no record reads one.
+   * Saves the add in one batch: its new enumerations, a new ICD named after the device
+   * for the new messages that no ICD takes, and the additions to each ICD of holders.
+   * @param holders - ICDs that no form opens.
    * @returns the key of the new ICD, or undefined when the add needs none.
    */
-  const createIcd = async (
-    additions: Map<string, Addition[]>,
+  const savePlan = async (
+    { enumerations, additions }: Plan,
+    holders: icd.ICD[],
   ): Promise<icd.Key | undefined> => {
     if (client == null) throw new DisconnectedError();
-    const homeless = [...additions.values()].flat().filter(({ icd: k }) => k == null);
-    if (homeless.length === 0 || ICD.mostRead(records) != null) return undefined;
-    const messages = homeless.map(({ message }) => message);
-    return (await client.icds.create({ name: device.name, messages })).key;
+    const all = [...additions.values()].flat();
+    const homeless = all.filter(({ icd: k }) => k == null);
+    const created =
+      homeless.length === 0 || ICD.mostRead(records) != null
+        ? undefined
+        : uuid.create();
+    const requests: batch.Request[] = [];
+    if (enumerations.length > 0)
+      requests.push(client.enumerations.createRequest(enumerations));
+    if (created != null) {
+      const messages = homeless.map(({ message }) => message);
+      requests.push(
+        client.icds.createRequest({ key: created, name: device.name, messages }),
+      );
+    }
+    for (const holder of holders) {
+      const added = all.filter(({ icd: k }) => k === holder.key);
+      if (added.length === 0) continue;
+      const actions: icd.Action[] = [];
+      writeAdditions(ICD.actionInserter(actions), holder.messages, added);
+      requests.push(client.icds.dispatchRequest(holder.key, actions));
+    }
+    if (requests.length > 0) await client.batch.send(requests);
+    return created;
   };
 
   /**
@@ -591,7 +613,7 @@ const Records: FC<RecordsProps> = ({
    * records read, else in created. Then it adds the records that read them to their
    * topics.
    * @param additions - The additions of each topic, by topic name.
-   * @param created - The ICD that createIcd made for the additions, if any.
+   * @param created - The ICD that savePlan made for the additions, if any.
    */
   const addRecords = (
     additions: Map<string, Addition[]>,
@@ -641,26 +663,6 @@ const Records: FC<RecordsProps> = ({
       formats.get(icdKey)?.value().messages ?? holderOf(holders, icdKey).messages;
 
   const messagesOf = messagesIn(NO_HOLDERS);
-
-  /**
-   * Puts the additions in each ICD of holders, through one dispatch per ICD.
-   * @param holders - ICDs that no form opens.
-   */
-  const dispatchAdditions = async (
-    additions: Map<string, Addition[]>,
-    holders: icd.ICD[],
-  ) => {
-    if (client == null) throw new DisconnectedError();
-    for (const holder of holders) {
-      const added = [...additions.values()]
-        .flat()
-        .filter(({ icd: k }) => k === holder.key);
-      if (added.length === 0) continue;
-      const actions: icd.Action[] = [];
-      writeAdditions(ICD.actionInserter(actions), holder.messages, added);
-      await client.icds.dispatch(holder.key, actions);
-    }
-  };
 
   /**
    * Puts new fields in held messages, and messages for new kinds in the ICDs of
@@ -722,6 +724,10 @@ const Records: FC<RecordsProps> = ({
       messagesOf: messagesIn(holders),
       home: ICD.mostRead(records),
       nameOf: topicMessageName,
+      icdName: (key) =>
+        key == null
+          ? device.name
+          : (formats.get(key)?.value().name ?? holderOf(holders, key).name),
     });
 
   /** Adds the fields that the user picks from topics, and any empty record. */
@@ -745,10 +751,9 @@ const Records: FC<RecordsProps> = ({
         `The default of ${problem.pointer} in ${problem.topic} is invalid: ${problem.message}`,
       );
     const { extensions, kinds, additions } = planned;
-    // The dispatches are the last steps that can fail, so a failed add leaves each
-    // found ICD as it was.
-    const created = await createIcd(additions);
-    await dispatchAdditions(additions, result.holders);
+    // The batch is the last step that can fail, so a failed add leaves each found ICD
+    // as it was.
+    const created = await savePlan(planned, result.holders);
     extend(extensions, kinds);
     if (additions.size === 0) return;
     addRecords(additions, result.holders, created);

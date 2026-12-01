@@ -35,6 +35,7 @@ import {
   pickMessageFormat,
   pickNewMessage,
   removeField,
+  retrieveStoredStates,
   retype,
   searchMessageFormats,
   selectedIn,
@@ -632,23 +633,24 @@ describe("MQTT read form", () => {
     (await findValue(dialog, "state")).getByText("int64");
   });
 
-  it("should add a string field with enum labels as an integer with a value for each label", async () => {
+  it("should add a string field with enum labels as an integer that links a new enumeration of them", async () => {
     const { dev, draft } = await renderRead();
     const dialog = await openStateTopic(dev.rack);
     fireEvent.click(await dialog.findByRole("checkbox", { name: "Record state" }));
     fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
-    await waitFor(async () => {
-      const [entry] = (await retrieveEntries(draft.key)).map(plainOf);
-      expect(await retrieveFields(entry.icd)).toMatchObject([
-        {
-          pointer: "/state",
-          type: "integer",
-          enumValues: [
-            { label: "OFF", value: "0" },
-            { label: "ON", value: "1" },
-          ],
-        },
+    const entry = await waitFor(async () => {
+      const [read] = (await retrieveEntries(draft.key)).map(plainOf);
+      expect(await retrieveFields(read.icd)).toMatchObject([
+        { pointer: "/state", type: "integer", enumValues: [] },
       ]);
+      return read;
+    });
+    expect(await retrieveStoredStates(entry.icd, "/state")).toEqual({
+      name: `${dev.name}: state`,
+      entries: [
+        { name: "OFF", value: 0, words: ["OFF"] },
+        { name: "ON", value: 1, words: ["ON"] },
+      ],
     });
   });
 
@@ -1009,7 +1011,7 @@ describe("MQTT read form", () => {
       );
     });
 
-    it("should give a field that two shapes of one held message share the labels of both", async () => {
+    it("should link a field that two shapes of one held message share to one new enumeration of the labels of both", async () => {
       const time = createTimeField();
       const entry = await createEntry({
         fields: [time, createField("temperature", "float")],
@@ -1027,20 +1029,21 @@ describe("MQTT read form", () => {
       );
       fireEvent.click(await dialog.findByRole("checkbox", { name: "Pick oven" }));
       fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+      const { name } = await client.icds.retrieve({ key: entry.icd });
+      // The form saves the field only after the batch creates its enumeration.
       await waitFor(async () =>
-        expect(
-          (await retrieveFields(entry.icd)).find(
-            ({ pointer }) => pointer === "/status",
-          ),
-        ).toMatchObject({
-          type: "integer",
-          enumValues: [
-            { label: "FAULT", value: "0" },
-            { label: "OFF", value: "1" },
-            { label: "ON", value: "2" },
+        expect(await retrieveStoredStates(entry.icd, "/status")).toEqual({
+          name: `${name}: status`,
+          entries: [
+            { name: "FAULT", value: 0, words: ["FAULT"] },
+            { name: "OFF", value: 1, words: ["OFF"] },
+            { name: "ON", value: 2, words: ["ON"] },
           ],
         }),
       );
+      expect(
+        (await retrieveFields(entry.icd)).find(({ pointer }) => pointer === "/status"),
+      ).toMatchObject({ type: "integer", enumValues: [] });
     });
 
     describe("split by value", () => {

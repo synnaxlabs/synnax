@@ -22,17 +22,15 @@ import type { ReactElement, ReactNode } from "react";
 
 import { CSS } from "@/platform/css";
 import { CONSTANT_ZERO_DEFAULTS, ZERO_DEFAULTS } from "@/platform/icd/default";
+import { Mapping, useStartValue, WordValue } from "@/platform/icd/States";
+import { ValueField } from "@/platform/icd/ValueField";
 import {
   hasWords,
   isLinkable,
-  Mapping,
   RAW_VALUES,
-  useStartValue,
   type Worded,
-  WordValue,
-} from "@/platform/icd/States";
-import { ValueField } from "@/platform/icd/ValueField";
-import { wordOf } from "@/platform/icd/words";
+  wordOf,
+} from "@/platform/icd/words";
 
 /** A JSON field of a kind with a default and an enum mapping. */
 type Mappable =

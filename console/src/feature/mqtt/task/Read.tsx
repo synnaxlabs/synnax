@@ -10,8 +10,10 @@
 import "@/feature/mqtt/task/Form.css";
 
 import {
+  type batch,
   type channel,
   DisconnectedError,
+  type enumeration,
   icd,
   mqtt,
   type Synnax,
@@ -25,7 +27,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
-import { DataType, deep, map, payload, primitive } from "@synnaxlabs/x";
+import { DataType, deep, map, payload, primitive, uuid } from "@synnaxlabs/x";
 import {
   createContext,
   type Dispatch,
@@ -104,6 +106,8 @@ interface Draft {
   type: "plain";
   topic: string;
   fields: icd.JSONField[];
+  /** The new enumerations that fields link. */
+  enumerations: ICD.UnnamedEnumeration[];
   /** The key of the field in fields that indexes a new message. */
   index?: icd.FieldKey;
   /**
@@ -130,11 +134,12 @@ const createDraft = (
   index?: string,
   present?: string,
 ): Draft => {
-  const fields = ICD.createReadFields(leaves);
+  const { fields, enumerations } = ICD.createReadFields(leaves);
   return {
     type: "plain",
     topic,
     fields,
+    enumerations,
     index: fields.find(({ pointer }) => pointer === index)?.key,
     present,
   };
@@ -265,7 +270,17 @@ type Bind = (
   message: icd.MessageKey,
 ) => icd.ReadBinding[];
 
-/** Creates an ICD with a message for each draft, and the entries that read them. */
+/** @returns the new enumerations of drafts, by key. */
+const enumerationsOf = (
+  drafts: Draft[],
+): Map<enumeration.Key, ICD.UnnamedEnumeration> =>
+  new Map(drafts.flatMap(({ enumerations }) => enumerations).map((e) => [e.key, e]));
+
+/**
+ * Creates an ICD with a message for each draft, and the enumerations that their fields
+ * link, in one batch.
+ * @returns the entries that read the messages.
+ */
 const createICD = async (
   client: Synnax,
   name: string,
@@ -274,7 +289,15 @@ const createICD = async (
 ): Promise<AddTopicsResult> => {
   const messages: icd.Message[] = [];
   for (const draft of drafts) messages.push(createMessage(draft, messages));
-  const { key } = await client.icds.create({ name, messages });
+  const key = uuid.create();
+  const fields = messages.flatMap((m) => ICD.jsonFields(m));
+  const enumerations = ICD.nameEnumerations(name, fields, enumerationsOf(drafts));
+  await client.batch.send([
+    ...(enumerations.length === 0
+      ? []
+      : [client.enumerations.createRequest(enumerations)]),
+    client.icds.createRequest({ key, name, messages }),
+  ]);
   const added = entriesOf(
     key,
     drafts.map((d, i) => [
@@ -344,8 +367,9 @@ interface AddTopicsParams {
 /**
  * Appends each draft's fields to the message format of its topic, in the ICD of its
  * entry. A topic with no format gets a new message, named after the topic, in the ICD
- * of its entry, or in the ICD of the form. Edits to the ICD of the form go through the
- * form.
+ * of its entry, or in the ICD of the form. One batch creates the enumerations that the
+ * new fields link and edits the other ICDs. Then the edits to the ICD of the form go
+ * through the form.
  */
 const addTopics = async ({
   client,
@@ -356,52 +380,71 @@ const addTopics = async ({
 }: AddTopicsParams): Promise<AddTopicsResult> => {
   const messages = await readMessages(client, format, entries);
   const actions = new Map<icd.Key, icd.Action[]>();
+  // The form sends each insert at once, so its inserts wait for the enumerations.
+  const queued: Parameters<ICD.Inserter["insert"]>[] = [];
   const inserterOf = (key: icd.Key): ICD.Inserter => {
-    if (key === format.key) return format.form;
+    if (key === format.key) return { insert: (...insert) => queued.push(insert) };
     return ICD.actionInserter(map.getOrInsert(actions, key, () => []));
   };
+  // The fields that the add puts in each ICD.
+  const written = new Map<icd.Key, icd.JSONField[]>();
   const result: AddTopicsResult = { added: [], held: [] };
   const reads: [topic: string, Read][] = [];
-  format.form.batch(() => {
-    for (const draft of drafts) {
-      const {
-        entry,
-        icd: key,
-        extended,
-      } = destinationOf(draft, entries, messages, format.key);
-      const { read } = draft;
-      if (entry != null && extended != null) {
-        const appended = ICD.appendFields(inserterOf(key), extended, draft.fields);
-        result.held.push({
-          key: entry.key,
-          read,
-          index: draft.index,
-          bindings: bind(draft, appended, extended.key),
-        });
-        continue;
-      }
-      const prior = messages.get(key) ?? [];
-      const created = createMessage(draft, prior);
-      inserterOf(key).insert(PICD.formPath.messages, created, prior.at(-1)?.key);
-      messages.set(key, [...prior, created]);
-      const bindings = bind(draft, draft.fields, created.key);
-      if (entry == null)
-        reads.push([
-          draft.topic,
-          { message: created.key, index: draft.index, bindings },
-        ]);
-      else
-        result.held.push({
-          key: entry.key,
-          read,
-          message: created.key,
-          index: draft.index,
-          bindings,
-        });
+  for (const draft of drafts) {
+    const {
+      entry,
+      icd: key,
+      extended,
+    } = destinationOf(draft, entries, messages, format.key);
+    const { read } = draft;
+    if (entry != null && extended != null) {
+      const appended = ICD.appendFields(inserterOf(key), extended, draft.fields);
+      map.getOrInsert(written, key, () => []).push(...appended);
+      result.held.push({
+        key: entry.key,
+        read,
+        index: draft.index,
+        bindings: bind(draft, appended, extended.key),
+      });
+      continue;
     }
-  });
+    const prior = messages.get(key) ?? [];
+    const created = createMessage(draft, prior);
+    inserterOf(key).insert(PICD.formPath.messages, created, prior.at(-1)?.key);
+    map.getOrInsert(written, key, () => []).push(...ICD.jsonFields(created));
+    messages.set(key, [...prior, created]);
+    const bindings = bind(draft, draft.fields, created.key);
+    if (entry == null)
+      reads.push([draft.topic, { message: created.key, index: draft.index, bindings }]);
+    else
+      result.held.push({
+        key: entry.key,
+        read,
+        message: created.key,
+        index: draft.index,
+        bindings,
+      });
+  }
   result.added = entriesOf(format.key, reads);
-  for (const [key, pending] of actions) await client.icds.dispatch(key, pending);
+  const unnamed = enumerationsOf(drafts);
+  const named = (key: icd.Key, name: string) =>
+    ICD.nameEnumerations(name, written.get(key) ?? [], unnamed);
+  // readMessages read these ICDs, so the client cache serves them.
+  const others = await client.icds.retrieve(
+    [...written.keys()].filter((key) => key !== format.key),
+  );
+  const enumerations = [
+    ...named(format.key, format.form.value().name),
+    ...others.flatMap(({ key, name }) => named(key, name)),
+  ];
+  const requests: batch.Request[] = [
+    ...(enumerations.length === 0
+      ? []
+      : [client.enumerations.createRequest(enumerations)]),
+    ...[...actions].map(([key, pending]) => client.icds.dispatchRequest(key, pending)),
+  ];
+  if (requests.length > 0) await client.batch.send(requests);
+  format.form.batch(() => queued.forEach((insert) => format.form.insert(...insert)));
   return result;
 };
 

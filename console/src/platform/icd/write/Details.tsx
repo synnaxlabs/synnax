@@ -38,8 +38,9 @@ import { OpenInEditor } from "@/platform/icd/OpenInEditor";
 import { DefaultText } from "@/platform/icd/Options";
 import { rawBounds } from "@/platform/icd/range";
 import { type Field, fieldsPath, jsonFields } from "@/platform/icd/read";
-import { hasWords, useStartValue, WordValue } from "@/platform/icd/States";
+import { useStartValue, WordValue } from "@/platform/icd/States";
 import { ValueField } from "@/platform/icd/ValueField";
+import { hasWords } from "@/platform/icd/words";
 import { unselected } from "@/platform/icd/write/write";
 import { Task } from "@/platform/task";
 

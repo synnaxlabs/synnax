@@ -21,7 +21,8 @@ import { CSS } from "@/platform/css";
 import { binaryOptionsOf, numberOptionsOf } from "@/platform/icd/number";
 import { Optional, Options } from "@/platform/icd/Options";
 import { within } from "@/platform/icd/pointer";
-import { isLinkable, Mapping } from "@/platform/icd/States";
+import { Mapping } from "@/platform/icd/States";
+import { isLinkable } from "@/platform/icd/words";
 
 type Field = icd.BinaryField | icd.TextField | icd.JSONField;
 type Encoding = "binary" | icd.TextFieldType | "json";

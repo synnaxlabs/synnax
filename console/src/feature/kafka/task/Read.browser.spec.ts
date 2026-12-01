@@ -43,10 +43,12 @@ import { Device } from "@/platform/device";
 import { ICD } from "@/platform/icd";
 import {
   createFirstKey,
+  createICDClient,
   createICDReaderClient,
   createSecondKey,
   pickMessageFormat,
   pickNewMessage,
+  retrieveStoredStates,
   retype,
   searchMessageFormats,
 } from "@/platform/icd/testutil";
@@ -1791,7 +1793,7 @@ describe("Kafka read form", () => {
       expect(valve.messages.map(({ message }) => message)).toEqual([fault.message.key]);
     });
 
-    it("should give a field that two kinds of one held message share the labels of both", async () => {
+    it("should link a field that two kinds of one held message share to one new enumeration of the labels of both", async () => {
       const time = createTimeField();
       const rec = await createRecord({
         fields: [time, createField("rpm", "float")],
@@ -1820,18 +1822,23 @@ describe("Kafka read form", () => {
         expect(ICD.jsonFields(messages[0])).toMatchObject([
           { pointer: "/time" },
           { pointer: "/rpm" },
-          {
-            pointer: "/state",
-            type: "integer",
-            enumValues: [
-              { label: "FAULT", value: "0" },
-              { label: "OFF", value: "1" },
-              { label: "ON", value: "2" },
-            ],
-          },
+          { pointer: "/state", type: "integer", enumValues: [] },
           { pointer: "/fault" },
         ]);
       });
+      const { name: icdName } = await client.icds.retrieve(rec.icd);
+      const name = `${icdName}: state`;
+      // The form saves the field only after the batch creates its enumeration.
+      await waitFor(async () =>
+        expect(await retrieveStoredStates(rec.icd, "/state")).toEqual({
+          name,
+          entries: [
+            { name: "FAULT", value: 0, words: ["FAULT"] },
+            { name: "OFF", value: 1, words: ["OFF"] },
+            { name: "ON", value: 2, words: ["ON"] },
+          ],
+        }),
+      );
     });
 
     it("should offer a field of a kind that only the message of another kind reads", async () => {
@@ -1945,7 +1952,7 @@ describe("Kafka read form", () => {
       });
     });
 
-    it("should add a string field with enum labels as an integer with a value for each label", async () => {
+    it("should add a string field with enum labels as an integer that links a new enumeration of them", async () => {
       const { draft, dev } = await renderRead();
       const pump = {
         sources: ["pump"],
@@ -1971,15 +1978,13 @@ describe("Kafka read form", () => {
       });
       const { messages } = await client.icds.retrieve(rec.icd);
       expect(messages[0].payload).toMatchObject({
-        fields: [
-          {
-            pointer: "/state",
-            type: "integer",
-            enumValues: [
-              { label: "OFF", value: "0" },
-              { label: "ON", value: "1" },
-            ],
-          },
+        fields: [{ pointer: "/state", type: "integer", enumValues: [] }],
+      });
+      expect(await retrieveStoredStates(rec.icd, "/state")).toEqual({
+        name: `${dev.name}: state`,
+        entries: [
+          { name: "OFF", value: 0, words: ["OFF"] },
+          { name: "ON", value: 1, words: ["ON"] },
         ],
       });
     });
@@ -2374,6 +2379,35 @@ describe("Kafka read form", () => {
           return next;
         });
         expect(await defaultsOf(rec.icd, "/flow")).toEqual([undefined, 2]);
+      });
+
+      it("should give a field with words the value of the entry whose word its Default input holds", async () => {
+        const { draft, dev } = await renderRead({
+          fields: [createField("temperature", "float")],
+          recordKey: "oven-1",
+        });
+        await screen.findByRole("treeitem", { name: /^temperature/ });
+        const state = {
+          ...createInferredField("/state", "string", "string"),
+          optional: true,
+          enumLabels: ["OFF", "ON"],
+        };
+        const shape = { sources: ["oven-2"], fields: [state], count: 1 };
+        const dialog = await openAddData(dev, { data: sampleOf(shape) });
+        await dialog.findByText("Missing from some records");
+        fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
+        // A number that is no word is refused, though it spells the value of ON.
+        await typeDefault(dialog, "/state", "1");
+        fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+        await expectFocused(dialog, "/state");
+        await typeDefault(dialog, "/state", "ON");
+        fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+        const [rec] = await waitFor(async () => {
+          const next = await retrieveRecords(draft.key);
+          expect(next).toHaveLength(2);
+          return next;
+        });
+        expect(await defaultsOf(rec.icd, "/state")).toEqual([undefined, "1"]);
       });
 
       it("should give a field that a held record adds the default of its Default input", async () => {
@@ -3646,9 +3680,8 @@ describe("Kafka read form", () => {
     });
 
     it("should add to a found ICD with no new ICD when the task holds no records", async () => {
-      const fresh = createTestClient();
-      onTestFinished(async () => await fresh.close());
-      const create = vi.spyOn(fresh.icds, "create");
+      // The Core refuses this client a new ICD, so the add works only if it makes none.
+      const fresh = await createICDClient(client, ["retrieve", "update"]);
       const { draft, dev, twin, elsewhere } = await renderStored(
         [],
         [createField("temperature", "float")],
@@ -3665,16 +3698,38 @@ describe("Kafka read form", () => {
       });
       expect(records[0].icd).toBe(elsewhere.key);
       expect(records[0].messages.map(({ message }) => message)).toEqual([twin.key]);
-      expect(create).not.toHaveBeenCalled();
     });
 
-    it("should leave a found ICD as it was when a later step of the add fails", async () => {
-      const fresh = createTestClient();
-      onTestFinished(async () => await fresh.close());
-      // With no records, the new message of plant needs a new ICD.
-      const create = vi
-        .spyOn(fresh.icds, "create")
-        .mockRejectedValue(new Error("The Core refuses the new ICD"));
+    it("should link a new enumeration, named after a found ICD, from a field with labels that the ICD gains", async () => {
+      const { draft, dev, elsewhere } = await renderStored(
+        [],
+        [createField("temperature", "float")],
+      );
+      const state = {
+        ...createInferredField("/state", "string", "string"),
+        enumLabels: ["OFF", "ON"],
+      };
+      const shape = { ...OVEN_2_SHAPE, fields: [...OVEN_2_SHAPE.fields, state] };
+      const dialog = await openAddData(dev, { data: sampleOf(shape) });
+      await dialog.findByText(`twin of ${elsewhere.name}`);
+      fireEvent.click(await dialog.findByRole("button", { name: "Select all" }));
+      fireEvent.click(dialog.getByRole("button", { name: /^Add \d+ field/ }));
+      await waitFor(async () =>
+        expect(await retrieveRecords(draft.key)).toHaveLength(1),
+      );
+      expect(await retrieveStoredStates(elsewhere.key, "/state")).toEqual({
+        name: `${elsewhere.name}: state`,
+        entries: [
+          { name: "OFF", value: 0, words: ["OFF"] },
+          { name: "ON", value: 1, words: ["ON"] },
+        ],
+      });
+    });
+
+    it("should leave a found ICD as it was when the Core refuses the add", async () => {
+      // The Core refuses this client a new ICD, which the new message of plant needs
+      // with no records, so it refuses the whole add.
+      const fresh = await createICDClient(client, ["retrieve", "update"]);
       const { dev, statuses, elsewhere } = await renderStored(
         [],
         [createField("temperature", "float")],
@@ -3700,7 +3755,6 @@ describe("Kafka read form", () => {
           expect.objectContaining({ message: "Failed to add data" }),
         ),
       );
-      expect(create).toHaveBeenCalled();
       const [twin] = (await client.icds.retrieve(elsewhere.key)).messages;
       expect(ICD.jsonFields(twin).map(({ pointer }) => pointer)).toEqual([
         "/temperature",
