@@ -233,10 +233,10 @@ type BodyExporter interface {
 	ExportBody() any
 }
 
-// Encode reduces data to a flat map and stamps it onto env as the body, merging in the
+// Encode reduces data to a flat map and stamps it onto e as the body, merging in the
 // Version, Type, and Name headers. data wins for `type` and `name`; both must end up
 // non-empty. A top-level `key` is always dropped — importers mint a fresh one. On any
-// error env is left untouched.
+// error e is left untouched.
 //
 // data may be a map[string]any, which is merged flat; any other value must be a struct.
 // A BodyExporter is reduced through ExportBody instead of directly. references names

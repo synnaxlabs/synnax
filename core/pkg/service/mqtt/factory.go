@@ -717,7 +717,7 @@ func enabledTagKeys(tags []EdgeTag) (channel.Keys, error) {
 	return keys, nil
 }
 
-// addTags adds the enabled tags to e. It returns the tags to declare in births and the
+// addTags adds the enabled tags to n. It returns the tags to declare in births and the
 // channels to stream.
 func (n *edgeNode) addTags(
 	node sparkplug.NodeID,
