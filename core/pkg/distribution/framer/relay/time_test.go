@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -54,7 +55,7 @@ var _ = Describe("Time", func() {
 		cfg.SendOpenAck = new(true)
 		s := MustSucceed(node.Framer.NewStreamer(cfg))
 		sCtx, cancel := signal.Isolated()
-		req, res := confluence.Attach(s, 10)
+		req, res := confluencetestutil.Attach(s, 10)
 		s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 		DeferCleanup(func() {
 			req.Close()
