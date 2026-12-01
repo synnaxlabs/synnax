@@ -29,7 +29,7 @@ import (
 	v1 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/payload"
+	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 	"go.uber.org/zap"
@@ -157,7 +157,6 @@ var _ = Describe("InternStates", func() {
 			}}))
 			lifted, ok := f.(v1.FloatJSONField)
 			Expect(ok).To(BeTrue())
-			Expect(lifted.EnumValues).To(BeEmpty())
 			Expect(lifted.States).To(Equal(&v1.States{
 				Enumeration: lifted.States.Enumeration,
 				Words: []v1.Word{
@@ -259,7 +258,7 @@ var _ = Describe("InternStates", func() {
 		}}))
 	})
 
-	DescribeTable("Should give no states and no enum values to a field with no entries",
+	DescribeTable("Should give no states to a field with no entries",
 		func(ctx SpecContext, values []payload.FloatEntry) {
 			f := liftField(ctx, v0.FloatJSONField{
 				JSONBaseField: jsonBaseOf("temp"),
@@ -269,7 +268,6 @@ var _ = Describe("InternStates", func() {
 			lifted, ok := f.(v1.FloatJSONField)
 			Expect(ok).To(BeTrue())
 			Expect(lifted.States).To(BeNil())
-			Expect(lifted.EnumValues).To(BeEmpty())
 		},
 		Entry("an empty map", []payload.FloatEntry{}),
 		Entry("a map whose values all drop", []payload.FloatEntry{
@@ -555,7 +553,6 @@ var _ = Describe("Migrated states", func() {
 			Expect(words(temp.States, e)).To(Equal(map[string]float64{
 				"LOW": 1.5, "HIGH": 2.5, "LO": 1.5,
 			}))
-			Expect(temp.EnumValues).To(BeEmpty())
 
 			mode := field(ic, "mode").Variant.(v1.IntegerJSONField)
 			e = enumerationOf(ctx, enums, mode.States)

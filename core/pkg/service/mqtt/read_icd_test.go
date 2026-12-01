@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
@@ -61,6 +62,33 @@ func createICD(ctx context.Context, messages ...icd.Message) icd.ICD {
 		return icdSvc.NewWriter(tx).Create(ctx, &ic)
 	})).To(Succeed())
 	return ic
+}
+
+// word is a word of a field and the value of its entry.
+type word struct {
+	text  string
+	value float64
+}
+
+// createStates creates an enumeration with an entry for each of words, and returns
+// states that link it with words in order.
+func createStates(ctx context.Context, words ...word) icd.States {
+	GinkgoHelper()
+	en := []enumeration.Enumeration{{Name: "States"}}
+	st := icd.States{Words: make([]icd.Word, len(words))}
+	for i, w := range words {
+		key := fmt.Sprint(i)
+		en[0].Entries = append(
+			en[0].Entries,
+			enumeration.Entry{Key: key, Value: w.value, Name: w.text},
+		)
+		st.Words[i] = icd.Word{Text: w.text, Entry: key}
+	}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return enumerationSvc.NewWriter(tx).CreateMany(ctx, en)
+	})).To(Succeed())
+	st.Enumeration = en[0].Key
+	return st
 }
 
 // jsonFields returns the fields of m, which must have a JSON payload.

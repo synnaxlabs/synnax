@@ -1,5 +1,23 @@
 {
-  "description": "A field writes the label of a value that an enum labels, and the value of any other.",
+  "description": "A field writes the word of a value that an entry has, and the value of any other.",
+  "enumerations": [
+    {
+      "key": "00000000-0000-4000-8000-000000000101",
+      "name": "State",
+      "entries": [
+        {
+          "key": "idle",
+          "value": 0,
+          "name": "Idle"
+        },
+        {
+          "key": "run",
+          "value": 1,
+          "name": "Run"
+        }
+      ]
+    }
+  ],
   "message": {
     "name": "command",
     "payload": {
@@ -13,16 +31,19 @@
           "units": "",
           "pointer": "/state",
           "type": "integer",
-          "enum_values": [
-            {
-              "label": "idle",
-              "value": "0"
-            },
-            {
-              "label": "run",
-              "value": "1"
-            }
-          ]
+          "states": {
+            "enumeration": "00000000-0000-4000-8000-000000000101",
+            "words": [
+              {
+                "text": "idle",
+                "entry": "idle"
+              },
+              {
+                "text": "run",
+                "entry": "run"
+              }
+            ]
+          }
         }
       ]
     },

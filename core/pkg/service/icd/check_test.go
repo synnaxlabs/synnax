@@ -480,20 +480,6 @@ var _ = Describe("Check", func() {
 			}}),
 			"default", "default 120 is above the max 100",
 		),
-		Entry("a JSON enum value above the max",
-			jsonMessage(icd.JSONField{Variant: icd.UnsignedJSONField{
-				Name: "v", Scale: 1, Pointer: "/v", Max: new(10.0),
-				EnumValues: []payload.UnsignedEntry{{Label: "BOOST", Value: 20}},
-			}}),
-			"enum_values.0.value", "enum value 20 is above the max 10",
-		),
-		Entry("a JSON enum value below the min, which takes no scale",
-			jsonMessage(icd.JSONField{Variant: icd.FloatJSONField{
-				Name: "v", Scale: 10, Pointer: "/v", Min: new(0.0),
-				EnumValues: []payload.FloatEntry{{Label: "OFF", Value: -1}},
-			}}),
-			"enum_values.0.value", "enum value -1 is below the min 0",
-		),
 		Entry("a binary default above the max",
 			canMessage("M", 1, icd.BinaryField{Variant: icd.UnsignedBinaryField{
 				Name: "a", Scale: 1, BitLength: 8, ByteOrder: icd.ByteOrderLittleEndian,
@@ -516,12 +502,6 @@ var _ = Describe("Check", func() {
 			ic := icd.ICD{Name: "L", Messages: []icd.Message{m}}
 			Expect(problemsOf(ic)).To(BeEmpty())
 		},
-		Entry("a JSON enum value at the max",
-			jsonMessage(icd.JSONField{Variant: icd.IntegerJSONField{
-				Name: "v", Scale: 1, Pointer: "/v", Max: new(10.0),
-				EnumValues: []payload.IntegerEntry{{Label: "HIGH", Value: 10}},
-			}}),
-		),
 		Entry("a binary default at the min",
 			canMessage("M", 1, icd.BinaryField{Variant: icd.IntegerBinaryField{
 				Name: "a", Scale: 1, BitLength: 8, ByteOrder: icd.ByteOrderLittleEndian,

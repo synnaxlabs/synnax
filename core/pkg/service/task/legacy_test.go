@@ -1137,7 +1137,6 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 					}
 				}
 			}
-			Expect(mode.EnumValues).To(BeEmpty())
 			Expect(mode.States).ToNot(BeNil())
 			var made enumeration.Enumeration
 			Expect(enumerationSvc.NewRetrieve().

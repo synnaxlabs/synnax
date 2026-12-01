@@ -45,7 +45,7 @@ func Check(
 	enumerations map[enumeration.Key]enumeration.Enumeration,
 ) []validate.PathError {
 	c := checker{problems: []validate.PathError{}, enumerations: enumerations}
-	c.addSchema(validateWrite(ic))
+	c.addSchema(ic.Validate())
 	messages := newUniques("message", len(ic.Messages))
 	for i, m := range ic.Messages {
 		path := []string{"messages", strconv.Itoa(i)}
@@ -387,60 +387,24 @@ func (c *checker) checkJSONFields(path []string, p JSONPayload) {
 	}
 }
 
-// checkEnums finds each enum label that is empty or that an earlier entry of the field
-// uses, and each number value outside the min and max of the field. The scale and
-// offset do not apply to an enum value.
+// checkEnums finds each enum label of f, a string field, that is empty or that an
+// earlier entry of the field uses.
 func (c *checker) checkEnums(path []string, f JSONField) {
-	var (
-		labels []string
-		values []float64
-	)
-	switch v := f.Variant.(type) {
-	case FloatJSONField:
-		for _, e := range v.EnumValues {
-			labels = append(labels, e.Label)
-			values = append(values, float64(e.Value))
-		}
-	case IntegerJSONField:
-		for _, e := range v.EnumValues {
-			labels = append(labels, e.Label)
-			values = append(values, float64(e.Value))
-		}
-	case UnsignedJSONField:
-		for _, e := range v.EnumValues {
-			labels = append(labels, e.Label)
-			values = append(values, float64(e.Value))
-		}
-	case StringJSONField:
-		for _, e := range v.EnumValues {
-			labels = append(labels, e.Label)
-		}
-	case BooleanJSONField:
-		for _, e := range v.EnumValues {
-			labels = append(labels, e.Label)
-		}
+	v, ok := f.Variant.(StringJSONField)
+	if !ok {
+		return
 	}
-	seen := make(set.Set[string], len(labels))
-	for i, label := range labels {
+	seen := make(set.Set[string], len(v.EnumValues))
+	for i, e := range v.EnumValues {
 		labelPath := pathOf(path, "enum_values", strconv.Itoa(i), "label")
-		if label == "" {
+		if e.Label == "" {
 			c.addf(labelPath, "enum label is required")
 			continue
 		}
-		if seen.Contains(label) {
-			c.addf(labelPath, "duplicate enum label %q", label)
+		if seen.Contains(e.Label) {
+			c.addf(labelPath, "duplicate enum label %q", e.Label)
 		}
-		seen.Add(label)
-	}
-	b := f.Base().BaseField
-	for i, v := range values {
-		if message, out := outOfRange(b, v, v, 0); out {
-			c.addf(
-				pathOf(path, "enum_values", strconv.Itoa(i), "value"),
-				"enum value %s",
-				message,
-			)
-		}
+		seen.Add(e.Label)
 	}
 }
 

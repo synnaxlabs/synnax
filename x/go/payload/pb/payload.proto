@@ -39,42 +39,10 @@ enum TimeFormat {
   TIME_FORMAT_UNIX_NS = 5;
 }
 
-// FloatEntry maps a payload label to a float channel value.
-message FloatEntry {
-  // label is the label in the payload.
-  string label = 1;
-  // value is the channel value the label maps to.
-  double value = 2;
-}
-
-// IntegerEntry maps a payload label to a signed integer channel value.
-message IntegerEntry {
-  // label is the label in the payload.
-  string label = 1;
-  // value is the channel value the label maps to.
-  int64 value = 2;
-}
-
-// UnsignedEntry maps a payload label to an unsigned integer channel value.
-message UnsignedEntry {
-  // label is the label in the payload.
-  string label = 1;
-  // value is the channel value the label maps to.
-  uint64 value = 2;
-}
-
 // StringEntry maps a payload label to a string channel value.
 message StringEntry {
   // label is the label in the payload.
   string label = 1;
   // value is the channel value the label maps to.
   string value = 2;
-}
-
-// BooleanEntry maps a payload label to a boolean channel value.
-message BooleanEntry {
-  // label is the label in the payload.
-  string label = 1;
-  // value is the channel value the label maps to.
-  bool value = 2;
 }
