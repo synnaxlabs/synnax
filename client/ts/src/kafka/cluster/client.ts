@@ -194,7 +194,7 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Creates the clusters. The Core gives each one an unknown status.
+   * Creates the clusters. The Core gives each one a pending status.
    * @throws {ValidationError} if a cluster is invalid or its key exists, if its rack
    * does not run Kafka, or if its password or certificates do not exist.
    */

@@ -198,7 +198,7 @@ var _ = Describe("Check: state", func() {
 		if len(records) > 0 {
 			logged(records...)
 		}
-		Expect(s.Err()).ToNot(HaveOccurred())
+		Expect(s.Err()).To(Succeed())
 	})
 
 	It("Should keep the state when the log takes the Seals of a take back of a "+
@@ -216,6 +216,6 @@ var _ = Describe("Check: state", func() {
 			records[i] = &seals[i]
 		}
 		logged(records...)
-		Expect(s.Err()).ToNot(HaveOccurred())
+		Expect(s.Err()).To(Succeed())
 	})
 })

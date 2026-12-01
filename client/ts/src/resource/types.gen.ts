@@ -53,6 +53,9 @@ export const TYPES = [
   "mqtt_broker",
   "kafka_cluster",
   "sift_environment",
+  "tcp_server",
+  "udp_socket",
+  "serial_port",
 ] as const;
 export const typeZ = z.enum(TYPES);
 export type Type = z.infer<typeof typeZ>;

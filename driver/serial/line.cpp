@@ -37,25 +37,25 @@ x::errors::Error check(const synnax::serial::Properties &props) {
         );
     if (!one_of(
             props.parity,
-            {synnax::serial::PARITY_NONE_,
-             synnax::serial::PARITY_EVEN_,
-             synnax::serial::PARITY_ODD_,
-             synnax::serial::PARITY_MARK_,
-             synnax::serial::PARITY_SPACE_}
+            {synnax::serial::port::PARITY_NONE_,
+             synnax::serial::port::PARITY_EVEN_,
+             synnax::serial::port::PARITY_ODD_,
+             synnax::serial::port::PARITY_MARK_,
+             synnax::serial::port::PARITY_SPACE_}
         ))
         return invalid("unknown parity '" + props.parity + "'");
     if (!one_of(
             props.stop_bits,
-            {synnax::serial::STOP_BITS_ONE,
-             synnax::serial::STOP_BITS_ONE_AND_HALF,
-             synnax::serial::STOP_BITS_TWO}
+            {synnax::serial::port::STOP_BITS_ONE,
+             synnax::serial::port::STOP_BITS_ONE_AND_HALF,
+             synnax::serial::port::STOP_BITS_TWO}
         ))
         return invalid("unknown stop bits '" + props.stop_bits + "'");
     if (!one_of(
             props.flow_control,
-            {synnax::serial::FLOW_CONTROL_NONE,
-             synnax::serial::FLOW_CONTROL_SOFTWARE,
-             synnax::serial::FLOW_CONTROL_HARDWARE}
+            {synnax::serial::port::FLOW_CONTROL_NONE,
+             synnax::serial::port::FLOW_CONTROL_SOFTWARE,
+             synnax::serial::port::FLOW_CONTROL_HARDWARE}
         ))
         return invalid("unknown flow control '" + props.flow_control + "'");
     return x::errors::NIL;

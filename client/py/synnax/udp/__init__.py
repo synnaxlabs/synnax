@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from synnax.udp import socket
 from synnax.udp.types import ReadTask, WriteTask
 from synnax.udp.types_gen import Properties, ReadConfig, Remote, WriteConfig
 
@@ -17,4 +18,5 @@ __all__ = [
     "Remote",
     "WriteConfig",
     "WriteTask",
+    "socket",
 ]

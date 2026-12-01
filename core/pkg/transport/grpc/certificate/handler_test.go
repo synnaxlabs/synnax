@@ -145,3 +145,47 @@ var _ = Describe("Delete", func() {
 		})).Error().To(MatchError(ContainSubstring("invalid uuid")))
 	})
 })
+
+var _ = Describe("Dispatch", func() {
+	It("Should decode the key and the JSON actions", func(ctx SpecContext) {
+		var received certificate.DispatchRequest
+		transport.CertificateDispatch.BindHandler(func(
+			_ context.Context,
+			req certificate.DispatchRequest,
+		) (certificate.DispatchResponse, error) {
+			received = req
+			return certificate.DispatchResponse{}, nil
+		})
+		client := grpccertificate.NewCertificateDispatchServiceClient(conn)
+		key := uuid.New()
+		MustSucceed(client.Exec(ctx, &grpccertificate.DispatchRequest{
+			Key:         key.String(),
+			DispatchKey: "dk",
+			Actions: [][]byte{
+				[]byte(`{"type":"set","set":{"path":["name"],"value":"Plant"}}`),
+			},
+		}))
+		Expect(received).To(Equal(certificate.DispatchRequest{
+			Key:         key,
+			DispatchKey: "dk",
+			Actions: []svccertificate.Action{svccertificate.NewSetAction(
+				svccertificate.SetPayload{Path: []string{"name"}, Value: "Plant"},
+			)},
+		}))
+	})
+	It("Should reject an action that is not JSON", func(ctx SpecContext) {
+		transport.CertificateDispatch.BindHandler(func(
+			context.Context,
+			certificate.DispatchRequest,
+		) (certificate.DispatchResponse, error) {
+			return certificate.DispatchResponse{}, nil
+		})
+		client := grpccertificate.NewCertificateDispatchServiceClient(conn)
+		Expect(client.Exec(ctx, &grpccertificate.DispatchRequest{
+			Key:     uuid.New().String(),
+			Actions: [][]byte{[]byte("{")},
+		})).Error().To(MatchError(
+			ContainSubstring("failed to decode certificate.Action"),
+		))
+	})
+})
