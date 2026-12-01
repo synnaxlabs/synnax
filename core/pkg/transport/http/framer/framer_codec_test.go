@@ -740,7 +740,7 @@ var _ = Describe("FramerCodec", func() {
 			Expect(
 				resMsg.Payload.Variant,
 			).To(Equal(apiframer.IteratorResponseVariantData))
-			Expect(resMsg.Payload.Command).To(Equal(apiframer.IteratorCommand(0)))
+			Expect(resMsg.Payload.Command).To(BeZero())
 			Expect(resMsg.Payload.Ack).To(BeFalse())
 			Expect(resMsg.Payload.SeqNum).To(Equal(0))
 			Expect(

@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -74,6 +75,12 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
         std::vector<ReadEndpoint>{}
     );
     result.nan_fill_enabled = parser.field<bool>("nan_fill_enabled", false);
+    if (!parser.field_has_err("rate") && result.rate.hz() <= 0)
+        parser.field_err("rate", "must be greater than 0");
+    if (!parser.field_has_err("rate") && result.rate.hz() > 10000)
+        parser.field_err("rate", "must be less than or equal to 10000");
+    if (!parser.field_has_err("rate") && !std::isfinite(result.rate.hz()))
+        parser.field_err("rate", "must be finite");
     return result;
 }
 

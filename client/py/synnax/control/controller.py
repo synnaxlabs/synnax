@@ -541,7 +541,7 @@ class Controller:
     def __enter__(self) -> Controller:
         return self
 
-    def __exit__(self, exc_type: object, exc_value: object, traceback: object) -> None:
+    def __exit__(self, *_: object) -> None:
         self.release()
 
 

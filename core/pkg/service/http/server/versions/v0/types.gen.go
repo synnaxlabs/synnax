@@ -103,7 +103,9 @@ func (BasicAuth) isAuthVariant() {}
 func (b BasicAuth) Validate() error {
 	v := validate.New("BasicAuth")
 	v.NotEmptyString("username", b.Username)
-	v.Ternary("username", !validatePattern0.MatchString(string(b.Username)), "User name must not contain a colon or a control character")
+	if b.Username != "" {
+		v.Ternary("username", !validatePattern0.MatchString(string(b.Username)), "User name must not contain a colon or a control character")
+	}
 	v.NonZero("password", b.Password)
 	return v.Error()
 }
@@ -124,7 +126,9 @@ func (a APIKeyHeaderAuth) Validate() error {
 	v := validate.New("APIKeyHeaderAuth")
 	v.NonZero("key", a.Key)
 	v.NotEmptyString("header", a.Header)
-	v.Ternary("header", !validatePattern1.MatchString(string(a.Header)), "Header must be a token, with no spaces or separators")
+	if a.Header != "" {
+		v.Ternary("header", !validatePattern1.MatchString(string(a.Header)), "Header must be a token, with no spaces or separators")
+	}
 	return v.Error()
 }
 

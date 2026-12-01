@@ -70,12 +70,13 @@ const Content = ({ resource, className, icon: _icon, ...rest }: Tree.ContentProp
   const { itemKey } = rest;
   const { data: broker } = useRetrieve({ key: resource.id.key });
   const highlight = Tree.useHighlight();
+  const address = broker?.address;
   const location =
-    broker == null
+    address == null
       ? ""
-      : broker.port == null
-        ? broker.host
-        : `${broker.host}:${broker.port}`;
+      : address.port == null
+        ? address.host
+        : `${address.host}:${address.port}`;
   return (
     <PTree.Item className={CSS.cls(className, CSS.B("device-tree-item"))} {...rest}>
       <Flex.Box x grow align="center" className={CSS.B("name-location")}>

@@ -15,6 +15,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -32,7 +33,7 @@ std::string format_float(T v) {
     char buf[64];
     const auto [end, ec] = std::to_chars(
         buf,
-        buf + sizeof(buf),
+        std::end(buf),
         v,
         std::chars_format::scientific
     );

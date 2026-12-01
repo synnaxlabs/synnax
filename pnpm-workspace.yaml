@@ -99,7 +99,6 @@ catalog:
   '@fontsource-variable/inter': ^5.3.0
   # Held at 5.2.8. 5.3.0 drops the liga feature, so "->" no longer renders as an arrow.
   '@fontsource/geist-mono': 5.2.8
-  '@fontsource/inter': ^5.3.0
   '@juggle/resize-observer': ^3.4.0
   '@neondatabase/serverless': ^1.2.1
   '@opentelemetry/api': ^1.10.0
@@ -139,13 +138,11 @@ catalog:
   '@types/d3-scale': ^4.0.9
   '@types/d3-time': ^3.0.4
   '@types/hast': ^3.0.5
-  '@types/html-escaper': ^3.0.4
   '@types/jsdom': ^30.0.0
   '@types/node': ^26.6.6
   '@types/pluralize': ^0.0.33
   '@types/react': ^19.3.0
   '@types/react-dom': ^19.3.0
-  '@types/use-sync-external-store': ^1.7.0
   '@types/ws': ^8.18.2
   '@vercel/oidc-aws-credentials-provider': ^3.3.21
   '@vitejs/plugin-react': ^6.3.0
@@ -155,11 +152,8 @@ catalog:
   '@xyflow/react': ^13.0.2
   algoliasearch: ^5.65.0
   astro: ^7.4.13
-  astro-seo: ^1.2.0
-  async-mutex: ^0.5.0
   # Pinned: a compiler upgrade can change what gets memoized.
   babel-plugin-react-compiler: 1.0.0
-  clsx: ^2.1.1
   compromise: ^14.20.0
   compromise-dates: ^3.11.0
   d3-scale: ^4.0.3
@@ -175,19 +169,16 @@ catalog:
   eslint-plugin-simple-import-sort: ^14.0.0
   fake-indexeddb: ^6.2.8
   fflate: ^0.8.3
-  fractional-indexing: 4.0.0
   globals: ^17.14.0
   gray-matter: ^4.0.3
   hast-util-from-html: ^2.1.0
   hast-util-to-mdast: ^10.1.3
-  html-escaper: ^3.0.3
   immer: ^11.2.10
   jsdom: ^31.0.1
   knip: ^6.46.0
   mathjs: ^15.2.0
   mdast-util-gfm: ^3.1.0
   mdast-util-to-markdown: ^2.2.3
-  nanoid: ^6.0.2
   playwright: ^1.65.1
   pluralize: ^8.0.0
   postcss: ^8.5.30
@@ -227,7 +218,6 @@ catalog:
   turbo: ^2.11.13
   typescript: ^7.0.2
   typescript-eslint: ^8.73.0
-  use-sync-external-store: ^1.7.0
   uuid: ^14.0.3
   vite: ^8.3.4
   vitest: ^5.1.1
