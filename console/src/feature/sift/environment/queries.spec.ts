@@ -78,6 +78,23 @@ describe("Sift environment queries", async () => {
     await waitFor(() => expect(result.current.form.value().name).toBe(renamed));
   });
 
+  it("should edit an environment that a lost create response stored", async () => {
+    const env = await createEnvironment(client, rack.key);
+    const wrapper = await createAsyncSynnaxWrapper({ client });
+    const { result } = renderHook(
+      () =>
+        Sift.Environment.useForm({
+          query: null,
+          initialValues: { ...env, name: "Recovered" },
+        }),
+      { wrapper },
+    );
+    await act(async () => expect(await result.current.saveAsync()).toBe(true));
+    const got = await client.sift.environments.retrieve({ key: env.key });
+    expect(got.name).toBe("Recovered");
+    expect(got.address).toEqual(env.address);
+  });
+
   it("should send the same key on a retry after the Core refuses a create", async () => {
     const other = await client.racks.create({ name: uniqueName("rack") });
     const apiKey = await createAPIKey(client);

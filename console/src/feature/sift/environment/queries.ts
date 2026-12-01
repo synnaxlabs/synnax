@@ -101,17 +101,23 @@ export const useForm = Flux.createForm<RetrieveQuery, typeof formSchema>({
   },
   update: async ({ value, client, set, stored }) => {
     const { key, status: _, ...data } = value();
-    // The key is set before the create, so a retry after a failed create sends it.
-    if (stored == null) {
-      let created = key;
-      if (primitive.isZero(created)) {
-        created = uuid.create();
-        set(formPath.key, created);
-      }
+    if (primitive.isZero(key)) {
+      // The key is set before the create, so a retry sends the same key.
+      const created = uuid.create();
+      set(formPath.key, created);
       await client.sift.environments.create({ ...data, key: created });
       return;
     }
-    const edits = actions.diffFields(formSchema, stored, data, EDITABLE_FIELDS);
+    // A create whose response was lost stores an environment that the form never saw.
+    const [base] =
+      stored != null
+        ? [stored]
+        : await client.sift.environments.retrieve({ where: { key: { eq: key } } });
+    if (base == null) {
+      await client.sift.environments.create({ ...data, key });
+      return;
+    }
+    const edits = actions.diffFields(formSchema, base, data, EDITABLE_FIELDS);
     if (edits.length > 0) await client.sift.environments.dispatch(key, edits);
   },
   mountListeners: ({ client, query: { key }, reset }) =>
