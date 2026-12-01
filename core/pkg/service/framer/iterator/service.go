@@ -165,6 +165,9 @@ func (s *Service) NewStream(
 	if err != nil {
 		return nil, err
 	}
+	if err = refuseVirtual(channels); err != nil {
+		return nil, err
+	}
 	indexes := timeIndexes(cfg, channels)
 	calcTransform, sizer, err := s.newCalculationTransform(ctx, &cfg, channels)
 	if err != nil {
@@ -301,16 +304,13 @@ func (s *Service) Open(ctx context.Context, cfg Config) (*Iterator, error) {
 // whose channels are channels, and rewrites cfg.Keys to the concrete channels those
 // calculations read. When cfg aggregates, it also returns the group sizer for the
 // transform's output. It returns nil for both when cfg requests no calculated channels.
-// It fails when cfg reads a leased virtual channel, directly or through a calculation.
+// It fails when a calculation of cfg reads a leased virtual channel.
 func (s *Service) newCalculationTransform(
 	ctx context.Context,
 	cfg *Config,
 	channels []channel.Channel,
 ) (*calculationTransform, *groupSizer, error) {
 	originalKeys := slices.Clone(cfg.Keys)
-	if err := refuseVirtual(channels); err != nil {
-		return nil, nil, err
-	}
 	// A free index has no expression, so add the calculated channel that writes it.
 	owners, err := s.retrieveFreeIndexOwners(ctx, channels)
 	if err != nil {
