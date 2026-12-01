@@ -245,20 +245,26 @@ func (s *Service) createChannels(
 	ctx context.Context,
 	namePrefix string,
 ) ([]metric, []channel.Channel, error) {
+	idx := channel.Channel{
+		Name:     namePrefix + "time",
+		DataType: telem.TimestampT,
+		IsIndex:  true,
+		Group:    &s.group.Key,
+	}
 	var (
 		metrics         []metric
 		metricsChannels []channel.Channel
 	)
 	if err := s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		idx := []channel.Channel{{
-			Name:     namePrefix + "time",
-			DataType: telem.TimestampT,
-			IsIndex:  true,
-		}}
-		if err := s.findOrCreate(ctx, tx, idx); err != nil {
+		chWriter := s.cfg.Channel.NewWriter(tx)
+		if err := chWriter.Create(
+			ctx,
+			&idx,
+			channel.RetrieveIfNameExists(),
+		); err != nil {
 			return err
 		}
-		metrics = s.createMetrics(namePrefix, idx[0].LocalKey)
+		metrics = s.createMetrics(namePrefix, idx.LocalKey)
 		metricsChannels = lo.Map(metrics, func(m metric, _ int) channel.Channel {
 			return m.ch
 		})
