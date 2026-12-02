@@ -25,10 +25,16 @@
 #include "driver/rack/rack.h"
 
 namespace driver::rack {
-const std::string RACK_STATE_PATH = (std::filesystem::temp_directory_path() /
-                                     ("rack-test-" + x::uuid::create().to_string()) /
-                                     "state.json")
-                                        .string();
+const std::string RACK_DIR = (std::filesystem::temp_directory_path() /
+                              ("rack-test-" + x::uuid::create().to_string()))
+                                 .string();
+const std::string RACK_STATE_PATH = RACK_DIR + "/state.json";
+
+/// @brief removes the folder of the rack state file after each spec.
+class RackTest : public ::testing::Test {
+protected:
+    void TearDown() override { std::filesystem::remove_all(RACK_DIR); }
+};
 
 /// @brief returns arguments that point the rack at a fresh state file.
 x::args::Parser fresh_args(std::vector<std::string> extra) {
@@ -81,7 +87,7 @@ const x::breaker::Config FAST_RETRY{
 };
 
 /// @brief it should stop without an error while it waits to reach the Core again.
-TEST(RackTest, StopDuringReconnectReportsNoError) {
+TEST_F(RackTest, StopDuringReconnectReportsNoError) {
     auto args = fresh_args({"--port", "1"});
     std::atomic shut_down = false;
     Rack r;
@@ -93,7 +99,7 @@ TEST(RackTest, StopDuringReconnectReportsNoError) {
 }
 
 /// @brief it should call on_shutdown and return the error that stopped it.
-TEST(RackTest, FatalErrorStopsRack) {
+TEST_F(RackTest, FatalErrorStopsRack) {
     const auto conn = test_client_config();
     auto args = fresh_args({
         "--host",
@@ -114,7 +120,7 @@ TEST(RackTest, FatalErrorStopsRack) {
 
 /// @brief it should keep waiting for an unreachable Core past its retry limit after its
 /// first run.
-TEST(RackTest, WaitsForAnUnreachableCorePastTheRetryLimit) {
+TEST_F(RackTest, WaitsForAnUnreachableCorePastTheRetryLimit) {
     const auto client = new_test_client();
     const auto rack = ASSERT_NIL_P(client.racks.create("outage rack"));
     CorePipe pipe(test_client_config().port);
@@ -141,7 +147,7 @@ TEST(RackTest, WaitsForAnUnreachableCorePastTheRetryLimit) {
 
 /// @brief it should leave a scanner disabled during a Core outage stopped once the Core
 /// is back, with a status that names the state.
-TEST(RackTest, ScannerDisabledDuringAnOutageStaysStopped) {
+TEST_F(RackTest, ScannerDisabledDuringAnOutageStaysStopped) {
     const auto client = new_test_client();
     const auto rack = ASSERT_NIL_P(client.racks.create("scanner outage rack"));
     CorePipe pipe(test_client_config().port);
