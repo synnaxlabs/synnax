@@ -51,16 +51,16 @@ var _ = Describe("DB Metadata Operations", func() {
 
 			Describe("RenameChannel", func() {
 				It("Should rename the channel and persist it", func(ctx SpecContext) {
-					Expect(db.RenameChannel(ctx, "new_name")).To(Succeed())
-					ch := MustSucceed(meta.Read(ctx, fs, json.Codec))
+					Expect(db.RenameChannel("new_name")).To(Succeed())
+					ch := MustSucceed(meta.Read(fs, json.Codec))
 					Expect(ch.Name).To(Equal("new_name"))
 				})
 
 				It(
 					"Should be a no-op when the name is the same",
 					func(ctx SpecContext) {
-						Expect(db.RenameChannel(ctx, "test")).To(Succeed())
-						ch := MustSucceed(meta.Read(ctx, fs, json.Codec))
+						Expect(db.RenameChannel("test")).To(Succeed())
+						ch := MustSucceed(meta.Read(fs, json.Codec))
 						Expect(ch.Name).To(Equal("test"))
 					},
 				)
@@ -118,7 +118,7 @@ var _ = Describe("DB Metadata Operations", func() {
 			func(ctx SpecContext) {
 				Expect(db.Close()).To(Succeed())
 				Expect(
-					db.RenameChannel(ctx, "new_name"),
+					db.RenameChannel("new_name"),
 				).To(MatchError(virtual.ErrDBClosed))
 			},
 		)

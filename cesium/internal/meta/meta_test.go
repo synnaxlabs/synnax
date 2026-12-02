@@ -37,11 +37,10 @@ var _ = Describe("Meta", func() {
 		})
 		Context("FS: "+fsName, func() {
 			Describe("Corrupted Meta file", func() {
-				Specify("Corrupted meta.json", func(ctx SpecContext) {
+				Specify("Corrupted meta.json", func() {
 					key := GenerateChannelKey()
 					subFs := MustSucceed(fs.Sub(strconv.Itoa(int(key))))
 					ch := MustSucceed(meta.Open(
-						ctx,
 						subFs,
 						channel.Channel{
 							Key:      key,
@@ -57,7 +56,7 @@ var _ = Describe("Meta", func() {
 					Expect(f.Write([]byte("heheheha"))).To(Equal(8))
 					Expect(f.Close()).To(Succeed())
 
-					Expect(meta.Open(ctx, subFs, ch, json.Codec)).Error().
+					Expect(meta.Open(subFs, ch, json.Codec)).Error().
 						To(MatchError(ContainSubstring(
 							"error decoding meta in folder for channel %d",
 							key,
@@ -69,9 +68,7 @@ var _ = Describe("Meta", func() {
 				// A database written before IsIndex, Virtual and Concurrency carried
 				// json tags stored them under their Go field names. The meta codec
 				// matches names case-insensitively so those databases still open.
-				Specify("Should clear the index flag on a virtual channel", func(
-					ctx SpecContext,
-				) {
+				Specify("Should clear the index flag on a virtual channel", func() {
 					key := GenerateChannelKey()
 					subFs := MustSucceed(fs.Sub(strconv.Itoa(int(key))))
 					f := MustSucceed(subFs.Open("meta.json", os.O_CREATE|os.O_WRONLY))
@@ -84,7 +81,6 @@ var _ = Describe("Meta", func() {
 					Expect(f.Close()).To(Succeed())
 
 					ch := MustSucceed(meta.Open(
-						ctx,
 						subFs,
 						channel.Channel{Key: key},
 						json.NewCodec(jsonv2.MatchCaseInsensitiveNames(true)),
@@ -93,9 +89,7 @@ var _ = Describe("Meta", func() {
 					Expect(ch.IsIndex).To(BeFalse())
 				})
 
-				Specify("Should migrate a legacy file without rewriting it", func(
-					ctx SpecContext,
-				) {
+				Specify("Should migrate a legacy file without rewriting it", func() {
 					key := GenerateChannelKey()
 					faulty := WrapFaultyFS(MustSucceed(fs.Sub(strconv.Itoa(int(key)))))
 					f := MustSucceed(faulty.Open("meta.json", os.O_CREATE|os.O_WRONLY))
@@ -108,7 +102,7 @@ var _ = Describe("Meta", func() {
 					faulty.SetOptions(WithFailWrite())
 					codec := json.NewCodec(jsonv2.MatchCaseInsensitiveNames(true))
 					ch := MustSucceed(meta.Open(
-						ctx, faulty, channel.Channel{Key: key}, codec,
+						faulty, channel.Channel{Key: key}, codec,
 					))
 					Expect(ch.IsIndex).To(BeTrue())
 					Expect(ch.Version).To(Equal(channel.VersionCurrent))
@@ -117,9 +111,7 @@ var _ = Describe("Meta", func() {
 
 				Specify(
 					"Should write a legacy file under the current names on Create",
-					func(
-						ctx SpecContext,
-					) {
+					func() {
 						key := GenerateChannelKey()
 						subFs := MustSucceed(fs.Sub(strconv.Itoa(int(key))))
 						f := MustSucceed(
@@ -133,9 +125,9 @@ var _ = Describe("Meta", func() {
 
 						codec := json.NewCodec(jsonv2.MatchCaseInsensitiveNames(true))
 						ch := MustSucceed(meta.Open(
-							ctx, subFs, channel.Channel{Key: key}, codec,
+							subFs, channel.Channel{Key: key}, codec,
 						))
-						Expect(meta.Create(ctx, subFs, codec, ch)).To(Succeed())
+						Expect(meta.Create(subFs, codec, ch)).To(Succeed())
 
 						r := MustSucceed(subFs.Open("meta.json", os.O_RDONLY))
 						stored := make([]byte, 512)
@@ -149,9 +141,7 @@ var _ = Describe("Meta", func() {
 					},
 				)
 
-				Specify("Should read a meta.json written under Go field names", func(
-					ctx SpecContext,
-				) {
+				Specify("Should read a meta.json written under Go field names", func() {
 					key := GenerateChannelKey()
 					subFs := MustSucceed(fs.Sub(strconv.Itoa(int(key))))
 					f := MustSucceed(subFs.Open("meta.json", os.O_CREATE|os.O_WRONLY))
@@ -163,7 +153,6 @@ var _ = Describe("Meta", func() {
 					Expect(f.Close()).To(Succeed())
 
 					ch := MustSucceed(meta.Read(
-						ctx,
 						subFs,
 						json.NewCodec(jsonv2.MatchCaseInsensitiveNames(true)),
 					))
@@ -176,12 +165,11 @@ var _ = Describe("Meta", func() {
 			Describe("Impossible meta configurations", func() {
 				DescribeTable(
 					"meta configs",
-					func(ctx SpecContext, ch channel.Channel, badField string) {
+					func(ch channel.Channel, badField string) {
 						key := GenerateChannelKey()
 						subFs := MustSucceed(fs.Sub(strconv.Itoa(int(key))))
 						createdChannel := MustSucceed(
 							meta.Open(
-								ctx,
 								subFs,
 								channel.Channel{
 									Key:      key,
@@ -198,7 +186,7 @@ var _ = Describe("Meta", func() {
 						Expect(json.Codec.EncodeStream(f, ch)).To(Succeed())
 						Expect(f.Close()).To(Succeed())
 
-						Expect(meta.Open(ctx, subFs, ch, json.Codec)).Error().
+						Expect(meta.Open(subFs, ch, json.Codec)).Error().
 							To(MatchError(ContainSubstring(badField)))
 					},
 					Entry(
@@ -234,11 +222,10 @@ var _ = Describe("Meta", func() {
 
 			It(
 				"Should not delete the original file if an error occurs while encoding",
-				func(ctx SpecContext) {
+				func() {
 					key := GenerateChannelKey()
 					subFs := MustSucceed(fs.Sub(strconv.Itoa(int(key))))
 					ch := MustSucceed(meta.Open(
-						ctx,
 						subFs,
 						channel.Channel{
 							Key:      key,
@@ -250,16 +237,16 @@ var _ = Describe("Meta", func() {
 					))
 					Expect(ch.Key).To(Equal(key))
 
-					Expect(meta.Create(ctx, subFs, &brokenCodec{}, ch)).Error().
+					Expect(meta.Create(subFs, &brokenCodec{}, ch)).Error().
 						To(MatchError(errEncoding))
 					Expect(subFs.Exists("meta.json")).To(BeTrue())
 
-					Expect(meta.Read(ctx, subFs, &brokenCodec{})).Error().
+					Expect(meta.Read(subFs, &brokenCodec{})).Error().
 						To(MatchError(errEncoding))
 					Expect(subFs.Exists("meta.json")).To(BeTrue())
 					Expect(subFs.Exists("meta.json.tmp")).To(BeFalse())
 
-					ch2 := MustSucceed(meta.Read(ctx, subFs, json.Codec))
+					ch2 := MustSucceed(meta.Read(subFs, json.Codec))
 					Expect(ch2.Key).To(Equal(key))
 					Expect(ch2.Name).To(Equal("Faraday"))
 					Expect(ch2.Virtual).To(BeTrue())

@@ -108,7 +108,7 @@ func Open(ctx context.Context, configs ...Config) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	cfg.Channel, err = meta.Open(ctx, cfg.FS, cfg.Channel, cfg.MetaCodec)
+	cfg.Channel, err = meta.Open(cfg.FS, cfg.Channel, cfg.MetaCodec)
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +169,7 @@ func (db *DB) UnmarkClosed() { db.closed.Store(false) }
 
 // RenameChannel renames the DB's channel to the given name, and persists the change to
 // the underlying DB.
-func (db *DB) RenameChannel(ctx context.Context, newName string) error {
+func (db *DB) RenameChannel(newName string) error {
 	if db.closed.Load() {
 		return ErrDBClosed
 	}
@@ -177,5 +177,5 @@ func (db *DB) RenameChannel(ctx context.Context, newName string) error {
 		return nil
 	}
 	db.cfg.Channel.Name = newName
-	return meta.Create(ctx, db.cfg.FS, db.cfg.MetaCodec, db.cfg.Channel)
+	return meta.Create(db.cfg.FS, db.cfg.MetaCodec, db.cfg.Channel)
 }

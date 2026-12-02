@@ -184,7 +184,7 @@ func (db *DB) Release() error { return db.wrapError(db.domain.Release()) }
 
 // RenameChannelInMeta renames the channel to the given name, and persists the change to
 // the underlying file system.
-func (db *DB) RenameChannelInMeta(ctx context.Context, newName string) error {
+func (db *DB) RenameChannelInMeta(newName string) error {
 	if db.closed.Load() {
 		return ErrDBClosed
 	}
@@ -192,5 +192,5 @@ func (db *DB) RenameChannelInMeta(ctx context.Context, newName string) error {
 		return nil
 	}
 	db.cfg.Channel.Name = newName
-	return meta.Create(ctx, db.cfg.FS, db.cfg.MetaCodec, db.cfg.Channel)
+	return meta.Create(db.cfg.FS, db.cfg.MetaCodec, db.cfg.Channel)
 }

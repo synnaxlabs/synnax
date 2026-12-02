@@ -10,7 +10,6 @@
 package meta
 
 import (
-	"context"
 	"os"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
@@ -33,7 +32,6 @@ var ErrIgnoreChannel = errors.New("channel should be ignored")
 // keeps its stored version until the next Create. The provided channel should have all
 // fields required by the DB correctly set.
 func Open(
-	ctx context.Context,
 	fs fs.FS,
 	ch channel.Channel,
 	codec encoding.Codec,
@@ -43,7 +41,7 @@ func Open(
 		return channel.Channel{}, err
 	}
 	if exists {
-		ch, err = Read(ctx, fs, codec)
+		ch, err = Read(fs, codec)
 		if err != nil {
 			return channel.Channel{}, err
 		}
@@ -56,7 +54,7 @@ func Open(
 		}
 		return state.Channel, nil
 	}
-	if err := Create(ctx, fs, codec, ch); err != nil {
+	if err := Create(fs, codec, ch); err != nil {
 		return channel.Channel{}, err
 	}
 	return ch, nil
@@ -65,7 +63,6 @@ func Open(
 // Read reads the metadata file for a database whose data is kept in fs and is encoded
 // by the provided encoder.
 func Read(
-	ctx context.Context,
 	fs fs.FS,
 	codec encoding.Decoder,
 ) (ch channel.Channel, err error) {
@@ -92,7 +89,6 @@ func Read(
 // encoded by the provided encoder. The provided channel should have all fields required
 // by the DB correctly set.
 func Create(
-	ctx context.Context,
 	fsys fs.FS,
 	codec encoding.Encoder,
 	ch channel.Channel,

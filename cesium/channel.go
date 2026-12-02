@@ -102,7 +102,7 @@ func (db *DB) RenameChannels(
 	db.mu.Lock()
 	defer db.mu.Unlock()
 	for key, name := range renames {
-		if err := db.renameChannel(ctx, key, name); err != nil {
+		if err := db.renameChannel(key, name); err != nil {
 			return err
 		}
 	}
@@ -114,16 +114,16 @@ func (db *DB) RenameChannels(
 // written to. We choose to not address this since the name is purely decorative in
 // Cesium and not used to identify channels whereas the key is the unique identifier.
 // The same goes for the virtual database.
-func (db *DB) renameChannel(ctx context.Context, key ChannelKey, newName string) error {
+func (db *DB) renameChannel(key ChannelKey, newName string) error {
 	if u, ok := db.mu.dbs.unary[key]; ok {
-		if err := u.RenameChannelInMeta(ctx, newName); err != nil {
+		if err := u.RenameChannelInMeta(newName); err != nil {
 			return err
 		}
 		db.mu.dbs.unary[key] = u
 		return nil
 	}
 	if v, ok := db.mu.dbs.virtual[key]; ok {
-		if err := v.RenameChannel(ctx, newName); err != nil {
+		if err := v.RenameChannel(newName); err != nil {
 			return err
 		}
 		db.mu.dbs.virtual[key] = v
