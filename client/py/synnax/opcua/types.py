@@ -8,13 +8,14 @@
 #  included in the file licenses/APL.txt.
 
 from collections.abc import Sequence
-from typing import Literal
+from typing import Literal, override
 from uuid import UUID, uuid4
 
 from pydantic import JsonValue
 
+from freighter import UnaryClient
 from synnax import certificate, device, rack as rack_, secret, task
-from synnax.opcua import server
+from synnax.opcua import bindings, server
 from synnax.opcua.types_gen import (
     ReadChannel,
     ReadConfig,
@@ -95,6 +96,11 @@ class ReadTask(
         )
         task.assign_keys(self.config.channels)
 
+    @override
+    def write_bindings(self, client: UnaryClient) -> None:
+        if self.config.device is not None:
+            bindings.write(client, self.config.device, reads=self.config.channels)
+
 
 class WriteTask(
     task.StarterStopperMixin, task.JSONConfigMixin[WriteConfig], task.Protocol
@@ -133,6 +139,11 @@ class WriteTask(
             channels=list(channels) if channels is not None else [],
         )
         task.assign_keys(self.config.channels)
+
+    @override
+    def write_bindings(self, client: UnaryClient) -> None:
+        if self.config.device is not None:
+            bindings.write(client, self.config.device, writes=self.config.channels)
 
 
 MAKE = "opc"
