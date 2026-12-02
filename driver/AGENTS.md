@@ -62,8 +62,8 @@ for unrecognized types) and `configure_initial_tasks`; registered in
 
 ## Device hierarchy
 
-A device's optional `parent` field holds the key of the device that holds it (e.g. an NI
-chassis); with no parent the device sits directly on its rack
+A device's optional `parent` field holds the key of the device that holds it; with no
+parent the device sits directly on its rack
 (`core/pkg/service/legacy/device/writer.go`). The Core writes `parent` as sent, so the
 common scan task (`driver/common/scan_task.h`) keeps the stored parent of a device
 scanned with none, and updates the device when the parent changes. Console decides node
