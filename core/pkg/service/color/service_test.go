@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	xcolor "github.com/synnaxlabs/x/color"
@@ -47,7 +48,12 @@ var _ = Describe("Changes", func() {
 	It("Should return the named color that a commit creates", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: db}))
+		groups := MustOpen(
+			group.OpenService(
+				ctx,
+				group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+			),
+		)
 		svc := MustOpen(
 			color.OpenService(ctx, color.ServiceConfig{DB: db, Group: groups}),
 		)

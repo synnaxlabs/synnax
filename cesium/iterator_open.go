@@ -65,13 +65,12 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 			continue
 		}
 		if vdb, ok := db.mu.dbs.virtual[key]; ok {
-			return nil, errors.Wrapf(
+			return nil, channel.Wrap(vdb.Channel().Key, errors.Wrap(
 				query.ErrUnsupported,
-				"cannot open iterator on virtual channel %v",
-				vdb.Channel(),
-			)
+				"cannot open an iterator on a virtual channel",
+			))
 		}
-		return nil, channel.NewNotFoundError(key)
+		return nil, channel.Wrap(key, channel.ErrNotFound)
 	}
 	_, limited := cfg.Reduction.Variant.(telem.LimitReduction)
 	return &Iterator{

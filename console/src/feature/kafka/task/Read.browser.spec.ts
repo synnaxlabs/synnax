@@ -1991,7 +1991,7 @@ describe("Kafka read form", () => {
         expect(ICD.jsonFields(messages[0])).toMatchObject([
           { pointer: "/time" },
           { pointer: "/rpm" },
-          { pointer: "/state", type: "integer", enumValues: [] },
+          { pointer: "/state", type: "integer" },
           { pointer: "/fault" },
         ]);
       });
@@ -2147,7 +2147,7 @@ describe("Kafka read form", () => {
       });
       const { messages } = await client.icds.retrieve(rec.icd);
       expect(messages[0].payload).toMatchObject({
-        fields: [{ pointer: "/state", type: "integer", enumValues: [] }],
+        fields: [{ pointer: "/state", type: "integer" }],
       });
       expect(await retrieveStoredStates(rec.icd, "/state")).toEqual({
         name: `${dev.name}: state`,

@@ -163,7 +163,9 @@ describe("Client", () => {
       });
       const read = client.read(TimeRange.MAX, calc.key);
       await expect(read).rejects.toThrow(UnsupportedError);
-      await expect(read).rejects.toThrow(/cannot open iterator on virtual channel/);
+      await expect(read).rejects.toThrow(
+        `channel "${source.name}": cannot open an iterator on a virtual channel`,
+      );
     });
   });
   describe("readLatestN", () => {

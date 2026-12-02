@@ -172,7 +172,6 @@ var _ = Describe("ResolveWriteConfig", func() {
 		))
 		Expect(ok).To(BeTrue())
 		value := as[icdv1.FloatJSONField](jsonFields(ic)[0].Variant)
-		Expect(value.EnumValues).To(BeEmpty())
 		pending := in.Pending()
 		Expect(pending).To(HaveLen(1))
 		Expect(pending[0].Name).To(Equal("Plant: value"))

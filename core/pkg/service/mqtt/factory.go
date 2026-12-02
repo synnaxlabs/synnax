@@ -413,6 +413,7 @@ func (f *Factory) openRead(
 		DB:              f.cfg.DB,
 		Status:          f.cfg.Status,
 		Framer:          f.cfg.Framer,
+		Channel:         f.cfg.Channel,
 		Channels:        writerKeys,
 		Task:            t,
 		Mode:            mode,
@@ -556,6 +557,7 @@ func (f *Factory) configureWrite(
 		DB:              f.cfg.DB,
 		Status:          f.cfg.Status,
 		Framer:          f.cfg.Framer,
+		Channel:         f.cfg.Channel,
 		Channels:        keys.Unique(),
 		Task:            t,
 	})
@@ -684,6 +686,7 @@ func (f *Factory) configureEdge(
 		DB:              f.cfg.DB,
 		Status:          f.cfg.Status,
 		Framer:          f.cfg.Framer,
+		Channel:         f.cfg.Channel,
 		Channels:        streamKeys.Unique(),
 		Task:            t,
 	})
@@ -772,6 +775,7 @@ func (f *Factory) configureScan(t task.Task) (autoStarter, bool, error) {
 		},
 		DB:                 f.cfg.DB,
 		Status:             f.cfg.Status,
+		Channel:            f.cfg.Channel,
 		Resources:          driver.DeviceResources(f.cfg.Device, Make, t.Rack),
 		ReachableMessage:   "Broker connected",
 		UnreachableMessage: "Failed to reach broker",

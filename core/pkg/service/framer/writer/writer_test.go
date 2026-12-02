@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -306,7 +307,10 @@ var _ = Describe("Writer", func() {
 					},
 				))).Error().To(And(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("invalid key")),
+					MatchError(fmt.Sprintf(
+						"channel <%d>: not opened by the writer: validation error",
+						other.Key(),
+					)),
 				))
 				Expect(w.Close()).To(MatchError(validate.ErrValidation))
 			},
@@ -411,14 +415,14 @@ var _ = Describe("Writer", func() {
 			func(
 				ctx SpecContext,
 				indexes func(data, other channel.Channel) channel.Keys,
-				message string,
+				message func(data, other channel.Channel) string,
 			) {
 				idx, data := createIndexed(ctx, telem.Int64T)
 				other, _ := createIndexed(ctx, telem.Int64T)
 				w := openWriter(ctx, channel.Keys{idx.Key(), data.Key()})
 				Expect(w.EndDomain(indexes(data, other))).Error().To(And(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring(message)),
+					MatchError(ContainSubstring(message(data, other))),
 				))
 				Expect(w.Close()).To(MatchError(validate.ErrValidation))
 			},
@@ -427,24 +431,59 @@ var _ = Describe("Writer", func() {
 				func(data, _ channel.Channel) channel.Keys {
 					return channel.Keys{data.Key()}
 				},
-				"is not an index",
+				func(data, _ channel.Channel) string {
+					return fmt.Sprintf(
+						"channel <%d>: not an index: validation error",
+						data.Key(),
+					)
+				},
 			),
 			Entry(
 				"a key the writer was not opened with",
 				func(_, other channel.Channel) channel.Keys {
 					return channel.Keys{other.Key()}
 				},
-				"invalid key",
+				func(_, other channel.Channel) string {
+					return fmt.Sprintf(
+						"channel <%d>: not opened by the writer: validation error",
+						other.Key(),
+					)
+				},
 			),
 			Entry(
 				"no keys",
 				func(_, _ channel.Channel) channel.Keys { return nil },
-				"no indexes",
+				func(_, _ channel.Channel) string { return "no indexes" },
 			),
 		)
 	})
 
 	Describe("Series Validation", func() {
+		It("Should name the channel of a series with the wrong data type by its key",
+			func(ctx SpecContext) {
+				idxCh, dataCh := createIndexed(ctx, telem.Int64T)
+				w := MustSucceed(writerSvc.Open(ctx, writer.Config{
+					ControlSubject: testSubject,
+					Keys:           channel.Keys{idxCh.Key(), dataCh.Key()},
+					Start:          10 * telem.SecondTS,
+					Sync:           new(true),
+				}))
+				Expect(w.Write(frame.NewMulti(
+					[]channel.Key{idxCh.Key(), dataCh.Key()},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(10),
+						telem.NewSeriesV(1.0),
+					},
+				))).Error().To(MatchError(fmt.Sprintf(
+					"channel <%d>: expected data type int64, got float64: "+
+						"validation error",
+					dataCh.Key(),
+				)))
+				Expect(MustBeOk(errors.AsType[cesium.ChannelError](w.Close())).Key).
+					To(Equal(uint32(dataCh.Key())))
+			},
+		)
+
 		DescribeTable("Should reject series that are invalid for their channel",
 			func(ctx SpecContext, dataType telem.DataType, series telem.Series) {
 				idxCh, dataCh := createIndexed(ctx, dataType)

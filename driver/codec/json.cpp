@@ -137,15 +137,6 @@ default_word(const icd::States &st, const double v, const Enumerations &enumerat
     return {std::move(text), x::errors::NIL};
 }
 
-template<typename Entries, typename Convert>
-std::vector<x::json::Enum> enums_of(const Entries &entries, const Convert &convert) {
-    std::vector<x::json::Enum> out;
-    out.reserve(entries.size());
-    for (const auto &e: entries)
-        out.push_back({.label = e.label, .value = convert(e.value)});
-    return out;
-}
-
 /// @brief returns what the variant of jf sets for a channel of dt. A field with states
 /// takes its words as labels, each with the value of its entry in enumerations.
 std::pair<Variant, x::errors::Error> read_variant(
@@ -158,38 +149,28 @@ std::pair<Variant, x::errors::Error> read_variant(
         [&]<typename F>(const F &v) -> x::errors::Error {
             if constexpr (std::is_same_v<F, icd::FloatJSONField>) {
                 out.kind = payload::KIND_FLOAT;
-                out.sample.enums = enums_of(v.enum_values, [](const auto &n) {
-                    return x::telem::SampleValue{n.value};
-                });
                 if (v.default_.has_value()) out.float_fallback = v.default_->value;
             } else if constexpr (std::is_same_v<F, icd::IntegerJSONField>) {
                 out.kind = payload::KIND_INTEGER;
                 out.sample.range = x::telem::INT64_T;
-                out.sample.enums = enums_of(v.enum_values, [](const auto &n) {
-                    return x::telem::SampleValue{n.value};
-                });
                 if (v.default_.has_value())
                     out.fallback = std::to_string(v.default_->value);
             } else if constexpr (std::is_same_v<F, icd::UnsignedJSONField>) {
                 out.kind = payload::KIND_UNSIGNED;
                 out.sample.range = x::telem::UINT64_T;
-                out.sample.enums = enums_of(v.enum_values, [](const auto &n) {
-                    return x::telem::SampleValue{n.value};
-                });
                 if (v.default_.has_value())
                     out.fallback = std::to_string(v.default_->value);
             } else if constexpr (std::is_same_v<F, icd::StringJSONField>) {
                 out.kind = payload::KIND_STRING;
-                out.sample.enums = enums_of(v.enum_values, [](const std::string &s) {
-                    return x::telem::SampleValue{s};
-                });
+                out.sample.enums.reserve(v.enum_values.size());
+                for (const auto &e: v.enum_values)
+                    out.sample.enums.push_back(
+                        {.label = e.label, .value = x::telem::SampleValue{e.value}}
+                    );
                 if (v.default_.has_value())
                     out.fallback = x::json::json(*v.default_).dump();
             } else if constexpr (std::is_same_v<F, icd::BooleanJSONField>) {
                 out.kind = payload::KIND_BOOLEAN;
-                out.sample.enums = enums_of(v.enum_values, [](const bool b) {
-                    return x::telem::SampleValue{static_cast<std::uint8_t>(b)};
-                });
                 if (v.default_.has_value())
                     out.fallback = *v.default_ ? "true" : "false";
             } else if constexpr (std::is_same_v<F, icd::TimestampJSONField>) {
@@ -251,7 +232,6 @@ std::pair<Variant, x::errors::Error> read_variant(
     if (st == nullptr) return {std::move(out), x::errors::NIL};
     auto [values, words_err] = word_values(*st, enumerations);
     if (words_err) return {Variant{}, words_err.wrap("states")};
-    out.sample.enums.clear();
     for (std::size_t i = 0; i < values.size(); i++)
         out.sample.enums.push_back(
             {.label = st->words[i].text, .value = x::telem::SampleValue{values[i]}}
