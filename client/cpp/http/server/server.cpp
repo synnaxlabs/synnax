@@ -30,9 +30,9 @@ x::errors::Error Client::create(Server &server) const {
     auto [res, err] = this->create_client->send("/http/server/create", req);
     if (err) return err;
     if (res.servers_size() != 1) return errors::unexpected_missing_error("HTTP server");
-    auto [key, key_err] = Key::parse(res.servers(0).key());
-    if (key_err) return key_err;
-    server.key = key;
+    auto [created, created_err] = Server::from_proto(res.servers(0));
+    if (created_err) return created_err;
+    server = std::move(created);
     return x::errors::NIL;
 }
 
