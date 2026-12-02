@@ -104,22 +104,6 @@ func (cs *controls) states() []ControlState {
 	return states
 }
 
-// holderAt returns the subject that controls a region of key that tr reaches and that
-// self has no gate in, with the time range of that region.
-func (cs *controls) holderAt(
-	key channel.Key,
-	tr telem.TimeRange,
-	self control.Subject,
-) (control.Subject, telem.TimeRange, bool) {
-	cs.mu.Lock()
-	c, ok := cs.byKey[key]
-	cs.mu.Unlock()
-	if !ok {
-		return control.Subject{}, telem.TimeRange{}, false
-	}
-	return c.c.HolderAt(tr, self)
-}
-
 // heldIndexed reports whether a gate controls a channel indexed by index that written
 // does not hold.
 func (cs *controls) heldIndexed(index channel.Key, written set.Set[channel.Key]) bool {
@@ -369,23 +353,21 @@ func (g *gates) release() []transfer {
 	return transfers
 }
 
-// nameHolder names, in a refusal of Cesium that wraps cesium.ErrHeld from a call of the
-// writer self on tr, the writer that holds part of tr and that part. With no writer to
-// name, it names "a writer" and tr. A refused write or commit stays a validation error,
-// and a refused open or delete wraps control.ErrUnauthorized. It returns any other
-// error unchanged.
-func (cs *controls) nameHolder(
-	err error,
-	tr telem.TimeRange,
-	self control.Subject,
-) error {
+// nameHolder names, in a refusal of Cesium that wraps cesium.ErrHeld from a call on tr,
+// the writer that holds part of tr and that part. It names the holder that controls the
+// channel, or else the only holder, and otherwise "a writer". A refused write or commit
+// stays a validation error, and a refused open or delete wraps control.ErrUnauthorized.
+// It returns any other error unchanged.
+func (cs *controls) nameHolder(err error, tr telem.TimeRange) error {
+	held, ok := errors.AsType[cesium.HeldError](err)
 	var chErr cesium.ChannelError
-	if !errors.Is(err, cesium.ErrHeld) || !errors.As(err, &chErr) {
+	if !ok || !errors.As(err, &chErr) {
 		return err
 	}
+	tr = tr.Intersection(held.TimeRange)
 	holder := "a writer"
-	if subject, held, ok := cs.holderAt(channel.Key(chErr.Key), tr, self); ok {
-		holder, tr = "writer "+subject.String(), tr.Intersection(held)
+	if subject, ok := cs.holder(channel.Key(chErr.Key), held.Holders); ok {
+		holder = "writer " + subject.String()
 	}
 	if errors.Is(err, validate.ErrValidation) {
 		return cesium.ChannelError{Key: chErr.Key, Err: errors.Wrapf(
@@ -401,4 +383,25 @@ func (cs *controls) nameHolder(
 		tr,
 		holder,
 	)}
+}
+
+// holder returns the subject among holders that controls key, or else the only holder.
+func (cs *controls) holder(key channel.Key, holders []any) (control.Subject, bool) {
+	cs.mu.Lock()
+	c, ok := cs.byKey[key]
+	cs.mu.Unlock()
+	if ok {
+		if state := c.c.LeadingState(); state != nil {
+			for _, h := range holders {
+				if s, ok := h.(control.Subject); ok && s.Key == state.Subject.Key {
+					return s, true
+				}
+			}
+		}
+	}
+	if len(holders) != 1 {
+		return control.Subject{}, false
+	}
+	s, ok := holders[0].(control.Subject)
+	return s, ok
 }

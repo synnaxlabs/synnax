@@ -60,6 +60,11 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 1s.
 	AutoIndexPersistInterval telem.TimeSpan
+	// Holder names the writer in the claim.HeldError of a refusal that reaches its
+	// claim. The writer never reads it.
+	//
+	// [OPTIONAL]
+	Holder any
 }
 
 var (
@@ -94,6 +99,7 @@ func (c WriterConfig) Override(other WriterConfig) WriterConfig {
 		c.AutoIndexPersistInterval,
 		other.AutoIndexPersistInterval,
 	)
+	c.Holder = override.Nil(c.Holder, other.Holder)
 	return c
 }
 
@@ -223,6 +229,7 @@ func (db *DB) OpenWriter(ctx context.Context, cfgs ...WriterConfig) (
 	if w.claim, err = db.claims.Open(
 		claim.Config[*sharedWriter]{
 			Bounded:   *cfg.Bounded,
+			Holder:    cfg.Holder,
 			TimeRange: cfg.claimTimeRange(start),
 			Open: func() (*sharedWriter, error) {
 				a, err := db.leadingAlignment.Next()
