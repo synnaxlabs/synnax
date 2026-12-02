@@ -3712,8 +3712,9 @@ var _ = Describe("Writer Behavior", func() {
 						})).Error().To(And(
 							MatchError(validate.ErrValidation),
 							MatchError(ContainSubstring(
-								"writer needs a start to write channel [Noether]<%d> "+
-									"without its index [Noether index]<%d>",
+								"channel <%d>: writer needs a start to write the "+
+									"channel without its index: channel <%d>: index "+
+									"not written",
 								data,
 								idx,
 							)),
@@ -4119,6 +4120,36 @@ var _ = Describe("Writer Behavior", func() {
 					},
 				)
 				It(
+					"Should not end the domain of an index whose data channel "+
+						"another writer holds",
+					func(ctx SpecContext) {
+						stamps := MustSucceed(db.OpenWriter(ctx, config(
+							"stamps",
+							[]cesium.ChannelKey{idx},
+							10*telem.SecondTS,
+							1,
+						)))
+						values := MustSucceed(db.OpenWriter(ctx, config(
+							"values",
+							[]cesium.ChannelKey{data},
+							10*telem.SecondTS,
+							1,
+						)))
+						Expect(stamps.EndDomain(ctx, idx)).To(SatisfyAll(
+							MatchError(control.ErrUnauthorized),
+							MatchError(ContainSubstring(
+								"channel <%d>: cannot end the domain of the index: "+
+									"channel <%d>: writer %v holds the channel",
+								idx,
+								data,
+								control.Subject{Key: "values", Name: "values"},
+							)),
+						))
+						Expect(values.Close()).To(Succeed())
+						Expect(stamps.Close()).To(Succeed())
+					},
+				)
+				It(
 					"Should keep an index domain when it lost a data channel",
 					func(ctx SpecContext) {
 						first, second := GenerateChannelKey(), GenerateChannelKey()
@@ -4319,7 +4350,10 @@ var _ = Describe("Writer Behavior", func() {
 							Start:          10 * telem.SecondTS,
 							ControlSubject: testSubject,
 						},
-					)).Error().To(MatchError(channel.ErrNotFound))
+					)).Error().To(SatisfyAll(
+						MatchError(channel.ErrNotFound),
+						MatchError("channel <55000>: "+channel.ErrNotFound.Error()),
+					))
 				})
 				Specify(
 					"Encounters channel that does not exist after already successfully creating some writers",
@@ -4399,7 +4433,12 @@ var _ = Describe("Writer Behavior", func() {
 					Expect(w.Commit(ctx)).Error().To(MatchError(validate.ErrValidation))
 					err := w.Close()
 					Expect(err).To(MatchError(validate.ErrValidation))
-					Expect(err).To(MatchError(ContainSubstring("same length")))
+					Expect(err).To(MatchError(ContainSubstring(
+						"channel <%d>: frame must have the same length for all "+
+							"series. The rest of the series in the frame have length "+
+							"4, while the series for the channel has length 3.",
+						data,
+					)))
 				})
 
 				Specify("Index error across many channels", func(ctx SpecContext) {
@@ -4482,7 +4521,10 @@ var _ = Describe("Writer Behavior", func() {
 							Expect(err).To(MatchError(validate.ErrValidation))
 							Expect(err).To(MatchError(
 								ContainSubstring(fmt.Sprintf(
-									"frame must have exactly one series for each data channel associated with index [uneven 1]<%d>, but is missing a series for channel [uneven 2]<%d>",
+									"channel <%d>: frame must have exactly one "+
+										"series for each data channel of the index: "+
+										"channel <%d>: frame has no series for the "+
+										"channel: validation error",
 									idx,
 									data,
 								)),
@@ -4513,14 +4555,67 @@ var _ = Describe("Writer Behavior", func() {
 								To(MatchError(validate.ErrValidation))
 							err := w.Close()
 							Expect(err).To(MatchError(validate.ErrValidation))
-							Expect(err).To(MatchError(
-								ContainSubstring(fmt.Sprintf(
-									"received no data for index channel [uneven 1]<%v> that must be provided when writing to related data channels [[uneven 2]<%v>]",
-									idx,
-									data,
-								)),
-							))
+							Expect(err).To(MatchError(ContainSubstring(
+								"received no data for index channel",
+							)))
 						},
+					)
+
+					DescribeTable(
+						"Should list the data channels that need a missing index",
+						func(ctx SpecContext, count int, tail string) {
+							index := GenerateChannelKey()
+							channels := make([]cesium.Channel, 0, count+1)
+							channels = append(channels, cesium.Channel{
+								Key:      index,
+								Name:     "listed index",
+								DataType: telem.TimestampT,
+								IsIndex:  true,
+							})
+							data := make([]cesium.ChannelKey, count)
+							series := make([]telem.Series, count)
+							for i := range count {
+								data[i] = GenerateChannelKey()
+								channels = append(channels, cesium.Channel{
+									Key:      data[i],
+									Name:     "listed " + strconv.Itoa(i),
+									DataType: telem.Float32T,
+									Index:    index,
+								})
+								series[i] = telem.NewSeriesV[float32](1, 2)
+							}
+							Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
+							w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+								ControlSubject: testSubject,
+								Channels: append(
+									[]cesium.ChannelKey{index},
+									data...,
+								),
+								Start: 10 * telem.SecondTS,
+							}))
+							Expect(w.Write(ctx, telem.MultiFrame(data, series))).
+								Error().To(MatchError(validate.ErrValidation))
+							slices.Sort(data)
+							lines := make([]string, 0, 9)
+							lines = append(lines, fmt.Sprintf(
+								"channel <%d>: received no data for index channel, "+
+									"which must be provided when writing to its "+
+									"data channels: validation error",
+								index,
+							))
+							for _, k := range data[:min(count, 8)] {
+								lines = append(
+									lines,
+									fmt.Sprintf("channel <%d>: needs the index", k),
+								)
+							}
+							Expect(w.Close()).To(MatchError(ContainSubstring(
+								strings.Join(lines, "\n") + tail,
+							)))
+						},
+						Entry("one data channel", 1, ""),
+						Entry("two data channels", 2, ""),
+						Entry("nine data channels", 9, "\nand 1 more"),
 					)
 				})
 
@@ -4547,7 +4642,9 @@ var _ = Describe("Writer Behavior", func() {
 							MatchError(
 								ContainSubstring(
 									fmt.Sprintf(
-										"frame must have exactly one series per channel, found more than one for channel [uneven 1]<%v>: validation error",
+										"channel <%d>: frame must have exactly one "+
+											"series per channel, found more than one "+
+											"for the channel: validation error",
 										idx,
 									),
 								),
@@ -4924,7 +5021,11 @@ var _ = Describe("Writer Behavior", func() {
 						},
 					))).Error().To(SatisfyAll(
 						MatchError(validate.ErrValidation),
-						MatchError(ContainSubstring("invalid data type")),
+						MatchError(ContainSubstring(
+							"channel <%d>: invalid data type, expected timestamp, got "+
+								"uint16",
+							dtErrKey,
+						)),
 					))
 					Expect(w.Close()).To(MatchError(validate.ErrValidation))
 				})

@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
+	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -55,6 +56,7 @@ const rootUsername = "api-framer-suite-root"
 
 var (
 	apiSvc     *apiframer.Service
+	namer      *apichannel.Namer
 	framerSvc  *svcframer.Service
 	channelSvc *channel.Service
 	creator    calctestutil.Creator
@@ -100,7 +102,13 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	creator = calctestutil.Creator{DB: db, Channel: channelSvc}
 	rbacSvc = svc.RBAC
 	userSvc = svc.User
+	namer = MustSucceed(apichannel.NewNamer(apichannel.NamerConfig{
+		DB:      db,
+		Channel: svc.Channel,
+		RBAC:    svc.RBAC,
+	}))
 	apiSvc = MustSucceed(apiframer.NewService(apiframer.ServiceConfig{
+		Namer:    namer,
 		DB:       db,
 		Framer:   svc.Framer,
 		Channel:  svc.Channel,

@@ -28,6 +28,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	xcolor "github.com/synnaxlabs/x/color"
+	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -569,5 +570,61 @@ var _ = Describe("ImEx", func() {
 				{Key: "closed", Value: 1, Name: "Closed", Abnormal: true},
 			}))
 		})
+
+		It("Should give the enum values of a file that 0.62.0 exported enumerations",
+			func(ctx SpecContext) {
+				write := MustSucceed(svc.Decode(ctx, LoadEnvelope(
+					"testdata/released/v0.62.0/plant_a.json",
+				)))
+				id := MustSucceed(write(ctx, tx, imex.ImportOptions{}))
+				ic := retrieveICD(ctx, svc, tx, MustSucceed(uuid.Parse(id.Key)))
+				Expect(ic.Name).To(Equal("Plant A"))
+				jp, ok := ic.Messages[0].Payload.Variant.(icd.JSONPayload)
+				Expect(ok).To(BeTrue())
+				temp, ok := jp.Fields[0].Variant.(icd.FloatJSONField)
+				Expect(ok).To(BeTrue())
+				Expect(temp.EnumValues).To(BeEmpty())
+				var made enumeration.Enumeration
+				Expect(enums.NewRetrieve().
+					Where(enumeration.MatchKeys(temp.States.Enumeration)).
+					Entry(&made).
+					Exec(ctx, tx)).To(Succeed())
+				Expect(made.Name).To(Equal("Plant A: temp"))
+				Expect(made.Entries).To(HaveExactElements(
+					SatisfyAll(HaveField("Value", 1.5), HaveField("Name", "LOW")),
+					SatisfyAll(HaveField("Value", 2.5), HaveField("Name", "HIGH")),
+				))
+				low, high := made.Entries[0].Key, made.Entries[1].Key
+				Expect(temp.States.Words).To(Equal([]icd.Word{
+					{Text: "LOW", Entry: low},
+					{Text: "HIGH", Entry: high},
+					{Text: "LO", Entry: low},
+				}))
+				count, ok := jp.Fields[4].Variant.(icd.IntegerJSONField)
+				Expect(ok).To(BeTrue())
+				Expect(count.Default).To(Equal(new(payload.Integer(7))))
+				state, ok := jp.Fields[8].Variant.(icd.StringJSONField)
+				Expect(ok).To(BeTrue())
+				Expect(state.EnumValues).To(HaveLen(2))
+			},
+		)
+
+		It("Should make no enumeration for a v0 file with no enum values",
+			func(ctx SpecContext) {
+				var before []enumeration.Enumeration
+				Expect(enums.NewRetrieve().Entries(&before).Exec(ctx, tx)).
+					To(Succeed())
+				write := MustSucceed(svc.Decode(ctx, LoadEnvelope(
+					"versions/testdata/import_v0.json",
+				)))
+				id := MustSucceed(write(ctx, tx, imex.ImportOptions{}))
+				Expect(retrieveICD(ctx, svc, tx, MustSucceed(uuid.Parse(id.Key))).Name).
+					To(Equal("Engine"))
+				var after []enumeration.Enumeration
+				Expect(enums.NewRetrieve().Entries(&after).Exec(ctx, tx)).
+					To(Succeed())
+				Expect(after).To(HaveLen(len(before)))
+			},
+		)
 	})
 })

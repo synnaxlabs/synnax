@@ -309,6 +309,7 @@ func (f *factory) configureWrite(
 		DB:              f.cfg.DB,
 		Status:          f.cfg.Status,
 		Framer:          f.cfg.Framer,
+		Channel:         f.cfg.Channel,
 		Channels:        streamed,
 		Task:            t,
 	})
@@ -330,7 +331,7 @@ func (f *factory) buildWriteTargets(
 		streamed channel.Keys
 	)
 	if err := f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		c, err := f.writes.NewChecker(ctx, snap, writesOf(cfg), nil, nil)
+		c, err := f.writes.NewChecker(ctx, snap, writesOf(cfg), nil, nil, nil)
 		if err != nil {
 			return err
 		}

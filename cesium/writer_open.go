@@ -261,12 +261,13 @@ func (db *DB) channelDBsFor(cfg WriterConfig) (WriterConfig, channelDBs, error) 
 		}
 		u, ok := db.mu.dbs.unary[key]
 		if !ok {
-			return WriterConfig{}, channelDBs{}, channel.NewNotFoundError(key)
+			return WriterConfig{}, channelDBs{}, channel.Wrap(key, channel.ErrNotFound)
 		}
 		dbs.unary[key] = u
 		if idx := u.Channel().Index; idx != 0 {
 			if dbs.unary[idx], ok = db.mu.dbs.unary[idx]; !ok {
-				return WriterConfig{}, channelDBs{}, channel.NewNotFoundError(idx)
+				err := channel.Wrap(idx, channel.ErrNotFound)
+				return WriterConfig{}, channelDBs{}, err
 			}
 		}
 	}
@@ -415,12 +416,13 @@ func openDataOnlyIdxWriter(
 ) (*idxWriter, error) {
 	idxW := openDomainIdxWriter(idx, cfg)
 	if cfg.Start.IsZero() {
-		return nil, errors.Wrapf(
-			validate.ErrValidation,
-			"writer needs a start to write channel %v without its index %v",
-			ch,
-			idxW.idx.ch,
-		)
+		return nil, channel.Wrap(ch.Key, errors.Wrap(
+			channel.Wrap(idxW.idx.ch.Key, errors.Wrap(
+				validate.ErrValidation,
+				"index not written",
+			)),
+			"writer needs a start to write the channel without its index",
+		))
 	}
 	idxW.writingToIdx = false
 	var err error

@@ -12,6 +12,7 @@ import {
   createTestClient,
   createTestClientWithRole,
 } from "@synnaxlabs/client/testutil";
+import { Status } from "@synnaxlabs/lyra/status";
 import { color, deep, uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
@@ -285,6 +286,24 @@ describe("View queries", () => {
       await act(async () => expect(await result.current.saveAsync()).toBe(true));
       const stored = await createTestClient().views.retrieve(view.key);
       expect(stored).toEqual({ ...view, where: { labels: [label] } });
+    });
+    it("should say update when the Core refuses a view it starts from without a query", async () => {
+      const view = await client.views.create({ name: "existing-view", type: "range" });
+      const viewer = await createTestClientWithRole(client, "Viewer");
+      const { result } = renderHook(
+        () => ({
+          ...View.useForm({ query: null, initialValues: view }),
+          notifications: Status.useNotifications().statuses,
+        }),
+        { wrapper: await createAsyncSynnaxWrapper({ client: viewer }) },
+      );
+      act(() => result.current.form.set(path.where, { labels: [label] }));
+      await act(async () => expect(await result.current.saveAsync()).toBe(false));
+      await waitFor(() =>
+        expect(result.current.notifications).toMatchObject([
+          { message: "Failed to update view" },
+        ]),
+      );
     });
   });
   describe("useRename", () => {

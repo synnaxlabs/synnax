@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/text"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
@@ -471,34 +470,4 @@ var _ = Describe("Name upgrade", func() {
 					"staged rename of channel:99999 names no record",
 				)))
 		})
-
-	It("Should rename the storage of a renamed channel", func(ctx SpecContext) {
-		n := testutil.NewNode(ctx)
-		storeV062(ctx, n, nil, func([]channelv1.Channel) {})
-		idx := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{{
-			Name:     "stand.time",
-			DataType: telem.TimestampT,
-			IsIndex:  true,
-		}}))[0]
-		Expect(n.Storage.TS.CreateChannel(
-			ctx,
-			distchannel.ToStorage([]distchannel.Channel{idx})...,
-		)).To(Succeed())
-		Expect(gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB).Set(
-			ctx,
-			channelv1.Channel{
-				Name:        idx.Name,
-				Leaseholder: idx.Leaseholder,
-				LocalKey:    idx.LocalKey,
-				LocalIndex:  idx.LocalKey,
-				IsIndex:     true,
-				DataType:    telem.TimestampT,
-			},
-		)).To(Succeed())
-		MustOpenContext(svctestutil.OpenLayer(ctx, n))
-		stored := MustSucceed(
-			n.Storage.TS.RetrieveChannel(ctx, cesium.ChannelKey(idx.Key())),
-		)
-		Expect(stored.Name).To(Equal("stand_time"))
-	})
 })

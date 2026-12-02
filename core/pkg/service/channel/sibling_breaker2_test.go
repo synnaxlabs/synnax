@@ -15,7 +15,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	dtestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -187,13 +186,9 @@ var _ = Describe("Sibling breaker 2", Ordered, ContinueOnFailure, func() {
 		got := stored(ctx, b.Key())
 		Expect(got.Name).To(Equal(name + "c"))
 		Expect(*got.Group).To(Equal(other.Key))
-		storage := MustSucceed(
-			dist.Storage.TS.RetrieveChannel(ctx, cesium.ChannelKey(b.Key())),
-		)
-		Expect(storage.Name).To(Equal(name + "c"))
 	})
 
-	It("Should keep the storage name when a rename and a move are refused", func(
+	It("Should keep the name when a rename and a move are refused", func(
 		ctx SpecContext,
 	) {
 		dest := folder(ctx, UniqueChannelName(), nil)
@@ -207,10 +202,6 @@ var _ = Describe("Sibling breaker 2", Ordered, ContinueOnFailure, func() {
 		Expect(apply(ctx, ch.Key(), renameTo(taken), moveTo(&dest.Key))).
 			To(MatchError(ContainSubstring("already exists in the same group")))
 		Expect(stored(ctx, ch.Key()).Name).To(Equal(ch.Name))
-		storage := MustSucceed(
-			dist.Storage.TS.RetrieveChannel(ctx, cesium.ChannelKey(ch.Key())),
-		)
-		Expect(storage.Name).To(Equal(ch.Name))
 	})
 
 	It("Should name the position of a sibling clash in a batch rename", func(

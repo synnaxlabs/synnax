@@ -1046,6 +1046,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
 		ICD:             l.ICD,
+		Enumeration:     l.Enumeration,
 		Status:          l.Status,
 		Secret:          l.Secret,
 		Signals:         l.Signals,
@@ -1057,6 +1058,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
 		ICD:             l.ICD,
+		Enumeration:     l.Enumeration,
 		Status:          l.Status,
 		Secret:          l.Secret,
 		Certificate:     l.Certificate,
@@ -1125,6 +1127,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
 		ICD:             l.ICD,
+		Enumeration:     l.Enumeration,
 		Status:          l.Status,
 		Secret:          l.Secret,
 		Certificate:     l.Certificate,
@@ -1312,7 +1315,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			newArcTextMigration(parser.Config{
 				AllowDashedNames: !l.Channel.ShouldValidateNames(),
 			}),
-			newRenameReport(l.Resource, l.Status, l.Channel),
+			newRenameReport(l.Resource, l.Status),
 		),
 	}); !ok(err, nil) {
 		return nil, err
@@ -1353,6 +1356,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Status:          l.Status,
 		Secret:          l.Secret,
+		Channel:         l.Channel,
 		Sender:          pdSender,
 	})
 	if !ok(err, nil) {

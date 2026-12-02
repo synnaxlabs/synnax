@@ -3531,6 +3531,7 @@ var _ = Describe("Driver", func() {
 					) (driver.Task, error) {
 						if t.Key == scanKey.Load() {
 							return driver.NewScanTask(driver.DeviceScanTaskConfig{
+								Channel: channelSvc,
 								Scanner: scanner,
 								DB:      db,
 								Status:  statusSvc,
