@@ -26,6 +26,7 @@ from tests.hitl.ethercat import (
     TasksCase,
     create_read_task,
     prepare_bus,
+    slave_key,
 )
 
 _START_LIMIT = 45 * sy.TimeSpan.SECOND
@@ -112,7 +113,7 @@ class EtherCATStopKeepsStartError(_Command):
             "Bad Parameter",
             startup_parameters=[
                 sy.ethercat.SlaveStartupParameters(
-                    device=self.stg.key, parameters=[_BAD_ADDRESS]
+                    device=slave_key(self.client, self.stg), parameters=[_BAD_ADDRESS]
                 )
             ],
         )
