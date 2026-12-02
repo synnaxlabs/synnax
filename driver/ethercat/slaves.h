@@ -15,6 +15,7 @@
 #include <string>
 #include <unordered_map>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "client/cpp/ethercat/master/types.gen.h"
@@ -22,14 +23,15 @@
 #include "client/cpp/synnax.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/telem/telem.h"
 
 #include "driver/common/common.h"
 #include "driver/ethercat/slave/slave.h"
 
 namespace driver::ethercat {
 /// @brief returns the properties of slave s on the bus of master m that a task reads:
-/// its network, position, identity, and PDO entries. Returns nullopt when m does not
-/// list s.
+/// its network, position, identity, PDO entries, and catalog settings. Returns nullopt
+/// when m does not list s.
 inline std::optional<slave::Properties> properties(
     const ::synnax::ethercat::slave::Slave &s,
     const ::synnax::ethercat::master::Master &m
@@ -45,6 +47,7 @@ inline std::optional<slave::Properties> properties(
         .serial = s.serial,
         .name = s.name,
     };
+    if (s.settings) props.settings = s.settings->to_json();
     for (const auto &e: s.pdos.inputs)
         props.input_pdos.push_back({
             .pdo_index = e.pdo_index,
@@ -68,6 +71,34 @@ inline std::optional<slave::Properties> properties(
             .pdo_name = e.pdo_name,
         });
     return props;
+}
+
+/// @brief returns the settings that the master applies to slave s when the bus starts.
+inline slave::Config config(const ::synnax::ethercat::slave::Slave &s) {
+    slave::Config cfg{.enabled = !s.disabled};
+    if (s.op_mode)
+        cfg.op_mode = dc::Choice{
+            .index = s.op_mode->index,
+            .assign_activate = s.op_mode->assign_activate,
+            .cycles = {
+                .sync0 = s.op_mode->sync0_cycle.value_or(x::telem::TimeSpan(0)),
+                .sync1 = s.op_mode->sync1_cycle.value_or(x::telem::TimeSpan(0)),
+            },
+        };
+    for (const auto &param: s.startup_parameters)
+        std::visit(
+            [&cfg](const auto &p) {
+                cfg.startup_parameters.push_back({
+                    .index = p.index,
+                    .sub_index = p.sub_index,
+                    .data_type = x::telem::DataType::infer<decltype(p.value)>(),
+                    .value = static_cast<double>(p.value),
+                    .name = p.name,
+                });
+            },
+            param
+        );
+    return cfg;
 }
 
 /// @brief the slaves that the channels of a task name.

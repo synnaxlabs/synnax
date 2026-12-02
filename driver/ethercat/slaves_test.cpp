@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <map>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -88,6 +89,51 @@ TEST(PropertiesTest, GivesNoneForASlaveOffTheBus) {
     const ::synnax::ethercat::slave::Slave s{.key = x::uuid::create()};
     const ::synnax::ethercat::master::Master m{.slaves = {x::uuid::create()}};
     EXPECT_FALSE(properties(s, m).has_value());
+}
+
+/// @brief it should give the catalog settings of a slave to its properties.
+TEST(PropertiesTest, TakesTheSettingsOfTheSlave) {
+    ::synnax::ethercat::slave::Slave s{.key = x::uuid::create()};
+    ::synnax::ethercat::slave::CatalogMode mode;
+    mode.value = 1;
+    mode.only_read_by = "DewesoftX";
+    s.settings = ::synnax::ethercat::slave::Settings{.mode = mode};
+    const ::synnax::ethercat::master::Master m{.slaves = {s.key}};
+    const auto props = properties(s, m);
+    ASSERT_TRUE(props.has_value());
+    EXPECT_EQ(props->shared_with(), "DewesoftX");
+}
+
+/// @brief it should give the master the disabled flag, mode, and startup parameters
+/// that a slave saves.
+TEST(ConfigTest, TakesTheSavedSettingsOfTheSlave) {
+    ::synnax::ethercat::slave::Slave s{.disabled = true};
+    s.op_mode = ::synnax::ethercat::slave::OpModeChoice{
+        .index = 1,
+        .assign_activate = 0x0700,
+        .sync0_cycle = x::telem::MICROSECOND * 500,
+    };
+    ::synnax::ethercat::slave::Uint16StartupParameter param;
+    param.index = 0x8000;
+    param.sub_index = 0x15;
+    param.value = 3;
+    s.startup_parameters.emplace_back(param);
+    const auto cfg = config(s);
+    EXPECT_FALSE(cfg.enabled);
+    ASSERT_TRUE(cfg.op_mode.has_value());
+    EXPECT_EQ(cfg.op_mode->index, 1);
+    EXPECT_EQ(cfg.op_mode->assign_activate, 0x0700);
+    EXPECT_EQ(cfg.op_mode->cycles.sync0, x::telem::MICROSECOND * 500);
+    EXPECT_EQ(cfg.op_mode->cycles.sync1, x::telem::TimeSpan(0));
+    EXPECT_EQ(
+        cfg.startup_parameters,
+        (std::vector<slave::StartupParameter>{{
+            .index = 0x8000,
+            .sub_index = 0x15,
+            .data_type = x::telem::UINT16_T,
+            .value = 3,
+        }})
+    );
 }
 
 TEST(SlavesBindTest, SavesThePositionOfASlaveThatMoved) {
