@@ -504,18 +504,15 @@ var _ = Describe("Graph", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, &bases)
 			})).To(Succeed())
-			calcs := make([]channel.Channel, 8)
-			for i := range calcs {
-				calcs[i] = channel.Channel{
+			calculations := make([]calctestutil.Calculation, 8)
+			for i := range calculations {
+				calculations[i] = calctestutil.Calculation{
 					Name:       fmt.Sprintf("order%d", i),
 					DataType:   telem.Int64T,
-					Virtual:    true,
 					Expression: "return orderbase",
 				}
 			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).CreateMany(ctx, &calcs)
-			})).To(Succeed())
+			calcs := MustSucceed(creator.CreateMany(ctx, calculations))
 			for _, c := range calcs {
 				Expect(g.Add(ctx, c)).To(Succeed())
 			}
