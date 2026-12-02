@@ -187,7 +187,7 @@ TEST(WriteTaskConfigTest, testRefusesConfigWithoutDevice) {
 }
 
 /// @brief it should fail to parse a config whose device key is not a UUID.
-TEST(WriteTaskConfigTest, RejectsDeviceKeyThatIsNotAUUID) {
+TEST(WriteTaskConfigTest, testRejectsDeviceKeyThatIsNotAUUID) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto p = x::json::Parser(
         x::json::json{

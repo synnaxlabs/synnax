@@ -19,6 +19,7 @@
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "driver/labjack/device/mock.h"
 #include "driver/labjack/read_task.h"
@@ -1256,5 +1257,25 @@ TEST_F(ReadTaskTest, testStreamSourceKeepsGapOfSkippedScan) {
     const auto t3 = fr.at<x::telem::TimeStamp>(index.key, 2);
     EXPECT_EQ(t2 - t0, (t3 - t2) * 2);
     ASSERT_NIL(source.stop());
+}
+
+/// @brief it should refuse a read task config that names no device.
+TEST(TestReadTaskConfigParse, testRefusesConfigWithoutDevice) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto j = basic_read_task_config("");
+    j.erase("device");
+    auto p = x::json::Parser(j);
+    ReadTaskConfig cfg(client, p);
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    ASSERT_NE(p.error().message().find("task must have a device"), std::string::npos);
+}
+
+/// @brief it should refuse a read task config whose device the Core does not hold.
+TEST(TestReadTaskConfigParse, testRefusesMissingDevice) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    auto p = x::json::Parser(basic_read_task_config(x::uuid::create().to_string()));
+    ReadTaskConfig cfg(client, p);
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    ASSERT_NE(p.error().message().find("failed to retrieve device"), std::string::npos);
 }
 }
