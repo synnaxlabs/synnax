@@ -246,6 +246,33 @@ func blockTears(count int) []shiftTear {
 	return tears
 }
 
+// byteTears returns a crash that tears the shifted write of an index of count domains
+// inside one pointer, at each byte, with the part before or after the tear reaching
+// the disk, with and without the truncate. A sector boundary of a disk tears a pointer
+// at any even byte.
+func byteTears(count int) []shiftTear {
+	at := count / 2 * pointerSize
+	tears := make([]shiftTear, 0, 4*(pointerSize-1))
+	for b := 1; b < pointerSize; b++ {
+		for _, first := range []bool{true, false} {
+			for _, cut := range []bool{false, true} {
+				tears = append(tears, shiftTear{
+					kept: func(off int) bool { return (off < at+b) == first },
+					step: fmt.Sprintf(
+						"byte %d of pointer %d, first part kept %t, truncate kept %t",
+						b,
+						count/2,
+						first,
+						cut,
+					),
+					cut: cut,
+				})
+			}
+		}
+	}
+	return tears
+}
+
 var _ = Describe("Torn index", func() {
 	rangeOf := func(i int) telem.TimeRange {
 		return (telem.TimeStamp(10*i+10) * telem.SecondTS).SpanRange(telem.Second)
@@ -412,6 +439,11 @@ var _ = Describe("Torn index", func() {
 		"read no bytes that no write or tear made, after a crash during a delete that "+
 		"shifts each later pointer one slot left in place",
 		func(ctx SpecContext, count int, tearsOf func(count int) []shiftTear) {
+			// sizedOf is the bytes of domain i. The sizes differ, so the offsets and
+			// sizes of two pointers differ in more than one byte.
+			sizedOf := func(i int) []byte {
+				return append(dataOf(i), bytes.Repeat([]byte{byte(i)}, i*97%300)...)
+			}
 			disk := MustSucceed(fault.New(fault.Config{}))
 			db := MustSucceed(domain.Open(domain.Config{
 				FS:              disk,
@@ -419,7 +451,7 @@ var _ = Describe("Torn index", func() {
 			}))
 			for i := range count {
 				Expect(
-					testutil.WriteDomain(ctx, db, rangeOf(i), dataOf(i)),
+					testutil.WriteDomain(ctx, db, rangeOf(i), sizedOf(i)),
 				).To(Succeed())
 			}
 			Expect(db.Close()).To(Succeed())
@@ -432,11 +464,20 @@ var _ = Describe("Torn index", func() {
 			)
 			after := readDomain{
 				tr:   rangeOf(count),
-				data: string(dataOf(count)),
+				data: string(sizedOf(count)),
 			}
 			written := make(map[string]int, count)
+			// files holds the bytes of each data file, by key.
+			files := make(map[uint16][]byte)
 			for i := range count {
-				written[string(old[i*pointerSize:(i+1)*pointerSize])] = i
+				ptr := old[i*pointerSize : (i+1)*pointerSize]
+				written[string(ptr)] = i
+				key := binary.LittleEndian.Uint16(ptr[placeOffset:])
+				if _, ok := files[key]; !ok {
+					files[key] = MustSucceed(
+						xfs.ReadFile(disk, fmt.Sprintf("%d.domain", key)),
+					)
+				}
 			}
 			for _, t := range tearsOf(count) {
 				index := slices.Clone(old)
@@ -450,9 +491,10 @@ var _ = Describe("Torn index", func() {
 				}
 				held := make(set.Set[int], count)
 				// torn holds the domain that each slot torn across two pointers names:
-				// the range of one domain and the bytes of another. Open cannot always
-				// tell such a slot from a whole pointer, so a read of it is allowed,
-				// but not over the range of a domain that the index holds whole.
+				// its range, and the bytes of a data file at its place. Open cannot
+				// always tell such a slot from a whole pointer, so a read of it is
+				// allowed, but not over the range of a domain that the index holds
+				// whole.
 				var torn []readDomain
 				for off := 0; off < len(index); off += pointerSize {
 					slot := index[off : off+pointerSize]
@@ -460,25 +502,21 @@ var _ = Describe("Torn index", func() {
 						held.Add(i)
 						continue
 					}
-					for i := range count {
-						if bytes.Equal(
-							slot[placeOffset:],
-							old[i*pointerSize+placeOffset:(i+1)*pointerSize],
-						) {
-							torn = append(torn, readDomain{
-								tr: telem.TimeRange{
-									Start: telem.TimeStamp(
-										binary.LittleEndian.Uint64(slot),
-									),
-									End: telem.TimeStamp(
-										binary.LittleEndian.Uint64(slot[8:]),
-									),
-								},
-								data: string(dataOf(i)),
-							})
-							break
-						}
+					file := files[binary.LittleEndian.Uint16(slot[placeOffset:])]
+					at := int(binary.LittleEndian.Uint32(slot[placeOffset+2:]))
+					size := int(binary.LittleEndian.Uint32(slot[placeOffset+6:]))
+					if at+size > len(file) {
+						continue
 					}
+					torn = append(torn, readDomain{
+						tr: telem.TimeRange{
+							Start: telem.TimeStamp(binary.LittleEndian.Uint64(slot)),
+							End: telem.TimeStamp(
+								binary.LittleEndian.Uint64(slot[8:]),
+							),
+						},
+						data: string(file[at : at+size]),
+					})
 				}
 				image := MustSucceed(disk.Crash(fault.CrashConfig{}))
 				f := MustSucceed(image.Open("index.domain", os.O_RDWR))
@@ -500,7 +538,7 @@ var _ = Describe("Torn index", func() {
 							step,
 						)
 						Expect([]byte(d.data)).To(
-							Equal(dataOf(i)),
+							Equal(sizedOf(i)),
 							"read bytes of domain %d that no write made after a crash at %s",
 							i,
 							step,
@@ -512,7 +550,7 @@ var _ = Describe("Torn index", func() {
 						}
 						Expect(read).To(
 							ContainElement(
-								readDomain{tr: rangeOf(i), data: string(dataOf(i))},
+								readDomain{tr: rangeOf(i), data: string(sizedOf(i))},
 							),
 							"lost durable domain %d after a crash at %s",
 							i,
@@ -543,5 +581,6 @@ var _ = Describe("Torn index", func() {
 		// The index spans three blocks. One block boundary falls in the end time of a
 		// pointer, and the other in the start time of a pointer.
 		Entry("torn at each block", 400, blockTears),
+		Entry("torn inside a pointer at each byte", 40, byteTears),
 	)
 })
