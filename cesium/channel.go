@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
@@ -44,9 +45,7 @@ func (db *DB) CreateChannel(ctx context.Context, ch ...Channel) error {
 	defer db.releaseNewChannels(valid)
 	written, writeErr := db.writeMeta(ctx, valid)
 	syncErr := db.keepDirs(valid, len(written))
-	db.mu.Lock()
 	opened, openErr := db.openNewChannels(ctx, written)
-	db.mu.Unlock()
 	if len(opened) < len(written) {
 		syncErr = errors.Combine(syncErr, db.keepDirs(valid, len(opened)))
 	}
@@ -59,22 +58,8 @@ func (db *DB) CreateChannel(ctx context.Context, ch ...Channel) error {
 // call creates them until releaseNewChannels, and counts the call in db.creates when
 // it returns a channel. It returns ErrDBClosed after Close.
 func (db *DB) reserveNewChannels(ctx context.Context, ch []Channel) ([]Channel, error) {
-	for {
-		db.mu.Lock()
-		if db.closed.Load() {
-			db.mu.Unlock()
-			return nil, ErrDBClosed
-		}
-		done := db.indexDeleteDone(ch)
-		if done == nil {
-			break
-		}
-		db.mu.Unlock()
-		select {
-		case <-done:
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
+	if err := db.lockAfterIndexDeletes(ctx, ch); err != nil {
+		return nil, err
 	}
 	defer db.mu.Unlock()
 	valid, err := db.validateNewChannels(ch)
@@ -85,6 +70,29 @@ func (db *DB) reserveNewChannels(ctx context.Context, ch []Channel) ([]Channel, 
 		db.creates.Add(1)
 	}
 	return valid, err
+}
+
+// lockAfterIndexDeletes locks db.mu once no DeleteTimeRange runs on the index of a
+// channel in ch. It leaves db.mu unlocked while it waits, and when it returns ctx.Err()
+// because ctx ends first, or ErrDBClosed after Close.
+func (db *DB) lockAfterIndexDeletes(ctx context.Context, ch []Channel) error {
+	for {
+		db.mu.Lock()
+		if db.closed.Load() {
+			db.mu.Unlock()
+			return ErrDBClosed
+		}
+		done := db.indexDeleteDone(ch)
+		if done == nil {
+			return nil
+		}
+		db.mu.Unlock()
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 }
 
 // releaseNewChannels releases the keys that reserveNewChannels reserved for ch.
@@ -158,7 +166,7 @@ func (db *DB) validateNewChannels(ch []Channel) ([]Channel, error) {
 	valid := make([]Channel, 0, len(ch))
 	pending := make(map[ChannelKey]Channel, len(ch))
 	for _, c := range ch {
-		if err := db.validateNewChannel(c, pending); err != nil {
+		if err := db.validateNewChannel(c, pending, db.mu.creating); err != nil {
 			db.logCreate(c, err)
 			return valid, err
 		}
@@ -202,15 +210,20 @@ func (db *DB) writeMeta(ctx context.Context, ch []Channel) ([]Channel, error) {
 }
 
 // openNewChannels opens the channels of ch in order, so an index opens before the
-// channels that it indexes. It returns the channels before the first that failed to
-// open, and that failure, or ErrDBClosed and no channel after Close. The caller holds
-// db.mu.
+// channels that it indexes. It waits for index deletes and checks each channel again
+// first, since a delete can start or an index can go while the files are written. It
+// returns the channels before the first that failed to open, and that failure, or
+// ErrDBClosed and no channel after Close.
 func (db *DB) openNewChannels(ctx context.Context, ch []Channel) ([]Channel, error) {
-	if db.closed.Load() {
-		return nil, ErrDBClosed
+	if err := db.lockAfterIndexDeletes(ctx, ch); err != nil {
+		return nil, err
 	}
+	defer db.mu.Unlock()
 	for i, c := range ch {
-		err := db.openVirtualOrUnary(ctx, c)
+		err := db.validateNewChannel(c, nil, nil)
+		if err == nil {
+			err = db.openVirtualOrUnary(ctx, c)
+		}
 		db.logCreate(c, err)
 		if err != nil {
 			return ch[:i], err
@@ -234,16 +247,20 @@ func indexChannelNotFoundError(key ChannelKey) error {
 	return channel.Wrap(key, errors.Wrap(query.ErrNotFound, "does not exist"))
 }
 
-// validateNewChannel checks that ch can be created after the channels of pending.
-func (db *DB) validateNewChannel(ch Channel, pending map[ChannelKey]Channel) error {
+// validateNewChannel checks that ch can be created after the channels of pending, with
+// none of the keys of reserved.
+func (db *DB) validateNewChannel(
+	ch Channel,
+	pending map[ChannelKey]Channel,
+	reserved set.Set[ChannelKey],
+) error {
 	if err := ch.Validate(); err != nil {
 		return err
 	}
 	_, unaryExists := db.mu.dbs.unary[ch.Key]
 	_, virtualExists := db.mu.dbs.virtual[ch.Key]
 	_, pendingExists := pending[ch.Key]
-	if unaryExists || virtualExists || pendingExists ||
-		db.mu.creating.Contains(ch.Key) {
+	if unaryExists || virtualExists || pendingExists || reserved.Contains(ch.Key) {
 		return channel.Wrap(ch.Key, errors.Wrap(
 			validate.ErrValidation,
 			"cannot create the channel because it already exists",

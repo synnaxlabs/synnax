@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -472,6 +473,38 @@ var _ = Describe("Channel create", func() {
 		release()
 		Eventually(created).Should(Receive(BeNil()))
 		Expect(db.RetrieveChannel(ctx, data.Key)).To(HaveField("Index", index.Key))
+	})
+	It("Should fail a create whose index goes while it syncs", func(ctx SpecContext) {
+		h := &syncHold{held: make(chan struct{}), release: make(chan struct{})}
+		disk := MustSucceed(fault.New(fault.Config{}))
+		db := mustOpenDBOnFS(ctx, holdSyncFS{FS: disk, h: h})
+		// Cleanups run last first, so a failed spec releases the hold before it closes
+		// db, which waits for the held create.
+		release := sync.OnceFunc(func() { close(h.release) })
+		DeferCleanup(release)
+		index := cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT}
+		Expect(db.CreateChannel(ctx, index)).To(Succeed())
+		h.armed.Store(true)
+		created := make(chan error, 1)
+		go func() {
+			created <- db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: 2, Index: 1, DataType: telem.Float32T},
+			)
+		}()
+		Eventually(h.held).Should(BeClosed())
+		Expect(db.DeleteChannel(index.Key)).To(Succeed())
+		release()
+		Eventually(created).Should(Receive(SatisfyAll(
+			MatchError(query.ErrNotFound),
+			MatchError(ContainSubstring("does not exist")),
+		)))
+		Expect(disk.Exists("2")).To(BeFalse())
+		// An empty directory of the deleted index would stop this Open.
+		image := MustSucceed(disk.Crash(fault.CrashConfig{EntrySurvivalRate: 1}))
+		reopened := mustOpenDBOnFS(ctx, image)
+		Expect(reopened.RetrieveChannel(ctx, 2)).Error().
+			To(MatchError(cesium.ErrChannelNotFound))
 	})
 	It(
 		"Should make Close wait for a create that syncs its files",
