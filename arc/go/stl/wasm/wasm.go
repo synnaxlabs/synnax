@@ -33,12 +33,19 @@ type Module struct {
 	// Channels is the channel state that the host functions write to.
 	Channels      *stlchannels.ProgramState
 	NodeKeySetter NodeKeySetter
+	// BatchCapacity is the guest memory in bytes that each node can take for one call
+	// over a series. A longer series runs in slices that fit. Create refuses a node
+	// when one sample does not fit.
+	//
+	// [REQUIRED]
+	BatchCapacity uint32
 	arena         *arena
 }
 
 // Create returns a node that calls the function cfg names. It returns a validation
-// error when Strings or Channels is nil, and query.ErrNotFound when the module does
-// not export the function.
+// error when Strings or Channels is nil, query.ErrNotFound when the module does not
+// export the function, and an error when one sample of the node does not fit
+// BatchCapacity.
 func (w *Module) Create(cfg node.Config) (node.Node, error) {
 	v := validate.New("arc.wasm")
 	v.NotNil("strings", w.Strings)
@@ -100,7 +107,9 @@ func (w *Module) Create(cfg node.Config) (node.Node, error) {
 		stringOutputs: kindFlags(irFn.Outputs, types.KindString),
 		strings:       w.Strings,
 		channels:      w.Channels,
-		batch:         w.newBatchCall(cfg, irFn, base),
+	}
+	if n.batch, err = w.newBatchCall(cfg, irFn, base); err != nil {
+		return nil, err
 	}
 	return n, nil
 }

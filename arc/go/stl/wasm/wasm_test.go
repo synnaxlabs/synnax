@@ -81,6 +81,7 @@ var _ = Describe("ConvertLiteralValue", func() {
 // testHarness encapsulates common test setup for wasm module tests.
 type testHarness struct {
 	factory      node.Factory
+	module       *wasm.Module
 	state        *node.ProgramState
 	wasmRT       wazero.Runtime
 	guest        api.Module
@@ -124,18 +125,17 @@ func newHarness(
 	stringsMod.SetMemory(guest.Memory())
 	errorsMod.SetMemory(guest.Memory())
 
-	factory := node.CompoundFactory{
-		&wasm.Module{
-			Module:        guest,
-			Memory:        guest.Memory(),
-			Strings:       stringsState,
-			Channels:      channelState,
-			NodeKeySetter: statefulMod,
-		},
-		channelMod,
-		mathMod,
+	module := &wasm.Module{
+		Module:        guest,
+		Memory:        guest.Memory(),
+		Strings:       stringsState,
+		Channels:      channelState,
+		NodeKeySetter: statefulMod,
+		BatchCapacity: wasm.DefaultBatchCapacity,
 	}
+	factory := node.CompoundFactory{module, channelMod, mathMod}
 	return &testHarness{
+		module:       module,
 		graph:        g,
 		prog:         prog,
 		analyzed:     analyzed,
@@ -255,18 +255,17 @@ func newTextHarness(
 	stringsMod.SetMemory(guest.Memory())
 	errorsMod.SetMemory(guest.Memory())
 
-	factory := node.CompoundFactory{
-		&wasm.Module{
-			Module:        guest,
-			Memory:        guest.Memory(),
-			Strings:       stringsState,
-			Channels:      channelState,
-			NodeKeySetter: statefulMod,
-		},
-		channelMod,
-		mathMod,
+	module := &wasm.Module{
+		Module:        guest,
+		Memory:        guest.Memory(),
+		Strings:       stringsState,
+		Channels:      channelState,
+		NodeKeySetter: statefulMod,
+		BatchCapacity: wasm.DefaultBatchCapacity,
 	}
+	factory := node.CompoundFactory{module, channelMod, mathMod}
 	return &testHarness{
+		module:       module,
 		prog:         prog,
 		analyzed:     analyzed,
 		state:        s,
