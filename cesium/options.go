@@ -60,14 +60,15 @@ func newOptions(dirname string, opts ...Option) (*options, error) {
 	return o, nil
 }
 
+// newMetaCodec returns the default codec of channel metadata. It matches object names
+// case-insensitively because databases written before Channel.Virtual and
+// Channel.Concurrency carried json tags stored them under their Go field names.
+func newMetaCodec() encoding.Codec {
+	return json.NewCodec(jsonv2.MatchCaseInsensitiveNames(true))
+}
+
 func mergeAndValidateOptions(o *options) error {
-	// The default codec matches object names case-insensitively because databases
-	// written before Channel.Virtual and Channel.Concurrency carried json tags stored
-	// them under their Go field names.
-	o.metaCodec = override.Nil[encoding.Codec](
-		json.NewCodec(jsonv2.MatchCaseInsensitiveNames(true)),
-		o.metaCodec,
-	)
+	o.metaCodec = override.Nil[encoding.Codec](newMetaCodec(), o.metaCodec)
 	o.fs = override.Nil(xfs.Default, o.fs)
 	gcCfg := GCConfig{
 		MaxGoroutine: 10,

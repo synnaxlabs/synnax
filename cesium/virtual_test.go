@@ -61,11 +61,14 @@ var _ = Describe("Virtual channel directories", func() {
 		db := mustOpenDBOnFS(ctx, mem)
 		Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
 		Eventually(mem.Exists).WithArguments(channelKeyToPath(key)).Should(BeFalse())
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key:      key,
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		})).To(Succeed())
+		// The delete finishes once its intent clears, after the directory goes.
+		Eventually(func() error {
+			return db.CreateChannel(ctx, cesium.Channel{
+				Key:      key,
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			})
+		}).Should(Succeed())
 	})
 
 	It("Should refuse a channel with the key of a virtual channel directory", func(

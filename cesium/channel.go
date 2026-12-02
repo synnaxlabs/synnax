@@ -25,8 +25,8 @@ import (
 
 // CreateChannel creates a channel in the database. It waits for a DeleteTimeRange on
 // the index of a channel in ch to return, and returns ctx.Err() if ctx ends first. Each
-// channel that it creates is durable when it returns. A key that Delete took must never
-// be created again.
+// channel that it creates is durable when it returns. It refuses a key whose delete has
+// not finished, and a key whose directory Open skipped.
 func (db *DB) CreateChannel(ctx context.Context, ch ...Channel) (err error) {
 	db.guard.check()
 	if db.closed.Load() {
@@ -151,6 +151,19 @@ func (db *DB) validateNewChannel(ch Channel) error {
 		return channel.Wrap(ch.Key, errors.Wrap(
 			validate.ErrValidation,
 			"cannot create the channel because it already exists",
+		))
+	}
+	if db.intents.has(ch.Key) {
+		return channel.Wrap(ch.Key, errors.Wrap(
+			validate.ErrValidation,
+			"cannot create the channel because its delete has not finished",
+		))
+	}
+	// A new channel must never open the old data files of a skipped directory.
+	if db.mu.skippedDirs.Contains(ch.Key) {
+		return channel.Wrap(ch.Key, errors.Wrap(
+			validate.ErrValidation,
+			"cannot create the channel because Open skipped a directory with its key",
 		))
 	}
 	if ch.Virtual {

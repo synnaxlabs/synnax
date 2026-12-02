@@ -132,6 +132,20 @@ type removalCount struct {
 	removing *atomic.Int32
 }
 
+// Sub keeps the count on the root, which Cesium opens with Sub(""). A remove in a
+// channel directory removes no channel, so a channel FS goes without the count.
+func (r removalCount) Sub(name string) (xfs.FS, error) {
+	sub, err := r.FS.Sub(name)
+	if err != nil {
+		return nil, err
+	}
+	if name != "" {
+		return sub, nil
+	}
+	r.FS = sub
+	return r, nil
+}
+
 func (r removalCount) Remove(name string) error {
 	if !strings.Contains(name, "/") {
 		r.removing.Add(1)

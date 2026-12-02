@@ -112,25 +112,21 @@ func readAll(f xfs.File) ([]byte, error) {
 	return io.ReadAll(io.NewSectionReader(f, 0, 1<<62))
 }
 
-// replayIntents replays the batches of data in order.
+// replayIntents replays the batches of data in order. A bad batch can have a damaged
+// count, which gives no length to skip, so the replay finds the next batch whose
+// checksum matches at its own offset.
 func replayIntents(data []byte) replay {
 	var (
 		r   = replay{keys: set.New[ChannelKey]()}
 		bad int
 	)
 	for off := 0; off+batchHeaderSize <= len(data); {
-		count := uint64(binary.LittleEndian.Uint32(data[off:]))
-		// A count past the bytes, or zero, leaves no way to find the next batch.
-		if count == 0 ||
-			count > uint64(len(data)-off-batchHeaderSize)/intentRecordSize {
-			break
-		}
-		end := off + batchHeaderSize + int(count)*intentRecordSize
-		records := data[off+batchHeaderSize : end]
-		if binary.LittleEndian.Uint32(data[off+4:]) != batchCRC(int64(off), records) ||
-			!knownFlags(records) {
+		records, ok := batchAt(data, off)
+		if !ok {
+			if off = nextBatch(data, off+intentRecordSize); off < 0 {
+				break
+			}
 			bad++
-			off = end
 			continue
 		}
 		for at := 0; at < len(records); at += intentRecordSize {
@@ -141,11 +137,39 @@ func replayIntents(data []byte) replay {
 				r.keys.Add(key)
 			}
 		}
-		r.size = int64(end)
+		off += batchHeaderSize + len(records)
+		r.size = int64(off)
 		r.corrupt = bad
-		off = end
 	}
 	return r
+}
+
+// batchAt returns the records of the batch at off, and false when no good batch starts
+// there: its count is zero or runs past data, its checksum fails, or a flag is unknown.
+func batchAt(data []byte, off int) ([]byte, bool) {
+	count := uint64(binary.LittleEndian.Uint32(data[off:]))
+	if count == 0 ||
+		count > uint64(len(data)-off-batchHeaderSize)/intentRecordSize {
+		return nil, false
+	}
+	end := off + batchHeaderSize + int(count)*intentRecordSize
+	records := data[off+batchHeaderSize : end]
+	if binary.LittleEndian.Uint32(data[off+4:]) != batchCRC(int64(off), records) ||
+		!knownFlags(records) {
+		return nil, false
+	}
+	return records, true
+}
+
+// nextBatch returns the offset of the first good batch at or after from, or -1 when
+// none starts there. Every batch starts at a multiple of intentRecordSize.
+func nextBatch(data []byte, from int) int {
+	for off := from; off+batchHeaderSize <= len(data); off += intentRecordSize {
+		if _, ok := batchAt(data, off); ok {
+			return off
+		}
+	}
+	return -1
 }
 
 func knownFlags(records []byte) bool {
