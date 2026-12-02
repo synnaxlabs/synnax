@@ -312,3 +312,4 @@ TEST_F(FileTest, RemovesTempFiles) {
     EXPECT_TRUE(std::filesystem::exists(this->dir / "b.tmp.1"));
     EXPECT_TRUE(std::filesystem::exists(path));
 }
+}

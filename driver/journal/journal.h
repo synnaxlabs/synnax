@@ -37,7 +37,7 @@ namespace driver::journal {
 /// @brief identifies the kind of a file. Each kind of file has its own magic.
 using Magic = std::array<char, 8>;
 /// @brief the base of every error of the journal.
-const x::errors::Error BASE_ERROR = x::errors::Error("journal", "");
+inline const x::errors::Error BASE_ERROR = x::errors::Error("journal", "");
 /// @brief the format version that this Driver writes.
 constexpr std::uint16_t VERSION = 1;
 /// @brief the byte size of the file start.
@@ -58,21 +58,21 @@ constexpr std::uint32_t DEFAULT_MAX_PAYLOAD = 4 * 1024 * 1024;
 
 /// @brief a file is damaged where a crash or a power loss cannot have left it, or a
 /// read position is outside the file.
-const x::errors::Error CORRUPT = BASE_ERROR.sub("corrupt");
+inline const x::errors::Error CORRUPT = BASE_ERROR.sub("corrupt");
 /// @brief a file starts with the magic of a different kind of file.
-const x::errors::Error UNKNOWN_MAGIC = BASE_ERROR.sub("unknown_magic");
+inline const x::errors::Error UNKNOWN_MAGIC = BASE_ERROR.sub("unknown_magic");
 /// @brief a file has a format version newer than this Driver reads.
-const x::errors::Error UNKNOWN_VERSION = BASE_ERROR.sub("unknown_version");
+inline const x::errors::Error UNKNOWN_VERSION = BASE_ERROR.sub("unknown_version");
 /// @brief a file has a format version older than this Driver writes. A reader can read
 /// it, but a writer cannot append to it.
-const x::errors::Error OLD_VERSION = BASE_ERROR.sub("old_version");
+inline const x::errors::Error OLD_VERSION = BASE_ERROR.sub("old_version");
 /// @brief a file has a required flag the reader does not know, so a newer Driver wrote
 /// it.
-const x::errors::Error UNKNOWN_FLAG = BASE_ERROR.sub("unknown_flag");
+inline const x::errors::Error UNKNOWN_FLAG = BASE_ERROR.sub("unknown_flag");
 /// @brief a file has a record type the reader does not know and cannot skip.
-const x::errors::Error UNKNOWN_TYPE = BASE_ERROR.sub("unknown_type");
+inline const x::errors::Error UNKNOWN_TYPE = BASE_ERROR.sub("unknown_type");
 /// @brief a record payload is larger than the max_payload of the file.
-const x::errors::Error TOO_LARGE = BASE_ERROR.sub("too_large");
+inline const x::errors::Error TOO_LARGE = BASE_ERROR.sub("too_large");
 
 /// @brief the start of a file.
 struct Header {
