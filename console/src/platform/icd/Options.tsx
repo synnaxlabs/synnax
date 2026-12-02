@@ -32,25 +32,7 @@ import {
   wordOf,
 } from "@/platform/icd/words";
 
-/** A JSON field of a kind with a default and an enum mapping. */
-type Mappable =
-  | icd.FloatJSONField
-  | icd.IntegerJSONField
-  | icd.UnsignedJSONField
-  | icd.StringJSONField
-  | icd.BooleanJSONField;
-
 type Type = icd.JSONField["type"];
-
-const MAPPABLE: Record<Mappable["type"], true> = {
-  float: true,
-  integer: true,
-  unsigned: true,
-  string: true,
-  boolean: true,
-};
-
-const isMappable = (field: icd.JSONField): field is Mappable => field.type in MAPPABLE;
 
 /** A JSON field of a kind with a min and a max. */
 type Limited = icd.FloatJSONField | icd.IntegerJSONField | icd.UnsignedJSONField;
@@ -138,7 +120,7 @@ const summarize = (
   if (shown != null) parts.push(`Default ${shown}`);
   if (field.min != null) parts.push(`Min ${field.min}`);
   if (field.max != null) parts.push(`Max ${field.max}`);
-  const count = isMappable(field) ? field.enumValues.length : 0;
+  const count = field.type === "string" ? field.enumValues.length : 0;
   if (count > 0) parts.push(`${count} ${count === 1 ? "mapping" : "mappings"}`);
   return parts.length > 0 ? parts.join(", ") : null;
 };

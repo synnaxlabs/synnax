@@ -168,7 +168,7 @@ func (w Writer) checkGroup(ctx context.Context, prev, next Channel) error {
 // regroupIndex moves the index of ch, the calculated channel with key, to the group of
 // ch unless another channel uses the index.
 func (w Writer) regroupIndex(ctx context.Context, key Key, ch Channel) error {
-	used, err := w.usedIndexes(ctx, set.New(ch.Index()), set.New(key))
+	used, err := w.svc.usedIndexes(ctx, w.tx, set.New(ch.Index()), set.New(key))
 	if err != nil {
 		return err
 	}
@@ -262,20 +262,32 @@ func (w Writer) ChangeDataType(
 // Delete deletes the channel with the given key, along with its storage. Unless
 // allowBuiltIn is true, deleting a built-in channel returns an error.
 func (w Writer) Delete(ctx context.Context, key Key, allowBuiltIn bool) error {
-	return w.DeleteMany(ctx, []Key{key}, allowBuiltIn)
+	return w.deleteMany(ctx, []Key{key}, allowBuiltIn)
 }
 
-// DeleteMany deletes the channels with the given keys, along with their storage. It
+// deleteMany deletes the channels with the given keys, along with their storage. It
 // also deletes the index of each deleted calculated channel that no other channel uses.
 // Unless allowBuiltIn is true, deleting any built-in channel returns an error and no
 // channels are deleted. When a writer holds one of the channels, the commit of the
 // transaction fails with an error that wraps cesium.ErrOpen.
-func (w Writer) DeleteMany(ctx context.Context, keys []Key, allowBuiltIn bool) error {
-	keys, err := w.withCalculatedIndexes(ctx, keys)
+func (w Writer) deleteMany(ctx context.Context, keys []Key, allowBuiltIn bool) error {
+	keys, err := w.svc.deletion(ctx, w.tx, keys, allowBuiltIn)
 	if err != nil {
 		return err
 	}
-	return w.delete(ctx, keys, allowBuiltIn)
+	return w.delete(ctx, keys, nil)
+}
+
+// DeletePlanned deletes the channels with keys and their storage by applying effects,
+// which Service.PlanDelete returned with keys in the writer's transaction, instead of
+// walking the records that hold them again. The caller must delete each holder in
+// effects.Restricts first.
+func (w Writer) DeletePlanned(
+	ctx context.Context,
+	keys Keys,
+	effects gorp.DeleteEffects,
+) error {
+	return w.delete(ctx, keys, &effects)
 }
 
 // DeleteManyByNames deletes the channels with the given names, compared in NFC. Unless
@@ -284,35 +296,64 @@ func (w Writer) DeleteMany(ctx context.Context, keys []Key, allowBuiltIn bool) e
 func (w Writer) DeleteManyByNames(
 	ctx context.Context, names []string, allowBuiltIn bool,
 ) error {
-	var res []Channel
-	if err := w.svc.newRetrieve().
-		Where(MatchNames(NormalizeNames(names)...)).
-		Entries(&res).
-		Exec(ctx, w.tx); err != nil {
+	keys, err := w.svc.KeysByNames(ctx, w.tx, names...)
+	if err != nil {
 		return err
 	}
-	return w.DeleteMany(ctx, KeysFromChannels(res), allowBuiltIn)
+	return w.deleteMany(ctx, keys, allowBuiltIn)
 }
 
-// withCalculatedIndexes returns keys and the index of each calculated channel in keys
-// that no channel outside keys uses.
-func (w Writer) withCalculatedIndexes(ctx context.Context, keys Keys) (Keys, error) {
+// KeysByNames returns the keys of the channels with names, compared in NFC, as snap
+// sees them. Unlike NewRetrieve, it finds a channel past the license limit, so a delete
+// can name it. A name that no channel has adds no key.
+func (s *Service) KeysByNames(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	names ...string,
+) (Keys, error) {
+	var res []Channel
+	if err := s.newRetrieve().
+		Where(MatchNames(NormalizeNames(names)...)).
+		Entries(&res).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	return KeysFromChannels(res), nil
+}
+
+// deletion returns the keys of the channels that a delete of keys removes, as snap
+// holds them: keys and the index of each calculated channel in keys that no channel
+// outside keys uses. Unless allowBuiltIn is true, it fails with a validation error when
+// keys holds a built-in channel.
+func (s *Service) deletion(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys Keys,
+	allowBuiltIn bool,
+) (Keys, error) {
 	var deleted []Channel
-	if err := w.svc.table.NewRetrieve().
+	if err := s.table.NewRetrieve().
 		Where(gorp.MatchKeys[Key, Channel](keys...)).
 		SkipMissingKeys().
 		Entries(&deleted).
-		Exec(ctx, w.tx); err != nil {
+		Exec(ctx, snap); err != nil {
 		return nil, err
 	}
 	deleting := set.New(keys...)
 	indexes := set.New[Key]()
 	for _, c := range deleted {
+		if !allowBuiltIn && s.IsBuiltIn(c.Key()) {
+			return nil, errors.Wrapf(
+				validate.ErrValidation,
+				"can't delete built-in channel %q",
+				c.Name,
+			)
+		}
 		if c.IsCalculated() && c.LocalIndex != 0 && !deleting.Contains(c.Index()) {
 			indexes.Add(c.Index())
 		}
 	}
-	used, err := w.usedIndexes(ctx, indexes, deleting)
+	used, err := s.usedIndexes(ctx, snap, indexes, deleting)
 	if err != nil {
 		return nil, err
 	}
@@ -322,8 +363,9 @@ func (w Writer) withCalculatedIndexes(ctx context.Context, keys Keys) (Keys, err
 // usedIndexes returns the keys in indexes that a channel outside exclude uses as its
 // index. The Core keeps such an index where it is when it moves or deletes the
 // calculated channel that owns it.
-func (w Writer) usedIndexes(
+func (s *Service) usedIndexes(
 	ctx context.Context,
+	snap gorp.Snapshot,
 	indexes set.Set[Key],
 	exclude set.Set[Key],
 ) (set.Set[Key], error) {
@@ -332,13 +374,13 @@ func (w Writer) usedIndexes(
 		return used, nil
 	}
 	var users []Channel
-	if err := w.svc.table.NewRetrieve().
-		Where(w.svc.index.Filter(indexes.Slice()...)).
+	if err := s.table.NewRetrieve().
+		Where(s.index.Filter(indexes.Slice()...)).
 		Where(gorp.Match(func(_ gorp.Context, c *Channel) (bool, error) {
 			return !exclude.Contains(c.Key()), nil
 		})).
 		Entries(&users).
-		Exec(ctx, w.tx); err != nil {
+		Exec(ctx, snap); err != nil {
 		return nil, err
 	}
 	for _, c := range users {
@@ -732,7 +774,7 @@ func (w Writer) adoptIndexes(
 	for idx := range regroup {
 		adopted.Add(indexChannels[idx].Key())
 	}
-	used, err := w.usedIndexes(ctx, adopted, nil)
+	used, err := w.svc.usedIndexes(ctx, w.tx, adopted, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -1119,18 +1161,19 @@ func nameExists(name string, i int) error {
 	)
 }
 
-func (w Writer) delete(ctx context.Context, keys Keys, allowBuiltIn bool) error {
+func (w Writer) delete(
+	ctx context.Context,
+	keys Keys,
+	planned *gorp.DeleteEffects,
+) error {
+	del := w.svc.table.NewDelete()
+	if planned != nil {
+		del = del.Planned(*planned)
+	}
 	var leased Keys
-	if err := w.svc.table.NewDelete().
+	if err := del.
 		Where(gorp.MatchKeys[Key, Channel](keys...)).
 		Guard(func(_ gorp.Context, c Channel) error {
-			if !allowBuiltIn && w.svc.IsBuiltIn(c.Key()) {
-				return errors.Wrapf(
-					validate.ErrValidation,
-					"can't delete built-in channel %q",
-					c.Name,
-				)
-			}
 			if c.Distribution().LeasedVirtual() {
 				leased = append(leased, c.Key())
 			}

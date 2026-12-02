@@ -255,13 +255,10 @@ JSONBaseField struct extends BaseField {
 
 JSONField union on type payload.Kind extends JSONBaseField {
     float {
-        enum_values payload.FloatEntry[] {
-            @doc value "maps text labels in the document to values."
+        states  States?        {
+            @doc value "links the field to an enumeration."
         }
-        states      States?              {
-            @doc value "links the field to an enumeration, in place of enum_values."
-        }
-        default     payload.Float?       {
+        default payload.Float? {
             @doc value """
                 is the raw value, before scale and offset, when a read finds none or no
                 channel is bound. On a field with words, it is an entry value, which
@@ -272,13 +269,10 @@ JSONField union on type payload.Kind extends JSONBaseField {
         @doc value "is a JSON number read as a float."
     }
     integer {
-        enum_values payload.IntegerEntry[] {
-            @doc value "maps text labels in the document to values."
+        states  States?          {
+            @doc value "links the field to an enumeration."
         }
-        states      States?                {
-            @doc value "links the field to an enumeration, in place of enum_values."
-        }
-        default     payload.Integer?       {
+        default payload.Integer? {
             @doc value """
                 is the raw value, before scale and offset, when a read finds none or no
                 channel is bound. On a field with words, it is an entry value, which
@@ -289,13 +283,10 @@ JSONField union on type payload.Kind extends JSONBaseField {
         @doc value "is a JSON number read as a signed integer."
     }
     unsigned {
-        enum_values payload.UnsignedEntry[] {
-            @doc value "maps text labels in the document to values."
+        states  States?           {
+            @doc value "links the field to an enumeration."
         }
-        states      States?                 {
-            @doc value "links the field to an enumeration, in place of enum_values."
-        }
-        default     payload.Unsigned?       {
+        default payload.Unsigned? {
             @doc value """
                 is the raw value, before scale and offset, when a read finds none or no
                 channel is bound. On a field with words, it is an entry value, which
@@ -316,13 +307,10 @@ JSONField union on type payload.Kind extends JSONBaseField {
         @doc value "is a JSON string."
     }
     boolean {
-        enum_values payload.BooleanEntry[] {
-            @doc value "maps text labels in the document to values."
+        states  States? {
+            @doc value "links the field to an enumeration."
         }
-        states      States?                {
-            @doc value "links the field to an enumeration, in place of enum_values."
-        }
-        default     bool?                  {
+        default bool?   {
             @doc value "is the value when a read finds none or no channel is bound."
         }
 

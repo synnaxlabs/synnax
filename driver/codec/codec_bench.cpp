@@ -19,6 +19,7 @@
 
 #include "benchmark/benchmark.h"
 
+#include "client/cpp/enumeration/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/bench/bench.h"
 #include "x/cpp/telem/series.h"
@@ -76,10 +77,23 @@ std::function<icd::JSONField(const std::string &)> bounded() {
     };
 }
 
+/// @brief ON_OFF is the enumeration that the words of a labeled field link.
+const synnax::enumeration::Enumeration ON_OFF{
+    .key = x::uuid::create(),
+    .name = "Switch",
+    .entries = {
+        {.key = "off", .value = 0, .name = "Off"},
+        {.key = "on", .value = 1, .name = "On"},
+    },
+};
+
 std::function<icd::JSONField(const std::string &)> labeled() {
     return [](const std::string &name) {
         auto f = base<icd::IntegerJSONField>(name);
-        f.enum_values = {{.label = "OFF", .value = 0}, {.label = "ON", .value = 1}};
+        f.states = icd::States{
+            .enumeration = ON_OFF.key,
+            .words = {{.text = "OFF", .entry = "off"}, {.text = "ON", .entry = "on"}},
+        };
         return f;
     };
 }
@@ -291,9 +305,10 @@ const std::vector<std::size_t> SIZES = {1, 10, 100, 1000};
 constexpr std::size_t KIND_FIELDS = 10;
 
 /// @brief returns a message of n fields of kind k at /f0 to /f(n-1), each bound to a
-/// channel of the data type of k, and a document that holds a value for each.
+/// channel of the data type of k, and a document that holds a value for each. The
+/// message holds ON_OFF.
 std::pair<JSONMessage, std::string> json_message(const Kind &k, const std::size_t n) {
-    JSONMessage m{.name = k.name};
+    JSONMessage m{.name = k.name, .enumerations = {{ON_OFF.key, ON_OFF}}};
     std::string doc = "{";
     for (std::size_t i = 0; i < n; i++) {
         const auto name = "f" + std::to_string(i);
