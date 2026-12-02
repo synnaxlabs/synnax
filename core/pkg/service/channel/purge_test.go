@@ -34,7 +34,7 @@ var _ = Describe("Purge", func() {
 	key := func(local distchannel.LocalKey) channel.Key {
 		return distchannel.NewKey(node.Identity.HostKey, local)
 	}
-	// store creates the channel ch in storage alone, with samples.
+	// store creates the channel ch in storage alone.
 	store := func(ctx SpecContext, ch cesium.Channel) {
 		GinkgoHelper()
 		Expect(node.Storage.TS.CreateChannel(ctx, ch)).To(Succeed())

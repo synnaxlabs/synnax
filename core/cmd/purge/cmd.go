@@ -39,10 +39,10 @@ func NewCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "purge [channel...]",
 		Short: "List or remove data that has no channel",
-		Long: "Lists the channels whose data storage holds with no channel record " +
-			"and no delete, with the bytes of their data. With channel keys, the " +
-			"command removes the data of those channels. Stop the Core first. " +
-			"Without --data, the command uses the data directory of the Core " +
+		Long: "Lists the channels that have data in storage but no channel record " +
+			"and no delete in progress, with the bytes of their data. With channel " +
+			"keys, the command removes the data of those channels. Stop the Core " +
+			"first. Without --data, the command uses the data directory of the Core " +
 			"service, if there is one.",
 		Example: "synnax purge --data /mnt/ssd1\n" +
 			"synnax purge 12 13 --data /mnt/ssd1",
@@ -80,7 +80,7 @@ func parseKeys(args []string) ([]channel.Key, error) {
 		}
 		keys[i] = channel.Key(k)
 	}
-	return keys, nil
+	return lo.Uniq(keys), nil
 }
 
 // run lists the data of dir that no channel names, or removes the data of keys, as a
@@ -92,8 +92,6 @@ func run(
 	dir, vsn string,
 	keys []channel.Key,
 ) error {
-	// Only a start of vsn makes the data what vsn reads, and a purge must not update
-	// it.
 	if !version.IsDev(vsn) {
 		if err := checkVersion(dir, vsn); err != nil {
 			return err
@@ -112,7 +110,7 @@ func run(
 		err = channel.Purge(ctx, layer.Gorp, layer.TS, keys)
 		// Close waits for the removals, so a removal that fails reaches faults first.
 		if err = errors.Join(err, layer.Close(ctx)); err != nil {
-			return err
+			return errors.Join(report(w, faults.all()), err)
 		}
 		purged := set.New(keys...)
 		failed, other := lo.FilterReject(faults.all(), func(err error, _ int) bool {
@@ -133,7 +131,7 @@ func run(
 	}
 	kept, err := channel.KeptData(ctx, layer.Gorp, layer.TS)
 	if err = errors.Join(err, layer.Close(ctx)); err != nil {
-		return err
+		return errors.Join(report(w, faults.all()), err)
 	}
 	if err = list(w, kept); err != nil {
 		return err

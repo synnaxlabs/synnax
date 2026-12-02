@@ -11,6 +11,7 @@ package purge_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
@@ -25,8 +26,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// createKept makes a data directory in a new temporary directory that holds channel
-// 12 with data and no channel record, and returns it.
+// createKept makes a data directory in a new temporary directory that holds channel 12
+// with data and no channel record, and returns it.
 func createKept(ctx SpecContext) string {
 	GinkgoHelper()
 	dir := MustSucceed(os.MkdirTemp("", "synnax-purge"))
@@ -100,6 +101,34 @@ var _ = Describe("Purge", func() {
 			HavePrefix("Removed the data of channel 12.\n"),
 			ContainSubstring("Storage reported: channel <77>"),
 		))
+	})
+
+	It("Should print the reports of the open when it refuses a purge", func() {
+		Expect(os.Mkdir(filepath.Join(dir, "cesium", "77"), 0o700)).To(Succeed())
+		out, err := run("77")
+		Expect(err).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("channel 77 holds no data")),
+		))
+		Expect(out).To(ContainSubstring("Storage reported: channel <77>"))
+	})
+
+	It("Should name a key given twice once", func() {
+		Expect(MustSucceed(run("12", "12"))).
+			To(Equal("Removed the data of channel 12.\n"))
+	})
+
+	It("Should remove the data beside the directory of an old virtual channel", func() {
+		virtual := filepath.Join(dir, "cesium", "88")
+		Expect(os.Mkdir(virtual, 0o700)).To(Succeed())
+		meta := MustSucceed(json.Marshal(map[string]any{
+			"key":       88,
+			"virtual":   true,
+			"data_type": "float32",
+		}))
+		Expect(os.WriteFile(filepath.Join(virtual, "meta.json"), meta, 0o600)).
+			To(Succeed())
+		Expect(MustSucceed(run("12"))).To(Equal("Removed the data of channel 12.\n"))
 	})
 
 	It("Should refuse an argument that is not a channel key", func() {
