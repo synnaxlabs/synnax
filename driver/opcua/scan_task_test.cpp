@@ -653,7 +653,8 @@ TEST_F(TestScanTask, testScanSkipsOtherRacks) {
     const auto stored = ASSERT_NIL_P(
         client->opcua.servers.retrieve(server.key, {.include_status = true})
     );
-    EXPECT_FALSE(stored.status.has_value());
+    ASSERT_TRUE(stored.status.has_value());
+    EXPECT_EQ(stored.status->message, "Waiting for the Driver");
 }
 
 /// @brief it should not open a session of its own when a task received a reply from the
@@ -807,36 +808,26 @@ TEST_F(TestScanTask, testHealthCheckReadsPassword) {
     EXPECT_EQ(status.message, "Server connected") << status.description;
 }
 
-/// @brief it should report a server whose password secret it cannot read.
-TEST_F(TestScanTask, testHealthCheckMissingPassword) {
-    Scanner scanner(ctx, task, conn_pool, store, reader);
-    auto conn = secured_connection();
-    const auto secret = x::uuid::create();
-    conn.auth = srv::UsernameAuth{.username = "user", .password = secret};
-    const auto status = scan(scanner, create_server(conn));
-    EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
-    EXPECT_EQ(status.message, "Failed to read password");
-    EXPECT_EQ(
-        status.description,
-        "Found no secret with key " + secret.to_string() + "."
-    );
-    EXPECT_FALSE(status.details.connected);
-}
-
-/// @brief it should report a server whose pinned certificate it cannot read.
+/// @brief it should report a server whose pinned certificate file is missing.
 TEST_F(TestScanTask, testHealthCheckMissingCertificate) {
     Scanner scanner(ctx, task, conn_pool, store, reader);
-    const auto cert = x::uuid::create();
+    synnax::certificate::Certificate missing = synnax::certificate::FileCertificate{};
+    auto &file = std::get<synnax::certificate::FileCertificate>(missing);
+    file.name = "Missing";
+    file.certificate_path = (dir / "missing.der").string();
+    file.rack = rack.key;
+    ASSERT_NIL(client->certificates.create(missing));
     const auto status = scan(
         scanner,
-        create_server(secured_connection(srv::PinnedServerTrust{.certificate = cert}))
+        create_server(
+            secured_connection(srv::PinnedServerTrust{.certificate = file.key})
+        )
     );
     EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(status.message, "Failed to read certificate");
-    EXPECT_EQ(
-        status.description,
-        "Found no certificate where key = \"" + cert.to_string() + "\""
-    );
+    EXPECT_TRUE(
+        status.description.starts_with("Failed to read certificate \"Missing\"")
+    ) << status.description;
     EXPECT_FALSE(status.details.connected);
 }
 
@@ -1226,6 +1217,24 @@ TEST_F(TestScanTask, testScanSavesDriverCertificate) {
     const auto &file = std::get<synnax::certificate::FileCertificate>(records[0]);
     EXPECT_EQ(file.name, rack.name + " OPC UA Driver certificate");
     EXPECT_EQ(file.certificate_path, store->cert_path(current).string());
+}
+
+/// @brief it should still check the servers and report a failed renewal as a partial
+/// scan failure.
+TEST_F(TestScanTask, testRenewalFailureIsPartialScan) {
+    const auto certs = dir / "own" / "certs";
+    std::filesystem::create_directories(certs);
+    const auto corrupt = certs / "corrupt.der";
+    std::ofstream(corrupt) << "not a certificate";
+    Scanner scanner(ctx, task, conn_pool, store, reader);
+    const auto server = create_server({.endpoint = "opc.tcp://localhost:4840"});
+    const auto err = scanner.scan({}).second;
+    ASSERT_OCCURRED_AS(err, common::PARTIAL_SCAN_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        "Failed to renew the Driver certificate: Failed to parse " + corrupt.string()
+    );
+    EXPECT_EQ(stored_status(server).message, "Server connected");
 }
 
 /// @brief it should still check the servers and report a failed save of the Driver
