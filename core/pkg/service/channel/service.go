@@ -181,9 +181,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if err = s.checkStorage(ctx); !ok(err, nil) {
 		return nil, err
 	}
-	s.drops = openDrops(cfg.Instrumentation, func(ctx context.Context, d PendingDrop) {
-		s.deleteStorage(ctx, d)
-	})
+	s.drops = openDrops(cfg.Instrumentation, s.deleteStorage)
 	ok(nil, s.drops)
 	// The channel limit counts each non-virtual channel. Declare takes the built-ins
 	// out after the scan. This is the only walk of the table: no index holds Virtual.

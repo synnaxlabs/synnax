@@ -29,9 +29,9 @@ const keptDataStatusKey = "channel_kept_data"
 
 // deleteStorage deletes the storage of the channels of d, whose records a committed
 // delete removed, then clears d. A failed delete logs its error, raises an error
-// status, keeps d for the next start, and returns false. It commits, so it never runs
-// in a commit hook.
-func (s *Service) deleteStorage(ctx context.Context, d PendingDrop) bool {
+// status, and keeps d for the next start. It commits, so it never runs in a commit
+// hook.
+func (s *Service) deleteStorage(ctx context.Context, d PendingDrop) {
 	if err := s.cfg.TS.Delete(Keys(d.Keys).Uint32()); err != nil {
 		s.cfg.L.Error(
 			"failed to delete the storage of deleted channels",
@@ -43,7 +43,7 @@ func (s *Service) deleteStorage(ctx context.Context, d PendingDrop) bool {
 			Description: err.Error(),
 			Time:        telem.Now(),
 		})
-		return false
+		return
 	}
 	if err := s.db.WithTx(ctx, func(tx gorp.Tx) error {
 		return s.pendingDrops.NewDelete().
@@ -52,7 +52,6 @@ func (s *Service) deleteStorage(ctx context.Context, d PendingDrop) bool {
 	}); err != nil {
 		s.cfg.L.Error("failed to clear a pending drop", zap.Error(err))
 	}
-	return true
 }
 
 // checkStorage drops the storage of each pending drop left, then raises the key
