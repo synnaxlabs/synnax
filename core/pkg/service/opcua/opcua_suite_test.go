@@ -15,7 +15,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -145,24 +144,4 @@ func (e *env) write(
 func (e *env) create(ctx SpecContext, mk string, conn map[string]any) device.Device {
 	GinkgoHelper()
 	return MustSucceed(e.write(ctx, mk, conn))
-}
-
-// connection returns the stored connection of the device with key.
-func (e *env) connection(ctx SpecContext, key device.Key) map[string]any {
-	GinkgoHelper()
-	var dev device.Device
-	Expect(e.devices.NewRetrieve().
-		Where(device.MatchKeys(key)).
-		Entry(&dev).
-		Exec(ctx, e.db)).To(Succeed())
-	conn, ok := dev.Properties["connection"].(map[string]any)
-	Expect(ok).To(BeTrue())
-	return conn
-}
-
-// run runs m in one transaction.
-func (e *env) run(ctx SpecContext, m gorp.Migration) error {
-	return e.db.WithTx(ctx, func(tx gorp.Tx) error {
-		return m.Run(ctx, tx, alamos.Instrumentation{})
-	})
 }
