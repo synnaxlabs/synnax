@@ -11,23 +11,18 @@
 the HITL station."""
 
 from abc import abstractmethod
-from typing import Protocol
+from typing import Unpack
 
 import numpy as np
 
 import synnax as sy
+from framework.test_case import Config
 from tests.arc.arc import ArcCase
-from tests.driver.task import delete_channels
+from tests.driver.task import DriverTask, delete_channels
 from tests.hitl.ethercat import START_TIMEOUT
 
 _DURATION = 10 * sy.TimeSpan.SECOND
 _MIN_FLIPS = 20
-
-
-class DriverTask(sy.task.Protocol, Protocol):
-    """A task that the Driver of the machine runs."""
-
-    def start(self, *, timeout: sy.CrudeTimeSpan = 5) -> None: ...
 
 
 class ArcLoopCase(ArcCase):
@@ -44,21 +39,23 @@ class ArcLoopCase(ArcCase):
     input_channel: str
     """The channel of the input, which the read task writes."""
     channels: list[str]
-    """The channels that the tasks write, which teardown deletes."""
+    """The channels of the tasks, which teardown deletes."""
     threshold: float
     """The value between the two levels of the input."""
-    # Twice the worst round trip on the station, which was 25 ms at 200 frames a
-    # second.
+    # Twice the worst round trip on the station, which was 25 ms at 200 frames a second.
     max_round_trip = 50 * sy.TimeSpan.MILLISECOND
     subscribe_channels: list[str] = []
-    _tasks: list[DriverTask]
+    _tasks: list[DriverTask[sy.task.StartConfig]]
+
+    def __init__(self, **kwargs: Unpack[Config]) -> None:
+        super().__init__(**kwargs)
+        self._tasks = []
 
     @abstractmethod
-    def create_tasks(self) -> list[DriverTask]:
+    def create_tasks(self) -> list[DriverTask[sy.task.StartConfig]]:
         """Returns the read task of input_channel and the write task of the output."""
 
     def setup(self) -> None:
-        self._tasks = []
         for tsk in self.create_tasks():
             self.client.tasks.configure(tsk)
             self._tasks.append(tsk)

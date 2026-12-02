@@ -10,8 +10,8 @@
 """An Arc program on the Driver of the CX5140 that runs the EtherCAT bus."""
 
 import synnax as sy
-from tests.driver.task import create_channel, create_index
-from tests.hitl.arc_loop_case import ArcLoopCase, DriverTask
+from tests.driver.task import DriverTask, create_channel, create_index
+from tests.hitl.arc_loop_case import ArcLoopCase
 from tests.hitl.cx_case import CXCase
 from tests.hitl.cx_ethercat import EL1008, EL2008, SLAVES
 from tests.hitl.ethercat import wait_for_slaves
@@ -35,7 +35,7 @@ class CXArcLoop(CXCase, ArcLoopCase):
     channels = ["hitl_cx_loop_in", "hitl_cx_loop_cmd", "hitl_cx_loop_state"]
     threshold = 0.5
 
-    def create_tasks(self) -> list[DriverTask]:
+    def create_tasks(self) -> list[DriverTask[sy.task.StartConfig]]:
         slaves = wait_for_slaves(self.client, self.rack.key, SLAVES)
         entry = sy.ethercat.find_entry(slaves[EL1008], "Input", pdo_name="Channel 1")
         data_type = sy.DataType(entry.data_type)

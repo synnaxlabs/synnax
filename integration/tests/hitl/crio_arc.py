@@ -14,8 +14,8 @@ import synnax as sy
 from framework.utils import create_indexed_pair, create_virtual_channel
 from tests.arc.arc import ArcCase
 from tests.driver.ni_task import retrieve_present_device
-from tests.driver.task import create_channel, create_index
-from tests.hitl.arc_loop_case import ArcLoopCase, DriverTask
+from tests.driver.task import DriverTask, create_channel, create_index
+from tests.hitl.arc_loop_case import ArcLoopCase
 from tests.hitl.crio_case import CRIOCase
 from x import spatial
 
@@ -79,12 +79,12 @@ class CRIOArcLoop(CRIOCase, ArcLoopCase):
 
     arc_source = LOOP_SOURCE
     arc_name_prefix = "CRIOArcLoop"
-    start_cmd_channel = "crio_arc_loop_start_cmd"
+    start_cmd_channel = "hitl_crio_loop_start_cmd"
     input_channel = "hitl_crio_loop_in"
     channels = ["hitl_crio_loop_in", "hitl_crio_loop_cmd", "hitl_crio_loop_state"]
     threshold = 2.5
 
-    def create_tasks(self) -> list[DriverTask]:
+    def create_tasks(self) -> list[DriverTask[sy.task.StartConfig]]:
         volts = spatial.ClosedBounds(lower=-10.0, upper=10.0)
         read = sy.ni.AnalogReadTask(
             name="HITL cRIO Arc Loop Read",
