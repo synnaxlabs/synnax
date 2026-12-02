@@ -85,3 +85,39 @@ func BenchmarkCommit(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkDelete deletes one domain from the middle of an index of 100,000 domains on
+// the OS file system, which writes the index again from that domain on.
+func BenchmarkDelete(b *testing.B) {
+	const n = 100_000
+	fsys, err := xfs.Default.Sub(b.TempDir())
+	if err != nil {
+		b.Fatal(err)
+	}
+	db, err := domain.Open(domain.Config{FS: fsys})
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer closeBenchDB(b, db)
+	for i := range n {
+		writeBenchDomain(b, db, telem.TimeStamp(2*i)*telem.SecondTS)
+	}
+	next := n / 2
+	b.ReportAllocs()
+	for b.Loop() {
+		if next == n {
+			b.Fatal("the index has no domain left to delete")
+		}
+		start := telem.TimeStamp(2*next) * telem.SecondTS
+		tr := start.SpanRange(500 * telem.Millisecond)
+		if _, err := db.Delete(
+			b.Context(),
+			tr,
+			fixedOffsetAndTimeStamp(0, tr.Start),
+			fixedOffsetAndTimeStamp(0, tr.End),
+		); err != nil {
+			b.Fatal(err)
+		}
+		next++
+	}
+}
