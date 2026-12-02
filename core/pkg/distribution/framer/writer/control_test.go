@@ -16,7 +16,9 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	xcontrol "github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/observe"
@@ -634,7 +636,13 @@ var _ = Describe("Control moved from Cesium", func() {
 								},
 								Authorities:       []xcontrol.Authority{100},
 								ErrOnUnauthorized: new(true),
-							})).Error().To(MatchError(xcontrol.ErrUnauthorized))
+							})).Error().To(SatisfyAll(
+								MatchError(xcontrol.ErrUnauthorized),
+								MatchError(func(err error) bool {
+									chErr, ok := errors.AsType[channel.Error](err)
+									return ok && chErr.Key == channel.Key(heldKey)
+								}, "a channel error of the held channel"),
+							))
 							MustOpen(db.OpenWriter(ctx, storageConfig{
 								ControlSubject:    xcontrol.Subject{Name: "Next"},
 								Channels:          []cesium.ChannelKey{freeKey},
