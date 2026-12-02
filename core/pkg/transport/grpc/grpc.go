@@ -68,6 +68,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/framer"
+	grpchttpserver "github.com/synnaxlabs/synnax/pkg/transport/grpc/http/server"
 	grpcicd "github.com/synnaxlabs/synnax/pkg/transport/grpc/icd"
 	labjackdevice "github.com/synnaxlabs/synnax/pkg/transport/grpc/labjack/device"
 	nichassis "github.com/synnaxlabs/synnax/pkg/transport/grpc/ni/chassis"
@@ -109,6 +110,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		master.New(&t, errs),
 		slave.New(&t, errs),
 		opcuaserver.New(&t, errs),
+		grpchttpserver.New(&t, errs),
 		secret.New(&t, errs),
 		certificate.New(&t, errs),
 		grpcicd.New(&t, errs),
@@ -200,14 +202,6 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	// OPC UA SERVER
 	t.OPCUAServerDelete = noop.UnaryServer[server.DeleteRequest, struct{}]{}
 	// HTTP SERVER
-	t.HTTPServerCreate = noop.UnaryServer[
-		httpserver.CreateRequest,
-		httpserver.CreateResponse,
-	]{}
-	t.HTTPServerRetrieve = noop.UnaryServer[
-		httpserver.RetrieveRequest,
-		httpserver.RetrieveResponse,
-	]{}
 	t.HTTPServerDispatch = noop.UnaryServer[
 		httpserver.DispatchRequest,
 		httpserver.DispatchResponse,

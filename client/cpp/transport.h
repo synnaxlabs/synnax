@@ -21,6 +21,7 @@
 #include "client/cpp/ethercat/master/master.h"
 #include "client/cpp/ethercat/slave/slave.h"
 #include "client/cpp/framer/framer.h"
+#include "client/cpp/http/server/server.h"
 #include "client/cpp/icd/icd.h"
 #include "client/cpp/labjack/device/device.h"
 #include "client/cpp/ni/chassis/chassis.h"
@@ -89,6 +90,8 @@ struct Transport {
     std::unique_ptr<ethercat::slave::DispatchClient> ethercat_slave_dispatch;
     std::unique_ptr<ethercat::slave::DeleteClient> ethercat_slave_delete;
     std::unique_ptr<opcua::server::CreateClient> opcua_server_create;
+    std::unique_ptr<http::server::CreateClient> http_server_create;
+    std::unique_ptr<http::server::RetrieveClient> http_server_retrieve;
     std::unique_ptr<opcua::server::RetrieveClient> opcua_server_retrieve;
     std::unique_ptr<opcua::server::DispatchClient> opcua_server_dispatch;
     std::shared_ptr<status::RetrieveClient> status_retrieve;
