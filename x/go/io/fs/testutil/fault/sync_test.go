@@ -33,7 +33,10 @@ func faulty(cfg fault.Config) *fault.FS {
 }
 
 var _ = Describe("Sync errors", func() {
-	always := fault.Config{SyncErrorRate: 1}
+	var always fault.Config
+	BeforeEach(func() {
+		always = fault.Config{SyncErrorRate: 1}
+	})
 
 	It("Should fail once, drop the changes, and succeed on the next Sync", func() {
 		fs := faulty(always)
