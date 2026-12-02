@@ -275,9 +275,12 @@ var _ = Describe("Refused writes across index groups", func() {
 		Expect(a.SetAuthority(writer.Config{
 			Authorities: []control.Authority{5},
 		})).To(Succeed())
-		_, authorized = commit(a)
+		// The held data is stored, so the commits answer the start, as in v0.62.0.
+		end, authorized = commit(a)
+		Expect(end).To(Equal(at(10)))
 		Expect(authorized).To(BeFalse())
-		_, authorized = commit(a)
+		end, authorized = commit(a)
+		Expect(end).To(Equal(at(10)))
 		Expect(authorized).To(BeTrue())
 		Expect(stored(ctx, idx1)).To(BeEquivalentTo(2))
 		Expect(a.Write(write(13, group1))).To(BeTrue())
