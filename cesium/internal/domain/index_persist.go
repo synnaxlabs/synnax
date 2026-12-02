@@ -58,9 +58,11 @@ func writtenPrefix(ptrs []pointer) []pointer {
 }
 
 // prepare encodes the pointers from start or from the first unpersisted pointer, if
-// earlier, so the returned write can run after the pointers change. Prepared writes run
-// in the order they prepare, so the caller must hold idx.mu for writing and must run
-// the returned write.
+// earlier, so the returned write can run after the pointers change. A write that starts
+// before the end of the pointers the file holds encodes every pointer, and replaces the
+// whole file when it runs, since a torn write in place could mix the bytes of two
+// pointers into one. Prepared writes run in the order they prepare, so the caller must
+// hold idx.mu for writing and must run the returned write.
 func (ip *indexPersist) prepare(start int) preparedWrite {
 	ticket := ip.p.tickets.Add(1) - 1
 	start = min(start, ip.idx.persistHead)
@@ -68,9 +70,14 @@ func (ip *indexPersist) prepare(start int) preparedWrite {
 	if ip.p.uncovered(ip.p.rewritten) {
 		start = 0
 	}
+	full := start < ip.p.held
+	if full {
+		start = 0
+	}
 	if start == 0 {
 		ip.p.rewritten = ticket + 1
 	}
+	ip.p.held = len(ip.idx.mu.pointers)
 	ip.idx.persistHead = len(ip.idx.mu.pointers)
 	buf, ok := ip.p.buffers.Get().(*[]byte)
 	if !ok {
@@ -82,6 +89,7 @@ func (ip *indexPersist) prepare(start int) preparedWrite {
 		buf:       buf,
 		start:     start,
 		count:     len(ip.idx.mu.pointers),
+		full:      full,
 		ticket:    ticket,
 		rewritten: ip.p.rewritten,
 	}
@@ -89,10 +97,12 @@ func (ip *indexPersist) prepare(start int) preparedWrite {
 
 // preparedWrite is one encoded write of the index. It owns its buffer until run.
 type preparedWrite struct {
-	p      *pointerPersist
-	buf    *[]byte
-	start  int
-	count  int
+	p     *pointerPersist
+	buf   *[]byte
+	start int
+	count int
+	// full is true when the write replaces the whole file.
+	full   bool
 	ticket uint64
 	// rewritten is pointerPersist.rewritten when the write prepared.
 	rewritten uint64
@@ -118,6 +128,9 @@ func (w preparedWrite) run() (err error) {
 	// cannot restore the pointers that write left out. The next prepare rewrites them.
 	if w.start > 0 && w.p.uncovered(w.rewritten) {
 		return errUncovered
+	}
+	if w.full {
+		return w.p.replace(*w.buf)
 	}
 	if err := w.p.Truncate(int64(w.count) * pointerByteSize); err != nil {
 		return err
@@ -146,6 +159,24 @@ type pointerPersist struct {
 	// rewritten is one more than the ticket of the last write that prepared every
 	// pointer, or zero. Guarded by idx.mu.
 	rewritten uint64
+	// held is the number of pointers that the file holds after the last prepared
+	// write, or after load before any. Guarded by idx.mu.
+	held int
+	fs   fs.FS
+}
+
+// replace writes b as the whole index file through a synced temporary file and a
+// rename, and opens the new file in place of the old.
+func (p *pointerPersist) replace(b []byte) error {
+	if err := p.File.Close(); err != nil {
+		return err
+	}
+	err := fs.WriteFileSynced(p.fs, indexFile, b)
+	f, openErr := p.fs.Open(indexFile, os.O_RDWR)
+	if openErr == nil {
+		p.File = f
+	}
+	return errors.Combine(err, openErr)
 }
 
 // uncovered returns whether a write failed at or after the full rewrite that
@@ -155,12 +186,12 @@ func (p *pointerPersist) uncovered(rewritten uint64) bool {
 	return failed > 0 && failed >= rewritten
 }
 
-func openPointerPersist(fs fs.FS) (*pointerPersist, error) {
-	f, err := fs.Open(indexFile, os.O_CREATE|os.O_RDWR)
+func openPointerPersist(fsys fs.FS) (*pointerPersist, error) {
+	f, err := fsys.Open(indexFile, os.O_CREATE|os.O_RDWR)
 	if err != nil {
 		return nil, err
 	}
-	p := &pointerPersist{File: f}
+	p := &pointerPersist{File: f, fs: fsys}
 	p.ticketDone.L = &p.Mutex
 	return p, nil
 }
@@ -178,7 +209,9 @@ func (p *pointerPersist) load() ([]pointer, error) {
 			return nil, err
 		}
 	}
-	return p.decode(b), nil
+	pointers := p.decode(b)
+	p.held = len(pointers)
+	return pointers, nil
 }
 
 type pointerCodec struct{}

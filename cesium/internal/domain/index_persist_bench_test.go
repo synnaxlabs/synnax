@@ -1,0 +1,45 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package domain_test
+
+import (
+	"testing"
+
+	"github.com/synnaxlabs/cesium/internal/domain"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/telem"
+)
+
+// BenchmarkBackfill writes one domain into a gap in the middle of an index of 100,000
+// domains on the OS file system, which writes the index again from that domain on.
+func BenchmarkBackfill(b *testing.B) {
+	const n = 100_000
+	fsys, err := xfs.Default.Sub(b.TempDir())
+	if err != nil {
+		b.Fatal(err)
+	}
+	db, err := domain.Open(domain.Config{FS: fsys})
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer closeBenchDB(b, db)
+	for i := range n {
+		writeBenchDomain(b, db, telem.TimeStamp(2*i)*telem.SecondTS)
+	}
+	gap := n / 2
+	b.ReportAllocs()
+	for b.Loop() {
+		if gap == n {
+			b.Fatal("the index has no gap left to backfill")
+		}
+		writeBenchDomain(b, db, telem.TimeStamp(2*gap+1)*telem.SecondTS)
+		gap++
+	}
+}

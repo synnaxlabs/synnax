@@ -28,10 +28,11 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// hookedFS runs writeAt on each write to the index file.
+// hookedFS runs write on each write of the index file, in place or through the
+// temporary file that replaces it.
 type hookedFS struct {
 	xfs.FS
-	writeAt func(p []byte) error
+	write func(p []byte) error
 }
 
 func (fs *hookedFS) Open(name string, flag int) (xfs.File, error) {
@@ -39,7 +40,7 @@ func (fs *hookedFS) Open(name string, flag int) (xfs.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	if name != "index.domain" {
+	if name != "index.domain" && name != "index.domain.tmp" {
 		return f, nil
 	}
 	return &hookedFile{File: f, fs: fs}, nil
@@ -50,11 +51,23 @@ type hookedFile struct {
 	fs *hookedFS
 }
 
+func (f *hookedFile) hook(p []byte) error {
+	if f.fs.write != nil {
+		return f.fs.write(p)
+	}
+	return nil
+}
+
+func (f *hookedFile) Write(p []byte) (int, error) {
+	if err := f.hook(p); err != nil {
+		return 0, err
+	}
+	return f.File.Write(p)
+}
+
 func (f *hookedFile) WriteAt(p []byte, off int64) (int, error) {
-	if f.fs.writeAt != nil {
-		if err := f.fs.writeAt(p); err != nil {
-			return 0, err
-		}
+	if err := f.hook(p); err != nil {
+		return 0, err
 	}
 	return f.File.WriteAt(p, off)
 }
@@ -385,7 +398,7 @@ var _ = Describe("Index Persist", Ordered, func() {
 						entered := make(chan struct{}, 2)
 						released, release := context.WithTimeout(ctx, 10*time.Second)
 						DeferCleanup(release)
-						hooked.writeAt = func(p []byte) error {
+						hooked.write = func(p []byte) error {
 							encoded := slices.Clone(p)
 							entered <- struct{}{}
 							<-released.Done()
@@ -402,7 +415,7 @@ var _ = Describe("Index Persist", Ordered, func() {
 						release()
 						Eventually(done).Should(Receive(BeNil()))
 						Eventually(done).Should(Receive(BeNil()))
-						hooked.writeAt = nil
+						hooked.write = nil
 
 						Expect(w1.Close()).To(Succeed())
 						Expect(w2.Close()).To(Succeed())
@@ -422,11 +435,11 @@ var _ = Describe("Index Persist", Ordered, func() {
 						Expect(w.Commit(ctx, 12*telem.SecondTS, nil)).To(Succeed())
 						MustSucceed(w.Write([]byte{3}))
 
-						hooked.writeAt = func([]byte) error { return ErrFault }
+						hooked.write = func([]byte) error { return ErrFault }
 						Expect(
 							w.Commit(ctx, 13*telem.SecondTS, nil),
 						).To(MatchError(ErrFault))
-						hooked.writeAt = nil
+						hooked.write = nil
 
 						Expect(w.Commit(ctx, 13*telem.SecondTS, nil)).To(Succeed())
 						Expect(w.Close()).To(Succeed())
@@ -442,11 +455,11 @@ var _ = Describe("Index Persist", Ordered, func() {
 					"Should succeed when a first commit retries after a failed write",
 					func(ctx SpecContext) {
 						w := openWriter(ctx, 10*telem.SecondTS, []byte{1, 2})
-						hooked.writeAt = func([]byte) error { return ErrFault }
+						hooked.write = func([]byte) error { return ErrFault }
 						Expect(
 							w.Commit(ctx, 12*telem.SecondTS, nil),
 						).To(MatchError(ErrFault))
-						hooked.writeAt = nil
+						hooked.write = nil
 
 						Expect(w.Commit(ctx, 12*telem.SecondTS, nil)).To(Succeed())
 						Expect(w.Close()).To(Succeed())
@@ -484,7 +497,7 @@ var _ = Describe("Index Persist", Ordered, func() {
 					released, release := context.WithTimeout(ctx, 10*time.Second)
 					DeferCleanup(release)
 					var blocked atomic.Bool
-					hooked.writeAt = func([]byte) error {
+					hooked.write = func([]byte) error {
 						if blocked.Swap(true) {
 							return nil
 						}
@@ -500,14 +513,14 @@ var _ = Describe("Index Persist", Ordered, func() {
 					"Should write only the pointers after the last persist",
 					func(ctx SpecContext) {
 						var written []int
-						hooked.writeAt = func(p []byte) error {
+						hooked.write = func(p []byte) error {
 							written = append(written, len(p))
 							return nil
 						}
 						for second := 1; second <= 4; second++ {
 							Expect(writeSecond(ctx, second)).To(Succeed())
 						}
-						hooked.writeAt = nil
+						hooked.write = nil
 						Expect(written).To(HaveLen(4))
 						Expect(written).To(HaveEach(written[0]))
 						expectDomains(
@@ -522,9 +535,9 @@ var _ = Describe("Index Persist", Ordered, func() {
 					"Should rewrite the pointers a failed write left out",
 					func(ctx SpecContext) {
 						Expect(writeSecond(ctx, 1)).To(Succeed())
-						hooked.writeAt = func([]byte) error { return ErrFault }
+						hooked.write = func([]byte) error { return ErrFault }
 						Expect(writeSecond(ctx, 2)).To(MatchError(ErrFault))
-						hooked.writeAt = nil
+						hooked.write = nil
 						Expect(writeSecond(ctx, 3)).To(Succeed())
 						expectDomains(ctx, []byte{1, 2, 3}, secondRanges(1, 2, 3)...)
 					},
@@ -555,7 +568,7 @@ var _ = Describe("Index Persist", Ordered, func() {
 						release()
 						Eventually(earlier).Should(Receive(MatchError(ErrFault)))
 						Eventually(queued).Should(Receive(BeNil()))
-						hooked.writeAt = nil
+						hooked.write = nil
 						expectDomains(
 							ctx,
 							[]byte{1, 2, 3},
@@ -593,7 +606,7 @@ var _ = Describe("Index Persist", Ordered, func() {
 						Eventually(failed).Should(Receive(MatchError(ErrFault)))
 						Eventually(rewrite).Should(Receive(BeNil()))
 						Eventually(partial).Should(Receive(BeNil()))
-						hooked.writeAt = nil
+						hooked.write = nil
 						expectDomains(
 							ctx,
 							[]byte{1, 2, 3, 4},
@@ -639,7 +652,7 @@ var _ = Describe("Index Persist", Ordered, func() {
 						release()
 						Eventually(failed).Should(Receive(MatchError(ErrFault)))
 						Eventually(deleted).Should(Receive(BeNil()))
-						hooked.writeAt = nil
+						hooked.write = nil
 						expectDomains(ctx, []byte{1, 4}, secondRanges(1, 4)...)
 					},
 				)
@@ -667,7 +680,7 @@ var _ = Describe("Index Persist", Ordered, func() {
 						release()
 						Eventually(failed).Should(Receive(MatchError(ErrFault)))
 						Eventually(closed).Should(Receive(BeNil()))
-						hooked.writeAt = nil
+						hooked.write = nil
 						expectDomains(
 							ctx,
 							[]byte{1, 10, 11, 12, 20},
@@ -715,9 +728,9 @@ var _ = Describe("Index Persist", Ordered, func() {
 						))
 						// Failing the persist of the writer's close leaves the index
 						// that the delete wrote.
-						hooked.writeAt = func([]byte) error { return ErrFault }
+						hooked.write = func([]byte) error { return ErrFault }
 						Expect(w.Close()).To(MatchError(ErrFault))
-						hooked.writeAt = nil
+						hooked.write = nil
 						reopen(fs)
 						Expect(
 							testutil.ReadDomain(ctx, db, telem.TimeRangeMax),

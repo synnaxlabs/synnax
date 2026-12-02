@@ -254,21 +254,31 @@ var _ = Describe("DB", func() {
 				Expect(iter.Close()).To(Succeed())
 				return read
 			}
-			It("Should keep the pointers before a failed write", func(ctx SpecContext) {
-				mem := fs.NewMem()
-				write(ctx, mem)
-				// The write truncates the file to hold three pointers and then fails,
-				// which leaves a pointer of zeros after the two.
-				db := open(WrapFaultyFS(mem, WithFailWriteAt("index.domain")))
-				Expect(testutil.WriteDomain(
-					ctx,
-					db,
-					(30 * telem.SecondTS).SpanRange(telem.Second),
-					[]byte{1, 2, 3, 4},
-				)).To(MatchError(ErrFault))
-				Expect(db.Close()).To(Succeed())
-				Expect(walk(ctx, mem)).To(Equal(ranges))
-			})
+			It(
+				"Should keep the pointers before a failed append",
+				func(ctx SpecContext) {
+					mem := fs.NewMem()
+					hooked := &hookedFS{FS: mem}
+					db := open(hooked)
+					for _, tr := range ranges {
+						Expect(testutil.WriteDomain(ctx, db, tr, []byte{1, 2, 3, 4})).
+							To(Succeed())
+					}
+					// The append truncates the file to hold three pointers and then
+					// fails,
+					// which leaves a pointer of zeros after the two.
+					hooked.write = func([]byte) error { return ErrFault }
+					Expect(testutil.WriteDomain(
+						ctx,
+						db,
+						(30 * telem.SecondTS).SpanRange(telem.Second),
+						[]byte{1, 2, 3, 4},
+					)).To(MatchError(ErrFault))
+					Expect(walk(ctx, mem)).To(Equal(ranges))
+					hooked.write = nil
+					Expect(db.Close()).To(Succeed())
+				},
+			)
 			DescribeTable(
 				"Should drop a pointer that no write could leave",
 				func(ctx SpecContext, tr telem.TimeRange, size uint32) {
