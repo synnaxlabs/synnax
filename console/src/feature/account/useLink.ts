@@ -12,6 +12,7 @@ import { Drift } from "@synnaxlabs/drift";
 import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Synnax } from "@synnaxlabs/pluto";
+import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
 
 import { parseLink } from "@/feature/account/handoff";
 import { Link } from "@/platform/link";
@@ -26,7 +27,9 @@ export interface LinkDeps extends Link.Deps {
 
 // The hub opens Synnax Desktop through the Tauri deep-link plugin alone.
 const DEFAULT_DEPS =
-  Session.Runtime.ENGINE === "tauri" ? Link.DEFAULT_DEPS : Link.NOOP_DEPS;
+  Session.Runtime.ENGINE === "tauri"
+    ? Link.createTauriDeps({ getCurrent, onOpenUrl })
+    : Link.NOOP_DEPS;
 
 /**
  * Takes the login link the hub opens Synnax Desktop with: applies its license key to

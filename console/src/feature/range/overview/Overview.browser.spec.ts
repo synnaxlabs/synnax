@@ -18,7 +18,6 @@ import { assert, describe, expect, it } from "vitest";
 import { Range } from "@/feature/range";
 import { preloadOverview, renderOverview } from "@/feature/range/overview/testutil";
 import { createTestLabel } from "@/platform/label/testutil";
-import { Link } from "@/platform/link";
 import { createTestRange, rangeColorBeside } from "@/platform/range/testutil";
 import {
   createTestClientWithGrants,
@@ -163,7 +162,7 @@ describe("range/overview", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Copy link" }));
       await waitFor(() =>
         expect(writeText).toHaveBeenLastCalledWith(
-          Link.createWeb(window.location.href, { type: "range", key: rng.key }),
+          expect.stringContaining(`?type=range&key=${rng.key}`),
         ),
       );
     });
@@ -208,7 +207,7 @@ describe("range/overview", () => {
       await pick("Copy link");
       await waitFor(() =>
         expect(writeText).toHaveBeenLastCalledWith(
-          Link.createWeb(window.location.href, { type: "range", key: rng.key }),
+          expect.stringContaining(`?type=range&key=${rng.key}`),
         ),
       );
       await pick("Download as CSV");

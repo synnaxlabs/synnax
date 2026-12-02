@@ -24,7 +24,6 @@ import { describe, expect, it } from "vitest";
 import { Project } from "@/feature/project";
 import { Table } from "@/feature/table";
 import { client, createPreloadedState, project } from "@/feature/table/testutil";
-import { Link } from "@/platform/link";
 import { Modals } from "@/platform/modals";
 import { findLastButton } from "@/platform/modals/testutil";
 import { Tree } from "@/platform/tree";
@@ -165,8 +164,8 @@ describe("table/tree", () => {
       await renderMenu({ tables: [t], withCore: true });
       fireEvent.click(await screen.findByText("Copy link"));
       await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
-      expect(writeText.mock.calls[0][0]).toBe(
-        Link.createWeb(window.location.href, { type: "table", key: t.key }),
+      expect(writeText.mock.calls[0][0]).toEqual(
+        expect.stringContaining(`?type=table&key=${t.key}`),
       );
     });
   });

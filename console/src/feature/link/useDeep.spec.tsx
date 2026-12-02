@@ -109,7 +109,7 @@ const PAGE = "https://core.example.com/console/";
 
 /** createPage returns a browser page whose address holds a web link to id. */
 const createPage = (id: resource.ID): PlatformLink.Page => {
-  const location = { href: `${PlatformLink.createWeb(PAGE, id)}&tab=2` };
+  const location = { href: `${PAGE}?type=${id.type}&key=${id.key}&tab=2` };
   const replaceState = (_: unknown, __: string, url?: string | URL | null): void => {
     if (url != null) location.href = url.toString();
   };

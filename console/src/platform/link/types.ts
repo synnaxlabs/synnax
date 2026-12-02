@@ -24,11 +24,11 @@ const TYPE_PARAM = "type";
 const KEY_PARAM = "key";
 
 /** @returns the desktop link to the cluster, or to the resource in it. */
-export const createDesktop = (clusterKey: string, id?: resource.ID): string =>
+const createDesktop = (clusterKey: string, id?: resource.ID): string =>
   id == null ? `${PREFIX}${clusterKey}` : `${PREFIX}${clusterKey}/${id.type}/${id.key}`;
 
 /** @returns the link to the Console at base, or to the resource on it. */
-export const createWeb = (base: string, id?: resource.ID): string => {
+const createWeb = (base: string, id?: resource.ID): string => {
   const url = new URL(base);
   url.search = "";
   url.hash = "";

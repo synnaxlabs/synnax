@@ -24,9 +24,7 @@ describe("Link.useCopyToClipboard", () => {
   it("copies the Console's address when no resource ID is given", async () => {
     const { result } = await renderHookWithConsole(() => Link.useCopyToClipboard());
     act(() => result.current({ clusterKey: "abc", name: "My Core" }));
-    await waitFor(() =>
-      expect(writeText).toHaveBeenCalledWith(Link.createWeb(window.location.href)),
-    );
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(Link.create("abc")));
   });
 
   it("appends the resource type and key when an ID is given", async () => {
@@ -40,7 +38,7 @@ describe("Link.useCopyToClipboard", () => {
     );
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledWith(
-        Link.createWeb(window.location.href, { type: "range", key: "r1" }),
+        Link.create("abc", { type: "range", key: "r1" }),
       ),
     );
   });

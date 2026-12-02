@@ -37,7 +37,7 @@ describe("EtherCAT slave tree item", () => {
     await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
     const [item] = write.mock.calls[0][0];
     expect(await item.data["text/html"].text()).toBe(
-      `<a href="${strings.escapeHTML(Link.createWeb(window.location.href, { type: "ethercat_slave", key }))}">Inlet</a>`,
+      `<a href="${strings.escapeHTML(Link.create("cluster-9", { type: "ethercat_slave", key }))}">Inlet</a>`,
     );
   });
 });

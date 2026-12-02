@@ -57,7 +57,7 @@ const useWaitFor = (
 export const useDeep = (
   connect: Link.Connect,
   handlers: Record<string, Link.Handler>,
-  deps: Link.Deps = Link.DEFAULT_DEPS,
+  deps: Link.Deps,
 ): void => {
   const handleError = Status.useAsyncErrorHandler();
   const dispatch = Session.useDispatch();

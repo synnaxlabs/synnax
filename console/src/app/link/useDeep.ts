@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
+
 import { Arc } from "@/feature/arc";
 import { Channel } from "@/feature/channel";
 import { Core } from "@/feature/core";
@@ -38,24 +40,33 @@ const useLabJackDeviceLinks = FLAGS.typedLabJackDevices
   ? useTypedLabJackDeviceLinks
   : useNoLinks;
 
+const DEPS =
+  Session.Runtime.ENGINE === "tauri"
+    ? Link.createTauriDeps({ getCurrent, onOpenUrl })
+    : Link.createWebDeps();
+
 // Keyed by the resource type, the segment after the cluster key in a deep link.
 const useLinks = (): void => {
-  Link.useDeep(Core.useLink(), {
-    arc: Arc.useLink(),
-    channel: Channel.useLink(),
-    device: Device.useLink(),
-    ...useEtherCATLinks(),
-    icd: ICD.useLink(),
-    ...useLabJackDeviceLinks(),
-    lineplot: LinePlot.useLink(),
-    log: Log.useLink(),
-    ...useNIDeviceLinks(),
-    project: Project.useLink(),
-    range: Range.useLink(),
-    schematic: Schematic.useLink(),
-    table: Table.useLink(),
-    task: Task.useLink(),
-  });
+  Link.useDeep(
+    Core.useLink(),
+    {
+      arc: Arc.useLink(),
+      channel: Channel.useLink(),
+      device: Device.useLink(),
+      ...useEtherCATLinks(),
+      icd: ICD.useLink(),
+      ...useLabJackDeviceLinks(),
+      lineplot: LinePlot.useLink(),
+      log: Log.useLink(),
+      ...useNIDeviceLinks(),
+      project: Project.useLink(),
+      range: Range.useLink(),
+      schematic: Schematic.useLink(),
+      table: Table.useLink(),
+      task: Task.useLink(),
+    },
+    DEPS,
+  );
 };
 
 // Synnax Desktop takes one link, its login, and Account.Guard handles that one.

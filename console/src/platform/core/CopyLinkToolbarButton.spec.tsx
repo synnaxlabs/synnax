@@ -41,6 +41,6 @@ describe("CopyLinkToolbarButton", () => {
       fireEvent.click(button);
     });
     expect(writeText).toHaveBeenCalledTimes(1);
-    expect(writeText.mock.calls[0][0]).toBe(Link.createWeb(window.location.href, id));
+    expect(writeText.mock.calls[0][0]).toBe(Link.create("cluster-9", id));
   });
 });

@@ -9,7 +9,7 @@
 
 import { useAsyncEffect, useSyncedRef } from "@synnaxlabs/lyra/hooks";
 
-import { DEFAULT_DEPS, type Deps } from "@/platform/link/deps";
+import type { Deps } from "@/platform/link/deps";
 
 /**
  * useReceive calls handle with each link the app receives: the link it holds on load,
@@ -20,7 +20,7 @@ import { DEFAULT_DEPS, type Deps } from "@/platform/link/deps";
  */
 export const useReceive = (
   handle: (urls: string[]) => void | Promise<void>,
-  deps: Deps = DEFAULT_DEPS,
+  deps: Deps,
 ): void => {
   const handleRef = useSyncedRef(handle);
   const receive = async (urls: string[]): Promise<void> => {

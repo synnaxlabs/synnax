@@ -8,10 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import type { UnlistenFn } from "@tauri-apps/api/event";
-import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
 
 import { parse, strip } from "@/platform/link/types";
-import { Session } from "@/session";
 
 /** Deps are the runtime bindings a deep link hook relies on. */
 export interface Deps {
@@ -74,8 +72,3 @@ export const NOOP_DEPS: Deps = {
   markHandled: () => {},
   onOpenURL: async () => () => {},
 };
-
-export const DEFAULT_DEPS: Deps =
-  Session.Runtime.ENGINE === "tauri"
-    ? createTauriDeps({ getCurrent, onOpenUrl })
-    : createWebDeps();

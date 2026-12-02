@@ -8,32 +8,29 @@
 // included in the file licenses/APL.txt.
 
 import type { resource } from "@synnaxlabs/client";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { Link } from "@/platform/link";
 
-const BASE = "https://core.example.com/console/?tab=2#top";
 const RANGE: resource.ID = { type: "range", key: "r1" };
 
-describe("Link.createDesktop", () => {
-  it("should name the cluster alone", () => {
-    expect(Link.createDesktop("c1")).toBe("synnax://cluster/c1");
-  });
+describe("Link.create", () => {
+  const original = window.location.href;
+  beforeEach(() => window.history.replaceState(null, "", "/console/?tab=2#top"));
+  afterEach(() => window.history.replaceState(null, "", original));
 
-  it("should name the resource in the cluster", () => {
-    expect(Link.createDesktop("c1", RANGE)).toBe("synnax://cluster/c1/range/r1");
-  });
-});
-
-describe("Link.createWeb", () => {
   it("should be the Console's address alone without a resource", () => {
-    expect(Link.createWeb(BASE)).toBe("https://core.example.com/console/");
+    expect(Link.create("c1")).toBe(`${window.location.origin}/console/`);
   });
 
-  it("should name the resource on the Console at the base address", () => {
-    expect(Link.createWeb(BASE, RANGE)).toBe(
-      "https://core.example.com/console/?type=range&key=r1",
+  it("should name the resource on the Console's address", () => {
+    expect(Link.create("c1", RANGE)).toBe(
+      `${window.location.origin}/console/?type=range&key=r1`,
     );
+  });
+
+  it("should make a link that parses back to the resource", () => {
+    expect(Link.parse(Link.create("c1", RANGE))).toEqual({ resource: RANGE });
   });
 });
 
@@ -49,8 +46,10 @@ describe("Link.parse", () => {
     });
   });
 
-  it("should parse the web link that createWeb makes", () => {
-    expect(Link.parse(Link.createWeb(BASE, RANGE))).toEqual({ resource: RANGE });
+  it("should parse a web link to a resource", () => {
+    expect(Link.parse("https://core.example.com/?type=range&key=r1&tab=2")).toEqual({
+      resource: RANGE,
+    });
   });
 
   it.each([
