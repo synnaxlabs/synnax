@@ -650,15 +650,15 @@ var _ = Describe("Factory", func() {
 		var typed driver.Factory
 		BeforeEach(func() { typed = newFactory(kafka.FactoryConfig{Typed: true}) })
 
-		// createCluster creates the typed cluster that the device with key moved to,
-		// on the suite's fake cluster.
-		createCluster := func(ctx context.Context, key device.Key) {
+		// createCluster creates a typed cluster on the suite's fake cluster and returns
+		// its key.
+		createCluster := func(ctx context.Context) device.Key {
 			GinkgoHelper()
 			r := rack.Rack{Name: "Kafka", Integrations: []string{kcluster.Integration}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return rackSvc.NewWriter(tx).Create(ctx, &r)
 			})).To(Succeed())
-			c := kcluster.Cluster{Key: device.TypedKey(key), Rack: r.Key, Name: "Plant"}
+			c := kcluster.Cluster{Rack: r.Key, Name: "Plant"}
 			c.SetDefaults()
 			for _, a := range cluster.ListenAddrs() {
 				host, port := MustSucceed2(net.SplitHostPort(a))
@@ -668,12 +668,12 @@ var _ = Describe("Factory", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return kafkaSvc.Clusters.NewWriter(tx).Create(ctx, &c)
 			})).To(Succeed())
+			return c.Key.String()
 		}
 
 		DescribeTable("Should start a task on the typed cluster of its device",
 			func(ctx SpecContext, typ string, build buildConfig) {
-				key := uuid.New().String()
-				createCluster(ctx, key)
+				key := createCluster(ctx)
 				t := newTask(ctx, typ, build(ctx, key, false))
 				dt := MustSucceed(typed.ConfigureTask(ctx, t, "cmd-1"))
 				DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
@@ -685,12 +685,21 @@ var _ = Describe("Factory", func() {
 			Entry("write", kafka.WriteTaskType, writeConfig),
 		)
 
-		DescribeTable("Should reject a device that has no typed cluster",
+		DescribeTable("Should reject a key of no typed cluster",
 			func(ctx SpecContext, typ string, build buildConfig) {
-				dev := createDevice(ctx, clusterProperties())
-				t := newTask(ctx, typ, build(ctx, dev.Key, false))
+				t := newTask(ctx, typ, build(ctx, uuid.New().String(), false))
 				Expect(typed.ConfigureTask(ctx, t, "cmd-1")).Error().
 					To(MatchError(query.ErrNotFound))
+			},
+			Entry("read", kafka.ReadTaskType, readConfig),
+			Entry("write", kafka.WriteTaskType, writeConfig),
+		)
+
+		DescribeTable("Should reject a device that is not a cluster key",
+			func(ctx SpecContext, typ string, build buildConfig) {
+				t := newTask(ctx, typ, build(ctx, "not-a-key", false))
+				Expect(typed.ConfigureTask(ctx, t, "cmd-1")).Error().
+					To(MatchError(validate.ErrValidation))
 			},
 			Entry("read", kafka.ReadTaskType, readConfig),
 			Entry("write", kafka.WriteTaskType, writeConfig),
