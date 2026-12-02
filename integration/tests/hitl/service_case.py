@@ -63,13 +63,14 @@ class ServiceCase(RemoteDriverCase):
                 f"SYNNAX_DRIVER_PASSWORD={conn.password}",
             )
         )
-        self._log_mark = self.mark_log()
         # A state file of an earlier run would log in as a rack that its teardown
         # deleted.
         self.ssh(
             f"sudo -n rm -rf {_STATE_DIR} && sudo -n $HOME/hitl/synnax-driver install "
             f"&& printf '%s\\n' {env} | sudo -n tee {_ENV_FILE} > /dev/null"
         )
+        # The install empties the log of the cRIO service.
+        self._log_mark = self.mark_log()
 
     def start_driver(self) -> None:
         self._driver_started = True
