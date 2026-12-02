@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Device } from "@/platform/device";
+import { Device as PDevice } from "@synnaxlabs/pluto";
 
-export const ContextMenuItems = (props: Device.ContextMenuItemsProps) => (
-  <Device.EditConnectionMenuItem {...props} />
-);
+import { SCHEMAS } from "@/feature/udp/device/types";
+
+export const { use } = PDevice.createRetrieve(SCHEMAS);

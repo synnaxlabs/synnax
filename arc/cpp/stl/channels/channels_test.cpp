@@ -49,35 +49,59 @@ runtime::node::Context make_context(bool *changed = nullptr) {
     };
 }
 
-TEST(ChannelModuleTest, CreateSourceNode) {
-    types::Param output_param;
-    output_param.name = ir::default_output_param;
-    output_param.type.kind = types::Kind::F32;
-
-    ir::Node ir_node;
-    ir_node.key = "source";
-    ir_node.type = "on";
-    ir_node.outputs.push_back(output_param);
-
-    types::Param channel_config;
-    channel_config.name = "channel";
-    channel_config.type.kind = types::Kind::U32;
-    channel_config.value = static_cast<uint32_t>(10);
-    ir_node.inputs.push_back(channel_config);
-
+/// @brief builds an on node over channel ch, read from state s.
+class OnUnderTest {
+public:
     ir::IR ir;
-    ir.nodes.push_back(ir_node);
+    std::shared_ptr<runtime::state::State> s;
+    std::unique_ptr<runtime::node::Node> node;
 
-    runtime::state::Config cfg{.ir = ir, .channels = {{10, ::x::telem::FLOAT32_T, 11}}};
-    const auto s = ASSERT_NIL_P(
-        runtime::state::State::open(cfg, runtime::errors::noop_handler)
-    );
+    OnUnderTest(
+        const uint32_t ch,
+        const std::vector<runtime::state::ChannelDigest> &channels,
+        const types::Kind kind = types::Kind::F32
+    ) {
+        types::Param output_param;
+        output_param.name = ir::default_output_param;
+        output_param.type.kind = kind;
+        types::Param channel_config;
+        channel_config.name = "channel";
+        channel_config.type.kind = types::Kind::U32;
+        channel_config.value = ch;
+        ir::Node ir_node;
+        ir_node.key = "source";
+        ir_node.type = "on";
+        ir_node.outputs.push_back(output_param);
+        ir_node.inputs.push_back(channel_config);
+        this->ir.nodes.push_back(ir_node);
+        runtime::state::Config cfg{.ir = this->ir, .channels = channels};
+        this->s = ASSERT_NIL_P(
+            runtime::state::State::open(cfg, runtime::errors::noop_handler)
+        );
+        channels::Module module(nullptr, nullptr);
+        this->node = ASSERT_NIL_P(module.create(
+            runtime::node::Config(
+                this->ir,
+                this->ir.nodes[0],
+                ASSERT_NIL_P(this->s->node("source"))
+            )
+        ));
+    }
 
-    channels::Module module(nullptr, nullptr);
-    auto state_node = ASSERT_NIL_P(s->node("source"));
-    auto node = ASSERT_NIL_P(
-        module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
-    );
+    /// @brief returns the sizes of the output data and time after one next.
+    std::pair<size_t, size_t> next(bool &changed) const {
+        changed = false;
+        auto ctx = make_context(&changed);
+        EXPECT_NIL(this->node->next(ctx));
+        auto checker = ASSERT_NIL_P(this->s->node("source"));
+        if (!changed) return {0, 0};
+        return {checker.output(0)->size(), checker.output_time(0)->size()};
+    }
+};
+
+TEST(ChannelModuleTest, CreateSourceNode) {
+    OnUnderTest source(10, {{10, ::x::telem::FLOAT32_T, 11}});
+    const auto &node = source.node;
     EXPECT_NE(node, nullptr);
 }
 
@@ -232,34 +256,9 @@ TEST(OnTest, PairsEachChannelWithTheTimeOfItsClock) {
 }
 
 TEST(OnTest, NextReadsChannelData) {
-    types::Param output_param;
-    output_param.name = ir::default_output_param;
-    output_param.type.kind = types::Kind::F32;
-
-    ir::Node ir_node;
-    ir_node.key = "source";
-    ir_node.type = "on";
-    ir_node.outputs.push_back(output_param);
-
-    types::Param channel_config;
-    channel_config.name = "channel";
-    channel_config.type.kind = types::Kind::U32;
-    channel_config.value = static_cast<uint32_t>(10);
-    ir_node.inputs.push_back(channel_config);
-
-    ir::IR ir;
-    ir.nodes.push_back(ir_node);
-
-    runtime::state::Config cfg{.ir = ir, .channels = {{10, ::x::telem::FLOAT32_T, 11}}};
-    const auto s = ASSERT_NIL_P(
-        runtime::state::State::open(cfg, runtime::errors::noop_handler)
-    );
-
-    channels::Module module(nullptr, nullptr);
-    auto state_node = ASSERT_NIL_P(s->node("source"));
-    auto node = ASSERT_NIL_P(
-        module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
-    );
+    OnUnderTest source(10, {{10, ::x::telem::FLOAT32_T, 11}});
+    const auto &s = source.s;
+    const auto &node = source.node;
 
     ::x::telem::Frame frame(2);
     auto data = ::x::telem::Series(std::vector<float>{1.5f, 2.5f, 3.5f});
@@ -288,34 +287,9 @@ TEST(OnTest, NextReadsChannelData) {
 }
 
 TEST(OnTest, TrimmedBatchKeepsItsTimeRange) {
-    types::Param output_param;
-    output_param.name = ir::default_output_param;
-    output_param.type.kind = types::Kind::F32;
-
-    ir::Node ir_node;
-    ir_node.key = "source";
-    ir_node.type = "on";
-    ir_node.outputs.push_back(output_param);
-
-    types::Param channel_config;
-    channel_config.name = "channel";
-    channel_config.type.kind = types::Kind::U32;
-    channel_config.value = static_cast<uint32_t>(10);
-    ir_node.inputs.push_back(channel_config);
-
-    ir::IR ir;
-    ir.nodes.push_back(ir_node);
-
-    runtime::state::Config cfg{.ir = ir, .channels = {{10, ::x::telem::FLOAT32_T, 11}}};
-    const auto s = ASSERT_NIL_P(
-        runtime::state::State::open(cfg, runtime::errors::noop_handler)
-    );
-
-    channels::Module module(nullptr, nullptr);
-    auto state_node = ASSERT_NIL_P(s->node("source"));
-    auto node = ASSERT_NIL_P(
-        module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
-    );
+    OnUnderTest source(10, {{10, ::x::telem::FLOAT32_T, 11}});
+    const auto &s = source.s;
+    const auto &node = source.node;
 
     auto ctx = make_context();
     ctx.cycle.now = ::x::telem::TimeStamp(101);
@@ -341,34 +315,9 @@ TEST(OnTest, TrimmedBatchKeepsItsTimeRange) {
 }
 
 TEST(OnTest, SkipsABatchTakenEntirelyBeforeEntry) {
-    types::Param output_param;
-    output_param.name = ir::default_output_param;
-    output_param.type.kind = types::Kind::F32;
-
-    ir::Node ir_node;
-    ir_node.key = "source";
-    ir_node.type = "on";
-    ir_node.outputs.push_back(output_param);
-
-    types::Param channel_config;
-    channel_config.name = "channel";
-    channel_config.type.kind = types::Kind::U32;
-    channel_config.value = static_cast<uint32_t>(10);
-    ir_node.inputs.push_back(channel_config);
-
-    ir::IR ir;
-    ir.nodes.push_back(ir_node);
-
-    runtime::state::Config cfg{.ir = ir, .channels = {{10, ::x::telem::FLOAT32_T, 11}}};
-    const auto s = ASSERT_NIL_P(
-        runtime::state::State::open(cfg, runtime::errors::noop_handler)
-    );
-
-    channels::Module module(nullptr, nullptr);
-    auto state_node = ASSERT_NIL_P(s->node("source"));
-    auto node = ASSERT_NIL_P(
-        module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
-    );
+    OnUnderTest source(10, {{10, ::x::telem::FLOAT32_T, 11}});
+    const auto &s = source.s;
+    const auto &node = source.node;
 
     bool changed = false;
     auto ctx = make_context(&changed);
@@ -403,34 +352,9 @@ TEST(OnTest, SkipsABatchTakenEntirelyBeforeEntry) {
 }
 
 TEST(OnTest, TrimsAStringBatchAtEntry) {
-    types::Param output_param;
-    output_param.name = ir::default_output_param;
-    output_param.type.kind = types::Kind::String;
-
-    ir::Node ir_node;
-    ir_node.key = "source";
-    ir_node.type = "on";
-    ir_node.outputs.push_back(output_param);
-
-    types::Param channel_config;
-    channel_config.name = "channel";
-    channel_config.type.kind = types::Kind::U32;
-    channel_config.value = static_cast<uint32_t>(12);
-    ir_node.inputs.push_back(channel_config);
-
-    ir::IR ir;
-    ir.nodes.push_back(ir_node);
-
-    runtime::state::Config cfg{.ir = ir, .channels = {{12, ::x::telem::STRING_T, 13}}};
-    const auto s = ASSERT_NIL_P(
-        runtime::state::State::open(cfg, runtime::errors::noop_handler)
-    );
-
-    channels::Module module(nullptr, nullptr);
-    auto state_node = ASSERT_NIL_P(s->node("source"));
-    auto node = ASSERT_NIL_P(
-        module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
-    );
+    OnUnderTest source(12, {{12, ::x::telem::STRING_T, 13}}, types::Kind::String);
+    const auto &s = source.s;
+    const auto &node = source.node;
 
     auto ctx = make_context();
     ctx.cycle.now = ::x::telem::TimeStamp(101);
@@ -457,34 +381,9 @@ TEST(OnTest, TrimsAStringBatchAtEntry) {
 }
 
 TEST(OnTest, NextHandlesChannelWithoutIndex) {
-    types::Param output_param;
-    output_param.name = ir::default_output_param;
-    output_param.type.kind = types::Kind::I32;
-
-    ir::Node ir_node;
-    ir_node.key = "source";
-    ir_node.type = "on";
-    ir_node.outputs.push_back(output_param);
-
-    types::Param channel_config;
-    channel_config.name = "channel";
-    channel_config.type.kind = types::Kind::U32;
-    channel_config.value = static_cast<uint32_t>(20);
-    ir_node.inputs.push_back(channel_config);
-
-    ir::IR ir;
-    ir.nodes.push_back(ir_node);
-
-    runtime::state::Config cfg{.ir = ir, .channels = {{20, ::x::telem::INT32_T, 0}}};
-    const auto s = ASSERT_NIL_P(
-        runtime::state::State::open(cfg, runtime::errors::noop_handler)
-    );
-
-    channels::Module module(nullptr, nullptr);
-    auto state_node = ASSERT_NIL_P(s->node("source"));
-    auto node = ASSERT_NIL_P(
-        module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
-    );
+    OnUnderTest source(20, {{20, ::x::telem::INT32_T, 0}}, types::Kind::I32);
+    const auto &s = source.s;
+    const auto &node = source.node;
 
     ::x::telem::Frame frame(1);
     auto data = ::x::telem::Series(std::vector<int32_t>{100, 200});
@@ -508,34 +407,8 @@ TEST(OnTest, NextHandlesChannelWithoutIndex) {
 }
 
 TEST(OnTest, NextReturnsEarlyOnEmptyChannel) {
-    types::Param output_param;
-    output_param.name = ir::default_output_param;
-    output_param.type.kind = types::Kind::F32;
-
-    ir::Node ir_node;
-    ir_node.key = "source";
-    ir_node.type = "on";
-    ir_node.outputs.push_back(output_param);
-
-    types::Param channel_config;
-    channel_config.name = "channel";
-    channel_config.type.kind = types::Kind::U32;
-    channel_config.value = static_cast<uint32_t>(999);
-    ir_node.inputs.push_back(channel_config);
-
-    ir::IR ir;
-    ir.nodes.push_back(ir_node);
-
-    runtime::state::Config cfg{.ir = ir, .channels = {{999, ::x::telem::FLOAT32_T, 0}}};
-    const auto s = ASSERT_NIL_P(
-        runtime::state::State::open(cfg, runtime::errors::noop_handler)
-    );
-
-    channels::Module module(nullptr, nullptr);
-    auto state_node = ASSERT_NIL_P(s->node("source"));
-    auto node = ASSERT_NIL_P(
-        module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
-    );
+    OnUnderTest source(999, {{999, ::x::telem::FLOAT32_T, 0}});
+    const auto &node = source.node;
 
     bool changed = false;
     auto ctx = make_context(&changed);
@@ -545,34 +418,9 @@ TEST(OnTest, NextReturnsEarlyOnEmptyChannel) {
 }
 
 TEST(OnTest, NextHandlesMultipleSeries) {
-    types::Param output_param;
-    output_param.name = ir::default_output_param;
-    output_param.type.kind = types::Kind::F32;
-
-    ir::Node ir_node;
-    ir_node.key = "source";
-    ir_node.type = "on";
-    ir_node.outputs.push_back(output_param);
-
-    types::Param channel_config;
-    channel_config.name = "channel";
-    channel_config.type.kind = types::Kind::U32;
-    channel_config.value = static_cast<uint32_t>(10);
-    ir_node.inputs.push_back(channel_config);
-
-    ir::IR ir;
-    ir.nodes.push_back(ir_node);
-
-    runtime::state::Config cfg{.ir = ir, .channels = {{10, ::x::telem::FLOAT32_T, 11}}};
-    const auto s = ASSERT_NIL_P(
-        runtime::state::State::open(cfg, runtime::errors::noop_handler)
-    );
-
-    channels::Module module(nullptr, nullptr);
-    auto state_node = ASSERT_NIL_P(s->node("source"));
-    auto node = ASSERT_NIL_P(
-        module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
-    );
+    OnUnderTest source(10, {{10, ::x::telem::FLOAT32_T, 11}});
+    const auto &s = source.s;
+    const auto &node = source.node;
 
     ::x::telem::Frame frame1(2);
     auto d1 = ::x::telem::Series(1.0f);
@@ -612,34 +460,9 @@ TEST(OnTest, NextHandlesMultipleSeries) {
 }
 
 TEST(OnTest, NextSkipsOnIndexCountMismatch) {
-    types::Param output_param;
-    output_param.name = ir::default_output_param;
-    output_param.type.kind = types::Kind::F32;
-
-    ir::Node ir_node;
-    ir_node.key = "source";
-    ir_node.type = "on";
-    ir_node.outputs.push_back(output_param);
-
-    types::Param channel_config;
-    channel_config.name = "channel";
-    channel_config.type.kind = types::Kind::U32;
-    channel_config.value = static_cast<uint32_t>(10);
-    ir_node.inputs.push_back(channel_config);
-
-    ir::IR ir;
-    ir.nodes.push_back(ir_node);
-
-    runtime::state::Config cfg{.ir = ir, .channels = {{10, ::x::telem::FLOAT32_T, 11}}};
-    const auto s = ASSERT_NIL_P(
-        runtime::state::State::open(cfg, runtime::errors::noop_handler)
-    );
-
-    channels::Module module(nullptr, nullptr);
-    auto state_node = ASSERT_NIL_P(s->node("source"));
-    auto node = ASSERT_NIL_P(
-        module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
-    );
+    OnUnderTest source(10, {{10, ::x::telem::FLOAT32_T, 11}});
+    const auto &s = source.s;
+    const auto &node = source.node;
 
     ::x::telem::Frame frame1(2);
     auto d1 = ::x::telem::Series(1.0f);
@@ -666,34 +489,9 @@ TEST(OnTest, NextSkipsOnIndexCountMismatch) {
 }
 
 TEST(OnTest, NextSkipsOnAlignmentMismatch) {
-    types::Param output_param;
-    output_param.name = ir::default_output_param;
-    output_param.type.kind = types::Kind::F64;
-
-    ir::Node ir_node;
-    ir_node.key = "source";
-    ir_node.type = "on";
-    ir_node.outputs.push_back(output_param);
-
-    types::Param channel_config;
-    channel_config.name = "channel";
-    channel_config.type.kind = types::Kind::U32;
-    channel_config.value = static_cast<uint32_t>(30);
-    ir_node.inputs.push_back(channel_config);
-
-    ir::IR ir;
-    ir.nodes.push_back(ir_node);
-
-    runtime::state::Config cfg{.ir = ir, .channels = {{30, ::x::telem::FLOAT64_T, 31}}};
-    const auto s = ASSERT_NIL_P(
-        runtime::state::State::open(cfg, runtime::errors::noop_handler)
-    );
-
-    channels::Module module(nullptr, nullptr);
-    auto state_node = ASSERT_NIL_P(s->node("source"));
-    auto node = ASSERT_NIL_P(
-        module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
-    );
+    OnUnderTest source(30, {{30, ::x::telem::FLOAT64_T, 31}}, types::Kind::F64);
+    const auto &s = source.s;
+    const auto &node = source.node;
 
     ::x::telem::Frame frame(2);
     auto data = ::x::telem::Series(std::vector<double>{1.0, 2.0});
@@ -717,34 +515,9 @@ TEST(OnTest, NextSkipsOnAlignmentMismatch) {
 }
 
 TEST(OnTest, NextCallsMarkChanged) {
-    types::Param output_param;
-    output_param.name = ir::default_output_param;
-    output_param.type.kind = types::Kind::F32;
-
-    ir::Node ir_node;
-    ir_node.key = "source";
-    ir_node.type = "on";
-    ir_node.outputs.push_back(output_param);
-
-    types::Param channel_config;
-    channel_config.name = "channel";
-    channel_config.type.kind = types::Kind::U32;
-    channel_config.value = static_cast<uint32_t>(10);
-    ir_node.inputs.push_back(channel_config);
-
-    ir::IR ir;
-    ir.nodes.push_back(ir_node);
-
-    runtime::state::Config cfg{.ir = ir, .channels = {{10, ::x::telem::FLOAT32_T, 11}}};
-    const auto s = ASSERT_NIL_P(
-        runtime::state::State::open(cfg, runtime::errors::noop_handler)
-    );
-
-    channels::Module module(nullptr, nullptr);
-    auto state_node = ASSERT_NIL_P(s->node("source"));
-    auto node = ASSERT_NIL_P(
-        module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
-    );
+    OnUnderTest source(10, {{10, ::x::telem::FLOAT32_T, 11}});
+    const auto &s = source.s;
+    const auto &node = source.node;
 
     ::x::telem::Frame frame(2);
     auto data = ::x::telem::Series(1.0f);
@@ -2121,56 +1894,6 @@ TEST(BoolChannelTest, NormalizesNonzeroWriteToOne) {
     f.flush_and_ingest();
     EXPECT_EQ(f.read_bool(4), 1);
 }
-
-/// @brief builds an on node over channel ch, read from state s.
-class OnUnderTest {
-public:
-    ir::IR ir;
-    std::shared_ptr<runtime::state::State> s;
-    std::unique_ptr<runtime::node::Node> node;
-
-    OnUnderTest(
-        const uint32_t ch,
-        const std::vector<runtime::state::ChannelDigest> &channels,
-        const types::Kind kind = types::Kind::F32
-    ) {
-        types::Param output_param;
-        output_param.name = ir::default_output_param;
-        output_param.type.kind = kind;
-        types::Param channel_config;
-        channel_config.name = "channel";
-        channel_config.type.kind = types::Kind::U32;
-        channel_config.value = ch;
-        ir::Node ir_node;
-        ir_node.key = "source";
-        ir_node.type = "on";
-        ir_node.outputs.push_back(output_param);
-        ir_node.inputs.push_back(channel_config);
-        this->ir.nodes.push_back(ir_node);
-        runtime::state::Config cfg{.ir = this->ir, .channels = channels};
-        this->s = ASSERT_NIL_P(
-            runtime::state::State::open(cfg, runtime::errors::noop_handler)
-        );
-        channels::Module module(nullptr, nullptr);
-        this->node = ASSERT_NIL_P(module.create(
-            runtime::node::Config(
-                this->ir,
-                this->ir.nodes[0],
-                ASSERT_NIL_P(this->s->node("source"))
-            )
-        ));
-    }
-
-    /// @brief returns the sizes of the output data and time after one next.
-    std::pair<size_t, size_t> next(bool &changed) const {
-        changed = false;
-        auto ctx = make_context(&changed);
-        EXPECT_NIL(this->node->next(ctx));
-        auto checker = ASSERT_NIL_P(this->s->node("source"));
-        if (!changed) return {0, 0};
-        return {checker.output(0)->size(), checker.output_time(0)->size()};
-    }
-};
 
 ::x::telem::Series aligned_at(::x::telem::Series s, const uint64_t a) {
     s.alignment = ::x::telem::Alignment(a);

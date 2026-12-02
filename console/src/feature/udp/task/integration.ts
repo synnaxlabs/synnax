@@ -7,25 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package alamos
+import { Device } from "@/feature/udp/device";
+import { PREFIX, READ_SCHEMAS } from "@/feature/udp/task/types";
+import { Bus } from "@/platform/bus";
 
-import "go.opentelemetry.io/otel/codes"
-
-// Status represents the general status of an operation.
-type Status uint8
-
-func (s Status) otel() codes.Code {
-	switch s {
-	case statusOk:
-		return codes.Ok
-	case statusError:
-		return codes.Error
-	default:
-		return codes.Unset
-	}
-}
-
-const (
-	statusOk Status = iota
-	statusError
-)
+export const { INTEGRATION, COMMANDS, ContextMenuItems } = Bus.createIntegration({
+  prefix: PREFIX,
+  name: "UDP",
+  network: Device.NETWORK,
+  read: READ_SCHEMAS,
+});

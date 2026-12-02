@@ -75,6 +75,7 @@ var _ = Describe("Read task", func() {
 		t := newTask(ctx, kafka.ReadTaskType, cfg)
 		dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
 		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+		StartRun(dt.Run)
 		return dt, t
 	}
 
@@ -923,6 +924,7 @@ var _ = Describe("Read task", func() {
 			})
 			dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
 			DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+			StartRun(dt.Run)
 			Expect(dt.Exec(ctx, task.Command{
 				Task: t.Key, Type: "start", Key: "cmd-2",
 			})).To(Succeed())
@@ -947,6 +949,7 @@ var _ = Describe("Read task", func() {
 			})
 			dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
 			DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+			StartRun(dt.Run)
 			Expect(dt.Exec(hookkv.WithHook(ctx, refuse), task.Command{
 				Task: t.Key, Type: "start", Key: "cmd-2",
 			})).To(MatchError(errCommit))
@@ -1057,6 +1060,7 @@ var _ = Describe("Read task", func() {
 			})
 			dt2 := MustSucceed(f.ConfigureTask(ctx, t2, "cmd-1"))
 			DeferCleanup(func() { Expect(dt2.Stop()).To(Succeed()) })
+			StartRun(dt2.Run)
 			Expect(dt2.Exec(ctx, task.Command{
 				Task: t2.Key, Type: "start", Key: "cmd-2",
 			})).To(Succeed())

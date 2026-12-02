@@ -252,8 +252,9 @@ func whole[T any](dst *T, c Cursor) error {
 		return zero(dst, c)
 	case kindInsert, kindMove:
 		return c.notList()
+	default:
+		panic(fmt.Sprintf("patch: invalid action kind %d", c.kind))
 	}
-	panic(fmt.Sprintf("patch: invalid action kind %d", c.kind))
 }
 
 // zero leaves the zero value in a required field that the action empties, which only a
@@ -295,8 +296,9 @@ func optional[T any](dst **T, c Cursor) error {
 		return nil
 	case kindInsert, kindMove:
 		return c.notList()
+	default:
+		panic(fmt.Sprintf("patch: invalid action kind %d", c.kind))
 	}
-	panic(fmt.Sprintf("patch: invalid action kind %d", c.kind))
 }
 
 // decode stores the action's value in dst as a JSON round trip would. A strict cursor
