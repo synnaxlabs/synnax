@@ -165,10 +165,13 @@ jobs:
         if: steps.base.outputs.touched == 'true' && matrix.node
         uses: ./.github/actions/setup-pnpm
 
+      # The head can predate .github/actions/setup-uv, so this calls setup-uv itself.
       - name: Set up uv
         if: steps.base.outputs.touched == 'true' && matrix.uv
-        uses: ./.github/actions/setup-uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
+          version: latest-known
+          cache-dependency-glob: uv.lock
           enable-cache: true
 
       - name: Compare the reports

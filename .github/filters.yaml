@@ -32,6 +32,7 @@ cpp: &cpp
   - .clang-format
   - .clang-format-ignore
   - .clang-tidy
+  - .github/actions/setup-uv/**
   - .github/scripts/apt_install.sh
   - .github/workflows/test.cpp.yaml
   - BUILD.bazel
@@ -308,11 +309,13 @@ dead_code_go:
   - *core
   - *freighter_integration
   - *oracle
+  - .github/actions/setup-uv/**
   - .github/dead-code-go.json
   - scripts/check_dead_code_go.py
 
 dead_code_py:
   - "**/*.py"
+  - .github/actions/setup-uv/**
   - .github/dead-code-py.json
   - pyproject.toml
 
@@ -470,6 +473,7 @@ oracle_check:
   - .clang-format
   - .clang-format-ignore
   - .github/actions/setup-pnpm/**
+  - .github/actions/setup-uv/**
   - .github/workflows/check.oracle.yaml
   - .prettierignore
   - .prettierrc
@@ -506,6 +510,7 @@ scripts:
 
 suppressions_py:
   - "**/*.py"
+  - .github/actions/setup-uv/**
 
 runners:
   - *py
