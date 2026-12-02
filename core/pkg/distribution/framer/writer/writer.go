@@ -48,8 +48,9 @@ func (w *Writer) Write(frame frame.Frame) (authorized bool, err error) {
 // authorized is false if the writer lacks control of a channel with samples to commit,
 // and the end is then zero. authorized is also false if a write since the last commit
 // was refused for no control. The commit then commits nothing in an index group that
-// the refused write reached, unless a later write landed in it. When the refused write
-// lacked control of the index, the next commit commits the writes before it. The writer
+// the refused write reached, unless a later write landed in it, and returns the end of
+// the last commit. When the refused write lacked control of the index, the next commit
+// commits the writes before it, unless another writer already stored them. The writer
 // stays open so that it can regain control.
 func (w *Writer) Commit() (end telem.TimeStamp, authorized bool, err error) {
 	res, err := w.exec(Request{Command: CommandCommit}, true)
