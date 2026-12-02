@@ -532,7 +532,7 @@ TEST_F(SpoolTest, RemovesSegmentOfFailedWrite) {
     auto err = writer->write(frame_of(1));
     ASSERT_MATCHES(err, x::fs::FS_ERROR);
     const auto again = writer->write(frame_of(2));
-    ASSERT_EQ(again.data, err.data);
+    ASSERT_EQ(again.data(), err.data());
     ASSERT_FALSE(std::filesystem::exists(this->dir / "0.seg"));
     ASSERT_NIL(ASSERT_NIL_P(spool->open_writer(header_of(1)))->write(frame_of(1)));
     ASSERT_EQ(spool->refused(), 2);
@@ -1061,7 +1061,7 @@ TEST_F(SpoolTest, SetsAsideSegment) {
         const auto bad = spool->bad_segments();
         ASSERT_EQ(bad.size(), 1);
         EXPECT_EQ(bad[0].path, this->dir / "0.seg.bad");
-        EXPECT_EQ(bad[0].cause.data, err.data);
+        EXPECT_EQ(bad[0].cause.data(), err.data());
     }
     EXPECT_FALSE(std::filesystem::exists(this->dir / "0.seg"));
     EXPECT_TRUE(std::filesystem::exists(this->dir / "0.seg.bad"));

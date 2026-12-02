@@ -528,7 +528,7 @@ x::errors::Error Writer::fail(
     if (const auto rm_err = journal::remove(this->spool.segment_path(this->key)))
         this->failed = x::errors::Error(
             rm_err,
-            err.message() + ", then failed to remove the segment: " + rm_err.data
+            err.message() + ", then failed to remove the segment: " + rm_err.data()
         );
     return this->failed;
 }
