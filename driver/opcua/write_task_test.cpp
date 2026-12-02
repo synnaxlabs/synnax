@@ -506,11 +506,13 @@ TEST_F(TestWriteTask, testReconnectUsesUpdatedServer) {
     testutil::Server moved_server(moved_server_cfg);
     moved_server.start();
     ASSERT_TRUE(moved_server.wait_until_ready());
+    auto moved_cfg = conn_cfg;
+    moved_cfg.endpoint = "opc.tcp://localhost:4858";
     ASSERT_NIL(
         testutil::set_connection(
             *ctx->client,
             this->opc_server.key.to_string(),
-            {.endpoint = "opc.tcp://localhost:4858"}
+            {.endpoint = moved_cfg.endpoint}
         )
     );
     server->stop();
