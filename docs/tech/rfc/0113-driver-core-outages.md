@@ -64,6 +64,11 @@ unreachable. All forwarders share one queue budget, the Driver setting
 each frame. A stop sends what the queue holds for at most `outage.drain_timeout`, 5 s by
 default, then cancels the Core stream, and drops and counts the rest.
 
+The forwarder retrieves the channels of a writer before its first Core open. A task that
+starts while the Core is already unreachable therefore publishes to the bus with clock 0
+until that retrieve succeeds. For the outage, Arc pairs those series with synthetic
+timestamps, and the clocks change when the Core returns.
+
 After a transient or interrupted Core error (§3.8), the forwarder closes the live
 writer, spools the queued frames in order, and reopens the live writer only after the
 queue is empty. Every spooled frame therefore comes before the next live session, as RFC
