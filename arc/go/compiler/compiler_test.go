@@ -5956,6 +5956,130 @@ var _ = Describe("Compiler", func() {
 			},
 		)
 
+		Describe("math.abs", func() {
+			var (
+				i32    = func(v int32) uint64 { return uint64(uint32(v)) }
+				i64    = func(v int64) uint64 { return uint64(v) }
+				f32    = func(v float32) uint64 { return uint64(math.Float32bits(v)) }
+				absI32 = []byte{
+					0x41,
+					0x00,
+					0x20,
+					0x00,
+					0x6b,
+					0x20,
+					0x00,
+					0x20,
+					0x00,
+					0x41,
+					0x00,
+					0x48,
+					0x1b,
+				}
+				compile = func(ctx SpecContext, dt string) compiler.Output {
+					GinkgoHelper()
+					return MustSucceed(compileWithHostImports(ctx, `
+					import math
+					func compute(v `+dt+`) `+dt+` {
+						return math.abs(v)
+					}`, nil))
+				}
+			)
+
+			DescribeTable(
+				"Should give the absolute value in the type of the argument",
+				func(ctx SpecContext, dt string, arg, expected uint64) {
+					mod := MustSucceed(r.Instantiate(ctx, compile(ctx, dt).WASM))
+					compute := mod.ExportedFunction("compute")
+					Expect(
+						MustSucceed(compute.Call(ctx, arg)),
+					).To(Equal([]uint64{expected}))
+				},
+				Entry("i8 negative", "i8", i32(-5), i32(5)),
+				Entry("i8 positive", "i8", i32(5), i32(5)),
+				Entry("i8 minimum", "i8", i32(math.MinInt8), i32(math.MinInt8)),
+				Entry("i16 negative", "i16", i32(-5), i32(5)),
+				Entry("i16 minimum", "i16", i32(math.MinInt16), i32(math.MinInt16)),
+				Entry("i32 negative", "i32", i32(-5), i32(5)),
+				Entry("i32 minimum", "i32", i32(math.MinInt32), i32(math.MinInt32)),
+				Entry("i64 negative", "i64", i64(-5), i64(5)),
+				Entry("i64 minimum", "i64", i64(math.MinInt64), i64(math.MinInt64)),
+				Entry("u8 maximum", "u8", uint64(math.MaxUint8), uint64(math.MaxUint8)),
+				Entry(
+					"u16 maximum",
+					"u16",
+					uint64(math.MaxUint16),
+					uint64(math.MaxUint16),
+				),
+				Entry(
+					"u32 maximum",
+					"u32",
+					uint64(math.MaxUint32),
+					uint64(math.MaxUint32),
+				),
+				Entry(
+					"u64 maximum",
+					"u64",
+					uint64(math.MaxUint64),
+					uint64(math.MaxUint64),
+				),
+				Entry("f32 negative", "f32", f32(-1.5), f32(1.5)),
+				Entry(
+					"f64 negative",
+					"f64",
+					math.Float64bits(-1.5),
+					math.Float64bits(1.5),
+				),
+				Entry("f64 negative infinity", "f64",
+					math.Float64bits(math.Inf(-1)), math.Float64bits(math.Inf(1))),
+				Entry("f64 negative zero", "f64",
+					math.Float64bits(math.Copysign(0, -1)), math.Float64bits(0)),
+			)
+
+			It("Should give NaN for NaN", func(ctx SpecContext) {
+				mod := MustSucceed(r.Instantiate(ctx, compile(ctx, "f64").WASM))
+				compute := mod.ExportedFunction("compute")
+				results := MustSucceed(compute.Call(ctx, math.Float64bits(math.NaN())))
+				Expect(math.IsNaN(math.Float64frombits(results[0]))).To(BeTrue())
+			})
+
+			It("Should import no host function", func(ctx SpecContext) {
+				mod := MustSucceed(r.CompileModule(ctx, compile(ctx, "i32").WASM))
+				Expect(mod.ImportedFunctions()).To(BeEmpty())
+			})
+
+			It("Should not export the helper function", func(ctx SpecContext) {
+				mod := MustSucceed(r.Instantiate(ctx, compile(ctx, "i32").WASM))
+				Expect(mod.ExportedFunction("$abs_i32")).To(BeNil())
+			})
+
+			It("Should add the helper function only for a signed integer",
+				func(ctx SpecContext) {
+					Expect(
+						bytes.Contains(compile(ctx, "i32").WASM, absI32),
+					).To(BeTrue())
+					Expect(
+						bytes.Contains(compile(ctx, "u32").WASM, absI32),
+					).To(BeFalse())
+					Expect(
+						bytes.Contains(compile(ctx, "f64").WASM, absI32),
+					).To(BeFalse())
+				},
+			)
+
+			It("Should reject a series", func(ctx SpecContext) {
+				Expect(compileWithHostImports(ctx, `
+				import math
+				func compute() f64 {
+					s series f64 := [1.5, 2.5]
+					a := math.abs(s)
+					return 1.0
+				}`, nil)).Error().To(MatchError(ContainSubstring(
+					"math.abs requires a number, got series f64",
+				)))
+			})
+		})
+
 		// Deprecated: bare now() is retained for backwards compatibility.
 		// Prefer time.now(). See "Should execute time.now() via qualified name" above.
 		It("Should execute bare now() (deprecated)", func(ctx SpecContext) {

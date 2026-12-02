@@ -395,6 +395,12 @@ var _ = Describe("Math", func() {
 			Expect(sym.Name).To(Equal("pow"))
 			Expect(sym.Internal).To(BeTrue())
 		})
+		It("Should expose math.abs as a WASM function", func(ctx SpecContext) {
+			sym := math(ctx, "abs")
+			Expect(sym.Name).To(Equal("abs"))
+			Expect(sym.Exec).To(Equal(symbol.ExecWASM))
+			Expect(sym.Internal).To(BeFalse())
+		})
 	})
 
 	Describe("Factory", func() {

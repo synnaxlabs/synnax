@@ -29,6 +29,7 @@ import (
 )
 
 const (
+	absSymbolName        = "abs"
 	avgSymbolName        = "avg"
 	countInputParam      = "count"
 	derivativeSymbolName = "derivative"
@@ -140,6 +141,14 @@ var (
 		doc.Divider(),
 		doc.Code("arc", "sensor -> math.derivative() -> rate_output"),
 	)
+	absDoc = doc.New(
+		doc.Paragraph("Returns the absolute value of a number."),
+		doc.Divider(),
+		doc.Code(
+			"arc",
+			"func deviation(x chan f64, target f64) f64 {\n    return math.abs(x - target)\n}",
+		),
+	)
 	isNaNDoc = doc.New(
 		doc.Paragraph("Returns true if a float value is NaN."),
 		doc.Divider(),
@@ -242,6 +251,27 @@ func newPowSymbol() *symbol.Symbol {
 	}
 }
 
+func newAbsSymbol() *symbol.Symbol {
+	return &symbol.Symbol{
+		Name: absSymbolName,
+		Kind: symbol.KindFunction,
+		Exec: symbol.ExecWASM,
+		Type: types.Function(types.FunctionProperties{
+			Inputs: types.Params{
+				{Name: "value", Type: types.Variable("T", &numConstraint)},
+			},
+			Outputs: types.Params{
+				{
+					Name: ir.DefaultOutputParam,
+					Type: types.Variable("T", &numConstraint),
+				},
+			},
+		}),
+		Trigger: symbol.TriggerOnly,
+		Doc:     absDoc,
+	}
+}
+
 func newDerivativeSymbol() *symbol.Symbol {
 	return &symbol.Symbol{
 		Name: derivativeSymbolName,
@@ -279,6 +309,7 @@ func NewSymbols() []*symbol.Symbol {
 		minSym,
 		maxSym,
 		derivative,
+		newAbsSymbol(),
 		newFloatCheckSymbol(isNaNSymbolName, isNaNDoc),
 		newFloatCheckSymbol(isInfiniteSymbolName, isInfiniteDoc),
 		newFloatCheckSymbol(isFiniteSymbolName, isFiniteDoc),
