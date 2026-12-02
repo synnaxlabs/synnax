@@ -1053,6 +1053,10 @@ export const PAYLOAD_SCHEMAS: {
 
 /** WriteTarget sends one message to one device on a serial port or a socket. */
 export const writeTargetZ = z.object({
+  /** key uniquely identifies the target within the task. */
+  key: z.string().default(id.create),
+  /** disabled is true when the target is excluded from the task. */
+  disabled: z.boolean().default(false),
   /** icd is the key of the ICD that holds the message. */
   icd: keyZ,
   /** message is the message the target sends. */

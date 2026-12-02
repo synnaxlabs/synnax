@@ -120,6 +120,7 @@ func chanPrefix(dir reflect.ChanDir) string {
 		return "<-chan "
 	case reflect.BothDir:
 		return "chan "
+	default:
+		panic(fmt.Sprintf("types: invalid channel direction %d", dir))
 	}
-	panic(fmt.Sprintf("types: invalid channel direction %d", dir))
 }

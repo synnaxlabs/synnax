@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer/controller"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
@@ -137,7 +138,7 @@ type gates struct {
 	controls *controls
 	byKey    map[channel.Key]*gate
 	groups   map[channel.Key]*group
-	// written holds the channels of the Cesium writer of the session.
+	// written holds the channels that the session writes.
 	written set.Set[channel.Key]
 }
 
@@ -172,9 +173,6 @@ func (cs *controls) openGates(
 	byKey := make(map[channel.Key]cesium.Channel, len(channels))
 	for _, ch := range channels {
 		byKey[channel.Key(ch.Key)] = ch
-	}
-	if cfg.Start.IsZero() {
-		cfg.Start = telem.Now()
 	}
 	persistOnly := cfg.Mode == ModePersistOnly
 	for i, key := range cfg.Keys {
@@ -253,6 +251,18 @@ func (g *gates) group(index channel.Key) *group {
 func (g *gates) lacks(key cesium.ChannelKey) bool {
 	gt, ok := g.byKey[channel.Key(key)]
 	return ok && !gt.Authorized()
+}
+
+// exclude returns fr without the channels that the session lacks control of, and true
+// when it left one out.
+func (g *gates) exclude(fr frame.Frame) (frame.Frame, bool) {
+	var refused channel.Keys
+	for rawI, key := range fr.RawKeys() {
+		if !fr.ShouldExcludeRaw(rawI) && g.lacks(uint32(key)) {
+			refused = append(refused, key)
+		}
+	}
+	return fr.ExcludeKeys(refused), len(refused) > 0
 }
 
 // setAuthority sets the authority of the session over its channels. Naming a data
@@ -366,15 +376,19 @@ func (cs *controls) nameHolder(err error) error {
 	return cs.name(err, held, held.Reached)
 }
 
-// nameOpenHolder names, as nameHolder does, the holder in the refusal of an open at
-// start, and the part of [start, the end of time) that the holder holds. A Cesium claim
-// of an open reaches only its start.
-func (cs *controls) nameOpenHolder(err error, start telem.TimeStamp) error {
+// nameOpenHolder names, as nameHolder does, the holder in the refusal of an open of
+// cfg, and the part of the control range of the open that the holder holds. The range
+// is the nanosecond at the start of a persist only open, and otherwise the start to the
+// end of time. A Cesium claim of an open reaches only its start.
+func (cs *controls) nameOpenHolder(err error, cfg Config) error {
 	held, ok := errors.AsType[cesium.HeldError](err)
 	if !ok {
 		return err
 	}
-	open := start.Range(telem.TimeStampMax)
+	open := cfg.Start.Range(telem.TimeStampMax)
+	if cfg.Mode == ModePersistOnly {
+		open = cfg.Start.SpanRange(telem.Nanosecond)
+	}
 	return cs.name(err, held, open.Intersection(held.TimeRange))
 }
 

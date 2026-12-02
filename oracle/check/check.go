@@ -25,6 +25,7 @@ package check
 
 import (
 	"context"
+	"fmt"
 	"sort"
 
 	"github.com/synnaxlabs/oracle/pipeline"
@@ -205,6 +206,8 @@ func Run(
 			report.TotalRun++
 			report.TotalFailed++
 		case StatusSkipped:
+		default:
+			panic(fmt.Sprintf("unknown gate status %d", gr.Status))
 		}
 	}
 	report.Elapsed = telem.Since(start)

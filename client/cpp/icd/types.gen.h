@@ -1397,6 +1397,10 @@ payload_from_proto(const ::service::icd::pb::Payload &pb);
 
 /// @brief WriteTarget sends one message to one device on a serial port or a socket.
 struct WriteTarget {
+    /// @brief key uniquely identifies the target within the task.
+    std::string key;
+    /// @brief disabled is true when the target is excluded from the task.
+    bool disabled = false;
     /// @brief icd is the key of the ICD that holds the message.
     Key icd;
     /// @brief message is the message the target sends.

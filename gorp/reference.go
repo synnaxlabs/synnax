@@ -688,11 +688,10 @@ func (r *reference[K, E, T]) dependents(
 			}
 			texts[i] = text
 		}
-		at := j
 		if positions != nil {
-			at = positions[j]
+			j = positions[j]
 		}
-		out[at] = texts
+		out[j] = texts
 	}
 	return out, nil
 }

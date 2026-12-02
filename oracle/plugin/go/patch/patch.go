@@ -974,6 +974,8 @@ func hashValue(sel string, ptr bool, sh shape, depth int) []string {
 		)
 		return append(lines, "}")
 	case shapePrimitive:
+	default:
+		panic(fmt.Sprintf("unknown shape kind %d", sh.kind))
 	}
 	call := func(method, goType string) []string {
 		if sh.converted {

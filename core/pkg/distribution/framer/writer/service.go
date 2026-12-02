@@ -14,6 +14,7 @@ package writer
 
 import (
 	"context"
+	"slices"
 	"sync/atomic"
 	"uuid"
 
@@ -158,6 +159,12 @@ func (c Config) split(
 		}
 	}
 	return stored, leased, free
+}
+
+// controlled returns c without its free channels, which have no control.
+func (c Config) controlled() Config {
+	controlled, _, _ := c.split(nil)
+	return controlled
 }
 
 func (c Config) toStorage() cesium.WriterConfig {
@@ -376,6 +383,10 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 	if err != nil {
 		return nil, err
 	}
+	// The Cesium claim, the gates, and a refusal of the writer all start at cfg.Start.
+	if cfg.Start.IsZero() {
+		cfg.Start = telem.Now()
+	}
 
 	stored, virtual, records, err := s.resolve(ctx, cfg.Keys)
 	if err != nil {
@@ -391,15 +402,16 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 	var (
 		storedCfg, leased, freeKeys = cfg.split(virtualKeys)
 		hasStorage                  = len(storedCfg.Keys) > 0
-		hasFree                     = len(freeKeys) > 0 || len(leased.Keys) > 0
-		pipe                        = plumber.New()
-		receiverAddresses           []address.Address
-		routeSequencerTo            address.Address
-		freeIndexes                 map[channel.Key]channel.Key
-		freeAlignments              map[channel.Key]telem.Alignment
-		leasedGates                 *gates
-		releaseLeased               func()
-		transfers                   []transfer
+		// A writer with stored channels gates and writes its leased virtual channels in
+		// its session, so that each command makes one control update.
+		freeLeased        = !hasStorage && len(leased.Keys) > 0
+		hasFree           = len(freeKeys) > 0 || freeLeased
+		pipe              = plumber.New()
+		receiverAddresses []address.Address
+		routeSequencerTo  address.Address
+		freeIndexes       map[channel.Key]channel.Key
+		alignments        map[channel.Key]telem.Alignment
+		releaseLeased     func()
 	)
 
 	// Reserve the write alignments before any pipeline resources are opened, so a
@@ -407,22 +419,18 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 	if len(freeKeys) > 0 {
 		freeIndexes = freeIndexesOf(freeKeys, records)
 	}
-	// The free writer writes the leased virtual channels too, and gates them.
-	freeKeys = append(freeKeys, leased.Keys...)
-	if hasFree {
-		if freeAlignments, err = s.freeWriteAlignments.reserve(
-			freeKeys,
+	if len(freeKeys) > 0 || len(leased.Keys) > 0 {
+		if alignments, err = s.freeWriteAlignments.reserve(
+			slices.Concat(freeKeys, leased.Keys),
 			freeIndexes,
 		); err != nil {
 			return nil, err
 		}
 	}
+	// The hold comes before the Cesium open, and the gates after it, so that no other
+	// session's transfer or write waits on either.
 	if len(leased.Keys) > 0 {
-		if releaseLeased, leasedGates, transfers, err = s.holdLeased(
-			ctx,
-			leased,
-			virtual,
-		); err != nil {
+		if releaseLeased, err = s.holdLeased(ctx, leased); err != nil {
 			return nil, err
 		}
 	}
@@ -436,12 +444,14 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 
 	if hasStorage {
 		routeSequencerTo = storageWriterAddr
-		w, err := s.newStorage(ctx, storedCfg, stored)
+		w, err := s.newStorage(ctx, storedCfg, cfg.controlled(), stored, leasedChannels{
+			keys:     leased.Keys,
+			channels: virtual,
+			aligner:  newAligner(leased.Keys, nil, alignments),
+			release:  releaseLeased,
+		})
 		if err != nil {
-			// The transfers of the leased gates were never notified, so neither is
-			// their release.
 			if releaseLeased != nil {
-				leasedGates.release()
 				releaseLeased()
 			}
 			return nil, err
@@ -449,19 +459,29 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 		pipe.SetSegment(storageWriterAddr, w)
 		receiverAddresses = append(receiverAddresses, storageWriterAddr)
 	}
-	s.controls.notify(transfers)
 
 	if hasFree {
 		routeSequencerTo = freeWriterAddr
+		var (
+			keys = freeKeys
+			g    *gates
+		)
+		if freeLeased {
+			keys = slices.Concat(freeKeys, leased.Keys)
+			var transfers []transfer
+			if g, transfers, err = s.controls.openGates(leased, virtual); err != nil {
+				releaseLeased()
+				return nil, err
+			}
+			s.controls.notify(transfers)
+		}
 		w := s.newFree(
 			cfg.Mode,
 			*cfg.Sync,
-			freeKeys,
-			freeIndexes,
-			freeAlignments,
+			newAligner(keys, freeIndexes, alignments),
 			cfg.ControlSubject.Group,
-			leasedGates,
-			releaseLeased,
+			g,
+			lo.Ternary(freeLeased, releaseLeased, nil),
 		)
 		pipe.SetSegment(freeWriterAddr, w)
 		receiverAddresses = append(receiverAddresses, freeWriterAddr)
@@ -470,32 +490,25 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 	var sw func(context.Context, Request, map[address.Address]Request) error
 	if hasStorage && hasFree {
 		routeSequencerTo = switchAddr
-		sw = newSwitch(virtualKeys)
+		sw = switchFree
 	}
 	return newSegment(pipe, receiverAddresses, routeSequencerTo, sw), nil
 }
 
-// holdLeased holds the channels of leased against a delete and opens their gates. The
-// hold waits out a delete claim, so it reads the records of the channels again once it
-// holds them: a channel that a delete removed fails as not found. It returns the
-// function that releases the hold.
-func (s *Service) holdLeased(
-	ctx context.Context,
-	leased Config,
-	virtual []cesium.Channel,
-) (release func(), g *gates, transfers []transfer, err error) {
-	if release, err = s.claims.hold(ctx, leased.Keys); err != nil {
-		return nil, nil, nil, err
+// holdLeased holds the channels of leased against a delete. The hold waits out a delete
+// claim, so it reads the records of the channels again once it holds them: a channel
+// that a delete removed fails as not found. It returns the function that releases the
+// hold.
+func (s *Service) holdLeased(ctx context.Context, leased Config) (func(), error) {
+	release, err := s.claims.hold(ctx, leased.Keys)
+	if err != nil {
+		return nil, err
 	}
 	if _, _, _, err = s.resolve(ctx, leased.Keys); err != nil {
 		release()
-		return nil, nil, nil, err
+		return nil, err
 	}
-	if g, transfers, err = s.controls.openGates(leased, virtual); err != nil {
-		release()
-		return nil, nil, nil, err
-	}
-	return release, g, transfers, nil
+	return release, nil
 }
 
 // resolve returns the Cesium channels of the keys that Cesium stores, the channels of
