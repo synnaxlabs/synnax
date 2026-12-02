@@ -130,11 +130,13 @@ class ServiceCase[DriverT: ServiceDriver](RemoteDriverCase[DriverT]):
                     self.client.arcs.delete(self._arc_key)
             super().teardown()
         finally:
-            with self._try_to("uninstall the Driver service"):
-                self.driver.ssh(
-                    f"sudo -n {DRIVER} uninstall; "
-                    f"sudo -n rm -rf {_ENV_FILE} {_STATE_DIR}"
-                )
+            # A setup that fails after the install leaves driver unset.
+            for driver in self._drivers:
+                with self._try_to(f"uninstall the service on {driver.rack_name}"):
+                    driver.ssh(
+                        f"sudo -n {DRIVER} uninstall; "
+                        f"sudo -n rm -rf {_ENV_FILE} {_STATE_DIR}"
+                    )
 
     def _wait_for_ticks(self) -> None:
         got = 0
