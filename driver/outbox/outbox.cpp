@@ -254,7 +254,8 @@ x::errors::Error Outbox::load(const std::uint64_t key, const std::uint64_t pos) 
         if (decode_err) return decode_err;
         const auto size = journal::RECORD_PREFIX_SIZE + record->payload.size();
         const bool over_cap = request.has_end_range() &&
-                              before + reader->pos() > this->cfg.max_bytes;
+                              (before + reader->pos() > this->cfg.max_bytes ||
+                               this->calls.size() >= this->cfg.max_calls);
         this->enqueue({
             .request = std::make_shared<const pb::Call>(std::move(request)),
             .segment = key,
