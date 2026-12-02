@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -129,7 +130,9 @@ func EmitChannelKey[ASTNode antlr.ParserRuleContext](
 		ctx.Writer.WriteLocalGet(sym.ID)
 		return
 	}
-	ctx.Writer.WriteI32Const(int32(channelKeyOf(sym)))
+	ctx.Writer.WriteI32Const(
+		xmath.Reinterpret[int32](xmath.MustNarrow[uint32](channelKeyOf(sym))),
+	)
 }
 
 // channelKeyOf returns the channel key sym refers to: its SourceID when sym is
@@ -170,10 +173,17 @@ func castAndEmitConst[ASTNode antlr.ParserRuleContext](
 		if b, ok := v.(bool); ok {
 			cast = b
 		}
-	case types.KindI8, types.KindI16, types.KindI32, types.KindU8, types.KindU16,
-		types.KindU32:
+	case types.KindI8, types.KindI16, types.KindI32:
 		if n, ok := asInt64(v); ok {
-			cast = int32(n)
+			if i, err := xmath.Narrow[int32](n); err == nil {
+				cast = i
+			}
+		}
+	case types.KindU8, types.KindU16, types.KindU32:
+		if n, ok := asInt64(v); ok {
+			if u, err := xmath.Narrow[uint32](n); err == nil {
+				cast = xmath.Reinterpret[int32](u)
+			}
 		}
 	case types.KindI64:
 		if n, ok := asInt64(v); ok {
@@ -181,7 +191,7 @@ func castAndEmitConst[ASTNode antlr.ParserRuleContext](
 		}
 	case types.KindU64:
 		if n, ok := asInt64(v); ok {
-			cast = uint64(n)
+			cast = xmath.Reinterpret[uint64](n)
 		}
 	case types.KindF32:
 		if f, ok := asFloat64(v); ok {
@@ -229,7 +239,7 @@ func asInt64(v any) (int64, bool) {
 	case uint32:
 		return int64(n), true
 	case uint64:
-		return int64(n), true
+		return xmath.Reinterpret[int64](n), true
 	case telem.TimeSpan:
 		return int64(n), true
 	}
@@ -255,7 +265,7 @@ func emitStatefulLoad[ASTNode antlr.ParserRuleContext](
 	idx int,
 	t types.Type,
 ) {
-	ctx.Writer.WriteI32Const(int32(idx))
+	ctx.Writer.WriteI32Const(xmath.MustNarrow[int32](idx))
 	emitZeroValue(ctx, t)
 	if t.Kind == types.KindSeries {
 		ctx.Resolver.EmitStateLoadSeries(ctx.Writer, ctx.WriterID, *t.Elem)

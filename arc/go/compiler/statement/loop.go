@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 )
 
 func compileForStatement(
@@ -509,7 +510,7 @@ func compileBreakStatement(
 	if !ok {
 		return errors.New("break outside loop")
 	}
-	label := uint32(ctx.BlockDepth() - entry.BreakDepth)
+	label := xmath.MustNarrow[uint32](ctx.BlockDepth() - entry.BreakDepth)
 	ctx.Writer.WriteBr(label)
 	return nil
 }
@@ -521,7 +522,7 @@ func compileContinueStatement(
 	if !ok {
 		return errors.New("continue outside loop")
 	}
-	label := uint32(ctx.BlockDepth() - entry.ContinueDepth)
+	label := xmath.MustNarrow[uint32](ctx.BlockDepth() - entry.ContinueDepth)
 	ctx.Writer.WriteBr(label)
 	return nil
 }
