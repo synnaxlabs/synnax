@@ -283,6 +283,64 @@ describe("Schematic", () => {
       expect(utils.queryByRole("menuitem", { hidden: true })).toBeNull();
     });
 
+    const TANKS: schematic.New["nodes"] = [
+      ...PUMP,
+      { key: "n2", position: { x: 200, y: 0 }, config: { variant: "tank" } },
+    ];
+
+    const pressSelectKind = async (target: Element): Promise<void> =>
+      await act(async () => {
+        fireEvent.keyDown(target, { code: "ControlLeft", ctrlKey: true });
+        fireEvent.keyDown(target, { code: "AltLeft", ctrlKey: true, altKey: true });
+        fireEvent.keyDown(target, { code: "KeyA", ctrlKey: true, altKey: true });
+        fireEvent.keyUp(target, { code: "KeyA", ctrlKey: true, altKey: true });
+        fireEvent.keyUp(target, { code: "AltLeft", ctrlKey: true });
+        fireEvent.keyUp(target, { code: "ControlLeft" });
+      });
+
+    it("should select the same kind on Control+Alt+A in the canvas", async () => {
+      const onSelectionChange = vi.fn();
+      const { utils } = await renderSchematic(TANKS, {
+        selected: ["n1"],
+        onSelectionChange,
+      });
+      await utils.findByText("Pump");
+      const container = utils.container.querySelector<HTMLElement>(
+        ".pluto-diagram__container",
+      );
+      if (container == null) throw new Error("the schematic drew no container");
+      container.focus();
+      await pressSelectKind(container);
+      expect(onSelectionChange).toHaveBeenCalledWith(["n1", "n2"]);
+    });
+
+    it("should leave the selection on Control+Alt+A outside the canvas", async () => {
+      const onSelectionChange = vi.fn();
+      const { utils } = await renderSchematic(TANKS, {
+        selected: ["n1"],
+        onSelectionChange,
+      });
+      await utils.findByText("Pump");
+      const outside = document.createElement("button");
+      document.body.appendChild(outside);
+      outside.focus();
+      await pressSelectKind(outside);
+      outside.remove();
+      expect(onSelectionChange).not.toHaveBeenCalled();
+    });
+
+    it("should open the menu on Shift+F10 in view mode", async () => {
+      const { utils } = await renderSchematic(PUMP, { editable: false });
+      await utils.findByText("Pump");
+      const container = utils.container.querySelector<HTMLElement>(
+        ".pluto-diagram__container",
+      );
+      if (container == null) throw new Error("the schematic drew no container");
+      container.focus();
+      await pressMenuKey(container);
+      expect(await utils.findByRole("menu", { hidden: true })).toBeTruthy();
+    });
+
     it("should clear the selection on a right click of the empty canvas", async () => {
       const onSelectionChange = vi.fn();
       const { utils } = await renderSchematic(PUMP, {

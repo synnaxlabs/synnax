@@ -27,6 +27,7 @@ import { useAddNode } from "@/schematic/editor";
 import { Gesture } from "@/schematic/gesture";
 import { Group } from "@/schematic/group";
 import { canDropHaulItem, filterHaulItems } from "@/schematic/haul";
+import { Keys } from "@/schematic/Keys";
 import type { Menu } from "@/schematic/menu";
 import { Context } from "@/schematic/menu/context";
 import { targetOf } from "@/schematic/menu/target";
@@ -313,39 +314,10 @@ export const Schematic = ({
     if (menu != null) contextMenu.open(e);
   };
 
-  // Shift+F10 and the Menu key open the menu over the selection, or over the middle
-  // of the canvas when nothing is selected.
-  const handleOpenMenu = () => {
-    const container = ref.current;
-    if (menu == null || container == null || !BaseDiagram.hasFocus(container)) return;
-    const keys = editable ? (selectedRef.current ?? []) : [];
+  const handleOpenMenu = (keys: string[], at: xy.XY) => {
     setOpened({ target: targetOfSelection(keys), keys, pointed: null });
-    const bounds = box.construct(container);
-    const keySet = new Set(keys);
-    const selection = Array.from(
-      container.querySelectorAll(`${NODE_SELECTOR}, ${EDGE_SELECTOR}`),
-    )
-      .filter((el) => keySet.has(el.getAttribute("data-id") ?? ""))
-      .map((el) => box.construct(el));
-    const visible =
-      selection.length === 0
-        ? box.ZERO
-        : box.intersection(box.bound(selection), bounds);
-    contextMenu.open(box.center(box.area(visible) > 0 ? visible : bounds));
+    contextMenu.open(at);
   };
-
-  BaseDiagram.useTriggers({
-    onSelectAll: handleSelectAll,
-    onSelectKind: handleSelectKind,
-    onClearSelection: handleClearSelection,
-    onOpenMenu: handleOpenMenu,
-    onUndo: undo,
-    onRedo: redo,
-    onGroup: handleGroup,
-    onUngroup: handleUngroup,
-    enabled: enableTriggers,
-    editable,
-  });
 
   const menuContext: Menu.ContextValue = {
     editable,
@@ -399,6 +371,19 @@ export const Schematic = ({
         {...dropProps}
         {...props}
       >
+        <Keys
+          onSelectAll={handleSelectAll}
+          onSelectKind={handleSelectKind}
+          onClearSelection={handleClearSelection}
+          onUndo={undo}
+          onRedo={redo}
+          onGroup={handleGroup}
+          onUngroup={handleUngroup}
+          enabled={enableTriggers}
+          editable={editable}
+          menuKeys={editable ? (selected ?? []) : []}
+          onOpenMenu={menu == null ? undefined : handleOpenMenu}
+        />
         {children}
         {!editable &&
           !tooltipsDisabled &&

@@ -9,6 +9,7 @@
 
 import type { schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { type location, sleep, TimeSpan, uuid, xy } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type ReactElement, useState } from "react";
@@ -207,25 +208,27 @@ const renderSchematic = async (
   const View = (): ReactElement => {
     const [keys, setKeys] = useState(selected);
     return (
-      <Errors.SuspenseBoundary loading={null}>
-        <Schematic.Suspended schematicKey={key}>
-          <Undo />
-          <Schematic.Schematic
-            editable
-            visible
-            viewport={{ position: xy.ZERO, zoom: 1 }}
-            onViewportChange={() => {}}
-            onEditableChange={() => {}}
-            fitViewOnResize={false}
-            setFitViewOnResize={() => {}}
-            viewportMode="zoom"
-            onViewportModeChange={() => {}}
-            selected={keys}
-            onSelectionChange={setKeys}
-            menu={<PartsMenu />}
-          />
-        </Schematic.Suspended>
-      </Errors.SuspenseBoundary>
+      <Triggers.Provider>
+        <Errors.SuspenseBoundary loading={null}>
+          <Schematic.Suspended schematicKey={key}>
+            <Undo />
+            <Schematic.Schematic
+              editable
+              visible
+              viewport={{ position: xy.ZERO, zoom: 1 }}
+              onViewportChange={() => {}}
+              onEditableChange={() => {}}
+              fitViewOnResize={false}
+              setFitViewOnResize={() => {}}
+              viewportMode="zoom"
+              onViewportModeChange={() => {}}
+              selected={keys}
+              onSelectionChange={setKeys}
+              menu={<PartsMenu />}
+            />
+          </Schematic.Suspended>
+        </Errors.SuspenseBoundary>
+      </Triggers.Provider>
     );
   };
   const container = document.createElement("div");
@@ -640,6 +643,27 @@ describe("Schematic editing", () => {
         query(`.react-flow__node[data-id="${key}"]`).classList.contains("selected");
       await waitFor(() => expect(selected("b")).toBe(true));
       expect(selected("x")).toBe(false);
+    });
+
+    it("should open the menu over the selection on Shift+F10", async () => {
+      await renderSchematic(NODES, [], ["a"]);
+      const canvas = query(".pluto-diagram__container");
+      if (!(canvas instanceof HTMLElement)) throw new Error("no canvas to focus");
+      canvas.focus();
+      await act(async () => {
+        fireEvent.keyDown(canvas, { code: "ShiftLeft", shiftKey: true });
+        fireEvent.keyDown(canvas, { code: "F10", shiftKey: true });
+        fireEvent.keyUp(canvas, { code: "F10", shiftKey: true });
+        fireEvent.keyUp(canvas, { code: "ShiftLeft" });
+        await frame();
+      });
+      const menu = await screen.findByRole("menu", { hidden: true });
+      const symbol = query('.react-flow__node[data-id="a"]').getBoundingClientRect();
+      const { left, top } = menu.getBoundingClientRect();
+      expect(left).toBeGreaterThan(symbol.left);
+      expect(left).toBeLessThan(symbol.right);
+      expect(top).toBeGreaterThan(symbol.top);
+      expect(top).toBeLessThan(symbol.bottom);
     });
 
     it("should route a drawn pipe automatically", async () => {

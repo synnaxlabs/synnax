@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { isInputOrContentEditable } from "@synnaxlabs/lyra/util";
 import { box, dimensions, location, scale, xy } from "@synnaxlabs/x";
 import type {
   InternalNode,
@@ -17,16 +16,6 @@ import type {
 } from "@xyflow/react";
 
 import type { diagram } from "@/vis/diagram/aether";
-
-/**
- * @returns whether the focus is in the container of a diagram, outside a text field,
- * so a key acts on the diagram.
- */
-export const hasFocus = (container: HTMLElement | null): boolean => {
-  const active = document.activeElement;
-  if (container == null || active == null || !container.contains(active)) return false;
-  return !isInputOrContentEditable({ target: active });
-};
 
 export const selectNode = (key: string): HTMLDivElement => {
   const el = document.querySelector(`[data-id="${key}"]`);

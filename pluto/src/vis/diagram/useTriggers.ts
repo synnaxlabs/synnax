@@ -10,13 +10,14 @@
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import type { xy } from "@synnaxlabs/x";
 
+import { useContext } from "@/vis/diagram/Context";
+
 type Mode =
   | "copy"
   | "paste"
   | "clear"
   | "all"
   | "kind"
-  | "menu"
   | "undo"
   | "redo"
   | "group"
@@ -27,15 +28,12 @@ type Mode =
 export const SELECT_ALL_TRIGGER: Triggers.Trigger = ["Control", "A"];
 /** The shortcut that adds every node and edge of a kind in the selection. */
 export const SELECT_KIND_TRIGGER: Triggers.Trigger = ["Control", "Alt", "A"];
-// Shift+F10 and the Menu key open the context menu from the keyboard.
-const MENU_TRIGGERS: Triggers.Trigger[] = [["Shift", "F10"], ["ContextMenu"]];
 
 const CONFIG: Triggers.ModeConfig<Mode> = {
   defaultMode: "default",
   modes: {
     all: [SELECT_ALL_TRIGGER],
     kind: [SELECT_KIND_TRIGGER],
-    menu: MENU_TRIGGERS,
     copy: [["Control", "C"]],
     paste: [["Control", "V"]],
     clear: [Triggers.ESCAPE],
@@ -58,8 +56,8 @@ export interface UseTriggersProps {
   onPaste?: (cursor: xy.XY) => void;
   onClearSelection?: () => void;
   onSelectAll?: () => void;
+  /** Called only while the diagram has the focus, so call the hook inside it. */
   onSelectKind?: () => void;
-  onOpenMenu?: () => void;
   onGroup?: () => void;
   onUngroup?: () => void;
   enabled?: Triggers.Condition;
@@ -75,7 +73,6 @@ export const useTriggers = ({
   onClearSelection: onClear,
   onSelectAll,
   onSelectKind,
-  onOpenMenu,
   onUndo,
   onRedo,
   onGroup,
@@ -83,6 +80,7 @@ export const useTriggers = ({
   enabled,
   editable = true,
 }: UseTriggersProps) => {
+  const { hasFocus } = useContext();
   Triggers.use({
     triggers: FLATTENED_CONFIG,
     loose: true,
@@ -97,8 +95,7 @@ export const useTriggers = ({
       if (mode == "paste") return onPaste?.(cursor);
       if (mode == "clear") return onClear?.();
       if (mode == "all") return onSelectAll?.();
-      if (mode == "kind") return onSelectKind?.();
-      if (mode == "menu") return onOpenMenu?.();
+      if (mode == "kind") return hasFocus() ? onSelectKind?.() : undefined;
       if (mode == "group") return onGroup?.();
       if (mode == "ungroup") return onUngroup?.();
     },

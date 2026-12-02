@@ -538,7 +538,7 @@ bound, a log precision, or the line plot X channel.
 - Keys: R and ⇧R rotate. ⌥A, ⌥H, and ⌥D align left, center, and right. ⌥W, ⌥V, and ⌥S
   align top, middle, and bottom. ⌥⇧H and ⌥⇧V space evenly. ⇧⌘G ungroups. ⇧F10 and the
   Menu key open the menu at the selection, or at the center of the canvas when nothing
-  is selected.
+  is selected. They also open the menu in view mode.
 
 ### Menus and selects
 

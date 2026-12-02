@@ -9,20 +9,21 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import type { Triggers } from "@synnaxlabs/lyra/triggers";
 import type { ReactElement } from "react";
 
 import { useContext } from "@/schematic/menu/context";
-
-/** The key that deletes the selection, as React Flow binds it. */
-export const DELETE_TRIGGER: Triggers.Trigger = ["Backspace"];
+import { Diagram } from "@/vis/diagram";
 
 /** Delete, for a selection in edit mode. Renders nothing otherwise. */
 export const DeleteItem = (): ReactElement | null => {
   const { editable, target, remove } = useContext();
   if (!editable || target === "canvas") return null;
   return (
-    <Menu.Item itemKey="delete" onClick={remove} triggerIndicator={DELETE_TRIGGER}>
+    <Menu.Item
+      itemKey="delete"
+      onClick={remove}
+      triggerIndicator={[Diagram.DELETE_KEYS[0]]}
+    >
       <Icon.Delete />
       Delete
     </Menu.Item>
