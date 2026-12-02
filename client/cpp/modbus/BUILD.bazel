@@ -18,7 +18,7 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         "//client/cpp/channel",
-        "//client/cpp/device",
+        "//client/cpp/modbus/server",
         "//client/cpp/task",
         "//x/cpp/json",
         "//x/cpp/telem",
