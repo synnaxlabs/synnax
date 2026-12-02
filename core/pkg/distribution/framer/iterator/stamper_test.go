@@ -11,6 +11,7 @@ package iterator_test
 
 import (
 	"path"
+	"sync"
 	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -567,5 +568,109 @@ var _ = Describe("Time of clocks at different rates", func() {
 		failing.Store(nil)
 		Expect(iter.SeekFirst()).To(BeTrue())
 		Expect(iter.Close()).To(Succeed())
+	})
+})
+
+var _ = Describe("Time of a clock that a write changes during the read", func() {
+	var (
+		dist        testutil.Node
+		index, data channel.Channel
+		// The next read of the directory that holding names waits until resume runs.
+		holding       *atomic.Pointer[string]
+		held, resumed chan struct{}
+		resume        func()
+	)
+	// write writes stamps to index and values to data in one commit.
+	write := func(ctx SpecContext, stamps, values telem.Series) {
+		GinkgoHelper()
+		keys := channel.Keys{index.Key(), data.Key()}
+		w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
+			Keys:           keys,
+			Start:          stamps.ValueAt[telem.TimeStamp](0),
+			Sync:           new(true),
+			ControlSubject: testSubject,
+		}))
+		Expect(w.Write(frame.NewMulti(keys, []telem.Series{stamps, values}))).
+			To(BeTrue())
+		MustCommit(w)
+		Expect(w.Close()).To(Succeed())
+	}
+	BeforeEach(func(ctx SpecContext) {
+		holding = &atomic.Pointer[string]{}
+		held, resumed = make(chan struct{}), make(chan struct{})
+		resume = sync.OnceFunc(func() { close(resumed) })
+		dist = openStored(ctx, cesium.WithFS(readHookFS{
+			FS: xfs.NewMem(),
+			onRead: func(dir string, _ int) error {
+				if d := holding.Load(); d != nil && *d == dir &&
+					holding.CompareAndSwap(d, nil) {
+					close(held)
+					<-resumed
+				}
+				return nil
+			},
+		}))
+		DeferCleanup(resume)
+		index = MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
+			Name:     "moved_time",
+			IsIndex:  true,
+			DataType: telem.TimestampT,
+		}}))[0]
+		data = MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
+			Name:       "moved",
+			DataType:   telem.Float32T,
+			LocalIndex: index.LocalKey,
+		}}))[0]
+		write(
+			ctx,
+			telem.NewSeriesSecondsTSV(10, 11, 12),
+			telem.NewSeriesV[float32](1, 2, 3),
+		)
+	})
+
+	It("Should time a series after a write adds an earlier domain to its clock", func(
+		ctx SpecContext,
+	) {
+		iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
+			Keys:   channel.Keys{data.Key()},
+			Bounds: telem.TimeRangeMax,
+		}))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		dir := data.Key().String()
+		holding.Store(&dir)
+		next := make(chan bool, 1)
+		go func() { next <- iter.Next(iterator.AutoSpan) }()
+		Eventually(held).Should(BeClosed())
+		write(ctx, telem.NewSeriesSecondsTSV(5, 6), telem.NewSeriesV[float32](4, 5))
+		resume()
+		var ok bool
+		Eventually(next).Should(Receive(&ok))
+		Expect(iter.Error()).To(Succeed())
+		Expect(ok).To(BeTrue())
+		fr := iter.Value()
+		Expect(iter.Close()).To(Succeed())
+		Expect(fr.Get(data.Key()).Series).To(HaveLen(1))
+		Expect(fr.Get(index.Key()).Series).To(HaveLen(1))
+		Expect(fr.Get(index.Key()).Series[0]).
+			To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12)))
+		Expect(fr.Get(index.Key()).Series[0].AlignmentBounds()).
+			To(Equal(fr.Get(data.Key()).Series[0].AlignmentBounds()))
+	})
+
+	It("Should send a requested index once when a write adds an earlier domain "+
+		"between the seek and the read", func(ctx SpecContext) {
+		iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
+			Keys:   channel.Keys{data.Key(), index.Key()},
+			Bounds: (10 * telem.SecondTS).Range(20 * telem.SecondTS),
+		}))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		write(ctx, telem.NewSeriesSecondsTSV(5, 6), telem.NewSeriesV[float32](4, 5))
+		Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
+		fr := iter.Value()
+		Expect(iter.Close()).To(Succeed())
+		Expect(fr.Get(data.Key()).Series).To(HaveLen(1))
+		Expect(fr.Get(index.Key()).Series).To(HaveLen(1))
+		Expect(fr.Get(index.Key()).Series[0]).
+			To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12)))
 	})
 })
