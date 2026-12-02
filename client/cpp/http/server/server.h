@@ -41,7 +41,7 @@ public:
         std::unique_ptr<RetrieveClient> retrieve_client
     );
 
-    /// @brief creates the server, and sets the key that the Core assigns to it.
+    /// @brief creates the server, and sets it to the server that the Core stores.
     /// @param server the server to create. A nil key takes a new one.
     /// @returns an error that matches VALIDATION when the server is invalid.
     [[nodiscard]] x::errors::Error create(Server &server) const;
