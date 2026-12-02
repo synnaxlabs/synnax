@@ -604,7 +604,9 @@ class Client:
             return self._sugar(self._retriever.filter(lookup))[0]
         positional = isinstance(channel, (Key, str))
         selected = Where()
-        if channel is not None:
+        if isinstance(channel, Key):
+            selected = Where(key=filter.Set[Key](eq=channel))
+        elif channel is not None:
             selected = list_where(channel) or Where(key=filter.Set[Key](in_=[]))
         single = returns_one(fields, one or positional, limit=limit, after=after)
         flat = Where(
