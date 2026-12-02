@@ -41,7 +41,7 @@ on:
         type: string
         default: ""
       timeout-minutes:
-        description: "Job time budget. pr and comment cap the agent at 50 minutes."
+        description: "Job time budget, setup included"
         type: number
         default: 60
       setup:
@@ -96,6 +96,11 @@ jobs:
     env:
       AGENT: ${{ inputs.agent || vars.AGENT_DEFAULT || 'claude' }}
     steps:
+      # The agent gets what is left of the budget once setup is done.
+      - name: Start the clock
+        run: echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
+
+      # This token serves the steps before the agent. The wrapper mints its own.
       - name: Mint the GitHub App token
         id: app
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -176,7 +181,12 @@ jobs:
       - name: Run the agent
         id: agent
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP_CLIENT_ID:
+            ${{ env.AGENT == 'codex' && vars.CODEX_CLIENT_ID ||
+            vars.CLAUDE_CODE_CLIENT_ID }}
+          APP_KEY:
+            ${{ env.AGENT == 'codex' && secrets.CODEX_APP_PRIVATE_KEY ||
+            secrets.CLAUDE_CODE_APP_PRIVATE_KEY }}
           BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
           SYNNAX_LICENSE_KEY:
             ${{ inputs.licensed && secrets.SYNNAX_LICENSE_TOKEN || '' }}
@@ -197,10 +207,10 @@ jobs:
             exit 1
           fi
           args=(--agent "$AGENT" --output "$OUTPUT" --prompt "$PROMPT")
-          # Leave ten minutes for setup and delivery. Deliver to GitHub before the App
-          # token expires, an hour after it was minted.
-          minutes=$((BUDGET > 20 ? BUDGET - 10 : BUDGET / 2))
-          if [ "$OUTPUT" != report ] && [ "$minutes" -gt 50 ]; then minutes=50; fi
+          args+=(--app "$APP_CLIENT_ID" --app-key-fd 3)
+          # Leave ten minutes to deliver.
+          left=$((BUDGET - ($(date +%s) - STARTED) / 60))
+          minutes=$((left > 20 ? left - 10 : left / 2))
           args+=(--timeout-minutes "$minutes")
           if [ -n "$PR" ] && [ "$PR" != "0" ]; then args+=(--pr "$PR"); fi
           if [ -n "$TITLE" ]; then args+=(--title "$TITLE"); fi
@@ -209,7 +219,9 @@ jobs:
             printf '%s\n' "$RECIPIENT" > "$RUNNER_TEMP/recipient.asc"
             args+=(--recipient "$RUNNER_TEMP/recipient.asc")
           fi
-          "$RUNNER_TEMP/agent/run" "${args[@]}"
+          # The wrapper mints a token every 45 minutes, since one lives an hour. The
+          # key reaches it on a descriptor, so no process environment holds it.
+          exec env -u APP_KEY "$RUNNER_TEMP/agent/run" "${args[@]}" 3<<< "$APP_KEY"
 
       # The runners of a seat share its login, so at a usage limit every job on the
       # seat fails. The fleet controller moves the limit to the login, which no seat
