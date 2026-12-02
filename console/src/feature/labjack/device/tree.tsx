@@ -12,11 +12,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Access } from "@synnaxlabs/pluto";
 
-import {
-  HARDWARE,
-  TYPED_ADAPTER,
-  TYPED_HARDWARE,
-} from "@/feature/labjack/device/hardware";
+import { ADAPTER, HARDWARE } from "@/feature/labjack/device/hardware";
 import { useDelete, useRename, useRetrieve } from "@/feature/labjack/device/queries";
 import { ContextMenu } from "@/platform/context-menu";
 import { Device } from "@/platform/device";
@@ -34,10 +30,10 @@ const useRenameDevice = Tree.createUseRename({
   convertKey: String,
 });
 
-const ConfigureMenuItem = Device.createConfigureMenuItem(TYPED_ADAPTER);
+const ConfigureMenuItem = Device.createConfigureMenuItem(ADAPTER);
 
 const ChangeIdentifierMenuItem = Device.createChangeIdentifierMenuItem({
-  adapter: TYPED_ADAPTER,
+  adapter: ADAPTER,
   icon: "Logo.LabJack",
 });
 
@@ -59,9 +55,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
         <>
           <ConfigureMenuItem
             {...props}
-            onConfigure={(deviceKey) =>
-              configure({ deviceKey, hardware: TYPED_HARDWARE })
-            }
+            onConfigure={(deviceKey) => configure({ deviceKey, hardware: HARDWARE })}
           />
           <ChangeIdentifierMenuItem {...props} />
           <Menu.Divider />

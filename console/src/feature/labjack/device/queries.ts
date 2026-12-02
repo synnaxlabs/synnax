@@ -15,8 +15,6 @@ import { type Device as GenericDevice, SCHEMAS } from "@/feature/labjack/device/
 
 const generic = Device.createRetrieve(SCHEMAS);
 
-export const { use } = generic;
-
 /** The device with the key from the generic device table, or undefined until it
  * resolves or on failure. */
 export const useByKey = (key: device.Key): GenericDevice | undefined =>

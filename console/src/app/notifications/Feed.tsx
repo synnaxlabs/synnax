@@ -30,7 +30,7 @@ const NOTIFICATIONS: Notifications.Notification[] = [
   ...(FLAGS.typedEtherCATDevices ? EtherCAT.Slave.NOTIFICATIONS : []),
   ...Device.NOTIFICATIONS,
   ...NI.Device.NOTIFICATIONS,
-  ...(FLAGS.typedLabJackDevices ? LabJack.Device.NOTIFICATIONS : []),
+  ...LabJack.Device.NOTIFICATIONS,
   ...Version.NOTIFICATIONS,
 ];
 
@@ -47,9 +47,7 @@ const RULES: Notifications.Rules = {
     : HARDWARE_RULE,
   http_server: HARDWARE_RULE,
   kafka_cluster: HARDWARE_RULE,
-  labjack_device: FLAGS.typedLabJackDevices
-    ? LabJack.Device.NOTIFICATION_RULE
-    : HARDWARE_RULE,
+  labjack_device: LabJack.Device.NOTIFICATION_RULE,
   modbus_server: HARDWARE_RULE,
   mqtt_broker: HARDWARE_RULE,
   ni_chassis: HARDWARE_RULE,
