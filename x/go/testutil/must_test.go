@@ -56,7 +56,9 @@ var _ = Describe("MustOpen", func() {
 
 type fakeContextCloser struct{ closed bool }
 
-var _ interface{ Close(context.Context) error } = (*fakeContextCloser)(nil)
+var _ interface {
+	Close(ctx context.Context) error
+} = (*fakeContextCloser)(nil)
 
 func (f *fakeContextCloser) Close(ctx context.Context) error {
 	f.closed = ctx.Done() != nil
