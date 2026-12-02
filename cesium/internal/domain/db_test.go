@@ -11,7 +11,6 @@ package domain_test
 
 import (
 	"encoding/binary"
-	"os"
 	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -231,16 +230,6 @@ var _ = Describe("DB", func() {
 					Instrumentation: PanicLogger(),
 				}))
 			}
-			// write writes a domain over each of ranges to a DB on fsys and closes it.
-			write := func(ctx SpecContext, fsys fs.FS) {
-				GinkgoHelper()
-				db := open(fsys)
-				for _, tr := range ranges {
-					Expect(testutil.WriteDomain(ctx, db, tr, []byte{1, 2, 3, 4})).
-						To(Succeed())
-				}
-				Expect(db.Close()).To(Succeed())
-			}
 			// walk returns the time range of each domain of a DB that opens on fsys. It
 			// stops after one more domain than ranges holds.
 			walk := func(ctx SpecContext, fsys fs.FS) []telem.TimeRange {
@@ -279,54 +268,65 @@ var _ = Describe("DB", func() {
 					Expect(db.Close()).To(Succeed())
 				},
 			)
-			It("Should skip a copy of the pointer before it", func(ctx SpecContext) {
-				mem := fs.NewMem()
-				all := append(
-					slices.Clone(ranges),
-					(30 * telem.SecondTS).SpanRange(telem.Second),
-				)
-				db := open(mem)
-				for _, tr := range all {
-					Expect(testutil.WriteDomain(ctx, db, tr, []byte{1, 2, 3, 4})).
-						To(Succeed())
-				}
-				Expect(db.Close()).To(Succeed())
-				// A torn write in place that shifts the pointers left leaves a copy of
-				// the second pointer after it.
-				b := MustSucceed(fs.ReadFile(mem, "index.domain"))
-				torn := slices.Concat(b[:52], b[26:52], b[52:])
-				Expect(fs.WriteFile(mem, "index.domain", torn)).To(Succeed())
-				Expect(walk(ctx, mem)).To(Equal(all))
-			})
+			// pointer encodes a pointer over tr to size bytes at offset of data file 1.
+			pointer := func(tr telem.TimeRange, offset, size uint32) []byte {
+				b := make([]byte, 26)
+				binary.LittleEndian.PutUint64(b[:8], uint64(tr.Start))
+				binary.LittleEndian.PutUint64(b[8:16], uint64(tr.End))
+				binary.LittleEndian.PutUint16(b[16:18], 1)
+				binary.LittleEndian.PutUint32(b[18:22], offset)
+				binary.LittleEndian.PutUint32(b[22:26], size)
+				return b
+			}
 			DescribeTable(
-				"Should drop a pointer that no write could leave",
-				func(ctx SpecContext, tr telem.TimeRange, size uint32) {
+				"Should drop a pointer that no write left whole",
+				func(ctx SpecContext, torn []byte, keepsLater bool) {
 					mem := fs.NewMem()
-					write(ctx, mem)
-					b := make([]byte, 26)
-					binary.LittleEndian.PutUint64(b[:8], uint64(tr.Start))
-					binary.LittleEndian.PutUint64(b[8:16], uint64(tr.End))
-					binary.LittleEndian.PutUint16(b[16:18], 1)
-					binary.LittleEndian.PutUint32(b[22:26], size)
-					f := MustSucceed(mem.Open("index.domain", os.O_WRONLY))
-					MustSucceed(f.WriteAt(b, int64(len(b)*len(ranges))))
-					Expect(f.Close()).To(Succeed())
-					Expect(walk(ctx, mem)).To(Equal(ranges))
+					all := append(
+						slices.Clone(ranges),
+						(40 * telem.SecondTS).SpanRange(telem.Second),
+					)
+					db := open(mem)
+					for _, tr := range all {
+						Expect(testutil.WriteDomain(ctx, db, tr, []byte{1, 2, 3, 4})).
+							To(Succeed())
+					}
+					Expect(db.Close()).To(Succeed())
+					// Each domain holds four bytes of data file 1, so the second one
+					// starts at offset 4.
+					b := MustSucceed(fs.ReadFile(mem, "index.domain"))
+					file := slices.Concat(b[:52], torn, b[52:])
+					Expect(fs.WriteFile(mem, "index.domain", file)).To(Succeed())
+					want := ranges
+					if keepsLater {
+						want = all
+					}
+					Expect(walk(ctx, mem)).To(Equal(want))
 				},
 				Entry(
-					"that ends before it starts",
-					(31*telem.SecondTS).Range(30*telem.SecondTS),
-					uint32(4),
+					"and keep the later ones, for a copy of the one before it",
+					pointer((20*telem.SecondTS).SpanRange(telem.Second), 4, 4),
+					true,
 				),
 				Entry(
-					"that starts before the one before it ends",
-					(20*telem.SecondTS+500*telem.MillisecondTS).SpanRange(telem.Second),
-					uint32(4),
+					"and keep the later ones, for one over the same data",
+					pointer((30*telem.SecondTS).SpanRange(telem.Second), 4, 4),
+					true,
 				),
 				Entry(
-					"that holds no bytes",
-					(30*telem.SecondTS).SpanRange(telem.Second),
-					uint32(0),
+					"and keep the later ones, for one that overlaps the one before it",
+					pointer((20500*telem.MillisecondTS).SpanRange(telem.Second), 12, 4),
+					true,
+				),
+				Entry(
+					"and the later ones, for one that holds no bytes",
+					pointer((30*telem.SecondTS).SpanRange(telem.Second), 12, 0),
+					false,
+				),
+				Entry(
+					"and the later ones, for one that ends before it starts",
+					pointer((31*telem.SecondTS).Range(30*telem.SecondTS), 12, 4),
+					false,
 				),
 			)
 		})

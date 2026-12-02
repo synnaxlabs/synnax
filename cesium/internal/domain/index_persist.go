@@ -44,20 +44,24 @@ func (ip *indexPersist) load() ([]pointer, error) {
 	return ip.p.load()
 }
 
-// writtenPrefix returns the pointers of ptrs before the first that no write of the
-// index could leave: one that holds no bytes, ends before it starts, or starts before
-// the one before it ends. It skips a pointer equal to the one before it, which a torn
-// write in place that shifts the pointers can leave. A crash or a failed write between
-// the truncate and the write of a persist leaves such pointers. It reuses the memory of
-// ptrs.
-func writtenPrefix(ptrs []pointer) []pointer {
+// wholePointers returns, in order, the pointers of ptrs that a write of the index left
+// whole. It skips a pointer that names the same data as the pointer it kept before
+// it, or that starts before that pointer ends: a torn write in place that shifts the
+// pointers leaves such pointers among whole ones. It stops at a pointer that holds no
+// bytes or ends before it starts, as a crash between the truncate and the write of an
+// append leaves at the end. It reuses the memory of ptrs.
+func wholePointers(ptrs []pointer) []pointer {
 	kept := ptrs[:0]
 	for _, p := range ptrs {
-		if len(kept) > 0 && p == kept[len(kept)-1] {
-			continue
+		if len(kept) > 0 {
+			last := kept[len(kept)-1]
+			sameData := p.fileKey == last.fileKey && p.offset == last.offset &&
+				p.size == last.size
+			if sameData || p.Start < last.End {
+				continue
+			}
 		}
-		if p.size == 0 || p.End < p.Start ||
-			(len(kept) > 0 && p.Start < kept[len(kept)-1].End) {
+		if p.size == 0 || p.End < p.Start {
 			break
 		}
 		kept = append(kept, p)
