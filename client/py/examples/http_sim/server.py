@@ -23,6 +23,7 @@ from flask import Flask, Response, jsonify, request
 import synnax as sy
 from examples.simulators.device_sim import DeviceSim
 from synnax import http
+from x import net
 
 AUTH_CREDENTIALS = {
     "username": "admin",
@@ -444,23 +445,16 @@ class HTTPSim(DeviceSim):
     host = "127.0.0.1"
     port = 8081
     device_name = "HTTP Test Server"
+    max_concurrent_requests = 6
 
     @override
     async def _run_server(self) -> None:
         await asyncio.to_thread(run_server, self.host, self.port)
 
-    @override
     @staticmethod
-    def create_device(client: sy.Synnax, rack_key: int) -> http.Device:
-        return http.Device(
-            host=f"{HTTPSim.host}:{HTTPSim.port}",
-            secure=False,
-            verify_ssl=False,
-            timeout_ms=5000,
-            name=HTTPSim.device_name,
-            rack=rack_key,
-            health_check=http.HealthCheck(path="/health"),
-        )
+    def create_server(rack_key: int) -> http.server.Server:
+        """Returns the server of the sim on a rack."""
+        return _server(HTTPSim, rack_key)
 
 
 class HTTPSlowSim(HTTPSim):
@@ -481,17 +475,20 @@ class HTTPSlowSim(HTTPSim):
 
     @override
     @staticmethod
-    def create_device(client: sy.Synnax, rack_key: int) -> http.Device:
-        return http.Device(
-            host=f"{HTTPSlowSim.host}:{HTTPSlowSim.port}",
-            secure=False,
-            verify_ssl=False,
-            timeout_ms=5000,
-            max_concurrent_requests=HTTPSlowSim.max_concurrent_requests,
-            name=HTTPSlowSim.device_name,
-            rack=rack_key,
-            health_check=http.HealthCheck(path="/health"),
-        )
+    def create_server(rack_key: int) -> http.server.Server:
+        return _server(HTTPSlowSim, rack_key)
+
+
+def _server(sim: type[HTTPSim], rack_key: int) -> http.server.Server:
+    return http.server.Server(
+        name=sim.device_name,
+        rack=rack_key,
+        address=net.Address(host=sim.host, port=sim.port),
+        transport=sy.tls.PlaintextTransport(),
+        timeout=5 * sy.TimeSpan.SECOND,
+        max_concurrent_requests=sim.max_concurrent_requests,
+        health_check=http.server.HealthCheck(path="/health"),
+    )
 
 
 def run_server(

@@ -15,7 +15,7 @@ Before running this example:
 1. Start the mock HTTP server:
    uv run python examples/http_sim/server.py
 
-2. Connect the HTTP device in Synnax:
+2. Connect the HTTP server in Synnax:
    uv run python examples/http_sim/connect_server.py
 
 3. Run this script:
@@ -34,8 +34,7 @@ from synnax import http
 
 client = sy.Synnax()
 
-# Retrieve the HTTP device
-dev = client.devices.retrieve(name="HTTP Server")
+srv = client.http.servers.retrieve(name="HTTP Server")
 
 # Create an index channel for timestamps
 http_time = client.channels.create(
@@ -81,7 +80,7 @@ server = client.icds.create(name="HTTP Server", messages=[data])
 
 tsk = http.ReadTask(
     name="HTTP Py - Read Task",
-    device=dev.key,
+    device=srv.key,
     rate=1,  # Poll at 1 Hz
     endpoints=[
         http.ReadEndpoint(

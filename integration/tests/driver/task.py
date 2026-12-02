@@ -668,7 +668,7 @@ class TaskCase[TaskT: Task](TestCase):
 
     Provides setup/cleanup, channel key extraction, and generic assertions.
     Subclasses must set task_name, and device_name unless they override
-    retrieve_device.
+    retrieve_device. They implement create, or build when the task reads no device.
     """
 
     task_name: str
@@ -680,7 +680,6 @@ class TaskCase[TaskT: Task](TestCase):
     COMMAND_TIMEOUT: sy.TimeSpan = 5 * sy.TimeSpan.SECOND
     """How long a start or stop waits for the Driver to acknowledge it."""
 
-    @abstractmethod
     def create(
         self,
         *,
@@ -690,6 +689,16 @@ class TaskCase[TaskT: Task](TestCase):
         stream_rate: sy.Rate,
     ) -> TaskT:
         """Factory method to create protocol-specific task."""
+        raise NotImplementedError
+
+    def build(self) -> TaskT:
+        """Returns the task that setup configures."""
+        return self.create(
+            device=self.retrieve_device(),
+            task_name=self.task_name,
+            sample_rate=self.SAMPLE_RATE,
+            stream_rate=self.STREAM_RATE,
+        )
 
     def retrieve_device(self) -> sy.Device:
         """Return the device that the task reads from or writes to."""
@@ -697,13 +706,7 @@ class TaskCase[TaskT: Task](TestCase):
 
     def setup(self) -> None:
         """Create and configure task."""
-        # Create task using child implementation
-        self.tsk = self.create(
-            device=self.retrieve_device(),
-            task_name=self.task_name,
-            sample_rate=self.SAMPLE_RATE,
-            stream_rate=self.STREAM_RATE,
-        )
+        self.tsk = self.build()
 
         # Configure task in Synnax
         try:

@@ -13,6 +13,8 @@ Each test saves a task with an invalid setting and verifies the driver rejects
 it with an error status when the task is started.
 """
 
+from uuid import uuid4
+
 from examples.http_sim import HTTPSim
 
 import synnax as sy
@@ -33,7 +35,7 @@ class HTTPInvalidConfig(SimulatorCase):
     """Verify the driver rejects invalid HTTP task configurations.
 
     Tests (run sequentially):
-        1. Nonexistent device — device key that doesn't exist.
+        1. Nonexistent server — server key that doesn't exist.
         2. No messages — an endpoint that reads no ICD messages.
         3. Nonexistent channel key — Synnax channel that doesn't exist.
         4. Invalid JSON pointer — pointer to a path that doesn't exist (runtime).
@@ -44,22 +46,22 @@ class HTTPInvalidConfig(SimulatorCase):
 
     def setup(self) -> None:
         super().setup()
-        self.device = self.client.devices.retrieve(name=self.device_name)
+        self.server = self.client.http.servers.retrieve(name=self.device_name)
 
     def run(self) -> None:
-        self.test_nonexistent_device()
+        self.test_nonexistent_server()
         self.test_no_messages()
         self.test_nonexistent_channel_key()
         self.test_invalid_json_pointer()
         self.test_duplicate_channel()
 
-    def test_nonexistent_device(self) -> None:
-        """Save a read task with a missing device key. The Core refuses it."""
-        self.log("Testing: Nonexistent device key")
+    def test_nonexistent_server(self) -> None:
+        """Save a read task with a missing server key. Configure refuses it."""
+        self.log("Testing: Nonexistent server key")
         idx = create_index(self.client, "http_inv_dev_idx")
         task = sy.http.ReadTask(
             name="HTTP Invalid Device Test",
-            device="nonexistent_device_key_12345",
+            device=uuid4(),
             rate=10,
             endpoints=[
                 create_read_endpoint(
@@ -81,15 +83,20 @@ class HTTPInvalidConfig(SimulatorCase):
                 ),
             ],
         )
-        message = assert_create_refused(self.client, task, "nonexistent device")
-        self.log(f"  Correctly rejected (nonexistent device): {message}")
+        try:
+            self.client.tasks.configure(task)
+        except sy.NotFoundError as e:
+            self.log(f"  Correctly rejected (nonexistent server): {e}")
+            return
+        cleanup_task(self.client, task)
+        self.fail("Configure did not refuse a nonexistent server")
 
     def test_no_messages(self) -> None:
         """Start a read task whose endpoint reads no ICD messages."""
         self.log("Testing: No messages")
         task = sy.http.ReadTask(
             name="HTTP No Messages Test",
-            device=self.device.key,
+            device=self.server.key,
             rate=10,
             endpoints=[http.ReadEndpoint(path="/api/v1/data", method="GET")],
         )
@@ -105,7 +112,7 @@ class HTTPInvalidConfig(SimulatorCase):
         self.log("Testing: Nonexistent Synnax channel key")
         task = sy.http.ReadTask(
             name="HTTP Invalid Channel Key Test",
-            device=self.device.key,
+            device=self.server.key,
             rate=10,
             endpoints=[
                 create_read_endpoint(
@@ -134,7 +141,7 @@ class HTTPInvalidConfig(SimulatorCase):
         idx = create_index(self.client, "http_inv_ptr_idx")
         task = sy.http.ReadTask(
             name="HTTP Invalid JSON Pointer Test",
-            device=self.device.key,
+            device=self.server.key,
             rate=10,
             endpoints=[
                 create_read_endpoint(
@@ -178,7 +185,7 @@ class HTTPInvalidConfig(SimulatorCase):
         def _make_task(name: str) -> sy.http.ReadTask:
             return sy.http.ReadTask(
                 name=name,
-                device=self.device.key,
+                device=self.server.key,
                 rate=10,
                 endpoints=[
                     create_read_endpoint(

@@ -10,6 +10,7 @@
 """HTTP-specific task test cases."""
 
 from abc import abstractmethod
+from typing import override
 
 from examples.http_sim import HTTPSim
 
@@ -85,20 +86,13 @@ class HTTPReadTaskCase(SimulatorCase, ReadTaskCase[sy.http.ReadTask]):
         """Create endpoints and return (endpoints, channel_keys)."""
         ...
 
-    def create(
-        self,
-        *,
-        device: sy.Device,
-        task_name: str,
-        sample_rate: sy.Rate,
-        stream_rate: sy.Rate,
-    ) -> sy.http.ReadTask:
-        """Create an HTTP read task."""
+    @override
+    def build(self) -> sy.http.ReadTask:
         endpoints, _ = self.create_channels(self.client)
         return sy.http.ReadTask(
-            name=task_name,
-            device=device.key,
-            rate=float(sample_rate),
+            name=self.task_name,
+            device=self.client.http.servers.retrieve(name=self.device_name).key,
+            rate=float(self.SAMPLE_RATE),
             endpoints=endpoints,
         )
 
@@ -158,19 +152,12 @@ class HTTPWriteTaskCase(SimulatorCase, WriteTaskCase[sy.http.WriteTask]):
         """Create endpoints and return (endpoints, cmd_channel_keys)."""
         ...
 
-    def create(
-        self,
-        *,
-        device: sy.Device,
-        task_name: str,
-        sample_rate: sy.Rate,
-        stream_rate: sy.Rate,
-    ) -> sy.http.WriteTask:
-        """Create an HTTP write task."""
+    @override
+    def build(self) -> sy.http.WriteTask:
         endpoints, _ = self.create_channels(self.client)
         return sy.http.WriteTask(
-            name=task_name,
-            device=device.key,
+            name=self.task_name,
+            device=self.client.http.servers.retrieve(name=self.device_name).key,
             endpoints=endpoints,
         )
 

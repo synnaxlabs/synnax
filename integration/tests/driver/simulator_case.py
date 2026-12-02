@@ -27,6 +27,7 @@ Usage:
 import os
 from multiprocessing.process import BaseProcess
 
+from examples.http_sim import HTTPSim
 from examples.simulators.device_sim import DeviceSim
 
 import synnax as sy
@@ -137,6 +138,9 @@ class SimulatorCase(HardwareCase):
     def _connect_device_for(self, sim_cls: type[DeviceSim]) -> None:
         """Get or create the hardware device for a given simulator class."""
         rack = self.device_rack().key
+        if issubclass(sim_cls, HTTPSim):
+            self._connect_http_server_for(sim_cls, rack)
+            return
         device_instance = sim_cls.create_device(self.client, rack)
         try:
             existing = self.client.devices.retrieve(name=device_instance.name)
@@ -151,6 +155,25 @@ class SimulatorCase(HardwareCase):
             self.track_test_devices([existing])
         except sy.NotFoundError:
             self.create_test_devices([device_instance])
+
+    def _connect_http_server_for(
+        self, sim_cls: type[HTTPSim], rack: sy.rack.Key
+    ) -> None:
+        """Get or create the HTTP server for a given simulator class."""
+        server = sim_cls.create_server(rack)
+        try:
+            existing = self.client.http.servers.retrieve(name=server.name)
+            # A sim server only exists for its sim, so one found here is a leftover
+            # from a killed teardown; adopt it so this run's teardown reclaims it.
+            self.client.http.servers.dispatch(
+                existing.key,
+                sy.http.server.set(
+                    sy.http.server.SetPayload(path=["rack"], value=rack)
+                ),
+            )
+            self.track_test_http_servers([existing.key])
+        except sy.NotFoundError:
+            self.track_test_http_servers([self.client.http.servers.create(server).key])
 
     def _reclaim_channels(self, sim_cls: type[DeviceSim]) -> None:
         """Delete channels an earlier test left behind under the sim's names."""
