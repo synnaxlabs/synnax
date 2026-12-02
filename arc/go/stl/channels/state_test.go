@@ -140,6 +140,8 @@ func writeValue(s *channels.ProgramState, key uint32, value telem.Series) {
 			telem.Uint64T, telem.Int8T, telem.Int16T, telem.Int64T, telem.TimestampT,
 			telem.UUIDT, telem.StringT, telem.BytesT, telem.JSONT, telem.BooleanT:
 			Fail("unsupported data type " + string(value.DataType))
+		default:
+			Fail("unsupported data type " + string(value.DataType))
 		}
 		rt.CallVoid(ctx, channels.Name, fn, stltest.U32(key), arg)
 	}

@@ -7,6 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Transforms the module graph while the file loads, as a cold transform can take longer
+// than the test timeout. Each case then only evaluates it again.
+import "@/feature/task";
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const flags = vi.hoisted((): { bus: boolean } => ({ bus: false }));
@@ -23,9 +27,16 @@ vi.mock("@/flags", async (importOriginal) => {
   };
 });
 
-const BUS_PREFIXES = ["serial"];
+const BUS_PREFIXES = ["serial", "tcp", "udp"];
 
-const BUS_COMMANDS = ["Create serial read task"];
+const BUS_COMMANDS = [
+  "Create serial read task",
+  "Create serial write task",
+  "Create TCP read task",
+  "Create TCP write task",
+  "Create UDP read task",
+  "Create UDP write task",
+];
 
 // The lists are built when the module loads, so each case loads it again.
 const load = async () => {

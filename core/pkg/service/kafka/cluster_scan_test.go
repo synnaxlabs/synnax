@@ -69,6 +69,7 @@ var _ = Describe("Typed cluster scan", func() {
 		GinkgoHelper()
 		dt := MustSucceed(f.ConfigureTask(ctx, scanTask, driver.NoCommand))
 		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+		StartRun(dt.Run)
 		return dt
 	}
 	// brokers returns the addresses that the brokers of fake listen on.

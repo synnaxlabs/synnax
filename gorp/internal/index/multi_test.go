@@ -40,6 +40,12 @@ var _ = Describe("Multi", func() {
 		Expect(m.Get(nil)).To(BeEmpty())
 	})
 
+	It("Should return a key that holds two of the values once, at the first", func() {
+		Expect(m.Get(nil, "b", "a")).To(Equal([]int{1, 2}))
+		m.Stage(txn, 3, []string{"c", "a"})
+		Expect(m.Get(txn, "a", "c", "b")).To(Equal([]int{1, 3, 2}))
+	})
+
 	It("Should replace all values of a key on Set", func() {
 		m.Stage(nil, 1, []string{"c"})
 		Expect(m.Get(nil, "a")).To(BeEmpty())

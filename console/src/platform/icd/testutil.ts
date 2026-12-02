@@ -85,6 +85,14 @@ export const pickNewMessage = async (current: string, text: string): Promise<voi
   fireEvent.click(await dialog.findByRole("option", { name: text }));
 };
 
+/** Types text in the cycle field labeled label, then leaves the field. */
+export const typeCycle = async (label: string, text: string): Promise<void> => {
+  const input = await screen.findByLabelText(label);
+  fireEvent.focus(input);
+  fireEvent.change(input, { target: { value: text } });
+  fireEvent.blur(input);
+};
+
 /** A message of an ICD. */
 interface MessageRef {
   icd: icd.Key;
@@ -243,6 +251,30 @@ export const createEntry = async (
     ...rest,
     icd: format.key,
     messages: [{ message: message.key, bindings }],
+  });
+};
+
+/**
+ * @returns a target that sends a new message of payload in a new ICD, with each field
+ * on a channel.
+ */
+export const createTarget = async (
+  client: Synnax,
+  payload: icd.Payload,
+  rest: Partial<icd.WriteTarget> = {},
+): Promise<icd.WriteTarget> => {
+  const message: icd.Message = { key: uuid.create(), name: "Message 1", payload };
+  const format = await client.icds.create({
+    name: uniqueName("icd"),
+    messages: [message],
+  });
+  const bindings = payload.fields.map(({ key }) =>
+    icd.channelWriteBindingZ.parse({ type: "channel", field: key, channel: 0 }),
+  );
+  return icd.writeTargetZ.parse({
+    ...rest,
+    icd: format.key,
+    message: { message: message.key, bindings },
   });
 };
 

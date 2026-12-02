@@ -54,6 +54,11 @@
       "sequence_name": "EtherCAT Driver restarts",
       "isolated": true,
       "tests": [{ "case": "hitl/ethercat_restarts" }]
+    },
+    {
+      "sequence_name": "Server-1 Arc loops",
+      "isolated": true,
+      "tests": [{ "case": "hitl/server1_arc" }]
     }
   ]
 }

@@ -81,12 +81,6 @@
       "caller": "https://linear.app/synnax/issue/SY-6396"
     },
     {
-      "module": "x/go",
-      "package": "github.com/synnaxlabs/x/query",
-      "name": "NotFound",
-      "caller": "sy-6599-name-every-path-describe-and-refuse-ambiguous-names"
-    },
-    {
       "module": "gorp",
       "package": "github.com/synnaxlabs/gorp",
       "name": "ReferenceID",
@@ -694,67 +688,6 @@
       "package": "github.com/synnaxlabs/cesium/internal/checkpoint",
       "name": "ErrUnknown",
       "caller": "sy-6398-17c-pointer-log-engine"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/claim",
-      "name": "ErrHeld",
-      "caller": "sy-6397-write-control-in-the-framer"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/claim",
-      "name": "Set",
-      "caller": "sy-6397-write-control-in-the-framer"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/claim",
-      "receiver": "Set",
-      "name": "Hold",
-      "caller": "sy-6397-write-control-in-the-framer"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/claim",
-      "receiver": "Set",
-      "name": "ResourceAt",
-      "caller": "sy-6397-write-control-in-the-framer"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/claim",
-      "receiver": "Claim",
-      "name": "Resource",
-      "caller": "sy-6397-write-control-in-the-framer"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/claim",
-      "receiver": "Claim",
-      "name": "Use",
-      "caller": "sy-6397-write-control-in-the-framer"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/claim",
-      "receiver": "Claim",
-      "name": "MoveStart",
-      "caller": "sy-6397-write-control-in-the-framer"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/claim",
-      "receiver": "Claim",
-      "name": "Reach",
-      "caller": "sy-6397-write-control-in-the-framer"
-    },
-    {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/claim",
-      "receiver": "Claim",
-      "name": "Release",
-      "caller": "sy-6397-write-control-in-the-framer"
     },
     {
       "module": "core",

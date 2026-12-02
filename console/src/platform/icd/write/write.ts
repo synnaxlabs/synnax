@@ -18,7 +18,6 @@ import {
   appendFields,
   editable,
   type EditParams,
-  formatOf,
   type Formats,
   type Inserter,
   useFormats,
@@ -28,11 +27,11 @@ import { createMessage } from "@/platform/icd/inferred";
 import {
   type Field,
   jsonFields,
-  mostRead,
   retrieveMessages,
   writeFields,
 } from "@/platform/icd/read";
 import { Reuse } from "@/platform/icd/reuse";
+import { addHomeMessages, type AddHomeMessagesResult } from "@/platform/icd/sources";
 import { Task } from "@/platform/task";
 
 const channelBinding = (field: icd.FieldKey): icd.ChannelWriteBinding => ({
@@ -208,12 +207,6 @@ export interface AddMessagesParams {
   messages: { name: string; fields: icd.JSONField[] }[];
 }
 
-export interface AddMessagesResult {
-  icd: icd.Key;
-  /** The messages that the ICD gains, in the order of the messages to add. */
-  messages: icd.Message[];
-}
-
 const takesWriteTime = (field: icd.JSONField): field is icd.TimestampJSONField =>
   field.type === "timestamp" && field.default == null;
 
@@ -316,25 +309,14 @@ export const addMessages = async ({
   targets,
   name,
   messages,
-}: AddMessagesParams): Promise<AddMessagesResult> => {
-  const home = mostRead(targets);
-  if (home == null) {
-    const created = createMessages(messages, []);
-    const { key } = await client.icds.create({ name, messages: created });
-    return { icd: key, messages: created };
-  }
-  const form = formatOf(formats, home);
-  const taken = form.value().messages;
-  const created = createMessages(messages, taken);
-  form.batch(() => {
-    let after = taken.at(-1)?.key;
-    for (const m of created) {
-      form.insert(PICD.formPath.messages, m, after);
-      after = m.key;
-    }
+}: AddMessagesParams): Promise<AddHomeMessagesResult> =>
+  await addHomeMessages({
+    client,
+    formats,
+    sources: targets,
+    name,
+    create: (held) => createMessages(messages, held),
   });
-  return { icd: home, messages: created };
-};
 
 /** Keys and names the command channel of each field of a write. */
 export interface ChannelNaming {
