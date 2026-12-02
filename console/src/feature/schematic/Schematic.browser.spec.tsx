@@ -449,5 +449,31 @@ describe("Schematic tab content", () => {
         orientation: TANK.orientation,
       });
     });
+
+    it("should align the selection left on Alt+A while the canvas has the focus", async () => {
+      const { key } = await renderSchematic(Content, {
+        schematic: {
+          nodes: [
+            { key: "a", position: { x: 0, y: 0 }, config: TANK },
+            { key: "b", position: { x: 200, y: 300 }, config: TANK },
+          ],
+        },
+        sessionState: { editable: true, selected: ["a", "b"] },
+        additionalRegistry: REGISTRY,
+        visible: true,
+      });
+      await waitFor(() => getElement("b"));
+      getCanvas().focus();
+      await act(async () => {
+        fireEvent.keyDown(getCanvas(), { code: "AltLeft", altKey: true });
+        fireEvent.keyDown(getCanvas(), { code: "KeyA", altKey: true });
+        fireEvent.keyUp(getCanvas(), { code: "KeyA", altKey: true });
+        fireEvent.keyUp(getCanvas(), { code: "AltLeft" });
+      });
+      await waitFor(async () => {
+        const { nodes } = await client.schematics.retrieve(key);
+        expect(nodes.map((n) => n.position.x)).toEqual([0, 0]);
+      });
+    });
   });
 });
