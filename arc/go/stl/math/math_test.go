@@ -24,6 +24,7 @@ import (
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -1203,6 +1204,58 @@ var _ = Describe("Construction validation", func() {
 		Entry("min", "min"),
 		Entry("max", "max"),
 		Entry("derivative", "derivative"),
+	)
+	createWith := func(
+		ctx SpecContext,
+		nodeType string,
+		input types.Param,
+	) (node.Node, error) {
+		GinkgoHelper()
+		prog := ir.IR{Nodes: ir.Nodes{{
+			Key:     "math",
+			Type:    nodeType,
+			Inputs:  types.Params{input},
+			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F64()}},
+		}}}
+		s := MustSucceed(node.New(prog))
+		m := MustSucceed(stlmath.NewHost(ctx, nil))
+		return m.Create(node.Config{
+			Node:    prog.Nodes[0],
+			State:   s.Node("math"),
+			Program: program.Program{IR: prog},
+		})
+	}
+	DescribeTable("Should error at construction for a data type that is not numeric",
+		func(ctx SpecContext, nodeType string) {
+			input := types.Param{
+				Name:  ir.DefaultInputParam,
+				Type:  types.String(),
+				Value: "a",
+			}
+			Expect(createWith(ctx, nodeType, input)).Error().
+				To(MatchError(nodeType + " does not support data type string"))
+		},
+		Entry("avg", "avg"),
+		Entry("min", "min"),
+		Entry("max", "max"),
+	)
+	DescribeTable("Should not take the derivative of a series it cannot hold",
+		func(ctx SpecContext, input types.Param) {
+			Expect(createWith(ctx, "derivative", input)).Error().
+				To(MatchError(query.ErrNotFound))
+		},
+		Entry(
+			"string",
+			types.Param{Name: ir.DefaultInputParam, Type: types.String(), Value: "a"},
+		),
+		Entry(
+			"timestamp",
+			types.Param{
+				Name:  ir.DefaultInputParam,
+				Type:  types.TimeStamp(),
+				Value: telem.TimeStamp(0),
+			},
+		),
 	)
 	It(
 		"Should error at construction when the window count value is invalid",
