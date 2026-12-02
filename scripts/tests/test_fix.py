@@ -110,8 +110,8 @@ def golangci_lint(repo: Repo) -> None:
     bin.mkdir()
     exe = bin / "golangci-lint"
     exe.write_text(
-        '#!/bin/bash\n[ "$1" = fmt ] && for f in "${@:2}"; do echo "// fmt" >> "$f"; '
-        "done\n"
+        '#!/bin/bash\n[ "$1" = fmt ] || exit 1\n'
+        'for f in "${@:2}"; do echo "// fmt" >> "$f"; done\n'
     )
     exe.chmod(0o755)
     repo.env["PATH"] = f"{bin}:{repo.env['PATH']}"
@@ -197,7 +197,6 @@ class TestFix:
         assert (repo.path / "a.cpp").read_text().endswith("int a;\nbroken\n")
 
     def test_should_resolve_paths_from_the_caller(self, repo: Repo) -> None:
-        (repo.path / "sub").mkdir()
         repo.write("sub/a.sh", "echo a\n")
         assert repo.fix("a.sh", cwd=repo.path / "sub").returncode == 0
         assert repo.header("sub/a.sh")
@@ -235,7 +234,7 @@ class TestFix:
         assert len(calls) == 2
         assert all("--force-exclude" in c and c.endswith("-- a.py") for c in calls)
 
-    def test_should_leave_go_files_in_testdata(self, repo: Repo) -> None:
+    def test_should_leave_go_files_in_testdata_unformatted(self, repo: Repo) -> None:
         golangci_lint(repo)
         repo.write("a/testdata/src/a.go", "package a\n")
         repo.write("a/a.go", "package a\n")
@@ -271,7 +270,7 @@ class TestPreCommitHook:
         assert "Copyright" in repo.git("show", "HEAD:a.sh")
         assert repo.git("status", "--porcelain", "a.sh") == ""
 
-    def test_should_commit_an_analyzer_fixture_as_staged(self, repo: Repo) -> None:
+    def test_should_commit_an_analyzer_fixture_unformatted(self, repo: Repo) -> None:
         golangci_lint(repo)
         repo.install_hooks()
         fixture = "x/analyzers/a/testdata/src/a/a.go"
