@@ -26,6 +26,10 @@ CRIO = "crio"
 CX = "cx"
 """The Beckhoff CX5140 of the HITL station. Only one Driver at a time runs on it."""
 
+SERVER_2 = "server 2"
+"""The Linux tower of the HITL station, synnax-server-2. Only one Driver at a time runs
+on it."""
+
 
 def simulator(device_name: str) -> str:
     """Returns the resource of a device simulator. A simulator listens on a fixed

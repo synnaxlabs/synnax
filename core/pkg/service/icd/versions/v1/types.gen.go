@@ -1076,9 +1076,7 @@ type JSONFieldVariant interface {
 // FloatJSONField is a JSON number read as a float.
 type FloatJSONField struct {
 	JSONBaseField
-	// EnumValues maps text labels in the document to values.
-	EnumValues []payload.FloatEntry `json:"enum_values" msgpack:"enum_values"`
-	// States links the field to an enumeration, in place of enum_values.
+	// States links the field to an enumeration.
 	States *States `json:"states,omitzero" msgpack:"states,omitempty"`
 	// Default is the raw value, before scale and offset, when a read finds none or no
 	// channel is bound. On a field with words, it is an entry value, which takes no
@@ -1107,9 +1105,7 @@ func (f FloatJSONField) Validate() error {
 // IntegerJSONField is a JSON number read as a signed integer.
 type IntegerJSONField struct {
 	JSONBaseField
-	// EnumValues maps text labels in the document to values.
-	EnumValues []payload.IntegerEntry `json:"enum_values" msgpack:"enum_values"`
-	// States links the field to an enumeration, in place of enum_values.
+	// States links the field to an enumeration.
 	States *States `json:"states,omitzero" msgpack:"states,omitempty"`
 	// Default is the raw value, before scale and offset, when a read finds none or no
 	// channel is bound. On a field with words, it is an entry value, which takes no
@@ -1138,9 +1134,7 @@ func (i IntegerJSONField) Validate() error {
 // UnsignedJSONField is a JSON number read as an unsigned integer.
 type UnsignedJSONField struct {
 	JSONBaseField
-	// EnumValues maps text labels in the document to values.
-	EnumValues []payload.UnsignedEntry `json:"enum_values" msgpack:"enum_values"`
-	// States links the field to an enumeration, in place of enum_values.
+	// States links the field to an enumeration.
 	States *States `json:"states,omitzero" msgpack:"states,omitempty"`
 	// Default is the raw value, before scale and offset, when a read finds none or no
 	// channel is bound. On a field with words, it is an entry value, which takes no
@@ -1193,9 +1187,7 @@ func (s StringJSONField) Validate() error {
 // BooleanJSONField is a JSON boolean.
 type BooleanJSONField struct {
 	JSONBaseField
-	// EnumValues maps text labels in the document to values.
-	EnumValues []payload.BooleanEntry `json:"enum_values" msgpack:"enum_values"`
-	// States links the field to an enumeration, in place of enum_values.
+	// States links the field to an enumeration.
 	States *States `json:"states,omitzero" msgpack:"states,omitempty"`
 	// Default is the value when a read finds none or no channel is bound.
 	Default *bool `json:"default,omitzero" msgpack:"default,omitempty"`

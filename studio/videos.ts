@@ -197,6 +197,12 @@ export default manifest.define([
     dsf: 3,
     stills: { regions: "../site/docs/src/components/media/stills/range-delete.json" },
   },
+  {
+    id: "hardware/icds/words",
+    script: "scripts/still-icd-words.ts",
+    dsf: 3,
+    stills: { regions: "../site/docs/src/components/media/stills/icd-words.json" },
+  },
   { id: "client/channels/search", script: "scripts/channels-search.ts" },
   {
     id: "console/users/manage-credentials",

@@ -82,12 +82,12 @@ func NewMigration(cfg MigrationConfig) gorp.Migration {
 // be old lifted by MigrateICD, which keeps each message and field at its index.
 //
 // Each value gets one entry, in the order of first use, named by its first label. Each
-// label becomes a word of the entry of its value, and the field's enum values empty. A
-// value that an entry cannot hold drops: a NaN or infinite float, or an integer past
-// 2^53. A repeated label drops. A field with no entries gets no states. On a field with
-// words and a scale or offset, the default becomes its scaled value, and drops when its
-// type cannot hold that value. note receives the path of a field and each change. Field
-// j of message i is at paths[i].fields.j, or at its path in ic when paths is nil.
+// label becomes a word of the entry of its value. A value that an entry cannot hold
+// drops: a NaN or infinite float, or an integer past 2^53. A repeated label drops. A
+// field with no entries gets no states. On a field with words and a scale or offset,
+// the default becomes its scaled value, and drops when its type cannot hold that value.
+// note receives the path of a field and each change. Field j of message i is at
+// paths[i].fields.j, or at its path in ic when paths is nil.
 func InternStates(
 	ctx context.Context,
 	ic *ICD,
@@ -196,24 +196,23 @@ func internField(
 		return errors.Newf("field is %s, but its v0 shape is %s", f.Type(), old.Type())
 	}
 	entries, kept := entriesOf(labels, note)
-	var st *States
-	if len(entries) > 0 {
-		en, err := intern(ctx, icdName+": "+f.Base().Name, entries)
-		if err != nil {
-			return err
-		}
-		keys := make(map[float64]string, len(en.Entries))
-		for _, e := range en.Entries {
-			keys[e.Value] = e.Key
-		}
-		st = &States{
-			Enumeration: en.Key,
-			Words: lo.Map(kept, func(l label, _ int) Word {
-				return Word{Text: l.text, Entry: keys[l.value]}
-			}),
-		}
+	if len(entries) == 0 {
+		return nil
 	}
-	f.Variant = withStates(f.Variant, st, note)
+	en, err := intern(ctx, icdName+": "+f.Base().Name, entries)
+	if err != nil {
+		return err
+	}
+	keys := make(map[float64]string, len(en.Entries))
+	for _, e := range en.Entries {
+		keys[e.Value] = e.Key
+	}
+	f.Variant = withStates(f.Variant, &States{
+		Enumeration: en.Key,
+		Words: lo.Map(kept, func(l label, _ int) Word {
+			return Word{Text: l.text, Entry: keys[l.value]}
+		}),
+	}, note)
 	return nil
 }
 
@@ -255,9 +254,9 @@ func entriesOf(
 	return entries, kept
 }
 
-// withStates returns v, a number or boolean field, with st and no enum values. When st
-// is not nil and v scales, its default becomes the scaled value, or drops when v cannot
-// hold that value. note receives the drop.
+// withStates returns v, a number or boolean field, with st. When v scales, its default
+// becomes the scaled value, or drops when v cannot hold that value. note receives the
+// drop.
 func withStates(
 	v JSONFieldVariant,
 	st *States,
@@ -265,20 +264,20 @@ func withStates(
 ) JSONFieldVariant {
 	switch f := v.(type) {
 	case FloatJSONField:
-		f.EnumValues, f.States = []payload.FloatEntry{}, st
-		f.Default = scaleDefault(f.Default, st, f.BaseField, note, fitsFloat)
+		f.States = st
+		f.Default = scaleDefault(f.Default, f.BaseField, note, fitsFloat)
 		return f
 	case IntegerJSONField:
-		f.EnumValues, f.States = []payload.IntegerEntry{}, st
-		f.Default = scaleDefault(f.Default, st, f.BaseField, note, fitsInteger)
+		f.States = st
+		f.Default = scaleDefault(f.Default, f.BaseField, note, fitsInteger)
 		return f
 	case UnsignedJSONField:
-		f.EnumValues, f.States = []payload.UnsignedEntry{}, st
-		f.Default = scaleDefault(f.Default, st, f.BaseField, note, fitsUnsigned)
+		f.States = st
+		f.Default = scaleDefault(f.Default, f.BaseField, note, fitsUnsigned)
 		return f
 	case BooleanJSONField:
-		f.EnumValues, f.States = []payload.BooleanEntry{}, st
-		if f.Default == nil || !scales(st, f.BaseField) {
+		f.States = st
+		if f.Default == nil || !scales(f.BaseField) {
 			return f
 		}
 		d := scale(f.BaseField, lo.Ternary(*f.Default, 1.0, 0.0))
@@ -302,24 +301,21 @@ func fitsInteger(d float64) bool {
 
 func fitsUnsigned(d float64) bool { return d == math.Trunc(d) && d >= 0 && d < 1<<64 }
 
-// scales reports whether the default of a field with base b and states st scales.
-func scales(st *States, b v0.BaseField) bool {
-	return st != nil && (b.Scale != 1 || b.Offset != 0)
-}
+// scales reports whether the default of a field with base b and words scales.
+func scales(b v0.BaseField) bool { return b.Scale != 1 || b.Offset != 0 }
 
 // scale returns v scaled by b.
 func scale(b v0.BaseField, v float64) float64 { return v*b.Scale + b.Offset }
 
-// scaleDefault returns d, the default of a field with base b and states st, scaled when
-// it scales. It returns nil and notes the drop when fits rejects the scaled value.
+// scaleDefault returns d, the default of a field with base b and words, scaled when it
+// scales. It returns nil and notes the drop when fits rejects the scaled value.
 func scaleDefault[N ~float64 | ~int64 | ~uint64](
 	d *N,
-	st *States,
 	b v0.BaseField,
 	note func(change string),
 	fits func(float64) bool,
 ) *N {
-	if d == nil || !scales(st, b) {
+	if d == nil || !scales(b) {
 		return d
 	}
 	scaled := scale(b, float64(*d))
