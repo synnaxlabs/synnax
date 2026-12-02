@@ -14,6 +14,7 @@
 #include <future>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <thread>
 #include <variant>
@@ -4017,8 +4018,17 @@ TEST(ArcExitStatus, KnownAndEmptyVariants) {
 }
 
 namespace blocked_writes {
-/// @brief an Arc task that writes an index and a data channel while another writer
-/// controls them at equal authority.
+/// @brief returns a program that writes the data channel, and so its index, only after
+/// an hour. header goes after the import, and body at the end.
+std::string no_write(const std::string &header = "", const std::string &body = "") {
+    return "import time\n" + header +
+           "func write_cmd() {\n    %cmd% = 1\n}\n"
+           "time.wait(duration=1h) -> write_cmd()\n" +
+           body;
+}
+
+/// @brief an Arc task that writes an index and a data channel, and another writer that
+/// can control them.
 struct Run {
     std::shared_ptr<synnax::Synnax> client;
     synnax::channel::Channel idx;
@@ -4037,6 +4047,22 @@ struct Run {
         })));
     }
 
+    /// @brief opens a writer named "Schematic 1" on the channels at authority.
+    void open_holder(const x::control::Authority authority) {
+        this->holder = std::make_unique<synnax::framer::Writer>(
+            ASSERT_NIL_P(this->client->telem.open_writer(
+                synnax::framer::WriterConfig{
+                    .channels = {this->idx.key, this->cmd.key},
+                    .authorities = {authority},
+                    .subject = x::control::Subject{
+                        .key = "holder",
+                        .name = "Schematic 1",
+                    },
+                }
+            ))
+        );
+    }
+
     [[nodiscard]] synnax::task::Status last() const {
         const auto statuses = this->ctx->snapshot();
         return statuses.empty() ? synnax::task::Status{} : statuses.back();
@@ -4047,14 +4073,38 @@ struct Run {
             return s.message == "Writes blocked";
         });
     }
+
+    /// @brief returns the description of a warning for holder at authority on each
+    /// channel.
+    [[nodiscard]] std::string blocked_by(
+        const std::string &holder,
+        const int idx_auth,
+        const int cmd_auth
+    ) const {
+        return holder + " controls " + this->idx.name + "[" + std::to_string(idx_auth) +
+               "], " + this->cmd.name + "[" + std::to_string(cmd_auth) +
+               "]. Release these channels or raise the authority of the task.";
+    }
+
+    /// @brief waits for the last status to have message.
+    void wait_for(const std::string &message) const {
+        ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+            this->last().message,
+            message,
+            std::chrono::seconds(5),
+            std::chrono::milliseconds(5)
+        );
+    }
 };
 
 /// @brief starts an Arc task that runs source, in which %cmd% names the data channel.
-/// The task writes at absolute authority, and the holder at holder_authority.
+/// With a holder authority, another writer takes the channels at that authority first.
+/// The task writes at absolute authority unless source declares another.
 void start(
     Run &r,
     const std::string &source,
-    const x::control::Authority holder_authority = x::control::AUTHORITY_ABSOLUTE
+    const std::optional<x::control::Authority> holder_authority =
+        x::control::AUTHORITY_ABSOLUTE
 ) {
     r.client = std::make_shared<synnax::Synnax>(new_test_client());
     r.idx = ASSERT_NIL_P(r.client->channels.create(
@@ -4069,15 +4119,8 @@ void start(
         r.idx.key,
         false
     ));
-    r.holder = std::make_unique<synnax::framer::Writer>(
-        ASSERT_NIL_P(r.client->telem.open_writer(
-            synnax::framer::WriterConfig{
-                .channels = {r.idx.key, r.cmd.key},
-                .authorities = {holder_authority},
-                .subject = x::control::Subject{.key = "holder", .name = "Schematic 1"},
-            }
-        ))
-    );
+    if (holder_authority.has_value())
+        ASSERT_NO_FATAL_FAILURE(r.open_holder(*holder_authority));
     synnax::arc::AutomationArc prog{{.name = make_unique_channel_name("blocked")}};
     prog.source = synnax::arc::TextSource{
         .text = ::arc::text::Text{
@@ -4130,55 +4173,112 @@ TEST(ArcBlockedWrites, WarnsUntilTheTaskGetsControl) {
             "func write_cmd() {\n    %cmd% = 1\n}\ninterval(period=20ms) -> write_cmd()\n"
         )
     );
-    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
-        r.last().message,
-        std::string("Writes blocked"),
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(5)
-    );
+    ASSERT_NO_FATAL_FAILURE(r.wait_for("Writes blocked"));
     const auto blocked = r.last();
     EXPECT_EQ(blocked.variant, synnax::status::VARIANT_WARNING);
     EXPECT_TRUE(blocked.details.running);
-    EXPECT_EQ(
-        blocked.description,
-        "Schematic 1 controls " + r.idx.name + ", " + r.cmd.name +
-            ". The task cannot write to these channels until it gets control."
-    );
+    EXPECT_EQ(blocked.description, r.blocked_by("Schematic 1", 255, 255));
     EXPECT_EQ(r.warnings(), 1);
 
     ASSERT_NIL(r.holder->close());
     r.read_control();
-    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
-        r.last().message,
-        std::string("Started task"),
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(5)
-    );
+    ASSERT_NO_FATAL_FAILURE(r.wait_for("Started task"));
     EXPECT_EQ(r.last().variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(r.warnings(), 1);
     r.task->stop("stop", true);
 }
 
-/// @brief it should clear the warning when the task gets control, with no write after
-/// the one that was blocked.
-TEST(ArcBlockedWrites, ClearsWithoutAnotherWrite) {
+/// @brief it should warn at start, before any write, when another writer already
+/// controls the channels of the task.
+TEST(ArcBlockedWrites, WarnsAtStartBeforeAWrite) {
     blocked_writes::Run r;
-    ASSERT_NO_FATAL_FAILURE(blocked_writes::start(r, "1 -> %cmd%\n"));
-    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
-        r.last().message,
-        std::string("Writes blocked"),
-        std::chrono::seconds(5),
-        std::chrono::milliseconds(5)
+    ASSERT_NO_FATAL_FAILURE(blocked_writes::start(r, blocked_writes::no_write()));
+    ASSERT_NO_FATAL_FAILURE(r.wait_for("Writes blocked"));
+    EXPECT_TRUE(r.last().details.running);
+    EXPECT_EQ(r.last().description, r.blocked_by("Schematic 1", 255, 255));
+    EXPECT_EQ(r.warnings(), 1);
+    r.task->stop("stop", true);
+}
+
+/// @brief it should warn when another writer takes control while the task runs, with
+/// no write from the task.
+TEST(ArcBlockedWrites, WarnsWhenAnotherWriterTakesControl) {
+    blocked_writes::Run r;
+    ASSERT_NO_FATAL_FAILURE(
+        blocked_writes::start(
+            r,
+            blocked_writes::no_write("authority 100\n"),
+            std::nullopt
+        )
     );
-    ASSERT_NIL(r.holder->close());
+    ASSERT_NO_FATAL_FAILURE(r.wait_for("Started task"));
+    ASSERT_NO_FATAL_FAILURE(r.open_holder(200));
+    r.read_control();
+    ASSERT_NO_FATAL_FAILURE(r.wait_for("Writes blocked"));
+    EXPECT_EQ(r.last().description, r.blocked_by("Schematic 1", 200, 200));
+    r.task->stop("stop", true);
+}
+
+/// @brief it should update the warning when the task gets control of one channel and
+/// another writer keeps the other.
+TEST(ArcBlockedWrites, UpdatesWhenOneChannelClears) {
+    blocked_writes::Run r;
+    ASSERT_NO_FATAL_FAILURE(blocked_writes::start(r, blocked_writes::no_write()));
+    ASSERT_NO_FATAL_FAILURE(r.wait_for("Writes blocked"));
+    ASSERT_NIL(r.holder->set_authority(r.idx.key, 100));
     r.read_control();
     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
-        r.last().message,
-        std::string("Started task"),
+        r.last().description,
+        "Schematic 1 controls " + r.cmd.name +
+            "[255]. Release these channels or raise the authority of the task.",
         std::chrono::seconds(5),
         std::chrono::milliseconds(5)
     );
+    EXPECT_EQ(r.last().message, "Writes blocked");
+    EXPECT_EQ(r.warnings(), 2);
+    r.task->stop("stop", true);
+}
+
+/// @brief it should clear the warning when the task stops, so a later start that is
+/// not blocked shows no warning.
+TEST(ArcBlockedWrites, StopClearsTheWarning) {
+    blocked_writes::Run r;
+    ASSERT_NO_FATAL_FAILURE(blocked_writes::start(r, blocked_writes::no_write()));
+    ASSERT_NO_FATAL_FAILURE(r.wait_for("Writes blocked"));
+    r.task->stop("stop", true);
+    ASSERT_NO_FATAL_FAILURE(r.wait_for("Stopped task"));
+    EXPECT_FALSE(r.last().details.running);
+
+    ASSERT_NIL(r.holder->close());
+    r.read_control();
+    r.task->start("start");
+    ASSERT_NO_FATAL_FAILURE(r.wait_for("Started task"));
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
     EXPECT_EQ(r.last().variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(r.warnings(), 1);
+    r.task->stop("stop", true);
+}
+
+/// @brief it should clear the warning when the program raises its authority above the
+/// holder, with no update from the Core.
+TEST(ArcBlockedWrites, ClearsWhenTheTaskRaisesItsAuthority) {
+    blocked_writes::Run r;
+    ASSERT_NO_FATAL_FAILURE(
+        blocked_writes::start(
+            r,
+            blocked_writes::no_write(
+                "authority 100\n",
+                "time.wait(duration=500ms) -> set_authority(value=200)\n"
+            ),
+            150
+        )
+    );
+    ASSERT_NO_FATAL_FAILURE(r.wait_for("Writes blocked"));
+    EXPECT_EQ(r.last().description, r.blocked_by("Schematic 1", 150, 150));
+    ASSERT_NO_FATAL_FAILURE(r.wait_for("Started task"));
+    EXPECT_EQ(r.last().variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_TRUE(r.last().details.running);
+    EXPECT_EQ(r.warnings(), 1);
     r.task->stop("stop", true);
 }
 
@@ -4194,65 +4294,75 @@ TEST(ArcBlockedWrites, NoWarningAboveTheHolder) {
         )
     );
     ASSERT_EVENTUALLY_EQ(r.last().message, std::string("Started task"));
-    // The program writes every 20 ms, so a stale mirror would block many writes.
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
     EXPECT_EQ(r.warnings(), 0);
     EXPECT_EQ(r.last().variant, synnax::status::VARIANT_SUCCESS);
     r.task->stop("stop", true);
 }
 
-/// @brief it should keep a channel blocked across writes of other channels, and report
-/// each change of its holder once.
-TEST(ArcBlockedWrites, TracksEachChannelUntilItsNextWrite) {
+/// @brief it should report each change of the holders of its channels once, only
+/// between start and stop.
+TEST(ArcBlockedWrites, TrackerReportsEachChangeWhileStarted) {
     const x::control::Subject arc{.key = "arc", .name = "Arc"};
     const x::control::Subject first{.key = "first", .name = "First"};
     const x::control::Subject second{.key = "second", .name = "Second"};
     auto states = std::make_shared<control::States>();
-    states->set({{.subject = first, .resource = 1, .authority = 1}});
+    states->set({{.subject = first, .resource = 1, .authority = 100}});
     std::vector<std::vector<blocked::State>> changes;
-    blocked::Tracker tracker(states, arc, [&changes](const auto &b) {
+    blocked::Tracker tracker(states, arc, {1, 2}, [&changes](const auto &b) {
         changes.push_back(b);
     });
-    const auto frame = [](const synnax::channel::Key key) {
-        x::telem::Frame fr;
-        fr.emplace(key, x::telem::Series(std::uint8_t(1)));
-        return fr;
+    const std::vector<blocked::State> both{
+        {.subject = first, .resource = 1, .authority = 100},
+        {.subject = second, .resource = 2, .authority = 50},
     };
+    states->set(both);
+    EXPECT_TRUE(changes.empty());
 
-    tracker.wrote(frame(1));
-    tracker.wrote(frame(1));
-    tracker.wrote(frame(2));
+    tracker.start();
     ASSERT_EQ(changes.size(), 1);
-    ASSERT_EQ(changes[0].size(), 1);
-    EXPECT_EQ(changes[0][0].subject.name, "First");
+    ASSERT_EQ(changes[0].size(), 2);
+    EXPECT_EQ(changes[0][1].subject.name, "Second");
+    states->set(both);
+    EXPECT_EQ(changes.size(), 1);
 
-    states->set({{.subject = second, .resource = 1, .authority = 1}});
-    tracker.wrote(frame(1));
+    states->set(
+        {{.subject = first, .resource = 1, .authority = 150},
+         {.subject = second, .resource = 2, .authority = 50}}
+    );
     ASSERT_EQ(changes.size(), 2);
-    EXPECT_EQ(changes[1][0].subject.name, "Second");
+    EXPECT_EQ(changes[1][0].authority, 150);
 
-    states->set({});
-    tracker.wrote(frame(1));
+    states->apply_increase(arc, 2, 60);
     ASSERT_EQ(changes.size(), 3);
-    EXPECT_TRUE(changes[2].empty());
-    tracker.clear();
-    EXPECT_EQ(changes.size(), 3);
+    ASSERT_EQ(changes[2].size(), 1);
+    EXPECT_EQ(changes[2][0].resource, 1);
+
+    tracker.stop();
+    ASSERT_EQ(changes.size(), 4);
+    EXPECT_TRUE(changes[3].empty());
+    states->set({{.subject = second, .resource = 1, .authority = 1}});
+    EXPECT_EQ(changes.size(), 4);
 }
 
-/// @brief it should name each holder and its channels, and fall back to "Another
-/// writer" for a holder with no name.
+/// @brief it should name each holder with its channels and their authorities, and fall
+/// back to "Another writer" for a holder with no name.
 TEST(ArcBlockedWrites, WarningNamesTheHolders) {
     const auto w = blocked::warning(
-        {{.subject = {.key = "a", .name = "Schematic 1"}, .resource = 1},
-         {.subject = {.key = "b"}, .resource = 2},
-         {.subject = {.key = "a", .name = "Schematic 1"}, .resource = 3}},
+        {{.subject = {.key = "a", .name = "Schematic 1"},
+          .resource = 1,
+          .authority = 100},
+         {.subject = {.key = "b"}, .resource = 2, .authority = 255},
+         {.subject = {.key = "a", .name = "Schematic 1"},
+          .resource = 3,
+          .authority = 150}},
         {{1, "valve"}, {2, "vent"}, {3, "press"}}
     );
     EXPECT_EQ(w.message, "Writes blocked");
     EXPECT_EQ(
         w.description,
-        "Schematic 1 controls valve, press. Another writer controls vent. The task "
-        "cannot write to these channels until it gets control."
+        "Schematic 1 controls valve[100], press[150]. Another writer controls "
+        "vent[255]. Release these channels or raise the authority of the task."
     );
     EXPECT_TRUE(blocked::warning({}, {}).empty());
 }
