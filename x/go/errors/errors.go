@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package errors wraps cockroachdb/errors for use across Synnax. It also encodes errors
+// into payloads so that they can go over a network and decodes them back.
 package errors
 
 import (

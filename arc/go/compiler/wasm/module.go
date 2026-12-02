@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package wasm encodes WebAssembly modules and instructions. The Arc compiler uses it
+// to write the bytecode that Arc runtimes execute.
 package wasm
 
 import (

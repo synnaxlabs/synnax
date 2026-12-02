@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package enumeration stores enumerations, which map exact values to named, colored
+// states. A record that shows states refers to an enumeration by key.
 package enumeration
 
 import (
@@ -113,6 +115,13 @@ func (s *Service) NewRetrieve() Retrieve {
 // NewWriter opens a Writer that changes enumerations in tx.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{tx: tx, table: s.table, dispatcher: s.state.Dispatcher()}
+}
+
+// DropDangling removes each reference of e whose target the Core does not hold, such as
+// a named color of the Core that exported e.
+func (s *Service) DropDangling(ctx context.Context, tx gorp.Tx, e *Enumeration) error {
+	_, err := s.table.DropDangling(ctx, tx, e)
+	return err
 }
 
 // Uses returns the ID of every record in snap that uses the enumeration with key. Each

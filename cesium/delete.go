@@ -12,7 +12,7 @@ package cesium
 import (
 	"cmp"
 	"context"
-	"math/rand/v2"
+	"crypto/rand"
 	"slices"
 	"strconv"
 	"time"
@@ -145,7 +145,7 @@ const deletedDirInfix = "-DELETE-"
 // earlier removal runs.
 func (db *DB) startRemoval(key ChannelKey) error {
 	name := keyToDirName(key)
-	detached := name + deletedDirInfix + strconv.Itoa(rand.Int())
+	detached := name + deletedDirInfix + rand.Text()
 	if err := db.fs.Rename(name, detached); err != nil {
 		return err
 	}

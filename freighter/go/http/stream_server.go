@@ -277,10 +277,14 @@ func parseKeepAlive(params freighter.Params) (time.Duration, error) {
 	if !ok {
 		return 0, nil
 	}
-	str, _ := raw.(string)
+	str, isString := raw.(string)
 	ns, err := strconv.ParseInt(str, 10, 64)
 	v := validate.New("stream")
-	if v.Ternary(keepAliveParam, err != nil, "must be an integer of nanoseconds") {
+	if v.Ternary(
+		keepAliveParam,
+		!isString || err != nil,
+		"must be an integer of nanoseconds",
+	) {
 		return 0, v.Error()
 	}
 	interval := time.Duration(ns)

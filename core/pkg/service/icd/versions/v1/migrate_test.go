@@ -236,7 +236,7 @@ var _ = Describe("MigrateICD", func() {
 			}
 			Expect(json.Unmarshal(MustSucceed(fs.ReadFile(v0Fixtures, path)), &f)).
 				To(Succeed())
-			Expect(icd.Check(MustSucceed(v1.MigrateICD(ctx, f.ICD)))).To(BeEmpty())
+			Expect(icd.Check(MustSucceed(v1.MigrateICD(ctx, f.ICD)), nil)).To(BeEmpty())
 		},
 		v0FixtureEntries(),
 	)

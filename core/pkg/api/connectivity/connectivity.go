@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package connectivity lets clients check that they can reach the Core. A check returns
+// the identity of the Core and the state of its license.
 package connectivity
 
 import (

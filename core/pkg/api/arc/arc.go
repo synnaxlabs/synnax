@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package arc exposes Arc programs and their directories to clients of the Core API.
+// Clients also compile programs and connect to the Arc language server through it.
 package arc
 
 import (
