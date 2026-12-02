@@ -40,4 +40,15 @@ var _ = Describe("Layer", func() {
 			Expect(layer.License.Retrieve().State).To(Equal(license.StateOk))
 		})
 	})
+
+	Describe("StartLayer", func() {
+		It("should return once the Driver has configured its tasks", func(
+			ctx SpecContext,
+		) {
+			node := disttestutil.NewNode(ctx)
+			layer := MustOpenContext(testutil.OpenLayer(ctx, node))
+			testutil.StartLayer(layer)
+			Expect(layer.Driver.Configured()).To(BeClosed())
+		})
+	})
 })
