@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	server "github.com/synnaxlabs/synnax/pkg/service/http/server/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -42,7 +43,7 @@ var _ = Describe("Codec", func() {
 				Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				AutoStart:          false,
 				DataSavingDisabled: true,
-				Device:             "test_4",
+				Device:             new(server.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 				Rate:               telem.Rate(5.5),
 				Endpoints: []v5.ReadEndpoint{
 					{
@@ -75,7 +76,7 @@ var _ = Describe("Codec", func() {
 				Key:                uuid.Nil(),
 				AutoStart:          false,
 				DataSavingDisabled: false,
-				Device:             "",
+				Device:             nil,
 				Rate:               telem.Rate(0),
 				Endpoints:          []v5.ReadEndpoint{},
 				NaNFillEnabled:     false,
@@ -84,7 +85,7 @@ var _ = Describe("Codec", func() {
 				Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				AutoStart:          false,
 				DataSavingDisabled: true,
-				Device:             "test_4",
+				Device:             new(server.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 				Rate:               telem.Rate(5.5),
 				Endpoints:          []v5.ReadEndpoint{},
 				NaNFillEnabled:     true,
@@ -163,7 +164,7 @@ var _ = Describe("Codec", func() {
 			Entry("fully populated", v5.WriteConfig{
 				Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				AutoStart: false,
-				Device:    "test_3",
+				Device:    new(server.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 				Endpoints: []v5.WriteEndpoint{
 					{
 						Key:         "test_5",
@@ -191,13 +192,13 @@ var _ = Describe("Codec", func() {
 			Entry("zero values", v5.WriteConfig{
 				Key:       uuid.Nil(),
 				AutoStart: false,
-				Device:    "",
+				Device:    nil,
 				Endpoints: []v5.WriteEndpoint{},
 			}),
 			Entry("empty collections", v5.WriteConfig{
 				Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 				AutoStart: false,
-				Device:    "test_3",
+				Device:    new(server.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 				Endpoints: []v5.WriteEndpoint{},
 			}),
 		)
@@ -266,7 +267,7 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 		Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 		AutoStart:          false,
 		DataSavingDisabled: true,
-		Device:             "test_4",
+		Device:             new(server.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 		Rate:               telem.Rate(5.5),
 		Endpoints: []v5.ReadEndpoint{
 			{
@@ -353,7 +354,7 @@ func BenchmarkEncodeDecodeWriteConfig(b *testing.B) {
 	seed := v5.WriteConfig{
 		Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 		AutoStart: false,
-		Device:    "test_3",
+		Device:    new(server.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 		Endpoints: []v5.WriteEndpoint{
 			{
 				Key:         "test_5",
@@ -436,7 +437,7 @@ func FuzzDecodeReadConfig(f *testing.F) {
 			Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			AutoStart:          false,
 			DataSavingDisabled: true,
-			Device:             "test_4",
+			Device:             new(server.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 			Rate:               telem.Rate(5.5),
 			Endpoints: []v5.ReadEndpoint{
 				{
@@ -476,7 +477,7 @@ func FuzzDecodeReadConfig(f *testing.F) {
 			Key:                uuid.Nil(),
 			AutoStart:          false,
 			DataSavingDisabled: false,
-			Device:             "",
+			Device:             nil,
 			Rate:               telem.Rate(0),
 			Endpoints:          []v5.ReadEndpoint{},
 			NaNFillEnabled:     false,
@@ -492,7 +493,7 @@ func FuzzDecodeReadConfig(f *testing.F) {
 			Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			AutoStart:          false,
 			DataSavingDisabled: true,
-			Device:             "test_4",
+			Device:             new(server.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
 			Rate:               telem.Rate(5.5),
 			Endpoints:          []v5.ReadEndpoint{},
 			NaNFillEnabled:     true,
@@ -619,7 +620,7 @@ func FuzzDecodeWriteConfig(f *testing.F) {
 		seed := v5.WriteConfig{
 			Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			AutoStart: false,
-			Device:    "test_3",
+			Device:    new(server.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 			Endpoints: []v5.WriteEndpoint{
 				{
 					Key:         "test_5",
@@ -654,7 +655,7 @@ func FuzzDecodeWriteConfig(f *testing.F) {
 		seed := v5.WriteConfig{
 			Key:       uuid.Nil(),
 			AutoStart: false,
-			Device:    "",
+			Device:    nil,
 			Endpoints: []v5.WriteEndpoint{},
 		}
 		w := orc.NewWriter(0)
@@ -667,7 +668,7 @@ func FuzzDecodeWriteConfig(f *testing.F) {
 		seed := v5.WriteConfig{
 			Key:       uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
 			AutoStart: false,
-			Device:    "test_3",
+			Device:    new(server.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 			Endpoints: []v5.WriteEndpoint{},
 		}
 		w := orc.NewWriter(0)

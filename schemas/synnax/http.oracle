@@ -117,21 +117,7 @@ ReadConfig struct extends task.PersistConfig {
         @ref kind      use
         @ref on_delete restrict
     }
-    rate             telem.Rate = 1 {
-        @doc value "is the polling rate applied to all endpoints, in Hertz."
-        @ts type   "number"
-    }
-    endpoints        ReadEndpoint[] {
-        @doc value "contains the endpoints to poll."
-    }
-    nan_fill_enabled bool = false {
-        @doc value """
-            is true when a float field that is missing or fails to convert is written as
-            NaN. When false, the task skips every field that shares the endpoint and
-            index channel with it.
-        """
-    }
-    inline           InlineRead?    {
+    inline           InlineRead?      {
         @cpp omit
         @doc value  """
             holds the fields of each endpoint of a config from before ICDs. A write
@@ -140,6 +126,20 @@ ReadConfig struct extends task.PersistConfig {
         @go marshal omit
         @py omit
         @ts omit
+    }
+    rate             telem.Rate = 1 {
+        @doc value "is the polling rate applied to all endpoints, in Hertz."
+        @ts type   "number"
+    }
+    endpoints        ReadEndpoint[]   {
+        @doc value "contains the endpoints to poll."
+    }
+    nan_fill_enabled bool = false {
+        @doc value """
+            is true when a float field that is missing or fails to convert is written as
+            NaN. When false, the task skips every field that shares the endpoint and
+            index channel with it.
+        """
     }
 
     @doc value           """
@@ -293,10 +293,7 @@ WriteConfig struct extends task.StartConfig {
         @ref kind      use
         @ref on_delete restrict
     }
-    endpoints WriteEndpoint[] {
-        @doc value "contains the endpoints to write to."
-    }
-    inline    InlineWrite?    {
+    inline    InlineWrite?     {
         @cpp omit
         @doc value  """
             holds the body of each endpoint of a config from before ICDs. A write moves
@@ -305,6 +302,9 @@ WriteConfig struct extends task.StartConfig {
         @go marshal omit
         @py omit
         @ts omit
+    }
+    endpoints WriteEndpoint[]  {
+        @doc value "contains the endpoints to write to."
     }
 
     @doc value           """
