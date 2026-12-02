@@ -686,7 +686,11 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 		// EtherCAT configs key each slave by its typed key, so the EtherCAT fixtures
 		// need the slaves that the device cutover makes.
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			m := master.Master{Rack: rackSvc.EmbeddedKey, Name: "Bus", Interface: "eth0"}
+			m := master.Master{
+				Rack:      rackSvc.EmbeddedKey,
+				Name:      "Bus",
+				Interface: "eth0",
+			}
 			if err := ethercatSvc.Masters.NewWriter(tx).Create(ctx, &m); err != nil {
 				return err
 			}

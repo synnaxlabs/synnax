@@ -85,7 +85,9 @@ var _ = Describe("Migrate", func() {
 				BaseReadChannel: readBase, DataType: "int16", Scale: none,
 			}},
 			v4.ReadChannel{Variant: v4.EntryReadChannel{
-				BaseReadChannel: typedReadBase, DataType: new(telem.Int16T), Scale: none,
+				BaseReadChannel: typedReadBase,
+				DataType:        new(telem.Int16T),
+				Scale:           none,
 			}},
 		),
 		Entry("an unresolved channel unchanged",
@@ -201,7 +203,9 @@ var _ = Describe("Migrate", func() {
 		}))
 		Expect(cfg.Channels).To(Equal([]v4.ReadChannel{
 			{Variant: v4.EntryReadChannel{
-				BaseReadChannel: typedReadBase, DataType: new(telem.Int16T), Scale: none,
+				BaseReadChannel: typedReadBase,
+				DataType:        new(telem.Int16T),
+				Scale:           none,
 			}},
 			{Variant: v4.UnresolvedReadChannel{
 				BaseReadChannel: typedReadBase, PDO: "Value",
@@ -217,16 +221,23 @@ var _ = Describe("Migrate", func() {
 		}))
 		Expect(cfg.Channels).To(Equal([]v4.WriteChannel{{
 			Variant: v4.EntryWriteChannel{
-				BaseWriteChannel: typedWriteBase, DataType: new(telem.Uint8T), StopValue: 2,
+				BaseWriteChannel: typedWriteBase,
+				DataType:         new(telem.Uint8T),
+				StopValue:        2,
 			},
 		}}))
 	})
 
 	DescribeTable("ResolveReadConfig",
 		func(ctx SpecContext, pdo string, expected *telem.DataType) {
-			cfg := v4.ReadConfig{Channels: []v4.ReadChannel{{
-				Variant: v4.UnresolvedReadChannel{BaseReadChannel: typedReadBase, PDO: pdo},
-			}}}
+			cfg := v4.ReadConfig{Channels: []v4.ReadChannel{
+				{
+					Variant: v4.UnresolvedReadChannel{
+						BaseReadChannel: typedReadBase,
+						PDO:             pdo,
+					},
+				},
+			}}
 			Expect(v4.ResolveReadConfig(ctx, nil, findSlaves, &cfg)).To(Succeed())
 			entry, ok := cfg.Channels[0].Variant.(v4.EntryReadChannel)
 			Expect(ok).To(BeTrue())
