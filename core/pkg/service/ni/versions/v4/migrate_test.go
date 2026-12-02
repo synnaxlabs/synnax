@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v3"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v4"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
@@ -99,6 +100,7 @@ var _ = Describe("AnalogWriteMigration", func() {
 			first, ok := got.Channels[0].Variant.(v4.AOFuncGenChannel)
 			Expect(ok).To(BeTrue())
 			Expect(first.Frequency).To(Equal(1.0))
+			Expect(first.Device).To(HaveValue(Equal(legacy.TypedKey(legacyKey))))
 			second, ok := got.Channels[1].Variant.(v4.AOFuncGenChannel)
 			Expect(ok).To(BeTrue())
 			Expect(second.Frequency).To(Equal(5.0))
