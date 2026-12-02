@@ -340,21 +340,22 @@ private:
     void set_status(std::unique_lock<std::mutex> &lock) {
         std::unique_lock write_lock(this->write_mu, std::try_to_lock);
         this->pending.reset();
-        std::optional out = this->take(this->status);
-        this->last = this->status;
-        this->last->details.cmd = driver::task::NO_COMMAND;
-        if (!write_lock.owns_lock() || !this->answers.empty()) {
-            this->answers.push_back(std::move(*out));
-            out.reset();
+        auto out = this->take(this->status);
+        auto last = this->status;
+        last.details.cmd = driver::task::NO_COMMAND;
+        const bool queued = !write_lock.owns_lock() || !this->answers.empty();
+        if (queued) {
+            this->answers.push_back(out);
             this->wake_flusher();
         }
         // A command answer never shows background, so show it again after.
-        if (!this->closed) this->defer(this->shown(*this->last));
+        if (!this->closed) this->defer(this->shown(last));
+        this->last = std::move(last);
         // The key answers one command. Later unsolicited updates reuse this status
         // object and must not claim it.
         this->status.details.cmd = driver::task::NO_COMMAND;
         lock.unlock();
-        if (out.has_value()) this->ctx->set_status(*out);
+        if (!queued) this->ctx->set_status(out);
     }
 
     /// @brief sends the current status, at most once per window. A status inside the
