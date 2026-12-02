@@ -212,4 +212,31 @@ var _ = Describe("Meta backup", func() {
 			},
 		)
 	})
+
+	Describe("ClearDeletes", func() {
+		It("Should clear each delete that has not finished, so the next open keeps "+
+			"its channel", func(ctx SpecContext) {
+			db := openDBOnFS(ctx, fs)
+			Expect(db.CreateChannel(ctx, metaIndexCh)).To(Succeed())
+			writeSamples(ctx, db, 1, metaIndexCh.Key)
+			i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+				Bounds:   telem.TimeRangeMax,
+				Channels: []cesium.ChannelKey{metaIndexCh.Key},
+			}))
+			Expect(db.Delete([]cesium.ChannelKey{metaIndexCh.Key})).To(Succeed())
+			Expect(db.Close()).To(MatchError(cesium.ErrOpen))
+			Expect(i.Close()).To(Succeed())
+			Expect(db.Close()).To(Succeed())
+			Expect(cesium.ClearDeletes(fs)).To(Succeed())
+			db = openDBOnFS(ctx, fs)
+			frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, metaIndexCh.Key))
+			Expect(frame.Len()).To(BeEquivalentTo(3))
+			Expect(db.Close()).To(Succeed())
+		})
+
+		It("Should write no file in a database with no deletes", func() {
+			Expect(cesium.ClearDeletes(fs)).To(Succeed())
+			Expect(fs.Exists("delete-intents")).To(BeFalse())
+		})
+	})
 })

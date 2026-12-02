@@ -87,6 +87,22 @@ func RestoreMeta(fs, backup xfs.FS, orphans string) (err error) {
 	return in.reset()
 }
 
+// ClearDeletes clears each delete that has not finished in the database in fs, so the
+// next Open drops none of their channels. A Core that updates data from a Core whose
+// Cesium cannot read deletes calls it, since an undo to that Core left any delete it
+// finds. No DB may be open on fs.
+func ClearDeletes(fs xfs.FS) (err error) {
+	exists, err := fs.Exists(intentsFile)
+	if err != nil || !exists {
+		return err
+	}
+	in, _, err := openIntents(fs)
+	if err != nil {
+		return err
+	}
+	return errors.Join(in.reset(), in.Close())
+}
+
 // finishIntents removes the directory of each key in keys that fs holds, then syncs
 // the root of fs.
 func finishIntents(fs xfs.FS, keys []ChannelKey) error {

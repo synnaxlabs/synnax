@@ -13,6 +13,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -58,6 +59,13 @@ func (b *Backups) checkVersion(current string, backupDisabled bool) (*Update, er
 			), ErrRefused)
 		}
 	}
+	// A Core before deleteIntentsVersion cannot read the deletes of the time-series
+	// engine, so any that the data holds came from a run that an undo rolled back.
+	if version.Compare(recorded, deleteIntentsVersion) < 0 {
+		if err = b.clearDeletes(); err != nil {
+			return nil, err
+		}
+	}
 	hasMetadata, err := b.fs.Exists(kvDir)
 	if err != nil {
 		return nil, err
@@ -92,6 +100,19 @@ func (b *Backups) checkVersion(current string, backupDisabled bool) (*Update, er
 		update = &Update{From: recorded, To: current, backup: backup.Name, backups: b}
 	}
 	return update, xfs.WriteFile(b.fs, versionFile, []byte(current))
+}
+
+// deleteIntentsVersion is the first release whose time-series engine keeps the deletes
+// that have not finished.
+const deleteIntentsVersion = "0.63.0"
+
+// clearDeletes clears the deletes of the time-series engine.
+func (b *Backups) clearDeletes() error {
+	ts, err := b.fs.Sub(cesiumDir)
+	if err != nil {
+		return err
+	}
+	return cesium.ClearDeletes(ts)
 }
 
 // readVersion returns the recorded version, or UnknownVersion when there is none.
