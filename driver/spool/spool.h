@@ -150,6 +150,8 @@ class Writer {
     bool refused = false;
     bool closed = false;
     x::errors::Error failed;
+    /// @brief the error of the last segment end, which close returns.
+    x::errors::Error end_err;
 
     Writer(Spool &spool, Header header, std::string header_payload, std::uint64_t key);
     x::errors::Error end_segment();

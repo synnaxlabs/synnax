@@ -415,7 +415,7 @@ Writer::~Writer() {
 x::errors::Error Writer::close() {
     if (this->closed) return x::errors::NIL;
     this->closed = true;
-    if (this->size == 0) return x::errors::NIL;
+    if (this->size == 0) return this->end_err;
     return this->end_segment();
 }
 
@@ -469,6 +469,7 @@ x::errors::Error Writer::write(const x::telem::Frame &frame) {
     if (rollover) {
         if (const auto e_err = this->end_segment()) {
             this->failed = e_err;
+            this->end_err = e_err;
             ++this->spool.refused_count;
             return this->failed;
         }

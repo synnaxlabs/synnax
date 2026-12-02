@@ -1397,6 +1397,36 @@ TEST_F(SpoolTest, KeepsFrameWhenSyncFails) {
     ASSERT_NIL(spool->remove(0));
 }
 
+/// @brief it should return the sync error of a segment end that a new segment starts
+/// from close.
+TEST_F(SpoolTest, ReturnsSyncErrorOfNewSegmentFromClose) {
+    std::uint64_t one = 0;
+    {
+        const auto spool = this->open_spool();
+        this->write_frames(*spool, header_of(1), 1);
+        one = std::filesystem::file_size(this->dir / "0.seg");
+        ASSERT_NIL(spool->remove(0));
+    }
+    auto failing = std::make_shared<bool>(false);
+    const auto sync_err = x::errors::Error(journal::BASE_ERROR, "disk failed");
+    const auto spool = ASSERT_NIL_P(
+        Spool::open(
+            Config{
+                .dir = this->dir,
+                .segment_bytes = one,
+                .on_sync = [failing, sync_err](const x::errors::Error &err) {
+                    return *failing ? sync_err : err;
+                },
+            }
+        )
+    );
+    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1)));
+    ASSERT_NIL(writer->write(frame_of(0)));
+    *failing = true;
+    ASSERT_MATCHES(writer->write(frame_of(1)), journal::BASE_ERROR);
+    ASSERT_MATCHES(writer->close(), journal::BASE_ERROR);
+}
+
 /// @brief it should remove a segment whose first sync fails before a frame lands.
 TEST_F(SpoolTest, RemovesSegmentWhenFirstSyncFails) {
     const auto sync_err = x::errors::Error(journal::BASE_ERROR, "disk failed");
