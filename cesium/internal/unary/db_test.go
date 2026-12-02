@@ -262,10 +262,7 @@ var _ = Describe("DB Metadata Operations", func() {
 			func(ctx SpecContext) {
 				i := MustSucceed(db.OpenIterator(unary.IteratorConfig{}))
 				freed := false
-				Expect(db.Drop(func() error {
-					freed = true
-					return nil
-				})).To(Succeed())
+				db.Drop(func() { freed = true })
 				Expect(db.OpenWriter(ctx, unary.WriterConfig{})).Error().
 					To(MatchError(unary.ErrDBClosed))
 				Expect(db.OpenIterator(unary.IteratorConfig{})).Error().

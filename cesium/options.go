@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 type Option func(*options)
@@ -38,6 +39,8 @@ type options struct {
 	// restartInterval is how long the garbage collector waits before it restarts after
 	// a panic.
 	restartInterval time.Duration
+	// errorHandler receives each error that no call returns.
+	errorHandler func(error)
 }
 
 func (o *options) Report() alamos.Report { return alamos.Report{"dirname": o.dirname} }
@@ -76,6 +79,11 @@ func mergeAndValidateOptions(o *options) error {
 	}
 	o.gcCfg = gcCfg
 	o.fileSize = override.Numeric(1*telem.Gigabyte, o.fileSize)
+	if o.errorHandler == nil {
+		o.errorHandler = func(err error) {
+			o.L.Error("cesium background error", zap.Error(err))
+		}
+	}
 	v := validate.New("cesium.options")
 	v.Positive("chunk_size", o.chunkSize)
 	return v.Error()
@@ -101,6 +109,13 @@ func WithInstrumentation(i alamos.Instrumentation) Option {
 // commits. Defaults to 1GB.
 func WithFileSizeCap(size telem.Size) Option {
 	return func(o *options) { o.fileSize = size }
+}
+
+// WithErrorHandler sets the handler of each error that no call returns, such as a
+// failed removal of a deleted channel's files. It is called from background routines
+// and must not call into the DB. Defaults to logging the error.
+func WithErrorHandler(h func(error)) Option {
+	return func(o *options) { o.errorHandler = h }
 }
 
 // WithChunkSize sets the most samples, summed over an iterator's channels, that one

@@ -30,8 +30,9 @@ import (
 // Open opens a Cesium database on the specified directory. If the directory is not
 // empty, Open attempts to parse its subdirectories into Cesium channels. If any of the
 // subdirectories are not in the Cesium format, an error is logged and Open continues
-// execution. ctx covers only the open.
-func Open(ctx context.Context, dirname string, opts ...Option) (*DB, error) {
+// execution. Open finishes each delete that a crash or a Close cut short. ctx covers
+// only the open.
+func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error) {
 	o, err := newOptions(dirname, opts...)
 	if err != nil {
 		return nil, err
@@ -46,8 +47,25 @@ func Open(ctx context.Context, dirname string, opts ...Option) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
+	in, corrupt, err := openIntents(o.fs)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, in.Close())
+		}
+	}()
+	if corrupt > 0 {
+		o.errorHandler(errors.Newf(
+			"%d damaged batches of the delete intents come before an intact one. The "+
+				"data of the channels that they deleted stays",
+			corrupt,
+		))
+	}
 	db := &DB{
 		options:        o,
+		intents:        in,
 		closed:         &atomic.Bool{},
 		historyChanges: observe.New[HistoryChange](),
 	}
@@ -55,13 +73,18 @@ func Open(ctx context.Context, dirname string, opts ...Option) (*DB, error) {
 	db.mu.indexRetains = make(map[channel.Key]func())
 	db.drops.pending = make(set.Set[*unary.DB])
 	db.mu.virtualDirs = set.New[channel.Key]()
-	var detached []string
+	var (
+		detached []string
+		dirs     = set.New[channel.Key]()
+	)
 	for _, i := range info {
 		if !i.IsDir() {
-			db.L.Warn(fmt.Sprintf(
-				"found unknown file %s in database root directory",
-				i.Name(),
-			))
+			if i.Name() != intentsFile {
+				db.L.Warn(fmt.Sprintf(
+					"found unknown file %s in database root directory",
+					i.Name(),
+				))
+			}
 			continue
 		}
 		if strings.Contains(i.Name(), deletedDirInfix) {
@@ -78,14 +101,34 @@ func Open(ctx context.Context, dirname string, opts ...Option) (*DB, error) {
 			)
 			continue
 		}
-
+		dirs.Add(key)
+		// A removal can leave a directory part gone, so Open loads a deleted channel
+		// only as the index of a kept one, through openIndex.
+		if in.has(key) {
+			continue
+		}
 		if err = db.openChannel(ctx, Channel{Key: key}); err != nil {
 			return nil, err
 		}
 	}
-
+	db.finishDrops(dirs)
 	db.removeDirs(detached...)
 	return db, nil
+}
+
+// finishDrops drops each channel with a live intent. dirs holds the keys of the channel
+// directories. The files of an index that a kept channel names go once that channel
+// goes.
+func (db *DB) finishDrops(dirs set.Set[ChannelKey]) {
+	for _, key := range db.intents.live() {
+		if _, ok := db.mu.dbs.unary[key]; ok {
+			db.drop(key)
+		} else if dirs.Contains(key) {
+			db.startRemoval(key, nil)
+		} else if err := db.intents.clear(key); err != nil {
+			db.errorHandler(channel.Wrap(key, err))
+		}
+	}
 }
 
 func (db *DB) openUnary(ctx context.Context, ch Channel, fs fs.FS) (err error) {

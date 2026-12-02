@@ -16,7 +16,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/resource"
 	"github.com/synnaxlabs/cesium/internal/testutil"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -172,10 +171,9 @@ var _ = Describe("DB", func() {
 
 			Describe("Drop", func() {
 				var (
-					db      *domain.DB
-					freed   bool
-					freeErr error
-					free    func() error
+					db    *domain.DB
+					freed bool
+					free  func()
 				)
 				BeforeEach(func() {
 					db = MustOpen(domain.Open(domain.Config{
@@ -183,26 +181,18 @@ var _ = Describe("DB", func() {
 						Instrumentation: PanicLogger(),
 					}))
 					freed = false
-					freeErr = nil
-					free = func() error {
-						freed = true
-						return freeErr
-					}
+					free = func() { freed = true }
 				})
 				It("Should free the DB in the call when nothing pins it", func() {
-					Expect(db.Drop(free)).To(Succeed())
+					db.Drop(free)
 					Expect(freed).To(BeTrue())
-				})
-				It("Should return the error of a free that runs in the call", func() {
-					freeErr = errors.New("free")
-					Expect(db.Drop(free)).To(MatchError(freeErr))
 				})
 				It(
 					"Should refuse new writers and hold the free until the last "+
 						"writer closes",
 					func(ctx SpecContext) {
 						w := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{}))
-						Expect(db.Drop(free)).To(Succeed())
+						db.Drop(free)
 						Expect(freed).To(BeFalse())
 						Expect(db.OpenWriter(ctx, domain.WriterConfig{})).Error().
 							To(MatchError(domain.ErrDBClosed))
@@ -212,7 +202,7 @@ var _ = Describe("DB", func() {
 				)
 				It("Should hold the free until the last retain releases", func() {
 					release := db.Retain()
-					Expect(db.Drop(free)).To(Succeed())
+					db.Drop(free)
 					Expect(freed).To(BeFalse())
 					release()
 					Expect(freed).To(BeTrue())

@@ -58,6 +58,8 @@ type DB struct {
 	// removals tracks the background removals of deleted channel data.
 	removals sync.WaitGroup
 	*options
+	// intents makes each delete durable until the files of its channels are gone.
+	intents        *intents
 	historyChanges observe.Observer[HistoryChange]
 	closed         *atomic.Bool
 	// guard catches a skip predicate of a writer that calls into the DB.
@@ -199,7 +201,7 @@ func (db *DB) Run(ctx context.Context) error {
 // refuses, Close returns an error wrapping ErrOpen. Call it again after closing what
 // holds the channel: it closes the channels still open, and returns nil once all are
 // closed. Close waits for the removals of deleted channels and starts none, so the
-// next Open loads again a deleted channel that is open when Close starts.
+// next Open removes the files of a deleted channel that is open when Close starts.
 func (db *DB) Close() error {
 	first, err := db.run.Close()
 	if err != nil {
@@ -224,8 +226,6 @@ func (db *DB) Close() error {
 		}
 	}
 	db.drops.Lock()
-	kept := db.drops.kept
-	db.drops.kept = nil
 	for u := range db.drops.pending {
 		if holds := u.Holds(); holds > 0 {
 			err = errors.Join(err, channel.Wrap(u.Channel().Key, errors.Wrapf(
@@ -236,6 +236,13 @@ func (db *DB) Close() error {
 		}
 	}
 	db.drops.Unlock()
+	// A failed removal keeps its retain on its index, so the indexes close after the
+	// removals end.
+	db.removals.Wait()
+	db.drops.Lock()
+	kept := db.drops.kept
+	db.drops.kept = nil
+	db.drops.Unlock()
 	for _, release := range kept {
 		release()
 	}
@@ -245,7 +252,7 @@ func (db *DB) Close() error {
 		}
 	}
 	if first {
-		db.removals.Wait()
+		err = errors.Join(err, db.intents.Close())
 	}
 	return err
 }

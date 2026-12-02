@@ -720,6 +720,12 @@
       "receiver": "Table",
       "name": "PlanDelete",
       "caller": "https://github.com/synnaxlabs/synnax/pull/7855"
+    },
+    {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium",
+      "name": "WithErrorHandler",
+      "caller": "sy-6397-pending-drops"
     }
   ]
 }

@@ -60,8 +60,7 @@ var _ = Describe("Virtual channel directories", func() {
 	) {
 		db := mustOpenDBOnFS(ctx, mem)
 		Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
-		Expect(mem.Exists(channelKeyToPath(key))).To(BeFalse())
-		Eventually(deletedDirs).WithArguments(mem, key).Should(BeEmpty())
+		Eventually(mem.Exists).WithArguments(channelKeyToPath(key)).Should(BeFalse())
 		Expect(db.CreateChannel(ctx, cesium.Channel{
 			Key:      key,
 			IsIndex:  true,

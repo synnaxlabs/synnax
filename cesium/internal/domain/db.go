@@ -61,7 +61,7 @@ type DB struct {
 }
 
 type dropState struct {
-	free func() error
+	free func()
 	mu   sync.Mutex
 }
 
@@ -250,18 +250,17 @@ func (db *DB) Retain() (release func()) {
 func (db *DB) Holds() int64 { return db.resourceCount.Load() - db.retains.Load() }
 
 // Drop marks db closed, then releases its files and calls free once no writer,
-// iterator, delete, or retain pins db: in the call, or when the last pin goes. It
-// returns the error of a free that runs in the call, and logs the error of a later one.
-func (db *DB) Drop(free func() error) error {
+// iterator, delete, or retain pins db: in the call, or when the last pin goes.
+func (db *DB) Drop(free func()) {
 	db.drop.mu.Lock()
 	db.closed.Store(true)
 	if db.resourceCount.Load() > 0 {
 		db.drop.free = free
 		db.drop.mu.Unlock()
-		return nil
+		return
 	}
 	db.drop.mu.Unlock()
-	return db.releaseAndFree(free)
+	db.releaseAndFree(free)
 }
 
 // unpin ends one pin of db, and runs the free of Drop when it ends the last one.
@@ -273,21 +272,18 @@ func (db *DB) unpin() {
 	free := db.drop.free
 	db.drop.free = nil
 	db.drop.mu.Unlock()
-	if free == nil {
-		return
-	}
-	if err := db.releaseAndFree(free); err != nil {
-		db.cfg.L.Error("failed to remove the files of a dropped DB", zap.Error(err))
+	if free != nil {
+		db.releaseAndFree(free)
 	}
 }
 
 // releaseAndFree releases the files of a dropped db, then calls free. The files go
 // anyway, so a failed release only logs its error.
-func (db *DB) releaseAndFree(free func() error) error {
+func (db *DB) releaseAndFree(free func()) {
 	if err := db.Release(); err != nil {
 		db.cfg.L.Error("failed to release the files of a dropped DB", zap.Error(err))
 	}
-	return free()
+	free()
 }
 
 // Release frees the files of a DB that MarkClosed marked closed.
