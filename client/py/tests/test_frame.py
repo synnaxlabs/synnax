@@ -885,7 +885,7 @@ class TestReadFrameAdapter:
         adapter = ReadFrameAdapter(client.channels._retriever)
         with pytest.raises(
             sy.NotFoundError,
-            match=r'channels not found matching \["nonexistent_channel_name_12345"\]',
+            match="nonexistent_channel_name_12345 does not exist",
         ):
             adapter.update(["nonexistent_channel_name_12345"])
 

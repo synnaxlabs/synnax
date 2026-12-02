@@ -27,7 +27,7 @@ class TestState:
 
     @staticmethod
     def state() -> State:
-        state = State([PRESSURE, TEMPERATURE])
+        state = State({PRESSURE.name: PRESSURE.key, TEMPERATURE.name: TEMPERATURE.key})
         state.update(frame(PRESSURE, [1.5]))
         return state
 
@@ -39,9 +39,10 @@ class TestState:
         """Should return the series for a channel name."""
         assert self.state()["pressure"].to_numpy().tolist() == [1.5]
 
-    def test_by_numeric_string_key(self) -> None:
-        """Should read a numeric string as a channel key, not a name."""
-        assert self.state()["12"].to_numpy().tolist() == [1.5]
+    def test_by_numeric_string(self) -> None:
+        """Should read a numeric string only as a path the state was given."""
+        with pytest.raises(KeyError):
+            self.state()["12"]
 
     def test_by_attribute(self) -> None:
         """Should return the series for a channel name read as an attribute."""
@@ -79,7 +80,7 @@ class TestState:
 
     def test_update_by_name(self) -> None:
         """Should store a frame entry keyed by name under the channel's key."""
-        state = State([PRESSURE])
+        state = State({PRESSURE.name: PRESSURE.key})
         state.update(
             sy.Frame([PRESSURE.name], [sy.Series([2.5], data_type=sy.DataType.FLOAT32)])
         )
@@ -91,7 +92,7 @@ class TestLatest:
 
     @staticmethod
     def latest() -> Latest:
-        state = State([PRESSURE])
+        state = State({PRESSURE.name: PRESSURE.key})
         state.update(frame(PRESSURE, [1.5, 2.5]))
         return Latest(state)
 
@@ -116,7 +117,7 @@ class TestLatest:
 
     def test_follows_updates(self) -> None:
         """Should read from the state's latest frame."""
-        state = State([PRESSURE])
+        state = State({PRESSURE.name: PRESSURE.key})
         latest = Latest(state)
         state.update(frame(PRESSURE, [1.5]))
         state.update(frame(PRESSURE, [4.5]))

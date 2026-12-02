@@ -328,8 +328,8 @@ class TestChannel:
             assert isinstance(indexed_pair[i].data_type.density, sy.Density)
 
     def test_retrieve_by_key_not_found(self, client: sy.Synnax) -> None:
-        """Should raise NotFoundError when key not found"""
-        with pytest.raises(sy.NotFoundError, match="Found no channel where key = 1234"):
+        """Should raise the Core's NotFoundError when key not found"""
+        with pytest.raises(sy.NotFoundError, match="1234 does not exist"):
             client.channels.retrieve(1234)
 
     def test_retrieve_by_list_of_names(
@@ -1044,30 +1044,40 @@ class TestChannelRetriever:
     through the ChannelClient.
     """
 
-    def test_retrieve_one(self, client: sy.Synnax) -> None:
-        ch = client.channels.create(
-            data_type=sy.DataType.FLOAT32,
-            name=channel_name(),
-            virtual=True,
+    def test_look_up(self, client: sy.Synnax) -> None:
+        """Should look up each key and path in order, a repeat included."""
+        a = client.channels.create(
+            data_type=sy.DataType.FLOAT32, name=channel_name(), virtual=True
         )
-        retrieved = client.channels._retriever.retrieve_one(ch.key)
-        assert retrieved.key == ch.key
+        b = client.channels.create(
+            data_type=sy.DataType.FLOAT32, name=channel_name(), virtual=True
+        )
+        found = client.channels._retriever.look_up([a.key, b.name, a.name, str(b.key)])
+        assert [ch.key for ch in found] == [a.key, b.key, a.key, b.key]
 
-    def test_retrieve_one_not_found(self, client: sy.Synnax) -> None:
-        with pytest.raises(sy.NotFoundError):
-            client.channels._retriever.retrieve_one(1234)
+    def test_look_up_not_found(self, client: sy.Synnax) -> None:
+        """Should raise the Core's NotFoundError when a lookup finds no channel."""
+        with pytest.raises(sy.NotFoundError, match="1234 does not exist"):
+            client.channels._retriever.look_up(1234)
 
-    def test_retrieve_one_pattern(self, client: sy.Synnax) -> None:
+    def test_look_up_pattern(self, client: sy.Synnax) -> None:
         """Should read a pattern as an exact name and find no channel."""
         prefix = channel_name()
         for suffix in ("a", "b"):
             client.channels.create(
                 data_type=sy.DataType.FLOAT32, name=f"{prefix}_{suffix}", virtual=True
             )
-        with pytest.raises(
-            sy.NotFoundError, match=f'Found no channel where name = "{prefix}_'
-        ):
-            client.channels._retriever.retrieve_one(f"{prefix}_.*")
+        with pytest.raises(sy.NotFoundError, match=rf"{prefix}_\[ab\] does not exist"):
+            client.channels._retriever.look_up(f"{prefix}_[ab]")
+
+    def test_look_up_found(self, client: sy.Synnax) -> None:
+        """Should leave out a lookup that finds no channel."""
+        a = client.channels.create(
+            data_type=sy.DataType.FLOAT32, name=channel_name(), virtual=True
+        )
+        missing = channel_name()
+        found = client.channels._retriever.look_up_found([a.name, missing])
+        assert {k: ch.key for k, ch in found.items()} == {a.name: a.key}
 
 
 @pytest.mark.framer
@@ -1136,6 +1146,83 @@ class TestChannelGroup:
             client.channels.retrieve(and_=[{"path": path}]),
         ):
             assert [c.key for c in got] == [ch.key]
+
+    def in_folder(self, client: sy.Synnax) -> tuple[sy.Channel, str]:
+        g = client.groups.create(channel_name(), scope="channel")
+        ch = client.channels.create(
+            name=channel_name(),
+            data_type=sy.DataType.FLOAT32,
+            virtual=True,
+            group=g.key,
+        )
+        return ch, f"{g.name}.{ch.name}"
+
+    def test_retrieve_one_by_path(self, client: sy.Synnax) -> None:
+        """Should look up one channel in a folder by its path."""
+        ch, path = self.in_folder(client)
+        assert client.channels.retrieve(path).key == ch.key
+
+    def test_refuse_a_name_only_a_folder_holds(self, client: sy.Synnax) -> None:
+        """Should refuse a name that only a channel in a folder holds, naming its
+        path.
+        """
+        ch, path = self.in_folder(client)
+        with pytest.raises(
+            sy.NotFoundError, match=rf"{ch.name} does not exist. Did you mean {path}\?"
+        ):
+            client.channels.retrieve(ch.name)
+
+    def test_retrieve_keys_and_paths(self, client: sy.Synnax) -> None:
+        """Should retrieve a list of keys and paths, leaving out a miss and a bare
+        name in a folder.
+        """
+        ch, path = self.in_folder(client)
+        top = client.channels.create(
+            name=channel_name(), data_type=sy.DataType.FLOAT32, virtual=True
+        )
+        got = client.channels.retrieve([path, top.key, ch.name, channel_name()])
+        assert sorted(c.key for c in got) == sorted([ch.key, top.key])
+
+    def test_read_digits_in_a_list_as_a_key(self, client: sy.Synnax) -> None:
+        """Should read a list member that holds only digits as a key."""
+        top = client.channels.create(
+            name=channel_name(), data_type=sy.DataType.FLOAT32, virtual=True
+        )
+        got = client.channels.retrieve([str(top.key), channel_name()])
+        assert [c.key for c in got] == [top.key]
+
+    def test_delete_by_path(self, client: sy.Synnax) -> None:
+        """Should delete a channel in a folder by its path."""
+        ch, path = self.in_folder(client)
+        client.channels.delete(path)
+        with pytest.raises(sy.NotFoundError):
+            client.channels.retrieve(ch.key)
+
+    def test_write_and_read_by_path(self, client: sy.Synnax) -> None:
+        """Should write a frame keyed by a path that the writer opened with, and key
+        the frames that a read by that path returns by it.
+        """
+        g = client.groups.create(channel_name(), scope="channel")
+        idx = client.channels.create(
+            name=channel_name(),
+            data_type=sy.DataType.TIMESTAMP,
+            is_index=True,
+            group=g.key,
+        )
+        data = client.channels.create(
+            name=channel_name(),
+            data_type=sy.DataType.FLOAT64,
+            index=idx.key,
+            group=g.key,
+        )
+        idx_path, data_path = f"{g.name}.{idx.name}", f"{g.name}.{data.name}"
+        start = sy.TimeStamp.now()
+        with client.open_writer(start=start, channels=[idx_path, data_path]) as w:
+            w.write({idx_path: [start], data_path: [1.5]})
+        frame = client.read(
+            sy.TimeRange(start, start + sy.TimeSpan.SECOND), [idx_path, data_path]
+        )
+        assert frame[data_path].to_numpy().tolist() == [1.5]
 
 
 @pytest.mark.channel

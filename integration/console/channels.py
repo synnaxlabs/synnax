@@ -447,12 +447,12 @@ class ChannelClient(ResourceClient):
         :param timeout: Maximum time to wait.
         :returns: True if all channels exist, False if timeout reached.
         """
-        normalized_names = sy.channel.normalize_params(names)
+        normalized_names = sy.channel.lookups(names)
         timeout_ms = int(sy.TimeSpan.from_seconds(timeout) / sy.TimeSpan.MILLISECOND)
 
         self.show_channels()
         try:
-            for name in normalized_names.channels:
+            for name in normalized_names:
                 self.tree.wait_for_name(self.ITEM_PREFIX, str(name), timeout=timeout_ms)
             return True
         except PlaywrightTimeoutError:
@@ -473,12 +473,12 @@ class ChannelClient(ResourceClient):
         :returns: True if successful, False otherwise.
         """
         try:
-            normalized_names = sy.channel.normalize_params(names)
-            normalized_new_names = sy.channel.normalize_params(new_names)
-            if len(normalized_names.channels) != len(normalized_new_names.channels):
+            normalized_names = sy.channel.lookups(names)
+            normalized_new_names = sy.channel.lookups(new_names)
+            if len(normalized_names) != len(normalized_new_names):
                 return False
             for old_name, new_name in zip(
-                normalized_names.channels, normalized_new_names.channels, strict=True
+                normalized_names, normalized_new_names, strict=True
             ):
                 self._rename_single_channel(
                     old_name=str(old_name), new_name=str(new_name)
@@ -498,8 +498,7 @@ class ChannelClient(ResourceClient):
 
     def delete(self, names: str | list[str] | tuple[str]) -> None:
         """Deletes one or more channels via console UI."""
-        normalized_names = sy.channel.normalize_params(names)
-        for name in normalized_names.channels:
+        for name in sy.channel.lookups(names):
             self._delete_single_channel(str(name))
 
     def _delete_single_channel(self, name: str) -> None:

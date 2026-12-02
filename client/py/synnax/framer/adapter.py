@@ -12,11 +12,8 @@ from collections.abc import Mapping
 from typing import Any
 
 import synnax.channel.payload as channel
-from synnax.channel.retrieve import (
-    Retriever,
-    retrieve_required as retrieve_required_channel,
-)
-from synnax.exceptions import PathError, ValidationError
+from synnax.channel.retrieve import Retriever
+from synnax.exceptions import NotFoundError, PathError, ValidationError
 from synnax.framer.codec import Codec
 from synnax.framer.frame import CrudeFrame, Frame, FramePayload, K, is_dataframe
 from synnax.telem import CrudeSeries, DataType, LimitReduction, Reduction, Series
@@ -64,8 +61,9 @@ class ReadFrameAdapter:
         self.codec = Codec()
 
     def update(self, channels: channel.Params) -> None:
-        normal = channel.normalize_params(channels)
-        fetched = retrieve_required_channel(self.retriever, normal.channels)
+        lookups = channel.lookups(channels)
+        found = self.retriever.look_up(lookups)
+        fetched = list({ch.key: ch for ch in found}.values())
         if self._timestamps_included:
             fetched += self._retrieve_missing_indexes(fetched)
         new_keys = [ch.key for ch in fetched]
@@ -76,14 +74,16 @@ class ReadFrameAdapter:
                 keys=new_keys, data_types=[ch.data_type for ch in fetched]
             )
         self._names = {ch.key: ch.name for ch in fetched}
+        self._names.update(
+            {
+                ch.key: ref
+                for ch, ref in zip(found, lookups, strict=True)
+                if isinstance(ref, str)
+            }
+        )
         self._paired = {ch.key for ch in fetched if self._time_indexed(ch)}
-        self._by_name = isinstance(normal, channel.NormalizedNameResult)
-        if isinstance(normal, channel.NormalizedKeyResult):
-            self.keys = list(normal.channels)
-        else:
-            keys_by_name = {name: key for key, name in self._names.items()}
-            self.keys = [keys_by_name[name] for name in normal.channels]
-        self.keys += [ch.key for ch in fetched if ch.key not in self.keys]
+        self._by_name = any(isinstance(ref, str) for ref in lookups)
+        self.keys = [ch.key for ch in fetched]
         self._rank = {}
         for i, key in enumerate(self.keys):
             self._rank.setdefault(key, i)
@@ -110,7 +110,8 @@ class ReadFrameAdapter:
         """Sorts the frame's series into the order of the requested channels and
         records the channel names in the frame, the index of each channel (the clock of
         its series), and the time series of each clock that a kept series names. When
-        the channels were requested by name, the frame is keyed by name.
+        any channel was requested by path, the frame is keyed by the path that names
+        each channel, and by name for the others.
         """
         # The Core can send channels the client has not adapted yet, so purge them.
         items = sorted(
@@ -174,8 +175,14 @@ class WriteFrameAdapter:
         self.codec = Codec()
 
     def update(self, channels: channel.Params) -> None:
-        results = retrieve_required_channel(self.retriever, channels)
-        self._adapter = {ch.name: ch.key for ch in results}
+        lookups = channel.lookups(channels)
+        found = self.retriever.look_up(lookups)
+        results = list({ch.key: ch for ch in found}.values())
+        self._adapter = {
+            ref: ch.key
+            for ch, ref in zip(found, lookups, strict=True)
+            if isinstance(ref, str)
+        }
         self._channels = {ch.key: ch for ch in results}
         self._keys = [ch.key for ch in results]
         self.codec.update(
@@ -200,8 +207,26 @@ class WriteFrameAdapter:
             return ch
         if isinstance(ch, channel.Payload):
             return ch.key
-        key = None if self._adapter is None else self._adapter.get(ch)
-        return key if key is not None else self.retriever.retrieve_one(ch).key
+        if self._adapter is None:
+            self._adapter = {}
+        key = self._adapter.get(ch)
+        if key is None:
+            key = self.retriever.look_up(ch)[0].key
+            # The writer holds its channels until the next update, so a path that the
+            # Core found keeps its key.
+            if key in self._channels:
+                self._adapter[ch] = key
+        return key
+
+    def _writer_key(self, col: str) -> channel.Key | None:
+        """Returns the key of the channel of the writer that col names, or None when col
+        names no channel of the writer.
+        """
+        try:
+            key = self._adapt_to_key(col)
+        except NotFoundError:
+            return None
+        return key if key in self._channels else None
 
     def adapt(
         self,
@@ -320,17 +345,16 @@ class WriteFrameAdapter:
             adapted_channels: list[channel.Key] = []
             adapted_series: list[Series] = []
             for col, column in zip(cols, columns, strict=True):
-                try:
-                    adapted_channels.append(
-                        self._adapter[col] if isinstance(col, str) else col
-                    )
-                    adapted_series.append(column)
-                except KeyError as e:
+                col_key = self._writer_key(col) if isinstance(col, str) else col
+                if col_key is None:
                     if self._err_on_extra_chans:
                         raise ValidationError(
-                            f"Channel {e} was not provided in the list of "
+                            f"Channel '{col}' was not provided in the list of "
                             f"channels when the writer was opened."
-                        ) from e
+                        )
+                    continue
+                adapted_channels.append(col_key)
+                adapted_series.append(column)
             return Frame(channels=adapted_channels, series=adapted_series)
 
         if isinstance(channels_or_data, Mapping):

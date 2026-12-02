@@ -1395,7 +1395,7 @@ class TestOnCreate:
 
     def latest_state(self, client: sy.Synnax, sample: sy.Series) -> Latest:
         ch = client.channels.retrieve("sy_range_set")
-        state = State([ch])
+        state = State({ch.name: ch.key})
         state.update(sy.Frame([ch.key], [sample]))
         return Latest(state)
 

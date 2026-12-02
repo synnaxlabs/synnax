@@ -27,12 +27,14 @@ class _Handler:
 class Registry:
     _handlers: list[_Handler]
     _channels: list[channel.Key]
+    _keys: dict[str, channel.Key]
     _frame_client: framer.Client
     _channel_retriever: channel.Retriever
 
     def __init__(self, *, frame_client: framer.Client, channels: channel.Retriever):
         self._handlers = []
         self._channels = []
+        self._keys = {}
         self._frame_client = frame_client
         self._channel_retriever = channels
 
@@ -52,11 +54,13 @@ class Registry:
         :param filter_f: Returns true when the handler should run.
         :returns: A decorator that returns the function unchanged.
         """
-        normal = channel.normalize_params(channels)
-        if isinstance(normal, channel.NormalizedKeyResult):
-            keys = set(normal.channels)
-        else:
-            keys = {ch.key for ch in self._channel_retriever.retrieve(channels)}
+        refs = channel.lookups(channels)
+        keys = {r for r in refs if not isinstance(r, str)}
+        paths = [r for r in refs if isinstance(r, str)]
+        if len(paths) > 0:
+            found = self._channel_retriever.look_up_found(paths)
+            self._keys.update({str(p): ch.key for p, ch in found.items()})
+            keys.update(ch.key for ch in found.values())
         self._channels.extend(keys)
 
         def decorator(
@@ -71,7 +75,7 @@ class Registry:
         """Streams the registered channels and runs handlers until cancelled. Closes the
         streamer on exit.
         """
-        state = State(self._channel_retriever.retrieve(self._channels))
+        state = State(self._keys)
         async with await self._frame_client.open_async_streamer(
             self._channels
         ) as streamer:

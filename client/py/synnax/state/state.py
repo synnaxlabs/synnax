@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from collections.abc import Mapping
+
 from synnax import channel
 from synnax.framer import Frame
 from synnax.telem import MultiSeries, SampleValue
@@ -16,11 +18,12 @@ class State:
     value: dict[channel.Key, MultiSeries]
     _keys: dict[str, channel.Key]
 
-    def __init__(self, channels: list[channel.Payload]):
+    def __init__(self, keys: Mapping[str, channel.Key]):
         """
-        :param channels: The channels whose values the state holds.
+        :param keys: The key of each channel that the state reads by a path, keyed by
+            that path as the caller gave it.
         """
-        self._keys = {ch.name: ch.key for ch in channels}
+        self._keys = dict(keys)
         self.value = {}
 
     def update(self, frame: Frame) -> None:
@@ -28,8 +31,7 @@ class State:
             self.value[self._keys[ch] if isinstance(ch, str) else ch] = frame[ch]
 
     def __getitem__(self, ch: channel.Key | str) -> MultiSeries:
-        param = channel.normalize_params(ch).channels[0]
-        return self.value[self._keys[param] if isinstance(param, str) else param]
+        return self.value[self._keys[ch] if isinstance(ch, str) else ch]
 
     def __getattr__(self, name: str) -> MultiSeries:
         try:
