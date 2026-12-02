@@ -46,7 +46,7 @@ var _ = Describe("StreamDispatchKeys", func() {
 		func(ctx SpecContext) {
 			node := testutil.NewNode(ctx)
 			svc := MustOpenContext(svctestutil.OpenLayer(ctx, node))
-			StartRun(svc.Run)
+			svctestutil.StartLayer(svc)
 			next := StreamDispatchKeys(ctx, node.DB, svc, "sy_label_action_set")
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Label.NewWriter(tx).

@@ -58,7 +58,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	node := testutil.NewNode(ctx)
 	db = node.DB
 	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
-	StartRun(svc.Run)
+	svctestutil.StartLayer(svc)
 	apiSvc = MustSucceed(apidevice.NewService(apidevice.ServiceConfig{
 		Device: svc.LabJack.Devices,
 		Status: svc.Status,

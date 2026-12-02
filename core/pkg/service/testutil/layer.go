@@ -16,12 +16,15 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/onsi/ginkgo/v2"
+	"github.com/onsi/gomega"
 	"github.com/samber/lo"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	"github.com/synnaxlabs/x/testutil"
 )
 
 const keyID = "test"
@@ -87,3 +90,16 @@ func OpenLayer(
 	}
 	return service.OpenLayer(ctx, append([]service.LayerConfig{base}, cfgs...)...)
 }
+
+// StartLayer runs l with StartRun, then waits until the Driver of l has configured the
+// stored tasks of its rack, so the goroutines of those tasks are in the baseline of a
+// later leak check.
+func StartLayer(l *service.Layer) {
+	ginkgo.GinkgoHelper()
+	testutil.StartRun(l.Run)
+	gomega.Eventually(l.Driver.Configured()).
+		WithTimeout(configureTimeout).
+		Should(gomega.BeClosed())
+}
+
+const configureTimeout = 10 * time.Second

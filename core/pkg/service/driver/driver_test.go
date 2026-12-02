@@ -414,6 +414,44 @@ var _ = Describe("Driver", func() {
 			Expect(d.Ready()).To(BeClosed())
 		})
 
+		It("Should close Configured once Run configures the stored tasks", func(
+			ctx SpecContext,
+		) {
+			t := task.Task{
+				Rack: coreRack,
+				Name: "Gated Task",
+				Type: pagerduty.AlertTaskType,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return taskService.NewWriter(tx).Create(ctx, &t)
+			})).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return taskService.NewWriter(tx).Delete(ctx, t.Key, false)
+				})).To(Succeed())
+			})
+			configuring := make(chan struct{})
+			gate := make(chan struct{})
+			d := openDriver(ctx, &mockFactory{
+				name: "test",
+				configureFunc: func(_ context.Context, st task.Task) (driver.Task, error) {
+					if st.Key != t.Key {
+						return nil, driver.ErrTaskNotHandled
+					}
+					close(configuring)
+					<-gate
+					return &mockTask{key: st.Key}, nil
+				},
+			})
+			// The gate opens before Run stops, so a failed spec does not hang.
+			openGate := sync.OnceFunc(func() { close(gate) })
+			DeferCleanup(openGate)
+			Eventually(configuring).Should(BeClosed())
+			Expect(d.Configured()).ToNot(BeClosed())
+			openGate()
+			Eventually(d.Configured()).Should(BeClosed())
+		})
+
 		It("Should return an error when called after Close", func(ctx SpecContext) {
 			d := openDriver(ctx, &mockFactory{name: "test"})
 			Expect(d.Close()).To(Succeed())
