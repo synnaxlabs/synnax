@@ -246,7 +246,7 @@ func (w *idxWriter) writeIndex(
 		idx.written = true
 		w.idx.highWaterMark = series.ValueAt[telem.TimeStamp](-1)
 		w.sampleCount = int64(idx.alignment.SampleIndex()) + series.Len()
-		w.hasUncommittedData = true
+		w.landed()
 		series.Alignment = idx.alignment
 		// The index series carries the timestamps for the whole group, so data series
 		// can be stamped with a real time range without consulting the index on disk.
@@ -268,6 +268,11 @@ func (w *idxWriter) countSamples(alignment telem.Alignment, n int64) {
 	} else {
 		w.sampleCount += n
 	}
+	w.landed()
+}
+
+// landed records that a write put samples in the group.
+func (w *idxWriter) landed() {
 	w.hasUncommittedData = true
 	w.refused = false
 }
