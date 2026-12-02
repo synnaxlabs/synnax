@@ -18,7 +18,7 @@ so read what merged on `main` in the last 7 days, one commit at a time.
    ```
 
 3. Each line that matches a pattern below is a candidate. Open its file and read the
-   code around it before you decide. Read at least 40 candidates in full.
+   code around it before you decide. Aim for 40, but stop when the window ends.
 
 Look for:
 
