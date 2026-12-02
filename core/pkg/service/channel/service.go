@@ -130,8 +130,9 @@ type Service struct {
 	names        *gorp.UniqueIndex[Key, Channel, string]
 	index        *gorp.KeyReference[Key, Channel, Key]
 	state        *actions.State[Key, Action]
-	// builtIns holds the keys that Writer.Declare declared. A commit replaces the set
-	// under the write lock of the DB, so a read takes no lock.
+	// builtIns holds the keys that Writer.Declare declared. A Declare adds its key
+	// before its commit and takes it out again when the commit fails. Each change
+	// replaces the set under mu, so a read takes no lock.
 	builtIns atomic.Pointer[builtInSet]
 	// builtInFilters holds the filters of MatchBuiltIn.
 	builtInFilters builtInFilters

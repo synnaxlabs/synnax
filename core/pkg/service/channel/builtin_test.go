@@ -10,6 +10,8 @@
 package channel_test
 
 import (
+	"context"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
@@ -285,18 +287,88 @@ var _ = Describe("Built-in channels", func() {
 		))
 	})
 
-	It("Should not mark a channel whose transaction rolls back", func(
-		ctx SpecContext,
-	) {
-		ch := command()
-		rollback := errors.New("rollback")
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := svc.NewWriter(tx).Declare(ctx, &ch); err != nil {
-				return err
+	Describe("Rolled back Declare", func() {
+		var (
+			rollback    = errors.New("rollback")
+			freeCommand = func() channel.Channel {
+				ch := command()
+				ch.Leaseholder = node.KeyFree
+				return ch
 			}
-			return rollback
-		})).To(MatchError(rollback))
-		Expect(svc.IsBuiltIn(ch.Key())).To(BeFalse())
+			bodyFails      = func(gorp.Tx) error { return rollback }
+			laterHookFails = func(tx gorp.Tx) error {
+				gorp.BeforeCommit(tx, func(context.Context) error {
+					return rollback
+				})
+				return nil
+			}
+			// rollBack declares ch in a transaction that end then rolls back.
+			rollBack = func(
+				ctx SpecContext,
+				ch *channel.Channel,
+				end func(gorp.Tx) error,
+			) {
+				GinkgoHelper()
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					if err := svc.NewWriter(tx).Declare(ctx, ch); err != nil {
+						return err
+					}
+					return end(tx)
+				})).To(MatchError(rollback))
+			}
+		)
+		DescribeTable(
+			"Should not mark a channel whose Declare rolls back",
+			func(
+				ctx SpecContext,
+				newChannel func() channel.Channel,
+				adopted bool,
+				end func(gorp.Tx) error,
+			) {
+				ch := newChannel()
+				if adopted {
+					held := ch
+					create(ctx, &held)
+				}
+				rollBack(ctx, &ch, end)
+				Expect(svc.IsBuiltIn(ch.Key())).To(BeFalse())
+			},
+			Entry(
+				"a new channel whose transaction returns an error",
+				command,
+				false,
+				bodyFails,
+			),
+			Entry(
+				"a new channel whose commit a later hook fails",
+				command,
+				false,
+				laterHookFails,
+			),
+			Entry(
+				"an adopted leased channel whose commit a later hook fails",
+				command,
+				true,
+				laterHookFails,
+			),
+			Entry(
+				"an adopted free channel whose commit a later hook fails",
+				freeCommand,
+				true,
+				laterHookFails,
+			),
+		)
+		It("Should keep the mark of a built-in whose second Declare rolls back", func(
+			ctx SpecContext,
+		) {
+			ch := command()
+			Expect(declare(ctx, &ch)).To(Succeed())
+			again := command()
+			again.Name = ch.Name
+			rollBack(ctx, &again, laterHookFails)
+			Expect(again.Key()).To(Equal(ch.Key()))
+			Expect(svc.IsBuiltIn(ch.Key())).To(BeTrue())
+		})
 	})
 
 	Describe("Guards", func() {
