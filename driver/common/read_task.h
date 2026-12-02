@@ -226,6 +226,19 @@ class ReadTask final : public driver::task::Task {
     /// Synnax.
     driver::pipeline::Acquisition pipe;
 
+    /// @brief stops the hardware of a pipeline that stopped, and answers cmd_key.
+    /// Requires run_mu.
+    bool finish_stop(
+        const bool stopped,
+        const std::string &cmd_key,
+        const bool propagate_state
+    ) {
+        if (stopped)
+            this->state.error(this->source->internal->stop(), "Failed to stop task");
+        if (propagate_state) this->state.send_stop(cmd_key);
+        return stopped;
+    }
+
 public:
     /// @brief base constructor that takes in a pipeline writer factory to allow the
     /// caller to stub cluster communication during tests.
@@ -285,19 +298,6 @@ public:
         const auto stopped = this->pipe.stop();
         std::lock_guard lock(this->run_mu);
         return this->finish_stop(stopped, cmd_key, propagate_state);
-    }
-
-    /// @brief stops the hardware of a pipeline that stopped, and answers cmd_key.
-    /// Requires run_mu.
-    bool finish_stop(
-        const bool stopped,
-        const std::string &cmd_key,
-        const bool propagate_state
-    ) {
-        if (stopped)
-            this->state.error(this->source->internal->stop(), "Failed to stop task");
-        if (propagate_state) this->state.send_stop(cmd_key);
-        return stopped;
     }
 
     /// @brief starts the task, using the given command key as a reference for
