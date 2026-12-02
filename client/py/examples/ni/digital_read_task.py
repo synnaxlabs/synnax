@@ -47,8 +47,6 @@ di_1 = client.channels.create(
 tsk = sy.ni.DigitalReadTask(
     # A name to find and monitor the task via the Synnax Console.
     name="Basic Digital Read",
-    # The key of the device to execute the task on.
-    device=dev.key,
     # The rate at which the task will sample data from the device.
     sample_rate=sy.Rate.HZ * 50,
     # The rate at which data will be streamed from the device into Synnax. Since we're
@@ -56,8 +54,8 @@ tsk = sy.ni.DigitalReadTask(
     stream_rate=sy.Rate.HZ * 25,
     # The list of physical channels we'd like to acquire data from.
     channels=[
-        sy.ni.DIChannel(channel=di_0.key, port=0, line=0),
-        sy.ni.DIChannel(channel=di_1.key, port=0, line=1),
+        sy.ni.DIChannel(device=dev.key, channel=di_0.key, port=0, line=0),
+        sy.ni.DIChannel(device=dev.key, channel=di_1.key, port=0, line=1),
     ],
 )
 

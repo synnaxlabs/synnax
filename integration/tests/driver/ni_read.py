@@ -911,6 +911,7 @@ class NIDigitalRead(NIDigitalReadTaskCase):
         idx = create_index(client, "ni_di_index")
         return [
             sy.ni.DIChannel(
+                device=devices["E102Mod3"].key,
                 port=0,
                 line=i,
                 channel=create_channel(

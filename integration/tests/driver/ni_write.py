@@ -29,6 +29,7 @@ def _do_channels(
     state_idx = create_index(client, "ni_do_state_time")
     return [
         sy.ni.DOChannel(
+            device=devices["SYMod1"].key,
             cmd_channel=create_channel(
                 client,
                 name=f"ni_do_cmd_{i}",
@@ -165,6 +166,7 @@ def _ao_voltage_channels(
         scaled_units="Volts",
     )
     map_scaled = sy.ni.AOVoltageChannel(
+        device=devices["E102Mod4"].key,
         cmd_channel=create_channel(
             client,
             name="ni_ao_volt_cmd_0",
@@ -182,6 +184,7 @@ def _ao_voltage_channels(
         custom_scale=map_scale,
     )
     nominal = sy.ni.AOVoltageChannel(
+        device=devices["E102Mod4"].key,
         cmd_channel=create_channel(
             client,
             name="ni_ao_volt_cmd_1",
@@ -198,6 +201,7 @@ def _ao_voltage_channels(
         range=spatial.ClosedBounds(lower=-10, upper=10),
     )
     lin_scaled = sy.ni.AOVoltageChannel(
+        device=devices["E102Mod4"].key,
         cmd_channel=create_channel(
             client,
             name="ni_ao_volt_cmd_2",
@@ -243,6 +247,7 @@ def _ao_current_channels(
         scaled_units="Amps",
     )
     map_scaled = sy.ni.AOCurrentChannel(
+        device=devices["E102Mod5"].key,
         cmd_channel=create_channel(
             client,
             name="ni_ao_curr_cmd_0",
@@ -260,6 +265,7 @@ def _ao_current_channels(
         custom_scale=map_scale,
     )
     nominal = sy.ni.AOCurrentChannel(
+        device=devices["E102Mod5"].key,
         cmd_channel=create_channel(
             client,
             name="ni_ao_curr_cmd_1",
@@ -276,6 +282,7 @@ def _ao_current_channels(
         range=spatial.ClosedBounds(lower=0.004, upper=0.020),
     )
     lin_scaled = sy.ni.AOCurrentChannel(
+        device=devices["E102Mod5"].key,
         cmd_channel=create_channel(
             client,
             name="ni_ao_curr_cmd_2",

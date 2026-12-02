@@ -104,11 +104,11 @@ def create_loop_tasks(client: sy.Synnax) -> list[DriverTask[sy.task.StartConfig]
     volts = spatial.ClosedBounds(lower=-10.0, upper=10.0)
     read = sy.ni.AnalogReadTask(
         name="HITL cRIO Loop Read",
-        device=retrieve_present_device(client, "Mod1").key,
         sample_rate=SAMPLE_RATE,
         stream_rate=STREAM_RATE,
         channels=[
             sy.ni.AIVoltageChannel(
+                device=retrieve_present_device(client, "Mod1").key,
                 port=0,
                 channel=create_channel(
                     client,
@@ -123,10 +123,10 @@ def create_loop_tasks(client: sy.Synnax) -> list[DriverTask[sy.task.StartConfig]
     )
     write = sy.ni.AnalogWriteTask(
         name="HITL cRIO Loop Write",
-        device=retrieve_present_device(client, "Mod2").key,
         state_rate=50 * sy.Rate.HZ,
         channels=[
             sy.ni.AOVoltageChannel(
+                device=retrieve_present_device(client, "Mod2").key,
                 port=0,
                 cmd_channel=create_channel(
                     client,

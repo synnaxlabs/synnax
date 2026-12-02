@@ -79,6 +79,7 @@ class USB6000DigitalRead(NIDigitalReadTaskCase):
         idx = create_index(client, "hitl_usb6000_di_time")
         return [
             sy.ni.DIChannel(
+                device=devices[_LOCATION].key,
                 port=0,
                 line=line,
                 channel=create_channel(
@@ -104,7 +105,8 @@ class USB6000DigitalWrite(NIDigitalWriteTaskCase):
     def create_channels(
         client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.DOChannel]:
-        return [_create_output(client, line) for line in (0, 2)]
+        device = devices[_LOCATION]
+        return [_create_output(client, device, line) for line in (0, 2)]
 
 
 class USB6000DigitalLoopback(USB6000DigitalRead):
@@ -142,8 +144,11 @@ class USB6000AnalogLoopback(USB6000AnalogRead):
         )
 
 
-def _create_output(client: sy.Synnax, line: int) -> sy.ni.DOChannel:
+def _create_output(
+    client: sy.Synnax, device: sy.ni.device.Device, line: int
+) -> sy.ni.DOChannel:
     return sy.ni.DOChannel(
+        device=device.key,
         cmd_channel=create_channel(
             client,
             name=f"hitl_usb6000_do_cmd_{line}",
@@ -176,10 +181,9 @@ def _loop_back(
 
     :raises AssertionError: If the input does not reach a level within _LEVEL_TIMEOUT.
     """
-    output = _create_output(client, line)
+    output = _create_output(client, retrieve_present_device(client, _LOCATION), line)
     write = sy.ni.DigitalWriteTask(
         name=f"HITL USB-6000 Line {line} Write",
-        device=retrieve_present_device(client, _LOCATION).key,
         state_rate=10 * sy.Rate.HZ,
         channels=[output],
     )

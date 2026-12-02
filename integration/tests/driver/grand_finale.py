@@ -157,7 +157,6 @@ class GrandFinale(SimulatorCase):
                 ),
                 sy.ni.DigitalReadTask(
                     name="GF NI Digital Read",
-                    device=devices["E102Mod3"].key,
                     sample_rate=NIDigitalRead.SAMPLE_RATE,
                     stream_rate=NIDigitalRead.STREAM_RATE,
                     channels=NIDigitalRead.create_channels(self.client, devices),
