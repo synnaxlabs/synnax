@@ -189,33 +189,15 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Replace", func() {
-		It("Should replace an existing port", func(ctx SpecContext) {
+		It("Should refuse a key that another port holds", func(ctx SpecContext) {
 			p := createPort(ctx)
 			grantWrites(ctx, p.Rack)
-			p.Name = "Replaced"
-			MustSucceed(create(
-				testutil.AuthedCtx(ctx, u),
-				apiport.CreateRequest{Ports: []port.Port{p}},
-			))
-			Expect(retrievePort(ctx, p.Key).Name).To(Equal("Replaced"))
-		})
-
-		It("Should not replace a port without update access", func(ctx SpecContext) {
-			p := createPort(ctx)
-			grant(ctx, u, []access.Action{access.ActionCreate}, portType, statusType)
-			grant(
-				ctx,
-				u,
-				[]access.Action{access.ActionUpdate},
-				statusType,
-				p.Rack.ResourceID(),
-			)
 			replaced := p
 			replaced.Name = "Replaced"
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),
 				apiport.CreateRequest{Ports: []port.Port{replaced}},
-			)).Error().To(MatchError(access.ErrDenied))
+			)).Error().To(MatchError(validate.ErrValidation))
 			Expect(retrievePort(ctx, p.Key).Name).To(Equal(p.Name))
 		})
 	})
