@@ -910,4 +910,15 @@ var _ = Describe("Targets", func() {
 			{Path: []string{"targets", "1"}, ICD: second, Message: wm, Framed: true},
 		}))
 	})
+
+	It("Should skip a disabled target and keep the path of each other target", func() {
+		first, second := uuid.New(), uuid.New()
+		wm := writeOf(counts, channelOf(gain.Base().Key, valueKey, nil))
+		Expect(write.Targets([]icd.WriteTarget{
+			{ICD: first, Message: wm, Disabled: true},
+			{ICD: second, Message: wm},
+		})).To(Equal([]write.Write{
+			{Path: []string{"targets", "1"}, ICD: second, Message: wm, Framed: true},
+		}))
+	})
 })

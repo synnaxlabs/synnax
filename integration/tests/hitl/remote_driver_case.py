@@ -67,6 +67,10 @@ class RemoteDriverCase(HardwareCase):
         # Later setups in the chain, such as ArcCase's, deploy to the running Driver.
         super().setup()
 
+    def _retrieve_rack(self) -> None:
+        # An ArcCase later in the chain deploys to the rack that setup enrolled.
+        self.log(f"Selecting rack: {self.rack.name} (key: {self.rack.key})")
+
     def _stop_stale_drivers(self) -> None:
         """Stops each Driver that an abandoned run left on the machine. Uninstalls the
         Driver service first, so it cannot start a Driver again."""

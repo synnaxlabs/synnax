@@ -29,6 +29,7 @@ from pydantic import ValidationError
 import synnax as sy
 from framework.test_case import Config, TestCase, param
 from framework.utils import create_virtual_channel
+from synnax.arc.task import Performance
 from synnax.status import VARIANT_LOADING, Variant
 from tests.driver.sim_daq_case import SimDaqCase
 from tests.driver.task import run_and_expect_rejection
@@ -75,6 +76,8 @@ class ArcCase(SimDaqCase, TestCase):
     start_cmd_channel: str
     end_cmd_channel: str = ""
     subscribe_channels: list[str]
+    performance: Performance | None = None
+    """The performance level that run deploys arc_source at. None keeps the default."""
     rack: sy.Rack
     arc_name: str
     _arcs: list[ArcTaskHandle]
@@ -121,16 +124,21 @@ class ArcCase(SimDaqCase, TestCase):
         name_prefix: str,
         start: bool = True,
         trigger: str | None = None,
+        performance: Performance | None = None,
+        rack: sy.Rack | None = None,
     ) -> str:
-        """Create an Arc, bind it to the selected rack, and return its name.
+        """Create an Arc, bind it to rack, and return its name. A rack of None binds it
+        to the selected rack.
 
         When ``start`` is True, a start command deploys it and this blocks until the
-        runtime reports it running.
+        runtime reports it running. A performance of None keeps the default level.
         """
         name = f"{name_prefix}_{random_name()}"
         self.log(f"Creating Arc: {name}")
         arc = self.client.arcs.create(name=name, text=sy.Text(raw=source), mode="text")
-        task = self.client.arcs.update_task(arc.key, rack=self.rack.key)
+        task = self.client.arcs.update_task(
+            arc.key, rack=(rack or self.rack).key, performance=performance
+        )
         assert task is not None
         self._arcs.append(ArcTaskHandle(name=name, arc_key=arc.key, task=task))
         if start:
@@ -323,6 +331,7 @@ class ArcCase(SimDaqCase, TestCase):
             self.arc_source,
             name_prefix=self.arc_name_prefix,
             trigger=self.start_cmd_channel,
+            performance=self.performance,
         )
         self.verify_sequence_execution()
 

@@ -7,10 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package validate
+import { modbusServer } from "@/modbus/server";
 
-import "golang.org/x/text/unicode/norm"
+/** Client groups the clients of the Modbus resources. */
+export class Client {
+  readonly servers: modbusServer.Client;
 
-// NormalizeName returns s in Unicode Normalization Form C, the one form in which names
-// are stored and compared.
-func NormalizeName(s string) string { return norm.NFC.String(s) }
+  constructor(cfg: modbusServer.ClientConfig) {
+    this.servers = new modbusServer.Client(cfg);
+  }
+}

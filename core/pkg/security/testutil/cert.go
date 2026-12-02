@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package testutil generates small self-signed certificates for specs that need a
+// secure Core.
 package testutil
 
 import (
