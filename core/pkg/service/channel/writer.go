@@ -260,7 +260,9 @@ func (w Writer) ChangeDataType(
 }
 
 // Delete deletes the channel with the given key, along with its storage. Unless
-// allowBuiltIn is true, deleting a built-in channel returns an error.
+// allowBuiltIn is true, deleting a built-in channel returns an error. When a writer
+// holds the channel, the commit of the transaction fails with an error that wraps
+// cesium.ErrOpen.
 func (w Writer) Delete(ctx context.Context, key Key, allowBuiltIn bool) error {
 	return w.deleteMany(ctx, []Key{key}, allowBuiltIn)
 }
@@ -268,8 +270,7 @@ func (w Writer) Delete(ctx context.Context, key Key, allowBuiltIn bool) error {
 // deleteMany deletes the channels with the given keys, along with their storage. It
 // also deletes the index of each deleted calculated channel that no other channel uses.
 // Unless allowBuiltIn is true, deleting any built-in channel returns an error and no
-// channels are deleted. When a writer holds one of the channels, the commit of the
-// transaction fails with an error that wraps cesium.ErrOpen.
+// channels are deleted.
 func (w Writer) deleteMany(ctx context.Context, keys []Key, allowBuiltIn bool) error {
 	keys, err := w.svc.deletion(ctx, w.tx, keys, allowBuiltIn)
 	if err != nil {
@@ -281,7 +282,8 @@ func (w Writer) deleteMany(ctx context.Context, keys []Key, allowBuiltIn bool) e
 // DeletePlanned deletes the channels with keys and their storage by applying effects,
 // which Service.PlanDelete returned with keys in the writer's transaction, instead of
 // walking the records that hold them again. The caller must delete each holder in
-// effects.Restricts first.
+// effects.Restricts first. When a writer holds one of the channels, the commit of the
+// transaction fails with an error that wraps cesium.ErrOpen.
 func (w Writer) DeletePlanned(
 	ctx context.Context,
 	keys Keys,
@@ -292,7 +294,8 @@ func (w Writer) DeletePlanned(
 
 // DeleteManyByNames deletes the channels with the given names, compared in NFC. Unless
 // allowBuiltIn is true, deleting any built-in channel returns an error and no channels
-// are deleted.
+// are deleted. When a writer holds one of the channels, the commit of the transaction
+// fails with an error that wraps cesium.ErrOpen.
 func (w Writer) DeleteManyByNames(
 	ctx context.Context, names []string, allowBuiltIn bool,
 ) error {
