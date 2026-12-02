@@ -210,9 +210,9 @@ export class Client {
     channels: channel.Params,
     opts?: ReadOptions,
   ): Promise<MultiSeries | Frame> {
-    const { single } = channel.analyzeParams(channels);
+    const single = typeof channels === "number" || typeof channels === "string";
     const fr = await this.reader.read(tr, channels, opts, single);
-    if (single) return fr.get(channels as channel.Key | channel.Name);
+    if (single) return fr.get(channels);
     return fr;
   }
 
@@ -278,9 +278,9 @@ export class Client {
     channels: channel.Params,
     n: number = 1,
   ): Promise<MultiSeries | Frame> {
-    const { single } = channel.analyzeParams(channels);
+    const single = typeof channels === "number" || typeof channels === "string";
     const fr = await this.readLatestNFrame(channels, n, TimeRange.MAX, single);
-    if (single) return fr.get(channels as channel.Key | channel.Name);
+    if (single) return fr.get(channels);
     return fr;
   }
 
@@ -299,10 +299,10 @@ export class Client {
    * permanent.
    */
   async delete(channels: channel.Params, timeRange: CrudeTimeRange): Promise<void> {
-    const { normalized, variant } = channel.analyzeParams(channels);
+    const lookups = channel.lookups(channels);
+    const keys = lookups.filter((l): l is channel.Key => typeof l === "number");
+    const names = lookups.filter((l): l is channel.Name => typeof l === "string");
     const bounds = new TimeRange(timeRange);
-    if (variant === "keys")
-      return await this.deleter.delete({ keys: normalized, bounds });
-    return await this.deleter.delete({ names: normalized, bounds });
+    return await this.deleter.delete({ keys, names, bounds });
   }
 }

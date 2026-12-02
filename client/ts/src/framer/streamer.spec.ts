@@ -197,7 +197,7 @@ describe("Streamer", () => {
       ).resolves.not.toThrow();
     });
     it("should throw an error when the streamer is opened with a channel that does not exist", async () => {
-      await expect(client.openStreamer([5678])).rejects.toThrow("not found");
+      await expect(client.openStreamer([5678])).rejects.toThrow("5678 does not exist");
     });
     describe("update acks", () => {
       it("should deliver a write issued right after an acked update", async () => {

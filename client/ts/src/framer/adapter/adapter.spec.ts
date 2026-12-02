@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { array, DataType, id, Series, TimeStamp } from "@synnaxlabs/x";
+import { DataType, id, Series, TimeStamp } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import type { channel } from "@/channel";
@@ -16,10 +16,20 @@ import { Frame, NotFoundError } from "@/index";
 import { createTestClient } from "@/testutil";
 
 const client = createTestClient();
-const retrieveChannels: ChannelRetriever = async (params) =>
-  (await client.channels.retrieve(array.toArray(params) as channel.Key[])).map(
-    (ch) => ch.payload,
-  );
+const retrieveChannels: ChannelRetriever = async (lookups) =>
+  (await client.channels.lookUp(lookups)).map((ch) => ch.payload);
+
+/** Creates a channel in a new folder, and returns it with its path. */
+const createInFolder = async (): Promise<{ ch: channel.Channel; path: string }> => {
+  const folder = await client.groups.create({ name: id.create(), scope: "channel" });
+  const ch = await client.channels.create({
+    name: id.create(),
+    dataType: DataType.FLOAT32,
+    virtual: true,
+  });
+  await client.batch.send(client.channels.setGroupRequest(ch.key, folder.key));
+  return { ch, path: `${folder.name}.${ch.name}` };
+};
 
 describe("WriteFrameAdapter", () => {
   let timeCh: channel.Channel;
@@ -75,7 +85,7 @@ describe("WriteFrameAdapter", () => {
     const pattern = `(${timeCh.name}|${dataCh.name})`;
     const adapt = adapter.adapt(pattern, new Series(1));
     await expect(adapt).rejects.toThrow(NotFoundError);
-    await expect(adapt).rejects.toThrow(`Found no channel where name = "${pattern}"`);
+    await expect(adapt).rejects.toThrow(`${pattern} does not exist`);
   });
 
   it("should correctly adapt multiple names to multiple series", async () => {
@@ -101,6 +111,13 @@ describe("WriteFrameAdapter", () => {
     expect(res.series).toHaveLength(2);
     expect(res.get(timeCh.key).at(0)).toEqual(ts);
     expect(res.get(dataCh.key).at(0)).toEqual(1);
+  });
+
+  it("should adapt a record keyed by the path that the writer opened with", async () => {
+    const { ch, path } = await createInFolder();
+    const byPath = await WriteAdapter.open(retrieveChannels, [path]);
+    const res = await byPath.adapt({ [path]: 1 });
+    expect(res.get(ch.key).at(0)).toEqual(1);
   });
 
   it("should not modify a frame keyed by key", async () => {
@@ -598,19 +615,26 @@ describe("ReadFrameAdapter", () => {
     it("should throw a NotFoundError when updating with a key that does not exist", async () => {
       const update = adapter.update([timeCh.key, 999999]);
       await expect(update).rejects.toThrow(NotFoundError);
-      await expect(update).rejects.toThrow("channels not found matching [999999]");
+      await expect(update).rejects.toThrow("999999 does not exist");
     });
 
     it("should throw a NotFoundError when updating with a name that does not exist", async () => {
       const name = id.create();
       const update = adapter.update([timeCh.name, name]);
       await expect(update).rejects.toThrow(NotFoundError);
-      await expect(update).rejects.toThrow(`channels not found matching ["${name}"]`);
+      await expect(update).rejects.toThrow(`${name} does not exist`);
     });
   });
 });
 
 describe("ReadAdapter", () => {
+  it("should key frames by the path that the reader opened with", async () => {
+    const { ch, path } = await createInFolder();
+    const adapter = await ReadAdapter.open(retrieveChannels, [path]);
+    const series = new Series(new Float32Array([1]));
+    expect(adapter.adapt(new Frame([ch.key], [series])).columns).toEqual([path]);
+  });
+
   describe("update", () => {
     const payload = {
       key: 1,

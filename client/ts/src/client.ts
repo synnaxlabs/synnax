@@ -9,7 +9,6 @@
 
 import { type Middleware, trustCA } from "@synnaxlabs/freighter";
 import {
-  array,
   breaker,
   type CrudeTimeSpan,
   disposable,
@@ -452,12 +451,8 @@ export default class Synnax extends framer.Client {
     const tokenless = new Transport({ url: address, secure, connector });
     tokenless.use(errorsMiddleware);
     // The arrow reads this.channels only when called, after construction completes.
-    const retrieveChannels: framer.ChannelRetriever = async (toRetrieve) => {
-      const result = await this.channels.retrieve(
-        array.toArray(toRetrieve) as channel.Key[] | channel.Name[],
-      );
-      return result.map((ch) => ch.payload);
-    };
+    const retrieveChannels: framer.ChannelRetriever = async (lookups) =>
+      (await this.channels.lookUp(lookups)).map((ch) => ch.payload);
     super({
       stream: transport.stream,
       unary: transport.unary,

@@ -7,33 +7,37 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type CrudeSeries, Series } from "@synnaxlabs/x";
+import { type CrudeSeries, errors, Series } from "@synnaxlabs/x";
 
 import { channel } from "@/channel";
 import { NotFoundError, ValidationError } from "@/errors";
 import { Codec } from "@/framer/codec";
-import { addTime, type CrudeFrame, Frame } from "@/framer/frame";
-import { util } from "@/util";
+import { addTime, type CrudeFrame, Frame, recordColumn } from "@/framer/frame";
 
-/** Fetches channel payloads. Missing channels are omitted, not thrown. */
-export type ChannelRetriever = (channels: channel.Params) => Promise<channel.Payload[]>;
+/**
+ * Looks up the channel of each lookup in the Core, in order, a repeat included.
+ * @throws {NotFoundError} if a lookup finds no channel.
+ */
+export type ChannelRetriever = (
+  lookups: channel.Lookup[],
+) => Promise<channel.Payload[]>;
 
-/** Fetches channel payloads, throwing a {@link NotFoundError} when any is missing. */
-export const retrieveRequired = async (
+/**
+ * @returns the payload of each lookup of channels, at its index, through retrieve. No
+ * lookups make no request.
+ */
+const lookUp = async (
   retrieve: ChannelRetriever,
-  channels: ReturnType<typeof channel.analyzeParams>["normalized"],
-): Promise<channel.Payload[]> => {
-  const results = await retrieve(channels);
-  const found = new Set<channel.Key | channel.Name>();
-  results.forEach(({ key, name }) => found.add(key).add(name));
-  const notFound = channels.filter((v) => !found.has(v));
-  if (notFound.length > 0)
-    throw new NotFoundError(`channels not found matching ${JSON.stringify(notFound)}`);
-  return results;
-};
+  lookups: channel.Lookup[],
+): Promise<channel.Payload[]> => (lookups.length === 0 ? [] : await retrieve(lookups));
+
+/** @returns payloads with each repeated key dropped, in order. */
+const distinct = (payloads: channel.Payload[]): channel.Payload[] => [
+  ...new Map(payloads.map((p) => [p.key, p])).values(),
+];
 
 export class ReadAdapter {
-  private adapter: Map<channel.Key, string> | null;
+  private adapter: Map<channel.Key, channel.Lookup> | null;
   private readonly retrieveChannels: ChannelRetriever;
   keys: Set<channel.Key>;
   codec: Codec;
@@ -61,13 +65,14 @@ export class ReadAdapter {
    * @returns true when the keys changed.
    */
   async update(channels: channel.Params): Promise<boolean> {
-    const { variant, normalized } = channel.analyzeParams(channels);
-    const fetched = await retrieveRequired(this.retrieveChannels, normalized);
+    const lookups = channel.lookups(channels);
+    const fetched = await lookUp(this.retrieveChannels, lookups);
     const newKeys = new Set(fetched.map((c) => c.key));
-    this.adapter =
-      variant === "keys" ? null : new Map(fetched.map((c) => [c.key, c.name]));
+    this.adapter = lookups.some((l) => typeof l === "string")
+      ? new Map(fetched.map((c, i) => [c.key, lookups[i]]))
+      : null;
     if (newKeys.size === this.keys.size && newKeys.isSubsetOf(this.keys)) return false;
-    this.fetched = fetched;
+    this.fetched = distinct(fetched);
     this.keys = newKeys;
     return true;
   }
@@ -88,8 +93,9 @@ export class ReadAdapter {
   }
 
   /**
-   * Keeps the series of the requested channels, keyed by name when the channels were
-   * requested by name, and adds the time series of each clock that a kept series names.
+   * Keeps the series of the requested channels, keyed by the lookup that names each
+   * channel when any lookup is a path, and adds the time series of each clock that a
+   * kept series names. A channel that two lookups name takes the last of them.
    */
   adapt(frm: Frame): Frame {
     const out = this.keep(frm);
@@ -116,9 +122,9 @@ export class ReadAdapter {
     const { adapter } = this;
     return frm.mapFilter((col, arr) => {
       if (typeof col === "number") {
-        const name = adapter.get(col);
-        if (name == null) return [col, arr, false];
-        return [name, arr, true];
+        const lookup = adapter.get(col);
+        if (lookup == null) return [col, arr, false];
+        return [lookup, arr, true];
       }
       return [col, arr, true];
     });
@@ -126,7 +132,7 @@ export class ReadAdapter {
 }
 
 export class WriteAdapter {
-  private byName: Map<channel.Name, channel.Payload> | null;
+  private byLookup: Map<channel.Lookup, channel.Payload>;
   private byKey: Map<channel.Key, channel.Payload>;
   private readonly retrieveChannels: ChannelRetriever;
   keys: channel.Key[];
@@ -134,7 +140,7 @@ export class WriteAdapter {
 
   private constructor(retrieveChannels: ChannelRetriever) {
     this.retrieveChannels = retrieveChannels;
-    this.byName = null;
+    this.byLookup = new Map();
     this.byKey = new Map();
     this.keys = [];
     this.codec = new Codec();
@@ -158,14 +164,15 @@ export class WriteAdapter {
   }
 
   async update(channels: channel.Params): Promise<boolean> {
-    const { normalized } = channel.analyzeParams(channels);
-    const results = await retrieveRequired(this.retrieveChannels, normalized);
+    const lookups = channel.lookups(channels);
+    const fetched = await lookUp(this.retrieveChannels, lookups);
+    const results = distinct(fetched);
     const newKeys = results.map((c) => c.key);
+    this.byLookup = new Map(fetched.map((c, i) => [lookups[i], c]));
     const previousKeySet = new Set(this.keys);
     const newKeySet = new Set(newKeys);
     if (newKeySet.size === previousKeySet.size && newKeySet.isSubsetOf(previousKeySet))
       return false;
-    this.byName = new Map(results.map((c) => [c.name, c]));
     this.byKey = new Map(results.map((c) => [c.key, c]));
     this.keys = newKeys;
     this.codec.update(
@@ -179,15 +186,27 @@ export class WriteAdapter {
     ch: channel.Key | channel.Name | channel.Payload,
   ): Promise<channel.Payload> {
     // The channel set is fixed between updates, so cached payloads cannot go stale.
-    let cached: channel.Payload | undefined;
-    if (typeof ch === "number") cached = this.byKey.get(ch);
-    else if (typeof ch === "string") cached = this.byName?.get(ch);
-    else cached = this.byKey.get(ch.key);
+    const lookup = typeof ch === "object" ? ch.key : ch;
+    const cached =
+      typeof lookup === "number" ? this.byKey.get(lookup) : this.byLookup.get(lookup);
     if (cached != null) return cached;
-    const res = await this.retrieveChannels(ch);
-    const where = channel.singleWhere(typeof ch === "object" ? ch.key : ch);
-    util.checkForMultipleOrNoResults("channel", { where }, res, true);
-    return res[0];
+    const [res] = await this.retrieveChannels([lookup]);
+    if (this.byKey.has(res.key)) this.byLookup.set(lookup, res);
+    return res;
+  }
+
+  /**
+   * @returns the key of the channel of the writer that lookup names, or null when it
+   * names no channel of the writer.
+   */
+  private async writerKey(lookup: channel.Name): Promise<channel.Key | null> {
+    try {
+      const { key } = await this.fetchChannel(lookup);
+      return this.byKey.has(key) ? key : null;
+    } catch (e) {
+      if (NotFoundError.matches(e)) return null;
+      throw errors.fromUnknown(e);
+    }
   }
 
   private async adaptToKey(k: channel.Key | channel.Name): Promise<channel.Key> {
@@ -251,15 +270,17 @@ export class WriteAdapter {
 
     if (columnsOrData instanceof Frame || columnsOrData instanceof Map) {
       const fr = new Frame(columnsOrData);
-      if (this.byName == null) return fr;
-      const cols = fr.columns.map((col_) => {
-        const col = typeof col_ === "string" ? this.byName?.get(col_)?.key : col_;
-        if (col == null)
-          throw new ValidationError(`
-          Channel ${col_} was not provided in the list of channels when opening the writer
+      const cols = await Promise.all(
+        fr.columns.map(async (col) => {
+          if (typeof col === "number") return col;
+          const key = await this.writerKey(col);
+          if (key == null)
+            throw new ValidationError(`
+          Channel ${col} was not provided in the list of channels when opening the writer
         `);
-        return col;
-      });
+          return key;
+        }),
+      );
       return new Frame(cols, fr.series);
     }
 
@@ -268,7 +289,7 @@ export class WriteAdapter {
     const kvs = Object.entries(columnsOrData);
     for (let i = 0; i < kvs.length; i++) {
       const [k, v] = kvs[i];
-      const pld = await this.fetchChannel(k);
+      const pld = await this.fetchChannel(recordColumn(k));
       const s = new Series({ data: v, dataType: pld.dataType });
       cols.push(pld.key);
       data.push(s);
