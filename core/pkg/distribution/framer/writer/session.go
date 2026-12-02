@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
 	"github.com/synnaxlabs/x/confluence"
-	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -168,6 +167,7 @@ func (s *session) exec(
 			return 0, false, err
 		}
 		s.controls.notify(transfers)
+		return 0, true, nil
 	case CommandEndDomain:
 		if authorized, err = s.endDomain(ctx, req.Config.Keys); err != nil {
 			return 0, false, err
@@ -185,10 +185,6 @@ func (s *session) exec(
 			req.Command,
 		)
 	}
-	if errors.Is(err, control.ErrUnauthorized) {
-		return 0, false, nil
-	}
-	return 0, err == nil, err
 }
 
 // write writes fr except the channels the session does not control, and relays the
