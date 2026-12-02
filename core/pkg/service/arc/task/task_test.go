@@ -37,6 +37,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	svcarc "github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/program"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/ranges"
 	arcstatus "github.com/synnaxlabs/synnax/pkg/service/arc/status"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
@@ -291,7 +292,10 @@ var _ = Describe("Task", Ordered, func() {
 			func(_ context.Context, _ uuid.UUID) (svcarc.AutomationArc, error) {
 				resolver := channelSvc.NewArcSymbolResolver(db)
 				root := symbol.NewRoot(resolver, slices.Concat(
-					stl.NewSymbols(), arcstatus.NewSymbols(), ranges.NewSymbols(),
+					stl.NewSymbols(),
+					arcstatus.NewSymbols(),
+					program.NewSymbols(),
+					ranges.NewSymbols(),
 				))
 				module, err := arc.CompileText(ctx, prof, root)
 				if err != nil {
@@ -1696,7 +1700,7 @@ var _ = Describe("Task", Ordered, func() {
 			createTask(ctx, svcTask)
 			t := MustSucceed(newTextFactory(
 				ctx,
-				arc.Text{Raw: src},
+				arc.Text{Raw: "import program\n" + src},
 				arctask.FactoryConfig{StatusWindow: telem.Millisecond},
 			).ConfigureTask(ctx, svcTask, "cmd-1"))
 			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
@@ -1743,7 +1747,7 @@ var _ = Describe("Task", Ordered, func() {
 			t := startExitTask(ctx, fmt.Sprintf(`
 				sequence main {
 				    stage burn {
-				        %[2]s => exit(message="Burn complete", variant="info")
+				        %[2]s => program.exit(message="Burn complete", variant="info")
 				    }
 				}
 				%[1]s => main
@@ -1767,7 +1771,7 @@ var _ = Describe("Task", Ordered, func() {
 				    stage hold {
 				        %[2]s == 1 => next
 				    }
-				    exit(message="Sequence done", variant="warning")
+				    program.exit(message="Sequence done", variant="warning")
 				}
 				%[1]s => main
 			`, trig.Name, step.Name))
@@ -1791,7 +1795,7 @@ var _ = Describe("Task", Ordered, func() {
 				"a truthy one",
 			func(ctx SpecContext) {
 				trig := createVirtualCh(ctx, "exit_flow_trig", telem.Uint8T)
-				t := startExitTask(ctx, trig.Name+" => exit()")
+				t := startExitTask(ctx, trig.Name+" => program.exit()")
 				write(ctx, trig, 0)
 				Consistently(func(g Gomega) {
 					var stat task.Status
@@ -1827,7 +1831,7 @@ var _ = Describe("Task", Ordered, func() {
 				defer closeStreamer()
 				t := startExitTask(ctx, fmt.Sprintf(`
 					%[1]s -> %[2]s
-					%[1]s => exit(message="Done")
+					%[1]s => program.exit(message="Done")
 				`, trig.Name, out.Name))
 				write(ctx, trig, 7)
 				var res framer.StreamerResponse
@@ -1853,7 +1857,7 @@ var _ = Describe("Task", Ordered, func() {
 			trig := createVirtualCh(ctx, "exit_variant_trig", telem.Uint8T)
 			t := startExitTask(ctx, fmt.Sprintf(`
 				variant := "bogus"
-				%s => exit(variant=variant)
+				%s => program.exit(variant=variant)
 			`, trig.Name))
 			write(ctx, trig, 1)
 			Eventually(func(g Gomega) {

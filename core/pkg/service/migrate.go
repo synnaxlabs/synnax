@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/program"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/ranges"
 	arcstatus "github.com/synnaxlabs/synnax/pkg/service/arc/status"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -173,7 +174,12 @@ func newArcTextMigration(cfg parser.Config) gorp.Migration {
 
 // storedArcSymbols returns the symbols that a stored Arc reads with no import.
 func storedArcSymbols() []*symbol.Symbol {
-	return slices.Concat(stl.NewSymbols(), arcstatus.NewSymbols(), ranges.NewSymbols())
+	return slices.Concat(
+		stl.NewSymbols(),
+		arcstatus.NewSymbols(),
+		program.NewSymbols(),
+		ranges.NewSymbols(),
+	)
 }
 
 // newModuleClashMigration returns the migration that renames each top-level channel

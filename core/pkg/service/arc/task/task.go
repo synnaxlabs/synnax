@@ -40,6 +40,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/internal/taskreporter"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/internal/timer"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/program"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/ranges"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
 	arcstatus "github.com/synnaxlabs/synnax/pkg/service/arc/status"
@@ -296,7 +297,7 @@ func (t *impl) newDataRuntime(
 	drt.state.series = series.NewProgramState()
 	drt.state.strings = strings.NewProgramState()
 	drt.state.authority = &stlcontrol.ProgramState{}
-	drt.state.exit = &arcstatus.ExitState{}
+	drt.state.exit = &program.ExitState{}
 	return drt, deps, nil
 }
 
@@ -380,8 +381,11 @@ func (t *impl) newFactory(
 		Strings:  drt.state.strings,
 		Runtime:  wasmRT,
 		Reporter: t.reporter(),
-		Exit:     drt.state.exit,
 	})
+	if err != nil {
+		return nil, err
+	}
+	programMod, err := program.NewModule(program.ModuleConfig{Exit: drt.state.exit})
 	if err != nil {
 		return nil, err
 	}
@@ -396,7 +400,7 @@ func (t *impl) newFactory(
 		return nil, err
 	}
 	// One more slot holds the WASM guest when the program has one.
-	f := make(node.CompoundFactory, 0, 13)
+	f := make(node.CompoundFactory, 0, 14)
 	f = append(
 		f,
 		h.channels,
@@ -408,6 +412,7 @@ func (t *impl) newFactory(
 		op.NewHost(),
 		stable.NewHost(),
 		statusMod,
+		programMod,
 		rangesMod,
 		stlcontrol.NewHost(drt.state.authority),
 		h.math,
@@ -514,7 +519,7 @@ func (t *impl) newTicker(drt dataRuntime) (*tickerRuntime, error) {
 	return &tickerRuntime{
 		dataRuntime: drt,
 		spin:        spin,
-		exit: func(e arcstatus.Exit) {
+		exit: func(e program.Exit) {
 			t.exits.Go(func() { t.exit(run, e) })
 		},
 		overrun: func(ctx context.Context, err error) {
@@ -706,7 +711,7 @@ const exitDescription = "The program stopped the task."
 
 // exit releases the runtime of run, which an exit call stopped, and writes the status
 // that the call asks for. It does nothing when a stop already released run.
-func (t *impl) exit(run int, e arcstatus.Exit) {
+func (t *impl) exit(run int, e program.Exit) {
 	t.lifecycle.Lock()
 	defer t.lifecycle.Unlock()
 	if t.closer == nil || t.run != run {
@@ -940,7 +945,7 @@ type state struct {
 	series    *series.ProgramState
 	strings   *strings.ProgramState
 	authority *stlcontrol.ProgramState
-	exit      *arcstatus.ExitState
+	exit      *program.ExitState
 }
 
 type dataRuntime struct {
@@ -1050,7 +1055,7 @@ type tickerRuntime struct {
 	overrun func(context.Context, error)
 	// exit starts the stop that an exit call asks for. The runtime must not wait for
 	// the stop, since the stop waits for the runtime.
-	exit func(arcstatus.Exit)
+	exit func(program.Exit)
 }
 
 func (r *tickerRuntime) Flow(sCtx signal.Context, opts ...confluence.Option) {

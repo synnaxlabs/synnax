@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package status_test
+package program_test
 
 import (
 	"context"
@@ -25,10 +25,11 @@ import (
 	symboltestutil "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
-	arcstatus "github.com/synnaxlabs/synnax/pkg/service/arc/status"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/program"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/diagnostics"
 	. "github.com/synnaxlabs/x/lsp/testutil"
+	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -40,25 +41,25 @@ var exitSpec = NodeSpec{
 	},
 }
 
-var _ = Describe("exit", func() {
+var _ = Describe("program", func() {
 	exitSymbol := func() *symbol.Symbol {
 		GinkgoHelper()
-		for _, s := range arcstatus.NewSymbols() {
-			if s.Name == "exit" {
-				return s
-			}
-		}
-		Fail("no exit symbol")
-		return nil
+		syms := program.NewSymbols()
+		Expect(syms).To(HaveLen(1))
+		Expect(syms[0].Name).To(Equal("program"))
+		Expect(syms[0].Kind).To(Equal(symbol.KindModule))
+		exit := syms[0].FindChild("exit")
+		Expect(exit).ToNot(BeNil())
+		return exit
 	}
 
 	Describe("Symbol", func() {
-		It("Should be a flow-only function at the root", func() {
+		It("Should hold exit as a flow-only member of the program module", func() {
 			sym := exitSymbol()
 			Expect(sym.Kind).To(Equal(symbol.KindFunction))
 			Expect(sym.Exec).To(Equal(symbol.ExecFlow))
 			Expect(sym.Trigger).To(Equal(symbol.TriggerOnly))
-			Expect(sym.Parent).To(BeNil())
+			Expect(sym.Parent.Name).To(Equal("program"))
 		})
 
 		It("Should take an optional message and variant, and output nothing", func() {
@@ -82,7 +83,7 @@ var _ = Describe("exit", func() {
 		analyze := func(ctx context.Context, src string) *diagnostics.Diagnostics {
 			GinkgoHelper()
 			root := symboltestutil.NewRoot(nil, trigger)
-			for _, s := range arcstatus.NewSymbols() {
+			for _, s := range program.NewSymbols() {
 				root.Parent.AddChild(s)
 			}
 			parsed := MustSucceed(text.Parse(text.Text{Raw: src}))
@@ -90,32 +91,45 @@ var _ = Describe("exit", func() {
 			return diags
 		}
 
-		DescribeTable("Should accept exit as a flow sink",
+		DescribeTable("Should accept program.exit as a flow sink",
 			func(ctx SpecContext, src string) {
-				Expect(analyze(ctx, src).Ok()).To(BeTrue())
+				Expect(analyze(ctx, "import program\n"+src).Ok()).To(BeTrue())
 			},
-			Entry("top-level flow", `done => exit()`),
+			Entry("top-level flow", `done => program.exit()`),
+			Entry("empty variant", `done => program.exit(message="x", variant="")`),
+			Entry("empty positional variant", `done => program.exit("x", "")`),
 			Entry(
 				"named arguments",
-				`done => exit(message="Burn complete", variant="error")`,
+				`done => program.exit(message="Burn complete", variant="error")`,
 			),
-			Entry("stage", `sequence main { stage s { done => exit() } }
+			Entry("stage", `sequence main { stage s { done => program.exit() } }
 done => main`),
 			Entry("sequence step", `sequence main { stage s { done => next }
-exit(message="Done") }
+program.exit(message="Done") }
 done => main`),
 		)
 
-		It("Should reject exit inside a function body", func(ctx SpecContext) {
-			diags := analyze(ctx, "func f() {\n\texit()\n}")
+		It("Should reject program.exit without an import", func(ctx SpecContext) {
+			diags := analyze(ctx, `done => program.exit()`)
+			Expect(diags.Ok()).To(BeFalse())
+			Expect(diags.Errors()[0].Message).
+				To(ContainSubstring("undefined symbol: program"))
+		})
+
+		It("Should reject program.exit inside a function body", func(ctx SpecContext) {
+			diags := analyze(ctx, "import program\nfunc f() {\n\tprogram.exit()\n}")
 			Expect(diags.Ok()).To(BeFalse())
 			Expect(diags.Errors()[0].Code).To(Equal(codes.NotCallable.Code))
 			Expect(diags.Errors()[0].Message).
-				To(ContainSubstring("'exit' cannot be called inside a func block"))
+				To(ContainSubstring("cannot be called inside a func block"))
 		})
 
 		It("Should reject an unknown variant literal", func(ctx SpecContext) {
-			diags := analyze(ctx, `done => exit(message="x", variant="bogus")`)
+			diags := analyze(
+				ctx,
+				`import program
+done => program.exit(message="x", variant="bogus")`,
+			)
 			Expect(diags.Ok()).To(BeFalse())
 			Expect(diags.Errors()[0].Code).To(Equal(codes.FuncArgValue.Code))
 			Expect(diags.Errors()[0].Message).
@@ -123,17 +137,12 @@ done => main`),
 		})
 
 		It("Should reject an unknown positional variant", func(ctx SpecContext) {
-			diags := analyze(ctx, `done => exit("x", "bogus")`)
+			diags := analyze(
+				ctx,
+				"import program\ndone => program.exit(\"x\", \"bogus\")",
+			)
 			Expect(diags.Ok()).To(BeFalse())
 			Expect(diags.Errors()[0].Code).To(Equal(codes.FuncArgValue.Code))
-		})
-
-		It("Should let a user stage named exit shadow it", func(ctx SpecContext) {
-			Expect(analyze(ctx, `sequence main {
-    stage fire { done => exit }
-    stage exit { }
-}
-done => main`).Ok()).To(BeTrue())
 		})
 	})
 
@@ -142,7 +151,7 @@ done => main`).Ok()).To(BeTrue())
 			GinkgoHelper()
 			server, docURI := SetupTestServer(lsp.Config{
 				NewRoot: func() *symbol.Symbol {
-					return arc.NewRoot(nil, arcstatus.NewSymbols()...)
+					return arc.NewRoot(nil, program.NewSymbols()...)
 				},
 			})
 			OpenArcDocument(server, ctx, docURI, src)
@@ -150,48 +159,47 @@ done => main`).Ok()).To(BeTrue())
 		}
 
 		It("Should show the doc of exit on hover", func(ctx SpecContext) {
-			server := open(ctx, `exit()`)
-			Expect(HoverContents(Hover(server, ctx, "file:///test.arc", 0, 1))).
+			server := open(
+				ctx,
+				"import program\n\nsequence main {\n    program.exit()\n}",
+			)
+			Expect(HoverContents(Hover(server, ctx, "file:///test.arc", 3, 13))).
 				To(ContainSubstring("Stops the task that runs the program"))
 		})
 
-		It("Should complete exit", func(ctx SpecContext) {
-			server := open(ctx, `ex`)
-			items := Completion(server, ctx, "file:///test.arc", 0, 2).Items
+		It("Should complete exit as a member of program", func(ctx SpecContext) {
+			server := open(ctx, "import program\nprogram.ex")
+			items := Completion(server, ctx, "file:///test.arc", 1, 10).Items
 			Expect(HasCompletion(items, "exit")).To(BeTrue())
 		})
 	})
 
 	Describe("Node", func() {
-		newExitModule := func(ctx context.Context, exit *arcstatus.ExitState) node.Factory {
+		newExitModule := func(exit *program.ExitState) node.Factory {
 			GinkgoHelper()
-			return MustSucceed(arcstatus.NewModule(ctx, arcstatus.ModuleConfig{
-				Status:   statSvc,
-				Reporter: (&recordingReporter{}).report,
-				Exit:     exit,
-			}))
+			return MustSucceed(program.NewModule(program.ModuleConfig{Exit: exit}))
 		}
 
 		It("Should ask for no exit before it runs", func() {
-			_, ok := (&arcstatus.ExitState{}).Requested()
+			_, ok := (&program.ExitState{}).Requested()
 			Expect(ok).To(BeFalse())
 		})
 
 		It("Should record the exit that it asks for", func(ctx SpecContext) {
-			exit := &arcstatus.ExitState{}
+			exit := &program.ExitState{}
 			n := MustSucceed(
-				newExitModule(ctx, exit).Create(exitSpec.Config("Done", "info")),
+				newExitModule(exit).Create(exitSpec.Config("Done", "info")),
 			)
 			n.Next(node.Context{Context: ctx})
-			Expect(MustBeOk(exit.Requested())).To(Equal(arcstatus.Exit{
+			Expect(MustBeOk(exit.Requested())).To(Equal(program.Exit{
 				Message: "Done",
 				Variant: status.VariantInfo,
 			}))
 		})
 
 		It("Should keep the first exit of a program", func(ctx SpecContext) {
-			exit := &arcstatus.ExitState{}
-			mod := newExitModule(ctx, exit)
+			exit := &program.ExitState{}
+			mod := newExitModule(exit)
 			first := MustSucceed(mod.Create(exitSpec.Config("first", "")))
 			second := MustSucceed(mod.Create(exitSpec.Config("second", "")))
 			first.Next(node.Context{Context: ctx})
@@ -199,19 +207,21 @@ done => main`).Ok()).To(BeTrue())
 			Expect(MustBeOk(exit.Requested()).Message).To(Equal("first"))
 		})
 
-		It("Should fail to create an exit node without an exit state", func(
-			ctx SpecContext,
-		) {
-			Expect(newExitModule(ctx, nil).Create(exitSpec.Config("", ""))).Error().
-				To(MatchError(ContainSubstring("exit state")))
+		It("Should fail to open without an exit state", func() {
+			Expect(program.NewModule(program.ModuleConfig{})).Error().
+				To(MatchError(ContainSubstring("exit")))
 		})
 
-		It("Should fail to create an exit node without its inputs", func(
-			ctx SpecContext,
-		) {
+		It("Should not create a node of another type", func() {
+			Expect(newExitModule(&program.ExitState{}).Create(
+				node.Config{Node: ir.Node{Type: "set"}},
+			)).Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should fail to create an exit node without its inputs", func() {
 			cfg := node.Config{Node: ir.Node{Type: "exit"}}
-			Expect(newExitModule(ctx, &arcstatus.ExitState{}).Create(cfg)).Error().
-				To(MatchError(ContainSubstring("exit inputs")))
+			Expect(newExitModule(&program.ExitState{}).Create(cfg)).Error().
+				To(MatchError(ContainSubstring("program.exit inputs")))
 		})
 	})
 })

@@ -8,8 +8,7 @@
 // included in the file licenses/APL.txt.
 
 // Package status provides the Arc status module, whose status.set node lets Arc
-// programs set statuses, and the exit call, which stops the task of a program with a
-// final status.
+// programs set statuses.
 package status
 
 import (
@@ -86,7 +85,7 @@ func newSetSymbolType() types.Type {
 }
 
 // NewSymbols returns a fresh slice of ambient prelude symbols this package
-// contributes: the status module with its sole status.set member, and exit.
+// contributes: the status module with its sole status.set member.
 func NewSymbols() []*symbol.Symbol {
 	member := &symbol.Symbol{
 		Name:             setMemberName,
@@ -99,13 +98,12 @@ func NewSymbols() []*symbol.Symbol {
 	}
 	mod := &symbol.Symbol{Name: moduleName, Kind: symbol.KindModule, Doc: moduleDoc}
 	mod.AddChild(member)
-	return []*symbol.Symbol{mod, newExitSymbol()}
+	return []*symbol.Symbol{mod}
 }
 
 type module struct {
 	stat   *status.Service
 	report taskreporter.Reporter
-	exit   *ExitState
 }
 
 // ModuleConfig wires the Arc `status` module into a wazero runtime.
@@ -114,9 +112,6 @@ type ModuleConfig struct {
 	Strings  *strings.ProgramState
 	Runtime  wazero.Runtime
 	Reporter taskreporter.Reporter
-	// Exit receives the exit that the program asks for. Without it, the module fails
-	// to create an exit node.
-	Exit *ExitState
 }
 
 func NewModule(ctx context.Context, cfg ModuleConfig) (node.Factory, error) {
@@ -129,7 +124,7 @@ func NewModule(ctx context.Context, cfg ModuleConfig) (node.Factory, error) {
 	if err := v.Error(); err != nil {
 		return nil, err
 	}
-	m := &module{stat: cfg.Status, report: cfg.Reporter, exit: cfg.Exit}
+	m := &module{stat: cfg.Status, report: cfg.Reporter}
 	if cfg.Runtime == nil {
 		return m, nil
 	}
@@ -168,8 +163,6 @@ func (m *module) Create(cfg node.Config) (node.Node, error) {
 			return nil, errors.Wrap(err, "status.set inputs")
 		}
 		return &setNode{State: cfg.State, stat: m.stat, report: m.report}, nil
-	case exitName:
-		return m.createExit(cfg)
 	default:
 		return nil, query.ErrNotFound
 	}
@@ -234,13 +227,15 @@ const variantIndex = 2
 func analyzeStatusSetArguments(diags *diagnostics.Diagnostics, args []symbol.Argument) {
 	for _, arg := range args {
 		if arg.Name == "variant" || (arg.Name == "" && arg.Index == variantIndex) {
-			checkVariantLiteral(diags, arg.Expr)
+			CheckVariantLiteral(diags, arg.Expr)
 			return
 		}
 	}
 }
 
-func checkVariantLiteral(
+// CheckVariantLiteral adds a diagnostic to diags when expr is a string literal that is
+// not a valid status variant. It ignores any other expression.
+func CheckVariantLiteral(
 	diags *diagnostics.Diagnostics,
 	expr parser.IExpressionContext,
 ) {
