@@ -10,31 +10,20 @@
 import { Button } from "@synnaxlabs/lyra/button";
 import type { ReactElement } from "react";
 
-export interface SettingProps {
+export interface SettingProps extends Pick<
+  Button.ToggleProps,
+  "value" | "onChange" | "disabled" | "className"
+> {
   label: string;
   onIcon: ReactElement;
   offIcon: ReactElement;
-  value: boolean;
-  onChange: (value: boolean) => void;
-  disabled?: boolean;
-  className?: string;
 }
 
 /** A toggle for a task setting that is on or off, such as auto start. */
-export const Setting = ({
-  label,
-  onIcon,
-  offIcon,
-  value,
-  onChange,
-  disabled,
-  className,
-}: SettingProps) => (
+export const Setting = ({ label, onIcon, offIcon, value, ...rest }: SettingProps) => (
   <Button.Toggle
-    className={className}
+    {...rest}
     value={value}
-    onChange={onChange}
-    disabled={disabled}
     tooltip={`${label} ${value ? "on" : "off"}`}
     aria-label={label}
   >

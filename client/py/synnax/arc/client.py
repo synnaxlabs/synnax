@@ -378,7 +378,7 @@ class Client:
         :param auto_start: Sets whether the task starts when its Driver starts.
         :returns: The task, or None after an unbind.
         :raises ValidationError: When unbinding while the task is running, or when
-            setting the performance or auto start of an automation with no rack.
+            setting a task setting of an automation with no rack.
         """
         res = self._client.send(
             "/arc/update-task",

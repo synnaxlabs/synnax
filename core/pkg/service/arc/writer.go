@@ -213,8 +213,8 @@ type TaskUpdate struct {
 
 // UpdateTask changes the task of the arc with the given key. It returns the task, or
 // nil after an unbind. It returns an error wrapping validate.ErrValidation when
-// unbinding a running task, when unbinding and setting the performance or auto start in
-// one update, or when setting either of an arc with no task.
+// unbinding a running task, when unbinding and setting a task setting in one update, or
+// when setting a task setting of an arc with no task.
 func (w Writer) UpdateTask(
 	ctx context.Context,
 	key Key,
