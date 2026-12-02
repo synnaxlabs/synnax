@@ -114,8 +114,7 @@ synnax::ranger::Client unreachable_ranges() {
             std::vector<::grpc::ranger::CreateResponse>(1),
             std::vector{freighter::UNREACHABLE}
         ),
-        nullptr,
-        {}
+        nullptr
     );
 }
 
@@ -496,7 +495,7 @@ TEST_F(OutboxTest, TakesEndOfSentCreateWhenFull) {
             nullptr,
             transport_of({freighter::UNREACHABLE})
         ),
-        .ranges = synnax::ranger::Client(nullptr, creates, nullptr, {}),
+        .ranges = synnax::ranger::Client(nullptr, creates, nullptr),
         .max_bytes = FULL_BYTES,
         .max_open_ranges = 1,
     };
@@ -601,7 +600,7 @@ TEST_F(OutboxTest, CompactsAndKeepsRangeCalls) {
     Config cfg{
         .dir = this->dir,
         .statuses = synnax::status::Client(nullptr, nullptr, nullptr, transport),
-        .ranges = synnax::ranger::Client(nullptr, creates, nullptr, {}),
+        .ranges = synnax::ranger::Client(nullptr, creates, nullptr),
     };
     const auto outbox = ASSERT_NIL_P(Outbox::open(cfg));
     ASSERT_EVENTUALLY_EQ(outbox->size(), 0);
@@ -626,7 +625,7 @@ TEST_F(OutboxTest, SendsRangeCallsWithDeadline) {
     );
     Config cfg{
         .dir = this->dir,
-        .ranges = synnax::ranger::Client(nullptr, creates, dispatches, {}),
+        .ranges = synnax::ranger::Client(nullptr, creates, dispatches),
     };
     const auto outbox = ASSERT_NIL_P(Outbox::open(cfg));
     const auto start = std::chrono::system_clock::now();
@@ -671,7 +670,7 @@ TEST_F(OutboxTest, RetriesCreateWhileRetrieveUnreachable) {
     );
     Config cfg{
         .dir = this->dir,
-        .ranges = synnax::ranger::Client(retrieves, creates, nullptr, {}),
+        .ranges = synnax::ranger::Client(retrieves, creates, nullptr),
     };
     cfg.retry.base_interval = x::telem::MILLISECOND;
     cfg.retry.max_interval = x::telem::MILLISECOND;
@@ -715,7 +714,7 @@ TEST_F(OutboxTest, SendsRangeCalls) {
     );
     Config cfg{
         .dir = this->dir,
-        .ranges = synnax::ranger::Client(nullptr, creates, dispatches, {}),
+        .ranges = synnax::ranger::Client(nullptr, creates, dispatches),
     };
     const auto outbox = ASSERT_NIL_P(Outbox::open(cfg));
     std::atomic<int> done = 0;
@@ -745,7 +744,7 @@ TEST_F(OutboxTest, SendsNamedRangeColor) {
     );
     Config cfg{
         .dir = this->dir,
-        .ranges = synnax::ranger::Client(nullptr, creates, nullptr, {}),
+        .ranges = synnax::ranger::Client(nullptr, creates, nullptr),
     };
     const auto outbox = ASSERT_NIL_P(Outbox::open(cfg));
     std::atomic<int> done = 0;
@@ -776,7 +775,7 @@ TEST_F(OutboxTest, DropsRejectedCreate) {
     );
     Config cfg{
         .dir = this->dir,
-        .ranges = synnax::ranger::Client(retrieves, creates, nullptr, {}),
+        .ranges = synnax::ranger::Client(retrieves, creates, nullptr),
     };
     const auto outbox = ASSERT_NIL_P(Outbox::open(cfg));
     std::atomic<bool> done = false;
@@ -983,7 +982,7 @@ TEST_F(OutboxTest, SendsV1RangeSegment) {
     );
     Config cfg{
         .dir = this->dir,
-        .ranges = synnax::ranger::Client(nullptr, creates, dispatches, {}),
+        .ranges = synnax::ranger::Client(nullptr, creates, dispatches),
     };
     const auto outbox = ASSERT_NIL_P(Outbox::open(cfg));
     ASSERT_EVENTUALLY_EQ(outbox->size(), 0);
@@ -1003,7 +1002,7 @@ TEST_F(OutboxTest, WritesV1RangeSegment) {
         );
         Config cfg{
             .dir = this->dir,
-            .ranges = synnax::ranger::Client(nullptr, creates, nullptr, {}),
+            .ranges = synnax::ranger::Client(nullptr, creates, nullptr),
         };
         cfg.retry.base_interval = x::telem::HOUR;
         cfg.retry.max_interval = x::telem::HOUR;
