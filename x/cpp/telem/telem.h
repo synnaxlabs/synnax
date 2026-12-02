@@ -15,9 +15,12 @@
 #include <cstdio>
 #include <functional>
 #include <iostream>
+#include <locale>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <typeindex>
 #include <unordered_map>
 #include <utility>
@@ -787,6 +790,43 @@ inline const TimeSpan MINUTE = SECOND * 60;
 inline const TimeSpan HOUR = MINUTE * 60;
 /// @brief a single day.
 inline const TimeSpan DAY = HOUR * 24;
+/// @brief reads a duration setting from a JSON, environment, or argument parser. The
+/// setting holds text that TimeSpan::parse reads, such as "1h 30m", or a number of
+/// number_unit.
+/// @returns default_value when the setting is unset. On a bad value, it binds a field
+/// error to p and returns default_value.
+template<typename Parser>
+TimeSpan span_field(
+    Parser &p,
+    const std::string &name,
+    const TimeSpan &default_value,
+    const TimeSpan &number_unit
+) {
+    std::string text;
+    if constexpr (std::is_same_v<Parser, x::json::Parser>) {
+        const auto value = p.template field<std::optional<x::json::json>>(name);
+        if (!value) return default_value;
+        if (value->is_number()) return number_unit * value->template get<double>();
+        if (!value->is_string()) {
+            p.field_err(name, "expected a duration such as \"1h 30m\" or a number");
+            return default_value;
+        }
+        text = value->template get<std::string>();
+    } else {
+        const auto value = p.field(name, std::optional<std::string>());
+        if (!value) return default_value;
+        text = *value;
+    }
+    const auto [span, err] = TimeSpan::parse(text);
+    if (!err) return span;
+    std::istringstream number_in(text);
+    number_in.imbue(std::locale::classic());
+    if (double number = 0; number_in >> number && (number_in >> std::ws).eof())
+        return number_unit * number;
+    p.field_err(name, err);
+    return default_value;
+}
+
 /// @brief the maximum representable timestamp, marking an open/unbounded end.
 inline constexpr TimeStamp TIME_STAMP_MAX = TimeStamp::max();
 /// @brief the minimum representable timestamp.
