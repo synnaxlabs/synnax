@@ -15,6 +15,7 @@ import (
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
 	"github.com/onsi/gomega/gleak"
+	"github.com/synnaxlabs/x/set"
 )
 
 // ShouldNotLeakGoroutines snapshots the currently running goroutines and registers a
@@ -108,14 +109,17 @@ const goRunCreator = "github.com/synnaxlabs/x/testutil.GoRun"
 // after GoRun returns, which is after the baseline of a leak check.
 func unowned() []gleak.Goroutine {
 	all := gleak.Goroutines()
-	owned := make(map[uint64]bool)
+	owned := make(set.Set[uint64])
 	for _, g := range all {
 		if g.CreatorFunction != goRunCreator {
 			continue
 		}
 		for _, d := range descendants(all, g.ID)[1:] {
-			owned[d.ID] = true
+			owned.Add(d.ID)
 		}
 	}
-	return slices.DeleteFunc(all, func(g gleak.Goroutine) bool { return owned[g.ID] })
+	return slices.DeleteFunc(
+		all,
+		func(g gleak.Goroutine) bool { return owned.Contains(g.ID) },
+	)
 }

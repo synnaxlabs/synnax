@@ -63,6 +63,42 @@ var _ = Describe("Leak", func() {
 
 			go func() { defer close(done); <-block }()
 		})
+
+		It("catches a run of GoRun that does not return", func(ctx SpecContext) {
+			block := make(chan struct{})
+			done := make(chan struct{})
+			var failures *[]string
+			DeferCleanup(func() {
+				close(block)
+				Eventually(done).Should(BeClosed())
+				Expect(*failures).ToNot(BeEmpty())
+			})
+			failures = interceptCleanupFailures()
+			ShouldNotLeakGoroutines()
+			GoRun(ctx, func(context.Context) error {
+				defer close(done)
+				<-block
+				return nil
+			})
+		})
+
+		It("catches a goroutine that outlives its run of GoRun", func(ctx SpecContext) {
+			block := make(chan struct{})
+			done := make(chan struct{})
+			var failures *[]string
+			DeferCleanup(func() {
+				close(block)
+				Eventually(done).Should(BeClosed())
+				Expect(*failures).ToNot(BeEmpty())
+			})
+			failures = interceptCleanupFailures()
+			ShouldNotLeakGoroutines()
+			stop := GoRun(ctx, func(context.Context) error {
+				go func() { defer close(done); <-block }()
+				return nil
+			})
+			Expect(stop()).To(Succeed())
+		})
 	})
 
 	Describe("ShouldNotLeakGoroutinesPerSpec", func() {
@@ -84,6 +120,7 @@ var _ = Describe("Leak", func() {
 				nested atomic.Bool
 			)
 			BeforeAll(func() {
+				ShouldNotLeakGoroutines()
 				start = make(chan struct{})
 				StartRun(func(ctx context.Context) error {
 					<-start
