@@ -163,12 +163,12 @@ protected:
     }
 
     /// @returns the connection to the secured server with the given trust.
-    [[nodiscard]] static srv::Connection
-    secured_connection(srv::ServerTrust trust = srv::FirstUseServerTrust{}) {
+    [[nodiscard]] srv::Connection
+    secured_connection(srv::ServerTrust trust = srv::FirstUseServerTrust{}) const {
         srv::SignAndEncryptSecurity security;
         security.policy = srv::SECURITY_POLICY_BASIC_256_SHA_256;
         security.server_trust = std::move(trust);
-        return {.endpoint = "opc.tcp://localhost:4871", .security = security};
+        return {.endpoint = this->secured_endpoint, .security = security};
     }
 
     /// @returns the connection to the secured server that pins its certificate.
@@ -602,7 +602,7 @@ TEST_F(TestScanTask, testExecReturnsFalseForUnknownCommand) {
 /// @brief it should check the health of each server on the rack and save its status.
 TEST_F(TestScanTask, testScanChecksServerHealth) {
     Scanner scanner(ctx, task, conn_pool, store, reader);
-    const auto server = create_server({.endpoint = "opc.tcp://localhost:4840"});
+    const auto server = create_server({.endpoint = this->server->endpoint()});
     const auto status = scan(scanner, server);
     EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(status.message, "Server connected");
@@ -619,7 +619,7 @@ TEST_F(TestScanTask, testScanSkipsOtherRacks) {
     srv::Server server{
         .rack = other.key,
         .name = "Other Rack Server",
-        .connection = {.endpoint = "opc.tcp://localhost:4840"},
+        .connection = {.endpoint = this->server->endpoint()},
     };
     ASSERT_NIL(client->opcua.servers.create(server));
     EXPECT_EQ(scan(scanner, server).message, "Waiting for the Driver");
@@ -629,7 +629,7 @@ TEST_F(TestScanTask, testScanSkipsOtherRacks) {
 /// server since the last check, and open one when no task did.
 TEST_F(TestScanTask, testHealthCheckRidesTaskSession) {
     Scanner scanner(ctx, task, conn_pool, store, reader);
-    const auto server = create_server({.endpoint = "opc.tcp://localhost:4840"});
+    const auto server = create_server({.endpoint = this->server->endpoint()});
     const auto task_conn = ASSERT_NIL_P(
         conn_pool->acquire(connection::from_server(server.connection), "[test] ")
     );
@@ -643,7 +643,7 @@ TEST_F(TestScanTask, testHealthCheckRidesTaskSession) {
 /// reply to its own probe does not hide an outage on the next scan.
 TEST_F(TestScanTask, testHealthCheckProbesEachScan) {
     Scanner scanner(ctx, task, conn_pool, store, reader);
-    const auto server = create_server({.endpoint = "opc.tcp://localhost:4840"});
+    const auto server = create_server({.endpoint = this->server->endpoint()});
     EXPECT_EQ(scan(scanner, server).message, "Server connected");
     this->server->stop();
     const auto status = scan(scanner, server);
@@ -655,15 +655,15 @@ TEST_F(TestScanTask, testHealthCheckProbesEachScan) {
 /// @brief it should report a server that goes down and comes back up.
 TEST_F(TestScanTask, testHealthCheckDetectsConnectionStateChanges) {
     Scanner scanner(ctx, task, conn_pool, store, reader);
-    const auto server = create_server({.endpoint = "opc.tcp://localhost:4840"});
+    const auto server = create_server({.endpoint = this->server->endpoint()});
     EXPECT_EQ(scan(scanner, server).variant, synnax::status::VARIANT_SUCCESS);
     this->server->stop();
     const auto down = scan(scanner, server);
     EXPECT_EQ(down.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(down.message, "Failed to reach server");
-    this->server = std::make_unique<testutil::Server>(
-        testutil::ServerConfig::create_default()
-    );
+    auto server_cfg = testutil::ServerConfig::create_default();
+    server_cfg.port = this->server->port();
+    this->server = std::make_unique<testutil::Server>(server_cfg);
     this->server->start();
     ASSERT_TRUE(this->server->wait_until_ready());
     const auto up = scan(scanner, server);
@@ -1162,9 +1162,12 @@ TEST_F(TestScanTask, testRenewalIgnoresUnreachableServer) {
     use_short_lived_store();
     const auto old = ASSERT_NIL_P(store->current());
     Scanner scanner(ctx, task, conn_pool, store, reader);
+    start_secured_server(server_id);
+    secured_server->stop();
     const auto server = create_server(pinned_connection());
     EXPECT_EQ(scan(scanner, server).message, "Failed to reach server");
-    start_secured_server(server_id);
+    secured_server->start();
+    ASSERT_TRUE(secured_server->wait_until_ready());
     const auto status = scan(scanner, server);
     EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(status.message, "Server connected");
@@ -1195,7 +1198,7 @@ TEST_F(TestScanTask, testRenewalFailureIsPartialScan) {
     const auto corrupt = certs / "corrupt.der";
     std::ofstream(corrupt) << "not a certificate";
     Scanner scanner(ctx, task, conn_pool, store, reader);
-    const auto server = create_server({.endpoint = "opc.tcp://localhost:4840"});
+    const auto server = create_server({.endpoint = this->server->endpoint()});
     const auto err = scanner.scan({}).second;
     ASSERT_OCCURRED_AS(err, common::PARTIAL_SCAN_ERROR);
     ASSERT_EQ(
@@ -1260,7 +1263,7 @@ TEST_F(TestScanTask, testHealthCheckResolvesParkedBindings) {
     srv::Server server{
         .rack = rack.key,
         .name = "Parked Server",
-        .connection = {.endpoint = "opc.tcp://localhost:4840"},
+        .connection = {.endpoint = this->server->endpoint()},
     };
     srv::ReadUnresolved read;
     read.key = std::to_string(read_ch.key);
@@ -1327,7 +1330,7 @@ TEST_F(TestScanTask, testHealthCheckKeepsRefusedResolveParked) {
     srv::Server server{
         .rack = rack.key,
         .name = "Duplicate Server",
-        .connection = {.endpoint = "opc.tcp://localhost:4840"},
+        .connection = {.endpoint = this->server->endpoint()},
     };
     srv::Read read;
     read.key = std::to_string(read_ch.key);
