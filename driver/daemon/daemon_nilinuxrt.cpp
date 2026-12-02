@@ -55,6 +55,7 @@ START_CMD="start -s --disable-stdin-stop"
 HEALTH_CHECK_DELAY_SECONDS=2
 
 # Store additional arguments passed to start command
+COMMAND="$1"
 ADDITIONAL_ARGS=""
 if [ "$#" -gt 1 ]; then
     shift  # Remove the first argument (which is 'start')
@@ -110,10 +111,10 @@ do_start() {
     log_message "Starting daemon with command: $DAEMON $START_CMD $ADDITIONAL_ARGS" "$BLUE"
     log_message "Running as user: $(whoami)" "$BLUE"
 
-    # Use start-stop-daemon to properly manage the PID file
+    # The PID file holds the supervisor, so a stop ends the supervisor and the Driver.
     start-stop-daemon --start --background \
         --make-pidfile --pidfile $PIDFILE \
-        --startas /bin/bash -- -c "exec $DAEMON $START_CMD $ADDITIONAL_ARGS >> $LOGFILE 2>&1"
+        --startas /bin/bash -- "/etc/init.d/$NAME" supervise $ADDITIONAL_ARGS
 
     # Wait for health check period
     sleep $HEALTH_CHECK_DELAY_SECONDS
@@ -142,9 +143,13 @@ do_stop() {
         return 0
     fi
     log_message "Stopping $PRETTY_NAME with PID $PID" "$BLUE"
+    GROUP=$(ps -o pgid= -p "$PID" | tr -d ' ')
 
     start-stop-daemon --stop --pidfile $PIDFILE --retry 30
     RETVAL=$?
+    # A Driver that takes longer than the timeout to stop outlives its supervisor, in
+    # the supervisor's process group.
+    [ -n "$GROUP" ] && kill -KILL -- "-$GROUP" 2>/dev/null
     if [ $RETVAL -eq 0 ]; then
         rm -f $PIDFILE
         log_message "$PRETTY_NAME stopped successfully" "$GREEN"
@@ -172,9 +177,38 @@ do_status() {
     fi
 }
 
-case "$1" in
+# Starts the Driver again 5 s after it fails, as the systemd service does on Linux, and
+# gives up after 3 starts in 60 s. A stop ends the Driver, then the loop.
+do_supervise() {
+    trap 'kill -TERM "$CHILD" 2>/dev/null; wait "$CHILD"; exit 0' TERM INT
+    STARTS=""
+    while true; do
+        $DAEMON $START_CMD $ADDITIONAL_ARGS >> $LOGFILE 2>&1 &
+        CHILD=$!
+        NOW=$(date +%s)
+        RECENT=""
+        for T in $STARTS; do
+            [ $((NOW - T)) -lt 60 ] && RECENT="$RECENT $T"
+        done
+        STARTS="$RECENT $NOW"
+        wait "$CHILD"
+        CODE=$?
+        [ "$CODE" -eq 0 ] && exit 0
+        if [ "$(echo $STARTS | wc -w)" -ge 3 ]; then
+            log_message "$PRETTY_NAME failed 3 times in 60 s. Not starting it." "$RED"
+            exit 1
+        fi
+        log_message "$PRETTY_NAME exited with code $CODE. Starting it in 5 s." "$YELLOW"
+        sleep 5
+    done
+}
+
+case "$COMMAND" in
     start)
         do_start
+        ;;
+    supervise)
+        do_supervise
         ;;
     stop)
         do_stop

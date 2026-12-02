@@ -30,7 +30,8 @@
       "tests": [
         { "case": "hitl/crio_driver" },
         { "case": "hitl/crio_ni" },
-        { "case": "hitl/crio_arc" }
+        { "case": "hitl/crio_arc" },
+        { "case": "hitl/crio_service" }
       ]
     },
     {
