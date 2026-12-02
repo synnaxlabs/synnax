@@ -127,6 +127,6 @@ var _ = Describe("Translator", func() {
 	It("Should refuse a port that does not fit in 16 bits", func() {
 		port := uint32(70000)
 		Expect(netpb.AddressFromPB(&netpb.Address{Host: "api", Port: &port})).Error().
-			To(HaveOccurred())
+			To(MatchError(ContainSubstring("70000 is out of range")))
 	})
 })
