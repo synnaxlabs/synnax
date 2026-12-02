@@ -310,14 +310,9 @@ TEST(RackTest, OpensOutbox) {
     ASSERT_NIL(r.stop());
 }
 
-/// @brief it should keep running without the outbox when it cannot open, report why in
-/// the rack status, and leave the outbox files in place.
-TEST(RackTest, RunsWithoutOutbox) {
-    const auto dir = outbox_dir();
-    std::filesystem::remove_all(dir);
-    std::filesystem::create_directories(dir);
-    write_future_segment(dir / "0.calls");
-    x::defer::defer cleanup([&] { std::filesystem::remove_all(dir); });
+/// @brief starts a rack on a new Core rack and waits until the rack status reports
+/// that the outbox failed to open with a description that contains fix.
+void expect_outbox_failure(const std::string &fix) {
     const auto client = new_test_client();
     const auto rack = ASSERT_NIL_P(client.racks.create("outbox rack"));
     auto args = core_args();
@@ -345,7 +340,7 @@ TEST(RackTest, RunsWithoutOutbox) {
         return !err && remote.status.has_value() &&
                remote.status->message == OUTBOX_FAILURE_MSG &&
                remote.status->variant == synnax::status::VARIANT_ERROR &&
-               remote.status->description.contains("Update the Driver") &&
+               remote.status->description.contains(fix) &&
                remote.status->details.running;
     };
     ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
@@ -355,6 +350,27 @@ TEST(RackTest, RunsWithoutOutbox) {
     );
     ASSERT_FALSE(shut_down);
     ASSERT_NIL(r.stop());
+}
+
+/// @brief it should keep running without the outbox when it cannot open, report why in
+/// the rack status, and leave the outbox files in place.
+TEST(RackTest, RunsWithoutOutbox) {
+    const auto dir = outbox_dir();
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    write_future_segment(dir / "0.calls");
+    x::defer::defer cleanup([&] { std::filesystem::remove_all(dir); });
+    expect_outbox_failure("Update the Driver");
     ASSERT_EQ(std::filesystem::file_size(dir / "0.calls"), journal::HEADER_SIZE);
+}
+
+/// @brief it should keep running without the outbox when it cannot create the data
+/// directory.
+TEST(RackTest, RunsWithoutDataDirectory) {
+    const auto data = outbox_dir().parent_path();
+    std::filesystem::remove_all(data);
+    std::ofstream(data) << "x";
+    x::defer::defer cleanup([&] { std::filesystem::remove_all(data); });
+    expect_outbox_failure("Make sure that the Driver can write to");
 }
 }

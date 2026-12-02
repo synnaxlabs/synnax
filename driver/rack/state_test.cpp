@@ -461,6 +461,17 @@ TEST(StateTest, OwnerHookGivesFilesToTheOwnerOfTheDirectory) {
 #endif
 }
 
+/// @brief it should fail when it cannot read the owner of the directory.
+TEST(StateTest, OwnerHookFailsWithoutTheDirectory) {
+#ifdef _WIN32
+    GTEST_SKIP() << "Windows has no POSIX owners";
+#else
+    const auto dir = owner_test_dir() / "missing";
+    x::defer::defer cleanup([&] { std::filesystem::remove_all(dir.parent_path()); });
+    ASSERT_OCCURRED_AS_P(state::owner_hook(dir, true), STATE_ERROR);
+#endif
+}
+
 /// @brief it should give each file of an outbox that root opens to the owner of the
 /// data directory.
 TEST(StateTest, RootOutboxBelongsToTheOwnerOfTheDataDirectory) {
