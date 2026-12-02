@@ -99,6 +99,29 @@ class TestSchematic:
                 {"name": "Tank", "nodes": [{"key": "a", "position": {"x": 0, "y": 0}}]}
             )
 
+    def test_node_unlocked(self) -> None:
+        """Should default a node to unlocked."""
+        node = schematic.Node.model_validate(
+            {
+                "key": "g",
+                "position": {"x": 0, "y": 0},
+                "config": {"variant": "group_box"},
+            }
+        )
+        assert node.locked is False
+
+    def test_edge_rank(self) -> None:
+        """Should default an edge to the default rank."""
+        edge = schematic.Edge.model_validate(
+            {
+                "key": "e",
+                "source": {"node": "a", "param": "o"},
+                "target": {"node": "b", "param": "i"},
+                "config": {"variant": "pipe"},
+            }
+        )
+        assert edge.z_index == 0
+
     def test_hash(self) -> None:
         """Should hash a schematic by its key."""
         s = schematic.Schematic(name="Tank")
@@ -145,26 +168,6 @@ class TestNodeConfig:
         config = NODE.validate_python({"variant": "group_box"})
         assert isinstance(config, schematic.GroupBoxNodeConfig)
         assert config.name == ""
-
-    def test_unlocked(self) -> None:
-        """Should default a node to unlocked and an edge to the default rank."""
-        node = schematic.Node.model_validate(
-            {
-                "key": "g",
-                "position": {"x": 0, "y": 0},
-                "config": {"variant": "group_box"},
-            }
-        )
-        assert node.locked is False
-        edge = schematic.Edge.model_validate(
-            {
-                "key": "e",
-                "source": {"node": "a", "param": "o"},
-                "target": {"node": "b", "param": "i"},
-                "config": {"variant": "pipe"},
-            }
-        )
-        assert edge.z_index == 0
 
 
 class TestEdgeConfig:

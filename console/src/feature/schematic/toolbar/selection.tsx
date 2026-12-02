@@ -20,13 +20,9 @@ export const useChangeableSymbols = (
   selected: string[],
 ): Map<string, Schematic.Node.Config> => {
   const configs = Schematic.useConfigs({ keys: selected });
-  const nodes = Schematic.useNodes({ keys: selected });
   const parentOf = Schematic.useParentOf();
-  const shielded = Schematic.Group.shielded(
-    [...configs.keys()],
-    parentOf,
-    Schematic.Group.lockedOf(nodes),
-  );
+  const locked = Schematic.useLocked();
+  const shielded = Schematic.Group.shielded([...configs.keys()], parentOf, locked);
   const out = new Map<string, Schematic.Node.Config>();
   configs.forEach((config, key) => {
     if (

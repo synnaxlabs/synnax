@@ -362,7 +362,7 @@ const join = (
       : []),
   ];
   return {
-    key: first.key,
+    ...first,
     source: head.end,
     target: tail.end,
     config: { ...first.config, bends, segments: [], label: { ...label, positions } },

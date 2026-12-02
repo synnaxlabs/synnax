@@ -208,7 +208,7 @@ const underLocked = (
 
 /**
  * drillIn returns the member and, for a nested group, its members. Null when the key
- * is in no group or a containing group is in locked.
+ * is in no group or a containing group is locked.
  */
 export const drillIn = (
   key: string,
@@ -219,7 +219,7 @@ export const drillIn = (
   return withMembers([key], parentOf);
 };
 
-/** shielded returns the keys that sit inside a group in locked. */
+/** shielded returns the keys that sit inside a locked group. */
 export const shielded = (
   keys: readonly string[],
   parentOf: Map<string, string>,
