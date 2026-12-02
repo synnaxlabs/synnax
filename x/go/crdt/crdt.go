@@ -72,7 +72,10 @@ func (e *element) lastID() ID {
 
 // charID returns the id of the character at offset i.
 func (e *element) charID(i int) ID {
-	return ID{Replica: e.id.Replica, Counter: e.id.Counter + uint32(i)}
+	return ID{
+		Replica: e.id.Replica,
+		Counter: e.id.Counter + xmath.MustNarrow[uint32](i),
+	}
 }
 
 // kill tombstones the character at offset off, reporting whether it was live.
