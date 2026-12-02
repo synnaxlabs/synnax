@@ -111,3 +111,13 @@ resource "aws_vpc_security_group_ingress_rule" "vpc_agents" {
   to_port           = local.core_port
   cidr_ipv4         = data.aws_vpc.sandbox.cidr_block
 }
+
+# The runners in the VPC use this group too, and it limits what they can reach.
+resource "aws_vpc_security_group_egress_rule" "vpc_agents" {
+  security_group_id = one(data.aws_instance.sandbox.vpc_security_group_ids)
+  description       = "Runner agents to the Core"
+  ip_protocol       = "tcp"
+  from_port         = local.core_port
+  to_port           = local.core_port
+  cidr_ipv4         = "${data.aws_instance.sandbox.private_ip}/32"
+}
