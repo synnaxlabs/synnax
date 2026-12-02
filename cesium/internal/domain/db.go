@@ -160,7 +160,7 @@ func Open(configs ...Config) (*DB, error) {
 	idx.mu.pointers = writtenPrefix(pointers)
 	if dropped := len(pointers) - len(idx.mu.pointers); dropped > 0 {
 		cfg.L.Warn(
-			"dropped the domain pointers after the first that no write could leave",
+			"dropped the domain pointers from the first that no write could leave",
 			zap.Int("kept", len(idx.mu.pointers)),
 			zap.Int("dropped", dropped),
 		)
