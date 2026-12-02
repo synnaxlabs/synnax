@@ -69,7 +69,7 @@ public:
     /// with no framing holds one message.
     /// @param now is the steady clock that schedules the targets with a period.
     /// @returns CONFIGURATION_ERROR when icds has no ICD that a target names, a stream
-    /// ICD has no framing, or the Writer or framer of a target fails to create.
+    /// ICD has no framing, or the icd::Writer or framer of a target fails to create.
     static std::pair<Sender, x::errors::Error> create(
         const std::vector<synnax::bus::WriteTarget> &targets,
         const std::vector<std::size_t> &positions,

@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package bus holds the read entries and write targets that serial, TCP, and UDP task
-// configs share.
+// Package bus holds what serial, TCP, and UDP tasks share: the read entries and write
+// targets of their configs, and the channels that a deploy made for each message read.
 package bus
 
 import (
