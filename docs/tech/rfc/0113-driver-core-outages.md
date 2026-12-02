@@ -156,7 +156,9 @@ statuses or use ranges fail to start. The Driver config sets its limits in `outa
 The outbox retries after a transient or interrupted Core error (§3.8), since each of its
 calls is safe to send twice. When a create fails validation, it retrieves the key, and a
 range that exists counts as sent. Any other error drops and counts the call. A full
-outbox refuses and counts new calls, except `range.end`.
+outbox refuses and counts new calls. It still takes the first `range.end` of one of the
+last `max_open_ranges` ranges whose create it took, while it holds fewer than
+`max_ends_when_full` such ends.
 
 `SetByKeyOrNameRequest` gains `time`
 (`core/pkg/transport/grpc/status/status.proto:56-60`). A zero time means now, and a set
