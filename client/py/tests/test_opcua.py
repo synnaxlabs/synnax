@@ -352,6 +352,84 @@ class TestOPCReadTask:
         assert [r.channel for r in server.reads] == [replaced.key]
         assert [u.channel for u in server.unresolved] == [double.key]
 
+    def test_configure_swaps_the_nodes_of_two_channels(
+        self,
+        client: sy.Synnax,
+        opc_server: sy.opcua.server.Key,
+    ) -> None:
+        """Should bind each channel to the node of the other after a swap."""
+        index = client.channels.create(
+            name=random_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
+        )
+        first, second = client.channels.create(
+            [
+                sy.Channel(
+                    name=random_name(), data_type=sy.DataType.FLOAT32, index=index.key
+                )
+                for _ in range(2)
+            ]
+        )
+        task = sy.opcua.ReadTask(
+            name="test-task",
+            device=opc_server,
+            channels=[
+                sy.opcua.ReadChannel(node_id="nsu=urn:test;s=A", channel=first.key),
+                sy.opcua.ReadChannel(node_id="nsu=urn:test;s=B", channel=second.key),
+            ],
+        )
+        client.tasks.configure(task)
+        task.config.channels[0].node_id = "nsu=urn:test;s=B"
+        task.config.channels[1].node_id = "nsu=urn:test;s=A"
+        client.tasks.configure(task)
+        server = client.opcua.servers.retrieve(key=opc_server)
+        assert {r.channel: r.node for r in server.reads} == {
+            first.key: "nsu=urn:test;s=B",
+            second.key: "nsu=urn:test;s=A",
+        }
+
+    def test_configure_keeps_a_binding_the_scan_task_resolved(
+        self,
+        client: sy.Synnax,
+        opc_server: sy.opcua.server.Key,
+    ) -> None:
+        """Should keep a binding that the scan task resolved when the task configures
+        again with the node ID that names the namespace by index."""
+        index = client.channels.create(
+            name=random_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
+        )
+        ch = client.channels.create(
+            name=random_name(), data_type=sy.DataType.FLOAT32, index=index.key
+        )
+        task = sy.opcua.ReadTask(
+            name="test-task",
+            device=opc_server,
+            channels=[sy.opcua.ReadChannel(node_id="ns=2;i=8", channel=ch.key)],
+        )
+        client.tasks.configure(task)
+        resolved = sy.opcua.server.Read(
+            key=str(ch.key),
+            node="nsu=urn:test;i=8",
+            index=index.key,
+            channel=ch.key,
+        )
+        client.opcua.servers.dispatch(
+            opc_server,
+            [
+                sy.opcua.server.remove(
+                    sy.opcua.server.RemovePayload(path=["unresolved"], key=str(ch.key))
+                ),
+                sy.opcua.server.insert(
+                    sy.opcua.server.InsertPayload(
+                        path=["reads"], value=resolved.model_dump(mode="json")
+                    )
+                ),
+            ],
+        )
+        client.tasks.configure(task)
+        server = client.opcua.servers.retrieve(key=opc_server)
+        assert server.reads == [resolved]
+        assert server.unresolved == []
+
 
 @pytest.mark.opcua
 class TestOPCWriteTask:
