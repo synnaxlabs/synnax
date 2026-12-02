@@ -23,7 +23,8 @@ from tests.driver.task import DriverTask, create_channel, create_index
 from tests.hitl.arc_loop_case import ArcLoopCase
 from tests.hitl.labjack import retrieve_t4
 
-_USB6000 = "Dev1"
+_USB6000_LOCATION = "Dev1"
+"""The NI MAX alias of the real USB-6000. The alias USB-6000 is a simulated device."""
 
 USB6000_SOURCE = """
 func flip() {x u8} u8 {
@@ -32,8 +33,6 @@ func flip() {x u8} u8 {
 hitl_usb6000_loop_in -> flip() -> hitl_usb6000_loop_cmd
 """
 
-# P0.0 follows AIN0, and DAC0 takes the other level of P0.1, so AIN0 flips once each
-# round trip through both devices.
 MIXED_SOURCE = """
 func follow() {v f32} u8 {
     if v > 2.5 {
@@ -78,7 +77,7 @@ class USB6000ArcLoop(_EmbeddedArcLoop):
     threshold = 0.5
 
     def create_tasks(self) -> list[DriverTask[sy.task.StartConfig]]:
-        device = retrieve_present_device(self.client, _USB6000).key
+        device = retrieve_present_device(self.client, _USB6000_LOCATION).key
         return [
             _read_line_1(self, device, "hitl_usb6000_loop_in"),
             _write_line_0(self, device, "hitl_usb6000_loop"),
@@ -86,8 +85,8 @@ class USB6000ArcLoop(_EmbeddedArcLoop):
 
 
 class MixedArcLoop(_EmbeddedArcLoop):
-    """Closes one loop through the T4 and the USB-6000: P0.0 follows AIN0 of the T4,
-    and DAC0 of the T4 takes the other level of P0.1."""
+    """Sets P0.0 of the USB-6000 to the level of AIN0 of the T4, and DAC0 of the T4 to
+    the other level of P0.1. So AIN0 flips once each round trip through both devices."""
 
     arc_source = MIXED_SOURCE
     arc_name_prefix = "MixedArcLoop"
@@ -107,9 +106,9 @@ class MixedArcLoop(_EmbeddedArcLoop):
 
     def create_tasks(self) -> list[DriverTask[sy.task.StartConfig]]:
         t4 = retrieve_t4(self.client).key
-        usb6000 = retrieve_present_device(self.client, _USB6000).key
+        usb6000 = retrieve_present_device(self.client, _USB6000_LOCATION).key
         read = sy.labjack.ReadTask(
-            name="HITL Mixed Arc Loop AIN0 Read",
+            name=f"HITL {self.arc_name_prefix} AIN0 Read",
             device=t4,
             sample_rate=self.SAMPLE_RATE,
             stream_rate=self.STREAM_RATE,
@@ -127,7 +126,7 @@ class MixedArcLoop(_EmbeddedArcLoop):
             ],
         )
         write = sy.labjack.WriteTask(
-            name="HITL Mixed Arc Loop DAC0 Write",
+            name=f"HITL {self.arc_name_prefix} DAC0 Write",
             device=t4,
             channels=[
                 sy.labjack.AnalogWriteChannel(
