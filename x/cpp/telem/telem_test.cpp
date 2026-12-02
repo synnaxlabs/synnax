@@ -537,6 +537,7 @@ TEST(TimeSpanTests, testParseUnitRuns) {
         {"3 microseconds", 3 * MICROSECOND},
         {"4 nanoseconds", 4 * NANOSECOND},
         {"  1h 30m  ", 90 * MINUTE},
+        {"\u00a01\u2009h\u00a030m\u3000", 90 * MINUTE},
     };
     for (const auto &[text, expected]: cases)
         EXPECT_EQ(ASSERT_NIL_P(TimeSpan::parse(text)), expected) << text;

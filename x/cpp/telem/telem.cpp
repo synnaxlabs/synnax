@@ -138,8 +138,37 @@ constexpr std::string_view MEGASECOND_SYMBOL = "Ms";
 // Digits past this count change a span by less than a nanosecond.
 constexpr std::size_t MAX_FRACTION_DIGITS = 18;
 
-bool is_space(const char c) {
+// The spaces that the TypeScript \s matches past ASCII.
+constexpr auto UNICODE_SPACES = std::to_array<std::string_view>({
+    "\u00a0", "\u1680", "\u2000", "\u2001", "\u2002", "\u2003", "\u2004",
+    "\u2005", "\u2006", "\u2007", "\u2008", "\u2009", "\u200a", "\u2028",
+    "\u2029", "\u202f", "\u205f", "\u3000", "\ufeff",
+});
+
+bool is_ascii_space(const char c) {
     return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v';
+}
+
+/// @returns the byte length of the space that starts text, or 0 when none does.
+std::size_t leading_space(const std::string_view text) {
+    if (!text.empty() && is_ascii_space(text.front())) return 1;
+    for (const auto &space: UNICODE_SPACES)
+        if (text.starts_with(space)) return space.size();
+    return 0;
+}
+
+/// @returns the byte length of the space that ends text, or 0 when none does.
+std::size_t trailing_space(const std::string_view text) {
+    if (!text.empty() && is_ascii_space(text.back())) return 1;
+    for (const auto &space: UNICODE_SPACES)
+        if (text.ends_with(space)) return space.size();
+    return 0;
+}
+
+std::size_t skip_spaces(const std::string_view text, std::size_t pos) {
+    while (const auto n = leading_space(text.substr(pos)))
+        pos += n;
+    return pos;
 }
 
 bool is_digit(const char c) {
@@ -152,10 +181,10 @@ char to_lower(const char c) {
 }
 
 std::string_view trim(std::string_view text) {
-    while (!text.empty() && is_space(text.front()))
-        text.remove_prefix(1);
-    while (!text.empty() && is_space(text.back()))
-        text.remove_suffix(1);
+    while (const auto n = leading_space(text))
+        text.remove_prefix(n);
+    while (const auto n = trailing_space(text))
+        text.remove_suffix(n);
     return text;
 }
 
@@ -289,13 +318,11 @@ std::optional<std::int64_t> parse_unit_run(const std::string_view text) {
             pos += 1 + fraction_len;
         }
         if (whole.empty() && fraction.empty()) return std::nullopt;
-        while (pos < text.size() && is_space(text[pos]))
-            ++pos;
+        pos = skip_spaces(text, pos);
         const auto unit = match_unit(text.substr(pos));
         if (!unit) return std::nullopt;
         pos += unit->name.size();
-        while (pos < text.size() && is_space(text[pos]))
-            ++pos;
+        pos = skip_spaces(text, pos);
         const auto span = scale(whole, fraction, unit->span);
         if (!span) return std::nullopt;
         const auto sum = add(total, *span);
