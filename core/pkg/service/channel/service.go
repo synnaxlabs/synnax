@@ -181,7 +181,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		ctx,
 		cfg.DB,
 		cfg.Instrumentation,
-	); !ok(err, s.tombstones.table) {
+	); err != nil || !ok(nil, s.tombstones.table) {
 		return nil, err
 	}
 	// The channel limit counts each non-virtual channel. Declare takes the built-ins
