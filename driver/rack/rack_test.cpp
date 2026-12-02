@@ -127,23 +127,45 @@ bool running(const synnax::Synnax &client, const synnax::rack::Rack &rack) {
     return !err && remote.status.has_value() && remote.status->details.running;
 }
 
-/// @brief it should stop after the startup retries of its config file when it cannot
-/// reach the Core before its first run. The default of 200 retries would take 20 s.
-TEST(RackTest, StopsAfterStartupRetries) {
+/// @brief a rack config that retries with no limit of its own every 50 ms.
+const x::breaker::Config UNLIMITED_RETRY{
+    .name = "driver",
+    .base_interval = x::telem::MILLISECOND * 50,
+    .max_retries = x::breaker::RETRY_INFINITELY,
+    .scale = 1,
+    .max_interval = x::telem::MILLISECOND * 50,
+};
+
+/// @returns arguments for a rack that cannot reach the Core, with retry as the retry
+/// settings of its config file.
+x::args::Parser unreachable_args(const std::string &retry) {
     const std::string config_path = "/tmp/rack-test/config.json";
     std::filesystem::create_directories("/tmp/rack-test");
-    std::ofstream(config_path) << R"({"retry": {"startup_retries": 2}})";
-    auto args = fresh_args({"--port", "1", "--config", config_path});
+    std::ofstream(config_path) << R"({"retry": )" << retry << "}";
+    return fresh_args({"--port", "1", "--config", config_path});
+}
+
+/// @brief it should stop once the startup timeout of its config file passes when it
+/// cannot reach the Core before its first run.
+TEST(RackTest, StopsAfterTheStartupTimeout) {
+    auto args = unreachable_args(R"({"startup_timeout": 0.3})");
     std::atomic shut_down = false;
-    Rack r({
-        .name = "driver",
-        .base_interval = x::telem::MILLISECOND * 100,
-        .scale = 1,
-        .max_interval = x::telem::MILLISECOND * 100,
-    });
+    Rack r(UNLIMITED_RETRY);
     r.start(args, [&] { shut_down = true; });
     ASSERT_EVENTUALLY_TRUE(shut_down.load());
     ASSERT_OCCURRED_AS(r.stop(), freighter::UNREACHABLE);
+}
+
+/// @brief it should keep waiting for the Core before its first run when the startup
+/// timeout is zero.
+TEST(RackTest, WaitsWithNoLimitForAZeroStartupTimeout) {
+    auto args = unreachable_args(R"({"startup_timeout": 0})");
+    std::atomic shut_down = false;
+    Rack r(UNLIMITED_RETRY);
+    r.start(args, [&] { shut_down = true; });
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+    ASSERT_FALSE(shut_down);
+    ASSERT_NIL(r.stop());
 }
 
 /// @brief it should keep waiting for an unreachable Core past its retry limit after its

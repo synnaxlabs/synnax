@@ -125,7 +125,7 @@ SYNNAX_DRIVER_OP_TIMEOUT=60
 SYNNAX_DRIVER_POLL_INTERVAL=1
 SYNNAX_DRIVER_SHUTDOWN_TIMEOUT=30
 SYNNAX_DRIVER_WORKER_COUNT=4
-SYNNAX_DRIVER_STARTUP_RETRIES=200
+SYNNAX_DRIVER_STARTUP_TIMEOUT=10800
 ```
 
 To learn what each parameter does, see [Parameters](#parameters).
@@ -175,7 +175,7 @@ The file cannot hold comments.
     "worker_count": 4
   },
   "retry": {
-    "startup_retries": 200
+    "startup_timeout": 10800
   },
   "integrations": ["arc", "ethercat", "file", "http", "labjack", "modbus", "ni", "opc"],
   "secrets_dir": "/etc/synnax/secrets"
@@ -264,11 +264,11 @@ a key is saved, the Driver ignores a username and password and logs a warning.
   The number of threads that run task operations. Use a value from 1 to 64.
 </Field.Item>
 
-<Field.Item name="startup_retries" default="200">
-  The number of times the Driver retries before its first run when the Core is
-  unreachable, has no valid license, or drops the connection. It then exits. After its
-  first run, the Driver waits for the Core with no limit. In the configuration file, it
-  goes in `retry`.
+<Field.Item name="startup_timeout" default="10800">
+  The number of seconds that the Driver retries before its first run when the Core is
+  unreachable, has no valid license, or drops the connection. It then exits. Set it to
+  `0` to retry with no limit. After its first run, the Driver waits for the Core with no
+  limit. In the configuration file, it goes in `retry`.
 </Field.Item>
 
 <Field.Item name="integrations" default="all">

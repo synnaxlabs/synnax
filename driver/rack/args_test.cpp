@@ -77,28 +77,47 @@ TEST(ArgsTest, RejectBothIntegrationFlags) {
     );
 }
 
-/// @brief it should read the startup retries from --startup-retries.
-TEST(ArgsTest, StartupRetriesFlag) {
-    x::errors::Error err;
-    const auto cfg = load({"--startup-retries", "3"}, err);
-    ASSERT_NIL(err);
-    EXPECT_EQ(cfg.retry.startup_retries, 3);
+/// @brief it should wait for the Core for three hours before its first run by default.
+TEST(ArgsTest, StartupTimeoutDefault) {
+    EXPECT_EQ(Config{}.retry.startup_timeout, 3 * x::telem::HOUR);
 }
 
-/// @brief it should reject negative startup retries.
-TEST(ArgsTest, RejectNegativeStartupRetries) {
+/// @brief it should read the startup timeout in seconds from --startup-timeout.
+TEST(ArgsTest, StartupTimeoutFlag) {
     x::errors::Error err;
-    load({"--startup-retries", "-1"}, err);
+    const auto cfg = load({"--startup-timeout", "90"}, err);
+    ASSERT_NIL(err);
+    EXPECT_EQ(cfg.retry.startup_timeout, 90 * x::telem::SECOND);
+}
+
+/// @brief it should reject a negative startup timeout.
+TEST(ArgsTest, RejectNegativeStartupTimeout) {
+    x::errors::Error err;
+    load({"--startup-timeout", "-1"}, err);
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
 }
 
-/// @brief it should read the startup retries from SYNNAX_DRIVER_STARTUP_RETRIES.
-TEST(ArgsTest, StartupRetriesEnv) {
-    x::env::set("SYNNAX_DRIVER_STARTUP_RETRIES", "4");
+/// @brief it should reject a startup timeout that is not a number.
+TEST(ArgsTest, RejectNaNStartupTimeout) {
+    x::errors::Error err;
+    load({"--startup-timeout", "nan"}, err);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+}
+
+/// @brief it should reject a startup timeout too long to hold in nanoseconds.
+TEST(ArgsTest, RejectOverflowingStartupTimeout) {
+    x::errors::Error err;
+    load({"--startup-timeout", "1e10"}, err);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+}
+
+/// @brief it should read a zero startup timeout from SYNNAX_DRIVER_STARTUP_TIMEOUT.
+TEST(ArgsTest, StartupTimeoutEnv) {
+    x::env::set("SYNNAX_DRIVER_STARTUP_TIMEOUT", "0");
     Config cfg;
     const auto err = cfg.load_env();
-    x::env::unset("SYNNAX_DRIVER_STARTUP_RETRIES");
+    x::env::unset("SYNNAX_DRIVER_STARTUP_TIMEOUT");
     ASSERT_NIL(err);
-    EXPECT_EQ(cfg.retry.startup_retries, 4);
+    EXPECT_EQ(cfg.retry.startup_timeout, x::telem::TimeSpan::ZERO());
 }
 }

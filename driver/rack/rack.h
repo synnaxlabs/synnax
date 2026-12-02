@@ -93,15 +93,27 @@ struct RemoteInfo {
 
 /// @brief how the Driver retries a transient Core error.
 struct RetryConfig {
-    /// @brief the number of times the Driver retries a transient Core error before its
-    /// first run. It then exits. After the first run, it retries with no limit.
-    int startup_retries = 200;
+    /// @brief how long the Driver retries a transient Core error before its first run.
+    /// It then exits. Zero retries with no limit. After the first run, it retries with
+    /// no limit.
+    x::telem::TimeSpan startup_timeout = 3 * x::telem::HOUR;
 
     template<typename Parser>
     void override(Parser &p) {
-        this->startup_retries = p.field("startup_retries", this->startup_retries);
-        if (this->startup_retries < 0)
-            p.field_err("startup_retries", "must be zero or more");
+        const auto startup_timeout_s = p.field(
+            "startup_timeout",
+            this->startup_timeout.seconds()
+        );
+        // The cast is undefined for NaN or a value out of range, so check first.
+        const auto startup_timeout_ns = startup_timeout_s * 1e9;
+        if (!(startup_timeout_ns >= 0 &&
+              startup_timeout_ns <
+                  static_cast<double>(x::telem::TimeSpan::max().nanoseconds())))
+            p.field_err("startup_timeout", "must be zero or more seconds");
+        else
+            this->startup_timeout = x::telem::TimeSpan(
+                static_cast<int64_t>(startup_timeout_ns)
+            );
     }
 };
 
@@ -378,11 +390,12 @@ class Rack {
     /// @brief returns true if the error cannot be recovered from and the rack
     /// should stop operations and shut down. Calls on_shutdown unless a stop caused
     /// the exit. Waits for a transient error within the retry limit of the breaker,
-    /// or with no limit while reconnecting.
+    /// or with no limit while reconnecting. Waits for no error once expired.
     bool should_exit(
         const x::errors::Error &err,
         const std::function<void()> &on_shutdown,
-        bool reconnecting = false
+        bool reconnecting = false,
+        bool expired = false
     );
 
     /// @brief starts the main loop for the rack.
@@ -390,14 +403,14 @@ class Rack {
 
 public:
     /// @brief creates a rack that backs off from transient Core errors with
-    /// breaker_config. Before its first run, it waits within the startup_retries of its
-    /// config. After that, it waits with no retry limit.
+    /// breaker_config. Before its first run, it waits within the startup_timeout of its
+    /// config. After that, it waits with no limit.
     explicit Rack(
         const x::breaker::Config &breaker_config =
             {
                 .name = "driver",
                 .base_interval = x::telem::SECOND,
-                .max_retries = RetryConfig{}.startup_retries,
+                .max_retries = x::breaker::RETRY_INFINITELY,
                 .scale = 1.1f,
                 .max_interval = x::telem::MINUTE,
             }

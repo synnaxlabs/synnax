@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <chrono>
+
 #include "absl/log/log.h"
 
 #include "client/cpp/errors/errors.h"
@@ -20,10 +22,11 @@ namespace driver::rack {
 bool Rack::should_exit(
     const x::errors::Error &err,
     const std::function<void()> &on_shutdown,
-    const bool reconnecting
+    const bool reconnecting,
+    const bool expired
 ) {
     if (!err) return false;
-    if (waits_out(err, reconnecting) &&
+    if (!expired && waits_out(err, reconnecting) &&
         (reconnecting ? this->breaker.wait_unlimited(err) : this->breaker.wait(err)))
         return false;
     // A stop came first, so the error did not stop the rack.
@@ -46,16 +49,20 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
     x::thread::set_name("rack");
     LOG(INFO) << x::thread::rt::capabilities();
     Config cfg;
+    const auto started = std::chrono::steady_clock::now();
     while (true) {
         auto [loaded, err] = Config::load(args, this->breaker);
         if (!err) {
             cfg = std::move(loaded);
             break;
         }
-        // A failed load returns the settings it read before it failed, so the limit
+        // A failed load returns the settings it read before it failed, so the timeout
         // comes from them, or is the default.
-        this->breaker.set_max_retries(loaded.retry.startup_retries);
-        if (this->should_exit(err, on_shutdown)) return;
+        const auto timeout = loaded.retry.startup_timeout;
+        const bool expired = timeout != x::telem::TimeSpan::ZERO() &&
+                             std::chrono::steady_clock::now() - started >=
+                                 timeout.chrono();
+        if (this->should_exit(err, on_shutdown, false, expired)) return;
     }
     VLOG(1) << "loaded config. starting task manager";
     const auto rt_manager = std::make_shared<x::thread::rt::Manager>();
