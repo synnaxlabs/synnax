@@ -76,6 +76,7 @@ var expectedServiceNames = []string{
 	"grpc.ni_device.NIDeviceDispatchService",
 	"grpc.ni_device.NIDeviceRetrieveService",
 	"grpc.ni_device.NIDeviceUpdateService",
+	"grpc.opcua_server.OPCUAServerCreateService",
 	"grpc.opcua_server.OPCUAServerDispatchService",
 	"grpc.opcua_server.OPCUAServerRetrieveService",
 	"grpc.rack.RackCreateService",
