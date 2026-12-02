@@ -9,6 +9,7 @@
 
 @cpp output "x/cpp/http"
 @go output  "x/go/http"
+@pb
 @py output  "x/py/x/http"
 @ts output  "x/ts/src/http"
 

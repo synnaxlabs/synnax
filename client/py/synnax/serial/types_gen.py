@@ -11,11 +11,11 @@
 
 from __future__ import annotations
 
-from typing import override as _override
+from typing import Annotated, override as _override
 
 from pydantic import Field
 
-from synnax import bus, device as device_, icd, task
+from synnax import bus, channel, device as device_, icd, task
 from synnax.serial import port as port_
 
 
@@ -27,10 +27,16 @@ class Properties(port_.Line):
         read: Holds the channels that deploying read tasks made for each message, keyed
             by the key of the read entry and the key of the message joined as
             <entry>#<message>. The next deploy reuses them.
+        write: Holds the command channel that deploying write tasks made for each bound
+            field, keyed by the key of the write target and the key of the field joined
+            as <target>#<field>. The next deploy reuses them.
     """
 
     port: str = Field(min_length=1)
     read: dict[str, bus.ReadChannels] = Field(default_factory=dict)
+    write: dict[str, Annotated[channel.Key, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=dict
+    )
 
 
 class ReadConfig(task.PersistConfig):

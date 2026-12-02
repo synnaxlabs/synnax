@@ -99,8 +99,7 @@ jobs:
     if: needs.gate.outputs.run == 'true'
     permissions:
       contents: read
-    # The agent pushes and replies itself, as its GitHub App. The App token expires an
-    # hour after it is minted, so the job budget stays at an hour.
+    # The agent pushes and replies itself, as its GitHub App.
     uses: ./.github/workflows/agent.yaml
     with:
       prompt: ${{ needs.gate.outputs.prompt }}

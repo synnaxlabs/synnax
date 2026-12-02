@@ -56,9 +56,14 @@ const handlers: Handlers = {
   pin: (state, { certificate }) => setTrust(state, { type: "pinned", certificate }),
   disableValidation: (state) => setTrust(state, { type: "validation_disabled" }),
   resetTrust: (state) => setTrust(state, { type: "first_use" }),
-  resolve: (state, { key, from, node }) => {
+  resolve: (state, { key, from, node, endpoint }) => {
     const i = state.unresolved.findIndex((u) => u.key === key);
-    if (i < 0 || state.unresolved[i].node !== from) return actions.NO_OP_RESULT;
+    if (
+      i < 0 ||
+      state.unresolved[i].node !== from ||
+      state.connection.endpoint !== endpoint
+    )
+      return actions.NO_OP_RESULT;
     const [binding] = state.unresolved.splice(i, 1);
     if (binding.kind === "read") {
       const { kind: _, ...read } = binding;

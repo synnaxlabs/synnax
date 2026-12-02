@@ -80,6 +80,7 @@ class Repo:
         )
 
     def write(self, name: str, text: str) -> None:
+        (self.path / name).parent.mkdir(parents=True, exist_ok=True)
         (self.path / name).write_text(text)
 
     def header(self, name: str) -> bool:
@@ -99,6 +100,19 @@ def clang_format(repo: Repo, *, body: str) -> None:
     bin.mkdir()
     exe = bin / "clang-format"
     exe.write_text(f'#!/bin/bash\n[ "$1" = --version ] && exit 0\n{body}\n')
+    exe.chmod(0o755)
+    repo.env["PATH"] = f"{bin}:{repo.env['PATH']}"
+
+
+def golangci_lint(repo: Repo) -> None:
+    """Puts a golangci-lint on PATH whose fmt appends a line to each file it gets."""
+    bin = repo.path.parent / "bin"
+    bin.mkdir()
+    exe = bin / "golangci-lint"
+    exe.write_text(
+        '#!/bin/bash\n[ "$1" = fmt ] || exit 1\n'
+        'for f in "${@:2}"; do echo "// fmt" >> "$f"; done\n'
+    )
     exe.chmod(0o755)
     repo.env["PATH"] = f"{bin}:{repo.env['PATH']}"
 
@@ -183,7 +197,6 @@ class TestFix:
         assert (repo.path / "a.cpp").read_text().endswith("int a;\nbroken\n")
 
     def test_should_resolve_paths_from_the_caller(self, repo: Repo) -> None:
-        (repo.path / "sub").mkdir()
         repo.write("sub/a.sh", "echo a\n")
         assert repo.fix("a.sh", cwd=repo.path / "sub").returncode == 0
         assert repo.header("sub/a.sh")
@@ -221,6 +234,14 @@ class TestFix:
         assert len(calls) == 2
         assert all("--force-exclude" in c and c.endswith("-- a.py") for c in calls)
 
+    def test_should_leave_go_files_in_testdata_unformatted(self, repo: Repo) -> None:
+        golangci_lint(repo)
+        repo.write("a/testdata/src/a.go", "package a\n")
+        repo.write("a/a.go", "package a\n")
+        assert repo.fix("a/testdata/src/a.go", "a/a.go").returncode == 0
+        assert "// fmt" not in (repo.path / "a/testdata/src/a.go").read_text()
+        assert "// fmt" in (repo.path / "a/a.go").read_text()
+
     def test_should_fail_when_clang_format_fails(self, repo: Repo) -> None:
         clang_format(repo, body="exit 1")
         repo.write("a.cpp", "int a;\n")
@@ -248,6 +269,16 @@ class TestPreCommitHook:
         assert repo.commit().returncode == 0
         assert "Copyright" in repo.git("show", "HEAD:a.sh")
         assert repo.git("status", "--porcelain", "a.sh") == ""
+
+    def test_should_commit_an_analyzer_fixture_unformatted(self, repo: Repo) -> None:
+        golangci_lint(repo)
+        repo.install_hooks()
+        fixture = "x/analyzers/a/testdata/src/a/a.go"
+        repo.write(fixture, "package a\n")
+        repo.git("add", fixture)
+        assert repo.commit().returncode == 0
+        assert "// fmt" not in repo.git("show", f"HEAD:{fixture}")
+        assert repo.git("status", "--porcelain", fixture) == ""
 
     def test_should_commit_only_the_staged_copy(self, repo: Repo) -> None:
         repo.install_hooks()

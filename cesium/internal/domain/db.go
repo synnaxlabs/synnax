@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 // DB provides a persistent, concurrent store for reading and writing domains of
@@ -152,9 +153,21 @@ func Open(configs ...Config) (*DB, error) {
 		return nil, err
 	}
 	idx.indexPersist = idxPst
-	idx.mu.pointers, err = idxPst.load()
+	pointers, err := idxPst.load()
 	if err != nil {
 		return nil, errors.Combine(err, idxPst.Close())
+	}
+	idx.mu.pointers = wholePointers(pointers)
+	// The file holds every kept pointer, so an append stays in place when Open dropped
+	// none. After a drop, inPlace still counts the pointers of the file, so a write
+	// replaces the file unless it rewrites only the file's last pointer.
+	idx.persistHead = len(idx.mu.pointers)
+	if dropped := len(pointers) - len(idx.mu.pointers); dropped > 0 {
+		cfg.L.Warn(
+			"dropped the domain pointers that no write left whole",
+			zap.Int("kept", len(idx.mu.pointers)),
+			zap.Int("dropped", dropped),
+		)
 	}
 	var initialSize int64
 	for i := range idx.mu.pointers {

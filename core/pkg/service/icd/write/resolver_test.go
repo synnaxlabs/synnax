@@ -79,6 +79,11 @@ var (
 			Fields:    []icd.TextField{volts, trim},
 		}},
 	}
+	blank = icd.Message{
+		Key:     uuid.New(),
+		Name:    "Blank",
+		Payload: icd.Payload{Variant: icd.TextPayload{Delimiter: ","}},
+	}
 )
 
 // beacon names itself with kind, which also selects its reading.
@@ -228,6 +233,7 @@ var _ = Describe("Resolver", func() {
 			slices.Clone(plant.Messages),
 			counts,
 			line,
+			blank,
 			actuator,
 			beacon,
 		)
@@ -570,11 +576,15 @@ var _ = Describe("Resolver", func() {
 			Expect(check(ctx, writeAt(0, uuid.New(), writeOf(tagged)))).To(Succeed())
 		})
 
-		It("Should skip a write with no bindings of a message with no fields", func(
-			ctx SpecContext,
-		) {
-			Expect(check(ctx, writeAt(0, given.Key, writeOf(empty)))).To(Succeed())
-		})
+		DescribeTable(
+			"Should skip a write with no bindings of a message with no fields",
+			func(ctx SpecContext, m icd.Message) {
+				Expect(check(ctx, writeAt(0, given.Key, writeOf(m)))).To(Succeed())
+			},
+			Entry("JSON", empty),
+			Entry("binary", binary),
+			Entry("text", blank),
+		)
 
 		It("Should refuse a write with no bindings of a message with fields", func(
 			ctx SpecContext,
