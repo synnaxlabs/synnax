@@ -1235,9 +1235,8 @@ var _ = Describe("Construction validation", func() {
 	)
 	DescribeTable("Should not take the derivative of a series it cannot hold",
 		func(ctx SpecContext, input types.Param) {
-			Expect(
-				createWith(ctx, "derivative", input),
-			).To(MatchError(query.ErrNotFound))
+			Expect(createWith(ctx, "derivative", input)).Error().
+				To(MatchError(query.ErrNotFound))
 		},
 		Entry(
 			"string",
