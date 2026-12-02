@@ -7,21 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device } from "@synnaxlabs/client";
+import { sift } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access } from "@synnaxlabs/pluto";
 
-import { useConnectModal } from "@/feature/sift/device/useConnectModal";
+import { useConnectModal } from "@/feature/sift/environment/Connect";
 import { Command } from "@/platform/command";
 
-const useVisible = () => Access.useCreateGranted(device.TYPE_RESOURCE_ID);
-
-const ConnectCommand = Command.create({
+/** Opens the connect modal of a typed Sift environment. */
+export const CONNECT_COMMAND = Command.create({
   key: "sift_connect",
   name: "Connect Sift",
   icon: <Icon.Logo.Sift />,
   useOnSelect: useConnectModal,
-  useVisible,
+  useVisible: () => Access.useCreateGranted(sift.environment.TYPE_RESOURCE_ID),
 });
-
-export const COMMANDS = [ConnectCommand];
