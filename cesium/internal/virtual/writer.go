@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/resource"
 	"github.com/synnaxlabs/x/config"
 	xcontrol "github.com/synnaxlabs/x/control"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -143,7 +144,7 @@ func (w *Writer) Write(series telem.Series) (telem.Alignment, error) {
 		// copy the alignment here because we want to return the alignment of the
 		// FIRST sample, not the last.
 		a = e.loadAlignment()
-		e.storeAlignment(a.AddSamples(uint32(series.Len())))
+		e.storeAlignment(a.AddSamples(xmath.MustNarrow[uint32](series.Len())))
 		return nil
 	}); err != nil {
 		return 0, w.wrapError(err)

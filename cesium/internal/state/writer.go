@@ -18,6 +18,7 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -444,7 +445,7 @@ func (w *Writer) NewAlignment() (uint32, error) {
 	if err := w.call(r); err != nil {
 		return 0, err
 	}
-	return uint32(r.number), nil
+	return xmath.MustNarrow[uint32](r.number), nil
 }
 
 type commitRequest struct {

@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/virtual"
 	xcontrol "github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -145,7 +146,7 @@ func (w *idxWriter) resolveAlignment() (telem.Alignment, error) {
 		w.anchor = anchor
 		w.anchorSet = true
 	}
-	return w.anchor.AddSamples(uint32(w.sampleCount)), nil
+	return w.anchor.AddSamples(xmath.MustNarrow[uint32](w.sampleCount)), nil
 }
 
 // indexWrite is what writing the index series of a frame establishes for the data

@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/resource"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -520,7 +521,10 @@ func (i *Iterator) groupCeil(start, end int64) int64 {
 	size := int64(i.groupSize)
 	for _, seg := range i.segments {
 		if segEnd := start + seg.Len; end < segEnd {
-			pos := int64(seg.Alignment.AddSamples(uint32(end - start)).SampleIndex())
+			pos := int64(
+				seg.Alignment.AddSamples(xmath.MustNarrow[uint32](end - start)).
+					SampleIndex(),
+			)
 			if rem := pos % size; rem != 0 {
 				return min(end+size-rem, segEnd)
 			}
@@ -537,7 +541,10 @@ func (i *Iterator) groupFloor(first, start int64) int64 {
 	size := int64(i.groupSize)
 	for _, seg := range i.segments {
 		if start < first+seg.Len {
-			pos := int64(seg.Alignment.AddSamples(uint32(start - first)).SampleIndex())
+			pos := int64(
+				seg.Alignment.AddSamples(xmath.MustNarrow[uint32](start - first)).
+					SampleIndex(),
+			)
 			return max(start-pos%size, first)
 		}
 		first += seg.Len
@@ -664,8 +671,11 @@ func (i *Iterator) loadSegments(ctx context.Context, start, end int64) (err erro
 		// An index channel timestamps itself, so the domain it reads is its segment.
 		i.segments = append(i.segments[:0], index.Segment{
 			TimeRange: i.internal.TimeRange(),
-			Alignment: telem.NewAlignment(i.internal.Position(), uint32(start)),
-			Len:       end - start,
+			Alignment: telem.NewAlignment(
+				i.internal.Position(),
+				xmath.MustNarrow[uint32](start),
+			),
+			Len: end - start,
 		})
 		return nil
 	}
@@ -917,7 +927,7 @@ func (i *Iterator) groupStart(
 		return 0, err
 	}
 	for _, seg := range slices.Backward(i.segments) {
-		upper := seg.Alignment.AddSamples(uint32(seg.Len))
+		upper := seg.Alignment.AddSamples(xmath.MustNarrow[uint32](seg.Len))
 		if span := i.backwardGroupSpan(upper, points); span < seg.Len {
 			return end - span, nil
 		}
@@ -951,7 +961,7 @@ func (i *Iterator) cutGroupStart(ctx context.Context, first, end int64) (int64, 
 		return end, err
 	}
 	seg := i.segments[len(i.segments)-1]
-	last := seg.Alignment.AddSamples(uint32(seg.Len - 1))
+	last := seg.Alignment.AddSamples(xmath.MustNarrow[uint32](seg.Len - 1))
 	if telem.GroupStart(last, i.groupSize) != i.head.Start() {
 		return end, nil
 	}
@@ -1042,7 +1052,9 @@ func (i *Iterator) readReduced(
 		}
 		raw := series
 		raw.Data = b[:density.Size(avail)]
-		raw.Alignment = series.Alignment.AddSamples(uint32(res.srcLen))
+		raw.Alignment = series.Alignment.AddSamples(
+			xmath.MustNarrow[uint32](res.srcLen),
+		)
 		res.extend(raw.ReduceCut(i.aggregation, i.groupSize))
 		res.srcLen += avail
 		if avail < n {
@@ -1118,7 +1130,10 @@ func (i *Iterator) readDecimated(
 	if (lead+srcLen)%groupSize > 0 && series.Len() > 0 {
 		// The last sample kept is the first sample of the cut last group.
 		at := max(
-			telem.GroupStart(first.AddSamples(uint32(srcLen-1)), i.groupSize),
+			telem.GroupStart(
+				first.AddSamples(xmath.MustNarrow[uint32](srcLen-1)),
+				i.groupSize,
+			),
 			first,
 		)
 		density := int(series.DataType.Density())

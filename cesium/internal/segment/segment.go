@@ -19,6 +19,7 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -65,7 +66,14 @@ type Config struct {
 }
 
 func (c Config) place(offset int64) place.Place {
-	return place.Segment(c.DB, c.ID, uint64(offset), version, c.DataType, c.Clock)
+	return place.Segment(
+		c.DB,
+		c.ID,
+		xmath.MustNarrow[uint64](offset),
+		version,
+		c.DataType,
+		c.Clock,
+	)
 }
 
 func (c Config) trailer() int64 {
@@ -193,7 +201,7 @@ func (w *Writer) countStarts(p []byte, next, i, n int) int {
 	inBlock := int(w.at.length % BlockSize)
 	for ; next < i+n; w.at.samples++ {
 		if w.at.blockOff == noStart {
-			w.at.blockOff = uint32(inBlock + next - i)
+			w.at.blockOff = xmath.MustNarrow[uint32](inBlock + next - i)
 		}
 		next += lengthSize + int(binary.LittleEndian.Uint32(p[next:]))
 	}
@@ -245,7 +253,7 @@ func wholeSamples(p []byte) error {
 // running checksum of the unfinished last block there.
 func (w *Writer) Commit() (length, tailCRC uint32) {
 	w.committed = w.at
-	return uint32(w.at.length), w.at.crc
+	return xmath.MustNarrow[uint32](w.at.length), w.at.crc
 }
 
 // PutBack puts the writer back to its last commit. Later writes overwrite the bytes

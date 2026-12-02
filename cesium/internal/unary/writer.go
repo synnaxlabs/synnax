@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/x/config"
 	xcontrol "github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -373,7 +374,7 @@ func (w *Writer) write(
 			if *w.cfg.Persist {
 				a = telem.NewAlignment(
 					dw.loadAlignment().DomainIndex(),
-					uint32(dw.tracker.count(dw.Writer)),
+					xmath.MustNarrow[uint32](dw.tracker.count(dw.Writer)),
 				)
 			} else {
 				a = dw.loadAlignment()
@@ -382,9 +383,9 @@ func (w *Writer) write(
 		// Publish where the next write lands before this one is on disk, so a channel
 		// resolving its alignment against this one reserves the slot after this write
 		// instead of colliding with it.
-		dw.storeAlignment(a.AddSamples(uint32(series.Len())))
+		dw.storeAlignment(a.AddSamples(xmath.MustNarrow[uint32](series.Len())))
 		if *w.cfg.Persist {
-			baseOffset := uint32(dw.tracker.domainBytes)
+			baseOffset := xmath.MustNarrow[uint32](dw.tracker.domainBytes)
 			dw.tracker.record(series.Data, baseOffset)
 			if _, err := dw.Write(series.Data); err != nil {
 				return err
