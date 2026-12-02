@@ -60,7 +60,8 @@ var _ = Describe("Start", func() {
 	)
 
 	It("Should write the error that ends it as the first line of stderr", func() {
-		session, _ := launchCore("--session-idle-timeout", "-1s")
+		GinkgoT().Setenv("SYNNAX_SESSION_IDLE_TIMEOUT", "-1s")
+		session, _ := launchCore()
 		Eventually(session, 30*time.Second).Should(gexec.Exit())
 		Expect(session.ExitCode()).ToNot(BeZero())
 		first, _, _ := bytes.Cut(session.Err.Contents(), []byte("\n"))
