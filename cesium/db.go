@@ -40,16 +40,14 @@ type (
 var (
 	ErrDBClosed        = resource.NewClosedError("cesium.db")
 	ErrChannelNotFound = channel.ErrNotFound
-	// ErrHeld is wrapped by the refusal of a writer open, a commit, or a delete that
-	// reaches the time range of another writer. The refusal is a HeldError.
-	ErrHeld = claim.ErrHeld
 	// ErrOpen is wrapped by the refusal to close or delete a channel that a writer or
 	// iterator holds.
 	ErrOpen = resource.ErrOpen
 )
 
-// HeldError is a refusal that matches ErrHeld. It carries the time range of the writers
-// that hold the refused time range, and the WriterConfig.Holder of each.
+// HeldError is the refusal of a writer open, a commit, or a delete that reaches the
+// time range of another writer. It carries the time range of the writers that hold the
+// refused time range, and the WriterConfig.Holder of each.
 type HeldError = claim.HeldError
 
 // Metrics contains statistics about the Cesium database.
