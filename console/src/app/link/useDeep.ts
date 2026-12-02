@@ -11,6 +11,7 @@ import { Arc } from "@/feature/arc";
 import { Channel } from "@/feature/channel";
 import { Core } from "@/feature/core";
 import { Device } from "@/feature/device";
+import { EtherCAT } from "@/feature/ethercat";
 import { ICD } from "@/feature/icd";
 import { LabJack } from "@/feature/labjack";
 import { LinePlot } from "@/feature/lineplot";
@@ -25,8 +26,12 @@ import { Task } from "@/feature/task";
 import { FLAGS } from "@/flags";
 import { Session } from "@/session";
 
-const useTypedNIDeviceLinks = () => ({ ni_device: NI.Device.useLink() });
+const useTypedEtherCATLinks = () => ({ ethercat_slave: EtherCAT.Slave.useLink() });
 const useNoLinks = () => ({});
+const useEtherCATLinks = FLAGS.typedEtherCATDevices
+  ? useTypedEtherCATLinks
+  : useNoLinks;
+const useTypedNIDeviceLinks = () => ({ ni_device: NI.Device.useLink() });
 const useNIDeviceLinks = FLAGS.typedNIDevices ? useTypedNIDeviceLinks : useNoLinks;
 const useTypedLabJackDeviceLinks = () => ({ labjack_device: LabJack.Device.useLink() });
 const useLabJackDeviceLinks = FLAGS.typedLabJackDevices
@@ -39,6 +44,7 @@ const useLinks = (): void => {
     arc: Arc.useLink(),
     channel: Channel.useLink(),
     device: Device.useLink(),
+    ...useEtherCATLinks(),
     icd: ICD.useLink(),
     ...useLabJackDeviceLinks(),
     lineplot: LinePlot.useLink(),

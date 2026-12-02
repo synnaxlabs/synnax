@@ -30,6 +30,10 @@ import { FLAGS } from "@/flags";
 import { CSS } from "@/platform/css";
 import { Session } from "@/session";
 
+const useListenForEtherCATSlaves = FLAGS.typedEtherCATDevices
+  ? EtherCAT.Slave.useListenForChanges
+  : () => {};
+
 const useListenForLabJackDevices = FLAGS.typedLabJackDevices
   ? LabJack.Device.useListenForChanges
   : () => {};
@@ -40,6 +44,7 @@ const useListenForNIDevices = FLAGS.typedNIDevices
 
 const SideEffect = (): null => {
   Device.useListenForChanges();
+  useListenForEtherCATSlaves();
   useListenForNIDevices();
   useListenForLabJackDevices();
   EtherCAT.Device.useListenForReplacements();
