@@ -39,7 +39,7 @@ from pathlib import Path
 from typing import Any
 
 # Of 999 merge groups from 2026-11-18 to 2026-12-02, the slowest got its first Actions
-# check suite 12 minutes after its first check suite. The queue waits 90 minutes.
+# check suite 12 minutes after its first check suite. The queue waits 120 minutes.
 STALL = timedelta(minutes=20)
 ADD_ATTEMPTS = 3
 ADD_DELAY = 10
