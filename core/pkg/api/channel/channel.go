@@ -31,8 +31,14 @@ import (
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 )
+
+// ImpliedTables returns the tables of the records that the channel service writes only
+// as part of a channel delete: its pending drops. Pass them as
+// bind.ServiceConfig.Implied.
+func ImpliedTables() []string { return []string{types.Name[channel.PendingDrop]()} }
 
 // ServiceConfig is the configuration for the channel API service.
 type ServiceConfig struct {
