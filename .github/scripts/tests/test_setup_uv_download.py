@@ -100,7 +100,9 @@ def harness(tmp_path: Path) -> Harness:
 
 
 class TestDownload:
-    def test_installs_uv_from_the_mirror(self, harness: Harness) -> None:
+    """download.sh puts uv in the tool cache from the first host that serves it."""
+
+    def test_should_install_uv_from_the_mirror(self, harness: Harness) -> None:
         harness.serve(MIRROR)
         result = harness.run()
         assert result.returncode == 0, result.stderr
@@ -110,26 +112,28 @@ class TestDownload:
         assert harness.output.read_text() == f"version={VERSION}\n"
         assert all(r.startswith(f"https://{MIRROR}/") for r in harness.requests())
 
-    def test_falls_back_to_github_when_the_mirror_fails(self, harness: Harness) -> None:
+    def test_should_fall_back_to_github_when_the_mirror_fails(
+        self, harness: Harness
+    ) -> None:
         harness.serve(GITHUB)
         result = harness.run()
         assert result.returncode == 0, result.stderr
         assert (harness.dir / "uv").exists()
         assert harness.requests()[-1] == f"https://{GITHUB}/{FILE}.sha256"
 
-    def test_fails_when_every_host_fails(self, harness: Harness) -> None:
+    def test_should_fail_when_every_host_fails(self, harness: Harness) -> None:
         result = harness.run()
         assert result.returncode != 0
         assert "Failed to download" in result.stdout
         assert not harness.dir.with_name("x86_64.complete").exists()
 
-    def test_fails_on_a_checksum_mismatch(self, harness: Harness) -> None:
+    def test_should_fail_on_a_checksum_mismatch(self, harness: Harness) -> None:
         harness.serve(MIRROR, checksum="0" * 64)
         result = harness.run()
         assert result.returncode != 0
         assert not harness.dir.with_name("x86_64.complete").exists()
 
-    def test_skips_the_download_when_uv_is_cached(self, harness: Harness) -> None:
+    def test_should_skip_the_download_when_uv_is_cached(self, harness: Harness) -> None:
         harness.dir.mkdir(parents=True)
         harness.dir.with_name("x86_64.complete").touch()
         result = harness.run()
