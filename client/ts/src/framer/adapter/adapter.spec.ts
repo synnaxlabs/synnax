@@ -17,7 +17,11 @@ import { createTestClient } from "@/testutil";
 
 const client = createTestClient();
 const retrieveChannels: ChannelRetriever = async (lookups) =>
-  (await client.channels.lookUp(lookups, { includePath: true })).map((ch) => ({
+  (
+    await client.channels.lookUp(lookups, {
+      includePath: lookups.some((l) => typeof l === "string"),
+    })
+  ).map((ch) => ({
     ...ch.payload,
     path: ch.path,
   }));

@@ -682,8 +682,7 @@ export class Client extends query.Retriever<
    * reads each string: one with no '.' is the channel of that name at the top level,
    * and one that holds only digits is a key.
    * @param lookups - The keys and the paths of the channels.
-   * @param options.includePath - Asks the Core for the path of each channel when
-   * lookups holds a path. Keys alone return channels with no path.
+   * @param options.includePath - Asks for the path of each channel.
    * @returns One channel for each lookup, at its index.
    * @throws {NotFoundError} if a lookup finds no channel. For a path, the error names
    * the paths of the channels of its name that the caller can see.
@@ -697,7 +696,10 @@ export class Client extends query.Retriever<
     if (lookups.length === 0) return [];
     const keys = lookups.filter((l): l is Key => typeof l === "number");
     if (keys.length === lookups.length) {
-      const byKey = new Map((await this.retrieve(keys)).map((ch) => [ch.key, ch]));
+      const retrieved = await this.retrieve(
+        includePath ? { where: { key: { in: keys } }, includePath } : keys,
+      );
+      const byKey = new Map(retrieved.map((ch) => [ch.key, ch]));
       const found: Channel[] = [];
       const missing: Key[] = [];
       for (const k of keys) {

@@ -906,6 +906,12 @@ describe("cached reads", () => {
       ).toHaveLength(0);
     });
 
+    it("should return the path of a channel looked up by key alone when asked", async () => {
+      const { ch, path } = await createInFolder();
+      const [found] = await client.channels.lookUp([ch.key], { includePath: true });
+      expect(found.path).toEqual(path);
+    });
+
     it("should fail a lookup of keys alone that finds no channel", async () => {
       const ch = await createVirtual();
       await client.channels.delete(ch.key);

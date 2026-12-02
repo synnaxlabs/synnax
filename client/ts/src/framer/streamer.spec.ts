@@ -44,7 +44,10 @@ import {
   newIndexedPair,
   newVirtualBoolChannel,
   newVirtualChannel,
+  requestsTo,
   secondsLinspace,
+  spyOnSend,
+  waitForStreamLive,
 } from "@/testutil";
 
 const quiet = (): void => {};
@@ -123,6 +126,16 @@ describe("Streamer", () => {
       const fr = await streamMixed([a.name, String(b.key)], a, b);
       expect(Array.from(fr.get(a.name))).toEqual([1]);
       expect(Array.from(fr.get(path))).toEqual([2]);
+    });
+
+    test("should open on cached keys with no channel retrieve", async () => {
+      const ch = await newVirtualChannel(client);
+      const local = createTestClient();
+      await waitForStreamLive(local.connection);
+      await local.channels.retrieve([ch.key]);
+      const send = spyOnSend(local);
+      await using _ = await local.openStreamer([ch.key]);
+      expect(requestsTo(send, "/channel/retrieve")).toHaveLength(0);
     });
 
     describe("dispose", () => {
