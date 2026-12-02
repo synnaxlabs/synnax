@@ -28,11 +28,12 @@ _COMMANDS = 200
 # The first commands are slow while the Core opens its relays to the Drivers.
 _WARMUP = 10
 _TIMEOUT_S = 5
-# TODO: set from the station.
-_MAX_MEDIAN_MS = 100
-_MAX_P99_MS = 200
-_MAX_SPREAD_MEDIAN_MS = 100
-_MAX_SPREAD_P99_MS = 200
+# About twice the worst of five runs on the station. The CX was the slowest Driver, at
+# 11.4 ms median and 15.2 ms p99. The spread was 7.9 ms median and 13.1 ms p99.
+_MAX_MEDIAN_MS = 25
+_MAX_P99_MS = 35
+_MAX_SPREAD_MEDIAN_MS = 20
+_MAX_SPREAD_P99_MS = 30
 
 
 @dataclass(frozen=True)

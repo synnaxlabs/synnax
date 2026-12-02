@@ -79,12 +79,13 @@ class CXArcLoopOnServer2(CXArcLoop):
 
 class CXArcLoopMove(CXArcLoopOnServer2):
     """Moves the Arc of the CX loop from the Driver of server-2 to the embedded Driver
-    of the Core while the loop runs. Fails when the loop stops for longer than
-    max_move_gap."""
+    of the Core while the loop runs, then stops the Driver of server-2. Fails when the
+    loop stops for longer than max_move_gap."""
 
     arc_name_prefix = "CXArcLoopMove"
-    # TODO: twice the worst gap on the station.
-    max_move_gap = 5 * sy.TimeSpan.SECOND
+    # Twice max_round_trip. The worst gap on the station was 16 ms, one round trip,
+    # since the Core's Driver starts its copy as server-2 releases its own.
+    max_move_gap = 100 * sy.TimeSpan.MILLISECOND
     _move_start: int
     _move_end: int
 
@@ -118,6 +119,9 @@ class CXArcLoopMove(CXArcLoopOnServer2):
         )
         assert tsk is not None
         self.start_arc_task(tsk)
+        # A start also reaches an Arc that did not move, so only a loop that runs with
+        # server-2 down shows the Core's Driver runs it.
+        self._server2.stop()
         self._move_end = int(sy.TimeStamp.now())
 
 
