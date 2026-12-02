@@ -9,17 +9,20 @@
 
 #pragma once
 
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <functional>
 #include <iostream>
+#include <limits>
 #include <locale>
 #include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <type_traits>
 #include <typeindex>
 #include <unordered_map>
@@ -790,11 +793,38 @@ inline const TimeSpan MINUTE = SECOND * 60;
 inline const TimeSpan HOUR = MINUTE * 60;
 /// @brief a single day.
 inline const TimeSpan DAY = HOUR * 24;
+namespace details {
+/// @returns text as a number of unit, or nullopt when text is not a number or the span
+/// does not fit in an int64.
+inline std::optional<TimeSpan>
+number_span(const std::string &text, const TimeSpan &unit) {
+    std::int64_t whole = 0;
+    const auto *end = text.data() + text.size();
+    if (const auto [ptr, ec] = std::from_chars(text.data(), end, whole);
+        ec == std::errc{} && ptr == end) {
+        constexpr auto MAX = std::numeric_limits<std::int64_t>::max();
+        constexpr auto MIN = std::numeric_limits<std::int64_t>::min();
+        if (whole > MAX / unit.nanoseconds() || whole < MIN / unit.nanoseconds())
+            return std::nullopt;
+        return TimeSpan(whole * unit.nanoseconds());
+    }
+    std::istringstream in(text);
+    in.imbue(std::locale::classic());
+    double number = 0;
+    if (!(in >> number) || !(in >> std::ws).eof()) return std::nullopt;
+    const double ns = number * static_cast<double>(unit.nanoseconds());
+    // 2^63, the first double past the int64 range.
+    constexpr double LIMIT = 9223372036854775808.0;
+    if (!std::isfinite(ns) || ns >= LIMIT || ns < -LIMIT) return std::nullopt;
+    return TimeSpan(static_cast<std::int64_t>(ns));
+}
+}
+
 /// @brief reads a duration setting from a JSON, environment, or argument parser. The
 /// setting holds text that TimeSpan::parse reads, such as "1h 30m", or a number of
 /// number_unit.
-/// @returns default_value when the setting is unset. On a bad value, it binds a field
-/// error to p and returns default_value.
+/// @returns default_value when the setting is unset. On a bad or out of range value, it
+/// binds a field error to p and returns default_value.
 template<typename Parser>
 TimeSpan span_field(
     Parser &p,
@@ -806,23 +836,22 @@ TimeSpan span_field(
     if constexpr (std::is_same_v<Parser, x::json::Parser>) {
         const auto value = p.template field<std::optional<x::json::json>>(name);
         if (!value) return default_value;
-        if (value->is_number()) return number_unit * value->template get<double>();
-        if (!value->is_string()) {
+        if (value->is_number())
+            text = value->dump();
+        else if (value->is_string())
+            text = value->template get<std::string>();
+        else {
             p.field_err(name, "expected a duration such as \"1h 30m\" or a number");
             return default_value;
         }
-        text = value->template get<std::string>();
     } else {
         const auto value = p.field(name, std::optional<std::string>());
         if (!value) return default_value;
         text = *value;
     }
+    if (const auto number = details::number_span(text, number_unit)) return *number;
     const auto [span, err] = TimeSpan::parse(text);
     if (!err) return span;
-    std::istringstream number_in(text);
-    number_in.imbue(std::locale::classic());
-    if (double number = 0; number_in >> number && (number_in >> std::ws).eof())
-        return number_unit * number;
     p.field_err(name, err);
     return default_value;
 }

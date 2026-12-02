@@ -646,6 +646,27 @@ TEST(SpanFieldTests, testJSON) {
     ASSERT_NIL(p.error());
 }
 
+/// @brief it should read an integer number of nanoseconds exactly.
+TEST(SpanFieldTests, testJSONExactNanoseconds) {
+    const auto max = std::numeric_limits<std::int64_t>::max();
+    json::Parser p(json::json{{"max", max}});
+    ASSERT_EQ(span_field(p, "max", SECOND, NANOSECOND), TimeSpan::max());
+    ASSERT_NIL(p.error());
+}
+
+/// @brief it should bind a field error to a number whose span overflows.
+TEST(SpanFieldTests, testJSONOverflow) {
+    json::Parser p(
+        json::json{
+            {"whole", std::numeric_limits<std::int64_t>::max()},
+            {"fraction", 1e300},
+        }
+    );
+    ASSERT_EQ(span_field(p, "whole", SECOND, SECOND), SECOND);
+    ASSERT_EQ(span_field(p, "fraction", SECOND, SECOND), SECOND);
+    ASSERT_OCCURRED_AS(p.error(), errors::VALIDATION);
+}
+
 /// @brief it should bind a field error to a JSON duration that is not text or a
 /// number.
 TEST(SpanFieldTests, testJSONInvalid) {
