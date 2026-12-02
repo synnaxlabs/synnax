@@ -158,9 +158,9 @@ func Open(configs ...Config) (*DB, error) {
 		return nil, errors.Combine(err, idxPst.Close())
 	}
 	idx.mu.pointers = wholePointers(pointers)
-	// The file holds every pointer that the index keeps, so a write that only appends
-	// stays in place. A file that held a dropped pointer holds more pointers than the
-	// index, so the first write replaces it.
+	// The file holds every kept pointer, so an append stays in place when Open dropped
+	// none. After a drop, inPlace still counts the pointers of the file, so a write
+	// replaces the file unless it rewrites only the file's last pointer.
 	idx.persistHead = len(idx.mu.pointers)
 	if dropped := len(pointers) - len(idx.mu.pointers); dropped > 0 {
 		cfg.L.Warn(

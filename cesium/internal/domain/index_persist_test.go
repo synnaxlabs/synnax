@@ -946,6 +946,30 @@ var _ = Describe("Index replace", func() {
 		})
 	})
 	It(
+		"Should open the file again for a write in place after a failed open of it",
+		func(ctx SpecContext) {
+			db := open()
+			write(ctx, db, 10*telem.SecondTS)
+			write(ctx, db, 20*telem.SecondTS)
+			hooked.failOpens.Store(1)
+			_, err := db.Delete(
+				ctx,
+				(20 * telem.SecondTS).SpanRange(telem.Second),
+				fixedOffsetAndTimeStamp(0, 20*telem.SecondTS),
+				fixedOffsetAndTimeStamp(0, 21*telem.SecondTS),
+			)
+			Expect(err).To(MatchError(ErrFault))
+			write(ctx, db, 30*telem.SecondTS)
+			Expect(hooked.replaces.Load()).To(BeEquivalentTo(1))
+			Expect(db.Close()).To(Succeed())
+			db = DeferClose(open())
+			Expect(starts(ctx, db)).To(Equal([]telem.TimeStamp{
+				10 * telem.SecondTS,
+				30 * telem.SecondTS,
+			}))
+		},
+	)
+	It(
 		"Should replace the file for a write before its last pointer",
 		func(ctx SpecContext) {
 			db := open()
