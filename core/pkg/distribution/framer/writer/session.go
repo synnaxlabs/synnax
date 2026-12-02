@@ -28,13 +28,11 @@ import (
 
 // session runs the Cesium writer of a writer's stored channels behind the writer's
 // request and response streams. It also gates and relays the writer's leased virtual
-// channels, so that each command makes one control update. The first error ends the
-// work of the session: every later request gets it as authorized. A refusal for no
-// control is not an error. A refused write makes the next commit unauthorized, and a
-// refused commit or end of domain is unauthorized.
+// channels, so that each command makes one control update. A refusal for no control is
+// not an error. A refused write makes the next commit unauthorized, and a refused
+// commit or end of domain is unauthorized.
 type session struct {
-	confluence.UnarySink[Request]
-	confluence.AbstractUnarySource[Response]
+	branch
 	w *cesium.Writer
 	// gates gate the writes of the session on its control of each channel.
 	gates    *gates
@@ -65,14 +63,9 @@ type session struct {
 	relayStopped <-chan struct{}
 	mode         Mode
 	group        uint32
-	// err is the first error of a command.
-	err     error
-	errSent bool
 	// writeRefused is true when a write was refused for no control since the last
 	// commit.
 	writeRefused bool
-	// synchronous is true when every write gets a response.
-	synchronous bool
 }
 
 func (s *Service) newSession(
@@ -99,7 +92,7 @@ func (s *Service) newSession(
 		lastSync:        s.cfg.Clock.Now(),
 		mode:            cfg.Mode,
 		group:           cfg.ControlSubject.Group,
-		synchronous:     *cfg.Sync,
+		sync:            *cfg.Sync,
 	}
 }
 
@@ -110,29 +103,8 @@ func (s *session) Flow(sCtx signal.Context, opts ...confluence.Option) {
 	sCtx.Go(func(ctx context.Context) (err error) {
 		// A panic in run that the caller recovers still closes the writer.
 		defer func() { err = s.close(err) }()
-		return s.run(ctx)
+		return s.run(ctx, s.exec)
 	}, o.Signal...)
-}
-
-// run serves requests until the inlet closes or ctx ends.
-func (s *session) run(ctx context.Context) error {
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case req, ok := <-s.In.Outlet():
-			if !ok {
-				return nil
-			}
-			end, authorized, err := s.exec(ctx, req)
-			if s.err == nil {
-				s.err = err
-			}
-			if err = s.respond(ctx, req, end, authorized, err); err != nil {
-				return err
-			}
-		}
-	}
 }
 
 // close releases the control of the session and its hold on the leased virtual
@@ -155,9 +127,6 @@ func (s *session) exec(
 	ctx context.Context,
 	req Request,
 ) (end telem.TimeStamp, authorized bool, err error) {
-	if s.err != nil {
-		return 0, true, s.err
-	}
 	switch req.Command {
 	case CommandWrite:
 		authorized, err = s.write(ctx, req.Frame)
@@ -310,29 +279,5 @@ func (s *session) relay(
 	return sendWrite(ctx, s.writes, s.relayStopped, relay.Response{
 		Frame: fr,
 		Group: s.group,
-	})
-}
-
-// respond sends the response to req. A write gets a response only when the writer is
-// sync, or with its first error.
-func (s *session) respond(
-	ctx context.Context,
-	req Request,
-	end telem.TimeStamp,
-	authorized bool,
-	err error,
-) error {
-	if req.Command == CommandWrite && !s.synchronous && (err == nil || s.errSent) {
-		return nil
-	}
-	if err != nil {
-		s.errSent = true
-	}
-	return signal.SendUnderContext(ctx, s.Out.Inlet(), Response{
-		Command:    req.Command,
-		SeqNum:     req.SeqNum,
-		End:        end,
-		Authorized: authorized,
-		Err:        err,
 	})
 }

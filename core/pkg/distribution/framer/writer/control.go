@@ -174,6 +174,9 @@ func (cs *controls) openGates(
 	for _, ch := range channels {
 		byKey[channel.Key(ch.Key)] = ch
 	}
+	if cfg.Start.IsZero() {
+		cfg.Start = telem.Now()
+	}
 	persistOnly := cfg.Mode == ModePersistOnly
 	for i, key := range cfg.Keys {
 		ch, ok := byKey[key]
@@ -364,32 +367,18 @@ func (g *gates) release() []transfer {
 }
 
 // nameHolder names, in a cesium.HeldError refusal, the writer that holds the part of
-// the refused time range that the call reached, and that part. It names the holder that
-// controls the channel, or else the only holder, and otherwise "a writer". A refused
-// write or commit stays a validation error, and a refused delete wraps
-// control.ErrUnauthorized. It returns any other error unchanged.
+// the refused time range that the call reached, and that part. An open reaches the
+// nanosecond at its start when it persists only, and otherwise its start to the end of
+// time. It names the holder that controls the channel, or else the only holder, and
+// otherwise "a writer". A refused write or commit stays a validation error, and a
+// refused open or delete wraps control.ErrUnauthorized. It returns any other error
+// unchanged.
 func (cs *controls) nameHolder(err error) error {
 	held, ok := errors.AsType[cesium.HeldError](err)
 	if !ok {
 		return err
 	}
 	return cs.name(err, held, held.Reached)
-}
-
-// nameOpenHolder names, as nameHolder does, the holder in the refusal of an open of
-// cfg, and the part of the control range of the open that the holder holds. The range
-// is the nanosecond at the start of a persist only open, and otherwise the start to the
-// end of time. A Cesium claim of an open reaches only its start.
-func (cs *controls) nameOpenHolder(err error, cfg Config) error {
-	held, ok := errors.AsType[cesium.HeldError](err)
-	if !ok {
-		return err
-	}
-	open := cfg.Start.Range(telem.TimeStampMax)
-	if cfg.Mode == ModePersistOnly {
-		open = cfg.Start.SpanRange(telem.Nanosecond)
-	}
-	return cs.name(err, held, open.Intersection(held.TimeRange))
 }
 
 // name names the holder of held, the refusal in err, as the holder of tr.

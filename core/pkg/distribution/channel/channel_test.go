@@ -151,6 +151,24 @@ var _ = Describe("Channel", func() {
 			Expect(c.String()).To(Equal("<5>"))
 		})
 	})
+	DescribeTable(
+		"LeasedVirtual",
+		func(c channel.Channel, expected bool) {
+			Expect(c.LeasedVirtual()).To(Equal(expected))
+		},
+		Entry(
+			"a virtual channel that a node leases",
+			channel.Channel{Leaseholder: 1, LocalKey: 2, Virtual: true},
+			true,
+		),
+		Entry(
+			"a free virtual channel",
+			channel.Channel{Leaseholder: node.KeyFree, LocalKey: 2, Virtual: true},
+			false,
+		),
+		Entry("a stored channel", channel.Channel{Leaseholder: 1, LocalKey: 2}, false),
+	)
+
 	Describe("ToStorage", func() {
 		It("Should map each channel to its storage representation", func() {
 			c := channel.Channel{

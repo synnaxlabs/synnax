@@ -66,7 +66,7 @@ func (s *Service) newStorage(
 	// session's transfer or write waits on it.
 	w, err := s.cfg.TS.OpenWriter(ctx, cfg.toStorage())
 	if err != nil {
-		return nil, s.controls.nameOpenHolder(err, cfg)
+		return nil, s.controls.nameHolder(err)
 	}
 	g, transfers, err := s.controls.openGates(
 		gated,

@@ -383,10 +383,6 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 	if err != nil {
 		return nil, err
 	}
-	// The Cesium claim, the gates, and a refusal of the writer all start at cfg.Start.
-	if cfg.Start.IsZero() {
-		cfg.Start = telem.Now()
-	}
 
 	stored, virtual, records, err := s.resolve(ctx, cfg.Keys)
 	if err != nil {
