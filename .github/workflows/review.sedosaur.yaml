@@ -488,24 +488,38 @@ jobs:
           private-key: ${{ secrets.SEDOSAUR_APP_PRIVATE_KEY }}
           permission-pull-requests: write
 
+      # A replay posts nothing, so its reply goes only to the step summary.
       - name: Reply with the inputs of a restore
         if: steps.pr.outputs.refused != 'true' && steps.inputs.outputs.mixed == 'true'
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           PR: ${{ inputs.pr }}
+          REPLAY: ${{ inputs.replay }}
+          HEAD: ${{ inputs.head }}
+          BASE: ${{ inputs.base }}
+          POLICY: ${{ inputs.policy }}
         run: |
           w="gh workflow run review.sedosaur.yaml -f pr=$PR"
+          review="$w -f repeat=true"
+          text="To review the head again and write a new summary:"
+          if [ "$REPLAY" = true ]; then
+            review="$w -f replay=true"
+            text="To replay the review and post nothing:"
+          fi
+          [ -z "$HEAD" ] || review+=" -f head=$HEAD"
+          [ -z "$BASE" ] || review+=" -f base=$BASE"
+          [ "$REPLAY" != true ] || [ -z "$POLICY" ] || review+=" -f policy=$POLICY"
           body="A restore runs no review, so it cannot take \`repeat\`, \`replay\`,"
           body+=" \`head\`, \`base\`, or \`policy\`."
           body+=" This run did not restore the summary."
-          body+=$'\n\n'"To review the head again and write a new summary:"
-          body+=$'\n\n```sh\n'"$w -f repeat=true"$'\n```\n\n'
+          body+=$'\n\n'"$text"$'\n\n```sh\n'"$review"$'\n```\n\n'
           body+="To only put back the last summary:"
           body+=$'\n\n```sh\n'"$w -f restore=true"$'\n```'
+          echo "$body" >> "$GITHUB_STEP_SUMMARY"
+          [ "$REPLAY" != true ] || exit 0
           # A comment is not safe to send twice, so this write has no retry.
           gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body" \
             --silent
-          echo "$body" >> "$GITHUB_STEP_SUMMARY"
 
       # One step, so the body is read again just before the write.
       - name: Restore the summary
