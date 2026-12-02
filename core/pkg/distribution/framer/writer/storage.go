@@ -72,7 +72,7 @@ func (s *Service) newStorage(
 	w, err := s.cfg.TS.OpenWriter(ctx, cfg.toStorage())
 	if err != nil {
 		release()
-		return nil, s.controls.nameOpenHolder(err, cfg)
+		return nil, s.controls.nameHolder(err)
 	}
 	g, transfers, err := s.controls.openGates(
 		gated,
