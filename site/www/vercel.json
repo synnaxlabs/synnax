@@ -1,7 +1,7 @@
 {
   "installCommand": "npx --yes pnpm@12.21.0 install --frozen-lockfile",
   "buildCommand": "npx --yes pnpm@12.21.0 --dir ../.. build:www",
-  "ignoreCommand": "npx --yes pnpm@12.21.0 dlx turbo@2.11.13 query affected --packages @synnaxlabs/www --base \"${VERCEL_GIT_PREVIOUS_SHA:-HEAD^}\" --exit-code",
+  "ignoreCommand": "sh ../../scripts/vercel_ignore.sh @synnaxlabs/www",
   "git": {
     "deploymentEnabled": {
       "**": false,
