@@ -84,24 +84,20 @@ func parseKeys(args []string) ([]channel.Key, error) {
 }
 
 // run lists the data of dir that no channel names, or removes the data of keys, as a
-// Core of version vsn. A fault that storage survives fails a purge when it names a key
-// of keys, and goes to w otherwise. run writes no log.
+// Core of version vsn. A failed removal of the data of a key of keys fails a purge, and
+// every other fault that storage survives goes to w. run writes no log.
 func run(
 	ctx context.Context,
 	w io.Writer,
 	dir, vsn string,
 	keys []channel.Key,
 ) error {
-	if !version.IsDev(vsn) {
-		if err := checkVersion(dir, vsn); err != nil {
-			return err
-		}
-	}
 	var faults faultLog
 	layer, err := storage.OpenLayer(ctx, storage.LayerConfig{
-		Dirname:      dir,
-		Version:      vsn,
-		ErrorHandler: faults.add,
+		Dirname:        dir,
+		Version:        vsn,
+		UpdateDisabled: new(true),
+		ErrorHandler:   faults.add,
 	})
 	if err != nil {
 		return err
@@ -115,7 +111,8 @@ func run(
 		purged := set.New(keys...)
 		failed, other := lo.FilterReject(faults.all(), func(err error, _ int) bool {
 			chErr, ok := errors.AsType[cesium.ChannelError](err)
-			return ok && purged.Contains(channel.Key(chErr.Key))
+			return ok && purged.Contains(channel.Key(chErr.Key)) &&
+				errors.Is(err, cesium.ErrRemoveFailed)
 		})
 		if err = errors.Join(failed...); err != nil {
 			return errors.Join(report(w, other), err)
@@ -193,30 +190,6 @@ func (f *faultLog) all() []error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.errs)
-}
-
-// checkVersion refuses data that a Core other than vsn opened last, since only a start
-// of vsn makes the data what vsn reads.
-func checkVersion(dir, vsn string) error {
-	backups, err := storage.NewBackups(
-		storage.BackupsConfig{Dirname: dir},
-	)
-	if err != nil {
-		return err
-	}
-	state, err := backups.UpdateState(vsn)
-	if err != nil {
-		return err
-	}
-	if state != storage.UpdateCommitted {
-		return errors.Newf(
-			"Core %s did not open the data last. Start Core %s on the data, stop it, "+
-				"and run the purge again.",
-			vsn,
-			vsn,
-		)
-	}
-	return nil
 }
 
 // channels names keys as prose: "channel 12", "channels 12 and 13", or "channels 12,
