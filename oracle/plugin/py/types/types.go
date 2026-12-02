@@ -910,12 +910,11 @@ func inlineParentFields(
 	sd.Fields = make([]fieldData, 0, len(parentFields)+len(form.Fields))
 	addedFields := make(set.Set[string])
 	for _, pf := range parentFields {
-		field := pf
-		if childField, ok := childFieldsByName[pf.Name]; ok {
-			field = resolution.MergeOverrideField(pf, childField)
-		}
-		sd.addField(field, table, data, form.OmittedFields)
 		addedFields.Add(pf.Name)
+		if childField, ok := childFieldsByName[pf.Name]; ok {
+			pf = resolution.MergeOverrideField(pf, childField)
+		}
+		sd.addField(pf, table, data, form.OmittedFields)
 	}
 	for _, field := range form.Fields {
 		if !addedFields.Contains(field.Name) {

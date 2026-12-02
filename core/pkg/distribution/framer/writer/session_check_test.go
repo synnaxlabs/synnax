@@ -49,25 +49,21 @@ var _ = Describe("Session sync and errors", func() {
 			ctx,
 			cesium.Channel{
 				Key:      uint32(idxA),
-				Name:     "a_time",
 				IsIndex:  true,
 				DataType: telem.TimestampT,
 			},
 			cesium.Channel{
 				Key:      uint32(dataA),
-				Name:     "a",
 				Index:    uint32(idxA),
 				DataType: telem.Int64T,
 			},
 			cesium.Channel{
 				Key:      uint32(idxB),
-				Name:     "b_time",
 				IsIndex:  true,
 				DataType: telem.TimestampT,
 			},
 			cesium.Channel{
 				Key:      uint32(dataB),
-				Name:     "b",
 				Index:    uint32(idxB),
 				DataType: telem.Int64T,
 			},

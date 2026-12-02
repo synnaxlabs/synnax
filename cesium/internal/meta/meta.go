@@ -28,10 +28,10 @@ const File = "meta.json"
 var ErrIgnoreChannel = errors.New("channel should be ignored")
 
 // Open reads the metadata file for a database whose data is kept in fsys and is encoded
-// by the provided encoder. If the file does not exist, it will be created. If the file
-// does exist, it will be read and migrated to the current version in memory, and keeps
-// its stored version. The provided channel should have all fields required by the DB
-// correctly set.
+// by the provided encoder. If the file does not exist, it will be created and synced
+// with its directory. If the file does exist, it will be read and migrated to the
+// current version in memory, and keeps its stored version. The provided channel should
+// have all fields required by the DB correctly set.
 func Open(
 	ctx context.Context,
 	fsys fs.FS,
@@ -63,7 +63,7 @@ func Open(
 	if err != nil {
 		return channel.Channel{}, err
 	}
-	if err := fs.WriteFile(fsys, File, data); err != nil {
+	if err := fs.WriteFileSynced(fsys, File, data); err != nil {
 		return channel.Channel{}, err
 	}
 	return ch, nil

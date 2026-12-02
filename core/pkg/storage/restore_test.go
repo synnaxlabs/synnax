@@ -201,8 +201,8 @@ var _ = Describe("Restore", func() {
 			value, closer := MustSucceed2(l.KV.Get([]byte("key")))
 			Expect(string(value)).To(Equal("after"))
 			Expect(closer.Close()).To(Succeed())
-			Expect(MustSucceed(l.TS.RetrieveChannel(ctx, indexCh.Key)).Name).
-				To(Equal("time"))
+			Expect(MustSucceed(l.TS.RetrieveChannel(ctx, indexCh.Key)).IsIndex).
+				To(BeTrue())
 			Expect(l.Close(ctx)).To(Succeed())
 		},
 		Entry("key-value store", "kv"),

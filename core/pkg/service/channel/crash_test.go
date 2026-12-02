@@ -493,28 +493,14 @@ func orphans(locals ...distchannel.LocalKey) []string {
 	return out
 }
 
-// emptyMeta returns the violation of an open that found the meta file of each channel
-// with the local key empty, after cause.
-func emptyMeta(cause string, locals ...distchannel.LocalKey) []string {
-	out := make([]string, len(locals))
-	for i, local := range locals {
-		out[i] = fmt.Sprintf(
-			"R4: %s: error decoding meta in folder for channel %d: failed to decode "+
-				"channel.Channel: EOF",
-			cause,
-			cesium.ChannelKey(distchannel.NewKey(1, local)),
-		)
-	}
-	return out
-}
-
 // Each entry lists every violation that the harness finds in the channel services
 // today, under Strict, where no draw decides what a crash keeps. Cesium syncs no
 // removal and nothing sweeps, so a crash keeps the Cesium channel of each deleted
-// record. When Cesium makes its directory changes durable and syncs no file, a delete
-// that removes the Cesium data before its record delete is durable also takes the
-// samples of a record that stays, and a crash stops the open on a channel directory
-// with no meta file or with an empty one.
+// record. The Core creates a Cesium channel, which CreateChannel makes durable, before
+// it commits the record, so a crash between them also keeps a Cesium channel with no
+// record. When Cesium makes its directory changes durable, a delete that removes the
+// Cesium data before its record delete is durable also takes the samples of a record
+// that stays, and a crash stops the open on a channel directory with no meta file.
 var _ = DescribeTable("Crash harness on the channel services",
 	func(ctx SpecContext, dirsDurable bool, want []string) {
 		result, err := runOnCore(ctx, dirsDurable)
@@ -527,12 +513,11 @@ var _ = DescribeTable("Crash harness on the channel services",
 		}
 		Expect(found.Slice()).To(ConsistOf(want))
 	},
-	Entry("plain", false, orphans(3, 5, 7, 9)),
+	Entry("plain", false, orphans(3, 4, 5, 6, 7, 8, 9)),
 	Entry("with durable Cesium directories", true, slices.Concat(
-		emptyMeta("the engine did not recover", 1, 4, 6, 8),
-		emptyMeta("the engine did not recover after a crash in recovery", 1, 2),
+		orphans(1, 2, 3, 4, 5, 6, 7, 8, 9),
 		[]string{
-			"R4: the engine did not recover: data_type: required\nname: required\n" +
+			"R4: the engine did not recover: data_type: required\n" +
 				"index: non-indexed channel must have an index",
 			"R5: the audit failed: s1 kept its record and lost its samples",
 			"R5: the audit failed: s2 kept its record and lost its samples",
@@ -594,7 +579,6 @@ var _ = Describe("Crash adapter on the channel services", func() {
 			e = MustSucceed(openEngine(ctx, disk, true))
 			Expect(e.cesium.CreateChannel(ctx, cesium.Channel{
 				Key:      99,
-				Name:     "stray",
 				IsIndex:  true,
 				DataType: telem.TimestampT,
 			})).To(Succeed())
@@ -616,7 +600,6 @@ var _ = Describe("Crash adapter on the channel services", func() {
 	It("Should report a Cesium channel with no record", func(ctx SpecContext) {
 		Expect(e.cesium.CreateChannel(ctx, cesium.Channel{
 			Key:      99,
-			Name:     "stray",
 			IsIndex:  true,
 			DataType: telem.TimestampT,
 		})).To(Succeed())

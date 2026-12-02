@@ -78,6 +78,10 @@ and third-party error packages. Use `errors.New(msg)`, `errors.Newf(format, ...)
 `errors.Wrap(err, msg)`, `errors.Wrapf(err, format, ...)`. The `depguard` and
 `forbidigo` linters enforce it.
 
+`errors.Newf` makes only a `%w` argument a cause; `%v` or `%s` hides it from
+`errors.Is`. Use `%w` for a cause, or pass `err.Error()` for a message. The `wrapverb`
+linter enforces it.
+
 ### Rule 3: Sentinel errors for matchable conditions
 
 If callers (including tests) will branch on an error condition, represent it as an

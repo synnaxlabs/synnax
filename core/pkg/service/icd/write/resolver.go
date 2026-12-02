@@ -40,16 +40,22 @@ type Write struct {
 	Framed bool
 }
 
-// Targets returns the framed write of each of targets, at targets.i of a config.
+// Targets returns the framed write of each enabled target of targets, at targets.i of a
+// config.
 func Targets(targets []icd.WriteTarget) []Write {
-	return lo.Map(targets, func(t icd.WriteTarget, i int) Write {
-		return Write{
+	var writes []Write
+	for i, t := range targets {
+		if t.Disabled {
+			continue
+		}
+		writes = append(writes, Write{
 			Path:    []string{"targets", strconv.Itoa(i)},
 			ICD:     t.ICD,
 			Message: t.Message,
 			Framed:  true,
-		}
-	})
+		})
+	}
+	return writes
 }
 
 // Resolver checks and hashes writes against the ICDs and the channels that they name.

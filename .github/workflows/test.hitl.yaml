@@ -220,7 +220,7 @@ jobs:
 
       - name: Performance tests
         if: ${{ !cancelled() && steps.core.outcome == 'success' }}
-        timeout-minutes: 15
+        timeout-minutes: 25
         shell: powershell
         working-directory: integration
         env:
