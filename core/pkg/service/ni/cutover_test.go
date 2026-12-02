@@ -733,8 +733,11 @@ var _ = Describe("Cutover", func() {
 			Make:       "NI",
 			Properties: msgpack.EncodedJSON{"resource_name": "Dev1"},
 		})
-		moved := v2.DigitalWriteConfig{Key: uuid.New(), Device: "01BB4F2A"}
-		gone := v2.DigitalWriteConfig{Key: uuid.New(), Device: "MISSING1"}
+		channels := []v2.DOChannel{{Key: "do"}}
+		moved := v2.DigitalWriteConfig{Key: uuid.New(), Channels: channels}
+		moved.Device = "01BB4F2A"
+		gone := v2.DigitalWriteConfig{Key: uuid.New(), Channels: channels}
+		gone.Device = "MISSING1"
 		stored := MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[
 			uuid.UUID,
 			v2.DigitalWriteConfig,
@@ -744,10 +747,17 @@ var _ = Describe("Cutover", func() {
 			Exec(ctx, node.DB)).To(Succeed())
 		Expect(stored.Close()).To(Succeed())
 		svc := openNI(ctx)
-		Expect(MustSucceed(svc.DigitalWrite.Read(ctx, node.DB, moved.Key))["device"]).
+		channelOf := func(key uuid.UUID) map[string]any {
+			cfg := MustSucceed(svc.DigitalWrite.Read(ctx, node.DB, key))
+			chs, ok := cfg["channels"].([]any)
+			Expect(ok).To(BeTrue())
+			ch, ok := chs[0].(map[string]any)
+			Expect(ok).To(BeTrue())
+			return ch
+		}
+		Expect(channelOf(moved.Key)["device"]).
 			To(Equal(legacy.TypedKey("01BB4F2A").String()))
-		Expect(MustSucceed(svc.DigitalWrite.Read(ctx, node.DB, gone.Key))["device"]).
-			To(BeNil())
+		Expect(channelOf(gone.Key)["device"]).To(BeNil())
 	})
 
 	It("Should refuse to delete a moved device that a task config uses", func(
