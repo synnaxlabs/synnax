@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package v0
+package v1
 
 import (
 	"bytes"
@@ -16,6 +16,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/query"
@@ -60,24 +61,24 @@ func RenameReason(name string) Reason {
 	return ReasonRepeat
 }
 
-// Rename is a stored resource that the upgrade renamed.
-type Rename struct {
+// StagedRename is a stored resource that the upgrade renamed.
+type StagedRename struct {
 	// ID is the renamed resource.
-	ID ID
+	ID resource.ID
 	// From is the name that the resource held before the upgrade.
 	From string
 	// Reason is why the upgrade first renamed the resource.
 	Reason Reason
 }
 
-func renameKey(id ID) []byte { return []byte(renamePrefix + id.String()) }
+func renameKey(id resource.ID) []byte { return []byte(renamePrefix + id.String()) }
 
 // StageRename records that the upgrade renamed the resource id from the name from, for
 // reason. A later rename of id keeps the first from and reason.
 func StageRename(
 	ctx context.Context,
 	tx kv.ReadWriter,
-	id ID,
+	id resource.ID,
 	from string,
 	reason Reason,
 ) error {
@@ -94,7 +95,7 @@ func StageRename(
 
 // StagedRenames returns each rename that StageRename recorded, in the order of their
 // resource IDs.
-func StagedRenames(r kv.Reader) (renames []Rename, err error) {
+func StagedRenames(r kv.Reader) (renames []StagedRename, err error) {
 	iter, err := r.OpenIterator(kv.IterPrefix([]byte(renamePrefix)))
 	if err != nil {
 		return nil, err
@@ -110,8 +111,8 @@ func StagedRenames(r kv.Reader) (renames []Rename, err error) {
 		if len(value) == 0 {
 			return nil, errors.Newf("staged rename of %s has no reason", id)
 		}
-		renames = append(renames, Rename{
-			ID:     ID{Type: Type(typ), Key: key},
+		renames = append(renames, StagedRename{
+			ID:     resource.ID{Type: resource.Type(typ), Key: key},
 			From:   string(value[1:]),
 			Reason: Reason(value[0]),
 		})

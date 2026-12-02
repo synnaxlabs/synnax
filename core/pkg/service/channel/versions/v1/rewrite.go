@@ -838,8 +838,8 @@ func position(text string, offset int) (int, int) {
 }
 
 // StageKept stages each kept reference of res, in the graph function named function or
-// in no function when it is empty, as a text site of holder (resource.StageTextSite),
-// so the report of the upgrade names it.
+// in no function when it is empty, as a text site of holder (StageTextSite), so the
+// report of the upgrade names it.
 func StageKept(
 	ctx context.Context,
 	tx kv.ReadWriter,
@@ -851,7 +851,7 @@ func StageKept(
 		if !r.Kept {
 			continue
 		}
-		if err := resource.StageTextSite(ctx, tx, resource.TextSite{
+		if err := StageTextSite(ctx, tx, TextSite{
 			Holder:   holder,
 			Function: function,
 			Name:     r.Name,

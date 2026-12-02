@@ -60,7 +60,7 @@ var _ = Describe("NameRuleMigration", func() {
 	}
 	staged := func() map[string]string {
 		GinkgoHelper()
-		renames := MustSucceed(resource.StagedRenames(db))
+		renames := MustSucceed(v1.StagedRenames(db))
 		from := make(map[string]string, len(renames))
 		for _, r := range renames {
 			Expect(r.ID.Type).To(Equal(resource.TypeChannel))

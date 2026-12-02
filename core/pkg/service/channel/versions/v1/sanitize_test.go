@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package v0_test
+package v1_test
 
 import (
 	"math/rand/v2"
@@ -15,13 +15,13 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	v0 "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
+	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 )
 
 var _ = Describe("Names", func() {
 	DescribeTable("NeedsRename",
 		func(s string, expected bool) {
-			Expect(v0.NeedsRename(s)).To(Equal(expected))
+			Expect(v1.NeedsRename(s)).To(Equal(expected))
 		},
 		Entry("an identifier", "pt_01", false),
 		Entry("a dash and a space", "Stand A-01", false),
@@ -35,10 +35,10 @@ var _ = Describe("Names", func() {
 
 	DescribeTable("SanitizeName",
 		func(s, expected string) {
-			out := v0.SanitizeName(s)
+			out := v1.SanitizeName(s)
 			Expect(out).To(Equal(expected))
 			if out != "" {
-				Expect(v0.NeedsRename(out)).To(BeFalse())
+				Expect(v1.NeedsRename(out)).To(BeFalse())
 			}
 		},
 		Entry("a name that needs no rename", "Stand A-01", "Stand A-01"),
@@ -51,7 +51,7 @@ var _ = Describe("Names", func() {
 
 	DescribeTable("NormalizeName",
 		func(s, expected string) {
-			Expect(v0.NormalizeName(s)).To(Equal(expected))
+			Expect(v1.NormalizeName(s)).To(Equal(expected))
 		},
 		Entry("a decomposed name", "e\u0301", "\u00E9"),
 		Entry("a name in NFC", "\u00E9", "\u00E9"),
@@ -60,7 +60,7 @@ var _ = Describe("Names", func() {
 
 	DescribeTable("InNFC",
 		func(s string, expected bool) {
-			Expect(v0.InNFC(s)).To(Equal(expected))
+			Expect(v1.InNFC(s)).To(Equal(expected))
 		},
 		Entry("an ASCII name", "pt_01", true),
 		Entry("a composed name", "\u00E9", true),
@@ -79,12 +79,12 @@ var _ = Describe("Names", func() {
 				if rng.IntN(10) == 0 {
 					b.WriteByte(0xff)
 				}
-				out := v0.SanitizeName(b.String())
+				out := v1.SanitizeName(b.String())
 				if out == "" {
 					continue
 				}
-				Expect(v0.NeedsRename(out)).To(BeFalse(), "%q", b.String())
-				Expect(v0.SanitizeName(out)).To(Equal(out), "%q", b.String())
+				Expect(v1.NeedsRename(out)).To(BeFalse(), "%q", b.String())
+				Expect(v1.SanitizeName(out)).To(Equal(out), "%q", b.String())
 			}
 		})
 })

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package v0
+package v1
 
 import (
 	"bytes"
@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
 )
@@ -28,7 +29,7 @@ const textSitePrefix = "sy_v63_staged_text_site/"
 type TextSite struct {
 	// Holder is the resource whose text holds the reference: a calculated channel or an
 	// Arc.
-	Holder ID `json:"holder"`
+	Holder resource.ID `json:"holder"`
 	// Function is the key of the graph function whose body holds the reference, or
 	// empty when the text is not the body of a graph function.
 	Function string `json:"function,omitempty"`
