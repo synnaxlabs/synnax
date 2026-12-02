@@ -7,8 +7,10 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-"""Arc programs that close a loop through the EtherCAT bus that the Driver of the
-CX5140 runs."""
+"""Arc programs that close a loop through the EtherCAT bus that the Driver of the CX5140
+runs."""
+
+import numpy as np
 
 import synnax as sy
 from tests.driver.task import DriverTask, create_channel, create_index
@@ -57,8 +59,8 @@ class CXArcLoopOnCore(CXArcLoop):
 
 
 class CXArcLoopOnServer2(CXArcLoop):
-    """Runs the Arc of the CX loop on the Driver of server-2, so each round trip
-    crosses the Drivers of two machines."""
+    """Runs the Arc of the CX loop on the Driver of server-2, so each round trip crosses
+    the Drivers of two machines."""
 
     arc_name_prefix = "CXArcLoopOnServer2"
     _server2: Server2
@@ -88,23 +90,23 @@ class CXArcLoopMove(CXArcLoopOnServer2):
 
     def verify_sequence_execution(self) -> None:
         flips, start, end = self.record_flips(2 * DURATION, midway=self._move)
+        before = flips[flips < self._move_start]
         self.check_round_trips(
-            flips[flips < self._move_start],
-            start=start,
-            end=self._move_start,
-            name="before_move_round_trip",
+            before, start=start, end=self._move_start, name="before_move_round_trip"
         )
         # The Driver of server-2 can flip the input until it stops its Arc.
         after = flips[flips > self._move_end]
-        if len(after) > 0:
-            gap = sy.TimeSpan(int(after[0]) - self._move_start)
-            self.metrics["move_gap_ms"] = gap.milliseconds
+        if len(after) == 0:
+            self.fail(f"{self.input_channel} did not flip after the move")
+        across = flips[(flips >= before[-1]) & (flips <= after[0])]
+        gap = sy.TimeSpan(int(np.diff(across).max()))
+        self.metrics["move_gap_ms"] = gap.milliseconds
+        if gap > self.max_move_gap:
+            self.fail(
+                f"The loop stopped for {gap} in the move, over {self.max_move_gap}"
+            )
         self.check_round_trips(
-            after,
-            start=self._move_start,
-            end=end,
-            first_within=self.max_move_gap,
-            name="after_move_round_trip",
+            after, start=int(after[0]), end=end, name="after_move_round_trip"
         )
 
     def _move(self) -> None:

@@ -31,10 +31,10 @@ class _CRIOService(ServiceDriver, CRIO):
 
 
 class CRIOServiceCrash(ServiceCase[_CRIOService]):
-    """Kills the Driver of the init.d service on the cRIO. Also checks the supervisor
-    of the init.d script, which systemd replaces on Linux: a start of the running
-    service keeps its Driver, the supervisor does not start a Driver a 4th time in 60
-    s, and an uninstall stops the service."""
+    """Kills the Driver of the init.d service on the cRIO. Also checks the supervisor of
+    the init.d script, which systemd replaces on Linux: a start of the running service
+    keeps its Driver, the supervisor does not start a Driver a 4th time in 60 s, and an
+    uninstall stops the service."""
 
     machine = _CRIOService
 

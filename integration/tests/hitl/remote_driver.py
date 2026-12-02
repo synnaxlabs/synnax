@@ -12,7 +12,7 @@
 import pathlib
 import subprocess
 import tempfile
-from abc import abstractmethod
+from abc import ABC, abstractmethod
 from typing import Unpack
 
 import synnax as sy
@@ -29,7 +29,7 @@ _SSH_TIMEOUT = 60
 _STATUS_TIMEOUT = 60 * sy.TimeSpan.SECOND
 
 
-class RemoteDriver:
+class RemoteDriver(ABC):
     """The Driver of another machine of the station. A subclass names the machine.
 
     Setup copies the Driver into `$HOME/hitl` of the SSH user and starts it with a new
@@ -83,8 +83,8 @@ class RemoteDriver:
 
     @abstractmethod
     def check_clock(self) -> None:
-        """Raises if the machine's clock is not in sync with this one. The Driver
-        stamps samples with the machine's clock."""
+        """Raises if the machine's clock is not in sync with this one. The Driver stamps
+        samples with the machine's clock."""
 
     def prepare_binary(self) -> None:
         """Prepares the copied Driver, at `$HOME/hitl/synnax-driver`, to start."""
@@ -209,7 +209,12 @@ class RemoteDriverCase[DriverT: RemoteDriver](HardwareCase):
         super().setup()
 
     def start_driver[D: RemoteDriver](self, machine: type[D]) -> D:
-        """Starts the Driver of machine and returns it. Teardown stops it."""
+        """Starts the Driver of machine and returns it. Teardown stops it.
+
+        :raises TypeError: If the resources of the case do not hold the machine.
+        """
+        if machine.resource not in self.resources():
+            raise TypeError(f"{type(self).__name__} must hold {machine.resource}")
         driver = machine(self)
         self._drivers.append(driver)
         driver.setup()

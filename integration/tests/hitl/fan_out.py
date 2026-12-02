@@ -7,8 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-"""Command latency from one write of the Python client to the Drivers of three
-machines of the HITL station."""
+"""Command latency from one write of the Python client to the Drivers of three machines
+of the HITL station."""
 
 import time
 from dataclasses import dataclass
@@ -61,10 +61,10 @@ _LOOPS = [
 
 
 class CommandFanOut(CXCase):
-    """Commands the looped outputs of the CX, the cRIO, and the USB-6000 of the
-    embedded Driver in one write. Times how long each Driver takes until its input
-    reaches the new level, and the spread from the first Driver to the last. Fails when
-    a median or p99 is over its limit."""
+    """Commands the looped outputs of the CX, the cRIO, and the USB-6000 of the embedded
+    Driver in one write. Times how long each Driver takes until its input reaches the
+    new level, and the spread from the first Driver to the last. Fails when a median or
+    p99 is over its limit."""
 
     _tasks: list[DriverTask[sy.task.StartConfig]]
 
@@ -136,8 +136,8 @@ class CommandFanOut(CXCase):
         )
 
     def _wait(self, streamer: Stream, *, high: bool, start: float) -> dict[str, float]:
-        """Returns the milliseconds from start until the input of each loop reaches
-        the level of high."""
+        """Returns the milliseconds from start until the input of each loop reaches the
+        level of high."""
         pending = {loop.input: loop for loop in _LOOPS}
         reached: dict[str, float] = {}
         deadline = start + _TIMEOUT_S
@@ -153,7 +153,8 @@ class CommandFanOut(CXCase):
                     reached[loop.name] = (arrived - start) * 1000
                     del pending[name]
         if pending:
-            self.fail(f"{list(pending)} did not reach {high} in {_TIMEOUT_S} s")
+            level = "high" if high else "low"
+            self.fail(f"{list(pending)} did not go {level} in {_TIMEOUT_S} s")
         return reached
 
     def teardown(self) -> None:
