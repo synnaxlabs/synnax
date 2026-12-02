@@ -18,6 +18,7 @@ import (
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
+	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -101,6 +102,19 @@ var _ = Describe("Delete intents", func() {
 		Expect(size()).To(BeZero())
 	})
 
+	It("Should clear the intent of a key whose directory is gone", func(
+		ctx SpecContext,
+	) {
+		key := create(ctx)
+		deleteAtClose(key)
+		Expect(fsys.Remove(channelKeyToPath(key))).To(Succeed())
+		open(ctx)
+		Expect(db.Close()).To(Succeed())
+		open(ctx)
+		Expect(size()).To(BeZero())
+		Expect(errs).ToNot(Receive())
+	})
+
 	It("Should cut a torn last batch and keep the intents before it", func(
 		ctx SpecContext,
 	) {
@@ -133,5 +147,72 @@ var _ = Describe("Delete intents", func() {
 			To(MatchError(cesium.ErrChannelNotFound))
 		Eventually(fsys.Exists).WithArguments(channelKeyToPath(intact)).
 			Should(BeFalse())
+	})
+
+	Describe("Across a crash", func() {
+		var disk *fault.FS
+		BeforeEach(func() { disk = MustSucceed(fault.New(fault.Config{})) })
+		openOn := func(ctx SpecContext, fsys fs.FS) *cesium.DB {
+			GinkgoHelper()
+			return DeferClose(openDBOnFS(
+				ctx,
+				fsys,
+				cesium.WithErrorHandler(func(err error) { errs <- err }),
+			))
+		}
+		createOn := func(ctx SpecContext, db *cesium.DB) cesium.ChannelKey {
+			GinkgoHelper()
+			key := GenerateChannelKey()
+			Expect(db.CreateChannel(ctx, cesium.Channel{
+				Key:      key,
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			})).To(Succeed())
+			return key
+		}
+
+		It("Should make the removal of a directory durable before its intent clears",
+			func(ctx SpecContext) {
+				db := openOn(ctx, disk)
+				key := createOn(ctx, db)
+				Expect(disk.SyncDir("")).To(Succeed())
+				Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
+				Expect(db.Close()).To(Succeed())
+				image := MustSucceed(disk.Crash(fault.CrashConfig{
+					DataSurvivalRate: 1,
+					EntriesOrdered:   true,
+				}))
+				db = openOn(ctx, image)
+				Expect(db.RetrieveChannel(ctx, key)).Error().
+					To(MatchError(cesium.ErrChannelNotFound))
+			})
+
+		It("Should read the intents again before it cuts them, so one bad read loses "+
+			"none", func(ctx SpecContext) {
+			db := openOn(ctx, disk)
+			first, second := createOn(ctx, db), createOn(ctx, db)
+			i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+				Bounds:   telem.TimeRangeMax,
+				Channels: []cesium.ChannelKey{first, second},
+			}))
+			Expect(db.Delete([]cesium.ChannelKey{first})).To(Succeed())
+			Expect(db.Delete([]cesium.ChannelKey{second})).To(Succeed())
+			Expect(db.Close()).To(MatchError(cesium.ErrOpen))
+			Expect(i.Close()).To(Succeed())
+			Expect(db.Close()).To(Succeed())
+			image := MustSucceed(disk.Crash(fault.CrashConfig{
+				DataSurvivalRate:  1,
+				EntrySurvivalRate: 1,
+				// The first block read of the image is the read of the intents at open.
+				Image: fault.Config{ReadFaultAt: 1},
+			}))
+			db = openOn(ctx, image)
+			Expect(image.ReadFaults()).To(HaveLen(1))
+			for _, key := range []cesium.ChannelKey{first, second} {
+				Expect(db.RetrieveChannel(ctx, key)).Error().
+					To(MatchError(cesium.ErrChannelNotFound))
+			}
+			Expect(errs).ToNot(Receive())
+		})
 	})
 })

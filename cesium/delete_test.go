@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"os"
 	"path"
 	"sync"
 
@@ -1605,6 +1606,19 @@ var _ = Describe("Background removal", func() {
 			To(MatchError(cesium.ErrChannelNotFound))
 	})
 
+	It("Should remove a directory that an older Core renamed for removal", func(
+		ctx SpecContext,
+	) {
+		Expect(db.Close()).To(Succeed())
+		renamed := MustSucceed(fsys.Sub(channelKeyToPath(key) + "-DELETE-123"))
+		Expect(MustSucceed(renamed.Open("meta.json", os.O_CREATE)).Close()).
+			To(Succeed())
+		reopen(ctx)
+		Eventually(fsys.Exists).WithArguments(channelKeyToPath(key) + "-DELETE-123").
+			Should(BeFalse())
+		MustSucceed(db.RetrieveChannel(ctx, key))
+	})
+
 	It("Should drop nothing when its intent fails, and refuse each later delete "+
 		"until a restart", func(ctx SpecContext) {
 		fsys.SetOptions(WithFailWriteAt("delete-intents"))
@@ -1672,6 +1686,8 @@ var _ = Describe("Background removal", func() {
 			)
 			Expect(db.Delete([]cesium.ChannelKey{key, data, other})).To(Succeed())
 			Eventually(errs).Should(Receive(MatchError(ErrFault)))
+			// The data files go before the metadata.
+			Expect(entryNames(fsys, channelKeyToPath(data))).To(ConsistOf("meta.json"))
 			Eventually(fsys.Exists).WithArguments(channelKeyToPath(other)).
 				Should(BeFalse())
 			fsys.SetOptions()

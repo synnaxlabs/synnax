@@ -62,21 +62,18 @@ type replay struct {
 // good batch are the torn tail of an append that never returned, and openIntents cuts
 // them. When no intent is live, it empties the file. It also returns the number of bad
 // batches before the last good one, which a torn append cannot leave.
-func openIntents(fs xfs.FS) (*intents, int, error) {
+func openIntents(fs xfs.FS) (_ *intents, corrupt int, err error) {
 	file, err := fs.Open(intentsFile, os.O_CREATE|os.O_RDWR)
 	if err != nil {
 		return nil, 0, err
 	}
-	in, corrupt, err := replayFile(fs, file)
-	if err != nil {
-		return nil, 0, errors.Join(err, file.Close())
-	}
-	return in, corrupt, nil
-}
-
-func replayFile(fs xfs.FS, file xfs.File) (*intents, int, error) {
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, file.Close())
+		}
+	}()
 	// A created file is durable only once its entry in the root is.
-	if err := fs.SyncDir(""); err != nil {
+	if err = fs.SyncDir(""); err != nil {
 		return nil, 0, err
 	}
 	data, err := readAll(file)
@@ -88,8 +85,8 @@ func replayFile(fs xfs.FS, file xfs.File) (*intents, int, error) {
 		// One bad read must not cost an intent, so a second read comes before the
 		// verdict. A failed checksum never passes by chance, so the read that keeps
 		// more is the right one.
-		again, err := readAll(file)
-		if err != nil {
+		var again []byte
+		if again, err = readAll(file); err != nil {
 			return nil, 0, err
 		}
 		if r2 := replayIntents(again); r2.size > r.size ||
@@ -191,14 +188,10 @@ func (in *intents) add(keys []ChannelKey) error {
 	return nil
 }
 
-// clear clears the intent of key with one append and one sync. A key with no intent
-// writes nothing.
+// clear clears the live intent of key with one append and one sync.
 func (in *intents) clear(key ChannelKey) error {
 	in.mu.Lock()
 	defer in.mu.Unlock()
-	if !in.keys.Contains(key) {
-		return nil
-	}
 	if err := in.append([]ChannelKey{key}, flagClear); err != nil {
 		return err
 	}

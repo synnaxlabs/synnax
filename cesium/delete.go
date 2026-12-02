@@ -168,7 +168,8 @@ func (db *DB) startRemoval(key ChannelKey, releaseIndex func()) {
 }
 
 // removeChannelDir removes the data files of the channel directory name, then its
-// metadata, then the directory, so that a directory with no metadata holds no data.
+// metadata, then the directory, so that a directory with no metadata holds no data. It
+// then syncs the root, so the removal is durable before the intent clears.
 func (db *DB) removeChannelDir(name string) error {
 	entries, err := db.fs.List(name)
 	if err != nil {
@@ -185,7 +186,10 @@ func (db *DB) removeChannelDir(name string) error {
 	if err = db.fs.Remove(path.Join(name, meta.File)); err != nil {
 		return err
 	}
-	return db.fs.Remove(name)
+	if err = db.fs.Remove(name); err != nil {
+		return err
+	}
+	return db.fs.SyncDir("")
 }
 
 // deletedDirInfix marks a channel directory that a delete of an older Core renamed and
