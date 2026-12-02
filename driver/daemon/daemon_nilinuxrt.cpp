@@ -119,8 +119,8 @@ do_start() {
     # Wait for health check period
     sleep $HEALTH_CHECK_DELAY_SECONDS
 
-    # Check if process is running
-    if [ -f "$PIDFILE" ] && kill -0 $(cat "$PIDFILE") 2>/dev/null; then
+    # The PID file holds the supervisor, which outlives a Driver that fails at once.
+    if [ -f "$PIDFILE" ] && pgrep -P "$(cat "$PIDFILE")" -x "$NAME" > /dev/null; then
         log_message "Process started successfully" "$GREEN"
         return 0
     else
@@ -178,28 +178,30 @@ do_status() {
 }
 
 # Starts the Driver again 5 s after it fails, as the systemd service does on Linux, and
-# gives up after 3 starts in 60 s. A stop ends the Driver, then the loop.
+# does not start it when 3 starts fall in the last 60 s. A stop ends the Driver, then
+# the loop.
 do_supervise() {
     trap 'kill -TERM "$CHILD" 2>/dev/null; wait "$CHILD"; exit 0' TERM INT
     STARTS=""
     while true; do
         $DAEMON $START_CMD $ADDITIONAL_ARGS >> $LOGFILE 2>&1 &
         CHILD=$!
+        STARTS="$STARTS $(date +%s)"
+        wait "$CHILD"
+        CODE=$?
+        [ "$CODE" -eq 0 ] && exit 0
+        log_message "$PRETTY_NAME exited with code $CODE. Starting it in 5 s." "$YELLOW"
+        sleep 5
         NOW=$(date +%s)
         RECENT=""
         for T in $STARTS; do
             [ $((NOW - T)) -lt 60 ] && RECENT="$RECENT $T"
         done
-        STARTS="$RECENT $NOW"
-        wait "$CHILD"
-        CODE=$?
-        [ "$CODE" -eq 0 ] && exit 0
+        STARTS="$RECENT"
         if [ "$(echo $STARTS | wc -w)" -ge 3 ]; then
-            log_message "$PRETTY_NAME failed 3 times in 60 s. Not starting it." "$RED"
+            log_message "$PRETTY_NAME started 3 times in 60 s. Not starting it." "$RED"
             exit 1
         fi
-        log_message "$PRETTY_NAME exited with code $CODE. Starting it in 5 s." "$YELLOW"
-        sleep 5
     done
 }
 
