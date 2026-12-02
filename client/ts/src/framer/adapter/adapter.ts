@@ -15,11 +15,11 @@ import { Codec } from "@/framer/codec";
 import { addTime, type CrudeFrame, Frame, recordColumn } from "@/framer/frame";
 
 /**
- * Looks up the channel of each lookup in the Core, in order, a repeat included. No
- * lookups return no channels.
+ * Looks up the channel of each lookup, in order, a repeat included. No lookups return
+ * no channels.
  * @throws {NotFoundError} if a lookup finds no channel.
- * @throws {AccessDeniedError} if a lookup finds a channel that the caller cannot
- * retrieve.
+ * @throws {AccessDeniedError} if lookups holds a path, and a lookup finds a channel that
+ * the caller cannot retrieve.
  */
 export type ChannelRetriever = (
   lookups: channel.Lookup[],

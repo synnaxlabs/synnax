@@ -15,7 +15,9 @@ import pydantic
 import pytest
 
 import synnax as sy
+from freighter.mock import MockUnaryClient
 from synnax import schematic
+from synnax.channel.types_gen import RetrieveRequest, RetrieveResponse
 from x import control, filter, spatial
 from x.strings import random_name
 from x.telem import seconds_linspace
@@ -328,8 +330,8 @@ class TestChannel:
             assert isinstance(indexed_pair[i].data_type.density, sy.Density)
 
     def test_retrieve_by_key_not_found(self, client: sy.Synnax) -> None:
-        """Should raise the Core's NotFoundError when key not found"""
-        with pytest.raises(sy.NotFoundError, match="1234 does not exist"):
+        """Should raise NotFoundError when key not found"""
+        with pytest.raises(sy.NotFoundError, match="Found no channel where key = 1234"):
             client.channels.retrieve(1234)
 
     def test_retrieve_by_list_of_names(
@@ -1056,9 +1058,37 @@ class TestChannelRetriever:
         assert [ch.key for ch in found] == [a.key, b.key, a.key, b.key]
 
     def test_look_up_not_found(self, client: sy.Synnax) -> None:
-        """Should raise the Core's NotFoundError when a lookup finds no channel."""
-        with pytest.raises(sy.NotFoundError, match="1234 does not exist"):
+        """Should raise NotFoundError naming each key that finds no channel when the
+        lookups hold only keys.
+        """
+        with pytest.raises(
+            sy.NotFoundError, match=re.escape("channels not found matching [1234]")
+        ):
             client.channels._retriever.look_up(1234)
+
+    def test_look_up_not_found_beside_a_path(self, client: sy.Synnax) -> None:
+        """Should raise the Core's NotFoundError when lookups that hold a path find no
+        channel at a key.
+        """
+        a = client.channels.create(
+            data_type=sy.DataType.FLOAT32, name=channel_name(), virtual=True
+        )
+        with pytest.raises(sy.NotFoundError, match="1234 does not exist"):
+            client.channels._retriever.look_up([1234, a.name])
+
+    def test_look_up_keys_alone(self) -> None:
+        """Should look up keys alone with one retrieve that is not strict, and return
+        one channel for each key in order, a repeat included.
+        """
+        a = sy.channel.Payload(key=12, name="a", data_type=sy.DataType.FLOAT32)
+        b = sy.channel.Payload(key=13, name="b", data_type=sy.DataType.FLOAT32)
+        transport = MockUnaryClient(responses=[RetrieveResponse(channels=[a, b])])
+        found = sy.channel.Retriever(client=transport).look_up([13, 12, 13])
+        assert [ch.key for ch in found] == [13, 12, 13]
+        assert len(transport.requests) == 1
+        req = transport.requests[0]
+        assert isinstance(req, RetrieveRequest)
+        assert not req.strict
 
     def test_look_up_pattern(self, client: sy.Synnax) -> None:
         """Should read a pattern as an exact name and find no channel."""

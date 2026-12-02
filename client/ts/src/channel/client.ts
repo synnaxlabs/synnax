@@ -70,7 +70,7 @@ import {
   serverComputed,
 } from "@/channel/where.gen";
 import type { Writer } from "@/channel/writer";
-import { ValidationError } from "@/errors";
+import { NotFoundError, ValidationError } from "@/errors";
 import type { framer } from "@/framer";
 import { group } from "@/group";
 import { query } from "@/query";
@@ -626,7 +626,8 @@ export class Client extends query.Retriever<
    * @returns The retrieved channel.
    * @throws {NotFoundError} if the channel does not exist in the cluster. For a path,
    * the error names the paths of the channels of its name that the caller can see.
-   * @throws {AccessDeniedError} if the caller cannot retrieve the channel.
+   * @throws {AccessDeniedError} if params is a path to a channel that the caller cannot
+   * retrieve.
    *
    * @example
    *
@@ -676,18 +677,35 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Looks up the channel of each lookup in the Core, in order, a repeat included. The
-   * Core reads each string: one with no '.' is the channel of that name at the top
-   * level, and one that holds only digits is a key.
+   * Looks up the channel of each lookup, in order, a repeat included. Keys alone are
+   * read as {@link retrieve} reads them, from the cache first. Otherwise, the Core
+   * reads each string: one with no '.' is the channel of that name at the top level,
+   * and one that holds only digits is a key.
    * @param lookups - The keys and the paths of the channels.
    * @returns One channel for each lookup, at its index.
    * @throws {NotFoundError} if a lookup finds no channel. For a path, the error names
    * the paths of the channels of its name that the caller can see.
-   * @throws {AccessDeniedError} if a lookup finds a channel that the caller cannot
-   * retrieve.
+   * @throws {AccessDeniedError} if lookups holds a path, and a lookup finds a channel
+   * that the caller cannot retrieve.
    */
   async lookUp(lookups: Lookup[]): Promise<Channel[]> {
     if (lookups.length === 0) return [];
+    const keys = lookups.filter((l): l is Key => typeof l === "number");
+    if (keys.length === lookups.length) {
+      const byKey = new Map((await this.retrieve(keys)).map((ch) => [ch.key, ch]));
+      const found: Channel[] = [];
+      const missing: Key[] = [];
+      for (const k of keys) {
+        const ch = byKey.get(k);
+        if (ch == null) missing.push(k);
+        else found.push(ch);
+      }
+      if (missing.length > 0)
+        throw new NotFoundError(
+          `channels not found matching ${JSON.stringify(missing)}`,
+        );
+      return found;
+    }
     const payloads = await this.execRetrieve({
       where: lookupWhere(lookups),
       strict: true,

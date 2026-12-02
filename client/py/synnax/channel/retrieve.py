@@ -9,6 +9,8 @@
 
 from __future__ import annotations
 
+import json
+
 from alamos import NOOP, Instrumentation, trace
 from freighter import UnaryClient
 from synnax.channel.payload import Key, Lookup, Params, Payload, lookups
@@ -74,27 +76,37 @@ class Retriever:
 
     @trace("debug")
     def look_up(self, channels: Params) -> list[Payload]:
-        """Looks up the channel of each key and path of channels in the Core, in order,
-        a repeat included. The Core reads each string: one with no '.' is the channel of
-        that name at the top level, and one that holds only digits is a key.
+        """Looks up the channel of each key and path of channels, in order, a repeat
+        included. Keys alone are read as retrieve reads them. Otherwise, the Core reads
+        each string: one with no '.' is the channel of that name at the top level, and
+        one that holds only digits is a key.
 
         :raises NotFoundError: If a lookup finds no channel. For a path, the error names
             the paths of the channels of its name that the caller can see.
-        :raises AccessDenied: If a lookup finds a channel that the caller cannot
-            retrieve.
+        :raises AccessDenied: If channels holds a path, and a lookup finds a channel
+            that the caller cannot retrieve.
         """
         refs = lookups(channels)
-        if len(refs) == 0:
-            return []
-        return self.filter(lookup_request(refs))
+        keys = [r for r in refs if not isinstance(r, str)]
+        if len(keys) < len(refs):
+            return self.filter(lookup_request(refs))
+        by_key = {ch.key: ch for ch in self.retrieve(keys)}
+        missing = [k for k in keys if k not in by_key]
+        if len(missing) > 0:
+            raise NotFoundError(f"channels not found matching {json.dumps(missing)}")
+        return [by_key[k] for k in keys]
 
     @trace("debug")
     def look_up_found(self, channels: Params) -> dict[Lookup, Payload]:
-        """Looks up each key and path of channels in the Core, as look_up does, and
-        returns the channel of each lookup that finds one, keyed by the lookup as given.
-        A lookup that finds no channel is left out.
+        """Looks up each key and path of channels as look_up does, and returns the
+        channel of each lookup that finds one, keyed by the lookup as given. A lookup
+        that finds no channel is left out.
         """
         refs = lookups(channels)
+        keys = [r for r in refs if not isinstance(r, str)]
+        if len(keys) == len(refs):
+            by_key = {ch.key: ch for ch in self.retrieve(keys)}
+            return {k: by_key[k] for k in keys if k in by_key}
         try:
             return dict(zip(refs, self.look_up(refs), strict=True))
         except NotFoundError:

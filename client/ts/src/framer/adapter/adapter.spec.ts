@@ -645,7 +645,7 @@ describe("ReadFrameAdapter", () => {
     it("should throw a NotFoundError when updating with a key that does not exist", async () => {
       const update = adapter.update([timeCh.key, 999999]);
       await expect(update).rejects.toThrow(NotFoundError);
-      await expect(update).rejects.toThrow("999999 does not exist");
+      await expect(update).rejects.toThrow("channels not found matching [999999]");
     });
 
     it("should throw a NotFoundError when updating with a name that does not exist", async () => {

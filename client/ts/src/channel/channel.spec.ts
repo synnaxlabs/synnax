@@ -892,6 +892,28 @@ describe("cached reads", () => {
       );
     });
 
+    it("should look up cached keys alone with no request to the Core", async () => {
+      const created = [await createVirtual(), await createVirtual()];
+      const local = createTestClient();
+      await waitForStreamLive(local.connection);
+      await local.channels.retrieve(created.map(({ key }) => key));
+      const send = spyOnSend(local);
+      const keys = [created[1].key, created[0].key, created[1].key];
+      const found = await local.channels.lookUp(keys);
+      expect(found.map(({ key }) => key)).toEqual(keys);
+      expect(
+        send.mock.calls.filter(([target]) => target === "/channel/retrieve"),
+      ).toHaveLength(0);
+    });
+
+    it("should fail a lookup of keys alone that finds no channel", async () => {
+      const ch = await createVirtual();
+      await client.channels.delete(ch.key);
+      await expect(client.channels.lookUp([ch.key])).rejects.toThrow(
+        new NotFoundError(`channels not found matching [${ch.key}]`),
+      );
+    });
+
     it("should drop the unused index of a deleted calculated channel from the store", async () => {
       const calc = await client.channels.create({
         name: `qry_${id.create()}`,
