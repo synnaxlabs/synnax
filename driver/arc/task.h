@@ -459,7 +459,7 @@ class Task final : public task::Task {
                     std::lock_guard state_lock(this->task.state_mu);
                     this->task.state.send_warning(
                         "Failed to reload calculations",
-                        "The Arc keeps its previous calculations. " + err.data
+                        "The Arc keeps its previous calculations. " + err.data()
                     );
                 }
                 lock.lock();
@@ -690,7 +690,7 @@ class Task final : public task::Task {
             std::lock_guard lock(this->task.state_mu);
             this->task.state.send_warning(
                 "Failed to watch calculations",
-                "The Arc keeps its previous calculations. " + err.data
+                "The Arc keeps its previous calculations. " + err.data()
             );
         }
     };
@@ -904,7 +904,7 @@ public:
             std::lock_guard lock(task_ptr->state_mu);
             task_ptr->state.send_warning(
                 "Failed to run calculation",
-                "The " + node.type + " node failed: " + err.data
+                "The " + node.type + " node failed: " + err.data()
             );
         };
         auto [calculator, calc_err] = Calculator::load(
