@@ -72,9 +72,9 @@ public:
     bool refuse(const std::string &message, const std::string &reason) {
         std::lock_guard lock(this->refused_mu);
         const bool first = this->refused.empty();
-        auto &refused = this->refused[message];
-        ++refused.count;
-        refused.reason = reason;
+        auto &entry = this->refused[message];
+        ++entry.count;
+        entry.reason = reason;
         return first;
     }
 
@@ -86,8 +86,8 @@ public:
             std::lock_guard lock(this->refused_mu);
             std::swap(reports, this->refused);
         }
-        for (const auto &[message, refused]: reports) {
-            const auto &[count, reason] = refused;
+        for (const auto &[message, entry]: reports) {
+            const auto &[count, reason] = entry;
             this->report(
                 message,
                 (reason.ends_with('.') ? reason : reason + ".") + " Dropped " +
