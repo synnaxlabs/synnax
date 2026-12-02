@@ -64,7 +64,7 @@ var _ = Describe("Start", func() {
 		Eventually(session, 30*time.Second).Should(gexec.Exit())
 		Expect(session.ExitCode()).ToNot(BeZero())
 		first, _, _ := bytes.Cut(session.Err.Contents(), []byte("\n"))
-		Expect(string(first)).To(ContainSubstring("session_idle_timeout"))
+		Expect(string(first)).To(ContainSubstring("session-idle-timeout"))
 	})
 
 	It("Should exit at once when a second signal arrives during shutdown", func() {
