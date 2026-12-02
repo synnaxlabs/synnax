@@ -50,20 +50,21 @@ protected:
         .is_virtual = true
     };
 
-    /// @brief the key of the device of the parsed config, which is its serial number.
-    std::string dev_key;
+    /// @brief the serial number of the device of the parsed config.
+    std::string serial;
 
     void parse_config() {
         auto client = std::make_shared<synnax::Synnax>(new_test_client());
         auto rack = ASSERT_NIL_P(client->racks.create("cat"));
-        this->dev_key = create_task_device(*client, rack.key);
+        const auto dev = create_task_device(*client, rack.key);
+        this->serial = std::to_string(dev.serial);
         ASSERT_NIL(client->channels.create(state_idx_ch));
         state_ch.index = state_idx_ch.key;
         ASSERT_NIL(client->channels.create(state_ch));
         ASSERT_NIL(client->channels.create(cmd_ch));
 
         const x::json::json j{
-            {"device", "0" + dev_key},
+            {"device", dev.key.to_string()},
             {"state_rate", 10},
             {"data_saving_disabled", false},
             {"channels",
@@ -92,7 +93,7 @@ TEST_F(SinkClaimTest, testSinkClaimsDeviceOnStart) {
     EXPECT_EQ(devs->dev.use_count(), 1);
     ASSERT_NIL(sink.start("start_cmd", this->cancel));
     EXPECT_EQ(devs->acquire_call_count, 1);
-    EXPECT_EQ(devs->acquired, std::vector{this->dev_key});
+    EXPECT_EQ(devs->acquired, std::vector{this->serial});
     EXPECT_EQ(devs->dev.use_count(), 2);
     ASSERT_NIL(sink.stop());
     EXPECT_EQ(devs->dev.use_count(), 1);
@@ -185,12 +186,12 @@ TEST(WriteTaskConfigTest, testRefusesConfigWithoutDevice) {
     ASSERT_NE(p.error().message().find("device"), std::string::npos);
 }
 
-/// @brief it should fail to parse a config whose device key is not a serial number.
-TEST(WriteTaskConfigTest, RejectsDeviceKeyThatIsNotASerial) {
+/// @brief it should fail to parse a config whose device key is not a UUID.
+TEST(WriteTaskConfigTest, RejectsDeviceKeyThatIsNotAUUID) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto p = x::json::Parser(
         x::json::json{
-            {"device", "not-a-serial"},
+            {"device", "not-a-uuid"},
             {"state_rate", 10},
             {"channels",
              x::json::json::array(

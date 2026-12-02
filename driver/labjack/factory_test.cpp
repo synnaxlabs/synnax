@@ -50,7 +50,7 @@ protected:
         this->client = std::make_shared<synnax::Synnax>(new_test_client());
         this->ctx = std::make_shared<task::MockContext>(this->client);
         const auto rack = ASSERT_NIL_P(this->client->racks.create("labjack_factory"));
-        const auto dev_key = create_task_device(*this->client, rack.key);
+        const auto dev = create_task_device(*this->client, rack.key);
         const auto ch = ASSERT_NIL_P(this->client->channels.create(
             make_unique_channel_name("labjack_factory"),
             x::telem::FLOAT64_T,
@@ -61,7 +61,7 @@ protected:
             .name = "my_task",
             .type = READ_TASK_TYPE,
             .config = {
-                {"device", dev_key},
+                {"device", dev.key.to_string()},
                 {"sample_rate", 10},
                 {"stream_rate", 5},
                 {"data_saving_disabled", true},

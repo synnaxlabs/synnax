@@ -37,7 +37,6 @@
 #include "driver/labjack/ljm/LJM_Utilities.h"
 #include "driver/labjack/ljm/LabJackM.h"
 #include "driver/labjack/ljm/LabJackMModbusMap.h"
-#include "driver/labjack/store.h"
 #include "driver/transform/transform.h"
 
 namespace driver::labjack {
@@ -403,8 +402,8 @@ inline bool version_below(const double version, const double minimum) {
 
 /// @brief configuration for a LabJack read task.
 struct ReadTaskConfig : common::BaseReadTaskConfig {
-    /// @brief the legacy key of the device, which is its serial number.
-    const std::string device_key;
+    /// @brief the key of the device the task acquires from.
+    const std::optional<synnax::labjack::device::Key> device;
     /// @brief the serial number that the task opens the device by.
     std::string serial;
     /// @brief the indexes of the channels in the task.
@@ -432,7 +431,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
 
     ReadTaskConfig(ReadTaskConfig &&other) noexcept:
         common::BaseReadTaskConfig(std::move(other)),
-        device_key(other.device_key),
+        device(other.device),
         serial(std::move(other.serial)),
         indexes(std::move(other.indexes)),
         samples_per_chan(other.samples_per_chan),
@@ -454,7 +453,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         const common::TimingConfig timing_cfg = common::TimingConfig()
     ):
         common::BaseReadTaskConfig(parser, timing_cfg),
-        device_key(parser.field<std::string>("device", "")),
+        device(parser.field<std::optional<synnax::labjack::device::Key>>("device")),
         samples_per_chan(sample_rate / stream_rate),
         channels(parser.map<std::unique_ptr<InputChan>>(
             "channels",
@@ -481,7 +480,11 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             parser.field_err("channels", "task must have at least one enabled channel");
             return;
         }
-        auto [dev, err] = retrieve_task_device(*client, this->device_key);
+        if (!this->device.has_value()) {
+            parser.field_err("device", "task must have a device");
+            return;
+        }
+        auto [dev, err] = client->labjack.devices.retrieve(*this->device);
         if (err) {
             parser.field_err("device", "failed to retrieve device: " + err.data());
             return;
