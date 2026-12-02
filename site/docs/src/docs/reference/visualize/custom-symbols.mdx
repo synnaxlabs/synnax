@@ -22,8 +22,8 @@ Each symbol holds:
 - **Parts** -> named sets of shapes in the drawing, such as the body of a valve.
 - **States** -> what the symbol shows, such as open or closed. Each node on a schematic
   reads its states from channels.
-- **Looks** -> the fill, stroke, and visibility of a part, for all states or for each
-  state.
+- **Looks** -> the fill, stroke, visibility, blink, and motion of a part, for all states
+  or for each state.
 - **Commands** -> named values that the symbol writes, such as 1 for **Open**.
 - **Clicks** -> the command that a click on a part, or on the whole drawing, sends.
 
@@ -53,8 +53,8 @@ change.
 2. Click **Create symbol**.
 3. Drop an SVG file on the dialog, or click it to select a file. The file name becomes
    the symbol name.
-4. Under **Parts**, select a part. Then set its **Fill**, **Stroke**, and **Visible** in
-   the inspector on the right of the dialog.
+4. Under **Parts**, select a part. Then set its **Fill**, **Stroke**, **Visible**,
+   **Blink**, and **Motion** in the inspector on the right of the dialog.
 5. Optional: to make the symbol clickable, add commands and clicks. See
    [make a symbol clickable](#make-a-symbol-clickable).
 6. Optional: under **Handles**, click <Icon.Add /> to add a connection point. Drag it to
@@ -233,6 +233,25 @@ a shape to do the same with the group around it. On a shape that the part holds,
 
 **State color** and **Contrast** need a state with an enumeration, such as a state
 copied from a built-in symbol. **Visible** shows or hides the part.
+
+### Blink and motion
+
+**Blink** shows and hides the part, with a period of one second. **Motion** moves the
+part:
+
+| Motion | Description                                                                     |
+| ------ | ------------------------------------------------------------------------------- |
+| None   | The part does not move. The default.                                            |
+| Spin   | The part turns. The rate is in turns each second.                               |
+| Flow   | The dashes of the part move along its lines. The rate is in cycles each second. |
+
+A negative rate moves the part the other way. Like the fill and stroke, blink and motion
+can be different for each state, such as a pump that spins only when it runs.
+
+**Fill**, **Rotation**, and **Position** follow a value. Only a client can set them, and
+the inspector shows them only on a part that has one. A part with a fill motion must be
+one shape or group, with no clip-path of its own. If it is not, the inspector shows why,
+and you cannot save the symbol until you fix the part or remove its motion.
 
 ### Handles
 
