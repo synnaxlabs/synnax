@@ -17,6 +17,10 @@
 #include <thread>
 #include <vector>
 
+#ifndef _WIN32
+#include <unistd.h>
+#endif
+
 #include "absl/crc/crc32c.h"
 #include "gtest/gtest.h"
 
@@ -964,6 +968,20 @@ TEST_F(SpoolTest, FailsOnCloseRecordBeforeEnd) {
     ASSERT_TRUE(ASSERT_NIL_P(reader->read()).has_value());
     ASSERT_OCCURRED_AS_P(reader->read(), CORRUPT);
 }
+
+#ifndef _WIN32
+/// @brief it should return the error of a segment that fails to read, not set it aside.
+TEST_F(SpoolTest, ReturnsReadErrorOfSegment) {
+    if (geteuid() == 0) GTEST_SKIP() << "root reads any file";
+    const auto path = this->write_segment();
+    std::filesystem::permissions(path, std::filesystem::perms::owner_write);
+    const auto err = Spool::open(Config{.dir = this->dir}).second;
+    std::filesystem::permissions(path, std::filesystem::perms::owner_all);
+    ASSERT_OCCURRED_AS(err, x::fs::FS_ERROR);
+    EXPECT_FALSE(is_bad(err));
+    EXPECT_TRUE(std::filesystem::exists(path));
+}
+#endif
 
 /// @brief it should cut a damaged tail from a segment when it opens.
 TEST_F(SpoolTest, CutsDamagedTailAtOpen) {

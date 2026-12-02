@@ -306,18 +306,22 @@ journal::Record close_record(const std::uint64_t pos) {
 }
 
 /// @returns the byte position of the close record that ends the first size bytes of the
-/// segment at path, or std::nullopt when they do not end with one.
-std::optional<std::uint64_t>
+/// segment at path, or std::nullopt when they do not end with one. An error when the
+/// read fails, not when the bytes fail their checks.
+std::pair<std::optional<std::uint64_t>, x::errors::Error>
 close_pos(const std::filesystem::path &path, const std::uint64_t size) {
-    if (size < journal::HEADER_SIZE + CLOSE_RECORD_SIZE) return std::nullopt;
+    if (size < journal::HEADER_SIZE + CLOSE_RECORD_SIZE) return {std::nullopt, {}};
     const auto pos = size - CLOSE_RECORD_SIZE;
     auto [file, err] = open_segment(path, pos, size);
-    if (err) return std::nullopt;
-    auto [record, r_err] = file->next();
-    if (r_err || !record || record->type != CLOSE_TYPE ||
-        record->payload != close_record(pos).payload)
-        return std::nullopt;
-    return pos;
+    if (!err) {
+        auto [record, r_err] = file->next();
+        if (!r_err && record && record->type == CLOSE_TYPE &&
+            record->payload == close_record(pos).payload)
+            return {pos, x::errors::NIL};
+        err = r_err;
+    }
+    if (err && !is_bad(err)) return {std::nullopt, err};
+    return {std::nullopt, x::errors::NIL};
 }
 
 /// @brief reads the first record of a segment.
@@ -618,7 +622,8 @@ std::pair<std::unique_ptr<Spool>, x::errors::Error> Spool::open(Config cfg) {
         auto size = std::filesystem::file_size(path, ec);
         if (ec) return {nullptr, fs_error("failed to stat segment", ec)};
         // Damage anywhere in a closed segment, also in its header, is CORRUPT.
-        const auto end = close_pos(path, size);
+        const auto [end, c_err] = close_pos(path, size);
+        if (c_err) return {nullptr, c_err};
         auto [file, err] = open_segment(path, 0, end);
         std::optional<Header> header;
         if (!err) std::tie(header, err) = read_header(*file);
@@ -670,7 +675,9 @@ x::errors::Error Spool::recover(const std::filesystem::path &path) {
     if (err) return err;
     this->cut_count += file->cut();
     // A crash can cut the tail back to a close record.
-    if (!close_pos(path, file->pos()))
+    const auto [end, c_err] = close_pos(path, file->pos());
+    if (c_err) return c_err;
+    if (!end)
         if (err = file->write(close_record(file->pos())); err) return err;
     return file->close();
 }
@@ -813,7 +820,8 @@ Spool::open_reader(const std::uint64_t key) {
     const auto size = std::filesystem::file_size(path, ec);
     if (ec) return {nullptr, fs_error("failed to stat segment", ec)};
     // A segment that a failed writer left without a close record keeps the crash rules.
-    const auto end = close_pos(path, size);
+    const auto [end, c_err] = close_pos(path, size);
+    if (c_err) return {nullptr, c_err};
     auto [file, err] = open_segment(path, 0, end);
     if (err) return {nullptr, err};
     auto [header, h_err] = read_header(*file);
