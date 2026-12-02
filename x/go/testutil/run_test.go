@@ -164,21 +164,23 @@ var _ = Describe("GoRun", func() {
 		Expect(stop()).To(Succeed())
 	})
 
-	It("panics with the goroutine states of a run that waits for a lock for good", func(
+	It("panics with the states of a run that has not settled by its deadline", func(
 		ctx SpecContext,
 	) {
 		var mu sync.Mutex
 		mu.Lock()
 		DeferCleanup(mu.Unlock)
+		runCtx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+		defer cancel()
 		Expect(func() {
-			GoRun(ctx, func(context.Context) error {
+			GoRun(runCtx, func(context.Context) error {
 				mu.Lock()
 				defer mu.Unlock()
 				return nil
 			})
 		}).To(PanicWith(MatchError(SatisfyAll(
-			ContainSubstring("did not settle within 10s"),
+			ContainSubstring("did not settle within 100ms"),
 			ContainSubstring("[sync.Mutex.Lock]"),
 		))))
-	}, SpecTimeout(30*time.Second))
+	})
 })

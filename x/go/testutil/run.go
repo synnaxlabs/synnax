@@ -29,14 +29,18 @@ import (
 // GoRun calls run in a goroutine with a child of ctx. It returns once that goroutine
 // and the goroutines it starts, directly or through others, are parked or gone and none
 // appears between two polls. The goroutines of run are then in the baseline of a later
-// leak check. It panics with their states when they have not settled after
-// blockTimeout. The returned stop ends the child, waits for run to return, and returns
-// its error. Later calls to stop return the same error. GoRun works outside Ginkgo,
-// such as in benchmarks.
+// leak check. When they have not settled by the deadline of ctx or after blockTimeout,
+// whichever comes first, it ends the child and panics with their states. The returned
+// stop ends the child, waits for run to return, and returns its error. Later calls to
+// stop return the same error. GoRun works outside Ginkgo, such as in benchmarks.
 func GoRun(
 	ctx context.Context,
 	run func(ctx context.Context) error,
 ) (stop func() error) {
+	timeout := blockTimeout
+	if deadline, ok := ctx.Deadline(); ok {
+		timeout = min(timeout, time.Until(deadline))
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	errs := make(chan error, 1)
 	id := make(chan uint64, 1)
@@ -44,7 +48,10 @@ func GoRun(
 		id <- goroutine.Current().ID
 		errs <- run(ctx)
 	}()
-	waitUntilSettled(<-id)
+	if err := waitUntilSettled(<-id, timeout); err != nil {
+		cancel()
+		panic(err)
+	}
 	return sync.OnceValue(func() error {
 		cancel()
 		return <-errs
@@ -85,9 +92,10 @@ const (
 
 // waitUntilSettled waits until the goroutine with ID root and every goroutine it
 // started, directly or through others, are parked or gone, and that set of goroutines
-// is the same in two polls in a row. It panics with their states after blockTimeout.
-func waitUntilSettled(root uint64) {
-	deadline := time.Now().Add(blockTimeout)
+// is the same in two polls in a row. It returns an error with their states after
+// timeout.
+func waitUntilSettled(root uint64, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
 	var prev []uint64
 	for {
 		gs := descendants(root)
@@ -98,10 +106,10 @@ func waitUntilSettled(root uint64) {
 			settled = settled && parked(g.State)
 		}
 		if settled && slices.Equal(ids, prev) {
-			return
+			return nil
 		}
 		if time.Now().After(deadline) {
-			panic(unsettledError(gs))
+			return unsettledError(gs, timeout)
 		}
 		prev = ids
 		time.Sleep(blockPollInterval)
@@ -126,14 +134,14 @@ func parked(state string) bool {
 }
 
 // unsettledError describes the goroutines of a run that did not settle.
-func unsettledError(gs []goroutine.Goroutine) error {
+func unsettledError(gs []goroutine.Goroutine, timeout time.Duration) error {
 	var b strings.Builder
 	for _, g := range gs {
 		fmt.Fprintf(&b, "\n  goroutine %d [%s]: %s", g.ID, g.State, g.TopFunction)
 	}
 	return errors.Newf(
 		"the goroutines of the run did not settle within %s:%s",
-		blockTimeout,
+		timeout.Round(time.Millisecond),
 		b.String(),
 	)
 }
