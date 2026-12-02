@@ -1496,8 +1496,9 @@ func appendDefault(
 			return append(constraints, "default_factory=dict")
 		}
 		return append(constraints, defaultFactory(typeRef, defaultVal, table, data))
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", defaultVal.Kind))
 	}
-	return constraints
 }
 
 // distinctDefault returns a default= constraint for v in format verb, wrapped in the
@@ -1647,8 +1648,9 @@ func pyDefaultLiteral(
 			return pyRecordLiteral(val, table, data)
 		}
 		return pyStructLiteral(typeRef, val, table, data)
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", val.Kind))
 	}
-	return ""
 }
 
 // pyRecordLiteral renders a record default as a Python dict literal. Record

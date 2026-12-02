@@ -55,9 +55,8 @@ func benchmarkReadDomains(b *testing.B, count int, open bool) {
 		start, fr := frame(count)
 		count++
 		w, err := db.OpenWriter(ctx, cesium.WriterConfig{
-			Channels:       keys,
-			Start:          start,
-			ControlSubject: testSubject,
+			Channels: keys,
+			Start:    start,
 		})
 		if err != nil {
 			b.Fatal(err)
@@ -67,10 +66,10 @@ func benchmarkReadDomains(b *testing.B, count int, open bool) {
 				b.Error(err)
 			}
 		}()
-		if _, err := w.Write(ctx, fr); err != nil {
+		if _, _, err := w.Write(ctx, fr, nil); err != nil {
 			b.Fatal(err)
 		}
-		if _, err := w.Commit(ctx); err != nil {
+		if _, _, err := w.Commit(ctx, nil); err != nil {
 			b.Fatal(err)
 		}
 	}

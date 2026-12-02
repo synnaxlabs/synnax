@@ -10,19 +10,26 @@
 package channel_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -52,6 +59,28 @@ func oldDelete(
 }
 
 var _ = Describe("Delete breaker", func() {
+	// retriever returns ctx with a new subject that can retrieve each channel of l, so
+	// a delete can name them.
+	retriever := func(
+		ctx SpecContext,
+		db *gorp.DB,
+		l *service.Layer,
+	) freighter.Context {
+		GinkgoHelper()
+		u := MustSucceed(rbactestutil.CreateUser(
+			ctx, db, l.RBAC, l.User, user.User{Name: uuid.New().String()},
+		))
+		MustSucceed(rbactestutil.Grant(
+			ctx,
+			db,
+			l.RBAC,
+			l.User,
+			u.Key,
+			[]access.Action{access.ActionRetrieve},
+			resource.ID{Type: resource.TypeChannel},
+		))
+		return AuthedCtx(ctx, u)
+	}
 	createChannel := func(ctx SpecContext, ch channel.Channel) channel.Channel {
 		GinkgoHelper()
 		ch.Name = UniqueChannelName()
@@ -116,8 +145,9 @@ var _ = Describe("Delete breaker", func() {
 			Holder:    gorp.NewTarget("channel", data.Key()),
 			Reference: "index",
 		}))
+		subject := retriever(ctx, db, layer)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			_, err := apiSvc.Delete(ctx, tx, req)
+			_, err := apiSvc.Delete(subject, tx, req)
 			return err
 		})).To(MatchError(want))
 		Expect(channelSvc.NewRetrieve().
@@ -140,8 +170,9 @@ var _ = Describe("Delete breaker", func() {
 			Names: []string{index.Name},
 		}
 		Expect(oldDelete(ctx, db, channelSvc, req)).To(Succeed())
+		subject := retriever(ctx, db, layer)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			_, err := apiSvc.Delete(ctx, tx, req)
+			_, err := apiSvc.Delete(subject, tx, req)
 			return err
 		})).To(Succeed())
 		Expect(channelSvc.NewRetrieve().
@@ -211,8 +242,9 @@ var _ = Describe("Delete breaker", func() {
 			func(ctx SpecContext) {
 				req := apichannel.DeleteRequest{Names: []string{over.Name}}
 				Expect(oldDelete(ctx, limitedDB, limited.Channel, req)).To(Succeed())
+				subject := retriever(ctx, limitedDB, limited)
 				Expect(limitedDB.WithTx(ctx, func(tx gorp.Tx) error {
-					_, err := svc.Delete(ctx, tx, req)
+					_, err := svc.Delete(subject, tx, req)
 					return err
 				})).To(Succeed())
 				Expect(MustSucceed(limited.Channel.NewRetrieve().

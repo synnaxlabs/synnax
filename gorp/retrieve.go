@@ -481,7 +481,7 @@ func (r *Retrieve[K, E]) execKeys(ctx context.Context, snap Snapshot) ([]K, erro
 	if r.limit > 0 {
 		capacity = min(capacity, r.limit)
 	}
-	// An index returns its keys in no fixed order, so a page follows storage order.
+	// An index need not return its keys in storage order, so a page sorts them into it.
 	if r.after != nil {
 		keys = storageOrder(keys, r.after)
 	} else if r.limit > 0 && !r.IsBareKeys() && !r.filter.keys.Ranked() {

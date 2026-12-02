@@ -74,12 +74,7 @@ var _ = Describe("WriteFileSynced", func() {
 })
 
 var _ = Describe("FS", func() {
-	fileSystems := maps.Clone(FileSystems)
-	fileSystems["faultFS"] = func() xfs.FS {
-		GinkgoHelper()
-		return MustSucceed(MustSucceed(fault.New(fault.Config{})).Sub("testdata"))
-	}
-	for fsName, openFS := range fileSystems {
+	for fsName, openFS := range fileSystemsWithFault() {
 		var fs xfs.FS
 		Context("FS: "+fsName, Ordered, func() {
 			BeforeEach(func() { fs = openFS() })
@@ -743,3 +738,12 @@ var _ = Describe("FS", func() {
 		})
 	}
 })
+
+func fileSystemsWithFault() map[string]Factory {
+	fileSystems := maps.Clone(FileSystems)
+	fileSystems["faultFS"] = func() xfs.FS {
+		GinkgoHelper()
+		return MustSucceed(MustSucceed(fault.New(fault.Config{})).Sub("testdata"))
+	}
+	return fileSystems
+}

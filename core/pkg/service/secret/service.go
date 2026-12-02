@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package secret stores the secrets that devices and tasks use to connect, such as
+// passwords and private keys. It encrypts each value and gives it only to a rack that
+// may read it.
 package secret
 
 import (

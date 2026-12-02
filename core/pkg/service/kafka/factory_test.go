@@ -13,6 +13,8 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/pem"
+	"net"
+	"strconv"
 	"time"
 	"uuid"
 
@@ -23,11 +25,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
+	kcluster "github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/address"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	xnet "github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -169,6 +174,7 @@ var _ = Describe("Factory", func() {
 			t := newTask(ctx, kafka.ScanTaskType, map[string]any{"rate": 2})
 			dt := MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
 			DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+			StartRun(dt.Run)
 			Expect(taskStatus(ctx, t).Details.Running).To(BeTrue())
 		})
 
@@ -177,6 +183,7 @@ var _ = Describe("Factory", func() {
 				t := newTask(ctx, kafka.ScanTaskType, map[string]any{"rate": 2})
 				dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
 				DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+				StartRun(dt.Run)
 				Expect(statusSvc.NewRetrieve[task.StatusDetails]().
 					Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
 					Entry(&task.Status{}).
@@ -259,6 +266,7 @@ var _ = Describe("Factory", func() {
 			dev := createDevice(ctx, kafka.Properties{Brokers: []string{"127.0.0.1:1"}})
 			t := newTask(ctx, typ, build(ctx, dev.Key, true))
 			dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
+			StartRun(dt.Run)
 			Expect(dt.Stop()).To(Succeed())
 			Expect(statusSvc.NewRetrieve[task.StatusDetails]().
 				Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
@@ -275,6 +283,7 @@ var _ = Describe("Factory", func() {
 			t := newTask(ctx, typ, build(ctx, dev.Key, false))
 			dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
 			DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+			StartRun(dt.Run)
 			exec := func(cmd, key string) task.Status {
 				GinkgoHelper()
 				Expect(dt.Exec(ctx, task.Command{Task: t.Key, Type: cmd, Key: key})).
@@ -300,6 +309,7 @@ var _ = Describe("Factory", func() {
 			t := newTask(ctx, typ, build(ctx, dev.Key, false))
 			dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
 			DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+			StartRun(dt.Run)
 			Expect(dt.Exec(ctx, task.Command{Task: t.Key, Type: "bogus"})).
 				To(MatchError(driver.ErrUnsupportedCommand))
 		},
@@ -374,6 +384,7 @@ var _ = Describe("Factory", func() {
 			t = newTask(ctx, kafka.ScanTaskType, map[string]any{"rate": 2})
 			dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
 			DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+			StartRun(dt.Run)
 		})
 
 		// testConnection runs test_connection against props and returns the status
@@ -638,6 +649,66 @@ var _ = Describe("Factory", func() {
 				Expect(deviceStatus(ctx, live).Details.Connected).To(BeTrue())
 				Expect(deviceStatus(ctx, dead).Details.Connected).To(BeFalse())
 			},
+		)
+	})
+
+	Describe("Typed", func() {
+		var typed driver.Factory
+		BeforeEach(func() { typed = newFactory(kafka.FactoryConfig{Typed: true}) })
+
+		// createCluster creates a typed cluster on the suite's fake cluster and returns
+		// its key.
+		createCluster := func(ctx context.Context) device.Key {
+			GinkgoHelper()
+			r := rack.Rack{Name: "Kafka", Integrations: []string{kcluster.Integration}}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return rackSvc.NewWriter(tx).Create(ctx, &r)
+			})).To(Succeed())
+			c := kcluster.Cluster{Rack: r.Key, Name: "Plant"}
+			c.SetDefaults()
+			for _, a := range cluster.ListenAddrs() {
+				host, port := MustSucceed2(net.SplitHostPort(a))
+				p := uint16(MustSucceed(strconv.ParseUint(port, 10, 16)))
+				c.Brokers = append(c.Brokers, xnet.Address{Host: host, Port: &p})
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return kafkaSvc.Clusters.NewWriter(tx).Create(ctx, &c)
+			})).To(Succeed())
+			return c.Key.String()
+		}
+
+		DescribeTable("Should start a task on the typed cluster of its device",
+			func(ctx SpecContext, typ string, build buildConfig) {
+				key := createCluster(ctx)
+				t := newTask(ctx, typ, build(ctx, key, false))
+				dt := MustSucceed(typed.ConfigureTask(ctx, t, "cmd-1"))
+				DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+				start := task.Command{Task: t.Key, Type: "start", Key: "cmd-2"}
+				Expect(dt.Exec(ctx, start)).To(Succeed())
+				Expect(taskStatus(ctx, t).Details.Running).To(BeTrue())
+			},
+			Entry("read", kafka.ReadTaskType, readConfig),
+			Entry("write", kafka.WriteTaskType, writeConfig),
+		)
+
+		DescribeTable("Should reject a key of no typed cluster",
+			func(ctx SpecContext, typ string, build buildConfig) {
+				t := newTask(ctx, typ, build(ctx, uuid.New().String(), false))
+				Expect(typed.ConfigureTask(ctx, t, "cmd-1")).Error().
+					To(MatchError(query.ErrNotFound))
+			},
+			Entry("read", kafka.ReadTaskType, readConfig),
+			Entry("write", kafka.WriteTaskType, writeConfig),
+		)
+
+		DescribeTable("Should reject a device that is not a cluster key",
+			func(ctx SpecContext, typ string, build buildConfig) {
+				t := newTask(ctx, typ, build(ctx, "not-a-key", false))
+				Expect(typed.ConfigureTask(ctx, t, "cmd-1")).Error().
+					To(MatchError(validate.ErrValidation))
+			},
+			Entry("read", kafka.ReadTaskType, readConfig),
+			Entry("write", kafka.WriteTaskType, writeConfig),
 		)
 	})
 })

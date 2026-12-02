@@ -211,9 +211,10 @@ func (m *Multi[S, K, V]) StageDelete(scope S, key K) {
 	m.overlay.load(scope).delete(key)
 }
 
-// Get returns the keys that hold any of values, with the changes of scope applied. It
-// blocks until the bulk load finishes. The caller owns the returned slice, which is
-// never nil.
+// Get returns the keys that hold any of values, with the changes of scope applied, in
+// the order of values. A key that holds more than one of values comes once, at the
+// first of them. It blocks until the bulk load finishes. The caller owns the returned
+// slice, which is never nil.
 func (m *Multi[S, K, V]) Get(scope S, values ...V) ([]K, error) {
 	if len(values) == 0 {
 		return []K{}, nil
@@ -224,11 +225,9 @@ func (m *Multi[S, K, V]) Get(scope S, values ...V) ([]K, error) {
 	if err := m.population.err; err != nil {
 		return nil, err
 	}
-	committed := set.New[K]()
-	for _, v := range values {
-		m.forward[v].addTo(committed)
-	}
-	return mergeValues(&m.overlay, scope, committed, values), nil
+	return orderedKeys(&m.overlay, scope, values, func(keys []K, v V) []K {
+		return m.forward[v].appendTo(keys)
+	}), nil
 }
 
 // GetEach returns, at each position of values, the keys that hold that value, as Get

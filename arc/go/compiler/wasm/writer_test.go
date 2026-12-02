@@ -104,6 +104,12 @@ var _ = Describe("WASM Writer", func() {
 				Entry("bool", types.Bool()),
 			)
 
+			It("WriteNarrow should panic for a kind outside the enum", func() {
+				Expect(func() {
+					encoder.WriteNarrow(types.Type{Kind: types.Kind(99)})
+				}).To(PanicWith("unknown type kind Kind(99)"))
+			})
+
 			DescribeTable(
 				"WriteArithmetic should wrap a narrow result",
 				func(op string, t types.Type, expected []byte) {

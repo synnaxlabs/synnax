@@ -13,6 +13,7 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/types"
 )
@@ -38,12 +39,26 @@ func (s *Service) newStorage(ctx context.Context, cfg Config) (StreamWriter, err
 	if *cfg.AutoIndex {
 		cfg = withIndexes(cfg, indexes)
 		autoIndex = newIndexStamper(cfg.Keys.Uint32(), indexes, cfg.Start)
+		// The session also gates the indexes that withIndexes adds.
+		if channels, err = s.cfg.TS.RetrieveChannels(
+			ctx,
+			cfg.Keys.Uint32()...,
+		); err != nil {
+			return nil, err
+		}
 	}
+	// The gates open after the Cesium writer, which can block, so that no other
+	// session's transfer or write waits on it.
 	w, err := s.cfg.TS.OpenWriter(ctx, cfg.toStorage())
 	if err != nil {
-		return nil, err
+		return nil, s.controls.nameHolder(err, cfg.Start.Range(telem.TimeStampMax))
 	}
-	return s.newSession(w, cfg, virtual, autoIndex), nil
+	g, transfers, err := s.controls.openGates(cfg, channels)
+	if err != nil {
+		return nil, errors.Combine(err, w.Close())
+	}
+	s.controls.notify(transfers)
+	return s.newSession(w, cfg, virtual, autoIndex, g), nil
 }
 
 // unindexedStamper times each sample of a channel with no index 1ns after the one

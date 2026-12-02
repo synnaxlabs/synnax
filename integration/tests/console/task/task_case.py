@@ -169,15 +169,26 @@ class ConsoleTaskCase(SimulatorCase, ConsoleCase):
             log=self.log,
         )
 
-    def send_commands(self, page: TaskPage, *, task: sy.Task) -> None:
+    def send_commands(
+        self,
+        page: TaskPage,
+        *,
+        task: sy.Task,
+        command_values: list[list[float]] | None = None,
+    ) -> None:
         """Write two rounds of commands to the task's channels and check they stream
-        back without the task reporting an error."""
+        back without the task reporting an error.
+
+        :param command_values: The values of each round, as send_and_verify_commands
+            takes them.
+        """
         send_and_verify_commands(
             self.client,
             cmd_keys=self.channel_keys(task),
             writer_name=f"{page.page_name}_test_writer",
             task_name=page.page_name,
             task_key=task.key,
+            command_values=command_values,
         )
 
     def assert_not_deployed(self, page: TaskPage, *, label: str) -> None:

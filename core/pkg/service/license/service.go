@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package license verifies the license that a Core runs under. It checks the signature,
+// machine binding, expiry, and version of a license when the Core opens and when a user
+// activates one.
 package license
 
 import (

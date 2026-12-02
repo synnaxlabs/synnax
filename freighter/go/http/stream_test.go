@@ -547,9 +547,13 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 			keepAlive = "?freighterctxkeep_alive=1000000000"
 		)
 		var (
-			long  = testutil.Response{ID: 1, Message: strings.Repeat("a", 2000)}
-			short = testutil.Response{ID: 2}
+			long  testutil.Response
+			short testutil.Response
 		)
+		BeforeEach(func() {
+			long = testutil.Response{ID: 1, Message: strings.Repeat("a", 2000)}
+			short = testutil.Response{ID: 2}
+		})
 
 		// serve sends msgs on each stream, then waits for the client to close it.
 		serve := func(
