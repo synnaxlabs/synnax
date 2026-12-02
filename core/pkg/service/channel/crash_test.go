@@ -414,6 +414,17 @@ func (e *crashEngine) Recovered(ctx context.Context) ([]crash.Record, error) {
 		stored.Add(cesium.ChannelKey(ch.Key()))
 		byName[ch.Name] = ch
 	}
+	// Cesium removes the directory of a deleted channel in the background, so a key
+	// whose delete is live holds no data with no record.
+	keys, err := e.cesium.Keys()
+	if err != nil {
+		return nil, err
+	}
+	for _, k := range keys {
+		if k.Deleted {
+			stored.Add(k.Key)
+		}
+	}
 	infos, err := e.ts.List("")
 	if err != nil {
 		return nil, err
@@ -543,15 +554,19 @@ func orphans(locals ...distchannel.LocalKey) []string {
 }
 
 // Each entry lists every violation that the harness finds in the channel services
-// today, under Strict, where no draw decides what a crash keeps. A delete removes the
-// Cesium data after its record delete commits, and nothing sweeps, so a crash keeps the
-// Cesium channel of each deleted record. When Cesium makes its directory changes
-// durable and syncs no file, a crash also keeps the directory of a create with no meta
-// file, or an empty one, and loses its record. Open skips such a directory, and the
-// audit finds its key with no record.
+// today, under Strict, where no draw decides what a crash keeps, and an entry with none
+// holds. A delete saves a pending drop with its record delete, and each start drops the
+// storage of each pending drop, so no crash keeps the Cesium channel of a deleted
+// record. When Cesium makes its directory changes durable and syncs no file, a crash
+// keeps the directory of a create with no meta file, or an empty one, and loses its
+// record. Open skips such a directory, and the audit finds its key with no record.
 var _ = DescribeTable("Crash harness on the channel services",
 	func(ctx SpecContext, dirsDurable bool, want []string) {
 		result, err := runOnCore(ctx, dirsDurable)
+		if len(want) == 0 {
+			Expect(err).ToNot(HaveOccurred())
+			return
+		}
 		var first *crash.Violation
 		Expect(errors.As(err, &first)).To(BeTrue(), "no violation: %v", err)
 		Expect(result.Violations[0]).To(Equal(*first))
@@ -561,7 +576,7 @@ var _ = DescribeTable("Crash harness on the channel services",
 		}
 		Expect(found.Slice()).To(ConsistOf(want))
 	},
-	Entry("plain", false, orphans(3, 5, 7, 9)),
+	Entry("plain", false, nil),
 	Entry("with durable Cesium directories", true, orphans(1, 2, 3, 4, 5, 6, 7, 8, 9)),
 )
 

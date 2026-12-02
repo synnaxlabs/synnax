@@ -166,26 +166,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	s.builtInFilters = newBuiltInFilters(&s.builtIns)
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
-	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Channel]{
-		DB:   cfg.DB,
-		Name: tableName,
-		Migrations: append(
-			versions.NewMigrations(
-				cfg.HostKey,
-				parser.Config{AllowDashedNames: !*cfg.ValidateNames},
-			),
-			gorp.DanglingMigration("v61_dangling_references"),
-		),
-		// The name index runs first, so a clash of two channels names the rule that
-		// holds across the Core.
-		Indexes: append(
-			[]gorp.Index[Key, Channel]{s.names},
-			s.indexes.all()...,
-		),
-		References:      append(s.indexes.references(), s.index),
-		Issued:          cfg.Channel.Issued,
-		Instrumentation: cfg.Instrumentation,
-	}); !ok(err, s.table) {
+	if s.table, err = s.openTable(ctx); !ok(err, s.table) {
 		return nil, err
 	}
 	if s.pendingDrops, err = gorp.OpenTable(
@@ -218,6 +199,30 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	s.mu.externalNonVirtualSet.Insert(KeysFromChannels(externalNonVirtualChannels)...)
 	cfg.Framer.SetChannelResolver(distributionResolver{svc: s})
 	return s, nil
+}
+
+// openTable opens the channel table with its migrations, indexes, and references.
+func (s *Service) openTable(ctx context.Context) (*gorp.Table[Key, Channel], error) {
+	return gorp.OpenTable(ctx, gorp.TableConfig[Key, Channel]{
+		DB:   s.cfg.DB,
+		Name: tableName,
+		Migrations: append(
+			versions.NewMigrations(
+				s.cfg.HostKey,
+				parser.Config{AllowDashedNames: !*s.cfg.ValidateNames},
+			),
+			gorp.DanglingMigration("v61_dangling_references"),
+		),
+		// The name index runs first, so a clash of two channels names the rule that
+		// holds across the Core.
+		Indexes: append(
+			[]gorp.Index[Key, Channel]{s.names},
+			s.indexes.all()...,
+		),
+		References:      append(s.indexes.references(), s.index),
+		Issued:          s.cfg.Channel.Issued,
+		Instrumentation: s.cfg.Instrumentation,
+	})
 }
 
 // newRetrieve returns a Retrieve without the channel limit validator. The create,
