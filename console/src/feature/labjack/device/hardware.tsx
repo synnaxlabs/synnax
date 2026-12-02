@@ -16,24 +16,10 @@ import {
   useSave,
   useSuspended,
 } from "@/feature/labjack/device/queries";
-import {
-  INTEGRATION_KEY,
-  MAKE,
-  SCAN_TYPE,
-  SCHEMAS,
-  ZERO_PROPERTIES,
-} from "@/feature/labjack/device/types";
+import { INTEGRATION_KEY, MAKE, SCAN_TYPE } from "@/feature/labjack/device/types";
 import { Device } from "@/platform/device";
 
 const ICON = <Icon.Logo.LabJack />;
-
-/** Binds the configure form and menu items to the generic device table. */
-export const ADAPTER = Device.createLegacyAdapter({
-  make: MAKE,
-  zeroProperties: ZERO_PROPERTIES,
-  schemas: SCHEMAS,
-  suggestIdentifiers,
-});
 
 const useConfigurable = (key: labjack.device.Key): Device.Configurable => {
   const { name, identifier, serial, model, connection } = useSuspended({ key });
@@ -47,8 +33,8 @@ const useConfigurable = (key: labjack.device.Key): Device.Configurable => {
   };
 };
 
-/** Binds the configure form and menu items to the typed LabJack device table. */
-export const TYPED_ADAPTER: Device.Adapter = {
+/** Binds the configure form and menu items to the LabJack device table. */
+export const ADAPTER: Device.Adapter = {
   make: MAKE,
   resourceID: labjack.device.resourceID,
   use: useConfigurable,
@@ -70,11 +56,4 @@ export const HARDWARE: Device.Hardware = {
     "LJM is installed on that computer. LabJack hardware needs Windows or macOS.",
     "Kipling and other LabJack programs are closed, because they hold the device.",
   ],
-};
-
-/** The hardware integration whose configure form writes the typed LabJack device
- * table. */
-export const TYPED_HARDWARE: Device.Hardware = {
-  ...HARDWARE,
-  Configure: Device.createConfigure({ icon: ICON, adapter: TYPED_ADAPTER }),
 };

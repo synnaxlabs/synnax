@@ -33,10 +33,6 @@ const useEtherCATLinks = FLAGS.typedEtherCATDevices
   : useNoLinks;
 const useTypedNIDeviceLinks = () => ({ ni_device: NI.Device.useLink() });
 const useNIDeviceLinks = FLAGS.typedNIDevices ? useTypedNIDeviceLinks : useNoLinks;
-const useTypedLabJackDeviceLinks = () => ({ labjack_device: LabJack.Device.useLink() });
-const useLabJackDeviceLinks = FLAGS.typedLabJackDevices
-  ? useTypedLabJackDeviceLinks
-  : useNoLinks;
 
 // Keyed by the resource type, the segment after the cluster key in a deep link.
 const useLinks = (): void => {
@@ -46,7 +42,7 @@ const useLinks = (): void => {
     device: Device.useLink(),
     ...useEtherCATLinks(),
     icd: ICD.useLink(),
-    ...useLabJackDeviceLinks(),
+    labjack_device: LabJack.Device.useLink(),
     lineplot: LinePlot.useLink(),
     log: Log.useLink(),
     ...useNIDeviceLinks(),

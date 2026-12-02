@@ -34,10 +34,6 @@ const useListenForEtherCATSlaves = FLAGS.typedEtherCATDevices
   ? EtherCAT.Slave.useListenForChanges
   : () => {};
 
-const useListenForLabJackDevices = FLAGS.typedLabJackDevices
-  ? LabJack.Device.useListenForChanges
-  : () => {};
-
 const useListenForNIDevices = FLAGS.typedNIDevices
   ? NI.Device.useListenForChanges
   : () => {};
@@ -46,7 +42,7 @@ const SideEffect = (): null => {
   Device.useListenForChanges();
   useListenForEtherCATSlaves();
   useListenForNIDevices();
-  useListenForLabJackDevices();
+  LabJack.Device.useListenForChanges();
   EtherCAT.Device.useListenForReplacements();
   Notifications.useForward();
   Link.useDeep();
