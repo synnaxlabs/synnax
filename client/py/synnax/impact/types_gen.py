@@ -72,8 +72,8 @@ class Entry(BaseModel):
 
 
 class Hidden(BaseModel):
-    """Counts the entries whose records the caller cannot see, by effect. Counts name no
-    record.
+    """Counts, by effect, the entries that the caller cannot see: their records, or a
+    folder on their paths. Counts name no record.
 
     Attributes:
         restrict: Is the number of hidden entries that stop the change.
@@ -126,8 +126,8 @@ class Plan(BaseModel):
         entries: Are the records that the change touches, sorted by record.
         kept: Is the number of records that hold a deleted record and keep it with no
             change. They need no pick, so they are not entries.
-        hidden: Counts the entries whose records the caller cannot see. One pick covers
-            the ones that stop the change.
+        hidden: Counts the entries that the caller cannot see: their records, or a
+            folder on their paths. One pick covers the ones that stop the change.
         token: Is the hex form of a hash of the change, each visible entry, and the
             hidden counts, with the caller's picks. Apply refuses a token that no longer
             matches.

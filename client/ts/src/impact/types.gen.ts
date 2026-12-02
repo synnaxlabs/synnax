@@ -49,8 +49,8 @@ export const entryZ = z.object({
 export interface Entry extends z.infer<typeof entryZ> {}
 
 /**
- * Hidden counts the entries whose records the caller cannot see, by effect. Counts name
- * no record.
+ * Hidden counts, by effect, the entries that the caller cannot see: their records, or a
+ * folder on their paths. Counts name no record.
  */
 export const hiddenZ = z.object({
   /** restrict is the number of hidden entries that stop the change. */
@@ -118,8 +118,8 @@ export const planZ = z.object({
    */
   kept: z.uint32(),
   /**
-   * hidden counts the entries whose records the caller cannot see. One pick covers the
-   * ones that stop the change.
+   * hidden counts the entries that the caller cannot see: their records, or a folder on
+   * their paths. One pick covers the ones that stop the change.
    */
   hidden: hiddenZ,
   /**
