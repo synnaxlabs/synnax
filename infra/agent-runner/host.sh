@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/sh
 
 # Copyright 2026 Synnax Labs, Inc.
 #
@@ -11,13 +11,14 @@
 
 # Host settings that every seat must have. An SSM association runs this script as root
 # on each seat at each apply that changes it, so each step must be safe to run again.
+# SSM runs it with sh, so it must be POSIX sh.
 
-set -euo pipefail
+set -eu
 
-# Unattended upgrades run needrestart, which restarts each runner service whose job uses
-# an upgraded library and so cancels the job. A seat stops once idle, so the next boot
-# loads the new libraries.
+# Unattended upgrades run needrestart, which restarts each service that uses an upgraded
+# library. A restart of a runner, Docker, or containerd cancels the running job. A seat
+# stops once idle, so the next boot loads the new libraries.
 mkdir -p /etc/needrestart/conf.d
 cat > /etc/needrestart/conf.d/runners.conf << 'EOF'
-$nrconf{override_rc}{qr(^actions\.runner\.)} = 0;
+$nrconf{override_rc}{qr(^(?:actions\.runner\.|docker\.|containerd\.))} = 0;
 EOF
