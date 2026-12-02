@@ -724,9 +724,15 @@ var _ = Describe("Service", func() {
 			})).To(Succeed())
 			DeferCleanup(func(ctx SpecContext) {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).DeleteMany(ctx, []channel.Key{
+					w := channelSvc.NewWriter(tx)
+					for _, key := range []channel.Key{
 						outer.Key(), inner.Key(), base.Key(),
-					}, false)
+					} {
+						if err := w.Delete(ctx, key, false); err != nil {
+							return err
+						}
+					}
+					return nil
 				})).To(Succeed())
 			})
 			return base, inner, outer
