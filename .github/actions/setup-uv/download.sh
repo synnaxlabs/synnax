@@ -57,7 +57,7 @@ if [ ! -f "$tmp/$file.sha256" ]; then
     echo "::error::Failed to download $file from every host."
     exit 1
 fi
-(cd "$tmp" && shasum -a 256 -c "$file.sha256")
+(cd "$tmp" && sha256sum -c "$file.sha256")
 mkdir -p "$dir"
 if [ "$ext" = zip ]; then
     unzip -q -o "$tmp/$file" -d "$dir"
