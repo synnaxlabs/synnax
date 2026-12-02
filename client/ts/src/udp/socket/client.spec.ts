@@ -17,12 +17,8 @@ import { udp } from "@/udp";
 const client = createTestClient();
 
 /** The endpoints of every socket the spec creates. */
-const createEndpoints = (): Pick<
-  udp.socket.New,
-  "localAddress" | "localPort" | "remote"
-> => ({
-  localAddress: "0.0.0.0",
-  localPort: 5000,
+const createEndpoints = (): Pick<udp.socket.New, "local" | "remote"> => ({
+  local: { host: "0.0.0.0", port: 5000 },
   remote: { host: "10.0.0.2", port: 5001 },
 });
 

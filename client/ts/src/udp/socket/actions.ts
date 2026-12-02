@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { net, type patch, zod } from "@synnaxlabs/x";
+import { net, type patch } from "@synnaxlabs/x";
 import type { Draft } from "immer";
 import { z } from "zod";
 
@@ -24,9 +24,8 @@ import type { Socket } from "@/udp/socket/types.gen";
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
-  localAddress: z.string().optional(),
-  localPort: zod.uint16.optional(),
-  remote: net.addressZ.optional(),
+  local: net.bindAddressZ,
+  remote: net.endpointZ.optional(),
 });
 
 const applyPath = (state: Draft<Socket>, action: patch.Action): HandlerResult =>
