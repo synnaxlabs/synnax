@@ -458,6 +458,19 @@ var _ = Describe("Batch capacity", func() {
 		)
 	})
 
+	It("Should grow the region in place as a series grows", func(ctx SpecContext) {
+		h, n := newNode(ctx, addBody, wasm.DefaultBatchCapacity)
+		before := h.guest.Memory().Size()
+		for _, count := range []int{1_000, 100_000} {
+			out := runBatched(
+				ctx, h, n, f64Series(count, 1, 0), telem.NewSeriesV(0.5),
+			)
+			Expect(out.Data).To(Equal(f64Series(count, 1, 0.5).Data))
+		}
+		Expect(h.guest.Memory().Size() - before).
+			To(BeNumerically("<=", wasm.DefaultBatchCapacity))
+	})
+
 	It("Should hold guest memory growth to the capacity", func(ctx SpecContext) {
 		const count = 1_000_000
 		h, n := newNode(ctx, addBody, wasm.DefaultBatchCapacity)
