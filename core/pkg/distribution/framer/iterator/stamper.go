@@ -196,6 +196,15 @@ func (st *stamper) stampsOf(
 	if err := reader.Error(); err != nil {
 		return telem.Series{}, err
 	}
+	// An alignment's domain part is the position of its domain. A write of an earlier
+	// domain between the read of s and this read moves that position. Only the clock's
+	// domain of s holds stamps in the time range of s, so they take the domain of s.
+	for i, stamps := range st.held {
+		st.held[i].Alignment = telem.NewAlignment(
+			s.Alignment.DomainIndex(),
+			stamps.Alignment.SampleIndex(),
+		)
+	}
 	if stamps, ok := cut(st.held, s); ok {
 		return stamps, nil
 	}
