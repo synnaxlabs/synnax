@@ -1195,17 +1195,15 @@ func (w Writer) delete(
 		return err
 	}
 	pending := PendingDrop{Key: uuid.New(), Keys: held}
+	var release func()
 	if len(held) > 0 {
 		if err := w.svc.pendingDrops.NewCreate().
 			Entry(&pending).
 			Exec(ctx, w.tx); err != nil {
 			return err
 		}
-	}
-	// The commit claims the stored and leased virtual channels, so a refused delete
-	// holds nothing.
-	var release func()
-	if len(held) > 0 {
+		// The commit claims the stored and leased virtual channels, so a refused delete
+		// holds nothing.
 		gorp.BeforeCommit(w.tx, func(context.Context) error {
 			var err error
 			release, err = w.svc.cfg.Framer.ClaimDelete(held)

@@ -131,7 +131,7 @@ type Service struct {
 	index        *gorp.KeyReference[Key, Channel, Key]
 	state        *actions.State[Key, Action]
 	// builtIns holds the keys that Writer.Declare declared. A commit replaces the set
-	// under mu, so a read takes no lock.
+	// under the write lock of the DB, so a read takes no lock.
 	builtIns atomic.Pointer[builtInSet]
 	// builtInFilters holds the filters of MatchBuiltIn.
 	builtInFilters builtInFilters
@@ -139,9 +139,9 @@ type Service struct {
 		sync.RWMutex
 		// externalNonVirtualSet holds the keys of the non-virtual channels that are not
 		// built-in, which count toward the channel limit. It never holds fewer keys
-		// than the committed channels: a create adds its keys under the write lock and
-		// removes them when its commit fails, and a delete removes its keys only after
-		// its commit.
+		// than the committed channels. A write adds keys under the write lock of the DB
+		// and takes them out again when its commit fails. A write removes keys only
+		// after its commit.
 		externalNonVirtualSet set.Integer[Key]
 	}
 }

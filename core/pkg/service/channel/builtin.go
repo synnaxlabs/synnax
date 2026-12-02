@@ -110,8 +110,6 @@ func (w Writer) Declare(ctx context.Context, ch *Channel) error {
 	}
 	key := ch.Key()
 	gorp.BeforeCommit(w.tx, func(context.Context) error {
-		w.svc.mu.Lock()
-		defer w.svc.mu.Unlock()
 		w.svc.builtIns.Store(w.svc.builtIns.Load().with(key))
 		return nil
 	})
