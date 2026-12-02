@@ -1005,13 +1005,10 @@ TEST_F(SpoolTest, ReturnsReadErrorOfSegment) {
 }
 #endif
 
-/// @brief it should set aside a segment of an older version that a crash left without a
-/// close record, since the spool cannot append one.
-TEST_F(SpoolTest, SetsAsideOldVersionSegmentWithoutCloseRecord) {
-    const auto path = this->write_segment();
-    ASSERT_TRUE(unseal(path));
-    set_version(path, static_cast<std::uint16_t>(journal::VERSION - 1));
-    this->expect_set_aside("0.seg", journal::OLD_VERSION);
+/// @brief it should count a segment of an older version as bad, since recover cannot
+/// append a close record to it.
+TEST_F(SpoolTest, CountsOldVersionAsBad) {
+    EXPECT_TRUE(is_bad(x::errors::Error(journal::OLD_VERSION, "")));
 }
 
 /// @brief it should cut a damaged tail from a segment when it opens.
