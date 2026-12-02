@@ -322,10 +322,12 @@ review. A Claude session pushes against it, never along with it:
   branch again from `main`. Stack only when a piece truly cannot land alone.
 - **When the next piece needs an open PR, stack it at once, as a native GitHub stack.**
   Branch from that PR's branch, run `gh pr create --base <parent branch>`, then at once
-  `gh stack link <parent> <child>`. A base branch alone is not a stack. Never add the
-  new piece to the open PR, and never wait for the parent to merge first. When the
-  parent merges, GitHub retargets the child to `main`; restack it only if it then
-  conflicts.
+  `gh stack link <parent> <child>` (the `github/gh-stack` extension). A base branch
+  alone is not a stack. Never add the new piece to the open PR, and never wait for the
+  parent to merge first. When the parent merges, GitHub rebases the child onto `main`
+  and drops the parent's commits; restack only if it then conflicts. Auto-merge skips
+  stacked PRs, so queue a stacked `review/bot` PR with `gh stack merge <pr>` once it
+  passes the gate.
 - 🚨 **A PR shows only its own commits. NO EXCEPTIONS.** A stacked PR opened against
   `main` also shows the commits of its open parent, so the reviewer reads one change in
   several PRs. Before you open or hand over a PR, check that its diff holds only its own
