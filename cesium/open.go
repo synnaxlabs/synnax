@@ -73,6 +73,15 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 	db.mu.indexRetains = make(map[channel.Key]func())
 	db.drops.pending = make(set.Set[*unary.DB])
 	db.mu.virtualDirs = set.New[channel.Key]()
+	if err = db.openChannels(ctx, info); err != nil {
+		return nil, err
+	}
+	return db, nil
+}
+
+// openChannels opens the channel of each directory in info, then finishes each delete
+// that a crash or a Close cut short.
+func (db *DB) openChannels(ctx context.Context, info []fs.FileInfo) error {
 	var (
 		detached []string
 		dirs     = set.New[channel.Key]()
@@ -104,16 +113,16 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 		dirs.Add(key)
 		// A removal can leave a directory part gone, so Open loads a deleted channel
 		// only as the index of a kept one, through openIndex.
-		if in.has(key) {
+		if db.intents.has(key) {
 			continue
 		}
 		if err = db.openChannel(ctx, Channel{Key: key}); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	db.finishDrops(dirs)
 	db.removeDirs(detached...)
-	return db, nil
+	return nil
 }
 
 // finishDrops drops each channel with a live intent. dirs holds the keys of the channel
