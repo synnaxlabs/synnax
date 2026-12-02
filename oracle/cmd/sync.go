@@ -46,30 +46,9 @@ func runSync(cmd *cobra.Command, p *printer, _ []string) error {
 	if err != nil {
 		return errors.Wrap(err, "sync must be run within a git repository")
 	}
-
-	schemas, err := discoverSchemas(repoRoot)
+	result, err := generate(ctx, p, repoRoot)
 	if err != nil {
 		return err
-	}
-	p.schemaCount(len(schemas))
-	result, err := runPipeline(ctx, repoRoot, schemas)
-	if err != nil {
-		return err
-	}
-	if !result.Diagnostics.Ok() {
-		p.diagnostics(result.Diagnostics.String())
-		return errors.New("generation failed")
-	}
-
-	formattedSchemas, err := writeSchemaSources(result, repoRoot)
-	if err != nil {
-		return err
-	}
-	p.formattingStart(len(schemas))
-	p.formattingDone(formattedSchemas)
-
-	for name, files := range result.Outputs {
-		p.pluginDone(name, len(files))
 	}
 
 	formatters, err := buildSyncFormatters(repoRoot)
@@ -106,6 +85,38 @@ func runSync(cmd *cobra.Command, p *printer, _ []string) error {
 		len(syncResult.Unchanged)+len(syncResult.Skipped),
 	)
 	return nil
+}
+
+// generate runs the pipeline over every schema and rewrites the schema files whose
+// canonical form differs from the file on disk.
+func generate(
+	ctx context.Context,
+	p *printer,
+	repoRoot string,
+) (*pipeline.Result, error) {
+	schemas, err := discoverSchemas(repoRoot)
+	if err != nil {
+		return nil, err
+	}
+	p.schemaCount(len(schemas))
+	result, err := runPipeline(ctx, repoRoot, schemas)
+	if err != nil {
+		return nil, err
+	}
+	if !result.Diagnostics.Ok() {
+		p.diagnostics(result.Diagnostics.String())
+		return nil, errors.New("generation failed")
+	}
+	formattedSchemas, err := writeSchemaSources(result, repoRoot)
+	if err != nil {
+		return nil, err
+	}
+	p.formattingStart(len(schemas))
+	p.formattingDone(formattedSchemas)
+	for name, files := range result.Outputs {
+		p.pluginDone(name, len(files))
+	}
+	return result, nil
 }
 
 // buildSyncFormatters builds the formatter registry for generated files and buf
