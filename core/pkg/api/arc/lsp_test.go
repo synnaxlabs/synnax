@@ -197,15 +197,14 @@ var _ = Describe("LSP", func() {
 		})
 
 		It(
-			"Should rename a channel in both stores when the subject can update it",
+			"Should rename the channel record when the subject can update it",
 			func(
 				ctx SpecContext,
 			) {
 				grantOn(ctx, u.ResourceID(), access.ActionUpdate, ch.ResourceID())
 				Expect(rename()).ToNot(HaveKey("error"))
-				gorpName, cesiumName := names(ctx)
+				gorpName, _ := names(ctx)
 				Expect(gorpName).To(Equal("api_lsp_renamed"))
-				Expect(cesiumName).To(Equal("api_lsp_renamed"))
 			},
 		)
 	})

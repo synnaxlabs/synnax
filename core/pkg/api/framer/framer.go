@@ -109,6 +109,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Rack *rack.Service
+	// Namer names the channels in the errors that streams send to clients.
+	//
+	// [REQUIRED]
+	Namer *apichannel.Namer
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -126,6 +130,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.APIKey = override.Nil(c.APIKey, other.APIKey)
 	c.Password = override.Nil(c.Password, other.Password)
 	c.Rack = override.Nil(c.Rack, other.Rack)
+	c.Namer = override.Nil(c.Namer, other.Namer)
 	return c
 }
 
@@ -141,6 +146,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("api_key", c.APIKey)
 	v.NotNil("password", c.Password)
 	v.NotNil("rack", c.Rack)
+	v.NotNil("namer", c.Namer)
 	return v.Error()
 }
 
@@ -155,6 +161,7 @@ type Service struct {
 	apiKey   *apikey.Service
 	password *password.Service
 	rack     *rack.Service
+	namer    *apichannel.Namer
 	alamos.Instrumentation
 }
 
@@ -175,6 +182,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		apiKey:          cfg.APIKey,
 		password:        cfg.Password,
 		rack:            cfg.Rack,
+		namer:           cfg.Namer,
 	}, nil
 }
 
@@ -297,17 +305,22 @@ type ReadResponse struct {
 		bounds telem.TimeRange,
 		untimed channel.Keys,
 	) (*framer.Iterator, error)
+	// Name returns err with each channel error in it naming its channel for the
+	// caller of the read. An encoder runs after the middleware that names errors
+	// returns, so it passes each error of its iterators through Name.
+	Name func(ctx context.Context, err error) error
 }
 
 // Read checks that the caller may read the channels in req, along with their index
 // channels when req sets TimestampsIncluded, and returns the response an encoder
 // reads them through.
 func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, error) {
+	subject := auth.GetSubject(ctx)
 	ranges, err := validateRead(req)
 	if err != nil {
 		return ReadResponse{}, err
 	}
-	channels, indexes, readUntimed, err := s.retrieveReadChannels(ctx, req)
+	channels, indexes, readUntimed, err := s.retrieveReadChannels(ctx, subject, req)
 	if err != nil {
 		return ReadResponse{}, err
 	}
@@ -336,6 +349,9 @@ func (s *Service) Read(ctx context.Context, req ReadRequest) (ReadResponse, erro
 				Reduction:   req.Reduction,
 				ChunkSize:   int64(max(req.Latest, req.Earliest)),
 			})
+		},
+		Name: func(ctx context.Context, err error) error {
+			return s.namer.Name(ctx, subject, err)
 		},
 	}, nil
 }
@@ -388,9 +404,9 @@ func validateRead(req ReadRequest) ([]telem.TimeRange, error) {
 // the keys that the read reads with no time.
 func (s *Service) retrieveReadChannels(
 	ctx context.Context,
+	subject resource.ID,
 	req ReadRequest,
 ) (channels, indexes []channel.Channel, untimed channel.Keys, err error) {
-	subject := auth.GetSubject(ctx)
 	if err = s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
 		if err = s.enforceRetrieve(ctx, snap, subject, req.Keys); err != nil {
 			return err
@@ -587,6 +603,8 @@ const (
 )
 
 func (s *Service) Iterate(ctx context.Context, stream IteratorStream) error {
+	// The pipeline runs on its own context, which holds no subject.
+	subject := auth.GetSubject(ctx)
 	iter, err := s.openIterator(ctx, stream)
 	if err != nil {
 		return err
@@ -611,7 +629,7 @@ func (s *Service) Iterate(ctx context.Context, stream IteratorStream) error {
 			ctx context.Context,
 			res IteratorResponse,
 		) (IteratorResponse, bool, error) {
-			res.Error = s.errs.Encode(res.Error, false)
+			res.Error = s.errs.Encode(s.namer.Name(ctx, subject, res.Error), false)
 			return res, true, nil
 		},
 	}
@@ -895,7 +913,9 @@ func (s *Service) Write(ctx context.Context, stream WriterStream) error {
 	// already been freed and cancel does nothing).
 	defer cancel()
 
-	w, err := s.openWriter(sCtx, auth.GetSubject(ctx), auth.GetSession(ctx), stream)
+	// The pipeline runs on its own context, which holds no subject.
+	subject := auth.GetSubject(ctx)
+	w, err := s.openWriter(sCtx, subject, auth.GetSession(ctx), stream)
 	if err != nil {
 		return err
 	}
@@ -905,8 +925,13 @@ func (s *Service) Write(ctx context.Context, stream WriterStream) error {
 		Transform: translateWriterRequest,
 	}
 	sender := &freightfluence.TransformSender[framer.WriterResponse, WriterResponse]{
-		Sender:    freighter.SenderNopCloser[WriterResponse]{StreamSender: stream},
-		Transform: s.translateWriterResponse,
+		Sender: freighter.SenderNopCloser[WriterResponse]{StreamSender: stream},
+		Transform: func(
+			ctx context.Context,
+			res framer.WriterResponse,
+		) (WriterResponse, bool, error) {
+			return s.translateWriterResponse(ctx, subject, res)
+		},
 	}
 
 	pipe := plumber.New()
@@ -948,13 +973,14 @@ func translateWriterRequest(
 }
 
 func (s *Service) translateWriterResponse(
-	_ context.Context,
+	ctx context.Context,
+	subject resource.ID,
 	res framer.WriterResponse,
 ) (WriterResponse, bool, error) {
 	return WriterResponse{
 		Command:    res.Command,
 		Authorized: res.Authorized,
-		Err:        s.errs.Encode(res.Err, false),
+		Err:        s.errs.Encode(s.namer.Name(ctx, subject, res.Err), false),
 		End:        res.End,
 	}, true, nil
 }

@@ -145,6 +145,7 @@ func (f *factory) configureRead(
 	if rt.Runner, err = driver.NewRunner(driver.RunnerConfig{
 		DB:              f.cfg.DB,
 		Status:          f.cfg.Status,
+		Channel:         f.cfg.Channel,
 		Instrumentation: f.cfg.Instrumentation,
 		Task:            t,
 		Open:            rt.open,
@@ -175,7 +176,7 @@ func (f *factory) buildReadRecords(
 		groups  []*readGroup
 	)
 	if err = f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		c, err := check(ctx, snap, f.reads, &cfg, nil)
+		c, err := check(ctx, snap, f.reads, &cfg, nil, nil)
 		if err != nil {
 			return err
 		}

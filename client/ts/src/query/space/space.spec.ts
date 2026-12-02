@@ -379,6 +379,25 @@ describe("Answers", () => {
       expect(fetch).not.toHaveBeenCalled();
     });
 
+    it("composes an exact-key query without a live query again after a trigger table changes", () => {
+      const table = newTable();
+      const foreign = newTable();
+      table.set("a", rec("a", 1));
+      foreign.set("x", rec("x", 10));
+      const answers = new space.Space<Q, number, string, Rec>({
+        name: "thing",
+        table,
+        fetch: async () => ["a"],
+        compose: (records) => records[0].value + (foreign.get("x")?.value ?? 0),
+        keyOf: (q) => q.k,
+        triggers: [query.trigger(foreign, () => ["a"])],
+        single: true,
+      });
+      expect(answers.getCached(qA)).toEqual(11);
+      foreign.set("x", rec("x", 20));
+      expect(answers.getCached(qA)).toEqual(21);
+    });
+
     it("resolves an exact-key query to deleted from a tombstone without a live query", () => {
       const table = newTable();
       table.set("a", rec("a", 9));

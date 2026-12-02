@@ -230,13 +230,8 @@ func renameSource(
 }
 
 // newRenameReport returns a migration that writes a warning status for each rename that
-// the name and clash passes staged, renames the storage of each renamed channel through
-// channels, and then deletes the staged renames.
-func newRenameReport(
-	res *resource.Service,
-	statuses *status.Service,
-	channels *channel.Service,
-) gorp.Migration {
+// the name and clash passes staged, and then deletes the staged renames.
+func newRenameReport(res *resource.Service, statuses *status.Service) gorp.Migration {
 	return migrate.New(
 		"v63_report_renames",
 		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
@@ -248,10 +243,7 @@ func newRenameReport(
 			if err != nil {
 				return err
 			}
-			var (
-				w      = statuses.NewWriter(tx)
-				stored = make(map[channel.Key]string)
-			)
+			w := statuses.NewWriter(tx)
 			for _, r := range renames {
 				s, err := renameStatus(r, names[r.ID])
 				if err != nil {
@@ -260,17 +252,6 @@ func newRenameReport(
 				if err = w.Set(ctx, &s); err != nil {
 					return err
 				}
-				if r.ID.Type != resource.TypeChannel {
-					continue
-				}
-				key, err := channel.ParseKey(r.ID.Key)
-				if err != nil {
-					return err
-				}
-				stored[key] = names[r.ID]
-			}
-			if err = channels.RenameStorage(ctx, stored); err != nil {
-				return err
 			}
 			if err = reportTextSites(ctx, tx, res, w); err != nil {
 				return err

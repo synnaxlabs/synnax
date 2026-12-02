@@ -94,7 +94,7 @@ func checkTask(ctx context.Context, f taskFixture) error {
 	icds := lo.SliceToMap(f.ICDs, func(ic icd.ICD) (icd.Key, icd.ICD) {
 		return ic.Key, ic
 	})
-	return resolver.Check(ctx, db, read.Entries(f.Entries), icds)
+	return resolver.Check(ctx, db, read.Entries(f.Entries), icds, nil)
 }
 
 var _ = Describe("Task fixtures", func() {
