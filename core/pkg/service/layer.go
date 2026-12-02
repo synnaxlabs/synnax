@@ -1064,7 +1064,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.EtherCAT, err = ethercat.OpenService(ctx, ethercat.ServiceConfig{
 		Instrumentation: cfg.Child("ethercat"),
 		DB:              cfg.Distribution.DB,
-		Device:          l.Device,
 		Status:          l.Status,
 		Signals:         l.Signals,
 	}); !ok(err, l.EtherCAT) {

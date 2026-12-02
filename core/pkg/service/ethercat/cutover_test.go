@@ -79,7 +79,6 @@ var _ = Describe("Cutover", func() {
 		return MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
 			DB:     cdb,
 			Status: statuses,
-			Device: devices,
 			Legacy: devices,
 		}))
 	}

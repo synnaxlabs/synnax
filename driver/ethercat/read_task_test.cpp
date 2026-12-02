@@ -17,6 +17,7 @@
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "driver/ethercat/coe/coe.h"
 #include "driver/ethercat/ethercat.h"
@@ -50,7 +51,7 @@ protected:
         const x::json::json &enabled
     ) const {
         auto dev = this->slave_device;
-        dev.key += "_" + network + "_" + std::to_string(position);
+        dev.key = x::uuid::create().to_string();
         dev.make = DEVICE_MAKE;
         dev.model = SLAVE_DEVICE_MODEL;
         dev.properties["network"] = network;
@@ -153,7 +154,7 @@ protected:
             {"pdos", {{"inputs", input_pdos}, {"outputs", output_pdos}}}
         };
         synnax::device::Device dev{
-            .key = make_unique_channel_name("ecat_slave_" + std::to_string(serial)),
+            .key = x::uuid::create().to_string(),
             .rack = rack.key,
             .location = NETWORK_INTERFACE + ".Slot 1",
             .make = "DEWESoft",
@@ -481,7 +482,7 @@ TEST_F(EtherCATReadTest, InvalidSlaveDevice) {
         {"stream_rate", 10},
         {"channels",
          {{{"type", "entry"},
-           {"device", "nonexistent_device_key"},
+           {"device", "6f1c2b9e-1d0a-4d6e-9c3b-2a7f4e8d5c01"},
            {"index", 0x6000},
            {"sub_index", 1},
            {"data_type", "int16"},
@@ -508,7 +509,7 @@ TEST_F(EtherCATReadTest, InvalidSlaveDevice) {
     EXPECT_EQ(errors[1]["path"], "channels.1.device");
     EXPECT_EQ(
         errors[1]["message"],
-        R"(Found no device where key = "nonexistent_device_key")"
+        R"(Found no device where key = "6f1c2b9e-1d0a-4d6e-9c3b-2a7f4e8d5c01")"
     );
 }
 
@@ -516,7 +517,7 @@ TEST_F(EtherCATReadTest, InvalidSlaveDevice) {
 /// slaves before it.
 TEST_F(EtherCATReadTest, SlaveOnAnotherNetworkIsInvalid) {
     auto other = this->slave_device;
-    other.key += "_eth1";
+    other.key = x::uuid::create().to_string();
     other.properties["network"] = "eth1";
     ASSERT_NIL(this->client->devices.create(other));
     const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
@@ -550,7 +551,7 @@ TEST_F(EtherCATReadTest, SlaveOnAnotherNetworkIsInvalid) {
 /// valid.
 TEST_F(EtherCATReadTest, ParseConfigRejectsASlaveWithInvalidProperties) {
     auto broken = this->slave_device;
-    broken.key = make_unique_channel_name("ecat_slave_broken");
+    broken.key = x::uuid::create().to_string();
     broken.properties["serial"] = "not a number";
     ASSERT_NIL(this->client->devices.create(broken));
     const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
@@ -1546,7 +1547,7 @@ TEST_F(EtherCATReadTest, StartGivesASlaveTheSettingsOfItsOwnDevice) {
     removed.properties["serial"] = 0;
     ASSERT_NIL(this->client->devices.create(removed));
     auto replacement = this->create_configured_slave(NETWORK_INTERFACE, 2, true);
-    replacement.key += "_replacement";
+    replacement.key = x::uuid::create().to_string();
     replacement.name = "EL3102";
     replacement.properties["serial"] = 54321;
     ASSERT_NIL(this->client->devices.create(replacement));
@@ -1583,7 +1584,7 @@ TEST_F(EtherCATReadTest, StartGivesAMovedSlaveItsSettingsWhenAnotherHoldsItsPosi
     moved.properties["serial"] = 11111;
     ASSERT_NIL(this->client->devices.create(moved));
     auto staying = this->create_configured_slave(NETWORK_INTERFACE, 2, true);
-    staying.key += "_staying";
+    staying.key = x::uuid::create().to_string();
     staying.properties["serial"] = 54321;
     ASSERT_NIL(this->client->devices.create(staying));
     this->add_bus_slave(2, 54321);
@@ -1622,7 +1623,7 @@ TEST_F(EtherCATReadTest, StartFailsWhenDevicesAtAPositionDisagree) {
     removed.properties["serial"] = 0;
     ASSERT_NIL(this->client->devices.create(removed));
     auto replacement = this->create_configured_slave(NETWORK_INTERFACE, 2, true);
-    replacement.key += "_replacement";
+    replacement.key = x::uuid::create().to_string();
     replacement.name = "EL3102 spare";
     replacement.properties["serial"] = 0;
     ASSERT_NIL(this->client->devices.create(replacement));
