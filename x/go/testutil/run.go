@@ -25,9 +25,9 @@ import (
 
 // GoRun calls run in a goroutine with a child of ctx. It returns once that goroutine
 // and the goroutines it starts, directly or through others, are blocked or gone and
-// none appears between two polls, or after blockTimeout. The goroutines of run are then
-// in the baseline of a later leak check. The returned stop ends the child, waits for
-// run to return, and returns its error. Later calls to stop return the same error.
+// none appears between two polls, or after blockTimeout. A leak check skips the
+// goroutines that run starts until run returns. The returned stop ends the child, waits
+// for run to return, and returns its error. Later calls to stop return the same error.
 // GoRun works outside Ginkgo, such as in benchmarks.
 func GoRun(
 	ctx context.Context,
@@ -86,7 +86,14 @@ func waitUntilSettled(root uint64) {
 	deadline := time.Now().Add(blockTimeout)
 	var prev []uint64
 	for time.Now().Before(deadline) {
-		ids, busy := descendants(root)
+		tree := descendants(goroutine.Goroutines(), root)
+		ids := make([]uint64, len(tree))
+		busy := false
+		for i, g := range tree {
+			ids[i] = g.ID
+			busy = busy || g.State == "running" || g.State == "runnable"
+		}
+		slices.Sort(ids)
 		if !busy && slices.Equal(ids, prev) {
 			return
 		}
@@ -95,31 +102,24 @@ func waitUntilSettled(root uint64) {
 	}
 }
 
-// descendants returns the sorted IDs of root and of the goroutines it started,
-// directly or through others, and whether one of them is running or runnable.
-// Goroutine IDs do not follow creation order across processors, so it follows the
-// creator of each goroutine instead.
-func descendants(root uint64) (ids []uint64, busy bool) {
-	all := goroutine.Goroutines()
+// descendants returns the goroutine in all with ID root, then the goroutines it
+// started, directly or through others. Goroutine IDs do not follow creation order
+// across processors, so it follows the creator of each goroutine instead.
+func descendants(all []goroutine.Goroutine, root uint64) []goroutine.Goroutine {
 	children := make(map[uint64][]goroutine.Goroutine, len(all))
-	queue := make([]goroutine.Goroutine, 0, 1)
+	tree := make([]goroutine.Goroutine, 0, 1)
 	for _, g := range all {
 		if g.ID == root {
-			queue = append(queue, g)
+			tree = append(tree, g)
 		}
 		if creator, ok := creatorID(g.Backtrace); ok {
 			children[creator] = append(children[creator], g)
 		}
 	}
-	for len(queue) > 0 {
-		g := queue[0]
-		queue = queue[1:]
-		ids = append(ids, g.ID)
-		busy = busy || g.State == "running" || g.State == "runnable"
-		queue = append(queue, children[g.ID]...)
+	for i := 0; i < len(tree); i++ {
+		tree = append(tree, children[tree[i].ID]...)
 	}
-	slices.Sort(ids)
-	return ids, busy
+	return tree
 }
 
 // creatorID returns the ID of the goroutine that started the goroutine with the given

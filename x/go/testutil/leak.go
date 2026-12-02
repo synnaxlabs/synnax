@@ -10,6 +10,8 @@
 package testutil
 
 import (
+	"slices"
+
 	"github.com/onsi/ginkgo/v2"
 	"github.com/onsi/gomega"
 	"github.com/onsi/gomega/gleak"
@@ -95,5 +97,25 @@ func assertNoLeakedGoroutines(snapshot []gleak.Goroutine) {
 		// long-lived goroutines (e.g. pebble's cleanupManager.mainLoop).
 		gleak.IgnoringCreator("github.com/cockroachdb/pebble/v2/record.NewLogWriter"),
 	}
-	gomega.Eventually(gleak.Goroutines).ShouldNot(gleak.HaveLeaked(args...))
+	gomega.Eventually(unowned).ShouldNot(gleak.HaveLeaked(args...))
+}
+
+// goRunCreator is the creator function of the goroutine that calls the run of GoRun.
+const goRunCreator = "github.com/synnaxlabs/x/testutil.GoRun"
+
+// unowned returns the goroutines less those that a run of GoRun started. The run owns
+// them and the stop of GoRun waits for it, so they are not leaks. A run can start them
+// after GoRun returns, which is after the baseline of a leak check.
+func unowned() []gleak.Goroutine {
+	all := gleak.Goroutines()
+	owned := make(map[uint64]bool)
+	for _, g := range all {
+		if g.CreatorFunction != goRunCreator {
+			continue
+		}
+		for _, d := range descendants(all, g.ID)[1:] {
+			owned[d.ID] = true
+		}
+	}
+	return slices.DeleteFunc(all, func(g gleak.Goroutine) bool { return owned[g.ID] })
 }

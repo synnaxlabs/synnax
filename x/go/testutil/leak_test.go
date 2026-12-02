@@ -10,11 +10,14 @@
 package testutil_test
 
 import (
+	"context"
 	"sync"
+	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/x/testutil"
+	"golang.org/x/sync/errgroup"
 )
 
 // interceptCleanupFailures swaps Gomega's fail handler for one that records messages
@@ -72,6 +75,33 @@ var _ = Describe("Leak", func() {
 				var wg sync.WaitGroup
 				wg.Go(func() {})
 				wg.Wait()
+			})
+		})
+
+		Context("with a run from setup", Ordered, func() {
+			var (
+				start  chan struct{}
+				nested atomic.Bool
+			)
+			BeforeAll(func() {
+				start = make(chan struct{})
+				StartRun(func(ctx context.Context) error {
+					<-start
+					var g errgroup.Group
+					g.Go(func() error {
+						nested.Store(true)
+						<-ctx.Done()
+						return nil
+					})
+					<-ctx.Done()
+					return g.Wait()
+				})
+			})
+			ShouldNotLeakGoroutinesPerSpec()
+
+			It("skips the goroutines that the run starts after GoRun returns", func() {
+				close(start)
+				Eventually(nested.Load).Should(BeTrue())
 			})
 		})
 
