@@ -11,13 +11,10 @@ import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Diagram } from "@synnaxlabs/pluto";
 import { record } from "@synnaxlabs/x";
 
-import { TRIGGERS } from "@/feature/schematic/menu/Arrange";
-import { type Arrange, useArrange } from "@/feature/schematic/toolbar/arrange";
+import { TRIGGERS, useArrange } from "@/feature/schematic/arrange";
 import { Session } from "@/session";
 
-type Action = keyof typeof TRIGGERS;
-
-const CONFIG: Triggers.ModeConfig<Action | "none"> = {
+const CONFIG: Triggers.ModeConfig<keyof typeof TRIGGERS | "none"> = {
   defaultMode: "none",
   modes: {
     none: [],
@@ -26,19 +23,6 @@ const CONFIG: Triggers.ModeConfig<Action | "none"> = {
 };
 
 const FLATTENED = Triggers.flattenConfig(CONFIG);
-
-const ACTIONS: Record<Action, (a: Arrange) => void> = {
-  rotateRight: (a) => a.handleRotate("clockwise"),
-  rotateLeft: (a) => a.handleRotate("counterclockwise"),
-  alignLeft: (a) => a.handleAlignToLocation("left"),
-  alignCenter: (a) => a.handleAlignAlongDirection("y"),
-  alignRight: (a) => a.handleAlignToLocation("right"),
-  alignTop: (a) => a.handleAlignToLocation("top"),
-  alignMiddle: (a) => a.handleAlignAlongDirection("x"),
-  alignBottom: (a) => a.handleAlignToLocation("bottom"),
-  spaceAcross: (a) => a.handleDistribute("x"),
-  spaceDown: (a) => a.handleDistribute("y"),
-};
 
 // Higher than the Ranges toolbar's R, so R rotates while the canvas has the focus.
 const PRIORITY = 1;
@@ -50,8 +34,8 @@ const PRIORITY = 1;
  */
 export const ArrangeKeys = (): null => {
   const { hasFocus } = Diagram.useContext();
-  const selected = Session.Schematic.useSelectSelected();
-  const arrange = useArrange(selected);
+  const getState = Session.Schematic.useGet();
+  const arrange = useArrange();
   Triggers.use({
     triggers: FLATTENED,
     double: true,
@@ -59,10 +43,10 @@ export const ArrangeKeys = (): null => {
     enabled: hasFocus,
     callback: ({ triggers, stage, stopPropagation }) => {
       if (stage !== "start") return;
-      const mode = Triggers.determineMode(CONFIG, triggers);
-      if (mode === "none") return;
+      const command = Triggers.determineMode(CONFIG, triggers);
+      if (command === "none") return;
       stopPropagation();
-      ACTIONS[mode](arrange);
+      arrange(command, getState().selected);
     },
   });
   return null;

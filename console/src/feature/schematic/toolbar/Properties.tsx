@@ -26,7 +26,7 @@ import {
 import { deep, type direction, type text } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { removeShielded, useArrange } from "@/feature/schematic/toolbar/arrange";
+import { arrangeableOf, removeShielded, useArrange } from "@/feature/schematic/arrange";
 import { COLOR_FIELDS } from "@/feature/schematic/toolbar/colorFields";
 import { LineSections } from "@/feature/schematic/toolbar/LineSections";
 import { CSS } from "@/platform/css";
@@ -100,15 +100,8 @@ const MultiConfig = ({ configByKey }: MultiElementPropertiesProps): ReactElement
   const parentOf = Schematic.useParentOf();
   const theme = Theming.use();
   const seriesColors = Color.useSeriesValues();
-  const {
-    movable,
-    rotatable,
-    handleAlignToLocation,
-    handleAlignAlongDirection,
-    handleDistribute,
-    handleRotateIndividual,
-    handleRotateGroup,
-  } = useArrange(selected);
+  const arrange = useArrange();
+  const { movable, rotatable } = arrangeableOf(selected, configByKey, parentOf);
   // The selection closure includes group configs, so shielding sees locked flags.
   const editableByKey = removeShielded(configByKey, parentOf);
   const symbolsByKey = new Map<string, Schematic.Node.Config>();
@@ -180,38 +173,38 @@ const MultiConfig = ({ configByKey }: MultiElementPropertiesProps): ReactElement
               <Flex.Box x>
                 <Button.Button
                   tooltip="Align symbols vertically"
-                  onClick={() => handleAlignAlongDirection("x")}
+                  onClick={() => arrange("alignMiddle", selected)}
                 >
                   <Icon.Align.YCenter />
                 </Button.Button>
                 <Button.Button
                   tooltip="Align symbols horizontally"
-                  onClick={() => handleAlignAlongDirection("y")}
+                  onClick={() => arrange("alignCenter", selected)}
                 >
                   <Icon.Align.XCenter />
                 </Button.Button>
                 <Divider.Divider direction="y" />
                 <Button.Button
                   tooltip="Align symbols left"
-                  onClick={() => handleAlignToLocation("left")}
+                  onClick={() => arrange("alignLeft", selected)}
                 >
                   <Icon.Align.Left />
                 </Button.Button>
                 <Button.Button
                   tooltip="Align symbols top"
-                  onClick={() => handleAlignToLocation("top")}
+                  onClick={() => arrange("alignTop", selected)}
                 >
                   <Icon.Align.Top />
                 </Button.Button>
                 <Button.Button
                   tooltip="Align symbols bottom"
-                  onClick={() => handleAlignToLocation("bottom")}
+                  onClick={() => arrange("alignBottom", selected)}
                 >
                   <Icon.Align.Bottom />
                 </Button.Button>
                 <Button.Button
                   tooltip="Align symbols right"
-                  onClick={() => handleAlignToLocation("right")}
+                  onClick={() => arrange("alignRight", selected)}
                 >
                   <Icon.Align.Right />
                 </Button.Button>
@@ -223,13 +216,13 @@ const MultiConfig = ({ configByKey }: MultiElementPropertiesProps): ReactElement
               <Flex.Box x>
                 <Button.Button
                   tooltip="Distribute symbol spacing horizontally"
-                  onClick={() => handleDistribute("x")}
+                  onClick={() => arrange("spaceAcross", selected)}
                 >
                   <Icon.Distribute.X />
                 </Button.Button>
                 <Button.Button
                   tooltip="Distribute symbol spacing vertically"
-                  onClick={() => handleDistribute("y")}
+                  onClick={() => arrange("spaceDown", selected)}
                 >
                   <Icon.Distribute.Y />
                 </Button.Button>
@@ -241,13 +234,13 @@ const MultiConfig = ({ configByKey }: MultiElementPropertiesProps): ReactElement
               <Flex.Box x>
                 <Button.Button
                   tooltip="Rotate symbols clockwise"
-                  onClick={() => handleRotateIndividual("clockwise")}
+                  onClick={() => arrange("rotateEachRight", selected)}
                 >
                   <Icon.RotateGroup.CW />
                 </Button.Button>
                 <Button.Button
                   tooltip="Rotate symbols counterclockwise"
-                  onClick={() => handleRotateIndividual("counterclockwise")}
+                  onClick={() => arrange("rotateEachLeft", selected)}
                 >
                   <Icon.RotateGroup.CCW />
                 </Button.Button>
@@ -259,13 +252,13 @@ const MultiConfig = ({ configByKey }: MultiElementPropertiesProps): ReactElement
               <Flex.Box x>
                 <Button.Button
                   tooltip="Rotate selection clockwise"
-                  onClick={() => handleRotateGroup("clockwise")}
+                  onClick={() => arrange("rotateTogetherRight", selected)}
                 >
                   <Icon.RotateAroundCenter.CW />
                 </Button.Button>
                 <Button.Button
                   tooltip="Rotate selection counterclockwise"
-                  onClick={() => handleRotateGroup("counterclockwise")}
+                  onClick={() => arrange("rotateTogetherLeft", selected)}
                 >
                   <Icon.RotateAroundCenter.CCW />
                 </Button.Button>

@@ -11,7 +11,7 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Control, Diagram, Schematic } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import { Arrange } from "@/feature/schematic/menu/Arrange";
+import { ArrangeItem } from "@/feature/schematic/menu/ArrangeItem";
 import { OpenLinePlotItem } from "@/feature/schematic/menu/OpenLinePlotItem";
 import { SymbolMenuItems } from "@/feature/schematic/toolbar/selection";
 import { Framer } from "@/platform/framer";
@@ -31,7 +31,7 @@ export const ContextMenu = (): ReactElement => {
       <Schematic.Menu.ClipboardItems />
       <Schematic.Menu.SelectAllItem />
       <Menu.Divider />
-      <Arrange />
+      <ArrangeItem />
       <Schematic.Menu.GroupItems />
       <SymbolMenuItems />
       <Schematic.Menu.LineItems />

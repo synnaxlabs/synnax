@@ -10,16 +10,17 @@
 import { DataType, framer, panel, project, schematic } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
-import { Schematic as PSchematic } from "@synnaxlabs/pluto";
+import { Panel as PPanel, Schematic as PSchematic } from "@synnaxlabs/pluto";
 import { aether, canvas } from "@synnaxlabs/pluto/ether";
 import { location } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import type { ReactElement } from "react";
+import { Profiler, type ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { Schematic } from "@/feature/schematic";
+import { useArrange } from "@/feature/schematic/arrange";
 import {
   client,
   createSymbolPayload,
@@ -366,6 +367,19 @@ describe("Schematic tab content", () => {
       await open(getElement("a"));
       expect(readMenuLabels()).toEqual([VIEW_MODES]);
     });
+
+    it("should open the view-mode menu on Shift+F10 in the canvas", async () => {
+      await renderMenu([], { editable: false });
+      getCanvas().focus();
+      await act(async () => {
+        fireEvent.keyDown(getCanvas(), { code: "ShiftLeft", shiftKey: true });
+        fireEvent.keyDown(getCanvas(), { code: "F10", shiftKey: true });
+        fireEvent.keyUp(getCanvas(), { code: "F10", shiftKey: true });
+        fireEvent.keyUp(getCanvas(), { code: "ShiftLeft" });
+      });
+      await screen.findByRole("menuitem", { name: /Enable editing/, hidden: true });
+      expect(readMenuLabels()).toEqual([["Enable editing", "Take control"]]);
+    });
   });
 
   describe("arrange keys", () => {
@@ -474,6 +488,73 @@ describe("Schematic tab content", () => {
         const { nodes } = await client.schematics.retrieve(key);
         expect(nodes.map((n) => n.position.x)).toEqual([0, 0]);
       });
+    });
+
+    it("should rotate the selection as it is when R fires", async () => {
+      const { key, store } = await renderSchematic(Content, {
+        schematic: {
+          nodes: [
+            { key: "a", position: { x: 0, y: 0 }, config: TANK },
+            { key: "b", position: { x: 200, y: 0 }, config: TANK },
+          ],
+        },
+        sessionState: { editable: true, selected: ["a"] },
+        additionalRegistry: REGISTRY,
+        visible: true,
+      });
+      await waitFor(() => getElement("b"));
+      act(() => {
+        store.dispatch(Session.Schematic.setSelected({ key, selected: ["b"] }));
+      });
+      getCanvas().focus();
+      await pressR(getCanvas());
+      await waitFor(async () =>
+        expect((await retrieveConfigs(key)).b).toMatchObject({
+          orientation: location.rotate(TANK.orientation, "clockwise"),
+        }),
+      );
+      expect((await retrieveConfigs(key)).a).toMatchObject({
+        orientation: TANK.orientation,
+      });
+    });
+
+    // The keys hold a key listener, so a hook that re-renders on each drag frame
+    // would drop and add that listener on each frame.
+    it("should not re-render the arrange hook when a symbol moves", async () => {
+      const onRender = vi.fn();
+      const Probe = (): null => {
+        useArrange();
+        return null;
+      };
+      const Bench = (): ReactElement => {
+        const { key } = PPanel.useTabResource();
+        return (
+          <>
+            <Content />
+            <PSchematic.Suspended schematicKey={key}>
+              <Profiler id="arrange" onRender={onRender}>
+                <Probe />
+              </Profiler>
+            </PSchematic.Suspended>
+          </>
+        );
+      };
+      const { key } = await renderSchematic(Bench, {
+        schematic: { nodes: [{ key: "a", position: { x: 0, y: 0 }, config: TANK }] },
+        sessionState: { editable: true, selected: ["a"] },
+        additionalRegistry: REGISTRY,
+        visible: true,
+      });
+      await waitFor(() => getElement("a"));
+      const renders = onRender.mock.calls.length;
+      await act(async () => {
+        await client.schematics.dispatch(
+          key,
+          schematic.setNodePosition({ key: "a", position: { x: 80, y: 40 } }),
+        );
+      });
+      await waitFor(() => expect(getElement("a").style.transform).toContain("80px"));
+      expect(onRender).toHaveBeenCalledTimes(renders);
     });
   });
 });
