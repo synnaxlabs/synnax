@@ -4605,7 +4605,9 @@ protected:
         auto parser = x::json::Parser(task_meta.config);
         auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(this->client, parser));
         task_cfg.loop_budget = loop_budget;
-        this->bus->register_channels(inputs);
+        this->bus->register_channels(
+            ASSERT_NIL_P(this->client->channels.retrieve(inputs))
+        );
         if (control_factory == nullptr)
             control_factory = std::make_shared<bypass::pipeline::StreamerFactory>(
                 this->unreachable,
@@ -4628,7 +4630,10 @@ protected:
                     this->mock_writer,
                     this->bus,
                     std::make_shared<control::States>(),
-                    0
+                    0,
+                    [client = this->client](
+                        const std::vector<synnax::channel::Key> &keys
+                    ) { return client->channels.retrieve(keys); }
                 ),
                 std::move(control_factory),
                 nullptr,
@@ -4686,7 +4691,7 @@ protected:
     /// empty string.
     [[nodiscard]] std::string warning() const {
         auto statuses = this->ctx->snapshot();
-        const auto *found = find_status_by_variant(
+        const auto found = find_status_by_variant(
             statuses,
             synnax::status::VARIANT_WARNING
         );
@@ -4790,7 +4795,7 @@ TEST_F(OutageTest, WarnsOnFailedCalculation) {
                nullptr;
     }());
     auto statuses = this->ctx->snapshot();
-    const auto *warning = find_status_by_variant(
+    const auto warning = find_status_by_variant(
         statuses,
         synnax::status::VARIANT_WARNING
     );
