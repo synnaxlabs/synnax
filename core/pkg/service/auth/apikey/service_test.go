@@ -126,6 +126,73 @@ var _ = Describe("Service", func() {
 			))
 		})
 	})
+	Describe("CreateWithSecret", func() {
+		createWithSecret := func(
+			ctx context.Context,
+			sub resource.ID,
+			secret []byte,
+		) (apikey.APIKey, string, error) {
+			var (
+				k     apikey.APIKey
+				token string
+			)
+			err := db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				k, token, err = svc.NewWriter(tx).
+					CreateWithSecret(ctx, sub, "driver", 0, secret)
+				return err
+			})
+			return k, token, err
+		}
+		newSecret := func() []byte {
+			return []byte(uuid.New().String()[:32])
+		}
+		It("Should return the same key and token for a repeated secret", func(
+			ctx SpecContext,
+		) {
+			sub, secret := subject(), newSecret()
+			first, firstToken := MustSucceed2(createWithSecret(ctx, sub, secret))
+			retry, retryToken := MustSucceed2(createWithSecret(ctx, sub, secret))
+			Expect(retry).To(Equal(first))
+			Expect(retryToken).To(Equal(firstToken))
+			Expect(svc.NewRetrieve().Where(apikey.MatchSubjects(sub)).Count(ctx, db)).
+				To(Equal(1))
+			Expect(svc.Authenticate(ctx, proof(retryToken))).To(Equal(auth.Identity{
+				Subject:    sub,
+				Credential: first.Key,
+				Version:    first.Created,
+			}))
+		})
+		It("Should create a new key for another secret", func(ctx SpecContext) {
+			sub := subject()
+			first, _ := MustSucceed2(createWithSecret(ctx, sub, newSecret()))
+			second, _ := MustSucceed2(createWithSecret(ctx, sub, newSecret()))
+			Expect(second.Key).ToNot(Equal(first.Key))
+		})
+		It("Should create a new key for the same secret of another subject", func(
+			ctx SpecContext,
+		) {
+			secret := newSecret()
+			first, _ := MustSucceed2(createWithSecret(ctx, subject(), secret))
+			second, _ := MustSucceed2(createWithSecret(ctx, subject(), secret))
+			Expect(second.Key).ToNot(Equal(first.Key))
+		})
+		It("Should reject the secret of an expired key", func(ctx SpecContext) {
+			sub, secret := subject(), newSecret()
+			expires := telem.NewTimeStamp(clock.Now().Add(time.Hour))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, _, err := svc.NewWriter(tx).
+					CreateWithSecret(ctx, sub, "driver", expires, secret)
+				return err
+			})).To(Succeed())
+			clock.Advance(time.Hour)
+			Expect(createWithSecret(ctx, sub, secret)).Error().
+				To(MatchError(ContainSubstring("expired")))
+		})
+		It("Should reject a secret of the wrong length", func(ctx SpecContext) {
+			Expect(createWithSecret(ctx, subject(), []byte("short"))).Error().
+				To(MatchError(validate.ErrValidation))
+		})
+	})
 	Describe("Authenticate", func() {
 		It("Should prove the key's subject and credential", func(ctx SpecContext) {
 			sub := subject()

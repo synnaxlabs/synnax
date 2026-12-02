@@ -92,6 +92,14 @@ Rack struct {
         @ref kind      use
         @ref on_delete restrict
     }
+    enrollment   uuid?      {
+        @doc value    """
+            is the ID that a Driver chose before it created the rack. A create with the
+            same enrollment returns this rack, so a Driver can retry enrollment.
+        """
+        @filter
+        @index unique
+    }
 
     action Create {
         rack Rack

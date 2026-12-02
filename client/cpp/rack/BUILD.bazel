@@ -39,6 +39,7 @@ cc_library(
         "//x/cpp/json",
         "//x/cpp/patch",
         "//x/cpp/pb",
+        "//x/cpp/uuid",
         "//x/go/filter:filter_grpc",
     ],
 )

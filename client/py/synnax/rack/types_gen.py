@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 from typing import Any, Literal, TypeAlias, TypedDict, override as _override
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -157,6 +158,9 @@ class Base(BaseModel):
             connect. Absent until a Driver reports it.
         group: Is the group the rack sits in, if any.
         role: Is the role that grants the rack its permissions.
+        enrollment: Is the ID that a Driver chose before it created the rack. A create
+            with the same enrollment returns this rack, so a Driver can retry
+            enrollment.
     """
 
     key: Key = Field(ge=0, le=4294967295)
@@ -167,6 +171,7 @@ class Base(BaseModel):
     version: str | None = None
     group: group_.Key | None = None
     role: role_.Key
+    enrollment: UUID | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -188,6 +193,9 @@ class Rack(BaseModel):
             connect. Absent until a Driver reports it.
         group: Is the group the rack sits in, if any.
         role: Is the role that grants the rack its permissions.
+        enrollment: Is the ID that a Driver chose before it created the rack. A create
+            with the same enrollment returns this rack, so a Driver can retry
+            enrollment.
     """
 
     key: Key = Field(default=Key(0), ge=0, le=4294967295)
@@ -198,6 +206,7 @@ class Rack(BaseModel):
     version: str | None = None
     group: group_.Key | None = None
     role: role_.Key | None = Field(default=None, exclude=True)
+    enrollment: UUID | None = None
 
     @_override
     def __hash__(self) -> int:

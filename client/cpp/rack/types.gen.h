@@ -25,6 +25,7 @@
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "core/pkg/api/rack/pb/rack.pb.h"
 #include "core/pkg/service/rack/pb/rack.pb.h"
@@ -168,6 +169,10 @@ struct Rack {
     /// @brief version is the version of the Driver that runs the rack, written at each
     /// connect. Absent until a Driver reports it.
     std::optional<std::string> version;
+    /// @brief enrollment is the ID that a Driver chose before it created the rack. A
+    /// create with the same enrollment returns this rack, so a Driver can retry
+    /// enrollment.
+    std::optional<x::uuid::UUID> enrollment;
 
     static Rack parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

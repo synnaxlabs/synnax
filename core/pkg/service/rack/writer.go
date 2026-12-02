@@ -11,6 +11,7 @@ package rack
 
 import (
 	"context"
+	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -19,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -36,6 +38,8 @@ type Writer struct {
 	statuses *status.Service
 	// table is the Gorp table for rack entries.
 	table *gorp.Table[Key, Rack]
+	// indexes are the secondary indexes of table.
+	indexes indexes
 	// driverRole is the role each new rack receives.
 	driverRole role.Key
 	// deletableEmbedded is the one embedded rack that Delete accepts: the rack of a
@@ -123,9 +127,33 @@ func (w Writer) writeStatus(ctx context.Context, r *Rack) error {
 // Create creates a rack with the Driver role and attaches a create action that holds
 // it. A rack with a zero key gets a new key. Create stores the status provided on the
 // rack, or the default "unknown" status when none is provided, and sets r.Status to it.
-// Create returns an error wrapping validate.ErrValidation when a rack with the key
-// exists.
+// When a stored rack holds the enrollment of r, Create creates nothing and sets r to
+// that rack and its status. Create returns an error wrapping validate.ErrValidation
+// when a rack with the key exists, the enrollment is the nil UUID, or another rack
+// holds the enrollment.
 func (w Writer) Create(ctx context.Context, r *Rack) error {
+	if r.Enrollment != nil {
+		if *r.Enrollment == uuid.Nil() {
+			return errors.Wrap(validate.ErrValidation, "enrollment must not be nil")
+		}
+		enrolled, err := w.retrieveEnrolled(ctx, *r.Enrollment)
+		if err == nil {
+			if !r.Key.IsZero() && r.Key != enrolled.Key {
+				return errors.Wrapf(
+					validate.ErrValidation,
+					"enrollment %s is held by rack %s, not %s",
+					*r.Enrollment,
+					enrolled.Key,
+					r.Key,
+				)
+			}
+			*r = enrolled
+			return w.writeStatus(ctx, r)
+		}
+		if !errors.Is(err, query.ErrNotFound) {
+			return err
+		}
+	}
 	var err error
 	if r.Key.IsZero() {
 		r.Key, err = w.newKey(ctx)
@@ -155,6 +183,18 @@ func (w Writer) Create(ctx context.Context, r *Rack) error {
 	}
 	w.dispatcher.Attach(w.tx, r.Key, NewCreateAction(CreatePayload{Rack: *r}))
 	return nil
+}
+
+func (w Writer) retrieveEnrolled(
+	ctx context.Context,
+	enrollment uuid.UUID,
+) (Rack, error) {
+	var r Rack
+	err := Retrieve{indexes: w.indexes, gorp: w.table.NewRetrieve()}.
+		Where(MatchEnrollments(enrollment)).
+		Entry(&r).
+		Exec(ctx, w.tx)
+	return r, err
 }
 
 // SetGroup applies a set of the group to each rack with keys, moving it into g, or out

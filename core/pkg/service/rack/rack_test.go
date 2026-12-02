@@ -381,6 +381,53 @@ var _ = Describe("Rack", Ordered, func() {
 			Expect(res.Name).To(Equal("original"))
 			Expect(res.Integrations).To(Equal([]string{"ni"}))
 		})
+		Describe("Enrollment", func() {
+			It("Should return the stored rack for a repeated enrollment", func(
+				ctx SpecContext,
+			) {
+				enrollment := uuid.New()
+				first := rack.Rack{Name: "enrolled", Enrollment: &enrollment}
+				Expect(writer.Create(ctx, &first)).To(Succeed())
+				retry := rack.Rack{Name: "enrolled", Enrollment: &enrollment}
+				Expect(writer.Create(ctx, &retry)).To(Succeed())
+				Expect(retry.Key).To(Equal(first.Key))
+				Expect(retry.Status).ToNot(BeNil())
+				Expect(retry.Status.Key).To(Equal(first.Status.Key))
+				Expect(svc.NewRetrieve().
+					Where(rack.MatchNames("enrolled")).
+					Count(ctx, tx)).To(Equal(1))
+			})
+			It("Should create a new rack for another enrollment", func(
+				ctx SpecContext,
+			) {
+				a, b := uuid.New(), uuid.New()
+				first := rack.Rack{Name: "enrolled-a", Enrollment: &a}
+				Expect(writer.Create(ctx, &first)).To(Succeed())
+				second := rack.Rack{Name: "enrolled-a", Enrollment: &b}
+				Expect(writer.Create(ctx, &second)).To(Succeed())
+				Expect(second.Key).ToNot(Equal(first.Key))
+				Expect(*second.Enrollment).To(Equal(b))
+			})
+			It("Should reject an enrollment that another rack holds", func(
+				ctx SpecContext,
+			) {
+				enrollment := uuid.New()
+				held := rack.Rack{Name: "held", Enrollment: &enrollment}
+				Expect(writer.Create(ctx, &held)).To(Succeed())
+				other := rack.Rack{
+					Key:        held.Key + 1000,
+					Name:       "other",
+					Enrollment: &enrollment,
+				}
+				Expect(writer.Create(ctx, &other)).
+					To(MatchError(ContainSubstring("is held by rack")))
+			})
+			It("Should reject the nil UUID", func(ctx SpecContext) {
+				nilID := uuid.Nil()
+				r := rack.Rack{Name: "nil", Enrollment: &nilID}
+				Expect(writer.Create(ctx, &r)).To(MatchError(validate.ErrValidation))
+			})
+		})
 	})
 	Describe("CreateMany", func() {
 		BeforeEach(openTx)

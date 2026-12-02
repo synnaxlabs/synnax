@@ -19,6 +19,7 @@ import (
 	v1 "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v1"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
+	v4 "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v4"
 )
 
 // MigrationsConfig configures the stored-rack migration chain.
@@ -34,6 +35,7 @@ func NewMigrations(cfg MigrationsConfig) []gorp.Migration {
 			v2.Migration,
 			v3.Migration,
 			v3.MembersMigration,
+			v4.Migration,
 		},
 	)
 }

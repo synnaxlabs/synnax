@@ -11,20 +11,20 @@
 
 package versions
 
-import "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
+import "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v4"
 
 // Key is a composite identifier for a rack. The high 16 bits contain the Core key, and
 // the low 16 bits contain the local sequential key. A rack is leased to the Core named
 // in its high bits, so writes route to the Core running its Driver.
-type Key = v3.Key
+type Key = v4.Key
 
 // StatusDetails contains rack-specific status details.
-type StatusDetails = v3.StatusDetails
+type StatusDetails = v4.StatusDetails
 
 // Status is rack-specific status information including operational state.
-type Status = v3.Status
+type Status = v4.Status
 
 // Rack is a collection container for hardware devices and tasks running on a specific
 // Core. Racks are the integration point between the Core and physical hardware through
 // the Driver.
-type Rack = v3.Rack
+type Rack = v4.Rack

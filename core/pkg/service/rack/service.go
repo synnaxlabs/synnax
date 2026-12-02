@@ -332,6 +332,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		status:     s.Status.NewWriter(tx),
 		statuses:   s.Status,
 		table:      s.table,
+		indexes:    s.indexes,
 		driverRole: s.DriverRole,
 		dispatcher: s.state.Dispatcher(),
 		deletableEmbedded: lo.Ternary(

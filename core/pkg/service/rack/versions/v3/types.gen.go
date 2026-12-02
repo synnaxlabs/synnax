@@ -16,7 +16,6 @@ import (
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // Key is a composite identifier for a rack. The high 16 bits contain the Core key, and
@@ -55,13 +54,4 @@ type Rack struct {
 	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 	// Role is the role that grants the rack its permissions.
 	Role role.Key `json:"role" msgpack:"role"`
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (r Rack) Validate() error {
-	v := validate.New("Rack")
-	v.NonZero("key", r.Key)
-	v.NotEmptyString("name", r.Name)
-	return v.Error()
 }

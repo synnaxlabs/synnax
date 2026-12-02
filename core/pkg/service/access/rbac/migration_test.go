@@ -31,7 +31,7 @@ import (
 	ontologyv0 "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	rackversions "github.com/synnaxlabs/synnax/pkg/service/rack/versions"
-	rackv3 "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
+	rackv4 "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v4"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -87,8 +87,8 @@ var _ = Describe("Migration chain", func() {
 		u := userv1.User{Key: uuid.New(), Name: "u"}
 		Expect(gorp.WrapWriter[userv1.Key, userv1.User](db).Set(ctx, u)).
 			To(Succeed())
-		rck := rackv3.Rack{Key: rack.NewKey(1, 10), Name: "r"}
-		Expect(gorp.WrapWriter[rackv3.Key, rackv3.Rack](db).Set(ctx, rck)).
+		rck := rackv4.Rack{Key: rack.NewKey(1, 10), Name: "r"}
+		Expect(gorp.WrapWriter[rackv4.Key, rackv4.Rack](db).Set(ctx, rck)).
 			To(Succeed())
 		newPolicy := func(name string) policyv1.Policy {
 			return policyv1.Policy{

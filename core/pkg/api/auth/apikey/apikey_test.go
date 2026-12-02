@@ -192,6 +192,30 @@ var _ = Describe("API keys", func() {
 			)).Error().
 				To(MatchError(ContainSubstring("expires: must be in the future")))
 		})
+		It("Should return the same key and token for a repeated secret", func(
+			ctx SpecContext,
+		) {
+			req := apiapikey.CreateRequest{
+				Subject: rackID,
+				Name:    "driver",
+				Secret:  []byte(uuid.New().String()[:32]),
+			}
+			first := MustSucceed(createKey(authed(ctx, engToken), req))
+			retry := MustSucceed(createKey(authed(ctx, engToken), req))
+			Expect(retry).To(Equal(first))
+			keys := MustSucceed(retrieveKeys(
+				authed(ctx, rootToken),
+				apiapikey.RetrieveRequest{Subjects: []resource.ID{rackID}},
+			))
+			Expect(keys.Keys).To(ConsistOf(first.Key))
+		})
+		It("Should pick a secret when the secret is empty", func(ctx SpecContext) {
+			res := MustSucceed(createKey(
+				authed(ctx, bobToken),
+				apiapikey.CreateRequest{Name: "ci", Secret: []byte{}},
+			))
+			Expect(res.Token).To(HavePrefix("syk_"))
+		})
 		It("Should let an Engineer create a key for a rack", func(ctx SpecContext) {
 			res := MustSucceed(create(ctx, engToken, rackID))
 			session := MustSucceed(authSvc.Authenticate(

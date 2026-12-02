@@ -87,11 +87,15 @@ func (createRequestTranslator) Backward(
 	_ context.Context,
 	r *grpcauth.APIKeyCreateRequest,
 ) (apikey.CreateRequest, error) {
-	return apikey.CreateRequest{
+	req := apikey.CreateRequest{
 		Subject: grpcauth.SubjectBackward(r.Subject),
 		Name:    r.Name,
 		Expires: telem.TimeStamp(r.Expires),
-	}, nil
+	}
+	if len(r.Secret) > 0 {
+		req.Secret = r.Secret
+	}
+	return req, nil
 }
 
 func (createResponseTranslator) Forward(

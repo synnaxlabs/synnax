@@ -146,6 +146,7 @@ export const LIST_FIELDS: readonly string[] = [
   "integrations",
   "group",
   "role",
+  "enrollment",
 ];
 
 const compareNumbers = (a: number | bigint, b: number | bigint): number =>

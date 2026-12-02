@@ -522,10 +522,12 @@ func (x *APIKey) GetExpires() int64 {
 }
 
 type APIKeyCreateRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Subject       *Subject               `protobuf:"bytes,1,opt,name=subject,proto3" json:"subject,omitempty"`
-	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
-	Expires       int64                  `protobuf:"varint,3,opt,name=expires,proto3" json:"expires,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Subject *Subject               `protobuf:"bytes,1,opt,name=subject,proto3" json:"subject,omitempty"`
+	Name    string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Expires int64                  `protobuf:"varint,3,opt,name=expires,proto3" json:"expires,omitempty"`
+	// An empty secret means the Core picks one.
+	Secret        []byte `protobuf:"bytes,4,opt,name=secret,proto3" json:"secret,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -579,6 +581,13 @@ func (x *APIKeyCreateRequest) GetExpires() int64 {
 		return x.Expires
 	}
 	return 0
+}
+
+func (x *APIKeyCreateRequest) GetSecret() []byte {
+	if x != nil {
+		return x.Secret
+	}
+	return nil
 }
 
 type APIKeyCreateResponse struct {
@@ -806,11 +815,12 @@ const file_core_pkg_transport_grpc_auth_auth_proto_rawDesc = "" +
 	"\asubject\x18\x02 \x01(\v2\x12.grpc.auth.SubjectR\asubject\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12\x18\n" +
 	"\acreated\x18\x04 \x01(\x03R\acreated\x12\x18\n" +
-	"\aexpires\x18\x05 \x01(\x03R\aexpires\"q\n" +
+	"\aexpires\x18\x05 \x01(\x03R\aexpires\"\x89\x01\n" +
 	"\x13APIKeyCreateRequest\x12,\n" +
 	"\asubject\x18\x01 \x01(\v2\x12.grpc.auth.SubjectR\asubject\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x18\n" +
-	"\aexpires\x18\x03 \x01(\x03R\aexpires\"Q\n" +
+	"\aexpires\x18\x03 \x01(\x03R\aexpires\x12\x16\n" +
+	"\x06secret\x18\x04 \x01(\fR\x06secret\"Q\n" +
 	"\x14APIKeyCreateResponse\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\tR\x05token\x12#\n" +
 	"\x03key\x18\x02 \x01(\v2\x11.grpc.auth.APIKeyR\x03key\"G\n" +

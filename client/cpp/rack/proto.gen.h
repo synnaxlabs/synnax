@@ -133,6 +133,7 @@ inline std::pair<::service::rack::pb::Rack, x::errors::Error> Rack::to_proto() c
     for (const auto &item: this->integrations)
         pb.add_integrations(item);
     if (this->version.has_value()) pb.set_version(*this->version);
+    if (this->enrollment.has_value()) pb.set_enrollment(this->enrollment->to_string());
     return {pb, x::errors::NIL};
 }
 
@@ -150,6 +151,11 @@ Rack::from_proto(const ::service::rack::pb::Rack &pb) {
     for (const auto &item: pb.integrations())
         cpp.integrations.push_back(item);
     if (pb.has_version()) cpp.version = pb.version();
+    if (pb.has_enrollment()) {
+        auto [v, err] = x::uuid::UUID::parse(pb.enrollment());
+        if (err) return {{}, err};
+        cpp.enrollment = v;
+    }
     return {cpp, x::errors::NIL};
 }
 

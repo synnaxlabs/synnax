@@ -11,11 +11,14 @@ package apikey
 
 import (
 	"context"
+	"crypto/subtle"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -38,22 +41,74 @@ func (w Writer) Create(
 	name string,
 	expires telem.TimeStamp,
 ) (APIKey, string, error) {
-	if expires == 0 {
-		expires = telem.TimeStampMax
-	}
-	k := APIKey{
-		Key:     uuid.New(),
-		Subject: subject,
-		Name:    name,
-		Created: w.svc.now(),
-		Expires: expires,
-	}
+	k := APIKey{Key: uuid.New(), Subject: subject}
 	token, hash, err := auth.NewToken(prefix, k.Key)
 	if err != nil {
 		return APIKey{}, "", err
 	}
 	k.Hash = hash
-	if err = w.write(ctx, &k); err != nil {
+	return w.store(ctx, k, token, name, expires)
+}
+
+// CreateWithSecret is Create with a secret the caller chose, which must be
+// [auth.SecretLen] bytes. When a key of subject already holds the secret, it creates
+// nothing and returns that key with the same token, so a retry after a lost response
+// leaves one key. It returns a validation error when that key expired.
+func (w Writer) CreateWithSecret(
+	ctx context.Context,
+	subject resource.ID,
+	name string,
+	expires telem.TimeStamp,
+	secret []byte,
+) (APIKey, string, error) {
+	if len(secret) != auth.SecretLen {
+		return APIKey{}, "", errors.Wrapf(
+			validate.ErrValidation,
+			"secret must be %d bytes",
+			auth.SecretLen,
+		)
+	}
+	var held []APIKey
+	if err := w.svc.NewRetrieve().
+		Where(MatchSubjects(subject)).
+		Entries(&held).
+		Exec(ctx, w.tx); err != nil && !errors.Is(err, query.ErrNotFound) {
+		return APIKey{}, "", err
+	}
+	for _, k := range held {
+		token, hash := auth.SecretToken(prefix, k.Key, secret)
+		if subtle.ConstantTimeCompare(k.Hash, hash) != 1 {
+			continue
+		}
+		if w.svc.expired(k) {
+			return APIKey{}, "", errors.Wrapf(
+				validate.ErrValidation,
+				"API key %s with this secret expired",
+				k.Key,
+			)
+		}
+		return k, token, nil
+	}
+	k := APIKey{Key: uuid.New(), Subject: subject}
+	token, hash := auth.SecretToken(prefix, k.Key, secret)
+	k.Hash = hash
+	return w.store(ctx, k, token, name, expires)
+}
+
+// store sets the name, creation time, and expiry of k, stores it, and returns it with
+// token. A zero expires becomes [telem.TimeStampMax].
+func (w Writer) store(
+	ctx context.Context,
+	k APIKey,
+	token string,
+	name string,
+	expires telem.TimeStamp,
+) (APIKey, string, error) {
+	if expires == 0 {
+		expires = telem.TimeStampMax
+	}
+	k.Name, k.Created, k.Expires = name, w.svc.now(), expires
+	if err := w.write(ctx, &k); err != nil {
 		return APIKey{}, "", err
 	}
 	return k, token, nil

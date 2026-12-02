@@ -95,6 +95,10 @@ func RackToPB(r rack.Rack) (*Rack, error) {
 		v := r.Group.String()
 		pb.Group = &v
 	}
+	if r.Enrollment != nil {
+		v := r.Enrollment.String()
+		pb.Enrollment = &v
+	}
 	return pb, nil
 }
 
@@ -128,6 +132,13 @@ func RackFromPB(pb *Rack) (rack.Rack, error) {
 			return rack.Rack{}, err
 		}
 		r.Group = &v
+	}
+	if pb.Enrollment != nil {
+		v, err := uuid.Parse(*pb.Enrollment)
+		if err != nil {
+			return rack.Rack{}, err
+		}
+		r.Enrollment = &v
 	}
 	defaults.FillGroups(&r)
 	return r, nil

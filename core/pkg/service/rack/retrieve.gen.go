@@ -14,6 +14,7 @@ package rack
 import (
 	"context"
 	"slices"
+	"uuid"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
@@ -31,10 +32,11 @@ const tableName = "rack"
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name   *gorp.SortedIndex[Key, Rack, string]
-	group  *gorp.KeyReference[Key, Rack, group.Key]
-	role   *gorp.KeyReference[Key, Rack, role.Key]
-	search *gorp.SearchIndex[Key, Rack]
+	name       *gorp.SortedIndex[Key, Rack, string]
+	enrollment *gorp.UniqueIndex[Key, Rack, uuid.UUID]
+	group      *gorp.KeyReference[Key, Rack, group.Key]
+	role       *gorp.KeyReference[Key, Rack, role.Key]
+	search     *gorp.SearchIndex[Key, Rack]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -45,6 +47,17 @@ func newIndexes() indexes {
 		name: gorp.NewSortedIndex[Key, Rack, string](
 			"name",
 			func(e *Rack) string { return compare.TextKey(string(e.Name)) },
+		),
+		enrollment: gorp.NewUniqueIndex[Key, Rack, uuid.UUID](
+			"enrollment",
+			"rack.Rack.enrollment",
+			func(e *Rack) (uuid.UUID, bool) {
+				if e.Enrollment == nil {
+					var none uuid.UUID
+					return none, false
+				}
+				return *e.Enrollment, true
+			},
 		),
 		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Rack, group.Key]{
 			Name:     "group",
@@ -106,6 +119,7 @@ func newIndexes() indexes {
 func (i indexes) all() []gorp.Index[Key, Rack] {
 	return []gorp.Index[Key, Rack]{
 		i.name,
+		i.enrollment,
 		i.search,
 	}
 }
@@ -287,6 +301,25 @@ func setGroup(
 func MatchRoles(vals ...role.Key) Filter {
 	return func(r Retrieve) gorp.Filter[Key, Rack] {
 		return r.indexes.role.Filter(vals...)
+	}
+}
+
+// MatchEnrollments returns a filter for
+// racks whose Enrollment matches any of the
+// provided values.
+func MatchEnrollments(vals ...uuid.UUID) Filter {
+	return func(r Retrieve) gorp.Filter[Key, Rack] {
+		return r.indexes.enrollment.Filter(vals...)
+	}
+}
+
+// MatchHasEnrollment returns a filter for racks that hold a
+// Enrollment when has is true, and hold none when has is false.
+func MatchHasEnrollment(has bool) Filter {
+	return func(Retrieve) gorp.Filter[Key, Rack] {
+		return gorp.Match(func(_ gorp.Context, e *Rack) (bool, error) {
+			return (e.Enrollment != nil) == has, nil
+		})
 	}
 }
 

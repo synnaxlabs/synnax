@@ -116,6 +116,19 @@ var _ = Describe("APIKey", func() {
 				&grpcauth.APIKeyCreateRequest{Name: "ci", Expires: 7},
 			)).Expires).To(Equal(telem.TimeStamp(7)))
 		})
+		It("Should translate the secret", func(ctx SpecContext) {
+			secret := []byte("0123456789abcdef0123456789abcdef")
+			Expect(MustSucceed(keyCreate.RequestTranslator.Backward(
+				ctx,
+				&grpcauth.APIKeyCreateRequest{Secret: secret},
+			)).Secret).To(Equal(secret))
+		})
+		It("Should leave an empty secret unset", func(ctx SpecContext) {
+			Expect(MustSucceed(keyCreate.RequestTranslator.Backward(
+				ctx,
+				&grpcauth.APIKeyCreateRequest{Secret: []byte{}},
+			)).Secret).To(BeNil())
+		})
 	})
 
 	Describe("APIKeyCreateResponse", func() {

@@ -139,6 +139,11 @@ export const payloadZ = z.object({
   group: group.keyZ.optional(),
   /** role is the role that grants the rack its permissions. */
   role: role.keyZ,
+  /**
+   * enrollment is the ID that a Driver chose before it created the rack. A create with
+   * the same enrollment returns this rack, so a Driver can retry enrollment.
+   */
+  enrollment: z.uuid().optional(),
 });
 export interface Payload extends z.infer<typeof payloadZ> {}
 

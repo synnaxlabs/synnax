@@ -90,6 +90,9 @@ type CreateRequest struct {
 	// Expires is when the key stops logging in. Zero or [telem.TimeStampMax] means
 	// never.
 	Expires telem.TimeStamp `json:"expires"`
+	// Secret is the secret of the key when not empty. A create with the secret of a key
+	// of the subject returns that key, so a retry after a lost response leaves one key.
+	Secret []byte `json:"secret,omitempty"`
 }
 
 // CreateResponse is a new API key.
@@ -102,7 +105,8 @@ type CreateResponse struct {
 
 // Create creates an API key for the caller, or for another user or rack. It returns a
 // validation error when the API key method is off, the name is empty, the subject is
-// not a user or rack that exists, or the expiry is not in the future.
+// not a user or rack that exists, the expiry is not in the future, or the secret has
+// the wrong length.
 func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -112,7 +116,23 @@ func (s *Service) Create(
 		return CreateResponse{}, err
 	}
 	subject := lo.Ternary(req.Subject.IsZero(), apiauth.GetSubject(ctx), req.Subject)
-	k, token, err := s.apiKey.NewWriter(tx).Create(ctx, subject, req.Name, req.Expires)
+	w := s.apiKey.NewWriter(tx)
+	var (
+		k     apikey.APIKey
+		token string
+		err   error
+	)
+	if len(req.Secret) > 0 {
+		k, token, err = w.CreateWithSecret(
+			ctx,
+			subject,
+			req.Name,
+			req.Expires,
+			req.Secret,
+		)
+	} else {
+		k, token, err = w.Create(ctx, subject, req.Name, req.Expires)
+	}
 	if err != nil {
 		return CreateResponse{}, err
 	}

@@ -93,6 +93,8 @@ message APIKeyCreateRequest {
   Subject subject = 1;
   string name = 2;
   int64 expires = 3;
+  // An empty secret means the Core picks one.
+  bytes secret = 4;
 }
 
 message APIKeyCreateResponse {

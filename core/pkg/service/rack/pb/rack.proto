@@ -45,6 +45,9 @@ message Rack {
   optional string version = 6;
   // group is the group the rack sits in, if any.
   optional string group = 7;
+  // enrollment is the ID that a Driver chose before it created the rack. A create with
+  // the same enrollment returns this rack, so a Driver can retry enrollment.
+  optional string enrollment = 9;
 }
 message WhereList {
   repeated Where values = 1;

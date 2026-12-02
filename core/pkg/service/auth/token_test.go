@@ -35,6 +35,17 @@ var _ = Describe("Token", func() {
 		Expect(a).ToNot(Equal(b))
 		Expect(aHash).ToNot(Equal(bHash))
 	})
+	It("Should make the same token from the same secret", func() {
+		key := uuid.New()
+		secret := make([]byte, auth.SecretLen)
+		a, aHash := auth.SecretToken("syk_", key, secret)
+		b, bHash := auth.SecretToken("syk_", key, secret)
+		Expect(a).To(Equal(b))
+		Expect(aHash).To(Equal(bHash))
+		parsedKey, parsedHash := MustSucceed2(auth.ParseToken("syk_", a))
+		Expect(parsedKey).To(Equal(key))
+		Expect(parsedHash).To(Equal(aHash))
+	})
 	DescribeTable("Should reject a malformed token", func(token string) {
 		Expect(auth.ParseToken("syk_", token)).Error().
 			To(MatchError(auth.ErrInvalidToken))

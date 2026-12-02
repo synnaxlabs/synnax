@@ -19,6 +19,7 @@
 #include "client/cpp/status/json.gen.h"
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/uuid/uuid.h"
 
 namespace synnax::rack {
 
@@ -45,6 +46,7 @@ inline Rack Rack::parse(x::json::Parser parser) {
             std::vector<std::string>{}
         ),
         .version = parser.field<std::optional<std::string>>("version"),
+        .enrollment = parser.field<std::optional<x::uuid::UUID>>("enrollment"),
     };
 }
 
@@ -56,6 +58,7 @@ inline x::json::json Rack::to_json() const {
     if (this->status.has_value()) j["status"] = this->status->to_json();
     j["integrations"] = this->integrations;
     if (this->version.has_value()) j["version"] = *this->version;
+    if (this->enrollment.has_value()) j["enrollment"] = this->enrollment->to_json();
     return j;
 }
 
