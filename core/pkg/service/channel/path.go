@@ -173,7 +173,8 @@ func (p Path) visible(allowed func(resource.ID) bool) bool {
 // channel at the top level. Names compare in NFC. A channel that allowed refuses is
 // missing, and so is a path through a folder that it refuses. A key finds a channel in
 // any folder. The first missing path returns a query.ErrNotFound error that names the
-// paths of the channels of its last name that the subject can see.
+// paths of the channels of its last name that the subject can see. It finds a channel
+// past the license limit, so a caller that uses the channel reads it with NewRetrieve.
 func (s *Service) KeysByPaths(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -190,7 +191,7 @@ func (s *Service) KeysByPaths(
 			match = MatchKeys(Key(key))
 		}
 		var found []Channel
-		if err := s.NewRetrieve().
+		if err := s.newRetrieve().
 			AllowFolders(allowed).
 			Where(match).
 			Entries(&found).
@@ -218,7 +219,7 @@ func (s *Service) notFound(
 ) error {
 	name := path[strings.LastIndexByte(path, pathSeparator)+1:]
 	var named []Channel
-	if err := s.NewRetrieve().
+	if err := s.newRetrieve().
 		Where(MatchNames(normalizeName(name))).
 		Entries(&named).
 		Exec(ctx, snap); err != nil {
