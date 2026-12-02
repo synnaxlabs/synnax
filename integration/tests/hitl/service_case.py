@@ -89,11 +89,11 @@ class ServiceCase(RemoteDriverCase):
             name="HITL Service Crash", text=sy.Text(raw=_SOURCE), mode="text"
         )
         self._arc_key = arc.key
-        internal = self.client.arcs.update_task(arc.key, rack=self.rack.key)
+        internal = self.client.arcs.update_task(
+            arc.key, rack=self.rack.key, auto_start=True
+        )
         assert internal is not None
         tsk = ArcTask(internal=internal)
-        tsk.config.auto_start = True
-        self.client.tasks.configure(tsk)
         # A Driver starts an auto-start task only when the Driver starts.
         tsk.start()
         self._wait_for_ticks()

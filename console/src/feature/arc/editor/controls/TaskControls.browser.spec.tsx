@@ -366,6 +366,55 @@ describe("TaskControls", () => {
       );
       expect(queryIconButton(container, "play")).toBeNull();
       expect(queryIconButton(container, "stop")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Auto start" })).toBeNull();
+    });
+  });
+
+  describe("auto start", () => {
+    const findToggle = async (): Promise<HTMLElement> =>
+      await screen.findByRole("button", { name: "Auto start" });
+
+    it("should disable the toggle while no rack is bound", async () => {
+      const a = await client.arcs.create({
+        name: uniqueName("arc"),
+        type: "automation",
+        source: { mode: "text" },
+      });
+      await renderControls(a.key);
+      expect((await findToggle()).getAttribute("aria-disabled")).toBe("true");
+    });
+
+    it("should show the stored value", async () => {
+      const rck = await createArcRack();
+      const a = await client.arcs.create({
+        name: uniqueName("arc"),
+        type: "automation",
+        source: { mode: "text" },
+      });
+      await client.arcs.updateTask(a.key, { rack: rck.key, autoStart: true });
+      await renderControls(a.key);
+      await waitFor(async () => expect((await findToggle()).textContent).toBe("On"));
+    });
+
+    it("should turn on auto start of a bound arc", async () => {
+      const rck = await createArcRack();
+      const a = await client.arcs.create({
+        name: uniqueName("arc"),
+        type: "automation",
+        source: { mode: "text" },
+      });
+      await client.arcs.updateTask(a.key, { rack: rck.key });
+      await renderControls(a.key);
+      const toggle = await findToggle();
+      await waitFor(() => expect(toggle.getAttribute("aria-disabled")).toBeNull());
+      expect(toggle.textContent).toBe("Off");
+      fireEvent.click(toggle);
+      await waitFor(async () => {
+        const tsk = await client.arcs.task.retrieve(a.key);
+        expect(tsk?.config.autoStart).toBe(true);
+        expect(tsk?.rack).toBe(rck.key);
+      });
+      await waitFor(() => expect(toggle.textContent).toBe("On"));
     });
   });
 });

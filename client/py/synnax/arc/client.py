@@ -68,6 +68,7 @@ class _UpdateTaskRequest(BaseModel):
     key: Key
     rack: rack_.Key | None = None
     performance: Performance | None = None
+    auto_start: bool | None = None
 
 
 class _UpdateTaskResponse(BaseModel):
@@ -365,6 +366,7 @@ class Client:
         *,
         rack: rack_.Key | None = None,
         performance: Performance | None = None,
+        auto_start: bool | None = None,
     ) -> task_.Task | None:
         """Changes the task of the automation with key. A field left as None stays as
         it is.
@@ -373,13 +375,16 @@ class Client:
         :param rack: Binds the automation to the rack, creating its task or moving the
             existing one. A rack of 0 unbinds it and deletes its task.
         :param performance: Sets how closely the task's runtime holds timer deadlines.
+        :param auto_start: Sets whether the task starts when its Driver starts.
         :returns: The task, or None after an unbind.
         :raises ValidationError: When unbinding while the task is running, or when
-            setting the performance of an automation with no rack.
+            setting the performance or auto start of an automation with no rack.
         """
         res = self._client.send(
             "/arc/update-task",
-            _UpdateTaskRequest(key=key, rack=rack, performance=performance),
+            _UpdateTaskRequest(
+                key=key, rack=rack, performance=performance, auto_start=auto_start
+            ),
             _UpdateTaskResponse,
         )
         return None if res.task is None else self._tasks.sugar([res.task])[0]

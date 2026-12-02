@@ -399,7 +399,21 @@ describe("arc", () => {
       const created = await client.arcs.create(newTextArc(`no-rack-${id.create()}`));
       await expect(
         client.arcs.updateTask(created.key, { performance: "low" }),
-      ).rejects.toThrow("cannot set the performance of an arc with no rack");
+      ).rejects.toThrow("cannot set the task settings of an arc with no rack");
+    });
+
+    it("sets auto start and keeps the performance", async () => {
+      const rack = await client.racks.create({ name: `rack-${id.create()}` });
+      const created = await client.arcs.create(newTextArc(`auto-${id.create()}`));
+      const first = await client.arcs.updateTask(created.key, {
+        rack: rack.key,
+        performance: "high",
+      });
+      expect(first?.config.autoStart).toBe(false);
+      const set = await client.arcs.updateTask(created.key, { autoStart: true });
+      expect(set?.key).toEqual(first?.key);
+      expect(set?.config.autoStart).toBe(true);
+      expect(set?.config.performance).toEqual("high");
     });
 
     it("leaves the task untouched when the subject may not set the rack", async () => {

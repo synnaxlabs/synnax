@@ -106,6 +106,7 @@ const updateTaskReqZ = z.object({
   key: keyZ,
   rack: rack.keyZ.optional(),
   performance: arcTask.performanceZ.optional(),
+  autoStart: z.boolean().optional(),
 });
 const updateTaskResZ = z.object({ task: task.payloadZ().nullish() });
 
@@ -118,6 +119,8 @@ export interface UpdateTaskParams {
   rack?: rack.Key;
   /** Sets how closely the task's runtime holds timer deadlines. */
   performance?: arcTask.Performance;
+  /** Sets whether the task starts when its Driver starts. */
+  autoStart?: boolean;
 }
 
 export interface ClientConfig {
@@ -271,7 +274,7 @@ export class Client extends query.Retriever<
   /**
    * Changes the Arc's task. Returns the task, or null after an unbind.
    * @throws {ValidationError} when unbinding while the task is running, or when
-   * setting the performance of an Arc with no rack.
+   * setting the performance or auto start of an Arc with no rack.
    */
   async updateTask(key: Key, params: UpdateTaskParams): Promise<task.Task | null> {
     // Drops an unbound task from the cache so it is not served until the delete
