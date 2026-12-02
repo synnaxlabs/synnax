@@ -144,9 +144,10 @@ framing adds the delimiter. After each query, the task waits up to 100 ms for th
 before it sends the next query. Entries on one connection take turns. To stop the poll,
 clear **Query**.
 
-The query must fit the framing. With a **Fixed length** framing, the query has exactly
-**Length** bytes. With a **Sync and length** framing, the query starts with room for the
-header, which the task fills in, and has no checksum, which the task adds.
+The query must fit the framing. With a **Delimited** framing, the query does not hold
+the delimiter, which the task adds. With a **Fixed length** framing, the query has
+exactly **Length** bytes. With a **Sync and length** framing, the query starts with room
+for the header, which the task fills in, and has no checksum, which the task adds.
 
 In Python, set `poll=sy.icd.Poll(query=b"P", rate=2 * sy.Rate.HZ)` on the entry.
 
