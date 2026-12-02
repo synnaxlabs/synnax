@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	"github.com/synnaxlabs/x/validate"
+	"github.com/tetratelabs/wazero"
 )
 
 func stamps(n int64) telem.Series {
@@ -470,6 +471,28 @@ var _ = Describe("Batch capacity", func() {
 		Expect(h.guest.Memory().Size() - before).
 			To(BeNumerically("<=", wasm.DefaultBatchCapacity))
 	})
+
+	DescribeTable("Should fall back to the per-sample path when guest memory is full",
+		func(ctx SpecContext, limitPages uint32, counts []int) {
+			h := newHarnessOn(
+				ctx,
+				wazero.NewRuntimeConfigCompiler().WithMemoryLimitPages(limitPages),
+				binaryOpGraph("op", "lhs", "rhs", types.F64(), types.F64(), addBody),
+				nil,
+			)
+			DeferCleanup(h.Close)
+			n := h.CreateNode(ctx, "op")
+			for _, count := range counts {
+				out := runBatched(
+					ctx, h, n, f64Series(count, 1, 0), telem.NewSeriesV(0.5),
+				)
+				Expect(out.Data).To(Equal(f64Series(count, 1, 0.5).Data))
+			}
+			Expect(h.guest.Memory().Size()).To(BeNumerically("<=", limitPages*65536))
+		},
+		Entry("no room for a region", uint32(1), []int{1_000}),
+		Entry("no room to grow the region in place", uint32(2), []int{1_000, 100_000}),
+	)
 
 	It("Should hold guest memory growth to the capacity", func(ctx SpecContext) {
 		const count = 1_000_000
