@@ -303,6 +303,8 @@ example, or system instruction.
    lower a tier a reviewer raised.
 6. **Add the `preview` label** only when the PR changes the Console UI or a reviewer
    needs a live Core to check it. The label deploys a preview Core with the Console.
+7. **Keep the title and body current.** After each push, read the title and body against
+   the diff and fix what is stale or too long. A reviewer reads them first.
 
 ### 🚨 Rule 3: Cut small PRs into `main`, early and often 🚨
 
@@ -318,10 +320,12 @@ review. A Claude session pushes against it, never along with it:
 - **Prefer separate branches off `main` over a stack.** A dependency on unmerged work
   usually means the earlier piece should have merged already: open it, get it in, then
   branch again from `main`. Stack only when a piece truly cannot land alone.
-- **When the next piece needs an open PR, stack it at once.** Branch from that PR's
-  branch, open the new PR against it, and name the parent in the description. Never add
-  the new piece to the open PR, and never wait for the parent to merge first. When the
-  parent merges, merge `main` into the child and retarget it to `main`.
+- **When the next piece needs an open PR, stack it at once, as a native GitHub stack.**
+  Branch from that PR's branch, run `gh pr create --base <parent branch>`, then at once
+  `gh stack link <parent> <child>`. A base branch alone is not a stack. Never add the
+  new piece to the open PR, and never wait for the parent to merge first. When the
+  parent merges, GitHub retargets the child to `main`; restack it only if it then
+  conflicts.
 - 🚨 **A PR shows only its own commits. NO EXCEPTIONS.** A stacked PR opened against
   `main` also shows the commits of its open parent, so the reviewer reads one change in
   several PRs. Before you open or hand over a PR, check that its diff holds only its own
