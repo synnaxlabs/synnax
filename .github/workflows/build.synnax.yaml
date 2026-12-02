@@ -909,10 +909,6 @@ jobs:
             gh release upload --clobber "$RELEASE_TAG"
             "core/synnax-v$VERSION-$OS_NAME$EXE"
 
-      - name: Clean build caches (Ubuntu)
-        if: always() && matrix.os == 'ubuntu-build-bot'
-        run: integration/scripts/clean_build_caches.sh 25
-
       - name: Clean build caches (Windows)
         if: always() && matrix.os == 'windows-build-bot'
         shell: powershell
