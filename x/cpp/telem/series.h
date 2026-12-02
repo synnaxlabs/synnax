@@ -1085,11 +1085,8 @@ public:
             this->validate_density<T>();
             if (this->size() >= this->cap()) return 0;
             this->ensure_exclusive();
-            memcpy(
-                this->buffer.get() + this->sample_count++ * sizeof(T),
-                &d,
-                sizeof(T)
-            );
+            constexpr size_t width = sizeof(T);
+            memcpy(this->buffer.get() + this->sample_count++ * width, &d, width);
             return 1;
         }
     }
@@ -1234,7 +1231,8 @@ public:
             this->validate_density<T>();
             const auto adjusted = this->validate_bounds(index);
             T value;
-            memcpy(&value, this->buffer.get() + adjusted * sizeof(T), sizeof(T));
+            constexpr size_t width = sizeof(T);
+            memcpy(&value, this->buffer.get() + adjusted * width, width);
             return value;
         }
     }
