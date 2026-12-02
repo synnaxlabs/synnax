@@ -66,7 +66,8 @@ var _ = Describe("Purge", func() {
 				telem.NewSeriesV(1.0, 2.0, 3.0),
 			},
 		))).To(Succeed())
-		svc := openService(ctx, node)
+		cfg, _ := serviceConfig(ctx, node, node.DB)
+		svc := MustSucceed(channel.OpenService(ctx, cfg))
 		ch := channel.Channel{
 			Name:     channeltestutil.UniqueChannelName(),
 			DataType: telem.TimestampT,
@@ -81,7 +82,7 @@ var _ = Describe("Purge", func() {
 
 	It("Should list the data that no channel record or pending drop names, with "+
 		"its bytes", func(ctx SpecContext) {
-		pending := key(902)
+		pending := key(920)
 		store(ctx, cesium.Channel{
 			Key:      uint32(pending),
 			IsIndex:  true,
