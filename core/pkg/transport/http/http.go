@@ -168,7 +168,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/channel/retrieve",
 		),
-		ChannelDelete: unary[channel.DeleteRequest, struct{}](
+		ChannelDelete: unary[channel.DeleteRequest, channel.DeleteResponse](
 			router,
 			"/api/v1/channel/delete",
 		),

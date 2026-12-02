@@ -892,6 +892,19 @@ describe("cached reads", () => {
       );
     });
 
+    it("should drop the unused index of a deleted calculated channel from the store", async () => {
+      const calc = await client.channels.create({
+        name: `qry_${id.create()}`,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        expression: "return 1",
+      });
+      expect(calc.index).not.toEqual(0);
+      await client.channels.retrieve(calc.index);
+      await client.channels.delete(calc.key);
+      await expect(client.channels.retrieve(calc.index)).rejects.toThrow(NotFoundError);
+    });
+
     it("should delete a channel in a folder by its path", async () => {
       const { ch, path } = await createInFolder();
       await client.channels.delete(path);

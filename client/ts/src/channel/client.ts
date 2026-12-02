@@ -701,16 +701,16 @@ export class Client extends query.Retriever<
     const keys = refs.filter((l): l is Key => typeof l === "number");
     const names = refs.filter((l): l is Name => typeof l === "string");
     if (names.length > 0) {
-      await this.writer.delete({ keys, names });
+      this.store.delete(await this.writer.delete({ keys, names }));
       return;
     }
     const drop = () => [this.store.delete(keys)];
-    await query.optimistic({
+    const deleted = await query.optimistic({
       rollbacks: drop(),
       onOptimistic: opts.onOptimistic,
       commit: async () => await this.writer.delete({ keys }),
     });
-    drop();
+    this.store.delete(deleted);
   }
 
   /**

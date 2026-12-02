@@ -117,7 +117,7 @@ type Transport struct {
 	// CHANNEL
 	ChannelCreate   freighter.UnaryServer[channel.CreateRequest, channel.CreateResponse]
 	ChannelRetrieve freighter.UnaryServer[channel.RetrieveRequest, channel.RetrieveResponse]
-	ChannelDelete   freighter.UnaryServer[channel.DeleteRequest, struct{}]
+	ChannelDelete   freighter.UnaryServer[channel.DeleteRequest, channel.DeleteResponse]
 	// ImpactPlan returns what a delete of records would do.
 	ImpactPlan freighter.UnaryServer[apiimpact.PlanRequest, apiimpact.Response]
 	// ImpactApply carries out a delete of records with the caller's picks.

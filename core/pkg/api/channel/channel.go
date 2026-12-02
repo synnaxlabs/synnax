@@ -619,15 +619,23 @@ type DeleteRequest struct {
 	Names []string     `json:"names"`
 }
 
+// DeleteResponse holds the key of each channel that a delete removed.
+type DeleteResponse struct {
+	// Keys are the keys of the request, the keys of its paths, and the index of each
+	// deleted calculated channel that no other channel uses.
+	Keys channel.Keys `json:"keys" msgpack:"keys"`
+}
+
 // Delete deletes the channels that the request names by key, then those it names by
 // path (channel.Service.KeysByPaths) as the subject of ctx sees them, in two impact
-// deletes with the default of each record that holds them. Deleting a built-in channel
-// is a validation error, and a task that uses a channel refuses the delete.
+// deletes with the default of each record that holds them. It returns the key of each
+// channel that it deletes. Deleting a built-in channel is a validation error, and a
+// task that uses a channel refuses the delete.
 func (s *Service) Delete(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DeleteRequest,
-) (struct{}, error) {
+) (DeleteResponse, error) {
 	named, err := LookUpToAct(
 		ctx,
 		tx,
@@ -638,11 +646,16 @@ func (s *Service) Delete(
 		req.Names,
 	)
 	if err != nil {
-		return struct{}{}, err
+		return DeleteResponse{}, err
 	}
+	var res DeleteResponse
 	for _, keys := range []channel.Keys{req.Keys, named} {
 		if len(keys) == 0 {
 			continue
+		}
+		removed, _, err := s.internal.PlanDelete(ctx, tx, keys)
+		if err != nil {
+			return DeleteResponse{}, err
 		}
 		if _, err = s.impact.Apply(
 			ctx,
@@ -650,10 +663,12 @@ func (s *Service) Delete(
 			channel.ResourceIDsFromKeys(keys),
 			impact.ApplyOptions{},
 		); err != nil {
-			return struct{}{}, err
+			return DeleteResponse{}, err
 		}
+		res.Keys = append(res.Keys, removed...)
 	}
-	return struct{}{}, nil
+	res.Keys = lo.Uniq(res.Keys)
+	return res, nil
 }
 
 // LookUpToAct returns the key of the channel at each of paths
