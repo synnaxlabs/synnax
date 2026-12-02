@@ -280,12 +280,16 @@ export class Client extends query.Retriever<
     // Drops an unbound task from the cache so it is not served until the delete
     // signal lands.
     const unbound = params.rack === 0 ? await this.retrieveTask(key) : null;
-    const res = await this.cfg.unary.send(
-      "/arc/update-task",
-      { key, ...params },
-      updateTaskReqZ,
-      updateTaskResZ,
-    );
+    const res = await query.optimistic({
+      rollbacks: this.setCachedSettings(key, params),
+      commit: async () =>
+        await this.cfg.unary.send(
+          "/arc/update-task",
+          { key, ...params },
+          updateTaskReqZ,
+          updateTaskResZ,
+        ),
+    });
     if (res.task == null) {
       if (unbound != null) this.cfg.tasks.dropCached(unbound.key);
       return null;
@@ -293,6 +297,23 @@ export class Client extends query.Retriever<
     const tsk = this.cfg.tasks.sugar(res.task);
     this.cfg.tasks.store.set(tsk);
     return tsk;
+  }
+
+  // Shows new task settings in the cache before the Core answers. A rack change waits
+  // for the Core, which gives the task a new key.
+  private setCachedSettings(
+    key: Key,
+    { rack, autoStart, performance }: UpdateTaskParams,
+  ): destructor.Destructor[] {
+    if (rack != null || (autoStart == null && performance == null)) return [];
+    const [cached] = this.cfg.tasks.store.get((t) => arcTask.arcKeyOf(t) === key);
+    if (cached == null) return [];
+    const config = { ...cached.config };
+    if (autoStart != null) config.autoStart = autoStart;
+    if (performance != null) config.performance = performance;
+    return [
+      this.cfg.tasks.store.set(this.cfg.tasks.sugar({ ...cached.payload, config })),
+    ];
   }
 
   async rename(key: Key, name: string): Promise<void> {

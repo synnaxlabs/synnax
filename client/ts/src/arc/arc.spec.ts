@@ -416,6 +416,38 @@ describe("arc", () => {
       expect(set?.config.performance).toEqual("high");
     });
 
+    it("caches new task settings before the Core answers", async () => {
+      const rack = await client.racks.create({ name: `rack-${id.create()}` });
+      const created = await client.arcs.create(newTextArc(`early-${id.create()}`));
+      await client.arcs.updateTask(created.key, { rack: rack.key });
+      await client.arcs.task.retrieve(created.key);
+      const pending = client.arcs.updateTask(created.key, {
+        autoStart: true,
+        performance: "high",
+      });
+      const cached = expectLive(client.arcs.task.watch(created.key).getCached());
+      expect(cached?.config.autoStart).toBe(true);
+      expect(cached?.config.performance).toEqual("high");
+      await pending;
+    });
+
+    it("restores the cached task settings when the Core rejects them", async () => {
+      const rack = await client.racks.create({ name: `rack-${id.create()}` });
+      const created = await client.arcs.create(newTextArc(`undo-${id.create()}`));
+      await client.arcs.updateTask(created.key, { rack: rack.key });
+      const userClient = await createTestClientWithPolicy(client, {
+        name: "test",
+        objects: [arc.resourceID(""), task.resourceID("")],
+        actions: ["retrieve"],
+      });
+      await userClient.arcs.task.retrieve(created.key);
+      await expect(
+        userClient.arcs.updateTask(created.key, { autoStart: true }),
+      ).rejects.toSatisfy(AccessDeniedError.matches);
+      const cached = expectLive(userClient.arcs.task.watch(created.key).getCached());
+      expect(cached?.config.autoStart).toBe(false);
+    });
+
     it("leaves the task untouched when the subject may not set the rack", async () => {
       const rack = await client.racks.create({ name: `rack-${id.create()}` });
       const created = await client.arcs.create(newTextArc(`denied-${id.create()}`));
