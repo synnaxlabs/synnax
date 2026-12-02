@@ -19,7 +19,7 @@ import (
 )
 
 // Arrow returns the Arc operator for the kind: "->" for continuous, "=>" for
-// conditional, and "?>" for any other kind.
+// conditional, "?>" for unspecified, and an invalid marker for any other kind.
 func (k EdgeKind) Arrow() string {
 	switch k {
 	case EdgeKindContinuous:
