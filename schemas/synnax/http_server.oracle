@@ -20,6 +20,7 @@ import "schemas/x/telem"
 
 @cpp output "client/cpp/http/server"
 @go output  "core/pkg/service/http/server"
+@pb
 @py output  "client/py/synnax/http/server"
 @ts output  "client/ts/src/http/server"
 
