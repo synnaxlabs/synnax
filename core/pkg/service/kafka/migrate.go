@@ -14,65 +14,88 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
-	icdv1 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
+	"github.com/synnaxlabs/gorp/migrate"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 )
 
 // ICDMigration returns the migration that moves the staged records of each read config
-// into an ICD named after its task.
+// into an ICD named after its task. A field with enum values gets an enumeration.
 func (s *Service) ICDMigration(names config.TaskNames) gorp.Migration {
-	return config.StagedMigration(
-		"v63_kafka_read_icd",
-		v1.StagedRecordsKVPrefix,
-		names,
-		func(
-			ctx context.Context,
-			tx gorp.Tx,
-			ins alamos.Instrumentation,
-			task string,
-			cfg *ReadConfig,
-			staged v1.InlineRead,
-		) error {
-			cfg.Inline = &staged
-			old, _, err := v1.ResolveReadConfig(
-				ctx, tx, s.resolver.channels, task, cfg, v1.NoteLift(ins, cfg.Key),
-			)
-			if err != nil {
-				return err
-			}
-			ic, err := icdv1.MigrateICD(ctx, old)
-			if err != nil {
-				return err
-			}
-			return s.resolver.icds.NewWriter(tx).Create(ctx, &ic)
+	const key = "v63_kafka_read_icd"
+	return migrate.New(
+		key,
+		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
+			intern := s.resolver.enumerations.NewWriter(tx).NewInterner().Intern
+			return config.StagedMigration(
+				key,
+				v1.StagedRecordsKVPrefix,
+				names,
+				func(
+					ctx context.Context,
+					tx gorp.Tx,
+					ins alamos.Instrumentation,
+					task string,
+					cfg *ReadConfig,
+					staged v1.InlineRead,
+				) error {
+					cfg.Inline = &staged
+					ic, _, err := v1.ResolveReadConfig(
+						ctx,
+						tx,
+						s.resolver.channels,
+						task,
+						cfg,
+						intern,
+						v1.NoteLift(ins, cfg.Key),
+					)
+					if err != nil {
+						return err
+					}
+					return s.resolver.icds.NewWriter(tx).Create(ctx, &ic)
+				},
+			).Run(ctx, tx, ins)
 		},
 	)
 }
 
 // WriteICDMigration returns the migration that moves the staged channels of each write
-// config into targets of an ICD named after its task.
+// config into targets of an ICD named after its task. A channel with enum values gets
+// an enumeration.
 func (s *Service) WriteICDMigration(names config.TaskNames) gorp.Migration {
-	return config.StagedMigration(
-		"v63_kafka_write_icd",
-		v1.StagedChannelsKVPrefix,
-		names,
-		func(
-			ctx context.Context,
-			tx gorp.Tx,
-			ins alamos.Instrumentation,
-			task string,
-			cfg *WriteConfig,
-			staged v1.InlineWrite,
-		) error {
-			cfg.Inline = &staged
-			ic, _, err := v1.ResolveWriteConfig(
-				ctx, tx, s.writes.channels, task, cfg, v1.NoteLift(ins, cfg.Key),
-			)
-			if err != nil {
-				return err
-			}
-			return s.writes.icds.NewWriter(tx).Create(ctx, &ic)
+	const key = "v63_kafka_write_icd"
+	return migrate.New(
+		key,
+		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
+			intern := s.writes.enumerations.NewWriter(tx).NewInterner().Intern
+			return config.StagedMigration(
+				key,
+				v1.StagedChannelsKVPrefix,
+				names,
+				func(
+					ctx context.Context,
+					tx gorp.Tx,
+					ins alamos.Instrumentation,
+					task string,
+					cfg *WriteConfig,
+					staged v1.InlineWrite,
+				) error {
+					cfg.Inline = &staged
+					ic, _, err := v1.ResolveWriteConfig(
+						ctx,
+						tx,
+						s.writes.channels,
+						task,
+						cfg,
+						intern,
+						v1.NoteLift(ins, cfg.Key),
+					)
+					if err != nil {
+						return err
+					}
+					return s.writes.icds.NewWriter(tx).Create(ctx, &ic)
+				},
+			).Run(ctx, tx, ins)
 		},
 	)
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
@@ -61,6 +62,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	ICD *icd.Service
+	// Enumeration holds the enumerations that a config from before ICDs gets for its
+	// enum values.
+	//
+	// [REQUIRED]
+	Enumeration *enumeration.Service
 	// Status stores the status of each cluster.
 	//
 	// [REQUIRED]
@@ -91,6 +97,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.ICD = override.Nil(c.ICD, other.ICD)
+	c.Enumeration = override.Nil(c.Enumeration, other.Enumeration)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Secret = override.Nil(c.Secret, other.Secret)
 	c.Certificate = override.Nil(c.Certificate, other.Certificate)
@@ -106,6 +113,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("db", c.DB)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("icd", c.ICD)
+	v.NotNil("enumeration", c.Enumeration)
 	v.NotNil("status", c.Status)
 	v.NotNil("secret", c.Secret)
 	v.NotNil("certificate", c.Certificate)
@@ -139,10 +147,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	channels := icd.ReadChannels(cfg.Channel)
 	s = &Service{resolver: readResolver{
-		icds:     cfg.ICD,
-		channels: channels,
-		reads:    read.NewResolver(cfg.ICD, channels),
-		ins:      cfg.Instrumentation,
+		icds:         cfg.ICD,
+		enumerations: cfg.Enumeration,
+		channels:     channels,
+		reads:        read.NewResolver(cfg.ICD, channels),
+		ins:          cfg.Instrumentation,
 	}}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
@@ -163,10 +172,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	s.writes = writeResolver{
-		icds:     cfg.ICD,
-		channels: channels,
-		writes:   write.NewResolver(cfg.ICD, channels),
-		ins:      cfg.Instrumentation,
+		icds:         cfg.ICD,
+		enumerations: cfg.Enumeration,
+		channels:     channels,
+		writes:       write.NewResolver(cfg.ICD, channels),
+		ins:          cfg.Instrumentation,
 	}
 	if s.Write, err = config.OpenService(
 		ctx, config.ServiceConfig[WriteConfig]{
