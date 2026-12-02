@@ -25,10 +25,15 @@ import (
 
 var _ = Describe("Skip guard", func() {
 	var (
-		db    *cesium.DB
-		index cesium.ChannelKey
-		w     *cesium.Writer
-		fr    cesium.Frame
+		db     *cesium.DB
+		index  cesium.ChannelKey
+		index2 cesium.ChannelKey
+		w      *cesium.Writer
+		w2     *cesium.Writer
+		it     *cesium.Iterator
+		fr     cesium.Frame
+		fr2    cesium.Frame
+		noSkip = func(cesium.ChannelKey) bool { return false }
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = mustOpenDBOnFS(ctx, xfs.NewMem())
@@ -48,15 +53,20 @@ var _ = Describe("Skip guard", func() {
 			telem.NewSeriesSecondsTSV(10, 11),
 			telem.NewSeriesV[int64](1, 2),
 		})
-	})
-
-	It("Should panic when a skip calls RetrieveChannel", func(ctx SpecContext) {
-		skip := func(cesium.ChannelKey) bool {
-			MustSucceed(db.RetrieveChannel(ctx, index))
-			return false
-		}
-		Expect(func() { MustSucceed2(w.Write(ctx, fr, skip)) }).
-			To(PanicWith("cesium: a skip predicate called into Cesium"))
+		index2 = GenerateChannelKey()
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{Key: index2, IsIndex: true, DataType: telem.TimestampT},
+		)).To(Succeed())
+		w2 = DeferClose(MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{index2},
+			Start:    10 * telem.SecondTS,
+		})))
+		fr2 = telem.UnaryFrame(index2, telem.NewSeriesSecondsTSV(10))
+		it = DeferClose(MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+			Channels: []cesium.ChannelKey{index},
+			Bounds:   telem.TimeRangeMax,
+		})))
 	})
 
 	It("Should panic when a skip calls Commit", func(ctx SpecContext) {
@@ -91,14 +101,21 @@ var _ = Describe("Skip guard", func() {
 			Expect(func() { MustSucceed2(w.Write(ctx, fr, skip)) }).
 				To(PanicWith("cesium: a skip predicate called into Cesium"))
 		},
-		Entry("Close", func(context.Context) { Expect(db.Close()).To(Succeed()) }),
-		Entry("Run", func(ctx context.Context) {
-			canceled, cancel := context.WithCancel(ctx)
-			cancel()
-			Expect(db.Run(canceled)).To(Succeed())
+		Entry("CreateChannel", func(ctx context.Context) {
+			Expect(db.CreateChannel(ctx, cesium.Channel{
+				Key:      GenerateChannelKey(),
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			})).To(Succeed())
 		}),
-		Entry("OnHistoryChange", func(context.Context) {
-			db.OnHistoryChange(func(context.Context, cesium.HistoryChange) {})
+		Entry("RetrieveChannel", func(ctx context.Context) {
+			MustSucceed(db.RetrieveChannel(ctx, index))
+		}),
+		Entry("RetrieveChannels", func(ctx context.Context) {
+			MustSucceed(db.RetrieveChannels(ctx, index))
+		}),
+		Entry("Write", func(ctx context.Context) {
+			Expect(db.Write(ctx, 20*telem.SecondTS, fr2)).To(Succeed())
 		}),
 		Entry("WriteSeries", func(ctx context.Context) {
 			Expect(db.WriteSeries(
@@ -107,6 +124,82 @@ var _ = Describe("Skip guard", func() {
 				10*telem.SecondTS,
 				telem.NewSeriesSecondsTSV(12),
 			)).To(Succeed())
+		}),
+		Entry("Read", func(ctx context.Context) {
+			MustSucceed(db.Read(ctx, telem.TimeRangeMax, index))
+		}),
+		Entry("Metrics", func(context.Context) { db.Metrics() }),
+		Entry("Run", func(ctx context.Context) {
+			canceled, cancel := context.WithCancel(ctx)
+			cancel()
+			Expect(db.Run(canceled)).To(Succeed())
+		}),
+		Entry("Close", func(context.Context) { Expect(db.Close()).To(Succeed()) }),
+		Entry("OnHistoryChange", func(context.Context) {
+			db.OnHistoryChange(func(context.Context, cesium.HistoryChange) {})
+		}),
+		Entry("Delete", func(context.Context) {
+			Expect(db.Delete([]cesium.ChannelKey{index2})).To(Succeed())
+		}),
+		Entry("DeleteTimeRange", func(ctx context.Context) {
+			Expect(db.DeleteTimeRange(
+				ctx,
+				[]cesium.ChannelKey{index},
+				telem.TimeRangeMax,
+			)).To(Succeed())
+		}),
+		Entry("OpenIterator", func(context.Context) {
+			MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+				Channels: []cesium.ChannelKey{index},
+				Bounds:   telem.TimeRangeMax,
+			}))
+		}),
+		Entry("OpenWriter", func(ctx context.Context) {
+			MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{index2},
+				Start:    30 * telem.SecondTS,
+			}))
+		}),
+		Entry("Iterator.SeekFirst", func(context.Context) { it.SeekFirst() }),
+		Entry("Iterator.SeekLast", func(context.Context) { it.SeekLast() }),
+		Entry("Iterator.SeekLE", func(context.Context) {
+			it.SeekLE(10 * telem.SecondTS)
+		}),
+		Entry("Iterator.SeekGE", func(context.Context) {
+			it.SeekGE(10 * telem.SecondTS)
+		}),
+		Entry("Iterator.SetBounds", func(context.Context) {
+			it.SetBounds(telem.TimeRangeMax)
+		}),
+		Entry("Iterator.NextChunks", func(ctx context.Context) {
+			MustSucceed(it.NextChunks(
+				ctx,
+				telem.Second,
+				func(cesium.Frame) error { return nil },
+			))
+		}),
+		Entry("Iterator.PrevChunks", func(ctx context.Context) {
+			MustSucceed(it.PrevChunks(
+				ctx,
+				telem.Second,
+				func(cesium.Frame) error { return nil },
+			))
+		}),
+		Entry("Iterator.Close", func(context.Context) {
+			Expect(it.Close()).To(Succeed())
+		}),
+		Entry("Writer.Write", func(ctx context.Context) {
+			MustSucceed2(w2.Write(ctx, fr2, noSkip))
+		}),
+		Entry("Writer.Commit", func(ctx context.Context) {
+			MustSucceed2(w2.Commit(ctx, noSkip))
+		}),
+		Entry("Writer.EndDomain", func(ctx context.Context) {
+			MustSucceed(w2.EndDomain(ctx, noSkip, index2))
+		}),
+		Entry("Writer.Sync", func(context.Context) { Expect(w2.Sync()).To(Succeed()) }),
+		Entry("Writer.Close", func(context.Context) {
+			Expect(w2.Close()).To(Succeed())
 		}),
 	)
 
