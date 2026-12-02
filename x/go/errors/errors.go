@@ -201,9 +201,10 @@ func UnwrapMulti(err error) []error {
 
 // MessageWithout returns the message of err without the message of ref or the ": "
 // before it. A join drops each member left with no message. A wrapper whose message
-// does not end with the message of its cause keeps its whole message. A nil ref removes
-// nothing. A panic in the Error method of err or a cause shows as text, as it does in
-// the message of a join.
+// does not end with the message of its cause keeps its whole message. An error with a
+// MessageWithout(ref error) string method returns its result in place of its message. A
+// nil ref removes nothing. A panic in the Error method of err or a cause shows as text,
+// as it does in the message of a join.
 func MessageWithout(err, ref error) string {
 	if err == nil {
 		return ""
@@ -212,6 +213,9 @@ func MessageWithout(err, ref error) string {
 	if ref != nil && reflect.TypeOf(ref).Comparable() &&
 		reflect.ValueOf(err).Equal(reflect.ValueOf(ref)) {
 		return ""
+	}
+	if w, ok := err.(messageWithout); ok {
+		return w.MessageWithout(ref)
 	}
 	if members, ok := joinMembers(err); ok {
 		messages := make([]string, 0, len(members))
@@ -241,6 +245,10 @@ func MessageWithout(err, ref error) string {
 	}
 	return prefix + causeMsg
 }
+
+// messageWithout is an error that removes ref from its own message, such as an error
+// that rewrites the message of the error it wraps.
+type messageWithout interface{ MessageWithout(ref error) string }
 
 // messageOf returns the message of err through the formatter, which recovers a panic.
 func messageOf(err error) string { return joinText{err}.Error() }

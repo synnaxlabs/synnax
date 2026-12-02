@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -40,7 +41,12 @@ var _ = Describe("Folder breaker 2", func() {
 	BeforeEach(func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: node.DB}))
+		groups = MustOpen(
+			group.OpenService(ctx, group.ServiceConfig{
+				DB:        node.DB,
+				NameRules: channeltestutil.NameRules(),
+			}),
+		)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: node.DB}))
 		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
 		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{

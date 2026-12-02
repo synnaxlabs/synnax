@@ -811,6 +811,35 @@ var _ = Describe("Edge task", func() {
 				expectStatus(ctx, t, status.VariantSuccess, "")
 			},
 		)
+
+		It("Should name the channel of a command that a higher authority blocks",
+			func(ctx SpecContext) {
+				cmdIdx, cmdData := createIndexed(ctx, telem.Float64T)
+				_, t := start(ctx, edgeConfig(dev, commandTag(
+					createVirtual(ctx, telem.Float64T), cmdData[0],
+				)))
+				holder := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					ControlSubject: testSubject,
+					Keys:           channel.Keys{cmdData[0].Key(), cmdIdx.Key()},
+					Start:          telem.Now(),
+					Authorities:    []control.Authority{control.AuthorityAbsolute},
+				}))
+				DeferCleanup(func() { Expect(holder.Close()).To(Succeed()) })
+				host.sendCommand(commandMetric("setpoint", 0, 2.5))
+				Eventually(func(g Gomega) {
+					stat := taskStatus(ctx, t)
+					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
+					g.Expect(stat.Description).To(SatisfyAll(
+						Or(
+							ContainSubstring("channel %q: ", cmdData[0].Name),
+							ContainSubstring("channel %q: ", cmdIdx.Name),
+						),
+						ContainSubstring("unauthorized"),
+						Not(ContainSubstring("channel <")),
+					))
+				}, 10*time.Second).Should(Succeed())
+			},
+		)
 	})
 
 	Describe("Session", func() {

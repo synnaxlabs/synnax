@@ -11,10 +11,10 @@ package channel_test
 
 import (
 	"context"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	dtestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -186,13 +186,9 @@ var _ = Describe("Sibling breaker 2", Ordered, ContinueOnFailure, func() {
 		got := stored(ctx, b.Key())
 		Expect(got.Name).To(Equal(name + "c"))
 		Expect(*got.Group).To(Equal(other.Key))
-		storage := MustSucceed(
-			dist.Storage.TS.RetrieveChannel(ctx, cesium.ChannelKey(b.Key())),
-		)
-		Expect(storage.Name).To(Equal(name + "c"))
 	})
 
-	It("Should keep the storage name when a rename and a move are refused", func(
+	It("Should keep the name when a rename and a move are refused", func(
 		ctx SpecContext,
 	) {
 		dest := folder(ctx, UniqueChannelName(), nil)
@@ -206,10 +202,6 @@ var _ = Describe("Sibling breaker 2", Ordered, ContinueOnFailure, func() {
 		Expect(apply(ctx, ch.Key(), renameTo(taken), moveTo(&dest.Key))).
 			To(MatchError(ContainSubstring("already exists in the same group")))
 		Expect(stored(ctx, ch.Key()).Name).To(Equal(ch.Name))
-		storage := MustSucceed(
-			dist.Storage.TS.RetrieveChannel(ctx, cesium.ChannelKey(ch.Key())),
-		)
-		Expect(storage.Name).To(Equal(ch.Name))
 	})
 
 	It("Should name the position of a sibling clash in a batch rename", func(
@@ -290,6 +282,33 @@ var _ = Describe("Sibling breaker 2", Ordered, ContinueOnFailure, func() {
 })
 
 var _ = Describe("Sibling breaker 2 over stored names", func() {
+	It("Should refuse a root folder beside a stored root folder of its name in NFD",
+		func(ctx SpecContext) {
+			fresh := dtestutil.NewNode(ctx)
+			cfg, groupSvc := serviceConfig(ctx, fresh, fresh.DB)
+			// A v0.62 Core stored a folder name as sent, and the upgrade stores it in
+			// NFC.
+			stored := group.Group{
+				Key:   uuid.New(),
+				Name:  "Stand A\u030A brk3",
+				Scope: resource.TypeChannel,
+			}
+			Expect(gorp.WrapWriter[group.Key, group.Group](fresh.DB).Set(ctx, stored)).
+				To(Succeed())
+			createV062(ctx, fresh.DB)
+			MustOpen(channel.OpenService(ctx, cfg))
+			var upgraded group.Group
+			Expect(groupSvc.NewRetrieve().
+				Where(group.MatchKeys(stored.Key)).
+				Entry(&upgraded).
+				Exec(ctx, fresh.DB)).To(Succeed())
+			Expect(upgraded.Name).To(Equal("Stand \u00C5 brk3"))
+			again := group.Group{Name: "Stand \u00C5 brk3", Scope: resource.TypeChannel}
+			Expect(fresh.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return groupSvc.NewWriter(tx).Create(ctx, &again)
+			})).To(MatchError(ContainSubstring("already exists at the top level")))
+		})
+
 	It("Should refuse a folder beside a stored channel of its name in another normal "+
 		"form", func(ctx SpecContext) {
 		fresh := dtestutil.NewNode(ctx)

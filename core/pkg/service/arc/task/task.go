@@ -150,7 +150,7 @@ func (t *impl) start(ctx context.Context, cmdKey string) (err, answerErr error) 
 			status.VariantError,
 			false,
 			"Failed to start task",
-			err.Error(),
+			t.describe(ctx, err),
 		)
 	}
 	answerErr = t.status.Send(
@@ -629,7 +629,7 @@ func (t *impl) handleWriterResponse(
 			status.VariantError,
 			false,
 			"Failed to write channel data",
-			res.Err.Error(),
+			t.describe(ctx, res.Err),
 		)
 		return res.Err
 	} else if !res.Authorized {
@@ -662,12 +662,22 @@ func (t *impl) stop(ctx context.Context, cmdKey string) (err, answerErr error) {
 	err = t.release()
 	if err != nil {
 		return err, t.status.Send(
-			ctx, cmdKey, status.VariantError, false, "Failed to stop task", err.Error(),
+			ctx,
+			cmdKey,
+			status.VariantError,
+			false,
+			"Failed to stop task",
+			t.describe(ctx, err),
 		)
 	}
 	return nil, t.status.Send(
 		ctx, cmdKey, status.VariantSuccess, false, "Stopped task", "",
 	)
+}
+
+// describe returns the text of err for a status, with the channels of err named.
+func (t *impl) describe(ctx context.Context, err error) string {
+	return t.factoryCfg.Channel.NameErrors(ctx, err, nil).Error()
 }
 
 func (t *impl) reporter() taskreporter.Reporter {

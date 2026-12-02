@@ -125,8 +125,9 @@ var _ = Describe("WriteTask", func() {
 	open := func(cfgs ...driver.WriteTaskConfig) *driver.WriteTask {
 		GinkgoHelper()
 		wt := MustSucceed(driver.NewWriteTask(append([]driver.WriteTaskConfig{{
-			Sink: sink,
-			DB:   db, Status: statusSvc,
+			Channel: channelSvc,
+			Sink:    sink,
+			DB:      db, Status: statusSvc,
 			Framer:   framerSvc,
 			Channels: channel.Keys{cmdCh.Key()},
 			Task:     t,
@@ -157,6 +158,7 @@ var _ = Describe("WriteTask", func() {
 	Describe("NewWriteTask", func() {
 		It("Should reject a configuration with no sink", func() {
 			Expect(driver.NewWriteTask(driver.WriteTaskConfig{
+				Channel:  channelSvc,
 				DB:       db,
 				Status:   statusSvc,
 				Framer:   framerSvc,
@@ -167,6 +169,7 @@ var _ = Describe("WriteTask", func() {
 
 		It("Should reject a skip hold that is not positive", func() {
 			Expect(driver.NewWriteTask(driver.WriteTaskConfig{
+				Channel:  channelSvc,
 				Sink:     sink,
 				DB:       db,
 				Status:   statusSvc,
@@ -221,8 +224,9 @@ var _ = Describe("WriteTask", func() {
 		It("Should close the writer of the sink when the streamer fails to open",
 			func(ctx SpecContext) {
 				wt := MustSucceed(driver.NewWriteTask(driver.WriteTaskConfig{
-					Sink: sink,
-					DB:   db, Status: statusSvc,
+					Channel: channelSvc,
+					Sink:    sink,
+					DB:      db, Status: statusSvc,
 					Framer:   framerSvc,
 					Channels: channel.Keys{channel.Key(1<<31 - 1)},
 					Task:     t,

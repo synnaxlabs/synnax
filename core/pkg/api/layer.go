@@ -484,6 +484,7 @@ type Layer struct {
 	ImEx           *imex.Service
 	Batch          *batch.Service
 	binder         *bind.Service
+	namer          *channel.Namer
 	config         config.LayerConfig
 
 	SiftEnvironment *environment.Service
@@ -506,9 +507,15 @@ func (l *Layer) BindTo(t Transport) {
 			l.config.Service.Resource,
 			l.config.Service.RBAC,
 		)
+		names              = channelNamesMiddleware(l.namer)
 		insecureMiddleware = []freighter.Middleware{rec, instrumentation}
 		secureMiddleware   = append(slices.Clone(insecureMiddleware), tk)
-		gatedMiddleware    = append(slices.Clone(secureMiddleware), gate, restrict)
+		gatedMiddleware    = append(
+			slices.Clone(secureMiddleware),
+			gate,
+			restrict,
+			names,
+		)
 	)
 
 	freighter.UseOnAll(
@@ -1245,6 +1252,14 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}); err != nil {
 		return nil, err
 	}
+	if l.namer, err = channel.NewNamer(channel.NamerConfig{
+		Instrumentation: cfg.Instrumentation,
+		DB:              cfg.Distribution.DB,
+		Channel:         cfg.Service.Channel,
+		RBAC:            cfg.Service.RBAC,
+	}); err != nil {
+		return nil, err
+	}
 	if l.Framer, err = framer.NewService(framer.ServiceConfig{
 		Instrumentation: cfg.Instrumentation,
 		DB:              cfg.Distribution.DB,
@@ -1257,6 +1272,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		APIKey:          cfg.Service.APIKey,
 		Password:        cfg.Service.Password,
 		Rack:            cfg.Service.Rack,
+		Namer:           l.namer,
 	}); err != nil {
 		return nil, err
 	}
