@@ -626,11 +626,13 @@ class BaseAOChannel(BaseModel):
         key: Uniquely identifies the channel within the task.
         disabled: Is true when the channel is excluded from the task.
         port: Is the physical port the channel writes to.
+        device: Is the key of the device the channel belongs to, if any.
     """
 
     key: str = Field(default_factory=lambda: str(uuid4()))
     disabled: bool = False
     port: int = Field(default=0, ge=0, le=65535)
+    device: device_.Key | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -646,6 +648,7 @@ class DIChannel(BaseModel):
         disabled: Is true when the channel is excluded from acquisition.
         channel: Is the Synnax channel that raw samples are written to.
         port: Is the physical port the channel reads from.
+        device: Is the key of the device the channel belongs to, if any.
         line: Is the digital line within the port the channel reads from.
     """
 
@@ -654,6 +657,7 @@ class DIChannel(BaseModel):
     disabled: bool = False
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     port: int = Field(default=0, ge=0, le=65535)
+    device: device_.Key | None = None
     line: int = Field(default=0, ge=0, le=31)
 
     @_override
@@ -672,6 +676,7 @@ class DOChannel(BaseModel):
         cmd_channel_name: Is the human-readable name of the command channel.
         state_channel_name: Is the human-readable name of the state channel.
         port: Is the physical port the channel writes to.
+        device: Is the key of the device the channel belongs to, if any.
         line: Is the digital line within the port the channel writes to.
     """
 
@@ -682,6 +687,7 @@ class DOChannel(BaseModel):
     cmd_channel_name: str = ""
     state_channel_name: str = ""
     port: int = Field(default=0, ge=0, le=65535)
+    device: device_.Key | None = None
     line: int = Field(default=0, ge=0, le=31)
 
     @_override
@@ -693,11 +699,9 @@ class WriteConfig(task.PersistConfig):
     """Carries the configuration fields shared by NI write tasks.
 
     Attributes:
-        device: Is the key of the device the task writes to, if any.
         state_rate: Is the rate at which output state is reported to Synnax, in Hertz.
     """
 
-    device: device_.Key | None = None
     state_rate: telem.Rate = Field(default=telem.Rate(10), gt=0, allow_inf_nan=False)
 
     @_override
@@ -816,11 +820,9 @@ class DigitalReadConfig(task.ReadConfig):
     """Configures an NI digital read task.
 
     Attributes:
-        device: Is the key of the device the task acquires from, if any.
         channels: Are the digital input channels the task acquires.
     """
 
-    device: device_.Key | None = None
     channels: list[DIChannel] = Field(default_factory=list)
 
     @_override

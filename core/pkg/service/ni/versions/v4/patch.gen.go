@@ -61,8 +61,6 @@ func (awc *AnalogWriteConfig) Patch(c patch.Cursor) error {
 		return patch.Value(&awc.WriteConfig.PersistConfig.StartConfig.AutoStart, c.Next())
 	case "data_saving_disabled":
 		return patch.Value(&awc.WriteConfig.PersistConfig.DataSavingDisabled, c.Next())
-	case "device":
-		return patch.OptionalValue(&awc.WriteConfig.Device, c.Next())
 	case "state_rate":
 		return patch.Defaulted(&awc.WriteConfig.StateRate, c.Next(), func(def *AnalogWriteConfig) {
 			awc.WriteConfig.StateRate = def.WriteConfig.StateRate
@@ -78,12 +76,6 @@ func (awc *AnalogWriteConfig) Patch(c patch.Cursor) error {
 func (awc *AnalogWriteConfig) HashContent(h *content.Hash) {
 	h.Bool(awc.WriteConfig.PersistConfig.StartConfig.AutoStart)
 	h.Bool(awc.WriteConfig.PersistConfig.DataSavingDisabled)
-	if awc.WriteConfig.Device == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		h.Bytes((*awc.WriteConfig.Device)[:])
-	}
 	h.Float(float64(awc.WriteConfig.StateRate))
 	h.Len(len(awc.Channels))
 	for i0 := range awc.Channels {
@@ -140,6 +132,8 @@ func (dic *DIChannel) Patch(c patch.Cursor) error {
 		return patch.Value(&dic.Channel, c.Next())
 	case "port":
 		return patch.Value(&dic.Port, c.Next())
+	case "device":
+		return patch.OptionalValue(&dic.Device, c.Next())
 	case "line":
 		return patch.Value(&dic.Line, c.Next())
 	default:
@@ -156,6 +150,12 @@ func (dic *DIChannel) HashContent(h *content.Hash) {
 	h.Bool(dic.Disabled)
 	h.Uint(uint64(dic.Channel))
 	h.Uint(uint64(dic.Port))
+	if dic.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*dic.Device)[:])
+	}
 	h.Uint(uint64(dic.Line))
 }
 
@@ -176,6 +176,8 @@ func (doc *DOChannel) Patch(c patch.Cursor) error {
 		return patch.Value(&doc.StateChannelName, c.Next())
 	case "port":
 		return patch.Value(&doc.Port, c.Next())
+	case "device":
+		return patch.OptionalValue(&doc.Device, c.Next())
 	case "line":
 		return patch.Value(&doc.Line, c.Next())
 	default:
@@ -194,6 +196,12 @@ func (doc *DOChannel) HashContent(h *content.Hash) {
 	h.String(doc.CmdChannelName)
 	h.String(doc.StateChannelName)
 	h.Uint(uint64(doc.Port))
+	if doc.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*doc.Device)[:])
+	}
 	h.Uint(uint64(doc.Line))
 }
 
@@ -214,8 +222,6 @@ func (drc *DigitalReadConfig) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&drc.ReadConfig.StreamRate, c.Next(), func(def *DigitalReadConfig) {
 			drc.ReadConfig.StreamRate = def.ReadConfig.StreamRate
 		})
-	case "device":
-		return patch.OptionalValue(&drc.Device, c.Next())
 	case "channels":
 		return patch.List(&drc.Channels, c.Next())
 	default:
@@ -229,12 +235,6 @@ func (drc *DigitalReadConfig) HashContent(h *content.Hash) {
 	h.Bool(drc.ReadConfig.PersistConfig.DataSavingDisabled)
 	h.Float(float64(drc.ReadConfig.SampleRate))
 	h.Float(float64(drc.ReadConfig.StreamRate))
-	if drc.Device == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		h.Bytes((*drc.Device)[:])
-	}
 	h.Len(len(drc.Channels))
 	for i0 := range drc.Channels {
 		drc.Channels[i0].HashContent(h)
@@ -250,8 +250,6 @@ func (dwc *DigitalWriteConfig) Patch(c patch.Cursor) error {
 		return patch.Value(&dwc.WriteConfig.PersistConfig.StartConfig.AutoStart, c.Next())
 	case "data_saving_disabled":
 		return patch.Value(&dwc.WriteConfig.PersistConfig.DataSavingDisabled, c.Next())
-	case "device":
-		return patch.OptionalValue(&dwc.WriteConfig.Device, c.Next())
 	case "state_rate":
 		return patch.Defaulted(&dwc.WriteConfig.StateRate, c.Next(), func(def *DigitalWriteConfig) {
 			dwc.WriteConfig.StateRate = def.WriteConfig.StateRate
@@ -267,12 +265,6 @@ func (dwc *DigitalWriteConfig) Patch(c patch.Cursor) error {
 func (dwc *DigitalWriteConfig) HashContent(h *content.Hash) {
 	h.Bool(dwc.WriteConfig.PersistConfig.StartConfig.AutoStart)
 	h.Bool(dwc.WriteConfig.PersistConfig.DataSavingDisabled)
-	if dwc.WriteConfig.Device == nil {
-		h.Bool(false)
-	} else {
-		h.Bool(true)
-		h.Bytes((*dwc.WriteConfig.Device)[:])
-	}
 	h.Float(float64(dwc.WriteConfig.StateRate))
 	h.Len(len(dwc.Channels))
 	for i0 := range dwc.Channels {
@@ -3094,6 +3086,8 @@ func (aocc *AOCurrentChannel) Patch(c patch.Cursor) error {
 		return patch.Value(&aocc.BaseAOChannel.Disabled, c.Next())
 	case "port":
 		return patch.Value(&aocc.BaseAOChannel.Port, c.Next())
+	case "device":
+		return patch.OptionalValue(&aocc.BaseAOChannel.Device, c.Next())
 	case "range":
 		return patch.Defaulted(&aocc.MinMaxVal.Range, c.Next(), func(def *AOCurrentChannel) {
 			aocc.MinMaxVal.Range = def.MinMaxVal.Range
@@ -3122,6 +3116,12 @@ func (aocc *AOCurrentChannel) Patch(c patch.Cursor) error {
 func (aocc *AOCurrentChannel) HashContent(h *content.Hash) {
 	h.Bool(aocc.BaseAOChannel.Disabled)
 	h.Uint(uint64(aocc.BaseAOChannel.Port))
+	if aocc.BaseAOChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aocc.BaseAOChannel.Device)[:])
+	}
 	aocc.MinMaxVal.Range.HashContent(h)
 	aocc.CustomScale.CustomScale.HashContent(h)
 	h.Uint(uint64(aocc.CommandedAOChannel.CmdChannel))
@@ -3139,6 +3139,8 @@ func (aofgc *AOFuncGenChannel) Patch(c patch.Cursor) error {
 		return patch.Value(&aofgc.BaseAOChannel.Disabled, c.Next())
 	case "port":
 		return patch.Value(&aofgc.BaseAOChannel.Port, c.Next())
+	case "device":
+		return patch.OptionalValue(&aofgc.BaseAOChannel.Device, c.Next())
 	case "wave_type":
 		return patch.Defaulted(&aofgc.WaveType, c.Next(), func(def *AOFuncGenChannel) {
 			aofgc.WaveType = def.WaveType
@@ -3158,6 +3160,12 @@ func (aofgc *AOFuncGenChannel) Patch(c patch.Cursor) error {
 func (aofgc *AOFuncGenChannel) HashContent(h *content.Hash) {
 	h.Bool(aofgc.BaseAOChannel.Disabled)
 	h.Uint(uint64(aofgc.BaseAOChannel.Port))
+	if aofgc.BaseAOChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aofgc.BaseAOChannel.Device)[:])
+	}
 	h.String(string(aofgc.WaveType))
 	h.Float(aofgc.Frequency)
 	h.Float(aofgc.Amplitude)
@@ -3173,6 +3181,8 @@ func (aovc *AOVoltageChannel) Patch(c patch.Cursor) error {
 		return patch.Value(&aovc.BaseAOChannel.Disabled, c.Next())
 	case "port":
 		return patch.Value(&aovc.BaseAOChannel.Port, c.Next())
+	case "device":
+		return patch.OptionalValue(&aovc.BaseAOChannel.Device, c.Next())
 	case "range":
 		return patch.Defaulted(&aovc.MinMaxVal.Range, c.Next(), func(def *AOVoltageChannel) {
 			aovc.MinMaxVal.Range = def.MinMaxVal.Range
@@ -3201,6 +3211,12 @@ func (aovc *AOVoltageChannel) Patch(c patch.Cursor) error {
 func (aovc *AOVoltageChannel) HashContent(h *content.Hash) {
 	h.Bool(aovc.BaseAOChannel.Disabled)
 	h.Uint(uint64(aovc.BaseAOChannel.Port))
+	if aovc.BaseAOChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*aovc.BaseAOChannel.Device)[:])
+	}
 	aovc.MinMaxVal.Range.HashContent(h)
 	aovc.CustomScale.CustomScale.HashContent(h)
 	h.Uint(uint64(aovc.CommandedAOChannel.CmdChannel))
