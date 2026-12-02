@@ -335,8 +335,17 @@ describe("group", () => {
       });
     });
 
-    it("should return the input unchanged when there are no groups", () => {
+    it("should return the input unchanged when no node is grouped or locked", () => {
       expect(Group.lockMembers(forestNodes, new Map())).toBe(forestNodes);
+    });
+
+    it("should mark a locked node as non-draggable when there are no groups", () => {
+      const nodes = forestNodes.map((n) =>
+        n.key === "s1" ? { ...n, locked: true } : n,
+      );
+      const locked = Group.lockMembers(nodes, new Map());
+      expect(locked.find((n) => n.key === "s1")?.draggable).toBe(false);
+      expect(locked.filter((n) => n.draggable === false)).toHaveLength(1);
     });
 
     it("should mark a locked group's box as non-draggable", () => {

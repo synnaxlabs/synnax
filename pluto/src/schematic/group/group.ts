@@ -183,13 +183,13 @@ export const fanOutMoves = (
 
 /**
  * lockMembers marks grouped symbols and locked nodes as non-draggable. Returns the
- * input unchanged when there are no groups.
+ * input unchanged when no node is grouped or locked.
  */
 export const lockMembers = (
   nodes: schematic.Node[],
   parentOf: Map<string, string>,
 ): Diagram.Node[] => {
-  if (parentOf.size === 0) return nodes;
+  if (parentOf.size === 0 && !nodes.some((n) => n.locked)) return nodes;
   return nodes.map((n) =>
     parentOf.has(n.key) || n.locked ? { ...n, draggable: false } : n,
   );
