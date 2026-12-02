@@ -47,7 +47,7 @@ class _DeleteRequest(BaseModel):
 
 
 class Client:
-    """Creates, retrieves, updates, and deletes TCP servers."""
+    """Creates, retrieves, dispatches actions to, and deletes TCP servers."""
 
     _client: UnaryClient
 
@@ -61,12 +61,12 @@ class Client:
     def create(self, servers: list[Server]) -> list[Server]: ...
 
     def create(self, servers: Server | list[Server]) -> Server | list[Server]:
-        """Creates servers, or replaces the servers whose keys exist. The Core gives
-        each new server an unknown status.
+        """Creates servers. The Core gives each new server a pending status.
 
-        :param servers: The servers to create or replace.
+        :param servers: The servers to create.
         :returns: The stored servers, without their statuses.
-        :raises ValidationError: If a server is invalid or its rack does not exist.
+        :raises ValidationError: If a server is invalid, its rack does not exist, or
+            another server holds its key.
         """
         is_single = not isinstance(servers, list)
         req = _CreateRequest(servers=normalize(servers))

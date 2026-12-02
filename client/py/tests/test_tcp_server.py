@@ -20,7 +20,7 @@ def new_server(rack: sy.Rack, name: str = "PLC") -> tcp.server.Server:
     return tcp.server.Server(
         rack=rack.key,
         name=name,
-        address=net.Address(host="10.0.0.2", port=502),
+        address=net.Endpoint(host="10.0.0.2", port=502),
     )
 
 
@@ -71,7 +71,7 @@ class TestServerClient:
         )
         stored = client.tcp.servers.retrieve(created.key)
         assert stored.name == "R"
-        assert stored.address == net.Address(host="10.0.0.2", port=503)
+        assert stored.address == net.Endpoint(host="10.0.0.2", port=503)
 
     def test_dispatch_missing(self, client: sy.Synnax) -> None:
         """Should raise a NotFoundError for a key no server has."""
