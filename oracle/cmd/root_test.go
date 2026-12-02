@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/oracle/cmd"
 	"github.com/synnaxlabs/oracle/paths"
 	. "github.com/synnaxlabs/oracle/testutil"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -156,6 +157,29 @@ var _ = Describe("help", func() {
 		Entry("an extra argument",
 			`unknown command "extra" for "oracle surface"`, "surface", "extra"),
 	)
+})
+
+// errWrite is the error of every write to failWriter.
+var errWrite = errors.New("write failed")
+
+type failWriter struct{}
+
+func (failWriter) Write([]byte) (int, error) { return 0, errWrite }
+
+var _ = Describe("output", Ordered, func() {
+	BeforeAll(func() {
+		ShouldNotLeakGoroutines()
+		_, cleanup := setupMiniRepo(map[string]string{
+			"user.oracle": "User struct {\n    key  uuid\n    name string\n}\n",
+		})
+		DeferCleanup(cleanup)
+	})
+
+	It("Should exit with 1 and print the error when a write to stdout fails", func() {
+		var stderr bytes.Buffer
+		Expect(cmd.Execute([]string{"fmt"}, failWriter{}, &stderr)).To(Equal(1))
+		Expect(stderr.String()).To(printOnce(errWrite.Error()))
+	})
 })
 
 var _ = Describe("check command", Ordered, func() {
