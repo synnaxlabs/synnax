@@ -85,7 +85,7 @@ TEST_F(OutboxFailureTest, UnknownVersion) {
     const auto failure = outbox_failure(this->dir, err);
     ASSERT_OCCURRED_AS(failure, journal::UNKNOWN_VERSION);
     ASSERT_EQ(
-        failure.data,
+        failure.data(),
         "The Driver cannot open its outbox in " + this->dir.string() + ": " +
             sentence(err) + " A newer Driver wrote it. Update the Driver, or move " +
             this->dir.string() +
@@ -101,7 +101,7 @@ TEST_F(OutboxFailureTest, UnknownFlag) {
     write_future_segment(this->dir / "0.calls", journal::VERSION, 0x0100);
     const auto err = this->open_err();
     ASSERT_OCCURRED_AS(err, journal::UNKNOWN_FLAG);
-    const auto text = outbox_failure(this->dir, err).data;
+    const auto text = outbox_failure(this->dir, err).data();
     EXPECT_NE(text.find("A newer Driver wrote it."), std::string::npos);
     EXPECT_EQ(text.find(".."), std::string::npos) << text;
 }
@@ -121,7 +121,7 @@ TEST_F(OutboxFailureTest, Corrupt) {
     const auto failure = outbox_failure(this->dir, err);
     ASSERT_OCCURRED_AS(failure, journal::CORRUPT);
     ASSERT_EQ(
-        failure.data,
+        failure.data(),
         "The Driver cannot open its outbox in " + this->dir.string() + ": " +
             sentence(err) + " Its files are damaged. Move " + this->dir.string() +
             " aside to discard the changes it holds for the Core. Then restart the "
@@ -137,7 +137,7 @@ TEST_F(OutboxFailureTest, Locked) {
     const auto failure = outbox_failure(this->dir, err);
     ASSERT_OCCURRED_AS(failure, x::fs::LOCKED);
     ASSERT_EQ(
-        failure.data,
+        failure.data(),
         "The Driver cannot open its outbox in " + this->dir.string() + ": " +
             sentence(err) +
             " Another Driver uses it. Stop the other Driver, or give each Driver "
@@ -159,7 +159,7 @@ TEST_F(OutboxFailureTest, UnwritableDirectory) {
     const auto err = this->open_err();
     ASSERT_OCCURRED_AS(err, outbox::BASE_ERROR);
     ASSERT_EQ(
-        outbox_failure(this->dir, err).data,
+        outbox_failure(this->dir, err).data(),
         "The Driver cannot open its outbox in " + this->dir.string() + ": " +
             sentence(err) + " Make sure that the Driver can write to " +
             this->dir.string() +
