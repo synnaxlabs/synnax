@@ -11,7 +11,9 @@ package testutil_test
 
 import (
 	"context"
+	"sync"
 	"sync/atomic"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -122,4 +124,46 @@ var _ = Describe("GoRun", func() {
 		Expect(nestedStarted.Load()).To(BeTrue())
 		Expect(stop()).To(Succeed())
 	})
+
+	It("waits for a run that waits for a lock before it starts a goroutine", func(
+		ctx SpecContext,
+	) {
+		var (
+			mu           sync.Mutex
+			childStarted atomic.Bool
+		)
+		mu.Lock()
+		time.AfterFunc(50*time.Millisecond, mu.Unlock)
+		stop := GoRun(ctx, func(ctx context.Context) error {
+			mu.Lock()
+			mu.Unlock()
+			var g errgroup.Group
+			g.Go(func() error {
+				childStarted.Store(true)
+				<-ctx.Done()
+				return nil
+			})
+			return g.Wait()
+		})
+		Expect(childStarted.Load()).To(BeTrue())
+		Expect(stop()).To(Succeed())
+	})
+
+	It("panics with the goroutine states of a run that waits for a lock for good", func(
+		ctx SpecContext,
+	) {
+		var mu sync.Mutex
+		mu.Lock()
+		DeferCleanup(mu.Unlock)
+		Expect(func() {
+			GoRun(ctx, func(context.Context) error {
+				mu.Lock()
+				defer mu.Unlock()
+				return nil
+			})
+		}).To(PanicWith(MatchError(SatisfyAll(
+			ContainSubstring("did not settle within 10s"),
+			ContainSubstring("[sync.Mutex.Lock]"),
+		))))
+	}, SpecTimeout(30*time.Second))
 })
