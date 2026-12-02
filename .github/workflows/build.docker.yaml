@@ -260,7 +260,18 @@ jobs:
           fi
           digest=$DIGEST
           if [ -z "$digest" ]; then
-            digest=$(docker buildx imagetools inspect "$IMAGE" \
-              --format '{{json .Manifest.Digest}}' | tr -d '"')
+            # GitHub Container Registry sometimes drops the connection.
+            for attempt in 1 2 3 4 5; do
+              if digest=$(docker buildx imagetools inspect "$IMAGE" \
+                --format '{{json .Manifest.Digest}}'); then
+                break
+              fi
+              if [ "$attempt" = 5 ]; then
+                echo "Could not resolve the digest of $IMAGE after 5 attempts" >&2
+                exit 1
+              fi
+              sleep $((attempt * 10))
+            done
+            digest=${digest//\"/}
           fi
           echo "image=${IMAGE%:*}@$digest" >> "$GITHUB_OUTPUT"
