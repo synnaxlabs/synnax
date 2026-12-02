@@ -29,9 +29,6 @@ _MAX_CLOCK_SKEW = sy.TimeSpan.SECOND
 class _ArcOnCRIO(CRIOCase, ArcCase):
     """Deploys the Arc to the rack of the Driver that setup started on the cRIO."""
 
-    def _retrieve_rack(self) -> None:
-        self.log(f"Selecting rack: {self.rack.name} (key: {self.rack.key})")
-
 
 class CRIOArc(_ArcOnCRIO):
     """Doubles each value written to an input channel. The output stamps come from the
