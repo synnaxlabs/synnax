@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/synnaxlabs/x/encoding/json"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -51,7 +52,7 @@ func newFilterFrame(total, demanded int) (telem.Frame[int32], []int32) {
 		demandedKeys = make([]int32, demanded)
 		present      = min(demanded, total)
 		stride       = demanded / present
-		absent       = int32(total)
+		absent       = xmath.MustNarrow[int32](total)
 	)
 	for i := range demandedKeys {
 		if i%stride == 0 && i/stride < present {

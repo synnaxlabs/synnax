@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/crash"
+	xmath "github.com/synnaxlabs/x/math"
 )
 
 // filePerCommit writes each commit to a file of its own, after its length and
@@ -45,7 +46,7 @@ func (e *filePerCommit) Commit(
 		return 0, err
 	}
 	b := make([]byte, 8+len(r.Payload))
-	binary.LittleEndian.PutUint32(b, uint32(len(r.Payload)))
+	binary.LittleEndian.PutUint32(b, xmath.MustNarrow[uint32](len(r.Payload)))
 	binary.LittleEndian.PutUint32(b[4:], crc32.ChecksumIEEE(r.Payload))
 	copy(b[8:], r.Payload)
 	if _, err = f.Write(b); err != nil {

@@ -10,6 +10,7 @@
 package op_test
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/synnaxlabs/x/telem"
@@ -20,7 +21,7 @@ var sizes = []int{100, 1000, 10000, 100000, 1000000}
 
 func BenchmarkGreaterThanF32(b *testing.B) {
 	for _, size := range sizes {
-		b.Run(string(rune(size)), func(b *testing.B) {
+		b.Run(strconv.Itoa(size), func(b *testing.B) {
 			a := make([]float32, size)
 			bData := make([]float32, size)
 			output := make([]uint8, size)
@@ -43,7 +44,7 @@ func BenchmarkGreaterThanF32(b *testing.B) {
 
 func BenchmarkGreaterThanF64(b *testing.B) {
 	for _, size := range sizes {
-		b.Run(string(rune(size)), func(b *testing.B) {
+		b.Run(strconv.Itoa(size), func(b *testing.B) {
 			a := make([]float64, size)
 			bData := make([]float64, size)
 			output := make([]uint8, size)
@@ -66,7 +67,7 @@ func BenchmarkGreaterThanF64(b *testing.B) {
 
 func BenchmarkGreaterThanI32(b *testing.B) {
 	for _, size := range sizes {
-		b.Run(string(rune(size)), func(b *testing.B) {
+		b.Run(strconv.Itoa(size), func(b *testing.B) {
 			a := make([]int32, size)
 			bData := make([]int32, size)
 			output := make([]uint8, size)
@@ -89,7 +90,7 @@ func BenchmarkGreaterThanI32(b *testing.B) {
 
 func BenchmarkGreaterThanI64(b *testing.B) {
 	for _, size := range sizes {
-		b.Run(string(rune(size)), func(b *testing.B) {
+		b.Run(strconv.Itoa(size), func(b *testing.B) {
 			a := make([]int64, size)
 			bData := make([]int64, size)
 			output := make([]uint8, size)
@@ -112,7 +113,7 @@ func BenchmarkGreaterThanI64(b *testing.B) {
 
 func BenchmarkAddF32(b *testing.B) {
 	for _, size := range sizes {
-		b.Run(string(rune(size)), func(b *testing.B) {
+		b.Run(strconv.Itoa(size), func(b *testing.B) {
 			a := make([]float32, size)
 			bData := make([]float32, size)
 			output := make([]float32, size)
@@ -135,7 +136,7 @@ func BenchmarkAddF32(b *testing.B) {
 
 func BenchmarkAddF64(b *testing.B) {
 	for _, size := range sizes {
-		b.Run(string(rune(size)), func(b *testing.B) {
+		b.Run(strconv.Itoa(size), func(b *testing.B) {
 			a := make([]float64, size)
 			bData := make([]float64, size)
 			output := make([]float64, size)
@@ -158,7 +159,7 @@ func BenchmarkAddF64(b *testing.B) {
 
 func BenchmarkMultiplyF32(b *testing.B) {
 	for _, size := range sizes {
-		b.Run(string(rune(size)), func(b *testing.B) {
+		b.Run(strconv.Itoa(size), func(b *testing.B) {
 			a := make([]float32, size)
 			bData := make([]float32, size)
 			output := make([]float32, size)
@@ -181,7 +182,7 @@ func BenchmarkMultiplyF32(b *testing.B) {
 
 func BenchmarkMultiplyF64(b *testing.B) {
 	for _, size := range sizes {
-		b.Run(string(rune(size)), func(b *testing.B) {
+		b.Run(strconv.Itoa(size), func(b *testing.B) {
 			a := make([]float64, size)
 			bData := make([]float64, size)
 			output := make([]float64, size)
@@ -204,7 +205,7 @@ func BenchmarkMultiplyF64(b *testing.B) {
 
 func BenchmarkDivideF32(b *testing.B) {
 	for _, size := range sizes {
-		b.Run(string(rune(size)), func(b *testing.B) {
+		b.Run(strconv.Itoa(size), func(b *testing.B) {
 			a := make([]float32, size)
 			bData := make([]float32, size)
 			output := make([]float32, size)
@@ -227,7 +228,7 @@ func BenchmarkDivideF32(b *testing.B) {
 
 func BenchmarkDivideF64(b *testing.B) {
 	for _, size := range sizes {
-		b.Run(string(rune(size)), func(b *testing.B) {
+		b.Run(strconv.Itoa(size), func(b *testing.B) {
 			a := make([]float64, size)
 			bData := make([]float64, size)
 			output := make([]float64, size)

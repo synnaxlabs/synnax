@@ -17,6 +17,7 @@ import (
 
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/internal/invariants"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -254,7 +255,8 @@ func (d *disk) spoil(p []byte, n *node, off int64) {
 // corrupt flips one bit of p, the bytes that the read nth of the block at gets, at the
 // read corruption rate, or for sure when forced is true. It reports if it did.
 func (d *disk) corrupt(p []byte, at place, nth uint64, forced bool) bool {
-	file, block := uint64(at.file), uint64(at.block)
+	file := xmath.Reinterpret[uint64](at.file)
+	block := xmath.Reinterpret[uint64](at.block)
 	if !forced && d.draw(drawRead, file, block, nth) >= d.cfg.ReadCorruptionRate {
 		return false
 	}

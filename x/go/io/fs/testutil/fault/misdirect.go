@@ -12,6 +12,8 @@ package fault
 import (
 	"maps"
 	"slices"
+
+	xmath "github.com/synnaxlabs/x/math"
 )
 
 // misdirect replaces p, the bytes that the read nth of the block at gets, at the
@@ -19,7 +21,8 @@ import (
 // the disk holds: a block of the file n, or of another file. off is the offset of p in
 // the file. It reports if it replaced p.
 func (d *disk) misdirect(p []byte, n *node, at place, nth uint64, off int64) bool {
-	file, block := uint64(at.file), uint64(at.block)
+	file := xmath.Reinterpret[uint64](at.file)
+	block := xmath.Reinterpret[uint64](at.block)
 	if d.draw(drawMisdirect, file, block, nth) >= d.cfg.MisdirectedReadRate {
 		return false
 	}

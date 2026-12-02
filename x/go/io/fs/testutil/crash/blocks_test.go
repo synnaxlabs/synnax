@@ -23,6 +23,7 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/crash"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -48,7 +49,7 @@ func (l *blockLog) checksum(block []byte, index int) uint32 {
 	return crc32.Update(
 		sum,
 		castagnoli,
-		binary.LittleEndian.AppendUint64(nil, uint64(index)),
+		binary.LittleEndian.AppendUint64(nil, xmath.MustNarrow[uint64](index)),
 	)
 }
 
@@ -104,7 +105,7 @@ func (l *blockLog) Commit(
 		return 0, l.dead
 	}
 	block := make([]byte, blockSize)
-	binary.LittleEndian.PutUint32(block[4:], uint32(len(r.Payload)))
+	binary.LittleEndian.PutUint32(block[4:], xmath.MustNarrow[uint32](len(r.Payload)))
 	binary.LittleEndian.PutUint64(block[8:], r.ID)
 	copy(block[16:], r.Payload)
 	binary.LittleEndian.PutUint32(block, l.checksum(block, len(l.records)))

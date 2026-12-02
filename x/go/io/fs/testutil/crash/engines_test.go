@@ -24,6 +24,7 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/crash"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
+	xmath "github.com/synnaxlabs/x/math"
 )
 
 // plainOpts holds the switches of a plainLog. The zero value is a correct log for the
@@ -239,7 +240,7 @@ func (l *plainLog) Commit(
 		}
 	}
 	buf := make([]byte, plainHeader+len(r.Payload))
-	binary.LittleEndian.PutUint32(buf[4:], uint32(len(r.Payload)))
+	binary.LittleEndian.PutUint32(buf[4:], xmath.MustNarrow[uint32](len(r.Payload)))
 	binary.LittleEndian.PutUint64(buf[8:], r.ID)
 	copy(buf[plainHeader:], r.Payload)
 	binary.LittleEndian.PutUint32(buf, crc32.Checksum(buf[4:], castagnoli))

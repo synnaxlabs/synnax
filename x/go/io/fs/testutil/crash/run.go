@@ -12,6 +12,7 @@ package crash
 import (
 	"context"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -145,7 +147,7 @@ func (r *run) violation(b *broken, event int, faults []fault.Fault) Violation {
 // work runs the commits of the workload on engine, then reads them back.
 func (r *run) work(engine Engine) {
 	acks := wants(r.cfg.RunKey, r.cfg.Commits)
-	for id := uint64(1); id <= uint64(r.cfg.Commits) && !r.stopped(); id++ {
+	for id := uint64(1); id <= xmath.MustNarrow[uint64](r.cfg.Commits) && !r.stopped(); id++ {
 		rec, want := Record{ID: id, Payload: payload(r.cfg.RunKey, id)}, acks[id-1]
 		r.mu.Lock()
 		r.attempts = append(r.attempts, attempt{record: rec})
@@ -576,7 +578,7 @@ func payload(runKey, id uint64) []byte {
 	rng := rand.New(rand.NewPCG(runKey, id))
 	out := make([]byte, 1+rng.IntN(1400))
 	for i := range out {
-		out[i] = byte(rng.Uint32())
+		out[i] = byte(rng.Uint32() & math.MaxUint8)
 	}
 	return out
 }

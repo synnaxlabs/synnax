@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/synnaxlabs/x/encoding/orc"
+	xmath "github.com/synnaxlabs/x/math"
 )
 
 // benchRecord exercises every Writer and Reader method: all fixed-size primitives,
@@ -51,7 +52,7 @@ func (r *benchRecord) EncodeOrc(w *orc.Writer) error {
 	w.Bool(r.Flag)
 	w.String(r.Name)
 	w.WriteWithLen(r.Blob)
-	w.Uint32(uint32(len(r.Tags)))
+	w.Uint32(xmath.MustNarrow[uint32](len(r.Tags)))
 	for _, t := range r.Tags {
 		w.String(t)
 	}

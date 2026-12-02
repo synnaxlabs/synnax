@@ -24,6 +24,7 @@ import (
 	. "github.com/onsi/gomega"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/set"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -55,7 +56,10 @@ func dump(fs xfs.FS, dir string, out map[string]string) map[string]string {
 
 // letters returns one random letter, from 1 to 9000 times.
 func letters(rng *rand.Rand) []byte {
-	return bytes.Repeat([]byte{byte('a' + rng.IntN(26))}, 1+rng.IntN(9000))
+	return bytes.Repeat(
+		[]byte{xmath.MustNarrow[byte]('a' + rng.IntN(26))},
+		1+rng.IntN(9000),
+	)
 }
 
 // churn makes count random changes to files and directories in fs, and calls after

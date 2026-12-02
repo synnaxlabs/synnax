@@ -14,6 +14,7 @@ import (
 	"path"
 	"slices"
 
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -128,7 +129,7 @@ func (c *crash) image(n *node, p string) *node {
 // keeps reports whether the draw of kind for the block index of the file with the path
 // hash file falls under rate.
 func (c *crash) keeps(rate float64, kind, file uint64, index int64) bool {
-	return draw(c.cfg.RunKey, kind, file, uint64(index)) < rate
+	return draw(c.cfg.RunKey, kind, file, xmath.Reinterpret[uint64](index)) < rate
 }
 
 // data returns the bytes that the crash leaves in the file n. A block that does not
@@ -146,9 +147,8 @@ func (c *crash) data(n *node, file uint64) []byte {
 		}
 		to := min(from+blockSize, size)
 		if c.keeps(c.cfg.TornRate, drawTorn, file, b) {
-			to = from + int64(
-				draw(c.cfg.RunKey, drawTornSize, file, uint64(b))*float64(to-from),
-			)
+			torn := draw(c.cfg.RunKey, drawTornSize, file, xmath.Reinterpret[uint64](b))
+			to = from + int64(torn*float64(to-from))
 		}
 		if to > int64(len(out)) {
 			out = resized(out, to)

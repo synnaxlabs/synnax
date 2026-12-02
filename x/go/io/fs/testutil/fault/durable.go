@@ -17,6 +17,7 @@ import (
 	"slices"
 	"syscall"
 
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -140,7 +141,8 @@ func (d *disk) drop(n *node, file, nth uint64) {
 	size := int64(len(n.data))
 	for b := range n.dirty.all() {
 		from := b * blockSize
-		evicted := d.draw(drawEvict, file, nth, uint64(b)) < d.cfg.EvictionRate
+		block := xmath.Reinterpret[uint64](b)
+		evicted := d.draw(drawEvict, file, nth, block) < d.cfg.EvictionRate
 		if from >= size || !evicted {
 			continue
 		}

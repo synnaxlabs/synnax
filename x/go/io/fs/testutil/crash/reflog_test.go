@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/crash"
+	xmath "github.com/synnaxlabs/x/math"
 )
 
 const (
@@ -79,7 +80,7 @@ func openRefLog(b bugs) func(context.Context, xfs.FS) (crash.Engine, error) {
 
 func (l *refLog) encode(r crash.Record) []byte {
 	buf := make([]byte, headerSize+len(r.Payload))
-	binary.LittleEndian.PutUint32(buf[4:], uint32(len(r.Payload)))
+	binary.LittleEndian.PutUint32(buf[4:], xmath.MustNarrow[uint32](len(r.Payload)))
 	binary.LittleEndian.PutUint64(buf[8:], r.ID)
 	binary.LittleEndian.PutUint64(buf[16:], l.synced)
 	copy(buf[headerSize:], r.Payload)
@@ -88,7 +89,10 @@ func (l *refLog) encode(r crash.Record) []byte {
 }
 
 func checksum(segment, slot int, body []byte) uint32 {
-	place := binary.LittleEndian.AppendUint64(nil, uint64(segment*slots+slot))
+	place := binary.LittleEndian.AppendUint64(
+		nil,
+		xmath.MustNarrow[uint64](segment*slots+slot),
+	)
 	return crc32.Update(crc32.Checksum(place, castagnoli), castagnoli, body)
 }
 
@@ -167,7 +171,7 @@ func (l *refLog) recover() error {
 			return err
 		}
 	}
-	l.synced = uint64(l.segment*slots + l.next)
+	l.synced = xmath.MustNarrow[uint64](l.segment*slots + l.next)
 	return nil
 }
 
@@ -220,7 +224,7 @@ func (l *refLog) promised(count int) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		if ok && synced > uint64(l.segment*slots+l.next) {
+		if ok && synced > xmath.MustNarrow[uint64](l.segment*slots+l.next) {
 			return true, nil
 		}
 	}
@@ -240,7 +244,7 @@ func (l *refLog) cut(later []string) error {
 			return err
 		}
 	}
-	l.synced = uint64(l.segment*slots + l.next)
+	l.synced = xmath.MustNarrow[uint64](l.segment*slots + l.next)
 	return l.fs.SyncDir("")
 }
 
@@ -261,7 +265,7 @@ func (l *refLog) seal() error {
 	if err := l.file.Sync(); err != nil {
 		return err
 	}
-	l.synced = uint64(l.segment*slots + l.next)
+	l.synced = xmath.MustNarrow[uint64](l.segment*slots + l.next)
 	if err := l.file.Close(); err != nil {
 		return err
 	}
@@ -298,7 +302,7 @@ func (l *refLog) Commit(
 		if l.dead = err; err != nil {
 			return 0, err
 		}
-		l.synced = uint64(l.segment*slots + l.next)
+		l.synced = xmath.MustNarrow[uint64](l.segment*slots + l.next)
 	}
 	l.records = append(l.records, r)
 	return crash.Durable, nil

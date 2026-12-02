@@ -20,6 +20,7 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/crash"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
+	xmath "github.com/synnaxlabs/x/math"
 )
 
 const (
@@ -98,7 +99,7 @@ func (p *prober) Commit(
 ) (crash.Ack, error) {
 	b := make([]byte, probeHeader+len(r.Payload))
 	binary.LittleEndian.PutUint64(b, r.ID)
-	binary.LittleEndian.PutUint32(b[8:], uint32(len(r.Payload)))
+	binary.LittleEndian.PutUint32(b[8:], xmath.MustNarrow[uint32](len(r.Payload)))
 	copy(b[probeHeader:], r.Payload)
 	if _, err := p.f.WriteAt(b, p.off); err != nil {
 		return 0, err

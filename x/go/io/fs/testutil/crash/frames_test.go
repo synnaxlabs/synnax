@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/crash"
+	xmath "github.com/synnaxlabs/x/math"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -40,7 +41,7 @@ type frameLog struct {
 
 // frameSum is the checksum of b at the offset off of the file.
 func frameSum(off int64, b []byte) uint32 {
-	place := binary.LittleEndian.AppendUint64(nil, uint64(off))
+	place := binary.LittleEndian.AppendUint64(nil, xmath.MustNarrow[uint64](off))
 	return crc32.Update(crc32.Checksum(place, castagnoli), castagnoli, b)
 }
 
@@ -126,7 +127,7 @@ func (l *frameLog) Commit(
 		return 0, l.dead
 	}
 	frame := make([]byte, frameHeader+len(r.Payload))
-	binary.LittleEndian.PutUint32(frame[4:], uint32(len(r.Payload)))
+	binary.LittleEndian.PutUint32(frame[4:], xmath.MustNarrow[uint32](len(r.Payload)))
 	binary.LittleEndian.PutUint64(frame[8:], r.ID)
 	copy(frame[frameHeader:], r.Payload)
 	sum := frameSum(l.off+frameHeader, r.Payload)

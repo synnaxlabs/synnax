@@ -21,6 +21,7 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/crash"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
+	xmath "github.com/synnaxlabs/x/math"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -98,7 +99,7 @@ func (d *dropper) record(off int64) (crash.Record, int64, bool, error) {
 // dropperSum returns the checksum of the record at off with header and payload, which
 // binds the record to its offset.
 func dropperSum(off int64, header, payload []byte) uint32 {
-	at := binary.LittleEndian.AppendUint64(nil, uint64(off))
+	at := binary.LittleEndian.AppendUint64(nil, xmath.MustNarrow[uint64](off))
 	sum := crc32.Update(crc32.ChecksumIEEE(at), crc32.IEEETable, header[:12])
 	return crc32.Update(sum, crc32.IEEETable, payload)
 }
@@ -122,7 +123,7 @@ func (d *dropper) Commit(
 ) (crash.Ack, error) {
 	b := make([]byte, dropperHeader+len(r.Payload))
 	binary.LittleEndian.PutUint64(b, r.ID)
-	binary.LittleEndian.PutUint32(b[8:], uint32(len(r.Payload)))
+	binary.LittleEndian.PutUint32(b[8:], xmath.MustNarrow[uint32](len(r.Payload)))
 	binary.LittleEndian.PutUint32(b[12:], dropperSum(d.off, b, r.Payload))
 	copy(b[dropperHeader:], r.Payload)
 	if _, err := d.f.WriteAt(b, d.off); err != nil {

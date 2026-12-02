@@ -25,6 +25,7 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/crash"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -59,7 +60,7 @@ const filler = 'a'
 // frame returns the bytes that hold the payload in the log: the length, the payload,
 // and one end byte.
 func frame(payload []byte) []byte {
-	out := binary.LittleEndian.AppendUint32(nil, uint32(len(payload)))
+	out := binary.LittleEndian.AppendUint32(nil, xmath.MustNarrow[uint32](len(payload)))
 	return append(append(out, payload...), 0xFF)
 }
 
@@ -140,7 +141,7 @@ func (w *wide) Commit(
 	_ crash.Ack,
 ) (crash.Ack, error) {
 	data := bytes.Repeat([]byte{filler}, 3*blockSize)
-	binary.LittleEndian.PutUint32(data, uint32(len(r.Payload)))
+	binary.LittleEndian.PutUint32(data, xmath.MustNarrow[uint32](len(r.Payload)))
 	copy(data[4:], r.Payload)
 	w.records = []crash.Record{r}
 	return crash.Durable, put(w.f, data)
@@ -484,7 +485,7 @@ func (l *headedLog) Commit(
 	want crash.Ack,
 ) (crash.Ack, error) {
 	rec := make([]byte, plainHeader+len(r.Payload))
-	binary.LittleEndian.PutUint32(rec[4:], uint32(len(r.Payload)))
+	binary.LittleEndian.PutUint32(rec[4:], xmath.MustNarrow[uint32](len(r.Payload)))
 	binary.LittleEndian.PutUint64(rec[8:], r.ID)
 	copy(rec[plainHeader:], r.Payload)
 	binary.LittleEndian.PutUint32(rec, crc32.Checksum(rec[4:], castagnoli))

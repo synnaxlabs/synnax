@@ -19,6 +19,7 @@ import (
 
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
+	xmath "github.com/synnaxlabs/x/math"
 )
 
 // plan holds the faults that a profile and a run key give to one run.
@@ -70,7 +71,7 @@ func newPlan(cfg Config) plan {
 			p.fillAfter = 1 + rng.IntN(max(cfg.Commits/2, 1))
 			p.frees, p.freeAfter = true, p.fillAfter+1
 		}
-		next := payloadSize(cfg.RunKey, uint64(p.fillAfter+1))
+		next := payloadSize(cfg.RunKey, xmath.MustNarrow[uint64](p.fillAfter+1))
 		p.room = rng.Int64N(int64(next))
 		p.fills = true
 	}
@@ -86,7 +87,7 @@ func newPlan(cfg Config) plan {
 		for _, ack := range acks {
 			durable += btoi(ack == Durable)
 		}
-		syncs.SyncErrorAt = 1 + uint64(rng.IntN(max(durable/2, 1)))
+		syncs.SyncErrorAt = 1 + xmath.MustNarrow[uint64](rng.IntN(max(durable/2, 1)))
 	}
 	if cfg.Profile == OneTimeReadFaults || cfg.Profile == RepeatedReadFaults || mixed {
 		p.image.ReadCorruptionRate = rate(0.05, 0.2, 0.5)
@@ -101,7 +102,7 @@ func newPlan(cfg Config) plan {
 // recovery from that image.
 func (p plan) crash(event int) fault.CrashConfig {
 	cfg := p.survival
-	cfg.RunKey, cfg.Image = p.runKey^uint64(event)<<32, p.image
+	cfg.RunKey, cfg.Image = p.runKey^xmath.Reinterpret[uint64](event)<<32, p.image
 	return cfg
 }
 
@@ -123,7 +124,7 @@ func (p plan) spoil(image *fault.FS, c *counter, event int) (rules, error) {
 		return strictRules, nil
 	}
 	var (
-		rng = rand.New(rand.NewPCG(p.runKey, uint64(event)))
+		rng = rand.New(rand.NewPCG(p.runKey, xmath.Reinterpret[uint64](event)))
 		r   = rules{
 			exemptFrom:        math.MaxInt,
 			refusalAllowed:    true,

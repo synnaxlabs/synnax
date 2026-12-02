@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/crash"
+	xmath "github.com/synnaxlabs/x/math"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -153,7 +154,7 @@ func (l *slotLog) slot(index int) (r crash.Record, ok bool, err error) {
 		if err != nil {
 			return r, false, err
 		}
-		place := binary.LittleEndian.AppendUint64(nil, uint64(index))
+		place := binary.LittleEndian.AppendUint64(nil, xmath.MustNarrow[uint64](index))
 		sum := crc32.Update(crc32.Checksum(buf[4:], castagnoli), castagnoli, place)
 		size := binary.LittleEndian.Uint32(buf[4:])
 		if binary.LittleEndian.Uint32(buf) == sum && size > 0 {
@@ -203,7 +204,7 @@ func (l *slotLog) Commit(
 ) (crash.Ack, error) {
 	index := len(l.records)
 	buf := make([]byte, slotBytes)
-	binary.LittleEndian.PutUint32(buf[4:], uint32(len(r.Payload)))
+	binary.LittleEndian.PutUint32(buf[4:], xmath.MustNarrow[uint32](len(r.Payload)))
 	binary.LittleEndian.PutUint64(buf[8:], r.ID)
 	copy(buf[16:], r.Payload)
 	place := binary.LittleEndian.AppendUint64(nil, uint64(index))
