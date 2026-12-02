@@ -543,10 +543,12 @@ jobs:
     if:
       github.event_name == 'pull_request' && (needs.changes.outputs.cpp_bench == 'true'
       || contains(fromJSON(needs.changes.outputs.ci), 'cpp-bench'))
+    # The job reads the labels of the pull request.
+    permissions:
+      contents: read
+      pull-requests: read
     uses: ./.github/workflows/bench.cpp.yaml
     with:
-      advisory:
-        ${{ contains(github.event.pull_request.labels.*.name, 'bench/accepted') }}
       base: ${{ needs.changes.outputs.base }}
 
   # Fails on a Go function that no main package or test of any module reaches, unless

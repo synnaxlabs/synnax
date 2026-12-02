@@ -18,7 +18,9 @@ on:
   workflow_call:
     inputs: &inputs
       advisory:
-        description: Whether a regression only warns instead of failing the job
+        description:
+          Whether a regression only warns instead of failing the job. A pull request
+          with the bench/accepted label is always advisory.
         required: false
         type: boolean
         default: false
@@ -53,6 +55,7 @@ env:
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   bench:
@@ -116,14 +119,23 @@ jobs:
             popd > /dev/null
           done
 
+      # The labels come from the API, not the event, so a rerun sees a label added
+      # after the push.
       - name: Compare
         env:
           ADVISORY: ${{ inputs.advisory }}
           BUDGET: ${{ inputs.budget }}
+          GH_TOKEN: ${{ github.token }}
           MIN_TIME: ${{ inputs.min_time }}
+          PR: ${{ github.event.pull_request.number }}
           ROUNDS: ${{ inputs.rounds }}
         run: |
           flags=(--rounds "$ROUNDS" --budget "$BUDGET" --min-time "$MIN_TIME")
+          if [ -n "$PR" ]; then
+            labels=$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json labels \
+              --jq '.labels[].name')
+            if grep -qx bench/accepted <<< "$labels"; then ADVISORY=true; fi
+          fi
           if [ "$ADVISORY" = true ]; then flags+=(--advisory); fi
           uv run --locked --project head/.github/scripts \
             python head/.github/scripts/compare_cpp_bench.py \
