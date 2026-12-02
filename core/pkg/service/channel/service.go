@@ -138,7 +138,10 @@ type Service struct {
 	mu             struct {
 		sync.RWMutex
 		// externalNonVirtualSet holds the keys of the non-virtual channels that are not
-		// built-in, which count toward the channel limit.
+		// built-in, which count toward the channel limit. It never holds fewer keys
+		// than the committed channels: a create adds its keys under the write lock and
+		// removes them when its commit fails, and a delete removes its keys only after
+		// its commit.
 		externalNonVirtualSet set.Integer[Key]
 	}
 }

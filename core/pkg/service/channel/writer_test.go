@@ -179,6 +179,116 @@ var _ = Describe("Writer", func() {
 					})).To(MatchError(ContainSubstring("channel limit exceeded")))
 				},
 			)
+			It(
+				"Should not count a create whose commit a later hook fails",
+				func(ctx SpecContext) {
+					Expect(oneDB.WithTx(ctx, func(tx gorp.Tx) error {
+						ch := channel.Channel{
+							Name:     UniqueChannelName(),
+							DataType: telem.TimestampT,
+							IsIndex:  true,
+						}
+						if err := oneSvc.NewWriter(tx).Create(ctx, &ch); err != nil {
+							return err
+						}
+						gorp.BeforeCommit(tx, func(context.Context) error {
+							return rollback
+						})
+						return nil
+					})).To(MatchError(rollback))
+					Expect(create(ctx, &channel.Channel{
+						Name:     UniqueChannelName(),
+						DataType: telem.TimestampT,
+						IsIndex:  true,
+					})).To(Succeed())
+				},
+			)
+			It(
+				"Should keep counting a channel whose delete a later hook fails",
+				func(ctx SpecContext) {
+					ch := channel.Channel{
+						Name:     UniqueChannelName(),
+						DataType: telem.TimestampT,
+						IsIndex:  true,
+					}
+					Expect(create(ctx, &ch)).To(Succeed())
+					Expect(oneDB.WithTx(ctx, func(tx gorp.Tx) error {
+						if err := oneSvc.NewWriter(tx).
+							Delete(ctx, ch.Key(), false); err != nil {
+							return err
+						}
+						gorp.BeforeCommit(tx, func(context.Context) error {
+							return rollback
+						})
+						return nil
+					})).To(MatchError(rollback))
+					Expect(create(ctx, &channel.Channel{
+						Name:     UniqueChannelName(),
+						DataType: telem.TimestampT,
+						IsIndex:  true,
+					})).To(MatchError(ContainSubstring("channel limit exceeded")))
+				},
+			)
+			It(
+				"Should keep counting a channel whose adoption as a built-in a later "+
+					"hook fails",
+				func(ctx SpecContext) {
+					ch := channel.Channel{
+						Name:     UniqueChannelName(),
+						DataType: telem.TimestampT,
+						IsIndex:  true,
+					}
+					Expect(create(ctx, &ch)).To(Succeed())
+					Expect(oneDB.WithTx(ctx, func(tx gorp.Tx) error {
+						builtIn := channel.Channel{
+							Name:     ch.Name,
+							DataType: telem.TimestampT,
+							IsIndex:  true,
+						}
+						if err := oneSvc.NewWriter(tx).
+							Declare(ctx, &builtIn); err != nil {
+							return err
+						}
+						Expect(builtIn.Key()).To(Equal(ch.Key()))
+						gorp.BeforeCommit(tx, func(context.Context) error {
+							return rollback
+						})
+						return nil
+					})).To(MatchError(rollback))
+					Expect(create(ctx, &channel.Channel{
+						Name:     UniqueChannelName(),
+						DataType: telem.TimestampT,
+						IsIndex:  true,
+					})).To(MatchError(ContainSubstring("channel limit exceeded")))
+				},
+			)
+			It(
+				"Should count a create before a transaction that opens after its "+
+					"commit checks the limit",
+				func(ctx SpecContext) {
+					var next error
+					Expect(oneDB.WithTx(ctx, func(tx gorp.Tx) error {
+						// The hook runs after the commit releases the write lock and
+						// before the hooks that the create registers.
+						gorp.AfterEnd(tx, func(bool) {
+							after := oneDB.OpenTx()
+							defer func() { Expect(after.Close()).To(Succeed()) }()
+							next = oneSvc.NewWriter(after).Create(ctx, &channel.Channel{
+								Name:     UniqueChannelName(),
+								DataType: telem.TimestampT,
+								IsIndex:  true,
+							})
+						})
+						return oneSvc.NewWriter(tx).Create(ctx, &channel.Channel{
+							Name:     UniqueChannelName(),
+							DataType: telem.TimestampT,
+							IsIndex:  true,
+						})
+					})).To(Succeed())
+					Expect(next).
+						To(MatchError(ContainSubstring("channel limit exceeded")))
+				},
+			)
 		})
 	})
 
