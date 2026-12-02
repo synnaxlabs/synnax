@@ -21,7 +21,6 @@ import synnax as sy
 from tests.driver.simulator_case import SimulatorCase
 from tests.driver.task import (
     DriverTask,
-    assert_create_refused,
     assert_duplicate_channel_rejected,
     assert_start_rejected,
     create_channel,
@@ -135,8 +134,8 @@ class OPCUAInvalidConfig(SimulatorCase):
         self._assert_deploy_fails(task, "invalid rates")
 
     def test_nonexistent_channel_key(self) -> None:
-        """Save a read task with a Synnax channel key that doesn't exist. The Core
-        refuses it before it reaches the driver."""
+        """Save a read task with a Synnax channel key that doesn't exist. Configure
+        refuses it while it binds the channel on the server."""
         self.log("Testing: Nonexistent Synnax channel key")
         task = sy.opcua.ReadTask(
             name="OPCUA Invalid Channel Key Test",
@@ -151,11 +150,14 @@ class OPCUAInvalidConfig(SimulatorCase):
                 ),
             ],
         )
-        message = assert_create_refused(self.client, task, "nonexistent channel key")
-        assert "channel 999999999 does not exist" in message, (
-            f"Refusal should name the missing channel, got {message!r}"
-        )
-        self.log(f"  Correctly refused (nonexistent channel key): {message}")
+        try:
+            self.client.tasks.configure(task)
+        except sy.NotFoundError as e:
+            assert "999999999" in str(e), f"Refusal should name the channel, got {e}"
+            self.log(f"  Correctly refused (nonexistent channel key): {e}")
+            return
+        cleanup_task(self.client, task)
+        self.fail("Configure did not refuse a nonexistent channel key")
 
     def test_invalid_node_id(self) -> None:
         """Start a read task with a node ID that doesn't exist on the server."""
