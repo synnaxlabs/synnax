@@ -181,7 +181,7 @@ var _ = Describe("Service", func() {
 				},
 			))
 			deleteChassis(ctx, res.Chassis[0].Key)
-			Expect(next()).To(Equal("dk-create"))
+			Expect(next(res.Chassis[0].Key)).To(Equal("dk-create"))
 		})
 
 		It("Should not echo a status the client sent", func(ctx SpecContext) {

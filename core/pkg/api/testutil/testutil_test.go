@@ -42,21 +42,29 @@ var _ = Describe("SubjectCtx", func() {
 
 var _ = Describe("StreamDispatchKeys", func() {
 	It(
-		"Should return the dispatch key of the next action batch",
+		"Should return the dispatch key of the batch for the given entry",
 		func(ctx SpecContext) {
 			node := testutil.NewNode(ctx)
 			svc := MustOpenContext(svctestutil.OpenLayer(ctx, node))
 			StartRun(svc.Run)
 			next := StreamDispatchKeys(ctx, node.DB, svc, "sy_label_action_set")
+			other := label.Label{
+				Name:  "Other",
+				Color: color.Ref{Variant: color.FixedRef{}},
+			}
+			streamed := label.Label{
+				Name:  "Streamed",
+				Color: color.Ref{Variant: color.FixedRef{}},
+			}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Label.NewWriter(tx).Create(ctx, &other)
+			})).To(Succeed())
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Label.NewWriter(tx).
 					WithDispatchKey("dk-stream").
-					Create(ctx, &label.Label{
-						Name:  "Streamed",
-						Color: color.Ref{Variant: color.FixedRef{}},
-					})
+					Create(ctx, &streamed)
 			})).To(Succeed())
-			Expect(next()).To(Equal("dk-stream"))
+			Expect(next(streamed.Key)).To(Equal("dk-stream"))
 		},
 	)
 })
