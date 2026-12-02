@@ -22,6 +22,7 @@
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 #include "x/cpp/x509/testutil/testutil.h"
 
 #include "driver/opcua/opcua.h"
@@ -529,6 +530,31 @@ TEST_F(TestReadTask, testRejectsFieldInArraySampling) {
     ASSERT_EQ(errs.size(), 1);
     EXPECT_EQ(errs[0]["path"], "channels.0.field");
     EXPECT_EQ(errs[0]["message"], "array sampling cannot read structure fields");
+}
+
+/// @brief it should reject a device key that is not a server key, such as a legacy
+/// device key.
+TEST_F(TestReadTask, testRejectsLegacyDeviceKey) {
+    auto cfg_json = task_cfg_json;
+    cfg_json["device"] = "legacy-device";
+    auto p = x::json::Parser(cfg_json);
+    const ReadTaskConfig cfg(ctx->client, p);
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    const auto errs = p.error_json()["errors"];
+    ASSERT_EQ(errs.size(), 1);
+    EXPECT_EQ(errs[0]["path"], "device");
+}
+
+/// @brief it should reject a server key that no server has.
+TEST_F(TestReadTask, testRejectsMissingServer) {
+    auto cfg_json = task_cfg_json;
+    cfg_json["device"] = x::uuid::create().to_string();
+    auto p = x::json::Parser(cfg_json);
+    const ReadTaskConfig cfg(ctx->client, p);
+    ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
+    const auto errs = p.error_json()["errors"];
+    ASSERT_EQ(errs.size(), 1);
+    EXPECT_EQ(errs[0]["path"], "device");
 }
 
 /// @brief it should reject a field with an empty member name.
