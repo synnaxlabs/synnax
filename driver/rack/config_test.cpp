@@ -695,7 +695,7 @@ TEST_F(RackConfigTest, OutboxConfigDefaults) {
 /// @brief it should load the outbox settings from the outage section of the config
 /// file.
 TEST_F(RackConfigTest, LoadOutboxConfigFromFile) {
-    const std::string config_path = "/tmp/rack-config-test/outbox-config.json";
+    const std::string config_path = DIR + "/outbox-config.json";
     std::ofstream config_file(config_path);
     config_file << R"({"outage": {
         "outbox_size": 1048576,
@@ -822,7 +822,7 @@ TEST_F(RackConfigTest, RefuseConflictingOutboxSettings) {
 /// @brief it should check the outbox settings against each other only after the
 /// environment overrides the config file.
 TEST_F(RackConfigTest, ChecksOutboxSettingsAfterEnvironment) {
-    const std::string config_path = "/tmp/rack-config-test/outbox-retry-config.json";
+    const std::string config_path = DIR + "/outbox-retry-config.json";
     std::ofstream(config_path) << R"({"outage": {"outbox_max_retry_interval": 0.5}})";
     x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
     x::env::set("SYNNAX_DRIVER_OUTBOX_RETRY_INTERVAL", "0.25");

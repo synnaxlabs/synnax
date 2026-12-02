@@ -301,7 +301,7 @@ std::filesystem::path outbox_dir() {
 }
 
 /// @brief it should open the outbox in the data directory.
-TEST(RackTest, OpensOutbox) {
+TEST_F(RackTest, OpensOutbox) {
     std::filesystem::remove_all(outbox_dir());
     auto args = core_args();
     Rack r;
@@ -354,7 +354,7 @@ void expect_outbox_failure(const std::string &fix) {
 
 /// @brief it should keep running without the outbox when it cannot open, report why in
 /// the rack status, and leave the outbox files in place.
-TEST(RackTest, RunsWithoutOutbox) {
+TEST_F(RackTest, RunsWithoutOutbox) {
     const auto dir = outbox_dir();
     std::filesystem::remove_all(dir);
     std::filesystem::create_directories(dir);
@@ -366,7 +366,7 @@ TEST(RackTest, RunsWithoutOutbox) {
 
 /// @brief it should keep running without the outbox when it cannot create the data
 /// directory.
-TEST(RackTest, RunsWithoutDataDirectory) {
+TEST_F(RackTest, RunsWithoutDataDirectory) {
     const auto data = outbox_dir().parent_path();
     std::filesystem::remove_all(data);
     std::filesystem::create_directories(data.parent_path());
