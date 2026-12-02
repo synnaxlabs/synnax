@@ -13,6 +13,7 @@
 package telem
 
 import (
+	"cmp"
 	"encoding/json/jsontext"
 	"fmt"
 	"iter"
@@ -23,6 +24,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/x/bounds"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	xslices "github.com/synnaxlabs/x/slices"
 	"github.com/synnaxlabs/x/stringer"
 	xunsafe "github.com/synnaxlabs/x/unsafe"
@@ -236,9 +238,11 @@ func (s Series) Last() Series {
 		data = NewSeriesV(string(data)).Data
 	}
 	return Series{
-		DataType:  s.DataType,
-		Data:      data,
-		Alignment: s.Alignment.AddSamples(uint32(s.Len()-1) * s.Multiple()),
+		DataType: s.DataType,
+		Data:     data,
+		Alignment: s.Alignment.AddSamples(
+			xmath.MustNarrow[uint32](s.Len()-1) * s.Multiple(),
+		),
 		TimeRange: s.TimeRange,
 		Clock:     s.Clock,
 	}
@@ -264,7 +268,7 @@ func (s Series) AlignmentBounds() AlignmentBounds {
 		Lower: s.Alignment,
 		Upper: NewAlignment(
 			s.Alignment.DomainIndex(),
-			s.Alignment.SampleIndex()+uint32(s.Len())*s.Multiple(),
+			s.Alignment.SampleIndex()+xmath.MustNarrow[uint32](s.Len())*s.Multiple(),
 		),
 	}
 }
@@ -300,7 +304,7 @@ func (s Series) Downsample(factor uint32) Series {
 		out  = Series{
 			TimeRange: s.TimeRange,
 			DataType:  s.DataType,
-			Alignment: s.Alignment.AddSamples(uint32(skip)),
+			Alignment: s.Alignment.AddSamples(xmath.MustNarrow[uint32](skip)),
 			Clock:     s.Clock,
 		}
 	)
@@ -421,7 +425,7 @@ var AlignmentBoundsZero = AlignmentBounds{}
 type MultiSeries struct{ Series []Series }
 
 func sortSeriesByAlignment(s1, s2 Series) int {
-	return int(s1.Alignment - s2.Alignment)
+	return cmp.Compare(s1.Alignment, s2.Alignment)
 }
 
 // NewMultiSeries constructs a new MultiSeries from the given set of Series, sorted by

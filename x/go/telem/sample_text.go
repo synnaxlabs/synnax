@@ -16,6 +16,7 @@ import (
 	"strconv"
 
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	xstrconv "github.com/synnaxlabs/x/strconv"
 )
 
@@ -34,13 +35,29 @@ func AppendSampleText(dst []byte, dt DataType, sample []byte) ([]byte, error) {
 		v := math.Float32frombits(ByteOrder.Uint32(sample))
 		return xstrconv.AppendFloat(dst, float64(v), 32), nil
 	case Int64T, TimestampT:
-		return strconv.AppendInt(dst, int64(ByteOrder.Uint64(sample)), 10), nil
+		return strconv.AppendInt(
+			dst,
+			xmath.Reinterpret[int64](ByteOrder.Uint64(sample)),
+			10,
+		), nil
 	case Int32T:
-		return strconv.AppendInt(dst, int64(int32(ByteOrder.Uint32(sample))), 10), nil
+		return strconv.AppendInt(
+			dst,
+			int64(xmath.Reinterpret[int32](ByteOrder.Uint32(sample))),
+			10,
+		), nil
 	case Int16T:
-		return strconv.AppendInt(dst, int64(int16(ByteOrder.Uint16(sample))), 10), nil
+		return strconv.AppendInt(
+			dst,
+			int64(xmath.Reinterpret[int16](ByteOrder.Uint16(sample))),
+			10,
+		), nil
 	case Int8T:
-		return strconv.AppendInt(dst, int64(int8(sample[0])), 10), nil
+		return strconv.AppendInt(
+			dst,
+			int64(xmath.Reinterpret[int8](sample[0])),
+			10,
+		), nil
 	case Uint64T:
 		return strconv.AppendUint(dst, ByteOrder.Uint64(sample), 10), nil
 	case Uint32T:

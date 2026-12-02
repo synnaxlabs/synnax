@@ -40,7 +40,7 @@ func (a Alignment) DomainIndex() uint32 { return uint32(a >> 32) }
 
 // SampleIndex returns the sample index of the Alignment. This is the index within
 // a particular array.
-func (a Alignment) SampleIndex() uint32 { return uint32(a) }
+func (a Alignment) SampleIndex() uint32 { return uint32(a & math.MaxUint32) }
 
 // String implements fmt.Stringer to return a nicely formatted string representing the
 // alignment.

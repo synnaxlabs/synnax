@@ -17,6 +17,7 @@ import (
 	"uuid"
 
 	"github.com/samber/lo"
+	xmath "github.com/synnaxlabs/x/math"
 	xstrconv "github.com/synnaxlabs/x/strconv"
 	"github.com/synnaxlabs/x/unsafe"
 )
@@ -132,21 +133,11 @@ const variableLengthPrefixSize = 4
 // prefix. This is useful for code that accumulates samples into a Series.Data buffer
 // incrementally rather than using NewSeriesV. It panics on a sample of 4 GiB or more.
 func MarshalVariableSample(sample []byte) []byte {
-	b := make([]byte, variableLengthPrefixSize+variableLength(len(sample)))
-	ByteOrder.PutUint32(b, uint32(len(sample)))
+	n := xmath.MustNarrow[uint32](len(sample))
+	b := make([]byte, variableLengthPrefixSize+len(sample))
+	ByteOrder.PutUint32(b, n)
 	copy(b[variableLengthPrefixSize:], sample)
 	return b
-}
-
-// variableLength returns n. It panics when n does not fit the uint32 length prefix.
-func variableLength(n int) int {
-	if uint64(n) > math.MaxUint32 {
-		panic(fmt.Sprintf(
-			"telem: a variable sample of %d bytes does not fit the 32-bit length prefix",
-			n,
-		))
-	}
-	return n
 }
 
 // UnmarshalVariableSample returns the variable-length sample at the start of data and
@@ -166,12 +157,12 @@ func UnmarshalVariableSample(data []byte) (sample []byte, n int) {
 func marshalVariable[T VariableSample](data []T) []byte {
 	total := lo.SumBy(
 		data,
-		func(v T) int { return variableLength(len(v)) + variableLengthPrefixSize },
+		func(v T) int { return len(v) + variableLengthPrefixSize },
 	)
 	b := make([]byte, total)
 	offset := 0
 	for _, d := range data {
-		ByteOrder.PutUint32(b[offset:], uint32(len(d)))
+		ByteOrder.PutUint32(b[offset:], xmath.MustNarrow[uint32](len(d)))
 		offset += variableLengthPrefixSize
 		copy(b[offset:], d)
 		offset += len(d)
@@ -401,21 +392,21 @@ func castToBytes(value any) []byte {
 	case uint64:
 		return ByteOrder.AppendUint64(nil, v)
 	case int8:
-		return []byte{byte(v)}
+		return []byte{xmath.Reinterpret[byte](v)}
 	case int16:
-		return ByteOrder.AppendUint16(nil, uint16(v))
+		return ByteOrder.AppendUint16(nil, xmath.Reinterpret[uint16](v))
 	case int32:
-		return ByteOrder.AppendUint32(nil, uint32(v))
+		return ByteOrder.AppendUint32(nil, xmath.Reinterpret[uint32](v))
 	case int64:
-		return ByteOrder.AppendUint64(nil, uint64(v))
+		return ByteOrder.AppendUint64(nil, xmath.Reinterpret[uint64](v))
 	case float32:
 		return ByteOrder.AppendUint32(nil, math.Float32bits(v))
 	case float64:
 		return ByteOrder.AppendUint64(nil, math.Float64bits(v))
 	case TimeStamp:
-		return ByteOrder.AppendUint64(nil, uint64(v))
+		return ByteOrder.AppendUint64(nil, xmath.Reinterpret[uint64](v))
 	case TimeSpan:
-		return ByteOrder.AppendUint64(nil, uint64(v))
+		return ByteOrder.AppendUint64(nil, xmath.Reinterpret[uint64](v))
 	case uuid.UUID:
 		return v[:]
 	case string:

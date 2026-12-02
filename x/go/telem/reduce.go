@@ -16,6 +16,7 @@ import (
 	"slices"
 	"unsafe"
 
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/types"
 	xunsafe "github.com/synnaxlabs/x/unsafe"
 )
@@ -39,7 +40,9 @@ func GroupSize(count int64, limit uint32, agg Aggregation) uint32 {
 	if limit == 0 || count <= int64(limit) {
 		return 1
 	}
-	return agg.GroupSize(uint32(min((count-1)/int64(limit)+1, maxGroupSize)))
+	return agg.GroupSize(
+		xmath.MustNarrow[uint32](min((count-1)/int64(limit)+1, maxGroupSize)),
+	)
 }
 
 // GroupSize returns the group size of the aggregation for a read that decimation
@@ -49,7 +52,9 @@ func (a Aggregation) GroupSize(decimated uint32) uint32 {
 	if decimated <= 1 {
 		return 1
 	}
-	return uint32(min(int64(decimated)*a.PointsPerGroup(), maxGroupSize))
+	return xmath.MustNarrow[uint32](
+		min(int64(decimated)*a.PointsPerGroup(), maxGroupSize),
+	)
 }
 
 // GroupStart returns the alignment of the first sample in the group that contains a.
@@ -386,12 +391,12 @@ func (r typedReducer[T]) reduce(
 	// group can start before the series.
 	for start := -first; start < len(in); start += size {
 		lo, hi := max(start, 0), min(start+size, len(in))
-		group := in[lo:hi]
+		group, loIndex := in[lo:hi], xmath.MustNarrow[uint32](lo)
 		if hi-lo < size {
-			sum := summarize(group, at+uint32(lo), agg, groupSize, r.float)
+			sum := summarize(group, at+loIndex, agg, groupSize, r.float)
 			out = sum.appendPoints(out, agg, groupSize, r.float)
 			g := sum.export(
-				GroupStart(s.Alignment.AddSamples(uint32(lo)), groupSize),
+				GroupStart(s.Alignment.AddSamples(loIndex), groupSize),
 				s.DataType,
 				agg,
 				groupSize,
@@ -406,7 +411,7 @@ func (r typedReducer[T]) reduce(
 		}
 		switch agg {
 		case AggregationMinMax:
-			low, high, lowAt, highAt, numeric := extremes(group, at+uint32(lo))
+			low, high, lowAt, highAt, numeric := extremes(group, at+loIndex)
 			out = appendExtremes(out, group[0], low, high, lowAt, highAt, numeric)
 		case AggregationAverage:
 			count := uint64(len(group))
