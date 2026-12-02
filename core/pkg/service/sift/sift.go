@@ -236,10 +236,12 @@ func failure(uri string, err error) error {
 		codes.Unimplemented,
 		codes.Internal,
 		codes.DataLoss:
-	}
-	return driver.Failure{
-		Message:     "Sift rejected the request",
-		Description: st.Message() + ".",
+		fallthrough
+	default:
+		return driver.Failure{
+			Message:     "Sift rejected the request",
+			Description: st.Message() + ".",
+		}
 	}
 }
 

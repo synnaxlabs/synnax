@@ -348,6 +348,11 @@ func (m *monitor) handleChange(
 			resource.TypeTCPServer,
 			resource.TypeUDPSocket,
 			resource.TypeSerialPort:
+		default:
+			m.L.Warn(
+				"status has an owner of unknown type",
+				zap.String("type", string(owner.Type)),
+			)
 		}
 	}
 }

@@ -157,9 +157,10 @@ func (in Input) secret() (Secret, error) {
 			FileName: in.FileName,
 			Rack:     in.Rack,
 		}}, nil
+	default:
+		v.Ternaryf("source", true, "must be stored or file, not %q", in.Source)
+		return Secret{}, v.Error()
 	}
-	v.Ternaryf("source", true, "must be stored or file, not %q", in.Source)
-	return Secret{}, v.Error()
 }
 
 // CreateRequest holds the secrets to create.

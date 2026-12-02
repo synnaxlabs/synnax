@@ -191,8 +191,9 @@ func isChoice(e Effect) bool {
 		return true
 	case EffectRestrict, EffectCascade, EffectDetach, EffectRename:
 		return false
+	default:
+		panic(fmt.Sprintf("[impact] - unknown effect %q", e))
 	}
-	return false
 }
 
 // sees reports whether the caller may see r.
@@ -451,6 +452,8 @@ func choose(p planned, chosen picks) ([]resource.ID, *gorp.RestrictError, error)
 		case EffectRestrict, EffectCascade, EffectDetach, EffectRename, EffectDrop,
 			EffectRetarget, EffectKeep, EffectUpdateText:
 			// No entry of a record delete offers these.
+		default:
+			panic(fmt.Sprintf("[impact] - unknown effect %q", pick))
 		}
 	}
 	for _, r := range p.restricts {
@@ -484,6 +487,8 @@ func (h *Hidden) count(e Effect) {
 	case EffectUpdateText:
 		h.UpdateText++
 	case EffectCancel:
+		fallthrough
+	default:
 		panic(fmt.Sprintf("[impact] - no hidden count for effect %q", e))
 	}
 }

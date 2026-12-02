@@ -456,8 +456,9 @@ func axisPointer(a *Axes, k AxisKey) *Axis {
 		return &a.Y3
 	case AxisKeyY4:
 		return &a.Y4
+	default:
+		return nil
 	}
-	return nil
 }
 
 // Handle sets the label of the line identified by key. A nil label resets it.
@@ -627,6 +628,7 @@ func yAxisSlice(c *Channels, k YAxisKey) *[]channel.Key {
 		return &c.Y3
 	case YAxisKeyY4:
 		return &c.Y4
+	default:
+		panic(errors.Newf("lineplot: yAxisSlice called with non-y-axis %q", k))
 	}
-	panic(errors.Newf("lineplot: yAxisSlice called with non-y-axis %q", k))
 }

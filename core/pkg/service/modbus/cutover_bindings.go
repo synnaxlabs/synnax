@@ -566,6 +566,8 @@ func (b binding) location(o taskOverride) server.Location {
 		}
 	case server.WholeValueType:
 		value.Variant = server.WholeValue{Number: b.number(o)}
+	default:
+		panic("unknown Modbus value type " + string(b.loc.value))
 	}
 	switch b.loc.table {
 	case server.CoilLocationType:
@@ -584,8 +586,9 @@ func (b binding) location(o taskOverride) server.Location {
 			BaseLocation: base,
 			Value:        value,
 		}}
+	default:
+		panic("unknown Modbus location type " + string(b.loc.table))
 	}
-	panic("unknown Modbus location type " + string(b.loc.table))
 }
 
 func (b binding) write(o taskOverride) server.Write {

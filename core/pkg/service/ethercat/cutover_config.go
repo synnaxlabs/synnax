@@ -117,8 +117,9 @@ func fits(t slave.StartupParameterType, v float64) error {
 		return nil
 	case slave.Float64StartupParameterType:
 		return nil
+	default:
+		return errors.Newf("unknown data type %q", t)
 	}
-	return errors.Newf("unknown data type %q", t)
 }
 
 // startupParameter decodes raw and converts it to the variant of its data type. It
@@ -156,6 +157,8 @@ func startupParameter(raw jsontext.Value) (slave.StartupParameter, error) {
 		out = slave.Float32StartupParameter{StartupParameterBase: b, Value: float32(v)}
 	case slave.Float64StartupParameterType:
 		out = slave.Float64StartupParameter{StartupParameterBase: b, Value: v}
+	default:
+		panic(errors.Newf("ethercat: unknown data type %q", t))
 	}
 	return slave.StartupParameter{Variant: out}, nil
 }
