@@ -10,10 +10,10 @@ so read what merged on `main` in the last 7 days, one commit at a time.
    git log --since=7.days --no-merges --format='%h %s' --shortstat main
    ```
 
-2. For each commit, read only its added lines:
+2. For each commit `$sha`, read only its added lines:
 
    ```sh
-   git show -U0 --format= <sha> -- '*.go' '*.ts' '*.tsx' '*.py' '*.cpp' '*.h' \
+   git show -U0 --format= "$sha" -- '*.go' '*.ts' '*.tsx' '*.py' '*.cpp' '*.h' \
      ':!*.gen.*' ':!*_gen.*' ':!**/versions/**' | grep '^+[^+]'
    ```
 
@@ -27,8 +27,8 @@ Look for:
   sentence that repeats the first, a comment that restates the next line, section
   labels, and references to old code. Cut them. Wrap comment prose at 88 columns and
   fill each line.
-- **Repeated comments**: the same comment on many lines, such as a `NOTE` copied to
-  each field. Keep one where it is needed, or fix what it describes.
+- **Repeated comments**: the same comment on many lines, such as a `NOTE` copied to each
+  field. Keep one where it is needed, or fix what it describes.
 - **Repeated namespace**: an identifier that repeats its package or module name, such as
   `channel.ChannelService` or `Label.LabelProvider`. Rename it and every caller. Skip a
   rename that changes a client API or a wire name; put it in the report.

@@ -3,11 +3,11 @@
 Make weak tests prove what they claim. Read `docs/agents/testing.md` and the toolchain
 guide of each language you touch first.
 
-1. List the test lines added on `main` in the last 14 days, one commit at a time:
+1. List the test lines added on `main` in the last 14 days, one commit `$sha` at a time:
 
    ```sh
    git log --since=14.days --no-merges --format='%h %s' main
-   git show -U0 --format= <sha> -- '*_test.go' '*.spec.ts' '*.spec.tsx' \
+   git show -U0 --format= "$sha" -- '*_test.go' '*.spec.ts' '*.spec.tsx' \
      '*_test.cpp' '*/test_*.py' | grep '^+[^+]'
    ```
 
