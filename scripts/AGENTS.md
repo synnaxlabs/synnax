@@ -167,5 +167,9 @@ the box.
 runner and installs `agent_boot.py` on all of them. The scaler stops the idle runners
 again. `agent_boot.py` downloads the agent at the deployed commit on each start.
 
+A host with no GitHub runner, such as the Bazel cache, gets the agent alone. Give its
+instance the `RunnerAgent` tag, with the name its agent reports under as the value. It
+needs no `STARTS` entry. The deploy never stops its agent and never starts the host.
+
 The `Sync - Runner webhook ranges` workflow runs `hook_ranges.py` daily. It keeps the
 controller's TCP 9091 rules in sync with the `hooks` ranges in GitHub's meta API.
