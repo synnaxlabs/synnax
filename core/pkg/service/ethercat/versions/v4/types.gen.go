@@ -17,6 +17,8 @@ import (
 	"reflect"
 	"strconv"
 
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	slave "github.com/synnaxlabs/synnax/pkg/service/ethercat/slave/versions/v0"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v3"
 	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
@@ -27,7 +29,18 @@ import (
 )
 
 // BaseReadChannel carries the fields every EtherCAT read channel shares.
-type BaseReadChannel = v3.BaseReadChannel
+type BaseReadChannel struct {
+	// Key uniquely identifies the channel within the task.
+	Key string `json:"key" msgpack:"key"`
+	// Name is the human-readable channel name.
+	Name string `json:"name" msgpack:"name"`
+	// Disabled is true when the channel is excluded from acquisition.
+	Disabled bool `json:"disabled" msgpack:"disabled"`
+	// Channel is the Synnax channel that raw samples are written to.
+	Channel channel.Key `json:"channel" msgpack:"channel"`
+	// Device is the key of the slave the channel reads from, if any.
+	Device *slave.Key `json:"device,omitzero" msgpack:"device,omitempty"`
+}
 
 // StartupParameter is a CoE object that the Driver writes to a slave in PRE-OP, before
 // the slave moves to SAFE-OP.
@@ -35,7 +48,12 @@ type StartupParameter = v3.StartupParameter
 
 // SlaveStartupParameters holds the startup parameters that a read task writes to one
 // slave.
-type SlaveStartupParameters = v3.SlaveStartupParameters
+type SlaveStartupParameters struct {
+	// Device is the key of the slave the parameters are written to, if any.
+	Device *slave.Key `json:"device,omitzero" msgpack:"device,omitempty"`
+	// Parameters are the parameters written to the slave, in order.
+	Parameters []StartupParameter `json:"parameters" msgpack:"parameters"`
+}
 
 // ReadChannelType is the "type" value that selects a variant of ReadChannel.
 type ReadChannelType string
@@ -222,7 +240,24 @@ func (u *ReadChannel) SetBase(base BaseReadChannel) {
 }
 
 // BaseWriteChannel carries the fields every EtherCAT write channel shares.
-type BaseWriteChannel = v3.BaseWriteChannel
+type BaseWriteChannel struct {
+	// Key uniquely identifies the channel within the task.
+	Key string `json:"key" msgpack:"key"`
+	// Name is the human-readable channel name.
+	Name string `json:"name" msgpack:"name"`
+	// Disabled is true when the channel is excluded from the task.
+	Disabled bool `json:"disabled" msgpack:"disabled"`
+	// CmdChannel is the Synnax channel commands are read from.
+	CmdChannel channel.Key `json:"cmd_channel" msgpack:"cmd_channel"`
+	// StateChannel is the Synnax channel the output state is written to.
+	StateChannel channel.Key `json:"state_channel" msgpack:"state_channel"`
+	// CmdChannelName is the human-readable name of the command channel.
+	CmdChannelName string `json:"cmd_channel_name" msgpack:"cmd_channel_name"`
+	// StateChannelName is the human-readable name of the state channel.
+	StateChannelName string `json:"state_channel_name" msgpack:"state_channel_name"`
+	// Device is the key of the slave the channel writes to, if any.
+	Device *slave.Key `json:"device,omitzero" msgpack:"device,omitempty"`
+}
 
 // WriteChannelType is the "type" value that selects a variant of WriteChannel.
 type WriteChannelType string

@@ -110,7 +110,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             cfg.iter("startup_parameters", [&](x::json::Parser &s) {
                 const auto *slave = this->slaves.resolve(
                     *client,
-                    s.field<std::string>("device"),
+                    s.field<std::optional<::synnax::ethercat::slave::Key>>("device"),
                     s
                 );
                 if (slave == nullptr) return;

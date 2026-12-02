@@ -14,15 +14,6 @@ package v3
 import "github.com/synnaxlabs/x/content"
 
 // HashContent writes the content of the value to h, without its keys.
-func (ssp *SlaveStartupParameters) HashContent(h *content.Hash) {
-	h.String(ssp.Device)
-	h.Len(len(ssp.Parameters))
-	for i0 := range ssp.Parameters {
-		ssp.Parameters[i0].HashContent(h)
-	}
-}
-
-// HashContent writes the content of the value to h, without its keys.
 func (sp *StartupParameter) HashContent(h *content.Hash) {
 	h.Uint(uint64(sp.Index))
 	h.Uint(uint64(sp.SubIndex))

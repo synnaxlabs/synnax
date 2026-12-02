@@ -16,7 +16,8 @@ from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
-from synnax import channel as channel_, device as device_, task
+from synnax import channel as channel_, task
+from synnax.ethercat import slave
 from x import telem
 
 
@@ -28,14 +29,14 @@ class BaseReadChannel(BaseModel):
         name: Is the human-readable channel name.
         disabled: Is true when the channel is excluded from acquisition.
         channel: Is the Synnax channel that raw samples are written to.
-        device: Is the key of the slave device the channel reads from.
+        device: Is the key of the slave the channel reads from, if any.
     """
 
     key: str = Field(default_factory=lambda: str(uuid4()))
     name: str = ""
     disabled: bool = False
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    device: device_.Key = ""
+    device: slave.Key | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -53,7 +54,7 @@ class BaseWriteChannel(BaseModel):
         state_channel: Is the Synnax channel the output state is written to.
         cmd_channel_name: Is the human-readable name of the command channel.
         state_channel_name: Is the human-readable name of the state channel.
-        device: Is the key of the slave device the channel writes to.
+        device: Is the key of the slave the channel writes to, if any.
     """
 
     key: str = Field(default_factory=lambda: str(uuid4()))
@@ -63,7 +64,7 @@ class BaseWriteChannel(BaseModel):
     state_channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
     cmd_channel_name: str = ""
     state_channel_name: str = ""
-    device: device_.Key = ""
+    device: slave.Key | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -156,11 +157,11 @@ class SlaveStartupParameters(BaseModel):
     """Holds the startup parameters that a read task writes to one slave.
 
     Attributes:
-        device: Is the key of the slave device the parameters are written to.
+        device: Is the key of the slave the parameters are written to, if any.
         parameters: Are the parameters written to the slave, in order.
     """
 
-    device: device_.Key = ""
+    device: slave.Key | None = None
     parameters: list[StartupParameter] = Field(default_factory=list)
 
 

@@ -7,16 +7,26 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "schemas/synnax/versions/channel/v0"
+import "schemas/synnax/versions/ethercat_slave/v0"
 import "schemas/synnax/versions/task/v2"
 import "schemas/x/versions/telem/v0"
 
-BaseReadChannel = v1.BaseReadChannel
+BaseReadChannel struct extends v1.BaseReadChannel {
+    device ethercat_slave.Key? {
+        @doc value "is the key of the slave the channel reads from, if any."
+    }
+}
 
 StartupParameter = v3.StartupParameter
 
-SlaveStartupParameters = v3.SlaveStartupParameters
+SlaveStartupParameters struct extends v3.SlaveStartupParameters {
+    device ethercat_slave.Key? {
+        @doc value "is the key of the slave the parameters are written to, if any."
+    }
+}
 
-ReadChannel union on type extends v1.BaseReadChannel {
+ReadChannel union on type extends BaseReadChannel {
     entry {
         index      uint16          {
             @doc value "is the CoE object dictionary index of the PDO entry."
@@ -62,9 +72,13 @@ ReadChannel union on type extends v1.BaseReadChannel {
     @go marshal
 }
 
-BaseWriteChannel = v1.BaseWriteChannel
+BaseWriteChannel struct extends v1.BaseWriteChannel {
+    device ethercat_slave.Key? {
+        @doc value "is the key of the slave the channel writes to, if any."
+    }
+}
 
-WriteChannel union on type extends v1.BaseWriteChannel {
+WriteChannel union on type extends BaseWriteChannel {
     entry {
         index      uint16          {
             @doc value "is the CoE object dictionary index of the PDO entry."

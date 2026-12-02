@@ -58,6 +58,20 @@ func (rc *ReadConfig) HashContent(h *content.Hash) {
 	}
 }
 
+// HashContent writes the content of the value to h, without its keys.
+func (ssp *SlaveStartupParameters) HashContent(h *content.Hash) {
+	if ssp.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*ssp.Device)[:])
+	}
+	h.Len(len(ssp.Parameters))
+	for i0 := range ssp.Parameters {
+		ssp.Parameters[i0].HashContent(h)
+	}
+}
+
 // Patch applies the path action at c, which is not done, to the value.
 func (wc *WriteConfig) Patch(c patch.Cursor) error {
 	switch c.Segment() {
@@ -165,7 +179,7 @@ func (erc *EntryReadChannel) Patch(c patch.Cursor) error {
 	case "channel":
 		return patch.Value(&erc.BaseReadChannel.Channel, c.Next())
 	case "device":
-		return patch.Value(&erc.BaseReadChannel.Device, c.Next())
+		return patch.OptionalValue(&erc.BaseReadChannel.Device, c.Next())
 	case "index":
 		return patch.Value(&erc.Index, c.Next())
 	case "sub_index":
@@ -191,7 +205,12 @@ func (erc *EntryReadChannel) HashContent(h *content.Hash) {
 	h.String(erc.BaseReadChannel.Name)
 	h.Bool(erc.BaseReadChannel.Disabled)
 	h.Uint(uint64(erc.BaseReadChannel.Channel))
-	h.String(erc.BaseReadChannel.Device)
+	if erc.BaseReadChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*erc.BaseReadChannel.Device)[:])
+	}
 	h.Uint(uint64(erc.Index))
 	h.Uint(uint64(erc.SubIndex))
 	if erc.DataType == nil {
@@ -216,7 +235,7 @@ func (urc *UnresolvedReadChannel) Patch(c patch.Cursor) error {
 	case "channel":
 		return patch.Value(&urc.BaseReadChannel.Channel, c.Next())
 	case "device":
-		return patch.Value(&urc.BaseReadChannel.Device, c.Next())
+		return patch.OptionalValue(&urc.BaseReadChannel.Device, c.Next())
 	case "pdo":
 		return patch.Value(&urc.PDO, c.Next())
 	default:
@@ -229,7 +248,12 @@ func (urc *UnresolvedReadChannel) HashContent(h *content.Hash) {
 	h.String(urc.BaseReadChannel.Name)
 	h.Bool(urc.BaseReadChannel.Disabled)
 	h.Uint(uint64(urc.BaseReadChannel.Channel))
-	h.String(urc.BaseReadChannel.Device)
+	if urc.BaseReadChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*urc.BaseReadChannel.Device)[:])
+	}
 	h.String(urc.PDO)
 }
 
@@ -310,7 +334,7 @@ func (ewc *EntryWriteChannel) Patch(c patch.Cursor) error {
 	case "state_channel_name":
 		return patch.Value(&ewc.BaseWriteChannel.StateChannelName, c.Next())
 	case "device":
-		return patch.Value(&ewc.BaseWriteChannel.Device, c.Next())
+		return patch.OptionalValue(&ewc.BaseWriteChannel.Device, c.Next())
 	case "index":
 		return patch.Value(&ewc.Index, c.Next())
 	case "sub_index":
@@ -332,7 +356,12 @@ func (ewc *EntryWriteChannel) HashContent(h *content.Hash) {
 	h.Uint(uint64(ewc.BaseWriteChannel.StateChannel))
 	h.String(ewc.BaseWriteChannel.CmdChannelName)
 	h.String(ewc.BaseWriteChannel.StateChannelName)
-	h.String(ewc.BaseWriteChannel.Device)
+	if ewc.BaseWriteChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*ewc.BaseWriteChannel.Device)[:])
+	}
 	h.Uint(uint64(ewc.Index))
 	h.Uint(uint64(ewc.SubIndex))
 	if ewc.DataType == nil {
@@ -362,7 +391,7 @@ func (uwc *UnresolvedWriteChannel) Patch(c patch.Cursor) error {
 	case "state_channel_name":
 		return patch.Value(&uwc.BaseWriteChannel.StateChannelName, c.Next())
 	case "device":
-		return patch.Value(&uwc.BaseWriteChannel.Device, c.Next())
+		return patch.OptionalValue(&uwc.BaseWriteChannel.Device, c.Next())
 	case "pdo":
 		return patch.Value(&uwc.PDO, c.Next())
 	default:
@@ -378,6 +407,11 @@ func (uwc *UnresolvedWriteChannel) HashContent(h *content.Hash) {
 	h.Uint(uint64(uwc.BaseWriteChannel.StateChannel))
 	h.String(uwc.BaseWriteChannel.CmdChannelName)
 	h.String(uwc.BaseWriteChannel.StateChannelName)
-	h.String(uwc.BaseWriteChannel.Device)
+	if uwc.BaseWriteChannel.Device == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.Bytes((*uwc.BaseWriteChannel.Device)[:])
+	}
 	h.String(uwc.PDO)
 }

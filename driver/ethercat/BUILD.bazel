@@ -20,6 +20,7 @@ cc_library(
     hdrs = ["slaves.h"],
     deps = [
         "//client/cpp:synnax",
+        "//client/cpp/ethercat/slave",
         "//driver/common",
         "//driver/ethercat/slave",
         "//x/cpp/errors",
@@ -148,6 +149,7 @@ cc_test(
         "//driver/pipeline/testutil",
         "//x/cpp/defer",
         "//x/cpp/testutil",
+        "//x/cpp/uuid",
         "@googletest//:gtest_main",
     ],
 )

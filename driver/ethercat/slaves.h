@@ -10,11 +10,13 @@
 #pragma once
 
 #include <map>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
+#include "client/cpp/ethercat/slave/types.gen.h"
 #include "client/cpp/synnax.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
@@ -31,16 +33,21 @@ struct Slaves {
     /// @brief the saved properties of each slave, keyed by device key.
     std::unordered_map<std::string, slave::Properties> by_key;
 
-    /// @brief returns the slave with device key, retrieving it from client on first
-    /// use. Sets a field error at path + "device" on cfg and returns nullptr when the
-    /// Core does not give the device, its properties do not parse, or it is on another
-    /// network than the slaves before it.
+    /// @brief returns the slave with slave_key, retrieving its legacy device from
+    /// client on first use. Sets a field error at path + "device" on cfg and returns
+    /// nullptr when slave_key is absent, the Core does not give the device, its
+    /// properties do not parse, or it is on another network than the slaves before it.
     const slave::Properties *resolve(
         synnax::Synnax &client,
-        const std::string &key,
+        const std::optional<::synnax::ethercat::slave::Key> &slave_key,
         x::json::Parser &cfg,
         const std::string &path = ""
     ) {
+        if (!slave_key.has_value()) {
+            cfg.field_err(path + "device", "device must be specified");
+            return nullptr;
+        }
+        const auto key = slave_key->to_string();
         if (const auto it = this->by_key.find(key); it != this->by_key.end())
             return &it->second;
         auto [dev, err] = client.devices.retrieve(key);

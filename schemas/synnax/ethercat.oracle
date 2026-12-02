@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/channel"
-import "schemas/synnax/device"
+import "schemas/synnax/ethercat_slave"
 import "schemas/synnax/task"
 import "schemas/x/telem"
 
@@ -34,8 +34,8 @@ BaseReadChannel struct {
         @ref kind      use
         @ref on_delete restrict
     }
-    device   device.Key = "" {
-        @doc value     "is the key of the slave device the channel reads from."
+    device   ethercat_slave.Key? {
+        @doc value     "is the key of the slave the channel reads from, if any."
         @ref kind      use
         @ref on_delete restrict
     }
@@ -121,8 +121,8 @@ BaseWriteChannel struct {
     state_channel_name string = "" {
         @doc value "is the human-readable name of the state channel."
     }
-    device             device.Key = "" {
-        @doc value     "is the key of the slave device the channel writes to."
+    device             ethercat_slave.Key? {
+        @doc value     "is the key of the slave the channel writes to, if any."
         @ref kind      use
         @ref on_delete restrict
     }
@@ -253,8 +253,8 @@ StartupParameter struct {
 }
 
 SlaveStartupParameters struct {
-    device     device.Key = "" {
-        @doc value     "is the key of the slave device the parameters are written to."
+    device     ethercat_slave.Key? {
+        @doc value     "is the key of the slave the parameters are written to, if any."
         @ref kind      use
         @ref on_delete restrict
     }
