@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
@@ -72,6 +73,14 @@ var _ = Describe("Service", func() {
 			))),
 		)
 	}
+	// ofChannel matches an error that the framer raises as the distribution channel
+	// error of the channel with key.
+	ofChannel := func(key cesium.ChannelKey) OmegaMatcher {
+		return MatchError(func(err error) bool {
+			chErr, ok := errors.AsType[channel.Error](err)
+			return ok && chErr.Key == channel.Key(key)
+		}, fmt.Sprintf("a channel error of channel %d", key))
+	}
 	// deleteRange deletes tr from idx and names the holder in a refusal.
 	deleteRange := func(ctx SpecContext, tr telem.TimeRange) error {
 		return db.svc.NameHolder(
@@ -91,9 +100,9 @@ var _ = Describe("Service", func() {
 					Channels:       keys,
 					Start:          start,
 					Mode:           cesium.WriterModePersistOnly,
-				})).Error().To(refusal(
-					start.Range(telem.TimeStampMax),
-					"writer "+live.String(),
+				})).Error().To(SatisfyAll(
+					refusal(start.Range(telem.TimeStampMax), "writer "+live.String()),
+					ofChannel(idx),
 				))
 				Expect(l.Close()).To(Succeed())
 			},
@@ -116,8 +125,10 @@ var _ = Describe("Service", func() {
 				MustSucceed(b.Write(ctx, frame(20, 25, 30)))
 				MustSucceed(b.Commit(ctx))
 				tr := (20 * telem.SecondTS).Range(30 * telem.SecondTS)
-				Expect(deleteRange(ctx, tr)).
-					To(refusal(tr, "writer "+backfill.String()))
+				Expect(deleteRange(ctx, tr)).To(SatisfyAll(
+					refusal(tr, "writer "+backfill.String()),
+					ofChannel(idx),
+				))
 				Expect(b.Close()).To(Succeed())
 				Expect(l.Close()).To(Succeed())
 			},
@@ -129,7 +140,10 @@ var _ = Describe("Service", func() {
 				l := open(ctx, live, 10*telem.SecondTS, cesium.WriterModePersistStream)
 				MustSucceed(l.Write(ctx, frame(5, 6)))
 				tr := (5 * telem.SecondTS).Range(6 * telem.SecondTS)
-				Expect(deleteRange(ctx, tr)).To(refusal(tr, "writer "+live.String()))
+				Expect(deleteRange(ctx, tr)).To(SatisfyAll(
+					refusal(tr, "writer "+live.String()),
+					ofChannel(idx),
+				))
 				Expect(l.Close()).To(Succeed())
 			},
 		)
