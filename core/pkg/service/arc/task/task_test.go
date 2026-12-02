@@ -1791,7 +1791,7 @@ var _ = Describe("Task", Ordered, func() {
 				"a truthy one",
 			func(ctx SpecContext) {
 				trig := createVirtualCh(ctx, "exit_flow_trig", telem.Uint8T)
-				t := startExitTask(ctx, fmt.Sprintf(`%s => exit()`, trig.Name))
+				t := startExitTask(ctx, trig.Name+" => exit()")
 				write(ctx, trig, 0)
 				Consistently(func(g Gomega) {
 					var stat task.Status
