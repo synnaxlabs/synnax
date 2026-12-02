@@ -12,6 +12,9 @@ package http
 import (
 	"context"
 	"encoding/json/v2"
+	"maps"
+	"slices"
+	"strings"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
@@ -33,6 +36,7 @@ type binding struct {
 	query   []xhttp.QueryParam
 	pointer string
 	channel channel.Key
+	field   *icd.FieldKey
 	write   bool
 }
 
@@ -126,6 +130,7 @@ func writeBindings(ep WriteEndpoint) []binding {
 			path:    ep.Path,
 			query:   ep.QueryParams,
 			channel: cb.Channel,
+			field:   new(cb.Field),
 			write:   true,
 		})
 	}
@@ -266,6 +271,7 @@ func (b binding) action(index channel.Key) (server.Action, error) {
 		Key:     b.channel.String(),
 		Request: server.Request{Method: b.method, Path: b.path, Query: b.query},
 		Channel: b.channel,
+		Field:   b.field,
 	}
 	list := "writes"
 	if !b.write {
@@ -297,4 +303,43 @@ func (b binding) action(index channel.Key) (server.Action, error) {
 		// No entry has an empty key, so the entry goes last.
 		After: new(""),
 	}), nil
+}
+
+// legacyWrites returns a write binding for each command channel of p that no binding
+// in bound writes. A legacy key has the form "METHOD /path#field".
+func (m *move) legacyWrites(p legacyProperties, bound []binding) []binding {
+	taken := make(set.Set[channel.Key])
+	for _, b := range bound {
+		if b.write {
+			taken.Add(b.channel)
+		}
+	}
+	keys := slices.Sorted(maps.Keys(p.Write))
+	out := make([]binding, 0, len(keys))
+	for _, k := range keys {
+		ch := p.Write[k]
+		if ch == 0 || taken.Contains(ch) {
+			continue
+		}
+		method, rest, ok := strings.Cut(k, " ")
+		i := strings.LastIndex(rest, "#")
+		if !ok || i < 0 {
+			m.warn("dropped a command channel of an HTTP device with an invalid key")
+			continue
+		}
+		field, err := uuid.Parse(rest[i+1:])
+		if err != nil {
+			m.warn("dropped a command channel of an HTTP device with an invalid field")
+			continue
+		}
+		taken.Add(ch)
+		out = append(out, binding{
+			method:  xhttp.Method(method),
+			path:    rest[:i],
+			channel: ch,
+			field:   new(field),
+			write:   true,
+		})
+	}
+	return out
 }

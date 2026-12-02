@@ -218,8 +218,35 @@ var _ = Describe("DeviceMigration bindings", func() {
 			HaveField("Request.Path", "/setpoint"),
 			HaveField("Request.Query", BeEmpty()),
 			HaveField("Channel", value.Key()),
+			HaveField("Field", HaveValue(Equal(fieldKey(m, 1)))),
 		)))
 	})
+
+	It("Should bind each stored command channel of the device to its field",
+		func(ctx SpecContext) {
+			field := fieldKey(m, 1)
+			dev.Properties = map[string]any{
+				"version": 1,
+				"write": map[string]any{
+					"PUT /setpoint#" + field.String(): virtual.Key(),
+					"PUT /tasked#" + field.String():   value.Key(),
+					"PUT /invalid":                    idx.Key(),
+				},
+			}
+			Expect(gorp.WrapWriter[device.Key, device.Device](db).Set(ctx, dev)).
+				To(Succeed())
+			store(ctx, nil, []http.WriteEndpoint{write("/task", value.Key())})
+			Expect(move(ctx).Writes).To(HaveExactElements(
+				HaveField("Request.Path", "/task"),
+				SatisfyAll(
+					HaveField("Request.Method", xhttp.MethodPut),
+					HaveField("Request.Path", "/setpoint"),
+					HaveField("Channel", virtual.Key()),
+					HaveField("Field", HaveValue(Equal(field))),
+				),
+			))
+		},
+	)
 
 	It("Should skip disabled endpoints and bindings to no channel",
 		func(ctx SpecContext) {
