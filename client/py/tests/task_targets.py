@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from uuid import UUID
+
 from pydantic import BaseModel
 
 import synnax as sy
@@ -27,6 +29,8 @@ class TaskTargets:
         self.rack = client.racks.create(name=random_name()).key
         self._channels: dict[sy.channel.Key, sy.channel.Key] = {}
         self._devices: dict[sy.device.Key, sy.device.Key] = {}
+        self._slaves: dict[UUID, UUID] = {}
+        self._master: UUID | None = None
 
     def attach(self, config: BaseModel) -> None:
         """Points each channel and device field of config at a new channel or device,
@@ -45,6 +49,8 @@ class TaskTargets:
                 setattr(config, name, self._channel(value))
             elif name == "device" and isinstance(value, str):
                 setattr(config, name, self._device(value))
+            elif name == "device" and isinstance(value, UUID):
+                setattr(config, name, self._slave(value))
             elif name == "status" and isinstance(value, str):
                 self._status(value)
 
@@ -68,6 +74,29 @@ class TaskTargets:
                 )
             ).key
         return self._devices[key]
+
+    def _slave(self, key: UUID) -> UUID:
+        """Returns a new EtherCAT slave for key. Only EtherCAT configs hold a UUID
+        device."""
+        if self._master is None:
+            self._master = self._client.ethercat.masters.create(
+                sy.ethercat.master.Master(
+                    rack=self.rack, name=random_name(), interface=random_name()
+                )
+            ).key
+        if key not in self._slaves:
+            self._slaves[key] = self._client.ethercat.slaves.create(
+                sy.ethercat.slave.Slave(
+                    rack=self.rack,
+                    name=random_name(),
+                    serial=len(self._slaves) + 1,
+                    vendor_id=0,
+                    product_code=0,
+                    revision=0,
+                    master=self._master,
+                )
+            ).key
+        return self._slaves[key]
 
     def _status(self, key: sy.status.Key) -> None:
         self._client.statuses.set(

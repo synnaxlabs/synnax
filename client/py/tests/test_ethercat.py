@@ -17,6 +17,11 @@ import synnax as sy
 from tests.json_value import arr, obj
 from tests.task_targets import TaskTargets
 
+SLAVE_KEY = UUID("5e6f7081-92a3-44b5-8d6e-7f8091021324")
+SLAVE_DEVICE_KEY = UUID("6f708192-a3b4-45c6-9e7f-809102132435")
+SLAVE_1 = UUID("708192a3-b4c5-46d7-8f80-910213243546")
+SLAVE_2 = UUID("8192a3b4-c5d6-47e8-9091-021324354657")
+
 
 @pytest.mark.ethercat
 class TestEtherCATReadTask:
@@ -37,7 +42,7 @@ class TestEtherCATReadTask:
                             "type": "entry",
                             "key": "entry-input-1",
                             "disabled": False,
-                            "device": "slave-device-key",
+                            "device": SLAVE_DEVICE_KEY,
                             "index": 0x6064,
                             "sub_index": 0,
                             "data_type": "int32",
@@ -58,7 +63,7 @@ class TestEtherCATReadTask:
                             "type": "unresolved",
                             "key": "unresolved-input-1",
                             "disabled": False,
-                            "device": "slave-device-key",
+                            "device": SLAVE_DEVICE_KEY,
                             "pdo": "Input",
                             "channel": 5678,
                         },
@@ -77,7 +82,7 @@ class TestEtherCATReadTask:
                             "type": "entry",
                             "key": "entry-1",
                             "disabled": False,
-                            "device": "slave-1",
+                            "device": SLAVE_1,
                             "index": 0x6064,
                             "sub_index": 0,
                             "data_type": "int32",
@@ -87,7 +92,7 @@ class TestEtherCATReadTask:
                             "type": "unresolved",
                             "key": "unresolved-1",
                             "disabled": True,
-                            "device": "slave-2",
+                            "device": SLAVE_2,
                             "pdo": "Input",
                             "channel": 2000,
                         },
@@ -133,7 +138,7 @@ class TestEtherCATReadTask:
             name="test",
             channels=[
                 sy.ethercat.EntryReadChannel(
-                    device="slave-key",
+                    device=SLAVE_KEY,
                     index=0x6064,
                     sub_index=0,
                     data_type=sy.DataType.INT32,
@@ -149,7 +154,7 @@ class TestEtherCATReadTask:
             name="test",
             startup_parameters=[
                 sy.ethercat.SlaveStartupParameters(
-                    device="slave-key",
+                    device=SLAVE_KEY,
                     parameters=[
                         sy.ethercat.StartupParameter(
                             index=0x8040,
@@ -163,7 +168,7 @@ class TestEtherCATReadTask:
         )
         assert task.config.model_dump(mode="json")["startup_parameters"] == [
             {
-                "device": "slave-key",
+                "device": str(SLAVE_KEY),
                 "parameters": [
                     {
                         "index": 0x8040,
@@ -219,7 +224,7 @@ class TestEtherCATReadTask:
         with pytest.raises(ValidationError, match="data_type"):
             model.model_validate(
                 {
-                    "device": "slave-key",
+                    "device": SLAVE_KEY,
                     "index": 0x6000,
                     "sub_index": 1,
                     "data_type": "",
@@ -229,7 +234,7 @@ class TestEtherCATReadTask:
     def test_entry_channel_data_type_is_optional(self) -> None:
         """Should leave the data type of an entry channel absent until it is set."""
         ch = sy.ethercat.EntryReadChannel.model_validate(
-            {"device": "slave-key", "index": 0x6000, "sub_index": 1}
+            {"device": SLAVE_KEY, "index": 0x6000, "sub_index": 1}
         )
         assert ch.data_type is None
 
@@ -239,9 +244,7 @@ class TestEtherCATReadTask:
         fields = {"index": 0x6000, "sub_index": 1, "data_type": "uint8"}
         del fields[field]
         with pytest.raises(ValidationError):
-            sy.ethercat.EntryReadChannel.model_validate(
-                {"device": "slave-key", **fields}
-            )
+            sy.ethercat.EntryReadChannel.model_validate({"device": SLAVE_KEY, **fields})
 
     @pytest.mark.parametrize(
         ("index", "sub_index", "valid"),
@@ -261,7 +264,7 @@ class TestEtherCATReadTask:
 
         def build() -> sy.ethercat.EntryReadChannel:
             return sy.ethercat.EntryReadChannel(
-                device="slave-key",
+                device=SLAVE_KEY,
                 index=index,
                 sub_index=sub_index,
                 data_type=sy.DataType.INT32,
@@ -287,7 +290,7 @@ class TestEtherCATReadTask:
             channels=[
                 sy.ethercat.EntryReadChannel(
                     key="entry-input-1",
-                    device="slave-device-key",
+                    device=SLAVE_DEVICE_KEY,
                     index=0x6064,
                     sub_index=0,
                     data_type=sy.DataType.INT32,
@@ -295,7 +298,7 @@ class TestEtherCATReadTask:
                 ),
                 sy.ethercat.EntryReadChannel(
                     key="entry-input-2",
-                    device="slave-device-key",
+                    device=SLAVE_DEVICE_KEY,
                     index=0x6077,
                     sub_index=0,
                     data_type=sy.DataType.INT16,
@@ -332,7 +335,7 @@ class TestEtherCATWriteTask:
                             "type": "entry",
                             "key": "entry-output-1",
                             "disabled": False,
-                            "device": "slave-device-key",
+                            "device": SLAVE_DEVICE_KEY,
                             "index": 0x60FF,
                             "sub_index": 0,
                             "data_type": "int32",
@@ -354,7 +357,7 @@ class TestEtherCATWriteTask:
                             "type": "unresolved",
                             "key": "unresolved-output-1",
                             "disabled": False,
-                            "device": "slave-device-key",
+                            "device": SLAVE_DEVICE_KEY,
                             "pdo": "Output",
                             "cmd_channel": 1234,
                             "state_channel": 0,
@@ -386,7 +389,7 @@ class TestEtherCATWriteTask:
             channels=[
                 sy.ethercat.EntryWriteChannel(
                     key="entry-1",
-                    device="slave-key",
+                    device=SLAVE_KEY,
                     index=0x60FF,
                     sub_index=0,
                     data_type=sy.DataType.INT32,
@@ -395,7 +398,7 @@ class TestEtherCATWriteTask:
                 ),
                 sy.ethercat.EntryWriteChannel(
                     key="entry-2",
-                    device="slave-key",
+                    device=SLAVE_KEY,
                     index=0x607A,
                     sub_index=0,
                     data_type=sy.DataType.INT32,
@@ -414,7 +417,7 @@ class TestEtherCATWriteTask:
             name="test",
             channels=[
                 sy.ethercat.EntryWriteChannel(
-                    device="slave-key",
+                    device=SLAVE_KEY,
                     index=0x60FF,
                     sub_index=0,
                     data_type=sy.DataType.INT32,
@@ -427,7 +430,7 @@ class TestEtherCATWriteTask:
     def test_write_task_state_channel_optional(self) -> None:
         """Test that state_channel is optional (defaults to 0)."""
         channel = sy.ethercat.EntryWriteChannel(
-            device="slave-key",
+            device=SLAVE_KEY,
             index=0x60FF,
             sub_index=0,
             data_type=sy.DataType.INT32,
@@ -448,7 +451,7 @@ class TestEtherCATWriteTask:
             channels=[
                 sy.ethercat.EntryWriteChannel(
                     key="entry-output-1",
-                    device="slave-device-key",
+                    device=SLAVE_DEVICE_KEY,
                     index=0x60FF,
                     sub_index=0,
                     data_type=sy.DataType.INT32,
@@ -479,7 +482,7 @@ class TestEtherCATWriteTask:
             channels=[
                 sy.ethercat.EntryWriteChannel(
                     key="entry-1",
-                    device="slave-1",
+                    device=SLAVE_1,
                     index=0x60FF,
                     sub_index=0,
                     data_type=sy.DataType.INT32,
@@ -489,7 +492,7 @@ class TestEtherCATWriteTask:
                 ),
                 sy.ethercat.EntryWriteChannel(
                     key="entry-2",
-                    device="slave-2",
+                    device=SLAVE_2,
                     index=0x6040,
                     sub_index=0,
                     data_type=sy.DataType.UINT16,
