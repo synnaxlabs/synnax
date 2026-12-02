@@ -27,22 +27,14 @@ inputs:
     description: Whether to install the workspace dependencies
     required: false
     default: "true"
-  runtime-attempts:
-    description: How many times to try the Node.js download
-    required: false
-    default: "2"
-  runtime-timeout:
-    description: How many seconds one Node.js download attempt may take
-    required: false
-    default: "240"
 
 runs:
   using: composite
   steps:
     # pnpm/setup installs the runtime with no time limit, and a download from nodejs.org
     # can trickle for the whole job. A manifest with no runtime makes it install only
-    # pnpm, and a later step installs the runtime with a timeout. Perl and JSON::PP
-    # ship with Git for Windows, Linux, and macOS, so every runner has them.
+    # pnpm, and a later step installs the runtime with a timeout. Perl and JSON::PP ship
+    # with Git for Windows, Linux, and macOS, so every runner has them.
     - name: Write a manifest with no runtime
       id: manifest
       shell: bash
@@ -93,8 +85,8 @@ runs:
       shell: bash
       env:
         NODE: ${{ steps.manifest.outputs.node }}
-        ATTEMPTS: ${{ inputs.runtime-attempts }}
-        TIMEOUT_SECONDS: ${{ inputs.runtime-timeout }}
+        ATTEMPTS: 2
+        TIMEOUT_SECONDS: 240
       run: |
         for attempt in $(seq "$ATTEMPTS"); do
           pnpm runtime set node "$NODE" -g &
