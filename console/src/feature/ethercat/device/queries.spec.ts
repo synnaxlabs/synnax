@@ -241,7 +241,7 @@ describe("useCommonNetwork", () => {
   it("should return empty string when no channels have devices", async () => {
     const channels: EtherCAT.Task.Channel[] = [
       {
-        ...EtherCAT.Task.createEntryReadChannel("", STATUS_ENTRY),
+        ...EtherCAT.Task.createReadChannel([]),
         channel: 1,
         name: "No Device Channel",
       },
