@@ -62,8 +62,7 @@ type session struct {
 	// which name the holder in a refused write or commit.
 	subject   control.Subject
 	timeRange telem.TimeRange
-	// err is the first error that the session raised itself or named. The Cesium writer
-	// keeps its own first error and returns it from every later call.
+	// err is the first error of a command.
 	err     error
 	errSent bool
 	// writeRefused is true when a write was refused for no control since the last
@@ -123,6 +122,9 @@ func (s *session) run(ctx context.Context) error {
 				return nil
 			}
 			end, authorized, err := s.exec(ctx, req)
+			if s.err == nil {
+				s.err = err
+			}
 			if err = s.respond(ctx, req, end, authorized, err); err != nil {
 				return err
 			}
@@ -165,7 +167,6 @@ func (s *session) exec(
 	case CommandSetAuthority:
 		var transfers []transfer
 		if transfers, err = s.gates.setAuthority(req.Config); err != nil {
-			s.err = err
 			return 0, false, err
 		}
 		s.controls.notify(transfers)
@@ -179,12 +180,11 @@ func (s *session) exec(
 	case CommandOpen:
 		fallthrough
 	default:
-		s.err = errors.Wrapf(
+		return 0, false, errors.Wrapf(
 			validate.ErrValidation,
 			"invalid writer command %v",
 			req.Command,
 		)
-		return 0, false, s.err
 	}
 	if errors.Is(err, control.ErrUnauthorized) {
 		return 0, false, nil
@@ -249,14 +249,9 @@ func (s *session) endDomain(ctx context.Context, indexes channel.Keys) error {
 	return refusal
 }
 
-// fail names the holder in a refusal of err for a time range that another writer holds,
-// and makes the named refusal the error of the session.
+// fail names the holder in a refusal of err for a time range that another writer holds.
 func (s *session) fail(err error) error {
-	named, ok := s.controls.nameHolder(err, s.timeRange, s.subject)
-	if ok && s.err == nil {
-		s.err = named
-	}
-	return named
+	return s.controls.nameHolder(err, s.timeRange, s.subject)
 }
 
 // maybeSync syncs the Cesium writer on every commit when the session does not auto

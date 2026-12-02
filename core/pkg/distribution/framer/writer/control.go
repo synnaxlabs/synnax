@@ -445,18 +445,18 @@ func (g *gates) release() []transfer {
 }
 
 // nameHolder names, in a refusal of Cesium that wraps cesium.ErrHeld from a call of the
-// writer self on tr, the writer that holds part of tr and that part, and returns true.
-// With no writer to name, it names "a writer" and tr. A refused write or commit stays a
-// validation error, and a refused open or delete wraps control.ErrUnauthorized. It
-// returns err and false for any other error.
+// writer self on tr, the writer that holds part of tr and that part. With no writer to
+// name, it names "a writer" and tr. A refused write or commit stays a validation error,
+// and a refused open or delete wraps control.ErrUnauthorized. It returns any other
+// error unchanged.
 func (cs *controls) nameHolder(
 	err error,
 	tr telem.TimeRange,
 	self control.Subject,
-) (error, bool) {
+) error {
 	var chErr cesium.ChannelError
 	if !errors.Is(err, cesium.ErrHeld) || !errors.As(err, &chErr) {
-		return err, false
+		return err
 	}
 	holder := "a writer"
 	if subject, held, ok := cs.holderAt(channel.Key(chErr.Key), tr, self); ok {
@@ -468,12 +468,12 @@ func (cs *controls) nameHolder(
 			"cannot write to time range %v because %s holds it",
 			tr,
 			holder,
-		)}, true
+		)}
 	}
 	return cesium.ChannelError{Key: chErr.Key, Err: errors.Wrapf(
 		control.ErrUnauthorized,
 		"cannot access time range %v because %s holds it",
 		tr,
 		holder,
-	)}, true
+	)}
 }
