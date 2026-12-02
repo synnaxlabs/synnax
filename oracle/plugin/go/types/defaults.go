@@ -222,6 +222,8 @@ func zeroFill(goName string, v resolution.ExpressionValue) (defaultFillData, boo
 		lit = "nil"
 	case resolution.ValueKindIdent, resolution.ValueKindStruct:
 		return defaultFillData{}, false
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", v.Kind))
 	}
 	return defaultFillData{GoName: goName, Expr: lit}, true
 }
@@ -398,6 +400,8 @@ func literalAssignments(
 		resolution.ValueKindInt,
 		resolution.ValueKindFloat,
 		resolution.ValueKindBool:
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", v.Kind))
 	}
 	lit, ok := goLiteral(typeRef, &v, data)
 	if !ok {
@@ -611,6 +615,8 @@ func goLiteral(
 		}
 		return enumConstRef(typeRef, ev, data), true
 	case resolution.ValueKindArray, resolution.ValueKindStruct:
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", v.Kind))
 	}
 	return "", false
 }
@@ -678,6 +684,8 @@ func scalarFill(
 	case resolution.ValueKindBool,
 		resolution.ValueKindArray,
 		resolution.ValueKindStruct:
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", d.Kind))
 	}
 	return defaultFillData{}, false
 }
@@ -1646,6 +1654,8 @@ func groupMember(f resolution.Field, data *templateData) (groupMemberData, bool)
 	case resolution.ValueKindBool,
 		resolution.ValueKindArray,
 		resolution.ValueKindStruct:
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", f.Default.Kind))
 	}
 	return groupMemberData{}, false
 }

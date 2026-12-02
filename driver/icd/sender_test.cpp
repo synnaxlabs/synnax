@@ -145,6 +145,7 @@ struct Config {
     ) const {
         return Sender::create(
             {this->target},
+            {0},
             {this->ic},
             this->channels,
             this->enumerations,
@@ -226,6 +227,7 @@ TEST(Sender, IsPeriodicWhenATargetHasAPeriod) {
     auto s = ASSERT_NIL_P(
         Sender::create(
             {once.target, every.target},
+            {0, 1},
             {once.ic, every.ic},
             {{2, once.channels.at(2)}, {3, once.channels.at(3)}},
             {},
@@ -435,7 +437,14 @@ TEST(Sender, ReturnsTransportErrorOfCommand) {
     const auto a = setpoints();
     const auto b = setpoints();
     auto s = ASSERT_NIL_P(
-        Sender::create({a.target, b.target}, {a.ic, b.ic}, a.channels, {}, false)
+        Sender::create(
+            {a.target, b.target},
+            {0, 1},
+            {a.ic, b.ic},
+            a.channels,
+            {},
+            false
+        )
     );
     Wire t;
     t.err = CLOSED;
@@ -458,6 +467,7 @@ TEST(Sender, StopsSendAtTransportError) {
     auto s = ASSERT_NIL_P(
         Sender::create(
             {a.target, b.target},
+            {0, 1},
             {a.ic, b.ic},
             a.channels,
             {},
@@ -491,6 +501,7 @@ TEST(Sender, AdvancesTargetThatFails) {
     auto s = ASSERT_NIL_P(
         Sender::create(
             {a.target, b.target},
+            {0, 1},
             {a.ic, b.ic},
             b.channels,
             {},
@@ -523,7 +534,7 @@ TEST(Sender, WritesOtherTargetsAfterSizeRefusal) {
     auto channels = a.channels;
     channels.insert(b.channels.begin(), b.channels.end());
     auto s = ASSERT_NIL_P(
-        Sender::create({a.target, b.target}, {a.ic, b.ic}, channels, {}, false)
+        Sender::create({a.target, b.target}, {0, 1}, {a.ic, b.ic}, channels, {}, false)
     );
     Wire t;
     t.limit = 5;
@@ -545,6 +556,7 @@ TEST(Sender, SendsOtherTargetsAfterSizeRefusal) {
     auto s = ASSERT_NIL_P(
         Sender::create(
             {a.target, b.target},
+            {0, 1},
             {a.ic, b.ic},
             b.channels,
             {},

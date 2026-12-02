@@ -81,7 +81,8 @@ class TestSerialWriteTask:
     def test_configure_and_retrieve_write_task(
         self, client: sy.Synnax, task_targets: TaskTargets
     ) -> None:
-        """Should store a write config that the task class parses again."""
+        """Should store a write config with a disabled target that binds no channels,
+        which the task class parses again."""
         valve = sy.icd.UnsignedBinaryField(name="valve", start_bit=0, bit_length=8)
         unit = sy.icd.UnsignedBinaryField(name="unit", start_bit=8, bit_length=8)
         message = sy.icd.Message(
@@ -109,7 +110,12 @@ class TestSerialWriteTask:
                         ],
                     ),
                     period=100 * sy.TimeSpan.MILLISECOND,
-                )
+                ),
+                sy.icd.WriteTarget(
+                    disabled=True,
+                    icd=ic.key,
+                    message=sy.icd.WriteMessage(message=message.key),
+                ),
             ],
         )
         task_targets.attach(task.config)

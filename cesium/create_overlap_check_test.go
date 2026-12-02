@@ -24,21 +24,21 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// rootSyncFS calls its stall before each Open, and sends on synced after each sync of
+// stallSyncFS calls its stall before each Open, and sends on synced after each sync of
 // the root directory, in each directory.
-type rootSyncFS struct {
+type stallSyncFS struct {
 	xfs.FS
 	s      *stall
 	synced chan struct{}
 	dir    string
 }
 
-func (f rootSyncFS) Sub(name string) (xfs.FS, error) {
+func (f stallSyncFS) Sub(name string) (xfs.FS, error) {
 	sub, err := f.FS.Sub(name)
 	if err != nil {
 		return nil, err
 	}
-	return rootSyncFS{
+	return stallSyncFS{
 		FS:     sub,
 		s:      f.s,
 		synced: f.synced,
@@ -46,12 +46,12 @@ func (f rootSyncFS) Sub(name string) (xfs.FS, error) {
 	}, nil
 }
 
-func (f rootSyncFS) Open(name string, flag int) (xfs.File, error) {
+func (f stallSyncFS) Open(name string, flag int) (xfs.File, error) {
 	f.s.wait("open", name)
 	return f.FS.Open(name, flag)
 }
 
-func (f rootSyncFS) SyncDir(name string) error {
+func (f stallSyncFS) SyncDir(name string) error {
 	err := f.FS.SyncDir(name)
 	if path.Join(f.dir, name) == "" {
 		select {
@@ -71,7 +71,7 @@ var _ = Describe("Create and removal overlap", func() {
 		})
 		DeferCleanup(s.release)
 		synced := make(chan struct{}, 1)
-		db := openDBOnFS(ctx, rootSyncFS{FS: disk, s: s, synced: synced})
+		db := openDBOnFS(ctx, stallSyncFS{FS: disk, s: s, synced: synced})
 		stop := GoRun(ctx, db.Run)
 		deleted, created := GenerateChannelKey(), GenerateChannelKey()
 		Expect(db.CreateChannel(ctx, cesium.Channel{

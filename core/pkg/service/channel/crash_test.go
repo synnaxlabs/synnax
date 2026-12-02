@@ -558,19 +558,16 @@ func orphans(locals ...distchannel.LocalKey) []string {
 }
 
 // Each entry lists every violation that the harness finds in the channel services
-// today, under Strict, where no draw decides what a crash keeps, and an entry with none
-// holds. A delete saves a pending drop with its record delete, and each start drops the
-// storage of each pending drop, so no crash keeps the Cesium channel of a deleted
-// record. When Cesium makes its directory changes durable and syncs no file, a crash
-// keeps the directory of a create with no meta file, or an empty one, and loses its
-// record. Open skips such a directory, and the audit finds its key with no record.
+// today, under Strict, where no draw decides what a crash keeps. A delete saves a
+// pending drop with its record delete, and each start drops the storage of each pending
+// drop, so no crash keeps the Cesium channel of a deleted record. The Core creates a
+// Cesium channel, which CreateChannel makes durable, before it commits the record, so a
+// crash between them keeps a Cesium channel with no record. When Cesium makes its
+// directory changes durable, a crash also keeps the directory of a create with no meta
+// file. Open skips it, and the audit finds its key with no record.
 var _ = DescribeTable("Crash harness on the channel services",
 	func(ctx SpecContext, dirsDurable bool, want []string) {
 		result, err := runOnCore(ctx, dirsDurable)
-		if len(want) == 0 {
-			Expect(err).ToNot(HaveOccurred())
-			return
-		}
 		var first *crash.Violation
 		Expect(errors.As(err, &first)).To(BeTrue(), "no violation: %v", err)
 		Expect(result.Violations[0]).To(Equal(*first))
@@ -580,7 +577,7 @@ var _ = DescribeTable("Crash harness on the channel services",
 		}
 		Expect(found.Slice()).To(ConsistOf(want))
 	},
-	Entry("plain", false, nil),
+	Entry("plain", false, orphans(4, 5, 6, 7, 8, 9)),
 	Entry("with durable Cesium directories", true, orphans(1, 2, 3, 4, 5, 6, 7, 8, 9)),
 )
 

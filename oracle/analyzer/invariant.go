@@ -221,6 +221,8 @@ func checkArraySizes(
 		resolution.ValueKindFloat,
 		resolution.ValueKindBool,
 		resolution.ValueKindIdent:
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", val.Kind))
 	}
 }
 
@@ -333,6 +335,8 @@ func defaultInvariantViolation(
 		resolution.ValueKindFloat,
 		resolution.ValueKindArray,
 		resolution.ValueKindStruct:
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", f.Default.Kind))
 	}
 	return "", false
 }
@@ -475,6 +479,8 @@ func checkGroupMember(
 	case resolution.ValueKindBool,
 		resolution.ValueKindArray,
 		resolution.ValueKindStruct:
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", f.Default.Kind))
 	}
 	c.diag.Add(diagnostics.Errorf(
 		nil,

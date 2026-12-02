@@ -88,6 +88,7 @@ struct Transport {
     std::unique_ptr<ethercat::slave::RetrieveClient> ethercat_slave_retrieve;
     std::unique_ptr<ethercat::slave::DispatchClient> ethercat_slave_dispatch;
     std::unique_ptr<ethercat::slave::DeleteClient> ethercat_slave_delete;
+    std::unique_ptr<opcua::server::CreateClient> opcua_server_create;
     std::unique_ptr<opcua::server::RetrieveClient> opcua_server_retrieve;
     std::unique_ptr<opcua::server::DispatchClient> opcua_server_dispatch;
     std::shared_ptr<status::RetrieveClient> status_retrieve;

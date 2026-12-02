@@ -119,6 +119,8 @@ func formatFiles(files []string, repoRoot string) (formatted, unchanged, failed 
 			formatted++
 		case formatResultUnchanged:
 			unchanged++
+		default:
+			panic(fmt.Sprintf("unknown format result %d", result))
 		}
 	}
 	return formatted, unchanged, failed
