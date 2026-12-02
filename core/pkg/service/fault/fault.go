@@ -146,7 +146,7 @@ func build(err error) status.Status[any] {
 		st.Description = fmt.Sprintf(
 			"Storage skipped the directory of channel %s, whose metadata file is "+
 				"missing or cannot be read. Its files stay. A crash during a channel "+
-				"create leaves such a directory with no data. %s",
+				"create can leave such a directory. %s",
 			key,
 			err.Error(),
 		)
