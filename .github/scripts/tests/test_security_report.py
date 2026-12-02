@@ -289,19 +289,26 @@ class TestAgents:
         assert main([str(tmp_path), "--agents"]) == 1
         assert "## agent-authn: failed" in (tmp_path / "report.md").read_text()
 
+    @pytest.mark.parametrize(
+        "report",
+        [
+            "No findings.\n\nI read every file.\n",
+            "I checked each entry point.\n\nNo findings.\n\nI read every file.\n",
+            "No findings. I read a.go.\n",
+        ],
+    )
     def test_should_keep_a_report_with_no_findings(
         self,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
         key: tuple[list[str], str],
+        report: str,
     ) -> None:
-        """Should accept the documented response and the line that follows it."""
+        """Should accept a line that starts with `No findings.` anywhere."""
         gpg, private = key
         encrypt = [*gpg, "--armor", "--trust-model", "always", "--encrypt", "-r"]
         armor = subprocess.check_output(
-            [*encrypt, "report@example.com"],
-            input="No findings.\n\nI read every file.\n",
-            text=True,
+            [*encrypt, "report@example.com"], input=report, text=True
         )
         jobs = {"authn": {"result": "success", "outputs": {"report": armor}}}
         for area, job in jobs.items():
