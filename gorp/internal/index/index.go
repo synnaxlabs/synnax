@@ -310,18 +310,42 @@ func (o *overlay[S, D]) committing() (D, bool) {
 	return o.d, true
 }
 
-// mergeValues returns committed with the delta of scope applied for values. The result
-// is never nil.
-func mergeValues[S Scope, K, V comparable](
+// orderedKeys returns the keys that hold any of values once the delta of scope applies,
+// in the order of values. A key that holds more than one of values comes once, at the
+// first of them. committed calls add with each key that holds v in committed state.
+// The result is never nil.
+func orderedKeys[S Scope, K, V comparable](
 	o *overlay[S, *delta[K, V]],
 	scope S,
-	committed set.Set[K],
 	values []V,
+	committed func(v V, add func(K)),
 ) []K {
-	if d, ok := o.get(scope); ok {
-		return d.merge(committed, values)
+	keys := make([]K, 0, len(values))
+	seen := make(set.Set[K], len(values))
+	add := func(k K) {
+		if !seen.Contains(k) {
+			seen.Add(k)
+			keys = append(keys, k)
+		}
 	}
-	return committed.Slice()
+	d, staged := o.get(scope)
+	if !staged {
+		for _, v := range values {
+			committed(v, add)
+		}
+		return keys
+	}
+	addCommitted := func(k K) {
+		// The delta decides the values of a key that it changes.
+		if _, changed := d.state[k]; !changed {
+			add(k)
+		}
+	}
+	for _, v := range values {
+		committed(v, addCommitted)
+		d.forward[v].each(add)
+	}
+	return keys
 }
 
 // committingKeys returns the keys that the scope in its commit maps to any of values.
@@ -402,6 +426,16 @@ func (h holders[K]) len() int {
 		return len(h.many)
 	}
 	return len(h.few)
+}
+
+// each calls f with each key of h.
+func (h holders[K]) each(f func(K)) {
+	for _, k := range h.few {
+		f(k)
+	}
+	for k := range h.many {
+		f(k)
+	}
 }
 
 // find returns a key of h that f accepts, and false when f accepts none.
