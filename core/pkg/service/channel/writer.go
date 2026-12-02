@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+	"uuid"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
@@ -1139,6 +1140,14 @@ func (w Writer) delete(ctx context.Context, keys Keys, allowBuiltIn bool) error 
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
+	pending := PendingDrop{Key: uuid.New(), Keys: held}
+	if len(held) > 0 {
+		if err := w.svc.pendingDrops.NewCreate().
+			Entry(&pending).
+			Exec(ctx, w.tx); err != nil {
+			return err
+		}
+	}
 	// The commit claims the stored and leased virtual channels, so a refused delete
 	// holds nothing.
 	var release func()
@@ -1163,7 +1172,7 @@ func (w Writer) delete(ctx context.Context, keys Keys, allowBuiltIn bool) error 
 			release()
 			return
 		}
-		w.svc.drops.push(ctx, held, release)
+		w.svc.drops.push(ctx, pending, release)
 	})
 	return nil
 }

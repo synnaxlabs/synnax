@@ -13,6 +13,7 @@ import (
 	"context"
 	"sync"
 	"sync/atomic"
+	"uuid"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc"
@@ -118,15 +119,17 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 // keys from the distribution-layer allocator and creates and deletes the storage
 // channels. It also infers DataTypes for calculated channels on write.
 type Service struct {
-	cfg     ServiceConfig
-	db      *gorp.DB
-	closer  io.MultiCloser
-	drops   *drops
-	table   *gorp.Table[Key, Channel]
-	indexes indexes
-	names   *gorp.UniqueIndex[Key, Channel, string]
-	index   *gorp.KeyReference[Key, Channel, Key]
-	state   *actions.State[Key, Action]
+	cfg    ServiceConfig
+	db     *gorp.DB
+	closer io.MultiCloser
+	drops  *drops
+	table  *gorp.Table[Key, Channel]
+	// pendingDrops holds the channel deletes whose storage drop has not finished.
+	pendingDrops *gorp.Table[uuid.UUID, PendingDrop]
+	indexes      indexes
+	names        *gorp.UniqueIndex[Key, Channel, string]
+	index        *gorp.KeyReference[Key, Channel, Key]
+	state        *actions.State[Key, Action]
 	// builtIns holds the keys that Writer.Declare declared. A commit replaces the set
 	// under mu, so a read takes no lock.
 	builtIns atomic.Pointer[builtInSet]
@@ -185,7 +188,21 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, s.table) {
 		return nil, err
 	}
-	s.drops = openDrops(cfg.Instrumentation, s.deleteStorage)
+	if s.pendingDrops, err = gorp.OpenTable(
+		ctx,
+		gorp.TableConfig[uuid.UUID, PendingDrop]{
+			DB:              cfg.DB,
+			Instrumentation: cfg.Instrumentation,
+		},
+	); !ok(err, s.pendingDrops) {
+		return nil, err
+	}
+	if err = s.checkStorage(ctx); !ok(err, nil) {
+		return nil, err
+	}
+	s.drops = openDrops(cfg.Instrumentation, func(ctx context.Context, d PendingDrop) {
+		s.deleteStorage(ctx, d)
+	})
 	ok(nil, s.drops)
 	// The channel limit counts each non-virtual channel. Declare takes the built-ins
 	// out after the scan. This is the only walk of the table: no index holds Virtual.

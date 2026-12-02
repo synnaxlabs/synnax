@@ -17,11 +17,11 @@ import (
 	"github.com/synnaxlabs/x/signal"
 )
 
-// drop is the storage delete of the channels of one committed delete, with the release
-// of their delete claim.
+// drop is the storage delete of one committed delete, with the release of its delete
+// claim.
 type drop struct {
 	ctx     context.Context
-	keys    Keys
+	pending PendingDrop
 	release func()
 }
 
@@ -29,7 +29,7 @@ type drop struct {
 // routine. A commit hook only queues a delete, since a hook must not commit and a
 // failed delete commits its error status.
 type drops struct {
-	run     func(context.Context, Keys)
+	run     func(context.Context, PendingDrop)
 	wake    chan struct{}
 	sCtx    signal.Context
 	cancel  context.CancelFunc
@@ -40,7 +40,10 @@ type drops struct {
 
 // openDrops starts the routine that runs each queued storage delete with run, then
 // releases its claim.
-func openDrops(ins alamos.Instrumentation, run func(context.Context, Keys)) *drops {
+func openDrops(
+	ins alamos.Instrumentation,
+	run func(context.Context, PendingDrop),
+) *drops {
 	d := &drops{run: run, wake: make(chan struct{}, 1)}
 	d.sCtx, d.cancel = signal.Isolated(signal.WithInstrumentation(ins))
 	d.sCtx.Go(func(context.Context) error {
@@ -50,9 +53,9 @@ func openDrops(ins alamos.Instrumentation, run func(context.Context, Keys)) *dro
 	return d
 }
 
-// push queues the storage delete of keys and the release of their claim. After Close,
-// push releases the claim and deletes nothing, so the storage stays for the next start.
-func (d *drops) push(ctx context.Context, keys Keys, release func()) {
+// push queues the storage delete of pending and the release of its claim. After Close,
+// push releases the claim and deletes nothing, so the next start deletes the storage.
+func (d *drops) push(ctx context.Context, pending PendingDrop, release func()) {
 	d.mu.Lock()
 	if d.closed {
 		d.mu.Unlock()
@@ -62,7 +65,7 @@ func (d *drops) push(ctx context.Context, keys Keys, release func()) {
 	defer d.mu.Unlock()
 	d.pending = append(d.pending, drop{
 		ctx:     context.WithoutCancel(ctx),
-		keys:    keys,
+		pending: pending,
 		release: release,
 	})
 	select {
@@ -82,7 +85,7 @@ func (d *drops) loop() {
 			next := d.pending[0]
 			d.pending = d.pending[1:]
 			d.mu.Unlock()
-			d.run(next.ctx, next.keys)
+			d.run(next.ctx, next.pending)
 			next.release()
 		}
 	}
