@@ -70,8 +70,10 @@ func (ip *indexPersist) prepare(start int) preparedWrite {
 		start = 0
 	}
 	full := !ip.p.inPlace(start, ip.idx.mu.pointers)
+	var files []uint16
 	if full {
 		start = 0
+		files = dataFiles(ip.idx.mu.pointers)
 	}
 	if start == 0 {
 		ip.p.rewritten = ticket + 1
@@ -89,6 +91,7 @@ func (ip *indexPersist) prepare(start int) preparedWrite {
 		start:     start,
 		count:     len(ip.idx.mu.pointers),
 		full:      full,
+		files:     files,
 		ticket:    ticket,
 		rewritten: ip.p.rewritten,
 	}
@@ -101,7 +104,9 @@ type preparedWrite struct {
 	start int
 	count int
 	// full is true when the write replaces the whole file.
-	full   bool
+	full bool
+	// files holds the key of each data file that a pointer of a full write names.
+	files  []uint16
 	ticket uint64
 	// rewritten is pointerPersist.rewritten when the write prepared.
 	rewritten uint64
@@ -129,7 +134,7 @@ func (w preparedWrite) run() (err error) {
 		return errUncovered
 	}
 	if w.full {
-		return w.p.replace(*w.buf)
+		return w.p.replace(*w.buf, w.files)
 	}
 	if err := w.p.Truncate(int64(w.count) * pointerByteSize); err != nil {
 		return err
@@ -176,6 +181,26 @@ func (p *pointerPersist) inPlace(start int, ptrs []pointer) bool {
 	return start == p.held-1 && start < len(ptrs) && ptrs[start].Start == p.heldLast
 }
 
+// syncData syncs the data file of key.
+func (p *pointerPersist) syncData(key uint16) error {
+	f, err := p.fs.Open(fileKeyToName(key), os.O_WRONLY)
+	if err != nil {
+		return err
+	}
+	return errors.Combine(f.Sync(), f.Close())
+}
+
+// dataFiles returns the key of each data file that a pointer of ptrs names, once.
+func dataFiles(ptrs []pointer) []uint16 {
+	var keys []uint16
+	for _, ptr := range ptrs {
+		if !slices.Contains(keys, ptr.fileKey) {
+			keys = append(keys, ptr.fileKey)
+		}
+	}
+	return keys
+}
+
 // hold notes ptrs as the pointers that the file holds once the prepared write runs.
 func (p *pointerPersist) hold(ptrs []pointer) {
 	p.held = len(ptrs)
@@ -184,9 +209,15 @@ func (p *pointerPersist) hold(ptrs []pointer) {
 	}
 }
 
-// replace writes b as the whole index file through a synced temporary file and a
-// rename, and opens the new file in place of the old.
-func (p *pointerPersist) replace(b []byte) error {
+// replace syncs each data file of files, then writes b as the whole index file through
+// a synced temporary file and a rename, and opens the new file in place of the old. The
+// data syncs come first, since the rename makes every pointer of b durable.
+func (p *pointerPersist) replace(b []byte, files []uint16) error {
+	for _, key := range files {
+		if err := p.syncData(key); err != nil {
+			return err
+		}
+	}
 	if err := p.Close(); err != nil {
 		return err
 	}
