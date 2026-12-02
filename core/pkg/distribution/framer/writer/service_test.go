@@ -16,9 +16,11 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Service", func() {
@@ -131,5 +133,62 @@ var _ = Describe("Service", func() {
 				Expect(l.Close()).To(Succeed())
 			},
 		)
+
+		It(
+			"Should name the part of the time range that the holder holds",
+			func(ctx SpecContext) {
+				l := open(ctx, live, 10*telem.SecondTS, cesium.WriterModePersistStream)
+				tr := (5 * telem.SecondTS).Range(30 * telem.SecondTS)
+				Expect(deleteRange(ctx, tr)).To(refusal(
+					(10 * telem.SecondTS).Range(30*telem.SecondTS),
+					"writer "+live.String(),
+				))
+				Expect(l.Close()).To(Succeed())
+			},
+		)
+
+		It("Should name a writer with no holder as a writer", func(ctx SpecContext) {
+			w := MustSucceed(db.DB.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Start:    10 * telem.SecondTS,
+			}))
+			tr := (10 * telem.SecondTS).Range(20 * telem.SecondTS)
+			Expect(deleteRange(ctx, tr)).To(refusal(tr, "a writer"))
+			Expect(w.Close()).To(Succeed())
+		})
+
+		It(
+			"Should keep a refused commit a validation error",
+			func(ctx SpecContext) {
+				l := open(ctx, live, 10*telem.SecondTS, cesium.WriterModePersistStream)
+				w := MustSucceed(db.DB.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: keys,
+					Start:    1 * telem.SecondTS,
+					Mode:     cesium.WriterModePersistOnly,
+				}))
+				MustSucceed2(w.Write(ctx, frame(1, 30), nil))
+				tr := (1 * telem.SecondTS).Range(telem.TimeStampMax)
+				named := func(err error) error { return db.svc.NameHolder(err, tr) }
+				Expect(w.Commit(ctx, nil)).Error().To(WithTransform(named, SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(fmt.Sprintf(
+						"cannot write to time range %v because writer %v holds it",
+						(10*telem.SecondTS).Range(telem.TimeStampMax),
+						live,
+					))),
+				)))
+				Expect(w.Close()).To(MatchError(validate.ErrValidation))
+				Expect(l.Close()).To(Succeed())
+			},
+		)
+
+		It("Should return an error that no writer holds unchanged", func() {
+			err := errors.New("cat")
+			Expect(db.svc.NameHolder(err, telem.TimeRangeMax)).To(BeIdenticalTo(err))
+		})
+
+		It("Should return nil for nil", func() {
+			Expect(db.svc.NameHolder(nil, telem.TimeRangeMax)).To(Succeed())
+		})
 	})
 })

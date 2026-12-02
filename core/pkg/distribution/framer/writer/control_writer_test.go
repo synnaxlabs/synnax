@@ -755,8 +755,8 @@ var _ = Describe("Writer control moved from Cesium", func() {
 					},
 				)
 				It(
-					"Should end the domain of a persist only writer while a live writer "+
-						"holds its data channel",
+					"Should end the domain of a persist only writer while a live "+
+						"writer holds its data channel",
 					func(ctx SpecContext) {
 						live := MustSucceed(db.OpenWriter(ctx, config(
 							"live",
