@@ -118,7 +118,7 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
-		It("Should mint a key, store the port, and write an unknown status", func(
+		It("Should mint a key, store the port, and write a pending status", func(
 			ctx SpecContext,
 		) {
 			s := create(ctx)
@@ -126,8 +126,8 @@ var _ = Describe("Service", func() {
 			Expect(retrieve(ctx, s.Key)).To(Equal(s))
 			st := MustSucceed(retrieveStatus(ctx, s.Key))
 			Expect(st.Name).To(Equal("GPS receiver"))
-			Expect(st.Variant).To(Equal(status.VariantWarning))
-			Expect(st.Message).To(Equal("Status unknown"))
+			Expect(st.Variant).To(Equal(status.VariantInfo))
+			Expect(st.Message).To(Equal("Waiting for the Driver"))
 			Expect(st.Details).
 				To(Equal(port.StatusDetails{Rack: rackKey, Port: s.Key}))
 		})
@@ -151,9 +151,25 @@ var _ = Describe("Service", func() {
 				MatchError(ContainSubstring("does not exist")),
 			))
 		})
+
+		It("Should refuse a key that another port holds", func(ctx SpecContext) {
+			s := create(ctx)
+			again := newPort()
+			again.Key = s.Key
+			again.Name = "Other"
+			Expect(svc.NewWriter(tx).Create(ctx, &again)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("already exists")),
+			))
+			Expect(retrieve(ctx, s.Key).Name).To(Equal(s.Name))
+		})
 	})
 
 	Describe("Apply", func() {
+		It("Should do nothing for an empty action list", func(ctx SpecContext) {
+			Expect(svc.NewWriter(tx).Apply(ctx, uuid.New())).To(Succeed())
+		})
+
 		It("Should set the baud rate and keep the other line settings", func(
 			ctx SpecContext,
 		) {
