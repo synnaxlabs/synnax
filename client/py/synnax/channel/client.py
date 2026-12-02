@@ -568,9 +568,9 @@ class Client:
         :param one: Returns one channel for any filter.
         :returns: One channel when one is wanted, otherwise a list of channels. The
             list leaves out keys that do not exist.
-        :raises NotFoundError: If one channel is wanted and none matches. For one
-            path, the error names the paths of the channels of its name that the
-            caller can see.
+        :raises NotFoundError: If one channel is wanted and none matches. For one path,
+            the error names the paths of the channels of its name that the caller can
+            see.
         :raises MultipleFoundError: If one channel is wanted and more than one
             matches.
         :raises ValidationError: If a filter field is None, or if one channel is

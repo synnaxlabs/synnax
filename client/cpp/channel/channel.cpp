@@ -90,7 +90,9 @@ std::pair<Channel, x::errors::Error>
 Client::retrieve(const std::string &path, const RetrieveOptions &options) const {
     RetrieveOptions strict = options;
     strict.strict = true;
-    return this->retrieve(Where{.path = path}, x::filter::one, strict);
+    auto [channels, err] = this->retrieve(Where{.path = path}, strict);
+    if (err) return {Channel{}, err};
+    return {std::move(channels[0]), x::errors::NIL};
 }
 
 std::pair<std::vector<Channel>, x::errors::Error>

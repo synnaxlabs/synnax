@@ -384,8 +384,11 @@ func (s *Service) refuseNamed(
 		return id.Type == resource.TypeChannel || snap.Allowed(id)
 	}
 	named, err := s.internal.KeysByPaths(ctx, snap, foldersOnly, lookups)
-	if err != nil {
+	if errors.Is(err, query.ErrNotFound) {
 		return notFound
+	}
+	if err != nil {
+		return err
 	}
 	if err = snap.Enforce(channel.ResourceIDsFromKeys(named)...); err != nil {
 		return err

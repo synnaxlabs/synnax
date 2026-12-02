@@ -626,6 +626,7 @@ export class Client extends query.Retriever<
    * @returns The retrieved channel.
    * @throws {NotFoundError} if the channel does not exist in the cluster. For a path,
    * the error names the paths of the channels of its name that the caller can see.
+   * @throws {AccessDeniedError} if the caller cannot retrieve the channel.
    *
    * @example
    *
@@ -682,6 +683,8 @@ export class Client extends query.Retriever<
    * @returns One channel for each lookup, at its index.
    * @throws {NotFoundError} if a lookup finds no channel. For a path, the error names
    * the paths of the channels of its name that the caller can see.
+   * @throws {AccessDeniedError} if a lookup finds a channel that the caller cannot
+   * retrieve.
    */
   async lookUp(lookups: Lookup[]): Promise<Channel[]> {
     if (lookups.length === 0) return [];

@@ -26,6 +26,9 @@ class ReadFrameAdapter:
     _timestamps_included: bool
     _by_name: bool
     _names: dict[channel.Key, str]
+    # _columns holds the lookup that names each requested channel, the last one when two
+    # name it.
+    _columns: dict[channel.Key, channel.Lookup]
     # _paired holds the channels whose samples pair with the time of their clock.
     _paired: set[channel.Key]
     _rank: dict[channel.Key | str, int]
@@ -55,6 +58,7 @@ class ReadFrameAdapter:
         self._timestamps_included = timestamps_included
         self._by_name = False
         self._names = {}
+        self._columns = {}
         self._paired = set()
         self._rank = {}
         self.keys = []
@@ -74,20 +78,17 @@ class ReadFrameAdapter:
                 keys=new_keys, data_types=[ch.data_type for ch in fetched]
             )
         self._names = {ch.key: ch.name for ch in fetched}
-        self._names.update(
-            {
-                ch.key: ref
-                for ch, ref in zip(found, lookups, strict=True)
-                if isinstance(ref, str)
-            }
-        )
+        self._columns = {ch.key: ref for ch, ref in zip(found, lookups, strict=True)}
         self._paired = {ch.key for ch in fetched if self._time_indexed(ch)}
         self._by_name = any(isinstance(ref, str) for ref in lookups)
         self.keys = [ch.key for ch in fetched]
         self._rank = {}
         for i, key in enumerate(self.keys):
             self._rank.setdefault(key, i)
-            self._rank.setdefault(self._names[key], i)
+            self._rank.setdefault(self._column(key), i)
+
+    def _column(self, key: channel.Key) -> channel.Key | str:
+        return self._columns.get(key, self._names[key])
 
     def _time_indexed(self, ch: channel.Payload) -> bool:
         # A limit reduces the index but keeps every sample of a non-numeric channel.
@@ -110,8 +111,8 @@ class ReadFrameAdapter:
         """Sorts the frame's series into the order of the requested channels and
         records the channel names in the frame, the index of each channel (the clock of
         its series), and the time series of each clock that a kept series names. When
-        any channel was requested by path, the frame is keyed by the path that names
-        each channel, and by name for the others.
+        any channel was requested by path, the frame is keyed by the lookup that names
+        each requested channel, and by name for each index that the adapter adds.
         """
         # The Core can send channels the client has not adapted yet, so purge them.
         items = sorted(
@@ -125,7 +126,7 @@ class ReadFrameAdapter:
             if isinstance(k, channel.Key) and s.clock == k and k in named
         ]
         fr.channels = [
-            self._names[k] if self._by_name and isinstance(k, channel.Key) else k
+            self._column(k) if self._by_name and isinstance(k, channel.Key) else k
             for k, _ in items
         ]
         fr.series = [s for _, s in items]
@@ -147,7 +148,10 @@ class ReadFrameAdapter:
 
 
 class WriteFrameAdapter:
-    _adapter: dict[str, channel.Key] | None
+    _adapter: dict[str, channel.Key]
+    # _extra holds the frame columns that name no channel of the writer, until the next
+    # update.
+    _extra: set[str]
     _channels: dict[channel.Key, channel.Payload]
     _keys: list[channel.Key]
     _err_on_extra_chans: bool
@@ -166,7 +170,8 @@ class WriteFrameAdapter:
         suppress_warnings: bool = True,
     ):
         self.retriever = retriever
-        self._adapter = None
+        self._adapter = {}
+        self._extra = set()
         self._channels = {}
         self._keys = []
         self._err_on_extra_chans = err_on_extra_chans
@@ -184,6 +189,7 @@ class WriteFrameAdapter:
             if isinstance(ref, str)
         }
         self._channels = {ch.key: ch for ch in results}
+        self._extra = set()
         self._keys = [ch.key for ch in results]
         self.codec.update(
             keys=self._keys,
@@ -207,8 +213,6 @@ class WriteFrameAdapter:
             return ch
         if isinstance(ch, channel.Payload):
             return ch.key
-        if self._adapter is None:
-            self._adapter = {}
         key = self._adapter.get(ch)
         if key is None:
             key = self.retriever.look_up(ch)[0].key
@@ -222,11 +226,16 @@ class WriteFrameAdapter:
         """Returns the key of the channel of the writer that col names, or None when col
         names no channel of the writer.
         """
+        if col in self._extra:
+            return None
         try:
             key = self._adapt_to_key(col)
         except NotFoundError:
+            key = None
+        if key not in self._channels:
+            self._extra.add(col)
             return None
-        return key if key in self._channels else None
+        return key
 
     def adapt(
         self,
@@ -336,12 +345,6 @@ class WriteFrameAdapter:
             else:
                 cols = list(channels_or_data.columns)
                 columns = [Series(channels_or_data[col]) for col in cols]
-            if self._adapter is None:
-                return (
-                    Frame(channels_or_data)
-                    if is_dataframe(channels_or_data)
-                    else channels_or_data
-                )
             adapted_channels: list[channel.Key] = []
             adapted_series: list[Series] = []
             for col, column in zip(cols, columns, strict=True):

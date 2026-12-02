@@ -158,10 +158,9 @@ export class Reader {
     encoding: FileOptions["encoding"],
     opts: ReadFileOptions,
   ): Promise<ReadableStream<Uint8Array>> {
-    const lookups = channel.lookups(channels);
-    const payloads = lookups.length === 0 ? [] : await this.retrieveChannels(lookups);
+    const payloads = await this.retrieveChannels(channel.lookups(channels));
     return await this.download(
-      payloads.map((c) => c.key),
+      [...new Set(payloads.map((c) => c.key))],
       tr,
       encoding,
       true,

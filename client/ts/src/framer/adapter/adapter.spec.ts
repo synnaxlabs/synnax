@@ -113,6 +113,27 @@ describe("WriteFrameAdapter", () => {
     expect(res.get(dataCh.key).at(0)).toEqual(1);
   });
 
+  it("should key a frame column by a path that names a channel of a writer opened by key", async () => {
+    const { ch, path } = await createInFolder();
+    const byKey = await WriteAdapter.open(retrieveChannels, [ch.key]);
+    const res = await byKey.adapt(
+      new Frame({ [path]: new Series(new Float32Array([1])) }),
+    );
+    expect(res.columns).toEqual([ch.key]);
+  });
+
+  it("should refuse a frame column that names no channel of the writer", async () => {
+    const { ch } = await createInFolder();
+    const other = await createInFolder();
+    const byKey = await WriteAdapter.open(retrieveChannels, [ch.key]);
+    for (const col of [other.path, id.create()])
+      await expect(
+        byKey.adapt(new Frame({ [col]: new Series(new Float32Array([1])) })),
+      ).rejects.toThrow(
+        "was not provided in the list of channels when opening the writer",
+      );
+  });
+
   it("should adapt a record keyed by the path that the writer opened with", async () => {
     const { ch, path } = await createInFolder();
     const byPath = await WriteAdapter.open(retrieveChannels, [path]);
@@ -628,6 +649,13 @@ describe("ReadFrameAdapter", () => {
 });
 
 describe("ReadAdapter", () => {
+  it("should key frames by the last of two lookups that name one channel", async () => {
+    const { ch, path } = await createInFolder();
+    const adapter = await ReadAdapter.open(retrieveChannels, [String(ch.key), path]);
+    const series = new Series(new Float32Array([1]));
+    expect(adapter.adapt(new Frame([ch.key], [series])).columns).toEqual([path]);
+  });
+
   it("should key frames by the path that the reader opened with", async () => {
     const { ch, path } = await createInFolder();
     const adapter = await ReadAdapter.open(retrieveChannels, [path]);

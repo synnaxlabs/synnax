@@ -388,7 +388,7 @@ class TestChannel:
                 sy.Channel(name=f"{prefix}_b", virtual=True, data_type="float32"),
             ]
         )
-        res = client.channels.retrieve([a.name, f"{prefix}_.*"])
+        res = client.channels.retrieve([a.name, f"{prefix}_[ab]"])
         assert [ch.key for ch in res] == [a.key]
 
     def test_retrieve_where(self, client: sy.Synnax) -> None:
@@ -1163,9 +1163,7 @@ class TestChannelGroup:
         assert client.channels.retrieve(path).key == ch.key
 
     def test_refuse_a_name_only_a_folder_holds(self, client: sy.Synnax) -> None:
-        """Should refuse a name that only a channel in a folder holds, naming its
-        path.
-        """
+        """Should refuse a name that only a channel in a folder holds, naming its path."""
         ch, path = self.in_folder(client)
         with pytest.raises(
             sy.NotFoundError, match=rf"{ch.name} does not exist. Did you mean {path}\?"
@@ -1173,8 +1171,8 @@ class TestChannelGroup:
             client.channels.retrieve(ch.name)
 
     def test_retrieve_keys_and_paths(self, client: sy.Synnax) -> None:
-        """Should retrieve a list of keys and paths, leaving out a miss and a bare
-        name in a folder.
+        """Should retrieve a list of keys and paths, leaving out a miss and a bare name
+        in a folder.
         """
         ch, path = self.in_folder(client)
         top = client.channels.create(
@@ -1199,8 +1197,8 @@ class TestChannelGroup:
             client.channels.retrieve(ch.key)
 
     def test_write_and_read_by_path(self, client: sy.Synnax) -> None:
-        """Should write a frame keyed by a path that the writer opened with, and key
-        the frames that a read by that path returns by it.
+        """Should write a frame keyed by a path that the writer opened with, and key the
+        frames that a read by that path returns by it.
         """
         g = client.groups.create(channel_name(), scope="channel")
         idx = client.channels.create(

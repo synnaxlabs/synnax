@@ -15,21 +15,15 @@ import { Codec } from "@/framer/codec";
 import { addTime, type CrudeFrame, Frame, recordColumn } from "@/framer/frame";
 
 /**
- * Looks up the channel of each lookup in the Core, in order, a repeat included.
+ * Looks up the channel of each lookup in the Core, in order, a repeat included. No
+ * lookups return no channels.
  * @throws {NotFoundError} if a lookup finds no channel.
+ * @throws {AccessDeniedError} if a lookup finds a channel that the caller cannot
+ * retrieve.
  */
 export type ChannelRetriever = (
   lookups: channel.Lookup[],
 ) => Promise<channel.Payload[]>;
-
-/**
- * @returns the payload of each lookup of channels, at its index, through retrieve. No
- * lookups make no request.
- */
-const lookUp = async (
-  retrieve: ChannelRetriever,
-  lookups: channel.Lookup[],
-): Promise<channel.Payload[]> => (lookups.length === 0 ? [] : await retrieve(lookups));
 
 /** @returns payloads with each repeated key dropped, in order. */
 const distinct = (payloads: channel.Payload[]): channel.Payload[] => [
@@ -66,7 +60,7 @@ export class ReadAdapter {
    */
   async update(channels: channel.Params): Promise<boolean> {
     const lookups = channel.lookups(channels);
-    const fetched = await lookUp(this.retrieveChannels, lookups);
+    const fetched = await this.retrieveChannels(lookups);
     const newKeys = new Set(fetched.map((c) => c.key));
     this.adapter = lookups.some((l) => typeof l === "string")
       ? new Map(fetched.map((c, i) => [c.key, lookups[i]]))
@@ -165,7 +159,7 @@ export class WriteAdapter {
 
   async update(channels: channel.Params): Promise<boolean> {
     const lookups = channel.lookups(channels);
-    const fetched = await lookUp(this.retrieveChannels, lookups);
+    const fetched = await this.retrieveChannels(lookups);
     const results = distinct(fetched);
     const newKeys = results.map((c) => c.key);
     this.byLookup = new Map(fetched.map((c, i) => [lookups[i], c]));
@@ -270,6 +264,7 @@ export class WriteAdapter {
 
     if (columnsOrData instanceof Frame || columnsOrData instanceof Map) {
       const fr = new Frame(columnsOrData);
+      if (fr.columns.every((col) => typeof col === "number")) return fr;
       const cols = await Promise.all(
         fr.columns.map(async (col) => {
           if (typeof col === "number") return col;

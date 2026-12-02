@@ -113,15 +113,15 @@ public:
     [[nodiscard]] std::pair<Channel, x::errors::Error>
     retrieve(Key key, const RetrieveOptions &options = {}) const;
 
-    /// @brief looks up the channel at the given path in the Core. A path with no '.'
-    /// is the channel of that name at the top level, and a path that holds only digits
-    /// is a key.
+    /// @brief looks up the channel at the given path in the Core. A path with no '.' is
+    /// the channel of that name at the top level, and a path that holds only digits is
+    /// a key.
     /// @param path the path of the channel. The path matches exactly.
     /// @param options the options of the retrieve.
     /// @returns the channel, and an error that matches NOT_FOUND when no channel is at
     /// the path, naming the paths of the channels of its name that the caller can see,
     /// auth::ERR_ACCESS_DENIED when the caller cannot retrieve the channel, or
-    /// VALIDATION when options set a limit, a cursor, or a search term.
+    /// VALIDATION when options set a search term, an order, a cursor, or a limit.
     [[nodiscard]] std::pair<Channel, x::errors::Error>
     retrieve(const std::string &path, const RetrieveOptions &options = {}) const;
 

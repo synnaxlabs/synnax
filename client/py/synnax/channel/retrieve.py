@@ -75,21 +75,24 @@ class Retriever:
     @trace("debug")
     def look_up(self, channels: Params) -> list[Payload]:
         """Looks up the channel of each key and path of channels in the Core, in order,
-        a repeat included. The Core reads each string: one with no '.' is the channel
-        of that name at the top level, and one that holds only digits is a key.
+        a repeat included. The Core reads each string: one with no '.' is the channel of
+        that name at the top level, and one that holds only digits is a key.
 
-        :raises NotFoundError: If a lookup finds no channel. For a path, the error
-            names the paths of the channels of its name that the caller can see.
+        :raises NotFoundError: If a lookup finds no channel. For a path, the error names
+            the paths of the channels of its name that the caller can see.
+        :raises AccessDenied: If a lookup finds a channel that the caller cannot
+            retrieve.
         """
-        if len(lookups(channels)) == 0:
+        refs = lookups(channels)
+        if len(refs) == 0:
             return []
-        return self.filter(lookup_request(channels))
+        return self.filter(lookup_request(refs))
 
     @trace("debug")
     def look_up_found(self, channels: Params) -> dict[Lookup, Payload]:
         """Looks up each key and path of channels in the Core, as look_up does, and
-        returns the channel of each lookup that finds one, keyed by the lookup as
-        given. A lookup that finds no channel is left out.
+        returns the channel of each lookup that finds one, keyed by the lookup as given.
+        A lookup that finds no channel is left out.
         """
         refs = lookups(channels)
         try:

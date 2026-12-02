@@ -338,6 +338,17 @@ TEST(TestChannel, testRetrieveOneWhereMultipleFound) {
     );
 }
 
+/// @brief it should return the Core's error for a lookup of a path with a limit.
+TEST(TestChannel, testRetrievePathRejectsLimit) {
+    const auto client = new_test_client();
+    const auto [_, err] = client.channels.retrieve(
+        "channel",
+        RetrieveOptions{.limit = 1}
+    );
+    ASSERT_MATCHES(err, x::errors::VALIDATION);
+    ASSERT_NE(err.data().find("a strict retrieve takes no limit"), std::string::npos);
+}
+
 /// @brief it should reject a limit or a cursor on a retrieve of one channel.
 TEST(TestChannel, testRetrieveRejectsPage) {
     const auto client = new_test_client();
@@ -345,7 +356,6 @@ TEST(TestChannel, testRetrieveRejectsPage) {
          {RetrieveOptions{.limit = 1}, RetrieveOptions{.after = Cursor{}}})
         for (const auto &err:
              {client.channels.retrieve(Key(1), options).second,
-              client.channels.retrieve("channel", options).second,
               client.channels.retrieve({.name = "channel"}, x::filter::one, options)
                   .second}) {
             ASSERT_MATCHES(err, x::errors::VALIDATION);

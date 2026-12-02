@@ -31,21 +31,24 @@ import (
 // while a commit is in flight: each segment reads the folder that holds its name, and
 // the filter checks the folder and the name of each channel that it decodes.
 func MatchPaths(paths ...string) Filter {
-	var keys []Key
-	paths = slices.DeleteFunc(slices.Clone(paths), func(p string) bool {
-		key, ok := pathKey(p)
-		if ok {
+	var (
+		keys  []Key
+		named []string
+	)
+	for _, p := range paths {
+		if key, ok := pathKey(p); ok {
 			keys = append(keys, key)
+		} else {
+			named = append(named, p)
 		}
-		return ok
-	})
+	}
 	return func(r Retrieve) gorp.Filter[Key, Channel] {
 		byPath := r.indexes.sibling.FilterFunc(func(ctx gorp.Context) (
 			[]group.Sibling,
 			error,
 		) {
-			siblings := make([]group.Sibling, 0, len(paths))
-			for _, p := range paths {
+			siblings := make([]group.Sibling, 0, len(named))
+			for _, p := range named {
 				s, found, err := r.siblingAt(
 					ctx,
 					ctx.Snapshot,
@@ -66,7 +69,7 @@ func MatchPaths(paths ...string) Filter {
 		byKey := gorp.MatchKeysFunc[Key, Channel](func(gorp.Context) ([]Key, error) {
 			return keys, nil
 		})
-		if len(paths) == 0 {
+		if len(named) == 0 {
 			return byKey
 		}
 		return gorp.Or(byKey, byPath)
