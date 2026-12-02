@@ -375,7 +375,7 @@ private:
         }
         this->pending.reset();
         this->sent_at = now;
-        const auto out = this->take(std::move(status));
+        auto out = this->take(std::move(status));
         lock.unlock();
         this->ctx->set_status(out);
     }
