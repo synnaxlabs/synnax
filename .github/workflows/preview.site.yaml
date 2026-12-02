@@ -7,9 +7,10 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Deploys a Vercel preview of a site for a pull request with its preview label. Vercel
-# builds the source with the project's preview environment, so a preview runs the same
-# build command as production.
+# Deploys a Vercel preview of a site for a pull request with its preview label. A site
+# with a `site` input builds here and uploads the build, so Vercel bills no build
+# minutes. Any other site uploads its source, and Vercel builds it with the project's
+# preview environment.
 
 name: Preview - Site
 
@@ -28,7 +29,15 @@ on:
         description: The name of the site in the pull request comment
         required: true
         type: string
+      site:
+        description:
+          The directory under site/ to build here, or empty for Vercel to build
+        required: false
+        type: string
+        default: ""
     secrets:
+      TURBO_TOKEN:
+        required: false
       VERCEL_TOKEN:
         required: false
 
@@ -52,30 +61,50 @@ jobs:
         github.event.action == 'labeled' && github.event.label.name != inputs.label &&
         format('-{0}', github.run_id) || '' }}
       cancel-in-progress: true
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
+      - name: Set up pnpm and Node.js
+        if: inputs.site != ''
+        uses: ./.github/actions/setup-pnpm
+
+      # The Astro Vercel adapter writes the deployment to .vercel/output.
+      - name: Build
+        if: inputs.site != ''
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SITE: ${{ inputs.site }}
+          TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+          TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+        run: |
+          pnpm "build:$SITE"
+          test -f "site/$SITE/.vercel/output/config.json"
+
       # The CLI joins the project's root directory to --cwd, so it uploads the
-      # repository root. It runs outside the repository: npm rejects the repository's
-      # devEngines.
+      # repository root, or the site's .vercel/output with --prebuilt. It runs outside
+      # the repository: npm rejects the repository's devEngines.
       - name: Deploy the preview
         id: deploy
         working-directory: ${{ runner.temp }}
         env:
+          SITE: ${{ inputs.site }}
           VERCEL_ORG_ID: team_Ct3QPGNmHHaqBqa5BBIAv2x9
           VERCEL_PROJECT_ID: ${{ inputs.project }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           [ -n "$VERCEL_TOKEN" ] || { echo "::error::VERCEL_TOKEN is not set"; exit 1; }
           set -o pipefail
+          prebuilt=()
+          [ -z "$SITE" ] || prebuilt=(--prebuilt)
           log=$(mktemp)
           deployment=$(mktemp)
           for attempt in 1 2 3; do
             if npx --yes vercel@63.1.2 deploy --cwd "$GITHUB_WORKSPACE" \
-              --archive=tgz --format=json 2>&1 > "$deployment" | tee "$log" >&2; then
+              "${prebuilt[@]}" --archive=tgz --format=json \
+              2>&1 > "$deployment" | tee "$log" >&2; then
               url=$(jq -er '.deployment.url // .url' "$deployment")
               echo "url=$url" >> "$GITHUB_OUTPUT"
               exit 0
