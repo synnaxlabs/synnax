@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
@@ -1042,6 +1043,62 @@ var _ = Describe("Mirror records", func() {
 		})).To(MatchError(
 			"[bind] - a write changed mirror records and no record they mirror",
 		))
+	})
+
+	Describe("Beside a checked change", func() {
+		var ch channel.Channel
+		BeforeEach(func(ctx SpecContext) {
+			ch = channel.Channel{
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Float32T,
+				Virtual:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Channel.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+		})
+		deleteKeepingTombstone := func(ctx context.Context, tx gorp.Tx) error {
+			if err := gorp.NewCreate[channel.Key, channel.Tombstone]().
+				Entry(&channel.Tombstone{Key: ch.Key(), Name: ch.Name}).
+				Exec(ctx, tx); err != nil {
+				return err
+			}
+			return svc.Channel.NewWriter(tx).Delete(ctx, ch.Key(), false)
+		}
+		stored := func(ctx SpecContext) (channelStored, tombstoneStored bool) {
+			GinkgoHelper()
+			channelStored = MustSucceed(
+				gorp.NewRetrieve[channel.Key, channel.Channel]().
+					Where(gorp.MatchKeys[channel.Key, channel.Channel](ch.Key())).
+					Exists(ctx, db),
+			)
+			tombstoneStored = MustSucceed(
+				gorp.NewRetrieve[channel.Key, channel.Tombstone]().
+					Where(gorp.MatchKeys[channel.Key, channel.Tombstone](ch.Key())).
+					Exists(ctx, db),
+			)
+			return channelStored, tombstoneStored
+		}
+
+		It("Should need nothing for the mirror when the subject may make the change",
+			func(ctx SpecContext) {
+				u := newUser(ctx)
+				grant(ctx, u, access.ActionDelete, ch.ResourceID())
+				Expect(write(ctx, u, deleteKeepingTombstone)).To(Succeed())
+				channelStored, tombstoneStored := stored(ctx)
+				Expect(channelStored).To(BeFalse())
+				Expect(tombstoneStored).To(BeTrue())
+			},
+		)
+
+		It("Should still check the change beside the mirror", func(ctx SpecContext) {
+			u := newUser(ctx)
+			Expect(write(ctx, u, deleteKeepingTombstone)).
+				To(denied(u, access.ActionDelete, ch.ResourceID()))
+			channelStored, tombstoneStored := stored(ctx)
+			Expect(channelStored).To(BeTrue())
+			Expect(tombstoneStored).To(BeFalse())
+		})
 	})
 })
 
