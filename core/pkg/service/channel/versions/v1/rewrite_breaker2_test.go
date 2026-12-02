@@ -43,12 +43,12 @@ var _ = Describe("Folder rewrite breaker", func() {
 		for i, old := range olds {
 			key := v1.Key(i + 1)
 			byKey[key] = v1.TextChannel{Name: old + "_2", DataType: telem.Float64T}
-			Expect(resource.StageRename(
+			Expect(v1.StageRename(
 				ctx,
 				db,
 				resource.ID{Type: resource.TypeChannel, Key: key.String()},
 				old,
-				resource.ReasonClash,
+				v1.ReasonClash,
 			)).To(Succeed())
 		}
 		renames := MustSucceed(v1.TextRename(db, byKey))
@@ -247,7 +247,7 @@ var _ = Describe("Folder rewrite breaker", func() {
 				folder(second, "plant", &first),
 				folder(third, "rig", &second),
 			)).To(Equal("return pt_2 * 2"))
-			Expect(resource.StagedTextSites(db)).To(BeEmpty())
+			Expect(v1.StagedTextSites(db)).To(BeEmpty())
 		})
 
 		It("Should write the new name through nested readable folders",
@@ -258,7 +258,7 @@ var _ = Describe("Folder rewrite breaker", func() {
 					folder(first, "plant", nil),
 					folder(second, "rig", &first),
 				)).To(Equal("return pt_2 * 2"))
-				Expect(resource.StagedTextSites(db)).To(BeEmpty())
+				Expect(v1.StagedTextSites(db)).To(BeEmpty())
 			})
 
 		It("Should write the new name of the channel that v0.62 bound when a "+
@@ -270,14 +270,14 @@ var _ = Describe("Folder rewrite breaker", func() {
 				[]v1.Channel{channel(1, "pt", nil), builtin, channel(3, "pt", &first)},
 				folder(first, "Stand A", nil),
 			)).To(Equal("return pt_2 * 2"))
-			Expect(resource.StagedTextSites(db)).To(BeEmpty())
+			Expect(v1.StagedTextSites(db)).To(BeEmpty())
 		})
 
 		It("Should write the new name through a folder that the name pass made "+
 			"readable", func(ctx SpecContext) {
 			Expect(run(ctx, first, folder(first, "plant.a", nil))).
 				To(Equal("return pt_2 * 2"))
-			Expect(resource.StagedTextSites(db)).To(BeEmpty())
+			Expect(v1.StagedTextSites(db)).To(BeEmpty())
 		})
 	})
 })
