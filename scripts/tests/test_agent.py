@@ -815,6 +815,7 @@ class TestAppToken:
         monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
         monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
         monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+        monkeypatch.setenv("GITHUB_ACTIONS", "true")
         agent = tmp_path / "gh-agent"
         agent.write_text(
             "#!/bin/sh\n"
@@ -831,4 +832,5 @@ class TestAppToken:
         argv += ["--output", "report", "--app", "c", "--app-key-fd", str(read_end)]
         assert main([*argv, *flags]) == 0
         git_auth = "password=ghs_1" if pushes else ""
-        assert capsys.readouterr().out == f"gh=ghs_1 git={git_auth}\n"
+        out = capsys.readouterr().out
+        assert out == f"::add-mask::ghs_1\ngh=ghs_1 git={git_auth}\n"
