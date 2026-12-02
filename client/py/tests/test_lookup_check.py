@@ -19,7 +19,7 @@ KEY_TEXTS = [("{}", True), ("00{}", False)]
 
 @pytest.mark.framer
 class TestLookupCheck:
-    """Checks that a lookup through the client gives main's answer."""
+    """Checks how reads and streamers key the frames of channels named by key text."""
 
     @pytest.mark.parametrize(("text", "by_key"), KEY_TEXTS)
     def test_read_key_text_label(
