@@ -10,8 +10,8 @@ rules. Nobody watches this session, so do not ask questions.
 2. Fix only what you can prove. A finding you are not sure of goes in the report, not in
    a PR.
 3. Each PR holds one idea and branches from `main`, or stacks on an open PR the change
-   needs (root `AGENTS.md`, Rule 3). Aim for under 200 changed lines. There is no limit
-   on the number of PRs.
+   needs (root `AGENTS.md`, "PR shape"). Aim for under 200 changed lines. There is no
+   limit on the number of PRs.
 4. Keep each change mechanical. Change behavior only to remove the fault the theme
    names, such as a race. Never change stored shapes or wire formats, never bump
    versions, and never hand-edit generated code.

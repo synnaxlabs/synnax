@@ -108,9 +108,9 @@ together.
 ## Rule 4: Criteria come from written law — load, don't restate
 
 Assemble the criteria in force for the touched areas and treat every rule in them as a
-review criterion. A rule is a default unless root `AGENTS.md` lists it as hard: a break
-with a deviation record in the plan or PR description is not a finding, and a break with
-no record is:
+review criterion. A rule is a SHOULD unless root `AGENTS.md` marks it MUST: a break with
+its case written in the plan or PR description is not a finding, and a break with no
+written case is:
 
 - Root `AGENTS.md` (naming, namespace-context, comments, architectural principles, git
   rules) and the component `AGENTS.md`s for every touched directory.
@@ -169,7 +169,7 @@ Every finding carries exactly one tier, stated up front:
 
 1. **Blocking** — must fix before merge. Correctness bugs; a broken hard rule (root
    `AGENTS.md`); deleted or trimmed tests, backwards-compat re-export aliases,
-   visibility loosening, or type erasure with no deviation record; missing tests for new
+   visibility loosening, or type erasure with no written case; missing tests for new
    behavior.
 2. **Should-fix** — a real defect that can defer. Say explicitly that it is deferrable
    and suggest a Linear follow-up over expanding the PR, matching house practice.
