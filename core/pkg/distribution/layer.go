@@ -97,7 +97,7 @@ type Layer struct {
 // configuration is invalid, or any services fail to open, OpenLayer returns a nil layer
 // and an error.
 //
-// OpenLayer starts no goroutines, but the control service subscribes to storage. If
+// OpenLayer starts no goroutines, but the control service subscribes to the framer. If
 // the returned error is nil, the Layer must be closed by calling Close after use. None
 // of the services in the Layer should be used after Close is called. It is the
 // caller's responsibility to ensure that the Layer is not accessed after it is closed.

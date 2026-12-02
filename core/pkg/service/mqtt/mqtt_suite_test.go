@@ -58,15 +58,16 @@ import (
 )
 
 var (
-	db         *gorp.DB
-	rackSvc    *rack.Service
-	deviceSvc  *device.Service
-	channelSvc *channel.Service
-	framerSvc  *framer.Service
-	statusSvc  *status.Service
-	taskSvc    *task.Service
-	icdSvc     *icd.Service
-	mqttSvc    *mqtt.Service
+	db             *gorp.DB
+	rackSvc        *rack.Service
+	deviceSvc      *device.Service
+	channelSvc     *channel.Service
+	framerSvc      *framer.Service
+	statusSvc      *status.Service
+	taskSvc        *task.Service
+	icdSvc         *icd.Service
+	enumerationSvc *enumeration.Service
+	mqttSvc        *mqtt.Service
 	// host is the key of the Core that the services run on.
 	host node.Key
 	// limited makes channelSvc refuse each external channel that it retrieves, as past
@@ -137,13 +138,14 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Channel:      channelSvc,
 		ChannelGraph: channelGraph,
 	}))
+	enumerationSvc = MustOpen(enumeration.OpenService(
+		ctx,
+		enumeration.ServiceConfig{DB: db},
+	))
 	icdSvc = MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
-		DB:   db,
-		ImEx: imex.NewService(),
-		Enumeration: MustOpen(enumeration.OpenService(
-			ctx,
-			enumeration.ServiceConfig{DB: db},
-		)),
+		DB:          db,
+		ImEx:        imex.NewService(),
+		Enumeration: enumerationSvc,
 	}))
 	secrets := secrettestutil.OpenService(
 		ctx,
@@ -151,11 +153,12 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		secret.ServiceConfig{EncryptionKey: secret.NewEncryptionKey()},
 	)
 	mqttSvc = MustOpen(mqtt.OpenService(ctx, mqtt.ServiceConfig{
-		DB:      db,
-		Channel: channelSvc,
-		ICD:     icdSvc,
-		Status:  statusSvc,
-		Secret:  secrets,
+		DB:          db,
+		Channel:     channelSvc,
+		ICD:         icdSvc,
+		Enumeration: enumerationSvc,
+		Status:      statusSvc,
+		Secret:      secrets,
 		Certificate: MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
 			DB:      db,
 			Secret:  secrets,

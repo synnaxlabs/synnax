@@ -19,48 +19,6 @@
 
 namespace x::payload {
 
-inline FloatEntry FloatEntry::parse(x::json::Parser parser) {
-    return FloatEntry{
-        .label = parser.field<std::string>("label"),
-        .value = parser.field<Float>("value"),
-    };
-}
-
-inline x::json::json FloatEntry::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["label"] = this->label;
-    j["value"] = this->value;
-    return j;
-}
-
-inline IntegerEntry IntegerEntry::parse(x::json::Parser parser) {
-    return IntegerEntry{
-        .label = parser.field<std::string>("label"),
-        .value = parser.field<Integer>("value"),
-    };
-}
-
-inline x::json::json IntegerEntry::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["label"] = this->label;
-    j["value"] = this->value;
-    return j;
-}
-
-inline UnsignedEntry UnsignedEntry::parse(x::json::Parser parser) {
-    return UnsignedEntry{
-        .label = parser.field<std::string>("label"),
-        .value = parser.field<Unsigned>("value"),
-    };
-}
-
-inline x::json::json UnsignedEntry::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["label"] = this->label;
-    j["value"] = this->value;
-    return j;
-}
-
 inline StringEntry StringEntry::parse(x::json::Parser parser) {
     return StringEntry{
         .label = parser.field<std::string>("label"),
@@ -69,20 +27,6 @@ inline StringEntry StringEntry::parse(x::json::Parser parser) {
 }
 
 inline x::json::json StringEntry::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["label"] = this->label;
-    j["value"] = this->value;
-    return j;
-}
-
-inline BooleanEntry BooleanEntry::parse(x::json::Parser parser) {
-    return BooleanEntry{
-        .label = parser.field<std::string>("label"),
-        .value = parser.field<bool>("value"),
-    };
-}
-
-inline x::json::json BooleanEntry::to_json() const {
     x::json::json j = x::json::json::object();
     j["label"] = this->label;
     j["value"] = this->value;

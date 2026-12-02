@@ -239,6 +239,7 @@ var _ = Describe("Resolver", func() {
 				db,
 				writes,
 				map[icd.Key]icd.ICD{given.Key: given},
+				nil,
 			)
 		}
 
@@ -281,6 +282,7 @@ var _ = Describe("Resolver", func() {
 					db,
 					[]write.Write{writeAt(0, valves.Key, wm)},
 					map[icd.Key]icd.ICD{valves.Key: valves},
+					nil,
 				)
 			}
 
@@ -342,7 +344,7 @@ var _ = Describe("Resolver", func() {
 				)
 				Expect(resolver.Check(ctx, db, []write.Write{w}, map[icd.Key]icd.ICD{
 					ic.Key: ic,
-				})).To(matcher)
+				}, nil)).To(matcher)
 			},
 			Entry(
 				"its own data type",
@@ -609,12 +611,49 @@ var _ = Describe("Resolver", func() {
 					db,
 					[]write.Write{writeAt(0, valves.Key, wm)},
 					map[icd.Key]icd.ICD{valves.Key: valves},
+					nil,
 				)
 			}
 			Expect(checkFixed(1)).To(Succeed())
 			Expect(checkFixed(5)).To(MatchError(
 				"targets.0.message.bindings.1.value: field pos: no word has the value " +
 					"5: validation error",
+			))
+		})
+
+		It("Should take the enumerations that a write has yet to create", func(
+			ctx SpecContext,
+		) {
+			pending := enumeration.Enumeration{
+				Key:  uuid.New(),
+				Name: "Valve",
+				Entries: []enumeration.Entry{
+					{Key: "closed", Value: 0, Name: "Closed"},
+					{Key: "open", Value: 1, Name: "Open"},
+				},
+			}
+			pos := worded(pending.Key)
+			m := jsonMessage("Valve", pos)
+			valves := icd.ICD{
+				Key:      uuid.New(),
+				Name:     "Valves",
+				Messages: []icd.Message{m},
+			}
+			checkWith := func(enumerations []enumeration.Enumeration) error {
+				return resolver.Check(
+					ctx,
+					db,
+					[]write.Write{writeAt(0, valves.Key, writeOf(m, bind(pos)))},
+					map[icd.Key]icd.ICD{valves.Key: valves},
+					enumerations,
+				)
+			}
+			Expect(checkWith([]enumeration.Enumeration{pending})).To(Succeed())
+			Expect(checkWith(nil)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError("targets.0.message: message Valve: field pos: states: "+
+					"enumeration "+pending.Key.String()+" does not exist: "+
+					"validation error"),
 			))
 		})
 
@@ -671,6 +710,7 @@ var _ = Describe("Resolver", func() {
 					},
 					[]channel.Key{modeKey},
 					nil,
+					nil,
 				))
 				payloads := MustSucceed(
 					c.Payloads(writeOf(setpoint, bind(temp)), stored.Key, "target"),
@@ -694,6 +734,7 @@ var _ = Describe("Resolver", func() {
 				[]write.Write{writeAt(0, given.Key, wm)},
 				nil,
 				map[icd.Key]icd.ICD{given.Key: given},
+				nil,
 			))
 			payloads := MustSucceed(c.Payloads(wm, given.Key, "target"))
 			Expect(payloads.Channels()).To(Equal(channel.Keys{valueKey}))
@@ -704,7 +745,12 @@ var _ = Describe("Resolver", func() {
 		) {
 			missing := uuid.New()
 			c := MustSucceed(resolver.NewChecker(
-				ctx, db, []write.Write{writeAt(0, missing, writeOf(tagged))}, nil, nil,
+				ctx,
+				db,
+				[]write.Write{writeAt(0, missing, writeOf(tagged))},
+				nil,
+				nil,
+				nil,
 			))
 			Expect(
 				c.Payloads(writeOf(tagged), missing, "target"),

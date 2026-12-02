@@ -10,12 +10,9 @@
 from x.payload.float import Float
 from x.payload.integer import Integer, Unsigned
 from x.payload.types_gen import (
-    BooleanEntry,
     BooleanScalar,
     EnumEntry,
-    FloatEntry,
     GeneratorType,
-    IntegerEntry,
     JSONType,
     Kind,
     NullScalar,
@@ -25,18 +22,14 @@ from x.payload.types_gen import (
     StringEntry,
     StringScalar,
     TimeFormat,
-    UnsignedEntry,
 )
 
 __all__ = [
-    "BooleanEntry",
     "BooleanScalar",
     "EnumEntry",
     "Float",
-    "FloatEntry",
     "GeneratorType",
     "Integer",
-    "IntegerEntry",
     "JSONType",
     "Kind",
     "NullScalar",
@@ -47,5 +40,4 @@ __all__ = [
     "StringScalar",
     "TimeFormat",
     "Unsigned",
-    "UnsignedEntry",
 ]

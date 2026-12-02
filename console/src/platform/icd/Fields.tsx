@@ -230,8 +230,8 @@ const withBinaryKind = (field: icd.BinaryField, kind: NumberKind): icd.BinaryFie
 
 /**
  * Only a number field scales, so a field that stops being one drops its scaling. A
- * number field that becomes another number kind keeps each mapping and the default
- * that the new kind holds exactly. A number or boolean field keeps its enumeration.
+ * number field that becomes another number kind keeps the default that the new kind
+ * holds exactly. A number or boolean field keeps its enumeration.
  */
 const withJSONType = (field: icd.JSONField, type: JSONType): icd.JSONField => {
   const { key, name, pointer, units } = field;
@@ -257,7 +257,7 @@ const withJSONType = (field: icd.JSONField, type: JSONType): icd.JSONField => {
       states,
     };
   }
-  if (type === "boolean") return { ...base, type, enumValues: [], states };
+  if (type === "boolean") return { ...base, type, states };
   if (type === "string") return { ...base, type, enumValues: [] };
   return { ...base, type };
 };
@@ -370,7 +370,6 @@ const createJSON = (name: string, pointer: string): icd.JSONField => ({
   units: "",
   type: "float",
   pointer,
-  enumValues: [],
 });
 
 const createBase = (name: string) => ({

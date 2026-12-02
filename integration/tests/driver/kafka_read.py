@@ -17,16 +17,16 @@ from tests.driver.task import (
     collect_samples,
     create_channel,
     create_index,
+    create_states,
     is_running,
     status_text,
 )
-from x import payload
 from x.telem import to_int
 
 
 class KafkaReadJSON(KafkaReadTaskCase):
-    """Reads numbers and an enum label from the JSON value of each record, with the
-    timestamp of the record."""
+    """Reads numbers and a word from the JSON value of each record, with the timestamp
+    of the record."""
 
     task_name = "Kafka Read JSON"
 
@@ -67,14 +67,9 @@ class KafkaReadJSON(KafkaReadTaskCase):
                         sy.icd.UnsignedJSONField(
                             name="state",
                             pointer="/state",
-                            enum_values=[
-                                payload.UnsignedEntry(
-                                    label="idle", value=payload.Unsigned(0)
-                                ),
-                                payload.UnsignedEntry(
-                                    label="running", value=payload.Unsigned(1)
-                                ),
-                            ],
+                            states=create_states(
+                                client, "Kafka Sensor State", ["idle", "running"]
+                            ),
                         ),
                         running,
                     ),

@@ -113,7 +113,7 @@ func messageEntry(ctx context.Context, entry map[string]any) map[string]any {
 		keys[specKey] = key
 		f := map[string]any{"key": key, "scale": 1}
 		for _, option := range []string{
-			"type", "name", "pointer", "enum_values", "time_format",
+			"type", "name", "pointer", "states", "time_format",
 		} {
 			if v, ok := spec[option]; ok {
 				f[option] = v
@@ -232,15 +232,12 @@ var _ = Describe("Read task", func() {
 				To(MatchSeriesData(telem.NewSeriesV(1.5, 2.5)))
 		})
 
-		It("Should take a bare scalar and a bare enum label as the whole payload",
+		It("Should take a bare scalar and a bare word as the whole payload",
 			func(ctx SpecContext) {
 				_, number := createIndexed(ctx, telem.Float32T)
 				_, state := createIndexed(ctx, telem.Uint8T)
 				label := field("state", state[0], "")
-				label["enum_values"] = []any{
-					map[string]any{"label": "ON", "value": 1},
-					map[string]any{"label": "OFF", "value": 0},
-				}
+				label["states"] = createStates(ctx, word{"ON", 1}, word{"OFF", 0})
 				start(ctx, readConfig(
 					ctx, dev,
 					plainEntry("sensors/level", field("level", number[0], "")),
@@ -860,13 +857,11 @@ var _ = Describe("Read task", func() {
 							"does not exist"
 				},
 			),
-			Entry("an enum value that does not fit the channel",
+			Entry("an entry value that does not fit the channel",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
 					_, data := createIndexed(ctx, telem.Int8T)
 					f := field("v", data[0], "")
-					f["enum_values"] = []any{
-						map[string]any{"label": "BIG", "value": 200},
-					}
+					f["states"] = createStates(ctx, word{"BIG", 200})
 					return readConfig(ctx, dev, plainEntry("plant/x", f)),
 						`field v: enum label "BIG": 200 is out of range for int8`
 				},

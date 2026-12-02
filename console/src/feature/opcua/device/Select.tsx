@@ -9,20 +9,34 @@
 
 import { NETWORK } from "@/feature/opcua/device/network";
 import { MAKE } from "@/feature/opcua/device/types";
-import { useConnectModal } from "@/feature/opcua/device/useConnectModal";
+import { useConnectModal as useLegacyConnectModal } from "@/feature/opcua/device/useConnectModal";
+import { Server } from "@/feature/opcua/server";
+import { FLAGS } from "@/flags";
 import { Device as PlatformDevice } from "@/platform/device";
 
 const EMPTY_CONTENT = "No OPC UA servers connected";
+
+const SOURCE = FLAGS.typedOPCUAServers ? Server.TYPED_SOURCE : undefined;
+const useConnectModal = FLAGS.typedOPCUAServers
+  ? Server.useConnectModal
+  : useLegacyConnectModal;
 
 const useConnect = (): PlatformDevice.SelectConnect => {
   const openConnect = useConnectModal();
   return { title: NETWORK.title, open: () => openConnect() };
 };
 
+// The task body still reads the generic device table, so its empty state connects a
+// legacy device until the body moves to the typed server.
+const useLegacyConnect = (): PlatformDevice.SelectConnect => {
+  const openConnect = useLegacyConnectModal();
+  return { title: NETWORK.title, open: () => openConnect() };
+};
+
 export const useNoneSelected = (): PlatformDevice.NoneSelectedParams => ({
   make: MAKE,
   emptyContent: EMPTY_CONTENT,
-  connect: useConnect(),
+  connect: useLegacyConnect(),
 });
 
 export const Select = () => {
@@ -30,6 +44,7 @@ export const Select = () => {
   const connect = useConnect();
   return (
     <PlatformDevice.Select
+      source={SOURCE}
       onConfigure={(deviceKey) => void openConnect({ deviceKey })}
       emptyContent={EMPTY_CONTENT}
       label="OPC UA server"

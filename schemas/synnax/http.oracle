@@ -44,10 +44,7 @@ ReadField struct {
         """
     }
     channel     channel.Key = 0 {
-        @doc value     "is the Synnax channel the extracted value is written to."
-        @ref direction write
-        @ref kind      use
-        @ref on_delete restrict
+        @doc value "is the Synnax channel the extracted value is written to."
     }
     pointer     string = "" {
         @doc value   "is the JSON Pointer to the value within the response body."
@@ -170,10 +167,7 @@ ChannelField struct {
         @doc value "is the JSON type the channel value is serialized as."
     }
     channel     channel.Key = 0 {
-        @doc value     "is the Synnax command channel that triggers the request."
-        @ref direction read
-        @ref kind      use
-        @ref on_delete restrict
+        @doc value "is the Synnax command channel that triggers the request."
     }
     name        string = "" {
         @doc value "is the human-readable name of the command channel."

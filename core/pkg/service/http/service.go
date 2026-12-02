@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/http/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/http/versions/legacy"
@@ -48,6 +49,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	ICD *icd.Service
+	// Enumeration holds the enumerations that a config from before ICDs gets for its
+	// enum values.
+	//
+	// [REQUIRED]
+	Enumeration *enumeration.Service
 	// Status stores the status of each server.
 	//
 	// [REQUIRED]
@@ -70,6 +76,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.ICD = override.Nil(c.ICD, other.ICD)
+	c.Enumeration = override.Nil(c.Enumeration, other.Enumeration)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Secret = override.Nil(c.Secret, other.Secret)
 	c.Signals = override.Nil(c.Signals, other.Signals)
@@ -83,6 +90,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("db", c.DB)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("icd", c.ICD)
+	v.NotNil("enumeration", c.Enumeration)
 	v.NotNil("status", c.Status)
 	v.NotNil("secret", c.Secret)
 	return v.Error()
@@ -115,15 +123,17 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	channels := icd.ReadChannels(cfg.Channel)
 	s = &Service{cfg: cfg, resolver: readResolver{
-		icds:     cfg.ICD,
-		channels: channels,
-		reads:    read.NewResolver(cfg.ICD, channels),
-		ins:      cfg.Instrumentation,
+		icds:         cfg.ICD,
+		enumerations: cfg.Enumeration,
+		channels:     channels,
+		reads:        read.NewResolver(cfg.ICD, channels),
+		ins:          cfg.Instrumentation,
 	}, writes: writeResolver{
-		icds:     cfg.ICD,
-		channels: channels,
-		writes:   write.NewResolver(cfg.ICD, channels),
-		ins:      cfg.Instrumentation,
+		icds:         cfg.ICD,
+		enumerations: cfg.Enumeration,
+		channels:     channels,
+		writes:       write.NewResolver(cfg.ICD, channels),
+		ins:          cfg.Instrumentation,
 	}}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()

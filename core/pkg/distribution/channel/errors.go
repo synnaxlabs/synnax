@@ -14,7 +14,9 @@ import "fmt"
 // Error is an error of one channel. It carries the key of the channel, never its name,
 // so a caller that holds channel records can name it.
 type Error struct {
+	// Err is the error of the channel.
 	Err error
+	// Key is the key of the channel.
 	Key Key
 }
 

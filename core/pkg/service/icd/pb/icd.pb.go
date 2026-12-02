@@ -1772,14 +1772,12 @@ func (*UUIDDefaultRandomPayload) Descriptor() ([]byte, []int) {
 
 type JSONFieldFloatPayload struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// enum_values maps text labels in the document to values.
-	EnumValues []*pb.FloatEntry `protobuf:"bytes,1,rep,name=enum_values,json=enumValues,proto3" json:"enum_values,omitempty"`
-	// states links the field to an enumeration, in place of enum_values.
-	States *States `protobuf:"bytes,2,opt,name=states,proto3,oneof" json:"states,omitempty"`
+	// states links the field to an enumeration.
+	States *States `protobuf:"bytes,1,opt,name=states,proto3,oneof" json:"states,omitempty"`
 	// default is the raw value, before scale and offset, when a read finds none or no
 	// channel is bound. On a field with words, it is an entry value, which takes no scale
 	// or offset.
-	Default       *float64 `protobuf:"fixed64,3,opt,name=default,proto3,oneof" json:"default,omitempty"`
+	Default       *float64 `protobuf:"fixed64,2,opt,name=default,proto3,oneof" json:"default,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1814,13 +1812,6 @@ func (*JSONFieldFloatPayload) Descriptor() ([]byte, []int) {
 	return file_core_pkg_service_icd_pb_icd_proto_rawDescGZIP(), []int{25}
 }
 
-func (x *JSONFieldFloatPayload) GetEnumValues() []*pb.FloatEntry {
-	if x != nil {
-		return x.EnumValues
-	}
-	return nil
-}
-
 func (x *JSONFieldFloatPayload) GetStates() *States {
 	if x != nil {
 		return x.States
@@ -1837,14 +1828,12 @@ func (x *JSONFieldFloatPayload) GetDefault() float64 {
 
 type JSONFieldIntegerPayload struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// enum_values maps text labels in the document to values.
-	EnumValues []*pb.IntegerEntry `protobuf:"bytes,1,rep,name=enum_values,json=enumValues,proto3" json:"enum_values,omitempty"`
-	// states links the field to an enumeration, in place of enum_values.
-	States *States `protobuf:"bytes,2,opt,name=states,proto3,oneof" json:"states,omitempty"`
+	// states links the field to an enumeration.
+	States *States `protobuf:"bytes,1,opt,name=states,proto3,oneof" json:"states,omitempty"`
 	// default is the raw value, before scale and offset, when a read finds none or no
 	// channel is bound. On a field with words, it is an entry value, which takes no scale
 	// or offset.
-	Default       *int64 `protobuf:"varint,3,opt,name=default,proto3,oneof" json:"default,omitempty"`
+	Default       *int64 `protobuf:"varint,2,opt,name=default,proto3,oneof" json:"default,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1879,13 +1868,6 @@ func (*JSONFieldIntegerPayload) Descriptor() ([]byte, []int) {
 	return file_core_pkg_service_icd_pb_icd_proto_rawDescGZIP(), []int{26}
 }
 
-func (x *JSONFieldIntegerPayload) GetEnumValues() []*pb.IntegerEntry {
-	if x != nil {
-		return x.EnumValues
-	}
-	return nil
-}
-
 func (x *JSONFieldIntegerPayload) GetStates() *States {
 	if x != nil {
 		return x.States
@@ -1902,14 +1884,12 @@ func (x *JSONFieldIntegerPayload) GetDefault() int64 {
 
 type JSONFieldUnsignedPayload struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// enum_values maps text labels in the document to values.
-	EnumValues []*pb.UnsignedEntry `protobuf:"bytes,1,rep,name=enum_values,json=enumValues,proto3" json:"enum_values,omitempty"`
-	// states links the field to an enumeration, in place of enum_values.
-	States *States `protobuf:"bytes,2,opt,name=states,proto3,oneof" json:"states,omitempty"`
+	// states links the field to an enumeration.
+	States *States `protobuf:"bytes,1,opt,name=states,proto3,oneof" json:"states,omitempty"`
 	// default is the raw value, before scale and offset, when a read finds none or no
 	// channel is bound. On a field with words, it is an entry value, which takes no scale
 	// or offset.
-	Default       *uint64 `protobuf:"varint,3,opt,name=default,proto3,oneof" json:"default,omitempty"`
+	Default       *uint64 `protobuf:"varint,2,opt,name=default,proto3,oneof" json:"default,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1942,13 +1922,6 @@ func (x *JSONFieldUnsignedPayload) ProtoReflect() protoreflect.Message {
 // Deprecated: Use JSONFieldUnsignedPayload.ProtoReflect.Descriptor instead.
 func (*JSONFieldUnsignedPayload) Descriptor() ([]byte, []int) {
 	return file_core_pkg_service_icd_pb_icd_proto_rawDescGZIP(), []int{27}
-}
-
-func (x *JSONFieldUnsignedPayload) GetEnumValues() []*pb.UnsignedEntry {
-	if x != nil {
-		return x.EnumValues
-	}
-	return nil
 }
 
 func (x *JSONFieldUnsignedPayload) GetStates() *States {
@@ -2021,12 +1994,10 @@ func (x *JSONFieldStringPayload) GetDefault() string {
 
 type JSONFieldBooleanPayload struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// enum_values maps text labels in the document to values.
-	EnumValues []*pb.BooleanEntry `protobuf:"bytes,1,rep,name=enum_values,json=enumValues,proto3" json:"enum_values,omitempty"`
-	// states links the field to an enumeration, in place of enum_values.
-	States *States `protobuf:"bytes,2,opt,name=states,proto3,oneof" json:"states,omitempty"`
+	// states links the field to an enumeration.
+	States *States `protobuf:"bytes,1,opt,name=states,proto3,oneof" json:"states,omitempty"`
 	// default is the value when a read finds none or no channel is bound.
-	Default       *bool `protobuf:"varint,3,opt,name=default,proto3,oneof" json:"default,omitempty"`
+	Default       *bool `protobuf:"varint,2,opt,name=default,proto3,oneof" json:"default,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2059,13 +2030,6 @@ func (x *JSONFieldBooleanPayload) ProtoReflect() protoreflect.Message {
 // Deprecated: Use JSONFieldBooleanPayload.ProtoReflect.Descriptor instead.
 func (*JSONFieldBooleanPayload) Descriptor() ([]byte, []int) {
 	return file_core_pkg_service_icd_pb_icd_proto_rawDescGZIP(), []int{29}
-}
-
-func (x *JSONFieldBooleanPayload) GetEnumValues() []*pb.BooleanEntry {
-	if x != nil {
-		return x.EnumValues
-	}
-	return nil
 }
 
 func (x *JSONFieldBooleanPayload) GetStates() *States {
@@ -4321,28 +4285,22 @@ const file_core_pkg_service_icd_pb_icd_proto_rawDesc = "" +
 	"\x1aTimestampDefaultNowPayload\"2\n" +
 	"\x1aUUIDDefaultConstantPayload\x12\x14\n" +
 	"\x05value\x18\x01 \x01(\tR\x05value\"\x1a\n" +
-	"\x18UUIDDefaultRandomPayload\"\xbd\x01\n" +
-	"\x15JSONFieldFloatPayload\x129\n" +
-	"\venum_values\x18\x01 \x03(\v2\x18.x.payload.pb.FloatEntryR\n" +
-	"enumValues\x123\n" +
-	"\x06states\x18\x02 \x01(\v2\x16.service.icd.pb.StatesH\x00R\x06states\x88\x01\x01\x12\x1d\n" +
-	"\adefault\x18\x03 \x01(\x01H\x01R\adefault\x88\x01\x01B\t\n" +
+	"\x18UUIDDefaultRandomPayload\"\x82\x01\n" +
+	"\x15JSONFieldFloatPayload\x123\n" +
+	"\x06states\x18\x01 \x01(\v2\x16.service.icd.pb.StatesH\x00R\x06states\x88\x01\x01\x12\x1d\n" +
+	"\adefault\x18\x02 \x01(\x01H\x01R\adefault\x88\x01\x01B\t\n" +
 	"\a_statesB\n" +
 	"\n" +
-	"\b_default\"\xc1\x01\n" +
-	"\x17JSONFieldIntegerPayload\x12;\n" +
-	"\venum_values\x18\x01 \x03(\v2\x1a.x.payload.pb.IntegerEntryR\n" +
-	"enumValues\x123\n" +
-	"\x06states\x18\x02 \x01(\v2\x16.service.icd.pb.StatesH\x00R\x06states\x88\x01\x01\x12\x1d\n" +
-	"\adefault\x18\x03 \x01(\x03H\x01R\adefault\x88\x01\x01B\t\n" +
+	"\b_default\"\x84\x01\n" +
+	"\x17JSONFieldIntegerPayload\x123\n" +
+	"\x06states\x18\x01 \x01(\v2\x16.service.icd.pb.StatesH\x00R\x06states\x88\x01\x01\x12\x1d\n" +
+	"\adefault\x18\x02 \x01(\x03H\x01R\adefault\x88\x01\x01B\t\n" +
 	"\a_statesB\n" +
 	"\n" +
-	"\b_default\"\xc3\x01\n" +
-	"\x18JSONFieldUnsignedPayload\x12<\n" +
-	"\venum_values\x18\x01 \x03(\v2\x1b.x.payload.pb.UnsignedEntryR\n" +
-	"enumValues\x123\n" +
-	"\x06states\x18\x02 \x01(\v2\x16.service.icd.pb.StatesH\x00R\x06states\x88\x01\x01\x12\x1d\n" +
-	"\adefault\x18\x03 \x01(\x04H\x01R\adefault\x88\x01\x01B\t\n" +
+	"\b_default\"\x85\x01\n" +
+	"\x18JSONFieldUnsignedPayload\x123\n" +
+	"\x06states\x18\x01 \x01(\v2\x16.service.icd.pb.StatesH\x00R\x06states\x88\x01\x01\x12\x1d\n" +
+	"\adefault\x18\x02 \x01(\x04H\x01R\adefault\x88\x01\x01B\t\n" +
 	"\a_statesB\n" +
 	"\n" +
 	"\b_default\"\x7f\n" +
@@ -4351,12 +4309,10 @@ const file_core_pkg_service_icd_pb_icd_proto_rawDesc = "" +
 	"enumValues\x12\x1d\n" +
 	"\adefault\x18\x02 \x01(\tH\x00R\adefault\x88\x01\x01B\n" +
 	"\n" +
-	"\b_default\"\xc1\x01\n" +
-	"\x17JSONFieldBooleanPayload\x12;\n" +
-	"\venum_values\x18\x01 \x03(\v2\x1a.x.payload.pb.BooleanEntryR\n" +
-	"enumValues\x123\n" +
-	"\x06states\x18\x02 \x01(\v2\x16.service.icd.pb.StatesH\x00R\x06states\x88\x01\x01\x12\x1d\n" +
-	"\adefault\x18\x03 \x01(\bH\x01R\adefault\x88\x01\x01B\t\n" +
+	"\b_default\"\x84\x01\n" +
+	"\x17JSONFieldBooleanPayload\x123\n" +
+	"\x06states\x18\x01 \x01(\v2\x16.service.icd.pb.StatesH\x00R\x06states\x88\x01\x01\x12\x1d\n" +
+	"\adefault\x18\x02 \x01(\bH\x01R\adefault\x88\x01\x01B\t\n" +
 	"\a_statesB\n" +
 	"\n" +
 	"\b_default\"\xa3\x01\n" +
@@ -4584,12 +4540,8 @@ var file_core_pkg_service_icd_pb_icd_proto_goTypes = []any{
 	(*Payload)(nil),                         // 60: service.icd.pb.Payload
 	(*Framing)(nil),                         // 61: service.icd.pb.Framing
 	(*RawValue)(nil),                        // 62: service.icd.pb.RawValue
-	(*pb.FloatEntry)(nil),                   // 63: x.payload.pb.FloatEntry
-	(*pb.IntegerEntry)(nil),                 // 64: x.payload.pb.IntegerEntry
-	(*pb.UnsignedEntry)(nil),                // 65: x.payload.pb.UnsignedEntry
-	(*pb.StringEntry)(nil),                  // 66: x.payload.pb.StringEntry
-	(*pb.BooleanEntry)(nil),                 // 67: x.payload.pb.BooleanEntry
-	(pb.TimeFormat)(0),                      // 68: x.payload.pb.TimeFormat
+	(*pb.StringEntry)(nil),                  // 63: x.payload.pb.StringEntry
+	(pb.TimeFormat)(0),                      // 64: x.payload.pb.TimeFormat
 }
 var file_core_pkg_service_icd_pb_icd_proto_depIdxs = []int32{
 	60, // 0: service.icd.pb.Message.payload:type_name -> service.icd.pb.Payload
@@ -4606,71 +4558,67 @@ var file_core_pkg_service_icd_pb_icd_proto_depIdxs = []int32{
 	1,  // 11: service.icd.pb.BinaryBaseField.byte_order:type_name -> service.icd.pb.ByteOrder
 	15, // 12: service.icd.pb.States.words:type_name -> service.icd.pb.Word
 	62, // 13: service.icd.pb.IdentifierFieldPayload.value:type_name -> service.icd.pb.RawValue
-	63, // 14: service.icd.pb.JSONFieldFloatPayload.enum_values:type_name -> x.payload.pb.FloatEntry
-	16, // 15: service.icd.pb.JSONFieldFloatPayload.states:type_name -> service.icd.pb.States
-	64, // 16: service.icd.pb.JSONFieldIntegerPayload.enum_values:type_name -> x.payload.pb.IntegerEntry
-	16, // 17: service.icd.pb.JSONFieldIntegerPayload.states:type_name -> service.icd.pb.States
-	65, // 18: service.icd.pb.JSONFieldUnsignedPayload.enum_values:type_name -> x.payload.pb.UnsignedEntry
-	16, // 19: service.icd.pb.JSONFieldUnsignedPayload.states:type_name -> service.icd.pb.States
-	66, // 20: service.icd.pb.JSONFieldStringPayload.enum_values:type_name -> x.payload.pb.StringEntry
-	67, // 21: service.icd.pb.JSONFieldBooleanPayload.enum_values:type_name -> x.payload.pb.BooleanEntry
-	16, // 22: service.icd.pb.JSONFieldBooleanPayload.states:type_name -> service.icd.pb.States
-	68, // 23: service.icd.pb.JSONFieldTimestampPayload.time_format:type_name -> x.payload.pb.TimeFormat
-	56, // 24: service.icd.pb.JSONFieldTimestampPayload.default:type_name -> service.icd.pb.TimestampDefault
-	57, // 25: service.icd.pb.JSONFieldUuidPayload.default:type_name -> service.icd.pb.UUIDDefault
-	53, // 26: service.icd.pb.PayloadBinaryPayload.identifier:type_name -> service.icd.pb.Identifier
-	54, // 27: service.icd.pb.PayloadBinaryPayload.fields:type_name -> service.icd.pb.BinaryField
-	55, // 28: service.icd.pb.PayloadTextPayload.fields:type_name -> service.icd.pb.TextField
-	59, // 29: service.icd.pb.PayloadJsonPayload.match:type_name -> service.icd.pb.JSONMatch
-	58, // 30: service.icd.pb.PayloadJsonPayload.fields:type_name -> service.icd.pb.JSONField
-	2,  // 31: service.icd.pb.FramingSyncPayload.length_size:type_name -> service.icd.pb.LengthSize
-	1,  // 32: service.icd.pb.FramingSyncPayload.byte_order:type_name -> service.icd.pb.ByteOrder
-	8,  // 33: service.icd.pb.FramingSyncPayload.checksum:type_name -> service.icd.pb.Checksum
-	17, // 34: service.icd.pb.Identifier.can:type_name -> service.icd.pb.IdentifierCanPayload
-	18, // 35: service.icd.pb.Identifier.field:type_name -> service.icd.pb.IdentifierFieldPayload
-	14, // 36: service.icd.pb.BinaryField.binary_base_field:type_name -> service.icd.pb.BinaryBaseField
-	19, // 37: service.icd.pb.BinaryField.float:type_name -> service.icd.pb.BinaryFieldFloatPayload
-	20, // 38: service.icd.pb.BinaryField.integer:type_name -> service.icd.pb.BinaryFieldIntegerPayload
-	21, // 39: service.icd.pb.BinaryField.unsigned:type_name -> service.icd.pb.BinaryFieldUnsignedPayload
-	4,  // 40: service.icd.pb.TextField.text_base_field:type_name -> service.icd.pb.TextBaseField
-	22, // 41: service.icd.pb.TextField.delimited:type_name -> service.icd.pb.TextFieldDelimitedPayload
-	23, // 42: service.icd.pb.TextField.tagged:type_name -> service.icd.pb.TextFieldTaggedPayload
-	24, // 43: service.icd.pb.TimestampDefault.constant:type_name -> service.icd.pb.TimestampDefaultConstantPayload
-	25, // 44: service.icd.pb.TimestampDefault.now:type_name -> service.icd.pb.TimestampDefaultNowPayload
-	26, // 45: service.icd.pb.UUIDDefault.constant:type_name -> service.icd.pb.UUIDDefaultConstantPayload
-	27, // 46: service.icd.pb.UUIDDefault.random:type_name -> service.icd.pb.UUIDDefaultRandomPayload
-	5,  // 47: service.icd.pb.JSONField.json_base_field:type_name -> service.icd.pb.JSONBaseField
-	28, // 48: service.icd.pb.JSONField.float:type_name -> service.icd.pb.JSONFieldFloatPayload
-	29, // 49: service.icd.pb.JSONField.integer:type_name -> service.icd.pb.JSONFieldIntegerPayload
-	30, // 50: service.icd.pb.JSONField.unsigned:type_name -> service.icd.pb.JSONFieldUnsignedPayload
-	31, // 51: service.icd.pb.JSONField.string:type_name -> service.icd.pb.JSONFieldStringPayload
-	32, // 52: service.icd.pb.JSONField.boolean:type_name -> service.icd.pb.JSONFieldBooleanPayload
-	33, // 53: service.icd.pb.JSONField.timestamp:type_name -> service.icd.pb.JSONFieldTimestampPayload
-	34, // 54: service.icd.pb.JSONField.json:type_name -> service.icd.pb.JSONFieldJsonPayload
-	35, // 55: service.icd.pb.JSONField.uuid:type_name -> service.icd.pb.JSONFieldUuidPayload
-	36, // 56: service.icd.pb.JSONField.bytes:type_name -> service.icd.pb.JSONFieldBytesPayload
-	6,  // 57: service.icd.pb.JSONMatch.json_base_match:type_name -> service.icd.pb.JSONBaseMatch
-	37, // 58: service.icd.pb.JSONMatch.float:type_name -> service.icd.pb.JSONMatchFloatPayload
-	38, // 59: service.icd.pb.JSONMatch.integer:type_name -> service.icd.pb.JSONMatchIntegerPayload
-	39, // 60: service.icd.pb.JSONMatch.unsigned:type_name -> service.icd.pb.JSONMatchUnsignedPayload
-	40, // 61: service.icd.pb.JSONMatch.string:type_name -> service.icd.pb.JSONMatchStringPayload
-	41, // 62: service.icd.pb.JSONMatch.boolean:type_name -> service.icd.pb.JSONMatchBooleanPayload
-	42, // 63: service.icd.pb.JSONMatch.present:type_name -> service.icd.pb.JSONMatchPresentPayload
-	43, // 64: service.icd.pb.Payload.binary:type_name -> service.icd.pb.PayloadBinaryPayload
-	44, // 65: service.icd.pb.Payload.text:type_name -> service.icd.pb.PayloadTextPayload
-	45, // 66: service.icd.pb.Payload.json:type_name -> service.icd.pb.PayloadJsonPayload
-	46, // 67: service.icd.pb.Framing.delimited:type_name -> service.icd.pb.FramingDelimitedPayload
-	47, // 68: service.icd.pb.Framing.fixed:type_name -> service.icd.pb.FramingFixedPayload
-	48, // 69: service.icd.pb.Framing.sync:type_name -> service.icd.pb.FramingSyncPayload
-	49, // 70: service.icd.pb.Framing.cobs:type_name -> service.icd.pb.FramingCobsPayload
-	50, // 71: service.icd.pb.Framing.slip:type_name -> service.icd.pb.FramingSlipPayload
-	51, // 72: service.icd.pb.RawValue.integer:type_name -> service.icd.pb.RawValueIntegerPayload
-	52, // 73: service.icd.pb.RawValue.unsigned:type_name -> service.icd.pb.RawValueUnsignedPayload
-	74, // [74:74] is the sub-list for method output_type
-	74, // [74:74] is the sub-list for method input_type
-	74, // [74:74] is the sub-list for extension type_name
-	74, // [74:74] is the sub-list for extension extendee
-	0,  // [0:74] is the sub-list for field type_name
+	16, // 14: service.icd.pb.JSONFieldFloatPayload.states:type_name -> service.icd.pb.States
+	16, // 15: service.icd.pb.JSONFieldIntegerPayload.states:type_name -> service.icd.pb.States
+	16, // 16: service.icd.pb.JSONFieldUnsignedPayload.states:type_name -> service.icd.pb.States
+	63, // 17: service.icd.pb.JSONFieldStringPayload.enum_values:type_name -> x.payload.pb.StringEntry
+	16, // 18: service.icd.pb.JSONFieldBooleanPayload.states:type_name -> service.icd.pb.States
+	64, // 19: service.icd.pb.JSONFieldTimestampPayload.time_format:type_name -> x.payload.pb.TimeFormat
+	56, // 20: service.icd.pb.JSONFieldTimestampPayload.default:type_name -> service.icd.pb.TimestampDefault
+	57, // 21: service.icd.pb.JSONFieldUuidPayload.default:type_name -> service.icd.pb.UUIDDefault
+	53, // 22: service.icd.pb.PayloadBinaryPayload.identifier:type_name -> service.icd.pb.Identifier
+	54, // 23: service.icd.pb.PayloadBinaryPayload.fields:type_name -> service.icd.pb.BinaryField
+	55, // 24: service.icd.pb.PayloadTextPayload.fields:type_name -> service.icd.pb.TextField
+	59, // 25: service.icd.pb.PayloadJsonPayload.match:type_name -> service.icd.pb.JSONMatch
+	58, // 26: service.icd.pb.PayloadJsonPayload.fields:type_name -> service.icd.pb.JSONField
+	2,  // 27: service.icd.pb.FramingSyncPayload.length_size:type_name -> service.icd.pb.LengthSize
+	1,  // 28: service.icd.pb.FramingSyncPayload.byte_order:type_name -> service.icd.pb.ByteOrder
+	8,  // 29: service.icd.pb.FramingSyncPayload.checksum:type_name -> service.icd.pb.Checksum
+	17, // 30: service.icd.pb.Identifier.can:type_name -> service.icd.pb.IdentifierCanPayload
+	18, // 31: service.icd.pb.Identifier.field:type_name -> service.icd.pb.IdentifierFieldPayload
+	14, // 32: service.icd.pb.BinaryField.binary_base_field:type_name -> service.icd.pb.BinaryBaseField
+	19, // 33: service.icd.pb.BinaryField.float:type_name -> service.icd.pb.BinaryFieldFloatPayload
+	20, // 34: service.icd.pb.BinaryField.integer:type_name -> service.icd.pb.BinaryFieldIntegerPayload
+	21, // 35: service.icd.pb.BinaryField.unsigned:type_name -> service.icd.pb.BinaryFieldUnsignedPayload
+	4,  // 36: service.icd.pb.TextField.text_base_field:type_name -> service.icd.pb.TextBaseField
+	22, // 37: service.icd.pb.TextField.delimited:type_name -> service.icd.pb.TextFieldDelimitedPayload
+	23, // 38: service.icd.pb.TextField.tagged:type_name -> service.icd.pb.TextFieldTaggedPayload
+	24, // 39: service.icd.pb.TimestampDefault.constant:type_name -> service.icd.pb.TimestampDefaultConstantPayload
+	25, // 40: service.icd.pb.TimestampDefault.now:type_name -> service.icd.pb.TimestampDefaultNowPayload
+	26, // 41: service.icd.pb.UUIDDefault.constant:type_name -> service.icd.pb.UUIDDefaultConstantPayload
+	27, // 42: service.icd.pb.UUIDDefault.random:type_name -> service.icd.pb.UUIDDefaultRandomPayload
+	5,  // 43: service.icd.pb.JSONField.json_base_field:type_name -> service.icd.pb.JSONBaseField
+	28, // 44: service.icd.pb.JSONField.float:type_name -> service.icd.pb.JSONFieldFloatPayload
+	29, // 45: service.icd.pb.JSONField.integer:type_name -> service.icd.pb.JSONFieldIntegerPayload
+	30, // 46: service.icd.pb.JSONField.unsigned:type_name -> service.icd.pb.JSONFieldUnsignedPayload
+	31, // 47: service.icd.pb.JSONField.string:type_name -> service.icd.pb.JSONFieldStringPayload
+	32, // 48: service.icd.pb.JSONField.boolean:type_name -> service.icd.pb.JSONFieldBooleanPayload
+	33, // 49: service.icd.pb.JSONField.timestamp:type_name -> service.icd.pb.JSONFieldTimestampPayload
+	34, // 50: service.icd.pb.JSONField.json:type_name -> service.icd.pb.JSONFieldJsonPayload
+	35, // 51: service.icd.pb.JSONField.uuid:type_name -> service.icd.pb.JSONFieldUuidPayload
+	36, // 52: service.icd.pb.JSONField.bytes:type_name -> service.icd.pb.JSONFieldBytesPayload
+	6,  // 53: service.icd.pb.JSONMatch.json_base_match:type_name -> service.icd.pb.JSONBaseMatch
+	37, // 54: service.icd.pb.JSONMatch.float:type_name -> service.icd.pb.JSONMatchFloatPayload
+	38, // 55: service.icd.pb.JSONMatch.integer:type_name -> service.icd.pb.JSONMatchIntegerPayload
+	39, // 56: service.icd.pb.JSONMatch.unsigned:type_name -> service.icd.pb.JSONMatchUnsignedPayload
+	40, // 57: service.icd.pb.JSONMatch.string:type_name -> service.icd.pb.JSONMatchStringPayload
+	41, // 58: service.icd.pb.JSONMatch.boolean:type_name -> service.icd.pb.JSONMatchBooleanPayload
+	42, // 59: service.icd.pb.JSONMatch.present:type_name -> service.icd.pb.JSONMatchPresentPayload
+	43, // 60: service.icd.pb.Payload.binary:type_name -> service.icd.pb.PayloadBinaryPayload
+	44, // 61: service.icd.pb.Payload.text:type_name -> service.icd.pb.PayloadTextPayload
+	45, // 62: service.icd.pb.Payload.json:type_name -> service.icd.pb.PayloadJsonPayload
+	46, // 63: service.icd.pb.Framing.delimited:type_name -> service.icd.pb.FramingDelimitedPayload
+	47, // 64: service.icd.pb.Framing.fixed:type_name -> service.icd.pb.FramingFixedPayload
+	48, // 65: service.icd.pb.Framing.sync:type_name -> service.icd.pb.FramingSyncPayload
+	49, // 66: service.icd.pb.Framing.cobs:type_name -> service.icd.pb.FramingCobsPayload
+	50, // 67: service.icd.pb.Framing.slip:type_name -> service.icd.pb.FramingSlipPayload
+	51, // 68: service.icd.pb.RawValue.integer:type_name -> service.icd.pb.RawValueIntegerPayload
+	52, // 69: service.icd.pb.RawValue.unsigned:type_name -> service.icd.pb.RawValueUnsignedPayload
+	70, // [70:70] is the sub-list for method output_type
+	70, // [70:70] is the sub-list for method input_type
+	70, // [70:70] is the sub-list for extension type_name
+	70, // [70:70] is the sub-list for extension extendee
+	0,  // [0:70] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_icd_pb_icd_proto_init() }

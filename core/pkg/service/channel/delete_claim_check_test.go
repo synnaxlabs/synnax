@@ -94,9 +94,9 @@ var _ = Describe("Delete claims", func() {
 		virtual := createVirtual(ctx)
 		w := MustSucceed(open(ctx, virtual.Key()))
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			Expect(chSvc.NewWriter(tx).DeleteMany(
+			Expect(chSvc.NewWriter(tx).DeleteManyByNames(
 				ctx,
-				[]channel.Key{stored.Key(), virtual.Key()},
+				[]string{stored.Name, virtual.Name},
 				false,
 			)).To(Succeed())
 			return nil
@@ -153,9 +153,9 @@ var _ = Describe("Delete claims", func() {
 			return chSvc.NewWriter(tx).Declare(ctx, &builtIn)
 		})).To(Succeed())
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			Expect(chSvc.NewWriter(tx).DeleteMany(
+			Expect(chSvc.NewWriter(tx).DeleteManyByNames(
 				ctx,
-				[]channel.Key{virtual.Key(), builtIn.Key()},
+				[]string{virtual.Name, builtIn.Name},
 				false,
 			)).To(MatchError(ContainSubstring("can't delete built-in channel")))
 			gorp.BeforeCommit(tx, func(context.Context) error {
