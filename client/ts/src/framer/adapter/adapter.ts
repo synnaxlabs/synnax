@@ -62,8 +62,15 @@ export class ReadAdapter {
     const lookups = channel.lookups(channels);
     const fetched = await this.retrieveChannels(lookups);
     const newKeys = new Set(fetched.map((c) => c.key));
-    this.adapter = lookups.some((l) => typeof l === "string")
-      ? new Map(fetched.map((c, i) => [c.key, lookups[i]]))
+    // The text of a channel's key names the channel as its key does.
+    const columns = new Map<channel.Key, channel.Lookup>(
+      fetched.map((c, i) => {
+        const lookup = lookups[i];
+        return [c.key, lookup === String(c.key) ? c.key : lookup];
+      }),
+    );
+    this.adapter = [...columns.values()].some((col) => typeof col === "string")
+      ? columns
       : null;
     if (newKeys.size === this.keys.size && newKeys.isSubsetOf(this.keys)) return false;
     this.fetched = distinct(fetched);
@@ -89,7 +96,8 @@ export class ReadAdapter {
   /**
    * Keeps the series of the requested channels, keyed by the lookup that names each
    * channel when any lookup is a path, and adds the time series of each clock that a
-   * kept series names. A channel that two lookups name takes the last of them.
+   * kept series names. A channel named by the text of its key is keyed by its key, and
+   * a channel that two lookups name takes the last of them.
    */
   adapt(frm: Frame): Frame {
     const out = this.keep(frm);

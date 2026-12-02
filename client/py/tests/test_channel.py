@@ -1163,7 +1163,7 @@ class TestChannelGroup:
         assert client.channels.retrieve(path).key == ch.key
 
     def test_refuse_a_name_only_a_folder_holds(self, client: sy.Synnax) -> None:
-        """Should refuse a name that only a channel in a folder holds, naming its path."""
+        """Should refuse the bare name of a channel in a folder, naming its path."""
         ch, path = self.in_folder(client)
         with pytest.raises(
             sy.NotFoundError, match=rf"{ch.name} does not exist. Did you mean {path}\?"

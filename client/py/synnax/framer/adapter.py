@@ -78,9 +78,13 @@ class ReadFrameAdapter:
                 keys=new_keys, data_types=[ch.data_type for ch in fetched]
             )
         self._names = {ch.key: ch.name for ch in fetched}
-        self._columns = {ch.key: ref for ch, ref in zip(found, lookups, strict=True)}
+        # The text of a channel's key names the channel as its key does.
+        self._columns = {
+            ch.key: ch.key if ref == str(ch.key) else ref
+            for ch, ref in zip(found, lookups, strict=True)
+        }
         self._paired = {ch.key for ch in fetched if self._time_indexed(ch)}
-        self._by_name = any(isinstance(ref, str) for ref in lookups)
+        self._by_name = any(isinstance(col, str) for col in self._columns.values())
         self.keys = [ch.key for ch in fetched]
         self._rank = {}
         for i, key in enumerate(self.keys):
@@ -112,7 +116,8 @@ class ReadFrameAdapter:
         records the channel names in the frame, the index of each channel (the clock of
         its series), and the time series of each clock that a kept series names. When
         any channel was requested by path, the frame is keyed by the lookup that names
-        each requested channel, and by name for each index that the adapter adds.
+        each requested channel, and by name for each index that the adapter adds. A
+        channel named by the text of its key is keyed by its key.
         """
         # The Core can send channels the client has not adapted yet, so purge them.
         items = sorted(

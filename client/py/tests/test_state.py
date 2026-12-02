@@ -39,10 +39,9 @@ class TestState:
         """Should return the series for a channel name."""
         assert self.state()["pressure"].to_numpy().tolist() == [1.5]
 
-    def test_by_numeric_string(self) -> None:
-        """Should read a numeric string only as a path the state was given."""
-        with pytest.raises(KeyError):
-            self.state()["12"]
+    def test_by_numeric_string_key(self) -> None:
+        """Should read a numeric string as a channel key, not a name."""
+        assert self.state()["12"].to_numpy().tolist() == [1.5]
 
     def test_by_attribute(self) -> None:
         """Should return the series for a channel name read as an attribute."""

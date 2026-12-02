@@ -56,6 +56,7 @@ class Registry:
         """
         refs = channel.lookups(channels)
         keys = {r for r in refs if not isinstance(r, str)}
+        self._keys.update({str(k): k for k in keys})
         paths = [r for r in refs if isinstance(r, str)]
         if len(paths) > 0:
             found = self._channel_retriever.look_up_found(paths)
@@ -75,7 +76,7 @@ class Registry:
         """Streams the registered channels and runs handlers until cancelled. Closes the
         streamer on exit.
         """
-        state = State(self._keys)
+        state = State(self._keys, self._channel_retriever)
         async with await self._frame_client.open_async_streamer(
             self._channels
         ) as streamer:

@@ -1083,12 +1083,12 @@ class TestReadFrameAdapter:
     def test_adapt_by_the_lookup_given(
         self, client: sy.Synnax, channels: tuple[sy.Channel, sy.Channel, sy.Channel]
     ) -> None:
-        """Should key each channel by the lookup that names it, the last of two lookups
-        that name one channel.
+        """Should key each channel by the lookup that names it, a channel named by the
+        text of its key by its key, and a channel that two lookups name by the last.
         """
         ch1, ch2, _ = channels
         adapter = ReadFrameAdapter(client.channels._retriever)
-        adapter.update([ch1.key, ch2.name, str(ch1.key)])
+        adapter.update([ch2.key, str(ch1.key), ch2.name])
         frame = sy.Frame(
             [ch1.key, ch2.key],
             [
@@ -1096,7 +1096,7 @@ class TestReadFrameAdapter:
                 sy.Series([10], data_type=sy.DataType.INT64),
             ],
         )
-        assert adapter.adapt(frame).channels == [str(ch1.key), ch2.name]
+        assert adapter.adapt(frame).channels == [ch2.name, ch1.key]
 
     def test_adapt_with_mixed_keys_and_names(
         self, client: sy.Synnax, channels: tuple[sy.Channel, sy.Channel, sy.Channel]
