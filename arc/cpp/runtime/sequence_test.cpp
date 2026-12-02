@@ -4826,6 +4826,28 @@ TEST(NextCompletionTest, AdvancesTheParentOfANestedSequence) {
     );
 }
 
+/// @brief it should keep a stage active when the sequence declared inside it ends.
+TEST(NextCompletionTest, KeepsTheStageOfAnInnerSequenceActive) {
+    auto h = next_completion::new_h(R"(
+    sequence main {
+        stage hold {
+            sequence inner {
+                stage only {
+                    %done_cmd% == 1 => next
+                }
+            }
+        }
+        stage after {
+            "after" -> %log%
+        }
+    }
+    %start_cmd% => main)");
+    h.trigger("start_cmd");
+    static_cast<void>(h.flush());
+    h.trigger("done_cmd");
+    EXPECT_EQ(count_of(h.flush(), h.key("log"), "after"), 0);
+}
+
 /// @brief it should flush the writes of the last stage in the cycle it ends.
 TEST(NextCompletionTest, FlushesTheWritesOfTheLastStage) {
     auto h = Sequence(

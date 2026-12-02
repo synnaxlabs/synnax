@@ -795,6 +795,43 @@ var _ = Describe("Sequence", func() {
 		)
 
 		It(
+			"Should keep a stage active when the sequence declared inside it ends",
+			func(ctx SpecContext) {
+				resolver := channelSymbols(map[string]channelDef{
+					"start_cmd": {types.U8(), 100},
+					"log":       {types.String(), 101},
+					"done_cmd":  {types.U8(), 102},
+				})
+				h := newRuntimeHarness(ctx, `
+				sequence main {
+				    stage hold {
+				        sequence inner {
+				            stage only {
+				                done_cmd == 1 => next
+				            }
+				        }
+				    }
+				    stage after {
+				        "after" -> log
+				    }
+				}
+				start_cmd => main`, resolver,
+					channels.Digest{Key: 100, DataType: telem.Uint8T},
+					channels.Digest{Key: 101, DataType: telem.StringT},
+					channels.Digest{Key: 102, DataType: telem.Uint8T},
+				)
+				defer h.Close(ctx)
+
+				trigger(h, ctx, 100)
+				h.Flush()
+				trigger(h, ctx, 102)
+				out, _ := h.Flush()
+				Expect(countOf(out, 101, "after")).To(Equal(0),
+					"the stage must not advance when its inner sequence ends")
+			},
+		)
+
+		It(
 			"Should flush the writes of the last stage in the cycle it ends",
 			func(ctx SpecContext) {
 				resolver := channelSymbols(map[string]channelDef{
