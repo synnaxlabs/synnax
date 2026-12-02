@@ -17,7 +17,7 @@ import {
   type CrudeTimeRange,
   type CrudeTimeStamp,
   errors,
-  type MultiSeries,
+  MultiSeries,
   TimeRange,
   TimeSpan,
 } from "@synnaxlabs/x";
@@ -212,7 +212,8 @@ export class Client {
   ): Promise<MultiSeries | Frame> {
     const single = typeof channels === "number" || typeof channels === "string";
     const fr = await this.reader.read(tr, channels, opts, single);
-    if (single) return fr.get(channels);
+    // A read of one channel holds only its series, however the lookup keyed them.
+    if (single) return new MultiSeries(fr.series);
     return fr;
   }
 
@@ -280,7 +281,8 @@ export class Client {
   ): Promise<MultiSeries | Frame> {
     const single = typeof channels === "number" || typeof channels === "string";
     const fr = await this.readLatestNFrame(channels, n, TimeRange.MAX, single);
-    if (single) return fr.get(channels);
+    // A read of one channel holds only its series, however the lookup keyed them.
+    if (single) return new MultiSeries(fr.series);
     return fr;
   }
 

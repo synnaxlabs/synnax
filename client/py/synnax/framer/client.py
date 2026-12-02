@@ -321,7 +321,8 @@ class Client:
         )
         if not isinstance(channels, (channel.Key, str)):
             return frame
-        return frame[channels]
+        # A read of one channel holds only its series, however the lookup keyed them.
+        return MultiSeries(frame.series)
 
     @deprecate_positional("dest", "reduction")
     def read_csv(
@@ -411,7 +412,7 @@ class Client:
                 aggregate.append(i.value)
         if not isinstance(channels, (channel.Key, str)):
             return aggregate
-        return aggregate[channels]
+        return MultiSeries(aggregate.series)
 
     @deprecate_positional(
         "downsample_factor", "throttle_rate", "exclude_groups", "keep_alive"
