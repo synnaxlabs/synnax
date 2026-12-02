@@ -27,16 +27,15 @@ var ErrExceedStringLen = errors.New("[orc] string length exceeded")
 // MaxCollectionLen.
 var ErrExceedCollectionLen = errors.New("[orc] collection length exceeded")
 
-// MaxStringLen is the maximum byte length of a string that can be decoded. In direct
-// mode (ResetBytes), the backing slice provides a natural bound. In io.Reader mode,
-// this limit prevents a corrupt length prefix from causing a massive allocation.
-// Defaults to 128 MB.
-var MaxStringLen uint32 = 128 << 20
+// MaxStringLen is the maximum byte length of a string that can be decoded: 128 MB. In
+// direct mode (ResetBytes), the backing slice provides a natural bound. In io.Reader
+// mode, this limit prevents a corrupt length prefix from causing a massive allocation.
+const MaxStringLen uint32 = 128 << 20
 
 // MaxCollectionLen is the maximum number of elements that can be decoded for a slice,
-// map, or byte array. This prevents a corrupt length prefix from causing a massive
-// allocation or an effectively infinite loop. Defaults to 10 million.
-var MaxCollectionLen uint32 = 10_000_000
+// map, or byte array: 10 million. This prevents a corrupt length prefix from causing a
+// massive allocation or an effectively infinite loop.
+const MaxCollectionLen uint32 = 10_000_000
 
 // MaxDecodeDepth is the maximum nesting depth when decoding recursive types. Generated
 // codecs for recursive schemas guard DecodeOrc with PushDepth(MaxDecodeDepth), so a

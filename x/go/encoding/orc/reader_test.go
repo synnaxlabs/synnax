@@ -104,11 +104,8 @@ var _ = Describe("Reader", func() {
 	})
 
 	It("Should reject ReadWithLen exceeding MaxCollectionLen", func() {
-		prev := orc.MaxCollectionLen
-		defer func() { orc.MaxCollectionLen = prev }()
-		orc.MaxCollectionLen = 2
 		w := orc.NewWriter(0)
-		w.WriteWithLen([]byte{1, 2, 3})
+		w.Uint32(orc.MaxCollectionLen + 1)
 		r := orc.NewReader(bytesReader(w.Bytes()))
 		Expect(r.ReadWithLen()).Error().To(MatchError(orc.ErrExceedCollectionLen))
 	})
@@ -133,19 +130,13 @@ var _ = Describe("Reader", func() {
 	})
 
 	It("Should reject string exceeding MaxStringLen in io.Reader mode", func() {
-		prev := orc.MaxStringLen
-		defer func() { orc.MaxStringLen = prev }()
-		orc.MaxStringLen = 8
 		buf := make([]byte, 4)
-		binary.BigEndian.PutUint32(buf, 9)
+		binary.BigEndian.PutUint32(buf, orc.MaxStringLen+1)
 		r := orc.NewReader(bytesReader(buf))
 		Expect(r.String()).Error().To(MatchError(orc.ErrExceedStringLen))
 	})
 
 	It("Should allow string within MaxStringLen in io.Reader mode", func() {
-		prev := orc.MaxStringLen
-		defer func() { orc.MaxStringLen = prev }()
-		orc.MaxStringLen = 8
 		w := orc.NewWriter(0)
 		w.String("hello")
 		r := orc.NewReader(bytesReader(w.Bytes()))
@@ -162,11 +153,8 @@ var _ = Describe("Reader", func() {
 	})
 
 	It("Should reject string bytes exceeding MaxStringLen in io.Reader mode", func() {
-		prev := orc.MaxStringLen
-		defer func() { orc.MaxStringLen = prev }()
-		orc.MaxStringLen = 8
 		buf := make([]byte, 4)
-		binary.BigEndian.PutUint32(buf, 9)
+		binary.BigEndian.PutUint32(buf, orc.MaxStringLen+1)
 		r := orc.NewReader(bytesReader(buf))
 		Expect(r.StringBytes()).Error().To(MatchError(orc.ErrExceedStringLen))
 	})
@@ -206,11 +194,8 @@ var _ = Describe("Reader", func() {
 		})
 
 		It("Should reject collection length exceeding MaxCollectionLen", func() {
-			prev := orc.MaxCollectionLen
-			defer func() { orc.MaxCollectionLen = prev }()
-			orc.MaxCollectionLen = 5
 			w := orc.NewWriter(0)
-			w.Uint32(6)
+			w.Uint32(orc.MaxCollectionLen + 1)
 			r := orc.NewReader(bytesReader(w.Bytes()))
 			Expect(r.CollectionLen()).Error().To(MatchError(orc.ErrExceedCollectionLen))
 		})
@@ -236,11 +221,8 @@ var _ = Describe("Reader", func() {
 		It(
 			"Should reject collection length exceeding MaxCollectionLen in direct mode",
 			func() {
-				prev := orc.MaxCollectionLen
-				defer func() { orc.MaxCollectionLen = prev }()
-				orc.MaxCollectionLen = 5
 				w := orc.NewWriter(0)
-				w.Uint32(6)
+				w.Uint32(orc.MaxCollectionLen + 1)
 				r := orc.NewReader(nil)
 				r.ResetBytes(w.Bytes())
 				Expect(
