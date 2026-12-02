@@ -85,7 +85,9 @@ export const retrieveSlaves = async <C extends Channel>(
   config: CheckedConfig & { channels: C[] },
 ): Promise<Slaves<C>> => {
   const { channels } = config;
-  const slaveKeys = unique.unique(channels.map((ch) => ch.device));
+  const slaveKeys = unique.unique(
+    channels.flatMap((ch) => (ch.device == null ? [] : [ch.device])),
+  );
   const slaves = await client.devices.retrieve({
     key: slaveKeys,
     schemas: Device.SLAVE_SCHEMAS,

@@ -29,7 +29,7 @@ const root = deep.path<{
 
 export interface SelectSlaveProps extends Pick<Device.SelectProps, "onChange"> {
   /** Path to the slave device field in the form. */
-  path: deep.Target<device.Key>;
+  path: deep.Target<device.Key | undefined>;
 }
 
 const filterByNetwork = (d: device.Device, network: string) =>
