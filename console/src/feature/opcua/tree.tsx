@@ -10,7 +10,8 @@
 import { opcua } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 
-import { useDelete, useRetrieve } from "@/feature/opcua/server/queries";
+import { Server } from "@/feature/opcua/server";
+import { Task } from "@/feature/opcua/task";
 import { Device } from "@/platform/device";
 import type { Tree } from "@/platform/tree";
 
@@ -18,8 +19,21 @@ const TreeItem = Device.createStatusTreeItem({
   typeName: "OPC UA server",
   icon: <Icon.Logo.OPCUA />,
   resourceID: opcua.server.resourceID,
-  useRetrieve,
-  useDelete,
+  useRetrieve: Server.useRetrieve,
+  useDelete: Server.useDelete,
+  useConnectModal: Server.useConnectModal,
+  taskItems: [
+    Device.createTaskContextMenuItem({
+      itemKey: "opc.readTask",
+      label: "Create read task",
+      useCreate: Task.useCreateRead,
+    }),
+    Device.createTaskContextMenuItem({
+      itemKey: "opc.writeTask",
+      label: "Create write task",
+      useCreate: Task.useCreateWrite,
+    }),
+  ],
 });
 
 export const TREE_ITEMS = { opcua_server: TreeItem } satisfies Tree.Items;

@@ -9,7 +9,6 @@
 
 export * from "@/feature/opcua/device/bindings";
 export * from "@/feature/opcua/device/Browser";
-export * from "@/feature/opcua/device/commands";
 export * from "@/feature/opcua/device/haul";
 export * from "@/feature/opcua/device/network";
 export * from "@/feature/opcua/device/queries";
