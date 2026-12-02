@@ -49,49 +49,58 @@ runtime::node::Context make_context(bool *changed = nullptr) {
     };
 }
 
-/// @brief an `on` node reading one channel, with the state that backs it.
-struct OnSource {
-    std::shared_ptr<runtime::state::State> state;
-    channels::Module module{nullptr, nullptr};
+/// @brief builds an on node over channel ch, read from state s.
+class OnUnderTest {
+public:
+    ir::IR ir;
+    std::shared_ptr<runtime::state::State> s;
     std::unique_ptr<runtime::node::Node> node;
 
-    OnSource(
-        const types::Kind kind,
-        const ::x::telem::DataType &data_type,
-        const uint32_t channel,
-        const uint32_t index
+    OnUnderTest(
+        const uint32_t ch,
+        const std::vector<runtime::state::ChannelDigest> &channels,
+        const types::Kind kind = types::Kind::F32
     ) {
         types::Param output_param;
         output_param.name = ir::default_output_param;
         output_param.type.kind = kind;
-
+        types::Param channel_config;
+        channel_config.name = "channel";
+        channel_config.type.kind = types::Kind::U32;
+        channel_config.value = ch;
         ir::Node ir_node;
         ir_node.key = "source";
         ir_node.type = "on";
         ir_node.outputs.push_back(output_param);
-
-        types::Param channel_config;
-        channel_config.name = "channel";
-        channel_config.type.kind = types::Kind::U32;
-        channel_config.value = channel;
         ir_node.inputs.push_back(channel_config);
-
-        ir::IR ir;
-        ir.nodes.push_back(ir_node);
-
-        runtime::state::Config cfg{.ir = ir, .channels = {{channel, data_type, index}}};
-        state = ASSERT_NIL_P(
+        this->ir.nodes.push_back(ir_node);
+        runtime::state::Config cfg{.ir = this->ir, .channels = channels};
+        this->s = ASSERT_NIL_P(
             runtime::state::State::open(cfg, runtime::errors::noop_handler)
         );
-        auto state_node = ASSERT_NIL_P(state->node("source"));
-        node = ASSERT_NIL_P(
-            module.create(runtime::node::Config(ir, ir_node, std::move(state_node)))
-        );
+        channels::Module module(nullptr, nullptr);
+        this->node = ASSERT_NIL_P(module.create(
+            runtime::node::Config(
+                this->ir,
+                this->ir.nodes[0],
+                ASSERT_NIL_P(this->s->node("source"))
+            )
+        ));
+    }
+
+    /// @brief returns the sizes of the output data and time after one next.
+    std::pair<size_t, size_t> next(bool &changed) const {
+        changed = false;
+        auto ctx = make_context(&changed);
+        EXPECT_NIL(this->node->next(ctx));
+        auto checker = ASSERT_NIL_P(this->s->node("source"));
+        if (!changed) return {0, 0};
+        return {checker.output(0)->size(), checker.output_time(0)->size()};
     }
 };
 
 TEST(ChannelModuleTest, CreateSourceNode) {
-    OnSource source(types::Kind::F32, ::x::telem::FLOAT32_T, 10, 11);
+    OnUnderTest source(10, {{10, ::x::telem::FLOAT32_T, 11}});
     const auto &node = source.node;
     EXPECT_NE(node, nullptr);
 }
@@ -247,8 +256,8 @@ TEST(OnTest, PairsEachChannelWithTheTimeOfItsClock) {
 }
 
 TEST(OnTest, NextReadsChannelData) {
-    OnSource source(types::Kind::F32, ::x::telem::FLOAT32_T, 10, 11);
-    const auto &s = source.state;
+    OnUnderTest source(10, {{10, ::x::telem::FLOAT32_T, 11}});
+    const auto &s = source.s;
     const auto &node = source.node;
 
     ::x::telem::Frame frame(2);
@@ -278,8 +287,8 @@ TEST(OnTest, NextReadsChannelData) {
 }
 
 TEST(OnTest, TrimmedBatchKeepsItsTimeRange) {
-    OnSource source(types::Kind::F32, ::x::telem::FLOAT32_T, 10, 11);
-    const auto &s = source.state;
+    OnUnderTest source(10, {{10, ::x::telem::FLOAT32_T, 11}});
+    const auto &s = source.s;
     const auto &node = source.node;
 
     auto ctx = make_context();
@@ -306,8 +315,8 @@ TEST(OnTest, TrimmedBatchKeepsItsTimeRange) {
 }
 
 TEST(OnTest, SkipsABatchTakenEntirelyBeforeEntry) {
-    OnSource source(types::Kind::F32, ::x::telem::FLOAT32_T, 10, 11);
-    const auto &s = source.state;
+    OnUnderTest source(10, {{10, ::x::telem::FLOAT32_T, 11}});
+    const auto &s = source.s;
     const auto &node = source.node;
 
     bool changed = false;
@@ -343,8 +352,8 @@ TEST(OnTest, SkipsABatchTakenEntirelyBeforeEntry) {
 }
 
 TEST(OnTest, TrimsAStringBatchAtEntry) {
-    OnSource source(types::Kind::String, ::x::telem::STRING_T, 12, 13);
-    const auto &s = source.state;
+    OnUnderTest source(12, {{12, ::x::telem::STRING_T, 13}}, types::Kind::String);
+    const auto &s = source.s;
     const auto &node = source.node;
 
     auto ctx = make_context();
@@ -372,8 +381,8 @@ TEST(OnTest, TrimsAStringBatchAtEntry) {
 }
 
 TEST(OnTest, NextHandlesChannelWithoutIndex) {
-    OnSource source(types::Kind::I32, ::x::telem::INT32_T, 20, 0);
-    const auto &s = source.state;
+    OnUnderTest source(20, {{20, ::x::telem::INT32_T, 0}}, types::Kind::I32);
+    const auto &s = source.s;
     const auto &node = source.node;
 
     ::x::telem::Frame frame(1);
@@ -398,7 +407,7 @@ TEST(OnTest, NextHandlesChannelWithoutIndex) {
 }
 
 TEST(OnTest, NextReturnsEarlyOnEmptyChannel) {
-    OnSource source(types::Kind::F32, ::x::telem::FLOAT32_T, 999, 0);
+    OnUnderTest source(999, {{999, ::x::telem::FLOAT32_T, 0}});
     const auto &node = source.node;
 
     bool changed = false;
@@ -409,8 +418,8 @@ TEST(OnTest, NextReturnsEarlyOnEmptyChannel) {
 }
 
 TEST(OnTest, NextHandlesMultipleSeries) {
-    OnSource source(types::Kind::F32, ::x::telem::FLOAT32_T, 10, 11);
-    const auto &s = source.state;
+    OnUnderTest source(10, {{10, ::x::telem::FLOAT32_T, 11}});
+    const auto &s = source.s;
     const auto &node = source.node;
 
     ::x::telem::Frame frame1(2);
@@ -451,8 +460,8 @@ TEST(OnTest, NextHandlesMultipleSeries) {
 }
 
 TEST(OnTest, NextSkipsOnIndexCountMismatch) {
-    OnSource source(types::Kind::F32, ::x::telem::FLOAT32_T, 10, 11);
-    const auto &s = source.state;
+    OnUnderTest source(10, {{10, ::x::telem::FLOAT32_T, 11}});
+    const auto &s = source.s;
     const auto &node = source.node;
 
     ::x::telem::Frame frame1(2);
@@ -480,8 +489,8 @@ TEST(OnTest, NextSkipsOnIndexCountMismatch) {
 }
 
 TEST(OnTest, NextSkipsOnAlignmentMismatch) {
-    OnSource source(types::Kind::F64, ::x::telem::FLOAT64_T, 30, 31);
-    const auto &s = source.state;
+    OnUnderTest source(30, {{30, ::x::telem::FLOAT64_T, 31}}, types::Kind::F64);
+    const auto &s = source.s;
     const auto &node = source.node;
 
     ::x::telem::Frame frame(2);
@@ -506,8 +515,8 @@ TEST(OnTest, NextSkipsOnAlignmentMismatch) {
 }
 
 TEST(OnTest, NextCallsMarkChanged) {
-    OnSource source(types::Kind::F32, ::x::telem::FLOAT32_T, 10, 11);
-    const auto &s = source.state;
+    OnUnderTest source(10, {{10, ::x::telem::FLOAT32_T, 11}});
+    const auto &s = source.s;
     const auto &node = source.node;
 
     ::x::telem::Frame frame(2);
@@ -1885,56 +1894,6 @@ TEST(BoolChannelTest, NormalizesNonzeroWriteToOne) {
     f.flush_and_ingest();
     EXPECT_EQ(f.read_bool(4), 1);
 }
-
-/// @brief builds an on node over channel ch, read from state s.
-class OnUnderTest {
-public:
-    ir::IR ir;
-    std::shared_ptr<runtime::state::State> s;
-    std::unique_ptr<runtime::node::Node> node;
-
-    OnUnderTest(
-        const uint32_t ch,
-        const std::vector<runtime::state::ChannelDigest> &channels,
-        const types::Kind kind = types::Kind::F32
-    ) {
-        types::Param output_param;
-        output_param.name = ir::default_output_param;
-        output_param.type.kind = kind;
-        types::Param channel_config;
-        channel_config.name = "channel";
-        channel_config.type.kind = types::Kind::U32;
-        channel_config.value = ch;
-        ir::Node ir_node;
-        ir_node.key = "source";
-        ir_node.type = "on";
-        ir_node.outputs.push_back(output_param);
-        ir_node.inputs.push_back(channel_config);
-        this->ir.nodes.push_back(ir_node);
-        runtime::state::Config cfg{.ir = this->ir, .channels = channels};
-        this->s = ASSERT_NIL_P(
-            runtime::state::State::open(cfg, runtime::errors::noop_handler)
-        );
-        channels::Module module(nullptr, nullptr);
-        this->node = ASSERT_NIL_P(module.create(
-            runtime::node::Config(
-                this->ir,
-                this->ir.nodes[0],
-                ASSERT_NIL_P(this->s->node("source"))
-            )
-        ));
-    }
-
-    /// @brief returns the sizes of the output data and time after one next.
-    std::pair<size_t, size_t> next(bool &changed) const {
-        changed = false;
-        auto ctx = make_context(&changed);
-        EXPECT_NIL(this->node->next(ctx));
-        auto checker = ASSERT_NIL_P(this->s->node("source"));
-        if (!changed) return {0, 0};
-        return {checker.output(0)->size(), checker.output_time(0)->size()};
-    }
-};
 
 ::x::telem::Series aligned_at(::x::telem::Series s, const uint64_t a) {
     s.alignment = ::x::telem::Alignment(a);
