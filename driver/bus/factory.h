@@ -116,8 +116,15 @@ class Factory final : public task::Factory {
         x::json::Parser parser(task.config);
         const auto cfg = WriteConfig::parse(parser);
         if (cfg.device.empty()) parser.field_err("device", "this field is required");
-        if (cfg.targets.empty())
-            parser.field_err("targets", "at least one target is required");
+        std::vector<synnax::icd::WriteTarget> targets;
+        std::vector<std::size_t> positions;
+        for (std::size_t i = 0; i < cfg.targets.size(); i++) {
+            if (cfg.targets[i].disabled) continue;
+            targets.push_back(cfg.targets[i]);
+            positions.push_back(i);
+        }
+        if (targets.empty())
+            parser.field_err("targets", "at least one target must be enabled");
         if (!parser.ok()) return {common::ConfigureResult{}, parser.error()};
         auto [dev, err] = retrieve_device<Properties>(ctx->client->devices, cfg.device);
         if (err) return {common::ConfigureResult{}, err};
@@ -127,7 +134,8 @@ class Factory final : public task::Factory {
             ctx,
             task,
             cfg,
-            cfg.targets,
+            targets,
+            positions,
             this->acquire(dev),
             this->cfg.datagram
         );
@@ -140,7 +148,7 @@ public:
     std::string name() override { return this->cfg.name; }
 
     /// @brief configures a read or a write task of the integration. A config that names
-    /// no device, or no enabled entry or no target, fails with VALIDATION. A task that
+    /// no device, or no enabled entry or target, fails with VALIDATION. A task that
     /// sends also fails with the error of check_send.
     std::pair<std::unique_ptr<task::Task>, bool> configure_task(
         const std::shared_ptr<task::Context> &ctx,

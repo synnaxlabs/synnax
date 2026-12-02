@@ -19,8 +19,10 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/spf13/cobra"
+	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/service"
 	servicetest "github.com/synnaxlabs/synnax/cmd/service/testutil"
+	cmdstart "github.com/synnaxlabs/synnax/cmd/start"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -143,6 +145,34 @@ log-file-max-size: 50
 		Expect(service.Start()).To(Succeed())
 		Expect(service.Stop()).To(Succeed())
 		Expect(systemctl.Calls()).To(Equal([]string{"start synnax", "stop synnax"}))
+	})
+
+	Describe("DataDir", func() {
+		AfterEach(func() { viper.Reset() })
+
+		It("Should return the absolute path of the data flag", func() {
+			systemctl.Install("/var/lib/synnax", "/usr/local/bin/synnax", "start")
+			viper.Set(cmdstart.FlagData, "data")
+			Expect(service.DataDir()).
+				To(Equal(filepath.Join(MustSucceed(os.Getwd()), "data")))
+		})
+
+		It("Should return the data directory of the service with no data flag", func() {
+			systemctl.Install(
+				"/var/lib/synnax",
+				"/usr/local/bin/synnax",
+				"start",
+				"--data=/mnt/ssd1",
+			)
+			Expect(service.DataDir()).To(Equal("/mnt/ssd1"))
+		})
+
+		It(
+			"Should return the working directory with no data flag and no service",
+			func() {
+				Expect(service.DataDir()).To(Equal(MustSucceed(os.Getwd())))
+			},
+		)
 	})
 
 	Describe("FormatStatus", func() {

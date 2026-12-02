@@ -1182,21 +1182,21 @@ func (w Writer) delete(
 	if planned != nil {
 		del = del.Planned(*planned)
 	}
-	var held Keys
+	var claimed Keys
 	if err := del.
 		Where(gorp.MatchKeys[Key, Channel](keys...)).
 		Guard(func(_ gorp.Context, c Channel) error {
 			if !c.Key().Free() {
-				held = append(held, c.Key())
+				claimed = append(claimed, c.Key())
 			}
 			return nil
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	pending := PendingDrop{Key: uuid.New(), Keys: held}
+	pending := PendingDrop{Key: uuid.New(), Keys: claimed}
 	var release func()
-	if len(held) > 0 {
+	if len(claimed) > 0 {
 		if err := w.svc.pendingDrops.NewCreate().
 			Entry(&pending).
 			Exec(ctx, w.tx); err != nil {
@@ -1206,7 +1206,7 @@ func (w Writer) delete(
 		// holds nothing.
 		gorp.BeforeCommit(w.tx, func(context.Context) error {
 			var err error
-			release, err = w.svc.cfg.Framer.ClaimDelete(held)
+			release, err = w.svc.cfg.Framer.ClaimDelete(claimed)
 			return err
 		})
 	}

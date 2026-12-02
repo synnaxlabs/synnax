@@ -34,9 +34,9 @@ type DB struct {
 	// idx is the index used for resolving timestamp positions on this channel.
 	idx       *index.Domain
 	wrapError func(error) error
-	// closed refuses new writers, iterators, deletes, holds, and retains. All but an
-	// iterator pin the domain DB before they read closed, and Close and Drop set closed
-	// before they read the pins, so one of the two sees the other.
+	// closed refuses new writers, iterators, deletes, holds, and retains. Each pins the
+	// domain DB before it reads closed, and Close and Drop set closed before they read
+	// the pins, so one of the two sees the other.
 	closed           *atomic.Bool
 	leadingAlignment *telem.AlignmentCounter
 	// resolver handles sample-to-byte offset translation. Fixed-density channels

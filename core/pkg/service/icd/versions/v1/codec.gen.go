@@ -2020,6 +2020,8 @@ func (wm *WriteMessage) DecodeOrc(r *orc.Reader) error {
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (wt WriteTarget) EncodeOrc(w *orc.Writer) error {
+	w.String(wt.Key)
+	w.Bool(wt.Disabled)
 	w.Write(wt.ICD[:])
 	if err := wt.Message.EncodeOrc(w); err != nil {
 		return err
@@ -2036,6 +2038,12 @@ func (wt WriteTarget) EncodeOrc(w *orc.Writer) error {
 // DecodeOrc reads the value from r in the Orc binary format.
 func (wt *WriteTarget) DecodeOrc(r *orc.Reader) error {
 	var err error
+	if wt.Key, err = r.String(); err != nil {
+		return err
+	}
+	if wt.Disabled, err = r.Bool(); err != nil {
+		return err
+	}
 	if _, err := r.Read(wt.ICD[:]); err != nil {
 		return err
 	}

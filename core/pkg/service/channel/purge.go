@@ -21,8 +21,8 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// KeptData returns each key whose data ts holds with no channel record in db and no
-// pending drop, with the bytes of its data, in key order. No Core may run on db or ts.
+// KeptData returns each key that has data in ts and no channel record, pending drop, or
+// live delete, with the bytes of its data, in key order. No Core may run on db or ts.
 func KeptData(
 	ctx context.Context,
 	db *gorp.DB,

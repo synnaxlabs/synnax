@@ -3904,7 +3904,6 @@ var _ = Describe("Frame", func() {
 	})
 
 	Describe("Encode + Decode", func() {
-		codec := json.Codec
 		It("Should encode and decode a frame", func() {
 			original := telem.MultiFrame(
 				[]int32{1, 2},
@@ -3913,9 +3912,9 @@ var _ = Describe("Frame", func() {
 					telem.NewSeriesV[int64](3, 4),
 				},
 			)
-			buf := MustSucceed(codec.Encode(original))
+			buf := MustSucceed(json.Codec.Encode(original))
 			var decoded telem.Frame[int32]
-			Expect(codec.Decode(buf, &decoded)).To(Succeed())
+			Expect(json.Codec.Decode(buf, &decoded)).To(Succeed())
 			Expect(decoded).To(Equal(original))
 		})
 
@@ -3927,9 +3926,9 @@ var _ = Describe("Frame", func() {
 					telem.NewSeriesV[int64](3, 4),
 				},
 			).KeepKeys(set.New[int32](1))
-			buf := MustSucceed(codec.Encode(original))
+			buf := MustSucceed(json.Codec.Encode(original))
 			var decoded telem.Frame[int32]
-			Expect(codec.Decode(buf, &decoded)).To(Succeed())
+			Expect(json.Codec.Decode(buf, &decoded)).To(Succeed())
 			Expect(decoded).To(Equal(telem.UnaryFrame[int32](
 				1,
 				telem.NewSeriesV[int64](1, 2),
@@ -3949,17 +3948,17 @@ var _ = Describe("Frame", func() {
 			// it decodes next.
 			decoded := full.KeepKeys(set.New[int32](1))
 			Expect(decoded.Count()).To(Equal(1))
-			buf := MustSucceed(codec.Encode(full))
-			Expect(codec.Decode(buf, &decoded)).To(Succeed())
+			buf := MustSucceed(json.Codec.Encode(full))
+			Expect(json.Codec.Decode(buf, &decoded)).To(Succeed())
 			Expect(decoded.Count()).To(Equal(3))
 			Expect(decoded.KeysSlice()).To(Equal([]int32{1, 2, 3}))
 		})
 
 		It("Should encode and decode an empty frame", func() {
 			original := telem.Frame[int32]{}
-			buf := MustSucceed(codec.Encode(original))
+			buf := MustSucceed(json.Codec.Encode(original))
 			var decoded telem.Frame[int32]
-			Expect(codec.Decode(buf, &decoded)).To(Succeed())
+			Expect(json.Codec.Decode(buf, &decoded)).To(Succeed())
 			Expect(decoded.Empty()).To(BeTrue())
 			Expect(decoded.Count()).To(Equal(0))
 			Expect(decoded.Len()).To(Equal(int64(0)))

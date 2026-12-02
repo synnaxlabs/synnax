@@ -84,8 +84,10 @@ func (f timeFormat) nanosExponent() int {
 	case unixNanosecond:
 		return 0
 	case iso8601:
+		fallthrough
+	default:
+		panic(fmt.Sprintf("json: %s is not a numeric time format", f))
 	}
-	panic(fmt.Sprintf("json: %s is not a numeric time format", f))
 }
 
 func (f timeFormat) nanosPerUnit() int64 {

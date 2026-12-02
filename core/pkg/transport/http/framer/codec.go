@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package framer encodes telemetry frames for the HTTP transport. It holds the
+// WebSocket frame codec and the encoders that write frame reads as CSV, TDMS, or binary
+// records.
 package framer
 
 import (

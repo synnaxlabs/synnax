@@ -2187,7 +2187,10 @@ var _ = Describe("Writer", func() {
 					}
 					return rollback
 				})).To(MatchError(rollback))
-				stored(ctx, ch)
+				Consistently(func() error {
+					_, err := dist.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key()))
+					return err
+				}).Should(Succeed())
 			},
 		)
 		It("Should not register a free channel in storage", func(ctx SpecContext) {
@@ -2226,16 +2229,6 @@ var _ = Describe("Writer", func() {
 					Exists(ctx, db)).To(BeTrue())
 			},
 		)
-		It("Should keep the storage of a delete that rolls back", func(
-			ctx SpecContext,
-		) {
-			ch := create(ctx)
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				Expect(svc.NewWriter(tx).Delete(ctx, ch.Key(), false)).To(Succeed())
-				return rollback
-			})).To(MatchError(rollback))
-			stored(ctx, ch)
-		})
 		It(
 			"Should keep the storage of a refused delete in a transaction that commits",
 			func(ctx SpecContext) {
@@ -2318,8 +2311,8 @@ var _ = Describe("Writer", func() {
 					})).To(SatisfyAll(
 						MatchError(cesium.ErrOpen),
 						MatchError(fmt.Sprintf(
-							"channel <%d>: cannot close channel because there are 1 "+
-								"unclosed writers accessing it: %v",
+							"channel <%d>: there are 1 unclosed writers/iterators "+
+								"accessing it: %v",
 							virtual.Key(),
 							cesium.ErrOpen,
 						)),
