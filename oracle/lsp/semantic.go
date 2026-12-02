@@ -125,7 +125,7 @@ func utf16Len(s string) uint32 {
 	for _, r := range s {
 		n += utf16.RuneLen(r)
 	}
-	return uint32(n)
+	return xmath.MustNarrow[uint32](n)
 }
 
 // followedBy reports whether the token after tokens[i] has type typ.
