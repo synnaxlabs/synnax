@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/unsafe"
 	"go.uber.org/zap"
@@ -276,8 +277,11 @@ func (i *Domain) AppendSegments(
 		if lo, hi := max(start, base), min(end, base+n); lo < hi {
 			dst = append(dst, Segment{
 				TimeRange: iter.TimeRange(),
-				Alignment: telem.NewAlignment(iter.Position(), uint32(lo-base)),
-				Len:       hi - lo,
+				Alignment: telem.NewAlignment(
+					iter.Position(),
+					xmath.MustNarrow[uint32](lo-base),
+				),
+				Len: hi - lo,
 			})
 		}
 		if base += n; base >= end {

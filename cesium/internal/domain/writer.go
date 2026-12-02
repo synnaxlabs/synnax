@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
 	xtime "github.com/synnaxlabs/x/time"
@@ -356,14 +357,16 @@ func (w *Writer) commit(
 		return span.Error(err)
 	}
 
-	if w.internal.Offset()+length > math.MaxUint32 {
+	offset, offsetErr := xmath.Narrow[uint32](w.internal.Offset())
+	size, sizeErr := xmath.Narrow[uint32](length)
+	if offsetErr != nil || sizeErr != nil || size > math.MaxUint32-offset {
 		return span.Error(ErrOffsetOverflow)
 	}
 	ptr := pointer{
 		Start:   w.Start,
 		End:     commitEnd,
-		offset:  uint32(w.internal.Offset()),
-		size:    uint32(length),
+		offset:  offset,
+		size:    size,
 		fileKey: w.fileKey,
 	}
 	if err := w.index(ctx, ptr, shouldPersist, g); err != nil {

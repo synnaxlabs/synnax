@@ -22,6 +22,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -240,7 +241,7 @@ func (fc *fileController) newWriter(
 	for key := range fc.writers.unopened {
 		// Optimization: prioritize writing to existing files that are not full
 		// rather than at the end.
-		if key == uint16(fc.counter.Value()) {
+		if int32(key) == fc.counter.Value() {
 			lastFileKey = key
 			continue
 		}
@@ -261,7 +262,7 @@ func (fc *fileController) newWriter(
 		return nil, 0, span.Error(err)
 	}
 	w, size, err := fc.openWriterFile(
-		uint16(nextCtr),
+		xmath.MustNarrow[uint16](nextCtr),
 		os.O_CREATE|os.O_EXCL|os.O_WRONLY,
 	)
 	return w, size, span.Error(err)

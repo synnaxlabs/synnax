@@ -14,6 +14,7 @@ import (
 	"os"
 
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -241,23 +242,25 @@ func (idx *index) unprotectedSplice(
 	)
 
 	if start.offset != 0 {
+		startSize := xmath.MustNarrow[uint32](start.offset)
 		newPointers = append(newPointers, pointer{
 			Start:   start.ptr.Start,
 			End:     tr.Start,
 			fileKey: start.ptr.fileKey,
 			offset:  start.ptr.offset,
-			size:    uint32(start.offset), // size from start.Start to tr.Start
+			size:    startSize, // size from start.Start to tr.Start
 			id:      start.ptr.id,
 		})
 	}
 
 	if end.offset != 0 {
+		endSize := xmath.MustNarrow[uint32](end.offset)
 		newPointers = append(newPointers, pointer{
 			Start:   tr.End,
 			End:     end.ptr.End,
 			fileKey: end.ptr.fileKey,
-			offset:  end.ptr.offset + end.ptr.size - uint32(end.offset),
-			size:    uint32(end.offset), // size from tr.End to end.End
+			offset:  end.ptr.offset + end.ptr.size - endSize,
+			size:    endSize, // size from tr.End to end.End
 			id:      end.ptr.id,
 		})
 	}
@@ -479,7 +482,7 @@ func (db *DB) copyPointers(
 		if newOffset != ptr.offset {
 			offsetDeltaMap[ptr.TimeRange] = ptr.offset - newOffset
 		}
-		newOffset += uint32(n)
+		newOffset += xmath.MustNarrow[uint32](n)
 	}
 	return offsetDeltaMap, nil
 }

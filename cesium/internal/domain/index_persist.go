@@ -18,6 +18,7 @@ import (
 
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -177,8 +178,14 @@ func (f *pointerCodec) encode(buf []byte, start int, ptrs []pointer) []byte {
 	for i := start; i < len(ptrs); i++ {
 		ptr := ptrs[i]
 		base := (i - start) * pointerByteSize
-		binary.LittleEndian.PutUint64(b[base:base+8], uint64(ptr.Start))
-		binary.LittleEndian.PutUint64(b[base+8:base+16], uint64(ptr.End))
+		binary.LittleEndian.PutUint64(
+			b[base:base+8],
+			xmath.Reinterpret[uint64](ptr.Start),
+		)
+		binary.LittleEndian.PutUint64(
+			b[base+8:base+16],
+			xmath.Reinterpret[uint64](ptr.End),
+		)
 		binary.LittleEndian.PutUint16(b[base+16:base+18], ptr.fileKey)
 		binary.LittleEndian.PutUint32(b[base+18:base+22], ptr.offset)
 		binary.LittleEndian.PutUint32(b[base+22:base+26], ptr.size)
@@ -196,8 +203,12 @@ func (f *pointerCodec) decode(b []byte) []pointer {
 	for i := range len(b) / pointerByteSize {
 		base := i * pointerByteSize
 		pointers[i] = pointer{
-			Start:   telem.TimeStamp(binary.LittleEndian.Uint64(b[base : base+8])),
-			End:     telem.TimeStamp(binary.LittleEndian.Uint64(b[base+8 : base+16])),
+			Start: xmath.Reinterpret[telem.TimeStamp](
+				binary.LittleEndian.Uint64(b[base : base+8]),
+			),
+			End: xmath.Reinterpret[telem.TimeStamp](
+				binary.LittleEndian.Uint64(b[base+8 : base+16]),
+			),
 			fileKey: binary.LittleEndian.Uint16(b[base+16 : base+18]),
 			offset:  binary.LittleEndian.Uint32(b[base+18 : base+22]),
 			size:    binary.LittleEndian.Uint32(b[base+22 : base+26]),
