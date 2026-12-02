@@ -1062,10 +1062,10 @@ TEST_F(TestReadTask, testReadConnectsAgainWithNewCertificate) {
     auto secured = std::make_unique<testutil::Server>(secured_cfg);
     secured->start();
     ASSERT_TRUE(secured->wait_until_ready());
-    ASSERT_NIL(
-        testutil::set_connection(
+    const auto server = ASSERT_NIL_P(
+        testutil::create_server(
             *ctx->client,
-            task_cfg_json["device"].get<std::string>(),
+            this->opc_server.rack,
             testutil::secured_connection(
                 secured->endpoint(),
                 secret::testutil::create_certificate(
@@ -1075,6 +1075,7 @@ TEST_F(TestReadTask, testReadConnectsAgainWithNewCertificate) {
             )
         )
     );
+    task_cfg_json["device"] = server.key.to_string();
     auto p = x::json::Parser(task_cfg_json);
     UnaryReadTaskSource
         source(ctx->client, conn_pool, reader, ReadTaskConfig(ctx->client, p));
@@ -1110,9 +1111,10 @@ TEST_F(TestReadTask, testReadLogsInWithPasswordSecret) {
         .username = "user",
         .password = secret::testutil::create_secret(*ctx->client),
     };
-    ASSERT_NIL(
-        testutil::set_connection(*ctx->client, this->opc_server.key.to_string(), conn)
+    const auto server = ASSERT_NIL_P(
+        testutil::create_server(*ctx->client, this->opc_server.rack, conn)
     );
+    task_cfg_json["device"] = server.key.to_string();
     reader = std::make_shared<secret::Reader>(
         std::make_shared<synnax::Synnax>(
             rack_client_config(*ctx->client, this->opc_server.rack)
