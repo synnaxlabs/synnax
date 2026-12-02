@@ -638,7 +638,6 @@ class FloatJSONField(JSONBaseField):
     """Is a JSON number read as a float."""
 
     type: Literal["float"] = "float"
-    enum_values: list[payload_.FloatEntry] = Field(default_factory=list)
     states: States | None = None
     default: payload_.Float | None = None
 
@@ -647,7 +646,6 @@ class IntegerJSONField(JSONBaseField):
     """Is a JSON number read as a signed integer."""
 
     type: Literal["integer"] = "integer"
-    enum_values: list[payload_.IntegerEntry] = Field(default_factory=list)
     states: States | None = None
     default: payload_.Integer | None = Field(
         default=None, ge=-9223372036854775808, le=9223372036854775807
@@ -658,7 +656,6 @@ class UnsignedJSONField(JSONBaseField):
     """Is a JSON number read as an unsigned integer."""
 
     type: Literal["unsigned"] = "unsigned"
-    enum_values: list[payload_.UnsignedEntry] = Field(default_factory=list)
     states: States | None = None
     default: payload_.Unsigned | None = Field(
         default=None, ge=0, le=18446744073709551615
@@ -677,7 +674,6 @@ class BooleanJSONField(JSONBaseField):
     """Is a JSON boolean."""
 
     type: Literal["boolean"] = "boolean"
-    enum_values: list[payload_.BooleanEntry] = Field(default_factory=list)
     states: States | None = None
     default: bool | None = None
 

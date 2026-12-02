@@ -43,6 +43,7 @@ import { group } from "@/group";
 import { http } from "@/http";
 import { icd } from "@/icd";
 import { imex } from "@/imex";
+import { impact } from "@/impact";
 import { kafka } from "@/kafka";
 import { label } from "@/label";
 import { labjack } from "@/labjack";
@@ -337,6 +338,7 @@ export default class Synnax extends framer.Client {
   readonly access: access.Client;
   readonly connection: connection.Handle;
   readonly resources: resource.Client;
+  readonly impact: impact.Client;
   readonly projects: project.Client;
   readonly labels: label.Client;
   readonly colors: color.Client;
@@ -521,6 +523,10 @@ export default class Synnax extends framer.Client {
     const unary = this.transport.unary;
     this.batch = new batch.Client(unary);
     this.resources = new resource.Client({ unary, cache, channels: RESOURCE_CHANNELS });
+    this.impact = new impact.Client({
+      unary,
+      unaryNoRetry: this.transport.unaryNoRetry,
+    });
     this.license = new license.Client({ unary, connection: this.conn, cache });
     this.labels = new label.Client({ unary, cache });
     this.colors = new color.Client({ unary, cache });

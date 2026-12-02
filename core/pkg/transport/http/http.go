@@ -36,6 +36,7 @@ import (
 	httpserver "github.com/synnaxlabs/synnax/pkg/api/http/server"
 	"github.com/synnaxlabs/synnax/pkg/api/icd"
 	"github.com/synnaxlabs/synnax/pkg/api/imex"
+	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	kafkacluster "github.com/synnaxlabs/synnax/pkg/api/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/api/label"
 	labjackdevice "github.com/synnaxlabs/synnax/pkg/api/labjack/device"
@@ -170,6 +171,14 @@ func Bind(layer *api.Layer, router *http.Router) {
 		ChannelDelete: unary[channel.DeleteRequest, struct{}](
 			router,
 			"/api/v1/channel/delete",
+		),
+		ImpactPlan: unary[apiimpact.PlanRequest, apiimpact.Response](
+			router,
+			"/api/v1/impact/plan",
+		),
+		ImpactApply: unary[apiimpact.ApplyRequest, apiimpact.Response](
+			router,
+			"/api/v1/impact/apply",
 		),
 		ChannelCountLimited: unary[
 			channel.CountLimitedRequest,

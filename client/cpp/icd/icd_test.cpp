@@ -40,7 +40,6 @@ ICD status_icd(const std::string &name) {
                     {"units", "psi"},
                     {"pointer", "/pressure"},
                     {"type", "float"},
-                    {"enum_values", {{{"label", "HIGH"}, {"value", 100}}}},
                     {"default", 0}}}}}}}}},
         }
     );
