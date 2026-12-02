@@ -141,6 +141,35 @@ class TestRegistry:
             )
         assert set(filtered) == {10}
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("registered", "read"),
+        [("key", "name"), ("key", "key text"), ("name", "key text")],
+    )
+    async def test_process_read_by_other_reference(
+        self,
+        fresh_client: sy.Synnax,
+        virtual_channel: sy.Channel,
+        registered: str,
+        read: str,
+    ) -> None:
+        """Should read a registered channel by its name or by its key as text, however
+        the handler registered it."""
+        refs: dict[str, int | str] = {
+            "key": virtual_channel.key,
+            "name": virtual_channel.name,
+            "key text": str(virtual_channel.key),
+        }
+        values: list[SampleValue] = []
+
+        @fresh_client.signals.on(refs[registered], filter_f=lambda _: True)
+        def handler(state: Latest) -> None:
+            values.append(state[refs[read]])
+
+        async with processing(fresh_client):
+            await write_until(fresh_client, virtual_channel, 4, lambda: len(values) > 0)
+        assert values[-1] == 4
+
 
 @pytest.mark.signals
 class TestRegistryDispatch:
