@@ -86,7 +86,7 @@ struct InputChan {
 };
 
 struct ReadTaskConfig : common::BaseReadTaskConfig {
-    /// @brief the device representing the OPC UA server to read from.
+    /// @brief the key of the OPC UA server to read from.
     const std::string device_key;
     /// @brief how the task samples each node.
     const ::synnax::opcua::Sampling sampling;
@@ -531,7 +531,7 @@ public:
         return this->cfg.writer_config();
     }
 
-    /// @brief retrieves the device again, so a changed trusted server certificate takes
+    /// @brief retrieves the server again, so a changed trusted server certificate takes
     /// effect on restart. A server that is off or refuses Sessions does not stop the
     /// start, since the reads connect again.
     x::errors::Error start(const std::string &, x::breaker::Breaker &) override {

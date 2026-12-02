@@ -59,7 +59,7 @@ protected:
     std::unique_ptr<testutil::Server> server;
     std::shared_ptr<connection::Pool> conn_pool;
     std::shared_ptr<secret::Reader> reader;
-    synnax::device::Device dev;
+    synnax::opcua::server::Server opc_server;
     synnax::channel::Channel index_channel;
     synnax::channel::Channel bool_channel;
     synnax::channel::Channel uint16_channel;
@@ -148,18 +148,9 @@ protected:
         conn_cfg.security_mode = "None";
         conn_cfg.security_policy = "None";
 
-        this->dev = synnax::device::Device{
-            .key = make_unique_channel_name("opc_read_task_test_server"),
-            .rack = rack.key,
-            .location = "opc.tcp://localhost:4840",
-            .make = "opc",
-            .model = "OPC UA Server",
-            .name = "OPC UA Read Task Test Server",
-            .properties = x::json::json::object(
-                {{"connection", testutil::connection_json(conn_cfg)}}
-            ),
-        };
-        ASSERT_NIL(client->devices.create(this->dev));
+        this->opc_server = ASSERT_NIL_P(
+            testutil::create_server(*client, rack.key, {.endpoint = conn_cfg.endpoint})
+        );
 
         // Use the comprehensive default server configuration
         auto server_cfg = testutil::ServerConfig::create_default();
@@ -171,7 +162,7 @@ protected:
 
         x::json::json task_cfg{
             {"data_saving_disabled", false},
-            {"device", this->dev.key},
+            {"device", this->opc_server.key.to_string()},
             {"channels",
              x::json::json::array(
                  {{{"key", "NS=2;I=1"},
@@ -297,7 +288,7 @@ protected:
     mixed_cfg(const std::string &node_id, const bool nan_fill_enabled) const {
         return {
             {"data_saving_disabled", false},
-            {"device", this->dev.key},
+            {"device", this->opc_server.key.to_string()},
             {"channels",
              x::json::json::array({
                  {{"node_id", node_id},
@@ -332,7 +323,7 @@ protected:
             });
         return {
             {"data_saving_disabled", false},
-            {"device", this->dev.key},
+            {"device", this->opc_server.key.to_string()},
             {"channels", channels},
             {"sample_rate", 50},
             {"stream_rate", 25},
@@ -342,7 +333,7 @@ protected:
     [[nodiscard]] x::json::json create_array_cfg() const {
         return {
             {"data_saving_disabled", false},
-            {"device", this->dev.key},
+            {"device", this->opc_server.key.to_string()},
             {"channels",
              x::json::json::array(
                  {{{"key", "NS=2;I=1"},
@@ -637,7 +628,7 @@ TEST_F(TestReadTask, testNamespaceReorderAcrossRestart) {
     ASSERT_TRUE(server->wait_until_ready());
     const auto source = this->create_source({
         {"data_saving_disabled", false},
-        {"device", this->dev.key},
+        {"device", this->opc_server.key.to_string()},
         {"channels",
          x::json::json::array({
              {{"node_id", "nsu=urn:b;s=Shared"},
@@ -670,7 +661,7 @@ TEST_F(TestReadTask, testNamespaceReorderAcrossRestart) {
 TEST_F(TestReadTask, testNamespaceAddedAfterStart) {
     const auto source = this->create_source({
         {"data_saving_disabled", false},
-        {"device", this->dev.key},
+        {"device", this->opc_server.key.to_string()},
         {"channels",
          x::json::json::array({
              {{"node_id", "nsu=urn:late;s=Shared"},
@@ -751,9 +742,9 @@ TEST_F(TestReadTask, testStartsWhileServerOff) {
     ASSERT_NIL(source->stop());
 }
 
-/// @brief it should retrieve the device before it connects again, so a corrected
+/// @brief it should retrieve the server before it connects again, so a corrected
 /// endpoint takes effect without a restart.
-TEST_F(TestReadTask, testReconnectUsesUpdatedDevice) {
+TEST_F(TestReadTask, testReconnectUsesUpdatedServer) {
     const std::string endpoint = "opc.tcp://localhost:4863";
     auto moved_server_cfg = testutil::ServerConfig::create_default();
     moved_server_cfg.port = 4863;
@@ -762,15 +753,13 @@ TEST_F(TestReadTask, testReconnectUsesUpdatedDevice) {
     ASSERT_TRUE(moved_server.wait_until_ready());
     const auto source = this->create_source(task_cfg_json);
     ASSERT_NIL(source->start("start_cmd", this->cancel));
-    connection::Config moved_cfg;
-    moved_cfg.endpoint = endpoint;
-    ASSERT_NIL(ctx->client->devices.dispatch(
-        task_cfg_json["device"].get<std::string>(),
-        {synnax::device::set(
-            {.path = {"properties", "connection"},
-             .value = testutil::connection_json(moved_cfg)}
-        )}
-    ));
+    ASSERT_NIL(
+        testutil::set_connection(
+            *ctx->client,
+            task_cfg_json["device"].get<std::string>(),
+            {.endpoint = endpoint}
+        )
+    );
     server->stop();
     x::breaker::Breaker breaker;
     x::telem::Frame fr;
@@ -817,7 +806,7 @@ TEST_F(TestReadTask, testServerOutageWarns) {
 TEST_F(TestReadTask, testEmptyChannelList) {
     x::json::json empty_cfg{
         {"data_saving_disabled", false},
-        {"device", this->dev.key},
+        {"device", this->opc_server.key.to_string()},
         {"channels", x::json::json::array()},
         {"sample_rate", 50},
         {"sampling", {{"type", "unary"}}},
@@ -833,7 +822,7 @@ TEST_F(TestReadTask, testEmptyChannelList) {
 TEST_F(TestReadTask, testDisabledChannels) {
     x::json::json disabled_cfg{
         {"data_saving_disabled", false},
-        {"device", this->dev.key},
+        {"device", this->opc_server.key.to_string()},
         {"channels",
          x::json::json::array(
              {{{"key", "NS=2;I=1"},
@@ -860,7 +849,7 @@ TEST_F(TestReadTask, testDisabledChannels) {
 TEST_F(TestReadTask, testUnboundDisabledChannel) {
     x::json::json cfg{
         {"data_saving_disabled", false},
-        {"device", this->dev.key},
+        {"device", this->opc_server.key.to_string()},
         {"channels",
          x::json::json::array(
              {{{"key", "NS=2;I=1"},
@@ -889,7 +878,7 @@ TEST_F(TestReadTask, testUnboundDisabledChannel) {
 TEST_F(TestReadTask, testDuplicateChannel) {
     x::json::json cfg{
         {"data_saving_disabled", false},
-        {"device", this->dev.key},
+        {"device", this->opc_server.key.to_string()},
         {"channels",
          x::json::json::array(
              {{{"key", "NS=2;I=1"},
@@ -1003,9 +992,9 @@ TEST_F(TestReadTask, testConnectionPoolReuse) {
     EXPECT_EQ(conn_pool->available_count(endpoint), 1);
 }
 
-/// @brief it should retrieve the device on each start, so a changed endpoint takes
+/// @brief it should retrieve the server on each start, so a changed endpoint takes
 /// effect without configuring the task again.
-TEST_F(TestReadTask, testStartUsesUpdatedDevice) {
+TEST_F(TestReadTask, testStartUsesUpdatedServer) {
     const std::string endpoint = "opc.tcp://localhost:4859";
     auto moved_server_cfg = testutil::ServerConfig::create_default();
     moved_server_cfg.port = 4859;
@@ -1013,15 +1002,13 @@ TEST_F(TestReadTask, testStartUsesUpdatedDevice) {
     moved_server.start();
     ASSERT_TRUE(moved_server.wait_until_ready());
     const auto rt = create_task();
-    connection::Config moved_cfg;
-    moved_cfg.endpoint = endpoint;
-    ASSERT_NIL(ctx->client->devices.dispatch(
-        task_cfg_json["device"].get<std::string>(),
-        {synnax::device::set(
-            {.path = {"properties", "connection"},
-             .value = testutil::connection_json(moved_cfg)}
-        )}
-    ));
+    ASSERT_NIL(
+        testutil::set_connection(
+            *ctx->client,
+            task_cfg_json["device"].get<std::string>(),
+            {.endpoint = endpoint}
+        )
+    );
     rt->start("start", this->cancel);
     x::defer::defer stop([&] { rt->stop("stop", true); });
     ASSERT_EVENTUALLY_GE(mock_factory->writes->size(), 1);
@@ -1044,21 +1031,19 @@ TEST_F(TestReadTask, testReadConnectsAgainWithNewCertificate) {
     auto secured = std::make_unique<testutil::Server>(secured_cfg);
     secured->start();
     ASSERT_TRUE(secured->wait_until_ready());
-    connection::Config conn_cfg;
-    conn_cfg.endpoint = "opc.tcp://localhost:4861";
-    conn_cfg.security_mode = "SignAndEncrypt";
-    conn_cfg.security_policy = "Basic256Sha256";
-    conn_cfg.server_certificate_item = secret::testutil::create_certificate(
-        *ctx->client,
-        server_id.certificate.pem()
+    ASSERT_NIL(
+        testutil::set_connection(
+            *ctx->client,
+            task_cfg_json["device"].get<std::string>(),
+            testutil::secured_connection(
+                "opc.tcp://localhost:4861",
+                secret::testutil::create_certificate(
+                    *ctx->client,
+                    server_id.certificate.pem()
+                )
+            )
+        )
     );
-    ASSERT_NIL(ctx->client->devices.dispatch(
-        task_cfg_json["device"].get<std::string>(),
-        {synnax::device::set(
-            {.path = {"properties", "connection"},
-             .value = testutil::connection_json(conn_cfg)}
-        )}
-    ));
     auto p = x::json::Parser(task_cfg_json);
     UnaryReadTaskSource
         source(ctx->client, conn_pool, reader, ReadTaskConfig(ctx->client, p));
@@ -1076,7 +1061,7 @@ TEST_F(TestReadTask, testReadConnectsAgainWithNewCertificate) {
     ASSERT_NIL(source.stop());
 }
 
-/// @brief it should log in to the device's server with the password in its secret.
+/// @brief it should log in to the server with the password in its secret.
 TEST_F(TestReadTask, testReadLogsInWithPasswordSecret) {
     const auto server_id = ASSERT_NIL_P(testutil::create_server_identity());
     auto secured_cfg = testutil::ServerConfig::create_default();
@@ -1086,28 +1071,22 @@ TEST_F(TestReadTask, testReadLogsInWithPasswordSecret) {
     const auto secured = std::make_unique<testutil::Server>(secured_cfg);
     secured->start();
     ASSERT_TRUE(secured->wait_until_ready());
-    connection::Config conn_cfg;
-    conn_cfg.endpoint = "opc.tcp://localhost:4862";
-    conn_cfg.security_mode = "SignAndEncrypt";
-    conn_cfg.security_policy = "Basic256Sha256";
-    conn_cfg.server_certificate_item = secret::testutil::create_certificate(
-        *ctx->client,
-        server_id.certificate.pem()
+    auto conn = testutil::secured_connection(
+        "opc.tcp://localhost:4862",
+        secret::testutil::create_certificate(*ctx->client, server_id.certificate.pem())
     );
-    conn_cfg.username = "user";
-    conn_cfg.password_secret = secret::testutil::create_secret(*ctx->client);
-    ASSERT_NIL(ctx->client->devices.dispatch(
-        this->dev.key,
-        {synnax::device::set(
-            {.path = {"properties", "connection"},
-             .value = testutil::connection_json(conn_cfg)}
-        )}
-    ));
+    conn.auth = synnax::opcua::server::UsernameAuth{
+        .username = "user",
+        .password = secret::testutil::create_secret(*ctx->client),
+    };
+    ASSERT_NIL(
+        testutil::set_connection(*ctx->client, this->opc_server.key.to_string(), conn)
+    );
     reader = std::make_shared<secret::Reader>(
         std::make_shared<synnax::Synnax>(
-            rack_client_config(*ctx->client, this->dev.rack)
+            rack_client_config(*ctx->client, this->opc_server.rack)
         ),
-        secret::Config{.rack = this->dev.rack}
+        secret::Config{.rack = this->opc_server.rack}
     );
     auto p = x::json::Parser(task_cfg_json);
     UnaryReadTaskSource
@@ -1151,7 +1130,7 @@ TEST_F(TestReadTask, testInvalidDataHandlingInArrayMode) {
     // by clearing the frame and returning a warning
     x::json::json array_task_cfg{
         {"data_saving_disabled", false},
-        {"device", this->dev.key},
+        {"device", this->opc_server.key.to_string()},
         {"channels",
          x::json::json::array(
              {{{"key", "NS=2;I=1"},
@@ -1350,7 +1329,7 @@ TEST_F(TestReadTask, testErrorAggregationInArrayMode) {
     // Test that ArrayReadTaskSource aggregates multiple errors from different channels
     x::json::json multi_channel_array_cfg{
         {"data_saving_disabled", false},
-        {"device", this->dev.key},
+        {"device", this->opc_server.key.to_string()},
         {"channels",
          x::json::json::array(
              {{{"key", "NS=2;I=1"},
@@ -1437,23 +1416,18 @@ TEST_F(TestReadTask, testSkipSampleWithInvalidBooleanData) {
     invalid_conn_cfg.security_mode = "None";
     invalid_conn_cfg.security_policy = "None";
 
-    synnax::device::Device invalid_dev{
-        .key = make_unique_channel_name("opc_invalid_test_server"),
-        .rack = invalid_rack.key,
-        .location = "opc.tcp://localhost:4841",
-        .make = "opc",
-        .model = "OPC UA Server",
-        .name = "OPC UA Invalid Data Test Server",
-        .properties = x::json::json::object(
-            {{"connection", testutil::connection_json(invalid_conn_cfg)}}
-        ),
-    };
-    ASSERT_NIL(ctx->client->devices.create(invalid_dev));
+    const auto invalid_dev = ASSERT_NIL_P(
+        testutil::create_server(
+            *ctx->client,
+            invalid_rack.key,
+            {.endpoint = invalid_conn_cfg.endpoint}
+        )
+    );
 
     // Create a task that reads from the invalid boolean node
     x::json::json invalid_bool_cfg{
         {"data_saving_disabled", false},
-        {"device", invalid_dev.key},
+        {"device", invalid_dev.key.to_string()},
         {"channels",
          x::json::json::array(
              {{{"key", "NS=2;I=1"},
@@ -1524,22 +1498,17 @@ TEST_F(TestReadTask, testSkipSampleWithInvalidFloatData) {
     invalid_conn_cfg.security_mode = "None";
     invalid_conn_cfg.security_policy = "None";
 
-    synnax::device::Device invalid_dev{
-        .key = make_unique_channel_name("opc_invalid_float_server"),
-        .rack = invalid_rack.key,
-        .location = "opc.tcp://localhost:4842",
-        .make = "opc",
-        .model = "OPC UA Server",
-        .name = "OPC UA Invalid Float Server",
-        .properties = x::json::json::object(
-            {{"connection", testutil::connection_json(invalid_conn_cfg)}}
-        ),
-    };
-    ASSERT_NIL(ctx->client->devices.create(invalid_dev));
+    const auto invalid_dev = ASSERT_NIL_P(
+        testutil::create_server(
+            *ctx->client,
+            invalid_rack.key,
+            {.endpoint = invalid_conn_cfg.endpoint}
+        )
+    );
 
     x::json::json invalid_float_cfg{
         {"data_saving_disabled", false},
-        {"device", invalid_dev.key},
+        {"device", invalid_dev.key.to_string()},
         {"channels",
          x::json::json::array(
              {{{"key", "NS=2;I=2"},
@@ -1610,22 +1579,17 @@ TEST_F(TestReadTask, testFrameClearWithInvalidDoubleArrayData) {
     invalid_conn_cfg.security_mode = "None";
     invalid_conn_cfg.security_policy = "None";
 
-    synnax::device::Device invalid_dev{
-        .key = make_unique_channel_name("opc_invalid_double_server"),
-        .rack = invalid_rack.key,
-        .location = "opc.tcp://localhost:4843",
-        .make = "opc",
-        .model = "OPC UA Server",
-        .name = "OPC UA Invalid Double Server",
-        .properties = x::json::json::object(
-            {{"connection", testutil::connection_json(invalid_conn_cfg)}}
-        ),
-    };
-    ASSERT_NIL(ctx->client->devices.create(invalid_dev));
+    const auto invalid_dev = ASSERT_NIL_P(
+        testutil::create_server(
+            *ctx->client,
+            invalid_rack.key,
+            {.endpoint = invalid_conn_cfg.endpoint}
+        )
+    );
 
     x::json::json invalid_double_cfg{
         {"data_saving_disabled", false},
-        {"device", invalid_dev.key},
+        {"device", invalid_dev.key.to_string()},
         {"channels",
          x::json::json::array(
              {{{"key", "NS=2;I=3"},
@@ -1691,18 +1655,9 @@ TEST(OPCReadTaskConfig, testOPCDriverSetsAutoCommitTrue) {
     conn_cfg.security_mode = "None";
     conn_cfg.security_policy = "None";
 
-    synnax::device::Device dev{
-        .key = make_unique_channel_name("opc_test_device_key"),
-        .rack = rack.key,
-        .location = "opc.tcp://localhost:4840",
-        .make = "opc",
-        .model = "OPC UA Server",
-        .name = "OPC UA Test Device",
-        .properties = x::json::json::object(
-            {{"connection", testutil::connection_json(conn_cfg)}}
-        ),
-    };
-    ASSERT_NIL(client->devices.create(dev));
+    const auto dev = ASSERT_NIL_P(
+        testutil::create_server(*client, rack.key, {.endpoint = conn_cfg.endpoint})
+    );
 
     // Create index and data channels
     auto index_ch = ASSERT_NIL_P(client->channels.create(
@@ -1721,7 +1676,7 @@ TEST(OPCReadTaskConfig, testOPCDriverSetsAutoCommitTrue) {
     // Create task config
     x::json::json task_cfg{
         {"data_saving_disabled", false},
-        {"device", dev.key},
+        {"device", dev.key.to_string()},
         {"sample_rate", 25},
         {"stream_rate", 25},
         {"sampling", {{"type", "unary"}}},

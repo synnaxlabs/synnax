@@ -19,9 +19,8 @@ cc_library(
         "//client/cpp:synnax",
         "//client/cpp/errors",
         "//driver/opcua/connection",
-        "//driver/opcua/types",
         "//driver/secret",
         "//x/cpp/errors",
-        "//x/cpp/json",
+        "//x/cpp/uuid",
     ],
 )
