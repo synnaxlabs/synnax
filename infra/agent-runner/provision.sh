@@ -58,14 +58,6 @@ EOF
 systemctl daemon-reload
 systemctl enable --now agent-idle-stop.timer
 
-# Unattended upgrades run needrestart, which restarts each runner service whose job uses
-# an upgraded library and so cancels the job. A seat stops once idle, so the next boot
-# loads the new libraries.
-mkdir -p /etc/needrestart/conf.d
-cat > /etc/needrestart/conf.d/runners.conf << 'EOF'
-$nrconf{override_rc}{qr(^actions\.runner\.)} = 0;
-EOF
-
 apt-get update
 apt-get install -y build-essential git curl unzip jq docker.io python3 \
     autoconf automake libtool
