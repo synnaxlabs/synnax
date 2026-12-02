@@ -353,11 +353,11 @@ func (g *gates) release() []transfer {
 	return transfers
 }
 
-// nameHolder names, in a refusal of Cesium that wraps cesium.ErrHeld from a call on tr,
-// the writer that holds part of tr and that part. It names the holder that controls the
-// channel, or else the only holder, and otherwise "a writer". A refused write or commit
-// stays a validation error, and a refused open or delete wraps control.ErrUnauthorized.
-// It returns any other error unchanged.
+// nameHolder names, in a cesium.HeldError refusal of a call on tr, the writer that
+// holds part of tr and that part. It names the holder that controls the channel, or
+// else the only holder, and otherwise "a writer". A refused write or commit stays a
+// validation error, and a refused open or delete wraps control.ErrUnauthorized. It
+// returns any other error unchanged.
 func (cs *controls) nameHolder(err error, tr telem.TimeRange) error {
 	held, ok := errors.AsType[cesium.HeldError](err)
 	var chErr cesium.ChannelError
