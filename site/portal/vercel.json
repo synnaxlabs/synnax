@@ -1,6 +1,7 @@
 {
   "installCommand": "npx --yes pnpm@12.21.0 install --frozen-lockfile",
   "buildCommand": "npx --yes pnpm@12.21.0 --dir ../.. build:portal && npm run db:migrate",
+  "ignoreCommand": "npx --yes pnpm@12.21.0 dlx turbo@2.11.13 query affected --packages @synnaxlabs/portal --base \"${VERCEL_GIT_PREVIOUS_SHA:-HEAD^}\" --exit-code",
   "git": {
     "deploymentEnabled": {
       "**": false,
