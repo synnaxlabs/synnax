@@ -1518,7 +1518,7 @@ TEST(SizeTests, testParseErrorReasons) {
         SCOPED_TRACE(text);
         const auto [_, err] = Size::parse(text);
         ASSERT_OCCURRED_AS(err, errors::VALIDATION);
-        ASSERT_EQ(err.data.substr(err.data.find("': ") + 3), reason);
+        ASSERT_EQ(err.data().substr(err.data().find("': ") + 3), reason);
     }
 }
 
@@ -1528,7 +1528,7 @@ TEST(SizeTests, testParseErrorTruncatesInput) {
     const auto [_, err] = Size::parse(text);
     ASSERT_OCCURRED_AS(err, errors::VALIDATION);
     ASSERT_EQ(
-        err.data,
+        err.data(),
         "invalid size '" + std::string(64, 'x') +
             "...': expected a number followed by a unit (B, KB, MB, GB, TB)"
     );
@@ -1541,7 +1541,7 @@ TEST(SizeTests, testParseErrorTruncatesOnCharacterBoundary) {
     parser.field<Size>("max");
     const auto err = parser.error();
     ASSERT_OCCURRED_AS(err, errors::VALIDATION);
-    ASSERT_TRUE(err.data.contains("'" + std::string(63, 'x') + "...'"));
+    ASSERT_TRUE(err.data().contains("'" + std::string(63, 'x') + "...'"));
 }
 
 /// @brief it should replace invalid UTF-8 in a short input when it echoes it in an
@@ -1556,14 +1556,14 @@ TEST(SizeTests, testParseErrorReplacesInvalidUTF8) {
     }
     const auto [_, err] = Size::parse("1\xff");
     ASSERT_OCCURRED_AS(err, errors::VALIDATION);
-    ASSERT_TRUE(err.data.starts_with("invalid size '1?'"));
+    ASSERT_TRUE(err.data().starts_with("invalid size '1?'"));
 }
 
 /// @brief it should keep valid multi-byte characters when it echoes an input.
 TEST(SizeTests, testParseErrorKeepsValidUTF8) {
     const auto [_, err] = Size::parse("4 \xd0\x9c\xd0\x91");
     ASSERT_OCCURRED_AS(err, errors::VALIDATION);
-    ASSERT_TRUE(err.data.starts_with("invalid size '4 \xd0\x9c\xd0\x91'"));
+    ASSERT_TRUE(err.data().starts_with("invalid size '4 \xd0\x9c\xd0\x91'"));
 }
 
 /// @brief it should reject sizes beyond an int64.
@@ -1578,7 +1578,7 @@ TEST(SizeTests, testParseErrorMessage) {
     const auto [_, err] = Size::parse("4 XB");
     ASSERT_OCCURRED_AS(err, errors::VALIDATION);
     ASSERT_EQ(
-        err.data,
+        err.data(),
         "invalid size '4 XB': unknown unit 'XB', expected B, KB, MB, GB, or TB"
     );
 }
