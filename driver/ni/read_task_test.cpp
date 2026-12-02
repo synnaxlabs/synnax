@@ -884,10 +884,10 @@ protected:
             {"data_saving_disabled", false},
             {"sample_rate", 25},
             {"stream_rate", 25},
-            {"device", dev.key.to_string()},
             {"channels",
              x::json::json::array({{
                  {"key", "output_key"},
+                 {"device", dev.key.to_string()},
                  {"port", 0},
                  {"disabled", false},
                  {"line", 1},
@@ -1084,10 +1084,10 @@ protected:
             {"data_saving_disabled", false},
             {"sample_rate", 25},
             {"stream_rate", 25},
-            {"device", dev.key.to_string()},
             {"channels",
              x::json::json::array({{
                  {"type", "ci_frequency"},
+                 {"device", dev.key.to_string()},
                  {"key", "counter_freq_key"},
                  {"port", 0},
                  {"disabled", false},
@@ -1349,10 +1349,10 @@ TEST(ReadTaskConfigTest, testCounterEdgeCountConfig) {
         {"data_saving_disabled", true},
         {"sample_rate", 25},
         {"stream_rate", 25},
-        {"device", dev.key.to_string()},
         {"channels",
          x::json::json::array({{
              {"type", "ci_edge_count"},
+             {"device", dev.key.to_string()},
              {"key", "edge_count_key"},
              {"port", 0},
              {"disabled", false},
@@ -1396,10 +1396,10 @@ TEST(ReadTaskConfigTest, testCounterPeriodConfig) {
         {"data_saving_disabled", true},
         {"sample_rate", 25},
         {"stream_rate", 25},
-        {"device", dev.key.to_string()},
         {"channels",
          x::json::json::array({{
              {"type", "ci_period"},
+             {"device", dev.key.to_string()},
              {"key", "period_key"},
              {"port", 0},
              {"disabled", false},
@@ -1559,8 +1559,7 @@ TEST(ReadTaskConfigTest, testCrossDeviceMissingDevice) {
     ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
 }
 
-/// @brief it should fail to parse a task with no top-level device when a channel names
-/// no device.
+/// @brief it should fail to parse a task when a channel names no device.
 TEST(ReadTaskConfigTest, testCrossDeviceChannelWithoutDevice) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
@@ -1617,8 +1616,7 @@ TEST(ReadTaskConfigTest, testCrossDeviceChannelWithoutDevice) {
     );
 }
 
-/// @brief Verify a counter read config without a top-level device binds each
-/// channel's own device, the wire shape produced by per-channel-device consoles.
+/// @brief it should bind each counter channel to the location of its own device.
 TEST(ReadTaskConfigTest, testCounterReadCrossDeviceChannelLocations) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));

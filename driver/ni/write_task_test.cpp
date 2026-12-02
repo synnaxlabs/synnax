@@ -101,10 +101,10 @@ protected:
         const x::json::json j{
             {"data_saving_disabled", true},
             {"state_rate", 25},
-            {"device", dev.key.to_string()},
             {"channels",
              x::json::json::array({
                  {{"type", "ao_voltage"},
+                  {"device", dev.key.to_string()},
                   {"key", "output_key"},
                   {"port", 0},
                   {"disabled", false},
@@ -115,6 +115,7 @@ protected:
                  {
 
                      {"type", "ao_voltage"},
+                     {"device", dev.key.to_string()},
                      {"key", "output_key"},
                      {"port", 1},
                      {"disabled", false},
@@ -331,9 +332,10 @@ TEST_F(SingleChannelAnalogWriteTest, testLastWriteWins) {
 }
 
 /// @brief creates a function generator channel with no Synnax channels.
-x::json::json func_gen_channel(const int port) {
+x::json::json func_gen_channel(const int port, const synnax::ni::device::Device &dev) {
     return {
         {"type", "ao_func_gen"},
+        {"device", dev.key.to_string()},
         {"key", "gen" + std::to_string(port)},
         {"port", port},
         {"disabled", false},
@@ -359,8 +361,8 @@ TEST(WriteTaskConfigTest, testOnlyFunctionGenerators) {
     ASSERT_NIL(client->ni.devices.create(dev));
     const x::json::json j{
         {"state_rate", 25},
-        {"device", dev.key.to_string()},
-        {"channels", x::json::json::array({func_gen_channel(0), func_gen_channel(1)})}
+        {"channels",
+         x::json::json::array({func_gen_channel(0, dev), func_gen_channel(1, dev)})}
     };
     auto p = x::json::Parser(j);
     const WriteTaskConfig cfg(client, p, "ni_analog_write");
@@ -378,13 +380,46 @@ TEST(WriteTaskConfigTest, testOnlyFunctionGenerators) {
     EXPECT_EQ(calls[1]["args"]["physicalChannel"], "dev1/ao1");
 }
 
+/// @brief it should address each output on the device of its own channel.
+TEST(WriteTaskConfigTest, testChannelsOnTwoDevices) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto rack = ASSERT_NIL_P(client->racks.create("cat"));
+    auto create_dev = [&](const std::string &alias) {
+        auto dev = synnax::ni::device::Device{
+            .rack = rack.key,
+            .name = alias,
+            .resource_name = x::uuid::create().to_string(),
+            .alias = alias,
+            .model = "NI 9263",
+        };
+        EXPECT_NIL(client->ni.devices.create(dev));
+        return dev;
+    };
+    const auto mod1 = create_dev("cDAQ1Mod1");
+    const auto mod2 = create_dev("cDAQ1Mod2");
+    const x::json::json j{
+        {"state_rate", 25},
+        {"channels",
+         x::json::json::array({func_gen_channel(0, mod1), func_gen_channel(1, mod2)})}
+    };
+    auto p = x::json::Parser(j);
+    const WriteTaskConfig cfg(client, p, "ni_analog_write");
+    ASSERT_NIL(p.error());
+    auto mock = std::make_shared<daqmx::MockAPI>();
+    const auto dmx = std::make_shared<daqmx::SugaredAPI>(mock);
+    ASSERT_NIL(cfg.apply(dmx, nullptr));
+    const auto calls = mock->calls_to("CreateAOFuncGenChan");
+    ASSERT_EQ(calls.size(), 2);
+    EXPECT_EQ(calls[0]["args"]["physicalChannel"], "cDAQ1Mod1/ao0");
+    EXPECT_EQ(calls[1]["args"]["physicalChannel"], "cDAQ1Mod2/ao1");
+}
+
 /// @brief it should refuse a write task that names no device.
 TEST(WriteTaskConfigTest, testNoDevice) {
     const auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    const x::json::json j{
-        {"state_rate", 25},
-        {"channels", x::json::json::array({func_gen_channel(0)})}
-    };
+    auto ch = func_gen_channel(0, synnax::ni::device::Device{});
+    ch.erase("device");
+    const x::json::json j{{"state_rate", 25}, {"channels", x::json::json::array({ch})}};
     auto p = x::json::Parser(j);
     const WriteTaskConfig cfg(client, p, "ni_analog_write");
     ASSERT_OCCURRED_AS(p.error(), x::errors::VALIDATION);
@@ -410,11 +445,11 @@ TEST_F(SingleChannelAnalogWriteTest, testFunctionGeneratorIsNotCommanded) {
     ASSERT_NIL(client->ni.devices.create(dev));
     const x::json::json j{
         {"state_rate", 25},
-        {"device", dev.key.to_string()},
         {"channels",
          x::json::json::array(
-             {func_gen_channel(0),
+             {func_gen_channel(0, dev),
               {{"type", "ao_voltage"},
+               {"device", dev.key.to_string()},
                {"key", "voltage"},
                {"port", 1},
                {"disabled", false},
@@ -494,10 +529,10 @@ TEST(WriteTaskConfigTest, testInvalidChannelType) {
     x::json::json j{
         {"data_saving_disabled", true},
         {"state_rate", 25},
-        {"device", dev.key.to_string()},
         {"channels",
          x::json::json::array(
              {{{"type", "INVALID_CHANNEL_TYPE"}, // Invalid channel type
+               {"device", dev.key.to_string()},
                {"key", "output_key"},
                {"port", 0},
                {"disabled", false},
@@ -567,10 +602,10 @@ protected:
         const x::json::json j{
             {"data_saving_disabled", false},
             {"state_rate", 25},
-            {"device", this->dev.key.to_string()},
             {"channels",
              x::json::json::array({
                  {{"type", "ao_voltage"},
+                  {"device", this->dev.key.to_string()},
                   {"key", "output_key"},
                   {"port", port},
                   {"disabled", false},
@@ -669,12 +704,7 @@ TEST_F(SharedIndexWriteTest, testRestartIgnoresReleasedWriter) {
 /// @brief it should not keep a command that DAQmx rejects as out of bounds in the write
 /// buffer, where it would fail every later command to the other channels.
 TEST(WriteTaskSinkTest, testOutOfBoundsCommandIsNotWrittenAgain) {
-    x::json::Parser p(
-        x::json::json{
-            {"device", "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"},
-            {"channels", x::json::json::array()}
-        }
-    );
+    x::json::Parser p(x::json::json{{"channels", x::json::json::array()}});
     WriteTaskConfig cfg(nullptr, p, "ni_analog_write");
     for (const synnax::channel::Key key: {1, 2}) {
         auto out = std::make_unique<channel::Output>();

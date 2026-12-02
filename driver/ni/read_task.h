@@ -32,9 +32,6 @@
 namespace driver::ni {
 /// @brief the configuration for a read task.
 struct ReadTaskConfig : common::BaseReadTaskConfig {
-    /// @brief the device of every channel in the task. Absent when each channel
-    /// names its own device.
-    const std::optional<::synnax::ni::device::Key> device;
     /// @brief sets the timing source for the task. If not provided, the task will
     /// use software timing on digital tasks and the sample clock on analog tasks.
     const std::string timing_source;
@@ -59,7 +56,6 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     /// @brief Move constructor to allow transfer of ownership
     ReadTaskConfig(ReadTaskConfig &&other) noexcept:
         common::BaseReadTaskConfig(std::move(other)),
-        device(other.device),
         timing_source(other.timing_source),
         samples_per_chan(other.samples_per_chan),
         software_timed(other.software_timed),
@@ -81,7 +77,6 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         common::TimingConfig timing_cfg = common::TimingConfig()
     ):
         BaseReadTaskConfig(cfg, timing_cfg),
-        device(cfg.field<std::optional<::synnax::ni::device::Key>>("device")),
         timing_source(cfg.field<std::string>("timing_source", "")),
         samples_per_chan(sample_rate / stream_rate),
         software_timed(
@@ -127,42 +122,16 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             return;
         }
         auto remote_channels = map_channel_keys(channel_vec);
-        std::vector<::synnax::ni::device::Key> dev_keys;
+        std::vector<std::optional<::synnax::ni::device::Key>> dev_keys;
         dev_keys.reserve(this->channels.size());
-        for (const auto &ch: this->channels) {
-            const auto key = this->device.has_value() ? this->device : ch->dev_key;
-            if (!key.has_value()) {
-                cfg.field_err("device", "every channel must name a device");
-                return;
-            }
-            dev_keys.push_back(*key);
-        }
-        auto [devices_vec, dev_err] = client->ni.devices.retrieve(
-            ::synnax::ni::device::Where{.key = dev_keys}
-        );
-        if (dev_err) {
-            cfg.field_err(
-                "device",
-                "failed to retrieve devices for task: " + dev_err.data()
-            );
-            return;
-        }
-        std::unordered_map<::synnax::ni::device::Key, std::string> aliases;
-        for (const auto &dev: devices_vec)
-            aliases[dev.key] = dev.alias;
-        for (const auto &key: dev_keys)
-            if (!aliases.contains(key)) {
-                cfg.field_err(
-                    "device",
-                    "failed to retrieve devices for task: device " + key.to_string() +
-                        " not found"
-                );
-                return;
-            }
+        for (const auto &ch: this->channels)
+            dev_keys.push_back(ch->dev_key);
+        const auto aliases = retrieve_aliases(client, cfg, dev_keys);
+        if (aliases.empty()) return;
         for (std::size_t i = 0; i < this->channels.size(); i++) {
             auto &ch = this->channels[i];
             const auto &remote_ch = remote_channels.at(ch->synnax_key);
-            ch->bind_remote_info(remote_ch, aliases.at(dev_keys[i]));
+            ch->bind_remote_info(remote_ch, aliases[i]);
             if (ch->ch.index != 0) this->indexes.insert(ch->ch.index);
         }
     }
