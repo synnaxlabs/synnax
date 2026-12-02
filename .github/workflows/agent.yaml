@@ -214,6 +214,7 @@ jobs:
           left=$((BUDGET - ($(date +%s) - STARTED) / 60))
           minutes=$((left > 20 ? left - 10 : left / 2))
           args+=(--timeout-minutes "$minutes")
+          export AGENT_DEADLINE=$(($(date +%s) + minutes * 60))
           if [ -n "$PR" ] && [ "$PR" != "0" ]; then args+=(--pr "$PR"); fi
           if [ -n "$TITLE" ]; then args+=(--title "$TITLE"); fi
           if [ -n "$LABELS" ]; then args+=(--labels "$LABELS"); fi
