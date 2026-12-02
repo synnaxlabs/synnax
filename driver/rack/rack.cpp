@@ -73,54 +73,8 @@ status::Health outbox_stuck(
     };
 }
 
-bool Rack::should_exit(
-    const x::errors::Error &err,
-    const std::function<void()> &on_shutdown,
-    const bool reconnecting,
-    const bool expired
-) {
-    if (!err) return false;
-    if (!expired && waits_out(err, reconnecting) &&
-        (reconnecting ? this->breaker.wait_unlimited(err) : this->breaker.wait(err)))
-        return false;
-    // A stop came first, so the error did not stop the rack.
-    if (!this->breaker.running()) return true;
-    this->run_err = err;
-    if (on_shutdown) on_shutdown();
-    return true;
-}
-
-Rack::~Rack() {
-    this->stop();
-    // A detached worker still uses the task manager, so it lives until the process
-    // exits.
-    if (this->task_manager != nullptr && this->task_manager->worker_detached()) {
-        [[maybe_unused]] const auto *const leaked = this->task_manager.release();
-    }
-}
-
-void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) {
-    x::thread::set_name("rack");
-    LOG(INFO) << x::thread::rt::capabilities();
-    Config cfg;
-    const auto started = std::chrono::steady_clock::now();
-    while (true) {
-        auto [loaded, err] = Config::load(args, this->breaker);
-        if (!err) {
-            cfg = std::move(loaded);
-            break;
-        }
-        // A failed load returns the settings it read before it failed, so the timeout
-        // comes from them, or is the default.
-        const auto timeout = loaded.retry.startup_timeout;
-        const bool expired = timeout != x::telem::TimeSpan::ZERO() &&
-                             std::chrono::steady_clock::now() - started >=
-                                 timeout.chrono();
-        if (this->should_exit(err, on_shutdown, false, expired)) return;
-    }
-    VLOG(1) << "loaded config. starting task manager";
-    const auto rt_manager = std::make_shared<x::thread::rt::Manager>();
-    const auto client = cfg.new_client();
+std::unique_ptr<outbox::Outbox>
+open_outbox(Config &cfg, const std::shared_ptr<synnax::Synnax> &client) {
     const auto data = cfg.state_dir / DATA_DIR;
     const auto keys_path = data / arc::status::KEYS_FILE;
     auto outbox_cfg = cfg.outbox;
@@ -192,6 +146,58 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
         LOG(ERROR) << "[rack] " << keys_err.data();
         keys = nullptr;
     }
+    return std::move(outbox);
+}
+
+bool Rack::should_exit(
+    const x::errors::Error &err,
+    const std::function<void()> &on_shutdown,
+    const bool reconnecting,
+    const bool expired
+) {
+    if (!err) return false;
+    if (!expired && waits_out(err, reconnecting) &&
+        (reconnecting ? this->breaker.wait_unlimited(err) : this->breaker.wait(err)))
+        return false;
+    // A stop came first, so the error did not stop the rack.
+    if (!this->breaker.running()) return true;
+    this->run_err = err;
+    if (on_shutdown) on_shutdown();
+    return true;
+}
+
+Rack::~Rack() {
+    this->stop();
+    // A detached worker still uses the task manager, so it lives until the process
+    // exits.
+    if (this->task_manager != nullptr && this->task_manager->worker_detached()) {
+        [[maybe_unused]] const auto *const leaked = this->task_manager.release();
+    }
+}
+
+void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) {
+    x::thread::set_name("rack");
+    LOG(INFO) << x::thread::rt::capabilities();
+    Config cfg;
+    const auto started = std::chrono::steady_clock::now();
+    while (true) {
+        auto [loaded, err] = Config::load(args, this->breaker);
+        if (!err) {
+            cfg = std::move(loaded);
+            break;
+        }
+        // A failed load returns the settings it read before it failed, so the timeout
+        // comes from them, or is the default.
+        const auto timeout = loaded.retry.startup_timeout;
+        const bool expired = timeout != x::telem::TimeSpan::ZERO() &&
+                             std::chrono::steady_clock::now() - started >=
+                                 timeout.chrono();
+        if (this->should_exit(err, on_shutdown, false, expired)) return;
+    }
+    VLOG(1) << "loaded config. starting task manager";
+    const auto rt_manager = std::make_shared<x::thread::rt::Manager>();
+    const auto client = cfg.new_client();
+    auto outbox = open_outbox(cfg, client);
     {
         std::lock_guard lock{this->mu};
         // A stop that came first sees no task manager, so none starts.
