@@ -19,6 +19,8 @@ from framework.hardware_case import HardwareCase
 
 KNOWN_HOSTS = pathlib.Path("C:/hitl/keys/known_hosts")
 """The host keys of the station's machines."""
+DRIVER = "/usr/local/bin/synnax-driver"
+"""Where the Driver service of a machine runs from."""
 
 _DIR = "$HOME/hitl"
 _SSH_TIMEOUT = 60
@@ -42,14 +44,16 @@ class RemoteDriverCase(HardwareCase):
     """The Driver that the workflow downloads from the build."""
     rack_name: str
     """The rack the Driver enrolls, named after the machine's hostname."""
+    start_args = ""
+    """Flags that start_driver adds to the start command of the Driver."""
 
     rack: sy.Rack
     _driver_started = False
 
     def setup(self) -> None:
         self.check_clock()
-        # A run that the conductor abandoned can leave its Driver running.
-        self.ssh(f"(pkill -9 -x synnax-driver; rm -rf {_DIR}) && mkdir -p {_DIR}")
+        self.stop_stale_drivers()
+        self.ssh(f"rm -rf {_DIR} && mkdir -p {_DIR}")
         # scp does not expand $HOME. A relative scp path starts at the home directory.
         self._scp([str(self.binary), f"{self.host}:hitl/synnax-driver"])
         self.ssh(f"chmod +x {_DIR}/synnax-driver")
@@ -62,6 +66,14 @@ class RemoteDriverCase(HardwareCase):
         self.track_test_racks([self.rack])
         # Later setups in the chain, such as ArcCase's, deploy to the running Driver.
         super().setup()
+
+    def stop_stale_drivers(self) -> None:
+        """Stops each Driver that a run the conductor abandoned left on the machine,
+        after the service that would start a stopped Driver again."""
+        self.ssh(
+            f"if [ -e {DRIVER} ]; then sudo -n {DRIVER} uninstall || exit 1; fi; "
+            "pkill -9 -x synnax-driver; true"
+        )
 
     @abstractmethod
     def check_clock(self) -> None:
@@ -77,7 +89,7 @@ class RemoteDriverCase(HardwareCase):
         self._driver_started = True
         # Only the Driver runs in the background, so the session ends and $! is its PID.
         self.ssh(
-            f"cd {_DIR} && {{ nohup ./synnax-driver start "
+            f"cd {_DIR} && {{ nohup ./synnax-driver start {self.start_args} "
             f"--standalone --host {conn.server_address} --port {conn.port} "
             f"--username {conn.username} --password {conn.password} "
             f"--state-file {_DIR}/state.json --disable-stdin-stop "
@@ -143,7 +155,13 @@ class RemoteDriverCase(HardwareCase):
 
         :raises RuntimeError: If the command fails.
         """
-        return _run(["ssh", *self._ssh_options(), self.host, command])
+        # Windows OpenSSH does not exit after some commands, such as `synnax-driver
+        # install`, unless their output arrives in one write.
+        buffered = (
+            f'out=$(mktemp) && {{ ( {command} ) > "$out" 2>&1; rc=$?; '
+            'cat "$out"; rm -f "$out"; exit $rc; }'
+        )
+        return _run(["ssh", *self._ssh_options(), self.host, buffered])
 
     def teardown(self) -> None:
         try:

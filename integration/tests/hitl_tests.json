@@ -38,6 +38,13 @@
       "tests": [{ "case": "hitl/cx_driver" }, { "case": "hitl/cx_ethercat" }]
     },
     {
+      "sequence_name": "Server-2",
+      "tests": [
+        { "case": "hitl/server2_driver" },
+        { "case": "hitl/server2_service" }
+      ]
+    },
+    {
       "sequence_name": "EtherCAT Driver restarts",
       "isolated": true,
       "tests": [{ "case": "hitl/ethercat_restarts" }]
