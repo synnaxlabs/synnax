@@ -20,6 +20,8 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
+	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -362,6 +364,48 @@ var _ = Describe("Service", func() {
 					Count(ctx, db)).To(Equal(2))
 			},
 		)
+	})
+
+	Describe("ImpliedTables", func() {
+		It("Should let a binder commit the pending drop of a stored channel delete, "+
+			"which a binder without them refuses", func(ctx SpecContext) {
+			create := func() channel.Channel {
+				GinkgoHelper()
+				ch := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.TimestampT,
+					IsIndex:  true,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &ch)
+				})).To(Succeed())
+				return ch
+			}
+			deleted, kept := create(), create()
+			grantOn(
+				ctx,
+				author.ResourceID(),
+				[]access.Action{access.ActionDelete},
+				channel.ResourceID(deleted.Key()),
+				channel.ResourceID(kept.Key()),
+			)
+			Expect(deleteChannels(
+				AuthedCtx(ctx, author),
+				apichannel.DeleteRequest{Keys: channel.Keys{deleted.Key()}},
+			)).Error().ToNot(HaveOccurred())
+			withoutImplied := bind.Write(MustSucceed(bind.NewService(bind.ServiceConfig{
+				DB:   db,
+				RBAC: rbacSvc,
+				Held: apiauth.HeldTables(),
+			})), apiSvc.Delete)
+			Expect(withoutImplied(
+				AuthedCtx(ctx, author),
+				apichannel.DeleteRequest{Keys: channel.Keys{kept.Key()}},
+			)).Error().To(MatchError(ContainSubstring("has no resource type")))
+			Expect(channelSvc.NewRetrieve().
+				Where(channel.MatchKeys(deleted.Key(), kept.Key())).
+				Count(ctx, db)).To(Equal(1))
+		})
 	})
 
 	Describe("Storage", func() {
