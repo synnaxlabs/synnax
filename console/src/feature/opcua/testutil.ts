@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { rack, Synnax, task } from "@synnaxlabs/client";
+import type { opcua, rack, Synnax, task } from "@synnaxlabs/client";
 import { deep, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { screen } from "@testing-library/react";
@@ -44,8 +44,8 @@ export interface CreateOPCDeviceOptions {
 }
 
 /**
- * Creates a configured OPC UA server device on the live Core, and the typed server under
- * the same key that task configs reference.
+ * Creates a configured OPC UA server device on the live Core, and the typed server
+ * under the same key that task configs reference.
  */
 export const createOPCDevice = async (
   client: Synnax,
@@ -96,20 +96,29 @@ export const createVariableNode = (dataType: string = ""): Device.ScannedNode =>
   };
 };
 
+/** Creates an OPC UA server, with a legacy device under the same key. */
+export const createOPCServer = async (
+  client: Synnax,
+  options?: CreateOPCDeviceOptions,
+): Promise<opcua.server.Server> =>
+  await client.opcua.servers.retrieve({
+    key: (await createOPCDevice(client, options)).key,
+  });
+
 /**
  * Creates a rack that reports as running until the test ends, with an OPC UA scan task
- * and a device on that rack.
+ * and a server on that rack.
  */
 export const createScannedDevice = async (
   client: Synnax,
-): Promise<{ scan: task.Task; device: Device.Device }> => {
+): Promise<{ scan: task.Task; device: opcua.server.Server }> => {
   const rack = await createRunningRack(client, "opc");
   const scan = await rack.createTask({
     name: uniqueName("opcua_scan"),
     type: Device.SCAN_TYPE,
     config: {},
   });
-  return { scan, device: await createOPCDevice(client, { rack: rack.key }) };
+  return { scan, device: await createOPCServer(client, { rack: rack.key }) };
 };
 
 /** Creates the member at field of a structure node, as the browser lists it. */

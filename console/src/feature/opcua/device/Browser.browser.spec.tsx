@@ -17,7 +17,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { describe, expect, it } from "vitest";
 
 import { OPCUA } from "@/feature/opcua";
-import { createOPCDevice, createScannedDevice } from "@/feature/opcua/testutil";
+import { createOPCServer, createScannedDevice } from "@/feature/opcua/testutil";
 import {
   answerCommand,
   answerNextCommand,
@@ -68,7 +68,7 @@ describe("opc device haul utilities", () => {
 describe("Browser", () => {
   it("should surface a scan task retrieval failure as an error status", async () => {
     const client = createTestClient();
-    const dev = await createOPCDevice(client);
+    const dev = await createOPCServer(client);
     const { wrapper } = await createConsoleWrapper({ client });
     let statuses: Status.NotificationSpec[] = [];
     const { container } = render(
