@@ -62,6 +62,13 @@ class TestReadFindings:
         }
         assert read_findings(sarif) == [Finding("a", "error", "x.go:3", "a at x.go")]
 
+    def test_should_skip_suppressed_results(self) -> None:
+        """Should not count a result that a skip comment suppresses."""
+        suppressed = result("b", "warning", "main.tf", 9)
+        suppressed["suppressions"] = [{"kind": "inSource", "justification": "why"}]
+        sarif = {"runs": [{"results": [result("a", "error", "x.go", 3), suppressed]}]}
+        assert read_findings(sarif) == [Finding("a", "error", "x.go:3", "a at x.go")]
+
 
 class TestMain:
     """Tests for building the report from a scan directory."""
