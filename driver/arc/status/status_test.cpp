@@ -206,45 +206,6 @@ TEST(StatusModuleTest, ReturnsNotFoundForUnknownType) {
     EXPECT_EQ(created, nullptr);
 }
 
-/// @brief exit_spec declares the input shape of the exit native.
-::arc::stl::testutil::NodeSpec exit_spec() {
-    ::arc::stl::testutil::NodeSpec spec;
-    spec.type = "exit";
-    spec.inputs.push_back(str_input("message"));
-    spec.inputs.push_back(str_input("variant"));
-    return spec;
-}
-
-/// @brief it should record the first exit that a program asks for.
-TEST(ExitTest, RecordsFirstExit) {
-    auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    auto exit = std::make_shared<ExitState>();
-    Module module(client, noopReporter(), exit);
-    EXPECT_TRUE(module.handles("exit"));
-    const auto first = exit_spec().config({"Done", "info"});
-    const auto second = exit_spec().config({"Later", ""});
-    auto first_node = ASSERT_NIL_P(module.create(first.make_config()));
-    auto second_node = ASSERT_NIL_P(module.create(second.make_config()));
-    EXPECT_FALSE(exit->requested().has_value());
-    auto ctx = make_context();
-    ASSERT_NIL(first_node->next(ctx));
-    ASSERT_NIL(second_node->next(ctx));
-    ASSERT_TRUE(exit->requested().has_value());
-    EXPECT_EQ(exit->requested().value().message, "Done");
-    EXPECT_EQ(exit->requested().value().variant, "info");
-    EXPECT_FALSE(first_node->is_output_truthy(0));
-    exit->clear();
-    EXPECT_FALSE(exit->requested().has_value());
-}
-
-/// @brief it should fail to create an exit node without an exit state.
-TEST(ExitTest, FailsWithoutExitState) {
-    auto client = std::make_shared<synnax::Synnax>(new_test_client());
-    Module module(client, noopReporter());
-    const auto f = exit_spec().config({"", ""});
-    ASSERT_OCCURRED_AS_P(module.create(f.make_config()), x::errors::VALIDATION);
-}
-
 TEST(SetStatusTest, ReadsAVarBoundMessageAtFireTime) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     std::vector<Report> calls;

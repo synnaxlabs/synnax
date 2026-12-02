@@ -33,6 +33,7 @@
 #include "arc/cpp/runtime/loop/loop.h"
 #include "arc/cpp/runtime/runtime.h"
 #include "arc/cpp/runtime/state/state.h"
+#include "driver/arc/program/program.h"
 #include "driver/arc/ranges/ranges.h"
 #include "driver/arc/status/status.h"
 #include "driver/bypass/pipeline/factory.h"
@@ -72,7 +73,7 @@ struct ExitStatus {
 
 /// @brief returns the final task status that e asks for. An empty field takes its
 /// default, and an unknown variant becomes an error.
-inline ExitStatus exit_status(const status::Exit &e) {
+inline ExitStatus exit_status(const program::Exit &e) {
     ExitStatus s{
         .variant = e.variant,
         .message = e.message.empty() ? "Stopped task" : e.message,
@@ -196,8 +197,8 @@ class Task final : public task::Task {
     std::mutex lifecycle_mu;
     /// @brief the exit that the program of the current run asks for. Only the runtime
     /// thread touches it while the runtime runs.
-    std::shared_ptr<status::ExitState>
-        exit_state = std::make_shared<status::ExitState>();
+    std::shared_ptr<program::ExitState>
+        exit_state = std::make_shared<program::ExitState>();
     /// @brief true from an exit call until its stop ends or a stop command cancels it.
     /// Requires state_mu.
     bool exiting = false;
@@ -360,7 +361,7 @@ class Task final : public task::Task {
     /// @brief waits for the source to write the last outputs of the runtime, then
     /// stops the task and writes the status that e asks for. Does nothing when a stop
     /// command comes first.
-    void exit(const status::Exit &e) {
+    void exit(const program::Exit &e) {
         {
             std::unique_lock lock(this->state_mu);
             this->exit_cv.wait(lock, [this] {
@@ -449,9 +450,9 @@ public:
                         ) {
                             std::lock_guard lock(task_ptr->state_mu);
                             task_ptr->state.send_warning(message, description);
-                        },
-                        task->exit_state
+                        }
                     ),
+                    std::make_shared<::driver::arc::program::Module>(task->exit_state),
                     std::make_shared<::driver::arc::ranges::Module>(
                         ctx->client,
                         [task_ptr = task.get()](

@@ -3806,7 +3806,9 @@ protected:
     /// @brief starts a task that runs src and reads values from the trigger channel.
     void start(const std::string &src, const std::vector<uint8_t> &values) {
         synnax::arc::AutomationArc prog{{.name = make_unique_channel_name("exit")}};
-        prog.source = synnax::arc::TextSource{.text = ::arc::text::Text{.raw = src}};
+        prog.source = synnax::arc::TextSource{
+            .text = ::arc::text::Text{.raw = "import program\n" + src}
+        };
         ASSERT_NIL(create_automation(this->client, prog));
         const auto rack = ASSERT_NIL_P(
             this->client->racks.create(make_unique_channel_name("arc_exit_rack"))
@@ -3843,14 +3845,15 @@ protected:
     }
 };
 
-/// @brief it should stop the task from a stage with the status that exit sets.
+/// @brief it should stop the task from a stage with the status that program.exit
+/// sets.
 TEST_F(ArcExit, StopsFromStage) {
     this->start(
         "sequence main {\n"
         "    stage burn {\n"
         "        " +
             this->trig.name +
-            " == 2 => exit(message=\"Burn complete\", variant=\"info\")\n"
+            " == 2 => program.exit(message=\"Burn complete\", variant=\"info\")\n"
             "    }\n"
             "}\n" +
             this->trig.name + " == 1 => main\n",
@@ -3872,7 +3875,7 @@ TEST_F(ArcExit, StopsFromSequenceStep) {
             this->trig.name +
             " == 2 => next\n"
             "    }\n"
-            "    exit(message=\"Sequence done\", variant=\"warning\")\n"
+            "    program.exit(message=\"Sequence done\", variant=\"warning\")\n"
             "}\n" +
             this->trig.name + " == 1 => main\n",
         {1, 2}
@@ -3891,7 +3894,7 @@ TEST_F(ArcExit, DeliversWritesThenReleasesControl) {
     ));
     this->start(
         this->trig.name + " -> " + this->out.name + "\n" + this->trig.name +
-            " => exit()\n",
+            " => program.exit()\n",
         {0, 7}
     );
     std::vector<uint8_t> written;
