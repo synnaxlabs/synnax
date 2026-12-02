@@ -11,15 +11,20 @@ package cesium_test
 
 import (
 	"math"
+	"path"
+	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
+	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Channel", Ordered, func() {
@@ -240,4 +245,98 @@ var _ = Describe("Channel", Ordered, func() {
 			})
 		})
 	}
+})
+
+var _ = Describe("Channel after a crash", func() {
+	index := cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT}
+	DescribeTable(
+		"Should keep each channel that CreateChannel created",
+		func(ctx SpecContext, crash fault.CrashConfig) {
+			disk := MustSucceed(fault.New(fault.Config{}))
+			db := mustOpenDBOnFS(ctx, disk)
+			Expect(db.CreateChannel(
+				ctx,
+				index,
+				cesium.Channel{Key: 2, Index: 1, DataType: telem.Float32T},
+				cesium.Channel{Key: 3, Index: 1, DataType: telem.Int64T},
+			)).To(Succeed())
+			created := MustSucceed(db.RetrieveChannels(ctx, 1, 2, 3))
+			recovered := mustOpenDBOnFS(ctx, MustSucceed(disk.Crash(crash)))
+			Expect(recovered.RetrieveChannels(ctx, 1, 2, 3)).To(Equal(created))
+		},
+		Entry(
+			"when the crash keeps no change that is not durable",
+			fault.CrashConfig{},
+		),
+		Entry(
+			"when the crash keeps each directory entry but no data that is not durable",
+			fault.CrashConfig{EntrySurvivalRate: 1},
+		),
+	)
+	It("Should keep the channels created before one that fails", func(ctx SpecContext) {
+		disk := MustSucceed(fault.New(fault.Config{}))
+		db := mustOpenDBOnFS(ctx, disk)
+		Expect(db.CreateChannel(ctx, index, index)).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("already exists")),
+		))
+		created := MustSucceed(db.RetrieveChannel(ctx, 1))
+		recovered := mustOpenDBOnFS(ctx, MustSucceed(disk.Crash(fault.CrashConfig{})))
+		Expect(recovered.RetrieveChannel(ctx, 1)).To(Equal(created))
+	})
+})
+
+// rootSyncFS counts the syncs of the root directory of the file system that it wraps.
+type rootSyncFS struct {
+	fs.FS
+	dir   string
+	syncs *atomic.Int32
+}
+
+func (f rootSyncFS) Sub(name string) (fs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	return rootSyncFS{FS: sub, dir: path.Join(f.dir, name), syncs: f.syncs}, err
+}
+
+func (f rootSyncFS) SyncDir(name string) error {
+	if path.Join(f.dir, name) == "" {
+		f.syncs.Add(1)
+	}
+	return f.FS.SyncDir(name)
+}
+
+var _ = Describe("Channel root sync", func() {
+	index := cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT}
+	DescribeTable(
+		"Should sync the root once when CreateChannel creates a channel",
+		func(ctx SpecContext, result types.GomegaMatcher, syncs int, ch ...cesium.Channel) {
+			counted := &atomic.Int32{}
+			db := mustOpenDBOnFS(ctx, rootSyncFS{FS: fs.NewMem(), syncs: counted})
+			before := counted.Load()
+			Expect(db.CreateChannel(ctx, ch...)).To(result)
+			Expect(counted.Load() - before).To(BeEquivalentTo(syncs))
+		},
+		Entry("and not for no channels", Succeed(), 0),
+		Entry(
+			"and not for a first channel that fails",
+			MatchError(validate.ErrValidation),
+			0,
+			cesium.Channel{Key: 2, DataType: telem.Float32T},
+		),
+		Entry(
+			"for many channels",
+			Succeed(),
+			1,
+			index,
+			cesium.Channel{Key: 2, Index: 1, DataType: telem.Float32T},
+			cesium.Channel{Key: 3, Index: 1, DataType: telem.Int64T},
+		),
+		Entry(
+			"for the channels before one that fails",
+			MatchError(validate.ErrValidation),
+			1,
+			index,
+			index,
+		),
+	)
 })

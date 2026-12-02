@@ -299,6 +299,30 @@ var _ = Describe("Service", func() {
 			})).To(Succeed())
 		})
 
+		It("Should stamp the dispatch key onto the create broadcast", func(
+			ctx SpecContext,
+		) {
+			grantWrites(ctx, svc.Rack.EmbeddedKey)
+			next := testutil.StreamDispatchKeys(
+				ctx,
+				db,
+				svc,
+				"sy_modbus_server_action_set",
+			)
+			res := MustSucceed(create(
+				testutil.AuthedCtx(ctx, u),
+				apiserver.CreateRequest{
+					Servers:     []server.Server{newServer()},
+					DispatchKey: "dk-create",
+				},
+			))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Modbus.Servers.NewWriter(tx).
+					Delete(ctx, res.Servers[0].Key)
+			})).To(Succeed())
+			Expect(next()).To(Equal("dk-create"))
+		})
+
 		It("Should not echo a status the client sent", func(ctx SpecContext) {
 			grantWrites(ctx, svc.Rack.EmbeddedKey)
 			s := newServer()

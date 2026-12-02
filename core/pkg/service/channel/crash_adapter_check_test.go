@@ -177,15 +177,13 @@ var _ = Describe("Crash adapter check", func() {
 			func(ctx SpecContext) {
 				e := MustSucceed(openEngine(ctx, disk, true))
 				DeferCleanup(func() { Expect(e.Close()).To(Succeed()) })
-				Expect(e.cesium.CreateChannel(ctx, cesium.Channel{
-					Key:      99,
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				})).To(Succeed())
+				f := MustSucceed(e.ts.Open("probe.tmp", os.O_CREATE|os.O_WRONLY))
+				MustSucceed(f.Write([]byte("taco")))
+				Expect(f.Close()).To(Succeed())
+				Expect(e.ts.Rename("probe.tmp", "probe")).To(Succeed())
 				image := MustSucceed(disk.Crash(fault.CrashConfig{}))
-				// Cesium writes meta.json to a temporary file and renames it, with no
-				// Sync. A directory sync makes the rename durable, not the bytes.
-				info := MustSucceed(image.Stat("cesium/99/meta.json"))
+				// A directory sync makes the rename durable, not the bytes.
+				info := MustSucceed(image.Stat("cesium/probe"))
 				Expect(info.Size()).To(BeZero())
 			},
 		)
@@ -299,9 +297,11 @@ var _ = Describe("Crash adapter check", func() {
 		},
 	)
 
-	// The plain violations come from a removal that no sync makes durable, so they stay
-	// when the record delete comes first. In the durable mode, a crash between the two
-	// deletes then keeps the Cesium channel instead of losing the samples of d<k>.
+	// The plain violations stay when the record delete comes first. A removal that no
+	// sync makes durable keeps the Cesium channel of each deleted record, 3, 5, 7, and
+	// 9, and a crash between the durable Cesium create and the record commit keeps one
+	// with no record, 4, 6, and 8. In the durable mode, a crash between the two deletes
+	// then keeps the Cesium channel instead of losing the samples of d<k>.
 	DescribeTable("Should find the violations of a delete whose record goes first",
 		func(ctx SpecContext, dirsDurable bool, want []string) {
 			result, err := crash.Run(ctx, crash.Config{
@@ -321,15 +321,13 @@ var _ = Describe("Crash adapter check", func() {
 			Expect(errors.As(err, &first)).To(BeTrue(), "no violation: %v", err)
 			Expect(violations(result)).To(ConsistOf(want))
 		},
-		Entry("plain", false, orphans(3, 5, 7, 9)),
+		Entry("plain", false, orphans(3, 4, 5, 6, 7, 8, 9)),
 		Entry("with durable Cesium directories", true, slices.Concat(
-			emptyMeta("the engine did not recover", 1, 4, 6, 8),
-			emptyMeta("the engine did not recover after a crash in recovery", 1, 2),
 			[]string{
 				"R4: the engine did not recover: data_type: required\n" +
 					"index: non-indexed channel must have an index",
 			},
-			orphans(3, 5, 7, 9),
+			orphans(1, 2, 3, 4, 5, 6, 7, 8, 9),
 		)),
 	)
 })

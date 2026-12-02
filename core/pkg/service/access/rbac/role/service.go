@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package role stores the roles of the Core. A role is a named set of policies, and
+// each user and rack holds one role.
 package role
 
 import (
