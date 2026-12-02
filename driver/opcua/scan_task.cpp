@@ -363,7 +363,7 @@ Scanner::resolve(const srv::Server &server, connection::Pool::Connection &conn) 
     const auto &namespaces = conn.server().namespaces;
     std::string parked;
     const auto park = [&parked](const std::string &from, const std::string &why) {
-        if (!parked.empty()) parked += " ";
+        if (!parked.empty()) parked += ' ';
         parked += "Node " + from + " stays unresolved: " + why + ".";
     };
     for (const auto &entry: server.unresolved) {
