@@ -21,8 +21,8 @@ export const Symbol = ({
   nodeKey,
   selected,
   draggable,
-  onConfigChange,
-  config: { locked },
+  locked = false,
+  onLockChange,
 }: NodeProps<Config>): ReactElement => {
   const members = useMembers(nodeKey);
   return (
@@ -30,12 +30,12 @@ export const Symbol = ({
       <Primitive nodeKey={nodeKey} members={members} />
       {/* A nested group gets no chip. A locked box is undraggable but must keep
     its chip so it can be unlocked. */}
-      {selected && (locked === true || draggable !== false) && (
+      {selected && onLockChange != null && (locked || draggable !== false) && (
         <button
           className={CSS.cls("nodrag", CSS.BE("group-box", "lock"))}
-          onClick={() => onConfigChange({ locked: locked !== true })}
+          onClick={() => onLockChange(!locked)}
         >
-          {locked === true ? <Icon.Lock /> : <Icon.Unlock />}
+          {locked ? <Icon.Lock /> : <Icon.Unlock />}
         </button>
       )}
     </Grid.Grid>
