@@ -366,15 +366,19 @@ func (cs *controls) nameHolder(err error) error {
 	return cs.name(err, held, held.Reached)
 }
 
-// nameOpenHolder names, as nameHolder does, the holder in the refusal of an open at
-// start, and the part of [start, the end of time) that the holder holds. A Cesium claim
-// of an open reaches only its start.
-func (cs *controls) nameOpenHolder(err error, start telem.TimeStamp) error {
+// nameOpenHolder names, as nameHolder does, the holder in the refusal of an open of
+// cfg, and the part of the control range of the open that the holder holds. The range
+// is the nanosecond at the start of a persist only open, and otherwise the start to the
+// end of time. A Cesium claim of an open reaches only its start.
+func (cs *controls) nameOpenHolder(err error, cfg Config) error {
 	held, ok := errors.AsType[cesium.HeldError](err)
 	if !ok {
 		return err
 	}
-	open := start.Range(telem.TimeStampMax)
+	open := cfg.Start.Range(telem.TimeStampMax)
+	if cfg.Mode == ModePersistOnly {
+		open = cfg.Start.SpanRange(telem.Nanosecond)
+	}
 	return cs.name(err, held, open.Intersection(held.TimeRange))
 }
 
