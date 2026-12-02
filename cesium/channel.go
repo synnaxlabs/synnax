@@ -10,12 +10,15 @@
 package cesium
 
 import (
+	"cmp"
 	"context"
+	"slices"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
@@ -152,4 +155,44 @@ func (db *DB) validateNewChannel(ch Channel) error {
 		}
 	}
 	return nil
+}
+
+// StoredKey is a channel key that the DB holds files for.
+type StoredKey struct {
+	// Key is the key of the channel.
+	Key ChannelKey
+	// Size is the size of the data of the channel. It is zero for a deleted channel
+	// and for the directory that an older Core wrote for a virtual channel.
+	Size telem.Size
+	// Deleted is true when a delete of the channel has not yet removed its files.
+	Deleted bool
+}
+
+// Keys returns each key that the DB holds files for, in key order: each channel, each
+// deleted channel whose files have not gone, and each directory that an older Core
+// wrote for a virtual channel.
+func (db *DB) Keys() ([]StoredKey, error) {
+	db.guard.check()
+	if db.closed.Load() {
+		return nil, ErrDBClosed
+	}
+	db.mu.RLock()
+	defer db.mu.RUnlock()
+	live := db.intents.live()
+	keys := make(
+		[]StoredKey,
+		0,
+		len(db.mu.dbs.unary)+len(db.mu.virtualDirs)+len(live),
+	)
+	for key, u := range db.mu.dbs.unary {
+		keys = append(keys, StoredKey{Key: key, Size: u.Size()})
+	}
+	for key := range db.mu.virtualDirs {
+		keys = append(keys, StoredKey{Key: key})
+	}
+	for _, key := range live {
+		keys = append(keys, StoredKey{Key: key, Deleted: true})
+	}
+	slices.SortFunc(keys, func(a, b StoredKey) int { return cmp.Compare(a.Key, b.Key) })
+	return keys, nil
 }
