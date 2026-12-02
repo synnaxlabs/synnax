@@ -26,7 +26,7 @@ const PREVENT_DEFAULT_ON: Triggers.Trigger[] = [
   Palette.COMMAND_TRIGGER,
   ["Control", "MouseLeft"],
   PPanel.CLOSE_TRIGGER,
-  // Browsers bind Ctrl+U to view-source and Ctrl+G to find-next.
+  // Browsers bind Ctrl+G to find next and Ctrl+Shift+G to find previous.
   Triggers.GROUP,
   Triggers.UNGROUP,
 ];

@@ -7,15 +7,37 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { framer, panel, project, schematic } from "@synnaxlabs/client";
+import { DataType, framer, panel, project, schematic } from "@synnaxlabs/client";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Triggers } from "@synnaxlabs/lyra/triggers";
+import { Schematic as PSchematic } from "@synnaxlabs/pluto";
 import { aether, canvas } from "@synnaxlabs/pluto/ether";
-import { fireEvent, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { location } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { Schematic } from "@/feature/schematic";
-import { client, preloadTab, renderSchematic } from "@/feature/schematic/testutil";
+import {
+  client,
+  createSymbolPayload,
+  createValveNode,
+  getCanvas,
+  getElement,
+  getPane,
+  preloadTab,
+  readMenu,
+  readMenuLabels,
+  renderSchematic,
+  retrieveConfigs,
+  testProjectKey,
+} from "@/feature/schematic/testutil";
+import { Nav } from "@/platform/nav";
 import { Vis } from "@/platform/vis";
+import { Session } from "@/session";
+import { documentIn } from "@/session/window/testutil";
 import { createTestClientWithGrants, type Grants, installMissingGPU } from "@/testutil";
 
 const stateZ = z.looseObject({});
@@ -37,10 +59,23 @@ class LegendStub extends aether.Leaf<typeof stateZ> {
   override schema = stateZ;
 }
 
+// Symbols draw through workers that the published ether entry does not export.
+class SymbolNodeStub extends aether.Leaf<typeof stateZ> {
+  static readonly TYPE = "SymbolNode";
+  override schema = stateZ;
+}
+
+class ValueStub extends aether.Leaf<typeof stateZ> {
+  static readonly TYPE = "value";
+  override schema = stateZ;
+}
+
 const REGISTRY = {
   [DiagramStub.TYPE]: DiagramStub,
   [ControllerStub.TYPE]: ControllerStub,
   [LegendStub.TYPE]: LegendStub,
+  [SymbolNodeStub.TYPE]: SymbolNodeStub,
+  [ValueStub.TYPE]: ValueStub,
 };
 
 const EDIT: Grants = {
@@ -97,6 +132,312 @@ describe("Schematic tab content", () => {
     it("should not offer control to a user who cannot command", async () => {
       await openMenu(EDIT);
       expect(screen.queryByText("Take control")).toBeNull();
+    });
+  });
+
+  describe("context menu", () => {
+    const tank = (
+      key: string,
+      x: number,
+      input: Partial<PSchematic.Node.Input<"tank">> = {},
+    ): schematic.Node =>
+      schematic.nodeZ.parse({
+        key,
+        position: { x, y: 0 },
+        config: PSchematic.Node.createConfig({ variant: "tank", ...input }),
+      });
+
+    const pipe = (key: string, from: string, to: string): schematic.Edge =>
+      schematic.edgeZ.parse({
+        key,
+        source: { node: from, param: "1" },
+        target: { node: to, param: "2" },
+        config: { variant: "pipe" },
+      });
+
+    const NODES = [tank("a", 0), tank("b", 200), tank("c", 400)];
+    const EDGES = [pipe("ab", "a", "b"), pipe("bc", "b", "c")];
+    const MODES = ["Disable editing", "Take control"];
+
+    const renderMenu = async (
+      selected: string[],
+      { nodes = NODES, edges = EDGES, editable = true } = {},
+    ) => {
+      const rendered = await renderSchematic(Content, {
+        schematic: { nodes, edges },
+        sessionState: { editable, selected },
+        additionalRegistry: REGISTRY,
+        visible: true,
+      });
+      await waitFor(() => getElement(nodes[0].key));
+      return rendered;
+    };
+
+    const open = async (target: HTMLElement): Promise<void> => {
+      fireEvent.contextMenu(target);
+      // The mode items resolve a permission query, so they prove the menu settled.
+      await screen.findByRole("menuitem", { name: /able editing/, hidden: true });
+    };
+
+    it("should act on one symbol", async () => {
+      await renderMenu(["a"]);
+      await open(getElement("a"));
+      expect(readMenuLabels()).toEqual([
+        ["Cut", "Copy", "Paste"],
+        ["Arrange", "Change symbol"],
+        ["Delete"],
+        MODES,
+      ]);
+      fireEvent.click(screen.getByRole("menuitem", { name: /Arrange/, hidden: true }));
+      expect(await waitFor(() => readMenuLabels("Arrange"))).toEqual([
+        ["Rotate right", "Rotate left"],
+      ]);
+    });
+
+    const createValue = async (label: string) => {
+      const ch = await client.channels.create({
+        name: uniqueName("pressure"),
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
+      const node = schematic.nodeZ.parse({
+        key: "v",
+        position: { x: 0, y: 0 },
+        config: PSchematic.Node.createConfig({
+          variant: "value",
+          channel: ch.key,
+          label: { label },
+        }),
+      });
+      return { ch, node };
+    };
+
+    it("should lead with Open line plot for a symbol that reads a channel", async () => {
+      const label = uniqueName("Pressure");
+      const { ch, node } = await createValue(label);
+      const { store } = await renderMenu(["v"], { nodes: [node], edges: [] });
+      store.dispatch(Session.Project.select(await testProjectKey()));
+      await open(getElement("v"));
+      expect(readMenuLabels()[0]).toEqual(["Open line plot"]);
+      fireEvent.click(
+        screen.getByRole("menuitem", { name: "Open line plot", hidden: true }),
+      );
+      await waitFor(async () => {
+        const [plot] = await client.lineplots.retrieve({ searchTerm: label });
+        expect(plot?.name).toBe(label);
+        expect(plot?.channels.y1).toEqual([ch.key]);
+      });
+    });
+
+    it("should change and edit a custom symbol", async () => {
+      const symbol = await client.schematics.symbols.create(
+        createSymbolPayload(uniqueName("custom")),
+      );
+      const { key, store } = await renderMenu(["v"], {
+        nodes: [
+          schematic.nodeZ.parse({
+            key: "v",
+            position: { x: 0, y: 0 },
+            config: createValveNode({ spec: { type: "custom", key: symbol.key } }),
+          }),
+        ],
+        edges: [],
+      });
+      await open(getElement("v"));
+      expect(readMenuLabels()[1]).toEqual(["Arrange", "Change symbol", "Edit symbol"]);
+      fireEvent.click(
+        screen.getByRole("menuitem", { name: "Change symbol", hidden: true }),
+      );
+      await waitFor(() =>
+        expect(
+          documentIn(store.getState()[Session.Schematic.SLICE_NAME], key)?.toolbar,
+        ).toMatchObject({ selectedTab: "symbols", changing: true }),
+      );
+      await open(getElement("v"));
+      fireEvent.click(
+        screen.getByRole("menuitem", { name: "Edit symbol", hidden: true }),
+      );
+      expect(await screen.findByDisplayValue(symbol.name)).toBeDefined();
+    });
+
+    it("should act on several symbols", async () => {
+      await renderMenu(["a", "b"]);
+      await open(getElement("a"));
+      expect(readMenuLabels()).toEqual([
+        ["Cut", "Copy", "Paste"],
+        ["Arrange", "Group"],
+        ["Delete"],
+        MODES,
+      ]);
+      fireEvent.click(screen.getByRole("menuitem", { name: /Arrange/, hidden: true }));
+      expect(await waitFor(() => readMenuLabels("Arrange"))).toEqual([
+        ["Align"],
+        ["Rotate right", "Rotate left"],
+      ]);
+    });
+
+    it("should give a selection of symbols and lines the menu of several symbols", async () => {
+      await renderMenu(["a", "ab"]);
+      await open(getElement("a"));
+      expect(readMenuLabels()[1]).toEqual(["Arrange"]);
+    });
+
+    it("should act on a group", async () => {
+      const box = schematic.nodeZ.parse({
+        key: "g",
+        position: { x: 0, y: 0 },
+        config: PSchematic.Node.createConfig({ variant: "group_box" }),
+      });
+      await renderMenu(["g", "a", "b"], {
+        nodes: [box, { ...NODES[0], parent: "g" }, { ...NODES[1], parent: "g" }],
+        edges: [],
+      });
+      await open(getElement("a"));
+      expect(readMenuLabels()).toEqual([
+        ["Cut", "Copy", "Paste"],
+        ["Arrange", "Ungroup"],
+        ["Delete"],
+        MODES,
+      ]);
+    });
+
+    it("should act on one line", async () => {
+      await renderMenu(["ab"]);
+      await waitFor(() => getElement("ab"));
+      await open(getElement("ab"));
+      expect(readMenuLabels()).toEqual([
+        ["Cut", "Copy", "Paste"],
+        ["Select connected"],
+        ["Delete"],
+        MODES,
+      ]);
+    });
+
+    it("should act on several lines", async () => {
+      await renderMenu(["ab", "bc"]);
+      await waitFor(() => getElement("ab"));
+      await open(getElement("ab"));
+      expect(readMenuLabels()).toEqual([
+        ["Cut", "Copy", "Paste"],
+        ["Select connected"],
+        ["Delete"],
+        MODES,
+      ]);
+    });
+
+    it("should act on the canvas", async () => {
+      await renderMenu([]);
+      await open(getPane());
+      expect(readMenuLabels()).toEqual([
+        ["Paste", "Select all"],
+        ["Undo", "Redo"],
+        MODES,
+      ]);
+      expect(screen.queryByText("Reload Console")).toBeNull();
+    });
+
+    it("should lead every item with an icon", async () => {
+      await renderMenu(["a", "b"]);
+      await open(getElement("a"));
+      expect(
+        readMenu()
+          .flat()
+          .filter(({ icon }) => !icon),
+      ).toEqual([]);
+    });
+
+    it("should act on the symbol under the pointer in view mode", async () => {
+      const { node } = await createValue(uniqueName("Pressure"));
+      await renderMenu([], { nodes: [node, NODES[0]], edges: [], editable: false });
+      const VIEW_MODES = ["Enable editing", "Take control"];
+      await open(getElement("v"));
+      expect(readMenuLabels()).toEqual([["Open line plot"], VIEW_MODES]);
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+      await open(getElement("a"));
+      expect(readMenuLabels()).toEqual([VIEW_MODES]);
+    });
+  });
+
+  describe("arrange keys", () => {
+    // The nav bar binds R to the Ranges toolbar at the default priority.
+    const Bench = ({ onToggle }: { onToggle: () => void }): ReactElement => (
+      <Triggers.Provider>
+        <Nav.Menu
+          items={{
+            key: "ranges",
+            content: <div />,
+            icon: <Icon.Range />,
+            tooltip: "Ranges",
+            trigger: ["R"],
+          }}
+          onSelect={() => {}}
+          onStartHover={() => {}}
+          onStopHover={() => {}}
+          onToggle={onToggle}
+          onPin={() => {}}
+        />
+        <Content />
+      </Triggers.Provider>
+    );
+
+    const TANK = PSchematic.Node.createConfig({ variant: "tank" });
+
+    const pressR = async (target: Element): Promise<void> =>
+      await act(async () => {
+        fireEvent.keyDown(target, { code: "KeyR" });
+        fireEvent.keyUp(target, { code: "KeyR" });
+      });
+
+    it("should rotate the selection on R while the canvas has the focus", async () => {
+      const onToggle = vi.fn();
+      const { key } = await renderSchematic(() => <Bench onToggle={onToggle} />, {
+        schematic: {
+          nodes: [
+            {
+              key: "a",
+              position: { x: 0, y: 0 },
+              config: TANK,
+            },
+          ],
+        },
+        sessionState: { editable: true, selected: ["a"] },
+        additionalRegistry: REGISTRY,
+        visible: true,
+      });
+      await waitFor(() => getElement("a"));
+      getCanvas().focus();
+      await pressR(getCanvas());
+      await waitFor(async () =>
+        expect((await retrieveConfigs(key)).a).toMatchObject({
+          orientation: location.rotate(TANK.orientation, "clockwise"),
+        }),
+      );
+      expect(onToggle).not.toHaveBeenCalled();
+    });
+
+    it("should open the Ranges toolbar on R outside the canvas", async () => {
+      const onToggle = vi.fn();
+      const { key } = await renderSchematic(() => <Bench onToggle={onToggle} />, {
+        schematic: {
+          nodes: [
+            {
+              key: "a",
+              position: { x: 0, y: 0 },
+              config: TANK,
+            },
+          ],
+        },
+        sessionState: { editable: true, selected: ["a"] },
+        additionalRegistry: REGISTRY,
+        visible: true,
+      });
+      await waitFor(() => getElement("a"));
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      await pressR(document.body);
+      expect(onToggle).toHaveBeenCalledOnce();
+      expect((await retrieveConfigs(key)).a).toMatchObject({
+        orientation: TANK.orientation,
+      });
     });
   });
 });
