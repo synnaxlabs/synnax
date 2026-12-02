@@ -258,6 +258,9 @@ const Connect = ({
   );
 };
 
+/** The connect form of a typed HTTP server. */
+export const NETWORK: PlatformDevice.Network = { ...Device.NETWORK, Connect };
+
 export const useConnectModal = PlatformDevice.createConnectModal(
   Connect,
   Device.INTEGRATION_KEY,
