@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/arc/runtime/node"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
 	"github.com/tetratelabs/wazero/api"
 )
 
@@ -94,7 +95,8 @@ func (w *Module) newBatchCall(
 		limit:      uint64(w.BatchCapacity),
 	}
 	if minimum := b.regionSize(1); minimum > b.limit {
-		return nil, errors.Newf(
+		return nil, errors.Wrapf(
+			validate.ErrValidation,
 			"node %s needs a batch capacity of at least %d bytes, but it is %d",
 			cfg.Node.Key, minimum, b.limit,
 		)

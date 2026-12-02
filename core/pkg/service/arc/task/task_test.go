@@ -68,6 +68,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
+	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -980,15 +981,16 @@ var _ = Describe("Task", Ordered, func() {
 	Describe("FactoryConfig", func() {
 		full := func() arctask.FactoryConfig {
 			return arctask.FactoryConfig{
-				DB:           db,
-				Channel:      channelSvc,
-				Framer:       framerSvc,
-				Status:       statusSvc,
-				GetProgram:   func(context.Context, uuid.UUID) (svcarc.AutomationArc, error) { return svcarc.AutomationArc{}, nil },
-				Ranger:       rangerSvc,
-				Now:          telem.Now,
-				LoopBudget:   1000,
-				StatusWindow: telem.Second,
+				DB:            db,
+				Channel:       channelSvc,
+				Framer:        framerSvc,
+				Status:        statusSvc,
+				GetProgram:    func(context.Context, uuid.UUID) (svcarc.AutomationArc, error) { return svcarc.AutomationArc{}, nil },
+				Ranger:        rangerSvc,
+				Now:           telem.Now,
+				LoopBudget:    1000,
+				BatchCapacity: 4096,
+				StatusWindow:  telem.Second,
 			}
 		}
 
@@ -1058,6 +1060,7 @@ var _ = Describe("Task", Ordered, func() {
 				Expect(merged.GetProgram).ToNot(BeNil())
 				Expect(merged.Now).ToNot(BeNil())
 				Expect(merged.LoopBudget).To(Equal(src.LoopBudget))
+				Expect(merged.BatchCapacity).To(Equal(src.BatchCapacity))
 				Expect(merged.StatusWindow).To(Equal(src.StatusWindow))
 			})
 
@@ -4248,6 +4251,38 @@ var _ = Describe("Task", Ordered, func() {
 	})
 
 	Describe("Runtime Error Handling", func() {
+		It("Should refuse to start a node that does not fit the batch capacity",
+			func(ctx SpecContext) {
+				src := createVirtualCh(ctx, "batch_src", telem.Float32T)
+				out := createVirtualCh(ctx, "batch_out", telem.Float32T)
+				prog := arc.Text{Raw: fmt.Sprintf(`
+					func double() {v f32} f32 {
+						return v * 2
+					}
+					%s -> double() -> %s
+				`, src.Name, out.Name)}
+				svcTask := task.Task{
+					Key:    uuid.New(),
+					Name:   "test-batch-capacity",
+					Type:   arctask.Type,
+					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
+				}
+				createTask(ctx, svcTask)
+				factory := newTextFactory(
+					ctx,
+					prog,
+					arctask.FactoryConfig{BatchCapacity: 8},
+				)
+				t := MustSucceed(factory.ConfigureTask(ctx, svcTask, "cmd-1"))
+				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"needs a batch capacity of at least 16 bytes, but it is 8",
+					)),
+				))
+			},
+		)
+
 		DescribeTable("Should stop a task whose cycle uses its whole loop budget", func(
 			ctx SpecContext,
 			source string,

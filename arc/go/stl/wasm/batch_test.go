@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 func stamps(n int64) telem.Series {
@@ -372,7 +373,7 @@ var _ = Describe("Batch capacity", func() {
 	)
 
 	DescribeTable("Should refuse a capacity below one sample",
-		func(ctx SpecContext, capacity uint32) {
+		func(ctx SpecContext, capacity uint32, message string) {
 			h := newHarness(ctx, binaryOpGraph(
 				"op", "lhs", "rhs", types.F64(), types.F64(), addBody,
 			), nil)
@@ -382,11 +383,16 @@ var _ = Describe("Batch capacity", func() {
 				Node:    h.analyzed.Nodes.Get("op"),
 				State:   h.state.Node("op"),
 				Program: h.prog,
-			})).Error().To(MatchError(ContainSubstring(
-				"node op needs a batch capacity of at least 24 bytes",
-			)))
+			})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(message)),
+			))
 		},
-		Entry("zero", uint32(0)),
-		Entry("one byte short", uint32(23)),
+		Entry("zero", uint32(0), "batch_capacity"),
+		Entry(
+			"one byte short",
+			uint32(23),
+			"node op needs a batch capacity of at least 24 bytes",
+		),
 	)
 })

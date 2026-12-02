@@ -3280,12 +3280,18 @@ sequence main {
 			},
 			Entry(
 				"strings",
-				&wasm.Module{Channels: channels.NewProgramState(nil)},
+				&wasm.Module{
+					Channels:      channels.NewProgramState(nil),
+					BatchCapacity: wasm.DefaultBatchCapacity,
+				},
 				"strings: must be non-nil",
 			),
 			Entry(
 				"channels",
-				&wasm.Module{Strings: stlstrings.NewProgramState()},
+				&wasm.Module{
+					Strings:       stlstrings.NewProgramState(),
+					BatchCapacity: wasm.DefaultBatchCapacity,
+				},
 				"channels: must be non-nil",
 			),
 		)
