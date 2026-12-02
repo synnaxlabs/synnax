@@ -15,7 +15,7 @@ from pydantic import BaseModel
 
 import synnax as sy
 from tests.driver.task import create_channel, create_index
-from tests.hitl.ethercat import START_TIMEOUT, STGS, TasksCase, prepare_bus
+from tests.hitl.ethercat import START_TIMEOUT, STGS, TasksCase, prepare_bus, slave_key
 
 CHANGED = ("Range", "Low-pass filter")
 """The settings of an input that each test changes."""
@@ -210,7 +210,7 @@ class EtherCATSettings(TasksCase):
             stream_rate=25 * sy.Rate.HZ,
             channels=[
                 sy.ethercat.EntryReadChannel(
-                    device=self.stg.key,
+                    device=slave_key(self.client, self.stg),
                     index=entry.index,
                     sub_index=entry.sub_index,
                     data_type=data_type,
@@ -225,7 +225,7 @@ class EtherCATSettings(TasksCase):
             startup_parameters=(
                 [
                     sy.ethercat.SlaveStartupParameters(
-                        device=self.stg.key, parameters=parameters
+                        device=slave_key(self.client, self.stg), parameters=parameters
                     )
                 ]
                 if parameters

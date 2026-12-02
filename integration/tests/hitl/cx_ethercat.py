@@ -26,7 +26,7 @@ from tests.driver.task import (
     create_index,
 )
 from tests.hitl.cx_case import CXCase
-from tests.hitl.ethercat import START_TIMEOUT, wait_for_slaves
+from tests.hitl.ethercat import START_TIMEOUT, slave_key, wait_for_slaves
 from tests.hitl.loopback import run_loopback
 
 EL1008 = 2
@@ -87,7 +87,7 @@ class _Loopback(CXCase, ReadTaskCase[sy.ethercat.ReadTask]):
             data_type = sy.DataType(entry.data_type)
             channels.append(
                 sy.ethercat.EntryReadChannel(
-                    device=device.key,
+                    device=slave_key(self.client, device),
                     index=entry.index,
                     sub_index=entry.sub_index,
                     data_type=data_type,
@@ -135,7 +135,7 @@ class _Loopback(CXCase, ReadTaskCase[sy.ethercat.ReadTask]):
             data_type = sy.DataType(entry.data_type)
             channels.append(
                 sy.ethercat.EntryWriteChannel(
-                    device=device.key,
+                    device=slave_key(self.client, device),
                     index=entry.index,
                     sub_index=entry.sub_index,
                     data_type=data_type,
