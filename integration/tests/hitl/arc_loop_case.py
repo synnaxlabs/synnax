@@ -77,7 +77,13 @@ class ArcLoopCase(ArcCase):
             performance=self.performance,
             rack=self.arc_rack(),
         )
-        self.verify_sequence_execution()
+        try:
+            self.verify_sequence_execution()
+        finally:
+            # The Core deletes an Arc before its Driver stops it, and the Core keeps
+            # the channels of a running Arc from being deleted.
+            with self._try_to(f"stop {self.arc_name}"):
+                self.stop_arc_task(self._arc(self.arc_name).task)
 
     def verify_sequence_execution(self) -> None:
         data = self.client.channels.retrieve(self.input_channel)
