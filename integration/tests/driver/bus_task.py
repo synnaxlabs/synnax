@@ -158,7 +158,7 @@ class BusReadCase[ReadTaskT: ReadTask](BusCase, ReadTaskCase[ReadTaskT]):
 
     @abstractmethod
     def task(
-        self, *, name: str, device: sy.device.Key, entries: list[sy.icd.ReadEntry]
+        self, *, name: str, device: sy.device.Key, entries: list[sy.bus.ReadEntry]
     ) -> ReadTaskT:
         """Return the read task named name that reads entries from device."""
 
@@ -203,7 +203,7 @@ class BusReadCase[ReadTaskT: ReadTask](BusCase, ReadTaskCase[ReadTaskT]):
             name=task_name,
             device=device.key,
             entries=[
-                sy.icd.ReadEntry(
+                sy.bus.ReadEntry(
                     icd=ic.key,
                     messages=[
                         sy.icd.ReadMessage(message=message.key, bindings=bindings)
@@ -233,7 +233,7 @@ class BusWriteCase[TaskT: Task](BusCase, WriteTaskCase[TaskT]):
 
     @abstractmethod
     def task(
-        self, *, name: str, device: sy.device.Key, targets: list[sy.icd.WriteTarget]
+        self, *, name: str, device: sy.device.Key, targets: list[sy.bus.WriteTarget]
     ) -> TaskT:
         """Return the write task named name that sends targets to device."""
 
@@ -274,7 +274,7 @@ class BusWriteCase[TaskT: Task](BusCase, WriteTaskCase[TaskT]):
             name=task_name,
             device=device.key,
             targets=[
-                sy.icd.WriteTarget(
+                sy.bus.WriteTarget(
                     icd=ic.key,
                     message=sy.icd.WriteMessage(
                         message=message.key,
