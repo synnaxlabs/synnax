@@ -346,8 +346,8 @@ resolved binding, the scan task sends one dispatch with a `resolve` action that 
 binding with `key` to `node`, into `reads` when the entry is a `read` and into `writes`
 when it is a `write`. It does nothing when no parked binding has `key`, when the parked
 node is no longer `from`, or when the endpoint of the server is no longer `endpoint`, so
-a user edit made after the scan read the server survives. It refuses the action when
-the target list already has `key`. The binding then stays parked, the scan task sets a
+a user edit made after the scan read the server survives. It refuses the action when the
+target list already has `key`. The binding then stays parked, the scan task sets a
 warning status, and the other bindings still resolve, since each has its own dispatch.
 These fields are in the configuration group, so the scan task and the user both write
 them. Clients write a keyed list one entry at a time, with `patch.Insert`,
