@@ -25,6 +25,7 @@
 
 #include "x/cpp/control/control.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/fs/file.h"
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/uuid/uuid.h"
@@ -227,7 +228,7 @@ class Spool {
     friend class Writer;
     friend class Reader;
     Config cfg;
-    std::unique_ptr<journal::Lock> lock;
+    std::unique_ptr<x::fs::Lock> lock;
     /// @brief guards the read offset files, so a commit cannot write the offset of a
     /// removed segment, and a reader never removes the temp file of a commit. Lock it
     /// before mu.
@@ -247,7 +248,7 @@ class Spool {
     std::set<std::uint64_t> cut_segments;
     std::vector<BadSegment> bad;
 
-    Spool(Config cfg, std::unique_ptr<journal::Lock> lock);
+    Spool(Config cfg, std::unique_ptr<x::fs::Lock> lock);
     [[nodiscard]] std::filesystem::path segment_path(std::uint64_t key) const;
     [[nodiscard]] std::filesystem::path offset_path(std::uint64_t key) const;
     x::errors::Error reserve(std::uint64_t bytes);

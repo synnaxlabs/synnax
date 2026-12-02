@@ -533,7 +533,7 @@ x::errors::Error Writer::fail(
     if (this->size > 0) return this->failed;
     // A segment without frames is useless to readers.
     this->file.reset();
-    if (const auto rm_err = journal::remove(this->spool.segment_path(this->key)))
+    if (const auto rm_err = x::fs::remove(this->spool.segment_path(this->key)))
         this->failed = x::errors::Error(
             rm_err,
             err.message() + ", then failed to remove the segment: " + rm_err.data()
@@ -589,7 +589,7 @@ x::errors::Error Reader::commit() {
     );
 }
 
-Spool::Spool(Config cfg, std::unique_ptr<journal::Lock> lock):
+Spool::Spool(Config cfg, std::unique_ptr<x::fs::Lock> lock):
     cfg(std::move(cfg)), lock(std::move(lock)) {}
 
 std::pair<std::unique_ptr<Spool>, x::errors::Error> Spool::open(Config cfg) {
@@ -597,7 +597,7 @@ std::pair<std::unique_ptr<Spool>, x::errors::Error> Spool::open(Config cfg) {
     std::error_code ec;
     std::filesystem::create_directories(cfg.dir, ec);
     if (ec) return {nullptr, fs_error("failed to create spool directory", ec)};
-    auto [lock, l_err] = journal::Lock::open(cfg.dir, cfg.on_create);
+    auto [lock, l_err] = x::fs::Lock::open(cfg.dir, cfg.on_create);
     if (l_err) return {nullptr, l_err};
     auto spool = std::unique_ptr<Spool>(new Spool(std::move(cfg), std::move(lock)));
     if (const auto err = spool->remove_temp_files()) return {nullptr, err};
@@ -723,8 +723,8 @@ void Spool::close(const std::uint64_t key, const std::uint64_t size) {
 }
 
 x::errors::Error Spool::remove_files(const std::uint64_t key) {
-    if (const auto err = journal::remove(this->segment_path(key))) return err;
-    return journal::remove(this->offset_path(key));
+    if (const auto err = x::fs::remove(this->segment_path(key))) return err;
+    return x::fs::remove(this->offset_path(key));
 }
 
 x::errors::Error Spool::set_aside_files(
@@ -751,7 +751,7 @@ x::errors::Error Spool::remove_temp_files() const {
     if (err) return err;
     for (const auto &path: paths)
         if (path.filename().string().contains(TEMP_INFIX))
-            if (const auto rm_err = journal::remove(path)) return rm_err;
+            if (const auto rm_err = x::fs::remove(path)) return rm_err;
     return x::errors::NIL;
 }
 
@@ -766,7 +766,7 @@ x::errors::Error Spool::remove_orphan_offsets() const {
         const auto found = std::filesystem::exists(segment, ec);
         if (ec) return fs_error("failed to stat segment", ec);
         if (found) continue;
-        if (const auto rm_err = journal::remove(path)) return rm_err;
+        if (const auto rm_err = x::fs::remove(path)) return rm_err;
     }
     return x::errors::NIL;
 }
