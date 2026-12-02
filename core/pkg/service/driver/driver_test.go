@@ -82,6 +82,27 @@ func run(ctx context.Context, d *driver.Driver) running {
 }
 
 var _ = Describe("Driver", func() {
+	// Run configures every stored task of the rack, so a task that a spec leaves would
+	// race the commands of a later spec.
+	BeforeEach(func() {
+		DeferCleanup(func(ctx SpecContext) {
+			var tasks []task.Task
+			Expect(taskService.NewRetrieve().
+				Where(task.MatchRacks(coreRack)).
+				Entries(&tasks).
+				Exec(ctx, db)).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				w := taskService.NewWriter(tx)
+				for _, t := range tasks {
+					if err := w.Delete(ctx, t.Key, true); err != nil {
+						return err
+					}
+				}
+				return nil
+			})).To(Succeed())
+		})
+	})
+
 	embeddedRackKey := func(ctx context.Context) rack.Key {
 		GinkgoHelper()
 		var r rack.Rack
@@ -619,14 +640,6 @@ var _ = Describe("Driver", func() {
 		}
 
 		It("should create and configure a task once per rack", func(ctx SpecContext) {
-			d := openDriver(ctx, &mockFactory{name: "test"})
-			for _, t := range retrieveAlertTasks(ctx) {
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return taskService.NewWriter(tx).Delete(ctx, t.Key, true)
-				})).To(Succeed())
-			}
-			Expect(d.Close()).To(Succeed())
-
 			var configured sync.Map
 			factory := &mockFactory{
 				name: "test",
@@ -638,7 +651,7 @@ var _ = Describe("Driver", func() {
 					return &mockTask{key: t.Key}, nil
 				},
 			}
-			d = openDriver(ctx, factory)
+			d := openDriver(ctx, factory)
 			tasks := retrieveAlertTasks(ctx)
 			Expect(tasks).To(HaveLen(1))
 			Expect(tasks[0].Name).To(Equal("Scanner"))
