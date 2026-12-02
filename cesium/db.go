@@ -103,6 +103,9 @@ type DB struct {
 		// channel. A Core older than this Cesium wrote them, and an undo to it reads
 		// them, so Open leaves them in place.
 		virtualDirs set.Set[ChannelKey]
+		// skippedDirs holds the keys of the channel directories that Open skipped.
+		// Their files stay until a Delete of their key.
+		skippedDirs set.Set[ChannelKey]
 		// indexDeletes holds a record for each DeleteTimeRange running on an index.
 		indexDeletes []*indexDelete
 		sync.RWMutex

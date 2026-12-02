@@ -75,6 +75,7 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 	db.mu.indexRetains = make(map[channel.Key]func())
 	db.drops.pending = make(set.Set[*unary.DB])
 	db.mu.virtualDirs = set.New[channel.Key]()
+	db.mu.skippedDirs = set.New[channel.Key]()
 	if err = db.openChannels(ctx, info); err != nil {
 		return nil, err
 	}
@@ -123,6 +124,7 @@ func (db *DB) openChannels(ctx context.Context, info []fs.FileInfo) error {
 			if !errors.Is(err, meta.ErrInvalid) {
 				return err
 			}
+			db.mu.skippedDirs.Add(key)
 			db.errorHandler(channel.Wrap(key, errors.Wrap(
 				err,
 				"skipped a channel whose metadata or index is invalid",
@@ -221,6 +223,8 @@ func (db *DB) openIndex(ctx context.Context, key ChannelKey) (unary.DB, error) {
 		if err := db.loadChannel(ctx, key, true); err != nil {
 			return unary.DB{}, errors.Wrap(channel.Wrap(key, err), "index")
 		}
+		// The second read of a skipped index can load it.
+		db.mu.skippedDirs.Remove(key)
 		if idxDB, ok = db.mu.dbs.unary[key]; !ok {
 			return unary.DB{}, errors.Mark(
 				validate.PathedError(indexChannelNotFoundError(key), "index"),

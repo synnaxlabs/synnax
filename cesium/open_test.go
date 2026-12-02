@@ -179,6 +179,34 @@ var _ = Describe("Open", func() {
 				)
 
 				It(
+					"Should refuse a create on the key of a skipped directory, and "+
+						"remove the directory on a delete of the key",
+					func(ctx SpecContext) {
+						s := MustSucceed(fs.Sub("skipped_delete"))
+						MustSucceed(s.Sub("999999"))
+						db, errs := openReporting(ctx, s)
+						Expect(errs).To(Receive(beMarked(cesium.ErrMetaInvalid)))
+						create := func() error {
+							return db.CreateChannel(ctx, cesium.Channel{
+								Key:      999999,
+								IsIndex:  true,
+								DataType: telem.TimestampT,
+							})
+						}
+						Expect(create()).To(SatisfyAll(
+							MatchError(validate.ErrValidation),
+							MatchError(ContainSubstring(
+								"Open skipped a directory with its key",
+							)),
+						))
+						Expect(db.Delete([]cesium.ChannelKey{999999})).To(Succeed())
+						Eventually(s.Exists).WithArguments("999999").Should(BeFalse())
+						Eventually(create).Should(Succeed())
+						Expect(db.Close()).To(Succeed())
+					},
+				)
+
+				It(
 					"Should skip and report a channel whose metadata names a data "+
 						"channel as its index, delete nothing, and load the rest",
 					func(ctx SpecContext) {
