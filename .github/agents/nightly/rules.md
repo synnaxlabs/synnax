@@ -23,7 +23,8 @@ is not a reason to stop before your time ends. When the list is done, search the
 the repo for the same faults, first in the packages the range touched. Outside the
 range:
 
-- Skip a finding that has a closed PR (`gh pr list --state closed --search "<words>"`).
+- Skip a finding that has a PR closed without a merge
+  (`gh pr list --state closed --search "<words> is:unmerged"`).
 - Skip a file that an open PR changes:
 
   ```sh
