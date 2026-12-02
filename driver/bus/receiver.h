@@ -19,6 +19,7 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/errors/errors.h"
@@ -33,7 +34,7 @@
 #include "driver/transport/connection.h"
 #include "driver/transport/transport.h"
 
-namespace driver::icd {
+namespace driver::bus {
 /// @brief BATCH is the most frames that one read decodes.
 constexpr std::size_t BATCH = 1024;
 
@@ -76,7 +77,7 @@ class Receiver {
     /// framing, which each hold one message.
     std::unique_ptr<codec::framing::Framer> framer;
     bool datagram = false;
-    Reader reader;
+    icd::Reader reader;
     /// @brief owners holds the index in the entries of create of the entry that reads
     /// each message of reader.
     std::vector<std::size_t> owners;
@@ -133,7 +134,7 @@ public:
     /// ICD has no framing, two ICDs frame the bytes differently, the framing cannot
     /// hold a poll query, or a Reader of the messages of all entries fails to create.
     static std::pair<Receiver, x::errors::Error> create(
-        const std::vector<synnax::icd::ReadEntry> &entries,
+        const std::vector<synnax::bus::ReadEntry> &entries,
         const std::vector<std::size_t> &positions,
         const std::vector<synnax::icd::ICD> &icds,
         const std::map<synnax::channel::Key, synnax::channel::Channel> &channels,

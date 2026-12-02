@@ -16,23 +16,24 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/telem.h"
 
+#include "driver/bus/sender.h"
 #include "driver/codec/framing/framing.h"
 #include "driver/common/common.h"
 #include "driver/errors/errors.h"
-#include "driver/icd/sender.h"
 #include "driver/icd/writer.h"
 #include "driver/transport/errors.h"
 #include "driver/transport/transport.h"
 
-namespace driver::icd {
+namespace driver::bus {
 std::pair<Sender, x::errors::Error> Sender::create(
-    const std::vector<synnax::icd::WriteTarget> &targets,
+    const std::vector<synnax::bus::WriteTarget> &targets,
     const std::vector<std::size_t> &positions,
     const std::vector<synnax::icd::ICD> &icds,
     const std::map<synnax::channel::Key, synnax::channel::Channel> &channels,
@@ -59,7 +60,7 @@ std::pair<Sender, x::errors::Error> Sender::create(
                 {driver::errors::CONFIGURATION_ERROR,
                  "ICD " + ic->name + " has no framing to split the stream with"}
             );
-        auto [writer, err] = Writer::create(
+        auto [writer, err] = icd::Writer::create(
             target.message,
             *ic,
             channels,
@@ -94,7 +95,7 @@ std::pair<common::Warning, x::errors::Error> Sender::write(
     x::errors::Error error;
     x::errors::Error refused;
     for (auto &d: this->deliveries) {
-        Writer::Result res;
+        icd::Writer::Result res;
         if (d.period.has_value() || transport_err)
             res.refused = d.writer.keep(fr);
         else
