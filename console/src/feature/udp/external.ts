@@ -7,5 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export * from "@/feature/udp/ContextMenuItems";
 export * from "@/feature/udp/device";
+export * from "@/feature/udp/task";
+export { ContextMenuItems } from "@/feature/udp/task/integration";

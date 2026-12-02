@@ -46,6 +46,7 @@ from synnax import (
     license as license_,
     lineplot,
     log,
+    modbus as modbus_,
     ni as ni_,
     opcua as opcua_,
     panel,
@@ -415,6 +416,11 @@ class Synnax(framer.Client):
     @_Lazy
     def labjack(self) -> labjack_.Client:
         return labjack_.Client(client=self._transport.unary)
+
+    @_Lazy
+    def modbus(self) -> modbus_.Client:
+        """The clients of the Modbus resources in the Core."""
+        return modbus_.Client(client=self._transport.unary)
 
     @_Lazy
     def opcua(self) -> opcua_.Client:

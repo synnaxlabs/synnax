@@ -55,6 +55,7 @@ var _ = Describe("Commander", func() {
 			Message: "Listed files",
 		}))
 		DeferCleanup(func() { Expect(c.Stop()).To(Succeed()) })
+		StartRun(c.Run)
 		return c
 	}
 

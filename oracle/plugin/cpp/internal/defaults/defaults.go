@@ -93,8 +93,9 @@ func (r Renderer) Literal(
 		return "{" + strings.Join(parts, ", ") + "}"
 	case resolution.ValueKindStruct:
 		return r.structLiteral(typeRef, val)
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", val.Kind))
 	}
-	return ""
 }
 
 // EnumVariant renders a fully-qualified C++ reference to an enum variant. Int enums
