@@ -1694,8 +1694,11 @@ var _ = Describe("Task", Ordered, func() {
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
-			t := MustSucceed(newTextFactory(ctx, arc.Text{Raw: src}).
-				ConfigureTask(ctx, svcTask, "cmd-1"))
+			t := MustSucceed(newTextFactory(
+				ctx,
+				arc.Text{Raw: src},
+				arctask.FactoryConfig{StatusWindow: telem.Millisecond},
+			).ConfigureTask(ctx, svcTask, "cmd-1"))
 			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
 			DeferCleanup(func() { Expect(t.Stop()).To(Succeed()) })
 			return exitTask{Task: t, key: svcTask.Key}
