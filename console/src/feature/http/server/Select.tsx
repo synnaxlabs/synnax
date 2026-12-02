@@ -18,7 +18,7 @@ import { Device as PDevice, Flux, Status } from "@synnaxlabs/pluto";
 import type { FC, ReactElement } from "react";
 
 import { NETWORK, useConnectModal } from "@/feature/http/server/Connect";
-import { use } from "@/feature/http/server/queries";
+import { use, useMultiple } from "@/feature/http/server/queries";
 import { CSS } from "@/platform/css";
 import { Device } from "@/platform/device";
 
@@ -108,10 +108,19 @@ const useConnect = (): Device.SelectConnect => {
   return { title: NETWORK.title, open: () => openConnect() };
 };
 
+const Any = ({ children }: Device.AnyProps): ReactElement =>
+  children(useMultiple({ limit: 1 }).length > 0);
+
+const NONE_SELECTED_SOURCE: Device.NoneSelectedSource = {
+  retrieve: SOURCE.retrieve,
+  Any,
+};
+
 const useNoneSelected = (): Device.NoneSelectedParams => ({
   make: NETWORK.make,
   emptyContent: EMPTY_CONTENT,
   connect: useConnect(),
+  source: NONE_SELECTED_SOURCE,
 });
 
 /** Selects the HTTP server of a task form. */
