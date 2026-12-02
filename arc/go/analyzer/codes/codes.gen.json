@@ -313,9 +313,9 @@
   },
   "E5014": {
     "severity": "error",
-    "message": "dataflow cycle",
-    "problem": "A set of flows feed each other in a loop, so no flow can run first.",
-    "example": ""
+    "message": "flow loop",
+    "problem": "A flow triggers itself, directly or through other flows, so it runs with no end.",
+    "example": "count_ch + 1 -> count_ch"
   },
   "E5015": {
     "severity": "error",
