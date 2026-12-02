@@ -682,13 +682,18 @@ export class Client extends query.Retriever<
    * reads each string: one with no '.' is the channel of that name at the top level,
    * and one that holds only digits is a key.
    * @param lookups - The keys and the paths of the channels.
+   * @param options.includePath - Asks the Core for the path of each channel when
+   * lookups holds a path. Keys alone return channels with no path.
    * @returns One channel for each lookup, at its index.
    * @throws {NotFoundError} if a lookup finds no channel. For a path, the error names
    * the paths of the channels of its name that the caller can see.
    * @throws {AccessDeniedError} if lookups holds a path, and a lookup finds a channel
    * that the caller cannot retrieve.
    */
-  async lookUp(lookups: Lookup[]): Promise<Channel[]> {
+  async lookUp(
+    lookups: Lookup[],
+    { includePath = false }: { includePath?: boolean } = {},
+  ): Promise<Channel[]> {
     if (lookups.length === 0) return [];
     const keys = lookups.filter((l): l is Key => typeof l === "number");
     if (keys.length === lookups.length) {
@@ -709,8 +714,11 @@ export class Client extends query.Retriever<
     const payloads = await this.execRetrieve({
       where: lookupWhere(lookups),
       strict: true,
+      includePath,
     });
-    return payloads.map((p) => this.sugar(stripComposed(p)));
+    return payloads.map(({ path, ...p }) =>
+      this.sugar({ ...stripComposed(p), path: includePath ? path : undefined }),
+    );
   }
 
   /**

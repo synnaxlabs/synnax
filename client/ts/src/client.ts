@@ -452,7 +452,10 @@ export default class Synnax extends framer.Client {
     tokenless.use(errorsMiddleware);
     // The arrow reads this.channels only when called, after construction completes.
     const retrieveChannels: framer.ChannelRetriever = async (lookups) =>
-      (await this.channels.lookUp(lookups)).map((ch) => ch.payload);
+      (await this.channels.lookUp(lookups, { includePath: true })).map((ch) => ({
+        ...ch.payload,
+        path: ch.path,
+      }));
     super({
       stream: transport.stream,
       unary: transport.unary,

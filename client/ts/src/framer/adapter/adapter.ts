@@ -30,8 +30,12 @@ const distinct = (payloads: channel.Payload[]): channel.Payload[] => [
   ...new Map(payloads.map((p) => [p.key, p])).values(),
 ];
 
+/** @returns true when l names c by text other than the text of its key. */
+const namesByText = (l: channel.Lookup, c: channel.Payload): l is channel.Name =>
+  typeof l === "string" && l !== String(c.key);
+
 export class ReadAdapter {
-  private adapter: Map<channel.Key, channel.Lookup> | null;
+  private adapter: Map<channel.Key, string> | null;
   private readonly retrieveChannels: ChannelRetriever;
   keys: Set<channel.Key>;
   codec: Codec;
@@ -62,16 +66,17 @@ export class ReadAdapter {
     const lookups = channel.lookups(channels);
     const fetched = await this.retrieveChannels(lookups);
     const newKeys = new Set(fetched.map((c) => c.key));
-    // The text of a channel's key names the channel as its key does.
-    const columns = new Map<channel.Key, channel.Lookup>(
-      fetched.map((c, i) => {
-        const lookup = lookups[i];
-        return [c.key, lookup === String(c.key) ? c.key : lookup];
-      }),
-    );
-    this.adapter = [...columns.values()].some((col) => typeof col === "string")
-      ? columns
-      : null;
+    // A frame holds keys or text, never both, so the first lookup picks for every
+    // column.
+    this.adapter =
+      fetched.length > 0 && namesByText(lookups[0], fetched[0])
+        ? new Map(
+            fetched.map((c, i) => {
+              const l = lookups[i];
+              return [c.key, namesByText(l, c) ? l : (c.path ?? String(c.key))];
+            }),
+          )
+        : null;
     if (newKeys.size === this.keys.size && newKeys.isSubsetOf(this.keys)) return false;
     this.fetched = distinct(fetched);
     this.keys = newKeys;
@@ -94,10 +99,10 @@ export class ReadAdapter {
   }
 
   /**
-   * Keeps the series of the requested channels, keyed by the lookup that names each
-   * channel when any lookup is a path, and adds the time series of each clock that a
-   * kept series names. A channel named by the text of its key is keyed by its key, and
-   * a channel that two lookups name takes the last of them.
+   * Keeps the series of the requested channels, and adds the time series of each clock
+   * that a kept series names. The first lookup picks how every column is keyed. A key,
+   * or the text of a key, keys every column by key. Other text keys each column by the
+   * text that names it, and a key lookup by its channel's path.
    */
   adapt(frm: Frame): Frame {
     const out = this.keep(frm);

@@ -17,7 +17,10 @@ import { createTestClient } from "@/testutil";
 
 const client = createTestClient();
 const retrieveChannels: ChannelRetriever = async (lookups) =>
-  (await client.channels.lookUp(lookups)).map((ch) => ch.payload);
+  (await client.channels.lookUp(lookups, { includePath: true })).map((ch) => ({
+    ...ch.payload,
+    path: ch.path,
+  }));
 
 /** Creates a channel in a new folder, and returns it with its path. */
 const createInFolder = async (
@@ -658,11 +661,11 @@ describe("ReadFrameAdapter", () => {
 });
 
 describe("ReadAdapter", () => {
-  it("should key frames by the last of two lookups that name one channel", async () => {
+  it("should key frames by key when the first lookup is the text of a key", async () => {
     const { ch, path } = await createInFolder();
     const adapter = await ReadAdapter.open(retrieveChannels, [String(ch.key), path]);
     const series = new Series(new Float32Array([1]));
-    expect(adapter.adapt(new Frame([ch.key], [series])).columns).toEqual([path]);
+    expect(adapter.adapt(new Frame([ch.key], [series])).columns).toEqual([ch.key]);
   });
 
   it("should key frames by the path that the reader opened with", async () => {

@@ -77,6 +77,54 @@ describe("Streamer", () => {
       expect(Array.from(d.get(ch.key))).toEqual([1, 2, 3]);
     });
 
+    /**
+     * @returns the first frame that a streamer opened on lookups reads after one write
+     * to a and b.
+     */
+    const streamMixed = async (
+      lookups: string[],
+      a: channel.Channel,
+      b: channel.Channel,
+    ): Promise<framer.Frame> => {
+      await using streamer = await client.openStreamer(lookups);
+      await using writer = await client.openWriter({
+        start: TimeStamp.now(),
+        channels: [a.key, b.key],
+      });
+      await writer.write({ [a.key]: [1], [b.key]: [2] });
+      return await streamer.read();
+    };
+
+    const createInFolder = async (): Promise<{ ch: channel.Channel; path: string }> => {
+      const folder = await client.groups.create({
+        name: id.create(),
+        scope: "channel",
+      });
+      const ch = await client.channels.create({
+        name: id.create(),
+        dataType: DataType.FLOAT64,
+        virtual: true,
+        group: folder.key,
+      });
+      return { ch, path: `${folder.name}.${ch.name}` };
+    };
+
+    test("should key each column by key when the first lookup is a key", async () => {
+      const a = await newVirtualChannel(client);
+      const { ch: b, path } = await createInFolder();
+      const fr = await streamMixed([String(a.key), path], a, b);
+      expect(Array.from(fr.get(a.key))).toEqual([1]);
+      expect(Array.from(fr.get(b.key))).toEqual([2]);
+    });
+
+    test("should label each column by text when the first lookup is a path, and a key lookup by its channel's path", async () => {
+      const a = await newVirtualChannel(client);
+      const { ch: b, path } = await createInFolder();
+      const fr = await streamMixed([a.name, String(b.key)], a, b);
+      expect(Array.from(fr.get(a.name))).toEqual([1]);
+      expect(Array.from(fr.get(path))).toEqual([2]);
+    });
+
     describe("dispose", () => {
       test("should close the streamer once at the end of a using block", async () => {
         const ch = await newVirtualChannel(client);
