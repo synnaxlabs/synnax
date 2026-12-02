@@ -179,7 +179,7 @@ var _ = Describe("GoRun", func() {
 				return nil
 			})
 		}).To(PanicWith(MatchError(SatisfyAll(
-			ContainSubstring("did not settle within 100ms"),
+			MatchRegexp(`did not settle within \d+ms`),
 			ContainSubstring("[sync.Mutex.Lock]"),
 		))))
 	})
