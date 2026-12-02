@@ -9,7 +9,6 @@
 
 #include <sstream>
 #include <string>
-#include <thread>
 
 #include "google/protobuf/empty.pb.h"
 #include "gtest/gtest.h"
@@ -272,36 +271,23 @@ const std::string CA_CERT_PATH = "freighter/cpp/grpc/testutil/test_ca_cert.pem";
 /// A leaf certificate signed by the CA at CA_CERT_PATH.
 const std::string LEAF_CERT_PATH = "freighter/cpp/grpc/testutil/test_leaf_cert.pem";
 const std::string LEAF_KEY_PATH = "freighter/cpp/grpc/testutil/test_leaf_key.pem";
-const std::string TLS_TARGET = "localhost:8086";
 
 /// @brief serves the Freighter test service over TLS with a certificate that the test
 /// CA signs.
 class ConfigTLS : public ::testing::Test {
 protected:
-    std::thread server;
+    const freighter::grpc::testutil::Server server{
+        freighter::grpc::testutil::tls_credentials(LEAF_CERT_PATH, LEAF_KEY_PATH)
+    };
 
-    void SetUp() override {
-        x::env::unset("SYNNAX_CA_CERT");
-        this->server = std::thread(
-            freighter::grpc::testutil::tls_server,
-            TLS_TARGET,
-            LEAF_CERT_PATH,
-            LEAF_KEY_PATH
-        );
-        freighter::grpc::testutil::wait_for_servers();
-    }
-
-    void TearDown() override {
-        freighter::grpc::testutil::stop_servers();
-        this->server.join();
-    }
+    void SetUp() override { x::env::unset("SYNNAX_CA_CERT"); }
 
     /// @brief sends one request to the TLS server through the pool for cfg.
-    static std::pair<test::Message, x::errors::Error> send(const synnax::Config &cfg) {
+    std::pair<test::Message, x::errors::Error> send(const synnax::Config &cfg) const {
         auto client = freighter::grpc::
             UnaryClient<test::Message, test::Message, test::UnaryMessageService>(
                 synnax::details::new_pool(cfg),
-                TLS_TARGET
+                this->server.target
             );
         test::Message req;
         req.set_payload("ping");

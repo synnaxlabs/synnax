@@ -19,12 +19,16 @@
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/kv/kv.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "driver/http/scan_task.h"
 #include "driver/rack/rack.h"
 
 namespace driver::rack {
-const std::string RACK_STATE_PATH = "/tmp/rack-test/state.json";
+const std::string RACK_STATE_PATH = (std::filesystem::temp_directory_path() /
+                                     ("rack-test-" + x::uuid::create().to_string()) /
+                                     "state.json")
+                                        .string();
 
 /// @brief returns arguments that point the rack at a fresh state file.
 x::args::Parser fresh_args(std::vector<std::string> extra) {
