@@ -61,9 +61,9 @@ var _ = Describe("HTTP cut", func() {
 			Exec(ctx, node.DB)).To(Succeed())
 		Expect(s.Name).To(Equal("Weather API"))
 		Expect(s.Rack).To(Equal(rackKey))
-		By("Keeping the legacy row that HTTP task configs still reference")
+		By("Deleting the legacy row")
 		Expect(layer.Device.NewRetrieve().
 			Where(device.MatchKeys("weather-api")).
-			Exists(ctx, node.DB)).To(BeTrue())
+			Exists(ctx, node.DB)).To(BeFalse())
 	})
 })
