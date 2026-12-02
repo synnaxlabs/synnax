@@ -11,7 +11,6 @@ package channel_test
 
 import (
 	"context"
-	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -57,9 +56,8 @@ var _ = Describe("Delete hook", func() {
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
-		fsys.SetOptions(xfstestutil.WithFailRename(
-			strconv.FormatUint(uint64(ch.Key()), 10),
-		))
+		// A storage delete fails only when its intent fails to append.
+		fsys.SetOptions(xfstestutil.WithFailWriteAt("delete-intents"))
 		deleted := make(chan error, 1)
 		go func() {
 			deleted <- node.DB.WithTx(ctx, func(tx gorp.Tx) error {

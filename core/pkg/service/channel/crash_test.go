@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cockroachdb/pebble/v2"
@@ -62,6 +63,8 @@ type crashEngine struct {
 	clock   channel.Channel
 	// broken is the first invariant that Recovered found broken, for Audit.
 	broken error
+	// removing counts the removals of Cesium that have not cleared their intent.
+	removing *atomic.Int32
 }
 
 // durableDirs syncs the directory of each create, remove, and rename of Cesium, as a
@@ -121,6 +124,43 @@ func (d durableDirs) List(name string) ([]xfs.FileInfo, error) {
 	return d.FS.List(name)
 }
 
+// removalCount counts a Cesium removal from the remove of its channel directory until
+// the next sync of the delete intents, which clears its intent.
+type removalCount struct {
+	xfs.FS
+	removing *atomic.Int32
+}
+
+func (r removalCount) Remove(name string) error {
+	if !strings.Contains(name, "/") {
+		r.removing.Add(1)
+	}
+	return r.FS.Remove(name)
+}
+
+func (r removalCount) Open(name string, flag int) (xfs.File, error) {
+	f, err := r.FS.Open(name, flag)
+	if err != nil || name != "delete-intents" {
+		return f, err
+	}
+	return intentsSync{File: f, removing: r.removing}, nil
+}
+
+type intentsSync struct {
+	xfs.File
+	removing *atomic.Int32
+}
+
+func (f intentsSync) Sync() error {
+	err := f.File.Sync()
+	for n := f.removing.Load(); n > 0; n = f.removing.Load() {
+		if f.removing.CompareAndSwap(n, n-1) {
+			break
+		}
+	}
+	return err
+}
+
 func (d durableDirs) Rename(from, to string) error {
 	if err := d.FS.Rename(from, to); err != nil {
 		return err
@@ -139,7 +179,7 @@ func openEngine(
 	fs xfs.FS,
 	dirsDurable bool,
 ) (_ *crashEngine, err error) {
-	e := &crashEngine{fs: fs}
+	e := &crashEngine{fs: fs, removing: &atomic.Int32{}}
 	defer func() {
 		if err != nil {
 			err = errors.Combine(err, e.Close())
@@ -158,6 +198,7 @@ func openEngine(
 		}
 		e.ts = durableDirs{FS: e.ts, mu: &sync.Mutex{}}
 	}
+	e.ts = removalCount{FS: e.ts, removing: e.removing}
 	if err = e.openKV(ctx, kv); err != nil {
 		return nil, err
 	}
@@ -316,20 +357,25 @@ func (e *crashEngine) Commit(
 	}); err != nil {
 		return 0, err
 	}
-	return crash.Durable, e.removed()
+	return crash.Durable, e.removed(cesium.ChannelKey(scratch.Key()))
 }
 
-// removed waits until Cesium removed the directory of each deleted channel, so the
-// removal adds its events before the next commit.
-func (e *crashEngine) removed() error {
+// removed waits until Cesium removed the directory of each of keys and cleared their
+// intents, so the removals add their events before the next commit.
+func (e *crashEngine) removed(keys ...cesium.ChannelKey) error {
 	for range 1000 {
 		infos, err := e.ts.List("")
 		if err != nil {
 			return err
 		}
-		if !slices.ContainsFunc(infos, func(info xfs.FileInfo) bool {
-			return strings.Contains(info.Name(), "-DELETE-")
-		}) {
+		if e.removing.Load() == 0 && !slices.ContainsFunc(
+			infos,
+			func(info xfs.FileInfo) bool {
+				return slices.ContainsFunc(keys, func(key cesium.ChannelKey) bool {
+					return info.Name() == strconv.FormatUint(uint64(key), 10)
+				})
+			},
+		) {
 			return nil
 		}
 		time.Sleep(time.Millisecond)
@@ -603,7 +649,7 @@ var _ = Describe("Crash adapter on the channel services", func() {
 			image := MustSucceed(disk.Crash(fault.CrashConfig{}))
 			Expect(names(image, "cesium/99")).To(Equal(names(disk, "cesium/99")))
 			Expect(e.cesium.Delete([]cesium.ChannelKey{99})).To(Succeed())
-			Expect(e.removed()).To(Succeed())
+			Expect(e.removed(99)).To(Succeed())
 			image = MustSucceed(disk.Crash(fault.CrashConfig{}))
 			Expect(MustSucceed(image.List("cesium"))).ToNot(ContainElement(
 				WithTransform(os.FileInfo.Name, HavePrefix("99")),
@@ -628,7 +674,7 @@ var _ = Describe("Crash adapter on the channel services", func() {
 			Expect(e.cesium.Delete(
 				[]cesium.ChannelKey{cesium.ChannelKey(scratch.Key())},
 			)).To(Succeed())
-			Expect(e.removed()).To(Succeed())
+			Expect(e.removed(cesium.ChannelKey(scratch.Key()))).To(Succeed())
 			MustSucceed(e.Recovered(ctx))
 			Expect(
 				e.Audit(ctx),

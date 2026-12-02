@@ -1593,6 +1593,7 @@ var _ = Describe("Background removal", func() {
 		Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
 		Eventually(errs).Should(Receive(SatisfyAll(
 			MatchError(ErrFault),
+			beMarked(cesium.ErrRemoveFailed),
 			MatchError(ContainSubstring(
 				"failed to remove the files of a deleted channel",
 			)),

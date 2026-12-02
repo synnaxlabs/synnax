@@ -137,10 +137,17 @@ var _ = Describe("Storage", func() {
 
 		It("Should warn of data with no channel record, and clear the warning once "+
 			"none is left", func(ctx SpecContext) {
-			recorded := createIndex(ctx, openService(ctx, node))
+			cfg, _ := serviceConfig(ctx, node, node.DB)
+			reopen := func() {
+				GinkgoHelper()
+				Expect(MustSucceed(channel.OpenService(ctx, cfg)).Close()).To(Succeed())
+			}
+			svc := MustSucceed(channel.OpenService(ctx, cfg))
+			recorded := createIndex(ctx, svc)
+			Expect(svc.Close()).To(Succeed())
 			key := distchannel.NewKey(node.Identity.HostKey, 900)
 			createStorage(ctx, node.Storage.TS, key)
-			openService(ctx, node)
+			reopen()
 			st := MustSucceed(keptData(ctx))
 			Expect(st.Variant).To(Equal(status.VariantWarning))
 			Expect(st.Message).To(Equal("Found data with no channel"))
@@ -151,7 +158,7 @@ var _ = Describe("Storage", func() {
 			))
 			Expect(node.Storage.TS.Delete([]cesium.ChannelKey{uint32(key)})).
 				To(Succeed())
-			openService(ctx, node)
+			reopen()
 			Expect(keptData(ctx)).Error().To(MatchError(query.ErrNotFound))
 		})
 	})

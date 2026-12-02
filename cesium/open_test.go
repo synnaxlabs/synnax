@@ -15,7 +15,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/io/fs"
@@ -138,19 +137,43 @@ var _ = Describe("Open", func() {
 					},
 				)
 
-				It(
-					"Should error when numeric folders do not have meta.json file",
-					func(ctx SpecContext) {
-						s := MustSucceed(fs.Sub("sub"))
-						MustSucceed(s.Sub("1"))
-
-						Expect(cesium.Open(
+				DescribeTable(
+					"Should skip and report a numeric folder whose metadata cannot be "+
+						"read, delete nothing, and load the rest",
+					func(ctx SpecContext, dir string, emptyMeta bool) {
+						s := MustSucceed(fs.Sub(dir))
+						db := openDBOnFS(ctx, s)
+						key := GenerateChannelKey()
+						Expect(db.CreateChannel(ctx, cesium.Channel{
+							Key:      key,
+							IsIndex:  true,
+							DataType: telem.TimestampT,
+						})).To(Succeed())
+						Expect(db.Close()).To(Succeed())
+						bad := MustSucceed(s.Sub("999999"))
+						if emptyMeta {
+							f := MustSucceed(bad.Open("meta.json", os.O_CREATE))
+							Expect(f.Close()).To(Succeed())
+						}
+						errs := make(chan error, 2)
+						db = openDBOnFS(
 							ctx,
-							"",
-							cesium.WithFS(s),
-							cesium.WithInstrumentation(PanicLogger()),
-						)).Error().To(MatchError(ContainSubstring("required")))
+							s,
+							cesium.WithErrorHandler(func(err error) { errs <- err }),
+						)
+						MustSucceed(db.RetrieveChannel(ctx, key))
+						Expect(db.RetrieveChannel(ctx, 999999)).Error().
+							To(MatchError(cesium.ErrChannelNotFound))
+						Expect(errs).To(Receive(SatisfyAll(
+							beMarked(cesium.ErrMetaInvalid),
+							MatchError(ContainSubstring("999999")),
+						)))
+						Expect(errs).ToNot(Receive())
+						Expect(db.Close()).To(Succeed())
+						Expect(s.Exists("999999")).To(BeTrue())
 					},
+					Entry("an empty folder", "sub-empty", false),
+					Entry("an empty metadata file", "sub-empty-meta", true),
 				)
 
 				It(

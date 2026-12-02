@@ -153,9 +153,9 @@ func (db *DB) startRemoval(key ChannelKey, releaseIndex func()) {
 			err = db.fs.SyncDir("")
 		}
 		if err != nil {
-			db.errorHandler(channel.Wrap(key, errors.Wrap(
-				err,
-				"failed to remove the files of a deleted channel",
+			db.errorHandler(channel.Wrap(key, errors.Mark(
+				errors.Wrap(err, "failed to remove the files of a deleted channel"),
+				ErrRemoveFailed,
 			)))
 			if releaseIndex != nil {
 				db.drops.Lock()
@@ -207,10 +207,13 @@ func (db *DB) removeDirs(names ...string) {
 	db.removals.Go(func() {
 		for _, name := range names {
 			if err := db.fs.Remove(name); err != nil {
-				db.errorHandler(errors.Wrapf(
-					err,
-					"failed to remove the deleted channel directory %s",
-					name,
+				db.errorHandler(errors.Mark(
+					errors.Wrapf(
+						err,
+						"failed to remove the deleted channel directory %s",
+						name,
+					),
+					ErrRemoveFailed,
 				))
 			}
 		}

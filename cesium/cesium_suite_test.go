@@ -20,6 +20,7 @@ import (
 	"github.com/onsi/gomega/types"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -44,6 +45,11 @@ func mustOpenDBOnFS(ctx context.Context, fs fs.FS, opts ...cesium.Option) *cesiu
 }
 
 func channelKeyToPath(key cesium.ChannelKey) string { return strconv.Itoa(int(key)) }
+
+// beMarked matches an error that ref marks.
+func beMarked(ref error) types.GomegaMatcher {
+	return Satisfy(func(err error) bool { return errors.Is(err, ref) })
+}
 
 // matchHeld matches the refusal of an open or a delete on the channel with key, for the
 // part tr of its time range that another writer holds.

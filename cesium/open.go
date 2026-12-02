@@ -12,6 +12,7 @@ package cesium
 import (
 	"context"
 	"fmt"
+	"path"
 	"strings"
 	"sync/atomic"
 
@@ -29,8 +30,8 @@ import (
 
 // Open opens a Cesium database on the specified directory. If the directory is not
 // empty, Open attempts to parse its subdirectories into Cesium channels. If any of the
-// subdirectories are not in the Cesium format, an error is logged and Open continues
-// execution. Open finishes each delete that a crash or a Close cut short. ctx covers
+// subdirectories are not in the Cesium format, Open reports it to the error handler and
+// continues. Open finishes each delete that a crash or a Close cut short. ctx covers
 // only the open.
 func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error) {
 	o, err := newOptions(dirname, opts...)
@@ -57,7 +58,8 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 		}
 	}()
 	if corrupt > 0 {
-		o.errorHandler(errors.Newf(
+		o.errorHandler(errors.Wrapf(
+			ErrDeletesDamaged,
 			"%d damaged batches of the delete intents come before an intact one. The "+
 				"data of the channels that they deleted stays",
 			corrupt,
@@ -116,8 +118,15 @@ func (db *DB) openChannels(ctx context.Context, info []fs.FileInfo) error {
 		if db.intents.has(key) {
 			continue
 		}
-		if err = db.openChannel(ctx, Channel{Key: key}); err != nil {
-			return err
+		if err = db.loadChannel(ctx, key); err != nil {
+			// A crash can leave the directory of a create with no metadata.
+			if !errors.Is(err, meta.ErrInvalid) {
+				return err
+			}
+			db.errorHandler(channel.Wrap(key, errors.Wrap(
+				err,
+				"skipped a channel directory whose metadata cannot be read",
+			)))
 		}
 	}
 	db.finishDrops(dirs)
@@ -195,7 +204,7 @@ func (db *DB) openIndex(ctx context.Context, key ChannelKey) (unary.DB, error) {
 	if idxDB, ok := db.mu.dbs.unary[key]; ok {
 		return idxDB, nil
 	}
-	if err := db.openChannel(ctx, Channel{Key: key}); err != nil {
+	if err := db.loadChannel(ctx, key); err != nil {
 		return unary.DB{}, err
 	}
 	idxDB, ok := db.mu.dbs.unary[key]
@@ -203,6 +212,20 @@ func (db *DB) openIndex(ctx context.Context, key ChannelKey) (unary.DB, error) {
 		return unary.DB{}, validate.PathedError(indexChannelNotFoundError(key), "index")
 	}
 	return idxDB, nil
+}
+
+// loadChannel opens the channel of the directory of key. The error wraps
+// meta.ErrInvalid when the directory has no metadata file, or its metadata does not
+// decode or validate.
+func (db *DB) loadChannel(ctx context.Context, key ChannelKey) error {
+	exists, err := db.fs.Exists(path.Join(keyToDirName(key), meta.File))
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return errors.Wrap(meta.ErrInvalid, "no metadata file")
+	}
+	return db.openChannel(ctx, Channel{Key: key})
 }
 
 // openChannel opens the channel in the directory of ch.Key. A directory whose metadata
