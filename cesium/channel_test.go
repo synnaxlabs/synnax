@@ -346,18 +346,22 @@ var _ = Describe("Channel after a crash", func() {
 		recovered := mustOpenDBOnFS(ctx, MustSucceed(disk.Crash(fault.CrashConfig{})))
 		Expect(recovered.RetrieveChannel(ctx, 1)).To(Equal(created))
 	})
-	// virtualChannels returns n virtual channels with the keys 1 to n.
-	virtualChannels := func(n int) []cesium.Channel {
+	// indexChannels returns n index channels with the keys 1 to n.
+	indexChannels := func(n int) []cesium.Channel {
 		channels := make([]cesium.Channel, n)
 		for i := range channels {
-			channels[i] = virtualChannel(cesium.ChannelKey(i + 1))
+			channels[i] = cesium.Channel{
+				Key:      cesium.ChannelKey(i + 1),
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			}
 		}
 		return channels
 	}
 	It("Should keep each channel of a create of many channels", func(ctx SpecContext) {
 		disk := MustSucceed(fault.New(fault.Config{}))
 		db := mustOpenDBOnFS(ctx, disk)
-		channels := virtualChannels(300)
+		channels := indexChannels(300)
 		Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
 		keys := lo.Map(channels, func(c cesium.Channel, _ int) cesium.ChannelKey {
 			return c.Key
@@ -371,7 +375,7 @@ var _ = Describe("Channel after a crash", func() {
 		func(ctx SpecContext) {
 			disk := MustSucceed(fault.New(fault.Config{SyncErrorAt: 21}))
 			db := mustOpenDBOnFS(ctx, disk)
-			channels := virtualChannels(20)
+			channels := indexChannels(20)
 			Expect(db.CreateChannel(ctx, channels...)).To(MatchError(syscall.EIO))
 			var created []cesium.Channel
 			for _, c := range channels {
@@ -448,7 +452,7 @@ var _ = Describe("Channel root sync", func() {
 			Succeed(),
 			1,
 			index,
-			virtualChannel(2),
+			cesium.Channel{Key: 2, IsIndex: true, DataType: telem.TimestampT},
 		),
 		Entry(
 			"twice for an index and a channel that names it",
