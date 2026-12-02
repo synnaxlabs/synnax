@@ -27,9 +27,9 @@ import (
 
 // session runs the Cesium writer of a writer's stored channels behind the writer's
 // request and response streams. The first error ends the work of the session: every
-// later request gets it. A refusal for no control is not an error. A refused write
-// makes the next commit unauthorized, and a refused commit or end of domain is
-// unauthorized.
+// later request gets it as authorized. A refusal for no control is not an error. A
+// refused write makes the next commit unauthorized, and a refused commit or end of
+// domain is unauthorized.
 type session struct {
 	confluence.UnarySink[Request]
 	confluence.AbstractUnarySource[Response]
@@ -129,12 +129,12 @@ func (s *session) run(ctx context.Context) error {
 	}
 }
 
-// close releases the Cesium writer and the control of the session. It returns the first
-// error of the session or of the Cesium writer, joined with any error of the release,
-// and otherwise cause.
+// close releases the control of the session, then the Cesium writer, so that no other
+// session waits on the persist of the close for control. It returns the first error of
+// the session or of the Cesium writer, and otherwise cause.
 func (s *session) close(cause error) error {
-	err := errors.Combine(s.err, s.w.Close())
 	s.controls.notify(s.gates.release())
+	err := errors.Combine(s.err, s.w.Close())
 	if err != nil {
 		return err
 	}
@@ -146,7 +146,7 @@ func (s *session) exec(
 	req Request,
 ) (end telem.TimeStamp, authorized bool, err error) {
 	if s.err != nil {
-		return 0, false, s.err
+		return 0, true, s.err
 	}
 	switch req.Command {
 	case CommandWrite:
