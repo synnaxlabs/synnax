@@ -16,12 +16,14 @@ import (
 	"math"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
+	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -72,9 +74,9 @@ func openFileController(cfg Config) (*fileController, error) {
 	if err != nil {
 		return nil, err
 	}
-	counter, err := xio.NewInt32Counter(counterF)
+	counter, err := openCounter(cfg.FS, counterF)
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(err, counterF.Close())
 	}
 	fc := &fileController{
 		Config:      cfg,
@@ -87,6 +89,52 @@ func openFileController(cfg Config) (*fileController, error) {
 		return nil, err
 	}
 	return fc, nil
+}
+
+// openCounter opens the file key counter in f. A crash can leave the counter short,
+// zero, or behind the data files, since its writes are not synced. A counter shorter
+// than a value counts as none, and the counter starts at no less than the highest key
+// of a data file in fsys, so no key is used twice.
+func openCounter(fsys fs.FS, f fs.File) (*xio.Int32Counter, error) {
+	counter, err := xio.NewInt32Counter(f)
+	if errors.Is(err, io.ErrUnexpectedEOF) {
+		if err = f.Truncate(0); err == nil {
+			counter, err = xio.NewInt32Counter(f)
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	highest, err := highestFileKey(fsys)
+	if err != nil {
+		return nil, err
+	}
+	if behind := int32(highest) - counter.Value(); behind > 0 {
+		if _, err = counter.Add(behind); err != nil {
+			return nil, err
+		}
+	}
+	return counter, nil
+}
+
+// highestFileKey returns the highest key of a data file in fsys, or 0 when it holds
+// none.
+func highestFileKey(fsys fs.FS) (uint16, error) {
+	infos, err := fsys.List("")
+	if err != nil {
+		return 0, err
+	}
+	var highest uint16
+	for _, info := range infos {
+		stem, ok := strings.CutSuffix(info.Name(), extension)
+		if !ok {
+			continue
+		}
+		if key, err := strconv.ParseUint(stem, 10, 16); err == nil {
+			highest = max(highest, uint16(key))
+		}
+	}
+	return highest, nil
 }
 
 // realFileSizeCap returns the maximum allowed size of a file — though it may be
