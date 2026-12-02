@@ -414,9 +414,9 @@ var _ = Describe("Cutover", func() {
 						c.Device = dev.Key
 						err = gorp.NewCreate[uuid.UUID, v1.ReadConfig]().
 							Entry(&c).Exec(ctx, tx)
-					case opcua.WriteConfig:
+					case v2.WriteConfig:
 						c.Key, c.Device = uuid.New(), dev.Key
-						err = gorp.NewCreate[uuid.UUID, opcua.WriteConfig]().
+						err = gorp.NewCreate[uuid.UUID, v2.WriteConfig]().
 							Entry(&c).Exec(ctx, tx)
 					case taskv2.Task:
 						if c.Key == (uuid.UUID{}) {
@@ -552,8 +552,8 @@ var _ = Describe("Cutover", func() {
 			}}}
 		}
 
-		writeCfg := func(node string, ch channel.Key) opcua.WriteConfig {
-			return opcua.WriteConfig{Channels: []opcua.WriteChannel{{
+		writeCfg := func(node string, ch channel.Key) v2.WriteConfig {
+			return v2.WriteConfig{Channels: []v2.WriteChannel{{
 				Key:        uuid.New().String(),
 				NodeID:     node,
 				CmdChannel: ch,
