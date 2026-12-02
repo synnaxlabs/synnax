@@ -211,6 +211,19 @@ th,
     --pluto-focus-ring-inset: -2px;
 }
 
+/* The theme switch crossfades the whole page as one snapshot. */
+::view-transition-old(root),
+::view-transition-new(root) {
+    animation-duration: 0.15s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    ::view-transition-old(root),
+    ::view-transition-new(root) {
+        animation: none;
+    }
+}
+
 @media (resolution >= 2dppx) {
     :root {
         --pluto-border-width: 0.5px;

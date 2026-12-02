@@ -15,6 +15,7 @@ import {
   useLayoutEffect,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 
 import { context } from "@/context";
 import { CSS } from "@/css";
@@ -153,6 +154,17 @@ const setThemeClass = (el: HTMLElement, theme: baseTheme.Theme): void => {
   el.classList.add(`${CLASS_PREFIX}${strings.toKebab(theme.key)}`);
 };
 
+// Colors that ease into the new theme would trail the crossfade.
+const finishTransitions = (): void =>
+  document.getAnimations().forEach((animation) => {
+    if (animation instanceof CSSTransition) animation.finish();
+  });
+
+/**
+ * Provides the theme and applies its CSS variables to el, or to the document root when
+ * el is undefined. A theme change on the document root crossfades the whole page, or
+ * switches at once where view transitions are missing.
+ */
 export const Provider = ({
   children,
   applyCSSVars = true,
@@ -160,16 +172,32 @@ export const Provider = ({
   ...rest
 }: ProviderProps): ReactElement => {
   const ret = useProvider(rest);
-  // The ret.theme.key dep will not trigger a re-render if the theme properties change
-  // but not the key. This reduces re-renders, but should be corrected once the user
-  // has the ability to edit the theme themselves.
+  const [shown, setShown] = useState(ret.theme);
+  const theme = shown.key === ret.theme.key ? ret.theme : shown;
+
+  useLayoutEffect(() => {
+    if (shown.key === ret.theme.key) return;
+    const next = ret.theme;
+    if (el !== undefined || !("startViewTransition" in document)) {
+      setShown(next);
+      return;
+    }
+    document.startViewTransition(() => {
+      flushSync(() => setShown(next));
+      finishTransitions();
+    });
+  }, [ret.theme.key]);
+
+  // The theme.key dep will not trigger a re-render if the theme properties change but
+  // not the key. This reduces re-renders, but should be corrected once the user has the
+  // ability to edit the theme themselves.
   useLayoutEffect(() => {
     const target = el === undefined ? document.documentElement : el;
     if (target == null) return;
-    setThemeClass(target, ret.theme);
-    if (applyCSSVars) CSS.applyVars(target, toCSSVars(ret.theme));
+    setThemeClass(target, theme);
+    if (applyCSSVars) CSS.applyVars(target, toCSSVars(theme));
     else CSS.removeVars(target, "--pluto");
-  }, [ret.theme.key, el]);
+  }, [theme.key, el]);
 
-  return <Context value={ret}>{children}</Context>;
+  return <Context value={{ ...ret, theme }}>{children}</Context>;
 };
