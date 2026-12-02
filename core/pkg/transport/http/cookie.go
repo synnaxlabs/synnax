@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"net"
 	nethttp "net/http"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -20,6 +22,8 @@ import (
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
+	svcauth "github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/x/errors"
 )
 
 // sessionCookiePrefix starts the name of the cookie that carries a browser client's
@@ -59,7 +63,8 @@ func stream[RQ, RS freighter.Payload](
 
 // sessionCookieMiddleware refreshes or clears the cookie only for a client that sent
 // one. A token it reads from the cookie never reaches the Authorization header of the
-// response, even when a later middleware fails and returns the request context.
+// response, even when a later middleware fails and returns the request context. It
+// refuses a cookie sent from a page on another origin with [svcauth.ErrAccessDenied].
 func sessionCookieMiddleware() freighter.Middleware {
 	return freighter.MiddlewareFunc(func(
 		ctx freighter.Context,
@@ -77,6 +82,12 @@ func sessionCookieMiddleware() freighter.Middleware {
 		_, hasHeader := ctx.Get(fiber.HeaderAuthorization)
 		injected := !hasHeader && fromCookie != ""
 		if injected {
+			if !sameOrigin(ctx.Params, host) {
+				return freighter.Context{}, errors.Wrap(
+					svcauth.ErrAccessDenied,
+					"session cookie sent from another origin",
+				)
+			}
 			ctx.Set(fiber.HeaderAuthorization, "Bearer "+fromCookie)
 		}
 		oCtx, err := next(ctx)
@@ -106,6 +117,18 @@ func sessionCookieMiddleware() freighter.Middleware {
 		)
 		return oCtx, err
 	})
+}
+
+// sameOrigin reports whether a request came from a page on the Core's own host and
+// port, or from no page at all. Browsers send Origin on every WebSocket upgrade and
+// POST. The scheme is not compared, so a proxy that ends TLS keeps working.
+func sameOrigin(params freighter.Params, host string) bool {
+	origin, _ := params.GetDefault(fiber.HeaderOrigin, "").(string)
+	if origin == "" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	return err == nil && u.Host != "" && strings.EqualFold(u.Host, host)
 }
 
 func sessionCookieValue(params freighter.Params, name string) string {

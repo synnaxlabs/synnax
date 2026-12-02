@@ -635,6 +635,24 @@ var _ = Describe("Unary", func() {
 				Expect(res.Message).To(Equal("|"))
 			},
 		)
+
+		It(
+			"should not let a query param replace a header the browser sets",
+			func(ctx context.Context) {
+				bindParamEcho(
+					fiber.HeaderHost,
+					fiber.HeaderOrigin,
+					fiber.HeaderCookie,
+					"origin",
+				)
+				res := post(
+					ctx,
+					"freighterctxHost=other:1&freighterctxOrigin=http://other:1"+
+						"&freighterctxCookie=a%3Db&freighterctxorigin=http://other:1",
+				)
+				Expect(res.Message).To(Equal(unaryAddr.String() + "|||"))
+			},
+		)
 	})
 
 	Describe("Codec Configuration", func() {

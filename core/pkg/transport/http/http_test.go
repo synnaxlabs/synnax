@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fasthttp/websocket"
 	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -696,6 +697,102 @@ var _ = Describe("HTTP", func() {
 			Expect(json.Unmarshal(body, &parsed)).To(Succeed())
 			Expect(parsed.User).ToNot(BeNil())
 			Expect(parsed.User.Name).To(Equal(creds.Username))
+		})
+		It("Should authenticate a cookie sent from the Core's own origin", func() {
+			cookie := loginWithCookie("localhost:9090")
+			headers := withCookie("localhost:9090", cookie)
+			headers[fiber.HeaderOrigin] = "https://LOCALHOST:9090"
+			res := post("/api/v1/auth/session/renew", headers, struct{}{})
+			Expect(res.StatusCode).To(Equal(http.StatusOK))
+		})
+		DescribeTable(
+			"Should refuse a cookie sent from another origin",
+			func(path, origin string) {
+				cookie := loginWithCookie("localhost:9090")
+				headers := withCookie("localhost:9090", cookie)
+				headers[fiber.HeaderOrigin] = origin
+				res := post(path, headers, struct{}{})
+				Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
+				Expect(MustSucceed(io.ReadAll(res.Body))).To(
+					ContainSubstring("sy.auth.access_denied"),
+				)
+				Expect(res.Cookies()).To(BeEmpty())
+			},
+			Entry(
+				"another port",
+				"/api/v1/auth/session/renew",
+				"http://localhost:9091",
+			),
+			Entry(
+				"another host",
+				"/api/v1/auth/session/renew",
+				"http://other.localhost:9090",
+			),
+			Entry("an opaque origin", "/api/v1/auth/session/renew", "null"),
+			Entry(
+				"a query param that names the Core's own origin",
+				"/api/v1/auth/session/renew?freighterctxOrigin=http://localhost:9090",
+				"http://localhost:9091",
+			),
+		)
+		It("Should authenticate a header client from any origin", func() {
+			cookie := loginWithCookie("localhost:9090")
+			res := post(
+				"/api/v1/auth/session/renew",
+				map[string]string{
+					fiber.HeaderHost:          "localhost:9090",
+					fiber.HeaderOrigin:        "tauri://localhost",
+					fiber.HeaderAuthorization: "Bearer " + cookie.Value,
+				},
+				struct{}{},
+			)
+			Expect(res.StatusCode).To(Equal(http.StatusOK))
+		})
+		Describe("Stream", func() {
+			var host string
+			BeforeEach(func() {
+				lis := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
+				host = lis.Addr().String()
+				go func() {
+					defer GinkgoRecover()
+					Expect(app.Listener(lis, fiber.ListenConfig{
+						DisableStartupMessage: true,
+					})).To(Succeed())
+				}()
+			})
+			open := func(ctx context.Context, origin string) fhttp.WSMessage[struct{}] {
+				GinkgoHelper()
+				cookie := loginWithCookie(host)
+				headers := http.Header{}
+				headers.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSON)
+				headers.Set(fiber.HeaderCookie, cookie.Name+"="+cookie.Value)
+				headers.Set(fiber.HeaderOrigin, origin)
+				conn, res := MustSucceed2(websocket.DefaultDialer.DialContext(
+					ctx,
+					"ws://"+host+"/api/v1/frame/stream",
+					headers,
+				))
+				DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
+				Expect(res.Body.Close()).To(Succeed())
+				_, data := MustSucceed2(conn.ReadMessage())
+				var msg fhttp.WSMessage[struct{}]
+				Expect(json.Unmarshal(data, &msg)).To(Succeed())
+				return msg
+			}
+			It("Should open a stream for a cookie from the Core's own origin",
+				func(ctx SpecContext) {
+					msg := open(ctx, "http://"+host)
+					Expect(msg.Type).To(Equal(fhttp.WSMessageTypeOpen))
+				},
+			)
+			It("Should close a stream for a cookie from another origin",
+				func(ctx SpecContext) {
+					_, port := MustSucceed2(net.SplitHostPort(host))
+					msg := open(ctx, "http://localhost:"+port)
+					Expect(msg.Type).To(Equal(fhttp.WSMessageTypeClose))
+					Expect(msg.Err.Type).To(Equal("sy.auth.access_denied"))
+				},
+			)
 		})
 		It("Should give the cookie a fresh lifetime on any request", func() {
 			cookie := loginWithCookie("localhost:9090")
