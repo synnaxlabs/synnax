@@ -64,6 +64,22 @@ TEST(Store, SlaveMergeKeepsSwitchTime) {
     ASSERT_EQ(merged.name, "Thermocouples");
 }
 
+/// @brief it should keep the stored settings when a found slave holds none, and take
+/// the found settings when it holds some.
+TEST(Store, SlaveMergeKeepsSettings) {
+    SlaveResource stored{.serial = 7};
+    synnax::ethercat::slave::CatalogMode mode;
+    mode.value = 1;
+    stored.settings = synnax::ethercat::slave::Settings{.mode = mode};
+    SlaveResource found{.serial = 7};
+    ASSERT_EQ(
+        merge_identity(stored, found).settings->to_json(),
+        stored.settings->to_json()
+    );
+    found.settings = synnax::ethercat::slave::Settings{};
+    ASSERT_FALSE(merge_identity(stored, found).settings->mode.has_value());
+}
+
 /// @brief it should match a master by its rack and interface.
 TEST(Store, MasterMatchKey) {
     const MasterStore store(nullptr);

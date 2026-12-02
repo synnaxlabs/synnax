@@ -24,8 +24,8 @@
 #include "driver/ethercat/ethercat.h"
 #include "driver/ethercat/read_task.h"
 #include "driver/ethercat/testutil/master.h"
-#include "driver/outbox/testutil/testutil.h"
 #include "driver/ethercat/testutil/slave.h"
+#include "driver/outbox/testutil/testutil.h"
 #include "driver/pipeline/testutil/pipeline.h"
 #include "engine/engine.h"
 
@@ -47,34 +47,45 @@ protected:
     const uint32_t SLAVE_SERIAL = 12345;
     const std::string NETWORK_INTERFACE = "eth0";
 
-    /// @brief returns a slave device on the network with the given enabled value, ready
-    /// to save.
-    [[nodiscard]] synnax::device::Device create_configured_slave(
-        const std::string &network,
+    /// @brief saves a slave with the model of saved_slave and serial at position on the
+    /// bus of the master of saved_slave. Keys of no slave fill the positions before it.
+    synnax::ethercat::slave::Slave save_slave(
         const uint16_t position,
-        const x::json::json &enabled
+        const uint32_t serial,
+        const bool disabled = false
     ) const {
-        return {
-            .key = x::uuid::create().to_string(),
+        synnax::ethercat::slave::Slave s{
             .rack = this->rack.key,
-            .location = network + ".Slot " + std::to_string(position),
-            .make = DEVICE_MAKE,
-            .model = SLAVE_DEVICE_MODEL,
-            .name = "Test Module SN:" + std::to_string(SLAVE_SERIAL),
-            .properties = {
-                {"serial", SLAVE_SERIAL},
-                {"vendor_id", 0x1},
-                {"product_code", 0x2},
-                {"revision", 1},
-                {"name", "Test Module"},
-                {"network", network},
-                {"position", position},
-                {"enabled", enabled},
-                {"pdos",
-                 {{"inputs", x::json::json::array()},
-                  {"outputs", x::json::json::array()}}},
-            },
+            .name = "EL3102",
+            .serial = serial,
+            .vendor_id = 0x1,
+            .product_code = 0x2,
+            .master = this->saved_slave.master,
+            .disabled = disabled,
         };
+        EXPECT_NIL(this->client->ethercat.slaves.create(s));
+        const auto [m, err] = this->client->ethercat.masters.retrieve(s.master);
+        EXPECT_NIL(err);
+        auto order = m.slaves;
+        while (order.size() < position)
+            order.push_back(x::uuid::create());
+        order[position - 1] = s.key;
+        auto keys = x::json::json::array();
+        for (const auto &k: order)
+            keys.push_back(k.to_string());
+        EXPECT_NIL(this->client->ethercat.masters.dispatch(
+            s.master,
+            {synnax::ethercat::master::set({.path = {"slaves"}, .value = keys})}
+        ));
+        return s;
+    }
+
+    /// @brief sets the value at path on saved_slave.
+    void set_saved(const std::string &path, const x::json::json &value) const {
+        ASSERT_NIL(this->client->ethercat.slaves.dispatch(
+            this->saved_slave.key,
+            {synnax::ethercat::slave::set({.path = {path}, .value = value})}
+        ));
     }
 
     /// @brief puts a slave with the model of saved_slave at position on the bus.
@@ -217,8 +228,20 @@ protected:
 
     /// @brief saves a catalog for the slave that calibrates its int32 entry at
     /// 0x6000:02 with the gain at 0x8040:15 and the offset at 0x8040:14.
-    static void calibrate_slave() {
-        ADD_FAILURE() << "a typed slave holds no catalog to calibrate from";
+    void calibrate_slave() const {
+        const x::json::json settings = {
+            {"channels",
+             {{{"entries",
+                {{{"index", 0x6000},
+                  {"sub_index", 2},
+                  {"calibration",
+                   {{"data_type", "int32"},
+                    {"index", 0x8040},
+                    {"gain_sub_index", 0x15},
+                    {"offset_sub_index", 0x14},
+                    {"divisor", 1}}}}}}}}},
+        };
+        this->set_saved("settings", settings);
     }
 
     /// @brief returns a config that reads the entry at 0x6000:02 into data_ch, with the
@@ -420,15 +443,14 @@ TEST_F(EtherCATReadTest, ParseConfigAllowsADisabledChannelOnAUsedEntry) {
 TEST_F(EtherCATReadTest, StartIgnoresTheSlaveOfADisabledChannel) {
     const auto enabled_ch = create_data_channel("enabled", x::telem::INT16_T);
     const auto disabled_ch = create_data_channel("disabled", x::telem::INT16_T);
-    auto absent = this->create_configured_slave(NETWORK_INTERFACE, 5, true);
-    ASSERT_NIL(this->client->devices.create(absent));
+    const auto absent = this->save_slave(5, 999);
 
     auto cfg = this->create_base_config();
     auto enabled = create_input_channel_config(enabled_ch, 0x6000, 1, "int16");
     enabled.erase("disabled");
     cfg["channels"].push_back(enabled);
     auto disabled = create_input_channel_config(disabled_ch, 0x6000, 1, "int16", true);
-    disabled["device"] = absent.key;
+    disabled["device"] = absent.key.to_string();
     cfg["channels"].push_back(disabled);
 
     auto parser = x::json::Parser(cfg);
@@ -1252,22 +1274,29 @@ TEST_F(EtherCATReadTest, StopDuringAStartSendsNoStatusForTheStart) {
 
 /// @brief it should apply the settings saved for each slave on the task's network when
 /// the bus starts, including a setting saved after configure and a slave the task does
-/// not read, and ignore an invalid slave on another network.
+/// not read, and ignore a slave on another network.
 TEST_F(EtherCATReadTest, StartAppliesSavedSlaveSettingsOnTheNetwork) {
     auto cfg = this->create_int16_config();
     auto read_task = this->configure_read(cfg);
     ASSERT_NE(read_task, nullptr);
-    auto on_network = this->create_configured_slave(NETWORK_INTERFACE, 2, false);
-    on_network.properties["serial"] = 777;
-    ASSERT_NIL(this->client->devices.create(on_network));
+    this->save_slave(2, 777, true);
     this->add_bus_slave(2, 777);
-    auto off_network = this->create_configured_slave("eth1", 3, nullptr);
-    ASSERT_NIL(this->client->devices.create(off_network));
+    auto off_network = this->slave_properties(1, SLAVE_SERIAL);
+    const auto other = testutil::create_slave(
+        *this->client,
+        this->rack.key,
+        "eth1",
+        off_network
+    );
+    ASSERT_NIL(this->client->ethercat.slaves.dispatch(
+        other.key,
+        {synnax::ethercat::slave::set({.path = {"disabled"}, .value = true})}
+    ));
     synnax::task::Command start{.type = "start"};
     read_task->exec(start, this->cancel);
     EXPECT_EQ(this->ctx->statuses.back().message, "Started task");
+    EXPECT_TRUE(this->mock_master->config(1).enabled);
     EXPECT_FALSE(this->mock_master->config(2).enabled);
-    EXPECT_TRUE(this->mock_master->config(3).enabled);
     synnax::task::Command stop{.type = "stop"};
     read_task->exec(stop, this->cancel);
 }
@@ -1332,26 +1361,26 @@ TEST_F(EtherCATReadTest, ParseConfigRejectsAParameterThatDoesNotFitItsType) {
     EXPECT_EQ(errors[0]["message"], "must be a whole number from 0 to 65535");
 }
 
-/// @brief it should run a slave in the mode chosen on its saved device when the bus
+/// @brief it should run a slave in the mode chosen on its saved slave when the bus
 /// starts.
-TEST_F(EtherCATReadTest, StartRunsTheModeChosenOnASavedDevice) {
+TEST_F(EtherCATReadTest, StartRunsTheModeChosenOnASavedSlave) {
     const dc::Choice choice{.index = 1, .assign_activate = 0x0700};
-    auto saved = this->create_configured_slave(NETWORK_INTERFACE, 1, true);
-    saved.properties["op_mode"] = choice.to_json();
-    ASSERT_NIL(this->client->devices.create(saved));
+    this->set_saved("op_mode", choice.to_json());
     ASSERT_NO_FATAL_FAILURE(this->run_int16_read([&] {
         EXPECT_EQ(this->mock_master->config(1).op_mode, choice);
     }));
 }
 
-/// @brief it should pass the startup parameters saved on a device to the master when
+/// @brief it should pass the startup parameters saved on a slave to the master when
 /// the bus starts.
-TEST_F(EtherCATReadTest, StartPassesTheStartupParametersOfASavedDevice) {
-    auto saved = this->create_configured_slave(NETWORK_INTERFACE, 1, true);
-    saved.properties["startup_parameters"] = {
-        {{"index", 0x8000}, {"sub_index", 0x15}, {"data_type", "uint16"}, {"value", 3}}
-    };
-    ASSERT_NIL(this->client->devices.create(saved));
+TEST_F(EtherCATReadTest, StartPassesTheStartupParametersOfASavedSlave) {
+    this->set_saved(
+        "startup_parameters",
+        {{{"index", 0x8000},
+          {"sub_index", 0x15},
+          {"data_type", "uint16"},
+          {"value", 3}}}
+    );
     ASSERT_NO_FATAL_FAILURE(this->run_int16_read([&] {
         EXPECT_EQ(
             this->mock_master->config(1).startup_parameters,
@@ -1365,47 +1394,23 @@ TEST_F(EtherCATReadTest, StartPassesTheStartupParametersOfASavedDevice) {
     }));
 }
 
-/// @brief it should drop the settings of a deleted device at the next bus start.
-TEST_F(EtherCATReadTest, StartDropsTheSettingsOfADeletedDevice) {
-    auto saved = this->create_configured_slave(NETWORK_INTERFACE, 1, false);
-    ASSERT_NIL(this->client->devices.create(saved));
+/// @brief it should drop the settings of a deleted slave at the next bus start.
+TEST_F(EtherCATReadTest, StartDropsTheSettingsOfADeletedSlave) {
+    const auto saved = this->save_slave(2, 777, true);
+    this->add_bus_slave(2, 777);
     auto cfg = this->create_int16_config();
     auto read_task = this->configure_read(cfg);
     ASSERT_NE(read_task, nullptr);
     synnax::task::Command start{.type = "start"};
     synnax::task::Command stop{.type = "stop"};
     read_task->exec(start, this->cancel);
-    ASSERT_FALSE(this->mock_master->config(1).enabled);
+    ASSERT_FALSE(this->mock_master->config(2).enabled);
     read_task->exec(stop, this->cancel);
-    ASSERT_NIL(this->client->devices.del(saved.key));
+    ASSERT_NIL(this->client->ethercat.slaves.del({saved.key}));
     read_task->exec(start, this->cancel);
     EXPECT_EQ(this->ctx->statuses.back().message, "Started task");
-    EXPECT_TRUE(this->mock_master->config(1).enabled);
+    EXPECT_TRUE(this->mock_master->config(2).enabled);
     read_task->exec(stop, this->cancel);
-}
-
-/// @brief it should fail to start, naming the slave and the network by the name of its
-/// master, when a slave the task does not read has invalid properties on the task's
-/// network.
-TEST_F(EtherCATReadTest, StartFailsWhenASlaveOnTheNetworkIsInvalid) {
-    this->mock_master->set_name("Ethernet 2");
-    auto invalid = this->create_configured_slave(NETWORK_INTERFACE, 1, nullptr);
-    invalid.name = "EL3102";
-    ASSERT_NIL(this->client->devices.create(invalid));
-    auto cfg = this->create_int16_config();
-    auto read_task = this->configure_read(cfg);
-    ASSERT_NE(read_task, nullptr);
-    synnax::task::Command start{.type = "start"};
-    read_task->exec(start, this->cancel);
-    const auto &status = this->ctx->statuses.back();
-    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(status.message, "Failed to start task");
-    EXPECT_EQ(
-        status.description,
-        "EL3102 has invalid properties. Every module on Ethernet 2 starts with the "
-        "bus, so fix them before you start the task.\nenabled: type must be boolean, "
-        "but is null"
-    );
 }
 
 /// @brief it should fail to start, naming the network, when the Driver cannot read the
@@ -1429,76 +1434,28 @@ TEST_F(EtherCATReadTest, StartFailsWhenTheSlaveSettingsCannotBeRead) {
     );
 }
 
-/// @brief it should start a slave with the settings of its own device when a device
-/// with no serial number is saved at its position with other settings.
-TEST_F(EtherCATReadTest, StartGivesASlaveTheSettingsOfItsOwnDevice) {
-    auto removed = this->create_configured_slave(NETWORK_INTERFACE, 2, false);
-    removed.name = "EL3102";
-    removed.properties["serial"] = 0;
-    ASSERT_NIL(this->client->devices.create(removed));
-    auto replacement = this->create_configured_slave(NETWORK_INTERFACE, 2, true);
-    replacement.key = x::uuid::create().to_string();
-    replacement.name = "EL3102";
-    replacement.properties["serial"] = 54321;
-    ASSERT_NIL(this->client->devices.create(replacement));
+/// @brief it should start a slave with its own saved settings when a saved slave with
+/// no serial number at its position has other settings.
+TEST_F(EtherCATReadTest, StartGivesASlaveItsOwnSettings) {
+    this->save_slave(2, 0, true);
+    this->save_slave(3, 54321);
     this->add_bus_slave(2, 54321);
     ASSERT_NO_FATAL_FAILURE(this->run_int16_read([&] {
         EXPECT_TRUE(this->mock_master->config(2).enabled);
     }));
 }
 
-/// @brief it should start a moved slave with its saved settings when the device of
-/// another slave is saved at its old position.
+/// @brief it should start a moved slave with its saved settings when another slave is
+/// on the bus at its saved position.
 TEST_F(EtherCATReadTest, StartGivesAMovedSlaveItsSettingsWhenAnotherHoldsItsPosition) {
-    auto moved = this->create_configured_slave(NETWORK_INTERFACE, 2, false);
-    moved.properties["serial"] = 11111;
-    ASSERT_NIL(this->client->devices.create(moved));
-    auto staying = this->create_configured_slave(NETWORK_INTERFACE, 2, true);
-    staying.key = x::uuid::create().to_string();
-    staying.properties["serial"] = 54321;
-    ASSERT_NIL(this->client->devices.create(staying));
+    this->save_slave(2, 11111, true);
+    this->save_slave(3, 54321);
     this->add_bus_slave(2, 54321);
     this->add_bus_slave(4, 11111);
     ASSERT_NO_FATAL_FAILURE(this->run_int16_read([&] {
         EXPECT_TRUE(this->mock_master->config(2).enabled);
         EXPECT_FALSE(this->mock_master->config(4).enabled);
     }));
-}
-
-/// @brief it should fail to start, naming both devices, when two devices with no serial
-/// number at one position have different settings, and start once their settings match.
-TEST_F(EtherCATReadTest, StartFailsWhenDevicesAtAPositionDisagree) {
-    auto removed = this->create_configured_slave(NETWORK_INTERFACE, 2, false);
-    removed.name = "EL3102";
-    removed.properties["serial"] = 0;
-    ASSERT_NIL(this->client->devices.create(removed));
-    auto replacement = this->create_configured_slave(NETWORK_INTERFACE, 2, true);
-    replacement.key = x::uuid::create().to_string();
-    replacement.name = "EL3102 spare";
-    replacement.properties["serial"] = 0;
-    ASSERT_NIL(this->client->devices.create(replacement));
-    this->add_bus_slave(2, 54321);
-    auto cfg = this->create_int16_config();
-    auto read_task = this->configure_read(cfg);
-    ASSERT_NE(read_task, nullptr);
-    synnax::task::Command start{.type = "start"};
-    read_task->exec(start, this->cancel);
-    EXPECT_EQ(this->ctx->statuses.back().message, "Failed to start task");
-    EXPECT_EQ(
-        this->ctx->statuses.back().description,
-        "EL3102 and EL3102 spare are both saved for module 2 on eth0 with different "
-        "settings. Give them the same settings, or delete the device that is no longer "
-        "on the bus."
-    );
-    ASSERT_NIL(this->client->devices.dispatch(
-        replacement.key,
-        {synnax::device::set({.path = {"properties", "enabled"}, .value = false})}
-    ));
-    read_task->exec(start, this->cancel);
-    EXPECT_EQ(this->ctx->statuses.back().message, "Started task");
-    EXPECT_FALSE(this->mock_master->config(2).enabled);
-    synnax::task::Command stop{.type = "stop"};
-    read_task->exec(stop, this->cancel);
 }
 
 /// @brief it should return an empty frame when the breaker is stopped.
