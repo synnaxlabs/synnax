@@ -53,7 +53,8 @@ class TCPCase(BusCase, ConsoleTaskCase):
     def teardown(self) -> None:
         try:
             with self._try_to("track the ICDs of the device"):
+                name = self.sim_classes[0].device_name
                 icds = self.client.icds.retrieve()
-                self.track_test_icds([i for i in icds if i.name == self.device_name])
+                self.track_test_icds([i for i in icds if i.name == name])
         finally:
             super().teardown()
