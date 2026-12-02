@@ -48,16 +48,16 @@ constexpr journal::Magic SEGMENT_MAGIC = {'S', 'Y', 'S', 'P', 'L', 'S', 'E', 'G'
 /// @brief the magic at the start of each read offset file.
 constexpr journal::Magic OFFSET_MAGIC = {'S', 'Y', 'S', 'P', 'L', 'O', 'F', 'F'};
 
-const x::errors::Error BASE_ERROR = x::errors::Error("spool", "");
+inline const x::errors::Error BASE_ERROR = x::errors::Error("spool", "");
 /// @brief the spool has no room for a frame.
-const x::errors::Error FULL = BASE_ERROR.sub("full");
+inline const x::errors::Error FULL = BASE_ERROR.sub("full");
 /// @brief a record passes its checksum but is not a valid header or frame.
-const x::errors::Error CORRUPT = BASE_ERROR.sub("corrupt");
+inline const x::errors::Error CORRUPT = BASE_ERROR.sub("corrupt");
 /// @brief a frame is larger than the max_payload or the cap of the spool, so the spool
 /// can never store it.
-const x::errors::Error TOO_LARGE = BASE_ERROR.sub("too_large");
+inline const x::errors::Error TOO_LARGE = BASE_ERROR.sub("too_large");
 /// @brief a setting of the config is out of its range.
-const x::errors::Error INVALID_CONFIG = BASE_ERROR.sub("invalid_config");
+inline const x::errors::Error INVALID_CONFIG = BASE_ERROR.sub("invalid_config");
 
 /// @returns true when err shows that a segment fails its checks, not that the disk
 /// failed. Set such a segment aside with Spool::set_aside.
