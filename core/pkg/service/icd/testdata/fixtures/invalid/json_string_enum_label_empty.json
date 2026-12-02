@@ -1,10 +1,10 @@
 {
-  "description": "Two enum entries of a boolean JSON field share a label.",
+  "description": "An enum entry of a string JSON field has no label.",
   "codec_rejects": false,
   "problems": [
     {
-      "path": "messages.0.payload.fields.0.enum_values.2.label",
-      "message": "duplicate enum label \"ON\""
+      "path": "messages.0.payload.fields.0.enum_values.1.label",
+      "message": "enum label is required"
     }
   ],
   "icd": {
@@ -24,19 +24,15 @@
               "offset": 0,
               "units": "",
               "pointer": "/state",
-              "type": "boolean",
+              "type": "string",
               "enum_values": [
                 {
                   "label": "ON",
-                  "value": true
+                  "value": "on"
                 },
                 {
-                  "label": "OFF",
-                  "value": false
-                },
-                {
-                  "label": "ON",
-                  "value": false
+                  "label": "",
+                  "value": "off"
                 }
               ]
             }
