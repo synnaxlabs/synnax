@@ -69,6 +69,34 @@ describe("TCP.Device.useConnectModal", () => {
     );
   });
 
+  it("should keep the channels that deploys stored when it saves an existing device", async () => {
+    const rack = await createRunningRack(client, TCP.Device.INTEGRATION_KEY);
+    const read = { "entry_1#message": { index: 7, channels: { "/flow_rate": 8 } } };
+    const dev = await createTestDevice(
+      client,
+      {
+        make: TCP.Device.MAKE,
+        model: TCP.Device.MAKE,
+        rack: rack.key,
+        properties: { host: "10.0.0.7", port: 5030, read },
+      },
+      TCP.Device.SCHEMAS,
+    );
+    const { result } = await renderModalOpener(
+      TCP.Device.useConnectModal,
+      [{ deviceKey: dev.key }],
+      { client },
+    );
+    commitFieldInput(await screen.findByDisplayValue<HTMLInputElement>("5030"), "5031");
+    pressSaveTrigger();
+    await result();
+    const saved = await client.devices.retrieve({
+      key: dev.key,
+      schemas: TCP.Device.SCHEMAS,
+    });
+    expect(saved.properties).toMatchObject({ port: 5031, read });
+  });
+
   it("should show that a blank host is required at its input", async () => {
     const rack = await createRunningRack(client, TCP.Device.INTEGRATION_KEY);
     await renderModalOpener(TCP.Device.useConnectModal, [{ rack: rack.key }], {

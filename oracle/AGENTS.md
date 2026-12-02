@@ -202,7 +202,8 @@ This is the "not applicable" default above, so use it only where no valid key is
 element or a map value also detaches: the detach drops the element or the entry. The
 same rules hold for top-level and nested fields. A nested `map<K, Key>` holds one target
 per value, and its detach drops the entry. A walk also reaches through the values of a
-map of structs.
+map of structs. A walk skips a `@go marshal omit` field, because no stored entry holds
+it. Drop the `@ref` of a field that only such a field reaches.
 
 `?` and `= value` are mutually exclusive; the analyzer rejects a field carrying both.
 

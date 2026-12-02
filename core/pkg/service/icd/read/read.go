@@ -79,15 +79,17 @@ func NewResolver(icds *icd.Service, channels icdv0.Channels) Resolver {
 
 // NewChecker returns the Checker of reads and of tags, the channels that Tag takes
 // beyond the bindings of reads. It holds each ICD from icds or else retrieved through
-// snap, the enumerations that their fields link, and the channels of the bindings and
-// the tags. Read and Tag skip an ICD or a channel that does not exist, which the
-// reference check of the write reports.
+// snap, the enumerations that their fields link from enumerations or else retrieved
+// through snap, and the channels of the bindings and the tags. icds and enumerations
+// hold what a write has yet to create. Read and Tag skip an ICD or a channel that does
+// not exist, which the reference check of the write reports.
 func (r Resolver) NewChecker(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	reads []Read,
 	tags []channel.Key,
 	icds map[icd.Key]icd.ICD,
+	enumerations []enumeration.Enumeration,
 ) (Checker, error) {
 	c := Checker{
 		icds:    make(map[icd.Key]icd.ICD, len(icds)),
@@ -127,9 +129,16 @@ func (r Resolver) NewChecker(
 		}
 	}
 	held := slices.Collect(maps.Values(c.icds))
-	if c.enumerations, err = r.icds.Enumerations(ctx, snap, held...); err != nil {
+	found, err := r.icds.Enumerations(ctx, snap, held...)
+	if err != nil {
 		return Checker{}, err
 	}
+	c.enumerations = lo.Assign(
+		found,
+		lo.KeyBy(enumerations, func(en enumeration.Enumeration) enumeration.Key {
+			return en.Key
+		}),
+	)
 	return c, nil
 }
 
@@ -175,6 +184,7 @@ func (r Resolver) Hash(
 
 // Check checks each of reads, in order, against its ICD, from icds or else retrieved
 // through snap, and its channels, and claims the index channels that each read writes.
+// enumerations holds the enumerations that a write has yet to create, as in NewChecker.
 // The framed reads share one stream, so they must then frame it the same way, read each
 // message once, and read messages of one format. It returns the validation error of the
 // first problem.
@@ -183,8 +193,9 @@ func (r Resolver) Check(
 	snap gorp.Snapshot,
 	reads []Read,
 	icds map[icd.Key]icd.ICD,
+	enumerations []enumeration.Enumeration,
 ) error {
-	c, err := r.NewChecker(ctx, snap, reads, nil, icds)
+	c, err := r.NewChecker(ctx, snap, reads, nil, icds, enumerations)
 	if err != nil {
 		return err
 	}

@@ -226,6 +226,10 @@ func (w *refWalker) walkField(
 	steps []refStep,
 	path []string,
 ) error {
+	// No stored entry holds a field that the codec omits.
+	if plugindomain.GetStringFromField(f, "go", "marshal") == "omit" {
+		return nil
+	}
 	path = append(slices.Clone(path), f.Name)
 	at := strings.Join(path, ".")
 	isSlice := f.Type.Name == "Array" && len(f.Type.TypeArgs) == 1

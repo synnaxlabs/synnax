@@ -18,6 +18,7 @@ import (
 	"testing"
 	"uuid"
 
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/codec"
 	"github.com/synnaxlabs/x/payload"
@@ -37,7 +38,20 @@ type benchKind struct {
 	sample        []byte
 }
 
-var onOff = []payload.IntegerEntry{{Label: "OFF", Value: 0}, {Label: "ON", Value: 1}}
+// onOff is the enumeration that the words of the label benchmarks link.
+var onOff = enumeration.Enumeration{
+	Key:  uuid.New(),
+	Name: "Switch",
+	Entries: []enumeration.Entry{
+		{Key: "off", Value: 0, Name: "Off"},
+		{Key: "on", Value: 1, Name: "On"},
+	},
+}
+
+var onOffStates = &icd.States{
+	Enumeration: onOff.Key,
+	Words:       []icd.Word{{Text: "OFF", Entry: "off"}, {Text: "ON", Entry: "on"}},
+}
 
 var (
 	benchFloat = telem.NewSeriesV(1234.5678).Data
@@ -73,7 +87,7 @@ var decodeKinds = []benchKind{
 		text: "-123456789", sample: telem.NewSeriesV[int64](-123456789).Data,
 	},
 	{
-		name: "integer_label", variant: icd.IntegerJSONField{EnumValues: onOff},
+		name: "integer_label", variant: icd.IntegerJSONField{States: onOffStates},
 		dataType: telem.Int64T, text: `"ON"`, sample: telem.NewSeriesV[int64](1).Data,
 	},
 	{
@@ -161,7 +175,7 @@ var encodeKinds = []benchKind{
 		dataType: telem.Float64T, text: "1235", sample: benchFloat,
 	},
 	{
-		name: "integer_label", variant: icd.IntegerJSONField{EnumValues: onOff},
+		name: "integer_label", variant: icd.IntegerJSONField{States: onOffStates},
 		dataType: telem.Int64T, text: `"ON"`, sample: telem.NewSeriesV[int64](1).Data,
 	},
 	{
@@ -237,9 +251,13 @@ func (k benchKind) field(name, pointer string) icd.JSONField {
 }
 
 // benchMessage returns a message of n fields of kind k at /f0 to /f(n-1), each bound
-// to a channel of the data type of k, and a document that holds a value for each.
+// to a channel of the data type of k, and a document that holds a value for each. The
+// message holds onOff.
 func benchMessage(k benchKind, n int) (codec.JSONMessage, []byte) {
-	m := codec.JSONMessage{Name: k.name}
+	m := codec.JSONMessage{
+		Name:         k.name,
+		Enumerations: map[enumeration.Key]enumeration.Enumeration{onOff.Key: onOff},
+	}
 	var doc strings.Builder
 	doc.WriteByte('{')
 	for i := range n {

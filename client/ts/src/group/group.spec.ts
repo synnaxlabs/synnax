@@ -280,6 +280,32 @@ describe("Group", () => {
       expect(other.groups.getCachedAncestors(leaf.key)).toBeUndefined();
     });
   });
+  describe("getCachedPath", () => {
+    it("should return the names of the group and each group above it from the top", async () => {
+      const [root, mid, leaf] = await createChain();
+      expect(client.groups.getCachedPath(leaf.key)).toEqual([
+        root.name,
+        mid.name,
+        leaf.name,
+      ]);
+    });
+    it("should return undefined when a group above is not cached", async () => {
+      const [, , leaf] = await createChain();
+      const other = createTestClient();
+      await other.groups.retrieve({ key: leaf.key });
+      expect(other.groups.getCachedPath(leaf.key)).toBeUndefined();
+    });
+    it("should return undefined when the chain comes back to a group it passed", () => {
+      // A v0.62 Core could store a chain that comes back, and sends it as stored.
+      const [a, b] = [uuid.create(), uuid.create()];
+      const other = createTestClient();
+      other.groups.store.ingest([
+        { key: a, name: "a", scope: "channel", parent: group.resourceID(b) },
+        { key: b, name: "b", scope: "channel", parent: group.resourceID(a) },
+      ]);
+      expect(other.groups.getCachedPath(a)).toBeUndefined();
+    });
+  });
   describe("onAncestorsChange", () => {
     it("should call the handler after a rename or a move above the group", async () => {
       const [root, mid, leaf] = await createChain();

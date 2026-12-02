@@ -20,6 +20,11 @@
       "sequence_name": "cRIO",
       "isolated": true,
       "tests": [{ "case": "hitl/crio_perf" }]
+    },
+    {
+      "sequence_name": "Arc timing",
+      "isolated": true,
+      "tests": [{ "case": "hitl/arc_timing", "timeout": 600 }]
     }
   ]
 }
