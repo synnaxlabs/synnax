@@ -82,9 +82,10 @@ var _ = Describe("Runner", func() {
 		openIdle := func(run func(context.Context) error) *driver.Runner {
 			GinkgoHelper()
 			r := MustSucceed(driver.NewRunner(driver.RunnerConfig{
-				DB:     db,
-				Status: statusSvc,
-				Task:   t,
+				Channel: channelSvc,
+				DB:      db,
+				Status:  statusSvc,
+				Task:    t,
 				Open: func(context.Context) (func(context.Context) error, error) {
 					return run, nil
 				},
