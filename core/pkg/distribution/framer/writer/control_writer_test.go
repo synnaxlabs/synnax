@@ -11,6 +11,7 @@ package writer_test
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -19,6 +20,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/x/control"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
@@ -951,6 +953,18 @@ func newHoldFS(dir string) *holdFS {
 
 func (h *hold) free() { h.once.Do(func() { close(h.release) }) }
 
+// block blocks the first call once armed, until release.
+func (h *hold) block() {
+	if !h.armed.CompareAndSwap(true, false) {
+		return
+	}
+	close(h.entered)
+	select {
+	case <-h.release:
+	case <-time.After(10 * time.Second):
+	}
+}
+
 func (f *holdFS) Sub(name string) (xfs.FS, error) {
 	sub, err := f.FS.Sub(name)
 	if err != nil {
@@ -960,14 +974,8 @@ func (f *holdFS) Sub(name string) (xfs.FS, error) {
 }
 
 func (f *holdFS) park(name string) {
-	if f.sub != f.dir || !domainFile.MatchString(name) ||
-		!f.armed.CompareAndSwap(true, false) {
-		return
-	}
-	close(f.entered)
-	select {
-	case <-f.release:
-	case <-time.After(10 * time.Second):
+	if f.sub == f.dir && domainFile.MatchString(name) {
+		f.block()
 	}
 }
 
@@ -1048,4 +1056,247 @@ var _ = Describe("End domain while control moves", func() {
 			Expect(a.Close()).To(Succeed())
 		},
 	)
+})
+
+// persistHoldFS holds the first persist of the index in the directory dir once armed,
+// until release.
+type persistHoldFS struct {
+	xfs.FS
+	*hold
+	// sub is the directory the FS is rooted at.
+	sub string
+}
+
+func newPersistHoldFS(dir string) *persistHoldFS {
+	return &persistHoldFS{
+		FS: xfs.NewMem(),
+		hold: &hold{
+			dir:     dir,
+			entered: make(chan struct{}),
+			release: make(chan struct{}),
+		},
+	}
+}
+
+func (f *persistHoldFS) Sub(name string) (xfs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	if err != nil {
+		return nil, err
+	}
+	return &persistHoldFS{FS: sub, hold: f.hold, sub: name}, nil
+}
+
+func (f *persistHoldFS) Open(name string, flag int) (xfs.File, error) {
+	file, err := f.FS.Open(name, flag)
+	if err != nil || f.sub != f.dir || name != "index.domain" {
+		return file, err
+	}
+	return persistHoldFile{File: file, hold: f.hold}, nil
+}
+
+// persistHoldFile holds a Truncate, which starts each persist of the index.
+type persistHoldFile struct {
+	xfs.File
+	*hold
+}
+
+func (f persistHoldFile) Truncate(size int64) error {
+	f.block()
+	return f.File.Truncate(size)
+}
+
+// recordTransfers records the transfers on the channels of names in the order that db
+// notifies them. Each reads "<name>: <from>-><to>" with subject keys, and an empty key
+// for no holder.
+func recordTransfers(db *testDB, names map[cesium.ChannelKey]string) func() []string {
+	var (
+		mu        sync.Mutex
+		transfers []string
+	)
+	DeferCleanup(db.OnControlUpdate(func(u controlUpdate) {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, t := range u.Transfers {
+			var (
+				from, to string
+				key      cesium.ChannelKey
+			)
+			if t.From != nil {
+				from, key = t.From.Subject.Key, t.From.Resource
+			}
+			if t.To != nil {
+				to, key = t.To.Subject.Key, t.To.Resource
+			}
+			if name, ok := names[key]; ok {
+				transfers = append(transfers, name+": "+from+"->"+to)
+			}
+		}
+	}))
+	return func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(transfers)
+	}
+}
+
+var _ = Describe("Control order", func() {
+	var (
+		db     *testDB
+		c1, c2 cesium.ChannelKey
+	)
+	BeforeEach(func() { c1, c2 = GenerateChannelKey(), GenerateChannelKey() })
+	// openDB opens db on fs with the index channels c1 and c2.
+	openDB := func(ctx SpecContext, fs xfs.FS) {
+		GinkgoHelper()
+		db = mustOpenDBOnFS(ctx, fs)
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{Key: c1, IsIndex: true, DataType: telem.TimestampT},
+			cesium.Channel{Key: c2, IsIndex: true, DataType: telem.TimestampT},
+		)).To(Succeed())
+	}
+	open := func(
+		ctx SpecContext,
+		subject string,
+		auth control.Authority,
+		channels ...cesium.ChannelKey,
+	) (*storageWriter, error) {
+		return db.OpenWriter(ctx, storageConfig{
+			ControlSubject: control.Subject{Key: subject, Name: subject},
+			Channels:       channels,
+			Start:          10 * telem.SecondTS,
+			Authorities:    []control.Authority{auth},
+		})
+	}
+	// write writes two samples to c1 through w and returns whether w was authorized.
+	write := func(w *storageWriter) bool {
+		GinkgoHelper()
+		return MustSucceed(w.w.Write(frame.NewFromStorage(
+			telem.UnaryFrame(c1, telem.NewSeriesSecondsTSV(10, 11)),
+		)))
+	}
+
+	Context("Open", func() {
+		var fs *holdFS
+		BeforeEach(func(ctx SpecContext) {
+			fs = newHoldFS(strconv.Itoa(int(c2)))
+			openDB(ctx, fs)
+			DeferCleanup(fs.free)
+		})
+		// openHeld opens writer a on c1 and c2 at auth, and returns once Cesium holds
+		// the open on c2. The open sends the writer once the hold frees.
+		openHeld := func(
+			ctx SpecContext,
+			auth control.Authority,
+		) <-chan *storageWriter {
+			GinkgoHelper()
+			fs.armed.Store(true)
+			opened := make(chan *storageWriter, 1)
+			go func() {
+				defer GinkgoRecover()
+				opened <- MustSucceed(open(ctx, "a", auth, c1, c2))
+			}()
+			Eventually(fs.entered).Should(BeClosed())
+			return opened
+		}
+
+		DescribeTable(
+			"Should notify an open that waits on Cesium after a later open",
+			func(ctx SpecContext, auth control.Authority, afterHeld []string) {
+				transfers := recordTransfers(
+					db,
+					map[cesium.ChannelKey]string{c1: "c1"},
+				)
+				opened := openHeld(ctx, auth)
+				b := MustSucceed(open(ctx, "b", 20, c1))
+				afterOpen := transfers()
+				fs.free()
+				var a *storageWriter
+				Eventually(opened).Should(Receive(&a))
+				afterA := transfers()
+				Expect(b.Close()).To(Succeed())
+				Expect(a.Close()).To(Succeed())
+				Expect(afterOpen).To(Equal([]string{"c1: ->b"}))
+				Expect(afterA).To(Equal(afterHeld))
+			},
+			Entry("that it outranks", control.Authority(30), []string{
+				"c1: ->b",
+				"c1: b->a",
+			}),
+			Entry("that outranks it", control.Authority(10), []string{"c1: ->b"}),
+		)
+
+		It(
+			"Should accept the writes of another writer while an open waits on Cesium",
+			func(ctx SpecContext) {
+				b := MustSucceed(open(ctx, "b", 5, c1))
+				opened := openHeld(ctx, 10)
+				authorized := write(b)
+				fs.free()
+				var a *storageWriter
+				Eventually(opened).Should(Receive(&a))
+				Expect(a.Close()).To(Succeed())
+				Expect(b.Close()).To(Succeed())
+				Expect(authorized).To(BeTrue())
+			},
+		)
+
+		It(
+			"Should notify nothing and close the Cesium writer when a gate refuses "+
+				"the open",
+			func(ctx SpecContext) {
+				c := MustSucceed(open(ctx, "c", 20, c2))
+				transfers := recordTransfers(
+					db,
+					map[cesium.ChannelKey]string{c1: "c1", c2: "c2"},
+				)
+				Expect(db.OpenWriter(ctx, storageConfig{
+					ControlSubject:    control.Subject{Key: "a", Name: "a"},
+					Channels:          []cesium.ChannelKey{c1, c2},
+					Start:             10 * telem.SecondTS,
+					Authorities:       []control.Authority{10},
+					ErrOnUnauthorized: new(true),
+				})).Error().To(MatchError(control.ErrUnauthorized))
+				Expect(transfers()).To(BeEmpty())
+				Expect(db.DeleteTimeRange(
+					ctx,
+					[]cesium.ChannelKey{c1},
+					telem.TimeRangeMax,
+				)).To(Succeed())
+				Expect(c.Close()).To(Succeed())
+			},
+		)
+	})
+
+	Context("Close", func() {
+		var fs *persistHoldFS
+		BeforeEach(func(ctx SpecContext) {
+			fs = newPersistHoldFS(strconv.Itoa(int(c1)))
+			openDB(ctx, fs)
+			DeferCleanup(fs.free)
+		})
+
+		It(
+			"Should release control and notify it before the close persists",
+			func(ctx SpecContext) {
+				b := MustSucceed(open(ctx, "b", 10, c1))
+				a := MustSucceed(open(ctx, "a", 20, c1))
+				transfers := recordTransfers(
+					db,
+					map[cesium.ChannelKey]string{c1: "c1"},
+				)
+				fs.armed.Store(true)
+				closed := make(chan error, 1)
+				go func() { closed <- a.Close() }()
+				Eventually(fs.entered).Should(BeClosed())
+				afterRelease := transfers()
+				authorized := write(b)
+				fs.free()
+				Eventually(closed).Should(Receive(BeNil()))
+				Expect(b.Close()).To(Succeed())
+				Expect(afterRelease).To(Equal([]string{"c1: a->b"}))
+				Expect(authorized).To(BeTrue())
+			},
+		)
+	})
 })
