@@ -22,9 +22,8 @@ import (
 )
 
 var _ = Describe("Purge on Linux", func() {
-	It("Should return a removal that fails, and print no success line", func(
-		ctx SpecContext,
-	) {
+	It("Should return a removal that fails with no success line, and print what else "+
+		"storage reported", func(ctx SpecContext) {
 		if os.Geteuid() == 0 {
 			Skip("root removes the files of a directory that gives it no write access")
 		}
@@ -32,6 +31,7 @@ var _ = Describe("Purge on Linux", func() {
 		channelDir := filepath.Join(dir, "cesium", "12")
 		Expect(os.Chmod(channelDir, 0o500)).To(Succeed())
 		DeferCleanup(func() { Expect(os.Chmod(channelDir, 0o700)).To(Succeed()) })
+		Expect(os.Mkdir(filepath.Join(dir, "cesium", "77"), 0o700)).To(Succeed())
 		out, err := runPurge(dir, "12")
 		Expect(err).To(SatisfyAll(
 			Satisfy(func(err error) bool {
@@ -39,6 +39,9 @@ var _ = Describe("Purge on Linux", func() {
 			}),
 			MatchError(ContainSubstring("permission denied")),
 		))
-		Expect(out).To(BeEmpty())
+		Expect(out).To(SatisfyAll(
+			Not(ContainSubstring("Removed")),
+			ContainSubstring("Storage reported: channel <77>"),
+		))
 	})
 })

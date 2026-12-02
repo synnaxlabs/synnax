@@ -120,7 +120,7 @@ func run(
 			return ok && purged.Contains(channel.Key(chErr.Key))
 		})
 		if err = errors.Join(failed...); err != nil {
-			return err
+			return errors.Join(report(w, other), err)
 		}
 		if _, err = fmt.Fprintf(
 			w,
