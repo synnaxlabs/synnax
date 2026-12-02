@@ -55,4 +55,26 @@ describe("Theming.Provider", () => {
       await transition.finished;
     });
   });
+
+  it("should apply the latest theme when the key changes back", async () => {
+    let toggle = (): void => {};
+    const Toggle = (): null => {
+      toggle = Theming.useContext().toggleTheme;
+      return null;
+    };
+    await render(
+      <Theming.Provider>
+        <Toggle />
+      </Theming.Provider>,
+    );
+    const root = document.documentElement.classList;
+    const before = Array.from(root).find((c) => c.startsWith("lyra-theme-"));
+    const start = vi.spyOn(document, "startViewTransition");
+    flushSync(toggle);
+    flushSync(toggle);
+    const transition = start.mock.results[0].value as ViewTransition;
+    await transition.updateCallbackDone;
+    expect(root).toContain(before);
+    await transition.finished;
+  });
 });

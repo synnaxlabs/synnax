@@ -13,6 +13,7 @@ import {
   type ReactElement,
   useEffect,
   useLayoutEffect,
+  useRef,
   useState,
 } from "react";
 import { flushSync } from "react-dom";
@@ -175,15 +176,17 @@ export const Provider = ({
   const [shown, setShown] = useState(ret.theme);
   const theme = shown.key === ret.theme.key ? ret.theme : shown;
 
+  // A transition's callback applies the latest theme, even if the key changed again.
+  const latest = useRef(ret.theme);
   useLayoutEffect(() => {
+    latest.current = ret.theme;
     if (shown.key === ret.theme.key) return;
-    const next = ret.theme;
     if (el !== undefined || !("startViewTransition" in document)) {
-      setShown(next);
+      setShown(ret.theme);
       return;
     }
     document.startViewTransition(() => {
-      flushSync(() => setShown(next));
+      flushSync(() => setShown(latest.current));
       finishTransitions();
     });
   }, [ret.theme.key]);
