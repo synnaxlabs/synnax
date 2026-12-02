@@ -16,20 +16,20 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// NeedsRename reports whether the upgrade renames s, because a path cannot hold it: an
+// needsRename reports whether the upgrade renames s, because a path cannot hold it: an
 // empty name, a name with a '.', or a name with invalid UTF-8. Other stored names stay
 // as they are.
-func NeedsRename(s string) bool {
+func needsRename(s string) bool {
 	return s == "" || strings.ContainsRune(s, '.') || !utf8.ValidString(s)
 }
 
-// NormalizeName returns s in Unicode Normalization Form C.
-func NormalizeName(s string) string { return norm.NFC.String(s) }
+// normalizeName returns s in Unicode Normalization Form C.
+func normalizeName(s string) string { return norm.NFC.String(s) }
 
-// SanitizeName returns s rewritten so that NeedsRename reports false for it: each
+// sanitizeName returns s rewritten so that needsRename reports false for it: each
 // invalid byte becomes U+FFFD and each '.' becomes '_', in NFC. It returns "" when s is
 // empty.
-func SanitizeName(s string) string {
+func sanitizeName(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
 	// A range decodes each invalid byte as its own utf8.RuneError.
@@ -39,8 +39,8 @@ func SanitizeName(s string) string {
 		}
 		b.WriteRune(r)
 	}
-	return NormalizeName(b.String())
+	return normalizeName(b.String())
 }
 
-// InNFC reports whether s is in Unicode Normalization Form C.
-func InNFC(s string) bool { return norm.NFC.IsNormalString(s) }
+// inNFC reports whether s is in Unicode Normalization Form C.
+func inNFC(s string) bool { return norm.NFC.IsNormalString(s) }

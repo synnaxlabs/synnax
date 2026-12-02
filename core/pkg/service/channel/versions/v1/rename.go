@@ -47,9 +47,9 @@ const (
 	ReasonMetricsFolder
 )
 
-// RenameReason returns why a name pass renames a resource that holds name: what in name
+// renameReason returns why a name pass renames a resource that holds name: what in name
 // a path cannot hold, or else ReasonRepeat.
-func RenameReason(name string) Reason {
+func renameReason(name string) Reason {
 	switch {
 	case !utf8.ValidString(name):
 		return ReasonInvalidBytes
@@ -134,9 +134,9 @@ func ClearRenames(ctx context.Context, tx kv.ReadWriter) error {
 	return nil
 }
 
-// FreeName returns base when taken reports false for it, and else base with the first
+// freeName returns base when taken reports false for it, and else base with the first
 // suffix (_2, _3) for which taken reports false.
-func FreeName(base string, taken func(string) bool) string {
+func freeName(base string, taken func(string) bool) string {
 	if !taken(base) {
 		return base
 	}

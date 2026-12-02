@@ -66,19 +66,21 @@ var _ = Describe("FolderNameRuleMigration", func() {
 	}
 
 	DescribeTable("Should rewrite a name that a path cannot hold and stage it",
-		func(ctx SpecContext, name, expected string) {
+		func(ctx SpecContext, name, expected string, reason v1.Reason) {
 			Expect(migrate(ctx, folder(first, name, nil))[first]).To(Equal(expected))
 			Expect(MustSucceed(v1.StagedRenames(db))).To(ConsistOf(
-				v1.StagedRename{
-					ID:     groupID(first),
-					From:   name,
-					Reason: v1.RenameReason(name),
-				},
+				v1.StagedRename{ID: groupID(first), From: name, Reason: reason},
 			))
 		},
-		Entry("a separator", "Stand.A", "Stand_A"),
-		Entry("each invalid byte", "Stand\xffA", "Stand\uFFFDA"),
-		Entry("an empty name", "", "folder"),
+		Entry("a separator", "Stand.A", "Stand_A", v1.ReasonSeparator),
+		Entry("each invalid byte", "Stand\xffA", "Stand\uFFFDA", v1.ReasonInvalidBytes),
+		Entry(
+			"an invalid byte after a separator",
+			"Stand.\xff",
+			"Stand_\uFFFD",
+			v1.ReasonInvalidBytes,
+		),
+		Entry("an empty name", "", "folder", v1.ReasonEmpty),
 	)
 
 	DescribeTable("Should keep a name that breaks the rule but not a path",

@@ -14,7 +14,6 @@ import (
 	. "github.com/onsi/gomega"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
-	"github.com/synnaxlabs/x/set"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -52,17 +51,6 @@ var _ = Describe("Renames", func() {
 		}))
 	})
 
-	DescribeTable("RenameReason",
-		func(name string, expected v1.Reason) {
-			Expect(v1.RenameReason(name)).To(Equal(expected))
-		},
-		Entry("invalid bytes", "pt\xff", v1.ReasonInvalidBytes),
-		Entry("invalid bytes before a separator", "a.\xff", v1.ReasonInvalidBytes),
-		Entry("a separator", "a.b", v1.ReasonSeparator),
-		Entry("an empty name", "", v1.ReasonEmpty),
-		Entry("a name a path can hold", "pt", v1.ReasonRepeat),
-	)
-
 	It("Should delete every staged rename", func(ctx SpecContext) {
 		kv := DeferClose(memkv.New())
 		Expect(v1.StageRename(ctx, kv, pressure, "pt.01", v1.ReasonSeparator)).
@@ -70,16 +58,5 @@ var _ = Describe("Renames", func() {
 		Expect(v1.StageRename(ctx, kv, stand, "Stand A", v1.ReasonRepeat)).To(Succeed())
 		Expect(v1.ClearRenames(ctx, kv)).To(Succeed())
 		Expect(MustSucceed(v1.StagedRenames(kv))).To(BeEmpty())
-	})
-
-	Describe("FreeName", func() {
-		It("Should return the base when it is free", func() {
-			Expect(v1.FreeName("pt", set.New[string]().Contains)).To(Equal("pt"))
-		})
-
-		It("Should return the first free suffix", func() {
-			taken := set.New("pt", "pt_2", "pt_4")
-			Expect(v1.FreeName("pt", taken.Contains)).To(Equal("pt_3"))
-		})
 	})
 })

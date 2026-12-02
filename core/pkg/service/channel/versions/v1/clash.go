@@ -98,7 +98,7 @@ func openClash(ctx context.Context, tx gorp.Tx) (*clash, error) {
 	c.siblings = make(set.Set[sibling], len(c.channels)+len(c.folders))
 	c.holders = make(map[sibling]int, len(c.channels))
 	for i, ch := range c.channels {
-		at := sibling{name: NormalizeName(ch.Name)}
+		at := sibling{name: normalizeName(ch.Name)}
 		if ch.Group != nil {
 			at.group = *ch.Group
 		}
@@ -111,7 +111,7 @@ func openClash(ctx context.Context, tx gorp.Tx) (*clash, error) {
 		if c.at[i].group, err = parentKey(f); err != nil {
 			return nil, err
 		}
-		c.at[i].name = NormalizeName(f.Name)
+		c.at[i].name = normalizeName(f.Name)
 		c.siblings.Add(c.at[i])
 	}
 	return c, nil
@@ -198,9 +198,9 @@ func (c *clash) metricsFolder(index string) int {
 func (c *clash) base(id resource.ID, name, empty string) string {
 	old, ok := c.from[id]
 	if !ok {
-		return NormalizeName(name)
+		return normalizeName(name)
 	}
-	if rewritten := SanitizeName(old); rewritten != "" {
+	if rewritten := sanitizeName(old); rewritten != "" {
 		return rewritten
 	}
 	return empty
@@ -213,7 +213,7 @@ func (c *clash) moveChannel(
 	reason Reason,
 ) error {
 	first := c.base(ch.ResourceID(), ch.Name, "channel_"+ch.Key().String())
-	name := FreeName(first, func(name string) bool {
+	name := freeName(first, func(name string) bool {
 		return c.names.Contains(name) ||
 			c.siblings.Contains(sibling{group: parent, name: name})
 	})
@@ -234,7 +234,7 @@ func (c *clash) moveChannel(
 
 func (c *clash) moveFolder(ctx context.Context, i int, reason Reason) error {
 	f, parent := c.folders[i], c.at[i].group
-	name := FreeName(
+	name := freeName(
 		c.base(f.ResourceID(), f.Name, "folder"),
 		func(name string) bool {
 			return c.siblings.Contains(sibling{group: parent, name: name})
