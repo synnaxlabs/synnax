@@ -11,19 +11,34 @@ package writer
 
 import (
 	"context"
+	"slices"
 
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/types"
 )
 
+// leasedChannels are the leased virtual channels of a writer.
+type leasedChannels struct {
+	keys     channel.Keys
+	channels []cesium.Channel
+	aligner  *aligner
+	// release releases the hold of the writer on the channels.
+	release func()
+}
+
 // newStorage opens the session that writes the stored channels of cfg, whose Cesium
-// records are channels.
+// records are channels, and the channels of leased. gated holds both, in the order of
+// the writer, which is the order the session opens their gates in. The session
+// releases the hold of leased when it closes, but not when newStorage fails.
 func (s *Service) newStorage(
 	ctx context.Context,
 	cfg Config,
+	gated Config,
 	channels []cesium.Channel,
+	leased leasedChannels,
 ) (StreamWriter, error) {
 	indexes := make(map[cesium.ChannelKey]cesium.ChannelKey, len(channels))
 	for _, ch := range channels {
@@ -37,6 +52,7 @@ func (s *Service) newStorage(
 	)
 	if *cfg.AutoIndex {
 		cfg = withIndexes(cfg, indexes)
+		gated = withIndexes(gated, indexes)
 		autoIndex = newIndexStamper(cfg.Keys.Uint32(), indexes, cfg.Start)
 		// The session also gates the indexes that withIndexes adds.
 		if channels, err = s.cfg.TS.RetrieveChannels(
@@ -52,12 +68,15 @@ func (s *Service) newStorage(
 	if err != nil {
 		return nil, s.controls.nameOpenHolder(err, cfg.Start)
 	}
-	g, transfers, err := s.controls.openGates(cfg, channels)
+	g, transfers, err := s.controls.openGates(
+		gated,
+		slices.Concat(channels, leased.channels),
+	)
 	if err != nil {
 		return nil, errors.Combine(err, w.Close())
 	}
 	s.controls.notify(transfers)
-	return s.newSession(w, cfg, autoIndex, g), nil
+	return s.newSession(w, cfg, autoIndex, g, leased), nil
 }
 
 // unindexedStamper times each sample of a channel with no index 1ns after the one
