@@ -129,6 +129,15 @@ func indexChannelNotFoundError(key ChannelKey) error {
 	return channel.Wrap(key, errors.Wrap(query.ErrNotFound, "does not exist"))
 }
 
+// notAnIndexError returns the error for an index that names the channel with key, which
+// is not an index.
+func notAnIndexError(key ChannelKey) error {
+	return validate.PathedError(
+		channel.Wrap(key, errors.Wrap(validate.ErrValidation, "not an index")),
+		"index",
+	)
+}
+
 func (db *DB) validateNewChannel(ch Channel) error {
 	if err := ch.Validate(); err != nil {
 		return err
@@ -152,13 +161,7 @@ func (db *DB) validateNewChannel(ch Channel) error {
 			return validate.PathedError(indexChannelNotFoundError(ch.Index), "index")
 		}
 		if !indexDB.Channel().IsIndex {
-			return validate.PathedError(
-				channel.Wrap(
-					indexDB.Channel().Key,
-					errors.Wrap(validate.ErrValidation, "not an index"),
-				),
-				"index",
-			)
+			return notAnIndexError(indexDB.Channel().Key)
 		}
 	}
 	return nil
