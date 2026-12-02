@@ -172,11 +172,11 @@ class OPCUATLSDriverCertificateReadFloat(OPCUASecuredReadTaskCase):
         self.test_pins_server_certificate()
 
     def test_pins_server_certificate(self) -> None:
-        """The Driver saves the certificate that the server presented to the device."""
+        """The Driver pins the certificate that the server presented."""
         self.log("Testing: Pin the server certificate")
         pinned = sy.poll(
             lambda: pinned_certificate(
-                self.client, self.client.devices.retrieve(name=self.device_name)
+                self.client, self.client.opcua.servers.retrieve(name=self.device_name)
             ),
             timeout=PIN_TIMEOUT,
             interval=0.5,
