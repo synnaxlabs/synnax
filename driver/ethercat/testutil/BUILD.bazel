@@ -25,6 +25,19 @@ cc_library(
 )
 
 cc_library(
+    name = "slave",
+    testonly = True,
+    hdrs = ["slave.h"],
+    visibility = ["//driver/ethercat:__subpackages__"],
+    deps = [
+        "//client/cpp:synnax",
+        "//driver/ethercat/slave",
+        "//x/cpp/json",
+        "//x/cpp/testutil",
+    ],
+)
+
+cc_library(
     name = "stg",
     hdrs = ["stg.h"],
     visibility = ["//driver/ethercat:__subpackages__"],

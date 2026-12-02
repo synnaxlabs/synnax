@@ -11,7 +11,9 @@
 
 #include "gtest/gtest.h"
 
+#include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "driver/ethercat/errors/errors.h"
 #include "driver/ethercat/slaves.h"
@@ -31,6 +33,63 @@ slave::DiscoveryResult on_bus(const uint16_t position, const uint32_t serial) {
 }
 
 /// @brief it should save the position where it finds each slave on the bus.
+/// @brief it should give a slave the network of its master and its position on the bus.
+TEST(PropertiesTest, TakesTheNetworkAndPositionFromTheMaster) {
+    ::synnax::ethercat::slave::Slave s{
+        .key = x::uuid::create(),
+        .name = "EL3102",
+        .serial = 777,
+        .vendor_id = 2,
+        .product_code = 0x12345678,
+        .revision = 3,
+    };
+    ::synnax::ethercat::slave::InputEntry in;
+    in.name = "Value";
+    in.pdo_name = "AI Standard Channel 1";
+    in.index = 0x6000;
+    in.sub_index = 0x11;
+    in.bit_length = 16;
+    in.data_type = x::telem::INT16_T;
+    in.pdo_index = 0x1A00;
+    s.pdos.inputs.push_back(in);
+    ::synnax::ethercat::slave::OutputEntry out;
+    out.name = "Output";
+    out.index = 0x7000;
+    out.sub_index = 1;
+    out.bit_length = 1;
+    out.data_type = x::telem::UINT8_T;
+    out.pdo_index = 0x1600;
+    s.pdos.outputs.push_back(out);
+    const ::synnax::ethercat::master::Master m{
+        .name = "Bench bus",
+        .interface = "eth0",
+        .slaves = {x::uuid::create(), s.key},
+    };
+    const auto props = properties(s, m);
+    ASSERT_TRUE(props.has_value());
+    EXPECT_EQ(props->network, "eth0");
+    EXPECT_EQ(props->position, 2);
+    EXPECT_EQ(props->serial, 777);
+    EXPECT_EQ(props->revision, 3);
+    EXPECT_EQ(props->name, "EL3102");
+    const auto found_in = props->find_pdo(0x6000, 0x11, true);
+    ASSERT_TRUE(found_in.has_value());
+    EXPECT_EQ(found_in->pdo_index, 0x1A00);
+    EXPECT_EQ(found_in->pdo_name, "AI Standard Channel 1");
+    EXPECT_EQ(found_in->data_type, x::telem::INT16_T);
+    const auto found_out = props->find_pdo(0x7000, 1, false);
+    ASSERT_TRUE(found_out.has_value());
+    EXPECT_FALSE(found_out->is_input);
+    EXPECT_EQ(found_out->bit_length, 1);
+}
+
+/// @brief it should give no properties to a slave that its master does not list.
+TEST(PropertiesTest, GivesNoneForASlaveOffTheBus) {
+    const ::synnax::ethercat::slave::Slave s{.key = x::uuid::create()};
+    const ::synnax::ethercat::master::Master m{.slaves = {x::uuid::create()}};
+    EXPECT_FALSE(properties(s, m).has_value());
+}
+
 TEST(SlavesBindTest, SavesThePositionOfASlaveThatMoved) {
     Slaves slaves;
     slaves.by_key.emplace("moved", on_bus(2, 777).properties);
