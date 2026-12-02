@@ -108,9 +108,6 @@ type Iterator struct {
 }
 
 func (db *DB) OpenIterator(cfgs ...IteratorConfig) (*Iterator, error) {
-	if db.closed.Load() {
-		return nil, db.wrapError(ErrDBClosed)
-	}
 	cfg, err := config.New(IteratorConfig{
 		AutoChunkSize: 1e5,
 	}, cfgs...)
@@ -118,6 +115,9 @@ func (db *DB) OpenIterator(cfgs ...IteratorConfig) (*Iterator, error) {
 		return nil, err
 	}
 	iter := db.domain.OpenIterator(cfg.domainIteratorConfig())
+	if db.closed.Load() {
+		return nil, errors.Combine(db.wrapError(ErrDBClosed), iter.Close())
+	}
 	i := &Iterator{
 		Instrumentation: db.cfg.Instrumentation,
 		idx:             db.index(),
