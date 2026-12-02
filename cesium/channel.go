@@ -41,13 +41,19 @@ func (db *DB) CreateChannel(ctx context.Context, ch ...Channel) (err error) {
 		}
 	}
 	defer db.mu.Unlock()
+	created := 0
 	// One sync of the root makes the directory of each channel created here durable,
 	// also when a later channel fails.
-	defer func() { err = errors.Combine(err, db.fs.SyncDir("")) }()
+	defer func() {
+		if created > 0 {
+			err = errors.Combine(err, db.fs.SyncDir(""))
+		}
+	}()
 	for _, c := range ch {
 		if err = db.createChannel(ctx, c); err != nil {
 			return err
 		}
+		created++
 	}
 	return nil
 }
