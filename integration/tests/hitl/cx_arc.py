@@ -22,7 +22,7 @@ from tests.hitl.arc_loop_case import (
 )
 from tests.hitl.cx_case import CXCase
 from tests.hitl.cx_ethercat import EL1008, EL2008, SLAVES
-from tests.hitl.ethercat import wait_for_slaves
+from tests.hitl.ethercat import slave_key, wait_for_slaves
 from tests.hitl.server2_case import Server2
 
 LOOP_SOURCE = """
@@ -139,7 +139,7 @@ def create_loop_tasks(
         stream_rate=STREAM_RATE,
         channels=[
             sy.ethercat.EntryReadChannel(
-                device=slaves[EL1008].key,
+                device=slave_key(client, slaves[EL1008]),
                 index=entry.index,
                 sub_index=entry.sub_index,
                 data_type=data_type,
@@ -161,7 +161,7 @@ def create_loop_tasks(
         state_rate=50 * sy.Rate.HZ,
         channels=[
             sy.ethercat.EntryWriteChannel(
-                device=slaves[EL2008].key,
+                device=slave_key(client, slaves[EL2008]),
                 index=entry.index,
                 sub_index=entry.sub_index,
                 data_type=data_type,

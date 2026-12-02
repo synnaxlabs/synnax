@@ -118,6 +118,18 @@ def wait_for_slaves(
     return slaves
 
 
+def slave_key(client: sy.Synnax, device: sy.Device) -> sy.ethercat.slave.Key:
+    """Returns the key of the typed slave with the identity of the scanned device."""
+    p = device.properties
+    return client.ethercat.slaves.retrieve(
+        rack=device.rack,
+        serial=p["serial"],
+        vendor_id=p["vendor_id"],
+        product_code=p["product_code"],
+        one=True,
+    ).key
+
+
 def create_read_task(
     client: sy.Synnax,
     stgs: list[sy.Device],
@@ -141,7 +153,7 @@ def create_read_task(
         data_type = sy.DataType(entry.data_type)
         channels.append(
             sy.ethercat.EntryReadChannel(
-                device=stg.key,
+                device=slave_key(client, stg),
                 index=entry.index,
                 sub_index=entry.sub_index,
                 data_type=data_type,
@@ -176,7 +188,7 @@ def create_write_task(
         data_type = sy.DataType(entry.data_type)
         channels.append(
             sy.ethercat.EntryWriteChannel(
-                device=do.key,
+                device=slave_key(client, do),
                 index=entry.index,
                 sub_index=entry.sub_index,
                 data_type=data_type,

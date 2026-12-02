@@ -12,7 +12,13 @@
 import synnax as sy
 from framework.test_case import TestCase
 from tests.driver.task import assert_start_rejected, delete_channels
-from tests.hitl.ethercat import SLAVES, STGS, create_read_task, prepare_bus
+from tests.hitl.ethercat import (
+    SLAVES,
+    STGS,
+    create_read_task,
+    prepare_bus,
+    slave_key,
+)
 
 MISSING = sy.ethercat.StartupParameter(
     index=0x8040, sub_index=0xFF, data_type=sy.DataType.UINT8, value=0
@@ -41,7 +47,7 @@ class EtherCATRefusedStartupParameter(TestCase):
             stream_rate=25 * sy.Rate.HZ,
             startup_parameters=[
                 sy.ethercat.SlaveStartupParameters(
-                    device=self.stg.key, parameters=[MISSING]
+                    device=slave_key(self.client, self.stg), parameters=[MISSING]
                 )
             ],
         )
