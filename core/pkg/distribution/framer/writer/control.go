@@ -343,46 +343,20 @@ func (g *gates) authorities(cfg Config) map[channel.Key]control.Authority {
 }
 
 // endDomain returns the indexes of indexes whose domains the session may end, and the
-// indexes it refuses. The session must control an index and the channels it indexes in
-// the session, and no other session may control a channel the index indexes.
+// indexes it refuses because another session controls a channel that the index indexes.
 func (g *gates) endDomain(indexes channel.Keys) (ended, refused []cesium.ChannelKey) {
 	for _, index := range indexes {
 		grp, ok := g.groups[index]
 		if !ok || !grp.written {
 			continue
 		}
-		if g.authorizeGroup(index) != nil || g.controls.heldIndexed(index, g.own) {
+		if g.controls.heldIndexed(index, g.own) {
 			refused = append(refused, uint32(index))
 			continue
 		}
 		ended = append(ended, uint32(index))
 	}
 	return ended, refused
-}
-
-// authorizeGroup returns the refusal of the first channel of the group of index that
-// the session does not control.
-func (g *gates) authorizeGroup(index channel.Key) error {
-	if err := g.authorizeKey(index); err != nil {
-		return err
-	}
-	for key := range g.groups[index].dataAuth {
-		if err := g.authorizeKey(key); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (g *gates) authorizeKey(key channel.Key) error {
-	gt, ok := g.byKey[key]
-	if !ok {
-		return nil
-	}
-	if err := gt.Authorize(); err != nil {
-		return cesium.ChannelError{Key: uint32(key), Err: err}
-	}
-	return nil
 }
 
 // release releases every gate of the session and returns the transfers.

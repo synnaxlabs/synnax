@@ -185,7 +185,7 @@ var _ = Describe("Control", func() {
 						cfg1.ErrIfControlled = new(true)
 						g1, t := MustSucceed2(c.OpenGate(cfg1))
 						Expect(t.Occurred()).To(BeTrue())
-						Expect(g1.Authorize()).To(Succeed())
+						Expect(g1.Authorized()).To(BeTrue())
 
 						By("Creating another gate on that region")
 						cfg2 := baseConfig()
@@ -193,9 +193,9 @@ var _ = Describe("Control", func() {
 						cfg2.Authority = control.AuthorityAbsolute
 						g2, t := MustSucceed2(c.OpenGate(cfg2))
 						Expect(t.Occurred()).To(BeFalse())
-						Expect(g1.Authorize()).To(Succeed())
-						Expect(g2.Authorize()).
-							To(MatchError(control.ErrUnauthorized))
+						Expect(g1.Authorized()).To(BeTrue())
+						Expect(g2.Authorized()).
+							To(BeFalse())
 					},
 				)
 
@@ -206,7 +206,7 @@ var _ = Describe("Control", func() {
 					cfg1.ErrIfControlled = new(true)
 					g, t := MustSucceed2(c.OpenGate(cfg1))
 					Expect(t.Occurred()).To(BeTrue())
-					Expect(g.Authorize()).To(Succeed())
+					Expect(g.Authorized()).To(BeTrue())
 					cfg2 := baseConfig()
 					cfg2.Subject.Key = "g2"
 					cfg2.Authority = 0
@@ -305,7 +305,7 @@ var _ = Describe("Control", func() {
 					g, t := MustSucceed2(c.OpenGate(cfg))
 					Expect(t.Occurred()).To(BeTrue())
 					Expect(t.IsAcquire()).To(BeTrue())
-					Expect(g.Authorize()).To(Succeed())
+					Expect(g.Authorized()).To(BeTrue())
 				})
 
 				It("Should authorize the gate with 0 control", func() {
@@ -314,7 +314,7 @@ var _ = Describe("Control", func() {
 					g, t := MustSucceed2(c.OpenGate(cfg))
 					Expect(t.Occurred()).To(BeTrue())
 					Expect(t.IsAcquire()).To(BeTrue())
-					Expect(g.Authorize()).To(Succeed())
+					Expect(g.Authorized()).To(BeTrue())
 				})
 
 				It(
@@ -325,7 +325,7 @@ var _ = Describe("Control", func() {
 						Expect(t.IsAcquire()).To(BeTrue())
 						t = g.Release()
 						Expect(t.Occurred()).To(BeTrue())
-						Expect(g.Authorize()).To(MatchError(control.ErrUnauthorized))
+						Expect(g.Authorized()).To(BeFalse())
 					},
 				)
 
@@ -343,7 +343,7 @@ var _ = Describe("Control", func() {
 						g2, t2 := MustSucceed2(c.OpenGate(cfg2))
 						Expect(t2.Occurred()).To(BeTrue())
 						Expect(t2.IsAcquire()).To(BeTrue())
-						Expect(g2.Authorize()).To(Succeed())
+						Expect(g2.Authorized()).To(BeTrue())
 					},
 				)
 			})
@@ -365,9 +365,9 @@ var _ = Describe("Control", func() {
 							cfg2.Authority = control.AuthorityAbsolute - 1
 							g2, t2 := MustSucceed2(c.OpenGate(cfg2))
 							Expect(t2.Occurred()).To(BeFalse())
-							Expect(g1.Authorize()).To(Succeed())
-							Expect(g2.Authorize()).
-								To(MatchError(control.ErrUnauthorized))
+							Expect(g1.Authorized()).To(BeTrue())
+							Expect(g2.Authorized()).
+								To(BeFalse())
 						})
 					})
 
@@ -386,9 +386,9 @@ var _ = Describe("Control", func() {
 							Expect(t.Occurred()).To(BeFalse())
 							Expect(t.Occurred()).To(BeFalse())
 
-							Expect(g1.Authorize()).To(Succeed())
-							Expect(g2.Authorize()).
-								To(MatchError(control.ErrUnauthorized))
+							Expect(g1.Authorized()).To(BeTrue())
+							Expect(g2.Authorized()).
+								To(BeFalse())
 						})
 					})
 
@@ -410,9 +410,9 @@ var _ = Describe("Control", func() {
 							Expect(t.From.Subject.Key).To(Equal("g1"))
 							Expect(t.To.Subject.Key).To(Equal("g2"))
 
-							Expect(g1.Authorize()).
-								To(MatchError(control.ErrUnauthorized))
-							Expect(g2.Authorize()).To(Succeed())
+							Expect(g1.Authorized()).
+								To(BeFalse())
+							Expect(g2.Authorized()).To(BeTrue())
 						})
 					})
 				})
@@ -434,18 +434,18 @@ var _ = Describe("Control", func() {
 								g2, t := MustSucceed2(c.OpenGate(cfg2))
 								Expect(t.Occurred()).To(BeFalse())
 
-								Expect(g1.Authorize()).To(Succeed())
-								Expect(g2.Authorize()).
-									To(MatchError(control.ErrUnauthorized))
+								Expect(g1.Authorized()).To(BeTrue())
+								Expect(g2.Authorized()).
+									To(BeFalse())
 
 								t = g2.SetAuthority(control.AuthorityAbsolute)
 								Expect(t.Occurred()).To(BeTrue())
 								Expect(t.From.Subject.Key).To(Equal("g1"))
 								Expect(t.To.Subject.Key).To(Equal("g2"))
 
-								Expect(g2.Authorize()).To(Succeed())
-								Expect(g1.Authorize()).
-									To(MatchError(control.ErrUnauthorized))
+								Expect(g2.Authorized()).To(BeTrue())
+								Expect(g1.Authorized()).
+									To(BeFalse())
 							})
 						},
 					)
@@ -464,14 +464,14 @@ var _ = Describe("Control", func() {
 								cfg2.Authority = control.AuthorityAbsolute - 1
 								g2, t := MustSucceed2(c.OpenGate(cfg2))
 								Expect(t.Occurred()).To(BeFalse())
-								Expect(g1.Authorize()).To(Succeed())
-								Expect(g2.Authorize()).
-									To(MatchError(control.ErrUnauthorized))
+								Expect(g1.Authorized()).To(BeTrue())
+								Expect(g2.Authorized()).
+									To(BeFalse())
 								t = g1.SetAuthority(control.AuthorityAbsolute - 1)
 								Expect(t.Occurred()).To(BeTrue())
-								Expect(g2.Authorize()).
-									To(MatchError(control.ErrUnauthorized))
-								Expect(g1.Authorize()).To(Succeed())
+								Expect(g2.Authorized()).
+									To(BeFalse())
+								Expect(g1.Authorized()).To(BeTrue())
 							})
 						},
 					)
@@ -492,16 +492,16 @@ var _ = Describe("Control", func() {
 								g2, t := MustSucceed2(c.OpenGate(cfg2))
 								Expect(t.Occurred()).To(BeTrue())
 
-								Expect(g1.Authorize()).
-									To(MatchError(control.ErrUnauthorized))
-								Expect(g2.Authorize()).To(Succeed())
+								Expect(g1.Authorized()).
+									To(BeFalse())
+								Expect(g2.Authorized()).To(BeTrue())
 								t = g2.SetAuthority(control.AuthorityAbsolute - 1)
 								Expect(t.Occurred()).To(BeTrue())
 								Expect(t.From.Subject.Key).To(Equal("g2"))
 								Expect(t.To.Subject.Key).To(Equal("g1"))
-								Expect(g2.Authorize()).
-									To(MatchError(control.ErrUnauthorized))
-								Expect(g1.Authorize()).To(Succeed())
+								Expect(g2.Authorized()).
+									To(BeFalse())
+								Expect(g1.Authorized()).To(BeTrue())
 							})
 						},
 					)
@@ -522,18 +522,18 @@ var _ = Describe("Control", func() {
 								g2, t := MustSucceed2(c.OpenGate(cfg2))
 								Expect(t.Occurred()).To(BeFalse())
 
-								Expect(g1.Authorize()).To(Succeed())
-								Expect(g2.Authorize()).
-									To(MatchError(control.ErrUnauthorized))
+								Expect(g1.Authorized()).To(BeTrue())
+								Expect(g2.Authorized()).
+									To(BeFalse())
 
 								t = g1.SetAuthority(control.AuthorityAbsolute - 2)
 								Expect(t.Occurred()).To(BeTrue())
 								Expect(t.From.Subject.Key).To(Equal("g1"))
 								Expect(t.To.Subject.Key).To(Equal("g2"))
 
-								Expect(g1.Authorize()).
-									To(MatchError(control.ErrUnauthorized))
-								Expect(g2.Authorize()).To(Succeed())
+								Expect(g1.Authorized()).
+									To(BeFalse())
+								Expect(g2.Authorized()).To(BeTrue())
 							})
 						},
 					)
@@ -554,16 +554,16 @@ var _ = Describe("Control", func() {
 							g2, t := MustSucceed2(c.OpenGate(cfg2))
 							Expect(t.Occurred()).To(BeFalse())
 
-							Expect(g1.Authorize()).To(Succeed())
-							Expect(g2.Authorize()).
-								To(MatchError(control.ErrUnauthorized))
+							Expect(g1.Authorized()).To(BeTrue())
+							Expect(g2.Authorized()).
+								To(BeFalse())
 
 							t = g1.Release()
 							Expect(t.Occurred()).To(BeTrue())
 							Expect(t.From).ToNot(BeNil())
 							Expect(t.To).ToNot(BeNil())
-							Expect(g1.Authorize()).
-								To(MatchError(control.ErrUnauthorized))
+							Expect(g1.Authorized()).
+								To(BeFalse())
 						})
 					})
 
@@ -581,9 +581,9 @@ var _ = Describe("Control", func() {
 							g2, t := MustSucceed2(c.OpenGate(cfg2))
 							Expect(t.Occurred()).To(BeFalse())
 
-							Expect(g1.Authorize()).To(Succeed())
-							Expect(g2.Authorize()).
-								To(MatchError(control.ErrUnauthorized))
+							Expect(g1.Authorized()).To(BeTrue())
+							Expect(g2.Authorized()).
+								To(BeFalse())
 
 							t = g1.Release()
 							Expect(t.Occurred()).To(BeTrue())
@@ -608,16 +608,16 @@ var _ = Describe("Control", func() {
 								g2, t := MustSucceed2(c.OpenGate(cfg2))
 								Expect(t.Occurred()).To(BeTrue())
 
-								Expect(g1.Authorize()).
-									To(MatchError(control.ErrUnauthorized))
-								Expect(g2.Authorize()).To(Succeed())
+								Expect(g1.Authorized()).
+									To(BeFalse())
+								Expect(g2.Authorized()).To(BeTrue())
 
 								t = g1.Release()
 								Expect(t.Occurred()).To(BeFalse())
 
-								Expect(g1.Authorize()).
-									To(MatchError(control.ErrUnauthorized))
-								Expect(g2.Authorize()).To(Succeed())
+								Expect(g1.Authorized()).
+									To(BeFalse())
+								Expect(g2.Authorized()).To(BeTrue())
 							})
 						},
 					)
@@ -638,9 +638,9 @@ var _ = Describe("Control", func() {
 								g2, t := MustSucceed2(c.OpenGate(cfg2))
 								Expect(t.Occurred()).To(BeFalse())
 
-								Expect(g1.Authorize()).To(Succeed())
-								Expect(g2.Authorize()).
-									To(MatchError(control.ErrUnauthorized))
+								Expect(g1.Authorized()).To(BeTrue())
+								Expect(g2.Authorized()).
+									To(BeFalse())
 
 								t = g2.SetAuthority(control.AuthorityAbsolute)
 								Expect(t.Occurred()).To(BeTrue())
@@ -650,9 +650,9 @@ var _ = Describe("Control", func() {
 								t = g1.Release()
 								Expect(t.Occurred()).To(BeFalse())
 
-								Expect(g1.Authorize()).
-									To(MatchError(control.ErrUnauthorized))
-								Expect(g2.Authorize()).To(Succeed())
+								Expect(g1.Authorized()).
+									To(BeFalse())
+								Expect(g2.Authorized()).To(BeTrue())
 							})
 						},
 					)
@@ -671,9 +671,9 @@ var _ = Describe("Control", func() {
 							g2, t := MustSucceed2(c.OpenGate(cfg2))
 							Expect(t.Occurred()).To(BeTrue())
 
-							Expect(g1.Authorize()).
-								To(MatchError(control.ErrUnauthorized))
-							Expect(g2.Authorize()).To(Succeed())
+							Expect(g1.Authorized()).
+								To(BeFalse())
+							Expect(g2.Authorized()).To(BeTrue())
 
 							t = g1.Release()
 							Expect(t.Occurred()).To(BeFalse())
@@ -698,7 +698,7 @@ var _ = Describe("Control", func() {
 							g1.Release()
 							t := g1.SetAuthority(control.AuthorityAbsolute)
 							Expect(t.Occurred()).To(BeFalse())
-							Expect(g2.Authorize()).To(Succeed())
+							Expect(g2.Authorized()).To(BeTrue())
 						})
 
 						It("Should do nothing when the gate was the last", func() {
@@ -734,9 +734,9 @@ var _ = Describe("Control", func() {
 						Expect(t.From.Subject.Key).To(Equal("g1"))
 						Expect(t.To.Subject.Key).To(Equal("g2"))
 
-						Expect(g1.Authorize()).
-							To(MatchError(control.ErrUnauthorized))
-						Expect(g2.Authorize()).To(Succeed())
+						Expect(g1.Authorized()).
+							To(BeFalse())
+						Expect(g2.Authorized()).To(BeTrue())
 
 						cfg3 := baseConfig()
 						cfg3.Subject.Key = "g3"
@@ -748,11 +748,11 @@ var _ = Describe("Control", func() {
 						Expect(t.From.Subject.Key).To(Equal("g2"))
 						Expect(t.To.Subject.Key).To(Equal("g3"))
 
-						Expect(g1.Authorize()).
-							To(MatchError(control.ErrUnauthorized))
-						Expect(g2.Authorize()).
-							To(MatchError(control.ErrUnauthorized))
-						Expect(g3.Authorize()).To(Succeed())
+						Expect(g1.Authorized()).
+							To(BeFalse())
+						Expect(g2.Authorized()).
+							To(BeFalse())
+						Expect(g3.Authorized()).To(BeTrue())
 					})
 				})
 
@@ -774,9 +774,9 @@ var _ = Describe("Control", func() {
 						g2, t := MustSucceed2(c.OpenGate(cfg2))
 						Expect(t.Occurred()).To(BeFalse())
 
-						Expect(g1.Authorize()).To(Succeed())
-						Expect(g2.Authorize()).
-							To(MatchError(control.ErrUnauthorized))
+						Expect(g1.Authorized()).To(BeTrue())
+						Expect(g2.Authorized()).
+							To(BeFalse())
 
 						cfg3 := baseConfig()
 						cfg3.Subject.Key = "g3"
@@ -784,11 +784,11 @@ var _ = Describe("Control", func() {
 						g3, t := MustSucceed2(c.OpenGate(cfg3))
 						Expect(t.Occurred()).To(BeFalse())
 
-						Expect(g1.Authorize()).To(Succeed())
-						Expect(g2.Authorize()).
-							To(MatchError(control.ErrUnauthorized))
-						Expect(g3.Authorize()).
-							To(MatchError(control.ErrUnauthorized))
+						Expect(g1.Authorized()).To(BeTrue())
+						Expect(g2.Authorized()).
+							To(BeFalse())
+						Expect(g3.Authorized()).
+							To(BeFalse())
 					})
 				})
 
@@ -815,11 +815,11 @@ var _ = Describe("Control", func() {
 								g3, t := MustSucceed2(c.OpenGate(cfg3))
 								Expect(t.Occurred()).To(BeFalse())
 
-								Expect(g1.Authorize()).To(Succeed())
-								Expect(g2.Authorize()).
-									To(MatchError(control.ErrUnauthorized))
-								Expect(g3.Authorize()).
-									To(MatchError(control.ErrUnauthorized))
+								Expect(g1.Authorized()).To(BeTrue())
+								Expect(g2.Authorized()).
+									To(BeFalse())
+								Expect(g3.Authorized()).
+									To(BeFalse())
 
 								t = g1.Release()
 								Expect(t.Occurred()).To(BeTrue())
@@ -828,11 +828,11 @@ var _ = Describe("Control", func() {
 								Expect(t.From.Subject.Key).To(Equal("g1"))
 								Expect(t.To.Subject.Key).To(Equal("g2"))
 
-								Expect(g1.Authorize()).
-									To(MatchError(control.ErrUnauthorized))
-								Expect(g2.Authorize()).To(Succeed())
-								Expect(g3.Authorize()).
-									To(MatchError(control.ErrUnauthorized))
+								Expect(g1.Authorized()).
+									To(BeFalse())
+								Expect(g2.Authorized()).To(BeTrue())
+								Expect(g3.Authorized()).
+									To(BeFalse())
 							})
 						},
 					)
@@ -859,11 +859,11 @@ var _ = Describe("Control", func() {
 								g3, t := MustSucceed2(c.OpenGate(cfg3))
 								Expect(t.Occurred()).To(BeFalse())
 
-								Expect(g1.Authorize()).To(Succeed())
-								Expect(g2.Authorize()).
-									To(MatchError(control.ErrUnauthorized))
-								Expect(g3.Authorize()).
-									To(MatchError(control.ErrUnauthorized))
+								Expect(g1.Authorized()).To(BeTrue())
+								Expect(g2.Authorized()).
+									To(BeFalse())
+								Expect(g3.Authorized()).
+									To(BeFalse())
 
 								t = g1.Release()
 								Expect(t.Occurred()).To(BeTrue())
@@ -872,11 +872,11 @@ var _ = Describe("Control", func() {
 								Expect(t.From.Subject.Key).To(Equal("g1"))
 								Expect(t.To.Subject.Key).To(Equal("g3"))
 
-								Expect(g1.Authorize()).
-									To(MatchError(control.ErrUnauthorized))
-								Expect(g2.Authorize()).
-									To(MatchError(control.ErrUnauthorized))
-								Expect(g3.Authorize()).To(Succeed())
+								Expect(g1.Authorized()).
+									To(BeFalse())
+								Expect(g2.Authorized()).
+									To(BeFalse())
+								Expect(g3.Authorized()).To(BeTrue())
 							})
 						},
 					)
@@ -903,11 +903,11 @@ var _ = Describe("Control", func() {
 								g3, t := MustSucceed2(c.OpenGate(cfg3))
 								Expect(t.Occurred()).To(BeFalse())
 
-								Expect(g1.Authorize()).To(Succeed())
-								Expect(g2.Authorize()).
-									To(MatchError(control.ErrUnauthorized))
-								Expect(g3.Authorize()).
-									To(MatchError(control.ErrUnauthorized))
+								Expect(g1.Authorized()).To(BeTrue())
+								Expect(g2.Authorized()).
+									To(BeFalse())
+								Expect(g3.Authorized()).
+									To(BeFalse())
 
 								t = g1.Release()
 								Expect(t.Occurred()).To(BeTrue())
@@ -916,9 +916,9 @@ var _ = Describe("Control", func() {
 								Expect(t.From.Subject.Key).To(Equal("g1"))
 								Expect(t.To.Subject.Key).To(Equal("g2"))
 
-								Expect(g1.Authorize()).
-									To(MatchError(control.ErrUnauthorized))
-								Expect(g2.Authorize()).To(Succeed())
+								Expect(g1.Authorized()).
+									To(BeFalse())
+								Expect(g2.Authorized()).To(BeTrue())
 							})
 						},
 					)
@@ -962,7 +962,7 @@ var _ = Describe("Control", func() {
 								sch2, _ := MustSucceed2(innerC.OpenGate(sch2Cfg))
 
 								// Arc should be in control (highest authority)
-								Expect(arc.Authorize()).To(Succeed())
+								Expect(arc.Authorized()).To(BeTrue())
 
 								// Schematic 1 takes then releases absolute
 								sch1.SetAuthority(control.AuthorityAbsolute)
@@ -979,11 +979,11 @@ var _ = Describe("Control", func() {
 									fmt.Sprintf("iteration %d: control went to %s instead of arc", i, t.To.Subject.Key),
 								)
 
-								Expect(arc.Authorize()).To(Succeed())
-								Expect(sch1.Authorize()).
-									To(MatchError(control.ErrUnauthorized))
-								Expect(sch2.Authorize()).
-									To(MatchError(control.ErrUnauthorized))
+								Expect(arc.Authorized()).To(BeTrue())
+								Expect(sch1.Authorized()).
+									To(BeFalse())
+								Expect(sch2.Authorized()).
+									To(BeFalse())
 							}
 						},
 					)
@@ -1054,8 +1054,8 @@ var _ = Describe("Control", func() {
 			g2, t := MustSucceed2(c.OpenGate(cfg2))
 			Expect(t.Occurred()).To(BeFalse())
 
-			Expect(g1.Authorize()).To(Succeed())
-			Expect(g2.Authorize()).To(MatchError(control.ErrUnauthorized))
+			Expect(g1.Authorized()).To(BeTrue())
+			Expect(g2.Authorized()).To(BeFalse())
 		})
 
 		It("Should authorize gates with equal authority", func() {
@@ -1070,9 +1070,9 @@ var _ = Describe("Control", func() {
 			cfg2.Authority = control.AuthorityAbsolute
 			g2, t := MustSucceed2(c.OpenGate(cfg2))
 			Expect(t.Occurred()).To(BeFalse())
-			Expect(g1.Authorize()).To(Succeed())
+			Expect(g1.Authorized()).To(BeTrue())
 
-			Expect(g2.Authorize()).To(Succeed())
+			Expect(g2.Authorized()).To(BeTrue())
 		})
 	})
 

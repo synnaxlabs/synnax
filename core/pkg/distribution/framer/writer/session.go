@@ -236,7 +236,8 @@ func (s *session) commit(ctx context.Context) (telem.TimeStamp, bool, error) {
 
 // endDomain commits and ends the domains of the indexes the session may end, and
 // commits the channels it controls in the groups of the others. It returns false when
-// it refuses an index.
+// it refuses an index, or when an index keeps its domain because the session lacks
+// control of a channel of its group.
 func (s *session) endDomain(ctx context.Context, indexes channel.Keys) (bool, error) {
 	ended, refused := s.gates.endDomain(indexes)
 	if len(refused) > 0 {
@@ -244,10 +245,11 @@ func (s *session) endDomain(ctx context.Context, indexes channel.Keys) (bool, er
 			return false, s.fail(err)
 		}
 	}
-	if err := s.w.EndDomain(ctx, ended...); err != nil {
+	kept, err := s.w.EndDomain(ctx, s.lacks, ended...)
+	if err != nil {
 		return false, s.fail(err)
 	}
-	return len(refused) == 0, nil
+	return len(refused) == 0 && !kept, nil
 }
 
 // fail names the holder in a refusal of err for a time range that another writer holds.

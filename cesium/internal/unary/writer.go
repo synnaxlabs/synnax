@@ -371,16 +371,27 @@ func (w *Writer) write(
 // claim.
 func (w *Writer) SetDomainStart(start telem.TimeStamp) { w.domainStart = start }
 
-// EndDomain ends the domain the writer holds, discarding any uncommitted samples. The
-// next persisted write starts a new domain in a new alignment domain, at the start
-// given to SetDomainStart. EndDomain does nothing when the domain holds no data.
-func (w *Writer) EndDomain(ctx context.Context) error {
+// EndDomainUnless ends the domain the writer holds, discarding any uncommitted samples,
+// unless skip returns true for the channel. It calls a non-nil skip under the claim's
+// lock, so the decision holds for the end. The next persisted write starts a new domain
+// in a new alignment domain, at the start given to SetDomainStart. EndDomainUnless does
+// nothing when the domain holds no data. It returns true when it skipped the end.
+func (w *Writer) EndDomainUnless(
+	ctx context.Context,
+	skip func(channel.Key) bool,
+) (bool, error) {
 	if w.closed {
-		return w.wrapError(ErrWriterClosed)
+		return false, w.wrapError(ErrWriterClosed)
 	}
-	return w.wrapError(w.claim.Use(func(dw *sharedWriter) error {
+	skipped := false
+	err := w.claim.Use(func(dw *sharedWriter) error {
+		if skip != nil && skip(w.Channel.Key) {
+			skipped = true
+			return nil
+		}
 		return dw.endDomain(ctx)
-	}))
+	})
+	return skipped, w.wrapError(err)
 }
 
 // checkOrder returns the last timestamp in series, or mark if series is empty. It
