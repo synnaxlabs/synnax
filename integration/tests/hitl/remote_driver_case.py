@@ -210,19 +210,25 @@ class RemoteDriverCase(HardwareCase):
 
 
 def _run(args: list[str]) -> str:
-    # Windows OpenSSH does not exit while its output is a pipe, so it writes to a file.
-    with tempfile.TemporaryFile("w+") as output:
+    # Windows OpenSSH does not exit while its output is a pipe, so it writes to files.
+    # Its own messages, such as the login banner of the cRIO, go to stderr.
+    with (
+        tempfile.TemporaryFile("w+") as output,
+        tempfile.TemporaryFile("w+") as messages,
+    ):
         result = subprocess.run(
             args,
             stdin=subprocess.DEVNULL,
             stdout=output,
-            stderr=subprocess.STDOUT,
+            stderr=messages,
             timeout=_SSH_TIMEOUT,
         )
         output.seek(0)
         text = output.read()
         if result.returncode != 0:
+            messages.seek(0)
             raise RuntimeError(
                 f"{args[0]} exited with code {result.returncode}: {text}"
+                f"{messages.read()}"
             )
         return text
