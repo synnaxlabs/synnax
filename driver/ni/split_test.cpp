@@ -74,14 +74,12 @@ protected:
         return dev;
     }
 
-    synnax::channel::Channel create_virtual_channel() {
-        auto [ch, err] = this->client->channels.create(
+    void create_virtual_channel(synnax::channel::Channel &ch) {
+        ch = ASSERT_NIL_P(this->client->channels.create(
             make_unique_channel_name("ni_split"),
             x::telem::FLOAT64_T,
             true
-        );
-        EXPECT_NIL(err);
-        return ch;
+        ));
     }
 };
 
@@ -113,8 +111,10 @@ x::json::json ci_frequency(
 /// allows one counter channel per task.
 TEST_F(SplitTest, CounterReadRunsOneDAQmxTaskPerCounter) {
     const auto dev = this->create_device("dev1");
-    const auto ch_0 = this->create_virtual_channel();
-    const auto ch_1 = this->create_virtual_channel();
+    synnax::channel::Channel ch_0;
+    synnax::channel::Channel ch_1;
+    ASSERT_NO_FATAL_FAILURE(this->create_virtual_channel(ch_0));
+    ASSERT_NO_FATAL_FAILURE(this->create_virtual_channel(ch_1));
     const x::json::json j{
         {"data_saving_disabled", true},
         {"sample_rate", 25},
@@ -145,13 +145,89 @@ TEST_F(SplitTest, CounterReadRunsOneDAQmxTaskPerCounter) {
     );
 }
 
+/// @brief a mock NI-DAQmx API that fails the second counter channel it creates.
+class FailSecondCounterAPI final : public daqmx::MockAPI {
+    int counters = 0;
+
+public:
+    int32 CreateCIFreqChan(
+        TaskHandle task,
+        const char counter[],
+        const char nameToAssignToChannel[],
+        const float64 minVal,
+        const float64 maxVal,
+        const int32 units,
+        const int32 edge,
+        const int32 measMethod,
+        const float64 measTime,
+        const uInt32 divisor,
+        const char customScaleName[]
+    ) override {
+        MockAPI::CreateCIFreqChan(
+            task,
+            counter,
+            nameToAssignToChannel,
+            minVal,
+            maxVal,
+            units,
+            edge,
+            measMethod,
+            measTime,
+            divisor,
+            customScaleName
+        );
+        return ++this->counters == 2 ? DAQmxErrorInvalidPhysChanName : 0;
+    }
+
+    int32 GetExtendedErrorInfo(char errorString[], const uInt32 bufferSize) override {
+        if (bufferSize == 0) return 1;
+        errorString[0] = '\0';
+        return 0;
+    }
+};
+
+/// @brief it should clear every DAQmx task it created when a later one fails to
+/// configure, so the next start can claim their names again.
+TEST_F(SplitTest, FailedConfigureClearsCreatedTasks) {
+    const auto dev = this->create_device("dev1");
+    synnax::channel::Channel ch_0;
+    synnax::channel::Channel ch_1;
+    ASSERT_NO_FATAL_FAILURE(this->create_virtual_channel(ch_0));
+    ASSERT_NO_FATAL_FAILURE(this->create_virtual_channel(ch_1));
+    const x::json::json j{
+        {"data_saving_disabled", true},
+        {"sample_rate", 25},
+        {"stream_rate", 25},
+        {"channels",
+         x::json::json::array(
+             {ci_frequency(0, ch_0.key, dev.key), ci_frequency(1, ch_1.key, dev.key)}
+         )},
+    };
+    auto p = x::json::Parser(j);
+    const ReadTaskConfig cfg(this->client, p, "ni_counter_read");
+    ASSERT_NIL(p.error());
+    const auto mock = std::make_shared<FailSecondCounterAPI>();
+    ASSERT_OCCURRED_AS_P(
+        (make_hardware<hardware::daqmx::CounterReader, ReadTaskSource<double>>(
+            std::make_shared<daqmx::SugaredAPI>(mock),
+            "my_task",
+            cfg
+        )),
+        daqmx::CRITICAL_ERROR
+    );
+    EXPECT_EQ(mock->calls_to("CreateTask").size(), 2);
+    EXPECT_EQ(mock->calls_to("ClearTask").size(), 2);
+}
+
 /// @brief it should keep a hardware-timed analog read across two devices in one
 /// DAQmx task, so its channels share one sample clock.
 TEST_F(SplitTest, HardwareTimedAnalogReadRunsOneDAQmxTask) {
     const auto dev_1 = this->create_device("dev1");
     const auto dev_2 = this->create_device("dev2");
-    const auto ch_0 = this->create_virtual_channel();
-    const auto ch_1 = this->create_virtual_channel();
+    synnax::channel::Channel ch_0;
+    synnax::channel::Channel ch_1;
+    ASSERT_NO_FATAL_FAILURE(this->create_virtual_channel(ch_0));
+    ASSERT_NO_FATAL_FAILURE(this->create_virtual_channel(ch_1));
     x::json::json channel{
         {"type", "ai_voltage"},
         {"key", "ai0"},
@@ -212,7 +288,9 @@ TEST_F(SplitTest, WriteRunsOneDAQmxTaskPerDevice) {
         };
         ASSERT_NIL(this->client->channels.create(state));
         states.push_back(state);
-        cmds.push_back(this->create_virtual_channel());
+        synnax::channel::Channel cmd;
+        ASSERT_NO_FATAL_FAILURE(this->create_virtual_channel(cmd));
+        cmds.push_back(cmd);
     }
     auto channels = x::json::json::array();
     for (int i = 0; i < 2; i++)
