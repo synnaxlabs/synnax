@@ -69,6 +69,7 @@ var _ = Describe("Server keys", func() {
 		var read v2.ReadConfig
 		read.Key = uuid.New()
 		read.Device = legacyKey
+		read.Sampling = v2.Sampling{Variant: v2.UnarySampling{}}
 		write := writeConfig(legacyKey)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := gorp.NewCreate[uuid.UUID, v2.ReadConfig]().
