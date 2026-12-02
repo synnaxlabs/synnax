@@ -105,7 +105,8 @@ def _bind(
     stored: Sequence[server.Read | server.Write],
     binding: server.Read | server.Write,
     path: str,
-) -> list[server.Action]:
+) -> tuple[list[server.Action], list[server.Read | server.Write]]:
+    """Returns the actions that bind binding, and stored once they apply."""
     identity = _identity(binding)
     # Write bindings can share a request, so only a read binding owns its request.
     same = [
@@ -115,13 +116,14 @@ def _bind(
         or (isinstance(b, server.Read) and _identity(b) == identity)
     ]
     if any(_value(b) == _value(binding) for b in same):
-        return []
-    return [
+        return [], list(stored)
+    actions: list[server.Action] = [
         *(server.remove(server.RemovePayload(path=[path], key=b.key)) for b in same),
         server.insert(
             server.InsertPayload(path=[path], value=binding.model_dump(mode="json"))
         ),
     ]
+    return actions, [*(b for b in stored if all(b is not s for s in same)), binding]
 
 
 def write(
@@ -139,9 +141,13 @@ def write(
     servers = server.Client(client=client)
     srv = servers.retrieve(key=key)
     actions: list[server.Action] = []
+    stored: list[server.Read | server.Write] = list(srv.reads)
     for r in _reads(client, reads):
-        actions += _bind(srv.reads, r, "reads")
+        acts, stored = _bind(stored, r, "reads")
+        actions += acts
+    stored = list(srv.writes)
     for w in _writes(writes):
-        actions += _bind(srv.writes, w, "writes")
+        acts, stored = _bind(stored, w, "writes")
+        actions += acts
     if actions:
         servers.dispatch(key, actions)
