@@ -45,10 +45,10 @@ var _ = Describe("Service", func() {
 
 	newSocket := func(overrides ...func(*socket.Socket)) socket.Socket {
 		s := socket.Socket{
-			Rack:      svc.Rack.EmbeddedKey,
-			Name:      "Telemetry",
-			LocalPort: new(uint16(5020)),
-			Remote:    &net.Address{Host: "10.0.0.5", Port: new(uint16(6000))},
+			Rack:   svc.Rack.EmbeddedKey,
+			Name:   "Telemetry",
+			Local:  net.BindAddress{Port: new(uint16(5020))},
+			Remote: &net.Endpoint{Host: "10.0.0.5", Port: 6000},
 		}
 		for _, override := range overrides {
 			override(&s)
@@ -56,7 +56,7 @@ var _ = Describe("Service", func() {
 		return s
 	}
 	// invalidLocal gives s a local address that the writer refuses.
-	invalidLocal := func(s *socket.Socket) { s.LocalAddress = new("localhost") }
+	invalidLocal := func(s *socket.Socket) { s.Local.Host = new("localhost") }
 	// grantWrites lets u write any UDP socket, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
