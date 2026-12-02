@@ -309,29 +309,31 @@ var _ = Describe("Channel after a crash", func() {
 				To(MatchError(cesium.ErrChannelNotFound))
 		},
 	)
-	It(
+	DescribeTable(
 		"Should write no channel that names an index whose write fails",
-		func(ctx SpecContext) {
+		func(ctx SpecContext, failedSync int) {
 			disk := MustSucceed(fault.New(fault.Config{}))
-			var channelSyncs atomic.Int32
+			var dataSynced atomic.Bool
 			db := mustOpenDBOnFS(ctx, rootSyncFS{
 				FS:    disk,
 				syncs: &atomic.Int32{},
 				synced: func(dir string) {
-					if dir != "" {
-						channelSyncs.Add(1)
+					if dir == "2" {
+						dataSynced.Store(true)
 					}
 				},
 			})
-			channelSyncs.Store(0)
-			Expect(disk.Arm(fault.Config{SyncErrorAt: 1})).To(Succeed())
+			Expect(disk.Arm(fault.Config{SyncErrorAt: uint64(failedSync)})).
+				To(Succeed())
 			Expect(db.CreateChannel(
 				ctx,
 				index,
 				cesium.Channel{Key: 2, Index: 1, DataType: telem.Float32T},
 			)).To(MatchError(syscall.EIO))
-			Expect(channelSyncs.Load()).To(BeZero())
+			Expect(dataSynced.Load()).To(BeFalse())
 		},
+		Entry("at the sync of its metadata file", 1),
+		Entry("at the sync of the root after it", 3),
 	)
 	It("Should keep the channels created before one that fails", func(ctx SpecContext) {
 		disk := MustSucceed(fault.New(fault.Config{}))
