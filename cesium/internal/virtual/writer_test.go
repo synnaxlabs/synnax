@@ -32,7 +32,6 @@ var _ = Describe("Write", func() {
 		db = MustOpen(virtual.Open(ctx, virtual.Config{
 			MetaCodec: json.Codec,
 			Channel: channel.Channel{
-				Name:     "Ray",
 				Key:      2,
 				DataType: telem.TimestampT,
 				Virtual:  true,
@@ -198,7 +197,6 @@ var _ = Describe("Write", func() {
 					virtualDB := MustSucceed(virtual.Open(ctx, virtual.Config{
 						MetaCodec: json.Codec,
 						Channel: channel.Channel{
-							Name:     "virtual-fs-check",
 							Key:      99,
 							DataType: telem.TimestampT,
 							Virtual:  true,

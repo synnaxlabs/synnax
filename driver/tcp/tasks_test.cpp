@@ -224,6 +224,7 @@ TEST_F(TCPTasks, SendsCommandedMessage) {
     auto sender = ASSERT_NIL_P(
         icd::Sender::create(
             {{.icd = ic.key, .message = {.message = m.key, .bindings = {b}}}},
+            {0},
             {ic},
             {{2, channel(2, x::telem::FLOAT64_T, 0)}},
             {},
@@ -284,8 +285,8 @@ TEST(TCPFactory, NamesMissingFields) {
               "device: this field is required\nentries: at least one entry must be "
               "enabled"},
              {WRITE_TASK_TYPE,
-              "device: this field is required\ntargets: at least one target is "
-              "required"},
+              "device: this field is required\ntargets: at least one target must be "
+              "enabled"},
          }) {
         const auto ctx = std::make_shared<task::MockContext>(nullptr);
         cancel.start();

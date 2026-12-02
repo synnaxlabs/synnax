@@ -10,6 +10,7 @@
 package cesium_test
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/synnaxlabs/cesium"
@@ -31,22 +32,32 @@ func BenchmarkOpenWriter(b *testing.B) {
 	}
 }
 
-// BenchmarkCreateChannel creates a data channel on an existing index.
+// BenchmarkCreateChannel creates data channels on an existing index in one call, in
+// memory or on the OS file system.
 func BenchmarkCreateChannel(b *testing.B) {
-	db := openBenchDB(b, true)
-	createBenchChannels(b, db, []cesium.ChannelKey{1, 2})
-	b.ReportAllocs()
-	key := cesium.ChannelKey(3)
-	for b.Loop() {
-		if err := db.CreateChannel(b.Context(), cesium.Channel{
-			Key:      key,
-			Name:     "data",
-			Index:    1,
-			DataType: telem.Float32T,
-		}); err != nil {
-			b.Fatal(err)
+	for _, mem := range []bool{true, false} {
+		for _, n := range []int{1, 1_000} {
+			b.Run(fmt.Sprintf("mem=%v/channels=%d", mem, n), func(b *testing.B) {
+				db := openBenchDB(b, mem)
+				createBenchChannels(b, db, []cesium.ChannelKey{1, 2})
+				channels := make([]cesium.Channel, n)
+				key := cesium.ChannelKey(3)
+				b.ReportAllocs()
+				for b.Loop() {
+					for i := range channels {
+						channels[i] = cesium.Channel{
+							Key:      key,
+							Index:    1,
+							DataType: telem.Float32T,
+						}
+						key++
+					}
+					if err := db.CreateChannel(b.Context(), channels...); err != nil {
+						b.Fatal(err)
+					}
+				}
+			})
 		}
-		key++
 	}
 }
 

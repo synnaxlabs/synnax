@@ -44,7 +44,6 @@ var _ = Describe("Garbage Collection", func() {
 						FS:        indexFS,
 						MetaCodec: json.Codec,
 						Channel: channel.Channel{
-							Name:     "Chin",
 							Key:      indexKey,
 							DataType: telem.TimestampT,
 							IsIndex:  true,
@@ -59,7 +58,6 @@ var _ = Describe("Garbage Collection", func() {
 						FS:        dataFS,
 						MetaCodec: json.Codec,
 						Channel: channel.Channel{
-							Name:     "Renan",
 							Key:      dataKey,
 							DataType: telem.Int64T,
 							Index:    indexKey,
@@ -155,7 +153,6 @@ var _ = Describe("Garbage Collection", func() {
 						FS:        indexFS,
 						MetaCodec: json.Codec,
 						Channel: channel.Channel{
-							Name:     "Wilkes",
 							Key:      indexKey,
 							DataType: telem.TimestampT,
 							IsIndex:  true,
@@ -169,7 +166,6 @@ var _ = Describe("Garbage Collection", func() {
 						FS:        dataFS,
 						MetaCodec: json.Codec,
 						Channel: channel.Channel{
-							Name:     "Lincoln",
 							Key:      dataKey,
 							DataType: telem.Int64T,
 							Index:    indexKey,
@@ -385,7 +381,6 @@ var _ = Describe("Garbage Collection", func() {
 						FS:        indexFS,
 						MetaCodec: json.Codec,
 						Channel: channel.Channel{
-							Name:     "Peattie",
 							Key:      indexKey,
 							DataType: telem.TimestampT,
 							IsIndex:  true,
@@ -400,7 +395,6 @@ var _ = Describe("Garbage Collection", func() {
 						FS:        dataFS,
 						MetaCodec: json.Codec,
 						Channel: channel.Channel{
-							Name:     "Eiseley",
 							Key:      dataKey,
 							DataType: telem.Int64T,
 							Index:    indexKey,

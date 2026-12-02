@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package iterator reads historical telemetry from channels in the distribution layer.
+// It gives a method-based iterator and a stream iterator for pipelines.
 package iterator
 
 import (

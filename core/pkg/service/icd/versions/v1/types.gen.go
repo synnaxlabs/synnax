@@ -3073,6 +3073,10 @@ func (r ReadEntry) Validate() error {
 
 // WriteTarget sends one message to one device on a serial port or a socket.
 type WriteTarget struct {
+	// Key uniquely identifies the target within the task.
+	Key string `json:"key" msgpack:"key"`
+	// Disabled is true when the target is excluded from the task.
+	Disabled bool `json:"disabled" msgpack:"disabled"`
 	// ICD is the key of the ICD that holds the message.
 	ICD Key `json:"icd" msgpack:"icd"`
 	// Message is the message the target sends.

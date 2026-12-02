@@ -148,7 +148,6 @@ var _ = Describe("Writer open", func() {
 			idxKey = GenerateChannelKey()
 			Expect(db.CreateChannel(ctx, cesium.Channel{
 				Key:      idxKey,
-				Name:     "time",
 				IsIndex:  true,
 				DataType: telem.TimestampT,
 			})).To(Succeed())
@@ -180,7 +179,6 @@ var _ = Describe("Writer open", func() {
 			go func() {
 				created <- db.CreateChannel(ctx, cesium.Channel{
 					Key:      GenerateChannelKey(),
-					Name:     "created",
 					IsIndex:  true,
 					DataType: telem.TimestampT,
 				})
@@ -216,7 +214,6 @@ var _ = Describe("Writer open", func() {
 			go func() {
 				created <- db.CreateChannel(ctx, cesium.Channel{
 					Key:      GenerateChannelKey(),
-					Name:     "created",
 					IsIndex:  true,
 					DataType: telem.TimestampT,
 				})
@@ -239,13 +236,11 @@ var _ = Describe("Writer open", func() {
 				ctx,
 				cesium.Channel{
 					Key:      idxKey,
-					Name:     "time",
 					IsIndex:  true,
 					DataType: telem.TimestampT,
 				},
 				cesium.Channel{
 					Key:      dataKey,
-					Name:     "data",
 					Index:    idxKey,
 					DataType: telem.Int64T,
 				},
@@ -311,19 +306,16 @@ var _ = Describe("Writer open", func() {
 				ctx,
 				cesium.Channel{
 					Key:      idxKey,
-					Name:     "time",
 					IsIndex:  true,
 					DataType: telem.TimestampT,
 				},
 				cesium.Channel{
 					Key:      dataKey,
-					Name:     "data",
 					Index:    idxKey,
 					DataType: telem.Int64T,
 				},
 				cesium.Channel{
 					Key:      heldKey,
-					Name:     "held",
 					IsIndex:  true,
 					DataType: telem.TimestampT,
 				},
@@ -384,7 +376,6 @@ var _ = Describe("Writer open", func() {
 				defer GinkgoRecover()
 				Expect(db.CreateChannel(ctx, cesium.Channel{
 					Key:      GenerateChannelKey(),
-					Name:     "dependent",
 					Index:    idxKey,
 					DataType: telem.Int64T,
 				})).To(Succeed())
@@ -401,7 +392,6 @@ var _ = Describe("Writer open", func() {
 			go func() {
 				created <- db.CreateChannel(ctx, cesium.Channel{
 					Key:      GenerateChannelKey(),
-					Name:     "dependent",
 					Index:    idxKey,
 					DataType: telem.Int64T,
 				})
@@ -464,7 +454,6 @@ var _ = Describe("Writer config", func() {
 		key := GenerateChannelKey()
 		Expect(db.CreateChannel(ctx, cesium.Channel{
 			Key:      key,
-			Name:     "Hillary",
 			IsIndex:  true,
 			DataType: telem.TimestampT,
 		})).To(Succeed())

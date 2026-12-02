@@ -55,7 +55,7 @@ func (wc *WriteConfig) Patch(c patch.Cursor) error {
 	case "device":
 		return patch.Value(&wc.Device, c.Next())
 	case "targets":
-		return patch.Value(&wc.Targets, c.Next())
+		return patch.List(&wc.Targets, c.Next())
 	default:
 		return c.UnknownField()
 	}

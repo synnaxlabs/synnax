@@ -11,15 +11,20 @@ package cesium_test
 
 import (
 	"math"
+	"path"
+	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
+	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Channel", Ordered, func() {
@@ -45,21 +50,19 @@ var _ = Describe("Channel", Ordered, func() {
 					},
 					Entry("ChannelKey has no datatype",
 						"data_type: required",
-						cesium.Channel{Name: "cat", Key: 9990, IsIndex: true},
-						cesium.Channel{Name: "dog", Key: 9991, Index: 9990},
+						cesium.Channel{Key: 9990, IsIndex: true},
+						cesium.Channel{Key: 9991, Index: 9990},
 					),
 					Entry(
 						"ChannelKey key already exists",
 						"channel <9992>: cannot create the channel because it already exists",
 						cesium.Channel{
-							Name:     "Bob",
 							Key:      9992,
 							DataType: telem.TimestampT,
 							IsIndex:  true,
 						},
 						cesium.Channel{
 							Key:      9992,
-							Name:     "Isaac",
 							DataType: telem.TimestampT,
 							IsIndex:  true,
 						},
@@ -68,7 +71,6 @@ var _ = Describe("Channel", Ordered, func() {
 						"ChannelKey IsIndex - Non Int64 Series Variant",
 						"data_type: index channel must be of type timestamp",
 						cesium.Channel{
-							Name:     "Richard",
 							Key:      9993,
 							IsIndex:  true,
 							DataType: telem.Float32T,
@@ -78,13 +80,11 @@ var _ = Describe("Channel", Ordered, func() {
 						"ChannelKey IsIndex - LocalIndex non-zero",
 						"index: index channel cannot be indexed by another channel",
 						cesium.Channel{
-							Name:     "Feynman",
 							Key:      9995,
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
-							Name:     "Cavendish",
 							Key:      9996,
 							IsIndex:  true,
 							Index:    9995,
@@ -95,7 +95,6 @@ var _ = Describe("Channel", Ordered, func() {
 						"ChannelKey has index - LocalIndex does not exist",
 						"index: channel <9994>: does not exist",
 						cesium.Channel{
-							Name:     "Laplatz",
 							Key:      9997,
 							Index:    9994,
 							DataType: telem.Float64T,
@@ -105,7 +104,6 @@ var _ = Describe("Channel", Ordered, func() {
 						"ChannelKey has no index",
 						"index: non-indexed channel must have an index",
 						cesium.Channel{
-							Name:     "Steinbeck",
 							Key:      9998,
 							DataType: telem.Float32T,
 						},
@@ -114,19 +112,16 @@ var _ = Describe("Channel", Ordered, func() {
 						"ChannelKey has index - provided index key is not an indexed channel",
 						"index: channel <9981>: not an index",
 						cesium.Channel{
-							Name:     "Hemingway",
 							Key:      9980,
 							DataType: telem.TimestampT,
 							IsIndex:  true,
 						},
 						cesium.Channel{
-							Name:     "Sarah",
 							Key:      9981,
 							DataType: telem.Float64T,
 							Index:    9980,
 						},
 						cesium.Channel{
-							Name:     "Kathy",
 							Key:      9982,
 							Index:    9981,
 							DataType: telem.Float32T,
@@ -156,7 +151,6 @@ var _ = Describe("Channel", Ordered, func() {
 						subDB := openDBOnFS(ctx, sub)
 						Expect(subDB.CreateChannel(ctx, cesium.Channel{
 							Key:      key,
-							Name:     "Lebron",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						})).To(Succeed())
@@ -177,13 +171,12 @@ var _ = Describe("Channel", Ordered, func() {
 					k1, k2, k3 = GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
 					Expect(db.CreateChannel(ctx, []cesium.Channel{
 						{
-							Name:     "Christian",
 							Key:      k1,
 							DataType: telem.TimestampT,
 							IsIndex:  true,
 						},
-						{Name: "Ben", Key: k2, DataType: telem.Uint32T, Index: k1},
-						{Name: "Bohmer", Key: k3, DataType: telem.Int8T, Index: k1},
+						{Key: k2, DataType: telem.Uint32T, Index: k1},
+						{Key: k3, DataType: telem.Int8T, Index: k1},
 					}...)).To(Succeed())
 				})
 				It("Should retrieve multiple channels", func(ctx SpecContext) {
@@ -212,20 +205,17 @@ var _ = Describe("Channel", Ordered, func() {
 							ctx,
 							cesium.Channel{
 								Key:      idx,
-								Name:     "var-lc-idx",
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
 								Key:      data,
-								Name:     "var-lc-str",
 								Index:    idx,
 								DataType: telem.StringT,
 							},
 						)).To(Succeed())
 						ch := MustSucceed(db.RetrieveChannel(ctx, data))
 						Expect(ch.DataType).To(Equal(telem.StringT))
-						Expect(ch.Name).To(Equal("var-lc-str"))
 					},
 				)
 				It("Should delete a variable channel", func(ctx SpecContext) {
@@ -237,13 +227,11 @@ var _ = Describe("Channel", Ordered, func() {
 						ctx,
 						cesium.Channel{
 							Key:      idx,
-							Name:     "var-del-idx",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      data,
-							Name:     "var-del-str",
 							Index:    idx,
 							DataType: telem.StringT,
 						},
@@ -257,4 +245,98 @@ var _ = Describe("Channel", Ordered, func() {
 			})
 		})
 	}
+})
+
+var _ = Describe("Channel after a crash", func() {
+	index := cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT}
+	DescribeTable(
+		"Should keep each channel that CreateChannel created",
+		func(ctx SpecContext, crash fault.CrashConfig) {
+			disk := MustSucceed(fault.New(fault.Config{}))
+			db := mustOpenDBOnFS(ctx, disk)
+			Expect(db.CreateChannel(
+				ctx,
+				index,
+				cesium.Channel{Key: 2, Index: 1, DataType: telem.Float32T},
+				virtualChannel(3),
+			)).To(Succeed())
+			created := MustSucceed(db.RetrieveChannels(ctx, 1, 2, 3))
+			recovered := mustOpenDBOnFS(ctx, MustSucceed(disk.Crash(crash)))
+			Expect(recovered.RetrieveChannels(ctx, 1, 2, 3)).To(Equal(created))
+		},
+		Entry(
+			"when the crash keeps no change that is not durable",
+			fault.CrashConfig{},
+		),
+		Entry(
+			"when the crash keeps each directory entry but no data that is not durable",
+			fault.CrashConfig{EntrySurvivalRate: 1},
+		),
+	)
+	It("Should keep the channels created before one that fails", func(ctx SpecContext) {
+		disk := MustSucceed(fault.New(fault.Config{}))
+		db := mustOpenDBOnFS(ctx, disk)
+		Expect(db.CreateChannel(ctx, index, index)).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("already exists")),
+		))
+		created := MustSucceed(db.RetrieveChannel(ctx, 1))
+		recovered := mustOpenDBOnFS(ctx, MustSucceed(disk.Crash(fault.CrashConfig{})))
+		Expect(recovered.RetrieveChannel(ctx, 1)).To(Equal(created))
+	})
+})
+
+// rootSyncFS counts the syncs of the root directory of the file system that it wraps.
+type rootSyncFS struct {
+	fs.FS
+	dir   string
+	syncs *atomic.Int32
+}
+
+func (f rootSyncFS) Sub(name string) (fs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	return rootSyncFS{FS: sub, dir: path.Join(f.dir, name), syncs: f.syncs}, err
+}
+
+func (f rootSyncFS) SyncDir(name string) error {
+	if path.Join(f.dir, name) == "" {
+		f.syncs.Add(1)
+	}
+	return f.FS.SyncDir(name)
+}
+
+var _ = Describe("Channel root sync", func() {
+	index := cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT}
+	DescribeTable(
+		"Should sync the root once when CreateChannel creates a channel",
+		func(ctx SpecContext, result types.GomegaMatcher, syncs int, ch ...cesium.Channel) {
+			counted := &atomic.Int32{}
+			db := mustOpenDBOnFS(ctx, rootSyncFS{FS: fs.NewMem(), syncs: counted})
+			before := counted.Load()
+			Expect(db.CreateChannel(ctx, ch...)).To(result)
+			Expect(counted.Load() - before).To(BeEquivalentTo(syncs))
+		},
+		Entry("and not for no channels", Succeed(), 0),
+		Entry(
+			"and not for a first channel that fails",
+			MatchError(validate.ErrValidation),
+			0,
+			cesium.Channel{Key: 2, DataType: telem.Float32T},
+		),
+		Entry(
+			"for many channels",
+			Succeed(),
+			1,
+			index,
+			cesium.Channel{Key: 2, Index: 1, DataType: telem.Float32T},
+			virtualChannel(3),
+		),
+		Entry(
+			"for the channels before one that fails",
+			MatchError(validate.ErrValidation),
+			1,
+			index,
+			index,
+		),
+	)
 })
