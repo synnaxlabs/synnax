@@ -299,7 +299,7 @@ var _ = Describe("Batch capacity", func() {
 	}
 
 	// One f64 sample with both inputs varying takes 24 bytes.
-	var sliceEntries []TableEntry
+	sliceEntries := make([]TableEntry, 0, 60)
 	for name, body := range map[string]string{"add": addBody, "running sum": sumBody} {
 		for _, capacity := range []uint32{24, 47, 48, 200, 4096} {
 			for _, count := range []int{3, 10, 257} {
