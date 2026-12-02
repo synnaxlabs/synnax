@@ -477,6 +477,40 @@ var _ = Describe("Check: control transfers reach observers as core/v0.62.0", fun
 			Eventually(closed).Should(Receive(Succeed()))
 			expectChain()
 		})
+
+		It("Should accept and keep the writes of another writer to a group that the "+
+			"closing writer shares, while its close persists", func(ctx SpecContext) {
+			cfg := config("a", 2, idxA, idxB, dataB)
+			cfg.EnableAutoCommit = new(true)
+			cfg.AutoIndexPersistInterval = telem.TimeSpanMax
+			a := open(ctx, cfg)
+			Expect(a.Write(frame.NewUnary(idxA, telem.NewSeriesSecondsTSV(10, 11)))).
+				To(BeTrue())
+			b := open(ctx, config("b", 1, idxB, dataB))
+			holdA.armed.Store(true)
+			closed := make(chan error, 1)
+			go func() {
+				defer GinkgoRecover()
+				closed <- a.Close()
+			}()
+			Eventually(holdA.entered).Should(Receive())
+			Expect(b.Write(frame.NewMulti(
+				channel.Keys{idxB, dataB},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(10),
+					telem.NewSeriesV[int64](1),
+				},
+			))).To(BeTrue())
+			end, authorized := MustSucceed2(b.Commit())
+			Expect(authorized).To(BeTrue())
+			Expect(end).ToNot(BeZero())
+			holdA.release()
+			Eventually(closed).Should(Receive(Succeed()))
+			Expect(b.Close()).To(Succeed())
+			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, uint32(dataB)))
+			Expect(fr.Get(uint32(dataB)).Len()).To(BeEquivalentTo(1))
+			expectChain()
+		})
 	})
 
 	Describe("Answers after a sticky error", func() {
