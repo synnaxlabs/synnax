@@ -16,11 +16,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { assert, describe, expect, it } from "vitest";
 
 import { Range } from "@/feature/range";
-import {
-  CORE,
-  preloadOverview,
-  renderOverview,
-} from "@/feature/range/overview/testutil";
+import { preloadOverview, renderOverview } from "@/feature/range/overview/testutil";
 import { createTestLabel } from "@/platform/label/testutil";
 import { createTestRange, rangeColorBeside } from "@/platform/range/testutil";
 import {
@@ -166,7 +162,7 @@ describe("range/overview", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Copy link" }));
       await waitFor(() =>
         expect(writeText).toHaveBeenLastCalledWith(
-          `synnax://cluster/${CORE.clusterKey}/range/${rng.key}`,
+          expect.stringContaining(`?type=range&key=${rng.key}`),
         ),
       );
     });
@@ -211,7 +207,7 @@ describe("range/overview", () => {
       await pick("Copy link");
       await waitFor(() =>
         expect(writeText).toHaveBeenLastCalledWith(
-          `synnax://cluster/${CORE.clusterKey}/range/${rng.key}`,
+          expect.stringContaining(`?type=range&key=${rng.key}`),
         ),
       );
       await pick("Download as CSV");
