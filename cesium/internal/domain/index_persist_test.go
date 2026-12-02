@@ -11,6 +11,7 @@ package domain_test
 
 import (
 	"context"
+	"os"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -29,10 +30,11 @@ import (
 )
 
 // hookedFS runs write on each write of the index file, in place or through the
-// temporary file that replaces it.
+// temporary file that replaces it, and counts the replaces.
 type hookedFS struct {
 	xfs.FS
-	write func(p []byte) error
+	write    func(p []byte) error
+	replaces atomic.Int32
 }
 
 func (fs *hookedFS) Open(name string, flag int) (xfs.File, error) {
@@ -40,7 +42,9 @@ func (fs *hookedFS) Open(name string, flag int) (xfs.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	if name != "index.domain" && name != "index.domain.tmp" {
+	if name == "index.domain.tmp" {
+		fs.replaces.Add(1)
+	} else if name != "index.domain" {
 		return f, nil
 	}
 	return &hookedFile{File: f, fs: fs}, nil
@@ -803,4 +807,80 @@ var _ = Describe("Writer Persist", func() {
 		Expect(w.Close()).To(Succeed())
 		Expect(db.Close()).To(Succeed())
 	})
+})
+
+var _ = Describe("Index replace", func() {
+	var hooked *hookedFS
+	BeforeEach(func() { hooked = &hookedFS{FS: xfs.NewMem()} })
+	open := func() *domain.DB {
+		GinkgoHelper()
+		return MustSucceed(domain.Open(domain.Config{
+			FS:              hooked,
+			Instrumentation: PanicLogger(),
+		}))
+	}
+	write := func(ctx SpecContext, db *domain.DB, start telem.TimeStamp) {
+		GinkgoHelper()
+		Expect(testutil.WriteDomain(
+			ctx,
+			db,
+			start.SpanRange(telem.Second),
+			[]byte{1, 2, 3, 4},
+		)).To(Succeed())
+	}
+	starts := func(ctx SpecContext, db *domain.DB) []telem.TimeStamp {
+		GinkgoHelper()
+		iter := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
+		var read []telem.TimeStamp
+		for ok := iter.SeekFirst(ctx); ok; ok = iter.Next() {
+			read = append(read, iter.TimeRange().Start)
+		}
+		Expect(iter.Close()).To(Succeed())
+		return read
+	}
+	It(
+		"Should write an append in place, also first after an Open",
+		func(ctx SpecContext) {
+			db := open()
+			write(ctx, db, 10*telem.SecondTS)
+			write(ctx, db, 20*telem.SecondTS)
+			Expect(db.Close()).To(Succeed())
+			db = DeferClose(open())
+			write(ctx, db, 30*telem.SecondTS)
+			Expect(hooked.replaces.Load()).To(BeZero())
+		},
+	)
+	It(
+		"Should replace the file for a write before its last pointer",
+		func(ctx SpecContext) {
+			db := open()
+			write(ctx, db, 10*telem.SecondTS)
+			write(ctx, db, 30*telem.SecondTS)
+			write(ctx, db, 20*telem.SecondTS)
+			Expect(hooked.replaces.Load()).To(BeEquivalentTo(1))
+			Expect(db.Close()).To(Succeed())
+			db = DeferClose(open())
+			Expect(starts(ctx, db)).To(Equal([]telem.TimeStamp{
+				10 * telem.SecondTS,
+				20 * telem.SecondTS,
+				30 * telem.SecondTS,
+			}))
+		},
+	)
+	It(
+		"Should replace the file at the first write after an Open drops a torn tail",
+		func(ctx SpecContext) {
+			db := open()
+			write(ctx, db, 10*telem.SecondTS)
+			write(ctx, db, 20*telem.SecondTS)
+			Expect(db.Close()).To(Succeed())
+			f := MustSucceed(hooked.FS.Open("index.domain", os.O_WRONLY))
+			MustSucceed(f.WriteAt(make([]byte, 26), 52))
+			Expect(f.Close()).To(Succeed())
+			db = DeferClose(open())
+			write(ctx, db, 30*telem.SecondTS)
+			Expect(hooked.replaces.Load()).To(BeEquivalentTo(1))
+			Expect(hooked.FS.Stat("index.domain")).To(HaveField("Size()", int64(78)))
+		},
+	)
 })

@@ -158,6 +158,8 @@ func Open(configs ...Config) (*DB, error) {
 		return nil, errors.Combine(err, idxPst.Close())
 	}
 	idx.mu.pointers = writtenPrefix(pointers)
+	// The file holds every kept pointer, so a write that only appends stays in place.
+	idx.persistHead = len(idx.mu.pointers)
 	if dropped := len(pointers) - len(idx.mu.pointers); dropped > 0 {
 		cfg.L.Warn(
 			"dropped the domain pointers from the first that no write could leave",
