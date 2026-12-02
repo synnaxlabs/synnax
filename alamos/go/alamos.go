@@ -90,11 +90,6 @@ func New(key string, options ...Option) Instrumentation {
 		t.otel = t.config.OtelProvider.Tracer(ins.Meta.Key)
 		ins.T = &t
 	}
-	if ins.R != nil {
-		r := *ins.R
-		r.meta = ins.Meta
-		ins.R = &r
-	}
 	return ins
 }
 
@@ -116,7 +111,7 @@ func (i Instrumentation) Child(key string) Instrumentation {
 		Meta: meta,
 		L:    i.L.child(meta),
 		T:    i.T.child(meta),
-		R:    i.R.sub(meta),
+		R:    i.R.sub(),
 	}
 	i.children[key] = ins
 	return ins

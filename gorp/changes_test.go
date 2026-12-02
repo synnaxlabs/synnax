@@ -54,11 +54,15 @@ func (c deviceRefusingCodec) Decode(data []byte, value any) error {
 	return c.Codec.Decode(data, value)
 }
 
+var (
+	record  = gorp.NewTarget("record", int32(1))
+	created = []gorp.Link{rackLink(1), labelLink("l1"), labelLink("l2")}
+)
+
 var _ = Describe("Changes", func() {
 	var (
 		db      *gorp.DB
 		records *gorp.Table[int32, entry]
-		record  = gorp.NewTarget("record", int32(1))
 		// encodeB returns the encoded entry 1 with data "b".
 		encodeB = func() []byte {
 			GinkgoHelper()
@@ -209,8 +213,7 @@ var _ = Describe("Changes", func() {
 		var (
 			labels  *gorp.Table[string, refLabel]
 			devices *gorp.Table[string, refDevice]
-			device  = refDevice{Key: "d", Rack: 1, Labels: []string{"l1", "l2"}}
-			created = []gorp.Link{rackLink(1), labelLink("l1"), labelLink("l2")}
+			device  refDevice
 			unlink  = func(ctx SpecContext, tx gorp.Tx) error {
 				return devices.NewDelete().
 					Where(gorp.MatchKeys[string, refDevice]("d")).
@@ -219,6 +222,7 @@ var _ = Describe("Changes", func() {
 		)
 
 		BeforeEach(func(ctx SpecContext) {
+			device = refDevice{Key: "d", Rack: 1, Labels: []string{"l1", "l2"}}
 			racks := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, refRack]{
 				DB:   db,
 				Name: "rack",

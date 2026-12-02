@@ -11,26 +11,81 @@ package cesium
 
 import (
 	"context"
+	"slices"
+	"sync"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/channel"
+	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
 
-// CreateChannel creates a channel in the database. It waits for a DeleteTimeRange on
-// the index of a channel in ch to return, and returns ctx.Err() if ctx ends first.
+// metaWrites is the most metadata files that CreateChannel writes at once. A file
+// system commits concurrent syncs together, so a create of many channels on a disk with
+// a slow sync takes a few commits in place of two for each channel.
+const metaWrites = 128
+
+// CreateChannel creates the channels of ch in order, up to the first that fails, and
+// returns that failure. It waits for a DeleteTimeRange on the index of a channel in ch
+// to return, and returns ctx.Err() if ctx ends first. Each channel that it creates is
+// durable when it returns. It writes and syncs the channels' files with no lock held,
+// so reads and writes of other channels go on meanwhile.
 func (db *DB) CreateChannel(ctx context.Context, ch ...Channel) error {
 	if db.closed.Load() {
 		return ErrDBClosed
 	}
+	valid, err := db.reserveNewChannels(ctx, ch)
+	if len(valid) == 0 {
+		return err
+	}
+	defer db.creates.Done()
+	defer db.releaseNewChannels(valid)
+	written, writeErr := db.writeMeta(ctx, valid)
+	syncErr := db.keepDirs(valid, len(written))
+	opened, openErr := db.openNewChannels(ctx, written)
+	if len(opened) < len(written) {
+		syncErr = errors.Combine(syncErr, db.keepDirs(valid, len(opened)))
+	}
+	return errors.Combine(lo.CoalesceOrEmpty(openErr, writeErr, err), syncErr)
+}
+
+// reserveNewChannels waits for a DeleteTimeRange on the index of a channel in ch to
+// return. It returns the channels of ch before the first that cannot be created, as
+// they are stored, and the error of that channel. It reserves their keys, so no other
+// call creates them until releaseNewChannels, and counts the call in db.creates when
+// it returns a channel. It returns ErrDBClosed after Close.
+func (db *DB) reserveNewChannels(ctx context.Context, ch []Channel) ([]Channel, error) {
+	if err := db.lockAfterIndexDeletes(ctx, ch); err != nil {
+		return nil, err
+	}
+	defer db.mu.Unlock()
+	valid, err := db.validateNewChannels(ch)
+	for _, c := range valid {
+		db.mu.creating.Add(c.Key)
+	}
+	if len(valid) > 0 {
+		db.creates.Add(1)
+	}
+	return valid, err
+}
+
+// lockAfterIndexDeletes locks db.mu once no DeleteTimeRange runs on the index of a
+// channel in ch. It leaves db.mu unlocked while it waits, and when it returns ctx.Err()
+// because ctx ends first, or ErrDBClosed after Close.
+func (db *DB) lockAfterIndexDeletes(ctx context.Context, ch []Channel) error {
 	for {
 		db.mu.Lock()
+		if db.closed.Load() {
+			db.mu.Unlock()
+			return ErrDBClosed
+		}
 		done := db.indexDeleteDone(ch)
 		if done == nil {
-			break
+			return nil
 		}
 		db.mu.Unlock()
 		select {
@@ -39,13 +94,26 @@ func (db *DB) CreateChannel(ctx context.Context, ch ...Channel) error {
 			return ctx.Err()
 		}
 	}
+}
+
+// releaseNewChannels releases the keys that reserveNewChannels reserved for ch.
+func (db *DB) releaseNewChannels(ch []Channel) {
+	db.mu.Lock()
 	defer db.mu.Unlock()
 	for _, c := range ch {
-		if err := db.createChannel(ctx, c); err != nil {
-			return err
-		}
+		db.mu.creating.Remove(c.Key)
 	}
-	return nil
+}
+
+// keepDirs removes the directories of the channels of ch from the nth on, which would
+// open as channels at the next Open, and syncs the root, so the directories of the
+// first n channels are durable.
+func (db *DB) keepDirs(ch []Channel, n int) error {
+	var err error
+	for _, c := range ch[n:] {
+		err = errors.Combine(err, db.fs.Remove(keyToDirName(c.Key)))
+	}
+	return errors.Combine(err, db.fs.SyncDir(""))
 }
 
 // RetrieveChannels retrieves the channels by the specified keys. It is atomic and will
@@ -92,40 +160,149 @@ func (db *DB) retrieveChannel(key ChannelKey) (Channel, error) {
 	return Channel{}, channel.Wrap(key, channel.ErrNotFound)
 }
 
-func (db *DB) createChannel(ctx context.Context, ch Channel) (err error) {
-	defer func() {
-		lo.Ternary(err == nil, db.L.Debug, db.L.Error)(
-			"creating channel",
-			zap.Uint32("key", ch.Key),
-			zap.Uint32("index", ch.Index),
-			zap.String("data_type", string(ch.DataType)),
-			zap.Bool("isIndex", ch.IsIndex),
-			zap.Error(err),
-		)
-	}()
+// validateNewChannels returns the channels of ch before the first that cannot be
+// created, as they are stored, and the error of that channel. A channel can name an
+// index that ch creates before it.
+func (db *DB) validateNewChannels(ch []Channel) ([]Channel, error) {
+	valid := make([]Channel, 0, len(ch))
+	pending := make(map[ChannelKey]Channel, len(ch))
+	for _, c := range ch {
+		if err := db.validateNewChannel(c, pending, db.mu.creating); err != nil {
+			db.logCreate(c, err)
+			return valid, err
+		}
+		if c.IsIndex {
+			c.Index = c.Key
+		}
+		c.Version = channel.VersionCurrent
+		valid = append(valid, c)
+		pending[c.Key] = c
+	}
+	return valid, nil
+}
 
-	if err = db.validateNewChannel(ch); err != nil {
-		return err
+// writeMeta writes the metadata file of each channel of ch, metaWrites at a time. It
+// writes the indexes that other channels of ch name first and syncs the root, so a
+// crash cannot keep a channel whose index has no metadata. It returns the channels
+// before the first whose write failed, and that failure.
+func (db *DB) writeMeta(ctx context.Context, ch []Channel) ([]Channel, error) {
+	errs := make([]error, len(ch))
+	indexes, rest := namedIndexes(ch)
+	if len(indexes) > 0 {
+		db.writeMetaAt(ctx, ch, indexes, errs)
+		if err := db.fs.SyncDir(""); err != nil {
+			errs[indexes[0]] = errors.Combine(errs[indexes[0]], err)
+		}
+		// A channel names only an index before it, so the channels before the first
+		// failure name no index that failed.
+		failed := slices.IndexFunc(errs, func(err error) bool { return err != nil })
+		if failed >= 0 {
+			n, _ := slices.BinarySearch(rest, failed)
+			rest = rest[:n]
+		}
 	}
-	if ch.IsIndex {
-		ch.Index = ch.Key
+	db.writeMetaAt(ctx, ch, rest, errs)
+	for i, err := range errs {
+		if err != nil {
+			db.logCreate(ch[i], err)
+			return ch[:i], err
+		}
 	}
-	ch.Version = channel.VersionCurrent
-	err = db.openVirtualOrUnary(ctx, ch)
-	return err
+	return ch, nil
+}
+
+// namedIndexes returns the positions in ch of the indexes that another channel of ch
+// names, and the positions of the other channels, each in order.
+func namedIndexes(ch []Channel) (indexes, rest []int) {
+	named := make(set.Set[ChannelKey], len(ch))
+	for _, c := range ch {
+		if !c.IsIndex && c.Index != 0 {
+			named.Add(c.Index)
+		}
+	}
+	for i, c := range ch {
+		if c.IsIndex && named.Contains(c.Key) {
+			indexes = append(indexes, i)
+		} else {
+			rest = append(rest, i)
+		}
+	}
+	return indexes, rest
+}
+
+// writeMetaAt writes the metadata file of each channel of ch at the positions of at,
+// metaWrites at a time, and sets the error of each in errs.
+func (db *DB) writeMetaAt(ctx context.Context, ch []Channel, at []int, errs []error) {
+	var (
+		slots = make(chan struct{}, metaWrites)
+		wg    sync.WaitGroup
+	)
+	for _, i := range at {
+		slots <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			fs, err := db.fs.Sub(keyToDirName(ch[i].Key))
+			if err == nil {
+				_, err = meta.Open(ctx, fs, ch[i], db.metaCodec)
+			}
+			errs[i] = err
+		})
+	}
+	wg.Wait()
+}
+
+// openNewChannels opens the channels of ch in order, so an index opens before the
+// channels that it indexes. It waits for index deletes and checks each channel again
+// first, since a delete can start or an index can go while the files are written. It
+// returns the channels before the first that failed to open, and that failure, or
+// ErrDBClosed and no channel after Close.
+func (db *DB) openNewChannels(ctx context.Context, ch []Channel) ([]Channel, error) {
+	if err := db.lockAfterIndexDeletes(ctx, ch); err != nil {
+		return nil, err
+	}
+	defer db.mu.Unlock()
+	for i, c := range ch {
+		err := db.validateNewChannel(c, nil, nil)
+		if err == nil {
+			err = db.openVirtualOrUnary(ctx, c)
+		}
+		db.logCreate(c, err)
+		if err != nil {
+			return ch[:i], err
+		}
+	}
+	return ch, nil
+}
+
+func (db *DB) logCreate(ch Channel, err error) {
+	lo.Ternary(err == nil, db.L.Debug, db.L.Error)(
+		"creating channel",
+		zap.Uint32("key", ch.Key),
+		zap.Uint32("index", ch.Index),
+		zap.String("data_type", string(ch.DataType)),
+		zap.Bool("isIndex", ch.IsIndex),
+		zap.Error(err),
+	)
 }
 
 func indexChannelNotFoundError(key ChannelKey) error {
 	return channel.Wrap(key, errors.Wrap(query.ErrNotFound, "does not exist"))
 }
 
-func (db *DB) validateNewChannel(ch Channel) error {
+// validateNewChannel checks that ch can be created after the channels of pending, with
+// none of the keys of reserved.
+func (db *DB) validateNewChannel(
+	ch Channel,
+	pending map[ChannelKey]Channel,
+	reserved set.Set[ChannelKey],
+) error {
 	if err := ch.Validate(); err != nil {
 		return err
 	}
 	_, unaryExists := db.mu.dbs.unary[ch.Key]
 	_, virtualExists := db.mu.dbs.virtual[ch.Key]
-	if unaryExists || virtualExists {
+	_, pendingExists := pending[ch.Key]
+	if unaryExists || virtualExists || pendingExists || reserved.Contains(ch.Key) {
 		return channel.Wrap(ch.Key, errors.Wrap(
 			validate.ErrValidation,
 			"cannot create the channel because it already exists",
@@ -135,14 +312,17 @@ func (db *DB) validateNewChannel(ch Channel) error {
 		return nil
 	}
 	if ch.Index != 0 && !ch.IsIndex {
-		indexDB, ok := db.mu.dbs.unary[ch.Index]
-		if !ok {
+		index, ok := pending[ch.Index]
+		if indexDB, open := db.mu.dbs.unary[ch.Index]; open {
+			index, ok = indexDB.Channel(), true
+		}
+		if !ok || index.Virtual {
 			return validate.PathedError(indexChannelNotFoundError(ch.Index), "index")
 		}
-		if !indexDB.Channel().IsIndex {
+		if !index.IsIndex {
 			return validate.PathedError(
 				channel.Wrap(
-					indexDB.Channel().Key,
+					index.Key,
 					errors.Wrap(validate.ErrValidation, "not an index"),
 				),
 				"index",

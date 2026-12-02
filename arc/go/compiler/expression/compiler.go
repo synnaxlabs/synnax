@@ -613,6 +613,8 @@ func compileBuiltinLen[T antlr.ParserRuleContext](
 		types.KindIntegerConstant, types.KindFloatConstant,
 		types.KindExactIntegerFloatConstant, types.KindFunction, types.KindSequence,
 		types.KindStage, types.KindVarRef, types.KindBool:
+	default:
+		panic("unknown type kind " + argType.Kind.String())
 	}
 	return types.Type{}, errors.Newf(
 		"argument 1 of %s: expected series or str, got %s", funcName, argType,

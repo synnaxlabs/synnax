@@ -270,6 +270,7 @@ func (f *mockFactory) Name() string { return f.name }
 // mockTask is a test implementation of driver.Task.
 type mockTask struct {
 	execFunc func(context.Context, task.Command) error
+	runFunc  func(context.Context) error
 	stopFunc func() error
 	key      task.Key
 }
@@ -277,6 +278,13 @@ type mockTask struct {
 func (t *mockTask) Exec(ctx context.Context, cmd task.Command) error {
 	if t.execFunc != nil {
 		return t.execFunc(ctx, cmd)
+	}
+	return nil
+}
+
+func (t *mockTask) Run(ctx context.Context) error {
+	if t.runFunc != nil {
+		return t.runFunc(ctx)
 	}
 	return nil
 }

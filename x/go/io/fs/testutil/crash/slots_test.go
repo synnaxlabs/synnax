@@ -55,9 +55,11 @@ type slotOpts struct {
 type harm int
 
 const (
+	// harmless leaves the disk as the recovery found it.
+	harmless harm = iota
 	// rewritten copies the log to log.tmp with no Sync, renames the copy over the log,
 	// and syncs the directory.
-	rewritten harm = iota + 1
+	rewritten
 	// marked leaves a durable mark when the log holds a record, and refuses each open
 	// that finds one.
 	marked
@@ -101,6 +103,8 @@ func openSlotLog(o slotOpts) func(context.Context, xfs.FS) (crash.Engine, error)
 // damage does the harm of the log to the disk.
 func (l *slotLog) damage() error {
 	switch l.o.harm {
+	case harmless:
+		return nil
 	case rewritten:
 		data, err := xfs.ReadFile(l.fs, "log")
 		if err != nil {
@@ -137,8 +141,9 @@ func (l *slotLog) damage() error {
 		b[0] ^= 1
 		_, err := l.f.WriteAt(b, 8)
 		return errors.Join(err, l.f.Sync())
+	default:
+		return errors.Newf("invalid harm %d", l.o.harm)
 	}
-	return nil
 }
 
 // slot returns the record in the slot index. ok is false for a slot that is bad on two

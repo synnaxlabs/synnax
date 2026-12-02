@@ -18,6 +18,10 @@
       ]
     },
     {
+      "sequence_name": "USB-6000",
+      "tests": [{ "case": "hitl/ni_usb6000" }]
+    },
+    {
       "sequence_name": "LabJack",
       "tests": [{ "case": "hitl/labjack" }]
     },
@@ -30,12 +34,17 @@
       "tests": [
         { "case": "hitl/crio_driver" },
         { "case": "hitl/crio_ni" },
-        { "case": "hitl/crio_arc" }
+        { "case": "hitl/crio_arc" },
+        { "case": "hitl/crio_service" }
       ]
     },
     {
       "sequence_name": "Beckhoff EtherCAT",
-      "tests": [{ "case": "hitl/cx_driver" }, { "case": "hitl/cx_ethercat" }]
+      "tests": [
+        { "case": "hitl/cx_driver" },
+        { "case": "hitl/cx_ethercat" },
+        { "case": "hitl/cx_arc" }
+      ]
     },
     {
       "sequence_name": "Server-2",
@@ -45,6 +54,11 @@
       "sequence_name": "EtherCAT Driver restarts",
       "isolated": true,
       "tests": [{ "case": "hitl/ethercat_restarts" }]
+    },
+    {
+      "sequence_name": "Server-1 Arc loops",
+      "isolated": true,
+      "tests": [{ "case": "hitl/server1_arc" }]
     }
   ]
 }

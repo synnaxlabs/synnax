@@ -17,7 +17,12 @@ export const INTEGRATION_KEY = "tcp";
 const makeZ = z.literal(MAKE);
 const modelZ = z.literal(MAKE);
 
-export const ZERO_PROPERTIES: tcp.Properties = { host: "", port: 0 };
+export const ZERO_PROPERTIES: tcp.Properties = {
+  host: "",
+  port: 0,
+  read: {},
+  write: {},
+};
 
 export interface Device extends device.Device<
   typeof tcp.propertiesZ,

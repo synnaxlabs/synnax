@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
+	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -180,11 +181,24 @@ func (s *Service) SetFreeIndexResolver(resolver writer.FreeIndexResolver) {
 	s.writer.SetFreeIndexResolver(resolver)
 }
 
-// DeleteTimeRange deletes a time range in the specified channels.
+// ControlStates returns the state of control over each channel that a writer controls.
+func (s *Service) ControlStates() []writer.ControlState {
+	return s.writer.ControlStates()
+}
+
+// OnControlUpdate calls handler with each batch of control transfers between writers.
+func (s *Service) OnControlUpdate(
+	handler func(context.Context, writer.ControlUpdate),
+) observe.Disconnect {
+	return s.writer.OnControlUpdate(handler)
+}
+
+// DeleteTimeRange deletes a time range in the specified channels. It fails with
+// control.ErrUnauthorized, naming the writer, when a writer holds part of tr.
 func (s *Service) DeleteTimeRange(
 	ctx context.Context,
 	keys channel.Keys,
 	tr telem.TimeRange,
 ) error {
-	return s.deleter.DeleteTimeRange(ctx, keys, tr)
+	return s.writer.NameHolder(s.deleter.DeleteTimeRange(ctx, keys, tr), tr)
 }

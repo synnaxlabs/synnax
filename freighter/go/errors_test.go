@@ -19,7 +19,10 @@ import (
 )
 
 var _ = Describe("ErrorProvider", func() {
-	codec := errors.NewCodec(freighter.ErrorProvider())
+	var codec *errors.Codec
+	BeforeEach(func() {
+		codec = errors.NewCodec(freighter.ErrorProvider())
+	})
 	DescribeTable("Should round-trip a freighter error",
 		func(err error, errType string) {
 			pld := codec.Encode(err, false)

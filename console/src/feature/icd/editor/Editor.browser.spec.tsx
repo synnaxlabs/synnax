@@ -31,7 +31,13 @@ import {
   failTaskLookup,
 } from "@/feature/icd/testutil";
 import { Task } from "@/feature/task";
-import { createdIn, expectRefused, focusedIn, typeText } from "@/platform/icd/testutil";
+import {
+  createdIn,
+  expectRefused,
+  focusedIn,
+  typeCycle,
+  typeText,
+} from "@/platform/icd/testutil";
 import { Modals } from "@/platform/modals";
 import { findLastButton } from "@/platform/modals/testutil";
 import { createResourceTab, primePanel } from "@/platform/panel/testutil";
@@ -119,13 +125,6 @@ const commit = async (column: string, row: number, value: string): Promise<void>
   const input = cell(column, row);
   fireEvent.focus(input);
   fireEvent.change(input, { target: { value } });
-  fireEvent.blur(input);
-};
-
-const typeCycleTime = async (text: string): Promise<void> => {
-  const input = await screen.findByLabelText("Cycle time");
-  fireEvent.focus(input);
-  fireEvent.change(input, { target: { value: text } });
   fireEvent.blur(input);
 };
 
@@ -838,7 +837,7 @@ describe("ICD editor", () => {
   ])("should store a cycle time typed %s", async (_, text, cycleTime) => {
     const ic = await createICD([createMessage([])]);
     await renderEditor(ic);
-    await typeCycleTime(text);
+    await typeCycle("Cycle time", text);
     await waitFor(async () =>
       expect((await retrieveMessage(ic.key)).cycleTime).toEqual(cycleTime),
     );
@@ -858,7 +857,7 @@ describe("ICD editor", () => {
       { ...createMessage([]), cycleTime: TimeSpan.milliseconds(250) },
     ]);
     await renderEditor(ic);
-    await typeCycleTime("");
+    await typeCycle("Cycle time", "");
     await waitFor(async () =>
       expect((await retrieveMessage(ic.key)).cycleTime).toBeUndefined(),
     );

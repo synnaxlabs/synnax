@@ -308,6 +308,8 @@ inline x::json::json ReadEntry::to_json() const {
 
 inline WriteTarget WriteTarget::parse(x::json::Parser parser) {
     WriteTarget result{
+        .key = parser.field<std::string>("key", x::uuid::create().to_string()),
+        .disabled = parser.field<bool>("disabled", false),
         .icd = parser.field<Key>("icd"),
         .message = parser.field<WriteMessage>("message"),
         .period = parser.field<std::optional<::x::telem::TimeSpan>>("period"),
@@ -320,6 +322,8 @@ inline WriteTarget WriteTarget::parse(x::json::Parser parser) {
 
 inline x::json::json WriteTarget::to_json() const {
     x::json::json j = x::json::json::object();
+    j["key"] = this->key;
+    j["disabled"] = this->disabled;
     j["icd"] = this->icd.to_json();
     j["message"] = this->message.to_json();
     if (this->period.has_value()) j["period"] = this->period->nanoseconds();

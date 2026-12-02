@@ -191,21 +191,26 @@ var _ = DescribeTable("Crash harness",
 		crash.R1, "durable commit 1 is missing"),
 	Entry("Durable, FullDisk: R1", crash.Durable, crash.FullDisk, uint64(0), crash.R1,
 		"durable commit 1 is missing"),
-	Entry("Durable, OldCorruption: R1", crash.Durable, crash.OldCorruption, uint64(0),
-		crash.R1, "durable commit 1 is missing"),
-	Entry("Durable, NewCorruption: R1", crash.Durable, crash.NewCorruption, uint64(0),
-		crash.R1, "durable commit 1 is missing"),
 	// A channel directory that a crash left with no meta file stops the open of the
 	// whole database.
 	Entry("Durable, Partial: R4", crash.Durable, crash.Partial, uint64(0), crash.R4,
 		"data_type: required"),
 	Entry("Visible, Partial: R4", crash.Visible, crash.Partial, uint64(0), crash.R4,
 		"data_type: required"),
+	// A meta file that a corruption damaged stops the open, since it has no checksum:
+	// the damage breaks its JSON, or leaves JSON that fails validation. CreateChannel
+	// syncs the file, so a corruption profile reaches it.
+	Entry("Durable, OldCorruption: R4", crash.Durable, crash.OldCorruption, uint64(0),
+		crash.R4, "index channel must be of type timestamp"),
+	Entry("Durable, NewCorruption: R4", crash.Durable, crash.NewCorruption, uint64(0),
+		crash.R4, "error decoding meta"),
+	// One bad read of a meta file stops the open: no checksum, and no second read. A
+	// create writes each meta file before it opens a channel, so a Mixed crash reaches
+	// such a read first.
 	Entry("Durable, Mixed: R4", crash.Durable, crash.Mixed, uint64(0), crash.R4,
-		"data_type: required"),
+		"error decoding meta"),
 	Entry("Visible, Mixed: R4", crash.Visible, crash.Mixed, uint64(0), crash.R4,
-		"data_type: required"),
-	// One bad read of a meta file stops the open: no checksum, and no second read.
+		"error decoding meta"),
 	Entry("Durable, OneTimeReadFaults: R4", crash.Durable, crash.OneTimeReadFaults,
 		uint64(0), crash.R4, "error decoding meta"),
 	Entry("Visible, OneTimeReadFaults: R4", crash.Visible, crash.OneTimeReadFaults,
@@ -217,8 +222,9 @@ var _ = DescribeTable("Crash harness",
 )
 
 // With the directory changes in order, as ext4, XFS, APFS, and NTFS journals keep them,
-// Cesium breaks the same rules: it syncs no directory, so a crash still keeps a channel
-// directory and loses its meta file.
+// Cesium breaks the same rule: a crash during a create, after Sub makes the channel
+// directory and before the meta file is written, keeps the directory with no meta file.
+// A Mixed crash reaches a bad read of a meta file first.
 var _ = DescribeTable("Crash harness, ordered entries",
 	func(
 		ctx SpecContext,
@@ -243,9 +249,8 @@ var _ = DescribeTable("Crash harness, ordered entries",
 		"error decoding meta"),
 )
 
-// Each entry holds only because Cesium syncs nothing: each crash image is empty, so the
-// harness checks only R0. A profile whose faults need a sync fires none here, so the
-// table holds no such profile.
+// Each entry holds: a Visible commit promises only that a read sees it, and each crash
+// image holds the channels that CreateChannel made durable, which open whole.
 var _ = DescribeTable("Crash harness, holding",
 	func(ctx SpecContext, ack crash.Ack, profile crash.Profile, runKey uint64) {
 		Expect(run(ctx, ack, profile, runKey, false)).To(Succeed())

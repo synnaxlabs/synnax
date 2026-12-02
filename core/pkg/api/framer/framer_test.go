@@ -18,7 +18,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/freighter"
 	freightertestutil "github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/gorp"
@@ -753,12 +752,9 @@ var _ = Describe("Framer", func() {
 			})).To(Succeed())
 			Expect(client.Receive()).
 				To(HaveField("Command", svcframer.WriterCommandOpen))
-			var name string
-			for _, t := range storageTS.ControlStates().Transfers {
-				if t.To.Resource == cesium.ChannelKey(c.Key()) {
-					name = t.To.Subject.Name
-				}
-			}
+			states := MustSucceed(dist.Control.Retrieve(ctx, c.Key()))
+			Expect(states).To(HaveLen(1))
+			name := states[0].Subject.Name
 			Expect(client.CloseSend()).To(Succeed())
 			Eventually(done).WithTimeout(5 * time.Second).Should(Receive(BeNil()))
 			return name

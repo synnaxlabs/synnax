@@ -486,6 +486,8 @@ func numericSuffix(t types.Type) (string, error) {
 	case types.KindInvalid, types.KindString, types.KindChan, types.KindSeries,
 		types.KindVariable, types.KindFunction, types.KindSequence, types.KindStage,
 		types.KindVarRef, types.KindBool:
+	default:
+		panic("unknown type kind " + t.Kind.String())
 	}
 	return "", errors.Newf("cannot convert %s to str", t)
 }

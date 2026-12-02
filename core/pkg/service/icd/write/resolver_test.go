@@ -79,6 +79,11 @@ var (
 			Fields:    []icd.TextField{volts, trim},
 		}},
 	}
+	blank = icd.Message{
+		Key:     uuid.New(),
+		Name:    "Blank",
+		Payload: icd.Payload{Variant: icd.TextPayload{Delimiter: ","}},
+	}
 )
 
 // beacon names itself with kind, which also selects its reading.
@@ -228,6 +233,7 @@ var _ = Describe("Resolver", func() {
 			slices.Clone(plant.Messages),
 			counts,
 			line,
+			blank,
 			actuator,
 			beacon,
 		)
@@ -570,11 +576,15 @@ var _ = Describe("Resolver", func() {
 			Expect(check(ctx, writeAt(0, uuid.New(), writeOf(tagged)))).To(Succeed())
 		})
 
-		It("Should skip a write with no bindings of a message with no fields", func(
-			ctx SpecContext,
-		) {
-			Expect(check(ctx, writeAt(0, given.Key, writeOf(empty)))).To(Succeed())
-		})
+		DescribeTable(
+			"Should skip a write with no bindings of a message with no fields",
+			func(ctx SpecContext, m icd.Message) {
+				Expect(check(ctx, writeAt(0, given.Key, writeOf(m)))).To(Succeed())
+			},
+			Entry("JSON", empty),
+			Entry("binary", binary),
+			Entry("text", blank),
+		)
 
 		It("Should refuse a write with no bindings of a message with fields", func(
 			ctx SpecContext,
@@ -907,6 +917,17 @@ var _ = Describe("Targets", func() {
 			{ICD: second, Message: wm},
 		})).To(Equal([]write.Write{
 			{Path: []string{"targets", "0"}, ICD: first, Message: wm, Framed: true},
+			{Path: []string{"targets", "1"}, ICD: second, Message: wm, Framed: true},
+		}))
+	})
+
+	It("Should skip a disabled target and keep the path of each other target", func() {
+		first, second := uuid.New(), uuid.New()
+		wm := writeOf(counts, channelOf(gain.Base().Key, valueKey, nil))
+		Expect(write.Targets([]icd.WriteTarget{
+			{ICD: first, Message: wm, Disabled: true},
+			{ICD: second, Message: wm},
+		})).To(Equal([]write.Write{
 			{Path: []string{"targets", "1"}, ICD: second, Message: wm, Framed: true},
 		}))
 	})

@@ -814,10 +814,9 @@ func inheritedFields(form StructForm, table *Table) []Field {
 			if seenFields.Contains(pf.Name) {
 				continue // First parent wins
 			}
-			substitutedField := pf
-			substitutedField.Type = SubstituteTypeRef(pf.Type, typeArgMap)
+			pf.Type = SubstituteTypeRef(pf.Type, typeArgMap)
 			seenFields.Add(pf.Name)
-			allParentFields = append(allParentFields, substitutedField)
+			allParentFields = append(allParentFields, pf)
 		}
 	}
 	return allParentFields

@@ -153,7 +153,7 @@ func (s *writeSink) Open(
 	ctx context.Context,
 	skips *driver.Skips,
 ) (driver.Writer, error) {
-	conn, err := resolveConnection(ctx, s.cfg.DB, s.cfg.Device, s.device)
+	conn, err := taskConnection(ctx, s.cfg, s.device)
 	if err != nil {
 		return nil, err
 	}
@@ -280,12 +280,7 @@ func (f *factory) configureWrite(
 	if err := t.Config.Unmarshal(&cfg); err != nil {
 		return nil, false, err
 	}
-	if _, err := resolveConnection(
-		ctx,
-		f.cfg.DB,
-		f.cfg.Device,
-		cfg.Device,
-	); err != nil {
+	if _, err := taskConnection(ctx, f.cfg, cfg.Device); err != nil {
 		return nil, false, err
 	}
 	if err := validateTopics(cfg.Targets); err != nil {

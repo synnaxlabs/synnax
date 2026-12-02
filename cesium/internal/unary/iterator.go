@@ -1206,12 +1206,12 @@ func (i *Iterator) readStridedVariable(
 		lenBuf = make([]byte, 4)
 		out    []byte
 		src    int64
+		next   int64
 	)
-	for pos := int64(0); pos+4 <= int64(size); src++ {
-		start := pos
+	for pos := int64(0); pos+4 <= int64(size); pos, src = next, src+1 {
 		if _, err := io.ReadFull(br, lenBuf); err != nil {
 			if errors.IsAny(err, io.EOF, io.ErrUnexpectedEOF) {
-				i.logShortStride(offset, start, err)
+				i.logShortStride(offset, pos, err)
 				return out, src, nil
 			}
 			return nil, 0, err
@@ -1220,14 +1220,14 @@ func (i *Iterator) readStridedVariable(
 		// A length prefix is stored data. Without this bound a corrupt one would drive
 		// an allocation of up to 4GiB before the short read caught it.
 		if pos+4+length > int64(size) {
-			i.logShortStride(offset, start, errPrefixOverrunsSlice)
+			i.logShortStride(offset, pos, errPrefixOverrunsSlice)
 			return out, src, nil
 		}
-		pos += 4 + length
+		next = pos + 4 + length
 		if src < skip || (src-skip)%factor != 0 {
 			if _, err := br.Discard(int(length)); err != nil {
 				if errors.Is(err, io.EOF) {
-					i.logShortStride(offset, start, err)
+					i.logShortStride(offset, pos, err)
 					return out, src, nil
 				}
 				return nil, 0, err
@@ -1239,7 +1239,7 @@ func (i *Iterator) readStridedVariable(
 		out = append(out, make([]byte, length)...)
 		if _, err := io.ReadFull(br, out[payload:]); err != nil {
 			if errors.IsAny(err, io.EOF, io.ErrUnexpectedEOF) {
-				i.logShortStride(offset, start, err)
+				i.logShortStride(offset, pos, err)
 				return out[:payload-4], src, nil
 			}
 			return nil, 0, err

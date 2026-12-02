@@ -7,12 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package channel defines the channels, frames, and channel errors that the Cesium
+// databases share.
 package channel
 
 import (
 	"fmt"
 
-	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -66,16 +67,20 @@ type Channel struct {
 	//
 	// [OPTIONAL]
 	Virtual bool `json:"virtual"`
-	// Concurrency specifies the concurrency setting for the channel's controller
-	// (Exclusive or Shared).
+	// Concurrency is the concurrency of the channel's writers. Cesium keeps it only in
+	// the stored metadata, for the Cores that read it.
 	//
 	// [OPTIONAL]
-	Concurrency control.Concurrency `json:"concurrency"`
+	Concurrency Concurrency `json:"concurrency"`
 	// Version specifies the format of files stored in this channel.
 	//
 	// [OPTIONAL]
 	Version version `json:"version"`
 }
+
+// Concurrency is the concurrency of a channel's writers, in the stored form of
+// x/go/control.
+type Concurrency uint8
 
 // String implements fmt.Stringer to return nicely formatted channel info.
 func (c Channel) String() string { return fmt.Sprintf("<%d>", c.Key) }

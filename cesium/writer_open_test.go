@@ -23,13 +23,11 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/resource"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
-	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 const gateTimeout = 30 * time.Second
@@ -157,10 +155,9 @@ var _ = Describe("Writer open", func() {
 			opened = make(chan error, 1)
 			go func() {
 				w, err := db.OpenWriter(context.Background(), cesium.WriterConfig{
-					Channels:       []cesium.ChannelKey{idxKey},
-					Start:          30 * telem.SecondTS,
-					Mode:           cesium.WriterModePersistOnly,
-					ControlSubject: control.Subject{Key: "blocked", Name: "blocked"},
+					Channels: []cesium.ChannelKey{idxKey},
+					Start:    30 * telem.SecondTS,
+					Mode:     cesium.WriterModePersistOnly,
 				})
 				if err == nil {
 					err = w.Close()
@@ -184,12 +181,6 @@ var _ = Describe("Writer open", func() {
 				})
 			}()
 			Eventually(created, stallTimeout).Should(Receive(Succeed()))
-		})
-
-		It("Should report control states", func() {
-			states := make(chan cesium.ControlUpdate, 1)
-			go func() { states <- db.ControlStates() }()
-			Eventually(states, stallTimeout).Should(Receive())
 		})
 
 		It("Should fail to delete the channel", func() {
@@ -258,10 +249,9 @@ var _ = Describe("Writer open", func() {
 			go func() {
 				defer GinkgoRecover()
 				opened <- MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Channels:       []cesium.ChannelKey{dataKey},
-					Start:          10 * telem.SecondTS,
-					Mode:           cesium.WriterModePersistOnly,
-					ControlSubject: testSubject,
+					Channels: []cesium.ChannelKey{dataKey},
+					Start:    10 * telem.SecondTS,
+					Mode:     cesium.WriterModePersistOnly,
 				}))
 			}()
 			Eventually(gate.entered).Should(Receive())
@@ -334,10 +324,9 @@ var _ = Describe("Writer open", func() {
 			opened := make(chan error, 1)
 			go func() {
 				_, err := db.OpenWriter(context.Background(), cesium.WriterConfig{
-					Channels:       []cesium.ChannelKey{heldKey},
-					Start:          10 * telem.SecondTS,
-					Mode:           cesium.WriterModePersistOnly,
-					ControlSubject: control.Subject{Key: "blocked", Name: "blocked"},
+					Channels: []cesium.ChannelKey{heldKey},
+					Start:    10 * telem.SecondTS,
+					Mode:     cesium.WriterModePersistOnly,
 				})
 				opened <- err
 			}()
@@ -412,9 +401,8 @@ var _ = Describe("Writer open", func() {
 			go func() {
 				defer GinkgoRecover()
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Channels:       []cesium.ChannelKey{dataKey},
-					Start:          10 * telem.SecondTS,
-					ControlSubject: testSubject,
+					Channels: []cesium.ChannelKey{dataKey},
+					Start:    10 * telem.SecondTS,
 				}))
 				opened <- indexLen(ctx)
 				Expect(w.Close()).To(Succeed())
@@ -429,41 +417,20 @@ var _ = Describe("Writer open", func() {
 			go func() {
 				defer GinkgoRecover()
 				opened <- MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Channels:       []cesium.ChannelKey{idxKey},
-					Start:          10 * telem.SecondTS,
-					ControlSubject: testSubject,
+					Channels: []cesium.ChannelKey{idxKey},
+					Start:    10 * telem.SecondTS,
 				}))
 			}()
 			Consistently(opened, 200*time.Millisecond).ShouldNot(Receive())
 			finishDelete()
 			var w *cesium.Writer
 			Eventually(opened).Should(Receive(&w))
-			MustSucceed(w.Write(ctx, telem.UnaryFrame(
+			mustWrite(ctx, w, telem.UnaryFrame(
 				idxKey,
 				telem.NewSeriesSecondsTSV(10, 11),
-			)))
-			MustSucceed(w.Commit(ctx))
+			))
+			mustCommit(ctx, w)
 			Expect(w.Close()).To(Succeed())
 		})
-	})
-})
-
-var _ = Describe("Writer config", func() {
-	It("Should refuse a subject with no name", func(ctx SpecContext) {
-		db := mustOpenDBOnFS(ctx, fs.NewMem())
-		key := GenerateChannelKey()
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key:      key,
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		})).To(Succeed())
-		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
-			ControlSubject: control.Subject{Key: "unnamed"},
-			Channels:       []cesium.ChannelKey{key},
-			Start:          10 * telem.SecondTS,
-		})).Error().To(And(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("control_subject.name: required")),
-		))
 	})
 })
