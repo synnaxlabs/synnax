@@ -8,7 +8,8 @@
 #  included in the file licenses/APL.txt.
 
 """Stops the agent on every running runner, or installs it and the GitHub runner's start
-script at a commit on every runner, over SSM.
+script at a commit on every runner, over SSM. A host with the USAGE_TAG tag gets the
+agent alone.
 
     uv run agent_deploy.py stop
     uv run agent_deploy.py install --commit <sha> --username controller --secure \
@@ -21,6 +22,7 @@ runner before its install, and stops the idle ones after.
 
 import argparse
 import base64
+import shlex
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
@@ -42,6 +44,8 @@ POLL = 5 * sy.TimeSpan.SECOND
 TIMEOUT = 15 * sy.TimeSpan.MINUTE
 UNFINISHED = {"Pending", "InProgress", "Delayed"}
 GONE = {"shutting-down", "terminated"}
+# Tags a host that has no GitHub runner with the name its agent reports under.
+USAGE_TAG = "RunnerAgent"
 # The controller beats the scaler state every 5 s while it runs.
 BEAT_WINDOW = 30 * sy.TimeSpan.SECOND
 SWITCH_TIMEOUT = 1 * sy.TimeSpan.MINUTE
@@ -124,13 +128,18 @@ def install_commands(
     """The Linux and Windows commands that run the install script of the commit on the
     instance info describes, which check_pools accepted. ca is the certificate of the
     Core in base64."""
-    prefix, labels = STARTS[info["tags"]["Name"]]
-    runners = ", ".join(f"'{d}'" for d in WINDOWS_RUNNER_DIRS)
+    tags = info["tags"]
     source = SOURCE.format(commit)
-    linux = [
-        f"curl -fsSL -o /tmp/agent_install.sh {source}/agent_install.sh && "
-        f"bash /tmp/agent_install.sh {commit} {host} {ca} {prefix} {labels}"
-    ]
+    fetch = f"curl -fsSL -o /tmp/agent_install.sh {source}/agent_install.sh"
+    install = f"bash /tmp/agent_install.sh {commit} {host} {ca}"
+    if USAGE_TAG in tags:
+        name = shlex.quote(tags[USAGE_TAG])
+        return [f"{fetch} && {install} --no-runner {name}"], [
+            "Write-Output 'No agent install for a Windows host with no runner'; exit 1"
+        ]
+    prefix, labels = STARTS[tags["Name"]]
+    runners = ", ".join(f"'{d}'" for d in WINDOWS_RUNNER_DIRS)
+    linux = [f"{fetch} && {install} {prefix} {labels}"]
     windows = [
         "[Net.ServicePointManager]::SecurityProtocol = "
         "[Net.SecurityProtocolType]::Tls12",
@@ -205,7 +214,11 @@ def run(
     skipped: set[str] = set()
     timer = sy.Timer()
     while True:
-        runners = {i: r for i, r in aws.instances().items() if "RunnerOS" in r["tags"]}
+        runners = {
+            i: r
+            for i, r in aws.instances().items()
+            if "RunnerOS" in r["tags"] or USAGE_TAG in r["tags"]
+        }
         late = timer.elapsed() >= TIMEOUT
         for iid, info in runners.items():
             if iid in results:
@@ -224,7 +237,9 @@ def run(
                 except Exception as e:
                     if late:
                         results[iid] = f"not sent, {type(e).__name__}"
-            elif not start_stopped or info["state"] in GONE:
+            elif (
+                not start_stopped or info["state"] in GONE or USAGE_TAG in info["tags"]
+            ):
                 results[iid] = info["state"]
                 skipped.add(iid)
             elif info["state"] == "stopped" and iid not in started:
