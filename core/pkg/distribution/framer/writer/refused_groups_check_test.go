@@ -250,11 +250,12 @@ var _ = Describe("Refused writes across index groups", func() {
 			EnableAutoCommit: new(false),
 			Sync:             new(true),
 		}))
-		_, err := w.Write(frame.NewUnary(data1, telem.NewSeriesV[int64](11)))
-		Expect(err).To(MatchError(validate.ErrValidation))
-		Expect(
-			err,
-		).To(MatchError(ContainSubstring("received no data for index channel")))
+		fr := frame.NewUnary(data1, telem.NewSeriesV[int64](11))
+		// Error also expects the write to answer false.
+		Expect(w.Write(fr)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("received no data for index channel")),
+		))
 		Expect(w.Close()).To(MatchError(validate.ErrValidation))
 	})
 
