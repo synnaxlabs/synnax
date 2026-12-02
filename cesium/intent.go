@@ -220,6 +220,20 @@ func (in *intents) append(keys []ChannelKey, flags uint32) error {
 	return nil
 }
 
+// reset empties the intents file and syncs it, which clears every intent.
+func (in *intents) reset() error {
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if err := in.file.Truncate(0); err != nil {
+		return err
+	}
+	if err := in.file.Sync(); err != nil {
+		return err
+	}
+	in.keys, in.size = set.New[ChannelKey](), 0
+	return nil
+}
+
 // has reports whether key has a live intent.
 func (in *intents) has(key ChannelKey) bool {
 	in.mu.Lock()
