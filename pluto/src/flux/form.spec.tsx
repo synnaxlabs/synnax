@@ -437,7 +437,7 @@ describe("useForm", () => {
       expect(await result.current.saveAsync()).toBe(false);
       await waitFor(() =>
         expect(result.current.notifications).toMatchObject([
-          { message: "Failed to update test", description: "Age must be positive" },
+          { message: "Failed to create test", description: "Age must be positive" },
         ]),
       );
     });
@@ -475,6 +475,105 @@ describe("useForm", () => {
       expect(await running).toBe(true);
       expect(await queued).toBe(false);
       expect(focused).toHaveBeenCalledWith("name");
+    });
+  });
+
+  describe("the status of a failed save", () => {
+    const refused = async (): Promise<void> => {
+      throw new Error("refused");
+    };
+    const failingForm = (
+      params: Partial<Flux.CreateFormParams<Params, typeof formSchema>> = {},
+    ) =>
+      Flux.createForm<Params, typeof formSchema>({
+        initialValues: { key: "", name: "John Doe", age: 25 },
+        schema: formSchema,
+        name: "test",
+        update: refused,
+        ...params,
+      });
+
+    it("should say create for a record that the form never stored", async () => {
+      const useForm = failingForm();
+      const { result } = renderHook(
+        () => ({
+          ...useForm({ query: null }),
+          notifications: Status.useNotifications().statuses,
+        }),
+        { wrapper: Wrapper },
+      );
+      expect(await result.current.saveAsync()).toBe(false);
+      await waitFor(() =>
+        expect(result.current.notifications).toMatchObject([
+          { message: "Failed to create test", description: "refused" },
+        ]),
+      );
+    });
+
+    it("should say update for a stored record", async () => {
+      const useForm = failingForm({
+        retrieve: async () => ({ key: "123", name: "Apple Cat", age: 30 }),
+      });
+      const { result } = await renderHookSuspended(
+        () => ({
+          ...useForm({ query: { key: "123" } }),
+          notifications: Status.useNotifications().statuses,
+        }),
+        { wrapper: Wrapper },
+      );
+      expect(await result.current.saveAsync()).toBe(false);
+      await waitFor(() =>
+        expect(result.current.notifications).toMatchObject([
+          { message: "Failed to update test" },
+        ]),
+      );
+    });
+
+    it("should name the record in the status", async () => {
+      const useForm = failingForm({ statusName: ({ name }) => name });
+      const { result } = renderHook(
+        () => ({
+          ...useForm({ query: null }),
+          notifications: Status.useNotifications().statuses,
+        }),
+        { wrapper: Wrapper },
+      );
+      expect(await result.current.saveAsync()).toBe(false);
+      await waitFor(() =>
+        expect(result.current.notifications).toMatchObject([
+          { name: "John Doe", message: "Failed to create test" },
+        ]),
+      );
+    });
+
+    it("should say create for a new record after a save that reset the form for another", async () => {
+      let refuse = false;
+      const useForm = failingForm({
+        isNew: ({ key }) => key === "",
+        update: async ({ set }) => {
+          if (refuse) await refused();
+          set(path.key, "123");
+        },
+      });
+      // As "Create more" does.
+      const afterSave: Flux.UseFormParams<Params, typeof formSchema>["afterSave"] = ({
+        reset,
+      }) => reset({ key: "", name: "Jane Doe", age: 25 });
+      const { result } = renderHook(
+        () => ({
+          ...useForm({ query: null, afterSave }),
+          notifications: Status.useNotifications().statuses,
+        }),
+        { wrapper: Wrapper },
+      );
+      expect(await result.current.saveAsync()).toBe(true);
+      refuse = true;
+      expect(await result.current.saveAsync()).toBe(false);
+      await waitFor(() =>
+        expect(result.current.notifications).toMatchObject([
+          { message: "Failed to create test" },
+        ]),
+      );
     });
   });
 
