@@ -46,10 +46,16 @@ func newIndexes() indexes {
 			Targets: func(e *Invite) []user.Key {
 				return []user.Key{e.User}
 			},
-			Retarget: func(e *Invite, to map[user.Key]user.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Invite,
+				to map[user.Key]user.Key,
+			) error {
 				if t, ok := to[e.User]; ok {
 					e.User = t
 				}
+				return nil
 			},
 		}),
 	}
