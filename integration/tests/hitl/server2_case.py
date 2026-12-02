@@ -13,16 +13,17 @@ real-time kernel and an Arduino Mega on USB."""
 import pathlib
 
 from framework import resources
-from tests.hitl.linux_case import LinuxCase
+from tests.hitl.linux_driver import LinuxDriver
+from tests.hitl.remote_driver import RemoteDriverCase
 
 
-class Server2Case(LinuxCase):
-    """Runs the Linux Driver on server-2 for the length of a test. Server-2 dials the
-    Core over the office network."""
+class Server2(LinuxDriver):
+    """The Linux Driver on server-2. Server-2 dials the Core over the office network."""
 
     host = "synnax@10.1.10.210"
     ssh_key = pathlib.Path("C:/hitl/keys/server2")
     rack_name = "synnax-server-2"
+    resource = resources.SERVER_2
     # Serial ships dark, so a Driver runs it only when a flag names it.
     start_args = "--enable-integrations arc,serial"
 
@@ -35,6 +36,8 @@ class Server2Case(LinuxCase):
             "sudo -n chmod 0660 /dev/cpu_dma_latency"
         )
 
-    @classmethod
-    def resources(cls) -> frozenset[str]:
-        return super().resources() | {resources.SERVER_2}
+
+class Server2Case(RemoteDriverCase[Server2]):
+    """Runs the Driver of server-2 for the length of a test."""
+
+    machine = Server2
