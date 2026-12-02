@@ -290,17 +290,12 @@ var _ = Describe("Torn index", func() {
 			plain:   400,
 			gone:    -1,
 			crashes: crashesOf(0.5),
-			// The data of the domain is durable before its commit, so the images test
-			// only the persist of the index.
+			// The commit replaces the index, so the images also cover the data of the
+			// new domain, which the replace makes durable before its rename.
 			change: func(ctx SpecContext, db *domain.DB, arm func()) {
-				w := MustSucceed(
-					db.OpenWriter(ctx, domain.WriterConfig{End: backfill.End}),
-				)
-				Expect(w.SetStart(backfill.Start)).To(Succeed())
-				MustSucceed(w.Write(backfillData))
 				arm()
-				Expect(w.Commit(ctx, backfill.End, nil)).To(Succeed())
-				Expect(w.Close()).To(Succeed())
+				Expect(testutil.WriteDomain(ctx, db, backfill, backfillData)).
+					To(Succeed())
 			},
 			may: []readDomain{{tr: backfill, data: string(backfillData)}},
 		}),
