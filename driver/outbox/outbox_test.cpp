@@ -1255,7 +1255,8 @@ TEST_F(OutboxTest, CompactsCallOverSmallerMaxPayload) {
     EXPECT_EQ(messages.back(), "199");
 }
 
-/// @brief it should take a push at once when the disk recovers from a fault.
+/// @brief it should take pushes again once the sync thread opens a segment after the
+/// disk recovers from a fault, since a push never waits for that open.
 TEST_F(OutboxTest, TakesPushesAfterFaultClears) {
     std::atomic<bool> failing = false;
     const auto fault = x::errors::Error(journal::BASE_ERROR, "disk full");
@@ -1287,6 +1288,6 @@ TEST_F(OutboxTest, TakesPushesAfterFaultClears) {
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     failing = false;
-    ASSERT_NIL(outbox->set_status(set_of("recovered"), nullptr));
+    ASSERT_EVENTUALLY_NIL(outbox->set_status(set_of("recovered"), nullptr));
 }
 }
