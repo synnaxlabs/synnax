@@ -20,4 +20,5 @@ const std::string ANALOG_WRITE_TASK_TYPE = "ni_analog_write";
 const std::string COUNTER_READ_TASK_TYPE = "ni_counter_read";
 const std::string DIGITAL_READ_TASK_TYPE = "ni_digital_read";
 const std::string DIGITAL_WRITE_TASK_TYPE = "ni_digital_write";
+const std::string SCAN_LOG_PREFIX = "[" + INTEGRATION_NAME + ".scan_task] ";
 }

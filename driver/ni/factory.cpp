@@ -15,7 +15,9 @@
 #include "driver/ni/hardware/hardware.h"
 #include "driver/ni/ni.h"
 #include "driver/ni/read_task.h"
+#include "driver/ni/resources.h"
 #include "driver/ni/scan_task.h"
+#include "driver/ni/store.h"
 #include "driver/ni/syscfg/prod.h"
 #include "driver/ni/write_task.h"
 
@@ -114,7 +116,17 @@ std::pair<common::ConfigureResult, x::errors::Error> Factory::configure_scan(
     common::ConfigureResult res;
     if (parser.error()) return {std::move(res), parser.error()};
     res.task = std::make_unique<common::ScanTask>(
-        std::make_unique<Scanner>(this->syscfg, this->dmx, cfg, task),
+        std::make_unique<Scanner>(
+            this->syscfg,
+            this->dmx,
+            cfg,
+            task,
+            std::make_unique<Resources>(
+                std::make_unique<ChassisStore>(ctx->client),
+                std::make_unique<DeviceStore>(ctx->client),
+                task.rack
+            )
+        ),
         ctx,
         task,
         x::breaker::default_config(task.name),

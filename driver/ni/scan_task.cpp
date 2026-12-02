@@ -19,7 +19,6 @@
 #endif
 #include <sstream>
 #include <string>
-#include <unordered_map>
 
 #include "absl/log/log.h"
 
@@ -34,9 +33,14 @@ Scanner::Scanner(
     std::shared_ptr<x::lib::Lazy<syscfg::SugaredAPI>> lib,
     std::shared_ptr<x::lib::Lazy<daqmx::SugaredAPI>> dmx,
     ScanTaskConfig cfg,
-    synnax::task::Task task
+    synnax::task::Task task,
+    std::unique_ptr<Resources> resources
 ):
-    cfg(cfg), task(std::move(task)), lib(std::move(lib)), dmx(std::move(dmx)) {}
+    cfg(cfg),
+    task(std::move(task)),
+    lib(std::move(lib)),
+    dmx(std::move(dmx)),
+    resources(std::move(resources)) {}
 
 const auto SKIP_DEVICE_ERR = x::errors::Error("ni.skip_device", "");
 const std::size_t NO_DEVICES_LOG_MULTIPLIER = 12;
@@ -47,9 +51,7 @@ std::pair<Device, x::errors::Error>
 Scanner::parse_device(NISysCfgResourceHandle resource) {
     char property_value_buf[1024];
     Device dev;
-    dev.make = MAKE;
     dev.rack = this->task.rack;
-    dev.configured = false;
     NISysCfgBool is_simulated = NISysCfgBoolFalse;
     if (const auto err = this->syscfg->GetResourceProperty(
             resource,
@@ -103,11 +105,10 @@ Scanner::parse_device(NISysCfgResourceHandle resource) {
             property_value_buf
         )) {
         LOG(WARNING) << SCAN_LOG_PREFIX
-                     << "device missing user alias, using empty location: "
-                     << err.message();
+                     << "device missing user alias, skipping: " << err.message();
         return {Device(), SKIP_DEVICE_ERR};
     }
-    dev.location = property_value_buf;
+    dev.alias = property_value_buf;
 
     if (const auto err = this->syscfg->GetResourceIndexedProperty(
             resource,
@@ -122,15 +123,6 @@ Scanner::parse_device(NISysCfgResourceHandle resource) {
     VLOG(1) << SCAN_LOG_PREFIX << "resource name: " << property_value_buf;
     dev.resource_name = trim_resource_name(property_value_buf);
     if (is_simulated) dev.key = dev.resource_name;
-
-    dev.status = synnax::device::Status{
-        .name = dev.name,
-        .variant = synnax::status::VARIANT_SUCCESS,
-        .message = "Device present",
-        .time = x::telem::TimeStamp::now(),
-        .details = synnax::device::StatusDetails{.rack = dev.rack, .connected = true},
-        .owner = synnax::device::resource_id(dev.key),
-    };
 
     // Chassis/link properties (non-fatal; missing = empty/false).
     NISysCfgBool is_chassis_val = NISysCfgBoolFalse;
@@ -171,106 +163,61 @@ Scanner::parse_device(NISysCfgResourceHandle resource) {
     return {dev, err};
 }
 
-std::pair<std::vector<synnax::device::Device>, x::errors::Error>
-Scanner::scan(const common::ScannerContext &ctx) {
+std::pair<std::vector<Device>, x::errors::Error>
+Scanner::find(const common::ScannerContext &ctx) {
     if (this->filter == nullptr) {
         if (const auto err = this->open()) {
             this->close();
             return {{}, err};
         }
     }
-    NISysCfgEnumResourceHandle resources = nullptr;
-    NISysCfgResourceHandle curr_resource = nullptr;
-
-    auto err = this->syscfg->FindHardware(
-        this->session,
-        NISysCfgFilterModeAll,
-        this->filter,
-        nullptr,
-        &resources
-    );
-    if (err) {
-        if (err.matches(errors::END_OF_ENUM)) {
-            if (ctx.count % NO_DEVICES_LOG_MULTIPLIER == 0)
-                LOG(INFO) << SCAN_LOG_PREFIX << "no devices found.";
-            return {{}, x::errors::NIL};
-        }
-        return {{}, err};
+    NISysCfgEnumResourceHandle handles = nullptr;
+    if (const auto err = this->syscfg->FindHardware(
+            this->session,
+            NISysCfgFilterModeAll,
+            this->filter,
+            nullptr,
+            &handles
+        )) {
+        // No hardware is a valid result: the stored hardware is then disconnected.
+        if (!err.matches(errors::END_OF_ENUM)) return {{}, err};
+        if (ctx.count % NO_DEVICES_LOG_MULTIPLIER == 0)
+            LOG(INFO) << SCAN_LOG_PREFIX << "no devices found.";
+        return {{}, x::errors::NIL};
     }
-
-    // Stage 1: Parse NISysCfg resources into ni::Device objects.
-    std::vector<ni::Device> ni_devices;
+    std::vector<Device> found;
+    NISysCfgResourceHandle handle = nullptr;
     while (true) {
-        if (const auto next_err = this->syscfg->NextResource(
-                this->session,
-                resources,
-                &curr_resource
-            )) {
-            if (next_err.matches(errors::END_OF_ENUM)) break;
-            this->syscfg->CloseHandle(resources);
-            return {{}, next_err};
+        if (const auto err = this->syscfg
+                                 ->NextResource(this->session, handles, &handle)) {
+            if (err.matches(errors::END_OF_ENUM)) break;
+            this->syscfg->CloseHandle(handles);
+            return {{}, err};
         }
-        auto [dev, parse_err] = this->parse_device(curr_resource);
-        this->syscfg->CloseHandle(curr_resource);
+        auto [dev, parse_err] = this->parse_device(handle);
+        this->syscfg->CloseHandle(handle);
         if (parse_err) continue;
-        ni_devices.push_back(std::move(dev));
+        found.push_back(std::move(dev));
     }
-    auto close_err = this->syscfg->CloseHandle(resources);
-
-    // Stage 2: Resolve parent links (O(N) total, O(1) per device).
-    // Build map: provides_link_name -> device key (chassis only).
-    std::unordered_map<std::string, std::string> link_to_chassis;
-    for (const auto &dev: ni_devices)
-        if (dev.is_chassis && !dev.provides_link_name.empty())
-            link_to_chassis[dev.provides_link_name] = dev.key;
-    // For each module, resolve its parent chassis key.
-    std::unordered_map<std::string, std::string> parent_keys;
-    for (const auto &dev: ni_devices) {
-        if (dev.is_chassis || dev.connects_to_link_name.empty()) continue;
-        if (auto it = link_to_chassis.find(dev.connects_to_link_name);
-            it != link_to_chassis.end())
-            parent_keys[dev.key] = it->second;
-        else
-            VLOG(1) << SCAN_LOG_PREFIX << "module " << dev.key << " connects to link '"
-                    << dev.connects_to_link_name << "' but no chassis provides it";
-    }
-
-    // Stage 3: Sort chassis before modules for creation ordering, then convert.
-    std::ranges::stable_sort(ni_devices, [](const ni::Device &a, const ni::Device &b) {
-        return a.is_chassis > b.is_chassis;
-    });
-
-    std::vector<synnax::device::Device> devices;
-    devices.reserve(ni_devices.size());
-    for (auto &dev: ni_devices) {
-        this->read_hardware(dev, ctx);
-        auto sy_dev = dev.to_synnax();
-        if (auto it = parent_keys.find(dev.key); it != parent_keys.end())
-            sy_dev.parent = it->second;
-        devices.push_back(std::move(sy_dev));
-    }
-    return {devices, close_err};
+    return {std::move(found), this->syscfg->CloseHandle(handles)};
 }
 
-namespace {
-/// @brief false when the stored hardware is absent, does not parse, or is incomplete.
-bool has_complete_hardware(const x::json::json::object_t &properties) {
-    const auto it = properties.find(HARDWARE_KEY);
-    if (it == properties.end()) return false;
-    x::json::Parser parser(it->second);
-    const auto hardware = ::synnax::ni::device::Hardware::parse(parser);
-    return parser.ok() && is_complete(hardware);
-}
+std::pair<std::vector<synnax::device::Device>, x::errors::Error>
+Scanner::scan(const common::ScannerContext &ctx) {
+    auto [found, err] = this->find(ctx);
+    if (err) return {{}, err};
+    for (auto &dev: found)
+        if (!dev.is_chassis) this->read_hardware(dev);
+    return {{}, this->resources->sync(found)};
 }
 
-void Scanner::read_hardware(ni::Device &dev, const common::ScannerContext &ctx) {
-    if (ctx.devices != nullptr)
-        if (const auto it = ctx.devices->find(dev.key);
-            it != ctx.devices->end() && has_complete_hardware(it->second.properties))
-            return;
+void Scanner::read_hardware(Device &dev) {
+    if (const auto stored = this->resources->stored_hardware(dev);
+        stored.has_value() && is_complete(*stored))
+        return;
     auto [dmx, err] = this->dmx->get();
     if (!err) {
-        auto [hardware, probe_err] = probe(*dmx, dev.location);
+        auto [hardware, probe_err] = probe(*dmx, dev.alias);
         err = probe_err;
         if (!err) {
             const bool complete = is_complete(hardware);
@@ -284,9 +231,9 @@ void Scanner::read_hardware(ni::Device &dev, const common::ScannerContext &ctx) 
     std::ostringstream msg;
     msg << SCAN_LOG_PREFIX << "failed to read the ";
     if (err)
-        msg << "hardware of " << dev.location << ": " << err;
+        msg << "hardware of " << dev.alias << ": " << err;
     else
-        msg << "default terminal configuration of some ports of " << dev.location
+        msg << "default terminal configuration of some ports of " << dev.alias
             << ". The next scan reads it again";
     if (this->unread_keys.insert(dev.key).second)
         LOG(WARNING) << msg.str();
