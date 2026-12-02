@@ -400,7 +400,12 @@ Scanner::resolve(const srv::Server &server, connection::Pool::Connection &conn) 
             park(from, "the server lists no namespace with its index");
             continue;
         }
-        const auto action = srv::resolve({.key = key, .from = from, .node = to});
+        const auto action = srv::resolve({
+            .key = key,
+            .from = from,
+            .node = to,
+            .endpoint = server.connection.endpoint,
+        });
         if (const auto err = this->ctx->client->opcua.servers
                                  .dispatch(server.key, {action})
                                  .second)
