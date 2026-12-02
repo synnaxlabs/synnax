@@ -56,7 +56,8 @@ var _ = Describe("Service", Ordered, func() {
 		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)
 		groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB: db,
+			DB:        db,
+			NameRules: NameRules(),
 			// channels opens after groups, so the hook reads it when it runs.
 			DeleteMembers: map[resource.Type]group.DeleteMembers{
 				resource.TypeChannel: func(
