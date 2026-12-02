@@ -162,12 +162,7 @@ var _ = Describe("Open", func() {
 							f := MustSucceed(bad.Open("meta.json", os.O_CREATE))
 							Expect(f.Close()).To(Succeed())
 						}
-						errs := make(chan error, 2)
-						db = openDBOnFS(
-							ctx,
-							s,
-							cesium.WithErrorHandler(func(err error) { errs <- err }),
-						)
+						db, errs := openReporting(ctx, s)
 						MustSucceed(db.RetrieveChannel(ctx, key))
 						Expect(db.RetrieveChannel(ctx, 999999)).Error().
 							To(MatchError(cesium.ErrChannelNotFound))
@@ -701,6 +696,8 @@ type badFile struct {
 }
 
 func (f badFile) Read(p []byte) (int, error) { return f.r.Read(p) }
+
+func (f badFile) ReadAt(p []byte, off int64) (int, error) { return f.r.ReadAt(p, off) }
 
 // createIndexed creates an index channel and a data channel on it in a DB on s, then
 // closes the DB.
