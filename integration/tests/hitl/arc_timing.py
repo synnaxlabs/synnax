@@ -192,7 +192,9 @@ class Server2ArcTimerLoaded(_OnServer2, _TimerSpacing):
         # stress-ng stops on its own, so a run that dies leaves no load behind.
         self.ssh(
             "setsid nohup stress-ng --cpu 0 --vm 2 --vm-bytes 1G --hdd 1 "
-            f"--timeout {seconds}s > /dev/null 2>&1 < /dev/null &"
+            f"--timeout {seconds}s > /dev/null 2>&1 < /dev/null & sleep 1; "
+            "pgrep -x stress-ng > /dev/null || "
+            "{ echo 'stress-ng did not start'; exit 1; }"
         )
         try:
             yield
