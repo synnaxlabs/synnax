@@ -465,6 +465,8 @@ func collectLocals(scope *symbol.Symbol) []wasm.ValueType {
 		case symbol.KindChannel, symbol.KindFunction, symbol.KindInput,
 			symbol.KindSequence, symbol.KindStage, symbol.KindConstant,
 			symbol.KindModule, symbol.KindModuleAlias, symbol.KindAmbient:
+		default:
+			panic("unknown symbol kind " + child.Kind.String())
 		}
 	}
 	return locals
