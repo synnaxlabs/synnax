@@ -79,8 +79,10 @@ func migrateBinaryField(old v0.BinaryField, _ int) BinaryField {
 		payload.KindJSON,
 		payload.KindUUID,
 		payload.KindBytes:
+		fallthrough
+	default:
+		return BinaryField{Variant: UnsignedBinaryField{BinaryBaseField: base}}
 	}
-	return BinaryField{Variant: UnsignedBinaryField{BinaryBaseField: base}}
 }
 
 var numberKinds = set.New(payload.KindFloat, payload.KindInteger, payload.KindUnsigned)

@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"text/scanner"
+
+	"github.com/synnaxlabs/x/errors"
 )
 
 // Def is one definition in a DBC file.
@@ -418,6 +420,8 @@ func (d *CommentDef) parseFrom(p *parser) {
 	case ObjectTypeEnvironmentVariable:
 		d.EnvironmentVariableName = p.identifier()
 	case ObjectTypeUnspecified:
+	default:
+		panic(errors.Newf("dbc: invalid object type %s", d.ObjectType))
 	}
 	d.Comment = p.string()
 	p.token(';')
@@ -461,6 +465,8 @@ func (d *AttributeDef) parseFrom(p *parser) {
 			d.EnumValues = append(d.EnumValues, p.string())
 		}
 	case AttributeValueTypeString:
+	default:
+		panic(errors.Newf("dbc: invalid attribute value type %s", d.Type))
 	}
 	p.token(';')
 }
@@ -518,6 +524,8 @@ func (d *AttributeValueForObjectDef) parseFrom(p *parser) {
 	case ObjectTypeEnvironmentVariable:
 		d.EnvironmentVariableName = p.identifier()
 	case ObjectTypeUnspecified:
+	default:
+		panic(errors.Newf("dbc: invalid object type %s", d.ObjectType))
 	}
 	d.AttributeValue = p.attributeValue(d.AttributeName)
 	p.token(';')
@@ -540,6 +548,8 @@ func (p *parser) attributeValue(name Identifier) AttributeValue {
 		v.StringValue = p.string()
 	case AttributeValueTypeEnum:
 		v.StringValue = p.enumValue(def.EnumValues)
+	default:
+		panic(errors.Newf("dbc: invalid attribute value type %s", def.Type))
 	}
 	return v
 }
