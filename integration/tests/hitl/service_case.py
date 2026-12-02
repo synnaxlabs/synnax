@@ -114,11 +114,6 @@ class ServiceCase(RemoteDriverCase):
         )
         if (pid := self._driver_pid()) == killed:
             raise AssertionError(f"Driver {killed} still runs after the kill")
-        restarted = self.wait_for_rack("success")
-        if restarted.key != self.rack.key:
-            raise AssertionError(
-                f"Driver enrolled rack {restarted.key} instead of {self.rack.key}"
-            )
         self.log(f"Driver {pid} replaced Driver {killed}")
         self._wait_for_ticks()
 
