@@ -358,20 +358,39 @@ func (w *idxWriter) indexHoldsHighWater(ctx context.Context) (bool, error) {
 
 // commitPendingData commits the data channels that a skipped index held back. It never
 // commits the index: the holder that committed it may have moved its commit end past
-// this writer's.
+// this writer's. It leaves a data channel whose shared domain another holder committed
+// at or past the held data, since that commit stored it.
 func (w *idxWriter) commitPendingData(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
 ) (telem.TimeStamp, bool, error) {
 	end := w.idx.highWaterMark + 1
 	defer w.group.Publish()
-	skipped, err := w.commitData(ctx, end, skip)
-	if err != nil {
-		return 0, false, err
+	var skipped, committed bool
+	for key, chW := range w.internal {
+		if key == w.idx.ch.Key {
+			continue
+		}
+		stored, err := chW.CommitEnd()
+		if err != nil {
+			return 0, false, err
+		}
+		if stored >= end {
+			continue
+		}
+		keySkipped, err := chW.CommitWithEndUnless(ctx, end, &w.group, skip)
+		if err != nil {
+			return 0, false, err
+		}
+		skipped = skipped || keySkipped
+		committed = committed || !keySkipped
 	}
 	w.dataPending = false
 	if skipped {
 		return 0, true, nil
+	}
+	if !committed {
+		return w.lastCommitEnd, false, nil
 	}
 	w.lastCommitEnd = end
 	return end, false, nil

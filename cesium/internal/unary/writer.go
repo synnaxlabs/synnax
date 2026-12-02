@@ -441,6 +441,17 @@ func (w *Writer) Commit(ctx context.Context) (telem.TimeStamp, error) {
 	return ts, nil
 }
 
+// CommitEnd returns the end of the last commit to the domain that the writer shares
+// with the other holders of its claim.
+func (w *Writer) CommitEnd() (telem.TimeStamp, error) {
+	var end telem.TimeStamp
+	err := w.claim.Use(func(dw *sharedWriter) error {
+		end = dw.CommitEnd()
+		return nil
+	})
+	return end, w.wrapError(err)
+}
+
 // CommitWithEndUnless commits the written series with end as the end of the domain,
 // unless skip returns true for the channel. When g is not nil, readers see the commit
 // only once g publishes. It calls a non-nil skip first with no lock and skips at once
