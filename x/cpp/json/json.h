@@ -852,6 +852,10 @@ void check_items(
 /// @brief binds the error that error_of returns for each item of the map items at
 /// path.key. It skips the map when any of its keys or values failed to parse, since
 /// parse binds those errors at the raw JSON key.
+/// @param parser the parser to bind the errors to.
+/// @param path the path of the map.
+/// @param items the map to check.
+/// @param error_of returns the error message of an item, or nullptr if it is valid.
 template<typename K, typename V, typename ErrorOf>
 void check_items(
     const Parser &parser,

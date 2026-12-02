@@ -216,7 +216,20 @@ var _ = Describe("C++ JSON Plugin", func() {
 		})
 
 		It("Should check the alias rules on each item of a collection", func() {
+			loader.Add("schemas/telem", `
+				@cpp output "x/cpp/telem"
+
+				TimeSpan int64 {
+					@cpp hand
+				}
+
+				Rate float64 {
+					@cpp hand
+				}
+			`)
 			source := `
+				import "schemas/telem"
+
 				@cpp output "x/cpp/thing"
 
 				Port = int32 { @validate min 1 }
@@ -228,7 +241,19 @@ var _ = Describe("C++ JSON Plugin", func() {
 					@validate min_length 3
 				}
 
+				Name = string { @validate required }
+				Period = telem.TimeSpan { @validate multiple_of 1ms }
+				Speed = telem.Rate { @validate max 1000 }
+				Gain = float64 {
+					@validate max 10
+					@validate finite
+				}
+
 				Thing struct {
+					names Name[]
+					periods Period[]
+					speeds Speed[]
+					gains Gain[]
 					ports Port[]
 					pair Port[2]
 					named map<string, Port>
@@ -277,6 +302,27 @@ var _ = Describe("C++ JSON Plugin", func() {
 				call("words", "result.words") +
 					`if (x::json::code_points(item) < 3) ` +
 					`return "must be at least 3 characters long"; return nullptr; });`,
+			))
+			Expect(content).To(ContainSubstring(
+				call("names", "result.names") +
+					`if (item.empty()) return "This field is required"; ` +
+					`return nullptr; });`,
+			))
+			Expect(content).To(ContainSubstring(
+				call("periods", "result.periods") +
+					`if (item.nanoseconds() % 1000000 != 0) ` +
+					`return "must be a multiple of 1ms"; return nullptr; });`,
+			))
+			Expect(content).To(ContainSubstring(
+				call("speeds", "result.speeds") +
+					`if (item.hz() > 1000) ` +
+					`return "must be less than or equal to 1000"; return nullptr; });`,
+			))
+			Expect(content).To(ContainSubstring(
+				call("gains", "result.gains") +
+					`if (item > 10) return "must be less than or equal to 10"; ` +
+					`if (!std::isfinite(item)) return "must be finite"; ` +
+					`return nullptr; });`,
 			))
 		})
 
