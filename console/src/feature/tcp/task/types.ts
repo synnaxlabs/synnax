@@ -10,14 +10,9 @@
 import { tcp } from "@synnaxlabs/client";
 
 import { Bus } from "@/platform/bus";
-import { Task } from "@/platform/task";
 
 export const PREFIX = "tcp";
 
 export const READ_TYPE = `${PREFIX}_read`;
 
 export const READ_SCHEMAS = Bus.createReadSchemas(READ_TYPE, tcp.readConfigZ);
-
-export type ReadSchemas = typeof READ_SCHEMAS;
-
-export const deployReadConfigZ = tcp.readConfigZ.extend({ device: Task.deviceKeyZ });

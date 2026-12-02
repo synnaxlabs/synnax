@@ -63,28 +63,28 @@ export interface CreateReadParams<
   P extends z.ZodType<Properties>,
   Make extends z.ZodType<string>,
   Model extends z.ZodType<string>,
-  Config extends z.ZodType<ReadConfig>,
+  Config extends ReadConfigZ,
 > {
   device: ReadDevice<P, Make, Model>;
   schemas: ReadSchemas<Config>;
-  /** Checks the config from the first deploy on. */
-  deployConfigZ: z.ZodType;
 }
 
+/** The config schema of a read task that a form can edit. */
+export type ReadConfigZ = z.ZodObject & z.ZodType<ReadConfig>;
+
 /**
- * Returns the form of a read task. A deploy gives each field that an enabled entry
- * reads a channel, and stores the channels on the device so the next deploy reuses
- * them.
+ * Returns the form of a read task. A deploy needs a device, gives each field that an
+ * enabled entry reads a channel, and stores the channels on the device so the next
+ * deploy reuses them.
  */
 export const createRead = <
   P extends z.ZodType<Properties>,
   Make extends z.ZodType<string>,
   Model extends z.ZodType<string>,
-  Config extends z.ZodType<ReadConfig>,
+  Config extends ReadConfigZ,
 >({
   device: { SCHEMAS, use, useConnectModal, useNoneSelected, Select },
   schemas,
-  deployConfigZ,
 }: CreateReadParams<P, Make, Model, Config>) => {
   const Form = Device.wrapTaskForm({
     use,
@@ -107,7 +107,7 @@ export const createRead = <
     Properties: Select,
     Form,
     schemas,
-    deployConfigZ,
+    deployConfigZ: schemas.config.extend({ device: Task.deviceKeyZ }),
     type: schemas.type.value,
     onConfigure,
   });

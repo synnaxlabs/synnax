@@ -11,11 +11,9 @@ import { Device } from "@/feature/udp/device";
 import { PREFIX, READ_SCHEMAS } from "@/feature/udp/task/types";
 import { Bus } from "@/platform/bus";
 
-export const { useCreateRead, ReadSelectable, INTEGRATION, COMMANDS } =
-  Bus.createReadTask({
-    prefix: PREFIX,
-    name: "UDP",
-    icon: Device.NETWORK.icon,
-    deviceMake: Device.MAKE,
-    schemas: READ_SCHEMAS,
-  });
+export const { INTEGRATION, COMMANDS, ContextMenuItems } = Bus.createIntegration({
+  prefix: PREFIX,
+  name: "UDP",
+  network: Device.NETWORK,
+  read: READ_SCHEMAS,
+});

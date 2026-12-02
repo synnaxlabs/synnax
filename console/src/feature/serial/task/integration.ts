@@ -11,11 +11,9 @@ import { Device } from "@/feature/serial/device";
 import { PREFIX, READ_SCHEMAS } from "@/feature/serial/task/types";
 import { Bus } from "@/platform/bus";
 
-export const { useCreateRead, ReadSelectable, INTEGRATION, COMMANDS } =
-  Bus.createReadTask({
-    prefix: PREFIX,
-    name: "serial",
-    icon: Device.NETWORK.icon,
-    deviceMake: Device.MAKE,
-    schemas: READ_SCHEMAS,
-  });
+export const { INTEGRATION, COMMANDS, ContextMenuItems } = Bus.createIntegration({
+  prefix: PREFIX,
+  name: "serial",
+  network: Device.NETWORK,
+  read: READ_SCHEMAS,
+});

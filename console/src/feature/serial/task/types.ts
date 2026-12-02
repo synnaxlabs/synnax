@@ -10,14 +10,9 @@
 import { serial } from "@synnaxlabs/client";
 
 import { Bus } from "@/platform/bus";
-import { Task } from "@/platform/task";
 
 export const PREFIX = "serial";
 
 export const READ_TYPE = `${PREFIX}_read`;
 
 export const READ_SCHEMAS = Bus.createReadSchemas(READ_TYPE, serial.readConfigZ);
-
-export type ReadSchemas = typeof READ_SCHEMAS;
-
-export const deployReadConfigZ = serial.readConfigZ.extend({ device: Task.deviceKeyZ });

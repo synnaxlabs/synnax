@@ -8,11 +8,16 @@
 // included in the file licenses/APL.txt.
 
 import { Device } from "@/feature/udp/device";
-import { deployReadConfigZ, READ_SCHEMAS } from "@/feature/udp/task/types";
+import { READ_SCHEMAS } from "@/feature/udp/task/types";
 import { Bus } from "@/platform/bus";
 
 export const Read = Bus.createRead({
-  device: Device,
+  device: {
+    SCHEMAS: Device.SCHEMAS,
+    use: Device.use,
+    useConnectModal: Device.useConnectModal,
+    useNoneSelected: Device.useNoneSelected,
+    Select: Device.Select,
+  },
   schemas: READ_SCHEMAS,
-  deployConfigZ: deployReadConfigZ,
 });

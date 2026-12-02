@@ -11,7 +11,7 @@ import { READ_TYPE } from "@/feature/serial/task/types";
 import { Panel } from "@/platform/panel";
 import type { Task } from "@/platform/task";
 
-export * from "@/feature/serial/task/integration";
+export { COMMANDS, INTEGRATION } from "@/feature/serial/task/integration";
 export * from "@/feature/serial/task/types";
 
 export const FORMS: Task.Forms = {
