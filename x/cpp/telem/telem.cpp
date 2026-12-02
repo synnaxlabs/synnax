@@ -76,8 +76,8 @@ constexpr auto UNITS = std::to_array<Unit>({
     {"millisecond", details::MILLISECOND},
     {"milliseconds", details::MILLISECOND},
     // The Greek mu is the SI prefix; the micro sign is its compatibility form.
-    {"μs", details::MICROSECOND},
-    {"µs", details::MICROSECOND},
+    {"\xCE\xBCs", details::MICROSECOND},
+    {"\xC2\xB5s", details::MICROSECOND},
     {"us", details::MICROSECOND},
     {"usec", details::MICROSECOND},
     {"usecs", details::MICROSECOND},
@@ -138,11 +138,13 @@ constexpr std::string_view MEGASECOND_SYMBOL = "Ms";
 // Digits past this count change a span by less than a nanosecond.
 constexpr std::size_t MAX_FRACTION_DIGITS = 18;
 
-// The spaces that the TypeScript \s matches past ASCII.
+// The UTF-8 bytes of the spaces that the TypeScript \s matches past ASCII. Hex escapes
+// keep the bytes under MSVC, which encodes a \u escape in the code page.
 constexpr auto UNICODE_SPACES = std::to_array<std::string_view>({
-    "\u00a0", "\u1680", "\u2000", "\u2001", "\u2002", "\u2003", "\u2004",
-    "\u2005", "\u2006", "\u2007", "\u2008", "\u2009", "\u200a", "\u2028",
-    "\u2029", "\u202f", "\u205f", "\u3000", "\ufeff",
+    "\xC2\xA0",     "\xE1\x9A\x80", "\xE2\x80\x80", "\xE2\x80\x81", "\xE2\x80\x82",
+    "\xE2\x80\x83", "\xE2\x80\x84", "\xE2\x80\x85", "\xE2\x80\x86", "\xE2\x80\x87",
+    "\xE2\x80\x88", "\xE2\x80\x89", "\xE2\x80\x8A", "\xE2\x80\xA8", "\xE2\x80\xA9",
+    "\xE2\x80\xAF", "\xE2\x81\x9F", "\xE3\x80\x80", "\xEF\xBB\xBF",
 });
 
 bool is_ascii_space(const char c) {

@@ -517,8 +517,12 @@ TEST(TimeSpanTests, testParseUnitRuns) {
         {"90min", 90 * MINUTE},
         {"500ms", 500 * MILLISECOND},
         {"250us", 250 * MICROSECOND},
-        {"250µs", 250 * MICROSECOND},
-        {"250μs", 250 * MICROSECOND},
+        {"250\xC2\xB5"
+         "s",
+         250 * MICROSECOND},
+        {"250\xCE\xBC"
+         "s",
+         250 * MICROSECOND},
         {"10ns", 10 * NANOSECOND},
         {"2D 3H", 2 * DAY + 3 * HOUR},
         {".5h", 30 * MINUTE},
@@ -537,7 +541,11 @@ TEST(TimeSpanTests, testParseUnitRuns) {
         {"3 microseconds", 3 * MICROSECOND},
         {"4 nanoseconds", 4 * NANOSECOND},
         {"  1h 30m  ", 90 * MINUTE},
-        {"\u00a01\u2009h\u00a030m\u3000", 90 * MINUTE},
+        {"\xC2\xA0"
+         "1\xE2\x80\x89"
+         "h\xC2\xA0"
+         "30m\xE3\x80\x80",
+         90 * MINUTE},
     };
     for (const auto &[text, expected]: cases)
         EXPECT_EQ(ASSERT_NIL_P(TimeSpan::parse(text)), expected) << text;
