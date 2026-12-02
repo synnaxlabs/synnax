@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/versions"
+	v1 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/x/config"
@@ -77,6 +78,7 @@ type Service struct {
 	indexes      indexes
 	state        *actions.State[Key, Action]
 	enumerations *enumeration.Service
+	ins          alamos.Instrumentation
 	closer       xio.MultiCloser
 }
 
@@ -91,6 +93,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		indexes:      newIndexes(),
 		state:        actions.NewState[Key, Action](cfg.DB),
 		enumerations: cfg.Enumeration,
+		ins:          cfg.Instrumentation,
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
@@ -111,7 +114,11 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				Attach(tx, ic.Key, NewCreateAction(CreatePayload{ICD: ic}))
 			return nil
 		},
-		Migrations:      versions.Migrations,
+		Migrations: versions.NewMigrations(versions.MigrationsConfig{
+			Intern: func(tx gorp.Tx) v1.Intern {
+				return cfg.Enumeration.NewWriter(tx).NewInterner().Intern
+			},
+		}),
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {
 		return nil, err
