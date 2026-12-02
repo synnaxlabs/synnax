@@ -25,6 +25,7 @@
 #include "x/cpp/telem/telem.h"
 
 #include "driver/codec/framing/framing.h"
+#include "driver/codec/json.h"
 #include "driver/common/common.h"
 #include "driver/icd/writer.h"
 #include "driver/transport/connection.h"
@@ -61,6 +62,7 @@ public:
     /// @param targets the targets to send, in task order.
     /// @param icds the ICDs of targets.
     /// @param channels the channels of the channel bindings of targets.
+    /// @param enumerations the enumerations that the fields of icds link.
     /// @param datagram true when each transport write sends one datagram. A datagram
     /// with no framing holds one message.
     /// @param now is the steady clock that schedules the targets with a period.
@@ -70,6 +72,7 @@ public:
         const std::vector<synnax::icd::WriteTarget> &targets,
         const std::vector<synnax::icd::ICD> &icds,
         const std::map<synnax::channel::Key, synnax::channel::Channel> &channels,
+        const codec::Enumerations &enumerations,
         bool datagram,
         transport::Clock now = std::chrono::steady_clock::now
     );

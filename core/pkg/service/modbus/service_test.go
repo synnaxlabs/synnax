@@ -313,13 +313,13 @@ var _ = Describe("Service", func() {
 		DescribeTable(
 			"Should make a v1 false follow the device and keep a v1 true",
 			func(ctx SpecContext, store func() config.Store) {
-				ch := channel(MustSucceed(store().Normalize(ctx, db,
+				ch := channel(MustSucceed(MustSucceed(store().Decode(ctx,
 					v1.Version,
 					msgpack.EncodedJSON{"channels": []any{register(map[string]any{
 						"bytes_swapped": false,
 						"words_swapped": true,
 					})}},
-				)))
+				)).Normalize(ctx, db)))
 				Expect(ch).ToNot(HaveKey("bytes_swapped"))
 				Expect(ch).To(HaveKeyWithValue("words_swapped", true))
 			},
@@ -331,14 +331,14 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			ch := channel(
-				MustSucceed(svc.Read.Normalize(ctx, db, 0, msgpack.EncodedJSON{
+				MustSucceed(MustSucceed(svc.Read.Decode(ctx, 0, msgpack.EncodedJSON{
 					"channels": []any{map[string]any{
 						"type":       "holding_register_input",
 						"key":        "chan-1",
 						"swap_bytes": false,
 						"swap_words": true,
 					}},
-				})),
+				})).Normalize(ctx, db)),
 			)
 			Expect(ch).To(HaveKeyWithValue("type", "holding_register"))
 			Expect(ch).ToNot(HaveKey("bytes_swapped"))
@@ -415,7 +415,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			ch := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 1))[0]
-			out := MustSucceed(svc.Read.Normalize(ctx, db, svc.Read.Version(),
+			out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, svc.Read.Version(),
 				msgpack.EncodedJSON{
 					"device": "missing",
 					"channels": []any{
@@ -423,7 +423,7 @@ var _ = Describe("Service", func() {
 						map[string]any{"type": "coil", "key": "b", "channel": 4244},
 					},
 				},
-			))
+			)).Normalize(ctx, db))
 			Expect(out).To(HaveKeyWithValue("device", ""))
 			Expect(out["channels"]).To(HaveExactElements(
 				SatisfyAll(

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package msgpack encodes and decodes values as MessagePack. A struct field without a
+// msgpack tag takes its name from its json tag.
 package msgpack
 
 import (

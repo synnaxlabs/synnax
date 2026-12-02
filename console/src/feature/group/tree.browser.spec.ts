@@ -266,6 +266,57 @@ describe("group tree item", () => {
     expect((await client.channels.retrieve(ch.key)).group).toBeUndefined();
   });
 
+  it("should ungroup a group that holds a channel with the name of the group", async () => {
+    const parent = await createGroup();
+    const child = await createGroup(parent.key);
+    const ch = await client.channels.create({
+      name: child.name,
+      dataType: DataType.FLOAT32,
+      virtual: true,
+      group: child.key,
+    });
+    assertDefined(Item.ContextMenu);
+    await renderTreeContextMenu(Item.ContextMenu, {
+      client,
+      resources: [groupResource(parent), groupResource(child)],
+      selected: [group.resourceID(child.key)],
+      parentID: group.resourceID(parent.key),
+    });
+    fireEvent.click(await screen.findByText("Ungroup"));
+    await waitFor(async () =>
+      expect((await client.channels.retrieve(ch.key)).group).toBe(parent.key),
+    );
+    expect(await retrieveChildGroupKeys(client, group.resourceID(parent.key))).toEqual(
+      [],
+    );
+  });
+
+  it("should ungroup two groups when one holds a channel with the name of the other", async () => {
+    const parent = await createGroup();
+    const holder = await createGroup(parent.key);
+    const other = await createGroup(parent.key);
+    const ch = await client.channels.create({
+      name: other.name,
+      dataType: DataType.FLOAT32,
+      virtual: true,
+      group: holder.key,
+    });
+    assertDefined(Item.ContextMenu);
+    await renderTreeContextMenu(Item.ContextMenu, {
+      client,
+      resources: [groupResource(parent), groupResource(holder), groupResource(other)],
+      selected: [group.resourceID(holder.key), group.resourceID(other.key)],
+      parentID: group.resourceID(parent.key),
+    });
+    fireEvent.click(await screen.findByText("Ungroup"));
+    await waitFor(async () =>
+      expect((await client.channels.retrieve(ch.key)).group).toBe(parent.key),
+    );
+    expect(await retrieveChildGroupKeys(client, group.resourceID(parent.key))).toEqual(
+      [],
+    );
+  });
+
   it("should label ungroup as delete for an open, childless nested group", async () => {
     const parent = await createGroup();
     const child = await createGroup(parent.key);

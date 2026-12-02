@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package lineplot stores the line plots that the Console displays, and lets clients
+// create, retrieve, and change them in the Core.
 package lineplot
 
 import (

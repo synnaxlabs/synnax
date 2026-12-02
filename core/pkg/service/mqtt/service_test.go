@@ -159,11 +159,23 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext, store func(*mqtt.Service) config.Store) {
 				s := store(svc)
 				Expect(s.Version()).To(BeEquivalentTo(3))
-				MustSucceed(s.Normalize(ctx, db, 1, msgpack.EncodedJSON{}))
-				MustSucceed(s.Normalize(ctx, db, 2, msgpack.EncodedJSON{}))
-				MustSucceed(s.Normalize(ctx, db, 3, msgpack.EncodedJSON{}))
+				MustSucceed(
+					MustSucceed(
+						s.Decode(ctx, 1, msgpack.EncodedJSON{}),
+					).Normalize(ctx, db),
+				)
+				MustSucceed(
+					MustSucceed(
+						s.Decode(ctx, 2, msgpack.EncodedJSON{}),
+					).Normalize(ctx, db),
+				)
+				MustSucceed(
+					MustSucceed(
+						s.Decode(ctx, 3, msgpack.EncodedJSON{}),
+					).Normalize(ctx, db),
+				)
 				newer := " version 4 is newer than this Core supports (latest: 3)"
-				Expect(s.Normalize(ctx, db, 4, msgpack.EncodedJSON{})).Error().
+				Expect(s.Decode(ctx, 4, msgpack.EncodedJSON{})).Error().
 					To(MatchError(ContainSubstring(s.Type() + newer)))
 			},
 			Entry("read", func(s *mqtt.Service) config.Store { return s.Read }),
@@ -200,9 +212,13 @@ var _ = Describe("Service", func() {
 					"data_type": "int32",
 				},
 			}}
-			v3 := MustSucceed(svc.Read.Normalize(ctx, db, 3, cfg))
+			v3 := MustSucceed(
+				MustSucceed(svc.Read.Decode(ctx, 3, cfg)).Normalize(ctx, db),
+			)
 			Expect(v3["entries"]).To(HaveLen(2))
-			Expect(svc.Read.Normalize(ctx, db, 2, cfg)).To(Equal(v3))
+			Expect(
+				MustSucceed(svc.Read.Decode(ctx, 2, cfg)).Normalize(ctx, db),
+			).To(Equal(v3))
 		})
 	})
 
@@ -709,7 +725,11 @@ var _ = Describe("Service", func() {
 				func(ctx SpecContext) {
 					idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
 					value := createChannel(ctx, telem.Float32T, idx)
-					data := MustSucceed(svc.Read.Normalize(ctx, db, 1, v1(idx, value)))
+					data := MustSucceed(
+						MustSucceed(
+							svc.Read.Decode(ctx, 1, v1(idx, value)),
+						).Normalize(ctx, db),
+					)
 					key := MustSucceed(tasks.Create(ctx, svc.Read, data))
 					stored := MustSucceed(svc.Read.Read(ctx, db, key))
 					Expect(stored).ToNot(HaveKey("inline"))
@@ -756,7 +776,7 @@ var _ = Describe("Service", func() {
 			It("Should leave a v1 config with no plain entry without an ICD",
 				func(ctx SpecContext) {
 					data := MustSucceed(
-						svc.Read.Normalize(ctx, db, 1, msgpack.EncodedJSON{
+						MustSucceed(svc.Read.Decode(ctx, 1, msgpack.EncodedJSON{
 							"entries": []any{map[string]any{
 								"key":       "tag",
 								"type":      "sparkplug",
@@ -764,7 +784,7 @@ var _ = Describe("Service", func() {
 								"edge_node": "line1",
 								"tag":       "temp",
 							}},
-						}),
+						})).Normalize(ctx, db),
 					)
 					MustSucceed(tasks.Create(ctx, svc.Read, data))
 					var found []icd.ICD
@@ -932,7 +952,11 @@ var _ = Describe("Service", func() {
 			}
 			importV2 := func(ctx context.Context, command map[string]any) mqtt.WriteConfig {
 				GinkgoHelper()
-				data := MustSucceed(svc.Write.Normalize(ctx, db, 2, v2(command)))
+				data := MustSucceed(
+					MustSucceed(
+						svc.Write.Decode(ctx, 2, v2(command)),
+					).Normalize(ctx, db),
+				)
 				key := MustSucceed(tasks.Create(ctx, svc.Write, data))
 				stored := MustSucceed(svc.Write.Read(ctx, db, key))
 				Expect(stored).ToNot(HaveKey("inline"))
@@ -994,7 +1018,7 @@ var _ = Describe("Service", func() {
 			It("Should leave a v2 config with no plain target without an ICD",
 				func(ctx SpecContext) {
 					data := MustSucceed(
-						svc.Write.Normalize(ctx, db, 2, msgpack.EncodedJSON{
+						MustSucceed(svc.Write.Decode(ctx, 2, msgpack.EncodedJSON{
 							"targets": []any{map[string]any{
 								"key":       "tag",
 								"type":      "sparkplug",
@@ -1002,7 +1026,7 @@ var _ = Describe("Service", func() {
 								"edge_node": "line1",
 								"tag":       "valve",
 							}},
-						}),
+						})).Normalize(ctx, db),
 					)
 					MustSucceed(tasks.Create(ctx, svc.Write, data))
 					var found []icd.ICD

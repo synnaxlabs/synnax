@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package kafka stores Kafka clusters and the configs of Kafka read, write, and scan
+// tasks. It also runs those tasks in the Core.
 package kafka
 
 import (
@@ -180,7 +182,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			HashReferences:   s.writes.hash,
 			CheckReferences:  s.writes.checkReferences,
 			DetachReferences: s.writes.detachReferences,
-			HashedTables:     []string{"icd"},
+			HashedTables:     icd.HashedTables(),
 			ResolveEntry:     s.writes.resolve,
 			ValidateEntry:    (*WriteConfig).Validate,
 		},
@@ -223,7 +225,7 @@ func readServiceConfig(
 		HashReferences:   resolver.hash,
 		CheckReferences:  resolver.checkReferences,
 		DetachReferences: resolver.detachReferences,
-		HashedTables:     []string{"icd"},
+		HashedTables:     icd.HashedTables(),
 		ResolveEntry:     resolver.resolve,
 		ValidateEntry:    (*ReadConfig).Validate,
 	}

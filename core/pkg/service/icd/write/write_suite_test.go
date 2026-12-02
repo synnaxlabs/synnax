@@ -33,18 +33,17 @@ var _ = ShouldNotLeakGoroutinesPerSpec()
 
 var (
 	db     *gorp.DB
+	enums  *enumeration.Service
 	icdSvc *icd.Service
 )
 
 var _ = BeforeEach(func(ctx SpecContext) {
 	db = DeferClose(gorp.Wrap(memkv.New()))
 	StartRun(db.Run)
+	enums = MustOpen(enumeration.OpenService(ctx, enumeration.ServiceConfig{DB: db}))
 	icdSvc = MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
-		DB:   db,
-		ImEx: imex.NewService(),
-		Enumeration: MustOpen(enumeration.OpenService(
-			ctx,
-			enumeration.ServiceConfig{DB: db},
-		)),
+		DB:          db,
+		ImEx:        imex.NewService(),
+		Enumeration: enums,
 	}))
 })
