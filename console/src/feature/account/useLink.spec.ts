@@ -16,6 +16,7 @@ import { act, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
 import { Account } from "@/feature/account";
+import { Link } from "@/platform/link";
 import { Session } from "@/session";
 import { renderHookWithConsole, type TestStore } from "@/testutil";
 
@@ -169,12 +170,23 @@ describe("Account.useLink", () => {
   });
 
   it("should not refuse a finished login link during a later login", async () => {
-    const first = await setup({ getCurrentURLs: async () => [LINK] }, PENDING);
+    // The Tauri deps record the handled link, the way the plugin's reload sees it.
+    const tauri = (getCurrent: () => Promise<string[]>) => {
+      const deps = Link.createTauriDeps({
+        getCurrent,
+        onOpenUrl: async () => () => {},
+      });
+      return { getCurrentURLs: deps.getCurrentURLs, markHandled: deps.markHandled };
+    };
+    const first = await setup(
+      tauri(async () => [LINK]),
+      PENDING,
+    );
     await waitFor(() => expect(first.activate).toHaveBeenCalledWith("a.b.c"));
     // A reload during the next login reads the finished link from Tauri again.
-    const getCurrentURLs = vi.fn(async () => [LINK]);
-    const next = await setup({ getCurrentURLs }, { ...PENDING, pending: "next" });
-    await waitFor(() => expect(getCurrentURLs).toHaveBeenCalled());
+    const getCurrent = vi.fn(async () => [LINK]);
+    const next = await setup(tauri(getCurrent), { ...PENDING, pending: "next" });
+    await waitFor(() => expect(getCurrent).toHaveBeenCalled());
     await act(async () => await scheduler.nextTask());
     expect(failed(next)).toBe(false);
     expect(next.activate).not.toHaveBeenCalled();
