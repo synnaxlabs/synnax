@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -83,7 +84,8 @@ func parseKeys(args []string) ([]channel.Key, error) {
 }
 
 // run lists the data of dir that no channel names, or removes the data of keys, as a
-// Core of version vsn. It reports only through w and its error, and writes no log.
+// Core of version vsn. A fault that storage survives fails a purge when it names a key
+// of keys, and goes to w otherwise. run writes no log.
 func run(
 	ctx context.Context,
 	w io.Writer,
@@ -109,11 +111,25 @@ func run(
 	if len(keys) > 0 {
 		err = channel.Purge(ctx, layer.Gorp, layer.TS, keys)
 		// Close waits for the removals, so a removal that fails reaches faults first.
-		if err = errors.Join(err, layer.Close(ctx), faults.join()); err != nil {
+		if err = errors.Join(err, layer.Close(ctx)); err != nil {
 			return err
 		}
-		_, err = fmt.Fprintf(w, "Removed the data of %s.\n", channels(keys))
-		return err
+		purged := set.New(keys...)
+		failed, other := lo.FilterReject(faults.all(), func(err error, _ int) bool {
+			chErr, ok := errors.AsType[cesium.ChannelError](err)
+			return ok && purged.Contains(channel.Key(chErr.Key))
+		})
+		if err = errors.Join(failed...); err != nil {
+			return err
+		}
+		if _, err = fmt.Fprintf(
+			w,
+			"Removed the data of %s.\n",
+			channels(keys),
+		); err != nil {
+			return err
+		}
+		return report(w, other)
 	}
 	kept, err := channel.KeptData(ctx, layer.Gorp, layer.TS)
 	if err = errors.Join(err, layer.Close(ctx)); err != nil {
@@ -122,9 +138,14 @@ func run(
 	if err = list(w, kept); err != nil {
 		return err
 	}
-	// Open reports a channel directory that it skips, which the list leaves out.
-	for _, fault := range faults.all() {
-		if _, err = fmt.Fprintf(w, "\nStorage reported: %s\n", fault); err != nil {
+	return report(w, faults.all())
+}
+
+// report writes each fault that storage survived, such as a channel directory that the
+// open skips, which no list or purge names.
+func report(w io.Writer, faults []error) error {
+	for _, fault := range faults {
+		if _, err := fmt.Fprintf(w, "\nStorage reported: %s\n", fault); err != nil {
 			return err
 		}
 	}
@@ -175,8 +196,6 @@ func (f *faultLog) all() []error {
 	defer f.mu.Unlock()
 	return slices.Clone(f.errs)
 }
-
-func (f *faultLog) join() error { return errors.Join(f.all()...) }
 
 // checkVersion refuses data that a Core other than vsn opened last, since only a start
 // of vsn makes the data what vsn reads.

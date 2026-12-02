@@ -93,6 +93,15 @@ var _ = Describe("Purge", func() {
 		))
 	})
 
+	It("Should remove the data beside a channel directory that the open skips, and "+
+		"print the directory", func() {
+		Expect(os.Mkdir(filepath.Join(dir, "cesium", "77"), 0o700)).To(Succeed())
+		Expect(MustSucceed(run("12"))).To(SatisfyAll(
+			HavePrefix("Removed the data of channel 12.\n"),
+			ContainSubstring("Storage reported: channel <77>"),
+		))
+	})
+
 	It("Should refuse an argument that is not a channel key", func() {
 		Expect(run("pump")).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
