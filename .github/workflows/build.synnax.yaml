@@ -413,7 +413,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # Jobs on the bots leave only 25 GB free. A Driver and Core build can need more.
+      # Other jobs on the bots clean only to 25 GB free. A Driver and Core build can
+      # need more.
       - name: Free disk space (Ubuntu)
         if: matrix.os == 'ubuntu-build-bot'
         run: integration/scripts/clean_build_caches.sh 40
@@ -919,10 +920,6 @@ jobs:
           command:
             gh release upload --clobber "$RELEASE_TAG"
             "core/synnax-v$VERSION-$OS_NAME$EXE"
-
-      - name: Clean build caches (Ubuntu)
-        if: always() && matrix.os == 'ubuntu-build-bot'
-        run: integration/scripts/clean_build_caches.sh 25
 
       - name: Clean build caches (Windows)
         if: always() && matrix.os == 'windows-build-bot'
