@@ -11,6 +11,8 @@ package cesium
 
 import (
 	"context"
+	"slices"
+	"sort"
 	"sync"
 
 	"github.com/samber/lo"
@@ -181,25 +183,25 @@ func (db *DB) validateNewChannels(ch []Channel) ([]Channel, error) {
 }
 
 // writeMeta writes the metadata file of each channel of ch, metaWrites at a time. It
-// returns the channels before the first whose write failed, and that failure.
+// writes the indexes that other channels of ch name first and syncs the root, so a
+// crash cannot keep a channel whose index has no metadata. It returns the channels
+// before the first whose write failed, and that failure.
 func (db *DB) writeMeta(ctx context.Context, ch []Channel) ([]Channel, error) {
-	var (
-		errs  = make([]error, len(ch))
-		slots = make(chan struct{}, metaWrites)
-		wg    sync.WaitGroup
-	)
-	for i, c := range ch {
-		slots <- struct{}{}
-		wg.Go(func() {
-			defer func() { <-slots }()
-			fs, err := db.fs.Sub(keyToDirName(c.Key))
-			if err == nil {
-				_, err = meta.Open(ctx, fs, c, db.metaCodec)
-			}
-			errs[i] = err
-		})
+	errs := make([]error, len(ch))
+	indexes, rest := namedIndexes(ch)
+	if len(indexes) > 0 {
+		db.writeMetaAt(ctx, ch, indexes, errs)
+		if err := db.fs.SyncDir(""); err != nil {
+			errs[indexes[0]] = errors.Combine(errs[indexes[0]], err)
+		}
+		// A channel names only an index before it, so the channels before the first
+		// failure name no index that failed.
+		failed := slices.IndexFunc(errs, func(err error) bool { return err != nil })
+		if failed >= 0 {
+			rest = rest[:sort.SearchInts(rest, failed)]
+		}
 	}
-	wg.Wait()
+	db.writeMetaAt(ctx, ch, rest, errs)
 	for i, err := range errs {
 		if err != nil {
 			db.logCreate(ch[i], err)
@@ -207,6 +209,46 @@ func (db *DB) writeMeta(ctx context.Context, ch []Channel) ([]Channel, error) {
 		}
 	}
 	return ch, nil
+}
+
+// namedIndexes returns the positions in ch of the indexes that another channel of ch
+// names, and the positions of the other channels, each in order.
+func namedIndexes(ch []Channel) (indexes, rest []int) {
+	named := make(set.Set[ChannelKey], len(ch))
+	for _, c := range ch {
+		if !c.IsIndex && c.Index != 0 {
+			named.Add(c.Index)
+		}
+	}
+	for i, c := range ch {
+		if c.IsIndex && named.Contains(c.Key) {
+			indexes = append(indexes, i)
+		} else {
+			rest = append(rest, i)
+		}
+	}
+	return indexes, rest
+}
+
+// writeMetaAt writes the metadata file of each channel of ch at the positions of at,
+// metaWrites at a time, and sets the error of each in errs.
+func (db *DB) writeMetaAt(ctx context.Context, ch []Channel, at []int, errs []error) {
+	var (
+		slots = make(chan struct{}, metaWrites)
+		wg    sync.WaitGroup
+	)
+	for _, i := range at {
+		slots <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			fs, err := db.fs.Sub(keyToDirName(ch[i].Key))
+			if err == nil {
+				_, err = meta.Open(ctx, fs, ch[i], db.metaCodec)
+			}
+			errs[i] = err
+		})
+	}
+	wg.Wait()
 }
 
 // openNewChannels opens the channels of ch in order, so an index opens before the

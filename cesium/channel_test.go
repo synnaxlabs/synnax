@@ -278,6 +278,61 @@ var _ = Describe("Channel after a crash", func() {
 			fault.CrashConfig{EntrySurvivalRate: 1},
 		),
 	)
+	It(
+		"Should make an index durable before a channel that names it",
+		func(ctx SpecContext) {
+			disk := MustSucceed(fault.New(fault.Config{}))
+			var (
+				armed atomic.Bool
+				// image is the disk after a crash at the first root sync of the create.
+				image *fault.FS
+			)
+			db := mustOpenDBOnFS(ctx, rootSyncFS{
+				FS:    disk,
+				syncs: &atomic.Int32{},
+				synced: func(dir string) {
+					if dir == "" && armed.Load() && image == nil {
+						image = MustSucceed(disk.Crash(fault.CrashConfig{}))
+					}
+				},
+			})
+			armed.Store(true)
+			Expect(db.CreateChannel(
+				ctx,
+				index,
+				cesium.Channel{Key: 2, Index: 1, DataType: telem.Float32T},
+			)).To(Succeed())
+			recovered := mustOpenDBOnFS(ctx, image)
+			Expect(recovered.RetrieveChannel(ctx, 1)).
+				To(Equal(MustSucceed(db.RetrieveChannel(ctx, 1))))
+			Expect(recovered.RetrieveChannel(ctx, 2)).Error().
+				To(MatchError(cesium.ErrChannelNotFound))
+		},
+	)
+	It(
+		"Should write no channel that names an index whose write fails",
+		func(ctx SpecContext) {
+			disk := MustSucceed(fault.New(fault.Config{}))
+			var channelSyncs atomic.Int32
+			db := mustOpenDBOnFS(ctx, rootSyncFS{
+				FS:    disk,
+				syncs: &atomic.Int32{},
+				synced: func(dir string) {
+					if dir != "" {
+						channelSyncs.Add(1)
+					}
+				},
+			})
+			channelSyncs.Store(0)
+			Expect(disk.Arm(fault.Config{SyncErrorAt: 1})).To(Succeed())
+			Expect(db.CreateChannel(
+				ctx,
+				index,
+				cesium.Channel{Key: 2, Index: 1, DataType: telem.Float32T},
+			)).To(MatchError(syscall.EIO))
+			Expect(channelSyncs.Load()).To(BeZero())
+		},
+	)
 	It("Should keep the channels created before one that fails", func(ctx SpecContext) {
 		disk := MustSucceed(fault.New(fault.Config{}))
 		db := mustOpenDBOnFS(ctx, disk)
@@ -341,28 +396,37 @@ var _ = Describe("Channel after a crash", func() {
 })
 
 // rootSyncFS counts the syncs of the root directory of the file system that it wraps.
+// It calls synced, when it is not nil, with the path of each directory that it syncs,
+// after the sync.
 type rootSyncFS struct {
 	fs.FS
-	dir   string
-	syncs *atomic.Int32
+	dir    string
+	syncs  *atomic.Int32
+	synced func(dir string)
 }
 
 func (f rootSyncFS) Sub(name string) (fs.FS, error) {
 	sub, err := f.FS.Sub(name)
-	return rootSyncFS{FS: sub, dir: path.Join(f.dir, name), syncs: f.syncs}, err
+	f.FS, f.dir = sub, path.Join(f.dir, name)
+	return f, err
 }
 
 func (f rootSyncFS) SyncDir(name string) error {
-	if path.Join(f.dir, name) == "" {
+	dir := path.Join(f.dir, name)
+	if dir == "" {
 		f.syncs.Add(1)
 	}
-	return f.FS.SyncDir(name)
+	err := f.FS.SyncDir(name)
+	if f.synced != nil {
+		f.synced(dir)
+	}
+	return err
 }
 
 var _ = Describe("Channel root sync", func() {
 	index := cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT}
 	DescribeTable(
-		"Should sync the root once when CreateChannel creates a channel",
+		"Should sync the root when CreateChannel creates a channel",
 		func(ctx SpecContext, result types.GomegaMatcher, syncs int, ch ...cesium.Channel) {
 			counted := &atomic.Int32{}
 			db := mustOpenDBOnFS(ctx, rootSyncFS{FS: fs.NewMem(), syncs: counted})
@@ -378,15 +442,22 @@ var _ = Describe("Channel root sync", func() {
 			cesium.Channel{Key: 2, DataType: telem.Float32T},
 		),
 		Entry(
-			"for many channels",
+			"once for channels that name no index of the call",
 			Succeed(),
 			1,
+			index,
+			virtualChannel(2),
+		),
+		Entry(
+			"twice for an index and a channel that names it",
+			Succeed(),
+			2,
 			index,
 			cesium.Channel{Key: 2, Index: 1, DataType: telem.Float32T},
 			virtualChannel(3),
 		),
 		Entry(
-			"for the channels before one that fails",
+			"once for the channels before one that fails",
 			MatchError(validate.ErrValidation),
 			1,
 			index,
