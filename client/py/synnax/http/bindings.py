@@ -79,6 +79,7 @@ def _writes(endpoints: Sequence[WriteEndpoint]) -> list[server.Write]:
                 method=ep.method, path=ep.path, query=ep.query_params
             ),
             channel=b.channel,
+            field=b.field,
         )
         for ep in endpoints
         if not ep.disabled and ep.message is not None
@@ -95,8 +96,9 @@ def _identity(b: server.Read | server.Write) -> tuple[object, ...]:
 
 
 def _value(b: server.Read | server.Write) -> tuple[object, ...]:
-    index = b.index if isinstance(b, server.Read) else 0
-    return _identity(b), b.channel, index
+    if isinstance(b, server.Read):
+        return _identity(b), b.channel, b.index
+    return _identity(b), b.channel, b.field
 
 
 def _bind(

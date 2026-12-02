@@ -526,6 +526,7 @@ class TestHTTPWriteTask:
                 key=str(cmd.key),
                 request=sy.http.server.Request(method="PUT", path="/api/v1/setpoint"),
                 channel=cmd.key,
+                field=value.key,
             )
         ]
 
