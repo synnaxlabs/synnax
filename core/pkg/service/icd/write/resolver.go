@@ -134,7 +134,7 @@ func (r Resolver) NewChecker(
 // through snap, and the data types of the channels that the lookup finds. enumerations
 // holds the enumerations that a write has yet to create, as in NewChecker. It skips a
 // write whose ICD does not exist, which the reference check of the write reports. It
-// also skips a write with no bindings of a JSON message with no fields, because only
+// also skips a write with no bindings of a message with no fields, because only
 // deploying refuses it. It returns the validation error of the first write that does
 // not build, at the path of its message.
 func (r Resolver) Check(
@@ -194,8 +194,7 @@ func (c Checker) Payloads(
 // does not exist is absent.
 func (c Checker) Channels() map[channel.Key]icdv0.Channel { return c.channels }
 
-// unfilled reports whether wm has no bindings and sends a JSON message of ic with no
-// fields.
+// unfilled reports whether wm has no bindings and sends a message of ic with no fields.
 func unfilled(ic icd.ICD, wm icd.WriteMessage) bool {
 	if len(wm.Bindings) > 0 {
 		return false
@@ -203,11 +202,7 @@ func unfilled(ic icd.ICD, wm icd.WriteMessage) bool {
 	m, ok := lo.Find(ic.Messages, func(m icd.Message) bool {
 		return m.Key == wm.Message
 	})
-	if !ok {
-		return false
-	}
-	jp, ok := m.Payload.Variant.(icd.JSONPayload)
-	return ok && len(jp.Fields) == 0
+	return ok && len(fieldsOf(m.Payload)) == 0
 }
 
 // Hash writes to h the payload of each ICD message that writes send, retrieved through

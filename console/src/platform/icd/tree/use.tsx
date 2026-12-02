@@ -46,6 +46,7 @@ import {
   type TreeField,
   treeFieldOf,
 } from "@/platform/icd/read";
+import { removeMade } from "@/platform/icd/sources";
 import {
   fieldKey,
   type FieldNode,
@@ -461,19 +462,17 @@ export const use = <
     const timestamps = fields.filter((f) => "type" in f && f.type === "timestamp");
     const index =
       timestamps.length === 1 && isIndexable(timestamps[0]) ? timestamps[0] : undefined;
-    const priorFormat = formatOf(formats, source.icd);
-    const held = priorFormat.value().messages.find(({ key }) => key === prior.message);
-    const readElsewhere = all().some(
-      (s) =>
-        s.key !== sourceKey &&
-        sourceOf(s)?.messages.some((m) => m.message === prior.message),
-    );
-    if (
-      made.current.has(prior.message) &&
-      held?.payload.fields.length === 0 &&
-      !readElsewhere
-    )
-      priorFormat.remove(PICD.formPath.messages[prior.message]);
+    removeMade({
+      formats,
+      made: made.current,
+      icd: source.icd,
+      message: prior.message,
+      usedElsewhere: all().some(
+        (s) =>
+          s.key !== sourceKey &&
+          sourceOf(s)?.messages.some((m) => m.message === prior.message),
+      ),
+    });
     ctx.batch(() => {
       ctx.set(path.icd, icdKey);
       ctx.set(path.messages, [{ message: message.key, bindings: [] }]);

@@ -15,4 +15,8 @@ export const PREFIX = "tcp";
 
 export const READ_TYPE = `${PREFIX}_read`;
 
-export const READ_SCHEMAS = Bus.createReadSchemas(READ_TYPE, tcp.readConfigZ);
+export const READ_SCHEMAS = Bus.createSchemas(READ_TYPE, tcp.readConfigZ);
+
+export const WRITE_TYPE = `${PREFIX}_write`;
+
+export const WRITE_SCHEMAS = Bus.createSchemas(WRITE_TYPE, tcp.writeConfigZ);
