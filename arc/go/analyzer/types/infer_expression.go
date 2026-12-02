@@ -601,6 +601,8 @@ func constraintAccepts(constraint *types.Type, concreteType types.Type) bool {
 		types.KindF64, types.KindString, types.KindChan, types.KindSeries,
 		types.KindVariable, types.KindFunction, types.KindSequence, types.KindStage,
 		types.KindVarRef, types.KindBool:
+	default:
+		panic("unknown type kind " + constraint.Kind.String())
 	}
 	return types.Equal(*constraint, concreteType)
 }
@@ -701,6 +703,8 @@ func resolveLiteralConstraint(t types.Type) types.Type {
 		types.KindF64, types.KindString, types.KindChan, types.KindSeries,
 		types.KindVariable, types.KindFunction, types.KindSequence, types.KindStage,
 		types.KindVarRef, types.KindBool:
+	default:
+		panic("unknown type kind " + t.Constraint.Kind.String())
 	}
 	return t
 }

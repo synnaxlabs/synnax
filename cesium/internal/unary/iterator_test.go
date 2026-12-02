@@ -24,7 +24,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
-	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
@@ -293,21 +292,17 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								),
 							),
 						).To(Succeed())
-						w, _ := MustSucceed2(
+						w := MustSucceed(
 							db.OpenWriter(
 								ctx,
 								unary.WriterConfig{
 									Start: 10 * telem.SecondTS,
 									End:   17 * telem.SecondTS,
-									Subject: control.Subject{
-										Key:  "test_writer",
-										Name: "test_writer",
-									},
 								},
 							),
 						)
-						MustSucceed(
-							w.Write(
+						MustSucceed2(
+							w.WriteUnless(
 								telem.NewSeriesV[telem.TimeStamp](
 									10,
 									11,
@@ -317,26 +312,25 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									15,
 									16,
 								),
+								nil,
 							),
 						)
 						MustSucceed(w.Commit(ctx))
-						MustSucceed(w.Close())
+						Expect(w.Close()).To(Succeed())
 
-						w, _ = MustSucceed2(
+						w = MustSucceed(
 							db.OpenWriter(
 								ctx,
 								unary.WriterConfig{
 									Start: 17 * telem.SecondTS,
-									Subject: control.Subject{
-										Key:  "test_writer",
-										Name: "test_writer",
-									},
 								},
 							),
 						)
-						MustSucceed(w.Write(telem.NewSeriesV[int64](17, 18)))
+						MustSucceed2(
+							w.WriteUnless(telem.NewSeriesV[int64](17, 18), nil),
+						)
 						MustSucceed(w.Commit(ctx))
-						MustSucceed(w.Close())
+						Expect(w.Close()).To(Succeed())
 
 						i := MustSucceed(
 							db.OpenIterator(unary.IterRange(telem.TimeRangeMax)),
@@ -1754,41 +1748,36 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						Specify(
 							"Chunk ends on the first sample it leaves out",
 							func(ctx SpecContext) {
-								iw, _ := MustSucceed2(indexDB.OpenWriter(
+								iw := MustSucceed(indexDB.OpenWriter(
 									ctx,
 									unary.WriterConfig{
 										Start: telem.SecondTS,
-										Subject: control.Subject{
-											Key:  "index",
-											Name: "index",
-										},
 									},
 								))
-								align := MustSucceed(iw.Write(
+								align, _ := MustSucceed2(iw.WriteUnless(
 									telem.NewSeriesSecondsTSV(4, 6, 8, 10, 12),
+									nil,
 								))
 								MustSucceed(iw.Commit(ctx))
-								MustSucceed(iw.Close())
-								dw, _ := MustSucceed2(db.OpenWriter(
+								Expect(iw.Close()).To(Succeed())
+								dw := MustSucceed(db.OpenWriter(
 									ctx,
 									unary.WriterConfig{
 										Start: telem.SecondTS,
-										Subject: control.Subject{
-											Key:  "data",
-											Name: "data",
-										},
 									},
 								))
-								MustSucceed(dw.WriteAt(
+								MustSucceed2(dw.WriteAtUnless(
 									telem.NewSeriesV[int64](0, 1, 2, 3, 4),
 									align,
+									nil,
 								))
-								Expect(dw.CommitWithEnd(
+								Expect(dw.CommitWithEndUnless(
 									ctx,
 									12*telem.SecondTS+1,
 									nil,
-								)).To(Succeed())
-								MustSucceed(dw.Close())
+									nil,
+								)).To(BeFalse())
+								Expect(dw.Close()).To(Succeed())
 								iter := MustSucceed(
 									db.OpenIterator(unary.IteratorConfig{
 										Bounds: (4*telem.SecondTS + 1).
@@ -2366,29 +2355,29 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								}))
 							)
 							dataDB2.SetIndex(indexDB2.Index())
-							w, _ := MustSucceed2(
+							w := MustSucceed(
 								indexDB2.OpenWriter(
 									ctx,
 									unary.WriterConfig{
 										Start: 10 * telem.SecondTS,
-										Subject: control.Subject{
-											Key:  "test",
-											Name: "test",
-										},
 									},
 								),
 							)
-							MustSucceed(
-								w.Write(
+							MustSucceed2(
+								w.WriteUnless(
 									telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15),
+									nil,
 								),
 							)
 							MustSucceed(w.Commit(ctx))
-							MustSucceed(
-								w.Write(telem.NewSeriesSecondsTSV(16, 17, 18, 19, 20)),
+							MustSucceed2(
+								w.WriteUnless(
+									telem.NewSeriesSecondsTSV(16, 17, 18, 19, 20),
+									nil,
+								),
 							)
 							MustSucceed(w.Commit(ctx))
-							MustSucceed(w.Close())
+							Expect(w.Close()).To(Succeed())
 							Expect(
 								unary.Write(
 									ctx,
@@ -2464,26 +2453,23 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								Instrumentation: PanicLogger(),
 								FileSize:        40 * telem.Byte,
 							}))
-							w, _ := MustSucceed2(
+							w := MustSucceed(
 								indexDB2.OpenWriter(
 									ctx,
 									unary.WriterConfig{
 										Start: 10 * telem.SecondTS,
-										Subject: control.Subject{
-											Key:  "test",
-											Name: "test",
-										},
 									},
 								),
 							)
-							MustSucceed(
-								w.Write(
+							MustSucceed2(
+								w.WriteUnless(
 									telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15),
+									nil,
 								),
 							)
 							MustSucceed(w.Commit(ctx))
-							MustSucceed(
-								w.Write(
+							MustSucceed2(
+								w.WriteUnless(
 									telem.NewSeriesSecondsTSV(
 										16,
 										17,
@@ -2494,10 +2480,11 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 										22,
 										23,
 									),
+									nil,
 								),
 							)
 							MustSucceed(w.Commit(ctx))
-							MustSucceed(w.Close())
+							Expect(w.Close()).To(Succeed())
 						})
 						// The following regression test is used to assert that upon
 						// reading the second auto-span in a domain that begins with an
@@ -2717,35 +2704,47 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					}))
 					db.SetIndex(indexDB.Index())
 
-					indexW, _ := MustSucceed2(indexDB.OpenWriter(
+					indexW := MustSucceed(indexDB.OpenWriter(
 						ctx,
 						unary.WriterConfig{
-							Start:   1 * telem.SecondTS,
-							Subject: control.Subject{Key: "test", Name: "test"},
+							Start: 1 * telem.SecondTS,
 						},
 					))
-					MustSucceed(indexW.Write(telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5)))
+					MustSucceed2(
+						indexW.WriteUnless(
+							telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
+							nil,
+						),
+					)
 					MustSucceed(indexW.Commit(ctx))
-					MustSucceed(indexW.Write(telem.NewSeriesSecondsTSV(6, 7, 8)))
+					MustSucceed2(
+						indexW.WriteUnless(telem.NewSeriesSecondsTSV(6, 7, 8), nil),
+					)
 					MustSucceed(indexW.Commit(ctx))
-					MustSucceed(indexW.Close())
+					Expect(indexW.Close()).To(Succeed())
 					Expect(
 						indexFS.List("."),
 					).To(HaveLen(5 /* meta, index, counter, and 2 data files*/))
 
-					unaryW, _ := MustSucceed2(db.OpenWriter(
+					unaryW := MustSucceed(db.OpenWriter(
 						ctx,
 						unary.WriterConfig{
-							Start:   1 * telem.SecondTS,
-							Subject: control.Subject{Key: "test", Name: "test"},
+							Start: 1 * telem.SecondTS,
 						},
 					))
-					MustSucceed(unaryW.Write(telem.NewSeriesV[float32](1, 2, 3, 4, 5)))
+					MustSucceed2(
+						unaryW.WriteUnless(
+							telem.NewSeriesV[float32](1, 2, 3, 4, 5),
+							nil,
+						),
+					)
 					// Rollover 1
 					MustSucceed(unaryW.Commit(ctx))
-					MustSucceed(unaryW.Write(telem.NewSeriesV[float32](6, 7, 8)))
+					MustSucceed2(
+						unaryW.WriteUnless(telem.NewSeriesV[float32](6, 7, 8), nil),
+					)
 					MustSucceed(unaryW.Commit(ctx))
-					MustSucceed(unaryW.Close())
+					Expect(unaryW.Close()).To(Succeed())
 					// Assert that we've rolled over the correct number of files
 					Expect(
 						unaryFS.List("."),
@@ -2821,76 +2820,85 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					}))
 					db2.SetIndex(indexDB.Index())
 
-					indexW, _ := MustSucceed2(indexDB.OpenWriter(
+					indexW := MustSucceed(indexDB.OpenWriter(
 						ctx,
 						unary.WriterConfig{
-							Start:   1 * telem.SecondTS,
-							Subject: control.Subject{Key: "test", Name: "test"},
+							Start: 1 * telem.SecondTS,
 						},
 					),
 					)
-					MustSucceed(indexW.Write(telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5)))
+					MustSucceed2(
+						indexW.WriteUnless(
+							telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
+							nil,
+						),
+					)
 					// Rollover 1
 					MustSucceed(indexW.Commit(ctx))
-					MustSucceed(indexW.Write(telem.NewSeriesSecondsTSV(6, 7, 8, 9, 10)))
+					MustSucceed2(
+						indexW.WriteUnless(
+							telem.NewSeriesSecondsTSV(6, 7, 8, 9, 10),
+							nil,
+						),
+					)
 					MustSucceed(indexW.Commit(ctx))
 					// Rollover 2
-					MustSucceed(indexW.Write(telem.NewSeriesSecondsTSV(11)))
+					MustSucceed2(indexW.WriteUnless(telem.NewSeriesSecondsTSV(11), nil))
 					MustSucceed(indexW.Commit(ctx))
 
-					MustSucceed(indexW.Close())
+					Expect(indexW.Close()).To(Succeed())
 					// Assert that we've rolled over the correct number of files
 					Expect(
 						indexFS.List("."),
 					).To(HaveLen(6 /* meta, index, counter, and 3 data files*/))
 
 					// Write to the first data channel
-					unaryW, _ := MustSucceed2(db1.OpenWriter(
+					unaryW := MustSucceed(db1.OpenWriter(
 						ctx,
 						unary.WriterConfig{
-							Start:   1 * telem.SecondTS,
-							Subject: control.Subject{Key: "test", Name: "test"},
+							Start: 1 * telem.SecondTS,
 						},
 					),
 					)
 
-					MustSucceed(
-						unaryW.Write(
+					MustSucceed2(
+						unaryW.WriteUnless(
 							telem.NewSeriesV[float32](1, 2, 3, 4, 5, 6, 7, 8, 9),
+							nil,
 						),
 					)
 					// Rollover 1
 					MustSucceed(unaryW.Commit(ctx))
 					// Rollover 2
-					MustSucceed(unaryW.Write(telem.NewSeriesV[float32](10)))
+					MustSucceed2(unaryW.WriteUnless(telem.NewSeriesV[float32](10), nil))
 					MustSucceed(unaryW.Commit(ctx))
 
-					MustSucceed(unaryW.Write(telem.NewSeriesV[float32](11)))
+					MustSucceed2(unaryW.WriteUnless(telem.NewSeriesV[float32](11), nil))
 					MustSucceed(unaryW.Commit(ctx))
 
-					MustSucceed(unaryW.Close())
+					Expect(unaryW.Close()).To(Succeed())
 					// Assert that we've rolled over the correct number of files
 					Expect(
 						uFS1.List("."),
 					).To(HaveLen(5 /* meta, index, counter, and 2 data files*/))
 
 					// Write to the second data channel
-					unaryW, _ = MustSucceed2(db2.OpenWriter(
+					unaryW = MustSucceed(db2.OpenWriter(
 						ctx,
 						unary.WriterConfig{
-							Start:   1 * telem.SecondTS,
-							Subject: control.Subject{Key: "test", Name: "test"},
+							Start: 1 * telem.SecondTS,
 						},
 					),
 					)
 
-					MustSucceed(
-						unaryW.Write(
+					MustSucceed2(
+						unaryW.WriteUnless(
 							telem.NewSeriesV[uint8](1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11),
+							nil,
 						),
 					)
 					MustSucceed(unaryW.Commit(ctx))
-					MustSucceed(unaryW.Close())
+					Expect(unaryW.Close()).To(Succeed())
 					// Assert that we've rolled over the correct number of files
 					Expect(
 						uFS2.List("."),

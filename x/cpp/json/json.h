@@ -827,4 +827,58 @@ void check_increasing(
     }
 }
 
+/// @brief binds the error that error_of returns for each item i of items at path.i,
+/// skipping an item that already holds an error.
+/// @param parser the parser to bind the errors to.
+/// @param path the path of the list or array.
+/// @param items the items to check.
+/// @param error_of returns the error message of an item, or nullptr if it is valid.
+template<typename Items, typename ErrorOf>
+void check_items(
+    const Parser &parser,
+    const std::string &path,
+    const Items &items,
+    ErrorOf error_of
+) {
+    std::size_t i = 0;
+    for (const auto &item: items) {
+        const auto item_path = path + "." + std::to_string(i++);
+        if (parser.field_has_err(item_path)) continue;
+        if (const char *message = error_of(item); message != nullptr)
+            parser.field_err(item_path, message);
+    }
+}
+
+/// @brief binds the error that error_of returns for each item of the map items at
+/// path.key. It skips the map when any of its keys or values failed to parse, since
+/// parse binds those errors at the raw JSON key.
+/// @param parser the parser to bind the errors to.
+/// @param path the path of the map.
+/// @param items the map to check.
+/// @param error_of returns the error message of an item, or nullptr if it is valid.
+template<typename K, typename V, typename ErrorOf>
+void check_items(
+    const Parser &parser,
+    const std::string &path,
+    const std::unordered_map<K, V> &items,
+    ErrorOf error_of
+) {
+    const auto prefix = parser.path_prefix + path + ".";
+    if (parser.errors != nullptr &&
+        std::ranges::any_of(*parser.errors, [&](const json &err) {
+            return err["path"].get<std::string>().starts_with(prefix);
+        }))
+        return;
+    for (const auto &[key, item]: items) {
+        const char *message = error_of(item);
+        if (message == nullptr) continue;
+        if constexpr (std::is_same_v<K, std::string>)
+            parser.field_err(path + "." + key, message);
+        else if constexpr (std::is_integral_v<K>)
+            parser.field_err(path + "." + std::to_string(key), message);
+        else
+            parser.field_err(path + "." + key.to_string(), message);
+    }
+}
+
 }

@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/x/confluence/plumber"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -154,13 +155,11 @@ func (c Config) splitFree() (stored Config, free channel.Keys) {
 
 func (c Config) toStorage() cesium.WriterConfig {
 	return cesium.WriterConfig{
-		ControlSubject:    c.ControlSubject,
-		Channels:          c.Keys.Uint32(),
-		Start:             c.Start,
-		Authorities:       c.Authorities,
-		ErrOnUnauthorized: c.ErrOnUnauthorized,
-		Mode:              c.Mode,
-		EnableAutoCommit:  c.EnableAutoCommit,
+		Channels:         c.Keys.Uint32(),
+		Start:            c.Start,
+		Mode:             c.Mode,
+		EnableAutoCommit: c.EnableAutoCommit,
+		Holder:           c.ControlSubject,
 	}
 }
 
@@ -281,7 +280,24 @@ type Service struct {
 	// resolver looks up free channel indexes at open time. Set once at startup via
 	// SetFreeIndexResolver; opening a writer on free channels fails until it is set.
 	resolver atomic.Pointer[FreeIndexResolver]
+	controls *controls
 	cfg      ServiceConfig
+}
+
+// ControlStates returns the state of control over each channel that a writer controls.
+func (s *Service) ControlStates() []ControlState { return s.controls.states() }
+
+// OnControlUpdate calls handler with each batch of control transfers between writers.
+func (s *Service) OnControlUpdate(
+	handler func(context.Context, ControlUpdate),
+) observe.Disconnect {
+	return s.controls.updates.OnChange(handler)
+}
+
+// NameHolder returns err with a refusal of the time range tr that a writer holds
+// rewritten to name that writer, as the refusal of a writer open does.
+func (s *Service) NameHolder(err error, tr telem.TimeRange) error {
+	return s.controls.nameHolder(err, tr)
 }
 
 // SetFreeIndexResolver injects the resolver used to look up free channel indexes when
@@ -296,7 +312,8 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		return nil, err
 	}
 	return &Service{
-		cfg: cfg,
+		cfg:      cfg,
+		controls: newControls(),
 		freeWriteAlignments: &freeWriteAlignments{
 			counters: make(map[channel.Key]*telem.AlignmentCounter),
 		},

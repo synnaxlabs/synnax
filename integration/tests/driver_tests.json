@@ -72,7 +72,9 @@
         { "case": "driver/tcp_read" },
         { "case": "driver/tcp_write" },
         { "case": "driver/udp_read" },
-        { "case": "driver/udp_write" }
+        { "case": "driver/udp_write" },
+        { "case": "console/task/tcp_read_task" },
+        { "case": "console/task/tcp_write_task" }
       ]
     },
     {

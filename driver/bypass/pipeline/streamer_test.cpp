@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <future>
+
 #include "gtest/gtest.h"
 
 #include "client/cpp/errors/errors.h"
@@ -51,6 +53,53 @@ std::shared_ptr<::driver::pipeline::testutil::StreamerFactory> failing_core_fact
         )
     );
 }
+
+/// @brief a Core streamer that resolves handled once its first frame is handled, which
+/// is when the bypass Streamer calls read() a second time.
+class HandledStreamer final : public ::driver::pipeline::Streamer {
+    std::unique_ptr<::driver::pipeline::Streamer> inner;
+    std::promise<void> &handled;
+    size_t reads = 0;
+
+public:
+    HandledStreamer(
+        std::unique_ptr<::driver::pipeline::Streamer> inner,
+        std::promise<void> &handled
+    ):
+        inner(std::move(inner)), handled(handled) {}
+
+    std::pair<x::telem::Frame, x::errors::Error> read() override {
+        if (++this->reads == 2) this->handled.set_value();
+        return this->inner->read();
+    }
+
+    x::errors::Error close() override { return this->inner->close(); }
+
+    void close_send() override { this->inner->close_send(); }
+};
+
+/// @brief opens one HandledStreamer over the given factory.
+class HandledStreamerFactory final : public ::driver::pipeline::StreamerFactory {
+    std::shared_ptr<::driver::pipeline::StreamerFactory> inner;
+
+public:
+    std::promise<void> handled;
+
+    explicit HandledStreamerFactory(
+        std::shared_ptr<::driver::pipeline::StreamerFactory> inner
+    ):
+        inner(std::move(inner)) {}
+
+    std::pair<std::unique_ptr<::driver::pipeline::Streamer>, x::errors::Error>
+    open_streamer(synnax::framer::StreamerConfig config) override {
+        auto [streamer, err] = this->inner->open_streamer(std::move(config));
+        if (err) return {nullptr, err};
+        return {
+            std::make_unique<HandledStreamer>(std::move(streamer), this->handled),
+            x::errors::NIL,
+        };
+    }
+};
 
 x::telem::Frame float_frame(const float value) {
     x::telem::Frame frame;
@@ -397,18 +446,15 @@ TEST(StreamerTest, ServerFramesAdvanceBusAlignment) {
     server_series.alignment = x::telem::Alignment(5000);
     server_frame.emplace(1, std::move(server_series));
     reads->push_back(std::move(server_frame));
-    auto mock_factory = ::driver::pipeline::testutil::simple_streamer_factory(
-        {1},
-        reads
+    auto core_factory = std::make_shared<HandledStreamerFactory>(
+        ::driver::pipeline::testutil::simple_streamer_factory({1}, reads)
     );
-    StreamerFactory factory(mock_factory, bus, TEST_SUBJECT, TEST_BREAKER);
+    auto handled = core_factory->handled.get_future();
+    StreamerFactory factory(core_factory, bus, TEST_SUBJECT, TEST_BREAKER);
     auto streamer = ASSERT_NIL_P(factory.open_streamer({.channels = {1}}));
-
-    // The background thread reads the server frame and advances counters
-    // immediately. Give it a moment to process before publishing a local
-    // frame, verifying that the counter is advanced eagerly (not lazily
-    // when the server frame is consumed via read()).
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    // The bus frame must publish after the Core frame arrives but before read()
+    // consumes it.
+    ASSERT_EQ(handled.wait_for(std::chrono::seconds(5)), std::future_status::ready);
 
     x::telem::Frame bus_frame;
     bus_frame.emplace(1, x::telem::Series(static_cast<float>(1.0)));

@@ -131,7 +131,7 @@ func (fc *fileController) scanUnopenedFiles() (set.Set[uint16], error) {
 // handle to a new file, as governed by counter.
 func (fc *fileController) acquireWriter(
 	ctx context.Context,
-) (key uint16, size int64, w xio.TrackedWriteCloser, err error) {
+) (key uint16, size int64, w *controlledWriter, err error) {
 	ctx, span := fc.T.Bench(ctx, "acquire_writer")
 	defer span.End()
 	err = fc.waitForHandle(ctx, func() (acquired bool, err error) {
@@ -143,7 +143,7 @@ func (fc *fileController) acquireWriter(
 
 func (fc *fileController) tryAcquireWriter(
 	ctx context.Context,
-) (uint16, int64, xio.TrackedWriteCloser, bool, error) {
+) (uint16, int64, *controlledWriter, bool, error) {
 	fc.writers.RLock()
 	for fileKey, w := range fc.writers.open {
 		s, err := fc.FS.Stat(fileKeyToName(fileKey))
@@ -543,7 +543,7 @@ func (fc *fileController) close() error {
 }
 
 type controlledWriter struct {
-	xio.TrackedWriteCloser
+	*xio.TrackedWriteCloser
 	controllerEntry
 }
 

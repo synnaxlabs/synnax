@@ -10,6 +10,7 @@
 import { bounds, type destructor, type location, type record } from "@synnaxlabs/x";
 import {
   defaultRangeExtractor,
+  observeElementOffset,
   type Range,
   useVirtualizer,
   type Virtualizer,
@@ -347,6 +348,23 @@ const INITIAL_WINDOW_HEIGHT = 800;
 
 const NO_INDEXES: ReadonlySet<number> = new Set();
 
+// A browser resets the scroll offset of an element that leaves the document, such as
+// the content of a hidden tab, with no scroll event. The element's size drops to zero
+// and comes back, so a resize reads the offset again.
+const observeOffset: typeof observeElementOffset = (instance, cb) => {
+  const unobserve = observeElementOffset(instance, cb);
+  const el = instance.scrollElement;
+  if (el == null) return unobserve;
+  const resize = new ResizeObserver(() => {
+    if (el.scrollTop !== instance.scrollOffset) cb(el.scrollTop, false);
+  });
+  resize.observe(el);
+  return () => {
+    unobserve?.();
+    resize.disconnect();
+  };
+};
+
 const VirtualFrame = <
   K extends record.Key = record.Key,
   E extends record.Keyed<K> | undefined = record.Keyed<K> | undefined,
@@ -457,6 +475,7 @@ const VirtualFrame = <
     // The container has no measured rect until an effect runs, and an unmeasured
     // window renders nothing. Assuming one keeps the mount commit from painting empty.
     initialRect: { width: 0, height: INITIAL_WINDOW_HEIGHT },
+    observeElementOffset: observeOffset,
     overscan,
     scrollMargin,
     rangeExtractor,

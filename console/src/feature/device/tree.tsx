@@ -7,21 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "@/platform/device/Row.css";
-
-import { device, query, type rack, status, type Synnax } from "@synnaxlabs/client";
-import { Flex } from "@synnaxlabs/lyra/flex";
+import { device, query, type rack, type Synnax } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
-import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Text } from "@synnaxlabs/lyra/text";
-import { Tree as PTree } from "@synnaxlabs/lyra/tree";
-import { Access, Device, Location, Status } from "@synnaxlabs/pluto";
+import { Access, Device } from "@synnaxlabs/pluto";
 
 import { ContextMenuItems, getIcon, getIntegration } from "@/feature/device/make";
 import { ContextMenu } from "@/platform/context-menu";
 import { Core } from "@/platform/core";
-import { CSS } from "@/platform/css";
+import { Device as PlatformDevice } from "@/platform/device";
 import { Group } from "@/platform/group";
 import { Link } from "@/platform/link";
 import { Tree } from "@/platform/tree";
@@ -120,39 +114,21 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   );
 };
 
-const Content = ({ resource, className, icon: _icon, ...rest }: Tree.ContentProps) => {
-  const { itemKey } = rest;
+const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
   const params = { key: resource.id.key };
   const { data: devStatus } = Device.useResultStatus(params);
   const { data: make } = Device.useResultMake(params);
   const { data: location = "" } = Device.useResultLocation(params);
   const integration = getIntegration(make);
-  const highlight = Tree.useHighlight();
   return (
-    <PTree.Item className={CSS.cls(className, CSS.B("device-tree-item"))} {...rest}>
-      <Flex.Box x grow align="center" className={CSS.B("name-location")}>
-        <span className={CSS.B("device-icon")}>{getIcon(integration)}</span>
-        <Text.MaybeEditable
-          id={List.itemNameID(itemKey)}
-          className={CSS.B("name")}
-          allowDoubleClick={false}
-          value={resource.name}
-          onChange
-          overflow="fade"
-          status={status.keepVariants(devStatus?.variant, "disabled")}
-          highlight={highlight}
-        />
-        <Tree.MatchGroup id={resource.id} />
-        {location !== "" && (
-          <Location.Location
-            value={location}
-            format={integration?.location}
-            className={CSS.B("device-location")}
-          />
-        )}
-      </Flex.Box>
-      <Status.Indicator status={devStatus} />
-    </PTree.Item>
+    <PlatformDevice.TreeItemContent
+      {...rest}
+      resource={resource}
+      logo={getIcon(integration)}
+      deviceStatus={devStatus}
+      location={location}
+      locationFormat={integration?.location}
+    />
   );
 };
 

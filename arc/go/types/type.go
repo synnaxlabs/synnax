@@ -269,8 +269,10 @@ func FromTelem(t telem.DataType) Type {
 	case telem.TimestampT:
 		return TimeStamp()
 	case telem.BytesT:
+		fallthrough
+	default:
+		return Type{Kind: KindInvalid}
 	}
-	return Type{Kind: KindInvalid}
 }
 
 // Zero returns the value a Param carries for the zero of t: 0 for numeric kinds,
@@ -305,6 +307,7 @@ func Zero(t Type) any {
 		KindIntegerConstant, KindFloatConstant, KindExactIntegerFloatConstant,
 		KindFunction, KindSequence, KindStage, KindVarRef:
 		return nil
+	default:
+		panic("unknown type kind " + t.Kind.String())
 	}
-	panic("unknown type kind " + t.Kind.String())
 }

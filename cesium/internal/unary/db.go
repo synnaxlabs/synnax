@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package unary is the database for one channel that stores its samples on disk. It
+// runs the iterators, writers, and deletes of that channel.
 package unary
 
 import (
@@ -15,22 +17,22 @@ import (
 	"sync/atomic"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
-	"github.com/synnaxlabs/cesium/internal/control"
+	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/resource"
-	xcontrol "github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 )
 
 // DB is a database for a single channel. It executes reads (via iterators) and writes
-// (via writers) against an underlying domain.DB. It also manages the channel's control
-// state, allowing for dynamic handoff between multiple writers.
+// (via writers) against an underlying domain.DB. It also holds the claims of the
+// channel's writers, so writers of one claim share a domain writer.
 type DB struct {
 	// domain is the underlying domain database on which writes will be executed.
-	domain     *domain.DB
-	controller *control.Controller[*controlledWriter]
+	domain *domain.DB
+	// claims holds the claims of the channel's writers.
+	claims *claim.Set[*sharedWriter]
 	// idx is the index used for resolving timestamp positions on this channel.
 	idx       *index.Domain
 	wrapError func(error) error
@@ -80,26 +82,21 @@ func (db *DB) SetIndex(idx *index.Domain) { db.idx = idx }
 // reserved, keeping the data ordered after everything already persisted. It returns an
 // error when no leading domain is left.
 func (db *DB) WriteCursor(ts telem.TimeStamp) (telem.Alignment, error) {
-	if cw, ok := db.controller.ResourceAt(ts.Range(ts + 1)); ok {
+	if cw, ok := db.claims.ResourceAt(ts.Range(ts + 1)); ok {
 		return cw.loadAlignment(), nil
 	}
 	return db.leadingAlignment.Next()
 }
 
-// LeadingControlState returns the first chronological gate in this unary database.
-func (db *DB) LeadingControlState() *control.State {
-	return db.controller.LeadingState()
-}
-
 // OpenHold holds tr so that writers that open on it wait until the caller calls
-// release. It returns whether db has data in tr, or true if a writer controls part of
-// tr. MarkClosed refuses until release.
+// release. It returns whether db has data in tr, or true if a writer claims part of tr.
+// MarkClosed refuses until release.
 func (db *DB) OpenHold(
 	ctx context.Context,
 	tr telem.TimeRange,
 ) (hasData bool, release func(), err error) {
-	if release, err = db.openNonWriteOp(tr, "hold"); err != nil {
-		if errors.Is(err, xcontrol.ErrUnauthorized) {
+	if release, err = db.openNonWriteOp(tr); err != nil {
+		if errors.Is(err, claim.ErrHeld) {
 			return true, func() {}, nil
 		}
 		return false, nil, err
@@ -115,7 +112,7 @@ func (db *DB) OpenHold(
 func (db *DB) Size() telem.Size { return db.domain.Size() }
 
 // Persist writes the index of the domains of the channel to disk, so that a reopen sees
-// every commit made before the call. It needs no writer and no control.
+// every commit made before the call. It needs no writer and no claim.
 func (db *DB) Persist() error { return db.wrapError(db.domain.Persist()) }
 
 // Retain keeps db open for a user that is not one of its writers or iterators, such as

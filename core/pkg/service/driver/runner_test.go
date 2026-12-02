@@ -67,6 +67,7 @@ var _ = Describe("Runner", func() {
 			},
 		}))
 		DeferCleanup(func() { Expect(r.Stop()).To(Succeed()) })
+		StartRun(r.Run)
 		return r
 	}
 
@@ -74,6 +75,12 @@ var _ = Describe("Runner", func() {
 		GinkgoHelper()
 		return retrieveStatus[task.StatusDetails](ctx, t.ResourceID())
 	}
+
+	Describe("Run", func() {
+		It("Should return nil at once", func(ctx SpecContext) {
+			Expect(open(waitRun).Run(ctx)).To(Succeed())
+		})
+	})
 
 	Describe("NewRunner", func() {
 		It("Should reject a configuration with no open", func() {
@@ -140,6 +147,7 @@ var _ = Describe("Runner", func() {
 						return nil, errors.New("port is in use")
 					},
 				}))
+				StartRun(r.Run)
 				Expect(r.Start(ctx, "cmd-1")).To(MatchError("port is in use"))
 				stat := retrieve(ctx)
 				Expect(stat.Variant).To(Equal(status.VariantError))
@@ -161,6 +169,7 @@ var _ = Describe("Runner", func() {
 						return nil, errors.New("port is in use")
 					},
 				}))
+				StartRun(r.Run)
 				Expect(r.Exec(ctx, task.Command{Type: "start", Key: "cmd-1"})).
 					To(Succeed())
 				stat := retrieve(ctx)
@@ -186,6 +195,7 @@ var _ = Describe("Runner", func() {
 						return nil, errors.New("port is in use")
 					},
 				}))
+				StartRun(r.Run)
 				Expect(r.Exec(cmdCtx, task.Command{Type: "start", Key: "cmd-1"})).
 					To(Succeed())
 				Expect(cmdCtx.Err()).To(MatchError(context.Canceled))

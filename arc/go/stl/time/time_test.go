@@ -424,6 +424,8 @@ var _ = Describe("Time", func() {
 					mondays++
 				case stdtime.Tuesday, stdtime.Wednesday, stdtime.Thursday,
 					stdtime.Friday, stdtime.Saturday:
+				default:
+					Fail("unknown weekday " + day.Weekday().String())
 				}
 				if !swept(day, n) {
 					continue
