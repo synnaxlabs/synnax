@@ -43,7 +43,10 @@ cc_library(
 
 cc_binary(
     name = "telem_bench",
-    srcs = ["frame_bench.cpp"],
+    srcs = [
+        "frame_bench.cpp",
+        "series_bench.cpp",
+    ],
     deps = [
         "//x/cpp/telem",
         "@google_benchmark//:benchmark_main",
