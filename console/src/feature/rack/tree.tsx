@@ -217,15 +217,11 @@ const TreeItem = Tree.createItem({
       { where: { rack: { eq: Number(id.key) } } },
       Tree.toResource("ni_device"),
     ),
-    ...(FLAGS.typedOPCUAServers
-      ? [
-          Tree.createSource(
-            client.opcua.servers,
-            { where: { rack: { eq: Number(id.key) } } },
-            Tree.toResource("opcua_server"),
-          ),
-        ]
-      : []),
+    Tree.createSource(
+      client.opcua.servers,
+      { where: { rack: { eq: Number(id.key) } } },
+      Tree.toResource("opcua_server"),
+    ),
     ...(FLAGS.typedMQTTBrokers
       ? [
           Tree.createSource(

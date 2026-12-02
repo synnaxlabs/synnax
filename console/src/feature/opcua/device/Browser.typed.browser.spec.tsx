@@ -18,11 +18,6 @@ import { createScannedDevice } from "@/feature/opcua/testutil";
 import { answerNextCommand } from "@/platform/task/testutil";
 import { createConsoleWrapper } from "@/testutil";
 
-vi.mock("@/flags", async (importOriginal) => {
-  const { FLAGS } = await importOriginal<{ FLAGS: object }>();
-  return { FLAGS: { ...FLAGS, typedOPCUAServers: true } };
-});
-
 const client = createTestClient();
 
 const TANK: OPCUA.Device.ScannedNode = {
