@@ -1045,6 +1045,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Secret:          l.Secret,
 		Certificate:     l.Certificate,
 		Signals:         l.Signals,
+		Legacy:          l.Device,
+		Channel:         l.Channel,
 	}); !ok(err, l.OPCUA) {
 		return nil, err
 	}
@@ -1335,8 +1337,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			l.HTTP.WriteICDMigration(taskNames(l.Task)),
 			l.MQTT.ICDMigration(taskNames(l.Task)),
 			l.Channel.UntypedDeleteMigration(),
-			opcua.PasswordMigration(l.Secret),
-			opcua.CertificateMigration(l.Certificate, l.Status),
 			clearUnissuedChannelLinks(
 				l.Schematic,
 				l.Table,
