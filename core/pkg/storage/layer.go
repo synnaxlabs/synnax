@@ -124,6 +124,11 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	UpdateBackupDisabled *bool
+	// ErrorHandler gets each error that the time-series engine survives and no call
+	// returns. It must not block.
+	//
+	// [OPTIONAL] - Defaults to the engine's log of the error at the Error level.
+	ErrorHandler func(error)
 }
 
 var _ config.Config[LayerConfig] = LayerConfig{}
@@ -153,6 +158,7 @@ func (cfg LayerConfig) Override(other LayerConfig) LayerConfig {
 		cfg.UpdateBackupDisabled,
 		other.UpdateBackupDisabled,
 	)
+	cfg.ErrorHandler = override.Nil(cfg.ErrorHandler, other.ErrorHandler)
 	if cfg.InMemory != nil && *cfg.InMemory {
 		cfg.Dirname = ""
 	}
@@ -575,10 +581,12 @@ func openTS(ctx context.Context, cfg LayerConfig, fs xfs.FS) (*cesium.DB, error)
 			cfg.TSEngine,
 		)
 	}
-	return cesium.Open(
-		ctx,
-		path.Join(cfg.Dirname, cesiumDir),
+	opts := []cesium.Option{
 		cesium.WithFS(fs),
 		cesium.WithInstrumentation(cfg.Child("ts")),
-	)
+	}
+	if cfg.ErrorHandler != nil {
+		opts = append(opts, cesium.WithErrorHandler(cfg.ErrorHandler))
+	}
+	return cesium.Open(ctx, path.Join(cfg.Dirname, cesiumDir), opts...)
 }

@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	"github.com/synnaxlabs/synnax/pkg/service/fault"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -365,6 +366,10 @@ func BootupCore(
 	}
 	cfg.L.Info("using working directory", zap.String("dir", workDir))
 
+	// The storage layer reports its faults before the status service opens, so the
+	// reporter raises their statuses once the service layer binds it.
+	faults := fault.New(fault.Config{Instrumentation: cfg.Child("fault")})
+	lifetimes.Go(root, "fault", faults.Run, nil)
 	var storageLife context.Context
 	storageLayer, err := storage.OpenLayer(stop, storage.LayerConfig{
 		Instrumentation:      cfg.Child("storage"),
@@ -372,6 +377,7 @@ func BootupCore(
 		Dirname:              cfg.dataPath,
 		Version:              vsn,
 		UpdateBackupDisabled: cfg.updateBackupDisabled,
+		ErrorHandler:         faults.Handle,
 	})
 	if err == nil {
 		update = storageLayer.Update
@@ -437,6 +443,7 @@ func BootupCore(
 	if !ok(err, nil) {
 		return err
 	}
+	faults.Bind(distributionLayer.DB, serviceLayer.Status)
 
 	// No client reaches the data before the commit, so an undo loses no writes.
 	if update != nil {
