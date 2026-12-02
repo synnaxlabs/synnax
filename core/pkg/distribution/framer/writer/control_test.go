@@ -170,7 +170,7 @@ var _ = Describe("Control moved from Cesium", func() {
 							MatchError(ContainSubstring(fmt.Sprintf(
 								"cannot write to time range %v because writer "+
 									"[Live]<live> holds it",
-								(10*telem.SecondTS).Range(telem.TimeStampMax),
+								(10*telem.SecondTS).Range(10*telem.SecondTS+1),
 							))),
 						))
 						Expect(w.Close()).To(MatchError(validate.ErrValidation))

@@ -53,7 +53,7 @@ func (s *Service) newStorage(
 	if err != nil {
 		// The transfers of the open were never notified, so neither is the release.
 		g.release()
-		return nil, s.controls.nameHolder(err, cfg.Start.Range(telem.TimeStampMax))
+		return nil, s.controls.nameOpenHolder(err, cfg.Start)
 	}
 	s.controls.notify(transfers)
 	return s.newSession(w, cfg, autoIndex, g), nil
