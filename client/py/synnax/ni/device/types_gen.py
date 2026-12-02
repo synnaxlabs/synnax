@@ -556,8 +556,7 @@ class Identity(BaseModel):
         alias: Is the NI-MAX alias of the device, such as cDAQ1Mod1.
         model: Is the product name of the device.
         chassis: Is the chassis that holds the device. Absent for a standalone device.
-        hardware: Is what the Driver read from DAQmx about the device. An update without
-            it keeps the stored value.
+        hardware: Is what the Driver read from DAQmx about the device.
     """
 
     rack: rack_.Key = Field(gt=0, le=4294967295)
@@ -623,27 +622,6 @@ class Device(BaseModel):
     @_override
     def __hash__(self) -> int:
         return hash(self.key)
-
-
-class IdentityUpdate(Identity):
-    """Writes the fields that the scanner owns."""
-
-    group: Literal["identity"] = "identity"
-
-
-class ConfigurationUpdate(Configuration):
-    """Replaces the fields that the user owns. A client sends the whole group, because a
-    field it leaves out is cleared.
-    """
-
-    group: Literal["configuration"] = "configuration"
-
-
-# Is a write to one field group of a device.
-Update = Annotated[
-    IdentityUpdate | ConfigurationUpdate,
-    Field(discriminator="group"),
-]
 
 
 class RetrieveResponse(BaseModel):

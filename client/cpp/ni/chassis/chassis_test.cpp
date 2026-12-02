@@ -26,11 +26,11 @@ TEST(Client, CreatesUpdatesAndDeletes) {
         .model = "cDAQ-9189",
     };
     ASSERT_NIL(client.ni.chassis.create(chassis));
-    ConfigurationUpdate configuration;
-    configuration.name = "Bench chassis";
-    const auto got = ASSERT_NIL_P(
-        client.ni.chassis.update(chassis.key, Update(configuration))
-    );
+    ASSERT_NIL(client.ni.chassis.dispatch(
+        chassis.key,
+        {set(SetPayload{.path = {"name"}, .value = "Bench chassis"})}
+    ));
+    const auto got = ASSERT_NIL_P(client.ni.chassis.retrieve(chassis.key));
     ASSERT_EQ(got.name, "Bench chassis");
     ASSERT_EQ(got.resource_name, chassis.resource_name);
     ASSERT_NIL(client.ni.chassis.del({chassis.key}));
