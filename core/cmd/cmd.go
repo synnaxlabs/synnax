@@ -18,6 +18,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/cert"
+	"github.com/synnaxlabs/synnax/cmd/purge"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/cmd/update"
 	"github.com/synnaxlabs/synnax/cmd/version"
@@ -51,6 +52,7 @@ func NewCmd() *cobra.Command {
 		cert.NewCmd(),
 		start.NewCmd(),
 		update.NewCmd(release.DefaultConfig),
+		purge.NewCmd(),
 	)
 	root.AddCommand(serviceCmds()...)
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
