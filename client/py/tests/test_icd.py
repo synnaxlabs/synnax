@@ -139,34 +139,24 @@ class TestICD:
         assert isinstance(timestamp, sy.icd.TimestampJSONField)
         assert timestamp.time_format == "unix_ms"
 
-    def test_create_json_enum_values_and_defaults(self, client: sy.Synnax) -> None:
-        """Should keep the enum values and defaults of JSON fields."""
+    def test_create_json_states_and_defaults(self, client: sy.Synnax) -> None:
+        """Should keep the states, enum values, and defaults of JSON fields."""
+        switch = client.enumerations.create(
+            name=str(uuid4()),
+            entries=[
+                sy.enumeration.Entry(key="off", value=0, name="Off"),
+                sy.enumeration.Entry(key="on", value=1, name="On"),
+            ],
+        )
         fields: list[sy.icd.JSONField] = [
             sy.icd.FloatJSONField(
-                name="level",
-                pointer="/level",
-                enum_values=[
-                    payload.FloatEntry(label="FULL", value=payload.Float(100.5))
-                ],
-                default=payload.Float(-1.5),
+                name="level", pointer="/level", default=payload.Float(-1.5)
             ),
             sy.icd.IntegerJSONField(
-                name="delta",
-                pointer="/delta",
-                enum_values=[
-                    payload.IntegerEntry(label="MIN", value=payload.Integer(-(2**63)))
-                ],
-                default=payload.Integer(2**63 - 1),
+                name="delta", pointer="/delta", default=payload.Integer(2**63 - 1)
             ),
             sy.icd.UnsignedJSONField(
-                name="count",
-                pointer="/count",
-                enum_values=[
-                    payload.UnsignedEntry(
-                        label="MAX", value=payload.Unsigned(2**64 - 1)
-                    )
-                ],
-                default=payload.Unsigned(2**64 - 2),
+                name="count", pointer="/count", default=payload.Unsigned(2**64 - 2)
             ),
             sy.icd.StringJSONField(
                 name="state",
@@ -177,7 +167,13 @@ class TestICD:
             sy.icd.BooleanJSONField(
                 name="armed",
                 pointer="/armed",
-                enum_values=[payload.BooleanEntry(label="yes", value=True)],
+                states=sy.icd.States(
+                    enumeration=switch.key,
+                    words=[
+                        sy.icd.Word(text="yes", entry="on"),
+                        sy.icd.Word(text="no", entry="off"),
+                    ],
+                ),
                 default=False,
             ),
             sy.icd.TimestampJSONField(

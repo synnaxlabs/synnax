@@ -197,21 +197,31 @@ read = sy.icd.ReadMessage(
 )
 ```
 
-### Enum fields
+### Fields with words
 
-Map text labels to numbers:
+Link a field to an enumeration, and give the word that the device sends for each entry.
+A read writes the value of the entry of each word:
 
 ```python
-from x import payload
-
+mode = client.enumerations.create(
+    name="Mode",
+    entries=[
+        sy.enumeration.Entry(key="off", value=0, name="Off"),
+        sy.enumeration.Entry(key="on", value=1, name="On"),
+        sy.enumeration.Entry(key="error", value=2, name="Error"),
+    ],
+)
 status = sy.icd.UnsignedJSONField(
     name="status",
     pointer="/status",
-    enum_values=[
-        payload.UnsignedEntry(label="OFF", value=payload.Unsigned(0)),
-        payload.UnsignedEntry(label="ON", value=payload.Unsigned(1)),
-        payload.UnsignedEntry(label="ERROR", value=payload.Unsigned(2)),
-    ],
+    states=sy.icd.States(
+        enumeration=mode.key,
+        words=[
+            sy.icd.Word(text="OFF", entry="off"),
+            sy.icd.Word(text="ON", entry="on"),
+            sy.icd.Word(text="ERROR", entry="error"),
+        ],
+    ),
 )
 ```
 

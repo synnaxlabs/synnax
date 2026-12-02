@@ -54,6 +54,7 @@ export {
   NotCachedError,
   NotFoundError,
   PathError,
+  PlanChangedError,
   ProviderLinkedError,
   QueryError,
   RouteError,
@@ -69,6 +70,7 @@ export { group } from "@/group";
 export { http } from "@/http";
 export { icd } from "@/icd";
 export { imex } from "@/imex";
+export { impact } from "@/impact";
 export { kafka } from "@/kafka";
 export { label } from "@/label";
 export { labjack } from "@/labjack";

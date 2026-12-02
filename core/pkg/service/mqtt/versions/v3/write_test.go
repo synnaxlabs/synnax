@@ -437,7 +437,6 @@ var _ = Describe("ResolveWriteConfig", func() {
 		ins, _ := observe()
 		ic, _ := lift(ctx, ins, config(plainTarget("plant/valve/set", ch)))
 		value := variantOf[icd.FloatJSONField](fields(ic.Messages[0])[0])
-		Expect(value.EnumValues).To(BeEmpty())
 		pending := in.Pending()
 		Expect(pending).To(HaveLen(1))
 		Expect(pending[0].Name).To(Equal("Valves: value"))

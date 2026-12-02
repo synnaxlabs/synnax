@@ -40,7 +40,6 @@ var _ = Describe("Variable-length channel", func() {
 					MetaCodec: json.Codec,
 					Channel: channel.Channel{
 						Key:      GenerateChannelKey(),
-						Name:     "index",
 						DataType: telem.TimestampT,
 						IsIndex:  true,
 					},
@@ -50,7 +49,6 @@ var _ = Describe("Variable-length channel", func() {
 					MetaCodec: json.Codec,
 					Channel: channel.Channel{
 						Key:      GenerateChannelKey(),
-						Name:     "strings",
 						DataType: telem.StringT,
 						Index:    indexDB.Channel().Key,
 					},
@@ -84,7 +82,6 @@ var _ = Describe("Variable-length channel", func() {
 						MetaCodec: json.Codec,
 						Channel: channel.Channel{
 							Key:      GenerateChannelKey(),
-							Name:     "json",
 							DataType: telem.JSONT,
 							Index:    indexDB.Channel().Key,
 						},
@@ -121,7 +118,6 @@ var _ = Describe("Variable-length channel", func() {
 						MetaCodec: json.Codec,
 						Channel: channel.Channel{
 							Key:      GenerateChannelKey(),
-							Name:     "bytes",
 							DataType: telem.BytesT,
 							Index:    indexDB.Channel().Key,
 						},
@@ -199,7 +195,6 @@ var _ = Describe("Variable-length channel", func() {
 							MetaCodec: json.Codec,
 							Channel: channel.Channel{
 								Key:      GenerateChannelKey(),
-								Name:     "flush-on-commit-idx",
 								DataType: telem.TimestampT,
 								IsIndex:  true,
 							},
@@ -211,7 +206,6 @@ var _ = Describe("Variable-length channel", func() {
 							MetaCodec: json.Codec,
 							Channel: channel.Channel{
 								Key:      GenerateChannelKey(),
-								Name:     "flush-on-commit-data",
 								DataType: telem.StringT,
 								Index:    idx.Channel().Key,
 							},
@@ -267,7 +261,6 @@ var _ = Describe("Variable-length channel", func() {
 							MetaCodec: json.Codec,
 							Channel: channel.Channel{
 								Key:      GenerateChannelKey(),
-								Name:     "cold-rebuild-idx",
 								DataType: telem.TimestampT,
 								IsIndex:  true,
 							},
@@ -277,7 +270,6 @@ var _ = Describe("Variable-length channel", func() {
 							MetaCodec: json.Codec,
 							Channel: channel.Channel{
 								Key:      GenerateChannelKey(),
-								Name:     "cold-rebuild-data",
 								DataType: telem.StringT,
 								Index:    seedIdx.Channel().Key,
 							},
@@ -306,7 +298,6 @@ var _ = Describe("Variable-length channel", func() {
 							MetaCodec: json.Codec,
 							Channel: channel.Channel{
 								Key:      seedIdx.Channel().Key,
-								Name:     "cold-rebuild-idx",
 								DataType: telem.TimestampT,
 								IsIndex:  true,
 							},
@@ -318,7 +309,6 @@ var _ = Describe("Variable-length channel", func() {
 							MetaCodec: json.Codec,
 							Channel: channel.Channel{
 								Key:      seedData.Channel().Key,
-								Name:     "cold-rebuild-data",
 								DataType: telem.StringT,
 								Index:    reopenIdx.Channel().Key,
 							},
@@ -357,7 +347,6 @@ var _ = Describe("Variable-length channel", func() {
 							MetaCodec: json.Codec,
 							Channel: channel.Channel{
 								Key:      GenerateChannelKey(),
-								Name:     "rollover-idx",
 								DataType: telem.TimestampT,
 								IsIndex:  true,
 							},
@@ -370,7 +359,6 @@ var _ = Describe("Variable-length channel", func() {
 							MetaCodec: json.Codec,
 							Channel: channel.Channel{
 								Key:      GenerateChannelKey(),
-								Name:     "rollover-data",
 								DataType: telem.StringT,
 								Index:    idx.Channel().Key,
 							},
@@ -446,7 +434,6 @@ var _ = Describe("Variable-length channel", func() {
 							MetaCodec: json.Codec,
 							Channel: channel.Channel{
 								Key:      GenerateChannelKey(),
-								Name:     "multi-commit-idx",
 								DataType: telem.TimestampT,
 								IsIndex:  true,
 							},
@@ -458,7 +445,6 @@ var _ = Describe("Variable-length channel", func() {
 							MetaCodec: json.Codec,
 							Channel: channel.Channel{
 								Key:      GenerateChannelKey(),
-								Name:     "multi-commit-data",
 								DataType: telem.StringT,
 								Index:    idx.Channel().Key,
 							},
@@ -515,7 +501,6 @@ var _ = Describe("Variable-length channel", func() {
 							MetaCodec: json.Codec,
 							Channel: channel.Channel{
 								Key:      GenerateChannelKey(),
-								Name:     "idx2",
 								DataType: telem.TimestampT,
 								IsIndex:  true,
 							},
@@ -526,7 +511,6 @@ var _ = Describe("Variable-length channel", func() {
 							MetaCodec: json.Codec,
 							Channel: channel.Channel{
 								Key:      GenerateChannelKey(),
-								Name:     "data2",
 								DataType: telem.StringT,
 								Index:    idx2.Channel().Key,
 							},
@@ -635,7 +619,6 @@ var _ = Describe("Variable-length channel", func() {
 							MetaCodec: json.Codec,
 							Channel: channel.Channel{
 								Key:      GenerateChannelKey(),
-								Name:     "handoff-idx",
 								DataType: telem.TimestampT,
 								IsIndex:  true,
 							},
@@ -647,7 +630,6 @@ var _ = Describe("Variable-length channel", func() {
 							MetaCodec: json.Codec,
 							Channel: channel.Channel{
 								Key:      GenerateChannelKey(),
-								Name:     "handoff-data",
 								DataType: telem.StringT,
 								Index:    idx.Channel().Key,
 							},
@@ -720,7 +702,6 @@ var _ = Describe("Variable-length channel", func() {
 							MetaCodec: json.Codec,
 							Channel: channel.Channel{
 								Key:      GenerateChannelKey(),
-								Name:     "handoff-uncommitted-idx",
 								DataType: telem.TimestampT,
 								IsIndex:  true,
 							},
@@ -731,7 +712,6 @@ var _ = Describe("Variable-length channel", func() {
 							MetaCodec: json.Codec,
 							Channel: channel.Channel{
 								Key:      GenerateChannelKey(),
-								Name:     "handoff-uncommitted-data",
 								DataType: telem.StringT,
 								Index:    idx.Channel().Key,
 							},
@@ -785,7 +765,6 @@ var _ = Describe("Variable-length channel", func() {
 							MetaCodec: json.Codec,
 							Channel: channel.Channel{
 								Key:      GenerateChannelKey(),
-								Name:     "handoff-roundtrip-idx",
 								DataType: telem.TimestampT,
 								IsIndex:  true,
 							},
@@ -796,7 +775,6 @@ var _ = Describe("Variable-length channel", func() {
 							MetaCodec: json.Codec,
 							Channel: channel.Channel{
 								Key:      GenerateChannelKey(),
-								Name:     "handoff-roundtrip-data",
 								DataType: telem.StringT,
 								Index:    idx.Channel().Key,
 							},
@@ -968,7 +946,6 @@ var _ = Describe("Variable-length channel", func() {
 						GCThreshold: 0.01,
 						Channel: channel.Channel{
 							Key:      GenerateChannelKey(),
-							Name:     "gc-test",
 							DataType: telem.StringT,
 							Index:    indexDB.Channel().Key,
 						},

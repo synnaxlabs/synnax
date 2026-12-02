@@ -850,6 +850,7 @@ var _ = Describe("Framer", func() {
 
 		// newValidating opens a service that encodes validation errors for the client.
 		newValidating := func() *apiframer.Service {
+			GinkgoHelper()
 			return MustSucceed(apiframer.NewService(apiframer.ServiceConfig{
 				Namer:    namer,
 				DB:       db,

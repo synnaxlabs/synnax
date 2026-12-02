@@ -104,6 +104,21 @@ def create_channel(
     )
 
 
+def create_states(client: sy.Synnax, name: str, words: list[str]) -> sy.icd.States:
+    """Create an enumeration named name whose entry i has the key words[i] and the
+    value i, and return states that link it with each of words."""
+    created = client.enumerations.create(
+        name=name,
+        entries=[
+            sy.enumeration.Entry(key=w, value=i, name=w) for i, w in enumerate(words)
+        ],
+    )
+    return sy.icd.States(
+        enumeration=created.key,
+        words=[sy.icd.Word(text=w, entry=w) for w in words],
+    )
+
+
 # ── Helpers (module-level for use by any test case) ──────────────
 
 

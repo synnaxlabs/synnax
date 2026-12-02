@@ -51,11 +51,10 @@ func expectUnauthorized(_ cesium.Frame, err error) {
 	Expect(err).To(MatchError(control.ErrUnauthorized))
 }
 
-// virtualChannel returns a virtual channel with the given key and name.
-func virtualChannel(key cesium.ChannelKey, name string) cesium.Channel {
+// virtualChannel returns a virtual channel with the given key.
+func virtualChannel(key cesium.ChannelKey) cesium.Channel {
 	return cesium.Channel{
 		Key:      key,
-		Name:     name,
 		DataType: telem.Int64T,
 		Virtual:  true,
 	}
