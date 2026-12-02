@@ -767,23 +767,27 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v1.WriteTarget{
-				ICD: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Key:      "test_1",
+				Disabled: false,
+				ICD:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
 				Message: v1.WriteMessage{
-					Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
+					Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
 					Bindings: []v1.WriteBinding{
 						{Variant: v1.ChannelWriteBinding{
 							WriteBaseBinding: fullyPopulatedWriteBaseBinding,
-							Channel:          channel.Key(6),
-							DataType:         new(telem.DataType("test_6")),
+							Channel:          channel.Key(8),
+							DataType:         new(telem.DataType("test_8")),
 						}},
 					},
 				},
-				Period: new(telem.TimeSpan(8)),
+				Period: new(telem.TimeSpan(10)),
 			}),
 			Entry("zero values", v1.WriteTarget{
-				ICD:     uuid.Nil(),
-				Message: v1.WriteMessage{Message: uuid.Nil(), Bindings: []v1.WriteBinding{}},
-				Period:  nil,
+				Key:      "",
+				Disabled: false,
+				ICD:      uuid.Nil(),
+				Message:  v1.WriteMessage{Message: uuid.Nil(), Bindings: []v1.WriteBinding{}},
+				Period:   nil,
 			}),
 		)
 	})
@@ -1355,18 +1359,20 @@ func BenchmarkEncodeDecodeWriteMessage(b *testing.B) {
 
 func BenchmarkEncodeDecodeWriteTarget(b *testing.B) {
 	seed := v1.WriteTarget{
-		ICD: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+		Key:      "test_1",
+		Disabled: false,
+		ICD:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
 		Message: v1.WriteMessage{
-			Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
+			Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
 			Bindings: []v1.WriteBinding{
 				{Variant: v1.ChannelWriteBinding{
 					WriteBaseBinding: fullyPopulatedWriteBaseBinding,
-					Channel:          channel.Key(6),
-					DataType:         new(telem.DataType("test_6")),
+					Channel:          channel.Key(8),
+					DataType:         new(telem.DataType("test_8")),
 				}},
 			},
 		},
-		Period: new(telem.TimeSpan(8)),
+		Period: new(telem.TimeSpan(10)),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -2821,18 +2827,20 @@ func FuzzDecodeWriteMessage(f *testing.F) {
 func FuzzDecodeWriteTarget(f *testing.F) {
 	{
 		seed := v1.WriteTarget{
-			ICD: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Key:      "test_1",
+			Disabled: false,
+			ICD:      uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
 			Message: v1.WriteMessage{
-				Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
+				Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
 				Bindings: []v1.WriteBinding{
 					{Variant: v1.ChannelWriteBinding{
 						WriteBaseBinding: fullyPopulatedWriteBaseBinding,
-						Channel:          channel.Key(6),
-						DataType:         new(telem.DataType("test_6")),
+						Channel:          channel.Key(8),
+						DataType:         new(telem.DataType("test_8")),
 					}},
 				},
 			},
-			Period: new(telem.TimeSpan(8)),
+			Period: new(telem.TimeSpan(10)),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2842,9 +2850,11 @@ func FuzzDecodeWriteTarget(f *testing.F) {
 	}
 	{
 		seed := v1.WriteTarget{
-			ICD:     uuid.Nil(),
-			Message: v1.WriteMessage{Message: uuid.Nil(), Bindings: []v1.WriteBinding{}},
-			Period:  nil,
+			Key:      "",
+			Disabled: false,
+			ICD:      uuid.Nil(),
+			Message:  v1.WriteMessage{Message: uuid.Nil(), Bindings: []v1.WriteBinding{}},
+			Period:   nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

@@ -438,9 +438,9 @@ func (m move) taskDataType(dev device.Key, loc location) telem.NumericDataType {
 	enabled := set.Set[telem.NumericDataType]{}
 	disabled := set.Set[telem.NumericDataType]{}
 	for l, s := range m.overrides[dev] {
-		at := l
-		at.dataType = loc.dataType
-		if at != loc {
+		want := loc
+		want.dataType = l.dataType
+		if l != want {
 			continue
 		}
 		if len(s.enabled) > 0 {

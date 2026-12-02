@@ -52,7 +52,6 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						FS:        MustSucceed(fs.Sub("index")),
 						MetaCodec: json.Codec,
 						Channel: channel.Channel{
-							Name:     "Alex",
 							Key:      index,
 							DataType: telem.TimestampT,
 							IsIndex:  true,
@@ -64,7 +63,6 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						FS:        MustSucceed(fs.Sub("data")),
 						MetaCodec: json.Codec,
 						Channel: channel.Channel{
-							Name:     "Megos",
 							Key:      data,
 							DataType: telem.Int64T,
 							Index:    index,
@@ -1942,7 +1940,6 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								FS:        MustSucceed(faulty.Sub("index")),
 								MetaCodec: json.Codec,
 								Channel: channel.Channel{
-									Name:     "Shackleton",
 									Key:      index,
 									DataType: telem.TimestampT,
 									IsIndex:  true,
@@ -1954,7 +1951,6 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								FS:        MustSucceed(faulty.Sub("data")),
 								MetaCodec: json.Codec,
 								Channel: channel.Channel{
-									Name:     "Wild",
 									Key:      data,
 									DataType: telem.Int64T,
 									Index:    index,
@@ -2460,7 +2456,6 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								FS:        MustSucceed(fs.Sub("index3")),
 								MetaCodec: json.Codec,
 								Channel: channel.Channel{
-									Name:     "Ozturk",
 									Key:      iKey,
 									DataType: telem.TimestampT,
 									IsIndex:  true,
@@ -2623,7 +2618,6 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						MetaCodec: json.Codec,
 						Channel: channel.Channel{
 							Key:      key,
-							Name:     "ludwig",
 							DataType: telem.TimestampT,
 							IsIndex:  true,
 						},
@@ -2702,7 +2696,6 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						FS:        indexFS,
 						MetaCodec: json.Codec,
 						Channel: channel.Channel{
-							Name:     "Fred",
 							Key:      indexKey,
 							DataType: telem.TimestampT,
 							IsIndex:  true,
@@ -2715,7 +2708,6 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						FS:        unaryFS,
 						MetaCodec: json.Codec,
 						Channel: channel.Channel{
-							Name:     "Armisen",
 							Key:      dataKey,
 							DataType: telem.Float32T,
 							Index:    indexKey,
@@ -2800,7 +2792,6 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						FS:        indexFS,
 						MetaCodec: json.Codec,
 						Channel: channel.Channel{
-							Name:     "GI",
 							Key:      indexKey,
 							DataType: telem.TimestampT,
 							IsIndex:  true,
@@ -2811,7 +2802,6 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						FS:        uFS1,
 						MetaCodec: json.Codec,
 						Channel: channel.Channel{
-							Name:     "Joe",
 							Key:      data1Key,
 							DataType: telem.Float32T,
 							Index:    indexKey,
@@ -2823,7 +2813,6 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 						FS:        uFS2,
 						MetaCodec: json.Codec,
 						Channel: channel.Channel{
-							Name:     "Jon",
 							Key:      data2Key,
 							DataType: telem.Uint8T,
 							Index:    indexKey,
@@ -2967,7 +2956,6 @@ var _ = Describe("Downsampled Iteration", func() {
 					MetaCodec: json.Codec,
 					Channel: channel.Channel{
 						Key:      indexKey,
-						Name:     "index",
 						DataType: telem.TimestampT,
 						IsIndex:  true,
 						Index:    indexKey,
@@ -2978,7 +2966,6 @@ var _ = Describe("Downsampled Iteration", func() {
 					MetaCodec: json.Codec,
 					Channel: channel.Channel{
 						Key:      GenerateChannelKey(),
-						Name:     "data",
 						DataType: telem.Int64T,
 						Index:    indexKey,
 					},
@@ -2992,7 +2979,6 @@ var _ = Describe("Downsampled Iteration", func() {
 					Instrumentation: stringIns,
 					Channel: channel.Channel{
 						Key:      GenerateChannelKey(),
-						Name:     "strings",
 						DataType: telem.StringT,
 						Index:    indexKey,
 					},
@@ -3198,7 +3184,6 @@ var _ = Describe("Chunked Iteration", func() {
 					MetaCodec: json.Codec,
 					Channel: channel.Channel{
 						Key:      indexKey,
-						Name:     "index",
 						DataType: telem.TimestampT,
 						IsIndex:  true,
 						Index:    indexKey,
@@ -3209,7 +3194,6 @@ var _ = Describe("Chunked Iteration", func() {
 					MetaCodec: json.Codec,
 					Channel: channel.Channel{
 						Key:      GenerateChannelKey(),
-						Name:     "data",
 						DataType: telem.Int64T,
 						Index:    indexKey,
 					},
@@ -3365,7 +3349,6 @@ var _ = Describe("Iterator cache", func() {
 			FS:        rec,
 			MetaCodec: json.Codec,
 			Channel: channel.Channel{
-				Name:     "Ada",
 				Key:      indexKey,
 				DataType: telem.TimestampT,
 				IsIndex:  true,
@@ -3385,7 +3368,6 @@ var _ = Describe("Iterator cache", func() {
 				FS:        MustSucceed(mem.Sub(fmt.Sprintf("data_%d", key))),
 				MetaCodec: json.Codec,
 				Channel: channel.Channel{
-					Name:     fmt.Sprintf("Grace_%d", key),
 					Key:      key,
 					DataType: telem.Int64T,
 					Index:    indexKey,
