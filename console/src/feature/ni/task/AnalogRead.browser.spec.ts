@@ -387,14 +387,11 @@ describe("AnalogRead", () => {
     const named = await client.channels.retrieve(c1.channel);
     expect(named.name).toBe(namedChannel);
 
-    const updated = await client.devices.retrieve({
-      key: dev.key,
-      schemas: NI.Device.SCHEMAS,
-    });
-    expect(updated.properties.analogInput.index).not.toBe(0);
-    expect(updated.properties.analogInput.channels["0"]).toBe(c0.channel);
-    expect(updated.properties.analogInput.channels["1"]).toBe(c1.channel);
-    const index = await client.channels.retrieve(updated.properties.analogInput.index);
+    const [updated] = await NI.Device.retrieveTargets(client, [dev.key], "analogInput");
+    expect(updated.channels.index).not.toBe(0);
+    expect(updated.channels.channels["0"]).toBe(c0.channel);
+    expect(updated.channels.channels["1"]).toBe(c1.channel);
+    const index = await client.channels.retrieve(updated.channels.index);
     expect(index.name).toBe(`${identifier}_ai_time`);
     expect(index.isIndex).toBe(true);
   });
@@ -486,13 +483,8 @@ describe("AnalogRead", () => {
         firstTask.config.channels[0].channel,
       );
     });
-    const dvc = await client.devices.retrieve({
-      key: dev.key,
-      schemas: NI.Device.SCHEMAS,
-    });
-    expect(dvc.properties.analogInput.channels["0"]).toBe(
-      firstTask.config.channels[0].channel,
-    );
+    const [dvc] = await NI.Device.retrieveTargets(client, [dev.key], "analogInput");
+    expect(dvc.channels.channels["0"]).toBe(firstTask.config.channels[0].channel);
   });
 
   it("should mark the channel list when the task has no channels", async () => {

@@ -7,17 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type device, ni, type Synnax } from "@synnaxlabs/client";
-import { Device as PDevice, Flux } from "@synnaxlabs/pluto";
+import { ni, type Synnax } from "@synnaxlabs/client";
+import { Flux } from "@synnaxlabs/pluto";
 import { verbs } from "@synnaxlabs/x";
-
-import { type Device, SCHEMAS } from "@/feature/ni/device/types";
-
-const { useResult: useResultMultiple } = PDevice.createRetrieveMultiple(SCHEMAS);
-
-/** The devices the keys name, or undefined until they resolve or on failure. */
-export const useByKeys = (keys: device.Key[]): Device[] | undefined =>
-  useResultMultiple(keys.length === 0 ? null : { where: { key: { in: keys } } }).data;
 
 const { useResult: useTypedResult } = Flux.createRetrieve<
   { keys: ni.device.Key[] },
