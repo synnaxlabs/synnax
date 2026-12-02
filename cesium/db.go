@@ -70,6 +70,9 @@ type Metrics struct {
 type DB struct {
 	// removals tracks the background removals of deleted channel data.
 	removals sync.WaitGroup
+	// releasing counts the removals that are releasing their retain on an index, so
+	// that the free of that index starts its removal also after Close starts.
+	releasing atomic.Int32
 	*options
 	// intents makes each delete durable until the files of its channels are gone.
 	intents        *intents
@@ -211,8 +214,9 @@ func (db *DB) Run(ctx context.Context) error {
 // channel with no open writer, iterator, or delete. While a channel, open or deleted,
 // refuses, Close returns an error wrapping ErrOpen. Call it again after closing what
 // holds the channel: it closes the channels still open, and returns nil once all are
-// closed. Close waits for the removals of deleted channels and starts none, so the next
-// Open removes the files of a deleted channel that is open when Close starts.
+// closed. Close waits for the removals of deleted channels. It starts none, except the
+// removal of an index that a removal it waits for frees, so the next Open removes the
+// files of a deleted channel that is open when Close starts.
 func (db *DB) Close() error {
 	db.guard.check()
 	first, err := db.run.Close()

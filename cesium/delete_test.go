@@ -1673,6 +1673,25 @@ var _ = Describe("Background removal", func() {
 			Expect(fsys.Exists(channelKeyToPath(data))).To(BeFalse())
 		})
 
+		It("Should remove an index deleted with its data channel when Close starts "+
+			"before the data channel's removal ends", func(ctx SpecContext) {
+			hold := make(chan struct{})
+			var held sync.Once
+			fsys.SetOptions(WithBeforeRemove(func() { held.Do(func() { <-hold }) }))
+			Expect(db.Delete([]cesium.ChannelKey{key, data})).To(Succeed())
+			closed := make(chan error, 1)
+			go func() { closed <- db.Close() }()
+			Eventually(func() error {
+				_, err := db.RetrieveChannel(ctx, data)
+				return err
+			}).Should(MatchError(cesium.ErrDBClosed))
+			close(hold)
+			Eventually(closed).Should(Receive(Succeed()))
+			for _, k := range []cesium.ChannelKey{key, data} {
+				Expect(fsys.Exists(channelKeyToPath(k))).To(BeFalse())
+			}
+		})
+
 		It("Should keep the index of a data channel whose removal fails", func(
 			ctx SpecContext,
 		) {

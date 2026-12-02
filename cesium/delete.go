@@ -85,8 +85,8 @@ func dirNameToKey(name string) (ChannelKey, error) {
 // in the call or at the close of the last one. The files of an index go only after the
 // files of each channel that it indexes. Delete also removes the directory that an
 // older Core wrote for a virtual channel with one of the keys. Close waits for the
-// removals, and starts none. A removal that fails goes to the error handler, and the
-// next Open removes the files.
+// removals. A removal that fails goes to the error handler, and the next Open removes
+// the files.
 func (db *DB) Delete(keys []ChannelKey) error {
 	db.guard.check()
 	db.mu.Lock()
@@ -129,12 +129,13 @@ func (db *DB) drop(key ChannelKey) {
 }
 
 // free starts the removal of the files of the dropped channel u. Once Close starts,
-// free removes nothing, and the next Open removes the files.
+// free removes nothing, and the next Open removes the files, unless a removal that
+// Close waits for frees u as its index.
 func (db *DB) free(u *unary.DB, releaseIndex func()) {
 	db.drops.Lock()
 	defer db.drops.Unlock()
 	db.drops.pending.Remove(u)
-	if db.closed.Load() {
+	if db.closed.Load() && db.releasing.Load() == 0 {
 		if releaseIndex != nil {
 			db.drops.kept = append(db.drops.kept, releaseIndex)
 		}
@@ -170,7 +171,11 @@ func (db *DB) startRemoval(key ChannelKey, releaseIndex func()) {
 			db.errorHandler(channel.Wrap(key, err))
 		}
 		if releaseIndex != nil {
+			// The free of the index runs in the release, and Close waits for this
+			// removal, so the index's removal can start after Close starts.
+			db.releasing.Add(1)
 			releaseIndex()
+			db.releasing.Add(-1)
 		}
 	})
 }
