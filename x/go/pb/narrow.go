@@ -21,7 +21,7 @@ import (
 func Narrow[T, S types.Integer](v S) (T, error) {
 	n, err := math.Narrow[T](v)
 	if err != nil {
-		return 0, errors.Wrap(validate.ErrValidation, err.Error())
+		return 0, errors.Wrapf(validate.ErrValidation, "%d is out of range", v)
 	}
 	return n, nil
 }
