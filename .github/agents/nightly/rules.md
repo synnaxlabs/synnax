@@ -31,8 +31,9 @@ reached.
 5. Before you open a PR, look for an open PR on the same finding
    (`gh pr list --search "<words>"`). Skip a finding that already has one.
 6. Before you push, run the format check, the lint, and the tests of each package you
-   touched. Push only when they pass. When a tool is missing, run the checks you can and
-   name the missing one in the PR description.
+   touched. Push only when they pass. A Core of `main` runs at `localhost:9090` for the
+   client tests. When a tool is missing, run the checks you can and name the missing one
+   in the PR description.
 
 ## Security issues
 
