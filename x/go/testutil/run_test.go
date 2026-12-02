@@ -11,6 +11,7 @@ package testutil_test
 
 import (
 	"context"
+	"runtime/pprof"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -146,6 +147,20 @@ var _ = Describe("GoRun", func() {
 			return g.Wait()
 		})
 		Expect(childStarted.Load()).To(BeTrue())
+		Expect(stop()).To(Succeed())
+	})
+
+	It("returns once a goroutine with pprof labels is blocked", func(ctx SpecContext) {
+		stop := GoRun(ctx, func(ctx context.Context) error {
+			pprof.Do(
+				ctx,
+				pprof.Labels("routine", "labeled"),
+				func(ctx context.Context) {
+					<-ctx.Done()
+				},
+			)
+			return nil
+		})
 		Expect(stop()).To(Succeed())
 	})
 

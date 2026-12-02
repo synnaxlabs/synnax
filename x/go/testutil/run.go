@@ -113,6 +113,8 @@ func waitUntilSettled(root uint64) {
 // goroutine that runs, is in a system call, or waits for a lock or the garbage
 // collector is still on its way.
 func parked(state string) bool {
+	// The state of a goroutine with pprof labels ends with "] {labels}".
+	state, _, _ = strings.Cut(state, "]")
 	reason, _, _ := strings.Cut(state, ",")
 	switch strings.TrimSuffix(reason, " (scan)") {
 	case "chan receive", "chan send", "chan receive (nil chan)", "chan send (nil chan)",
