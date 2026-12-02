@@ -215,6 +215,48 @@ var _ = Describe("DB", func() {
 				FileSize:        5 * telem.Gigabyte,
 			})).Error().To(MatchError(ContainSubstring("file_size")))
 		})
+		It(
+			"Should keep the pointers before the tail that a failed write of the index left",
+			func(ctx SpecContext) {
+				mem := fs.NewMem()
+				open := func(fsys fs.FS) *domain.DB {
+					GinkgoHelper()
+					return MustSucceed(domain.Open(domain.Config{
+						FS:              fsys,
+						Instrumentation: PanicLogger(),
+					}))
+				}
+				ranges := []telem.TimeRange{
+					(10 * telem.SecondTS).SpanRange(telem.Second),
+					(20 * telem.SecondTS).SpanRange(telem.Second),
+				}
+				db := open(mem)
+				for _, tr := range ranges {
+					Expect(testutil.WriteDomain(ctx, db, tr, []byte{1, 2, 3, 4})).
+						To(Succeed())
+				}
+				Expect(db.Close()).To(Succeed())
+				// The index write truncates the file to hold three pointers, then fails
+				// to
+				// write them, which leaves a pointer of zeros after the two.
+				db = open(WrapFaultyFS(mem, WithFailWriteAt("index.domain")))
+				Expect(testutil.WriteDomain(
+					ctx,
+					db,
+					(30 * telem.SecondTS).SpanRange(telem.Second),
+					[]byte{1, 2, 3, 4},
+				)).To(MatchError(ErrFault))
+				Expect(db.Close()).To(Succeed())
+				db = DeferClose(open(mem))
+				iter := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
+				var read []telem.TimeRange
+				for ok := iter.SeekFirst(ctx); ok && len(read) <= len(ranges); ok = iter.Next() {
+					read = append(read, iter.TimeRange())
+				}
+				Expect(iter.Close()).To(Succeed())
+				Expect(read).To(Equal(ranges))
+			},
+		)
 	})
 
 	Describe("Attempting Operations on a Closed DB", func() {

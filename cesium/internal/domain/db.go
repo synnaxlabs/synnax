@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 // DB provides a persistent, concurrent store for reading and writing domains of
@@ -152,9 +153,17 @@ func Open(configs ...Config) (*DB, error) {
 		return nil, err
 	}
 	idx.indexPersist = idxPst
-	idx.mu.pointers, err = idxPst.load()
+	pointers, err := idxPst.load()
 	if err != nil {
 		return nil, errors.Combine(err, idxPst.Close())
+	}
+	idx.mu.pointers = writtenPrefix(pointers)
+	if dropped := len(pointers) - len(idx.mu.pointers); dropped > 0 {
+		cfg.L.Warn(
+			"dropped the domain pointers after the first that no write could leave",
+			zap.Int("kept", len(idx.mu.pointers)),
+			zap.Int("dropped", dropped),
+		)
 	}
 	var initialSize int64
 	for i := range idx.mu.pointers {

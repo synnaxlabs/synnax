@@ -44,6 +44,19 @@ func (ip *indexPersist) load() ([]pointer, error) {
 	return ip.p.load()
 }
 
+// writtenPrefix returns the pointers of ptrs before the first that no write of the
+// index could leave: one that holds no bytes, ends before it starts, or starts before
+// the one before it ends. A crash or a failed write between the truncate and the write
+// of a persist leaves such a tail.
+func writtenPrefix(ptrs []pointer) []pointer {
+	for i, p := range ptrs {
+		if p.size == 0 || p.End < p.Start || (i > 0 && p.Start < ptrs[i-1].End) {
+			return ptrs[:i]
+		}
+	}
+	return ptrs
+}
+
 // prepare encodes the pointers from start or from the first unpersisted pointer, if
 // earlier, so the returned write can run after the pointers change. Prepared writes run
 // in the order they prepare, so the caller must hold idx.mu for writing and must run
