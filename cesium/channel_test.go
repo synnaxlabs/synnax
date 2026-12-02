@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -472,4 +473,30 @@ var _ = Describe("Channel create", func() {
 		Eventually(created).Should(Receive(BeNil()))
 		Expect(db.RetrieveChannel(ctx, data.Key)).To(HaveField("Index", index.Key))
 	})
+	It(
+		"Should make Close wait for a create that syncs its files",
+		func(ctx SpecContext) {
+			h := &syncHold{held: make(chan struct{}), release: make(chan struct{})}
+			disk := MustSucceed(fault.New(fault.Config{}))
+			db := openDBOnFS(ctx, holdSyncFS{FS: disk, h: h})
+			release := sync.OnceFunc(func() { close(h.release) })
+			DeferCleanup(release)
+			h.armed.Store(true)
+			created := make(chan error, 1)
+			go func() {
+				created <- db.CreateChannel(
+					ctx,
+					cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
+				)
+			}()
+			Eventually(h.held).Should(BeClosed())
+			closed := make(chan error, 1)
+			go func() { closed <- db.Close() }()
+			Consistently(closed, 100*time.Millisecond).ShouldNot(Receive())
+			release()
+			Eventually(created).Should(Receive(MatchError(cesium.ErrDBClosed)))
+			Eventually(closed).Should(Receive(BeNil()))
+			Expect(disk.Exists("1")).To(BeFalse())
+		},
+	)
 })

@@ -40,6 +40,7 @@ func (db *DB) CreateChannel(ctx context.Context, ch ...Channel) error {
 	if len(valid) == 0 {
 		return err
 	}
+	defer db.creates.Done()
 	defer db.releaseNewChannels(valid)
 	written, writeErr := db.writeMeta(ctx, valid)
 	syncErr := db.keepDirs(valid, len(written))
@@ -55,10 +56,15 @@ func (db *DB) CreateChannel(ctx context.Context, ch ...Channel) error {
 // reserveNewChannels waits for a DeleteTimeRange on the index of a channel in ch to
 // return. It returns the channels of ch before the first that cannot be created, as
 // they are stored, and the error of that channel. It reserves their keys, so no other
-// call creates them until releaseNewChannels.
+// call creates them until releaseNewChannels, and counts the call in db.creates when
+// it returns a channel. It returns ErrDBClosed after Close.
 func (db *DB) reserveNewChannels(ctx context.Context, ch []Channel) ([]Channel, error) {
 	for {
 		db.mu.Lock()
+		if db.closed.Load() {
+			db.mu.Unlock()
+			return nil, ErrDBClosed
+		}
 		done := db.indexDeleteDone(ch)
 		if done == nil {
 			break
@@ -74,6 +80,9 @@ func (db *DB) reserveNewChannels(ctx context.Context, ch []Channel) ([]Channel, 
 	valid, err := db.validateNewChannels(ch)
 	for _, c := range valid {
 		db.mu.creating.Add(c.Key)
+	}
+	if len(valid) > 0 {
+		db.creates.Add(1)
 	}
 	return valid, err
 }

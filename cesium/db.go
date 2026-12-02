@@ -50,6 +50,9 @@ type Metrics struct {
 type DB struct {
 	// removals tracks the background removals of deleted channel data.
 	removals sync.WaitGroup
+	// creates tracks the CreateChannel calls that started before Close, which Close
+	// waits for, since they write files with no lock held.
+	creates sync.WaitGroup
 	*options
 	// controlUpdates notifies subscribers of every control transfer the DB arbitrates.
 	controlUpdates controlObserver
@@ -183,7 +186,10 @@ func (db *DB) Close() error {
 	if err != nil {
 		return errors.Wrap(resource.ErrOpen, err.Error())
 	}
+	db.mu.Lock()
 	db.closed.Store(true)
+	db.mu.Unlock()
+	db.creates.Wait()
 	db.mu.Lock()
 	defer db.mu.Unlock()
 	for _, u := range db.mu.dbs.unary {
