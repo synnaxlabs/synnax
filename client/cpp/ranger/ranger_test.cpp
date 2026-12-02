@@ -538,7 +538,7 @@ struct Fakes {
     }
 
     [[nodiscard]] Client client() const {
-        return {this->retrieves, this->creates, this->dispatches, {}};
+        return {this->retrieves, this->creates, this->dispatches};
     }
 };
 

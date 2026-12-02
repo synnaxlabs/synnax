@@ -181,7 +181,7 @@ protected:
         auto node = ASSERT_NIL_P(module.create(f.make_config()));
         auto ctx = make_context();
         EXPECT_NIL(node->next(ctx));
-        ASSERT_EVENTUALLY_EQ(reports->snapshot().size(), count);
+        EXPECT_EVENTUALLY_EQ(reports->snapshot().size(), count);
         return reports->snapshot();
     }
 
