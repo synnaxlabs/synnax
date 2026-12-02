@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ni, status } from "@synnaxlabs/client";
+import { ni, query, status, task } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
@@ -16,30 +16,58 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { Access, Status } from "@synnaxlabs/pluto";
 
-import { TYPED_ADAPTER, TYPED_HARDWARE } from "@/feature/ni/device/hardware";
-import { useDelete, useRename, useRetrieve } from "@/feature/ni/device/queries";
+import { Device } from "@/feature/ni/device";
+import { Task } from "@/feature/ni/task";
 import { ContextMenu } from "@/platform/context-menu";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Tree } from "@/platform/tree";
 
 const useDeleteDevice = Tree.createUseDelete({
   type: "NI device",
-  useUpdate: useDelete,
+  useUpdate: Device.useDelete,
   convertKey: String,
 });
 
 const useRenameDevice = Tree.createUseRename({
-  useUpdate: useRename,
+  useUpdate: Device.useRename,
   resourceID: ni.device.resourceID,
   convertKey: String,
 });
 
-const ConfigureMenuItem = PlatformDevice.createConfigureMenuItem(TYPED_ADAPTER);
+const ConfigureMenuItem = PlatformDevice.createConfigureMenuItem(Device.TYPED_ADAPTER);
 
 const ChangeIdentifierMenuItem = PlatformDevice.createChangeIdentifierMenuItem({
-  adapter: TYPED_ADAPTER,
+  adapter: Device.TYPED_ADAPTER,
   icon: "Logo.NI",
 });
+
+const TASK_ITEMS = [
+  PlatformDevice.createTaskContextMenuItem({
+    itemKey: "ni.analogReadTask",
+    label: "Create analog read task",
+    useCreate: Task.useCreateAnalogRead,
+  }),
+  PlatformDevice.createTaskContextMenuItem({
+    itemKey: "ni.analogWriteTask",
+    label: "Create analog write task",
+    useCreate: Task.useCreateAnalogWrite,
+  }),
+  PlatformDevice.createTaskContextMenuItem({
+    itemKey: "ni.counterReadTask",
+    label: "Create counter read task",
+    useCreate: Task.useCreateCounterRead,
+  }),
+  PlatformDevice.createTaskContextMenuItem({
+    itemKey: "ni.digitalReadTask",
+    label: "Create digital read task",
+    useCreate: Task.useCreateDigitalRead,
+  }),
+  PlatformDevice.createTaskContextMenuItem({
+    itemKey: "ni.digitalWriteTask",
+    label: "Create digital write task",
+    useCreate: Task.useCreateDigitalWrite,
+  }),
+];
 
 const TreeContextMenu: Tree.ContextMenu = (props) => {
   const {
@@ -51,8 +79,15 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   const handleDelete = useDeleteDevice(props);
   const resources = Tree.useResources(props.state, ids);
   const rename = useRenameDevice();
+  const hasCreateTaskPermission = Access.useCreateGranted(task.TYPE_RESOURCE_ID);
   const configure = PlatformDevice.useConfigureModal();
   if (ids.length === 0) return null;
+  const deviceKeys = [ids[0].key];
+  const configureIfNeeded = () => {
+    const dev = props.client.ni.devices.watch(ids[0].key).getCached();
+    if (!query.isLive(dev) || dev.identifier == null)
+      configure({ deviceKey: ids[0].key, hardware: Device.TYPED_HARDWARE });
+  };
   return (
     <ContextMenu.Menu>
       {ids.length === 1 && (
@@ -60,11 +95,23 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
           <ConfigureMenuItem
             {...props}
             onConfigure={(deviceKey) =>
-              configure({ deviceKey, hardware: TYPED_HARDWARE })
+              configure({ deviceKey, hardware: Device.TYPED_HARDWARE })
             }
           />
           <ChangeIdentifierMenuItem {...props} />
           <Menu.Divider />
+          {hasCreateTaskPermission && (
+            <>
+              {TASK_ITEMS.map((Item) => (
+                <Item
+                  key={Item.itemKey}
+                  deviceKeys={deviceKeys}
+                  beforeCreate={configureIfNeeded}
+                />
+              ))}
+              <Menu.Divider />
+            </>
+          )}
         </>
       )}
       {hasUpdatePermission && ids.length === 1 && (
@@ -85,7 +132,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
 
 const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
   const { itemKey } = rest;
-  const { data: device } = useRetrieve({ key: resource.id.key });
+  const { data: device } = Device.useRetrieve({ key: resource.id.key });
   const highlight = Tree.useHighlight();
   return (
     <PTree.Item {...rest}>

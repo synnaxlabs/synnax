@@ -11,7 +11,7 @@ import { ni } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { NI } from "@/feature/ni";
@@ -21,6 +21,7 @@ import {
   createResource,
   findTreeRow,
   HOST_ID,
+  openTreeRowContextMenu,
   renderLiveTree,
 } from "@/platform/tree/testutil";
 
@@ -28,13 +29,14 @@ const client = createTestClient();
 
 describe("NI device tree item", async () => {
   const rack = await client.racks.create({ name: uniqueName("ni_rack") });
-  const renderDeviceTree = async (): Promise<string> => {
+  const renderDeviceTree = async (identifier?: string): Promise<string> => {
     const name = uniqueName("ni_dev");
     await client.ni.devices.create({
       rack: rack.key,
       name,
       resourceName: id.create(),
       model: "PXIe-4300",
+      identifier,
     });
     await renderLiveTree({
       client,
@@ -47,7 +49,7 @@ describe("NI device tree item", async () => {
             Tree.toResource("ni_device"),
           ),
         ]),
-        ...NI.Device.TREE_ITEMS,
+        ...NI.TREE_ITEMS,
       },
     });
     return name;
@@ -72,10 +74,29 @@ describe("NI device tree item", async () => {
     await waitFor(async () => expect(await findTreeRow(renamed)).not.toBeNull());
   });
 
+  it("should offer the NI tasks from the context menu", async () => {
+    const name = await renderDeviceTree("dev1");
+    await openTreeRowContextMenu(name);
+    await screen.findByText("Create analog read task");
+    [
+      "Create analog write task",
+      "Create counter read task",
+      "Create digital read task",
+      "Create digital write task",
+    ].forEach((label) => expect(screen.getByText(label)).toBeTruthy());
+  });
+
+  it("should configure an unconfigured device before it creates a task", async () => {
+    const name = await renderDeviceTree();
+    await openTreeRowContextMenu(name);
+    fireEvent.click(await screen.findByText("Create analog read task"));
+    expect(await screen.findByDisplayValue(name)).toBeTruthy();
+  });
+
   it("should preview a dragged device with its type name", () => {
     const key = uuid.create();
     render(
-      NI.Device.TREE_ITEMS.ni_device.haulPreview({
+      NI.TREE_ITEMS.ni_device.haulPreview({
         resource: createResource(ni.device.resourceID(key), "Device A"),
         client,
         count: 1,
