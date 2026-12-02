@@ -115,7 +115,7 @@ std::pair<std::unique_ptr<Outbox>, x::errors::Error> Outbox::open(Config cfg) {
                 std::filesystem::remove(created, ec);
             return {nullptr, err};
         }
-    auto [dir_lock, lock_err] = journal::Lock::open(cfg.dir, cfg.on_create);
+    auto [dir_lock, lock_err] = x::fs::Lock::open(cfg.dir, cfg.on_create);
     if (lock_err) return {nullptr, lock_err};
     auto outbox = std::unique_ptr<Outbox>(new Outbox(std::move(cfg)));
     outbox->dir_lock = std::move(dir_lock);
@@ -175,8 +175,7 @@ std::pair<std::unique_ptr<Outbox>, x::errors::Error> Outbox::open(Config cfg) {
             ++seg;
             continue;
         }
-        if (err = journal::remove(outbox->segment_path(key)); err)
-            return {nullptr, err};
+        if (err = x::fs::remove(outbox->segment_path(key)); err) return {nullptr, err};
         seg = outbox->segments.erase(seg);
     }
     for (const auto &[key, size]: outbox->segments) {
@@ -606,7 +605,7 @@ void Outbox::sync_once(
             lock.unlock();
             // The send thread or a compaction took a later segment first.
             (void) writer->close();
-            if (const auto rm_err = journal::remove(this->segment_path(*spare_key)))
+            if (const auto rm_err = x::fs::remove(this->segment_path(*spare_key)))
                 LOG(WARNING) << "[outbox] failed to remove an unused segment: "
                              << rm_err;
         }
@@ -834,7 +833,7 @@ void Outbox::remove_sent() {
     for (const auto key: sent_keys) {
         // A file another process holds open can fail to remove on Windows, and the next
         // save tries again.
-        if (const auto err = journal::remove(this->segment_path(key))) {
+        if (const auto err = x::fs::remove(this->segment_path(key))) {
             LOG(WARNING) << "[outbox] failed to remove a sent segment: " << err;
             continue;
         }

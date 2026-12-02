@@ -148,7 +148,7 @@ class Outbox {
     };
 
     Config cfg;
-    std::unique_ptr<journal::Lock> dir_lock;
+    std::unique_ptr<x::fs::Lock> dir_lock;
     mutable std::mutex mu;
     std::condition_variable cv;
     std::condition_variable sync_cv;
