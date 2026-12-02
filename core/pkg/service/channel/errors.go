@@ -75,6 +75,13 @@ func addErrorKeys(keys set.Set[Key], err error) {
 	}
 }
 
+// HasError reports whether err holds a channel error, from Cesium or from the
+// distribution layer: an error that NameErrors can name.
+func HasError(err error) bool {
+	_, ok := findChannelError(err)
+	return ok
+}
+
 // channelError is a channel error from Cesium or from the distribution layer.
 type channelError struct {
 	key   Key
