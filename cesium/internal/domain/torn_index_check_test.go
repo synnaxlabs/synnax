@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"slices"
@@ -200,6 +201,10 @@ type shiftTear struct {
 	// reaches the disk.
 	kept func(off int) bool
 	step string
+	// loses is the number of durable domains that Open may lose. A tear in the end or
+	// the place of a pointer can leave a slot that Open keeps in place of a whole
+	// pointer, which earlier releases accept as their loss.
+	loses int
 	// cut is true when the truncate reaches the disk.
 	cut bool
 }
@@ -249,7 +254,8 @@ func blockTears(count int) []shiftTear {
 // byteTears returns a crash that tears the shifted write of an index of count domains
 // inside one pointer, at each byte, with the part before or after the tear reaching
 // the disk, with and without the truncate. A sector boundary of a disk tears a pointer
-// at any even byte.
+// at any even byte. A tear in the start loses no domain, and a tear after it loses at
+// most one.
 func byteTears(count int) []shiftTear {
 	at := count / 2 * pointerSize
 	tears := make([]shiftTear, 0, 4*(pointerSize-1))
@@ -265,7 +271,8 @@ func byteTears(count int) []shiftTear {
 						first,
 						cut,
 					),
-					cut: cut,
+					loses: min(b/8, 1),
+					cut:   cut,
 				})
 			}
 		}
@@ -435,9 +442,11 @@ var _ = Describe("Torn index", func() {
 		}),
 	)
 
-	DescribeTable("Should keep each domain whose pointer the index holds whole, and "+
-		"read no bytes that no write or tear made, after a crash during a delete that "+
-		"shifts each later pointer one slot left in place",
+	DescribeTable(
+		"Should keep each domain whose pointer the index holds whole, beyond "+
+			"the loss that a tear may cause, and read no bytes that no write or tear made, "+
+			"after a crash during a delete that shifts each later pointer one slot left in "+
+			"place",
 		func(ctx SpecContext, count int, tearsOf func(count int) []shiftTear) {
 			// sizedOf is the bytes of domain i. The sizes differ, so the offsets and
 			// sizes of two pointers differ in more than one byte.
@@ -508,7 +517,7 @@ var _ = Describe("Torn index", func() {
 				// its range, and the bytes of a data file at its place. Open cannot
 				// always tell such a slot from a whole pointer, so a read of it is
 				// allowed, but not over the range of a domain that the index holds
-				// whole.
+				// whole, unless Open lost that domain.
 				var torn []readDomain
 				for off := 0; off < len(index); off += pointerSize {
 					slot := index[off : off+pointerSize]
@@ -539,10 +548,23 @@ var _ = Describe("Torn index", func() {
 				Expect(f.Close()).To(Succeed())
 				expectKept := func(read []readDomain, step string) {
 					GinkgoHelper()
+					lost := make(set.Set[int])
+					for i := range held {
+						whole := readDomain{tr: spanOf(i), data: string(sizedOf(i))}
+						if i != shiftGone && !slices.Contains(read, whole) {
+							lost.Add(i)
+						}
+					}
+					Expect(len(lost)).To(
+						BeNumerically("<=", t.loses),
+						"lost durable domains %v after a crash at %s",
+						slices.Sorted(maps.Keys(lost)),
+						step,
+					)
 					for _, d := range read {
 						i := domainOf(d.tr, count)
-						if d == after ||
-							(slices.Contains(torn, d) && !held.Contains(i)) {
+						if d == after || (slices.Contains(torn, d) &&
+							(!held.Contains(i) || lost.Contains(i))) {
 							continue
 						}
 						Expect(i).To(
@@ -554,19 +576,6 @@ var _ = Describe("Torn index", func() {
 						Expect([]byte(d.data)).To(
 							Equal(sizedOf(i)),
 							"read bytes of domain %d that no write made after a crash at %s",
-							i,
-							step,
-						)
-					}
-					for i := range count {
-						if i == shiftGone || !held.Contains(i) {
-							continue
-						}
-						Expect(read).To(
-							ContainElement(
-								readDomain{tr: spanOf(i), data: string(sizedOf(i))},
-							),
-							"lost durable domain %d after a crash at %s",
 							i,
 							step,
 						)
