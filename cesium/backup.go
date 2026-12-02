@@ -14,6 +14,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/meta"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
 )
@@ -41,10 +42,20 @@ func MetaFiles(fs xfs.FS) ([]string, error) {
 }
 
 // RestoreMeta puts the metadata files in backup, at the paths that MetaFiles returns,
-// back into the database in fs, and keeps the telemetry. It moves the directory of each
-// channel that backup has no metadata for into the directory orphans in fs, which it
-// creates when needed. No DB may be open on fs.
-func RestoreMeta(fs, backup xfs.FS, orphans string) error {
+// back into the database in fs, and keeps the telemetry. It first removes the files of
+// each channel whose delete has not finished, so a channel that backup knows comes
+// back with no data. It moves the directory of each channel that backup has no
+// metadata for into the directory orphans in fs, which it creates when needed. It then
+// clears the deletes. No DB may be open on fs.
+func RestoreMeta(fs, backup xfs.FS, orphans string) (err error) {
+	in, _, err := openIntents(fs)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, in.Close()) }()
+	if err = finishIntents(fs, in.live()); err != nil {
+		return err
+	}
 	live, err := channelKeys(fs)
 	if err != nil {
 		return err
@@ -73,7 +84,41 @@ func RestoreMeta(fs, backup xfs.FS, orphans string) error {
 			return err
 		}
 	}
-	return nil
+	return in.reset()
+}
+
+// ClearDeletes clears each delete that has not finished in the database in fs, so the
+// next Open drops none of their channels. A Core that updates data from a Core whose
+// Cesium cannot read deletes calls it, since an undo to that Core left any delete it
+// finds. No DB may be open on fs.
+func ClearDeletes(fs xfs.FS) (err error) {
+	exists, err := fs.Exists(intentsFile)
+	if err != nil || !exists {
+		return err
+	}
+	in, _, err := openIntents(fs)
+	if err != nil {
+		return err
+	}
+	return errors.Join(in.reset(), in.Close())
+}
+
+// finishIntents removes the directory of each key in keys that fs holds, then syncs
+// the root of fs.
+func finishIntents(fs xfs.FS, keys []ChannelKey) error {
+	for _, key := range keys {
+		dir := keyToDirName(key)
+		exists, err := fs.Exists(dir)
+		if err != nil {
+			return err
+		}
+		if exists {
+			if err = removeChannelDir(fs, dir); err != nil {
+				return err
+			}
+		}
+	}
+	return fs.SyncDir("")
 }
 
 // channelKeys returns the keys of the channel directories in fs. It skips the
