@@ -3553,24 +3553,26 @@ UnaryRun run_unary(
         body + "\n" + input_ch.name + " -> " + fn + " -> " + output_ch.name
     );
     const auto wasm_mod = ASSERT_NIL_P(wasm::Module::open({.program = mod}));
-    state::State state(
-        state::Config{
-            .ir = static_cast<const arc::ir::IR &>(mod),
-            .channels =
-                {{index_ch.key, x::telem::TIMESTAMP_T, 0},
-                 {input_ch.key, in_type, index_ch.key},
-                 {output_ch.key, out_type, index_ch.key}}
-        },
-        arc::runtime::errors::noop_handler
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels =
+                    {{index_ch.key, x::telem::TIMESTAMP_T, 0},
+                     {input_ch.key, in_type, index_ch.key},
+                     {output_ch.key, out_type, index_ch.key}}
+            },
+            arc::runtime::errors::noop_handler
+        )
     );
     const auto *on_node = find_node_by_type(mod, "on");
     const auto *fn_node = find_node_by_type(mod, fn.substr(0, fn.find('(')));
-    auto on_state = ASSERT_NIL_P(state.node(on_node->key));
+    auto on_state = ASSERT_NIL_P(state->node(on_node->key));
     const auto func = ASSERT_NIL_P(wasm_mod->func(fn_node->type, fn_node->inputs));
     wasm::Node node(
         mod,
         *fn_node,
-        ASSERT_NIL_P(state.node(fn_node->key)),
+        ASSERT_NIL_P(state->node(fn_node->key)),
         func,
         wasm_mod->strings()
     );
@@ -3589,7 +3591,7 @@ UnaryRun run_unary(
         on_state.output_time(0) = x::mem::make_local_shared<x::telem::Series>(stamps);
         on_state.mark_fresh(0);
         EXPECT_NIL(node.next(ctx));
-        auto out = state.node(fn_node->key).first;
+        auto out = state->node(fn_node->key).first;
         run.data.push_back(out.output(0)->deep_copy());
         run.time.push_back(out.output_time(0)->deep_copy());
     }

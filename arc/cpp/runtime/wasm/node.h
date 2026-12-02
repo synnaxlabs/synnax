@@ -208,7 +208,7 @@ public:
                     x::errors::Error(
                         err,
                         "WASM execution failed in node " + this->ir.key + " over " +
-                            std::to_string(max_length) + " samples: " + err.data
+                            std::to_string(max_length) + " samples: " + err.data()
                     )
                 );
                 trapped = true;
