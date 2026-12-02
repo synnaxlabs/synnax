@@ -346,8 +346,8 @@ std::pair<TimeSpan, errors::Error> TimeSpan::parse(std::string_view text) {
         TimeSpan(),
         errors::Error(
             errors::VALIDATION,
-            "invalid time span \"" + std::string(text) +
-                "\": expected units such as \"1h 30m\" or a clock such as \"1:30\""
+            R"(invalid time span ")" + std::string(text) +
+                R"(": expected units such as "1h 30m" or a clock such as "1:30")"
         ),
     };
 }
