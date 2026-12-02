@@ -142,11 +142,11 @@ func build(err error) status.Status[any] {
 		chErr, _ := errors.AsType[cesium.ChannelError](err)
 		key := strconv.FormatUint(uint64(chErr.Key), 10)
 		st.Key = metadataKey + "/" + key
-		st.Message = "Skipped a channel whose metadata cannot be read"
+		st.Message = "Skipped a channel whose metadata or index is invalid"
 		st.Description = fmt.Sprintf(
 			"Storage skipped the directory of channel %s, whose metadata file is "+
-				"missing or cannot be read. Its files stay. A crash during a channel "+
-				"create can leave such a directory. %s",
+				"missing or invalid, or whose index cannot load. Its files stay. A "+
+				"crash during a channel create can leave such a directory. %s",
 			key,
 			err.Error(),
 		)

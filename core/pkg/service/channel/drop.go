@@ -29,13 +29,16 @@ type drop struct {
 // routine. A commit hook only queues a delete, since a hook must not commit and a
 // failed delete commits its error status.
 type drops struct {
-	run     func(context.Context, PendingDrop)
-	wake    chan struct{}
-	sCtx    signal.Context
-	cancel  context.CancelFunc
-	pending []drop
-	mu      sync.Mutex
-	closed  bool
+	run func(context.Context, PendingDrop)
+	// wake holds a signal when mu.pending holds a drop.
+	wake   chan struct{}
+	sCtx   signal.Context
+	cancel context.CancelFunc
+	mu     struct {
+		sync.Mutex
+		pending []drop
+		closed  bool
+	}
 }
 
 // openDrops starts the routine that runs each queued storage delete with run, then
@@ -57,13 +60,13 @@ func openDrops(
 // push releases the claim and deletes nothing, so the next start deletes the storage.
 func (d *drops) push(ctx context.Context, pending PendingDrop, release func()) {
 	d.mu.Lock()
-	if d.closed {
+	if d.mu.closed {
 		d.mu.Unlock()
 		release()
 		return
 	}
 	defer d.mu.Unlock()
-	d.pending = append(d.pending, drop{
+	d.mu.pending = append(d.mu.pending, drop{
 		ctx:     context.WithoutCancel(ctx),
 		pending: pending,
 		release: release,
@@ -78,12 +81,12 @@ func (d *drops) loop() {
 	for range d.wake {
 		for {
 			d.mu.Lock()
-			if len(d.pending) == 0 {
+			if len(d.mu.pending) == 0 {
 				d.mu.Unlock()
 				break
 			}
-			next := d.pending[0]
-			d.pending = d.pending[1:]
+			next := d.mu.pending[0]
+			d.mu.pending = d.mu.pending[1:]
 			d.mu.Unlock()
 			d.run(next.ctx, next.pending)
 			next.release()
@@ -94,7 +97,7 @@ func (d *drops) loop() {
 // Close runs the queued storage deletes, then stops the routine.
 func (d *drops) Close() error {
 	d.mu.Lock()
-	d.closed = true
+	d.mu.closed = true
 	close(d.wake)
 	d.mu.Unlock()
 	defer d.cancel()

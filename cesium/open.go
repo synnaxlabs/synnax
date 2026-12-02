@@ -29,10 +29,10 @@ import (
 )
 
 // Open opens a Cesium database on the specified directory. If the directory is not
-// empty, Open attempts to parse its subdirectories into Cesium channels. If any of the
-// subdirectories are not in the Cesium format, Open reports it to the error handler and
-// continues. Open finishes each delete that a crash or a Close cut short. ctx covers
-// only the open.
+// empty, Open attempts to parse its subdirectories into Cesium channels. Open skips a
+// channel directory whose metadata is missing or invalid, reports it to the error
+// handler, and continues. Open finishes each delete that a crash or a Close cut short.
+// ctx covers only the open.
 func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error) {
 	o, err := newOptions(dirname, opts...)
 	if err != nil {
@@ -60,8 +60,8 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 	if corrupt > 0 {
 		o.errorHandler(errors.Wrapf(
 			ErrDeletesDamaged,
-			"%d damaged batches of the delete intents come before an intact one. The "+
-				"data of the channels that they deleted stays",
+			"%d damaged batches of the delete intents come before an intact one, so "+
+				"the channels that they deleted keep their data",
 			corrupt,
 		))
 	}
@@ -125,7 +125,7 @@ func (db *DB) openChannels(ctx context.Context, info []fs.FileInfo) error {
 			}
 			db.errorHandler(channel.Wrap(key, errors.Wrap(
 				err,
-				"skipped a channel directory whose metadata cannot be read",
+				"skipped a channel whose metadata or index is invalid",
 			)))
 		}
 	}
@@ -180,7 +180,10 @@ func (db *DB) openUnary(
 	// A damaged metadata file can name a data channel as an index. Refusing it before
 	// it opens its own index keeps a cycle of such names from recursing.
 	if asIndex && !u.Channel().IsIndex {
-		return errors.Mark(notAnIndexError(ch.Key), meta.ErrInvalid)
+		return errors.Mark(
+			errors.Wrap(validate.ErrValidation, "not an index"),
+			meta.ErrInvalid,
+		)
 	}
 	// For non-index channels, resolve the index DB. The index DB is always a
 	// fixed-density unary DB (index channels are TimestampT with IsIndex=true).

@@ -68,9 +68,8 @@ var _ = Describe("Update", func() {
 	}
 
 	// deleteAtClose creates a channel in the time-series engine of dir with no Core
-	// open,
-	// and deletes it while an iterator holds it, so its delete is still live at the
-	// close.
+	// open, and deletes it while an iterator holds it, so its delete is still live at
+	// the close.
 	deleteAtClose := func(ctx SpecContext) cesium.ChannelKey {
 		GinkgoHelper()
 		ts := MustSucceed(cesium.Open(ctx, filepath.Join(dir, "cesium")))
