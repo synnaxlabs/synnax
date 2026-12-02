@@ -383,7 +383,7 @@ func (f *Factory) configureRead(
 	}
 	var w writers
 	if err = f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		c, err := check(ctx, snap, f.reads, &cfg, nil)
+		c, err := check(ctx, snap, f.reads, &cfg, nil, nil)
 		if err != nil {
 			return err
 		}
@@ -543,7 +543,7 @@ func (f *Factory) configureWrite(
 		byChannel: make(map[channel.Key][]int),
 	}
 	if err = f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		c, err := f.writes.NewChecker(ctx, snap, writesOf(&cfg), tags, nil)
+		c, err := f.writes.NewChecker(ctx, snap, writesOf(&cfg), tags, nil, nil)
 		if err != nil {
 			return err
 		}

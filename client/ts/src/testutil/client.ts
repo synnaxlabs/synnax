@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { Middleware } from "@synnaxlabs/freighter";
-import { TimeSpan } from "@synnaxlabs/x";
+import { sleep, TimeSpan } from "@synnaxlabs/x";
 import { afterAll, onTestFinished, TestRunner, vi } from "vitest";
 
 import Synnax, { type SynnaxParams } from "@/client";
@@ -130,6 +130,27 @@ export const recordResponses = (
     return await res;
   });
   return responses;
+};
+
+/**
+ * Holds back for the span each response to a request that matches, until the calling
+ * test finishes. Returns the spy on send, which records each request.
+ */
+export const delayResponses = (
+  client: Synnax,
+  matches: (target: string, req: unknown) => boolean,
+  span: TimeSpan,
+  field: "transport" = "transport",
+) => {
+  const { unary } = client[field];
+  const send = unary.send.bind(unary);
+  const spy = vi.spyOn(unary, "send").mockImplementation(async (...args) => {
+    const res = await send(...args);
+    if (matches(args[0], args[1])) await sleep.sleep(span);
+    return res;
+  });
+  onTestFinished(() => spy.mockRestore());
+  return spy;
 };
 
 /**
