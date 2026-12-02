@@ -339,7 +339,7 @@ const Panes = ({
         <Empty.Action
           grow
           message="No target selected"
-          action={isPreview ? undefined : "Add target"}
+          action={isPreview || addDisabledReason != null ? undefined : "Add target"}
           onClick={handleAdd}
         />
       )}
