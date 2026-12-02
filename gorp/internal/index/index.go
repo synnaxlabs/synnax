@@ -312,8 +312,8 @@ func (o *overlay[S, D]) committing() (D, bool) {
 
 // orderedKeys returns the keys that hold any of values once the delta of scope applies,
 // in the order of values. A key that holds more than one of values comes once, at the
-// first of them. committed calls add with each key that holds v in committed state.
-// The result is never nil.
+// first of them. committed calls add with each key that holds v in committed state. The
+// result is never nil.
 func orderedKeys[S Scope, K, V comparable](
 	o *overlay[S, *delta[K, V]],
 	scope S,
@@ -428,7 +428,6 @@ func (h holders[K]) len() int {
 	return len(h.few)
 }
 
-// each calls f with each key of h.
 func (h holders[K]) each(f func(K)) {
 	for _, k := range h.few {
 		f(k)

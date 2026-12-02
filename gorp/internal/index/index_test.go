@@ -134,8 +134,10 @@ var _ = Describe("Index", func() {
 						insert(i+1, v)
 					}
 					finish(nil)
-					Expect(e.Get(nil, "f", "b", "d", "a", "b", "e", "c")).
-						To(Equal([]int{6, 2, 4, 1, 5, 3}))
+					for range 20 {
+						Expect(e.Get(nil, "f", "b", "d", "a", "b", "e", "c")).
+							To(Equal([]int{6, 2, 4, 1, 5, 3}))
+					}
 				})
 			})
 
