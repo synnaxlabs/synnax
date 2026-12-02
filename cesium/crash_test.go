@@ -207,11 +207,12 @@ var _ = DescribeTable("Crash harness",
 		crash.R4, "error decoding meta"),
 	Entry("Durable, NewCorruption: R4", crash.Durable, crash.NewCorruption, uint64(0),
 		crash.R4, "error decoding meta"),
-	// One bad read of a meta file stops the open: no checksum, and no second read.
+	// One bad read of a meta file stops the open: no checksum, and no second read. The
+	// one-time fault leaves valid JSON, and the open finds that an index is not one.
 	Entry("Durable, OneTimeReadFaults: R4", crash.Durable, crash.OneTimeReadFaults,
-		uint64(0), crash.R4, "error decoding meta"),
+		uint64(0), crash.R4, "index: channel <1>: not an index"),
 	Entry("Visible, OneTimeReadFaults: R4", crash.Visible, crash.OneTimeReadFaults,
-		uint64(0), crash.R4, "error decoding meta"),
+		uint64(0), crash.R4, "index: channel <1>: not an index"),
 	Entry("Durable, RepeatedReadFaults: R4", crash.Durable, crash.RepeatedReadFaults,
 		uint64(0), crash.R4, "error decoding meta"),
 	Entry("Visible, RepeatedReadFaults: R4", crash.Visible, crash.RepeatedReadFaults,
