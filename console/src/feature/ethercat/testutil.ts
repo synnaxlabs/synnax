@@ -332,7 +332,8 @@ export const createUnresolvedWriteChannel = (
  * ZERO_SLAVE_PROPERTIES; `properties.name` doubles as the device name when set. Each
  * slave gets a random position unless `properties.position` sets one, since two slaves
  * at one position on a network cannot run in a task. Its location names the slot, as a
- * scan does.
+ * scan does. A typed slave with the same key backs it, as task configs name typed
+ * slaves.
  */
 export const createSlaveDevice = async (
   client: Synnax,
@@ -340,7 +341,8 @@ export const createSlaveDevice = async (
   properties: Partial<Device.SlaveProperties> = {},
   configured = true,
 ): Promise<Device.SlaveDevice> => {
-  const key = id.create();
+  const master = await createMaster(client, rackKey);
+  const { key } = await createSlave(client, master);
   const position = properties.position ?? Math.floor(Math.random() * 2 ** 31);
   return await client.devices.create(
     {
