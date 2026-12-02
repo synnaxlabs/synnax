@@ -270,8 +270,7 @@ var _ = Describe("Service", Ordered, func() {
 				)
 				return err
 			})
-			changed, ok := errors.AsType[impact.PlanChangedError](err)
-			Expect(ok).To(BeTrue())
+			changed := MustBeOk(errors.AsType[impact.PlanChangedError](err))
 			Expect(changed.Plan.Entries).To(ContainElement(
 				entryOf(later, g.Name+"."+later.Name),
 			))
