@@ -177,16 +177,13 @@ var _ = Describe("Crash adapter check", func() {
 			func(ctx SpecContext) {
 				e := MustSucceed(openEngine(ctx, disk, true))
 				DeferCleanup(func() { Expect(e.Close()).To(Succeed()) })
-				Expect(e.cesium.CreateChannel(ctx, cesium.Channel{
-					Key:      99,
-					Name:     "stray",
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				})).To(Succeed())
+				f := MustSucceed(e.ts.Open("probe.tmp", os.O_CREATE|os.O_WRONLY))
+				MustSucceed(f.Write([]byte("taco")))
+				Expect(f.Close()).To(Succeed())
+				Expect(e.ts.Rename("probe.tmp", "probe")).To(Succeed())
 				image := MustSucceed(disk.Crash(fault.CrashConfig{}))
-				// Cesium writes meta.json to a temporary file and renames it, with no
-				// Sync. A directory sync makes the rename durable, not the bytes.
-				info := MustSucceed(image.Stat("cesium/99/meta.json"))
+				// A directory sync makes the rename durable, not the bytes.
+				info := MustSucceed(image.Stat("cesium/probe"))
 				Expect(info.Size()).To(BeZero())
 			},
 		)
@@ -322,15 +319,13 @@ var _ = Describe("Crash adapter check", func() {
 			Expect(errors.As(err, &first)).To(BeTrue(), "no violation: %v", err)
 			Expect(violations(result)).To(ConsistOf(want))
 		},
-		Entry("plain", false, orphans(3, 5, 7, 9)),
+		Entry("plain", false, orphans(3, 4, 5, 6, 7, 8, 9)),
 		Entry("with durable Cesium directories", true, slices.Concat(
-			emptyMeta("the engine did not recover", 1, 4, 6, 8),
-			emptyMeta("the engine did not recover after a crash in recovery", 1, 2),
 			[]string{
 				"R4: the engine did not recover: data_type: required\nname: required\n" +
 					"index: non-indexed channel must have an index",
 			},
-			orphans(3, 5, 7, 9),
+			orphans(1, 2, 3, 4, 5, 6, 7, 8, 9),
 		)),
 	)
 })
