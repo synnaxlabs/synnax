@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 from synnax.modbus import server
+from synnax.modbus.client import Client
 from synnax.modbus.types import (
     MAKE,
     MODEL,
@@ -44,6 +45,7 @@ __all__ = [
     "MODEL",
     "BaseReadChannel",
     "BaseWriteChannel",
+    "Client",
     "CoilReadChannel",
     "CoilWriteChannel",
     "Device",

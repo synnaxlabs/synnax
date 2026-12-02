@@ -228,6 +228,7 @@ TEST_F(UDPTasks, SendsCommandedMessage) {
     auto sender = ASSERT_NIL_P(
         icd::Sender::create(
             {{.icd = ic.key, .message = {.message = m.key, .bindings = {b}}}},
+            {0},
             {ic},
             {{2, channel(2, x::telem::FLOAT64_T, 0)}},
             {},
@@ -281,6 +282,7 @@ TEST_F(UDPTasks, ReadKeepsDatagramsAfterTooLargeWrite) {
     auto sender = ASSERT_NIL_P(
         icd::Sender::create(
             {{.icd = ic.key, .message = {.message = m.key, .bindings = {b}}}},
+            {0},
             {ic},
             {{3, channel(3, x::telem::STRING_T, 0)}},
             {},
@@ -369,8 +371,8 @@ TEST(UDPFactory, NamesMissingFields) {
               "device: this field is required\nentries: at least one entry must be "
               "enabled"},
              {WRITE_TASK_TYPE,
-              "device: this field is required\ntargets: at least one target is "
-              "required"},
+              "device: this field is required\ntargets: at least one target must be "
+              "enabled"},
          }) {
         const auto ctx = std::make_shared<task::MockContext>(nullptr);
         cancel.start();

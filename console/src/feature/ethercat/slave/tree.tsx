@@ -104,6 +104,7 @@ const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
 const TreeItem = Tree.createItem({
   icon: <Icon.Logo.EtherCAT />,
   typeName: "EtherCAT slave",
+  linkable: true,
   Content,
   ContextMenu: TreeContextMenu,
 });

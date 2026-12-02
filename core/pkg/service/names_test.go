@@ -36,7 +36,6 @@ import (
 	groupversions "github.com/synnaxlabs/synnax/pkg/service/group/versions"
 	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	resourcev0 "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -326,7 +325,7 @@ var _ = Describe("Name upgrade", func() {
 			Expect(statuses["Rigs_2"].Description).To(ContainSubstring(
 				"because another folder beside it held the same name.",
 			))
-			Expect(MustSucceed(resourcev0.StagedRenames(n.DB))).To(BeEmpty())
+			Expect(MustSucceed(channelv1.StagedRenames(n.DB))).To(BeEmpty())
 		})
 
 	It("Should leave a repeated name on the channel that a v0.62 Core bound it to",
@@ -431,12 +430,12 @@ var _ = Describe("Name upgrade", func() {
 			storeV062(ctx, n, nil, func([]channelv1.Channel) {})
 			id := resource.ID{Type: resource.TypeTask, Key: "1"}
 			Expect(
-				resourcev0.StageRename(
+				channelv1.StageRename(
 					ctx,
 					n.DB,
 					id,
 					"t.1",
-					resourcev0.ReasonSeparator,
+					channelv1.ReasonSeparator,
 				),
 			).
 				To(Succeed())
@@ -454,12 +453,12 @@ var _ = Describe("Name upgrade", func() {
 			storeV062(ctx, n, nil, func([]channelv1.Channel) {})
 			id := resource.ID{Type: resource.TypeChannel, Key: "99999"}
 			Expect(
-				resourcev0.StageRename(
+				channelv1.StageRename(
 					ctx,
 					n.DB,
 					id,
 					"pt.1",
-					resourcev0.ReasonSeparator,
+					channelv1.ReasonSeparator,
 				),
 			).
 				To(Succeed())

@@ -496,7 +496,10 @@ var _ = Describe("Validate", func() {
 		})
 
 		Describe("Unique", func() {
-			keys := []string{"a", "b", "a", "c", "b"}
+			var keys []string
+			BeforeEach(func() {
+				keys = []string{"a", "b", "a", "c", "b"}
+			})
 			keyOf := func(i int) any { return keys[i] }
 
 			It("Should accept items with distinct keys", func() {
@@ -531,7 +534,10 @@ var _ = Describe("Validate", func() {
 		})
 
 		Describe("Increasing", func() {
-			values := []float64{1, 2, 2, 3, 1}
+			var values []float64
+			BeforeEach(func() {
+				values = []float64{1, 2, 2, 3, 1}
+			})
 			increases := func(i int) bool { return values[i-1] < values[i] }
 
 			It("Should accept strictly increasing items", func() {

@@ -140,15 +140,22 @@ func (db *DB) openUnary(ctx context.Context, ch Channel, fs fs.FS) (err error) {
 
 // openIndex returns the DB of the index channel key, opening it when it is not open.
 func (db *DB) openIndex(ctx context.Context, key ChannelKey) (unary.DB, error) {
-	if idxDB, ok := db.mu.dbs.unary[key]; ok {
-		return idxDB, nil
-	}
-	if err := db.openChannel(ctx, Channel{Key: key}); err != nil {
-		return unary.DB{}, err
-	}
 	idxDB, ok := db.mu.dbs.unary[key]
 	if !ok {
-		return unary.DB{}, validate.PathedError(indexChannelNotFoundError(key), "index")
+		if err := db.openChannel(ctx, Channel{Key: key}); err != nil {
+			return unary.DB{}, err
+		}
+		if idxDB, ok = db.mu.dbs.unary[key]; !ok {
+			return unary.DB{}, validate.PathedError(
+				indexChannelNotFoundError(key),
+				"index",
+			)
+		}
+	}
+	// The metadata of a channel names its index, and a damaged one can name a data
+	// channel.
+	if !idxDB.Channel().IsIndex {
+		return unary.DB{}, notAnIndexError(key)
 	}
 	return idxDB, nil
 }

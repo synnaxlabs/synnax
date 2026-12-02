@@ -244,6 +244,10 @@ Transport::Transport(
         grpc::ethercat_slave::DeleteRequest,
         google::protobuf::Empty,
         grpc::ethercat_slave::EtherCATSlaveDeleteService>>(pool, base_target);
+    this->opcua_server_create = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::opcua_server::CreateRequest,
+        grpc::opcua_server::CreateResponse,
+        grpc::opcua_server::OPCUAServerCreateService>>(pool, base_target);
     this->opcua_server_retrieve = std::make_unique<freighter::grpc::UnaryClient<
         ::api::opcua_server::pb::RetrieveRequest,
         ::api::opcua_server::pb::RetrieveResponse,
@@ -371,6 +375,7 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     ethercat_slave_retrieve->use(mw);
     ethercat_slave_dispatch->use(mw);
     ethercat_slave_delete->use(mw);
+    opcua_server_create->use(mw);
     opcua_server_retrieve->use(mw);
     opcua_server_dispatch->use(mw);
     control_retrieve->use(mw);

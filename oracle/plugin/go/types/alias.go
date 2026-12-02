@@ -11,6 +11,7 @@ package types
 
 import (
 	"bytes"
+	"fmt"
 	"strings"
 	"text/template"
 
@@ -199,6 +200,8 @@ func buildAliasDecls(
 		}
 		b.addType(name, target, typeDoc, nil)
 		b.addUnion(name, target, form)
+	default:
+		panic(fmt.Sprintf("unknown declaration kind %d", d.kind))
 	}
 	return b.decls
 }

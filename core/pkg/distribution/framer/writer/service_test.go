@@ -88,7 +88,8 @@ var _ = Describe("Service", func() {
 
 	Describe("Open", func() {
 		It(
-			"Should name the live writer that holds the start of a refused open",
+			"Should name the live writer that holds the nanosecond at the start of a "+
+				"refused persist only open",
 			func(ctx SpecContext) {
 				l := open(ctx, live, 10*telem.SecondTS, cesium.WriterModePersistStream)
 				start := 15 * telem.SecondTS
@@ -98,7 +99,27 @@ var _ = Describe("Service", func() {
 					Start:          start,
 					Mode:           cesium.WriterModePersistOnly,
 				})).Error().To(SatisfyAll(
-					refusal(start.Range(telem.TimeStampMax), "writer "+live.String()),
+					refusal(start.SpanRange(telem.Nanosecond), "writer "+live.String()),
+					ofChannel(idx),
+				))
+				Expect(l.Close()).To(Succeed())
+			},
+		)
+
+		It(
+			"Should name the nanosecond at the time of a refused persist only open "+
+				"with no start",
+			func(ctx SpecContext) {
+				l := open(ctx, live, 10*telem.SecondTS, cesium.WriterModePersistStream)
+				Expect(db.OpenWriter(ctx, storageConfig{
+					ControlSubject: backfill,
+					Channels:       keys,
+					Mode:           cesium.WriterModePersistOnly,
+				})).Error().To(SatisfyAll(
+					MatchError(control.ErrUnauthorized),
+					MatchError(ContainSubstring(
+						"(1ns) because writer "+live.String()+" holds it",
+					)),
 					ofChannel(idx),
 				))
 				Expect(l.Close()).To(Succeed())

@@ -120,6 +120,7 @@ var _ = Describe("ReadTask", func() {
 			Breaker:  brk,
 		}))
 		DeferCleanup(func() { Expect(rt.Stop()).To(Succeed()) })
+		StartRun(rt.Run)
 		return rt
 	}
 
@@ -303,6 +304,7 @@ var _ = Describe("ReadTask", func() {
 					Task:     t,
 				}))
 				DeferCleanup(func() { Expect(rt.Stop()).To(Succeed()) })
+				StartRun(rt.Run)
 				Expect(rt.Start(ctx, driver.NoCommand)).To(Succeed())
 				src.results <- readResult{frame: frame.NewMulti(keys, []telem.Series{
 					telem.NewSeriesSecondsTSV(5, 6),
@@ -357,6 +359,7 @@ var _ = Describe("ReadTask", func() {
 					Task:     t,
 				}))
 				DeferCleanup(func() { Expect(rt.Stop()).To(Succeed()) })
+				StartRun(rt.Run)
 				Expect(rt.Start(ctx, driver.NoCommand)).To(Succeed())
 				src.results <- readResult{frame: frame.NewMulti(keys, []telem.Series{
 					telem.NewSeriesSecondsTSV(20, 21),

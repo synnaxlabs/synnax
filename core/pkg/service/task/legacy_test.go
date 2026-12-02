@@ -455,10 +455,14 @@ func createFixtureTargets(
 	walk = func(v any) {
 		switch v := v.(type) {
 		case map[string]any:
-			if index, ok := v["index"].(string); ok && index != "" {
-				fields, _ := v["fields"].([]any)
+			index, ok := v["index"].(string)
+			fields, hasFields := v["fields"].([]any)
+			if ok && index != "" && hasFields {
 				for _, f := range fields {
-					field, _ := f.(map[string]any)
+					field, ok := f.(map[string]any)
+					if !ok {
+						continue
+					}
 					if ch, ok := field["channel"].(float64); ok &&
 						field["key"] == index {
 						indexes.Add(ch)

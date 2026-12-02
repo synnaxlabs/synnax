@@ -19,12 +19,19 @@ import (
 
 var _ = Describe("Allocation", func() {
 	var (
-		name  = "name"
-		count = 100000
-		ptr   = &count
-		items = []int{1}
-		zero  = testZeroable{value: 1}
+		name  string
+		count int
+		ptr   *int
+		items []int
+		zero  testZeroable
 	)
+	BeforeEach(func() {
+		name = "name"
+		count = 100000
+		ptr = &count
+		items = []int{1}
+		zero = testZeroable{value: 1}
+	})
 
 	DescribeTable("Should not allocate for a passing check",
 		func(check func(v *validate.Validator) bool) {
