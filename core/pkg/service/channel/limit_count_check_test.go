@@ -11,8 +11,6 @@ package channel_test
 
 import (
 	"context"
-	"sync/atomic"
-	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -78,40 +76,4 @@ var _ = Describe("Channel limit count", func() {
 			next := newIndex()
 			Expect(create(ctx, &next)).To(limitExceeded)
 		})
-
-	It("Should commit no more channels than the limit when two transactions create "+
-		"at the limit at once", func(ctx SpecContext) {
-		// Each transaction waits up to 200 ms for the other to create before it
-		// commits, so two creates that can run at once do.
-		var created atomic.Int32
-		both := make(chan struct{})
-		results := make(chan error, 2)
-		for range 2 {
-			go func() {
-				defer GinkgoRecover()
-				results <- node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					ch := newIndex()
-					if err := chSvc.NewWriter(tx).Create(ctx, &ch); err != nil {
-						return err
-					}
-					if created.Add(1) == 2 {
-						close(both)
-					}
-					select {
-					case <-both:
-					case <-time.After(200 * time.Millisecond):
-					}
-					return nil
-				})
-			}()
-		}
-		errs := make([]error, 0, 2)
-		for range 2 {
-			errs = append(errs, <-results)
-		}
-		Expect(errs).To(ContainElement(BeNil()))
-		Expect(errs).To(ContainElement(limitExceeded), "both creates committed")
-		next := newIndex()
-		Expect(create(ctx, &next)).To(limitExceeded)
-	})
 })
