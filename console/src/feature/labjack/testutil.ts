@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Synnax } from "@synnaxlabs/client";
+import type { labjack, Synnax } from "@synnaxlabs/client";
 import { id } from "@synnaxlabs/x";
 
 import { Device } from "@/feature/labjack/device";
@@ -29,9 +29,17 @@ export interface CreateLabJackDeviceOptions {
   properties?: Partial<Device.Properties>;
 }
 
+const TYPED_MODELS: Record<Device.Model, labjack.device.Model> = {
+  [Device.T4_MODEL]: "t4",
+  [Device.T7_MODEL]: "t7",
+  [Device.T8_MODEL]: "t8",
+};
+
 /**
  * Creates a rack and a LabJack device on the live Core with a unique identifier so
- * channels created from it never collide across runs.
+ * channels created from it never collide across runs. The device is in the typed table,
+ * which task forms read, and in the generic table under the same key, which holds the
+ * channels that task forms map ports to.
  */
 export const createLabJackDevice = async (
   client: Synnax,
@@ -42,20 +50,31 @@ export const createLabJackDevice = async (
   }: CreateLabJackDeviceOptions = {},
 ): Promise<Device.Device> => {
   const rack = await client.racks.create({ name: `lj_rack_${id.create()}` });
+  const props = {
+    ...Device.ZERO_PROPERTIES,
+    identifier: createIdentifier(),
+    ...properties,
+  };
+  const typedModel = TYPED_MODELS[model];
+  const typed = await client.labjack.devices.create({
+    rack: rack.key,
+    name: `lj_dev_${id.create()}`,
+    serial: Math.floor(Math.random() * 400_000) * 10_000 + 7,
+    connection: "LJM_ctUSB",
+    model: typedModel,
+    ports: { model: typedModel },
+    identifier: configured ? props.identifier : "",
+  });
   return await client.devices.create(
     {
-      key: id.create(),
-      name: `lj_dev_${id.create()}`,
+      key: typed.key,
+      name: typed.name,
       rack: rack.key,
       location: "dev1",
       make: Device.MAKE,
       model,
       configured,
-      properties: {
-        ...Device.ZERO_PROPERTIES,
-        identifier: createIdentifier(),
-        ...properties,
-      },
+      properties: props,
     },
     Device.SCHEMAS,
   );
