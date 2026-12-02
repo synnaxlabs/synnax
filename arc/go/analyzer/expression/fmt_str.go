@@ -53,7 +53,7 @@ func analyzeFmtStrLiteral[T antlr.ParserRuleContext](
 	sym := strTerm.GetSymbol()
 	at := bodyPositions(protocol.Position{
 		Line:      xmath.MustNarrow[uint32](sym.GetLine() - 1),
-		Character: uint32(sym.GetColumn() + bodyOffset(text)),
+		Character: xmath.MustNarrow[uint32](sym.GetColumn() + bodyOffset(text)),
 	}, body)
 	stored, analyzed := ctx.FmtStrings[strTerm]
 	if !analyzed {

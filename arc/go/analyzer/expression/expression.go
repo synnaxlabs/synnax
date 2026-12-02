@@ -869,7 +869,7 @@ func resolveChannelArg[T antlr.ParserRuleContext](
 	}
 	sourceID := xmath.MustNarrow[uint32](sym.ID)
 	if sym.SourceID != nil {
-		sourceID = uint32(*sym.SourceID)
+		sourceID = xmath.MustNarrow[uint32](*sym.SourceID)
 	}
 	return sourceID, sym.Name, true
 }

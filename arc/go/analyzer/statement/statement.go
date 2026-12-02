@@ -1144,7 +1144,7 @@ func analyzeChannelAssignment(
 		// otherwise use the symbol's own ID
 		writeID := xmath.MustNarrow[uint32](channelSym.ID)
 		if channelSym.SourceID != nil {
-			writeID = uint32(*channelSym.SourceID)
+			writeID = xmath.MustNarrow[uint32](*channelSym.SourceID)
 		}
 		fn.Channels.Write[writeID] = channelSym.Name
 	}

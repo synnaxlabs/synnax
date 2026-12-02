@@ -162,7 +162,7 @@ func checkMinusSpacing(ctx context.Context[parser.IAdditiveExpressionContext]) {
 			line := xmath.MustNarrow[uint32](op.GetLine() - 1)
 			end := xmath.MustNarrow[uint32](col + len(op.GetText()))
 			ctx.Diagnostics.Add(codes.SubtractionSpacing.At(nil).WithRange(
-				protocol.Position{Line: line, Character: uint32(col)},
+				protocol.Position{Line: line, Character: xmath.MustNarrow[uint32](col)},
 				protocol.Position{Line: line, Character: end},
 			))
 		}

@@ -104,7 +104,7 @@ func analyzeRebind(
 	}
 	key := xmath.MustNarrow[uint32](rhs.ID)
 	if rhs.SourceID != nil {
-		key = uint32(*rhs.SourceID)
+		key = xmath.MustNarrow[uint32](*rhs.SourceID)
 	}
 	alias.Channels.Read[key] = rhs.Name
 	alias.Channels.Write[key] = rhs.Name
