@@ -293,9 +293,8 @@ public:
     /// the send position to the disk.
     ~Outbox();
 
-    /// @brief queues a status set without waiting for the Core. Can block for up to
-    /// sync_interval when a segment is full and the sync thread has not opened the
-    /// next.
+    /// @brief queues a status set without waiting for the Core or for a spare segment.
+    /// A full segment takes the set when the sync thread has not opened the next.
     /// @param req the set, with its time stamped by the caller.
     /// @param done called once the Core answers the set.
     /// @returns FULL when the outbox holds max_bytes or max_calls, and counts the set
