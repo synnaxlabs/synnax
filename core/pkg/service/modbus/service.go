@@ -187,10 +187,10 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				slices.Clip(readMigrations),
 				gorp.DanglingMigration(danglingServers),
 			),
-			SetEntryKey:     (*ReadConfig).SetKey,
-			PatchEntry:      (*ReadConfig).Patch,
-			HashEntry:       (*ReadConfig).HashContent,
-			ValidateEntry:   validateReadConfig,
+			SetEntryKey:   (*ReadConfig).SetKey,
+			PatchEntry:    (*ReadConfig).Patch,
+			HashEntry:     (*ReadConfig).HashContent,
+			ValidateEntry: validateReadConfig,
 		},
 	); !ok(err, s.Read) {
 		return nil, err
@@ -208,10 +208,10 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				slices.Clip(writeMigrations),
 				gorp.DanglingMigration(danglingServers),
 			),
-			SetEntryKey:     (*WriteConfig).SetKey,
-			PatchEntry:      (*WriteConfig).Patch,
-			HashEntry:       (*WriteConfig).HashContent,
-			ValidateEntry:   validateWriteConfig,
+			SetEntryKey:   (*WriteConfig).SetKey,
+			PatchEntry:    (*WriteConfig).Patch,
+			HashEntry:     (*WriteConfig).HashContent,
+			ValidateEntry: validateWriteConfig,
 		},
 	); !ok(err, s.Write) {
 		return nil, err
