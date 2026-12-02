@@ -711,7 +711,7 @@ describe("useDeep", () => {
     );
   });
 
-  it("should hold a page address link past the settle timeout until a login", async () => {
+  it("should not time out a page address link while the login fails", async () => {
     const page = createPage({ type: "range", key: "r1" });
     const link = page.location.href;
     const { markHandled } = PlatformLink.createWebDeps(page);

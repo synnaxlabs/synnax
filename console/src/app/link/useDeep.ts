@@ -45,7 +45,7 @@ const DEPS =
     ? Link.createTauriDeps({ getCurrent, onOpenUrl })
     : Link.createWebDeps();
 
-// Keyed by the resource type, the segment after the cluster key in a deep link.
+// Keyed by the resource type a link names.
 const useLinks = (): void => {
   Link.useDeep(
     Core.useLink(),

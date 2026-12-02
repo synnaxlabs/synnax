@@ -114,7 +114,7 @@ export const useDeep = (
         if (handle == null)
           throw new Error(`Resource type "${resource}" is unknown to Synnax.`);
         const active = clientRef.current ?? connected;
-        if (active == null) throw new Error("Lost the connection to the Core");
+        if (active == null) throw new Error("Lost the connection to the Core.");
         await handle({ client: active, key: resourceKey });
       },
       {
