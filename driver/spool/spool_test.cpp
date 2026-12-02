@@ -477,6 +477,28 @@ TEST_F(SpoolTest, StartsNewSegmentAtSegmentBytes) {
     }
 }
 
+/// @brief it should refuse a frame larger than max_payload before it starts a new
+/// segment, so the segment of the writer stays open.
+TEST_F(SpoolTest, RefusesTooLargeFrameBeforeNewSegment) {
+    std::uint64_t one = 0;
+    {
+        const auto spool = this->open_spool();
+        this->write_frames(*spool, header_of(1), 1);
+        one = std::filesystem::file_size(this->dir / "0.seg");
+        ASSERT_NIL(spool->remove(0));
+    }
+    const auto spool = ASSERT_NIL_P(
+        Spool::open(Config{.dir = this->dir, .segment_bytes = one, .max_payload = 1024})
+    );
+    const auto writer = ASSERT_NIL_P(spool->open_writer(header_of(1)));
+    ASSERT_NIL(writer->write(frame_of(0)));
+    const x::telem::Frame large(1, x::telem::Series(std::vector<float>(256)));
+    ASSERT_MATCHES(writer->write(large), TOO_LARGE);
+    EXPECT_TRUE(spool->segments().empty());
+    ASSERT_NIL(writer->close());
+    EXPECT_EQ(spool->segments(), std::vector<std::uint64_t>{0});
+}
+
 /// @brief it should free the space of each drained segment while a writer keeps
 /// writing.
 TEST_F(SpoolTest, FreesSpaceOfDrainedSegments) {

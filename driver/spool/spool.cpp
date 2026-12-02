@@ -445,19 +445,13 @@ x::errors::Error Writer::write(const x::telem::Frame &frame) {
     auto [payload, err] = encode_frame(frame, this->types);
     if (err) return err;
     std::uint64_t bytes = journal::RECORD_PREFIX_SIZE + payload.size();
-    if (this->size > 0 &&
-        this->size + bytes + CLOSE_RECORD_SIZE > this->spool.cfg.segment_bytes) {
-        if (const auto e_err = this->end_segment()) {
-            this->failed = e_err;
-            ++this->spool.refused_count;
-            return this->failed;
-        }
-        this->key = this->spool.take_key();
-    }
-    if (this->size == 0)
+    const bool rollover = this->size > 0 && this->size + bytes + CLOSE_RECORD_SIZE >
+                                                this->spool.cfg.segment_bytes;
+    const bool fresh = this->size == 0 || rollover;
+    if (fresh)
         bytes += journal::HEADER_SIZE + journal::RECORD_PREFIX_SIZE +
                  this->header_payload.size();
-    const auto marker = this->size == 0 ? CLOSE_RECORD_SIZE : 0;
+    const auto marker = fresh ? CLOSE_RECORD_SIZE : 0;
     std::string limit;
     if (payload.size() > this->spool.cfg.max_payload)
         limit = "max_payload of " + std::to_string(this->spool.cfg.max_payload);
@@ -471,6 +465,14 @@ x::errors::Error Writer::write(const x::telem::Frame &frame) {
         );
         ++this->spool.refused_count;
         return this->failed;
+    }
+    if (rollover) {
+        if (const auto e_err = this->end_segment()) {
+            this->failed = e_err;
+            ++this->spool.refused_count;
+            return this->failed;
+        }
+        this->key = this->spool.take_key();
     }
     if (const auto r_err = this->spool.reserve(bytes + marker)) {
         if (r_err.matches(FULL))
