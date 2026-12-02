@@ -129,8 +129,33 @@ func (wm *WriteMessage) HashContent(h *content.Hash) {
 	}
 }
 
+// Patch applies the path action at c, which is not done, to the value.
+func (wt *WriteTarget) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "key":
+		return patch.Value(&wt.Key, c.Next())
+	case "disabled":
+		return patch.Value(&wt.Disabled, c.Next())
+	case "icd":
+		return patch.Value(&wt.ICD, c.Next())
+	case "message":
+		if c = c.Next(); c.Done() {
+			return patch.Value(&wt.Message, c)
+		}
+		return wt.Message.Patch(c)
+	case "period":
+		return patch.OptionalValue(&wt.Period, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// PatchKey returns the key that paths name the value by in a list.
+func (wt *WriteTarget) PatchKey() string { return wt.Key }
+
 // HashContent writes the content of the value to h, without its keys.
 func (wt *WriteTarget) HashContent(h *content.Hash) {
+	h.Bool(wt.Disabled)
 	h.Bytes(wt.ICD[:])
 	wt.Message.HashContent(h)
 	if wt.Period == nil {

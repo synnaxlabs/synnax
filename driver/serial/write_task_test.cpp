@@ -97,7 +97,7 @@ protected:
         std::vector<x::telem::Frame> commands = {}
     ) {
         auto sender = ASSERT_NIL_P(
-            icd::Sender::create({cmd.target}, {cmd.ic}, cmd.channels, {}, false)
+            icd::Sender::create({cmd.target}, {0}, {cmd.ic}, cmd.channels, {}, false)
         );
         synnax::task::Task t;
         t.key = x::uuid::create();
@@ -297,7 +297,7 @@ TEST_F(SerialWriteTask, KeepsCommandOfPeriodicTargetWhilePortIsMissing) {
     bus::Sink sink(
         this->acquire(props),
         ASSERT_NIL_P(
-            icd::Sender::create({cmd.target}, {cmd.ic}, cmd.channels, {}, false)
+            icd::Sender::create({cmd.target}, {0}, {cmd.ic}, cmd.channels, {}, false)
         ),
         {2}
     );
@@ -316,7 +316,7 @@ TEST_F(SerialWriteTask, SendsDefaultAfterRestart) {
     bus::Sink sink(
         this->acquire(this->props()),
         ASSERT_NIL_P(
-            icd::Sender::create({cmd.target}, {cmd.ic}, cmd.channels, {}, false)
+            icd::Sender::create({cmd.target}, {0}, {cmd.ic}, cmd.channels, {}, false)
         ),
         {2}
     );
@@ -410,7 +410,7 @@ TEST(SerialWriteConfigure, NamesMissingDeviceAndTargets) {
     ASSERT_EQ(statuses[0].message, "Failed to configure task");
     ASSERT_EQ(
         statuses[0].description,
-        "device: this field is required\ntargets: at least one target is required"
+        "device: this field is required\ntargets: at least one target must be enabled"
     );
 }
 }
