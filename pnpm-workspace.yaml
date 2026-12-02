@@ -62,6 +62,9 @@ overrides:
   # only in its install and package commands, which @vercel/nft never calls. Lift when
   # node-pre-gyp allows tar 8.
   '@mapbox/node-pre-gyp>tar': ^8.0.2
+  # CVE-2026-140009. @remotion/renderer pins ws 8.21.0. Lift when Remotion moves to ws
+  # 8.23 or later.
+  '@remotion/renderer>ws': ^8.23.1
 
 # Replaces makeRe(), which minimatch 11 removes. Lift with the minimatch override.
 patchedDependencies:
