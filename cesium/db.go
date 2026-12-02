@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/claim"
+	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/cesium/internal/resource"
 	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/x/errors"
@@ -46,6 +47,15 @@ var (
 	// ErrOpen is wrapped by the refusal to close or delete a channel that a writer or
 	// iterator holds.
 	ErrOpen = resource.ErrOpen
+	// ErrRemoveFailed marks an error of the error handler: a removal of the files of a
+	// deleted channel failed, and the next Open removes them.
+	ErrRemoveFailed = errors.New("failed to remove the files of a deleted channel")
+	// ErrDeletesDamaged marks an error of the error handler: Open found damaged records
+	// of deletes, and the channels that they deleted keep their data.
+	ErrDeletesDamaged = errors.New("damaged channel deletes")
+	// ErrMetaInvalid marks an error of the error handler: Open skipped a channel
+	// directory whose metadata file is missing, or does not decode or validate.
+	ErrMetaInvalid = meta.ErrInvalid
 )
 
 // Metrics contains statistics about the Cesium database.

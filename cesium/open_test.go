@@ -16,9 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/meta"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -167,9 +165,7 @@ var _ = Describe("Open", func() {
 						Expect(db.RetrieveChannel(ctx, 999999)).Error().
 							To(MatchError(cesium.ErrChannelNotFound))
 						Expect(errs).To(Receive(SatisfyAll(
-							Satisfy(func(err error) bool {
-								return errors.Is(err, meta.ErrInvalid)
-							}),
+							beMarked(cesium.ErrMetaInvalid),
 							MatchError(ContainSubstring("999999")),
 						)))
 						Expect(errs).ToNot(Receive())

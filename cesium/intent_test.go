@@ -139,9 +139,12 @@ var _ = Describe("Delete intents", func() {
 		// The checksum of the first batch is its bytes 4 to 7.
 		writeAt([]byte{^readAt(1, 4)[0]}, 4)
 		open(ctx)
-		Eventually(errs).Should(Receive(MatchError(ContainSubstring(
-			"1 damaged batches of the delete intents come before an intact one",
-		))))
+		Eventually(errs).Should(Receive(SatisfyAll(
+			MatchError(cesium.ErrDeletesDamaged),
+			MatchError(ContainSubstring(
+				"1 damaged batches of the delete intents come before an intact one",
+			)),
+		)))
 		MustSucceed(db.RetrieveChannel(ctx, damaged))
 		Expect(db.RetrieveChannel(ctx, intact)).Error().
 			To(MatchError(cesium.ErrChannelNotFound))

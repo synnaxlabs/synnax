@@ -726,6 +726,24 @@
       "package": "github.com/synnaxlabs/cesium",
       "name": "WithErrorHandler",
       "caller": "sy-6397-pending-drops"
+    },
+    {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium",
+      "name": "ErrRemoveFailed",
+      "caller": "sy-6397-pending-drops"
+    },
+    {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium",
+      "name": "ErrDeletesDamaged",
+      "caller": "sy-6397-pending-drops"
+    },
+    {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium",
+      "name": "ErrMetaInvalid",
+      "caller": "sy-6397-pending-drops"
     }
   ]
 }

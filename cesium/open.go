@@ -58,7 +58,8 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 		}
 	}()
 	if corrupt > 0 {
-		o.errorHandler(errors.Newf(
+		o.errorHandler(errors.Wrapf(
+			ErrDeletesDamaged,
 			"%d damaged batches of the delete intents come before an intact one. The "+
 				"data of the channels that they deleted stays",
 			corrupt,
