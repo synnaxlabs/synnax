@@ -45,6 +45,13 @@ const renderSelect = async (onConfigure: (key: string) => void) =>
     { deviceKey: "", client },
   );
 
+// Other specs share the Core, so the first page of the list can leave the server out.
+const search = async (name: string): Promise<void> => {
+  fireEvent.click(await findDialogTrigger());
+  const field = await screen.findByPlaceholderText("Search OPC UA servers...");
+  fireEvent.change(field, { target: { value: name } });
+};
+
 describe("OPCUA.Server.TYPED_SOURCE", async () => {
   const rack = await client.racks.create({ name: uniqueName("opcua_rack") });
   const create = async () =>
@@ -58,7 +65,7 @@ describe("OPCUA.Server.TYPED_SOURCE", async () => {
     const server = await create();
     const onConfigure = vi.fn();
     await renderSelect(onConfigure);
-    fireEvent.click(await findDialogTrigger());
+    await search(server.name);
     fireEvent.click(await screen.findByText(server.name));
     await waitFor(() => expect(screen.getByText(`rack:${rack.key}`)).toBeTruthy());
     expect((await findDialogTrigger()).textContent).toContain(server.name);
@@ -68,7 +75,7 @@ describe("OPCUA.Server.TYPED_SOURCE", async () => {
   it("should show the endpoint of a server without its scheme", async () => {
     const server = await create();
     await renderSelect(vi.fn());
-    fireEvent.click(await findDialogTrigger());
+    await search(server.name);
     const option = (await screen.findByText(server.name)).closest("[role=option]");
     if (!(option instanceof HTMLElement)) throw new Error("no option for the server");
     expect(option.textContent).toContain("localhost:4840");
@@ -78,7 +85,7 @@ describe("OPCUA.Server.TYPED_SOURCE", async () => {
   it("should badge the selected server from its connected flag", async () => {
     const server = await create();
     await renderSelect(vi.fn());
-    fireEvent.click(await findDialogTrigger());
+    await search(server.name);
     fireEvent.click(await screen.findByText(server.name));
     await waitFor(async () =>
       expect((await findDialogTrigger()).textContent).toContain("Disconnected"),
