@@ -10,8 +10,6 @@
 package channel_test
 
 import (
-	"context"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
@@ -24,7 +22,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -77,6 +74,12 @@ var _ = Describe("Built-in channels", func() {
 		}
 	}
 
+	freeCommand := func() channel.Channel {
+		ch := command()
+		ch.Leaseholder = node.KeyFree
+		return ch
+	}
+
 	It("Should create a channel when no channel holds the name", func(ctx SpecContext) {
 		ch := command()
 		Expect(declare(ctx, &ch)).To(Succeed())
@@ -94,11 +97,6 @@ var _ = Describe("Built-in channels", func() {
 				DataType: telem.TimestampT,
 				IsIndex:  true,
 			}
-		}
-		freeCommand := func() channel.Channel {
-			ch := command()
-			ch.Leaseholder = node.KeyFree
-			return ch
 		}
 		before, beforeIndex := freeCommand(), index()
 		create(ctx, &before)
@@ -288,35 +286,20 @@ var _ = Describe("Built-in channels", func() {
 	})
 
 	Describe("Rolled back Declare", func() {
-		var (
-			rollback    = errors.New("rollback")
-			freeCommand = func() channel.Channel {
-				ch := command()
-				ch.Leaseholder = node.KeyFree
-				return ch
-			}
-			bodyFails      = func(gorp.Tx) error { return rollback }
-			laterHookFails = func(tx gorp.Tx) error {
-				gorp.BeforeCommit(tx, func(context.Context) error {
-					return rollback
-				})
-				return nil
-			}
-			// rollBack declares ch in a transaction that end then rolls back.
-			rollBack = func(
-				ctx SpecContext,
-				ch *channel.Channel,
-				end func(gorp.Tx) error,
-			) {
-				GinkgoHelper()
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					if err := svc.NewWriter(tx).Declare(ctx, ch); err != nil {
-						return err
-					}
-					return end(tx)
-				})).To(MatchError(rollback))
-			}
-		)
+		// rollBack declares ch in a transaction that end then rolls back.
+		rollBack := func(
+			ctx SpecContext,
+			ch *channel.Channel,
+			end func(gorp.Tx) error,
+		) {
+			GinkgoHelper()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := svc.NewWriter(tx).Declare(ctx, ch); err != nil {
+					return err
+				}
+				return end(tx)
+			})).To(MatchError(errRollback))
+		}
 		DescribeTable(
 			"Should not mark a channel whose Declare rolls back",
 			func(
