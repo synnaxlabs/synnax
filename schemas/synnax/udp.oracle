@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "schemas/synnax/bus"
 import "schemas/synnax/device"
 import "schemas/synnax/icd"
 import "schemas/synnax/task"
@@ -39,8 +40,17 @@ Properties struct {
             valid only on a device with a remote.
         """
     }
-    remote        Remote? {
+    remote        Remote?                       {
         @doc value "is where the device sends datagrams. Absent when it only receives."
+    }
+    read          map<string, bus.ReadChannels> = {} {
+        @cpp omit
+        @doc value        """
+            holds the channels that deploying read tasks made for each message, keyed by
+            the key of the read entry and the key of the message joined as
+            <entry>#<message>. The next deploy reuses them.
+        """
+        @ts preserve_keys
     }
 
     @doc value "configures the socket of a UDP device."
