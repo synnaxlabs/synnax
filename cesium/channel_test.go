@@ -18,6 +18,7 @@ import (
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
+	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -257,4 +258,43 @@ var _ = Describe("Channel", Ordered, func() {
 			})
 		})
 	}
+})
+
+var _ = Describe("Channel after a crash", func() {
+	DescribeTable(
+		"Should keep each channel that CreateChannel created",
+		func(ctx SpecContext, crash fault.CrashConfig) {
+			disk := MustSucceed(fault.New(fault.Config{}))
+			db := openDBOnFS(ctx, disk)
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{
+					Key:      1,
+					Name:     "time",
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
+				cesium.Channel{
+					Key:      2,
+					Name:     "data",
+					Index:    1,
+					DataType: telem.Float32T,
+				},
+				virtualChannel(3, "virtual"),
+			)).To(Succeed())
+			created := MustSucceed(db.RetrieveChannels(ctx, 1, 2, 3))
+			image := MustSucceed(disk.Crash(crash))
+			Expect(db.Close()).To(Succeed())
+			db = mustOpenDBOnFS(ctx, image)
+			Expect(db.RetrieveChannels(ctx, 1, 2, 3)).To(Equal(created))
+		},
+		Entry(
+			"when the crash keeps no change that is not durable",
+			fault.CrashConfig{},
+		),
+		Entry(
+			"when the crash keeps each directory entry but no data that is not durable",
+			fault.CrashConfig{EntrySurvivalRate: 1},
+		),
+	)
 })
