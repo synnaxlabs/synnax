@@ -47,7 +47,7 @@ struct ScanTaskConfig : common::ScanTaskConfig {
 ///@brief The parameters for connecting to and iterating through nodes in the OPC UA
 /// server.
 struct ScanCommandArgs {
-    /// @brief the key of a saved device whose connection to use, or empty to use
+    /// @brief the key of a stored server whose connection to use, or empty to use
     /// connection.
     std::string device;
     /// @brief the connection to use when device is empty, as connection::from_command
@@ -146,7 +146,7 @@ private:
     std::unordered_map<std::string, x::telem::TimeStamp> checked;
 
     /// @returns the connection that a browse command names, with its password: the
-    /// saved connection of its device, or the connection in its arguments, whose
+    /// stored connection of its server, or the connection in its arguments, whose
     /// password only a grant may give.
     std::pair<connection::Config, x::errors::Error> connection_of(
         const ScanCommandArgs &args,

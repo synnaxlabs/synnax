@@ -152,20 +152,6 @@ protected:
         return cfg;
     }
 
-    [[nodiscard]] synnax::device::Device
-    secured_device(const connection::Config &cfg) const {
-        synnax::device::Device dev;
-        dev.key = "secured-device";
-        dev.name = "Secured Device";
-        dev.make = "opc";
-        dev.rack = rack.key;
-        dev.properties = x::json::json{
-            {"connection", testutil::connection_json(cfg)},
-            {"channels", x::json::json::array()}
-        };
-        return dev;
-    }
-
     /// @returns the secured connection that logs in as "user" with the password in the
     /// secret with key.
     [[nodiscard]] connection::Config
@@ -174,19 +160,6 @@ protected:
         cfg.username = "user";
         cfg.password_secret = key;
         return cfg;
-    }
-
-    /// @returns a secured device on the rack that logs in with the password in a new
-    /// secret, saved in the Core so that the rack may read the secret.
-    [[nodiscard]] synnax::device::Device create_password_device() const {
-        auto dev = secured_device(
-            password_config(secret::testutil::create_secret(*this->client))
-        );
-        dev.key = "password-device-" + x::uuid::create().to_string();
-        dev.location = this->secured_endpoint;
-        dev.model = "OPC UA";
-        EXPECT_NIL(this->client->devices.create(dev));
-        return dev;
     }
 
     /// @returns the connection to the secured server with the given trust.
@@ -826,12 +799,12 @@ TEST_F(TestScanTask, testHealthCheckMissingCertificate) {
     EXPECT_FALSE(status.details.connected);
 }
 
-/// @brief it should browse, find variables on, and read a node of a saved device's
-/// server with the password in its secret.
-TEST_F(TestScanTask, testDeviceCommandsReadPassword) {
+/// @brief it should browse, find variables on, and read a node of a stored server with
+/// the password in its secret.
+TEST_F(TestScanTask, testServerCommandsReadPassword) {
     start_secured_server(server_id, {}, {{"user", x::x509::testutil::KEY}}, 1);
     Scanner scanner(ctx, task, conn_pool, store, reader);
-    const auto dev = create_password_device();
+    const auto server = create_password_server();
     const std::vector<std::tuple<std::string, std::string, std::string>> cases{
         {BROWSE_CMD_TYPE, "i=85", "Browsed nodes"},
         {BROWSE_VARIABLES_CMD_TYPE, "NS=1;S=Generated", "Found variables"},
@@ -842,7 +815,7 @@ TEST_F(TestScanTask, testDeviceCommandsReadPassword) {
         synnax::task::Command cmd{
             .type = type,
             .key = type + "_cmd",
-            .args = {{"device", dev.key}, {"node_id", node_id}},
+            .args = {{"device", server.key.to_string()}, {"node_id", node_id}},
         };
         ASSERT_TRUE(scanner.exec(cmd, task, ctx));
         ASSERT_EQ(ctx->statuses.size(), 1);
