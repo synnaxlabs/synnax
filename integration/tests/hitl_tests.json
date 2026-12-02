@@ -40,7 +40,11 @@
     },
     {
       "sequence_name": "Beckhoff EtherCAT",
-      "tests": [{ "case": "hitl/cx_driver" }, { "case": "hitl/cx_ethercat" }]
+      "tests": [
+        { "case": "hitl/cx_driver" },
+        { "case": "hitl/cx_ethercat" },
+        { "case": "hitl/cx_arc" }
+      ]
     },
     {
       "sequence_name": "Server-2",
