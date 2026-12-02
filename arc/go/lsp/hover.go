@@ -275,8 +275,8 @@ var keywordDocs = map[string]string{
 	parser.LiteralNEXT: doc.New(
 		doc.TitleWithKind(parser.LiteralNEXT, "Keyword"),
 		doc.Paragraph(
-			"Goes to the next stage in definition order. In the last stage, it "+
-				"completes the sequence.",
+			"Goes to the next stage in definition order, or completes the "+
+				"sequence from its last stage or step.",
 		),
 		doc.Divider(),
 		doc.Code("arc", "stage first {\n    pressure > 500 => next\n}"),

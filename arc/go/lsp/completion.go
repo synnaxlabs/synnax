@@ -288,7 +288,7 @@ var completions = []completionInfo{
 	{
 		Label:        parser.LiteralNEXT,
 		Detail:       "next transition target",
-		Doc:          "Goes to the next stage, or completes the sequence from its last stage",
+		Doc:          "Goes to the next stage, or completes the sequence from its last step",
 		Insert:       "next",
 		Kind:         protocol.CompletionItemKindKeyword,
 		InsertFormat: protocol.InsertTextFormatPlainText,

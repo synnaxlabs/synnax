@@ -692,15 +692,17 @@ The `next` keyword resolves to the next step in definition order. In the last st
 sequence, it completes the sequence (see [Step completion](#step-completion)):
 
 ```arc
-stage step1 {
-    true => next
-} // next = step2
-stage step2 {
-    true => next
-} // next = step3
-stage step3 {
-    done => next
-} // completes the sequence
+sequence main {
+    stage step1 {
+        true => next
+    } // next = step2
+    stage step2 {
+        true => next
+    } // next = step3
+    stage step3 {
+        done => next
+    } // completes the sequence
+}
 ```
 
 **Rules**:
@@ -712,7 +714,7 @@ stage step3 {
 ### Transition targets
 
 - `=> next` — Go to the next stage in definition order, or complete the sequence from
-  its last stage
+  its last stage or step
 - `=> stage_name` — Jump to any stage in the same sequence
 - `=> sequence_name` — Jump to a different sequence (starts at its first stage)
 
