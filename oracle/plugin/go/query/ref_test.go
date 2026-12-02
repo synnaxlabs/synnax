@@ -1150,6 +1150,35 @@ var _ = Describe("@ref", func() {
 				ToContain("if e.Inner != nil {", "if e.Inner.Channel != 0 {")
 		})
 
+		It("Should hold no reference through a field that the codec omits", func() {
+			generate(`
+				Inner struct {
+					channel channel.Key = 0 @ref on_delete restrict @ref kind use
+				}
+			`, `
+				inner  Inner
+				staged Inner? @go marshal omit
+			`).
+				ToContain(`Name:     "inner.channel",`).
+				ToNotContain("staged.channel", "e.Staged")
+		})
+
+		It(
+			"Should refuse a reference that only a field the codec omits reaches",
+			func() {
+				req := MustGenerateRequest(config(`
+					Inner struct {
+						channel channel.Key = 0 @ref on_delete restrict @ref kind use
+					}
+				`, `
+					staged Inner? @go marshal omit
+				`), "modbus", loader)
+				Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+					"modbus.Inner: @ref field channel needs a @retrieve type to store it",
+				)))
+			},
+		)
+
 		It("Should range over an array of structs", func() {
 			generate(`
 				Entry struct {
