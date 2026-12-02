@@ -12,7 +12,6 @@ package cesium
 import (
 	"context"
 	"slices"
-	"sort"
 	"sync"
 
 	"github.com/samber/lo"
@@ -198,7 +197,8 @@ func (db *DB) writeMeta(ctx context.Context, ch []Channel) ([]Channel, error) {
 		// failure name no index that failed.
 		failed := slices.IndexFunc(errs, func(err error) bool { return err != nil })
 		if failed >= 0 {
-			rest = rest[:sort.SearchInts(rest, failed)]
+			n, _ := slices.BinarySearch(rest, failed)
+			rest = rest[:n]
 		}
 	}
 	db.writeMetaAt(ctx, ch, rest, errs)
