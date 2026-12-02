@@ -19,12 +19,12 @@ Then a read task can use it to turn each message into samples on channels.
 
 ## When to create an ICD
 
-| When                                             | Do this                                                                                                                                                              |
-| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| You add data to an MQTT read task in the Console | Nothing. The Console creates an ICD with the name of the device, and a message for each topic. It gives [words](#give-a-field-words) to each field with text labels. |
-| You add data to a Kafka read task in the Console | Nothing. The Console creates an ICD with the name of the device. It gives [words](#give-a-field-words) to each field with text labels.                               |
-| You have a DBC file, or a spreadsheet of fields  | [Import](/reference/hardware/icds/import) it into an ICD.                                                                                                            |
-| A script configures the task                     | Create the ICD in the script, before it configures the task.                                                                                                         |
+| When                                             | Do this                                                                                        |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| You add data to an MQTT read task in the Console | Nothing. The Console creates an ICD with the name of the device, and a message for each topic. |
+| You add data to a Kafka read task in the Console | Nothing. The Console creates an ICD with the name of the device.                               |
+| You have a DBC file, or a spreadsheet of fields  | [Import](/reference/hardware/icds/import) it into an ICD.                                      |
+| A script configures the task                     | Create the ICD in the script, before it configures the task.                                   |
 
 <Divider.Divider x />
 
@@ -122,26 +122,26 @@ by key, so you can rename them later. The
 A device can send a state as text, such as `OPEN` or `CLOSED`. To record the state as a
 number, link the field to an
 [enumeration](/reference/visualize/schematics#enumerations), and give the word that the
-device uses for each entry. A read then records `OPEN` as the value of the entry
-**Open**, such as 1. A float, signed integer, unsigned integer, or boolean JSON field
-can have words. The [words](/reference/hardware/icds/reference#words) reference tells
-how a read and a write use them.
+device uses for each entry. A read then records `OPEN` as 1, the value of the entry
+**Open**. A float, signed integer, unsigned integer, or boolean JSON field can have
+words. The [words](/reference/hardware/icds/reference#words) reference tells how a read
+and a write use them.
 
 **Add data** in an MQTT or Kafka read task gives words to a field for you. When a field
-holds from 2 to 16 different text labels, and a label repeats, Add data makes it a
-signed integer field. It also creates an enumeration named `<ICD name>: <field name>`,
-such as `Oven: valve`, with one entry for each label. The entries take the values 0, 1,
-2, and so on, in the sorted order of the labels, and each label becomes the word of its
-entry. Labels that all spell numbers, such as `"1"` and `"2"`, read as numbers, with no
-enumeration.
+holds only text, with 2 to 16 different labels and a label that repeats, Add data makes
+it a signed integer field. It also creates an enumeration named
+`<ICD name>: <field name>`, such as `Oven: valve`, with one entry for each label. The
+entries take the values 0, 1, 2, and so on, in the sorted order of the labels, and each
+label becomes the word of its entry. Labels that all spell numbers, such as `"1"` and
+`"2"`, read as numbers, with no enumeration.
 
 <Client.Tabs>
 
   <Fragment slot="console">
 
-1. Open the ICD, select the message, and click the cell of the field in the **Options**
-   column.
-2. Under **Enumeration**, select an enumeration. To create one, click **New
+1. Open the ICD and select the message.
+2. In the **Options** column, click the cell of the field.
+3. Under **Enumeration**, select an enumeration. To create one, click **New
    enumeration**, enter its name and its entries, and click **Create**.
 
    <Image
@@ -150,8 +150,8 @@ enumeration.
      alt="The enumeration picker in the options of an ICD field"
    />
 
-3. For each entry, enter the word that the device uses. To give an entry a second word,
-   click the plus next to its word.
+4. For each entry, enter the word that the device uses. To give an entry a second word,
+   click <Icon.Add /> next to its word.
 
    <Image
      id="hardware/icds/words/0431d2586d32/words"
@@ -159,11 +159,12 @@ enumeration.
      alt="An ICD field linked to the Valve enumeration, with a word for each entry"
    />
 
-4. To set a default, turn on **Optional**, then select the **Default** by its word.
+5. To set a default, turn on **Optional**, then select the **Default** by its word.
 
-The details of a read or write task show the same **Enumeration** control for each
-field. To change the entries of an enumeration, right-click it in the list and click
-**Edit**. The change applies to each field and schematic that uses the enumeration.
+The cell of the field then shows the name of the enumeration. The details of a read or
+write task show the same **Enumeration** control for each field. To change the entries
+of an enumeration, right-click it in the list and click **Edit**. The change applies to
+each field and schematic that uses the enumeration.
 
   </Fragment>
 
@@ -188,12 +189,10 @@ valve = sy.icd.IntegerJSONField(
         ],
     ),
 )
-burner = client.icds.create(
-    name="Burner",
-    messages=[
-        sy.icd.Message(name="Status", payload=sy.icd.JSONPayload(fields=[valve]))
-    ],
+status = sy.icd.Message(
+    name="Status", payload=sy.icd.JSONPayload(fields=[valve])
 )
+burner = client.icds.create(name="Burner", messages=[status])
 ```
 
 Each entry needs a `key`. A word names its entry by that key.
