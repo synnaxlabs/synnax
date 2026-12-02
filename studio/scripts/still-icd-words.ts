@@ -9,7 +9,7 @@
 
 import { capture, fixtures } from "@/index";
 
-export const viewport = { width: 1280, height: 800 };
+export const viewport = { width: 1280, height: 1024 };
 
 const ICD = "Oven";
 const MESSAGE = "Telemetry";
@@ -74,10 +74,11 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await session.click(input.first(), { zoom: false });
     await session.type(word, 0);
   }
-  // A click on empty space in the dialog ends the edit and keeps the dialog open.
-  const blank = { x: 1056, y: 506 };
-  await session.click(blank, { zoom: false });
-  await session.moveTo(blank);
+  // A click on the name of an entry ends the edit and keeps the dialog open.
+  const name = page
+    .getByRole("list", { name: "Entries" })
+    .getByText("Closed", { exact: true });
+  await session.click(name.first(), { text: true, zoom: false });
   await session.settle(1000);
   await session.still("words");
 };
