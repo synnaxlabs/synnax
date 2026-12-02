@@ -19,8 +19,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
+	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -46,14 +46,7 @@ func createApplyHolders(
 		Virtual:  true,
 	}
 	proj := project.Project{Name: "bench"}
-	dev := device.Device{
-		Key:      channeltestutil.UniqueChannelName(),
-		Rack:     layer.Rack.EmbeddedKey,
-		Name:     "plc",
-		Make:     "modbus",
-		Model:    "modbus",
-		Location: "127.0.0.1:502",
-	}
+	dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
 	var tsk task.Task
 	if err := db.WithTx(ctx, func(tx gorp.Tx) error {
 		if err := layer.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
@@ -62,7 +55,7 @@ func createApplyHolders(
 		if err := layer.Channel.NewWriter(tx).Create(ctx, &ch); err != nil {
 			return err
 		}
-		if err := layer.Device.NewWriter(tx).Create(ctx, &dev); err != nil {
+		if err := layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev); err != nil {
 			return err
 		}
 		tsk = task.Task{

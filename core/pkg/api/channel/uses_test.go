@@ -21,7 +21,7 @@ import (
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	modbustestutil "github.com/synnaxlabs/synnax/pkg/service/modbus/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
@@ -45,14 +45,7 @@ var _ = Describe("Uses", func() {
 			ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
 		))
 		ch = createChannel(ctx, telem.Float32T)
-		dev := device.Device{
-			Key:      UniqueChannelName(),
-			Rack:     layer.Rack.EmbeddedKey,
-			Name:     "plc",
-			Make:     "modbus",
-			Model:    "modbus",
-			Location: "127.0.0.1:502",
-		}
+		dev := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
 		proj := project.Project{Name: "Uses"}
 		var value schematic.ValueNodeConfig
 		value.SetDefaults()
@@ -78,7 +71,7 @@ var _ = Describe("Uses", func() {
 			},
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := layer.Device.NewWriter(tx).Create(ctx, &dev); err != nil {
+			if err := layer.Modbus.Servers.NewWriter(tx).Create(ctx, &dev); err != nil {
 				return err
 			}
 			if err := layer.Project.NewWriter(tx).Create(ctx, &proj); err != nil {

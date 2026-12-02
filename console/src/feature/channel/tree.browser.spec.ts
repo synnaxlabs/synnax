@@ -264,14 +264,10 @@ describe("channel/tree", () => {
     it("reports a delete that a task config refuses", async () => {
       const ch = await createChannel();
       const rack = await client.racks.create({ name: uniqueName("rack") });
-      const device = await client.devices.create({
-        key: uuid.create(),
+      const device = await client.modbus.servers.create({
         rack: rack.key,
-        location: "127.0.0.1:502",
         name: uniqueName("plc"),
-        make: "modbus",
-        model: "modbus",
-        properties: {},
+        connection: { transport: "tcp", address: { host: "127.0.0.1" } },
       });
       const task = await rack.createTask({
         name: uniqueName("read"),
