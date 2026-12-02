@@ -18,8 +18,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/http/server/pb"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
+	tlspb "github.com/synnaxlabs/synnax/pkg/service/tls/pb"
 	"github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/net"
+	netpb "github.com/synnaxlabs/x/net/pb"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -73,5 +75,58 @@ var _ = Describe("Translator", func() {
 		}
 		encoded := MustSucceed(pb.ServerToPB(s))
 		Expect(pb.ServerFromPB(encoded)).To(Equal(s))
+	})
+
+	DescribeTable("Should round trip each auth variant",
+		func(auth server.Auth) {
+			translated := MustSucceed(pb.AuthToPB(auth))
+			Expect(pb.AuthFromPB(translated)).To(Equal(auth))
+		},
+		Entry("none", server.Auth{Variant: server.NoneAuth{}}),
+		Entry("basic", server.Auth{Variant: server.BasicAuth{
+			Username: "operator",
+			Password: uuid.New(),
+		}}),
+		Entry("API key header", server.Auth{Variant: server.APIKeyHeaderAuth{
+			Key:    uuid.New(),
+			Header: "X-API-Key",
+		}}),
+		Entry("API key query parameter", server.Auth{
+			Variant: server.APIKeyQueryParamAuth{Key: uuid.New(), Parameter: "key"},
+		}),
+	)
+
+	DescribeTable("Should round trip each response variant with its pointer",
+		func(res server.Response) {
+			translated := MustSucceed(pb.ResponseToPB(res))
+			Expect(pb.ResponseFromPB(translated)).To(Equal(res))
+		},
+		Entry("number", server.Response{Variant: server.NumberResponse{
+			BaseResponse:  server.BaseResponse{Pointer: "/temp"},
+			ExpectedValue: 21.5,
+		}}),
+		Entry("string", server.Response{Variant: server.StringResponse{
+			BaseResponse:  server.BaseResponse{Pointer: "/state"},
+			ExpectedValue: "ok",
+		}}),
+	)
+
+	DescribeTable("Should round trip each transport",
+		func(t tls.Transport) {
+			translated := MustSucceed(tlspb.TransportToPB(t))
+			Expect(tlspb.TransportFromPB(translated)).To(Equal(t))
+		},
+		Entry("plaintext", tls.Transport{Variant: tls.PlaintextTransport{}}),
+		Entry("TLS without validation", tls.Transport{Variant: tls.TLSTransport{
+			TLS: tls.TLS{ServerTrust: tls.ServerTrust{
+				Variant: tls.ValidationDisabledServerTrust{},
+			}},
+		}}),
+	)
+
+	It("Should refuse a port that does not fit in 16 bits", func() {
+		port := uint32(70000)
+		Expect(netpb.AddressFromPB(&netpb.Address{Host: "api", Port: &port})).Error().
+			To(HaveOccurred())
 	})
 })
