@@ -301,3 +301,4 @@ TEST(SizeTests, testParseFieldFractionalNumber) {
 TEST(SizeTests, testToJSON) {
     ASSERT_EQ((4 * MEGABYTE).to_json(), 4'000'000);
 }
+}
