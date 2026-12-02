@@ -76,7 +76,7 @@ void configure_state(const Config &config, FactoryList &factories) {
                 .variant = synnax::status::VARIANT_ERROR,
                 .message = OUTBOX_FAILURE_MSG,
                 .description =
-                    config.outbox_err.data +
+                    config.outbox_err.data() +
                     " Until then, Arc tasks that set statuses fail to start.",
             })
         );

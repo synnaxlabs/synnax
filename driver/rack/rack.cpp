@@ -25,7 +25,7 @@ namespace driver::rack {
 namespace {
 /// @returns the text of err as a sentence. Some error texts end in a full stop.
 std::string sentence(const x::errors::Error &err) {
-    return err.data.ends_with('.') ? err.data : err.data + ".";
+    return err.data().ends_with('.') ? err.data() : err.data() + ".";
 }
 }
 
@@ -157,7 +157,7 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
     }();
     if (outbox_err) {
         cfg.outbox_err = outbox_failure(outbox_cfg.dir, outbox_err);
-        LOG(ERROR) << OUTBOX_FAILURE_MSG << ". " << cfg.outbox_err.data;
+        LOG(ERROR) << OUTBOX_FAILURE_MSG << ". " << cfg.outbox_err.data();
     }
     {
         std::lock_guard lock{this->mu};

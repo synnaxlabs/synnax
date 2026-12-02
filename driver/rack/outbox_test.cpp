@@ -49,7 +49,7 @@ void write_future_segment(
 
 /// @returns the text of err as a sentence, as outbox_failure gives it.
 std::string sentence(const x::errors::Error &err) {
-    return err.data.ends_with('.') ? err.data : err.data + ".";
+    return err.data().ends_with('.') ? err.data() : err.data() + ".";
 }
 
 class OutboxFailureTest : public ::testing::Test {
