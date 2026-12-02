@@ -160,7 +160,11 @@ void configure_arc(
         factories,
         arc::INTEGRATION_NAME,
         [&config, &rt_manager]() {
-            return std::make_unique<arc::Factory>(rt_manager, config.arc);
+            return std::make_unique<arc::Factory>(
+                rt_manager,
+                config.status_keys_store,
+                config.arc
+            );
         }
     );
 }
