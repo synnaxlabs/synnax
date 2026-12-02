@@ -33,7 +33,6 @@ slave::DiscoveryResult on_bus(const uint16_t position, const uint32_t serial) {
 }
 }
 
-/// @brief it should save the position where it finds each slave on the bus.
 /// @brief it should give a slave the network of its master and its position on the bus.
 TEST(PropertiesTest, TakesTheNetworkAndPositionFromTheMaster) {
     ::synnax::ethercat::slave::Slave s{
@@ -136,6 +135,7 @@ TEST(ConfigTest, TakesTheSavedSettingsOfTheSlave) {
     );
 }
 
+/// @brief it should save the position where it finds each slave on the bus.
 TEST(SlavesBindTest, SavesThePositionOfASlaveThatMoved) {
     Slaves slaves;
     slaves.by_key.emplace("moved", on_bus(2, 777).properties);
