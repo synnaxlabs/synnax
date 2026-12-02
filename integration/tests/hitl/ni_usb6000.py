@@ -119,6 +119,7 @@ class USB6000DigitalLoopback(USB6000DigitalRead):
             self._channel_keys(self.tsk)[0],
             line=0,
             level_of=lambda mean: {0.0: 0, 1.0: 1}.get(mean),
+            timeout=self.COMMAND_TIMEOUT,
         )
 
 
@@ -136,6 +137,7 @@ class USB6000AnalogLoopback(USB6000AnalogRead):
             line=2,
             # Far from the 0 V of a low line and the 3.3 V or more of a high one.
             level_of=lambda volts: 1 if volts > 2.0 else 0 if volts < 0.5 else None,
+            timeout=self.COMMAND_TIMEOUT,
         )
 
 
@@ -165,10 +167,11 @@ def _loop_back(
     *,
     line: int,
     level_of: Callable[[float], int | None],
+    timeout: sy.TimeSpan,
 ) -> None:
     """Writes each of _LEVELS to line of port 0 while read runs, and waits until a frame
     of input_key reads the level. level_of maps the mean of a frame to a level, or to
-    None between levels.
+    None between levels. timeout bounds each start and stop of the tasks.
 
     :raises AssertionError: If the input does not reach a level within _LEVEL_TIMEOUT.
     """
@@ -183,8 +186,8 @@ def _loop_back(
     cmd_index = client.channels.retrieve(output.cmd_channel).index
     try:
         with (
-            read.run(timeout=sy.TimeSpan.MINUTE),
-            write.run(timeout=sy.TimeSpan.MINUTE),
+            read.run(timeout=timeout),
+            write.run(timeout=timeout),
             client.open_streamer([input_key]) as streamer,
             client.open_writer(
                 sy.TimeStamp.now(),
