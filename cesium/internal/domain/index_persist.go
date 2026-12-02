@@ -187,7 +187,7 @@ func (p *pointerPersist) hold(ptrs []pointer) {
 // replace writes b as the whole index file through a synced temporary file and a
 // rename, and opens the new file in place of the old.
 func (p *pointerPersist) replace(b []byte) error {
-	if err := p.File.Close(); err != nil {
+	if err := p.Close(); err != nil {
 		return err
 	}
 	err := fs.WriteFileSynced(p.fs, indexFile, b)
