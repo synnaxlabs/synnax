@@ -12,6 +12,6 @@ The `docs-refine` skill owns the forms and rhythm of docs pages, in its
   with a caret before each year. One year is open at a time: the year of the release
   being read opens by itself, and a click opens another. Rejected: a list that scrolls
   inside itself, and a grid of every release three across.
-- The History list is an exception to Carets and Group headings: it is a navigation
-  tree, like the docs sidebar, so each year is a caret and a label, with the caret
-  before the year.
+- The History list is an exception to "Carets" and "Group headings" in `lists.md`: it is
+  a navigation tree, like the docs sidebar, so each year is a caret and a label, with
+  the caret before the year.

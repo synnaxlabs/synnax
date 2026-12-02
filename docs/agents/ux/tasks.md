@@ -70,8 +70,9 @@
 
 - Status sits at the right end. In a list, such as the device tree, select items, and
   the find view, a device shows its status as a dot (`Status.Indicator`), and a Driver
-  shows its heart. A closed device select shows a badge instead (see Menus and selects).
-  A list is for scanning, and a chosen device answers one question, so it gets words.
+  shows its heart. A closed device select shows a badge instead (see "Menus and selects"
+  in `menus.md`). A list is for scanning, and a chosen device answers one question, so
+  it gets words.
 - The integration says how a device's location reads (`Location.Format`). The telling
   part is gray l9 and the rest l7: the slot of an EtherCAT path, the host of an address,
   and the first address of a list with a count. An address hides the schemes of its
