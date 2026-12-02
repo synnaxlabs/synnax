@@ -173,18 +173,18 @@ func castAndEmitConst[ASTNode antlr.ParserRuleContext](
 		if b, ok := v.(bool); ok {
 			cast = b
 		}
-	case types.KindI8, types.KindI16, types.KindI32:
-		if n, ok := asInt64(v); ok {
-			if i, err := xmath.Narrow[int32](n); err == nil {
-				cast = i
-			}
-		}
-	case types.KindU8, types.KindU16, types.KindU32:
-		if n, ok := asInt64(v); ok {
-			if u, err := xmath.Narrow[uint32](n); err == nil {
-				cast = xmath.Reinterpret[int32](u)
-			}
-		}
+	case types.KindI8:
+		cast = foldI32[int8](v)
+	case types.KindI16:
+		cast = foldI32[int16](v)
+	case types.KindI32:
+		cast = foldI32[int32](v)
+	case types.KindU8:
+		cast = foldI32[uint8](v)
+	case types.KindU16:
+		cast = foldI32[uint16](v)
+	case types.KindU32:
+		cast = foldI32[uint32](v)
 	case types.KindI64:
 		if n, ok := asInt64(v); ok {
 			cast = n
@@ -217,6 +217,20 @@ func castAndEmitConst[ASTNode antlr.ParserRuleContext](
 		return types.Type{}, err
 	}
 	return t, nil
+}
+
+// foldI32 returns v as the WASM i32 that holds an N, or nil if v is not an integer
+// that fits in N.
+func foldI32[N int8 | int16 | int32 | uint8 | uint16 | uint32](v any) any {
+	n, ok := asInt64(v)
+	if !ok {
+		return nil
+	}
+	d, err := xmath.Narrow[N](n)
+	if err != nil {
+		return nil
+	}
+	return xmath.Reinterpret[int32](d)
 }
 
 // asInt64 widens any integer value to int64.

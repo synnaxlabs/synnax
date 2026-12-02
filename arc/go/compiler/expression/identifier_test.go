@@ -390,8 +390,20 @@ var _ = Describe("Identifier Compilation", func() {
 			Entry("u8", types.U8(), uint8(9), []any{OpI32Const, int32(9)}),
 			Entry("u16", types.U16(), uint16(10), []any{OpI32Const, int32(10)}),
 			Entry("u32", types.U32(), uint32(11), []any{OpI32Const, int32(11)}),
+			Entry(
+				"u32 above the i32 maximum",
+				types.U32(),
+				uint32(4000000000),
+				[]any{OpI32Const, int32(-294967296)},
+			),
 			Entry("i64", types.I64(), int64(42), []any{OpI64Const, int64(42)}),
 			Entry("u64", types.U64(), uint64(43), []any{OpI64Const, int64(43)}),
+			Entry(
+				"u64 above the i64 maximum",
+				types.U64(),
+				uint64(math.MaxUint64),
+				[]any{OpI64Const, int64(-1)},
+			),
 			Entry("f32", types.F32(), float32(1.5), []any{OpF32Const, float32(1.5)}),
 			Entry("f64", types.F64(), 2.5, []any{OpF64Const, 2.5}),
 			Entry(
@@ -433,6 +445,27 @@ var _ = Describe("Identifier Compilation", func() {
 			Entry("i64 type, string value", types.I64(), "x", "cannot fold"),
 			Entry("f32 type, string value", types.F32(), "x", "cannot fold"),
 			Entry("f64 type, string value", types.F64(), "x", "cannot fold"),
+			Entry("i8 type, out-of-range value", types.I8(), int64(300), "cannot fold"),
+			Entry(
+				"i16 type, out-of-range value",
+				types.I16(),
+				int64(math.MinInt16)-1,
+				"cannot fold",
+			),
+			Entry(
+				"i32 type, out-of-range value",
+				types.I32(),
+				int64(1<<40),
+				"cannot fold",
+			),
+			Entry("u8 type, out-of-range value", types.U8(), int64(256), "cannot fold"),
+			Entry(
+				"u16 type, out-of-range value",
+				types.U16(),
+				int64(70000),
+				"cannot fold",
+			),
+			Entry("u32 type, negative value", types.U32(), int64(-1), "cannot fold"),
 			Entry(
 				"unfoldable series type",
 				types.Series(types.F64()),
