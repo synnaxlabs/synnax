@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 // Package virtual is the database for one channel that stores no samples. It controls
-// the writers of that channel and streams their writes.
+// the writers of that channel and gives each write its alignment.
 package virtual
 
 import (

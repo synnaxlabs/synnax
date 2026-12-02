@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 // Package cesium is an embedded time-series database for telemetry. It stores the
-// samples of each channel on disk and lets callers write, read, stream, and delete them
-// by time range.
+// samples of each channel on disk and lets callers write, read, and delete them by time
+// range.
 package cesium
 
 import (
