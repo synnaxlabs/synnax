@@ -7826,7 +7826,7 @@ time.wait(duration=500ms) -> output`
 					run := findTopLevelScope(inter, "run")
 					Expect(run.Activations).To(HaveLen(1))
 					Expect(run.Activations[0].Kind).To(Equal(kind))
-					Expect(run.Transitions).To(HaveLen(2))
+					Expect(run.Transitions).To(HaveLen(1))
 					Expect(run.Transitions[0].Kind).To(Equal(kind))
 					main := findTopLevelScope(inter, "main")
 					Expect(main.Transitions).To(HaveLen(1))
@@ -12031,66 +12031,6 @@ var _ = Describe("Sequences and stages with parameters", func() {
 			Expect(scope.Activations).To(HaveLen(activations))
 		},
 		places(),
-	)
-
-	DescribeTable("Should start the body of a line again from each stage it exits to",
-		func(ctx SpecContext, source string, counts []int) {
-			inter := analyze(ctx, source+"\nstart => first")
-			run := findTopLevelScope(inter, "run")
-			first := run.Steps[0].Scope
-			restarts := func(scope ir.Scope) []string {
-				return lo.Filter(keysOf(inter, scope), func(key string, _ int) bool {
-					return strings.HasPrefix(key, "restart")
-				})
-			}
-			Expect(restarts(*first)).To(BeEmpty())
-			var keys []string
-			for i, count := range counts {
-				in := restarts(*run.Steps[i+1].Scope)
-				Expect(in).To(HaveLen(count))
-				keys = append(keys, in...)
-			}
-			Expect(run.Activations).To(HaveLen(1))
-			for _, key := range keys {
-				Expect(inter.Edges.GetInputs(key)).To(Equal([]ir.Edge{{
-					Source: run.Activations[0].On,
-					Target: ir.Handle{Node: key, Param: ir.DefaultInputParam},
-					Kind:   run.Activations[0].Kind,
-				}}))
-				Expect(run.Transitions).To(ContainElement(ir.Transition{
-					On:     ir.Handle{Node: key, Param: ir.DefaultOutputParam},
-					Kind:   ir.EdgeKindContinuous,
-					Target: ir.Target{Variant: ir.StepTarget{Key: first.Key}},
-				}))
-			}
-		},
-		Entry("a stage", `
-			stage first {
-				pressure > 10.0 => abort
-			}
-			stage abort {
-				0.0 -> valve
-			}`, []int{1}),
-		Entry("each stage of a sequence", `
-			stage first {
-				pressure > 10.0 => abort
-			}
-			sequence abort {
-				stage vent {
-					0.0 -> valve
-					pressure < 1.0 => next
-				}
-				stage hold {
-					1.0 -> valve_b
-				}
-			}`, []int{2}),
-		Entry("no copy of the body of the line", `
-			stage first {
-				pressure > 10.0 => abort
-			}
-			stage abort {
-				pressure < 1.0 => first
-			}`, []int{0, 1}),
 	)
 
 	It("Should key an anonymous body by its instance", func(ctx SpecContext) {

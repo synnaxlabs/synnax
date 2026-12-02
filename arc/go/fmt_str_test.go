@@ -471,7 +471,7 @@ trig -> show(s=f"{x}")`, "1.23"),
         "moved" -> log
     }
 }
-trig => main`, 1.5, 2.5)).To(Equal([]string{"moved"}))
+true => main`, 1.5, 2.5)).To(Equal([]string{"moved"}))
 		})
 
 		DescribeTable("follows a channel",

@@ -87,12 +87,12 @@ var _ = Describe("Expression variables in flows", func() {
 		Entry("top-level source", "y := 1.5 + 2.0\ny -> out", []float64{3.5}),
 		Entry(
 			"stage source",
-			"sequence main {\n stage a {\n y := 1.5 + 2.0\n y -> out\n }\n}\nx => main",
+			"sequence main {\n stage a {\n y := 1.5 + 2.0\n y -> out\n }\n}\ntrue => main",
 			[]float64{3.5},
 		),
 		Entry(
 			"stage sink",
-			"sequence main {\n stage a {\n y := 1.5 + 2.0\n x -> y\n y -> out\n }\n}\nx => main",
+			"sequence main {\n stage a {\n y := 1.5 + 2.0\n x -> y\n y -> out\n }\n}\ntrue => main",
 			[]float64{3.5, 5},
 		),
 		Entry(
@@ -104,7 +104,7 @@ var _ = Describe("Expression variables in flows", func() {
 		Entry(
 			"sequence variable written and read",
 			"sequence main {\n y := 1.5 + 2.0\n stage a {\n x -> y\n y -> out\n }\n}\n"+
-				"x => main",
+				"true => main",
 			[]float64{3.5, 5},
 		),
 	)

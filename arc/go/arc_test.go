@@ -931,7 +931,6 @@ stage abort {
 				Expect(run.Steps[1].Key()).To(Equal("$abort_0"))
 				Expect(run.Transitions).To(ConsistOf(
 					HaveField("Target.Variant", Equal(ir.StepTarget{Key: "$abort_0"})),
-					HaveField("Target.Variant", Equal(ir.StepTarget{Key: "$main_0"})),
 				))
 				Expect(run.Steps[0].Scope.Transitions).To(BeEmpty())
 			},

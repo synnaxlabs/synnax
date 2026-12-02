@@ -654,13 +654,13 @@ trig2 -> m.count() -> fn_out2
 			h := newModuleRuntimeHarness(ctx, `
 import m
 
-trig == 1 => m.s
+true => m.s
 `, map[string]string{"m": counter + `
 
 export sequence s { stage a { trig -> count() -> fn_out } }`},
 				resolver, digests...)
 			defer h.Close(ctx)
-			// The first pulse only starts the sequence.
+			// The first pulse is in the cycle that starts the sequence.
 			Expect(all(pulses(ctx, h, 1, 1, 1, 1), fnOut)).
 				To(Equal([]int64{1, 2, 3}))
 		})
@@ -794,12 +794,12 @@ sequence main {
     stage go { trig == 1 => mm.s }
 }
 
-trig == 1 => main
+true => main
 `, map[string]string{"m": `
 export sequence s { stage a { 1 -> seq_out } }
 `}, resolver, digests...)
 		defer h.Close(ctx)
-		// The first pulse starts main; a stage sees only samples after its entry.
+		// The first pulse is in the cycle that starts main, so the second leaves go.
 		out := run(ctx, h, 2)
 		Expect(last(out, seqOut).Unmarshal[uint8]()).To(Equal([]uint8{1}))
 	})

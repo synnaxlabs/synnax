@@ -622,8 +622,8 @@ private:
     }
 
     /// @brief propagates the current node's output to downstream nodes, records a fresh
-    /// transition mark, and fires any gated scope activations attached to this output.
-    /// Conditional edges and conditional activations act only when the source is
+    /// transition mark, and starts each gated scope that this output activates, again
+    /// if it is active. Conditional edges and activations act only when the source is
     /// truthy. Only callable from inside a node's next() — curr_node is set by
     /// execute_member immediately before the call.
     void mark_changed(const size_t output_idx) {
@@ -643,8 +643,10 @@ private:
                     this->settled = false;
             }
         for (const auto &a: out.activates) {
+            if (!truthy && !a.continuous) continue;
             auto &scope = this->scopes[a.scope];
-            if (!scope.active && (truthy || a.continuous)) this->activate_scope(scope);
+            if (scope.active) this->deactivate_scope(scope);
+            this->activate_scope(scope);
         }
     }
 

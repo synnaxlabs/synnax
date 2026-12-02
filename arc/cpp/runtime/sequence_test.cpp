@@ -325,7 +325,7 @@ TEST(FloatFlowTest, SendsF64Constants) {
 TEST(FloatFlowTest, TransitionsOnAConstant) {
     Sequence h(
         "import math\nsequence main {\n    stage a {\n        %x% -> math.inf => b\n    }\n"
-        "    stage b {\n        1 -> %out%\n    }\n}\n%x% => main\n",
+        "    stage b {\n        1 -> %out%\n    }\n}\ntrue => main\n",
         {{"x", x::telem::FLOAT64_T}, {"out", x::telem::UINT8_T}}
     );
     for (int i = 0; i < 5; i++)
@@ -3415,8 +3415,8 @@ TEST(NameTest, DoesNotActOnALosingTransitionAfterItsStageRestarts) {
     EXPECT_EQ(p.phase(), (Phase{.log = {"s", "s"}}));
 }
 
-/// @brief it should not start a copy again while it runs.
-TEST(NameTest, DoesNotStartACopyAgainWhileItRuns) {
+/// @brief it should start a copy again while it runs.
+TEST(NameTest, StartsACopyAgainWhileItRuns) {
     using namespace names;
     Program p(R"(
     sequence abort {
@@ -3428,7 +3428,7 @@ TEST(NameTest, DoesNotStartACopyAgainWhileItRuns) {
     %b% == 1 => abort)");
     p.write("b");
     p.write("b");
-    EXPECT_EQ(p.phase(), (Phase{.log = {"abort"}}));
+    EXPECT_EQ(p.phase(), (Phase{.log = {"abort", "abort"}}));
     p.write("probe");
     EXPECT_EQ(p.phase(), (Phase{.alive = {"alive_flight"}}));
 }
@@ -5425,8 +5425,8 @@ TEST(ParametersTest, GivesEachUseItsOwnCopy) {
     }
 }
 
-/// @brief it should not start a body again while it runs.
-TEST(ParametersTest, DoesNotStartABodyAgainWhileItRuns) {
+/// @brief it should start a body again while it runs.
+TEST(ParametersTest, StartsABodyAgainWhileItRuns) {
     using namespace parameters;
     for (const auto &form: uses(both("limit -> %out_a%"))) {
         SCOPED_TRACE(form.name);
@@ -5439,7 +5439,7 @@ TEST(ParametersTest, DoesNotStartABodyAgainWhileItRuns) {
         EXPECT_EQ(last<float>(h.flush(), h.key("out_a")), 10.0f);
 
         h.trigger("gate");
-        EXPECT_TRUE(collect<float>(h.flush(), h.key("out_a")).empty());
+        EXPECT_EQ(last<float>(h.flush(), h.key("out_a")), 10.0f);
     }
 }
 
@@ -5659,22 +5659,22 @@ TEST(ParametersTest, RunsTwoBodiesThatNameEachOther) {
     }
 }
 
-/// @brief it should not start a line again while a copy of its body runs.
-TEST(ParametersTest, DoesNotStartALineAgainWhileACopyOfItsBodyRuns) {
+/// @brief it should start a line again while a copy of its body runs.
+TEST(ParametersTest, StartsALineAgainWhileACopyOfItsBodyRuns) {
     using namespace parameters;
     auto h = new_h(LOOP);
     h.trigger("start_a");
     EXPECT_EQ(last<std::uint8_t>(h.flush(), h.key("valve_a")), 1);
 
     h.trigger("start_a");
-    EXPECT_FALSE(written(h, h.flush(), "valve_a"));
+    EXPECT_EQ(last<std::uint8_t>(h.flush(), h.key("valve_a")), 1);
 
     h.trigger("gate");
     h.trigger("start_b");
     EXPECT_EQ(last<std::uint8_t>(h.flush(), h.key("valve_a")), 1);
 
     h.trigger("start_a");
-    EXPECT_FALSE(written(h, h.flush(), "valve_a"));
+    EXPECT_EQ(last<std::uint8_t>(h.flush(), h.key("valve_a")), 1);
 }
 
 /// @brief it should start a line again from a body that it exited to.

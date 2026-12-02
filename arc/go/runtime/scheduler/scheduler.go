@@ -535,8 +535,8 @@ func (s *Scheduler) deactivateScope(ss *scope) {
 }
 
 // markChanged propagates the current node's output to downstream nodes, records a fresh
-// transition mark, and fires any gated scope activations attached to this output.
-// Conditional edges and conditional activations act only when the source is truthy.
+// transition mark, and starts each gated scope that this output activates, again if it
+// is active. Conditional edges and activations act only when the source is truthy.
 func (s *Scheduler) markChanged(outputIdx int) {
 	if outputIdx < 0 || outputIdx >= len(s.currNode.outputs) {
 		return
@@ -557,9 +557,13 @@ func (s *Scheduler) markChanged(outputIdx int) {
 		}
 	}
 	for _, a := range out.activates {
-		if !a.scope.active && (truthy || a.continuous) {
-			s.activateScope(a.scope)
+		if !truthy && !a.continuous {
+			continue
 		}
+		if a.scope.active {
+			s.deactivateScope(a.scope)
+		}
+		s.activateScope(a.scope)
 	}
 }
 

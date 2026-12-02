@@ -1784,8 +1784,14 @@ var _ = Describe("Sequence", func() {
 			Entry("root, ->, true", root, "->", uint8(1), []string{"main", "main"}),
 			Entry("anonymous, =>, false", anonymous, "=>", uint8(0), []string(nil)),
 			Entry("anonymous, =>, true", anonymous, "=>", uint8(1), []string{"body"}),
-			Entry("anonymous, ->, false", anonymous, "->", uint8(0), []string{"body"}),
-			Entry("anonymous, ->, true", anonymous, "->", uint8(1), []string{"body"}),
+			Entry(
+				"anonymous, ->, false",
+				anonymous, "->", uint8(0), []string{"body", "body"},
+			),
+			Entry(
+				"anonymous, ->, true",
+				anonymous, "->", uint8(1), []string{"body", "body"},
+			),
 		)
 	})
 
@@ -1994,7 +2000,7 @@ var _ = Describe("Sequence", func() {
 			Expect(p.phase()).To(Equal(phase{log: []string{"s", "s"}}))
 		})
 
-		It("Should not start a copy again while it runs", func(ctx SpecContext) {
+		It("Should start a copy again while it runs", func(ctx SpecContext) {
 			p := open(ctx, `
 			sequence abort {
 			    stage s {
@@ -2005,7 +2011,7 @@ var _ = Describe("Sequence", func() {
 			b == 1 => abort`)
 			p.write("b")
 			p.write("b")
-			Expect(p.phase()).To(Equal(phase{log: []string{"abort"}}))
+			Expect(p.phase()).To(Equal(phase{log: []string{"abort", "abort"}}))
 			p.write("probe")
 			Expect(p.phase()).To(Equal(phase{alive: []string{"alive_flight"}}))
 		})
@@ -11240,12 +11246,12 @@ var _ = Describe("Sequence", func() {
 				h := open(ctx, fill+`
 				sequence relay(limit f32, valve chan u8) {
 				    stage wait {
-				        gate == 1 => inline `+call+`
+				        start_b == 1 => inline `+call+`
 				    }
 				}`+arm("gate == 1 => inline relay(l, valve_a)"))
 				trigger(h, ctx, startA)
 				trigger(h, ctx, gate)
-				trigger(h, ctx, gate)
+				trigger(h, ctx, startB)
 				out, _ := h.Flush()
 				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
 
@@ -11457,7 +11463,7 @@ var _ = Describe("Sequence", func() {
 			copies(),
 		)
 
-		DescribeTable("Should not start a body again while it runs",
+		DescribeTable("Should start a body again while it runs",
 			func(ctx SpecContext, declaration, use string) {
 				h := open(ctx, declaration+`
 				stage main {
@@ -11471,7 +11477,7 @@ var _ = Describe("Sequence", func() {
 
 				trigger(h, ctx, gate)
 				out, _ = h.Flush()
-				Expect(written(out, outA)).To(BeFalse())
+				Expect(lastF32(out, outA)).To(Equal(float32(10)))
 			},
 			uses(both("limit -> out_a")),
 		)
@@ -11701,7 +11707,7 @@ var _ = Describe("Sequence", func() {
 			}
 		})
 
-		It("Should not start a line again while a copy of its body runs", func(
+		It("Should start a line again while a copy of its body runs", func(
 			ctx SpecContext,
 		) {
 			h := open(ctx, loop)
@@ -11711,7 +11717,7 @@ var _ = Describe("Sequence", func() {
 
 			trigger(h, ctx, startA)
 			out, _ = h.Flush()
-			Expect(written(out, valveA)).To(BeFalse())
+			Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
 
 			trigger(h, ctx, gate)
 			trigger(h, ctx, startB)
@@ -11720,7 +11726,7 @@ var _ = Describe("Sequence", func() {
 
 			trigger(h, ctx, startA)
 			out, _ = h.Flush()
-			Expect(written(out, valveA)).To(BeFalse())
+			Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
 		})
 
 		// abortSequence is a main that exits to a sequence of two stages.
