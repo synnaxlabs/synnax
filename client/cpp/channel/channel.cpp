@@ -87,8 +87,10 @@ Client::retrieve(const Key key, const RetrieveOptions &options) const {
 }
 
 std::pair<Channel, x::errors::Error>
-Client::retrieve(const std::string &name, const RetrieveOptions &options) const {
-    return this->retrieve(Where{.name = name}, x::filter::one, options);
+Client::retrieve(const std::string &path, const RetrieveOptions &options) const {
+    RetrieveOptions strict = options;
+    strict.strict = true;
+    return this->retrieve(Where{.path = path}, x::filter::one, strict);
 }
 
 std::pair<std::vector<Channel>, x::errors::Error>
@@ -114,10 +116,10 @@ Client::retrieve(const std::vector<Key> &keys) const {
 }
 
 std::pair<std::vector<Channel>, x::errors::Error> Client::retrieve(
-    const std::vector<std::string> &names,
+    const std::vector<std::string> &paths,
     const RetrieveOptions &options
 ) const {
-    return this->retrieve(Where{.name = names}, options);
+    return this->retrieve(Where{.path = paths}, options);
 }
 
 std::pair<std::vector<Channel>, x::errors::Error>

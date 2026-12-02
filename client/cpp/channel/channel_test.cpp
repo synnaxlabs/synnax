@@ -150,13 +150,21 @@ TEST(TestChannel, testRetrieveByName) {
     ASSERT_EQ(channel.index, retrieved.index);
 }
 
-/// @brief it should return the correct error when a channel cannot be found by name.
+/// @brief it should return the Core's error when no channel is at a path.
 TEST(TestChannel, testRetrieveByNameNotFound) {
     const auto client = new_test_client();
-    ASSERT_OCCURRED_AS_P(
-        client.channels.retrieve("my_definitely_not_found"),
-        x::errors::NOT_FOUND
-    );
+    const auto name = make_unique_channel_name("not_found");
+    const auto [_, err] = client.channels.retrieve(name);
+    ASSERT_MATCHES(err, x::errors::NOT_FOUND);
+    ASSERT_EQ(err.data(), name + " does not exist");
+}
+
+/// @brief it should read a path that holds only digits as a key.
+TEST(TestChannel, testRetrieveDigitsAsKey) {
+    const auto client = new_test_client();
+    const auto ch = create_virtual_channel(client);
+    const auto got = ASSERT_NIL_P(client.channels.retrieve(std::to_string(ch.key)));
+    ASSERT_EQ(got.key, ch.key);
 }
 
 /// @brief it should read a name pattern as an exact name and find no channel.
@@ -166,7 +174,7 @@ TEST(TestChannel, testRetrieveByNamePattern) {
     ASSERT_NIL_P(client.channels.create(prefix + "_a", x::telem::FLOAT64_T, true));
     ASSERT_NIL_P(client.channels.create(prefix + "_b", x::telem::FLOAT64_T, true));
     ASSERT_OCCURRED_AS_P(
-        client.channels.retrieve(prefix + "_.*"),
+        client.channels.retrieve(prefix + "_[ab]"),
         x::errors::NOT_FOUND
     );
 }
@@ -252,7 +260,7 @@ TEST(TestChannel, testRetrieveManyByNameNotPattern) {
     );
     ASSERT_NIL_P(client.channels.create(prefix + "_b", x::telem::FLOAT32_T, true));
     const auto channels = ASSERT_NIL_P(
-        client.channels.retrieve(std::vector<std::string>{a.name, prefix + "_.*"})
+        client.channels.retrieve(std::vector<std::string>{a.name, prefix + "_[ab]"})
     );
     ASSERT_EQ(keys_from_channels(channels), std::vector<Key>({a.key}));
 }
