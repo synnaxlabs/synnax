@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <map>
 #include <optional>
 #include <string>
@@ -16,27 +17,71 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/ethercat/master/types.gen.h"
 #include "client/cpp/ethercat/slave/types.gen.h"
 #include "client/cpp/synnax.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 
 #include "driver/common/common.h"
-#include "driver/common/status.h"
 #include "driver/ethercat/slave/slave.h"
 
 namespace driver::ethercat {
+/// @brief returns the properties of slave s on the bus of master m that a task reads:
+/// its network, position, identity, and PDO entries. Returns nullopt when m does not
+/// list s.
+inline std::optional<slave::Properties> properties(
+    const ::synnax::ethercat::slave::Slave &s,
+    const ::synnax::ethercat::master::Master &m
+) {
+    const auto at = std::ranges::find(m.slaves, s.key);
+    if (at == m.slaves.end()) return std::nullopt;
+    slave::Properties props{
+        .network = m.interface,
+        .position = static_cast<uint16_t>(at - m.slaves.begin() + 1),
+        .vendor_id = s.vendor_id,
+        .product_code = s.product_code,
+        .revision = s.revision,
+        .serial = s.serial,
+        .name = s.name,
+    };
+    for (const auto &e: s.pdos.inputs)
+        props.input_pdos.push_back({
+            .pdo_index = e.pdo_index,
+            .index = e.index,
+            .sub_index = e.sub_index,
+            .bit_length = e.bit_length,
+            .is_input = true,
+            .name = e.name,
+            .data_type = e.data_type,
+            .pdo_name = e.pdo_name,
+        });
+    for (const auto &e: s.pdos.outputs)
+        props.output_pdos.push_back({
+            .pdo_index = e.pdo_index,
+            .index = e.index,
+            .sub_index = e.sub_index,
+            .bit_length = e.bit_length,
+            .is_input = false,
+            .name = e.name,
+            .data_type = e.data_type,
+            .pdo_name = e.pdo_name,
+        });
+    return props;
+}
+
 /// @brief the slaves that the channels of a task name.
 struct Slaves {
     /// @brief the network that every slave is on.
     std::string network;
-    /// @brief the saved properties of each slave, keyed by device key.
+    /// @brief the saved properties of each slave, keyed by slave key.
     std::unordered_map<std::string, slave::Properties> by_key;
 
-    /// @brief returns the slave with slave_key, retrieving its legacy device from
+    /// @brief returns the slave with slave_key, retrieving it and its master from
     /// client on first use. Sets a field error at path + "device" on cfg and returns
-    /// nullptr when slave_key is absent, the Core does not give the device, its
-    /// properties do not parse, or it is on another network than the slaves before it.
+    /// nullptr when slave_key is absent, the Core does not give the slave or its
+    /// master, the master does not list the slave, or the slave is on another network
+    /// than the slaves before it.
     const slave::Properties *resolve(
         synnax::Synnax &client,
         const std::optional<::synnax::ethercat::slave::Key> &slave_key,
@@ -50,27 +95,31 @@ struct Slaves {
         const auto key = slave_key->to_string();
         if (const auto it = this->by_key.find(key); it != this->by_key.end())
             return &it->second;
-        auto [dev, err] = client.devices.retrieve(key);
-        if (err) {
-            cfg.field_err(path + "device", err.data());
+        const auto [s, s_err] = client.ethercat.slaves.retrieve(*slave_key);
+        if (s_err) {
+            cfg.field_err(path + "device", s_err.data());
             return nullptr;
         }
-        auto parser = x::json::Parser(dev.properties);
-        auto props = slave::Properties::parse(parser);
-        if (parser.error()) {
+        const auto [m, m_err] = client.ethercat.masters.retrieve(s.master);
+        if (m_err) {
+            cfg.field_err(path + "device", m_err.data());
+            return nullptr;
+        }
+        auto props = properties(s, m);
+        if (!props) {
             cfg.field_err(
                 path + "device",
-                common::config_err_description(parser.error())
+                "module " + s.name + " is not on the bus of " + m.name
             );
             return nullptr;
         }
         if (this->by_key.empty())
-            this->network = props.network;
-        else if (props.network != this->network) {
+            this->network = props->network;
+        else if (props->network != this->network) {
             cfg.field_err(path + "device", "all modules must be on the same network");
             return nullptr;
         }
-        return &this->by_key.emplace(key, std::move(props)).first->second;
+        return &this->by_key.emplace(key, std::move(*props)).first->second;
     }
 
     /// @brief finds each slave on bus with slave::bind, then saves the position where

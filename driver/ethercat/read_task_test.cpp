@@ -25,6 +25,7 @@
 #include "driver/ethercat/read_task.h"
 #include "driver/ethercat/testutil/master.h"
 #include "driver/outbox/testutil/testutil.h"
+#include "driver/ethercat/testutil/slave.h"
 #include "driver/pipeline/testutil/pipeline.h"
 #include "engine/engine.h"
 
@@ -40,30 +41,43 @@ protected:
     std::shared_ptr<engine::Engine> engine;
     synnax::channel::Channel index_channel;
     synnax::rack::Rack rack;
-    synnax::device::Device slave_device;
+    synnax::ethercat::slave::Slave saved_slave;
     /// @brief the factory of the latest configure_read.
     std::unique_ptr<Factory> factory;
     const uint32_t SLAVE_SERIAL = 12345;
     const std::string NETWORK_INTERFACE = "eth0";
 
-    /// @brief returns a slave on the network with the given enabled value, ready to
-    /// save.
+    /// @brief returns a slave device on the network with the given enabled value, ready
+    /// to save.
     [[nodiscard]] synnax::device::Device create_configured_slave(
         const std::string &network,
         const uint16_t position,
         const x::json::json &enabled
     ) const {
-        auto dev = this->slave_device;
-        dev.key = x::uuid::create().to_string();
-        dev.make = DEVICE_MAKE;
-        dev.model = SLAVE_DEVICE_MODEL;
-        dev.properties["network"] = network;
-        dev.properties["position"] = position;
-        dev.properties["enabled"] = enabled;
-        return dev;
+        return {
+            .key = x::uuid::create().to_string(),
+            .rack = this->rack.key,
+            .location = network + ".Slot " + std::to_string(position),
+            .make = DEVICE_MAKE,
+            .model = SLAVE_DEVICE_MODEL,
+            .name = "Test Module SN:" + std::to_string(SLAVE_SERIAL),
+            .properties = {
+                {"serial", SLAVE_SERIAL},
+                {"vendor_id", 0x1},
+                {"product_code", 0x2},
+                {"revision", 1},
+                {"name", "Test Module"},
+                {"network", network},
+                {"position", position},
+                {"enabled", enabled},
+                {"pdos",
+                 {{"inputs", x::json::json::array()},
+                  {"outputs", x::json::json::array()}}},
+            },
+        };
     }
 
-    /// @brief puts a slave with the model of slave_device at position on the bus.
+    /// @brief puts a slave with the model of saved_slave at position on the bus.
     void add_bus_slave(const uint16_t position, const uint32_t serial) const {
         this->mock_master->add_slave({
             .position = position,
@@ -120,54 +134,16 @@ protected:
             ::driver::outbox::testutil::open(client->statuses)
         );
 
-        slave_device = create_slave_device(
-            SLAVE_SERIAL,
-            {{{"name", "status_word"},
-              {"index", 0x6000},
-              {"sub_index", 1},
-              {"bit_length", 16},
-              {"data_type", "int16"}},
-             {{"name", "sensor_value"},
-              {"index", 0x6000},
-              {"sub_index", 2},
-              {"bit_length", 32},
-              {"data_type", "int32"}}},
-            x::json::json::array()
+        saved_slave = testutil::create_slave(
+            *client,
+            rack.key,
+            NETWORK_INTERFACE,
+            slave_properties(1, SLAVE_SERIAL)
         );
 
         mock_master = std::make_shared<testutil::Master>();
         mock_master->add_slave(this->slave_properties(1, SLAVE_SERIAL));
         engine = std::make_shared<engine::Engine>(NETWORK_INTERFACE, mock_master);
-    }
-
-    synnax::device::Device create_slave_device(
-        uint32_t serial,
-        const x::json::json &input_pdos,
-        const x::json::json &output_pdos
-    ) {
-        x::json::json props = {
-            {"serial", serial},
-            {"vendor_id", 0x1},
-            {"product_code", 0x2},
-            {"revision", 1},
-            {"name", "Test Module"},
-            {"network", NETWORK_INTERFACE},
-            {"position", 1},
-            {"enabled", true},
-            {"pdos", {{"inputs", input_pdos}, {"outputs", output_pdos}}}
-        };
-        synnax::device::Device dev{
-            .key = x::uuid::create().to_string(),
-            .rack = rack.key,
-            .location = NETWORK_INTERFACE + ".Slot 1",
-            .make = "DEWESoft",
-            .model = "TestModule",
-            .name = "Test Module SN:" + std::to_string(serial),
-            .properties = props,
-        };
-        auto err = client->devices.create(dev);
-        EXPECT_NIL(err);
-        return dev;
     }
 
     x::json::json create_base_config() {
@@ -199,7 +175,7 @@ protected:
     ) {
         return {
             {"type", "entry"},
-            {"device", slave_device.key},
+            {"device", saved_slave.key.to_string()},
             {"index", index},
             {"sub_index", sub_index},
             {"data_type", data_type},
@@ -214,7 +190,7 @@ protected:
     ) {
         return {
             {"type", "unresolved"},
-            {"device", slave_device.key},
+            {"device", saved_slave.key.to_string()},
             {"pdo", pdo_name},
             {"channel", channel.key},
             {"disabled", false}
@@ -241,21 +217,8 @@ protected:
 
     /// @brief saves a catalog for the slave that calibrates its int32 entry at
     /// 0x6000:02 with the gain at 0x8040:15 and the offset at 0x8040:14.
-    void calibrate_slave() {
-        this->slave_device.properties["settings"] = {
-            {"channels",
-             {{{"entries",
-                {{{"index", 0x6000},
-                  {"sub_index", 2},
-                  {"calibration",
-                   {{"data_type", "int32"},
-                    {"index", 0x8040},
-                    {"gain_sub_index", 0x15},
-                    {"offset_sub_index", 0x14},
-                    {"divisor", 1}}}}}}}}},
-        };
-        ASSERT_NIL(this->client->devices.del(this->slave_device.key));
-        ASSERT_NIL(this->client->devices.create(this->slave_device));
+    static void calibrate_slave() {
+        ADD_FAILURE() << "a typed slave holds no catalog to calibrate from";
     }
 
     /// @brief returns a config that reads the entry at 0x6000:02 into data_ch, with the
@@ -564,7 +527,7 @@ TEST_F(EtherCATReadTest, InvalidSlaveDevice) {
     EXPECT_EQ(errors[1]["path"], "channels.1.device");
     EXPECT_EQ(
         errors[1]["message"],
-        R"(Found no device where key = "6f1c2b9e-1d0a-4d6e-9c3b-2a7f4e8d5c01")"
+        R"(Found no slave where key = "6f1c2b9e-1d0a-4d6e-9c3b-2a7f4e8d5c01")"
     );
 }
 
@@ -595,10 +558,12 @@ TEST_F(EtherCATReadTest, ChannelWithoutSlaveIsInvalid) {
 /// @brief it should reject each channel on a slave that is on another network than the
 /// slaves before it.
 TEST_F(EtherCATReadTest, SlaveOnAnotherNetworkIsInvalid) {
-    auto other = this->slave_device;
-    other.key = x::uuid::create().to_string();
-    other.properties["network"] = "eth1";
-    ASSERT_NIL(this->client->devices.create(other));
+    const auto other = testutil::create_slave(
+        *this->client,
+        this->rack.key,
+        "eth1",
+        this->slave_properties(1, SLAVE_SERIAL)
+    );
     auto cfg = this->create_int16_config();
     auto off_network = this->create_input_channel_config(
         this->create_data_channel("analog", x::telem::INT16_T),
@@ -606,7 +571,7 @@ TEST_F(EtherCATReadTest, SlaveOnAnotherNetworkIsInvalid) {
         1,
         "int16"
     );
-    off_network["device"] = other.key;
+    off_network["device"] = other.key.to_string();
     cfg["channels"].push_back(off_network);
     off_network["sub_index"] = 2;
     off_network["channel"] = this->create_data_channel("analog", x::telem::INT16_T).key;
@@ -622,25 +587,26 @@ TEST_F(EtherCATReadTest, SlaveOnAnotherNetworkIsInvalid) {
     EXPECT_EQ(errors[1]["message"], "all modules must be on the same network");
 }
 
-/// @brief it should report a channel on a slave device whose saved properties are not
-/// valid.
-TEST_F(EtherCATReadTest, ParseConfigRejectsASlaveWithInvalidProperties) {
-    auto broken = this->slave_device;
-    broken.key = x::uuid::create().to_string();
-    broken.properties["serial"] = "not a number";
-    ASSERT_NIL(this->client->devices.create(broken));
+/// @brief it should report a channel on a slave that its master does not list.
+TEST_F(EtherCATReadTest, ParseConfigRejectsASlaveOffTheBusOfItsMaster) {
+    ASSERT_NIL(this->client->ethercat.masters.dispatch(
+        this->saved_slave.master,
+        {synnax::ethercat::master::set(
+            {.path = {"slaves"}, .value = x::json::json::array()}
+        )}
+    ));
     const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
     auto cfg = this->create_base_config();
-    auto ch = this->create_input_channel_config(data_ch, 0x6000, 1, "int16");
-    ch["device"] = broken.key;
-    cfg["channels"].push_back(ch);
+    cfg["channels"].push_back(
+        this->create_input_channel_config(data_ch, 0x6000, 1, "int16")
+    );
     auto parser = x::json::Parser(cfg);
     ReadTaskConfig task_cfg(this->client, parser);
     ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
     const auto errors = parser.error_json()["errors"];
     ASSERT_EQ(errors.size(), 1);
     EXPECT_EQ(errors[0]["path"], "channels.0.device");
-    EXPECT_EQ(errors[0]["message"], "serial: expected a number, got 'not a number'");
+    EXPECT_EQ(errors[0]["message"], "module Test Module is not on the bus of eth0");
 }
 
 /// @brief it should reject a task whose channels are all disabled.
