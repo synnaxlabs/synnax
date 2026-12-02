@@ -22,7 +22,6 @@ from synnax import http
 from tests.driver.http_task import create_read_endpoint
 from tests.driver.simulator_case import SimulatorCase
 from tests.driver.task import (
-    assert_create_refused,
     assert_start_rejected,
     cleanup_task,
     create_channel,
@@ -107,8 +106,8 @@ class HTTPInvalidConfig(SimulatorCase):
         self.log(f"  Correctly rejected (no messages): {message}")
 
     def test_nonexistent_channel_key(self) -> None:
-        """Save a read task with a Synnax channel key that doesn't exist. The Core
-        refuses it before it reaches the driver."""
+        """Save a read task with a Synnax channel key that doesn't exist. The client
+        refuses it when it binds the channel to the server."""
         self.log("Testing: Nonexistent Synnax channel key")
         task = sy.http.ReadTask(
             name="HTTP Invalid Channel Key Test",
@@ -129,8 +128,14 @@ class HTTPInvalidConfig(SimulatorCase):
                 ),
             ],
         )
-        message = assert_create_refused(self.client, task, "nonexistent channel key")
-        assert "channel 999999999 does not exist" in message, (
+        try:
+            self.client.tasks.configure(task)
+        except sy.NotFoundError as e:
+            message = str(e)
+        else:
+            cleanup_task(self.client, task)
+            raise AssertionError("Client did not refuse nonexistent channel key")
+        assert "999999999" in message, (
             f"Refusal should name the missing channel, got {message!r}"
         )
         self.log(f"  Correctly refused (nonexistent channel key): {message}")
