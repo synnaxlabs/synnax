@@ -7,10 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { uuid } from "@synnaxlabs/x";
+import { sleep, TimeSpan, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
-import { NotFoundError } from "@/index";
+import { NotFoundError, ValidationError } from "@/index";
 import { tcp } from "@/tcp";
 import { createTestClient } from "@/testutil";
 
@@ -36,6 +36,31 @@ describe("TCP server", async () => {
     it("should create several servers", async () => {
       const servers = await client.tcp.servers.create([createNew("A"), createNew("B")]);
       expect(servers.map((s) => s.name)).toEqual(["A", "B"]);
+    });
+
+    it("should apply a dispatch sent right after the create", async () => {
+      const key = uuid.create();
+      const created = client.tcp.servers.create(
+        { ...createNew(), key },
+        { onOptimistic: async () => await sleep.sleep(TimeSpan.milliseconds(50)) },
+      );
+      const renamed = client.tcp.servers.dispatch(
+        key,
+        tcp.server.set({ path: ["name"], value: "Right after" }),
+      );
+      await created;
+      await renamed;
+      const retrieved = await client.tcp.servers.retrieve({ key });
+      expect(retrieved.name).toBe("Right after");
+    });
+
+    it("should throw a ValidationError for a key that another server holds", async () => {
+      const s = await create();
+      await expect(
+        client.tcp.servers.create({ ...s, name: "Other" }),
+      ).rejects.toSatisfy(ValidationError.matches);
+      const retrieved = await client.tcp.servers.retrieve({ key: s.key });
+      expect(retrieved.name).toBe(s.name);
     });
   });
 

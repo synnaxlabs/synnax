@@ -49,7 +49,7 @@ export const DELETE_CHANNEL_NAME = "sy_tcp_server_delete";
 
 type Stored = Omit<Server, "status">;
 
-const createReqZ = z.object({ servers: serverZ.array() });
+const createReqZ = z.object({ servers: serverZ.array(), dispatchKey: z.string() });
 const createResZ = z.object({ servers: serverZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
@@ -100,7 +100,7 @@ export interface ClientConfig {
   statuses: status.Client;
 }
 
-/** Client creates, retrieves, updates, and deletes TCP servers. */
+/** Client creates, retrieves, dispatches actions to, and deletes TCP servers. */
 export class Client extends query.Retriever<
   typeof retrieveMultiParamsZ,
   Key,
@@ -194,9 +194,9 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Creates the servers, or replaces the servers whose keys exist. The Core gives each
-   * new server an unknown status.
-   * @throws {ValidationError} if a server is invalid or its rack does not exist.
+   * Creates the servers. The Core gives each new server a pending status.
+   * @throws {ValidationError} if a server is invalid, its rack does not exist, or
+   * another server holds its key.
    */
   async create(server: New, opts?: query.WriteOptions): Promise<Server>;
   async create(servers: New[], opts?: query.WriteOptions): Promise<Server[]>;
@@ -205,27 +205,23 @@ export class Client extends query.Retriever<
     opts: query.WriteOptions = {},
   ): Promise<Server | Server[]> {
     const isSingle = !Array.isArray(servers);
-    const normalized = array.toArray(servers).map((d) => serverZ.parse(d));
-    const apply = () => [this.store.set(normalized.map(stripStatus))];
-    const { store: statuses } = this.cfg.statuses;
-    // A status streamed during the request is newer than the reply.
-    const res = await statuses.track(async (since) => {
-      const res = await query.optimistic({
-        rollbacks: apply(),
-        onOptimistic: opts.onOptimistic,
-        commit: async () =>
-          await this.cfg.unary.send(
-            "/tcp/server/create",
-            { servers: normalized },
-            createReqZ,
-            createResZ,
-          ),
-      });
-      res.servers.forEach(({ status: st }) => {
-        if (st != null) statuses.ingest(st, { since });
-      });
-      return res;
-    });
+    const normalized = array.toArray(servers).map((s) => serverZ.parse(s));
+    const rollbacks = [this.store.set(normalized.map(stripStatus))];
+    const res = await this.dispatcher.create(
+      normalized.map(({ key }) => key),
+      async (dispatchKey) =>
+        await query.optimistic({
+          rollbacks,
+          onOptimistic: opts.onOptimistic,
+          commit: async () =>
+            await this.cfg.unary.send(
+              "/tcp/server/create",
+              { servers: normalized, dispatchKey },
+              createReqZ,
+              createResZ,
+            ),
+        }),
+    );
     this.store.set(res.servers.map(stripStatus));
     return isSingle ? res.servers[0] : res.servers;
   }
@@ -236,7 +232,7 @@ export class Client extends query.Retriever<
    * that the Core stores.
    * @throws {Error} if the cached server cannot hold an action, before any send.
    * @throws {NotFoundError} if the server does not exist.
-   * @throws {ValidationError} if an action fails, or the result is invalid.
+   * @throws {ValidationError} if an action fails or the result is invalid.
    */
   async dispatch(key: Key, actions: Action | Action[]): Promise<void> {
     await this.dispatcher.send(key, array.toArray(actions));
