@@ -328,7 +328,7 @@ TEST_F(OutboxTest, RefusesCallsWhenFull) {
     ASSERT_NIL(outbox->set_status(set_of(std::string(30, 'b')), nullptr));
     const auto err = outbox->set_status(set_of(std::string(30, 'c')), nullptr);
     ASSERT_OCCURRED_AS(err, FULL);
-    ASSERT_FALSE(err.data.empty());
+    ASSERT_FALSE(err.data().empty());
     ASSERT_EQ(outbox->refused(), 1);
     ASSERT_EQ(outbox->size(), 2);
 }
