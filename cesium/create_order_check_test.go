@@ -127,9 +127,11 @@ var _ = Describe("Create order", func() {
 					cesium.WithFS(img.disk),
 					cesium.WithInstrumentation(PanicLogger()),
 				)
-				Expect(
-					err,
-				).ToNot(HaveOccurred(), "open after a crash at the %s", img.step)
+				Expect(err).ToNot(
+					HaveOccurred(),
+					"open after a crash at the %s",
+					img.step,
+				)
 				Expect(recovered.Close()).To(Succeed())
 			}
 		})
