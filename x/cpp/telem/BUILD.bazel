@@ -16,6 +16,7 @@ cc_library(
     srcs = [
         "frame.cpp",
         "series.cpp",
+        "telem.cpp",
     ],
     hdrs = [
         "clock_skew.h",
@@ -30,6 +31,7 @@ cc_library(
     deps = [
         "//x/cpp/binary",
         "//x/cpp/date",
+        "//x/cpp/errors",
         "//x/cpp/json",
         "//x/cpp/pb",
         "//x/cpp/strings",

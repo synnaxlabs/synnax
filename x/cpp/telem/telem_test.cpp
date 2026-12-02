@@ -8,7 +8,10 @@
 // included in the file licenses/APL.txt.
 
 #include <limits>
+#include <string>
 #include <thread>
+#include <utility>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -502,6 +505,125 @@ TEST(TimeSpanTests, testAbs) {
 
     const auto zero = TimeSpan(0);
     ASSERT_EQ(zero.abs().nanoseconds(), 0);
+}
+
+/// @brief it should parse runs of amounts and units.
+TEST(TimeSpanTests, testParseUnitRuns) {
+    const std::vector<std::pair<std::string, TimeSpan>> cases = {
+        {"30s", 30 * SECOND},
+        {"2h 30m", 150 * MINUTE},
+        {"2h30m", 150 * MINUTE},
+        {"1.5h", 90 * MINUTE},
+        {"90min", 90 * MINUTE},
+        {"500ms", 500 * MILLISECOND},
+        {"250us", 250 * MICROSECOND},
+        {"250µs", 250 * MICROSECOND},
+        {"250μs", 250 * MICROSECOND},
+        {"10ns", 10 * NANOSECOND},
+        {"2D 3H", 2 * DAY + 3 * HOUR},
+        {".5h", 30 * MINUTE},
+        {"14min 7s", 14 * MINUTE + 7 * SECOND},
+        {"1 hour 30 minutes", 90 * MINUTE},
+        {"2 days", 2 * DAY},
+        {"3 secs", 3 * SECOND},
+        {"2hrs", 2 * HOUR},
+        {"2w", 14 * DAY},
+        {"1 week", 7 * DAY},
+        {"1mo", 30 * DAY},
+        {"2 months", 60 * DAY},
+        {"1y", 365 * DAY},
+        {"1 Year", 365 * DAY},
+        {"5 msec", 5 * MILLISECOND},
+        {"3 microseconds", 3 * MICROSECOND},
+        {"4 nanoseconds", 4 * NANOSECOND},
+        {"  1h 30m  ", 90 * MINUTE},
+    };
+    for (const auto &[text, expected]: cases)
+        EXPECT_EQ(ASSERT_NIL_P(TimeSpan::parse(text)), expected) << text;
+}
+
+/// @brief it should parse uncommon units.
+TEST(TimeSpanTests, testParseUncommonUnits) {
+    const std::vector<std::pair<std::string, TimeSpan>> cases = {
+        {"2 shakes", 20 * NANOSECOND},
+        {"3cs", 30 * MILLISECOND},
+        {"3 centiseconds", 30 * MILLISECOND},
+        {"4ds", 400 * MILLISECOND},
+        {"1 decisecond", 100 * MILLISECOND},
+        {"2das", 20 * SECOND},
+        {"1 decasecond", 10 * SECOND},
+        {"3hs", 300 * SECOND},
+        {"1 hectosecond", 100 * SECOND},
+        {"2ks", 2000 * SECOND},
+        {"1 kilosecond", 1000 * SECOND},
+        {"1Ms", 1000000 * SECOND},
+        {"1 megasecond", 1000000 * SECOND},
+        {"1 milliday", 86400 * MILLISECOND},
+        {"2 moments", 180 * SECOND},
+        {"1 centiday", 864 * SECOND},
+        {"1 deciday", 8640 * SECOND},
+        {"1 decaday", 10 * DAY},
+        {"1 fortnight", 14 * DAY},
+        {"1 microfortnight", 1209600 * MICROSECOND},
+        {"1 semester", 180 * DAY},
+        {"1 olympiad", 1460 * DAY},
+        {"2 lustra", 3650 * DAY},
+        {"1 decade", 3650 * DAY},
+        {"1 decade 2 decadays", 3670 * DAY},
+    };
+    for (const auto &[text, expected]: cases)
+        EXPECT_EQ(ASSERT_NIL_P(TimeSpan::parse(text)), expected) << text;
+}
+
+/// @brief it should read Ms as megaseconds and other cases of it as milliseconds.
+TEST(TimeSpanTests, testParseMegasecondCase) {
+    ASSERT_EQ(ASSERT_NIL_P(TimeSpan::parse("5Ms")), 5000000 * SECOND);
+    for (const auto *text: {"5ms", "5MS", "5mS"})
+        EXPECT_EQ(ASSERT_NIL_P(TimeSpan::parse(text)), 5 * MILLISECOND) << text;
+}
+
+/// @brief it should parse clock form as hours, minutes, and seconds.
+TEST(TimeSpanTests, testParseClock) {
+    const std::vector<std::pair<std::string, TimeSpan>> cases = {
+        {"1:30", 90 * MINUTE},
+        {"0:05", 5 * MINUTE},
+        {"1:30:29", 90 * MINUTE + 29 * SECOND},
+        {"36:00:00", 36 * HOUR},
+        {"0:00:30.25", 30250 * MILLISECOND},
+    };
+    for (const auto &[text, expected]: cases)
+        EXPECT_EQ(ASSERT_NIL_P(TimeSpan::parse(text)), expected) << text;
+}
+
+/// @brief it should round trip through to_string.
+TEST(TimeSpanTests, testParseToStringRoundTrip) {
+    const auto span = 2 * DAY + 3 * HOUR + 500 * MILLISECOND + 7 * MICROSECOND +
+                      9 * NANOSECOND;
+    ASSERT_EQ(ASSERT_NIL_P(TimeSpan::parse(span.to_string())), span);
+}
+
+/// @brief it should return a validation error for text that is not a unit run or a
+/// clock.
+TEST(TimeSpanTests, testParseInvalid) {
+    for (const auto *text:
+         {"",
+          "   ",
+          "soon",
+          "5 parsecs",
+          "1:",
+          "1:30:",
+          "1:30:00:00",
+          "1h 1:30",
+          "45",
+          "-5s",
+          "2h and 5m",
+          "5 minutesx",
+          "1.h",
+          "99999999999999999999s",
+          "300y"}) {
+        SCOPED_TRACE(text);
+        ASSERT_OCCURRED_AS_P(TimeSpan::parse(text), errors::VALIDATION);
+    }
 }
 
 /// @brief it should check if a timestamp is contained within a time range.
