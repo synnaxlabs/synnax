@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/feature/mqtt/device/browse";
-export * from "@/feature/mqtt/device/commands";
 export * from "@/feature/mqtt/device/network";
 export * from "@/feature/mqtt/device/queries";
 export * from "@/feature/mqtt/device/scan";
