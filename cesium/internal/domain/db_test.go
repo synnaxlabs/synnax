@@ -265,8 +265,7 @@ var _ = Describe("DB", func() {
 							To(Succeed())
 					}
 					// The append truncates the file to hold three pointers and then
-					// fails,
-					// which leaves a pointer of zeros after the two.
+					// fails, which leaves a pointer of zeros after the two.
 					hooked.write = func([]byte) error { return ErrFault }
 					Expect(testutil.WriteDomain(
 						ctx,
