@@ -364,11 +364,10 @@ func (t *Table[K, E]) callHeld(
 	}
 	slices.SortFunc(cascaded, key.Order[K]())
 	var more []E
-	// An entry that tx removed after the plan is not one this delete removes.
 	if err := t.NewRetrieve().
 		Where(MatchKeys[K, E](cascaded...)).
 		Entries(&more).
-		Exec(ctx, tx); err != nil && !errors.Is(err, query.ErrNotFound) {
+		Exec(ctx, tx); err != nil {
 		return err
 	}
 	for _, e := range more {
