@@ -151,6 +151,23 @@ var _ = Describe("Channel loops", func() {
 		Expect(diag[0].Message).To(Equal(message(channels)))
 		Expect(diag[0].Range.Start.Line).To(BeEquivalentTo(line - 1))
 	}
+	warning := func(channels string) string {
+		return "possible flow loop: " + channels +
+			": if these flows run at the same time, each write triggers the next " +
+			"one, with no end"
+	}
+	// expectWarning expects one diagnostic for source: the loop warning on line, with
+	// the names of channels.
+	expectWarning := func(ctx SpecContext, source string, line int, channels string) {
+		GinkgoHelper()
+		diag := analyze(ctx, source)
+		Expect(diag).To(HaveLen(1), diag.String())
+		Expect(diag.Ok()).To(BeTrue())
+		Expect(diag[0].Code).To(Equal(codes.PossibleFlowLoop.Code))
+		Expect(diag[0].Severity).To(Equal(codes.PossibleFlowLoop.Severity))
+		Expect(diag[0].Message).To(Equal(warning(channels)))
+		Expect(diag[0].Range.Start.Line).To(BeEquivalentTo(line - 1))
+	}
 	expectNone := func(ctx SpecContext, source string) {
 		GinkgoHelper()
 		diag := analyze(ctx, source)
@@ -571,6 +588,246 @@ var _ = Describe("Channel loops", func() {
 			Entry("an alias reads one channel and a flow writes a different one",
 				program(`vlv := cmd_ch`, `vlv + 1 -> out`)),
 		)
+	})
+
+	Describe("Flows that can run at different times", func() {
+		DescribeTable(
+			"Should warn about flows in different scopes that trigger each other",
+			expectWarning,
+			Entry("two stages of one sequence",
+				program(
+					`sequence main {`,
+					`    stage s1 {`,
+					`        a -> b`,
+					`    }`,
+					`    stage s2 {`,
+					`        b -> a`,
+					`    }`,
+					`}`,
+					`true => main`,
+				),
+				3, "'a' -> 'b' -> 'a'"),
+			Entry("three stages of one sequence",
+				program(
+					`sequence main {`,
+					`    stage s1 {`,
+					`        a -> b`,
+					`    }`,
+					`    stage s2 {`,
+					`        b -> c`,
+					`    }`,
+					`    stage s3 {`,
+					`        c -> a`,
+					`    }`,
+					`}`,
+					`true => main`,
+				),
+				3, "'a' -> 'b' -> 'c' -> 'a'"),
+			Entry(
+				"two steps of one sequence",
+				program(
+					`sequence main {`,
+					`    a -> b`,
+					`    b -> a`,
+					`}`,
+					`true => main`,
+				),
+				2,
+				"'a' -> 'b' -> 'a'",
+			),
+			Entry("a stage and a step of one sequence",
+				program(
+					`sequence main {`,
+					`    stage s {`,
+					`        a -> b`,
+					`        a > 100 => next`,
+					`    }`,
+					`    b -> a`,
+					`}`,
+					`true => main`,
+				),
+				3, "'a' -> 'b' -> 'a'"),
+			Entry("two sequences",
+				program(
+					`sequence one {`,
+					`    stage s {`,
+					`        a -> b`,
+					`    }`,
+					`}`,
+					`sequence two {`,
+					`    stage s {`,
+					`        b -> a`,
+					`    }`,
+					`}`,
+					`true => one`,
+					`true => two`,
+				),
+				3, "'a' -> 'b' -> 'a'"),
+			Entry("two top-level stages",
+				program(
+					`stage s1 {`,
+					`    a -> b`,
+					`}`,
+					`stage s2 {`,
+					`    b -> a`,
+					`}`,
+					`true => s1`,
+					`true => s2`,
+				),
+				2, "'a' -> 'b' -> 'a'"),
+			Entry("a variable that one stage writes and a second stage reads",
+				program(
+					`sequence main {`,
+					`    v f32 := 0.0`,
+					`    stage s1 {`,
+					`        a -> v`,
+					`    }`,
+					`    stage s2 {`,
+					`        v -> a`,
+					`    }`,
+					`}`,
+					`true => main`,
+				),
+				7, "'a' -> 'a'"),
+			Entry("a stateful variable that one stage writes and a second stage reads",
+				program(
+					`sequence main {`,
+					`    v f32 $= 0.0`,
+					`    stage s1 {`,
+					`        a -> v`,
+					`    }`,
+					`    stage s2 {`,
+					`        v + 1 -> a`,
+					`    }`,
+					`}`,
+					`true => main`,
+				),
+				7, "'a' -> 'a'"),
+			Entry("a read-only variable of the sequence between two stages",
+				program(
+					`sequence main {`,
+					`    x := a + 1`,
+					`    stage s1 {`,
+					`        b -> a`,
+					`    }`,
+					`    stage s2 {`,
+					`        x -> b`,
+					`    }`,
+					`}`,
+					`true => main`,
+				),
+				4, "'b' -> 'a' -> 'b'"),
+		)
+
+		It(
+			"Should give one error and one warning when a group holds both kinds of loop",
+			func(ctx SpecContext) {
+				diag := analyze(ctx, program(
+					`a -> b`,
+					`b -> a`,
+					`sequence main {`,
+					`    stage s1 {`,
+					`        b -> c`,
+					`    }`,
+					`    stage s2 {`,
+					`        c -> b`,
+					`    }`,
+					`}`,
+					`true => main`,
+				))
+				Expect(diag).To(HaveLen(2), diag.String())
+				Expect(diag[0].Code).To(Equal(codes.FlowLoop.Code))
+				Expect(diag[0].Message).To(Equal(message("'a' -> 'b' -> 'a'")))
+				Expect(diag[0].Range.Start.Line).To(BeEquivalentTo(0))
+				Expect(diag[1].Code).To(Equal(codes.PossibleFlowLoop.Code))
+				Expect(diag[1].Message).To(Equal(warning("'b' -> 'c' -> 'b'")))
+				Expect(diag[1].Range.Start.Line).To(BeEquivalentTo(4))
+			},
+		)
+
+		It("Should give one warning for a group of channels", func(ctx SpecContext) {
+			diag := analyze(ctx, program(
+				`sequence main {`,
+				`    stage s1 {`,
+				`        a -> b`,
+				`    }`,
+				`    stage s2 {`,
+				`        b -> a`,
+				`    }`,
+				`    stage s3 {`,
+				`        b -> a`,
+				`    }`,
+				`}`,
+				`true => main`,
+			))
+			Expect(diag).To(HaveLen(1), diag.String())
+			Expect(diag[0].Code).To(Equal(codes.PossibleFlowLoop.Code))
+		})
+
+		It("Should give no warning when each stage closes its loop with the top level",
+			func(ctx SpecContext) {
+				diag := analyze(ctx, program(
+					`a -> b`,
+					`sequence main {`,
+					`    stage s1 {`,
+					`        b -> a`,
+					`    }`,
+					`    stage s2 {`,
+					`        b -> a`,
+					`    }`,
+					`}`,
+					`true => main`,
+				))
+				Expect(diag).To(HaveLen(2), diag.String())
+				Expect(diag[0].Code).To(Equal(codes.FlowLoop.Code))
+				Expect(diag[1].Code).To(Equal(codes.FlowLoop.Code))
+			})
+
+		It("Should warn about a stage of the program and a stage of a module",
+			func(ctx SpecContext) {
+				modules["m"] = program(`export stage s {`, `    b -> a`, `}`)
+				expectWarning(
+					ctx,
+					program(
+						`import m`,
+						``,
+						`stage local {`,
+						`    a -> b`,
+						`}`,
+						`true => local`,
+						`true => m.s`,
+					),
+					4, "'a' -> 'b' -> 'a'",
+				)
+			})
+
+		It("Should warn about the stages of a module that is analyzed alone",
+			func(ctx SpecContext) {
+				parsed := MustSucceed(text.Parse(text.Text{Raw: program(
+					`export stage s1 {`,
+					`    a -> b`,
+					`}`,
+					`export stage s2 {`,
+					`    b -> a`,
+					`}`,
+				)}))
+				_, diag := text.AnalyzeModule(ctx, parsed, newRoot())
+				Expect(*diag).To(HaveLen(1), diag.String())
+				Expect((*diag)[0].Code).To(Equal(codes.PossibleFlowLoop.Code))
+				Expect((*diag)[0].Range.Start.Line).To(BeEquivalentTo(1))
+			})
+
+		It("Should leave the warning of a module to the module", func(ctx SpecContext) {
+			modules["m"] = program(
+				`export stage s1 {`,
+				`    a -> b`,
+				`}`,
+				`export stage s2 {`,
+				`    b -> a`,
+				`}`,
+			)
+			expectNone(ctx, program(`import m`, ``, `true => m.s1`, `true => m.s2`))
+		})
 	})
 
 	Describe("Modules", func() {

@@ -262,6 +262,7 @@ func checkChannelLoops(
 		if !slices.ContainsFunc(group, func(v int) bool { return v < own }) {
 			continue
 		}
+		looped := make(set.Set[int], len(group))
 		for _, context := range g.contextsOf(group) {
 			// A loop of nodes in one chain of nested scopes always runs together.
 			chain := g.loops(func(v int) bool {
@@ -273,6 +274,7 @@ func checkChannelLoops(
 			for _, together := range chain {
 				var starts []int
 				for _, v := range together {
+					looped.Add(v)
 					if !g.channel(v) && g.contexts[v] == context {
 						starts = append(starts, v)
 					}
@@ -285,6 +287,18 @@ func checkChannelLoops(
 					)
 				}
 			}
+		}
+		// The other nodes loop with nodes that can run at different times.
+		rest := slices.DeleteFunc(slices.Clone(group), func(v int) bool {
+			return g.channel(v) || looped.Contains(v)
+		})
+		if loop := g.loopThrough(rest, group); loop != nil {
+			report(
+				codes.PossibleFlowLoop,
+				"%s: if these flows run at the same time, each write triggers the "+
+					"next one, with no end",
+				loop,
+			)
 		}
 	}
 }

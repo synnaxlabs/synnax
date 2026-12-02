@@ -696,6 +696,21 @@ sequence main {
 
 true => main`,
 	}
+	// PossibleFlowLoop is a set of flows that trigger each other if they run together.
+	PossibleFlowLoop = diagnostics.Kind{
+		Code:     "W5001",
+		Severity: protocol.DiagnosticSeverityWarning,
+		Message:  "possible flow loop",
+		Problem: "A flow triggers itself through flows in other stages or steps. " +
+			"If they run at the same time, it runs with no end.",
+		Example: `stage fill {
+    sensor -> sensor_avg
+}
+
+stage drain {
+    sensor_avg -> sensor
+}`,
+	}
 )
 
 // All is each kind of the table.
@@ -762,4 +777,5 @@ var All = []diagnostics.Kind{
 	FlowLoop,
 	ChannelLimit,
 	DeclarationAfterStep,
+	PossibleFlowLoop,
 }
