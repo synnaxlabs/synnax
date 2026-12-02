@@ -592,7 +592,8 @@ TEST(ArcTests, testComputedRangeKeyWrite) {
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
 
-    auto rng = ASSERT_EVENTUALLY_NIL_P(client->ranges.retrieve(name));
+    ASSERT_EVENTUALLY_NIL(client->ranges.retrieve(name).second);
+    auto rng = ASSERT_NIL_P(client->ranges.retrieve(name));
     const auto expected = rng.key.to_string();
     bool found = false;
     for (const auto &output_fr: mock_writer->writes->snapshot())
