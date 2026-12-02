@@ -91,14 +91,44 @@ describe("Diagram.useTriggers", () => {
     fireEvent.keyUp(document.body, { code: "ControlLeft" });
   });
 
-  it("should call onUngroup when Control+U is pressed", () => {
+  it("should call onUngroup and not onGroup when Control+Shift+G is pressed", () => {
+    const onGroup = vi.fn();
     const onUngroup = vi.fn();
-    renderTriggers({ onUngroup });
-    fireEvent.keyDown(document.body, { code: "ControlLeft" });
-    fireEvent.keyDown(document.body, { code: "KeyU", ctrlKey: true });
+    renderTriggers({ onGroup, onUngroup });
+    fireEvent.keyDown(document.body, { code: "ShiftLeft", shiftKey: true });
+    fireEvent.keyDown(document.body, { code: "ControlLeft", shiftKey: true });
+    fireEvent.keyDown(document.body, { code: "KeyG", ctrlKey: true, shiftKey: true });
     expect(onUngroup).toHaveBeenCalledOnce();
-    fireEvent.keyUp(document.body, { code: "KeyU" });
+    expect(onGroup).not.toHaveBeenCalled();
+    fireEvent.keyUp(document.body, { code: "KeyG" });
     fireEvent.keyUp(document.body, { code: "ControlLeft" });
+    fireEvent.keyUp(document.body, { code: "ShiftLeft" });
+  });
+
+  it("should call onSelectKind and not onSelectAll when Control+Alt+A is pressed", () => {
+    const onSelectAll = vi.fn();
+    const onSelectKind = vi.fn();
+    renderTriggers({ onSelectAll, onSelectKind });
+    fireEvent.keyDown(document.body, { code: "AltLeft", altKey: true });
+    fireEvent.keyDown(document.body, { code: "ControlLeft", altKey: true });
+    fireEvent.keyDown(document.body, { code: "KeyA", ctrlKey: true, altKey: true });
+    expect(onSelectKind).toHaveBeenCalledOnce();
+    expect(onSelectAll).not.toHaveBeenCalled();
+    fireEvent.keyUp(document.body, { code: "KeyA" });
+    fireEvent.keyUp(document.body, { code: "ControlLeft" });
+    fireEvent.keyUp(document.body, { code: "AltLeft" });
+  });
+
+  it("should call onOpenMenu when Shift+F10 or the Menu key is pressed", () => {
+    const onOpenMenu = vi.fn();
+    renderTriggers({ onOpenMenu });
+    fireEvent.keyDown(document.body, { code: "ShiftLeft", shiftKey: true });
+    fireEvent.keyDown(document.body, { code: "F10", shiftKey: true });
+    fireEvent.keyUp(document.body, { code: "F10" });
+    fireEvent.keyUp(document.body, { code: "ShiftLeft" });
+    fireEvent.keyDown(document.body, { code: "ContextMenu" });
+    fireEvent.keyUp(document.body, { code: "ContextMenu" });
+    expect(onOpenMenu).toHaveBeenCalledTimes(2);
   });
 
   it("should call onClear when Escape is pressed", () => {
@@ -138,7 +168,7 @@ describe("Diagram.useTriggers", () => {
       press("ControlLeft", "ShiftLeft", "KeyZ");
       press("ControlLeft", "KeyV");
       press("ControlLeft", "KeyG");
-      press("ControlLeft", "KeyU");
+      press("ControlLeft", "ShiftLeft", "KeyG");
       expect(onUndo).not.toHaveBeenCalled();
       expect(onRedo).not.toHaveBeenCalled();
       expect(onPaste).not.toHaveBeenCalled();
@@ -149,16 +179,29 @@ describe("Diagram.useTriggers", () => {
     it("should keep a read-only diagram navigable", () => {
       const onCopy = vi.fn();
       const onSelectAll = vi.fn();
+      const onSelectKind = vi.fn();
       const onClearSelection = vi.fn();
-      renderTriggers({ onCopy, onSelectAll, onClearSelection, editable: false });
-      // Copying and selecting read the diagram rather than write it, so they survive
-      // the read-only gate.
+      const onOpenMenu = vi.fn();
+      renderTriggers({
+        onCopy,
+        onSelectAll,
+        onSelectKind,
+        onClearSelection,
+        onOpenMenu,
+        editable: false,
+      });
+      // Copying, selecting, and the menu read the diagram rather than write it, so they
+      // survive the read-only gate.
       press("ControlLeft", "KeyC");
       press("ControlLeft", "KeyA");
+      press("ControlLeft", "AltLeft", "KeyA");
       press("Escape");
+      press("ContextMenu");
       expect(onCopy).toHaveBeenCalledOnce();
       expect(onSelectAll).toHaveBeenCalledOnce();
+      expect(onSelectKind).toHaveBeenCalledOnce();
       expect(onClearSelection).toHaveBeenCalledOnce();
+      expect(onOpenMenu).toHaveBeenCalledOnce();
     });
   });
 });

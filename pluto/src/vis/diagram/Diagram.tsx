@@ -66,6 +66,7 @@ import type { SelectionKeys } from "@/vis/diagram/clipboard";
 import { Context } from "@/vis/diagram/Context";
 import {
   calculateCursorPosition,
+  hasFocus,
   internalNodeBox,
   partitionNodeChanges,
 } from "@/vis/diagram/util";
@@ -482,7 +483,9 @@ export const create = ({
       zoomActivationKeyCode: zoomTriggers,
     };
 
-    const containerRefs = useCombinedRefs(ref, resizeRef);
+    const containerRef = useRef<HTMLDivElement>(null);
+    const containerRefs = useCombinedRefs(ref, resizeRef, containerRef);
+    const handleHasFocus = (): boolean => hasFocus(containerRef.current);
 
     const ctxValue = {
       visible,
@@ -494,6 +497,7 @@ export const create = ({
       viewportMode,
       onViewportModeChange,
       triggers,
+      hasFocus: handleHasFocus,
     };
 
     const defautlViewport = diagram.translateViewportForward(viewport);
