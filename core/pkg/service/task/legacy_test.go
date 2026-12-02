@@ -34,6 +34,8 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat"
+	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
+	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
@@ -186,6 +188,10 @@ var legacyReimportErrors = map[string]string{
 	"ni_counter_read":    `unmarshal JSON string into Go float64 within "/meas_time"`,
 	"ni_counter_read_py": `unmarshal JSON string into Go float64 within "/meas_time"`,
 }
+
+// legacyRekeyed holds the task types whose import keys each device by its typed key.
+// An unversioned copy of an imported config would key the typed key again.
+var legacyRekeyed = set.New("ethercat_read", "ethercat_write")
 
 // legacyVariantDiscarded lists the keys a rewrite drops on purpose from one union
 // variant, keyed by the variant's type tag. It scopes a drop that legacyDiscarded
@@ -673,13 +679,34 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			}
 			return nil
 		})).To(Succeed())
+		ethercatSvc := MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
+			DB:     db,
+			Status: statusSvc,
+		}))
+		// EtherCAT configs key each slave by its typed key, so the EtherCAT fixtures
+		// need the slaves that the device cutover makes.
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			m := master.Master{Rack: rackSvc.EmbeddedKey, Name: "Bus", Interface: "eth0"}
+			if err := ethercatSvc.Masters.NewWriter(tx).Create(ctx, &m); err != nil {
+				return err
+			}
+			w := ethercatSvc.Slaves.NewWriter(tx)
+			for d := range devices {
+				s := slave.Slave{
+					Key:    device.TypedKey(d),
+					Rack:   rackSvc.EmbeddedKey,
+					Name:   d,
+					Master: m.Key,
+				}
+				if err := w.Create(ctx, &s); err != nil {
+					return err
+				}
+			}
+			return nil
+		})).To(Succeed())
 		stores := slices.Concat(
 			MustOpen(arctask.OpenService(ctx, arctask.ServiceConfig{DB: db})).Stores(),
-			MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
-				DB:     db,
-				Device: deviceSvc,
-				Status: statusSvc,
-			})).Stores(),
+			ethercatSvc.Stores(),
 			MustOpen(http.OpenService(ctx, http.ServiceConfig{
 				DB:          db,
 				Channel:     channelSvc,
