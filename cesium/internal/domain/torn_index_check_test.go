@@ -450,8 +450,9 @@ var _ = Describe("Torn index", func() {
 				}
 				held := make(set.Set[int], count)
 				// torn holds the domain that each slot torn across two pointers names:
-				// the range of one domain and the bytes of another. A read of it is
-				// allowed, since Open cannot always tell the slot from a whole pointer.
+				// the range of one domain and the bytes of another. Open cannot always
+				// tell such a slot from a whole pointer, so a read of it is allowed,
+				// but not over the range of a domain that the index holds whole.
 				var torn []readDomain
 				for off := 0; off < len(index); off += pointerSize {
 					slot := index[off : off+pointerSize]
@@ -487,10 +488,11 @@ var _ = Describe("Torn index", func() {
 				expectKept := func(read []readDomain, step string) {
 					GinkgoHelper()
 					for _, d := range read {
-						if d == after || slices.Contains(torn, d) {
+						i := plainOf(d.tr, count)
+						if d == after ||
+							(slices.Contains(torn, d) && !held.Contains(i)) {
 							continue
 						}
-						i := plainOf(d.tr, count)
 						Expect(i).To(
 							BeNumerically(">=", 0),
 							"read a domain over %s, which no write made, after a crash at %s",
