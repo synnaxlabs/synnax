@@ -11,6 +11,7 @@ package pb
 
 import (
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -18,9 +19,9 @@ import (
 // Narrow converts a protobuf integer to the narrower integer type T. It returns an
 // error wrapping validate.ErrValidation when v does not fit in T.
 func Narrow[T, S types.Integer](v S) (T, error) {
-	n := T(v)
-	if S(n) != v || (n < 0) != (v < 0) {
-		return 0, errors.Wrapf(validate.ErrValidation, "%d is out of range", v)
+	n, err := math.Narrow[T](v)
+	if err != nil {
+		return 0, errors.Wrap(validate.ErrValidation, err.Error())
 	}
 	return n, nil
 }
