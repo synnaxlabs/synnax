@@ -89,7 +89,7 @@ _INLINE_CHANNEL_PLACEHOLDER = re.compile(r"\{\{channel:([^}\"]+)\}\}")
 
 
 def resolve_channel_placeholders(client: sy.Synnax, text: str) -> str:
-    """Substitute ``{{channel:<name>}}`` placeholders with live channel keys.
+    """Substitute ``{{channel:<path>}}`` placeholders with live channel keys.
 
     Fixtures must not pin numeric channel keys: built-in channels shift keys
     across Core versions as new ones are added.
@@ -97,7 +97,7 @@ def resolve_channel_placeholders(client: sy.Synnax, text: str) -> str:
     :param client: The Synnax client to resolve names through.
     :param text: Raw fixture JSON text.
     :returns: The text with each placeholder replaced by the channel's key.
-    :raises NotFoundError: If a named channel does not exist.
+    :raises NotFoundError: If no channel is at a path.
     """
 
     def key(m: re.Match[str]) -> str:
