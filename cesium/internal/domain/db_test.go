@@ -324,9 +324,9 @@ var _ = Describe("DB", func() {
 					false,
 				),
 				Entry(
-					"and the later ones, for one that ends before it starts",
+					"and keep the later ones, for one that ends before it starts",
 					pointer((31*telem.SecondTS).Range(30*telem.SecondTS), 12, 4),
-					false,
+					true,
 				),
 			)
 		})

@@ -45,11 +45,11 @@ func (ip *indexPersist) load() ([]pointer, error) {
 }
 
 // wholePointers returns, in order, the pointers of ptrs that a write of the index left
-// whole. It skips a pointer that names the same data as the pointer it kept before
-// it, or that starts before that pointer ends: a torn write in place that shifts the
-// pointers leaves such pointers among whole ones. It stops at a pointer that holds no
-// bytes or ends before it starts, as a crash between the truncate and the write of an
-// append leaves at the end. It reuses the memory of ptrs.
+// whole. It skips a pointer that names the same data as the pointer it kept before it,
+// starts before that pointer ends, or ends before it starts: a torn write in place that
+// shifts the pointers leaves such pointers among whole ones. It stops at a pointer that
+// holds no bytes, as a crash between the truncate and the write of an append leaves at
+// the end. It reuses the memory of ptrs.
 func wholePointers(ptrs []pointer) []pointer {
 	kept := ptrs[:0]
 	for _, p := range ptrs {
@@ -61,8 +61,11 @@ func wholePointers(ptrs []pointer) []pointer {
 				continue
 			}
 		}
-		if p.size == 0 || p.End < p.Start {
+		if p.size == 0 {
 			break
+		}
+		if p.End < p.Start {
+			continue
 		}
 		kept = append(kept, p)
 	}
