@@ -68,7 +68,6 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/hookkv"
-	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 )
@@ -4274,12 +4273,17 @@ var _ = Describe("Task", Ordered, func() {
 					arctask.FactoryConfig{BatchCapacity: 8},
 				)
 				t := MustSucceed(factory.ConfigureTask(ctx, svcTask, "cmd-1"))
-				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring(
-						"needs a batch capacity of at least 16 bytes, but it is 8",
-					)),
+				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+				var stat task.Status
+				Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+					Where(status.MatchOwners[task.StatusDetails](svcTask.ResourceID())).
+					Entry(&stat).Exec(ctx, db)).To(Succeed())
+				Expect(stat.Variant).To(Equal(status.VariantError))
+				Expect(stat.Message).To(Equal("Failed to start task"))
+				Expect(stat.Description).To(ContainSubstring(
+					"needs a batch capacity of at least 16 bytes, but it is 8",
 				))
+				Expect(stat.Details.Running).To(BeFalse())
 			},
 		)
 
