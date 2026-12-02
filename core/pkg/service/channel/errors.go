@@ -67,31 +67,31 @@ func addErrorKeys(keys set.Set[Key], err error) {
 		}
 		return
 	}
-	if ce, ok := asChannelError(err); ok {
-		keys.Add(Key(ce.Key))
+	if key, _, _, ok := channelError(err); ok {
+		keys.Add(key)
 	}
 	if wrapper, ok := err.(interface{ Unwrap() error }); ok {
 		addErrorKeys(keys, wrapper.Unwrap())
 	}
 }
 
-// asChannelError returns the first channel error in err, from Cesium or from the
-// distribution layer, as a Cesium channel error.
-func asChannelError(err error) (cesium.ChannelError, bool) {
+// channelError returns the key, the cause, and the message of the first channel error
+// in err, from Cesium or from the distribution layer.
+func channelError(err error) (key Key, cause error, msg string, ok bool) {
 	if ce, ok := errors.AsType[cesium.ChannelError](err); ok {
-		return ce, true
+		return Key(ce.Key), ce.Err, ce.Error(), true
 	}
 	if de, ok := errors.AsType[distchannel.Error](err); ok {
-		return cesium.ChannelError{Key: uint32(de.Key), Err: de.Err}, true
+		return de.Key, de.Err, de.Error(), true
 	}
-	return cesium.ChannelError{}, false
+	return 0, nil, "", false
 }
 
 // render returns the message of err without ref, as errors.MessageWithout does, with
 // each channel error whose key labels holds reading that label in place of its key. A
 // nil ref removes nothing.
 func render(err, ref error, labels map[Key]string) string {
-	ce, ok := asChannelError(err)
+	chKey, chCause, chMsg, ok := channelError(err)
 	if !ok {
 		return errors.MessageWithout(err, ref)
 	}
@@ -107,8 +107,8 @@ func render(err, ref error, labels map[Key]string) string {
 	msg := err.Error()
 	// An error with the message of the first channel error in it adds no text to that
 	// channel error, so it reads as that channel error.
-	if l, ok := labels[Key(ce.Key)]; ok && msg == ce.Error() {
-		if causeMsg := render(ce.Err, ref, labels); causeMsg != "" {
+	if l, ok := labels[chKey]; ok && msg == chMsg {
+		if causeMsg := render(chCause, ref, labels); causeMsg != "" {
 			return l + ": " + causeMsg
 		}
 		return l
