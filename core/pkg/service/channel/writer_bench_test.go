@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -116,7 +117,10 @@ func BenchmarkOpenService(b *testing.B) {
 	gomega.RegisterTestingT(b)
 	ctx := b.Context()
 	node := testutil.OpenNode(ctx)
-	groupSvc, err := group.OpenService(ctx, group.ServiceConfig{DB: node.DB})
+	groupSvc, err := group.OpenService(
+		ctx,
+		group.ServiceConfig{DB: node.DB, NameRules: channeltestutil.NameRules()},
+	)
 	if err != nil {
 		b.Fatal(err)
 	}

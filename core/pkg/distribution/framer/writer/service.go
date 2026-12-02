@@ -166,6 +166,7 @@ func (c Config) toStorage() cesium.WriterConfig {
 		Start:            c.Start,
 		Mode:             c.Mode,
 		EnableAutoCommit: c.EnableAutoCommit,
+		Holder:           c.ControlSubject,
 	}
 }
 
@@ -300,8 +301,7 @@ func (s *Service) ClaimDelete(keys channel.Keys) (release func(), err error) {
 // NameHolder returns err with a refusal of the time range tr that a writer holds
 // rewritten to name that writer, as the refusal of a writer open does.
 func (s *Service) NameHolder(err error, tr telem.TimeRange) error {
-	named, _ := s.controls.nameHolder(err, tr, control.Subject{})
-	return named
+	return s.controls.nameHolder(err, tr)
 }
 
 // SetChannelResolver injects the resolver used to look up the records of free and

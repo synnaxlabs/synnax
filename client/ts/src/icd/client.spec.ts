@@ -168,7 +168,7 @@ describe("icd", () => {
         format: "json",
         match,
         fields: [
-          { type: "float", pointer: "/temp", scale: 0.1, enumValues: [] },
+          { type: "float", pointer: "/temp", scale: 0.1 },
           { type: "integer", pointer: "/delta" },
           { type: "unsigned", pointer: "/count" },
           { type: "string", pointer: "/state", scale: 1 },
@@ -181,27 +181,26 @@ describe("icd", () => {
       });
     });
 
-    it("should keep the enum values and defaults of JSON fields", async () => {
+    it("should keep the states, enum values, and defaults of JSON fields", async () => {
+      const armed = await client.enumerations.create({
+        name: `armed-${id.create()}`,
+        entries: [
+          { key: "off", value: 0, name: "Off" },
+          { key: "on", value: 1, name: "On" },
+        ],
+      });
       const fields: z.input<typeof icd.jsonFieldZ>[] = [
-        {
-          type: "float",
-          name: "level",
-          pointer: "/level",
-          enumValues: [{ label: "FULL", value: 100.5 }],
-          default: -1.5,
-        },
+        { type: "float", name: "level", pointer: "/level", default: -1.5 },
         {
           type: "integer",
           name: "delta",
           pointer: "/delta",
-          enumValues: [{ label: "MIN", value: "-9223372036854775808" }],
           default: "9223372036854775807",
         },
         {
           type: "unsigned",
           name: "count",
           pointer: "/count",
-          enumValues: [{ label: "MAX", value: "18446744073709551615" }],
           default: "18446744073709551614",
         },
         {
@@ -215,7 +214,13 @@ describe("icd", () => {
           type: "boolean",
           name: "armed",
           pointer: "/armed",
-          enumValues: [{ label: "yes", value: true }],
+          states: {
+            enumeration: armed.key,
+            words: [
+              { text: "yes", entry: "on" },
+              { text: "no", entry: "off" },
+            ],
+          },
           default: false,
         },
         {
@@ -266,28 +271,21 @@ describe("icd", () => {
       expect(retrieved.messages[0].payload).toMatchObject({ format: "json", fields });
     });
 
-    it("should keep the non-finite enum values of a float field", async () => {
-      const enumValues = [
-        { label: "UNKNOWN", value: NaN },
-        { label: "HIGH", value: Infinity },
-        { label: "LOW", value: -Infinity },
-      ];
+    it("should keep the NaN default of a float field", async () => {
+      const level: z.input<typeof icd.jsonFieldZ> = {
+        type: "float",
+        name: "level",
+        pointer: "/level",
+        default: NaN,
+      };
       const ic = await client.icds.create({
-        name: "Non-finite",
-        messages: [
-          {
-            name: "Reading",
-            payload: {
-              format: "json",
-              fields: [{ type: "float", name: "level", pointer: "/level", enumValues }],
-            },
-          },
-        ],
+        name: "NaN default",
+        messages: [{ name: "Reading", payload: { format: "json", fields: [level] } }],
       });
-      const retrieved = await client.icds.retrieve(ic.key);
-      expect(retrieved.messages[0].payload).toMatchObject({
+      const stored = await createTestClient().icds.retrieve(ic.key);
+      expect(stored.messages[0].payload).toMatchObject({
         format: "json",
-        fields: [{ enumValues }],
+        fields: [{ default: NaN }],
       });
     });
 

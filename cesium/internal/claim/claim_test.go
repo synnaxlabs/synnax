@@ -309,6 +309,57 @@ var _ = Describe("Claim", func() {
 		})
 	})
 
+	Describe("HeldError", func() {
+		// heldBy matches a HeldError of a region or hold on tr with the given holders.
+		heldBy := func(tr telem.TimeRange, holders ...any) types.GomegaMatcher {
+			return SatisfyAll(
+				MatchError(claim.ErrHeld),
+				WithTransform(func(err error) claim.HeldError {
+					held, _ := errors.AsType[claim.HeldError](err)
+					return held
+				}, SatisfyAll(
+					HaveField("TimeRange", tr),
+					HaveField("Holders", ConsistOf(holders...)),
+				)),
+			)
+		}
+		withHolder := func(cfg claim.Config[*int], holder any) claim.Config[*int] {
+			cfg.Holder = holder
+			return cfg
+		}
+
+		It("Should carry the time range and each holder of a region", func() {
+			MustSucceed(s.Open(withHolder(live(10*telem.SecondTS), "a")))
+			MustSucceed(s.Open(withHolder(live(20*telem.SecondTS), "b")))
+			region := (10 * telem.SecondTS).Range(telem.TimeStampMax)
+			Expect(
+				s.Hold((5 * telem.SecondTS).Range(15 * telem.SecondTS)),
+			).Error().To(heldBy(region, "a", "b"))
+		})
+
+		It("Should carry the holder of a bounded claim that an open reaches", func() {
+			MustSucceed(s.Open(withHolder(bounded(10*telem.SecondTS), "a")))
+			Expect(
+				s.Open(withHolder(bounded(10*telem.SecondTS), "b")),
+			).Error().To(heldBy((10 * telem.SecondTS).SpanRange(1), "a"))
+		})
+
+		It("Should carry the holder of the region that a resize reaches", func() {
+			MustSucceed(s.Open(withHolder(bounded(10*telem.SecondTS), "a")))
+			c := MustSucceed(s.Open(withHolder(bounded(1*telem.SecondTS), "b")))
+			Expect(c.Reach(20 * telem.SecondTS)).
+				To(heldBy((10 * telem.SecondTS).SpanRange(1), "a"))
+		})
+
+		It("Should carry no holder for a hold that a resize reaches", func() {
+			tr := (5 * telem.SecondTS).Range(15 * telem.SecondTS)
+			release := MustSucceed(s.Hold(tr))
+			c := MustSucceed(s.Open(withHolder(bounded(1*telem.SecondTS), "a")))
+			Expect(c.Reach(20 * telem.SecondTS)).To(heldBy(tr))
+			release()
+		})
+	})
+
 	Describe("ResourceAt", func() {
 		It("Should return the resource of a region the range reaches", func() {
 			c := MustSucceed(s.Open(live(10 * telem.SecondTS)))

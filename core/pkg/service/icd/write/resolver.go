@@ -66,14 +66,17 @@ func NewResolver(icds *icd.Service, channels icdv0.Channels) Resolver {
 
 // NewChecker returns the Checker of writes and of tags, the channels that a task takes
 // beyond the bindings of writes. It holds each ICD from icds or else retrieved through
-// snap, the enumerations that their fields link, and the channels of the bindings and
-// the tags. An ICD, an enumeration, or a channel that does not exist is absent.
+// snap, the enumerations that their fields link from enumerations or else retrieved
+// through snap, and the channels of the bindings and the tags. icds and enumerations
+// hold what a write has yet to create. An ICD, an enumeration, or a channel that does
+// not exist is absent.
 func (r Resolver) NewChecker(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	writes []Write,
 	tags []channel.Key,
 	icds map[icd.Key]icd.ICD,
+	enumerations []enumeration.Enumeration,
 ) (Checker, error) {
 	c := Checker{icds: make(map[icd.Key]icd.ICD, len(icds))}
 	maps.Copy(c.icds, icds)
@@ -108,14 +111,22 @@ func (r Resolver) NewChecker(
 		}
 	}
 	held := slices.Collect(maps.Values(c.icds))
-	if c.enumerations, err = r.icds.Enumerations(ctx, snap, held...); err != nil {
+	found, err := r.icds.Enumerations(ctx, snap, held...)
+	if err != nil {
 		return Checker{}, err
 	}
+	c.enumerations = lo.Assign(
+		found,
+		lo.KeyBy(enumerations, func(en enumeration.Enumeration) enumeration.Key {
+			return en.Key
+		}),
+	)
 	return c, nil
 }
 
 // Check builds the encoder of each of writes from its ICD, from icds or else retrieved
-// through snap, and the data types of the channels that the lookup finds. It skips a
+// through snap, and the data types of the channels that the lookup finds. enumerations
+// holds the enumerations that a write has yet to create, as in NewChecker. It skips a
 // write whose ICD does not exist, which the reference check of the write reports. It
 // also skips a write with no bindings of a JSON message with no fields, because only
 // deploying refuses it. It returns the validation error of the first write that does
@@ -125,8 +136,9 @@ func (r Resolver) Check(
 	snap gorp.Snapshot,
 	writes []Write,
 	icds map[icd.Key]icd.ICD,
+	enumerations []enumeration.Enumeration,
 ) error {
-	c, err := r.NewChecker(ctx, snap, writes, nil, icds)
+	c, err := r.NewChecker(ctx, snap, writes, nil, icds, enumerations)
 	if err != nil {
 		return err
 	}

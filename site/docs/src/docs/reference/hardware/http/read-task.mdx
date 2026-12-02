@@ -33,8 +33,11 @@ The task reads each response of an endpoint as a message of an ICD. You choose t
 fields that the task reads and the channel that records each one. The task does not read
 a field with no channel.
 
-- **Strings** -> a numeric field reads a number in a string, such as `"23.5"`. An
-  [enum mapping](#set-a-default-or-an-enum-mapping) maps a text label to a value.
+- **Strings** -> a numeric field reads a number in a string, such as `"23.5"`. A number
+  or boolean field reads a [word](/reference/hardware/icds/reference#words), such as
+  `"OPEN"`, as the value of an entry of its enumeration. An
+  [enum mapping](#set-a-default-or-an-enum-mapping) maps a text label to the value of a
+  string field.
 - **Several messages** -> an endpoint can read more than one message. Each message has a
   match rule under **Responses** that selects the responses it reads.
 - **Multiplexed fields** -> binary fields with no default whose channels share an index
@@ -210,15 +213,20 @@ The options of a field read values that its type alone cannot:
   is also no value, and so is `""` on a channel that is not a string or bytes channel.
   With no default, or a now or random default, the task skips the fields of the response
   on the field's index channel. See [task options](#task-options) for **NaN fill**.
-- **Enum mapping** -> maps a text label in the response, such as `ON`, to a value of the
-  field's type, such as `1`.
+- **Enumeration** -> links a number or boolean field to an enumeration. The task reads
+  each [word](/reference/hardware/icds/reference#words) of the field, such as `ON`, as
+  the value of its entry.
+- **Enum mapping** -> maps a text label in the response, such as `ON`, to the value of a
+  string field, such as `on`.
 
 Number, string, and boolean fields have options.
 
 1. Select the field.
 2. To set a default, turn on **Optional**, then enter the **Default**.
-3. To map a label, click **Add mapping** next to **Enum mapping**, then enter the
-   **Label** and the **Value**.
+3. To link an enumeration to a number or boolean field, select it under **Enumeration**,
+   then enter the word in the response for each entry.
+4. To map a label of a string field, click **Add mapping** next to **Enum mapping**,
+   then enter the **Label** and the **Value**.
 
 A value that is not valid, such as text in a number field, still sends a warning. If a
 request fails, the task records nothing from the endpoint, so an outage does not look

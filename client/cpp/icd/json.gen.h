@@ -631,10 +631,6 @@ inline x::json::json RandomUUIDDefault::to_json() const {
 inline FloatJSONField FloatJSONField::parse(x::json::Parser parser) {
     FloatJSONField result;
     static_cast<JSONBaseField &>(result) = JSONBaseField::parse(parser);
-    result.enum_values = parser.field<std::vector<::x::payload::FloatEntry>>(
-        "enum_values",
-        std::vector<::x::payload::FloatEntry>{}
-    );
     result.states = parser.field<std::optional<States>>("states");
     result.default_ = parser.field<std::optional<::x::payload::Float>>("default");
     result.type = parser.field<std::string>("type");
@@ -645,7 +641,6 @@ inline x::json::json FloatJSONField::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = JSONBaseField::to_json(); parent.is_object())
         j.update(parent);
-    j["enum_values"] = x::json::to_array(this->enum_values);
     if (this->states.has_value()) j["states"] = this->states->to_json();
     if (this->default_.has_value()) j["default"] = *this->default_;
     j["type"] = this->type;
@@ -655,10 +650,6 @@ inline x::json::json FloatJSONField::to_json() const {
 inline IntegerJSONField IntegerJSONField::parse(x::json::Parser parser) {
     IntegerJSONField result;
     static_cast<JSONBaseField &>(result) = JSONBaseField::parse(parser);
-    result.enum_values = parser.field<std::vector<::x::payload::IntegerEntry>>(
-        "enum_values",
-        std::vector<::x::payload::IntegerEntry>{}
-    );
     result.states = parser.field<std::optional<States>>("states");
     result.default_ = parser.field<std::optional<::x::payload::Integer>>("default");
     result.type = parser.field<std::string>("type");
@@ -669,7 +660,6 @@ inline x::json::json IntegerJSONField::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = JSONBaseField::to_json(); parent.is_object())
         j.update(parent);
-    j["enum_values"] = x::json::to_array(this->enum_values);
     if (this->states.has_value()) j["states"] = this->states->to_json();
     if (this->default_.has_value()) j["default"] = *this->default_;
     j["type"] = this->type;
@@ -679,10 +669,6 @@ inline x::json::json IntegerJSONField::to_json() const {
 inline UnsignedJSONField UnsignedJSONField::parse(x::json::Parser parser) {
     UnsignedJSONField result;
     static_cast<JSONBaseField &>(result) = JSONBaseField::parse(parser);
-    result.enum_values = parser.field<std::vector<::x::payload::UnsignedEntry>>(
-        "enum_values",
-        std::vector<::x::payload::UnsignedEntry>{}
-    );
     result.states = parser.field<std::optional<States>>("states");
     result.default_ = parser.field<std::optional<::x::payload::Unsigned>>("default");
     result.type = parser.field<std::string>("type");
@@ -693,7 +679,6 @@ inline x::json::json UnsignedJSONField::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = JSONBaseField::to_json(); parent.is_object())
         j.update(parent);
-    j["enum_values"] = x::json::to_array(this->enum_values);
     if (this->states.has_value()) j["states"] = this->states->to_json();
     if (this->default_.has_value()) j["default"] = *this->default_;
     j["type"] = this->type;
@@ -725,10 +710,6 @@ inline x::json::json StringJSONField::to_json() const {
 inline BooleanJSONField BooleanJSONField::parse(x::json::Parser parser) {
     BooleanJSONField result;
     static_cast<JSONBaseField &>(result) = JSONBaseField::parse(parser);
-    result.enum_values = parser.field<std::vector<::x::payload::BooleanEntry>>(
-        "enum_values",
-        std::vector<::x::payload::BooleanEntry>{}
-    );
     result.states = parser.field<std::optional<States>>("states");
     result.default_ = parser.field<std::optional<bool>>("default");
     result.type = parser.field<std::string>("type");
@@ -739,7 +720,6 @@ inline x::json::json BooleanJSONField::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = JSONBaseField::to_json(); parent.is_object())
         j.update(parent);
-    j["enum_values"] = x::json::to_array(this->enum_values);
     if (this->states.has_value()) j["states"] = this->states->to_json();
     if (this->default_.has_value()) j["default"] = *this->default_;
     j["type"] = this->type;

@@ -58,7 +58,9 @@ const TREE_ITEMS: Tree.Items = {
   ...(FLAGS.typedKafkaClusters ? Kafka.Cluster.TREE_ITEMS : {}),
   ...(FLAGS.typedSiftEnvironments ? Sift.Environment.TREE_ITEMS : {}),
   ...(FLAGS.typedHTTPServers ? HTTP.Server.TREE_ITEMS : {}),
-  ...(FLAGS.typedEtherCATDevices ? EtherCAT.Master.TREE_ITEMS : {}),
+  ...(FLAGS.typedEtherCATDevices
+    ? { ...EtherCAT.Master.TREE_ITEMS, ...EtherCAT.Slave.TREE_ITEMS }
+    : {}),
   ...Group.createTreeItems(GROUP_MEMBERS),
   ...LinePlot.TREE_ITEMS,
   ...Log.TREE_ITEMS,

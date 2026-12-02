@@ -378,9 +378,15 @@ func (w *idxWriter) commitData(
 	return skipped, err
 }
 
-func (w *idxWriter) endDomain(ctx context.Context) error {
-	if _, _, err := w.Commit(ctx, nil); err != nil {
-		return err
+// endDomain commits the group with skip, then ends the domains of its data channels and
+// of its index. It ends nothing when the commit skips a channel, and stops at a channel
+// that skip holds. It returns true when the index keeps its domain for skip.
+func (w *idxWriter) endDomain(
+	ctx context.Context,
+	skip func(ChannelKey) bool,
+) (bool, error) {
+	if _, skipped, err := w.Commit(ctx, skip); err != nil || skipped {
+		return skipped, err
 	}
 	// A data domain that outlives its index domain cannot resolve its samples, so the
 	// index ends last, and only if every data domain ended.
@@ -388,11 +394,11 @@ func (w *idxWriter) endDomain(ctx context.Context) error {
 		if key == w.idx.ch.Key {
 			continue
 		}
-		if err := chW.EndDomain(ctx); err != nil {
-			return err
+		if kept, err := chW.EndDomainUnless(ctx, skip); err != nil || kept {
+			return kept, err
 		}
 	}
-	return w.internal[w.idx.ch.Key].EndDomain(ctx)
+	return w.internal[w.idx.ch.Key].EndDomainUnless(ctx, skip)
 }
 
 func (w *idxWriter) Close() error {
