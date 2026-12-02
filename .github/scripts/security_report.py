@@ -82,7 +82,8 @@ def read_findings(sarif: dict[str, Any]) -> list[Finding]:
     for run in sarif.get("runs") or []:
         for result in run.get("results") or []:
             level = result.get("level", "warning")
-            if level not in COUNTED:
+            # A suppression is a skip comment in the source, such as checkov:skip.
+            if level not in COUNTED or result.get("suppressions"):
                 continue
             location = ""
             if result.get("locations"):
