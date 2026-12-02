@@ -444,7 +444,11 @@ class Client:
     @overload
     def retrieve(
         self,
-        channel: list[Key] | tuple[Key, ...] | list[str] | tuple[str, ...] | None = ...,
+        channel: list[Key]
+        | list[str]
+        | list[Key | str]
+        | tuple[Key | str, ...]
+        | None = ...,
         *,
         key: filter.SetInput[Key] = ...,
         name: filter.StringInput = ...,
@@ -473,7 +477,11 @@ class Client:
     @overload
     def retrieve(
         self,
-        channel: list[Key] | tuple[Key, ...] | list[str] | tuple[str, ...] | None = ...,
+        channel: list[Key]
+        | list[str]
+        | list[Key | str]
+        | tuple[Key | str, ...]
+        | None = ...,
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
         name: list[str] | filter.StringDict | filter.String = ...,

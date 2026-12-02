@@ -199,14 +199,14 @@ class TestRegistry:
             with pytest.raises(KeyError):
                 state[missing]
 
-        for run in (1, 2):
+        async def process_until(want: int) -> None:
             async with processing(fresh_client):
                 await write_until(
-                    fresh_client,
-                    virtual_channel,
-                    1,
-                    lambda run=run: reads >= 2 * run,
+                    fresh_client, virtual_channel, 1, lambda: reads >= want
                 )
+
+        await process_until(2)
+        await process_until(4)
         assert asked == [missing]
 
 

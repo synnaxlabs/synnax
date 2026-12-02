@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import TypeAlias, cast
+from typing import TypeAlias
 
 from synnax import resource
 from synnax.channel.types_gen import (
@@ -18,7 +18,6 @@ from synnax.channel.types_gen import (
     Operation as Operation,
     Payload as Payload,
 )
-from x.lists import normalize
 
 _RESOURCE_TYPE = resource.ID(type="channel")
 
@@ -38,7 +37,5 @@ def lookups(channels: Params) -> list[Lookup]:
     """Returns the lookup of each channel of channels, in order. A payload gives its
     key, and a string stays a string for the Core to read.
     """
-    return [
-        c.key if isinstance(c, Payload) else cast(Lookup, c)
-        for c in normalize(channels)
-    ]
+    items = [channels] if isinstance(channels, (int, str, Payload)) else channels
+    return [c.key if isinstance(c, Payload) else c for c in items]

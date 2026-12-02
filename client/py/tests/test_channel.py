@@ -1178,7 +1178,8 @@ class TestChannelGroup:
         top = client.channels.create(
             name=channel_name(), data_type=sy.DataType.FLOAT32, virtual=True
         )
-        got = client.channels.retrieve([path, top.key, ch.name, channel_name()])
+        refs: list[sy.channel.Lookup] = [path, top.key, ch.name, channel_name()]
+        got = client.channels.retrieve(refs)
         assert sorted(c.key for c in got) == sorted([ch.key, top.key])
 
     def test_read_digits_in_a_list_as_a_key(self, client: sy.Synnax) -> None:

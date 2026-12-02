@@ -7,11 +7,11 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from typing import cast
-
 import pytest
 
 import synnax as sy
+from freighter.mock import MockUnaryClient
+from synnax.channel.types_gen import RetrieveResponse
 from synnax.state import Latest, State
 
 PRESSURE = sy.channel.Payload(key=12, name="pressure", data_type=sy.DataType.FLOAT32)
@@ -84,21 +84,18 @@ class TestState:
         handlers read it, while states share their misses.
         """
 
-        class Missing:
-            calls = 0
-
-            def look_up(self, _: str) -> list[sy.channel.Payload]:
-                self.calls += 1
-                raise sy.NotFoundError("missing does not exist")
-
-        retriever = Missing()
+        client = MockUnaryClient(
+            responses=[RetrieveResponse(channels=[])],
+            response_errors=[sy.NotFoundError("missing does not exist")],
+        )
+        retriever = sy.channel.Retriever(client=client)
         missing: set[str] = set()
         for _ in range(2):
-            state = State({}, cast(sy.channel.Retriever, retriever), missing)
+            state = State({}, retriever, missing)
             for _ in range(2):
                 with pytest.raises(KeyError):
                     state["missing"]
-        assert retriever.calls == 1
+        assert len(client.requests) == 1
 
     def test_update_by_name(self) -> None:
         """Should store a frame entry keyed by name under the channel's key."""
