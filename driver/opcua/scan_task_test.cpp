@@ -1331,6 +1331,61 @@ TEST_F(TestScanTask, testHealthCheckResolvesParkedBindings) {
     EXPECT_EQ(std::get<srv::ReadUnresolved>(stored.unresolved[0]).node, "ns=9;s=Gone");
 }
 
+/// @brief it should keep a parked binding parked, with the error of the Core, when the
+/// Core refuses its resolve.
+TEST_F(TestScanTask, testHealthCheckKeepsRefusedResolveParked) {
+    Scanner scanner(ctx, task, conn_pool, store, reader);
+    const auto index = ASSERT_NIL_P(
+        client->channels
+            .create(make_unique_channel_name("index"), x::telem::TIMESTAMP_T, 0, true)
+    );
+    const auto read_ch = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("read"),
+        x::telem::FLOAT64_T,
+        index.key,
+        false
+    ));
+    const auto parked_ch = ASSERT_NIL_P(client->channels.create(
+        make_unique_channel_name("parked"),
+        x::telem::FLOAT64_T,
+        index.key,
+        false
+    ));
+    srv::Server server{
+        .rack = rack.key,
+        .name = "Duplicate Server",
+        .connection = {.endpoint = "opc.tcp://localhost:4840"},
+    };
+    srv::Read read;
+    read.key = std::to_string(read_ch.key);
+    read.node = "nsu=urn:open62541.server.application;s=TestDouble";
+    read.index = index.key;
+    read.channel = read_ch.key;
+    server.reads = {read};
+    srv::ReadUnresolved parked;
+    parked.key = std::to_string(parked_ch.key);
+    parked.node = "ns=1;s=TestDouble";
+    parked.index = index.key;
+    parked.channel = parked_ch.key;
+    server.unresolved = {parked};
+    ASSERT_NIL(client->opcua.servers.create(server));
+
+    const auto status = scan(scanner, server);
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(status.message, "Failed to resolve node IDs");
+    EXPECT_TRUE(
+        status.description.starts_with("Node ns=1;s=TestDouble stays unresolved: ")
+    );
+    const auto stored = ASSERT_NIL_P(client->opcua.servers.retrieve(server.key));
+    ASSERT_EQ(stored.reads.size(), 1);
+    EXPECT_EQ(stored.reads[0].channel, read_ch.key);
+    ASSERT_EQ(stored.unresolved.size(), 1);
+    EXPECT_EQ(
+        std::get<srv::ReadUnresolved>(stored.unresolved[0]).node,
+        "ns=1;s=TestDouble"
+    );
+}
+
 /// @brief browses the node at path in the server at endpoint, and returns the status.
 synnax::task::Status browse_node(
     const std::shared_ptr<task::MockContext> &ctx,
