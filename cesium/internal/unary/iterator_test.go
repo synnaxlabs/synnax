@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"math"
 	"runtime"
+	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -2331,7 +2332,9 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 								iKey     = GenerateChannelKey()
 								dbKey    = GenerateChannelKey()
 								indexDB2 = MustOpen(unary.Open(ctx, unary.Config{
-									FS:        MustSucceed(fs.Sub("index")),
+									FS: MustSucceed(
+										fs.Sub(strconv.Itoa(int(iKey))),
+									),
 									MetaCodec: json.Codec,
 									Channel: channel.Channel{
 										Key:      iKey,
@@ -2343,7 +2346,9 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									FileSize:        40 * telem.Byte,
 								}))
 								dataDB2 = MustSucceed(unary.Open(ctx, unary.Config{
-									FS:        MustSucceed(fs.Sub("data")),
+									FS: MustSucceed(
+										fs.Sub(strconv.Itoa(int(dbKey))),
+									),
 									MetaCodec: json.Codec,
 									Channel: channel.Channel{
 										Key:      dbKey,
