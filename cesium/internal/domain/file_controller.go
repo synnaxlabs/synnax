@@ -91,10 +91,10 @@ func openFileController(cfg Config) (*fileController, error) {
 	return fc, nil
 }
 
-// openCounter opens the file key counter in f. A crash can leave the counter short,
-// zero, or behind the data files, since its writes are not synced. A counter shorter
-// than a value counts as none, and the counter starts at no less than the highest key
-// of a data file in fsys, so no key is used twice.
+// openCounter opens the file key counter in f. Its writes are not synced, so a crash
+// can leave it short, zero, or behind the data files. A counter shorter than 4 bytes
+// counts as none, and the counter starts at no less than the highest key of a data
+// file in fsys, so no key is used twice.
 func openCounter(fsys fs.FS, f fs.File) (*xio.Int32Counter, error) {
 	counter, err := xio.NewInt32Counter(f)
 	if errors.Is(err, io.ErrUnexpectedEOF) {
@@ -130,6 +130,7 @@ func highestFileKey(fsys fs.FS) (uint16, error) {
 		if !ok {
 			continue
 		}
+		// The counter and index files have no key.
 		if key, err := strconv.ParseUint(stem, 10, 16); err == nil {
 			highest = max(highest, uint16(key))
 		}
