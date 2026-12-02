@@ -195,6 +195,8 @@ func (n NumberZ) dumpFast(data any) (any, bool) {
 		// Reflection converts these.
 	case EnumT, StringT, BoolT, ObjectT, UUIDT, ArrayT, MapT, UnionT,
 		DiscriminatedUnionT:
+		fallthrough
+	default:
 		panic(fmt.Sprintf("zyn: number schema has data type %s", n.dataType))
 	}
 	return nil, false

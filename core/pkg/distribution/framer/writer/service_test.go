@@ -105,6 +105,26 @@ var _ = Describe("Service", func() {
 				Expect(l.Close()).To(Succeed())
 			},
 		)
+
+		It(
+			"Should name the nanosecond at the time of a refused persist only open "+
+				"with no start",
+			func(ctx SpecContext) {
+				l := open(ctx, live, 10*telem.SecondTS, cesium.WriterModePersistStream)
+				Expect(db.OpenWriter(ctx, storageConfig{
+					ControlSubject: backfill,
+					Channels:       keys,
+					Mode:           cesium.WriterModePersistOnly,
+				})).Error().To(SatisfyAll(
+					MatchError(control.ErrUnauthorized),
+					MatchError(ContainSubstring(
+						"(1ns) because writer "+live.String()+" holds it",
+					)),
+					ofChannel(idx),
+				))
+				Expect(l.Close()).To(Succeed())
+			},
+		)
 	})
 
 	Describe("NameHolder", func() {

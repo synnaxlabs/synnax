@@ -70,12 +70,13 @@ var _ = Describe("Check: refusals name their time range as core/v0.62.0", func()
 		"naming 1ns at the start of the open and the writer", func(ctx SpecContext) {
 		open(ctx, config("l", 10*telem.SecondTS, writer.ModePersistStream))
 		cfg := config("p", 15*telem.SecondTS, writer.ModePersistOnly)
-		_, err := svc.Open(context.WithoutCancel(ctx), cfg)
-		Expect(err).To(MatchError(control.ErrUnauthorized))
-		Expect(err).To(MatchError(ContainSubstring(fmt.Sprintf(
-			"cannot access time range %v because writer [l]<l> holds it",
-			cfg.Start.SpanRange(telem.Nanosecond),
-		))))
+		Expect(svc.Open(context.WithoutCancel(ctx), cfg)).Error().To(SatisfyAll(
+			MatchError(control.ErrUnauthorized),
+			MatchError(ContainSubstring(fmt.Sprintf(
+				"cannot access time range %v because writer [l]<l> holds it",
+				cfg.Start.SpanRange(telem.Nanosecond),
+			))),
+		))
 	})
 
 	It("Should refuse a persist only commit that reaches the time range of a live "+
@@ -90,15 +91,16 @@ var _ = Describe("Check: refusals name their time range as core/v0.62.0", func()
 		open(ctx, config("l", 20*telem.SecondTS, writer.ModePersistStream))
 		Expect(p.Write(frame.NewUnary(idx, telem.NewSeriesSecondsTSV(10, 21)))).
 			To(BeTrue())
-		_, _, err := p.Commit()
-		Expect(err).To(MatchError(validate.ErrValidation))
 		reached := telem.TimeRange{
 			Start: 20 * telem.SecondTS,
 			End:   21*telem.SecondTS + 1,
 		}
-		Expect(err).To(MatchError(ContainSubstring(fmt.Sprintf(
-			"cannot write to time range %v because writer [l]<l> holds it",
-			reached,
-		))))
+		Expect(p.Commit()).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(fmt.Sprintf(
+				"cannot write to time range %v because writer [l]<l> holds it",
+				reached,
+			))),
+		))
 	})
 })

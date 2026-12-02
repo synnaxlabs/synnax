@@ -174,9 +174,6 @@ func (cs *controls) openGates(
 	for _, ch := range channels {
 		byKey[channel.Key(ch.Key)] = ch
 	}
-	if cfg.Start.IsZero() {
-		cfg.Start = telem.Now()
-	}
 	persistOnly := cfg.Mode == ModePersistOnly
 	for i, key := range cfg.Keys {
 		ch, ok := byKey[key]
