@@ -47,13 +47,13 @@ constexpr std::uint8_t CALL_TYPE = 1;
 /// calls of the segments before it.
 constexpr std::uint16_t COMPACTED_FLAG = 0x0001;
 
-const x::errors::Error BASE_ERROR = x::errors::Error("outbox", "");
+inline const x::errors::Error BASE_ERROR = x::errors::Error("outbox", "");
 /// @brief the outbox has no room for a call.
-const x::errors::Error FULL = BASE_ERROR.sub("full");
+inline const x::errors::Error FULL = BASE_ERROR.sub("full");
 /// @brief a call in a segment file passes its checksum but does not decode.
-const x::errors::Error CORRUPT = BASE_ERROR.sub("corrupt");
+inline const x::errors::Error CORRUPT = BASE_ERROR.sub("corrupt");
 /// @brief a segment file has a call kind this Driver cannot send.
-const x::errors::Error UNKNOWN_VERSION = BASE_ERROR.sub("unknown_version");
+inline const x::errors::Error UNKNOWN_VERSION = BASE_ERROR.sub("unknown_version");
 
 /// @brief the configuration of an outbox.
 struct Config {
