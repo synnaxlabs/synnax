@@ -80,7 +80,8 @@ public:
 
     /// @brief creates an API key for the subject, or for the caller when the subject
     /// is empty. The key never expires when expires is TIME_STAMP_MAX, the default.
-    /// Returns a validation error when the name is empty.
+    /// Returns a validation error when the name is empty or expires is not in the
+    /// future.
     [[nodiscard]] std::pair<New, x::errors::Error> create(
         const std::string &name,
         const resource::ID &subject = {},
