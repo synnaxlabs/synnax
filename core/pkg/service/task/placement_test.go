@@ -61,7 +61,6 @@ var _ = Describe("Placement", func() {
 		lj := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:     db,
 			Status: stat,
-			Device: devices,
 		}))
 		niSvc = MustOpen(ni.OpenService(ctx, ni.ServiceConfig{DB: db, Status: stat}))
 		svc = MustOpen(task.OpenService(ctx, task.ServiceConfig{

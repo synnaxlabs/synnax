@@ -674,7 +674,6 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 		ljSvc := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:     db,
 			Status: statusSvc,
-			Device: deviceSvc,
 		}))
 		// LabJack configs key each device by its typed key, so the LabJack fixtures
 		// need the LabJack devices that the device cutover makes.
