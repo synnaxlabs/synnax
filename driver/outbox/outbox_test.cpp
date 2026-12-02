@@ -185,6 +185,37 @@ TEST_F(OutboxTest, SendsCallsInOrder) {
     ASSERT_EQ(keys, (std::vector<std::string>{"key", "key"}));
 }
 
+/// @brief it should give the error of on_resolved to the done callback of a set the
+/// Core took.
+TEST_F(OutboxTest, GivesResolveErrorToDone) {
+    const auto save_err = x::errors::Error(BASE_ERROR, "disk full");
+    Config cfg{
+        .dir = this->dir,
+        .statuses = synnax::status::Client(
+            nullptr,
+            nullptr,
+            nullptr,
+            transport_of({x::errors::NIL})
+        ),
+        .on_resolved = [save_err](const std::string &, const std::string &) {
+            return save_err;
+        },
+    };
+    const auto outbox = ASSERT_NIL_P(Outbox::open(cfg));
+    std::mutex mu;
+    x::errors::Error got;
+    ASSERT_NIL(outbox->set_status(
+        set_of("first"),
+        [&](const synnax::status::SetByKeyOrNameResult &, const x::errors::Error &err) {
+            std::lock_guard lock(mu);
+            got = err;
+        }
+    ));
+    ASSERT_EVENTUALLY_EQ(outbox->size(), 0);
+    std::lock_guard lock(mu);
+    ASSERT_OCCURRED_AS(got, BASE_ERROR);
+}
+
 /// @brief it should send the calls it held on disk after a reopen.
 TEST_F(OutboxTest, SendsCallsAfterReopen) {
     {

@@ -190,7 +190,7 @@ protected:
         // The outbox records each resolved key, as the rack makes it do.
         cfg.on_resolved =
             [this](const std::string &key_or_name, const std::string &key) {
-                ASSERT_NIL(this->keys->set(key_or_name, key));
+                return this->keys->set(key_or_name, key);
             };
         return ASSERT_NIL_P(::driver::outbox::Outbox::open(cfg));
     }
