@@ -31,11 +31,27 @@ inputs:
 runs:
   using: composite
   steps:
+    # pnpm/setup installs the runtime with no time limit, and a download from nodejs.org
+    # can trickle for the whole job. A manifest with no runtime makes it install only
+    # pnpm, and the step after it installs the runtime with a timeout.
+    - name: Write a manifest with no runtime
+      id: manifest
+      shell: bash
+      env:
+        NODE: ${{ inputs.node }}
+      run: |
+        dir="$RUNNER_TEMP/setup-pnpm"
+        mkdir -p "$dir"
+        jq '{devEngines: {packageManager: .devEngines.packageManager}}' package.json \
+          > "$dir/package.json"
+        echo "path=$dir/package.json" >> "$GITHUB_OUTPUT"
+        echo "node=${NODE:-$(jq -r .devEngines.runtime.version package.json)}" \
+          >> "$GITHUB_OUTPUT"
+
     # pnpm/setup saves a new store under a unique key from every job, about 8 GB per
     # CI run, which evicts every other cache in the repository within minutes.
-    # pnpm resolves Node.js on every run, with no retry on its requests to nodejs.org
-    # and unofficial-builds.nodejs.org. A dropped connection fails the step at once.
-    - name: Set up pnpm and Node.js
+    # A dropped connection fails pnpm's download at once, with no retry.
+    - name: Set up pnpm
       id: setup
       continue-on-error: true
       uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
@@ -45,16 +61,45 @@ runs:
         cache-dependency-path: pnpm-lock.yaml
         dest: ${{ inputs.dest }}
         install: false
-        runtime: ${{ inputs.node && format('node@{0}', inputs.node) || '' }}
+        node-version-file: false
+        package-json-file: ${{ steps.manifest.outputs.path }}
 
-    - name: Retry setting up pnpm and Node.js
+    - name: Retry setting up pnpm
       if: steps.setup.outcome == 'failure'
       uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
       with:
         cache-dependency-path: pnpm-lock.yaml
         dest: ${{ inputs.dest }}
         install: false
-        runtime: ${{ inputs.node && format('node@{0}', inputs.node) || '' }}
+        node-version-file: false
+        package-json-file: ${{ steps.manifest.outputs.path }}
+
+    - name: Install Node.js
+      shell: bash
+      env:
+        NODE: ${{ steps.manifest.outputs.node }}
+        ATTEMPTS: 3
+        TIMEOUT_SECONDS: 120
+      run: |
+        for attempt in $(seq "$ATTEMPTS"); do
+          pnpm runtime set node "$NODE" -g &
+          pid=$!
+          (sleep "$TIMEOUT_SECONDS" && kill "$pid") > /dev/null 2>&1 &
+          watchdog=$!
+          if wait "$pid"; then
+            kill "$watchdog" 2> /dev/null || true
+            # Later steps run this version, not one a project pins.
+            if [ -z "${PNPM_CONFIG_GLOBAL_SHIMS:-}${pnpm_config_global_shims:-}" ]; then
+              echo 'PNPM_CONFIG_GLOBAL_SHIMS={"node":false}' >> "$GITHUB_ENV"
+            fi
+            exit 0
+          fi
+          kill "$watchdog" 2> /dev/null || true
+          echo "::warning::Attempt $attempt of $ATTEMPTS to install Node.js failed."
+          [ "$attempt" -lt "$ATTEMPTS" ] && sleep 10
+        done
+        echo "::error::Failed to install Node.js $NODE in $ATTEMPTS attempts."
+        exit 1
 
     - name: Key the pnpm store
       id: key
@@ -87,7 +132,7 @@ runs:
         key: ${{ steps.key.outputs.key }}
         restore-keys: ${{ steps.key.outputs.prefix }}
 
-    # pnpm/setup already installed the runtime.
+    # Install Node.js already installed the runtime.
     - name: Install dependencies
       if: inputs.install == 'true'
       shell: bash
