@@ -359,7 +359,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								w.WriteUnless(telem.NewSeriesSecondsTSV(10, 11), nil),
 							)
 							MustSucceed(w.Commit(ctx))
-							Expect(w.EndDomain(ctx)).To(Succeed())
+							Expect(w.EndDomainUnless(ctx, nil)).To(BeFalse())
 							w.SetDomainStart(20 * telem.SecondTS)
 							second, _ := MustSucceed2(
 								w.WriteUnless(telem.NewSeriesSecondsTSV(20, 21), nil),
@@ -388,7 +388,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 								w.WriteUnless(telem.NewSeriesSecondsTSV(10, 11), nil),
 							)
 							MustSucceed(w.Commit(ctx))
-							Expect(w.EndDomain(ctx)).To(Succeed())
+							Expect(w.EndDomainUnless(ctx, nil)).To(BeFalse())
 							Expect(db.OpenWriter(
 								ctx,
 								boundedConfig(15*telem.SecondTS),
@@ -435,7 +435,7 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						"Should do nothing when the domain holds no data",
 						func(ctx SpecContext) {
 							w := open(ctx)
-							Expect(w.EndDomain(ctx)).To(Succeed())
+							Expect(w.EndDomainUnless(ctx, nil)).To(BeFalse())
 							Expect(db.WriteCursor(10 * telem.SecondTS)).
 								To(Equal(telem.NewAlignment(telem.LeadingDomain+1, 0)))
 							MustSucceed2(
@@ -445,10 +445,33 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(w.Close()).To(Succeed())
 						},
 					)
+					It(
+						"Should keep the domain when skip holds the channel",
+						func(ctx SpecContext) {
+							w := open(ctx)
+							MustSucceed2(
+								w.WriteUnless(telem.NewSeriesSecondsTSV(10, 11), nil),
+							)
+							MustSucceed(w.Commit(ctx))
+							skip := func(channel.Key) bool { return true }
+							Expect(w.EndDomainUnless(ctx, skip)).To(BeTrue())
+							MustSucceed2(
+								w.WriteUnless(telem.NewSeriesSecondsTSV(12), nil),
+							)
+							MustSucceed(w.Commit(ctx))
+							Expect(w.Close()).To(Succeed())
+							f := MustSucceed(ReadUnary(ctx, db, telem.TimeRangeMax))
+							Expect(f.Count()).To(Equal(1))
+							Expect(f.SeriesAt(0)).To(
+								MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12)),
+							)
+						},
+					)
 					It("Should fail on a closed writer", func(ctx SpecContext) {
 						w := open(ctx)
 						Expect(w.Close()).To(Succeed())
-						Expect(w.EndDomain(ctx)).To(MatchError(unary.ErrWriterClosed))
+						Expect(w.EndDomainUnless(ctx, nil)).Error().
+							To(MatchError(unary.ErrWriterClosed))
 					})
 				})
 

@@ -20,6 +20,7 @@ import (
 	"github.com/onsi/gomega/types"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -49,7 +50,10 @@ func channelKeyToPath(key cesium.ChannelKey) string { return strconv.Itoa(int(ke
 // part tr of its time range that another writer holds.
 func matchHeld(key cesium.ChannelKey, tr telem.TimeRange) types.GomegaMatcher {
 	return SatisfyAll(
-		MatchError(cesium.ErrHeld),
+		MatchError(func(err error) bool {
+			_, ok := errors.AsType[cesium.HeldError](err)
+			return ok
+		}, "a held refusal"),
 		MatchError(ContainSubstring(fmt.Sprintf(
 			"channel <%d>: time range %v: held by another writer",
 			key,

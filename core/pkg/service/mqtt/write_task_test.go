@@ -215,20 +215,17 @@ var _ = Describe("Write task", func() {
 			},
 		)
 
-		It("Should publish the label of an enum value, and a value outside it as is",
+		It("Should publish the word of the entry that has the commanded value",
 			func(ctx SpecContext) {
 				ch := createVirtual(ctx, telem.Uint8T)
+				st := createStates(ctx, word{"closed", 0}, word{"open", 1})
 				start(ctx, writeConfig(dev, fieldTarget(
 					ctx, "plant/valve3/set", ch,
-					jsonField("state", "/state", icd.UnsignedJSONField{
-						EnumValues: []payload.UnsignedEntry{
-							{Label: "closed", Value: 0}, {Label: "open", Value: 1},
-						},
-					}),
+					jsonField("state", "/state", icd.UnsignedJSONField{States: &st}),
 				)))
-				command(ctx, ch, telem.NewSeriesV[uint8](1, 5), func(g Gomega) {
+				command(ctx, ch, telem.NewSeriesV[uint8](1, 0), func(g Gomega) {
 					g.Expect(payloads("plant/valve3/set")).
-						To(ContainElements(`{"state":"open"}`, `{"state":5}`))
+						To(ContainElements(`{"state":"open"}`, `{"state":"closed"}`))
 				})
 			},
 		)

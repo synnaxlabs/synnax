@@ -165,66 +165,6 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, channel.Key]{
-			Name:     "inline.endpoints.fields.channel",
-			Table:    "channel",
-			OnDelete: gorp.Restrict,
-			Kind:     gorp.Use,
-			Tag:      2, // direction write
-			Targets: func(e *ReadConfig) []channel.Key {
-				var targets []channel.Key
-				if e.Inline != nil {
-					for _, v1 := range e.Inline.Endpoints {
-						for _, v2 := range v1.Fields {
-							if v2.Channel != 0 {
-								targets = append(targets, v2.Channel)
-							}
-						}
-					}
-				}
-				return targets
-			},
-			Locate: func(e *ReadConfig, t channel.Key) []string {
-				if e.Inline != nil {
-					for i7, v8 := range e.Inline.Endpoints {
-						for i9, v10 := range v8.Fields {
-							if v10.Channel == t {
-								return []string{"inline", "endpoints", strconv.Itoa(i7), "fields", strconv.Itoa(i9), "channel"}
-							}
-						}
-					}
-				}
-				return nil
-			},
-			Detach: func(e *ReadConfig, t channel.Key) {
-				if e.Inline != nil {
-					for i3 := range e.Inline.Endpoints {
-						for i4 := range e.Inline.Endpoints[i3].Fields {
-							if e.Inline.Endpoints[i3].Fields[i4].Channel == t {
-								e.Inline.Endpoints[i3].Fields[i4].Channel = 0
-							}
-						}
-					}
-				}
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *ReadConfig,
-				to map[channel.Key]channel.Key,
-			) error {
-				if e.Inline != nil {
-					for i5 := range e.Inline.Endpoints {
-						for i6 := range e.Inline.Endpoints[i5].Fields {
-							if t, ok := to[e.Inline.Endpoints[i5].Fields[i6].Channel]; ok {
-								e.Inline.Endpoints[i5].Fields[i6].Channel = t
-							}
-						}
-					}
-				}
-				return nil
-			},
-		}),
 	}
 }
 
@@ -379,58 +319,6 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 								}
 								e.Endpoints[i7].Message.Bindings[i8].Variant = v9
 							}
-						}
-					}
-				}
-				return nil
-			},
-		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, channel.Key]{
-			Name:     "inline.endpoints.channel.channel",
-			Table:    "channel",
-			OnDelete: gorp.Restrict,
-			Kind:     gorp.Use,
-			Tag:      1, // direction read
-			Targets: func(e *WriteConfig) []channel.Key {
-				var targets []channel.Key
-				if e.Inline != nil {
-					for _, v1 := range e.Inline.Endpoints {
-						if v1.Channel.Channel != 0 {
-							targets = append(targets, v1.Channel.Channel)
-						}
-					}
-				}
-				return targets
-			},
-			Locate: func(e *WriteConfig, t channel.Key) []string {
-				if e.Inline != nil {
-					for i4, v5 := range e.Inline.Endpoints {
-						if v5.Channel.Channel == t {
-							return []string{"inline", "endpoints", strconv.Itoa(i4), "channel", "channel"}
-						}
-					}
-				}
-				return nil
-			},
-			Detach: func(e *WriteConfig, t channel.Key) {
-				if e.Inline != nil {
-					for i2 := range e.Inline.Endpoints {
-						if e.Inline.Endpoints[i2].Channel.Channel == t {
-							e.Inline.Endpoints[i2].Channel.Channel = 0
-						}
-					}
-				}
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *WriteConfig,
-				to map[channel.Key]channel.Key,
-			) error {
-				if e.Inline != nil {
-					for i3 := range e.Inline.Endpoints {
-						if t, ok := to[e.Inline.Endpoints[i3].Channel.Channel]; ok {
-							e.Inline.Endpoints[i3].Channel.Channel = t
 						}
 					}
 				}

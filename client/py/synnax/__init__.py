@@ -45,11 +45,13 @@ __lazy_modules__ = [
 ]
 
 from synnax import (
+    bus,
     color,
     enumeration,
     ethercat,
     group,
     http,
+    impact,
     kafka,
     label,
     labjack,
@@ -264,6 +266,7 @@ __all__ = [
     "Writer",
     "WriterClosed",
     "WriterMode",
+    "bus",
     "color",
     "convert_time_units",
     "elapsed_seconds",
@@ -271,6 +274,7 @@ __all__ = [
     "ethercat",
     "group",
     "http",
+    "impact",
     "kafka",
     "label",
     "labjack",

@@ -191,3 +191,37 @@ var _ = Describe("NameErrors", func() {
 		Expect(svc.NameErrors(ctx, nil, nil)).To(Succeed())
 	})
 })
+
+var _ = Describe("HasError", func() {
+	DescribeTable(
+		"Should report whether an error holds a channel error",
+		func(err error, expected bool) {
+			Expect(channel.HasError(err)).To(Equal(expected))
+		},
+		Entry(
+			"a Cesium channel error",
+			cesium.ChannelError{Key: 1, Err: errors.New("bad")},
+			true,
+		),
+		Entry(
+			"a distribution channel error",
+			distchannel.Error{Key: 1, Err: errors.New("bad")},
+			true,
+		),
+		Entry(
+			"a wrapped channel error",
+			errors.Wrap(distchannel.Error{Key: 1, Err: errors.New("bad")}, "write"),
+			true,
+		),
+		Entry(
+			"a join that holds a channel error",
+			errors.Join(
+				errors.New("other"),
+				cesium.ChannelError{Key: 1, Err: errors.New("bad")},
+			),
+			true,
+		),
+		Entry("an error with no channel error", errors.New("no channel here"), false),
+		Entry("nil", nil, false),
+	)
+})

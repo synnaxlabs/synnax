@@ -80,7 +80,8 @@ var _ = Describe("Check: the errors of a writer", func() {
 			return w.Sync()
 		}),
 		Entry("EndDomain", func(ctx context.Context, w *cesium.Writer) error {
-			return w.EndDomain(ctx, indexKey)
+			_, err := w.EndDomain(ctx, nil, indexKey)
+			return err
 		}),
 		Entry("Close", func(_ context.Context, w *cesium.Writer) error {
 			return w.Close()

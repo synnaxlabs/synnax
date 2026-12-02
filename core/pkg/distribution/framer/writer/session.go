@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
 	"github.com/synnaxlabs/x/confluence"
-	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -59,12 +58,10 @@ type session struct {
 	relayStopped <-chan struct{}
 	mode         Mode
 	group        uint32
-	// subject and timeRange are the control subject and the time range of the session,
-	// which name the holder in a refused write or commit.
-	subject   control.Subject
+	// timeRange is the time range of the session, which a refused write or commit
+	// names.
 	timeRange telem.TimeRange
-	// err is the first error that the session raised itself or named. The Cesium writer
-	// keeps its own first error and returns it from every later call.
+	// err is the first error of a command.
 	err     error
 	errSent bool
 	// writeRefused is true when a write was refused for no control since the last
@@ -96,7 +93,6 @@ func (s *Service) newSession(
 		lastSync:        s.cfg.Clock.Now(),
 		mode:            cfg.Mode,
 		group:           cfg.ControlSubject.Group,
-		subject:         cfg.ControlSubject,
 		timeRange:       cfg.Start.Range(telem.TimeStampMax),
 		synchronous:     *cfg.Sync,
 	}
@@ -124,6 +120,9 @@ func (s *session) run(ctx context.Context) error {
 				return nil
 			}
 			end, authorized, err := s.exec(ctx, req)
+			if s.err == nil {
+				s.err = err
+			}
 			if err = s.respond(ctx, req, end, authorized, err); err != nil {
 				return err
 			}
@@ -167,31 +166,27 @@ func (s *session) exec(
 	case CommandSetAuthority:
 		var transfers []transfer
 		if transfers, err = s.gates.setAuthority(req.Config); err != nil {
-			s.err = err
 			return 0, false, err
 		}
 		s.controls.notify(transfers)
+		return 0, true, nil
 	case CommandEndDomain:
-		err = s.endDomain(ctx, req.Config.Keys)
-		if err == nil || errors.Is(err, control.ErrUnauthorized) {
-			if syncErr := s.maybeSync(); syncErr != nil {
-				err = syncErr
-			}
+		if authorized, err = s.endDomain(ctx, req.Config.Keys); err != nil {
+			return 0, false, err
 		}
+		if err = s.maybeSync(); err != nil {
+			return 0, false, err
+		}
+		return 0, authorized, nil
 	case CommandOpen:
 		fallthrough
 	default:
-		s.err = errors.Wrapf(
+		return 0, false, errors.Wrapf(
 			validate.ErrValidation,
 			"invalid writer command %v",
 			req.Command,
 		)
-		return 0, false, s.err
 	}
-	if errors.Is(err, control.ErrUnauthorized) {
-		return 0, false, nil
-	}
-	return 0, err == nil, err
 }
 
 // write writes fr except the channels the session does not control, and relays the
@@ -235,29 +230,26 @@ func (s *session) commit(ctx context.Context) (telem.TimeStamp, bool, error) {
 }
 
 // endDomain commits and ends the domains of the indexes the session may end, and
-// commits the channels it controls of the others. It returns an error that wraps
-// control.ErrUnauthorized for an index it may not end.
-func (s *session) endDomain(ctx context.Context, indexes channel.Keys) error {
-	ended, skip, refusal := s.gates.endDomain(indexes)
-	if skip != nil {
-		if _, _, err := s.w.Commit(ctx, skip.Contains); err != nil {
-			return s.fail(err)
+// commits the channels it controls in the groups of the others. It returns false when
+// it refuses an index, or when an index keeps its domain because the session lacks
+// control of a channel of its group.
+func (s *session) endDomain(ctx context.Context, indexes channel.Keys) (bool, error) {
+	ended, refused := s.gates.endDomain(indexes)
+	if len(refused) > 0 {
+		if _, _, err := s.w.Commit(ctx, s.lacks, refused...); err != nil {
+			return false, s.fail(err)
 		}
 	}
-	if err := s.w.EndDomain(ctx, ended...); err != nil {
-		return s.fail(err)
+	kept, err := s.w.EndDomain(ctx, s.lacks, ended...)
+	if err != nil {
+		return false, s.fail(err)
 	}
-	return refusal
+	return len(refused) == 0 && !kept, nil
 }
 
-// fail names the holder in a refusal of err for a time range that another writer holds,
-// and makes the named refusal the error of the session.
+// fail names the holder in a refusal of err for a time range that another writer holds.
 func (s *session) fail(err error) error {
-	named, ok := s.controls.nameHolder(err, s.timeRange, s.subject)
-	if ok && s.err == nil {
-		s.err = named
-	}
-	return named
+	return s.controls.nameHolder(err, s.timeRange)
 }
 
 // maybeSync syncs the Cesium writer on every commit when the session does not auto

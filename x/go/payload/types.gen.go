@@ -65,20 +65,8 @@ const (
 	TimeFormatUnixNs TimeFormat = versions.TimeFormatUnixNs
 )
 
-// FloatEntry maps a payload label to a float channel value.
-type FloatEntry = versions.FloatEntry
-
-// IntegerEntry maps a payload label to a signed integer channel value.
-type IntegerEntry = versions.IntegerEntry
-
-// UnsignedEntry maps a payload label to an unsigned integer channel value.
-type UnsignedEntry = versions.UnsignedEntry
-
 // StringEntry maps a payload label to a string channel value.
 type StringEntry = versions.StringEntry
-
-// BooleanEntry maps a payload label to a boolean channel value.
-type BooleanEntry = versions.BooleanEntry
 
 // EnumEntry maps a string label in a payload to a numeric channel value for enum-style
 // parsing (e.g. "ON" -> 1, "OFF" -> 0).

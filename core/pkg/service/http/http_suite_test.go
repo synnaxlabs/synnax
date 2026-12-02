@@ -32,12 +32,13 @@ import (
 )
 
 var (
-	node       testutil.Node
-	db         *gorp.DB
-	statusSvc  *status.Service
-	channelSvc *channel.Service
-	icdSvc     *icd.Service
-	secretSvc  *secret.Service
+	node           testutil.Node
+	db             *gorp.DB
+	statusSvc      *status.Service
+	channelSvc     *channel.Service
+	icdSvc         *icd.Service
+	enumerationSvc *enumeration.Service
+	secretSvc      *secret.Service
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
@@ -54,13 +55,14 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
 	}))
+	enumerationSvc = MustOpen(enumeration.OpenService(
+		ctx,
+		enumeration.ServiceConfig{DB: db},
+	))
 	icdSvc = MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
-		DB:   db,
-		ImEx: imex.NewService(),
-		Enumeration: MustOpen(enumeration.OpenService(
-			ctx,
-			enumeration.ServiceConfig{DB: db},
-		)),
+		DB:          db,
+		ImEx:        imex.NewService(),
+		Enumeration: enumerationSvc,
 	}))
 	secretSvc = secrettestutil.OpenService(ctx, db)
 })

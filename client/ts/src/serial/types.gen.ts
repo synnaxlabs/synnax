@@ -12,22 +12,19 @@
 import { caseconv } from "@synnaxlabs/x";
 import { z } from "zod";
 
-import { channel } from "@/channel";
+import { bus } from "@/bus";
 import { device } from "@/device";
 import { icd } from "@/icd";
 import { serialPort } from "@/serial/port";
 import { task } from "@/task";
 
-/** ReadChannels holds the channels that a deploy made for one message. */
-export const readChannelsZ = z.object({
-  /** index is the index channel of the message's fields. */
-  index: channel.keyZ.default(0),
-  /** channels maps the JSON Pointer of each field to the channel that holds it. */
-  channels: caseconv.preserveKeys(
-    z.record(z.string(), channel.keyZ).default(() => ({})),
+export const propertiesZ = serialPort.lineZ.extend({
+  port: z.string().min(1),
+  read: caseconv.preserveKeys(
+    z.record(z.string(), bus.readChannelsZ).default(() => ({})),
   ),
 });
-export interface ReadChannels extends z.infer<typeof readChannelsZ> {}
+export interface Properties extends z.infer<typeof propertiesZ> {}
 
 export const readConfigZ = task.persistConfigZ.extend({
   device: device.keyZ.default(""),
@@ -40,9 +37,3 @@ export const writeConfigZ = task.startConfigZ.extend({
   targets: icd.writeTargetZ.array().default(() => []),
 });
 export interface WriteConfig extends z.infer<typeof writeConfigZ> {}
-
-export const propertiesZ = serialPort.lineZ.extend({
-  port: z.string().min(1),
-  read: caseconv.preserveKeys(z.record(z.string(), readChannelsZ).default(() => ({}))),
-});
-export interface Properties extends z.infer<typeof propertiesZ> {}
