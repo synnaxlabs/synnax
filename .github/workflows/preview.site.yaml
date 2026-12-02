@@ -83,13 +83,20 @@ jobs:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           [ -n "$VERCEL_TOKEN" ] || { echo "::error::VERCEL_TOKEN is not set"; exit 1; }
+          set -o pipefail
           npx --yes vercel@63.1.2 pull --yes --environment=preview \
             --cwd "$GITHUB_WORKSPACE"
-          # The pull writes a sensitive variable as an empty string. Unset, the docs
-          # fall back to GITHUB_TOKEN; empty, they fail to sign a GitHub App token.
-          sed -i '/^[A-Za-z0-9_]*=""$/d' "$GITHUB_WORKSPACE/.vercel/.env.preview.local"
-          awk -F= '/^[A-Za-z0-9_]+=/{v=substr($0,length($1)+2); print "DEBUG", $1, length(v), (index(v,"\\n")?"has-escaped-newline":"")}' \
-            "$GITHUB_WORKSPACE/.vercel/.env.preview.local"
+          # The pull writes a placeholder for each sensitive variable, which a build
+          # would read as the value. Unset, the docs fall back to GITHUB_TOKEN.
+          envs="https://api.vercel.com/v9/projects/$VERCEL_PROJECT_ID/env"
+          curl --fail-with-body --silent --show-error \
+            --header "Authorization: Bearer $VERCEL_TOKEN" \
+            "$envs?teamId=$VERCEL_ORG_ID" |
+            jq -r '.envs[] | select(.type == "sensitive" and
+              (.target | index("preview"))) | .key' |
+            while read -r key; do
+              sed -i "/^$key=/d" "$GITHUB_WORKSPACE/.vercel/.env.preview.local"
+            done
 
       # vercel build runs the build Vercel would run, with VERCEL_ENV and the routes in
       # vercel.json, and writes it to the repository's .vercel/output for --prebuilt.
