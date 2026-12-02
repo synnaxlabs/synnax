@@ -11,16 +11,20 @@ package fault_test
 
 import (
 	"context"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/fault"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -36,44 +40,98 @@ var _ = Describe("Reporter", func() {
 		reporter = fault.New(fault.Config{})
 		DeferCleanup(StartRun(reporter.Run))
 	})
-	// descriptions returns the description of each status that r raised.
-	descriptions := func(ctx context.Context) []string {
-		GinkgoHelper()
-		var found []status.Status[any]
-		Expect(layer.Status.NewRetrieve[any]().
-			Entries(&found).
-			Exec(ctx, node.DB)).To(Succeed())
-		raised := lo.Filter(found, func(st status.Status[any], _ int) bool {
-			return st.Message == "Failed to delete the data of deleted channels"
-		})
-		return lo.Map(raised, func(st status.Status[any], _ int) string {
-			return st.Description
-		})
+	// raised returns the status of key.
+	raised := func(ctx context.Context, key string) (status.Status[any], error) {
+		var st status.Status[any]
+		err := layer.Status.NewRetrieve[any]().
+			Where(status.MatchKeys[any](key)).
+			Entry(&st).
+			Exec(ctx, node.DB)
+		return st, err
 	}
 
-	It("Should hold each error until Bind, then raise an error status for it", func(
+	It("Should hold each error until Bind, then raise its status", func(
 		ctx SpecContext,
 	) {
-		reporter.Handle(errors.New("failed to remove the files"))
-		Consistently(descriptions).WithArguments(ctx).Should(BeEmpty())
+		reporter.Handle(errors.New("disk failed a write"))
+		Consistently(func() error {
+			_, err := raised(ctx, "storage_fault/other")
+			return err
+		}).Should(MatchError(query.ErrNotFound))
 		reporter.Bind(node.DB, layer.Status)
-		Eventually(descriptions).WithArguments(ctx).
-			Should(ConsistOf("failed to remove the files"))
+		Eventually(raised).WithArguments(ctx, "storage_fault/other").Should(SatisfyAll(
+			HaveField("Variant", status.VariantError),
+			HaveField("Message", "Storage fault"),
+			HaveField("Description", "disk failed a write"),
+		))
 	})
 
-	It("Should raise a status for each error after Bind", func(ctx SpecContext) {
+	It("Should update the status of a kind in place on a repeat", func(
+		ctx SpecContext,
+	) {
 		reporter.Bind(node.DB, layer.Status)
-		reporter.Handle(errors.New("first"))
-		reporter.Handle(errors.New("second"))
-		Eventually(descriptions).WithArguments(ctx).Should(ConsistOf("first", "second"))
+		for i := range 100 {
+			reporter.Handle(errors.Wrapf(cesium.ErrDeletesDamaged, "try %d", i))
+		}
+		Eventually(raised).WithArguments(ctx, "storage_fault/deletes").
+			Should(HaveField("Description", ContainSubstring("try 99")))
 		var found []status.Status[any]
 		Expect(layer.Status.NewRetrieve[any]().
 			Entries(&found).
 			Exec(ctx, node.DB)).To(Succeed())
-		for _, st := range found {
-			if st.Description == "first" {
-				Expect(st.Variant).To(Equal(status.VariantError))
-			}
-		}
+		Expect(lo.Filter(found, func(st status.Status[any], _ int) bool {
+			return strings.HasPrefix(st.Key, "storage_fault")
+		})).To(HaveLen(1))
 	})
+
+	DescribeTable("Should raise the status of each kind of fault", func(
+		ctx SpecContext,
+		err error,
+		key, message string,
+		description types.GomegaMatcher,
+	) {
+		reporter.Bind(node.DB, layer.Status)
+		reporter.Handle(err)
+		Eventually(raised).WithArguments(ctx, key).Should(SatisfyAll(
+			HaveField("Variant", status.VariantError),
+			HaveField("Message", message),
+			HaveField("Description", description),
+		))
+	},
+		Entry(
+			"a failed removal of a deleted channel's files",
+			errors.Mark(errors.New("disk failed"), cesium.ErrRemoveFailed),
+			"storage_fault/remove",
+			"Failed to delete the data of deleted channels",
+			Equal("disk failed"),
+		),
+		Entry(
+			"damaged records of deletes",
+			errors.Wrap(cesium.ErrDeletesDamaged, "2 damaged batches"),
+			"storage_fault/deletes",
+			"Found damaged channel deletes",
+			ContainSubstring("2 damaged batches"),
+		),
+		Entry(
+			"a skipped channel directory",
+			cesium.ChannelError{
+				Key: 7,
+				Err: errors.Wrap(cesium.ErrMetaInvalid, "no metadata file"),
+			},
+			"storage_fault/metadata/7",
+			"Skipped a channel whose metadata cannot be read",
+			SatisfyAll(
+				ContainSubstring("directory of channel 7"),
+				ContainSubstring("Its files stay"),
+				ContainSubstring("crash during a channel create"),
+			),
+		),
+		Entry(
+			"any other fault",
+			errors.New("disk failed a write"),
+			"storage_fault/other",
+			"Storage fault",
+			Equal("disk failed a write"),
+		),
+	)
 })

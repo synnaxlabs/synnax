@@ -12,13 +12,26 @@ package fault
 
 import (
 	"context"
+	"fmt"
+	"strconv"
 	"sync"
 
 	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
+)
+
+// The status keys of the kinds of storage fault. A repeat of a kind updates its status
+// in place.
+const (
+	removeKey   = "storage_fault/remove"
+	deletesKey  = "storage_fault/deletes"
+	metadataKey = "storage_fault/metadata"
+	otherKey    = "storage_fault/other"
 )
 
 // Config is the configuration of a Reporter.
@@ -27,16 +40,17 @@ type Config struct {
 	alamos.Instrumentation
 }
 
-// Reporter raises a Core status for each storage error that the Core survives. It logs
-// each error, and it raises the statuses once Bind gives it the status service. A
-// Reporter is safe for concurrent use.
+// Reporter raises a Core status for each storage error that the Core survives, with one
+// status for each kind of fault, which a repeat updates in place. It logs each error,
+// and it raises the statuses once Bind gives it the status service. A Reporter is safe
+// for concurrent use.
 type Reporter struct {
 	ins  alamos.Instrumentation
 	wake chan struct{}
 	mu   struct {
 		sync.Mutex
-		// pending holds the errors that Run has not raised, in order.
-		pending  []error
+		// pending holds the latest status of each key that Run has not raised.
+		pending  map[string]status.Status[any]
 		db       *gorp.DB
 		statuses *status.Service
 	}
@@ -44,15 +58,18 @@ type Reporter struct {
 
 // New returns a Reporter of cfg.
 func New(cfg Config) *Reporter {
-	return &Reporter{ins: cfg.Instrumentation, wake: make(chan struct{}, 1)}
+	r := &Reporter{ins: cfg.Instrumentation, wake: make(chan struct{}, 1)}
+	r.mu.pending = make(map[string]status.Status[any])
+	return r
 }
 
 // Handle logs err and queues its status for Run. It never blocks, so it can be the
 // error handler of the storage layer.
 func (r *Reporter) Handle(err error) {
 	r.ins.L.Error("survived a storage fault", zap.Error(err))
+	st := build(err)
 	r.mu.Lock()
-	r.mu.pending = append(r.mu.pending, err)
+	r.mu.pending[st.Key] = st
 	r.mu.Unlock()
 	r.signal()
 }
@@ -84,26 +101,55 @@ func (r *Reporter) Run(ctx context.Context) error {
 		}
 		r.mu.Lock()
 		db, statuses := r.mu.db, r.mu.statuses
-		var pending []error
+		pending := r.mu.pending
 		if statuses != nil {
-			pending, r.mu.pending = r.mu.pending, nil
+			r.mu.pending = make(map[string]status.Status[any], len(pending))
 		}
 		r.mu.Unlock()
-		for _, err := range pending {
-			st := status.Status[any]{
-				Variant:     status.VariantError,
-				Message:     "Failed to delete the data of deleted channels",
-				Description: err.Error(),
-				Time:        telem.Now(),
-			}
+		if statuses == nil {
+			continue
+		}
+		for _, st := range pending {
 			if err := db.WithTx(ctx, func(tx gorp.Tx) error {
 				return statuses.NewWriter(tx).Set(ctx, &st)
 			}); err != nil {
 				r.ins.L.Error(
 					"failed to raise the status of a storage fault",
+					zap.String("key", st.Key),
 					zap.Error(err),
 				)
 			}
 		}
 	}
+}
+
+// build returns the status of err, with the key and message of its kind.
+func build(err error) status.Status[any] {
+	st := status.Status[any]{
+		Key:         otherKey,
+		Variant:     status.VariantError,
+		Message:     "Storage fault",
+		Description: err.Error(),
+		Time:        telem.Now(),
+	}
+	switch {
+	case errors.Is(err, cesium.ErrRemoveFailed):
+		st.Key, st.Message = removeKey, "Failed to delete the data of deleted channels"
+	case errors.Is(err, cesium.ErrDeletesDamaged):
+		st.Key, st.Message = deletesKey, "Found damaged channel deletes"
+	case errors.Is(err, cesium.ErrMetaInvalid):
+		// Cesium names the channel of each directory that it skips.
+		chErr, _ := errors.AsType[cesium.ChannelError](err)
+		key := strconv.FormatUint(uint64(chErr.Key), 10)
+		st.Key = metadataKey + "/" + key
+		st.Message = "Skipped a channel whose metadata cannot be read"
+		st.Description = fmt.Sprintf(
+			"Storage skipped the directory of channel %s, whose metadata file is "+
+				"missing or cannot be read. Its files stay. A crash during a channel "+
+				"create leaves such a directory with no data. %s",
+			key,
+			err.Error(),
+		)
+	}
+	return st
 }
