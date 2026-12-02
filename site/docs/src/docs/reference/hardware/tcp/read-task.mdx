@@ -144,6 +144,10 @@ framing adds the delimiter. After each query, the task waits up to 100 ms for th
 before it sends the next query. Entries on one connection take turns. To stop the poll,
 clear **Query**.
 
+The query must fit the framing. With a **Fixed length** framing, the query has exactly
+**Length** bytes. With a **Sync and length** framing, the query starts with room for the
+header, which the task fills in, and has no checksum, which the task adds.
+
 In Python, set `poll=sy.icd.Poll(query=b"P", rate=2 * sy.Rate.HZ)` on the entry.
 
 <Divider.Divider x />
@@ -231,6 +235,20 @@ same message.
 <Problem.Fix>
 
 Read messages of one format in each task, and read each message once.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"entry <n>: the framing cannot hold the poll query: <reason>"}>
+<Problem.Cause>
+
+The query of an entry does not fit the framing of its ICD, such as a query that is not
+the fixed length.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Change the query so that it [fits the framing](#poll-a-device).
 
 </Problem.Fix>
 </Problem.Item>

@@ -144,6 +144,10 @@ framing of the ICD when it has one. After each query, the task waits up to 100 m
 the reply before it sends the next query. Entries on one device take turns. To stop the
 poll, clear **Query**.
 
+The query must fit the framing. With a **Fixed length** framing, the query has exactly
+**Length** bytes. With a **Sync and length** framing, the query starts with room for the
+header, which the task fills in, and has no checksum, which the task adds.
+
 In Python, set `poll=sy.icd.Poll(query=b"\x01\x03", rate=2 * sy.Rate.HZ)` on the entry.
 
 <Divider.Divider x />
@@ -240,6 +244,20 @@ Read messages of one format in each task, and read each message once.
 </Problem.Fix>
 </Problem.Item>
 
+<Problem.Item message={"entry <n>: the framing cannot hold the poll query: <reason>"}>
+<Problem.Cause>
+
+The query of an entry does not fit the framing of its ICD, such as a query that is not
+the fixed length.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Change the query so that it [fits the framing](#poll-a-device).
+
+</Problem.Fix>
+</Problem.Item>
+
 <Problem.Item message={"Dropped invalid data"}>
 <Problem.Cause>
 
@@ -271,7 +289,7 @@ Read the description of the warning, then fix the field in the ICD.
 <Problem.Item message={"Failed to read data"}>
 <Problem.Cause>
 
-The Driver cannot open the local port, or cannot find the remote host.
+The Driver cannot find the remote host, or the network is down.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -279,6 +297,10 @@ The Driver cannot open the local port, or cannot find the remote host.
 The task keeps running and tries again. The description of the warning says why, and
 when the next try is. See
 [connect a UDP device](/reference/hardware/udp/connect-socket#troubleshooting).
+
+A local port that is in use, or that the Driver may not open, stops the task with
+"Failed to start task", and the task does not try again. Fix the cause, then start the
+task again.
 
 </Problem.Fix>
 </Problem.Item>

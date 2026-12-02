@@ -178,8 +178,8 @@ the device. Then deploy the task again.
 <Problem.Item message={"Failed to write commands"}>
 <Problem.Cause>
 
-The Driver cannot open the local port, cannot find the remote host, or the send failed.
-The task drops the command. It does not send the command later.
+The Driver cannot find the remote host, or the send failed. The task drops the command.
+It does not send the command later.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -187,6 +187,10 @@ The task drops the command. It does not send the command later.
 Read the description of the warning. After a failure, the Driver waits up to 10 seconds
 before it tries again, and it drops each command in that time. See
 [connect a UDP device](/reference/hardware/udp/connect-socket#troubleshooting).
+
+A local port that is in use, or that the Driver may not open, stops the task with
+"Failed to start task", and the task does not try again. Fix the cause, then start the
+task again.
 
 </Problem.Fix>
 </Problem.Item>
