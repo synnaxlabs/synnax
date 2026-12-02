@@ -202,6 +202,69 @@ var _ = Describe("Cutover", func() {
 		Expect(s.Identifier).To(Equal("pump_1"))
 	})
 
+	It("Should move the catalog settings of a slave", func(ctx SpecContext) {
+		d := create(ctx, "ethercat", map[string]any{
+			"network": "eth0",
+			"settings": map[string]any{
+				"device": []any{},
+				"channels": []any{map[string]any{
+					"entries": []any{map[string]any{
+						"index":     0x6000,
+						"sub_index": 2,
+						"calibration": map[string]any{
+							"data_type":        "int32",
+							"index":            0x8040,
+							"gain_sub_index":   0x15,
+							"offset_sub_index": 0x14,
+							"divisor":          1,
+						},
+					}},
+					"settings": []any{},
+					"requires": []any{},
+				}},
+				"mode": map[string]any{
+					"index":     0x8000,
+					"sub_index": 7,
+					"value":     1,
+					"shared":    true,
+					"bus":       2,
+					"switch": []any{map[string]any{
+						"index":     0x8000,
+						"sub_index": 7,
+						"data_type": "uint16",
+						"value":     0,
+					}},
+				},
+			},
+		})
+		s := slaveOf(ctx, open(ctx), d)
+		Expect(s.Settings).ToNot(BeNil())
+		Expect(s.Settings.Channels).To(HaveLen(1))
+		entry := s.Settings.Channels[0].Entries[0]
+		Expect(entry.Index).To(Equal(uint16(0x6000)))
+		Expect(entry.Calibration).ToNot(BeNil())
+		Expect(entry.Calibration.GainSubIndex).To(Equal(uint8(0x15)))
+		Expect(s.Settings.Mode).ToNot(BeNil())
+		Expect(s.Settings.Mode.Shared).To(BeTrue())
+		Expect(s.Settings.Mode.Bus).To(Equal(new(uint8(2))))
+		Expect(s.Settings.Mode.Switch).To(HaveLen(1))
+	})
+
+	It("Should drop catalog settings that are invalid", func(ctx SpecContext) {
+		bad := create(ctx, "ethercat", map[string]any{
+			"network":  "eth0",
+			"settings": map[string]any{"mode": map[string]any{"bus": 3}},
+		})
+		garbled := create(ctx, "ethercat", map[string]any{
+			"network":  "eth0",
+			"position": 1,
+			"settings": "not settings",
+		})
+		svc := open(ctx)
+		Expect(slaveOf(ctx, svc, bad).Settings).To(BeNil())
+		Expect(slaveOf(ctx, svc, garbled).Settings).To(BeNil())
+	})
+
 	It("Should drop each entry outside the PDO range of its direction", func(
 		ctx SpecContext,
 	) {
