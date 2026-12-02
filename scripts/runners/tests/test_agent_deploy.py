@@ -406,7 +406,7 @@ def start(
     monkeypatch: pytest.MonkeyPatch, fleet: Fleet, controller: Controller, *argv: str
 ) -> int:
     monkeypatch.setattr(sys, "argv", ["agent_deploy.py", *argv])
-    monkeypatch.setattr(agent_deploy, "AWS", lambda: fleet)
+    monkeypatch.setattr(agent_deploy, "AWS", lambda _: fleet)
     monkeypatch.setattr(agent_deploy, "metadata", lambda request: b"203.0.113.7")
     monkeypatch.setattr(agent_deploy, "parameter_store", lambda: None)
     monkeypatch.setattr(agent_deploy, "connect", lambda args, store: controller)

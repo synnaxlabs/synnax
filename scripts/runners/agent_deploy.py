@@ -30,10 +30,11 @@ from typing import Protocol, TypedDict
 from urllib.request import Request, urlopen
 
 import synnax as sy
+from botocore.config import Config
 from mypy_boto3_ssm.type_defs import CommandInvocationTypeDef
 
 from agent_log import WINDOWS_RUNNER_DIRS
-from aws import AWS
+from aws import AWS, TIMEOUTS
 from common import Samples, Writes, add_connection_args, connect, parameter_store
 from scaler import SCALER_CMD, SCALER_ENABLED
 
@@ -49,6 +50,8 @@ USAGE_TAG = "RunnerAgent"
 # The controller beats the scaler state every 5 s while it runs.
 BEAT_WINDOW = 30 * sy.TimeSpan.SECOND
 SWITCH_TIMEOUT = 1 * sy.TimeSpan.MINUTE
+# A run polls every runner each POLL, and SSM rate-limits that many calls.
+RETRIES = TIMEOUTS.merge(Config(retries={"max_attempts": 10, "mode": "standard"}))
 
 # The runner name prefix and the labels each pool's runners register with, by the Name
 # tag of their instances.
@@ -313,7 +316,7 @@ def main() -> int:
     install.add_argument("--commit", required=True)
     add_connection_args(install)
     args = p.parse_args()
-    aws = AWS()
+    aws = AWS(RETRIES)
     # Before the stop too, which the workflow runs ahead of the install.
     check_pools(aws.instances())
     if args.action == "stop":

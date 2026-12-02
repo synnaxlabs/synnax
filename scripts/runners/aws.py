@@ -29,22 +29,21 @@ class AWS:
     Pricing, and IAM clients and the us-east-1 Secrets Manager client, safe to share
     across threads."""
 
-    def __init__(self) -> None:
+    def __init__(self, config: Config = TIMEOUTS) -> None:
         self.ec2 = {
-            r: boto3.client("ec2", region_name=r, config=TIMEOUTS) for r in REGIONS
+            r: boto3.client("ec2", region_name=r, config=config) for r in REGIONS
         }
         self.ssm = {
-            r: boto3.client("ssm", region_name=r, config=TIMEOUTS) for r in REGIONS
+            r: boto3.client("ssm", region_name=r, config=config) for r in REGIONS
         }
         self.cloudwatch = {
-            r: boto3.client("cloudwatch", region_name=r, config=TIMEOUTS)
-            for r in REGIONS
+            r: boto3.client("cloudwatch", region_name=r, config=config) for r in REGIONS
         }
-        self.ce = boto3.client("ce", region_name="us-east-1", config=TIMEOUTS)
-        self.pricing = boto3.client("pricing", region_name="us-east-1", config=TIMEOUTS)
-        self.iam = boto3.client("iam", config=TIMEOUTS)
+        self.ce = boto3.client("ce", region_name="us-east-1", config=config)
+        self.pricing = boto3.client("pricing", region_name="us-east-1", config=config)
+        self.iam = boto3.client("iam", config=config)
         self.secrets = boto3.client(
-            "secretsmanager", region_name="us-east-1", config=TIMEOUTS
+            "secretsmanager", region_name="us-east-1", config=config
         )
 
     def instances(self) -> dict[str, dict]:
