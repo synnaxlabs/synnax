@@ -42,7 +42,8 @@ var _ = Describe("DeleteMembers", func() {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
 		svc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB: db,
+			DB:        db,
+			NameRules: nameRules,
 			DeleteMembers: map[resource.Type]group.DeleteMembers{
 				resource.TypeChannel: func(
 					ctx context.Context,
