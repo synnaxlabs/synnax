@@ -291,33 +291,18 @@ func (w Writer) DeletePlanned(
 
 // DeleteManyByNames deletes the channels with the given names, compared in NFC. Unless
 // allowBuiltIn is true, deleting any built-in channel returns an error and no channels
-// are deleted.
+// are deleted. It finds a channel past the license limit.
 func (w Writer) DeleteManyByNames(
 	ctx context.Context, names []string, allowBuiltIn bool,
 ) error {
-	keys, err := w.svc.KeysByNames(ctx, w.tx, names...)
-	if err != nil {
-		return err
-	}
-	return w.deleteMany(ctx, keys, allowBuiltIn)
-}
-
-// KeysByNames returns the keys of the channels with names, compared in NFC, as snap
-// sees them. Unlike NewRetrieve, it finds a channel past the license limit, so a delete
-// can name it. A name that no channel has adds no key.
-func (s *Service) KeysByNames(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	names ...string,
-) (Keys, error) {
 	var res []Channel
-	if err := s.newRetrieve().
+	if err := w.svc.newRetrieve().
 		Where(MatchNames(normalizeNames(names)...)).
 		Entries(&res).
-		Exec(ctx, snap); err != nil {
-		return nil, err
+		Exec(ctx, w.tx); err != nil {
+		return err
 	}
-	return KeysFromChannels(res), nil
+	return w.deleteMany(ctx, KeysFromChannels(res), allowBuiltIn)
 }
 
 // deletion returns the keys of the channels that a delete of keys removes, as snap
