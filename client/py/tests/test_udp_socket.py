@@ -21,9 +21,8 @@ def new_socket(rack: sy.Rack, name: str = "Telemetry") -> udp.socket.Socket:
     return udp.socket.Socket(
         rack=rack.key,
         name=name,
-        local_address="0.0.0.0",
-        local_port=5000,
-        remote=net.Address(host="10.0.0.2", port=5001),
+        local=net.BindAddress(host="0.0.0.0", port=5000),
+        remote=net.Endpoint(host="10.0.0.2", port=5001),
     )
 
 

@@ -47,7 +47,7 @@ class _DeleteRequest(BaseModel):
 
 
 class Client:
-    """Creates, retrieves, updates, and deletes UDP sockets."""
+    """Creates, retrieves, dispatches actions to, and deletes UDP sockets."""
 
     _client: UnaryClient
 
@@ -61,12 +61,12 @@ class Client:
     def create(self, sockets: list[Socket]) -> list[Socket]: ...
 
     def create(self, sockets: Socket | list[Socket]) -> Socket | list[Socket]:
-        """Creates sockets, or replaces the sockets whose keys exist. The Core gives
-        each new socket an unknown status.
+        """Creates sockets. The Core gives each new socket a pending status.
 
-        :param sockets: The sockets to create or replace.
+        :param sockets: The sockets to create.
         :returns: The stored sockets, without their statuses.
-        :raises ValidationError: If a socket is invalid or its rack does not exist.
+        :raises ValidationError: If a socket is invalid, its rack does not exist, or
+            another socket holds its key.
         """
         is_single = not isinstance(sockets, list)
         req = _CreateRequest(sockets=normalize(sockets))
