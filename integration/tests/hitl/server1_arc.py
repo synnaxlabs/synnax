@@ -21,6 +21,7 @@ from framework import resources
 from tests.driver.ni_task import retrieve_present_device
 from tests.driver.task import DriverTask, create_channel, create_index
 from tests.hitl.arc_loop_case import ArcLoopCase
+from tests.hitl.ethercat import START_TIMEOUT
 from tests.hitl.labjack import retrieve_t4
 
 _USB6000_LOCATION = "Dev1"
@@ -33,6 +34,7 @@ func flip() {x u8} u8 {
 hitl_usb6000_loop_in -> flip() -> hitl_usb6000_loop_cmd
 """
 
+# DAC0 avoids the levels of LabJackAnalogLoopback, which must see DAC0 change.
 MIXED_SOURCE = """
 func follow() {v f32} u8 {
     if v > 2.5 {
@@ -42,9 +44,9 @@ func follow() {v f32} u8 {
 }
 func flip() {x u8} f64 {
     if x == 1 {
-        return 0.5
+        return 1.0
     }
-    return 4.5
+    return 4.0
 }
 hitl_mixed_loop_in -> follow() -> hitl_mixed_loop_do_cmd
 hitl_mixed_loop_di -> flip() -> hitl_mixed_loop_dac_cmd
@@ -60,6 +62,14 @@ class _EmbeddedArcLoop(ArcLoopCase):
 
     def arc_rack(self) -> sy.Rack:
         return self.client.racks.retrieve_embedded_rack()
+
+    def teardown(self) -> None:
+        # The Core deletes a task before its Driver stops it, and the Core keeps the
+        # channels of a running task from being deleted.
+        for tsk in self._tasks:
+            with self._try_to(f"stop {tsk.name}"):
+                tsk.stop(timeout=START_TIMEOUT)
+        super().teardown()
 
 
 class USB6000ArcLoop(_EmbeddedArcLoop):
@@ -101,8 +111,8 @@ class MixedArcLoop(_EmbeddedArcLoop):
         "hitl_mixed_loop_dac_state",
     ]
     threshold = 2.5
-    # Twice the worst round trip of this loop on the station, which was 31 ms.
-    max_round_trip = 60 * sy.TimeSpan.MILLISECOND
+    # Twice the worst round trip of this loop on the station, which was 36 ms.
+    max_round_trip = 70 * sy.TimeSpan.MILLISECOND
 
     def create_tasks(self) -> list[DriverTask[sy.task.StartConfig]]:
         t4 = retrieve_t4(self.client).key
