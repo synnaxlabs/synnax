@@ -541,6 +541,42 @@ TEST_F(StatusTest, RetriesARefusedSet) {
     EXPECT_TRUE(again->is_output_truthy(0));
 }
 
+/// @brief it should try a refused set again only at its deadline, and re-arm the
+/// deadline on an earlier wake.
+TEST_F(StatusTest, RetriesARefusedSetOnlyAtItsDeadline) {
+    this->outbox.reset();
+    auto cfg = test_client_config();
+    cfg.port = 1;
+    this->outbox = this->open_outbox(
+        std::make_shared<synnax::Synnax>(cfg),
+        1,
+        250 * x::telem::MILLISECOND
+    );
+    const auto f = set_spec().config({unique_name("set_deadline_"), "msg", "info"});
+    Module module(this->outbox, this->keys, noopReporter());
+    auto created = ASSERT_NIL_P(module.create(f.make_config()));
+    x::telem::TimeSpan deadline;
+    auto ctx = make_context();
+    ctx.cycle.elapsed = x::telem::SECOND;
+    ctx.set_deadline = [&](const x::telem::TimeSpan at, x::telem::TimeSpan) {
+        deadline = at;
+    };
+    ASSERT_NIL(created->next(ctx));
+    ASSERT_EQ(this->outbox->refused(), 1);
+    const auto due = x::telem::SECOND + 250 * x::telem::MILLISECOND;
+    ctx.cycle.elapsed = x::telem::SECOND + 100 * x::telem::MILLISECOND;
+    ASSERT_NIL(created->next(ctx));
+    ctx.cycle.elapsed = due;
+    ctx.cycle.reason = ::arc::runtime::node::RunReason::ChannelInput;
+    ASSERT_NIL(created->next(ctx));
+    EXPECT_EQ(this->outbox->refused(), 1);
+    EXPECT_EQ(deadline, due);
+    ctx.cycle.reason = ::arc::runtime::node::RunReason::TimerTick;
+    ASSERT_NIL(created->next(ctx));
+    EXPECT_EQ(this->outbox->refused(), 2);
+    EXPECT_EQ(deadline, due + 250 * x::telem::MILLISECOND);
+}
+
 /// @brief it should report a set the full outbox refuses from the outbox thread, with
 /// no later set, since the caller must never wait on the Core.
 TEST_F(StatusTest, ReportsARefusedSetFromTheOutboxThread) {

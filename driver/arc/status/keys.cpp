@@ -57,8 +57,8 @@ x::errors::Error
 keys_failure(const std::filesystem::path &path, const x::errors::Error &err) {
     return {
         err,
-        "The Driver cannot load the status keys in " + path.string() + ": " + err.data() +
-            ". Move " + path.string() + " aside, then restart the Driver."
+        "The Driver cannot load the status keys in " + path.string() + ": " +
+            err.data() + ". Move " + path.string() + " aside, then restart the Driver."
     };
 }
 
