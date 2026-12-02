@@ -77,6 +77,12 @@ type impl struct {
 	// status is the authority on this instance's current status.
 	status *driver.StatusHandler
 
+	// lifecycle serializes start, stop, and the stop that an exit call starts.
+	lifecycle sync.Mutex
+	// exits tracks the stops that exit calls start.
+	exits sync.WaitGroup
+	// run counts the runtimes that open built, so an exit stops only its own runtime.
+	run int
 	// closer shuts down the runtime, nil once released.
 	closer io.Closer
 	// sCtx is the runtime's context. A runtime that fails cancels it.
@@ -128,6 +134,8 @@ func (t *impl) release() error {
 // start returns the error that kept the runtime from starting, and the error of the
 // status write that answers cmdKey.
 func (t *impl) start(ctx context.Context, cmdKey string) (err, answerErr error) {
+	t.lifecycle.Lock()
+	defer t.lifecycle.Unlock()
 	if t.isRunning() {
 		return nil, t.status.Ack(ctx, cmdKey, true)
 	}
@@ -288,6 +296,7 @@ func (t *impl) newDataRuntime(
 	drt.state.series = series.NewProgramState()
 	drt.state.strings = strings.NewProgramState()
 	drt.state.authority = &stlcontrol.ProgramState{}
+	drt.state.exit = &arcstatus.ExitState{}
 	return drt, deps, nil
 }
 
@@ -371,6 +380,7 @@ func (t *impl) newFactory(
 		Strings:  drt.state.strings,
 		Runtime:  wasmRT,
 		Reporter: t.reporter(),
+		Exit:     drt.state.exit,
 	})
 	if err != nil {
 		return nil, err
@@ -499,9 +509,14 @@ func (t *impl) newTicker(drt dataRuntime) (*tickerRuntime, error) {
 	if !ok {
 		return nil, errors.Newf("unknown performance %q", t.cfg.Performance)
 	}
+	t.run++
+	run := t.run
 	return &tickerRuntime{
 		dataRuntime: drt,
 		spin:        spin,
+		exit: func(e arcstatus.Exit) {
+			t.exits.Go(func() { t.exit(run, e) })
+		},
 		overrun: func(ctx context.Context, err error) {
 			t.setStatus(
 				ctx,
@@ -650,10 +665,14 @@ func (t *impl) Run(context.Context) error { return nil }
 
 // Stop implements driver.Task.
 func (t *impl) Stop() error {
-	if t.closer == nil {
-		return nil
+	t.lifecycle.Lock()
+	var err error
+	if t.closer != nil {
+		err = t.release()
 	}
-	return t.release()
+	t.lifecycle.Unlock()
+	t.exits.Wait()
+	return err
 }
 
 // stop releases the runtime. It guards on the closer rather than isRunning so that a
@@ -661,6 +680,8 @@ func (t *impl) Stop() error {
 // returns the error that ended the runtime, and the error of the status write that
 // answers cmdKey.
 func (t *impl) stop(ctx context.Context, cmdKey string) (err, answerErr error) {
+	t.lifecycle.Lock()
+	defer t.lifecycle.Unlock()
 	if t.closer == nil {
 		return nil, t.status.Ack(ctx, cmdKey, false)
 	}
@@ -678,6 +699,47 @@ func (t *impl) stop(ctx context.Context, cmdKey string) (err, answerErr error) {
 	return nil, t.status.Send(
 		ctx, cmdKey, status.VariantSuccess, false, "Stopped task", "",
 	)
+}
+
+// exitDescription is the description of the status that an exit call writes.
+const exitDescription = "The program stopped the task."
+
+// exit releases the runtime of run, which an exit call stopped, and writes the status
+// that the call asks for. It does nothing when a stop already released run.
+func (t *impl) exit(run int, e arcstatus.Exit) {
+	t.lifecycle.Lock()
+	defer t.lifecycle.Unlock()
+	if t.closer == nil || t.run != run {
+		return
+	}
+	ctx := context.Background()
+	if err := t.release(); err != nil {
+		t.setStatus(
+			ctx,
+			driver.NoCommand,
+			status.VariantError,
+			false,
+			"Failed to stop task",
+			t.describe(ctx, err),
+		)
+		return
+	}
+	message, description := e.Message, exitDescription
+	if message == "" {
+		message = "Stopped task"
+	}
+	variant := e.Variant
+	switch {
+	case variant == "":
+		variant = status.VariantSuccess
+	case !variant.IsValid():
+		description = fmt.Sprintf(
+			"The program stopped the task with the unknown variant %q.",
+			variant,
+		)
+		variant = status.VariantError
+	}
+	t.setStatus(ctx, driver.NoCommand, variant, false, message, description)
 }
 
 // describe returns the text of err for a status, with the channels of err named.
@@ -878,6 +940,7 @@ type state struct {
 	series    *series.ProgramState
 	strings   *strings.ProgramState
 	authority *stlcontrol.ProgramState
+	exit      *arcstatus.ExitState
 }
 
 type dataRuntime struct {
@@ -985,6 +1048,9 @@ type tickerRuntime struct {
 	spin stdtime.Duration
 	// overrun reports a cycle that used its whole loop budget.
 	overrun func(context.Context, error)
+	// exit starts the stop that an exit call asks for. The runtime must not wait for
+	// the stop, since the stop waits for the runtime.
+	exit func(arcstatus.Exit)
 }
 
 func (r *tickerRuntime) Flow(sCtx signal.Context, opts ...confluence.Option) {
@@ -1037,8 +1103,27 @@ func (r *tickerRuntime) run(ctx context.Context, t *timer.Timer) error {
 			}
 			return err
 		}
+		if e, ok := r.state.exit.Requested(); ok {
+			r.exit(e)
+			return r.drain(ctx)
+		}
 		if err := r.arm(t); err != nil {
 			return err
+		}
+	}
+}
+
+// drain reads the input until it closes, so that the input never blocks the stop of an
+// exit call.
+func (r *tickerRuntime) drain(ctx context.Context) error {
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case _, ok := <-r.In.Outlet():
+			if !ok {
+				return nil
+			}
 		}
 	}
 }

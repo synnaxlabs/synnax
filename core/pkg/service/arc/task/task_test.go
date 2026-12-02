@@ -1679,6 +1679,193 @@ var _ = Describe("Task", Ordered, func() {
 		})
 	})
 
+	Describe("Exit", func() {
+		type exitTask struct {
+			driver.Task
+			key task.Key
+		}
+
+		startExitTask := func(ctx SpecContext, src string) exitTask {
+			GinkgoHelper()
+			svcTask := task.Task{
+				Key:    uuid.New(),
+				Name:   "test-exit",
+				Type:   arctask.Type,
+				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
+			}
+			createTask(ctx, svcTask)
+			t := MustSucceed(newTextFactory(ctx, arc.Text{Raw: src}).
+				ConfigureTask(ctx, svcTask, "cmd-1"))
+			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+			DeferCleanup(func() { Expect(t.Stop()).To(Succeed()) })
+			return exitTask{Task: t, key: svcTask.Key}
+		}
+
+		write := func(ctx SpecContext, ch *channel.Channel, v uint8) {
+			GinkgoHelper()
+			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           []channel.Key{ch.Key()},
+				Start:          telem.Now(),
+				ControlSubject: testSubject,
+			}))
+			Expect(w.Write(frame.NewUnary(ch.Key(), telem.NewSeriesV(v)))).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+		}
+
+		retrieveStatus := func(ctx SpecContext, key task.Key, stat *task.Status) error {
+			return statusSvc.NewRetrieve[task.StatusDetails]().
+				Where(status.MatchOwners[task.StatusDetails](task.ResourceID(key))).
+				Entry(stat).Exec(ctx, db)
+		}
+
+		matchExited := func(
+			ctx SpecContext,
+			key task.Key,
+			variant status.Variant,
+			message string,
+		) func(g Gomega) {
+			return func(g Gomega) {
+				var stat task.Status
+				g.Expect(retrieveStatus(ctx, key, &stat)).To(Succeed())
+				g.Expect(stat.Details.Running).To(BeFalse())
+				g.Expect(stat.Variant).To(Equal(variant))
+				g.Expect(stat.Message).To(Equal(message))
+				g.Expect(stat.Description).To(Equal("The program stopped the task."))
+			}
+		}
+
+		It("Should stop the task from a stage", func(ctx SpecContext) {
+			trig := createVirtualCh(ctx, "exit_trig", telem.Uint8T)
+			done := createVirtualCh(ctx, "exit_done", telem.Uint8T)
+			t := startExitTask(ctx, fmt.Sprintf(`
+				sequence main {
+				    stage burn {
+				        %[2]s => exit(message="Burn complete", variant="info")
+				    }
+				}
+				%[1]s => main
+			`, trig.Name, done.Name))
+			write(ctx, trig, 1)
+			Eventually(func(g Gomega) {
+				var stat task.Status
+				g.Expect(retrieveStatus(ctx, t.key, &stat)).To(Succeed())
+				g.Expect(stat.Message).To(Equal("Running main › burn"))
+			}).Should(Succeed())
+			write(ctx, done, 1)
+			Eventually(matchExited(ctx, t.key, status.VariantInfo, "Burn complete")).
+				Should(Succeed())
+		})
+
+		It("Should stop the task from a sequence step", func(ctx SpecContext) {
+			trig := createVirtualCh(ctx, "exit_seq_trig", telem.Uint8T)
+			step := createVirtualCh(ctx, "exit_seq_step", telem.Uint8T)
+			t := startExitTask(ctx, fmt.Sprintf(`
+				sequence main {
+				    stage hold {
+				        %[2]s == 1 => next
+				    }
+				    exit(message="Sequence done", variant="warning")
+				}
+				%[1]s => main
+			`, trig.Name, step.Name))
+			write(ctx, trig, 1)
+			Eventually(func(g Gomega) {
+				var stat task.Status
+				g.Expect(retrieveStatus(ctx, t.key, &stat)).To(Succeed())
+				g.Expect(stat.Message).To(Equal("Running main › hold"))
+			}).Should(Succeed())
+			write(ctx, step, 1)
+			Eventually(matchExited(
+				ctx,
+				t.key,
+				status.VariantWarning,
+				"Sequence done",
+			)).Should(Succeed())
+		})
+
+		It(
+			"Should not stop on a falsy value, and stop with the default status on "+
+				"a truthy one",
+			func(ctx SpecContext) {
+				trig := createVirtualCh(ctx, "exit_flow_trig", telem.Uint8T)
+				t := startExitTask(ctx, fmt.Sprintf(`%s => exit()`, trig.Name))
+				write(ctx, trig, 0)
+				Consistently(func(g Gomega) {
+					var stat task.Status
+					g.Expect(retrieveStatus(ctx, t.key, &stat)).To(Succeed())
+					g.Expect(stat.Details.Running).To(BeTrue())
+				}).WithTimeout(200 * time.Millisecond).Should(Succeed())
+				write(ctx, trig, 1)
+				Eventually(matchExited(
+					ctx,
+					t.key,
+					status.VariantSuccess,
+					"Stopped task",
+				)).Should(Succeed())
+				Expect(t.Exec(ctx, task.Command{Type: "start", Key: "cmd-restart"})).
+					To(Succeed())
+				var stat task.Status
+				Expect(retrieveStatus(ctx, t.key, &stat)).To(Succeed())
+				Expect(stat.Details.Running).To(BeTrue())
+				Expect(stat.Message).To(Equal("Started task"))
+			},
+		)
+
+		It(
+			"Should deliver the writes of the exiting cycle, then release control",
+			func(ctx SpecContext) {
+				trig := createVirtualCh(ctx, "exit_write_trig", telem.Uint8T)
+				out := createVirtualCh(ctx, "exit_write_out", telem.Uint8T)
+				responses, closeStreamer := openTestStreamer(
+					ctx,
+					channel.Keys{out.Key()},
+					2,
+				)
+				defer closeStreamer()
+				t := startExitTask(ctx, fmt.Sprintf(`
+					%[1]s -> %[2]s
+					%[1]s => exit(message="Done")
+				`, trig.Name, out.Name))
+				write(ctx, trig, 7)
+				var res framer.StreamerResponse
+				Eventually(responses).Should(Receive(&res))
+				Expect(res.Frame.Get(out.Key()).Series[0].ValueAt[uint8](0)).
+					To(Equal(uint8(7)))
+				Eventually(matchExited(ctx, t.key, status.VariantSuccess, "Done")).
+					Should(Succeed())
+				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           channel.Keys{out.Key()},
+					Start:          telem.Now(),
+					Authorities:    []control.Authority{1},
+					Sync:           new(true),
+					ControlSubject: testSubject,
+				}))
+				Expect(w.Write(frame.NewUnary(out.Key(), telem.NewSeriesV[uint8](9)))).
+					To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+			},
+		)
+
+		It("Should report an unknown variant as an error", func(ctx SpecContext) {
+			trig := createVirtualCh(ctx, "exit_variant_trig", telem.Uint8T)
+			t := startExitTask(ctx, fmt.Sprintf(`
+				variant := "bogus"
+				%s => exit(variant=variant)
+			`, trig.Name))
+			write(ctx, trig, 1)
+			Eventually(func(g Gomega) {
+				var stat task.Status
+				g.Expect(retrieveStatus(ctx, t.key, &stat)).To(Succeed())
+				g.Expect(stat.Details.Running).To(BeFalse())
+				g.Expect(stat.Variant).To(Equal(status.VariantError))
+				g.Expect(stat.Message).To(Equal("Stopped task"))
+				g.Expect(stat.Description).To(Equal(
+					`The program stopped the task with the unknown variant "bogus".`,
+				))
+			}).Should(Succeed())
+		})
+	})
+
 	Describe("Scope status", func() {
 		type scopeTask struct {
 			driver.Task

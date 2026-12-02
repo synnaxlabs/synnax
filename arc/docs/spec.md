@@ -307,6 +307,37 @@ chars := len(msg) // 5 (i64)
 current := now() // current timestamp (i64 ns)
 ```
 
+### Stopping the task
+
+`exit(message="", variant="")` stops the task that runs the program. It is a flow sink:
+it is valid in a top-level flow, a stage, and a sequence step, but not in a function
+body. It is a root name, not a module member, so it needs no import. A user declaration
+or channel named `exit` shadows it.
+
+```arc
+burn_done => exit(message="Burn complete")
+pressure > 900 => exit(message="Over pressure", variant="error")
+
+sequence main {
+    stage burn {
+        burn_timer => next
+    }
+    exit(message="Sequence complete")
+}
+```
+
+**Rules**:
+
+- The stop acts like a stop from the Console. The writes of the cycle that calls `exit`
+  reach readers first, then the task releases control of its channels.
+- `message` and `variant` set the final task status. The default is a `success` status
+  with the message "Stopped task". `variant` is one of `success`, `info`, `warning`,
+  `error`, `loading`, or `disabled`; the compiler rejects any other literal.
+- Use `=>` to stop on a truthy value only. `->` stops on every value, `false` and `0`
+  included.
+- The first `exit` of a cycle sets the status. Later calls in the same cycle do nothing.
+- Calculated channels do not have `exit`.
+
 ## NaN and infinity
 
 A float can hold NaN or infinity. NaN fails every comparison except `!=`, so `x != x` is
