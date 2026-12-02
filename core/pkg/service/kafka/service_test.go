@@ -1103,7 +1103,8 @@ var _ = Describe("Service", func() {
 				"Should report an ICD edit that adds a field with no default to the message "+
 					"of a target on the task status",
 				func(ctx SpecContext) {
-					p, _ := setpoint.Payload.Variant.(icd.JSONPayload)
+					p, ok := setpoint.Payload.Variant.(icd.JSONPayload)
+					Expect(ok).To(BeTrue())
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return icds.NewWriter(tx).
 							Apply(ctx, ic.Key, icd.NewSetAction(icd.SetPayload{

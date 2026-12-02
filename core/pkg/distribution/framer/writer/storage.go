@@ -38,12 +38,26 @@ func (s *Service) newStorage(ctx context.Context, cfg Config) (StreamWriter, err
 	if *cfg.AutoIndex {
 		cfg = withIndexes(cfg, indexes)
 		autoIndex = newIndexStamper(cfg.Keys.Uint32(), indexes, cfg.Start)
+		// The session also gates the indexes that withIndexes adds.
+		if channels, err = s.cfg.TS.RetrieveChannels(
+			ctx,
+			cfg.Keys.Uint32()...,
+		); err != nil {
+			return nil, err
+		}
 	}
-	w, err := s.cfg.TS.OpenWriter(ctx, cfg.toStorage())
+	g, transfers, err := s.controls.openGates(cfg, channels)
 	if err != nil {
 		return nil, err
 	}
-	return s.newSession(w, cfg, virtual, autoIndex), nil
+	w, err := s.cfg.TS.OpenWriter(ctx, cfg.toStorage())
+	if err != nil {
+		// The transfers of the open were never notified, so neither is the release.
+		g.release()
+		return nil, s.controls.nameHolder(err, cfg.Start.Range(telem.TimeStampMax))
+	}
+	s.controls.notify(transfers)
+	return s.newSession(w, cfg, virtual, autoIndex, g), nil
 }
 
 // unindexedStamper times each sample of a channel with no index 1ns after the one

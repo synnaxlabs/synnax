@@ -15,7 +15,7 @@ import (
 	cfs "github.com/synnaxlabs/x/confluence"
 )
 
-// Stitch is the method a Router  uses to stitch together the segments specified in its
+// Stitch is the method a router uses to stitch together the segments specified in its
 // route.
 type Stitch byte
 
@@ -30,12 +30,6 @@ const (
 	// connects it to all input sources.
 	StitchConvergent
 )
-
-type Router[V cfs.Value] interface {
-	Route(p *Pipeline) error
-	PreRoute(p *Pipeline) func() error
-	capacity() int
-}
 
 type UnaryRouter[V cfs.Value] struct {
 	SourceTarget address.Address

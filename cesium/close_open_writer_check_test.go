@@ -40,26 +40,24 @@ var _ = Describe("Check: a DB.Close that an open writer refuses", func() {
 			},
 		)).To(Succeed())
 		stamps := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			ControlSubject: testSubject,
-			Channels:       []cesium.ChannelKey{index},
-			Start:          10 * telem.SecondTS,
+			Channels: []cesium.ChannelKey{index},
+			Start:    10 * telem.SecondTS,
 		}))
-		MustSucceed(stamps.Write(ctx, telem.MultiFrame(
+		MustSucceed2(stamps.Write(ctx, telem.MultiFrame(
 			[]cesium.ChannelKey{index},
 			[]telem.Series{telem.NewSeriesSecondsTSV(10, 11)},
-		)))
-		MustSucceed(stamps.Commit(ctx))
+		), nil))
+		MustSucceed2(stamps.Commit(ctx, nil))
 		Expect(stamps.Close()).To(Succeed())
 		values := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-			ControlSubject: testSubject,
-			Channels:       []cesium.ChannelKey{data},
-			Start:          10 * telem.SecondTS,
+			Channels: []cesium.ChannelKey{data},
+			Start:    10 * telem.SecondTS,
 		}))
-		MustSucceed(values.Write(ctx, telem.MultiFrame(
+		MustSucceed2(values.Write(ctx, telem.MultiFrame(
 			[]cesium.ChannelKey{data},
 			[]telem.Series{telem.NewSeriesV[int64](1, 2)},
-		)))
-		MustSucceed(values.Commit(ctx))
+		), nil))
+		MustSucceed2(values.Commit(ctx, nil))
 		// A DB closes after Run returns.
 		Expect(stop()).To(Succeed())
 		Expect(db.Close()).To(MatchError(resource.ErrOpen))

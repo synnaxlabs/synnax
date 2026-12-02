@@ -180,19 +180,16 @@ var _ = Describe("Alignment", func() {
 					) {
 						GinkgoHelper()
 						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-							Channels:       keys,
-							Start:          run.start,
-							ControlSubject: testSubject,
+							Channels: keys,
+							Start:    run.start,
 						}))
 						for chunk := range slices.Chunk(run.stamps(), 3) {
 							s := make([]telem.Series, len(keys))
 							for i, k := range keys {
 								s[i] = series(k, chunk)
 							}
-							MustSucceed(
-								w.Write(ctx, telem.MultiFrame(keys, s)),
-							)
-							MustSucceed(w.Commit(ctx))
+							mustWrite(ctx, w, telem.MultiFrame(keys, s))
+							mustCommit(ctx, w)
 						}
 						Expect(w.Close()).To(Succeed())
 					}

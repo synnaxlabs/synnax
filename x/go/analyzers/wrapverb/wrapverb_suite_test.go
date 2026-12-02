@@ -7,25 +7,21 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package alamos
+package wrapverb_test
 
-import "go.opentelemetry.io/otel/codes"
+import (
+	"testing"
 
-// Status represents the general status of an operation.
-type Status uint8
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	. "github.com/synnaxlabs/x/testutil"
+)
 
-func (s Status) otel() codes.Code {
-	switch s {
-	case statusOk:
-		return codes.Ok
-	case statusError:
-		return codes.Error
-	default:
-		return codes.Unset
-	}
+func TestWrapVerb(t *testing.T) {
+	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
+	RunSpecs(t, "Analyzers Wrap Verb Suite", SuiteConfig())
 }
 
-const (
-	statusOk Status = iota
-	statusError
-)
+var _ = ShouldNotLeakGoroutinesPerSpec()

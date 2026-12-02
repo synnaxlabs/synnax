@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package v0
+package v1
 
 import (
 	"bytes"
@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
 )
@@ -28,7 +29,7 @@ const textSitePrefix = "sy_v63_staged_text_site/"
 type TextSite struct {
 	// Holder is the resource whose text holds the reference: a calculated channel or an
 	// Arc.
-	Holder ID `json:"holder"`
+	Holder resource.ID `json:"holder"`
 	// Function is the key of the graph function whose body holds the reference, or
 	// empty when the text is not the body of a graph function.
 	Function string `json:"function,omitempty"`
@@ -59,8 +60,8 @@ func textSiteKey(s TextSite) []byte {
 	)
 }
 
-// StageTextSite records site for the report of the upgrade.
-func StageTextSite(ctx context.Context, tx kv.ReadWriter, site TextSite) error {
+// stageTextSite records site for the report of the upgrade.
+func stageTextSite(ctx context.Context, tx kv.ReadWriter, site TextSite) error {
 	value, err := json.Marshal(site)
 	if err != nil {
 		return err
@@ -68,7 +69,7 @@ func StageTextSite(ctx context.Context, tx kv.ReadWriter, site TextSite) error {
 	return tx.Set(ctx, textSiteKey(site), value)
 }
 
-// StagedTextSites returns each site that StageTextSite recorded, in key order.
+// StagedTextSites returns each staged site, in key order.
 func StagedTextSites(r kv.Reader) (sites []TextSite, err error) {
 	iter, err := r.OpenIterator(kv.IterPrefix([]byte(textSitePrefix)))
 	if err != nil {

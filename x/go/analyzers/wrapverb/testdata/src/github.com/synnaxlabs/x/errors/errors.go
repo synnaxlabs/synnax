@@ -7,19 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package control_test
+package errors
 
-import (
-	"testing"
+import "fmt"
 
-	. "github.com/onsi/ginkgo/v2"
-	. "github.com/onsi/gomega"
-	. "github.com/synnaxlabs/x/testutil"
-)
+func Newf(format string, args ...any) error { return fmt.Errorf(format, args...) }
 
-func TestControl(t *testing.T) {
-	RegisterFailHandler(Fail)
-	RunSpecs(t, "Control Suite", SuiteConfig())
+func Wrapf(err error, format string, args ...any) error {
+	return fmt.Errorf(format+": %w", append(args, err)...)
 }
-
-var _ = ShouldNotLeakGoroutinesPerSpec()
