@@ -173,10 +173,8 @@ Scanner::scan(const common::ScannerContext &) {
             LOG(WARNING) << SCAN_LOG_PREFIX << "health check failed for " << server.name
                          << ": " << check_err;
     }
-    if (!statuses.empty())
-        if (const auto set_err = this->ctx->client->statuses.set(statuses))
-            LOG(ERROR) << SCAN_LOG_PREFIX
-                       << "failed to propagate statuses: " << set_err;
+    if (const auto set_err = this->set_statuses(statuses))
+        LOG(ERROR) << SCAN_LOG_PREFIX << "failed to propagate statuses: " << set_err;
     if (renew_err)
         return {
             {},
@@ -247,6 +245,26 @@ bool Scanner::run(
         return true;
     }
     return false; // Not handled
+}
+
+x::errors::Error Scanner::set_statuses(std::vector<srv::Status> &statuses) const {
+    if (statuses.empty()) return x::errors::NIL;
+    // A probe can take a full client timeout, so a server may move or go away first.
+    auto [current, err] = this->ctx->client->opcua.servers.retrieve(
+        srv::Where{.rack = this->task.rack}
+    );
+    if (err) return err;
+    std::unordered_map<std::string, const srv::Server *> by_key;
+    for (const auto &server: current)
+        by_key[server.key.to_string()] = &server;
+    std::erase_if(statuses, [&by_key](srv::Status &status) {
+        const auto it = by_key.find(status.details.server.to_string());
+        if (it == by_key.end()) return true;
+        status.name = it->second->name;
+        return false;
+    });
+    if (statuses.empty()) return x::errors::NIL;
+    return this->ctx->client->statuses.set(statuses);
 }
 
 x::errors::Error Scanner::check_health(const srv::Server &server, srv::Status &status) {
