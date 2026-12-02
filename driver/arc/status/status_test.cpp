@@ -518,8 +518,6 @@ TEST_F(StatusTest, RetriesARefusedSet) {
         250 * x::telem::MILLISECOND
     );
     const auto f = set_spec().config({unique_name("set_retry_"), "msg", "info"});
-    Module module(this->outbox, this->keys, noopReporter());
-    auto created = ASSERT_NIL_P(module.create(f.make_config()));
     bool replay = false;
     x::telem::TimeSpan deadline;
     auto ctx = make_context();
@@ -528,7 +526,12 @@ TEST_F(StatusTest, RetriesARefusedSet) {
     ctx.set_deadline = [&](const x::telem::TimeSpan at, x::telem::TimeSpan) {
         deadline = at;
     };
-    ASSERT_NIL(created->next(ctx));
+    {
+        // The module holds the outbox, so it ends before the outbox reopens.
+        Module module(this->outbox, this->keys, noopReporter());
+        auto created = ASSERT_NIL_P(module.create(f.make_config()));
+        ASSERT_NIL(created->next(ctx));
+    }
     EXPECT_TRUE(replay);
     EXPECT_EQ(deadline, x::telem::SECOND + 250 * x::telem::MILLISECOND);
     this->outbox.reset();
