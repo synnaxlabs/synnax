@@ -58,6 +58,10 @@ overrides:
   # Lift when eslint, typescript-estree, vsce, and vscode-languageclient move to it.
   '@vercel/nft>glob': ^14.0.3
   minimatch@10: ^11.0.4
+  # GHSA-72fp-85cc-g945 and others. node-pre-gyp 2.0.3 asks for tar 7, but loads it
+  # only in its install and package commands, which @vercel/nft never calls. Lift when
+  # node-pre-gyp allows tar 8.
+  '@mapbox/node-pre-gyp>tar': ^8.0.2
 
 # Replaces makeRe(), which minimatch 11 removes. Lift with the minimatch override.
 patchedDependencies:
