@@ -68,34 +68,29 @@ func (s *Service) newFree(
 	g *gates,
 	release func(),
 ) StreamWriter {
-	w := &freeWriter{
+	return &freeWriter{
+		branch:       branch{sync: sync},
 		writes:       s.cfg.Writes,
 		relayStopped: s.cfg.RelayStopped,
 		mode:         mode,
-		sync:         sync,
 		group:        group,
 		aligner:      a,
 		gates:        g,
 		controls:     s.controls,
 		release:      release,
 	}
-	w.Transform = w.transform
-	return w
 }
 
 // freeWriter writes the free channels of a writer into the distribution relay, and the
 // leased virtual channels of a writer with no stored channels.
 type freeWriter struct {
+	branch
 	aligner *aligner
-	confluence.LinearTransform[Request, Response]
 	// writes is where the writer sends its frames for the relay to stream.
 	writes       confluence.Inlet[relay.Response]
 	relayStopped <-chan struct{}
 	// mode is the mode of the writer.
 	mode Mode
-	// sync is true if the writer should receive acknowledgments for all requests,
-	// including Write commands.
-	sync bool
 	// gates gate the writes of the writer on its control of each leased virtual
 	// channel. Free channels have no control, so gates is nil when the writer holds no
 	// leased virtual channel.
@@ -113,21 +108,24 @@ type freeWriter struct {
 
 // Flow implements confluence.Flow. A writer that holds leased virtual channels releases
 // its gates and its hold when it exits.
-func (w *freeWriter) Flow(ctx signal.Context, opts ...confluence.Option) {
-	if w.release != nil {
-		opts = append(opts, confluence.Defer(func() {
-			w.controls.notify(w.gates.release())
-			w.release()
-		}))
-	}
-	w.LinearTransform.Flow(ctx, opts...)
+func (w *freeWriter) Flow(sCtx signal.Context, opts ...confluence.Option) {
+	o := confluence.NewOptions(opts)
+	o.AttachClosables(w.Out)
+	sCtx.Go(func(ctx context.Context) error {
+		if w.release != nil {
+			defer func() {
+				w.controls.notify(w.gates.release())
+				w.release()
+			}()
+		}
+		return w.run(ctx, w.exec)
+	}, o.Signal...)
 }
 
-func (w *freeWriter) transform(
+func (w *freeWriter) exec(
 	ctx context.Context,
 	req Request,
-) (res Response, ok bool, err error) {
-	res = Response{Command: req.Command, SeqNum: req.SeqNum, Authorized: true}
+) (telem.TimeStamp, bool, error) {
 	switch req.Command {
 	case CommandWrite:
 		fr, refused := req.Frame, false
@@ -136,31 +134,31 @@ func (w *freeWriter) transform(
 		}
 		w.writeRefused = w.writeRefused || refused
 		if w.mode.Stream() {
-			if err = sendWrite(
+			if err := sendWrite(
 				ctx,
 				w.writes,
 				w.relayStopped,
 				relay.Response{Frame: w.aligner.align(fr), Group: w.group},
 			); err != nil {
-				return res, false, err
+				return 0, false, err
 			}
 		}
-		res.Authorized = !refused
-		return res, w.sync, nil
+		return 0, !refused, nil
 	case CommandCommit:
-		res.Authorized = !w.writeRefused
+		authorized := !w.writeRefused
 		w.writeRefused = false
+		return 0, authorized, nil
 	case CommandSetAuthority:
 		if w.gates == nil {
-			break
+			return 0, true, nil
 		}
-		var transfers []transfer
-		transfers, res.Err = w.gates.setAuthority(req.Config)
-		res.Authorized = res.Err == nil
+		transfers, err := w.gates.setAuthority(req.Config)
+		if err != nil {
+			return 0, false, err
+		}
 		w.controls.notify(transfers)
-	case CommandOpen, CommandEndDomain:
 	}
-	return res, true, nil
+	return 0, true, nil
 }
 
 // aligner sets the alignment of each series of a frame of channels that Cesium does not
